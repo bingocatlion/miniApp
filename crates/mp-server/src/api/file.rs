@@ -490,10 +490,9 @@ pub async fn upload_file(
                                 Ok(bytes) => data.extend_from_slice(&bytes),
                                 Err(e) => {
                                     tracing::error!("读取文件分块失败: {}", e);
-                                    let msg =
-                                        i18n.error(&locale, ErrorCode::FileUploadFailed.i18n_key());
-                                    return ErrorResponse::new(ErrorCode::FileUploadFailed, msg)
-                                        .to_response(ErrorCode::FileUploadFailed.http_status());
+                                    let msg = i18n.error(&locale, ErrorCode::General.i18n_key());
+                                    return ErrorResponse::new(ErrorCode::General, msg)
+                                        .to_response(ErrorCode::General.http_status());
                                 }
                             }
                         }
@@ -579,9 +578,9 @@ pub async fn upload_file(
             }
             Err(e) => {
                 tracing::error!("解析multipart失败: {}", e);
-                let msg = i18n.error(&locale, ErrorCode::FileUploadFailed.i18n_key());
-                return ErrorResponse::new(ErrorCode::FileUploadFailed, msg)
-                    .to_response(ErrorCode::FileUploadFailed.http_status());
+                let msg = i18n.error(&locale, ErrorCode::General.i18n_key());
+                return ErrorResponse::new(ErrorCode::General, msg)
+                    .to_response(ErrorCode::General.http_status());
             }
         }
     }
@@ -686,9 +685,9 @@ pub async fn download_file(
                 let mut stream = result.stream;
                 if let Err(e) = stream.read_to_end(&mut data).await {
                     tracing::error!("读取范围数据失败: {:?}", e);
-                    let msg = i18n.error(&locale, ErrorCode::StorageError.i18n_key());
-                    return ErrorResponse::new(ErrorCode::StorageError, msg)
-                        .to_response(ErrorCode::StorageError.http_status());
+                    let msg = i18n.error(&locale, ErrorCode::ServiceUnavailable.i18n_key());
+                    return ErrorResponse::new(ErrorCode::ServiceUnavailable, msg)
+                        .to_response(ErrorCode::ServiceUnavailable.http_status());
                 }
 
                 metric_guard.mark_ok();
@@ -768,9 +767,9 @@ pub async fn check_md5(
         )),
         Err(e) => {
             tracing::error!("MD5 检查失败: {:?}", e);
-            let msg = i18n.error(&locale, ErrorCode::StorageError.i18n_key());
-            ErrorResponse::new(ErrorCode::StorageError, msg)
-                .to_response(ErrorCode::StorageError.http_status())
+            let msg = i18n.error(&locale, ErrorCode::ServiceUnavailable.i18n_key());
+            ErrorResponse::new(ErrorCode::ServiceUnavailable, msg)
+                .to_response(ErrorCode::ServiceUnavailable.http_status())
         }
     }
 }
@@ -845,15 +844,9 @@ pub async fn upload_part(
                                 Ok(bytes) => data.extend_from_slice(&bytes),
                                 Err(e) => {
                                     tracing::error!("读取分片数据失败: {}", e);
-                                    let msg = i18n.error(
-                                        &locale,
-                                        ErrorCode::MultipartUploadFailed.i18n_key(),
-                                    );
-                                    return ErrorResponse::new(
-                                        ErrorCode::MultipartUploadFailed,
-                                        msg,
-                                    )
-                                    .to_response(ErrorCode::MultipartUploadFailed.http_status());
+                                    let msg = i18n.error(&locale, ErrorCode::General.i18n_key());
+                                    return ErrorResponse::new(ErrorCode::General, msg)
+                                        .to_response(ErrorCode::General.http_status());
                                 }
                             }
                         }
@@ -866,15 +859,9 @@ pub async fn upload_part(
                                 Ok(bytes) => data.extend_from_slice(&bytes),
                                 Err(e) => {
                                     tracing::error!("读取分片 file_id 失败: {}", e);
-                                    let msg = i18n.error(
-                                        &locale,
-                                        ErrorCode::MultipartUploadFailed.i18n_key(),
-                                    );
-                                    return ErrorResponse::new(
-                                        ErrorCode::MultipartUploadFailed,
-                                        msg,
-                                    )
-                                    .to_response(ErrorCode::MultipartUploadFailed.http_status());
+                                    let msg = i18n.error(&locale, ErrorCode::General.i18n_key());
+                                    return ErrorResponse::new(ErrorCode::General, msg)
+                                        .to_response(ErrorCode::General.http_status());
                                 }
                             }
                         }
@@ -887,15 +874,9 @@ pub async fn upload_part(
                                 Ok(bytes) => data.extend_from_slice(&bytes),
                                 Err(e) => {
                                     tracing::error!("读取分片 upload_id 失败: {}", e);
-                                    let msg = i18n.error(
-                                        &locale,
-                                        ErrorCode::MultipartUploadFailed.i18n_key(),
-                                    );
-                                    return ErrorResponse::new(
-                                        ErrorCode::MultipartUploadFailed,
-                                        msg,
-                                    )
-                                    .to_response(ErrorCode::MultipartUploadFailed.http_status());
+                                    let msg = i18n.error(&locale, ErrorCode::General.i18n_key());
+                                    return ErrorResponse::new(ErrorCode::General, msg)
+                                        .to_response(ErrorCode::General.http_status());
                                 }
                             }
                         }
@@ -908,15 +889,9 @@ pub async fn upload_part(
                                 Ok(bytes) => data.extend_from_slice(&bytes),
                                 Err(e) => {
                                     tracing::error!("读取分片 part_number 失败: {}", e);
-                                    let msg = i18n.error(
-                                        &locale,
-                                        ErrorCode::MultipartUploadFailed.i18n_key(),
-                                    );
-                                    return ErrorResponse::new(
-                                        ErrorCode::MultipartUploadFailed,
-                                        msg,
-                                    )
-                                    .to_response(ErrorCode::MultipartUploadFailed.http_status());
+                                    let msg = i18n.error(&locale, ErrorCode::General.i18n_key());
+                                    return ErrorResponse::new(ErrorCode::General, msg)
+                                        .to_response(ErrorCode::General.http_status());
                                 }
                             }
                         }
@@ -929,9 +904,9 @@ pub async fn upload_part(
             }
             Err(e) => {
                 tracing::error!("解析multipart失败: {}", e);
-                let msg = i18n.error(&locale, ErrorCode::MultipartUploadFailed.i18n_key());
-                return ErrorResponse::new(ErrorCode::MultipartUploadFailed, msg)
-                    .to_response(ErrorCode::MultipartUploadFailed.http_status());
+                let msg = i18n.error(&locale, ErrorCode::General.i18n_key());
+                return ErrorResponse::new(ErrorCode::General, msg)
+                    .to_response(ErrorCode::General.http_status());
             }
         }
     }
@@ -971,9 +946,9 @@ pub async fn upload_part(
         Err(e) => {
             record_file_part(system_metrics.as_ref(), "error");
             tracing::error!("分片上传失败: {:?}", e);
-            let msg = i18n.error(&locale, ErrorCode::MultipartUploadFailed.i18n_key());
-            ErrorResponse::new(ErrorCode::MultipartUploadFailed, msg)
-                .to_response(ErrorCode::MultipartUploadFailed.http_status())
+            let msg = i18n.error(&locale, ErrorCode::General.i18n_key());
+            ErrorResponse::new(ErrorCode::General, msg)
+                .to_response(ErrorCode::General.http_status())
         }
     }
 }
@@ -1001,9 +976,9 @@ pub async fn complete_multipart(
         }
         Err(e) => {
             tracing::error!("完成分片上传失败: {:?}", e);
-            let msg = i18n.error(&locale, ErrorCode::MultipartCompleteFailed.i18n_key());
-            ErrorResponse::new(ErrorCode::MultipartCompleteFailed, msg)
-                .to_response(ErrorCode::MultipartCompleteFailed.http_status())
+            let msg = i18n.error(&locale, ErrorCode::General.i18n_key());
+            ErrorResponse::new(ErrorCode::General, msg)
+                .to_response(ErrorCode::General.http_status())
         }
     }
 }
@@ -1034,9 +1009,9 @@ pub async fn abort_multipart(
         }
         Err(e) => {
             tracing::error!("取消分片上传失败: {:?}", e);
-            let msg = i18n.error(&locale, ErrorCode::StorageError.i18n_key());
-            ErrorResponse::new(ErrorCode::StorageError, msg)
-                .to_response(ErrorCode::StorageError.http_status())
+            let msg = i18n.error(&locale, ErrorCode::ServiceUnavailable.i18n_key());
+            ErrorResponse::new(ErrorCode::ServiceUnavailable, msg)
+                .to_response(ErrorCode::ServiceUnavailable.http_status())
         }
     }
 }
@@ -1104,9 +1079,9 @@ pub async fn get_presigned_download_url(
         }
         Err(e) => {
             tracing::error!("获取下载预签名 URL 失败: {:?}", e);
-            let msg = i18n.error(&locale, ErrorCode::StorageError.i18n_key());
-            ErrorResponse::new(ErrorCode::StorageError, msg)
-                .to_response(ErrorCode::StorageError.http_status())
+            let msg = i18n.error(&locale, ErrorCode::ServiceUnavailable.i18n_key());
+            ErrorResponse::new(ErrorCode::ServiceUnavailable, msg)
+                .to_response(ErrorCode::ServiceUnavailable.http_status())
         }
     }
 }
@@ -1163,9 +1138,9 @@ pub async fn refresh_presigned_multipart(
         }
         Err(e) => {
             tracing::error!("刷新分片预签名 URL 失败: {:?}", e);
-            let msg = i18n.error(&locale, ErrorCode::StorageError.i18n_key());
-            ErrorResponse::new(ErrorCode::StorageError, msg)
-                .to_response(ErrorCode::StorageError.http_status())
+            let msg = i18n.error(&locale, ErrorCode::ServiceUnavailable.i18n_key());
+            ErrorResponse::new(ErrorCode::ServiceUnavailable, msg)
+                .to_response(ErrorCode::ServiceUnavailable.http_status())
         }
     }
 }
@@ -1195,9 +1170,9 @@ pub async fn confirm_upload(
         }
         Err(e) => {
             tracing::error!("确认上传失败: {:?}", e);
-            let msg = i18n.error(&locale, ErrorCode::StorageError.i18n_key());
-            ErrorResponse::new(ErrorCode::StorageError, msg)
-                .to_response(ErrorCode::StorageError.http_status())
+            let msg = i18n.error(&locale, ErrorCode::ServiceUnavailable.i18n_key());
+            ErrorResponse::new(ErrorCode::ServiceUnavailable, msg)
+                .to_response(ErrorCode::ServiceUnavailable.http_status())
         }
     }
 }
@@ -1227,9 +1202,9 @@ pub async fn confirm_multipart(
         }
         Err(e) => {
             tracing::error!("确认分片上传失败: {:?}", e);
-            let msg = i18n.error(&locale, ErrorCode::MultipartCompleteFailed.i18n_key());
-            ErrorResponse::new(ErrorCode::MultipartCompleteFailed, msg)
-                .to_response(ErrorCode::MultipartCompleteFailed.http_status())
+            let msg = i18n.error(&locale, ErrorCode::General.i18n_key());
+            ErrorResponse::new(ErrorCode::General, msg)
+                .to_response(ErrorCode::General.http_status())
         }
     }
 }
@@ -1556,10 +1531,10 @@ pub async fn resolve_admin_file_security(
         )),
         Err(error) => {
             tracing::error!("后台文件风险处置失败: {:?}", error);
-            let msg = i18n.error(&locale, ErrorCode::StorageError.i18n_key());
-            ErrorResponse::new(ErrorCode::StorageError, msg)
+            let msg = i18n.error(&locale, ErrorCode::ServiceUnavailable.i18n_key());
+            ErrorResponse::new(ErrorCode::ServiceUnavailable, msg)
                 .with_details(serde_json::json!({ "detail": error.to_string() }))
-                .to_response(ErrorCode::StorageError.http_status())
+                .to_response(ErrorCode::ServiceUnavailable.http_status())
         }
     }
 }
@@ -1581,9 +1556,9 @@ pub async fn delete_file(
         Ok(()) => HttpResponse::Ok().json(SuccessResponse::<()>::ok("success".to_string())),
         Err(e) => {
             tracing::error!("删除文件失败: {:?}", e);
-            let msg = i18n.error(&locale, ErrorCode::StorageError.i18n_key());
-            ErrorResponse::new(ErrorCode::StorageError, msg)
-                .to_response(ErrorCode::StorageError.http_status())
+            let msg = i18n.error(&locale, ErrorCode::ServiceUnavailable.i18n_key());
+            ErrorResponse::new(ErrorCode::ServiceUnavailable, msg)
+                .to_response(ErrorCode::ServiceUnavailable.http_status())
         }
     }
 }

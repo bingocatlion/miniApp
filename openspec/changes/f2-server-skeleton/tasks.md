@@ -32,7 +32,7 @@
 - [x] 4.7 `cargo clippy -p mp-server --all-targets -- -D warnings` 清零（默认与 `--features im` 两种构建；上游存量约 132 处），只做机械修正，不改行为；验证：两种构建的 clippy 退出码 0，第 4 组测试仍全绿
 
 ## 5. 错误码、信封、i18n、分页与七个面（第 3–5 周，BE1）
-- [ ] 5.1 `ErrorCode` 枚举补齐 `error-codes.md` 全部码（含 1004–1006、1104–1105、1206、1303–1304、1603、3000–3902、3404、3419），实现 `http_status()`、`i18n_key()`、`retryable()`；验证：`error_code_dictionary_contract_test` 与 `docs/contracts/error-codes.json` 逐项相等且无 9000–9199（依赖：f1 任务 4.6）
+- [x] 5.1 `ErrorCode` 枚举补齐 `error-codes.md` 全部码（含 1004–1006、1104–1105、1206、1303–1304、1603、3000–3902、3404、3419），实现 `http_status()`、`i18n_key()`、`retryable()`；验证：`error_code_dictionary_contract_test` 与 `docs/contracts/error-codes.json` 逐项相等且无 9000–9199（依赖：f1 任务 4.6）
 - [ ] 5.2 信封：`ErrorResponse{code,error_key,message,details,request_id}`、`SuccessResponse`、`PagedResponse`，`code=1000` 内部原因只记日志；验证：golden 测试 `envelope_golden_test` 覆盖成功、分页、错误三种 JSON，1000 响应体不含内部错误文本
 - [ ] 5.3 三份 `locales/*.toml` 删 IM 词条、补全部 `error_key`；启动时 key 集合比对失败即退出；验证：`should_fail_startup_when_ja_jp_missing_key` 与三语 key 集合相等测试通过
 - [ ] 5.4 语言协商（`?lang` → `users.locale` → `Accept-Language` → 租户默认 → `zh-CN`，只取支持列表）与 `Content-Language`；验证：`locale_negotiation_test` 表驱动 6 例通过

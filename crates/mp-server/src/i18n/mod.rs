@@ -110,8 +110,13 @@ impl I18n {
     }
 
     /// 获取错误消息
+    ///
+    /// 接受 `ErrorCode::i18n_key()` 的完整键（`error.*` 或 `validation.*`），也接受不带表名的短键。
     pub fn error(&self, locale: &str, key: &str) -> String {
-        self.get(locale, "error", key)
+        if let Some(short) = key.strip_prefix("validation.") {
+            return self.get(locale, "validation", short);
+        }
+        self.get(locale, "error", key.strip_prefix("error.").unwrap_or(key))
     }
 
     /// 获取成功消息
@@ -209,5 +214,17 @@ mod tests {
         assert!(I18n::is_supported("ja-JP"));
         assert!(!I18n::is_supported("fr-FR"));
         assert!(!I18n::is_supported("de-DE"));
+    }
+
+    #[test]
+    fn error_accepts_full_and_short_keys() {
+        let i18n = I18n::new(concat!(env!("CARGO_MANIFEST_DIR"), "/locales")).unwrap();
+        let full = i18n.error("en-US", "error.auth.failed");
+        assert_eq!(full, i18n.error("en-US", "auth.failed"));
+        assert_ne!(full, "error.auth.failed");
+        assert_eq!(
+            i18n.error("en-US", "validation.username.required"),
+            i18n.validation("en-US", "username.required")
+        );
     }
 }

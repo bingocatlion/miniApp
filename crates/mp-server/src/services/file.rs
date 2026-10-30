@@ -96,7 +96,7 @@ impl FileService {
         self.storage
             .init()
             .await
-            .map_err(|e| AppError::with_message(ErrorCode::StorageError, e.to_string()))
+            .map_err(|e| AppError::with_message(ErrorCode::ServiceUnavailable, e.to_string()))
     }
 
     /// 获取文件系统配置 (用于客户端)
@@ -1368,7 +1368,7 @@ impl FileService {
         // 验证是否为 direct_s3 模式
         if !self.is_direct_s3_mode() {
             return Err(AppError::with_message(
-                ErrorCode::StorageError,
+                ErrorCode::ServiceUnavailable,
                 "Presigned URLs are only available in direct_s3 mode",
             ));
         }
@@ -1474,7 +1474,7 @@ impl FileService {
         // 验证是否为 direct_s3 模式
         if !self.is_direct_s3_mode() {
             return Err(AppError::with_message(
-                ErrorCode::StorageError,
+                ErrorCode::ServiceUnavailable,
                 "Presigned URLs are only available in direct_s3 mode",
             ));
         }
@@ -1523,7 +1523,7 @@ impl FileService {
         // 验证是否为 direct_s3 模式
         if !self.is_direct_s3_mode() {
             return Err(AppError::with_message(
-                ErrorCode::StorageError,
+                ErrorCode::ServiceUnavailable,
                 "Presigned URLs are only available in direct_s3 mode",
             ));
         }
@@ -1653,7 +1653,7 @@ impl FileService {
     ) -> Result<PresignedMultipartRefreshResponse, AppError> {
         if !self.is_direct_s3_mode() {
             return Err(AppError::with_message(
-                ErrorCode::StorageError,
+                ErrorCode::ServiceUnavailable,
                 "Presigned URLs are only available in direct_s3 mode",
             ));
         }
@@ -1950,15 +1950,15 @@ impl FileService {
                 AppError::with_message(ErrorCode::FileNotFound, e.to_string())
             }
             StorageError::ValidationError(_) => {
-                AppError::with_message(ErrorCode::FileMd5Mismatch, e.to_string())
+                AppError::with_message(ErrorCode::InvalidParams, e.to_string())
             }
             StorageError::MultipartError(_) => {
-                AppError::with_message(ErrorCode::MultipartUploadFailed, e.to_string())
+                AppError::with_message(ErrorCode::General, e.to_string())
             }
             StorageError::PresignedUrlError(_) => {
-                AppError::with_message(ErrorCode::StorageError, e.to_string())
+                AppError::with_message(ErrorCode::ServiceUnavailable, e.to_string())
             }
-            _ => AppError::with_message(ErrorCode::StorageError, e.to_string()),
+            _ => AppError::with_message(ErrorCode::ServiceUnavailable, e.to_string()),
         }
     }
 }

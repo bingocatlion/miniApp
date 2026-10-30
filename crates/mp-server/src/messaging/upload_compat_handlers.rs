@@ -640,18 +640,17 @@ impl UploadGetFileCompatHandler {
 
         let mut last_err: Option<ProtocolError> = None;
         for bucket in candidates {
-            let attempt =
-                block_on_app(async {
-                    let service = self.deps.file_service.read().await;
-                    let mut range = service
-                        .download_file_range(user_id, file_id, &bucket, offset, end)
-                        .await?;
-                    let mut data = Vec::new();
-                    range.stream.read_to_end(&mut data).await.map_err(|e| {
-                        AppError::with_message(ErrorCode::StorageError, e.to_string())
-                    })?;
-                    Ok(data)
-                });
+            let attempt = block_on_app(async {
+                let service = self.deps.file_service.read().await;
+                let mut range = service
+                    .download_file_range(user_id, file_id, &bucket, offset, end)
+                    .await?;
+                let mut data = Vec::new();
+                range.stream.read_to_end(&mut data).await.map_err(|e| {
+                    AppError::with_message(ErrorCode::ServiceUnavailable, e.to_string())
+                })?;
+                Ok(data)
+            });
             match attempt {
                 Ok(bytes) => return Ok(bytes),
                 Err(err) => last_err = Some(err),

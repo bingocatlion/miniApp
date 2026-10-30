@@ -195,7 +195,7 @@ const BUSINESS_TRACE_SPECS: &[BusinessTraceAcceptanceSpec] = &[
         source_markers: &[
             "FILE_UPLOAD_TRACE",
             "FILE_DOWNLOAD_TRACE",
-            "ErrorCode::FileUploadFailed",
+            "ErrorCode::General",
             "ErrorCode::FileNotFound",
         ],
         tempo_query_terms: &[

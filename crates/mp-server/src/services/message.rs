@@ -39,7 +39,7 @@ impl MessageService {
         match err {
             RepositoryError::Validation(_) => ErrorCode::InvalidParams,
             RepositoryError::NotFound(_) => ErrorCode::ResourceNotFound,
-            _ => ErrorCode::MessageSendFailed,
+            _ => ErrorCode::General,
         }
     }
 

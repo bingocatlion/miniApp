@@ -8,53 +8,88 @@ use actix_web::{http::StatusCode, HttpResponse, ResponseError};
 use serde::Serialize;
 use std::fmt;
 
-/// 错误码枚举
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Error codes from `docs/detailed-design/_conventions/error-codes.md`.
+///
+/// Hand-written for `match`; `tests/error_code_dictionary_contract_test.rs` compares every variant
+/// with `docs/contracts/error-codes.json` (code, HTTP status, i18n key, retryable).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ErrorCode {
-    // 通用错误 (1000-1099)
     General = 1000,
     InvalidParams = 1001,
     ResourceNotFound = 1002,
     ServiceUnavailable = 1003,
-
-    // 认证错误 (1100-1199)
+    CursorExpired = 1004,
+    RateLimited = 1005,
+    SdkTooOld = 1006,
     AuthFailed = 1100,
     TokenExpired = 1101,
     TokenInvalid = 1102,
     PermissionDenied = 1103,
-
-    // 用户错误 (1200-1299)
+    MfaRequired = 1104,
+    CsrfInvalid = 1105,
     UserDisabled = 1200,
     UserExists = 1201,
     PasswordMismatch = 1202,
     PasswordWrong = 1203,
-
-    // 租户错误 (1300-1399)
+    DeviceLimitExceeded = 1206,
     TenantNotFound = 1300,
     TenantSuspended = 1301,
     TenantAccessDenied = 1302,
     TenantInactive = 1303,
-
-    // 菜单错误 (1400-1499)
+    TenantQuotaExceeded = 1304,
     MenuNotFound = 1400,
-
-    // 消息错误 (1500-1599)
-    MessageSendFailed = 1500,
-    WebSocketConnectFailed = 1501,
-
-    // 文件错误 (1600-1699)
     FileNotFound = 1600,
-    FileUploadFailed = 1601,
-    FileTooLarge = 1602,
-    FileTypeNotAllowed = 1603,
-    FileMd5Mismatch = 1604,
-    MultipartInitFailed = 1605,
-    MultipartUploadFailed = 1606,
-    MultipartCompleteFailed = 1607,
-    BucketNotFound = 1608,
-    StorageError = 1609,
-
-    // 验证错误 (2000-2099)
+    FileTooLarge = 1601,
+    FileTypeNotAllowed = 1602,
+    FileUploadIncomplete = 1603,
+    MiniAppNotFound = 3000,
+    MiniAppSuspended = 3001,
+    MiniAppNameTaken = 3002,
+    MiniAppHostNotBound = 3003,
+    CapabilityNotDeclared = 3004,
+    PackageInvalid = 3100,
+    PackageTooLarge = 3101,
+    PackageAppIdMismatch = 3102,
+    VersionStateInvalid = 3103,
+    VersionNotFound = 3104,
+    PackageScanFailed = 3105,
+    ReviewRequired = 3200,
+    ReviewAlreadyDecided = 3201,
+    ReviewerConflict = 3202,
+    PlatformReviewPending = 3203,
+    ReviewNotClaimed = 3204,
+    ReleaseGateFailed = 3300,
+    MiniAppDelisted = 3301,
+    NotInRollout = 3302,
+    RolloutRatioInvalid = 3303,
+    HostKeyInvalid = 3400,
+    SignatureInvalid = 3401,
+    CodeExpired = 3402,
+    HostAppSuspended = 3403,
+    ManifestTokenInvalid = 3404,
+    OAuthInvalidClient = 3410,
+    OAuthInvalidGrant = 3411,
+    OAuthInvalidScope = 3412,
+    OAuthConsentRequired = 3413,
+    OAuthTokenRevoked = 3414,
+    OAuthRefreshReuse = 3415,
+    OAuthDomainNotAllowed = 3416,
+    OAuthRedirectMismatch = 3417,
+    OAuthClientAuthRequired = 3418,
+    OAuthInsufficientScope = 3419,
+    SearchDisabled = 3500,
+    SearchUnavailable = 3501,
+    AnalyticsDisabled = 3600,
+    AnalyticsUnavailable = 3601,
+    FileQuotaExceeded = 3700,
+    FileTooLargeForPlan = 3701,
+    ImDisabled = 3800,
+    ImSessionNotAllowed = 3801,
+    ImQuotaExceeded = 3802,
+    RequestConflict = 3900,
+    RevisionConflict = 3901,
+    SecondApprovalRequired = 3902,
+    // Validation range 2000–2006 (`validation.*`), kept from upstream.
     UsernameRequired = 2000,
     UsernameTooShort = 2001,
     UsernameTooLong = 2002,
@@ -65,88 +100,287 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
-    /// 获取错误码的 i18n 键名
-    pub fn i18n_key(&self) -> &'static str {
+    /// Every variant, in code order.
+    pub const ALL: &[ErrorCode] = &[
+        ErrorCode::General,
+        ErrorCode::InvalidParams,
+        ErrorCode::ResourceNotFound,
+        ErrorCode::ServiceUnavailable,
+        ErrorCode::CursorExpired,
+        ErrorCode::RateLimited,
+        ErrorCode::SdkTooOld,
+        ErrorCode::AuthFailed,
+        ErrorCode::TokenExpired,
+        ErrorCode::TokenInvalid,
+        ErrorCode::PermissionDenied,
+        ErrorCode::MfaRequired,
+        ErrorCode::CsrfInvalid,
+        ErrorCode::UserDisabled,
+        ErrorCode::UserExists,
+        ErrorCode::PasswordMismatch,
+        ErrorCode::PasswordWrong,
+        ErrorCode::DeviceLimitExceeded,
+        ErrorCode::TenantNotFound,
+        ErrorCode::TenantSuspended,
+        ErrorCode::TenantAccessDenied,
+        ErrorCode::TenantInactive,
+        ErrorCode::TenantQuotaExceeded,
+        ErrorCode::MenuNotFound,
+        ErrorCode::FileNotFound,
+        ErrorCode::FileTooLarge,
+        ErrorCode::FileTypeNotAllowed,
+        ErrorCode::FileUploadIncomplete,
+        ErrorCode::UsernameRequired,
+        ErrorCode::UsernameTooShort,
+        ErrorCode::UsernameTooLong,
+        ErrorCode::PasswordRequired,
+        ErrorCode::PasswordTooShort,
+        ErrorCode::EmailRequired,
+        ErrorCode::EmailInvalid,
+        ErrorCode::MiniAppNotFound,
+        ErrorCode::MiniAppSuspended,
+        ErrorCode::MiniAppNameTaken,
+        ErrorCode::MiniAppHostNotBound,
+        ErrorCode::CapabilityNotDeclared,
+        ErrorCode::PackageInvalid,
+        ErrorCode::PackageTooLarge,
+        ErrorCode::PackageAppIdMismatch,
+        ErrorCode::VersionStateInvalid,
+        ErrorCode::VersionNotFound,
+        ErrorCode::PackageScanFailed,
+        ErrorCode::ReviewRequired,
+        ErrorCode::ReviewAlreadyDecided,
+        ErrorCode::ReviewerConflict,
+        ErrorCode::PlatformReviewPending,
+        ErrorCode::ReviewNotClaimed,
+        ErrorCode::ReleaseGateFailed,
+        ErrorCode::MiniAppDelisted,
+        ErrorCode::NotInRollout,
+        ErrorCode::RolloutRatioInvalid,
+        ErrorCode::HostKeyInvalid,
+        ErrorCode::SignatureInvalid,
+        ErrorCode::CodeExpired,
+        ErrorCode::HostAppSuspended,
+        ErrorCode::ManifestTokenInvalid,
+        ErrorCode::OAuthInvalidClient,
+        ErrorCode::OAuthInvalidGrant,
+        ErrorCode::OAuthInvalidScope,
+        ErrorCode::OAuthConsentRequired,
+        ErrorCode::OAuthTokenRevoked,
+        ErrorCode::OAuthRefreshReuse,
+        ErrorCode::OAuthDomainNotAllowed,
+        ErrorCode::OAuthRedirectMismatch,
+        ErrorCode::OAuthClientAuthRequired,
+        ErrorCode::OAuthInsufficientScope,
+        ErrorCode::SearchDisabled,
+        ErrorCode::SearchUnavailable,
+        ErrorCode::AnalyticsDisabled,
+        ErrorCode::AnalyticsUnavailable,
+        ErrorCode::FileQuotaExceeded,
+        ErrorCode::FileTooLargeForPlan,
+        ErrorCode::ImDisabled,
+        ErrorCode::ImSessionNotAllowed,
+        ErrorCode::ImQuotaExceeded,
+        ErrorCode::RequestConflict,
+        ErrorCode::RevisionConflict,
+        ErrorCode::SecondApprovalRequired,
+    ];
+
+    /// Numeric code carried in the envelope `code` field.
+    pub const fn code(self) -> i32 {
+        self as i32
+    }
+
+    /// Full i18n key (`error.*` or `validation.*`), also returned as the envelope `error_key`.
+    pub const fn i18n_key(&self) -> &'static str {
         match self {
-            ErrorCode::General => "general",
-            ErrorCode::InvalidParams => "params.invalid",
-            ErrorCode::ResourceNotFound => "resource.not_found",
-            ErrorCode::ServiceUnavailable => "service.unavailable",
-            ErrorCode::AuthFailed => "auth.failed",
-            ErrorCode::TokenExpired => "auth.token_expired",
-            ErrorCode::TokenInvalid => "auth.token_invalid",
-            ErrorCode::PermissionDenied => "permission.denied",
-            ErrorCode::UserDisabled => "user.disabled",
-            ErrorCode::UserExists => "user.exists",
-            ErrorCode::PasswordMismatch => "password.mismatch",
-            ErrorCode::PasswordWrong => "password.wrong",
-            ErrorCode::TenantNotFound => "tenant.not_found",
-            ErrorCode::TenantSuspended => "tenant.suspended",
-            ErrorCode::TenantAccessDenied => "tenant.access_denied",
-            ErrorCode::TenantInactive => "tenant.inactive",
-            ErrorCode::MenuNotFound => "menu.not_found",
-            ErrorCode::MessageSendFailed => "message.send_failed",
-            ErrorCode::WebSocketConnectFailed => "websocket.connect_failed",
-            ErrorCode::FileNotFound => "file.not_found",
-            ErrorCode::FileUploadFailed => "file.upload_failed",
-            ErrorCode::FileTooLarge => "file.too_large",
-            ErrorCode::FileTypeNotAllowed => "file.type_not_allowed",
-            ErrorCode::FileMd5Mismatch => "file.md5_mismatch",
-            ErrorCode::MultipartInitFailed => "file.multipart_init_failed",
-            ErrorCode::MultipartUploadFailed => "file.multipart_upload_failed",
-            ErrorCode::MultipartCompleteFailed => "file.multipart_complete_failed",
-            ErrorCode::BucketNotFound => "file.bucket_not_found",
-            ErrorCode::StorageError => "file.storage_error",
-            ErrorCode::UsernameRequired => "username.required",
-            ErrorCode::UsernameTooShort => "username.too_short",
-            ErrorCode::UsernameTooLong => "username.too_long",
-            ErrorCode::PasswordRequired => "password.required",
-            ErrorCode::PasswordTooShort => "password.too_short",
-            ErrorCode::EmailRequired => "email.required",
-            ErrorCode::EmailInvalid => "email.invalid",
+            ErrorCode::General => "error.general",
+            ErrorCode::InvalidParams => "error.params.invalid",
+            ErrorCode::ResourceNotFound => "error.resource.not_found",
+            ErrorCode::ServiceUnavailable => "error.service.unavailable",
+            ErrorCode::CursorExpired => "error.cursor.expired",
+            ErrorCode::RateLimited => "error.rate_limited",
+            ErrorCode::SdkTooOld => "error.sdk.too_old",
+            ErrorCode::AuthFailed => "error.auth.failed",
+            ErrorCode::TokenExpired => "error.auth.token_expired",
+            ErrorCode::TokenInvalid => "error.auth.token_invalid",
+            ErrorCode::PermissionDenied => "error.permission.denied",
+            ErrorCode::MfaRequired => "error.auth.mfa_required",
+            ErrorCode::CsrfInvalid => "error.auth.csrf",
+            ErrorCode::UserDisabled => "error.user.disabled",
+            ErrorCode::UserExists => "error.user.exists",
+            ErrorCode::PasswordMismatch => "error.password.mismatch",
+            ErrorCode::PasswordWrong => "error.password.wrong",
+            ErrorCode::DeviceLimitExceeded => "error.user.device_limit",
+            ErrorCode::TenantNotFound => "error.tenant.not_found",
+            ErrorCode::TenantSuspended => "error.tenant.suspended",
+            ErrorCode::TenantAccessDenied => "error.tenant.access_denied",
+            ErrorCode::TenantInactive => "error.tenant.inactive",
+            ErrorCode::TenantQuotaExceeded => "error.tenant.quota_exceeded",
+            ErrorCode::MenuNotFound => "error.menu.not_found",
+            ErrorCode::FileNotFound => "error.file.not_found",
+            ErrorCode::FileTooLarge => "error.file.too_large",
+            ErrorCode::FileTypeNotAllowed => "error.file.type",
+            ErrorCode::FileUploadIncomplete => "error.file.incomplete",
+            ErrorCode::MiniAppNotFound => "error.miniapp.not_found",
+            ErrorCode::MiniAppSuspended => "error.miniapp.suspended",
+            ErrorCode::MiniAppNameTaken => "error.miniapp.name_taken",
+            ErrorCode::MiniAppHostNotBound => "error.miniapp.host_not_bound",
+            ErrorCode::CapabilityNotDeclared => "error.miniapp.capability",
+            ErrorCode::PackageInvalid => "error.package.invalid",
+            ErrorCode::PackageTooLarge => "error.package.too_large",
+            ErrorCode::PackageAppIdMismatch => "error.package.appid_mismatch",
+            ErrorCode::VersionStateInvalid => "error.version.state",
+            ErrorCode::VersionNotFound => "error.version.not_found",
+            ErrorCode::PackageScanFailed => "error.package.scan_failed",
+            ErrorCode::ReviewRequired => "error.review.required",
+            ErrorCode::ReviewAlreadyDecided => "error.review.decided",
+            ErrorCode::ReviewerConflict => "error.review.reviewer_conflict",
+            ErrorCode::PlatformReviewPending => "error.review.platform_pending",
+            ErrorCode::ReviewNotClaimed => "error.review.not_claimed",
+            ErrorCode::ReleaseGateFailed => "error.release.gate",
+            ErrorCode::MiniAppDelisted => "error.release.delisted",
+            ErrorCode::NotInRollout => "error.release.not_in_rollout",
+            ErrorCode::RolloutRatioInvalid => "error.release.ratio",
+            ErrorCode::HostKeyInvalid => "error.host.key_invalid",
+            ErrorCode::SignatureInvalid => "error.host.signature",
+            ErrorCode::CodeExpired => "error.host.code_expired",
+            ErrorCode::HostAppSuspended => "error.host.suspended",
+            ErrorCode::ManifestTokenInvalid => "error.host.manifest_token",
+            ErrorCode::OAuthInvalidClient => "error.oauth.invalid_client",
+            ErrorCode::OAuthInvalidGrant => "error.oauth.invalid_grant",
+            ErrorCode::OAuthInvalidScope => "error.oauth.invalid_scope",
+            ErrorCode::OAuthConsentRequired => "error.oauth.consent_required",
+            ErrorCode::OAuthTokenRevoked => "error.oauth.revoked",
+            ErrorCode::OAuthRefreshReuse => "error.oauth.refresh_reuse",
+            ErrorCode::OAuthDomainNotAllowed => "error.oauth.domain",
+            ErrorCode::OAuthRedirectMismatch => "error.oauth.redirect",
+            ErrorCode::OAuthClientAuthRequired => "error.oauth.client_auth",
+            ErrorCode::OAuthInsufficientScope => "error.oauth.insufficient_scope",
+            ErrorCode::SearchDisabled => "error.search.disabled",
+            ErrorCode::SearchUnavailable => "error.search.unavailable",
+            ErrorCode::AnalyticsDisabled => "error.analytics.disabled",
+            ErrorCode::AnalyticsUnavailable => "error.analytics.unavailable",
+            ErrorCode::FileQuotaExceeded => "error.file.quota",
+            ErrorCode::FileTooLargeForPlan => "error.file.plan_size",
+            ErrorCode::ImDisabled => "error.im.disabled",
+            ErrorCode::ImSessionNotAllowed => "error.im.session",
+            ErrorCode::ImQuotaExceeded => "error.im.quota",
+            ErrorCode::RequestConflict => "error.request.conflict",
+            ErrorCode::RevisionConflict => "error.request.revision",
+            ErrorCode::SecondApprovalRequired => "error.request.second_approval",
+            ErrorCode::UsernameRequired => "validation.username.required",
+            ErrorCode::UsernameTooShort => "validation.username.too_short",
+            ErrorCode::UsernameTooLong => "validation.username.too_long",
+            ErrorCode::PasswordRequired => "validation.password.required",
+            ErrorCode::PasswordTooShort => "validation.password.too_short",
+            ErrorCode::EmailRequired => "validation.email.required",
+            ErrorCode::EmailInvalid => "validation.email.invalid",
         }
     }
 
-    /// 获取错误码的 HTTP 状态码
+    /// HTTP status the code maps to.
     pub fn http_status(&self) -> StatusCode {
         match self {
-            ErrorCode::General => StatusCode::INTERNAL_SERVER_ERROR,
-            ErrorCode::InvalidParams => StatusCode::BAD_REQUEST,
-            ErrorCode::ResourceNotFound => StatusCode::NOT_FOUND,
-            ErrorCode::ServiceUnavailable => StatusCode::SERVICE_UNAVAILABLE,
-            ErrorCode::AuthFailed => StatusCode::UNAUTHORIZED,
-            ErrorCode::TokenExpired => StatusCode::UNAUTHORIZED,
-            ErrorCode::TokenInvalid => StatusCode::UNAUTHORIZED,
-            ErrorCode::PermissionDenied => StatusCode::FORBIDDEN,
-            ErrorCode::UserDisabled => StatusCode::FORBIDDEN,
-            ErrorCode::UserExists => StatusCode::CONFLICT,
-            ErrorCode::PasswordMismatch => StatusCode::BAD_REQUEST,
-            ErrorCode::PasswordWrong => StatusCode::UNAUTHORIZED,
-            ErrorCode::TenantNotFound => StatusCode::NOT_FOUND,
-            ErrorCode::TenantSuspended => StatusCode::FORBIDDEN,
-            ErrorCode::TenantAccessDenied => StatusCode::FORBIDDEN,
-            ErrorCode::TenantInactive => StatusCode::FORBIDDEN,
-            ErrorCode::MenuNotFound => StatusCode::NOT_FOUND,
-            ErrorCode::MessageSendFailed => StatusCode::INTERNAL_SERVER_ERROR,
-            ErrorCode::WebSocketConnectFailed => StatusCode::INTERNAL_SERVER_ERROR,
-            ErrorCode::FileNotFound => StatusCode::NOT_FOUND,
-            ErrorCode::FileUploadFailed => StatusCode::INTERNAL_SERVER_ERROR,
-            ErrorCode::FileTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+            ErrorCode::SecondApprovalRequired => StatusCode::ACCEPTED,
+            ErrorCode::InvalidParams
+            | ErrorCode::CursorExpired
+            | ErrorCode::PasswordMismatch
+            | ErrorCode::PasswordWrong
+            | ErrorCode::PackageInvalid
+            | ErrorCode::PackageAppIdMismatch
+            | ErrorCode::PackageScanFailed
+            | ErrorCode::RolloutRatioInvalid
+            | ErrorCode::CodeExpired
+            | ErrorCode::OAuthInvalidGrant
+            | ErrorCode::OAuthInvalidScope
+            | ErrorCode::OAuthRedirectMismatch => StatusCode::BAD_REQUEST,
+            ErrorCode::AuthFailed
+            | ErrorCode::TokenExpired
+            | ErrorCode::TokenInvalid
+            | ErrorCode::MfaRequired
+            | ErrorCode::HostKeyInvalid
+            | ErrorCode::SignatureInvalid
+            | ErrorCode::ManifestTokenInvalid
+            | ErrorCode::OAuthInvalidClient
+            | ErrorCode::OAuthTokenRevoked
+            | ErrorCode::OAuthRefreshReuse
+            | ErrorCode::OAuthClientAuthRequired => StatusCode::UNAUTHORIZED,
+            ErrorCode::PermissionDenied
+            | ErrorCode::CsrfInvalid
+            | ErrorCode::UserDisabled
+            | ErrorCode::DeviceLimitExceeded
+            | ErrorCode::TenantSuspended
+            | ErrorCode::TenantAccessDenied
+            | ErrorCode::TenantInactive
+            | ErrorCode::TenantQuotaExceeded
+            | ErrorCode::MiniAppSuspended
+            | ErrorCode::CapabilityNotDeclared
+            | ErrorCode::ReviewerConflict
+            | ErrorCode::HostAppSuspended
+            | ErrorCode::OAuthConsentRequired
+            | ErrorCode::OAuthDomainNotAllowed
+            | ErrorCode::OAuthInsufficientScope
+            | ErrorCode::FileQuotaExceeded
+            | ErrorCode::ImSessionNotAllowed
+            | ErrorCode::ImQuotaExceeded => StatusCode::FORBIDDEN,
+            ErrorCode::ResourceNotFound
+            | ErrorCode::TenantNotFound
+            | ErrorCode::MenuNotFound
+            | ErrorCode::FileNotFound
+            | ErrorCode::MiniAppNotFound
+            | ErrorCode::VersionNotFound
+            | ErrorCode::MiniAppDelisted
+            | ErrorCode::NotInRollout
+            | ErrorCode::SearchDisabled
+            | ErrorCode::AnalyticsDisabled
+            | ErrorCode::ImDisabled => StatusCode::NOT_FOUND,
+            ErrorCode::UserExists
+            | ErrorCode::FileUploadIncomplete
+            | ErrorCode::MiniAppNameTaken
+            | ErrorCode::MiniAppHostNotBound
+            | ErrorCode::VersionStateInvalid
+            | ErrorCode::ReviewRequired
+            | ErrorCode::ReviewAlreadyDecided
+            | ErrorCode::PlatformReviewPending
+            | ErrorCode::ReviewNotClaimed
+            | ErrorCode::ReleaseGateFailed
+            | ErrorCode::RequestConflict
+            | ErrorCode::RevisionConflict => StatusCode::CONFLICT,
+            ErrorCode::FileTooLarge
+            | ErrorCode::PackageTooLarge
+            | ErrorCode::FileTooLargeForPlan => StatusCode::PAYLOAD_TOO_LARGE,
             ErrorCode::FileTypeNotAllowed => StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            ErrorCode::FileMd5Mismatch => StatusCode::BAD_REQUEST,
-            ErrorCode::MultipartInitFailed => StatusCode::INTERNAL_SERVER_ERROR,
-            ErrorCode::MultipartUploadFailed => StatusCode::INTERNAL_SERVER_ERROR,
-            ErrorCode::MultipartCompleteFailed => StatusCode::INTERNAL_SERVER_ERROR,
-            ErrorCode::BucketNotFound => StatusCode::NOT_FOUND,
-            ErrorCode::StorageError => StatusCode::INTERNAL_SERVER_ERROR,
-            _ => StatusCode::BAD_REQUEST, // 验证错误
+            ErrorCode::SdkTooOld => StatusCode::UPGRADE_REQUIRED,
+            ErrorCode::RateLimited => StatusCode::TOO_MANY_REQUESTS,
+            ErrorCode::General => StatusCode::INTERNAL_SERVER_ERROR,
+            ErrorCode::ServiceUnavailable
+            | ErrorCode::SearchUnavailable
+            | ErrorCode::AnalyticsUnavailable => StatusCode::SERVICE_UNAVAILABLE,
+            ErrorCode::UsernameRequired
+            | ErrorCode::UsernameTooShort
+            | ErrorCode::UsernameTooLong
+            | ErrorCode::PasswordRequired
+            | ErrorCode::PasswordTooShort
+            | ErrorCode::EmailRequired
+            | ErrorCode::EmailInvalid => StatusCode::BAD_REQUEST,
         }
     }
 
-    /// 获取错误码的类别
+    /// Whether a client may retry with backoff (retry class R2 in the dictionary).
+    pub const fn retryable(&self) -> bool {
+        matches!(
+            self,
+            ErrorCode::ServiceUnavailable
+                | ErrorCode::RateLimited
+                | ErrorCode::SearchUnavailable
+                | ErrorCode::AnalyticsUnavailable
+        )
+    }
+
+    /// Message table of the key: `validation` for 2000–2006, otherwise `error`.
     pub fn category(&self) -> &'static str {
-        let code = *self as i32;
-        if code >= 2000 {
+        if (2000..3000).contains(&self.code()) {
             "validation"
         } else {
             "error"
@@ -375,9 +609,12 @@ mod tests {
 
     #[test]
     fn test_error_code_i18n_key() {
-        assert_eq!(ErrorCode::AuthFailed.i18n_key(), "auth.failed");
-        assert_eq!(ErrorCode::UserDisabled.i18n_key(), "user.disabled");
-        assert_eq!(ErrorCode::UsernameRequired.i18n_key(), "username.required");
+        assert_eq!(ErrorCode::AuthFailed.i18n_key(), "error.auth.failed");
+        assert_eq!(ErrorCode::UserDisabled.i18n_key(), "error.user.disabled");
+        assert_eq!(
+            ErrorCode::UsernameRequired.i18n_key(),
+            "validation.username.required"
+        );
     }
 
     #[test]
@@ -406,5 +643,32 @@ mod tests {
             ErrorCode::ServiceUnavailable.http_status(),
             StatusCode::SERVICE_UNAVAILABLE
         );
+        assert_eq!(
+            ErrorCode::SdkTooOld.http_status(),
+            StatusCode::UPGRADE_REQUIRED
+        );
+        assert_eq!(
+            ErrorCode::SecondApprovalRequired.http_status(),
+            StatusCode::ACCEPTED
+        );
+    }
+
+    #[test]
+    fn retryable_matches_dictionary_r2_class() {
+        let retryable: Vec<i32> = ErrorCode::ALL
+            .iter()
+            .filter(|c| c.retryable())
+            .map(|c| c.code())
+            .collect();
+        assert_eq!(retryable, vec![1003, 1005, 3501, 3601]);
+    }
+
+    #[test]
+    fn all_lists_each_variant_once_in_code_order() {
+        let codes: Vec<i32> = ErrorCode::ALL.iter().map(|c| c.code()).collect();
+        let mut sorted = codes.clone();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(codes, sorted);
     }
 }

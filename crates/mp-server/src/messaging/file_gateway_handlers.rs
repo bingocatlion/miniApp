@@ -740,7 +740,10 @@ impl RpcHandler for FileDownloadHandler {
                     .await?;
                 let mut data = Vec::new();
                 range.stream.read_to_end(&mut data).await.map_err(|e| {
-                    AppError::with_message(crate::errors::ErrorCode::StorageError, e.to_string())
+                    AppError::with_message(
+                        crate::errors::ErrorCode::ServiceUnavailable,
+                        e.to_string(),
+                    )
                 })?;
                 let media_info = service.get_file_media_info(&req.file_id).await?;
                 Ok(FileDownloadResponse {

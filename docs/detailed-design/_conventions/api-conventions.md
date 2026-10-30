@@ -21,7 +21,7 @@
 
 ```json
 { "code": 0, "message": "成功", "data": { } }
-{ "code": 3100, "error_key": "miniapp.package_invalid", "message": "包缺少 main/logic.js", "details": {"missing": ["main/logic.js"]}, "request_id": "req_01J…" }
+{ "code": 3100, "error_key": "error.package.invalid", "message": "包缺少 main/logic.js", "details": {"missing": ["main/logic.js"]}, "request_id": "req_01J…" }
 { "code": 0, "message": "成功", "data": [ ], "pagination": {"page": 1, "page_size": 20, "total": 137, "total_pages": 7} }
 ```
 
