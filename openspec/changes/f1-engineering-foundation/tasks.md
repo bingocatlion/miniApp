@@ -57,3 +57,13 @@
 
 - [ ] 6.1 复核 F 退出标准第 4 条：`catalog-drift` 绿；`mp-contract` 中 262 个方法 ID 都有 handler trait 与 DTO，`mp-sdk-core::management` 有对应方法；`catalog_contract_test` 中全部未实现方法 404；覆盖率报告进 CI；验证：在 `docs/gates/G4-f1.md` 记录 CI 运行链接、各计数与未实现清单
 - [ ] 6.2 移除 F 期间的 `NOT_YET_PRESENT` 豁免中剩余的 `sdk/core` 与 `web/apps/*` 两项（`crates/mp-server` 已在 f2 任务 8.1 移除），`sdk-harmony` 改为阻断（依赖：f7 任务 10.5（Harmony NAPI 壳合入））；验证：workflow 文件中不再含 `NOT_YET_PRESENT`，`sdk-harmony` 无 `continue-on-error`
+
+## Workflow follow-up
+
+延后记录（2026-10-30 用户决定：暂不处理 GitHub Actions 计费，以后升级 Pro 时一并完成）。以下任务的实现已提交，仅缺在 GitHub 上的验证，保持未勾选：
+
+- 需要 Actions 运行（账号计费失败，作业不启动）：2.1、2.6、2.7、2.8、2.12、4.8、4.9、4.12、5.1。
+- 需要 GitHub Pro 或公开仓库（私有仓库不能开分支保护）：2.13。
+- 需要允许通过 npx 下载外部工具：4.5（`@redocly/cli`）、2.11（`@mermaid-js/mermaid-cli`）。
+- 依赖其他 change 或第 14 周：5.2（f2 任务 5.10）、6.1、6.2。
+- 4 个工作流已手动停用；恢复：`for w in rust frontend sdk dd; do gh workflow enable "$w"; done`，随后推送一次触发全量 CI。
