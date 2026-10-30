@@ -29,6 +29,8 @@ pub mod errors;
 pub mod middleware;
 // 请求级上下文（request_id），供无 HttpRequest 的代码读取
 pub mod request_context;
+// 分页提取器（页码 / 游标）
+pub mod pagination;
 pub mod services;
 
 // 安全模块

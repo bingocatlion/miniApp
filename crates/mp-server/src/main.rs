@@ -9,6 +9,8 @@ mod errors;
 // shared with the library (dead_code already allowed inside); the binary uses a subset
 mod i18n;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
+mod pagination;
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod request_context;
 // IM / updates / cluster / P2P: feature `im` (backend-copy-plan §4, ADR-0001)
 #[cfg(feature = "im")]

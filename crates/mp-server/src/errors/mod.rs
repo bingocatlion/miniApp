@@ -440,14 +440,41 @@ impl std::error::Error for AppError {}
 pub struct JsonApiError {
     pub code: ErrorCode,
     pub message: String,
+    /// 信封 `details`（如 `fields[]`、`current_revision`）。
+    pub details: Option<serde_json::Value>,
 }
 
 impl JsonApiError {
+    /// 用错误码在当前请求语言下的本地化文案创建错误。
+    pub fn new(code: ErrorCode) -> Self {
+        Self {
+            code,
+            message: localized_message(code),
+            details: None,
+        }
+    }
+
+    /// 参数校验失败（1001），`details.fields[]` 逐项列出字段与原因。
+    pub fn invalid_fields(fields: &[(&str, &str)]) -> Self {
+        let fields: Vec<serde_json::Value> = fields
+            .iter()
+            .map(|(field, reason)| serde_json::json!({"field": field, "reason": reason}))
+            .collect();
+        Self::new(ErrorCode::InvalidParams).with_details(serde_json::json!({ "fields": fields }))
+    }
+
+    /// 附加信封 `details`。
+    pub fn with_details(mut self, details: serde_json::Value) -> Self {
+        self.details = Some(details);
+        self
+    }
+
     /// 创建未授权错误
     pub fn unauthorized(message: impl Into<String>) -> Self {
         Self {
             code: ErrorCode::AuthFailed,
             message: message.into(),
+            details: None,
         }
     }
 
@@ -456,6 +483,7 @@ impl JsonApiError {
         Self {
             code: ErrorCode::TokenInvalid,
             message: message.into(),
+            details: None,
         }
     }
 
@@ -464,6 +492,7 @@ impl JsonApiError {
         Self {
             code: ErrorCode::PermissionDenied,
             message: message.into(),
+            details: None,
         }
     }
 
@@ -472,6 +501,7 @@ impl JsonApiError {
         Self {
             code,
             message: message.into(),
+            details: None,
         }
     }
 
@@ -480,6 +510,7 @@ impl JsonApiError {
         Self {
             code: ErrorCode::ServiceUnavailable,
             message: message.into(),
+            details: None,
         }
     }
 }
@@ -498,7 +529,9 @@ impl ResponseError for JsonApiError {
     }
 
     fn error_response(&self) -> HttpResponse {
-        ErrorResponse::new(self.code, self.message.clone()).to_response(self.status_code())
+        let mut body = ErrorResponse::new(self.code, self.message.clone());
+        body.details = self.details.clone();
+        body.to_response(self.status_code())
     }
 }
 
@@ -523,11 +556,16 @@ pub const GENERAL_ERROR_MESSAGE: &str = "Internal server error";
 /// `error.general` 在当前请求语言下的文案；没有登记 I18n 时用 [`GENERAL_ERROR_MESSAGE`]。
 fn general_message() -> String {
     match crate::i18n::global() {
-        Some(i18n) => i18n.error(
-            &crate::request_context::current_locale(),
-            ErrorCode::General.i18n_key(),
-        ),
+        Some(_) => localized_message(ErrorCode::General),
         None => GENERAL_ERROR_MESSAGE.to_string(),
+    }
+}
+
+/// 错误码在当前请求语言下的文案；没有登记 I18n 时退回 `error_key`。
+pub fn localized_message(code: ErrorCode) -> String {
+    match crate::i18n::global() {
+        Some(i18n) => i18n.error(&crate::request_context::current_locale(), code.i18n_key()),
+        None => code.i18n_key().to_string(),
     }
 }
 
