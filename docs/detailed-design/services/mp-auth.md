@@ -1,0 +1,243 @@
+# mp-auth 授权中心（OAuth 2.0 / OIDC）与开放 API 鉴权
+
+> 权威级别：服务端模块设计（第 4 级）。表 `db/schema.md` §10（`mp_auth`）；状态机 `db/state-machines.md` §7；接口 `api/catalog.md` §6（`code2session`、`host_sessions`、`device:register`）、§7（`/oauth2`、`/.well-known`）、§8（`/v1/open`）；错误码 3410–3418 及 OAuth 映射；决策 D12（宿主映射 / 平台原生二选一）、D13（verifier 随 code 交给小程序 JS，SDK 留 60s 副本）。架构 §V、§Y。来源：表设计 [参: agent-base 设计稿 `0017_host_identity_delta`、`0018_console_sign_in`（`authorization_code`、`access_token`、`refresh_family`、`device_key`、`mfa_challenge`、`sign_in_throttle`）]；口令与限流 [搬: `crates/backend/src/services/auth.rs` `hash_password`、登录限流器]。其余 [新]。
+
+## 1. 职责
+
+每租户 issuer 的授权服务器：发现 / JWKS、设备会话、authorize + consent、授权码（PKCE S256）、token 端点（三种 grant、三种客户端认证）、introspect / revoke / userinfo、平台原生账号、撤销链、签名密钥轮换、scope 目录；为 `/v1/open` 提供 `OAuthBearer` + `Scope` 中间件。
+
+## 2. 模块树
+
+```text
+mp-auth/src/
+  issuer.rs        IssuerResolver：Host → tenant → issuer URL
+  discovery.rs     openid-configuration、jwks.json
+  device.rs        DeviceSessionService（challenge / device token）
+  authorize.rs     AuthorizeService（§5）
+  consent.rs       ConsentService（§6）
+  token.rs         TokenService（§7）+ client_auth.rs（§8）
+  formats.rs       mpat_/mprt_/mpdv_ 生成、hash、id_token 构造（§9）
+  introspect.rs、revoke.rs、userinfo.rs
+  native.rs        NativeAccountService（§11）
+  revocation.rs    RevocationChain（§10）+ oauth_revocation worker
+  keys.rs          SigningKeyService（§12，KMS）
+  scopes.rs        ScopeCatalog（§13）
+  middleware/{oauth_client_auth.rs, device_session.rs, oauth_bearer.rs, scope.rs}
+```
+
+## 3. Issuer 与发现
+
+- issuer：租户激活的 `tenant_domain(kind=auth_issuer)` → `https://{domain}`；否则 `https://auth.{tenant_ref}.{PLATFORM_AUTH_BASE_DOMAIN}`（架构 §P28）。请求 `Host` 头经 `IssuerResolver` 映射到租户（Redis 缓存 5 分钟）；未知 Host → 404。
+- `GET /.well-known/openid-configuration`（`Cache-Control: max-age=300`）：`issuer`、`authorization_endpoint`（`{issuer}/oauth2/authorize`，注：非浏览器端点，SDK 原生调用）、`token_endpoint`、`introspection_endpoint`、`revocation_endpoint`、`userinfo_endpoint`、`jwks_uri`、`scopes_supported`（scope_catalog 减去租户 `disabled_scopes`）、`response_types_supported:["code"]`、`grant_types_supported:["authorization_code","refresh_token","client_credentials"]`、`code_challenge_methods_supported:["S256"]`、`token_endpoint_auth_methods_supported`（`auth_tier=enterprise` 时含 `private_key_jwt`）、`id_token_signing_alg_values_supported:["RS256"]`、`subject_types_supported:["pairwise"]`。
+- `GET /.well-known/jwks.json`：本租户 `signing_key` 中 `state ∈ {next, current}` 及 7 天内 `retired` 的 `public_jwk`。租户无专属密钥时使用平台共享密钥（`signing_key.tenant_id IS NULL`），`auth_tier=enterprise` 租户可生成专属密钥。
+
+## 4. 设备会话
+
+SDK 首次启动 `dist.device:register`（`mp-dist.md` §10）登记 Ed25519 公钥。获取设备会话：
+
+1. `oauth.device.challenge`：`POST /oauth2/device:challenge{device_key_ref}`（Host 头签名；`device_key_ref` 为 `dist.device.register` 的返回值）→ `{challenge(base64url 32B), expires_in:60}`（Redis `mp:devch:{challenge}` 存 `device_key_id`）。
+2. `oauth.device.session`：`POST /oauth2/device:session{device_key_ref, challenge, signature=base64url(Ed25519(priv, challenge ‖ issuer)), host_user_token?}`（Host 头签名） → 校验签名、nonce 一次性；若带 `host_user_token`（宿主映射）→ 查 `host_session` 有效 → `device_key.user_id = host_session.user_id`；未带 `host_user_token` 时 `user_id` 取 `device_key.user_id`（原生账号登录后已绑定）；签发 `device_session = "mpdv_" + base64url(32B)`，存 `mp_auth.device_session(token_hash, device_key_id, user_id, host_session_id, expires_at=now+24h)`（schema §10）；返回 `{device_session, expires_in, user_ref?}`。24h 到期后 SDK 用设备私钥静默重新 challenge，无需用户参与。
+3. 之后 `/oauth2/authorize`、`:consent`、`native:*`、`session.*` 带 `Authorization: Device mpdv_…`；`DeviceSession` 中间件解析出 `{tenant_id, device_key_id, user_id?}`；`device_session.revoked_at` 非空或 `device_key.state=revoked` → `OAuthTokenRevoked`；宿主映射用户的会话还要求 `host_session` 未过期（`host_session_id` 关联）。
+
+## 5. Authorize（`POST /oauth2/authorize`）
+
+请求 `{client_id, scope, code_challenge, code_challenge_method:'S256', nonce?, state?, prompt?:'none', redirect_uri?}`。
+
+1. 客户端：`oauth_client WHERE client_id`（同租户，RLS）；不存在 → `OAuthInvalidClient`；`miniapp.state ≠ active` 或 `listing ∈ {*_offline}` → `OAuthInvalidClient{reason:"app_unavailable"}`；sandbox 客户端只允许 `host_app_key.environment=sandbox` 的设备会话（设备会话记录其 host key 环境）。
+2. PKCE：`code_challenge_method` 必须 `S256`（拒绝 `plain` 与缺省 → `OAuthInvalidGrant` 3411 `details.reason="pkce_method"`，防降级）；`code_challenge` 匹配 `^[A-Za-z0-9_-]{43}$`。
+3. `redirect_uri`：可选；若提供必须**精确等于** `oauth_client.redirect_uris` 之一（字符串全等，不做前缀 / 通配匹配），否则 `OAuthRedirectMismatch`（3417）。SDK 流不使用重定向，code 直接返回给 SDK。
+4. 用户：设备会话无 `user_id` → 返回 `{status:"login_required", user_source}`（宿主映射：SDK 回调宿主取 host token；原生：SDK 弹登录 UI，§11）。`mp_user.state ≠ active` → `UserDisabled`。
+5. scope 计算：
+   ```text
+   requested = parse(scope) 去重
+   invalid   = requested − scope_catalog − 租户 disabled_scopes − {s | min_auth_tier(s) > plan.auth_tier}
+   if invalid ≠ ∅ → OAuthInvalidScope(details.scopes=invalid)
+   not_approved = requested − miniapp.approved_scopes − {openid}   → 同上 invalid_scope（运行期超范围）
+   silent    = {s ∈ requested | consent_required(s) = false}           // openid, unionid
+   granted   = consent(user, miniapp).scopes（未撤销）
+   reconfirm = {s ∈ requested | reconfirm_each_time(s)}               // phone, email
+   need      = (requested − granted − silent) ∪ (reconfirm ∩ requested)
+   ```
+6. `need = ∅` → 直接签发 code（§5.8）。`need ≠ ∅` 且 `prompt=none` → `OAuthConsentRequired`（3413，`details.scopes=need`）。否则生成 `consent_ref = base64url(16B)`，Redis `mp:consent:{consent_ref}` 存 `{tenant, client_id, user_id, device_key_id, requested, need, code_challenge, nonce, redirect_uri}` TTL 10 分钟，返回 `{status:"consent_required", consent:{scopes:[{scope,title,description}]（按设备语言）, app:{name, icon}}, consent_ref}`。
+7. 审计不写（高频），计数指标。
+8. 签发 code：`code = "mpac_" + base64url(32B)`（`ids-time-config.md` §1 前缀）；`authorization_code(code_hash=sha256(code), user_id, client_id, device_key_id, scopes=requested ∩ (granted ∪ silent ∪ 本次同意), code_challenge, nonce, expires_at=now+60s)`；返回 `{status:"code", code, expires_in:60}`。
+
+## 6. Consent（`POST /oauth2/authorize:consent`）
+
+`{consent_ref, granted_scopes[], decision}`：
+
+1. 取并删除 Redis `mp:consent:{ref}`（GETDEL，一次性）；不存在 → `OAuthInvalidGrant{reason:"consent_expired"}`；设备会话的 `device_key_id/user_id` 必须与记录一致。
+2. `decision=deny` → 返回 `{status:"denied"}`，不写库（SDK 向小程序 JS 返回 `access_denied`）。
+3. `granted_scopes ⊆ need`（用户可部分同意；`openid` 总是隐含）。`reconfirm` 类 scope 只对本次 code 有效，**不**写入持久 consent。
+4. `consent` upsert（`UNIQUE(user_id, miniapp_id)`）：`scopes = granted ∪ (granted_scopes − reconfirm)`，`revoked_at = NULL`，`granted_at = now`（新增 scope 时）；首次授权 → webhook `user.authorized{openid, scopes}`；analytics `ConsentGranted`。
+5. 签发 code（§5.8），`scopes = (requested ∩ (consent.scopes ∪ silent)) ∪ (granted_scopes ∩ reconfirm)`。
+
+## 7. Token 端点（`POST /oauth2/token`，form）
+
+客户端认证（§8）先于 grant 处理；每客户端限流 300 rpm。
+
+**authorization_code**：`code, code_verifier, redirect_uri?`
+1. `SELECT … FROM authorization_code WHERE code_hash = sha256(code) FOR UPDATE`；不存在 → 3411。
+2. `client_id` 必须等于认证客户端；`state=consumed` → **重放**：3411，并把该 code 产生的 refresh family（`refresh_family.origin_code_id = code.id`，schema §10）整族吊销、相关 access token 吊销（state-machines §7 SEQ-01）；`expires_at < now` → `state=expired`，3411。
+3. PKCE：`base64url(sha256(code_verifier)) == code_challenge`（常量时间）；verifier 长度 43–128、字符集 `[A-Za-z0-9-._~]`；失败 → 3411 `reason:"pkce_mismatch"`，**code 同时作废**（`state=consumed`），防止对同一 code 暴力尝试。
+4. `redirect_uri`：authorize 时提供过则必须相同，否则 3417。authorize 时的 `redirect_uri` 写入 `authorization_code.redirect_uri`，兑换时逐字比对。
+5. `state=consumed, consumed_at=now`。
+6. 签发：access token（`kind=user`, scopes, 15min）；若 scopes 含 `offline_access`：`refresh_family(user, client, device_key_id, generation=0, absolute_expires_at=now+90d, origin_code_id)` + `refresh_token(generation=0, expires_at=now+30d)`；含 `openid` → id_token（§9）。
+7. 更新 `consent.last_used_at`；analytics `TokenIssued{grant}`。
+
+**refresh_token**：`refresh_token, scope?`
+1. `refresh_token WHERE token_hash` → family；family `revoked` → `OAuthTokenRevoked`（3414）；family 的 `client_id` 与认证客户端不符 → `OAuthInvalidGrant`。
+2. **重用检测**：`refresh_token.used_at IS NOT NULL` 或 `generation < family.generation` → 整族 `revoked(reason='reuse')`、该族全部 access_token `revoked_at=now`；webhook `authorization.revoked{reason:"refresh_reuse"}`；返回 `OAuthRefreshReuse`（3415）。不设并发宽限期（安全优先）：SDK 与 `@mp/server-sdk` 必须单飞刷新，文档明确要求。
+3. 过期：`expires_at < now` 或 `family.absolute_expires_at < now` → 3411。
+4. consent 校验：consent 已撤销或 scope 被禁用 → 3414。`scope` 参数只能缩小。
+5. 轮换（同事务，`SELECT family FOR UPDATE`）：旧 token `used_at=now`；`generation += 1`；新 refresh `expires_at = min(now+30d, absolute_expires_at)`（滑动）；新 access token；id_token 仅当原授权含 `openid` 且请求 scope 含 `openid`。
+
+**SDK 公开子客户端（`oauth.token.device`）**：`client_id = <app_id>.sdk`，不建 `oauth_client` 行（schema §10 注释：服务端派生），以 `Authorization: Device mpdv_…` 代替客户端认证。
+1. 小程序 JS 经 `mp.auth.authorize` 拿到 code 后，SDK 可用**同一 code 的 60 秒 verifier 副本**（D13）为自己换一组 token；但授权码只能兑换一次，因此 authorize 请求带 `client_id=<app_id>.sdk` 时签发的是 SDK 专用 code，与开发者服务器使用的 code 相互独立（SDK 对 `mp.request` 需要 token 时单独发起一次静默 authorize，`need=∅` 不弹同意页）。
+2. 校验同 authorization_code grant（PKCE 必须，`code.client_id` 必须是 `.sdk` 子客户端，`device_key_id` 必须等于设备会话的设备）。
+3. 签发用户 `mpat_`（scope ⊆ 同意范围，`access_token.client_id = <app_id>.sdk`）；refresh family 绑定 `device_key_id`；不签发 id_token。SDK 只把该 token 附在发往 `allowed_domains.request` 白名单的请求上（`OAuthDomainNotAllowed` 3416 由 SDK 本地拦截）。
+4. 与开发者服务器的机密客户端 token 族互相独立；撤销链按 `miniapp_id` 同时覆盖两者（`client_id ∈ {app_id, app_id.sandbox, app_id.sdk}`）。
+
+**client_credentials**：`scope`
+1. 只允许机密客户端；`oauth_client.ip_allowlist` 非空时来源 IP 必须命中（`X-Forwarded-For` 仅在 `TRUSTED_PROXIES` 配置的代理后取）。
+2. scope ⊆ `approved_scopes ∩ CLIENT_GRANTABLE`；`CLIENT_GRANTABLE` 为代码常量 `{openid, phone, file.read, file.write, im.session}`（分别服务 `open.users.get`、`open.users.phone`、`open.files.*`、`open.im.messages.send` / `open.notify.send`；不在 `scope_catalog` 加列）；签发 `access_token(kind=client, user_id=NULL, 1h)`；无 refresh、无 id_token。
+
+响应：`{access_token, token_type:"Bearer", expires_in, refresh_token?, id_token?, scope}`；头 `Cache-Control: no-store`、`Pragma: no-cache`。错误：RFC 6749 字段 + `code` + `request_id`（api-conventions §2）。
+
+## 8. 客户端认证（`OAuthClientAuth` 中间件）
+
+| 方法 | 校验 |
+|---|---|
+| `client_secret_basic` | `Authorization: Basic base64(client_id:secret)`（client_id、secret 先 URL 解码）；argon2 校验 `oauth_client.secret_hash`（Redis 正缓存 5 分钟，键含 sha256(secret)） |
+| `client_secret_post` | form `client_id`、`client_secret` |
+| `private_key_jwt` | form `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer`、`client_assertion`：JWT `iss=sub=client_id`、`aud ∈ {token_endpoint, issuer}`、`exp ≤ now+5min`、`jti` 唯一（Redis `SET NX` 至 exp）；按 `oauth_client.jwks` 的 `kid` 验签（RS256 / ES256）；仅 `auth_tier=enterprise` |
+
+使用的方法必须等于 `oauth_client.token_endpoint_auth_method`，否则 `OAuthInvalidClient`。缺认证 → `OAuthClientAuthRequired`（3418，`WWW-Authenticate: Basic`）。introspect / revoke 同样要求客户端认证，且只能操作本客户端签发的 token。
+
+## 9. Token 格式
+
+| token | 格式 | 存储 | TTL |
+|---|---|---|---|
+| access | `mpat_` + base64url(32 字节 CSPRNG) | `access_token.token_hash = sha256(全串)` | user 15min / client 1h |
+| device session | `mpdv_` + base64url(32B) | `device_session.token_hash` | 24h |
+| refresh | `mprt_` + base64url(32B) | `refresh_token.token_hash` | 30d 滑动，90d 上限 |
+| code | `mpac_` + base64url(32B) | `authorization_code.code_hash` | 60s |
+| id_token | JWT RS256，`kid` = current | 不存 | 15min |
+
+id_token claims：`iss`、`sub`（= openid，pairwise per miniapp）、`aud`（= client_id）、`exp`、`iat`、`auth_time`（设备会话建立时间）、`nonce`（authorize 提供时）、`azp`（= client_id）、`at_hash`（access token 左半 SHA-256 base64url）、`tenant`（tenant_ref）、`unionid`（scope 含 `unionid`）、`name`/`picture`/`locale`（scope 含 `profile`）。`phone_number`、`email` 不进 id_token，只经 userinfo / `open.users.phone`。
+
+openid / unionid 派生（`ids-time-config.md` §1）：`openid = "o_" + base32(HMAC-SHA256(tenant_key, "oid\0" ‖ user_id ‖ miniapp_id))[..26]`，首次使用时写 `openid_mapping`（反查用）；`unionid` 同理以 `org_id`。
+
+验证（`OAuthBearer` 中间件与 introspect）：`sha256(token)` 查 `access_token`（Redis 缓存正结果至 `min(exp, 60s)`，键 `mp:at:{hash}`）；`revoked_at IS NOT NULL` 或过期 → 3414 / 1101。**撤销永不缓存**：撤销操作同步 `DEL mp:at:{hash}`（族撤销时逐个删除该族 hash，族规模小）。
+
+## 10. 撤销链
+
+```rust
+pub enum RevocationCause {
+    ConsentRevoked { user_id: Uuid, miniapp_id: Uuid },          // R1 用户 / 租户撤销单个授权
+    UserBannedOrDeleted { user_id: Uuid },                        // R2
+    MiniAppSuspended { miniapp_id: Uuid },                        // R3（含组织封禁级联）
+    DeviceRevoked { device_key_id: Uuid },                        // R4
+    HostSessionRevoked { host_app_id: Uuid, user_id: Uuid },      // R5
+    TenantScopeDisabled { tenant_id: Uuid, scope: String },       // R6
+    TenantSuspended { tenant_id: Uuid },                          // R7
+    HostAppSuspended { host_app_id: Uuid },                       // R8 宿主 App 封禁
+}
+```
+
+执行：调用方在**自身事务内**写 `mp_auth.revocation_job(tenant_id, reason, scope jsonb, state='pending')`（schema §11；`reason` = 原因码如 `consent_revoked`、`miniapp_suspended`，`scope` = 枚举的字段）；R1、R2、R4、R5 在同事务内同步执行并把 job 直接置 `done`；R3、R6、R7、R8 由 `oauth_revocation` worker 分批（每批 1000 族）执行，完成置 `done, done_at`。每个原因的动作：
+
+| 原因 | consent | refresh_family | access_token | webhook |
+|---|---|---|---|---|
+| R1 | `revoked_at=now, revoked_by` | (user, client∈miniapp 两环境) 全部 revoked | 同族 + 无族的 user token 全部 revoked | `authorization.revoked{reason:"user_revoked"\|"tenant_revoked"}` |
+| R2 | 该用户全部 | 全部 | 全部 + device token | `user.deleted`（删除）/ `authorization.revoked{reason:"user_banned"}` |
+| R3 | 不动（恢复后无需重新同意） | 该小程序全部 | 全部（含 client token） | `authorization.revoked{reason:"app_suspended"}`（仅发一次汇总事件，不逐用户） |
+| R4 | 不动 | `device_key_id` 全部 | 同族 + 该设备 device token | 逐小程序 `authorization.revoked{reason:"device_revoked"}` |
+| R5 | 不动 | (host_app 设备, user) 全部 | 同族 | 同 R4，reason `host_session_revoked` |
+| R6 | consent.scopes 去掉该 scope；空则 revoked | 含该 scope 的族 | 含该 scope 的 token | `authorization.revoked{reason:"scope_disabled", scope}` |
+| R7 | 不动 | 租户全部 | 租户全部 | 不发（租户级事件由 `mp-saas` 发 `app.listing_changed`） |
+| R8 | 不动 | 该宿主全部设备的族 | 同族 + 该宿主全部 device_session、`manifest_token` | 不发（宿主级事件） |
+
+R4 与 R8 同时吊销相关设备的 `mp_dist.manifest_token`（`mp-dist.md` §4.1）。
+
+用户自助撤销：`open.authorizations.revoke`（用户 token，"我的授权"）与 `tenant.users.authorizations.revoke` → R1。用户删除 `privacy.delete_user` 任务：R2 + 清 PII（schema §14）。
+
+## 11. 平台原生账号（`source=native`）
+
+宿主 `user_source=native` 时：
+- `oauth.native.register{login_id, login_id_kind, password, otp}`：先 `:otp{login_id, purpose:"register"}` 发码（`mfa_challenge(subject_kind='native_login', code_hash, 10min, attempts≤5)`，短信 / 邮件经 `mp-notify`；每 login_id 60s 1 次、每日 10 次）；校验 OTP → `mp_user(source=native, login_id, password_hash=argon2id)`（`UNIQUE(tenant, kind, login_id)` → `UserExists`）→ 绑定 `device_key.user_id`。
+- `oauth.native.login{login_id, password | otp}`：`sign_in_throttle(subject="native:{tenant}:{login_id}")`，5 次失败要求 OTP，10 次锁 15 分钟 [搬: 控制台登录限流语义]；成功绑定设备。
+- `oauth.session.logout`：解绑 `device_key.user_id` → R4 的子集（只吊销该设备族，不吊销设备公钥）。
+
+## 12. 签名密钥轮换
+
+```rust
+pub trait KmsSigner: Send + Sync {
+    async fn sign_rs256(&self, kms_ref: &str, payload: &[u8]) -> Result<Vec<u8>, KmsError>;
+    async fn create_key(&self, purpose: &str) -> Result<(String /*kms_ref*/, Jwk /*public*/), KmsError>;
+}
+```
+
+- 状态 `next → current → retired`（state-machines §7）。`signing_key_rotation` worker（`MP_ROLE` 含 `auth` 或 `worker`）每日：若无 `next` → 创建（`kid = base32(sha256(public_jwk))[..16]`）；`current.activated_at < now − 90d` 且 `next.created_at < now − 7d`（JWKS 已发布 next 满 7 天，客户端缓存已更新）→ 原子切换：current → retired（`retired_at`），next → current，再创建新 next。`retired` 7 天后从 JWKS 移除。
+- 紧急轮换 `admin.signing_keys.rotate{emergency:true}`：需第二审批；立即 next → current，旧 current 直接移除出 JWKS（已签发 id_token 失效，开发者需刷新）。
+- 签名在 KMS 内完成（私钥不出 KMS）；本地开发用 `kms=local` 后端（文件中的 RSA 2048 私钥，仅 `RUN_MODE=development`）。JWKS 结果缓存 Redis 60s。
+
+## 13. Scope 目录
+
+`scope_catalog`：种子数据为架构 §V 表 + `consent_required`、`reconfirm_each_time`（phone、email）、`tenant_disableable`、`min_auth_tier`（`phone/email/unionid/offline_access`: standard；其余 basic）。`admin.scopes.*` 修改后 `platform_settings.scope_catalog_revision += 1`，各实例按 revision 刷新本地缓存。`admin.scopes.deprecate` 是唯一的下线方式（不提供删除接口，已签发 consent 引用 scope 名）：置 `scope_catalog.deprecated = true`（不再出现在新授权与同意页，已有 consent 保持）；租户也可用 `disabled_scopes` 禁用。
+
+## 14. userinfo 与开放 API 鉴权
+
+- `GET /oauth2/userinfo`（user token）：`sub`；`profile` → `name, picture, locale`；`phone` → `phone_number`（且写审计 `user.phone_revealed`）；`email` → `email`；`unionid` → `unionid`。
+- `/v1/open/*`：`OAuthBearer` 解析 → `OpenContext{tenant_id, client_id, miniapp_id, kind, user_id?, scopes}` 并注入 `TenantContext`；`Scope` 中间件按路由声明的 scope 校验，缺失 → `OAuthInsufficientScope`（3419，403，`WWW-Authenticate: Bearer error="insufficient_scope"`）；3412 只用于 authorize / token 端点。`kind` 不符（如 user 路由用 client token）→ `PermissionDenied`。
+- `open.users.me`（user）→ `{openid, unionid?(scope unionid), profile?(scope profile)}`；`open.users.get`（client，`openid`）：openid 必须属本小程序（`openid_mapping`）且该用户 consent 未撤销，否则 `ResourceNotFound`。
+- `open.users.phone`（client，`phone`）"二次确认"判定：`phone` 是 `reconfirm_each_time` scope，不进持久 consent；因此要求存在本小程序（任一环境客户端）为该用户签发的、`'phone' = ANY(scopes)`、`created_at > now − 10 分钟` 的 `access_token(kind=user)` 行（即用户 10 分钟内刚确认过）；否则 `OAuthConsentRequired`（3413，`details.scopes=["phone"]`）。每次披露写审计 `pii.reveal`。
+- `open.authorizations.list/revoke`（user token，"我的授权"）：列出该用户全部未撤销 consent（跨小程序）；revoke → R1（`revoked_by='user'`）。
+
+## 14a. 控制台侧接口（本模块属主）
+
+- `dev.oauth_client.get/update`（组织 Admin+，`?env=production|sandbox`）：`redirect_uris` 必须 `https://`（sandbox 允许 `http://localhost`）且精确存储；`allowed_domains.*` 只接受主机名（可含一级通配 `*.example.com`），≤ 50 项；`ip_allowlist` ≤ 20 个 CIDR；`token_endpoint_auth_method=private_key_jwt` 需 `auth_tier=enterprise` 且提供 `jwks`；`webhook_url` 首次设置或变更时生成新 `whsec_` 密钥（明文仅本次响应返回，KMS 加密存 `webhook_secret_enc`）并清零 `webhook_disabled_at`、`webhook_consecutive_failures`（`mp-notify.md` §4）。变更后失效发布快照（清单返回 `scopes` 与 SDK 域名白名单）。
+- `dev.oauth_client.secret.rotate`：生成新 `client_secret`（argon2id 存 `secret_hash`），**无宽限期**（schema 只有一个 `secret_hash`），立即删除 Redis 正缓存；审计 SECRET 类。
+- `dev.authorizations.stats`：`{authorized_users, by_scope[{scope, users}]}`（`consent` 聚合，Redis 缓存 10 分钟）；`dev.authorizations.list?openid=`：按 openid 精确查，返回 `{openid, scopes, granted_at, last_used_at, revoked_at}`，不返回 PII。
+- `tenant.users.list/get/ban/unban`（TenantAdmin）：PII 掩码返回（手机号中间四位、邮箱用户名截断）；`ban` → `mp_user.state=banned` + R2（`user_banned`）；`unban` → `active`，不恢复已吊销 token。
+- `tenant.users.authorizations.list/revoke` → R1（`revoked_by='tenant'`，webhook `reason=tenant_revoked`）。
+
+## 15. 威胁与缓解
+
+| 威胁 | 缓解 |
+|---|---|
+| 授权码重放 / 截获 | 60s、一次性、PKCE S256 必须；重放吊销族 |
+| PKCE 降级 | 只接受 S256；缺 challenge 拒绝；verifier 失败即作废 code |
+| redirect 篡改 | 精确匹配注册值；SDK 流不使用 redirect |
+| refresh token 窃取 | 轮换 + 重用检测整族吊销 + webhook；绑定 device_key 与 client |
+| 客户端冒充 | 机密客户端认证；private_key_jwt jti 防重放；IP 白名单 |
+| consent 绕过 | `consent_ref` 一次性且绑定设备与用户；`reconfirm` scope 不持久化 |
+| 跨租户 token 使用 | token 行带 `tenant_id`，Bearer 中间件以 token 的租户设置 TenantContext；issuer 按 Host 分租户 |
+| 时序攻击 | hash 查找 + 常量时间比较 |
+
+## 16. 配置
+
+`OAUTH_SIGNING_KEY_REF`、`PLATFORM_AUTH_BASE_DOMAIN`、`OAUTH_ACCESS_TTL_SECS`（900）、`OAUTH_CLIENT_TOKEN_TTL_SECS`（3600）、`OAUTH_REFRESH_SLIDING_DAYS`（30）、`OAUTH_REFRESH_ABSOLUTE_DAYS`（90）、`OAUTH_CODE_TTL_SECS`（60）、`OAUTH_CONSENT_TTL_SECS`（600）、`SIGNING_KEY_ROTATE_DAYS`（90）、`TRUSTED_PROXIES`、`KMS_BACKEND`（`aws|gcp|vault|local`）。
+
+## 17. 指标
+
+`mp_oauth_authorize_total{result}`、`mp_oauth_tokens_issued_total{grant_type,kind}`、`mp_oauth_token_failures_total{grant_type,error}`（名称以 `ops/observability.md` §3 为准）、`mp_oauth_refresh_reuse_total`、`mp_oauth_pkce_fail_total`、`mp_oauth_revocations_total{cause}`、`mp_oauth_introspect_latency_seconds`、`mp_signing_key_age_days`。
+
+## 18. 测试点
+
+| 层 | 用例 |
+|---|---|
+| L0 | scope 计算：requested − granted − silent；reconfirm 每次出现；租户禁用 / tier 不足 → 3412 |
+| L0 | PKCE 向量（RFC 7636 附录 B）；verifier 字符集与长度；at_hash 计算 |
+| L1 | `ck_code_ttl`：插入 61s 过期 code 被拒；code 并发兑换只有一个成功（FOR UPDATE） |
+| L2 | 完整授权码流（含 consent 部分同意）；`prompt=none` 需同意时 3413 |
+| L2 | code 重放：第二次 3411 且第一次签发的 refresh 失效；PKCE 不符 3411 且 code 作废 |
+| L2 | refresh 轮换 3 代后重用第 1 代 → 3415、整族失效、webhook 发出 |
+| L2 | 撤销链 R1–R8 各一条：执行后 introspect `active=false`，Redis 缓存未返回旧结果 |
+| L2 | private_key_jwt：jti 重放拒绝；aud 不符拒绝；basic 客户端用 post 方式被拒 |
+| L2 | 密钥轮换：next 发布 7 天后切换，旧 kid 验签 7 天内仍在 JWKS |
+
+
+## 设备挑战错误码（ADR-0003）
+
+挑战过期、签名不符、挑战已用，统一返回 3411 `OAuthInvalidGrant`，`details.reason ∈ {challenge_invalid, signature_invalid}`（过期与已用合并为 `challenge_invalid`，不泄露区别）。

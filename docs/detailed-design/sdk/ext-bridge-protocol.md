@@ -1,0 +1,296 @@
+# dimina ext 桥协议（MP* 模块）
+
+> 对应架构文档 T 节、U 节。前提：**不改 dimina 源码**（固定 v1.8.0 / JSSDK 1.0.72）。本文只使用 dimina 已有的 `wx.extBridge` / `wx.extOnBridge`（`wx.extOffBridge` 刻意不用，§5）与宿主侧 `registerExtModule` / `registerApi`。内核见 `mp-sdk-core.md`，JS 封装见 `miniapp-js-api.md`，原生注册代码见 `bindings.md`。
+
+## 1. dimina 现状（协议设计的约束来源，2026-10-29 已在四端源码核实，见 01 §6 R26–R30）
+
+| 事实 | 来源 | 对协议的影响 |
+|---|---|---|
+| `extBridge({module,event,data})` → `invokeAPI(event, {module, data, keep, success, fail, complete})`；消息 `{type:'invokeAPI', target:'container', body:{name, bridgeId, params}}` | [参: dimina/fe/packages/service/src/api/core/ext/index.js]、[参: …/api/common/index.js `invokeMessage`] | 线上事件名一律用**限定名** `<Module>.<event>`（如 `MPFile.upload`），不可能与 wx 标准 API 同名 |
+| Android 路由顺序：标准 API → `params.module` 存在则 extBridge → `${module}_` 前缀则 extOn/Off | [参: dimina/android/…/api/ApiRegistry.kt `invoke`] | Android 可把限定事件名经 `MiniApp.getInstance().registerApi(BaseApiHandler)` 注册为“标准 API”，先于 ext 路由命中，`handleAction` 带 appId，用于交叉校验（§4） |
+| 四端 ext handler 签名都是 `(event, data, callback)`，**拿不到调用方 appId**；Android ext handler 为全局单例，Harmony 按 `DMPApp` 实例注册 | [参: ExtModuleHandler.kt]、[参: DMPExtModuleHandler.swift]、[参: DMPContainerBridgesModule+Ext.ets]、[参: fe/packages/container/src/index.js] | appId 由启动票据 `mplt_` 决定（§4，R28） |
+| 启动 query 在四端都到达 `wx.getLaunchOptionsSync().query`：Android 经 `MiniProgram.path = "pages/x?__mpt=T"`，iOS / Harmony 经 `DMPLaunchConfig.query`，Web 经 `openApp` 的 path | 同上 | 票据走启动 query `__mpt`（§4） |
+| `extOnBridge` 不向原生传任何 data；订阅的 `onFail` 只写日志，**不回 JS**；`extOffBridge` 带回调会被当成新订阅 | ApiRegistry.kt `handleExtOnBridge`、DMPContainer.swift | 订阅两步走：`<Module>.watch` 一次性调用（带票据、能收错误）→ `extOnBridge` 只收事件；取消用 `<Module>.unwatch`，**不调用** `extOffBridge`（§5，R29） |
+| 同 `${module}_${event}` 重复订阅先取消旧订阅 | 同上 | 每个 module 在 JS 侧只保留一条原生订阅，JS 多路分发 |
+| 小程序销毁时取消全部订阅（`clearExtSubscriptions(appId)` / `cancelAllSubscriptions`） | 同上 | 原生 Runnable 必须幂等、可在任意线程调用 |
+| 成功回调自动加 `errMsg: "${event}:ok"`；失败若无 `errMsg` 补 `"${event}:fail"` | ExtBridgeApi.kt、ExtBridgeCallback | 失败体自己填 `errMsg`，格式见 §3 |
+| 清单 URL 由 dimina 原样 GET，无 header 钩子；iOS / Web 复用旧 URL；非 2xx 或缺 `packageUrl` 时继续运行本地包（无本地包则中止启动） | `RemoteUpdateManager.*` | 清单只带长期令牌 `mt=mpmt_…`（R26），不做逐次签名；下架 / 封禁靠启动前 `dist.launch.check`（R27，§4） |
+| 注册：Android/iOS 全局（`Dimina.getInstance().registerExtModule`、`DMPAppManager.sharedInstance().registerExtModule`）；Harmony 按 `DMPApp` 实例（`DMPApp.registerExtModule`）；Web `container.registerExtModule` / `container.registerApi` | Dimina.kt:299、DMPApp.ets:694 | Harmony 闭包可取 `app.appConfig.appId` 交叉校验 |
+| 虚拟路径前缀默认 `difile://`，可 `setVirtualFilePrefix` | [参: dimina/android/…/common/PathUtils.kt:17] | 文件参数传虚拟路径（§8） |
+
+## 2. 模块与版本
+
+| 模块 | 能力（`ext.mpCapabilities`） | 默认注册 | 依赖 feature |
+|---|---|---|---|
+| `MPAuth` | 无需声明（核心） | 是 | 核心 |
+| `MPFile` | `file` | 是 | `file` |
+| `MPMedia` | `media`（动画 / 贴纸另需 `animation`） | 是 | `media` / `animation` |
+| `MPStore` | `store` | 是 | `store` |
+| `MPRequest` | `request` | 是 | `request` |
+| `MPUpdate` | 无需声明 | 是 | `updates` |
+| `MPIM` | `im`（E2EE 另需 `e2ee`） | feature 开时 | `im` / `im-group` |
+| `MPP2P` | `p2p` | feature 开时（Web 不注册） | `p2p` |
+
+`bridge_version` 当前为 **1**。每个模块都响应 `<Module>.__hello`：
+
+```json
+// wx.extBridge({module:'MPAuth', event:'MPAuth.__hello', data:{__mp:{v:1, appId:'mp_app_…', ticket:'mplt_…'}}})
+// success
+{ "bridge_version": 1, "min_bridge_version": 1, "sdk_version": "0.3.2", "contract_release_id": "cr_2026_10_29_01",
+  "modules": ["MPAuth","MPFile","MPMedia","MPStore","MPRequest","MPUpdate"],
+  "capabilities": ["file","media","store","request"], "platform": "android", "errMsg": "MPAuth.__hello:ok" }
+```
+
+规则：JS 壳 `v` > 宿主 `bridge_version` → JS 壳降级到宿主版本已有事件，调用不存在的事件返回 `9013 BridgeEventUnknown`；`v` < `min_bridge_version` → 所有调用失败 `9014 BridgeTooOld`（提示升级 `@mp/miniapp-sdk`）。版本只增事件和字段，不改语义；破坏性变更升 `bridge_version` 并在宿主保留上一版本 12 个月（对齐 SDK 兼容窗口，api-conventions §8）。
+
+## 3. 统一信封
+
+**请求** `data`：
+
+```json
+{ "__mp": { "v": 1, "appId": "mp_app_01JB…", "ticket": "mplt_9f2c…", "rid": "0193f…uuidv7" },
+  "...事件参数（snake_case）": "..." }
+```
+
+**成功**：事件结果对象（snake_case），dimina 补 `errMsg`。
+
+**失败**（`callback.onFail`）：
+
+```json
+{ "errCode": 3004, "errMsg": "MPFile.upload:fail capability not declared: file",
+  "code": 3004, "error_key": "error.miniapp.capability", "request_id": "0193f…",
+  "retryable": false, "details": { "capability": "file" } }
+```
+
+- `errCode` 与 `code` 同值（`errCode` 给 wx 风格代码，`code` 给平台风格），取 `error-codes.md` 的码；SDK 本地错误用保留段 9000–9099，完整表见 `mp-sdk-core.md` §9（本文出现的 9xxx 均在该表内）。
+- `request_id`：服务端返回的优先；无服务端交互时为 `__mp.rid`。
+- `errMsg` 格式 `"<Module>.<event>:fail <英文短语>"`，不含用户输入、token、路径。
+- 用户取消（同意页拒绝、选择器取消）：`errCode=9003`，`errMsg="…:fail cancel"`，与 wx 的 `fail cancel` 习惯一致。
+
+**订阅推送**（`extOnBridge` 的 `callBack` 参数；流内错误只能以 `type:'error'` 事件到达 JS，因为 dimina 不把订阅 `onFail` 回传）：
+
+```json
+{ "type": "event", "sub": "w_17", "seq": 42, "payload": { } }
+{ "type": "error", "sub": "w_17", "code": 3801, "error_key": "error.im.session", "errMsg": "…" }
+{ "type": "end",   "sub": "w_17" }
+```
+
+## 4. 启动、appId 与票据（R27、R28）
+
+handler 无 appId，可信上下文由**启动票据** `mplt_`（`ids-time-config.md` §1）建立：
+
+1. 宿主只经 `MpPlatform.startMiniProgram(appId, …)`（[新]，包装 dimina 启动）启动小程序。SDK 先确保设备已登记（`dist.device.register`，得 `device_key_ref` 与清单令牌 `mpmt_`），再调 `dist.launch.check{app_id, device_key_ref, installed_version_code?}`。
+2. `allowed=false` → SDK 不启动，向宿主回调 `LaunchRefused{reason}`（`reason ∈ delisted/suspended/host_not_bound/dimina_too_old`，宿主自行提示）；`action='uninstall'` 时 SDK 调 dimina `uninstallMiniProgram(appId)`。网络不可用时用本地缓存的上次结果：`allowed=true` 缓存 24h；`reason=delisted` / `suspended` 的拒绝结果不过期，直到下一次在线检查改写。
+3. `allowed=true` → 返回 `launch_ticket`（`mplt_…`，到期 `ticket_expires_at`）。SDK 本地登记 `ticket → {appId, device_key_ref, expires_at}`，并把票据放进启动 query `__mpt`：Android 拼进 `MiniProgram.path`（`"<entry>?__mpt=<T>"`，`<entry>` 为宿主指定页或 `launch.check` 返回的 `path`），iOS / Harmony 写 `DMPLaunchConfig.query["__mpt"]`，Web 拼进 `openApp` 的 path。清单 URL 为 `{base}/v1/dist/apps/{appId}/manifest?mt=<mpmt_>&lang=<locale>`，**不**附 `ts/sign`（R26，服务端不强制）。
+4. 小程序 JS 壳在 `mp.ready()` 时读 `wx.getLaunchOptionsSync().query.__mpt` 与 `wx.getAccountInfoSync().miniProgram.appId`，放入每次桥调用 `data.__mp`。原生桥用 `ticket` 反查 appId：票据不存在、过期或绑定的 appId ≠ `__mp.appId` → `1302 TenantAccessDenied`（`details.reason=ticket_mismatch`），记安全日志。
+5. 交叉校验（能拿到时必须做，不一致按第 4 步处理）：Harmony 注册在 `DMPApp` 实例上，闭包取 `app.appConfig.appId`；Android 把每个限定事件名经 `MiniApp.getInstance().registerApi(BaseApiHandler)` 注册，dimina 先按标准 API 命中，`handleAction` 的 `appId` 参与比对（ext 模块注册仍保留，用于 `extOnBridge` 订阅）；Web 用 `container.registerApi` 处理器的 `this.appId`；iOS 只用票据。
+6. 票据随容器销毁回调作废；进程重启后本地登记丢失，小程序须经 `startMiniProgram` 重新启动（dimina 冷启动同样会经过宿主入口）。
+
+同一宿主内两个小程序伪造对方 appId 也拿不到对方票据（票据只出现在各自的启动 query）。
+
+## 5. 订阅模型（R29）
+
+```
+JS 壳                                              原生桥
+extBridge(MPIM, 'MPIM.watch', {session_id,__mp}) ─▶ 校验票据；创建 sub="w_17"；成功 {sub} / 失败走 onFail（能回 JS）
+extOnBridge(MPIM, onEvent)  （每个 module 首次 watch 成功后注册一次）
+                                                  ─▶ handler("onEvent", {}, cb) → Runnable；推送只含已 watch 的 sub
+                                            ◀───── cb.onSuccess({type:'event', sub:'w_17', seq, payload})
+extBridge(MPIM, 'MPIM.unwatch', {sub,__mp})       ─▶ 取消 sub；最后一个 sub 取消后原生停止该 module 推送
+```
+
+- 每个模块只有一个订阅事件 `onEvent`，载荷 `payload.kind` 区分；`seq` 按 sub 单调，JS 壳丢弃重复。原生按 `onEvent` 回调注册时所在容器（Android 订阅 key 含 appId；iOS / Harmony / Web 按容器）只推送该容器票据名下的 sub。
+- **JS 壳永不调用 `extOffBridge`**（带回调会被 dimina 当成新订阅）；`extOnBridge` 注册在小程序生命周期内常驻，由 dimina 在销毁时清理。
+- 流内错误（`code` 为 3801 等）以 `{type:'error'}` 事件投递；`watch` 本身的错误（票据、能力、参数）走 `onFail`。
+- 背压：原生每个 sub 队列上限 256 条，进度类事件合并（只留最新），关键事实（消息、任务完成、授权撤销）不合并；溢出发 `{type:'error', code:9015, error_key:'sdk.event_overflow'}`，JS 壳先 `unwatch` 再重新 `watch`（对齐 `P-EVT-BP`）。
+- Runnable 调用后 SDK 停止该 module 的所有推送并释放全部 sub；可重入、幂等。
+
+## 6. 事件目录
+
+参数与结果为 snake_case；JS 壳负责 camelCase 转换。`[C]` 表示需要能力声明。表中 `event` 列为短名，线上事件名为 `<Module>.<event>`（§1）；每个有 `onEvent` 的模块都有 `watch` / `unwatch`（§5）。
+
+事件 → 服务端方法（SDK 内部调用，均为 `api/catalog.md` 方法 ID；用户 token 指 `oauth.token.device` 签发的 `<app_id>.sdk` token）：
+
+| 事件 | 服务端方法 |
+|---|---|
+| 启动（宿主侧，非桥事件） | `dist.device.register`、`dist.manifest_token.rotate`、`dist.launch.check`（能力集、域名白名单、规范 app_id 的权威来源）；`dist.manifest.get` 只由 dimina 自行请求 |
+| 设备会话（`bind_app` 内部） | `oauth.device.challenge`、`oauth.device.session`；原生账号 `oauth.native.otp`、`oauth.native.register`、`oauth.native.login`、`oauth.session.logout` |
+| `MPAuth.authorize` / `login` | `oauth.authorize`（`client_id=<app_id>`），需同意时 `ConsentUi` → `oauth.authorize.consent` |
+| SDK 自用 token | `oauth.authorize`（`client_id=<app_id>.sdk`，`prompt=none`）→ `oauth.token.device`；刷新 `oauth.token`（`grant_type=refresh_token`，`client_id=<app_id>.sdk`，`Authorization: Device`） |
+| `MPAuth.getUserInfo` | `oauth.userinfo`（用户 token） |
+| `MPAuth.getSession` | `oauth.session.me` |
+| `MPAuth.getAuthorizations` / `revokeAuthorization` / `openAuthorizations` | `open.authorizations.list` / `open.authorizations.revoke`（用户 token） |
+| `MPFile.upload` / `download` / `query` / `delete` | `open.files.presign` + `open.files.complete` / `open.files.get` + `open.files.download` / `open.files.list` / `open.files.delete` |
+| `MPStore.sync` | `open.store.sync.push`、`open.store.sync.pull`（scope `store.sync`） |
+| `MPMedia.stickerPacks` | `open.stickers.packs.list` |
+| `MPUpdate.track` / `flush` | `dist.events.batch` |
+| `MPIM.open` | `oauth.im.credentials` + IM 协议连接 |
+
+不在桥上暴露（服务端到服务端或开发者服务器专用）：`dist.host_sessions.*`、`dist.auth.code2session`、`oauth.token`（机密客户端）、`oauth.introspect`、`oauth.revoke`、`open.users.*`、`open.im.messages.send`、`open.notify.send`。
+
+### MPAuth
+
+| event | 请求 | 成功 | 关键失败 |
+|---|---|---|---|
+| `authorize` | `{scopes:["openid","profile","file.write"], prompt?:"none"\|"consent"}` | `{code, code_verifier, granted_scopes[], expires_in:60}`（code 属 `client_id=<app_id>`，给开发者服务器兑换） | 3412、3413（`prompt=none` 且需同意）、1206 设备数超限、9003 用户拒绝、9011 未登录且用户关闭登录页 |
+| `login` | `{}` | `{code, code_verifier, expires_in:60}`（scope=`openid`，静默） | 1206、9011 |
+| `getUserInfo` | `{with_scopes?:["profile","phone"]}` | `{openid, unionid?, nickname?, avatar_url?, locale?, phone_number?, email?}` | 3413、3414 |
+| `getSession` | `{}` | `{openid, scopes[], account_state:"authenticated"\|"reauth_required"\|"unbound", expires_at}` | — |
+| `getAuthorizations` | `{}` | `{items:[{id, scopes[], granted_at, last_used_at}]}`（本小程序） | — |
+| `revokeAuthorization` | `{id}` | `{}` | 1002 |
+| `openAuthorizations` | `{}` | `{changed:boolean}`（UI Kit 页面关闭时返回） | — |
+| `watch`/`unwatch` + `onEvent` | — | payload `{kind:"auth_changed", account_state, scopes[]}` / `{kind:"authorization_revoked"}` | — |
+
+### MPFile `[C:file]`
+
+| event | 请求 | 成功 |
+|---|---|---|
+| `upload` | `{path:"difile://tmp/a.jpg", filename?, content_type?, sha256?, task_id?}` | `{file_id:"mp_file_…", size, sha256, url?, deduplicated:boolean}` |
+| `download` | `{file_id \| url, task_id?, to?:"difile://usr/x.mp4"}` | `{path:"difile://…", size, from_cache:boolean}` |
+| `getCached` | `{file_id}` | `{path?:string}` |
+| `query` | `{cursor?, limit?:20}`（只列当前用户本小程序的文件） | `{items:[{file_id, filename, size, content_type, created_at}], next_cursor}` |
+| `delete` | `{file_id}` | `{}`（同时清本地缓存） |
+| `abort` | `{task_id}` | `{}` |
+| `clearCache` | `{older_than_secs?}` | `{freed_bytes}` |
+| `onEvent` | — | `{kind:"progress", task_id, transferred, total}`、`{kind:"state", task_id, state:"paused"\|"resumed"\|"failed"}` |
+
+失败：1601、1602、3416（`allowed_domains.upload` / `download` 不含外部 `url`）、3700、3701、1304、9003（abort）。上传先 `MPFile.watch {task_id}`，再 `MPFile.upload`；进度只经订阅。
+
+### MPMedia `[C:media]`
+
+| event | 请求 | 成功 |
+|---|---|---|
+| `compressImage` | `{path, quality:0.0–1.0, max_width?, max_height?, format?:"jpeg"\|"png"\|"webp"}` | `{path, width, height, size}` |
+| `compressVideo` | `{path, quality?:"low"\|"medium"\|"high", bitrate_kbps?, max_resolution?}` | `{task_id}`（异步） |
+| `transcode` | `{path, container:"mp4", video_codec?:"h264"\|"hevc", audio_codec?:"aac"}` | `{task_id}` |
+| `compose` | `{timeline:{…CompositionVideoWithOverlays…}, output:{container, resolution}}`（[搬: media/composition.rs] 结构） | `{task_id}` |
+| `getTask` / `cancelTask` | `{task_id}` | `{task_id, status:"queued"\|"running"\|"completed"\|"failed"\|"cancelled", progress, output_path?}` |
+| `probe` | `{}` | `{video_encode:["h264",…], max_resolution, ffmpeg:boolean}` |
+| `animationLoad` `[C:animation]` | `{path \| sticker_id, format?:"lottie"\|"apng"}` | `{asset_id, width, height, frame_rate, duration_ms}` |
+| `animationCreatePlayer` / `play` / `pause` / `seek` / `release` | `{asset_id}` / `{player_id, …}` | `{player_id, state, frame}` |
+| `stickerPacks` `[C:animation]` | `{cursor?}` | `{items:[{pack_id, title, items:[{id, thumb_url, format}]}], next_cursor}` |
+| `onEvent` | — | `{kind:"task", task_id, status, progress, output_path?}`、`{kind:"frame", player_id, frame, width, height, frame_b64}`（`[C:animation]`，≤ 256×256） |
+
+视频处理走 `PlatformMediaProcessor`（`bindings.md` §7）；无编码器 → 9016 `MediaUnsupported`，不得复制原文件冒充结果（与 dimina `compressVideo` 规则一致）。
+
+### MPStore `[C:store]`
+
+| event | 请求 | 成功 |
+|---|---|---|
+| `get` | `{key}` | `{value?:any, updated_at?}` |
+| `set` | `{key, value:any(JSON), ttl_secs?}` | `{}` |
+| `remove` | `{key}` | `{}` |
+| `query` | `{prefix, limit?:50, cursor?}` | `{items:[{key, value, updated_at}], next_cursor}` |
+| `clear` | `{}` | `{removed}` |
+| `info` | `{}` | `{keys, bytes, limit_bytes}` |
+| `sync` | `{}` | `{pushed, pulled, conflicts}`（需 scope `store.sync`；冲突以服务端接收时间后写者胜，败方值存 `__conflict::{key}` 7 天） |
+
+限制：key ≤ 256 字节 UTF-8、无 NUL；value 序列化后 ≤ 256 KB；超限 1001。配额超 → 1304。
+
+### MPRequest `[C:request]`
+
+| event | 请求 | 成功 |
+|---|---|---|
+| `request` | `{url, method, headers?, data?, data_type?:"json"\|"text", timeout_ms?, with_token?:true, task_id?}` | `{status_code, headers, data}` |
+| `abort` | `{task_id}` | `{}` |
+
+规则：URL host 必须在 `allowed_domains.request` 白名单（HTTPS，端口匹配），否则 3416；白名单来源为 `dist.launch.check` 返回的 `allowed_domains`（每次启动刷新；未拿到白名单时一律 3416，失败关闭）；`with_token=true` 时附 `Authorization: Bearer mpat_…`，开发者服务器 401 且 `WWW-Authenticate` 含 `invalid_token` → SDK 刷新后重放一次；禁止覆盖 `Authorization`/`Cookie`/`Host` 头；响应体 ≤ 10 MB。HTTP 非 2xx 不算失败（与 wx.request 一致），只有网络 / 白名单 / 超时进 fail。
+
+### MPUpdate
+
+| event | 请求 | 成功 |
+|---|---|---|
+| `track` | `{events:[{type, scene?, ts, props?}]}`（≤ 50 条 / 次） | `{queued}` |
+| `flush` | `{}` | `{sent}` |
+| `getLaunchInfo` | `{}` | `{version_code, version_name, scene, from_cache:boolean}` |
+| `onEvent` | — | `{kind:"readiness", vector:{…}}` |
+
+### MPIM `[C:im]`
+
+| event | 请求 | 成功 |
+|---|---|---|
+| `open` | `{type:"support"\|"notify", encryption?:"none"\|"e2ee"}` | `{session_id, peer:{kind, name, avatar_url}}` |
+| `send` | `{session_id, client_message_id, content:{text?, file_id?, sticker_id?}}` | `{message_id, sent_at}` |
+| `history` | `{session_id, before?, limit?:30}` | `{items:[…], has_more}` |
+| `dialogs` | `{cursor?, limit?}` | `{items:[{session_id, unread, last_message}], next_cursor}` |
+| `markRead` / `close` | `{session_id, up_to?}` | `{}` |
+| `groupCreate` / `groupInvite` / `groupLeave` `[im-group]` | `{…}` | `{group_id}` |
+| `onEvent` | — | `{kind:"message", session_id, message}`、`{kind:"connection", state}`、`{kind:"read", …}` |
+
+失败：3800、3801、3802；E2EE 会话被租户禁用 → 1103。
+
+### MPP2P `[C:p2p]`（仅 Native）
+
+| event | 请求 | 成功 |
+|---|---|---|
+| `discover` | `{timeout_ms?:3000}` | `{peers:[{peer_id, display_name, same_user:boolean}]}` |
+| `connect` / `disconnect` | `{peer_id}` | `{conn_id, encryption:"e2ee"}` |
+| `send` | `{conn_id, payload:any(≤64KB) \| file_path}` | `{delivery:"sent"\|"queued"}` |
+| `mailboxSync` | `{limit?}` | `{received, pending}` |
+| `onEvent` | — | `{kind:"peer", …}`、`{kind:"message", conn_id, payload}` |
+
+## 7. 能力门控
+
+1. 小程序在 `app.json` 声明：`{"ext": {"mpCapabilities": ["file","media","store","request"], "mpScopes": ["openid","profile","file.write"]}}`。
+2. 上传时 `dev.versions.upload` 的 `declared_capabilities[]` / `declared_scopes[]` 与 app.json 一致，审核确认。
+3. 运行期权威来源：`dist.launch.check` 响应里的 `capabilities[]` / `scopes[]` / `allowed_domains`，按启动票据缓存到 `ReadinessVector.capabilities`，本次启动内有效，每次启动刷新。SDK 不再自取清单。
+4. 门控顺序：JS 壳本地预检 app.json（快速失败）→ 原生桥按审核集校验 → 服务端再校验。任何一层拒绝都返回 `3004`，`details.capability`。
+5. 宿主未编译该 feature：返回 `9012 SurfaceDisabled`（不是 3004），JS 壳可用 `mp.canIUse('file.upload')` 预判。
+
+## 8. 大载荷与路径
+
+- **只传路径，不传字节**：文件、图片、视频一律 `difile://…` 虚拟路径（前缀以宿主 `DiminaConfig.virtualFilePrefix` 为准，JS 壳从 `wx.env.USER_DATA_PATH` 推断）。原生用 `VirtualPathResolver` 解析到 `{dimina 沙箱}/{appId}/…`，拒绝 `..`、绝对路径、他人 appId 目录（1103）。
+- SDK 输出文件写到本 appId 的 dimina 临时目录并返回虚拟路径，小程序可直接 `<image src>`。
+- 单次 `data` 序列化 ≤ 512 KB（JSON 字符串过桥要拷贝两次）；超限 1001 `details.reason=payload_too_large`。
+- 二进制小块（P2P、Store）用 base64 字段 `*_b64`，计入上限。
+
+## 9. 线程规则
+
+| 端 | handler 被调线程 | 规则 |
+|---|---|---|
+| Android | dimina 桥线程 | handler ≤ 1 ms 返回：解析 JSON、校验 ticket 后 `sdk.scope.launch { … }`；回调通过 `Handler(Looper.getMainLooper()).post` 回到主线程再调 `callback.onSuccess`（dimina 的 `responseCallback` 线程安全性未承诺） |
+| iOS | 容器调用线程 | `Task { … }` 进入 SDK；`await MainActor.run { callback.onSuccess(…) }` |
+| Harmony | ArkTS 主线程 | NAPI 调用立即返回 Promise；结果经 `napi_threadsafe_function` 回 ArkTS 线程 |
+| Web | 页面主线程 | wasm Promise；Worker 中运行 service 层时经 postMessage |
+
+任何端禁止在 handler 内同步等待网络或 `block_on`。返回的 Runnable / 闭包可在任意线程调用，内部只置取消标志并 `abort` 任务。
+
+## 10. wx 开放接口映射
+
+dimina 声明了 `wx.login` / `wx.getUserInfo` / `wx.authorize` 的 JS 入口（[参: fe/packages/service/src/api/core/open-api/{login,user-info}/index.js]，均为 `invokeAPI('login'|…)`），但三端无原生处理器，调用不会回调。不改 dimina 的做法：`@mp/miniapp-sdk/wx-compat` 在小程序 `app.js` 首行引入，**在 JS 层替换 `wx` 对象上的方法**：
+
+| wx API | 映射 | 返回形状（wx 兼容） |
+|---|---|---|
+| `wx.login(opts)` | `MPAuth.login` | `{code, errMsg:"login:ok"}`；`codeVerifier` 额外附在 `res.codeVerifier` |
+| `wx.checkSession` | `MPAuth.getSession` | `account_state==authenticated` → success |
+| `wx.getUserInfo` / `wx.getUserProfile` | `MPAuth.authorize(['profile'])` → `getUserInfo` | `{userInfo:{nickName, avatarUrl, language}, rawData, signature:"", errMsg}`（`signature` 恒空，开发者服务器应用 token 校验） |
+| `wx.authorize({scope})` | `scope` 以 `scope.mp.` 开头或在平台 scope 目录内 → `MPAuth.authorize`；其他（`scope.camera` 等）→ 调原 `wx.authorize` | `{errMsg:"authorize:ok"}` |
+| `wx.getSetting` | 原结果 ∪ `MPAuth.getSession.scopes`（映射为 `authSetting['scope.mp.<scope>']`） | 原形状 |
+| `wx.openSetting` | `MPAuth.openAuthorizations` | `{authSetting}` |
+| `wx.request` | 不替换（dimina 由宿主实现）；需要 token 时显式用 `mp.request` | — |
+
+服务端兼容：`code` 可走 `dist.auth.code2session`（AppSecret）或标准 `oauth.token`（code + verifier）。
+
+## 11. Web 容器变体
+
+- 宿主是 dimina Web 容器：`container.registerExtModule('MPFile', ({event, data, success, fail}) => unsubscribe?)`。实现为 `@mp/host-web`（`bindings.md` §5）调用 wasm `MpSdk`。
+- 差异：`MPP2P` 不注册；`MPMedia.compressVideo/transcode/compose` 返回 9016（与 dimina Web 不支持 `compressVideo` 一致）；`compressImage` 用 OffscreenCanvas；文件路径为 OPFS / `blob:`，`VirtualPathResolver` 映射到 OPFS 句柄；Store 用 IndexedDB `{database_name}_store_{appId}`（`database_name` 每个 `MpSdk` 实例一份）；清单附带的 `webBaseUrl`（R30）由 dimina Web 自己使用，SDK 不改写；SecureStorage 用 IndexedDB + WebCrypto 不可导出 AES-GCM 密钥。
+- 授权 UI：wasm 不渲染原生页，`ConsentUi` 由 `@mp/host-web` 用 DOM 弹层实现（同源宿主页面，不在小程序 iframe 内）。
+
+## 12. 测试点
+
+| 编号 | 用例 |
+|---|---|
+| BR-01 | 四端同一 fixture：每个事件的请求 / 成功 / 失败 JSON 字段集一致（`E-FX`） |
+| BR-02 | 伪造他人 appId + 自己票据 → 1302；无票据 / 过期票据 → 1302；Android / Harmony / Web 交叉校验 appId 不一致 → 1302 |
+| BR-03 | 订阅：小程序销毁后 Runnable 被调用，SDK 侧 sub 数归零；JS 壳全程未调用 `extOffBridge` |
+| BR-04 | 未声明 `file` 调 `MPFile.upload` → 3004；宿主未编 `im` 调 `MPIM.open` → 9012 |
+| BR-05 | `wx.login` 在不改 dimina 的情况下返回 code，服务端 `code2session` 成功 |
+| BR-06 | handler 主线程耗时 < 1 ms（`E-PERF`） |
+| BR-07 | 512 KB 上限、`..` 路径、跨 appId 路径全部拒绝 |
+| BR-08 | 四端启动：`__mpt` 经 Android `MiniProgram.path`、iOS / Harmony `DMPLaunchConfig.query`、Web `openApp` path 到达 `getLaunchOptionsSync().query` |
+| BR-09 | `launch.check` 返回 `allowed=false, action=uninstall` → 不启动且本地包被卸载；离线时 24h 内用缓存放行，`delisted` 缓存不过期 |
+| BR-10 | `<Module>.watch` 失败（票据错 / 3801）经 `onFail` 回 JS；流内错误以 `type:'error'` 事件到达 |
+| BR-11 | 清单 URL 只含 `mt` 与 `lang`；iOS / Web 复用旧 URL 期间令牌轮换（新旧并存 7 天）不导致清单失败 |
+
+`MPUser`：架构 T 节的 `MPUser` 模块不单独存在，并入 `MPAuth.getUserInfo`；`mp.user` 在 JS 壳中实现。

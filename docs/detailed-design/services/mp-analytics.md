@@ -1,0 +1,187 @@
+# mp-analytics 统计分析：事件、outbox、DuckDB / ClickHouse
+
+> 权威级别：服务端模块设计（第 4 级）。表 `db/schema.md` §11（`mp_analytics.analytics_outbox`、`backend_state`、`daily_snapshot`）；接口 `api/catalog.md` `dev.analytics.query`、`tenant.analytics.query/export`、`admin.analytics.query`、`admin.analytics.backend.*`；错误码 3600/3601；决策 D4（实现先从 UakWeb 取回，取不到按 trait 重写，共用契约测试）。架构 §Q、§N。来源：[搬: `crates/backend/src/analytics/{traits.rs,models.rs,mod.rs}`]（`AnalyticsWriter`:13、`AnalyticsReader`:23、`AnalyticsEvent`、`AnalyticsBackend::from_str`:34、`AnalyticsManager`:45），实现 [参: UakWeb `duckdb_impl.rs` / `clickhouse_impl.rs`（待取回）]，outbox 化 [新]。
+
+## 1. 原则
+
+分析库不是业务真相；事件先在业务事务内写 PG `analytics_outbox`，再由单租约 worker 批量 flush 到后端；后端可替换、可重放（保留 7 天 outbox）。原 `AnalyticsManager` 的 `mpsc` 通道（`mod.rs:45-75`，进程崩溃即丢事件）废弃。
+
+## 2. 模块树
+
+```text
+mp-analytics/src/
+  traits.rs        [搬+扩] AnalyticsWriter / AnalyticsReader（§4）
+  models.rs        [搬+扩] AnalyticsEvent 新变体、查询结果类型
+  outbox.rs        [新] AnalyticsOutboxWriter（同事务写入）
+  flusher.rs       [新] analytics_flusher worker（§5）
+  duckdb_impl.rs   [参/新] feature analytics-duckdb（§6）
+  clickhouse_impl.rs [参/新] feature analytics-clickhouse（§7）
+  noop.rs          [搬: discard_events 语义]
+  snapshot.rs      [新] daily_snapshot worker（§9）
+  switch.rs        [新] 后端切换 / 双写 / 回填（§10）
+  query.rs         [新] DashboardQueryService（§8）
+  tests/contract.rs [新] analytics_contract_test（两实现共用）
+```
+
+## 3. 事件目录
+
+全部事件带 `tenant_id`、`ts`（事件发生时间，UTC 毫秒）。`device_hash` 为 hex(32B)，不存宿主用户 id、不存 openid（隐私，§11）。
+
+| event | 字段 | 来源 | dedup_key |
+|---|---|---|---|
+| `MiniAppLaunch` | host_app_id, app_id, version_code, device_hash, scene, locale, sdk, dimina, os | `dist.events` type=launch | `hex(sha256(host_app_id ‖ device_hash ‖ (event_id 或 type‖app_id‖ts)))`，算法以 `mp-dist.md` §8 为准 |
+| `UpdateCheck` | host_app_id, app_id, version_code(当前), device_hash | type=update_check | 同上 |
+| `UpdateDownloaded` | + target version_code, duration_ms | type=update_downloaded | 同上 |
+| `UpdateApplied` | + target version_code | type=update_applied | 同上 |
+| `UpdateFailed` | + reason（`network\|sha_mismatch\|unzip\|disk\|other`） | type=update_failed | 同上 |
+| `ReviewSubmitted` / `ReviewDecided` | app_id, version_id, stage, decision, duration_secs | `mp-review` | `review:{id}:{state}` |
+| `ReleaseCreated` / `ReleaseRollout` / `ReleaseRolledBack` / `ListingChanged` | app_id, version_code, ratio, listing | `mp-release` | `release_event:{id}` |
+| `VersionUploaded` / `VersionValidated` | app_id, size, result | `mp-miniapp` | `version:{id}:{state}` |
+| `ConsentGranted` / `TokenIssued{grant}` | app_id, scopes_count | `mp-auth` | 无（计数型） |
+| `ConsoleLogin` | aud, uid_hash | `mp-identity` | 无 |
+| `ImMessageSent` | app_id, kind(support\|notify) | `mp-im` | 无 |
+| `TenantCreated` / `OrgCreated` / `MemberJoined` | … | `mp-saas` / `mp-developer` | `{kind}:{id}` |
+| 保留 `UserActivity` / `UserRegistration` / `UserLogin` | [搬: `models.rs:11`] | 兼容 | — |
+
+## 4. trait 扩展
+
+```rust
+#[async_trait] pub trait AnalyticsWriter: Send + Sync {          // [搬: traits.rs:13]
+    async fn write(&self, event: &AnalyticsEvent) -> Result<(), AnalyticsError>;
+    async fn write_batch(&self, events: &[AnalyticsEvent]) -> Result<(), AnalyticsError>;
+    /// [新] 幂等批写：按 outbox id 区间去重（后端记录已写最大 id）
+    async fn write_batch_idempotent(&self, first_id: i64, last_id: i64, events: &[AnalyticsEvent]) -> Result<(), AnalyticsError>;
+    async fn health(&self) -> Result<(), AnalyticsError>;
+}
+#[async_trait] pub trait AnalyticsReader: Send + Sync {          // [搬: traits.rs:23] 原 4 个方法保留
+    async fn query_dau(&self, tenant_id: Uuid, platform_id: Option<&str>, date: NaiveDate) -> Result<u64, AnalyticsError>;
+    async fn query_mau(&self, tenant_id: Uuid, platform_id: Option<&str>, year: i32, month: u32) -> Result<u64, AnalyticsError>;
+    async fn query_dau_trend(&self, tenant_id: Uuid, platform_id: Option<&str>, start: NaiveDate, end: NaiveDate) -> Result<Vec<DailyActiveStats>, AnalyticsError>;
+    async fn query_registration_stats(&self, tenant_id: Uuid, platform_id: Option<&str>, start: NaiveDate, end: NaiveDate) -> Result<Vec<RegistrationStats>, AnalyticsError>;
+    // [新]
+    async fn query_launches(&self, q: &MetricQuery) -> Result<Vec<SeriesPoint>, AnalyticsError>;
+    async fn query_update_funnel(&self, q: &MetricQuery) -> Result<UpdateFunnel, AnalyticsError>;
+    async fn query_version_distribution(&self, q: &MetricQuery) -> Result<Vec<VersionShare>, AnalyticsError>;
+    async fn query_retention(&self, q: &MetricQuery, days: &[u16] /* 1,7,30 */) -> Result<Vec<RetentionStats>, AnalyticsError>;
+    async fn query_active_devices(&self, q: &MetricQuery, grain: Grain /* Day|Month */) -> Result<Vec<SeriesPoint>, AnalyticsError>;
+}
+pub struct MetricQuery { pub tenant_id: Option<Uuid> /* None 仅运营 */, pub app_ids: Option<Vec<String>>,
+    pub host_app_id: Option<Uuid>, pub from: NaiveDate, pub to: NaiveDate, pub group_by: GroupBy /* Day|HostApp|Version */ }
+```
+
+`platform_id` 在本平台语义为 `host_app_id`。
+
+## 5. Outbox worker `analytics_flusher`
+
+1. 租约名 `analytics_flusher`（全局唯一持有者；DuckDB 单写者规则由此保证）。
+2. `SELECT id, tenant_id, event, ts, payload FROM analytics_outbox WHERE flushed_at IS NULL ORDER BY id LIMIT 1000 FOR UPDATE SKIP LOCKED`。
+3. 反序列化为 `AnalyticsEvent`；失败行标 `flushed_at=now` 并写 `backend_state['poison_count']++`（不阻塞）。
+4. `active = backend_state['active_backend']`（`none|duckdb|clickhouse`）；`dual = backend_state['dual_write_until'] > now` 时同时写 `secondary`。
+5. `write_batch_idempotent(first_id, last_id, events)`：后端各自记录 `last_flush_id`（DuckDB 表 `_meta`、ClickHouse 表 `mp_flush_log`）；`first_id ≤ last_flush_id` 的部分跳过（worker 崩溃后重放不重复）。
+6. 成功 → `UPDATE analytics_outbox SET flushed_at=now WHERE id BETWEEN … AND flushed_at IS NULL`；`backend_state['last_flush_id']`。失败 → 不标记、退避（1s→60s），`AnalyticsUnavailable` 仅影响查询，不影响写入路径（业务写 outbox 照常）。
+7. `none` 后端：直接标 flushed（数据保留 7 天，可回填）。
+8. 清理：`flushed_at < now − 7d` 由按月分区 drop（schema §13）+ 当月分区内批删。
+
+`dedup_key` 唯一索引（schema §11）在写 outbox 时去重（`ON CONFLICT DO NOTHING`）；后端侧不再去重。
+
+## 6. DuckDB 后端
+
+- 适用：单实例 / 租户自托管 / 小规模（架构 §P31 风险：DuckDB 单写者）。`ANALYTICS_BACKEND=duckdb` 且检测到 `MP_ROLE` 部署实例数 > 1 时（通过 `worker_lease` 历史 holder 数）启动告警但不阻止。
+- 文件布局：`{ANALYTICS_DUCKDB_DIR}/events.duckdb`（单文件；架构写作 `{tenant_shard}.duckdb`，本设计 v1 不分片，`tenant_id` 作为排序首键），只读查询连接与写连接分离：写连接仅 flusher 持有；api 角色在**同实例**上以 `access_mode=READ_ONLY` 打开（DuckDB 允许单进程内多连接）。因此 DuckDB 部署要求 api 与 worker 同进程（`MP_ROLE=all`），这是硬约束。
+- DDL：
+  ```sql
+  CREATE TABLE IF NOT EXISTS events (
+    tenant_id UUID NOT NULL, ts TIMESTAMP NOT NULL, event VARCHAR NOT NULL, host_app_id UUID, app_id VARCHAR,
+    version_code BIGINT, target_version_code BIGINT, device_hash VARCHAR, scene INTEGER, locale VARCHAR,
+    reason VARCHAR, payload JSON, outbox_id BIGINT NOT NULL);
+  CREATE TABLE IF NOT EXISTS _meta (k VARCHAR PRIMARY KEY, v VARCHAR);   -- last_flush_id
+  CREATE INDEX IF NOT EXISTS ix_events_tenant_ts ON events(tenant_id, ts);
+  ```
+- 写入：Appender API 批量追加；同事务更新 `_meta.last_flush_id`。
+- 保留：每日 `DELETE FROM events WHERE ts < now - INTERVAL (retention) DAY`，按租户套餐 `analytics_retention_days` 分组执行；每周 `CHECKPOINT`。
+- Parquet 导出：每日 02:00 `COPY (SELECT * FROM events WHERE ts::DATE = yesterday) TO 's3://mp-exports/archive/analytics/date=YYYY-MM-DD/part.parquet' (FORMAT PARQUET)`（`archive/` 前缀保留 13 个月，`ops/deployment.md` §7）（httpfs 扩展，凭据来自存储配置）；用于备份与迁移 ClickHouse（§10）。
+
+## 7. ClickHouse 后端
+
+```sql
+CREATE TABLE mp_events ON CLUSTER '{cluster}' (
+  ts DateTime64(3, 'UTC'), tenant_id UUID, host_app_id UUID, app_id LowCardinality(String),
+  event LowCardinality(String), version_code UInt64, target_version_code UInt64, device_hash FixedString(64),
+  scene UInt16, locale LowCardinality(String), reason LowCardinality(String), payload String CODEC(ZSTD(3)),
+  outbox_id UInt64, retention_days UInt16)
+ENGINE = ReplicatedMergeTree
+PARTITION BY (toYYYYMM(ts))
+ORDER BY (tenant_id, app_id, event, ts)
+TTL toDateTime(ts) + toIntervalDay(retention_days);
+
+CREATE MATERIALIZED VIEW mp_dau_mv ENGINE = ReplicatedAggregatingMergeTree
+PARTITION BY toYYYYMM(day) ORDER BY (tenant_id, app_id, host_app_id, day) AS
+SELECT tenant_id, app_id, host_app_id, toDate(ts) AS day, uniqState(device_hash) AS devices
+FROM mp_events WHERE event = 'MiniAppLaunch' GROUP BY tenant_id, app_id, host_app_id, day;
+
+CREATE MATERIALIZED VIEW mp_launch_mv ENGINE = ReplicatedSummingMergeTree
+PARTITION BY toYYYYMM(day) ORDER BY (tenant_id, app_id, host_app_id, version_code, day) AS
+SELECT tenant_id, app_id, host_app_id, version_code, toDate(ts) AS day, count() AS launches
+FROM mp_events WHERE event = 'MiniAppLaunch' GROUP BY tenant_id, app_id, host_app_id, version_code, day;
+
+CREATE TABLE mp_flush_log (flushed_at DateTime, last_id UInt64) ENGINE = ReplicatedReplacingMergeTree ORDER BY tuple();
+```
+
+- 分区决策：架构 §Q 草图为 `PARTITION BY (tenant_id, toYYYYMM(ts))`；本设计改为仅按月分区、`tenant_id` 进排序键首位，避免租户数 × 月数导致分区爆炸（ClickHouse 建议分区数 < 1000）。租户删除用 `ALTER TABLE … DELETE WHERE tenant_id=`（轻量删除）。
+- TTL 按套餐：分区只按月（R25），写入时携带 `retention_days = plan.analytics_retention_days`（列级 TTL 表达式引用该列），套餐变更只影响新数据。
+- 只读导出用户（企业版）：`CREATE ROW POLICY tenant_rp ON mp_events FOR SELECT USING tenant_id = {tenant} TO ro_{tenant}`。
+- 写入：`clickhouse` crate `insert` 批量；`insert_deduplication_token = "{first_id}-{last_id}"` 提供服务端幂等，再辅以 `mp_flush_log`。
+
+## 8. 查询 API
+
+`GET …/analytics/{metric}?from&to&group_by`：metric ∈ `dau, mau, launches, update_funnel, version_distribution, retention`。
+
+| 看板 | 隔离 | 窗口限制 |
+|---|---|---|
+| 开发者 `dev.analytics.query` | `tenant_id = ctx`，`app_ids = [本 app]`（`require_app_role(Viewer)`） | `to − from ≤ plan.analytics_retention_days`，单次 ≤ 90 天 |
+| 租户 `tenant.analytics.query` | `tenant_id = ctx`，可选 `app_id`、`host_app_id` | 同上 |
+| 运营 `admin.analytics.query?tenant=` | 可空（全平台）或指定租户 | ≤ 365 天 |
+
+响应形状：`dau/mau/launches` → `{series:[{key:"2026-10-01"|host_ref|version_name, value}]}`；`update_funnel` → `{check, downloaded, applied, failed, failure_reasons:[{reason,count}]}`；`version_distribution` → `{items:[{version_code, version_name, devices, share}]}`；`retention` → `{cohorts:[{day, size, d1, d7, d30}]}`。查询结果 Redis 缓存 5 分钟（键含参数 hash）。`tenant.analytics.export`：`async_job(kind='analytics_export')`（`mp-server.md` §14.5）生成 CSV 到 `mp-exports/tmp/`，完成后站内通知 + 签名 URL（24h）。
+
+`tenant.dashboard.get`（TenantAuditor+，本模块属主）→ `{apps_total, apps_listed, reviews_pending, host_apps, dau_yesterday, launches_7d}`：前四项 PG 实时 COUNT，后两项读 `daily_snapshot`（不依赖分析后端）；Redis 缓存 60s。
+
+## 9. `daily_snapshot` 降级源
+
+worker（每日 01:00 UTC，租约）：对每个租户、每个 (miniapp, host_app) 计算昨日 `{dau, launches, new_devices, update_applied, update_failed}` 写 `daily_snapshot`（upsert）；同时生成 `launch_30d` 供搜索（`mp-search.md` §5）。查询服务在后端不可用（`health` 失败或 `ANALYTICS_BACKEND=none`）时，`dau/launches` 改读 `daily_snapshot`（只有昨日及以前）并在响应 `data.degraded=true`；`retention`、`update_funnel` 明细不可降级 → `AnalyticsUnavailable`（3601）。
+
+## 10. 后端切换 / 双写 / 回填
+
+`admin.analytics.backend.switch{to}`（PlatformOps，第二审批）：
+
+1. 预检：目标后端 `health` 通过、DDL 已建。
+2. `backend_state.secondary = to`、`dual_write_until = now + 7d`：flusher 开始双写（新事件）。
+3. 回填 `admin.analytics.backend.backfill{from_date, to_date}`：DuckDB → ClickHouse 走 Parquet：先导出缺失日期（§6），再 `INSERT INTO mp_events SELECT … FROM s3('…/archive/analytics/date=*/part.parquet', 'Parquet')`；按日幂等（先 `ALTER TABLE DELETE WHERE toDate(ts)=d` 再插入）；进度写 `backend_state.backfill`。
+4. 校验：抽样 7 天 `dau` 与 `launches` 两端差异 < 0.5%。
+5. 切换：`active_backend = to`；`secondary` 保留至 `dual_write_until` 后清空；api 实例按 `backend_state` 热切换 Reader（每 30s 读取）。
+6. 回退：在 `dual_write_until` 前可一键切回原后端（无数据丢失）。
+
+## 11. 隐私
+
+- 只存 `device_hash`（HMAC，租户密钥，`mp-dist.md` §3），不存原始设备 id、宿主用户 id、IP、openid；`ConsoleLogin` 只存 `uid_hash`。
+- 用户删除不需要处理分析库（无可关联标识）；租户删除执行 `DELETE WHERE tenant_id`。
+- 导出 CSV 不含 `device_hash` 明细，只含聚合。
+
+## 12. 配置
+
+`ANALYTICS_BACKEND`、`ANALYTICS_DUCKDB_DIR`（`data/analytics`）、`CLICKHOUSE_URL/USER/PASSWORD/DATABASE/CLUSTER`、`ANALYTICS_FLUSH_BATCH`（1000）、`ANALYTICS_OUTBOX_RETENTION_DAYS`（7）、`ANALYTICS_QUERY_CACHE_SECS`（300）、`ANALYTICS_PARQUET_EXPORT`（true）。
+
+## 13. 指标
+
+`mp_analytics_outbox_pending`、`mp_analytics_flush_lag_seconds`、`mp_analytics_flush_batch_size`、`mp_analytics_flush_errors_total{backend}`、`mp_analytics_query_latency_seconds{metric,backend}`、`mp_analytics_degraded_total`。
+
+## 14. 测试点
+
+| 层 | 用例 |
+|---|---|
+| L1 | `analytics_contract_test`：同一 fixture 事件集在 DuckDB 与 ClickHouse 上 `dau/mau/launches/funnel/version_distribution/retention` 结果相等 |
+| L1 | 幂等：同一 outbox 区间写两次，结果不变 |
+| L2 | flusher 崩溃（写后标记前）重启后无重复；两个 worker 实例只有一个 flush |
+| L2 | 后端停机：业务写入不受影响；查询 dau 降级 `data.degraded=true`；恢复后积压追平 |
+| L2 | 切换：双写 7 天 + 回填 + 校验 + 切换 + 回退 |
+| L2 | 开发者查询他人 app → `PermissionDenied`；窗口超套餐 → `InvalidParams` |

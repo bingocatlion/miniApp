@@ -1,0 +1,48 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { buildCatalog, serialize, checkCatalogJson } from './catalog-json.mjs';
+import { loadCatalog } from './parse-catalog.mjs';
+
+const fresh = () => JSON.parse(serialize(buildCatalog(loadCatalog()).doc));
+const writeTmp = (doc) => { const p = join(mkdtempSync(join(tmpdir(), 'cat-')), 'catalog.json'); writeFileSync(p, serialize(doc)); return p; };
+
+test('should_report_id_missing_in_md_when_catalog_json_has_extra_method', () => {
+  const doc = fresh();
+  doc.methods.push({ ...doc.methods[0], id: 'dev.apps.clone' });
+  const problems = checkCatalogJson(writeTmp(doc));
+  assert.deepEqual(problems, ['dev.apps.clone: catalog.md 中不存在']);
+});
+
+test('should_report_id_missing_in_json_when_catalog_md_has_extra_method', () => {
+  const doc = fresh();
+  doc.methods = doc.methods.filter((m) => m.id !== 'dev.orgs.get');
+  const problems = checkCatalogJson(writeTmp(doc));
+  assert.deepEqual(problems, ['dev.orgs.get: catalog.json 中缺少']);
+});
+
+test('should_report_content_drift_when_ids_match_but_fields_differ', () => {
+  const doc = fresh();
+  doc.methods[0].idempotent = !doc.methods[0].idempotent;
+  assert.equal(checkCatalogJson(writeTmp(doc)).length, 1);
+});
+
+test('should_produce_identical_bytes_when_built_twice', () => {
+  assert.equal(serialize(buildCatalog(loadCatalog()).doc), serialize(buildCatalog(loadCatalog()).doc));
+});
+
+test('should_exit_nonzero_and_print_id_when_cli_check_finds_extra_method', () => {
+  const real = readFileSync('docs/contracts/catalog.json', 'utf8');
+  const doc = JSON.parse(real);
+  doc.methods.push({ ...doc.methods[0], id: 'dev.apps.clone' });
+  writeFileSync('docs/contracts/catalog.json', serialize(doc));
+  try {
+    assert.throws(() => execFileSync('node', ['scripts/gen-sdk.mjs', '--check'], { stdio: 'pipe' }),
+      (e) => e.status === 1 && /dev\.apps\.clone: catalog\.md 中不存在/.test(e.stderr.toString()));
+  } finally {
+    writeFileSync('docs/contracts/catalog.json', real);
+  }
+});

@@ -1,0 +1,416 @@
+# 绑定与平台壳工程
+
+> 对应架构文档 U 节"绑定 / 平台"表、决策 D10（Harmony C ABI → NAPI 自研）、D14（媒体系统编解码）。内核 API 见 `mp-sdk-core.md`，桥事件见 `ext-bridge-protocol.md`。来源：`acp/sdk/bindings-ffi`（UniFFI 0.28，`src/api.udl` 2555 行）、`acp/sdk/bindings-wasm`、`acp/sdk/bindings-dart`、`acp/sdk/platforms/{android,ios,desktop,flutter}`。
+
+## 1. 仓库布局
+
+```
+sdk/
+├── bindings-ffi/        [搬: acp/sdk/bindings-ffi] crate mp-sdk-ffi；UniFFI Kotlin / Swift + Dart C ABI
+├── bindings-wasm/       [搬: acp/sdk/bindings-wasm] crate mp-sdk-wasm；宿主 Web 版 + 控制台版（console-sdk.md）
+├── bindings-harmony/    [新] crate mp-sdk-harmony（C ABI staticlib）+ napi/ + ets/
+├── bindings-dart/       [搬: acp/sdk/bindings-dart] Flutter 插件
+└── platforms/
+    ├── android/         [搬: acp/sdk/platforms/android] → 产物 co.mp:mp-sdk、co.mp:mp-sdk-dimina
+    ├── ios/             [搬] → SwiftPM MpSdk、MpSdkDimina
+    ├── harmony/         [新] → ohpm @mp/sdk、@mp/sdk-dimina
+    ├── web/             [新] → npm @mp/host-web
+    └── desktop/         [搬] 测试 / 演示用
+```
+
+每端分两个包：`mp-sdk`（纯 SDK，不依赖 dimina）和 `mp-sdk-dimina`（ext 模块注册 + `VirtualPathResolver` + 启动包装，依赖 dimina）。
+
+## 2. UniFFI UDL 变更
+
+`uniffi.toml`：`[bindings.kotlin] package_name="co.mp.sdk"`、`cdylib_name="mp_sdk_ffi"`；`[bindings.swift] module_name="MpSdk"`、`ffi_module_name="MpSdkFFI"`；删除 `[bindings.python]`。
+
+| 来源接口（api.udl） | 处置 |
+|---|---|
+| `namespace uakweb_sdk_ffi` | 改 `namespace mp_sdk_ffi { void init_logging(LogLevel); string sdk_version(); string sdk_git_sha(); }`；删 `create_client`、`verify_plugin_package_json` 等 |
+| `SdkClient`（2325 行起） | 删除，由 `MpSdk` + `AppSession` 取代 |
+| `AuthManager`（685） | 删除（用户名口令登录不对小程序开放），新 `AuthClient` |
+| `FileClient`（751）/ `FileManager`（868） | 复用实现，接口收窄为 §2.1 `FileClient`（appId 作用域） |
+| `MessagingClient`（1331，约 1000 行） | 收窄为 `ImClient`（`@feature(im)`），群接口 `@feature(im-group)` |
+| `P2pChatService`（354）/ `P2pDiscoveryService`（390） | 合并为 `P2pClient`（`@feature(p2p)`） |
+| `AnimationManager`（417） | 保留，`@feature(animation)`，挂到 `MediaClient.animation()` |
+| `PlatformMediaProcessor`（641）/ `PlatformMediaCompositionProcessor`（656） | **原样保留**（`[Trait, WithForeign]`） |
+| `ProgressListener` / `ConnectionStateListener` / `MessageListener` | 保留；新增 `EventListener`、`ConsentUi`、`HostUserTokenProvider`、`SecureStorage`、`VirtualPathResolver` |
+| `[Error] enum SdkError`（220） | 改为 `[Error] interface SdkError`，带 `code/error_key/request_id/retryable/details_json` |
+
+### 2.1 新增 UDL（节选）
+
+```webidl
+dictionary MpConfig {
+  string host_key; string host_secret; string base_url; string? auth_issuer; string locale; u64 store_limit_bytes;
+  DeviceMetadata device; string storage_root; StorageBackendType storage_backend;
+  IdentityMode identity; sequence<string> modules; LoggingConfig logging;
+};
+enum IdentityMode { "Mapped", "Native" };
+
+interface MpSdkBuilder {
+  constructor(MpConfig config);
+  void set_secure_storage(SecureStorage storage);
+  void set_consent_ui(ConsentUi ui);
+  void set_host_token_provider(HostUserTokenProvider provider);
+  void set_media_processor(PlatformMediaProcessor processor);
+  void set_composition_processor(PlatformMediaCompositionProcessor processor);
+  void set_path_resolver(VirtualPathResolver resolver);
+  [Async, Throws=SdkError] MpSdk build();
+};
+
+interface MpSdk {
+  [Async, Throws=SdkError] AppSession bind_app(string app_id, BindOptions opts);
+  [Async, Throws=SdkError] void unbind_app(string app_id, boolean keep_data);
+  void update_host_user_token(string token);
+  [Async, Throws=SdkError] void on_host_logout();
+  [Async, Throws=SdkError] LaunchPlan prepare_launch(string app_id);   // ext-bridge-protocol §4：device 登记 → dist.launch.check → mplt_ 票据 → 清单 URL
+  [Throws=SdkError] void verify_launch_ticket(string ticket, string app_id);   // 1302 ticket_mismatch
+  ReadinessVector readiness();
+  [Async] void shutdown();
+  /// 桥统一入口：所有 MP* 事件都走这里，参数 / 结果为桥协议 JSON
+  [Async, Throws=SdkError] string bridge_invoke(string module, string event, string data_json);
+  [Throws=SdkError] Subscription bridge_subscribe(string module, string ticket, EventListener listener);
+};
+interface AppSession {
+  AuthClient auth(); FileClient file(); MediaClient media(); StoreClient store();
+  RequestClient request(); TrackClient track();
+// @feature(im) begin
+  ImClient im();
+// @feature(im) end
+// @feature(p2p) begin
+  P2pClient p2p();
+// @feature(p2p) end
+};
+dictionary LaunchPlan { boolean allowed; string? reason; string? action; string? ticket; string? manifest_url; string? entry_path; };
+interface AuthClient {
+  [Async, Throws=SdkError] AuthorizeResult authorize(sequence<string> scopes, Prompt prompt);
+  [Async, Throws=SdkError] AuthorizeResult login();
+  [Async, Throws=SdkError] UserInfo get_user_info(sequence<string> with_scopes);
+  [Async, Throws=SdkError] sequence<Authorization> get_authorizations();
+  [Async, Throws=SdkError] void revoke(string authorization_id);
+};
+interface StoreClient {
+  [Async, Throws=SdkError] bytes? get(string key);
+  [Async, Throws=SdkError] void set(string key, bytes value, u64? ttl_secs);
+  [Async, Throws=SdkError] void delete(string key);
+  [Async, Throws=SdkError] KvPage query(string prefix, u32 limit, string? cursor);
+  [Async, Throws=SdkError] u64 clear();
+  [Async, Throws=SdkError] SyncReport sync();
+};
+interface Subscription { void cancel(); };                  // 幂等，任意线程
+[Trait, WithForeign] interface EventListener { void on_event(string event_json); };
+[Trait, WithForeign] interface SecureStorage {
+  [Throws=SdkError] bytes? get(string ns, string key);
+  [Throws=SdkError] void put(string ns, string key, bytes value);
+  [Throws=SdkError] void delete(string ns, string key);
+};
+[Trait, WithForeign] interface VirtualPathResolver {
+  [Throws=SdkError] string resolve(string app_id, string virtual_path);
+  [Throws=SdkError] string to_virtual(string app_id, string real_path);
+};
+[Trait, WithForeign] interface ConsentUi {
+  void show_consent(string request_json, ConsentCallback done);
+  void show_login(string request_json, ConsentCallback done);
+};
+```
+
+**设计选择**：ext 模块不在 Kotlin/Swift 里逐个事件映射到强类型方法，而是 `bridge_invoke(module, event, data_json)` 一个入口，由 Rust 侧 `bridge/` 路由（四端同一份逻辑，满足 `E-FX`）；强类型 `AppSession` 接口给宿主原生代码自用。
+
+### 2.2 udl_filter 推广
+
+[参: acp/sdk/bindings-ffi/src/udl_filter.rs] 现只认 `// @feature(p2p) begin/end`。改为通用 `// @feature(<name>) begin/end`，`filter_udl(udl, enabled: &BTreeSet<&str>)`；`build.rs` 从 `CARGO_FEATURE_*` 环境变量取集合。规则：标记不可嵌套、必须成对（保留现有 `rejects_unbalanced_markers` 测试）；可过滤名：`im`、`im-group`、`p2p`、`animation`、`e2ee`；测试 `real_udl_without_<f>_has_no_<f>_api` 对每个名生成。`management` 永不出现在 UDL 中（native 不导出）。
+
+## 3. Android（Kotlin）
+
+```
+platforms/android/
+├── mp-sdk/              co.mp:mp-sdk          UniFFI 生成代码 + jniLibs(arm64-v8a, armeabi-v7a, x86_64) + KeystoreSecureStorage + MediaCodecProcessor + ConsentActivity(UI Kit)
+└── mp-sdk-dimina/       co.mp:mp-sdk-dimina   MpPlatform、MpExtModule、DiminaPathResolver；compileOnly 依赖 dimina
+```
+
+```kotlin
+object MpPlatform {
+    lateinit var sdk: MpSdk; private set
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val main = Handler(Looper.getMainLooper())
+    val MODULES = listOf("MPAuth","MPFile","MPMedia","MPStore","MPRequest","MPUpdate","MPIM","MPP2P")
+    val BRIDGE_EVENTS: List<String> = BridgeEvents.ALL      // 限定名 "<Module>.<event>"，由 sdk/tests/bridge-fixtures 生成（四端同一份）
+
+    suspend fun init(ctx: Context, cfg: MpConfig) {
+        sdk = MpSdkBuilder(cfg).apply {
+            setSecureStorage(KeystoreSecureStorage(ctx))
+            setConsentUi(ActivityConsentUi(ctx))
+            setMediaProcessor(MediaCodecProcessor(ctx))
+            setPathResolver(DiminaPathResolver(ctx))
+        }.build()                                     // suspend，不阻塞主线程
+    }
+
+    fun registerExtModules(d: Dimina) {
+        val compiled = sdk.readiness().modules        // 未编译的 feature 不注册
+        MODULES.filter { it in compiled }.forEach { d.registerExtModule(it, MpExtModule(it)) }
+    }
+
+    /** 宿主唯一的启动入口（R27、R28）。返回 false 表示被 launch.check 拒绝。 */
+    suspend fun startMiniProgram(act: Activity, appId: String, name: String, scene: Int, entry: String? = null): Boolean {
+        val plan = sdk.prepareLaunch(appId)
+        if (!plan.allowed) {
+            if (plan.action == "uninstall") Dimina.getInstance().uninstallMiniProgram(appId)
+            return false
+        }
+        val path = "${entry ?: plan.entryPath}?__mpt=${plan.ticket}"          // Android 票据经 MiniProgram.path 到达 getLaunchOptionsSync().query
+        val mp = MiniProgram(appId = appId, name = name, path = path,
+            updateManifestUrl = plan.manifestUrl!!, scene = scene)             // URL 只含 mt、lang（R26）
+        withContext(Dispatchers.Main) { Dimina.getInstance().startMiniProgram(act, mp) }
+        return true
+    }
+
+    /** 交叉校验：限定事件名作为“标准 API”注册，dimina 先于 ext 路由命中，handleAction 带 appId（R28） */
+    fun registerAppIdProbes() {
+        val compiled = sdk.readiness().modules
+        BRIDGE_EVENTS.filter { it.substringBefore('.') in compiled }.forEach { name ->
+            MiniApp.getInstance().registerApi(object : BaseApiHandler(name) {
+                override fun handleAction(appId: String, params: JSONObject, cb: ApiCallback) = dispatch(appId, name, params, cb)
+            })
+        }
+    }
+
+    private class MpExtModule(private val module: String) : ExtModuleHandler {   // 全局单例（dimina Android 行为）
+        override fun handle(event: String, data: JSONObject, callback: ExtCallback): Runnable? {
+            if (event == "onEvent") {                 // extOnBridge：data 恒为空；只收事件（R29）
+                val sub = sdk.bridgeSubscribe(module, TicketBook.lastWatched(module), object : EventListener {
+                    override fun onEvent(eventJson: String) { main.post { callback.onSuccess(JSONObject(eventJson)) } }
+                })
+                return Runnable { sub.cancel() }
+            }
+            if (event.endsWith(".watch")) TicketBook.rememberWatch(module, data)   // 记下 ticket，供随后的 onEvent 归属
+            scope.launch {
+                try {
+                    val out = sdk.bridgeInvoke(module, event, data.toString())   // Rust 侧校验 __mp.ticket（ext-bridge-protocol §4）
+                    main.post { callback.onSuccess(JSONObject(out)) }
+                } catch (e: SdkException) {
+                    main.post { callback.onFail(e.toBridgeFail(event)) }
+                }
+            }
+            return null                               // handler 立即返回
+        }
+    }
+}
+fun SdkException.toBridgeFail(ev: String) = JSONObject().apply {   // ev 已是限定名 <Module>.<event>
+    put("errCode", code); put("code", code); put("error_key", errorKey)
+    put("errMsg", "$ev:fail ${shortReason}"); put("request_id", requestId); put("retryable", retryable)
+    detailsJson?.let { put("details", JSONObject(it)) }
+}
+```
+
+`TicketBook.lastWatched` 取该 module 最近一次成功 `watch` 的票据；Android 订阅 key 含 appId（`ExtSubscriptionKey`），原生只把该票据名下的 sub 推给此回调。`registerAppIdProbes` 的 `dispatch` 与 ext 路径共用 `bridgeInvoke`，并额外调用 `verifyLaunchTicket(ticket, appId)`；dimina 路由命中标准 API 时 ext 处理器不会再收到同一调用。
+
+## 4. iOS（Swift）
+
+```
+platforms/ios/  Package.swift
+├── MpSdkFFI.xcframework        ios-arm64, ios-arm64_x86_64-simulator, macos-arm64
+├── Sources/MpSdk/              UniFFI 生成 + KeychainSecureStorage + AVFoundationProcessor + ConsentViewController
+└── Sources/MpSdkDimina/        MpPlatform + ext 注册（依赖 dimina DiminaKit）
+```
+
+```swift
+public enum MpPlatform {
+    public private(set) static var sdk: MpSdk!
+    public static func initialize(config: MpConfig) async throws {
+        let b = MpSdkBuilder(config: config)
+        b.setSecureStorage(storage: KeychainSecureStorage())
+        b.setConsentUi(ui: UIKitConsentUi())
+        b.setMediaProcessor(processor: AVFoundationProcessor())
+        b.setPathResolver(resolver: DiminaPathResolver())
+        sdk = try await b.build()
+    }
+    /// 启动（R27、R28）：票据经 DMPLaunchConfig.query["__mpt"] 到达 getLaunchOptionsSync().query
+    public static func startMiniProgram(appId: String, from vc: UIViewController) async throws -> Bool {
+        let plan = try await sdk.prepareLaunch(appId: appId)
+        guard plan.allowed else {
+            if plan.action == "uninstall" { DMPAppManager.sharedInstance().uninstallMiniProgram(appId) }
+            return false
+        }
+        // 已按 dimina 源码核实：清单 URL 放 DMPAppConfig.updateManifestUrl，票据放 DMPLaunchConfig.query
+        var appCfg = DMPAppConfig(appName: plan.appName, appId: plan.appId)
+        appCfg.updateManifestUrl = plan.manifestUrl!              // 含 mt、lang（R26）
+        let app = DMPAppManager.sharedInstance().appWithConfig(appConfig: appCfg)   // 已存在的 App 会被复用，URL 不会更新（R26 已按此设计长期令牌）
+        app.getNavigator()?.setup(navigationController: vc.navigationController!)
+        let launch = DMPLaunchConfig(appEntryPath: plan.entryPath, query: ["__mpt": plan.ticket!], scene: 1001)
+        await app.launch(launchConfig: launch)
+        return true
+    }
+    public static func registerExtModules() {
+        for m in sdk.readiness().modules {
+            DMPAppManager.sharedInstance().registerExtModule(m, handler: handler(for: m))
+        }
+    }
+    static func handler(for module: String) -> DMPExtModuleHandler {
+        return { event, data, callback in
+            if event == "onEvent" {
+                let sub = try? sdk.bridgeSubscribe(module: module, ticket: TicketBook.lastWatched(module),
+                    listener: BlockListener { json in Task { @MainActor in callback.onSuccess(DMPMap(jsonString: json)) } })
+                return { sub?.cancel() }
+            }
+            if event.hasSuffix(".watch") { TicketBook.rememberWatch(module, data) }   // iOS 只靠票据（R28）
+            let payload = data.toJsonString()
+            Task.detached {                                   // 不占容器线程
+                do {
+                    let out = try await sdk.bridgeInvoke(module: module, event: event, dataJson: payload)
+                    await MainActor.run { callback.onSuccess(DMPMap(jsonString: out)) }
+                } catch let e as SdkError {
+                    await MainActor.run { callback.onFail(e.bridgeFail(event: event)) }
+                } catch { await MainActor.run { callback.onFail(DMPMap(["errCode": 1000, "errMsg": "\(event):fail"])) } }
+            }
+            return nil
+        }
+    }
+}
+```
+
+JSON ⇄ `DMPMap` 统一用 `JSONSerialization` 转字典后 `DMPMap(dict)` / `map.toDictionary()`（不依赖 DiminaKit 是否公开字符串构造，不改 dimina）。
+
+## 5. Web（wasm-bindgen）
+
+`bindings-wasm` 拆两个入口 crate feature：`host`（宿主 Web 版：`file,media,store,request,updates,client-storage-indexeddb`）与 `console-*`（`console-sdk.md` §9）。宿主版导出：
+
+```rust
+#[wasm_bindgen] pub struct MpSdk { inner: Rc<core::MpSdk> }
+#[wasm_bindgen] impl MpSdk {
+    #[wasm_bindgen(js_name = create)] pub fn create(config: JsValue, ports: JsValue) -> Promise;   // ports: {secureStorage, consentUi, pathResolver}
+    #[wasm_bindgen(js_name = bridgeInvoke)] pub fn bridge_invoke(&self, module: String, event: String, data_json: String) -> Promise;
+    #[wasm_bindgen(js_name = bridgeSubscribe)] pub fn bridge_subscribe(&self, module: String, ticket: String, cb: js_sys::Function) -> Result<WasmSubscription, JsValue>;
+    #[wasm_bindgen(js_name = prepareLaunch)] pub fn prepare_launch(&self, app_id: String) -> Promise;   // → LaunchPlan JSON
+    #[wasm_bindgen(js_name = verifyLaunchTicket)] pub fn verify_launch_ticket(&self, ticket: String, app_id: String) -> Result<(), JsValue>;
+    pub fn readiness(&self) -> JsValue;
+    pub fn shutdown(&self) -> Promise;
+}
+```
+
+[参: acp/sdk/bindings-wasm/src/callbacks.rs `WasmProgressCallback`] 的 `js_sys::Function` 包装复用于 `bridge_subscribe`。`@mp/host-web` 注册：
+
+```ts
+// 启动：票据拼进 openApp 的 path（R28）；清单 data.webBaseUrl 由 dimina Web 自用（R30）
+export async function startMiniProgram(appId: string, entry?: string) {
+  const plan = await sdk.prepareLaunch(appId)
+  if (!plan.allowed) { if (plan.action === 'uninstall') container.uninstallMiniProgram?.(appId); return false }
+  // 已按 dimina 源码核实：openApp 不接受 manifestUrl，宿主先自取清单拿 webBaseUrl（R30），再传 resourceBaseUrl
+  const manifest = await fetch(plan.manifest_url, { cache: 'no-store' }).then(r => r.json()).then(b => b.data)
+  container.openApp({ appId, path: `${entry ?? plan.entry_path}?__mpt=${plan.ticket}`, resourceBaseUrl: manifest.webBaseUrl, scene: 1001, destroy: true })
+  return true
+}
+for (const m of sdk.readiness().modules) container.registerExtModule(m, ({ event, data, success, fail }) => {
+  if (event === 'onEvent') { const sub = sdk.bridgeSubscribe(m, tickets.lastWatched(m), (j: string) => success?.(JSON.parse(j))); return () => sub.cancel() }
+  if (event.endsWith('.watch')) tickets.rememberWatch(m, data)
+  sdk.bridgeInvoke(m, event, JSON.stringify(data ?? {})).then(j => success?.(JSON.parse(j)), e => fail?.(toBridgeFail(event, e)))
+})
+// 交叉校验（R28）：同名限定事件经 container.registerApi 注册，处理器内 this.appId 与票据比对
+for (const name of BRIDGE_EVENTS) container.registerApi(name, function (this: { appId: string }, data: any) { return dispatchWithAppId(this.appId, name, data) })
+```
+
+## 6. Harmony（C ABI → NAPI → ArkTS）
+
+```
+bindings-harmony/
+├── src/c_abi.rs          [参: acp/sdk/bindings-ffi/src/dart_c_abi.rs 模式] extern "C"，JSON 入出，句柄为不透明指针
+├── include/mp_sdk.h      cbindgen 生成
+├── napi/mp_sdk_napi.cpp  NAPI 模块 libmp_sdk_napi.so
+└── ets/                  MpSdk.ets、MpExtModules.ets、HarmonySecureStorage.ets（Asset Store Kit）、AVCodecProcessor.ets
+```
+
+```c
+/* include/mp_sdk.h */
+typedef struct MpSdkHandle MpSdkHandle;
+typedef void (*mp_result_cb)(uint64_t req_id, int32_t code, const char* json, void* user);   // code=0 成功
+typedef void (*mp_event_cb)(uint64_t sub_id, const char* json, void* user);
+typedef int32_t (*mp_port_cb)(const char* port, const char* req_json, char** resp_json, void* user); // 宿主 Port 同步回调（SecureStorage/PathResolver）
+MpSdkHandle* mp_sdk_create(const char* config_json, mp_port_cb ports, void* user, char** err_json);
+void     mp_sdk_free(MpSdkHandle*);
+void     mp_sdk_bridge_invoke(MpSdkHandle*, uint64_t req_id, const char* module, const char* event, const char* data_json, mp_result_cb cb, void* user);
+uint64_t mp_sdk_bridge_subscribe(MpSdkHandle*, const char* module, const char* ticket, mp_event_cb cb, void* user);
+void     mp_sdk_unsubscribe(MpSdkHandle*, uint64_t sub_id);
+void     mp_sdk_prepare_launch(MpSdkHandle*, uint64_t req_id, const char* app_id, mp_result_cb cb, void* user);   // → LaunchPlan JSON
+int32_t  mp_sdk_verify_launch_ticket(MpSdkHandle*, const char* ticket, const char* app_id);                    // 0 或 1302
+char*    mp_sdk_readiness_json(MpSdkHandle*);
+void     mp_sdk_shutdown(MpSdkHandle*, mp_result_cb cb, void* user);
+void     mp_sdk_free_string(char*);
+```
+
+- 回调在 SDK runtime 线程触发；NAPI 层用 `napi_create_threadsafe_function`（每个 Promise / 订阅一个 TSFN，或全局一个 TSFN + req_id 表），`napi_call_threadsafe_function(…, napi_tsfn_nonblocking)` 投递到 ArkTS 线程后 `napi_resolve_deferred`。
+- Port（SecureStorage）需要 ArkTS 侧实现：Rust 调 `mp_port_cb` 时 NAPI 用 `napi_call_threadsafe_function(…, napi_tsfn_blocking)` + `std::promise` 等 ArkTS 返回——**只允许在 SDK runtime 的 blocking 线程池中调用**，禁止在 ArkTS 线程上同步等待，避免死锁。
+- ArkTS 包装：
+
+```ts
+// ets/MpExtModules.ets
+export function registerMpExtModules(app: DMPApp, sdk: MpSdk): void {
+  const appId = app.appConfig.appId          // Harmony 按 App 注册，闭包取 appId 做交叉校验（R28）
+  for (const m of sdk.readiness().modules) {
+    app.registerExtModule(m, (event: string, data: DMPMap, cb: DMPExtCallback) => {
+      if (event === 'onEvent') { const id = sdk.bridgeSubscribe(m, sdk.ticketOf(appId), (j: string) => cb.onSuccess(toDMPMap(j))); return () => sdk.unsubscribe(id) }
+      const json = data.toJsonString()
+      sdk.bridgeInvoke(m, event, json, appId)   // Harmony 注册时已知 appId，Rust 侧与 __mp.appId 比对
+        .then((j: string) => cb.onSuccess(toDMPMap(j)))
+        .catch((e: MpBridgeError) => cb.onFail(toDMPMap(e.failJson)))
+      return undefined
+    })
+  }
+}
+```
+
+经 `DMPApp.registerExtModule`（DMPApp.ets:694）注册，最终由 `DMPContainerBridgesModuleExt.handleExtBridge` 分发。`toDMPMap` / `toJsonString` 为 `ets/MpExtModules.ets` 内的辅助函数：`JSON.parse` 后逐键 `DMPMap.set`，反向逐键读出后 `JSON.stringify`，只用 `DMPMap` 的 get/set/keys，不依赖其 JSON 方法。启动：`registerMpExtModules` 在宿主创建 `DMPApp` 后、`launch` 前调用；票据写 `DMPLaunchConfig.query['__mpt']`。目标 ABI：`arm64-v8a`、`x86_64`（模拟器）；Rust target `aarch64-unknown-linux-ohos`、`x86_64-unknown-linux-ohos`。
+
+## 7. Dart（Flutter）
+
+保留 [搬: acp/sdk/bindings-ffi/src/dart_c_abi.rs] 的 `uakweb_sdk_ffi_*` 机制，改名前缀 `mp_sdk_ffi_*`，函数集与 §6 头文件一致（同一份 `c_abi` 模块在 bindings-ffi 与 bindings-harmony 共用，放到 `sdk/c-abi-core/`）。删除 E2EE / messaging raw / feed compat 等 40+ 个 UakWeb 专用导出。Dart 侧用 `NativeCallable.listener` 接收回调。Flutter 宿主若同时嵌 dimina，ext 注册在 Android/iOS 原生侧完成（§3/§4），Dart 只用强类型 API。
+
+## 8. PlatformMediaProcessor 原生实现
+
+接口不变（`probe_capabilities_json` / `process_video_upload_json` / `cancel_media_task`），请求 JSON 即 `MediaTaskRequest`（[搬: media/types.rs]）：`{op, input:{kind:"local_file", local_path}, output:{container, width, height, bitrate_kbps}, options:{quality}}`；返回 `{task_id, status, output_path, width, height, duration_ms, size}`。进度通过 SDK 传入的 `task_id` 用 `ProgressListener` 回报。
+
+| 端 | 实现 | 要点 |
+|---|---|---|
+| Android | `MediaCodecProcessor`：`MediaExtractor` → `MediaCodec`(decoder) → Surface → `MediaCodec`(encoder, `video/avc`) → `MediaMuxer` | API 24+；先 `MediaCodecList` 探测；硬编失败降级软编 `c2.android.avc.encoder`；HEVC 仅探测通过时；运行在 `HandlerThread` |
+| iOS | `AVFoundationProcessor`：`AVAssetExportSession`（preset 由 quality 选）；精确码率用 `AVAssetReader` + `AVAssetWriter`（`AVVideoAverageBitRateKey`） | compose 用 `AVMutableComposition` + `AVVideoCompositionCoreAnimationTool` 实现叠加层 |
+| Harmony | `AVCodecProcessor`：`@ohos.multimedia.media` AVTranscoder（API 12+）；不可用时 `AVCodec` Native API（`OH_VideoDecoder` / `OH_VideoEncoder` / `OH_AVMuxer`） | 在 NAPI worker 线程跑 |
+| Web | 无（返回 9016），`compressImage` 走 OffscreenCanvas | 与 dimina Web 不支持 `compressVideo` 一致 |
+| 桌面 | `ffmpeg-linked`（D14） | 仅桌面 / 自带 FFmpeg 宿主 |
+
+所有实现：不得复制原文件冒充压缩结果；输出写到 `VirtualPathResolver` 给出的 appId 临时目录；`cancel_media_task` 幂等。`PlatformMediaCompositionProcessor` 同理（Android `Media3 Transformer` 可选依赖，P5 决定）。
+
+## 9. 发布与版本
+
+| 产物 | 渠道 | 坐标 | 版本 |
+|---|---|---|---|
+| Android | Maven（JitPack 首版，后迁私有 Maven / Central） | `co.mp:mp-sdk`、`co.mp:mp-sdk-dimina` | 与 `mp-sdk-core` 同号，如 `0.3.2` |
+| iOS / macOS | SwiftPM（二进制 target 指向 Release 附件的 xcframework.zip + checksum） | `MpSdk`、`MpSdkDimina` | 同上，git tag `ios-v0.3.2` |
+| Harmony | ohpm | `@mp/sdk`、`@mp/sdk-dimina`（.har） | 同上 |
+| Web 宿主 | npm | `@mp/host-web` | 同上 |
+| 控制台 | npm | `@mp/console-sdk` | 独立号，随 `contract_release_id` |
+| 小程序 | npm | `@mp/miniapp-sdk` | 独立号；`bridge_version` 写入 package.json `mp.bridgeVersion` |
+| Flutter | pub.dev（私有 hosted） | `mp_sdk` | 同 core |
+
+兼容：服务端按 `X-SDK-Version` 保证最近 4 个 minor（api-conventions §8）；`mp-sdk-dimina` 声明支持的 dimina 版本区间（首版 `[1.8.0, 1.9.0)`），宿主启动时检查 `Dimina` 版本不在区间内打 warn 并上报。
+
+## 10. CI 矩阵
+
+| 维度 | 取值 |
+|---|---|
+| 目标 | `aarch64-linux-android`、`armv7-linux-androideabi`、`x86_64-linux-android`、`aarch64-apple-ios`、`aarch64-apple-ios-sim`、`aarch64-apple-darwin`、`aarch64-unknown-linux-ohos`、`x86_64-unknown-linux-ohos`、`wasm32-unknown-unknown`、`x86_64-unknown-linux-gnu`（单测） |
+| feature 组合 | `default`；`default,im`；`default,im,im-group`；`default,p2p,p2p-iroh`（无 wasm）；`default,animation`；`--no-default-features`（核心）；wasm `host`；wasm `console-dev/tenant/ops` |
+| 门禁 | `cargo clippy -D warnings`；`udl_filter` 每个 feature 正反测试；绑定生成后 Kotlin `./gradlew :mp-sdk:test`、Swift `swift test`、Harmony `hvigorw test`、wasm `wasm-pack test --headless --chrome`；`grep -R "block_on" sdk/bindings-*/src` 零命中；native 产物 `strings` 不含 `/api/v1/admin|/api/v1/tenant|/api/v1/dev`；体积报告 `E-SZ` 对比 mp-sdk-core §3 |
+| 跨端 fixture | `sdk/tests/bridge-fixtures/*.json`：每个桥事件的请求 / 成功 / 失败样本；四端 + desktop 跑同一份（`E-FX`） |
+| 真机 | 每个 release：Android 2 台（API 26 / 34）、iOS 2 台（16 / 18）、Harmony NEXT 1 台、Chrome / Safari；跑 dimina 示例小程序 + BR-01–BR-11、JS-01–JS-08、BD-01–BD-04 |
+
+## 11. 决定与测试点
+
+- 启动票据与 appId：按桥协议 §4（R27、R28，四端已核实）；Android `MiniProgram.path`、iOS / Harmony `DMPLaunchConfig.query`、Web `openApp` path。
+- `animation` / `e2ee`：`acp/sdk/bindings-ffi/Cargo.toml` 已删 `animation-rlottie`、`e2ee`；UDL 的 `@feature(animation)` 首版只导出 Lottie / APNG 接口，`@feature(e2ee)` 在 P7 前不出现在任何发布构建（`mp-sdk-core.md` §14 决定 4）。
+- Harmony 注册时机：宿主创建 `DMPApp` 后立刻 `registerMpExtModules(app, sdk)`，再启动；不依赖 dimina 的 app 创建回调。
+- 已核实 dimina 签名（2026-10-30）：Android `Dimina.uninstallMiniProgram(appId: String, clearUserData: Boolean = false, completion: (Result<Unit>) -> Unit = {})`（Dimina.kt:239）、`startMiniProgram(context: Activity, miniProgram: MiniProgram)`（:159）；iOS `DMPAppManager.uninstallMiniProgram(appId:clearUserData:) async throws`（DMPAppManager.swift:366）、`appWithConfig(appConfig:)`（:285）、`DMPApp.launch(launchConfig:) async`（DMPApp.swift:69）；Harmony `DMPAppManager.uninstallMiniProgram(appId, clearUserData=false): Promise<void>`（DApp/DMPAppManager.ets:345，并发操作会抛 `another mini program operation is in progress`，SDK 需串行化）。
+
+| 编号 | 用例 |
+|---|---|
+| BD-01 | `udl_filter`：每个可过滤 feature 关时 UDL 无对应 API；`management*` 永不出现在 UDL |
+| BD-02 | 四端 `startMiniProgram`：`allowed=false` 不启动；`action=uninstall` 调 dimina 卸载 |
+| BD-03 | Android `registerApi` / Web `registerApi` / Harmony 闭包的 appId 与票据不一致 → 1302 |
+| BD-04 | Harmony NAPI：Port 回调只在 blocking 线程池同步等待；ArkTS 线程无同步等待（`E-PERF`） |

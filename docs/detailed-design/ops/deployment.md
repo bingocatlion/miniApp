@@ -1,0 +1,224 @@
+# 部署、拓扑、容量与备份
+
+> 版本 v0.1 · 2026-10-29。端口与组件来自架构 P28；配置键来自 `_conventions/ids-time-config.md` §3；数据保留见 `db/schema.md` §14 与 `nfr/slo-capacity-limits.md`。
+> [搬: `deploy/local/docker-compose.yml`、`deploy/observability/docker-compose.yml`、`deploy/README.md`、`scripts/local/ab-db.sh`] [参: `docs/agent-base/detailed-design/ops/environments.md`、`incident-backup-dr.md`、`adr/0002-deployment-topology-regions-rpo-rto.md`、`adr/0004-kms-and-secrets.md`]。
+> 假设（`01-review` §4）：单区域；K8s 或 3 台 VM；PG17 主从；S3 兼容对象存储。云厂商未定，用中性名词。
+
+## 1. 环境
+
+| 环境 | 用途 | 数据 | 组件 | 访问 |
+|---|---|---|---|---|
+| local | 开发者单机 | 合成 | docker-compose（§2） | 本机 |
+| ci | PR 门禁 | 一次性 | `scripts/migrate/test-env.sh` 随机端口容器 [搬] | runner |
+| staging | 主干自动部署、E2E、压测 | 合成 / 匿名 | 生产拓扑缩小版（单副本可接受） | 研发 + QA |
+| production | 正式 | 真实 | §3 | 公网；运维走堡垒 + MFA |
+
+规则：production 独立云账号、独立 KMS、独立 PG；生产数据不进非生产环境；staging 每周重置。
+
+## 2. 本地环境（`deploy/local/docker-compose.yml` 改造）
+
+在 [搬] 基础上：去掉 `redis-cluster` 默认、把 `scylla` 保留为 profile，新增 `search`、`analytics`、`im` profile；MinIO 桶改 `mp-packages mp-exports mp-files`。
+
+```sh
+docker compose -f deploy/local/docker-compose.yml up -d --wait                       # postgres redis minio(+init)
+docker compose -f deploy/local/docker-compose.yml --profile search up -d             # + typesense
+docker compose -f deploy/local/docker-compose.yml --profile analytics up -d          # + clickhouse
+docker compose -f deploy/local/docker-compose.yml --profile scylla up -d             # + scylla（仅 scylla-backend）
+docker compose -f deploy/local/docker-compose.yml --profile im up -d                 # + nats（im 默认 basu 也可不开）
+scripts/local/mp-db.sh up        # compose → mp-migrate bootstrap-local → up → roles.sql → rls.sql → check
+scripts/local/mp-db.sh status | reset | down
+```
+
+| 服务 | 镜像 | 本地端口（127.0.0.1） | profile |
+|---|---|---|---|
+| postgres | `pgvector/pgvector:pg17` | 25432 | 默认 |
+| redis | `redis:7`（appendonly） | 26379 | 默认 |
+| minio / console | `minio/minio` | 29000 / 29001 | 默认 |
+| typesense | `typesense/typesense:27` | 28108 | search |
+| clickhouse http / native | `clickhouse/clickhouse-server:24` | 28123 / **29009** 默认值（P28 写 29000，与 MinIO 冲突，本文改） | analytics |
+| nats | `nats:2` | 24222 | im |
+| scylla | `scylladb/scylla:5.4` | 29042 | scylla |
+| 观测栈 | `deploy/observability/docker-compose.yml` [搬] | OTel 4317/4318、Prometheus 29090、Grafana 23000、Tempo 23200、Loki 23100 | 单独 compose |
+
+本机 mp-server：`DATABASE_URL=postgres://mp:local_dev_only@127.0.0.1:25432/mp_platform`，`REDIS_URL=redis://127.0.0.1:26379`，`S3_ENDPOINT=http://127.0.0.1:29000`，`MP_ROLE=all`，`RUN_MODE=development`。
+
+## 3. 生产拓扑
+
+```mermaid
+flowchart TB
+    subgraph Internet["公网"]
+        H["宿主 App / dimina"]
+        D["开发者服务器"]
+        C["三个控制台 + 官网（浏览器）"]
+    end
+    subgraph Edge["接入层"]
+        WAF["L7 LB + WAF + TLS 终结"]
+        CDN["CDN：静态站、包下载（签名 URL）"]
+        NG["Nginx 静态托管（4 个前端）"]
+    end
+    subgraph App["应用层（K8s 命名空间 mp）"]
+        API["mp-server MP_ROLE=api ×N"]
+        DIST["mp-server MP_ROLE=api（dist 专用池，可选）"]
+        AUTH["mp-server MP_ROLE=auth ×M"]
+        WK["mp-server MP_ROLE=worker ×2"]
+        IM["mp-server MP_ROLE=im（feature im，P7）"]
+        MIG["Job mp-migrate"]
+    end
+    subgraph Data["数据层（私网）"]
+        PGP[("PG17 primary")]
+        PGR[("PG17 replica（同步或异步）")]
+        PGB["pgbouncer"]
+        RD[("Redis 7 Sentinel")]
+        S3[("S3：mp-packages / mp-files / mp-exports / mp-backup")]
+        TS[("Typesense")]
+        CH[("ClickHouse（可选）")]
+        NATS[("NATS（可选）")]
+    end
+    H --> WAF --> DIST
+    H --> CDN --> S3
+    D --> WAF --> AUTH
+    C --> CDN --> NG
+    C --> WAF --> API
+    API & DIST & AUTH & WK & IM --> PGB --> PGP
+    PGP --> PGR
+    API & DIST & AUTH --> RD
+    WK --> S3 & TS & CH
+    API & AUTH --> NATS
+```
+
+域名默认值：`api.<domain>`（三控制台 API，按 Host 路由到 `/api/v1/{dev,tenant,admin}`）、`dist.<domain>`（`/v1/dist`）、`auth.<tenant-slug>.<domain>`（`/oauth2`、`/.well-known`、`/v1/open`）、`cdn.<domain>`（包与静态）、`dev.<domain>` / `tenant.<domain>` / `ops.<domain>`（前端）、`account.<domain>`（账户 H5）。`ops.<domain>` 只允许企业网 / 零信任来源。
+
+## 4. mp-server 角色、扩缩与规格
+
+| `MP_ROLE` | 监听 | 启动的 worker | 副本（默认值） | 请求 / 限制（默认值） | HPA 指标 |
+|---|---|---|---|---|---|
+| `api` | 8080：public、dev、tenant、admin、dist、health | 无 | 3（每 AZ ≥ 1） | 1 vCPU / 1 GiB；上限 2 vCPU / 2 GiB | CPU 60%、`mp_http_inflight` |
+| `api`（dist 池） | 8080，仅 `/v1/dist` 路由（ingress 按路径分流） | 无 | 2 | 同上 | 清单 QPS |
+| `auth` | 8080：`/oauth2`、`/.well-known`、`/v1/open` | `signing_key_rotation`（与 worker 角色抢同一租约） | 2 | 同上 | CPU、`mp_oauth_token_duration_seconds` |
+| `worker` | 8080 仅 health/metrics | `services/mp-server.md` §8.1 全部 worker | 2（PG 租约保证每个 worker 单实例运行） | 2 vCPU / 2 GiB | `mp_outbox_lag_seconds` |
+| `im` | 8080 + 8081 WSS | IM fanout | 2 | 2 vCPU / 2 GiB | 连接数 |
+| `all` | 全部 | 全部 | 1（单机 / 租户自托管；`ANALYTICS_BACKEND=duckdb` 只允许此形态，DuckDB 读写必须同进程） | 4 vCPU / 4 GiB | — |
+
+部署要求：`preStop` 排空 ≤ 30s；PDB ≥ 1；readiness = `/api/v1/health/ready`；单实例任务由 PG `mp_platform.worker_lease` 租约保证（`services/mp-server.md` §8），不使用 Redis 锁。
+
+## 5. PostgreSQL
+
+| 项 | 默认值 |
+|---|---|
+| 版本 / 镜像 | PG 17 + pgvector（搜索向量 tier 用） |
+| 拓扑 | 1 primary + 1 同步副本（同城） + 1 异步副本（只读查询 / 灾备） |
+| 规格起步 | 4 vCPU / 16 GiB / 500 GB NVMe；`max_connections=300` |
+| 连接 | pgbouncer transaction pooling，`default_pool_size=20`；**RLS 用 `set_config(..., true)` 事务级**，与 transaction pooling 兼容 |
+| 每域角色（`db/roles.sql` [搬]） | `mp_<d>_app`（写）、`mp_<d>_readonly`、`mp_<d>_worker`、`mp_ops_readonly`、`mp_migrator`；登录用户由 IaC 授予成员身份 |
+| 连接池按角色 | api：每域 `mp_<d>_app` 池 10；worker：`mp_<d>_worker` 池 5；admin 跨租户读：`mp_ops_readonly` 池 3；只读副本池用于 `tenant.analytics` / `admin.audit.list` |
+| 参数 | `shared_buffers=4GB`、`work_mem=16MB`、`wal_level=replica`、`synchronous_commit=on`、`log_min_duration_statement=500ms` |
+| 分区 | `audit_log`、`analytics_outbox`、`webhook_delivery`、`release_event` 按月 RANGE；`access_token`、`device_session` 按日 RANGE（保留 8 天）；`partition_maintainer` worker 预建（日分区提前 7 天、月分区提前 3 个月）并按 `nfr` §6 drop |
+| 备份 | §12 |
+
+## 6. Redis
+
+| 项 | 默认值 |
+|---|---|
+| 模式 | 生产 Sentinel（1 主 2 从 3 哨兵）；单机 / staging 单节点；`RedisConfig::from_env` [搬] 支持 cluster |
+| 用途 | 限流、发布快照缓存（Redis 300s + 进程内 10s，发布时主动失效）、清单令牌正缓存 60s、幂等预检、Casbin / 平台设置失效广播、Host 签名重放缓存、OAuth access token 正缓存（撤销时同步删除，**不缓存撤销判定**）、consent_ref / 设备 challenge 等短期状态。逻辑键 `mp:…` 由客户端包装为 `mp:{env}:…`（`services/mp-server.md` §11） |
+| 内存 | 2 GiB 起步；`maxmemory-policy volatile-lru`；限流库 `noeviction` |
+| ACL | `mp-server` 用户仅 `mp:{env}:*` 前缀；禁 `FLUSH*/KEYS/CONFIG/DEBUG` |
+| 降级 | 见 `nfr/slo-capacity-limits.md` §5：Redis 不可用时限流回退进程内固定窗口；清单直接查 PG |
+
+## 7. 对象存储与 CDN
+
+| 桶 | 内容 | 访问 | 生命周期 |
+|---|---|---|---|
+| `mp-packages` | `packages/{tenant_id}/{app_id}/{version_id}.zip` | worker 写；CDN 经签名 URL 读 | 版本化；tombstone 30 天后删 |
+| `mp-files` | 用户文件 `files/{tenant_id}/{app_id}/{owner}/{file_id}` | api 预签名（direct_s3）或代理（proxy_s3） | 版本化；按配额 |
+| `mp-exports` | `tmp/`：审计 / 分析 CSV 导出（签名 URL 24h）、用户数据导出（签名 URL 7 天）；`archive/`：审计月分区归档、分析 Parquet 日导出 | 签名 URL | `tmp/` 7 天过期；`archive/` 13 个月（对象锁） |
+| `mp-backup` | PG 快照 + WAL | 独立账号；对象锁 35 天 | 35 天 |
+| 企业版租户自有桶（D11） | 同 `mp-packages`/`mp-files` 前缀 | 租户提供凭据 → KMS 封装 | 租户策略 |
+
+CDN：源站 `mp-packages`；签名算法以 `services/mp-dist.md` §6 为准：单对象 `?exp=&sig=`，`sig = base64url(HMAC-SHA256(cdn_key, "/" + storage_key + "\n" + exp))`，TTL 10 分钟；Web `webBaseUrl` 前缀签名 `/_s/{exp}/{sig}/{prefix}`，TTL 24h，边缘函数剥离并校验前缀；缓存键不含签名参数；清单永不经 CDN。CORS：`mp-files` 对控制台域名允许 `PUT`（分片上传）；`mp-packages` 不开 CORS（dimina 原生下载）；`/v1/dist/search` 与清单允许 `Origin: null`（API §9）。`STORAGE_BACKEND=direct_s3` 为生产默认值。
+
+## 8. Typesense / ClickHouse / NATS
+
+| 组件 | 生产默认值 | 说明 |
+|---|---|---|
+| Typesense 27 | 3 节点 Raft，2 vCPU / 4 GiB 各 | 别名 `{prefix}miniapps_{tenant}` → 物理索引 `…_g{n}`（`services/mp-search.md` §3）；mp-server 持服务端 key，租户过滤由 `FilterBuilder` 注入，不下发 scoped key；不备份，可重建 `admin.search.indexes.rebuild` |
+| ClickHouse 24 | 托管或 2 分片 × 2 副本（P4 决定） | 仅按 `toYYYYMM(ts)` 分区，`tenant_id` 为排序键首列（R25）；行级 TTL 取写入时的套餐 `analytics_retention_days` |
+| DuckDB | 仅单机 / 租户自托管 | `data/analytics/events.duckdb` 单文件，只允许 `MP_ROLE=all` 单实例 |
+| NATS 2 | 可选 3 节点 JetStream | `MQ_BACKEND=nats`；多实例 Casbin 失效、IM 跨节点；默认 `basu` + PG outbox 已满足 |
+
+## 9. 入口、WAF、TLS、租户自定义域名
+
+| 项 | 默认值 |
+|---|---|
+| TLS | 1.3 优先、1.2 兼容；HSTS 1 年；证书 cert-manager + ACME（平台域名通配） |
+| WAF | 规则：SQLi/XSS 基线、请求体 ≤ 16 MB（包上传路由 ≤ `max_total_pkg_mb`+10%，其余 ≤ 2 MB）、每 IP 120/60s 边缘限速（与应用层 `HttpRateLimiter` 叠加） |
+| 安全头 | 前端 Nginx 加 CSP（`default-src 'self'`，连接 `api.<domain>`）、`X-Content-Type-Options`、`Referrer-Policy` |
+| 租户自定义域名（`tenant_domain`） | 流程：`tenant.domains.create` → DNS TXT `_mp-verify.<domain>=<verify_token>` → `:verify`（`verified`，通知 PlatformOps `domain.issue_cert`）→ 运维用 cert-manager 为该域名建 `Certificate`（ACME HTTP-01，经平台 ingress）→ 证书就绪后 `admin.domains.activate` 写 `cert_ref`（K8s Secret 名）→ `state=active`。v1 证书签发与续期（T-30d）由 cert-manager 负责，mp-server 不运行 ACME worker；失败告警 `A-ACME-FAIL`。`kind=console` 指向租户控制台，`kind=auth_issuer` 作为 OIDC issuer（企业版） |
+| ICP | 境内对外域名备案后解析 |
+
+## 10. 配置与密钥注入
+
+[搬: `AppConfig::load()`]：`config/default.toml` → `config/{RUN_MODE}.toml` → `config/local.toml` → `APP__*` 环境变量。每环境差异：
+
+| 键 | local | staging | production |
+|---|---|---|---|
+| `RUN_MODE` | development | staging | production |
+| `MP_ROLE` | all | `api,auth` / `worker`（2 个 Deployment） | api / auth / worker（/ im） |
+| `STORAGE_BACKEND` | local 或 direct_s3（MinIO） | direct_s3 | direct_s3 |
+| `SEARCH_ENGINE` | none / typesense | typesense | typesense |
+| `ANALYTICS_BACKEND` | none / duckdb | clickhouse | clickhouse |
+| `MQ_BACKEND` | basu | basu | basu（nats 可选） |
+| `AUDIT_BACKEND` | db | db | db（+quickwit 镜像可选） |
+| `HOST_SIGN_WINDOW_SECS` | 300 | 300 | 300 |
+| `MIN_SDK_VERSION` | 0.1.0 | 发布列车值 | 发布列车值 |
+| `OTEL` feature | 关 | 开 | 开，采样 10% |
+
+密钥：引导凭据（`DATABASE_URL`、`REDIS_URL`、S3、`JWT_SECRET_*`、`CRON_AUTH_TOKEN`、日志 HMAC key）由 external-secrets 同步为 K8s Secret 挂环境变量；业务密钥（`OAUTH_SIGNING_KEY_REF`、`CDN_SIGN_KEY_REF`、`tenant_key`、TOTP DEK）只存 KMS 引用，进程运行时经 `SecretPort` 解封；镜像与 values 文件中禁止明文（CI gitleaks）。启动时校验所有必填键，缺失即退出（fail-fast）。
+
+## 11. 升级与回滚
+
+1. CI 产出镜像 digest + `contract_release_id` + 迁移版本（BOM）。
+2. `Job mp-migrate`：`mp-migrate check`（lock 门禁）→ `up`（expand-only）→ `roles.sql` → `rls.sql`；失败则停止发布（迁移独立于应用版本，向后兼容旧 pod）。
+3. staging 自动部署 → 冒烟（登录、上传、清单、token）→ Playwright 子集。
+4. production 金丝雀：`api` 1 个 pod 10% 流量 15 分钟 → 50% 30 分钟 → 100%；判据：5xx 率 ≤ 基线 + 0.1pp、清单与 `launch.check` p95 ≤ SLO、`mp_oauth_token_failures_total` 不增。
+5. 回滚：`helm rollback`（≤ 5 分钟）；数据库只回滚应用不回滚 schema（expand-only 保证旧版本可跑）；contract 阶段迁移（删列 / 删表）单独发布，至少隔一个列车。
+6. SDK 兼容：发布前 `MIN_SDK_VERSION` 不得跳过兼容窗口（API §8）。
+7. 冻结：错误预算耗尽（`nfr` §2）只允许修复发布。
+
+## 12. 备份与灾备
+
+| 数据 | 方式 | RPO（默认值） | RTO（默认值） |
+|---|---|---|---|
+| PG（全部 `mp_*` schema） | 连续 WAL 归档（pgBackRest / WAL-G）+ 每日全量快照；保留 35 天；每月 1 份保留 13 个月 | 0（同步副本）/ ≤ 5s（异步） | 30 分钟 |
+| S3 `mp-packages` / `mp-files` | 版本化 + 跨区域异步复制（企业版可选） | ≤ 15 分钟 | 4 小时 |
+| Typesense / ClickHouse | 不备份；从 PG / `analytics_outbox` 重建 | 可重建 | 24 小时 |
+| Redis | 不备份 | 不保证 | 5 分钟（空实例） |
+| KMS / 配置 / IaC state | 版本化 + 跨账号复制 | 0 | 1 小时 |
+
+恢复流程（单集群 PITR）：确认时间点 T → 冻结写（ingress 返回 1003）→ 恢复到隔离集群 → 校验（行数、`version_code` 序列连续、`release` 活动槽唯一）→ 重放删除水位（`mp_user.state=deleted`、tombstone、consent 撤销在 T 之后的记录从审计补回）→ 切换连接 → 失效 Redis 清单缓存 → 搜索 / 分析重建 → 复盘记录实测 RPO/RTO。每日自动恢复最新快照到隔离环境跑校验查询；每季度演练一次。
+
+## 13. 事故分级与 runbook 索引
+
+| 级别 | 定义 | 响应 |
+|---|---|---|
+| SEV1 | 清单 / token 端点大面积失败 > 10 分钟；数据泄露；数据丢失超 RPO | 5 分钟；IC + 后端 + 安全 |
+| SEV2 | 单面降级、SLO 快速燃烧、签名失败激增、scrubber 命中 | 15 分钟 |
+| SEV3 | outbox 积压、单租户问题 | 工作时间 4h |
+| SEV4 | 告警噪声、文档 | 下迭代 |
+
+| Runbook | 触发告警（`ops/observability.md` §6） | 要点 |
+|---|---|---|
+| RB-01 SLO 快速燃烧 | A-SLO-BURN-FAST | 关联最近发布 BOM → 回滚优先 |
+| RB-02 清单 / 启动检查失败激增 | A-MANIFEST-5XX、A-HOST-SIG、A-MANIFEST-TOKEN | 区分清单令牌（批量过期未轮换、误吊销）、Host 签名（key 轮换未同步 / 时钟）、PG、Redis；清单可降级读 PG |
+| RB-03 outbox 积压 | A-OUTBOX-LAG | 按域看 `mp_outbox_lag_seconds{domain}`；死信规则按域（搜索 attempts ≥ 10、webhook 6 次后 `failed`、分析反序列化失败直接标 flushed），不手删 |
+| RB-04 PG 复制 / 切换 | A-PG-REPL | 同步副本断开降级为异步需 IC 批准；切换后跑校验 |
+| RB-05 OAuth 签发失败 | A-OAUTH-FAIL | KMS 解封、JWKS `current` 存在、时钟；紧急轮换走审批 |
+| RB-06 Webhook 大量失败 | A-WEBHOOK-FAIL | 单客户端 → disabled 并通知；全局 → 出口网络 |
+| RB-07 包校验卡住 | A-VALIDATE-STUCK | worker 存活、S3 可达、超时任务重入队 |
+| RB-08 审核超 SLA | A-REVIEW-SLA | 通知租户 / 平台审核负责人 |
+| RB-09 日志泄漏 | A-SCRUBBER-HIT | SEV2：定位字段 → 热修分类 → 隔离日志 |
+| RB-10 搜索 / 分析不可用 | A-SEARCH-DOWN、A-ANALYTICS-LAG | 降级 ILIKE / daily_snapshot；恢复后 rebuild / backfill |
+| RB-11 证书续签失败 | A-ACME-FAIL | DNS / 验证路径 / 速率限制 |
+| RB-12 时钟偏差 | A-CLOCK-SKEW | 签名窗口 ±300s 受影响；修 NTP，不回拨 |
+
+演练：PITR 每月（staging）/ 每季度（prod 隔离副本）；Redis 全失 + PG 切换 每大版本前；密钥轮换 每季度；SEV1 桌面推演 每半年。

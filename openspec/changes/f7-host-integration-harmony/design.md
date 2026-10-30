@@ -1,0 +1,84 @@
+# Design
+
+## Context
+
+动机见 proposal.md。约束全部来自已冻结的 DD 与 dimina v1.8.0 源码核实（`docs/detailed-design/01-review-and-readiness.md` R26–R30、R43、R49）：
+
+- ext 处理器签名四端均为 `(event, data, callback)`，拿不到 appId；Android 处理器为全局单例，Harmony 按 `DMPApp` 实例注册（`dimina/harmony/dimina/src/main/ets/DApp/DMPApp.ets:694`），Web 由 `container.registerExtModule` / `registerApi` 注册（`dimina/fe/packages/container-sdk/src/types.ts`，`MiniAppApiHandler` 的 `this` 为 `MiniApp` 实例）。
+- `extOnBridge` 不传 data、订阅 `onFail` 不回 JS、`extOffBridge` 带回调会被当成新订阅（R29）。
+- 清单由 dimina 原样 GET，失败时继续运行本地包（R26、R27）。
+- 已核实的 dimina 签名见 `docs/detailed-design/sdk/bindings.md` §11（R49）。
+
+本 change 在 f6 交付的 `mp-sdk-core` 骨架与 UniFFI / wasm 绑定之上，补齐桥路由、启动前置与 Harmony 绑定，并交付四端 demo 宿主与 `@mp/miniapp-sdk` 最小集。协议细节见 `docs/detailed-design/sdk/ext-bridge-protocol.md`，原生代码形态见 `sdk/bindings.md` §3–§6，JS 壳见 `sdk/miniapp-js-api.md`。
+
+## Goals / Non-Goals
+
+**Goals:**
+- 桥协议的框架部分（握手、信封、票据、交叉校验、能力拦截、订阅、载荷与路径约束）在四端以同一份 Rust 路由实现，跨端 fixture 逐项相等。
+- 启动前置（设备登记、清单令牌、`launch.check`、票据、离线缓存、卸载）四端可用。
+- Harmony 绑定从零写到可在真机跑示例小程序。
+- 为 f5 / f6 的 IM、P2P 端到端演示提供四端（P2P 为三端原生）宿主外壳。
+
+**Non-Goals:**
+- 各 ext 模块的业务事件（文件、媒体、Store、授权、受信请求等，MVP3）；F 中这些事件返回 `9012`、`details.reason="not_implemented"`。
+- 原生 UI Kit（同意页、我的授权页）、`PlatformMediaProcessor` 原生实现（MVP3）。
+- 修改 dimina 任何源码或向 dimina 提补丁（包括 iOS `public appId` 补丁）。
+- Flutter / Dart 宿主（f6 负责 Dart 绑定，本 change 不做 Flutter demo）。
+
+## Decisions
+
+### D1. 桥路由与启动前置放在 Rust 内核，由 f7 实现
+f6 提供 `MpSdk::bridge_invoke` / `bridge_subscribe` / `prepare_launch` / `verify_launch_ticket` 的导出签名与空实现（`sdk/mp-sdk-core.md` §5、`bindings.md` §2.1）；f7 实现 `mp-sdk-core/src/bridge/`（事件表、信封解析、票据表、能力拦截、订阅多路复用与背压）和 `updates/{manifest,launch}.rs`。
+- 备选：每端在 Kotlin / Swift / ArkTS / TS 中各写一遍路由。否决：四份逻辑无法保证 `E-FX` 一致，且 Harmony 新写成本翻倍。
+- 平台壳只负责：dimina 注册、线程切换、`DMPMap` / `JSONObject` 转换、把平台侧 appId 传进 Rust 做交叉校验。
+
+### D2. 事件表由 fixture 生成，四端共用
+`sdk/tests/bridge-fixtures/*.json` 是事件清单与请求 / 成功 / 失败样本的单一来源；构建时生成 Rust 事件表、Kotlin `BridgeEvents.ALL`、Swift / ArkTS / TS 常量。Android `registerAppIdProbes` 与 Web `registerApi` 交叉校验注册的限定事件名都来自此表。
+- 备选：手写常量。否决：四端漂移不可检测。
+
+### D3. 基座阶段未交付事件返回 9012
+F 的事件表包含 bridge_version 1 的全部事件，但只有 `__hello`、`watch`、`unwatch`、`MPUpdate.getLaunchInfo` 有实现；其余事件经票据与能力校验后返回 `9012 SurfaceDisabled`、`details.reason="not_implemented"`。
+- 备选：返回 `9013 BridgeEventUnknown`。否决：9013 语义是“宿主 bridge_version 无此事件”，会误导 JS 壳降级；9012 的“面未启用”语义正确，且 `mp.canIUse` 可据 `__hello` 结果预判。MVP3 交付业务后只需移除占位，不改协议。
+- 校验顺序固定为：信封 → 票据 / 交叉校验 → 编译 feature（9012）→ 能力（3004）→ 处理器，保证安全检查先于“未实现”。
+
+### D4. 订阅归属用“最近一次 watch 的票据”
+`onEvent` 注册时 data 为空，无法得知归属容器。沿用 `bindings.md` §3 的 `TicketBook.lastWatched(module)`：每次 `<Module>.watch` 成功后记下票据，随后 `onEvent` 订阅绑定该票据；Android 订阅 key 含 appId，iOS / Harmony / Web 按容器隔离，因此不会串推。Harmony 直接用闭包 appId 取票据（`sdk.ticketOf(appId)`）。
+- 备选：在 `onEvent` 中推送全部 sub 由 JS 过滤。否决：跨小程序泄漏事件。
+
+### D5. 各端启动接口按 R49 核实签名，不照搬 DD 示意代码
+- Android：`Dimina.startMiniProgram(Activity, MiniProgram)`，`MiniProgram.path = "<entry>?__mpt=<T>"`，`updateManifestUrl` 为清单 URL。
+- iOS：清单 URL 写 `DMPAppConfig.updateManifestUrl`，经 `DMPAppManager.appWithConfig(appConfig:)` 取 `DMPApp`，`DMPLaunchConfig.query = ["__mpt": T]` 后 `await app.launch(launchConfig:)`。`bindings.md` §4 示意代码中的 `DMPLaunchConfig(appId:manifestUrl:)` 与 `DMPAppManager.launch(_:from:)` 在 dimina 源码中不存在，以 §11 已核实签名为准（不属契约冲突：契约只规定票据经 `DMPLaunchConfig.query` 传递）。
+- Harmony：`DMPAppConfig.updateManifestUrl` + `DMPLaunchConfig.query`（`DMPMap`），卸载经串行队列调用 `DMPAppManager.uninstallMiniProgram`。
+- Web：dimina Web 容器的 `openApp` 不接收清单 URL，而是由宿主拉清单得到 `resourceBaseUrl`（`webBaseUrl`，R30，见 `dimina/fe/packages/container/src/services/index.js`）。`@mp/host-web` 自行 GET 清单 URL（同样只带 `mt`、`lang`），再 `openApp({appId, path: "<entry>?__mpt=<T>", resourceBaseUrl})`。这是宿主代码而非 SDK 内核自取清单，不违反“SDK 不自取清单”。Web 容器无卸载接口，`action=uninstall` 时只拒绝启动并清除宿主记录的 `dimina:manifest:<appId>`。
+- Web 交叉校验的 `registerApi` 必须在 `openApp` 之前注册（容器选项 `apis`），否则不在逻辑层 `wx` 可枚举键中。
+
+### D6. Harmony：每请求 TSFN + 全局 req_id 表
+NAPI 层用一个全局 `napi_threadsafe_function` 加 `req_id → napi_deferred` 表，订阅另用 `sub_id → napi_ref` 表；比“每个 Promise 一个 TSFN”少建销毁开销，且 `mp_result_cb` 恰好一次的语义天然落在表删除上。Port 回调用 `napi_tsfn_blocking` + `std::promise`，Rust 侧在调用前断言当前线程属于 blocking 池（BD-04）。C ABI 与 Dart 共用 `sdk/c-abi-core/`（`bindings.md` §7），参考 `agent-code-platform/sdk/bindings-ffi/src/dart_c_abi.rs`。
+- 备选：使用 ohos-rs / napi-rs 直接从 Rust 写 NAPI。否决：DD D10 已定 C ABI → NAPI 自研；C ABI 还要给 Dart 复用。
+
+### D7. Harmony 卸载串行化放在 ArkTS 包装层
+`@mp/sdk-dimina` 维护一个 Promise 链队列，所有 `installMiniProgram` / `uninstallMiniProgram` 调用入队顺序执行。dimina 的互斥标志是进程级的，只能在宿主侧排队；放 Rust 侧需要额外 Port 往返，没有收益。
+
+### D8. demo 宿主独立于 dimina 示例工程
+新建 `examples/host-demo/{android,ios,harmony,web}`，以二进制 / 包依赖方式引用 dimina v1.8.0（Android JitPack、iOS SwiftPM、Harmony har、Web `@dimina/fe-container-sdk`），不在 dimina 仓库内改动 demo。每个 demo 有三屏：示例小程序启动（含下架演示）、IM 收发（`AppSession.im()`，f6）、P2P 直连（原生三端，`AppSession.p2p()`）。IM / P2P 演示走强类型 API，不经桥，避免依赖 MVP3 的 `MPIM` 业务事件。
+
+### D9. JS 壳只交付最小集
+`@mp/miniapp-sdk` 在 F 交付 `bridge.ts`、`case.ts`、`errors.ts`、`compat.ts`、`capability.ts`、`index.ts`（`mp.ready` / `env` / `canIUse`）和 `wx-compat.ts` 骨架；各模块 facade（`file.ts` 等）只放类型与调用转发，业务结果依赖宿主（F 中为 9012）。体积门禁按 `miniapp-js-api.md` §1（核心 ≤ 8 KB gzip）。
+
+## Risks / Trade-offs
+
+- [Harmony 真机与 NEXT SDK 版本可用性] → 第 1 周申请真机与开发者账号；G3 前只要求模拟器（x86_64）hello 级可调，真机验证放第 11–13 周；HarmonyOS API 12 为最低基线。
+- [依赖 f6 的绑定节奏，第 1–6 周 f6 尚未出可用内核] → f7 前 6 周先做不依赖内核的部分：fixture、JS 壳、C ABI 头与 NAPI 骨架（以 mock C 实现联调）、demo 宿主外壳与 dimina 集成；第 7 周起接入真实内核。
+- [依赖 f3 的 `launch.check` 与种子在第 8–10 周才就绪] → 第 7–10 周用基于 fixture 的本地 mock 分发服务（同一 JSON 样本）开发；G3 后切 staging。
+- [Android `registerApi` 交叉校验依赖 dimina 路由顺序“标准 API 先于 ext”] → 用 BR-02 / BD-03 用例锁定行为；dimina 升级时版本区间检查给出 warn。
+- [iOS 只靠票据，同宿主恶意小程序无法伪造他人票据但若票据泄漏则无交叉校验兜底] → 票据只出现在各自启动 query、24h 过期、容器销毁即作废、日志脱敏；接受该残余风险（DD R28）。
+- [Web 宿主自取清单与 SDK“不自取清单”表述易混淆] → 在 `@mp/host-web` README 与代码注释中说明这是代替 dimina 原生端的清单拉取，内核不读取清单内容做决策。
+- [9012 占位在 MVP3 被遗忘] → 占位集中在事件表的 `not_implemented` 标记，生成覆盖率报告进 CI，MVP3 以报告清零为验收。
+
+## Migration Plan
+
+全新代码，无存量迁移。发布顺序：`@mp/miniapp-sdk`（npm，私有 registry）→ `mp-sdk-dimina` 四端预发布版（0.x）→ demo 宿主内部分发。回滚：demo 宿主固定依赖版本，出现问题回退到上一预发布版本；dimina 版本固定 v1.8.0。
+
+## Open Questions
+
+- Harmony `@mp/sdk-dimina` 发布到公共 ohpm 还是私有仓库：只影响发布任务的目标地址，F 期间先用本地 har 引用。

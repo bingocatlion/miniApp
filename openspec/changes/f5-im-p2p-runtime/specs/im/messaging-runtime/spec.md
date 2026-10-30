@@ -1,0 +1,160 @@
+# Spec Delta
+
+## Purpose
+
+定义基座版 F 中 IM 协议服务的运行态行为：feature 与角色门控、以平台身份（设备会话 → mp_user → IM 账号）换取协议连接凭据、wire2 连接鉴权、单聊收发、离线同步、多实例路由与租户隔离。
+
+## ADDED Requirements
+
+### Requirement: IM 运行态受 feature 与角色双重门控
+`mp-server` 默认构建 MUST NOT 链接 `mp-im-protocol`；只有以 `--features im` 构建且 `MP_ROLE` 含 `im` 的实例 SHALL 在 `PROTOCOL_SERVER_PORT`（默认 8081）监听 wire2 协议服务。feature 关闭时所有 `/v1/open/im/*` 与 IM 相关路由 SHALL 统一返回 3800 `ImDisabled`。
+
+#### Scenario: 默认构建不含 IM 协议依赖
+- **WHEN** 执行 `cargo tree -p mp-server -i mp-im-protocol`（默认 feature）
+- **THEN** 输出为空或报告未找到该包
+
+#### Scenario: 非 im 角色不监听协议端口
+- **WHEN** `--features im` 构建的实例以 `MP_ROLE=api,auth` 启动
+- **THEN** 8081 端口无监听，`/api/v1/health/ready` 的 `checks` 不含 `im` 失败项
+
+#### Scenario: im 角色就绪检查
+- **WHEN** `--features im` 构建的实例以 `MP_ROLE=im` 启动且协议服务已监听 8081
+- **THEN** `/api/v1/health/ready` 返回 200，`checks.im` 为通过
+
+#### Scenario: feature 关闭时 IM 接口返回 3800
+- **WHEN** 默认构建的实例收到 `POST /oauth2/im:credentials`
+- **THEN** 返回 HTTP 404、`code=3800`、`error_key=error.im.disabled`
+
+### Requirement: IM 连接凭据只能由平台身份换取
+`oauth.im.credentials`（`POST /oauth2/im:credentials`）SHALL 接受已绑定用户的设备会话 `Authorization: Device mpdv_…`，或 scope 含 `im.session` 的用户 token `mpat_`，并签发协议连接凭据 `{protocol_token, expires_in, im_app_id, im_user_id, im_device_id, endpoint, wire_major, server_static_key}`。`expires_in` 默认 900 秒（`IM_CREDENTIAL_TTL_SECS`）。
+
+#### Scenario: 设备会话换取凭据
+- **WHEN** 宿主用户 A 的设备会话 `mpdv_`（已经 `dist.host_sessions.issue` 绑定 `mp_user`）调用 `oauth.im.credentials`
+- **THEN** 返回 200，`data` 含 `protocol_token`、`expires_in=900`、正数 `im_app_id`、`im_user_id`、`im_device_id`，`endpoint` 以 `wss://` 开头
+
+#### Scenario: 同一用户重复换取凭据时 IM 身份稳定
+- **WHEN** 同一 `mp_user` 在同一设备上两次调用 `oauth.im.credentials`
+- **THEN** 两次返回的 `im_user_id` 与 `im_device_id` 相同，`protocol_token` 不同
+
+#### Scenario: 用户 token 缺少 im.session
+- **WHEN** 调用方使用 scope 不含 `im.session` 的 `mpat_` 调用 `oauth.im.credentials`
+- **THEN** 返回 HTTP 403、`code=3801`
+
+### Requirement: 凭据签发在身份失效时失败关闭
+`oauth.im.credentials` MUST 在以下情况拒绝签发且不分配任何 IM 标识：设备会话未绑定用户（3801，`details.reason=account_not_bound`）、设备会话或设备密钥已吊销（3414）、宿主 App 未启用 IM（3800，`details.reason=host_not_enabled`）、租户在 `auth_policy.disabled_scopes` 禁用 `im.session`（3801，`details.reason=tenant_disabled`）、租户封禁（1301）。
+
+#### Scenario: 未绑定用户的设备会话
+- **WHEN** 只完成设备挑战、未绑定宿主用户的 `mpdv_` 调用 `oauth.im.credentials`
+- **THEN** 返回 `code=3801`、`details.reason=account_not_bound`，`mp_im.user_map` 无新行
+
+#### Scenario: 已吊销设备
+- **WHEN** 设备密钥 `state=revoked` 后用其设备会话调用 `oauth.im.credentials`
+- **THEN** 返回 HTTP 401、`code=3414`
+
+#### Scenario: 宿主 App 未启用 IM
+- **WHEN** 设备所属宿主 App 在 `ab_im.tenant_app_id_mappings` 中无当前环境的映射
+- **THEN** 返回 `code=3800`、`details.reason=host_not_enabled`
+
+### Requirement: IM 账号由 mp_user 派生且不可另行注册
+每个 `mp_user` 在 IM 中 SHALL 至多对应一个协议用户：首次签发凭据时分配 `im_user_id`，写入 `mp_im.user_map(mp_user_id, im_user_id, tenant_id)` 并创建 `ab_im.users` 行（`subject_id = mp_user.id`）；协议 `device_id` SHALL 由 `device_key` 确定性派生。并发首次请求 MUST 只产生一个映射。
+
+#### Scenario: 并发首次换取只分配一个 IM 用户
+- **WHEN** 同一 `mp_user` 的两台设备并发首次调用 `oauth.im.credentials`
+- **THEN** `mp_im.user_map` 中该 `mp_user_id` 只有一行，两次响应的 `im_user_id` 相同、`im_device_id` 不同
+
+#### Scenario: ab_im.users 指向平台用户
+- **WHEN** 首次签发凭据完成
+- **THEN** `ab_im.users` 存在 `subject_id` 等于该 `mp_user.id`、`tenant_id` 等于其租户的行
+
+### Requirement: 上游独立注册与登录入口关闭
+协议服务 MUST NOT 提供任何创建账号或以口令、验证码、Web token、passkey 登录的方法；`auth.register`、`auth.login`、`auth.signUp`、`auth.signIn`、`auth.sendCode`、`auth.importWebTokenAuthorization`、`auth.initPasskeyLogin` 等上游入口 SHALL 返回协议错误 `METHOD_NOT_SUPPORTED`，且不产生数据库写入。
+
+#### Scenario: 调用上游注册方法
+- **WHEN** 已完成握手但未认证的连接发送 `auth.signUp` 请求
+- **THEN** 返回 `METHOD_NOT_SUPPORTED`（12），`ab_im.users` 行数不变
+
+#### Scenario: 方法清单不含独立登录入口
+- **WHEN** 运行 `rpc_stub_inventory_contract_test`
+- **THEN** 已注册方法集合中不含上述任一上游注册 / 登录方法名
+
+### Requirement: wire2 连接使用 Noise_XK 握手并以协议 token 认证
+客户端 SHALL 以 `Noise_XK_25519_ChaChaPoly_SHA256` 与凭据中的 `server_static_key` 完成握手，并在 `ClientAuth` 中出示 `protocol_token`；服务端 MUST 校验签名、过期时间与底层设备会话未吊销。认证存储不可用时 MUST 失败关闭并返回可重试的 `UNAVAILABLE`。
+
+#### Scenario: 有效 token 认证成功
+- **WHEN** 客户端用 `oauth.im.credentials` 返回的凭据握手并认证
+- **THEN** 会话状态为 `AUTHENTICATED`，身份的 `user_id`、`device_id`、`app_id` 与凭据中的 `im_user_id`、`im_device_id`、`im_app_id` 一致
+
+#### Scenario: 过期 token 被拒
+- **WHEN** 客户端出示 `expires_in` 已过的 `protocol_token`
+- **THEN** 服务端返回凭据拒绝并关闭连接，不进入 `AUTHENTICATED`
+
+#### Scenario: 认证存储故障
+- **WHEN** 认证会话存储不可达时有客户端认证
+- **THEN** 返回 `UNAVAILABLE`（8），`retryable=true`、`retry_after_ms=1000`
+
+### Requirement: 同一协议 app 内的单聊消息收发与幂等
+已认证用户 SHALL 能向同一 `im_app_id` 内的其他用户发送单聊文本消息；服务端 MUST 以 `(sender, client_message_id)` 去重，重复发送返回首次的 `message_id`。消息对象 `encryption_mode` 非 0 MUST 被拒（E2EE 仅预留）。
+
+#### Scenario: 在线双方收发
+- **WHEN** 同一宿主 App 的用户 A 与 B 均在线，A 向 B 发送文本 "hello"
+- **THEN** A 收到含 `message_id` 的成功响应，B 的连接收到该消息，内容为 "hello"
+
+#### Scenario: 客户端重试不重复投递
+- **WHEN** A 用相同 `client_message_id` 重发同一消息
+- **THEN** 返回与首次相同的 `message_id`，B 只收到一条
+
+#### Scenario: 跨协议 app 发送被拒
+- **WHEN** A 向另一个宿主 App（不同 `im_app_id`）的用户发送消息
+- **THEN** 返回 `PERMISSION_DENIED`（2），对方不收到消息
+
+#### Scenario: 请求 E2EE 被拒
+- **WHEN** 发送消息时 `encryption_mode=1`
+- **THEN** 返回 `VALIDATION_FAILED`（4），消息不入库
+
+### Requirement: 离线消息与增量同步无缺口
+用户离线期间收到的消息 MUST 持久化在 `ab_im` 协议存储；重连后客户端按本地 `pts` 拉取差量 SHALL 得到全部遗漏消息且顺序与服务端 `pts` 一致、无缺口无重复。
+
+#### Scenario: 离线后重连补齐
+- **WHEN** B 离线期间 A 发送 5 条消息，B 重连后以断线前的 `pts` 拉取差量
+- **THEN** B 按发送顺序收到 5 条消息，本地 `pts` 前进 5
+
+#### Scenario: 实时推送丢失后补差
+- **WHEN** B 在线但某条实时推送因节点总线故障丢失，后续推送的 `pts` 出现跳号
+- **THEN** 客户端检测到缺口并拉取差量，补齐缺失消息
+
+### Requirement: 多实例集群注册与跨实例路由
+每个 `im` 角色实例 SHALL 通过 Redis 注册到 `ClusterRuntime` 并每 30 秒心跳；90 秒无心跳判定为可疑，150 秒判定为死亡并触发故障转移。发往连接在另一实例上的用户的消息 MUST 经节点总线路由到该实例投递。
+
+#### Scenario: 跨实例投递
+- **WHEN** 两个 `im` 实例运行，A 连接实例 1、B 连接实例 2，A 向 B 发消息
+- **THEN** B 在实例 2 的连接上收到该消息
+
+#### Scenario: 实例失联后被摘除
+- **WHEN** 实例 2 停止心跳超过 150 秒
+- **THEN** 注册表将其标记为 dead 并触发故障转移，B 重连到实例 1 后可拉取期间消息
+
+#### Scenario: Redis 不可用时降级
+- **WHEN** Redis 不可达
+- **THEN** `/api/v1/health/ready` 中 `redis` 为 `degraded` 但不阻塞就绪，跨实例消息由客户端 `pts` 补差送达
+
+### Requirement: 身份撤销联动断开 IM 连接
+设备密钥吊销、宿主会话吊销（`dist.host_sessions.revoke`）或用户停用时，系统 SHALL 在 60 秒内关闭该设备或用户的全部 IM 连接（状态 `REVOKED`），且其后的凭据请求返回 3414。
+
+#### Scenario: 宿主会话吊销后断开
+- **WHEN** 宿主服务端对用户 A 调用 `dist.host_sessions.revoke`
+- **THEN** A 的 IM 连接在 60 秒内收到 `REVOKED` 并被关闭，A 再次调用 `oauth.im.credentials` 返回 3414
+
+### Requirement: 协议存储按租户隔离
+`ab_im` 表的读写 MUST 在租户事务内执行：协议 `app_id` 经 `tenant_app_id_mappings` 解析租户，未映射的 `app_id` 写入被拒；未设置租户时 RLS 返回 0 行；租户 A 的事务看不到租户 B 的协议数据。
+
+#### Scenario: 未映射 app_id 写入失败关闭
+- **WHEN** 以未在 `tenant_app_id_mappings` 中登记的 `app_id` 写入 `ab_im` 消息表
+- **THEN** 写入被拒绝并回滚
+
+#### Scenario: 未设租户读取为空
+- **WHEN** 未执行 `SET LOCAL ab.tenant_id` 直接查询 `ab_im` 消息表
+- **THEN** 返回 0 行
+
+#### Scenario: 跨租户不可见
+- **WHEN** 在租户 B 的事务内查询租户 A 的会话
+- **THEN** 返回 0 行

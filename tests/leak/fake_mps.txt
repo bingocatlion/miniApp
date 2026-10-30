@@ -1,0 +1,5 @@
+# Leak fixture (f1 task 2.3): every line below must be detected by .gitleaks.toml.
+app_secret = mps_Xq3vT9bK2LmN7pR4sW8yZ1aC5dF6gH0jJ2kL4mN6pQ8
+access = mpat_aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5bC7dE9f
+host_key = hk_ABCDEFGHIJKLMNOPQRSTUVWX
+webhook = whsec_0123456789abcdefghijABCDEFGHIJ_-xyz

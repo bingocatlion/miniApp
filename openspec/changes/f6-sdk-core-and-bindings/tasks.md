@@ -1,0 +1,112 @@
+# Tasks
+
+> 跨 change 依赖写作 `依赖：fX 任务 N.M`（2026-10-30 已全部编号）；`交付给：` 表示本任务产物由对方任务使用。
+
+## 1. 分叉、改名与删除（第 1–2 周，C1）
+
+- [ ] 1.1 复制 `crates/uakweb-sdk-core` 到 `sdk/core`（crate `mp-sdk-core`，版本 `0.1.0`），`im-protocol` 依赖改为 optional 的 `crates/mp-im-protocol`；验证 `cargo check -p mp-sdk-core` 主机默认通过。依赖：f2 任务 2.1（`crates/mp-im-protocol` 随 backend 复制）
+- [ ] 1.2 按 `mp-sdk-core.md` §2 删除清单移除 `integrated_sdk.rs`、`sdk_api/`、`file_protocol_client.rs`（IM 文件 RPC 改门控）、`storage_legacy.rs`、`bin/`、`examples/*_harness`、`sdk-difference-harness` feature；验证 `cargo check` 通过且被删文件不存在
+- [ ] 1.3 复制 `sdk/bindings-ffi`（crate `mp-sdk-ffi`）、`sdk/bindings-wasm`（`mp-sdk-wasm` / `@mp/sdk-wasm`）、`sdk/bindings-dart`、`sdk/platforms/{android,ios,desktop,flutter}`，改 `uniffi.toml`（`co.mp.sdk`、`mp_sdk_ffi`、`MpSdk`、`MpSdkFFI`），删除 `plugin_package_crypto.rs` 与提交入库的 `*.db` / `*.sqlite` 并加 `.gitignore`；验证 `cargo check -p mp-sdk-ffi -p mp-sdk-wasm` 通过
+- [ ] 1.4 品牌清零：`rg -i 'uakweb|vben|agent-base' sdk/` 为空（第三方 license 除外），环境变量 `UAKWEB_SDK_*` 改 `MP_SDK_*`；验证 CI 品牌扫描 job 绿
+- [ ] 1.5 建立 SDK CI 骨架（主机单测、四目标 `cargo check`、clippy `-D warnings`）；验证 PR 上 SDK job 运行。依赖：f1 任务 2.9（`sdk.yml`）
+
+## 2. feature 矩阵与模块门控（第 2–6 周，C1）
+
+- [ ] 2.1 落地 `sdk-fork-plan.md` §1 的 `[features]`（design D4：`im = ["dep:mp-im-protocol","store"]`、`p2p = ["im"]`、`p2p-iroh`、`e2ee`、`management-{dev,tenant,ops}`、`management` 汇总）；验证 `cargo check -p mp-sdk-core --no-default-features --features native-tls` 通过
+- [ ] 2.2 门控 `file_protocol_client` 与 `file/*` 中 5 处 `im_protocol` 调用，非 IM 路径改走 HTTP `open.files.presign/complete`；验证 `--no-default-features --features file` 编译且 `file_*` 上游测试绿
+- [ ] 2.3 门控 `storage_layout`、`migrations/v001–v004`（im），拆 `storage_manager.rs` 与 `storage_manager_im.rs`；验证默认与 `--features im` 均编译、`rusqlite_storage_tests` 绿
+- [ ] 2.4 把上游 IM 增量同步 `updates/`、`update_state.rs`、`sync_manager.rs` 移入 `im/sync/`；新建 `mini_updates/` 骨架（`events.rs`、`manifest.rs`、`launch.rs`）挂 feature `updates`（design D2）；验证 `--no-default-features --features updates` 编译且不含 IM 符号
+- [ ] 2.5 门控 `messaging_client`、`im_protocol_adapter`、`transport/*`、`dialog_id`、`wire2_config`、`group_channel_session*`（`im-group`）、`conversations` 与 `p2p/*`（`p2p`）；验证 `--features im,im-group,p2p,animation` 编译
+- [ ] 2.6 拆 `platform_adapter.rs`：IM 存储与协议注入约 30 处移入 `platform_adapter_im.rs`（gate im），删除 Rpc callback 桥；验证非 im 构建 `cargo tree -i mp-im-protocol` 为空
+- [ ] 2.7 接入 f1 生成器产出的 `management/generated/`，实现 `management/{mod,pipeline}.rs`，非 wasm 目标启用任一 `management-*` 时 `compile_error!`；验证 wasm 三子 feature 各自编译、native 启用时编译失败。依赖：f1 任务 4.3（SDK 方法生成）
+- [ ] 2.8 `e2ee` 以 `compile_error!` 占位，`animation-rlottie` 设为内部 feature；验证 `cargo check --features e2ee` 以预留说明失败
+- [ ] 2.9 迁移并修订 `sdk/scripts/verify-feature-matrix.sh`，覆盖 `sdk-fork-plan.md` §5 全部组合与反向断言；验证脚本退出码 0
+- [ ] 2.10 G2 闸口（第 6 周）：`aarch64-linux-android`、`aarch64-apple-ios`、`wasm32-unknown-unknown`（host 与 console-dev/tenant/ops）、主机四目标矩阵在 CI 全绿；验证 G2 检查表 f6 项勾选并附 CI 链接
+
+## 3. 每实例 runtime 与纯异步（第 3–8 周，C1）
+
+- [ ] 3.1 实现 `RuntimeHolder::{Owned, Borrowed}`（design D3），线程数 `min(4, cores)`、线程名 `mp-sdk-{instance}`，删除 `bindings-ffi/src/runtime.rs` 的全局 `RUNTIME`；验证 `should_not_affect_other_instance_when_one_shutdown` 与注入 `Handle` 用例通过
+- [ ] 3.2 消除内核 29 处 `block_on`（`file_transfer.rs`、`file/manager_transfers.rs`、`im_protocol_adapter.rs`、`im/sync/{factory,qts_confirmer,redb_storage}.rs`、`group_channel_session_impl/account_session.rs`）；验证 `grep -R block_on sdk/core/src` 零命中且相关测试绿
+- [ ] 3.3 绑定 `auth.rs`、`file.rs`、`helpers.rs`、`platform.rs` 改为 UniFFI `[Async]` 导出；验证该目录 `block_on` 零命中、`auth_property_tests` / `file_property_tests` 绿
+- [ ] 3.4 绑定 `messaging/*`、`messaging.rs`、`p2p.rs`、`p2p_discovery.rs` 改异步；验证 `sdk/bindings-ffi/src` 全目录 `block_on` 零命中、`messaging_property_tests` / `p2p_property_tests` 绿
+- [ ] 3.5 删除 `api_client.rs` 同步 `ureq` 路径与 `ureq` 依赖；验证 `cargo tree -i ureq` 在默认与 `im,p2p` 组合均为空
+- [ ] 3.6 文件、sqlite 访问改 `spawn_blocking`，wasm 用 `spawn_local` 与分块 yield；验证 `file_transfer_queue_test`、`rusqlite_storage_tests` 绿
+- [ ] 3.7 `shutdown` 5 秒有界等待并把未完成上传写回持久队列；验证 `should_persist_pending_uploads_when_shutdown` 通过
+- [ ] 3.8 CI 门禁：`grep -R "block_on" sdk/core/src sdk/bindings-*/src` 零命中，命中即失败；验证故意引入 `block_on` 的测试 PR 被拦截
+- [ ] 3.9 debug 构建禁止线程同步等待断言、release 返回 9030；验证 `should_return_9030_when_sync_wait_on_main_thread`（release）通过
+
+## 4. 两阶段初始化、命名空间与凭据提供者（第 5–9 周，C1）
+
+- [ ] 4.1 实现 `MpConfig`、`MpSdkBuilder`、`build()` 幂等注册表与 `AlreadyInitialized`；验证 SC-01 与“Foundation 不发起 `/oauth2`、`/v1/dist` 请求”用例通过
+- [ ] 4.2 `host_secret` 经 HKDF 派生 `sign_key` 后 `zeroize`；验证内存快照测试中 `host_secret` 原值不可见
+- [ ] 4.3 实现 `ReadinessVector` 与 `EventKind::Readiness` 推送，`im=Disabled` 返回 9012、`ReauthRequired` 只放行 auth；验证 3 个就绪用例通过
+- [ ] 4.4 实现 `bind_app` 单飞、`AppSession{ns, epoch}`、`unbind_app`，1206 → `account=Unbound`；验证并发 5 次只发一次 `oauth.device.session` 与 1206 用例通过（mock 服务端）
+- [ ] 4.5 实现 `AppNamespace`（kv 前缀、文件目录、IM 域、token 键）与跨实例隔离；验证 SC-02 与 `P-ENV-ISO` 双实例用例通过
+- [ ] 4.6 实现 `DeviceSessionProvider` 与 `ManifestTokenProvider`（过期前 1h 或 3414 重做挑战；`mpmt_` 到期前 7 天轮换）；验证 SC-08 续期用例（可推进时钟）通过。依赖：f3 任务 7.5、7.6、7.7（设备挑战与设备会话）
+- [ ] 4.7 实现 `HostMappedProvider` / `NativeAccountProvider` 接口与 `AppTokenProvider` 单飞刷新；验证 SC-03（10 并发 1101 只刷新一次）通过
+- [ ] 4.8 实现 `ManagementCredentialProvider`（Bearer JWT、`auth.refresh` 单飞，wasm）；验证 wasm 单测 `should_refresh_once_when_concurrent_401` 通过
+- [ ] 4.9 实现 `update_host_user_token`、`on_host_logout`（清全部 appId 的 `.sdk` token 与 `mpdv_`）；验证登出后各 namespace token 为空
+- [ ] 4.10 导出 `prepare_launch`、`verify_launch_ticket`、`bridge_invoke`、`bridge_subscribe` 签名与返回 9012 的占位实现供 f7 填充；验证四个入口在 Kotlin / Swift / wasm 生成代码中可调用。交付给：f7 任务 5.1–5.6、6.2（由其填充实现）
+
+## 5. 错误映射（第 6–8 周，C1）
+
+- [ ] 5.1 合并 `error.rs` / `errors.rs` 为 `SdkError` 结构体，UDL 改 `[Error] interface SdkError`；验证上游变体全部折叠、编译通过
+- [ ] 5.2 由错误码表生成 `codes.rs`，实现信封与 OAuth 错误体映射（`invalid_grant`→3411 等）及 R0–R4；验证 SC-07 契约测试遍历全部服务端码通过
+- [ ] 5.3 9000–9099 表逐码触发测试与 `sdk.*` 三语 i18n 词条；验证表驱动测试每码一例、三语 key 校验通过
+
+## 6. 离线队列（第 8–9 周，C1）
+
+- [ ] 6.1 事件队列 `evq::v1::{app_id}`：上限 5000 条 / 2 MB FIFO 淘汰，前台 30s 或满 100 条刷新，1005 按 `Retry-After`；验证淘汰与刷新用例通过（可推进时钟）
+- [ ] 6.2 上传持久队列：每 appId 未完成超过 50 返回 9017，杀进程后按分片续传；验证 `file_manager_backend_queue_integration_test` 与 9017 用例通过
+- [ ] 6.3 受信请求不排队，网络不可达直接 9001；验证 `should_return_9001_without_queue_when_offline` 通过
+
+## 7. 平台绑定（第 6–10 周，C1）
+
+- [ ] 7.1 `udl_filter` 改为通用 `@feature(<name>)`，可过滤 `im`、`im-group`、`p2p`、`animation`、`e2ee`，保留不成对拒绝，并为每个名生成 `real_udl_without_<f>_has_no_<f>_api`；验证 BD-01 全部用例通过且全组合 UDL 不含 `management`
+- [ ] 7.2 按 `bindings.md` §2.1 重写 `api.udl`（`MpConfig`、`MpSdkBuilder`、`MpSdk`、`AppSession`、`AuthClient`、`StoreClient`、`Subscription`、各 `[Trait, WithForeign]` 端口），IM 段移入 `api_im.udl`，保留 `PlatformMediaProcessor` 签名；验证生成成功且不含 `SdkClient`、`create_client`
+- [ ] 7.3 Kotlin 绑定生成与 `co.mp:mp-sdk` 打包（三个 ABI、`KeystoreSecureStorage` 骨架）；验证 `./gradlew :mp-sdk:test` 通过且 `build`、`bindApp` 为 `suspend`
+- [ ] 7.4 Swift 绑定与 xcframework（`ios-arm64`、`ios-arm64_x86_64-simulator`、`macos-arm64`）、SwiftPM 产品 `MpSdk`；验证 `build-xcframework.sh` 后 `swift test` 通过
+- [ ] 7.5 把 Dart 绑定迁到 f7 任务 4.1 建立的 `sdk/c-abi-core`（design D7），删除 UakWeb 专用导出；验证符号检查只含 `mp_sdk_ffi_` 前缀、`bindings-dart` 单测通过。依赖：f7 任务 4.1
+- [ ] 7.6 wasm `host` 构建导出 `MpSdk.create / bridgeInvoke / bridgeSubscribe / prepareLaunch / verifyLaunchTicket / readiness / shutdown`；验证 `wasm-pack test --headless --chrome` 通过
+- [ ] 7.7 wasm `console-dev/tenant/ops` 构建与字符串扫描（dev 不含 `/api/v1/admin`、`/api/v1/tenant`，tenant 不含 `/api/v1/admin`、`/api/v1/dev`）；验证 CS-10 / SC-04 扫描通过。交付给：f8 任务 10.1、10.4（消费方）
+- [ ] 7.8 native 产物（APK、xcframework、Dart 库）`strings` 扫描三个管理面路径零命中；验证 CI 扫描 job 绿
+- [ ] 7.9 预发布流水线：`0.x` 版本与 `mp-sdk-core` 同号发布到 JitPack、SwiftPM、npm 私有 registry，`X-SDK-Version` 一致；验证版本一致性检查脚本通过
+- [ ] 7.10 G3 闸口（第 10 周）：Kotlin、Swift、Dart 三套绑定可生成并单测通过，wasm host 与三个 console 构建可加载；验证 G3 检查表 f6 项勾选并附 CI 链接
+
+## 8. animation 迁移（第 8–9 周，C1）
+
+- [ ] 8.1 `animation/*` 门控到 feature `animation`，`rlottie_backend.rs` 只在内部 `animation-rlottie` 下编译；验证 `cargo check --features animation` 通过且产物无 rlottie 符号
+- [ ] 8.2 迁移上游动画单测（`animation/{backend,cache,source,manager,player}.rs` 内 `#[cfg(test)]`）；验证 `cargo test -p mp-sdk-core --features animation` 全绿
+- [ ] 8.3 UDL `@feature(animation)` 只导出 Lottie / APNG 接口，挂到 `MediaClient.animation()`；验证关闭 animation 时生成代码无 `AnimationManager`
+
+## 9. IM 客户端运行态（第 9–13 周，C1）
+
+- [ ] 9.1 按 design D8 组织 `im/` 模块并迁移上游 IM 测试（`messaging_client_property_tests`、`message_callback_property_tests`、`connection_*_property_tests`、`cross_device_sync_property_tests`）；验证 `cargo test -p mp-sdk-core --features im` 全绿
+- [ ] 9.2 实现 `ImCredentialProvider`：设备会话调用 `oauth.im.credentials`，过期前 120s 续期；验证针对 f5 staging 的契约测试拿到含 `im_user_id`、`server_static_key` 的凭据。依赖：f5 任务 3.4
+- [ ] 9.3 wire2 连接：Noise_XK 握手、`ClientAuth`、连接内重认证与 resume；验证 20 分钟长连测试中 `connection` 轴保持 `Online`。依赖：f5 任务 6.2
+- [ ] 9.4 `ImClient.send` 持久发件箱 `imq::v1::{app_id}` 与 `client_message_id` 复用；验证断网发送 3 条恢复后各送达一次
+- [ ] 9.5 `pts` 缺口检测与差量补齐、`im` / `connection` 就绪轴与事件；验证离线 5 条重连补齐用例通过（对 f5 staging）
+- [ ] 9.6 `encryption=e2ee` 返回 9012；验证单测通过
+- [ ] 9.7 `ImClient.register_push_token(provider, token)` 与 `on_host_logout` 注销，Kotlin / Swift / Dart 暴露该接口；验证登记后服务端设备 token 存在、登出后删除。依赖：f5 任务 5.4
+
+## 10. P2P 客户端运行态（第 10–13 周，C1）
+
+- [ ] 10.1 `p2p` / `p2p-iroh` 只在 native 目标编译，wasm 下 `P2pClient` 返回 9012；验证 wasm 用例与 `p2p_feature_gate_test` 通过
+- [ ] 10.2 设备证书获取与续签，`peerRegister` 附证书与经 `SecureStorage` 签名的 `endpoint_sig`；验证对 f5 staging 注册成功、篡改签名被拒。依赖：f3 任务 10.1、10.2（设备证书）；f5 任务 7.2
+- [ ] 10.3 iroh 连接 ALPN `mp-p2p/1` 首帧证书交换与校验（签名、有效期、同租户同宿主、挑战签名）；验证跨宿主与重放证书两用例被拒
+- [ ] 10.4 `discover`、`connect`、`send`（`delivery=sent|queued`）、`onPeer` 接口与 UDL `@feature(p2p)` 导出；验证两进程本地直连收发用例通过
+- [ ] 10.5 邮箱回退与同步（未确认重拉）；验证对端离线写入、上线同步 `received=1` 用例通过。依赖：f5 任务 7.6
+- [ ] 10.6 迁移上游 SDK P2P 测试（`p2p_*_tests`，排除 `p2p_e2ee_tests`）；验证 `cargo test -p mp-sdk-core --features p2p,p2p-iroh` 全绿
+
+## 11. 体积与性能基线（第 12–14 周，C1）
+
+- [ ] 11.1 按 `sdk-fork-plan.md` §6 测量并生成 `sdk/size-report.json`，CI 对预算超出 10% 失败、feature 增量偏离估值 20% 阻断（SC-06）；验证报告生成且全部产物在预算内
+- [ ] 11.2 Android / iOS 示例采集主线程阻塞与 SDK 冷启动耗时，写 `sdk/perf-baseline.json`（SC-05、`E-PERF`）；验证主线程无 >16 ms SDK 阻塞且基线文件入库
+- [ ] 11.3 迁移上游综合测试套件 `agent-code-platform/sdk/tests/comprehensive` 为 `sdk/tests/comprehensive`，删除 UakWeb 专用用例并改用 mp 服务端夹具（F 退出标准第 2 条 SDK 部分）；验证：`cargo test -p comprehensive-tests` 全绿，删除的用例逐条记录理由
+
+## 12. 与 f5 联调与 G4 闸口（第 11–14 周，C1 + BE3）
+
+- [ ] 12.1 IM 端到端：两个宿主 demo 用户经 `AppSession.im()` 换凭据、互发消息、断线补齐；验证联调记录与 f5 侧日志一致。依赖：f5 任务 8.1；f7 任务 3.2–3.5、11.1（demo 宿主）
+- [ ] 12.2 推送端到端：三端 demo 登记推送 token，离线收到通知并点击后补齐消息；验证真机记录入库。依赖：f5 任务 8.2
+- [ ] 12.3 P2P 端到端：两台原生设备证书认证直连收发、离线走邮箱；验证联调记录入库。依赖：f5 任务 8.3
+- [ ] 12.4 G4 闸口：SDK 零 `block_on`、体积在预算内、IM / P2P 客户端端到端完成（F 退出标准第 8 条及第 7 条客户端部分）；验证 G4 检查表 f6 项全部勾选并附 CI 与联调证据链接。依赖：任务 3.8、11.1、11.3、12.1–12.3

@@ -1,0 +1,120 @@
+# Tasks
+
+## 1. 基础设施接入：配置、KMS 包装与令牌工具（第 4 周，BE2）
+
+- [ ] 1.1 在 `config/default.toml` 与 `AppConfig` 增加 design.md「Migration Plan」第 4 步列出的配置键及默认值，`JWT_SECRET_*` < 32 字节时启动失败；依赖：f2 任务 3.3；验证：`config_load_test` 中 `should_fail_startup_when_jwt_secret_shorter_than_32_bytes` 通过
+- [ ] 1.2 实现 `mp-kernel::ids` 的不透明令牌工具 `OpaqueToken::{generate(prefix), hash()}`（32 字节 CSPRNG、无填充 base64url、SHA-256），覆盖 `mpcr_/mpdv_/mpmt_/mplt_/mphu_` 前缀；验证：L0 用例断言格式正则与 hash 稳定，`cargo test -p mp-kernel ids::` 通过
+- [ ] 1.3 实现 `KmsEnvelope` trait 与 `local` 后端（仅 `RUN_MODE=development`，文件密钥），提供 `wrap/unwrap`；验证：L0 往返测试通过，`RUN_MODE=production` 选 `local` 时启动失败的测试通过
+- [ ] 1.4 新增 `Clock` 注入点并在本 change 所有 TTL 判断中使用；验证：`grep -rn "Utc::now()" crates/mp-identity crates/mp-auth crates/mp-dist` 仅出现在 `SystemClock` 实现中
+
+## 2. 控制台认证：登录、令牌与会话（第 4–6 周，BE2）
+
+- [ ] 2.1 改写 `services/auth.rs` 的 `Claims` 与 `Audience`（去 IM 字段，加 `aud/kind/sid/mfa`），实现 `from_path_prefix`、按面密钥与 TTL，作为 f2 Auth 中间件的验证器实现；依赖：f2 任务 5.9；验证：L0 `should_reject_dev_token_on_tenant_surface` 返回 1102 通过
+- [ ] 2.2 实现登录算法：按面查用户、argon2id、`kind`↔`aud` 匹配、用户与租户状态判定（含 dev 面 pending 例外）；验证：L2 `it_console_login` 覆盖 1100（类型不匹配与口令错误响应体相同）、1200、1301、1303、1300
+- [ ] 2.3 接入 `sign_in_throttle`：≥5 次需 captcha、≥10 次锁 15 分钟、成功清零；验证：L2 `should_lock_15_minutes_after_10_failures` 用可推进时钟通过
+- [ ] 2.4 refresh 改为 `mpcr_` 不透明串：签发、单飞轮换、空闲 / 绝对期限、重用吊销会话；验证：L1 `auth_refresh_session_postgres_contract_test` 含重用旧 refresh → 1102 且整会话失效、库内无明文
+- [ ] 2.5 Auth 中间件校验 `sid` 会话存在性并加 Redis `revoked:sid` 负缓存 60s；`auth.logout`、`auth.password.change`、账号禁用吊销会话；验证：L2 `should_reject_access_token_within_60s_after_logout` 通过
+- [ ] 2.6 实现每面并发会话上限（10/5/2）与最旧会话下线；验证：L1 用例 `should_evict_oldest_session_when_ops_third_login` 通过
+- [ ] 2.7 MFA：登录路径 `mfa_challenge`（5 分钟）与 1104、`mfa=false` 受限会话放行白名单；验证：L2 `should_restrict_session_when_mfa_not_enrolled` 断言 `auth.menu` 1103、`auth.mfa.enroll` 200
+- [ ] 2.8 实现 `auth.mfa.enroll/verify/disable`（RFC 6238 ±1 步、5 次作废、10 个恢复码 argon2、`mfa_secret_enc` KMS 加密、Owner / Operator 不可自行关闭）；验证：L0 TOTP RFC 6238 附录 B 向量与 ±1 步用例、恢复码一次性用例通过
+- [ ] 2.9 三面登录、刷新、登出、MFA 写审计 `auth.*`（审计后端随 f2 的 backend 复制在第 2 周可用）；验证：L2 断言登录后 `audit_log` 有 `auth.login` 行且无口令字段
+
+## 3. Casbin 租户域、菜单与按钮码（第 5–6 周，BE2）
+
+- [ ] 3.1 编写数据迁移 `0001b_casbin_domain_uuid`（up 改写域名为 UUID，存在无法映射值时整体失败；down 反向），登记 `migrations.lock.json`；依赖：f2 任务 6.3、6.8；验证：CT-04 新增用例 `should_rewrite_domain_to_uuid_and_leave_no_text_domain` 通过
+- [ ] 3.2 `resolve_casbin_domain` 改为返回 `tenant_id.to_string()`，`sub` 统一 `u:{id}`，`act` 固定 `call`；依赖：f2 任务 4.2、7.7（以真实种子复跑）；验证：CT-04 `casbin_integration_test` 三 aud 种子策略、跨域拒绝、`*` 域平台角色全部通过
+- [ ] 3.3 从 `docs/product/permissions.json` 生成种子 `p` / `g` 行并接入 `init_default_policies`（新租户）与启动期逐域执行；依赖：f1 任务 4.7、4.9（生成器与 `permissions.json` 漂移检查，G1）；验证：L1 `should_cover_every_method_id_with_at_least_one_role` 通过
+- [ ] 3.4 实现 `auth.user_info`（`buttons[]`、dev 面全部 `dev.*` 与 `orgs[].my_role`）与 `auth.menu`（按 `surface` 与 `permission_code` 过滤）；验证：L2 `should_hide_settings_menu_for_tenant_reviewer` 与开发者 `orgs` 用例通过
+- [ ] 3.5 策略变更广播 `mp:casbin:reload` 与 Redis 不可用时 30s 指纹轮询重载；验证：L2 双 enforcer 实例测试 `should_reload_policy_within_30s_when_redis_down` 通过
+- [ ] 3.6 更新 `menu/seeds` 为三控制台菜单 key 并提供 dev / tenant / ops 三个种子账号（口令 `local_dev_only`，仅 development）；依赖：f8 任务 1.7（菜单 key 清单）；验证：f8 三控制台以种子账号登录并拉到 `auth.menu` 非空树（手工联调记录附 PR）
+
+## 4. 宿主 App 与 Host Key 服务（第 6–7 周，BE2）
+
+- [ ] 4.1 实现 `HostAppRepository` 与 diesel 实现（`host_app`、`host_app_key`、`host_app_admin`）；验证：CT-07 `host_app_repository_postgres_contract_test` 含 RLS 三个共有用例与 rotating 期双 key 可查通过
+- [ ] 4.2 实现 `HostAppService::create`（`QuotaGuard` `max_host_apps`）与 `create_key`（`hk_` + 24 base32、secret 一次性返回、argon2id、HKDF `mp-host-sign-v1` 派生并 KMS 包装）；`max_host_apps` 按 `mp-saas.md` §4 以实时 COUNT 校验（`QuotaGuard` 由 MVP2 接管）；验证：L0 HKDF 固定向量与 L1 `should_return_1304_when_active_key_exists` 通过
+- [ ] 4.3 实现 `rotate_key`（旧 active → rotating +7d、旧 rotating 立即 revoked）与 `revoke_key`（删 `mp:hostkey:*`、广播 `mp:hostkey:evict`）；验证：L1 `should_revoke_previous_rotating_when_rotating_again` 通过
+- [ ] 4.4 实现 `host_key_expirer` worker（租约，`rotating AND expires_at < now` → revoked + 审计）；依赖：f2 任务 10.1–10.4；验证：可推进时钟 L2 用例 7 天后旧 key 请求返回 3400
+- [ ] 4.5 实现 `suspend/unsuspend` 并在封禁事务内写 `reason='host_app_suspended'` 的 `revocation_job` 行（执行见任务 9.2）；验证：L1 断言封禁后存在 pending 任务、事务回滚时无任务行；端到端 3403 / 3404 由任务 11.1 覆盖
+- [ ] 4.6 宿主与 key 操作写 SECRET / STATE 类审计且只含 key id 与掩码；验证：CT-27 `sensitive_logging_contract_test` 新增 Host Key secret 哨兵串不出现在审计与日志中
+
+## 5. 分发面 HMAC 签名中间件（第 6–7 周，BE2）
+
+- [ ] 5.1 搬入 `hostim-conformance/src/signature.rs` 的 `sign/verify/constant_time_eq`，改为本平台规范串（query 排序、RFC 3986、排除 `sign`、空 body）；验证：L0 固定向量与 `openssl dgst -sha256 -hmac` 对照脚本 `scripts/dd/host-sign-vector.sh` 输出一致
+- [ ] 5.2 实现 `HostSignatureMiddleware` 步骤 1–4（key 查找与 60s 元数据缓存、进程内 5 分钟 `sign_key` 缓存、±300s 窗口、1 MiB body 上限）；验证：L0 `should_accept_ts_exactly_300s_old` 与 `should_reject_301s_with_reason_stale` 通过
+- [ ] 5.3 实现重放缓存 `mp:hostsig:{sign}` NX EX 600 与 Redis 不可用时跳过计数；验证：L2 `should_reject_replay_with_reason_replay` 与 `should_skip_replay_check_and_count_when_redis_down` 通过
+- [ ] 5.4 注入 `HostContext` 与租户上下文，按路由属性处理租户 suspended（`launch.check` 透传，其余 1301），宿主 suspended 3403，`last_used_at` 每分钟最多一次；依赖：f2 任务 5.10；验证：L2 中间件用例覆盖 3400 / 3401 / 3403 / 1301 与 RLS 租户来源
+- [ ] 5.5 输出 `mp_host_signature_failures_total` 指标与失败 100% / 成功 1% 采样日志；验证：`/metrics` 抓取断言计数增加且 `audit_log` 无新增
+
+## 6. tenant_key 与稳定派生（第 7 周，BE2）
+
+- [ ] 6.1 实现 `TenantKeyService::get_or_init`（KMS 信封、`WHERE tenant_key_enc IS NULL` 条件写、进程内缓存）；验证：L1 `should_generate_tenant_key_once_under_10_concurrent_callers` 通过
+- [ ] 6.2 实现 `device_hash`、`openid`、`unionid` 派生（`dev\0`/`oid\0`/`uid\0` 域分隔、`o_`/`u_` + 26 base32）与 `openid_mapping`、`unionid_mapping` 首次写入；验证：L0 golden 向量与 `should_differ_across_domain_prefixes`、L1 反查表幂等用例通过
+- [ ] 6.3 实现 `mp_usr_` `user_ref` 编解码并在所有对外 DTO 中替换内部 uuid；验证：L0 往返测试与 L2 响应体断言不含 uuid 原文
+
+## 7. 设备注册与设备会话（第 7–8 周，BE2）
+
+- [ ] 7.1 实现 `DeviceKeyRepository` 与 `DeviceSessionRepository`（日分区写入）；依赖：f2 任务 6.5、11.4；验证：CT-18、CT-33 契约测试通过
+- [ ] 7.2 实现 `ManifestTokenRepository`（只存 hash、按设备索引）与签发函数；验证：CT-31 `manifest_token_repository_postgres_contract_test` 通过
+- [ ] 7.3 实现 `dist.device.register`（公钥与 platform 校验、三分支 upsert、同事务签发首个清单令牌）；验证：L2 `should_be_idempotent_when_same_public_key` 与 1001 用例通过
+- [ ] 7.4 实现换公钥分支：原地更新、`user_id=NULL`、R4 令牌动作；验证：L2 `should_revoke_tokens_when_public_key_changes` 断言旧设备会话 3414、旧清单令牌 3404 `revoked`
+- [ ] 7.5 实现 `oauth.device.challenge`（Redis `mp:devch:{challenge}` 60s、`device_unknown` 3400）；验证：L2 跨宿主设备用例返回 3400
+- [ ] 7.6 实现 `oauth.device.session`（Ed25519 校验 `challenge ‖ issuer`、GETDEL 一次性、3411 reason、`mpdv_` 24h）；验证：L2 挑战重用、61 秒超时、签名错误三个用例通过
+- [ ] 7.7 实现 `DeviceSession` 中间件（3414：吊销 / 过期 / 设备吊销 / 宿主会话失效）与 `oauth.session.me`；验证：L2 `should_return_3414_when_session_expired_by_1s` 通过
+- [ ] 7.8 绑定用户时检查 `max_devices_per_user`（不计本设备）→ 1206；验证：L2 第 11 台设备 1206 与已绑定设备续期成功两个用例通过
+
+## 8. 宿主会话与终端用户映射（第 8 周，BE2）
+
+- [ ] 8.1 实现 `dist.host_sessions.issue`（`user_source` 检查 1103、`host_user_id` 1–128、`mp_user` upsert、banned/deleted 1200、`auth_tier` 决定手机号存储、`mphu_` 7d 默认 / 30d 上限）；验证：L2 `it_host_session_issue` 覆盖 spec 全部场景
+- [ ] 8.2 设备会话携带 `host_user_token` 时校验宿主会话并绑定用户、记录 `host_session_id`，无效 3414；验证：L2 SEQ-09 全流程测试 `it_seq09_device_and_host_session` 通过
+- [ ] 8.3 实现 `dist.host_sessions.revoke`（删宿主会话、清设备绑定、R5、保留 consent）；验证：L2 吊销后设备会话 3414 且 consent `revoked_at` 为空
+- [ ] 8.4 实现终端用户 ban / delete 状态转换的服务函数并联动 R2（解封不恢复令牌）；验证：L2 `should_revoke_all_sessions_within_5s_when_user_banned` 通过
+
+## 9. 撤销链基础（第 8–9 周，BE2）
+
+- [ ] 9.1 实现 `RevocationChain`：在调用方事务内写 `revocation_job`，R2/R4/R5 同步执行并置 `done`；验证：L1 `revocation_job` 用例断言同事务回滚时无任务行
+- [ ] 9.2 实现 `oauth_revocation` worker 处理 R7/R8（每批 1000 族、`done_at`），并吊销相关清单令牌与设备会话；依赖：f2 任务 10.1–10.4；验证：L2 2500 族宿主封禁分 3 批完成
+- [ ] 9.3 撤销时同步删除 `mp:mt:*`、`mp:at:*`、设备会话正缓存，任务完成后 `PUBLISH mp:revocation` 通知（供 f5 IM 断连，消息体只含 `job_id` 与原因）；验证：L2 `should_not_serve_cached_session_after_revocation` 通过，订阅端收到消息
+- [ ] 9.4 在 `docs/` 运行手册补充撤销原因 → 动作对照（R2/R4/R5/R7/R8，R1/R3/R6 标注 MVP）；验证：文档链接被 `dd` 链接检查脚本通过
+- [ ] 9.5 控制台登录事件写分析 outbox `ConsoleLogin`（从任务 2.9 拆出，等 outbox 就绪）；依赖：f2 任务 11.1；验证：L2 断言登录后 `analytics_outbox` 有一行 `ConsoleLogin` 且不含口令与 token
+
+## 10. 设备证书（第 8–9 周，BE2）
+
+- [ ] 10.1 实现证书结构（CBOR）与 `DeviceCertificateService::issue`（前提校验、`p2p` 禁用 1103、`not_after` ≤ min(24h, 设备会话到期)、不含 PII、KMS Ed25519 签名、`kid`）；验证：L0 编解码往返与 PII 字段缺席断言、L2 未绑定用户 1103 用例通过
+- [ ] 10.2 实现 `verify`（`kid` 公钥、`[not_before−60s, not_after]`、同租户同宿主、持有私钥挑战）与验证公钥集合发布（轮换后旧 `kid` 保留 ≥ 24h）；验证：L0 跨宿主拒绝、篡改拒绝、冒用拒绝、轮换后旧证书通过四个用例
+- [ ] 10.3 实现 `status`（按 `device_key`、公钥哈希、用户绑定、用户 / 宿主 / 租户状态实时判定，只读副本 + 5s 缓存）与两个指标；验证：L2 设备吊销、宿主会话吊销后 5 秒内 `revoked` 用例通过
+- [ ] 10.4 向 f5 交付证书 fixture（有效 / 过期 / 跨宿主 / 篡改四类）与 `mp-identity` 的公开接口文档；依赖：f5 任务 7.2（P2P 对等端注册的证书校验实现）；验证：f5 对 fixture 的校验测试在 CI 通过
+
+## 11. 清单令牌与清单（第 9 周，BE2）
+- [ ] 11.1 实现 `ManifestToken` 中间件（`mp:mt:{hash}` 60s 正缓存、3404 五种 reason、3403、`last_used_at` 每分钟一次、忽略 `ts&sign`）；验证：MF-08 通过，MF-09 按 3404 断言（见 design.md 冲突说明）
+- [ ] 11.2 实现发布快照 `SnapshotReader`（moka 10s → Redis 300s → PG 单次 JOIN、单飞、`invalidate`）；验证：L1 `should_return_only_own_tenant_rows_under_rls` 与击穿单飞用例通过
+- [ ] 11.3 实现 `bucket()` 与 `select_slot()` 并生成 20 组 golden 向量文件供 f6 跨语言比对；验证：MF-01 – MF-06 通过，`cargo mutants -p mp-dist -- bucket` 存活率 ≤ 10%
+- [ ] 11.4 实现清单状态判定顺序、dimina 过滤与回落、本地化名称、响应体与 `Cache-Control: no-store`；验证：MF-07、MF-10、MF-11 与 spec 别名回显用例通过
+- [ ] 11.5 `packageUrl` 与 Web `webBaseUrl` 先用存储预签名 600s 实现（CDN 签名切换由 f4 任务 3.5 完成）；验证：MF-12、MF-17 在预签名模式下通过
+- [ ] 11.6 实现 `DistRateLimit` 清单三级限流（令牌 60 / IP 1200 / 宿主 20000 rpm）与 `Retry-After`；依赖：f2 任务 12.4；验证：L2 第 61 次请求 1005 用例通过
+- [ ] 11.7 实现 `dist.manifest_token.rotate`（Host 签名 + `X-Device-Sign` ±300s、新旧并存 7 天、>2 个吊销最旧）；验证：MF-16 与第三令牌吊销最旧用例通过
+
+## 12. 启动检查与启动票据（第 9–10 周，BE2）
+- [ ] 12.1 实现 `LaunchTicketRepository` 与 `ttl_cleaner` 登记（`manifest_token`、`launch_ticket` 过期 1 天后删除）；依赖：f2 任务 11.5；验证：CT-32 通过
+- [ ] 12.2 实现 `dist.launch.check` 判定表与 `X-Dimina-Version` 记录（`mp:dimina:{device_key_id}` 30 天）、设备约束 3400；验证：MF-13、MF-14 及判定表每行一条 L2 用例通过
+- [ ] 12.3 `allowed=true` 时签发 `mplt_` 24h 并返回规范 `app_id`、`path`、`capabilities`、`scopes`、`allowed_domains`（按 Host Key 环境取 `oauth_client`）；验证：L2 别名启动归一与运行期配置用例通过
+- [ ] 12.4 每设备 30 rpm 限流（依赖：f2 任务 12.4）与 `mp_launch_check_total{allowed,reason}` 指标；验证：L2 第 31 次 1005，`/metrics` 计数正确；MF-15（±300s 外 3401）通过
+- [ ] 12.5 为 f6 / f7 导出 `launch.check` 与清单的契约 fixture（请求、响应、错误信封）到 `docs/contracts/fixtures/dist/`；验证：f7 任务 6.2 的 mock-dist 测试读取该 fixture 通过
+
+## 13. 开发种子工具（第 10 周，BE2）
+- [ ] 13.1 新增 `mp-server seed sample-app` 子命令骨架，加载数据库前检查 `RUN_MODE ∈ {development, staging}`；验证：集成测试 `RUN_MODE=production` 时非零退出且库内无新增行
+- [ ] 13.2 幂等创建租户（含 `tenant_key`）、`user_source=host` 宿主 App、production Host Key（仅首次打印 secret）、种子开发者组织；验证：连续执行两次的测试断言行数不变、第二次无 secret 输出
+- [ ] 13.3 从 `dimina/shared/jsapp/wx92269e3b2f304afc/wx92269e3b2f304afc.zip` 创建小程序（`app_alias` = 包 appid）、上传包对象、写 `validated` 版本、批准宿主绑定与 100% stable 发布行并失效快照；验证：种子后注册设备 → `launch.check` 返回 `mplt_` → 清单 `packageUrl` 可下载且 sha256 与包一致的 L2 测试通过
+- [ ] 13.4 在 `docs/` 开发者手册写明种子命令、输出字段与 demo 宿主配置方式；验证：f7 任务 11.1 按文档接入 staging 成功
+
+## 14. G3 闸口：身份底层件与分发访问控制契约测试（第 10 周，BE2）
+
+- [ ] 14.1 汇总运行 CT-04、CT-07、CT-18、CT-31、CT-32、CT-33 与 MF-01 – MF-17（MF-18 除外）、SEQ-09 / SEQ-11 集成测试；验证：CI 任务 `g3-identity-dist` 全绿并归档报告
+- [ ] 14.2 生成器覆盖率报告确认本 change 实现的方法（`auth.login/refresh/logout/mfa.enroll/mfa.verify/mfa.disable/password.change/user_info/menu` 9 个、`dist.device.register`、`dist.host_sessions.issue/revoke`、`dist.manifest.get`、`dist.manifest_token.rotate`、`dist.launch.check`、`oauth.device.challenge/session`、`oauth.session.me`）标为已实现，其余未挂载返回 404；依赖：f1 任务 4.8（覆盖率报告，G1）；验证：CI 覆盖率报告对应条目为 implemented
+- [ ] 14.3 安全自查：令牌只存 hash、密钥不入日志、三面 token 交叉、签名重放与时间窗；验证：CT-27 与 aud 交叉用例通过并在 PR 附自查清单
+
+## 15. F 退出联调支持（第 13–14 周，BE2）
+
+- [ ] 15.1 在 staging 执行种子，配合 f7 四端 demo 宿主完成 `launch.check` 与清单拉取；依赖：f7 任务 13.1–13.3（F 退出联调）；验证：四端联调记录含 `mplt_` 与成功安装日志
+- [ ] 15.2 配合 f5 用两个宿主用户完成设备会话 → IM 凭据 → P2P 证书校验链路；依赖：f5 任务 8.3、8.5（G4 联调）；验证：f5 G4 用例日志中证书状态为 `valid`，吊销后 5 秒内 `revoked`
+- [ ] 15.3 配合 f8 三控制台登录并收到动态菜单与按钮码（F 退出标准第 5 条）；依赖：f8 任务 11.1、11.7（G4 联调）；验证：三控制台 E2E 登录用例通过
+- [ ] 15.4 记录分发热路径性能基线：按 `testing/strategy.md` PF-01（清单 1,000 rps、90% 缓存命中）与 PF-02（冷缓存 300 rps）各跑一次，并压测 `launch.check`，结果写 `perf/baseline/dist.json`（F 只记录基线，阈值在 MVP4 验收）；验证：基线文件入库且含 p50 / p95 / p99、错误率与实例 CPU

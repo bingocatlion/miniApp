@@ -1,0 +1,9183 @@
+{
+  "contract_hash": "6bc8c742",
+  "methods": [
+    {
+      "http": {
+        "method": "POST",
+        "path": "/analytics/backend:backfill",
+        "query": []
+      },
+      "id": "admin.analytics.backend.backfill",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformOps"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/analytics/backend:backfill",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/analytics/backend",
+        "query": []
+      },
+      "id": "admin.analytics.backend.get",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformOps"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/analytics/backend",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/analytics/backend:switch",
+        "query": []
+      },
+      "id": "admin.analytics.backend.switch",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformOps"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/analytics/backend:switch",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/analytics/{metric}",
+        "query": [
+          "tenant"
+        ]
+      },
+      "id": "admin.analytics.query",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin",
+        "Auditor"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/analytics/{metric}",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/approvals/{id}:approve",
+        "query": []
+      },
+      "id": "admin.approvals.approve",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin",
+        "Security"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/approvals/{id}:approve",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/approvals",
+        "query": []
+      },
+      "id": "admin.approvals.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin",
+        "Security",
+        "Auditor"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/approvals",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/approvals/{id}:reject",
+        "query": []
+      },
+      "id": "admin.approvals.reject",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin",
+        "Security"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/approvals/{id}:reject",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/apps/{app}:force-offline",
+        "query": []
+      },
+      "id": "admin.apps.force_offline",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin",
+        "Security"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/apps/{app}:force-offline",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/apps/{app}",
+        "query": []
+      },
+      "id": "admin.apps.get",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin",
+        "Reviewer",
+        "Security"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/apps/{app}",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/apps",
+        "query": []
+      },
+      "id": "admin.apps.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin",
+        "Reviewer",
+        "Security"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/apps",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/apps/{app}:restore",
+        "query": []
+      },
+      "id": "admin.apps.restore",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin",
+        "Security"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/apps/{app}:restore",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/apps/{app}:suspend",
+        "query": []
+      },
+      "id": "admin.apps.suspend",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin",
+        "Security"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/apps/{app}:suspend",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/audit:export",
+        "query": []
+      },
+      "id": "admin.audit.export",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAuditor+"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/audit:export",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/audit",
+        "query": []
+      },
+      "id": "admin.audit.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAuditor+"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/audit",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/developer-orgs",
+        "query": []
+      },
+      "id": "admin.developer_orgs.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin",
+        "Security"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/developer-orgs",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/developer-orgs/{org}:suspend",
+        "query": []
+      },
+      "id": "admin.developer_orgs.suspend",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin",
+        "Security"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/developer-orgs/{org}:suspend",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/developer-orgs/{org}:unsuspend",
+        "query": []
+      },
+      "id": "admin.developer_orgs.unsuspend",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin",
+        "Security"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/developer-orgs/{org}:unsuspend",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/domains/{id}:activate",
+        "query": []
+      },
+      "id": "admin.domains.activate",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformOps"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/domains/{id}:activate",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/domains",
+        "query": []
+      },
+      "id": "admin.domains.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformOps"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/domains",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "DELETE",
+        "path": "/host-apps/{host}/keys/{key}",
+        "query": []
+      },
+      "id": "admin.host_apps.keys.revoke",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformSecurity"
+      ],
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/api/v1/admin/host-apps/{host}/keys/{key}",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "DELETE",
+        "path": "/i18n/messages/{locale}/{key}",
+        "query": []
+      },
+      "id": "admin.i18n.messages.delete",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/api/v1/admin/i18n/messages/{locale}/{key}",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/i18n/messages",
+        "query": []
+      },
+      "id": "admin.i18n.messages.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/i18n/messages",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "PUT",
+        "path": "/i18n/messages/{locale}/{key}",
+        "query": []
+      },
+      "id": "admin.i18n.messages.put",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "PUT",
+          "path": "/api/v1/admin/i18n/messages/{locale}/{key}",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/inbox",
+        "query": [
+          "unread"
+        ]
+      },
+      "id": "admin.inbox.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/inbox",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/inbox:mark-read",
+        "query": []
+      },
+      "id": "admin.inbox.mark_read",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/inbox:mark-read",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/menus",
+        "query": []
+      },
+      "id": "admin.menus.create",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/menus",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "DELETE",
+        "path": "/menus/{id}",
+        "query": []
+      },
+      "id": "admin.menus.delete",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/api/v1/admin/menus/{id}",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/menus",
+        "query": []
+      },
+      "id": "admin.menus.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/menus",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/menu/sync-policies",
+        "query": []
+      },
+      "id": "admin.menus.sync_policies",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/menu/sync-policies",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "PATCH",
+        "path": "/menus/{id}",
+        "query": []
+      },
+      "id": "admin.menus.update",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "PATCH",
+          "path": "/api/v1/admin/menus/{id}",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "DELETE",
+        "path": "/notify/templates/{id}",
+        "query": []
+      },
+      "id": "admin.notifications.templates.delete",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/api/v1/admin/notify/templates/{id}",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/notify/templates/{id}",
+        "query": []
+      },
+      "id": "admin.notifications.templates.get",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/notify/templates/{id}",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/notify/templates",
+        "query": []
+      },
+      "id": "admin.notifications.templates.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/notify/templates",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "PUT",
+        "path": "/notify/templates/{id}",
+        "query": []
+      },
+      "id": "admin.notifications.templates.put",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "PUT",
+          "path": "/api/v1/admin/notify/templates/{id}",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/plans",
+        "query": []
+      },
+      "id": "admin.plans.create",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin",
+        "Finance"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/plans",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "DELETE",
+        "path": "/plans/{id}",
+        "query": []
+      },
+      "id": "admin.plans.delete",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin",
+        "Finance"
+      ],
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/api/v1/admin/plans/{id}",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/plans/{id}",
+        "query": []
+      },
+      "id": "admin.plans.get",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin",
+        "Finance"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/plans/{id}",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/plans",
+        "query": []
+      },
+      "id": "admin.plans.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin",
+        "Finance"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/plans",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "PATCH",
+        "path": "/plans/{id}",
+        "query": []
+      },
+      "id": "admin.plans.update",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin",
+        "Finance"
+      ],
+      "routes": [
+        {
+          "method": "PATCH",
+          "path": "/api/v1/admin/plans/{id}",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/policies",
+        "query": []
+      },
+      "id": "admin.policies.create",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/policies",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "DELETE",
+        "path": "/policies/{id}",
+        "query": []
+      },
+      "id": "admin.policies.delete",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/api/v1/admin/policies/{id}",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/policies",
+        "query": []
+      },
+      "id": "admin.policies.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/policies",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/realtime/credentials",
+        "query": []
+      },
+      "id": "admin.realtime.credentials.issue",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": {
+        "properties": {
+          "expires_at": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "expires_at",
+          "url"
+        ],
+        "type": "object"
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformReviewer",
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/realtime/credentials",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/reviews/{id}:claim",
+        "query": []
+      },
+      "id": "admin.reviews.claim",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformReviewer",
+        "Admin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/reviews/{id}:claim",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/reviews/{id}:decide",
+        "query": []
+      },
+      "id": "admin.reviews.decide",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformReviewer",
+        "Admin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/reviews/{id}:decide",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/reviews",
+        "query": [
+          "stage"
+        ]
+      },
+      "id": "admin.reviews.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformReviewer",
+        "Admin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/reviews",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/reviews/{id}:release",
+        "query": []
+      },
+      "id": "admin.reviews.release",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformReviewer",
+        "Admin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/reviews/{id}:release",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/roles/{id}:assign",
+        "query": []
+      },
+      "id": "admin.roles.assign",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/roles/{id}:assign",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/roles",
+        "query": []
+      },
+      "id": "admin.roles.create",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/roles",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "DELETE",
+        "path": "/roles/{id}",
+        "query": []
+      },
+      "id": "admin.roles.delete",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/api/v1/admin/roles/{id}",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/roles",
+        "query": []
+      },
+      "id": "admin.roles.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/roles",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/roles/{id}:unassign",
+        "query": []
+      },
+      "id": "admin.roles.unassign",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/roles/{id}:unassign",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "PATCH",
+        "path": "/roles/{id}",
+        "query": []
+      },
+      "id": "admin.roles.update",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "PATCH",
+          "path": "/api/v1/admin/roles/{id}",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/oauth/scopes",
+        "query": []
+      },
+      "id": "admin.scopes.create",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/oauth/scopes",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/oauth/scopes/{scope}:deprecate",
+        "query": []
+      },
+      "id": "admin.scopes.deprecate",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/oauth/scopes/{scope}:deprecate",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/oauth/scopes",
+        "query": []
+      },
+      "id": "admin.scopes.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/oauth/scopes",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "PATCH",
+        "path": "/oauth/scopes/{scope}",
+        "query": []
+      },
+      "id": "admin.scopes.update",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "PATCH",
+          "path": "/api/v1/admin/oauth/scopes/{scope}",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/search/health",
+        "query": []
+      },
+      "id": "admin.search.indexes.health",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformOps"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/search/health",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/search/indexes",
+        "query": []
+      },
+      "id": "admin.search.indexes.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformOps"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/search/indexes",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/search/indexes/{index}:rebuild",
+        "query": []
+      },
+      "id": "admin.search.indexes.rebuild",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformOps"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/search/indexes/{index}:rebuild",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/oauth/keys",
+        "query": []
+      },
+      "id": "admin.signing_keys.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformOps"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/oauth/keys",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/oauth/keys:rotate",
+        "query": []
+      },
+      "id": "admin.signing_keys.rotate",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformOps"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/oauth/keys:rotate",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/health",
+        "query": []
+      },
+      "id": "admin.system.health",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformOps"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/health",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/metrics",
+        "query": []
+      },
+      "id": "admin.system.metrics",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformOps"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/metrics",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "PATCH",
+        "path": "/settings",
+        "query": []
+      },
+      "id": "admin.system.settings",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformOps"
+      ],
+      "routes": [
+        {
+          "method": "PATCH",
+          "path": "/api/v1/admin/settings",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/tenant-applications/{id}:decide",
+        "query": []
+      },
+      "id": "admin.tenant_applications.decide",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/tenant-applications/{id}:decide",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/tenant-applications",
+        "query": []
+      },
+      "id": "admin.tenant_applications.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/tenant-applications",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/tenants",
+        "query": []
+      },
+      "id": "admin.tenants.create",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/tenants",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/tenants/{tnt}",
+        "query": []
+      },
+      "id": "admin.tenants.get",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/tenants/{tnt}",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/tenants",
+        "query": []
+      },
+      "id": "admin.tenants.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/tenants",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "PUT",
+        "path": "/tenants/{tnt}/plan",
+        "query": []
+      },
+      "id": "admin.tenants.plan.set",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin",
+        "Finance"
+      ],
+      "routes": [
+        {
+          "method": "PUT",
+          "path": "/api/v1/admin/tenants/{tnt}/plan",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/tenants/{tnt}:suspend",
+        "query": []
+      },
+      "id": "admin.tenants.suspend",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin",
+        "Security"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/tenants/{tnt}:suspend",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/tenants/{tnt}:tombstone",
+        "query": []
+      },
+      "id": "admin.tenants.tombstone",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/tenants/{tnt}:tombstone",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/tenants/{tnt}:unsuspend",
+        "query": []
+      },
+      "id": "admin.tenants.unsuspend",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin",
+        "Security"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/tenants/{tnt}:unsuspend",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "PATCH",
+        "path": "/tenants/{tnt}",
+        "query": []
+      },
+      "id": "admin.tenants.update",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "PATCH",
+          "path": "/api/v1/admin/tenants/{tnt}",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/users",
+        "query": []
+      },
+      "id": "admin.users.create",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/users",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/users/{id}:disable",
+        "query": []
+      },
+      "id": "admin.users.disable",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/users/{id}:disable",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/users/{id}:enable",
+        "query": []
+      },
+      "id": "admin.users.enable",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/users/{id}:enable",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/users/{id}",
+        "query": []
+      },
+      "id": "admin.users.get",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/users/{id}",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/users",
+        "query": []
+      },
+      "id": "admin.users.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/users",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/users/{id}:reset-password",
+        "query": []
+      },
+      "id": "admin.users.reset_password",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/users/{id}:reset-password",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "PATCH",
+        "path": "/users/{id}",
+        "query": []
+      },
+      "id": "admin.users.update",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "routes": [
+        {
+          "method": "PATCH",
+          "path": "/api/v1/admin/users/{id}",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "admin",
+      "surfaces": [
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/auth/login",
+        "query": []
+      },
+      "id": "auth.login",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "captcha": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "totp": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ],
+        "type": "object"
+      },
+      "response_schema": {
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "expires_in": {
+            "type": "integer"
+          },
+          "refresh_token": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "access_token",
+          "refresh_token",
+          "expires_in",
+          "user"
+        ],
+        "type": "object"
+      },
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/auth/login",
+          "surface": "dev"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/auth/login",
+          "surface": "tenant"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/auth/login",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "console",
+      "surfaces": [
+        "dev",
+        "tenant",
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/auth/logout",
+        "query": []
+      },
+      "id": "auth.logout",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/auth/logout",
+          "surface": "dev"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/auth/logout",
+          "surface": "tenant"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/auth/logout",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "console",
+      "surfaces": [
+        "dev",
+        "tenant",
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/menu/user",
+        "query": []
+      },
+      "id": "auth.menu",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/dev/menu/user",
+          "surface": "dev"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/menu/user",
+          "surface": "tenant"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/menu/user",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "console",
+      "surfaces": [
+        "dev",
+        "tenant",
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/auth/mfa:disable",
+        "query": []
+      },
+      "id": "auth.mfa.disable",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/auth/mfa:disable",
+          "surface": "dev"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/auth/mfa:disable",
+          "surface": "tenant"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/auth/mfa:disable",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "console",
+      "surfaces": [
+        "dev",
+        "tenant",
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/auth/mfa:enroll",
+        "query": []
+      },
+      "id": "auth.mfa.enroll",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/auth/mfa:enroll",
+          "surface": "dev"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/auth/mfa:enroll",
+          "surface": "tenant"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/auth/mfa:enroll",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "console",
+      "surfaces": [
+        "dev",
+        "tenant",
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/auth/mfa:verify",
+        "query": []
+      },
+      "id": "auth.mfa.verify",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/auth/mfa:verify",
+          "surface": "dev"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/auth/mfa:verify",
+          "surface": "tenant"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/auth/mfa:verify",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "console",
+      "surfaces": [
+        "dev",
+        "tenant",
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/auth/password:change",
+        "query": []
+      },
+      "id": "auth.password.change",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/auth/password:change",
+          "surface": "dev"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/auth/password:change",
+          "surface": "tenant"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/auth/password:change",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "console",
+      "surfaces": [
+        "dev",
+        "tenant",
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/auth/password:reset",
+        "query": []
+      },
+      "id": "auth.password.reset",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/auth/password:reset",
+          "surface": "dev"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/auth/password:reset",
+          "surface": "tenant"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/auth/password:reset",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "console",
+      "surfaces": [
+        "dev",
+        "tenant",
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/auth/refresh",
+        "query": []
+      },
+      "id": "auth.refresh",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "refresh_token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "refresh_token"
+        ],
+        "type": "object"
+      },
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/auth/refresh",
+          "surface": "dev"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/auth/refresh",
+          "surface": "tenant"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/auth/refresh",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "console",
+      "surfaces": [
+        "dev",
+        "tenant",
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/auth/register",
+        "query": []
+      },
+      "id": "auth.register",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "tenant_invite": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password",
+          "display_name",
+          "locale"
+        ],
+        "type": "object"
+      },
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/auth/register",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "console",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/user/info",
+        "query": []
+      },
+      "id": "auth.user_info",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": {
+        "properties": {
+          "buttons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "home_path": {
+            "type": "string"
+          },
+          "i18n_override_etag": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "orgs": {
+            "items": {
+              "properties": {
+                "my_role": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "org_ref": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "org_ref",
+                "name",
+                "my_role"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "user_ref": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_ref",
+          "username",
+          "roles",
+          "buttons",
+          "home_path",
+          "locale",
+          "orgs"
+        ],
+        "type": "object"
+      },
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/dev/user/info",
+          "surface": "dev"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/user/info",
+          "surface": "tenant"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/admin/user/info",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "console",
+      "surfaces": [
+        "dev",
+        "tenant",
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/auth/verify-email",
+        "query": []
+      },
+      "id": "auth.verify_email",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "type": "object"
+      },
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/auth/verify-email",
+          "surface": "dev"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/auth/verify-email",
+          "surface": "tenant"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/admin/auth/verify-email",
+          "surface": "admin"
+        }
+      ],
+      "scope": null,
+      "surface": "console",
+      "surfaces": [
+        "dev",
+        "tenant",
+        "admin"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/apps/{app}/analytics/{metric}",
+        "query": [
+          "from",
+          "to",
+          "group_by"
+        ]
+      },
+      "id": "dev.analytics.query",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "Viewer+"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/dev/apps/{app}/analytics/{metric}",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/apps/{app}/capabilities:request",
+        "query": []
+      },
+      "id": "dev.apps.capabilities.request",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "capabilities",
+          "scopes",
+          "purpose"
+        ],
+        "type": "object"
+      },
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "Editor+"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/apps/{app}/capabilities:request",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/orgs/{org}/apps",
+        "query": []
+      },
+      "id": "dev.apps.create",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "app_alias": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "i18n": {
+            "properties": {
+              "locale": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "locale"
+            ],
+            "type": "object"
+          },
+          "icon_file_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "category",
+          "description"
+        ],
+        "type": "object"
+      },
+      "response_schema": {
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "app_secret": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "app_id",
+          "app_secret"
+        ],
+        "type": "object"
+      },
+      "revisioned": false,
+      "roles": [
+        "Editor+"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/orgs/{org}/apps",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "DELETE",
+        "path": "/apps/{app}",
+        "query": []
+      },
+      "id": "dev.apps.delete",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "Owner"
+      ],
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/api/v1/dev/apps/{app}",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/apps/{app}:delist",
+        "query": []
+      },
+      "id": "dev.apps.delist",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "Admin+"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/apps/{app}:delist",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/apps/{app}",
+        "query": []
+      },
+      "id": "dev.apps.get",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "Viewer+",
+        "Editor+"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/dev/apps/{app}",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/apps/{app}/host-bindings",
+        "query": []
+      },
+      "id": "dev.apps.host_bindings.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "Admin+"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/dev/apps/{app}/host-bindings",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/apps/{app}/host-bindings",
+        "query": []
+      },
+      "id": "dev.apps.host_bindings.request",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "Admin+"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/apps/{app}/host-bindings",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "PUT",
+        "path": "/apps/{app}/i18n/{locale}",
+        "query": []
+      },
+      "id": "dev.apps.i18n.put",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "Editor+"
+      ],
+      "routes": [
+        {
+          "method": "PUT",
+          "path": "/api/v1/dev/apps/{app}/i18n/{locale}",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/apps",
+        "query": [
+          "org"
+        ]
+      },
+      "id": "dev.apps.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "Viewer+",
+        "Editor+"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/dev/apps",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/apps/{app}:relist",
+        "query": []
+      },
+      "id": "dev.apps.relist",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "Admin+"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/apps/{app}:relist",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/apps/{app}/secret:rotate",
+        "query": []
+      },
+      "id": "dev.apps.secret.rotate",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": {
+        "properties": {
+          "app_secret": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "app_secret"
+        ],
+        "type": "object"
+      },
+      "revisioned": false,
+      "roles": [
+        "Admin+"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/apps/{app}/secret:rotate",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "PATCH",
+        "path": "/apps/{app}",
+        "query": []
+      },
+      "id": "dev.apps.update",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "Viewer+",
+        "Editor+"
+      ],
+      "routes": [
+        {
+          "method": "PATCH",
+          "path": "/api/v1/dev/apps/{app}",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/apps/{app}/authorizations",
+        "query": [
+          "openid"
+        ]
+      },
+      "id": "dev.authorizations.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "Admin+"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/dev/apps/{app}/authorizations",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/apps/{app}/authorizations/stats",
+        "query": []
+      },
+      "id": "dev.authorizations.stats",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "Admin+"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/dev/apps/{app}/authorizations/stats",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "DELETE",
+        "path": "/files/{file}",
+        "query": []
+      },
+      "id": "dev.files.delete",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "Admin+"
+      ],
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/api/v1/dev/files/{file}",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/apps/{app}/files",
+        "query": []
+      },
+      "id": "dev.files.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "Admin+"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/dev/apps/{app}/files",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/inbox",
+        "query": [
+          "unread"
+        ]
+      },
+      "id": "dev.inbox.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/dev/inbox",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/inbox:mark-read",
+        "query": []
+      },
+      "id": "dev.inbox.mark_read",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/inbox:mark-read",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/invites:accept",
+        "query": []
+      },
+      "id": "dev.invites.accept",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "type": "object"
+      },
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "任意登录"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/invites:accept",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "PATCH",
+        "path": "/members/{id}",
+        "query": []
+      },
+      "id": "dev.members.change_role",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "Admin+"
+      ],
+      "routes": [
+        {
+          "method": "PATCH",
+          "path": "/api/v1/dev/members/{id}",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/orgs/{org}/invites",
+        "query": []
+      },
+      "id": "dev.members.invite",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "Admin+"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/orgs/{org}/invites",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/orgs/{org}/members",
+        "query": []
+      },
+      "id": "dev.members.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "Admin+"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/dev/orgs/{org}/members",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "DELETE",
+        "path": "/members/{id}",
+        "query": []
+      },
+      "id": "dev.members.remove",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "Admin+"
+      ],
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/api/v1/dev/members/{id}",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/apps/{app}/oauth-client",
+        "query": [
+          "env"
+        ]
+      },
+      "id": "dev.oauth_client.get",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": true,
+      "roles": [
+        "Admin+"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/dev/apps/{app}/oauth-client",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/apps/{app}/oauth-client:rotate-secret",
+        "query": [
+          "env"
+        ]
+      },
+      "id": "dev.oauth_client.secret.rotate",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": {
+        "properties": {
+          "client_secret": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_secret"
+        ],
+        "type": "object"
+      },
+      "revisioned": false,
+      "roles": [
+        "Admin+"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/apps/{app}/oauth-client:rotate-secret",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "PATCH",
+        "path": "/apps/{app}/oauth-client",
+        "query": [
+          "env"
+        ]
+      },
+      "id": "dev.oauth_client.update",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": true,
+      "roles": [
+        "Admin+"
+      ],
+      "routes": [
+        {
+          "method": "PATCH",
+          "path": "/api/v1/dev/apps/{app}/oauth-client",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/apps/{app}/oauth-client:test-webhook",
+        "query": []
+      },
+      "id": "dev.oauth_client.webhook.test",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "Admin+"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/apps/{app}/oauth-client:test-webhook",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/orgs",
+        "query": []
+      },
+      "id": "dev.orgs.create",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string"
+          },
+          "tenant_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "tenant_ref",
+          "profile"
+        ],
+        "type": "object"
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "DeveloperAccount"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/orgs",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "DELETE",
+        "path": "/orgs/{org}",
+        "query": []
+      },
+      "id": "dev.orgs.delete",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "Owner"
+      ],
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/api/v1/dev/orgs/{org}",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/orgs/{org}",
+        "query": []
+      },
+      "id": "dev.orgs.get",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "成员"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/dev/orgs/{org}",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/orgs",
+        "query": []
+      },
+      "id": "dev.orgs.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "成员"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/dev/orgs",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/orgs/{org}:transfer-ownership",
+        "query": []
+      },
+      "id": "dev.orgs.transfer_ownership",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "to_user_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "to_user_ref"
+        ],
+        "type": "object"
+      },
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "Owner"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/orgs/{org}:transfer-ownership",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "PATCH",
+        "path": "/orgs/{org}",
+        "query": []
+      },
+      "id": "dev.orgs.update",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "expected_revision": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "type": "object"
+      },
+      "response_schema": null,
+      "revisioned": true,
+      "roles": [
+        "Admin+"
+      ],
+      "routes": [
+        {
+          "method": "PATCH",
+          "path": "/api/v1/dev/orgs/{org}",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/apps/{app}/releases",
+        "query": []
+      },
+      "id": "dev.releases.create",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "expected_revision": {
+            "type": "integer"
+          },
+          "note": {
+            "type": "string"
+          },
+          "ratio": {
+            "type": "integer"
+          },
+          "version_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version_ref",
+          "ratio",
+          "expected_revision"
+        ],
+        "type": "object"
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": true,
+      "roles": [
+        "Admin+"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/apps/{app}/releases",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/apps/{app}/releases",
+        "query": []
+      },
+      "id": "dev.releases.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "Viewer+"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/dev/apps/{app}/releases",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/apps/{app}/releases:rollback",
+        "query": []
+      },
+      "id": "dev.releases.rollback",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "to_version_ref": {
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "Admin+"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/apps/{app}/releases:rollback",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/releases/{rel}:rollout",
+        "query": []
+      },
+      "id": "dev.releases.rollout",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "ratio": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ratio"
+        ],
+        "type": "object"
+      },
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "Admin+"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/releases/{rel}:rollout",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/versions/{ver}/reviews",
+        "query": []
+      },
+      "id": "dev.reviews.get",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "Viewer+"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/dev/versions/{ver}/reviews",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/search",
+        "query": [
+          "q",
+          "type"
+        ]
+      },
+      "id": "dev.search",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "Viewer+"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/dev/search",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/orgs/{org}/usage",
+        "query": []
+      },
+      "id": "dev.usage.get",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "Admin+"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/dev/orgs/{org}/usage",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/versions/{ver}/package",
+        "query": []
+      },
+      "id": "dev.versions.download",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "Editor+"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/dev/versions/{ver}/package",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/versions/{ver}",
+        "query": []
+      },
+      "id": "dev.versions.get",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "Viewer+"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/dev/versions/{ver}",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/apps/{app}/versions",
+        "query": []
+      },
+      "id": "dev.versions.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "Viewer+"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/dev/apps/{app}/versions",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/versions/{ver}:submit-review",
+        "query": []
+      },
+      "id": "dev.versions.submit_review",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "expected_revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "type": "object"
+      },
+      "response_schema": null,
+      "revisioned": true,
+      "roles": [
+        "Editor+"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/versions/{ver}:submit-review",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/apps/{app}/versions",
+        "query": []
+      },
+      "id": "dev.versions.upload",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "state": {
+            "const": "validating",
+            "type": "string"
+          },
+          "version_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version_ref",
+          "state"
+        ],
+        "type": "object"
+      },
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "Editor+"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/apps/{app}/versions",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/version-uploads/{upload}:abort",
+        "query": []
+      },
+      "id": "dev.versions.upload_sessions.abort",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "Editor+"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/version-uploads/{upload}:abort",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/version-uploads/{upload}:complete",
+        "query": []
+      },
+      "id": "dev.versions.upload_sessions.complete",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "etags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "etags"
+        ],
+        "type": "object"
+      },
+      "response_schema": {
+        "properties": {
+          "state": {
+            "const": "validating",
+            "type": "string"
+          },
+          "version_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version_ref",
+          "state"
+        ],
+        "type": "object"
+      },
+      "revisioned": false,
+      "roles": [
+        "Editor+"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/version-uploads/{upload}:complete",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/apps/{app}/version-uploads",
+        "query": []
+      },
+      "id": "dev.versions.upload_sessions.create",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "declared_capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "declared_scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "release_notes": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "version_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version_name",
+          "size",
+          "sha256",
+          "declared_capabilities",
+          "declared_scopes"
+        ],
+        "type": "object"
+      },
+      "response_schema": {
+        "properties": {
+          "part_size": {
+            "type": "integer"
+          },
+          "parts": {
+            "items": {
+              "properties": {
+                "n": {
+                  "type": "integer"
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "n",
+                "url"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "upload_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "upload_ref",
+          "part_size",
+          "parts"
+        ],
+        "type": "object"
+      },
+      "revisioned": false,
+      "roles": [
+        "Editor+"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/apps/{app}/version-uploads",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/versions/{ver}:withdraw",
+        "query": []
+      },
+      "id": "dev.versions.withdraw",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "Editor+"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/versions/{ver}:withdraw",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/apps/{app}/webhook-deliveries",
+        "query": []
+      },
+      "id": "dev.webhooks.deliveries.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "Admin+"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/dev/apps/{app}/webhook-deliveries",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/webhook-deliveries/{id}:redeliver",
+        "query": []
+      },
+      "id": "dev.webhooks.deliveries.redeliver",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "Admin+"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/dev/webhook-deliveries/{id}:redeliver",
+          "surface": "dev"
+        }
+      ],
+      "scope": null,
+      "surface": "dev",
+      "surfaces": [
+        "dev"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/apps",
+        "query": [
+          "host",
+          "cursor",
+          "limit",
+          "category"
+        ]
+      },
+      "id": "dist.apps.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/v1/dist/apps",
+          "surface": "dist"
+        }
+      ],
+      "scope": null,
+      "surface": "dist",
+      "surfaces": [
+        "dist"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/auth/code2session",
+        "query": []
+      },
+      "id": "dist.auth.code2session",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "app_secret": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "app_id",
+          "app_secret",
+          "code"
+        ],
+        "type": "object"
+      },
+      "response_schema": {
+        "properties": {
+          "openid": {
+            "type": "string"
+          },
+          "session_key": {
+            "type": "string"
+          },
+          "unionid": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "openid",
+          "session_key"
+        ],
+        "type": "object"
+      },
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/v1/dist/auth/code2session",
+          "surface": "dist"
+        }
+      ],
+      "scope": null,
+      "surface": "dist",
+      "surfaces": [
+        "dist"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/device:register",
+        "query": []
+      },
+      "id": "dist.device.register",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "device": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "public_key": {
+            "type": "string"
+          },
+          "sdk": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "device",
+          "public_key",
+          "platform",
+          "sdk"
+        ],
+        "type": "object"
+      },
+      "response_schema": {
+        "properties": {
+          "device_key_ref": {
+            "type": "string"
+          },
+          "manifest_token": {
+            "type": "string"
+          },
+          "manifest_token_expires_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_key_ref",
+          "manifest_token",
+          "manifest_token_expires_at"
+        ],
+        "type": "object"
+      },
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/v1/dist/device:register",
+          "surface": "dist"
+        }
+      ],
+      "scope": null,
+      "surface": "dist",
+      "surfaces": [
+        "dist"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/events",
+        "query": []
+      },
+      "id": "dist.events.batch",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "device": {
+            "type": "string"
+          },
+          "dimina": {
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "properties": {
+                "app_id": {
+                  "type": "string"
+                },
+                "event_id": {
+                  "type": "string"
+                },
+                "locale": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "scene": {
+                  "type": "string"
+                },
+                "ts": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "version_code": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "type",
+                "app_id",
+                "version_code",
+                "scene",
+                "ts",
+                "locale"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "os": {
+            "type": "string"
+          },
+          "sdk": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "device",
+          "sdk",
+          "dimina",
+          "os",
+          "events"
+        ],
+        "type": "object"
+      },
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/v1/dist/events",
+          "surface": "dist"
+        }
+      ],
+      "scope": null,
+      "surface": "dist",
+      "surfaces": [
+        "dist"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/host-sessions:issue",
+        "query": []
+      },
+      "id": "dist.host_sessions.issue",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "host_user_id": {
+            "type": "string"
+          },
+          "profile": {
+            "properties": {
+              "avatar_url": {
+                "type": "string"
+              },
+              "nickname": {
+                "type": "string"
+              },
+              "phone": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "nickname",
+              "avatar_url"
+            ],
+            "type": "object"
+          },
+          "ttl": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "host_user_id"
+        ],
+        "type": "object"
+      },
+      "response_schema": {
+        "properties": {
+          "expires_at": {
+            "type": "string"
+          },
+          "host_user_token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "host_user_token",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/v1/dist/host-sessions:issue",
+          "surface": "dist"
+        }
+      ],
+      "scope": null,
+      "surface": "dist",
+      "surfaces": [
+        "dist"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/host-sessions:revoke",
+        "query": []
+      },
+      "id": "dist.host_sessions.revoke",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "host_user_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "host_user_id"
+        ],
+        "type": "object"
+      },
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/v1/dist/host-sessions:revoke",
+          "surface": "dist"
+        }
+      ],
+      "scope": null,
+      "surface": "dist",
+      "surfaces": [
+        "dist"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/launch:check",
+        "query": []
+      },
+      "id": "dist.launch.check",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "device_key_ref": {
+            "type": "string"
+          },
+          "installed_version_code": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "app_id",
+          "device_key_ref"
+        ],
+        "type": "object"
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/v1/dist/launch:check",
+          "surface": "dist"
+        }
+      ],
+      "scope": null,
+      "surface": "dist",
+      "surfaces": [
+        "dist"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/apps/{appId}/manifest",
+        "query": [
+          "mt",
+          "lang"
+        ]
+      },
+      "id": "dist.manifest.get",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/v1/dist/apps/{appId}/manifest",
+          "surface": "dist"
+        }
+      ],
+      "scope": null,
+      "surface": "dist",
+      "surfaces": [
+        "dist"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/manifest-token:rotate",
+        "query": []
+      },
+      "id": "dist.manifest_token.rotate",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "device_key_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_key_ref"
+        ],
+        "type": "object"
+      },
+      "response_schema": {
+        "properties": {
+          "expires_at": {
+            "type": "string"
+          },
+          "manifest_token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "manifest_token",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/v1/dist/manifest-token:rotate",
+          "surface": "dist"
+        }
+      ],
+      "scope": null,
+      "surface": "dist",
+      "surfaces": [
+        "dist"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/search",
+        "query": [
+          "host",
+          "q",
+          "lang",
+          "cursor",
+          "limit"
+        ]
+      },
+      "id": "dist.search",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/v1/dist/search",
+          "surface": "dist"
+        }
+      ],
+      "scope": null,
+      "surface": "dist",
+      "surfaces": [
+        "dist"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/oauth2/authorize",
+        "query": []
+      },
+      "id": "oauth.authorize",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "client_id": {
+            "type": "string"
+          },
+          "code_challenge": {
+            "type": "string"
+          },
+          "code_challenge_method": {
+            "const": "S256",
+            "type": "string"
+          },
+          "nonce": {
+            "type": "string"
+          },
+          "prompt": {
+            "const": "none",
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "scope",
+          "code_challenge",
+          "code_challenge_method"
+        ],
+        "type": "object"
+      },
+      "response_schema": {
+        "properties": {
+          "status": {
+            "const": "login_required",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "revisioned": false,
+      "roles": [
+        "设备会话"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/oauth2/authorize",
+          "surface": "oauth"
+        }
+      ],
+      "scope": null,
+      "surface": "oauth",
+      "surfaces": [
+        "oauth"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/oauth2/authorize:consent",
+        "query": []
+      },
+      "id": "oauth.authorize.consent",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "consent_ref": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "granted_scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "consent_ref",
+          "granted_scopes",
+          "decision"
+        ],
+        "type": "object"
+      },
+      "response_schema": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "expires_in": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "expires_in"
+        ],
+        "type": "object"
+      },
+      "revisioned": false,
+      "roles": [
+        "设备会话"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/oauth2/authorize:consent",
+          "surface": "oauth"
+        }
+      ],
+      "scope": null,
+      "surface": "oauth",
+      "surfaces": [
+        "oauth"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/oauth2/device:challenge",
+        "query": []
+      },
+      "id": "oauth.device.challenge",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "device_key_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_key_ref"
+        ],
+        "type": "object"
+      },
+      "response_schema": {
+        "properties": {
+          "challenge": {
+            "type": "string"
+          },
+          "expires_in": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "challenge",
+          "expires_in"
+        ],
+        "type": "object"
+      },
+      "revisioned": false,
+      "roles": [
+        "Host Key 签名"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/oauth2/device:challenge",
+          "surface": "oauth"
+        }
+      ],
+      "scope": null,
+      "surface": "oauth",
+      "surfaces": [
+        "oauth"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/oauth2/device:session",
+        "query": []
+      },
+      "id": "oauth.device.session",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "challenge": {
+            "type": "string"
+          },
+          "device_key_ref": {
+            "type": "string"
+          },
+          "host_user_token": {
+            "type": "string"
+          },
+          "signature": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_key_ref",
+          "challenge",
+          "signature"
+        ],
+        "type": "object"
+      },
+      "response_schema": {
+        "properties": {
+          "device_session": {
+            "type": "string"
+          },
+          "expires_in": {
+            "type": "integer"
+          },
+          "user_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_session",
+          "expires_in"
+        ],
+        "type": "object"
+      },
+      "revisioned": false,
+      "roles": [
+        "Host Key 签名 + 设备签名"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/oauth2/device:session",
+          "surface": "oauth"
+        }
+      ],
+      "scope": null,
+      "surface": "oauth",
+      "surfaces": [
+        "oauth"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/.well-known/openid-configuration",
+        "query": []
+      },
+      "id": "oauth.discovery",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "匿名"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/.well-known/openid-configuration",
+          "surface": "oauth"
+        }
+      ],
+      "scope": null,
+      "surface": "oauth",
+      "surfaces": [
+        "oauth"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/oauth2/im:credentials",
+        "query": []
+      },
+      "id": "oauth.im.credentials",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": {
+        "properties": {
+          "device_certificate": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "expires_in": {
+            "type": "integer"
+          },
+          "im_app_id": {
+            "type": "string"
+          },
+          "im_device_id": {
+            "type": "string"
+          },
+          "im_user_id": {
+            "type": "string"
+          },
+          "protocol_token": {
+            "type": "string"
+          },
+          "server_static_key": {
+            "type": "string"
+          },
+          "wire_major": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "protocol_token",
+          "expires_in",
+          "im_app_id",
+          "im_user_id",
+          "im_device_id",
+          "endpoint",
+          "wire_major",
+          "server_static_key",
+          "device_certificate"
+        ],
+        "type": "object"
+      },
+      "revisioned": false,
+      "roles": [
+        "设备会话 `Device mpdv_…`或用户 token"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/oauth2/im:credentials",
+          "surface": "oauth"
+        }
+      ],
+      "scope": null,
+      "surface": "oauth",
+      "surfaces": [
+        "oauth"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/oauth2/introspect",
+        "query": []
+      },
+      "id": "oauth.introspect",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "type": "object"
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "客户端凭据"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/oauth2/introspect",
+          "surface": "oauth"
+        }
+      ],
+      "scope": null,
+      "surface": "oauth",
+      "surfaces": [
+        "oauth"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/.well-known/jwks.json",
+        "query": []
+      },
+      "id": "oauth.jwks",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "匿名"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/.well-known/jwks.json",
+          "surface": "oauth"
+        }
+      ],
+      "scope": null,
+      "surface": "oauth",
+      "surfaces": [
+        "oauth"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/oauth2/native:login",
+        "query": []
+      },
+      "id": "oauth.native.login",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "设备会话"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/oauth2/native:login",
+          "surface": "oauth"
+        }
+      ],
+      "scope": null,
+      "surface": "oauth",
+      "surfaces": [
+        "oauth"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/oauth2/native:otp",
+        "query": []
+      },
+      "id": "oauth.native.otp",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "设备会话"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/oauth2/native:otp",
+          "surface": "oauth"
+        }
+      ],
+      "scope": null,
+      "surface": "oauth",
+      "surfaces": [
+        "oauth"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/oauth2/native:register",
+        "query": []
+      },
+      "id": "oauth.native.register",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "设备会话"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/oauth2/native:register",
+          "surface": "oauth"
+        }
+      ],
+      "scope": null,
+      "surface": "oauth",
+      "surfaces": [
+        "oauth"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/oauth2/revoke",
+        "query": []
+      },
+      "id": "oauth.revoke",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "token_type_hint": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "type": "object"
+      },
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "客户端凭据"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/oauth2/revoke",
+          "surface": "oauth"
+        }
+      ],
+      "scope": null,
+      "surface": "oauth",
+      "surfaces": [
+        "oauth"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/oauth2/session:logout",
+        "query": []
+      },
+      "id": "oauth.session.logout",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "设备会话"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/oauth2/session:logout",
+          "surface": "oauth"
+        }
+      ],
+      "scope": null,
+      "surface": "oauth",
+      "surfaces": [
+        "oauth"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/oauth2/session",
+        "query": []
+      },
+      "id": "oauth.session.me",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "设备会话"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/oauth2/session",
+          "surface": "oauth"
+        }
+      ],
+      "scope": null,
+      "surface": "oauth",
+      "surfaces": [
+        "oauth"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/oauth2/token",
+        "query": []
+      },
+      "id": "oauth.token",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "expires_in": {
+            "type": "integer"
+          },
+          "id_token": {
+            "type": "string"
+          },
+          "refresh_token": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "token_type": {
+            "const": "Bearer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "access_token",
+          "token_type",
+          "expires_in",
+          "scope"
+        ],
+        "type": "object"
+      },
+      "revisioned": false,
+      "roles": [
+        "客户端凭据"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/oauth2/token",
+          "surface": "oauth"
+        }
+      ],
+      "scope": null,
+      "surface": "oauth",
+      "surfaces": [
+        "oauth"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/oauth2/token",
+        "query": []
+      },
+      "id": "oauth.token.device",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "设备会话"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/oauth2/token",
+          "surface": "oauth"
+        }
+      ],
+      "scope": null,
+      "surface": "oauth",
+      "surfaces": [
+        "oauth"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/oauth2/userinfo",
+        "query": []
+      },
+      "id": "oauth.userinfo",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "用户 token"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/oauth2/userinfo",
+          "surface": "oauth"
+        }
+      ],
+      "scope": null,
+      "surface": "oauth",
+      "surfaces": [
+        "oauth"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/authorizations",
+        "query": []
+      },
+      "id": "open.authorizations.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "user"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/v1/open/authorizations",
+          "surface": "open"
+        }
+      ],
+      "scope": null,
+      "surface": "open",
+      "surfaces": [
+        "open"
+      ]
+    },
+    {
+      "http": {
+        "method": "DELETE",
+        "path": "/authorizations/{id}",
+        "query": []
+      },
+      "id": "open.authorizations.revoke",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "user"
+      ],
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/v1/open/authorizations/{id}",
+          "surface": "open"
+        }
+      ],
+      "scope": null,
+      "surface": "open",
+      "surfaces": [
+        "open"
+      ]
+    },
+    {
+      "http": null,
+      "id": "open.authorizations.webhook_events",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [],
+      "routes": [],
+      "scope": null,
+      "surface": "open",
+      "surfaces": [
+        "open"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/files/{file}:complete",
+        "query": []
+      },
+      "id": "open.files.complete",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "etags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "etags"
+        ],
+        "type": "object"
+      },
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "user",
+        "client"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/v1/open/files/{file}:complete",
+          "surface": "open"
+        }
+      ],
+      "scope": "file.write",
+      "surface": "open",
+      "surfaces": [
+        "open"
+      ]
+    },
+    {
+      "http": {
+        "method": "DELETE",
+        "path": "/files/{file}",
+        "query": []
+      },
+      "id": "open.files.delete",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "user",
+        "client"
+      ],
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/v1/open/files/{file}",
+          "surface": "open"
+        }
+      ],
+      "scope": "file.read / file.write",
+      "surface": "open",
+      "surfaces": [
+        "open"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/files/{file}:download",
+        "query": []
+      },
+      "id": "open.files.download",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "user",
+        "client"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/v1/open/files/{file}:download",
+          "surface": "open"
+        }
+      ],
+      "scope": "file.read / file.write",
+      "surface": "open",
+      "surfaces": [
+        "open"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/files/{file}",
+        "query": []
+      },
+      "id": "open.files.get",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "user",
+        "client"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/v1/open/files/{file}",
+          "surface": "open"
+        }
+      ],
+      "scope": "file.read / file.write",
+      "surface": "open",
+      "surfaces": [
+        "open"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/files",
+        "query": [
+          "owner"
+        ]
+      },
+      "id": "open.files.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "user",
+        "client"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/v1/open/files",
+          "surface": "open"
+        }
+      ],
+      "scope": "file.read / file.write",
+      "surface": "open",
+      "surfaces": [
+        "open"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/files:presign",
+        "query": []
+      },
+      "id": "open.files.presign",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "content_type": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "filename",
+          "size",
+          "content_type"
+        ],
+        "type": "object"
+      },
+      "response_schema": {
+        "properties": {
+          "complete_url": {
+            "type": "string"
+          },
+          "parts": {
+            "items": {
+              "properties": {
+                "n": {
+                  "type": "integer"
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "n",
+                "url"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "upload_session_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "upload_session_ref",
+          "parts",
+          "complete_url"
+        ],
+        "type": "object"
+      },
+      "revisioned": false,
+      "roles": [
+        "user",
+        "client"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/v1/open/files:presign",
+          "surface": "open"
+        }
+      ],
+      "scope": "file.write",
+      "surface": "open",
+      "surfaces": [
+        "open"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/im/messages:send",
+        "query": []
+      },
+      "id": "open.im.messages.send",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "openid": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "openid",
+          "content"
+        ],
+        "type": "object"
+      },
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "client"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/v1/open/im/messages:send",
+          "surface": "open"
+        }
+      ],
+      "scope": "im.session",
+      "surface": "open",
+      "surfaces": [
+        "open"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/notify:send",
+        "query": []
+      },
+      "id": "open.notify.send",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "client"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/v1/open/notify:send",
+          "surface": "open"
+        }
+      ],
+      "scope": "im.session",
+      "surface": "open",
+      "surfaces": [
+        "open"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/stickers/packs",
+        "query": []
+      },
+      "id": "open.stickers.packs.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "user",
+        "client"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/v1/open/stickers/packs",
+          "surface": "open"
+        }
+      ],
+      "scope": null,
+      "surface": "open",
+      "surfaces": [
+        "open"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/store",
+        "query": [
+          "since"
+        ]
+      },
+      "id": "open.store.sync.pull",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "user"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/v1/open/store",
+          "surface": "open"
+        }
+      ],
+      "scope": "store.sync",
+      "surface": "open",
+      "surfaces": [
+        "open"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/store:push",
+        "query": []
+      },
+      "id": "open.store.sync.push",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "user"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/v1/open/store:push",
+          "surface": "open"
+        }
+      ],
+      "scope": "store.sync",
+      "surface": "open",
+      "surfaces": [
+        "open"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/users/{openid}",
+        "query": []
+      },
+      "id": "open.users.get",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "client"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/v1/open/users/{openid}",
+          "surface": "open"
+        }
+      ],
+      "scope": "openid",
+      "surface": "open",
+      "surfaces": [
+        "open"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/users/me",
+        "query": []
+      },
+      "id": "open.users.me",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": {
+        "properties": {
+          "openid": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string"
+          },
+          "unionid": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "openid"
+        ],
+        "type": "object"
+      },
+      "revisioned": false,
+      "roles": [
+        "user"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/v1/open/users/me",
+          "surface": "open"
+        }
+      ],
+      "scope": "openid",
+      "surface": "open",
+      "surfaces": [
+        "open"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/users/{openid}/phone:reveal",
+        "query": []
+      },
+      "id": "open.users.phone",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "client"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/v1/open/users/{openid}/phone:reveal",
+          "surface": "open"
+        }
+      ],
+      "scope": "phone",
+      "surface": "open",
+      "surfaces": [
+        "open"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/announcements",
+        "query": []
+      },
+      "id": "public.announcements.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/public/announcements",
+          "surface": "public"
+        }
+      ],
+      "scope": null,
+      "surface": "public",
+      "surfaces": [
+        "public"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/locales",
+        "query": []
+      },
+      "id": "public.locales.get",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": {
+        "properties": {
+          "default": {
+            "type": "string"
+          },
+          "supported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "supported",
+          "default"
+        ],
+        "type": "object"
+      },
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/public/locales",
+          "surface": "public"
+        }
+      ],
+      "scope": null,
+      "surface": "public",
+      "surfaces": [
+        "public"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/tenant-applications",
+        "query": []
+      },
+      "id": "public.tenant_applications.create",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "captcha": {
+            "type": "string"
+          },
+          "company": {
+            "type": "string"
+          },
+          "contact_email": {
+            "type": "string"
+          },
+          "contact_name": {
+            "type": "string"
+          },
+          "contact_phone": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "plan_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "company",
+          "contact_name",
+          "contact_email",
+          "captcha"
+        ],
+        "type": "object"
+      },
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/public/tenant-applications",
+          "surface": "public"
+        }
+      ],
+      "scope": null,
+      "surface": "public",
+      "surfaces": [
+        "public"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/tenant-branding",
+        "query": [
+          "domain"
+        ]
+      },
+      "id": "public.tenant_branding.get",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": {
+        "properties": {
+          "auth_issuer": {
+            "type": "string"
+          },
+          "locales": {
+            "type": "string"
+          },
+          "logo_url": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "primary_color": {
+            "type": "string"
+          },
+          "tenant_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant_ref",
+          "name",
+          "logo_url",
+          "primary_color",
+          "locales",
+          "auth_issuer"
+        ],
+        "type": "object"
+      },
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/public/tenant-branding",
+          "surface": "public"
+        }
+      ],
+      "scope": null,
+      "surface": "public",
+      "surfaces": [
+        "public"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/analytics:export",
+        "query": []
+      },
+      "id": "tenant.analytics.export",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAuditor+"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/analytics:export",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/analytics/{metric}",
+        "query": []
+      },
+      "id": "tenant.analytics.query",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAuditor+"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/analytics/{metric}",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/apps/{app}/capabilities:decide",
+        "query": []
+      },
+      "id": "tenant.apps.capabilities.decide",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "capabilities",
+          "scopes",
+          "decision"
+        ],
+        "type": "object"
+      },
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/apps/{app}/capabilities:decide",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/apps/{app}:force-offline",
+        "query": []
+      },
+      "id": "tenant.apps.force_offline",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/apps/{app}:force-offline",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/apps/{app}",
+        "query": []
+      },
+      "id": "tenant.apps.get",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/apps/{app}",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/apps",
+        "query": []
+      },
+      "id": "tenant.apps.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/apps",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/apps/{app}:restore",
+        "query": []
+      },
+      "id": "tenant.apps.restore",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/apps/{app}:restore",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/apps/{app}:suspend",
+        "query": []
+      },
+      "id": "tenant.apps.suspend",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/apps/{app}:suspend",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/apps/{app}:unsuspend",
+        "query": []
+      },
+      "id": "tenant.apps.unsuspend",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/apps/{app}:unsuspend",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/audit:export",
+        "query": []
+      },
+      "id": "tenant.audit.export",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "TenantAuditor+"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/audit:export",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/audit",
+        "query": []
+      },
+      "id": "tenant.audit.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "TenantAuditor+"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/audit",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/auth-policy",
+        "query": []
+      },
+      "id": "tenant.auth_policy.get",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": true,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/auth-policy",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "PATCH",
+        "path": "/auth-policy",
+        "query": []
+      },
+      "id": "tenant.auth_policy.update",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": true,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "PATCH",
+          "path": "/api/v1/tenant/auth-policy",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/dashboard",
+        "query": []
+      },
+      "id": "tenant.dashboard.get",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAuditor+"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/dashboard",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/developer-orgs/{org}:approve",
+        "query": []
+      },
+      "id": "tenant.developer_orgs.approve",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/developer-orgs/{org}:approve",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/developer-orgs/{org}",
+        "query": []
+      },
+      "id": "tenant.developer_orgs.get",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/developer-orgs/{org}",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/developer-orgs",
+        "query": []
+      },
+      "id": "tenant.developer_orgs.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/developer-orgs",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/developer-orgs/{org}:suspend",
+        "query": []
+      },
+      "id": "tenant.developer_orgs.suspend",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/developer-orgs/{org}:suspend",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/developer-orgs/{org}:unsuspend",
+        "query": []
+      },
+      "id": "tenant.developer_orgs.unsuspend",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/developer-orgs/{org}:unsuspend",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/domains",
+        "query": []
+      },
+      "id": "tenant.domains.create",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantOwner"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/domains",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "DELETE",
+        "path": "/domains/{id}",
+        "query": []
+      },
+      "id": "tenant.domains.delete",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantOwner"
+      ],
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/api/v1/tenant/domains/{id}",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/domains/{id}:verify",
+        "query": []
+      },
+      "id": "tenant.domains.verify",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantOwner"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/domains/{id}:verify",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/featured",
+        "query": []
+      },
+      "id": "tenant.featured.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/featured",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "PUT",
+        "path": "/featured/{slot}",
+        "query": []
+      },
+      "id": "tenant.featured.set",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "PUT",
+          "path": "/api/v1/tenant/featured/{slot}",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/host-apps",
+        "query": []
+      },
+      "id": "tenant.host_apps.create",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/host-apps",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/host-apps/{host}",
+        "query": []
+      },
+      "id": "tenant.host_apps.get",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "TenantHostAdmin+"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/host-apps/{host}",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/host-apps/{host}/keys",
+        "query": []
+      },
+      "id": "tenant.host_apps.keys.create",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin",
+        "TenantHostAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/host-apps/{host}/keys",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/host-apps/{host}/keys",
+        "query": []
+      },
+      "id": "tenant.host_apps.keys.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin",
+        "TenantHostAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/host-apps/{host}/keys",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "DELETE",
+        "path": "/keys/{key}",
+        "query": []
+      },
+      "id": "tenant.host_apps.keys.revoke",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin",
+        "TenantHostAdmin"
+      ],
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/api/v1/tenant/keys/{key}",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/host-apps/{host}/keys:rotate",
+        "query": []
+      },
+      "id": "tenant.host_apps.keys.rotate",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin",
+        "TenantHostAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/host-apps/{host}/keys:rotate",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/host-apps",
+        "query": []
+      },
+      "id": "tenant.host_apps.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "TenantHostAdmin+"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/host-apps",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "DELETE",
+        "path": "/host-apps/{host}/push/{provider}",
+        "query": []
+      },
+      "id": "tenant.host_apps.push_credentials.delete",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantHostAdmin+"
+      ],
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/api/v1/tenant/host-apps/{host}/push/{provider}",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "PUT",
+        "path": "/host-apps/{host}/push/{provider}",
+        "query": []
+      },
+      "id": "tenant.host_apps.push_credentials.put",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantHostAdmin+"
+      ],
+      "routes": [
+        {
+          "method": "PUT",
+          "path": "/api/v1/tenant/host-apps/{host}/push/{provider}",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/host-apps/{host}:suspend",
+        "query": []
+      },
+      "id": "tenant.host_apps.suspend",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/host-apps/{host}:suspend",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/host-apps/{host}:unsuspend",
+        "query": []
+      },
+      "id": "tenant.host_apps.unsuspend",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/host-apps/{host}:unsuspend",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "PATCH",
+        "path": "/host-apps/{host}",
+        "query": []
+      },
+      "id": "tenant.host_apps.update",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "PATCH",
+          "path": "/api/v1/tenant/host-apps/{host}",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/host-bindings/{id}:decide",
+        "query": []
+      },
+      "id": "tenant.host_bindings.decide",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantHostAdmin+"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/host-bindings/{id}:decide",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/host-bindings",
+        "query": [
+          "state"
+        ]
+      },
+      "id": "tenant.host_bindings.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantHostAdmin+"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/host-bindings",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "DELETE",
+        "path": "/i18n/{locale}/{key}",
+        "query": []
+      },
+      "id": "tenant.i18n_overrides.delete",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/api/v1/tenant/i18n/{locale}/{key}",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/i18n",
+        "query": [
+          "locale"
+        ]
+      },
+      "id": "tenant.i18n_overrides.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAuditor+"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/i18n",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "PUT",
+        "path": "/i18n/{locale}/{key}",
+        "query": []
+      },
+      "id": "tenant.i18n_overrides.put",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "PUT",
+          "path": "/api/v1/tenant/i18n/{locale}/{key}",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/inbox",
+        "query": [
+          "unread"
+        ]
+      },
+      "id": "tenant.inbox.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/inbox",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/inbox:mark-read",
+        "query": []
+      },
+      "id": "tenant.inbox.mark_read",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/inbox:mark-read",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/members",
+        "query": []
+      },
+      "id": "tenant.members.add",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantOwner",
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/members",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "PATCH",
+        "path": "/members/{id}",
+        "query": []
+      },
+      "id": "tenant.members.change_role",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantOwner",
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "PATCH",
+          "path": "/api/v1/tenant/members/{id}",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/members",
+        "query": []
+      },
+      "id": "tenant.members.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantOwner",
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/members",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "DELETE",
+        "path": "/members/{id}",
+        "query": []
+      },
+      "id": "tenant.members.remove",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantOwner",
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/api/v1/tenant/members/{id}",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/review-templates",
+        "query": []
+      },
+      "id": "tenant.review_templates.create",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/review-templates",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "DELETE",
+        "path": "/review-templates/{id}",
+        "query": []
+      },
+      "id": "tenant.review_templates.delete",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/api/v1/tenant/review-templates/{id}",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/review-templates/{id}",
+        "query": []
+      },
+      "id": "tenant.review_templates.get",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantReviewer",
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/review-templates/{id}",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/review-templates",
+        "query": []
+      },
+      "id": "tenant.review_templates.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantReviewer",
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/review-templates",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "PATCH",
+        "path": "/review-templates/{id}",
+        "query": []
+      },
+      "id": "tenant.review_templates.update",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "PATCH",
+          "path": "/api/v1/tenant/review-templates/{id}",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/reviews/{id}:claim",
+        "query": []
+      },
+      "id": "tenant.reviews.claim",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": true,
+      "roles": [
+        "TenantReviewer",
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/reviews/{id}:claim",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/reviews/{id}:decide",
+        "query": []
+      },
+      "id": "tenant.reviews.decide",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": true,
+      "roles": [
+        "TenantReviewer",
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/reviews/{id}:decide",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/reviews/{id}",
+        "query": []
+      },
+      "id": "tenant.reviews.get",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": true,
+      "roles": [
+        "TenantReviewer",
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/reviews/{id}",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/reviews",
+        "query": [
+          "state",
+          "stage"
+        ]
+      },
+      "id": "tenant.reviews.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": true,
+      "roles": [
+        "TenantReviewer",
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/reviews",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/reviews/{id}:release",
+        "query": []
+      },
+      "id": "tenant.reviews.release",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": true,
+      "roles": [
+        "TenantReviewer",
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/reviews/{id}:release",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/search",
+        "query": [
+          "q",
+          "type"
+        ]
+      },
+      "id": "tenant.search",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "TenantAuditor+"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/search",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/settings",
+        "query": []
+      },
+      "id": "tenant.settings.get",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": true,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/settings",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "PATCH",
+        "path": "/settings",
+        "query": []
+      },
+      "id": "tenant.settings.update",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": true,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "PATCH",
+          "path": "/api/v1/tenant/settings",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/tenant:request-tombstone",
+        "query": []
+      },
+      "id": "tenant.tombstone.request",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "properties": {
+          "export_before_delete": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "export_before_delete"
+        ],
+        "type": "object"
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantOwner"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/tenant:request-tombstone",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/usage",
+        "query": []
+      },
+      "id": "tenant.usage.get",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/usage",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/users/{usr}/authorizations",
+        "query": []
+      },
+      "id": "tenant.users.authorizations.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/users/{usr}/authorizations",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "DELETE",
+        "path": "/users/{usr}/authorizations/{id}",
+        "query": []
+      },
+      "id": "tenant.users.authorizations.revoke",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": null,
+      "response_schema": null,
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/api/v1/tenant/users/{usr}/authorizations/{id}",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/users/{usr}:ban",
+        "query": []
+      },
+      "id": "tenant.users.ban",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/users/{usr}:ban",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/users/{usr}",
+        "query": []
+      },
+      "id": "tenant.users.get",
+      "idempotent": false,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/users/{usr}",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "GET",
+        "path": "/users",
+        "query": []
+      },
+      "id": "tenant.users.list",
+      "idempotent": false,
+      "paginated": true,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/tenant/users",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    },
+    {
+      "http": {
+        "method": "POST",
+        "path": "/users/{usr}:unban",
+        "query": []
+      },
+      "id": "tenant.users.unban",
+      "idempotent": true,
+      "paginated": false,
+      "request_schema": {
+        "x-loose": true
+      },
+      "response_schema": {
+        "x-loose": true
+      },
+      "revisioned": false,
+      "roles": [
+        "TenantAdmin"
+      ],
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tenant/users/{usr}:unban",
+          "surface": "tenant"
+        }
+      ],
+      "scope": null,
+      "surface": "tenant",
+      "surfaces": [
+        "tenant"
+      ]
+    }
+  ],
+  "schema_version": 1,
+  "source": "docs/detailed-design/api/catalog.md"
+}

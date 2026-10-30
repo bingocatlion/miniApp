@@ -1,0 +1,21 @@
+[package]
+name = "mp-contract"
+version = "0.1.0"
+description = "API contract types for mp-platform, generated from docs/detailed-design/api/catalog.md."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[features]
+default = []
+# Route mounting on actix-web; the SDK uses the crate without this feature.
+server = ["dep:actix-web"]
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+actix-web = { version = "4", optional = true, default-features = false, features = ["macros"] }
+
+[dev-dependencies]
+actix-web = { version = "4", default-features = false, features = ["macros"] }

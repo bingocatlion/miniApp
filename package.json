@@ -1,0 +1,22 @@
+{
+  "name": "mp-platform",
+  "private": true,
+  "packageManager": "pnpm@10.22.0",
+  "engines": {
+    "node": ">=22",
+    "pnpm": ">=10"
+  },
+  "scripts": {
+    "gen:contract": "node scripts/gen-sdk.mjs",
+    "check:contract": "node scripts/gen-sdk.mjs --check",
+    "test:scripts": "node --test 'scripts/**/*.test.mjs'"
+  },
+  "devDependencies": {
+    "lefthook": "1.13.6",
+    "lint-staged": "16.2.6",
+    "typescript": "5.9.3"
+  },
+  "lint-staged": {
+    "*.{ts,vue,mjs}": "node scripts/ci/noop.mjs"
+  }
+}

@@ -1,0 +1,28 @@
+# gitleaks config (f1 tasks 1.7, 2.3). Default rules + mp-platform token formats from
+# docs/detailed-design/_conventions/ids-time-config.md §1 (32-byte CSPRNG, base64url, prefixed).
+[extend]
+useDefault = true
+
+[[rules]]
+id = "mp-opaque-token"
+description = "mp-platform opaque token (access/refresh/device/auth code/console refresh/manifest/launch/app secret/host user)"
+regex = '''\b(?:mpat|mprt|mpdv|mpac|mpcr|mpmt|mplt|mps|mphu)_[A-Za-z0-9_-]{43}\b'''
+keywords = ["mpat_", "mprt_", "mpdv_", "mpac_", "mpcr_", "mpmt_", "mplt_", "mps_", "mphu_"]
+
+[[rules]]
+id = "mp-host-key"
+description = "mp-platform Host Key (hk_ + 24 base32)"
+regex = '''\bhk_[A-Z2-7a-z]{24}\b'''
+keywords = ["hk_"]
+
+[[rules]]
+id = "mp-webhook-secret"
+description = "mp-platform webhook signing secret"
+regex = '''\bwhsec_[A-Za-z0-9_-]{32,}\b'''
+keywords = ["whsec_"]
+
+[allowlist]
+description = "Rendered HTML is generated from the .source.md beside it (still scanned); MP_SENTINEL_ marks deliberate test corpora."
+# tests/leak holds deliberate fixtures; scripts/ci/leak-rules.test.mjs copies them elsewhere and asserts detection.
+paths = ['''^docs/.*\.html$''', '''^tests/leak/''']
+regexes = ['''MP_SENTINEL_[A-Za-z0-9_-]*''']

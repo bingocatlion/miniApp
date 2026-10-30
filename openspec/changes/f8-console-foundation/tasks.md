@@ -1,0 +1,90 @@
+# Tasks
+
+## 1. 工作区与四个应用骨架（第 1–3 周，FE）
+
+- [ ] 1.1 以 soybean `origin/main`（v2.3.0，提交 `d2dfefd`）建 `web/` 工作区：`package.json`、`pnpm-workspace.yaml`（`apps/*`、`packages/*`）、搬迁 `packages/{axios,hooks,materials,color,utils,uno-preset,scripts}`；验证：`pnpm install` 与 `pnpm -r typecheck` 通过
+- [ ] 1.2 复制 soybean `src/` 为 `apps/developer`，替换 `.env*`（§2 全部键，`VITE_SERVICE_SUCCESS_CODE=0`、登出三组码、`VITE_MP_*`）并补 `vite-env.d.ts`；验证：`pnpm -F developer dev` 打开登录页无报错
+- [ ] 1.3 同法建立 `apps/tenant`、`apps/operations`（`VITE_STORAGE_PREFIX` 各异）；验证：两个应用 `dev` 均打开登录页
+- [ ] 1.4 建立 `apps/website`（static 模式、blank 布局、`home/pricing/apply/announcements/account_authorizations/404` 空页面）；验证：`pnpm -F website build` 产物中无 `.wasm`
+- [ ] 1.5 建立空包 `packages/{console-sdk-adapter,shared,locales}` 与 `sdk/console-sdk`（`link:` 引用）；接入 `dependency-cruiser` 规则禁止 apps 互相 import；验证：故意跨应用 import 的分支 CI 失败
+- [ ] 1.6 接入 f1 的前端 CI（build / typecheck / lint / vitest，覆盖率阈值 composables 与 store ≥ 70%）；依赖：f1 任务 2.8（`frontend.yml`）；验证：PR 上前端作业全绿
+- [ ] 1.7 按 `frontend/consoles.md` §6 输出三个控制台的路由 key 清单 `web/apps/<app>/menu-keys.json`（含层级、`i18n_key`、`icon`、`order`、`roles`）交给后端菜单种子；验证：清单 key 与各应用 `src/views` 目录生成的 elegant 路由 key 一致，并在 f3 任务 3.6 的 PR 中被引用
+- [ ] 1.8 **G1 检查（第 3 周）**：四个应用 `pnpm -r --filter './apps/*' build` 成功且各自可启动；验证：G1 评审记录附构建日志与四个页面截图
+
+## 2. console-sdk TS 回退管线（第 2–5 周，FE）
+
+- [ ] 2.1 在 `sdk/console-sdk` 搬迁 `api-client/src/errors.ts` 为 `ConsoleSdkError`（整数 `code`、`retryClass`）与 `toUserMessage`；验证：vitest 断言 `toUserMessage` 只读 `errorKey`
+- [ ] 2.2 搬迁 `HttpClientService`（`services.impl.ts` 3348–3570）为 `fallback/http-client.ts`，以方法描述符驱动：URL 组装、`Accept-Language`、`X-SDK-Version`、`traceparent`、Bearer、ops `X-Tenant-Id`、超时 30 s / 上传 10 min；验证：vitest 请求头与 URL 断言通过
+- [ ] 2.3 实现 mutation `request_id`（UUIDv7，头与 body 双写，重试复用）与 revisioned 缺 `expected_revision` 本地 1001；验证：vitest CS-07 与“网络请求数为 0”用例通过
+- [ ] 2.4 实现实例级 `RefreshGate` 单飞刷新与刷新失败 → `onUnauthorized`；验证：vitest CS-06（20 并发 1101 → 1 次 refresh）与刷新失败用例通过
+- [ ] 2.5 实现 R2 退避（GET 或带 request_id、500 ms ×2、3 次、`Retry-After` / `RateLimit-Reset` 优先）、R3 3901、R4 3902 → `PendingApproval`、超时不自动重发；验证：vitest CS-07、CS-08、CS-12 用假时钟通过
+- [ ] 2.6 实现 `instance.ts` 多实例注册表（键 `(surface, baseUrl, tenantId?)`）与 `initConsoleSdk`、`readiness()`、`setTenant`、`dispose`；验证：vitest CS-05 通过
+- [ ] 2.7 实现 `RateLimit-Remaining` 记录与 < 10% warn 事件；验证：vitest 断言事件发出一次
+- [ ] 2.8 建立管线 fixture 目录 `sdk/console-sdk/tests/fixtures/`（每个行为一份请求 / 响应序列），供后续 wasm 对比；验证：fixture 运行器在 Node 下全绿
+
+## 3. 接入生成器产物（第 4–6 周，FE）
+
+- [ ] 3.1 接入 f1 `gen-sdk.mjs` 产出的 `generated/{types,dev,tenant,ops,permissions,error-codes}.ts` 与 `fallback/management.ts`，导出 `./dev`、`./tenant`、`./ops`、`./fallback`、`./vue` 入口；依赖：f1 任务 4.4（TS 生成物）；验证：`pnpm -F @mp/console-sdk build` 成功，`sdk.management.tenant.reviews.decide` 类型可用
+- [ ] 3.2 生成 `packages/shared/src/perm-codes.ts`、`rules.<methodId>`、`error.*` key 清单；依赖：f1 任务 4.4、4.7（`perm-codes.ts` 与 `permissions.json`）；验证：契约测试 `perm-codes` 与 catalog 方法 ID 集合相等
+- [ ] 3.3 依赖 f1 任务 4.9、4.10，CI 加 `gen-sdk.mjs --check`、`v-auth` 码集合外检查与 CS-14 覆盖断言（每面 `inbox.list` / `inbox.mark_read` 及 R16 新增方法均有 fn）；验证：手改生成物的分支 CI 失败（CS-10）
+- [ ] 3.4 TS 入口体积门禁（每入口 gzip ≤ 60 KB）；验证：CI 体积报告生成且超限失败
+
+## 4. 适配层与请求替换（第 4–6 周，FE）
+
+- [ ] 4.1 实现 `packages/console-sdk-adapter/src/request.ts` `createMpApi()` 与 `flat()`（`{data, error, pendingApproval?}`）；验证：vitest 覆盖成功、失败、PendingApproval 三种形状
+- [ ] 4.2 实现 `mapSdkError`：1102 静默登出、1200 / 1301 / 1303 弹窗后登出（`errMsgStack` 去重）、1100 不登出、其他码映射到 §11 状态分类；验证：vitest `mapSdkError` 覆盖错误码词典全部码（CS-13）
+- [ ] 4.3 三个控制台的 `src/service/request/index.ts` 改为 adapter，`src/service/api/auth.ts`、`route.ts` 改为 `flat(() => api.auth.*)`；`createFlatRequest` 只留给 website；验证：AST 检查 `service/api` 只引用生成方法，三应用 typecheck 通过
+- [ ] 4.4 建立 `web/e2e/mock-server`（`auth.*`、`public.tenant_branding.get`、`GET /api/v1/version`，样本按 `api/catalog.md` §2 与 f3 `identity/console-auth` 规格编写，含 1100、1101、1102、1104、MFA 受限会话 1103）；验证：`curl` 各端点返回信封 `code=0`
+
+## 5. 认证 store、登录、MFA 与退出（第 5–8 周，FE）
+
+- [ ] 5.1 改造 `store/modules/auth`：`login({username,password,captcha?,totp?})`、token 映射与 `tokenExpiresAt`、`userInfo` 映射（`user_ref`、`homePath`、`locale`、`orgs`）、登录后切语言；验证：vitest store 用例通过
+- [ ] 5.2 登录页：去掉 `code-login`、`bind-wechat`，新增 `totp`（1104 携 `challenge_id`）与 developer 的 `register`、`verify-email` 子模块；验证：组件测试覆盖 1104 切换
+- [ ] 5.3 登录页 `mfa-enroll` 子模块：`auth.menu` 返回 1103 且 `user_info` 成功时进入，`auth.mfa.enroll` 显示二维码与恢复码，`auth.mfa.verify` 后重载路由；验证：Playwright 对 mock 的受限会话旅程通过
+- [ ] 5.4 退出：先 `auth.logout`（失败不阻塞）再 `resetStore()`；验证：vitest 断言 logout 失败时本地状态仍被清空
+- [ ] 5.5 实现 `useAuth` composable（`login` / `verifyMfa` / `logout` / `refreshUser`）并让 store 调用它；验证：vitest 覆盖 `'ok' | 'mfa_required'` 两种返回
+
+## 6. 动态菜单与按钮码（第 6–8 周，FE）
+
+- [ ] 6.1 实现 `menu-to-elegant.ts`（字段映射、`component` 按层级补 `layout.base$`、`home` 缺省取 `home_path`）与 `getConstantRoutes()`；验证：vitest `menu-to-elegant` 后端菜单 fixture ↔ elegant 路由用例通过
+- [ ] 6.2 接入 `routeStore.initAuthRoute()` 的 dynamic 模式与 `useMenus`；验证：Playwright 对 mock 登录后侧栏菜单与 fixture 一致
+- [ ] 6.3 编写 `scripts/check-menu-seed.mjs` 比对 `src/router/elegant/routes.ts` 与 `<app>_menu_seeds.json` key 集合并接入 CI；依赖：f3 任务 3.6（菜单种子）；验证：缺种子 key 的分支 CI 失败
+- [ ] 6.4 `hasAuth` / `gateReason`（读 `permissions.json` 的 `methods[code].roles`）、`useAccessCodes`、`v-auth` 指令、危险动作“禁用不隐藏”组件 `GatedButton`；验证：vitest CS-11 与 `gateReason` 文案用例通过
+- [ ] 6.5 ESLint 规则 `mp/no-literal-perm-code` 与 `VITE_MP_UI_GATES`（N 时 `hasAuth` 恒真；生产构建断言 Y）；验证：lint 对字面量报错；生产构建以 N 运行时 CI 失败
+
+## 7. Vue composables 与共享状态组件（第 6–8 周，FE）
+
+- [ ] 7.1 实现 `useSdk`、`useList`（`shallowRef`、`AbortController`、卸载中止、`pollMs` 与限流加倍降频）；验证：vitest 卸载中止与降频用例通过
+- [ ] 7.2 实现 `useMutation`（permission 拦截、防重入复用 Promise 与 request_id、`conflict` / `awaiting_approval`、15 s 轮询 `admin.approvals.list` 按 `approval_id` 匹配）；验证：vitest CS-08、CS-11、重复点击用例通过
+- [ ] 7.3 在 `packages/shared` 实现 `AsyncBoundary`、`EmptyState`、错误 / 冲突 / 待审批 / 限流 / 离线状态组件（§11）；验证：组件测试覆盖每种状态与 `request_id` 显示
+
+## 8. i18n 与租户覆盖词条（第 7–9 周，FE）
+
+- [ ] 8.1 建 `@mp/web-locales`（zh-CN / en-US / ja-JP；`route.*`、`page.*`、`labels.*`、`error.*`、`perm.*`、`sdk.*`），NaiveUI 语言包加 `jaJP`；验证：契约测试三语 key 集合相等、`error.*` 覆盖错误码词典与 9000–9099 段
+- [ ] 8.2 语言优先级（`?lang=` → `userInfo.locale` → 浏览器 → 租户默认 → `zh-CN`）与 `updateGlobalMenusByLocale`；验证：vitest 优先级用例通过
+- [ ] 8.3 tenant 应用登录后按 `i18n_override_etag` 比较并拉取 `tenant.i18n_overrides.list`，只合并 `page.*` / `labels.*`；验证：vitest etag 未变不请求、`error.*` 覆盖被忽略
+
+## 9. 品牌、运营租户上下文、版本提示与官网（第 8–10 周，FE）
+
+- [ ] 9.1 tenant `bootstrapBranding()`：`setupStore` 后、`setupRouter` 前调用 `public.tenant_branding.get`，注入主色（`themeOverrides` 派生）、标题、图标、Logo、可选语言；3 次失败用默认品牌 + 警告条；1300 显示“域名未绑定租户”；对比度 < 4.5:1 自动换文字色；验证：Playwright 对 mock 的自定义品牌、失败、1300 三种情形通过
+- [ ] 9.2 operations 顶栏租户切换器与 `useOpsTenantStore`（`setTenant`、`resetRouteCache`、`localStg.opsTenant`）；验证：Playwright 断言切换后请求头 `X-Tenant-Id` 正确且刷新保持
+- [ ] 9.3 构建写入 `contract_release_id`，运行时比较 `GET /api/v1/version` 并显示过旧横幅；验证：Playwright 对 mock 返回不同版本时横幅出现
+- [ ] 9.4 官网骨架接入 `@sa/axios` 调 `/api/v1/public`（`announcements.list`、`locales.get`），并合并 VitePress 空站点产物；验证：官网 E2E 首页加载无 `.wasm` 请求
+
+## 10. 控制台 wasm 构建与双引擎（第 9–12 周，FE，C1 协助）
+
+- [ ] 10.1 在 `sdk/bindings-wasm` 增加 `console-dev`、`console-tenant`、`console-ops` 构建（各只启用一个 `management-*` 子 feature），产出 `mp_console_{dev,tenant,ops}_bg.wasm` 到 `sdk/console-sdk/wasm/`；依赖：f6 任务 2.1、2.7、2.10（wasm 目标编译与 `management-*` 子 feature）、f1 任务 4.3（Rust management 生成）；验证：三个产物构建成功
+- [ ] 10.2 `loader.ts` 按 surface 懒加载 wasm、`WebAssembly.Module` 缓存、`engine:'auto'` 失败回退并上报 `console.sdk.fallback`；登录页不加载 wasm；验证：Playwright 断言登录前无 `.wasm` 请求、404 时回退成功
+- [ ] 10.3 同一管线 fixture 跑 wasm（headless Chrome）与 TS（Node），对 dev / tenant / ops 包执行 CS-01、CS-04–CS-09、CS-13；验证：两引擎结果逐项相等（CS-09）
+- [ ] 10.4 产物字符串扫描（dev / tenant 不含 `/api/v1/admin`，dev 不含 `/api/v1/tenant`，反之亦然）与 wasm gzip 门禁（380 / 380 / 400 KB）接入 CI；验证：CI 报告生成且超限失败
+- [ ] 10.5 三个控制台 `VITE_MP_SDK_WASM=Y` 下对 mock 跑登录、菜单、按钮码旅程；验证：Playwright 全绿且 `readiness().engine==='wasm'`
+
+## 11. 对接真实后端与 F 退出（第 11–14 周，FE）
+
+- [ ] 11.1 E2E 切换到 f3 的 `mp-server` 测试实例与种子账号（三面各一个 Owner、一个最低角色）；依赖：f3 任务 2.2、2.4、2.7、3.4、3.6（登录、refresh、MFA 受限会话、按钮码与菜单、种子账号）；验证：三个控制台以真实账号登录成功
+- [ ] 11.2 Playwright 旅程：三控制台登录 → 动态菜单 → 按钮显隐（Owner 与最低角色对比）→ 退出；含 MFA `totp` 与受限会话 `mfa-enroll`；验证：`web/e2e` 旅程全绿
+- [ ] 11.3 E-SEC-01 / J09 / J10：`VITE_MP_UI_GATES=N` 构建下服务端返回 1103；token 过期单飞刷新与重放；1102 静默登出、1301 弹窗登出；验证：Playwright 用例全绿
+- [ ] 11.4 控制台 SDK 面矩阵（http-only × {wasm, TS}）对真实测试实例跑 CS-01、CS-04–CS-09、CS-13；验证：矩阵报告全绿并归档
+- [ ] 11.5 `@axe-core/playwright` 对登录页与首页零 serious / critical；验证：a11y 报告归档
+- [ ] 11.6 记录前端性能基线（首屏、wasm 加载耗时、包体积）到性能基线文档；验证：基线文件已提交
+- [ ] 11.7 **G4 检查（第 14 周）**：三个控制台以 `@mp/console-sdk` 登录并拿到动态菜单与按钮码，登出码行为正确（CS-04、CS-06、CS-11、CS-13；单元 `menu-to-elegant`、`mapSdkError`）；验证：G4 评审记录附 E2E 与矩阵报告

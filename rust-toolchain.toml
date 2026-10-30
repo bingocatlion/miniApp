@@ -1,0 +1,6 @@
+# Pinned to the toolchain the migrated agent-code-platform crates were built with (rustc 1.96.0).
+# Bump deliberately in its own change.
+[toolchain]
+channel = "1.96.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

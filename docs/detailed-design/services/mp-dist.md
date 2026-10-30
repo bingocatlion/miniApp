@@ -1,0 +1,203 @@
+# mp-dist 分发面：清单、列表、搜索代理、事件、宿主会话、设备
+
+> 权威级别：服务端模块设计（第 4 级）。接口 `api/catalog.md` §6（`/v1/dist`）；表 `db/schema.md` §9（`mp_dist`）、§10（`mp_user`、`device_key`）；约定 `api-conventions.md` §1（中间件链）、§8（dimina 版本过滤）、§9（`no-store`）；错误码 3000–3001、3301–3302、3400–3403、1006。架构 §T（dimina 对接）、§Z；契约修订 R26（清单令牌 `mt=mpmt_…`）、R27（`dist.launch.check` 强制下架）、R28（启动票据 `mplt_`）、R30（Web `webBaseUrl`）。
+
+## 1. 职责
+
+宿主 App 与 dimina 直接调用的全部接口：清单（灰度分桶）、清单令牌、启动检查与启动票据、已上架列表、搜索代理、事件批量上报、宿主会话签发 / 吊销、设备注册、`code2session` 兼容路径。鉴权：清单 GET 用清单令牌（§4.1）；`code2session` 用 AppSecret（§11）；其余全部先过 `HostSignature`（`mp-identity.md` §9）。
+
+## 2. 模块树
+
+```text
+mp-dist/src/
+  manifest.rs      ManifestService（§4、§5）
+  manifest_token.rs ManifestTokenService + ManifestToken 中间件（§4.1）
+  launch.rs        LaunchCheckService（§4.2）
+  bucketing.rs     bucket()、select_slot()
+  cdn.rs           CdnSigner（§6）
+  catalog.rs       AppsListService（§7）
+  search_proxy.rs  → mp-search::DistSearch
+  events.rs        EventIngestService（§8）
+  host_session.rs  HostSessionService（§9）
+  device.rs        DeviceService（§10）
+  code2session.rs  Code2SessionService（§11，委托 mp-auth）
+  api/dist.rs
+```
+
+## 3. 公共请求上下文
+
+```rust
+pub struct HostContext { pub tenant_id: Uuid, pub host_app_id: Uuid, pub host_key_id: Uuid, pub environment: Environment }
+pub struct ClientInfo {   // 清单 GET：由清单令牌绑定的 device_key 推出；POST：来自 body/header
+    pub device_hash: [u8; 32],      // HMAC-SHA256(tenant_key, device)，服务端计算，原值不落库
+    pub sdk: Option<semver::Version>, pub dimina: Option<semver::Version>, pub os: Option<String>, pub lang: Option<String> }
+```
+
+- `tenant_key`：每租户 32 字节随机密钥，KMS 信封加密存于 `tenants.tenant_key_enc`（schema §1，永不轮换）。`device_hash` 与 `openid` 派生共用 `tenant_key` 但 HMAC 输入域分离（前缀 `"dev\x00"` / `"oid\x00"`；与 `ids-time-config.md` §1 一致）。
+- `sdk < MIN_SDK_VERSION` → `SdkTooOld`（1006）。
+
+## 4. 清单 `GET /v1/dist/apps/{appId}/manifest`
+
+query：`mt`（必填）、`lang`（可选）；`ts`、`sign` 可选，Android / Harmony 宿主可能附带，服务端**不校验**（R26）。dimina 原样 GET 这个 URL（无 header 钩子，iOS / Web 会复用旧 URL）。`sdk`、`dimina` 版本取自清单令牌所绑定设备最近一次上报（`device_key.sdk_version`、`launch.check` 时的 `X-Dimina-Version` 缓存），不依赖 query。算法：
+
+1. 中间件：`ManifestToken`（§4.1）→ 解析出 `{tenant_id, host_app_id, device_key_id, device_hash, platform}`、限流、`TenantContext`。
+2. `resolve_app(tenant, appId)`（`mp_app_` 或别名）→ 读发布快照（§5）。不存在 → `MiniAppNotFound`（3000）。
+3. 状态判定（顺序固定；所有失败一律非 2xx + 信封，dimina 原生端遇非 2xx 保持本地包或中止启动，catalog §6）：
+   a. 租户 `suspended` → `MiniAppDelisted`（state-machines §5：避免宿主报错刷屏）。
+   b. `miniapp.state = suspended` → `MiniAppSuspended`（3001）；`tombstoned` → `MiniAppNotFound`。
+   c. `listing ∈ {delisted, tenant_offline, platform_offline}` → `MiniAppDelisted`（3301）；`unlisted`（未发布）→ `NotInRollout{reason:"not_released"}`。
+   d. 宿主绑定：`host_app_id ∉ snapshot.host_ids` → `NotInRollout{reason:"host_not_bound"}`（不泄露其他宿主信息）。
+4. 选槽（`bucketing.rs`）：
+   ```rust
+   pub fn bucket(device_hash: &[u8;32], miniapp_id: Uuid) -> u8 {
+       let mut buf = [0u8; 48]; buf[..32].copy_from_slice(device_hash); buf[32..].copy_from_slice(miniapp_id.as_bytes());
+       (xxhash_rust::xxh64::xxh64(&buf, 0) % 100) as u8
+   }
+   pub fn select_slot(snap: &Snapshot, b: u8) -> Option<&SlotRef> {
+       match (&snap.candidate, &snap.stable) {
+           (Some(c), _) if b < c.ratio as u8 => Some(c),
+           (_, Some(s)) => Some(s),
+           (Some(c), None) if b < c.ratio as u8 => Some(c),
+           _ => None,
+       }
+   }
+   ```
+   无结果 → `NotInRollout{reason:"not_in_bucket"}`（仅有 candidate 且未命中时）。
+5. dimina 版本过滤：所选版本的 `min_dimina`（快照内按 release 记录）存在且 `client.dimina < min_dimina` → 若所选是 candidate 且 stable 满足 → 回落 stable；否则 `NotInRollout{reason:"dimina_too_old", details.min_dimina}`。`dimina` 缺省视为满足（向后兼容，记指标）。
+6. 本地化名称：`lang` → 用户偏好不可得 → `Accept-Language` → 租户 `default_locale`；从 `snapshot.i18n_names` 取，缺失回落 `miniapp.name`。
+7. 生成 `packageUrl = CdnSigner::sign(storage_key, ttl=600s)`（§6）；设备 `platform = web` 时另生成 `webBaseUrl = CdnSigner::sign_prefix("{storage_key 去掉 .zip}/web/", ttl=24h)`（R30，§6）。
+8. 响应（`SuccessResponse` 信封，`Cache-Control: no-store`，`Vary` 不设）：
+   ```json
+   {"code":0,"message":"成功","data":{"schema_version":1,"appId":"mp_app_…","name":"示例","path":"","versionCode":1042,
+    "versionName":"1.3.0","packageUrl":"https://cdn…?exp=…&sig=…","sha256":"…","size":812345,"minDimina":"1.8.0",
+    "capabilities":["file","store"],"scopes":["openid","profile"]}}
+   ```
+   Web 宿主另含 `"webBaseUrl":"https://cdn…/_s/{exp}/{sig}/packages/…/{version_id}/web/"`。`path` 为空串（dimina 用 `appId` 目录；保留字段，对齐 `RemoteUpdateManager.kt:469-497`）。`capabilities[]` / `scopes[]` = `miniapp.capabilities` 与 `approved_scopes`（catalog §6：SDK 运行期据此对未批准能力返回 `CapabilityNotDeclared` 3004；dimina 忽略未知字段）。`appId` 原样返回请求中使用的标识（别名请求返回别名，避免 dimina 本地目录与请求不一致）。
+9. analytics outbox **不**在清单路径写（高 QPS）；改为进程内计数，`UpdateCheck` 由 SDK 事件上报（§8）。
+
+## 4.1 清单令牌 `mpmt_`（R26）
+
+- 格式：`mpmt_` + base64url(32 字节 CSPRNG)，无填充（只含 `[A-Za-z0-9_-]`，Android 不解码 query 也安全）；库内只存 `sha256`（`mp_dist.manifest_token`，schema §9）。绑定 `host_app_id` + `device_key_id`；允许的 appId 集合 = 该宿主 `miniapp_host_binding.state=approved` 的小程序（不存于令牌，按快照 `host_ids` 判定）。
+- 签发：`dist.device.register` 返回首个令牌（30 天）；`dist.manifest_token.rotate` 换新。宿主 / SDK 把它拼进 dimina 的 `updateManifestUrl`：`/v1/dist/apps/{appId}/manifest?mt=…&lang=…`。
+- 校验（`ManifestToken` 中间件）：`sha256(mt)` → Redis 正缓存 `mp:mt:{hash}` 60s（内容 `{tenant_id, host_app_id, device_key_id, expires_at}`；吊销时同步 `DEL`）→ miss 查 PG。不存在 / `revoked_at` 非空 / 过期 → `ManifestTokenInvalid`（3404，`details.reason ∈ {invalid, expired, revoked, device_revoked, host_mismatch}`）；`device_key.state=revoked` → 3404 `device_revoked`；`host_app.state=suspended` → `HostAppSuspended`（3403）。`last_used_at` 异步更新，每令牌每分钟最多一次。
+- 轮换 `POST /v1/dist/manifest-token:rotate{device_key_ref}`：Host 头签名 + 设备签名（头 `X-Device-Ts`、`X-Device-Sign = base64url(Ed25519(device_priv, "mp-mt-rotate\n" ‖ device_key_ref ‖ "\n" ‖ ts))`，`|now − ts| ≤ 300s`）。成功：新令牌 `expires_at = now + 30d`；该设备其余未吊销令牌 `expires_at = min(原值, now + 7d)`（新旧并存 7 天）；同一设备未吊销令牌 > 2 个时吊销最旧的。SDK 在到期前 7 天内调用。
+- 吊销：设备重注册换公钥（§10）、撤销链 R4（设备吊销）、R8（宿主 App 封禁）时，该设备 / 宿主的令牌全部 `revoked_at = now` 并删缓存。
+- 限流（`DistRateLimit`）：每令牌 60 rpm、每来源 IP 1200 rpm（容纳 NAT）、每宿主 App 清单总量 `DIST_MANIFEST_RPM_PER_HOST`（默认取契约值 600，见下注）；超限 `RateLimited`（1005）。注：契约 api-conventions §5 的"每 Host Key 清单 600 rpm"已按容量模型改为每宿主 ≥ 20000 rpm（默认值，`api-conventions.md` §5）。
+- 清理：`ttl_cleaner` 删除 `expires_at < now − 1d` 的行。
+
+## 4.2 启动检查 `POST /v1/dist/launch:check`（R27、R28）
+
+宿主**每次启动小程序前必调**（Host 头签名）。body `{app_id, device_key_ref, installed_version_code?}`，头 `X-Dimina-Version`、`X-SDK-Version`。
+
+1. `device_key` 必须属本宿主且 `active`，否则 `HostKeyInvalid`（3400，`reason=device_unknown`）；记录 `X-Dimina-Version` 到 Redis `mp:dimina:{device_key_id}`（30 天，供清单 §4 第 5 步使用）。
+2. 读发布快照（§5），按下表决定（HTTP 均为 200，业务结果在 `data`）：
+
+| 条件（按序） | `allowed` | `reason` | `action` |
+|---|---|---|---|
+| 租户 `suspended` 或小程序 `suspended` | false | `suspended` | `keep` |
+| 租户 `suspended`（ADR-0003） | false | `suspended` | `keep` |
+| 小程序不存在 / `tombstoned` | false | `delisted` | `uninstall` |
+| `listing ∈ {tenant_offline, platform_offline}` | false | `delisted` | `uninstall` |
+| `listing ∈ {delisted, unlisted}` | false | `delisted` | `keep` |
+| 本宿主未绑定 | false | `host_not_bound` | `keep` |
+| 本设备将命中的版本（§4 分桶）`min_dimina` 高于上报版本，且无可回落 stable | false | `dimina_too_old` | `keep` |
+| 其他 | true | — | — |
+
+3. `allowed=true`：签发启动票据 `launch_ticket = "mplt_" + base64url(32B)`，`mp_dist.launch_ticket(ticket_hash, tenant_id, miniapp_id, device_key_id, expires_at = now + 24h)`；返回 `{allowed:true, launch_ticket, ticket_expires_at, app_id, path, capabilities[], scopes[], allowed_domains{request[],upload[],download[],socket[]}}`（catalog §6、R43；SDK 运行期能力集与域名白名单的唯一来源）。`allowed=false` 时 `launch_ticket = null`。
+4. 票据用途（R28）：宿主把票据放进启动 query `__mpt`，JS 壳在每次桥调用 `data` 中带上，SDK 原生端用本地票据表反查 appId（`sdk/ext-bridge-protocol.md`）；服务端行用于审计与多进程宿主的反查校验，`ttl_cleaner` 在过期后 1 天删除。
+5. 离线：SDK 缓存最近一次结果 24h；`allowed=false` 的结果不过期（catalog §6）。
+6. 限流：每设备 30 rpm（`api-conventions.md` §5）；结果不写审计（高频），计数 `mp_launch_check_total{allowed,reason}`。
+
+## 5. 发布快照缓存
+
+```rust
+pub struct Snapshot { pub miniapp_id: Uuid, pub state: MiniAppState, pub listing: Listing, pub tenant_state: TenantState,
+    pub stable: Option<SlotRef>, pub candidate: Option<SlotRef>, pub host_ids: HashSet<Uuid>,
+    pub i18n_names: HashMap<String, String>, pub default_name: String,
+    pub capabilities: Vec<String>, pub approved_scopes: Vec<String> }
+pub struct SlotRef { pub version_code: i64, pub version_name: String, pub storage_key: String, pub sha256: String,
+    pub size: i64, pub ratio: i32, pub min_dimina: Option<semver::Version> }
+```
+
+读取：moka（10s，容量 100k）→ Redis `mp:{tenant}:manifest:{miniapp_id}`（300s）→ PG（`TenantTx::run`，一次 JOIN 查询 miniapp + active releases + versions + package_artifact + approved bindings + i18n）。失效见 `mp-release.md` §11。缓存击穿：同 key 单飞（moka `get_with`）。
+
+## 6. CDN 签名 URL
+
+```rust
+pub trait CdnSigner: Send + Sync { fn sign(&self, storage_key: &str, ttl: Duration) -> String; }
+```
+
+- `MANIFEST_CDN_BASE` 配置时：`url = {base}/{storage_key}?exp={unix}&sig={base64url(HMAC-SHA256(cdn_key, "/"+storage_key+"\n"+exp))}`（CDN 边缘函数按同算法校验；`CDN_SIGN_KEY_REF` 由 KMS 解出）。
+- 未配置 CDN：回落 `StorageBackend::generate_presigned_download_url(bucket, key, 600)` [搬: `storage/traits.rs:150`]。
+- `exp` 向上取整到 60s 边界，提升 CDN 命中（同一分钟内签名相同）。
+- 前缀签名（Web `webBaseUrl`，R30）：`sign_prefix(prefix, ttl) = {base}/_s/{exp}/{sig}/{prefix}`，`sig = base64url(HMAC-SHA256(cdn_key, "/" + prefix + "\n" + exp))`；dimina Web 在其后拼接文件相对路径，CDN 边缘函数剥离 `/_s/{exp}/{sig}` 段后校验请求路径以 `prefix` 开头。Web 静态文件由 `package_validator` 在校验通过时把包解压到 `{storage_key 去掉 .zip}/web/`（`mp-miniapp.md` §7 第 10 步）。未配置 CDN 时 Web 宿主不支持（`webBaseUrl` 需要前缀签名，对象存储预签名只能签单对象）。
+
+## 7. 已上架列表 `GET /v1/dist/apps`
+
+`host, category?, featured?, cursor, limit(1–100,20)`（`featured=slot` 时按 `mp_saas.featured_slot.items[].order` 返回该推荐位中仍满足下列条件的小程序，`mp-saas.md` §8a）：SQL（或快照不适用，直接 PG）：`miniapp JOIN miniapp_host_binding(approved, host_app_id) WHERE listing='listed' AND state='active' AND EXISTS active stable release`，排序 `(updated_at DESC, id DESC)`，游标编码 `(updated_at, id)` base64url，24h 过期 → `CursorExpired`。返回 `items[{appId, name(按语言), icon_url(签名 1h), category, versionCode(stable)}]`。Redis 缓存整页 60s（键含 host/category/cursor/lang）。
+
+搜索 `GET /v1/dist/search`：委托 `mp-search::DistSearch::search(host_ctx, q, lang, cursor, limit)`（`mp-search.md` §7），套餐 `search_tier=none` 或引擎关闭 → `SearchDisabled`（3500）。
+
+## 8. 事件批量 `POST /v1/dist/events`
+
+body：`{device, sdk, dimina, os, events[{type, app_id, version_code, scene, ts, locale, reason?, event_id?}]}`，≤ 500 条、≤ 1 MiB。
+
+1. 签名（header 方式）；每 Host Key 限流 120 rpm。
+2. 校验：`type ∈ {launch, update_check, update_downloaded, update_applied, update_failed, page_view?}`（未知类型丢弃并计数，不报错，兼容新 SDK）；`ts` 在 `[now−7d, now+5min]` 内，否则丢弃；`app_id` 必须解析到本租户小程序（不必绑定本宿主，宿主可能预置包）；`reason` 仅 `update_failed`，≤ 64 字符枚举化。
+3. 写 `sdk_event_inbox(tenant_id, host_app_id, batch)`（原始批次，审计与重放用），同事务把规范化事件写 `mp_analytics.analytics_outbox`：`event` = `MiniAppLaunch|UpdateCheck|UpdateDownloaded|UpdateApplied|UpdateFailed`；`payload{host_app_id, app_id(内部 uuid), version_code, device_hash(hex), scene, locale, reason, sdk, dimina, os}`；`dedup_key = hex(sha256(host_app_id ‖ device_hash ‖ event_id or (type‖app_id‖ts)))`，`ON CONFLICT DO NOTHING`（客户端重传去重）。
+4. 响应 `{accepted, dropped}`；`sdk_event_inbox.processed_at = now`（已同步处理；字段保留给将来异步化）。
+5. 分析后端 `none` 时仍写 outbox（`mp-analytics` worker 丢弃并标 flushed），保证切换后端前数据可回填 7 天。
+
+## 9. 宿主会话
+
+`POST /v1/dist/host-sessions:issue`（服务端到服务端，header 签名 + 宿主 `user_source=host`）：`{host_user_id, profile?{nickname, avatar_url, phone?}, ttl?}`
+
+1. `host_app.user_source = host`，否则 `PermissionDenied{reason:"user_source_native"}`（D12：同一宿主不混用）。
+2. `host_user_id` 1–128 字符。upsert `mp_user(tenant_id, source='host', host_app_id, host_user_id)`（`ON CONFLICT (tenant_id, host_app_id, host_user_id) DO UPDATE SET nickname=…, …`）；`state=banned|deleted` → `UserDisabled`（1200）。`phone` 仅在租户 `auth_tier ≥ standard` 时存（E.164 校验）。`avatar_url` 只存 URL，不代抓取。
+3. `token = "mphu_" + base64url(32B)`；`host_session(token_hash=sha256, expires_at=now+min(ttl, 30d) 默认 7d, user_id)`。
+4. profile 变化 → webhook `user.profile.updated`（对已授权 `profile` scope 的小程序）。
+5. 返回 `{host_user_token, expires_at}`；宿主把 token 交给 SDK，SDK 在 `/oauth2/authorize` 前通过设备会话绑定（`mp-auth.md` §4）。
+
+`POST /v1/dist/host-sessions:revoke{host_user_id}`：删除该用户在本宿主的全部 `host_session`；对 `device_key.user_id = 该用户 AND host_app_id` 的设备：`user_id = NULL`，并执行撤销链 R5（设备上全部 refresh family 吊销，`mp-auth.md` §10）；不撤销 consent（用户再次登录无需重新同意）。
+
+`ttl_cleaner`：`host_session.expires_at < now − 1d` 批删。
+
+## 10. 设备注册 `POST /v1/dist/device:register`
+
+`{device, public_key(Ed25519 32B base64url), platform, sdk}`：`device_hash` 计算；按 `(host_app_id, device_hash)` 查 `device_key`：
+- 不存在 → 插入（`state=active`）。
+- 存在且 `public_key` 相同 → 只更新 `platform`、`sdk_version`、`last_seen_at`（幂等重注册）。
+- 存在且 `public_key` 不同（重装 / 换机迁移）→ 同一行原地 `UPDATE public_key, state='active', user_id=NULL`，并对该 `device_key_id` 执行撤销链 R4 的令牌动作（refresh family、access token、device_session、manifest_token 全部吊销；行本身不置 `revoked`，因为唯一约束 `(host_app_id, device_hash)` 不允许新建第二行）。
+
+同事务签发清单令牌（§4.1）；返回 `{device_key_ref, manifest_token, manifest_token_expires_at}`。绑定用户时（`device:session` 带宿主 token 或原生登录成功）：统计该用户其他 `active` 且 `user_id = 该用户` 的设备数（不含本设备），≥ `tenant_plan.max_devices_per_user` → `DeviceLimitExceeded`（1206），用户需在"我的授权 / 设备"中移除旧设备。设备会话 token 由 `mp-auth` 签发（设备用私钥签 challenge，`mp-auth.md` §4）。
+
+## 11. `code2session` 兼容路径
+
+`POST /v1/dist/auth/code2session{app_id, app_secret, code}`：注意此接口由**开发者服务器**调用而非宿主，因此不走 HostSignature，改为 AppSecret 认证 + `oauth_client.ip_allowlist`（非空时校验来源 IP）。
+
+1. AppSecret 校验（`mp-miniapp.md` §4）；失败 → `OAuthInvalidClient`（3410）。
+2. 委托 `mp-auth::TokenService::exchange_code_compat(client_id=app_id, code)`：code 必须属于 `client_id = app_id`（production 机密客户端）且 `scopes ⊇ {openid}`，**跳过 PKCE 校验**（兼容微信语义：开发者服务器拿不到 verifier）。安全依据：调用方必须持 AppSecret，code 60s 一次性；`authorization_code` 无 `compat` 列，不区分 code 来源。过期 / 已用 → `CodeExpired`（3402），已用 code 的重放同样吊销其产生的 token 族（state-machines §7）。
+3. 返回 `{openid, unionid?(需 unionid scope), session_key}`；`session_key = base64(16 随机字节)`，存 Redis `mp:sk:{openid}` 3 天，用于兼容 `wx.getUserInfo` 加密数据解密（v1 不实现加密数据，仅返回值占位并在文档标注）。
+
+## 12. 指标
+
+`mp_manifest_requests_total{outcome=stable|candidate|not_in_rollout|delisted|suspended|token_invalid}`、`mp_manifest_duration_seconds{cache}`（名称以 `ops/observability.md` §3 为准）、`mp_manifest_cache_hit_total{tier}`、`mp_launch_check_total{allowed,reason}`、`mp_manifest_token_rotations_total`、`mp_dist_events_total{type,result}`、`mp_host_sessions_issued_total`、`mp_dimina_version_missing_total`。
+
+## 13. 配置
+
+`MIN_SDK_VERSION`、`MANIFEST_TOKEN_TTL_DAYS`（30）、`MANIFEST_TOKEN_OVERLAP_DAYS`（7）、`DIST_MANIFEST_RPM_PER_TOKEN`（60）、`DIST_MANIFEST_RPM_PER_IP`（1200）、`DIST_MANIFEST_RPM_PER_HOST`（20000）、`LAUNCH_TICKET_TTL_HOURS`（24）、`WEB_BASE_URL_TTL_HOURS`（24）、`MANIFEST_CDN_BASE`、`CDN_SIGN_KEY_REF`、`MANIFEST_URL_TTL_SECS`（600）、`DIST_EVENTS_MAX`（500）、`HOST_SESSION_DEFAULT_TTL_DAYS`（7）、`HOST_SESSION_MAX_TTL_DAYS`（30）、`DIST_LIST_CACHE_SECS`（60）。
+
+## 14. 测试点
+
+| 层 | 用例 |
+|---|---|
+| L0 | `bucket` 固定向量；10 万设备分布均匀（每桶 1% ± 0.1%）；ratio 单调增加时命中集单调 |
+| L0 | `select_slot`：仅 stable、仅 candidate 命中 / 未命中、两者都有；dimina 过低回落 stable / 返回 `dimina_too_old` |
+| L0 | CDN 签名向量；exp 取整 |
+| L1 | 快照 JOIN 查询在 RLS 下只返回本租户；未绑定宿主 `host_not_bound` |
+| L2 | 清单全路径：无 `mt` / 伪造 / 过期 / 已吊销 → 3404 非 2xx；附带错误 `ts&sign` 不影响；租户封禁返回 3301；小程序挂起 3001；所有失败非 2xx 且带信封；`Cache-Control: no-store` 头；Web 设备返回 `webBaseUrl` |
+| L2 | 清单令牌：轮换后新旧并存 7 天、第三个令牌使最旧失效；设备重注册换公钥后旧令牌 3404 |
+| L2 | `launch.check`：表中每一行一条用例；`allowed=true` 返回 `mplt_` 且 24h 过期；平台强制下架返回 `action=uninstall` |
+| L2 | 事件：501 条拒绝（`InvalidParams`）；重复 event_id 只入 outbox 一次；未知 type 计入 dropped |
+| L2 | host session：native 宿主调用被拒；revoke 后该设备 refresh token 刷新返回 `OAuthTokenRevoked` |
+| L3 | 宿主 demo App 用真实 dimina 拉取清单并安装（fixture 固定 `RemoteUpdateManager` 解析） |

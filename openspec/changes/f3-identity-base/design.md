@@ -1,0 +1,111 @@
+# Design
+
+## Context
+
+动机见 `proposal.md`。本 change 在 f2 已复制进仓库的 `mp-server`（原 `crates/backend`）之上实现身份底层件与分发访问控制，约束如下：
+
+- 权威契约：`docs/detailed-design/` 中 `api/catalog.md` §2、§6、§7，`db/schema.md` §1、§4、§9、§10、§11，`db/state-machines.md` §6–§7，`_conventions/{api-conventions,error-codes,ids-time-config}.md`，`security/authn-authz.md`；模块设计 `services/mp-identity.md`、`mp-auth.md` §4、§9、§10，`mp-dist.md` §3–§5、§9、§10；时序 `sequences/core-flows.md` SEQ-05、SEQ-09、SEQ-11。
+- 表结构由 f2 的全量 DDL（0000–0014）建好，本 change 不新增表与列，只写仓储、服务、中间件与 handler。
+- 参考实现（只读）：`agent-code-platform/crates/backend/src/services/{auth,user,tenant,menu,casbin,casbin_adapter}.rs`、`middleware/{auth,tenant,casbin}.rs`、`casbin/model.conf`、`crates/platform/hostim-conformance/src/signature.rs`（`sign`/`verify`/`constant_time_eq`）。
+- 规则：handler 只经 `TenantTx::run`；所有仓储测试含 RLS 失败关闭用例（`testing/strategy.md` §3 共有用例）；Redis 自 F 起必选，但运行期不可用时按 `nfr/slo-capacity-limits.md` §5 降级。
+- 下游：f5 用设备会话、`mp_user`、设备证书接 IM / P2P；f6 SDK 用设备注册、挑战、清单令牌轮换与启动检查；f7 宿主 demo 用种子数据与 `launch.check`；f8 控制台用三面登录、菜单与按钮码。
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- 三面登录、刷新、会话上限、TOTP 登记 / 校验与按钮码在 G3 前可供 f8 联调。
+- 分发面 HMAC 签名中间件与清单令牌中间件成为 `/v1/dist` 与 `/oauth2/device:*` 的唯一鉴权入口。
+- 设备 → 设备会话 → `mp_user` 的身份链一次做成最终形态，f5 不再自建账号。
+- 撤销链 R2、R4、R5、R7、R8 的令牌动作可执行（R1、R3、R6 依赖 consent / 小程序挂起，属 MVP3 / MVP1）。
+- `dist.manifest.get`、`dist.manifest_token.rotate`、`dist.launch.check` 读路径完整可用，配合种子工具支撑 F 退出标准第 6 条。
+
+**Non-Goals:**
+
+- `tenant.host_apps.*`、`admin.host_apps.*` 等控制台 HTTP 接口与其 MFA step-up（MVP1）；F 内 Host App 与 Host Key 只通过 `HostAppService` 与种子工具创建。
+- MFA step-up（`mp:stepup:{sid}`）与第二审批：F 只交付登录路径的 MFA 与 enroll / verify / disable。
+- `auth.register`、`auth.verify_email`、`auth.password.reset` 的邮件发送（依赖 mp-notify，MVP2）；F 只交付接口骨架所需的口令修改与禁用联动。
+- 撤销链 webhook 发送（`authorization.revoked` 等，MVP3），F 只写 `revocation_job` 并执行令牌动作。
+- `dist.apps.list`、`dist.search`、`dist.events.batch`、`code2session`（MVP1 / MVP2），发布写入流程（MVP1）。
+
+## Decisions
+
+### D-1 控制台 refresh 改为不透明 `mpcr_`，access 仍为 JWT
+
+参考代码 `services/auth.rs:512` 用 JWT 作 refresh。改为 `mpcr_` + 32 字节随机串、库内存 SHA-256（沿用 `auth_refresh_sessions` 表），理由：即时吊销与泄露扫描（前缀可被 gitleaks 规则识别）。access token 保留 JWT 以免每请求查库，只额外查 `sid` 会话存在性，配 Redis `revoked:sid` 负缓存 60s。备选"全部不透明 token"会让控制台每请求多一次 PG 查询，放弃。
+
+### D-2 Audience 从路径前缀推导，三密钥分离
+
+`Audience::from_path_prefix` 在 Auth 中间件内决定校验密钥，token 的 `aud` 与期望不符一律 1102。备选"单密钥 + aud 声明"在密钥泄露时三面同时失守，放弃。
+
+### D-3 Casbin 域迁移为一次性数据迁移 `0001b_casbin_domain_uuid`
+
+`resolve_casbin_domain`（`middleware/casbin.rs:63`）改为直接返回 `tenant_id.to_string()`；旧行由迁移按 `tenants.domain → tenants.id` 改写；存在无法匹配的域值时迁移整体失败并列出这些行（不静默丢弃、不新建备份表），由运维修正后重跑。策略基线由 `docs/product/permissions.json` 生成（f1 生成器产物），`init_default_policies` 在新租户创建时写入。备选"运行期兼容两种域值"会让 Casbin matcher 带歧义，放弃。
+
+### D-4 签名中间件：先查元数据缓存，再解密 `sign_key`
+
+`mp:hostkey:{host_key}` 只缓存 `key_id/tenant_id/host_app_id/state/environment`（60s），`sign_key` 由 `sign_key_enc` 经 KMS 解密后只放进程内 moka 缓存（5 分钟，按 `key_id`）。吊销 / 轮换同步删 Redis 键并广播 `mp:hostkey:evict` 让各实例清进程内缓存。重放缓存 Redis 不可用时放行并计数（可用性优先，时间窗仍限重放范围）。规范串与常量时间比较搬自 `hostim-conformance/src/signature.rs`，只改规范串格式。
+
+### D-5 租户挂起时 `launch.check` 不在中间件拦截
+
+`services/mp-identity.md` §9 第 2 步让签名中间件在租户 suspended 时拒绝，但 catalog §6 与 SEQ-11 要求 `launch.check` 返回 200 `allowed=false, reason=suspended`。实现为：中间件把租户状态写入 `HostContext` 而不拒绝，由路由属性 `tenant_suspended_policy ∈ {Reject1301, PassThrough}` 决定；`launch.check` 标为 `PassThrough`，清单路径不经签名中间件（走令牌中间件并在服务内返回 3301）。
+
+### D-6 设备挑战与签名失败的错误码
+
+`mp-auth.md` §4 未指定挑战过期 / 重用 / 签名不符的错误码。选 `OAuthInvalidGrant`（3411）并以 `details.reason ∈ {challenge_invalid, signature_invalid}` 区分：端点位于 `/oauth2`，3411 已映射 OAuth `invalid_grant`，不新增错误码（错误码词典冻结）。设备不存在用 3400 `device_unknown`，与 `launch.check` 一致；宿主令牌无效用 3414。
+
+### D-7 设备证书：无状态签名证书 + 按当前状态在线校验
+
+DD 只给出约束（`security/threat-model.md` TP-1：授权中心签发、可吊销、同租户同宿主、租户可禁 `p2p`），没有表、没有 catalog 方法。为不改动冻结的 schema 与 262 个方法 ID：
+
+- 证书为 CBOR 编码结构 + Ed25519 签名（字段见 spec），签名密钥经新配置 `DEVICE_CERT_SIGNING_KEY_REF`（KMS，`kms=local` 仅 development）引用，`kid = base32(sha256(public_key))[..16]`。
+- 不建吊销表：`DeviceCertificateService::status(cert)` 按 `device_key_id` 实时检查 `device_key.state`、公钥哈希是否等于证书公钥、`device_key.user_id` 是否等于证书用户、`mp_user.state`、`host_app.state`、`tenants.state`（PG 只读副本 + 5s 进程缓存），任一变化即 `revoked`，满足 5 秒时限。
+- 签发入口不新增 HTTP 方法：f3 交付 `DeviceCertificateService::issue/verify/status` 与验证公钥集合，f5 在 `oauth.im.credentials` 响应与 P2P 信令中携带证书并调用 `status`。
+
+备选 A"新增 `mp_auth.device_cert` 表 + `oauth.device.cert` 方法"更直观，但需要走 ADR 修改 schema 与 catalog，已被 ADR-0003 否决：采用本节的无状态证书 + 在线校验，`DEVICE_CERT_SIGNING_KEY_REF` 已登记到 `ids-time-config.md`；将来需要审计时可追加表，不改校验语义。
+
+### D-8 清单与启动检查共用发布快照读取
+
+按 `mp-dist.md` §5 实现 `SnapshotReader`：moka 10s → Redis `mp:{tenant}:manifest:{miniapp_id}` 300s → PG 一次 JOIN（单飞）。F 内无发布写入流程，快照失效只由种子工具与测试夹具显式调用 `invalidate`；MVP1 的 `mp-release` 复用同一失效函数。`allowed_domains` 取 Host Key 环境对应的 `oauth_client`（production → `app_id`，sandbox → `app_id.sandbox`），无行时四个数组为空。
+
+### D-9 `packageUrl` 签名依赖 f4 的 `CdnSigner`
+
+`CdnSigner` trait 与 HMAC 实现由 f4 交付（f4 第 9–10 周先做）。f3 第 8–9 周先用 `StorageBackend::generate_presigned_download_url(…, 600)` 回落实现（`mp-dist.md` §6 的未配置 CDN 分支）跑通清单；`webBaseUrl` 前缀签名在 f4 的 `sign_prefix` 就绪后接入。
+
+### D-10 启动检查限流取契约值 30 rpm
+
+`api-conventions.md` §5（契约级）写"`launch.check` 每设备 30 rpm"，`services/mp-dist.md` §4.2 与 `nfr` §4 写 120 rpm。按文档权威顺序取契约值 30，配置键 `DIST_LAUNCH_CHECK_RPM_PER_DEVICE` 默认 30。
+
+### D-11 种子工具作为 `mp-server` 子命令
+
+proposal 指定 `mp-server seed sample-app`；`testing/strategy.md` §12 另有 `mp-seed --profile demo|load`（全量演示数据，MVP 阶段）。两者不冲突：本 change 只交付 `seed sample-app` 子命令（`cli/seed.rs`），复用将来 `mp-seed` 的同一组 upsert 函数。示例包取 `dimina/shared/jsapp/wx92269e3b2f304afc/wx92269e3b2f304afc.zip`（已编译产物），以其 appid 作为租户内 `app_alias`（满足 `^[a-z][a-z0-9_]{3,31}$`），使 `project.config.json.appid` 校验成立；包对象写入 `packages/{tenant}/{app}/{version}.zip` 并直接写 `version.state=validated`（跳过 `package_validator`，仅 development / staging）。
+
+### D-12 撤销完成通知
+
+f5 需要在设备 / 宿主会话 / 用户撤销后断开 IM 连接。`revocation_job` 表即事件源：同步原因在事务提交后、异步原因在 worker 置 `done` 后，`PUBLISH mp:revocation {job_id, reason}`（尽力而为）；订阅方据 `job_id` 回读 `scope`。Redis 不可用时订阅方以 `device_session.revoked_at` 兜底扫描（f5 设计已采用 30s 扫描）。不另建 outbox 表，避免改 schema。
+
+### D-13 测试目录与契约值的差异处理
+
+`testing/strategy.md` MF-09 写清单令牌无效返回 3400，但契约修订 R38 与 `error-codes.md` 已改为 3404 `ManifestTokenInvalid`；`mp-dist.md` §14 的 L2 描述同样残留 3400。实现与测试一律按 3404 断言（错误码词典为第 1 级契约），差异已在最终报告列出，待测试文档勘误。
+
+## Risks / Trade-offs
+
+- [Casbin 域迁移遗漏旧行导致权限丢失] → 无法映射即迁移失败（失败关闭）；CT-04 用旧格式 fixture 跑迁移后断言无非 UUID、非 `*` 域值。
+- [KMS 不可用导致签名中间件无法解密 `sign_key`] → 进程内 5 分钟缓存覆盖短暂故障；冷启动时 KMS 不可用 → 分发面 1003 并告警，不降级为跳过验签。
+- [Redis 不可用时重放检查跳过] → 窗口 ±300s 限制重放面；指标告警 `mp_host_sig_replay_check_skipped_total > 0` 持续 5 分钟。
+- [设备证书在线校验增加 IM 信令延迟] → 状态检查走只读副本 + 5s 进程缓存，单次 ≤ 5ms；吊销时延上限即 5s。
+- [`tenant_key` 首次生成并发] → `UPDATE tenants SET tenant_key_enc = $1 WHERE id = $2 AND tenant_key_enc IS NULL RETURNING`，失败方重读。
+- [撤销链大宿主批量吊销耗时] → R8 走 worker 每批 1000 族；同步原因只涉及单设备 / 单用户，规模有界。
+- [种子工具误在生产运行] → 子命令在加载数据库连接前检查 `RUN_MODE`，非 development / staging 立即退出；集成测试覆盖 production 拒绝且库内无新增行。
+
+## Migration Plan
+
+1. 依赖 f2 的 DDL 迁移已应用；本 change 只新增数据迁移 `0001b_casbin_domain_uuid`（expand-only，进入 `migrations.lock.json`）。
+2. 部署顺序：先发布含新 Auth 中间件的 `mp-server`，旧 JWT refresh 全部失效（F 阶段无生产用户，直接要求重登）。
+3. 回滚：`0001b` 的 down 迁移按 `tenants.id → tenants.domain` 反向改写；服务回滚到 f2 版本即可，分发面在 F 无外部宿主。
+4. 新增配置：`JWT_SECRET_DEV/TENANT/OPS`、`HOST_SIGN_WINDOW_SECS`、`HOST_SIG_REPLAY_TTL_SECS`、`KMS_HOST_KEY_WRAP_REF`、`DEVICE_CERT_SIGNING_KEY_REF`、`MANIFEST_TOKEN_TTL_DAYS`、`MANIFEST_TOKEN_OVERLAP_DAYS`、`DIST_MANIFEST_RPM_PER_{TOKEN,IP,HOST}`、`DIST_LAUNCH_CHECK_RPM_PER_DEVICE`、`LAUNCH_TICKET_TTL_HOURS`，写入 `config/default.toml` 与部署文档样例。
+
+## Open Questions
+
+- 设备证书的 CBOR 字段编号与 SDK 侧解析库选择（`ciborium` / Kotlin `cbor`）可在 f5 / f6 联调时确定，不影响服务端校验语义。
+- `oauth.device.challenge` 的 Redis 键 `mp:devch:{challenge}` 在 Redis 不可用时是否回落 PG 临时表：F 内按"Redis 必选"返回 1003，MVP4 加固阶段再评估。

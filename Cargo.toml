@@ -1,0 +1,17 @@
+# mp-platform Rust workspace.
+# Data access: diesel only (sqlx / sea-orm banned in deny.toml). Storage authority: PostgreSQL.
+[workspace]
+resolver = "2"
+members = [
+    "crates/mp-contract",
+]
+
+[workspace.package]
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+rust-version = "1.96"
+
+[workspace.dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"

@@ -1,0 +1,28 @@
+{
+  "exempt": [
+    "mp_platform.platform_settings",
+    "mp_saas.tenant_plan",
+    "mp_saas.tenant_application",
+    "mp_auth.scope_catalog",
+    "mp_auth.signing_key",
+    "mp_analytics.backend_state",
+    "casbin_rule",
+    "routers",
+    "mp_platform.worker_lease",
+    "mp_miniapp.scan_rule",
+    "mp_auth.mfa_challenge",
+    "mp_auth.sign_in_throttle",
+    "mp_notify.mail_queue"
+  ],
+  "note": "exempt：全局表，无租户策略；parent_policy：经父表 EXISTS 或可空租户的组合策略；其余所有表必须有 p_tenant_isolation",
+  "parent_policy": {
+    "mp_auth.unionid_mapping": "mp_auth.mp_user(user_id)",
+    "mp_identity.host_app_admin": "mp_identity.host_app(host_app_id)",
+    "mp_identity.push_credential": "mp_identity.host_app(host_app_id)",
+    "mp_review.review_template": "tenant_id 可空：tenant_id IS NULL（平台模板，全员可读）OR tenant_id = current_setting",
+    "mp_notify.mail_template": "tenant_id = 0000…（平台模板，全员可读）OR tenant_id = current_setting",
+    "tenants": "自身策略 id = current_setting('ab.tenant_id')::uuid；system tenant 全读（ADR-0002）",
+    "mp_identity.host_app_key": "mp_identity.host_app(host_app_id)",
+    "mp_developer.member_invite": "mp_developer.developer_org(org_id)"
+  }
+}

@@ -1,0 +1,191 @@
+# mp-identity 身份、租户上下文与权限
+
+> 权威级别：服务端模块设计（第 4 级）。表结构以 `db/schema.md` §1、§4 为准；接口以 `api/catalog.md` §2、§4、§5 为准；错误码以 `error-codes.md` 为准。来源：[搬: `crates/backend/src/services/{auth,user,tenant,menu,casbin_adapter}.rs`、`middleware/{auth,tenant,casbin}.rs`]、[搬: `crates/platform/hostim-conformance/src/signature.rs`]。架构依据 §E、§F、§Y。
+
+## 1. 职责
+
+- 控制台账号（`users`，三类 `account_kind`）的注册、登录、刷新、登出、MFA、口令。
+- 三个 audience 的 JWT 签发与校验；刷新会话持久化。
+- `TenantContext` 注入、system tenant 处理、`X-Tenant-Id` 切换。
+- Casbin（domain = tenant）策略、角色、菜单同步。
+- 宿主 App（`host_app`）与 Host Key 管理、分发面 HMAC 签名校验。
+- 不负责终端用户（`mp_auth.mp_user`，见 `mp-auth.md`）。
+
+## 2. 模块树
+
+```text
+mp-identity/src/
+  service/auth.rs          [搬: services/auth.rs] AuthService（§3）
+  service/user.rs          [搬: services/user.rs] UserService
+  service/tenant.rs        [搬: services/tenant.rs] TenantService + system tenant 常量
+  service/menu.rs          [搬: services/menu.rs] MenuService::build_tree / filter_by_permission
+  service/casbin.rs        [搬: services/casbin.rs, casbin_adapter.rs] CasbinService、DatabaseAdapter
+  service/mfa.rs           [新] TOTP enroll / verify / disable
+  service/host_app.rs      [新] HostAppService（§7）
+  signature.rs             [搬: hostim-conformance/src/signature.rs] 改为 mp 规范串（§8）
+  repository/{user,tenant,menu,casbin,refresh_session,host_app,mfa}.rs  trait + diesel_impl
+  api/{auth,user,menu,casbin,host_app}.rs
+```
+
+## 3. `AuthService` 与按 audience 的 JWT
+
+[参: `services/auth.rs:35-45` `Claims`、`:223` `login`、`:400` `validate_token`、`:512` `refresh_token`、`:586` `revoke_refresh_token`]。去掉 IM 专属字段（`app_id`、`device_id`、`protocol_session_id`），新增 audience 与账号类型。
+
+```rust
+#[derive(Serialize, Deserialize)]
+pub struct Claims {
+    pub iss: String,            // "mp-platform"
+    pub jti: Uuid,
+    pub sub: String,            // users.public_id 的 mp_usr_ ref
+    pub uid: i64,               // users.id（内部）
+    pub tenant_id: Uuid,
+    pub aud: Audience,          // mp-dev | mp-tenant | mp-ops
+    pub kind: AccountKind,      // developer | tenant_staff | operator
+    pub sid: Uuid,              // auth_refresh_sessions.id
+    pub mfa: bool,              // 本会话已通过 TOTP
+    pub exp: i64, pub iat: i64, pub token_type: TokenType /* access | refresh */,
+}
+pub enum Audience { Dev, Tenant, Ops }
+impl Audience {
+    pub fn from_path_prefix(path: &str) -> Option<Self>;            // /api/v1/dev → Dev …
+    pub fn secret(&self, cfg: &JwtConfig) -> &Secret<String>;       // JWT_SECRET_DEV / _TENANT / _OPS
+    pub fn access_ttl(&self) -> Duration { Dev|Tenant => 1h, Ops => 30min }
+    pub fn refresh_ttl(&self) -> Duration { Dev => 7d(无空闲限制), Tenant => 绝对 12h(空闲 2h), Ops => 绝对 8h(空闲 30min) }   // 与 security/authn-authz.md §7 一致
+    pub fn max_sessions(&self) -> usize { Dev => 10, Tenant => 5, Ops => 2 }
+    pub fn mfa_required(&self, user: &UserRoles) -> bool;          // Ops 全部；Tenant 的 tenant_owner/tenant_admin；Dev：是任一 active 组织的 owner；tenant_settings.auth_policy.force_mfa_roles 可追加
+}
+```
+
+登录算法 `login(aud, username, password, captcha?, totp?)`：
+
+1. `sign_in_throttle` 检查（`subject = aud:username`）：`failures ≥ 5` 要求 `captcha`；`locked_until > now` → `AuthFailed`（不区分，防枚举）[搬: `api/auth.rs` 限流器语义]。
+2. `UserRepository::find_by_username(tenant?, username)` [搬: `repository/traits.rs:81`]；Dev 面按 email 全局查（`find_by_username_global`）；Tenant 面按自定义域名解析出的 tenant 查；Ops 面只接受 `account_kind=operator` 且 `tenant_id = system`。
+3. argon2id 校验 [搬: `hash_password`:765]；失败 → `failures += 1`。
+4. `kind` 与 `aud` 必须匹配（developer↔Dev、tenant_staff↔Tenant、operator↔Ops），否则 `AuthFailed`。
+5. 用户 `status != active` → `UserDisabled`；租户 `state` ≠ active → `TenantInactive` / `TenantSuspended`（Dev 面允许 `pending` 租户登录仅为了接受邀请）。
+6. `mfa_required && users.mfa_enabled`：无 `totp` → 创建 `mfa_challenge(subject_kind='console', subject_id=uid, method='totp', expires 5min)`，返回 `MfaRequired` 带 `details.challenge_id`；有 `totp` → §4 校验。`mfa_required && !mfa_enabled` → 签发 token 但 `mfa=false`，前端强制进入 enroll；Casbin 中间件对 `mfa=false` 的会话只放行 `auth.mfa.*`、`auth.user_info`、`auth.logout`。
+7. 并发会话：该用户在本 aud 的有效会话数 ≥ `max_sessions` → 吊销最早创建的会话（最旧下线，`nfr` §4）。`auth_refresh_sessions.upsert(token_hash, user_id, aud, expires_at, ua, ip)` [搬: `AuthRefreshSessionRepository:464`]；签发 access（JWT）+ refresh（不透明 `mpcr_` + base64url(32B)，库内只存 sha256，`ids-time-config.md` §1；原 backend 的 JWT refresh [搬: `services/auth.rs:512`] 改为不透明串以便即时吊销与泄露扫描）；审计 `auth.login`；分析 outbox `ConsoleLogin`。
+
+校验 `validate_token(token, expected_aud)`：解析 header 后用 `aud` 对应密钥验签；`aud ≠ expected` → `TokenInvalid`（三面凭据互不通用）；`exp` → `TokenExpired`；access token 另查 `auth_refresh_sessions.validate_active(sid)`（吊销即时生效，Redis 缓存 60s 的 `revoked:sid` 负缓存）。
+
+刷新 `refresh(refresh_token)`：单飞；旧 refresh `touch` 后作废，签发新 refresh（同 `sid`）；超过空闲阈值或绝对期限 → `TokenExpired` 要求重登；已作废的 refresh 再次出现 → 吊销该会话（`TokenInvalid`）。
+
+口令：`auth.password.change{old, new}` 校验旧口令后吊销该用户其他全部会话；`auth.password.reset` 两步：请求发邮件 token（Redis `mp:pwreset:{sha256}` 30 分钟，一次性），提交 token + 新口令后吊销全部会话。`auth.verify_email`：token 见 §10。`auth.menu` 见 §6。
+
+## 4. MFA / TOTP
+
+[参: `0019_mfa_challenge` 设计稿；`db/schema.md` `mp_auth.mfa_challenge`]。
+
+- enroll：生成 20 字节 secret（base32），`otpauth://totp/mp-platform:{username}?issuer=mp-platform&secret=…`，暂存 Redis `mp:mfa:enroll:{uid}` 10 分钟；返回 URI 与 10 个一次性恢复码（argon2 哈希存 `users.mfa_recovery_hashes text[]`，schema §1）。enroll 确认成功后 secret 以 KMS 信封加密持久化到 `users.mfa_secret_enc`，`mfa_enabled = true`。
+- verify（enroll 确认或登录）：RFC 6238，30s 步长，允许 ±1 步；`mfa_challenge.attempts ≥ 5` → 作废；成功 `verified_at=now`，登录路径随后签发 `mfa=true` 的 token。
+- step-up（`security/authn-authz.md` §7 敏感动作）：每次 TOTP 校验成功写 Redis `mp:stepup:{sid}`（TTL 300s）；敏感动作的 handler 检查该键，不存在 → 创建 `mfa_challenge` 并返回 `MfaRequired`（1104，`details.challenge_id`），前端用 `auth.mfa.verify{challenge_id, totp}` 完成后重放原请求。Redis 不可用时敏感动作一律要求 step-up（失败关闭）。
+- disable：需当前口令 + TOTP；Owner / Operator 不允许自行关闭（返回 `PermissionDenied`）。
+
+## 5. Casbin 模型与策略命名
+
+模型 [搬: `crates/backend/casbin/model.conf`]，文本见 `security/authn-authz.md` §3（权威）：`r = sub, dom, obj, act`；只有一个 `g = _, _, _`，用户→角色与角色→角色继承都用 `g` 表达；`"*"` 域为平台角色。
+
+本平台约定（[新]，策略由 `docs/product/permissions.json` 生成，`scripts/dd/product-check.mjs` 校验覆盖率 [搬]）：
+
+| 项 | 规则 |
+|---|---|
+| `dom` | 租户 uuid 字符串（不再用 `tenant.domain` 文本，`resolve_casbin_domain` [搬: `middleware/casbin.rs:63`] 改为直接返回 `tenant_id.to_string()`）；system tenant 的运营角色用 `"*"` |
+| `sub` | 用户：`u:{users.id}`；角色：snake_case 角色 id |
+| 角色 id | 架构 §E 的 16 个：`developer_account`、`developer_owner`、`developer_admin`、`developer_editor`、`developer_viewer`、`tenant_owner`、`tenant_admin`、`tenant_reviewer`、`tenant_host_admin`、`tenant_auditor`、`platform_admin`、`platform_reviewer`、`platform_finance`、`platform_security`、`platform_auditor`、`platform_ops` |
+| `obj` | 方法 ID（`api/catalog.md` 权限码，如 `dev.releases.create`），不是 URL；`CasbinGuard` 从路由的 `resource` 属性读取方法 ID [参: `middleware/casbin.rs:182 with_action`] |
+| `act` | 固定 `call`（方法 ID 已含动作） |
+| 继承 | `g, tenant_owner, tenant_admin, {dom}`、`g, platform_admin, <其他 platform_* 角色>, *`（角色→角色行，种子生成） |
+| 开发者角色 | 每个开发者账号在其租户域只有 `g, u:{id}, developer_account, {dom}`；`developer_account` 的 `p` 行覆盖全部 `dev.*` 方法。**组织内角色**（owner/admin/editor/viewer）不进 Casbin，由 `developer_member.role` 经 `require_org_role` 判定（`mp-developer.md` §4，最小角色表即 `security/authn-authz.md` §4 的 `developer_*` 行）。因此开发者面 `auth.user_info.buttons[]` = 全部 `dev.*`，按组织的按钮显隐由前端用 `orgs[].my_role` 与生成的 `role → 方法` 映射计算 |
+| 宿主级角色 | `tenant_host_admin` 的 App 范围由 `host_app_admin(host_app_id, user_id)` 表限定（`0003` 迁移补充），服务层校验 |
+
+判定顺序（架构 §Y）：面匹配 → 租户状态 → 套餐配额（`mp-saas.md` QuotaGuard）→ Casbin → 资源归属 → 附加条件（非本人审核、第二审批人）。
+
+策略缓存：每实例内存 enforcer；`admin.policies/roles.*`、成员变更写库后 `PUBLISH mp:casbin:reload`，各实例收到后重载；Redis 不可用时每 30s 以 `SELECT count(*), max(id) FROM casbin_rule` 指纹比对，变化即重载。
+
+`init_default_policies(domain)` [搬: `CasbinService`]：对每个新租户写入 `permissions.json` 中租户面角色 → 方法 ID 的 `p` 行；平台面角色只在 `"*"` 域写一次。
+
+## 6. 菜单同步
+
+[搬: `services/menu.rs`、`api/menu`、`admin.menus.sync_policies`]。`routers`（menus）表按 `tenant_id` 保存三套菜单树（`surface ∈ {dev, tenant, admin}` 各一棵，schema §1）；`get_user_menu_tree(user, aud)`：取该 surface 全部菜单 → `filter_by_permission` 用 enforcer 对每个菜单的 `permission_code`（= 方法 ID）判定 → `build_tree`。`sync_policies` 把菜单上的按钮码补齐为 `p` 行（幂等）。
+
+`auth.user_info` 返回 `buttons[]` = 对该用户 `enforcer.get_implicit_permissions_for_user(sub, dom)` 中的方法 ID 全集。
+
+## 7. `TenantContext`、`TenantTx` 使用规则与 system tenant
+
+[搬: `middleware/tenant.rs`]。`TenantContext{tenant_id, tenant_domain, tenant_status, is_system_admin}` 保留；`SYSTEM_ADMIN_TENANT_ID = 0000…` [搬]。
+
+- 中间件行为：无 `AuthenticatedUser` → 跳过（公开接口）[搬]；`user.tenant_id == system` → `is_system_admin=true`；**admin 面**且带 `X-Tenant-Id` → 校验目标租户存在，`TenantContext.tenant_id = 目标`，`acting_as = Some(target)`；非 system tenant 用户带此头 → 忽略（api-conventions §6）。
+- 租户状态：`suspended` → `TenantSuspended`；`pending` → `TenantInactive`（Dev 面登录与邀请接受除外）；`tombstoned` → `TenantNotFound`。
+- 使用规则：handler 用 `TenantTx::run(conn, ctx.tenant_id, …)`；`is_system_admin && acting_as.is_none()` 的跨租户列表用 `TenantTx::run_system(OpsReadonly)`；写操作在 system 上下文下只允许 `db/schema.md` §12 白名单。
+- Dist 面：`HostSignature` 中间件校验后注入 `TenantContext{tenant_id = host_app.tenant_id, is_system_admin=false}` 和 `HostContext{host_app_id, host_key_id, environment}`。
+
+## 8. 宿主 App 与 Host Key
+
+`HostAppService`（[新]，表 `mp_identity.host_app`、`host_app_key`）：
+
+```rust
+pub struct HostAppService { repo: Arc<dyn HostAppRepository>, quota: Arc<dyn QuotaGuard>, audit: Arc<AuditLogManager> }
+impl HostAppService {
+    pub async fn create(&self, ctx: &TenantContext, actor: i64, req: CreateHostApp) -> Result<HostApp, ErrorCode>;       // 配额 max_host_apps
+    pub async fn create_key(&self, ctx, actor, host_app_id, env: Environment) -> Result<(HostKey, Secret<String>), ErrorCode>;
+    pub async fn rotate_key(&self, ctx, actor, key_id) -> Result<(HostKey, Secret<String>), ErrorCode>;  // 旧 key → rotating，expires_at = now+7d
+    pub async fn revoke_key(&self, ctx, actor, key_id) -> Result<(), ErrorCode>;
+    pub async fn suspend(&self, ctx, actor, host_app_id, reason) -> Result<(), ErrorCode>;              // 分发面返回 HostAppSuspended；吊销该宿主全部 manifest_token、device_session 与 refresh family（mp-auth 撤销链 R8）
+    pub async fn unsuspend(&self, ctx, actor, host_app_id) -> Result<(), ErrorCode>;                   // 不恢复已吊销 token，SDK 重新建立设备会话
+}
+```
+
+密钥生成：`host_key = "hk_" + base32(15 随机字节)`（`hk_` + 24 字符）；`secret = base64url(32 随机字节)`，返回明文一次；存 `secret_hash = argon2id(secret)`。**签名密钥派生**：`sign_key = HKDF-SHA256(ikm = secret, salt = host_key, info = "mp-host-sign-v1")`，服务端存 `sign_key_enc`（KMS 信封加密，schema §4）。`secret_hash` 只用于运营人工校验与轮换确认（schema §4 注释），**所有**分发面服务端到服务端接口（含 `host_sessions:issue`）一律用 §9 的 HMAC 头签名。宿主与 SDK 只持有 `host_key` 与 `secret`，本地同样派生 `sign_key`。
+
+数量限制：每 (host_app, environment) 至多 1 把 `active` + 1 把 `rotating`。`create_key` 在已有 `active` 时返回 `TenantQuotaExceeded`（1304，`details.quota.name='host_keys'`，应改用 rotate）；`rotate_key` 时若已有 `rotating` 键，该旧 `rotating` 键立即 `revoked`。`tenant.host_apps.keys.revoke` 立即 `revoked` 并删缓存。宿主级管理员范围表 `host_app_admin` 见 schema §4。
+
+`host_key_expirer` worker：`rotating AND expires_at < now` → `revoked`；审计。
+
+## 9. HMAC 签名校验算法（分发面）
+
+[参: `hostim-conformance/src/signature.rs` `sign`/`verify`/`constant_time_eq`]，规范串改为本平台定义：
+
+```text
+canonical = METHOD ‖ "\n" ‖ path ‖ "\n" ‖ canonical_query ‖ "\n" ‖ ts ‖ "\n" ‖ hex(sha256(body))
+canonical_query = 按 key 字节序排序的 "k=v" 以 "&" 连接，v 为 RFC 3986 编码，排除 sign 参数；GET 的 body 为空串
+sign = hex(HMAC-SHA256(sign_key, canonical))
+```
+
+参数位置：终端 GET（清单、列表、搜索）用 query `host`、`ts`、`sign`（dimina 不能自定义 header）；服务端到服务端 POST 用头 `X-Host-Key`、`X-Host-Ts`、`X-Host-Sign`（api-conventions §6）。两种位置同一算法。
+
+校验步骤（`HostSignatureMiddleware`）：
+
+1. 取 `host`/`X-Host-Key`；缺失 → `HostKeyInvalid`（3400）。
+2. `host_app_key` 查找（Redis 缓存 `mp:hostkey:{host_key}` 60s，只含 `key_id`、`tenant_id`、`host_app_id`、`state`、`environment`，**不含密钥**；吊销 / 轮换时主动删缓存；`sign_key` 由 `sign_key_enc` 经 KMS 解密后只放进程内缓存 5 分钟，按 `key_id` 索引，schema §4）：不存在或 `revoked` → `HostKeyInvalid`；`host_app.state=suspended` → `HostAppSuspended`（3403）；租户 `suspended` 时中间件只把状态写入 `HostContext`、不拒绝，由路由策略决定（ADR-0003）：`dist.launch.check` 返回 200 `allowed=false, reason=suspended`；清单返回 3301；其余路径 1301。
+3. 本中间件只用于 POST 接口与 `dist.apps.list` / `dist.search`；清单 GET 用 `mp-dist.md` §4.1 的清单令牌，可选 `ts&sign` 不强制校验。`ts` 必须是整数秒；`|now − ts| > HOST_SIGN_WINDOW_SECS(300)` → `SignatureInvalid`（3401，`details.reason=stale`）。
+4. 读 body（≤ 1 MiB，事件批次上限）计算 sha256；拼 canonical；HMAC 常量时间比较 [搬: `constant_time_eq`]；不符 → `SignatureInvalid`。
+5. 重放缓存：`SET mp:hostsig:{sign} 1 NX EX 600`；已存在 → `SignatureInvalid`（`details.reason=replay`）。Redis 不可用时**跳过重放检查并计数** `mp_host_sig_replay_check_skipped_total`（可用性优先，时间窗仍限制重放范围）。
+6. 注入 `HostContext`，更新 `last_used_at`（异步、每 key 每分钟最多一次）。
+
+## 10. 控制台账号生命周期
+
+- Dev 注册 `auth.register`：邮箱验证 token（Redis 24h）；`account_kind=developer`，`tenant_id` 由 `tenant_invite` 或注册页选择的租户决定（开发者属于一个租户，架构 §F）。
+- 租户成员 `tenant.members.add`：创建 `tenant_staff` 账号 + 邀请邮件；角色写 `g`。
+- 运营账号 `admin.users.*` [搬: `admin_impl/users.rs`]：`operator`，`tenant_id = system`。
+- 用户禁用 → `revoke_for_user(uid)` 吊销全部刷新会话 [搬: `:478`] + 删除 `g` 行不动（恢复时保留角色）。
+
+## 11. 事件与审计
+
+审计动作：`auth.login`、`auth.logout`、`auth.mfa.enroll|disable`、`user.create|disable`、`role.grant|revoke`、`host_app.create|suspend|unsuspend`、`host_key.create|rotate|revoke`、`push_credential.put|delete`。
+
+推送凭据（由 `mp-im` 实现，ADR-0001；本节仅描述存储与加密约定）`tenant.host_apps.push_credentials.put/delete`（TenantHostAdmin+，feature `im`）：凭据 KMS 信封加密写 `mp_identity.push_credential.credential_enc`，`revision += 1`；明文永不返回。分析 outbox：`ConsoleLogin{tenant_id, aud, uid}`。通知：`host_key.rotated`（邮件给 TenantHostAdmin）、`host_key.expiring`（到期前 1 天）。
+
+## 12. 配置
+
+`JWT_SECRET_DEV/TENANT/OPS`（必填，≥ 32 字节）、`JWT_ACCESS_TTL_*`、`HOST_SIGN_WINDOW_SECS`（300）、`HOST_SIG_REPLAY_TTL_SECS`（600）、`MFA_ISSUER`（`mp-platform`）、`LOGIN_LOCK_MINUTES`（15）、`KMS_HOST_KEY_WRAP_REF`。
+
+## 13. 测试点
+
+| 层 | 用例 |
+|---|---|
+| L0 | 签名：固定向量（method/path/query/ts/body）与 `openssl dgst` 对照；query 排序与编码；`sign` 参数排除；±300s 边界恰好接受；篡改 body 拒绝 |
+| L0 | `Audience` 交叉：用 `mp-dev` token 访问 `/api/v1/tenant` → `TokenInvalid`；TOTP ±1 步窗口；恢复码一次性 |
+| L1 | `auth_refresh_sessions` 吊销后 access token 60s 内失效；`host_app_key` rotating 期间两 key 均可签名，到期后旧 key 拒绝 |
+| L1 | Casbin：`permissions.json` 全部方法 ID 在至少一个角色策略中；`tenant_reviewer` 不能调用 `tenant.settings.update` |
+| L2 | 登录限流：5 次失败要求验证码，10 次锁 15 分钟；admin 面 `X-Tenant-Id` 切换后 RLS 看到目标租户数据 |
+| L2 | 重放：同一 `sign` 第二次请求 401 reason=replay；Redis 断开时第二次放行且指标递增 |

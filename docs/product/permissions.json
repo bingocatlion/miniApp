@@ -1,0 +1,2090 @@
+{
+  "$schema": "mp-platform/product/permissions@1",
+  "catalogVersion": "6bc8c742",
+  "roleSets": {
+    "DevMember": [
+      "DeveloperOwner",
+      "DeveloperAdmin",
+      "DeveloperEditor",
+      "DeveloperViewer"
+    ],
+    "DevEditorPlus": [
+      "DeveloperOwner",
+      "DeveloperAdmin",
+      "DeveloperEditor"
+    ],
+    "DevAdminPlus": [
+      "DeveloperOwner",
+      "DeveloperAdmin"
+    ],
+    "TenantAll": [
+      "TenantOwner",
+      "TenantAdmin",
+      "TenantReviewer",
+      "TenantHostAdmin",
+      "TenantAuditor"
+    ],
+    "TenantAdminPlus": [
+      "TenantOwner",
+      "TenantAdmin"
+    ],
+    "TenantReviewers": [
+      "TenantOwner",
+      "TenantAdmin",
+      "TenantReviewer"
+    ],
+    "TenantHostPlus": [
+      "TenantOwner",
+      "TenantAdmin",
+      "TenantHostAdmin"
+    ]
+  },
+  "methods": {
+    "admin.analytics.backend.backfill": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformOps"
+      ],
+      "generated": true
+    },
+    "admin.analytics.backend.get": {
+      "kind": "query",
+      "roles": [
+        "PlatformOps"
+      ],
+      "generated": true
+    },
+    "admin.analytics.backend.switch": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformOps"
+      ],
+      "generated": true
+    },
+    "admin.analytics.query": {
+      "kind": "query",
+      "roles": [
+        "PlatformAdmin",
+        "PlatformAuditor"
+      ],
+      "generated": true
+    },
+    "admin.approvals.approve": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin",
+        "PlatformSecurity"
+      ],
+      "generated": true
+    },
+    "admin.approvals.list": {
+      "kind": "query",
+      "roles": [
+        "PlatformAdmin",
+        "PlatformSecurity",
+        "PlatformAuditor"
+      ],
+      "generated": true
+    },
+    "admin.approvals.reject": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin",
+        "PlatformSecurity"
+      ],
+      "generated": true
+    },
+    "admin.apps.force_offline": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin",
+        "PlatformSecurity"
+      ],
+      "secondApprover": [
+        "PlatformAdmin",
+        "PlatformSecurity"
+      ],
+      "generated": true
+    },
+    "admin.apps.get": {
+      "kind": "query",
+      "roles": [
+        "PlatformAdmin",
+        "PlatformReviewer",
+        "PlatformSecurity"
+      ],
+      "generated": true
+    },
+    "admin.apps.list": {
+      "kind": "query",
+      "roles": [
+        "PlatformAdmin",
+        "PlatformReviewer",
+        "PlatformSecurity"
+      ],
+      "generated": true
+    },
+    "admin.apps.restore": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin",
+        "PlatformSecurity"
+      ],
+      "generated": true
+    },
+    "admin.apps.suspend": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin",
+        "PlatformSecurity"
+      ],
+      "generated": true
+    },
+    "admin.audit.export": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAuditor",
+        "PlatformSecurity",
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.audit.list": {
+      "kind": "query",
+      "roles": [
+        "PlatformAuditor",
+        "PlatformSecurity",
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.developer_orgs.list": {
+      "kind": "query",
+      "roles": [
+        "PlatformAdmin",
+        "PlatformSecurity"
+      ],
+      "generated": true
+    },
+    "admin.developer_orgs.suspend": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin",
+        "PlatformSecurity"
+      ],
+      "generated": true
+    },
+    "admin.developer_orgs.unsuspend": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin",
+        "PlatformSecurity"
+      ],
+      "generated": true
+    },
+    "admin.domains.activate": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformOps"
+      ],
+      "generated": true
+    },
+    "admin.domains.list": {
+      "kind": "query",
+      "roles": [
+        "PlatformOps"
+      ],
+      "generated": true
+    },
+    "admin.host_apps.keys.revoke": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformSecurity"
+      ],
+      "generated": true
+    },
+    "admin.i18n.messages.delete": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.i18n.messages.list": {
+      "kind": "query",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.i18n.messages.put": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.inbox.list": {
+      "kind": "query",
+      "roles": [
+        "PlatformAdmin",
+        "PlatformReviewer",
+        "PlatformFinance",
+        "PlatformSecurity",
+        "PlatformOps",
+        "PlatformAuditor"
+      ],
+      "generated": true
+    },
+    "admin.inbox.mark_read": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin",
+        "PlatformReviewer",
+        "PlatformFinance",
+        "PlatformSecurity",
+        "PlatformOps",
+        "PlatformAuditor"
+      ],
+      "generated": true
+    },
+    "admin.menus.create": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.menus.delete": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.menus.list": {
+      "kind": "query",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.menus.sync_policies": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.menus.update": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.notifications.templates.delete": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.notifications.templates.get": {
+      "kind": "query",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.notifications.templates.list": {
+      "kind": "query",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.notifications.templates.put": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.plans.create": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin",
+        "PlatformFinance"
+      ],
+      "generated": true
+    },
+    "admin.plans.delete": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin",
+        "PlatformFinance"
+      ],
+      "generated": true
+    },
+    "admin.plans.get": {
+      "kind": "query",
+      "roles": [
+        "PlatformAdmin",
+        "PlatformFinance"
+      ],
+      "generated": true
+    },
+    "admin.plans.list": {
+      "kind": "query",
+      "roles": [
+        "PlatformAdmin",
+        "PlatformFinance"
+      ],
+      "generated": true
+    },
+    "admin.plans.update": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin",
+        "PlatformFinance"
+      ],
+      "generated": true
+    },
+    "admin.policies.create": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.policies.delete": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.policies.list": {
+      "kind": "query",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.realtime.credentials.issue": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformReviewer",
+        "PlatformAdmin"
+      ],
+      "secondApprover": [
+        "PlatformAdmin",
+        "PlatformSecurity"
+      ],
+      "generated": true
+    },
+    "admin.reviews.claim": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformReviewer",
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.reviews.decide": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformReviewer",
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.reviews.list": {
+      "kind": "query",
+      "roles": [
+        "PlatformReviewer",
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.reviews.release": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformReviewer",
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.roles.assign": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.roles.create": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.roles.delete": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.roles.list": {
+      "kind": "query",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.roles.unassign": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.roles.update": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.scopes.create": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.scopes.deprecate": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.scopes.list": {
+      "kind": "query",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.scopes.update": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.search.indexes.health": {
+      "kind": "query",
+      "roles": [
+        "PlatformOps"
+      ],
+      "generated": true
+    },
+    "admin.search.indexes.list": {
+      "kind": "query",
+      "roles": [
+        "PlatformOps"
+      ],
+      "generated": true
+    },
+    "admin.search.indexes.rebuild": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformOps"
+      ],
+      "generated": true
+    },
+    "admin.signing_keys.list": {
+      "kind": "query",
+      "roles": [
+        "PlatformOps"
+      ],
+      "generated": true
+    },
+    "admin.signing_keys.rotate": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformOps"
+      ],
+      "generated": true
+    },
+    "admin.system.health": {
+      "kind": "query",
+      "roles": [
+        "PlatformOps"
+      ],
+      "generated": true
+    },
+    "admin.system.metrics": {
+      "kind": "query",
+      "roles": [
+        "PlatformOps"
+      ],
+      "generated": true
+    },
+    "admin.system.settings": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformOps"
+      ],
+      "generated": true
+    },
+    "admin.tenant_applications.decide": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.tenant_applications.list": {
+      "kind": "query",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.tenants.create": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.tenants.get": {
+      "kind": "query",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.tenants.list": {
+      "kind": "query",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.tenants.plan.set": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin",
+        "PlatformFinance"
+      ],
+      "generated": true
+    },
+    "admin.tenants.suspend": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin",
+        "PlatformSecurity"
+      ],
+      "secondApprover": [
+        "PlatformAdmin",
+        "PlatformSecurity"
+      ],
+      "generated": true
+    },
+    "admin.tenants.tombstone": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "secondApprover": [
+        "PlatformAdmin",
+        "PlatformSecurity"
+      ],
+      "generated": true
+    },
+    "admin.tenants.unsuspend": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin",
+        "PlatformSecurity"
+      ],
+      "secondApprover": [
+        "PlatformAdmin",
+        "PlatformSecurity"
+      ],
+      "generated": true
+    },
+    "admin.tenants.update": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.users.create": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.users.disable": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.users.enable": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.users.get": {
+      "kind": "query",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.users.list": {
+      "kind": "query",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.users.reset_password": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "admin.users.update": {
+      "kind": "mutation",
+      "roles": [
+        "PlatformAdmin"
+      ],
+      "generated": true
+    },
+    "auth.login": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "middleware",
+      "generated": true
+    },
+    "auth.logout": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "middleware",
+      "generated": true
+    },
+    "auth.menu": {
+      "kind": "query",
+      "roles": [],
+      "casbin": false,
+      "auth": "middleware",
+      "generated": true
+    },
+    "auth.mfa.disable": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "middleware",
+      "generated": true
+    },
+    "auth.mfa.enroll": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "middleware",
+      "generated": true
+    },
+    "auth.mfa.verify": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "middleware",
+      "generated": true
+    },
+    "auth.password.change": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "middleware",
+      "generated": true
+    },
+    "auth.password.reset": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "middleware",
+      "generated": true
+    },
+    "auth.refresh": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "middleware",
+      "generated": true
+    },
+    "auth.register": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "middleware",
+      "generated": true
+    },
+    "auth.user_info": {
+      "kind": "query",
+      "roles": [],
+      "casbin": false,
+      "auth": "middleware",
+      "generated": true
+    },
+    "auth.verify_email": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "middleware",
+      "generated": true
+    },
+    "dev.analytics.query": {
+      "kind": "query",
+      "roles": [
+        "@DevMember"
+      ],
+      "conditions": [
+        "窗口 ≤ 套餐 analytics_retention_days"
+      ]
+    },
+    "dev.apps.capabilities.request": {
+      "kind": "mutation",
+      "roles": [
+        "@DevEditorPlus"
+      ],
+      "idempotent": true
+    },
+    "dev.apps.create": {
+      "kind": "mutation",
+      "roles": [
+        "@DevEditorPlus"
+      ],
+      "conditions": [
+        "组织 active",
+        "max_miniapps"
+      ],
+      "idempotent": true
+    },
+    "dev.apps.delete": {
+      "kind": "mutation",
+      "roles": [
+        "DeveloperOwner"
+      ],
+      "conditions": [
+        "SM§3 active/suspended→tombstoned 守卫"
+      ],
+      "idempotent": true
+    },
+    "dev.apps.delist": {
+      "kind": "mutation",
+      "roles": [
+        "@DevAdminPlus"
+      ],
+      "conditions": [
+        "listing=listed"
+      ],
+      "idempotent": true
+    },
+    "dev.apps.get": {
+      "kind": "query",
+      "roles": [
+        "@DevMember"
+      ]
+    },
+    "dev.apps.host_bindings.list": {
+      "kind": "query",
+      "roles": [
+        "@DevAdminPlus"
+      ]
+    },
+    "dev.apps.host_bindings.request": {
+      "kind": "mutation",
+      "roles": [
+        "@DevAdminPlus"
+      ],
+      "idempotent": true
+    },
+    "dev.apps.i18n.put": {
+      "kind": "mutation",
+      "roles": [
+        "@DevEditorPlus"
+      ],
+      "conditions": [
+        "max_locales"
+      ],
+      "idempotent": true
+    },
+    "dev.apps.list": {
+      "kind": "query",
+      "roles": [
+        "@DevMember"
+      ]
+    },
+    "dev.apps.relist": {
+      "kind": "mutation",
+      "roles": [
+        "@DevAdminPlus"
+      ],
+      "conditions": [
+        "listing=delisted"
+      ],
+      "idempotent": true
+    },
+    "dev.apps.secret.rotate": {
+      "kind": "mutation",
+      "roles": [
+        "@DevAdminPlus"
+      ],
+      "idempotent": true
+    },
+    "dev.apps.update": {
+      "kind": "mutation",
+      "roles": [
+        "@DevEditorPlus"
+      ],
+      "conditions": [
+        "expected_revision"
+      ],
+      "idempotent": true
+    },
+    "dev.authorizations.list": {
+      "kind": "query",
+      "roles": [
+        "@DevAdminPlus"
+      ]
+    },
+    "dev.authorizations.stats": {
+      "kind": "query",
+      "roles": [
+        "@DevAdminPlus"
+      ]
+    },
+    "dev.files.delete": {
+      "kind": "mutation",
+      "roles": [
+        "@DevAdminPlus"
+      ],
+      "idempotent": true
+    },
+    "dev.files.list": {
+      "kind": "query",
+      "roles": [
+        "@DevAdminPlus"
+      ]
+    },
+    "dev.inbox.list": {
+      "kind": "query",
+      "roles": [
+        "DeveloperAccount"
+      ],
+      "conditions": [
+        "recipient = 本人"
+      ]
+    },
+    "dev.inbox.mark_read": {
+      "kind": "mutation",
+      "roles": [
+        "DeveloperAccount"
+      ],
+      "conditions": [
+        "recipient = 本人"
+      ],
+      "idempotent": true
+    },
+    "dev.invites.accept": {
+      "kind": "mutation",
+      "roles": [
+        "DeveloperAccount"
+      ],
+      "conditions": [
+        "token 7 天内有效",
+        "邀请邮箱 = 当前账号邮箱"
+      ],
+      "idempotent": true
+    },
+    "dev.members.change_role": {
+      "kind": "mutation",
+      "roles": [
+        "@DevAdminPlus"
+      ],
+      "conditions": [
+        "授予/撤销 admin 仅 Owner",
+        "不能改 Owner"
+      ],
+      "idempotent": true
+    },
+    "dev.members.invite": {
+      "kind": "mutation",
+      "roles": [
+        "@DevAdminPlus"
+      ],
+      "conditions": [
+        "role=admin 仅 Owner",
+        "席位 max_seats 未满"
+      ],
+      "idempotent": true
+    },
+    "dev.members.list": {
+      "kind": "query",
+      "roles": [
+        "@DevAdminPlus"
+      ]
+    },
+    "dev.members.remove": {
+      "kind": "mutation",
+      "roles": [
+        "@DevAdminPlus"
+      ],
+      "conditions": [
+        "不能移除 Owner"
+      ],
+      "idempotent": true
+    },
+    "dev.oauth_client.get": {
+      "kind": "query",
+      "roles": [
+        "@DevAdminPlus"
+      ]
+    },
+    "dev.oauth_client.secret.rotate": {
+      "kind": "mutation",
+      "roles": [
+        "@DevAdminPlus"
+      ],
+      "idempotent": true
+    },
+    "dev.oauth_client.update": {
+      "kind": "mutation",
+      "roles": [
+        "@DevAdminPlus"
+      ],
+      "conditions": [
+        "auth_tier 限制认证方式",
+        "expected_revision"
+      ],
+      "idempotent": true
+    },
+    "dev.oauth_client.webhook.test": {
+      "kind": "mutation",
+      "roles": [
+        "@DevAdminPlus"
+      ],
+      "idempotent": false
+    },
+    "dev.orgs.create": {
+      "kind": "mutation",
+      "roles": [
+        "DeveloperAccount"
+      ],
+      "conditions": [
+        "组织初始 pending，待 tenant.developer_orgs.approve"
+      ],
+      "idempotent": true
+    },
+    "dev.orgs.delete": {
+      "kind": "mutation",
+      "roles": [
+        "DeveloperOwner"
+      ],
+      "conditions": [
+        "组织下无 state≠tombstoned 的小程序"
+      ],
+      "idempotent": true
+    },
+    "dev.orgs.get": {
+      "kind": "query",
+      "roles": [
+        "@DevMember"
+      ],
+      "conditions": [
+        "本组织成员"
+      ]
+    },
+    "dev.orgs.list": {
+      "kind": "query",
+      "roles": [
+        "@DevMember"
+      ],
+      "conditions": [
+        "只返回本人为成员的组织"
+      ]
+    },
+    "dev.orgs.transfer_ownership": {
+      "kind": "mutation",
+      "roles": [
+        "DeveloperOwner"
+      ],
+      "idempotent": true
+    },
+    "dev.orgs.update": {
+      "kind": "mutation",
+      "roles": [
+        "@DevAdminPlus"
+      ],
+      "conditions": [
+        "expected_revision"
+      ],
+      "idempotent": true
+    },
+    "dev.releases.create": {
+      "kind": "mutation",
+      "roles": [
+        "@DevAdminPlus"
+      ],
+      "conditions": [
+        "发布门禁 SM§4",
+        "expected_revision"
+      ],
+      "idempotent": true
+    },
+    "dev.releases.list": {
+      "kind": "query",
+      "roles": [
+        "@DevMember"
+      ]
+    },
+    "dev.releases.rollback": {
+      "kind": "mutation",
+      "roles": [
+        "@DevAdminPlus"
+      ],
+      "conditions": [
+        "存在可回滚目标（SM§1）"
+      ],
+      "idempotent": true
+    },
+    "dev.releases.rollout": {
+      "kind": "mutation",
+      "roles": [
+        "@DevAdminPlus"
+      ],
+      "conditions": [
+        "ratio 不降低（3303）"
+      ],
+      "idempotent": true
+    },
+    "dev.reviews.get": {
+      "kind": "query",
+      "roles": [
+        "@DevMember"
+      ]
+    },
+    "dev.search": {
+      "kind": "query",
+      "roles": [
+        "@DevMember"
+      ],
+      "conditions": [
+        "本组织"
+      ]
+    },
+    "dev.usage.get": {
+      "kind": "query",
+      "roles": [
+        "@DevAdminPlus"
+      ]
+    },
+    "dev.versions.download": {
+      "kind": "query",
+      "roles": [
+        "@DevEditorPlus"
+      ]
+    },
+    "dev.versions.get": {
+      "kind": "query",
+      "roles": [
+        "@DevMember"
+      ]
+    },
+    "dev.versions.list": {
+      "kind": "query",
+      "roles": [
+        "@DevMember"
+      ]
+    },
+    "dev.versions.submit_review": {
+      "kind": "mutation",
+      "roles": [
+        "@DevEditorPlus"
+      ],
+      "conditions": [
+        "SM§1 dev→*_review 守卫",
+        "expected_revision"
+      ],
+      "idempotent": true
+    },
+    "dev.versions.upload": {
+      "kind": "mutation",
+      "roles": [
+        "@DevEditorPlus"
+      ],
+      "conditions": [
+        "小程序 draft/active",
+        "包 ≤ 20 MB 且 ≤ 套餐上限"
+      ],
+      "idempotent": true
+    },
+    "dev.versions.upload_sessions.abort": {
+      "kind": "mutation",
+      "roles": [
+        "@DevEditorPlus"
+      ],
+      "conditions": [
+        "会话创建人本人或 DevAdmin+"
+      ],
+      "idempotent": true
+    },
+    "dev.versions.upload_sessions.complete": {
+      "kind": "mutation",
+      "roles": [
+        "@DevEditorPlus"
+      ],
+      "conditions": [
+        "会话创建人本人",
+        "SM§9 open→completed"
+      ],
+      "idempotent": true
+    },
+    "dev.versions.upload_sessions.create": {
+      "kind": "mutation",
+      "roles": [
+        "@DevEditorPlus"
+      ],
+      "conditions": [
+        "小程序 draft/active",
+        "size ≤ 套餐 max_total_pkg_mb"
+      ],
+      "idempotent": true
+    },
+    "dev.versions.withdraw": {
+      "kind": "mutation",
+      "roles": [
+        "@DevEditorPlus"
+      ],
+      "conditions": [
+        "提交人本人或 DevAdmin+（SM§1）"
+      ],
+      "idempotent": true
+    },
+    "dev.webhooks.deliveries.list": {
+      "kind": "query",
+      "roles": [
+        "@DevAdminPlus"
+      ]
+    },
+    "dev.webhooks.deliveries.redeliver": {
+      "kind": "mutation",
+      "roles": [
+        "@DevAdminPlus"
+      ],
+      "conditions": [
+        "沿用原 event_id"
+      ],
+      "idempotent": true
+    },
+    "dist.apps.list": {
+      "kind": "query",
+      "roles": [],
+      "casbin": false,
+      "auth": "middleware",
+      "generated": true
+    },
+    "dist.auth.code2session": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "middleware",
+      "generated": true
+    },
+    "dist.device.register": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "middleware",
+      "generated": true
+    },
+    "dist.events.batch": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "middleware",
+      "generated": true
+    },
+    "dist.host_sessions.issue": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "middleware",
+      "generated": true
+    },
+    "dist.host_sessions.revoke": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "middleware",
+      "generated": true
+    },
+    "dist.launch.check": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "middleware",
+      "generated": true
+    },
+    "dist.manifest.get": {
+      "kind": "query",
+      "roles": [],
+      "casbin": false,
+      "auth": "middleware",
+      "generated": true
+    },
+    "dist.manifest_token.rotate": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "middleware",
+      "generated": true
+    },
+    "dist.search": {
+      "kind": "query",
+      "roles": [],
+      "casbin": false,
+      "auth": "middleware",
+      "generated": true
+    },
+    "oauth.authorize": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "设备会话",
+      "generated": true
+    },
+    "oauth.authorize.consent": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "设备会话",
+      "generated": true
+    },
+    "oauth.device.challenge": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "Host Key 签名",
+      "generated": true
+    },
+    "oauth.device.session": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "Host Key 签名 + 设备签名",
+      "generated": true
+    },
+    "oauth.discovery": {
+      "kind": "query",
+      "roles": [],
+      "casbin": false,
+      "auth": "匿名",
+      "generated": true
+    },
+    "oauth.im.credentials": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "设备会话 `Device mpdv_…`或用户 token",
+      "generated": true
+    },
+    "oauth.introspect": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "客户端凭据",
+      "generated": true
+    },
+    "oauth.jwks": {
+      "kind": "query",
+      "roles": [],
+      "casbin": false,
+      "auth": "匿名",
+      "generated": true
+    },
+    "oauth.native.login": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "设备会话",
+      "generated": true
+    },
+    "oauth.native.otp": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "设备会话",
+      "generated": true
+    },
+    "oauth.native.register": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "设备会话",
+      "generated": true
+    },
+    "oauth.revoke": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "客户端凭据",
+      "generated": true
+    },
+    "oauth.session.logout": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "设备会话",
+      "generated": true
+    },
+    "oauth.session.me": {
+      "kind": "query",
+      "roles": [],
+      "casbin": false,
+      "auth": "设备会话",
+      "generated": true
+    },
+    "oauth.token": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "客户端凭据",
+      "generated": true
+    },
+    "oauth.token.device": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "设备会话",
+      "generated": true
+    },
+    "oauth.userinfo": {
+      "kind": "query",
+      "roles": [],
+      "casbin": false,
+      "auth": "用户 token",
+      "generated": true
+    },
+    "open.authorizations.list": {
+      "kind": "query",
+      "roles": [],
+      "casbin": false,
+      "auth": "user",
+      "generated": true
+    },
+    "open.authorizations.revoke": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "user",
+      "generated": true
+    },
+    "open.authorizations.webhook_events": {
+      "kind": "query",
+      "roles": [],
+      "casbin": false,
+      "auth": "middleware",
+      "generated": true
+    },
+    "open.files.complete": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "user / client",
+      "generated": true
+    },
+    "open.files.delete": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "user / client",
+      "generated": true
+    },
+    "open.files.download": {
+      "kind": "query",
+      "roles": [],
+      "casbin": false,
+      "auth": "user / client",
+      "generated": true
+    },
+    "open.files.get": {
+      "kind": "query",
+      "roles": [],
+      "casbin": false,
+      "auth": "user / client",
+      "generated": true
+    },
+    "open.files.list": {
+      "kind": "query",
+      "roles": [],
+      "casbin": false,
+      "auth": "user / client",
+      "generated": true
+    },
+    "open.files.presign": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "user / client",
+      "generated": true
+    },
+    "open.im.messages.send": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "client",
+      "generated": true
+    },
+    "open.notify.send": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "client",
+      "generated": true
+    },
+    "open.stickers.packs.list": {
+      "kind": "query",
+      "roles": [],
+      "casbin": false,
+      "auth": "user / client",
+      "generated": true
+    },
+    "open.store.sync.pull": {
+      "kind": "query",
+      "roles": [],
+      "casbin": false,
+      "auth": "user",
+      "generated": true
+    },
+    "open.store.sync.push": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "user",
+      "generated": true
+    },
+    "open.users.get": {
+      "kind": "query",
+      "roles": [],
+      "casbin": false,
+      "auth": "client",
+      "generated": true
+    },
+    "open.users.me": {
+      "kind": "query",
+      "roles": [],
+      "casbin": false,
+      "auth": "user",
+      "generated": true
+    },
+    "open.users.phone": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "client",
+      "generated": true
+    },
+    "public.announcements.list": {
+      "kind": "query",
+      "roles": [],
+      "casbin": false,
+      "auth": "middleware",
+      "generated": true
+    },
+    "public.locales.get": {
+      "kind": "query",
+      "roles": [],
+      "casbin": false,
+      "auth": "middleware",
+      "generated": true
+    },
+    "public.tenant_applications.create": {
+      "kind": "mutation",
+      "roles": [],
+      "casbin": false,
+      "auth": "middleware",
+      "generated": true
+    },
+    "public.tenant_branding.get": {
+      "kind": "query",
+      "roles": [],
+      "casbin": false,
+      "auth": "middleware",
+      "generated": true
+    },
+    "tenant.analytics.export": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAll"
+      ],
+      "idempotent": true
+    },
+    "tenant.analytics.query": {
+      "kind": "query",
+      "roles": [
+        "@TenantAll"
+      ]
+    },
+    "tenant.apps.capabilities.decide": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAdminPlus"
+      ],
+      "idempotent": true
+    },
+    "tenant.apps.force_offline": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAdminPlus"
+      ],
+      "conditions": [
+        "reason 必填"
+      ],
+      "idempotent": true
+    },
+    "tenant.apps.get": {
+      "kind": "query",
+      "roles": [
+        "@TenantAdminPlus"
+      ]
+    },
+    "tenant.apps.list": {
+      "kind": "query",
+      "roles": [
+        "@TenantAdminPlus"
+      ]
+    },
+    "tenant.apps.restore": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAdminPlus"
+      ],
+      "conditions": [
+        "listing=tenant_offline"
+      ],
+      "idempotent": true
+    },
+    "tenant.apps.suspend": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAdminPlus"
+      ],
+      "conditions": [
+        "reason 必填"
+      ],
+      "idempotent": true
+    },
+    "tenant.apps.unsuspend": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAdminPlus"
+      ],
+      "idempotent": true
+    },
+    "tenant.audit.export": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAll"
+      ],
+      "idempotent": true
+    },
+    "tenant.audit.list": {
+      "kind": "query",
+      "roles": [
+        "@TenantAll"
+      ]
+    },
+    "tenant.auth_policy.get": {
+      "kind": "query",
+      "roles": [
+        "@TenantAdminPlus"
+      ]
+    },
+    "tenant.auth_policy.update": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAdminPlus"
+      ],
+      "conditions": [
+        "disabled_scopes ⊆ tenant_disableable",
+        "expected_revision"
+      ],
+      "idempotent": true
+    },
+    "tenant.dashboard.get": {
+      "kind": "query",
+      "roles": [
+        "@TenantAll"
+      ]
+    },
+    "tenant.developer_orgs.approve": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAdminPlus"
+      ],
+      "conditions": [
+        "max_orgs"
+      ],
+      "idempotent": true
+    },
+    "tenant.developer_orgs.get": {
+      "kind": "query",
+      "roles": [
+        "@TenantAdminPlus"
+      ]
+    },
+    "tenant.developer_orgs.list": {
+      "kind": "query",
+      "roles": [
+        "@TenantAdminPlus"
+      ]
+    },
+    "tenant.developer_orgs.suspend": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAdminPlus"
+      ],
+      "idempotent": true
+    },
+    "tenant.developer_orgs.unsuspend": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAdminPlus"
+      ],
+      "idempotent": true
+    },
+    "tenant.domains.create": {
+      "kind": "mutation",
+      "roles": [
+        "TenantOwner"
+      ],
+      "conditions": [
+        "套餐 custom_domain"
+      ],
+      "idempotent": true
+    },
+    "tenant.domains.delete": {
+      "kind": "mutation",
+      "roles": [
+        "TenantOwner"
+      ],
+      "idempotent": true
+    },
+    "tenant.domains.verify": {
+      "kind": "mutation",
+      "roles": [
+        "TenantOwner"
+      ],
+      "idempotent": true
+    },
+    "tenant.featured.list": {
+      "kind": "query",
+      "roles": [
+        "@TenantAdminPlus"
+      ]
+    },
+    "tenant.featured.set": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAdminPlus"
+      ],
+      "conditions": [
+        "items[].app_id 为本租户 listed 小程序"
+      ],
+      "idempotent": true
+    },
+    "tenant.host_apps.create": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAdminPlus"
+      ],
+      "conditions": [
+        "max_host_apps"
+      ],
+      "idempotent": true
+    },
+    "tenant.host_apps.get": {
+      "kind": "query",
+      "roles": [
+        "@TenantHostPlus"
+      ],
+      "conditions": [
+        "TenantHostAdmin 仅 host_app_admin 授予的宿主"
+      ]
+    },
+    "tenant.host_apps.keys.create": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantHostPlus"
+      ],
+      "conditions": [
+        "TenantHostAdmin 仅 host_app_admin 授予的宿主"
+      ],
+      "idempotent": true
+    },
+    "tenant.host_apps.keys.list": {
+      "kind": "query",
+      "roles": [
+        "@TenantHostPlus"
+      ],
+      "conditions": [
+        "TenantHostAdmin 仅 host_app_admin 授予的宿主"
+      ]
+    },
+    "tenant.host_apps.keys.revoke": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantHostPlus"
+      ],
+      "conditions": [
+        "TenantHostAdmin 仅 host_app_admin 授予的宿主"
+      ],
+      "idempotent": true
+    },
+    "tenant.host_apps.keys.rotate": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantHostPlus"
+      ],
+      "conditions": [
+        "TenantHostAdmin 仅 host_app_admin 授予的宿主"
+      ],
+      "idempotent": true
+    },
+    "tenant.host_apps.list": {
+      "kind": "query",
+      "roles": [
+        "@TenantHostPlus"
+      ],
+      "conditions": [
+        "TenantHostAdmin 仅 host_app_admin 授予的宿主"
+      ]
+    },
+    "tenant.host_apps.push_credentials.delete": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantHostPlus"
+      ],
+      "conditions": [
+        "feature im"
+      ],
+      "idempotent": true
+    },
+    "tenant.host_apps.push_credentials.put": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantHostPlus"
+      ],
+      "conditions": [
+        "feature im"
+      ],
+      "idempotent": true
+    },
+    "tenant.host_apps.suspend": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAdminPlus"
+      ],
+      "idempotent": true
+    },
+    "tenant.host_apps.unsuspend": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAdminPlus"
+      ],
+      "idempotent": true
+    },
+    "tenant.host_apps.update": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAdminPlus"
+      ],
+      "conditions": [
+        "expected_revision"
+      ],
+      "idempotent": true
+    },
+    "tenant.host_bindings.decide": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantHostPlus"
+      ],
+      "conditions": [
+        "TenantHostAdmin 仅本宿主"
+      ],
+      "idempotent": true
+    },
+    "tenant.host_bindings.list": {
+      "kind": "query",
+      "roles": [
+        "@TenantHostPlus"
+      ],
+      "conditions": [
+        "TenantHostAdmin 仅本宿主"
+      ]
+    },
+    "tenant.i18n_overrides.delete": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAdminPlus"
+      ],
+      "idempotent": true
+    },
+    "tenant.i18n_overrides.list": {
+      "kind": "query",
+      "roles": [
+        "@TenantAll"
+      ]
+    },
+    "tenant.i18n_overrides.put": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAdminPlus"
+      ],
+      "conditions": [
+        "不可覆盖 error.*"
+      ],
+      "idempotent": true
+    },
+    "tenant.inbox.list": {
+      "kind": "query",
+      "roles": [
+        "@TenantAll"
+      ],
+      "conditions": [
+        "recipient = 本人"
+      ]
+    },
+    "tenant.inbox.mark_read": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAll"
+      ],
+      "conditions": [
+        "recipient = 本人"
+      ],
+      "idempotent": true
+    },
+    "tenant.members.add": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAdminPlus"
+      ],
+      "conditions": [
+        "授予 tenant_admin 仅 TenantOwner"
+      ],
+      "idempotent": true
+    },
+    "tenant.members.change_role": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAdminPlus"
+      ],
+      "conditions": [
+        "涉及 tenant_admin 仅 TenantOwner"
+      ],
+      "idempotent": true
+    },
+    "tenant.members.list": {
+      "kind": "query",
+      "roles": [
+        "@TenantAdminPlus"
+      ]
+    },
+    "tenant.members.remove": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAdminPlus"
+      ],
+      "conditions": [
+        "不能移除 TenantOwner；移除 tenant_admin 仅 TenantOwner"
+      ],
+      "idempotent": true
+    },
+    "tenant.review_templates.create": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAdminPlus"
+      ],
+      "idempotent": true
+    },
+    "tenant.review_templates.delete": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAdminPlus"
+      ],
+      "idempotent": true
+    },
+    "tenant.review_templates.get": {
+      "kind": "query",
+      "roles": [
+        "@TenantReviewers"
+      ]
+    },
+    "tenant.review_templates.list": {
+      "kind": "query",
+      "roles": [
+        "@TenantReviewers"
+      ]
+    },
+    "tenant.review_templates.update": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAdminPlus"
+      ],
+      "idempotent": true
+    },
+    "tenant.reviews.claim": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantReviewers"
+      ],
+      "conditions": [
+        "非本人提交",
+        "未被他人领取或领取超 2h"
+      ],
+      "idempotent": true
+    },
+    "tenant.reviews.decide": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantReviewers"
+      ],
+      "conditions": [
+        "decided_by=claimed_by",
+        "非本人提交",
+        "checklist 必填项",
+        "expected_revision"
+      ],
+      "idempotent": true
+    },
+    "tenant.reviews.get": {
+      "kind": "query",
+      "roles": [
+        "@TenantReviewers"
+      ]
+    },
+    "tenant.reviews.list": {
+      "kind": "query",
+      "roles": [
+        "@TenantReviewers"
+      ]
+    },
+    "tenant.reviews.release": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantReviewers"
+      ],
+      "conditions": [
+        "领取人本人或 TenantAdmin+"
+      ],
+      "idempotent": true
+    },
+    "tenant.search": {
+      "kind": "query",
+      "roles": [
+        "@TenantAll"
+      ]
+    },
+    "tenant.settings.get": {
+      "kind": "query",
+      "roles": [
+        "@TenantAdminPlus"
+      ]
+    },
+    "tenant.settings.update": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAdminPlus"
+      ],
+      "conditions": [
+        "review_mode_override 仅 TenantOwner 且在套餐允许范围",
+        "expected_revision"
+      ],
+      "idempotent": true
+    },
+    "tenant.tombstone.request": {
+      "kind": "mutation",
+      "roles": [
+        "TenantOwner"
+      ],
+      "idempotent": true,
+      "conditions": [
+        "生成 approval，平台双人审批后执行 admin.tenants.tombstone"
+      ]
+    },
+    "tenant.usage.get": {
+      "kind": "query",
+      "roles": [
+        "@TenantAdminPlus"
+      ]
+    },
+    "tenant.users.authorizations.list": {
+      "kind": "query",
+      "roles": [
+        "@TenantAdminPlus"
+      ]
+    },
+    "tenant.users.authorizations.revoke": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAdminPlus"
+      ],
+      "idempotent": true
+    },
+    "tenant.users.ban": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAdminPlus"
+      ],
+      "idempotent": true
+    },
+    "tenant.users.get": {
+      "kind": "query",
+      "roles": [
+        "@TenantAdminPlus"
+      ]
+    },
+    "tenant.users.list": {
+      "kind": "query",
+      "roles": [
+        "@TenantAdminPlus"
+      ]
+    },
+    "tenant.users.unban": {
+      "kind": "mutation",
+      "roles": [
+        "@TenantAdminPlus"
+      ],
+      "idempotent": true
+    }
+  }
+}

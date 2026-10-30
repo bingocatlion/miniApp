@@ -1,0 +1,639 @@
+{
+  "public.tenant_applications.create": {
+    "request_schema": {
+      "type": "object",
+      "properties": {
+        "company": {
+          "type": "string"
+        },
+        "contact_name": {
+          "type": "string"
+        },
+        "contact_email": {
+          "type": "string"
+        },
+        "contact_phone": {
+          "type": "string"
+        },
+        "plan_id": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "captcha": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "company",
+        "contact_name",
+        "contact_email",
+        "captcha"
+      ]
+    },
+    "response_schema": null
+  },
+  "public.tenant_branding.get": {
+    "request_schema": null,
+    "response_schema": {
+      "type": "object",
+      "properties": {
+        "tenant_ref": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "logo_url": {
+          "type": "string"
+        },
+        "primary_color": {
+          "type": "string"
+        },
+        "locales": {
+          "type": "string"
+        },
+        "auth_issuer": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tenant_ref",
+        "name",
+        "logo_url",
+        "primary_color",
+        "locales",
+        "auth_issuer"
+      ]
+    }
+  },
+  "auth.login": {
+    "request_schema": {
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string"
+        },
+        "captcha": {
+          "type": "string"
+        },
+        "totp": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "username",
+        "password"
+      ]
+    },
+    "response_schema": {
+      "type": "object",
+      "properties": {
+        "access_token": {
+          "type": "string"
+        },
+        "refresh_token": {
+          "type": "string"
+        },
+        "expires_in": {
+          "type": "integer"
+        },
+        "user": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "access_token",
+        "refresh_token",
+        "expires_in",
+        "user"
+      ]
+    }
+  },
+  "auth.refresh": {
+    "request_schema": {
+      "type": "object",
+      "properties": {
+        "refresh_token": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "refresh_token"
+      ]
+    },
+    "response_schema": null
+  },
+  "dev.orgs.create": {
+    "request_schema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "tenant_ref": {
+          "type": "string"
+        },
+        "profile": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "tenant_ref",
+        "profile"
+      ]
+    },
+    "response_schema": {
+      "x-loose": true
+    }
+  },
+  "dev.apps.create": {
+    "request_schema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "category": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "icon_file_id": {
+          "type": "string"
+        },
+        "app_alias": {
+          "type": "string"
+        },
+        "i18n": {
+          "type": "object",
+          "properties": {
+            "locale": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "locale"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "category",
+        "description"
+      ]
+    },
+    "response_schema": {
+      "type": "object",
+      "properties": {
+        "app_id": {
+          "type": "string"
+        },
+        "app_secret": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "app_id",
+        "app_secret"
+      ]
+    }
+  },
+  "dev.versions.upload_sessions.create": {
+    "request_schema": {
+      "type": "object",
+      "properties": {
+        "version_name": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "release_notes": {
+          "type": "string"
+        },
+        "declared_capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "declared_scopes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "version_name",
+        "size",
+        "sha256",
+        "declared_capabilities",
+        "declared_scopes"
+      ]
+    },
+    "response_schema": {
+      "type": "object",
+      "properties": {
+        "upload_ref": {
+          "type": "string"
+        },
+        "part_size": {
+          "type": "integer"
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "n": {
+                "type": "integer"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "n",
+              "url"
+            ]
+          }
+        }
+      },
+      "required": [
+        "upload_ref",
+        "part_size",
+        "parts"
+      ]
+    }
+  },
+  "dev.versions.upload_sessions.complete": {
+    "request_schema": {
+      "type": "object",
+      "properties": {
+        "etags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "etags"
+      ]
+    },
+    "response_schema": {
+      "type": "object",
+      "properties": {
+        "version_ref": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "const": "validating"
+        }
+      },
+      "required": [
+        "version_ref",
+        "state"
+      ]
+    }
+  },
+  "dev.releases.create": {
+    "request_schema": {
+      "type": "object",
+      "properties": {
+        "version_ref": {
+          "type": "string"
+        },
+        "ratio": {
+          "type": "integer"
+        },
+        "note": {
+          "type": "string"
+        },
+        "expected_revision": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version_ref",
+        "ratio",
+        "expected_revision"
+      ]
+    },
+    "response_schema": {
+      "x-loose": true
+    }
+  },
+  "dev.releases.rollout": {
+    "request_schema": {
+      "type": "object",
+      "properties": {
+        "ratio": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ratio"
+      ]
+    },
+    "response_schema": null
+  },
+  "tenant.reviews.list": {
+    "request_schema": {
+      "x-loose": true
+    },
+    "response_schema": {
+      "x-loose": true
+    }
+  },
+  "tenant.auth_policy.get": {
+    "request_schema": {
+      "x-loose": true
+    },
+    "response_schema": {
+      "x-loose": true
+    }
+  },
+  "admin.realtime.credentials.issue": {
+    "request_schema": null,
+    "response_schema": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string"
+        },
+        "expires_at": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "token",
+        "expires_at",
+        "url"
+      ]
+    }
+  },
+  "dist.manifest.get": {
+    "request_schema": null,
+    "response_schema": {
+      "x-loose": true
+    }
+  },
+  "dist.launch.check": {
+    "request_schema": {
+      "type": "object",
+      "properties": {
+        "app_id": {
+          "type": "string"
+        },
+        "device_key_ref": {
+          "type": "string"
+        },
+        "installed_version_code": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "app_id",
+        "device_key_ref"
+      ]
+    },
+    "response_schema": {
+      "x-loose": true
+    }
+  },
+  "dist.events.batch": {
+    "request_schema": {
+      "type": "object",
+      "properties": {
+        "device": {
+          "type": "string"
+        },
+        "sdk": {
+          "type": "string"
+        },
+        "dimina": {
+          "type": "string"
+        },
+        "os": {
+          "type": "string"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "event_id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "app_id": {
+                "type": "string"
+              },
+              "version_code": {
+                "type": "integer"
+              },
+              "scene": {
+                "type": "string"
+              },
+              "ts": {
+                "type": "string"
+              },
+              "locale": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "app_id",
+              "version_code",
+              "scene",
+              "ts",
+              "locale"
+            ]
+          }
+        }
+      },
+      "required": [
+        "device",
+        "sdk",
+        "dimina",
+        "os",
+        "events"
+      ]
+    },
+    "response_schema": null
+  },
+  "oauth.device.challenge": {
+    "request_schema": {
+      "type": "object",
+      "properties": {
+        "device_key_ref": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "device_key_ref"
+      ]
+    },
+    "response_schema": {
+      "type": "object",
+      "properties": {
+        "challenge": {
+          "type": "string"
+        },
+        "expires_in": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "challenge",
+        "expires_in"
+      ]
+    }
+  },
+  "oauth.im.credentials": {
+    "request_schema": null,
+    "response_schema": {
+      "type": "object",
+      "properties": {
+        "protocol_token": {
+          "type": "string"
+        },
+        "expires_in": {
+          "type": "integer"
+        },
+        "im_app_id": {
+          "type": "string"
+        },
+        "im_user_id": {
+          "type": "string"
+        },
+        "im_device_id": {
+          "type": "string"
+        },
+        "endpoint": {
+          "type": "string"
+        },
+        "wire_major": {
+          "type": "string"
+        },
+        "server_static_key": {
+          "type": "string"
+        },
+        "device_certificate": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "protocol_token",
+        "expires_in",
+        "im_app_id",
+        "im_user_id",
+        "im_device_id",
+        "endpoint",
+        "wire_major",
+        "server_static_key",
+        "device_certificate"
+      ]
+    }
+  },
+  "open.files.presign": {
+    "request_schema": {
+      "type": "object",
+      "properties": {
+        "filename": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer"
+        },
+        "content_type": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "filename",
+        "size",
+        "content_type"
+      ]
+    },
+    "response_schema": {
+      "type": "object",
+      "properties": {
+        "upload_session_ref": {
+          "type": "string"
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "n": {
+                "type": "integer"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "n",
+              "url"
+            ]
+          }
+        },
+        "complete_url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "upload_session_ref",
+        "parts",
+        "complete_url"
+      ]
+    }
+  },
+  "open.users.me": {
+    "request_schema": null,
+    "response_schema": {
+      "type": "object",
+      "properties": {
+        "openid": {
+          "type": "string"
+        },
+        "unionid": {
+          "type": "string"
+        },
+        "profile": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "openid"
+      ]
+    }
+  }
+}

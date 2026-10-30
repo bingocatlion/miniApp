@@ -1,0 +1,386 @@
+# 数据库详细设计（PostgreSQL 17）
+
+> 权威：本文件。迁移工具 diesel_migrations，经 `mp-migrate up` 执行 [搬: `tools/ab-migrate`、`crates/infra/migrations`]。每域一个 schema、一个单写角色 `mp_<d>_app`、一个只读角色 `mp_<d>_readonly`、worker 角色 `mp_<d>_worker` [搬: `db/roles.sql`]。所有含 `tenant_id` 的表自动进入 RLS [搬: `db/rls.sql`]。
+> 省略每表的 `created_at timestamptz NOT NULL DEFAULT now()`、`updated_at`（触发器 `mp_platform.touch_updated_at()`）。只追加表无 `updated_at`。
+
+## 0. 迁移目录
+
+| 序号 | 目录 | 内容 |
+|---|---|---|
+| 0000 | `mp_platform` | `uuid_v7()`、`sha256` DOMAIN、`environment` DOMAIN（`sandbox \| production`）、`touch_updated_at()`、`idempotency_key`、`platform_settings` [搬: `0000_platform`] |
+| 0001 | 沿用 backend 基础表 | `tenants`、`users`、`routers`(menus)、`casbin_rule`、`files`、`auth_refresh_sessions`、`auth_session_outbox` [搬: `crates/backend/migrations/2024-12-23-*`、`2026-07-14-000026`]，加列见 §1；上游 `audit_logs` 不建，数据库审计写 `mp_audit.audit_log`（ADR-0002） |
+| 0002 | `mp_saas` | 套餐、租户设置、申请、域名、i18n 覆盖 |
+| 0003 | `mp_identity` | `host_app`、`host_app_key` |
+| 0004 | `mp_developer` | 组织、成员、邀请 |
+| 0005 | `mp_miniapp` | 小程序、i18n、版本、包、扫描报告、能力声明 |
+| 0006 | `mp_review` | 审核单、裁决、模板 |
+| 0007 | `mp_release` | 发布槽、发布记录、宿主绑定、version_code 序列 |
+| 0008 | `mp_dist` | 宿主会话、登录 code（兼容）、事件入箱 |
+| 0009 | `mp_auth` | 用户、openid、同意、OAuth 客户端、授权码、token、刷新族、设备密钥、MFA、限流、scope 目录 |
+| 0010 | `mp_search` | outbox、索引状态 |
+| 0011 | `mp_analytics` | outbox、后端状态、聚合快照 |
+| 0012 | `mp_audit` | 审计、审批 |
+| 0013 | `mp_notify` | webhook 端点、投递、邮件队列 |
+| 0014 | `mp_file` | 文件配额、文件归属扩展 |
+| 0100+ | `ab_im`（feature `im`） | [搬: `2026-10-27-*_ab_im_*`] 条件执行；`admin_logs`、`documents`（仅 IM 聊天代码使用，ADR-0002）随本组；新增 `ab_im_p2p`：在 `ab_im` 下重建 `p2p_peers`、`p2p_mailbox_items`，加 `tenant_id uuid NOT NULL` 与 RLS（ADR-0001）；mp 新增的会话类型与客服路由表放 `mp_im`，DDL 见 `services/mp-im.md` |
+
+`migrations.lock.json` 记录每个 `up.sql` 的 sha256，CI 校验 expand-only [搬]。
+
+## 1. 沿用表的改动
+
+```sql
+ALTER TABLE tenants ADD COLUMN state text NOT NULL DEFAULT 'active' CHECK (state IN ('pending','active','suspended','tombstoned')),
+  ADD COLUMN tenant_key_enc bytea,  -- 每租户 32 字节密钥，KMS 信封加密；用于 device_hash、openid、unionid 的 HMAC，永不轮换（轮换会改变 openid）
+  ADD COLUMN plan_id uuid, ADD COLUMN default_locale text NOT NULL DEFAULT 'zh-CN',
+  ADD COLUMN locales text[] NOT NULL DEFAULT '{zh-CN}', ADD COLUMN revision bigint NOT NULL DEFAULT 1,
+  ADD COLUMN tenant_ref text UNIQUE;            -- mp_tnt_…
+ALTER TABLE users ADD COLUMN public_id uuid NOT NULL DEFAULT mp_platform.uuid_v7() UNIQUE,
+  ADD COLUMN locale text, ADD COLUMN mfa_enabled boolean NOT NULL DEFAULT false, ADD COLUMN mfa_recovery_hashes text[] NOT NULL DEFAULT '{}', ADD COLUMN mfa_secret_enc bytea,
+  ADD COLUMN account_kind text NOT NULL DEFAULT 'developer'
+    CHECK (account_kind IN ('developer','tenant_staff','operator'));
+ALTER TABLE files ADD COLUMN app_id uuid, ADD COLUMN owner_user_id uuid, ADD COLUMN scope text NOT NULL DEFAULT 'platform'
+    CHECK (scope IN ('platform','package','miniapp_user','sticker','export'));
+CREATE INDEX ix_files_app_owner ON files(tenant_id, app_id, owner_user_id);
+ALTER TABLE routers ADD COLUMN surface text NOT NULL DEFAULT 'admin' CHECK (surface IN ('dev','tenant','admin'));   -- 菜单按面区分
+```
+
+Casbin domain 改为租户 UUID 字符串（旧代码用 `tenant.domain` 文本）；迁移 `0001b_casbin_domain_uuid` 一次性把 `casbin_rule.v1` 从域名改写为 UUID。
+
+`users` 承载三类控制台账号；终端用户在 `mp_auth.mp_user`，不混用。
+
+## 2. mp_platform
+
+```sql
+CREATE TABLE mp_platform.idempotency_key (
+  tenant_id uuid NOT NULL, surface text NOT NULL, principal text NOT NULL, request_id uuid NOT NULL,
+  request_hash mp_platform.sha256 NOT NULL, status_code int NOT NULL, response jsonb NOT NULL,
+  expires_at timestamptz NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, surface, principal, request_id));
+CREATE INDEX ix_idem_expires ON mp_platform.idempotency_key(expires_at);
+CREATE TABLE mp_platform.platform_settings (key text PRIMARY KEY, value jsonb NOT NULL, revision bigint NOT NULL DEFAULT 1, updated_by uuid);
+-- keys: locales, min_sdk_version, default_plan_id, scope_catalog_revision, manifest_schema_version, categories, file_content_types, review_sla_hours,
+--       allow_review_relax, i18n_keys, i18n.messages, im_blocklist, announcements, kill.*（紧急开关）
+CREATE TABLE mp_platform.worker_lease (name text PRIMARY KEY, holder text NOT NULL, expires_at timestamptz NOT NULL, fencing bigint NOT NULL DEFAULT 0);  -- outbox worker 互斥
+```
+
+## 3. mp_saas
+
+```sql
+CREATE TABLE mp_saas.tenant_plan (
+  id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), name text NOT NULL UNIQUE, is_default boolean NOT NULL DEFAULT false,
+  max_host_apps int, max_orgs int, max_seats int, max_miniapps int,
+  max_main_pkg_mb int NOT NULL DEFAULT 4, max_total_pkg_mb int NOT NULL DEFAULT 20, storage_quota_gb int NOT NULL DEFAULT 10,
+  review_mode text NOT NULL DEFAULT 'tenant_then_platform' CHECK (review_mode IN ('platform_only','tenant_then_platform','tenant_only')),
+  platform_sample_ratio int NOT NULL DEFAULT 20 CHECK (platform_sample_ratio BETWEEN 0 AND 100),
+  search_tier text NOT NULL DEFAULT 'keyword' CHECK (search_tier IN ('none','keyword','multilingual','vector')),
+  analytics_retention_days int NOT NULL DEFAULT 90, custom_domain boolean NOT NULL DEFAULT false, branding boolean NOT NULL DEFAULT false,
+  max_locales int NOT NULL DEFAULT 1, file_quota_gb int NOT NULL DEFAULT 1, max_file_mb int NOT NULL DEFAULT 50,
+  im_tier text NOT NULL DEFAULT 'none' CHECK (im_tier IN ('none','support','group')), max_messages_month bigint,
+  auth_tier text NOT NULL DEFAULT 'basic' CHECK (auth_tier IN ('basic','standard','enterprise')), max_media_jobs_month int,
+  rate_limit_rpm int NOT NULL DEFAULT 600, audit_retention_days int NOT NULL DEFAULT 365, max_devices_per_user int NOT NULL DEFAULT 10,
+  revision bigint NOT NULL DEFAULT 1);
+CREATE TABLE mp_saas.tenant_settings (
+  tenant_id uuid PRIMARY KEY REFERENCES tenants(id),
+  review_mode_override text CHECK (review_mode_override IN ('platform_only','tenant_then_platform','tenant_only')),
+  branding jsonb NOT NULL DEFAULT '{}', -- {logo_file_id, primary_color, app_name}
+  auth_policy jsonb NOT NULL DEFAULT '{}', -- {disabled_scopes[], force_mfa_roles[], user_source: 'host'|'native'}
+  notify_channels jsonb NOT NULL DEFAULT '{}', revision bigint NOT NULL DEFAULT 1);
+CREATE TABLE mp_saas.tenant_domain (
+  id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), tenant_id uuid NOT NULL REFERENCES tenants(id),
+  kind text NOT NULL CHECK (kind IN ('console','auth_issuer')), domain text NOT NULL UNIQUE,
+  state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','verified','active','disabled')),
+  verify_token text NOT NULL, verified_at timestamptz, cert_ref text);
+CREATE TABLE mp_saas.tenant_application (
+  id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), company text NOT NULL, contact_name text NOT NULL, contact_email text NOT NULL,
+  contact_phone text, plan_id uuid REFERENCES mp_saas.tenant_plan(id), note text,
+  state text NOT NULL DEFAULT 'submitted' CHECK (state IN ('submitted','approved','rejected')), decided_by uuid, decided_at timestamptz, tenant_id uuid);
+CREATE TABLE mp_saas.tenant_i18n_override (tenant_id uuid NOT NULL, locale text NOT NULL, key text NOT NULL, value text NOT NULL, PRIMARY KEY (tenant_id, locale, key));
+CREATE TABLE mp_saas.featured_slot (tenant_id uuid NOT NULL REFERENCES tenants(id), slot text NOT NULL, host_app_id uuid, items jsonb NOT NULL DEFAULT '[]', revision bigint NOT NULL DEFAULT 1, PRIMARY KEY (tenant_id, slot));
+CREATE TABLE mp_saas.quota_usage (tenant_id uuid NOT NULL, quota text NOT NULL, used bigint NOT NULL DEFAULT 0, period date, PRIMARY KEY (tenant_id, quota, period));
+```
+
+## 4. mp_identity
+
+```sql
+CREATE TABLE mp_identity.host_app (
+  id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), tenant_id uuid NOT NULL REFERENCES tenants(id),
+  host_ref text NOT NULL UNIQUE, name text NOT NULL, platforms text[] NOT NULL, -- android,ios,harmony,web
+  bundle_ids jsonb NOT NULL DEFAULT '{}', -- {android: pkg, ios: bundleId, harmony: bundleName}
+  user_source text NOT NULL DEFAULT 'host' CHECK (user_source IN ('host','native')),
+  state text NOT NULL DEFAULT 'active' CHECK (state IN ('active','suspended','tombstoned')), revision bigint NOT NULL DEFAULT 1,
+  UNIQUE (tenant_id, name));
+CREATE TABLE mp_identity.host_app_key (
+  id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), host_app_id uuid NOT NULL REFERENCES mp_identity.host_app(id),
+  host_key text NOT NULL UNIQUE,            -- hk_ + 24 base32，明文可见
+  secret_hash text NOT NULL,                -- argon2id，用于人工校验与轮换确认
+  sign_key_enc bytea NOT NULL,             -- HKDF(secret) 派生的 HMAC 密钥，KMS 信封加密；验签时解密并进程内缓存 5 分钟
+  environment mp_platform.environment NOT NULL DEFAULT 'production',
+  state text NOT NULL DEFAULT 'active' CHECK (state IN ('active','rotating','revoked')), expires_at timestamptz, last_used_at timestamptz);
+CREATE TABLE mp_identity.host_app_admin (host_app_id uuid NOT NULL REFERENCES mp_identity.host_app(id), user_id bigint NOT NULL REFERENCES users(id), PRIMARY KEY (host_app_id, user_id));  -- TenantHostAdmin 的 App 范围
+CREATE TABLE mp_identity.push_credential (host_app_id uuid NOT NULL, provider text NOT NULL CHECK (provider IN ('apns','fcm','harmony')), credential_enc bytea NOT NULL, revision bigint NOT NULL DEFAULT 1, PRIMARY KEY (host_app_id, provider));  -- feature im
+CREATE INDEX ix_host_key_lookup ON mp_identity.host_app_key(host_key) WHERE state <> 'revoked';
+```
+
+轮换：新建 key 为 `active`，旧 key 置 `rotating`（宽限 7 天仍可用），到期自动 `revoked`。
+
+## 5. mp_developer
+
+```sql
+CREATE TABLE mp_developer.developer_org (
+  id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), tenant_id uuid NOT NULL REFERENCES tenants(id),
+  org_ref text NOT NULL UNIQUE, name text NOT NULL, owner_user_id bigint NOT NULL REFERENCES users(id),
+  state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','active','suspended','tombstoned')),
+  profile jsonb NOT NULL DEFAULT '{}', -- 实名资料：company, license_file_id, contact
+  revision bigint NOT NULL DEFAULT 1, UNIQUE (tenant_id, name));
+CREATE TABLE mp_developer.developer_member (
+  id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), org_id uuid NOT NULL REFERENCES mp_developer.developer_org(id),
+  user_id bigint NOT NULL REFERENCES users(id), role text NOT NULL CHECK (role IN ('owner','admin','editor','viewer')),
+  state text NOT NULL DEFAULT 'active' CHECK (state IN ('active','removed')), UNIQUE (org_id, user_id));
+CREATE UNIQUE INDEX ux_org_single_owner ON mp_developer.developer_member(org_id) WHERE role='owner' AND state='active';
+CREATE TABLE mp_developer.member_invite (
+  id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), org_id uuid NOT NULL, email text NOT NULL, role text NOT NULL,
+  token_hash mp_platform.sha256 NOT NULL UNIQUE, invited_by bigint NOT NULL, expires_at timestamptz NOT NULL,
+  state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','accepted','expired','revoked')), accepted_user_id bigint);
+```
+
+`tenant_id` 对 `developer_member` 通过 `org_id` 派生；RLS 用 `EXISTS (SELECT 1 FROM developer_org o WHERE o.id=org_id AND o.tenant_id=current_setting('ab.tenant_id')::uuid)`。
+
+## 6. mp_miniapp
+
+```sql
+CREATE TABLE mp_miniapp.miniapp (
+  id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), tenant_id uuid NOT NULL REFERENCES tenants(id),
+  org_id uuid NOT NULL REFERENCES mp_developer.developer_org(id),
+  app_id text NOT NULL UNIQUE,              -- mp_app_<base32>
+  app_alias text, name text NOT NULL, icon_file_id uuid, category text, description text,
+  state text NOT NULL DEFAULT 'draft' CHECK (state IN ('draft','active','suspended','tombstoned')),
+  listing text NOT NULL DEFAULT 'unlisted' CHECK (listing IN ('unlisted','listed','delisted','tenant_offline','platform_offline')),
+  listing_reason text, capabilities jsonb NOT NULL DEFAULT '[]',      -- 已批准：["file","store",...]
+  requested_scopes text[] NOT NULL DEFAULT '{}', approved_scopes text[] NOT NULL DEFAULT '{}',
+  app_secret_hash text, secret_rotated_at timestamptz, min_dimina_version text,
+  revision bigint NOT NULL DEFAULT 1,
+  UNIQUE (tenant_id, name), UNIQUE (tenant_id, app_alias));
+CREATE INDEX ix_miniapp_org ON mp_miniapp.miniapp(tenant_id, org_id, state);
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE INDEX ix_miniapp_name_trgm ON mp_miniapp.miniapp USING gin (name gin_trgm_ops);   -- 搜索引擎关闭时控制台 ILIKE 兜底
+CREATE TABLE mp_miniapp.miniapp_i18n (miniapp_id uuid NOT NULL REFERENCES mp_miniapp.miniapp(id), locale text NOT NULL,
+  name text NOT NULL, description text, PRIMARY KEY (miniapp_id, locale));
+CREATE TABLE mp_miniapp.package_artifact (
+  id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), tenant_id uuid NOT NULL, miniapp_id uuid NOT NULL,
+  storage_key text NOT NULL, sha256 mp_platform.sha256 NOT NULL, size_bytes bigint NOT NULL, main_size_bytes bigint NOT NULL,
+  file_count int NOT NULL, app_config jsonb NOT NULL,   -- 解析后的 main/app-config.json
+  pages text[] NOT NULL, subpackages jsonb NOT NULL DEFAULT '[]', compiler_version text, jssdk_version text,
+  uploaded_by bigint NOT NULL);
+CREATE TABLE mp_miniapp.miniapp_version (
+  id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), tenant_id uuid NOT NULL, miniapp_id uuid NOT NULL REFERENCES mp_miniapp.miniapp(id),
+  version_name text NOT NULL, package_id uuid NOT NULL REFERENCES mp_miniapp.package_artifact(id),
+  state text NOT NULL DEFAULT 'uploaded' CHECK (state IN ('uploaded','validating','invalid','dev','tenant_review','platform_review','approved','rejected','gray','online','superseded','rolled_back','offline')),
+  release_notes text, declared_capabilities text[] NOT NULL DEFAULT '{}', declared_scopes text[] NOT NULL DEFAULT '{}',
+  submitted_by bigint NOT NULL, submitted_at timestamptz, approved_at timestamptz, revision bigint NOT NULL DEFAULT 1,
+  UNIQUE (miniapp_id, version_name));
+CREATE INDEX ix_version_state ON mp_miniapp.miniapp_version(tenant_id, miniapp_id, state);
+CREATE TABLE mp_miniapp.capability_request (id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), tenant_id uuid NOT NULL, miniapp_id uuid NOT NULL,
+  capabilities text[] NOT NULL, scopes text[] NOT NULL, purpose text NOT NULL, state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','approved','rejected')),
+  decided_by bigint, decided_at timestamptz);
+CREATE TABLE mp_miniapp.alias_history (miniapp_id uuid NOT NULL, alias text NOT NULL, tenant_id uuid NOT NULL, released_at timestamptz, PRIMARY KEY (tenant_id, alias));  -- 别名释放后 180 天不可复用
+CREATE TABLE mp_miniapp.scan_rule (id text PRIMARY KEY, severity text NOT NULL CHECK (severity IN ('fail','warn')), pattern jsonb NOT NULL, enabled boolean NOT NULL DEFAULT true, revision bigint NOT NULL DEFAULT 1);
+CREATE TABLE mp_miniapp.scan_report (
+  version_id uuid PRIMARY KEY REFERENCES mp_miniapp.miniapp_version(id), result text NOT NULL CHECK (result IN ('pass','warn','fail')),
+  findings jsonb NOT NULL DEFAULT '[]',   -- [{rule, severity, file, line, detail}]
+  scanner_version text NOT NULL, finished_at timestamptz NOT NULL);
+```
+
+## 7. mp_review
+
+```sql
+CREATE TABLE mp_review.review (
+  id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), tenant_id uuid NOT NULL, version_id uuid NOT NULL REFERENCES mp_miniapp.miniapp_version(id),
+  stage text NOT NULL CHECK (stage IN ('tenant','platform')), sampled boolean NOT NULL DEFAULT false,
+  state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','claimed','approved','rejected','withdrawn','expired')),
+  claimed_by bigint, claimed_at timestamptz, decided_by bigint, decided_at timestamptz, reason text, checklist jsonb NOT NULL DEFAULT '{}',
+  due_at timestamptz NOT NULL, revision bigint NOT NULL DEFAULT 1, UNIQUE (version_id, stage));
+CREATE INDEX ix_review_queue ON mp_review.review(tenant_id, stage, state, due_at);
+CREATE TABLE mp_review.review_template (id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), tenant_id uuid, name text NOT NULL, checklist jsonb NOT NULL, is_default boolean NOT NULL DEFAULT false);
+```
+
+约束：`decided_by <> version.submitted_by`（服务层 + 触发器 `trg_review_no_self`）。
+
+## 8. mp_release
+
+```sql
+CREATE SEQUENCE mp_release.version_code_seq AS bigint START 1000;
+CREATE TABLE mp_release.release (
+  id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), tenant_id uuid NOT NULL, miniapp_id uuid NOT NULL REFERENCES mp_miniapp.miniapp(id),
+  version_id uuid NOT NULL REFERENCES mp_miniapp.miniapp_version(id), version_code bigint NOT NULL UNIQUE DEFAULT nextval('mp_release.version_code_seq'),
+  slot text NOT NULL CHECK (slot IN ('stable','candidate')), ratio int NOT NULL DEFAULT 100 CHECK (ratio BETWEEN 0 AND 100),
+  state text NOT NULL DEFAULT 'active' CHECK (state IN ('active','superseded','rolled_back')), created_by bigint NOT NULL,
+  rolled_back_from uuid, note text);
+CREATE UNIQUE INDEX ux_release_slot ON mp_release.release(miniapp_id, slot) WHERE state='active';
+CREATE TABLE mp_release.release_event (id bigserial PRIMARY KEY, tenant_id uuid NOT NULL, miniapp_id uuid NOT NULL, release_id uuid, kind text NOT NULL,
+  payload jsonb NOT NULL DEFAULT '{}', actor_id bigint, created_at timestamptz NOT NULL DEFAULT now());  -- create/rollout/full/rollback/delist/relist/force_offline/restore
+CREATE TABLE mp_release.miniapp_host_binding (
+  id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), tenant_id uuid NOT NULL, miniapp_id uuid NOT NULL, host_app_id uuid NOT NULL REFERENCES mp_identity.host_app(id),
+  state text NOT NULL DEFAULT 'requested' CHECK (state IN ('requested','approved','rejected','revoked')), decided_by bigint, decided_at timestamptz,
+  UNIQUE (miniapp_id, host_app_id));
+```
+
+## 9. mp_dist
+
+```sql
+CREATE TABLE mp_dist.host_session (id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), tenant_id uuid NOT NULL, host_app_id uuid NOT NULL,
+  host_user_id text NOT NULL, token_hash mp_platform.sha256 NOT NULL UNIQUE, expires_at timestamptz NOT NULL, user_id uuid);
+CREATE TABLE mp_dist.login_code (   -- 保留：v1 的 code2session 直接复用 mp_auth.authorization_code，本表不使用
+  code_hash mp_platform.sha256 PRIMARY KEY, tenant_id uuid NOT NULL, miniapp_id uuid NOT NULL, user_id uuid NOT NULL,
+  expires_at timestamptz NOT NULL, consumed_at timestamptz);   -- 兼容 code2session；也可放 Redis
+CREATE TABLE mp_dist.manifest_token (token_hash mp_platform.sha256 PRIMARY KEY, tenant_id uuid NOT NULL, host_app_id uuid NOT NULL, device_key_id uuid NOT NULL,
+  expires_at timestamptz NOT NULL, revoked_at timestamptz, last_used_at timestamptz, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX ix_manifest_token_device ON mp_dist.manifest_token(device_key_id);
+CREATE TABLE mp_dist.launch_ticket (ticket_hash mp_platform.sha256 PRIMARY KEY, tenant_id uuid NOT NULL, miniapp_id uuid NOT NULL, device_key_id uuid NOT NULL,
+  expires_at timestamptz NOT NULL, created_at timestamptz NOT NULL DEFAULT now());   -- 也可只放 SDK 本地；服务端存用于审计与跨进程校验
+CREATE TABLE mp_dist.sdk_event_inbox (id bigserial PRIMARY KEY, tenant_id uuid NOT NULL, host_app_id uuid NOT NULL, received_at timestamptz NOT NULL DEFAULT now(),
+  batch jsonb NOT NULL, processed_at timestamptz);
+```
+
+## 10. mp_auth
+
+```sql
+CREATE TABLE mp_auth.mp_user (
+  id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), tenant_id uuid NOT NULL REFERENCES tenants(id),
+  user_ref text NOT NULL UNIQUE, source text NOT NULL CHECK (source IN ('host','native')),
+  host_app_id uuid, host_user_id text,       -- source=host 时必填
+  login_id text, login_id_kind text CHECK (login_id_kind IN ('phone','email')), password_hash text,  -- source=native
+  nickname text, avatar_file_id uuid, locale text, phone_e164 text, email text,
+  state text NOT NULL DEFAULT 'active' CHECK (state IN ('active','banned','deleted')), deleted_at timestamptz, revision bigint NOT NULL DEFAULT 1,
+  UNIQUE (tenant_id, host_app_id, host_user_id), UNIQUE (tenant_id, login_id_kind, login_id));
+CREATE TABLE mp_auth.openid_mapping (user_id uuid NOT NULL REFERENCES mp_auth.mp_user(id), miniapp_id uuid NOT NULL, openid text NOT NULL UNIQUE, PRIMARY KEY (user_id, miniapp_id));
+CREATE TABLE mp_auth.unionid_mapping (user_id uuid NOT NULL, org_id uuid NOT NULL, unionid text NOT NULL UNIQUE, PRIMARY KEY (user_id, org_id));
+CREATE TABLE mp_auth.scope_catalog (scope text PRIMARY KEY, title_i18n jsonb NOT NULL, description_i18n jsonb NOT NULL, consent_required boolean NOT NULL,
+  reconfirm_each_time boolean NOT NULL DEFAULT false, tenant_disableable boolean NOT NULL, deprecated boolean NOT NULL DEFAULT false, min_auth_tier text NOT NULL DEFAULT 'basic', revision bigint NOT NULL DEFAULT 1);
+CREATE TABLE mp_auth.oauth_client (
+  id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), tenant_id uuid NOT NULL, miniapp_id uuid NOT NULL REFERENCES mp_miniapp.miniapp(id),
+  environment mp_platform.environment NOT NULL, client_id text NOT NULL,      -- = app_id（production）或 app_id + ".sandbox"；SDK 公开子客户端 client_id = app_id + ".sdk"，不建行，由服务端派生
+  secret_hash text, secret_rotated_at timestamptz, token_endpoint_auth_method text NOT NULL DEFAULT 'client_secret_basic'
+    CHECK (token_endpoint_auth_method IN ('client_secret_basic','client_secret_post','private_key_jwt')),
+  jwks jsonb, redirect_uris text[] NOT NULL DEFAULT '{}', allowed_domains jsonb NOT NULL DEFAULT '{}', -- {request:[],upload:[],download:[],socket:[]}
+  ip_allowlist cidr[] NOT NULL DEFAULT '{}', webhook_url text, webhook_secret_enc bytea, webhook_events text[] NOT NULL DEFAULT '{}',
+  webhook_disabled_at timestamptz, webhook_consecutive_failures int NOT NULL DEFAULT 0,   -- 连续 50 次失败置 disabled_at
+  revision bigint NOT NULL DEFAULT 1, UNIQUE (miniapp_id, environment), UNIQUE (client_id));
+CREATE TABLE mp_auth.consent (
+  id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), tenant_id uuid NOT NULL, user_id uuid NOT NULL REFERENCES mp_auth.mp_user(id),
+  miniapp_id uuid NOT NULL, scopes text[] NOT NULL, granted_at timestamptz NOT NULL DEFAULT now(), revoked_at timestamptz, revoked_by text,
+  last_used_at timestamptz, UNIQUE (user_id, miniapp_id));
+CREATE TABLE mp_auth.device_key (   -- [搬: 0017]
+  id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), tenant_id uuid NOT NULL, host_app_id uuid NOT NULL, device_hash mp_platform.sha256 NOT NULL,
+  public_key bytea NOT NULL, user_id uuid, platform text, sdk_version text, state text NOT NULL DEFAULT 'active' CHECK (state IN ('active','revoked')),
+  last_seen_at timestamptz, UNIQUE (host_app_id, device_hash));
+CREATE TABLE mp_auth.device_session (   -- SDK 设备会话：`Authorization: Device mpdv_…` 的权威存储
+  token_hash mp_platform.sha256 PRIMARY KEY, tenant_id uuid NOT NULL, device_key_id uuid NOT NULL REFERENCES mp_auth.device_key(id),
+  user_id uuid, host_session_id uuid,      -- source=host 时指向 mp_dist.host_session；source=native 时为空
+  expires_at timestamptz NOT NULL, revoked_at timestamptz, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX ix_device_session_device ON mp_auth.device_session(device_key_id);
+CREATE TABLE mp_auth.authorization_code (  -- [搬: 0018，account_kind 加 user]
+  id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), code_hash mp_platform.sha256 NOT NULL UNIQUE, tenant_id uuid NOT NULL,
+  user_id uuid NOT NULL, client_id text NOT NULL, device_key_id uuid NOT NULL, scopes text[] NOT NULL,
+  code_challenge text NOT NULL CHECK (code_challenge ~ '^[A-Za-z0-9_-]{43}$'), code_challenge_method text NOT NULL DEFAULT 'S256' CHECK (code_challenge_method='S256'),
+  nonce text, redirect_uri text, state text NOT NULL DEFAULT 'issued' CHECK (state IN ('issued','consumed','expired')), expires_at timestamptz NOT NULL, consumed_at timestamptz,
+  CONSTRAINT ck_code_ttl CHECK (expires_at <= created_at + interval '60 seconds'));
+CREATE TABLE mp_auth.refresh_family (id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), tenant_id uuid NOT NULL, user_id uuid, client_id text NOT NULL,
+  origin_code_id uuid,   -- 授权码重放时据此吊销整族
+  device_key_id uuid, generation int NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now(), absolute_expires_at timestamptz NOT NULL,
+  state text NOT NULL DEFAULT 'active' CHECK (state IN ('active','revoked')), revoked_reason text);
+CREATE TABLE mp_auth.access_token (   -- [搬: 0017]
+  token_hash mp_platform.sha256 PRIMARY KEY, tenant_id uuid NOT NULL, kind text NOT NULL CHECK (kind IN ('user','client')),   -- 设备会话在 device_session
+  user_id uuid, client_id text NOT NULL, scopes text[] NOT NULL, refresh_family_id uuid, generation int,
+  expires_at timestamptz NOT NULL, revoked_at timestamptz, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX ix_access_token_family ON mp_auth.access_token(refresh_family_id);
+-- ADR-0002：分区表主键含分区键。access_token / device_session 实际主键 (token_hash, created_at) + 索引 (token_hash)；
+-- audit_log、release_event 主键 (id, created_at)；webhook_delivery 唯一 (event_id, created_at)；analytics_outbox 去重唯一 (dedup_key, created_at)。
+CREATE TABLE mp_auth.refresh_token (token_hash mp_platform.sha256 PRIMARY KEY, family_id uuid NOT NULL REFERENCES mp_auth.refresh_family(id), generation int NOT NULL,
+  expires_at timestamptz NOT NULL, used_at timestamptz, UNIQUE (family_id, generation));
+CREATE TABLE mp_auth.mfa_challenge (id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), subject_kind text NOT NULL, subject_id text NOT NULL, method text NOT NULL,
+  code_hash mp_platform.sha256, expires_at timestamptz NOT NULL, verified_at timestamptz, attempts int NOT NULL DEFAULT 0);  -- [搬: 0018]
+CREATE TABLE mp_auth.sign_in_throttle (subject text PRIMARY KEY, failures int NOT NULL DEFAULT 0, locked_until timestamptz, updated_at timestamptz NOT NULL DEFAULT now()); -- [搬: 0018]
+CREATE TABLE mp_auth.signing_key (kid text PRIMARY KEY, tenant_id uuid, alg text NOT NULL DEFAULT 'RS256', public_jwk jsonb NOT NULL, kms_ref text NOT NULL,
+  state text NOT NULL CHECK (state IN ('next','current','retired')), activated_at timestamptz, retired_at timestamptz);
+```
+
+## 11. mp_search / mp_analytics / mp_audit / mp_notify / mp_file
+
+```sql
+CREATE TABLE mp_search.search_outbox (id bigserial PRIMARY KEY, tenant_id uuid NOT NULL, index text NOT NULL, doc_id text NOT NULL,
+  op text NOT NULL CHECK (op IN ('upsert','delete')), generation bigint NOT NULL, payload jsonb, created_at timestamptz NOT NULL DEFAULT now(), processed_at timestamptz, attempts int NOT NULL DEFAULT 0);
+CREATE INDEX ix_search_outbox_pending ON mp_search.search_outbox(processed_at) WHERE processed_at IS NULL;
+CREATE SEQUENCE mp_search.generation_seq AS bigint;
+CREATE TABLE mp_search.index_state (tenant_id uuid NOT NULL, index text NOT NULL, watermark bigint NOT NULL DEFAULT 0, rebuild_generation bigint NOT NULL DEFAULT 0,
+  last_ok_at timestamptz, PRIMARY KEY (tenant_id, index));
+
+CREATE TABLE mp_analytics.analytics_outbox (id bigserial PRIMARY KEY, tenant_id uuid NOT NULL, event text NOT NULL, ts timestamptz NOT NULL,
+  payload jsonb NOT NULL, dedup_key text, created_at timestamptz NOT NULL DEFAULT now(), flushed_at timestamptz);
+CREATE UNIQUE INDEX ux_analytics_dedup ON mp_analytics.analytics_outbox(dedup_key) WHERE dedup_key IS NOT NULL;
+CREATE INDEX ix_analytics_pending ON mp_analytics.analytics_outbox(flushed_at) WHERE flushed_at IS NULL;
+CREATE TABLE mp_analytics.backend_state (key text PRIMARY KEY, value jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now()); -- active_backend, dual_write_until, last_flush_id
+CREATE TABLE mp_analytics.daily_snapshot (tenant_id uuid NOT NULL, miniapp_id uuid, host_app_id uuid, day date NOT NULL, metrics jsonb NOT NULL,
+  PRIMARY KEY (tenant_id, day, miniapp_id, host_app_id));  -- 看板缓存，分析库不可用时的降级源
+
+CREATE TABLE mp_audit.audit_log (id bigserial PRIMARY KEY, tenant_id uuid NOT NULL, surface text NOT NULL, actor_kind text NOT NULL, actor_id text NOT NULL,
+  action text NOT NULL, resource_ref text NOT NULL, request_id uuid, before jsonb, after jsonb, ip inet, ua text, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX ix_audit_tenant_time ON mp_audit.audit_log(tenant_id, created_at DESC);
+CREATE INDEX ix_audit_resource ON mp_audit.audit_log(resource_ref, created_at DESC);
+CREATE TABLE mp_audit.approval (id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), tenant_id uuid NOT NULL, action text NOT NULL, resource_ref text NOT NULL, payload jsonb NOT NULL,
+  requested_by bigint NOT NULL, approved_by bigint, state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','approved','rejected','expired','executed')),
+  expires_at timestamptz NOT NULL, executed_at timestamptz, CONSTRAINT ck_two_person CHECK (approved_by IS NULL OR approved_by <> requested_by));
+
+CREATE TABLE mp_notify.webhook_delivery (id bigserial PRIMARY KEY, tenant_id uuid NOT NULL, client_id text NOT NULL, event text NOT NULL, event_id uuid NOT NULL UNIQUE,
+  payload jsonb NOT NULL, attempts int NOT NULL DEFAULT 0, next_attempt_at timestamptz NOT NULL DEFAULT now(), last_status int, state text NOT NULL DEFAULT 'pending'
+  CHECK (state IN ('pending','delivered','failed','disabled')), created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX ix_webhook_due ON mp_notify.webhook_delivery(next_attempt_at) WHERE state='pending';
+CREATE TABLE mp_notify.inbox_item (id bigserial PRIMARY KEY, tenant_id uuid NOT NULL, surface text NOT NULL, recipient_user_id bigint NOT NULL, kind text NOT NULL,
+  title_key text NOT NULL, params jsonb NOT NULL, link text, read_at timestamptz, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX ix_inbox_unread ON mp_notify.inbox_item(recipient_user_id, surface) WHERE read_at IS NULL;
+CREATE TABLE mp_notify.mail_template (template text NOT NULL, locale text NOT NULL, tenant_id uuid NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000', subject text NOT NULL, body text NOT NULL, revision bigint NOT NULL DEFAULT 1, PRIMARY KEY (template, locale, tenant_id));
+CREATE TABLE mp_auth.revocation_job (id bigserial PRIMARY KEY, tenant_id uuid NOT NULL, reason text NOT NULL, scope jsonb NOT NULL, state text NOT NULL DEFAULT 'pending', created_at timestamptz NOT NULL DEFAULT now(), done_at timestamptz);  -- 撤销链异步扇出（webhook、缓存失效）
+CREATE TABLE mp_notify.mail_queue (id bigserial PRIMARY KEY, tenant_id uuid, to_addr text NOT NULL, template text NOT NULL, locale text NOT NULL, params jsonb NOT NULL,
+  state text NOT NULL DEFAULT 'pending', attempts int NOT NULL DEFAULT 0, next_attempt_at timestamptz NOT NULL DEFAULT now());
+
+CREATE TABLE mp_platform.async_job (id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), tenant_id uuid NOT NULL, kind text NOT NULL, params jsonb NOT NULL,
+  state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','running','done','failed')), attempts int NOT NULL DEFAULT 0, result_ref text,
+  created_by bigint, created_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz);   -- 导出、重建、回填等异步任务
+CREATE TABLE mp_file.store_kv (tenant_id uuid NOT NULL, miniapp_id uuid NOT NULL, user_id uuid NOT NULL, key text NOT NULL, value jsonb NOT NULL,
+  version bigint NOT NULL, deleted boolean NOT NULL DEFAULT false, updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (tenant_id, miniapp_id, user_id, key));   -- open.store.sync
+CREATE TABLE mp_file.file_quota_usage (tenant_id uuid NOT NULL, miniapp_id uuid NOT NULL, used_bytes bigint NOT NULL DEFAULT 0, file_count bigint NOT NULL DEFAULT 0, PRIMARY KEY (tenant_id, miniapp_id));
+CREATE TABLE mp_file.upload_session (id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), tenant_id uuid NOT NULL, miniapp_id uuid NOT NULL, user_id uuid, file_id uuid,
+  purpose text NOT NULL DEFAULT 'user_file' CHECK (purpose IN ('user_file','package','sticker','export')), meta jsonb NOT NULL DEFAULT '{}',
+  storage_upload_id text, part_size int NOT NULL, total_size bigint NOT NULL, parts_done int[] NOT NULL DEFAULT '{}', sha256 mp_platform.sha256, expires_at timestamptz NOT NULL,
+  state text NOT NULL DEFAULT 'open' CHECK (state IN ('open','completed','aborted','expired')));
+```
+
+## 12. RLS 与角色
+
+- 执行顺序：`mp-migrate up` → `roles.sql` → `rls.sql` [搬]。
+- **不使用 `FORCE ROW LEVEL SECURITY`**，与参考 `db/rls.sql` 一致：表属主 `mp_migrator` 需要做数据回填，应用角色 `mp_<d>_app` 不是属主，RLS 对其照常生效。防线是“应用永不以属主身份连接”，由 `mp-migrate check` 校验连接角色。
+- RLS 豁免表（无 `tenant_id` 且不经父表策略的全局表，如 `platform_settings`、`tenant_plan`、`scope_catalog`、`signing_key`、`tenant_application`）登记在 `db/rls-exempt.json`，`mp-migrate check` 要求每张表要么有策略、要么在豁免表中。
+- `rls.sql` 遍历所有 `tenant_id uuid NOT NULL` 的表：`ENABLE ROW LEVEL SECURITY; CREATE POLICY p_tenant_isolation USING (tenant_id = current_setting('ab.tenant_id', true)::uuid)`；worker 角色 `p_worker_all`；`mp_ops_readonly` 的 `p_ops_read`。
+- 无 `tenant_id` 的子表（`developer_member`、`miniapp_i18n`、`openid_mapping`、`refresh_token`、`scan_report`）：策略用父表 EXISTS。
+- system tenant 查询：`TenantTx::run_system(conn, f)` 设 `ab.tenant_id = '00000000-…'` 并切换到 `mp_ops_readonly` 或 `mp_<d>_worker`（跨租户只读；写只允许 `tenants`、`tenant_plan`、`approval`、`audit_log`）。
+- 每个仓储契约测试包含"未设租户 → 0 行 / 拒绝"用例；diesel `Instrumentation` 断言每条 SQL 含租户谓词或显式 `system` 标记 [参: `testing/strategy.md`]。
+
+## 13. 索引与分区
+
+- 高频读：`release`（`miniapp_id, slot` 唯一活动槽）、`access_token`（hash 主键）、`authorization_code`（hash 唯一）、`host_app_key(host_key)`。
+- 分区表的主键与唯一约束都包含 `created_at`（PostgreSQL 硬性要求，见 ADR-0002）；跨分区唯一由业务层或分析后端保证。
+- `access_token`、`device_session`：按日 `PARTITION BY RANGE (created_at)`，保留 8 天后 drop；默认负载下约 2e8 行 / 周。P5 压测后决定是否把有效性判定挪到 Redis（撤销仍查 PG，永不缓存撤销结果）。
+- `audit_log`、`analytics_outbox`、`webhook_delivery`、`release_event`：按月 `PARTITION BY RANGE (created_at)`，保留期见 `nfr/`；分区不影响幂等（幂等在 `idempotency_key`）。
+- `files` 已有索引沿用；新增 `(tenant_id, app_id, owner_user_id)`。
+
+## 14. 数据保留与删除
+
+| 数据 | 保留 | 删除方式 |
+|---|---|---|
+| `authorization_code`、`login_code`、`mfa_challenge` | 过期后 1 天 | worker 批删 |
+| `access_token` | 过期后 7 天（审计需要） | worker |
+| `idempotency_key` | 24h | worker |
+| `analytics_outbox` | flush 后 7 天 | 分区 drop |
+| `audit_log` | 套餐 `audit_retention_days`（默认 365） | 分区 drop + 导出归档 |
+| 终端用户删除 | `mp_user.state=deleted`：清 PII 列、撤销全部 consent/token、文件标记删除；`openid` 保留 90 天后删 | `privacy.delete_user` 任务 |
+| 小程序 tombstone | 保留 30 天可恢复；之后删包与文件 | worker |
+| 租户 tombstone | 导出包（可选）→ 90 天 → 全域删除 | 运营双人审批 |

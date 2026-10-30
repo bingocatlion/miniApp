@@ -1,0 +1,451 @@
+# 控制台与官网前端详细设计（soybean-admin v2.3.0）
+
+> 决策 D1：基座为 soybean-admin **main 分支 v2.3.0**（Vue 3.5.43 + NaiveUI 2.45.3 + `@elegant-router/vue` 0.3.8 + `@sa/axios` + pnpm monorepo `packages/*`，`vite-plus`，`VITE_*` 环境变量）。v3（ubean / `@soybeanjs/fetch`）不用；架构文档 P27 中引用 v3 的 `src/request/factory.ts`、`@ubean/i18n`、`@vean/theme` 一律按本文件替换为 v2.3 对应物。
+> 来源标注：`[搬: 路径]` 直接迁移；`[参: 路径]` 参考；`[新]` 新写。soybean 路径均指 `soybean-admin` 仓库 `origin/main`。agent-base 路径指 `agent-code-platform` 仓库。
+> 上游契约：`api/catalog.md`（方法 ID = 按钮码）、`_conventions/error-codes.md`、`db/state-machines.md`、`sdk/console-sdk.md`。
+
+## 1. 仓库布局
+
+架构文档 R 节写的是 `web/developer` 等平铺目录；为保留 soybean 的 `pnpm-workspace.yaml`（`packages: ['packages/*']`）与 `@sa/*` 工作区包，本设计决定改为 `web/apps/*` + `web/packages/*` 两层（架构文档 R 节下一版同步）。
+
+```text
+web/
+  package.json                 # [参: soybean package.json] scripts: dev/build/typecheck/lint/gen-route/test/e2e；pnpm@12.10.1，node>=20.19（soybean engines）
+  pnpm-workspace.yaml          # [搬] packages 改为 ['apps/*','packages/*']；保留 catalog（vite-plus、typescript）
+  apps/
+    developer/                 # 开发者平台  developer.example.com  aud mp-dev
+    tenant/                    # 租户管理平台 console.example.com + 租户自定义域名  aud mp-tenant
+    operations/                # 平台运营后台 ops.example.com  aud mp-ops
+    website/                   # 官网 + 账户 H5（我的授权）  www.example.com
+  packages/
+    axios/                     # [搬: packages/axios] 保留，仅 TS 回退路径与官网公开接口使用
+    hooks/                     # [搬: packages/hooks] useTable/useLoading/useBoolean 等
+    materials/ color/ utils/ uno-preset/ scripts/   # [搬] 原样
+    console-sdk-adapter/       # [新] @mp/console-sdk-adapter：把 @mp/console-sdk 装成 soybean 的 request/auth/route 形状（§3–§5）
+    shared/                    # [新] @mp/web-shared：角色常量、按钮码常量（由 catalog 生成）、labels 枚举映射、错误码→文案、品牌注入、公共组件
+    locales/                   # [新] @mp/web-locales：zh-CN / en-US / ja-JP 词条（route.* / page.* / labels.* / error.*）
+  e2e/                         # [新] Playwright 旅程（§13）
+```
+
+每个 `apps/<x>` 是一份 soybean `src/` 的拷贝（`layouts/`、`store/modules/{app,theme,tab,route,auth}`、`router/`、`plugins/`、`typings/` 原样 `[搬]`），只替换 `src/service/`、`src/views/`、`src/locales/langs/`、`.env*` 与 `src/router/routes/index.ts` 里的 `customRoutes`。四个 app 互不引用；依赖方向 `apps/* → packages/console-sdk-adapter → @mp/console-sdk`，`apps/* → packages/shared → packages/locales`。CI 用 `dependency-cruiser` 阻断 `apps/developer ↔ apps/tenant ↔ apps/operations` 相互 import。
+
+| 应用 | 编译的 SDK 面 | 凭据 | 布局 | 自定义域名 |
+|---|---|---|---|---|
+| developer | `management(dev)` | Bearer JWT aud `mp-dev`（D18） | base | 否 |
+| tenant | `management(tenant)` | Bearer JWT aud `mp-tenant` | base + 品牌注入（§10） | 是，`server_name` 通配 |
+| operations | `management(ops)` + `realtime`（可选，feature im） | Bearer JWT aud `mp-ops` | base + 顶栏租户切换器 | 否 |
+| website | 无（`@sa/axios` 直接调 `/api/v1/public` 与 `/v1/open/authorizations`） | 匿名 / 用户 token（账户 H5） | blank | 否 |
+
+## 2. 环境变量（每个 app 的 `.env`、`.env.test`、`.env.prod`）
+
+`[搬: soybean .env]` 保留全部键，改值如下；新增 `VITE_MP_*`。
+
+| 变量 | developer | tenant | operations | website | 说明 |
+|---|---|---|---|---|---|
+| `VITE_APP_TITLE` | MP Developer | MP Console（登录后被租户 `name` 覆盖） | MP Ops | MP | |
+| `VITE_BASE_URL` | `/` | `/` | `/` | `/` | |
+| `VITE_AUTH_ROUTE_MODE` | `dynamic` | `dynamic` | `dynamic` | `static` | 三控制台菜单来自 `auth.menu`；官网全是 `constant` 路由 |
+| `VITE_ROUTE_HOME` | `home` | `home` | `home` | `home` | 动态模式下由 `/menu/user` 的 `home` 覆盖 |
+| `VITE_ROUTER_HISTORY_MODE` | `history` | `history` | `history` | `history` | Nginx `try_files` |
+| `VITE_SERVICE_BASE_URL` | `https://api.example.com/api/v1/dev` | `https://api.example.com/api/v1/tenant` | `https://api.example.com/api/v1/admin` | `https://api.example.com` | 开发期 `VITE_HTTP_PROXY=Y` + `/proxy-default` → `http://127.0.0.1:8080` `[搬: build/config/proxy.ts]` |
+| `VITE_OTHER_SERVICE_BASE_URL` | `{"open":"https://api.example.com/v1/open","public":"https://api.example.com/api/v1/public"}` | 同左 | 同左 | 同左 | `getServiceBaseURL` 已支持 `[搬: src/utils/service.ts]` |
+| `VITE_SERVICE_SUCCESS_CODE` | `0` | `0` | `0` | `0` | 信封 `code` 整数 0（`api-conventions.md` §2） |
+| `VITE_SERVICE_LOGOUT_CODES` | `1102` | `1102` | `1102` | — | `TokenInvalid`：静默登出 |
+| `VITE_SERVICE_MODAL_LOGOUT_CODES` | `1200,1301,1303` | `1200,1301,1303` | `1200,1301,1303` | — | `UserDisabled`、`TenantSuspended`、`TenantInactive`：弹窗后登出（R23；三控制台同一组，ops 账号属 system tenant 时 1301/1303 不会出现但保留以免分叉） |
+| `VITE_SERVICE_EXPIRED_TOKEN_CODES` | `1101` | `1101` | `1101` | — | `TokenExpired`：单飞刷新后重放一次（R1） |
+| `VITE_STATIC_SUPER_ROLE` | `DeveloperOwner` | `TenantOwner` | `PlatformAdmin` | — | 仅 static 模式调试用 |
+| `VITE_STORAGE_PREFIX` | `MP_DEV_` | `MP_TNT_` | `MP_OPS_` | `MP_WEB_` | localStorage 隔离 |
+| `VITE_MP_SURFACE` `[新]` | `dev` | `tenant` | `ops` | `public` | 传给 `initConsoleSdk({surface})` |
+| `VITE_MP_SDK_WASM` `[新]` | `Y` | `Y` | `Y` | `N` | `N` 时 console-sdk 走 TS `HttpClientService` 回退 |
+| `VITE_MP_BRANDING` `[新]` | `N` | `Y` | `N` | `N` | 启动时读 `public.tenant_branding.get?domain=` |
+| `VITE_MP_REALTIME` `[新]` | `N` | `N` | `Y` | `N` | ops 实时审核窗（feature im，默认构建仍 `N`） |
+| `VITE_MP_DOCS_URL` `[新]` | `https://www.example.com/docs/` | 同 | 同 | — | 文档中心外链（iframe-page） |
+| `VITE_MP_UI_GATES` `[新]` | `Y` | `Y` | `Y` | — | `N` 仅用于 E2E J09：`hasAuth` 恒为真，验证服务端门禁；生产构建 CI 断言为 `Y` |
+
+新增的 `VITE_MP_*` 键必须同步加到每个 app 的 `src/typings/vite-env.d.ts` `ImportMetaEnv`（`[搬]` 文件，追加只读字段）。`VITE_SERVICE_SUCCESS_CODE` 由 soybean 默认 `0000` 改为 `0`。
+
+与架构 P27 的差异：P27 写 `SERVICE_LOGOUT_CODES=1100,1102,1301`。`1100 AuthFailed` 是登录表单的"用户名口令错误"，放进 logout 码会让 `onBackendFail` 吞掉错误提示并 `resetStore()`，因此本设计不把 1100 列入；1301 改入 modal 组。
+
+## 3. 请求层：`@sa/axios` → `@mp/console-sdk` 薄适配
+
+soybean 的 `src/service/request/index.ts` `[搬]` 用 `createFlatRequest` 返回 `{data, error}`；`src/service/api/*.ts` 都以 `request<T>({url, method, data})` 形式调用。本设计保留这个**调用形状**，把实现换成 console-sdk：
+
+```ts
+// packages/console-sdk-adapter/src/request.ts   [新]
+import { initConsoleSdk, ConsoleSdkError, isPendingApproval, type ConsoleSdk, type Surface } from '@mp/console-sdk';
+export interface FlatResult<T> { data: T | null; error: MpFlatError | null; pendingApproval?: { approval_id: string } }
+export async function createMpApi<S extends Surface>(opts: {
+  surface: S; baseUrl: string;                       // VITE_SERVICE_BASE_URL 去掉 /api/v1/<surface> 后缀
+  getAccessToken: () => string | null; refresh: () => Promise<string | null>; clear: () => void;
+  onLogout: () => void; onModalLogout: (e: ConsoleSdkError) => void;
+}) {
+  const sdk: ConsoleSdk<S> = await initConsoleSdk({
+    surface: opts.surface, baseUrl: opts.baseUrl,
+    credential: { getAccessToken: opts.getAccessToken, refresh: opts.refresh, clear: opts.clear },   // console-sdk §2 CredentialProvider
+    engine: import.meta.env.VITE_MP_SDK_WASM === 'Y' ? 'auto' : 'ts',
+    onUnauthorized: opts.onLogout,
+  });
+  /** soybean 的 {data, error} 扁平形状；只包装生成方法，不提供任意 URL 调用 */
+  async function flat<T>(call: () => Promise<T>): Promise<FlatResult<T>> {
+    try {
+      const r = await call();
+      if (isPendingApproval(r)) return { data: null, error: null, pendingApproval: { approval_id: r.approval_id } };
+      return { data: r, error: null };
+    } catch (e) { return { data: null, error: mapSdkError(e as ConsoleSdkError, opts) }; }
+  }
+  return { sdk, api: sdk.management, flat };
+}
+```
+
+规则（与 `sdk/console-sdk.md` 对齐，单源在 SDK）：
+
+| 关注点 | soybean v2.3 原实现 | 本设计 |
+|---|---|---|
+| 成功判断 | `isBackendSuccess`: `String(code) === VITE_SERVICE_SUCCESS_CODE` | SDK 内按整数 `code === 0`；`3902 SecondApprovalRequired`（HTTP 202）**不算失败**，生成方法 resolve 为 `PendingApproval{kind:'pending_approval', approval_id}`（`sdk/console-sdk.md` §4 R4），`flat()` 转成 `{pendingApproval}`，页面显示"已登记待第二审批" |
+| 刷新 | `handleExpiredRequest` + `refreshTokenPromise` 单飞 `[搬: request/shared.ts]` | SDK 内 single-flight（`[搬: frontend/packages/sdk/src/services.impl.ts` `inflightAuthRefreshPromise`]）；adapter 只提供 `refresher`，内部调 `auth.refresh` |
+| 登出码 | `onBackendFail` 读 `VITE_SERVICE_*_CODES` | SDK 抛 `ConsoleSdkError{code}`；adapter 的 `mapSdkError` 按同一组 env 决定：`VITE_SERVICE_LOGOUT_CODES`（1102）→ `onLogout`（静默 `authStore.resetStore()`）；`VITE_SERVICE_MODAL_LOGOUT_CODES`（1200/1301/1303）→ `onModalLogout`（`window.$dialog.error` 后 `resetStore()`，沿用 soybean `errMsgStack` 去重与 `beforeunload` 处理）；`VITE_SERVICE_EXPIRED_TOKEN_CODES`（1101）不会到达 adapter（SDK R1 已刷新重放，刷新失败按 1102 处理）；1100 永不登出 |
+| 错误提示 | `showErrorMsg` 去重栈 `[搬]` | 保留；文案取 `error_key` → `@mp/web-locales` `error.*`（与 `error-codes.md` i18n key 同名），不用后端 `message` |
+| 幂等 | 无 | SDK 对所有 mutation 自动生成 `request_id`（UUID v7）并随重试复用；页面不生成 |
+| 并发修订 | 无 | 页面把 `expected_revision` 放进 body；`3901 RevisionConflict` 映射为 `conflict` 状态（§11） |
+| 限流 | 无 | SDK 读 `Retry-After` 退避（R2），超过 3 次抛 `1005`；页面显示倒计时 |
+| 租户切换 | 无 | ops 的 `X-Tenant-Id` 由 `useOpsTenantStore` 调 `sdk.setTenant(tenantRef \| null)`（console-sdk §2） |
+| 回退 | — | `VITE_MP_SDK_WASM=N` 或 wasm 加载失败 → `HttpClientService`（TS）同形实现；官网不装 wasm |
+
+`src/service/api/*.ts` 的函数按 catalog 资源分文件：`auth.ts`、`orgs.ts`、`apps.ts`、`versions.ts`、`releases.ts`、`oauth-client.ts`、`analytics.ts`、`search.ts`、`inbox.ts`（developer；其余 app 同理）；每个函数形如 `export const submitReview = (ver: string, b: DevVersionsSubmitReviewRequest) => mp.flat(() => mp.api.versions.submitReview(ver, b))`，函数名 = 方法 ID 去前缀与资源段后的驼峰 verb（与 console-sdk §3 TS 命名一致）。soybean 的 `createFlatRequest` 实例只保留给 website（`@sa/axios`）。禁止手写 catalog 之外的 URL（CI `scripts/gen-sdk.mjs --check` 用 AST 校验 `service/api` 只引用生成方法）。
+
+## 4. 认证 store 改动
+
+`[搬: src/store/modules/auth/index.ts]` 保留 `token / userInfo / isLogin / login / initUserInfo / resetStore / checkTabClear`。改动：
+
+| 项 | 原 | 改 |
+|---|---|---|
+| `Api.Auth.LoginToken` | `{token, refreshToken}` | `{access_token, refresh_token, expires_in, user}`（`auth.login`）；adapter 在 `loginByToken` 前映射为 `{token: access_token, refreshToken: refresh_token}`，`expires_in` 存 `localStg.tokenExpiresAt` 供预刷新 |
+| `Api.Auth.UserInfo` | `{userId, userName, roles, buttons}` | `auth.user_info` 返回 `{user_ref, username, roles[], buttons[], home_path, locale, orgs[]}`；映射 `userId=user_ref, userName=username`，新增 `homePath`、`locale`、`orgs`（developer 用） |
+| `login(userName, password)` | 两参数 | `login({username, password, captcha?, totp?})`；`1104 MfaRequired` → 保留 `details.challenge_id`，登录页切到 `totp` 子模块（§6.1） |
+| `isStaticSuper` | 读 `VITE_STATIC_SUPER_ROLE` | 保留，仅 static 模式 |
+| 语言 | 无 | 登录成功后 `appStore.changeLocale(userInfo.locale)`；tenant app 再按 `auth.user_info.i18n_override_etag`（与 `services/mp-saas.md` 一致）与本地 `localStg.i18nOverrideEtag` 比较，不同则调 `tenant.i18n_overrides.list?locale=` 并 `i18n.mergeLocaleMessage`；developer / operations 不加载租户覆盖 |
+| developer 当前组织 | 无 | 新 store `useOrgStore`（§8），`orgs[]` 为空时路由到 `orgs_create` 引导页 |
+| ops 当前租户 | 无 | 新 store `useOpsTenantStore`：`tenantRef \| null`；变更时 `sdk.setTenant(tenantRef)` + `routeStore.resetRouteCache()`，并写 `localStg.opsTenant` |
+
+`auth.logout` 在 `resetStore()` 之前调用一次（吊销 `auth_refresh_sessions`），失败不阻塞本地清理。
+
+## 5. 路由：elegant-router + 动态菜单
+
+### 5.1 静态 / 动态模式与后端菜单
+
+soybean 的 `routeStore.initAuthRoute()` `[搬: src/store/modules/route/index.ts]` 在 `dynamic` 模式下调 `fetchGetUserRoutes()` 期望 `Api.Route.UserRoute{routes: MenuRoute[], home}`，其中 `MenuRoute extends ElegantConstRoute{id}`（`[搬: src/typings/api/route.d.ts]`）。后端 `auth.menu`（`GET /menu/user`，`[搬: crates/backend/src/api/menu.rs]`）返回的是 Casbin 同步的菜单树。适配器放在 `packages/console-sdk-adapter/src/menu-to-elegant.ts` `[新]`（不放进 `@mp/console-sdk`，SDK 不依赖 elegant-router）；后端只返回 `routers.surface` = 当前面的菜单（schema §1）：
+
+| 后端菜单字段（`routers` 表，`[搬: migrations/2024-12-23-000003_create_routers]`） | `ElegantConstRoute` | 规则 |
+|---|---|---|
+| `route_name` | `name` | 后端 seed 直接用 elegant key（`apps_detail`） |
+| `route_path` | `path` | 原样；动态段 `:app` 等 |
+| `component` | `component` | 一级叶子 `layout.base$view.<name>`；父级 `layout.base`；子叶 `view.<name>`；后端只存 `view.<name>`，adapter 按层级补 `layout.base$` |
+| `i18n_key`、`icon`、`order`、`hide_in_menu`、`keep_alive`、`roles[]`、`constant` | `meta.*` | 一一对应；`meta.title` = i18n_key 最后一段 |
+| `children[]` | `children` | 递归 |
+| `home` | `UserRoute.home` | 菜单响应顶层 `home` 缺省取 `auth.user_info.home_path` 去 `/` |
+
+规则：
+
+1. 三控制台 `VITE_AUTH_ROUTE_MODE=dynamic`；本地开发可切 `static`（`pnpm gen-route` 由 `src/views` 目录生成 `src/router/elegant/routes.ts` `[搬]`），两种模式的 route key 必须一致——CI 任务 `scripts/check-menu-seed.mjs` 比对 `src/router/elegant/routes.ts` 与后端 `api/menu/<app>_menu_seeds.json`（`[参: crates/backend/src/api/menu/admin_feature_menu_seeds.json]`）的 key 集合。
+2. 常量路由（`login`、`403/404/500`、`iframe-page`、`invites-accept`、`verify-email`）由 adapter 的 `getConstantRoutes()` 直接返回本地 `createStaticRoutes().constantRoutes` `[搬: src/router/routes/index.ts]`，不请求后端。`invites-accept` 虽是常量路由，页面 `onMounted` 检查 `authStore.isLogin`，未登录跳 `login?redirect=<当前 URL>`。
+3. 路由守卫 `[搬: src/router/guard/route.ts]` 的 `meta.roles` 判定保留；角色名用 E 节规范名（`DeveloperAdmin` 等）。
+4. 菜单 `meta.roles` 为空时表示"该面任意登录角色"，按钮级再用 `hasAuth(code)` 收紧。
+
+### 5.2 按钮码 `hasAuth(code)`
+
+`[搬: src/hooks/business/auth.ts]` `useAuth().hasAuth(codes)` 读 `authStore.userInfo.buttons`。`buttons[]` 由后端 `auth.user_info` 从 `permissions.json` 生成的 Casbin 策略计算：元素 = catalog 方法 ID（`dev.releases.create`）。前端用法：
+
+```vue
+<NButton v-if="hasAuth('dev.releases.create')" @click="openRelease">发布</NButton>
+<NButton :disabled="!hasAuth('tenant.reviews.decide')" :title="gateReason('tenant.reviews.decide')">通过</NButton>
+```
+
+- 列表页"查看"类按钮不做门控（能进页面即可看）；所有 mutation 按钮必须门控。
+- 危险动作（删除、吊销、封禁、强制下架、回滚、轮换密钥）采用 **禁用不隐藏** + `title` 原因（`[参: agent-base detailed-design/frontend/README.md §4]`），其余动作用 `v-if`。
+- 按钮码常量由 `scripts/gen-sdk.mjs` 生成到 `packages/shared/src/perm-codes.ts`（`export const PERM = { dev: { releases: { create: 'dev.releases.create' } } } as const`），页面引用常量而非字面量；ESLint 规则 `mp/no-literal-perm-code`。
+- `gateReason(code)`：从 `permissions.json` 的 `mutations[code].roles` 生成"需要 DeveloperAdmin（当前 DeveloperEditor）"。
+
+## 6. 路由树
+
+全局（三控制台）：顶栏 `GlobalInbox` 铃铛组件 `[新]`，60 s 轮询 `<surface>.inbox.list?unread=true`（`dev` / `tenant` / `admin`，catalog §8b），抽屉内"全部已读"调 `<surface>.inbox.mark_read{all:true}`，单条点击调 `mark_read{ids:[id]}` 并跳 `link`；对该面所有登录角色可见。
+
+读权限门控：页面内的 tab、卡片、表格若其读方法（§6.5）不在 `buttons[]` 中，则**隐藏**（不是禁用），避免 1103 弹错；`buttons[]` 含 query 方法 ID（`permissions.json` 对 query 同样生成 Casbin 策略）。
+
+命名：elegant-router 目录式，`views/apps/detail/[app].vue` → key `apps_detail`，path `/apps/detail/:app`。详情页内部页签用 `?tab=` 查询参数 + `modules/` 子组件（不展开为子路由，避免动态段位于中间）。`角色` 列为 `meta.roles`（空 = 该面所有角色）；`按钮码` 列列出页面使用的 mutation 方法 ID；`组件` 列为 NaiveUI 关键组件。i18n key 前缀 `route.<key>`、`page.<module>.*`。
+
+### 6.1 developer（`apps/developer`）
+
+| key | path | 页面 | 角色 | 按钮码 | 组件 / store |
+|---|---|---|---|---|---|
+| `login` | `/login/:module(pwd-login\|register\|reset-pwd\|totp\|verify-email)?` | 登录（constant，blank） `[搬: views/_builtin/login]`，去掉 `code-login`、`bind-wechat`，新增 `totp`、`verify-email` | — | `auth.login`、`auth.register`、`auth.verify_email`、`auth.password.reset` | NForm、NInput、useCaptcha `[搬]`；authStore |
+| `invites-accept` | `/invites/accept` | 接受邀请（需登录，`hideInMenu`） | 任意 | `dev.invites.accept` | NResult |
+| `home` | `/home` | 工作台：我的组织、待办（校验失败 / 被驳回 / 灰度中）、配额用量卡（仅 `hasAuth('dev.usage.get')`，即 Admin+） | 全部 | — | NGrid、NStatistic、`useEcharts` `[搬: hooks/common/echarts.ts]`；orgStore |
+| `orgs` | `/orgs` | 组织列表 + 创建 | 全部 | `dev.orgs.create` | NDataTable、NModal |
+| `orgs_detail` | `/orgs/detail/:org` | 组织详情：tab 资料 / 成员 / 邀请 / 用量（成员、邀请、用量 tab 仅 Admin+，按 `dev.members.list`、`dev.usage.get` 门控） | 全部 | `dev.orgs.update`、`dev.orgs.transfer_ownership`、`dev.orgs.delete`、`dev.members.invite`、`dev.members.change_role`、`dev.members.remove` | NTabs、NDataTable、NPopconfirm、NProgress（配额） |
+| `apps` | `/apps` | 小程序列表（按当前组织，筛选 state/listing） | 全部 | `dev.apps.create` | NDataTable、`useTable` `[搬: packages/hooks/use-table.ts]`、StatusBadge |
+| `apps_create` | `/apps/create` | 登记小程序（`hideInMenu`）；成功后弹 `app_secret` 一次性展示 | Editor+ | `dev.apps.create` | NForm、NUpload（图标）、SecretRevealModal |
+| `apps_detail` | `/apps/detail/:app` | 小程序详情，tab：overview / versions / reviews / releases / host-bindings / credentials / webhooks / authorizations / analytics / files / i18n；host-bindings、credentials、webhooks、authorizations、files 五个 tab 只对 Admin+ 显示（读方法均为 Admin+） | 全部 | `dev.apps.update`、`dev.apps.delete`、`dev.apps.i18n.put`、`dev.apps.secret.rotate`、`dev.apps.capabilities.request`、`dev.apps.host_bindings.request`、`dev.apps.delist`、`dev.apps.relist`、`dev.releases.create/rollout/rollback`、`dev.oauth_client.update`、`dev.oauth_client.secret.rotate`、`dev.oauth_client.webhook.test`、`dev.webhooks.deliveries.redeliver`、`dev.files.delete` | NTabs（`?tab=`）、各 `modules/*.vue`（§7） |
+| `versions_upload` | `/versions/upload/:app` | 上传版本（`hideInMenu`） | Editor+ | `dev.versions.upload`、`dev.versions.upload_sessions.create/complete/abort` | §7.1 |
+| `versions_detail` | `/versions/detail/:ver` | 版本详情：校验报告、页面列表、分包体积、两级审核结果、下载 | 全部 | `dev.versions.submit_review`、`dev.versions.withdraw`、`dev.versions.download` | NDescriptions、NTree（包结构）、NTimeline（审核）、NAlert |
+| `search` | `/search` | 本组织小程序 / 版本检索 | 全部 | — | NInput、NList、高亮 |
+| `account` | `/account` | 账号：资料、改密、MFA、语言 | 全部 | `auth.password.change`、`auth.mfa.enroll/verify/disable` | NForm、NQrCode（TOTP） |
+| `docs` | `/iframe-page/:url` | 文档中心（`VITE_MP_DOCS_URL`） `[搬: views/_builtin/iframe-page]` | 全部 | — | |
+| `403/404/500` | | `[搬]` | | | |
+
+### 6.2 tenant（`apps/tenant`）
+
+| key | path | 页面 | 角色 | 按钮码 | 组件 / store |
+|---|---|---|---|---|---|
+| `login` | `/login/:module(pwd-login\|reset-pwd\|totp)?` | 登录（品牌 Logo / 主色已注入） | — | `auth.login` | |
+| `home` | `/home` | 租户看板（§7.5） | 全部 | — | echarts |
+| `host-apps` | `/host-apps` | 宿主 App 列表 / 登记 | TenantOwner、TenantAdmin、TenantHostAdmin（`tenant.host_apps.list/get` 已放宽到 TenantHostAdmin+，只见 `host_app_admin` 名下 App；创建 / 编辑 / 停用按钮仍只对 TenantAdmin 显示） | `tenant.host_apps.create`、`tenant.host_apps.update`、`tenant.host_apps.suspend`、`tenant.host_apps.unsuspend` | NDataTable |
+| `host-apps_detail` | `/host-apps/detail/:host` | 宿主详情：资料（TenantAdmin+）、Host Key（签发 / 轮换 / 吊销，secret 一次展示）、上架绑定、推送凭据（feature im，`VITE_MP_REALTIME` 无关，按 `hasAuth` 显示） | TenantOwner、TenantAdmin、TenantHostAdmin | `tenant.host_apps.keys.create/rotate/revoke`、`tenant.host_bindings.decide`、`tenant.host_apps.push_credentials.put/delete` | NTabs、SecretRevealModal、NCountdown（rotating 7 天） |
+| `host-bindings` | `/host-bindings` | 待批准上架绑定队列 | TenantOwner、TenantAdmin、TenantHostAdmin | `tenant.host_bindings.decide` | NDataTable、ConfirmReasonDialog |
+| `developer-orgs` | `/developer-orgs` | 开发者组织：入驻审批、封禁 | TenantOwner、TenantAdmin | `tenant.developer_orgs.approve/suspend/unsuspend` | NDataTable、NTag |
+| `developer-orgs_detail` | `/developer-orgs/detail/:org` | 组织资料、成员、小程序、用量 | 同上 | 同上 | NDescriptions |
+| `apps` | `/apps` | 本租户小程序 | TenantOwner、TenantAdmin | `tenant.apps.force_offline/restore/suspend/unsuspend` | NDataTable、ConfirmReasonDialog |
+| `apps_detail` | `/apps/detail/:app` | 小程序：版本、发布、能力申请裁决 | TenantOwner、TenantAdmin | `tenant.apps.capabilities.decide` + 上行 | NTabs |
+| `reviews` | `/reviews` | 租户审核队列（§7.2） | TenantOwner、TenantAdmin、TenantReviewer | `tenant.reviews.claim/release/decide` | NDataTable、NBadge |
+| `reviews_detail` | `/reviews/detail/:id` | 审核工作台：包信息、校验报告、模板 checklist、裁决 | 同上 | `tenant.reviews.claim/release/decide` | §7.2 |
+| `review-templates` | `/review-templates` | 审核模板 CRUD | TenantOwner、TenantAdmin | `tenant.review_templates.create/update/delete` | NDynamicInput |
+| `users` | `/users` | 终端用户：封禁 | TenantOwner、TenantAdmin | `tenant.users.ban/unban` | NDataTable |
+| `users_detail` | `/users/detail/:usr` | 用户授权记录、撤销 | 同上 | `tenant.users.authorizations.revoke` | NDataTable |
+| `search` | `/search` | 租户内检索（apps / orgs / versions） | 全部 | — | NTabs + NList |
+| `analytics` | `/analytics` | 统计（按宿主 / 小程序下钻，导出 CSV） | 全部 | `tenant.analytics.export` | echarts、NDatePicker、ExportTaskDrawer |
+| `audit` | `/audit` | 审计列表 / 导出 | 全部 | `tenant.audit.export` | NDataTable、JsonViewer |
+| `settings` | `/settings` | tab：general / review-mode / locales / branding / domains / auth-policy / i18n / notify；auth-policy tab 读写 `tenant.auth_policy.get/update`（`disabled_scopes[]`、`force_mfa_roles[]`、`user_source_default`），其余 tab 读 `tenant.settings.get`、写 `tenant.settings.update`（提交体**不含** `auth_policy` 字段，避免两个写入口）；i18n tab 用 `tenant.i18n_overrides.list/put/delete`；domains tab 仅 TenantOwner | TenantOwner、TenantAdmin | `tenant.settings.update`、`tenant.auth_policy.update`、`tenant.domains.create/verify/delete`、`tenant.i18n_overrides.put/delete` | NTabs、NColorPicker、NUpload（Logo） |
+| `featured` | `/featured` | 推荐位：按 slot（可选限定宿主）拖拽排序 items | TenantOwner、TenantAdmin | `tenant.featured.set` | NDataTable、`vue-draggable-plus`、NSelect（宿主） |
+| `members` | `/members` | 租户成员与角色 | TenantOwner、TenantAdmin | `tenant.members.add/change_role/remove` | NDataTable、NSelect |
+| `usage` | `/usage` | 配额用量 | TenantOwner、TenantAdmin | — | NProgress |
+
+### 6.3 operations（`apps/operations`）
+
+| key | path | 页面 | 角色 | 按钮码 | 组件 / store |
+|---|---|---|---|---|---|
+| `login` | `/login/:module(pwd-login\|totp)?` | 登录（MFA 强制，无注册） | — | `auth.login` | |
+| `home` | `/home` | 全局看板：租户数、小程序数、待复核、平台 DAU 趋势、后端健康卡 | 全部 | — | echarts、NStatistic |
+| `tenants` | `/tenants` | 租户列表 / 开通 `[搬: api/tenant.rs]` | PlatformAdmin、PlatformFinance、PlatformAuditor、PlatformSecurity | `admin.tenants.create/update/suspend/unsuspend/tombstone`、`admin.tenants.plan.set` | NDataTable、ConfirmReasonDialog（第二审批） |
+| `tenants_detail` | `/tenants/detail/:tnt` | 租户详情：套餐配额、域名、成员、用量、审计 | 同上 | 同上 | NTabs |
+| `tenant-applications` | `/tenant-applications` | 官网申请审批 | PlatformAdmin | `admin.tenant_applications.decide` | NDataTable |
+| `plans` | `/plans` | 套餐模板 | PlatformAdmin、PlatformFinance | `admin.plans.create/update/delete` | NForm（13 项配额） |
+| `domains` | `/domains` | 自定义域名与证书 | PlatformOps | `admin.domains.activate` | NDataTable |
+| `reviews` | `/reviews` | 平台复核队列（`stage=platform`） | PlatformReviewer、PlatformAdmin | `admin.reviews.claim/release/decide` | 同 tenant §7.2，含"抽审"标签 |
+| `reviews_detail` | `/reviews/detail/:id` | 复核工作台 | 同上 | 同上 | |
+| `apps` | `/apps` | 跨租户小程序（`X-Tenant-Id` 可选） | PlatformAdmin、PlatformSecurity、PlatformReviewer、PlatformAuditor | `admin.apps.force_offline/restore/suspend` | NDataTable + 租户切换器 |
+| `developer-orgs` | `/developer-orgs` | 跨租户开发者组织 | PlatformAdmin、PlatformSecurity | `admin.developer_orgs.suspend/unsuspend` | |
+| `users` | `/users` | 控制台账号 `[搬: admin_impl/admin_users.rs]` | PlatformAdmin | `admin.users.create/update/disable/enable/reset_password` | NDataTable、NForm |
+| `access_roles` | `/access/roles` | 角色 `[搬: api/casbin.rs]` | PlatformAdmin | `admin.roles.create/update/delete/assign/unassign` | NDataTable、NTransfer（分配用户） |
+| `access_policies` | `/access/policies` | Casbin 策略 | PlatformAdmin | `admin.policies.create/delete` | NDataTable、NCode |
+| `access_menus` | `/access/menus` | 菜单与同步 `[搬: api/menu.rs]` | PlatformAdmin | `admin.menus.create/update/delete`、`admin.menus.sync_policies` | NTree、拖拽 `vue-draggable-plus` |
+| `oauth_scopes` | `/oauth/scopes` | scope 目录 | PlatformAdmin | `admin.scopes.*` | |
+| `oauth_keys` | `/oauth/keys` | 签名密钥 / JWKS 轮换 | PlatformOps | `admin.signing_keys.rotate` | ConfirmReasonDialog（紧急轮换第二审批） |
+| `search-ops` | `/search-ops` | 索引列表、重建、健康 | PlatformOps | `admin.search.indexes.rebuild` | NDataTable、NProgress |
+| `analytics-ops` | `/analytics-ops` | 分析后端、切换、补数 | PlatformOps | `admin.analytics.backend.switch/backfill` | |
+| `analytics` | `/analytics` | 全平台 / 按租户看板 | PlatformAdmin、PlatformAuditor、PlatformFinance | — | echarts |
+| `i18n` | `/i18n` | 后端词条热更新 | PlatformAdmin | `admin.i18n.messages.*` | NDataTable 可编辑单元格 |
+| `approvals` | `/approvals` | 双人审批队列 | 对应角色 | `admin.approvals.approve/reject` | NDataTable；本人发起的行按钮禁用并标 `requested_by = me` |
+| `audit` | `/audit` | 全平台审计 | PlatformAuditor、PlatformAdmin、PlatformSecurity | `admin.audit.export` | |
+| `notify-templates` | `/notify-templates` | 通知模板 | PlatformAdmin | `admin.notifications.templates.*` | NForm + 预览 |
+| `system` | `/system` | 健康、指标、`platform_settings` `[搬: monitoring/]` | PlatformOps | `admin.system.settings` | NDescriptions、NAlert |
+
+### 6.4 website（`apps/website`，全部 `constant: true`，blank 布局）
+
+| key | path | 页面 | 接口 |
+|---|---|---|---|
+| `home` | `/` | 价值主张、三端截图、租户开通三步、开发者接入三步 | — |
+| `pricing` | `/pricing` | 套餐对比（D 节表格，静态） | — |
+| `apply` | `/apply` | 租户申请表单 + 验证码 | `public.tenant_applications.create` |
+| `announcements` | `/announcements` | 公告列表 | `public.announcements.list` |
+| `docs` | `/docs/*` | VitePress 独立构建产物，由 Nginx 挂到 `/docs/`（不在 Vue 路由内） | — |
+| `account_authorizations` | `/account/authorizations` | 我的授权 H5（§7.6） | `open.authorizations.list/revoke`、`open.users.me` |
+| `404` | | `[搬]` | |
+
+### 6.5 读方法映射（query 方法 → 页面；用于 §6 读权限门控与 CI 覆盖检查）
+
+| app | 方法 ID | 页面 / 组件 |
+|---|---|---|
+| developer | `dev.orgs.list`、`dev.orgs.get`、`dev.members.list`、`dev.usage.get` | `orgs`、`orgs_detail`、`home` 配额卡 |
+| developer | `dev.apps.list`、`dev.apps.get`、`dev.apps.host_bindings.list`、`dev.oauth_client.get`、`dev.webhooks.deliveries.list`、`dev.authorizations.stats`、`dev.authorizations.list`、`dev.files.list`、`dev.analytics.query` | `apps`、`apps_detail` 各 tab |
+| developer | `dev.versions.list`、`dev.versions.get`、`dev.reviews.get`、`dev.releases.list`、`dev.search` | `apps_detail?tab=versions/reviews/releases`、`versions_detail`、`search` |
+| developer | `dev.inbox.list` | `GlobalInbox` |
+| tenant | `tenant.dashboard.get`、`tenant.usage.get`、`tenant.analytics.query` | `home`、`usage`、`analytics` |
+| tenant | `tenant.host_apps.list`、`tenant.host_apps.get`、`tenant.host_apps.keys.list`、`tenant.host_bindings.list` | `host-apps`、`host-apps_detail`、`host-bindings` |
+| tenant | `tenant.developer_orgs.list`、`tenant.developer_orgs.get`、`tenant.apps.list`、`tenant.apps.get` | `developer-orgs*`、`apps*` |
+| tenant | `tenant.reviews.list`、`tenant.reviews.get`、`tenant.review_templates.list`、`tenant.review_templates.get` | `reviews*`、`review-templates`（`tenant.review_templates.list/get` 已对 TenantReviewer 开放） |
+| tenant | `tenant.users.list`、`tenant.users.get`、`tenant.users.authorizations.list` | `users*` |
+| tenant | `tenant.settings.get`、`tenant.auth_policy.get`、`tenant.i18n_overrides.list`、`tenant.featured.list`、`tenant.members.list` | `settings`、`featured`、`members`；登录后覆盖词条加载见 §4 |
+| tenant | `tenant.search`、`tenant.audit.list`、`tenant.inbox.list` | `search`、`audit`、`GlobalInbox` |
+| operations | `admin.tenants.list`、`admin.tenants.get`、`admin.tenant_applications.list`、`admin.plans.list`、`admin.domains.list` | `tenants*`、`tenant-applications`、`plans`、`domains` |
+| operations | `admin.reviews.list`、`admin.apps.list`、`admin.apps.get`、`admin.developer_orgs.list` | `reviews*`、`apps`、`developer-orgs` |
+| operations | `admin.users.list`、`admin.users.get`、`admin.roles.list`、`admin.policies.list`、`admin.menus.list` | `users`、`access_*` |
+| operations | `admin.scopes.list`、`admin.signing_keys.list`、`admin.search.indexes.list`、`admin.search.indexes.health`、`admin.analytics.backend.get`、`admin.analytics.query` | `oauth_*`、`search-ops`、`analytics-ops`、`analytics` |
+| operations | `admin.i18n.messages.list`、`admin.approvals.list`、`admin.audit.list`、`admin.system.health`、`admin.system.metrics`、`admin.notifications.templates.list`、`admin.inbox.list` | `i18n`、`approvals`、`audit`、`system`、`notify-templates`、`GlobalInbox` |
+
+`admin.*.*` 的 CRUD 通配（`admin.plans.*` 等）按 `list/get/create/update/delete` 展开，与 `product/user-stories.md` 附录 A 规则 1 一致。CI 任务 `scripts/check-route-methods.mjs` 断言：catalog 中每个 `dev.*` / `tenant.*` / `admin.*` 方法 ID 至少出现在 §6 按钮码列或本表一次。
+
+## 7. 关键页面规格
+
+### 7.1 版本上传（developer `versions_upload`，`modules/upload-form.vue`）
+
+两条路径，按包大小**确定性选择**：包 ≤ 20 MB → `dev.versions.upload`（单请求 multipart：`package` zip + 表单字段，`request_id` 作为表单字段）；包 > 20 MB（企业套餐总包上限可达 40 MB）→ 分片：`dev.versions.upload_sessions.create` → 按 `parts[{n,url}]` PUT → `dev.versions.upload_sessions.complete{etags[]}`，用户取消或放弃续传时 `dev.versions.upload_sessions.abort`（复用 `state-machines.md` §9 `upload_session`）。两条路径的响应同为 `{version_ref, state:'validating'}`。
+
+| 区块 | 规格 |
+|---|---|
+| 入口 | `apps_detail?tab=versions` 的"上传版本"按钮（`hasAuth('dev.versions.upload')`），小程序 `state ∈ {draft, active}` 才可用 |
+| 选择包 | NUpload `accept=".zip"`，`:max=1`，`:default-upload="false"`；前端预检：扩展名、大小 ≤ 套餐 `max_total_pkg_mb`（当前用户有 `dev.usage.get`〔Admin+〕时取其值，否则只校验 ≤ 40 MB 平台硬上限，以服务端 3101 为准）、用 `JSZip` 在浏览器内只读目录列表，检查 `main/app-config.json`、`main/logic.js` 是否存在、`project.config.json.appid === app_id \|\| app_alias`；任一失败显示 NAlert 并禁用提交（服务端仍是权威） |
+| 表单 | `version_name`（semver，必填）、`release_notes`（NInput textarea，≤ 2000 字）、`declared_capabilities[]`（NCheckboxGroup，选项来自 `miniapp.capabilities` 已批准 + 可申请）、`declared_scopes[]`（NSelect multiple，来自 scope 目录） |
+| 上传进度 | 单请求：`onUploadProgress` → NProgress（百分比 + 速率）；分片路径：片大小取响应 `part_size`，并发 3，`parts[].url` PUT，失败片指数退避 3 次；页面刷新后从 `useUploadSessionStore`（`localStg`）恢复未完成会话（24h 内，`upload_session.expires_at`），恢复前要求重新选择同一文件并比对 `sha256`，不一致则 `abort` 后重新开始 |
+| 提交后 | 响应 `{version_ref, state:'validating'}` → 跳 `versions_detail`，页面轮询 `dev.versions.get`（2s，最多 60 次）直到 `state ∈ {dev, invalid}`；轮询期间顶部 NAlert"校验中" |
+| 校验报告 | `scan_report` 渲染为 NCollapse：结构检查 / appId / 大小（主包与各分包 NProgress 对比套餐上限）/ 静态扫描（NDataTable：规则、文件、行、严重度）；`invalid` 时 `details.violations[]` 置顶红色，并给"重新上传"按钮 |
+| 错误 | `3100 PackageInvalid`（显示 violations）、`3101 PackageTooLarge`、`3102 PackageAppIdMismatch`、`3105 PackageScanFailed`、`1304 TenantQuotaExceeded`（显示 `details.quota`）、`1603 FileUploadIncomplete`（分片路径，提示续传） |
+
+### 7.2 审核队列与工作台（tenant `reviews` / `reviews_detail`；ops 同构，`stage=platform`）
+
+| 区块 | 规格 |
+|---|---|
+| 队列 | NDataTable，列：小程序、版本、提交人、提交时间、`due_at` 倒计时（NCountdown，过期标红 `expired`）、状态（pending / claimed + 领取人头像）、是否抽审（ops）。筛选 `state`、关键字；默认 `created_at DESC`。行操作：**领取**（`pending` 且 `hasAuth('tenant.reviews.claim')`）、**释放**（`claimed_by = me` 或 Admin）、**进入** |
+| 自审拦截 | 行内 `submitted_by === me` 时领取按钮禁用，title "不能审核本人提交（3202）" |
+| 工作台左栏 | 版本信息（NDescriptions）、校验报告（复用 §7.1 组件）、包结构 NTree、声明能力 / scope 与小程序已批准集合的差异（NTag 高亮新增项）、历史审核 NTimeline（`dev.reviews.get` 同形数据） |
+| 工作台右栏 | 审核模板 checklist（`tenant.review_templates.list` 取 `is_default` 模板，可切换；NCheckbox 列表，`required` 项必须勾选）；裁决 NRadioGroup `approve / reject`；`reason`（reject 必填，≥ 5 字 ≤ 500 字）；`expected_revision` 隐藏字段 |
+| 领取状态 | 未领取时右栏整体禁用并提示"先领取"（`3204 ReviewNotClaimed`）；他人领取时显示领取人与 2h 自动释放倒计时 |
+| 提交 | `tenant.reviews.decide`；成功 toast，队列 query 失效；`3201 ReviewAlreadyDecided` → 刷新并只读；`3901` → 冲突态；approve 后若进入平台复核显示"已转平台复核（抽审命中）" |
+| 实时窗（ops，可选） | `VITE_MP_REALTIME=Y` 时右上角 NDrawer 接 realtime 面，显示该租户审核员的实时领取 / 裁决事件；默认构建不含 |
+
+### 7.3 发布面板（developer `apps_detail?tab=releases`，`modules/release-panel.vue`）
+
+| 区块 | 规格 |
+|---|---|
+| 概要条 | stable 槽（版本名 / `version_code` / 上线时间）、candidate 槽（版本名 / ratio）、`listing`、`revision`；数据 `dev.releases.list` |
+| 发布弹窗 | 选择 `approved` 版本（NSelect，只列 `state=approved`）；灰度比例 NSlider `0–100` step 5 + NInputNumber 联动，刻度 10/50/100；`ratio=100` 显示"全量：旧 stable 将被替代"；`note`；提交 `dev.releases.create {version_ref, ratio, note, expected_revision}`。门禁失败 `3300 ReleaseGateFailed` 在弹窗内列出 `details.gates[]`，每项带跳转（`host_binding` → host-bindings tab，`capabilities_approved` → credentials tab，`quota` → usage） |
+| 调整比例 | candidate 行"调整比例"：NSlider 最小值 = 当前 ratio（`3303 RolloutRatioInvalid` 不能降低）；=100 时按钮文案"全量" |
+| 回滚 | `hasAuth('dev.releases.rollback')`；ConfirmReasonDialog：目标版本 NSelect（默认上一个 `superseded` stable，列表来自 `dev.releases.list`）、显示"将铸造新 version_code"、输入小程序名二次确认；提交 `dev.releases.rollback {to_version_ref?}` |
+| 上下架 | `dev.apps.delist/relist`，原因必填；`tenant_offline / platform_offline` 时按钮禁用并显示 `listing_reason` 与下架方 |
+| 历史 | `release_event` NTimeline：created / rollout / rolled_back / superseded / delisted，含操作者、ratio、note、`version_code` |
+
+### 7.4 OAuth 客户端配置（developer `apps_detail?tab=credentials`，`modules/oauth-client.vue`）
+
+| 区块 | 规格 |
+|---|---|
+| 环境切换 | NRadioGroup `sandbox / production`（`?env=`），两套独立配置与 secret |
+| AppSecret | 只显示 `created_at` 与掩码；"轮换"→ `dev.apps.secret.rotate`，SecretRevealModal（一次性，复制按钮，关闭需勾选"我已保存"） |
+| OAuth 客户端 | `client_id` 只读；`token_endpoint_auth_method` NSelect（`client_secret_basic / client_secret_post / private_key_jwt`，`private_key_jwt` 需企业版 `auth_tier`，否则禁用并提示）；`jwks` NInput JSON（校验 kty/kid）；`redirect_uris[]` NDynamicInput（https 或自定义 scheme）；`allowed_domains{request,upload,download,socket}` 四组 NDynamicTags（域名正则，不允许 `*` 裸通配，允许 `*.example.com`）；`ip_allowlist[]`（CIDR）；提交 `dev.oauth_client.update` 带 `expected_revision` |
+| client_secret | "轮换"→ `dev.oauth_client.secret.rotate?env=`，SecretRevealModal |
+| Webhook | `webhook_url`（https）、`webhook_events[]` NCheckboxGroup（事件目录来自 `open.authorizations.webhook_events`）；"测试"→ `dev.oauth_client.webhook.test` 发 `ping`，结果 NResult（HTTP 状态、耗时、签名头示例）；投递记录 NDataTable（`dev.webhooks.deliveries.list`：event、状态、尝试次数、下一次重试），行操作"重投" `dev.webhooks.deliveries.redeliver` |
+| scope | 已批准 scope NTag；申请新 scope → `dev.apps.capabilities.request`（随下一次审核确认，提示文案） |
+
+### 7.5 租户看板（tenant `home`，`modules/*`）
+
+`tenant.dashboard.get` 一次取汇总；趋势图走 `tenant.analytics.query`。
+
+| 卡片 / 图 | 数据 | echarts |
+|---|---|---|
+| 顶部 NStatistic ×6 | 小程序数、待审数（点击 → `reviews`）、宿主 App 数、DAU、MAU、更新成功率 | — |
+| DAU / MAU 趋势 | `metric=dau,mau&group_by=day`，NDatePicker 7 / 30 / 90 天（上限 = 套餐 `analytics_retention_days`） | line，`useEcharts` `[搬]` |
+| 按宿主 App 启动 | `metric=launches&group_by=host_app` | bar |
+| 版本分布 | `metric=version_distribution` | pie（饼图 `[搬: views/home/modules/pie-chart.vue]`） |
+| 更新漏斗 | `metric=update_funnel`（manifest → download → ready → launch） | funnel |
+| 配额用量 | `tenant.usage.get` | NProgress 列表，> 80% 黄、> 95% 红 |
+
+`3600 AnalyticsDisabled` → 卡片显示"统计未开启（套餐）"；`3601` → 内联错误 + 重试，保留上次数据。
+
+### 7.6 我的授权 H5（website `account_authorizations`，blank 布局）
+
+- 加载方式：只经 `MPAuth.openAuthorizations`（`sdk/ext-bridge-protocol.md` §6）进入：SDK UI Kit 在宿主 WebView 打开 `https://www.example.com/account/authorizations?lang=`，并在页面脚本执行前注入 `window.__mp = { token, sessionExpired() }`，`token` 为当前小程序的 SDK 用户 token（`oauth.token.device` 签发，`aud=<app_id>.sdk`，scope 含 `openid`）；`open.authorizations.list` 按 token 的用户返回该用户在本租户的全部授权。无 `window.__mp`（浏览器直开）时显示"请在宿主 App 内打开"，不做口令登录，页面不做 PKCE。
+- 请求：`@sa/axios` 实例指向 `VITE_OTHER_SERVICE_BASE_URL.open`，`Authorization: Bearer <token>`；`open.users.me` 取昵称头像（`oauth.session.me` 需设备会话，H5 不持有）；`open.authorizations.list` 渲染列表（小程序图标、名称、已授 scope、授权时间）；每项"撤销"→ ConfirmReasonDialog（不需原因，只确认）→ `open.authorizations.revoke`。
+- 视觉：移动端优先，单列，`max-width: 640px`，NList + NThing，按钮 ≥ 44px 触达；`prefers-color-scheme` 跟随系统；`lang` 查询参数决定 locale。
+- 错误：`3414 OAuthTokenRevoked / 1102` → 提示"会话失效，请重新登录"并调用注入的 `window.__mp.sessionExpired()` 通知 SDK 刷新或重新授权；无网络 → 只读缓存列表 + 横幅。
+
+## 8. 状态管理（Pinia）
+
+`[搬: src/store/modules/{app,theme,tab,route,auth}]` 原样。新增（`packages/shared/src/stores/`，各 app 按需注册）：
+
+| store | 字段 | 持久化 | 使用方 |
+|---|---|---|---|
+| `useOrgStore` | `orgs[]`（来自 user_info）、`currentOrgRef`、`usage` | `localStg.currentOrg` | developer；切换时 `routeStore.resetRouteCache()`，列表 query 失效 |
+| `useOpsTenantStore` | `tenantRef \| null`、`tenantName` | `localStg.opsTenant` | operations；写 `X-Tenant-Id` |
+| `useBrandingStore` | `tenantRef, name, logoUrl, primaryColor, locales[], authIssuer` | `sessionStorage` | tenant（§10） |
+| `useUploadSessionStore` | `sessions{appRef → {session_ref, parts[], done[]}}` | `localStg` | developer 分片续传 |
+| `useApprovalStore` | `pending[]`（本人发起、待第二审批的 `approval_id`） | 内存 | operations；R4 每 15 s 轮询 `admin.approvals.list`（`page_size=200`），在客户端按 `approval_id` 匹配状态（catalog 未定义过滤参数，不传 `mine`） |
+
+服务端数据不进 Pinia：列表 / 详情用 `useList(query)` / `useMutation(cmd)`（console-sdk composables，`[参: frontend/packages/sdk/src/composables.ts]`），内部用 `shallowRef` + `AbortController`，页面卸载自动取消。
+
+## 9. i18n
+
+- vue-i18n 11 `[搬: src/locales]`；`src/locales/langs/{zh-cn,en-us,ja-jp}.ts` 由 `@mp/web-locales` re-export；NaiveUI `dateZhCN / zhCN` 等 `[搬: src/locales/naive.ts]` 增加 `jaJP`。
+- 命名空间：`route.<key>`（菜单）、`page.<module>.<field>`（页面）、`common.*` `[搬]`、`labels.<enum>.<value>`（状态枚举，如 `labels.version_state.tenant_review`，枚举值不得直出）、`error.<key>`（与 `error-codes.md` i18n key 同名，CI 校验词典全部码存在于三种语言；SDK 本地 9000–9099 码的 `sdk.*` key 同样纳入）、`perm.<methodId>`（按钮名与门控原因）。
+- 租户覆盖：`tenant.i18n_overrides` 随 `auth.user_info` 下发为 `{locale: {key: text}}`，登录后 `mergeLocaleMessage`；只允许覆盖 `page.* / labels.*`，`error.*` 不可覆盖。
+- 语言切换顺序：`?lang=` → `userInfo.locale` → 浏览器 → 租户默认 → `zh-CN`；切换调用 `routeStore.updateGlobalMenusByLocale()` `[搬]`。
+
+## 10. 租户品牌注入（tenant）
+
+1. `main.ts` 在 `setupStore` 之后、`setupRouter` 之前执行 `await bootstrapBranding()`：`GET /api/v1/public/tenant-branding?domain=${location.hostname}`（`@sa/axios`，无鉴权，`max-age` 由后端控制；失败 3 次 → 使用默认品牌并显示警告条，不阻塞登录）。
+2. 写 `useBrandingStore`；`themeStore.updateThemeColors({ primary: primaryColor })` `[搬: store/modules/theme]` 并把 `NConfigProvider` 的 `themeOverrides` 常用色派生（`@sa/color` `getPaletteColorByNumber`）；`document.title = name`；`<link rel="icon">` 换 `logo_url`；`global-logo` 组件 `[搬: layouts/modules/global-logo]` 读 store。
+3. `locales[]` 限制语言切换器可选项；`auth_issuer` 传给登录页 "SSO" 链接（企业版）。
+4. 自定义域名未验证（`public.tenant_branding.get` 返回 `1300`）→ 显示 404 风格页"域名未绑定租户"。
+
+## 11. 错误 / 空 / 加载 / 冲突状态（`packages/shared` 组件，禁止页面自造）
+
+| 状态 | 触发 | 组件 / 表现 |
+|---|---|---|
+| loading | 首次请求 | `AsyncBoundary`：NSkeleton（表格 5 行 / 卡片）；> 300 ms 才显示；`aria-busy` |
+| empty | 总数 0 且无筛选 | `EmptyState`（NEmpty + 主动作，受 `hasAuth` 门控） |
+| no-results | 有筛选且 0 | 显示当前条件 + "清除筛选" |
+| error（可重试） | `1003 / 1005 / 3501 / 3601` | 内联 NAlert + 重试；保留上次数据（stale 标记）；显示 `request_id` |
+| error（不可重试） | 其余 4xx | NAlert，文案 `error.<key>`，`details` 按码渲染（`1001` 的 `fields[]` 映射回表单项） |
+| 403 | 路由 `meta.roles` 不满足或 `1103` | `[搬: views/_builtin/403]`，附所需角色说明 |
+| 404 | 未知路由 / `1002 / 3000 / 3104` | `[搬: views/_builtin/404]`；详情 404 不泄露资源是否在其他组织 |
+| conflict | `3901` | 表单保留输入，NAlert "已被他人修改（current_revision）"，按钮"查看最新"→ 刷新数据并重新填充 `expected_revision` |
+| pending-approval | `3902` | NResult info "已登记，待第二审批（approval_id）"，operations 顶栏 badge |
+| quota | `1304 / 3700 / 3701` | NAlert warning，显示 `details.quota{name,limit,used}` + 链接 `usage` |
+| rate-limited | `1005` | NAlert + `Retry-After` 倒计时，按钮禁用至到期 |
+| offline | `navigator.onLine=false` | 顶部横幅，所有 mutation 按钮禁用 |
+| secret-reveal | 密钥仅一次 | `SecretRevealModal`：`maskClosable=false`，复制后才能关闭 |
+
+表单：NForm 规则由 `scripts/gen-sdk.mjs` 从 catalog 载荷生成 `rules.<methodId>`（必填、长度、正则）；提交按钮 `loading` 防重；服务端 `1001` 的 `details.fields[]` 回填 `formRef.validate` 错误。
+
+## 12. 可访问性与响应式
+
+- WCAG 2.1 AA：对比度 ≥ 4.5:1（主题色校验脚本检查租户 `primary_color` 与白 / 黑文字对比，不达标自动选深 / 浅文字）；全部交互可键盘完成；NModal / NDrawer 焦点陷阱与归还（NaiveUI 自带 `trap-focus`）；状态不只用颜色（`StatusBadge` 带文字 + 图标）；toast 区域 `aria-live="polite"`；`prefers-reduced-motion` 关闭页面过渡（`themeStore.page.animate=false`）。
+- 断点：soybean `app.isMobile`（< 768 px）`[搬]`：侧栏变抽屉；NDataTable `scroll-x` + 列优先级（`responsive: 'hide-sm'` 自定义列属性）；详情页 tab 在移动端变 NSelect；发布面板的 NSlider 在移动端仅保留 NInputNumber。
+- 控制台最小支持 1280 px 桌面与 768 px 平板；账户 H5 支持 360 px。
+- CI：`@axe-core/playwright` 对 §6 每个路由零 serious / critical。
+
+## 13. 构建、部署、测试
+
+### 13.1 构建
+
+- `pnpm -r --filter './apps/*' build`（`vp build --mode prod` `[搬]`），产物 `apps/<x>/dist`；`VITE_SOURCE_MAP=N`；wasm（`@mp/console-sdk/wasm/mp_console_{dev,tenant,ops}_bg.wasm`，每个 app 只打包自己面的一份，`sdk/console-sdk.md` §9）作为静态资源随 app 打包，`import()` 延迟加载，首屏不阻塞；`VITE_AUTOMATICALLY_DETECT_UPDATE=Y` `[搬]` 保留。
+- 契约版本：构建时写入 `contract_release_id`（`docs/contracts/catalog.json`），运行时与 `GET /api/v1/version` 比较，不一致显示"控制台版本过旧"横幅。
+- 网站：Vue app + `pnpm --filter website docs:build`（VitePress）两份产物合并到同一 dist。
+
+### 13.2 Nginx（每个 app 一个 server，`deploy/nginx/<app>.conf` `[新]`）
+
+```nginx
+server {
+  listen 443 ssl http2; server_name console.example.com *.console.example.com;   # tenant：通配 + 自定义域名由 ACME 追加
+  root /srv/web/tenant; index index.html;
+  location / { try_files $uri $uri/ /index.html; add_header Cache-Control "no-cache"; }
+  location /assets/ { add_header Cache-Control "public, max-age=31536000, immutable"; }
+  location ~* \.wasm$ { types { application/wasm wasm; } add_header Cache-Control "public, max-age=31536000, immutable"; }
+  location /api/ { proxy_pass http://mp-server:8080; proxy_set_header X-Forwarded-Host $host; }   # 同源，避免 CORS；也可直连 api.example.com
+  add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+  add_header X-Content-Type-Options nosniff always;
+  add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data: https:; connect-src 'self' https://api.example.com; style-src 'self' 'unsafe-inline'; frame-src https://www.example.com" always;
+}
+```
+
+- operations 额外 `allow <企业网段>; deny all;`。
+- website 的 `/docs/` 指向 VitePress 产物，`/account/authorizations` 允许 `frame-ancestors 'none'`（只在宿主 WebView 顶层打开）。
+
+### 13.3 测试
+
+| 层 | 工具 | 覆盖 |
+|---|---|---|
+| 单元 | vitest + `@vue/test-utils` | `menu-to-elegant` 适配器（后端菜单 fixture ↔ elegant 路由，含 `component` 补全）；`mapSdkError`（`error-codes.md` 全部码 → §11 状态分类，含 1102 静默登出、1200/1301/1303 弹窗登出、1100 不登出）；`hasAuth` / `gateReason`；`useOrgStore` 切换；上传预检（JSZip fixture：缺 `logic.js`、appid 不符、超限） |
+| 组件 | vitest + jsdom | `AsyncBoundary` 各状态；`SecretRevealModal` 关闭守卫；`ReleasePanel` NSlider 下限；`ReviewWorkbench` 未领取禁用 |
+| 契约 | vitest | `service/api/*` 只引用生成方法（AST 检查）；`locales` 三语 key 集合相等；`perm-codes.ts` 与 catalog 方法 ID 集合相等 |
+| E2E | Playwright（`web/e2e`），对接 `mp-server` 测试实例 + 种子数据 | J01 开发者注册→建组织→登记小程序→上传→校验报告；J02 提交审核→租户领取→通过（抽审命中）→平台复核通过；J03 灰度 10%→50%→全量→回滚；J04 OAuth 客户端配置→轮换 secret→Webhook ping；J05 租户登记宿主→签发 Host Key→批准绑定；J06 租户品牌自定义域名启动；J07 ops 开通租户→设套餐→第二审批封禁；J08 我的授权 H5 列表与撤销；J09 `VITE_MP_UI_GATES=N` 测试构建下前端 `hasAuth` 恒真、服务端仍拒绝（`1103`）；J10 token 过期单飞刷新与重放 |
+| a11y | `@axe-core/playwright` | §12 |
+| 视觉 | Playwright 截图快照 | 登录页、看板、发布面板（light / dark） |
+
+门禁：PR 必须 `typecheck`、`lint`、单元 + 契约测试绿；E2E 每日与发布前跑。

@@ -1,0 +1,176 @@
+# mp-search 小程序搜索与索引投影
+
+> 权威级别：服务端模块设计（第 4 级）。表 `db/schema.md` §11（`mp_search.search_outbox`、`index_state`）；接口 `api/catalog.md` `dist.search`、`dev.search`、`tenant.search`、`admin.search.indexes.*`；错误码 3500/3501；决策 D5（Typesense 默认）。架构 §O、§F（搜索层隔离）、§N。来源：[搬: `crates/backend/src/search/{traits.rs,models.rs,config.rs,client.rs,typesense_impl.rs,meilisearch_impl.rs,filter_safety.rs,multilingual/,embedding/}`]，索引 worker / 文档模型 / 查询构建 [新]。
+
+## 1. 职责
+
+把 PostgreSQL 中的小程序、版本、开发者组织投影到搜索引擎；为终端（分发面）与三个控制台提供搜索；引擎关闭时控制台走 PG 兜底。搜索索引不是真相源，可随时从 PG 重建（架构 §M）。
+
+## 2. 模块树
+
+```text
+mp-search/src/
+  engine/          [搬: search/{traits.rs, models.rs, config.rs, client.rs, typesense_impl.rs, meilisearch_impl.rs, error.rs}]
+  multilingual/    [搬: search/multilingual/{detector.rs, tokenizer.rs}]
+  embedding/       [搬: search/embedding/{traits.rs, local.rs, openai.rs}]（feature search-embedding-openai）
+  filter_safety.rs [搬: search/filter_safety.rs] + [新] FilterBuilder（§7.2）
+  schema.rs        [新] 三类索引的 IndexSchema（§4）
+  docs.rs          [新] PG 行 → 文档构造（DocBuilder）
+  outbox.rs        [新] SearchOutboxWriter（供其他域同事务写入）
+  indexer.rs       [新] search_indexer worker（§5）
+  rebuild.rs       [新] 重建流程（§6）
+  query.rs         [新] DistSearch / ConsoleSearch（§7）
+  fallback.rs      [新] PG ILIKE + pg_trgm 兜底（§8）
+  api/{dist,dev,tenant,admin}.rs
+```
+
+`SearchEngineAdapter` [搬: `search/traits.rs:17`] 原样复用：`create_index/update_index/delete_index/list_indexes`、`add_documents/delete_documents`、`search/hybrid_search`、`backend_name`、`supports_hybrid_search`。
+
+## 3. 索引命名
+
+| 索引 | 名称 | 用途 |
+|---|---|---|
+| 小程序 | `{prefix}miniapps_{tenant_uuid_nodash}_g{generation}` | 终端搜索 + 控制台 |
+| 版本 | `{prefix}versions_{tenant}_g{n}` | 控制台 |
+| 组织 | `{prefix}orgs_{tenant}_g{n}` | 租户 / 运营控制台（架构 §O 称 `developers_{tenant_id}`，本设计统一为 `orgs_` 与 catalog `type=orgs` 一致） |
+
+- `prefix` = `SEARCH_INDEX_PREFIX`（默认 `mp_{env}_`），隔离多环境共用集群。
+- 读写一律通过**别名** `{prefix}miniapps_{tenant}`（Typesense collection alias；Meilisearch 用 `swapIndexes`）指向当前 generation；重建时切别名（§6）。
+- 平台跨租户检索（运营面）：逐租户并发查询（上限 16 并发）并合并（按 `_text_match` 降序），不建全局索引；租户 > 200 时运营搜索退化为 PG 兜底。
+
+## 4. 文档模型
+
+```rust
+#[derive(Serialize)]
+pub struct MiniAppDoc {
+    pub id: String,                 // miniapp uuid
+    pub tenant_id: String,          // 冗余，过滤兜底
+    pub app_id: String, pub app_alias: Option<String>,
+    pub org_id: String,
+    pub name: String,               // 默认语言名
+    #[serde(flatten)] pub names: BTreeMap<String, String>,         // name_zh / name_en / name_ja …
+    #[serde(flatten)] pub descriptions: BTreeMap<String, String>,  // description_zh …
+    pub category: String, pub tags: Vec<String>,
+    pub host_app_ids: Vec<String>,  // approved 绑定
+    pub listing: String,            // unlisted|listed|delisted|tenant_offline|platform_offline
+    pub state: String,
+    pub version_name: Option<String>, pub version_code: Option<i64>,
+    pub launch_30d: i64,            // 来自 daily_snapshot 汇总，日更
+    pub rating: Option<f32>,        // 预留
+    pub updated_at: i64,            // unix 秒
+    pub generation: i64,            // 写入时的 outbox generation，用于防旧覆盖
+    #[serde(skip_serializing_if = "Option::is_none")] pub embedding: Option<Vec<f32>>, // 企业版 vector
+}
+```
+
+语言字段：`locale` → 后缀映射 `zh-CN→zh`、`en-US→en`、`ja-JP→ja`（`platform_settings.locales` 新增语言时映射表追加并触发 `update_index`）。schema：`name_*` / `description_*` 为 `string` + 对应语言 tokenizer（`FieldMultilingualConfig` [搬: `models.rs:69`]）；`host_app_ids`、`listing`、`category`、`state`、`org_id` 为 facet / filter 字段；`launch_30d`、`updated_at` 为 sort 字段。
+
+`VersionDoc{id, tenant_id, miniapp_id, app_id, app_name, version_name, state, submitted_by, submitted_at, updated_at, generation}`；`OrgDoc{id, tenant_id, org_ref, name, state, owner_name, company, updated_at, generation}`。
+
+## 5. Outbox 与索引 worker
+
+写入方：其他域在业务事务内调用
+
+```rust
+pub trait SearchOutboxWriter {
+    fn enqueue(&self, conn: &mut PgConnection, tenant_id: Uuid, index: IndexKind, doc_id: Uuid, op: Op /* Upsert|Delete */) -> Result<(), RepositoryError>;
+}
+```
+
+`generation`：`search_outbox.generation` 取 `nextval('mp_search.generation_seq')`（schema §11），单调全局；`payload` 为空（worker 读最新 PG 状态构造文档，避免 outbox 存旧快照）。
+
+`search_indexer` worker（`mp-server.md` §8 租约，批 500）：
+
+1. `SELECT … FROM search_outbox WHERE processed_at IS NULL ORDER BY id LIMIT 500 FOR UPDATE SKIP LOCKED`。
+2. 按 `(tenant_id, index, doc_id)` 归并，只保留最大 generation 的一条（同批内去重）。
+3. 对 Upsert：`TenantTx::run_system(Worker("search"))` 批量读 PG 当前行并构造文档（`doc.generation = outbox.generation`）；PG 行已不存在或 `state=tombstoned` → 转为 Delete。
+4. 旧覆盖保护：引擎侧文档 `generation` ≥ 本次时跳过（Typesense 用 `filter_by=generation:>={g}` 先查 id 集；Meilisearch 直接读文档）。由于 worker 单持租约且按 id 顺序处理，常态下不会乱序；该检查用于重建期间与 worker 并发的场景（§6）。
+5. 删除（墓碑）：`delete_documents`；同时在 Redis 写 `mp:search:tomb:{index}:{doc_id} = generation`（TTL 24h），重建扫描阶段据此跳过已删除文档。
+6. `add_documents`（upsert 模式）按索引分组批量提交；成功 → `processed_at=now`；失败 → `attempts += 1`，`attempts ≥ SEARCH_MAX_ATTEMPTS(10)` 时置 `processed_at=now` 并告警；死信判定为 `processed_at IS NOT NULL AND attempts ≥ 10`（成功行的 attempts 必 < 10，无需 `dead` 列）；引擎不可达 → 整批不标记，退避。
+7. 更新 `index_state.watermark = max(outbox.id)`、`last_ok_at`。
+
+`launch_30d` 日更：`daily_snapshot` worker 结束后为每租户写一条 `op=Upsert, doc_id=*` 的批量刷新任务（worker 识别 `*` 为"刷新该租户全部 listed 文档的 launch_30d 字段"，用 Typesense `update` partial）。
+
+## 6. 重建（带水位）
+
+触发：`admin.search.indexes.rebuild{tenant?, index}` 或 CLI `mp-server index rebuild --tenant <ref> --index miniapps`。请求只做 `UPDATE index_state SET rebuild_generation = rebuild_generation + 1`（无专用任务表），返回 `job_id = {tenant_ref}:{index}:{rebuild_generation}`；`search_rebuild` worker 轮询 `index_state` 中 `rebuild_generation` 大于别名当前指向物理索引 `g` 号的行并执行下列步骤。
+
+1. 新物理索引名 `…_g{rebuild_generation}`；`create_index(schema)`。
+2. 记录水位 `W = max(search_outbox.id)`（重建开始时刻）。
+3. 全量扫描 PG（按 `id` 分页 1000，`run_system(Worker)`），构造文档写入新索引；跳过 Redis 墓碑中 generation 晚于扫描读取时刻的 doc。
+4. 追平：处理 `search_outbox WHERE id > W AND tenant/index 匹配` 的记录写入**新**索引（包括已被常规 worker 处理过的；幂等）。常规 worker 在重建期间同时写旧索引（别名仍指向旧）。
+5. 切别名到新索引（原子）；`index_state.watermark = 当前 max id`；再追平一次 `id > 切换前水位` 的记录（双写窗口收尾）。
+6. 旧索引保留 24h 后删除（`admin.search.indexes.list` 可见）。
+7. 失败任一步：删除新索引，别名不动，`index_state` 记录错误。
+
+重建期间查询不中断（别名指向旧索引）。
+
+## 7. 查询
+
+### 7.1 终端 `DistSearch::search(host_ctx, q, lang, cursor, limit)`
+
+1. 套餐 `search_tier = none` 或引擎未启用 → `SearchDisabled`（3500）。引擎错误 → `SearchUnavailable`（3501，可重试）。
+2. `q` trim 后 1–64 字符（`nfr/slo-capacity-limits.md` §4 同值），否则 `InvalidParams`；语言：`lang` → `whatlang` 检测（`multilingual::detector` [搬]）→ 租户默认；`search_tier=keyword` 时只用默认语言字段，`multilingual` 及以上用检测语言字段 + 默认语言字段（`query_by=name_{l},name_{default},description_{l}`）。
+3. 构造 `SearchRequest` [搬: `models.rs:87`]：`index_name` = 别名；`filters` 由 `FilterBuilder` 生成（§7.2）；`sort_by = [_text_match desc, launch_30d desc]`；`per_page = limit`；`page` 由 cursor 解码（cursor = base64url(`{page, q_hash, exp}`)，q 变化或过期 → `CursorExpired`）；`highlight_fields=[name_{l}]`；`search_tier=vector` 时 `hybrid_search=true, hybrid_alpha=0.3`（`supports_hybrid_search` 为 false 时降级关键词）。
+4. **二次校验**：结果 id 集合回查发布快照（`mp-dist` §5 缓存），剔除 `listing ≠ listed` 或未绑定本宿主的（防止索引滞后泄露下架应用，架构 §P31 风险缓解）。
+5. 返回 `items[{appId, name, icon_url, category, versionCode, highlight}]`、`next_cursor`。
+
+### 7.2 过滤注入（`FilterBuilder`）
+
+```rust
+pub struct FilterBuilder { clauses: Vec<String> }
+impl FilterBuilder {
+    pub fn server(tenant_id: Uuid) -> Self;                         // 永远首条：tenant_id:={tenant}
+    pub fn eq(mut self, field: AllowedField, value: &str) -> Self;   // value 只允许 [A-Za-z0-9_-]，否则 InvalidParams
+    pub fn any_of(mut self, field: AllowedField, values: &[&str]) -> Self;
+    pub fn build(self) -> SearchResult<String>;                      // 末尾经 filter_safety::validate 检查
+}
+pub enum AllowedField { HostAppIds, Listing, Category, State, OrgId }
+```
+
+- 用户输入**永远不**拼接为过滤表达式：控制台的 `category`、`state` 等参数先映射到 `AllowedField` 枚举，值走白名单正则；最终字符串再交 [搬: `filter_safety.rs`]（字符白名单、`MAX_FILTER_LEN=2048`、拒绝语句串联与向量子句注入）校验。
+- 终端：`tenant_id:={t} && listing:=listed && host_app_ids:=[{host}] && state:=active`。
+- 开发者控制台：`tenant_id && org_id:=[成员组织集合]`。租户控制台：`tenant_id`。运营：逐租户 `tenant_id`。
+
+### 7.3 排序
+
+终端：相关度 × 近 30 天启动量（Typesense 多键排序：`_text_match:desc,launch_30d:desc`；Meilisearch ranking rules：`words,typo,proximity,attribute,launch_30d:desc,exactness`）。控制台：相关度，次序 `updated_at desc`。
+
+## 8. PG 兜底
+
+`SEARCH_ENGINE=none` 或引擎不可用（控制台面）：`fallback.rs` 用 `pg_trgm`：
+
+```sql
+SELECT m.id, … FROM mp_miniapp.miniapp m LEFT JOIN mp_miniapp.miniapp_i18n i ON i.miniapp_id = m.id
+WHERE m.tenant_id = current_setting('ab.tenant_id')::uuid
+  AND (m.name ILIKE '%' || $1 || '%' OR i.name ILIKE '%' || $1 || '%' OR m.app_id = $1 OR m.app_alias = $1)
+ORDER BY similarity(m.name, $1) DESC, m.updated_at DESC LIMIT $2 OFFSET $3;
+```
+
+索引：`CREATE EXTENSION pg_trgm` + `CREATE INDEX ix_miniapp_name_trgm ON mp_miniapp.miniapp USING gin (name gin_trgm_ops)`（schema §6 已建 `ix_miniapp_name_trgm`）。`$1` 转义 `%`、`_`、`\`。终端搜索**不**走兜底（返回 `SearchDisabled` / `SearchUnavailable`），避免分发面压垮 PG。
+
+## 9. 运维接口
+
+- `admin.search.indexes.list`：`list_indexes` + `index_state`（watermark、积压 = pending outbox 数、last_ok_at、rebuild_generation）。
+- `admin.search.indexes.rebuild`：§6，异步任务，返回 `job_id`。
+- `admin.search.indexes.health`：`check_health` [搬]、积压、dead 行数。
+- 引擎切换（Typesense ↔ Meilisearch）：改配置 → 新引擎全量重建所有租户 → 切换 `SEARCH_ENGINE` 并重启 api 角色；无双写。
+
+## 10. 配置
+
+`SEARCH_ENGINE`、`SearchConfig.{typesense,meilisearch,embedding,retry}` [搬]、`SEARCH_INDEX_PREFIX`、`SEARCH_INDEXER_BATCH`（500）、`SEARCH_MAX_ATTEMPTS`（10）、`SEARCH_OLD_INDEX_RETENTION_HOURS`（24）、`SEARCH_OPS_FANOUT`（16）。
+
+## 11. 指标
+
+`mp_search_outbox_pending`、`mp_search_index_lag_seconds{index_kind}`（now − 最老未处理 created_at）、`mp_search_queries_total{surface,result}`、`mp_search_latency_seconds{surface}`、`mp_search_postcheck_dropped_total`（二次校验剔除数）、`mp_search_dead_total`。
+
+## 12. 测试点
+
+| 层 | 用例 |
+|---|---|
+| L0 | `FilterBuilder`：恶意值 `x && tenant_id:=other` 被拒；输出必经 `filter_safety`；tenant 条件总在首位 |
+| L0 | 同批归并取最大 generation；Delete 覆盖 Upsert |
+| L1 | 两引擎共用契约测试（Typesense、Meilisearch 容器）：建索引、upsert、delete、过滤、语言字段命中 |
+| L2 | 下架后终端搜索立即不可见（二次校验），索引追平后文档 listing 更新 |
+| L2 | 重建中持续写入：切换后无丢失、无已删除文档回灌（墓碑） |
+| L2 | 引擎停机：终端 3501、控制台走 PG 兜底并返回结果 |

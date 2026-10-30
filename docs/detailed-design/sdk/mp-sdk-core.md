@@ -1,0 +1,411 @@
+# mp-sdk-core：SDK 内核详细设计
+
+> 对应架构文档 U 节、W 节；约定以 `_conventions/` 为准。来源根目录 `agent-code-platform`（下文简写 `acp/`）。fork 对象：`acp/crates/uakweb-sdk-core`（约 15 万行）+ `acp/sdk/bindings-{ffi,wasm,dart}`。绑定层见 `bindings.md`，桥协议见 `ext-bridge-protocol.md`。
+
+## 1. 定位与边界
+
+| 项 | 决定 |
+|---|---|
+| crate 名 | `mp-sdk-core`（库名 `mp_sdk_core`），版本从 `0.1.0` 起，语义化；`X-SDK-Version` 上报该版本 |
+| 宿主构建 | native（Android/iOS/Harmony/Flutter/桌面）编译 `realtime + media-http` 面，**不编译 `management`**（D-W 凭据隔离） |
+| 控制台构建 | wasm 每个应用只编译一个子 feature：`management-dev` / `management-tenant` / `management-ops`（R20；ops 可再加 `im`），见 `console-sdk.md` §9 |
+| 不做 | 不改 dimina；不含 AppSecret / client_secret；不含 UakWeb 的 Bot / Workbench / Federation / Billing / Matchmaking（整段删除） |
+| 运行时 | 每个 `MpSdk` 实例持有自己的 tokio runtime（native）；绑定层禁止在 UI 线程 `block_on`（doc 29 §3） |
+
+## 2. crate 布局与来源映射
+
+```
+mp-sdk-core/
+├── Cargo.toml                     feature 见 §3
+└── src/
+    ├── lib.rs                     [参: acp/crates/uakweb-sdk-core/src/lib.rs] 导出 MpSdk、MpSdkBuilder、模块 facade；删除 SdkClient 的 protocol-runtime 装配
+    ├── facade.rs                  [新] MpSdk / MpSdkBuilder / Foundation / AccountBinding（§5、§7）
+    ├── readiness.rs               [新] ReadinessVector（§6）
+    ├── namespace.rs               [新] AppNamespace：规范 appId（`mp_app_…`）→ Store 前缀 / 文件目录 / IM 会话域 / token 族
+    ├── config.rs                  [搬: config.rs] SdkConfig → MpConfig：app_id: i64 改为 host_key/base_url；去掉 invoke_layer、legacy_secret_chat_enabled
+    ├── error.rs                   [搬: error.rs + errors.rs 合并] SdkError 加 `code: i32`、`error_key`、`request_id`、`retryable`（§9）
+    ├── callbacks.rs               [搬: callbacks.rs] ProgressCallback / ConnectionStateCallback；MessageCallback 移到 im/
+    ├── platform_adapter.rs        [搬: platform_adapter.rs，6502 行削到 ~800] 只留 PlatformAdapter / PlatformStorage / PlatformTransport trait 与 Native/Wasm 适配器；删除 Rpc callback 桥
+    ├── time.rs, lock.rs, traits.rs, data_models.rs, utils.rs   [搬: 同名]
+    ├── http/
+    │   ├── api_client.rs          [搬: api_client.rs] HttpClient trait、ApiClient、HttpRequest/HttpResponse；删除 SimpleHttpClient 的同步 ureq 路径（doc 12 §2），native 只留 reqwest 异步
+    │   ├── envelope.rs            [新] `{code,message,data,pagination,request_id}` 解析（api-conventions §2）
+    │   ├── retry.rs               [新] R0–R4 重试类别（error-codes.md）
+    │   └── headers.rs             [新] X-SDK-Version / X-Dimina-Version / X-Platform / Accept-Language / traceparent
+    ├── auth/                      feature 核心
+    │   ├── mod.rs                 [参: auth.rs AuthManager] 改为 OAuth 2.0 客户端（§8）：DeviceSession、PkceState、ConsentFlow、TokenFamily
+    │   ├── device.rs              [新] Ed25519 device_key（私钥存 SecureStorage）、`dist.device.register`、`oauth.device.challenge` / `oauth.device.session`（`mpdv_`，24h）
+    │   ├── host_identity.rs       [新] HostIdentity::Mapped（host_user_token → `oauth.device.session`）/ Native（`oauth.native.otp/register/login`、`oauth.session.logout`）
+    │   ├── pkce.rs                [新] S256；交给 JS 的 code_verifier 在 SDK 内留 60 秒副本（D13，仅用于同一 `rid` 的桥结果重投，不用于兑换）
+    │   └── token_store.rs         [参: auth.rs AuthToken] 按 appId 隔离的 `<app_id>.sdk` token 族（`oauth.token.device` / refresh），SecureStorage Port 加密落盘
+    ├── request/                   feature `request`
+    │   └── trusted.rs             [新] mp.request：域名白名单（`dist.launch.check` 返回的 `allowed_domains.request`；缺失时失败关闭 3416）、自动附 `Authorization: Bearer mpat_`（`.sdk` token）
+    ├── file/                      feature `file`
+    │   ├── manager.rs             [搬: file_manager.rs] FileManager，RedbStore/RexieStore 元数据
+    │   ├── transfer.rs            [搬: file_transfer.rs] FileTransferQueue、MultipartTransferSession、续传
+    │   ├── client.rs              [搬: file_client.rs + file_client_enhanced.rs] 分片 PUT 到签名 URL（`open.files.presign/complete`）
+    │   ├── resource_task.rs       [搬: file_resource_task.rs]
+    │   └── models.rs              [搬: file_models.rs]；删除 file_protocol_client.rs（走 IM 协议的文件通道，mp 不用）
+    ├── store/                     feature `store`
+    │   ├── kv.rs                  [搬: app_kv.rs] scoped_key 改为 `appkv::v1::{app_id}::{key}`，app_id 为字符串
+    │   ├── backend.rs, factory.rs, redb_impl.rs, rusqlite_impl.rs, indexeddb_impl.rs, sqlite_wasm_impl.rs, memory_impl.rs  [搬: storage/*]
+    │   ├── layout.rs              [搬: storage_layout.rs] 目录规则 `{root}/{tenant}/{app_id}/`
+    │   ├── cache.rs               [搬: cache.rs]
+    │   └── sync.rs                [新] `open.store.sync.push/pull`（scope `store.sync`，可选）
+    ├── media/                     feature `media`
+    │   ├── types.rs, composition.rs  [搬: media/{types,composition}.rs]
+    │   ├── ffmpeg.rs              [搬: media/ffmpeg.rs] cfg(feature="ffmpeg-linked")
+    │   ├── processor.rs           [新] PlatformMediaProcessor / PlatformMediaCompositionProcessor trait（与 UDL 同名，§4）
+    │   └── image.rs               [新] compressImage 纯 Rust（image crate，png/jpeg）；视频一律走 processor
+    ├── updates/                   feature `updates`
+    │   ├── events.rs              [新] `dist.events.batch` 批量上报（≤500 条，离线队列 §10）
+    │   ├── manifest.rs            [新] 清单 URL 组装 `…/manifest?mt=<mpmt_>&lang=`（R26，不做逐次签名）；`mpmt_` 到期前 7 天 `dist.manifest_token.rotate`；SDK 不自取清单：`capabilities[]/scopes[]/allowed_domains/app_id/path` 全部来自 `dist.launch.check`；清单与包由 dimina 自行拉取
+    │   └── launch.rs              [新] `dist.launch.check`（R27）：签发 `mplt_` 启动票据、本地票据表、离线缓存（allowed 24h；delisted / suspended 不过期）
+    │   （删除 updates/{channel_poller,hole_manager,qts_confirmer,pending_queue,update_applier,…} 共 3.3 万行——那是 IM 更新流，归 im/）
+    ├── im/                        feature `im`
+    │   ├── client.rs              [搬: messaging_client.rs] PlatformMessagingClient
+    │   ├── sync.rs                [搬: sync_manager.rs + updates/ 的 IM 部分]
+    │   ├── adapter.rs             [搬: im_protocol_adapter.rs]
+    │   ├── transport/             [搬: transport/{ws,ws_native,tcp}.rs, transport_manager.rs]
+    │   ├── dialog.rs              [搬: dialog_id.rs, conversations.rs]
+    │   ├── session.rs             [新] 客服 / 通知会话（D9）
+    │   └── group/                 feature `im-group` [搬: group_channel_session/]
+    ├── p2p/                       feature `p2p` [搬: p2p/*]；`p2p-iroh` 启 iroh endpoint
+    ├── animation/                 feature `animation` [搬: animation/*，含 rlottie_backend.rs]
+    ├── sticker/                   feature `animation` [新] `open.stickers.packs.list` + 缓存
+    ├── e2ee/                      feature `e2ee` [参: p2p/e2ee.rs, crypto.rs, secure_connection.rs]；D15：取回或 MLS 重写
+    ├── management/                feature `management-dev/tenant/ops`（`console-sdk.md`）
+    │   ├── mod.rs                 ManagementClient{dev,tenant,ops}：每个 namespace 分别 `#[cfg(feature = "management-<ns>")]`
+    │   ├── generated/             由 catalog.json 生成，勿手改
+    │   └── pipeline.rs            request_id、expected_revision、单飞刷新、X-Tenant-Id
+    ├── log/
+    │   ├── mod.rs                 [参: lib.rs init_logging] tracing 订阅器，按实例 span
+    │   └── scrub.rs               [新] 脱敏（§11）
+    └── sdk_api/                   删除（UakWeb 对话 API，被 im/ 取代）
+```
+
+**删除清单**（不进入 fork）：`integrated_sdk.rs`、`sdk_api/`（5647 行）、`file_protocol_client.rs`、`storage_legacy.rs`、`wire2_config.rs` 中 UakWeb 专用常量、`group_channel_session` 里 Bot/Matchmaking/Feed/Assistant 的 Summary 与方法、`platform_adapter.rs` 的 Rpc callback 桥、`bin/`、examples/`*_harness`、`sdk-difference-harness` feature。
+
+## 3. feature 矩阵
+
+| feature | 默认 | 依赖 | 内容 | 体积增量（stripped，arm64，估） |
+|---|---|---|---|---|
+| （核心） | — | — | facade、auth、http、store 的内存后端、readiness、log | 2.5 MB |
+| `file` | 开 | 核心 | file/、`open.files.*` | +1.2 MB |
+| `media` | 开 | `file` | media/types、composition、processor trait、image 压缩 | +1.0 MB（image crate） |
+| `store` | 开 | 核心 | redb / rusqlite / IndexedDB 后端（平台决定 `client-storage-*`） | +1.5 MB（rusqlite bundled）或 +0.6 MB（仅 redb） |
+| `updates` | 开 | 核心 | 事件上报、清单签名 | +0.1 MB |
+| `request` | 开 | `auth` | 受信请求 | +0.1 MB |
+| `management-dev` / `management-tenant` / `management-ops` | 关 | 核心 | 各自一个 namespace，catalog 生成；三者互不依赖；`management` = 三者之和，仅用于 CI 全量编译 | wasm 各 +0.3–0.5 MB；native 禁止开启（CI 断言 SC-04） |
+| `im` | 关 | `store` | 协议客户端、WSS、同步、客服 / 通知会话 | +2.0 MB |
+| `im-group` | 关 | `im` | 群 / 频道 | +0.6 MB |
+| `p2p` | 关 | `store` | 发现、传输、mailbox | +0.8 MB |
+| `p2p-iroh` | 关 | `p2p` | iroh endpoint | +3.0 MB |
+| `animation` | 关 | `media` | Lottie / rlottie / APNG、贴纸 | +1.0 MB |
+| `e2ee` | 关 | `im` 或 `p2p` | 会话加密 | +0.3 MB |
+| `ffmpeg-linked` | 关 | `media` | 链接系统 FFmpeg（桌面 / 自带 FFmpeg 宿主，D14） | 外部库另计 |
+| `client-storage-redb` / `-sqlite` / `-indexeddb` | 平台 | `store` | [搬] | 见上 |
+| `native-tls` / `rustls-tls` | native-tls | — | [搬] | — |
+
+核心 + file + media + store(redb) + updates + request ≈ 6.4 MB，落在架构估计 6–9 MB 内；首版实测后更新。CI 对每个 feature 产出 `E-SZ` 报告。
+
+## 4. 对外 trait（宿主 / 绑定层实现）
+
+```rust
+// src/ports.rs [参: doc 29 §3 HostPorts]
+#[async_trait]
+pub trait SecureStorage: Send + Sync {            // token 族、device_key 落盘；Keychain / Keystore / Harmony Asset
+    async fn get(&self, ns: &AppNamespace, key: &str) -> SdkResult<Option<Vec<u8>>>;
+    async fn put(&self, ns: &AppNamespace, key: &str, value: &[u8]) -> SdkResult<()>;
+    async fn delete(&self, ns: &AppNamespace, key: &str) -> SdkResult<()>;
+}
+pub trait HostUserTokenProvider: Send + Sync {    // HostIdentity::Mapped；宿主同步返回缓存，SDK 不在 UI 线程等它
+    fn current_token(&self) -> Option<String>;
+    fn request_refresh(&self, reason: RefreshReason);   // 宿主异步刷新后调 MpSdk::update_host_user_token
+}
+pub trait ConsentUi: Send + Sync {                // SDK UI Kit 默认实现；宿主可换肤或自绘
+    fn show_consent(&self, req: ConsentRequest, done: Box<dyn FnOnce(ConsentDecision) + Send>);
+    fn show_login(&self, req: LoginRequest, done: Box<dyn FnOnce(LoginOutcome) + Send>);
+}
+pub trait PlatformMediaProcessor: Send + Sync {   // [搬: api.udl 641-650，签名不变]
+    fn probe_capabilities_json(&self) -> SdkResult<String>;
+    fn process_video_upload_json(&self, request_json: String) -> SdkResult<String>;
+    fn cancel_media_task(&self, task_id: String) -> SdkResult<()>;
+}
+pub trait PlatformMediaCompositionProcessor: Send + Sync { /* [搬: api.udl 656-666] */ }
+pub trait VirtualPathResolver: Send + Sync {      // dimina `difile://` → 沙箱真实路径；宿主用 dimina PathUtils 实现
+    fn resolve(&self, app_id: &str, virtual_path: &str) -> SdkResult<std::path::PathBuf>;
+    fn to_virtual(&self, app_id: &str, real: &std::path::Path) -> SdkResult<String>;
+}
+pub trait SdkLogSink: Send + Sync { fn log(&self, level: LogLevel, target: &str, msg: &str); }
+```
+
+## 5. 两阶段初始化（doc 29 §4 适配）
+
+```rust
+// src/facade.rs
+pub struct MpConfig {
+    pub host_key: String,                 // tenant.host_apps.keys.create 的 host_key（hk_…）
+    pub host_secret: SecretString,        // 同一次签发的 secret；build() 时 HKDF 派生 sign_key（services/mp-identity.md §3）后立即清零，只保留 sign_key 于内存；
+                                          // 用于 SDK 主动发起的分发面请求头签名（device.register、manifest_token.rotate、launch.check、events.batch、oauth.device.*）。
+                                          // 宿主半可信（security/threat-model.md），AppSecret / client_secret 仍绝不进客户端
+    pub base_url: String,                 // https://dist.example.com；派生 /v1/dist、/oauth2、/v1/open
+    pub auth_issuer: Option<String>,      // 缺省从 public.tenant_branding.get 发现
+    pub locale: String,                   // Accept-Language
+    pub device: DeviceMetadata,           // [搬: SdkDeviceMetadata] + dimina_version
+    pub storage_root: PathBuf,            // native；wasm 用 database_name
+    pub storage_backend: StorageBackend,  // [搬: storage/backend.rs]
+    pub identity: HostIdentity,           // Mapped{provider} | Native
+    pub modules: ModuleSet,               // 位集；未编译的 feature 置位 → ConfigurationError
+    pub timeouts: TimeoutConfig,          // [搬]
+    pub logging: LoggingConfig,           // [搬] + scrub 开关
+    pub offline_queue: OfflineQueueConfig,
+}
+pub enum HostIdentity { Mapped { provider: Arc<dyn HostUserTokenProvider> }, Native }
+
+pub struct MpSdkBuilder { /* MpConfig + ports */ }
+impl MpSdkBuilder {
+    pub fn new(config: MpConfig) -> Self;
+    pub fn secure_storage(self, s: Arc<dyn SecureStorage>) -> Self;
+    pub fn consent_ui(self, ui: Arc<dyn ConsentUi>) -> Self;
+    pub fn media_processor(self, p: Arc<dyn PlatformMediaProcessor>) -> Self;
+    pub fn composition_processor(self, p: Arc<dyn PlatformMediaCompositionProcessor>) -> Self;
+    pub fn path_resolver(self, r: Arc<dyn VirtualPathResolver>) -> Self;
+    pub fn log_sink(self, s: Arc<dyn SdkLogSink>) -> Self;
+    pub fn runtime(self, rt: tokio::runtime::Handle) -> Self;   // 可选：宿主共享 runtime（引用计数，不 drop 宿主执行器）
+    /// 阶段一 Foundation：装配配置、HTTP、存储 factory、能力表；不登录、不同步、不扫描宿主数据。
+    /// 相同 (host_key, base_url, storage_root) 重复调用返回同一 Arc；不同配置返回 AlreadyInitialized。
+    pub async fn build(self) -> SdkResult<Arc<MpSdk>>;
+}
+```
+
+Foundation 完成后 `ReadinessVector.foundation = Ready`，但没有任何用户身份。**阶段二**按 appId 绑定：
+
+```rust
+impl MpSdk {
+    /// 阶段二 Bind：为某个小程序建立用户会话。幂等；同 appId 并发调用单飞。
+    /// 设备：未登记则 dist.device.register；oauth.device.challenge → 私钥签名 → oauth.device.session 得 mpdv_（24h，过期前 1h 静默重做）
+    /// Mapped：oauth.device.session 带 host_user_token 绑定用户；1206 → account=Unbound 并上抛
+    /// Native：复用已绑定设备会话，否则 ConsentUi.show_login → oauth.native.otp / register / login
+    pub async fn bind_app(&self, app_id: &str, opts: BindOptions) -> SdkResult<AppSession>;
+    pub async fn unbind_app(&self, app_id: &str, keep_data: bool) -> SdkResult<()>;  // 停请求、取消订阅、关 scope；keep_data=false 清本 namespace
+    pub fn update_host_user_token(&self, token: String);        // 宿主刷新后推送；触发 reauth 恢复
+    pub async fn on_host_logout(&self) -> SdkResult<()>;         // 本地清除全部 appId 的 .sdk token 与 mpdv_；Native 另调 oauth.session.logout；Mapped 的服务端吊销由宿主服务端调 dist.host_sessions.revoke
+    /// 启动前置（R27、R28）：device 登记 → launch.check → 票据 → 清单 URL；allowed=false 返回 LaunchPlan{allowed:false, reason, action}
+    pub async fn prepare_launch(&self, app_id: &str) -> SdkResult<LaunchPlan>;   // LaunchPlan{allowed, reason, action, ticket, manifest_url, entry_path}
+    pub fn verify_launch_ticket(&self, ticket: &str, app_id: &str) -> SdkResult<()>;   // 1302 ticket_mismatch
+    pub async fn shutdown(self: Arc<Self>) -> SdkResult<()>;     // 只关本实例资源；等待受控回调完成，最长 5s
+}
+```
+
+`AppSession` 是每个 appId 的句柄，所有模块 facade 从它派生，天然带 namespace：
+
+```rust
+pub struct AppSession { ns: AppNamespace, sdk: Weak<MpSdk>, epoch: u64 }
+impl AppSession {
+    pub fn auth(&self) -> AuthClient;                 // §8
+    #[cfg(feature = "file")]    pub fn file(&self) -> FileClient;
+    #[cfg(feature = "media")]   pub fn media(&self) -> MediaClient;
+    #[cfg(feature = "store")]   pub fn store(&self) -> StoreClient;
+    #[cfg(feature = "request")] pub fn request(&self) -> TrustedRequestClient;
+    #[cfg(feature = "updates")] pub fn track(&self) -> TrackClient;
+    #[cfg(feature = "im")]      pub fn im(&self) -> ImClient;
+    #[cfg(feature = "p2p")]     pub fn p2p(&self) -> P2pClient;
+    pub fn readiness(&self) -> ReadinessVector;
+    pub fn subscribe(&self, kind: EventKind) -> EventSubscription;   // 见 ext-bridge-protocol.md §5
+}
+```
+
+模块 facade 的关键签名（仅列小程序可见的）：
+
+```rust
+impl FileClient {
+    pub async fn upload(&self, req: UploadRequest, progress: Option<Arc<dyn ProgressCallback>>) -> SdkResult<FileRecord>;
+    pub async fn download(&self, req: DownloadRequest, progress: Option<Arc<dyn ProgressCallback>>) -> SdkResult<LocalFile>;
+    pub async fn cache(&self, file_id: &str) -> SdkResult<Option<LocalFile>>;
+    pub async fn query(&self, q: FileQuery) -> SdkResult<Page<FileRecord>>;
+    pub async fn clear_cache(&self, policy: CachePolicy) -> SdkResult<u64>;   // 只清本 namespace，返回释放字节
+    pub fn abort(&self, task_id: &str) -> SdkResult<()>;
+}
+impl StoreClient {
+    pub async fn get(&self, key: &str) -> SdkResult<Option<Vec<u8>>>;        // [搬: app_kv::kv_get]
+    pub async fn set(&self, key: &str, value: Vec<u8>, ttl_secs: Option<u64>) -> SdkResult<()>;
+    pub async fn delete(&self, key: &str) -> SdkResult<()>;
+    pub async fn query(&self, prefix: &str, limit: u32, cursor: Option<String>) -> SdkResult<Page<KvEntry>>; // [新]
+    pub async fn clear(&self) -> SdkResult<u64>;
+    pub async fn info(&self) -> SdkResult<StoreInfo>;    // 字节数、条目数、上限（本地上限 `MpConfig.store_limit_bytes`，默认 10 MB / appId；超限 1304 `details.quota.name=store_bytes`）
+    pub async fn sync(&self) -> SdkResult<SyncReport>;   // feature store + scope store.sync：open.store.sync.push / pull
+}
+impl MediaClient {
+    pub async fn compress_image(&self, req: CompressImageRequest) -> SdkResult<LocalFile>;
+    pub async fn submit(&self, req: MediaTaskRequest) -> SdkResult<MediaTask>;   // [搬: media/types.rs] op ∈ compress_video | transcode | compose
+    pub async fn task(&self, task_id: &str) -> SdkResult<MediaTask>;
+    pub fn cancel(&self, task_id: &str) -> SdkResult<()>;
+}
+impl TrustedRequestClient {
+    pub async fn send(&self, req: HttpRequest) -> SdkResult<HttpResponse>;   // 白名单 + Bearer 注入 + 1101 刷新重放一次
+}
+impl TrackClient { pub fn track(&self, ev: SdkEvent) -> SdkResult<()>; pub async fn flush(&self) -> SdkResult<u32>; }
+```
+
+## 6. 就绪向量
+
+```rust
+pub struct ReadinessVector {
+    pub foundation: Foundation,          // Cold | Ready | Stopping | Stopped
+    pub account: Account,                // Unbound | Binding | Authenticated | ReauthRequired | Revoked
+    pub connection: Connection,          // Offline | Connecting | Online | Degraded（仅 im/p2p 面；HTTP 独立）
+    pub im: ImState,                     // Disabled | Syncing | CaughtUp | Recovering
+    pub p2p: P2pState,                   // Disabled | Stopped | Discovering | Running
+    pub store: StoreState,               // Disabled | Ready | Migrating | Failed
+    pub capabilities: CapabilitySet,     // 本 appId 审核通过的能力集（清单 `data.capabilities`），用于 3004 门控
+    pub contract_release_id: Option<String>,
+}
+```
+
+规则（doc 29 §5）：各轴独立报告；`foundation=Ready` ≠ 已登录；`im=Disabled` 时 IM 调用返回 `SurfaceDisabled`；`account=ReauthRequired` 时只允许 auth 模块调用；向量变化通过 `EventKind::Readiness` 推送。
+
+## 7. 线程与 runtime 归属
+
+| 规则 | 实现 |
+|---|---|
+| 每个 `MpSdk` 实例一个 `tokio::runtime::Runtime`（多线程，线程数 `min(4, cores)`，线程名 `mp-sdk-{instance}`） | [参: acp/sdk/bindings-ffi/src/runtime.rs] 的全局 `RUNTIME: Lazy` 改为实例字段；`MpSdkBuilder::runtime` 注入时只持 `Handle` |
+| 绑定层异步到底 | UniFFI `async fn`（Kotlin 协程 / Swift async）；Dart 用 port 回调；wasm 用 Promise；**禁止** `block_on` 出现在 bindings 的导出函数中（CI grep 断言） |
+| 回调线程 | SDK 在 runtime 线程调用 `ProgressCallback` / 监听器；绑定层负责切到平台主线程（Kotlin `withContext(Main)`、Swift `MainActor`） |
+| 阻塞 IO | 文件读写、sqlite 用 `spawn_blocking`；wasm 下单线程，大文件分块 yield |
+| shutdown | `Runtime::shutdown_timeout(5s)`；未完成的上传任务写回持久队列 |
+| wasm | 无 runtime，`wasm_bindgen_futures::spawn_local`；`single-threaded` feature |
+
+## 8. 凭据提供者与命名空间
+
+```rust
+pub struct AppNamespace { pub app_id: String }   // 规范 appId：取 dist.launch.check 返回的 app_id（别名启动也归一到 mp_app_…，全局唯一）
+impl AppNamespace {
+    pub fn kv_prefix(&self) -> String    { format!("appkv::v1::{}::", self.app_id) }
+    pub fn file_dir(&self, root: &Path) -> PathBuf { root.join(&self.app_id) }   // root = 实例 storage_root，实例之间已隔离（P-ENV-ISO）
+    pub fn im_scope(&self) -> String     { format!("im::{}", self.app_id) }
+    pub fn token_key(&self) -> String    { format!("tok::{}", self.app_id) }
+}
+```
+
+| 面 | CredentialProvider | 持有 | 刷新 |
+|---|---|---|---|
+| 设备会话 | `DeviceSessionProvider` | `device_key`（`dist.device.register`）、`mpdv_` 设备会话（`oauth.device.session`） | 24h；过期前 1h 或收到 3414 时重做 challenge / session；`device_key` 吊销 → `Revoked` |
+| 清单令牌 | `ManifestTokenProvider` | `mpmt_`（`dist.device.register` 返回，30 天） | 到期前 7 天 `dist.manifest_token.rotate`，新旧并存 7 天 |
+| 用户（宿主映射） | `HostMappedProvider` | `host_user_token` → `oauth.device.session(host_user_token)` | 宿主 `request_refresh` 后重做 session |
+| 用户（平台原生） | `NativeAccountProvider` | `oauth.native.login` 绑定的设备会话 | 口令 / OTP 重登 |
+| 小程序用户 token | `AppTokenProvider`（按 appId） | `client_id=<app_id>.sdk` 的 `mpat_` / `mprt_` 族（`oauth.token.device`） | `oauth.token` refresh（`Authorization: Device`），1101 / 401 单飞 |
+| 管理面 | `ManagementCredentialProvider` | Bearer JWT（D18） | `auth.refresh`，单飞；见 `console-sdk.md` |
+
+同一进程两个 `MpSdk`（不同 host_key / base_url）互不共享 provider、Store 路径、token（`P-ENV-ISO`）。
+
+**AuthClient（OAuth 2.0 授权码 + PKCE）**：
+
+```rust
+impl AuthClient {
+    /// 返回 client_id=<app_id> 的 code + verifier 给小程序 JS（D13），供开发者服务器兑换；SDK 自用 token 另走 client_id=<app_id>.sdk 静默授权 + oauth.token.device（§14 决定 1）
+    pub async fn authorize(&self, scopes: &[Scope], prompt: Prompt) -> SdkResult<AuthorizeResult>; // {code, code_verifier, granted_scopes, expires_in}
+    pub async fn login(&self) -> SdkResult<LoginCode>;              // = authorize([openid], Silent)，兼容 wx.login / code2session
+    pub async fn get_user_info(&self, with: &[Scope]) -> SdkResult<UserInfo>;   // oauth.userinfo，按 scope 裁剪
+    pub async fn get_authorizations(&self) -> SdkResult<Vec<Authorization>>;    // open.authorizations.list
+    pub async fn revoke(&self, authorization_id: &str) -> SdkResult<()>;
+    pub fn open_authorizations(&self) -> SdkResult<()>;             // SDK UI Kit 页面
+    pub async fn session(&self) -> SdkResult<SessionSnapshot>;      // {openid, unionid?, scopes[], account_state}
+}
+```
+
+## 9. 错误类型与 error-codes.md 映射
+
+```rust
+#[derive(Debug, thiserror::Error, Clone)]
+#[error("{code} {error_key}: {message}")]
+pub struct SdkError {
+    pub code: i32,                 // error-codes.md 的码；客户端本地错误用保留段 9000–9099（下表）
+    pub error_key: String,         // 如 error.oauth.consent_required
+    pub message: String,           // 本地化文本，仅展示
+    pub request_id: Option<String>,
+    pub retryable: bool,
+    pub details: Option<serde_json::Value>,
+    pub retry_class: RetryClass,   // R0..R4
+}
+```
+
+| 来源 | 映射 |
+|---|---|
+| HTTP 信封 `{code,error_key,message,details,request_id}` | 原样；`retry_class` 按词典 |
+| OAuth 端点 RFC 6749 体 | 取 `code` 字段；无 `code` 时按 `error` 反查（invalid_grant→3411 等） |
+| 开发者服务器 401 + `WWW-Authenticate: Bearer error="invalid_token"`（`mp.request`） | 视同 1101：刷新 `.sdk` token 后重放一次 |
+| 能力未声明（本地预检） | `3004 CapabilityNotDeclared`（与服务端同码） |
+| 白名单外域名（本地拦截） | `3416 OAuthDomainNotAllowed` |
+| 启动票据不符 | `1302 TenantAccessDenied`（`details.reason=ticket_mismatch`） |
+| 参数 | `1001 InvalidParams`（与服务端同码，`details.fields[]`） |
+
+**SDK 本地错误码（`error-codes.md` 保留段 9000–9099 的唯一定义处）**；均不经服务端，i18n key 前缀 `sdk.`，三语言词条随 SDK 发布：
+
+| 码 | 名 | error_key | 可重试 / 类别 | 触发 |
+|---|---|---|---|---|
+| 9001 | NetworkUnreachable | `sdk.network_unreachable` | 是 / R2 | 传输失败、DNS、TLS |
+| 9002 | Timeout | `sdk.timeout` | 是 / R2 | 超时（受信请求不重试，直接抛） |
+| 9003 | Cancelled | `sdk.cancelled` | 否 / R0 | 用户取消（同意页拒绝、选择器取消、`abort`） |
+| 9010 | NotInitialized | `sdk.not_initialized` | 否 | `build()` 未完成或已 `shutdown` |
+| 9011 | AccountNotBound | `sdk.account_not_bound` | 否 | 未绑定用户且用户关闭登录页 |
+| 9012 | SurfaceDisabled | `sdk.surface_disabled` | 否 | feature 未编译 / 面未启用 / `ReadinessVector` 轴为 Disabled |
+| 9013 | BridgeEventUnknown | `sdk.bridge_event_unknown` | 否 | 宿主 `bridge_version` 无此事件 |
+| 9014 | BridgeTooOld | `sdk.bridge_too_old` | 否 | JS 壳 `v` < 宿主 `min_bridge_version` |
+| 9015 | EventOverflow | `sdk.event_overflow` | 否 | 订阅队列溢出（桥协议 §5） |
+| 9016 | MediaUnsupported | `sdk.media_unsupported` | 否 | 无编码器 / Web 视频处理 |
+| 9017 | OfflineQueueFull | `sdk.offline_queue_full` | 否 | 文件上传持久队列每 appId 超 50 个未完成任务 |
+| 9018 | LaunchRefused | `sdk.launch_refused` | 否 | `dist.launch.check` 返回 `allowed=false`（`details.reason`、`details.action`）；仅回给宿主，不进桥 |
+| 9020 | StorageError | `sdk.storage_error` | 否 | 本地库 IO / 损坏 |
+| 9021 | StoreLeaseConflict | `sdk.store_lease_conflict` | 是 / R2 | 同一 Store 被另一实例持有 |
+| 9022 | StoreEpochFenced | `sdk.store_epoch_fenced` | 否 | 旧 epoch 写入被栅栏拒绝 |
+| 9030 | BindingThreadViolation | `sdk.binding_thread` | 否 | 绑定层在禁止线程同步等待（debug 构建断言，release 记录后返回） |
+
+[搬: acp/crates/uakweb-sdk-core/src/error.rs] 的变体 `NetworkError/AuthenticationError/FileOperationError/...` 全部折叠进上述码；绑定层用 `SdkError` 单一错误类型（UDL `[Error] interface SdkError`）。
+
+## 10. 离线队列
+
+| 队列 | 存储 | 规则 |
+|---|---|---|
+| 事件上报（`dist.events.batch`） | Store 侧表 `evq::v1::{app_id}`，上限 5000 条 / 2 MB，FIFO 淘汰 | 前台每 30 s 或满 100 条 flush；后台切换时 flush；1005 按 `Retry-After` |
+| 文件上传 | [搬: file_transfer.rs `FileTransferQueue` + `SdkStorageFileTransferTaskStore`] | 杀进程后按 part 续传；签名 URL 过期重新 presign 不换 `file_id` |
+| 受信请求 | **不排队**（开发者服务器语义未知） | 直接抛 `9001` |
+| IM 发送 | im/outbox（`P-MSG-SEND`） | `client_message_id` 幂等 |
+| Store 云同步（可选） | `store/sync.rs` 变更日志 | `open.store.sync.push` 带 `since` 游标 |
+
+## 11. 日志与脱敏
+
+- `tracing` 订阅器按实例 `span!(instance=…, app_id=…)`；级别由 `LoggingConfig.level`；输出到 `SdkLogSink`（宿主）与可选文件（[搬: LoggingConfig.enable_file_logging]）。
+- `log/scrub.rs` 在格式化前替换：`mpat_*`、`mprt_*`、`Bearer …`、`host_user_token`、`code_verifier`、`sign=`、手机号 / 邮箱（正则）、文件真实路径（替换为 `difile://…`）。CI 用 `E-LOG` 泄漏扫描（关键字清单在 `testing/strategy.md`）。
+- 错误 `message` 不进日志原文，只记 `code`/`error_key`/`request_id`。
+
+## 12. Harmony 绑定（D10）
+
+路径：`mp-sdk-core` → `bindings-harmony/src/c_abi.rs`（[参: acp/sdk/bindings-ffi/src/dart_c_abi.rs] 同一套 `extern "C"`，JSON 入 JSON 出 + 回调 port）→ `napi/mp_sdk_napi.cpp`（`napi_create_threadsafe_function` 把 runtime 线程回调投递到 ArkTS 线程）→ `ets/MpSdk.ets` 包装 → 注册到 `DMPApp.registerExtModule`。细节见 `bindings.md` §6。
+
+## 13. 测试点
+
+| 编号 | 项 | 判据 |
+|---|---|---|
+| SC-01 | Foundation 幂等 | `P-INIT`：相同配置返回同 Arc；不同配置 `AlreadyInitialized` |
+| SC-02 | 命名空间 | 两个 appId 的 Store / 文件 / token 互不可见（`P-ENV-ISO` 变体） |
+| SC-03 | 刷新单飞 | 并发 10 个 1101 只触发一次 `oauth.token` refresh（`P-AUTH-REFRESH`） |
+| SC-04 | 面隔离 | native 构建 `cargo tree -e features` 不含 `management*`；APK/IPA 字符串扫描无 `/api/v1/admin` |
+| SC-05 | 线程 | `E-PERF`：主线程无 >16 ms SDK 阻塞；bindings 源码无 `block_on` |
+| SC-06 | 体积 | 每个 feature 组合 `E-SZ` 报告与 §3 对比，偏差 >20% 阻断 |
+| SC-07 | 错误映射 | 契约测试：服务端每个码 → `SdkError{code, retry_class}` 一致；9xxx 表每码一个触发用例 |
+| SC-08 | 设备会话 | register → challenge → session 得 `mpdv_`；过期前 1h 静默续期；1206 → `account=Unbound` |
+| SC-09 | 双 token 族 | JS 拿到的 code 属 `client_id=<app_id>`，SDK token 属 `<app_id>.sdk`；撤销 consent 后两族均失效 |
+| SC-10 | 启动前置 | `prepare_launch`：`allowed=false` 不签票据；`action=uninstall` 透传；离线缓存 24h，delisted 不过期 |
+| SC-11 | 清单令牌 | URL 只含 `mt`、`lang`；到期前 7 天轮换；旧令牌并存期内两者都可拉清单 |
+| SC-12 | 受信请求 | 白名单外 3416；白名单缺失时失败关闭；开发者服务器 `invalid_token` → 刷新重放一次 |
+
+## 14. 决定（原"假设与待确认"已全部裁定）
+
+1. **SDK 用户 token**（R8）：SDK 不复用交给 JS 的 code。需要 token 时以 `client_id=<app_id>.sdk`、`prompt=none`、scope = 已同意集合静默 `oauth.authorize`，再 `oauth.token.device`（`Authorization: Device mpdv_…`，无 client secret）换 `mpat_`/`mprt_`；refresh 绑定 `device_key`。若静默授权返回 3413，`mp.request` reject 3413。
+2. **本地错误码**（R19）：9000–9099 唯一定义在本文件 §9。
+3. **`store` feature**：以 `ids-time-config.md` §4 为准，`store` 是默认开的 feature，不是核心。
+4. **animation / e2ee**：`animation` 首版只做 Lottie(JSON) / APNG，`rlottie_backend.rs` 不编译（加 `cfg(feature = "animation-rlottie")`，该 feature 不对外提供）；`e2ee` 按 D15 于 P7 取回或 MLS 重写，P7 前 feature 存在但 `compile_error!` 拒绝开启。
+5. **appId 类型**：`SdkConfig.app_id: i64` 改为字符串 `mp_app_…`；`app_kv::scoped_key` 的 `app_id.max(0)` 删除。
+6. **Host Key secret 进宿主**：与 `services/mp-identity.md` §3 一致，宿主 SDK 持 `host_key` + `secret` 派生 `sign_key`；清单 GET 只用 `mpmt_` 令牌（R26）。
+7. **`allowed_domains` 来源**：`dist.launch.check` 响应的 `allowed_domains{request[],upload[],download[],socket[]}`（production 配置；已入 catalog §6）。未拿到时失败关闭（白名单为空 → 一律 3416）。

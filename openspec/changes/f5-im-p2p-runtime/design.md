@@ -1,0 +1,111 @@
+# Design
+
+## Context
+
+- 动机与范围见 `proposal.md`；行为契约见 `specs/im/messaging-runtime`、`specs/im/push-delivery`、`specs/p2p/peer-connectivity`。
+- 上游现状（`/Users/mac/Documents/agent-code-platform`）：
+  - `crates/backend/src/messaging/`（75 个文件）、`updates/`（push / event_bus / backends / computation）、`cluster/`（Redis 注册、心跳 30s / 可疑 90s / 死亡 150s、故障转移）、`p2p/`（`peer.rs`、`call.rs`、`mailbox/`）；`crates/im-protocol`（`wire2/noise.rs` 为 `Noise_XK_25519_ChaChaPoly_SHA256`，`message_object.rs` 已有 `encryption_mode` 字段）。
+  - 身份：`messaging/auth_handlers.rs` 暴露 `auth.register / login / signUp / signIn / sendCode / importWebTokenAuthorization / initPasskeyLogin` 等独立账号入口；`messaging/wire2_auth.rs::BackendSessionAuthenticator` 以网关 JWT + 可吊销 `auth_session_id` 认证；`services/auth.rs:81,255` 提供 `AuthLoginContext::server_issued` / `login_with_context`。
+  - 推送：`updates/push/{apns,fcm}.rs`，无 Harmony 实现；凭据来自进程环境变量；`external_push_retry_worker.rs` 默认 3 次、退避基数 60s。
+  - P2P 表 `p2p_peers`、`p2p_mailbox_items` 在 public schema、无 `tenant_id`；`ab_im.p2p_call_states` 已在 `ab_im` 且带租户触发器。
+- DD 约束：`services/mp-im.md`（模块树 §2a、身份映射 §3、部署 §7、失败模式 §11）、`services/mp-server.md` §3 第 16 步 / §4 `MP_ROLE=im` / §9 健康检查、`migration/backend-copy-plan.md` §2–§6、`db/schema.md` §0100+ 与 §4 `push_credential`、`api/catalog.md` §4 `tenant.host_apps.push_credentials.*` 与 §7 `oauth.im.credentials`、`security/threat-model.md` TP-1 / TP-2、`_conventions/ids-time-config.md` §3 / §4。
+- 前置：f2 已整体复制 `crates/backend` 并对 IM 代码加 `#[cfg(feature = "im")]`，建立 `mp-migrate` 条件迁移与 `TenantTx`；f3 提供设备会话 `mpdv_`、`mp_user`、宿主会话吊销、设备证书（`identity/device-certificate`）与 `revocation_job`。
+
+## Goals / Non-Goals
+
+**Goals:**
+- 在 F 内把 IM 与 P2P 从“可编译”推进到“两个宿主用户经平台身份可真实收发、离线推送、直连”，且身份链路是最终形态，MVP5 只做产品化。
+- 移植上游 IM / updates / 推送测试（24 个）与 P2P 测试（8 个）及其余 `im` 门控测试，全部在 CI `im` 组合下全绿。
+- 在 F 内把 IM 代码从 `mp-server` 迁到独立 crate `crates/mp-im`，`main.rs` 中只保留 `#[cfg(feature = "im")]` 的一处装配。
+
+**Non-Goals:**
+- 客服 / 通知会话、`/v1/open/im/messages:send`、`/v1/open/notify:send`、审核钩子、`im_tier` 与月配额（MVP5）；`mp_im.miniapp_bot` 与 `mp_im.session` 只建表不使用。
+- 群组、频道、媒体消息、已读回执（MVP5 / `im-group`）。
+- E2EE 实现：只保证 `encryption_mode ≠ 0` 被拒（TP-2 的字段显式化）。
+- 运营后台实时窗（`admin.realtime.credentials.issue`，MVP5）。
+
+## Decisions
+
+### D1. F 内完成 `mp-im` crate 拆分
+- 做法：按 `services/mp-im.md` §2a 把 f2 复制进来的 `messaging/**`、`updates/**`、`cluster/**`、`p2p/**`、`tenant_tx.rs::run_for_app` 移到 `crates/mp-im/src/{protocol,routing,handlers,push,tenancy.rs,mapping.rs,p2p}`；`mp-server` 的 feature `im = ["dep:mp-im", "mp-im/server"]`；`main.rs:501-635` 的装配移入 `mp_im::start / stop`。
+- 理由：F 已经要求 IM 运行态，继续把 22 万行留在 `mp-server` 内会让 MVP5 再搬一次；拆 crate 也让 `cargo tree` 反向断言简单。
+- 备选：保持 `cfg` 门控留在 `mp-server`、MVP5 再拆（`backend-copy-plan.md` 原计划）——拒绝，原因同上。
+
+### D2. 服务端 P2P 归入 feature `im`，不新增服务端 `p2p` feature
+- 做法：`messaging/p2p_{peer,call,mailbox}_handlers.rs` 与 `p2p/` 保留并移入 `mp-im/src/p2p`，随 `im` 编译；删除上游 `[[test]] required-features=["p2p"]`，改为 `required-features=["im"]`。
+- 理由：`ids-time-config.md` §4 的 `mp-server` feature 清单没有 `p2p`；P2P 信令依赖 IM 协议连接，单独 feature 没有意义。
+- 与 `backend-copy-plan.md` §2.5 / §5 / §6“删除 p2p”不一致：F 决策“agent-base 代码全部迁移、P2P 运行态可用”优先，按 ADR 处理（见任务 1.3）。
+
+### D3. P2P 表迁入 `ab_im` 并补租户列
+- 做法：新迁移（0100+ 段，`ab_im_p2p`）在 `ab_im` 下建 `p2p_peers`、`p2p_mailbox_items`（结构取自上游 `2026-05-23-000001`、`2026-05-25-000001`），加 `tenant_id uuid NOT NULL`、`BEFORE INSERT` 触发器 `ab_im.derive_tenant_id()`、RLS 策略沿用 `ab_im_rls` 模板；`DieselP2pPeerStore` / 邮箱 diesel 实现改表名并在 `TenantTx::run_for_app` 内执行。
+- 备选：恢复 public schema 原表并登记 `rls-exempt.json`——拒绝，P2P 数据是租户数据，豁免会违反 `db/schema.md` §12；放 `mp_im`——拒绝，上游 SQL 全部按 `ab_im` 写，换 schema 改动面大。
+- 属于 schema 契约增量，随 D2 同一份 ADR。
+
+### D4. IM 凭据：两种调用方认证、JWT 协议 token
+- 认证：`Authorization: Device mpdv_…`（已绑定用户的设备会话，F 的主路径）或 `Bearer mpat_`（scope 含 `im.session`，MVP3 起小程序路径）。该路径与响应字段已由 ADR-0001 登记进 catalog §7，证书字段见 ADR-0003。
+- 响应：`{protocol_token, expires_in, im_app_id, im_user_id, im_device_id, endpoint, wire_major, server_static_key}`；`protocol_token` 为 `AuthService::login_with_context(AuthLoginContext::server_issued(im_app_id))` 签发的 JWT，`aud=mp-im`，独立密钥 `JWT_SECRET_IM`（KMS 信封），TTL `IM_CREDENTIAL_TTL_SECS=900`。
+- 认证器：`BackendSessionAuthenticator` 换成 `PlatformSessionAuthenticator`：JWT 的 `auth_session_id` 指向 `mp_auth.device_session`（或 `access_token`）行；每次认证与 resume 都检查 `revoked_at IS NULL AND expires_at > now()`，存储不可达返回 `UNAVAILABLE`（重试 1000ms）。
+- 备选：保留上游 `auth.login` 并在 SDK 内代填账号——拒绝，违背“最终平台身份”决策并留下第二套账号。
+
+### D5. IM 标识派生
+- `im_user_id`：`ProtocolIdAllocator`（[搬: `messaging/protocol_id_allocator.rs`]）分配，`INSERT … ON CONFLICT (mp_user_id) DO NOTHING RETURNING` 后回读，保证并发只有一行 `mp_im.user_map`；同事务创建 `ab_im.users(subject_id = mp_user.id)`。
+- `im_device_id`：`sha256("imdev\0" ‖ device_key.id)` 取前 8 字节、清最高位、为 0 时取 1，登记到 `ab_im.device_ids`。确定性派生无需新表，设备重装后 `device_key` 变化即得到新 `device_id`，符合设备语义。
+- 备选：新增 `mp_im.device_map` 表——拒绝，增加 schema 契约改动；碰撞概率在单 app 内可忽略，且 `ab_im.device_ids` 主键冲突时启用失败关闭并告警。
+
+### D6. 宿主 App 启用 IM 走显式开通
+- `ab_im.tenant_app_id_mappings(tenant_id, app_id, ab_app_id = host_app.id, environment)` 只由 `mp-server im enable-host <host_ref> --env <environment>` 子命令与 `mp-server seed sample-app --with-im` 写入；`oauth.im.credentials` 遇到未映射宿主返回 3800 `host_not_enabled`（`mp-im.md` §11）。
+- 备选：首次换凭据时自动开通——拒绝，会绕过 MVP5 的套餐 `im_tier` 门控。控制台开通入口在 MVP5 随 catalog 增补。
+
+### D7. 集群与节点总线以 Redis 为默认
+- `ClusterRuntime` 使用 `RedisClusterRegistry`（键 `mp:im:cluster:{nodes,shards}`，经 `REDIS_KEY_PREFIX` 改写），跨实例投递默认 Redis pub/sub，`MQ_BACKEND=nats` 时用 NATS；任何总线丢失都由客户端 `pts` 补差兜底（`mp-im.md` §11）。
+- Redis 不可达：`redis` 检查 `degraded` 不阻塞就绪（`mp-server.md` §9），注册表退回进程内，跨实例消息只靠补差。
+- 备选：强制 NATS——拒绝，F 起 Redis 已是必选组件，NATS 为可选（`ops/deployment.md` §7）。
+
+### D8. 撤销联动
+- f3 的 `revocation_job` 在吊销设备、宿主会话、用户时写 outbox 事件；`mp-im` 的 `im` 角色消费事件并通过 Redis `PUBLISH mp:im:revoke` 广播到所有实例，持有连接的实例发送 `REVOKED` 后关闭；另有每 30s 的兜底扫描（检查本实例连接对应的 `device_session.revoked_at`）。最坏延迟 ≤ 30s + 事件延迟，满足 60s。
+- 备选：只依赖 15 分钟 token 过期——拒绝，不满足 60s。
+
+### D9. 推送
+- 凭据来源：`push/provider.rs` 增加 `CredentialSource` trait，实现从 `mp_identity.push_credential` 读取并经 KMS 解密，按 `(host_app_id, provider, revision)` 缓存 5 分钟；revision 变化即失效。
+- APNs / FCM 复用上游实现；Harmony 新写 `push/harmony.rs`（Push Kit REST，OAuth 客户端凭据换 access token 并缓存到过期前 5 分钟）。
+- 载荷：`{type:"im", session_ref, unread}`，不带正文（隐私默认值，正文预览是 MVP5 产品选项）。
+- `tenant.host_apps.push_credentials.put/delete` 的路由归属 `mp-identity`（`mp-server.md` §12），f3 未包含，由 BE3 在本 change 中实现于 `mp-identity` crate；`mp-im` 只读该表。
+
+### D10. 上游独立账号入口的处理
+- `auth_handlers.rs` 中注册 / 登录 / 验证码 / passkey / Web token / bot 导入方法从 `MethodRegistry` 移除（不是返回空实现），未知方法由协议层统一返回 `METHOD_NOT_SUPPORTED`；保留 `auth.logout`、`auth.exportAuthorization` 之外的会话管理方法需逐个审查，以 `rpc_stub_inventory_contract_test` 的清单快照锁定。
+- 超出 D9 范围的 `channel_*`、`matchmaking_*`、`feed_handlers`、`bot_assistant_handlers`、`contacts_users_handlers`、`*stickers_handlers`、`saved_gifs_handlers`、`legacy_secret_chat_handlers`、`e2ee_handlers` 按 `mp-im.md` §2 删除或 `cfg(any())`；代码迁移完整性以 git 历史为准。
+
+### D11. P2P 证书认证接入
+- 注册：`p2p.peerRegister` 请求增加 `device_cert` 与 `endpoint_sig`（设备私钥对 `endpoint_id` 的签名），服务端调用 f3 的证书状态查询；信令转发前对双方证书查询状态（f3 契约要求）。
+- 直连：SDK 侧在 iroh 连接建立后先交换证书与挑战签名（ALPN `mp-p2p/1` 首帧），校验通过才进入业务流；服务端不参与直连数据面。
+- 中继：默认使用 iroh 公共中继，F 结束前评估自建（`01-review-and-readiness.md` §5“iroh 中继是否自建”）。
+
+### D12. 测试移植清单（24 个）
+- IM（5）：`im_alignment_repository_postgres_contract_test`、`im_message_visibility_scylla_contract_test`、`im_send_atomic_postgres_test`、`im_send_media_channel_postgres_test`、`im_tenant_scope_postgres_contract_test`。
+- updates（7）：`updates_async_difference_test`、`updates_postgres_migration_contract_test`、`updates_postgres_runtime_test`、`updates_redis_seq_queue_lifecycle_test`、`updates_scylla_runtime_test`、`updates_shared_mq_two_node_test`、`updates_store_parity_contract_test`。
+- 推送（3）：`push_bridge_delivery_test`、`push_observability_runtime_test`、`external_push_native_repository_contract_test`。
+- 设备 token（7）：`admin_device_token_repository_contract_test`、`device_token_endpoint_{outbox_postgres_nats,repository_factory,repository_postgres,repository_scylla,sql_schema}_contract_test`、`device_token_repository_factory_contract_test`。
+- 其他（2）：`messages_received_queue_handler_test`、`dialog_repository_postgres_contract_test`。
+- 另外移植：P2P 8 个（`p2p_call_handler_test`、`p2p_mailbox_{handler,memory,postgres,quota_cleanup,schema_contract}_test`、`p2p_peer_{handler,memory}_test`），以及 `authorization_policy_*`、`protocol_*`、`rpc_stub_inventory_contract_test`、`file_v5_protocol_rpc_test`、`moderation_report_outbox_postgres_nats_two_node_contract_test`。`*_scylla_*` 在 `im,scylla-backend` 组合 job 跑；`*_nats_*` 加 `mq-nats`。
+
+## Risks / Trade-offs
+
+- [上游测试依赖已删除的 channel / contacts 代码，如 `im_send_media_channel_postgres_test`] → 先跑全量找出依赖链；被依赖的仓储与 handler 保留编译但不注册 RPC；严禁改测试断言求绿（AI-TDD）。
+- [删除独立登录入口后上游测试用这些入口造用户] → 测试夹具改用 `test_support` 直接写 `ab_im.users` + `user_map`，并在 `PlatformSessionAuthenticator` 前签发测试 token。
+- [Harmony Push 无上游实现、需外部账号] → G3 前备齐开发者账号与真机（proposal 前置条件）；第 8 周先以录制样本做契约测试，真机验证放第 12–13 周。
+- [确定性 `im_device_id` 碰撞] → `ab_im.device_ids` 主键冲突即拒绝并告警，不覆盖。
+- [依赖 iroh 公共中继，网络受限地区不可达] → 直连失败自动转邮箱（at-least-once），G4 演示在同一局域网与蜂窝网各验证一次。
+- [ADR 未及时通过导致凭据接口与 P2P 表无法合入] → ADR 在第 1–2 周提交，阻塞时先在 feature 分支开发，合入以 ADR 编号为前提。
+- [f3 证书与吊销在第 8–10 周才稳定] → 第 9 周前用 f3 签发器的测试实现（同一校验规则）开发，G3 后切真实服务。
+
+## Migration Plan
+
+1. 迁移：`ab_im` 0100+ 迁移（f2 已登记）之后追加 `ab_im_p2p` 与 `mp_im`（`user_map`、`miniapp_bot`、`session`，DDL 见 `mp-im.md` §2b），均只在 `mp-migrate up --features im` 执行；`rg -l 'p2p_' migrations` 门禁改为“只允许出现在 `migrations-im/`”。
+2. 部署：staging 增加 `MP_ROLE=im` Deployment（2 副本，`ops/deployment.md` §3），compose `--profile im`；8081 经 L4/WSS 暴露。
+3. 开通：`mp-server seed sample-app --with-im` 为演示宿主写映射；推送凭据经 `tenant.host_apps.push_credentials.put` 配置。
+4. 回滚：IM 全部在 feature `im` 与 `MP_ROLE=im` 之后；回滚即下线 `im` Deployment 并以不含 `im` 的镜像部署，迁移为 expand-only 不回滚。
+
+## Open Questions
+
+- iroh 中继是否自建（`01-review-and-readiness.md` §5，P7 / MVP5 决定）：不影响 F 的规格与任务，F 用公共中继。
+- Harmony Push 的回执能力是否可用于送达统计：F 只以真机看到通知为准，统计口径 MVP5 定。

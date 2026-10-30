@@ -1,0 +1,107 @@
+# Tasks
+
+## 1. 跨端桥 fixture 与事件表（第 1–2 周，C2）
+
+- [ ] 1.1 在 `sdk/tests/bridge-fixtures/` 建立目录与 JSON Schema（每事件 `request` / `success` / `fail[]` 样本，`module`、`event`、`capability`、`implemented` 字段），按 `ext-bridge-protocol.md` §6 录入 bridge_version 1 全部事件；验证：`node sdk/tests/bridge-fixtures/validate.mjs` 通过且事件数与 §6 表一致
+- [ ] 1.2 录入框架级失败样本（1302 ticket_mismatch、3004、9012 surface / not_implemented、9013、9014、1001 payload_too_large、9015 溢出事件），每个样本的 `errMsg` 符合 `"<Module>.<event>:fail <短语>"`；验证：schema 校验脚本对 errMsg 正则与“不含 token / 路径”规则全部通过
+- [ ] 1.3 编写事件表生成器 `sdk/tests/bridge-fixtures/gen.mjs`，产出 Rust `bridge/events.rs`、Kotlin `BridgeEvents.kt`、Swift `BridgeEvents.swift`、ArkTS `BridgeEvents.ets`、TS `bridgeEvents.ts`；验证：生成两次结果字节一致，CI `gen --check` 对手改生成物报漂移
+- [ ] 1.4 把 fixture 校验与生成漂移检查接入 f1 的 CI 工作流；依赖：f1 任务 2.9（`sdk.yml`）；验证：故意改动生成物的 PR 在 CI 失败
+
+## 2. @mp/miniapp-sdk 最小集（第 2–4 周，C2）
+
+- [ ] 2.1 建立 `sdk/miniapp-js` 包（ES2017 目标、`dist/index.{cjs,mjs}`、`dist/wx-compat.*`），配置 vitest 与 QuickJS 运行器；验证：`pnpm -F @mp/miniapp-sdk build` 产物可在 QuickJS 中 `import` 不报语法错误
+- [ ] 2.2 实现 `case.ts` camelCase ⇄ snake_case（只转键，不转值内对象）与显式改名表（`scope→scopes`、`header→headers`、`timeout→timeout_ms`）；验证：vitest JS-02、JS-08 通过
+- [ ] 2.3 实现 `errors.ts` `MpError` 与 `MpErrorCode`，`compat.ts` Promise / 回调双风格；验证：vitest JS-01（回调风格无 unhandled rejection）通过
+- [ ] 2.4 实现 `bridge.ts`：`__mp` 信封（v、appId、ticket、rid=UUIDv7）、限定事件名、`__hello` 握手与 9013 / 9014 版本降级；验证：以 fixture 驱动的 mock `wx.extBridge` 单测断言每次调用 `data.__mp.ticket` 等于启动票据（JS-07）
+- [ ] 2.5 实现订阅多路分发：每模块一条 `extOnBridge`，`watch` / `unwatch` 一次性调用，`seq` 去重，9015 后自动 unwatch 再 watch；验证：vitest JS-04 断言 `wx.extOffBridge` 调用次数为 0
+- [ ] 2.6 实现 `index.ts`：`mp.ready()`（无 `__mpt` 不握手、不抛错，`env.available=false`）、`mp.env`、`mp.canIUse`，不可用时全部方法 reject 9012；各模块 facade 只做参数转发；验证：vitest JS-03、JS-07 通过
+- [ ] 2.7 实现 `wx-compat.ts` 骨架：替换七个 wx 方法，`available=false` 回退原实现，非平台 scope 走原 `wx.authorize`；验证：vitest 断言回退路径调用原实现一次且无 `MPAuth.*` 调用
+- [ ] 2.8 体积门禁：核心 ≤ 8 KB gzip、全量 ≤ 18 KB gzip 写入 CI；在包 README 记录用法；验证：CI 体积步骤输出报告并在超限时失败（JS-05）
+
+## 3. demo 宿主外壳与 mock 分发服务（第 2–5 周，C2）
+
+- [ ] 3.1 编写本地 mock 分发服务 `examples/host-demo/mock-dist`（返回 fixture 化的 `dist.device.register` / `manifest_token.rotate` / `launch.check` / 清单与包），可切换 `allowed=false`、`action=uninstall`、离线；第 10 周起样本改读 f3 任务 12.5 导出的 `docs/contracts/fixtures/dist/`；验证：`curl` 各端点返回与 `catalog.md` §6 字段一致的信封
+- [ ] 3.2 Android demo `examples/host-demo/android`：依赖 dimina v1.8.0（JitPack），不改 dimina 源码，能以本地包启动 dimina 示例小程序；验证：`./gradlew :app:connectedCheck` 中启动用例显示首页
+- [ ] 3.3 iOS demo `examples/host-demo/ios`：SwiftPM 依赖 DiminaKit，经 `appWithConfig` + `DMPApp.launch(launchConfig:)` 启动示例小程序；验证：XCUITest 启动用例通过
+- [ ] 3.4 Harmony demo `examples/host-demo/harmony`：依赖 dimina har，创建 `DMPApp` 后启动示例小程序（x86_64 模拟器）；验证：`hvigorw` UI 测试启动用例通过
+- [ ] 3.5 Web demo `examples/host-demo/web`：基于 `@dimina/fe-container-sdk` 创建容器，自取清单得 `resourceBaseUrl` 后 `openApp`；验证：Playwright 用例打开示例小程序首页
+- [ ] 3.6 在四个 demo 中放置三屏入口（小程序启动、IM、P2P；Web 隐藏 P2P）与宿主配置读取（`base_url`、`host_key` 走本地配置文件，不入库）；验证：gitleaks 扫描 demo 目录零命中
+
+## 4. Harmony C ABI 与 NAPI 骨架（第 3–6 周，C2）
+
+- [ ] 4.1 建 `sdk/c-abi-core`，参照 `agent-code-platform/sdk/bindings-ffi/src/dart_c_abi.rs` 写 `extern "C"` 函数集（create / free / bridge_invoke / bridge_subscribe / unsubscribe / prepare_launch / verify_launch_ticket / readiness_json / shutdown / free_string），先接 mock 内核；本任务是 `sdk/c-abi-core` 的唯一创建者，导出符号统一前缀 `mp_sdk_ffi_*`，f6 任务 7.5 在其上迁移 Dart；验证：`cargo test -p mp-c-abi-core` 覆盖每函数成功与失败路径
+- [ ] 4.2 用 cbindgen 生成 `sdk/bindings-harmony/include/mp_sdk.h` 并加入漂移检查；验证：CI `cbindgen --verify` 通过
+- [ ] 4.3 建 crate `mp-sdk-harmony`（staticlib），配置 `aarch64-unknown-linux-ohos` 与 `x86_64-unknown-linux-ohos` 交叉编译；验证：两个 target `cargo build --release` 成功
+- [ ] 4.4 写 `napi/mp_sdk_napi.cpp`：全局 TSFN + `req_id → napi_deferred` 表，异步方法立即返回 Promise；验证：C++ 单测（mock C ABI）断言每 `req_id` 恰好 resolve 一次、100 并发无丢失
+- [ ] 4.5 NAPI 订阅表 `sub_id → napi_ref` 与幂等 `unsubscribe`；验证：单测重复取消无错误、取消后无事件
+- [ ] 4.6 NAPI Port 回调：`napi_tsfn_blocking` + `std::promise`，Rust 侧线程断言（非 blocking 池调用 → debug 断言 / release 返回 9030）；验证：单测 BD-04 在 ArkTS 线程触发 Port 时断言生效
+- [ ] 4.7 ASan 构建跑 C ABI 与 NAPI 单测；验证：无泄漏与重复释放报告
+- [ ] 4.8 **G2 检查（第 6 周）**：两个 ohos target 编译通过、NAPI 骨架在模拟器加载 `libmp_sdk_napi.so` 并以 mock 内核返回 `__hello`；验证：G2 评审记录附模拟器日志
+
+## 5. Rust 桥路由（第 5–8 周，C2）
+
+- [ ] 5.1 在 `mp-sdk-core/src/bridge/` 实现信封解析（`__mp` 必填、snake_case、512 KB 上限 → 1001 payload_too_large）；依赖：f6 任务 4.10、7.2（MpSdk 导出骨架与 `bridge_invoke` 签名）；验证：`cargo test bridge::envelope` 覆盖缺票据、超限、非法 JSON
+- [ ] 5.2 实现本地票据表 `TicketBook`（登记、过期、容器作废、按 appId 反查）与 `verify_launch_ticket`（1302 ticket_mismatch + 安全日志，脱敏）；验证：单测 BR-02 的票据部分与“日志无 `mplt_` 明文”断言通过
+- [ ] 5.3 实现交叉校验入口：`bridge_invoke` 接受可选平台 appId，与票据 / `__mp.appId` 不一致 → 1302；验证：单测覆盖三方一致、平台 appId 不一致、`__mp.appId` 不一致
+- [ ] 5.4 实现校验顺序（信封 → 票据 → feature 9012 → 能力 3004 → 处理器）与 `not_implemented` 占位（9012）；验证：fixture 驱动测试对所有未实现事件返回 9012 且 `details.reason="not_implemented"`
+- [ ] 5.5 实现 `__hello`（bridge_version / min_bridge_version / modules / capabilities / platform / contract_release_id）与 `MPUpdate.getLaunchInfo`；验证：fixture 成功样本逐字段相等
+- [ ] 5.6 实现订阅：`watch` 返回 `sub`、`unwatch`、`bridge_subscribe` 按票据归属、`seq` 单调、256 队列与进度合并、9015 溢出、取消幂等；验证：单测 BR-03、BR-10 与 proptest（任意 watch/unwatch 序列后 sub 数守恒）通过
+- [ ] 5.7 实现 `VirtualPathResolver` 调用前的路径校验（`difile://` 前缀、拒绝 `..`、绝对路径、跨 appId → 1103）；验证：单测 BR-07 路径部分通过
+- [ ] 5.8 desktop 宿主跑全部 bridge fixture；验证：`cargo test -p mp-sdk-core --test bridge_fixtures` 全绿，作为 `E-FX` 基准
+
+## 6. 启动前置（第 7–9 周，C2）
+
+- [ ] 6.1 实现 `updates/manifest.rs`：清单 URL 只含 `mt`、`lang`；`ManifestTokenProvider` 到期前 7 天 `dist.manifest_token.rotate`，失败沿用旧令牌；依赖：f6 任务 4.6、4.7（CredentialProvider 框架）；验证：单测 BR-11（URL query 恰为两个参数）与轮换时间点用例通过
+- [ ] 6.2 实现 `updates/launch.rs` `prepare_launch`：设备登记检查 → `dist.launch.check` → 规范 app_id → 票据登记 → 能力 / scopes / allowed_domains 按票据缓存 → `LaunchPlan`；依赖：f3 任务 12.2、12.5（`launch.check` 实现与契约 fixture）；验证：对 mock-dist 的集成测试 SC-10 通过
+- [ ] 6.3 实现离线缓存：`allowed=true` 24h、`delisted` / `suspended` 不过期直至在线改写、无缓存时 9001；验证：用可注入时钟的单测覆盖 20h 放行、25h 拒绝、30 天 delisted 仍拒（BR-09）
+- [ ] 6.4 `allowed=false` 时返回 `9018 LaunchRefused`（`details.reason`、`details.action`），不签票据；验证：单测断言 9018 不进入桥事件表
+- [ ] 6.5 在 `docs/` 下补充宿主接入说明（启动入口、离线行为、卸载语义）；验证：文档中的示例代码在 desktop 宿主编译通过
+
+## 7. Android 平台壳（第 7–9 周，C2）
+
+- [ ] 7.1 在 `sdk/platforms/android/mp-sdk-dimina` 实现 `MpPlatform.init`、`registerExtModules`（只注册已编译模块）、`MpExtModule`（主线程 ≤ 1 ms，结果 `Handler(mainLooper).post` 回调）；依赖：f6 任务 7.3（Kotlin 绑定生成）；验证：`./gradlew :mp-sdk-dimina:test` 通过
+- [ ] 7.2 实现 `registerAppIdProbes`：限定事件名经 `MiniApp.getInstance().registerApi(BaseApiHandler)` 注册，`handleAction` 的 appId 传入交叉校验；验证：instrumented 测试 BD-03 Android 部分通过
+- [ ] 7.3 实现 `startMiniProgram`：`MiniProgram.path="<entry>?__mpt=<T>"`、`updateManifestUrl`、`action=uninstall` 调 `Dimina.uninstallMiniProgram(appId, clearUserData, completion)`；验证：instrumented 测试 BR-08、BD-02 Android 部分通过
+- [ ] 7.4 dimina 版本区间 `[1.8.0, 1.9.0)` 检查与 warn 上报；验证：单测以伪造版本 1.9.2 断言 warn 一次且不阻断
+- [ ] 7.5 Android 跑全部 bridge fixture 与 BR-06 主线程耗时采样；验证：`connectedCheck` 中 fixture 全绿，BR-06 p99 < 1 ms
+
+## 8. iOS 平台壳（第 8–10 周，C2）
+
+- [ ] 8.1 在 `sdk/platforms/ios/Sources/MpSdkDimina` 实现 `MpPlatform.initialize`、`registerExtModules`（`DMPAppManager.sharedInstance().registerExtModule`）、处理器（`Task.detached` + `MainActor` 回调，JSON ⇄ `DMPMap` 走 `JSONSerialization`）；依赖：f6 任务 7.4（Swift 绑定生成）；验证：`swift test` 通过
+- [ ] 8.2 实现 `startMiniProgram`：`DMPAppConfig.updateManifestUrl`、`appWithConfig(appConfig:)`、`DMPLaunchConfig.query=["__mpt":T]`、`await app.launch(launchConfig:)`；`action=uninstall` 调 `uninstallMiniProgram(appId:clearUserData:)`；验证：XCUITest BR-08、BD-02 iOS 部分通过
+- [ ] 8.3 iOS 跑全部 bridge fixture 与 BR-06；验证：XCTest fixture 全绿，p99 < 1 ms
+
+## 9. Web 平台壳（第 8–10 周，C2）
+
+- [ ] 9.1 在 `sdk/platforms/web`（`@mp/host-web`）实现 wasm `MpSdk` 加载、`registerExtModule`（不注册 MPP2P）、`registerApi` 交叉校验（经容器 `apis` 选项在 `openApp` 前注册，读 `this.appId`）；依赖：f6 任务 7.6（wasm `host` 构建）；验证：`wasm-pack test --headless --chrome` 与 vitest 通过
+- [ ] 9.2 实现 `startMiniProgram`：宿主 GET 清单 URL（只带 `mt`、`lang`）取 `webBaseUrl` → `openApp({appId, path:"<entry>?__mpt=<T>", resourceBaseUrl})`；`action=uninstall` 只拒绝并清除 `dimina:manifest:<appId>`；验证：Playwright BR-08、BD-02 Web 部分通过
+- [ ] 9.3 Web 跑全部 bridge fixture；验证：headless Chrome 下 fixture 全绿
+
+## 10. Harmony ArkTS 包装与注册（第 7–10 周，C2）
+
+- [ ] 10.1 `sdk/bindings-harmony/ets/MpSdk.ets`：包装 NAPI（`create`、`bridgeInvoke`、`bridgeSubscribe`、`unsubscribe`、`prepareLaunch`、`readiness`、`shutdown`），把 mock 内核切换为真实 `mp-sdk-core`；依赖：本 change 任务 4.6、5.4；验证：`hvigorw test` 单测通过
+- [ ] 10.2 `HarmonySecureStorage.ets`（Asset Store Kit，按 `(ns,key)` 隔离，缺键返回空）；验证：单测覆盖读空、写读、删除
+- [ ] 10.3 `MpExtModules.ets`：`registerMpExtModules(app, sdk)` 经 `DMPApp.registerExtModule` 注册，闭包取 `app.appConfig.appId` 交叉校验；`toDMPMap` / `toJsonString` 只用 get / set / keys；验证：单测嵌套结构往返深度相等、BD-03 Harmony 部分通过
+- [ ] 10.4 启动包装：`DMPAppConfig.updateManifestUrl`、`DMPLaunchConfig.query['__mpt']`、注册早于 `launch`；卸载 / 安装 Promise 队列串行化；验证：单测 100 ms 内两次卸载均成功且无 `operation is in progress`
+- [ ] 10.5 打包 `@mp/sdk` 与 `@mp/sdk-dimina` 两个 har（版本同 core），接入 CI（两 target 编译、`hvigorw test`、`block_on` grep、fixture），并通知 f1 把 `sdk-harmony` 改为阻断；依赖：f1 任务 2.9；完成后交付 f1 任务 6.2（把 `sdk-harmony` 作业改为阻断）；验证：CI Harmony 作业全绿且无 `continue-on-error`
+- [ ] 10.6 **G3 检查（第 10 周）**：Harmony 模拟器上 ArkTS 经 NAPI 调真实内核 `MPAuth.__hello` 成功（hello 级 NAPI 可调用）；验证：G3 评审记录附 `hvigorw` 测试报告
+
+## 11. 接入 staging 与示例小程序（第 11–12 周，C2）
+
+- [ ] 11.1 四端 demo 宿主从 mock-dist 切换到 staging `/v1/dist`（Host Key 签名）；依赖：f3 任务 13.3、13.4、14.1（种子示例小程序、接入文档、G3）；验证：四端 `dist.device.register` 与 `launch.check` 返回 200 且得到 `mplt_`
+- [ ] 11.2 四端以种子示例小程序跑 E-HOST-01（登记 → 检查 → 带 `__mpt` 启动 → dimina 用 `mt` 拉清单下载校验 → 运行 → `__hello` 与 `getLaunchInfo` 往返）；验证：四端 E2E 用例全绿，事件上报在服务端可查
+- [ ] 11.3 E-HOST-02：用测试夹具把示例小程序置为下架后再启动被拒，断网后仍沿用拒绝结果；验证：四端 E2E 用例全绿
+- [ ] 11.4 清单令牌轮换端到端：把令牌到期时间夹具调到 6 天内，验证轮换后新旧 URL 均能拉清单；验证：BR-11 E2E 通过
+- [ ] 11.5 Harmony 真机（NEXT）跑 11.2–11.3；验证：真机测试报告归档
+
+## 12. 宿主内 IM 与 P2P 演示（第 11–13 周，C2）
+
+- [ ] 12.1 四端 demo 的 IM 屏：经 `AppSession.im()` 打开会话、收发消息、显示连接状态；依赖：f6 任务 9.1–9.5（IM 客户端运行态）、f5 任务 6.2、8.1；验证：两台设备不同宿主用户互发消息 E2E 用例通过
+- [ ] 12.2 原生三端 demo 的 P2P 屏：发现、直连、发送与邮箱同步；依赖：f6 任务 10.1–10.5（P2P 客户端运行态）、f5 任务 8.3；验证：两台设备直连收发 E2E 用例通过
+- [ ] 12.3 推送演示：demo 进入后台后收到离线消息推送（APNs / FCM / Harmony Push）；依赖：f5 任务 5.5、8.2；验证：三端各一次送达记录
+
+## 13. F 退出联调（第 13–14 周，C2）
+
+- [ ] 13.1 真机矩阵（Android API 26 / 34、iOS 16 / 18、Harmony NEXT、Chrome / Safari）跑 BR-01–BR-11、JS-01–JS-08、BD-02–BD-04；验证：矩阵报告全绿并归档
+- [ ] 13.2 `grep -R "block_on" sdk/bindings-*/src` 与 BR-06 性能基线记录到性能基线文档；验证：零命中，基线文件已提交
+- [ ] 13.3 **G4 检查（第 14 周）**：示例小程序在四端经 `launch:check` 启动并完成桥往返；两宿主用户 IM 收发、推送送达、P2P 直连演示通过；验证：G4 评审记录附 E-HOST-01 / E-HOST-02 报告与演示录屏

@@ -1,0 +1,120 @@
+//! Route mounting for `mp-server` (feature `server`).
+//!
+//! Only methods passed to [`mount`] get a route; every other catalog method stays unmounted and
+//! falls through to the application's default service (404). [`mounted`] lists what is mounted,
+//! which the coverage report reads via `mp-server routes --json`.
+
+use std::collections::BTreeSet;
+use std::future::Future;
+use std::sync::{Mutex, OnceLock};
+
+use actix_web::{web, HttpRequest, HttpResponse, Responder, ResponseError};
+
+use crate::{HttpMethod, MethodSpec, Surface};
+
+/// Implemented by the service that handles method `M`.
+pub trait Handle<M: MethodSpec>: Clone + Send + Sync + 'static {
+    type Error: ResponseError + 'static;
+
+    /// `path` holds the path parameters in the order of `M::PATH_PARAMS`.
+    fn handle(
+        &self,
+        req: HttpRequest,
+        path: Vec<String>,
+        body: M::Req,
+    ) -> impl Future<Output = Result<M::Resp, Self::Error>>;
+}
+
+/// Turns a handler result into an HTTP response (for example the `{code, message, data}` envelope).
+pub trait Wrap: Clone + Send + Sync + 'static {
+    fn wrap<T: serde::Serialize>(&self, value: T) -> HttpResponse;
+}
+
+/// Plain JSON body without an envelope; `mp-server` supplies its envelope wrapper instead.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RawJson;
+
+impl Wrap for RawJson {
+    fn wrap<T: serde::Serialize>(&self, value: T) -> HttpResponse {
+        HttpResponse::Ok().json(value)
+    }
+}
+
+fn registry() -> &'static Mutex<BTreeSet<(Surface, &'static str)>> {
+    static REG: OnceLock<Mutex<BTreeSet<(Surface, &'static str)>>> = OnceLock::new();
+    REG.get_or_init(|| Mutex::new(BTreeSet::new()))
+}
+
+/// Method ids mounted in this process, with their surface.
+pub fn mounted() -> Vec<(Surface, &'static str)> {
+    registry()
+        .lock()
+        .expect("route registry poisoned")
+        .iter()
+        .copied()
+        .collect()
+}
+
+fn actix_method(m: HttpMethod) -> actix_web::Route {
+    match m {
+        HttpMethod::Get => web::get(),
+        HttpMethod::Post => web::post(),
+        HttpMethod::Put => web::put(),
+        HttpMethod::Patch => web::patch(),
+        HttpMethod::Delete => web::delete(),
+    }
+}
+
+/// Mounts method `M` at `{surface prefix}{M::PATH}` and records it in the registry.
+pub fn mount<M, H, W>(cfg: &mut web::ServiceConfig, handler: H, wrap: W)
+where
+    M: MethodSpec + 'static,
+    M::Req: 'static,
+    H: Handle<M>,
+    W: Wrap,
+{
+    registry()
+        .lock()
+        .expect("route registry poisoned")
+        .insert((M::SURFACE, M::ID));
+    let path = format!("{}{}", M::SURFACE.prefix(), M::PATH);
+    let has_body = !matches!(M::METHOD, HttpMethod::Get | HttpMethod::Delete);
+    cfg.route(
+        &path,
+        actix_method(M::METHOD).to(move |req: HttpRequest, body: web::Bytes| {
+            let handler = handler.clone();
+            let wrap = wrap.clone();
+            async move {
+                let parsed: M::Req = if has_body && !body.is_empty() {
+                    match serde_json::from_slice(&body) {
+                        Ok(v) => v,
+                        Err(e) => return HttpResponse::BadRequest().body(e.to_string()),
+                    }
+                } else {
+                    // GET / DELETE (or an empty body): inputs come from the query string.
+                    let query: serde_json::Map<String, serde_json::Value> = req
+                        .query_string()
+                        .split('&')
+                        .filter(|kv| !kv.is_empty())
+                        .map(|kv| {
+                            let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
+                            (k.to_owned(), serde_json::Value::String(v.to_owned()))
+                        })
+                        .collect();
+                    match serde_json::from_value(serde_json::Value::Object(query)) {
+                        Ok(v) => v,
+                        Err(e) => return HttpResponse::BadRequest().body(e.to_string()),
+                    }
+                };
+                let path_args = M::PATH_PARAMS
+                    .iter()
+                    .map(|p| req.match_info().get(p).unwrap_or_default().to_owned())
+                    .collect();
+                match handler.handle(req.clone(), path_args, parsed).await {
+                    Ok(resp) => wrap.wrap(resp),
+                    Err(e) => e.error_response().respond_to(&req).map_into_boxed_body(),
+                }
+            }
+        }),
+    );
+}

@@ -1,0 +1,2 @@
+# Allowed fixture (f1 task 2.3): MP_SENTINEL_ values are deliberate test corpora and must not be reported.
+log_line = "token=MP_SENTINEL_mpat_aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5bC7dE9f"

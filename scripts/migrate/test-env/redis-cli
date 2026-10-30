@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# redis-cli wrapper: host redis-cli when installed, else redis-cli inside the throwaway Redis container.
+# `-u <url>`, `-h <host>` and `-p <port>` are dropped in the container fallback (it talks to its own server).
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
+bin="$(real_bin redis-cli)"; [[ -n "${bin}" ]] && exec "${bin}" "$@"
+need_container MP_TEST_ENV_REDIS_CONTAINER
+args=(); skip=0
+for a in "$@"; do
+  if [[ ${skip} == 1 ]]; then skip=0; continue; fi
+  case "${a}" in -u|-h|-p) skip=1 ;; *) args+=("${a}") ;; esac
+done
+exec docker exec $(docker_tty_flags) "${MP_TEST_ENV_REDIS_CONTAINER}" redis-cli ${args[@]+"${args[@]}"}

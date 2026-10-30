@@ -1,0 +1,73 @@
+name: sdk
+
+on:
+  push:
+    branches: [master, 'feature/**']
+  pull_request:
+
+jobs:
+  sdk-static:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/ci/sdk-static.mjs
+
+  sdk-core:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - run: |
+          if [ ! -f sdk/core/Cargo.toml ]; then echo NOT_YET_PRESENT sdk/core; cargo build -p mp-contract --example sdk_stub; exit 0; fi
+          cargo test -p mp-sdk-core --features management
+
+  sdk-wasm:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+        with:
+          targets: wasm32-unknown-unknown
+      - run: |
+          if [ ! -f sdk/core/Cargo.toml ]; then echo NOT_YET_PRESENT sdk/core; exit 0; fi
+          cargo check -p mp-sdk-core --target wasm32-unknown-unknown --no-default-features --features management-dev
+
+  sdk-android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+      - run: |
+          if [ ! -f sdk/core/Cargo.toml ]; then echo NOT_YET_PRESENT sdk/core; exit 0; fi
+          cargo ndk -t arm64-v8a -t x86_64 build -p mp-sdk-core
+
+  sdk-ios:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+        with:
+          targets: aarch64-apple-ios
+      - run: |
+          if [ ! -f sdk/core/Cargo.toml ]; then echo NOT_YET_PRESENT sdk/core; exit 0; fi
+          cargo build -p mp-sdk-core --target aarch64-apple-ios
+
+  sdk-harmony:
+    runs-on: ubuntu-24.04
+    # Report-only until f7 task 10.5 merges the NAPI shell; f1 task 6.2 removes this.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - run: |
+          if [ ! -d sdk/bindings-harmony ]; then echo NOT_YET_PRESENT sdk/bindings-harmony; exit 0; fi
+          rustup target add aarch64-unknown-linux-ohos
+          cargo build -p mp-sdk-harmony --target aarch64-unknown-linux-ohos

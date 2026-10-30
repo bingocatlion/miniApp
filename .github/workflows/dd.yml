@@ -1,0 +1,113 @@
+name: dd
+
+on:
+  push:
+    branches: [master, 'feature/**']
+  pull_request:
+
+jobs:
+  dd:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: DD internal references (ADR, method ids, error codes)
+        run: node scripts/dd/dd-check.mjs
+      - name: Render every Mermaid diagram in sequences/core-flows.md
+        run: |
+          mkdir -p mermaid-out
+          npx --yes @mermaid-js/mermaid-cli@11.4.2 -i docs/detailed-design/sequences/core-flows.md -o mermaid-out/core-flows.md
+
+  catalog-drift:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+        with:
+          components: rustfmt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: generator check (catalog.json, Rust, SDK, TS, OpenAPI, permissions, error codes)
+        run: node scripts/gen-sdk.mjs --check
+      - name: generator and checker unit tests
+        run: node --test 'scripts/**/*.test.mjs'
+      - name: breaking changes against the G1 baseline
+        run: node scripts/contract/breaking-diff.mjs
+      - name: implementation coverage report
+        run: |
+          ROUTES=""
+          if [ -d crates/mp-server ]; then cargo run -q -p mp-server -- routes --json > routes.json && ROUTES="--routes routes.json"; fi
+          node scripts/contract/coverage.mjs $ROUTES
+      - uses: actions/upload-artifact@v4
+        with:
+          name: contract-coverage
+          path: contracts/
+
+  product-check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/dd/product-check.mjs
+
+  adr-check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/ci/adr-lint.mjs
+      - if: github.event_name == 'pull_request'
+        run: node scripts/ci/pr-rules.mjs adr-check
+
+  pr-check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/ci/pr-rules.mjs pr-check
+
+  branch-name:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/ci/pr-rules.mjs branch-name
+
+  commitlint:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/ci/pr-rules.mjs commitlint
+
+  secrets:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITLEAKS_CONFIG: .gitleaks.toml

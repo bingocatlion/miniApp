@@ -1,0 +1,160 @@
+# mp-im 可选 IM：客服 / 通知会话（feature `im`）
+
+> 权威级别：服务端模块设计（第 4 级）。依据：决策 D9（v1 只做客服 / 通知会话）、`ids-time-config.md` §4（feature `im` 默认关）、`api-conventions.md` §8（wire2 主版本并存 18 个月）、`api/catalog.md` §8 `open.im.messages.send`、`open.notify.send`、错误码 3800–3802、套餐 `im_tier`/`max_messages_month`。架构 §N（IM 协议存储与推送通道）、§R（搬迁处置表）、§P30 P7。本模块 **P7 启用**；P0–P6 只保证 `--features im` 能编译、迁移可条件执行。
+
+## 1. 定位
+
+为小程序提供"与用户的客服会话（双向单聊）"和"通知会话（平台 / 小程序 → 用户单向）"。复用 agent-code-platform 的整套 IM 协议栈（协议服务 8081、wire2、离线、推送），通过身份映射把"小程序 + 终端用户"映射为 IM 协议的 `app_id` + 用户；不做群组、频道、媒体消息、已读撤回（企业版 `im_tier=group` 再议）。
+
+## 2. 复用清单
+
+| 来源 | 处置 | 说明 |
+|---|---|---|
+| `crates/im-protocol`（`wire2/`、`codec.rs`、`message.rs`、`server/`、`transport/`、`rpc_context.rs`） | [搬] optional 依赖，仅 feature `im` 链接 | 协议服务与 wire2 编解码 |
+| `crates/backend/src/messaging/{protocol_server.rs, protocol_server/, connection_manager.rs, connection_adapter.rs, message_router.rs, session.rs, offline_handler.rs, ordering_deduplication.rs, message_history.rs, update_state.rs, updates_handlers.rs, wire2_auth.rs, wire2_keyset.rs, wire2_streams.rs, auth_handlers.rs, account_handlers.rs, chat_handlers.rs, message_ops_handlers*, device_token_handlers.rs, push_bridge.rs, tenant_app_scope.rs, permission_integrator.rs, repository_manager.rs, integration.rs}` | [搬] 进 `mp-im`，`#[cfg(feature="im")]` | 单聊、离线、去重、更新流、设备 token、推送桥 |
+| `messaging/{channel_*, matchmaking_*, feed_handlers.rs, e2ee_handlers.rs, legacy_secret_chat_handlers.rs, *stickers_handlers.rs, saved_gifs_handlers.rs, bot_assistant_handlers.rs, contacts_users_handlers.rs}` | 删除或 `cfg(any())` 屏蔽 | 超出 D9 范围（贴纸走 feature `animation` 另行评估） |
+| `crates/backend/src/updates/`（`push/`、`event_bus/`、`backends/`） | [搬] | APNs / FCM / Harmony Push（agent-base ADR-0010） |
+| `api/admin_impl/{admin_chats,admin_messages,admin_reports,admin_moderation,admin_protocol}.rs` | [搬] 收窄 | 运营审核 IM 内容 |
+| `api/admin_impl/{admin_channels,admin_join_requests,admin_matchmaking,admin_feed}.rs` | 删除 | 架构 §R |
+| `migrations/2026-10-27-*_ab_im_*`（含 `100002_ab_im_tenant_scope` 的 `tenant_app_id_mappings`、`ab_im.app_tenant_id()`、`derive_tenant_id()` 触发器） | [搬] 编号 0100+，`mp-migrate up --features im` 时执行 | schema `ab_im` 保留原名（避免改动海量 SQL） |
+| `repository/diesel_impl/tenant_tx.rs::run_for_app` | [搬] 移入 `mp-im` | IM 事务按协议 app_id 解析租户 |
+| main.rs:574-635 启动 `IntegratedMessagingService` | [参: main.rs:574-635] | 仅 `MP_ROLE` 含 `im` 时（`mp-server.md` §3 第 16 步） |
+
+## 2a. 模块树与 feature 门控
+
+```text
+mp-im/                      # crate 整体 optional：mp-server 的 feature im = ["dep:mp-im", "mp-im/server"]
+  src/lib.rs                pub fn configure(cfg: &mut ServiceConfig, state: &ImServices)；pub async fn start(...)/stop()
+  src/protocol/             [搬: messaging/{protocol_server.rs, protocol_server/, wire2_*.rs, session.rs, connection_*.rs}]
+  src/routing/              [搬: messaging/{message_router.rs, ordering_deduplication.rs, offline_handler.rs, update_state.rs}]
+  src/handlers/             [搬: messaging/{auth_handlers.rs, account_handlers.rs, chat_handlers.rs, message_ops_handlers*, updates_handlers.rs, device_token_handlers.rs}]
+  src/push/                 [搬: updates/push、messaging/push_bridge.rs]
+  src/tenancy.rs            [搬: tenant_tx.rs::run_for_app、messaging/tenant_app_scope.rs]
+  src/mapping.rs            [新] user_map、miniapp_bot、host_app ↔ 协议 app 分配
+  src/open_api.rs           [新] /v1/open/im/messages:send、/v1/open/notify:send
+  src/moderation.rs         [新] ModerationHook + 默认关键词实现
+  src/admin.rs              [搬: admin_impl/{admin_chats,admin_messages,admin_reports,admin_moderation,admin_protocol}.rs] 收窄
+```
+
+`mp-server` 中所有引用写成：
+
+```rust
+#[cfg(feature = "im")] { if roles.has(Role::Im) { state.im = Some(mp_im::start(&cfg, &state).await?); } }
+#[cfg(not(feature = "im"))] cfg.default_service_for("/v1/open/im", im_disabled_handler); // 统一 3800
+```
+
+P0 搬迁第一刀：原 `crates/backend` 中 IM 代码只加 `#[cfg(feature = "im")]`，不删除（架构 §R），P7 前再移动到 `mp-im` crate。
+
+## 2b. 新增表（迁移 0100+，仅 feature im）
+
+```sql
+CREATE SCHEMA IF NOT EXISTS mp_im;
+CREATE TABLE mp_im.user_map (mp_user_id uuid PRIMARY KEY, tenant_id uuid NOT NULL, im_user_id bigint NOT NULL UNIQUE, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE mp_im.miniapp_bot (miniapp_id uuid NOT NULL, im_app_id bigint NOT NULL, tenant_id uuid NOT NULL, im_user_id bigint NOT NULL UNIQUE,
+  PRIMARY KEY (miniapp_id, im_app_id));
+CREATE TABLE mp_im.session (id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), tenant_id uuid NOT NULL, miniapp_id uuid NOT NULL, user_id uuid NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('support','notify')), im_chat_id bigint NOT NULL, state text NOT NULL DEFAULT 'open' CHECK (state IN ('open','closed','banned')),
+  last_message_at timestamptz, UNIQUE (miniapp_id, user_id, kind));
+```
+
+全部带 `tenant_id NOT NULL`，自动纳入 `rls.sql`。推送凭据不在本 schema：使用 `mp_identity.push_credential`（schema §4，属主 `mp-identity`，本模块只读）。
+
+## 3. 身份映射
+
+IM 协议世界的主键是 `(app_id: i64, user_id: i64, device_id: i64)`。映射规则：
+
+| 平台对象 | IM 对象 | 映射 |
+|---|---|---|
+| 宿主 App `host_app` | 协议 `app_id`（i64） | `ab_im.tenant_app_id_mappings(tenant_id, app_id, ab_app_id = host_app.id, environment)`：每个启用 IM 的宿主 App（按环境）分配一个协议 app_id（序列分配，正数）；`TenantTx::run_for_app` 据此解析租户 |
+| 终端用户 `mp_user` | 协议 user_id | `mp_im.user_map(mp_user_id uuid PK, im_user_id bigint UNIQUE, tenant_id)`（新表，0100+）；首次建会话时分配（`ProtocolIdAllocator` [搬: `messaging/protocol_id_allocator.rs`]） |
+| 小程序 `miniapp`（客服 / 通知身份） | 协议"机器人用户" | 每个启用 `im.session` 的小程序在每个宿主协议 app 下有一个 bot user：`mp_im.miniapp_bot(miniapp_id, im_app_id, im_user_id)` |
+| 设备 `device_key` | 协议 device_id | SDK 建立 IM 连接时换 IM 凭据：`oauth.im.credentials` `POST /oauth2/im:credentials`（本模块属主；认证为 SDK 用户 token `mpat_`（`oauth.token.device` 签发，`aud=<app_id>.sdk`）且 scope 含 `im.session`，catalog §7）→ 调用 `AuthService::login_with_context(AuthLoginContext::server_issued(app_id))` [参: `services/auth.rs:81,255`] 签发协议 token |
+
+会话：客服会话 = (`miniapp_bot`, `im_user`) 的单聊 chat；通知会话 = 同一对的只读频道语义（服务端设置 chat 属性 `kind=notify`，用户端发送被拒）。会话键 `session_ref = mp_ses_` + base32(`mp_im.session.id`)（`mp_ses_` 前缀待登记到 `ids-time-config.md` §1）。
+
+## 4. 授权与配额
+
+- 用户侧：SDK 进入小程序客服页前，小程序必须已获 `im.session` scope（consent）；无 → `ImSessionNotAllowed`（3801）。用户撤销 consent → 撤销链 R1 附加动作：关闭该会话（不删历史，用户端隐藏）。
+- 套餐：`im_tier=none` → 所有 IM 接口 `ImDisabled`（3800）；`max_messages_month` 由 `QuotaGuard::reserve(MessagesMonth, 1)` 在开发者服务器发送路径计数（用户发的消息不计），超限 `ImQuotaExceeded`（3802）。
+- 租户可在 `auth_policy.disabled_scopes` 中禁用 `im.session`（撤销链 R6）。
+
+## 5. 开放 API
+
+`POST /v1/open/im/messages:send`（client token，scope `im.session`）`{openid, content{type:"text"|"card", text?, card?{title, desc, page_path, thumb_file_ref?}}, request_id}`：
+
+1. feature 关闭 → 路由不注册，返回 `ImDisabled`（统一由 fallback handler 返回 3800）。
+2. `openid → user_id`（`openid_mapping`）；该用户对本小程序 consent 含 `im.session`，否则 3801。
+3. 文本 ≤ 2000 字符；card 的 `page_path` 必须在最新 online 版本 `pages` 中。
+4. 内容审核钩子（§6）同步执行。
+5. 选择宿主协议 app：用户最近活跃的设备所属 `host_app`（`device_key.last_seen_at`）；用户在多宿主时向每个有 bot 映射的宿主各发一份（v1 简化：只发最近活跃宿主）。
+6. 通过 `IntegratedMessagingService` 的服务端发送路径写消息（`TenantTx::run_for_app`），离线用户走 `push_bridge` 推送；返回 `{message_ref, session_ref}`。
+7. `QuotaGuard::reserve(MessagesMonth)`；analytics `ImMessageSent`。
+
+`POST /v1/open/notify:send`：同上但写通知会话，`content.type` 仅 `card`；频控：每 (小程序, 用户) 每日 ≤ 20 条。
+
+用户发来的消息（客服会话）→ webhook `im.message.received{openid, session_ref, message_ref, text}`（`mp-notify`）；开发者通过 `messages:send` 回复。
+
+## 6. 内容审核钩子
+
+```rust
+#[async_trait] pub trait ModerationHook: Send + Sync {
+    async fn check(&self, tenant_id: Uuid, miniapp_id: Uuid, direction: Direction, content: &ImContent) -> ModerationVerdict;
+}
+pub enum ModerationVerdict { Allow, Block { reason: String }, Review }
+```
+
+默认实现：关键词表（`platform_settings.im_blocklist` + 租户覆盖）+ URL 域名必须在小程序 `allowed_domains.request`；`Block` → `InvalidParams{reason:"moderation_blocked"}`；`Review` → 消息入 [搬: `admin_moderation.rs`] 审核队列，投递暂缓。用户举报 → [搬: `admin_reports.rs`] 运营处理；运营封禁会话 → 关闭会话 + 审计。
+
+## 7. 部署与运行
+
+- `MP_ROLE=im` 实例监听 `PROTOCOL_SERVER_PORT=8081`（WSS wire2）；http 面的 `/v1/open/im/*` 在 `auth` 角色上（`/v1/open` 随 auth 角色部署，`mp-server.md` §4），通过节点总线（NATS 或 Redis pub/sub，[搬: `cluster/`]）把消息路由到持有连接的 im 实例。
+- 协议存储：`PROTOCOL_STORAGE_BACKEND=postgres`（`ab_im` schema，RLS 由 `ab_im_rls` 迁移提供）。
+- 推送凭据（APNs key、FCM service account、Harmony）按宿主 App 配置：`mp_identity.push_credential(host_app_id, provider, credential_enc)`，经 `tenant.host_apps.push_credentials.put/delete` 配置（属主 `mp-identity.md` §11）。
+- wire2 版本：`wire_major` 当前与上一主版并存 18 个月（api-conventions §8）。
+
+## 7a. 会话生命周期
+
+| from | 动作 | to | 副作用 |
+|---|---|---|---|
+| — | 首次 `messages:send` / 用户打开客服页 | `open` | 分配 `user_map`、`miniapp_bot`（若无），建协议 chat |
+| `open` | 用户撤销 `im.session` / 小程序 suspended / 用户删除 | `closed` | 用户端隐藏；开发者 send → 3801 |
+| `open` | 运营封禁 | `banned` | 审计；两端均不可发送 |
+| `closed` | 用户重新同意 `im.session` | `open` | 复用原 chat，历史可见 |
+
+## 8. 延后项（不在 v1）
+
+群组 / 频道（`im-group`）、媒体消息、已读回执与撤回、E2EE（D15，P7 后评审）、联系人 / 好友、贴纸（feature `animation`）、多宿主同时投递、IM 内搜索、消息导出。
+
+## 9. 配置
+
+`PROTOCOL_SERVER_HOST/PORT`、`PROTOCOL_STORAGE_BACKEND`、`PROTOCOL_DEBUG` [搬: main.rs:574-588]、`IM_NOTIFY_DAILY_LIMIT`（20）、`IM_TEXT_MAX_CHARS`（2000）、`IM_MODERATION_MODE`（`keywords|external|off`）。
+
+## 10. 指标
+
+沿用 [搬: `monitoring::SystemMetrics` 的 `connection_established/closed`、`message_sent/delivered`、`delivery_error`]；新增 `mp_im_open_send_total{kind,result}`、`mp_im_moderation_total{verdict}`、`mp_im_quota_rejected_total`。
+
+## 11. 失败模式
+
+| 场景 | 处理 |
+|---|---|
+| im 实例全部不可用 | `/v1/open/im/*` 写入消息到 `ab_im` 后推送失败，消息留离线队列；返回成功（`delivery:"queued"`） |
+| 推送凭据失效（APNs 403） | 计数 `mp_im_push_credential_invalid_total{provider}` 并 notify TenantHostAdmin（`push_credential` 表无状态列，不改行）；消息仍可在用户下次连接时拉取 |
+| 节点总线丢消息 | 客户端按 `update_state` pts 补差（[搬: `messaging/update_state.rs`]） |
+| 映射缺失（宿主未启用 IM） | `ImDisabled`（3800，`details.reason=host_not_enabled`） |
+
+## 12. 测试点
+
+| 层 | 用例 |
+|---|---|
+| 构建 | `cargo check -p mp-server` 默认无 `im-protocol` 依赖（`cargo tree` 断言）；`--features im` 编译通过 |
+| L1 | `tenant_app_id_mappings` 与 `run_for_app`：未映射 app_id 写入被拒（fail closed）；RLS 跨租户 0 行 |
+| L2 | consent 无 `im.session` → 3801；`im_tier=none` → 3800；超月配额 → 3802 |
+| L2 | 开发者 send → 在线用户 WSS 收到；离线用户推送桩被调用；用户回复触发 `im.message.received` webhook |
+| L2 | 撤销 consent 后会话关闭、再次 send 3801；审核 Block 返回 `moderation_blocked` |
+
+
+## P2P（ADR-0001）
+
+P2P 在基座版 F 运行态可用：服务端 `p2p/**`、`messaging/p2p_*` 处理器保留在 feature `im` 下；`p2p_peers`、`p2p_mailbox_items` 由 0100+ `ab_im_p2p` 迁移在 `ab_im` 重建并加租户隔离；设备证书校验见 OpenSpec `f3-identity-base` 的 `identity/device-certificate`。行为规格以 OpenSpec `f5-im-p2p-runtime` 的 `p2p/peer-connectivity` 为准。
+
+推送凭据接口 `tenant.host_apps.push_credentials.*` 由本模块实现（ADR-0001）。

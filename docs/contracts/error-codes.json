@@ -1,0 +1,595 @@
+{
+  "contract_hash": "6bc8c742",
+  "schema_version": 1,
+  "source": "docs/detailed-design/_conventions/error-codes.md",
+  "codes": [
+    {
+      "code": 0,
+      "name": "Ok",
+      "http": 200,
+      "retryable": false,
+      "i18n_key": "success.*"
+    },
+    {
+      "code": 1000,
+      "name": "General",
+      "http": 500,
+      "retryable": false,
+      "i18n_key": "error.general"
+    },
+    {
+      "code": 1001,
+      "name": "InvalidParams",
+      "http": 400,
+      "retryable": false,
+      "i18n_key": "error.params.invalid"
+    },
+    {
+      "code": 1002,
+      "name": "ResourceNotFound",
+      "http": 404,
+      "retryable": false,
+      "i18n_key": "error.resource.not_found"
+    },
+    {
+      "code": 1003,
+      "name": "ServiceUnavailable",
+      "http": 503,
+      "retryable": true,
+      "i18n_key": "error.service.unavailable"
+    },
+    {
+      "code": 1004,
+      "name": "CursorExpired",
+      "http": 400,
+      "retryable": false,
+      "i18n_key": "error.cursor.expired"
+    },
+    {
+      "code": 1005,
+      "name": "RateLimited",
+      "http": 429,
+      "retryable": true,
+      "i18n_key": "error.rate_limited"
+    },
+    {
+      "code": 1006,
+      "name": "SdkTooOld",
+      "http": 426,
+      "retryable": false,
+      "i18n_key": "error.sdk.too_old"
+    },
+    {
+      "code": 1100,
+      "name": "AuthFailed",
+      "http": 401,
+      "retryable": false,
+      "i18n_key": "error.auth.failed"
+    },
+    {
+      "code": 1101,
+      "name": "TokenExpired",
+      "http": 401,
+      "retryable": false,
+      "i18n_key": "error.auth.token_expired"
+    },
+    {
+      "code": 1102,
+      "name": "TokenInvalid",
+      "http": 401,
+      "retryable": false,
+      "i18n_key": "error.auth.token_invalid"
+    },
+    {
+      "code": 1103,
+      "name": "PermissionDenied",
+      "http": 403,
+      "retryable": false,
+      "i18n_key": "error.permission.denied"
+    },
+    {
+      "code": 1104,
+      "name": "MfaRequired",
+      "http": 401,
+      "retryable": false,
+      "i18n_key": "error.auth.mfa_required"
+    },
+    {
+      "code": 1105,
+      "name": "CsrfInvalid",
+      "http": 403,
+      "retryable": false,
+      "i18n_key": "error.auth.csrf"
+    },
+    {
+      "code": 1200,
+      "name": "UserDisabled",
+      "http": 403,
+      "retryable": false,
+      "i18n_key": "error.user.disabled"
+    },
+    {
+      "code": 1201,
+      "name": "UserExists",
+      "http": 409,
+      "retryable": false,
+      "i18n_key": "error.user.exists"
+    },
+    {
+      "code": 1202,
+      "name": "PasswordMismatch",
+      "http": 400,
+      "retryable": false,
+      "i18n_key": "error.password.mismatch"
+    },
+    {
+      "code": 1203,
+      "name": "PasswordWrong",
+      "http": 400,
+      "retryable": false,
+      "i18n_key": "error.password.wrong"
+    },
+    {
+      "code": 1206,
+      "name": "DeviceLimitExceeded",
+      "http": 403,
+      "retryable": false,
+      "i18n_key": "error.user.device_limit"
+    },
+    {
+      "code": 1300,
+      "name": "TenantNotFound",
+      "http": 404,
+      "retryable": false,
+      "i18n_key": "error.tenant.not_found"
+    },
+    {
+      "code": 1301,
+      "name": "TenantSuspended",
+      "http": 403,
+      "retryable": false,
+      "i18n_key": "error.tenant.suspended"
+    },
+    {
+      "code": 1302,
+      "name": "TenantAccessDenied",
+      "http": 403,
+      "retryable": false,
+      "i18n_key": "error.tenant.access_denied"
+    },
+    {
+      "code": 1303,
+      "name": "TenantInactive",
+      "http": 403,
+      "retryable": false,
+      "i18n_key": "error.tenant.inactive"
+    },
+    {
+      "code": 1304,
+      "name": "TenantQuotaExceeded",
+      "http": 403,
+      "retryable": false,
+      "i18n_key": "error.tenant.quota_exceeded"
+    },
+    {
+      "code": 1400,
+      "name": "MenuNotFound",
+      "http": 404,
+      "retryable": false,
+      "i18n_key": "error.menu.not_found"
+    },
+    {
+      "code": 1600,
+      "name": "FileNotFound",
+      "http": 404,
+      "retryable": false,
+      "i18n_key": "error.file.not_found"
+    },
+    {
+      "code": 1601,
+      "name": "FileTooLarge",
+      "http": 413,
+      "retryable": false,
+      "i18n_key": "error.file.too_large"
+    },
+    {
+      "code": 1602,
+      "name": "FileTypeNotAllowed",
+      "http": 415,
+      "retryable": false,
+      "i18n_key": "error.file.type"
+    },
+    {
+      "code": 1603,
+      "name": "FileUploadIncomplete",
+      "http": 409,
+      "retryable": false,
+      "i18n_key": "error.file.incomplete"
+    },
+    {
+      "code": 3000,
+      "name": "MiniAppNotFound",
+      "http": 404,
+      "retryable": false,
+      "i18n_key": "error.miniapp.not_found"
+    },
+    {
+      "code": 3001,
+      "name": "MiniAppSuspended",
+      "http": 403,
+      "retryable": false,
+      "i18n_key": "error.miniapp.suspended"
+    },
+    {
+      "code": 3002,
+      "name": "MiniAppNameTaken",
+      "http": 409,
+      "retryable": false,
+      "i18n_key": "error.miniapp.name_taken"
+    },
+    {
+      "code": 3003,
+      "name": "MiniAppHostNotBound",
+      "http": 409,
+      "retryable": false,
+      "i18n_key": "error.miniapp.host_not_bound"
+    },
+    {
+      "code": 3004,
+      "name": "CapabilityNotDeclared",
+      "http": 403,
+      "retryable": false,
+      "i18n_key": "error.miniapp.capability"
+    },
+    {
+      "code": 3100,
+      "name": "PackageInvalid",
+      "http": 400,
+      "retryable": false,
+      "i18n_key": "error.package.invalid"
+    },
+    {
+      "code": 3101,
+      "name": "PackageTooLarge",
+      "http": 413,
+      "retryable": false,
+      "i18n_key": "error.package.too_large"
+    },
+    {
+      "code": 3102,
+      "name": "PackageAppIdMismatch",
+      "http": 400,
+      "retryable": false,
+      "i18n_key": "error.package.appid_mismatch"
+    },
+    {
+      "code": 3103,
+      "name": "VersionStateInvalid",
+      "http": 409,
+      "retryable": false,
+      "i18n_key": "error.version.state"
+    },
+    {
+      "code": 3104,
+      "name": "VersionNotFound",
+      "http": 404,
+      "retryable": false,
+      "i18n_key": "error.version.not_found"
+    },
+    {
+      "code": 3105,
+      "name": "PackageScanFailed",
+      "http": 400,
+      "retryable": false,
+      "i18n_key": "error.package.scan_failed"
+    },
+    {
+      "code": 3200,
+      "name": "ReviewRequired",
+      "http": 409,
+      "retryable": false,
+      "i18n_key": "error.review.required"
+    },
+    {
+      "code": 3201,
+      "name": "ReviewAlreadyDecided",
+      "http": 409,
+      "retryable": false,
+      "i18n_key": "error.review.decided"
+    },
+    {
+      "code": 3202,
+      "name": "ReviewerConflict",
+      "http": 403,
+      "retryable": false,
+      "i18n_key": "error.review.reviewer_conflict"
+    },
+    {
+      "code": 3203,
+      "name": "PlatformReviewPending",
+      "http": 409,
+      "retryable": false,
+      "i18n_key": "error.review.platform_pending"
+    },
+    {
+      "code": 3204,
+      "name": "ReviewNotClaimed",
+      "http": 409,
+      "retryable": false,
+      "i18n_key": "error.review.not_claimed"
+    },
+    {
+      "code": 3300,
+      "name": "ReleaseGateFailed",
+      "http": 409,
+      "retryable": false,
+      "i18n_key": "error.release.gate"
+    },
+    {
+      "code": 3301,
+      "name": "MiniAppDelisted",
+      "http": 404,
+      "retryable": false,
+      "i18n_key": "error.release.delisted"
+    },
+    {
+      "code": 3302,
+      "name": "NotInRollout",
+      "http": 404,
+      "retryable": false,
+      "i18n_key": "error.release.not_in_rollout"
+    },
+    {
+      "code": 3303,
+      "name": "RolloutRatioInvalid",
+      "http": 400,
+      "retryable": false,
+      "i18n_key": "error.release.ratio"
+    },
+    {
+      "code": 3400,
+      "name": "HostKeyInvalid",
+      "http": 401,
+      "retryable": false,
+      "i18n_key": "error.host.key_invalid"
+    },
+    {
+      "code": 3401,
+      "name": "SignatureInvalid",
+      "http": 401,
+      "retryable": false,
+      "i18n_key": "error.host.signature"
+    },
+    {
+      "code": 3402,
+      "name": "CodeExpired",
+      "http": 400,
+      "retryable": false,
+      "i18n_key": "error.host.code_expired"
+    },
+    {
+      "code": 3403,
+      "name": "HostAppSuspended",
+      "http": 403,
+      "retryable": false,
+      "i18n_key": "error.host.suspended"
+    },
+    {
+      "code": 3404,
+      "name": "ManifestTokenInvalid",
+      "http": 401,
+      "retryable": false,
+      "i18n_key": "error.host.manifest_token"
+    },
+    {
+      "code": 3410,
+      "name": "OAuthInvalidClient",
+      "http": 401,
+      "retryable": false,
+      "i18n_key": "error.oauth.invalid_client"
+    },
+    {
+      "code": 3411,
+      "name": "OAuthInvalidGrant",
+      "http": 400,
+      "retryable": false,
+      "i18n_key": "error.oauth.invalid_grant"
+    },
+    {
+      "code": 3412,
+      "name": "OAuthInvalidScope",
+      "http": 400,
+      "retryable": false,
+      "i18n_key": "error.oauth.invalid_scope"
+    },
+    {
+      "code": 3413,
+      "name": "OAuthConsentRequired",
+      "http": 403,
+      "retryable": false,
+      "i18n_key": "error.oauth.consent_required"
+    },
+    {
+      "code": 3414,
+      "name": "OAuthTokenRevoked",
+      "http": 401,
+      "retryable": false,
+      "i18n_key": "error.oauth.revoked"
+    },
+    {
+      "code": 3415,
+      "name": "OAuthRefreshReuse",
+      "http": 401,
+      "retryable": false,
+      "i18n_key": "error.oauth.refresh_reuse"
+    },
+    {
+      "code": 3416,
+      "name": "OAuthDomainNotAllowed",
+      "http": 403,
+      "retryable": false,
+      "i18n_key": "error.oauth.domain"
+    },
+    {
+      "code": 3417,
+      "name": "OAuthRedirectMismatch",
+      "http": 400,
+      "retryable": false,
+      "i18n_key": "error.oauth.redirect"
+    },
+    {
+      "code": 3418,
+      "name": "OAuthClientAuthRequired",
+      "http": 401,
+      "retryable": false,
+      "i18n_key": "error.oauth.client_auth"
+    },
+    {
+      "code": 3419,
+      "name": "OAuthInsufficientScope",
+      "http": 403,
+      "retryable": false,
+      "i18n_key": "error.oauth.insufficient_scope"
+    },
+    {
+      "code": 3500,
+      "name": "SearchDisabled",
+      "http": 404,
+      "retryable": false,
+      "i18n_key": "error.search.disabled"
+    },
+    {
+      "code": 3501,
+      "name": "SearchUnavailable",
+      "http": 503,
+      "retryable": true,
+      "i18n_key": "error.search.unavailable"
+    },
+    {
+      "code": 3600,
+      "name": "AnalyticsDisabled",
+      "http": 404,
+      "retryable": false,
+      "i18n_key": "error.analytics.disabled"
+    },
+    {
+      "code": 3601,
+      "name": "AnalyticsUnavailable",
+      "http": 503,
+      "retryable": true,
+      "i18n_key": "error.analytics.unavailable"
+    },
+    {
+      "code": 3700,
+      "name": "FileQuotaExceeded",
+      "http": 403,
+      "retryable": false,
+      "i18n_key": "error.file.quota"
+    },
+    {
+      "code": 3701,
+      "name": "FileTooLargeForPlan",
+      "http": 413,
+      "retryable": false,
+      "i18n_key": "error.file.plan_size"
+    },
+    {
+      "code": 3800,
+      "name": "ImDisabled",
+      "http": 404,
+      "retryable": false,
+      "i18n_key": "error.im.disabled"
+    },
+    {
+      "code": 3801,
+      "name": "ImSessionNotAllowed",
+      "http": 403,
+      "retryable": false,
+      "i18n_key": "error.im.session"
+    },
+    {
+      "code": 3802,
+      "name": "ImQuotaExceeded",
+      "http": 403,
+      "retryable": false,
+      "i18n_key": "error.im.quota"
+    },
+    {
+      "code": 3900,
+      "name": "RequestConflict",
+      "http": 409,
+      "retryable": false,
+      "i18n_key": "error.request.conflict"
+    },
+    {
+      "code": 3901,
+      "name": "RevisionConflict",
+      "http": 409,
+      "retryable": false,
+      "i18n_key": "error.request.revision"
+    },
+    {
+      "code": 3902,
+      "name": "SecondApprovalRequired",
+      "http": 202,
+      "retryable": false,
+      "i18n_key": "error.request.second_approval"
+    }
+  ],
+  "ranges": [
+    {
+      "from": 2000,
+      "to": 2006,
+      "name": "校验类（UsernameRequired…）",
+      "http": 400,
+      "retryable": false,
+      "i18n_key": "validation.*"
+    }
+  ],
+  "reserved": [
+    {
+      "from": 9000,
+      "to": 9099,
+      "purpose": "SDK 客户端本地错误（桥未就绪、能力未声明的本地拦截、离线队列满、存储损坏、绑定线程错误等），不经服务端；定义见 `sdk/ext-bridge-protocol.md` 与 `sdk/mp-sdk-core.md`"
+    },
+    {
+      "from": 9100,
+      "to": 9199,
+      "purpose": "保留给宿主扩展"
+    }
+  ],
+  "oauth_errors": [
+    {
+      "code": 3410,
+      "error": "invalid_client"
+    },
+    {
+      "code": 3418,
+      "error": "invalid_client"
+    },
+    {
+      "code": 3411,
+      "error": "invalid_grant"
+    },
+    {
+      "code": 3402,
+      "error": "invalid_grant"
+    },
+    {
+      "code": 3412,
+      "error": "invalid_scope"
+    },
+    {
+      "code": 3413,
+      "error": "consent_required"
+    },
+    {
+      "code": 3417,
+      "error": "invalid_request"
+    },
+    {
+      "code": 1005,
+      "error": "slow_down"
+    }
+  ]
+}

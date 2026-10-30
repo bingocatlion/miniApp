@@ -1,0 +1,92 @@
+# Tasks
+
+## 1. 统一适配器配置与启动校验（第 11 周，BE2）
+- [ ] 1.1 在 `AppConfig` 增加 `adapters.{storage,cache,mq,search,analytics,audit}` 段并从 `*_BACKEND` 读取；依赖：f2 任务 2.1、3.3；验证：L0 `should_parse_all_backend_values_from_env` 通过
+- [ ] 1.2 实现 `adapters::validate`：值非法或所需 feature 未编译时返回含配置键与 feature 名的错误并在 `main.rs` 启动序列中调用；验证：L2 `should_fail_startup_when_backend_feature_missing`（以 `--no-default-features` 构建配置 `direct_s3`）通过
+- [ ] 1.3 就绪检查接入 `storage`、`audit`（阻塞）与 `redis`、`search`、`analytics`（`degraded` 不阻塞）的各适配器健康探针；依赖：f2 任务 5.14；验证：L2 依赖逐个停机时 `/ready` 状态码与 `checks` 字段符合 spec
+- [ ] 1.4 写入 design.md「Migration Plan」第 2 步配置键到 `config/default.toml`、`config/development.toml` 与部署文档样例；验证：`config_load_test` 读取默认配置文件无缺键
+
+## 2. 对象存储：后端一致性与对象键（第 11 周，BE2）
+- [ ] 2.1 把上游 `storage_integration_test` / `storage_parity_contract_test` 改写为 `tests/contract/storage.rs` 的工厂化契约测试（依赖：f2 任务 4.3），覆盖 spec 所列全部操作，`local` 与 MinIO（`proxy_s3`、`direct_s3`）三后端实例化；验证：`test-env.sh run -- cargo test --test storage_contract_test` 三后端全绿
+- [ ] 2.2 实现 `ObjectKey::{package, user_file, export}` 构造器（显式租户参数），替换代码中手拼对象键；验证：L0 键格式用例与 `grep -rn '"packages/' crates/` 只出现在构造器内
+- [ ] 2.3 将存储不可达纳入就绪检查 `.probe`；验证：L2 MinIO 停机时 `/ready` 503 且 `checks.storage` 失败
+
+## 3. CDN 签名 URL（第 11 周，BE2）
+- [ ] 3.1 实现 `CdnSigner::sign`（`exp` 60s 向上取整、HMAC 规范串、未配置 CDN 时回落存储预签名）与 `verify`；验证：L0 `exp` 取整（1000s + 600 → 1620）、同分钟同 URL、回落分支 600s 后被拒（MF-17）通过
+- [ ] 3.2 实现 `sign_prefix`（`/_s/{exp}/{sig}/{prefix}`、未配置 CDN 返回 unsupported）与前缀校验函数；验证：L0 前缀内路径通过、前缀外路径失败用例通过；f3 任务 11.5 接入后 MF-12 通过
+- [ ] 3.3 实现 `KeyRing`（`CDN_SIGN_KEY_REF` 经 KMS 解出、新旧并存 10 分钟）；依赖：f3 任务 1.3（`KmsEnvelope`）；验证：L0 轮换后 5 分钟旧 URL 通过、11 分钟失败
+- [ ] 3.4 提交 `docs/contracts/fixtures/cdn-sign-vectors.json`（≥ 10 组单对象与前缀向量）并在 `docs/` 运维手册说明边缘函数校验算法；验证：L0 测试读取向量文件全部匹配
+- [ ] 3.5 把 f3 清单的 `packageUrl` 与 Web `webBaseUrl` 从存储预签名切换到 `CdnSigner`；依赖：f3 任务 11.5、本组 3.1–3.3；验证：MF-12、MF-17 在 CDN 模式下通过，未配置 CDN 时仍回落预签名
+
+## 4. 分片上传会话与配额计量（第 11–12 周，BE2）
+- [ ] 4.1 实现 `UploadSessionRepository`；依赖：f2 任务 6.6；验证：CT-34 `upload_session_repository_postgres_contract_test` 含 RLS 共有用例与状态迁移通过
+- [ ] 4.2 实现 `UploadSessionService::create`（分片 5–64 MiB 默认 8 MiB、按用途上限、24h、每分片 1h 预签名 URL）；验证：L1 分片过小 1001、包 101 MB 1601、20 MiB 得 3 个 URL 三个用例通过
+- [ ] 4.3 实现 `complete`（分片齐全、大小一致、sha256 校验、已 completed 幂等、非 open 1001 `session_not_open`）与 `abort`；验证：L2 缺分片 1603 且仍 open、sha256 不符删除对象、重复完成不重复累加三个用例通过
+- [ ] 4.4 实现 `upload_session_reaper` worker（过期 → expired + 中止底层分片，每批 ≤ 1000）；依赖：f2 任务 10.1–10.4；验证：L2 可推进时钟 24h+1min 后会话 expired 且 MinIO 无未完成分片上传
+- [ ] 4.5 实现 `FileQuota::{reserve, release}` 原子计量（0 行 → 3700 并删对象）；验证：CT-25 新增并发用例（剩余 10 MB、5 × 4 MB 并发恰好 2 成功）通过
+
+## 5. 缓存（第 12 周，BE2）
+- [ ] 5.1 `REDIS_URL` 必填校验与 standalone / sentinel / cluster 模式选择沿用上游 `RedisMode`；验证：L2 缺 `REDIS_URL` 启动失败、启动时 Redis 不可达仍 ready（degraded）两用例通过
+- [ ] 5.2 包装层实现逻辑键 `mp:` → `REDIS_KEY_PREFIX` 替换、非 `mp:` 键拒绝、无 TTL 写入拒绝，并把上游直接 `redis::cmd` 调用点迁到包装层；验证：L0 前缀与拒绝用例通过，`cargo deny`/自定义 lint 断言 `mp-infra` 外无 `redis` 依赖
+- [ ] 5.3 实现租户作用域访问器 `TenantCache::for_tenant(ctx)`（键 `mp:{tenant}:{domain}:…`）；验证：L0 租户 A 无法构造 `mp:B:` 键的用例通过
+- [ ] 5.4 读写失败回落与 `mp_cache_errors_total{op}` 指标；验证：L2 Redis 断开时读取发布快照类数据成功且计数增加
+- [ ] 5.5 三模式契约测试 `tests/contract/cache.rs`（依赖：f2 任务 4.3）（GET / SET EX / SET NX EX / DEL / EXPIRE / INCR / PUBLISH-SUBSCRIBE / 无永久键巡检）；验证：`test-env.sh run -- cargo test --features redis-cache --test cache_contract_test` 三模式全绿
+
+## 6. 消息总线（第 12 周，BE2）
+- [ ] 6.1 `MQ_BACKEND` 选择与 `mq-nats` 校验接入 `adapters::validate`，NATS 不可达就绪 degraded；验证：L2 未编译 `mq-nats` 配置 nats 启动失败
+- [ ] 6.2 依赖 f2 任务 4.3，把上游 `mq/tests.rs`、`mq_integration_test` 改写为工厂化 `tests/contract/mq.rs`（主题、单发 / 批量、订阅顺序、消费组单消费者、ack / nack、健康检查、basu 跨进程不可见）；验证：`--features mq-nats` 下 basu 与 nats 容器全绿
+- [ ] 6.3 发送重试按配置指数退避并计数 `mp_mq_send_failures_total{backend}`；验证：L1 NATS 停机、`max_retries=3` 共尝试 4 次并计数 1
+- [ ] 6.4 在 `docs/` 架构说明中写明"总线只承载可丢失通知，业务事件走 outbox"并列出当前总线主题；验证：L2 `should_project_search_after_crash_before_bus_delivery` 通过且文档链接检查通过
+
+## 7. 审计（第 12–13 周，BE2）
+- [ ] 7.1 为 db / file / quickwit 三实现补全 `AuditLogger::health_check` 并接入 `checks.audit`；依赖：f2 任务 13.1（审计不可用启动失败）；验证：L2 撤销审计写权限后启动非零退出、运行中审计库不可写时 `/ready` 503
+- [ ] 7.2 提供同事务写入 API `audit.write_in(conn, entry)` 并校验按类必填字段（AUTH / ADMIN / STATE / SECRET）；验证：L1 业务回滚无审计行、STATE 缺 `reason` 写入被拒两个用例通过
+- [ ] 7.3 接入脱敏：字段名规则 + 令牌前缀（`mpat_` 等 9 个）→ `[REDACTED]`；依赖：f2 任务 13.2；验证：CT-27 新增审计路径哨兵用例通过
+- [ ] 7.4 在 `roles.sql` 中把 `mp_audit_app` 对 `audit_log` 限定为 `INSERT, SELECT`；依赖：f2 任务 6.9；验证：CT-20 `audit_repository_postgres_contract_test` 断言 UPDATE / DELETE 权限错误、未设租户 0 行
+- [ ] 7.5 `AUDIT_BACKEND=file|quickwit` 异步镜像与失败计数 `mp_audit_mirror_failures_total{backend}`；验证：L2 Quickwit 不可达时业务成功、DB 有行、计数增加
+- [ ] 7.6 为 CT-20 补充分区与归档用例：预建未来 3 个月分区、超保留期整月导出 Parquet 到 `mp-exports/archive/audit/`、对象存储不可用时不 drop；依赖：f2 任务 11.4（`partition_maintainer` 实现导出与 drop）；验证：CT-20 新增两例通过
+
+## 8. 搜索：引擎、outbox 与索引 worker（第 11 周，BE1）
+- [ ] 8.1 `SEARCH_ENGINE` 选择接入 `adapters::validate`，`SearchEngineAdapter` 增补 `swap_alias` / `get_alias`（Typesense alias、Meilisearch `swapIndexes`）；验证：L1 两引擎别名切换用例通过
+- [ ] 8.2 实现 `IndexSchema`（miniapps / versions / orgs、多语言字段 `name_{l}` 与分词配置、facet / sort 字段）与物理名 / 别名命名；验证：L0 命名用例与 L1 建索引用例通过
+- [ ] 8.3 实现 `SearchOutboxWriter::enqueue`（同事务、`generation_seq`、空 payload）；依赖：f2 任务 6.6、11.1；验证：CT-23 `search_outbox_postgres_contract_test` 含回滚无行与 generation 单调
+- [ ] 8.4 实现 `DocBuilder`（PG 行 → `MiniAppDoc`/`VersionDoc`/`OrgDoc`，tombstoned 转 Delete，描述截断 2000 字符、文档 ≤ 64 KB）；验证：L0 截断与转换用例通过
+- [ ] 8.5 实现 `search_indexer` worker（租约、批 500、同批归并、防旧覆盖、墓碑写 Redis、attempts ≥ 10 死信、引擎不可达整批退避、推进 watermark）；依赖：f2 任务 10.1–10.4；验证：L2 同批归并只删一次、旧代不覆盖、引擎停机 attempts 仍 0 三用例通过
+- [ ] 8.6 本地 compose 增加 `search` profile（Typesense），并在 `docs/` 开发手册写明启动命令；验证：`docker compose --profile search up -d` 后 `search_engine_contract_test` 连接成功
+
+## 9. 搜索：重建、过滤安全、多语言与兜底（第 11–12 周，BE1）
+- [ ] 9.1 实现 `search_rebuild` worker 与 CLI `mp-server index rebuild --tenant --index`（递增 `rebuild_generation`、水位 W、全量扫描、墓碑跳过、追平、原子切别名、二次追平、旧索引 24h、失败回滚、Redis 不可用拒绝重建）；验证：SA-04 与 L2 重建中持续写入（新增 50、删除 10）用例通过
+- [ ] 9.2 实现 `FilterBuilder`（租户首条、`AllowedField` 枚举、值正则）包裹上游 `filter_safety`，`SearchRequest.filters` 收为 crate 内可见；验证：SA-02 与 L0 注入值被拒用例通过
+- [ ] 9.3 接入多语言检测（`whatlang`）与 locale 后缀映射；验证：L1 日文检索命中 `name_ja` 用例通过
+- [ ] 9.4 实现 `pg_trgm` 兜底查询（租户内 ILIKE + similarity、转义 `%` `_` `\`、`limit ≤ 20`、`fallback=true`），分发面调用返回 3500 / 3501 不回落；依赖：f2 任务 6.4；验证：SA-03 与通配符转义用例通过
+- [ ] 9.5 两引擎共用契约测试 `tests/contract/search_engine.rs`（建索引、别名、upsert、delete、过滤、语言字段、generation、健康）；验证：`--features search-typesense,search-meilisearch` 两引擎容器全绿
+
+## 10. 分析：outbox 与 flusher（第 11 周，BE1）
+- [ ] 10.1 第 11 周前 2 天尝试取回 UakWeb `duckdb_impl.rs` / `clickhouse_impl.rs`，在 PR 中记录取回结果与取舍（取回 / 重写）；验证：PR 描述含来源说明，`docs/adr/` 新增或更新 D4 落地记录
+- [ ] 10.2 先写 `analytics_backend_parity_contract_test`（SA-05）与 fixture 事件集（跨日、跨宿主、跨版本、重复设备、7 天保留边界），此时为红；验证：测试编译通过且因实现缺失而失败（`todo!()` 桩）
+- [ ] 10.3 扩展 `AnalyticsWriter`（`write_batch_idempotent`、`health`）与 `AnalyticsReader`（五个新查询）、`AnalyticsEvent` 新变体，`noop` 实现；验证：`cargo check -p mp-server` 默认 feature 通过
+- [ ] 10.4 实现 `AnalyticsOutboxWriter`（同事务、`dedup_key` `ON CONFLICT DO NOTHING`）；依赖：f2 任务 6.6；验证：CT-24 `analytics_outbox_postgres_contract_test` 含重复 `dedup_key` 一行用例
+- [ ] 10.5 实现 `analytics_flusher` worker（全局租约、批 1000、毒消息计数、`none` 直接标记、失败退避 1–60s、flush 后 7 天保留清理）；依赖：f2 任务 10.1–10.4；验证：L2 毒消息与后端停机积压追平两用例通过（以 noop / 故障注入后端）
+- [ ] 10.6 `ANALYTICS_BACKEND` 接入 `adapters::validate`，DuckDB 在 `MP_ROLE ≠ all` 时启动失败；验证：L2 `MP_ROLE=api` + duckdb 启动失败
+
+## 11. 分析：DuckDB 实现（第 12 周，BE1）
+- [ ] 11.1 实现 DuckDB DDL（`events`、`_meta`、`ix_events_tenant_ts`）与写连接 / 只读连接分离；验证：L1 建表幂等与只读连接写入被拒用例通过
+- [ ] 11.2 实现 `write_batch_idempotent`（Appender 批量 + 同事务更新 `last_flush_id`、区间跳过）；验证：L2 写后标记前崩溃重放事件数不变
+- [ ] 11.3 实现六个查询（dau、mau、launches、update_funnel、version_distribution、retention）与租户过滤、窗口上限 1001；验证：SA-05 中 DuckDB 部分对 fixture 期望值通过
+- [ ] 11.4 实现每日按租户保留期删除与每周 `CHECKPOINT`；验证：L1 7 天保留套餐事件 8 天后不可见
+
+## 12. 分析：ClickHouse 实现（第 12–13 周，BE1）
+- [ ] 12.1 实现 ClickHouse DDL 双模板（单节点 `MergeTree` / 集群 `ReplicatedMergeTree ON CLUSTER`，按月分区、`tenant_id` 首排序键、`retention_days` 列级 TTL、两个物化视图、`mp_flush_log`）；验证：L1 两模板渲染结果列定义一致、单节点容器建表成功
+- [ ] 12.2 实现 `write_batch_idempotent`（`insert_deduplication_token`、`mp_flush_log` 区间跳过）；验证：L2 同一区间写两次结果不变
+- [ ] 12.3 实现六个查询（读物化视图与明细）与租户过滤；验证：SA-05 中 ClickHouse 部分对 fixture 期望值通过
+- [ ] 12.4 本地 compose 增加 `analytics` profile（ClickHouse 28123 / 29009）并更新部署文档；验证：`docker compose --profile analytics up -d` 后契约测试连接成功
+
+## 13. 分析：双后端契约与隐私验收（第 13 周，BE1）
+- [ ] 13.1 运行 SA-05：同一 fixture 在 DuckDB 与 ClickHouse 六指标逐行相等、`dedup_key` 去重一致；验证：CI job `analytics-parity` 绿
+- [ ] 13.2 哨兵隐私测试：以 `MP_SENTINEL_` 宿主用户 id 与设备 id 走完 outbox → flusher → 两后端，全表扫描无哨兵；验证：L2 `should_not_store_identifiers_in_analytics` 通过
+- [ ] 13.3 `--all-features` 编译与 clippy 通过，移除 `testing/strategy.md` 中"analytics-* 允许失败"的 CI 豁免；依赖：f1 任务 2.6（CI 编译矩阵）；验证：CI `cargo check -p mp-server --all-features` 与 `clippy -D warnings` 绿
+
+## 14. G4 闸口：全部适配器过契约测试（第 14 周，BE1、BE2）
+- [ ] 14.1 汇总运行存储、缓存（三模式）、消息总线（两后端）、审计（CT-20）、搜索（两引擎、CT-23、SA-01 – SA-04）、分析（CT-24、SA-05）、上传会话（CT-34、CT-25）契约测试；验证：CI 任务 `g4-adapters` 全绿并归档报告
+- [ ] 14.2 F 退出标准第 1 条验收：默认、`im`、`scylla-backend,redis-cache,mq-nats,search-typesense,otel`、`search-*`、`analytics-*`、`--all-features` 六种组合编译通过；依赖：f2 任务 14.2、f5 任务 1.5（`im` 组合）；验证：CI 编译矩阵全绿
+- [ ] 14.3 降级演练：依次停 Redis、搜索引擎、ClickHouse、Quickwit，核对 `nfr/slo-capacity-limits.md` §5 对应行为与 `/ready` 输出；验证：演练记录附在 PR，含各依赖停机时的指标截图与响应样例

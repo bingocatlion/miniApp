@@ -1,0 +1,372 @@
+# mp-server 二进制装配设计
+
+> 权威级别：服务端模块设计（README §文档权威顺序第 4 级）。与 `_conventions/`、`db/`、`api/catalog.md` 冲突时以后者为准。来源标注：`[搬: <agent-code-platform 路径>]` 直接迁移、`[参: <路径>]` 参考改写、`[新]` 新写。架构依据：架构文档 §M、§N、§R、§P28；决策 D3（整体复制 `crates/backend` 后再拆 crate）。
+
+## 1. 定位与边界
+
+- `mp-server` 是平台唯一的业务二进制：一个镜像、N 个无状态实例；PostgreSQL 17 是唯一真相源，Redis 只放缓存 / 限流 / 租约提示，搜索与分析库是可重建投影 [参: `docs/agent-base/detailed-design/services/ab-server.md` §1]。
+- P0 阶段 `mp-server` = `crates/backend` 整体复制并按架构文档 §R 删减表处置；域 crate（`mp-identity`、`mp-saas`…）在测试跑绿后逐个拆出，本文件描述的模块树是**目标结构**，P0 允许仍以 `src/<module>/` 目录存在。
+- 依赖方向：`mp-server → 各域 crate → mp-kernel`；域 crate 不依赖 actix、reqwest、redis（通过 `mp-infra` 的 trait）[参: `docs/agent-base/detailed-design/workspace/rust-workspace.md` §3]。
+
+## 2. crate / 模块树
+
+```text
+crates/
+  mp-kernel/            [搬: crates/backend/src/errors/mod.rs, i18n/mod.rs, locales/]
+    src/errors.rs       ErrorCode 枚举（扩 3000 段，见 error-codes.md）、ErrorResponse{+request_id}、SuccessResponse、PagedResponse
+    src/i18n.rs         I18n::new("locales")、parse_accept_language、三份 toml 校验
+    src/ids.rs          [新] Ref 编码：prefix + Crockford base32(uuid)
+    src/time.rs         [新] RFC3339 毫秒序列化
+  mp-infra/             [搬: crates/backend/src/{db.rs,repository/{traits.rs,error.rs,mod.rs},repository/diesel_impl/tenant_tx.rs,cache/,storage/,mq/,audit/}]
+    src/tenant_tx.rs    TenantTx::run / run_system（§7）
+    src/outbox.rs       [新] OutboxWriter trait（search / analytics / notify 三张表的同事务写入）
+    src/worker.rs       [新] Worker 框架：PG 租约、心跳、有界批（§8）
+    src/idempotency.rs  [新] mp_platform.idempotency_key 读写
+  mp-identity/  mp-saas/  mp-developer/  mp-miniapp/  mp-review/  mp-release/
+  mp-dist/      mp-auth/  mp-search/     mp-analytics/ mp-notify/  mp-im/ (feature im)
+    每个域 crate：src/{service.rs, repository.rs(trait), diesel_impl/, api/, dto.rs, events.rs}
+  mp-server/            [搬: crates/backend/src/{main.rs,cli/,config/,middleware/,tracing_setup.rs,monitoring/,observability/,cluster/}]
+    src/main.rs         §3 启动序列
+    src/roles.rs        [新] MP_ROLE 解析与角色 → 启动项映射（§4）
+    src/surfaces/       [新] 七个面的 App 装配：console.rs(dev/tenant/admin)、public.rs、dist.rs、oauth.rs、open.rs、health.rs
+    src/middleware/     [搬] auth.rs、tenant.rs、casbin.rs、i18n.rs、observability.rs、rate_limit.rs；[新] host_signature.rs、oauth_bearer.rs、idempotency.rs、request_id.rs
+    src/state.rs        [新] AppState（§6）
+    src/shutdown.rs     [参: main.rs:831-884]
+```
+
+## 3. 启动序列（`main.rs`）
+
+[参: `crates/backend/src/main.rs:300-884`]，按原顺序保留，增减处标注。
+
+1. 解析 CLI（`serve | migrate-check | db-init | hash-password | sync-policies | index rebuild | analytics backfill | privacy delete-user`；原 `migrate` 子命令 P0 保留，P1 起由 `tools/mp-migrate` 取代，见 `migration/backend-copy-plan.md` §2.6）[搬: `cli/`]；读 `MP_ROLE`（`roles.rs`）。
+2. `tracing_setup::init()`：JSON 日志、`otel` feature 时 OTLP；脱敏层 [搬: `crates/infra/observability`]。
+3. `AppConfig::load()` [搬: `config/mod.rs:68`]：`config/default.toml → config/{RUN_MODE}.toml → config/local.toml → APP__*` 环境变量。**提前到最前**（原代码在 Casbin 之后加载，导致 Casbin 路径只能从 env 读）。
+4. `I18n::new("locales")` [搬]；启动时校验三份 toml 的 key 集合一致，缺键 → 启动失败（error-codes.md 规则）。
+5. `DatabaseManager::from_env()` [搬: `repository/mod.rs`]；`SystemMetrics` 注入；`diesel_pool()`。
+6. **[新] 迁移版本断言** `mp_migrations::assert_no_pending(pool)`：待执行迁移 > 0 → 退出码 3，不启动（ops 文档的 `mp-migrate` Job 先跑）。
+7. `AuditLogManager::new(pool)` [搬: `audit/mod.rs:55`]；失败 → **启动失败**（原代码降级为 None；本平台审计是合规必需，改为硬依赖）。
+8. [新] `RedisClient`（feature `redis-cache`，`RedisConfig::from_env()` [搬: `cache/config.rs:296`]）；不可达时按 §9 降级，不阻塞启动。
+9. 存储 `create_storage_backend(&cfg.filesystem)` [搬: `storage/mod.rs`]，`FileService::init()` [搬: `services/file.rs:70`]；失败 → 启动失败。
+10. 搜索 `SearchClient::from_config(SearchConfig)` [搬: `search/client.rs`]；`SEARCH_ENGINE=none` 时为 `None`。
+11. 分析 `AnalyticsRuntime::from_env()` [参: `analytics/mod.rs:45`]：只构建 Writer / Reader，不再开 mpsc 通道（事件改走 outbox，见 `mp-analytics.md`）。
+12. Casbin：`DefaultModel::from_file(cfg.casbin.model_path)`、`DatabaseAdapter` [搬: `services/casbin_adapter.rs`]、`CasbinService::init_default_policies(domain)` 对 `list_domains()` 逐域执行 [搬: main.rs:455-493]；策略基线来自 `docs/product/permissions.json` 生成物（`mp-identity.md` §5）。
+13. 域服务装配（§6 的 `AppState`）：顺序 identity → saas → developer → miniapp → review → release → dist → auth → search → analytics → notify →（im）。每个域服务只接收 trait 对象，不接收 pool。
+14. 按角色启动 worker（§4、§8）。
+15. 按角色构建 `HttpServer`（§5），`bind` 或 `bind_rustls_0_23` [搬: main.rs:788-830]；`AddrInUse` → `build_addr_in_use_error` [搬]。
+16. feature `im` 且角色含 `im`：`IntegratedMessagingService::start()` [搬: main.rs:574-635，行段以 `migration/backend-copy-plan.md` §4 为准]，端口 `PROTOCOL_SERVER_PORT`。
+17. 写就绪标记 `ready=true`；进入 §10 的信号等待。
+
+## 4. `MP_ROLE` 与启动项
+
+[新]。取值见 `ids-time-config.md` §3（`all | api | worker | im | auth`，多值用逗号，如 `api,auth`）。
+
+| 角色 | HTTP 面 | worker | 其他 |
+|---|---|---|---|
+| `api` | console(dev/tenant/admin)、public、dist、health | 无 | dist 可另起专用池（同为 `api`，ingress 按路径分流，`ops/deployment.md` §4） |
+| `auth` | `/oauth2`、`/.well-known`、`/v1/open`、health | `signing_key_rotation`（§8） | 独立扩容，JWKS 本地缓存；`/v1/open` 随 `auth.<tenant>` 域名路由到本角色（`ops/deployment.md` §3） |
+| `worker` | health 仅 | 全部后台 worker（§8.1 清单） | — |
+| `im` | health 仅 | `im_push`（feature `im`） | 监听 8081 协议服务 |
+| `all` | 上述全部 | 上述全部 | 单机 / 开发默认；`ANALYTICS_BACKEND=duckdb` 时**必须**用单实例 `all`（DuckDB 读写同进程，`mp-analytics.md` §6） |
+
+规则：角色只是负载隔离，不改变代码边界；同镜像不同 `MP_ROLE` 的 Deployment 共享同一 `migrations.lock.json`。
+
+## 5. 各面中间件顺序
+
+actix `wrap` 逆序执行；下表按**执行顺序**（外 → 内）列出，是 `api-conventions.md` §1 中间件链的细化（契约链中的环节顺序不变，本表只插入 RequestId、TenantRateLimit、Idempotency 等内部环节）。`TenantIsolationMiddleware` 读取 `AuthenticatedUser` 扩展，因此 Auth 先于 TenantIsolation [搬: `middleware/tenant.rs:120-130`]；按租户的限流只能在身份解析之后执行。
+
+| 面 | 执行顺序 | 备注 |
+|---|---|---|
+| console `/api/v1/{dev,tenant,admin}` | Cors [搬: main.rs:689-744] → TracingLogger → HttpObservability [搬: `middleware/observability.rs`] → RequestId [新] → HttpRateLimiter（IP）[搬: `middleware/rate_limit.rs`] → I18n [搬] → Auth(aud 按前缀) [搬: `middleware/auth.rs`] → TenantIsolation [搬: `middleware/tenant.rs`] → TenantRateLimit（套餐 rpm）[新] → Idempotency [新] → Casbin（`CasbinGuard` 作为 scope 级 wrap）[搬: `middleware/casbin.rs:157`] | `X-Tenant-Id` 仅 admin 前缀识别 |
+| public `/api/v1/public` | Cors → TracingLogger → HttpObservability → RequestId → HttpRateLimiter（每 IP 120/60s，api-conventions §5）→ I18n | 无 Auth；`public.tenant_applications.create` 另有每 IP 5 次/天（`mp-saas.md` §7） |
+| dist `/v1/dist` | TracingLogger → HttpObservability → RequestId → DistRateLimit [新] → HostSignature [新，`mp-identity.md` §9] **或** ManifestToken [新，`mp-dist.md` §4.1，仅 `GET /apps/{appId}/manifest`] → TenantIsolation（由 host_app 推出 tenant）→ I18n | 无 Cors；`Origin: null` 允许；`POST /auth/code2session` 走 AppSecret（`mp-dist.md` §11），不经 HostSignature；DistRateLimit 维度见 `mp-dist.md` §4.1 |
+| oauth `/oauth2`、`/.well-known` | TracingLogger → HttpObservability → RequestId → HttpRateLimiter(IP) + ClientRateLimit → 按路由三选一：OAuthClientAuth（token / introspect / revoke；`/oauth2/token` 的 `client_id` 以 `.sdk` 结尾时改走 DeviceSession，catalog `oauth.token.device`）、DeviceSession（authorize / consent / native / session）、HostSignature（`device:challenge`、`device:session`，catalog §7）[新，`mp-auth.md`] | 错误体加 RFC 6749 字段 |
+| open `/v1/open` | TracingLogger → HttpObservability → RequestId → HttpRateLimiter(IP) → OAuthBearer [新] → TenantRateLimit（token 的租户，套餐 rpm）→ Scope [新] | token 解析后注入 `TenantContext`；缺 scope → `OAuthInsufficientScope`（3419） |
+| health `/api/v1/health/*`、`/metrics`、`/api/v1/version` | 无 | 内网 |
+
+`RequestId`：读 `X-Request-Id`（必须 UUID v7，否则忽略并生成）→ 写入 `req.extensions()` 与响应头；错误响应由 `ErrorResponse.request_id` 带出 [参: `errors/mod.rs:272`]。
+
+## 6. `AppState` 与 `app_data` 注入
+
+[参: main.rs:751-786]，原代码逐个 `web::Data::new(Arc<...>)`，改为一个聚合结构按面裁剪注入，避免 `app_data` 缺失时 500。
+
+```rust
+pub struct AppState {
+    pub cfg: Arc<AppConfig>,
+    pub i18n: Arc<I18n>,
+    pub metrics: Arc<SystemMetrics>,
+    pub pool: DbPool,                                  // 仅中间件与 TenantTx 使用
+    pub redis: Option<Arc<UnifiedRedisClient>>,
+    pub audit: Arc<AuditLogManager>,
+    pub storage: Arc<dyn StorageBackend>,
+    pub search: Option<Arc<dyn SearchEngineAdapter>>,
+    pub analytics: AnalyticsRuntime,                   // writer/reader 可为 None
+    pub enforcer: Arc<RwLock<Enforcer>>,
+    pub identity: Arc<IdentityServices>,               // auth, user, tenant, menu, casbin, host_app
+    pub saas: Arc<SaasServices>, pub developer: Arc<DeveloperServices>,
+    pub miniapp: Arc<MiniAppServices>, pub review: Arc<ReviewServices>,
+    pub release: Arc<ReleaseServices>, pub dist: Arc<DistServices>,
+    pub oauth: Arc<OAuthServices>, pub notify: Arc<NotifyServices>,
+    #[cfg(feature = "im")] pub im: Option<Arc<ImServices>>,
+}
+```
+
+注入规则：`App::new().app_data(web::Data::from(state.clone()))`，handler 通过 `web::Data<AppState>` 取；为兼容搬来的 handler（`web::Data<Arc<AuthService>>` 等 [搬: `api/auth.rs`]），`surfaces/console.rs` 同时注入 `state.identity.auth` 等旧形状，P1 拆 crate 时删除。
+
+## 7. 租户事务规则（`TenantTx`）
+
+[搬: `repository/diesel_impl/tenant_tx.rs`]，去掉 `run_for_app`（IM 专用，移入 `mp-im`），新增 `run_system`：
+
+```rust
+impl TenantTx {
+    pub fn run<T>(conn: &mut PgConnection, tenant_id: Uuid, f: impl FnOnce(&mut PgConnection) -> Result<T, RepositoryError>) -> Result<T, RepositoryError>;
+    /// 系统租户：set ab.tenant_id = 0000…；SET LOCAL ROLE mp_ops_readonly | mp_<d>_worker（由 Scope 决定）
+    pub fn run_system<T>(conn: &mut PgConnection, scope: SystemScope, f: impl FnOnce(&mut PgConnection) -> Result<T, RepositoryError>) -> Result<T, RepositoryError>;
+}
+pub enum SystemScope { OpsReadonly, Worker(&'static str /* domain */) }
+```
+
+- 每个 handler 恰好一个 `TenantTx::run`；跨域写入（如发布同时写 `release`、`search_outbox`、`analytics_outbox`、`audit_log`）允许在**同一事务**内，因为本平台单库多 schema 且 `mp_<d>_app` 角色被授予 outbox 表的 INSERT（与 agent-base ADR-0006 "不跨 schema 写"不同，这是有意简化：outbox 表是基础设施表，`db/schema.md` §12 已定义 worker 角色）。
+- `run_system` 的写白名单：`tenants`、`tenant_plan`、`approval`、`audit_log`（`db/schema.md` §12）；其余写入在 `Instrumentation` 断言中失败。
+
+## 8. Worker 框架（PG 租约互斥）
+
+[新]，参照 agent-base `relay_lease` 栅栏 [参: `docs/agent-base/adr/0006-outbox-transport.md` 决定 4]。
+
+表 `mp_platform.worker_lease(name, holder, expires_at, fencing)`，DDL 见 `db/schema.md` §2（权威）。`fencing` 即栅栏号（下文的 epoch），每次换主 +1。
+
+```rust
+#[async_trait]
+pub trait Worker: Send + Sync {
+    fn name(&self) -> &'static str;              // 租约名，如 "search_indexer"
+    fn interval(&self) -> Duration;              // 空转轮询间隔
+    fn batch_limit(&self) -> usize;              // 有界批，默认 1000
+    /// 返回处理条数；0 表示本轮空
+    async fn tick(&self, ctx: &WorkerCtx) -> Result<usize, WorkerError>;
+}
+pub struct WorkerCtx { pub pool: DbPool, pub holder: String, pub fencing: i64, pub cancel: CancellationToken }
+```
+
+调度算法（`worker.rs::run_with_lease`）：
+
+1. `holder = {hostname}:{pid}:{random}`；循环：`INSERT INTO worker_lease(name, holder, expires_at, fencing) VALUES ($1, $2, now()+lease_ttl, 1) ON CONFLICT (name) DO UPDATE SET holder=EXCLUDED.holder, fencing=worker_lease.fencing+1, expires_at=now()+lease_ttl WHERE worker_lease.expires_at < now()` RETURNING fencing。无返回 → 未抢到，sleep `interval`，重试。
+2. 抢到后启动心跳任务：每 `lease_ttl/3` 执行 `UPDATE worker_lease SET expires_at=now()+lease_ttl WHERE name=$1 AND holder=$2 AND fencing=$3`；更新 0 行 → 失主，取消 `cancel`。
+3. 主循环 `tick`：worker 每个写事务开头执行 `SELECT 1 FROM worker_lease WHERE name=$1 AND holder=$2 AND fencing=$3 AND expires_at > now() FOR SHARE`（栅栏），无行 → 回滚并失主；拉取用 `FOR UPDATE SKIP LOCKED LIMIT batch_limit`。
+4. `tick` 返回 0 → sleep `interval`；返回 ≥ batch_limit → 立即下一轮；错误 → 指数退避 1s…30s 并计数 `mp_worker_tick_errors_total`。
+5. `cancel` 触发（失主或关停）→ 等待当前 `tick` 结束（≤ 30s）→ `DELETE FROM worker_lease WHERE name=$1 AND holder=$2 AND fencing=$3`。
+
+租约是唯一的单实例互斥手段；不使用 Redis 锁（`ops/deployment.md` §4 同此）。
+
+默认 `lease_ttl = 30s`，`interval = 1s`（outbox 类）/ `60s`（清理类）/ `1h`（`daily_snapshot`、`quota_monthly_reset`、`partition_maintainer`）。
+
+### 8.1 worker 清单（租约名 = worker 名，全部在 `worker` 或 `all` 角色启动，`signing_key_rotation` 另可在 `auth` 角色启动）
+
+| worker | 职责 | 文档 |
+|---|---|---|
+| `package_validator` | 包校验与扫描 | `mp-miniapp.md` §7 |
+| `review_sla` | 审核到期、领取超时、提醒 | `mp-review.md` §7 |
+| `search_indexer` / `search_rebuild` | 搜索 outbox 投影 / 索引重建 | `mp-search.md` §5、§6 |
+| `analytics_flusher` / `daily_snapshot` | 分析 flush / 日快照 | `mp-analytics.md` §5、§9 |
+| `webhook_deliverer` / `mail_sender` | Webhook / 邮件投递 | `mp-notify.md` §4、§5 |
+| `oauth_revocation` | 撤销链大批量扇出（`mp_auth.revocation_job`） | `mp-auth.md` §10 |
+| `signing_key_rotation` | JWKS 密钥轮换 | `mp-auth.md` §12 |
+| `host_key_expirer` | Host Key `rotating → revoked` | `mp-identity.md` §8 |
+| `quota_monthly_reset` | 月度配额旧行清理与存储对账 | `mp-saas.md` §4 |
+| `tenant_retention` | 租户 tombstone 90 天后全域删除 | `mp-saas.md` §9 |
+| `upload_session_reaper` | 过期分片会话 abort、孤儿包对象清理 | `mp-miniapp.md` §6.1 |
+| `async_job_runner` | 导出、`privacy.delete_user` 等异步任务（§14.5） | 本文 |
+| `partition_maintainer` | 每日预建 `access_token` / `device_session` 未来 7 天日分区并 drop 超 8 天分区；每月 1 日预建 `audit_log` / `analytics_outbox` / `webhook_delivery` / `release_event` 未来 3 个月分区，按 `nfr/slo-capacity-limits.md` §6 drop 过期月分区（`audit_log` 先导出归档） | 本文 |
+| `ttl_cleaner` | 所有 `expires_at` 类表的有界批删（每批 1000）：`authorization_code`、`login_code`、`mfa_challenge`、`idempotency_key`、`host_session`、`manifest_token`、`launch_ticket`、`member_invite`（→ `expired`）、`approval`（→ `expired`）、`inbox_item`（> 90 天）、tombstone 小程序 / 组织 30 天物理删除 | 各域文档 |
+| `im_push` | IM 推送（feature `im`，`im` 角色） | `mp-im.md` |
+
+## 9. 健康与就绪
+
+[搬: `monitoring/mod.rs`、`configure_with_path`]。
+
+- `GET /api/v1/health/live`：进程存活，始终 200。
+- `GET /api/v1/health/ready`：全部通过才 200，否则 503 并返回 `{checks:{db, migrations, audit, storage, redis, search, analytics, im}}`：
+  - `db`：`SELECT 1` 任一域池；`migrations`：无待执行；`audit`：`AuditLogger::health_check` [搬: `audit/traits.rs:25`]；`storage`：`exists(bucket, ".probe")`。
+  - `redis`、`search`、`analytics`：**不阻塞就绪**（状态 `degraded`，告警）。`im`：feature 开且角色含 `im` 时协议服务已监听。
+- `GET /metrics`：Prometheus [搬: `SystemMetrics`]；指标名以 `ops/observability.md` §3 目录为准（`mp_outbox_pending{domain}`、`mp_manifest_requests_total{outcome}`、`mp_oauth_tokens_issued_total`、`mp_http_requests_total{surface,code}` 等），本模块新增 `mp_worker_lease_held{name}`、`mp_worker_tick_errors_total{name}`。
+- `GET /api/v1/version`：`{build, contract_release_id, min_sdk_version}`。
+
+## 10. 优雅关停
+
+[参: main.rs:831-884]：
+
+1. SIGINT / SIGTERM → `ready=false`（`/ready` 立即 503，LB 摘流）；等待 `SHUTDOWN_DRAIN_SECS`（默认 5s）。
+2. `cancel` 所有 worker（§8 第 5 步），上限 30s。
+3. feature `im`：`integrated_messaging.stop()` [搬]。
+4. `server.stop(graceful=true)` 等待在途请求，上限 15s [搬]。
+5. 释放 Redis 连接、flush tracing；退出码 0。
+
+## 11. 配置键（本文件新增部分）
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `MP_ROLE` | `all` | §4 |
+| `WORKER_LEASE_TTL_SECS` | 30 | §8 |
+| `WORKER_BATCH_LIMIT` | 1000 | 有界批上限 |
+| `SHUTDOWN_DRAIN_SECS` / `SHUTDOWN_TIMEOUT_SECS` | 5 / 15 | §10 |
+| `CASBIN_MODEL_PATH` | `casbin/model.conf` | [搬] |
+| `CORS_ALLOWED_ORIGINS` 等 5 项 | [搬: main.rs:689-703] | 控制台域名白名单 |
+| `APP_TLS_ENABLED`、`TLS_CERT_PATH`、`TLS_KEY_PATH` | false | [搬] |
+| `MONITORING_ENABLED`、`MONITORING_METRICS_PATH` | true / `/metrics` | [搬] |
+| `REDIS_KEY_PREFIX` | `mp:{RUN_MODE}:` | Redis 客户端包装层把逻辑键开头的 `mp:` 替换为本前缀（对应 `ops/deployment.md` §6 ACL `mp:{env}:*`）；各服务文档中写的 `mp:…` 键均为逻辑键 |
+| `PLATFORM_SETTINGS_REFRESH_SECS` | 30 | §14.7 |
+
+其余见 `ids-time-config.md` §3。
+
+## 12. 指标与日志
+
+- 每个面一个 `surface` 标签；每个 worker `name` 标签；租约抢占 / 失主事件以 `warn` 记录，含 `holder`、`epoch`。
+- 日志脱敏：`Secret<T>` 包装 `JWT_SECRET`、host key secret、client secret [搬: `crates/infra/observability`]。
+
+## 13. 测试点
+
+| 层 | 用例 |
+|---|---|
+| L0 | `roles.rs`：`MP_ROLE=api,auth` 解析；非法值启动失败。`worker.rs`：两个 holder 竞争同名租约只有一个成功；心跳失败后 `cancel` 触发；epoch 栅栏阻止旧持有者推进 |
+| L1 | `TenantTx::run_system` 对非白名单表写入被拒；`Instrumentation` 断言每条 SQL 含租户谓词 |
+| L2 | 启动序列：缺迁移退出码 3；审计不可用启动失败；Redis 不可用仍 ready（degraded） |
+| L2 | 关停：SIGTERM 后 `/ready` 503，在途请求 15s 内完成，worker 租约被删除 |
+| L2 | 各面中间件顺序：admin 面 `X-Tenant-Id` 非 system tenant 被忽略；dist 面无签名 401 `SignatureInvalid` |
+
+## 14. 平台内建模块（无独立域 crate，代码在 `mp-infra` / `mp-server`）
+
+以下 catalog 方法与表没有独立服务文档，由本节设计并归属 `mp-server`（§15）。
+
+### 14.1 文件 `file`（`open.files.*`、`dev.files.*`）
+
+[搬: `services/file.rs` `init_presigned_multipart`:1491、`confirm_multipart`:1811、`abort_multipart`:1268、`api/file.rs`]，挂到 `/v1/open/files`（`OAuthBearer` + `Scope`）。
+
+| 方法 | 算法 |
+|---|---|
+| `open.files.presign{filename, size, content_type, sha256?}`（`file.write`） | 1. `size ≤ plan.max_file_mb`，否则 `FileTooLargeForPlan`（3701）；`content_type` ∈ 平台白名单（`platform_settings.file_content_types`），否则 `FileTypeNotAllowed`（1602）。2. 预检 `file_quota_usage.used_bytes + size ≤ file_quota_gb`，否则 `FileQuotaExceeded`（3700）。3. 预分配 `file_id`，对象键 `files/{tenant_id}/{app_id}/{owner}/{file_id}`（`owner` = openid 或 `_app`），`init_multipart`；`upload_session(purpose='user_file', miniapp_id, user_id = token 的用户或 NULL, file_id, part_size = 8 MiB（5–64 MiB）, total_size=size, sha256, meta{filename, content_type}, expires_at = now+24h)`。4. 返回 `{upload_session_ref, parts[{n, url(1h)}], complete_url = /v1/open/files/{mp_file_ref}:complete}`；catalog 路径中的 `{file}` 即该预分配的 `mp_file_` ref |
+| `open.files.complete{etags[]}` | 会话 `open` 且属本 token 的小程序（user token 还要求同一用户）；`complete_multipart`；`get_metadata` 大小 = `total_size`，否则 `FileUploadIncomplete`（1603）。同事务：`INSERT files(id=file_id, tenant_id, app_id, owner_user_id, scope='miniapp_user', …)`；`UPDATE file_quota_usage SET used_bytes = used_bytes + size, file_count = file_count + 1 WHERE … AND used_bytes + size <= quota`（0 行 → 删对象，3700）；`QuotaGuard::reserve(StorageBytes, size)`（同样原子，`mp-saas.md` §4）；`upload_session.state = completed`；webhook `file.uploaded` |
+| `open.files.get / download / delete / list` | user token：只能访问 `owner_user_id = 本用户` 的文件；client token：本小程序全部文件。`download` 302 签名 URL 600s；`delete` 删对象 + 删行 + 两个配额 `release`；`list?owner=openid` 游标分页 |
+| `dev.files.list / delete`（组织 Admin+） | 仅元数据（`filename`、`size`、`content_type`、`owner_openid`、`created_at`），不提供内容下载；`delete` 同上并审计 `file.delete` |
+
+`upload_session` 过期由 `upload_session_reaper` 处理（state-machines §9）。
+
+### 14.2 KV 同步 `store`（`open.store.sync.push/pull`，可选能力，P5）
+
+表 `mp_file.store_kv`（`db/schema.md` §11）。算法：`push{items[{key, value|null, base_version}]}`：逐键 `UPDATE … SET value, version = nextval, deleted = (value IS NULL) WHERE key AND version = base_version`，不匹配的键放入 `conflicts[{key, server_value, server_version}]` 不写入（客户端以服务端值合并后重推）；单次 ≤ 100 键、单值 ≤ 64 KiB。`pull?since=<version>` 返回 `version > since` 的键（含 `deleted`），按 `version` 升序游标分页。
+
+### 14.3 贴纸 `open.stickers.packs.list`
+
+feature `animation`（P7）。feature 关闭时返回 `{items: [], next_cursor: null}`；P7 再定义贴纸包表（`files.scope='sticker'` 存图片）。
+
+### 14.4 审计（`tenant.audit.*`、`admin.audit.*`，表 `mp_audit.audit_log`）
+
+- 写入：`AuditLogManager` [搬: `audit/mod.rs`] 在业务事务内写一行；`AUDIT_BACKEND=file|quickwit` 只做异步镜像，DB 行权威。动作分类与必填字段见 `security/authn-authz.md` §8。
+- `tenant.audit.list`（TenantAuditor+）：过滤 `actor`、`action` 前缀、`resource_ref`、`from/to`（≤ 90 天），走只读副本池；`admin.audit.list` 跨租户 `run_system(OpsReadonly)`，可带 `tenant`。
+- `*.audit.export`：建 `async_job(kind='audit_export')`（§14.5），CSV 写 `mp-exports/tmp/…`，完成后站内信 + 24h 签名 URL。
+- 保留：`partition_maintainer` 在 drop 月分区前把整月导出 Parquet 到 `mp-exports/archive/audit/…`（归档保留 13 个月，`ops/deployment.md` §7）。
+
+### 14.5 异步任务 `async_job`
+
+导出（`tenant.analytics.export`、`tenant.audit.export`、`admin.audit.export`）与 `privacy.delete_user` 使用持久任务表 `mp_platform.async_job`（`db/schema.md` §11）。`async_job_runner` worker：`state='pending'` 行 `FOR UPDATE SKIP LOCKED`，执行 → `done`（写 `result_ref`）或 `failed`（`attempts ≥ 3`）；接口返回 `{job_id}`，完成通知走站内信。表未加前，P1–P4 只实现同步小导出（≤ 10 万行）。
+
+### 14.6 审批 `approval`（`admin.approvals.*`，表 `mp_audit.approval`）
+
+```rust
+pub trait ApprovalExecutor: Send + Sync {
+    fn action(&self) -> &'static str;                 // app.force_offline | tenant.suspend | tenant.tombstone | org.suspend_cross_tenant | signing_key.emergency_rotate | analytics.backend_switch
+    fn allowed_approver_roles(&self) -> &'static [&'static str];
+    fn execute(&self, conn: &mut PgConnection, approval: &Approval, approver: i64) -> Result<(), ErrorCode>;
+}
+```
+
+1. 发起：高危动作的 handler 调 `ApprovalService::request(action, resource_ref, payload)` → `approval(state=pending, tenant_id = 目标租户或 system tenant, expires_at = now + 24h)`；notify `approval.requested`；接口返回 HTTP 202 + `SecondApprovalRequired`（3902，`details.approval_id`）。
+2. `admin.approvals.approve`：同一事务内锁 approval 行；`state=pending` 且未过期；`approver ≠ requested_by`（DB `ck_two_person` 兜底，否则 `PermissionDenied`）；approver 角色 ∈ `allowed_approver_roles`（= 发起该动作所需角色或 `platform_admin`）；需 5 分钟内 MFA step-up；→ `approved` → 调 `execute`（以审批人身份、幂等）→ `executed, executed_at`。`execute` 失败 → 整个事务回滚，审批仍为 `pending`，返回该错误码。
+3. `admin.approvals.reject` → `rejected`；`ttl_cleaner` 把过期 `pending` 置 `expired`（不执行）。
+4. 审计：申请、批准、拒绝、执行各一条（APPROVAL 类）。`mp_audit.approval` 行不随 `audit_log` 分区删除，永久保留（随租户删除）。
+
+### 14.7 平台设置与系统（`admin.system.*`、`admin.i18n.messages.*`、`public.locales.get`、`public.announcements.list`）
+
+- `platform_settings` 是 kv 表；允许的键白名单：`locales`、`min_sdk_version`、`default_plan_id`、`scope_catalog_revision`（只读，由 `admin.scopes.*` 维护）、`manifest_schema_version`、`categories`、`file_content_types`、`review_sla_hours`、`allow_review_relax`、`i18n_keys`、`i18n.messages`、`im_blocklist`、`announcements`、`kill.*`（`kill.dist.search`、`kill.webhook.delivery`、`kill.package.upload`、`kill.cdn`）。`admin.system.settings` 读写（`expected_revision`，审计 ADMIN 类）。
+- 各实例每 `PLATFORM_SETTINGS_REFRESH_SECS`（30s）读一次 `SELECT key, revision`，revision 变化的键重载；写入时另发 Redis `PUBLISH mp:settings:inval`，Redis 可用时 ≤ 1s 生效。
+- `admin.i18n.messages.*`：后端词条热更新存 `platform_settings['i18n.messages'] = {locale:{key:text}}`，只允许覆盖已存在于 `locales/*.toml` 的 key；重载同上。
+- `public.locales.get` → `{supported = platform_settings.locales, default = 'zh-CN'}`；`public.announcements.list` 读 `platform_settings.announcements`（数组 ≤ 50 条 `{id, title_i18n, body_i18n, published_at, expires_at}`，只返回未过期），按 `published_at DESC` 分页，Redis 缓存 60s。
+- `admin.system.health`：本实例 `/ready` 结果 + `worker_lease` 全表（持有者、到期）+ 各 outbox 积压数；`admin.system.metrics`：本实例指标注册表中 `mp_outbox_*`、`mp_worker_*`、`mp_http_*` 的当前值快照（JSON）。
+
+## 15. 模块归属表（catalog 方法与表的唯一属主）
+
+规则：每个 catalog 方法 ID（§1–§8b）恰有一个属主文档；属主负责 handler、守卫、审计与测试，其他模块只通过属主的 service trait 调用。表的属主负责迁移与仓储；其他模块的写入经属主 service（outbox 表除外，见 §7）。
+
+### 15.1 方法 ID → 属主
+
+| 方法 ID（前缀或具体） | 属主 |
+|---|---|
+| `public.tenant_applications.create`、`public.tenant_branding.get` | `mp-saas.md` |
+| `public.locales.get`、`public.announcements.list` | 本文 §14.7 |
+| `auth.*`（login、register、verify_email、refresh、logout、mfa.*、password.*、user_info、menu） | `mp-identity.md` |
+| `dev.orgs.*`、`dev.members.*`、`dev.invites.accept` | `mp-developer.md` |
+| `dev.apps.create/list/get/update/delete`、`dev.apps.i18n.put`、`dev.apps.secret.rotate`、`dev.apps.capabilities.request` | `mp-miniapp.md` |
+| `dev.versions.upload`、`dev.versions.upload_sessions.*`、`dev.versions.list/get/download` | `mp-miniapp.md` |
+| `dev.versions.submit_review`、`dev.versions.withdraw`、`dev.reviews.get` | `mp-review.md` |
+| `dev.apps.host_bindings.*`、`dev.releases.*`、`dev.apps.delist/relist` | `mp-release.md` |
+| `dev.oauth_client.get/update`、`dev.oauth_client.secret.rotate`、`dev.authorizations.*` | `mp-auth.md` |
+| `dev.oauth_client.webhook.test`、`dev.webhooks.deliveries.*` | `mp-notify.md` |
+| `dev.analytics.query` | `mp-analytics.md` |
+| `dev.files.*` | 本文 §14.1 |
+| `dev.search` | `mp-search.md` |
+| `dev.usage.get` | `mp-saas.md` |
+| `tenant.dashboard.get` | `mp-analytics.md` |
+| `tenant.host_apps.*`（含 `keys.*`）、`tenant.members.*` | `mp-identity.md` |
+| `tenant.host_apps.push_credentials.*` | `mp-im.md`（ADR-0001） |
+| `tenant.host_bindings.*` | `mp-release.md` |
+| `tenant.developer_orgs.*` | `mp-developer.md` |
+| `tenant.apps.list/get/suspend/unsuspend`、`tenant.apps.capabilities.decide` | `mp-miniapp.md` |
+| `tenant.apps.force_offline/restore` | `mp-release.md` |
+| `tenant.reviews.*`、`tenant.review_templates.*` | `mp-review.md` |
+| `tenant.users.*`（含 `authorizations.*`） | `mp-auth.md` |
+| `tenant.auth_policy.*`、`tenant.featured.*`、`tenant.settings.*`、`tenant.domains.*`、`tenant.i18n_overrides.*`、`tenant.usage.get` | `mp-saas.md` |
+| `tenant.search` | `mp-search.md` |
+| `tenant.analytics.*` | `mp-analytics.md` |
+| `tenant.audit.*` | 本文 §14.4 |
+| `admin.tenants.*`（含 `plan.set`）、`admin.tenant_applications.*`、`admin.plans.*`、`admin.domains.*` | `mp-saas.md` |
+| `admin.reviews.*` | `mp-review.md` |
+| `admin.apps.list/get/suspend` | `mp-miniapp.md` |
+| `admin.apps.force_offline/restore` | `mp-release.md` |
+| `admin.developer_orgs.*` | `mp-developer.md` |
+| `admin.users.*`、`admin.policies.*`、`admin.roles.*`、`admin.menus.*` | `mp-identity.md` |
+| `admin.scopes.*`、`admin.signing_keys.*` | `mp-auth.md` |
+| `admin.search.indexes.*` | `mp-search.md` |
+| `admin.analytics.*` | `mp-analytics.md` |
+| `admin.i18n.messages.*`、`admin.system.*` | 本文 §14.7 |
+| `admin.approvals.*` | 本文 §14.6 |
+| `admin.audit.*` | 本文 §14.4 |
+| `admin.notifications.templates.*` | `mp-notify.md` |
+| `{dev,tenant,admin}.inbox.*` | `mp-notify.md` |
+| `dist.manifest.get`、`dist.apps.list`、`dist.events.batch`、`dist.host_sessions.*`、`dist.auth.code2session`、`dist.device.register`、`dist.manifest_token.rotate`、`dist.launch.check` | `mp-dist.md` |
+| `dist.search` | `mp-search.md`（`mp-dist` 只做路由转发） |
+| `oauth.*`（除下行） | `mp-auth.md` |
+| `oauth.im.credentials` | `mp-im.md` |
+| `open.users.*`、`open.authorizations.list/revoke` | `mp-auth.md` |
+| `open.authorizations.webhook_events`（事件目录） | `mp-notify.md` |
+| `open.files.*`、`open.store.sync.*`、`open.stickers.packs.list` | 本文 §14.1–§14.3 |
+| `open.im.messages.send`、`open.notify.send` | `mp-im.md` |
+
+### 15.2 表 → 属主
+
+| 表 | 属主 | 其他写入方（经属主 service） |
+|---|---|---|
+| `mp_platform.idempotency_key`、`worker_lease`、`platform_settings` | 本文（§8、§14.7、`mp-infra::idempotency`） | — |
+| `tenants` | `mp-saas.md` | `mp-identity`（只读 `TenantContext`） |
+| `users`、`auth_refresh_sessions`、`routers`、`casbin_rule` | `mp-identity.md` | `mp-saas`（建租户时写 Casbin 基线与菜单） |
+| `files` | 本文 §14.1 | `mp-saas`（logo）、`mp-miniapp`（图标引用） |
+| `mp_saas.*`（`tenant_plan`、`tenant_settings`、`tenant_domain`、`tenant_application`、`tenant_i18n_override`、`featured_slot`、`quota_usage`） | `mp-saas.md` | 各域经 `QuotaGuard` 写 `quota_usage` |
+| `mp_identity.host_app`、`host_app_key`、`host_app_admin`、`push_credential` | `mp-identity.md` | `mp-im` 只读 `push_credential` |
+| `mp_developer.*` | `mp-developer.md` | — |
+| `mp_miniapp.miniapp`、`miniapp_i18n`、`package_artifact`、`miniapp_version`、`capability_request`、`alias_history`、`scan_rule`、`scan_report` | `mp-miniapp.md` | `mp-review`、`mp-release` 推进 `miniapp_version.state` / `listing`（同事务，锁序见各文档） |
+| `mp_review.review`、`review_template` | `mp-review.md` | — |
+| `mp_release.release`、`release_event`、`miniapp_host_binding`、`version_code_seq` | `mp-release.md` | — |
+| `mp_dist.host_session`、`manifest_token`、`launch_ticket`、`sdk_event_inbox`、`login_code`（v1 不使用，保留） | `mp-dist.md` | — |
+| `mp_auth.*`（`mp_user`、`openid_mapping`、`unionid_mapping`、`scope_catalog`、`oauth_client`、`consent`、`device_key`、`device_session`、`authorization_code`、`refresh_family`、`access_token`、`refresh_token`、`mfa_challenge`、`sign_in_throttle`、`signing_key`、`revocation_job`） | `mp-auth.md` | `mp-dist` 写 `device_key`、`mp_user(source=host)`；`mp-identity` 写 `mfa_challenge`、`sign_in_throttle`（控制台登录）；`mp-notify` 写 `oauth_client.webhook_*` 计数 |
+| `mp_search.*` | `mp-search.md` | 各域写 `search_outbox` |
+| `mp_analytics.*` | `mp-analytics.md` | 各域写 `analytics_outbox` |
+| `mp_audit.audit_log`、`approval` | 本文 §14.4、§14.6 | 各域写 `audit_log` |
+| `mp_notify.*`（`webhook_delivery`、`inbox_item`、`mail_template`、`mail_queue`） | `mp-notify.md` | 各域经 `NotifyOutbox` 入队 |
+| `mp_file.file_quota_usage`、`upload_session` | 本文 §14.1 | `mp-miniapp` 用 `upload_session(purpose='package')` |
+| `mp_im.*`、`ab_im.*`（feature `im`） | `mp-im.md` | — |

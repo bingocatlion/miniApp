@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# pg_isready wrapper: host binary when installed, else pg_isready inside the throwaway PostgreSQL container.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
+bin="$(real_bin pg_isready)"; [[ -n "${bin}" ]] && exec "${bin}" "$@"
+need_container MP_TEST_ENV_PG_CONTAINER
+exec docker exec "${MP_TEST_ENV_PG_CONTAINER}" pg_isready -h 127.0.0.1 -U postgres

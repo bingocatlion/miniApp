@@ -1,0 +1,51 @@
+name: frontend
+
+on:
+  push:
+    branches: [master, 'feature/**']
+  pull_request:
+
+jobs:
+  apps:
+    runs-on: ubuntu-24.04
+    outputs:
+      apps: ${{ steps.list.outputs.apps }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        run: echo "apps=$(ls -d web/apps/*/ 2>/dev/null | xargs -n1 basename 2>/dev/null | jq -R . | jq -cs .)" >> "$GITHUB_OUTPUT"
+
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: typecheck
+        run: |
+          if [ -z "$(ls -A web/apps 2>/dev/null | grep -v .gitkeep)" ]; then echo NOT_YET_PRESENT web/apps; fi
+          pnpm exec tsc -p scripts/contract/tsconfig.generated.json
+          pnpm -r --if-present typecheck
+      - name: unit tests (vitest; coverage thresholds 70% on composables and stores, set per app)
+        run: pnpm -r --if-present test:unit
+
+  build:
+    needs: apps
+    if: needs.apps.outputs.apps != '[]' && needs.apps.outputs.apps != ''
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        app: ${{ fromJson(needs.apps.outputs.apps) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -F "@mp/${{ matrix.app }}" build

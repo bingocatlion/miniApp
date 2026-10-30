@@ -1,0 +1,190 @@
+name: rust
+
+on:
+  push:
+    branches: [master, 'feature/**']
+  pull_request:
+
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fmt:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+        with:
+          components: rustfmt
+      - run: cargo fmt --all -- --check
+
+  clippy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+
+  deny:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check bans licenses sources
+
+  advisories:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories
+
+  brand-check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/ci/brand-check.mjs
+
+  migration-p2p-check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/ci/migration-p2p-check.mjs
+
+  ignore-check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/ci/ignore-check.mjs
+
+  test-default:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: mp_test_only
+          POSTGRES_DB: mp_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+      minio:
+        image: minio/minio:latest
+        env:
+          MINIO_ROOT_USER: mp_test_only
+          MINIO_ROOT_PASSWORD: mp_test_only_password
+        ports: ['9000:9000']
+        options: --entrypoint "minio server /data"
+    env:
+      TEST_DATABASE_URL: postgres://postgres:mp_test_only@127.0.0.1:5432/mp_test?sslmode=disable
+      DATABASE_URL: postgres://postgres:mp_test_only@127.0.0.1:5432/mp_test?sslmode=disable
+      REDIS_URL: redis://127.0.0.1:6379
+      MP_TEST_S3_ENDPOINT: http://127.0.0.1:9000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: Swatinem/rust-cache@v2
+      - run: scripts/test/run-cargo-test-strict.sh --label workspace -- cargo test --workspace --all-features
+
+  test-features:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        features: ['', 'im', 'scylla-backend', 'search-typesense,search-meilisearch', 'analytics-duckdb,analytics-clickhouse', 'redis-cache,s3-storage,mq-nats,otel']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: Swatinem/rust-cache@v2
+      - name: mp-server feature combination
+        run: |
+          # F-period exemption (f1 design D8): removed by f2 task 8.1 once crates/mp-server exists.
+          if [ ! -d crates/mp-server ]; then echo NOT_YET_PRESENT crates/mp-server; exit 0; fi
+          cargo check -p mp-server --no-default-features --features "diesel-backend,${{ matrix.features }}"
+
+  test-no-default:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: Swatinem/rust-cache@v2
+      - run: |
+          if [ ! -d crates/mp-server ]; then echo NOT_YET_PRESENT crates/mp-server; cargo check --workspace --no-default-features; exit 0; fi
+          cargo check --workspace --no-default-features
+
+  contract-pg17:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: Swatinem/rust-cache@v2
+      - run: |
+          if [ ! -d crates/mp-server ]; then echo NOT_YET_PRESENT crates/mp-server; exit 0; fi
+          scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label contract-pg17 -- cargo test -p mp-server --test '*_postgres_contract_test'
+
+  scylla:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - run: |
+          if [ ! -d crates/mp-server ]; then echo NOT_YET_PRESENT crates/mp-server; exit 0; fi
+          MP_TEST_ENV_SCYLLA=1 scripts/migrate/test-env.sh run -- cargo test -p mp-server --features scylla-backend --test '*_scylla_*'
+
+  migrations:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - run: |
+          if [ ! -d crates/mp-server ]; then echo NOT_YET_PRESENT crates/mp-server; exit 0; fi
+          scripts/migrate/test-env.sh run -- sh -c 'cargo run -p mp-migrate -- up && cargo run -p mp-migrate -- check'
+
+  log-leak:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - run: |
+          if [ ! -d crates/mp-server ]; then echo NOT_YET_PRESENT crates/mp-server; exit 0; fi
+          MP_LOG_SENTINEL_CORPUS=tests/leak/sentinel_ok.txt cargo test -p mp-server --test log_leak_test
+
+  coverage:
+    runs-on: ubuntu-24.04
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@1.96.0
+        with:
+          components: llvm-tools-preview
+      - uses: taiki-e/install-action@cargo-llvm-cov
+      - run: cargo llvm-cov --workspace --lcov --output-path lcov.info
+      - run: node scripts/ci/diff-coverage.mjs --lcov lcov.info --base origin/${{ github.base_ref }} --min 90
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lcov
+          path: lcov.info

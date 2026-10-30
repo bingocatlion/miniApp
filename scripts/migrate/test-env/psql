@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# psql wrapper: host psql when installed, else psql inside the throwaway PostgreSQL container.
+# postgres:// URLs are rewritten to the container-local server, keeping the database name.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
+bin="$(real_bin psql)"; [[ -n "${bin}" ]] && exec "${bin}" "$@"
+need_container MP_TEST_ENV_PG_CONTAINER
+args=()
+for a in "$@"; do
+  if [[ "${a}" == postgres://* || "${a}" == postgresql://* ]]; then
+    db="${a##*/}"; db="${db%%\?*}"; args+=("postgresql://postgres@127.0.0.1:5432/${db:-mp_test}")
+  else args+=("${a}"); fi
+done
+exec docker exec $(docker_tty_flags) "${MP_TEST_ENV_PG_CONTAINER}" psql ${args[@]+"${args[@]}"}

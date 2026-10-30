@@ -1,0 +1,63 @@
+# ID、时间、配置与 feature 约定
+
+## 1. ID
+
+| 对象 | 内部主键 | 对外 ref | 规则 |
+|---|---|---|---|
+| 所有新表 | `uuid` `DEFAULT mp_platform.uuid_v7()` [搬: `0000_platform`] | 前缀 + base32（Crockford）编码 uuid | 前缀：`mp_tnt_` 租户、`mp_org_` 组织、`mp_app_` 小程序、`mp_ver_` 版本、`mp_rel_` 发布、`mp_rev_` 审核、`mp_usr_` 终端用户、`mp_host_` 宿主 App、`mp_file_` 文件 |
+| `appId`（dimina 可见） | 同 `miniapp.id` | `mp_app_<base32>`（约 30 字符）；也接受租户自定义别名 `app_alias`（`^[a-z][a-z0-9_]{3,31}$`，租户内唯一） | 清单与 dimina 用 `appId`；`project.config.json.appid` 必须等于其一 |
+| `openid` | — | `o_` + 26 字符 base32（HMAC(tenant_key, "oid\0" ‖ user_id ‖ app_id) 截断；`"oid\0"` 为域分隔前缀） | 对 (tenant, app, user) 稳定，不可逆 |
+| `unionid` | — | `u_` + 26 字符 | 对 (tenant, org, user) 稳定 |
+| 沿用表（users、tenants、files、casbin_rule、menus） | `users.id bigint`、`tenants.id uuid` [搬] | 不暴露 bigint，对外 `mp_usr_` 由 uuid 映射列承载 | `users` 加 `public_id uuid UNIQUE DEFAULT uuid_v7()` |
+| `version_code` | `bigint` 全局序列 `mp_release.version_code_seq` | 原样 | 单调递增，dimina 比较用 |
+| `request_id` | UUID v7 | 原样 | 客户端生成 |
+| 不透明 token | 32 字节 CSPRNG base64url，库内只存 SHA-256 | 前缀：`mpat_` 用户 / 客户端 access、`mprt_` refresh、`mpdv_` SDK 设备会话、`mpac_` 授权码、`mpcr_` 控制台 refresh、`hk_` Host Key、`mpmt_` 清单令牌（base64url，不含需百分号编码的字符，Android 不解码 query）、`mplt_` 启动票据、`mps_` AppSecret、`mphu_` 宿主用户 token、`whsec_` webhook 密钥、`mp_ses_` IM 会话 ref | 前缀用于日志脱敏与泄露扫描（gitleaks 规则） |
+| 设备 id | 宿主生成稳定 id → 服务端只存 `device_hash = HMAC(tenant_key, "dev\0" ‖ device_id)` | — | 不存原值；`unionid` 用前缀 `"uid\0"`；IM 设备号 `im_device_id` 用前缀 `"imdev\0"`（ADR-0001） |
+
+## 2. 时间
+
+- 存储 `timestamptz`，API RFC 3339 UTC，毫秒精度。
+- 所有表 `created_at`、`updated_at`（触发器维护）；只追加表无 `updated_at`。
+- TTL 字段 `expires_at`，由 worker 清理；清理有界（每批 1000）。
+
+## 3. 配置分层
+
+[搬: `crates/backend/src/config/mod.rs` `AppConfig::load()`]：`config/default.toml` → `config/{RUN_MODE}.toml` → `config/local.toml` → 环境变量前缀 `APP__`（分隔 `__`）。
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `MP_ROLE` | `all` | `all \| api \| worker \| im \| auth`；决定监听与 worker 启动 |
+| `SERVER_HOST` / `SERVER_PORT` | `0.0.0.0` / `8080` | [搬] |
+| `PROTOCOL_SERVER_PORT` | `8081` | feature `im` |
+| `DATABASE_URL`、`DATABASE_BACKEND` | — / `diesel` | [搬] |
+| `REDIS_URL` | — | feature `redis-cache` |
+| `STORAGE_BACKEND` | `local` | `local \| proxy_s3 \| direct_s3` [搬: `config/{local_storage,proxy_s3,direct_s3}.toml`] |
+| `MQ_BACKEND` | `basu` | `basu \| nats` |
+| `SEARCH_ENGINE` | `none` | `none \| typesense \| meilisearch`，其余见 `SearchConfig` |
+| `ANALYTICS_BACKEND` | `none` | `none \| duckdb \| clickhouse` [搬: `AnalyticsBackend::from_str`] |
+| `AUDIT_BACKEND` | `db` | `db \| file \| quickwit` |
+| `JWT_SECRET` / `JWT_*` | 必填 | [搬: `JwtConfig`]；按 aud 分密钥 `JWT_SECRET_DEV/TENANT/OPS`；IM 协议 token 用 `JWT_SECRET_IM`（aud `mp-im`，ADR-0001） |
+| `IM_CREDENTIAL_TTL_SECS` | `900` | IM 协议 token 有效期（ADR-0001） |
+| `DEVICE_CERT_SIGNING_KEY_REF` | 必填（feature `im`） | 设备证书 Ed25519 签名密钥的 KMS 引用（ADR-0003） |
+| `OAUTH_SIGNING_KEY_REF` | 必填 | KMS 引用，JWKS 轮换见 `services/mp-auth.md` |
+| `HOST_SIGN_WINDOW_SECS` | `300` | 分发签名时间窗 |
+| `MANIFEST_CDN_BASE`、`CDN_SIGN_KEY_REF` | — | 签名 URL |
+| `CRON_AUTH_TOKEN` | — | [搬] worker 内部身份 |
+| `HTTP_RATE_LIMIT_WINDOW_SECS` / `_MAX_REQUESTS` | `60` / `120` | [搬] |
+| `MIN_SDK_VERSION` | `0.1.0` | 兼容门 |
+
+## 4. cargo feature
+
+| crate | feature | 默认 | 内容 |
+|---|---|---|---|
+| `mp-server` | `diesel-backend`、`protocol-storage-postgres` | 开 | [搬] |
+| | `scylla-backend`、`redis-cache`、`s3-storage`、`mq-nats`、`otel` | 关 / 关 / 开 / 关 / 关 | [搬] |
+| | `search-typesense`、`search-meilisearch`、`search-embedding-openai` | 关 | [搬] |
+| | `analytics-duckdb`、`analytics-clickhouse` | 关 | 恢复 |
+| | `im` | 关 | `mp-im` 整体 |
+| `mp-sdk-core` | `file`、`media`、`store`、`updates`、`request` | 开 | 核心 |
+| | `management`（= `management-dev` + `management-tenant` + `management-ops`） | 关（控制台 wasm 按应用只开对应子 feature） | W 节；三个子 feature 互不依赖，用于开发者 / 租户 / 运营三个包互相排除 |
+| | `im`、`im-group`、`p2p`、`p2p-iroh`、`animation`、`e2ee`、`ffmpeg-linked` | 关 | 可选 |
+| | `client-storage-redb`、`client-storage-sqlite`、`client-storage-indexeddb` | 平台决定 | [搬] |
+
+CI 矩阵：默认、`--all-features --no-default-features` 组合见 `ops/cicd-and-migrations.md`。

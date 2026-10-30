@@ -1,0 +1,10 @@
+# Pre-commit hooks (f1 task 1.7). Install once with: pnpm exec lefthook install
+pre-commit:
+  parallel: true
+  jobs:
+    - name: cargo-fmt
+      run: cargo fmt --all -- --check
+    - name: gitleaks-staged
+      run: gitleaks git --pre-commit --staged --redact --no-banner --config .gitleaks.toml
+    - name: lint-staged
+      run: pnpm exec lint-staged --allow-empty

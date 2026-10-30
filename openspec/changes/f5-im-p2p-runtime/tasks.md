@@ -1,0 +1,80 @@
+# Tasks
+
+> 跨 change 依赖写作 `依赖：fX 任务 N.M`（2026-10-30 已全部编号）；`交付给：` 表示本任务产物由对方任务使用。
+
+## 1. crate 拆分、feature 门控与 ADR（第 1–2 周，BE3）
+
+- [ ] 1.1 新建 `crates/mp-im`，把 f2 复制并加了 `cfg(feature="im")` 的 `messaging/**`、`updates/**`、`cluster/**`、`p2p/**` 与 `tenant_tx.rs::run_for_app` 按 design D1 / D2 移入 `src/{protocol,routing,handlers,push,tenancy.rs,mapping.rs,p2p}`；验证 `cargo check -p mp-im --features server` 通过。依赖：f2 任务 2.1、2.3、2.4（backend 整体复制与 `im` 门控）
+- [ ] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
+- [ ] 1.3 按已接受的 ADR-0001、ADR-0003 再生成 `docs/contracts/catalog.json`：`oauth.im.credentials` 的设备会话认证与响应 DTO（含 `device_certificate`）、服务端 P2P 归入 `im`、`ab_im_p2p` 迁移；验证：生成器漂移检查通过、生成的 DTO 含全部响应字段。依赖：f1 任务 3.5、4.1、4.9（生成器）
+- [ ] 1.4 按 design D10 删除或 `cfg(any())` 屏蔽 `channel_*`、`matchmaking_*`、`feed_handlers`、`bot_assistant_handlers`、`contacts_users_handlers`、`*stickers_handlers`、`saved_gifs_handlers`、`legacy_secret_chat_handlers`、`e2ee_handlers`；验证 `cargo check -p mp-server --features im` 无告警
+- [ ] 1.5 CI 增加 `im`、`im,scylla-backend`、`im,mq-nats` 编译与测试组合，以及 `cargo tree -p mp-server -i mp-im-protocol` 默认 feature 为空的断言；验证 CI 对应 job 绿。依赖：f1 任务 2.6（CI 编译矩阵）
+
+## 2. 上游测试移植（第 2–6 周，BE3）
+
+- [ ] 2.1 移植 IM 5 个测试（`im_alignment_repository_postgres_contract_test`、`im_message_visibility_scylla_contract_test`、`im_send_atomic_postgres_test`、`im_send_media_channel_postgres_test`、`im_tenant_scope_postgres_contract_test`），`[[test]] required-features=["im"]`；验证 `cargo test -p mp-server --features im --test im_*` 全绿（scylla 用例在 `im,scylla-backend` job）
+- [ ] 2.2 移植 updates 7 个测试（`updates_async_difference_test`、`updates_postgres_migration_contract_test`、`updates_postgres_runtime_test`、`updates_redis_seq_queue_lifecycle_test`、`updates_scylla_runtime_test`、`updates_shared_mq_two_node_test`、`updates_store_parity_contract_test`）；验证对应 job 全绿
+- [ ] 2.3 移植推送 3 个测试（`push_bridge_delivery_test`、`push_observability_runtime_test`、`external_push_native_repository_contract_test`）；验证全绿
+- [ ] 2.4 移植设备 token 7 个测试（`admin_device_token_repository_contract_test`、`device_token_endpoint_{outbox_postgres_nats,repository_factory,repository_postgres,repository_scylla,sql_schema}_contract_test`、`device_token_repository_factory_contract_test`）；验证全绿
+- [ ] 2.5 移植 `messages_received_queue_handler_test`、`dialog_repository_postgres_contract_test`（含 `tests/common/dialog_repository_contract.rs`）；验证全绿，至此 24 个测试计数脚本输出 `24/24 passed`
+- [ ] 2.6 移植其余 `im` 门控测试（`authorization_policy_*`、`protocol_*`、`rpc_stub_inventory_contract_test`、`file_v5_protocol_rpc_test`、`moderation_report_outbox_postgres_nats_two_node_contract_test`），测试夹具改用 `test_support` 直接造 IM 用户（design Risks）；验证 `run-cargo-test-strict.sh --features im` 无 Skipping、退出码 0
+- [ ] 2.7 G2 闸口（第 6 周）：提交 `--features im` 编译矩阵与上述测试的 CI 运行链接，确认无 `#[ignore]` 绕过；验证 G2 检查表中 f5 项勾选
+
+## 3. 平台身份接入（第 4–8 周，BE3）
+
+- [ ] 3.1 增加 `mp_im` 迁移（`user_map`、`miniapp_bot`、`session`，DDL 按 `services/mp-im.md` §2b），仅 `mp-migrate up --features im` 执行并纳入 `rls.sql`；验证 `mp-migrate check` 通过且三表 RLS 共有用例（未设租户 0 行）通过。依赖：f2 任务 6.7、6.10、6.11（im 迁移集、RLS 与 `mp-migrate check`）
+- [ ] 3.2 实现 `mp-server im enable-host <host_ref> --env <environment>`，写 `ab_im.tenant_app_id_mappings`（`ab_app_id = host_app.id`，序列分配正数 `app_id`）；验证重复执行幂等、`app_id` 不变。依赖：f3 任务 4.1（`host_app`）
+- [ ] 3.3 实现 IM 标识派生（design D5）：`user_map` 并发安全分配 + `ab_im.users(subject_id)`，`im_device_id` 由 `device_key.id` 派生并登记 `ab_im.device_ids`；验证 `should_allocate_single_im_user_when_concurrent_first_requests`（10 并发）与 `should_derive_same_device_id_when_same_device_key` 通过
+- [ ] 3.4 实现 `oauth.im.credentials` 设备会话路径：校验 `mpdv_` 已绑定 `mp_user`，签发 `aud=mp-im`、TTL 900s 的 `protocol_token`，返回 spec 所列字段；验证 L2 `should_issue_im_credentials_when_device_session_bound` 通过。依赖：f3 任务 7.6、7.7（设备会话）、8.1、8.2（终端用户映射）；任务 1.3
+- [ ] 3.5 实现用户 token 路径（`mpat_` 且 scope 含 `im.session`，缺 scope 返回 3801）；验证 L2 两个用例通过（测试用 token 由 `test_support` 直接写 `mp_auth.access_token`）
+- [ ] 3.6 实现失败关闭条件：未绑定用户 3801 `account_not_bound`、设备 / 会话吊销 3414、宿主未开通 3800 `host_not_enabled`、租户禁用 `im.session` 3801 `tenant_disabled`、租户封禁 1301；验证 `rstest` 表驱动 5 个 case 全绿且失败时 `user_map` 无新行
+- [ ] 3.7 以 `PlatformSessionAuthenticator` 替换 `BackendSessionAuthenticator`（design D4）：认证与 resume 均检查 `device_session` / `access_token` 未吊销未过期，存储故障返回 `UNAVAILABLE` 1000ms；验证 `wire2_auth` 单测与握手集成测试（Noise_XK、过期 token 被拒）通过
+- [ ] 3.8 从 `MethodRegistry` 移除上游注册 / 登录 / 验证码 / passkey / Web token 入口，更新 `rpc_stub_inventory_contract_test` 清单快照；验证 `auth.signUp` 返回 `METHOD_NOT_SUPPORTED` 且 `ab_im.users` 行数不变
+- [ ] 3.9 在 `docs/` 运维手册补 `enable-host`、`IM_CREDENTIAL_TTL_SECS`、`JWT_SECRET_IM` 配置说明；验证文档中的命令在本地 compose `--profile im` 下按原样执行成功
+
+## 4. 收发、同步与集群（第 6–10 周，BE3）
+
+- [ ] 4.1 用 `mp-im-protocol` 客户端编写集成测试夹具（两个宿主用户各自换凭据并连接）；验证 `should_deliver_text_when_both_users_online` 通过
+- [ ] 4.2 补 `client_message_id` 幂等、跨 `im_app_id` 发送拒绝、`encryption_mode≠0` 拒绝三条用例；验证全绿
+- [ ] 4.3 离线消息与 `pts` 差量：离线 5 条重连补齐、实时推送丢失后缺口补差；验证 `should_catch_up_all_messages_when_reconnect_with_old_pts` 等 2 个用例通过
+- [ ] 4.4 `ClusterRuntime` 接 `RedisClusterRegistry` 与 Redis pub/sub 节点总线（design D7），键经 `REDIS_KEY_PREFIX` 改写；验证双实例测试 `should_route_message_when_recipient_on_other_node` 通过
+- [ ] 4.5 用可推进时钟验证心跳 30s / 可疑 90s / 死亡 150s 与故障转移；验证 `cluster/tests.rs` 迁移用例与新增 failover 用例通过（禁止 `sleep`）
+- [ ] 4.6 Redis 不可达降级：就绪检查 `redis=degraded` 不阻塞，跨实例消息靠补差送达；验证故障注入用例通过
+- [ ] 4.7 撤销联动（design D8）：消费 f3 撤销 outbox 事件 → `PUBLISH mp:im:revoke` → 发送 `REVOKED` 关闭连接，另加 30s 兜底扫描；验证 `should_close_connection_within_60s_when_host_session_revoked` 通过。依赖：f3 任务 8.3、9.1、9.3（`revocation_job` 与 `dist.host_sessions.revoke`）
+- [ ] 4.8 `ab_im` 租户隔离：未映射 `app_id` 写入拒绝、未设租户 0 行、跨租户 0 行，并为 IM 仓储启用 diesel `Instrumentation` 租户谓词断言；验证 `im_tenant_scope_postgres_contract_test` 扩展用例通过
+
+## 5. 离线推送（第 7–11 周，BE3）
+
+- [ ] 5.1 在 `mp-identity` 实现 `tenant.host_apps.push_credentials.put/delete`（TenantHostAdmin+ 限名下、KMS 信封、`revision`、审计）；验证 L2 写入 / 非名下 1103 / 非法 provider 1001 三用例通过。依赖：f3 任务 4.1（宿主 App）；f1 任务 4.2（生成的 handler trait）
+- [ ] 5.2 按通道校验凭据字段且任何响应、日志、审计不回显明文；验证缺字段 1001 用例与 `MP_SENTINEL_` 泄漏扫描零命中
+- [ ] 5.3 `push/provider.rs` 增加 `CredentialSource`，从 `push_credential` 解密读取并按 `revision` 缓存 5 分钟（design D9），APNs / FCM 改用该来源；验证 `push_bridge_delivery_test` 仍绿并新增 revision 失效用例
+- [ ] 5.4 `account.registerDevice` / `unregisterDevice` 绑定 `im_user_id`、`im_device_id`、租户并覆盖旧 token；验证覆盖与未认证拒绝两用例通过
+- [ ] 5.5 新写 `push/harmony.rs`（Push Kit REST，OAuth 客户端凭据换 token 并缓存），以录制样本做契约测试；验证 `harmony_push_contract_test` 覆盖成功、401 刷新、token 失效三种响应
+- [ ] 5.6 离线判定只对无在线连接的设备生成推送任务，载荷 `{type:"im", session_ref, unread}` 不含正文；验证“一在线一离线”用例与载荷断言通过
+- [ ] 5.7 失败分类：暂时性失败重试 3 次（基数 60s 指数退避）、token 失效删除、凭据被拒计数 `mp_im_push_credential_invalid_total{provider}` 并站内信通知 TenantHostAdmin；验证三条用例通过（可推进时钟）
+- [ ] 5.8 设备推送 token 租户隔离共有用例；验证跨租户 0 行
+
+## 6. G3 闸口：协议服务可连（第 9–10 周，BE3）
+
+- [ ] 6.1 staging 部署 `MP_ROLE=im` 2 副本（compose `--profile im` 与 k8s Deployment），8081 经 WSS 暴露，就绪检查含 `im`；验证 `/api/v1/health/ready` 200 且 `checks.im` 通过
+- [ ] 6.2 G3 检查：在 staging 以种子宿主的设备会话调用 `oauth.im.credentials`，用协议客户端完成 Noise_XK 握手、认证并收发一条消息；验证检查脚本 `scripts/gates/g3-im.sh` 退出码 0 并附运行记录。依赖：f3 任务 12.2、12.3、13.3（启动检查与种子，G3 同期交付）
+
+## 7. P2P 服务端（第 9–12 周，BE3）
+
+- [ ] 7.1 新增 `ab_im_p2p` 迁移（design D3）：`ab_im.p2p_peers`、`ab_im.p2p_mailbox_items` 带 `tenant_id`、`derive_tenant_id` 触发器与 RLS；`rg -l 'p2p_' migrations` 门禁改为只允许 `migrations-im/`；验证 `p2p_mailbox_schema_contract_test` 与 RLS 共有用例通过。依赖：任务 1.3
+- [ ] 7.2 `p2p.peerRegister` 校验设备证书（签名、有效期、在线状态 `valid`、主体与连接一致）及 `endpoint_sig`；验证有效注册、签名无效、冒用证书三用例通过。依赖：f3 任务 10.1、10.2（设备证书签发与校验）
+- [ ] 7.3 发现范围：只返回同租户同 `im_app_id` 对等端并标注 `same_user`，过期记录不可见，租户禁用 `p2p` 拒绝；验证对应 4 个用例通过
+- [ ] 7.4 信令经协议服务转发并在转发前查询双方证书状态，信令 TTL 60s、状态保留 24h，离线目标入邮箱；验证 `p2p_call_handler_test` 扩展的 ringing / rejected / revoked / 过期用例通过
+- [ ] 7.5 `p2p.callGetIceServers` 读取 `P2P_CALL_*` 配置，未配 TURN 时清空凭据；验证 sanitized 用例通过
+- [ ] 7.6 邮箱：`mailboxPutBatch` 配额（每账号默认 100 MiB）、`mailboxPull` 默认 100 上限 500、`mailboxAckDelete` 至少一次语义、只能拉本设备、过期清理；验证 5 个用例通过
+- [ ] 7.7 证书 / 设备吊销 60s 内删除对等端并向同宿主在线设备推送失效事件，之后注册与邮箱写入被拒；验证 `should_remove_peer_within_60s_when_cert_revoked` 通过。依赖：f3 任务 10.3（证书状态查询）
+- [ ] 7.8 移植上游 8 个 P2P 测试（`p2p_call_handler_test`、`p2p_mailbox_{handler,memory,postgres,quota_cleanup,schema_contract}_test`、`p2p_peer_{handler,memory}_test`），`required-features=["im"]`；验证全绿
+
+## 8. 与 C1 联调与 G4 闸口（第 11–14 周，BE3 + C1）
+
+- [ ] 8.1 IM 端到端：两个宿主 demo 用户经 `AppSession.im()` 换凭据、连接、互发消息、断线重连补齐；验证联调脚本记录两端收发日志且无缺口。依赖：f6 任务 9.5；任务 6.2
+- [ ] 8.2 离线推送真机：iOS、Android（FCM）、Harmony 三台设备离线时收到通知，写入到通知 p95 ≤ 10s；验证真机测试记录（含截图与时间戳）入库。依赖：f6 任务 9.7；f7 任务 3.2–3.5、11.1（四端 demo 宿主）
+- [ ] 8.3 P2P 端到端：两台原生设备完成证书认证直连并收发、一端离线时走邮箱并在上线后同步、中继抓包无明文；验证联调记录与抓包文件入库。依赖：f6 任务 10.5
+- [ ] 8.4 性能基线：单 `im` 实例 1 万长连接、消息端到端 p95 延迟、推送入队延迟，用 k6 / 协议压测客户端记录到 `perf/baseline/im.json`；验证文件生成并在 PR 中评审
+- [ ] 8.5 G4 闸口：两个宿主用户经平台身份完成 IM 收发、推送送达、P2P 直连（F 退出标准第 7 条），24 个上游测试与 P2P 测试在 CI 全绿；验证 G4 检查表 f5 项全部勾选并附证据链接。依赖：f6 任务 12.1、12.2、12.3
+- [ ] 8.6 为种子工具增加 `seed sample-app --with-im`：在种子租户上调用 `im enable-host` 并创建两个演示宿主用户；验证重复执行幂等、两个用户可直接用于任务 8.1–8.3。依赖：f3 任务 13.1、13.2（种子工具，第 10 周）；本任务 3.2

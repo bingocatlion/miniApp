@@ -1,0 +1,54 @@
+# cargo-deny policy (f1 task 2.2). Base: agent-code-platform/deny.toml.
+# Changes from base: duckdb / clickhouse bans removed (analytics backends restored, decision D4);
+# openssl-sys and sea-orm banned (rustls only; diesel is the only ORM).
+
+[graph]
+all-features = false
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+allow = [
+  "MIT",
+  "MIT-0",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Zlib",
+  "0BSD",
+  "Unicode-3.0",
+  "MPL-2.0",
+  "CC0-1.0",
+  "CDLA-Permissive-2.0",
+  "BSL-1.0",
+  "Unlicense",
+  "OpenSSL",
+]
+private = { ignore = true }
+
+[bans]
+multiple-versions = "warn"
+wildcards = "allow"
+deny = [
+  { crate = "sqlx", reason = "diesel is the only ORM" },
+  { crate = "sea-orm", reason = "diesel is the only ORM" },
+  { crate = "openssl-sys", reason = "TLS via rustls only" },
+  { crate = "rdkafka", reason = "PostgreSQL outbox + optional NATS; no Kafka" },
+  { crate = "mongodb", reason = "PostgreSQL is the only authoritative store" },
+  { crate = "foundationdb", reason = "PostgreSQL is the only authoritative store" },
+  { crate = "mysqlclient-sys", reason = "PostgreSQL is the only authoritative store" },
+  { crate = "fjall", reason = "no embedded server KV" },
+  { crate = "rocksdb", reason = "no embedded server KV" },
+]
+
+[advisories]
+version = 2
+ignore = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
