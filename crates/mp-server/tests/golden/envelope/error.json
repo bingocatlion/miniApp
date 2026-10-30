@@ -1,0 +1,14 @@
+{
+  "code": 1001,
+  "details": {
+    "fields": [
+      {
+        "field": "page_size",
+        "reason": "out_of_range"
+      }
+    ]
+  },
+  "error_key": "error.params.invalid",
+  "message": "请求参数错误",
+  "request_id": "0192f3a4-5b6c-7d8e-9f00-112233445566"
+}

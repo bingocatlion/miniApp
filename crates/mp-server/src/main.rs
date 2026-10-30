@@ -8,6 +8,8 @@ mod errors;
 #[allow(unused_imports)]
 // shared with the library (dead_code already allowed inside); the binary uses a subset
 mod i18n;
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
+mod request_context;
 // IM / updates / cluster / P2P: feature `im` (backend-copy-plan §4, ADR-0001)
 #[cfg(feature = "im")]
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
@@ -389,6 +391,7 @@ async fn main() -> std::io::Result<()> {
 
     // 初始化国际化服务
     let i18n = I18n::new("locales").expect("Failed to load i18n locales");
+    i18n::set_global(i18n.clone());
     log::info!("Loaded i18n locales");
 
     // 创建数据库管理器（供 Casbin、FileService、RepositoryManager 复用）

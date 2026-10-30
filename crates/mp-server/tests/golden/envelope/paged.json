@@ -1,0 +1,20 @@
+{
+  "code": 0,
+  "data": [
+    {
+      "id": "org_1",
+      "name": "Acme"
+    },
+    {
+      "id": "org_2",
+      "name": "Globex"
+    }
+  ],
+  "message": "成功",
+  "pagination": {
+    "page": 1,
+    "page_size": 20,
+    "total": 137,
+    "total_pages": 7
+  }
+}

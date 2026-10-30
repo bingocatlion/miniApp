@@ -492,16 +492,15 @@ impl ResponseError for JsonApiError {
     }
 
     fn error_response(&self) -> HttpResponse {
-        HttpResponse::build(self.status_code()).json(ErrorResponse {
-            code: self.code as i32,
-            error_key: self.code.i18n_key().to_string(),
-            message: self.message.clone(),
-            details: None,
-        })
+        ErrorResponse::new(self.code, self.message.clone()).to_response(self.status_code())
     }
 }
 
-/// API 错误响应
+/// API 错误响应（`api-conventions.md` §2）
+///
+/// `{"code","error_key","message","details"?,"request_id"}`。`request_id` 取当前请求上下文
+/// （`RequestId` 中间件写入），与响应头 `X-Request-Id` 相同。`code=1000` 时传入的消息被视为
+/// 内部原因，只写日志，响应体换成本地化的通用消息。
 #[derive(Debug, Serialize)]
 pub struct ErrorResponse {
     pub code: i32,
@@ -509,16 +508,44 @@ pub struct ErrorResponse {
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub details: Option<serde_json::Value>,
+    pub request_id: String,
+}
+
+/// `code=1000` 响应体使用的通用消息（无本地化上下文时）。
+pub const GENERAL_ERROR_MESSAGE: &str = "Internal server error";
+
+/// `error.general` 在当前请求语言下的文案；没有登记 I18n 时用 [`GENERAL_ERROR_MESSAGE`]。
+fn general_message() -> String {
+    match crate::i18n::global() {
+        Some(i18n) => i18n.error(
+            &crate::request_context::current_locale(),
+            ErrorCode::General.i18n_key(),
+        ),
+        None => GENERAL_ERROR_MESSAGE.to_string(),
+    }
 }
 
 impl ErrorResponse {
-    /// 创建错误响应
+    /// 创建错误响应；`code=1000` 时 `message` 只进日志。
     pub fn new(code: ErrorCode, message: String) -> Self {
+        let request_id = crate::request_context::request_id_or_new();
+        let message = if code == ErrorCode::General {
+            tracing::error!(
+                code = code.code(),
+                request_id = %request_id,
+                internal_reason = %message,
+                "internal error"
+            );
+            general_message()
+        } else {
+            message
+        };
         Self {
-            code: code as i32,
+            code: code.code(),
             error_key: code.i18n_key().to_string(),
             message,
             details: None,
+            request_id,
         }
     }
 
@@ -584,6 +611,9 @@ pub struct Pagination {
     pub page_size: i32,
     pub total: i64,
     pub total_pages: i32,
+    /// `total` 为估算值（超过 10 万条，`api-conventions.md` §3）；为 false 时不输出。
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub estimated: bool,
 }
 
 impl<T: Serialize> PagedResponse<T> {
@@ -598,8 +628,15 @@ impl<T: Serialize> PagedResponse<T> {
                 page_size,
                 total,
                 total_pages,
+                estimated: false,
             },
         }
+    }
+
+    /// 标记 `total` 为估算值。
+    pub fn estimated(mut self) -> Self {
+        self.pagination.estimated = true;
+        self
     }
 }
 

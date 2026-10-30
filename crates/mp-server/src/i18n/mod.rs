@@ -165,6 +165,18 @@ impl I18n {
     }
 }
 
+static GLOBAL: std::sync::OnceLock<I18n> = std::sync::OnceLock::new();
+
+/// 登记进程级 I18n 实例，供没有 `web::Data<I18n>` 的代码（如 `ErrorResponse::new`）本地化；只第一次生效。
+pub fn set_global(i18n: I18n) {
+    let _ = GLOBAL.set(i18n);
+}
+
+/// 进程级 I18n 实例（未登记时为 `None`）。
+pub fn global() -> Option<&'static I18n> {
+    GLOBAL.get()
+}
+
 /// I18n 错误类型
 #[derive(Debug, Clone)]
 pub enum I18nError {
