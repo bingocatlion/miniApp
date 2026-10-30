@@ -1,0 +1,22 @@
+apiVersion: 1
+
+providers:
+  - name: Backend Observability
+    orgId: 1
+    folder: UakWeb Backend
+    type: file
+    disableDeletion: false
+    allowUiUpdates: true
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/dashboards
+
+  - name: Backend Legacy Dashboards
+    orgId: 1
+    folder: UakWeb Backend Legacy
+    type: file
+    disableDeletion: false
+    allowUiUpdates: true
+    updateIntervalSeconds: 60
+    options:
+      path: /etc/grafana/legacy

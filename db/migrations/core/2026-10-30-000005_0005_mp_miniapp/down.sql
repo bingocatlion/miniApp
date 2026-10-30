@@ -1,0 +1,1 @@
+DROP SCHEMA mp_miniapp CASCADE;

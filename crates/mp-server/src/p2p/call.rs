@@ -1,0 +1,1438 @@
+use std::collections::HashMap;
+use std::env;
+use std::future::Future;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use async_trait::async_trait;
+use im_protocol::protocol::{
+    P2pCallDeviceTarget, P2pCallSignal, P2pCallSignalTypeValue, P2pDeliveryAck,
+    P2pMailboxItemStateValue, P2pPayloadTypeValue, P2pRouteValue,
+};
+use parking_lot::Mutex;
+use prost::Message;
+use tokio::sync::broadcast;
+
+use super::mailbox::{P2pMailboxError, P2pMailboxItem, P2pMailboxService, P2pMailboxStore};
+
+#[cfg(feature = "diesel-backend")]
+use crate::db::{DbConnection, DbPool};
+#[cfg(feature = "diesel-backend")]
+use diesel::connection::SimpleConnection;
+#[cfg(feature = "diesel-backend")]
+use diesel::r2d2::{ConnectionManager, PooledConnection};
+#[cfg(feature = "diesel-backend")]
+use diesel::sql_types::{BigInt, Text};
+#[cfg(feature = "diesel-backend")]
+use diesel::{sql_query, QueryableByName, RunQueryDsl};
+
+const DEFAULT_CALL_SIGNAL_TTL_SECONDS: i64 = 60;
+const DEFAULT_CALL_STATE_RETENTION_MS: i64 = 24 * 60 * 60 * 1_000;
+const DEFAULT_ICE_TTL_SECONDS: i64 = 600;
+const DEFAULT_STUN_URL: &str = "stun:stun.l.google.com:19302";
+const CALL_STATE_RINGING: &str = "ringing";
+const CALL_STATE_CONNECTING: &str = "connecting";
+const CALL_STATE_REJECTED: &str = "rejected";
+const CALL_STATE_ENDED: &str = "ended";
+
+type CallKey = (i64, String);
+#[cfg(feature = "diesel-backend")]
+type PooledConn = PooledConnection<ConnectionManager<DbConnection>>;
+#[cfg(feature = "diesel-backend")]
+type CallStatePayloadSqlType = diesel::sql_types::Bytea;
+
+/// Configurable ICE server response used by SDK WebRTC integrations.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct P2pCallIceServerConfig {
+    pub stun_urls: Vec<String>,
+    pub turn_urls: Vec<String>,
+    pub turn_username: String,
+    pub turn_credential: String,
+    pub ttl_seconds: i64,
+}
+
+impl Default for P2pCallIceServerConfig {
+    fn default() -> Self {
+        Self {
+            stun_urls: vec![DEFAULT_STUN_URL.to_string()],
+            turn_urls: Vec::new(),
+            turn_username: String::new(),
+            turn_credential: String::new(),
+            ttl_seconds: DEFAULT_ICE_TTL_SECONDS,
+        }
+    }
+}
+
+impl P2pCallIceServerConfig {
+    /// Build ICE config from process environment without hardcoding TURN secrets.
+    pub fn from_env() -> Self {
+        Self {
+            stun_urls: env_csv("P2P_CALL_STUN_URLS")
+                .unwrap_or_else(|| vec![DEFAULT_STUN_URL.to_string()]),
+            turn_urls: env_csv("P2P_CALL_TURN_URLS").unwrap_or_default(),
+            turn_username: env::var("P2P_CALL_TURN_USERNAME").unwrap_or_default(),
+            turn_credential: env::var("P2P_CALL_TURN_CREDENTIAL").unwrap_or_default(),
+            ttl_seconds: env::var("P2P_CALL_ICE_TTL_SECONDS")
+                .ok()
+                .and_then(|value| value.parse::<i64>().ok())
+                .filter(|value| *value > 0)
+                .unwrap_or(DEFAULT_ICE_TTL_SECONDS),
+        }
+    }
+
+    /// Return a copy with empty TURN credentials when no TURN URL is configured.
+    pub fn sanitized(&self) -> Self {
+        let mut config = self.clone();
+        if config.turn_urls.is_empty() {
+            config.turn_username.clear();
+            config.turn_credential.clear();
+        }
+        config
+    }
+}
+
+/// Backend P2P call signaling result.
+pub type P2pCallResult<T> = Result<T, P2pCallError>;
+
+/// Backend P2P call signaling error.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum P2pCallError {
+    #[error("invalid p2p call request: {0}")]
+    InvalidRequest(String),
+    #[error("p2p call not found: {0}")]
+    NotFound(String),
+    #[error("p2p call forbidden: {0}")]
+    Forbidden(String),
+    #[error("p2p call storage error: {0}")]
+    Storage(String),
+}
+
+/// Server-side call lifecycle record for authenticated control-plane APIs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct P2pCallStateRecord {
+    pub call_id: String,
+    pub app_id: i64,
+    pub caller_account_id: i64,
+    pub caller_device_id: i64,
+    pub targets: Vec<P2pCallDeviceTarget>,
+    pub state: String,
+    pub updated_at: i64,
+}
+
+/// Store boundary for Backend P2P call lifecycle state.
+#[async_trait]
+pub trait P2pCallStateStore: Clone + Send + Sync + 'static {
+    async fn upsert_call_state(&self, record: P2pCallStateRecord) -> P2pCallResult<()>;
+
+    async fn get_call_state(
+        &self,
+        app_id: i64,
+        call_id: &str,
+    ) -> P2pCallResult<Option<P2pCallStateRecord>>;
+
+    async fn transition_call_state(
+        &self,
+        app_id: i64,
+        call_id: &str,
+        expected_state: &str,
+        next_state: &str,
+        now_ms: i64,
+    ) -> P2pCallResult<P2pCallStateRecord>;
+
+    async fn clear_expired_call_states(
+        &self,
+        app_id: i64,
+        updated_before_ms: i64,
+    ) -> P2pCallResult<usize>;
+}
+
+/// In-memory call lifecycle store for tests and non-persistent deployments.
+#[derive(Clone, Default)]
+pub struct MemoryP2pCallStateStore {
+    calls: Arc<Mutex<HashMap<CallKey, P2pCallStateRecord>>>,
+}
+
+#[async_trait]
+impl P2pCallStateStore for MemoryP2pCallStateStore {
+    async fn upsert_call_state(&self, record: P2pCallStateRecord) -> P2pCallResult<()> {
+        validate_call_state_record(&record)?;
+        self.calls.lock().insert(call_key(&record), record);
+        Ok(())
+    }
+
+    async fn get_call_state(
+        &self,
+        app_id: i64,
+        call_id: &str,
+    ) -> P2pCallResult<Option<P2pCallStateRecord>> {
+        Ok(self
+            .calls
+            .lock()
+            .get(&(app_id, call_id.to_string()))
+            .cloned())
+    }
+
+    async fn transition_call_state(
+        &self,
+        app_id: i64,
+        call_id: &str,
+        expected_state: &str,
+        next_state: &str,
+        now_ms: i64,
+    ) -> P2pCallResult<P2pCallStateRecord> {
+        validate_call_state_transition(app_id, call_id, expected_state, next_state)?;
+        let mut calls = self.calls.lock();
+        let key = (app_id, call_id.to_string());
+        let Some(record) = calls.get_mut(&key) else {
+            return Err(P2pCallError::NotFound(call_id.to_string()));
+        };
+        if record.state != expected_state {
+            return Err(P2pCallError::InvalidRequest(format!(
+                "call state changed from expected {expected_state} to {}",
+                record.state
+            )));
+        }
+        record.state = next_state.to_string();
+        record.updated_at = now_ms;
+        validate_call_state_record(record)?;
+        Ok(record.clone())
+    }
+
+    async fn clear_expired_call_states(
+        &self,
+        app_id: i64,
+        updated_before_ms: i64,
+    ) -> P2pCallResult<usize> {
+        if app_id == 0 {
+            return Err(P2pCallError::InvalidRequest(
+                "app_id must be non-zero".to_string(),
+            ));
+        }
+        let mut calls = self.calls.lock();
+        let before = calls.len();
+        calls.retain(|(record_app_id, _), record| {
+            *record_app_id != app_id || record.updated_at >= updated_before_ms
+        });
+        Ok(before - calls.len())
+    }
+}
+
+/// TTL cleanup service for P2P call lifecycle state.
+#[derive(Clone)]
+pub struct P2pCallCleanupService<C>
+where
+    C: P2pCallStateStore,
+{
+    store: C,
+    stats: Arc<Mutex<P2pCallCleanupStats>>,
+}
+
+/// Result of one app-scoped P2P call lifecycle cleanup run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct P2pCallCleanupRunSummary {
+    pub app_id: i64,
+    pub updated_before_ms: i64,
+    pub started_at_ms: i64,
+    pub removed_count: usize,
+}
+
+/// In-process cleanup counters for scheduling and metrics adapters.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct P2pCallCleanupStats {
+    pub run_count: u64,
+    pub error_count: u64,
+    pub last_run_at_ms: Option<i64>,
+    pub last_removed_count: usize,
+    pub last_error: Option<String>,
+}
+
+/// Config for one P2P call lifecycle cleanup worker instance.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct P2pCallCleanupWorkerConfig {
+    pub app_ids: Vec<i64>,
+    pub retention_ms: i64,
+}
+
+impl P2pCallCleanupWorkerConfig {
+    /// Build cleanup worker config from environment variables.
+    ///
+    /// `P2P_CALL_CLEANUP_APP_IDS` accepts a comma-separated non-zero i64 list.
+    /// `P2P_CALL_CLEANUP_RETENTION_MS` accepts a positive millisecond window.
+    pub fn from_env_with_default_app_id(default_app_id: i64) -> Self {
+        Self::from_env_with_default_app_ids(vec![default_app_id])
+    }
+
+    /// Build cleanup worker config with multiple fallback app scopes.
+    pub fn from_env_with_default_app_ids(default_app_ids: Vec<i64>) -> Self {
+        let mut app_ids = Self::explicit_app_ids_from_env();
+        if app_ids.is_empty() {
+            app_ids = Self::dedupe_nonzero_app_ids(default_app_ids);
+        }
+
+        let retention_ms = env::var("P2P_CALL_CLEANUP_RETENTION_MS")
+            .ok()
+            .and_then(|value| value.parse::<i64>().ok())
+            .filter(|value| *value > 0)
+            .unwrap_or(DEFAULT_CALL_STATE_RETENTION_MS);
+
+        Self {
+            app_ids,
+            retention_ms,
+        }
+    }
+
+    /// Return non-zero app ids configured through `P2P_CALL_CLEANUP_APP_IDS`.
+    pub fn explicit_app_ids_from_env() -> Vec<i64> {
+        Self::dedupe_nonzero_app_ids(
+            env_csv("P2P_CALL_CLEANUP_APP_IDS")
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|value| value.parse::<i64>().ok()),
+        )
+    }
+
+    /// Dedupe non-zero app ids while preserving first-seen order.
+    pub fn dedupe_nonzero_app_ids<I>(app_ids: I) -> Vec<i64>
+    where
+        I: IntoIterator<Item = i64>,
+    {
+        dedupe_nonzero_app_ids(app_ids)
+    }
+
+    /// Return true when the cleanup scope was explicitly configured by env.
+    pub fn has_explicit_app_ids_env() -> bool {
+        env_csv("P2P_CALL_CLEANUP_APP_IDS")
+            .map(|values| {
+                values
+                    .into_iter()
+                    .filter_map(|value| value.parse::<i64>().ok())
+                    .any(|app_id| app_id != 0)
+            })
+            .unwrap_or(false)
+    }
+}
+
+/// Aggregated result of one cleanup worker tick.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct P2pCallCleanupWorkerReport {
+    pub started_at_ms: i64,
+    pub updated_before_ms: i64,
+    pub app_count: usize,
+    pub removed_count: usize,
+}
+
+/// App-scoped cleanup worker core without owning a timer or runtime task.
+#[derive(Clone)]
+pub struct P2pCallCleanupWorker<C>
+where
+    C: P2pCallStateStore,
+{
+    cleanup: P2pCallCleanupService<C>,
+    config: P2pCallCleanupWorkerConfig,
+}
+
+impl<C> P2pCallCleanupService<C>
+where
+    C: P2pCallStateStore,
+{
+    /// Create a cleanup service backed by a concrete call state store.
+    pub fn new(store: C) -> Self {
+        Self {
+            store,
+            stats: Arc::new(Mutex::new(P2pCallCleanupStats::default())),
+        }
+    }
+
+    /// Delete expired call states in one app scope and return the number removed.
+    pub async fn clear_expired_for_app(
+        &self,
+        app_id: i64,
+        updated_before_ms: i64,
+    ) -> P2pCallResult<usize> {
+        self.store
+            .clear_expired_call_states(app_id, updated_before_ms)
+            .await
+    }
+
+    /// Run one app-scoped cleanup cycle and record a summary for observability.
+    pub async fn run_once_for_app(
+        &self,
+        app_id: i64,
+        updated_before_ms: i64,
+        started_at_ms: i64,
+    ) -> P2pCallResult<P2pCallCleanupRunSummary> {
+        match self.clear_expired_for_app(app_id, updated_before_ms).await {
+            Ok(removed_count) => {
+                let summary = P2pCallCleanupRunSummary {
+                    app_id,
+                    updated_before_ms,
+                    started_at_ms,
+                    removed_count,
+                };
+                let mut stats = self.stats.lock();
+                stats.run_count += 1;
+                stats.last_run_at_ms = Some(started_at_ms);
+                stats.last_removed_count = removed_count;
+                stats.last_error = None;
+                Ok(summary)
+            }
+            Err(err) => {
+                let mut stats = self.stats.lock();
+                stats.error_count += 1;
+                stats.last_run_at_ms = Some(started_at_ms);
+                stats.last_removed_count = 0;
+                stats.last_error = Some(err.to_string());
+                Err(err)
+            }
+        }
+    }
+
+    /// Return a snapshot of cleanup counters.
+    pub fn stats(&self) -> P2pCallCleanupStats {
+        self.stats.lock().clone()
+    }
+}
+
+impl<C> P2pCallCleanupWorker<C>
+where
+    C: P2pCallStateStore,
+{
+    /// Create a cleanup worker core for a fixed set of app scopes.
+    pub fn new(cleanup: P2pCallCleanupService<C>, config: P2pCallCleanupWorkerConfig) -> Self {
+        Self { cleanup, config }
+    }
+
+    /// Run one cleanup tick across configured app scopes.
+    pub async fn run_once(&self, now_ms: i64) -> P2pCallResult<P2pCallCleanupWorkerReport> {
+        self.run_once_for_app_ids(now_ms, self.config.app_ids.clone())
+            .await
+    }
+
+    /// Run one cleanup tick across the provided app scopes.
+    pub async fn run_once_for_app_ids(
+        &self,
+        now_ms: i64,
+        app_ids: Vec<i64>,
+    ) -> P2pCallResult<P2pCallCleanupWorkerReport> {
+        if self.config.retention_ms <= 0 {
+            return Err(P2pCallError::InvalidRequest(
+                "retention_ms must be positive".to_string(),
+            ));
+        }
+        let app_ids = dedupe_nonzero_app_ids(app_ids);
+        let updated_before_ms = now_ms - self.config.retention_ms;
+        let mut removed_count = 0usize;
+        for app_id in &app_ids {
+            let summary = self
+                .cleanup
+                .run_once_for_app(*app_id, updated_before_ms, now_ms)
+                .await?;
+            removed_count += summary.removed_count;
+        }
+        Ok(P2pCallCleanupWorkerReport {
+            started_at_ms: now_ms,
+            updated_before_ms,
+            app_count: app_ids.len(),
+            removed_count,
+        })
+    }
+
+    /// Return current cleanup service counters.
+    pub fn stats(&self) -> P2pCallCleanupStats {
+        self.cleanup.stats()
+    }
+
+    /// Run cleanup ticks until a shutdown signal is received.
+    pub async fn run_until_shutdown<F>(
+        &self,
+        interval_duration: Duration,
+        shutdown_rx: broadcast::Receiver<()>,
+        mut observe_stats: F,
+    ) -> P2pCallResult<()>
+    where
+        F: FnMut(P2pCallCleanupStats) + Send,
+    {
+        self.run_until_shutdown_with_app_ids(
+            interval_duration,
+            shutdown_rx,
+            || self.config.app_ids.clone(),
+            move |stats| observe_stats(stats),
+        )
+        .await
+    }
+
+    /// Run cleanup ticks until shutdown, resolving app scopes for every tick.
+    pub async fn run_until_shutdown_with_app_ids<R, F>(
+        &self,
+        interval_duration: Duration,
+        shutdown_rx: broadcast::Receiver<()>,
+        mut resolve_app_ids: R,
+        observe_stats: F,
+    ) -> P2pCallResult<()>
+    where
+        R: FnMut() -> Vec<i64> + Send,
+        F: FnMut(P2pCallCleanupStats) + Send,
+    {
+        self.run_until_shutdown_with_app_ids_async(
+            interval_duration,
+            shutdown_rx,
+            move || std::future::ready(resolve_app_ids()),
+            observe_stats,
+        )
+        .await
+    }
+
+    /// Run cleanup ticks until shutdown, resolving app scopes asynchronously for every tick.
+    pub async fn run_until_shutdown_with_app_ids_async<R, Fut, F>(
+        &self,
+        interval_duration: Duration,
+        mut shutdown_rx: broadcast::Receiver<()>,
+        mut resolve_app_ids: R,
+        mut observe_stats: F,
+    ) -> P2pCallResult<()>
+    where
+        R: FnMut() -> Fut + Send,
+        Fut: Future<Output = Vec<i64>> + Send,
+        F: FnMut(P2pCallCleanupStats) + Send,
+    {
+        if interval_duration.is_zero() {
+            return Err(P2pCallError::InvalidRequest(
+                "interval_duration must be positive".to_string(),
+            ));
+        }
+        if self.config.retention_ms <= 0 {
+            return Err(P2pCallError::InvalidRequest(
+                "retention_ms must be positive".to_string(),
+            ));
+        }
+
+        loop {
+            let app_ids = dedupe_nonzero_app_ids(resolve_app_ids().await);
+            if !app_ids.is_empty() {
+                let _ = self
+                    .run_once_for_app_ids(current_unix_timestamp_millis(), app_ids)
+                    .await;
+            }
+            observe_stats(self.stats());
+            tokio::select! {
+                _ = shutdown_rx.recv() => return Ok(()),
+                _ = tokio::time::sleep(interval_duration) => {}
+            }
+        }
+    }
+}
+
+/// P2P call service that keeps WebRTC media-engine choice outside Backend.
+#[derive(Clone)]
+pub struct P2pCallService<S, C = MemoryP2pCallStateStore>
+where
+    S: P2pMailboxStore,
+    C: P2pCallStateStore,
+{
+    mailbox: Arc<P2pMailboxService<S>>,
+    ice_config: P2pCallIceServerConfig,
+    signal_ttl_seconds: i64,
+    call_state_store: C,
+}
+
+impl<S> P2pCallService<S, MemoryP2pCallStateStore>
+where
+    S: P2pMailboxStore,
+{
+    /// Create a call service backed by the encrypted P2P mailbox.
+    pub fn new(mailbox: Arc<P2pMailboxService<S>>, ice_config: P2pCallIceServerConfig) -> Self {
+        Self::with_state_store(mailbox, ice_config, MemoryP2pCallStateStore::default())
+    }
+}
+
+impl<S, C> P2pCallService<S, C>
+where
+    S: P2pMailboxStore,
+    C: P2pCallStateStore,
+{
+    /// Create a call service with an explicit lifecycle state store.
+    pub fn with_state_store(
+        mailbox: Arc<P2pMailboxService<S>>,
+        ice_config: P2pCallIceServerConfig,
+        call_state_store: C,
+    ) -> Self {
+        Self {
+            mailbox,
+            ice_config,
+            signal_ttl_seconds: DEFAULT_CALL_SIGNAL_TTL_SECONDS,
+            call_state_store,
+        }
+    }
+
+    /// Return ICE server config for the requested app/account scope.
+    pub async fn get_ice_servers(
+        &self,
+        app_id: i64,
+        account_id: i64,
+        now_ms: i64,
+    ) -> P2pCallResult<IssuedP2pCallIceServers> {
+        if app_id == 0 {
+            return Err(P2pCallError::InvalidRequest(
+                "app_id must be non-zero".to_string(),
+            ));
+        }
+        if account_id <= 0 {
+            return Err(P2pCallError::InvalidRequest(
+                "account_id must be positive".to_string(),
+            ));
+        }
+        let config = self.ice_config.sanitized();
+        Ok(IssuedP2pCallIceServers {
+            stun_urls: config.stun_urls,
+            turn_urls: config.turn_urls,
+            turn_username: config.turn_username,
+            turn_credential: config.turn_credential,
+            expires_at: now_ms + config.ttl_seconds * 1_000,
+        })
+    }
+
+    /// Store one encrypted call signal in the target device mailbox.
+    pub async fn send_signal(
+        &self,
+        mut signal: P2pCallSignal,
+        app_id: i64,
+        now_ms: i64,
+    ) -> P2pCallResult<P2pDeliveryAck> {
+        signal.app_id = app_id;
+        validate_call_signal(&signal)?;
+        let trace_id = call_signal_trace_id(&signal);
+        let item = P2pMailboxItem {
+            app_id: signal.app_id,
+            item_id: call_signal_item_id(&signal),
+            sender_account_id: signal.sender_account_id,
+            sender_device_id: signal.sender_device_id,
+            target_account_id: signal.target_account_id,
+            target_device_id: signal.target_device_id,
+            payload_type: P2pPayloadTypeValue::P2pPayloadCallSignal as i32,
+            encrypted_payload: signal.encrypted_signal.clone(),
+            encrypted_file_refs: Vec::new(),
+            size_bytes: signal.encrypted_signal.len() as u64,
+            route: P2pRouteValue::P2pRouteMailbox as i32,
+            delivery_state: P2pMailboxItemStateValue::P2pMailboxItemPending as i32,
+            trace_id: trace_id.clone(),
+            created_at: if signal.created_at > 0 {
+                signal.created_at
+            } else {
+                now_ms
+            },
+            expires_at: now_ms + self.signal_ttl_seconds * 1_000,
+        };
+        self.mailbox
+            .put_batch(vec![item])
+            .await
+            .map_err(map_mailbox_error)?;
+        Ok(P2pDeliveryAck {
+            trace_id,
+            app_id: signal.app_id,
+            sender_account_id: signal.sender_account_id,
+            sender_device_id: signal.sender_device_id,
+            target_account_id: signal.target_account_id,
+            target_device_id: signal.target_device_id,
+            route: P2pRouteValue::P2pRouteMailbox as i32,
+            success: true,
+            error_code: String::new(),
+            acked_at: now_ms,
+        })
+    }
+
+    /// Create a call lifecycle record and deliver the encrypted offer to targets.
+    pub async fn request_call(
+        &self,
+        call_id: String,
+        app_id: i64,
+        caller_account_id: i64,
+        caller_device_id: i64,
+        targets: Vec<P2pCallDeviceTarget>,
+        encrypted_offer: Vec<u8>,
+        now_ms: i64,
+    ) -> P2pCallResult<(P2pCallStateRecord, Vec<P2pDeliveryAck>)> {
+        validate_call_identity(&call_id, app_id, caller_account_id, caller_device_id)?;
+        if targets.is_empty() {
+            return Err(P2pCallError::InvalidRequest(
+                "call targets must not be empty".to_string(),
+            ));
+        }
+        if encrypted_offer.is_empty() {
+            return Err(P2pCallError::InvalidRequest(
+                "encrypted_offer must not be empty".to_string(),
+            ));
+        }
+
+        let targets = normalize_targets(&call_id, app_id, targets)?;
+        let mut delivery_acks = Vec::with_capacity(targets.len());
+        for target in &targets {
+            let (target_account_id, target_device_id) = target_identity(target)?;
+            let signal = P2pCallSignal {
+                call_id: call_id.clone(),
+                app_id,
+                sender_account_id: caller_account_id,
+                sender_device_id: caller_device_id,
+                target_account_id,
+                target_device_id,
+                signal_type: P2pCallSignalTypeValue::P2pCallSignalOffer as i32,
+                encrypted_signal: encrypted_offer.clone(),
+                created_at: now_ms,
+            };
+            delivery_acks.push(self.send_signal(signal, app_id, now_ms).await?);
+        }
+
+        let record = P2pCallStateRecord {
+            call_id,
+            app_id,
+            caller_account_id,
+            caller_device_id,
+            targets,
+            state: CALL_STATE_RINGING.to_string(),
+            updated_at: now_ms,
+        };
+        self.call_state_store
+            .upsert_call_state(record.clone())
+            .await?;
+        Ok((record, delivery_acks))
+    }
+
+    /// Accept a ringing call and deliver the encrypted answer to the caller.
+    pub async fn accept_call(
+        &self,
+        call_id: &str,
+        answer_signal: P2pCallSignal,
+        app_id: i64,
+        now_ms: i64,
+    ) -> P2pCallResult<()> {
+        if call_id != answer_signal.call_id {
+            return Err(P2pCallError::InvalidRequest(
+                "answer_signal.call_id must match request call_id".to_string(),
+            ));
+        }
+        if answer_signal.signal_type != P2pCallSignalTypeValue::P2pCallSignalAnswer as i32 {
+            return Err(P2pCallError::InvalidRequest(
+                "answer_signal must use answer signal type".to_string(),
+            ));
+        }
+        let record = self
+            .require_participant(
+                app_id,
+                call_id,
+                answer_signal.sender_account_id,
+                Some(answer_signal.sender_device_id),
+            )
+            .await?;
+        if record.state != CALL_STATE_RINGING {
+            return Err(P2pCallError::InvalidRequest(format!(
+                "call cannot be accepted from {} state",
+                record.state
+            )));
+        }
+        self.send_signal(answer_signal, app_id, now_ms).await?;
+        self.transition_state(
+            app_id,
+            call_id,
+            &record.state,
+            CALL_STATE_CONNECTING,
+            now_ms,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// Reject a ringing/connecting call by an authenticated participant.
+    pub async fn reject_call(
+        &self,
+        call_id: &str,
+        app_id: i64,
+        account_id: i64,
+        device_id: i64,
+        now_ms: i64,
+    ) -> P2pCallResult<()> {
+        let record = self
+            .require_participant(app_id, call_id, account_id, Some(device_id))
+            .await?;
+        if record.state == CALL_STATE_ENDED || record.state == CALL_STATE_REJECTED {
+            return Err(P2pCallError::InvalidRequest(format!(
+                "call cannot be rejected from {} state",
+                record.state
+            )));
+        }
+        self.transition_state(app_id, call_id, &record.state, CALL_STATE_REJECTED, now_ms)
+            .await
+            .map(|_| ())
+    }
+
+    /// Mark a participant-visible call as ended.
+    pub async fn hangup_call(
+        &self,
+        call_id: &str,
+        app_id: i64,
+        account_id: i64,
+        device_id: i64,
+        now_ms: i64,
+    ) -> P2pCallResult<()> {
+        let record = self
+            .require_participant(app_id, call_id, account_id, Some(device_id))
+            .await?;
+        if record.state == CALL_STATE_ENDED || record.state == CALL_STATE_REJECTED {
+            return Err(P2pCallError::InvalidRequest(format!(
+                "call cannot be hung up from {} state",
+                record.state
+            )));
+        }
+        self.transition_state(app_id, call_id, &record.state, CALL_STATE_ENDED, now_ms)
+            .await
+            .map(|_| ())
+    }
+
+    /// Return call lifecycle state for an authenticated participant account.
+    pub async fn get_state(
+        &self,
+        call_id: &str,
+        app_id: i64,
+        account_id: i64,
+    ) -> P2pCallResult<P2pCallStateRecord> {
+        self.require_participant(app_id, call_id, account_id, None)
+            .await
+    }
+
+    /// Clear stale lifecycle records for one app scope.
+    pub async fn clear_expired_call_states(
+        &self,
+        app_id: i64,
+        updated_before_ms: i64,
+    ) -> P2pCallResult<usize> {
+        self.call_state_store
+            .clear_expired_call_states(app_id, updated_before_ms)
+            .await
+    }
+
+    async fn require_participant(
+        &self,
+        app_id: i64,
+        call_id: &str,
+        account_id: i64,
+        device_id: Option<i64>,
+    ) -> P2pCallResult<P2pCallStateRecord> {
+        if account_id <= 0 {
+            return Err(P2pCallError::InvalidRequest(
+                "account_id must be positive".to_string(),
+            ));
+        }
+        let record = self
+            .call_state_store
+            .get_call_state(app_id, call_id)
+            .await?
+            .ok_or_else(|| P2pCallError::NotFound(call_id.to_string()))?;
+        if participant_matches(&record, account_id, device_id)? {
+            Ok(record)
+        } else {
+            Err(P2pCallError::Forbidden(
+                "account/device is not a call participant".to_string(),
+            ))
+        }
+    }
+
+    async fn transition_state(
+        &self,
+        app_id: i64,
+        call_id: &str,
+        expected_state: &str,
+        next_state: &str,
+        now_ms: i64,
+    ) -> P2pCallResult<P2pCallStateRecord> {
+        self.call_state_store
+            .transition_call_state(app_id, call_id, expected_state, next_state, now_ms)
+            .await
+    }
+}
+
+/// ICE server config with an absolute server-side expiration timestamp.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IssuedP2pCallIceServers {
+    pub stun_urls: Vec<String>,
+    pub turn_urls: Vec<String>,
+    pub turn_username: String,
+    pub turn_credential: String,
+    pub expires_at: i64,
+}
+
+#[cfg(feature = "diesel-backend")]
+/// Canonical SQL DDL for the `p2p_call_states` table.
+pub const P2P_CALL_STATES_SCHEMA_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS p2p_call_states (
+    app_id BIGINT NOT NULL,
+    call_id VARCHAR(128) NOT NULL,
+    caller_account_id BIGINT NOT NULL,
+    caller_device_id BIGINT NOT NULL,
+    targets_proto BLOB NOT NULL,
+    state VARCHAR(32) NOT NULL,
+    updated_at BIGINT NOT NULL,
+    PRIMARY KEY (app_id, call_id)
+);
+CREATE INDEX IF NOT EXISTS idx_p2p_call_states_caller
+    ON p2p_call_states(app_id, caller_account_id, updated_at);
+"#;
+
+#[cfg(feature = "diesel-backend")]
+#[derive(Debug, QueryableByName)]
+struct CallStateRow {
+    #[diesel(sql_type = BigInt)]
+    app_id: i64,
+    #[diesel(sql_type = Text)]
+    call_id: String,
+    #[diesel(sql_type = BigInt)]
+    caller_account_id: i64,
+    #[diesel(sql_type = BigInt)]
+    caller_device_id: i64,
+    #[diesel(sql_type = CallStatePayloadSqlType)]
+    targets_proto: Vec<u8>,
+    #[diesel(sql_type = Text)]
+    state: String,
+    #[diesel(sql_type = BigInt)]
+    updated_at: i64,
+}
+
+#[cfg(feature = "diesel-backend")]
+impl CallStateRow {
+    fn into_record(self) -> P2pCallResult<P2pCallStateRecord> {
+        let targets = decode_call_targets(&self.targets_proto)?;
+        Ok(P2pCallStateRecord {
+            call_id: self.call_id,
+            app_id: self.app_id,
+            caller_account_id: self.caller_account_id,
+            caller_device_id: self.caller_device_id,
+            targets,
+            state: self.state,
+            updated_at: self.updated_at,
+        })
+    }
+}
+
+#[cfg(feature = "diesel-backend")]
+/// SQL-backed P2P call lifecycle state store.
+#[derive(Clone)]
+pub struct DieselP2pCallStateStore {
+    pool: DbPool,
+}
+
+#[cfg(feature = "diesel-backend")]
+impl DieselP2pCallStateStore {
+    /// Create a Diesel call state store and ensure its table exists.
+    pub fn new(pool: DbPool) -> P2pCallResult<Self> {
+        let store = Self { pool };
+        store.ensure_schema()?;
+        Ok(store)
+    }
+
+    fn ensure_schema(&self) -> P2pCallResult<()> {
+        let mut conn = self.connection()?;
+        {
+            for ddl in [
+                create_call_state_table_sql(),
+                create_call_state_caller_index_sql(),
+            ] {
+                conn.batch_execute(ddl).map_err(|err| {
+                    P2pCallError::Storage(format!("ensure p2p call state schema: {err}"))
+                })?;
+            }
+            Ok(())
+        }
+    }
+
+    fn connection(&self) -> P2pCallResult<PooledConn> {
+        let mut conn = self
+            .pool
+            .get()
+            .map_err(|err| P2pCallError::Storage(format!("call state pool: {err}")))?;
+        let _ = &mut conn;
+        Ok(conn)
+    }
+
+    async fn run_blocking<T, F>(&self, op: &'static str, f: F) -> P2pCallResult<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(Self) -> P2pCallResult<T> + Send + 'static,
+    {
+        let store = self.clone();
+        tokio::task::spawn_blocking(move || f(store))
+            .await
+            .map_err(|err| P2pCallError::Storage(format!("{op} join failed: {err}")))?
+    }
+}
+
+#[cfg(feature = "diesel-backend")]
+#[async_trait]
+impl P2pCallStateStore for DieselP2pCallStateStore {
+    async fn upsert_call_state(&self, record: P2pCallStateRecord) -> P2pCallResult<()> {
+        validate_call_state_record(&record)?;
+        self.run_blocking("upsert p2p call state", move |store| {
+            let targets_proto = encode_call_targets(&record.targets);
+            let mut conn = store.connection()?;
+            execute_call_state_upsert(&mut conn, &record, &targets_proto)
+                .map(|_| ())
+                .map_err(|err| P2pCallError::Storage(format!("upsert p2p call state: {err}")))
+        })
+        .await
+    }
+
+    async fn get_call_state(
+        &self,
+        app_id: i64,
+        call_id: &str,
+    ) -> P2pCallResult<Option<P2pCallStateRecord>> {
+        let call_id = call_id.to_string();
+        self.run_blocking("get p2p call state", move |store| {
+            let mut conn = store.connection()?;
+            let rows = sql_query(select_call_state_sql())
+                .bind::<BigInt, _>(app_id)
+                .bind::<Text, _>(&call_id)
+                .load::<CallStateRow>(&mut conn)
+                .map_err(|err| P2pCallError::Storage(format!("get p2p call state: {err}")))?;
+            let Some(row) = rows.into_iter().next() else {
+                return Ok(None);
+            };
+            row.into_record().map(Some)
+        })
+        .await
+    }
+
+    async fn transition_call_state(
+        &self,
+        app_id: i64,
+        call_id: &str,
+        expected_state: &str,
+        next_state: &str,
+        now_ms: i64,
+    ) -> P2pCallResult<P2pCallStateRecord> {
+        validate_call_state_transition(app_id, call_id, expected_state, next_state)?;
+        let call_id = call_id.to_string();
+        let expected_state = expected_state.to_string();
+        let next_state = next_state.to_string();
+        self.run_blocking("transition p2p call state", move |store| {
+            let mut conn = store.connection()?;
+            let updated = execute_call_state_transition(
+                &mut conn,
+                app_id,
+                &call_id,
+                &expected_state,
+                &next_state,
+                now_ms,
+            )
+            .map_err(|err| P2pCallError::Storage(format!("transition p2p call state: {err}")))?;
+            let row = load_call_state_row(&mut conn, app_id, &call_id)?;
+            let Some(row) = row else {
+                return Err(P2pCallError::NotFound(call_id));
+            };
+            let record = row.into_record()?;
+            if updated == 0 {
+                return Err(P2pCallError::InvalidRequest(format!(
+                    "call state changed from expected {expected_state} to {}",
+                    record.state
+                )));
+            }
+            Ok(record)
+        })
+        .await
+    }
+
+    async fn clear_expired_call_states(
+        &self,
+        app_id: i64,
+        updated_before_ms: i64,
+    ) -> P2pCallResult<usize> {
+        if app_id == 0 {
+            return Err(P2pCallError::InvalidRequest(
+                "app_id must be non-zero".to_string(),
+            ));
+        }
+        self.run_blocking("clear expired p2p call states", move |store| {
+            let mut conn = store.connection()?;
+            sql_query(delete_expired_call_states_sql())
+                .bind::<BigInt, _>(app_id)
+                .bind::<BigInt, _>(updated_before_ms)
+                .execute(&mut conn)
+                .map_err(|err| {
+                    P2pCallError::Storage(format!("clear expired p2p call states: {err}"))
+                })
+        })
+        .await
+    }
+}
+
+#[cfg(feature = "diesel-backend")]
+fn load_call_state_row(
+    conn: &mut DbConnection,
+    app_id: i64,
+    call_id: &str,
+) -> P2pCallResult<Option<CallStateRow>> {
+    let rows = sql_query(select_call_state_sql())
+        .bind::<BigInt, _>(app_id)
+        .bind::<Text, _>(call_id)
+        .load::<CallStateRow>(conn)
+        .map_err(|err| P2pCallError::Storage(format!("get p2p call state: {err}")))?;
+    Ok(rows.into_iter().next())
+}
+
+#[cfg(feature = "diesel-backend")]
+fn create_call_state_table_sql() -> &'static str {
+    #[cfg(feature = "diesel-backend")]
+    {
+        return "CREATE TABLE IF NOT EXISTS p2p_call_states (\
+            app_id BIGINT NOT NULL,\
+            call_id VARCHAR(128) NOT NULL,\
+            caller_account_id BIGINT NOT NULL,\
+            caller_device_id BIGINT NOT NULL,\
+            targets_proto BYTEA NOT NULL,\
+            state VARCHAR(32) NOT NULL,\
+            updated_at BIGINT NOT NULL,\
+            PRIMARY KEY (app_id, call_id)\
+        )";
+    }
+}
+
+#[cfg(feature = "diesel-backend")]
+fn create_call_state_caller_index_sql() -> &'static str {
+    {
+        return "CREATE INDEX IF NOT EXISTS idx_p2p_call_states_caller \
+            ON p2p_call_states(app_id, caller_account_id, updated_at)";
+    }
+}
+
+#[cfg(feature = "diesel-backend")]
+fn execute_call_state_upsert(
+    conn: &mut DbConnection,
+    record: &P2pCallStateRecord,
+    targets_proto: &[u8],
+) -> Result<usize, diesel::result::Error> {
+    #[cfg(feature = "diesel-backend")]
+    {
+        return sql_query(
+            "INSERT INTO p2p_call_states (\
+                app_id, call_id, caller_account_id, caller_device_id,\
+                targets_proto, state, updated_at\
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7)\
+            ON CONFLICT (app_id, call_id) DO UPDATE SET \
+                caller_account_id = EXCLUDED.caller_account_id,\
+                caller_device_id = EXCLUDED.caller_device_id,\
+                targets_proto = EXCLUDED.targets_proto,\
+                state = EXCLUDED.state,\
+                updated_at = EXCLUDED.updated_at",
+        )
+        .bind::<BigInt, _>(record.app_id)
+        .bind::<Text, _>(&record.call_id)
+        .bind::<BigInt, _>(record.caller_account_id)
+        .bind::<BigInt, _>(record.caller_device_id)
+        .bind::<CallStatePayloadSqlType, _>(targets_proto)
+        .bind::<Text, _>(&record.state)
+        .bind::<BigInt, _>(record.updated_at)
+        .execute(conn);
+    }
+}
+
+#[cfg(feature = "diesel-backend")]
+fn execute_call_state_transition(
+    conn: &mut DbConnection,
+    app_id: i64,
+    call_id: &str,
+    expected_state: &str,
+    next_state: &str,
+    now_ms: i64,
+) -> Result<usize, diesel::result::Error> {
+    #[cfg(feature = "diesel-backend")]
+    {
+        return sql_query(
+            "UPDATE p2p_call_states SET state = $1, updated_at = $2 \
+            WHERE app_id = $3 AND call_id = $4 AND state = $5",
+        )
+        .bind::<Text, _>(next_state)
+        .bind::<BigInt, _>(now_ms)
+        .bind::<BigInt, _>(app_id)
+        .bind::<Text, _>(call_id)
+        .bind::<Text, _>(expected_state)
+        .execute(conn);
+    }
+}
+
+#[cfg(feature = "diesel-backend")]
+fn select_call_state_sql() -> &'static str {
+    #[cfg(feature = "diesel-backend")]
+    {
+        return "SELECT app_id, call_id, caller_account_id, caller_device_id,\
+            targets_proto, state, updated_at FROM p2p_call_states \
+            WHERE app_id = $1 AND call_id = $2";
+    }
+}
+
+#[cfg(feature = "diesel-backend")]
+fn delete_expired_call_states_sql() -> &'static str {
+    #[cfg(feature = "diesel-backend")]
+    {
+        return "DELETE FROM p2p_call_states WHERE app_id = $1 AND updated_at < $2";
+    }
+}
+
+fn encode_call_targets(targets: &[P2pCallDeviceTarget]) -> Vec<u8> {
+    let mut encoded = Vec::new();
+    for target in targets {
+        let target_bytes = target.encode_to_vec();
+        encoded.extend_from_slice(&(target_bytes.len() as u32).to_le_bytes());
+        encoded.extend_from_slice(&target_bytes);
+    }
+    encoded
+}
+
+fn decode_call_targets(bytes: &[u8]) -> P2pCallResult<Vec<P2pCallDeviceTarget>> {
+    let mut offset = 0;
+    let mut targets = Vec::new();
+    while offset < bytes.len() {
+        let Some(length_bytes) = bytes.get(offset..offset + 4) else {
+            return Err(P2pCallError::Storage(
+                "decode call targets: truncated length".to_string(),
+            ));
+        };
+        let length = u32::from_le_bytes(
+            length_bytes
+                .try_into()
+                .map_err(|_| P2pCallError::Storage("decode call targets length".to_string()))?,
+        ) as usize;
+        offset += 4;
+        let Some(target_bytes) = bytes.get(offset..offset + length) else {
+            return Err(P2pCallError::Storage(
+                "decode call targets: truncated target".to_string(),
+            ));
+        };
+        let target = P2pCallDeviceTarget::decode(target_bytes)
+            .map_err(|err| P2pCallError::Storage(format!("decode call target: {err}")))?;
+        targets.push(target);
+        offset += length;
+    }
+    Ok(targets)
+}
+
+fn env_csv(name: &str) -> Option<Vec<String>> {
+    let values = env::var(name).ok()?;
+    let parsed = values
+        .split(',')
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
+        .collect::<Vec<_>>();
+    if parsed.is_empty() {
+        None
+    } else {
+        Some(parsed)
+    }
+}
+
+fn dedupe_nonzero_app_ids<I>(app_ids: I) -> Vec<i64>
+where
+    I: IntoIterator<Item = i64>,
+{
+    app_ids.into_iter().fold(Vec::new(), |mut ids, app_id| {
+        if app_id != 0 && !ids.contains(&app_id) {
+            ids.push(app_id);
+        }
+        ids
+    })
+}
+
+fn current_unix_timestamp_millis() -> i64 {
+    match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(duration) => duration.as_millis().min(i64::MAX as u128) as i64,
+        Err(_) => 0,
+    }
+}
+
+fn validate_call_signal(signal: &P2pCallSignal) -> P2pCallResult<()> {
+    if signal.app_id == 0 {
+        return Err(P2pCallError::InvalidRequest(
+            "app_id must be non-zero".to_string(),
+        ));
+    }
+    if signal.call_id.trim().is_empty() {
+        return Err(P2pCallError::InvalidRequest(
+            "call_id must not be empty".to_string(),
+        ));
+    }
+    if signal.sender_account_id <= 0
+        || signal.sender_device_id <= 0
+        || signal.target_account_id <= 0
+        || signal.target_device_id <= 0
+    {
+        return Err(P2pCallError::InvalidRequest(
+            "sender and target account/device ids must be positive".to_string(),
+        ));
+    }
+    if signal.encrypted_signal.is_empty() {
+        return Err(P2pCallError::InvalidRequest(
+            "encrypted_signal must not be empty".to_string(),
+        ));
+    }
+    if signal.signal_type == P2pCallSignalTypeValue::P2pCallSignalUnknown as i32 {
+        return Err(P2pCallError::InvalidRequest(
+            "signal_type must be known".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_call_state_record(record: &P2pCallStateRecord) -> P2pCallResult<()> {
+    validate_call_identity(
+        &record.call_id,
+        record.app_id,
+        record.caller_account_id,
+        record.caller_device_id,
+    )?;
+    if record.targets.is_empty() {
+        return Err(P2pCallError::InvalidRequest(
+            "call targets must not be empty".to_string(),
+        ));
+    }
+    if record.state.trim().is_empty() {
+        return Err(P2pCallError::InvalidRequest(
+            "call state must not be empty".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_call_state_transition(
+    app_id: i64,
+    call_id: &str,
+    expected_state: &str,
+    next_state: &str,
+) -> P2pCallResult<()> {
+    if app_id == 0 {
+        return Err(P2pCallError::InvalidRequest(
+            "app_id must be non-zero".to_string(),
+        ));
+    }
+    if call_id.trim().is_empty() {
+        return Err(P2pCallError::InvalidRequest(
+            "call_id must not be empty".to_string(),
+        ));
+    }
+    if expected_state.trim().is_empty() || next_state.trim().is_empty() {
+        return Err(P2pCallError::InvalidRequest(
+            "call state transition states must not be empty".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_call_identity(
+    call_id: &str,
+    app_id: i64,
+    account_id: i64,
+    device_id: i64,
+) -> P2pCallResult<()> {
+    if app_id == 0 {
+        return Err(P2pCallError::InvalidRequest(
+            "app_id must be non-zero".to_string(),
+        ));
+    }
+    if call_id.trim().is_empty() {
+        return Err(P2pCallError::InvalidRequest(
+            "call_id must not be empty".to_string(),
+        ));
+    }
+    if account_id <= 0 || device_id <= 0 {
+        return Err(P2pCallError::InvalidRequest(
+            "account_id and device_id must be positive".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+fn normalize_targets(
+    call_id: &str,
+    app_id: i64,
+    targets: Vec<P2pCallDeviceTarget>,
+) -> P2pCallResult<Vec<P2pCallDeviceTarget>> {
+    targets
+        .into_iter()
+        .map(|mut target| {
+            if !target.call_id.is_empty() && target.call_id != call_id {
+                return Err(P2pCallError::InvalidRequest(
+                    "target call_id must match request call_id".to_string(),
+                ));
+            }
+            target.call_id = call_id.to_string();
+            if target.route == P2pRouteValue::P2pRouteUnknown as i32 {
+                target.route = P2pRouteValue::P2pRouteMailbox as i32;
+            }
+            let Some(peer) = target.peer.as_mut() else {
+                return Err(P2pCallError::InvalidRequest(
+                    "target peer is required".to_string(),
+                ));
+            };
+            if peer.app_id != app_id {
+                return Err(P2pCallError::InvalidRequest(
+                    "target peer app_id must match call app_id".to_string(),
+                ));
+            }
+            if peer.account_id <= 0 || peer.device_id <= 0 {
+                return Err(P2pCallError::InvalidRequest(
+                    "target peer account/device ids must be positive".to_string(),
+                ));
+            }
+            Ok(target)
+        })
+        .collect()
+}
+
+fn target_identity(target: &P2pCallDeviceTarget) -> P2pCallResult<(i64, i64)> {
+    let peer = target
+        .peer
+        .as_ref()
+        .ok_or_else(|| P2pCallError::InvalidRequest("target peer is required".to_string()))?;
+    Ok((peer.account_id, peer.device_id))
+}
+
+fn participant_matches(
+    record: &P2pCallStateRecord,
+    account_id: i64,
+    device_id: Option<i64>,
+) -> P2pCallResult<bool> {
+    if record.caller_account_id == account_id {
+        return Ok(device_id.map_or(true, |value| value == record.caller_device_id));
+    }
+    for target in &record.targets {
+        let (target_account_id, target_device_id) = target_identity(target)?;
+        if target_account_id == account_id {
+            return Ok(device_id.map_or(true, |value| value == target_device_id));
+        }
+    }
+    Ok(false)
+}
+
+fn call_key(record: &P2pCallStateRecord) -> CallKey {
+    (record.app_id, record.call_id.clone())
+}
+
+fn call_signal_item_id(signal: &P2pCallSignal) -> String {
+    format!(
+        "call:{}:{}:{}:{}:{}:{}",
+        signal.call_id,
+        signal.sender_account_id,
+        signal.sender_device_id,
+        signal.target_account_id,
+        signal.target_device_id,
+        signal.signal_type
+    )
+}
+
+fn call_signal_trace_id(signal: &P2pCallSignal) -> String {
+    format!("call:{}:{}", signal.call_id, signal.signal_type)
+}
+
+fn map_mailbox_error(error: P2pMailboxError) -> P2pCallError {
+    match error {
+        P2pMailboxError::InvalidItem(message) | P2pMailboxError::QuotaExceeded(message) => {
+            P2pCallError::InvalidRequest(message)
+        }
+        P2pMailboxError::Storage(message) => P2pCallError::Storage(message),
+    }
+}

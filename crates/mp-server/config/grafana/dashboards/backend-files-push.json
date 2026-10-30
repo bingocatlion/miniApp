@@ -1,0 +1,193 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "description": "Backend file upload/download and push delivery observability.",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [
+    {
+      "asDropdown": false,
+      "icon": "external link",
+      "includeVars": true,
+      "keepTime": true,
+      "tags": [],
+      "targetBlank": true,
+      "title": "File failure traces",
+      "tooltip": "Open Tempo Explore for file.download error traces",
+      "type": "link",
+      "url": "/explore?schemaVersion=1&panes=%7B%22fileFailure%22:%7B%22datasource%22:%22tempo%22,%22queries%22:%5B%7B%22refId%22:%22TraceQL%22,%22query%22:%22%7B%20resource.service.namespace%3D%5C%22uakweb%5C%22%20%26%26%20name%3D%5C%22file.download%5C%22%20%7D%22%7D%5D,%22range%22:%7B%22from%22:%22now-24h%22,%22to%22:%22now%22%7D%7D%7D"
+    },
+    {
+      "asDropdown": false,
+      "icon": "external link",
+      "includeVars": true,
+      "keepTime": true,
+      "tags": [],
+      "targetBlank": true,
+      "title": "Push terminal failure traces",
+      "tooltip": "Open Tempo Explore for external push terminal failure traces",
+      "type": "link",
+      "url": "/explore?schemaVersion=1&panes=%7B%22pushTerminal%22:%7B%22datasource%22:%22tempo%22,%22queries%22:%5B%7B%22refId%22:%22TraceQL%22,%22query%22:%22%7B%20resource.service.namespace%3D%5C%22uakweb%5C%22%20%26%26%20name%3D%5C%22push.terminal_failure%5C%22%20%26%26%20span.delivery.stage%3D%5C%22push_terminal_failure%5C%22%20%7D%22%7D%5D,%22range%22:%7B%22from%22:%22now-24h%22,%22to%22:%22now%22%7D%7D%7D"
+    }
+  ],
+  "panels": [
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "fieldConfig": {
+        "defaults": {
+          "links": [
+            {
+              "title": "Open file.download traces",
+              "url": "/explore?schemaVersion=1&panes=%7B%22fileDownload%22:%7B%22datasource%22:%22tempo%22,%22queries%22:%5B%7B%22refId%22:%22TraceQL%22,%22query%22:%22%7B%20resource.service.namespace%3D%5C%22uakweb%5C%22%20%26%26%20name%3D%5C%22file.download%5C%22%20%7D%22%7D%5D,%22range%22:%7B%22from%22:%22now-24h%22,%22to%22:%22now%22%7D%7D%7D"
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum by (operation, status) (rate(backend_file_operations_total[5m]))",
+          "legendFormat": "{{operation}} {{status}}"
+        }
+      ],
+      "title": "File Operations",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "id": 2,
+      "targets": [
+        {
+          "expr": "sum by (direction) (rate(backend_file_bytes_total[5m]))",
+          "legendFormat": "{{direction}}"
+        }
+      ],
+      "title": "File Bytes",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 8
+      },
+      "id": 3,
+      "targets": [
+        {
+          "expr": "backend_file_multipart_inflight",
+          "legendFormat": "inflight"
+        },
+        {
+          "expr": "rate(backend_file_multipart_parts_total[5m])",
+          "legendFormat": "parts/s"
+        }
+      ],
+      "title": "Multipart Uploads",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 8
+      },
+      "id": 4,
+      "targets": [
+        {
+          "expr": "rate(updates_push_delivered_total[5m])",
+          "legendFormat": "legacy delivered"
+        },
+        {
+          "expr": "rate(updates_push_failed_total[5m])",
+          "legendFormat": "legacy failed"
+        },
+        {
+          "expr": "rate(backend_updates_push_delivered_total[5m])",
+          "legendFormat": "delivered"
+        },
+        {
+          "expr": "rate(backend_updates_push_failed_total[5m])",
+          "legendFormat": "failed"
+        }
+      ],
+      "title": "Push Delivery",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 8
+      },
+      "id": 5,
+      "targets": [
+        {
+          "expr": "rate(updates_external_push_retry_due_total[5m])",
+          "legendFormat": "due"
+        },
+        {
+          "expr": "rate(updates_external_push_retry_succeeded_total[5m])",
+          "legendFormat": "succeeded"
+        },
+        {
+          "expr": "rate(updates_external_push_retry_terminal_total[5m])",
+          "legendFormat": "terminal"
+        }
+      ],
+      "title": "External Push Retry",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "10s",
+  "schemaVersion": 39,
+  "tags": [
+    "uakweb",
+    "backend",
+    "files",
+    "push"
+  ],
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "title": "Backend Files and Push",
+  "uid": "backend-files-push",
+  "version": 1
+}

@@ -1,0 +1,203 @@
+# 默认配置文件
+# 此文件包含所有配置项的默认值
+
+# ============================================================================
+# 服务器配置
+# ============================================================================
+[server]
+host = "127.0.0.1"
+port = 8080
+# 平台默认 app_id（多租户 IM 数据隔离标识）
+# 单租户部署保持 0；多租户部署需设置为具体 app_id 值
+# 也可通过环境变量 APP__SERVER__DEFAULT_APP_ID 覆盖
+default_app_id = 0
+
+# ============================================================================
+# 日志配置 (Tracing)
+# ============================================================================
+[logging]
+# 日志级别: trace, debug, info, warn, error
+level = "info"
+# 日志目录
+directory = "./logs"
+# 日志文件前缀
+file_prefix = "backend"
+# 是否启用控制台输出
+console_enabled = true
+# 是否启用文件输出
+file_enabled = true
+# 是否使用 JSON 格式
+json_format = false
+# 日志滚动策略: daily, hourly, minutely, never
+rotation = "daily"
+
+# ============================================================================
+# 数据库配置
+# ============================================================================
+[database]
+url = "postgres://uakweb:uakweb123@localhost:5432/uakweb"
+backend = "diesel"
+max_connections = 10
+
+# ============================================================================
+# JWT 配置
+# ============================================================================
+[jwt]
+secret = "change-this-in-production"
+access_expires_in = 3600        # 1 小时
+refresh_expires_in = 604800     # 7 天
+
+# ============================================================================
+# CORS 配置
+# ============================================================================
+[cors]
+allowed_origins = ["http://localhost:5555","http://localhost:5666","http://localhost:5777", "http://localhost:3000"]
+allowed_methods = ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
+allowed_headers = ["authorization", "accept", "content-type", "x-platform-id", "x-tenant-id"]
+supports_credentials = true
+max_age = 3600
+
+# ============================================================================
+# 审计日志配置
+# ============================================================================
+[audit]
+# 是否启用审计日志
+enabled = false
+# 后端类型: quickwit, file, database, none
+backend = "none"
+
+# Quickwit 配置（当 backend = "quickwit" 时生效）
+[audit.quickwit]
+url = "http://localhost:7280"
+index = "audit-logs"
+batch_size = 100
+flush_interval = 5  # 秒
+
+# 文件日志配置（当 backend = "file" 时生效）
+[audit.file]
+path = "./logs/audit"
+max_size_mb = 100
+retention_days = 90
+
+# ============================================================================
+# 分析数据配置
+# ============================================================================
+[analytics]
+# 是否启用分析
+enabled = false
+# 后端类型: duckdb, clickhouse, none
+backend = "none"
+
+# DuckDB 配置（当 backend = "duckdb" 时生效）
+[analytics.duckdb]
+path = "./data/analytics.duckdb"
+
+# ClickHouse 配置（当 backend = "clickhouse" 时生效）
+[analytics.clickhouse]
+url = "http://localhost:8123"
+database = "analytics"
+
+# ============================================================================
+# 监控配置
+# ============================================================================
+[monitoring]
+enabled = true
+metrics_path = "/metrics"
+
+# ============================================================================
+# 国际化配置
+# ============================================================================
+[i18n]
+default_locale = "zh-CN"
+
+# ============================================================================
+# 搜索引擎配置
+# ============================================================================
+[search]
+default_engine = "meilisearch"
+
+[search.retry]
+max_attempts = 3
+initial_backoff_ms = 100
+max_backoff_ms = 400
+
+[search.typesense]
+nodes = ["http://localhost:8108"]
+api_key = "xyz"
+connection_timeout_ms = 2000
+
+[search.typesense.vector]
+enabled = true
+default_dimension = 768
+
+[search.typesense.multilingual]
+default_language = "en"
+supported_languages = ["en", "zh", "ja"]
+
+[search.meilisearch]
+url = "http://localhost:7700"
+api_key = "masterKey"
+timeout_ms = 2000
+
+[search.meilisearch.vector]
+enabled = true
+default_dimension = 768
+
+[search.meilisearch.multilingual]
+default_language = "en"
+supported_languages = ["en", "zh", "ja"]
+
+
+# ============================================================================
+# 文件系统配置
+# ============================================================================
+[filesystem]
+# 存储模式: local, proxy_s3, direct_s3
+storage_mode = "proxy_s3"
+
+# 本地存储配置
+[filesystem.local]
+base_path = "./uploads"
+
+[[filesystem.local.buckets]]
+name = "public"
+policy = "public"
+
+[[filesystem.local.buckets]]
+name = "private"
+policy = "private"
+
+# S3 存储配置 (当 storage_mode 为 proxy_s3 或 direct_s3 时生效)
+[filesystem.s3]
+endpoint = "http://localhost:9000"
+region = "us-east-1"
+access_key = "minioadmin"
+secret_key = "minioadmin123"
+path_style = true
+
+[[filesystem.s3.buckets]]
+name = "public"
+policy = "public"
+
+[[filesystem.s3.buckets]]
+name = "private"
+policy = "private"
+
+# 上传限制配置
+[filesystem.upload]
+max_file_size = 104857600           # 100MB
+allowed_mime_types = ["image/*", "video/*", "audio/*", "application/pdf", "text/*"]
+multipart_threshold = 5242880       # 5MB - 超过此大小使用分片上传
+part_size = 5242880                 # 5MB - 每个分片大小
+presigned_url_expires = 3600        # 1小时 - 预签名URL过期时间
+upload_timeout = 1800               # 30分钟 - 上传超时时间
+supported_locales = ["zh-CN", "en-US", "ja-JP"]
+
+# ============================================================================
+# WebSocket 配置
+# ============================================================================
+[websocket]
+max_connections = 10000
+heartbeat_interval = 30     # 秒
+timeout = 60                # 秒
+message_size_limit = 65536  # 字节

@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "evidence_date": "2026-08-13",
+  "methods": {
+    "API_ACCOUNT_SETAUTHORIZATIONTTL": {
+      "gates": {
+        "updates_pts_qts_seq_verified": [
+          {
+            "status": "passed",
+            "source": "backend/docs/Backend_RPC_Stub清理测试验收文档_2026-07-14.md",
+            "verification": "Bool response has no authorization-TTL client Update; AuthorizationPolicyChanged is the scoped server event."
+          }
+        ],
+        "six_native_database_backends_verified": [
+          {"status":"passed","source":"backend/tests/authorization_policy_repository_sqlite_contract_test.rs","verification":"SQLite native policy aggregate and expiry contract recorded as passed."},
+          {"status":"passed","source":"backend/tests/authorization_policy_repository_postgres_contract_test.rs","verification":"PostgreSQL native policy aggregate and expiry contract recorded as passed."},
+          {"status":"passed","source":"backend/tests/authorization_policy_repository_mysql_contract_test.rs","verification":"MySQL native policy aggregate and expiry contract recorded as passed."},
+          {"status":"passed","source":"backend/tests/authorization_policy_repository_mongo_contract_test.rs","verification":"MongoDB native policy aggregate and expiry contract recorded as passed."},
+          {"status":"passed","source":"backend/tests/authorization_policy_repository_scylla_contract_test.rs","verification":"ScyllaDB native policy aggregate and expiry contract recorded as passed."},
+          {"status":"passed","source":"backend/tests/authorization_policy_repository_foundationdb_contract_test.rs","verification":"FoundationDB native policy aggregate and expiry contract recorded as passed."}
+        ],
+        "native_sdk_verified": [
+          {"status":"passed","source":"backend/scripts/authorization-policy-ttl-core-native-smoke.sh","verification":"Core Native SdkApi used the real authenticated /ws/integrated Backend; 30-day protobuf Bool=true, local zero-TTL InvalidInput rejection, SQLite policy 30/version 1, one policy-event outbox row, and success logging all passed."},
+          {"status":"passed","source":"sdk-workspace/bindings-ffi/src/messaging/client.rs","verification":"Native FFI authorization_ttl_raw focused contract passed with malformed payload rejection and runtime requirement; the Core Native real-Backend contract exercised the production SDK API."}
+        ],
+        "wasm_sdk_verified": [
+          {"status":"passed","source":"backend/scripts/moderation-real-backend-wasm-smoke.sh","verification":"HeadlessChrome/WASM real-Backend harness returned protobuf Bool=true for 30 days, rejected zero TTL locally, and read back SQLite policy 30/version 1 with exactly one policy-event outbox row."}
+        ],
+        "ios_android_flutter_web_bindings_verified": [
+          {"status":"passed","source":"backend/scripts/tests/test-authorization-policy-ttl-dart-smoke.sh","verification":"Dart binding real-Backend runner contract covers app-facing accountSetAuthorizationTtlRaw, valid 30-day response, local zero-TTL rejection, scoped SQLite policy and event-outbox readback."},
+          {"status":"passed","source":"backend/scripts/moderation-real-backend-flutter-smoke.sh","verification":"Flutter app-facing real-Backend harness passed valid 30-day protobuf Bool=true, local zero-TTL rejection, scoped SQLite policy 30/version 1, and one policy-event outbox row."},
+          {"status":"passed","source":"backend/scripts/moderation-real-backend-android-smoke.sh","verification":"Android arm64 physical-device instrumentation passed authenticated real-Backend TTL success, local zero-TTL rejection, SQLite policy 30/version 1, one policy-event outbox row, and success logging."},
+          {"status":"passed","source":"backend/scripts/moderation-real-backend-ios-smoke.sh","verification":"iOS Simulator XCTest passed authenticated real-Backend TTL success, local zero-TTL rejection, SQLite policy 30/version 1, one policy-event outbox row, and success logging."},
+          {"status":"passed","source":"backend/scripts/moderation-real-backend-wasm-smoke.sh","verification":"Web/WASM binding real-Backend HeadlessChrome harness passed the same protobuf, local validation, native policy and outbox assertions."}
+        ],
+        "single_node_and_cluster_verified": [
+          {"status":"passed","source":"backend/scripts/authorization-policy-event-nats-docker-test.sh","verification":"Real two-ProtocolServer NATS target-only cache invalidation contract is recorded as passed."},
+          {"status":"passed","source":"backend/scripts/authorization-policy-expiry-foundationdb-two-node-docker-test.sh","verification":"Native expiry node-two/restart recovery contracts are recorded for all six backends."}
+        ],
+        "observability_and_sensitive_logging_verified": [
+          {"status":"passed","source":"backend/scripts/observability-business-alert-live-test.sh","verification":"Real Prometheus firing/recovery covers AuthorizationPolicyEventOutboxFailures and AuthorizationPolicyEventOutboxDeliveryStalled."},
+          {"status":"passed","source":"backend/config/prometheus/authorization_policy_event_rules_test.yml","verification":"Versioned promtool fixture covers both policy-event alerts, recovery, severity, component and runbook."}
+        ],
+        "acceptance_evidence_recorded": [
+          {"status":"pending","source":"backend/docs/Backend_RPC_Stub清理测试验收文档_2026-07-14.md","reason":"Global acceptance remains open while SDK and observability gates are pending."}
+        ]
+      }
+    },
+    "API_UK_AUTH_LOGOUT": {
+      "gates": {
+        "updates_pts_qts_seq_verified": [
+          {"status":"passed","source":"backend/docs/Backend_RPC_Stub清理测试验收文档_2026-07-14.md","verification":"Logout contract records no fabricated protocol Update and verifies durable session outbox delivery."}
+        ],
+        "six_native_database_backends_verified": [
+          {"status":"passed","source":"backend/scripts/auth-session-public-logout-foundationdb-success-red-docker-test.sh","verification":"FoundationDB public logout native contract is recorded as passed."},
+          {"status":"passed","source":"backend/scripts/auth-session-public-logout-scylla-outbox-503-red-docker-test.sh","verification":"ScyllaDB public logout native contract is recorded as passed."},
+          {"status":"passed","source":"backend/docs/Backend_RPC_Stub清理测试验收文档_2026-07-14.md","verification":"SQLite, PostgreSQL, MySQL, MongoDB, ScyllaDB and FoundationDB public success/failure matrix is recorded as passed."}
+        ],
+        "native_sdk_verified": [
+          {"status":"passed","source":"backend/scripts/auth-session-public-logout-core-native-smoke.sh","verification":"Core Native real-Backend logout contract is recorded as passed."}
+        ],
+        "wasm_sdk_verified": [
+          {"status":"passed","source":"backend/scripts/auth-session-public-logout-wasm-smoke.sh","verification":"WASM Web real-Backend logout contract is recorded as passed."}
+        ],
+        "ios_android_flutter_web_bindings_verified": [
+          {"status":"passed","source":"backend/scripts/auth-session-public-logout-ios-smoke.sh","verification":"iOS, Android and Flutter binding contracts are recorded alongside WASM and FFI evidence."}
+        ],
+        "single_node_and_cluster_verified": [
+          {"status":"passed","source":"backend/scripts/auth-session-public-logout-two-serve-cluster-nats-docker-test.sh","verification":"Two independent Backend processes and JetStream target-only close contract is recorded as passed."}
+        ],
+        "observability_and_sensitive_logging_verified": [
+          {"status":"passed","source":"backend/scripts/observability-business-alert-live-test.sh","verification":"Real task-owned Prometheus firing/recovery covers AuthSessionOutboxFailures and AuthSessionOutboxDeliveryStalled with low-cardinality severity/component/runbook labels."},
+          {"status":"passed","source":"backend/config/prometheus/auth_session_outbox_rules_test.yml","verification":"Versioned Prometheus fixture dedicated to auth-session outbox covers failure and delivery-stalled firing/recovery expectations."}
+        ],
+        "acceptance_evidence_recorded": [
+          {"status":"pending","source":"backend/docs/Backend_RPC_Stub清理测试验收文档_2026-07-14.md","reason":"Global acceptance remains open despite the completed logout submatrix."}
+        ]
+      }
+    }
+  }
+}

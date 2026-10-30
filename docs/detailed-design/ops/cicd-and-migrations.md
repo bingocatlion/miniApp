@@ -93,7 +93,7 @@ mp-migrate bootstrap-local --admin-url postgres://postgres@127.0.0.1:25432/postg
   # 仅本地：建库 mp_platform、登录角色 mp_migrate_local、mp_migrator；guard.rs 拒绝非本机 URL
 mp-migrate up      --url $MIGRATOR_URL   # lock 门禁 → 嵌入迁移 → 记录
 mp-migrate status  --url $MIGRATOR_URL   # applied / pending、mp_ 角色、RLS 表
-mp-migrate check   --url $MIGRATOR_URL   # lock 门禁 + pending=0 + 每张表要么有 RLS 策略（tenant_id 或父表 EXISTS）要么在 db/rls-exempt.json（schema §12）+ 连接角色非属主
+mp-migrate check   --url $MIGRATOR_URL   # lock 门禁 + pending=0 + 每张表要么有 RLS 策略（tenant_id 或父表 EXISTS）要么在 docs/detailed-design/db/rls-exempt.json（schema §12）+ 连接角色非属主
 mp-migrate reset-local --admin-url …     # 仅本地
 psql "$MIGRATOR_URL" -v ON_ERROR_STOP=1 -f db/roles.sql
 psql "$MIGRATOR_URL" -v ON_ERROR_STOP=1 -f db/rls.sql
@@ -109,7 +109,7 @@ psql "$MIGRATOR_URL" -v ON_ERROR_STOP=1 -f db/rls.sql
 | 回滚 | 不在生产执行 `down.sql`（只用于本地 / CI 验证可逆）；生产以前滚修复；不可逆迁移在 lock 中标 `irreversible` |
 | 顺序 | `mp-migrate up` → `roles.sql` → `rls.sql`（两个 SQL 幂等，每次迁移后都跑） |
 | 角色 | 迁移以 `mp_migrator` 执行（表 owner，绕过 RLS）；服务从不使用 migrator |
-| 新表 | 必须 `tenant_id uuid NOT NULL`（自动纳入 RLS）、父表 EXISTS 策略，或在 `db/rls-exempt.json` 登记（PR 描述写明理由）；`check` 全部校验 |
+| 新表 | 必须 `tenant_id uuid NOT NULL`（自动纳入 RLS）、父表 EXISTS 策略，或在 `docs/detailed-design/db/rls-exempt.json` 登记（PR 描述写明理由）；`check` 全部校验 |
 | 条件迁移 | `0100+_ab_im_*` 仅当构建启用 feature `im`：`embed_migrations!` 分两个集合，`up` 时按 `cfg!(feature = "im")` 选择；lock 文件统一记录 |
 | 大表回填 | 回填放 worker 任务（每批 1000 行，`ids-time-config.md` §2），不放迁移事务 |
 | 分区 | 分区由 `partition_maintainer` worker 预建；迁移只建父表与首批分区（月分区 3 个、`access_token` / `device_session` 日分区 8 个） |

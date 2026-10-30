@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 8b1bf50ff8dc98ce7f91f5dbd390fff161910bce241bf26f0ed851e490e30534 # shrinks to query = MessageHistoryQuery { user_id: 1, conversation_with: None, start_time: None, end_time: Some(2026-07-07T11:16:08.413335Z), limit: 1, offset: 0, include_encrypted: false }, message_contents = ["A"], message_types = ["text"]

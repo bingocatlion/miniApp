@@ -1,0 +1,42 @@
+# English (en-US) Internationalization Configuration
+
+# Error messages
+[error]
+general = "Operation failed, please try again later"
+"user.disabled" = "User account has been disabled"
+"auth.failed" = "Invalid username or password"
+"auth.token_expired" = "Session expired, please login again"
+"auth.token_invalid" = "Invalid authentication token"
+"permission.denied" = "Permission denied"
+"resource.not_found" = "Resource not found"
+"params.invalid" = "Invalid request parameters"
+"user.exists" = "Username already exists"
+"password.mismatch" = "Passwords do not match"
+"password.wrong" = "Wrong password"
+"tenant.not_found" = "Tenant not found"
+"tenant.suspended" = "Tenant has been suspended"
+"tenant.access_denied" = "Access denied to this tenant's resources"
+"tenant.inactive" = "Tenant is not active"
+"menu.not_found" = "Menu not found"
+"message.send_failed" = "Failed to send message"
+"websocket.connect_failed" = "WebSocket connection failed"
+
+# Success messages
+[success]
+login = "Login successful"
+logout = "Logout successful"
+register = "Registration successful"
+create = "Created successfully"
+update = "Updated successfully"
+delete = "Deleted successfully"
+send = "Sent successfully"
+
+# Validation messages
+[validation]
+"username.required" = "Username is required"
+"username.too_short" = "Username must be at least 3 characters"
+"username.too_long" = "Username cannot exceed 50 characters"
+"password.required" = "Password is required"
+"password.too_short" = "Password must be at least 6 characters"
+"email.required" = "Email is required"
+"email.invalid" = "Invalid email format"

@@ -1,0 +1,454 @@
+//! RPC Context Module
+//!
+//! This module provides the RpcContext structure that contains complete context
+//! information for RPC handlers, including connection, session, device, user,
+//! and request metadata.
+//!
+//! # Requirements
+//! - 4.1: Provide connection_id in RpcContext
+//! - 4.2: Provide session_id in RpcContext
+//! - 4.3: Provide device_id in RpcContext
+//! - 4.4: Provide user_id (if authenticated) in RpcContext
+//! - 4.5: Provide request metadata (timestamp, method_id) in RpcContext
+
+use crate::time::{SystemTime, UNIX_EPOCH};
+
+/// RPC Context containing complete information about an RPC call.
+///
+/// This structure provides all necessary context to RPC handlers, including:
+/// - Connection information (connection_id)
+/// - Session information (session_id)
+/// - Device information (device_id)
+/// - User information (user_id, if authenticated)
+/// - App information (app_id, if provided by session context)
+/// - Request metadata (request_id, method_id, timestamp)
+///
+/// # Example
+/// ```
+/// use im_protocol::RpcContext;
+///
+/// let context = RpcContext::builder()
+///     .connection_id("conn-123".to_string())
+///     .session_id(456)
+///     .device_id(789)
+///     .user_id(Some(1001))
+///     .app_id(Some(500))
+///     .request_id(1)
+///     .method_id(2001)
+///     .build();
+///
+/// assert_eq!(context.connection_id(), "conn-123");
+/// assert_eq!(context.device_id(), 789);
+/// assert_eq!(context.user_id(), Some(1001));
+/// assert_eq!(context.app_id(), Some(500));
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+pub struct RpcContext {
+    /// Unique identifier for the connection
+    connection_id: String,
+
+    /// Session identifier
+    session_id: i64,
+
+    /// Device identifier
+    device_id: i64,
+
+    /// User identifier (None if not authenticated)
+    user_id: Option<i64>,
+
+    /// App identifier (None if not provided by session context)
+    app_id: Option<i64>,
+
+    /// Server-issued authorization session id (JWT JTI), if the connection was authenticated.
+    auth_session_id: Option<String>,
+
+    /// Server-verified tenant UUID associated with the authorization session.
+    tenant_id: Option<String>,
+
+    /// Request identifier
+    request_id: i64,
+
+    /// Method identifier
+    method_id: i32,
+
+    /// Unix timestamp when the context was created
+    timestamp: i64,
+}
+
+impl RpcContext {
+    /// Creates a new RpcContextBuilder for constructing an RpcContext.
+    ///
+    /// # Example
+    /// ```
+    /// use im_protocol::RpcContext;
+    ///
+    /// let context = RpcContext::builder()
+    ///     .connection_id("conn-1".to_string())
+    ///     .session_id(100)
+    ///     .device_id(200)
+    ///     .request_id(1)
+    ///     .method_id(1001)
+    ///     .build();
+    /// ```
+    pub fn builder() -> RpcContextBuilder {
+        RpcContextBuilder::new()
+    }
+
+    /// Returns the connection identifier.
+    pub fn connection_id(&self) -> &str {
+        &self.connection_id
+    }
+
+    /// Returns the session identifier.
+    pub fn session_id(&self) -> i64 {
+        self.session_id
+    }
+
+    /// Returns the device identifier.
+    pub fn device_id(&self) -> i64 {
+        self.device_id
+    }
+
+    /// Returns the user identifier (None if not authenticated).
+    pub fn user_id(&self) -> Option<i64> {
+        self.user_id
+    }
+
+    /// Returns the app identifier (None if not provided by session context).
+    pub fn app_id(&self) -> Option<i64> {
+        self.app_id
+    }
+
+    /// Returns the server-issued authorization session id, when bound by the gateway.
+    pub fn auth_session_id(&self) -> Option<&str> {
+        self.auth_session_id.as_deref()
+    }
+
+    /// Returns the tenant UUID bound by the authenticated gateway connection.
+    pub fn tenant_id(&self) -> Option<&str> {
+        self.tenant_id.as_deref()
+    }
+
+    /// Returns the request identifier.
+    pub fn request_id(&self) -> i64 {
+        self.request_id
+    }
+
+    /// Returns the method identifier.
+    pub fn method_id(&self) -> i32 {
+        self.method_id
+    }
+
+    /// Returns the Unix timestamp when the context was created.
+    pub fn timestamp(&self) -> i64 {
+        self.timestamp
+    }
+
+    /// Returns true if the context represents an authenticated user.
+    pub fn is_authenticated(&self) -> bool {
+        self.user_id.is_some()
+    }
+}
+
+/// Builder for constructing RpcContext instances.
+///
+/// This builder implements the builder pattern to allow flexible and
+/// readable construction of RpcContext objects.
+///
+/// # Example
+/// ```
+/// use im_protocol::RpcContext;
+///
+/// let context = RpcContext::builder()
+///     .connection_id("conn-abc".to_string())
+///     .session_id(123)
+///     .device_id(456)
+///     .user_id(Some(789))
+///     .app_id(Some(500))
+///     .request_id(1)
+///     .method_id(2001)
+///     .timestamp(1234567890)
+///     .build();
+/// ```
+#[derive(Debug, Default)]
+pub struct RpcContextBuilder {
+    connection_id: Option<String>,
+    session_id: Option<i64>,
+    device_id: Option<i64>,
+    user_id: Option<i64>,
+    app_id: Option<i64>,
+    auth_session_id: Option<String>,
+    tenant_id: Option<String>,
+    request_id: Option<i64>,
+    method_id: Option<i32>,
+    timestamp: Option<i64>,
+}
+
+impl RpcContextBuilder {
+    /// Creates a new RpcContextBuilder with default values.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets the connection identifier.
+    pub fn connection_id(mut self, connection_id: String) -> Self {
+        self.connection_id = Some(connection_id);
+        self
+    }
+
+    /// Sets the session identifier.
+    pub fn session_id(mut self, session_id: i64) -> Self {
+        self.session_id = Some(session_id);
+        self
+    }
+
+    /// Sets the device identifier.
+    pub fn device_id(mut self, device_id: i64) -> Self {
+        self.device_id = Some(device_id);
+        self
+    }
+
+    /// Sets the user identifier (None for unauthenticated requests).
+    pub fn user_id(mut self, user_id: Option<i64>) -> Self {
+        self.user_id = user_id;
+        self
+    }
+
+    /// Sets the app identifier (None for default app scope).
+    pub fn app_id(mut self, app_id: Option<i64>) -> Self {
+        self.app_id = app_id;
+        self
+    }
+
+    /// Sets the server-verified authorization session id for this connection.
+    pub fn auth_session_id(mut self, auth_session_id: Option<String>) -> Self {
+        self.auth_session_id = auth_session_id;
+        self
+    }
+
+    /// Sets the server-verified tenant UUID for this authenticated connection.
+    pub fn tenant_id(mut self, tenant_id: Option<String>) -> Self {
+        self.tenant_id = tenant_id;
+        self
+    }
+
+    /// Sets the request identifier.
+    pub fn request_id(mut self, request_id: i64) -> Self {
+        self.request_id = Some(request_id);
+        self
+    }
+
+    /// Sets the method identifier.
+    pub fn method_id(mut self, method_id: i32) -> Self {
+        self.method_id = Some(method_id);
+        self
+    }
+
+    /// Sets the timestamp (Unix timestamp in seconds).
+    /// If not set, the current time will be used when building.
+    pub fn timestamp(mut self, timestamp: i64) -> Self {
+        self.timestamp = Some(timestamp);
+        self
+    }
+
+    /// Builds the RpcContext.
+    ///
+    /// # Panics
+    /// Panics if any required field is not set:
+    /// - connection_id
+    /// - session_id
+    /// - device_id
+    /// - request_id
+    /// - method_id
+    ///
+    /// The timestamp will default to the current time if not set.
+    /// The user_id defaults to None if not set.
+    pub fn build(self) -> RpcContext {
+        let timestamp = self.timestamp.unwrap_or_else(|| {
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs() as i64
+        });
+
+        RpcContext {
+            connection_id: self.connection_id.expect("connection_id is required"),
+            session_id: self.session_id.expect("session_id is required"),
+            device_id: self.device_id.expect("device_id is required"),
+            user_id: self.user_id,
+            app_id: self.app_id,
+            auth_session_id: self.auth_session_id,
+            tenant_id: self.tenant_id,
+            request_id: self.request_id.expect("request_id is required"),
+            method_id: self.method_id.expect("method_id is required"),
+            timestamp,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_rpc_context_builder_complete() {
+        let context = RpcContext::builder()
+            .connection_id("conn-123".to_string())
+            .session_id(456)
+            .device_id(789)
+            .user_id(Some(1001))
+            .app_id(Some(500))
+            .auth_session_id(Some("session-jti".to_string()))
+            .tenant_id(Some("00000000-0000-0000-0000-000000000001".to_string()))
+            .request_id(1)
+            .method_id(2001)
+            .timestamp(1234567890)
+            .build();
+
+        assert_eq!(context.connection_id(), "conn-123");
+        assert_eq!(context.session_id(), 456);
+        assert_eq!(context.device_id(), 789);
+        assert_eq!(context.user_id(), Some(1001));
+        assert_eq!(context.app_id(), Some(500));
+        assert_eq!(context.auth_session_id(), Some("session-jti"));
+        assert_eq!(
+            context.tenant_id(),
+            Some("00000000-0000-0000-0000-000000000001")
+        );
+        assert_eq!(context.request_id(), 1);
+        assert_eq!(context.method_id(), 2001);
+        assert_eq!(context.timestamp(), 1234567890);
+        assert!(context.is_authenticated());
+    }
+
+    #[test]
+    fn test_rpc_context_builder_unauthenticated() {
+        let context = RpcContext::builder()
+            .connection_id("conn-456".to_string())
+            .session_id(100)
+            .device_id(200)
+            .user_id(None)
+            .app_id(None)
+            .request_id(2)
+            .method_id(3001)
+            .build();
+
+        assert_eq!(context.user_id(), None);
+        assert_eq!(context.app_id(), None);
+        assert_eq!(context.auth_session_id(), None);
+        assert_eq!(context.tenant_id(), None);
+        assert!(!context.is_authenticated());
+    }
+
+    #[test]
+    fn test_rpc_context_builder_auto_timestamp() {
+        let before = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+
+        let context = RpcContext::builder()
+            .connection_id("conn-789".to_string())
+            .session_id(300)
+            .device_id(400)
+            .request_id(3)
+            .method_id(4001)
+            .build();
+
+        let after = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+
+        assert!(context.timestamp() >= before);
+        assert!(context.timestamp() <= after);
+    }
+
+    #[test]
+    #[should_panic(expected = "connection_id is required")]
+    fn test_rpc_context_builder_missing_connection_id() {
+        RpcContext::builder()
+            .session_id(100)
+            .device_id(200)
+            .request_id(1)
+            .method_id(1001)
+            .build();
+    }
+
+    #[test]
+    #[should_panic(expected = "session_id is required")]
+    fn test_rpc_context_builder_missing_session_id() {
+        RpcContext::builder()
+            .connection_id("conn-1".to_string())
+            .device_id(200)
+            .request_id(1)
+            .method_id(1001)
+            .build();
+    }
+
+    #[test]
+    #[should_panic(expected = "device_id is required")]
+    fn test_rpc_context_builder_missing_device_id() {
+        RpcContext::builder()
+            .connection_id("conn-1".to_string())
+            .session_id(100)
+            .request_id(1)
+            .method_id(1001)
+            .build();
+    }
+
+    #[test]
+    #[should_panic(expected = "request_id is required")]
+    fn test_rpc_context_builder_missing_request_id() {
+        RpcContext::builder()
+            .connection_id("conn-1".to_string())
+            .session_id(100)
+            .device_id(200)
+            .method_id(1001)
+            .build();
+    }
+
+    #[test]
+    #[should_panic(expected = "method_id is required")]
+    fn test_rpc_context_builder_missing_method_id() {
+        RpcContext::builder()
+            .connection_id("conn-1".to_string())
+            .session_id(100)
+            .device_id(200)
+            .request_id(1)
+            .build();
+    }
+
+    #[test]
+    fn test_rpc_context_clone() {
+        let context1 = RpcContext::builder()
+            .connection_id("conn-1".to_string())
+            .session_id(100)
+            .device_id(200)
+            .request_id(1)
+            .method_id(1001)
+            .build();
+
+        let context2 = context1.clone();
+
+        assert_eq!(context1, context2);
+        assert_eq!(context1.connection_id(), context2.connection_id());
+        assert_eq!(context1.device_id(), context2.device_id());
+    }
+
+    #[test]
+    fn test_rpc_context_debug() {
+        let context = RpcContext::builder()
+            .connection_id("conn-1".to_string())
+            .session_id(100)
+            .device_id(200)
+            .request_id(1)
+            .method_id(1001)
+            .build();
+
+        let debug_str = format!("{:?}", context);
+        assert!(debug_str.contains("conn-1"));
+        assert!(debug_str.contains("100"));
+        assert!(debug_str.contains("200"));
+    }
+}

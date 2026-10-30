@@ -1,0 +1,25 @@
+groups:
+  - name: backend-updates-critical
+    rules:
+      - alert: BackendUpdatesGetDifferenceLatencyHigh
+        expr: updates_get_difference_latency_ms > 5000
+        for: 5m
+        labels:
+          severity: critical
+          service: backend
+          component: updates
+        annotations:
+          summary: "updates.getDifference 平均延迟过高"
+          description: "updates_get_difference_latency_ms 持续 5 分钟高于 5000ms。"
+
+      - alert: BackendUpdatesCleanupQueueBacklogHigh
+        expr: updates_cleanup_queue_size > 1000
+        for: 10m
+        labels:
+          severity: critical
+          service: backend
+          component: cleanup
+        annotations:
+          summary: "updates 清理队列积压过高"
+          description: "updates_cleanup_queue_size 持续 10 分钟高于 1000。"
+

@@ -4,6 +4,11 @@
 resolver = "2"
 members = [
     "crates/mp-contract",
+    "crates/mp-server",
+    "crates/mp-im-protocol",
+    "crates/infra/migrations",
+    "crates/infra/observability",
+    "tools/mp-migrate",
 ]
 
 [workspace.package]
@@ -15,3 +20,5 @@ rust-version = "1.96"
 [workspace.dependencies]
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

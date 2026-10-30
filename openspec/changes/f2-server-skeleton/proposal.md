@@ -6,7 +6,7 @@
 
 ## What Changes
 
-- 整体复制 `crates/backend`（约 32.5 万行）为 `mp-server`，按 `docs/detailed-design/migration/backend-copy-plan.md` 逐文件处置：保留、修改、feature 门控（`im`、`scylla-backend`、`p2p` 等）、删除（assistant、contacts、feed、matchmaking 等）；`ab_` → `mp_` 改名规则。
+- 整体复制 `crates/backend`（约 32.5 万行）为 `mp-server`，按 `docs/detailed-design/migration/backend-copy-plan.md` 逐文件处置：保留、修改、feature 门控（`im`、`scylla-backend` 等；服务端 P2P 按 ADR-0001 归入 `im`）、删除（assistant、contacts、feed、matchmaking 等）；`ab_` → `mp_` 改名规则。
 - 中间件链按 `_conventions/api-conventions.md` §1：执行顺序 Auth → TenantIsolation → Casbin；七个面的路径前缀；统一信封、错误码词典（含 3404、3419、1206、9000 段保留）、i18n（zh-CN / en-US / ja-JP）。
 - 数据库：`mp-migrate`（复制 `tools/ab-migrate` 与 `crates/infra/migrations`）；按 `db/schema.md` 一次建全 0000–0014 全部 schema 与 `ab_im` 条件迁移；`roles.sql`、`rls.sql`（不用 FORCE）、`rls-exempt.json` 校验。
 - 可靠处理框架：`idempotency_key`、`worker_lease` 租约互斥、outbox 通用 worker、`async_job`、限流（IP / 租户 / 令牌三级）、分区维护 worker。

@@ -1,0 +1,446 @@
+//! Seq 投递链路。
+
+use im_protocol::protocol::{UkUpdate, UkUpdates};
+
+use crate::updates::computation::push_builder::{
+    build_updates_combined_packet, build_updates_packet,
+};
+use crate::updates::traits::counters::DeliverySeqCounter;
+use crate::updates::traits::event_bus::UpdatesEventProducer;
+use crate::updates::traits::seq_queue::SeqQueueStore;
+use crate::updates::types::{
+    PushNotification, PushType, UpdateMessage, UpdatePartitionKey, UpdatesEvent,
+    UpdatesStorageError,
+};
+use crate::updates::write::build_device_seq_event_id;
+
+/// Seq 投递输出。
+#[derive(Debug, Clone)]
+pub struct SeqDeliverOutput {
+    pub seq_start: i64,
+    pub seq: i64,
+    pub packet: UkUpdates,
+    pub enqueued_messages: Vec<UpdateMessage>,
+}
+
+/// Seq 投递器。
+#[derive(Debug, Clone)]
+pub struct SeqDeliverer<SC, QS, EP> {
+    seq_counter: SC,
+    seq_queue_store: QS,
+    event_producer: EP,
+}
+
+impl<SC, QS, EP> SeqDeliverer<SC, QS, EP>
+where
+    SC: DeliverySeqCounter,
+    QS: SeqQueueStore,
+    EP: UpdatesEventProducer,
+{
+    /// 构建 Seq 投递器。
+    pub fn new(seq_counter: SC, seq_queue_store: QS, event_producer: EP) -> Self {
+        Self {
+            seq_counter,
+            seq_queue_store,
+            event_producer,
+        }
+    }
+
+    /// 投递更新到设备 seq 队列并发布推送事件。
+    ///
+    /// 流程：
+    /// 1. 分配连续 `seq` 区间；
+    /// 2. 构建 `updates` 或 `updatesCombined` 协议包；
+    /// 3. 写入 `seq_queue`；
+    /// 4. 发布 `PushNotification(PushType::PtsUpdate)`。
+    #[cfg_attr(
+        feature = "otel",
+        tracing::instrument(skip_all, fields(app_id, user_id, device_id))
+    )]
+    pub fn deliver(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        device_id: i64,
+        date: i64,
+        updates: Vec<UkUpdate>,
+    ) -> Result<SeqDeliverOutput, UpdatesStorageError> {
+        if updates.is_empty() {
+            return Err(UpdatesStorageError::QueryFailed(
+                "updates is empty".to_string(),
+            ));
+        }
+
+        let device_partition = UpdatePartitionKey::Device {
+            app_id,
+            user_id,
+            device_id,
+        };
+        let updates_len = updates.len() as i64;
+        let seq_start = self.seq_counter.next_delivery_seq(device_partition)?;
+        for _ in 1..updates_len {
+            let _ = self.seq_counter.next_delivery_seq(device_partition)?;
+        }
+        let seq = seq_start + updates_len - 1;
+
+        tracing::debug!(
+            target: "updates.write.seq_deliverer",
+            app_id,
+            user_id,
+            device_id,
+            seq_start,
+            seq,
+            updates_count = updates_len,
+            "deliver allocated seq range"
+        );
+
+        let protocol_seq = 0;
+        let packet = if updates.len() == 1 {
+            build_updates_packet(updates.clone(), date, protocol_seq)
+        } else {
+            build_updates_combined_packet(updates.clone(), date, protocol_seq, protocol_seq)
+        };
+
+        let mut enqueued_messages = Vec::with_capacity(updates.len());
+        for (index, update) in updates.into_iter().enumerate() {
+            let message = UpdateMessage {
+                app_id,
+                channel_id: None,
+                user_id,
+                device_id,
+                pts: 0,
+                qts: 0,
+                seq: seq_start + index as i64,
+                pts_count: 0,
+                qts_count: 0,
+                target_device_id: Some(device_id),
+                account_seq: None,
+                delivery_seq: Some(seq_start + index as i64),
+                event_id: Some(build_device_seq_event_id(
+                    app_id,
+                    user_id,
+                    device_id,
+                    seq_start + index as i64,
+                )),
+                update,
+            };
+            self.seq_queue_store
+                .enqueue(device_partition, message.clone())?;
+            enqueued_messages.push(message);
+        }
+
+        self.event_producer
+            .publish(UpdatesEvent::PushNotification(PushNotification {
+                app_id,
+                user_id,
+                device_ids: vec![device_id],
+                push_type: PushType::DeviceSeqUpdate,
+                update_message: enqueued_messages.first().cloned(),
+                seq: Some(seq),
+            }))?;
+
+        tracing::debug!(
+            target: "updates.write.seq_deliverer",
+            app_id,
+            user_id,
+            device_id,
+            seq_start,
+            seq,
+            updates_count = updates_len,
+            "deliver finished"
+        );
+
+        Ok(SeqDeliverOutput {
+            seq_start,
+            seq,
+            packet,
+            enqueued_messages,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::updates::backends::memory::{MemorySeqCounter, MemorySeqQueueStore};
+    use crate::updates::event_bus::InMemoryBasuEventBus;
+    use crate::updates::traits::counters::{AccountSeqCounter, DeliverySeqCounter};
+    use crate::updates::traits::event_bus::UpdatesEventConsumer;
+    use crate::updates::types::UpdatesEvent;
+    use im_protocol::protocol::{uk_update, uk_updates, UpdateUserTypingCtor};
+
+    #[derive(Debug, Clone, Copy)]
+    struct FailingEventProducer;
+
+    impl UpdatesEventProducer for FailingEventProducer {
+        fn publish(&self, _event: UpdatesEvent) -> Result<(), UpdatesStorageError> {
+            Err(UpdatesStorageError::Unavailable(
+                "publish failed".to_string(),
+            ))
+        }
+    }
+
+    #[test]
+    fn seq_deliverer_single_update_builds_updates_packet_and_enqueues_only_target_device() {
+        let bus = InMemoryBasuEventBus::new();
+        let deliverer = SeqDeliverer::new(
+            MemorySeqCounter::default(),
+            MemorySeqQueueStore::default(),
+            bus.clone(),
+        );
+
+        let output = deliverer
+            .deliver(9, 42, 3, 100, vec![UkUpdate { kind: None }])
+            .expect("deliver should succeed");
+        assert_eq!(output.seq_start, 1);
+        assert_eq!(output.seq, 1);
+        assert_eq!(output.enqueued_messages.len(), 1);
+        assert_eq!(output.enqueued_messages[0].seq, 1);
+        assert_eq!(
+            output.enqueued_messages[0].event_id.as_deref(),
+            Some("device_seq:9:42:3:1")
+        );
+
+        match output.packet.kind {
+            Some(uk_updates::Kind::Updates(inner)) => {
+                assert_eq!(inner.updates.len(), 1);
+                assert_eq!(inner.date, 100);
+                assert_eq!(inner.seq, 0);
+            }
+            other => panic!("unexpected packet kind: {:?}", other),
+        }
+
+        let user_partition = UpdatePartitionKey::User {
+            app_id: 9,
+            user_id: 42,
+        };
+        let target_device_partition = UpdatePartitionKey::Device {
+            app_id: 9,
+            user_id: 42,
+            device_id: 3,
+        };
+        let other_device_partition = UpdatePartitionKey::Device {
+            app_id: 9,
+            user_id: 42,
+            device_id: 4,
+        };
+        let user_queued = deliverer
+            .seq_queue_store
+            .dequeue_batch(user_partition, 10)
+            .unwrap();
+        assert!(
+            user_queued.is_empty(),
+            "L1 device-directed updates must not be enqueued in the User partition"
+        );
+        let queued = deliverer
+            .seq_queue_store
+            .dequeue_batch(target_device_partition, 10)
+            .unwrap();
+        assert_eq!(queued.len(), 1);
+        assert_eq!(queued[0].seq, 1);
+        let other_queued = deliverer
+            .seq_queue_store
+            .dequeue_batch(other_device_partition, 10)
+            .unwrap();
+        assert!(
+            other_queued.is_empty(),
+            "L1 device-directed updates must not be visible to other devices"
+        );
+
+        let batch = bus.poll_batch(10).unwrap();
+        assert_eq!(batch.len(), 1);
+        match &batch[0] {
+            UpdatesEvent::PushNotification(notification) => {
+                assert_eq!(notification.device_ids, vec![3]);
+                assert_eq!(notification.push_type, PushType::DeviceSeqUpdate);
+            }
+            other => panic!("unexpected event: {:?}", other),
+        }
+    }
+
+    #[test]
+    fn seq_deliverer_push_notification_carries_l1_payload() {
+        let bus = InMemoryBasuEventBus::new();
+        let deliverer = SeqDeliverer::new(
+            MemorySeqCounter::default(),
+            MemorySeqQueueStore::default(),
+            bus.clone(),
+        );
+        let update = UkUpdate {
+            kind: Some(uk_update::Kind::UpdateUserTyping(UpdateUserTypingCtor {
+                user_id: 42,
+                top_msg_id: Some(7),
+                action: None,
+            })),
+        };
+
+        deliverer
+            .deliver(9, 42, 3, 100, vec![update.clone()])
+            .expect("deliver should succeed");
+
+        let batch = bus.poll_batch(10).expect("poll generated push events");
+        assert_eq!(batch.len(), 1);
+        match &batch[0] {
+            UpdatesEvent::PushNotification(notification) => {
+                assert_eq!(notification.device_ids, vec![3]);
+                assert_eq!(notification.push_type, PushType::DeviceSeqUpdate);
+                let message = notification
+                    .update_message
+                    .as_ref()
+                    .expect("L1 push notification must carry real payload");
+                assert_eq!(message.update.kind, update.kind);
+                assert_eq!(message.target_device_id, Some(3));
+                assert_eq!(message.delivery_seq, Some(1));
+                assert_eq!(notification.seq, Some(1));
+            }
+            other => panic!("unexpected event: {:?}", other),
+        }
+    }
+
+    #[test]
+    fn seq_deliverer_packet_does_not_expose_delivery_seq_as_protocol_seq() {
+        let bus = InMemoryBasuEventBus::new();
+        let deliverer = SeqDeliverer::new(
+            MemorySeqCounter::default(),
+            MemorySeqQueueStore::default(),
+            bus,
+        );
+        let output = deliverer
+            .deliver(
+                9,
+                42,
+                3,
+                100,
+                vec![UkUpdate {
+                    kind: Some(uk_update::Kind::UpdateUserTyping(UpdateUserTypingCtor {
+                        user_id: 42,
+                        top_msg_id: None,
+                        action: None,
+                    })),
+                }],
+            )
+            .expect("deliver should succeed");
+
+        assert_eq!(output.seq, 1, "delivery_seq is still allocated for L1 ACK");
+        match output.packet.kind {
+            Some(uk_updates::Kind::Updates(inner)) => {
+                assert_eq!(inner.updates.len(), 1);
+                assert_eq!(
+                    inner.seq, 0,
+                    "L1 delivery_seq must not be exposed as protocol Updates.seq"
+                );
+            }
+            other => panic!("unexpected packet kind: {:?}", other),
+        }
+    }
+
+    #[test]
+    fn seq_deliverer_advances_delivery_seq_without_advancing_account_seq() {
+        let deliverer = SeqDeliverer::new(
+            MemorySeqCounter::default(),
+            MemorySeqQueueStore::default(),
+            InMemoryBasuEventBus::new(),
+        );
+        let account_partition = UpdatePartitionKey::User {
+            app_id: 9,
+            user_id: 42,
+        };
+        let delivery_partition = UpdatePartitionKey::Device {
+            app_id: 9,
+            user_id: 42,
+            device_id: 3,
+        };
+
+        let output = deliverer
+            .deliver(9, 42, 3, 100, vec![UkUpdate { kind: None }])
+            .expect("deliver should succeed");
+
+        assert_eq!(output.seq, 1);
+        assert_eq!(
+            deliverer
+                .seq_counter
+                .current_delivery_seq(delivery_partition)
+                .unwrap(),
+            1,
+            "L1 delivery must allocate device-scoped DeliverySeqCounter"
+        );
+        assert_eq!(
+            deliverer
+                .seq_counter
+                .current_delivery_seq(account_partition)
+                .unwrap(),
+            0,
+            "L1 delivery must not allocate delivery seq on account partition"
+        );
+        assert_eq!(
+            deliverer
+                .seq_counter
+                .current_account_seq(account_partition)
+                .unwrap(),
+            0,
+            "L1 delivery must not advance protocol account_seq"
+        );
+    }
+
+    #[test]
+    fn seq_deliverer_multiple_updates_builds_combined_packet_and_enqueues_range() {
+        let deliverer = SeqDeliverer::new(
+            MemorySeqCounter::default(),
+            MemorySeqQueueStore::default(),
+            InMemoryBasuEventBus::new(),
+        );
+
+        let output = deliverer
+            .deliver(
+                9,
+                42,
+                3,
+                100,
+                vec![UkUpdate { kind: None }, UkUpdate { kind: None }],
+            )
+            .expect("deliver should succeed");
+        assert_eq!(output.seq_start, 1);
+        assert_eq!(output.seq, 2);
+        assert_eq!(output.enqueued_messages.len(), 2);
+        assert_eq!(output.enqueued_messages[0].seq, 1);
+        assert_eq!(output.enqueued_messages[1].seq, 2);
+
+        match output.packet.kind {
+            Some(uk_updates::Kind::UpdatesCombined(inner)) => {
+                assert_eq!(inner.updates.len(), 2);
+                assert_eq!(inner.date, 100);
+                assert_eq!(inner.seq_start, 0);
+                assert_eq!(inner.seq, 0);
+            }
+            other => panic!("unexpected packet kind: {:?}", other),
+        }
+    }
+
+    #[test]
+    fn seq_deliverer_rejects_empty_updates() {
+        let deliverer = SeqDeliverer::new(
+            MemorySeqCounter::default(),
+            MemorySeqQueueStore::default(),
+            InMemoryBasuEventBus::new(),
+        );
+
+        let error = deliverer
+            .deliver(9, 42, 3, 100, Vec::new())
+            .expect_err("empty updates should be rejected");
+        assert!(matches!(error, UpdatesStorageError::QueryFailed(_)));
+    }
+
+    #[test]
+    fn seq_deliverer_returns_error_when_event_publish_fails() {
+        let deliverer = SeqDeliverer::new(
+            MemorySeqCounter::default(),
+            MemorySeqQueueStore::default(),
+            FailingEventProducer,
+        );
+
+        let error = deliverer
+            .deliver(9, 42, 3, 100, vec![UkUpdate { kind: None }])
+            .expect_err("deliver should fail when publish fails");
+        assert!(matches!(error, UpdatesStorageError::Unavailable(_)));
+    }
+}

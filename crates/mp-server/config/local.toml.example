@@ -1,0 +1,17 @@
+# 本地开发覆盖配置（不提交到 git）
+# 复制此文件为 local.toml 并根据本地环境修改
+# 
+# 例如：启用 Quickwit 进行本地测试
+# 
+# [audit]
+# enabled = true
+# backend = "quickwit"
+# 
+# [audit.quickwit]
+# url = "http://localhost:7280"
+
+# 例如：自定义本地监控指标路径
+#
+# [monitoring]
+# enabled = true
+# metrics_path = "/internal/metrics"

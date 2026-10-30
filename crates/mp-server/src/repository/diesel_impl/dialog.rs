@@ -1,0 +1,650 @@
+//! Diesel Dialog Repository 实现
+//!
+//! 提供对话（Dialogs）的 PostgreSQL/MySQL/SQLite Diesel 实现。
+//! 使用 dialogs 表（composite PK: app_id, owner_user_id, peer_type, peer_id）。
+
+use chrono::Utc;
+use diesel::prelude::*;
+
+use crate::db::DbPool;
+use crate::repository::dialog_repository::{
+    dialog_repository_slow_query_threshold, log_dialog_repository_slow_operation,
+    paginate_dialog_list, sort_dialog_list, DialogData, DialogRepository,
+};
+use crate::repository::RepositoryError;
+use crate::schema::dialogs;
+use im_protocol::{ProtocolError, ProtocolResult};
+
+// ─── Row 定义 ──────────────────────────────────────────────────────────────
+
+/// Stored owner of a conversation-wide (shared chat/channel) dialog: UakWeb wrote NULL, ab_im.dialogs.owner_user_id
+/// is NOT NULL (S4-C10) and stores 0, the value UakWeb's unique identity index already folded NULL to.
+const SHARED_DIALOG_OWNER: i64 = 0;
+
+/// Domain owner (`None` = shared dialog) -> stored owner column value.
+fn owner_to_db(owner_user_id: Option<i64>) -> i64 {
+    owner_user_id.unwrap_or(SHARED_DIALOG_OWNER)
+}
+
+/// Stored owner column value -> domain owner.
+fn owner_from_db(owner_user_id: i64) -> Option<i64> {
+    (owner_user_id != SHARED_DIALOG_OWNER).then_some(owner_user_id)
+}
+
+#[derive(Debug, Clone, Queryable)]
+struct DialogRow {
+    pub app_id: i64,
+    pub owner_user_id: i64,
+    pub peer_type: String,
+    pub peer_id: i64,
+    pub top_message: i64,
+    pub read_inbox_max: i64,
+    pub unread_count: i32,
+    pub pts: i64,
+    pub folder_id: i32,
+    pub pinned_order: Option<i32>,
+    pub notify_settings: Option<serde_json::Value>,
+    pub notify_settings_from: Option<i64>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub updated_at: chrono::DateTime<chrono::Utc>,
+    pub deleted_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+/// Columns of [`DialogRow`]: explicit so reads ignore the ab_im tenant_id column (S4-C02, derived by
+/// ab_im.derive_tenant_id()) and keep working on the UakWeb shape.
+type DialogColumns = (
+    dialogs::app_id,
+    dialogs::owner_user_id,
+    dialogs::peer_type,
+    dialogs::peer_id,
+    dialogs::top_message,
+    dialogs::read_inbox_max,
+    dialogs::unread_count,
+    dialogs::pts,
+    dialogs::folder_id,
+    dialogs::pinned_order,
+    dialogs::notify_settings,
+    dialogs::notify_settings_from,
+    dialogs::created_at,
+    dialogs::updated_at,
+    dialogs::deleted_at,
+);
+const DIALOG_COLUMNS: DialogColumns = (
+    dialogs::app_id,
+    dialogs::owner_user_id,
+    dialogs::peer_type,
+    dialogs::peer_id,
+    dialogs::top_message,
+    dialogs::read_inbox_max,
+    dialogs::unread_count,
+    dialogs::pts,
+    dialogs::folder_id,
+    dialogs::pinned_order,
+    dialogs::notify_settings,
+    dialogs::notify_settings_from,
+    dialogs::created_at,
+    dialogs::updated_at,
+    dialogs::deleted_at,
+);
+
+impl From<DialogRow> for DialogData {
+    fn from(row: DialogRow) -> Self {
+        Self {
+            app_id: row.app_id,
+            owner_user_id: owner_from_db(row.owner_user_id),
+            peer_type: row.peer_type,
+            peer_id: row.peer_id,
+            top_message: row.top_message,
+            read_inbox_max: row.read_inbox_max,
+            unread_count: row.unread_count,
+            pts: row.pts,
+            folder_id: row.folder_id,
+            pinned_order: row.pinned_order,
+            notify_settings: row.notify_settings,
+            notify_settings_from: row.notify_settings_from,
+            updated_at: row.updated_at.timestamp(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Insertable, AsChangeset)]
+#[diesel(table_name = dialogs)]
+struct UpsertDialogRow {
+    pub app_id: i64,
+    pub owner_user_id: i64,
+    pub peer_type: String,
+    pub peer_id: i64,
+    pub top_message: i64,
+    pub read_inbox_max: i64,
+    pub unread_count: i32,
+    pub pts: i64,
+    pub folder_id: i32,
+    pub pinned_order: Option<i32>,
+    pub notify_settings: Option<serde_json::Value>,
+    pub notify_settings_from: Option<i64>,
+    pub updated_at: chrono::DateTime<chrono::Utc>,
+}
+
+impl From<&DialogData> for UpsertDialogRow {
+    fn from(data: &DialogData) -> Self {
+        Self {
+            app_id: data.app_id,
+            owner_user_id: owner_to_db(data.owner_user_id),
+            peer_type: data.peer_type.clone(),
+            peer_id: data.peer_id,
+            top_message: data.top_message,
+            read_inbox_max: data.read_inbox_max,
+            unread_count: data.unread_count,
+            pts: data.pts,
+            folder_id: data.folder_id,
+            pinned_order: data.pinned_order,
+            notify_settings: data.notify_settings.clone(),
+            notify_settings_from: data.notify_settings_from,
+            updated_at: dialog_updated_at(data.updated_at),
+        }
+    }
+}
+
+// ─── Repository 实现 ──────────────────────────────────────────────────────
+
+fn repo_err(e: diesel::result::Error) -> ProtocolError {
+    ProtocolError::InternalError(format!("dialog db: {}", e))
+}
+
+fn pool_err(e: RepositoryError) -> ProtocolError {
+    ProtocolError::InternalError(format!("dialog pool: {}", e))
+}
+
+fn dialog_updated_at(timestamp: i64) -> chrono::DateTime<chrono::Utc> {
+    chrono::DateTime::<chrono::Utc>::from_timestamp(timestamp, 0).unwrap_or_else(Utc::now)
+}
+
+pub struct DieselDialogRepository {
+    pool: DbPool,
+}
+
+impl DieselDialogRepository {
+    pub fn new(pool: DbPool) -> Self {
+        Self { pool }
+    }
+
+    fn observe_slow_query<T>(
+        &self,
+        op_name: &'static str,
+        op: impl FnOnce() -> ProtocolResult<T>,
+    ) -> ProtocolResult<T> {
+        let started_at = std::time::Instant::now();
+        let result = op();
+        log_dialog_repository_slow_operation(
+            "diesel",
+            op_name,
+            started_at.elapsed(),
+            dialog_repository_slow_query_threshold(),
+        );
+        result
+    }
+}
+
+impl DialogRepository for DieselDialogRepository {
+    fn upsert_dialog(&self, dialog: &DialogData) -> ProtocolResult<()> {
+        self.observe_slow_query("dialog_repository.diesel.upsert_dialog", || {
+            let mut conn = self
+                .pool
+                .get()
+                .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
+            let row = UpsertDialogRow::from(dialog);
+
+            let affected = diesel::update(
+                dialogs::table
+                    .filter(dialogs::app_id.eq(dialog.app_id))
+                    .filter(dialogs::owner_user_id.eq(owner_to_db(dialog.owner_user_id)))
+                    .filter(dialogs::peer_type.eq(&dialog.peer_type))
+                    .filter(dialogs::peer_id.eq(dialog.peer_id)),
+            )
+            .set(row.clone())
+            .execute(&mut conn)
+            .map_err(repo_err)?;
+            if affected == 0 {
+                diesel::insert_into(dialogs::table)
+                    .values(row)
+                    .execute(&mut conn)
+                    .map_err(repo_err)?;
+            }
+
+            Ok(())
+        })
+    }
+
+    fn get_dialog(
+        &self,
+        app_id: i64,
+        peer_type: &str,
+        peer_id: i64,
+    ) -> ProtocolResult<Option<DialogData>> {
+        self.observe_slow_query("dialog_repository.diesel.get_dialog", || {
+            let mut conn = self
+                .pool
+                .get()
+                .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
+            let row: Option<DialogRow> = dialogs::table
+                .select(DIALOG_COLUMNS)
+                .filter(dialogs::app_id.eq(app_id))
+                .filter(dialogs::peer_type.eq(peer_type))
+                .filter(dialogs::peer_id.eq(peer_id))
+                .filter(dialogs::deleted_at.is_null())
+                .first(&mut conn)
+                .optional()
+                .map_err(repo_err)?;
+            Ok(row.map(Into::into))
+        })
+    }
+
+    fn get_dialog_for_owner(
+        &self,
+        app_id: i64,
+        owner_user_id: Option<i64>,
+        peer_type: &str,
+        peer_id: i64,
+    ) -> ProtocolResult<Option<DialogData>> {
+        self.observe_slow_query("dialog_repository.diesel.get_dialog_for_owner", || {
+            let mut conn = self
+                .pool
+                .get()
+                .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
+            let row: Option<DialogRow> = dialogs::table
+                .select(DIALOG_COLUMNS)
+                .filter(dialogs::app_id.eq(app_id))
+                .filter(dialogs::owner_user_id.eq(owner_to_db(owner_user_id)))
+                .filter(dialogs::peer_type.eq(peer_type))
+                .filter(dialogs::peer_id.eq(peer_id))
+                .filter(dialogs::deleted_at.is_null())
+                .first(&mut conn)
+                .optional()
+                .map_err(repo_err)?;
+            Ok(row.map(Into::into))
+        })
+    }
+
+    fn get_pinned_dialogs(&self, app_id: i64, limit: i32) -> ProtocolResult<Vec<DialogData>> {
+        self.observe_slow_query("dialog_repository.diesel.get_pinned_dialogs", || {
+            let mut conn = self
+                .pool
+                .get()
+                .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
+            let rows: Vec<DialogRow> = dialogs::table
+                .select(DIALOG_COLUMNS)
+                .filter(dialogs::app_id.eq(app_id))
+                .filter(dialogs::pinned_order.is_not_null())
+                .filter(dialogs::deleted_at.is_null())
+                .order(dialogs::pinned_order.asc())
+                .limit(limit as i64)
+                .load(&mut conn)
+                .map_err(repo_err)?;
+            Ok(rows.into_iter().map(Into::into).collect())
+        })
+    }
+
+    fn list_all_dialogs_for_owner(
+        &self,
+        app_id: i64,
+        owner_user_id: i64,
+        offset: i32,
+        limit: i32,
+    ) -> ProtocolResult<Vec<DialogData>> {
+        self.observe_slow_query(
+            "dialog_repository.diesel.list_all_dialogs_for_owner",
+            || {
+                let mut conn = self
+                    .pool
+                    .get()
+                    .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
+                let rows: Vec<DialogRow> = dialogs::table
+                    .select(DIALOG_COLUMNS)
+                    .filter(dialogs::app_id.eq(app_id))
+                    .filter(
+                        dialogs::owner_user_id
+                            .eq(owner_user_id)
+                            .or(dialogs::owner_user_id
+                                .eq(SHARED_DIALOG_OWNER)
+                                .and(dialogs::peer_type.ne("user"))),
+                    )
+                    .filter(dialogs::deleted_at.is_null())
+                    .load(&mut conn)
+                    .map_err(repo_err)?;
+                Ok(paginate_dialog_list(
+                    rows.into_iter().map(Into::into).collect(),
+                    offset,
+                    limit,
+                ))
+            },
+        )
+    }
+
+    fn list_dialogs_by_folder(
+        &self,
+        app_id: i64,
+        folder_id: i32,
+        limit: i32,
+    ) -> ProtocolResult<Vec<DialogData>> {
+        self.observe_slow_query("dialog_repository.diesel.list_dialogs_by_folder", || {
+            let mut conn = self
+                .pool
+                .get()
+                .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
+            let rows: Vec<DialogRow> = dialogs::table
+                .select(DIALOG_COLUMNS)
+                .filter(dialogs::app_id.eq(app_id))
+                .filter(dialogs::folder_id.eq(folder_id))
+                .filter(dialogs::deleted_at.is_null())
+                .load(&mut conn)
+                .map_err(repo_err)?;
+            let mut dialogs: Vec<DialogData> = rows.into_iter().map(Into::into).collect();
+            sort_dialog_list(&mut dialogs);
+            if limit > 0 && dialogs.len() > limit as usize {
+                dialogs.truncate(limit as usize);
+            }
+            Ok(dialogs)
+        })
+    }
+
+    fn list_all_dialogs(
+        &self,
+        app_id: i64,
+        offset: i32,
+        limit: i32,
+    ) -> ProtocolResult<Vec<DialogData>> {
+        self.observe_slow_query("dialog_repository.diesel.list_all_dialogs", || {
+            let mut conn = self
+                .pool
+                .get()
+                .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
+            let rows: Vec<DialogRow> = dialogs::table
+                .select(DIALOG_COLUMNS)
+                .filter(dialogs::app_id.eq(app_id))
+                .filter(dialogs::deleted_at.is_null())
+                .load(&mut conn)
+                .map_err(repo_err)?;
+            Ok(paginate_dialog_list(
+                rows.into_iter().map(Into::into).collect(),
+                offset,
+                limit,
+            ))
+        })
+    }
+
+    fn update_pinned_order(
+        &self,
+        app_id: i64,
+        peer_type: &str,
+        peer_id: i64,
+        pinned_order: Option<i32>,
+    ) -> ProtocolResult<()> {
+        self.observe_slow_query("dialog_repository.diesel.update_pinned_order", || {
+            let mut conn = self
+                .pool
+                .get()
+                .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
+            diesel::update(
+                dialogs::table
+                    .filter(dialogs::app_id.eq(app_id))
+                    .filter(dialogs::peer_type.eq(peer_type))
+                    .filter(dialogs::peer_id.eq(peer_id)),
+            )
+            .set((
+                dialogs::pinned_order.eq(pinned_order),
+                dialogs::updated_at.eq(crate::db_types::as_db_time(Utc::now())),
+            ))
+            .execute(&mut conn)
+            .map_err(repo_err)?;
+            Ok(())
+        })
+    }
+
+    fn bulk_update_pinned_orders(
+        &self,
+        app_id: i64,
+        updates: Vec<(String, i64, i32)>,
+    ) -> ProtocolResult<()> {
+        self.observe_slow_query("dialog_repository.diesel.bulk_update_pinned_orders", || {
+            let mut conn = self
+                .pool
+                .get()
+                .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
+            conn.transaction(|tx| {
+                let now = crate::db_types::as_db_time(Utc::now());
+                for (peer_type, peer_id, pinned_order) in &updates {
+                    diesel::update(
+                        dialogs::table
+                            .filter(dialogs::app_id.eq(app_id))
+                            .filter(dialogs::peer_type.eq(peer_type))
+                            .filter(dialogs::peer_id.eq(*peer_id)),
+                    )
+                    .set((
+                        dialogs::pinned_order.eq(pinned_order),
+                        dialogs::updated_at.eq(now),
+                    ))
+                    .execute(tx)?;
+                }
+                Ok::<_, diesel::result::Error>(())
+            })
+            .map_err(repo_err)?;
+            Ok(())
+        })
+    }
+
+    fn update_dialog_fields(
+        &self,
+        app_id: i64,
+        peer_type: &str,
+        peer_id: i64,
+        unread_count: Option<i32>,
+        read_inbox_max: Option<i64>,
+        pts: Option<i64>,
+        folder_id: Option<i32>,
+    ) -> ProtocolResult<()> {
+        self.observe_slow_query("dialog_repository.diesel.update_dialog_fields", || {
+            let mut conn = self
+                .pool
+                .get()
+                .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
+            let target = dialogs::table
+                .filter(dialogs::app_id.eq(app_id))
+                .filter(dialogs::peer_type.eq(peer_type))
+                .filter(dialogs::peer_id.eq(peer_id));
+
+            // Build partial update (Diesel requires at least one field)
+            let now = crate::db_types::as_db_time(Utc::now());
+
+            // Use separate update calls for each optional field to avoid complex macros
+            if let Some(v) = unread_count {
+                diesel::update(target.clone())
+                    .set((dialogs::unread_count.eq(v), dialogs::updated_at.eq(now)))
+                    .execute(&mut conn)
+                    .map_err(repo_err)?;
+            }
+            if let Some(v) = read_inbox_max {
+                diesel::update(target.clone())
+                    .set((dialogs::read_inbox_max.eq(v), dialogs::updated_at.eq(now)))
+                    .execute(&mut conn)
+                    .map_err(repo_err)?;
+            }
+            if let Some(v) = pts {
+                diesel::update(target.clone())
+                    .set((dialogs::pts.eq(v), dialogs::updated_at.eq(now)))
+                    .execute(&mut conn)
+                    .map_err(repo_err)?;
+            }
+            if let Some(v) = folder_id {
+                diesel::update(target.clone())
+                    .set((dialogs::folder_id.eq(v), dialogs::updated_at.eq(now)))
+                    .execute(&mut conn)
+                    .map_err(repo_err)?;
+            }
+
+            Ok(())
+        })
+    }
+
+    fn delete_dialog(&self, app_id: i64, peer_type: &str, peer_id: i64) -> ProtocolResult<()> {
+        self.observe_slow_query("dialog_repository.diesel.delete_dialog", || {
+            let mut conn = self
+                .pool
+                .get()
+                .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
+            diesel::update(
+                dialogs::table
+                    .filter(dialogs::app_id.eq(app_id))
+                    .filter(dialogs::peer_type.eq(peer_type))
+                    .filter(dialogs::peer_id.eq(peer_id)),
+            )
+            .set(dialogs::deleted_at.eq(Some(crate::db_types::as_db_time(Utc::now()))))
+            .execute(&mut conn)
+            .map_err(repo_err)?;
+            Ok(())
+        })
+    }
+
+    fn delete_dialog_for_owner(
+        &self,
+        app_id: i64,
+        owner_user_id: Option<i64>,
+        peer_type: &str,
+        peer_id: i64,
+    ) -> ProtocolResult<()> {
+        self.observe_slow_query("dialog_repository.diesel.delete_dialog_for_owner", || {
+            if peer_type != "user" {
+                return self.delete_dialog(app_id, peer_type, peer_id);
+            }
+
+            let mut conn = self
+                .pool
+                .get()
+                .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
+            let now = Some(crate::db_types::as_db_time(Utc::now()));
+            let affected = diesel::update(
+                dialogs::table
+                    .filter(dialogs::app_id.eq(app_id))
+                    .filter(dialogs::owner_user_id.eq(owner_to_db(owner_user_id)))
+                    .filter(dialogs::peer_type.eq(peer_type))
+                    .filter(dialogs::peer_id.eq(peer_id)),
+            )
+            .set(dialogs::deleted_at.eq(now))
+            .execute(&mut conn)
+            .map_err(repo_err)?;
+
+            if affected == 0 && owner_user_id.is_some() {
+                diesel::update(
+                    dialogs::table
+                        .filter(dialogs::app_id.eq(app_id))
+                        .filter(dialogs::owner_user_id.eq(SHARED_DIALOG_OWNER))
+                        .filter(dialogs::peer_type.eq(peer_type))
+                        .filter(dialogs::peer_id.eq(peer_id)),
+                )
+                .set(dialogs::deleted_at.eq(now))
+                .execute(&mut conn)
+                .map_err(repo_err)?;
+            }
+            Ok(())
+        })
+    }
+
+    fn get_next_pinned_order(&self, app_id: i64) -> ProtocolResult<i32> {
+        self.observe_slow_query("dialog_repository.diesel.get_next_pinned_order", || {
+            let mut conn = self
+                .pool
+                .get()
+                .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
+            let max: Option<i32> = dialogs::table
+                .filter(dialogs::app_id.eq(app_id))
+                .filter(dialogs::pinned_order.is_not_null())
+                .filter(dialogs::deleted_at.is_null())
+                .select(diesel::dsl::max(dialogs::pinned_order))
+                .first(&mut conn)
+                .map_err(repo_err)?;
+            Ok(max.unwrap_or(0) + 1)
+        })
+    }
+
+    fn count_dialogs(&self, app_id: i64) -> ProtocolResult<i64> {
+        self.observe_slow_query("dialog_repository.diesel.count_dialogs", || {
+            let mut conn = self
+                .pool
+                .get()
+                .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
+            let count: i64 = dialogs::table
+                .filter(dialogs::app_id.eq(app_id))
+                .filter(dialogs::deleted_at.is_null())
+                .count()
+                .first(&mut conn)
+                .map_err(repo_err)?;
+            Ok(count)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_dialog_repo_type_exists() {
+        let name = std::any::type_name::<DieselDialogRepository>();
+        assert!(name.contains("DieselDialogRepository"));
+    }
+
+    #[test]
+    fn test_upsert_row_from_dialog_data() {
+        let data = DialogData {
+            app_id: 1,
+            owner_user_id: None,
+            peer_type: "user".to_string(),
+            peer_id: 42,
+            top_message: 100,
+            read_inbox_max: 90,
+            unread_count: 5,
+            pts: 200,
+            folder_id: 0,
+            pinned_order: Some(1),
+            notify_settings: None,
+            notify_settings_from: None,
+            updated_at: 0,
+        };
+        let row = UpsertDialogRow::from(&data);
+        assert_eq!(row.app_id, 1);
+        assert_eq!(row.owner_user_id, 0, "shared dialog owner is stored as 0");
+        assert_eq!(row.peer_type, "user");
+        assert_eq!(row.peer_id, 42);
+        assert_eq!(row.unread_count, 5);
+        assert_eq!(row.pinned_order, Some(1));
+    }
+
+    #[test]
+    fn test_dialog_row_into_data() {
+        let row = DialogRow {
+            app_id: 1,
+            owner_user_id: 0,
+            peer_type: "chat".to_string(),
+            peer_id: 99,
+            top_message: 50,
+            read_inbox_max: 40,
+            unread_count: 3,
+            pts: 100,
+            folder_id: 0,
+            pinned_order: None,
+            notify_settings: None,
+            notify_settings_from: None,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+            deleted_at: None,
+        };
+        let data: DialogData = row.into();
+        assert_eq!(
+            data.owner_user_id, None,
+            "stored 0 is the shared dialog owner"
+        );
+        assert_eq!(data.peer_type, "chat");
+        assert_eq!(data.peer_id, 99);
+        assert_eq!(data.unread_count, 3);
+        assert!(data.pinned_order.is_none());
+    }
+}

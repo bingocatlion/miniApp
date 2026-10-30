@@ -1,0 +1,148 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "description": "Backend RPC request volume, error rate, latency and payload observability.",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [
+    {
+      "asDropdown": false,
+      "includeVars": true,
+      "keepTime": true,
+      "tags": [],
+      "targetBlank": false,
+      "title": "messages.sendMessage traces",
+      "tooltip": "Open Tempo Explore for messages.sendMessage traces",
+      "type": "link",
+      "url": "/explore?schemaVersion=1&panes=%7B%22rpcSendMessage%22:%7B%22datasource%22:%22tempo%22,%22queries%22:%5B%7B%22refId%22:%22TraceQL%22,%22query%22:%22%7B%20resource.service.namespace%3D%5C%22uakweb%5C%22%20%26%26%20name%3D%5C%22rpc%20messages.sendMessage%5C%22%20%7D%22%7D%5D,%22range%22:%7B%22from%22:%22now-24h%22,%22to%22:%22now%22%7D%7D%7D"
+    }
+  ],
+  "panels": [
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "targets": [
+        {
+          "expr": "sum by (method, status) (rate(backend_rpc_requests_total[5m]))",
+          "legendFormat": "{{method}} {{status}}"
+        }
+      ],
+      "title": "RPC Requests",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "id": 2,
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, method) (rate(backend_rpc_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "{{method}} p95"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le, method) (rate(backend_rpc_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "{{method}} p99"
+        }
+      ],
+      "title": "RPC Latency",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 8
+      },
+      "id": 3,
+      "targets": [
+        {
+          "expr": "sum by (method) (rate(backend_rpc_decode_errors_total[5m]))",
+          "legendFormat": "{{method}}"
+        }
+      ],
+      "title": "Decode Errors",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 8
+      },
+      "id": 4,
+      "targets": [
+        {
+          "expr": "sum by (method) (rate(backend_rpc_auth_failures_total[5m]))",
+          "legendFormat": "{{method}}"
+        }
+      ],
+      "title": "Auth Failures",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 8
+      },
+      "id": 5,
+      "targets": [
+        {
+          "expr": "sum by (method) (backend_rpc_in_flight)",
+          "legendFormat": "{{method}}"
+        }
+      ],
+      "title": "In-flight RPC",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "10s",
+  "schemaVersion": 39,
+  "tags": [
+    "uakweb",
+    "backend",
+    "rpc"
+  ],
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "title": "Backend RPC",
+  "uid": "backend-rpc",
+  "version": 1
+}

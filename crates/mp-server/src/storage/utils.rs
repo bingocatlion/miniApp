@@ -1,0 +1,219 @@
+#![allow(dead_code)]
+
+//! 存储工具函数
+
+use std::path::{Path, PathBuf};
+use tokio::io::AsyncReadExt;
+
+/// 计算数据的 MD5 哈希值
+pub fn calculate_md5(data: &[u8]) -> String {
+    let digest = md5::compute(data);
+    format!("{:x}", digest)
+}
+
+/// 从异步读取器计算 MD5
+pub async fn calculate_md5_from_reader<R>(mut reader: R) -> std::io::Result<String>
+where
+    R: tokio::io::AsyncRead + Unpin,
+{
+    let mut context = md5::Context::new();
+    let mut buffer = vec![0u8; 8192];
+
+    loop {
+        let n = reader.read(&mut buffer).await?;
+        if n == 0 {
+            break;
+        }
+        context.consume(&buffer[..n]);
+    }
+
+    let digest = context.finalize();
+    Ok(format!("{:x}", digest))
+}
+
+/// 生成散列存储路径
+///
+/// 根据文件ID的前几个字符创建子目录，避免单目录文件过多
+/// 例如: "abc123" -> "ab/c1/abc123"
+pub fn generate_hash_path(file_id: &str) -> PathBuf {
+    let id = file_id.replace('-', "");
+    let part1 = &id[..2.min(id.len())];
+    let part2 = &id[2.min(id.len())..4.min(id.len())];
+
+    PathBuf::from(part1).join(part2).join(file_id)
+}
+
+/// 验证桶名称是否有效
+pub fn validate_bucket_name(name: &str) -> bool {
+    if name.is_empty() || name.len() > 63 {
+        return false;
+    }
+
+    // 只允许小写字母、数字和连字符
+    name.chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+}
+
+/// 验证文件ID格式
+/// 格式: 时间戳_用户哈希_附件类型_文件类型_uuid
+pub fn validate_file_id(file_id: &str) -> bool {
+    let parts: Vec<&str> = file_id.split('_').collect();
+
+    if parts.len() != 5 {
+        return false;
+    }
+
+    // 验证时间戳 (数字)
+    if !parts[0].chars().all(|c| c.is_ascii_digit()) {
+        return false;
+    }
+
+    // 验证用户哈希 (16进制)
+    if !parts[1].chars().all(|c| c.is_ascii_hexdigit()) {
+        return false;
+    }
+
+    // 验证附件类型 (0-255)
+    if parts[2].parse::<u8>().is_err() {
+        return false;
+    }
+
+    // 验证文件类型 (0-255)
+    if parts[3].parse::<u8>().is_err() {
+        return false;
+    }
+
+    // 验证 UUID (简单检查长度)
+    parts[4].len() == 32 && parts[4].chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// 获取文件扩展名
+pub fn get_extension(filename: &str) -> Option<&str> {
+    Path::new(filename).extension().and_then(|ext| ext.to_str())
+}
+
+/// 根据扩展名推断 MIME 类型
+pub fn guess_mime_type(filename: &str) -> Option<String> {
+    let ext = get_extension(filename)?.to_lowercase();
+
+    let mime = match ext.as_str() {
+        // 图片
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "ico" => "image/x-icon",
+        "bmp" => "image/bmp",
+
+        // 视频
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        "avi" => "video/x-msvideo",
+        "mov" => "video/quicktime",
+        "mkv" => "video/x-matroska",
+
+        // 音频
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "ogg" => "audio/ogg",
+        "flac" => "audio/flac",
+        "aac" => "audio/aac",
+
+        // 文档
+        "pdf" => "application/pdf",
+        "doc" => "application/msword",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xls" => "application/vnd.ms-excel",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "ppt" => "application/vnd.ms-powerpoint",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+
+        // 压缩包
+        "zip" => "application/zip",
+        "rar" => "application/x-rar-compressed",
+        "7z" => "application/x-7z-compressed",
+        "tar" => "application/x-tar",
+        "gz" => "application/gzip",
+
+        // 文本
+        "txt" => "text/plain",
+        "html" | "htm" => "text/html",
+        "css" => "text/css",
+        "js" => "application/javascript",
+        "json" => "application/json",
+        "xml" => "application/xml",
+        "md" => "text/markdown",
+
+        _ => return None,
+    };
+
+    Some(mime.to_string())
+}
+
+/// 安全化文件名，移除不安全字符
+pub fn sanitize_filename(filename: &str) -> String {
+    filename
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '.' || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_calculate_md5() {
+        let data = b"hello world";
+        let hash = calculate_md5(data);
+        assert_eq!(hash, "5eb63bbbe01eeed093cb22bb8f5acdc3");
+    }
+
+    #[test]
+    fn test_generate_hash_path() {
+        let path = generate_hash_path("abc123def456");
+        assert_eq!(path, PathBuf::from("ab/c1/abc123def456"));
+    }
+
+    #[test]
+    fn test_validate_bucket_name() {
+        assert!(validate_bucket_name("public"));
+        assert!(validate_bucket_name("my-bucket"));
+        assert!(!validate_bucket_name(""));
+        assert!(!validate_bucket_name("-bucket"));
+        assert!(!validate_bucket_name("bucket-"));
+        assert!(!validate_bucket_name("BUCKET"));
+    }
+
+    #[test]
+    fn test_validate_file_id() {
+        // 有效格式: 时间戳_用户哈希_附件类型_文件类型_uuid
+        assert!(validate_file_id(
+            "1704067200_abc123def456_1_2_abcdef1234567890abcdef1234567890"
+        ));
+        assert!(!validate_file_id("invalid"));
+        assert!(!validate_file_id("1234_hash_type")); // 缺少部分
+    }
+
+    #[test]
+    fn test_guess_mime_type() {
+        assert_eq!(guess_mime_type("image.jpg"), Some("image/jpeg".to_string()));
+        assert_eq!(guess_mime_type("video.mp4"), Some("video/mp4".to_string()));
+        assert_eq!(guess_mime_type("file.unknown"), None);
+    }
+
+    #[test]
+    fn test_sanitize_filename() {
+        assert_eq!(sanitize_filename("hello world.txt"), "hello_world.txt");
+        assert_eq!(sanitize_filename("file@#$.pdf"), "file___.pdf");
+    }
+}

@@ -1,0 +1,29 @@
+groups:
+  - name: backend.mq.acceptance
+    interval: 5s
+    rules:
+      - alert: MqBacklogHighAcceptance
+        expr: |
+          max(rabbitmq_queue_messages_ready{job=~"rabbitmq|rabbitmq-per-object",queue!~".*dlq.*|.*dead.*"}) > 0
+        for: 15s
+        labels:
+          severity: acceptance
+          component: mq
+        annotations:
+          summary: Acceptance-only RabbitMQ backlog signal is firing
+          description: RabbitMQ ready queue messages were observed by Prometheus during MQ observability acceptance.
+
+      - alert: MqConsumerLagHighAcceptance
+        expr: |
+          max(rabbitmq_queue_messages_unacked{job=~"rabbitmq|rabbitmq-per-object",queue!~".*dlq.*|.*dead.*"}) > 0
+          or max(
+            rabbitmq_queue_messages_ready{job=~"rabbitmq|rabbitmq-per-object",queue!~".*dlq.*|.*dead.*"}
+            unless rabbitmq_queue_consumers{job=~"rabbitmq|rabbitmq-per-object",queue!~".*dlq.*|.*dead.*"} > 0
+          ) > 0
+        for: 15s
+        labels:
+          severity: acceptance
+          component: mq
+        annotations:
+          summary: Acceptance-only RabbitMQ consumer lag signal is firing
+          description: RabbitMQ unacked messages or ready messages without consumers were observed during MQ observability acceptance.

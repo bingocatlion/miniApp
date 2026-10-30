@@ -1,0 +1,86 @@
+groups:
+  - name: backend.slo
+    interval: 30s
+    rules:
+      - record: backend:slo_availability:ratio5m
+        expr: avg(up{job="backend"})
+
+      - record: backend:slo_http_p95_seconds:5m
+        expr: histogram_quantile(0.95, sum(rate(backend_http_request_duration_seconds_bucket[5m])) by (le))
+
+      - record: backend:slo_rpc_p95_seconds:5m
+        expr: histogram_quantile(0.95, sum(rate(backend_rpc_request_duration_seconds_bucket[5m])) by (le))
+
+      - record: backend:slo_message_delivery_success:ratio5m
+        expr: |
+          (
+            (
+              sum(rate(backend_im_messages_delivered_total{delivery_stage="websocket"}[5m]))
+              /
+              (
+                (sum(rate(backend_im_messages_delivered_total{delivery_stage="websocket"}[5m])) or vector(0))
+                + (sum(rate(backend_im_messages_failed_total{delivery_stage="websocket"}[5m])) or vector(0))
+              )
+            )
+            and
+            (
+              (sum(rate(backend_im_messages_delivered_total{delivery_stage="websocket"}[5m])) or vector(0))
+              + (sum(rate(backend_im_messages_failed_total{delivery_stage="websocket"}[5m])) or vector(0)) > 0
+            )
+          )
+          or
+          (
+            vector(1)
+            and
+            (
+              (sum(rate(backend_im_messages_delivered_total{delivery_stage="websocket"}[5m])) or vector(0))
+              + (sum(rate(backend_im_messages_failed_total{delivery_stage="websocket"}[5m])) or vector(0)) == 0
+            )
+          )
+
+      - record: backend:slo_updates_get_difference_p95_seconds:5m
+        expr: histogram_quantile(0.95, sum(rate(backend_updates_get_difference_duration_seconds_bucket[5m])) by (le))
+
+      - record: backend:slo_file_upload_success:ratio5m
+        expr: |
+          (
+            (
+              sum(rate(backend_file_operations_total{operation=~"upload|multipart_upload",status="ok"}[5m]))
+              /
+              sum(rate(backend_file_operations_total{operation=~"upload|multipart_upload"}[5m]))
+            )
+            and
+            (
+              sum(rate(backend_file_operations_total{operation=~"upload|multipart_upload"}[5m])) > 0
+            )
+          )
+          or
+          (
+            vector(1)
+            and
+            (
+              sum(rate(backend_file_operations_total{operation=~"upload|multipart_upload"}[5m])) == 0
+            )
+          )
+
+      - record: backend:slo_push_terminal_failure:ratio5m
+        expr: |
+          (
+            (
+              (sum(rate(backend_updates_external_push_retry_total{result="terminal"}[5m])) or vector(0))
+              /
+              (sum(rate(backend_updates_external_push_retry_total{result=~"succeeded|rescheduled|terminal"}[5m])) or vector(0))
+            )
+            and
+            (
+              (sum(rate(backend_updates_external_push_retry_total{result=~"succeeded|rescheduled|terminal"}[5m])) or vector(0)) > 0
+            )
+          )
+          or
+          (
+            vector(0)
+            and
+            (
+              (sum(rate(backend_updates_external_push_retry_total{result=~"succeeded|rescheduled|terminal"}[5m])) or vector(0)) == 0
+            )
+          )

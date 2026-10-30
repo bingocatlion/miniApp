@@ -1,0 +1,260 @@
+//! S4-C01/C02 (P2-IM): ab_im schema placement, TenantTx and row-level security on a fully migrated PostgreSQL
+//! database (tests/support/pg_test_db.rs; needs TEST_DATABASE_URL or DATABASE_URL of a throwaway server).
+//!
+//! Contract:
+//! * IM tables live in schema `ab_im` and resolve unqualified through the default search_path.
+//! * `TenantTx` pins `ab.tenant_id` as the first statement of its transaction and the setting never outlives it.
+//! * `ab_im.derive_tenant_id()` fills `tenant_id` from the app binding and rejects contradictions.
+//! * For the service role `ab_im_app`, RLS shows nothing without a transaction tenant and only the tenant's rows
+//!   inside `TenantTx`; cross-tenant writes are rejected.
+#![cfg(feature = "diesel-backend")]
+
+#[path = "support/pg_test_db.rs"]
+mod pg_test_db;
+
+use diesel::connection::{InstrumentationEvent, SimpleConnection};
+use diesel::sql_types::{BigInt, Text};
+use diesel::{Connection, PgConnection, QueryableByName, RunQueryDsl};
+use mp_server::repository::diesel_impl::tenant_tx::{current_tenant, resolve_app_tenant};
+use mp_server::repository::diesel_impl::TenantTx;
+use mp_server::repository::RepositoryError;
+use std::sync::{Arc, Mutex};
+use uuid::Uuid;
+
+#[derive(QueryableByName)]
+struct CountRow {
+    #[diesel(sql_type = BigInt)]
+    n: i64,
+}
+
+#[derive(QueryableByName)]
+struct TextRow {
+    #[diesel(sql_type = Text)]
+    v: String,
+}
+
+/// Fresh migrated database and a connection to it.
+fn migrated(label: &str) -> PgConnection {
+    let url = pg_test_db::fresh_database_url(label);
+    PgConnection::establish(&url).expect("connect to migrated test database")
+}
+
+/// Bind `app_id` to `tenant_id` (tenant_app_id_mappings, interim ab_app_id binding).
+fn bind_app(conn: &mut PgConnection, tenant_id: Uuid, app_id: i64) {
+    conn.batch_execute(&format!(
+        "INSERT INTO tenant_app_id_mappings (tenant_id, app_id, label, ab_app_id, environment) \
+         VALUES ('{tenant_id}', {app_id}, 'test', ab_im.legacy_ab_app_id('{tenant_id}', {app_id}), 'sandbox')"
+    ))
+    .expect("bind app to tenant");
+}
+
+fn count(conn: &mut PgConnection, sql: &str) -> i64 {
+    diesel::sql_query(sql)
+        .get_result::<CountRow>(conn)
+        .expect("count query")
+        .n
+}
+
+fn db_error_message(err: &diesel::result::Error) -> String {
+    match err {
+        diesel::result::Error::DatabaseError(_, info) => info.message().to_string(),
+        other => other.to_string(),
+    }
+}
+
+#[test]
+fn im_tables_live_in_ab_im_and_resolve_unqualified() {
+    let mut conn = migrated("im_schema");
+    for table in [
+        "users",
+        "protocol_messages",
+        "chats",
+        "dialogs",
+        "pts_counters",
+        "tenant_app_id_mappings",
+    ] {
+        let n = count(
+            &mut conn,
+            &format!("SELECT count(*)::bigint AS n FROM pg_tables WHERE schemaname = 'ab_im' AND tablename = '{table}'"),
+        );
+        assert_eq!(n, 1, "{table} must live in schema ab_im");
+        let n = count(
+            &mut conn,
+            &format!("SELECT count(*)::bigint AS n FROM pg_tables WHERE schemaname = 'public' AND tablename = '{table}'"),
+        );
+        assert_eq!(n, 0, "{table} must no longer be in public");
+    }
+    // unqualified names resolve for a new session (database default search_path)
+    let v = diesel::sql_query("SELECT current_setting('search_path') AS v")
+        .get_result::<TextRow>(&mut conn)
+        .expect("search_path")
+        .v;
+    assert!(
+        v.starts_with("ab_im"),
+        "search_path starts with ab_im, got {v}"
+    );
+    // the system-management seed (2026-03-04-000010) is readable through the unqualified name
+    assert!(count(&mut conn, "SELECT count(*)::bigint AS n FROM users") >= 1);
+}
+
+#[test]
+fn tenant_tx_pins_the_transaction_tenant_and_discards_it_after_commit() {
+    let mut conn = migrated("tenant_tx_pin");
+    let tenant = Uuid::now_v7();
+    bind_app(&mut conn, tenant, 101);
+
+    let seen = TenantTx::run_for_app(&mut conn, 101, |c, t| {
+        assert_eq!(t, tenant);
+        current_tenant(c)
+    })
+    .expect("tenant tx");
+    assert_eq!(seen, Some(tenant), "ab.tenant_id inside the transaction");
+    assert_eq!(
+        current_tenant(&mut conn).expect("after"),
+        None,
+        "setting must not outlive the transaction"
+    );
+
+    let err = TenantTx::run_for_app(&mut conn, 999, |_, _| Ok(())).expect_err("unbound app");
+    assert!(
+        matches!(err, RepositoryError::Validation(_)),
+        "unbound app fails closed: {err:?}"
+    );
+    assert_eq!(resolve_app_tenant(&mut conn, 999).expect("resolve"), None);
+}
+
+#[test]
+fn tenant_tx_first_statement_is_set_config() {
+    let mut conn = migrated("tenant_tx_instr");
+    let tenant = Uuid::now_v7();
+    bind_app(&mut conn, tenant, 102);
+    let events: Arc<Mutex<Vec<String>>> = Arc::default();
+    let sink = events.clone();
+    conn.set_instrumentation(move |event: InstrumentationEvent<'_>| {
+        let line = match event {
+            InstrumentationEvent::BeginTransaction { .. } => Some("BEGIN".to_string()),
+            InstrumentationEvent::StartQuery { query, .. } => Some(query.to_string()),
+            _ => None,
+        };
+        if let Some(line) = line {
+            sink.lock().expect("events").push(line);
+        }
+    });
+    TenantTx::run(&mut conn, tenant, |c| {
+        diesel::sql_query("SELECT 1::bigint AS n").get_result::<CountRow>(c)?;
+        Ok(())
+    })
+    .expect("tenant tx");
+    let events = events.lock().expect("events").clone();
+    let begin = events
+        .iter()
+        .position(|e| e == "BEGIN")
+        .expect("transaction began");
+    let first = events
+        .iter()
+        .skip(begin + 1)
+        .find(|e| !e.trim().is_empty() && !e.starts_with("BEGIN"))
+        .expect("statement");
+    assert!(
+        first.contains("set_config"),
+        "first statement in the transaction pins the tenant: {events:?}"
+    );
+}
+
+#[test]
+fn derive_tenant_id_fills_from_the_app_binding_and_rejects_contradictions() {
+    let mut conn = migrated("derive_tenant");
+    let tenant = Uuid::now_v7();
+    let other = Uuid::now_v7();
+    bind_app(&mut conn, tenant, 103);
+    bind_app(&mut conn, other, 104);
+
+    conn.batch_execute(
+        "INSERT INTO user_contacts (app_id, owner_user_id, contact_user_id) VALUES (103, 1, 2)",
+    )
+    .expect("insert without tenant_id");
+    let filled =
+        diesel::sql_query("SELECT tenant_id::text AS v FROM user_contacts WHERE app_id = 103")
+            .get_result::<TextRow>(&mut conn)
+            .expect("row")
+            .v;
+    assert_eq!(
+        filled,
+        tenant.to_string(),
+        "tenant_id derived from the app binding"
+    );
+
+    let err = conn
+        .batch_execute(
+            "INSERT INTO user_contacts (app_id, owner_user_id, contact_user_id) VALUES (105, 1, 2)",
+        )
+        .expect_err("unbound app must be rejected");
+    assert!(
+        db_error_message(&err).contains("AB_TENANT_UNRESOLVED"),
+        "{err}"
+    );
+
+    let err = conn
+        .batch_execute(&format!(
+            "INSERT INTO user_contacts (tenant_id, app_id, owner_user_id, contact_user_id) VALUES ('{other}', 103, 1, 3)"
+        ))
+        .expect_err("tenant contradicting the app binding must be rejected");
+    assert!(
+        db_error_message(&err).contains("AB_TENANT_MISMATCH"),
+        "{err}"
+    );
+}
+
+#[test]
+fn rls_shows_only_the_transaction_tenant_to_ab_im_app_and_rejects_cross_tenant_writes() {
+    let mut conn = migrated("rls_im_app");
+    let tenant_a = Uuid::now_v7();
+    let tenant_b = Uuid::now_v7();
+    bind_app(&mut conn, tenant_a, 201);
+    bind_app(&mut conn, tenant_b, 202);
+    conn.batch_execute(
+        "INSERT INTO user_contacts (app_id, owner_user_id, contact_user_id) VALUES (201, 1, 2), (201, 1, 3), (202, 5, 6)",
+    )
+    .expect("seed as owner");
+    conn.batch_execute("SET ROLE ab_im_app")
+        .expect("switch to the IM service role");
+
+    assert_eq!(
+        count(&mut conn, "SELECT count(*)::bigint AS n FROM user_contacts"),
+        0,
+        "no tenant = no rows"
+    );
+
+    let visible = TenantTx::run(&mut conn, tenant_a, |c| {
+        Ok(count(c, "SELECT count(*)::bigint AS n FROM user_contacts"))
+    })
+    .expect("tenant A read");
+    assert_eq!(visible, 2, "only tenant A rows are visible");
+
+    let err = TenantTx::run(&mut conn, tenant_a, |c| {
+        c.batch_execute(
+            "INSERT INTO user_contacts (app_id, owner_user_id, contact_user_id) VALUES (202, 7, 8)",
+        )?;
+        Ok(())
+    })
+    .expect_err("cross-tenant insert must be rejected");
+    assert!(
+        matches!(
+            err,
+            RepositoryError::Query(_)
+                | RepositoryError::Internal(_)
+                | RepositoryError::Validation(_)
+                | RepositoryError::AlreadyExists(_)
+        ),
+        "{err:?}"
+    );
+    conn.batch_execute("RESET ROLE").expect("reset role");
+    assert_eq!(
+        count(
+            &mut conn,
+            "SELECT count(*)::bigint AS n FROM user_contacts WHERE app_id = 202"
+        ),
+        1,
+        "nothing written"
+    );
+}

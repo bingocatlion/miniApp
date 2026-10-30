@@ -1,4 +1,15 @@
 {
   "$comment": "Justified exceptions for scripts/ci/brand-check.mjs: {path glob, term (lowercase), reason}. Unused entries fail the check.",
-  "entries": []
+  "entries": [
+    {
+      "path": "db/migrations/im/**",
+      "term": "uakweb",
+      "reason": "db/migrations/im = upstream ab_im migrations carried over byte-for-byte (f2 task 6.7, locked in db/migrations.lock.json; editing a locked migration is forbidden)"
+    },
+    {
+      "path": "db/migrations/im/**",
+      "term": "agent base",
+      "reason": "db/migrations/im = upstream ab_im migrations carried over byte-for-byte (f2 task 6.7, locked in db/migrations.lock.json; editing a locked migration is forbidden)"
+    }
+  ]
 }

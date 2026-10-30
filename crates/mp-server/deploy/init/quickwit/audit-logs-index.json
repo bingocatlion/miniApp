@@ -1,0 +1,157 @@
+{
+  "version": "0.8",
+  "index_id": "audit-logs",
+  "doc_mapping": {
+    "mode": "dynamic",
+    "field_mappings": [
+      {
+        "name": "id",
+        "type": "text",
+        "tokenizer": "raw",
+        "stored": true
+      },
+      {
+        "name": "timestamp",
+        "type": "datetime",
+        "input_formats": ["iso8601", "rfc3339"],
+        "output_format": "iso8601",
+        "stored": true,
+        "fast": true
+      },
+      {
+        "name": "level",
+        "type": "text",
+        "tokenizer": "raw",
+        "stored": true,
+        "fast": true
+      },
+      {
+        "name": "user_id",
+        "type": "text",
+        "tokenizer": "raw",
+        "stored": true,
+        "fast": true
+      },
+      {
+        "name": "tenant_id",
+        "type": "text",
+        "tokenizer": "raw",
+        "stored": true,
+        "fast": true
+      },
+      {
+        "name": "action",
+        "type": "text",
+        "tokenizer": "raw",
+        "stored": true,
+        "fast": true
+      },
+      {
+        "name": "resource_type",
+        "type": "text",
+        "tokenizer": "raw",
+        "stored": true,
+        "fast": true
+      },
+      {
+        "name": "resource_id",
+        "type": "text",
+        "tokenizer": "raw",
+        "stored": true
+      },
+      {
+        "name": "ip_address",
+        "type": "text",
+        "tokenizer": "raw",
+        "stored": true
+      },
+      {
+        "name": "user_agent",
+        "type": "text",
+        "tokenizer": "default",
+        "stored": true
+      },
+      {
+        "name": "request_method",
+        "type": "text",
+        "tokenizer": "raw",
+        "stored": true,
+        "fast": true
+      },
+      {
+        "name": "request_path",
+        "type": "text",
+        "tokenizer": "default",
+        "stored": true
+      },
+      {
+        "name": "request_body",
+        "type": "text",
+        "tokenizer": "default",
+        "stored": true
+      },
+      {
+        "name": "response_status",
+        "type": "u64",
+        "stored": true,
+        "fast": true
+      },
+      {
+        "name": "response_time_ms",
+        "type": "u64",
+        "stored": true,
+        "fast": true
+      },
+      {
+        "name": "success",
+        "type": "bool",
+        "stored": true,
+        "fast": true
+      },
+      {
+        "name": "error_message",
+        "type": "text",
+        "tokenizer": "default",
+        "stored": true
+      },
+      {
+        "name": "old_value",
+        "type": "json",
+        "stored": true
+      },
+      {
+        "name": "new_value",
+        "type": "json",
+        "stored": true
+      },
+      {
+        "name": "metadata",
+        "type": "json",
+        "stored": true
+      }
+    ],
+    "timestamp_field": "timestamp",
+    "tag_fields": ["tenant_id", "user_id", "action", "resource_type", "level"]
+  },
+  "search_settings": {
+    "default_search_fields": ["action", "resource_type", "request_path", "error_message"]
+  },
+  "indexing_settings": {
+    "commit_timeout_secs": 30,
+    "docstore_compression_level": 8,
+    "docstore_blocksize": 1000000,
+    "merge_policy": {
+      "type": "stable_log",
+      "merge_factor": 10,
+      "max_merge_factor": 12,
+      "min_level_num_docs": 100000
+    },
+    "resources": {
+      "heap_size": "2 GB"
+    }
+  },
+  "retention": {
+    "period": "90 days",
+    "schedule": "daily"
+  }
+}

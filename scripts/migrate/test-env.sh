@@ -18,7 +18,7 @@
 #  * Data lives on tmpfs; nothing persists after teardown.
 # Inside `run`, scripts/migrate/test-env/ is prepended to PATH: it provides `psql`, `pg_isready` and `redis-cli`
 # wrappers that execute inside the throwaway containers when the host lacks those clients.
-# Environment: MP_TEST_ENV_ID, PG_IMAGE, REDIS_IMAGE, NATS_IMAGE, MP_TEST_ENV_NATS=0 (skip NATS), MP_TEST_ENV_MIGRATE=1
+# Environment: MP_TEST_ENV_ID, MP_TEST_PG_DB (default mp_platform), PG_IMAGE, REDIS_IMAGE, NATS_IMAGE, MP_TEST_ENV_NATS=0 (skip NATS), MP_TEST_ENV_MIGRATE=1
 # (apply backend migrations before the command in `run`), MP_TEST_ENV_SCYLLA=1 (also start a throwaway ScyllaDB for the
 # optional `scylla-backend` feature, ADR-0022; SCYLLA_IMAGE overrides the image).
 # ScyllaDB: the driver connects to the address the node advertises, so the node runs with broadcast-rpc-address
@@ -37,6 +37,7 @@ MINIO_IMAGE="${MINIO_IMAGE:-minio/minio:latest}"   # same as deploy/local; set M
 MINIO_USER="${MINIO_USER:-mp_test_only}"; MINIO_PASSWORD="${MINIO_PASSWORD:-mp_test_only_password}"   # throwaway credential, not a secret
 WITH_SCYLLA="${MP_TEST_ENV_SCYLLA:-0}"
 PG_PASSWORD="${PG_PASSWORD:-mp_test_only}"   # throwaway container credential, not a secret
+PG_DB="${MP_TEST_PG_DB:-mp_platform}"   # database name used by the platform (f2 task 1.2)
 RESERVED_PORTS=" 5432 55432 15432 6379 6399 9000 9001 8848 9848 9092 9093 4222 9042 19042 29042 "
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 LABEL="mp.test-env=1"
@@ -116,7 +117,7 @@ start_containers() {
   # POSTGRES_HOST_AUTH_METHOD=trust: avoids SCRAM (OpenSSL HMAC in libpq) on r2d2 background connects that race
   # process exit after OpenSSL atexit cleanup -- the cause of intermittent SIGSEGV at test-binary exit
   # (recorded defect D-S2-05). Throwaway, loopback-only container.
-  docker run -d --name "${PG_NAME}" --label "${LABEL}" -e POSTGRES_PASSWORD="${PG_PASSWORD}" -e POSTGRES_DB=mp_test \
+  docker run -d --name "${PG_NAME}" --label "${LABEL}" -e POSTGRES_PASSWORD="${PG_PASSWORD}" -e POSTGRES_DB="${PG_DB}" \
     -e POSTGRES_HOST_AUTH_METHOD=trust \
     -p 127.0.0.1::5432 --tmpfs /var/lib/postgresql/data "${PG_IMAGE}" >/dev/null
   docker run -d --name "${REDIS_NAME}" --label "${LABEL}" -p 127.0.0.1::6379 "${REDIS_IMAGE}" \
@@ -128,10 +129,10 @@ start_containers() {
   fi
   # pg_isready over TCP inside the container: the entrypoint's temporary init server listens on the socket only,
   # so this waits for the final server.
-  wait_ready postgres docker exec "${PG_NAME}" pg_isready -h 127.0.0.1 -U postgres -d mp_test
+  wait_ready postgres docker exec "${PG_NAME}" pg_isready -h 127.0.0.1 -U postgres -d "${PG_DB}"
   wait_ready redis docker exec "${REDIS_NAME}" redis-cli ping
   wait_ready minio docker exec "${MINIO_NAME}" sh -c 'curl -sf http://127.0.0.1:9000/minio/health/live || mc ready local >/dev/null 2>&1'
-  docker exec "${PG_NAME}" psql -h 127.0.0.1 -U postgres -d mp_test -qc \
+  docker exec "${PG_NAME}" psql -h 127.0.0.1 -U postgres -d "${PG_DB}" -qc \
     'CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS pgcrypto;' >/dev/null
   if [[ "${WITH_SCYLLA}" == 1 ]]; then start_scylla; fi
 }
@@ -144,7 +145,7 @@ print_exports() {
   check_port postgres "$pg"; check_port redis "$redis"; check_port minio "$minio"
   if [[ "${WITH_NATS}" == 1 ]]; then nats="$(host_port "${NATS_NAME}" 4222)"; check_port nats "$nats"; fi
   # sslmode=disable: the throwaway server has no TLS.
-  local url="postgres://postgres:${PG_PASSWORD}@127.0.0.1:${pg}/mp_test?sslmode=disable"
+  local url="postgres://postgres:${PG_PASSWORD}@127.0.0.1:${pg}/${PG_DB}?sslmode=disable"
   cat <<EOF
 export DATABASE_URL='${url}'
 export TEST_DATABASE_URL='${url}'
@@ -186,7 +187,7 @@ migrate() {
   log "applying $(ls -d "${dir}"/*/ | wc -l | tr -d ' ') migrations from crates/mp-server/migrations"
   for m in $(ls -d "${dir}"/*/ | sort); do
     [[ -f "${m}up.sql" ]] || continue
-    docker exec -i "${PG_NAME}" psql -h 127.0.0.1 -U postgres -d mp_test -v ON_ERROR_STOP=1 -q < "${m}up.sql" >/dev/null \
+    docker exec -i "${PG_NAME}" psql -h 127.0.0.1 -U postgres -d "${PG_DB}" -v ON_ERROR_STOP=1 -q < "${m}up.sql" >/dev/null \
       || { log "migration failed: $(basename "$m")"; exit 1; }
   done
   log "migrations applied"
@@ -209,7 +210,7 @@ run() {
   eval "$(print_exports)"
   [[ "${MP_TEST_ENV_MIGRATE:-0}" == 1 ]] && migrate
   # libpq defaults so a bare `psql` reaches the throwaway database too.
-  export PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD="${PG_PASSWORD}" PGDATABASE=mp_test
+  export PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD="${PG_PASSWORD}" PGDATABASE="${PG_DB}"
   PGPORT="$(host_port "${PG_NAME}" 5432)"; export PGPORT
   export PATH="${ROOT}/scripts/migrate/test-env:${PATH}"
   log "running: $*"

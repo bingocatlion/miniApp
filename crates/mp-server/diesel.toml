@@ -1,0 +1,18 @@
+# For documentation on how to configure this file,
+# see https://diesel.rs/guides/configuring-diesel-cli
+#
+# S4-C01 (P2-IM): IM tables live in schema ab_im. `diesel print-schema` prints that schema (dialogs excluded: no
+# primary key) to stdout; scripts/migrate/print-im-schema.mjs flattens the output into the generated block of
+# src/schema.rs (unqualified names, resolved by search_path `ab_im, public`). There is no `file` entry on purpose:
+# an automatic print on `diesel migration run` would overwrite the flattened block and the public tables of other
+# domains kept in src/schema.rs.
+#   diesel print-schema --database-url <migrated scratch db> > /tmp/ab_im.rs
+#   node scripts/migrate/print-im-schema.mjs /tmp/ab_im.rs
+
+[print_schema]
+schema = "ab_im"
+except_tables = ["dialogs"]
+custom_type_derives = ["diesel::query_builder::QueryId"]
+
+[migrations_directory]
+dir = "migrations"

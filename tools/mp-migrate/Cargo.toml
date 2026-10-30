@@ -1,0 +1,20 @@
+[package]
+name = "mp-migrate"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+description = "Operational tool: bootstrap-local, up (gate + migrations as mp_migrator + roles.sql/rls.sql), status, check, reset-local (f2 tasks 6.2-6.14)"
+
+[features]
+default = []
+# Build with the db/migrations/im set (`up --set core,im`).
+im = ["mp-migrations/im"]
+
+[dependencies]
+mp-migrations = { path = "../../crates/infra/migrations" }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[dev-dependencies]
+url = "2"

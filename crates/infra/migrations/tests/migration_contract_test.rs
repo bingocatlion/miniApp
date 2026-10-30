@@ -1,0 +1,348 @@
+//! Per-migration contract tests (ops/cicd-and-migrations.md §6.2 "测试", f2 tasks 6.3–6.6): empty database up,
+//! the migration's objects and constraints present, RLS in force after roles.sql + rls.sql, `down` reverts it
+//! (with every later migration) and a second `up` restores it.
+//!   scripts/migrate/test-env.sh run -- cargo test -p mp-migrations --test migration_contract_test -- --ignored --test-threads=1
+
+mod common;
+
+use common::*;
+use mp_migrations::runner::{self, MigrationSet};
+
+/// `seq` = migration number (0000 → 0). `present` must hold after up, `gone` after reverting `seq`.
+fn contract(seq: usize, present: &[&str], gone: &[&str]) {
+    fresh_up();
+    assert_all(present);
+    revert_to(seq);
+    assert_all(gone);
+    let r = runner::up(&migrator_url(), MigrationSet::Core).expect("up after down");
+    assert_eq!(r.applied.len(), 15 - seq);
+    assert_all(present);
+    runner::check(&service_url()).expect("ready after up → down → up");
+}
+
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0000_contract_test() {
+    contract(
+        0,
+        &[
+            "substring(mp_platform.uuid_v7()::text, 15, 1) = '7'",
+            "mp_platform.uuid_v7('2020-01-01') < mp_platform.uuid_v7('2030-01-01')",
+            "to_regtype('mp_platform.sha256') IS NOT NULL AND to_regtype('mp_platform.environment') IS NOT NULL",
+            "to_regprocedure('mp_platform.touch_updated_at()') IS NOT NULL",
+            &exists("mp_platform.idempotency_key"),
+            &exists("mp_platform.platform_settings"),
+            &exists("mp_platform.worker_lease"),
+            &exists("mp_platform.async_job"),
+            &policy("mp_platform.idempotency_key", "p_tenant_isolation"),
+            &policy("mp_platform.async_job", "p_worker_all"),
+            "EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'mp_platform.platform_settings'::regclass AND tgname = 'trg_touch_updated_at')",
+        ],
+        &["to_regnamespace('mp_platform') IS NULL", "to_regclass('public.tenants') IS NULL"],
+    );
+    let e = rejected("SELECT '\\x00'::bytea::mp_platform.sha256");
+    assert!(e.contains("sha256_check"), "{e}");
+    let e = rejected("SELECT 'staging'::mp_platform.environment");
+    assert!(e.contains("environment_check"), "{e}");
+}
+
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0001_contract_test() {
+    contract(
+        1,
+        &[
+            &exists("public.tenants"),
+            &exists("public.users"),
+            &exists("public.routers"),
+            &exists("public.casbin_rule"),
+            &exists("public.files"),
+            &exists("public.auth_refresh_sessions"),
+            &exists("public.auth_session_outbox"),
+            "to_regclass('public.audit_logs') IS NULL AND to_regclass('public.documents') IS NULL AND to_regclass('public.admin_logs') IS NULL",
+            "EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.users'::regclass AND attname = 'public_id' AND attnotnull)",
+            "EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.tenants'::regclass AND attname = 'tenant_ref')",
+            "EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.routers'::regclass AND attname = 'surface')",
+            &exists("public.ix_files_app_owner"),
+            &policy("public.users", "p_tenant_isolation"),
+            &policy("public.files", "p_tenant_isolation"),
+            &policy("public.auth_session_outbox", "p_tenant_isolation"),
+            &policy("public.tenants", "p_tenant_isolation"),
+        ],
+        &["to_regclass('public.tenants') IS NULL", "to_regclass('public.files') IS NULL"],
+    );
+}
+
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0002_contract_test() {
+    contract(
+        2,
+        &[
+            &exists("mp_saas.tenant_plan"),
+            &exists("mp_saas.tenant_settings"),
+            &exists("mp_saas.tenant_domain"),
+            &exists("mp_saas.tenant_application"),
+            &exists("mp_saas.tenant_i18n_override"),
+            &exists("mp_saas.featured_slot"),
+            &exists("mp_saas.quota_usage"),
+            &policy("mp_saas.tenant_settings", "p_tenant_isolation"),
+            "NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'mp_saas.tenant_plan'::regclass)",
+        ],
+        &["to_regnamespace('mp_saas') IS NULL"],
+    );
+    let e =
+        rejected("INSERT INTO mp_saas.tenant_plan (name, platform_sample_ratio) VALUES ('p', 101)");
+    assert!(e.contains("platform_sample_ratio"), "{e}");
+}
+
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0003_contract_test() {
+    contract(
+        3,
+        &[
+            &exists("mp_identity.host_app"),
+            &exists("mp_identity.host_app_key"),
+            &exists("mp_identity.host_app_admin"),
+            &exists("mp_identity.push_credential"),
+            &exists("mp_identity.ix_host_key_lookup"),
+            &policy("mp_identity.host_app", "p_tenant_isolation"),
+            &policy("mp_identity.host_app_key", "p_tenant_isolation"),
+            &policy("mp_identity.push_credential", "p_tenant_isolation"),
+        ],
+        &["to_regnamespace('mp_identity') IS NULL"],
+    );
+}
+
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0004_contract_test() {
+    contract(
+        4,
+        &[
+            &exists("mp_developer.developer_org"),
+            &exists("mp_developer.developer_member"),
+            &exists("mp_developer.member_invite"),
+            &exists("mp_developer.ux_org_single_owner"),
+            &policy("mp_developer.developer_member", "p_tenant_isolation"),
+            &policy("mp_developer.member_invite", "p_tenant_isolation"),
+        ],
+        &["to_regnamespace('mp_developer') IS NULL"],
+    );
+}
+
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0005_contract_test() {
+    contract(
+        5,
+        &[
+            "EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm')",
+            "(SELECT a.amname FROM pg_class c JOIN pg_am a ON a.oid = c.relam WHERE c.oid = 'mp_miniapp.ix_miniapp_name_trgm'::regclass) = 'gin'",
+            &exists("mp_miniapp.miniapp"),
+            &exists("mp_miniapp.miniapp_i18n"),
+            &exists("mp_miniapp.package_artifact"),
+            &exists("mp_miniapp.miniapp_version"),
+            &exists("mp_miniapp.capability_request"),
+            &exists("mp_miniapp.alias_history"),
+            &exists("mp_miniapp.scan_rule"),
+            &exists("mp_miniapp.scan_report"),
+            &policy("mp_miniapp.miniapp_i18n", "p_tenant_isolation"),
+            &policy("mp_miniapp.scan_report", "p_tenant_isolation"),
+            &policy("mp_miniapp.miniapp", "p_tenant_isolation"),
+        ],
+        &["to_regnamespace('mp_miniapp') IS NULL"],
+    );
+}
+
+const VERSION_FIXTURE: &str = "INSERT INTO public.tenants (id, name, domain) VALUES ('11111111-1111-1111-1111-111111111111', 'a', 'a.example');
+     INSERT INTO public.users (id, tenant_id, username, email, password_hash) VALUES (7, '11111111-1111-1111-1111-111111111111', 'u', 'u@a', 'x');
+     INSERT INTO mp_developer.developer_org (id, tenant_id, org_ref, name, owner_user_id) VALUES ('33333333-3333-3333-3333-333333333333', '11111111-1111-1111-1111-111111111111', 'o1', 'o', 7);
+     INSERT INTO mp_miniapp.miniapp (id, tenant_id, org_id, app_id, name) VALUES ('44444444-4444-4444-4444-444444444444', '11111111-1111-1111-1111-111111111111', '33333333-3333-3333-3333-333333333333', 'mp_app_1', 'm');
+     INSERT INTO mp_miniapp.package_artifact (id, tenant_id, miniapp_id, storage_key, sha256, size_bytes, main_size_bytes, file_count, app_config, pages, uploaded_by)
+       VALUES ('55555555-5555-5555-5555-555555555555', '11111111-1111-1111-1111-111111111111', '44444444-4444-4444-4444-444444444444', 'k', decode(repeat('ab', 32), 'hex'), 1, 1, 1, '{}', '{}', 7);
+     INSERT INTO mp_miniapp.miniapp_version (id, tenant_id, miniapp_id, version_name, package_id, submitted_by)
+       VALUES ('66666666-6666-6666-6666-666666666666', '11111111-1111-1111-1111-111111111111', '44444444-4444-4444-4444-444444444444', '1.0.0', '55555555-5555-5555-5555-555555555555', 7)";
+
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0006_contract_test() {
+    contract(
+        6,
+        &[
+            &exists("mp_review.review"),
+            &exists("mp_review.review_template"),
+            "EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'mp_review.review'::regclass AND tgname = 'trg_review_no_self')",
+            &policy("mp_review.review", "p_tenant_isolation"),
+            &policy("mp_review.review_template", "p_shared_read"),
+        ],
+        &["to_regnamespace('mp_review') IS NULL"],
+    );
+    let e = rejected(&format!(
+        "{VERSION_FIXTURE}; INSERT INTO mp_review.review (tenant_id, version_id, stage, decided_by, due_at)
+           VALUES ('11111111-1111-1111-1111-111111111111', '66666666-6666-6666-6666-666666666666', 'tenant', 7, now())"
+    ));
+    assert!(
+        e.contains("decided_by must differ"),
+        "trg_review_no_self: {e}"
+    );
+    exec(&format!(
+        "BEGIN; {VERSION_FIXTURE}; INSERT INTO mp_review.review (tenant_id, version_id, stage, decided_by, due_at)
+           VALUES ('11111111-1111-1111-1111-111111111111', '66666666-6666-6666-6666-666666666666', 'tenant', 8, now()); ROLLBACK"
+    ));
+}
+
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0007_contract_test() {
+    contract(
+        7,
+        &[
+            "(SELECT seqstart FROM pg_sequence WHERE seqrelid = 'mp_release.version_code_seq'::regclass) = 1000",
+            &exists("mp_release.release"),
+            &exists("mp_release.ux_release_slot"),
+            &exists("mp_release.miniapp_host_binding"),
+            "(SELECT relkind FROM pg_class WHERE oid = 'mp_release.release_event'::regclass) = 'p'",
+            &partitions("mp_release.release_event", 3),
+            "(SELECT array_agg(a.attname::text ORDER BY a.attname) FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey) WHERE i.indrelid = 'mp_release.release_event'::regclass AND i.indisprimary) = '{created_at,id}'",
+            &policy("mp_release.release_event", "p_tenant_isolation"),
+        ],
+        &["to_regnamespace('mp_release') IS NULL"],
+    );
+}
+
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0008_contract_test() {
+    contract(
+        8,
+        &[
+            &exists("mp_dist.host_session"),
+            &exists("mp_dist.login_code"),
+            &exists("mp_dist.manifest_token"),
+            &exists("mp_dist.launch_ticket"),
+            &exists("mp_dist.sdk_event_inbox"),
+            &policy("mp_dist.manifest_token", "p_tenant_isolation"),
+        ],
+        &["to_regnamespace('mp_dist') IS NULL"],
+    );
+}
+
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0009_contract_test() {
+    contract(
+        9,
+        &[
+            &partitions("mp_auth.access_token", 8),
+            &partitions("mp_auth.device_session", 8),
+            "(SELECT array_agg(a.attname::text ORDER BY a.attname) FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey) WHERE i.indrelid = 'mp_auth.access_token'::regclass AND i.indisprimary) = '{created_at,token_hash}'",
+            &exists("mp_auth.ix_access_token_token"),
+            &exists("mp_auth.ix_device_session_token"),
+            "EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_code_ttl' AND conrelid = 'mp_auth.authorization_code'::regclass)",
+            &exists("mp_auth.mp_user"),
+            &exists("mp_auth.openid_mapping"),
+            &exists("mp_auth.oauth_client"),
+            &exists("mp_auth.refresh_token"),
+            &exists("mp_auth.revocation_job"),
+            &policy("mp_auth.openid_mapping", "p_tenant_isolation"),
+            &policy("mp_auth.refresh_token", "p_tenant_isolation"),
+            &policy("mp_auth.device_session", "p_tenant_isolation"),
+            "NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'mp_auth.scope_catalog'::regclass)",
+        ],
+        &["to_regnamespace('mp_auth') IS NULL"],
+    );
+    let e = rejected(
+        "INSERT INTO mp_auth.authorization_code (code_hash, tenant_id, user_id, client_id, device_key_id, scopes, code_challenge, expires_at)
+           VALUES (decode(repeat('ab', 32), 'hex'), gen_random_uuid(), gen_random_uuid(), 'c', gen_random_uuid(), '{}', repeat('a', 43), now() + interval '61 seconds')",
+    );
+    assert!(e.contains("ck_code_ttl"), "{e}");
+}
+
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0010_contract_test() {
+    contract(
+        10,
+        &[
+            &exists("mp_search.search_outbox"),
+            &exists("mp_search.generation_seq"),
+            &exists("mp_search.index_state"),
+            &policy("mp_search.search_outbox", "p_tenant_isolation"),
+            "has_table_privilege('mp_miniapp_app', 'mp_search.search_outbox', 'INSERT')",
+        ],
+        &["to_regnamespace('mp_search') IS NULL"],
+    );
+}
+
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0011_contract_test() {
+    contract(
+        11,
+        &[
+            &partitions("mp_analytics.analytics_outbox", 3),
+            "(SELECT pg_get_indexdef('mp_analytics.ux_analytics_dedup'::regclass)) LIKE '%UNIQUE%(dedup_key, created_at)%'",
+            &exists("mp_analytics.backend_state"),
+            &exists("mp_analytics.daily_snapshot"),
+            &policy("mp_analytics.analytics_outbox", "p_tenant_isolation"),
+        ],
+        &["to_regnamespace('mp_analytics') IS NULL"],
+    );
+}
+
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0012_contract_test() {
+    contract(
+        12,
+        &[
+            &partitions("mp_audit.audit_log", 3),
+            &exists("mp_audit.approval"),
+            "EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_two_person')",
+            &policy("mp_audit.audit_log", "p_tenant_isolation"),
+            "NOT has_table_privilege('mp_audit_app', 'mp_audit.audit_log', 'UPDATE')",
+            "has_table_privilege('mp_release_app', 'mp_audit.audit_log', 'INSERT')",
+        ],
+        &["to_regnamespace('mp_audit') IS NULL"],
+    );
+    let e = rejected(
+        "INSERT INTO mp_audit.approval (tenant_id, action, resource_ref, payload, requested_by, approved_by, expires_at)
+           VALUES (gen_random_uuid(), 'a', 'r', '{}', 1, 1, now())",
+    );
+    assert!(e.contains("ck_two_person"), "{e}");
+}
+
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0013_contract_test() {
+    contract(
+        13,
+        &[
+            &partitions("mp_notify.webhook_delivery", 3),
+            "EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'mp_notify.webhook_delivery'::regclass AND contype = 'u' AND pg_get_constraintdef(oid) = 'UNIQUE (event_id, created_at)')",
+            &exists("mp_notify.inbox_item"),
+            &exists("mp_notify.mail_template"),
+            &exists("mp_notify.mail_queue"),
+            &policy("mp_notify.mail_template", "p_shared_read"),
+            "NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'mp_notify.mail_queue'::regclass)",
+        ],
+        &["to_regnamespace('mp_notify') IS NULL"],
+    );
+}
+
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0014_contract_test() {
+    contract(
+        14,
+        &[
+            &exists("mp_file.store_kv"),
+            &exists("mp_file.file_quota_usage"),
+            &exists("mp_file.upload_session"),
+            &policy("mp_file.store_kv", "p_tenant_isolation"),
+        ],
+        &["to_regnamespace('mp_file') IS NULL"],
+    );
+}

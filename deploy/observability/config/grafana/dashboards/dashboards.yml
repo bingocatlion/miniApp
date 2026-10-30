@@ -1,0 +1,23 @@
+# Copied from crates/backend/config/grafana/provisioning/dashboards/dashboards.yml (deploy copy, code migration S2). Changes: folder names Agent Base Backend / Agent Base Backend Legacy.
+apiVersion: 1
+
+providers:
+  - name: Backend Observability
+    orgId: 1
+    folder: Agent Base Backend
+    type: file
+    disableDeletion: false
+    allowUiUpdates: true
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/dashboards
+
+  - name: Backend Legacy Dashboards
+    orgId: 1
+    folder: Agent Base Backend Legacy
+    type: file
+    disableDeletion: false
+    allowUiUpdates: true
+    updateIntervalSeconds: 60
+    options:
+      path: /etc/grafana/legacy

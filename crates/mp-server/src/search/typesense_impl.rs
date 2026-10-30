@@ -1,0 +1,858 @@
+use crate::search::config::TypesenseConfig;
+use crate::search::error::{SearchError, SearchResult};
+use crate::search::filter_safety::{safe_search_filter, validate_search_filter};
+use crate::search::models::*;
+use crate::search::traits::SearchEngineAdapter;
+use async_trait::async_trait;
+use serde_json::Value;
+use std::time::Duration;
+
+#[cfg(feature = "search-typesense")]
+use std::sync::Arc;
+#[cfg(feature = "search-typesense")]
+use typesense_rs::{
+    apis::{
+        collections_api::{
+            CollectionsApi, CollectionsApiClient, CreateCollectionParams, DeleteCollectionParams,
+        },
+        configuration::{ApiKey as TsApiKey, Configuration},
+        documents_api::{
+            DeleteDocumentParams, DocumentsApi, DocumentsApiClient, GetDocumentParams,
+            IndexDocumentParams, SearchCollectionParams,
+        },
+        health_api::{HealthApi, HealthApiClient},
+    },
+    models::{CollectionSchema, Field as TsField},
+};
+
+pub struct TypesenseAdapter {
+    #[allow(dead_code)]
+    config: TypesenseConfig,
+    #[cfg(feature = "search-typesense")]
+    client: Arc<Configuration>,
+}
+
+impl TypesenseAdapter {
+    #[cfg(feature = "search-typesense")]
+    pub fn new(config: TypesenseConfig) -> SearchResult<Self> {
+        let client = Configuration {
+            base_path: config.nodes[0].clone(),
+            api_key: Some(TsApiKey {
+                prefix: None,
+                key: config.api_key.clone(),
+            }),
+            ..Configuration::default()
+        };
+        Ok(Self {
+            config,
+            client: Arc::new(client),
+        })
+    }
+
+    #[cfg(not(feature = "search-typesense"))]
+    pub fn new(config: TypesenseConfig) -> SearchResult<Self> {
+        Ok(Self { config })
+    }
+
+    #[cfg(feature = "search-typesense")]
+    fn map_field_type(ft: FieldType) -> String {
+        match ft {
+            FieldType::String => "string".to_string(),
+            FieldType::Int32 => "int32".to_string(),
+            FieldType::Int64 => "int64".to_string(),
+            FieldType::Float => "float".to_string(),
+            FieldType::Bool => "bool".to_string(),
+            FieldType::StringArray => "string[]".to_string(),
+            FieldType::Vector => "float[]".to_string(),
+        }
+    }
+}
+
+fn ensure_typesense_identifier(value: &str) -> SearchResult<()> {
+    let mut chars = value.chars();
+    let Some(first) = chars.next() else {
+        return Err(SearchError::InvalidSchemaError(
+            "Typesense vector field name must not be empty".to_string(),
+        ));
+    };
+
+    if !(first.is_ascii_alphabetic() || first == '_') {
+        return Err(SearchError::InvalidSchemaError(
+            "Typesense vector field name must start with a letter or underscore".to_string(),
+        ));
+    }
+
+    if !chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '.') {
+        return Err(SearchError::InvalidSchemaError(
+            "Typesense vector field name contains unsupported characters".to_string(),
+        ));
+    }
+
+    Ok(())
+}
+
+fn ensure_typesense_vector_filter(value: &str) -> SearchResult<()> {
+    validate_search_filter(value)
+}
+
+fn build_typesense_vector_query(query: &VectorQuery) -> SearchResult<String> {
+    ensure_typesense_identifier(&query.field_name)?;
+
+    if query.vector.is_empty() {
+        return Err(SearchError::InvalidSchemaError(
+            "Typesense vector query must include at least one vector value".to_string(),
+        ));
+    }
+
+    if query.k == 0 {
+        return Err(SearchError::InvalidSchemaError(
+            "Typesense vector query k must be greater than zero".to_string(),
+        ));
+    }
+    if query.k > u32::MAX as usize {
+        return Err(SearchError::InvalidSchemaError(
+            "Typesense vector query k exceeds supported range".to_string(),
+        ));
+    }
+
+    if query.vector.iter().any(|value| !value.is_finite()) {
+        return Err(SearchError::InvalidSchemaError(
+            "Typesense vector query values must be finite".to_string(),
+        ));
+    }
+
+    let vec_str = format!(
+        "[{}]",
+        query
+            .vector
+            .iter()
+            .map(|v| {
+                if v.abs() >= 1e-6 && v.abs() < 1e6 {
+                    format!("{:.6}", v)
+                } else {
+                    format!("{:e}", v)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+
+    let mut vector_query = format!("{}:{}:k={}", query.field_name, vec_str, query.k as u32);
+
+    if let Some(threshold) = query.threshold {
+        if threshold.is_finite() && (0.0..=1.0).contains(&threshold) {
+            vector_query = format!("{}:threshold={}", vector_query, threshold);
+        }
+    }
+
+    if let Some(filter) = &query.filter {
+        let filter = filter.trim();
+        if !filter.is_empty() {
+            ensure_typesense_vector_filter(filter)?;
+            vector_query = format!("{}:filter={}", vector_query, filter);
+        }
+    }
+
+    Ok(vector_query)
+}
+
+#[async_trait]
+impl SearchEngineAdapter for TypesenseAdapter {
+    async fn connect(&self) -> SearchResult<()> {
+        self.check_health().await.map(|_| ())
+    }
+
+    #[cfg(feature = "search-typesense")]
+    async fn check_health(&self) -> SearchResult<HealthStatus> {
+        let api = HealthApiClient::new(self.client.clone());
+        match api.health().await {
+            Ok(health) => Ok(HealthStatus {
+                healthy: health.ok,
+                message: Some("Typesense is healthy".to_string()),
+                latency_ms: None,
+                version: None,
+            }),
+            Err(e) => Err(SearchError::ConnectionError(format!("{:?}", e))),
+        }
+    }
+
+    #[cfg(not(feature = "search-typesense"))]
+    async fn check_health(&self) -> SearchResult<HealthStatus> {
+        Ok(HealthStatus {
+            healthy: false,
+            message: Some("Feature disabled".into()),
+            latency_ms: None,
+            version: None,
+        })
+    }
+
+    #[cfg(feature = "search-typesense")]
+    async fn create_index(&self, schema: &IndexSchema) -> SearchResult<()> {
+        let fields: Vec<TsField> = schema
+            .fields
+            .iter()
+            .map(|f| TsField {
+                name: f.name.clone(),
+                r#type: Self::map_field_type(f.field_type),
+                optional: Some(f.optional),
+                facet: Some(f.filterable),
+                index: Some(f.searchable),
+                num_dim: f.vector_config.as_ref().map(|v| v.dimension as i32),
+                ..TsField::default()
+            })
+            .collect();
+
+        let collection_schema = CollectionSchema {
+            name: schema.name.clone(),
+            fields,
+            default_sorting_field: schema.default_sorting_field.clone(),
+            enable_nested_fields: None,
+            symbols_to_index: None,
+            token_separators: None,
+            voice_query_model: None,
+        };
+
+        let api = CollectionsApiClient::new(self.client.clone());
+        let params = CreateCollectionParams { collection_schema };
+
+        match api.create_collection(params).await {
+            Ok(_) => Ok(()),
+            Err(e) => Err(SearchError::EngineApiError {
+                code: 500,
+                message: format!("{:?}", e),
+            }),
+        }
+    }
+
+    #[cfg(not(feature = "search-typesense"))]
+    async fn create_index(&self, _schema: &IndexSchema) -> SearchResult<()> {
+        Err(SearchError::UnsupportedFeature {
+            feature: "create_index".into(),
+            engine: "typesense".into(),
+        })
+    }
+
+    #[cfg(feature = "search-typesense")]
+    async fn update_index(&self, _schema: &IndexSchema) -> SearchResult<()> {
+        Err(SearchError::UnsupportedFeature {
+            feature: "update_index".into(),
+            engine: "typesense".into(),
+        })
+    }
+
+    #[cfg(not(feature = "search-typesense"))]
+    async fn update_index(&self, _schema: &IndexSchema) -> SearchResult<()> {
+        Err(SearchError::UnsupportedFeature {
+            feature: "update_index".into(),
+            engine: "typesense".into(),
+        })
+    }
+
+    #[cfg(feature = "search-typesense")]
+    async fn delete_index(&self, name: &str) -> SearchResult<()> {
+        let api = CollectionsApiClient::new(self.client.clone());
+        let params = DeleteCollectionParams {
+            collection_name: name.to_string(),
+        };
+        match api.delete_collection(params).await {
+            Ok(_) => Ok(()),
+            Err(e) => Err(SearchError::EngineApiError {
+                code: 500,
+                message: format!("{:?}", e),
+            }),
+        }
+    }
+
+    #[cfg(not(feature = "search-typesense"))]
+    async fn delete_index(&self, _name: &str) -> SearchResult<()> {
+        Err(SearchError::UnsupportedFeature {
+            feature: "delete_index".into(),
+            engine: "typesense".into(),
+        })
+    }
+
+    async fn get_index_info(&self, _name: &str) -> SearchResult<IndexInfo> {
+        Err(SearchError::UnsupportedFeature {
+            feature: "get_index_info".into(),
+            engine: "typesense".into(),
+        })
+    }
+
+    async fn list_indexes(&self) -> SearchResult<Vec<IndexInfo>> {
+        Err(SearchError::UnsupportedFeature {
+            feature: "list_indexes".into(),
+            engine: "typesense".into(),
+        })
+    }
+
+    #[cfg(feature = "search-typesense")]
+    async fn add_document(&self, index: &str, doc: Value) -> SearchResult<String> {
+        let api = DocumentsApiClient::new(self.client.clone());
+        let params = IndexDocumentParams {
+            collection_name: index.to_string(),
+            body: doc,
+            action: None,
+            dirty_values: None,
+        };
+
+        match api.index_document(params).await {
+            Ok(response) => {
+                if let Some(id) = response.get("id").and_then(|v| v.as_str()) {
+                    Ok(id.to_string())
+                } else {
+                    Ok("unknown".to_string())
+                }
+            }
+            Err(e) => Err(SearchError::EngineApiError {
+                code: 500,
+                message: format!("{:?}", e),
+            }),
+        }
+    }
+
+    #[cfg(not(feature = "search-typesense"))]
+    async fn add_document(&self, _index: &str, _doc: Value) -> SearchResult<String> {
+        Err(SearchError::UnsupportedFeature {
+            feature: "add_document".into(),
+            engine: "typesense".into(),
+        })
+    }
+
+    async fn add_documents(&self, index: &str, docs: Vec<Value>) -> SearchResult<Vec<String>> {
+        let mut ids = Vec::new();
+        for doc in docs {
+            ids.push(self.add_document(index, doc).await?);
+        }
+        Ok(ids)
+    }
+
+    async fn update_document(&self, _index: &str, _id: &str, _doc: Value) -> SearchResult<()> {
+        #[cfg(feature = "search-typesense")]
+        {
+            let api = DocumentsApiClient::new(self.client.clone());
+            let params = IndexDocumentParams {
+                collection_name: _index.to_string(),
+                body: _doc,
+                action: Some("update".to_string()),
+                dirty_values: None,
+            };
+            match api.index_document(params).await {
+                Ok(_) => Ok(()),
+                Err(e) => Err(SearchError::EngineApiError {
+                    code: 500,
+                    message: format!("{:?}", e),
+                }),
+            }
+        }
+        #[cfg(not(feature = "search-typesense"))]
+        {
+            Err(SearchError::UnsupportedFeature {
+                feature: "update_document".into(),
+                engine: "typesense".into(),
+            })
+        }
+    }
+
+    async fn delete_document(&self, index: &str, id: &str) -> SearchResult<()> {
+        #[cfg(feature = "search-typesense")]
+        {
+            let api = DocumentsApiClient::new(self.client.clone());
+            let params = DeleteDocumentParams {
+                collection_name: index.to_string(),
+                document_id: id.to_string(),
+            };
+            match api.delete_document(params).await {
+                Ok(_) => Ok(()),
+                Err(e) => Err(SearchError::EngineApiError {
+                    code: 500,
+                    message: format!("{:?}", e),
+                }),
+            }
+        }
+        #[cfg(not(feature = "search-typesense"))]
+        {
+            Err(SearchError::UnsupportedFeature {
+                feature: "delete_document".into(),
+                engine: "typesense".into(),
+            })
+        }
+    }
+
+    async fn delete_documents(&self, _index: &str, _ids: Vec<String>) -> SearchResult<()> {
+        #[cfg(feature = "search-typesense")]
+        {
+            for id in _ids {
+                self.delete_document(_index, &id).await?;
+            }
+            Ok(())
+        }
+        #[cfg(not(feature = "search-typesense"))]
+        {
+            Err(SearchError::UnsupportedFeature {
+                feature: "delete_documents".into(),
+                engine: "typesense".into(),
+            })
+        }
+    }
+
+    #[cfg(feature = "search-typesense")]
+    async fn get_document(&self, index: &str, id: &str) -> SearchResult<Value> {
+        let api = DocumentsApiClient::new(self.client.clone());
+        let params = GetDocumentParams {
+            collection_name: index.to_string(),
+            document_id: id.to_string(),
+        };
+        match api.get_document(params).await {
+            Ok(doc) => Ok(doc),
+            Err(_e) => Err(SearchError::DocumentNotFoundError {
+                index: index.to_string(),
+                id: id.to_string(),
+            }),
+        }
+    }
+
+    #[cfg(not(feature = "search-typesense"))]
+    async fn get_document(&self, _index: &str, _id: &str) -> SearchResult<Value> {
+        Err(SearchError::UnsupportedFeature {
+            feature: "get_document".into(),
+            engine: "typesense".into(),
+        })
+    }
+
+    async fn clear_index(&self, _index: &str) -> SearchResult<()> {
+        #[cfg(feature = "search-typesense")]
+        {
+            let api = CollectionsApiClient::new(self.client.clone());
+            let params = DeleteCollectionParams {
+                collection_name: _index.to_string(),
+            };
+            match api.delete_collection(params).await {
+                Ok(_) => Ok(()),
+                Err(e) => Err(SearchError::EngineApiError {
+                    code: 500,
+                    message: format!("{:?}", e),
+                }),
+            }
+        }
+        #[cfg(not(feature = "search-typesense"))]
+        {
+            Err(SearchError::UnsupportedFeature {
+                feature: "clear_index".into(),
+                engine: "typesense".into(),
+            })
+        }
+    }
+
+    #[cfg(feature = "search-typesense")]
+    async fn search(&self, request: &SearchRequest) -> SearchResult<SearchResponse> {
+        let api = DocumentsApiClient::new(self.client.clone());
+        let filter_by = safe_search_filter(&request.filters)?;
+
+        let params = SearchCollectionParams {
+            collection_name: request.index_name.clone(),
+            q: request.query.clone(),
+            query_by: String::from("*"),
+            filter_by,
+            query_by_weights: None,
+            text_match_type: None,
+            prefix: None,
+            infix: None,
+            max_extra_prefix: None,
+            max_extra_suffix: None,
+            sort_by: None,
+            facet_by: None,
+            max_facet_values: None,
+            facet_query: None,
+            num_typos: None,
+            page: Some(1),
+            per_page: Some(request.per_page as i32),
+            limit: None,
+            offset: None,
+            group_by: None,
+            group_limit: None,
+            group_missing_values: None,
+            include_fields: None,
+            exclude_fields: None,
+            highlight_full_fields: None,
+            highlight_affix_num_tokens: None,
+            highlight_start_tag: None,
+            highlight_end_tag: None,
+            enable_highlight_v1: None,
+            snippet_threshold: None,
+            drop_tokens_threshold: None,
+            drop_tokens_mode: None,
+            typo_tokens_threshold: None,
+            enable_typos_for_alpha_numerical_tokens: None,
+            filter_curated_hits: None,
+            enable_synonyms: None,
+            synonym_prefix: None,
+            synonym_num_typos: None,
+            pinned_hits: None,
+            hidden_hits: None,
+            override_tags: None,
+            highlight_fields: None,
+            pre_segmented_query: None,
+            preset: None,
+            enable_overrides: None,
+            prioritize_exact_match: None,
+            prioritize_token_position: None,
+            prioritize_num_matching_fields: None,
+            enable_typos_for_numerical_tokens: None,
+            exhaustive_search: None,
+            search_cutoff_ms: None,
+            use_cache: None,
+            cache_ttl: None,
+            min_len_1typo: None,
+            min_len_2typo: None,
+            vector_query: None,
+            remote_embedding_timeout_ms: None,
+            remote_embedding_num_tries: None,
+            facet_strategy: None,
+            stopwords: None,
+            facet_return_parent: None,
+            voice_query: None,
+            conversation: None,
+            conversation_model_id: None,
+            conversation_id: None,
+            max_candidates: None,    // Added field
+            split_join_tokens: None, // Added field
+        };
+
+        // Wrap search_collection call with timeout to prevent indefinite hangs
+        match tokio::time::timeout(Duration::from_secs(10), api.search_collection(params)).await {
+            Ok(Ok(res)) => {
+                let hits = res
+                    .hits
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|h| {
+                        h.document
+                            .map(|d| serde_json::to_value(d).unwrap_or(Value::Null))
+                            .unwrap_or(Value::Null)
+                    })
+                    .collect();
+                Ok(SearchResponse {
+                    hits,
+                    total_hits: res.found.unwrap_or(0) as usize,
+                    page: res.page.unwrap_or(1) as usize,
+                    per_page: request.per_page,
+                    took_ms: res.search_time_ms.unwrap_or(0) as u64,
+                    highlights: None,
+                    vector_scores: None,
+                })
+            }
+            Ok(Err(e)) => Err(SearchError::EngineApiError {
+                code: 500,
+                message: format!("{:?}", e),
+            }),
+            Err(_) => Err(SearchError::EngineApiError {
+                code: 500,
+                message: "Search request timed out after 10 seconds".to_string(),
+            }),
+        }
+    }
+
+    #[cfg(not(feature = "search-typesense"))]
+    async fn search(&self, _request: &SearchRequest) -> SearchResult<SearchResponse> {
+        Err(SearchError::UnsupportedFeature {
+            feature: "search".into(),
+            engine: "typesense".into(),
+        })
+    }
+
+    async fn vector_search(
+        &self,
+        _index: &str,
+        _query: &VectorQuery,
+    ) -> SearchResult<SearchResponse> {
+        #[cfg(feature = "search-typesense")]
+        {
+            // Build Typesense vector_query string strictly per v0.25.1 spec:
+            // Format: field_name:[v1,v2,...,vN]:k=K[:threshold=THRESHOLD][:alpha=ALPHA][:filter=FILTER]
+            let vq = build_typesense_vector_query(_query)?;
+
+            let api = DocumentsApiClient::new(self.client.clone());
+            let params = SearchCollectionParams {
+                collection_name: _index.to_string(),
+                q: "".to_string(),
+                query_by: String::from("*"),
+                filter_by: None,
+                query_by_weights: None,
+                text_match_type: None,
+                prefix: None,
+                infix: None,
+                max_extra_prefix: None,
+                max_extra_suffix: None,
+                sort_by: None,
+                facet_by: None,
+                max_facet_values: None,
+                facet_query: None,
+                num_typos: None,
+                page: Some(1),
+                per_page: Some(_query.k as i32),
+                limit: None,
+                offset: None,
+                group_by: None,
+                group_limit: None,
+                group_missing_values: None,
+                include_fields: None,
+                exclude_fields: None,
+                highlight_full_fields: None,
+                highlight_affix_num_tokens: None,
+                highlight_start_tag: None,
+                highlight_end_tag: None,
+                enable_highlight_v1: None,
+                snippet_threshold: None,
+                drop_tokens_threshold: None,
+                drop_tokens_mode: None,
+                typo_tokens_threshold: None,
+                enable_typos_for_alpha_numerical_tokens: None,
+                filter_curated_hits: None,
+                enable_synonyms: None,
+                synonym_prefix: None,
+                synonym_num_typos: None,
+                pinned_hits: None,
+                hidden_hits: None,
+                override_tags: None,
+                highlight_fields: None,
+                pre_segmented_query: None,
+                preset: None,
+                enable_overrides: None,
+                prioritize_exact_match: None,
+                prioritize_token_position: None,
+                prioritize_num_matching_fields: None,
+                enable_typos_for_numerical_tokens: None,
+                exhaustive_search: None,
+                search_cutoff_ms: None,
+                use_cache: None,
+                cache_ttl: None,
+                min_len_1typo: None,
+                min_len_2typo: None,
+                vector_query: Some(vq),
+                remote_embedding_timeout_ms: None,
+                remote_embedding_num_tries: None,
+                facet_strategy: None,
+                stopwords: None,
+                facet_return_parent: None,
+                voice_query: None,
+                conversation: None,
+                conversation_model_id: None,
+                conversation_id: None,
+                max_candidates: None,
+                split_join_tokens: None,
+            };
+
+            match tokio::time::timeout(Duration::from_secs(10), api.search_collection(params)).await
+            {
+                Ok(Ok(res)) => {
+                    let mut hits_vals = Vec::new();
+                    let mut vec_scores = std::collections::HashMap::new();
+                    if let Some(hs) = res.hits {
+                        for h in hs.into_iter() {
+                            if let Some(doc) = h.document {
+                                hits_vals.push(serde_json::to_value(&doc).unwrap_or(Value::Null));
+                                if let Some(dist) = h.vector_distance {
+                                    if let Some(id) = doc.get("id").and_then(|v| v.as_str()) {
+                                        vec_scores.insert(id.to_string(), dist as f32);
+                                    }
+                                }
+                            } else {
+                                hits_vals.push(Value::Null);
+                            }
+                        }
+                    }
+                    Ok(SearchResponse {
+                        hits: hits_vals,
+                        total_hits: res.found.unwrap_or(0) as usize,
+                        page: res.page.unwrap_or(1) as usize,
+                        per_page: _query.k,
+                        took_ms: res.search_time_ms.unwrap_or(0) as u64,
+                        highlights: None,
+                        vector_scores: if vec_scores.is_empty() {
+                            None
+                        } else {
+                            Some(vec_scores)
+                        },
+                    })
+                }
+                Ok(Err(e)) => Err(SearchError::EngineApiError {
+                    code: 500,
+                    message: format!("{:?}", e),
+                }),
+                Err(_) => Err(SearchError::EngineApiError {
+                    code: 500,
+                    message: "Vector search request timed out after 10 seconds".to_string(),
+                }),
+            }
+        }
+        #[cfg(not(feature = "search-typesense"))]
+        {
+            Err(SearchError::UnsupportedFeature {
+                feature: "vector_search".into(),
+                engine: "typesense".into(),
+            })
+        }
+    }
+
+    async fn hybrid_search(&self, _request: &SearchRequest) -> SearchResult<SearchResponse> {
+        #[cfg(feature = "search-typesense")]
+        {
+            // Basic hybrid: merge keyword and vector results, giving priority to vector results
+            let mut combined: Vec<Value> = Vec::new();
+            let mut seen = std::collections::HashSet::new();
+
+            // Only do keyword search if query is not empty
+            let kw = if !_request.query.is_empty() {
+                self.search(_request).await.ok()
+            } else {
+                None
+            };
+
+            let vs = if let Some(vq) = &_request.vector_query {
+                self.vector_search(&_request.index_name, vq).await.ok()
+            } else {
+                None
+            };
+
+            // Add vector results first (higher priority)
+            if let Some(vres) = vs {
+                for h in vres.hits.into_iter() {
+                    if let Some(id) = h.get("id").and_then(|v| v.as_str()) {
+                        seen.insert(id.to_string());
+                    }
+                    combined.push(h);
+                }
+            }
+
+            // Add keyword results (excluding already-seen docs)
+            if let Some(kres) = kw {
+                for h in kres.hits.into_iter() {
+                    if let Some(id) = h.get("id").and_then(|v| v.as_str()) {
+                        if !seen.contains(id) {
+                            combined.push(h);
+                        }
+                    } else {
+                        combined.push(h);
+                    }
+                }
+            }
+
+            let per_page = combined.len();
+            Ok(SearchResponse {
+                hits: combined,
+                total_hits: 0,
+                page: 1,
+                per_page,
+                took_ms: 0,
+                highlights: None,
+                vector_scores: None,
+            })
+        }
+        #[cfg(not(feature = "search-typesense"))]
+        {
+            Err(SearchError::UnsupportedFeature {
+                feature: "hybrid_search".into(),
+                engine: "typesense".into(),
+            })
+        }
+    }
+
+    fn backend_name(&self) -> &'static str {
+        "typesense"
+    }
+    fn supports_vector_search(&self) -> bool {
+        true
+    }
+    fn supports_hybrid_search(&self) -> bool {
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::build_typesense_vector_query;
+    use crate::search::models::VectorQuery;
+
+    fn query(field_name: &str, filter: Option<&str>) -> VectorQuery {
+        VectorQuery {
+            field_name: field_name.to_string(),
+            vector: vec![0.25, -0.5, 0.00000001],
+            k: 3,
+            filter: filter.map(str::to_string),
+            threshold: Some(0.8),
+        }
+    }
+
+    #[test]
+    fn typesense_vector_query_accepts_safe_field_and_filter() {
+        let built =
+            build_typesense_vector_query(&query("embedding.v1", Some("category:=electronics")))
+                .expect("safe query should build");
+
+        assert!(built.starts_with("embedding.v1:[0.250000,-0.500000,1e-8]:k=3"));
+        assert!(built.contains(":threshold=0.8"));
+        assert!(built.ends_with(":filter=category:=electronics"));
+    }
+
+    #[test]
+    fn typesense_vector_query_rejects_field_syntax_injection() {
+        let err = build_typesense_vector_query(&query("embedding:k=100", None))
+            .expect_err("field syntax injection must be rejected");
+
+        assert!(err
+            .to_string()
+            .contains("Typesense vector field name contains unsupported characters"));
+    }
+
+    #[test]
+    fn typesense_vector_query_rejects_filter_clause_injection() {
+        let err = build_typesense_vector_query(&query(
+            "embedding",
+            Some("category:=electronics:filter=tenant_id:=other"),
+        ))
+        .expect_err("filter clause injection must be rejected");
+
+        assert!(err
+            .to_string()
+            .contains("search filter contains unsafe syntax"));
+    }
+
+    #[test]
+    fn typesense_vector_query_rejects_non_finite_values() {
+        let mut vector_query = query("embedding", None);
+        vector_query.vector = vec![0.1, f32::NAN];
+
+        let err = build_typesense_vector_query(&vector_query)
+            .expect_err("non-finite vector values must be rejected");
+
+        assert!(err
+            .to_string()
+            .contains("Typesense vector query values must be finite"));
+    }
+
+    #[test]
+    fn typesense_vector_query_rejects_zero_k() {
+        let mut vector_query = query("embedding", None);
+        vector_query.k = 0;
+
+        let err = build_typesense_vector_query(&vector_query)
+            .expect_err("zero result limit must be rejected");
+
+        assert!(err
+            .to_string()
+            .contains("Typesense vector query k must be greater than zero"));
+    }
+
+    #[test]
+    fn typesense_vector_query_rejects_truncating_k() {
+        let mut vector_query = query("embedding", None);
+        vector_query.k = u32::MAX as usize + 1;
+
+        let err = build_typesense_vector_query(&vector_query)
+            .expect_err("oversized result limit must be rejected");
+
+        assert!(err
+            .to_string()
+            .contains("Typesense vector query k exceeds supported range"));
+    }
+}

@@ -1,0 +1,881 @@
+//! Dead letter replay worker.
+
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::sync::watch;
+
+use crate::updates::backends::UpdatesTraitBundle;
+use crate::updates::event_bus::dead_letter_store::{DeadLetterRecord, DeadLetterStore};
+use crate::updates::traits::event_bus::UpdatesEventProducer;
+use crate::updates::types::{UpdateMessage, UpdatePartitionKey, UpdatesEvent, UpdatesStorageError};
+use crate::updates::write::seq_deliverer::SeqDeliverer;
+
+/// Dead-letter replay worker runtime loop config.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeadLetterReplayRuntimeConfig {
+    pub enabled: bool,
+    pub interval: Duration,
+}
+
+impl Default for DeadLetterReplayRuntimeConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            interval: Duration::from_secs(30),
+        }
+    }
+}
+
+impl DeadLetterReplayRuntimeConfig {
+    pub fn from_env() -> Self {
+        let default = Self::default();
+        Self {
+            enabled: env_bool("DEAD_LETTER_REPLAY_WORKER_ENABLED", default.enabled),
+            interval: Duration::from_secs(env_u64(
+                "DEAD_LETTER_REPLAY_WORKER_INTERVAL_SECONDS",
+                default.interval.as_secs(),
+            )),
+        }
+    }
+}
+
+/// Event type allow-list for automatic dead-letter replay.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeadLetterReplayAllowedTypes {
+    values: HashSet<String>,
+}
+
+impl DeadLetterReplayAllowedTypes {
+    pub fn none() -> Self {
+        Self {
+            values: HashSet::new(),
+        }
+    }
+
+    pub fn from_csv(raw: &str) -> Self {
+        let values = raw
+            .split(',')
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(ToOwned::to_owned)
+            .collect();
+        Self { values }
+    }
+
+    pub fn allows(&self, event_type: &str) -> bool {
+        self.values.contains(event_type)
+    }
+}
+
+impl Default for DeadLetterReplayAllowedTypes {
+    fn default() -> Self {
+        Self::none()
+    }
+}
+
+/// Dead-letter replay worker behavior config.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeadLetterReplayWorkerConfig {
+    pub batch_size: usize,
+    pub max_attempts: u32,
+    pub base_backoff_seconds: i64,
+    pub allowed_types: DeadLetterReplayAllowedTypes,
+}
+
+impl Default for DeadLetterReplayWorkerConfig {
+    fn default() -> Self {
+        Self {
+            batch_size: 100,
+            max_attempts: 3,
+            base_backoff_seconds: 60,
+            allowed_types: DeadLetterReplayAllowedTypes::none(),
+        }
+    }
+}
+
+impl DeadLetterReplayWorkerConfig {
+    pub fn from_env() -> Self {
+        let default = Self::default();
+        Self {
+            batch_size: env_usize("DEAD_LETTER_REPLAY_WORKER_BATCH_SIZE", default.batch_size),
+            max_attempts: env_u32(
+                "DEAD_LETTER_REPLAY_WORKER_MAX_ATTEMPTS",
+                default.max_attempts,
+            ),
+            base_backoff_seconds: env_i64(
+                "DEAD_LETTER_REPLAY_WORKER_BASE_BACKOFF_SECONDS",
+                default.base_backoff_seconds,
+            ),
+            allowed_types: std::env::var("DEAD_LETTER_REPLAY_ALLOWED_TYPES")
+                .ok()
+                .map(|raw| DeadLetterReplayAllowedTypes::from_csv(&raw))
+                .unwrap_or(default.allowed_types),
+        }
+    }
+}
+
+/// Single replay tick report.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DeadLetterReplayWorkerReport {
+    pub due: usize,
+    pub retrying: usize,
+    pub resolved: usize,
+    pub replayed: usize,
+    pub rescheduled: usize,
+    pub terminal: usize,
+    pub error: usize,
+}
+
+/// Metrics sink used by runtime wiring and tests.
+pub trait DeadLetterReplayMetricsSink: Send + Sync {
+    fn record_dead_letter_replay_report(&self, report: DeadLetterReplayWorkerReport);
+}
+
+pub struct DeadLetterReplayWorker {
+    store: Arc<dyn DeadLetterStore>,
+    backend: UpdatesTraitBundle,
+    event_producer: Option<Arc<dyn UpdatesEventProducer>>,
+    config: DeadLetterReplayWorkerConfig,
+    metrics: Option<Arc<dyn DeadLetterReplayMetricsSink>>,
+}
+
+impl std::fmt::Debug for DeadLetterReplayWorker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeadLetterReplayWorker")
+            .field("config", &self.config)
+            .field("has_event_producer", &self.event_producer.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl DeadLetterReplayWorker {
+    pub fn new(
+        store: Arc<dyn DeadLetterStore>,
+        backend: UpdatesTraitBundle,
+        config: DeadLetterReplayWorkerConfig,
+    ) -> Self {
+        Self::new_with_runtime_parts(store, backend, None, config, None)
+    }
+
+    pub fn new_with_runtime_parts(
+        store: Arc<dyn DeadLetterStore>,
+        backend: UpdatesTraitBundle,
+        event_producer: Option<Arc<dyn UpdatesEventProducer>>,
+        config: DeadLetterReplayWorkerConfig,
+        metrics: Option<Arc<dyn DeadLetterReplayMetricsSink>>,
+    ) -> Self {
+        Self {
+            store,
+            backend,
+            event_producer,
+            config,
+            metrics,
+        }
+    }
+
+    pub fn spawn(
+        self: Arc<Self>,
+        runtime_config: DeadLetterReplayRuntimeConfig,
+    ) -> watch::Sender<()> {
+        let (shutdown_tx, shutdown_rx) = watch::channel(());
+        if !runtime_config.enabled {
+            return shutdown_tx;
+        }
+
+        tokio::spawn(async move {
+            self.run_loop(runtime_config, shutdown_rx).await;
+        });
+
+        shutdown_tx
+    }
+
+    async fn run_loop(
+        self: Arc<Self>,
+        runtime_config: DeadLetterReplayRuntimeConfig,
+        mut shutdown_rx: watch::Receiver<()>,
+    ) {
+        let mut interval = tokio::time::interval(runtime_config.interval);
+        interval.tick().await;
+        loop {
+            tokio::select! {
+                _ = interval.tick() => {
+                    let now = current_unix_seconds();
+                    match self.run_once(now).await {
+                        Ok(report) => {
+                            if let Some(metrics) = &self.metrics {
+                                metrics.record_dead_letter_replay_report(report);
+                            }
+                        }
+                        Err(error) => {
+                            log::warn!("dead letter replay worker tick failed: {error}");
+                        }
+                    }
+                }
+                _ = shutdown_rx.changed() => {
+                    break;
+                }
+            }
+        }
+    }
+
+    pub async fn run_once(
+        &self,
+        now_unix_seconds: i64,
+    ) -> Result<DeadLetterReplayWorkerReport, UpdatesStorageError> {
+        let due_records = self
+            .store
+            .list_due(now_unix_seconds, self.config.batch_size)?;
+        let mut report = DeadLetterReplayWorkerReport {
+            due: due_records.len(),
+            ..DeadLetterReplayWorkerReport::default()
+        };
+        for record in due_records {
+            self.replay_record(record, now_unix_seconds, &mut report)
+                .await?;
+        }
+        Ok(report)
+    }
+
+    async fn replay_record(
+        &self,
+        record: DeadLetterRecord,
+        now_unix_seconds: i64,
+        report: &mut DeadLetterReplayWorkerReport,
+    ) -> Result<(), UpdatesStorageError> {
+        let event_type = event_type_name(&record.event);
+        if !self.config.allowed_types.allows(event_type) {
+            self.store
+                .mark_terminal(&record.id, "unsupported_replay_event_type")?;
+            report.terminal += 1;
+            return Ok(());
+        }
+
+        let attempt = record.attempt_count.saturating_add(1);
+        let next_retry_at =
+            next_retry_at(now_unix_seconds, self.config.base_backoff_seconds, attempt);
+        self.store
+            .mark_retrying(&record.id, attempt, now_unix_seconds)?;
+        report.retrying += 1;
+
+        if attempt > self.config.max_attempts {
+            self.store
+                .mark_terminal(&record.id, "retry_attempts_exhausted")?;
+            report.terminal += 1;
+            return Ok(());
+        }
+
+        match self.replay_event(&record.event) {
+            Ok(ReplayDecision::ResolvedExisting) => {
+                self.store.mark_resolved(&record.id, now_unix_seconds)?;
+                report.resolved += 1;
+            }
+            Ok(ReplayDecision::Replayed) => {
+                self.store.mark_resolved(&record.id, now_unix_seconds)?;
+                report.replayed += 1;
+            }
+            Err(error) => {
+                self.store
+                    .append_attempt(&record.id, &error, Some(next_retry_at))?;
+                report.rescheduled += 1;
+                report.error += 1;
+            }
+        }
+        Ok(())
+    }
+
+    fn replay_event(&self, event: &UpdatesEvent) -> Result<ReplayDecision, String> {
+        match event {
+            UpdatesEvent::WritePts(message) => self.replay_pts(message),
+            UpdatesEvent::WriteQts(message) => self.replay_qts(message),
+            UpdatesEvent::WriteChannel(message) => self.replay_channel(message),
+            UpdatesEvent::WriteDeviceSeqUpdate {
+                app_id,
+                user_id,
+                device_id,
+                date,
+                updates,
+                ..
+            } => self.replay_device_seq(*app_id, *user_id, *device_id, *date, updates.clone()),
+            _ => Err("unsupported_replay_event_type".to_string()),
+        }
+    }
+
+    fn replay_pts(&self, message: &UpdateMessage) -> Result<ReplayDecision, String> {
+        if message.pts <= 0 {
+            return Err("PTS_INVALID".to_string());
+        }
+        let key = UpdatePartitionKey::User {
+            app_id: message.app_id,
+            user_id: message.user_id,
+        };
+        let existing = self
+            .backend
+            .pts_message_store
+            .get_pts_range(key, message.pts, message.pts)
+            .map_err(|e| e.to_string())?;
+        if !existing.is_empty() {
+            return Ok(ReplayDecision::ResolvedExisting);
+        }
+        self.backend
+            .pts_counter
+            .advance_pts_to(key, message.pts)
+            .map_err(|e| e.to_string())?;
+        self.backend
+            .pts_message_store
+            .append_pts_message(key, message.clone())
+            .map_err(|e| e.to_string())?;
+        Ok(ReplayDecision::Replayed)
+    }
+
+    fn replay_qts(&self, message: &UpdateMessage) -> Result<ReplayDecision, String> {
+        if message.qts < 0 {
+            return Err("QTS_INVALID".to_string());
+        }
+        let key = UpdatePartitionKey::Device {
+            app_id: message.app_id,
+            user_id: message.user_id,
+            device_id: message.device_id,
+        };
+        let existing = self
+            .backend
+            .qts_message_store
+            .get_qts_range(key, message.qts, message.qts)
+            .map_err(|e| e.to_string())?;
+        if !existing.is_empty() {
+            return Ok(ReplayDecision::ResolvedExisting);
+        }
+        self.backend
+            .qts_counter
+            .advance_qts_to(key, message.qts)
+            .map_err(|e| e.to_string())?;
+        self.backend
+            .qts_message_store
+            .append_qts_message(key, message.clone())
+            .map_err(|e| e.to_string())?;
+        Ok(ReplayDecision::Replayed)
+    }
+
+    fn replay_channel(&self, message: &UpdateMessage) -> Result<ReplayDecision, String> {
+        let channel_id = message
+            .channel_id
+            .ok_or_else(|| "CHANNEL_ID_REQUIRED".to_string())?;
+        if message.pts <= 0 {
+            return Err("PTS_INVALID".to_string());
+        }
+        let key = UpdatePartitionKey::Channel {
+            app_id: message.app_id,
+            channel_id,
+        };
+        let existing = self
+            .backend
+            .channel_message_store
+            .get_channel_range(key, message.pts, message.pts)
+            .map_err(|e| e.to_string())?;
+        if !existing.is_empty() {
+            return Ok(ReplayDecision::ResolvedExisting);
+        }
+        self.backend
+            .pts_counter
+            .advance_pts_to(key, message.pts)
+            .map_err(|e| e.to_string())?;
+        self.backend
+            .channel_message_store
+            .append_channel_message(key, message.clone())
+            .map_err(|e| e.to_string())?;
+        Ok(ReplayDecision::Replayed)
+    }
+
+    fn replay_device_seq(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        device_id: i64,
+        date: i64,
+        updates: Vec<im_protocol::protocol::UkUpdate>,
+    ) -> Result<ReplayDecision, String> {
+        let key = UpdatePartitionKey::Device {
+            app_id,
+            user_id,
+            device_id,
+        };
+        if self
+            .backend
+            .device_push_progress
+            .get_last_pushed_seq(key)
+            .map_err(|e| e.to_string())?
+            > 0
+        {
+            return Ok(ReplayDecision::ResolvedExisting);
+        }
+        if self
+            .backend
+            .seq_queue_store
+            .count(key)
+            .map_err(|e| e.to_string())?
+            > 0
+        {
+            return Ok(ReplayDecision::ResolvedExisting);
+        }
+        let Some(event_producer) = &self.event_producer else {
+            return Err("EVENT_PRODUCER_REQUIRED_FOR_DEVICE_SEQ_REPLAY".to_string());
+        };
+        SeqDeliverer::new(
+            Arc::clone(&self.backend.delivery_seq_counter),
+            Arc::clone(&self.backend.seq_queue_store),
+            Arc::clone(event_producer),
+        )
+        .deliver(app_id, user_id, device_id, date, updates)
+        .map_err(|e| e.to_string())?;
+        Ok(ReplayDecision::Replayed)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReplayDecision {
+    ResolvedExisting,
+    Replayed,
+}
+
+fn event_type_name(event: &UpdatesEvent) -> &'static str {
+    match event {
+        UpdatesEvent::WritePts(_) => "WritePts",
+        UpdatesEvent::WriteQts(_) => "WriteQts",
+        UpdatesEvent::WriteChannel(_) => "WriteChannel",
+        UpdatesEvent::WriteDeviceSeqUpdate { .. } => "WriteDeviceSeqUpdate",
+        UpdatesEvent::PushNotification(_) => "PushNotification",
+        UpdatesEvent::TracedPushNotification { .. } => "PushNotification",
+        UpdatesEvent::DeviceOnline { .. } => "DeviceOnline",
+        UpdatesEvent::DeviceOffline { .. } => "DeviceOffline",
+        UpdatesEvent::DeviceLogout { .. } => "DeviceLogout",
+        UpdatesEvent::AdminDisconnectUserConnections { .. } => "AdminDisconnectUserConnections",
+        UpdatesEvent::AuthorizationSessionRevoked { .. } => "AuthorizationSessionRevoked",
+        UpdatesEvent::AuthorizationPolicyChanged { .. } => "AuthorizationPolicyChanged",
+        UpdatesEvent::ModerationReportCreated { .. } => "ModerationReportCreated",
+        UpdatesEvent::QtsConfirmed { .. } => "QtsConfirmed",
+    }
+}
+
+fn next_retry_at(now_unix_seconds: i64, base_backoff_seconds: i64, attempt: u32) -> i64 {
+    let exponent = attempt.saturating_sub(1).min(10);
+    let multiplier = 2_i64.saturating_pow(exponent);
+    now_unix_seconds + base_backoff_seconds.max(1).saturating_mul(multiplier)
+}
+
+fn current_unix_seconds() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
+}
+
+fn env_bool(key: &str, default: bool) -> bool {
+    std::env::var(key)
+        .ok()
+        .map(|value| matches!(value.as_str(), "1" | "true" | "TRUE" | "yes" | "on"))
+        .unwrap_or(default)
+}
+
+fn env_u64(key: &str, default: u64) -> u64 {
+    std::env::var(key)
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(default)
+}
+
+fn env_usize(key: &str, default: usize) -> usize {
+    std::env::var(key)
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(default)
+}
+
+fn env_u32(key: &str, default: u32) -> u32 {
+    std::env::var(key)
+        .ok()
+        .and_then(|value| value.parse::<u32>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(default)
+}
+
+fn env_i64(key: &str, default: i64) -> i64 {
+    std::env::var(key)
+        .ok()
+        .and_then(|value| value.parse::<i64>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(default)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use im_protocol::protocol::UkUpdate;
+
+    use super::*;
+    use crate::updates::backends::memory::{
+        MemoryChannelMessageStore, MemoryCleanupTaskStore, MemoryDeliveryMsgIdMapStore,
+        MemoryDevicePushProgress, MemoryEventDedupStore, MemoryPtsCounter, MemoryPtsMessageStore,
+        MemoryQtsCounter, MemoryQtsMessageStore, MemorySeqCounter, MemorySeqQueueStore,
+    };
+    use crate::updates::backends::UpdatesTraitBundle;
+    use crate::updates::event_bus::dead_letter_store::{
+        DeadLetterRecord, DeadLetterStatus, DeadLetterStore, InMemoryDeadLetterStore,
+    };
+    use crate::updates::push::external_push_failure_store::InMemoryExternalPushFailureStore;
+    use crate::updates::traits::cleanup::CleanupTaskStore;
+    use crate::updates::traits::counters::{
+        AccountSeqCounter, DeliverySeqCounter, PtsCounter, QtsCounter, SeqCounter,
+    };
+    use crate::updates::traits::delivery_msg_id_map::DeliveryMsgIdMapStore;
+    use crate::updates::traits::event_dedup::EventDedupStore;
+    use crate::updates::traits::message_stores::{
+        ChannelMessageStore, PtsMessageStore, QtsMessageStore,
+    };
+    use crate::updates::traits::push_progress::DevicePushProgress;
+    use crate::updates::traits::seq_queue::SeqQueueStore;
+    use crate::updates::types::{
+        PushNotification, PushType, UpdateMessage, UpdatePartitionKey, UpdatesEvent,
+    };
+
+    fn shared_memory_bundle() -> UpdatesTraitBundle {
+        UpdatesTraitBundle {
+            pts_counter: Arc::new(MemoryPtsCounter::default()) as Arc<dyn PtsCounter>,
+            seq_counter: Arc::new(MemorySeqCounter::default()) as Arc<dyn SeqCounter>,
+            account_seq_counter: Arc::new(MemorySeqCounter::default())
+                as Arc<dyn AccountSeqCounter>,
+            delivery_seq_counter: Arc::new(MemorySeqCounter::default())
+                as Arc<dyn DeliverySeqCounter>,
+            qts_counter: Arc::new(MemoryQtsCounter::default()) as Arc<dyn QtsCounter>,
+            pts_message_store: Arc::new(MemoryPtsMessageStore::default())
+                as Arc<dyn PtsMessageStore>,
+            qts_message_store: Arc::new(MemoryQtsMessageStore::default())
+                as Arc<dyn QtsMessageStore>,
+            channel_message_store: Arc::new(MemoryChannelMessageStore::default())
+                as Arc<dyn ChannelMessageStore>,
+            seq_queue_store: Arc::new(MemorySeqQueueStore::default()) as Arc<dyn SeqQueueStore>,
+            cleanup_task_store: Arc::new(MemoryCleanupTaskStore::default())
+                as Arc<dyn CleanupTaskStore>,
+            device_push_progress: Arc::new(MemoryDevicePushProgress::default())
+                as Arc<dyn DevicePushProgress>,
+            delivery_msg_id_map_store: Arc::new(MemoryDeliveryMsgIdMapStore::default())
+                as Arc<dyn DeliveryMsgIdMapStore>,
+            event_dedup_store: Arc::new(MemoryEventDedupStore::default())
+                as Arc<dyn EventDedupStore>,
+            external_push_failure_store: Some(Arc::new(InMemoryExternalPushFailureStore::new(100))
+                as Arc<
+                    dyn crate::updates::push::external_push_failure_store::ExternalPushFailureStore,
+                >),
+        }
+    }
+
+    fn update_message(event_id: &str) -> UpdateMessage {
+        UpdateMessage {
+            app_id: 9,
+            channel_id: None,
+            user_id: 42,
+            device_id: 7,
+            pts: 3,
+            qts: 5,
+            seq: 11,
+            pts_count: 1,
+            qts_count: 1,
+            target_device_id: None,
+            account_seq: None,
+            delivery_seq: None,
+            event_id: Some(event_id.to_string()),
+            update: UkUpdate { kind: None },
+        }
+    }
+
+    fn dead_letter(id: &str, event: UpdatesEvent, created_at: i64) -> DeadLetterRecord {
+        let mut record = DeadLetterRecord::pending(
+            id.to_string(),
+            event,
+            0,
+            "original failure".to_string(),
+            created_at,
+        );
+        record.claim_status = Some("claimed".to_string());
+        record.watermark_may_have_advanced = true;
+        record.delivery_seq_may_have_advanced = true;
+        record
+    }
+
+    fn worker(
+        store: Arc<dyn crate::updates::event_bus::dead_letter_store::DeadLetterStore>,
+        backend: UpdatesTraitBundle,
+    ) -> DeadLetterReplayWorker {
+        DeadLetterReplayWorker::new(
+            store,
+            backend,
+            DeadLetterReplayWorkerConfig {
+                batch_size: 10,
+                max_attempts: 3,
+                base_backoff_seconds: 60,
+                allowed_types: DeadLetterReplayAllowedTypes::from_csv(
+                    "WritePts,WriteQts,WriteChannel,WriteDeviceSeqUpdate",
+                ),
+            },
+        )
+    }
+
+    #[tokio::test]
+    async fn dead_letter_replay_worker_resolves_existing_pts_without_duplicate_write() {
+        let store = Arc::new(InMemoryDeadLetterStore::new(10));
+        let backend = shared_memory_bundle();
+        let mut message = update_message("event-pts-1");
+        message.pts = 3;
+        let key = UpdatePartitionKey::User {
+            app_id: message.app_id,
+            user_id: message.user_id,
+        };
+        backend
+            .pts_message_store
+            .append_pts_message(key, message.clone())
+            .unwrap();
+        store
+            .save(dead_letter("dlq-pts", UpdatesEvent::WritePts(message), 100))
+            .unwrap();
+
+        let report = worker(store.clone(), backend.clone())
+            .run_once(100)
+            .await
+            .unwrap();
+
+        assert_eq!(report.due, 1);
+        assert_eq!(report.resolved, 1);
+        let records = store.list(10).unwrap();
+        assert_eq!(records[0].status, DeadLetterStatus::Resolved);
+        assert_eq!(
+            backend
+                .pts_message_store
+                .get_pts_range(key, 3, 3)
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn dead_letter_replay_worker_resolves_existing_qts_without_duplicate_write() {
+        let store = Arc::new(InMemoryDeadLetterStore::new(10));
+        let backend = shared_memory_bundle();
+        let mut message = update_message("event-qts-1");
+        message.qts = 5;
+        let key = UpdatePartitionKey::Device {
+            app_id: message.app_id,
+            user_id: message.user_id,
+            device_id: message.device_id,
+        };
+        backend
+            .qts_message_store
+            .append_qts_message(key, message.clone())
+            .unwrap();
+        store
+            .save(dead_letter("dlq-qts", UpdatesEvent::WriteQts(message), 100))
+            .unwrap();
+
+        let report = worker(store.clone(), backend.clone())
+            .run_once(100)
+            .await
+            .unwrap();
+
+        assert_eq!(report.resolved, 1);
+        assert_eq!(
+            store.list(10).unwrap()[0].status,
+            DeadLetterStatus::Resolved
+        );
+        assert_eq!(
+            backend
+                .qts_message_store
+                .get_qts_range(key, 5, 5)
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn dead_letter_replay_worker_resolves_existing_channel_without_duplicate_write() {
+        let store = Arc::new(InMemoryDeadLetterStore::new(10));
+        let backend = shared_memory_bundle();
+        let mut message = update_message("event-channel-1");
+        message.channel_id = Some(777);
+        message.pts = 9;
+        let key = UpdatePartitionKey::Channel {
+            app_id: message.app_id,
+            channel_id: 777,
+        };
+        backend
+            .channel_message_store
+            .append_channel_message(key, message.clone())
+            .unwrap();
+        store
+            .save(dead_letter(
+                "dlq-channel",
+                UpdatesEvent::WriteChannel(message),
+                100,
+            ))
+            .unwrap();
+
+        let report = worker(store.clone(), backend.clone())
+            .run_once(100)
+            .await
+            .unwrap();
+
+        assert_eq!(report.resolved, 1);
+        assert_eq!(
+            store.list(10).unwrap()[0].status,
+            DeadLetterStatus::Resolved
+        );
+        assert_eq!(
+            backend
+                .channel_message_store
+                .get_channel_range(key, 9, 9)
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn dead_letter_replay_worker_resolves_existing_l1_or_acked_delivery_without_duplicate_write(
+    ) {
+        let store = Arc::new(InMemoryDeadLetterStore::new(10));
+        let backend = shared_memory_bundle();
+        let event = UpdatesEvent::WriteDeviceSeqUpdate {
+            app_id: 9,
+            user_id: 42,
+            device_id: 7,
+            date: 100,
+            event_id: Some("event-l1-1".to_string()),
+            updates: vec![UkUpdate { kind: None }],
+        };
+        let key = UpdatePartitionKey::Device {
+            app_id: 9,
+            user_id: 42,
+            device_id: 7,
+        };
+        backend
+            .device_push_progress
+            .set_last_pushed_seq(key, 1)
+            .unwrap();
+        store.save(dead_letter("dlq-l1", event, 100)).unwrap();
+
+        let report = worker(store.clone(), backend.clone())
+            .run_once(100)
+            .await
+            .unwrap();
+
+        assert_eq!(report.resolved, 1);
+        assert_eq!(backend.seq_queue_store.count(key).unwrap(), 0);
+        assert_eq!(
+            store.list(10).unwrap()[0].status,
+            DeadLetterStatus::Resolved
+        );
+    }
+
+    #[tokio::test]
+    async fn dead_letter_replay_worker_does_not_store_l0_realtime_event() {
+        let store = Arc::new(InMemoryDeadLetterStore::new(10));
+        let backend = shared_memory_bundle();
+        let event = UpdatesEvent::PushNotification(PushNotification {
+            app_id: 9,
+            user_id: 42,
+            device_ids: vec![7],
+            push_type: PushType::Realtime,
+            update_message: None,
+            seq: None,
+        });
+        store.save(dead_letter("dlq-l0", event, 100)).unwrap();
+
+        let report = worker(store.clone(), backend).run_once(100).await.unwrap();
+
+        assert_eq!(report.terminal, 1);
+        let record = &store.list(10).unwrap()[0];
+        assert_eq!(record.status, DeadLetterStatus::Terminal);
+        assert_eq!(
+            record.last_error.as_deref(),
+            Some("unsupported_replay_event_type")
+        );
+    }
+
+    #[tokio::test]
+    async fn dead_letter_replay_worker_appends_attempt_without_overwriting_original_reason() {
+        let store = Arc::new(InMemoryDeadLetterStore::new(10));
+        let backend = shared_memory_bundle();
+        let mut message = update_message("event-pts-fail");
+        message.pts = 0;
+        store
+            .save(dead_letter(
+                "dlq-fail",
+                UpdatesEvent::WritePts(message),
+                100,
+            ))
+            .unwrap();
+
+        let report = worker(store.clone(), backend).run_once(100).await.unwrap();
+
+        assert_eq!(report.rescheduled, 1);
+        let record = &store.list(10).unwrap()[0];
+        assert_eq!(record.reason, "original failure");
+        assert_eq!(record.status, DeadLetterStatus::Pending);
+        assert_eq!(record.attempt_count, 2);
+        assert_eq!(record.last_error.as_deref(), Some("PTS_INVALID"));
+    }
+
+    #[tokio::test]
+    async fn dead_letter_replay_worker_marks_terminal_after_max_attempts() {
+        let store = Arc::new(InMemoryDeadLetterStore::new(10));
+        let backend = shared_memory_bundle();
+        let mut message = update_message("event-pts-terminal");
+        message.pts = 0;
+        let mut record = dead_letter("dlq-terminal", UpdatesEvent::WritePts(message), 100);
+        record.attempt_count = 3;
+        record.retry_count = 3;
+        store.save(record).unwrap();
+
+        let report = worker(store.clone(), backend).run_once(100).await.unwrap();
+
+        assert_eq!(report.terminal, 1);
+        let record = &store.list(10).unwrap()[0];
+        assert_eq!(record.status, DeadLetterStatus::Terminal);
+        assert_eq!(
+            record.last_error.as_deref(),
+            Some("retry_attempts_exhausted")
+        );
+    }
+
+    #[test]
+    fn dead_letter_replay_runtime_config_loads_env() {
+        std::env::set_var("DEAD_LETTER_REPLAY_WORKER_ENABLED", "true");
+        std::env::set_var("DEAD_LETTER_REPLAY_WORKER_INTERVAL_SECONDS", "7");
+        std::env::set_var("DEAD_LETTER_REPLAY_WORKER_BATCH_SIZE", "13");
+        std::env::set_var("DEAD_LETTER_REPLAY_WORKER_MAX_ATTEMPTS", "5");
+        std::env::set_var("DEAD_LETTER_REPLAY_WORKER_BASE_BACKOFF_SECONDS", "11");
+        std::env::set_var("DEAD_LETTER_REPLAY_ALLOWED_TYPES", "WritePts,WriteQts");
+
+        let runtime = DeadLetterReplayRuntimeConfig::from_env();
+        let worker = DeadLetterReplayWorkerConfig::from_env();
+
+        assert!(runtime.enabled);
+        assert_eq!(runtime.interval.as_secs(), 7);
+        assert_eq!(worker.batch_size, 13);
+        assert_eq!(worker.max_attempts, 5);
+        assert_eq!(worker.base_backoff_seconds, 11);
+        assert!(worker.allowed_types.allows("WritePts"));
+        assert!(worker.allowed_types.allows("WriteQts"));
+        assert!(!worker.allowed_types.allows("WriteChannel"));
+
+        std::env::remove_var("DEAD_LETTER_REPLAY_WORKER_ENABLED");
+        std::env::remove_var("DEAD_LETTER_REPLAY_WORKER_INTERVAL_SECONDS");
+        std::env::remove_var("DEAD_LETTER_REPLAY_WORKER_BATCH_SIZE");
+        std::env::remove_var("DEAD_LETTER_REPLAY_WORKER_MAX_ATTEMPTS");
+        std::env::remove_var("DEAD_LETTER_REPLAY_WORKER_BASE_BACKOFF_SECONDS");
+        std::env::remove_var("DEAD_LETTER_REPLAY_ALLOWED_TYPES");
+    }
+}

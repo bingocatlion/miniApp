@@ -1,0 +1,42 @@
+# 日本語 (ja-JP) 国際化設定
+
+# エラーメッセージ
+[error]
+general = "操作に失敗しました。後でもう一度お試しください"
+"user.disabled" = "ユーザーアカウントは無効化されています"
+"auth.failed" = "ユーザー名またはパスワードが正しくありません"
+"auth.token_expired" = "セッションの有効期限が切れました。再度ログインしてください"
+"auth.token_invalid" = "認証トークンが無効です"
+"permission.denied" = "アクセス権限がありません"
+"resource.not_found" = "リソースが見つかりません"
+"params.invalid" = "リクエストパラメータが無効です"
+"user.exists" = "このユーザー名は既に使用されています"
+"password.mismatch" = "パスワードが一致しません"
+"password.wrong" = "パスワードが正しくありません"
+"tenant.not_found" = "テナントが見つかりません"
+"tenant.suspended" = "テナントは停止されています"
+"tenant.access_denied" = "このテナントのリソースへのアクセスが拒否されました"
+"tenant.inactive" = "テナントはアクティブではありません"
+"menu.not_found" = "メニューが見つかりません"
+"message.send_failed" = "メッセージの送信に失敗しました"
+"websocket.connect_failed" = "WebSocket接続に失敗しました"
+
+# 成功メッセージ
+[success]
+login = "ログインしました"
+logout = "ログアウトしました"
+register = "登録が完了しました"
+create = "作成しました"
+update = "更新しました"
+delete = "削除しました"
+send = "送信しました"
+
+# バリデーションメッセージ
+[validation]
+"username.required" = "ユーザー名を入力してください"
+"username.too_short" = "ユーザー名は3文字以上で入力してください"
+"username.too_long" = "ユーザー名は50文字以内で入力してください"
+"password.required" = "パスワードを入力してください"
+"password.too_short" = "パスワードは6文字以上で入力してください"
+"email.required" = "メールアドレスを入力してください"
+"email.invalid" = "有効なメールアドレスを入力してください"

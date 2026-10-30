@@ -1,0 +1,208 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "description": "IM core delivery, queue, fanout, Updates and E2EE observability.",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [
+    {
+      "asDropdown": false,
+      "icon": "external link",
+      "includeVars": true,
+      "keepTime": true,
+      "tags": [],
+      "targetBlank": true,
+      "title": "Updates getChannelDifference traces",
+      "tooltip": "Open Tempo Explore for updates.getChannelDifference handler traces",
+      "type": "link",
+      "url": "/explore?schemaVersion=1&panes=%7B%22updatesChannelDifference%22:%7B%22datasource%22:%22tempo%22,%22queries%22:%5B%7B%22refId%22:%22TraceQL%22,%22query%22:%22%7B%20resource.service.namespace%3D%5C%22uakweb%5C%22%20%26%26%20name%3D%5C%22handle%5C%22%20%7D%22%7D%5D,%22range%22:%7B%22from%22:%22now-24h%22,%22to%22:%22now%22%7D%7D%7D"
+    },
+    {
+      "asDropdown": false,
+      "icon": "external link",
+      "includeVars": true,
+      "keepTime": true,
+      "tags": [],
+      "targetBlank": true,
+      "title": "E2EE traces",
+      "tooltip": "Open Tempo Explore for E2EE secret chat traces",
+      "type": "link",
+      "url": "/explore?schemaVersion=1&panes=%7B%22e2ee%22:%7B%22datasource%22:%22tempo%22,%22queries%22:%5B%7B%22refId%22:%22TraceQL%22,%22query%22:%22%7B%20resource.service.namespace%3D%5C%22uakweb%5C%22%20%26%26%20name%3D%5C%22backend.e2ee.secret_chat%5C%22%20%7D%22%7D%5D,%22range%22:%7B%22from%22:%22now-24h%22,%22to%22:%22now%22%7D%7D%7D"
+    }
+  ],
+  "panels": [
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "targets": [
+        {
+          "expr": "rate(backend_im_messages_sent_total[5m])",
+          "legendFormat": "sent"
+        },
+        {
+          "expr": "rate(backend_im_messages_delivered_total[5m])",
+          "legendFormat": "delivered"
+        },
+        {
+          "expr": "rate(backend_im_messages_failed_total[5m])",
+          "legendFormat": "failed"
+        },
+        {
+          "expr": "rate(messages_sent_total[5m])",
+          "legendFormat": "legacy sent"
+        },
+        {
+          "expr": "rate(messages_delivered_total[5m])",
+          "legendFormat": "legacy delivered"
+        }
+      ],
+      "title": "Message Throughput",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "id": 2,
+      "targets": [
+        {
+          "expr": "backend_im_offline_queue_size",
+          "legendFormat": "offline queue"
+        },
+        {
+          "expr": "backend_im_ordering_pending_messages",
+          "legendFormat": "ordering pending"
+        },
+        {
+          "expr": "message_router_queued_messages_total",
+          "legendFormat": "legacy queued"
+        }
+      ],
+      "title": "Queues",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 8
+      },
+      "id": 3,
+      "targets": [
+        {
+          "expr": "sum by (chat_type) (rate(backend_im_group_operations_total[5m]))",
+          "legendFormat": "group {{chat_type}}"
+        },
+        {
+          "expr": "sum by (chat_type) (rate(backend_im_dialog_operations_total[5m]))",
+          "legendFormat": "dialog {{chat_type}}"
+        },
+        {
+          "expr": "sum by (chat_type) (rate(backend_im_channel_operations_total[5m]))",
+          "legendFormat": "channel {{chat_type}}"
+        }
+      ],
+      "title": "Conversation Operations",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 8
+      },
+      "id": 4,
+      "fieldConfig": {
+        "defaults": {
+          "links": [
+            {
+              "title": "Open updates.getChannelDifference traces",
+              "url": "/explore?schemaVersion=1&panes=%7B%22updatesChannelDifference%22:%7B%22datasource%22:%22tempo%22,%22queries%22:%5B%7B%22refId%22:%22TraceQL%22,%22query%22:%22%7B%20resource.service.namespace%3D%5C%22uakweb%5C%22%20%26%26%20name%3D%5C%22handle%5C%22%20%7D%22%7D%5D,%22range%22:%7B%22from%22:%22now-24h%22,%22to%22:%22now%22%7D%7D%7D"
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "updates_backlog_current",
+          "legendFormat": "updates backlog"
+        },
+        {
+          "expr": "updates_l1_queue_size",
+          "legendFormat": "L1 queue"
+        }
+      ],
+      "title": "Updates Backlog",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 8
+      },
+      "id": 5,
+      "targets": [
+        {
+          "expr": "rate(backend_e2ee_secret_chat_sessions_total[5m])",
+          "legendFormat": "secret sessions"
+        },
+        {
+          "expr": "rate(backend_e2ee_encrypted_messages_total[5m])",
+          "legendFormat": "encrypted messages"
+        }
+      ],
+      "title": "E2EE",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "10s",
+  "schemaVersion": 39,
+  "tags": [
+    "uakweb",
+    "backend",
+    "im"
+  ],
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "title": "Backend IM Core",
+  "uid": "backend-im-core",
+  "version": 1
+}

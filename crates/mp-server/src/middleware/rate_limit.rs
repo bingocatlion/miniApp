@@ -1,0 +1,553 @@
+//! HTTP 通用限流中间件（滑动窗口算法）。
+//!
+//! 支持 InMemory（默认）和 Redis（feature = "redis-cache"）两种后端。
+//! 通过环境变量 `HTTP_RATE_LIMIT_BACKEND=redis` 启用 Redis 分布式限流。
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use actix_web::{
+    body::EitherBody,
+    dev::{forward_ready, Service, ServiceRequest, ServiceResponse, Transform},
+    http::header,
+    web, Error, HttpMessage, HttpResponse,
+};
+use dashmap::DashMap;
+use futures_util::future::{ok, LocalBoxFuture, Ready};
+
+#[cfg(feature = "redis-cache")]
+use parking_lot::Mutex;
+#[cfg(feature = "redis-cache")]
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// HTTP 限流配置。
+#[derive(Debug, Clone)]
+pub struct HttpRateLimitConfig {
+    /// 滑动窗口时间。
+    pub window: Duration,
+    /// 窗口内最大请求数。
+    pub max_requests: u32,
+}
+
+impl Default for HttpRateLimitConfig {
+    fn default() -> Self {
+        Self {
+            window: Duration::from_secs(60),
+            max_requests: 120,
+        }
+    }
+}
+
+/// 限流键提取策略。
+#[derive(Debug, Clone, Copy)]
+pub enum RateLimitKeyStrategy {
+    /// 按客户端 IP 限流。
+    ClientIp,
+    /// 按已认证用户 ID 限流（未认证时回退到 IP）。
+    UserId,
+    /// 按 IP + 路径 限流。
+    IpAndPath,
+}
+
+/// 限流后端判定结果：Ok(remaining) 或 Err(retry_after)。
+pub type RateLimitCheckResult = Result<u32, Duration>;
+
+/// HTTP 限流后端 trait。
+pub trait HttpRateLimitBackend: Send + Sync {
+    /// 检查请求是否被限流。
+    fn check(&self, key: &str, config: &HttpRateLimitConfig) -> RateLimitCheckResult;
+    /// 清理过期窗口条目。
+    fn cleanup_expired(&self, window: Duration);
+    /// 当前活跃窗口数（监控用）。
+    fn active_window_count(&self) -> usize;
+}
+
+// ─── InMemory Backend ───────────────────────────────────────────────────────
+
+/// 滑动窗口条目。
+struct WindowEntry {
+    timestamps: Vec<Instant>,
+}
+
+/// 内存限流后端（单节点）。
+pub struct InMemoryHttpRateLimitBackend {
+    windows: Arc<DashMap<String, WindowEntry>>,
+}
+
+impl InMemoryHttpRateLimitBackend {
+    pub fn new() -> Self {
+        Self {
+            windows: Arc::new(DashMap::new()),
+        }
+    }
+}
+
+impl HttpRateLimitBackend for InMemoryHttpRateLimitBackend {
+    fn check(&self, key: &str, config: &HttpRateLimitConfig) -> RateLimitCheckResult {
+        let now = Instant::now();
+        let cutoff = now - config.window;
+
+        let mut entry = self
+            .windows
+            .entry(key.to_string())
+            .or_insert_with(|| WindowEntry {
+                timestamps: Vec::new(),
+            });
+
+        entry.timestamps.retain(|ts| *ts > cutoff);
+
+        if entry.timestamps.len() as u32 >= config.max_requests {
+            let oldest = entry.timestamps.first().copied().unwrap_or(now);
+            let retry_after = config.window - now.duration_since(oldest);
+            Err(retry_after)
+        } else {
+            entry.timestamps.push(now);
+            let remaining = config.max_requests - entry.timestamps.len() as u32;
+            Ok(remaining)
+        }
+    }
+
+    fn cleanup_expired(&self, window: Duration) {
+        let now = Instant::now();
+        let cutoff = now - window;
+
+        self.windows.retain(|_, entry| {
+            entry.timestamps.retain(|ts| *ts > cutoff);
+            !entry.timestamps.is_empty()
+        });
+    }
+
+    fn active_window_count(&self) -> usize {
+        self.windows.len()
+    }
+}
+
+// ─── Redis Backend ──────────────────────────────────────────────────────────
+
+/// Redis 分布式限流后端（滑动窗口，Sorted Set）。
+#[cfg(feature = "redis-cache")]
+pub struct RedisHttpRateLimitBackend {
+    conn: Arc<Mutex<redis::Connection>>,
+    key_prefix: String,
+}
+
+#[cfg(feature = "redis-cache")]
+impl RedisHttpRateLimitBackend {
+    /// 从 Redis 连接创建后端。
+    pub fn new(conn: redis::Connection, key_prefix: String) -> Self {
+        Self {
+            conn: Arc::new(Mutex::new(conn)),
+            key_prefix,
+        }
+    }
+
+    /// 从环境变量创建：HTTP_RATE_LIMIT_REDIS_URL / REDIS_URL。
+    pub fn from_env() -> Option<Self> {
+        let redis_url = std::env::var("HTTP_RATE_LIMIT_REDIS_URL")
+            .or_else(|_| std::env::var("REDIS_URL"))
+            .unwrap_or_else(|_| "redis://127.0.0.1:6379".to_string());
+
+        let prefix = std::env::var("HTTP_RATE_LIMIT_REDIS_PREFIX")
+            .unwrap_or_else(|_| "uakweb:http:ratelimit".to_string());
+
+        match redis::Client::open(redis_url).and_then(|c| c.get_connection()) {
+            Ok(conn) => Some(Self::new(conn, prefix)),
+            Err(e) => {
+                tracing::warn!("Failed to init Redis HTTP rate limiter: {}", e);
+                None
+            }
+        }
+    }
+}
+
+#[cfg(feature = "redis-cache")]
+impl HttpRateLimitBackend for RedisHttpRateLimitBackend {
+    fn check(&self, key: &str, config: &HttpRateLimitConfig) -> RateLimitCheckResult {
+        let window_ms = (config.window.as_millis() as i64).max(1);
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as i64;
+        let redis_key = format!("{}:{}", self.key_prefix, key);
+
+        let lua_script = r#"
+            local key = KEYS[1]
+            local now_ms = tonumber(ARGV[1])
+            local window_ms = tonumber(ARGV[2])
+            local max_req = tonumber(ARGV[3])
+            local ttl_s = tonumber(ARGV[4])
+
+            local cutoff = now_ms - window_ms
+            redis.call('ZREMRANGEBYSCORE', key, '-inf', cutoff)
+
+            local current = redis.call('ZCARD', key)
+            if current >= max_req then
+                local oldest = redis.call('ZRANGEBYSCORE', key, '-inf', '+inf', 'LIMIT', 0, 1)
+                local retry_ms = 0
+                if #oldest > 0 then
+                    retry_ms = tonumber(oldest[1]) + window_ms - now_ms
+                    if retry_ms < 0 then retry_ms = 0 end
+                end
+                return {1, retry_ms}
+            end
+
+            redis.call('ZADD', key, now_ms, now_ms .. ':' .. math.random(100000))
+            redis.call('EXPIRE', key, ttl_s)
+            return {0, max_req - current - 1}
+        "#;
+
+        let ttl_secs = (config.window.as_secs() + 1).max(1) as i64;
+        let mut conn = self.conn.lock();
+
+        let result: Result<(i64, i64), _> = redis::Script::new(lua_script)
+            .key(&redis_key)
+            .arg(now_ms)
+            .arg(window_ms)
+            .arg(config.max_requests as i64)
+            .arg(ttl_secs)
+            .invoke(&mut *conn);
+
+        match result {
+            Ok((0, remaining)) => Ok(remaining.max(0) as u32),
+            Ok((_, retry_ms)) => Err(Duration::from_millis(retry_ms.max(1) as u64)),
+            Err(e) => {
+                tracing::warn!("Redis HTTP rate limiter failed: {}", e);
+                // On Redis failure, allow the request (fail-open)
+                Ok(config.max_requests)
+            }
+        }
+    }
+
+    fn cleanup_expired(&self, _window: Duration) {
+        // Redis handles expiration via EXPIRE + ZREMRANGEBYSCORE in check()
+    }
+
+    fn active_window_count(&self) -> usize {
+        // Not easily trackable in Redis without SCAN; return 0 for monitoring
+        0
+    }
+}
+
+/// HTTP 限流中间件状态（跨请求共享）。
+#[derive(Clone)]
+pub struct HttpRateLimiter {
+    config: HttpRateLimitConfig,
+    key_strategy: RateLimitKeyStrategy,
+    backend: Arc<dyn HttpRateLimitBackend>,
+}
+
+impl HttpRateLimiter {
+    /// 使用 InMemory 后端创建限流器。
+    pub fn new(config: HttpRateLimitConfig) -> Self {
+        Self {
+            config,
+            key_strategy: RateLimitKeyStrategy::ClientIp,
+            backend: Arc::new(InMemoryHttpRateLimitBackend::new()),
+        }
+    }
+
+    /// 使用指定后端创建限流器。
+    pub fn with_backend(
+        config: HttpRateLimitConfig,
+        backend: Arc<dyn HttpRateLimitBackend>,
+    ) -> Self {
+        Self {
+            config,
+            key_strategy: RateLimitKeyStrategy::ClientIp,
+            backend,
+        }
+    }
+
+    /// 从环境变量创建（HTTP_RATE_LIMIT_BACKEND=redis 启用 Redis 后端）。
+    pub fn from_env(config: HttpRateLimitConfig) -> Self {
+        let backend_type = std::env::var("HTTP_RATE_LIMIT_BACKEND")
+            .unwrap_or_else(|_| "inmemory".to_string())
+            .to_lowercase();
+
+        let backend: Arc<dyn HttpRateLimitBackend> = if backend_type == "redis" {
+            #[cfg(feature = "redis-cache")]
+            {
+                match RedisHttpRateLimitBackend::from_env() {
+                    Some(redis_backend) => Arc::new(redis_backend),
+                    None => {
+                        tracing::warn!("HTTP_RATE_LIMIT_BACKEND=redis but connection failed, fallback to inmemory");
+                        Arc::new(InMemoryHttpRateLimitBackend::new())
+                    }
+                }
+            }
+            #[cfg(not(feature = "redis-cache"))]
+            {
+                tracing::warn!(
+                    "HTTP_RATE_LIMIT_BACKEND=redis ignored: redis-cache feature not enabled"
+                );
+                Arc::new(InMemoryHttpRateLimitBackend::new())
+            }
+        } else {
+            Arc::new(InMemoryHttpRateLimitBackend::new())
+        };
+
+        Self {
+            config,
+            key_strategy: RateLimitKeyStrategy::ClientIp,
+            backend,
+        }
+    }
+
+    /// 设置限流键策略。
+    pub fn with_key_strategy(mut self, strategy: RateLimitKeyStrategy) -> Self {
+        self.key_strategy = strategy;
+        self
+    }
+
+    /// 检查请求是否被限流，返回 `Ok(remaining)` 或 `Err(retry_after)`。
+    fn check(&self, key: &str) -> Result<u32, Duration> {
+        self.backend.check(key, &self.config)
+    }
+
+    /// 清理过期窗口条目（应由后台任务定期调用）。
+    pub fn cleanup_expired(&self) {
+        self.backend.cleanup_expired(self.config.window);
+    }
+
+    /// 当前活跃窗口数。
+    pub fn active_window_count(&self) -> usize {
+        self.backend.active_window_count()
+    }
+
+    /// 从请求中提取限流键。
+    fn extract_key(&self, req: &ServiceRequest) -> String {
+        match self.key_strategy {
+            RateLimitKeyStrategy::ClientIp => extract_client_ip(req),
+            RateLimitKeyStrategy::UserId => {
+                if let Some(user) = req
+                    .extensions()
+                    .get::<crate::middleware::auth::AuthenticatedUser>()
+                {
+                    format!("user:{}", user.user_id)
+                } else {
+                    format!("ip:{}", extract_client_ip(req))
+                }
+            }
+            RateLimitKeyStrategy::IpAndPath => {
+                format!("{}:{}", extract_client_ip(req), req.path())
+            }
+        }
+    }
+}
+
+/// 从请求中提取客户端 IP（支持 X-Forwarded-For / X-Real-IP）。
+fn extract_client_ip(req: &ServiceRequest) -> String {
+    // 优先 X-Forwarded-For 第一个 IP
+    if let Some(forwarded) = req.headers().get("x-forwarded-for") {
+        if let Ok(value) = forwarded.to_str() {
+            if let Some(first_ip) = value.split(',').next() {
+                let ip = first_ip.trim();
+                if !ip.is_empty() {
+                    return ip.to_string();
+                }
+            }
+        }
+    }
+    // 然后 X-Real-IP
+    if let Some(real_ip) = req.headers().get("x-real-ip") {
+        if let Ok(value) = real_ip.to_str() {
+            let ip = value.trim();
+            if !ip.is_empty() {
+                return ip.to_string();
+            }
+        }
+    }
+    // 回退到连接地址
+    req.peer_addr()
+        .map(|addr| addr.ip().to_string())
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
+impl<S, B> Transform<S, ServiceRequest> for HttpRateLimiter
+where
+    S: Service<ServiceRequest, Response = ServiceResponse<B>, Error = Error>,
+    S::Future: 'static,
+    B: 'static,
+{
+    type Response = ServiceResponse<EitherBody<B>>;
+    type Error = Error;
+    type Transform = HttpRateLimiterService<S>;
+    type InitError = ();
+    type Future = Ready<Result<Self::Transform, Self::InitError>>;
+
+    fn new_transform(&self, service: S) -> Self::Future {
+        ok(HttpRateLimiterService {
+            service,
+            limiter: self.clone(),
+        })
+    }
+}
+
+pub struct HttpRateLimiterService<S> {
+    service: S,
+    limiter: HttpRateLimiter,
+}
+
+impl<S, B> Service<ServiceRequest> for HttpRateLimiterService<S>
+where
+    S: Service<ServiceRequest, Response = ServiceResponse<B>, Error = Error>,
+    S::Future: 'static,
+    B: 'static,
+{
+    type Response = ServiceResponse<EitherBody<B>>;
+    type Error = Error;
+    type Future = LocalBoxFuture<'static, Result<Self::Response, Self::Error>>;
+
+    forward_ready!(service);
+
+    fn call(&self, req: ServiceRequest) -> Self::Future {
+        let key = self.limiter.extract_key(&req);
+        let system_metrics = req
+            .app_data::<web::Data<Arc<crate::monitoring::SystemMetrics>>>()
+            .map(|d| Arc::clone(d.get_ref()));
+
+        if let Some(metrics) = &system_metrics {
+            metrics.record_rate_limit_hit();
+        }
+
+        let check_start = std::time::Instant::now();
+        let check_result = self.limiter.check(&key);
+        if let Some(metrics) = &system_metrics {
+            metrics.record_rate_limit_check_duration_us(check_start.elapsed().as_micros() as u64);
+        }
+
+        match check_result {
+            Ok(remaining) => {
+                let fut = self.service.call(req);
+                let max = self.limiter.config.max_requests;
+                let window = self.limiter.config.window.as_secs();
+                Box::pin(async move {
+                    let mut res = fut.await?;
+                    // 添加标准限流响应头
+                    let headers = res.headers_mut();
+                    headers.insert(
+                        header::HeaderName::from_static("x-ratelimit-limit"),
+                        header::HeaderValue::from_str(&max.to_string())
+                            .unwrap_or_else(|_| header::HeaderValue::from_static("0")),
+                    );
+                    headers.insert(
+                        header::HeaderName::from_static("x-ratelimit-remaining"),
+                        header::HeaderValue::from_str(&remaining.to_string())
+                            .unwrap_or_else(|_| header::HeaderValue::from_static("0")),
+                    );
+                    headers.insert(
+                        header::HeaderName::from_static("x-ratelimit-reset"),
+                        header::HeaderValue::from_str(&window.to_string())
+                            .unwrap_or_else(|_| header::HeaderValue::from_static("0")),
+                    );
+                    Ok(res.map_into_left_body())
+                })
+            }
+            Err(retry_after) => {
+                if let Some(metrics) = &system_metrics {
+                    metrics.record_rate_limit_blocked();
+                }
+                let retry_secs = retry_after.as_secs().max(1);
+                let max = self.limiter.config.max_requests;
+                let response = HttpResponse::TooManyRequests()
+                    .insert_header(("Retry-After", retry_secs.to_string()))
+                    .insert_header(("X-RateLimit-Limit", max.to_string()))
+                    .insert_header(("X-RateLimit-Remaining", "0"))
+                    .json(serde_json::json!({
+                        "error": "RATE_LIMITED",
+                        "message": "Too many requests",
+                        "retry_after": retry_secs
+                    }));
+                Box::pin(async move { Ok(req.into_response(response).map_into_right_body()) })
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn allows_requests_within_limit() {
+        let limiter = HttpRateLimiter::new(HttpRateLimitConfig {
+            window: Duration::from_secs(60),
+            max_requests: 3,
+        });
+
+        assert!(limiter.check("test_key").is_ok());
+        assert!(limiter.check("test_key").is_ok());
+        assert!(limiter.check("test_key").is_ok());
+    }
+
+    #[test]
+    fn blocks_requests_over_limit() {
+        let limiter = HttpRateLimiter::new(HttpRateLimitConfig {
+            window: Duration::from_secs(60),
+            max_requests: 2,
+        });
+
+        assert!(limiter.check("test_key").is_ok());
+        assert!(limiter.check("test_key").is_ok());
+        assert!(limiter.check("test_key").is_err());
+    }
+
+    #[test]
+    fn returns_remaining_count() {
+        let limiter = HttpRateLimiter::new(HttpRateLimitConfig {
+            window: Duration::from_secs(60),
+            max_requests: 5,
+        });
+
+        assert_eq!(limiter.check("key").unwrap(), 4);
+        assert_eq!(limiter.check("key").unwrap(), 3);
+        assert_eq!(limiter.check("key").unwrap(), 2);
+    }
+
+    #[test]
+    fn isolates_keys() {
+        let limiter = HttpRateLimiter::new(HttpRateLimitConfig {
+            window: Duration::from_secs(60),
+            max_requests: 1,
+        });
+
+        assert!(limiter.check("key_a").is_ok());
+        assert!(limiter.check("key_b").is_ok());
+        assert!(limiter.check("key_a").is_err());
+        assert!(limiter.check("key_b").is_err());
+    }
+
+    #[test]
+    fn retry_after_is_positive() {
+        let limiter = HttpRateLimiter::new(HttpRateLimitConfig {
+            window: Duration::from_secs(60),
+            max_requests: 1,
+        });
+
+        let _ = limiter.check("key");
+        let err = limiter.check("key").unwrap_err();
+        assert!(err.as_secs() > 0);
+    }
+
+    #[test]
+    fn cleanup_removes_expired_entries() {
+        let limiter = HttpRateLimiter::new(HttpRateLimitConfig {
+            window: Duration::from_secs(0), // 立即过期
+            max_requests: 10,
+        });
+
+        let _ = limiter.check("key1");
+        let _ = limiter.check("key2");
+        assert_eq!(limiter.active_window_count(), 2);
+
+        limiter.cleanup_expired();
+        assert_eq!(limiter.active_window_count(), 0);
+    }
+
+    #[test]
+    fn default_config_is_reasonable() {
+        let config = HttpRateLimitConfig::default();
+        assert_eq!(config.window, Duration::from_secs(60));
+        assert_eq!(config.max_requests, 120);
+    }
+}

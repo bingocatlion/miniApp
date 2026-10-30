@@ -1,0 +1,463 @@
+[package]
+name = "mp-server"
+version = "0.1.0"
+edition = "2021"
+# Unpublished first-party crate; rights confirmation pending (AB-P0-13). Lets cargo-deny treat it as private.
+publish = false
+
+[features]
+# Migration S2 (2026-10-26): PostgreSQL-only. Removed features: mongo-backend,
+# foundationdb-backend, mysql-backend, sqlite-backend, kv-fjall, kv-rocksdb,
+# mq-kafka, mq-redpanda, mq-fluvio, mq-iggy, mq-robustmq, rabbitmq-backend,
+# search-embedding-fastembed, search-embedding-embed-anything (see uakweb-module-map Q4/Q5/Q8/Q9).
+# backend-copy-plan §3: IM / updates / cluster / P2P code is behind `im` (OFF by default).
+default = ["diesel-backend", "protocol-storage-postgres", "s3-storage"]
+# 通用数据库 feature，启用任何数据库后端时自动启用
+database = []
+diesel-backend = ["diesel", "database"]
+# Optional ScyllaDB repository backend (ADR-0022, user decision 2026-10-27). OFF by default;
+# PostgreSQL stays the authoritative store. Select at runtime with DATABASE_BACKEND=scylla.
+scylla-backend = ["scylla", "database"]
+# Redis shared state: cache + cluster registry (multi-instance monolith).
+redis-cache = ["redis"]
+# Storage backends
+s3-storage = ["aws-sdk-s3", "aws-config"]
+# Node bus (optional): NATS only; in-memory/PG outbox otherwise.
+mq-nats = ["async-nats"]
+
+# OpenTelemetry
+otel = ["opentelemetry", "opentelemetry_sdk", "opentelemetry-otlp", "opentelemetry-proto", "tracing-opentelemetry"]
+
+# Search Engine features
+search-typesense = ["typesense-rs", "whatlang"]
+search-meilisearch = ["meilisearch-sdk", "whatlang"]
+search-embedding-openai = []
+
+# Analytics backends (backend-copy-plan §2.6 / D4): declared only; impls are restored later.
+analytics-duckdb = ["dep:duckdb"]
+analytics-clickhouse = ["dep:clickhouse"]
+
+# IM protocol server, updates, cluster sharding and server-side P2P (backend-copy-plan §3, ADR-0001:
+# there is no separate `p2p` feature any more).
+im = [
+    "dep:im-protocol",
+    "dep:prost",
+    "dep:tokio-tungstenite",
+    "dep:actix-web-actors",
+    "dep:ed25519-dalek",
+    "dep:actix",
+    "dep:x509-parser",
+    "dep:rmp-serde",
+    "protocol-storage-postgres",
+]
+
+enable-casbin-tests = []
+protocol-storage-postgres = ["diesel"]
+
+[dependencies]
+# IM-only (feature `im`)
+actix = { version = "0.13", optional = true }
+actix-web = { version = "4.0", features = ["rustls-0_23"] }
+actix-web-actors = { version = "4.0", optional = true }
+actix-cors = "0.7"
+actix-rt = "2.9"
+dashmap = "5.0"
+casbin = "=2.0.9"
+bytes = "1.0"
+
+# Message Queue dependencies (NATS only)
+async-nats = { version = "0.33", optional = true }
+
+# Database: PostgreSQL via diesel only (ADR-0020)
+diesel = { version = "2.3.5", features = ["postgres", "r2d2", "uuid", "chrono", "serde_json", "64-column-tables"], optional = true }
+r2d2 = "0.8.10"
+# ScyllaDB driver (optional, feature scylla-backend; ADR-0022)
+scylla = { version = "1.4.1", features = ["chrono-04"], optional = true }
+
+
+# Redis cache (feature-gated)
+redis = { version = "1.0.2", features = ["tokio-comp", "connection-manager", "cluster-async", "sentinel"], optional = true }
+
+# S3 storage (feature-gated)
+aws-sdk-s3 = { version = "1.72.0", optional = true }
+aws-config = { version = "1.6.3", optional = true }
+
+# Async traits
+async-trait = "0.1"
+async-stream = "0.3"
+futures-util = "0.3"
+
+# Core dependencies
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+prost = { version = "0.12", optional = true }
+uuid = { version = "1.0", features = ["v4", "v7", "serde"] }
+zeroize = { version = "1.7", features = ["derive"] }
+tokio = { version = "1.0", features = ["full"] }
+tokio-tungstenite = { version = "0.21", optional = true }
+rustls = "0.23"
+rustls-pemfile = "2.2"
+x509-parser = { version = "0.17", optional = true }
+chrono = { version = "0.4", features = ["serde"] }
+log = "0.4"
+env_logger = "0.10"
+config = "0.13"
+parking_lot = "0.12"
+toml = "0.8"
+# dotenvy: maintained fork of the unmaintained dotenv (RUSTSEC-2021-0141)
+dotenvy = "0.15"
+jsonwebtoken = "9.0"
+argon2 = "0.5"
+aes-gcm = "0.10.3"
+rand = "0.8"
+thiserror = "1.0"
+validator = { version = "0.16", features = ["derive"] }
+
+# CLI
+clap = { version = "4.4", features = ["derive", "env"] }
+
+# HTTP client for Quickwit
+# rustls only (deny.toml bans openssl-sys; reqwest default-tls is native-tls → openssl-sys on Linux).
+reqwest = { version = "0.12", default-features = false, features = ["json", "blocking", "rustls-tls", "charset", "http2"] }
+
+# Tracing and logging
+tracing = "0.1.44"
+
+# IM Protocol integration
+# default-features = false: drops mp-im-protocol's `openssl` default (deny.toml bans openssl-sys).
+im-protocol = { package = "mp-im-protocol", path = "../mp-im-protocol", default-features = false, features = ["server", "client"], optional = true }
+
+# Search Engine dependencies (feature-gated)
+typesense-rs = { version = "27.0", optional = true }
+meilisearch-sdk = { version = "0.27.1", optional = true }
+whatlang = { version = "0.16", optional = true }
+
+
+# Analytics backends (optional, analytics-duckdb / analytics-clickhouse)
+duckdb = { version = "1.1", optional = true }
+clickhouse = { version = "0.13", optional = true }
+
+# Serialization for KV store
+bincode = "1.3"
+rmp-serde = { version = "1.3", optional = true }
+md5 = "0.8.0"
+actix-multipart = "0.7.2"
+moka = { version = "0.12", features = ["sync"] }
+base64 = "0.22.1"
+hex = "0.4.3"
+hmac = "0.12"
+sha2 = "0.10"
+# wire2 signed key-set (dev-only signing with AB_WIRE2_DEV_KEYSET_ROOT_SEED; production documents are signed offline)
+ed25519-dalek = { version = "2.2", optional = true }
+tracing-subscriber = { version = "0.3.22", features = ["env-filter", "json"] }
+tracing-appender = "0.2.4"
+tracing-actix-web = "0.7.20"
+
+# OpenTelemetry
+opentelemetry = { version = "0.29", optional = true }
+opentelemetry_sdk = { version = "0.29", features = ["rt-tokio"], optional = true }
+opentelemetry-otlp = { version = "0.29", features = ["grpc-tonic"], optional = true }
+opentelemetry-proto = { version = "0.29", optional = true }
+tracing-opentelemetry = { version = "0.30", optional = true }
+
+[dev-dependencies]
+# AB-H-26: lib unit tests hide database env vars at start (src/test_support); test-only, never in release builds
+ctor = "0.4"
+# Runtime-generated throwaway keys for push-provider tests (replaces embedded PEM literals, license report R6).
+aws-lc-rs = "1"
+prost013 = { package = "prost", version = "0.13" }
+opentelemetry-http = "0.29"
+proptest = "1.4"
+tokio-test = "0.4"
+testcontainers = "0.15"
+# tracing-subscriber already in dependencies but often needed in dev with different features
+tempfile = "3.24.0"
+ureq = "2.10"
+awc = "3.5.1"
+actix-test = "0.1.4"
+actix-http = "3.11.2"
+
+[build-dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+# Test gating per docs/migration/test-inventory.md (backend-copy-plan §6). `p2p_*` use `im` (ADR-0001);
+# `otel_tempo_*` also need `im` because they drive the IM RPC handler.
+
+[[test]]
+name = "admin_device_token_repository_contract_test"
+required-features = ["im"]
+
+[[test]]
+name = "auth_refresh_session_scylla_test"
+required-features = ["scylla-backend"]
+
+[[test]]
+name = "auth_session_outbox_nats_runner_contract_test"
+required-features = ["mq-nats"]
+
+[[test]]
+name = "auth_session_outbox_postgres_nats_two_node_contract_test"
+required-features = ["mq-nats"]
+
+[[test]]
+name = "auth_session_outbox_scylla_architecture_contract_test"
+required-features = ["scylla-backend"]
+
+[[test]]
+name = "auth_session_outbox_scylla_contract_test"
+required-features = ["scylla-backend"]
+
+[[test]]
+name = "auth_session_outbox_scylla_failure_contract_test"
+required-features = ["scylla-backend"]
+
+[[test]]
+name = "authorization_policy_cluster_invalidation_contract_test"
+required-features = ["im"]
+
+[[test]]
+name = "authorization_policy_event_nats_two_node_contract_test"
+required-features = ["im"]
+
+[[test]]
+name = "authorization_policy_event_outbox_dispatcher_contract_test"
+required-features = ["im"]
+
+[[test]]
+name = "authorization_policy_event_outbox_factory_postgres_contract_test"
+required-features = ["im"]
+
+[[test]]
+name = "authorization_policy_expiry_dispatcher_contract_test"
+required-features = ["im"]
+
+[[test]]
+name = "authorization_policy_repository_postgres_contract_test"
+required-features = ["im"]
+
+[[test]]
+name = "authorization_policy_repository_scylla_contract_test"
+required-features = ["scylla-backend", "im"]
+
+[[test]]
+name = "device_profile_repository_postgres_contract_test"
+required-features = ["im"]
+
+[[test]]
+name = "device_profile_repository_scylla_contract_test"
+required-features = ["scylla-backend", "im"]
+
+[[test]]
+name = "device_token_endpoint_outbox_postgres_nats_contract_test"
+required-features = ["im"]
+
+[[test]]
+name = "device_token_endpoint_repository_factory_contract_test"
+required-features = ["im"]
+
+[[test]]
+name = "device_token_endpoint_repository_postgres_contract_test"
+required-features = ["im"]
+
+[[test]]
+name = "device_token_endpoint_repository_scylla_contract_test"
+required-features = ["scylla-backend", "im"]
+
+[[test]]
+name = "device_token_endpoint_sql_schema_contract_test"
+required-features = ["im"]
+
+[[test]]
+name = "device_token_repository_factory_contract_test"
+required-features = ["im"]
+
+[[test]]
+name = "dialog_repository_postgres_contract_test"
+required-features = ["im"]
+
+[[test]]
+name = "dialog_repository_scylla_contract_test"
+required-features = ["scylla-backend", "im"]
+
+[[test]]
+name = "embedding_provider_test"
+required-features = ["search-typesense"]
+
+[[test]]
+name = "external_push_native_repository_contract_test"
+required-features = ["im"]
+
+[[test]]
+name = "file_v5_protocol_rpc_test"
+required-features = ["im"]
+
+[[test]]
+name = "im_alignment_repository_postgres_contract_test"
+required-features = ["im"]
+
+[[test]]
+name = "im_message_visibility_scylla_contract_test"
+required-features = ["scylla-backend", "im"]
+
+[[test]]
+name = "im_send_atomic_postgres_test"
+required-features = ["im"]
+
+[[test]]
+name = "im_send_media_channel_postgres_test"
+required-features = ["im"]
+
+[[test]]
+name = "im_tenant_scope_postgres_contract_test"
+required-features = ["im"]
+
+[[test]]
+name = "messages_received_queue_handler_test"
+required-features = ["im"]
+
+[[test]]
+name = "moderation_report_outbox_postgres_nats_two_node_contract_test"
+required-features = ["im"]
+
+[[test]]
+name = "otel_tempo_business_trace_acceptance_test"
+required-features = ["otel", "im"]
+
+[[test]]
+name = "otel_tempo_trace_acceptance_test"
+required-features = ["otel", "im"]
+
+[[test]]
+name = "p2p_call_handler_test"
+required-features = ["im"]
+
+[[test]]
+name = "p2p_mailbox_handler_test"
+required-features = ["im"]
+
+[[test]]
+name = "p2p_mailbox_memory_test"
+required-features = ["im"]
+
+[[test]]
+name = "p2p_mailbox_postgres_test"
+required-features = ["im"]
+
+[[test]]
+name = "p2p_mailbox_quota_cleanup_test"
+required-features = ["im"]
+
+[[test]]
+name = "p2p_mailbox_schema_contract_test"
+required-features = ["im"]
+
+[[test]]
+name = "p2p_peer_handler_test"
+required-features = ["im"]
+
+[[test]]
+name = "p2p_peer_memory_test"
+required-features = ["im"]
+
+[[test]]
+name = "protocol_id_allocator_scylla_contract_test"
+required-features = ["scylla-backend", "im"]
+
+[[test]]
+name = "protocol_message_migration_contract_test"
+required-features = ["im"]
+
+[[test]]
+name = "protocol_server_scylla_repair_dispatcher_test"
+required-features = ["scylla-backend", "im"]
+
+[[test]]
+name = "push_bridge_delivery_test"
+required-features = ["im"]
+
+[[test]]
+name = "push_observability_runtime_test"
+required-features = ["im"]
+
+[[test]]
+name = "rpc_stub_inventory_contract_test"
+required-features = ["im"]
+
+[[test]]
+name = "search_filter_safety_contract_test"
+required-features = ["search-typesense"]
+
+[[test]]
+name = "search_integration_test"
+required-features = ["search-typesense"]
+
+[[test]]
+name = "search_models_test"
+required-features = ["search-typesense"]
+
+[[test]]
+name = "search_vector_hybrid_test"
+required-features = ["search-typesense"]
+
+[[test]]
+name = "tenant_app_mapping_scylla_test"
+required-features = ["scylla-backend"]
+
+[[test]]
+name = "updates_async_difference_test"
+required-features = ["im"]
+
+[[test]]
+name = "updates_postgres_migration_contract_test"
+required-features = ["im"]
+
+[[test]]
+name = "updates_postgres_runtime_test"
+required-features = ["im"]
+
+[[test]]
+name = "updates_redis_seq_queue_lifecycle_test"
+required-features = ["im"]
+
+[[test]]
+name = "updates_scylla_runtime_test"
+required-features = ["scylla-backend", "im"]
+
+[[test]]
+name = "updates_shared_mq_two_node_test"
+required-features = ["im"]
+
+[[test]]
+name = "updates_store_parity_contract_test"
+required-features = ["im"]
+
+[[test]]
+name = "user_repository_scylla_observability_test"
+required-features = ["scylla-backend"]
+
+# Two-node / process contract binaries depend on authorization_policy / device_profile / moderation
+# (backend-copy-plan §2.6: gate im).
+[[bin]]
+name = "auth_session_outbox_postgres_process_contract"
+required-features = ["im"]
+
+[[bin]]
+name = "authorization_policy_expiry_postgres_two_node_contract"
+required-features = ["im"]
+
+[[bin]]
+name = "authorization_policy_postgres_process_contract"
+required-features = ["im"]
+
+[[bin]]
+name = "authorization_policy_postgres_two_node_contract"
+required-features = ["im"]
+
+[[bin]]
+name = "device_profile_postgres_two_node_contract"
+required-features = ["im"]
+
+[[bin]]
+name = "moderation_report_outbox_postgres_process_contract"
+required-features = ["im"]

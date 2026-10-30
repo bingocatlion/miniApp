@@ -157,10 +157,21 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@1.96.0
       - run: |
-          if [ ! -d crates/mp-server ]; then echo NOT_YET_PRESENT crates/mp-server; exit 0; fi
-          scripts/migrate/test-env.sh run -- sh -c 'cargo run -p mp-migrate -- up && cargo run -p mp-migrate -- check'
+          if [ ! -d db/migrations/core ]; then echo NOT_YET_PRESENT db/migrations/core; exit 0; fi
+          node scripts/migrate/lock.mjs check
+          node scripts/migrate/expand-only.mjs --base "origin/${GITHUB_BASE_REF:-master}"
+          # empty-database up + check as the service login (f2 6.14), roles.sql / rls.sql twice + up → down → up (6.13),
+          # live contract tests of mp-migrations / mp-migrate (6.3–6.11, 6.14)
+          scripts/migrate/test-env.sh run -- sh -c '
+            set -e
+            port=$(echo "$DATABASE_URL" | sed -E "s#.*@127.0.0.1:([0-9]+)/.*#\1#")
+            MP_DB_SKIP_COMPOSE=1 POSTGRES_PORT=$port POSTGRES_USER=postgres POSTGRES_PASSWORD=mp_test_only MP_MIGRATE_PASSWORD=test_only scripts/local/mp-db.sh up
+            MP_PREV_RELEASE_REF="${MP_PREV_RELEASE_REF:-}" scripts/migrate/reversibility.sh
+            cargo test -p mp-migrations -p mp-migrate -- --ignored --test-threads=1'
 
   log-leak:
     runs-on: ubuntu-24.04

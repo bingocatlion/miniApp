@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 684eb34866612c516991194a08455817427fb9994a4a5a3b4fed3667d64f38fa # shrinks to config = OfflineHandlerConfig { max_queued_messages_per_user: 1, max_retry_attempts: 1, initial_retry_delay: 1s, max_retry_delay: 60s, message_expiration: 3600s, cleanup_interval: 60s, retry_interval: 10s, enable_persistence: false, batch_size: 10 }, messages = [Message { id: 50ae4717-cf75-44ec-b8ba-30ef72b212df, message_type: Notification, sender: Some(00000000-3df8-c27c-3f8a-4d91b8b6373a), target: User(e9ff8bc2-af91-a83c-c4ca-b3b962e6276d), content: "A", timestamp: 2026-01-22T06:51:37.220379Z, required_permissions: [] }], target_users = [cea11998-83a8-50d6-3d88-e6235c24786d], delivery_success_rate = 0.32115002524248526
+cc 4a4ae4125314c7e5918fada85fcc6835c838b86184332982be7a34f7f1e32442 # shrinks to config = OfflineHandlerConfig { max_queued_messages_per_user: 3385, max_retry_attempts: 8, initial_retry_delay: 54s, max_retry_delay: 291s, message_expiration: 441273s, cleanup_interval: 3472s, retry_interval: 250s, enable_persistence: true, batch_size: 229 }, message = Message { id: 2494e748-5bd7-4400-a19e-179f08bd2016, message_type: Alert, sender: Some(898343), target: User(855186), content: "ULV1V.?pk?j???.!? 9.KI.j.j?n? !?!c??a?.S???tQDKzz,zSR,Hjo.Hb D,32JUP,?77jW8?.i !FH,h..,!bL9?8eUy!hQ5?,.?.x4H!5 !!?IfUa!.k n7,,FK !?C x.GJwSHOR?pscv86K,...K!NZfktK1?uW4FOK,,99nGXc 4 5CI3 .?!?c", timestamp: 2026-07-07T09:55:53.722668Z, required_permissions: [] }, target_user = 349681

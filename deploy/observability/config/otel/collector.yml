@@ -1,0 +1,74 @@
+# Copied from crates/backend/config/otel/collector.yml (deploy copy, code migration S2). Changes: service.namespace agent-base; logs pipeline without otlp/quickwit (quickwit is an optional profile; see collector.quickwit.yml).
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+  filelog/backend:
+    include:
+      - /backend-logs/backend*
+    start_at: beginning
+    include_file_path: true
+    include_file_name: true
+    operators:
+      - type: json_parser
+        parse_from: body
+        parse_to: body
+        timestamp:
+          parse_from: body.timestamp
+          layout: '%Y-%m-%dT%H:%M:%SZ'
+        severity:
+          parse_from: body.level
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 512
+    spike_limit_mib: 128
+  resource:
+    attributes:
+      - key: service.namespace
+        value: agent-base
+        action: upsert
+      - key: deployment.environment
+        value: ${env:DEPLOYMENT_ENVIRONMENT}
+        action: upsert
+  batch:
+    timeout: 5s
+    send_batch_size: 8192
+    send_batch_max_size: 10000
+
+exporters:
+  prometheus:
+    endpoint: 0.0.0.0:8889
+    namespace: backend
+    resource_to_telemetry_conversion:
+      enabled: true
+  otlp/tempo:
+    endpoint: tempo:4317
+    tls:
+      insecure: true
+  loki:
+    endpoint: http://loki:3100/loki/api/v1/push
+  debug:
+    verbosity: basic
+
+service:
+  telemetry:
+    metrics:
+      address: 0.0.0.0:8888
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, batch]
+      exporters: [prometheus, debug]
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, batch]
+      exporters: [otlp/tempo, debug]
+    logs:
+      receivers: [otlp, filelog/backend]
+      processors: [memory_limiter, resource, batch]
+      exporters: [loki, debug]

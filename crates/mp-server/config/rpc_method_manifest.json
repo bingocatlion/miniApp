@@ -1,0 +1,2862 @@
+{
+  "schema_version": 1,
+  "source_inventory": "backend/docs/Backend_RPC_Stub方法清单_2026-07-14.json",
+  "methods": [
+    {
+      "name": "API_MESSAGES_DELETEHISTORY",
+      "method_id": -1332768214,
+      "wire_name": "messages.deleteHistory",
+      "request_type": "MessagesDeleteHistoryRequest",
+      "response_type": "MessagesDeleteHistoryResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_REPORTSPAM",
+      "method_id": -820669733,
+      "wire_name": "messages.reportSpam",
+      "request_type": "MessagesReportSpamRequest",
+      "response_type": "MessagesReportSpamResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_REPORT",
+      "method_id": -59199589,
+      "wire_name": "messages.report",
+      "request_type": "MessagesReportRequest",
+      "response_type": "MessagesReportResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_EDITCHATPHOTO",
+      "method_id": 903730804,
+      "wire_name": "messages.editChatPhoto",
+      "request_type": "MessagesEditChatPhotoRequest",
+      "response_type": "MessagesEditChatPhotoResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETDHCONFIG",
+      "method_id": 651135312,
+      "wire_name": "messages.getDhConfig",
+      "request_type": "MessagesGetDhConfigRequest",
+      "response_type": "MessagesGetDhConfigResponse",
+      "method_descriptor": {
+        "owner": "dh_config_handlers",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "implemented"
+      }
+    },
+    {
+      "name": "API_MESSAGES_REQUESTENCRYPTION",
+      "method_id": -162681021,
+      "wire_name": "messages.requestEncryption",
+      "request_type": "MessagesRequestEncryptionRequest",
+      "response_type": "MessagesRequestEncryptionResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_ACCEPTENCRYPTION",
+      "method_id": 1035731989,
+      "wire_name": "messages.acceptEncryption",
+      "request_type": "MessagesAcceptEncryptionRequest",
+      "response_type": "MessagesAcceptEncryptionResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_REPORTENCRYPTEDSPAM",
+      "method_id": 1259113487,
+      "wire_name": "messages.reportEncryptedSpam",
+      "request_type": "MessagesReportEncryptedSpamRequest",
+      "response_type": "MessagesReportEncryptedSpamResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETSTICKERS",
+      "method_id": -710552671,
+      "wire_name": "messages.getStickers",
+      "request_type": "MessagesGetStickersRequest",
+      "response_type": "MessagesGetStickersResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETWEBPAGEPREVIEW",
+      "method_id": 1460498287,
+      "wire_name": "messages.getWebPagePreview",
+      "request_type": "MessagesGetWebPagePreviewRequest",
+      "response_type": "MessagesGetWebPagePreviewResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_EXPORTCHATINVITE",
+      "method_id": -1537876336,
+      "wire_name": "messages.exportChatInvite",
+      "request_type": "MessagesExportChatInviteRequest",
+      "response_type": "MessagesExportChatInviteResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_CHECKCHATINVITE",
+      "method_id": 1051570619,
+      "wire_name": "messages.checkChatInvite",
+      "request_type": "MessagesCheckChatInviteRequest",
+      "response_type": "MessagesCheckChatInviteResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_IMPORTCHATINVITE",
+      "method_id": 1817183516,
+      "wire_name": "messages.importChatInvite",
+      "request_type": "MessagesImportChatInviteRequest",
+      "response_type": "MessagesImportChatInviteResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_INSTALLSTICKERSET",
+      "method_id": -946871200,
+      "wire_name": "messages.installStickerSet",
+      "request_type": "MessagesInstallStickerSetRequest",
+      "response_type": "MessagesInstallStickerSetResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_UNINSTALLSTICKERSET",
+      "method_id": -110209570,
+      "wire_name": "messages.uninstallStickerSet",
+      "request_type": "MessagesUninstallStickerSetRequest",
+      "response_type": "MessagesUninstallStickerSetResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_STARTBOT",
+      "method_id": -421563528,
+      "wire_name": "messages.startBot",
+      "request_type": "MessagesStartBotRequest",
+      "response_type": "MessagesStartBotResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_MIGRATECHAT",
+      "method_id": -1568189671,
+      "wire_name": "messages.migrateChat",
+      "request_type": "MessagesMigrateChatRequest",
+      "response_type": "MessagesMigrateChatResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SEARCHGLOBAL",
+      "method_id": 1271290010,
+      "wire_name": "messages.searchGlobal",
+      "request_type": "MessagesSearchGlobalRequest",
+      "response_type": "MessagesSearchGlobalResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_REORDERSTICKERSETS",
+      "method_id": 2016638777,
+      "wire_name": "messages.reorderStickerSets",
+      "request_type": "MessagesReorderStickerSetsRequest",
+      "response_type": "MessagesReorderStickerSetsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETDOCUMENTBYHASH",
+      "method_id": -1309538785,
+      "wire_name": "messages.getDocumentByHash",
+      "request_type": "MessagesGetDocumentByHashRequest",
+      "response_type": "MessagesGetDocumentByHashResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SAVEGIF",
+      "method_id": 846868683,
+      "wire_name": "messages.saveGif",
+      "request_type": "MessagesSaveGifRequest",
+      "response_type": "MessagesSaveGifResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETINLINEBOTRESULTS",
+      "method_id": 1364105629,
+      "wire_name": "messages.getInlineBotResults",
+      "request_type": "MessagesGetInlineBotResultsRequest",
+      "response_type": "MessagesGetInlineBotResultsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SETINLINEBOTRESULTS",
+      "method_id": -1156406247,
+      "wire_name": "messages.setInlineBotResults",
+      "request_type": "MessagesSetInlineBotResultsRequest",
+      "response_type": "MessagesSetInlineBotResultsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SENDINLINEBOTRESULT",
+      "method_id": -1060145594,
+      "wire_name": "messages.sendInlineBotResult",
+      "request_type": "MessagesSendInlineBotResultRequest",
+      "response_type": "MessagesSendInlineBotResultResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETMESSAGEEDITDATA",
+      "method_id": -39416522,
+      "wire_name": "messages.getMessageEditData",
+      "request_type": "MessagesGetMessageEditDataRequest",
+      "response_type": "MessagesGetMessageEditDataResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_EDITINLINEBOTMESSAGE",
+      "method_id": -2091549254,
+      "wire_name": "messages.editInlineBotMessage",
+      "request_type": "MessagesEditInlineBotMessageRequest",
+      "response_type": "MessagesEditInlineBotMessageResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETBOTCALLBACKANSWER",
+      "method_id": -1824339449,
+      "wire_name": "messages.getBotCallbackAnswer",
+      "request_type": "MessagesGetBotCallbackAnswerRequest",
+      "response_type": "MessagesGetBotCallbackAnswerResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SETBOTCALLBACKANSWER",
+      "method_id": -712043766,
+      "wire_name": "messages.setBotCallbackAnswer",
+      "request_type": "MessagesSetBotCallbackAnswerRequest",
+      "response_type": "MessagesSetBotCallbackAnswerResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SAVEDRAFT",
+      "method_id": 1420701838,
+      "wire_name": "messages.saveDraft",
+      "request_type": "MessagesSaveDraftRequest",
+      "response_type": "MessagesSaveDraftResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETALLDRAFTS",
+      "method_id": 1782549861,
+      "wire_name": "messages.getAllDrafts",
+      "request_type": "MessagesGetAllDraftsRequest",
+      "response_type": "MessagesGetAllDraftsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SETGAMESCORE",
+      "method_id": -1896289088,
+      "wire_name": "messages.setGameScore",
+      "request_type": "MessagesSetGameScoreRequest",
+      "response_type": "MessagesSetGameScoreResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SETINLINEGAMESCORE",
+      "method_id": 363700068,
+      "wire_name": "messages.setInlineGameScore",
+      "request_type": "MessagesSetInlineGameScoreRequest",
+      "response_type": "MessagesSetInlineGameScoreResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETGAMEHIGHSCORES",
+      "method_id": -400399203,
+      "wire_name": "messages.getGameHighScores",
+      "request_type": "MessagesGetGameHighScoresRequest",
+      "response_type": "MessagesGetGameHighScoresResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETINLINEGAMEHIGHSCORES",
+      "method_id": 258170395,
+      "wire_name": "messages.getInlineGameHighScores",
+      "request_type": "MessagesGetInlineGameHighScoresRequest",
+      "response_type": "MessagesGetInlineGameHighScoresResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETCOMMONCHATS",
+      "method_id": -468934396,
+      "wire_name": "messages.getCommonChats",
+      "request_type": "MessagesGetCommonChatsRequest",
+      "response_type": "MessagesGetCommonChatsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETWEBPAGE",
+      "method_id": -1919511901,
+      "wire_name": "messages.getWebPage",
+      "request_type": "MessagesGetWebPageRequest",
+      "response_type": "MessagesGetWebPageResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SETBOTSHIPPINGRESULTS",
+      "method_id": -436833542,
+      "wire_name": "messages.setBotShippingResults",
+      "request_type": "MessagesSetBotShippingResultsRequest",
+      "response_type": "MessagesSetBotShippingResultsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SETBOTPRECHECKOUTRESULTS",
+      "method_id": 163765653,
+      "wire_name": "messages.setBotPrecheckoutResults",
+      "request_type": "MessagesSetBotPrecheckoutResultsRequest",
+      "response_type": "MessagesSetBotPrecheckoutResultsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_UPLOADMEDIA",
+      "method_id": 345405816,
+      "wire_name": "messages.uploadMedia",
+      "request_type": "MessagesUploadMediaRequest",
+      "response_type": "MessagesUploadMediaResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_FAVESTICKER",
+      "method_id": -1174420133,
+      "wire_name": "messages.faveSticker",
+      "request_type": "MessagesFaveStickerRequest",
+      "response_type": "MessagesFaveStickerResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETSPLITRANGES",
+      "method_id": 486505992,
+      "wire_name": "messages.getSplitRanges",
+      "request_type": "MessagesGetSplitRangesRequest",
+      "response_type": "MessagesGetSplitRangesResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SENDVOTE",
+      "method_id": 283795844,
+      "wire_name": "messages.sendVote",
+      "request_type": "MessagesSendVoteRequest",
+      "response_type": "MessagesSendVoteResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETPOLLRESULTS",
+      "method_id": 1941660731,
+      "wire_name": "messages.getPollResults",
+      "request_type": "MessagesGetPollResultsRequest",
+      "response_type": "MessagesGetPollResultsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETONLINES",
+      "method_id": 1848369232,
+      "wire_name": "messages.getOnlines",
+      "request_type": "MessagesGetOnlinesRequest",
+      "response_type": "MessagesGetOnlinesResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_EDITCHATDEFAULTBANNEDRIGHTS",
+      "method_id": -1517917375,
+      "wire_name": "messages.editChatDefaultBannedRights",
+      "request_type": "MessagesEditChatDefaultBannedRightsRequest",
+      "response_type": "MessagesEditChatDefaultBannedRightsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETEMOJIKEYWORDS",
+      "method_id": 899735650,
+      "wire_name": "messages.getEmojiKeywords",
+      "request_type": "MessagesGetEmojiKeywordsRequest",
+      "response_type": "MessagesGetEmojiKeywordsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETEMOJIKEYWORDSDIFFERENCE",
+      "method_id": 352892591,
+      "wire_name": "messages.getEmojiKeywordsDifference",
+      "request_type": "MessagesGetEmojiKeywordsDifferenceRequest",
+      "response_type": "MessagesGetEmojiKeywordsDifferenceResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETEMOJIKEYWORDSLANGUAGES",
+      "method_id": 1318675378,
+      "wire_name": "messages.getEmojiKeywordsLanguages",
+      "request_type": "MessagesGetEmojiKeywordsLanguagesRequest",
+      "response_type": "MessagesGetEmojiKeywordsLanguagesResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETEMOJIURL",
+      "method_id": -709817306,
+      "wire_name": "messages.getEmojiURL",
+      "request_type": "MessagesGetEmojiURLRequest",
+      "response_type": "MessagesGetEmojiURLResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETSEARCHCOUNTERS",
+      "method_id": 465367808,
+      "wire_name": "messages.getSearchCounters",
+      "request_type": "MessagesGetSearchCountersRequest",
+      "response_type": "MessagesGetSearchCountersResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_REQUESTURLAUTH",
+      "method_id": 428848198,
+      "wire_name": "messages.requestUrlAuth",
+      "request_type": "MessagesRequestUrlAuthRequest",
+      "response_type": "MessagesRequestUrlAuthResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_ACCEPTURLAUTH",
+      "method_id": -1322487515,
+      "wire_name": "messages.acceptUrlAuth",
+      "request_type": "MessagesAcceptUrlAuthRequest",
+      "response_type": "MessagesAcceptUrlAuthResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_HIDEPEERSETTINGSBAR",
+      "method_id": 1336717624,
+      "wire_name": "messages.hidePeerSettingsBar",
+      "request_type": "MessagesHidePeerSettingsBarRequest",
+      "response_type": "MessagesHidePeerSettingsBarResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETSCHEDULEDHISTORY",
+      "method_id": -183077365,
+      "wire_name": "messages.getScheduledHistory",
+      "request_type": "MessagesGetScheduledHistoryRequest",
+      "response_type": "MessagesGetScheduledHistoryResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETSCHEDULEDMESSAGES",
+      "method_id": -1111817116,
+      "wire_name": "messages.getScheduledMessages",
+      "request_type": "MessagesGetScheduledMessagesRequest",
+      "response_type": "MessagesGetScheduledMessagesResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SENDSCHEDULEDMESSAGES",
+      "method_id": -1120369398,
+      "wire_name": "messages.sendScheduledMessages",
+      "request_type": "MessagesSendScheduledMessagesRequest",
+      "response_type": "MessagesSendScheduledMessagesResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_DELETESCHEDULEDMESSAGES",
+      "method_id": 1504586518,
+      "wire_name": "messages.deleteScheduledMessages",
+      "request_type": "MessagesDeleteScheduledMessagesRequest",
+      "response_type": "MessagesDeleteScheduledMessagesResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETPOLLVOTES",
+      "method_id": -1200736242,
+      "wire_name": "messages.getPollVotes",
+      "request_type": "MessagesGetPollVotesRequest",
+      "response_type": "MessagesGetPollVotesResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_TOGGLESTICKERSETS",
+      "method_id": -1257951254,
+      "wire_name": "messages.toggleStickerSets",
+      "request_type": "MessagesToggleStickerSetsRequest",
+      "response_type": "MessagesToggleStickerSetsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_UNPINALLMESSAGES",
+      "method_id": 103667527,
+      "wire_name": "messages.unpinAllMessages",
+      "request_type": "MessagesUnpinAllMessagesRequest",
+      "response_type": "MessagesUnpinAllMessagesResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_DELETEPHONECALLHISTORY",
+      "method_id": -104078327,
+      "wire_name": "messages.deletePhoneCallHistory",
+      "request_type": "MessagesDeletePhoneCallHistoryRequest",
+      "response_type": "MessagesDeletePhoneCallHistoryResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_CHECKHISTORYIMPORT",
+      "method_id": 1140726259,
+      "wire_name": "messages.checkHistoryImport",
+      "request_type": "MessagesCheckHistoryImportRequest",
+      "response_type": "MessagesCheckHistoryImportResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_INITHISTORYIMPORT",
+      "method_id": 873008187,
+      "wire_name": "messages.initHistoryImport",
+      "request_type": "MessagesInitHistoryImportRequest",
+      "response_type": "MessagesInitHistoryImportResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_UPLOADIMPORTEDMEDIA",
+      "method_id": 713433234,
+      "wire_name": "messages.uploadImportedMedia",
+      "request_type": "MessagesUploadImportedMediaRequest",
+      "response_type": "MessagesUploadImportedMediaResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_STARTHISTORYIMPORT",
+      "method_id": -1271008444,
+      "wire_name": "messages.startHistoryImport",
+      "request_type": "MessagesStartHistoryImportRequest",
+      "response_type": "MessagesStartHistoryImportResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETEXPORTEDCHATINVITES",
+      "method_id": -1565154314,
+      "wire_name": "messages.getExportedChatInvites",
+      "request_type": "MessagesGetExportedChatInvitesRequest",
+      "response_type": "MessagesGetExportedChatInvitesResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETEXPORTEDCHATINVITE",
+      "method_id": 1937010524,
+      "wire_name": "messages.getExportedChatInvite",
+      "request_type": "MessagesGetExportedChatInviteRequest",
+      "response_type": "MessagesGetExportedChatInviteResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_EDITEXPORTEDCHATINVITE",
+      "method_id": -1110823051,
+      "wire_name": "messages.editExportedChatInvite",
+      "request_type": "MessagesEditExportedChatInviteRequest",
+      "response_type": "MessagesEditExportedChatInviteResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_DELETEREVOKEDEXPORTEDCHATINVITES",
+      "method_id": 1452833749,
+      "wire_name": "messages.deleteRevokedExportedChatInvites",
+      "request_type": "MessagesDeleteRevokedExportedChatInvitesRequest",
+      "response_type": "MessagesDeleteRevokedExportedChatInvitesResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_DELETEEXPORTEDCHATINVITE",
+      "method_id": -731601877,
+      "wire_name": "messages.deleteExportedChatInvite",
+      "request_type": "MessagesDeleteExportedChatInviteRequest",
+      "response_type": "MessagesDeleteExportedChatInviteResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETADMINSWITHINVITES",
+      "method_id": 958457583,
+      "wire_name": "messages.getAdminsWithInvites",
+      "request_type": "MessagesGetAdminsWithInvitesRequest",
+      "response_type": "MessagesGetAdminsWithInvitesResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETCHATINVITEIMPORTERS",
+      "method_id": -553329330,
+      "wire_name": "messages.getChatInviteImporters",
+      "request_type": "MessagesGetChatInviteImportersRequest",
+      "response_type": "MessagesGetChatInviteImportersResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SETHISTORYTTL",
+      "method_id": -1207017500,
+      "wire_name": "messages.setHistoryTTL",
+      "request_type": "MessagesSetHistoryTTLRequest",
+      "response_type": "MessagesSetHistoryTTLResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_CHECKHISTORYIMPORTPEER",
+      "method_id": 1573261059,
+      "wire_name": "messages.checkHistoryImportPeer",
+      "request_type": "MessagesCheckHistoryImportPeerRequest",
+      "response_type": "MessagesCheckHistoryImportPeerResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SETCHATTHEME",
+      "method_id": 135398089,
+      "wire_name": "messages.setChatTheme",
+      "request_type": "MessagesSetChatThemeRequest",
+      "response_type": "MessagesSetChatThemeResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETMESSAGEREADPARTICIPANTS",
+      "method_id": 834782287,
+      "wire_name": "messages.getMessageReadParticipants",
+      "request_type": "MessagesGetMessageReadParticipantsRequest",
+      "response_type": "MessagesGetMessageReadParticipantsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETSEARCHRESULTSCALENDAR",
+      "method_id": 1789130429,
+      "wire_name": "messages.getSearchResultsCalendar",
+      "request_type": "MessagesGetSearchResultsCalendarRequest",
+      "response_type": "MessagesGetSearchResultsCalendarResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETSEARCHRESULTSPOSITIONS",
+      "method_id": -1669386480,
+      "wire_name": "messages.getSearchResultsPositions",
+      "request_type": "MessagesGetSearchResultsPositionsRequest",
+      "response_type": "MessagesGetSearchResultsPositionsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_TOGGLENOFORWARDS",
+      "method_id": -1323389022,
+      "wire_name": "messages.toggleNoForwards",
+      "request_type": "MessagesToggleNoForwardsRequest",
+      "response_type": "MessagesToggleNoForwardsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SAVEDEFAULTSENDAS",
+      "method_id": -855777386,
+      "wire_name": "messages.saveDefaultSendAs",
+      "request_type": "MessagesSaveDefaultSendAsRequest",
+      "response_type": "MessagesSaveDefaultSendAsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETMESSAGESREACTIONS",
+      "method_id": -1950707482,
+      "wire_name": "messages.getMessagesReactions",
+      "request_type": "MessagesGetMessagesReactionsRequest",
+      "response_type": "MessagesGetMessagesReactionsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETMESSAGEREACTIONSLIST",
+      "method_id": 1176190792,
+      "wire_name": "messages.getMessageReactionsList",
+      "request_type": "MessagesGetMessageReactionsListRequest",
+      "response_type": "MessagesGetMessageReactionsListResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SETCHATAVAILABLEREACTIONS",
+      "method_id": -2041895551,
+      "wire_name": "messages.setChatAvailableReactions",
+      "request_type": "MessagesSetChatAvailableReactionsRequest",
+      "response_type": "MessagesSetChatAvailableReactionsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETAVAILABLEREACTIONS",
+      "method_id": 417243308,
+      "wire_name": "messages.getAvailableReactions",
+      "request_type": "MessagesGetAvailableReactionsRequest",
+      "response_type": "MessagesGetAvailableReactionsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SETDEFAULTREACTION",
+      "method_id": 1330094102,
+      "wire_name": "messages.setDefaultReaction",
+      "request_type": "MessagesSetDefaultReactionRequest",
+      "response_type": "MessagesSetDefaultReactionResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_TRANSLATETEXT",
+      "method_id": 1662529584,
+      "wire_name": "messages.translateText",
+      "request_type": "MessagesTranslateTextRequest",
+      "response_type": "MessagesTranslateTextResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETUNREADREACTIONS",
+      "method_id": -1115713364,
+      "wire_name": "messages.getUnreadReactions",
+      "request_type": "MessagesGetUnreadReactionsRequest",
+      "response_type": "MessagesGetUnreadReactionsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_READREACTIONS",
+      "method_id": -1631301741,
+      "wire_name": "messages.readReactions",
+      "request_type": "MessagesReadReactionsRequest",
+      "response_type": "MessagesReadReactionsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SEARCHSENTMEDIA",
+      "method_id": 276705696,
+      "wire_name": "messages.searchSentMedia",
+      "request_type": "MessagesSearchSentMediaRequest",
+      "response_type": "MessagesSearchSentMediaResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETATTACHMENUBOTS",
+      "method_id": 385663691,
+      "wire_name": "messages.getAttachMenuBots",
+      "request_type": "MessagesGetAttachMenuBotsRequest",
+      "response_type": "MessagesGetAttachMenuBotsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETATTACHMENUBOT",
+      "method_id": 1998676370,
+      "wire_name": "messages.getAttachMenuBot",
+      "request_type": "MessagesGetAttachMenuBotRequest",
+      "response_type": "MessagesGetAttachMenuBotResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_TOGGLEBOTINATTACHMENU",
+      "method_id": 1777704297,
+      "wire_name": "messages.toggleBotInAttachMenu",
+      "request_type": "MessagesToggleBotInAttachMenuRequest",
+      "response_type": "MessagesToggleBotInAttachMenuResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_REQUESTWEBVIEW",
+      "method_id": 647873217,
+      "wire_name": "messages.requestWebView",
+      "request_type": "MessagesRequestWebViewRequest",
+      "response_type": "MessagesRequestWebViewResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_PROLONGWEBVIEW",
+      "method_id": -1328014717,
+      "wire_name": "messages.prolongWebView",
+      "request_type": "MessagesProlongWebViewRequest",
+      "response_type": "MessagesProlongWebViewResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_REQUESTSIMPLEWEBVIEW",
+      "method_id": 1094336115,
+      "wire_name": "messages.requestSimpleWebView",
+      "request_type": "MessagesRequestSimpleWebViewRequest",
+      "response_type": "MessagesRequestSimpleWebViewResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SENDWEBVIEWRESULTMESSAGE",
+      "method_id": 172168437,
+      "wire_name": "messages.sendWebViewResultMessage",
+      "request_type": "MessagesSendWebViewResultMessageRequest",
+      "response_type": "MessagesSendWebViewResultMessageResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SENDWEBVIEWDATA",
+      "method_id": -603831608,
+      "wire_name": "messages.sendWebViewData",
+      "request_type": "MessagesSendWebViewDataRequest",
+      "response_type": "MessagesSendWebViewDataResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_TRANSCRIBEAUDIO",
+      "method_id": 647928393,
+      "wire_name": "messages.transcribeAudio",
+      "request_type": "MessagesTranscribeAudioRequest",
+      "response_type": "MessagesTranscribeAudioResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_RATETRANSCRIBEDAUDIO",
+      "method_id": 2132608815,
+      "wire_name": "messages.rateTranscribedAudio",
+      "request_type": "MessagesRateTranscribedAudioRequest",
+      "response_type": "MessagesRateTranscribedAudioResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_REPORTREACTION",
+      "method_id": 1063567478,
+      "wire_name": "messages.reportReaction",
+      "request_type": "MessagesReportReactionRequest",
+      "response_type": "MessagesReportReactionResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETEXTENDEDMEDIA",
+      "method_id": -2064119788,
+      "wire_name": "messages.getExtendedMedia",
+      "request_type": "MessagesGetExtendedMediaRequest",
+      "response_type": "MessagesGetExtendedMediaResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SETDEFAULTHISTORYTTL",
+      "method_id": -1632299963,
+      "wire_name": "messages.setDefaultHistoryTTL",
+      "request_type": "MessagesSetDefaultHistoryTTLRequest",
+      "response_type": "MessagesSetDefaultHistoryTTLResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETDEFAULTHISTORYTTL",
+      "method_id": 1703637384,
+      "wire_name": "messages.getDefaultHistoryTTL",
+      "request_type": "MessagesGetDefaultHistoryTTLRequest",
+      "response_type": "MessagesGetDefaultHistoryTTLResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SENDBOTREQUESTEDPEER",
+      "method_id": -1850552224,
+      "wire_name": "messages.sendBotRequestedPeer",
+      "request_type": "MessagesSendBotRequestedPeerRequest",
+      "response_type": "MessagesSendBotRequestedPeerResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_TOGGLEPEERTRANSLATIONS",
+      "method_id": -461589127,
+      "wire_name": "messages.togglePeerTranslations",
+      "request_type": "MessagesTogglePeerTranslationsRequest",
+      "response_type": "MessagesTogglePeerTranslationsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETBOTAPP",
+      "method_id": 889046467,
+      "wire_name": "messages.getBotApp",
+      "request_type": "MessagesGetBotAppRequest",
+      "response_type": "MessagesGetBotAppResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_REQUESTAPPWEBVIEW",
+      "method_id": 1398901710,
+      "wire_name": "messages.requestAppWebView",
+      "request_type": "MessagesRequestAppWebViewRequest",
+      "response_type": "MessagesRequestAppWebViewResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SETCHATWALLPAPER",
+      "method_id": -1879389471,
+      "wire_name": "messages.setChatWallPaper",
+      "request_type": "MessagesSetChatWallPaperRequest",
+      "response_type": "MessagesSetChatWallPaperResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SEARCHEMOJISTICKERSETS",
+      "method_id": -1833678516,
+      "wire_name": "messages.searchEmojiStickerSets",
+      "request_type": "MessagesSearchEmojiStickerSetsRequest",
+      "response_type": "MessagesSearchEmojiStickerSetsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETSAVEDHISTORY",
+      "method_id": -1718964215,
+      "wire_name": "messages.getSavedHistory",
+      "request_type": "MessagesGetSavedHistoryRequest",
+      "response_type": "MessagesGetSavedHistoryResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_DELETESAVEDHISTORY",
+      "method_id": 1304758367,
+      "wire_name": "messages.deleteSavedHistory",
+      "request_type": "MessagesDeleteSavedHistoryRequest",
+      "response_type": "MessagesDeleteSavedHistoryResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETSAVEDREACTIONTAGS",
+      "method_id": 909631579,
+      "wire_name": "messages.getSavedReactionTags",
+      "request_type": "MessagesGetSavedReactionTagsRequest",
+      "response_type": "MessagesGetSavedReactionTagsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_UPDATESAVEDREACTIONTAG",
+      "method_id": 1613331948,
+      "wire_name": "messages.updateSavedReactionTag",
+      "request_type": "MessagesUpdateSavedReactionTagRequest",
+      "response_type": "MessagesUpdateSavedReactionTagResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETOUTBOXREADDATE",
+      "method_id": -1941176739,
+      "wire_name": "messages.getOutboxReadDate",
+      "request_type": "MessagesGetOutboxReadDateRequest",
+      "response_type": "MessagesGetOutboxReadDateResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETQUICKREPLIES",
+      "method_id": -729550168,
+      "wire_name": "messages.getQuickReplies",
+      "request_type": "MessagesGetQuickRepliesRequest",
+      "response_type": "MessagesGetQuickRepliesResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_REORDERQUICKREPLIES",
+      "method_id": 1613961479,
+      "wire_name": "messages.reorderQuickReplies",
+      "request_type": "MessagesReorderQuickRepliesRequest",
+      "response_type": "MessagesReorderQuickRepliesResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_CHECKQUICKREPLYSHORTCUT",
+      "method_id": -237962285,
+      "wire_name": "messages.checkQuickReplyShortcut",
+      "request_type": "MessagesCheckQuickReplyShortcutRequest",
+      "response_type": "MessagesCheckQuickReplyShortcutResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_EDITQUICKREPLYSHORTCUT",
+      "method_id": 1543519471,
+      "wire_name": "messages.editQuickReplyShortcut",
+      "request_type": "MessagesEditQuickReplyShortcutRequest",
+      "response_type": "MessagesEditQuickReplyShortcutResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_DELETEQUICKREPLYSHORTCUT",
+      "method_id": 1019234112,
+      "wire_name": "messages.deleteQuickReplyShortcut",
+      "request_type": "MessagesDeleteQuickReplyShortcutRequest",
+      "response_type": "MessagesDeleteQuickReplyShortcutResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETQUICKREPLYMESSAGES",
+      "method_id": -1801153085,
+      "wire_name": "messages.getQuickReplyMessages",
+      "request_type": "MessagesGetQuickReplyMessagesRequest",
+      "response_type": "MessagesGetQuickReplyMessagesResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SENDQUICKREPLYMESSAGES",
+      "method_id": 1819610593,
+      "wire_name": "messages.sendQuickReplyMessages",
+      "request_type": "MessagesSendQuickReplyMessagesRequest",
+      "response_type": "MessagesSendQuickReplyMessagesResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_DELETEQUICKREPLYMESSAGES",
+      "method_id": -519706352,
+      "wire_name": "messages.deleteQuickReplyMessages",
+      "request_type": "MessagesDeleteQuickReplyMessagesRequest",
+      "response_type": "MessagesDeleteQuickReplyMessagesResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETMYSTICKERS",
+      "method_id": -793386500,
+      "wire_name": "messages.getMyStickers",
+      "request_type": "MessagesGetMyStickersRequest",
+      "response_type": "MessagesGetMyStickersResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETEMOJISTICKERGROUPS",
+      "method_id": 500711669,
+      "wire_name": "messages.getEmojiStickerGroups",
+      "request_type": "MessagesGetEmojiStickerGroupsRequest",
+      "response_type": "MessagesGetEmojiStickerGroupsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETAVAILABLEEFFECTS",
+      "method_id": -559805895,
+      "wire_name": "messages.getAvailableEffects",
+      "request_type": "MessagesGetAvailableEffectsRequest",
+      "response_type": "MessagesGetAvailableEffectsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_EDITFACTCHECK",
+      "method_id": 92925557,
+      "wire_name": "messages.editFactCheck",
+      "request_type": "MessagesEditFactCheckRequest",
+      "response_type": "MessagesEditFactCheckResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_DELETEFACTCHECK",
+      "method_id": -774204404,
+      "wire_name": "messages.deleteFactCheck",
+      "request_type": "MessagesDeleteFactCheckRequest",
+      "response_type": "MessagesDeleteFactCheckResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETFACTCHECK",
+      "method_id": -1177696786,
+      "wire_name": "messages.getFactCheck",
+      "request_type": "MessagesGetFactCheckRequest",
+      "response_type": "MessagesGetFactCheckResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_REQUESTMAINWEBVIEW",
+      "method_id": -908059013,
+      "wire_name": "messages.requestMainWebView",
+      "request_type": "MessagesRequestMainWebViewRequest",
+      "response_type": "MessagesRequestMainWebViewResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SENDPAIDREACTION",
+      "method_id": 1488702288,
+      "wire_name": "messages.sendPaidReaction",
+      "request_type": "MessagesSendPaidReactionRequest",
+      "response_type": "MessagesSendPaidReactionResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_TOGGLEPAIDREACTIONPRIVACY",
+      "method_id": 1129874869,
+      "wire_name": "messages.togglePaidReactionPrivacy",
+      "request_type": "MessagesTogglePaidReactionPrivacyRequest",
+      "response_type": "MessagesTogglePaidReactionPrivacyResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETPAIDREACTIONPRIVACY",
+      "method_id": 1193563562,
+      "wire_name": "messages.getPaidReactionPrivacy",
+      "request_type": "MessagesGetPaidReactionPrivacyRequest",
+      "response_type": "MessagesGetPaidReactionPrivacyResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_VIEWSPONSOREDMESSAGE",
+      "method_id": 647902787,
+      "wire_name": "messages.viewSponsoredMessage",
+      "request_type": "MessagesViewSponsoredMessageRequest",
+      "response_type": "MessagesViewSponsoredMessageResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_CLICKSPONSOREDMESSAGE",
+      "method_id": -2110454402,
+      "wire_name": "messages.clickSponsoredMessage",
+      "request_type": "MessagesClickSponsoredMessageRequest",
+      "response_type": "MessagesClickSponsoredMessageResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_REPORTSPONSOREDMESSAGE",
+      "method_id": 315355332,
+      "wire_name": "messages.reportSponsoredMessage",
+      "request_type": "MessagesReportSponsoredMessageRequest",
+      "response_type": "MessagesReportSponsoredMessageResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETSPONSOREDMESSAGES",
+      "method_id": 1030547536,
+      "wire_name": "messages.getSponsoredMessages",
+      "request_type": "MessagesGetSponsoredMessagesRequest",
+      "response_type": "MessagesGetSponsoredMessagesResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SAVEPREPAREDINLINEMESSAGE",
+      "method_id": -232816849,
+      "wire_name": "messages.savePreparedInlineMessage",
+      "request_type": "MessagesSavePreparedInlineMessageRequest",
+      "response_type": "MessagesSavePreparedInlineMessageResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GETPREPAREDINLINEMESSAGE",
+      "method_id": -2055291464,
+      "wire_name": "messages.getPreparedInlineMessage",
+      "request_type": "MessagesGetPreparedInlineMessageRequest",
+      "response_type": "MessagesGetPreparedInlineMessageResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_SEARCHSTICKERS",
+      "method_id": 699516522,
+      "wire_name": "messages.searchStickers",
+      "request_type": "MessagesSearchStickersRequest",
+      "response_type": "MessagesSearchStickersResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_REPORTMESSAGESDELIVERY",
+      "method_id": 1517122453,
+      "wire_name": "messages.reportMessagesDelivery",
+      "request_type": "MessagesReportMessagesDeliveryRequest",
+      "response_type": "MessagesReportMessagesDeliveryResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_READSAVEDHISTORY",
+      "method_id": -1169540261,
+      "wire_name": "messages.readSavedHistory",
+      "request_type": "MessagesReadSavedHistoryRequest",
+      "response_type": "MessagesReadSavedHistoryResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_TOGGLETODOCOMPLETED",
+      "method_id": -740282076,
+      "wire_name": "messages.toggleTodoCompleted",
+      "request_type": "MessagesToggleTodoCompletedRequest",
+      "response_type": "MessagesToggleTodoCompletedResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_APPENDTODOLIST",
+      "method_id": 564531287,
+      "wire_name": "messages.appendTodoList",
+      "request_type": "MessagesAppendTodoListRequest",
+      "response_type": "MessagesAppendTodoListResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_TOGGLESUGGESTEDPOSTAPPROVAL",
+      "method_id": -2130229924,
+      "wire_name": "messages.toggleSuggestedPostApproval",
+      "request_type": "MessagesToggleSuggestedPostApprovalRequest",
+      "response_type": "MessagesToggleSuggestedPostApprovalResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_REORDERPINNEDFORUMTOPICS",
+      "method_id": 242762224,
+      "wire_name": "messages.reorderPinnedForumTopics",
+      "request_type": "MessagesReorderPinnedForumTopicsRequest",
+      "response_type": "MessagesReorderPinnedForumTopicsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_CHAT_CREATE",
+      "method_id": 400,
+      "wire_name": "创建会话",
+      "request_type": "CreateChatRequest",
+      "response_type": "CreateChatResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_CHAT_GET_LIST",
+      "method_id": 401,
+      "wire_name": "获取会话列表",
+      "request_type": "GetChatListRequest",
+      "response_type": "GetChatListResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_CHAT_DELETE",
+      "method_id": 402,
+      "wire_name": "删除会话",
+      "request_type": "DeleteChatRequest",
+      "response_type": "DeleteChatResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_CHAT_UPDATE_SETTINGS",
+      "method_id": 403,
+      "wire_name": "更新会话设置",
+      "request_type": "UpdateChatSettingsRequest",
+      "response_type": "UpdateChatSettingsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_INITCONNECTION",
+      "method_id": -1043505495,
+      "wire_name": "initConnection",
+      "request_type": "InitConnectionRequest",
+      "response_type": "InitConnectionResponse",
+      "method_descriptor": {
+        "owner": "init_connection_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "partial"
+      }
+    },
+    {
+      "name": "API_UK_AUTH_LOGOUT",
+      "method_id": 1047706137,
+      "wire_name": "auth.logOut",
+      "request_type": "AuthLogOutRequest",
+      "response_type": "AuthLogOutResponse",
+      "method_descriptor": {
+        "owner": "auth_handlers",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "implemented"
+      }
+    },
+    {
+      "name": "API_ACCOUNT_REGISTERDEVICE",
+      "method_id": -326762118,
+      "wire_name": "account.registerDevice",
+      "request_type": "AccountRegisterDeviceRequest",
+      "response_type": "AccountRegisterDeviceResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_ACCOUNT_UNREGISTERDEVICE",
+      "method_id": 1779249670,
+      "wire_name": "account.unregisterDevice",
+      "request_type": "AccountUnregisterDeviceRequest",
+      "response_type": "AccountUnregisterDeviceResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_ACCOUNT_REPORTPEER",
+      "method_id": -977650298,
+      "wire_name": "account.reportPeer",
+      "request_type": "AccountReportPeerRequest",
+      "response_type": "AccountReportPeerResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_ACCOUNT_CANCELPASSWORDEMAIL",
+      "method_id": -1043606090,
+      "wire_name": "account.cancelPasswordEmail",
+      "request_type": "AccountCancelPasswordEmailRequest",
+      "response_type": "AccountCancelPasswordEmailResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_ACCOUNT_GETNOTIFYEXCEPTIONS",
+      "method_id": 1398240377,
+      "wire_name": "account.getNotifyExceptions",
+      "request_type": "AccountGetNotifyExceptionsRequest",
+      "response_type": "AccountGetNotifyExceptionsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_ACCOUNT_REPORTPROFILEPHOTO",
+      "method_id": -91437323,
+      "wire_name": "account.reportProfilePhoto",
+      "request_type": "AccountReportProfilePhotoRequest",
+      "response_type": "AccountReportProfilePhotoResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_ACCOUNT_RESETPASSWORD",
+      "method_id": -1828139493,
+      "wire_name": "account.resetPassword",
+      "request_type": "AccountResetPasswordRequest",
+      "response_type": "AccountResetPasswordResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_ACCOUNT_DECLINEPASSWORDRESET",
+      "method_id": 1284770294,
+      "wire_name": "account.declinePasswordReset",
+      "request_type": "AccountDeclinePasswordResetRequest",
+      "response_type": "AccountDeclinePasswordResetResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_ACCOUNT_SETAUTHORIZATIONTTL",
+      "method_id": -1081501024,
+      "wire_name": "account.setAuthorizationTTL",
+      "request_type": "AccountSetAuthorizationTTLRequest",
+      "response_type": "AccountSetAuthorizationTTLResponse",
+      "method_descriptor": {
+        "owner": "auth_handlers",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "implemented"
+      }
+    },
+    {
+      "name": "API_ACCOUNT_CHANGEAUTHORIZATIONSETTINGS",
+      "method_id": 1089766498,
+      "wire_name": "account.changeAuthorizationSettings",
+      "request_type": "AccountChangeAuthorizationSettingsRequest",
+      "response_type": "AccountChangeAuthorizationSettingsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_ACCOUNT_INVALIDATESIGNINCODES",
+      "method_id": -896866118,
+      "wire_name": "account.invalidateSignInCodes",
+      "request_type": "AccountInvalidateSignInCodesRequest",
+      "response_type": "AccountInvalidateSignInCodesResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_HELP_GETCONFIG",
+      "method_id": -990308245,
+      "wire_name": "help.getConfig",
+      "request_type": "HelpGetConfigRequest",
+      "response_type": "HelpGetConfigResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "public_bootstrap",
+        "mutating": false,
+        "tenant_scoped": false,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_HELP_GETDCOPTIONS",
+      "method_id": 1714147986,
+      "wire_name": "help.getDcOptions",
+      "request_type": "HelpGetDcOptionsRequest",
+      "response_type": "HelpGetDcOptionsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "public_bootstrap",
+        "mutating": false,
+        "tenant_scoped": false,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_HELP_GETNEARESTDC",
+      "method_id": 531836966,
+      "wire_name": "help.getNearestDc",
+      "request_type": "HelpGetNearestDcRequest",
+      "response_type": "HelpGetNearestDcResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_HELP_GETAPPUPDATE",
+      "method_id": 1378703997,
+      "wire_name": "help.getAppUpdate",
+      "request_type": "HelpGetAppUpdateRequest",
+      "response_type": "HelpGetAppUpdateResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_HELP_GETINVITETEXT",
+      "method_id": 1295590211,
+      "wire_name": "help.getInviteText",
+      "request_type": "HelpGetInviteTextRequest",
+      "response_type": "HelpGetInviteTextResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_HELP_GETSUPPORT",
+      "method_id": -1663104819,
+      "wire_name": "help.getSupport",
+      "request_type": "HelpGetSupportRequest",
+      "response_type": "HelpGetSupportResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_HELP_SETBOTUPDATESSTATUS",
+      "method_id": -333262899,
+      "wire_name": "help.setBotUpdatesStatus",
+      "request_type": "HelpSetBotUpdatesStatusRequest",
+      "response_type": "HelpSetBotUpdatesStatusResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_HELP_GETCDNCONFIG",
+      "method_id": 1375900482,
+      "wire_name": "help.getCdnConfig",
+      "request_type": "HelpGetCdnConfigRequest",
+      "response_type": "HelpGetCdnConfigResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_HELP_GETRECENTMEURLS",
+      "method_id": 1036054804,
+      "wire_name": "help.getRecentMeUrls",
+      "request_type": "HelpGetRecentMeUrlsRequest",
+      "response_type": "HelpGetRecentMeUrlsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_HELP_GETTERMSOFSERVICEUPDATE",
+      "method_id": 749019089,
+      "wire_name": "help.getTermsOfServiceUpdate",
+      "request_type": "HelpGetTermsOfServiceUpdateRequest",
+      "response_type": "HelpGetTermsOfServiceUpdateResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_HELP_ACCEPTTERMSOFSERVICE",
+      "method_id": -294455398,
+      "wire_name": "help.acceptTermsOfService",
+      "request_type": "HelpAcceptTermsOfServiceRequest",
+      "response_type": "HelpAcceptTermsOfServiceResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_HELP_GETDEEPLINKINFO",
+      "method_id": 1072547679,
+      "wire_name": "help.getDeepLinkInfo",
+      "request_type": "HelpGetDeepLinkInfoRequest",
+      "response_type": "HelpGetDeepLinkInfoResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_HELP_GETAPPCONFIG",
+      "method_id": 1642330196,
+      "wire_name": "help.getAppConfig",
+      "request_type": "HelpGetAppConfigRequest",
+      "response_type": "HelpGetAppConfigResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_HELP_SAVEAPPLOG",
+      "method_id": 1862465352,
+      "wire_name": "help.saveAppLog",
+      "request_type": "HelpSaveAppLogRequest",
+      "response_type": "HelpSaveAppLogResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_HELP_GETPASSPORTCONFIG",
+      "method_id": -966677240,
+      "wire_name": "help.getPassportConfig",
+      "request_type": "HelpGetPassportConfigRequest",
+      "response_type": "HelpGetPassportConfigResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_HELP_GETSUPPORTNAME",
+      "method_id": -748624084,
+      "wire_name": "help.getSupportName",
+      "request_type": "HelpGetSupportNameRequest",
+      "response_type": "HelpGetSupportNameResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_HELP_GETUSERINFO",
+      "method_id": 59377875,
+      "wire_name": "help.getUserInfo",
+      "request_type": "HelpGetUserInfoRequest",
+      "response_type": "HelpGetUserInfoResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_HELP_EDITUSERINFO",
+      "method_id": 1723407216,
+      "wire_name": "help.editUserInfo",
+      "request_type": "HelpEditUserInfoRequest",
+      "response_type": "HelpEditUserInfoResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_HELP_GETPROMODATA",
+      "method_id": -1063816159,
+      "wire_name": "help.getPromoData",
+      "request_type": "HelpGetPromoDataRequest",
+      "response_type": "HelpGetPromoDataResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_HELP_HIDEPROMODATA",
+      "method_id": 505748629,
+      "wire_name": "help.hidePromoData",
+      "request_type": "HelpHidePromoDataRequest",
+      "response_type": "HelpHidePromoDataResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_HELP_DISMISSSUGGESTION",
+      "method_id": -183649631,
+      "wire_name": "help.dismissSuggestion",
+      "request_type": "HelpDismissSuggestionRequest",
+      "response_type": "HelpDismissSuggestionResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_HELP_GETCOUNTRIESLIST",
+      "method_id": 1935116200,
+      "wire_name": "help.getCountriesList",
+      "request_type": "HelpGetCountriesListRequest",
+      "response_type": "HelpGetCountriesListResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_HELP_GETPREMIUMPROMO",
+      "method_id": -1206152236,
+      "wire_name": "help.getPremiumPromo",
+      "request_type": "HelpGetPremiumPromoRequest",
+      "response_type": "HelpGetPremiumPromoResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_HELP_GETPEERCOLORS",
+      "method_id": -629083089,
+      "wire_name": "help.getPeerColors",
+      "request_type": "HelpGetPeerColorsRequest",
+      "response_type": "HelpGetPeerColorsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_HELP_GETPEERPROFILECOLORS",
+      "method_id": -1412453891,
+      "wire_name": "help.getPeerProfileColors",
+      "request_type": "HelpGetPeerProfileColorsRequest",
+      "response_type": "HelpGetPeerProfileColorsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_HELP_GETTIMEZONESLIST",
+      "method_id": 1236468288,
+      "wire_name": "help.getTimezonesList",
+      "request_type": "HelpGetTimezonesListRequest",
+      "response_type": "HelpGetTimezonesListResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_LANGPACK_GETLANGPACK",
+      "method_id": -219008246,
+      "wire_name": "langpack.getLangPack",
+      "request_type": "LangpackGetLangPackRequest",
+      "response_type": "LangpackGetLangPackResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_LANGPACK_GETSTRINGS",
+      "method_id": -269862909,
+      "wire_name": "langpack.getStrings",
+      "request_type": "LangpackGetStringsRequest",
+      "response_type": "LangpackGetStringsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_LANGPACK_GETDIFFERENCE",
+      "method_id": -845657435,
+      "wire_name": "langpack.getDifference",
+      "request_type": "LangpackGetDifferenceRequest",
+      "response_type": "LangpackGetDifferenceResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_LANGPACK_GETLANGUAGES",
+      "method_id": 1120311183,
+      "wire_name": "langpack.getLanguages",
+      "request_type": "LangpackGetLanguagesRequest",
+      "response_type": "LangpackGetLanguagesResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_LANGPACK_GETLANGUAGE",
+      "method_id": 1784243458,
+      "wire_name": "langpack.getLanguage",
+      "request_type": "LangpackGetLanguageRequest",
+      "response_type": "LangpackGetLanguageResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_CHATLISTS_EXPORTCHATLISTINVITE",
+      "method_id": -2072885362,
+      "wire_name": "chatlists.exportChatlistInvite",
+      "request_type": "ChatlistsExportChatlistInviteRequest",
+      "response_type": "ChatlistsExportChatlistInviteResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_CHATLISTS_DELETEEXPORTEDINVITE",
+      "method_id": 1906072670,
+      "wire_name": "chatlists.deleteExportedInvite",
+      "request_type": "ChatlistsDeleteExportedInviteRequest",
+      "response_type": "ChatlistsDeleteExportedInviteResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_CHATLISTS_EDITEXPORTEDINVITE",
+      "method_id": 1698543165,
+      "wire_name": "chatlists.editExportedInvite",
+      "request_type": "ChatlistsEditExportedInviteRequest",
+      "response_type": "ChatlistsEditExportedInviteResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_CHATLISTS_GETEXPORTEDINVITES",
+      "method_id": -838608253,
+      "wire_name": "chatlists.getExportedInvites",
+      "request_type": "ChatlistsGetExportedInvitesRequest",
+      "response_type": "ChatlistsGetExportedInvitesResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_CHATLISTS_CHECKCHATLISTINVITE",
+      "method_id": 1103171583,
+      "wire_name": "chatlists.checkChatlistInvite",
+      "request_type": "ChatlistsCheckChatlistInviteRequest",
+      "response_type": "ChatlistsCheckChatlistInviteResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_CHATLISTS_JOINCHATLISTINVITE",
+      "method_id": -1498291302,
+      "wire_name": "chatlists.joinChatlistInvite",
+      "request_type": "ChatlistsJoinChatlistInviteRequest",
+      "response_type": "ChatlistsJoinChatlistInviteResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_CHATLISTS_GETCHATLISTUPDATES",
+      "method_id": -1992190687,
+      "wire_name": "chatlists.getChatlistUpdates",
+      "request_type": "ChatlistsGetChatlistUpdatesRequest",
+      "response_type": "ChatlistsGetChatlistUpdatesResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_CHATLISTS_JOINCHATLISTUPDATES",
+      "method_id": -527828747,
+      "wire_name": "chatlists.joinChatlistUpdates",
+      "request_type": "ChatlistsJoinChatlistUpdatesRequest",
+      "response_type": "ChatlistsJoinChatlistUpdatesResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_CHATLISTS_HIDECHATLISTUPDATES",
+      "method_id": 1726252795,
+      "wire_name": "chatlists.hideChatlistUpdates",
+      "request_type": "ChatlistsHideChatlistUpdatesRequest",
+      "response_type": "ChatlistsHideChatlistUpdatesResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_CHATLISTS_GETLEAVECHATLISTSUGGESTIONS",
+      "method_id": -37955820,
+      "wire_name": "chatlists.getLeaveChatlistSuggestions",
+      "request_type": "ChatlistsGetLeaveChatlistSuggestionsRequest",
+      "response_type": "ChatlistsGetLeaveChatlistSuggestionsResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_CHATLISTS_LEAVECHATLIST",
+      "method_id": 1962598714,
+      "wire_name": "chatlists.leaveChatlist",
+      "request_type": "ChatlistsLeaveChatlistRequest",
+      "response_type": "ChatlistsLeaveChatlistResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    }
+  ]
+}

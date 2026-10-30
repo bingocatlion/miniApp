@@ -1,0 +1,45 @@
+# Copied from crates/backend/config/grafana/provisioning/datasources/datasources.yml (deploy copy, code migration S2). Changes: unchanged, includes Quickwit (set GRAFANA_INSTALL_PLUGINS=quickwit-quickwit-datasource).
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    type: prometheus
+    uid: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: true
+
+  - name: Tempo
+    type: tempo
+    uid: tempo
+    access: proxy
+    url: http://tempo:3200
+    editable: true
+    jsonData:
+      httpMethod: GET
+      serviceMap:
+        datasourceUid: prometheus
+      tracesToLogsV2:
+        datasourceUid: loki
+        spanStartTimeShift: -5m
+        spanEndTimeShift: 5m
+        filterByTraceID: true
+
+  - name: Loki
+    type: loki
+    uid: loki
+    access: proxy
+    url: http://loki:3100
+    editable: true
+
+  - name: Quickwit
+    type: quickwit-quickwit-datasource
+    uid: quickwit
+    access: proxy
+    url: http://quickwit:7280/api/v1
+    editable: true
+    jsonData:
+      index: otel-logs-v0_7
+      logMessageField: body
+      logLevelField: severity_text

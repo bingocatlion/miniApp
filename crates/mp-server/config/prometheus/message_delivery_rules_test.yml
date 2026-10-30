@@ -1,0 +1,172 @@
+rule_files:
+  - slo.rules.yml
+  - alerts.backend.rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: sparse successful websocket delivery remains one
+    interval: 1m
+    input_series:
+      - series: 'backend_im_messages_delivered_total{delivery_stage="websocket"}'
+        values: '0 0 0 0 0 1'
+      - series: 'backend_im_messages_failed_total{error_class="delivery_error",delivery_stage="websocket"}'
+        values: '0 0 0 0 0 0'
+    promql_expr_test:
+      - expr: backend:slo_message_delivery_success:ratio5m
+        eval_time: 5m
+        exp_samples:
+          - labels: '{__name__="backend:slo_message_delivery_success:ratio5m"}'
+            value: 1
+
+  - name: websocket delivery success uses delivered plus failed denominator
+    interval: 1m
+    input_series:
+      - series: 'backend_im_messages_delivered_total{delivery_stage="websocket"}'
+        values: '0 0 0 0 0 1'
+      - series: 'backend_im_messages_failed_total{error_class="delivery_error",delivery_stage="websocket"}'
+        values: '0 0 0 0 0 1'
+    promql_expr_test:
+      - expr: backend:slo_message_delivery_success:ratio5m
+        eval_time: 5m
+        exp_samples:
+          - labels: '{__name__="backend:slo_message_delivery_success:ratio5m"}'
+            value: 0.5
+
+  - name: no websocket message traffic reports healthy and does not alert
+    interval: 1m
+    promql_expr_test:
+      - expr: backend:slo_message_delivery_success:ratio5m
+        eval_time: 5m
+        exp_samples:
+          - labels: '{__name__="backend:slo_message_delivery_success:ratio5m"}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: MessageDeliveryFailureHigh
+        exp_alerts: []
+
+  - name: sustained websocket message failure ratio fires alert
+    interval: 1m
+    input_series:
+      - series: 'backend_im_messages_delivered_total{delivery_stage="websocket"}'
+        values: '0 1 2 3 4 5 6 7 8 9 10'
+      - series: 'backend_im_messages_failed_total{error_class="delivery_error",delivery_stage="websocket"}'
+        values: '0 1 2 3 4 5 6 7 8 9 10'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: MessageDeliveryFailureHigh
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              component: messaging
+            exp_annotations:
+              summary: Message delivery failure rate is high
+              description: IM message delivery failure rate is above 2%.
+
+  - name: sparse terminal push retry remains one
+    interval: 1m
+    input_series:
+      - series: 'backend_updates_external_push_retry_total{result="due"}'
+        values: '0 0 0 0 0 1'
+      - series: 'backend_updates_external_push_retry_total{result="claimed"}'
+        values: '0 0 0 0 0 1'
+      - series: 'backend_updates_external_push_retry_total{result="terminal"}'
+        values: '0 0 0 0 0 1'
+      - series: 'backend_updates_external_push_retry_total{result="succeeded"}'
+        values: '0 0 0 0 0 0'
+    promql_expr_test:
+      - expr: backend:slo_push_terminal_failure:ratio5m
+        eval_time: 5m
+        exp_samples:
+          - labels: '{__name__="backend:slo_push_terminal_failure:ratio5m"}'
+            value: 1
+
+  - name: no push retry traffic reports zero terminal failure ratio
+    interval: 1m
+    promql_expr_test:
+      - expr: backend:slo_push_terminal_failure:ratio5m
+        eval_time: 5m
+        exp_samples:
+          - labels: '{__name__="backend:slo_push_terminal_failure:ratio5m"}'
+            value: 0
+
+  - name: sparse rpc errors fire and recover
+    interval: 1m
+    input_series:
+      - series: 'backend_rpc_requests_total{status="ok"}'
+        values: '0 1 2 3 4 5 6 7 8 9 10 10 10 10 10 10 10 10 10 10 10'
+      - series: 'backend_rpc_requests_total{status="error"}'
+        values: '0 1 2 3 4 5 6 7 8 9 10 10 10 10 10 10 10 10 10 10 10'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: RpcErrorRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: rpc
+            exp_annotations:
+              summary: RPC error rate is high
+              description: Backend RPC error rate is above 5% for 5 minutes.
+      - eval_time: 20m
+        alertname: RpcErrorRateHigh
+        exp_alerts: []
+
+  - name: updates latency fires and recovers
+    interval: 1m
+    input_series:
+      - series: 'updates_get_difference_latency_ms'
+        values: '6000x11 0x10'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: UpdatesGetDifferenceLatencyHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: updates
+            exp_annotations:
+              summary: Updates getDifference latency is high
+              description: Legacy getDifference average latency is above 5 seconds.
+      - eval_time: 20m
+        alertname: UpdatesGetDifferenceLatencyHigh
+        exp_alerts: []
+
+  - name: push terminal failure rate fires and recovers
+    interval: 1m
+    input_series:
+      - series: 'backend_updates_external_push_retry_total{result="terminal"}'
+        values: '0+120x11 1320x10'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: PushTerminalFailureHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: push
+            exp_annotations:
+              summary: External push terminal failures are increasing
+              description: External push retry terminal failures are above 1/s.
+      - eval_time: 20m
+        alertname: PushTerminalFailureHigh
+        exp_alerts: []
+
+  - name: file upload failures fire and recover
+    interval: 1m
+    input_series:
+      - series: 'backend_file_operations_total{operation="upload",status="ok"}'
+        values: '0 1 2 3 4 5 6 7 8 9 10 10 10 10 10 10 10 10 10 10 10'
+      - series: 'backend_file_operations_total{operation="upload",status="error"}'
+        values: '0 1 2 3 4 5 6 7 8 9 10 10 10 10 10 10 10 10 10 10 10'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: FileUploadFailureHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: file
+            exp_annotations:
+              summary: File upload failure rate is high
+              description: File upload failure rate is above 2%.
+      - eval_time: 20m
+        alertname: FileUploadFailureHigh
+        exp_alerts: []

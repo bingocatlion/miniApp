@@ -1,0 +1,112 @@
+# 嵌入配置示例
+
+# ============================================================
+# 方案 1: 使用 OpenAI API (需要 search-embedding-openai feature)
+# ============================================================
+# [embedding]
+# backend = "openai"
+# 
+# [embedding.openai]
+# api_key = "sk-..."
+# model = "text-embedding-3-small"
+# base_url = "https://api.openai.com/v1"  # 可选，支持代理
+
+# ============================================================
+# 方案 2: 使用本地 HTTP 嵌入服务
+# ============================================================
+# [embedding]
+# backend = "localhttp"
+# 
+# [embedding.local_http]
+# url = "http://localhost:8000/embed"
+# timeout_ms = 5000
+
+# ============================================================
+# 方案 3: 使用 FastEmbed-rs 本地嵌入 (推荐)
+# (需要 search-embedding-fastembed feature)
+# ============================================================
+[embedding]
+backend = "fastembed"
+
+[embedding.fastembed]
+# 文本嵌入模型选项:
+#   - "all-MiniLM-L6-v2"    (384 维，最快)
+#   - "all-MiniLM-L12-v2"   (384 维)
+#   - "BGE-small-en-v1.5"   (384 维)
+#   - "BGE-base-en-v1.5"    (768 维，推荐)
+#   - "BGE-large-en-v1.5"   (1024 维，最准确)
+model = "all-MiniLM-L6-v2"
+
+# 是否启用图像嵌入
+enable_image = true
+
+# 图像嵌入模型选项:
+#   - "CLIP-ViT-B-32"       (512 维，默认)
+#   - "CLIP-ViT-B-16"       (768 维)
+#   - "ResNet50"            (2048 维)
+image_model = "CLIP-ViT-B-32"
+
+# ============================================================
+# 方案 4: 使用 EmbedAnything v0.6.7 多格式嵌入
+# (需要 search-embedding-embed-anything feature)
+# ============================================================
+# [embedding]
+# backend = "embedanything"
+# 
+# [embedding.embed_anything]
+# # 文本嵌入模型选项:
+# #   - "jina-embeddings-v3"         (1024 维，多语言)
+# #   - "jina-embeddings-v2-base-en" (768 维)
+# #   - "bert"                       (768 维)
+# #   - "all-minilm-l6-v2"          (384 维)
+# #   - "voyage"                     (1024 维)
+# model = "jina-embeddings-v3"
+# 
+# # 是否启用图像嵌入
+# enable_image = true
+# 
+# # 图像嵌入模型选项:
+# #   - "clip"       (默认)
+# #   - "clip-large" (更大的模型)
+# #   - "siglip"     (更快的替代方案)
+# image_model = "clip"
+
+# ============================================================
+# 混合方案: FastEmbed + OpenAI 备选
+# ============================================================
+# 配置选项 A: FastEmbed 为主，OpenAI 作备选
+# [embedding]
+# backend = "fastembed"
+# 
+# [embedding.fastembed]
+# model = "BGE-base-en-v1.5"
+# enable_image = true
+# image_model = "CLIP-ViT-B-16"
+# 
+# # 保留 OpenAI 配置作为备选（代码中处理降级）
+# [embedding.openai]
+# api_key = "sk-..."
+# model = "text-embedding-3-small"
+
+# ============================================================
+# 完整配置示例 (包含所有选项)
+# ============================================================
+# [embedding]
+# backend = "fastembed"
+# 
+# # OpenAI 配置
+# [embedding.openai]
+# api_key = "sk-..."
+# model = "text-embedding-3-small"
+# base_url = "https://api.openai.com/v1"
+# 
+# # 本地 HTTP 配置
+# [embedding.local_http]
+# url = "http://localhost:8000/embed"
+# timeout_ms = 5000
+# 
+# # FastEmbed 配置
+# [embedding.fastembed]
+# model = "BGE-base-en-v1.5"
+# enable_image = true
+# image_model = "CLIP-ViT-B-16"

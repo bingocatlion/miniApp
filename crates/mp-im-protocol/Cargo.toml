@@ -1,0 +1,182 @@
+[package]
+name = "mp-im-protocol"
+version = "0.1.0"
+edition = "2021"
+# Unpublished first-party crate; rights confirmation pending (AB-P0-13). Lets cargo-deny treat it as private.
+publish = false
+authors = ["IM Protocol Team"]
+description = "Uk IM protocol library (wire codec, RPC, containers, client/server roles)"
+
+[features]
+# No default features. The unused `openssl` feature was removed (deny.toml bans openssl-sys; TLS is rustls only).
+default = []
+
+# 角色特性
+client = []
+server = []
+full = ["client", "server"]
+
+# 客户端存储特性
+client-storage-redb = ["client", "redb"]
+client-storage-indexeddb = ["client", "web-sys", "wasm-bindgen", "js-sys"]
+client-storage-sqlite = ["client", "rusqlite"]
+client-storage-sqlite-wasm = ["client", "dep:sqlite-wasm-rs"]
+
+# 服务器存储特性
+server-storage-postgres = ["server", "diesel", "diesel-async"]
+
+# 旧特性别名（向后兼容，已废弃）
+device-storage-redb = ["client-storage-redb"]
+device-storage-indexeddb = ["client-storage-indexeddb"]
+device-storage-postgres = ["server-storage-postgres"]
+
+[dependencies]
+# 共享依赖（始终可用）
+prost = "0.12"
+bytes = "1.5"
+thiserror = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+rand = "0.8"
+flate2 = "1.0"
+tracing = "0.1"
+tracing-subscriber = "0.3"
+hmac = "0.12"
+async-trait = "0.1"
+x25519-dalek = { version = "2.0", features = ["static_secrets"] }
+futures = "0.3"
+uuid = { version = "1.6", features = ["v4", "js"] }
+lru = "0.12"
+# wire2 security layer (ADR-0019): Noise_XK_25519_ChaChaPoly_SHA256 via snow (pure-Rust default resolver),
+# Ed25519 for the signed server key-set, hex for key-set documents.
+snow = { version = "0.10", default-features = false, features = ["default-resolver", "use-chacha20poly1305", "use-sha2", "use-curve25519", "use-getrandom"] }
+ed25519-dalek = { version = "2.2", features = ["rand_core"] }
+hex = "0.4"
+zeroize = "1"
+# Pure-Rust zstd decoder: the wasm32 decode path for COMPRESSED bodies (also compiled natively so tests cover it).
+ruzstd = { version = "0.8", default-features = false, features = ["std"] }
+
+# 可选存储依赖
+redb = { version = "0.20", optional = true }
+rusqlite = { version = "0.31", optional = true, features = ["bundled"] }
+diesel = { version = "2.3", optional = true, features = ["postgres", "chrono", "r2d2"] }
+diesel-async = { version = "0.9", optional = true, features = ["postgres"] }
+
+# WASM平台依赖
+web-sys = { version = "0.3", optional = true, features = [
+    "IdbDatabase",
+    "IdbOpenDbRequest",
+    "IdbTransaction",
+    "IdbObjectStore",
+    "IdbRequest",
+    "IdbKeyRange",
+    "IdbTransactionMode",
+    "IdbFactory",
+    "DomStringList",
+    "Window",
+    "Event",
+]}
+wasm-bindgen = { version = "0.2", optional = true }
+js-sys = { version = "0.3", optional = true }
+
+
+# Native平台依赖
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+parking_lot = "0.12"
+moka = { version = "0.12", features = ["future"] }
+tokio = { version = "1.35", features = ["full"] }
+tokio-tungstenite = "0.21"
+# wire2 bounded zstd (RFC 8878) for COMPRESSED message bodies; native only (wasm clients never offer compression).
+zstd = { version = "0.13", default-features = false }
+
+# WASM平台依赖
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+sqlite-wasm-rs = { version = "0.5", optional = true }
+tokio = { version = "1.35", features = ["sync", "macros"] }
+wasm-bindgen-futures = "0.4"
+getrandom = { version = "0.2", features = ["js"] }
+# snow's default resolver uses getrandom 0.3, which needs the wasm_js backend on wasm32-unknown-unknown.
+getrandom_03 = { package = "getrandom", version = "0.3", features = ["wasm_js"] }
+futures = "0.3"
+gloo-timers = { version = "0.3", features = ["futures"] }  # WASM兼容的定时器
+web-time = "1"
+web-sys = { version = "0.3", features = [
+    "WebSocket",
+    "MessageEvent",
+    "CloseEvent",
+    "ErrorEvent",
+    "BinaryType",
+] }
+
+[dev-dependencies]
+tokio-test = "0.4"
+proptest = "1.4"
+tempfile = "3.8"
+x25519-dalek = { version = "2.0", features = ["static_secrets"] }
+
+[build-dependencies]
+prost-build = "0.12"
+# Hermetic protoc for prost-build (no host protoc required); PROTOC env still overrides.
+protoc-bin-vendored = "3"
+
+[[example]]
+name = "message_container"
+path = "examples/message_container.rs"
+
+[[example]]
+name = "update_processor"
+path = "examples/update_processor.rs"
+
+[[example]]
+name = "complete_e2e_simple"
+path = "examples/complete_e2e_simple.rs"
+required-features = ["client", "server"]
+
+[[example]]
+name = "test_message_id"
+path = "examples/test_message_id.rs"
+required-features = ["client", "server"]
+
+[[example]]
+name = "encryption_basic"
+path = "examples/encryption_basic.rs"
+required-features = ["client"]
+
+[[example]]
+name = "server_key_manager"
+path = "examples/server_key_manager.rs"
+required-features = ["server"]
+
+[[example]]
+name = "tcp_connection"
+path = "examples/tcp_connection.rs"
+
+[[example]]
+name = "websocket_connection"
+path = "examples/websocket_connection.rs"
+
+[[example]]
+name = "full_e2e_example"
+path = "examples/full_e2e_example.rs"
+required-features = ["client", "server"]
+
+[[example]]
+name = "performance_benchmark"
+path = "examples/performance_benchmark.rs"
+required-features = ["client", "server"]
+
+[[example]]
+name = "client_platform_test"
+path = "examples/client_platform_test.rs"
+required-features = ["client"]
+
+[[example]]
+name = "user_login_example"
+path = "examples/user_login_example.rs"
+required-features = ["server"]
+
+[[example]]
+name = "platform_demo"
+path = "examples/platform_demo.rs"
+required-features = ["server"]

@@ -1,0 +1,1241 @@
+use serde_json::Value;
+use std::fs;
+use std::path::PathBuf;
+
+fn backend_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn workspace_root() -> PathBuf {
+    backend_root()
+        .parent()
+        .expect("backend has a workspace parent")
+        .to_path_buf()
+}
+
+fn read(relative_path: &str) -> String {
+    fs::read_to_string(backend_root().join(relative_path))
+        .unwrap_or_else(|error| panic!("read {relative_path}: {error}"))
+}
+
+fn collect_sql_files(directory: &std::path::Path, files: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(directory)
+        .unwrap_or_else(|error| panic!("read SQL directory {}: {error}", directory.display()))
+    {
+        let entry = entry.unwrap_or_else(|error| panic!("read SQL directory entry: {error}"));
+        let path = entry.path();
+        if path.is_dir() {
+            collect_sql_files(&path, files);
+        } else if path.extension().is_some_and(|extension| extension == "sql") {
+            files.push(path);
+        }
+    }
+}
+
+fn collect_rust_files(directory: &std::path::Path, files: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(directory)
+        .unwrap_or_else(|error| panic!("read Rust directory {}: {error}", directory.display()))
+    {
+        let entry = entry.unwrap_or_else(|error| panic!("read Rust directory entry: {error}"));
+        let path = entry.path();
+        if path.is_dir() {
+            collect_rust_files(&path, files);
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            files.push(path);
+        }
+    }
+}
+
+fn normalized_sql_column_name(line: &str) -> Option<String> {
+    let line = line.trim_start();
+    if line.starts_with("--") || line.is_empty() {
+        return None;
+    }
+
+    let column_name = line.split_whitespace().next()?.trim_end_matches(',');
+    if matches!(
+        column_name.to_ascii_uppercase().as_str(),
+        "CONSTRAINT" | "PRIMARY" | "UNIQUE" | "CHECK" | "FOREIGN" | "INDEX" | "KEY"
+    ) {
+        return None;
+    }
+
+    Some(
+        column_name
+            .trim_matches(|character| matches!(character, '`' | '"' | '[' | ']'))
+            .to_ascii_lowercase(),
+    )
+}
+
+#[test]
+#[ignore = "TODO(S3, recorded): config/rpc_acceptance_evidence.json cites UakWeb evidence outside the migrated scope (backend/docs/*.md, sdk-workspace/bindings-*, SDK platform smoke runners) and runners/tests of removed non-PG backends (six_native_database_backends_verified gate). Rebuild Agent Base acceptance evidence before re-enabling; data left unchanged to keep provenance."]
+fn implemented_rpc_terminal_gates_require_versioned_acceptance_evidence() {
+    let evidence_path = backend_root().join("config/rpc_acceptance_evidence.json");
+    let evidence: Value = serde_json::from_str(
+        &fs::read_to_string(&evidence_path)
+            .unwrap_or_else(|error| panic!("read {}: {error}", evidence_path.display())),
+    )
+    .expect("RPC acceptance evidence must be valid JSON");
+
+    for method in ["API_ACCOUNT_SETAUTHORIZATIONTTL", "API_UK_AUTH_LOGOUT"] {
+        let gates = &evidence["methods"][method]["gates"];
+        assert!(
+            gates.is_object(),
+            "{method} must declare terminal gate evidence"
+        );
+        for gate in [
+            "six_native_database_backends_verified",
+            "native_sdk_verified",
+            "wasm_sdk_verified",
+            "ios_android_flutter_web_bindings_verified",
+            "single_node_and_cluster_verified",
+            "observability_and_sensitive_logging_verified",
+            "acceptance_evidence_recorded",
+        ] {
+            let records = gates[gate]
+                .as_array()
+                .unwrap_or_else(|| panic!("{method}.{gate} must list evidence records"));
+            assert!(
+                !records.is_empty(),
+                "{method}.{gate} must not be enabled without evidence"
+            );
+            for record in records {
+                let status = record["status"]
+                    .as_str()
+                    .unwrap_or_else(|| panic!("{method}.{gate} evidence must declare a status"));
+                assert!(
+                    matches!(status, "passed" | "pending"),
+                    "{method}.{gate} evidence status must be passed or pending"
+                );
+                let source = record["source"]
+                    .as_str()
+                    .unwrap_or_else(|| panic!("{method}.{gate} evidence must name a source file"));
+                assert!(
+                    workspace_root().join(source).is_file(),
+                    "{method}.{gate} evidence source {source} must exist"
+                );
+                let detail_field = if status == "passed" {
+                    "verification"
+                } else {
+                    "reason"
+                };
+                assert!(
+                    record[detail_field]
+                        .as_str()
+                        .is_some_and(|detail| !detail.trim().is_empty()),
+                    "{method}.{gate} {status} evidence must include {detail_field}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn final_acceptance_gate_requires_global_inventory_completion() {
+    // Migration S2: generator copied next to the backend crate (crates/backend/tools).
+    let generator_path =
+        workspace_root().join("backend/tools/generate_backend_rpc_stub_inventory.sh");
+    let generator = fs::read_to_string(&generator_path)
+        .unwrap_or_else(|error| panic!("read {}: {error}", generator_path.display()));
+    assert!(
+        generator.contains("all(.runtime_registration == \"implemented_handler\")"),
+        "final acceptance must remain closed until every fixed-scope RPC is implemented"
+    );
+}
+
+#[test]
+fn init_connection_must_not_retain_a_sql_only_device_metadata_bypass() {
+    let protocol_server = read("src/messaging/protocol_server.rs");
+    assert!(
+        !protocol_server.contains("fn update_protocol_device_metadata("),
+        "InitConnection metadata must not bypass the native DeviceProfileRepository contract"
+    );
+}
+
+#[test]
+fn rpc_stub_inventory_tracks_implemented_account_security_routes() {
+    let inventory_path = backend_root().join("docs/Backend_RPC_Stub方法清单_2026-07-14.json");
+    let inventory: Value = serde_json::from_str(
+        &fs::read_to_string(&inventory_path)
+            .unwrap_or_else(|error| panic!("read {}: {error}", inventory_path.display())),
+    )
+    .expect("stub inventory must be valid JSON");
+
+    let accounting = &inventory["accounting"];
+    assert_eq!(accounting["stub_catalog_members"], 204);
+    assert_eq!(accounting["effective_runtime_soft_success_stubs"], 0);
+    assert_eq!(accounting["effective_runtime_unsupported"], 200);
+    assert_eq!(accounting["partial_runtime_handlers"], 1);
+    assert_eq!(accounting["overridden_duplicate_stubs"], 0);
+    assert_eq!(accounting["sdk_used"], 204);
+
+    let methods = inventory["methods"]
+        .as_array()
+        .expect("inventory methods must be an array");
+    assert_eq!(methods.len(), 204);
+    assert!(methods.iter().all(|method| {
+        method["request_type"].is_string()
+            && method["response_type"].is_string()
+            && method["sdk_used"] == Value::Bool(true)
+            && method["api_method_id_persisted"] == Value::Bool(false)
+    }));
+    assert!(methods
+        .iter()
+        .filter(|method| {
+            !matches!(
+                method["name"].as_str(),
+                Some(
+                    "API_ACCOUNT_SETAUTHORIZATIONTTL"
+                        | "API_UK_AUTH_LOGOUT"
+                        | "API_MESSAGES_GETDHCONFIG"
+                        | "API_INITCONNECTION",
+                )
+            )
+        })
+        .all(|method| {
+            method["runtime_registration"] == "effective_unsupported"
+                && method["method_descriptor"]["owner"] == "unsupported_rpc_handler"
+                && method["method_descriptor"]["implementation_status"] == "unsupported"
+                && method["checklist"]["real_business_handler"] == Value::Bool(false)
+        }));
+    let authorization_ttl = methods
+        .iter()
+        .find(|method| method["name"] == "API_ACCOUNT_SETAUTHORIZATIONTTL")
+        .expect("authorization TTL inventory entry");
+    assert_eq!(
+        authorization_ttl["runtime_registration"],
+        "implemented_handler"
+    );
+    assert_eq!(
+        authorization_ttl["method_descriptor"]["owner"],
+        "auth_handlers"
+    );
+    assert_eq!(
+        authorization_ttl["method_descriptor"]["implementation_status"],
+        "implemented"
+    );
+    assert_eq!(
+        authorization_ttl["checklist"]["real_business_handler"],
+        true
+    );
+    assert_eq!(
+        authorization_ttl["checklist"]["updates_pts_qts_seq_verified"],
+        true
+    );
+    assert_eq!(
+        authorization_ttl["checklist"]["six_native_database_backends_verified"],
+        true
+    );
+    assert_eq!(
+        authorization_ttl["checklist"]["single_node_and_cluster_verified"],
+        true
+    );
+    assert_eq!(
+        authorization_ttl["checklist"]["observability_and_sensitive_logging_verified"],
+        true
+    );
+    for gate in [
+        "native_sdk_verified",
+        "wasm_sdk_verified",
+        "ios_android_flutter_web_bindings_verified",
+    ] {
+        assert_eq!(
+            authorization_ttl["checklist"][gate], true,
+            "{gate} has recorded evidence"
+        );
+    }
+    assert_eq!(
+        authorization_ttl["checklist"]["acceptance_evidence_recorded"], false,
+        "final acceptance remains pending while the fixed RPC scope is incomplete"
+    );
+    let dh_config = methods
+        .iter()
+        .find(|method| method["name"] == "API_MESSAGES_GETDHCONFIG")
+        .expect("DH config inventory entry");
+    assert_eq!(dh_config["runtime_registration"], "implemented_handler");
+    assert_eq!(
+        dh_config["method_descriptor"]["owner"],
+        "dh_config_handlers"
+    );
+    assert_eq!(
+        dh_config["method_descriptor"]["implementation_status"],
+        "implemented"
+    );
+    assert_eq!(dh_config["checklist"]["real_business_handler"], true);
+    assert_eq!(
+        dh_config["checklist"]["acceptance_evidence_recorded"], false,
+        "global acceptance remains pending while the fixed RPC scope is incomplete"
+    );
+    let init_connection = methods
+        .iter()
+        .find(|method| method["name"] == "API_INITCONNECTION")
+        .expect("InitConnection inventory entry");
+    assert_eq!(init_connection["runtime_registration"], "partial_handler");
+    assert_eq!(
+        init_connection["method_descriptor"]["owner"],
+        "init_connection_handler"
+    );
+    assert_eq!(
+        init_connection["method_descriptor"]["implementation_status"],
+        "partial"
+    );
+    for gate in [
+        "six_native_database_backends_verified",
+        "native_sdk_verified",
+        "wasm_sdk_verified",
+        "ios_android_flutter_web_bindings_verified",
+        "single_node_and_cluster_verified",
+        "acceptance_evidence_recorded",
+    ] {
+        assert_eq!(
+            init_connection["checklist"][gate], false,
+            "InitConnection must remain incomplete at {gate}"
+        );
+    }
+    let tl_logout = methods
+        .iter()
+        .find(|method| method["name"] == "API_UK_AUTH_LOGOUT")
+        .expect("TL logout inventory entry");
+    assert_eq!(tl_logout["runtime_registration"], "implemented_handler");
+    assert_eq!(tl_logout["method_descriptor"]["owner"], "auth_handlers");
+    assert_eq!(
+        tl_logout["method_descriptor"]["implementation_status"],
+        "implemented"
+    );
+    assert_eq!(tl_logout["checklist"]["real_business_handler"], true);
+    for gate in [
+        "updates_pts_qts_seq_verified",
+        "six_native_database_backends_verified",
+        "native_sdk_verified",
+        "wasm_sdk_verified",
+        "ios_android_flutter_web_bindings_verified",
+        "single_node_and_cluster_verified",
+    ] {
+        assert_eq!(
+            tl_logout["checklist"][gate], true,
+            "{gate} has recorded evidence"
+        );
+    }
+    assert_eq!(
+        tl_logout["checklist"]["observability_and_sensitive_logging_verified"], true,
+        "Logout observability has dedicated firing/recovery evidence"
+    );
+    assert_eq!(
+        tl_logout["checklist"]["acceptance_evidence_recorded"], false,
+        "final acceptance remains pending until the global remediation exit gate closes"
+    );
+    let delete_history = methods
+        .iter()
+        .find(|method| method["name"] == "API_MESSAGES_DELETEHISTORY")
+        .expect("delete history inventory entry");
+    assert_eq!(
+        delete_history["runtime_registration"],
+        "effective_unsupported"
+    );
+    assert_eq!(
+        delete_history["method_descriptor"]["owner"],
+        "unsupported_rpc_handler"
+    );
+    assert_eq!(
+        delete_history["method_descriptor"]["implementation_status"],
+        "unsupported"
+    );
+    assert_eq!(delete_history["checklist"]["real_business_handler"], false);
+    let unread_reactions = methods
+        .iter()
+        .find(|method| method["name"] == "API_MESSAGES_GETUNREADREACTIONS")
+        .expect("unread reactions inventory entry");
+    assert_eq!(
+        unread_reactions["runtime_registration"],
+        "effective_unsupported"
+    );
+    assert_eq!(
+        unread_reactions["method_descriptor"]["owner"],
+        "unsupported_rpc_handler"
+    );
+    assert_eq!(
+        unread_reactions["method_descriptor"]["implementation_status"],
+        "unsupported"
+    );
+    assert_eq!(
+        unread_reactions["checklist"]["real_business_handler"],
+        false
+    );
+    for name in [
+        "API_MESSAGES_GETSTICKERS",
+        "API_MESSAGES_GETAVAILABLEEFFECTS",
+        "API_MESSAGES_GETAVAILABLEREACTIONS",
+        "API_MESSAGES_GETATTACHMENUBOTS",
+        "API_MESSAGES_GETDEFAULTHISTORYTTL",
+        "API_MESSAGES_GETSAVEDREACTIONTAGS",
+        "API_MESSAGES_GETMYSTICKERS",
+        "API_MESSAGES_GETEMOJISTICKERGROUPS",
+        "API_MESSAGES_GETEMOJIURL",
+        "API_MESSAGES_GETEMOJIKEYWORDS",
+        "API_MESSAGES_GETEMOJIKEYWORDSDIFFERENCE",
+        "API_MESSAGES_GETEMOJIKEYWORDSLANGUAGES",
+        "API_LANGPACK_GETLANGPACK",
+        "API_LANGPACK_GETSTRINGS",
+        "API_LANGPACK_GETDIFFERENCE",
+        "API_LANGPACK_GETLANGUAGES",
+        "API_LANGPACK_GETLANGUAGE",
+    ] {
+        let catalog = methods
+            .iter()
+            .find(|method| method["name"] == name)
+            .unwrap_or_else(|| panic!("{name} inventory entry"));
+        assert_eq!(catalog["runtime_registration"], "effective_unsupported");
+        assert_eq!(
+            catalog["method_descriptor"]["owner"],
+            "unsupported_rpc_handler"
+        );
+        assert_eq!(
+            catalog["method_descriptor"]["implementation_status"],
+            "unsupported"
+        );
+        assert_eq!(catalog["checklist"]["real_business_handler"], false);
+    }
+    let nearest_dc = methods
+        .iter()
+        .find(|method| method["name"] == "API_HELP_GETNEARESTDC")
+        .expect("nearest DC inventory entry");
+    assert_eq!(nearest_dc["runtime_registration"], "effective_unsupported");
+    assert_eq!(
+        nearest_dc["method_descriptor"]["owner"],
+        "unsupported_rpc_handler"
+    );
+    assert_eq!(
+        nearest_dc["method_descriptor"]["implementation_status"],
+        "unsupported"
+    );
+    let invite_text = methods
+        .iter()
+        .find(|method| method["name"] == "API_HELP_GETINVITETEXT")
+        .expect("invite text inventory entry");
+    assert_eq!(invite_text["runtime_registration"], "effective_unsupported");
+    assert_eq!(
+        invite_text["method_descriptor"]["owner"],
+        "unsupported_rpc_handler"
+    );
+    assert_eq!(
+        invite_text["method_descriptor"]["implementation_status"],
+        "unsupported"
+    );
+    for name in ["API_HELP_GETCONFIG", "API_HELP_GETDCOPTIONS"] {
+        let runtime_config = methods
+            .iter()
+            .find(|method| method["name"] == name)
+            .unwrap_or_else(|| panic!("{name} inventory entry"));
+        assert_eq!(
+            runtime_config["runtime_registration"],
+            "effective_unsupported"
+        );
+        assert_eq!(
+            runtime_config["method_descriptor"]["owner"],
+            "unsupported_rpc_handler"
+        );
+        assert_eq!(
+            runtime_config["method_descriptor"]["implementation_status"],
+            "unsupported"
+        );
+        assert_eq!(
+            runtime_config["method_descriptor"]["auth_policy"],
+            "public_bootstrap"
+        );
+    }
+    let support_name = methods
+        .iter()
+        .find(|method| method["name"] == "API_HELP_GETSUPPORTNAME")
+        .expect("support-name inventory entry");
+    assert_eq!(
+        support_name["runtime_registration"],
+        "effective_unsupported"
+    );
+    assert_eq!(
+        support_name["method_descriptor"]["owner"],
+        "unsupported_rpc_handler"
+    );
+    assert_eq!(
+        support_name["method_descriptor"]["implementation_status"],
+        "unsupported"
+    );
+    let support = methods
+        .iter()
+        .find(|method| method["name"] == "API_HELP_GETSUPPORT")
+        .expect("support inventory entry");
+    assert_eq!(support["runtime_registration"], "effective_unsupported");
+    assert_eq!(
+        support["method_descriptor"]["owner"],
+        "unsupported_rpc_handler"
+    );
+    assert_eq!(
+        support["method_descriptor"]["implementation_status"],
+        "unsupported"
+    );
+    let app_config = methods
+        .iter()
+        .find(|method| method["name"] == "API_HELP_GETAPPCONFIG")
+        .expect("app-config inventory entry");
+    assert_eq!(app_config["runtime_registration"], "effective_unsupported");
+    assert_eq!(
+        app_config["method_descriptor"]["owner"],
+        "unsupported_rpc_handler"
+    );
+    assert_eq!(
+        app_config["method_descriptor"]["implementation_status"],
+        "unsupported"
+    );
+    let terms_update = methods
+        .iter()
+        .find(|method| method["name"] == "API_HELP_GETTERMSOFSERVICEUPDATE")
+        .expect("terms-update inventory entry");
+    assert_eq!(
+        terms_update["runtime_registration"],
+        "effective_unsupported"
+    );
+    assert_eq!(
+        terms_update["method_descriptor"]["owner"],
+        "unsupported_rpc_handler"
+    );
+    assert_eq!(
+        terms_update["method_descriptor"]["implementation_status"],
+        "unsupported"
+    );
+    let app_update = methods
+        .iter()
+        .find(|method| method["name"] == "API_HELP_GETAPPUPDATE")
+        .expect("app-update inventory entry");
+    assert_eq!(app_update["runtime_registration"], "effective_unsupported");
+    assert_eq!(
+        app_update["method_descriptor"]["owner"],
+        "unsupported_rpc_handler"
+    );
+    assert_eq!(
+        app_update["method_descriptor"]["implementation_status"],
+        "unsupported"
+    );
+    let deep_link_info = methods
+        .iter()
+        .find(|method| method["name"] == "API_HELP_GETDEEPLINKINFO")
+        .expect("deep-link inventory entry");
+    assert_eq!(
+        deep_link_info["runtime_registration"],
+        "effective_unsupported"
+    );
+    assert_eq!(
+        deep_link_info["method_descriptor"]["owner"],
+        "unsupported_rpc_handler"
+    );
+    assert_eq!(
+        deep_link_info["method_descriptor"]["implementation_status"],
+        "unsupported"
+    );
+    let passport_config = methods
+        .iter()
+        .find(|method| method["name"] == "API_HELP_GETPASSPORTCONFIG")
+        .expect("passport-config inventory entry");
+    assert_eq!(
+        passport_config["runtime_registration"],
+        "effective_unsupported"
+    );
+    assert_eq!(
+        passport_config["method_descriptor"]["owner"],
+        "unsupported_rpc_handler"
+    );
+    assert_eq!(
+        passport_config["method_descriptor"]["implementation_status"],
+        "unsupported"
+    );
+    let timezones = methods
+        .iter()
+        .find(|method| method["name"] == "API_HELP_GETTIMEZONESLIST")
+        .expect("timezones inventory entry");
+    assert_eq!(timezones["runtime_registration"], "effective_unsupported");
+    assert_eq!(
+        timezones["method_descriptor"]["owner"],
+        "unsupported_rpc_handler"
+    );
+    assert_eq!(
+        timezones["method_descriptor"]["implementation_status"],
+        "unsupported"
+    );
+    for name in ["API_HELP_GETPEERCOLORS", "API_HELP_GETPEERPROFILECOLORS"] {
+        let peer_colors = methods
+            .iter()
+            .find(|method| method["name"] == name)
+            .unwrap_or_else(|| panic!("{name} inventory entry"));
+        assert_eq!(peer_colors["runtime_registration"], "effective_unsupported");
+        assert_eq!(
+            peer_colors["method_descriptor"]["owner"],
+            "unsupported_rpc_handler"
+        );
+        assert_eq!(
+            peer_colors["method_descriptor"]["implementation_status"],
+            "unsupported"
+        );
+    }
+    let countries_list = methods
+        .iter()
+        .find(|method| method["name"] == "API_HELP_GETCOUNTRIESLIST")
+        .expect("countries-list inventory entry");
+    assert_eq!(
+        countries_list["runtime_registration"],
+        "effective_unsupported"
+    );
+    assert_eq!(
+        countries_list["method_descriptor"]["owner"],
+        "unsupported_rpc_handler"
+    );
+    assert_eq!(
+        countries_list["method_descriptor"]["implementation_status"],
+        "unsupported"
+    );
+    let cdn_config = methods
+        .iter()
+        .find(|method| method["name"] == "API_HELP_GETCDNCONFIG")
+        .expect("CDN config inventory entry");
+    assert_eq!(cdn_config["runtime_registration"], "effective_unsupported");
+    assert_eq!(
+        cdn_config["method_descriptor"]["owner"],
+        "unsupported_rpc_handler"
+    );
+    assert_eq!(
+        cdn_config["method_descriptor"]["implementation_status"],
+        "unsupported"
+    );
+    let promo_data = methods
+        .iter()
+        .find(|method| method["name"] == "API_HELP_GETPROMODATA")
+        .expect("promo-data inventory entry");
+    assert_eq!(promo_data["runtime_registration"], "effective_unsupported");
+    assert_eq!(
+        promo_data["method_descriptor"]["owner"],
+        "unsupported_rpc_handler"
+    );
+    assert_eq!(
+        promo_data["method_descriptor"]["implementation_status"],
+        "unsupported"
+    );
+    let recent_me_urls = methods
+        .iter()
+        .find(|method| method["name"] == "API_HELP_GETRECENTMEURLS")
+        .expect("recent-me-URLs inventory entry");
+    assert_eq!(
+        recent_me_urls["runtime_registration"],
+        "effective_unsupported"
+    );
+    assert_eq!(
+        recent_me_urls["method_descriptor"]["owner"],
+        "unsupported_rpc_handler"
+    );
+    assert_eq!(
+        recent_me_urls["method_descriptor"]["implementation_status"],
+        "unsupported"
+    );
+    let premium_promo = methods
+        .iter()
+        .find(|method| method["name"] == "API_HELP_GETPREMIUMPROMO")
+        .expect("Premium promo inventory entry");
+    assert_eq!(
+        premium_promo["runtime_registration"],
+        "effective_unsupported"
+    );
+    assert_eq!(
+        premium_promo["method_descriptor"]["owner"],
+        "unsupported_rpc_handler"
+    );
+    assert_eq!(
+        premium_promo["method_descriptor"]["implementation_status"],
+        "unsupported"
+    );
+    for method_name in ["API_CHAT_DELETE", "API_CHAT_UPDATE_SETTINGS"] {
+        let method = methods
+            .iter()
+            .find(|method| method["name"] == method_name)
+            .unwrap_or_else(|| panic!("{method_name} inventory entry"));
+        assert_eq!(method["runtime_registration"], "effective_unsupported");
+        assert_eq!(
+            method["method_descriptor"]["owner"],
+            "unsupported_rpc_handler"
+        );
+        assert_eq!(
+            method["method_descriptor"]["implementation_status"],
+            "unsupported"
+        );
+        assert_eq!(method["checklist"]["real_business_handler"], false);
+    }
+}
+
+#[test]
+fn api_method_id_is_never_a_persisted_database_column() {
+    let mut sql_files = Vec::new();
+    collect_sql_files(&backend_root().join("migrations"), &mut sql_files);
+    collect_sql_files(&backend_root().join("deploy/init"), &mut sql_files);
+    assert!(
+        !sql_files.is_empty(),
+        "database schema inventory must not be empty"
+    );
+
+    for path in sql_files {
+        let contents = fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("read SQL schema {}: {error}", path.display()));
+        for (line_number, line) in contents.lines().enumerate() {
+            let column_name = normalized_sql_column_name(line);
+            assert!(
+                !matches!(column_name.as_deref(), Some("method_id" | "api_method_id")),
+                "{}:{} must not persist ApiMethodId; it is a wire routing discriminator only",
+                path.display(),
+                line_number + 1
+            );
+        }
+    }
+
+    let mut repository_files = Vec::new();
+    collect_rust_files(
+        &backend_root().join("src/repository"),
+        &mut repository_files,
+    );
+    for path in repository_files {
+        let contents = fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("read repository source {}: {error}", path.display()));
+        assert!(
+            !contents.contains("ApiMethodId::"),
+            "{} must not use ApiMethodId in a persistence implementation",
+            path.display()
+        );
+    }
+}
+
+#[test]
+fn generated_method_manifest_is_complete_and_matches_inventory() {
+    let inventory: Value = serde_json::from_str(
+        &fs::read_to_string(backend_root().join("docs/Backend_RPC_Stub方法清单_2026-07-14.json"))
+            .expect("read generated inventory"),
+    )
+    .expect("parse generated inventory");
+    let manifest_path = backend_root().join("config/rpc_method_manifest.json");
+    let manifest: Value = serde_json::from_str(
+        &fs::read_to_string(&manifest_path)
+            .unwrap_or_else(|error| panic!("read {}: {error}", manifest_path.display())),
+    )
+    .expect("method manifest must be valid JSON");
+
+    let inventory_methods = inventory["methods"].as_array().expect("inventory methods");
+    let manifest_methods = manifest["methods"].as_array().expect("manifest methods");
+    assert_eq!(manifest_methods.len(), inventory_methods.len());
+
+    for method in manifest_methods {
+        let descriptor = &method["method_descriptor"];
+        assert!(method["name"].is_string());
+        assert!(method["method_id"].is_i64());
+        assert!(method["request_type"].is_string());
+        assert!(method["response_type"].is_string());
+        assert!(descriptor["owner"].is_string());
+        assert!(descriptor["auth_policy"].is_string());
+        assert!(descriptor["mutating"].is_boolean());
+        assert!(descriptor["tenant_scoped"].is_boolean());
+        assert!(descriptor["implementation_status"].is_string());
+    }
+
+    let mut inventory_ids = inventory_methods
+        .iter()
+        .map(|method| method["method_id"].as_i64().expect("inventory method id"))
+        .collect::<Vec<_>>();
+    let mut manifest_ids = manifest_methods
+        .iter()
+        .map(|method| method["method_id"].as_i64().expect("manifest method id"))
+        .collect::<Vec<_>>();
+    inventory_ids.sort();
+    manifest_ids.sort();
+    assert_eq!(inventory_ids, manifest_ids);
+}
+
+#[test]
+fn manifest_is_compiled_into_the_gateway_build_input() {
+    let build_script = read("build.rs");
+    let descriptor_module = read("src/messaging/gateway/method_descriptor.rs");
+    let registry = read("src/messaging/gateway/method_registry.rs");
+
+    assert!(
+        build_script.contains("rpc_method_manifest.json"),
+        "the manifest must be a build-script input"
+    );
+    assert!(
+        descriptor_module.contains("METHOD_DESCRIPTORS"),
+        "the build output must expose typed descriptors"
+    );
+    for policy in [
+        "manifest wire_name mismatch",
+        "manifest auth policy mismatch",
+        "manifest mutating policy mismatch",
+        "validate_manifest_factory_coverage",
+    ] {
+        assert!(
+            registry.contains(policy),
+            "registry must fail fast on {policy}"
+        );
+    }
+}
+
+#[test]
+fn inventory_generator_keeps_initconnection_authenticated_and_mutating() {
+    let generator = read("tools/generate_backend_rpc_stub_inventory.sh");
+    let initconnection_rule = generator
+        .split("def is_public_bootstrap:")
+        .nth(1)
+        .and_then(|section| section.split(";\n  def is_mutating:").next())
+        .expect("generator must define a public bootstrap rule");
+    assert!(
+        !initconnection_rule.contains("API_INITCONNECTION"),
+        "API_INITCONNECTION is authenticated tenant-scoped metadata, not public bootstrap"
+    );
+
+    let manifest: Value = serde_json::from_str(
+        &fs::read_to_string(backend_root().join("config/rpc_method_manifest.json"))
+            .expect("read method manifest"),
+    )
+    .expect("method manifest must be valid JSON");
+    let descriptor = manifest["methods"]
+        .as_array()
+        .and_then(|methods| {
+            methods
+                .iter()
+                .find(|method| method["name"] == "API_INITCONNECTION")
+        })
+        .expect("initConnection manifest entry")["method_descriptor"]
+        .clone();
+    assert_eq!(descriptor["auth_policy"], "authenticated");
+    assert_eq!(descriptor["mutating"], true);
+    assert_eq!(descriptor["tenant_scoped"], true);
+}
+
+#[test]
+fn initconnection_production_registration_uses_the_bounded_nested_allowlist() {
+    let protocol_server = read("src/messaging/protocol_server.rs");
+    let init_handler = read("src/messaging/init_connection_handler.rs");
+
+    assert!(
+        protocol_server.contains("production_nested_method_policies()"),
+        "production InitConnection must use the reviewed nested allowlist"
+    );
+    assert!(
+        protocol_server
+            .contains("registry.register_catalogued(\n            \"init_connection_handler\","),
+        "cross-module InitConnection assembly must declare its manifest owner"
+    );
+    assert!(
+        !protocol_server.contains("Vec::<NestedMethodPolicy>::new()"),
+        "production InitConnection must not silently disable every nested query"
+    );
+    assert!(
+        init_handler.contains("ApiMethodId::ApiMessagesGetdhconfig as i32"),
+        "the production allowlist must name the authenticated read-only DH query"
+    );
+}
+
+#[test]
+fn production_stub_registrars_cannot_restore_soft_success_or_secret_chat_duplicates() {
+    let messages = read("src/messaging/messages_stub_handlers.rs");
+    let messages_registrar = messages
+        .split("pub fn register_messages_unsupported_handlers")
+        .nth(1)
+        .expect("messages registrar must exist")
+        .split("#[cfg(test)]")
+        .next()
+        .expect("messages registrar test boundary must exist");
+    assert!(
+        !messages_registrar.contains("MessagesSoftSuccessHandler::new(method_id)"),
+        "messages registrar must not route production methods to soft-success"
+    );
+    assert!(
+        messages_registrar.contains("ApiMessagesAcceptencryption as i32"),
+        "Messages fallback must be the only acceptEncryption owner"
+    );
+    assert!(
+        messages_registrar.contains("ApiMessagesRequestencryption as i32"),
+        "Messages fallback must be the only requestEncryption owner"
+    );
+
+    let misc = read("src/messaging/misc_stub_handlers.rs");
+    let protocol_server = read("src/messaging/protocol_server.rs");
+
+    assert!(
+        protocol_server.contains("register_account_security_handlers("),
+        "account.setAuthorizationTTL must have its production registrar"
+    );
+    assert!(
+        !misc.contains("ApiMethodId::ApiAccountSetauthorizationttl as i32,\n            \"ApiAccountSetauthorizationttl\""),
+        "account.setAuthorizationTTL must not retain a generic explicit-501 owner"
+    );
+    assert!(
+        !misc.contains("struct MiscSoftSuccessHandler"),
+        "misc soft-success implementation must not remain as dormant fallback code"
+    );
+    assert!(
+        !misc.contains("struct HelpMethodHandler"),
+        "process-local Help configuration success handler must not remain"
+    );
+    let misc_registrar = misc
+        .split("pub fn register_misc_unsupported_handlers_except")
+        .nth(1)
+        .expect("selective misc registrar must exist")
+        .split("#[cfg(test)]")
+        .next()
+        .expect("misc registrar test boundary must exist");
+    assert!(
+        !misc_registrar.contains("MiscSoftSuccessHandler::new("),
+        "misc registrar must not route production methods to soft-success"
+    );
+    assert!(
+        !misc_registrar.contains("ApiMethodUnknown as i32"),
+        "API_METHOD_UNKNOWN must not be registered as a business RPC"
+    );
+    assert!(
+        !misc_registrar.contains("is_runtime_config_method(method_id)"),
+        "runtime configuration reads must not bypass the unsupported fallback"
+    );
+    assert!(
+        misc_registrar.contains("requires_auth: descriptor.requires_auth()"),
+        "misc methods must derive authentication from the generated manifest"
+    );
+    assert!(
+        !misc_registrar.contains("ApiUkAuthLogout as i32"),
+        "Misc fallback must not own the implemented tl.auth.logOut route"
+    );
+
+    let auth = read("src/messaging/auth_handlers.rs");
+    let auth_registrar = auth
+        .split("pub fn register_auth_handlers")
+        .nth(1)
+        .expect("auth registrar must exist")
+        .split("#[cfg(test)]")
+        .next()
+        .expect("auth registrar test boundary must exist");
+    assert!(
+        auth_registrar.contains("ApiUkAuthLogout as i32"),
+        "auth registrar must own tl.auth.logOut with the durable logout coordinator"
+    );
+    assert!(
+        auth_registrar.contains("ApiAuthLogout as i32"),
+        "auth.logout must retain its dedicated authenticated registration"
+    );
+    let auth_logout = auth
+        .split("struct AuthLogoutHandler")
+        .nth(1)
+        .expect("auth.logout handler must exist")
+        .split("struct AuthRefreshTokenHandler")
+        .next()
+        .expect("auth.logout handler boundary must exist");
+    assert!(
+        auth_logout.contains("logout_current_session_from_context"),
+        "auth.logout must derive its durable scope from the gateway-bound context"
+    );
+    assert!(
+        auth_logout.contains("Ok(Vec::new())"),
+        "auth.logout must report success only after the durable coordinator completes"
+    );
+
+    // These production-registered account-security routes used process-local
+    // credentials or fabricated success responses. Keep them fail-closed until
+    // their durable, scoped implementations and acceptance evidence exist.
+    for (handler, method) in [
+        ("AuthExportAuthorizationHandler", "auth.exportAuthorization"),
+        ("AuthImportAuthorizationHandler", "auth.importAuthorization"),
+        ("AuthCheckPasswordHandler", "auth.checkPassword"),
+        (
+            "AuthRequestPasswordRecoveryHandler",
+            "auth.requestPasswordRecovery",
+        ),
+        ("AuthRecoverPasswordHandler", "auth.recoverPassword"),
+        ("AuthResetAuthorizationsHandler", "auth.resetAuthorizations"),
+    ] {
+        assert!(
+            auth_registrar.contains(&format!("Box::new({handler}::new())")),
+            "{handler} must remain explicitly registered so it cannot fall through to an unknown route"
+        );
+        let handler_body = auth
+            .split(&format!("struct {handler}"))
+            .nth(1)
+            .unwrap_or_else(|| panic!("{handler} must exist"))
+            .split("struct ")
+            .next()
+            .expect("handler body must have a following boundary");
+        assert!(
+            handler_body.contains("code: 501") || handler_body.contains("account_security_dependencies_pending"),
+            "{handler} must return explicit 501 while {method} lacks durable account-security dependencies"
+        );
+    }
+    for retired_success_marker in [
+        "auth-export:",
+        "m***@im.local",
+        "ExportedAuthorizationTicket",
+        "AuthResetAuthorizationsResponse { result: true }",
+    ] {
+        assert!(
+            !auth.contains(retired_success_marker),
+            "account-security fake-success marker {retired_success_marker} must not return"
+        );
+    }
+
+    let http_auth = read("src/api/auth.rs");
+    let http_logout = http_auth
+        .split("pub async fn logout")
+        .nth(1)
+        .expect("HTTP logout handler must exist")
+        .split("/// GET /api/v1/auth/codes")
+        .next()
+        .expect("HTTP logout handler boundary must exist");
+    assert!(
+        http_logout.contains("auth_session_scope_from_authenticated_session")
+            && http_logout.contains("logout_current_session"),
+        "HTTP logout must use only middleware-bound scope and the durable coordinator"
+    );
+
+    let tl_logout = auth
+        .split("pub(crate) struct UkAuthLogoutHandler")
+        .nth(1)
+        .expect("TL logout handler must exist")
+        .split("struct AuthRefreshTokenHandler")
+        .next()
+        .expect("TL logout handler boundary must exist");
+
+    for (surface, source) in [
+        ("HTTP logout", http_logout),
+        ("auth.logout", auth_logout),
+        ("tl.auth.logOut", tl_logout),
+    ] {
+        for forbidden in [
+            "revoke_current_session_with_outbox",
+            "revoke_user",
+            "disconnect_connection_by_id",
+            "app_id: 0",
+            "app_id = 0",
+            "app_id:0",
+            "app_id=0",
+        ] {
+            assert!(
+                !source.contains(forbidden),
+                "{surface} must not use {forbidden} before the scoped logout acceptance gates are complete"
+            );
+        }
+    }
+    assert!(
+        tl_logout.contains("logout_current_session_from_context")
+            && tl_logout.contains("Ok(Vec::new())"),
+        "tl.auth.logOut must use the same gateway-bound durable coordinator as auth.logout"
+    );
+
+    for (path, retired_handler) in [
+        (
+            "src/messaging/account_handlers.rs",
+            "pub struct AccountReportPeerHandler",
+        ),
+        (
+            "src/messaging/account_handlers.rs",
+            "pub struct AccountReportProfilePhotoHandler",
+        ),
+    ] {
+        assert!(
+            !read(path).contains(retired_handler),
+            "{retired_handler} must not remain after its catalogued RPC is downgraded to unsupported"
+        );
+    }
+
+    let legacy_secret_chat = read("src/messaging/legacy_secret_chat_handlers.rs");
+    for retired_handler in [
+        "struct MessagesReportEncryptedSpamHandler",
+        "struct MessagesReportEncryptedSpamOutboxUnavailableHandler",
+        "struct MessagesRequestEncryptionHandler",
+        "struct MessagesAcceptEncryptionHandler",
+        "ModerationReportOutboxRepository",
+        "MessagesReportEncryptedSpamRequest",
+        "MessagesReportEncryptedSpamResponse",
+    ] {
+        assert!(
+            !legacy_secret_chat.contains(retired_handler),
+            "{retired_handler} must not remain after messages.reportEncryptedSpam is owned by the unsupported fallback"
+        );
+    }
+    let legacy_registrar = legacy_secret_chat
+        .split("pub fn register_legacy_secret_chat_handlers_with_metrics")
+        .nth(1)
+        .expect("legacy secret-chat registrar must exist")
+        .split("#[cfg(test)]")
+        .next()
+        .expect("legacy secret-chat registrar test boundary must exist");
+    assert!(
+        !legacy_registrar.contains("reports:"),
+        "legacy secret-chat registrar must not retain a moderation outbox dependency for an unsupported RPC"
+    );
+
+    let protocol_server = read("src/messaging/protocol_server.rs");
+    let legacy_registrar_call = protocol_server
+        .split("register_legacy_secret_chat_handlers_with_metrics(")
+        .nth(1)
+        .expect("ProtocolServer must register legacy secret-chat handlers")
+        .split(");")
+        .next()
+        .expect("legacy secret-chat registration call must close");
+    assert!(
+        !legacy_registrar_call.contains("moderation_report_outbox"),
+        "ProtocolServer must not inject moderation outbox into legacy secret-chat registration"
+    );
+}
+
+#[test]
+fn device_token_rpcs_remain_inventory_unsupported_until_public_acceptance() {
+    let inventory: Value = serde_json::from_str(
+        &fs::read_to_string(backend_root().join("docs/Backend_RPC_Stub方法清单_2026-07-14.json"))
+            .expect("read generated inventory"),
+    )
+    .expect("stub inventory must be valid JSON");
+    let methods = inventory["methods"].as_array().expect("inventory methods");
+
+    for method_name in ["API_ACCOUNT_REGISTERDEVICE", "API_ACCOUNT_UNREGISTERDEVICE"] {
+        let method = methods
+            .iter()
+            .find(|method| method["name"] == method_name)
+            .unwrap_or_else(|| panic!("{method_name} inventory entry"));
+        assert_eq!(method["runtime_registration"], "effective_unsupported");
+        assert_eq!(
+            method["method_descriptor"]["owner"],
+            "unsupported_rpc_handler"
+        );
+        assert_eq!(
+            method["method_descriptor"]["implementation_status"],
+            "unsupported"
+        );
+        assert_eq!(method["checklist"]["real_business_handler"], false);
+        assert_eq!(
+            method["checklist"]["repository_side_effect_verified"],
+            false
+        );
+        assert_eq!(
+            method["checklist"]["six_native_database_backends_verified"],
+            false
+        );
+        assert_eq!(method["checklist"]["native_sdk_verified"], false);
+        assert_eq!(method["checklist"]["wasm_sdk_verified"], false);
+    }
+
+    let misc = read("src/messaging/misc_stub_handlers.rs");
+    let misc_registrar = misc
+        .split("pub fn register_misc_unsupported_handlers_except")
+        .nth(1)
+        .expect("selective misc registrar must exist")
+        .split("#[cfg(test)]")
+        .next()
+        .expect("misc registrar test boundary must exist");
+    for method in [
+        "ApiAccountRegisterdevice as i32",
+        "ApiAccountUnregisterdevice as i32",
+    ] {
+        assert!(
+            misc_registrar.contains(method),
+            "{method} must remain available to the explicit unsupported fallback"
+        );
+    }
+    assert!(
+        misc_registrar.contains("skipped_method_ids.contains(&method_id)"),
+        "device-token fallback must support conditional ownership without a duplicate list"
+    );
+
+    let protocol_server = read("src/messaging/protocol_server.rs");
+    let gateway_registration = protocol_server
+        .split("register_messages_unsupported_handlers(&mut registry);")
+        .nth(1)
+        .expect("gateway must register message unsupported handlers")
+        .split("register_file_handlers_with_billing(")
+        .next()
+        .expect("device-token fallback must precede file handler registration");
+    assert!(
+        !gateway_registration.contains("register_device_token_handlers("),
+        "public device-token handlers must not register before every terminal acceptance gate passes"
+    );
+    assert!(
+        gateway_registration
+            .contains("register_misc_unsupported_handlers_except(&mut registry, &[]);"),
+        "both device-token methods must remain claimed by the explicit 501 fallback"
+    );
+
+    let account = read("src/messaging/account_handlers.rs");
+    for forbidden_handler in [
+        "AccountRegisterDeviceHandler",
+        "AccountUnregisterDeviceHandler",
+        "DeviceTokenRepository",
+    ] {
+        assert!(
+            !account.contains(forbidden_handler),
+            "{forbidden_handler} must not add a premature device-token RPC success path"
+        );
+    }
+}
+
+#[test]
+fn registry_duplicate_owner_is_a_startup_failure() {
+    let registry = read("src/messaging/gateway/method_registry.rs");
+    assert!(
+        registry.contains("duplicate rpc handler registration:"),
+        "registry must expose duplicate owner diagnostics"
+    );
+    assert!(
+        registry.contains("existing_owner={}"),
+        "duplicate diagnostics must identify the existing owner"
+    );
+    assert!(
+        registry.contains("incoming_owner={}"),
+        "duplicate diagnostics must identify the incoming owner"
+    );
+}
+
+#[test]
+fn generated_inventory_preserves_the_fixed_remediation_baseline() {
+    let inventory: Value = serde_json::from_str(
+        &fs::read_to_string(backend_root().join("docs/Backend_RPC_Stub方法清单_2026-07-14.json"))
+            .expect("read generated inventory"),
+    )
+    .expect("parse generated inventory");
+    let baseline: Value = serde_json::from_str(
+        &fs::read_to_string(backend_root().join("config/rpc_stub_remediation_baseline.json"))
+            .expect("read remediation baseline"),
+    )
+    .expect("parse remediation baseline");
+
+    let mut inventory_names = inventory["methods"]
+        .as_array()
+        .expect("inventory methods")
+        .iter()
+        .map(|method| method["name"].as_str().expect("inventory name").to_string())
+        .collect::<Vec<_>>();
+    let mut baseline_names = baseline["methods"]
+        .as_array()
+        .expect("baseline methods")
+        .iter()
+        .map(|method| method["name"].as_str().expect("baseline name").to_string())
+        .collect::<Vec<_>>();
+    inventory_names.sort();
+    baseline_names.sort();
+    assert_eq!(inventory_names, baseline_names);
+}
+#[test]
+fn rpc_stub_inventory_does_not_treat_initconnection_as_generic_501_stub() {
+    use mp_server::messaging::gateway::audit::GatewayAuditLogger;
+    use mp_server::messaging::gateway::method_registry::MethodRegistry;
+    use mp_server::messaging::gateway::rate_limiter::{RateLimitConfig, RateLimiter};
+    use mp_server::messaging::misc_stub_handlers::register_misc_unsupported_handlers;
+    use mp_server::protocol::ApiMethodId;
+    use std::sync::Arc;
+
+    let mut registry = MethodRegistry::new(
+        Arc::new(RateLimiter::new(RateLimitConfig::default())),
+        Arc::new(GatewayAuditLogger::new()),
+    );
+    register_misc_unsupported_handlers(&mut registry);
+
+    assert!(
+        !registry
+            .method_ids()
+            .contains(&(ApiMethodId::ApiInitconnection as i32)),
+        "ApiInitconnection must be registered by the live handler, not the generic 501 stub list"
+    );
+}

@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 72a9bc005f0eaa20283fd9e651fae4d93957a24deb26e26625594ff9bf47c9f0 # shrinks to user_id = 1, device_id = 1, message_text = "0"
+cc 523f79174e84f9f66c3e625837436787b68cd2790e464db689c8ee91c1f46bb9 # shrinks to user_id = 1, device_count = 1, message_text = " "

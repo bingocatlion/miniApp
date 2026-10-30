@@ -1,0 +1,213 @@
+# Agent Base local development dependencies (code migration S2): PostgreSQL 17 + pgvector, Redis 7, MinIO.
+#
+#   docker compose -f deploy/local/docker-compose.yml up -d                          # PG17 + Redis + MinIO (+ buckets)
+#   docker compose -f deploy/local/docker-compose.yml --profile redis-cluster up -d  # + 3-node Redis Cluster
+#   docker compose -f deploy/local/docker-compose.yml --profile scylla up -d         # + optional ScyllaDB (ADR-0022)
+#   docker compose -f deploy/local/docker-compose.yml down        # keep volumes;  add -v to wipe data
+#
+# Ports: every host port is bound to 127.0.0.1 and defaults to a 2xxxx port so it does not clash with services
+# already running on developer machines (5432/55432/15432/6379/6399/9000/9001/8848/9092 are taken there).
+# Override with the *_PORT variables (see deploy/README.md). Credentials are local-development placeholders only.
+# Tests do NOT use this file: they start throwaway containers on random ports via scripts/migrate/test-env.sh.
+name: ${AB_LOCAL_PROJECT:-ab-local}
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-agent_base}
+      POSTGRES_USER: ${POSTGRES_USER:-agent_base}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local_dev_only}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-25432}:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # Single Redis: shared-state store for one or several ab-server instances on one machine (ADR-0001).
+  redis:
+    image: redis:7
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-26379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # Optional 3-master Redis Cluster (profile `redis-cluster`) for exercising cluster-aware clients
+  # (RedisClusterRegistry, rate limiter, node bus; environments.md section 8). All three nodes share node 1's
+  # network namespace and announce 127.0.0.1, and each host port equals its container port, so MOVED/ASK
+  # redirects work from the host: REDIS_CLUSTER_URL=redis://127.0.0.1:27001 (seed nodes 27001,27002,27003).
+  # Reachable from the host only (not from other containers), which is what local ab-server runs need.
+  redis-cluster-1:
+    image: redis:7
+    profiles: [redis-cluster]
+    command: &redis_cluster_cmd
+      - sh
+      - -c
+      - >-
+        exec redis-server --port $${NODE_PORT} --cluster-enabled yes --cluster-config-file nodes-$${NODE_PORT}.conf
+        --cluster-node-timeout 5000 --cluster-announce-ip 127.0.0.1 --appendonly no --save ''
+    environment:
+      NODE_PORT: ${REDIS_CLUSTER_PORT_1:-27001}
+    ports:
+      - "127.0.0.1:${REDIS_CLUSTER_PORT_1:-27001}:${REDIS_CLUSTER_PORT_1:-27001}"
+      - "127.0.0.1:${REDIS_CLUSTER_PORT_2:-27002}:${REDIS_CLUSTER_PORT_2:-27002}"
+      - "127.0.0.1:${REDIS_CLUSTER_PORT_3:-27003}:${REDIS_CLUSTER_PORT_3:-27003}"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -p $${NODE_PORT} ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis-cluster-2:
+    image: redis:7
+    profiles: [redis-cluster]
+    command: *redis_cluster_cmd
+    environment:
+      NODE_PORT: ${REDIS_CLUSTER_PORT_2:-27002}
+    network_mode: "service:redis-cluster-1"
+    depends_on:
+      redis-cluster-1:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -p $${NODE_PORT} ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis-cluster-3:
+    image: redis:7
+    profiles: [redis-cluster]
+    command: *redis_cluster_cmd
+    environment:
+      NODE_PORT: ${REDIS_CLUSTER_PORT_3:-27003}
+    network_mode: "service:redis-cluster-1"
+    depends_on:
+      redis-cluster-1:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -p $${NODE_PORT} ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # One-shot: assigns the 16384 slots across the three masters (idempotent: skips when the cluster is already formed).
+  redis-cluster-init:
+    image: redis:7
+    profiles: [redis-cluster]
+    network_mode: "service:redis-cluster-1"
+    environment:
+      P1: ${REDIS_CLUSTER_PORT_1:-27001}
+      P2: ${REDIS_CLUSTER_PORT_2:-27002}
+      P3: ${REDIS_CLUSTER_PORT_3:-27003}
+    command:
+      - sh
+      - -c
+      - >-
+        if redis-cli -p $${P1} cluster info | grep -q 'cluster_state:ok'; then echo 'cluster already formed'; exit 0; fi;
+        redis-cli --cluster create 127.0.0.1:$${P1} 127.0.0.1:$${P2} 127.0.0.1:$${P3} --cluster-replicas 0 --cluster-yes
+    depends_on:
+      redis-cluster-1:
+        condition: service_healthy
+      redis-cluster-2:
+        condition: service_healthy
+      redis-cluster-3:
+        condition: service_healthy
+    restart: "no"
+
+  minio:
+    image: minio/minio:${MINIO_TAG:-latest}
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-local_dev_only}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-local_dev_only_secret}
+    ports:
+      - "127.0.0.1:${MINIO_PORT:-29000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-29001}:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # One-shot: creates the local buckets (environments.md section 7: media, exports). Idempotent.
+  minio-init:
+    image: minio/mc:${MINIO_MC_TAG:-latest}
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-local_dev_only}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-local_dev_only_secret}
+      MINIO_BUCKETS: ${MINIO_BUCKETS:-ab-media ab-exports}
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        mc alias set local http://minio:9000 "$${MINIO_ROOT_USER}" "$${MINIO_ROOT_PASSWORD}" >/dev/null &&
+        for b in $${MINIO_BUCKETS}; do mc mb --ignore-existing "local/$${b}"; done
+    depends_on:
+      minio:
+        condition: service_healthy
+    restart: "no"
+
+  # Optional ScyllaDB (profile `scylla`) for the optional `scylla-backend` feature (ADR-0022; PostgreSQL stays the
+  # default and authoritative store). The node listens on SCYLLA_PORT inside the container too and advertises
+  # 127.0.0.1, so the driver's discovered address equals the published one:
+  #   DATABASE_BACKEND=scylla SCYLLA_CONTACT_POINTS=127.0.0.1:${SCYLLA_PORT:-29042} SCYLLA_KEYSPACE=uak
+  # scylla-init creates keyspace `uak` and applies crates/backend/scylla/migrations/*/up.scylla.cql (idempotent).
+  scylla:
+    image: scylladb/scylla:${SCYLLA_TAG:-5.4}
+    profiles: [scylla]
+    command: >-
+      --smp 1 --memory 750M --overprovisioned 1 --developer-mode 1
+      --rpc-address 0.0.0.0 --broadcast-rpc-address 127.0.0.1
+      --native-transport-port ${SCYLLA_PORT:-29042} --native-shard-aware-transport-port ${SCYLLA_SHARD_PORT:-29043}
+    ports:
+      - "127.0.0.1:${SCYLLA_PORT:-29042}:${SCYLLA_PORT:-29042}"
+      - "127.0.0.1:${SCYLLA_SHARD_PORT:-29043}:${SCYLLA_SHARD_PORT:-29043}"
+    volumes:
+      - scylla_data:/var/lib/scylla
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh 127.0.0.1 ${SCYLLA_PORT:-29042} -e 'SELECT release_version FROM system.local'"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+    restart: unless-stopped
+
+  scylla-init:
+    image: scylladb/scylla:${SCYLLA_TAG:-5.4}
+    profiles: [scylla]
+    network_mode: "service:scylla"
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        cqlsh 127.0.0.1 ${SCYLLA_PORT:-29042} -e "CREATE KEYSPACE IF NOT EXISTS $${SCYLLA_KEYSPACE} WITH replication = {'class': 'SimpleStrategy', 'replication_factor': 1}" &&
+        for f in $$(ls /cql/*/up.scylla.cql | sort); do cqlsh 127.0.0.1 ${SCYLLA_PORT:-29042} -k "$${SCYLLA_KEYSPACE}" -f "$$f" || exit 1; done
+    environment:
+      SCYLLA_KEYSPACE: ${SCYLLA_KEYSPACE:-uak}
+    volumes:
+      - ../../crates/backend/scylla/migrations:/cql:ro
+    depends_on:
+      scylla:
+        condition: service_healthy
+    restart: "no"
+
+volumes:
+  pg_data:
+  redis_data:
+  minio_data:
+  scylla_data:

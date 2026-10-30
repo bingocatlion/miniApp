@@ -1,0 +1,174 @@
+# 开发环境服务配置
+# 使用 podman-compose 或 docker-compose 启动
+# podman-compose up -d
+# 启动 FoundationDB + 后端联调:
+# docker compose -f backend/docker-compose.yml --profile fdb up -d --build foundationdb backend-fdb
+
+services:
+  # PostgreSQL 数据库
+  postgres:
+    image: postgres:16-alpine
+    container_name: uakweb-postgres
+    environment:
+      POSTGRES_USER: uakweb
+      POSTGRES_PASSWORD: uakweb123
+      POSTGRES_DB: uakweb
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U uakweb"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Quickwit 日志搜索服务
+  quickwit:
+    image: quickwit/quickwit:latest
+    container_name: uakweb-quickwit
+    command: run
+    environment:
+      QW_ENABLE_OTLP_ENDPOINT: "true"
+    ports:
+      - "7280:7280"   # REST API
+      - "7281:7281"   # gRPC
+    volumes:
+      - quickwit_data:/quickwit/qwdata
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:7280/health/readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ClickHouse 分析数据库
+  clickhouse:
+    image: clickhouse/clickhouse-server:latest
+    container_name: uakweb-clickhouse
+    environment:
+      CLICKHOUSE_DB: analytics
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: clickhouse
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    ports:
+      - "8123:8123"   # HTTP 接口
+      - "9000:9000"   # Native 接口
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "--password", "clickhouse", "--query", "SELECT 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ScyllaDB (可选 - Cassandra 兼容)
+  scylla:
+    image: scylladb/scylla:latest
+    container_name: uakweb-scylla
+    command: --smp 1 --memory 512M
+    ports:
+      - "9042:9042"   # CQL
+    volumes:
+      - scylla_data:/var/lib/scylla
+    profiles:
+      - scylla  # 仅在需要时启动: podman-compose --profile scylla up
+
+  # MongoDB (可选)
+  mongodb:
+    image: mongo:7
+    container_name: uakweb-mongodb
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: admin123
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+    profiles:
+      - mongodb  # 仅在需要时启动: podman-compose --profile mongodb up
+
+  # Redis (缓存 - 可选)
+  redis:
+    image: redis:7-alpine
+    container_name: uakweb-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    profiles:
+      - redis
+
+  # MinIO S3 兼容存储
+  minio:
+    image: minio/minio:latest
+    container_name: uakweb-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin123
+    ports:
+      - "9100:9000"   # S3 API
+      - "9101:9001"   # Web Console
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # FoundationDB (可选 - 分布式事务)
+  foundationdb:
+    image: foundationdb/foundationdb:7.1.27
+    container_name: uakweb-foundationdb
+    platform: linux/amd64
+    ports:
+      - "4500:4500"
+    command:
+      - /bin/sh
+      - -lc
+      - |
+        mkdir -p /var/fdb
+        echo "docker:docker@foundationdb:4500" > /var/fdb/fdb.cluster
+        exec fdbserver --listen_address 0.0.0.0:4500 --public_address foundationdb:4500 --cluster_file /var/fdb/fdb.cluster
+    volumes:
+      - foundationdb_data:/var/lib/foundationdb
+      - foundationdb_cluster:/var/fdb
+    profiles:
+      - fdb
+
+  # Backend + FoundationDB 联调（可选）
+  backend-fdb:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+      args:
+        BUILDER_IMAGE: ${BUILDER_IMAGE:-rust:1.70-bookworm}
+        RUNTIME_IMAGE: ${RUNTIME_IMAGE:-debian:bookworm-slim}
+        BACKEND_FEATURES: foundationdb-backend
+        INSTALL_FDB_CLIENT: ${INSTALL_FDB_CLIENT:-true}
+        SKIP_RUNTIME_APT: ${SKIP_RUNTIME_APT:-false}
+    container_name: uakweb-backend-fdb
+    depends_on:
+      - foundationdb
+    environment:
+      DATABASE_BACKEND: foundationdb
+      FDB_CLUSTER_FILE: /etc/foundationdb/fdb.cluster
+      RUST_LOG: info
+    ports:
+      - "8080:8080"
+    volumes:
+      - foundationdb_cluster:/etc/foundationdb:ro
+    profiles:
+      - fdb
+
+volumes:
+  postgres_data:
+  quickwit_data:
+  clickhouse_data:
+  scylla_data:
+  mongodb_data:
+  redis_data:
+  minio_data:
+  foundationdb_data:
+  foundationdb_cluster:

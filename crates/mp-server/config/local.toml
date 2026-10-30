@@ -1,0 +1,20 @@
+# Proxy S3 测试配置
+# 使用 MinIO 作为 S3 后端，但流量经过后端代理
+
+[filesystem]
+storage_mode = "proxy_s3"
+
+[filesystem.s3]
+endpoint = "http://localhost:9100"
+region = "us-east-1"
+access_key = "minioadmin"
+secret_key = "minioadmin123"
+path_style = true
+
+[[filesystem.s3.buckets]]
+name = "public"
+policy = "public"
+
+[[filesystem.s3.buckets]]
+name = "private"
+policy = "private"

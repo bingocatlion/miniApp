@@ -1,0 +1,42 @@
+# 简体中文 (zh-CN) 国际化配置
+
+# 错误消息
+[error]
+general = "操作失败，请稍后重试"
+"user.disabled" = "用户已被禁用"
+"auth.failed" = "用户名或密码错误"
+"auth.token_expired" = "登录已过期，请重新登录"
+"auth.token_invalid" = "无效的认证令牌"
+"permission.denied" = "权限不足，无法执行此操作"
+"resource.not_found" = "请求的资源不存在"
+"params.invalid" = "请求参数错误"
+"user.exists" = "用户名已存在"
+"password.mismatch" = "两次输入的密码不一致"
+"password.wrong" = "密码错误"
+"tenant.not_found" = "租户不存在"
+"tenant.suspended" = "租户已被暂停"
+"tenant.access_denied" = "无权访问该租户资源"
+"tenant.inactive" = "租户未激活"
+"menu.not_found" = "菜单不存在"
+"message.send_failed" = "消息发送失败"
+"websocket.connect_failed" = "WebSocket连接失败"
+
+# 成功消息
+[success]
+login = "登录成功"
+logout = "登出成功"
+register = "注册成功"
+create = "创建成功"
+update = "更新成功"
+delete = "删除成功"
+send = "发送成功"
+
+# 验证消息
+[validation]
+"username.required" = "用户名不能为空"
+"username.too_short" = "用户名至少需要3个字符"
+"username.too_long" = "用户名不能超过50个字符"
+"password.required" = "密码不能为空"
+"password.too_short" = "密码至少需要6个字符"
+"email.required" = "邮箱不能为空"
+"email.invalid" = "邮箱格式不正确"

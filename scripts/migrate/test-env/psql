@@ -8,7 +8,7 @@ need_container MP_TEST_ENV_PG_CONTAINER
 args=()
 for a in "$@"; do
   if [[ "${a}" == postgres://* || "${a}" == postgresql://* ]]; then
-    db="${a##*/}"; db="${db%%\?*}"; args+=("postgresql://postgres@127.0.0.1:5432/${db:-mp_test}")
+    db="${a##*/}"; db="${db%%\?*}"; args+=("postgresql://postgres@127.0.0.1:5432/${db:-${PGDATABASE:-mp_platform}}")
   else args+=("${a}"); fi
 done
 exec docker exec $(docker_tty_flags) "${MP_TEST_ENV_PG_CONTAINER}" psql ${args[@]+"${args[@]}"}

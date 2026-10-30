@@ -1,0 +1,39 @@
+# 开发环境配置
+# 覆盖 default.toml 中的配置
+
+[server]
+host = "127.0.0.1"
+port = 8080
+
+# 开发环境禁用审计日志
+[audit]
+enabled = false
+backend = "none"
+
+# 开发环境禁用分析
+[analytics]
+enabled = false
+backend = "none"
+
+[monitoring]
+enabled = true
+metrics_path = "/metrics"
+
+[filesystem]
+# 存储模式: local, proxy_s3, direct_s3
+storage_mode = "local"
+
+[filesystem.local]
+base_path = "./uploads"
+
+[[filesystem.local.buckets]]
+name = "public"
+policy = "public"
+
+[[filesystem.local.buckets]]
+name = "private"
+policy = "private"
+
+[[filesystem.local.buckets]]
+name = "integration-test-bucket"
+policy = "private"

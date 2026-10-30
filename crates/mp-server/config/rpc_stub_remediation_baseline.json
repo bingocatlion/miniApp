@@ -1,0 +1,2047 @@
+{
+  "schema_version": 1,
+  "audit_date": "2026-07-14",
+  "purpose": "Fixed historical RPC stub remediation scope; source catalog provides current implementation evidence.",
+  "methods": [
+    {
+      "name": "API_MESSAGES_DELETEHISTORY",
+      "method_id": -1332768214,
+      "domain": "messages",
+      "wire_name": "messages.deleteHistory",
+      "request_type": "MessagesDeleteHistoryRequest",
+      "response_type": "MessagesDeleteHistoryResponse",
+      "proto_location": "im-protocol/proto/api.proto:127",
+      "mapping_location": "im-protocol/proto/api.proto:1859"
+    },
+    {
+      "name": "API_MESSAGES_REPORTSPAM",
+      "method_id": -820669733,
+      "domain": "messages",
+      "wire_name": "messages.reportSpam",
+      "request_type": "MessagesReportSpamRequest",
+      "response_type": "MessagesReportSpamResponse",
+      "proto_location": "im-protocol/proto/api.proto:134",
+      "mapping_location": "im-protocol/proto/api.proto:2004"
+    },
+    {
+      "name": "API_MESSAGES_REPORT",
+      "method_id": -59199589,
+      "domain": "messages",
+      "wire_name": "messages.report",
+      "request_type": "MessagesReportRequest",
+      "response_type": "MessagesReportResponse",
+      "proto_location": "im-protocol/proto/api.proto:136",
+      "mapping_location": "im-protocol/proto/api.proto:2026"
+    },
+    {
+      "name": "API_MESSAGES_EDITCHATPHOTO",
+      "method_id": 903730804,
+      "domain": "messages",
+      "wire_name": "messages.editChatPhoto",
+      "request_type": "MessagesEditChatPhotoRequest",
+      "response_type": "MessagesEditChatPhotoResponse",
+      "proto_location": "im-protocol/proto/api.proto:140",
+      "mapping_location": "im-protocol/proto/api.proto:2074"
+    },
+    {
+      "name": "API_MESSAGES_GETDHCONFIG",
+      "method_id": 651135312,
+      "domain": "messages",
+      "wire_name": "messages.getDhConfig",
+      "request_type": "MessagesGetDhConfigRequest",
+      "response_type": "MessagesGetDhConfigResponse",
+      "proto_location": "im-protocol/proto/api.proto:144",
+      "mapping_location": "im-protocol/proto/api.proto:2125"
+    },
+    {
+      "name": "API_MESSAGES_REQUESTENCRYPTION",
+      "method_id": -162681021,
+      "domain": "messages",
+      "wire_name": "messages.requestEncryption",
+      "request_type": "MessagesRequestEncryptionRequest",
+      "response_type": "MessagesRequestEncryptionResponse",
+      "proto_location": "im-protocol/proto/api.proto:145",
+      "mapping_location": "im-protocol/proto/api.proto:2137"
+    },
+    {
+      "name": "API_MESSAGES_ACCEPTENCRYPTION",
+      "method_id": 1035731989,
+      "domain": "messages",
+      "wire_name": "messages.acceptEncryption",
+      "request_type": "MessagesAcceptEncryptionRequest",
+      "response_type": "MessagesAcceptEncryptionResponse",
+      "proto_location": "im-protocol/proto/api.proto:146",
+      "mapping_location": "im-protocol/proto/api.proto:2150"
+    },
+    {
+      "name": "API_MESSAGES_REPORTENCRYPTEDSPAM",
+      "method_id": 1259113487,
+      "domain": "messages",
+      "wire_name": "messages.reportEncryptedSpam",
+      "request_type": "MessagesReportEncryptedSpamRequest",
+      "response_type": "MessagesReportEncryptedSpamResponse",
+      "proto_location": "im-protocol/proto/api.proto:155",
+      "mapping_location": "im-protocol/proto/api.proto:2263"
+    },
+    {
+      "name": "API_MESSAGES_GETSTICKERS",
+      "method_id": -710552671,
+      "domain": "messages",
+      "wire_name": "messages.getStickers",
+      "request_type": "MessagesGetStickersRequest",
+      "response_type": "MessagesGetStickersResponse",
+      "proto_location": "im-protocol/proto/api.proto:157",
+      "mapping_location": "im-protocol/proto/api.proto:2285"
+    },
+    {
+      "name": "API_MESSAGES_GETWEBPAGEPREVIEW",
+      "method_id": 1460498287,
+      "domain": "messages",
+      "wire_name": "messages.getWebPagePreview",
+      "request_type": "MessagesGetWebPagePreviewRequest",
+      "response_type": "MessagesGetWebPagePreviewResponse",
+      "proto_location": "im-protocol/proto/api.proto:159",
+      "mapping_location": "im-protocol/proto/api.proto:2308"
+    },
+    {
+      "name": "API_MESSAGES_EXPORTCHATINVITE",
+      "method_id": -1537876336,
+      "domain": "messages",
+      "wire_name": "messages.exportChatInvite",
+      "request_type": "MessagesExportChatInviteRequest",
+      "response_type": "MessagesExportChatInviteResponse",
+      "proto_location": "im-protocol/proto/api.proto:160",
+      "mapping_location": "im-protocol/proto/api.proto:2320"
+    },
+    {
+      "name": "API_MESSAGES_CHECKCHATINVITE",
+      "method_id": 1051570619,
+      "domain": "messages",
+      "wire_name": "messages.checkChatInvite",
+      "request_type": "MessagesCheckChatInviteRequest",
+      "response_type": "MessagesCheckChatInviteResponse",
+      "proto_location": "im-protocol/proto/api.proto:161",
+      "mapping_location": "im-protocol/proto/api.proto:2337"
+    },
+    {
+      "name": "API_MESSAGES_IMPORTCHATINVITE",
+      "method_id": 1817183516,
+      "domain": "messages",
+      "wire_name": "messages.importChatInvite",
+      "request_type": "MessagesImportChatInviteRequest",
+      "response_type": "MessagesImportChatInviteResponse",
+      "proto_location": "im-protocol/proto/api.proto:162",
+      "mapping_location": "im-protocol/proto/api.proto:2348"
+    },
+    {
+      "name": "API_MESSAGES_INSTALLSTICKERSET",
+      "method_id": -946871200,
+      "domain": "messages",
+      "wire_name": "messages.installStickerSet",
+      "request_type": "MessagesInstallStickerSetRequest",
+      "response_type": "MessagesInstallStickerSetResponse",
+      "proto_location": "im-protocol/proto/api.proto:164",
+      "mapping_location": "im-protocol/proto/api.proto:2371"
+    },
+    {
+      "name": "API_MESSAGES_UNINSTALLSTICKERSET",
+      "method_id": -110209570,
+      "domain": "messages",
+      "wire_name": "messages.uninstallStickerSet",
+      "request_type": "MessagesUninstallStickerSetRequest",
+      "response_type": "MessagesUninstallStickerSetResponse",
+      "proto_location": "im-protocol/proto/api.proto:165",
+      "mapping_location": "im-protocol/proto/api.proto:2383"
+    },
+    {
+      "name": "API_MESSAGES_STARTBOT",
+      "method_id": -421563528,
+      "domain": "messages",
+      "wire_name": "messages.startBot",
+      "request_type": "MessagesStartBotRequest",
+      "response_type": "MessagesStartBotResponse",
+      "proto_location": "im-protocol/proto/api.proto:166",
+      "mapping_location": "im-protocol/proto/api.proto:2394"
+    },
+    {
+      "name": "API_MESSAGES_MIGRATECHAT",
+      "method_id": -1568189671,
+      "domain": "messages",
+      "wire_name": "messages.migrateChat",
+      "request_type": "MessagesMigrateChatRequest",
+      "response_type": "MessagesMigrateChatResponse",
+      "proto_location": "im-protocol/proto/api.proto:169",
+      "mapping_location": "im-protocol/proto/api.proto:2434"
+    },
+    {
+      "name": "API_MESSAGES_SEARCHGLOBAL",
+      "method_id": 1271290010,
+      "domain": "messages",
+      "wire_name": "messages.searchGlobal",
+      "request_type": "MessagesSearchGlobalRequest",
+      "response_type": "MessagesSearchGlobalResponse",
+      "proto_location": "im-protocol/proto/api.proto:170",
+      "mapping_location": "im-protocol/proto/api.proto:2445"
+    },
+    {
+      "name": "API_MESSAGES_REORDERSTICKERSETS",
+      "method_id": 2016638777,
+      "domain": "messages",
+      "wire_name": "messages.reorderStickerSets",
+      "request_type": "MessagesReorderStickerSetsRequest",
+      "response_type": "MessagesReorderStickerSetsResponse",
+      "proto_location": "im-protocol/proto/api.proto:171",
+      "mapping_location": "im-protocol/proto/api.proto:2467"
+    },
+    {
+      "name": "API_MESSAGES_GETDOCUMENTBYHASH",
+      "method_id": -1309538785,
+      "domain": "messages",
+      "wire_name": "messages.getDocumentByHash",
+      "request_type": "MessagesGetDocumentByHashRequest",
+      "response_type": "MessagesGetDocumentByHashResponse",
+      "proto_location": "im-protocol/proto/api.proto:172",
+      "mapping_location": "im-protocol/proto/api.proto:2480"
+    },
+    {
+      "name": "API_MESSAGES_SAVEGIF",
+      "method_id": 846868683,
+      "domain": "messages",
+      "wire_name": "messages.saveGif",
+      "request_type": "MessagesSaveGifRequest",
+      "response_type": "MessagesSaveGifResponse",
+      "proto_location": "im-protocol/proto/api.proto:174",
+      "mapping_location": "im-protocol/proto/api.proto:2504"
+    },
+    {
+      "name": "API_MESSAGES_GETINLINEBOTRESULTS",
+      "method_id": 1364105629,
+      "domain": "messages",
+      "wire_name": "messages.getInlineBotResults",
+      "request_type": "MessagesGetInlineBotResultsRequest",
+      "response_type": "MessagesGetInlineBotResultsResponse",
+      "proto_location": "im-protocol/proto/api.proto:175",
+      "mapping_location": "im-protocol/proto/api.proto:2516"
+    },
+    {
+      "name": "API_MESSAGES_SETINLINEBOTRESULTS",
+      "method_id": -1156406247,
+      "domain": "messages",
+      "wire_name": "messages.setInlineBotResults",
+      "request_type": "MessagesSetInlineBotResultsRequest",
+      "response_type": "MessagesSetInlineBotResultsResponse",
+      "proto_location": "im-protocol/proto/api.proto:176",
+      "mapping_location": "im-protocol/proto/api.proto:2531"
+    },
+    {
+      "name": "API_MESSAGES_SENDINLINEBOTRESULT",
+      "method_id": -1060145594,
+      "domain": "messages",
+      "wire_name": "messages.sendInlineBotResult",
+      "request_type": "MessagesSendInlineBotResultRequest",
+      "response_type": "MessagesSendInlineBotResultResponse",
+      "proto_location": "im-protocol/proto/api.proto:177",
+      "mapping_location": "im-protocol/proto/api.proto:2549"
+    },
+    {
+      "name": "API_MESSAGES_GETMESSAGEEDITDATA",
+      "method_id": -39416522,
+      "domain": "messages",
+      "wire_name": "messages.getMessageEditData",
+      "request_type": "MessagesGetMessageEditDataRequest",
+      "response_type": "MessagesGetMessageEditDataResponse",
+      "proto_location": "im-protocol/proto/api.proto:178",
+      "mapping_location": "im-protocol/proto/api.proto:2572"
+    },
+    {
+      "name": "API_MESSAGES_EDITINLINEBOTMESSAGE",
+      "method_id": -2091549254,
+      "domain": "messages",
+      "wire_name": "messages.editInlineBotMessage",
+      "request_type": "MessagesEditInlineBotMessageRequest",
+      "response_type": "MessagesEditInlineBotMessageResponse",
+      "proto_location": "im-protocol/proto/api.proto:180",
+      "mapping_location": "im-protocol/proto/api.proto:2605"
+    },
+    {
+      "name": "API_MESSAGES_GETBOTCALLBACKANSWER",
+      "method_id": -1824339449,
+      "domain": "messages",
+      "wire_name": "messages.getBotCallbackAnswer",
+      "request_type": "MessagesGetBotCallbackAnswerRequest",
+      "response_type": "MessagesGetBotCallbackAnswerResponse",
+      "proto_location": "im-protocol/proto/api.proto:181",
+      "mapping_location": "im-protocol/proto/api.proto:2622"
+    },
+    {
+      "name": "API_MESSAGES_SETBOTCALLBACKANSWER",
+      "method_id": -712043766,
+      "domain": "messages",
+      "wire_name": "messages.setBotCallbackAnswer",
+      "request_type": "MessagesSetBotCallbackAnswerRequest",
+      "response_type": "MessagesSetBotCallbackAnswerResponse",
+      "proto_location": "im-protocol/proto/api.proto:182",
+      "mapping_location": "im-protocol/proto/api.proto:2637"
+    },
+    {
+      "name": "API_MESSAGES_SAVEDRAFT",
+      "method_id": 1420701838,
+      "domain": "messages",
+      "wire_name": "messages.saveDraft",
+      "request_type": "MessagesSaveDraftRequest",
+      "response_type": "MessagesSaveDraftResponse",
+      "proto_location": "im-protocol/proto/api.proto:184",
+      "mapping_location": "im-protocol/proto/api.proto:2663"
+    },
+    {
+      "name": "API_MESSAGES_GETALLDRAFTS",
+      "method_id": 1782549861,
+      "domain": "messages",
+      "wire_name": "messages.getAllDrafts",
+      "request_type": "MessagesGetAllDraftsRequest",
+      "response_type": "MessagesGetAllDraftsResponse",
+      "proto_location": "im-protocol/proto/api.proto:185",
+      "mapping_location": "im-protocol/proto/api.proto:2682"
+    },
+    {
+      "name": "API_MESSAGES_SETGAMESCORE",
+      "method_id": -1896289088,
+      "domain": "messages",
+      "wire_name": "messages.setGameScore",
+      "request_type": "MessagesSetGameScoreRequest",
+      "response_type": "MessagesSetGameScoreResponse",
+      "proto_location": "im-protocol/proto/api.proto:194",
+      "mapping_location": "im-protocol/proto/api.proto:2786"
+    },
+    {
+      "name": "API_MESSAGES_SETINLINEGAMESCORE",
+      "method_id": 363700068,
+      "domain": "messages",
+      "wire_name": "messages.setInlineGameScore",
+      "request_type": "MessagesSetInlineGameScoreRequest",
+      "response_type": "MessagesSetInlineGameScoreResponse",
+      "proto_location": "im-protocol/proto/api.proto:195",
+      "mapping_location": "im-protocol/proto/api.proto:2802"
+    },
+    {
+      "name": "API_MESSAGES_GETGAMEHIGHSCORES",
+      "method_id": -400399203,
+      "domain": "messages",
+      "wire_name": "messages.getGameHighScores",
+      "request_type": "MessagesGetGameHighScoresRequest",
+      "response_type": "MessagesGetGameHighScoresResponse",
+      "proto_location": "im-protocol/proto/api.proto:196",
+      "mapping_location": "im-protocol/proto/api.proto:2817"
+    },
+    {
+      "name": "API_MESSAGES_GETINLINEGAMEHIGHSCORES",
+      "method_id": 258170395,
+      "domain": "messages",
+      "wire_name": "messages.getInlineGameHighScores",
+      "request_type": "MessagesGetInlineGameHighScoresRequest",
+      "response_type": "MessagesGetInlineGameHighScoresResponse",
+      "proto_location": "im-protocol/proto/api.proto:197",
+      "mapping_location": "im-protocol/proto/api.proto:2830"
+    },
+    {
+      "name": "API_MESSAGES_GETCOMMONCHATS",
+      "method_id": -468934396,
+      "domain": "messages",
+      "wire_name": "messages.getCommonChats",
+      "request_type": "MessagesGetCommonChatsRequest",
+      "response_type": "MessagesGetCommonChatsResponse",
+      "proto_location": "im-protocol/proto/api.proto:198",
+      "mapping_location": "im-protocol/proto/api.proto:2842"
+    },
+    {
+      "name": "API_MESSAGES_GETWEBPAGE",
+      "method_id": -1919511901,
+      "domain": "messages",
+      "wire_name": "messages.getWebPage",
+      "request_type": "MessagesGetWebPageRequest",
+      "response_type": "MessagesGetWebPageResponse",
+      "proto_location": "im-protocol/proto/api.proto:199",
+      "mapping_location": "im-protocol/proto/api.proto:2855"
+    },
+    {
+      "name": "API_MESSAGES_SETBOTSHIPPINGRESULTS",
+      "method_id": -436833542,
+      "domain": "messages",
+      "wire_name": "messages.setBotShippingResults",
+      "request_type": "MessagesSetBotShippingResultsRequest",
+      "response_type": "MessagesSetBotShippingResultsResponse",
+      "proto_location": "im-protocol/proto/api.proto:203",
+      "mapping_location": "im-protocol/proto/api.proto:2903"
+    },
+    {
+      "name": "API_MESSAGES_SETBOTPRECHECKOUTRESULTS",
+      "method_id": 163765653,
+      "domain": "messages",
+      "wire_name": "messages.setBotPrecheckoutResults",
+      "request_type": "MessagesSetBotPrecheckoutResultsRequest",
+      "response_type": "MessagesSetBotPrecheckoutResultsResponse",
+      "proto_location": "im-protocol/proto/api.proto:204",
+      "mapping_location": "im-protocol/proto/api.proto:2916"
+    },
+    {
+      "name": "API_MESSAGES_UPLOADMEDIA",
+      "method_id": 345405816,
+      "domain": "messages",
+      "wire_name": "messages.uploadMedia",
+      "request_type": "MessagesUploadMediaRequest",
+      "response_type": "MessagesUploadMediaResponse",
+      "proto_location": "im-protocol/proto/api.proto:205",
+      "mapping_location": "im-protocol/proto/api.proto:2929"
+    },
+    {
+      "name": "API_MESSAGES_FAVESTICKER",
+      "method_id": -1174420133,
+      "domain": "messages",
+      "wire_name": "messages.faveSticker",
+      "request_type": "MessagesFaveStickerRequest",
+      "response_type": "MessagesFaveStickerResponse",
+      "proto_location": "im-protocol/proto/api.proto:208",
+      "mapping_location": "im-protocol/proto/api.proto:2966"
+    },
+    {
+      "name": "API_MESSAGES_GETSPLITRANGES",
+      "method_id": 486505992,
+      "domain": "messages",
+      "wire_name": "messages.getSplitRanges",
+      "request_type": "MessagesGetSplitRangesRequest",
+      "response_type": "MessagesGetSplitRangesResponse",
+      "proto_location": "im-protocol/proto/api.proto:215",
+      "mapping_location": "im-protocol/proto/api.proto:3070"
+    },
+    {
+      "name": "API_MESSAGES_SENDVOTE",
+      "method_id": 283795844,
+      "domain": "messages",
+      "wire_name": "messages.sendVote",
+      "request_type": "MessagesSendVoteRequest",
+      "response_type": "MessagesSendVoteResponse",
+      "proto_location": "im-protocol/proto/api.proto:220",
+      "mapping_location": "im-protocol/proto/api.proto:3129"
+    },
+    {
+      "name": "API_MESSAGES_GETPOLLRESULTS",
+      "method_id": 1941660731,
+      "domain": "messages",
+      "wire_name": "messages.getPollResults",
+      "request_type": "MessagesGetPollResultsRequest",
+      "response_type": "MessagesGetPollResultsResponse",
+      "proto_location": "im-protocol/proto/api.proto:221",
+      "mapping_location": "im-protocol/proto/api.proto:3142"
+    },
+    {
+      "name": "API_MESSAGES_GETONLINES",
+      "method_id": 1848369232,
+      "domain": "messages",
+      "wire_name": "messages.getOnlines",
+      "request_type": "MessagesGetOnlinesRequest",
+      "response_type": "MessagesGetOnlinesResponse",
+      "proto_location": "im-protocol/proto/api.proto:222",
+      "mapping_location": "im-protocol/proto/api.proto:3154"
+    },
+    {
+      "name": "API_MESSAGES_EDITCHATDEFAULTBANNEDRIGHTS",
+      "method_id": -1517917375,
+      "domain": "messages",
+      "wire_name": "messages.editChatDefaultBannedRights",
+      "request_type": "MessagesEditChatDefaultBannedRightsRequest",
+      "response_type": "MessagesEditChatDefaultBannedRightsResponse",
+      "proto_location": "im-protocol/proto/api.proto:224",
+      "mapping_location": "im-protocol/proto/api.proto:3177"
+    },
+    {
+      "name": "API_MESSAGES_GETEMOJIKEYWORDS",
+      "method_id": 899735650,
+      "domain": "messages",
+      "wire_name": "messages.getEmojiKeywords",
+      "request_type": "MessagesGetEmojiKeywordsRequest",
+      "response_type": "MessagesGetEmojiKeywordsResponse",
+      "proto_location": "im-protocol/proto/api.proto:225",
+      "mapping_location": "im-protocol/proto/api.proto:3189"
+    },
+    {
+      "name": "API_MESSAGES_GETEMOJIKEYWORDSDIFFERENCE",
+      "method_id": 352892591,
+      "domain": "messages",
+      "wire_name": "messages.getEmojiKeywordsDifference",
+      "request_type": "MessagesGetEmojiKeywordsDifferenceRequest",
+      "response_type": "MessagesGetEmojiKeywordsDifferenceResponse",
+      "proto_location": "im-protocol/proto/api.proto:226",
+      "mapping_location": "im-protocol/proto/api.proto:3200"
+    },
+    {
+      "name": "API_MESSAGES_GETEMOJIKEYWORDSLANGUAGES",
+      "method_id": 1318675378,
+      "domain": "messages",
+      "wire_name": "messages.getEmojiKeywordsLanguages",
+      "request_type": "MessagesGetEmojiKeywordsLanguagesRequest",
+      "response_type": "MessagesGetEmojiKeywordsLanguagesResponse",
+      "proto_location": "im-protocol/proto/api.proto:227",
+      "mapping_location": "im-protocol/proto/api.proto:3212"
+    },
+    {
+      "name": "API_MESSAGES_GETEMOJIURL",
+      "method_id": -709817306,
+      "domain": "messages",
+      "wire_name": "messages.getEmojiURL",
+      "request_type": "MessagesGetEmojiURLRequest",
+      "response_type": "MessagesGetEmojiURLResponse",
+      "proto_location": "im-protocol/proto/api.proto:228",
+      "mapping_location": "im-protocol/proto/api.proto:3223"
+    },
+    {
+      "name": "API_MESSAGES_GETSEARCHCOUNTERS",
+      "method_id": 465367808,
+      "domain": "messages",
+      "wire_name": "messages.getSearchCounters",
+      "request_type": "MessagesGetSearchCountersRequest",
+      "response_type": "MessagesGetSearchCountersResponse",
+      "proto_location": "im-protocol/proto/api.proto:229",
+      "mapping_location": "im-protocol/proto/api.proto:3234"
+    },
+    {
+      "name": "API_MESSAGES_REQUESTURLAUTH",
+      "method_id": 428848198,
+      "domain": "messages",
+      "wire_name": "messages.requestUrlAuth",
+      "request_type": "MessagesRequestUrlAuthRequest",
+      "response_type": "MessagesRequestUrlAuthResponse",
+      "proto_location": "im-protocol/proto/api.proto:230",
+      "mapping_location": "im-protocol/proto/api.proto:3248"
+    },
+    {
+      "name": "API_MESSAGES_ACCEPTURLAUTH",
+      "method_id": -1322487515,
+      "domain": "messages",
+      "wire_name": "messages.acceptUrlAuth",
+      "request_type": "MessagesAcceptUrlAuthRequest",
+      "response_type": "MessagesAcceptUrlAuthResponse",
+      "proto_location": "im-protocol/proto/api.proto:231",
+      "mapping_location": "im-protocol/proto/api.proto:3262"
+    },
+    {
+      "name": "API_MESSAGES_HIDEPEERSETTINGSBAR",
+      "method_id": 1336717624,
+      "domain": "messages",
+      "wire_name": "messages.hidePeerSettingsBar",
+      "request_type": "MessagesHidePeerSettingsBarRequest",
+      "response_type": "MessagesHidePeerSettingsBarResponse",
+      "proto_location": "im-protocol/proto/api.proto:232",
+      "mapping_location": "im-protocol/proto/api.proto:3277"
+    },
+    {
+      "name": "API_MESSAGES_GETSCHEDULEDHISTORY",
+      "method_id": -183077365,
+      "domain": "messages",
+      "wire_name": "messages.getScheduledHistory",
+      "request_type": "MessagesGetScheduledHistoryRequest",
+      "response_type": "MessagesGetScheduledHistoryResponse",
+      "proto_location": "im-protocol/proto/api.proto:233",
+      "mapping_location": "im-protocol/proto/api.proto:3288"
+    },
+    {
+      "name": "API_MESSAGES_GETSCHEDULEDMESSAGES",
+      "method_id": -1111817116,
+      "domain": "messages",
+      "wire_name": "messages.getScheduledMessages",
+      "request_type": "MessagesGetScheduledMessagesRequest",
+      "response_type": "MessagesGetScheduledMessagesResponse",
+      "proto_location": "im-protocol/proto/api.proto:234",
+      "mapping_location": "im-protocol/proto/api.proto:3300"
+    },
+    {
+      "name": "API_MESSAGES_SENDSCHEDULEDMESSAGES",
+      "method_id": -1120369398,
+      "domain": "messages",
+      "wire_name": "messages.sendScheduledMessages",
+      "request_type": "MessagesSendScheduledMessagesRequest",
+      "response_type": "MessagesSendScheduledMessagesResponse",
+      "proto_location": "im-protocol/proto/api.proto:235",
+      "mapping_location": "im-protocol/proto/api.proto:3312"
+    },
+    {
+      "name": "API_MESSAGES_DELETESCHEDULEDMESSAGES",
+      "method_id": 1504586518,
+      "domain": "messages",
+      "wire_name": "messages.deleteScheduledMessages",
+      "request_type": "MessagesDeleteScheduledMessagesRequest",
+      "response_type": "MessagesDeleteScheduledMessagesResponse",
+      "proto_location": "im-protocol/proto/api.proto:236",
+      "mapping_location": "im-protocol/proto/api.proto:3324"
+    },
+    {
+      "name": "API_MESSAGES_GETPOLLVOTES",
+      "method_id": -1200736242,
+      "domain": "messages",
+      "wire_name": "messages.getPollVotes",
+      "request_type": "MessagesGetPollVotesRequest",
+      "response_type": "MessagesGetPollVotesResponse",
+      "proto_location": "im-protocol/proto/api.proto:237",
+      "mapping_location": "im-protocol/proto/api.proto:3336"
+    },
+    {
+      "name": "API_MESSAGES_TOGGLESTICKERSETS",
+      "method_id": -1257951254,
+      "domain": "messages",
+      "wire_name": "messages.toggleStickerSets",
+      "request_type": "MessagesToggleStickerSetsRequest",
+      "response_type": "MessagesToggleStickerSetsResponse",
+      "proto_location": "im-protocol/proto/api.proto:238",
+      "mapping_location": "im-protocol/proto/api.proto:3351"
+    },
+    {
+      "name": "API_MESSAGES_UNPINALLMESSAGES",
+      "method_id": 103667527,
+      "domain": "messages",
+      "wire_name": "messages.unpinAllMessages",
+      "request_type": "MessagesUnpinAllMessagesRequest",
+      "response_type": "MessagesUnpinAllMessagesResponse",
+      "proto_location": "im-protocol/proto/api.proto:247",
+      "mapping_location": "im-protocol/proto/api.proto:3465"
+    },
+    {
+      "name": "API_MESSAGES_DELETEPHONECALLHISTORY",
+      "method_id": -104078327,
+      "domain": "messages",
+      "wire_name": "messages.deletePhoneCallHistory",
+      "request_type": "MessagesDeletePhoneCallHistoryRequest",
+      "response_type": "MessagesDeletePhoneCallHistoryResponse",
+      "proto_location": "im-protocol/proto/api.proto:249",
+      "mapping_location": "im-protocol/proto/api.proto:3489"
+    },
+    {
+      "name": "API_MESSAGES_CHECKHISTORYIMPORT",
+      "method_id": 1140726259,
+      "domain": "messages",
+      "wire_name": "messages.checkHistoryImport",
+      "request_type": "MessagesCheckHistoryImportRequest",
+      "response_type": "MessagesCheckHistoryImportResponse",
+      "proto_location": "im-protocol/proto/api.proto:250",
+      "mapping_location": "im-protocol/proto/api.proto:3500"
+    },
+    {
+      "name": "API_MESSAGES_INITHISTORYIMPORT",
+      "method_id": 873008187,
+      "domain": "messages",
+      "wire_name": "messages.initHistoryImport",
+      "request_type": "MessagesInitHistoryImportRequest",
+      "response_type": "MessagesInitHistoryImportResponse",
+      "proto_location": "im-protocol/proto/api.proto:251",
+      "mapping_location": "im-protocol/proto/api.proto:3511"
+    },
+    {
+      "name": "API_MESSAGES_UPLOADIMPORTEDMEDIA",
+      "method_id": 713433234,
+      "domain": "messages",
+      "wire_name": "messages.uploadImportedMedia",
+      "request_type": "MessagesUploadImportedMediaRequest",
+      "response_type": "MessagesUploadImportedMediaResponse",
+      "proto_location": "im-protocol/proto/api.proto:252",
+      "mapping_location": "im-protocol/proto/api.proto:3524"
+    },
+    {
+      "name": "API_MESSAGES_STARTHISTORYIMPORT",
+      "method_id": -1271008444,
+      "domain": "messages",
+      "wire_name": "messages.startHistoryImport",
+      "request_type": "MessagesStartHistoryImportRequest",
+      "response_type": "MessagesStartHistoryImportResponse",
+      "proto_location": "im-protocol/proto/api.proto:253",
+      "mapping_location": "im-protocol/proto/api.proto:3538"
+    },
+    {
+      "name": "API_MESSAGES_GETEXPORTEDCHATINVITES",
+      "method_id": -1565154314,
+      "domain": "messages",
+      "wire_name": "messages.getExportedChatInvites",
+      "request_type": "MessagesGetExportedChatInvitesRequest",
+      "response_type": "MessagesGetExportedChatInvitesResponse",
+      "proto_location": "im-protocol/proto/api.proto:254",
+      "mapping_location": "im-protocol/proto/api.proto:3550"
+    },
+    {
+      "name": "API_MESSAGES_GETEXPORTEDCHATINVITE",
+      "method_id": 1937010524,
+      "domain": "messages",
+      "wire_name": "messages.getExportedChatInvite",
+      "request_type": "MessagesGetExportedChatInviteRequest",
+      "response_type": "MessagesGetExportedChatInviteResponse",
+      "proto_location": "im-protocol/proto/api.proto:255",
+      "mapping_location": "im-protocol/proto/api.proto:3566"
+    },
+    {
+      "name": "API_MESSAGES_EDITEXPORTEDCHATINVITE",
+      "method_id": -1110823051,
+      "domain": "messages",
+      "wire_name": "messages.editExportedChatInvite",
+      "request_type": "MessagesEditExportedChatInviteRequest",
+      "response_type": "MessagesEditExportedChatInviteResponse",
+      "proto_location": "im-protocol/proto/api.proto:256",
+      "mapping_location": "im-protocol/proto/api.proto:3578"
+    },
+    {
+      "name": "API_MESSAGES_DELETEREVOKEDEXPORTEDCHATINVITES",
+      "method_id": 1452833749,
+      "domain": "messages",
+      "wire_name": "messages.deleteRevokedExportedChatInvites",
+      "request_type": "MessagesDeleteRevokedExportedChatInvitesRequest",
+      "response_type": "MessagesDeleteRevokedExportedChatInvitesResponse",
+      "proto_location": "im-protocol/proto/api.proto:257",
+      "mapping_location": "im-protocol/proto/api.proto:3595"
+    },
+    {
+      "name": "API_MESSAGES_DELETEEXPORTEDCHATINVITE",
+      "method_id": -731601877,
+      "domain": "messages",
+      "wire_name": "messages.deleteExportedChatInvite",
+      "request_type": "MessagesDeleteExportedChatInviteRequest",
+      "response_type": "MessagesDeleteExportedChatInviteResponse",
+      "proto_location": "im-protocol/proto/api.proto:258",
+      "mapping_location": "im-protocol/proto/api.proto:3607"
+    },
+    {
+      "name": "API_MESSAGES_GETADMINSWITHINVITES",
+      "method_id": 958457583,
+      "domain": "messages",
+      "wire_name": "messages.getAdminsWithInvites",
+      "request_type": "MessagesGetAdminsWithInvitesRequest",
+      "response_type": "MessagesGetAdminsWithInvitesResponse",
+      "proto_location": "im-protocol/proto/api.proto:259",
+      "mapping_location": "im-protocol/proto/api.proto:3619"
+    },
+    {
+      "name": "API_MESSAGES_GETCHATINVITEIMPORTERS",
+      "method_id": -553329330,
+      "domain": "messages",
+      "wire_name": "messages.getChatInviteImporters",
+      "request_type": "MessagesGetChatInviteImportersRequest",
+      "response_type": "MessagesGetChatInviteImportersResponse",
+      "proto_location": "im-protocol/proto/api.proto:260",
+      "mapping_location": "im-protocol/proto/api.proto:3630"
+    },
+    {
+      "name": "API_MESSAGES_SETHISTORYTTL",
+      "method_id": -1207017500,
+      "domain": "messages",
+      "wire_name": "messages.setHistoryTTL",
+      "request_type": "MessagesSetHistoryTTLRequest",
+      "response_type": "MessagesSetHistoryTTLResponse",
+      "proto_location": "im-protocol/proto/api.proto:261",
+      "mapping_location": "im-protocol/proto/api.proto:3648"
+    },
+    {
+      "name": "API_MESSAGES_CHECKHISTORYIMPORTPEER",
+      "method_id": 1573261059,
+      "domain": "messages",
+      "wire_name": "messages.checkHistoryImportPeer",
+      "request_type": "MessagesCheckHistoryImportPeerRequest",
+      "response_type": "MessagesCheckHistoryImportPeerResponse",
+      "proto_location": "im-protocol/proto/api.proto:262",
+      "mapping_location": "im-protocol/proto/api.proto:3660"
+    },
+    {
+      "name": "API_MESSAGES_SETCHATTHEME",
+      "method_id": 135398089,
+      "domain": "messages",
+      "wire_name": "messages.setChatTheme",
+      "request_type": "MessagesSetChatThemeRequest",
+      "response_type": "MessagesSetChatThemeResponse",
+      "proto_location": "im-protocol/proto/api.proto:263",
+      "mapping_location": "im-protocol/proto/api.proto:3671"
+    },
+    {
+      "name": "API_MESSAGES_GETMESSAGEREADPARTICIPANTS",
+      "method_id": 834782287,
+      "domain": "messages",
+      "wire_name": "messages.getMessageReadParticipants",
+      "request_type": "MessagesGetMessageReadParticipantsRequest",
+      "response_type": "MessagesGetMessageReadParticipantsResponse",
+      "proto_location": "im-protocol/proto/api.proto:264",
+      "mapping_location": "im-protocol/proto/api.proto:3683"
+    },
+    {
+      "name": "API_MESSAGES_GETSEARCHRESULTSCALENDAR",
+      "method_id": 1789130429,
+      "domain": "messages",
+      "wire_name": "messages.getSearchResultsCalendar",
+      "request_type": "MessagesGetSearchResultsCalendarRequest",
+      "response_type": "MessagesGetSearchResultsCalendarResponse",
+      "proto_location": "im-protocol/proto/api.proto:265",
+      "mapping_location": "im-protocol/proto/api.proto:3695"
+    },
+    {
+      "name": "API_MESSAGES_GETSEARCHRESULTSPOSITIONS",
+      "method_id": -1669386480,
+      "domain": "messages",
+      "wire_name": "messages.getSearchResultsPositions",
+      "request_type": "MessagesGetSearchResultsPositionsRequest",
+      "response_type": "MessagesGetSearchResultsPositionsResponse",
+      "proto_location": "im-protocol/proto/api.proto:266",
+      "mapping_location": "im-protocol/proto/api.proto:3710"
+    },
+    {
+      "name": "API_MESSAGES_TOGGLENOFORWARDS",
+      "method_id": -1323389022,
+      "domain": "messages",
+      "wire_name": "messages.toggleNoForwards",
+      "request_type": "MessagesToggleNoForwardsRequest",
+      "response_type": "MessagesToggleNoForwardsResponse",
+      "proto_location": "im-protocol/proto/api.proto:269",
+      "mapping_location": "im-protocol/proto/api.proto:3751"
+    },
+    {
+      "name": "API_MESSAGES_SAVEDEFAULTSENDAS",
+      "method_id": -855777386,
+      "domain": "messages",
+      "wire_name": "messages.saveDefaultSendAs",
+      "request_type": "MessagesSaveDefaultSendAsRequest",
+      "response_type": "MessagesSaveDefaultSendAsResponse",
+      "proto_location": "im-protocol/proto/api.proto:270",
+      "mapping_location": "im-protocol/proto/api.proto:3763"
+    },
+    {
+      "name": "API_MESSAGES_GETMESSAGESREACTIONS",
+      "method_id": -1950707482,
+      "domain": "messages",
+      "wire_name": "messages.getMessagesReactions",
+      "request_type": "MessagesGetMessagesReactionsRequest",
+      "response_type": "MessagesGetMessagesReactionsResponse",
+      "proto_location": "im-protocol/proto/api.proto:272",
+      "mapping_location": "im-protocol/proto/api.proto:3790"
+    },
+    {
+      "name": "API_MESSAGES_GETMESSAGEREACTIONSLIST",
+      "method_id": 1176190792,
+      "domain": "messages",
+      "wire_name": "messages.getMessageReactionsList",
+      "request_type": "MessagesGetMessageReactionsListRequest",
+      "response_type": "MessagesGetMessageReactionsListResponse",
+      "proto_location": "im-protocol/proto/api.proto:273",
+      "mapping_location": "im-protocol/proto/api.proto:3802"
+    },
+    {
+      "name": "API_MESSAGES_SETCHATAVAILABLEREACTIONS",
+      "method_id": -2041895551,
+      "domain": "messages",
+      "wire_name": "messages.setChatAvailableReactions",
+      "request_type": "MessagesSetChatAvailableReactionsRequest",
+      "response_type": "MessagesSetChatAvailableReactionsResponse",
+      "proto_location": "im-protocol/proto/api.proto:274",
+      "mapping_location": "im-protocol/proto/api.proto:3817"
+    },
+    {
+      "name": "API_MESSAGES_GETAVAILABLEREACTIONS",
+      "method_id": 417243308,
+      "domain": "messages",
+      "wire_name": "messages.getAvailableReactions",
+      "request_type": "MessagesGetAvailableReactionsRequest",
+      "response_type": "MessagesGetAvailableReactionsResponse",
+      "proto_location": "im-protocol/proto/api.proto:275",
+      "mapping_location": "im-protocol/proto/api.proto:3831"
+    },
+    {
+      "name": "API_MESSAGES_SETDEFAULTREACTION",
+      "method_id": 1330094102,
+      "domain": "messages",
+      "wire_name": "messages.setDefaultReaction",
+      "request_type": "MessagesSetDefaultReactionRequest",
+      "response_type": "MessagesSetDefaultReactionResponse",
+      "proto_location": "im-protocol/proto/api.proto:276",
+      "mapping_location": "im-protocol/proto/api.proto:3842"
+    },
+    {
+      "name": "API_MESSAGES_TRANSLATETEXT",
+      "method_id": 1662529584,
+      "domain": "messages",
+      "wire_name": "messages.translateText",
+      "request_type": "MessagesTranslateTextRequest",
+      "response_type": "MessagesTranslateTextResponse",
+      "proto_location": "im-protocol/proto/api.proto:277",
+      "mapping_location": "im-protocol/proto/api.proto:3853"
+    },
+    {
+      "name": "API_MESSAGES_GETUNREADREACTIONS",
+      "method_id": -1115713364,
+      "domain": "messages",
+      "wire_name": "messages.getUnreadReactions",
+      "request_type": "MessagesGetUnreadReactionsRequest",
+      "response_type": "MessagesGetUnreadReactionsResponse",
+      "proto_location": "im-protocol/proto/api.proto:278",
+      "mapping_location": "im-protocol/proto/api.proto:3867"
+    },
+    {
+      "name": "API_MESSAGES_READREACTIONS",
+      "method_id": -1631301741,
+      "domain": "messages",
+      "wire_name": "messages.readReactions",
+      "request_type": "MessagesReadReactionsRequest",
+      "response_type": "MessagesReadReactionsResponse",
+      "proto_location": "im-protocol/proto/api.proto:279",
+      "mapping_location": "im-protocol/proto/api.proto:3885"
+    },
+    {
+      "name": "API_MESSAGES_SEARCHSENTMEDIA",
+      "method_id": 276705696,
+      "domain": "messages",
+      "wire_name": "messages.searchSentMedia",
+      "request_type": "MessagesSearchSentMediaRequest",
+      "response_type": "MessagesSearchSentMediaResponse",
+      "proto_location": "im-protocol/proto/api.proto:280",
+      "mapping_location": "im-protocol/proto/api.proto:3898"
+    },
+    {
+      "name": "API_MESSAGES_GETATTACHMENUBOTS",
+      "method_id": 385663691,
+      "domain": "messages",
+      "wire_name": "messages.getAttachMenuBots",
+      "request_type": "MessagesGetAttachMenuBotsRequest",
+      "response_type": "MessagesGetAttachMenuBotsResponse",
+      "proto_location": "im-protocol/proto/api.proto:281",
+      "mapping_location": "im-protocol/proto/api.proto:3911"
+    },
+    {
+      "name": "API_MESSAGES_GETATTACHMENUBOT",
+      "method_id": 1998676370,
+      "domain": "messages",
+      "wire_name": "messages.getAttachMenuBot",
+      "request_type": "MessagesGetAttachMenuBotRequest",
+      "response_type": "MessagesGetAttachMenuBotResponse",
+      "proto_location": "im-protocol/proto/api.proto:282",
+      "mapping_location": "im-protocol/proto/api.proto:3922"
+    },
+    {
+      "name": "API_MESSAGES_TOGGLEBOTINATTACHMENU",
+      "method_id": 1777704297,
+      "domain": "messages",
+      "wire_name": "messages.toggleBotInAttachMenu",
+      "request_type": "MessagesToggleBotInAttachMenuRequest",
+      "response_type": "MessagesToggleBotInAttachMenuResponse",
+      "proto_location": "im-protocol/proto/api.proto:283",
+      "mapping_location": "im-protocol/proto/api.proto:3933"
+    },
+    {
+      "name": "API_MESSAGES_REQUESTWEBVIEW",
+      "method_id": 647873217,
+      "domain": "messages",
+      "wire_name": "messages.requestWebView",
+      "request_type": "MessagesRequestWebViewRequest",
+      "response_type": "MessagesRequestWebViewResponse",
+      "proto_location": "im-protocol/proto/api.proto:284",
+      "mapping_location": "im-protocol/proto/api.proto:3946"
+    },
+    {
+      "name": "API_MESSAGES_PROLONGWEBVIEW",
+      "method_id": -1328014717,
+      "domain": "messages",
+      "wire_name": "messages.prolongWebView",
+      "request_type": "MessagesProlongWebViewRequest",
+      "response_type": "MessagesProlongWebViewResponse",
+      "proto_location": "im-protocol/proto/api.proto:285",
+      "mapping_location": "im-protocol/proto/api.proto:3968"
+    },
+    {
+      "name": "API_MESSAGES_REQUESTSIMPLEWEBVIEW",
+      "method_id": 1094336115,
+      "domain": "messages",
+      "wire_name": "messages.requestSimpleWebView",
+      "request_type": "MessagesRequestSimpleWebViewRequest",
+      "response_type": "MessagesRequestSimpleWebViewResponse",
+      "proto_location": "im-protocol/proto/api.proto:286",
+      "mapping_location": "im-protocol/proto/api.proto:3984"
+    },
+    {
+      "name": "API_MESSAGES_SENDWEBVIEWRESULTMESSAGE",
+      "method_id": 172168437,
+      "domain": "messages",
+      "wire_name": "messages.sendWebViewResultMessage",
+      "request_type": "MessagesSendWebViewResultMessageRequest",
+      "response_type": "MessagesSendWebViewResultMessageResponse",
+      "proto_location": "im-protocol/proto/api.proto:287",
+      "mapping_location": "im-protocol/proto/api.proto:4003"
+    },
+    {
+      "name": "API_MESSAGES_SENDWEBVIEWDATA",
+      "method_id": -603831608,
+      "domain": "messages",
+      "wire_name": "messages.sendWebViewData",
+      "request_type": "MessagesSendWebViewDataRequest",
+      "response_type": "MessagesSendWebViewDataResponse",
+      "proto_location": "im-protocol/proto/api.proto:288",
+      "mapping_location": "im-protocol/proto/api.proto:4015"
+    },
+    {
+      "name": "API_MESSAGES_TRANSCRIBEAUDIO",
+      "method_id": 647928393,
+      "domain": "messages",
+      "wire_name": "messages.transcribeAudio",
+      "request_type": "MessagesTranscribeAudioRequest",
+      "response_type": "MessagesTranscribeAudioResponse",
+      "proto_location": "im-protocol/proto/api.proto:289",
+      "mapping_location": "im-protocol/proto/api.proto:4029"
+    },
+    {
+      "name": "API_MESSAGES_RATETRANSCRIBEDAUDIO",
+      "method_id": 2132608815,
+      "domain": "messages",
+      "wire_name": "messages.rateTranscribedAudio",
+      "request_type": "MessagesRateTranscribedAudioRequest",
+      "response_type": "MessagesRateTranscribedAudioResponse",
+      "proto_location": "im-protocol/proto/api.proto:290",
+      "mapping_location": "im-protocol/proto/api.proto:4041"
+    },
+    {
+      "name": "API_MESSAGES_REPORTREACTION",
+      "method_id": 1063567478,
+      "domain": "messages",
+      "wire_name": "messages.reportReaction",
+      "request_type": "MessagesReportReactionRequest",
+      "response_type": "MessagesReportReactionResponse",
+      "proto_location": "im-protocol/proto/api.proto:294",
+      "mapping_location": "im-protocol/proto/api.proto:4088"
+    },
+    {
+      "name": "API_MESSAGES_GETEXTENDEDMEDIA",
+      "method_id": -2064119788,
+      "domain": "messages",
+      "wire_name": "messages.getExtendedMedia",
+      "request_type": "MessagesGetExtendedMediaRequest",
+      "response_type": "MessagesGetExtendedMediaResponse",
+      "proto_location": "im-protocol/proto/api.proto:298",
+      "mapping_location": "im-protocol/proto/api.proto:4135"
+    },
+    {
+      "name": "API_MESSAGES_SETDEFAULTHISTORYTTL",
+      "method_id": -1632299963,
+      "domain": "messages",
+      "wire_name": "messages.setDefaultHistoryTTL",
+      "request_type": "MessagesSetDefaultHistoryTTLRequest",
+      "response_type": "MessagesSetDefaultHistoryTTLResponse",
+      "proto_location": "im-protocol/proto/api.proto:299",
+      "mapping_location": "im-protocol/proto/api.proto:4147"
+    },
+    {
+      "name": "API_MESSAGES_GETDEFAULTHISTORYTTL",
+      "method_id": 1703637384,
+      "domain": "messages",
+      "wire_name": "messages.getDefaultHistoryTTL",
+      "request_type": "MessagesGetDefaultHistoryTTLRequest",
+      "response_type": "MessagesGetDefaultHistoryTTLResponse",
+      "proto_location": "im-protocol/proto/api.proto:300",
+      "mapping_location": "im-protocol/proto/api.proto:4158"
+    },
+    {
+      "name": "API_MESSAGES_SENDBOTREQUESTEDPEER",
+      "method_id": -1850552224,
+      "domain": "messages",
+      "wire_name": "messages.sendBotRequestedPeer",
+      "request_type": "MessagesSendBotRequestedPeerRequest",
+      "response_type": "MessagesSendBotRequestedPeerResponse",
+      "proto_location": "im-protocol/proto/api.proto:301",
+      "mapping_location": "im-protocol/proto/api.proto:4168"
+    },
+    {
+      "name": "API_MESSAGES_TOGGLEPEERTRANSLATIONS",
+      "method_id": -461589127,
+      "domain": "messages",
+      "wire_name": "messages.togglePeerTranslations",
+      "request_type": "MessagesTogglePeerTranslationsRequest",
+      "response_type": "MessagesTogglePeerTranslationsResponse",
+      "proto_location": "im-protocol/proto/api.proto:306",
+      "mapping_location": "im-protocol/proto/api.proto:4227"
+    },
+    {
+      "name": "API_MESSAGES_GETBOTAPP",
+      "method_id": 889046467,
+      "domain": "messages",
+      "wire_name": "messages.getBotApp",
+      "request_type": "MessagesGetBotAppRequest",
+      "response_type": "MessagesGetBotAppResponse",
+      "proto_location": "im-protocol/proto/api.proto:307",
+      "mapping_location": "im-protocol/proto/api.proto:4239"
+    },
+    {
+      "name": "API_MESSAGES_REQUESTAPPWEBVIEW",
+      "method_id": 1398901710,
+      "domain": "messages",
+      "wire_name": "messages.requestAppWebView",
+      "request_type": "MessagesRequestAppWebViewRequest",
+      "response_type": "MessagesRequestAppWebViewResponse",
+      "proto_location": "im-protocol/proto/api.proto:308",
+      "mapping_location": "im-protocol/proto/api.proto:4251"
+    },
+    {
+      "name": "API_MESSAGES_SETCHATWALLPAPER",
+      "method_id": -1879389471,
+      "domain": "messages",
+      "wire_name": "messages.setChatWallPaper",
+      "request_type": "MessagesSetChatWallPaperRequest",
+      "response_type": "MessagesSetChatWallPaperResponse",
+      "proto_location": "im-protocol/proto/api.proto:309",
+      "mapping_location": "im-protocol/proto/api.proto:4269"
+    },
+    {
+      "name": "API_MESSAGES_SEARCHEMOJISTICKERSETS",
+      "method_id": -1833678516,
+      "domain": "messages",
+      "wire_name": "messages.searchEmojiStickerSets",
+      "request_type": "MessagesSearchEmojiStickerSetsRequest",
+      "response_type": "MessagesSearchEmojiStickerSetsResponse",
+      "proto_location": "im-protocol/proto/api.proto:310",
+      "mapping_location": "im-protocol/proto/api.proto:4285"
+    },
+    {
+      "name": "API_MESSAGES_GETSAVEDHISTORY",
+      "method_id": -1718964215,
+      "domain": "messages",
+      "wire_name": "messages.getSavedHistory",
+      "request_type": "MessagesGetSavedHistoryRequest",
+      "response_type": "MessagesGetSavedHistoryResponse",
+      "proto_location": "im-protocol/proto/api.proto:312",
+      "mapping_location": "im-protocol/proto/api.proto:4315"
+    },
+    {
+      "name": "API_MESSAGES_DELETESAVEDHISTORY",
+      "method_id": 1304758367,
+      "domain": "messages",
+      "wire_name": "messages.deleteSavedHistory",
+      "request_type": "MessagesDeleteSavedHistoryRequest",
+      "response_type": "MessagesDeleteSavedHistoryResponse",
+      "proto_location": "im-protocol/proto/api.proto:313",
+      "mapping_location": "im-protocol/proto/api.proto:4334"
+    },
+    {
+      "name": "API_MESSAGES_GETSAVEDREACTIONTAGS",
+      "method_id": 909631579,
+      "domain": "messages",
+      "wire_name": "messages.getSavedReactionTags",
+      "request_type": "MessagesGetSavedReactionTagsRequest",
+      "response_type": "MessagesGetSavedReactionTagsResponse",
+      "proto_location": "im-protocol/proto/api.proto:317",
+      "mapping_location": "im-protocol/proto/api.proto:4383"
+    },
+    {
+      "name": "API_MESSAGES_UPDATESAVEDREACTIONTAG",
+      "method_id": 1613331948,
+      "domain": "messages",
+      "wire_name": "messages.updateSavedReactionTag",
+      "request_type": "MessagesUpdateSavedReactionTagRequest",
+      "response_type": "MessagesUpdateSavedReactionTagResponse",
+      "proto_location": "im-protocol/proto/api.proto:318",
+      "mapping_location": "im-protocol/proto/api.proto:4395"
+    },
+    {
+      "name": "API_MESSAGES_GETOUTBOXREADDATE",
+      "method_id": -1941176739,
+      "domain": "messages",
+      "wire_name": "messages.getOutboxReadDate",
+      "request_type": "MessagesGetOutboxReadDateRequest",
+      "response_type": "MessagesGetOutboxReadDateResponse",
+      "proto_location": "im-protocol/proto/api.proto:320",
+      "mapping_location": "im-protocol/proto/api.proto:4418"
+    },
+    {
+      "name": "API_MESSAGES_GETQUICKREPLIES",
+      "method_id": -729550168,
+      "domain": "messages",
+      "wire_name": "messages.getQuickReplies",
+      "request_type": "MessagesGetQuickRepliesRequest",
+      "response_type": "MessagesGetQuickRepliesResponse",
+      "proto_location": "im-protocol/proto/api.proto:321",
+      "mapping_location": "im-protocol/proto/api.proto:4430"
+    },
+    {
+      "name": "API_MESSAGES_REORDERQUICKREPLIES",
+      "method_id": 1613961479,
+      "domain": "messages",
+      "wire_name": "messages.reorderQuickReplies",
+      "request_type": "MessagesReorderQuickRepliesRequest",
+      "response_type": "MessagesReorderQuickRepliesResponse",
+      "proto_location": "im-protocol/proto/api.proto:322",
+      "mapping_location": "im-protocol/proto/api.proto:4441"
+    },
+    {
+      "name": "API_MESSAGES_CHECKQUICKREPLYSHORTCUT",
+      "method_id": -237962285,
+      "domain": "messages",
+      "wire_name": "messages.checkQuickReplyShortcut",
+      "request_type": "MessagesCheckQuickReplyShortcutRequest",
+      "response_type": "MessagesCheckQuickReplyShortcutResponse",
+      "proto_location": "im-protocol/proto/api.proto:323",
+      "mapping_location": "im-protocol/proto/api.proto:4452"
+    },
+    {
+      "name": "API_MESSAGES_EDITQUICKREPLYSHORTCUT",
+      "method_id": 1543519471,
+      "domain": "messages",
+      "wire_name": "messages.editQuickReplyShortcut",
+      "request_type": "MessagesEditQuickReplyShortcutRequest",
+      "response_type": "MessagesEditQuickReplyShortcutResponse",
+      "proto_location": "im-protocol/proto/api.proto:324",
+      "mapping_location": "im-protocol/proto/api.proto:4463"
+    },
+    {
+      "name": "API_MESSAGES_DELETEQUICKREPLYSHORTCUT",
+      "method_id": 1019234112,
+      "domain": "messages",
+      "wire_name": "messages.deleteQuickReplyShortcut",
+      "request_type": "MessagesDeleteQuickReplyShortcutRequest",
+      "response_type": "MessagesDeleteQuickReplyShortcutResponse",
+      "proto_location": "im-protocol/proto/api.proto:325",
+      "mapping_location": "im-protocol/proto/api.proto:4475"
+    },
+    {
+      "name": "API_MESSAGES_GETQUICKREPLYMESSAGES",
+      "method_id": -1801153085,
+      "domain": "messages",
+      "wire_name": "messages.getQuickReplyMessages",
+      "request_type": "MessagesGetQuickReplyMessagesRequest",
+      "response_type": "MessagesGetQuickReplyMessagesResponse",
+      "proto_location": "im-protocol/proto/api.proto:326",
+      "mapping_location": "im-protocol/proto/api.proto:4486"
+    },
+    {
+      "name": "API_MESSAGES_SENDQUICKREPLYMESSAGES",
+      "method_id": 1819610593,
+      "domain": "messages",
+      "wire_name": "messages.sendQuickReplyMessages",
+      "request_type": "MessagesSendQuickReplyMessagesRequest",
+      "response_type": "MessagesSendQuickReplyMessagesResponse",
+      "proto_location": "im-protocol/proto/api.proto:327",
+      "mapping_location": "im-protocol/proto/api.proto:4499"
+    },
+    {
+      "name": "API_MESSAGES_DELETEQUICKREPLYMESSAGES",
+      "method_id": -519706352,
+      "domain": "messages",
+      "wire_name": "messages.deleteQuickReplyMessages",
+      "request_type": "MessagesDeleteQuickReplyMessagesRequest",
+      "response_type": "MessagesDeleteQuickReplyMessagesResponse",
+      "proto_location": "im-protocol/proto/api.proto:328",
+      "mapping_location": "im-protocol/proto/api.proto:4513"
+    },
+    {
+      "name": "API_MESSAGES_GETMYSTICKERS",
+      "method_id": -793386500,
+      "domain": "messages",
+      "wire_name": "messages.getMyStickers",
+      "request_type": "MessagesGetMyStickersRequest",
+      "response_type": "MessagesGetMyStickersResponse",
+      "proto_location": "im-protocol/proto/api.proto:330",
+      "mapping_location": "im-protocol/proto/api.proto:4536"
+    },
+    {
+      "name": "API_MESSAGES_GETEMOJISTICKERGROUPS",
+      "method_id": 500711669,
+      "domain": "messages",
+      "wire_name": "messages.getEmojiStickerGroups",
+      "request_type": "MessagesGetEmojiStickerGroupsRequest",
+      "response_type": "MessagesGetEmojiStickerGroupsResponse",
+      "proto_location": "im-protocol/proto/api.proto:331",
+      "mapping_location": "im-protocol/proto/api.proto:4548"
+    },
+    {
+      "name": "API_MESSAGES_GETAVAILABLEEFFECTS",
+      "method_id": -559805895,
+      "domain": "messages",
+      "wire_name": "messages.getAvailableEffects",
+      "request_type": "MessagesGetAvailableEffectsRequest",
+      "response_type": "MessagesGetAvailableEffectsResponse",
+      "proto_location": "im-protocol/proto/api.proto:332",
+      "mapping_location": "im-protocol/proto/api.proto:4559"
+    },
+    {
+      "name": "API_MESSAGES_EDITFACTCHECK",
+      "method_id": 92925557,
+      "domain": "messages",
+      "wire_name": "messages.editFactCheck",
+      "request_type": "MessagesEditFactCheckRequest",
+      "response_type": "MessagesEditFactCheckResponse",
+      "proto_location": "im-protocol/proto/api.proto:333",
+      "mapping_location": "im-protocol/proto/api.proto:4570"
+    },
+    {
+      "name": "API_MESSAGES_DELETEFACTCHECK",
+      "method_id": -774204404,
+      "domain": "messages",
+      "wire_name": "messages.deleteFactCheck",
+      "request_type": "MessagesDeleteFactCheckRequest",
+      "response_type": "MessagesDeleteFactCheckResponse",
+      "proto_location": "im-protocol/proto/api.proto:334",
+      "mapping_location": "im-protocol/proto/api.proto:4583"
+    },
+    {
+      "name": "API_MESSAGES_GETFACTCHECK",
+      "method_id": -1177696786,
+      "domain": "messages",
+      "wire_name": "messages.getFactCheck",
+      "request_type": "MessagesGetFactCheckRequest",
+      "response_type": "MessagesGetFactCheckResponse",
+      "proto_location": "im-protocol/proto/api.proto:335",
+      "mapping_location": "im-protocol/proto/api.proto:4595"
+    },
+    {
+      "name": "API_MESSAGES_REQUESTMAINWEBVIEW",
+      "method_id": -908059013,
+      "domain": "messages",
+      "wire_name": "messages.requestMainWebView",
+      "request_type": "MessagesRequestMainWebViewRequest",
+      "response_type": "MessagesRequestMainWebViewResponse",
+      "proto_location": "im-protocol/proto/api.proto:336",
+      "mapping_location": "im-protocol/proto/api.proto:4607"
+    },
+    {
+      "name": "API_MESSAGES_SENDPAIDREACTION",
+      "method_id": 1488702288,
+      "domain": "messages",
+      "wire_name": "messages.sendPaidReaction",
+      "request_type": "MessagesSendPaidReactionRequest",
+      "response_type": "MessagesSendPaidReactionResponse",
+      "proto_location": "im-protocol/proto/api.proto:337",
+      "mapping_location": "im-protocol/proto/api.proto:4624"
+    },
+    {
+      "name": "API_MESSAGES_TOGGLEPAIDREACTIONPRIVACY",
+      "method_id": 1129874869,
+      "domain": "messages",
+      "wire_name": "messages.togglePaidReactionPrivacy",
+      "request_type": "MessagesTogglePaidReactionPrivacyRequest",
+      "response_type": "MessagesTogglePaidReactionPrivacyResponse",
+      "proto_location": "im-protocol/proto/api.proto:338",
+      "mapping_location": "im-protocol/proto/api.proto:4639"
+    },
+    {
+      "name": "API_MESSAGES_GETPAIDREACTIONPRIVACY",
+      "method_id": 1193563562,
+      "domain": "messages",
+      "wire_name": "messages.getPaidReactionPrivacy",
+      "request_type": "MessagesGetPaidReactionPrivacyRequest",
+      "response_type": "MessagesGetPaidReactionPrivacyResponse",
+      "proto_location": "im-protocol/proto/api.proto:339",
+      "mapping_location": "im-protocol/proto/api.proto:4652"
+    },
+    {
+      "name": "API_MESSAGES_VIEWSPONSOREDMESSAGE",
+      "method_id": 647902787,
+      "domain": "messages",
+      "wire_name": "messages.viewSponsoredMessage",
+      "request_type": "MessagesViewSponsoredMessageRequest",
+      "response_type": "MessagesViewSponsoredMessageResponse",
+      "proto_location": "im-protocol/proto/api.proto:340",
+      "mapping_location": "im-protocol/proto/api.proto:4662"
+    },
+    {
+      "name": "API_MESSAGES_CLICKSPONSOREDMESSAGE",
+      "method_id": -2110454402,
+      "domain": "messages",
+      "wire_name": "messages.clickSponsoredMessage",
+      "request_type": "MessagesClickSponsoredMessageRequest",
+      "response_type": "MessagesClickSponsoredMessageResponse",
+      "proto_location": "im-protocol/proto/api.proto:341",
+      "mapping_location": "im-protocol/proto/api.proto:4673"
+    },
+    {
+      "name": "API_MESSAGES_REPORTSPONSOREDMESSAGE",
+      "method_id": 315355332,
+      "domain": "messages",
+      "wire_name": "messages.reportSponsoredMessage",
+      "request_type": "MessagesReportSponsoredMessageRequest",
+      "response_type": "MessagesReportSponsoredMessageResponse",
+      "proto_location": "im-protocol/proto/api.proto:342",
+      "mapping_location": "im-protocol/proto/api.proto:4686"
+    },
+    {
+      "name": "API_MESSAGES_GETSPONSOREDMESSAGES",
+      "method_id": 1030547536,
+      "domain": "messages",
+      "wire_name": "messages.getSponsoredMessages",
+      "request_type": "MessagesGetSponsoredMessagesRequest",
+      "response_type": "MessagesGetSponsoredMessagesResponse",
+      "proto_location": "im-protocol/proto/api.proto:343",
+      "mapping_location": "im-protocol/proto/api.proto:4698"
+    },
+    {
+      "name": "API_MESSAGES_SAVEPREPAREDINLINEMESSAGE",
+      "method_id": -232816849,
+      "domain": "messages",
+      "wire_name": "messages.savePreparedInlineMessage",
+      "request_type": "MessagesSavePreparedInlineMessageRequest",
+      "response_type": "MessagesSavePreparedInlineMessageResponse",
+      "proto_location": "im-protocol/proto/api.proto:344",
+      "mapping_location": "im-protocol/proto/api.proto:4710"
+    },
+    {
+      "name": "API_MESSAGES_GETPREPAREDINLINEMESSAGE",
+      "method_id": -2055291464,
+      "domain": "messages",
+      "wire_name": "messages.getPreparedInlineMessage",
+      "request_type": "MessagesGetPreparedInlineMessageRequest",
+      "response_type": "MessagesGetPreparedInlineMessageResponse",
+      "proto_location": "im-protocol/proto/api.proto:345",
+      "mapping_location": "im-protocol/proto/api.proto:4723"
+    },
+    {
+      "name": "API_MESSAGES_SEARCHSTICKERS",
+      "method_id": 699516522,
+      "domain": "messages",
+      "wire_name": "messages.searchStickers",
+      "request_type": "MessagesSearchStickersRequest",
+      "response_type": "MessagesSearchStickersResponse",
+      "proto_location": "im-protocol/proto/api.proto:346",
+      "mapping_location": "im-protocol/proto/api.proto:4735"
+    },
+    {
+      "name": "API_MESSAGES_REPORTMESSAGESDELIVERY",
+      "method_id": 1517122453,
+      "domain": "messages",
+      "wire_name": "messages.reportMessagesDelivery",
+      "request_type": "MessagesReportMessagesDeliveryRequest",
+      "response_type": "MessagesReportMessagesDeliveryResponse",
+      "proto_location": "im-protocol/proto/api.proto:347",
+      "mapping_location": "im-protocol/proto/api.proto:4752"
+    },
+    {
+      "name": "API_MESSAGES_READSAVEDHISTORY",
+      "method_id": -1169540261,
+      "domain": "messages",
+      "wire_name": "messages.readSavedHistory",
+      "request_type": "MessagesReadSavedHistoryRequest",
+      "response_type": "MessagesReadSavedHistoryResponse",
+      "proto_location": "im-protocol/proto/api.proto:349",
+      "mapping_location": "im-protocol/proto/api.proto:4777"
+    },
+    {
+      "name": "API_MESSAGES_TOGGLETODOCOMPLETED",
+      "method_id": -740282076,
+      "domain": "messages",
+      "wire_name": "messages.toggleTodoCompleted",
+      "request_type": "MessagesToggleTodoCompletedRequest",
+      "response_type": "MessagesToggleTodoCompletedResponse",
+      "proto_location": "im-protocol/proto/api.proto:350",
+      "mapping_location": "im-protocol/proto/api.proto:4790"
+    },
+    {
+      "name": "API_MESSAGES_APPENDTODOLIST",
+      "method_id": 564531287,
+      "domain": "messages",
+      "wire_name": "messages.appendTodoList",
+      "request_type": "MessagesAppendTodoListRequest",
+      "response_type": "MessagesAppendTodoListResponse",
+      "proto_location": "im-protocol/proto/api.proto:351",
+      "mapping_location": "im-protocol/proto/api.proto:4804"
+    },
+    {
+      "name": "API_MESSAGES_TOGGLESUGGESTEDPOSTAPPROVAL",
+      "method_id": -2130229924,
+      "domain": "messages",
+      "wire_name": "messages.toggleSuggestedPostApproval",
+      "request_type": "MessagesToggleSuggestedPostApprovalRequest",
+      "response_type": "MessagesToggleSuggestedPostApprovalResponse",
+      "proto_location": "im-protocol/proto/api.proto:352",
+      "mapping_location": "im-protocol/proto/api.proto:4817"
+    },
+    {
+      "name": "API_MESSAGES_REORDERPINNEDFORUMTOPICS",
+      "method_id": 242762224,
+      "domain": "messages",
+      "wire_name": "messages.reorderPinnedForumTopics",
+      "request_type": "MessagesReorderPinnedForumTopicsRequest",
+      "response_type": "MessagesReorderPinnedForumTopicsResponse",
+      "proto_location": "im-protocol/proto/api.proto:357",
+      "mapping_location": "im-protocol/proto/api.proto:4889"
+    },
+    {
+      "name": "API_CHAT_CREATE",
+      "method_id": 400,
+      "domain": "chat",
+      "wire_name": "创建会话",
+      "request_type": "CreateChatRequest",
+      "response_type": "CreateChatResponse",
+      "proto_location": "im-protocol/proto/api.proto:362",
+      "mapping_location": "im-protocol/proto/api.proto:785"
+    },
+    {
+      "name": "API_CHAT_GET_LIST",
+      "method_id": 401,
+      "domain": "chat",
+      "wire_name": "获取会话列表",
+      "request_type": "GetChatListRequest",
+      "response_type": "GetChatListResponse",
+      "proto_location": "im-protocol/proto/api.proto:363",
+      "mapping_location": "im-protocol/proto/api.proto:800"
+    },
+    {
+      "name": "API_CHAT_DELETE",
+      "method_id": 402,
+      "domain": "chat",
+      "wire_name": "删除会话",
+      "request_type": "DeleteChatRequest",
+      "response_type": "DeleteChatResponse",
+      "proto_location": "im-protocol/proto/api.proto:364",
+      "mapping_location": "im-protocol/proto/api.proto:816"
+    },
+    {
+      "name": "API_CHAT_UPDATE_SETTINGS",
+      "method_id": 403,
+      "domain": "chat",
+      "wire_name": "更新会话设置",
+      "request_type": "UpdateChatSettingsRequest",
+      "response_type": "UpdateChatSettingsResponse",
+      "proto_location": "im-protocol/proto/api.proto:365",
+      "mapping_location": "im-protocol/proto/api.proto:828"
+    },
+    {
+      "name": "API_INITCONNECTION",
+      "method_id": -1043505495,
+      "domain": "initconnection",
+      "wire_name": "initConnection",
+      "request_type": "InitConnectionRequest",
+      "response_type": "InitConnectionResponse",
+      "proto_location": "im-protocol/proto/api.proto:447",
+      "mapping_location": "im-protocol/proto/api.proto:4931"
+    },
+    {
+      "name": "API_UK_AUTH_LOGOUT",
+      "method_id": 1047706137,
+      "domain": "tl",
+      "wire_name": "auth.logOut",
+      "request_type": "AuthLogOutRequest",
+      "response_type": "AuthLogOutResponse",
+      "proto_location": "im-protocol/proto/api.proto:451",
+      "mapping_location": "im-protocol/proto/api.proto:4994"
+    },
+    {
+      "name": "API_ACCOUNT_REGISTERDEVICE",
+      "method_id": -326762118,
+      "domain": "account",
+      "wire_name": "account.registerDevice",
+      "request_type": "AccountRegisterDeviceRequest",
+      "response_type": "AccountRegisterDeviceResponse",
+      "proto_location": "im-protocol/proto/api.proto:474",
+      "mapping_location": "im-protocol/proto/api.proto:5271"
+    },
+    {
+      "name": "API_ACCOUNT_UNREGISTERDEVICE",
+      "method_id": 1779249670,
+      "domain": "account",
+      "wire_name": "account.unregisterDevice",
+      "request_type": "AccountUnregisterDeviceRequest",
+      "response_type": "AccountUnregisterDeviceResponse",
+      "proto_location": "im-protocol/proto/api.proto:475",
+      "mapping_location": "im-protocol/proto/api.proto:5287"
+    },
+    {
+      "name": "API_ACCOUNT_REPORTPEER",
+      "method_id": -977650298,
+      "domain": "account",
+      "wire_name": "account.reportPeer",
+      "request_type": "AccountReportPeerRequest",
+      "response_type": "AccountReportPeerResponse",
+      "proto_location": "im-protocol/proto/api.proto:481",
+      "mapping_location": "im-protocol/proto/api.proto:5360"
+    },
+    {
+      "name": "API_ACCOUNT_CANCELPASSWORDEMAIL",
+      "method_id": -1043606090,
+      "domain": "account",
+      "wire_name": "account.cancelPasswordEmail",
+      "request_type": "AccountCancelPasswordEmailRequest",
+      "response_type": "AccountCancelPasswordEmailResponse",
+      "proto_location": "im-protocol/proto/api.proto:503",
+      "mapping_location": "im-protocol/proto/api.proto:5615"
+    },
+    {
+      "name": "API_ACCOUNT_GETNOTIFYEXCEPTIONS",
+      "method_id": 1398240377,
+      "domain": "account",
+      "wire_name": "account.getNotifyExceptions",
+      "request_type": "AccountGetNotifyExceptionsRequest",
+      "response_type": "AccountGetNotifyExceptionsResponse",
+      "proto_location": "im-protocol/proto/api.proto:504",
+      "mapping_location": "im-protocol/proto/api.proto:5625"
+    },
+    {
+      "name": "API_ACCOUNT_REPORTPROFILEPHOTO",
+      "method_id": -91437323,
+      "domain": "account",
+      "wire_name": "account.reportProfilePhoto",
+      "request_type": "AccountReportProfilePhotoRequest",
+      "response_type": "AccountReportProfilePhotoResponse",
+      "proto_location": "im-protocol/proto/api.proto:507",
+      "mapping_location": "im-protocol/proto/api.proto:5659"
+    },
+    {
+      "name": "API_ACCOUNT_RESETPASSWORD",
+      "method_id": -1828139493,
+      "domain": "account",
+      "wire_name": "account.resetPassword",
+      "request_type": "AccountResetPasswordRequest",
+      "response_type": "AccountResetPasswordResponse",
+      "proto_location": "im-protocol/proto/api.proto:508",
+      "mapping_location": "im-protocol/proto/api.proto:5673"
+    },
+    {
+      "name": "API_ACCOUNT_DECLINEPASSWORDRESET",
+      "method_id": 1284770294,
+      "domain": "account",
+      "wire_name": "account.declinePasswordReset",
+      "request_type": "AccountDeclinePasswordResetRequest",
+      "response_type": "AccountDeclinePasswordResetResponse",
+      "proto_location": "im-protocol/proto/api.proto:509",
+      "mapping_location": "im-protocol/proto/api.proto:5683"
+    },
+    {
+      "name": "API_ACCOUNT_SETAUTHORIZATIONTTL",
+      "method_id": -1081501024,
+      "domain": "account",
+      "wire_name": "account.setAuthorizationTTL",
+      "request_type": "AccountSetAuthorizationTTLRequest",
+      "response_type": "AccountSetAuthorizationTTLResponse",
+      "proto_location": "im-protocol/proto/api.proto:510",
+      "mapping_location": "im-protocol/proto/api.proto:5693"
+    },
+    {
+      "name": "API_ACCOUNT_CHANGEAUTHORIZATIONSETTINGS",
+      "method_id": 1089766498,
+      "domain": "account",
+      "wire_name": "account.changeAuthorizationSettings",
+      "request_type": "AccountChangeAuthorizationSettingsRequest",
+      "response_type": "AccountChangeAuthorizationSettingsResponse",
+      "proto_location": "im-protocol/proto/api.proto:511",
+      "mapping_location": "im-protocol/proto/api.proto:5704"
+    },
+    {
+      "name": "API_ACCOUNT_INVALIDATESIGNINCODES",
+      "method_id": -896866118,
+      "domain": "account",
+      "wire_name": "account.invalidateSignInCodes",
+      "request_type": "AccountInvalidateSignInCodesRequest",
+      "response_type": "AccountInvalidateSignInCodesResponse",
+      "proto_location": "im-protocol/proto/api.proto:512",
+      "mapping_location": "im-protocol/proto/api.proto:5718"
+    },
+    {
+      "name": "API_HELP_GETCONFIG",
+      "method_id": -990308245,
+      "domain": "help",
+      "wire_name": "help.getConfig",
+      "request_type": "HelpGetConfigRequest",
+      "response_type": "HelpGetConfigResponse",
+      "proto_location": "im-protocol/proto/api.proto:557",
+      "mapping_location": "im-protocol/proto/api.proto:6285"
+    },
+    {
+      "name": "API_HELP_GETDCOPTIONS",
+      "method_id": 1714147986,
+      "domain": "help",
+      "wire_name": "help.getDcOptions",
+      "request_type": "HelpGetDcOptionsRequest",
+      "response_type": "HelpGetDcOptionsResponse",
+      "proto_location": "im-protocol/proto/api.proto:558",
+      "mapping_location": "im-protocol/proto/api.proto:6295"
+    },
+    {
+      "name": "API_HELP_GETNEARESTDC",
+      "method_id": 531836966,
+      "domain": "help",
+      "wire_name": "help.getNearestDc",
+      "request_type": "HelpGetNearestDcRequest",
+      "response_type": "HelpGetNearestDcResponse",
+      "proto_location": "im-protocol/proto/api.proto:559",
+      "mapping_location": "im-protocol/proto/api.proto:6305"
+    },
+    {
+      "name": "API_HELP_GETAPPUPDATE",
+      "method_id": 1378703997,
+      "domain": "help",
+      "wire_name": "help.getAppUpdate",
+      "request_type": "HelpGetAppUpdateRequest",
+      "response_type": "HelpGetAppUpdateResponse",
+      "proto_location": "im-protocol/proto/api.proto:560",
+      "mapping_location": "im-protocol/proto/api.proto:6315"
+    },
+    {
+      "name": "API_HELP_GETINVITETEXT",
+      "method_id": 1295590211,
+      "domain": "help",
+      "wire_name": "help.getInviteText",
+      "request_type": "HelpGetInviteTextRequest",
+      "response_type": "HelpGetInviteTextResponse",
+      "proto_location": "im-protocol/proto/api.proto:561",
+      "mapping_location": "im-protocol/proto/api.proto:6326"
+    },
+    {
+      "name": "API_HELP_GETSUPPORT",
+      "method_id": -1663104819,
+      "domain": "help",
+      "wire_name": "help.getSupport",
+      "request_type": "HelpGetSupportRequest",
+      "response_type": "HelpGetSupportResponse",
+      "proto_location": "im-protocol/proto/api.proto:562",
+      "mapping_location": "im-protocol/proto/api.proto:6336"
+    },
+    {
+      "name": "API_HELP_SETBOTUPDATESSTATUS",
+      "method_id": -333262899,
+      "domain": "help",
+      "wire_name": "help.setBotUpdatesStatus",
+      "request_type": "HelpSetBotUpdatesStatusRequest",
+      "response_type": "HelpSetBotUpdatesStatusResponse",
+      "proto_location": "im-protocol/proto/api.proto:563",
+      "mapping_location": "im-protocol/proto/api.proto:6346"
+    },
+    {
+      "name": "API_HELP_GETCDNCONFIG",
+      "method_id": 1375900482,
+      "domain": "help",
+      "wire_name": "help.getCdnConfig",
+      "request_type": "HelpGetCdnConfigRequest",
+      "response_type": "HelpGetCdnConfigResponse",
+      "proto_location": "im-protocol/proto/api.proto:564",
+      "mapping_location": "im-protocol/proto/api.proto:6358"
+    },
+    {
+      "name": "API_HELP_GETRECENTMEURLS",
+      "method_id": 1036054804,
+      "domain": "help",
+      "wire_name": "help.getRecentMeUrls",
+      "request_type": "HelpGetRecentMeUrlsRequest",
+      "response_type": "HelpGetRecentMeUrlsResponse",
+      "proto_location": "im-protocol/proto/api.proto:565",
+      "mapping_location": "im-protocol/proto/api.proto:6368"
+    },
+    {
+      "name": "API_HELP_GETTERMSOFSERVICEUPDATE",
+      "method_id": 749019089,
+      "domain": "help",
+      "wire_name": "help.getTermsOfServiceUpdate",
+      "request_type": "HelpGetTermsOfServiceUpdateRequest",
+      "response_type": "HelpGetTermsOfServiceUpdateResponse",
+      "proto_location": "im-protocol/proto/api.proto:566",
+      "mapping_location": "im-protocol/proto/api.proto:6379"
+    },
+    {
+      "name": "API_HELP_ACCEPTTERMSOFSERVICE",
+      "method_id": -294455398,
+      "domain": "help",
+      "wire_name": "help.acceptTermsOfService",
+      "request_type": "HelpAcceptTermsOfServiceRequest",
+      "response_type": "HelpAcceptTermsOfServiceResponse",
+      "proto_location": "im-protocol/proto/api.proto:567",
+      "mapping_location": "im-protocol/proto/api.proto:6389"
+    },
+    {
+      "name": "API_HELP_GETDEEPLINKINFO",
+      "method_id": 1072547679,
+      "domain": "help",
+      "wire_name": "help.getDeepLinkInfo",
+      "request_type": "HelpGetDeepLinkInfoRequest",
+      "response_type": "HelpGetDeepLinkInfoResponse",
+      "proto_location": "im-protocol/proto/api.proto:568",
+      "mapping_location": "im-protocol/proto/api.proto:6400"
+    },
+    {
+      "name": "API_HELP_GETAPPCONFIG",
+      "method_id": 1642330196,
+      "domain": "help",
+      "wire_name": "help.getAppConfig",
+      "request_type": "HelpGetAppConfigRequest",
+      "response_type": "HelpGetAppConfigResponse",
+      "proto_location": "im-protocol/proto/api.proto:569",
+      "mapping_location": "im-protocol/proto/api.proto:6411"
+    },
+    {
+      "name": "API_HELP_SAVEAPPLOG",
+      "method_id": 1862465352,
+      "domain": "help",
+      "wire_name": "help.saveAppLog",
+      "request_type": "HelpSaveAppLogRequest",
+      "response_type": "HelpSaveAppLogResponse",
+      "proto_location": "im-protocol/proto/api.proto:570",
+      "mapping_location": "im-protocol/proto/api.proto:6422"
+    },
+    {
+      "name": "API_HELP_GETPASSPORTCONFIG",
+      "method_id": -966677240,
+      "domain": "help",
+      "wire_name": "help.getPassportConfig",
+      "request_type": "HelpGetPassportConfigRequest",
+      "response_type": "HelpGetPassportConfigResponse",
+      "proto_location": "im-protocol/proto/api.proto:571",
+      "mapping_location": "im-protocol/proto/api.proto:6433"
+    },
+    {
+      "name": "API_HELP_GETSUPPORTNAME",
+      "method_id": -748624084,
+      "domain": "help",
+      "wire_name": "help.getSupportName",
+      "request_type": "HelpGetSupportNameRequest",
+      "response_type": "HelpGetSupportNameResponse",
+      "proto_location": "im-protocol/proto/api.proto:572",
+      "mapping_location": "im-protocol/proto/api.proto:6444"
+    },
+    {
+      "name": "API_HELP_GETUSERINFO",
+      "method_id": 59377875,
+      "domain": "help",
+      "wire_name": "help.getUserInfo",
+      "request_type": "HelpGetUserInfoRequest",
+      "response_type": "HelpGetUserInfoResponse",
+      "proto_location": "im-protocol/proto/api.proto:573",
+      "mapping_location": "im-protocol/proto/api.proto:6454"
+    },
+    {
+      "name": "API_HELP_EDITUSERINFO",
+      "method_id": 1723407216,
+      "domain": "help",
+      "wire_name": "help.editUserInfo",
+      "request_type": "HelpEditUserInfoRequest",
+      "response_type": "HelpEditUserInfoResponse",
+      "proto_location": "im-protocol/proto/api.proto:574",
+      "mapping_location": "im-protocol/proto/api.proto:6465"
+    },
+    {
+      "name": "API_HELP_GETPROMODATA",
+      "method_id": -1063816159,
+      "domain": "help",
+      "wire_name": "help.getPromoData",
+      "request_type": "HelpGetPromoDataRequest",
+      "response_type": "HelpGetPromoDataResponse",
+      "proto_location": "im-protocol/proto/api.proto:575",
+      "mapping_location": "im-protocol/proto/api.proto:6478"
+    },
+    {
+      "name": "API_HELP_HIDEPROMODATA",
+      "method_id": 505748629,
+      "domain": "help",
+      "wire_name": "help.hidePromoData",
+      "request_type": "HelpHidePromoDataRequest",
+      "response_type": "HelpHidePromoDataResponse",
+      "proto_location": "im-protocol/proto/api.proto:576",
+      "mapping_location": "im-protocol/proto/api.proto:6488"
+    },
+    {
+      "name": "API_HELP_DISMISSSUGGESTION",
+      "method_id": -183649631,
+      "domain": "help",
+      "wire_name": "help.dismissSuggestion",
+      "request_type": "HelpDismissSuggestionRequest",
+      "response_type": "HelpDismissSuggestionResponse",
+      "proto_location": "im-protocol/proto/api.proto:577",
+      "mapping_location": "im-protocol/proto/api.proto:6499"
+    },
+    {
+      "name": "API_HELP_GETCOUNTRIESLIST",
+      "method_id": 1935116200,
+      "domain": "help",
+      "wire_name": "help.getCountriesList",
+      "request_type": "HelpGetCountriesListRequest",
+      "response_type": "HelpGetCountriesListResponse",
+      "proto_location": "im-protocol/proto/api.proto:578",
+      "mapping_location": "im-protocol/proto/api.proto:6511"
+    },
+    {
+      "name": "API_HELP_GETPREMIUMPROMO",
+      "method_id": -1206152236,
+      "domain": "help",
+      "wire_name": "help.getPremiumPromo",
+      "request_type": "HelpGetPremiumPromoRequest",
+      "response_type": "HelpGetPremiumPromoResponse",
+      "proto_location": "im-protocol/proto/api.proto:579",
+      "mapping_location": "im-protocol/proto/api.proto:6523"
+    },
+    {
+      "name": "API_HELP_GETPEERCOLORS",
+      "method_id": -629083089,
+      "domain": "help",
+      "wire_name": "help.getPeerColors",
+      "request_type": "HelpGetPeerColorsRequest",
+      "response_type": "HelpGetPeerColorsResponse",
+      "proto_location": "im-protocol/proto/api.proto:580",
+      "mapping_location": "im-protocol/proto/api.proto:6533"
+    },
+    {
+      "name": "API_HELP_GETPEERPROFILECOLORS",
+      "method_id": -1412453891,
+      "domain": "help",
+      "wire_name": "help.getPeerProfileColors",
+      "request_type": "HelpGetPeerProfileColorsRequest",
+      "response_type": "HelpGetPeerProfileColorsResponse",
+      "proto_location": "im-protocol/proto/api.proto:581",
+      "mapping_location": "im-protocol/proto/api.proto:6544"
+    },
+    {
+      "name": "API_HELP_GETTIMEZONESLIST",
+      "method_id": 1236468288,
+      "domain": "help",
+      "wire_name": "help.getTimezonesList",
+      "request_type": "HelpGetTimezonesListRequest",
+      "response_type": "HelpGetTimezonesListResponse",
+      "proto_location": "im-protocol/proto/api.proto:582",
+      "mapping_location": "im-protocol/proto/api.proto:6555"
+    },
+    {
+      "name": "API_LANGPACK_GETLANGPACK",
+      "method_id": -219008246,
+      "domain": "langpack",
+      "wire_name": "langpack.getLangPack",
+      "request_type": "LangpackGetLangPackRequest",
+      "response_type": "LangpackGetLangPackResponse",
+      "proto_location": "im-protocol/proto/api.proto:683",
+      "mapping_location": "im-protocol/proto/api.proto:7801"
+    },
+    {
+      "name": "API_LANGPACK_GETSTRINGS",
+      "method_id": -269862909,
+      "domain": "langpack",
+      "wire_name": "langpack.getStrings",
+      "request_type": "LangpackGetStringsRequest",
+      "response_type": "LangpackGetStringsResponse",
+      "proto_location": "im-protocol/proto/api.proto:684",
+      "mapping_location": "im-protocol/proto/api.proto:7813"
+    },
+    {
+      "name": "API_LANGPACK_GETDIFFERENCE",
+      "method_id": -845657435,
+      "domain": "langpack",
+      "wire_name": "langpack.getDifference",
+      "request_type": "LangpackGetDifferenceRequest",
+      "response_type": "LangpackGetDifferenceResponse",
+      "proto_location": "im-protocol/proto/api.proto:685",
+      "mapping_location": "im-protocol/proto/api.proto:7826"
+    },
+    {
+      "name": "API_LANGPACK_GETLANGUAGES",
+      "method_id": 1120311183,
+      "domain": "langpack",
+      "wire_name": "langpack.getLanguages",
+      "request_type": "LangpackGetLanguagesRequest",
+      "response_type": "LangpackGetLanguagesResponse",
+      "proto_location": "im-protocol/proto/api.proto:686",
+      "mapping_location": "im-protocol/proto/api.proto:7839"
+    },
+    {
+      "name": "API_LANGPACK_GETLANGUAGE",
+      "method_id": 1784243458,
+      "domain": "langpack",
+      "wire_name": "langpack.getLanguage",
+      "request_type": "LangpackGetLanguageRequest",
+      "response_type": "LangpackGetLanguageResponse",
+      "proto_location": "im-protocol/proto/api.proto:687",
+      "mapping_location": "im-protocol/proto/api.proto:7850"
+    },
+    {
+      "name": "API_CHATLISTS_EXPORTCHATLISTINVITE",
+      "method_id": -2072885362,
+      "domain": "chatlists",
+      "wire_name": "chatlists.exportChatlistInvite",
+      "request_type": "ChatlistsExportChatlistInviteRequest",
+      "response_type": "ChatlistsExportChatlistInviteResponse",
+      "proto_location": "im-protocol/proto/api.proto:689",
+      "mapping_location": "im-protocol/proto/api.proto:7873"
+    },
+    {
+      "name": "API_CHATLISTS_DELETEEXPORTEDINVITE",
+      "method_id": 1906072670,
+      "domain": "chatlists",
+      "wire_name": "chatlists.deleteExportedInvite",
+      "request_type": "ChatlistsDeleteExportedInviteRequest",
+      "response_type": "ChatlistsDeleteExportedInviteResponse",
+      "proto_location": "im-protocol/proto/api.proto:690",
+      "mapping_location": "im-protocol/proto/api.proto:7886"
+    },
+    {
+      "name": "API_CHATLISTS_EDITEXPORTEDINVITE",
+      "method_id": 1698543165,
+      "domain": "chatlists",
+      "wire_name": "chatlists.editExportedInvite",
+      "request_type": "ChatlistsEditExportedInviteRequest",
+      "response_type": "ChatlistsEditExportedInviteResponse",
+      "proto_location": "im-protocol/proto/api.proto:691",
+      "mapping_location": "im-protocol/proto/api.proto:7898"
+    },
+    {
+      "name": "API_CHATLISTS_GETEXPORTEDINVITES",
+      "method_id": -838608253,
+      "domain": "chatlists",
+      "wire_name": "chatlists.getExportedInvites",
+      "request_type": "ChatlistsGetExportedInvitesRequest",
+      "response_type": "ChatlistsGetExportedInvitesResponse",
+      "proto_location": "im-protocol/proto/api.proto:692",
+      "mapping_location": "im-protocol/proto/api.proto:7912"
+    },
+    {
+      "name": "API_CHATLISTS_CHECKCHATLISTINVITE",
+      "method_id": 1103171583,
+      "domain": "chatlists",
+      "wire_name": "chatlists.checkChatlistInvite",
+      "request_type": "ChatlistsCheckChatlistInviteRequest",
+      "response_type": "ChatlistsCheckChatlistInviteResponse",
+      "proto_location": "im-protocol/proto/api.proto:693",
+      "mapping_location": "im-protocol/proto/api.proto:7923"
+    },
+    {
+      "name": "API_CHATLISTS_JOINCHATLISTINVITE",
+      "method_id": -1498291302,
+      "domain": "chatlists",
+      "wire_name": "chatlists.joinChatlistInvite",
+      "request_type": "ChatlistsJoinChatlistInviteRequest",
+      "response_type": "ChatlistsJoinChatlistInviteResponse",
+      "proto_location": "im-protocol/proto/api.proto:694",
+      "mapping_location": "im-protocol/proto/api.proto:7934"
+    },
+    {
+      "name": "API_CHATLISTS_GETCHATLISTUPDATES",
+      "method_id": -1992190687,
+      "domain": "chatlists",
+      "wire_name": "chatlists.getChatlistUpdates",
+      "request_type": "ChatlistsGetChatlistUpdatesRequest",
+      "response_type": "ChatlistsGetChatlistUpdatesResponse",
+      "proto_location": "im-protocol/proto/api.proto:695",
+      "mapping_location": "im-protocol/proto/api.proto:7946"
+    },
+    {
+      "name": "API_CHATLISTS_JOINCHATLISTUPDATES",
+      "method_id": -527828747,
+      "domain": "chatlists",
+      "wire_name": "chatlists.joinChatlistUpdates",
+      "request_type": "ChatlistsJoinChatlistUpdatesRequest",
+      "response_type": "ChatlistsJoinChatlistUpdatesResponse",
+      "proto_location": "im-protocol/proto/api.proto:696",
+      "mapping_location": "im-protocol/proto/api.proto:7957"
+    },
+    {
+      "name": "API_CHATLISTS_HIDECHATLISTUPDATES",
+      "method_id": 1726252795,
+      "domain": "chatlists",
+      "wire_name": "chatlists.hideChatlistUpdates",
+      "request_type": "ChatlistsHideChatlistUpdatesRequest",
+      "response_type": "ChatlistsHideChatlistUpdatesResponse",
+      "proto_location": "im-protocol/proto/api.proto:697",
+      "mapping_location": "im-protocol/proto/api.proto:7969"
+    },
+    {
+      "name": "API_CHATLISTS_GETLEAVECHATLISTSUGGESTIONS",
+      "method_id": -37955820,
+      "domain": "chatlists",
+      "wire_name": "chatlists.getLeaveChatlistSuggestions",
+      "request_type": "ChatlistsGetLeaveChatlistSuggestionsRequest",
+      "response_type": "ChatlistsGetLeaveChatlistSuggestionsResponse",
+      "proto_location": "im-protocol/proto/api.proto:698",
+      "mapping_location": "im-protocol/proto/api.proto:7980"
+    },
+    {
+      "name": "API_CHATLISTS_LEAVECHATLIST",
+      "method_id": 1962598714,
+      "domain": "chatlists",
+      "wire_name": "chatlists.leaveChatlist",
+      "request_type": "ChatlistsLeaveChatlistRequest",
+      "response_type": "ChatlistsLeaveChatlistResponse",
+      "proto_location": "im-protocol/proto/api.proto:699",
+      "mapping_location": "im-protocol/proto/api.proto:7991"
+    }
+  ]
+}

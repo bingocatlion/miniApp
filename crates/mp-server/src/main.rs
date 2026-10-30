@@ -1,0 +1,799 @@
+mod api;
+mod config;
+mod errors;
+mod i18n;
+// IM / updates / cluster / P2P: feature `im` (backend-copy-plan §4, ADR-0001)
+#[cfg(feature = "im")]
+mod messaging;
+mod middleware;
+mod models;
+mod monitoring;
+mod observability;
+#[cfg(feature = "im")]
+mod p2p;
+mod security;
+mod services;
+mod storage;
+#[cfg(feature = "im")]
+mod updates;
+
+#[cfg(feature = "diesel-backend")]
+mod db;
+#[cfg(feature = "diesel-backend")]
+mod db_types;
+#[cfg(feature = "diesel-backend")]
+mod schema;
+
+mod analytics;
+mod audit;
+mod cli;
+#[cfg(feature = "im")]
+mod cluster;
+mod repository;
+
+#[cfg(feature = "redis-cache")]
+mod cache;
+
+#[cfg(feature = "mq-nats")]
+mod mq;
+
+mod tracing_setup;
+
+#[cfg(feature = "im")]
+mod im_bootstrap;
+
+use actix_cors::Cors;
+use actix_web::{http, web, App, HttpServer};
+use casbin::{CoreApi, DefaultModel, Enforcer};
+use clap::Parser;
+use cli::commands::CommandExecutor;
+use cli::{Cli, Commands};
+use dotenvy::dotenv;
+use i18n::I18n;
+use std::env;
+use std::fs::File;
+use std::io::BufReader;
+use std::io::ErrorKind;
+use std::process::Command;
+use std::sync::Arc;
+use tokio::sync::RwLock;
+use tracing_actix_web::TracingLogger;
+
+use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+
+/// IM HTTP / WebSocket routes; empty without feature `im` (backend-copy-plan §4).
+fn configure_im_routes(_cfg: &mut web::ServiceConfig) {
+    #[cfg(feature = "im")]
+    im_bootstrap::configure_routes(_cfg);
+}
+
+fn collect_port_owners(port: u16) -> Vec<String> {
+    let mut owners = Vec::new();
+    let port_str = port.to_string();
+
+    let lsof_output = Command::new("lsof")
+        .args(["-nP", &format!("-iTCP:{}", port_str), "-sTCP:LISTEN"])
+        .output();
+    if let Ok(output) = lsof_output {
+        if output.status.success() {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            owners.extend(
+                stdout
+                    .lines()
+                    .skip(1)
+                    .map(str::trim)
+                    .filter(|line| !line.is_empty())
+                    .map(ToOwned::to_owned),
+            );
+        }
+    }
+    if !owners.is_empty() {
+        return owners;
+    }
+
+    let ss_output = Command::new("ss")
+        .args(["-ltnp", &format!("sport = :{}", port_str)])
+        .output();
+    if let Ok(output) = ss_output {
+        if output.status.success() {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            owners.extend(
+                stdout
+                    .lines()
+                    .skip(1)
+                    .map(str::trim)
+                    .filter(|line| !line.is_empty())
+                    .map(ToOwned::to_owned),
+            );
+        }
+    }
+    if !owners.is_empty() {
+        return owners;
+    }
+
+    let netstat_output = Command::new("netstat").args(["-ltnp"]).output();
+    if let Ok(output) = netstat_output {
+        if output.status.success() {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            owners.extend(
+                stdout
+                    .lines()
+                    .map(str::trim)
+                    .filter(|line| line.contains(&format!(":{}", port_str)))
+                    .map(ToOwned::to_owned),
+            );
+        }
+    }
+
+    owners
+}
+
+fn extract_owner_pids(owners: &[String]) -> Vec<u32> {
+    let mut pids = Vec::new();
+    for line in owners {
+        if let Some(token) = line.split_whitespace().nth(1) {
+            if let Ok(pid) = token.parse::<u32>() {
+                pids.push(pid);
+                continue;
+            }
+        }
+        if let Some(idx) = line.find("pid=") {
+            let digits = line[idx + 4..]
+                .chars()
+                .take_while(|ch| ch.is_ascii_digit())
+                .collect::<String>();
+            if let Ok(pid) = digits.parse::<u32>() {
+                pids.push(pid);
+            }
+        }
+    }
+
+    pids.sort_unstable();
+    pids.dedup();
+    pids
+}
+
+fn build_port_release_hints(port: u16, owners: &[String]) -> Vec<String> {
+    let inspect_cmd = format!("lsof -nP -iTCP:{} -sTCP:LISTEN", port);
+    let mut hints = vec![inspect_cmd.clone()];
+
+    let current_pid = std::process::id();
+    let pids = extract_owner_pids(owners)
+        .into_iter()
+        .filter(|pid| *pid > 1 && *pid != current_pid)
+        .collect::<Vec<_>>();
+
+    if !pids.is_empty() {
+        let pid_list = pids
+            .iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join(" ");
+        hints.push(format!("kill -15 {}", pid_list));
+        hints.push(format!("sleep 1 && {}", inspect_cmd));
+        hints.push(format!("kill -9 {}  # 如仍占用再执行", pid_list));
+    }
+
+    hints
+}
+
+fn build_addr_in_use_error(host: &str, port: u16) -> std::io::Error {
+    let owners = collect_port_owners(port);
+    let owners_msg = if owners.is_empty() {
+        "未检测到占用进程详情（可安装 lsof/ss/netstat 后重试）".to_string()
+    } else {
+        owners
+            .iter()
+            .map(|line| format!("  - {}", line))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let hints = build_port_release_hints(port, &owners);
+    let hints_msg = hints
+        .iter()
+        .map(|line| format!("  - {}", line))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let message = format!(
+        "监听地址被占用: {}:{}\n占用信息:\n{}\n建议命令:\n{}",
+        host, port, owners_msg, hints_msg
+    );
+    log::error!("{}", message);
+    std::io::Error::new(ErrorKind::AddrInUse, message)
+}
+
+fn load_tls_config(cert_path: &str, key_path: &str) -> std::io::Result<rustls::ServerConfig> {
+    let cert_file = File::open(cert_path)?;
+    let key_file = File::open(key_path)?;
+
+    let mut cert_reader = BufReader::new(cert_file);
+    let mut key_reader = BufReader::new(key_file);
+
+    let cert_chain: Vec<CertificateDer<'static>> = rustls_pemfile::certs(&mut cert_reader)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| {
+            std::io::Error::new(ErrorKind::InvalidData, format!("invalid cert pem: {e}"))
+        })?;
+
+    if cert_chain.is_empty() {
+        return Err(std::io::Error::new(
+            ErrorKind::InvalidData,
+            "no certificates found in TLS_CERT_PATH",
+        ));
+    }
+
+    let key = match rustls_pemfile::private_key(&mut key_reader)
+        .map_err(|e| std::io::Error::new(ErrorKind::InvalidData, format!("invalid key pem: {e}")))?
+    {
+        Some(k) => PrivateKeyDer::from(k),
+        None => {
+            return Err(std::io::Error::new(
+                ErrorKind::InvalidData,
+                "no private key found in TLS_KEY_PATH",
+            ))
+        }
+    };
+
+    rustls::ServerConfig::builder()
+        .with_no_client_auth()
+        .with_single_cert(cert_chain, key)
+        .map_err(|e| {
+            std::io::Error::new(ErrorKind::InvalidData, format!("invalid tls config: {e}"))
+        })
+}
+
+#[actix_web::main]
+async fn main() -> std::io::Result<()> {
+    // 加载环境变量
+    dotenv().ok();
+
+    // 解析命令行参数
+    let cli = Cli::parse();
+
+    // 设置日志级别并初始化 tracing
+    env::set_var("RUST_LOG", &cli.log_level);
+
+    // G-06: 设置全局 panic hook，结构化日志记录 panic 信息
+    std::panic::set_hook(Box::new(|info| {
+        let payload = if let Some(s) = info.payload().downcast_ref::<&str>() {
+            s.to_string()
+        } else if let Some(s) = info.payload().downcast_ref::<String>() {
+            s.clone()
+        } else {
+            "unknown panic".to_string()
+        };
+        let location = info
+            .location()
+            .map(|loc| format!("{}:{}:{}", loc.file(), loc.line(), loc.column()))
+            .unwrap_or_else(|| "unknown".to_string());
+        let backtrace = std::backtrace::Backtrace::force_capture();
+        eprintln!(
+            "PANIC at {}: {}\nBacktrace:\n{}",
+            location, payload, backtrace
+        );
+        // 同时尝试通过 tracing 输出（如果已初始化）
+        log::error!(
+            "PANIC at {}: {} | backtrace: {}",
+            location,
+            payload,
+            backtrace
+        );
+    }));
+
+    // 初始化 tracing 日志系统
+    let log_config = tracing_setup::load_log_config_from_env();
+    if let Err(e) = tracing_setup::init_tracing(&log_config) {
+        eprintln!("Failed to initialize tracing: {}", e);
+        std::process::exit(1);
+    }
+
+    // 创建命令执行器
+    let executor = CommandExecutor::new(cli.clone());
+
+    // 执行命令
+    match executor.execute().await {
+        Ok(()) => return Ok(()),
+        Err(e) => {
+            // 如果是服务器启动标记，继续启动服务器
+            if e.to_string() != "SERVER_START" {
+                log::error!("Command execution failed: {}", e);
+                std::process::exit(1);
+            }
+        }
+    }
+
+    // ====================================================================
+    // 以下是原有的服务器启动逻辑
+    // ====================================================================
+
+    // 从命令行参数获取服务器配置
+    let (host, port) = match &cli.command {
+        Some(Commands::Serve { host, port, .. }) => (host.clone(), *port),
+        _ => {
+            let host = env::var("SERVER_HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
+            let port: u16 = env::var("SERVER_PORT")
+                .unwrap_or_else(|_| "8080".to_string())
+                .parse()
+                .unwrap_or(8080);
+            (host, port)
+        }
+    };
+
+    log::info!("Starting server at {}:{}", host, port);
+
+    // 初始化国际化服务
+    let i18n = I18n::new("locales").expect("Failed to load i18n locales");
+    log::info!("Loaded i18n locales");
+
+    // 创建数据库管理器（供 Casbin、FileService、RepositoryManager 复用）
+    let mut db_manager = crate::repository::DatabaseManager::from_env()
+        .await
+        .expect("Failed to create database manager");
+    let system_metrics = Arc::new(monitoring::SystemMetrics::default());
+    db_manager.set_system_metrics(system_metrics.clone());
+
+    #[cfg(feature = "diesel-backend")]
+    let db_pool = db_manager.diesel_pool().cloned();
+
+    // 初始化审计日志管理器
+    #[cfg(feature = "diesel-backend")]
+    let audit_init = audit::AuditLogManager::new(db_pool.clone()).await;
+
+    #[cfg(not(feature = "diesel-backend"))]
+    let audit_init = audit::AuditLogManager::new().await;
+
+    let audit_manager = match audit_init {
+        Ok(manager) => {
+            log::info!("Audit log manager initialized");
+            Some(Arc::new(manager))
+        }
+        Err(e) => {
+            log::warn!(
+                "Failed to initialize audit log manager: {}. Audit logging disabled.",
+                e
+            );
+            None
+        }
+    };
+
+    // 初始化分析管理器
+    let analytics_manager = match analytics::AnalyticsManager::new().await {
+        Ok(manager) => {
+            log::info!("Analytics manager initialized");
+            Some(Arc::new(manager))
+        }
+        Err(e) => {
+            log::warn!(
+                "Failed to initialize analytics manager: {}. Analytics disabled.",
+                e
+            );
+            None
+        }
+    };
+
+    // 初始化分析查询服务
+    let analytics_query_service = match analytics::AnalyticsQueryService::new().await {
+        Ok(service) => {
+            log::info!("Analytics query service initialized");
+            Some(Arc::new(service))
+        }
+        Err(e) => {
+            log::warn!(
+                "Failed to initialize analytics query service: {}. Analytics queries disabled.",
+                e
+            );
+            None
+        }
+    };
+
+    // 初始化租户服务（统一通过 Repository 选路，避免运行时写死 Diesel）
+    let tenant_service = Arc::new(services::TenantService::new(db_manager.tenant_repository()));
+
+    // 初始化菜单服务（统一通过 Repository 选路，避免运行时写死 Diesel）
+    let menu_service = Arc::new(services::MenuService::new(db_manager.menu_repository()));
+
+    // 初始化认证服务（统一通过 Repository 选路，避免运行时写死 Diesel）
+    let auth_service = {
+        let mut service = services::AuthService::new()
+            .with_user_repository(db_manager.user_repository())
+            .with_refresh_session_repository(db_manager.auth_refresh_session_repository())
+            .with_auth_session_outbox_repository(db_manager.auth_session_outbox_repository());
+        // IM 会话授权策略（backend-copy-plan §2.3 gate im）
+        #[cfg(feature = "im")]
+        {
+            service = service
+                .with_authorization_policy_repository(db_manager.authorization_policy_repository());
+        }
+        #[cfg(feature = "diesel-backend")]
+        if let Some(pool) = db_pool.clone() {
+            service = service.with_session_pool(pool);
+        }
+        if let Some(audit) = &audit_manager {
+            service = service.with_audit(audit.clone());
+        }
+        if let Some(analytics) = &analytics_manager {
+            service = service.with_analytics(analytics.clone());
+        }
+        Arc::new(service)
+    };
+
+    // 协议用户 ID 分配器（feature `im`）；默认构建回退时间戳 ID
+    #[cfg(feature = "im")]
+    let user_id_allocator = im_bootstrap::user_id_allocator(&db_manager).await;
+    #[cfg(not(feature = "im"))]
+    let user_id_allocator = None;
+
+    // 初始化用户服务（统一通过 Repository 选路，避免运行时写死 Diesel）
+    let user_service = Arc::new(services::UserService::new(
+        auth_service.as_ref().clone(),
+        db_manager.user_repository(),
+        audit_manager.clone(),
+        user_id_allocator,
+    ));
+
+    // Initialize Casbin Enforcer with Database Adapter
+    let casbin_model =
+        env::var("CASBIN_MODEL_PATH").unwrap_or_else(|_| "casbin/model.conf".to_string());
+    if let Ok(policy_path) = env::var("CASBIN_POLICY_PATH") {
+        log::warn!(
+            "CASBIN_POLICY_PATH={} is ignored. Casbin policies are loaded from database only.",
+            policy_path
+        );
+    }
+
+    let model = DefaultModel::from_file(&casbin_model)
+        .await
+        .expect("Failed to load Casbin model");
+
+    use repository::DelegatingCasbinRepository;
+    use services::casbin::CasbinService;
+    use services::casbin_adapter::DatabaseAdapter;
+
+    let casbin_repo = Arc::new(DelegatingCasbinRepository::new(
+        db_manager.casbin_repository(),
+    ));
+    let adapter = DatabaseAdapter::new(casbin_repo.clone());
+
+    let enforcer = Enforcer::new(model, adapter)
+        .await
+        .expect("Failed to initialize Casbin enforcer with database adapter");
+    let enforcer = Arc::new(RwLock::new(enforcer));
+
+    let casbin_svc = CasbinService::new(enforcer.clone(), casbin_repo);
+    if let Err(e) = casbin_svc.init_default_policies("default").await {
+        log::warn!("Failed to initialize default policies: {:?}", e);
+    }
+    match casbin_svc.list_domains().await {
+        Ok(domains) => {
+            for domain in domains {
+                if domain == "default" {
+                    continue;
+                }
+                if let Err(e) = casbin_svc.init_default_policies(&domain).await {
+                    log::warn!(
+                        "Failed to ensure baseline policies for domain {}: {:?}",
+                        domain,
+                        e
+                    );
+                }
+            }
+        }
+        Err(e) => {
+            log::warn!(
+                "Failed to list domains when ensuring baseline policies: {:?}",
+                e
+            );
+        }
+    }
+    let casbin_service = Arc::new(RwLock::new(casbin_svc));
+
+    log::info!("Casbin enforcer initialized with database adapter");
+
+    // 加载应用配置
+    let app_config = {
+        use config::AppConfig;
+        AppConfig::load().unwrap_or_default()
+    };
+    log::info!("Application configuration loaded {:?}", &app_config);
+
+    let monitoring_enabled = env::var("MONITORING_ENABLED")
+        .ok()
+        .and_then(|value| value.parse::<bool>().ok())
+        .unwrap_or(app_config.monitoring.enabled);
+    let metrics_path = env::var("MONITORING_METRICS_PATH")
+        .unwrap_or_else(|_| app_config.monitoring.metrics_path.clone());
+
+    // 初始化文件服务（按 DatabaseManager 激活后端统一选路）
+    let file_service = {
+        use services::FileService;
+        use storage::create_storage_backend;
+
+        // 创建存储后端
+        let storage_backend = create_storage_backend(&app_config.filesystem);
+
+        // 创建文件仓储
+        let file_repository = db_manager.file_repository();
+
+        // 创建文件服务
+        let file_svc = FileService::new(
+            storage_backend,
+            app_config.filesystem.clone(),
+            file_repository,
+            if let Some(am) = &audit_manager {
+                Some(am.clone())
+            } else {
+                None
+            },
+        );
+
+        if let Err(e) = file_svc.init().await {
+            return Err(std::io::Error::new(
+                ErrorKind::Other,
+                format!("Failed to initialize file storage backend: {}", e),
+            ));
+        }
+
+        log::info!("File service initialized");
+        Arc::new(RwLock::new(file_svc))
+    };
+
+    // IM runtime（backend-copy-plan §4 / §9）：默认构建不启动、不注册任何 IM app_data
+    #[cfg(feature = "im")]
+    let im_runtime = im_bootstrap::bootstrap_im(
+        db_manager,
+        &host,
+        port,
+        system_metrics.clone(),
+        file_service.clone(),
+        audit_manager.clone(),
+    )
+    .await
+    .map(Arc::new);
+
+    // 读取 CORS 配置
+    let cors_origins = env::var("CORS_ALLOWED_ORIGINS")
+        .unwrap_or_else(|_| "http://localhost:5555,http://127.0.0.1:5555".to_string());
+    let cors_methods = env::var("CORS_ALLOWED_METHODS")
+        .unwrap_or_else(|_| "GET,POST,PUT,DELETE,OPTIONS".to_string());
+    let cors_headers = env::var("CORS_ALLOWED_HEADERS")
+        .unwrap_or_else(|_| "authorization,accept,content-type,x-requested-with".to_string());
+    let cors_credentials = env::var("CORS_SUPPORTS_CREDENTIALS")
+        .unwrap_or_else(|_| "true".to_string())
+        .parse::<bool>()
+        .unwrap_or(true);
+    let cors_max_age = env::var("CORS_MAX_AGE")
+        .unwrap_or_else(|_| "3600".to_string())
+        .parse::<usize>()
+        .unwrap_or(3600);
+
+    log::info!("CORS allowed origins: {}", cors_origins);
+
+    // 克隆数据用于闭包
+    let audit_manager_data = audit_manager.clone();
+    let analytics_manager_data = analytics_manager.clone();
+    let analytics_query_data = analytics_query_service.clone();
+    #[cfg(feature = "im")]
+    let im_runtime_data = im_runtime.clone();
+    let auth_service_data = auth_service.clone();
+    let tenant_service_data = tenant_service.clone();
+    let menu_service_data = menu_service.clone();
+    let user_service_data = user_service.clone();
+    let system_metrics_data = system_metrics.clone();
+    let monitoring_enabled_data = monitoring_enabled;
+    let metrics_path_data = metrics_path.clone();
+
+    let server = HttpServer::new(move || {
+        // CORS 配置 - 从环境变量读取
+        let mut cors = Cors::default();
+
+        // 添加允许的源
+        for origin in cors_origins.split(',') {
+            let origin = origin.trim();
+            if !origin.is_empty() {
+                if origin == "*" {
+                    cors = cors.allow_any_origin();
+                } else {
+                    cors = cors.allowed_origin(origin);
+                }
+            }
+        }
+
+        // 添加允许的方法
+        let methods: Vec<&str> = cors_methods.split(',').map(|s| s.trim()).collect();
+        cors = cors.allowed_methods(methods);
+
+        // 添加允许的请求头
+        for header in cors_headers.split(',') {
+            let header = header.trim().to_lowercase();
+            if !header.is_empty() {
+                cors = cors.allowed_header(
+                    http::header::HeaderName::from_bytes(header.as_bytes()).unwrap(),
+                );
+            }
+        }
+
+        // 支持凭证和缓存时间
+        if cors_credentials {
+            cors = cors.supports_credentials();
+        }
+        cors = cors.max_age(cors_max_age);
+
+        let mut app = App::new()
+            .app_data(web::Data::new(i18n.clone()))
+            .app_data(web::Data::new(enforcer.clone()))
+            .app_data(web::Data::new(casbin_service.clone()))
+            .app_data(web::Data::new(auth_service_data.clone()))
+            .app_data(web::Data::new(app_config.clone()))
+            .app_data(web::Data::new(file_service.clone()))
+            .app_data(web::Data::new(tenant_service_data.clone()))
+            .app_data(web::Data::new(menu_service_data.clone()))
+            .app_data(web::Data::new(user_service_data.clone()));
+
+        if monitoring_enabled_data {
+            app = app
+                .app_data(web::Data::from(system_metrics_data.clone()))
+                .configure(|cfg| monitoring::configure_with_path(cfg, &metrics_path_data));
+        }
+
+        // 添加数据库连接池（仅在运行时实际使用 Diesel 后端时注入）
+        #[cfg(feature = "diesel-backend")]
+        {
+            if let Some(pool) = db_pool.clone() {
+                app = app.app_data(web::Data::new(pool));
+            }
+        }
+
+        // 添加审计管理器（如果可用）
+        if let Some(ref audit) = audit_manager_data {
+            app = app.app_data(web::Data::new(audit.clone()));
+        }
+
+        // 添加分析管理器（如果可用）
+        if let Some(ref analytics) = analytics_manager_data {
+            app = app.app_data(web::Data::new(analytics.clone()));
+        }
+
+        // 添加分析查询服务（如果可用）
+        if let Some(ref analytics_query) = analytics_query_data {
+            app = app.app_data(web::Data::new(analytics_query.clone()));
+        }
+
+        // IM app_data（feature `im`）
+        #[cfg(feature = "im")]
+        if let Some(ref im) = im_runtime_data {
+            app = app
+                .app_data(web::Data::new(im.connection_manager.clone()))
+                .app_data(web::Data::new(im.msg_auth_service.clone()))
+                .app_data(web::Data::new(im.integrated_messaging.clone()));
+            if let Some(ref runtime) = im.cluster_runtime {
+                app = app.app_data(web::Data::new(runtime.clone()));
+            }
+        }
+
+        app
+            // CORS must wrap all request-processing middleware.
+            .wrap(cors)
+            // Tracing 日志中间件
+            .wrap(TracingLogger::default())
+            // HTTP 指标中间件：记录请求量、延迟、in-flight 和字节数。
+            .wrap(middleware::HttpObservabilityMiddleware::new(
+                system_metrics_data.clone(),
+            ))
+            // HTTP 限流中间件（在 auth 之前，按 IP 限流）
+            .wrap(middleware::HttpRateLimiter::from_env(
+                middleware::HttpRateLimitConfig {
+                    window: std::time::Duration::from_secs(
+                        std::env::var("HTTP_RATE_LIMIT_WINDOW_SECS")
+                            .ok()
+                            .and_then(|v| v.parse().ok())
+                            .unwrap_or(60),
+                    ),
+                    max_requests: std::env::var("HTTP_RATE_LIMIT_MAX_REQUESTS")
+                        .ok()
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(120),
+                },
+            ))
+            // 中间件（按逆序执行：最后包装的最先执行）
+            // 执行顺序：AuthMiddleware -> TenantIsolationMiddleware -> I18nMiddleware
+            .wrap(middleware::i18n::I18nMiddleware)
+            .wrap(middleware::TenantIsolationMiddleware)
+            .wrap(middleware::AuthMiddleware::new(auth_service_data.clone()))
+            // API 路由
+            .configure(api::configure)
+            // Integrated messaging + WebSocket routes (feature `im`)
+            .configure(configure_im_routes)
+    });
+
+    let tls_enabled = env::var("APP_TLS_ENABLED")
+        .ok()
+        .and_then(|v| v.parse::<bool>().ok())
+        .unwrap_or(false);
+
+    let server = if tls_enabled {
+        let cert_path = env::var("TLS_CERT_PATH").map_err(|_| {
+            std::io::Error::new(
+                ErrorKind::InvalidInput,
+                "APP_TLS_ENABLED=true but TLS_CERT_PATH is not set",
+            )
+        })?;
+        let key_path = env::var("TLS_KEY_PATH").map_err(|_| {
+            std::io::Error::new(
+                ErrorKind::InvalidInput,
+                "APP_TLS_ENABLED=true but TLS_KEY_PATH is not set",
+            )
+        })?;
+
+        let tls_config = load_tls_config(&cert_path, &key_path)?;
+        log::info!("TLS mode enabled on {}:{}", host, port);
+
+        match server.bind_rustls_0_23((host.as_str(), port), tls_config) {
+            Ok(server) => server,
+            Err(err) => {
+                if err.kind() == ErrorKind::AddrInUse {
+                    return Err(build_addr_in_use_error(&host, port));
+                }
+                return Err(err);
+            }
+        }
+    } else {
+        match server.bind((host.as_str(), port)) {
+            Ok(server) => server,
+            Err(err) => {
+                if err.kind() == ErrorKind::AddrInUse {
+                    return Err(build_addr_in_use_error(&host, port));
+                }
+                return Err(err);
+            }
+        }
+    };
+
+    // G-05: Graceful shutdown with signal handling
+    let server_handle = server.run();
+    let server_task = tokio::spawn(server_handle);
+
+    // Wait for shutdown signals
+    let shutdown_signal = async {
+        let ctrl_c = tokio::signal::ctrl_c();
+        #[cfg(unix)]
+        {
+            use tokio::signal::unix::{signal, SignalKind};
+            let mut sigterm =
+                signal(SignalKind::terminate()).expect("Failed to install SIGTERM handler");
+            tokio::select! {
+                _ = ctrl_c => {
+                    log::info!("Received SIGINT (Ctrl+C), initiating graceful shutdown...");
+                }
+                _ = sigterm.recv() => {
+                    log::info!("Received SIGTERM, initiating graceful shutdown...");
+                }
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            ctrl_c.await.expect("Failed to listen for Ctrl+C");
+            log::info!("Received Ctrl+C, initiating graceful shutdown...");
+        }
+    };
+
+    shutdown_signal.await;
+
+    // Graceful shutdown sequence
+    #[cfg(feature = "im")]
+    if let Some(im) = &im_runtime {
+        im.shutdown().await;
+    }
+
+    log::info!("Shutting down HTTP server...");
+    // The server will stop accepting new connections
+    // Give it a few seconds to finish in-flight requests
+    match tokio::time::timeout(std::time::Duration::from_secs(15), server_task).await {
+        Ok(Ok(Ok(()))) => log::info!("HTTP server shut down cleanly"),
+        Ok(Ok(Err(e))) => log::error!("HTTP server error during shutdown: {}", e),
+        Ok(Err(e)) => log::error!("Server task panicked: {}", e),
+        Err(_) => log::warn!("HTTP server shutdown timed out after 15s"),
+    }
+
+    log::info!("Server shutdown complete");
+    Ok(())
+}

@@ -1,0 +1,47 @@
+rule_files:
+  - alerts.backend.rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: auth session outbox failures fire and recover
+    interval: 1m
+    input_series:
+      - series: 'auth_session_outbox_failures_total'
+        values: '0 1 2 3 4 5 6 7 8 9 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AuthSessionOutboxFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: auth-session-outbox
+            exp_annotations:
+              summary: Authorization-session outbox deliveries are failing
+              description: Durable authorization-session logout side-effect deliveries have failed within the last 10 minutes.
+              runbook: backend/docs/Backend_RPC_Stub清理测试验收文档_2026-07-14.md
+      - eval_time: 35m
+        alertname: AuthSessionOutboxFailures
+        exp_alerts: []
+
+  - name: auth session outbox delivery stalls and recovers
+    interval: 1m
+    input_series:
+      - series: 'auth_session_outbox_delivered_total'
+        values: '1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+      - series: 'auth_session_outbox_last_success_timestamp_seconds'
+        values: '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1500 1500 1500 1500 1500 1500 1500 1500 1500 1500 1500 1500 1500 1500 1500 1500 1500 1500 1500'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: AuthSessionOutboxDeliveryStalled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: auth-session-outbox
+            exp_annotations:
+              summary: Authorization-session outbox delivery has stalled
+              description: Logout side-effect delivery previously succeeded but has not acknowledged an intent for more than 15 minutes.
+              runbook: backend/docs/Backend_RPC_Stub清理测试验收文档_2026-07-14.md
+      - eval_time: 40m
+        alertname: AuthSessionOutboxDeliveryStalled
+        exp_alerts: []

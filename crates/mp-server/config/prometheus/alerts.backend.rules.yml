@@ -1,0 +1,313 @@
+groups:
+  - name: backend.core
+    interval: 30s
+    rules:
+      - alert: BackendDown
+        expr: up{job="backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          component: backend
+        annotations:
+          summary: Backend metrics endpoint is down
+          description: Prometheus cannot scrape Backend /metrics for more than 1 minute.
+
+      - alert: RpcErrorRateHigh
+        expr: |
+          (
+            (sum(rate(backend_rpc_requests_total{status!="ok"}[5m])) or vector(0))
+            /
+            (sum(rate(backend_rpc_requests_total[5m])) or vector(0))
+          ) > 0.05
+          and
+          (sum(rate(backend_rpc_requests_total[5m])) or vector(0)) > 0
+        for: 5m
+        labels:
+          severity: warning
+          component: rpc
+        annotations:
+          summary: RPC error rate is high
+          description: Backend RPC error rate is above 5% for 5 minutes.
+
+      - alert: RpcLatencyHigh
+        expr: |
+          histogram_quantile(0.95, sum(rate(backend_rpc_request_duration_seconds_bucket[5m])) by (le)) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+          component: rpc
+        annotations:
+          summary: RPC p95 latency is high
+          description: Backend RPC p95 latency is above 500 ms for 5 minutes.
+
+      - alert: WebSocketDropSpike
+        expr: sum(rate(backend_ws_connection_close_total[5m])) > 100
+        for: 5m
+        labels:
+          severity: warning
+          component: websocket
+        annotations:
+          summary: WebSocket close rate spike
+          description: Backend WebSocket connection close rate is above 100/s.
+
+      - alert: MessageDeliveryFailureHigh
+        expr: |
+          (
+            sum(rate(backend_im_messages_failed_total{delivery_stage="websocket"}[5m]))
+            /
+            (
+              sum(rate(backend_im_messages_delivered_total{delivery_stage="websocket"}[5m]))
+              + sum(rate(backend_im_messages_failed_total{delivery_stage="websocket"}[5m]))
+            )
+          ) > 0.02
+          and
+          (
+            sum(rate(backend_im_messages_delivered_total{delivery_stage="websocket"}[5m]))
+            + sum(rate(backend_im_messages_failed_total{delivery_stage="websocket"}[5m])) > 0
+          )
+        for: 5m
+        labels:
+          severity: critical
+          component: messaging
+        annotations:
+          summary: Message delivery failure rate is high
+          description: IM message delivery failure rate is above 2%.
+
+      - alert: OfflineQueueBacklogHigh
+        expr: max(backend_im_offline_queue_size) > 100000
+        for: 10m
+        labels:
+          severity: warning
+          component: messaging
+        annotations:
+          summary: Offline queue backlog is high
+          description: IM offline queue size is above 100000 for 10 minutes.
+
+      - alert: UpdatesGetDifferenceLatencyHigh
+        expr: updates_get_difference_latency_ms > 5000
+        for: 5m
+        labels:
+          severity: warning
+          component: updates
+        annotations:
+          summary: Updates getDifference latency is high
+          description: Legacy getDifference average latency is above 5 seconds.
+
+      - alert: PushTerminalFailureHigh
+        expr: sum(rate(backend_updates_external_push_retry_total{result="terminal"}[5m])) > 1
+        for: 5m
+        labels:
+          severity: warning
+          component: push
+        annotations:
+          summary: External push terminal failures are increasing
+          description: External push retry terminal failures are above 1/s.
+
+      - alert: FileUploadFailureHigh
+        expr: |
+          (
+            (
+              sum(rate(backend_file_operations_total{operation=~"upload|multipart_upload",status!="ok"}[5m]))
+              /
+              sum(rate(backend_file_operations_total{operation=~"upload|multipart_upload"}[5m]))
+            ) > 0.02
+          )
+          and
+          (
+            sum(rate(backend_file_operations_total{operation=~"upload|multipart_upload"}[5m])) > 0
+          )
+        for: 5m
+        labels:
+          severity: warning
+          component: file
+        annotations:
+          summary: File upload failure rate is high
+          description: File upload failure rate is above 2%.
+
+      - alert: AuthorizationPolicyRepairFailures
+        expr: increase(authorization_policy_repair_errors_total[10m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+          component: authorization-policy-repair
+        annotations:
+          summary: Authorization-policy repair failures are increasing
+          description: Durable authorization-policy repair batches have failed within the last 10 minutes.
+          runbook: backend/docs/P1-2_AccountSecurityState_设计_2026-08-04.md
+
+      - alert: AuthorizationPolicyRepairStalled
+        expr: |
+          authorization_policy_repair_runs_total > 0
+          and time() - authorization_policy_repair_last_success_timestamp_seconds > 900
+        for: 5m
+        labels:
+          severity: warning
+          component: authorization-policy-repair
+        annotations:
+          summary: Authorization-policy repair has no recent successful batch
+          description: Repair has previously succeeded but has not completed a batch for more than 15 minutes.
+          runbook: backend/docs/P1-2_AccountSecurityState_设计_2026-08-04.md
+
+      - alert: AuthorizationPolicyEventOutboxFailures
+        expr: increase(authorization_policy_event_outbox_failures_total[10m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+          component: authorization-policy-event-outbox
+        annotations:
+          summary: Authorization-policy event outbox deliveries are failing
+          description: Durable authorization-policy event delivery failures have occurred within the last 10 minutes.
+          runbook: backend/docs/P1-2_AccountSecurityState_设计_2026-08-04.md
+
+      - alert: AuthorizationPolicyEventOutboxDeliveryStalled
+        expr: |
+          authorization_policy_event_outbox_delivered_total > 0
+          and time() - authorization_policy_event_outbox_last_success_timestamp_seconds > 900
+        for: 5m
+        labels:
+          severity: warning
+          component: authorization-policy-event-outbox
+        annotations:
+          summary: Authorization-policy event outbox delivery has stalled
+          description: Policy-event delivery previously succeeded but has not acknowledged an intent for more than 15 minutes.
+          runbook: backend/docs/P1-2_AccountSecurityState_设计_2026-08-04.md
+
+      - alert: AuthSessionOutboxFailures
+        expr: increase(auth_session_outbox_failures_total[10m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+          component: auth-session-outbox
+        annotations:
+          summary: Authorization-session outbox deliveries are failing
+          description: Durable authorization-session logout side-effect deliveries have failed within the last 10 minutes.
+          runbook: backend/docs/Backend_RPC_Stub清理测试验收文档_2026-07-14.md
+
+      - alert: AuthSessionOutboxDeliveryStalled
+        expr: |
+          auth_session_outbox_delivered_total > 0
+          and time() - auth_session_outbox_last_success_timestamp_seconds > 900
+        for: 5m
+        labels:
+          severity: warning
+          component: auth-session-outbox
+        annotations:
+          summary: Authorization-session outbox delivery has stalled
+          description: Logout side-effect delivery previously succeeded but has not acknowledged an intent for more than 15 minutes.
+          runbook: backend/docs/Backend_RPC_Stub清理测试验收文档_2026-07-14.md
+
+  - name: backend.infrastructure
+    interval: 30s
+    rules:
+      - alert: HighCPU
+        expr: |
+          100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 85
+        for: 10m
+        labels:
+          severity: warning
+          component: node
+        annotations:
+          summary: Node CPU usage is high
+          description: Node CPU usage is above 85% for 10 minutes.
+
+      - alert: HighMemory
+        expr: |
+          (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 90
+        for: 10m
+        labels:
+          severity: warning
+          component: node
+        annotations:
+          summary: Node memory usage is high
+          description: Node memory usage is above 90% for 10 minutes.
+
+      - alert: DiskWillFill
+        expr: |
+          predict_linear(node_filesystem_avail_bytes{fstype!~"tmpfs|fuse.lxcfs|overlay"}[6h], 24 * 3600) < 0
+        for: 30m
+        labels:
+          severity: warning
+          component: node
+        annotations:
+          summary: Disk may fill within 24 hours
+          description: Filesystem free space is predicted to run out within 24 hours.
+
+      - alert: DbSlowQueryHigh
+        expr: rate(backend_db_slow_queries_total[5m]) > 1
+        for: 5m
+        labels:
+          severity: warning
+          component: database
+        annotations:
+          summary: Database slow query rate is high
+          description: Backend database slow query rate is above 1/s.
+
+      - alert: DatabaseExporterDown
+        expr: up{job=~"postgres|mysql|mongodb|scylla"} == 0
+        for: 5m
+        labels:
+          severity: warning
+          component: database
+        annotations:
+          summary: Database exporter is down
+          description: A configured database exporter or native metrics endpoint is not scrapeable.
+
+      - alert: FoundationDbProbeDown
+        expr: probe_success{job="foundationdb"} == 0
+        for: 5m
+        labels:
+          severity: warning
+          component: foundationdb
+        annotations:
+          summary: FoundationDB TCP probe is failing
+          description: Blackbox exporter cannot connect to FoundationDB on port 4500.
+
+      - alert: RedisCircuitOpen
+        expr: max(backend_redis_circuit_open) > 0
+        for: 1m
+        labels:
+          severity: critical
+          component: redis
+        annotations:
+          summary: Redis circuit breaker is open
+          description: Backend Redis circuit breaker has been open for more than 1 minute.
+
+      - alert: MqBacklogHigh
+        expr: |
+          max by (backend) (backend_mq_backlog) > 100000
+          or max(rabbitmq_queue_messages_ready{job=~"rabbitmq|rabbitmq-per-object",queue!~".*dlq.*|.*dead.*"}) > 100000
+        for: 10m
+        labels:
+          severity: warning
+          component: mq
+        annotations:
+          summary: MQ backlog is high
+          description: Backend MQ backlog or RabbitMQ ready queue messages are above 100000 for 10 minutes.
+
+      - alert: MqConsumerLagHigh
+        expr: |
+          max by (backend) (backend_mq_consumer_lag) > 10000
+          or max(rabbitmq_queue_messages_unacked{job=~"rabbitmq|rabbitmq-per-object",queue!~".*dlq.*|.*dead.*"}) > 10000
+          or max(
+            rabbitmq_queue_messages_ready{job=~"rabbitmq|rabbitmq-per-object",queue!~".*dlq.*|.*dead.*"}
+            unless rabbitmq_queue_consumers{job=~"rabbitmq|rabbitmq-per-object",queue!~".*dlq.*|.*dead.*"} > 0
+          ) > 0
+        for: 10m
+        labels:
+          severity: warning
+          component: mq
+        annotations:
+          summary: MQ consumer lag is high
+          description: Backend MQ consumer lag is above 10000, RabbitMQ unacked messages are above 10000, or RabbitMQ has ready messages without consumers for 10 minutes.
+
+      - alert: MqDeadLetterHigh
+        expr: |
+          increase(backend_mq_dead_letter_total[5m]) > 0
+          or max(rabbitmq_queue_messages_ready{job="rabbitmq-per-object",queue=~".*dlq.*|.*dead.*"}) > 0
+        for: 1m
+        labels:
+          severity: warning
+          component: mq
+        annotations:
+          summary: MQ dead-letter events are increasing
+          description: Backend MQ dead-letter events or RabbitMQ DLQ messages were observed.

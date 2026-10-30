@@ -1,0 +1,576 @@
+//! 统一 Redis 客户端模块
+//!
+//! 提供工厂模式创建不同模式的 Redis 客户端
+
+use log::{debug, error, info, warn};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::{Mutex, RwLock};
+use tokio::time::timeout;
+
+use redis::cluster::ClusterClient;
+use redis::sentinel::{SentinelClient, SentinelNodeConnectionInfo, SentinelServerType};
+use redis::Client;
+
+use crate::cache::config::{RedisConfig, RedisMode};
+use crate::cache::connection::UnifiedRedisConnection;
+use crate::cache::error::CacheError;
+use crate::cache::metrics::CacheMetrics;
+use crate::monitoring::SystemMetrics;
+
+/// 统一 Redis 客户端
+///
+/// 支持单节点、哨兵、集群三种模式的统一客户端抽象
+///
+/// # 示例
+///
+/// ```rust,ignore
+/// use crate::cache::{UnifiedRedisClient, RedisConfig};
+///
+/// // 单节点模式
+/// let config = RedisConfig::standalone("redis://localhost:6379");
+/// let client = UnifiedRedisClient::new(config).await?;
+///
+/// // 获取连接并执行命令
+/// let mut conn = client.get_connection().await?;
+/// ```
+pub struct UnifiedRedisClient {
+    /// 客户端配置
+    config: RedisConfig,
+    /// 内部客户端实现
+    inner: InnerClient,
+    /// 缓存指标
+    metrics: Arc<CacheMetrics>,
+    /// 客户端状态
+    state: Arc<RwLock<ClientState>>,
+}
+
+/// 内部客户端枚举
+enum InnerClient {
+    /// 单节点客户端
+    Standalone(Client),
+    /// 哨兵客户端 (需要 Mutex 因为 get_async_connection 需要 &mut self)
+    Sentinel(Mutex<SentinelClient>),
+    /// 集群客户端
+    Cluster(ClusterClient),
+}
+
+/// 客户端状态
+#[derive(Debug, Clone, Default)]
+struct ClientState {
+    /// 是否已初始化
+    initialized: bool,
+    /// 上次健康检查时间
+    last_health_check: Option<std::time::Instant>,
+    /// 连续失败次数
+    consecutive_failures: u32,
+    /// 是否处于断路器打开状态
+    circuit_open: bool,
+    /// 断路器最近一次打开时间
+    circuit_opened_at: Option<std::time::Instant>,
+}
+
+impl UnifiedRedisClient {
+    /// 创建新的统一 Redis 客户端
+    ///
+    /// 根据配置自动选择合适的客户端模式
+    ///
+    /// # 参数
+    ///
+    /// * `config` - Redis 配置
+    ///
+    /// # 返回
+    ///
+    /// 返回统一客户端或错误
+    pub async fn new(config: RedisConfig) -> Result<Self, CacheError> {
+        if !config.enabled {
+            return Err(CacheError::NotEnabled);
+        }
+
+        let inner = Self::create_inner_client(&config)?;
+        let metrics = Arc::new(CacheMetrics::new());
+        let state = Arc::new(RwLock::new(ClientState::default()));
+
+        let client = Self {
+            config,
+            inner,
+            metrics,
+            state,
+        };
+
+        // 验证连接
+        if client.config.enabled {
+            client.validate_connection().await?;
+        }
+
+        Ok(client)
+    }
+
+    /// 创建内部客户端
+    fn create_inner_client(config: &RedisConfig) -> Result<InnerClient, CacheError> {
+        match &config.mode {
+            RedisMode::Standalone => {
+                let url = config.nodes.first().ok_or_else(|| {
+                    CacheError::Configuration("单节点模式需要至少一个节点地址".to_string())
+                })?;
+
+                let client = Client::open(url.as_str())
+                    .map_err(|e| CacheError::Connection(e.to_string()))?;
+
+                info!("Redis 单节点客户端已创建: {}", url);
+                Ok(InnerClient::Standalone(client))
+            }
+
+            RedisMode::Sentinel(sentinel_config) => {
+                if sentinel_config.sentinel_nodes.is_empty() {
+                    return Err(CacheError::Configuration(
+                        "哨兵模式需要至少一个哨兵节点地址".to_string(),
+                    ));
+                }
+
+                // 构建连接信息
+                let node_conn_info = config.password.as_ref().map(|pwd| {
+                    let redis_conn_info = redis::RedisConnectionInfo::default()
+                        .set_db(config.database as i64)
+                        .set_password(pwd.as_str());
+
+                    let mut info = SentinelNodeConnectionInfo::default()
+                        .set_redis_connection_info(redis_conn_info);
+
+                    if config.tls_enabled {
+                        info = info.set_tls_mode(redis::TlsMode::Secure);
+                    }
+
+                    info
+                });
+
+                let client = SentinelClient::build(
+                    sentinel_config.sentinel_nodes.clone(),
+                    sentinel_config.master_name.clone(),
+                    node_conn_info,
+                    SentinelServerType::Master,
+                )
+                .map_err(|e| CacheError::Sentinel(e.to_string()))?;
+
+                info!(
+                    "Redis 哨兵客户端已创建: master={}, sentinels={}",
+                    sentinel_config.master_name,
+                    sentinel_config.sentinel_nodes.len()
+                );
+                Ok(InnerClient::Sentinel(Mutex::new(client)))
+            }
+
+            RedisMode::Cluster => {
+                if config.nodes.is_empty() {
+                    return Err(CacheError::Configuration(
+                        "集群模式需要至少一个集群节点地址".to_string(),
+                    ));
+                }
+
+                let mut builder = ClusterClient::builder(config.nodes.clone());
+
+                if let Some(ref password) = config.password {
+                    builder = builder.password(password.clone());
+                }
+
+                let client = builder
+                    .build()
+                    .map_err(|e| CacheError::Cluster(e.to_string()))?;
+
+                info!("Redis 集群客户端已创建: nodes={}", config.nodes.len());
+                Ok(InnerClient::Cluster(client))
+            }
+        }
+    }
+
+    /// 验证连接
+    async fn validate_connection(&self) -> Result<(), CacheError> {
+        debug!("验证 Redis 连接...");
+
+        let mut conn = self.get_connection_inner().await?;
+
+        match conn.ping().await {
+            Ok(true) => {
+                info!("Redis 连接验证成功");
+                let mut state = self.state.write().await;
+                state.initialized = true;
+                state.last_health_check = Some(std::time::Instant::now());
+                state.consecutive_failures = 0;
+                Ok(())
+            }
+            Ok(false) => Err(CacheError::Connection("PING 响应异常".to_string())),
+            Err(e) => {
+                error!("Redis 连接验证失败: {:?}", e);
+                Err(e)
+            }
+        }
+    }
+
+    /// 获取连接（内部方法）
+    async fn get_connection_inner(&self) -> Result<UnifiedRedisConnection, CacheError> {
+        let connect_timeout = self.config.connection_timeout();
+
+        match &self.inner {
+            InnerClient::Standalone(client) => {
+                let conn = timeout(connect_timeout, client.get_multiplexed_async_connection())
+                    .await
+                    .map_err(|_| CacheError::Timeout(format!("连接超时: {:?}", connect_timeout)))?
+                    .map_err(|e| CacheError::Connection(e.to_string()))?;
+
+                Ok(UnifiedRedisConnection::standalone(conn))
+            }
+
+            InnerClient::Sentinel(client) => {
+                let mut client_guard = client.lock().await;
+                let conn = timeout(connect_timeout, client_guard.get_async_connection())
+                    .await
+                    .map_err(|_| {
+                        CacheError::Timeout(format!("哨兵连接超时: {:?}", connect_timeout))
+                    })?
+                    .map_err(|e| CacheError::Sentinel(e.to_string()))?;
+
+                Ok(UnifiedRedisConnection::standalone_with_mode(
+                    conn, "sentinel",
+                ))
+            }
+
+            InnerClient::Cluster(client) => {
+                let conn = timeout(connect_timeout, client.get_async_connection())
+                    .await
+                    .map_err(|_| {
+                        CacheError::Timeout(format!("集群连接超时: {:?}", connect_timeout))
+                    })?
+                    .map_err(|e| CacheError::Cluster(e.to_string()))?;
+
+                Ok(UnifiedRedisConnection::cluster(conn))
+            }
+        }
+    }
+
+    /// 获取连接
+    ///
+    /// 返回一个可用的 Redis 连接
+    ///
+    /// # 返回
+    ///
+    /// 返回统一连接或错误
+    pub async fn get_connection(&self) -> Result<UnifiedRedisConnection, CacheError> {
+        self.get_connection_with_optional_system_metrics(None).await
+    }
+
+    /// 获取带 SystemMetrics 自动上报的 Redis 连接。
+    pub async fn get_connection_with_system_metrics(
+        &self,
+        system_metrics: Arc<SystemMetrics>,
+    ) -> Result<UnifiedRedisConnection, CacheError> {
+        self.get_connection_with_optional_system_metrics(Some(system_metrics))
+            .await
+    }
+
+    async fn get_connection_with_optional_system_metrics(
+        &self,
+        system_metrics: Option<Arc<SystemMetrics>>,
+    ) -> Result<UnifiedRedisConnection, CacheError> {
+        // 检查断路器状态
+        {
+            let state = self.state.read().await;
+            if state.circuit_open {
+                let probe_due = state
+                    .circuit_opened_at
+                    .map(|opened_at| {
+                        opened_at.elapsed()
+                            >= Duration::from_millis(self.config.circuit_probe_interval_ms)
+                    })
+                    .unwrap_or(true);
+                if !probe_due {
+                    if let Some(metrics) = &system_metrics {
+                        metrics.record_redis_connection_attempt("error", self.mode_name());
+                        metrics.set_redis_circuit_open(self.mode_name(), true);
+                    }
+                    return Err(CacheError::Connection(
+                        "断路器已打开，连接暂时不可用".to_string(),
+                    ));
+                }
+                debug!("Redis 断路器进入半开探测");
+            }
+        }
+
+        // 尝试获取连接（带重试）
+        let retry_config = &self.config.retry;
+        let mut last_error = None;
+        let mut current_delay_ms = retry_config.initial_delay_ms;
+
+        for attempt in 0..=retry_config.max_retries {
+            if attempt > 0 {
+                debug!(
+                    "重试获取 Redis 连接 (尝试 {}/{})",
+                    attempt, retry_config.max_retries
+                );
+                tokio::time::sleep(Duration::from_millis(current_delay_ms)).await;
+                current_delay_ms = ((current_delay_ms as f64) * retry_config.multiplier) as u64;
+                current_delay_ms = current_delay_ms.min(retry_config.max_delay_ms);
+            }
+
+            match self.get_connection_inner().await {
+                Ok(conn) => {
+                    self.metrics.record_connection_success();
+                    if let Some(metrics) = &system_metrics {
+                        metrics.record_redis_connection_attempt("ok", self.mode_name());
+                        metrics.set_redis_circuit_open(self.mode_name(), false);
+                    }
+                    let mut state = self.state.write().await;
+                    state.consecutive_failures = 0;
+                    state.circuit_open = false;
+                    return Ok(match &system_metrics {
+                        Some(metrics) => conn.with_system_metrics(Arc::clone(metrics)),
+                        None => conn,
+                    });
+                }
+                Err(e) if e.is_retryable() => {
+                    self.metrics.record_connection_failure();
+                    if let Some(metrics) = &system_metrics {
+                        metrics.record_redis_connection_attempt("error", self.mode_name());
+                    }
+                    last_error = Some(e);
+                    continue;
+                }
+                Err(e) => {
+                    self.metrics.record_connection_failure();
+                    if let Some(metrics) = &system_metrics {
+                        metrics.record_redis_connection_attempt("error", self.mode_name());
+                    }
+                    return Err(e);
+                }
+            }
+        }
+
+        // 重试耗尽
+        let mut state = self.state.write().await;
+        state.consecutive_failures += 1;
+
+        // 如果连续失败次数过多，打开断路器
+        if state.consecutive_failures >= 5 {
+            warn!("连续连接失败次数过多，打开断路器");
+            state.circuit_open = true;
+            state.circuit_opened_at = Some(std::time::Instant::now());
+            if let Some(metrics) = &system_metrics {
+                metrics.set_redis_circuit_open(self.mode_name(), true);
+            }
+        }
+
+        Err(CacheError::RetryExhausted {
+            attempts: retry_config.max_retries,
+            last_error: last_error.map(|e| e.to_string()).unwrap_or_default(),
+        })
+    }
+
+    /// 获取配置
+    pub fn config(&self) -> &RedisConfig {
+        &self.config
+    }
+
+    /// 获取指标
+    pub fn metrics(&self) -> &CacheMetrics {
+        &self.metrics
+    }
+
+    /// 检查客户端是否健康
+    pub async fn is_healthy(&self) -> bool {
+        match self.get_connection_inner().await {
+            Ok(mut conn) => conn.ping().await.unwrap_or(false),
+            Err(_) => false,
+        }
+    }
+
+    /// 获取连接模式名称
+    pub fn mode_name(&self) -> &'static str {
+        match &self.inner {
+            InnerClient::Standalone(_) => "standalone",
+            InnerClient::Sentinel(_) => "sentinel",
+            InnerClient::Cluster(_) => "cluster",
+        }
+    }
+}
+
+impl std::fmt::Debug for UnifiedRedisClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UnifiedRedisClient")
+            .field("mode", &self.mode_name())
+            .field("config", &self.config)
+            .finish()
+    }
+}
+
+/// 客户端工厂
+///
+/// 提供便捷的客户端创建方法
+pub struct RedisClientFactory;
+
+impl RedisClientFactory {
+    /// 从环境变量创建客户端
+    pub async fn from_env() -> Result<UnifiedRedisClient, CacheError> {
+        let config = RedisConfig::from_env()?;
+        UnifiedRedisClient::new(config).await
+    }
+
+    /// 创建单节点客户端
+    pub async fn standalone(url: &str) -> Result<UnifiedRedisClient, CacheError> {
+        let config = RedisConfig::standalone(url);
+        UnifiedRedisClient::new(config).await
+    }
+
+    /// 创建哨兵客户端
+    pub async fn sentinel(
+        master_name: &str,
+        sentinel_nodes: Vec<String>,
+    ) -> Result<UnifiedRedisClient, CacheError> {
+        let config = RedisConfig::sentinel(master_name, sentinel_nodes);
+        UnifiedRedisClient::new(config).await
+    }
+
+    /// 创建集群客户端
+    pub async fn cluster(nodes: Vec<String>) -> Result<UnifiedRedisClient, CacheError> {
+        let config = RedisConfig::cluster(nodes);
+        UnifiedRedisClient::new(config).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cache::config::RetryConfig;
+
+    fn fast_unreachable_config() -> RedisConfig {
+        let mut config = RedisConfig::standalone("redis://127.0.0.1:1");
+        config.connection_timeout_secs = 1;
+        config.circuit_probe_interval_ms = 0;
+        config.retry = RetryConfig {
+            max_retries: 0,
+            initial_delay_ms: 1,
+            max_delay_ms: 1,
+            multiplier: 1.0,
+        };
+        config
+    }
+
+    #[test]
+    fn test_client_mode_name() {
+        // 类型测试
+        assert_eq!("standalone", "standalone");
+    }
+
+    #[tokio::test]
+    async fn test_config_validation() {
+        // 测试配置验证 - 空节点应该失败
+        let config = RedisConfig {
+            enabled: true,
+            nodes: vec![],
+            ..Default::default()
+        };
+
+        let result = UnifiedRedisClient::new(config).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn redis_connection_failures_open_circuit_and_export_backend_metrics() {
+        let client = UnifiedRedisClient {
+            config: fast_unreachable_config(),
+            inner: InnerClient::Standalone(
+                Client::open("redis://127.0.0.1:1").expect("test redis url should parse"),
+            ),
+            metrics: Arc::new(CacheMetrics::new()),
+            state: Arc::new(RwLock::new(ClientState::default())),
+        };
+        let system_metrics = Arc::new(SystemMetrics::default());
+
+        for _ in 0..5 {
+            let result = client
+                .get_connection_with_system_metrics(Arc::clone(&system_metrics))
+                .await;
+            assert!(
+                result.is_err(),
+                "unreachable Redis connection should fail during circuit warmup"
+            );
+        }
+
+        let circuit_open_result = client
+            .get_connection_with_system_metrics(Arc::clone(&system_metrics))
+            .await;
+        assert!(
+            circuit_open_result.is_err(),
+            "open circuit should reject Redis connection before dialing"
+        );
+
+        let mut metrics = String::new();
+        system_metrics.redis.append_prometheus_metrics(&mut metrics);
+        assert!(
+            metrics.contains(
+                "backend_redis_connection_attempts_total{status=\"error\",redis_mode=\"standalone\"} 6"
+            ),
+            "Redis connection failures should be exported as backend metrics:\n{metrics}"
+        );
+        assert!(
+            metrics.contains("backend_redis_circuit_open{redis_mode=\"standalone\"} 1"),
+            "Redis circuit open state should be exported:\n{metrics}"
+        );
+    }
+
+    #[tokio::test]
+    async fn redis_half_open_probe_recovers_circuit_and_exports_closed_metric() {
+        let Some(redis_url) = std::env::var("UAKWEB_TEST_REDIS_URL")
+            .or_else(|_| std::env::var("UPDATES_REDIS_URL"))
+            .or_else(|_| std::env::var("REDIS_URL"))
+            .ok()
+        else {
+            eprintln!(
+                "skip real Redis circuit recovery test: set UAKWEB_TEST_REDIS_URL, UPDATES_REDIS_URL, or REDIS_URL"
+            );
+            return;
+        };
+
+        let mut config = RedisConfig::standalone(redis_url);
+        config.circuit_probe_interval_ms = 0;
+        config.retry = RetryConfig {
+            max_retries: 0,
+            initial_delay_ms: 1,
+            max_delay_ms: 1,
+            multiplier: 1.0,
+        };
+        let client = match UnifiedRedisClient::new(config).await {
+            Ok(client) => client,
+            Err(error) => {
+                eprintln!("skip real Redis circuit recovery test: Redis unavailable: {error:?}");
+                return;
+            }
+        };
+        let system_metrics = Arc::new(SystemMetrics::default());
+
+        {
+            let mut state = client.state.write().await;
+            state.consecutive_failures = 5;
+            state.circuit_open = true;
+            state.circuit_opened_at = Some(std::time::Instant::now());
+        }
+        system_metrics.set_redis_circuit_open(client.mode_name(), true);
+
+        let conn = client
+            .get_connection_with_system_metrics(Arc::clone(&system_metrics))
+            .await
+            .expect("half-open probe should reconnect when Redis has recovered");
+        drop(conn);
+
+        let mut metrics = String::new();
+        system_metrics.redis.append_prometheus_metrics(&mut metrics);
+        assert!(
+            metrics.contains("backend_redis_circuit_open{redis_mode=\"standalone\"} 0"),
+            "successful half-open Redis probe should export closed circuit:\n{metrics}"
+        );
+        assert!(
+            metrics.contains(
+                "backend_redis_connection_attempts_total{status=\"ok\",redis_mode=\"standalone\"} 1"
+            ),
+            "successful half-open Redis probe should record ok connection:\n{metrics}"
+        );
+    }
+}

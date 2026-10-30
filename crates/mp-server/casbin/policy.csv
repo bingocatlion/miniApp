@@ -1,0 +1,75 @@
+# ============================================================================
+# Casbin RBAC 策略示例文件（当前后端不加载该文件）
+# 说明：运行时统一使用数据库 casbin_rule 表作为唯一策略来源。
+# ============================================================================
+#
+# 策略格式:
+# - p, role, domain, resource_pattern, action
+# - g, user_id, role, domain
+# - g2, child_role, parent_role, domain
+#
+# 资源匹配模式 (keyMatch2):
+# - /api/v1/users/:id       匹配 /api/v1/users/123
+# - /api/v1/users/*         匹配 /api/v1/users/下的任意路径
+# - /api/v1/**              匹配 /api/v1/下的任意深度路径
+#
+# 操作类型: read, write, delete, manage, connect, * (全部)
+# ============================================================================
+
+# =================================
+# 角色权限策略 (p, role, domain, resource, action)
+# =================================
+
+# 超级管理员 - 全域全权限
+p, super_admin, *, /**, *
+
+# 租户管理员权限 (default 域)
+p, admin, default, /api/v1/system/**, manage
+p, admin, default, /api/v1/admin/**, manage
+p, admin, default, /api/v1/users/**, manage
+p, admin, default, /api/v1/roles/**, manage
+p, admin, default, /api/v1/menus/**, manage
+p, admin, default, /api/v1/policies/**, manage
+p, admin, default, /api/v1/analytics/**, read
+p, admin, default, /api/v1/dashboard/**, manage
+p, admin, default, /api/v1/messages/**, manage
+p, admin, default, websocket, connect
+
+# 普通用户权限
+p, user, default, /api/v1/dashboard/**, read
+p, user, default, /api/v1/profile/**, manage
+p, user, default, /api/v1/users/:id, read
+p, user, default, /api/v1/messages/**, read
+p, user, default, /api/v1/messages/send, write
+p, user, default, websocket, connect
+
+# 只读用户权限
+p, viewer, default, /api/v1/dashboard/**, read
+p, viewer, default, /api/v1/profile, read
+p, viewer, default, websocket, connect
+
+# 消息管理员权限
+p, message_admin, default, /api/v1/messages/**, manage
+p, message_admin, default, /api/v1/messages/broadcast, write
+
+# =================================
+# 角色继承 (g2, child_role, parent_role, domain)
+# =================================
+
+# admin 继承 user 的权限
+g2, admin, user, default
+
+# user 继承 viewer 的权限
+g2, user, viewer, default
+
+# super_admin 继承所有租户的 admin 权限
+g2, super_admin, admin, *
+
+# =================================
+# 用户-角色分配示例 (g, user_id, role, domain)
+# 注意: 生产环境应通过 API 动态管理
+# =================================
+
+# 示例: 为用户分配角色
+# g, 00000000-0000-0000-0000-000000000001, admin, default
+# g, 00000000-0000-0000-0000-000000000002, user, default

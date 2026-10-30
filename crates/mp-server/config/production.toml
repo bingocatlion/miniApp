@@ -1,0 +1,36 @@
+# 生产环境配置
+# 覆盖 default.toml 中的配置
+
+[server]
+host = "0.0.0.0"
+port = 8080
+
+[database]
+max_connections = 50
+
+# 生产环境启用审计日志
+[audit]
+enabled = true
+backend = "quickwit"
+
+[audit.quickwit]
+url = "http://quickwit:7280"
+index = "audit-logs"
+batch_size = 200
+flush_interval = 3
+
+# 生产环境启用分析
+[analytics]
+enabled = true
+backend = "clickhouse"
+
+[analytics.clickhouse]
+url = "http://clickhouse:8123"
+database = "analytics"
+
+[monitoring]
+enabled = true
+metrics_path = "/metrics"
+
+[websocket]
+max_connections = 50000

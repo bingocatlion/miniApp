@@ -1,0 +1,105 @@
+-- roles.sql — database roles and the GRANT matrix (db/schema.md header and §12, services/mp-server.md §7).
+-- Order: mp-migrate up -> roles.sql -> rls.sql (ops/cicd-and-migrations.md §6). Idempotent: every statement either
+-- checks first or is a GRANT/REVOKE that converges, so running it twice leaves `\dp` unchanged.
+--
+-- Role model (all NOLOGIN; login users are granted membership by IaC / the local bootstrap, never created here):
+--   mp_migrator          owns every schema and table (runs migrations, bypasses RLS: no FORCE). Never used by services.
+--   mp_<d>_app           single writer of schema mp_<d>: DML on its own schema; INSERT on the shared outbox tables.
+--   mp_<d>_readonly      SELECT on its own schema.
+--   mp_<d>_worker        background jobs; member of mp_<d>_app; RLS policy p_worker_all (all tenants).
+--   mp_ops_readonly      operator cross-tenant SELECT on every mp_ schema and the kept public tables (p_ops_read).
+-- Kept backend tables in public (0001): SELECT for every app / readonly role; writers: tenants -> mp_saas_app,
+-- files -> mp_file_app, users / routers / casbin_rule / auth_refresh_sessions / auth_session_outbox -> mp_identity_app.
+-- Roles, membership and grants are cluster-wide or per database; each CREATE ROLE / GRANT role runs only when missing.
+
+DO $$
+DECLARE
+  d text;
+  r text;
+  domains constant text[] := ARRAY['platform', 'saas', 'identity', 'developer', 'miniapp', 'review', 'release', 'dist',
+                                   'auth', 'search', 'analytics', 'audit', 'notify', 'file'];
+  kept constant text[] := ARRAY['tenants', 'users', 'routers', 'casbin_rule', 'files', 'auth_refresh_sessions', 'auth_session_outbox'];
+  kept_writer constant text[] := ARRAY['mp_saas_app', 'mp_identity_app', 'mp_identity_app', 'mp_identity_app', 'mp_file_app',
+                                       'mp_identity_app', 'mp_identity_app'];
+  i int;
+BEGIN
+  FOREACH r IN ARRAY ARRAY['mp_migrator', 'mp_ops_readonly'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+      BEGIN
+        EXECUTE format('CREATE ROLE %I NOLOGIN', r);
+      EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
+      END;
+    END IF;
+  END LOOP;
+  EXECUTE 'GRANT USAGE ON SCHEMA mp_platform TO mp_ops_readonly';
+
+  FOREACH d IN ARRAY domains LOOP
+    FOREACH r IN ARRAY ARRAY['mp_' || d || '_app', 'mp_' || d || '_readonly', 'mp_' || d || '_worker'] LOOP
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+        BEGIN
+          EXECUTE format('CREATE ROLE %I NOLOGIN', r);
+        EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
+        END;
+      END IF;
+    END LOOP;
+    IF NOT pg_has_role('mp_' || d || '_worker', 'mp_' || d || '_app', 'MEMBER') THEN
+      EXECUTE format('GRANT %I TO %I', 'mp_' || d || '_app', 'mp_' || d || '_worker');
+    END IF;
+
+    EXECUTE format('REVOKE ALL ON SCHEMA %I FROM PUBLIC', 'mp_' || d);
+    -- shared helpers (uuid_v7, DOMAINs, partition helpers)
+    EXECUTE format('GRANT USAGE ON SCHEMA mp_platform TO %I, %I', 'mp_' || d || '_app', 'mp_' || d || '_readonly');
+    EXECUTE format('GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA mp_platform TO %I', 'mp_' || d || '_app');
+    -- writer
+    EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', 'mp_' || d, 'mp_' || d || '_app');
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA %I TO %I', 'mp_' || d, 'mp_' || d || '_app');
+    EXECUTE format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA %I TO %I', 'mp_' || d, 'mp_' || d || '_app');
+    EXECUTE format('GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA %I TO %I', 'mp_' || d, 'mp_' || d || '_app');
+    -- readers
+    EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I, mp_ops_readonly', 'mp_' || d, 'mp_' || d || '_readonly');
+    EXECUTE format('GRANT SELECT ON ALL TABLES IN SCHEMA %I TO %I, mp_ops_readonly', 'mp_' || d, 'mp_' || d || '_readonly');
+    -- future objects created by the migrating role inherit the same matrix
+    EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %I GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I', 'mp_' || d, 'mp_' || d || '_app');
+    EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %I GRANT SELECT ON TABLES TO %I, mp_ops_readonly', 'mp_' || d, 'mp_' || d || '_readonly');
+    EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %I GRANT USAGE, SELECT ON SEQUENCES TO %I', 'mp_' || d, 'mp_' || d || '_app');
+
+    -- kept public tables: every domain reads them
+    FOREACH r IN ARRAY kept LOOP
+      EXECUTE format('GRANT SELECT ON public.%I TO %I, %I', r, 'mp_' || d || '_app', 'mp_' || d || '_readonly');
+    END LOOP;
+
+    -- shared outbox / infrastructure tables written inside the handler's single TenantTx (mp-server.md §7, design
+    -- Decision 7 and 9): idempotency record, search / analytics outbox, audit, webhook, inbox and mail queues.
+    EXECUTE format('GRANT USAGE ON SCHEMA mp_search, mp_analytics, mp_audit, mp_notify TO %I', 'mp_' || d || '_app');
+    EXECUTE format('GRANT SELECT, INSERT ON mp_platform.idempotency_key TO %I', 'mp_' || d || '_app');
+    EXECUTE format('GRANT INSERT ON mp_search.search_outbox, mp_analytics.analytics_outbox, mp_audit.audit_log, '
+                   'mp_notify.webhook_delivery, mp_notify.inbox_item, mp_notify.mail_queue TO %I', 'mp_' || d || '_app');
+    EXECUTE format('GRANT USAGE ON SEQUENCE mp_search.search_outbox_id_seq, mp_search.generation_seq, '
+                   'mp_analytics.analytics_outbox_id_seq, mp_audit.audit_log_id_seq, mp_notify.webhook_delivery_id_seq, '
+                   'mp_notify.inbox_item_id_seq, mp_notify.mail_queue_id_seq TO %I', 'mp_' || d || '_app');
+  END LOOP;
+
+  -- kept public tables: single writers and operator reads
+  FOR i IN 1 .. array_length(kept, 1) LOOP
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON public.%I TO %I', kept[i], kept_writer[i]);
+    EXECUTE format('GRANT SELECT ON public.%I TO mp_ops_readonly', kept[i]);
+  END LOOP;
+  GRANT USAGE, SELECT ON SEQUENCE public.routers_id_seq, public.casbin_rule_id_seq TO mp_identity_app;
+
+  -- Append-only tables: the writer may INSERT and SELECT only (parents and every partition).
+  FOR r IN
+    SELECT format('%I.%I', n.nspname, c.relname)
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE c.relkind IN ('r', 'p')
+       AND ((n.nspname = 'mp_audit' AND (c.relname = 'audit_log' OR c.relname LIKE 'audit\_log\_p%'))
+         OR (n.nspname = 'mp_release' AND (c.relname = 'release_event' OR c.relname LIKE 'release\_event\_p%')))
+     ORDER BY 1
+  LOOP
+    EXECUTE format('REVOKE UPDATE, DELETE ON %s FROM %I', r, CASE WHEN r LIKE 'mp_audit.%' THEN 'mp_audit_app' ELSE 'mp_release_app' END);
+  END LOOP;
+
+  -- The startup assertion (mp_migrations::assert_no_pending) and `mp-migrate check` run as non-owner service roles.
+  IF to_regclass('public.__diesel_schema_migrations') IS NOT NULL THEN
+    GRANT SELECT ON public.__diesel_schema_migrations TO PUBLIC;
+  END IF;
+END $$;

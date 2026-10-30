@@ -1,0 +1,779 @@
+#![cfg(feature = "diesel-backend")]
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use async_trait::async_trait;
+use diesel::r2d2::{ConnectionManager, Pool};
+use im_protocol::protocol::UkUpdate;
+use mp_server::repository::DevicePushProvider;
+use mp_server::updates::backends::diesel_unified_backend::{
+    DieselCountersFacade, DieselUpdatesBackend,
+};
+use mp_server::updates::config::UpdatesPoolConfig;
+use mp_server::updates::event_bus::dead_letter_store::{
+    new_sql_store, DeadLetterRecord, DeadLetterStatus, DeadLetterStore,
+};
+use mp_server::updates::push::{
+    test_resolved_device_push_token, ExternalPushFailureRecord, ExternalPushFailureStatus,
+    ExternalPushFailureStore, ExternalPushProvider, ExternalPushRetryWorker,
+    ExternalPushRetryWorkerConfig, ExternalPushTokenResolver, InMemoryExternalPushTokenResolver,
+    PushPayload, PushResult,
+};
+use mp_server::updates::traits::counters::{PtsCounter, QtsCounter};
+use mp_server::updates::traits::delivery_msg_id_map::{
+    DeliveryMsgIdMapStore, DeliveryMsgIdMapping,
+};
+use mp_server::updates::traits::event_dedup::EventDedupStore;
+use mp_server::updates::traits::message_stores::{
+    ChannelMessageStore, PtsMessageStore, QtsMessageStore,
+};
+use mp_server::updates::traits::push_progress::DevicePushProgress;
+use mp_server::updates::traits::seq_queue::SeqQueueStore;
+use mp_server::updates::types::{PushType, UpdateMessage, UpdatePartitionKey};
+
+fn updates_postgres_url() -> Option<String> {
+    match std::env::var("UPDATES_POSTGRES_URL") {
+        Ok(value) if !value.trim().is_empty() => Some(value),
+        _ => {
+            eprintln!("skip real postgres updates runtime test: UPDATES_POSTGRES_URL is not set");
+            None
+        }
+    }
+}
+
+fn unique_suffix(test_name: &str) -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system time before epoch")
+        .as_nanos();
+    format!("{test_name}_{nanos}")
+}
+
+fn postgres_backend() -> Option<DieselUpdatesBackend> {
+    let url = updates_postgres_url()?;
+    let pool_config = UpdatesPoolConfig {
+        max_size: 2,
+        min_idle: None,
+        connection_timeout_ms: 10_000,
+        idle_timeout_secs: Some(1),
+    };
+    match DieselUpdatesBackend::from_url_with_config(&url, Duration::from_secs(300), &pool_config) {
+        Ok(backend) => Some(backend),
+        Err(err) => {
+            panic!("UPDATES_POSTGRES_URL is set but PostgreSQL updates backend failed: {err}")
+        }
+    }
+}
+
+#[derive(Debug)]
+struct RecordingProvider {
+    calls: AtomicUsize,
+}
+
+#[async_trait]
+impl ExternalPushProvider for RecordingProvider {
+    fn name(&self) -> &str {
+        "fcm"
+    }
+
+    async fn send(&self, _device_token: &str, _payload: &PushPayload) -> PushResult {
+        self.calls.fetch_add(1, Ordering::Relaxed);
+        PushResult::Sent
+    }
+
+    fn is_available(&self) -> bool {
+        true
+    }
+}
+
+fn postgres_dead_letter_store() -> Option<Arc<dyn DeadLetterStore>> {
+    let url = updates_postgres_url()?;
+    let manager = ConnectionManager::<mp_server::db::DbConnection>::new(url);
+    let pool: mp_server::db::DbPool = Pool::builder()
+        .max_size(2)
+        .connection_timeout(Duration::from_secs(10))
+        .build(manager)
+        .expect("UPDATES_POSTGRES_URL is set but PostgreSQL DLQ pool failed");
+    Some(new_sql_store(pool).expect("create PostgreSQL dead letter store"))
+}
+
+fn runtime_message(
+    app_id: i64,
+    channel_id: Option<i64>,
+    user_id: i64,
+    device_id: i64,
+    pts: i64,
+    qts: i64,
+    seq: i64,
+    pts_count: i32,
+    qts_count: i32,
+    target_device_id: Option<i64>,
+    account_seq: Option<i64>,
+    delivery_seq: Option<i64>,
+    event_id: &str,
+) -> UpdateMessage {
+    UpdateMessage {
+        app_id,
+        channel_id,
+        user_id,
+        device_id,
+        pts,
+        qts,
+        seq,
+        pts_count,
+        qts_count,
+        target_device_id,
+        account_seq,
+        delivery_seq,
+        event_id: Some(event_id.to_string()),
+        update: UkUpdate { kind: None },
+    }
+}
+
+fn postgres_dead_letter_record(id: &str, next_retry_at: i64) -> DeadLetterRecord {
+    DeadLetterRecord {
+        id: id.to_string(),
+        event: mp_server::updates::types::UpdatesEvent::WritePts(runtime_message(
+            94_000, None, 42, 3, 1, 0, 1, 1, 0, None, None, None, id,
+        )),
+        retry_count: 0,
+        reason: "PTS_STORE_DOWN".to_string(),
+        created_at: 1_000,
+        status: DeadLetterStatus::Pending,
+        attempt_count: 0,
+        last_attempt_at: None,
+        next_retry_at: Some(next_retry_at),
+        resolved_at: None,
+        last_error: Some("PTS_STORE_DOWN".to_string()),
+        claim_status: Some("claimed".to_string()),
+        watermark_may_have_advanced: true,
+        delivery_seq_may_have_advanced: false,
+        replayed_from_event_id: None,
+    }
+}
+
+fn external_push_failure_record(suffix: &str, next_retry_at: i64) -> ExternalPushFailureRecord {
+    let mut record = ExternalPushFailureRecord::terminal(
+        93_000,
+        suffix.len() as i64 + 42,
+        vec![suffix.len() as i64 + 7],
+        Some(suffix.len() as i64 + 7),
+        PushType::PtsUpdate,
+        "fcm",
+        "FCM_DOWN",
+        1_800_000_000,
+        "provider_unavailable",
+    );
+    record.event_id_or_msg_id = Some(format!("event-{suffix}"));
+    record.status = ExternalPushFailureStatus::Pending;
+    record.next_retry_at = Some(next_retry_at);
+    record.next_retry_at_or_status = format!("pending:{next_retry_at}");
+    record.last_error = Some("FCM_DOWN".to_string());
+    record
+}
+
+#[test]
+fn postgres_event_dedup_store_claims_event_once_skips_without_env() {
+    let Some(backend) = postgres_backend() else {
+        return;
+    };
+    let event_id = format!("event-{}", unique_suffix("claim"));
+
+    assert!(
+        backend.claim_event(&event_id, 2_000).expect("claim first"),
+        "first claim must win"
+    );
+    assert!(
+        !backend
+            .claim_event(&event_id, 2_000)
+            .expect("claim duplicate"),
+        "duplicate claim must be rejected"
+    );
+}
+
+#[test]
+fn postgres_event_dedup_store_gc_removes_expired_records_skips_without_env() {
+    let Some(backend) = postgres_backend() else {
+        return;
+    };
+    let expired_event_id = format!("event-{}", unique_suffix("expired"));
+    let active_event_id = format!("event-{}", unique_suffix("active"));
+
+    assert!(
+        backend
+            .claim_event(&expired_event_id, 100)
+            .expect("claim expired event"),
+        "expired event first claim must win"
+    );
+    assert!(
+        backend
+            .claim_event(&active_event_id, 300)
+            .expect("claim active event"),
+        "active event first claim must win"
+    );
+
+    assert_eq!(
+        backend
+            .delete_expired_events(200)
+            .expect("delete expired events"),
+        1,
+        "only expired events should be removed"
+    );
+    assert!(
+        backend
+            .claim_event(&expired_event_id, 300)
+            .expect("claim expired event after gc"),
+        "expired event should be claimable after GC"
+    );
+    assert!(
+        !backend
+            .claim_event(&active_event_id, 300)
+            .expect("claim active event after gc"),
+        "active event should remain deduplicated"
+    );
+}
+
+#[test]
+fn postgres_external_push_failure_store_lifecycle_skips_without_env() {
+    let Some(backend) = postgres_backend() else {
+        return;
+    };
+    let suffix = unique_suffix("external_push_failure");
+    let record = external_push_failure_record(&suffix, 100);
+    let failure_key = record.failure_key();
+    assert!(backend.supports_retry_worker_claim_cas());
+
+    backend
+        .save_failure(record)
+        .expect("save external push failure");
+    let mut duplicate = external_push_failure_record(&suffix, 120);
+    duplicate.first_failed_at = 1_900_000_000;
+    duplicate.last_failed_at = 1_900_000_120;
+    duplicate.last_error = Some("FCM_STILL_DOWN".to_string());
+    backend
+        .save_failure(duplicate)
+        .expect("upsert duplicate external push failure");
+
+    let due = backend
+        .list_due(150, 10)
+        .expect("list due external push failures");
+    let matching_due: Vec<_> = due
+        .iter()
+        .filter(|stored| stored.failure_key() == failure_key)
+        .collect();
+    assert_eq!(
+        matching_due.len(),
+        1,
+        "same failure_key should upsert instead of inserting duplicate failures"
+    );
+    let stored = matching_due[0];
+    assert_eq!(stored.status, ExternalPushFailureStatus::Pending);
+    assert_eq!(stored.next_retry_at, Some(120));
+    assert_eq!(stored.first_failed_at, 1_800_000_000);
+    assert_eq!(stored.last_failed_at, 1_900_000_120);
+    assert_eq!(stored.provider, "fcm");
+    assert_eq!(stored.last_error.as_deref(), Some("FCM_STILL_DOWN"));
+
+    assert!(
+        backend
+            .claim_retrying(&failure_key, 0, 1, 250)
+            .expect("claim retrying"),
+        "first retry worker claim must win"
+    );
+    assert!(
+        !backend
+            .claim_retrying(&failure_key, 0, 1, 250)
+            .expect("stale retrying claim"),
+        "a second worker with the stale pending snapshot must lose the CAS"
+    );
+    let retrying = backend
+        .list_failures(20)
+        .expect("list retrying external push failures")
+        .into_iter()
+        .find(|stored| stored.failure_key() == failure_key)
+        .expect("claimed failure should remain queryable");
+    assert_eq!(retrying.status, ExternalPushFailureStatus::Retrying);
+    assert_eq!(retrying.attempt_count, 1);
+    assert_eq!(retrying.next_retry_at, Some(250));
+    assert!(
+        backend
+            .list_due(249, 10)
+            .expect("list due after retrying")
+            .iter()
+            .all(|stored| stored.failure_key() != failure_key),
+        "retrying records are not due before their lease expires"
+    );
+
+    backend
+        .reschedule_pending(&failure_key, 1, 400, "FCM_RETRYABLE")
+        .expect("reschedule pending");
+    assert!(
+        backend
+            .list_due(399, 10)
+            .expect("list before reschedule deadline")
+            .iter()
+            .all(|stored| stored.failure_key() != failure_key),
+        "rescheduled failures must not be due before their next retry time"
+    );
+    let rescheduled = backend
+        .list_due(400, 10)
+        .expect("list at reschedule deadline")
+        .into_iter()
+        .find(|stored| stored.failure_key() == failure_key)
+        .expect("rescheduled failure should become due at its deadline");
+    assert_eq!(rescheduled.status, ExternalPushFailureStatus::Pending);
+    assert_eq!(rescheduled.attempt_count, 1);
+    assert_eq!(rescheduled.next_retry_at, Some(400));
+    assert_eq!(rescheduled.first_failed_at, 1_800_000_000);
+    assert_eq!(rescheduled.last_error.as_deref(), Some("FCM_RETRYABLE"));
+
+    backend
+        .mark_succeeded(&failure_key)
+        .expect("mark succeeded");
+    let latest = backend
+        .list_failures(20)
+        .expect("list external push failures");
+    let stored = latest
+        .iter()
+        .find(|stored| stored.failure_key() == failure_key)
+        .expect("succeeded failure should remain queryable");
+    assert_eq!(stored.status, ExternalPushFailureStatus::Succeeded);
+    assert_eq!(stored.next_retry_at, None);
+    assert_eq!(stored.next_retry_at_or_status, "succeeded");
+
+    let terminal_suffix = unique_suffix("external_push_failure_terminal");
+    let terminal = external_push_failure_record(&terminal_suffix, 100);
+    let terminal_key = terminal.failure_key();
+    backend
+        .save_failure(terminal)
+        .expect("save terminal external push failure");
+    backend
+        .mark_terminal(&terminal_key, "provider_disabled")
+        .expect("mark terminal");
+    assert!(
+        backend
+            .list_due(1_000, 10)
+            .expect("list due after terminal")
+            .iter()
+            .all(|stored| stored.failure_key() != terminal_key),
+        "terminal records must not be due"
+    );
+}
+
+#[test]
+fn postgres_external_push_failure_store_persists_across_instances_skips_without_env() {
+    let Some(backend) = postgres_backend() else {
+        return;
+    };
+    let suffix = unique_suffix("external_push_failure_persist");
+    let record = external_push_failure_record(&suffix, 100);
+    let failure_key = record.failure_key();
+
+    backend
+        .save_failure(record)
+        .expect("save external push failure");
+    drop(backend);
+
+    let Some(reopened) = postgres_backend() else {
+        return;
+    };
+    let latest = reopened
+        .list_failures(50)
+        .expect("list external push failures after reopen");
+    let stored = latest
+        .iter()
+        .find(|stored| stored.failure_key() == failure_key)
+        .expect("saved failure should persist across backend instances");
+
+    assert_eq!(stored.status, ExternalPushFailureStatus::Pending);
+    assert_eq!(stored.next_retry_at, Some(100));
+    assert_eq!(
+        stored.event_id_or_msg_id.as_deref(),
+        Some(format!("event-{suffix}").as_str())
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires the task-owned PostgreSQL runner; run with --ignored --exact"]
+async fn postgres_external_push_retry_worker_persists_success_after_backend_reopen() {
+    // given
+    let backend = Arc::new(postgres_backend().expect("UPDATES_POSTGRES_URL is required"));
+    let suffix = unique_suffix("external_push_retry_worker");
+    let record = external_push_failure_record(&suffix, 100);
+    let failure_key = record.failure_key();
+    let user_id = suffix.len() as i64 + 42;
+    let device_id = suffix.len() as i64 + 7;
+    backend.save_failure(record).expect("save pending failure");
+
+    let token_resolver = Arc::new(InMemoryExternalPushTokenResolver::new());
+    token_resolver.insert(test_resolved_device_push_token(
+        93_000,
+        user_id,
+        device_id,
+        DevicePushProvider::Fcm,
+        "postgres-worker-token",
+    ));
+    let provider = Arc::new(RecordingProvider {
+        calls: AtomicUsize::new(0),
+    });
+    let worker = ExternalPushRetryWorker::new(
+        backend.clone() as Arc<dyn ExternalPushFailureStore>,
+        token_resolver as Arc<dyn ExternalPushTokenResolver>,
+        vec![provider.clone() as Arc<dyn ExternalPushProvider>],
+        ExternalPushRetryWorkerConfig {
+            batch_size: 10,
+            max_attempts: 3,
+            base_backoff_seconds: 60,
+        },
+    );
+
+    // when
+    let report = worker
+        .run_once(100)
+        .await
+        .expect("run PostgreSQL retry worker");
+
+    // then
+    assert_eq!(report.due, 1);
+    assert_eq!(report.retrying, 1);
+    assert_eq!(report.succeeded, 1);
+    assert_eq!(provider.calls.load(Ordering::Relaxed), 1);
+    drop(worker);
+    drop(backend);
+
+    let reopened = postgres_backend().expect("reopen PostgreSQL updates backend");
+    let stored = reopened
+        .list_failures(20)
+        .expect("list persisted retry result")
+        .into_iter()
+        .find(|stored| stored.failure_key() == failure_key)
+        .expect("retry result should persist after reopen");
+    assert_eq!(stored.status, ExternalPushFailureStatus::Succeeded);
+    assert!(reopened
+        .list_due(10_000, 20)
+        .expect("list due after reopen")
+        .into_iter()
+        .all(|stored| stored.failure_key() != failure_key));
+}
+
+#[test]
+fn dead_letter_store_lifecycle_runtime_skips_without_env() {
+    let Some(store) = postgres_dead_letter_store() else {
+        return;
+    };
+    let suffix = unique_suffix("dead_letter_lifecycle");
+    let due_id = format!("postgres-dlq-due-{suffix}");
+    let future_id = format!("postgres-dlq-future-{suffix}");
+
+    store
+        .save(postgres_dead_letter_record(&due_id, 100))
+        .expect("save due dead letter");
+    store
+        .save(postgres_dead_letter_record(&future_id, 900))
+        .expect("save future dead letter");
+
+    let due = store.list_due(200, 10).expect("list due dead letters");
+    let matching_due: Vec<_> = due.iter().filter(|record| record.id == due_id).collect();
+    assert_eq!(matching_due.len(), 1);
+    assert_eq!(matching_due[0].status, DeadLetterStatus::Pending);
+    assert_eq!(matching_due[0].next_retry_at, Some(100));
+    assert_eq!(matching_due[0].claim_status.as_deref(), Some("claimed"));
+    assert!(matching_due[0].watermark_may_have_advanced);
+
+    store.mark_retrying(&due_id, 1, 300).expect("mark retrying");
+    assert!(
+        store
+            .list_due(400, 10)
+            .expect("list retrying")
+            .iter()
+            .all(|record| record.id != due_id),
+        "retrying records must not be due"
+    );
+
+    store
+        .append_attempt(&due_id, "POSTGRES_STILL_DOWN", Some(450))
+        .expect("append attempt");
+    let due = store.list_due(500, 10).expect("list rescheduled due");
+    let retry_due = due
+        .iter()
+        .find(|record| record.id == due_id)
+        .expect("rescheduled record should be due");
+    assert_eq!(retry_due.attempt_count, 2);
+    assert_eq!(retry_due.last_error.as_deref(), Some("POSTGRES_STILL_DOWN"));
+    assert_eq!(
+        retry_due.reason, "PTS_STORE_DOWN",
+        "append_attempt must preserve original reason"
+    );
+
+    store.mark_resolved(&due_id, 600).expect("mark resolved");
+    assert!(
+        store
+            .list_due(700, 10)
+            .expect("list resolved")
+            .iter()
+            .all(|record| record.id != due_id),
+        "resolved records must not be due"
+    );
+
+    store
+        .mark_terminal(&future_id, "manual_review_required")
+        .expect("mark terminal");
+    assert!(
+        store
+            .list_due(1_000, 10)
+            .expect("list terminal")
+            .iter()
+            .all(|record| record.id != future_id),
+        "terminal records must not be due"
+    );
+    let records = store.list(50).expect("list records");
+    let terminal = records
+        .iter()
+        .find(|record| record.id == future_id)
+        .expect("terminal record should remain queryable");
+    assert_eq!(terminal.status, DeadLetterStatus::Terminal);
+    assert_eq!(
+        terminal.last_error.as_deref(),
+        Some("manual_review_required")
+    );
+}
+
+#[test]
+fn postgres_four_layer_fields_round_trip_skips_without_env() {
+    let Some(backend) = postgres_backend() else {
+        return;
+    };
+    let suffix = unique_suffix("four_layer_fields");
+    let app_id = 90_000;
+    let user_id = suffix.len() as i64 + 42;
+    let device_id = suffix.len() as i64 + 7;
+    let channel_id = suffix.len() as i64 + 1_001;
+    let user_key = UpdatePartitionKey::User { app_id, user_id };
+    let device_key = UpdatePartitionKey::Device {
+        app_id,
+        user_id,
+        device_id,
+    };
+    let channel_key = UpdatePartitionKey::Channel { app_id, channel_id };
+
+    let pts = runtime_message(
+        app_id,
+        None,
+        user_id,
+        device_id,
+        10,
+        0,
+        101,
+        3,
+        0,
+        None,
+        Some(201),
+        None,
+        &format!("pts-{suffix}"),
+    );
+    let qts = runtime_message(
+        app_id,
+        None,
+        user_id,
+        device_id,
+        0,
+        12,
+        102,
+        0,
+        4,
+        Some(device_id),
+        Some(202),
+        None,
+        &format!("qts-{suffix}"),
+    );
+    let channel = runtime_message(
+        app_id,
+        Some(channel_id),
+        0,
+        device_id,
+        20,
+        0,
+        0,
+        2,
+        0,
+        None,
+        None,
+        None,
+        &format!("channel-{suffix}"),
+    );
+    let seq = runtime_message(
+        app_id,
+        None,
+        user_id,
+        device_id,
+        0,
+        0,
+        999,
+        0,
+        0,
+        Some(device_id),
+        None,
+        Some(30),
+        &format!("seq-{suffix}"),
+    );
+
+    backend
+        .append_pts_message(user_key, pts.clone())
+        .expect("append pts");
+    backend
+        .append_qts_message(device_key, qts.clone())
+        .expect("append qts");
+    backend
+        .append_channel_message(channel_key, channel.clone())
+        .expect("append channel");
+    backend
+        .enqueue(device_key, seq.clone())
+        .expect("enqueue seq");
+
+    let stored_pts = backend
+        .list_pts_messages_since(user_key, 0)
+        .expect("list pts");
+    assert_eq!(stored_pts.len(), 1);
+    assert_eq!(stored_pts[0].pts, 10);
+    assert_eq!(stored_pts[0].pts_count, 3);
+    assert_eq!(stored_pts[0].account_seq, Some(201));
+    assert_eq!(stored_pts[0].delivery_seq, None);
+    assert_eq!(stored_pts[0].event_id.as_deref(), pts.event_id.as_deref());
+
+    let stored_qts = backend
+        .list_qts_messages_since(device_key, 0)
+        .expect("list qts");
+    assert_eq!(stored_qts.len(), 1);
+    assert_eq!(stored_qts[0].qts, 12);
+    assert_eq!(stored_qts[0].qts_count, 4);
+    assert_eq!(stored_qts[0].target_device_id, Some(device_id));
+    assert_eq!(stored_qts[0].account_seq, Some(202));
+
+    let stored_channel = backend
+        .list_channel_messages_since(channel_key, 0)
+        .expect("list channel");
+    assert_eq!(stored_channel.len(), 1);
+    assert_eq!(stored_channel[0].channel_id, Some(channel_id));
+    assert_eq!(stored_channel[0].pts, 20);
+    assert_eq!(stored_channel[0].pts_count, 2);
+
+    let stored_seq = backend.get_after(device_key, 29, 10).expect("get seq");
+    assert_eq!(stored_seq.len(), 1);
+    assert_eq!(stored_seq[0].seq, 999);
+    assert_eq!(stored_seq[0].target_device_id, Some(device_id));
+    assert_eq!(stored_seq[0].delivery_seq, Some(30));
+    assert_eq!(stored_seq[0].event_id.as_deref(), seq.event_id.as_deref());
+}
+
+#[test]
+fn postgres_delivery_msg_id_map_rejects_expired_records_skips_without_env() {
+    let Some(backend) = postgres_backend() else {
+        return;
+    };
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system time before epoch")
+        .as_secs() as i64;
+    let suffix = unique_suffix("msg_id_map");
+    let app_id = 91_000;
+    let user_id = suffix.len() as i64 + 42;
+    let device_id = suffix.len() as i64 + 7;
+    let active_msg_id = now.saturating_mul(10).saturating_add(1);
+    let expired_msg_id = now.saturating_mul(10).saturating_add(2);
+    let active = DeliveryMsgIdMapping {
+        app_id,
+        user_id,
+        device_id,
+        msg_id: active_msg_id,
+        delivery_seq: 51,
+        created_at: now,
+        expires_at: now.saturating_add(60),
+    };
+    let expired = DeliveryMsgIdMapping {
+        app_id,
+        user_id,
+        device_id,
+        msg_id: expired_msg_id,
+        delivery_seq: 52,
+        created_at: now.saturating_sub(120),
+        expires_at: now.saturating_sub(1),
+    };
+
+    backend.put_mapping(active).expect("put active mapping");
+    backend.put_mapping(expired).expect("put expired mapping");
+
+    assert_eq!(
+        backend
+            .get_mapping(app_id, user_id, device_id, active_msg_id)
+            .expect("get active mapping"),
+        Some(active)
+    );
+    assert_eq!(
+        backend
+            .get_mapping(app_id, user_id, device_id, expired_msg_id)
+            .expect("get expired mapping"),
+        None,
+        "expired msg_id mapping must not confirm L1 ACK"
+    );
+
+    backend
+        .put_mapping(expired)
+        .expect("re-put expired mapping");
+    assert_eq!(
+        backend
+            .delete_expired_mappings(now)
+            .expect("delete expired mappings"),
+        1
+    );
+}
+
+#[test]
+fn postgres_advance_pts_qts_count_and_push_progress_are_monotonic_skips_without_env() {
+    let Some(backend) = postgres_backend() else {
+        return;
+    };
+    let backend = Arc::new(backend);
+    let counters = DieselCountersFacade::new(Arc::clone(&backend));
+    let suffix = unique_suffix("count_progress");
+    let app_id = 92_000;
+    let user_id = suffix.len() as i64 + 42;
+    let device_id = suffix.len() as i64 + 7;
+    let user_key = UpdatePartitionKey::User { app_id, user_id };
+    let device_key = UpdatePartitionKey::Device {
+        app_id,
+        user_id,
+        device_id,
+    };
+
+    assert_eq!(counters.advance_pts(user_key, 3).expect("advance pts"), 3);
+    assert_eq!(counters.advance_pts(user_key, 2).expect("advance pts"), 5);
+    assert_eq!(
+        counters.current_pts(user_key).expect("current pts"),
+        5,
+        "PostgreSQL PTS must advance by count, not only +1"
+    );
+
+    assert_eq!(counters.advance_qts(device_key, 4).expect("advance qts"), 4);
+    assert_eq!(counters.advance_qts(device_key, 1).expect("advance qts"), 5);
+    assert_eq!(
+        counters.current_qts(device_key).expect("current qts"),
+        5,
+        "PostgreSQL QTS must advance by count, not only +1"
+    );
+
+    assert_eq!(
+        backend
+            .advance_last_pushed_seq(device_key, 10)
+            .expect("advance last seq high"),
+        10
+    );
+    assert_eq!(
+        backend
+            .advance_last_pushed_seq(device_key, 9)
+            .expect("advance last seq low"),
+        10,
+        "push progress must not move backwards"
+    );
+}

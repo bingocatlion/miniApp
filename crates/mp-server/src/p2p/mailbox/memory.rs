@@ -1,0 +1,163 @@
+use super::traits::{P2pMailboxError, P2pMailboxResult, P2pMailboxStore};
+use super::{P2pMailboxItem, P2pMailboxPullQuery, P2pMailboxState};
+use async_trait::async_trait;
+use parking_lot::Mutex;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+type MailboxKey = (i64, i64, i64, String);
+
+/// In-memory P2P mailbox store for tests and single-process development.
+#[derive(Clone, Default)]
+pub struct MemoryP2pMailboxStore {
+    items: Arc<Mutex<HashMap<MailboxKey, P2pMailboxItem>>>,
+}
+
+impl MemoryP2pMailboxStore {
+    fn key(item: &P2pMailboxItem) -> MailboxKey {
+        (
+            item.app_id,
+            item.target_account_id,
+            item.target_device_id,
+            item.item_id.clone(),
+        )
+    }
+
+    fn validate_item(item: &P2pMailboxItem) -> P2pMailboxResult<()> {
+        if item.item_id.trim().is_empty() {
+            return Err(P2pMailboxError::InvalidItem(
+                "item_id must not be empty".to_string(),
+            ));
+        }
+        if item.expires_at <= item.created_at {
+            return Err(P2pMailboxError::InvalidItem(
+                "expires_at must be greater than created_at".to_string(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl P2pMailboxStore for MemoryP2pMailboxStore {
+    async fn put_batch(&self, items: Vec<P2pMailboxItem>) -> P2pMailboxResult<()> {
+        let mut guard = self.items.lock();
+        for item in items {
+            Self::validate_item(&item)?;
+            guard.insert(Self::key(&item), item);
+        }
+        Ok(())
+    }
+
+    async fn get_state(
+        &self,
+        app_id: i64,
+        target_account_id: i64,
+        target_device_id: i64,
+    ) -> P2pMailboxResult<P2pMailboxState> {
+        let (item_count, total_size_bytes) = self
+            .count_size(app_id, target_account_id, Some(target_device_id))
+            .await?;
+        Ok(P2pMailboxState {
+            app_id,
+            target_account_id,
+            target_device_id,
+            item_count,
+            total_size_bytes,
+        })
+    }
+
+    async fn pull(&self, query: P2pMailboxPullQuery) -> P2pMailboxResult<Vec<P2pMailboxItem>> {
+        let mut items: Vec<P2pMailboxItem> = self
+            .items
+            .lock()
+            .values()
+            .filter(|item| {
+                item.app_id == query.app_id
+                    && item.target_account_id == query.target_account_id
+                    && item.target_device_id == query.target_device_id
+                    && item.expires_at > query.now_ms
+            })
+            .cloned()
+            .collect();
+        items.sort_by(|left, right| {
+            left.created_at
+                .cmp(&right.created_at)
+                .then_with(|| left.item_id.cmp(&right.item_id))
+        });
+        items.truncate(query.limit);
+        Ok(items)
+    }
+
+    async fn ack_delete(
+        &self,
+        app_id: i64,
+        target_account_id: i64,
+        target_device_id: i64,
+        item_ids: Vec<String>,
+    ) -> P2pMailboxResult<usize> {
+        let mut removed = 0;
+        let mut guard = self.items.lock();
+        for item_id in item_ids {
+            let key = (app_id, target_account_id, target_device_id, item_id);
+            if guard.remove(&key).is_some() {
+                removed += 1;
+            }
+        }
+        Ok(removed)
+    }
+
+    async fn clear_expired(&self, now_ms: i64) -> P2pMailboxResult<usize> {
+        let mut guard = self.items.lock();
+        let before = guard.len();
+        guard.retain(|_, item| item.expires_at > now_ms);
+        Ok(before - guard.len())
+    }
+
+    async fn clear_expired_for_app(&self, app_id: i64, now_ms: i64) -> P2pMailboxResult<usize> {
+        let mut guard = self.items.lock();
+        let before = guard.len();
+        guard.retain(|_, item| item.app_id != app_id || item.expires_at > now_ms);
+        Ok(before - guard.len())
+    }
+
+    async fn count_size(
+        &self,
+        app_id: i64,
+        target_account_id: i64,
+        target_device_id: Option<i64>,
+    ) -> P2pMailboxResult<(usize, u64)> {
+        let guard = self.items.lock();
+        let mut count = 0;
+        let mut total_size = 0;
+        for item in guard.values() {
+            if item.app_id != app_id || item.target_account_id != target_account_id {
+                continue;
+            }
+            if let Some(device_id) = target_device_id {
+                if item.target_device_id != device_id {
+                    continue;
+                }
+            }
+            count += 1;
+            total_size += item.size_bytes;
+        }
+        Ok((count, total_size))
+    }
+
+    async fn existing_item_ids(
+        &self,
+        app_id: i64,
+        target_account_id: i64,
+        target_device_id: i64,
+        item_ids: Vec<String>,
+    ) -> P2pMailboxResult<Vec<String>> {
+        let guard = self.items.lock();
+        Ok(item_ids
+            .into_iter()
+            .filter(|item_id| {
+                guard.contains_key(&(app_id, target_account_id, target_device_id, item_id.clone()))
+            })
+            .collect())
+    }
+}

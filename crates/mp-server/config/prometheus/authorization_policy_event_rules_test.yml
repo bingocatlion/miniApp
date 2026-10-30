@@ -1,0 +1,47 @@
+rule_files:
+  - alerts.backend.rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: authorization policy event outbox failures fire and recover
+    interval: 1m
+    input_series:
+      - series: 'authorization_policy_event_outbox_failures_total'
+        values: '0 1 2 3 4 5 6 7 8 9 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10 10'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AuthorizationPolicyEventOutboxFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: authorization-policy-event-outbox
+            exp_annotations:
+              summary: Authorization-policy event outbox deliveries are failing
+              description: Durable authorization-policy event delivery failures have occurred within the last 10 minutes.
+              runbook: backend/docs/P1-2_AccountSecurityState_设计_2026-08-04.md
+      - eval_time: 35m
+        alertname: AuthorizationPolicyEventOutboxFailures
+        exp_alerts: []
+
+  - name: authorization policy event outbox delivery stalls and recovers
+    interval: 1m
+    input_series:
+      - series: 'authorization_policy_event_outbox_delivered_total'
+        values: '1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+      - series: 'authorization_policy_event_outbox_last_success_timestamp_seconds'
+        values: '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1500 1500 1500 1500 1500 1500 1500 1500 1500 1500 1500 1500 1500 1500 1500'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: AuthorizationPolicyEventOutboxDeliveryStalled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: authorization-policy-event-outbox
+            exp_annotations:
+              summary: Authorization-policy event outbox delivery has stalled
+              description: Policy-event delivery previously succeeded but has not acknowledged an intent for more than 15 minutes.
+              runbook: backend/docs/P1-2_AccountSecurityState_设计_2026-08-04.md
+      - eval_time: 40m
+        alertname: AuthorizationPolicyEventOutboxDeliveryStalled
+        exp_alerts: []

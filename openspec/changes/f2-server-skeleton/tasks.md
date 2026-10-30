@@ -2,15 +2,15 @@
 
 ## 1. 测试盘点与测试环境（第 1 周，BE2）
 
-- [ ] 1.1 按 `migration/backend-copy-plan.md` §6 盘点上游 `crates/backend/tests/*`，产出 `docs/migration/test-inventory.md`（keep / gate im / gate scylla / delete / required-features 五类及文件数）；验证：`node scripts/migrate/test-inventory-check.mjs` 断言清单覆盖上游 tests 目录全部文件且无重复归类
-- [ ] 1.2 在 f1 测试运行器上配置 mp 专用的 PG17 + Redis 7 + MinIO 环境变量与数据库名 `mp_platform`（`scripts/migrate/test-env.sh run -- <cmd>`）；验证：`scripts/migrate/test-env.sh run -- psql -c 'select version()'` 输出 PostgreSQL 17（依赖：f1 任务 2.4）
+- [x] 1.1 按 `migration/backend-copy-plan.md` §6 盘点上游 `crates/backend/tests/*`，产出 `docs/migration/test-inventory.md`（keep / gate im / gate scylla / delete / required-features 五类及文件数）；验证：`node scripts/migrate/test-inventory-check.mjs` 断言清单覆盖上游 tests 目录全部文件且无重复归类
+- [x] 1.2 在 f1 测试运行器上配置 mp 专用的 PG17 + Redis 7 + MinIO 环境变量与数据库名 `mp_platform`（`scripts/migrate/test-env.sh run -- <cmd>`）；验证：`scripts/migrate/test-env.sh run -- psql -c 'select version()'` 输出 PostgreSQL 17（依赖：f1 任务 2.4）
 
 ## 2. 复制、删减与 feature 门控（第 2 周，BE2）
-- [ ] 2.1 复制 `crates/backend → crates/mp-server`、`crates/im-protocol → crates/mp-im-protocol`、`crates/infra`、`tools/ab-migrate → tools/mp-migrate`、`db/`、`deploy/`，加入 workspace members；验证：`cargo metadata` 列出 `mp-server`、`mp-im-protocol`、`mp-migrations`、`mp-migrate`（依赖：f1 任务 1.1）
-- [ ] 2.2 删除 `backend-copy-plan.md` §2 的全部 delete 项（`p2p/**`、assistant / contacts / billing、社交仓储与测试、`sdk_backend_integration_test`、dev-dep `uakweb-sdk-core`）；验证：`git ls-files crates/mp-server | rg -c 'p2p|assistant|contacts|billing|matchmaking'` 输出 0
-- [ ] 2.3 按 §3 改写 `crates/mp-server/Cargo.toml` features 与可选依赖（新增 `im`、`analytics-duckdb`、`analytics-clickhouse`，删 `p2p`，`[[test]] im_* required-features`）；验证：`cargo metadata --format-version 1 | jq '.packages[]|select(.name=="mp-server").features|keys'` 与 §3 列表一致
-- [ ] 2.4 按 §2 与 §4 给 `lib.rs`、`main.rs`、`api/mod.rs`、`services/mod.rs` 加 `cfg(feature="im")`，提取 `bootstrap_im(...) -> Option<ImRuntime>`；验证：`cargo check -p mp-server --no-default-features --features diesel-backend` 通过
-- [ ] 2.5 处理隐式依赖：`services/file.rs` 引入默认 no-op 的 `MediaHook`，IM 仓储工厂移到整文件门控的 `repository/im_factory.rs`，`auth.rs` 改用 `auth_session_outbox` 事件；验证：`cargo check -p mp-server` 与 `cargo check -p mp-server --features im` 均通过
+- [x] 2.1 复制 `crates/backend → crates/mp-server`、`crates/im-protocol → crates/mp-im-protocol`、`crates/infra`、`tools/ab-migrate → tools/mp-migrate`、`db/`、`deploy/`，加入 workspace members；验证：`cargo metadata` 列出 `mp-server`、`mp-im-protocol`、`mp-migrations`、`mp-migrate`（依赖：f1 任务 1.1）
+- [x] 2.2 删除 `backend-copy-plan.md` §2 的全部 delete 项（assistant / contacts / billing、社交仓储与测试、`sdk_backend_integration_test`、dev-dep `uakweb-sdk-core`）；`p2p/**` 按 ADR-0001 保留并归入 `im`，`messaging/**` 内社交 handler 按 §2.6 留到 f5 删除，迁移按 §5 不删链只分组；messaging 编译依赖的 delete 项改为整文件 `im` 门控暂留，清单见 `docs/migration/im-legacy-keep.md`（f5 任务 1.4 删除）；验证：`git ls-files crates/mp-server/src crates/mp-server/tests | rg -v '^crates/mp-server/src/messaging/' | rg 'assistant|contacts|billing|matchmaking'` 的输出只含 `im-legacy-keep.md` 所列文件
+- [x] 2.3 按 §3 改写 `crates/mp-server/Cargo.toml` features 与可选依赖（新增 `im`、`analytics-duckdb`、`analytics-clickhouse`，删 `p2p`，`[[test]] im_* required-features`）；验证：`cargo metadata --format-version 1 | jq '.packages[]|select(.name=="mp-server").features|keys'` 与 §3 列表一致
+- [x] 2.4 按 §2 与 §4 给 `lib.rs`、`main.rs`、`api/mod.rs`、`services/mod.rs` 加 `cfg(feature="im")`，提取 `bootstrap_im(...) -> Option<ImRuntime>`；验证：`cargo check -p mp-server --no-default-features --features diesel-backend` 通过
+- [x] 2.5 处理隐式依赖：`services/file.rs` 引入默认 no-op 的 `MediaHook`，IM 仓储工厂移到整文件门控的 `repository/im_factory.rs`，`auth.rs` 改用 `auth_session_outbox` 事件；验证：`cargo check -p mp-server` 与 `cargo check -p mp-server --features im` 均通过
 - [ ] 2.6 上游迁移分组：`migrations/`（core）与 `migrations-im/`，删除 `p2p_*` 两个迁移，`mp-migrate up` 增加 `--set core|core,im`；验证：`rg -l 'p2p_' crates/mp-server/migrations crates/mp-server/migrations-im` 输出为空，`mp-migrate up --set core` 与 `--set core,im` 在空库依次成功
 
 ## 3. 改名与编译矩阵（第 2–3 周，BE2）
@@ -19,7 +19,7 @@
 - [ ] 3.3 配置文件按 §1 删 `[messaging]`、`[updates]`、`[p2p]`、`[billing]`，新增 `MP_ROLE`、`SEARCH_ENGINE`、`ANALYTICS_BACKEND`、`HOST_SIGN_WINDOW_SECS`、`WORKER_*`、`SHUTDOWN_*`、`MP_INSTANCE_COUNT`；`AppConfig::load()` 提前到启动第一步；验证：单测 `should_load_layers_in_order_when_env_overrides` 断言 default → RUN_MODE → local → `APP__` 覆盖顺序
 - [ ] 3.4 实现 `roles.rs`：`MP_ROLE` 逗号多值解析与角色 → HTTP 面 / worker 映射（`services/mp-server.md` §4）；验证：`should_parse_api_and_auth_when_role_is_comma_list`、`should_fail_startup_when_role_unknown` 通过
 - [ ] 3.5 跑通五种编译组合（默认、`--no-default-features --features diesel-backend`、`--features im`、`--features scylla-backend,redis-cache,mq-nats,search-typesense,otel`、`--all-features`），`--all-features` 中 analytics 失败时登记到 f4；验证：f1 `test-features`、`test-no-default` 作业在 `crates/mp-server` 上运行且除已登记项外全绿（依赖：f1 任务 2.6）
-- [ ] 3.6 默认构建不含 IM 符号；验证：`cargo build -p mp-server && nm target/debug/mp-server | grep -c messaging` 输出 0
+- [x] 3.6 默认构建不含 IM 符号；验证：`cargo build -p mp-server && nm target/debug/mp-server | grep -c messaging` 输出 0
 
 ## 4. 上游非 IM 测试移植（第 1–3 周，BE2）
 
@@ -47,18 +47,18 @@
 - [ ] 5.14 健康端点：`/live`、`/ready`（db、migrations、audit、storage 阻塞；redis、search、analytics 为 degraded）、`/metrics`；验证：`health_ready_test` 覆盖 Redis 停止仍 200、DB 停止 503
 
 ## 6. mp-migrate 与全量 DDL（第 4–6 周，BE1）
-- [ ] 6.1 按已接受的 ADR-0001、ADR-0002（`docs/adr/`）落实 DDL 约束：分区表主键与唯一约束含 `created_at`、`tenants` / `host_app_key` / `member_invite` 的 RLS 策略、`auth_session_outbox` 并入 0001、`admin_logs` / `documents` 归 im 组、上游 `audit_logs` 不建；验证：`mp-migrate up` 在空库成功、`mp-migrate check` 对 `rls-exempt.json` 全覆盖、ADR 编号在 `adr-check` 中登记（依赖：f1 任务 1.6、4.12）
-- [ ] 6.2 `crates/infra/migrations` 改名 `mp-migrations`：保留 `lock.rs`（Changed / Unlocked / Missing）、`guard.rs`（仅回环）、`runner.rs`、`bootstrap.rs`，嵌入 `db/migrations/core` 与 `db/migrations/im` 两个集合（`cfg(feature="im")`）；验证：`cargo test -p mp-migrations` 中 lock 三类错误与 guard 拒绝远端主机的测试通过
-- [ ] 6.3 编写 `0000_mp_platform`（`uuid_v7()`、`sha256` 与 `environment` DOMAIN、`touch_updated_at()`、`idempotency_key`、`platform_settings`、`worker_lease`、`async_job`）与 `0001` 沿用表及加列（按 ADR 结果）；验证：`migration_0000_contract_test`、`migration_0001_contract_test` 空库 up、RLS 生效、down 可逆通过（`0001b_casbin_domain_uuid` 由 f3 编写并纳入同一锁文件）
-- [ ] 6.4 编写 `0002_mp_saas`–`0005_mp_miniapp`（含 `pg_trgm` 与 `ix_miniapp_name_trgm`）；验证：对应 `migration_000N_contract_test` 通过
-- [ ] 6.5 编写 `0006_mp_review`–`0009_mp_auth`（`version_code_seq`、`trg_review_no_self`、`ck_code_ttl`、`access_token` / `device_session` 日分区父表 + 8 个日分区）；验证：对应契约测试通过，`pg_inherits` 中 `mp_auth.access_token` 有 8 个分区
-- [ ] 6.6 编写 `0010_mp_search`–`0014_mp_file`（`generation_seq`、`audit_log` / `analytics_outbox` / `webhook_delivery` / `release_event` 月分区父表 + 3 个月分区、`ck_two_person`）；验证：对应契约测试通过
+- [x] 6.1 按已接受的 ADR-0001、ADR-0002（`docs/adr/`）落实 DDL 约束：分区表主键与唯一约束含 `created_at`、`tenants` / `host_app_key` / `member_invite` 的 RLS 策略、`auth_session_outbox` 并入 0001、`admin_logs` / `documents` 归 im 组、上游 `audit_logs` 不建；验证：`mp-migrate up` 在空库成功、`mp-migrate check` 对 `rls-exempt.json` 全覆盖、ADR 编号在 `adr-check` 中登记（依赖：f1 任务 1.6、4.12）
+- [x] 6.2 `crates/infra/migrations` 改名 `mp-migrations`：保留 `lock.rs`（Changed / Unlocked / Missing）、`guard.rs`（仅回环）、`runner.rs`、`bootstrap.rs`，嵌入 `db/migrations/core` 与 `db/migrations/im` 两个集合（`cfg(feature="im")`）；验证：`cargo test -p mp-migrations` 中 lock 三类错误与 guard 拒绝远端主机的测试通过
+- [x] 6.3 编写 `0000_mp_platform`（`uuid_v7()`、`sha256` 与 `environment` DOMAIN、`touch_updated_at()`、`idempotency_key`、`platform_settings`、`worker_lease`、`async_job`）与 `0001` 沿用表及加列（按 ADR 结果）；验证：`migration_0000_contract_test`、`migration_0001_contract_test` 空库 up、RLS 生效、down 可逆通过（`0001b_casbin_domain_uuid` 由 f3 编写并纳入同一锁文件）
+- [x] 6.4 编写 `0002_mp_saas`–`0005_mp_miniapp`（含 `pg_trgm` 与 `ix_miniapp_name_trgm`）；验证：对应 `migration_000N_contract_test` 通过
+- [x] 6.5 编写 `0006_mp_review`–`0009_mp_auth`（`version_code_seq`、`trg_review_no_self`、`ck_code_ttl`、`access_token` / `device_session` 日分区父表 + 8 个日分区）；验证：对应契约测试通过，`pg_inherits` 中 `mp_auth.access_token` 有 8 个分区
+- [x] 6.6 编写 `0010_mp_search`–`0014_mp_file`（`generation_seq`、`audit_log` / `analytics_outbox` / `webhook_delivery` / `release_event` 月分区父表 + 3 个月分区、`ck_two_person`）；验证：对应契约测试通过
 - [ ] 6.7 把上游 `ab_im` 迁移整理为 `db/migrations/im/0100+_ab_im_*`（不改内容），写锁；验证：默认构建 `mp-migrate up` 后无 `ab_im` schema 且 pending=0，`--features im` 构建追加执行成功（f5 依赖本任务）
-- [ ] 6.8 写锁工具 `node scripts/migrate/lock.mjs add` 与 `migrations.lock.json`（含 `irreversible` 标记）；验证：CT-28 `migration_lock_contract_test` 断言锁与嵌入文件一致
-- [ ] 6.9 `db/roles.sql`：14 个 `mp_*` 域的 `_app`、`_readonly`、`_worker` 与 `mp_migrator`、`mp_ops_readonly`，outbox 表对各域 `_app` 授 INSERT（`services/mp-server.md` §7）；验证：连续执行两次后 `\dp` 输出一致
-- [ ] 6.10 `db/rls.sql`：类 A 遍历策略、类 B 父表 EXISTS 策略、类 C 豁免（design Decision 3）；验证：连续执行两次后 `pg_policies` 一致，`rls_policy_contract_test` 对每类各一张表断言策略存在
-- [ ] 6.11 `mp-migrate check`：lock + pending=0 + RLS 覆盖（读 `db/rls-exempt.json`）+ 连接角色非属主；验证：新增未隔离表、待执行迁移、以 `mp_migrator` 连接三种夹具各使 `check` 失败并输出原因
-- [ ] 6.12 expand-only 检查（正则 + `pg_query`，`-- contract` 单独成迁移放行）接入 f1 `migrations` 作业；验证：含 `DROP COLUMN` 的普通迁移夹具失败、带 `-- contract` 的夹具通过
+- [x] 6.8 写锁工具 `node scripts/migrate/lock.mjs add` 与 `migrations.lock.json`（含 `irreversible` 标记）；验证：CT-28 `migration_lock_contract_test` 断言锁与嵌入文件一致
+- [x] 6.9 `db/roles.sql`：14 个 `mp_*` 域的 `_app`、`_readonly`、`_worker` 与 `mp_migrator`、`mp_ops_readonly`，outbox 表对各域 `_app` 授 INSERT（`services/mp-server.md` §7）；验证：连续执行两次后 `\dp` 输出一致
+- [x] 6.10 `db/rls.sql`：类 A 遍历策略、类 B 父表 EXISTS 策略、类 C 豁免（design Decision 3）；验证：连续执行两次后 `pg_policies` 一致，`rls_policy_contract_test` 对每类各一张表断言策略存在
+- [x] 6.11 `mp-migrate check`：lock + pending=0 + RLS 覆盖（读 `docs/detailed-design/db/rls-exempt.json`）+ 连接角色非属主；验证：新增未隔离表、待执行迁移、以 `mp_migrator` 连接三种夹具各使 `check` 失败并输出原因
+- [x] 6.12 expand-only 检查（正则 + `pg_query`，`-- contract` 单独成迁移放行）接入 f1 `migrations` 作业；验证：含 `DROP COLUMN` 的普通迁移夹具失败、带 `-- contract` 的夹具通过
 - [ ] 6.13 全链可逆验证脚本（`up → down → up`，跳过 `irreversible`）与上一发布快照 up；验证：`scripts/migrate/reversibility.sh` 在 CI `migrations` 作业中绿
 - [ ] 6.14 启动迁移断言（pending > 0 → 退出码 3）与 `scripts/local/mp-db.sh up`（迁移 + roles + rls 一键）；验证：`should_exit_with_code_3_when_migrations_pending` 通过，`mp-db.sh up` 后 `mp-migrate check` 通过
 - [ ] 6.15 把仓储与测试夹具从上游链切到 `db/migrations`，`diesel print-schema` 重生成 `schema.rs`（IM 表放 `schema_im.rs`，门控）；验证：第 4 组全部测试在新迁移集上仍全绿

@@ -1,0 +1,233 @@
+//! Diesel Tenant Repository 实现
+
+use async_trait::async_trait;
+use diesel::prelude::*;
+use uuid::Uuid;
+
+use super::like_utils::escape_like_contains_pattern;
+use crate::db::DbPool;
+use crate::models::{NewTenant, Tenant, UpdateTenant};
+use crate::repository::{
+    log_tenant_repository_slow_operation, tenant_repository_slow_query_threshold, NewTenantEntity,
+    PagedResult, Pagination, RepositoryError, TenantEntity, TenantFilter, TenantRepository,
+    UpdateTenantEntity,
+};
+use crate::schema::tenants;
+
+/// Diesel 租户 Repository
+pub struct DieselTenantRepository {
+    pool: DbPool,
+}
+
+impl DieselTenantRepository {
+    pub fn new(pool: DbPool) -> Self {
+        Self { pool }
+    }
+
+    async fn observe_slow_query<T>(
+        &self,
+        op_name: &'static str,
+        op: impl std::future::Future<Output = Result<T, RepositoryError>>,
+    ) -> Result<T, RepositoryError> {
+        let started_at = std::time::Instant::now();
+        let result = op.await;
+        log_tenant_repository_slow_operation(
+            "diesel",
+            op_name,
+            started_at.elapsed(),
+            tenant_repository_slow_query_threshold(),
+        );
+        result
+    }
+}
+
+#[async_trait]
+impl TenantRepository for DieselTenantRepository {
+    async fn find_by_id(&self, id: Uuid) -> Result<Option<TenantEntity>, RepositoryError> {
+        self.observe_slow_query("tenant_repository.diesel.find_by_id", async move {
+            let pool = self.pool.clone();
+
+            tokio::task::spawn_blocking(move || {
+                let mut conn = pool.get()?;
+                let db_id = crate::db_types::as_db_uuid(id);
+
+                let tenant = tenants::table
+                    .find(db_id)
+                    .first::<Tenant>(&mut conn)
+                    .optional()?;
+
+                Ok(tenant.map(TenantEntity::from))
+            })
+            .await
+            .map_err(|e| RepositoryError::Internal(e.to_string()))?
+        })
+        .await
+    }
+
+    async fn find_by_domain(&self, domain: &str) -> Result<Option<TenantEntity>, RepositoryError> {
+        self.observe_slow_query("tenant_repository.diesel.find_by_domain", async move {
+            let pool = self.pool.clone();
+            let domain = domain.to_string();
+
+            tokio::task::spawn_blocking(move || {
+                let mut conn = pool.get()?;
+
+                let tenant = tenants::table
+                    .filter(tenants::domain.eq(&domain))
+                    .first::<Tenant>(&mut conn)
+                    .optional()?;
+
+                Ok(tenant.map(TenantEntity::from))
+            })
+            .await
+            .map_err(|e| RepositoryError::Internal(e.to_string()))?
+        })
+        .await
+    }
+
+    async fn create(&self, tenant: NewTenantEntity) -> Result<TenantEntity, RepositoryError> {
+        self.observe_slow_query("tenant_repository.diesel.create", async move {
+            let pool = self.pool.clone();
+
+            tokio::task::spawn_blocking(move || {
+                let mut conn = pool.get()?;
+
+                // D-SCY-03 (storage parity, ADR-0022): honour the caller-allocated tenant id like the
+                // ScyllaDB repository does; previously the PostgreSQL default silently replaced it.
+                let db_id = crate::db_types::as_db_uuid(tenant.id);
+                let new_tenant = NewTenant {
+                    name: tenant.name,
+                    domain: tenant.domain,
+                    config: tenant.config,
+                    status: tenant.status,
+                };
+
+                let created: Tenant = diesel::insert_into(tenants::table)
+                    .values((tenants::id.eq(db_id), &new_tenant))
+                    .get_result(&mut conn)?;
+
+                Ok(TenantEntity::from(created))
+            })
+            .await
+            .map_err(|e| RepositoryError::Internal(e.to_string()))?
+        })
+        .await
+    }
+
+    async fn update(
+        &self,
+        id: Uuid,
+        update: UpdateTenantEntity,
+    ) -> Result<TenantEntity, RepositoryError> {
+        self.observe_slow_query("tenant_repository.diesel.update", async move {
+            let pool = self.pool.clone();
+
+            tokio::task::spawn_blocking(move || {
+                let mut conn = pool.get()?;
+                let db_id = crate::db_types::as_db_uuid(id);
+
+                let diesel_update = UpdateTenant {
+                    name: update.name,
+                    domain: update.domain,
+                    config: update.config,
+                    status: update.status,
+                };
+
+                let updated: Tenant = diesel::update(tenants::table.find(db_id))
+                    .set(&diesel_update)
+                    .get_result(&mut conn)?;
+
+                Ok(TenantEntity::from(updated))
+            })
+            .await
+            .map_err(|e| RepositoryError::Internal(e.to_string()))?
+        })
+        .await
+    }
+
+    async fn delete(&self, id: Uuid) -> Result<(), RepositoryError> {
+        self.observe_slow_query("tenant_repository.diesel.delete", async move {
+            let pool = self.pool.clone();
+
+            tokio::task::spawn_blocking(move || {
+                let mut conn = pool.get()?;
+                let db_id = crate::db_types::as_db_uuid(id);
+
+                diesel::delete(tenants::table.find(db_id)).execute(&mut conn)?;
+
+                Ok(())
+            })
+            .await
+            .map_err(|e| RepositoryError::Internal(e.to_string()))?
+        })
+        .await
+    }
+
+    async fn list(
+        &self,
+        filter: TenantFilter,
+        pagination: Pagination,
+    ) -> Result<PagedResult<TenantEntity>, RepositoryError> {
+        self.observe_slow_query("tenant_repository.diesel.list", async move {
+            let pool = self.pool.clone();
+
+            tokio::task::spawn_blocking(move || {
+                let mut conn = pool.get()?;
+
+                let mut query = tenants::table.into_boxed();
+                let mut count_query = tenants::table.into_boxed();
+
+                if let Some(ref name) = filter.name {
+                    let pattern = format!("%{}%", escape_like_contains_pattern(name));
+                    query = query.filter(tenants::name.like(pattern.clone()).escape('\\'));
+                    count_query = count_query.filter(tenants::name.like(pattern).escape('\\'));
+                }
+
+                if let Some(ref domain) = filter.domain {
+                    let pattern = format!("%{}%", escape_like_contains_pattern(domain));
+                    query = query.filter(tenants::domain.like(pattern.clone()).escape('\\'));
+                    count_query = count_query.filter(tenants::domain.like(pattern).escape('\\'));
+                }
+
+                if let Some(ref search) = filter.search {
+                    let pattern = format!("%{}%", escape_like_contains_pattern(search));
+                    query = query.filter(
+                        tenants::name
+                            .like(pattern.clone())
+                            .escape('\\')
+                            .or(tenants::domain.like(pattern.clone()).escape('\\')),
+                    );
+                    count_query = count_query.filter(
+                        tenants::name
+                            .like(pattern.clone())
+                            .escape('\\')
+                            .or(tenants::domain.like(pattern).escape('\\')),
+                    );
+                }
+
+                if let Some(ref status) = filter.status {
+                    query = query.filter(tenants::status.eq(Some(status.clone())));
+                    count_query = count_query.filter(tenants::status.eq(Some(status.clone())));
+                }
+
+                // Count total
+                let total: i64 = count_query.count().get_result(&mut conn)?;
+
+                // Get page
+                let tenants_list: Vec<Tenant> = query
+                    .order(tenants::created_at.desc())
+                    .offset(pagination.offset() as i64)
+                    .limit(pagination.page_size as i64)
+                    .load(&mut conn)?;
+
+                let items: Vec<TenantEntity> =
+                    tenants_list.into_iter().map(TenantEntity::from).collect();
+
+                Ok(PagedResult::new(items, total, &pagination))
+            })
+            .await
+            .map_err(|e| RepositoryError::Internal(e.to_string()))?
+        })
+        .await
+    }
+}

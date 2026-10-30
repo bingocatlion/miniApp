@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc de28983803c0653ad49f6e15d2c0e0882d855ec86ba742fad81c8970ce027cef # shrinks to config = OrderingConfig { max_tracked_messages_per_user: 1000, ordering_window: 10s, max_wait_time: 5s, cleanup_interval: 30s, debug_logging: false }, ordered_messages = [Message { id: 4c6b02a1-02d1-4bdc-bb70-29cd7b228ef1, message_type: Command, sender: Some(00000000-0000-0000-0000-00cb60c23800), target: User(bbebe2c8-d4d2-a369-9652-0ccae7168503), content: ".", timestamp: 2026-01-22T07:50:29.274023Z, required_permissions: [] }], target_users = [40661c5c-99f2-78df-6ce1-abd27a8c3119, 8720029b-1eb4-a4d1-2e2b-f28e9d02f94a], transport_types = [Tcp]

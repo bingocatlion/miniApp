@@ -1,0 +1,79 @@
+//! Backend 库导出
+//!
+//! 将主要模块导出供外部测试使用
+
+// 直接转发协议定义，供测试和外部调用统一通过 mp_server::protocol 访问。
+#[cfg(feature = "im")]
+pub use im_protocol::protocol;
+
+// 数据库模块 (SQL 后端)
+#[cfg(feature = "diesel-backend")]
+pub mod db;
+
+#[cfg(feature = "diesel-backend")]
+mod db_types;
+#[cfg(feature = "diesel-backend")]
+pub mod schema;
+#[cfg(test)]
+mod test_support;
+
+// 数据模型模块
+pub mod models;
+
+// 仓储模块
+pub mod repository;
+
+// API 和服务
+pub mod api;
+pub mod errors;
+pub mod middleware;
+pub mod services;
+
+// 安全模块
+pub mod security;
+
+// 消息模块（feature `im`，backend-copy-plan §2.1）
+#[cfg(feature = "im")]
+pub mod messaging;
+#[cfg(feature = "im")]
+pub mod updates;
+
+// 集群管理（只服务 updates 分片，feature `im`，backend-copy-plan §2.6）
+#[cfg(feature = "im")]
+pub mod cluster;
+
+// 配置和国际化
+pub mod config;
+pub mod i18n;
+
+// 监控和审计
+pub mod audit;
+pub mod monitoring;
+pub mod observability;
+
+// 分析模块
+pub mod analytics;
+
+// P2P 辅助服务（归入 feature `im`，ADR-0001）
+#[cfg(feature = "im")]
+pub mod p2p;
+
+// CLI 模块
+pub mod cli;
+
+// Redis 缓存模块 (可选)
+#[cfg(feature = "redis-cache")]
+pub mod cache;
+
+// KV 存储模块 (可选)
+
+// 搜索引擎模块 (可选)
+#[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+pub mod search;
+
+// 消息队列模块 (可选)
+#[cfg(feature = "mq-nats")]
+pub mod mq;
+
+// 存储模块
+pub mod storage;

@@ -1,0 +1,224 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "description": "UakWeb Backend overview for service health, traffic, latency and existing /metrics compatibility.",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "targets": [
+        {
+          "expr": "process_uptime_seconds",
+          "legendFormat": "uptime"
+        }
+      ],
+      "title": "Backend Uptime",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 6,
+        "y": 0
+      },
+      "id": 2,
+      "targets": [
+        {
+          "expr": "active_connections",
+          "legendFormat": "active"
+        }
+      ],
+      "title": "Active WebSocket Connections",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 12,
+        "y": 0
+      },
+      "id": 3,
+      "targets": [
+        {
+          "expr": "monitoring_metrics_scrapes_total",
+          "legendFormat": "scrapes"
+        }
+      ],
+      "title": "Metrics Scrapes",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 18,
+        "y": 0
+      },
+      "id": 4,
+      "targets": [
+        {
+          "expr": "sum(up{job=~\"backend|otel-collector|node|cadvisor|postgres|redis\"})",
+          "legendFormat": "up targets"
+        }
+      ],
+      "title": "Observable Targets Up",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 5
+      },
+      "id": 5,
+      "targets": [
+        {
+          "expr": "rate(backend_http_requests_total[5m])",
+          "legendFormat": "{{method}} {{route}} {{status}}"
+        },
+        {
+          "expr": "rate(monitoring_metrics_scrapes_total[5m])",
+          "legendFormat": "metrics scrapes"
+        }
+      ],
+      "title": "HTTP Traffic",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 5
+      },
+      "id": 6,
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(backend_http_request_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "http p95"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(backend_rpc_request_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "rpc p95"
+        }
+      ],
+      "title": "Latency p95",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 13
+      },
+      "id": 7,
+      "targets": [
+        {
+          "expr": "rate(messages_sent_total[5m])",
+          "legendFormat": "legacy sent"
+        },
+        {
+          "expr": "rate(messages_delivered_total[5m])",
+          "legendFormat": "legacy delivered"
+        },
+        {
+          "expr": "rate(delivery_errors_total[5m])",
+          "legendFormat": "legacy errors"
+        }
+      ],
+      "title": "Legacy Message Metrics",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 13
+      },
+      "id": 8,
+      "targets": [
+        {
+          "expr": "updates_get_difference_latency_ms",
+          "legendFormat": "getDifference avg"
+        },
+        {
+          "expr": "updates_get_channel_difference_latency_ms",
+          "legendFormat": "getChannelDifference avg"
+        }
+      ],
+      "title": "Updates Latency Compatibility",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "10s",
+  "schemaVersion": 39,
+  "tags": [
+    "uakweb",
+    "backend",
+    "overview"
+  ],
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "title": "Backend Overview",
+  "uid": "backend-overview",
+  "version": 1
+}

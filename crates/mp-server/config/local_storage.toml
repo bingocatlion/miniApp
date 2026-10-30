@@ -1,0 +1,16 @@
+# Local Storage 测试配置
+# 使用本地文件系统
+
+[filesystem]
+storage_mode = "local"
+
+[filesystem.local]
+base_path = "./tmp/uploads"
+
+[[filesystem.local.buckets]]
+name = "public"
+policy = "public"
+
+[[filesystem.local.buckets]]
+name = "private"
+policy = "private"

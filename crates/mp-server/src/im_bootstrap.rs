@@ -1,0 +1,192 @@
+//! IM runtime bootstrap (feature `im`).
+//!
+//! backend-copy-plan §4 / §9: the protocol-id allocator, cluster runtime, connection manager, message
+//! auth and integrated messaging service blocks of `main.rs` live here so that a build without `im`
+//! registers no IM `app_data`, route or shutdown step. P1 moves this file to `crates/mp-im`.
+
+use std::env;
+use std::sync::Arc;
+
+use actix_web::web;
+use tokio::sync::RwLock;
+
+use crate::audit::AuditLogManager;
+use crate::cluster::ClusterRuntime;
+use crate::messaging::connection_adapter::ConnectionAdapterConfig;
+use crate::messaging::connection_manager::ConnectionManager;
+use crate::messaging::integration::{configure_integrated_messaging, IntegratedMessagingService};
+use crate::messaging::message_router::MessageRouterConfig;
+use crate::messaging::permission_integrator::{PermissionIntegrator, PermissionIntegratorConfig};
+use crate::messaging::protocol_server::ProtocolServerConfig;
+use crate::messaging::repository_manager::{RepositoryManager, RepositoryManagerConfig};
+use crate::monitoring::SystemMetrics;
+use crate::repository::DatabaseManager;
+use crate::services::message_auth::MessageAuthService;
+use crate::services::user::UserIdAllocator;
+use crate::services::FileService;
+
+/// IM services shared with the HTTP app and the shutdown sequence.
+pub struct ImRuntime {
+    pub connection_manager: Arc<ConnectionManager>,
+    pub msg_auth_service: Arc<MessageAuthService>,
+    pub integrated_messaging: Arc<IntegratedMessagingService>,
+    pub cluster_runtime: Option<Arc<ClusterRuntime>>,
+}
+
+/// Protocol user-id allocator for `UserService` (former `main.rs` 411–438).
+pub async fn user_id_allocator(db_manager: &DatabaseManager) -> Option<Arc<dyn UserIdAllocator>> {
+    match crate::messaging::protocol_id_allocator::ProtocolIdAllocator::from_database_manager(
+        db_manager,
+    ) {
+        Ok(allocator) => {
+            let allocator = Arc::new(allocator);
+            if let Err(err) = allocator
+                .ensure_schema(crate::config::get_default_app_id())
+                .await
+            {
+                log::warn!("Failed to ensure user id allocator schema: {}", err);
+            }
+            Some(allocator)
+        }
+        Err(err) => {
+            log::warn!(
+                "User id allocator disabled for current backend, fallback to timestamp id: {}",
+                err
+            );
+            None
+        }
+    }
+}
+
+/// Start the IM runtime (former `main.rs` 501–635). Exits the process when the integrated messaging
+/// service cannot start, as before.
+pub async fn bootstrap_im(
+    db_manager: DatabaseManager,
+    host: &str,
+    port: u16,
+    system_metrics: Arc<SystemMetrics>,
+    file_service: Arc<RwLock<FileService>>,
+    audit_manager: Option<Arc<AuditLogManager>>,
+) -> Option<ImRuntime> {
+    let updates_config = crate::updates::config::UpdatesConfig::from_env();
+    let cluster_runtime = if updates_config.cluster_total_shards > 1 {
+        Some(Arc::new(ClusterRuntime::start(
+            updates_config.cluster_node_id as u64,
+            format!("http://{}:{}", host, port),
+            updates_config.cluster_total_shards as u32,
+            updates_config.heartbeat_interval_seconds,
+            updates_config.heartbeat_timeout_multiplier,
+        )))
+    } else {
+        None
+    };
+    if let Some(runtime) = &cluster_runtime {
+        log::info!(
+            "Cluster runtime enabled: node_id={} total_shards={}",
+            runtime.local_node_id,
+            updates_config.cluster_total_shards
+        );
+    }
+
+    let connection_manager = Arc::new(ConnectionManager::new_with_metrics(system_metrics.clone()));
+
+    // 消息域权限服务：基于业务仓储与连接订阅关系，不依赖 Casbin
+    let msg_auth_service = Arc::new(MessageAuthService::from_domain_context(
+        db_manager.user_repository(),
+        db_manager.chat_participant_repository(),
+        db_manager.channel_participant_repository(),
+        connection_manager.clone(),
+    ));
+
+    // Initialize integrated messaging service
+    let protocol_config = ProtocolServerConfig {
+        max_devices_per_user: Some(10),
+        session_key_ttl: std::time::Duration::from_secs(24 * 3600), // 24 hours
+        bind_address: env::var("PROTOCOL_SERVER_HOST").unwrap_or_else(|_| "127.0.0.1".to_string()),
+        port: env::var("PROTOCOL_SERVER_PORT")
+            .unwrap_or_else(|_| "8081".to_string())
+            .parse()
+            .unwrap_or(8081),
+        debug_logging: env::var("PROTOCOL_DEBUG")
+            .unwrap_or_else(|_| "false".to_string())
+            .parse()
+            .unwrap_or(false),
+        updates_state_store_path: env::var("UPDATES_STATE_STORE_PATH").ok(),
+    };
+
+    let router_config = MessageRouterConfig::default();
+    let connection_config = ConnectionAdapterConfig::default();
+
+    // Create permission integrator
+    let permission_integrator = Arc::new(
+        PermissionIntegrator::new(
+            PermissionIntegratorConfig::default(),
+            msg_auth_service.clone(),
+        )
+        .await
+        .expect("Failed to create permission integrator"),
+    );
+
+    // Create repository manager
+    let repository_manager = Arc::new(
+        RepositoryManager::new(db_manager, RepositoryManagerConfig::default())
+            .await
+            .expect("Failed to create repository manager"),
+    );
+
+    // Create integrated messaging service
+    let integrated_messaging = Arc::new(
+        IntegratedMessagingService::new(
+            protocol_config,
+            router_config,
+            connection_config,
+            connection_manager.clone(),
+            msg_auth_service.clone(),
+            permission_integrator,
+            repository_manager,
+            file_service,
+            audit_manager,
+        )
+        .await
+        .expect("Failed to create integrated messaging service"),
+    );
+    integrated_messaging
+        .protocol_server()
+        .set_updates_system_metrics(system_metrics);
+
+    // Start the integrated messaging service
+    if let Err(e) = integrated_messaging.start().await {
+        log::error!("Failed to start integrated messaging service: {}", e);
+        std::process::exit(1);
+    }
+    log::info!("Integrated messaging service started successfully");
+
+    Some(ImRuntime {
+        connection_manager,
+        msg_auth_service,
+        integrated_messaging,
+        cluster_runtime,
+    })
+}
+
+/// IM HTTP / WebSocket routes (former `main.rs` 781–783).
+pub fn configure_routes(cfg: &mut web::ServiceConfig) {
+    cfg.configure(configure_integrated_messaging)
+        // WebSocket 路由
+        .service(crate::api::messages::send_message);
+}
+
+impl ImRuntime {
+    /// IM part of the graceful shutdown (former `main.rs` 862–870).
+    pub async fn shutdown(&self) {
+        log::info!("Shutting down integrated messaging service...");
+        if let Err(e) = self.integrated_messaging.stop().await {
+            log::error!("Error stopping integrated messaging service: {}", e);
+        }
+
+        if let Some(runtime) = &self.cluster_runtime {
+            log::info!("Shutting down cluster runtime...");
+            runtime.stop();
+        }
+    }
+}
