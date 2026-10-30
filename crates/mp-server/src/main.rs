@@ -808,6 +808,8 @@ async fn main() -> std::io::Result<()> {
             .wrap(middleware::i18n::I18nMiddleware)
             .wrap(middleware::TenantIsolationMiddleware)
             .wrap(middleware::AuthMiddleware::new(auth_service_data.clone()))
+            // RequestId 最后包装 = 最先执行，覆盖所有内层错误响应（各面链顺序在 f2 任务 5.9 / 5.10 重排）
+            .wrap(middleware::RequestIdMiddleware)
             // API 路由（console 面，api / all 角色）
             .configure(|cfg| {
                 if business_routes_enabled {
