@@ -5,8 +5,8 @@
 - [x] 1.1 建 monorepo 骨架：根 `Cargo.toml` workspace（members 先含 `crates/mp-contract` 占位）、`rust-toolchain.toml`（1.96.0）、目录 `crates/`、`sdk/`、`web/apps/`、`web/packages/`、`db/`、`tools/`、`docs/adr/`、`docs/contracts/`、`scripts/`；验证：`cargo metadata --format-version 1` 成功，`node scripts/ci/layout-check.mjs` 输出全部目录存在
 - [x] 1.2 建 pnpm workspace（`package.json`、`pnpm-workspace.yaml` 覆盖 `web/apps/*`、`web/packages/*`，Node 22、pnpm 10 引擎约束）；验证：`pnpm install --frozen-lockfile` 在空 workspace 成功
 - [x] 1.3 搬 `AI-TDD.md`（参考仓库原文，改品牌与 Rust 示例路径），新增 `BugFixIndex.md` 模板与 `CONTRIBUTING.md`（分支命名、Conventional Commits、OpenSpec 流程）；验证：`node scripts/ci/doc-links.mjs` 检查三份文档内链接全部可达
-- [ ] 1.4 新增 `.github/pull_request_template.md`（`ops/cicd-and-migrations.md` §9 全部勾选项 + `## RED`、`## GREEN` 段）；验证：用模板创建的草稿 PR 渲染出全部段落
-- [ ] 1.5 新增 `CODEOWNERS`：`db/migrations/`、`db/roles.sql`、`db/rls.sql`、`docs/contracts/`、`docs/detailed-design/`、`docs/detailed-design/security/` 各指定 2 人组；验证：`gh api repos/{owner}/{repo}/codeowners/errors` 返回空数组
+- [x] 1.4 新增 `.github/pull_request_template.md`（`ops/cicd-and-migrations.md` §9 全部勾选项 + `## RED`、`## GREEN` 段）；验证：用模板创建的草稿 PR 渲染出全部段落
+- [x] 1.5 新增 `CODEOWNERS`：`db/migrations/`、`db/roles.sql`、`db/rls.sql`、`docs/contracts/`、`docs/detailed-design/`、`docs/detailed-design/security/` 各指定负责人（2026-10-30 用户决定：当前只有 `@bingocatlion` 一人，团队扩充后补第二人）；验证：`gh api repos/{owner}/{repo}/codeowners/errors` 返回空数组
 - [x] 1.6 建 `docs/adr/0000-template.md`（front-matter `status: proposed|accepted|superseded`、背景、决定、后果、影响的契约文件）与 `docs/adr/0004-adr-process.md`（契约变更只走 ADR；0001–0003 已被 2026-10-30 的契约 ADR 占用）；验证：`node scripts/ci/adr-lint.mjs` 对两份文件通过、对缺 `status` 的样例失败
 - [x] 1.7 配置 `lefthook.yml` pre-commit（`cargo fmt --check`、gitleaks staged、`pnpm lint-staged`）；验证：`lefthook run pre-commit` 在故意未格式化的文件上失败
 
