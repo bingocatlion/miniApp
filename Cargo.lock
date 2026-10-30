@@ -4185,6 +4185,7 @@ dependencies = [
  "md5",
  "meilisearch-sdk",
  "moka",
+ "mp-contract",
  "mp-im-protocol",
  "mp-migrations",
  "opentelemetry",

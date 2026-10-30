@@ -33,7 +33,9 @@ pub mod request_context;
 pub mod pagination;
 // 乐观并发 revision 校验（3901）
 pub mod revision;
+// 七个 API 面与 AppState（mp-server.md §5–6）
 pub mod services;
+pub mod surfaces;
 
 // 安全模块
 pub mod security;

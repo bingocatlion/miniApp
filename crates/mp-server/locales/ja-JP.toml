@@ -78,6 +78,7 @@ rate_limited = "リクエストが多すぎます。しばらくしてから再�
 "request.second_approval" = "操作は登録され、2 人目の承認を待っています"
 
 [success]
+ok = "成功しました"
 login = "ログインしました"
 logout = "ログアウトしました"
 register = "登録しました"

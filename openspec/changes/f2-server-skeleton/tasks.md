@@ -38,7 +38,7 @@
 - [x] 5.4 语言协商（`?lang` → `users.locale` → `Accept-Language` → 租户默认 → `zh-CN`，只取支持列表）与 `Content-Language`；验证：`locale_negotiation_test` 表驱动 6 例通过
 - [x] 5.5 分页提取器：页码分页（page ≥ 1、page_size 1–200、sort 白名单、`estimated`）与游标分页（base64url `(sort_key,id)`、limit 1–100、24h 过期 1004）；验证：`pagination_extractor_test` 覆盖越界 1001、非白名单排序 1001、过期 / 篡改游标 1004
 - [x] 5.6 修订冲突助手：`expected_revision` 不匹配 → 3901 + `details.current_revision`，不写入；验证：`should_return_3901_with_current_revision_when_expected_revision_stale` 通过
-- [ ] 5.7 `surfaces/` 装配七个面与 `AppState`（`services/mp-server.md` §6），`default_service` 返回 404 / 1002 信封；验证：`should_return_1002_when_route_not_mounted` 对未知路径与 catalog 中未挂载方法各一例通过（依赖：f1 任务 4.2）
+- [x] 5.7 `surfaces/` 装配七个面与 `AppState`（`services/mp-server.md` §6），`default_service` 返回 404 / 1002 信封；验证：`should_return_1002_when_route_not_mounted` 对未知路径与 catalog 中未挂载方法各一例通过（依赖：f1 任务 4.2）
 - [ ] 5.8 `RequestId` 中间件（UUID v7 校验、非 v7 重新生成、响应头与错误体回写）；验证：`request_id_middleware_test` 3 例通过
 - [ ] 5.9 控制台链按执行顺序装配，`Auth` 按前缀校验 aud（验证器 trait 由 f3 实现，本组用测试替身），`CasbinGuard` 的 `obj` 取 `mount` 写入的方法 ID、`dom` 取租户 UUID 或 `*`；验证：`console_chain_order_test` 断言未认证 1102 且 Casbin 计数不变、无权限 1103 且无幂等记录、aud 交叉 1102
 - [ ] 5.10 公开 / 分发 / 授权中心 / 开放 API 链与凭据中间件 trait 槽位（HostSignature、ManifestToken、OAuthClientAuth、DeviceSession、OAuthBearer、Scope），OAuth 错误体加 RFC 6749 字段；新增 `mp-server routes --json` 输出已挂载方法 ID；验证：`surface_chains_test` 断言分发缺签名 3401、开放 API 缺 scope 3419、`/oauth2` 错误含 `error`，`mp-server routes --json` 被 f1 覆盖率报告读取

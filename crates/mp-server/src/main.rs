@@ -14,6 +14,8 @@ mod pagination;
 mod request_context;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod revision;
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
+mod surfaces;
 // IM / updates / cluster / P2P: feature `im` (backend-copy-plan §4, ADR-0001)
 #[cfg(feature = "im")]
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
@@ -670,6 +672,22 @@ async fn main() -> std::io::Result<()> {
     let monitoring_enabled_data = monitoring_enabled;
     let metrics_path_data = metrics_path.clone();
 
+    // AppState（mp-server.md §6）；旧 handler 仍按单个 web::Data 取服务，P1 拆 crate 时删除
+    let cursor_codec =
+        pagination::CursorCodec::from_server_secret(app_config.jwt.secret.as_bytes());
+    let app_state = Arc::new(surfaces::AppState {
+        cfg: Arc::new(app_config.clone()),
+        i18n: Arc::new(i18n.clone()),
+        metrics: system_metrics.clone(),
+        #[cfg(feature = "diesel-backend")]
+        pool: db_pool.clone(),
+        audit: audit_manager.clone(),
+        files: file_service.clone(),
+        enforcer: enforcer.clone(),
+        cursor: cursor_codec.clone(),
+    });
+    let served_surfaces = role_set.surfaces();
+
     let shutdown_timeout = app_config.shutdown.timeout_secs;
     let server = HttpServer::new(move || {
         // CORS 配置 - 从环境变量读取
@@ -708,6 +726,8 @@ async fn main() -> std::io::Result<()> {
         cors = cors.max_age(cors_max_age);
 
         let mut app = App::new()
+            .app_data(web::Data::from(app_state.clone()))
+            .app_data(web::Data::new(cursor_codec.clone()))
             .app_data(web::Data::new(i18n.clone()))
             .app_data(web::Data::new(enforcer.clone()))
             .app_data(web::Data::new(casbin_service.clone()))
@@ -794,6 +814,8 @@ async fn main() -> std::io::Result<()> {
                     api::configure(cfg);
                 }
             })
+            // 七个面的 scope（在上游路由之后注册，上游同前缀路由先匹配）；未挂载方法 → 404 / 1002
+            .configure(|cfg| surfaces::configure(cfg, &served_surfaces, |_surface, _cfg| {}))
             // Integrated messaging + WebSocket routes (feature `im`, im / all 角色)
             .configure(|cfg| {
                 #[cfg(feature = "im")]
@@ -803,6 +825,7 @@ async fn main() -> std::io::Result<()> {
                 #[cfg(not(feature = "im"))]
                 configure_im_routes(cfg);
             })
+            .default_service(web::to(surfaces::not_mounted))
     });
 
     let tls_enabled = env::var("APP_TLS_ENABLED")

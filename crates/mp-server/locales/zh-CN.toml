@@ -78,6 +78,7 @@ rate_limited = "请求过于频繁，请稍后重试"
 "request.second_approval" = "操作已提交，等待第二人审批"
 
 [success]
+ok = "成功"
 login = "登录成功"
 logout = "登出成功"
 register = "注册成功"

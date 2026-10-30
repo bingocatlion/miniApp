@@ -28,6 +28,11 @@ pub trait Handle<M: MethodSpec>: Clone + Send + Sync + 'static {
 /// Turns a handler result into an HTTP response (for example the `{code, message, data}` envelope).
 pub trait Wrap: Clone + Send + Sync + 'static {
     fn wrap<T: serde::Serialize>(&self, value: T) -> HttpResponse;
+
+    /// Response for a request body or query that does not deserialize into `M::Req`.
+    fn invalid_input(&self, reason: String) -> HttpResponse {
+        HttpResponse::BadRequest().body(reason)
+    }
 }
 
 /// Plain JSON body without an envelope; `mp-server` supplies its envelope wrapper instead.
@@ -88,7 +93,7 @@ where
                 let parsed: M::Req = if has_body && !body.is_empty() {
                     match serde_json::from_slice(&body) {
                         Ok(v) => v,
-                        Err(e) => return HttpResponse::BadRequest().body(e.to_string()),
+                        Err(e) => return wrap.invalid_input(e.to_string()),
                     }
                 } else {
                     // GET / DELETE (or an empty body): inputs come from the query string.
@@ -103,7 +108,7 @@ where
                         .collect();
                     match serde_json::from_value(serde_json::Value::Object(query)) {
                         Ok(v) => v,
-                        Err(e) => return HttpResponse::BadRequest().body(e.to_string()),
+                        Err(e) => return wrap.invalid_input(e.to_string()),
                     }
                 };
                 let path_args = M::PATH_PARAMS

@@ -78,6 +78,7 @@ rate_limited = "Too many requests, please try again later"
 "request.second_approval" = "Action recorded and waiting for a second approval"
 
 [success]
+ok = "Success"
 login = "Login successful"
 logout = "Logout successful"
 register = "Registration successful"
