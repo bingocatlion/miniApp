@@ -31,6 +31,8 @@ pub mod middleware;
 pub mod request_context;
 // 分页提取器（页码 / 游标）
 pub mod pagination;
+// 乐观并发 revision 校验（3901）
+pub mod revision;
 pub mod services;
 
 // 安全模块
