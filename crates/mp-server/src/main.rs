@@ -90,7 +90,6 @@ use clap::Parser;
 use cli::commands::CommandExecutor;
 use cli::{Cli, Commands};
 use dotenvy::dotenv;
-use i18n::I18n;
 use std::env;
 use std::fs::File;
 use std::io::BufReader;
@@ -390,7 +389,7 @@ async fn main() -> std::io::Result<()> {
     );
 
     // 初始化国际化服务
-    let i18n = I18n::new("locales").expect("Failed to load i18n locales");
+    let i18n = errors::load_i18n("locales").expect("Failed to load i18n locales");
     i18n::set_global(i18n.clone());
     log::info!("Loaded i18n locales");
 

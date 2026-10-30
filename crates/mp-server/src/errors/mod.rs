@@ -388,6 +388,12 @@ impl ErrorCode {
     }
 }
 
+/// 加载语言文件，并要求三种语言都含全部错误码的 `error_key`；缺 key 时返回错误，调用方应终止启动。
+pub fn load_i18n(locales_dir: &str) -> Result<crate::i18n::I18n, crate::i18n::I18nError> {
+    let keys: Vec<&str> = ErrorCode::ALL.iter().map(|c| c.i18n_key()).collect();
+    crate::i18n::I18n::with_required_keys(locales_dir, &keys)
+}
+
 impl fmt::Display for ErrorCode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", *self as i32)

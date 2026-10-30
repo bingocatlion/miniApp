@@ -6,7 +6,7 @@
 
 use parking_lot::RwLock;
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
@@ -60,26 +60,37 @@ pub struct I18n {
 }
 
 impl I18n {
-    /// 创建新的 I18n 实例并加载所有语言文件
+    /// 创建新的 I18n 实例并加载所有语言文件；三种语言都必须存在且 key 集合相同。
     pub fn new(locales_dir: &str) -> Result<Self, I18nError> {
+        Self::with_required_keys(locales_dir, &[])
+    }
+
+    /// 同 [`I18n::new`]，另要求每种语言都含 `required` 中的完整 key（如 `error.auth.failed`）。
+    ///
+    /// 启动时由 `errors::load_i18n` 传入全部错误码 key，缺任一 key 即返回错误、服务启动失败
+    /// （`http-surface` spec「错误码词典封闭」）。
+    pub fn with_required_keys(locales_dir: &str, required: &[&str]) -> Result<Self, I18nError> {
         let mut locales = HashMap::new();
 
         for locale in SUPPORTED_LOCALES {
             let file_path = format!("{}/{}.toml", locales_dir, locale);
-            if Path::new(&file_path).exists() {
-                let content = fs::read_to_string(&file_path)
-                    .map_err(|e| I18nError::FileReadError(locale.to_string(), e.to_string()))?;
-
-                let messages: Messages = toml::from_str(&content)
-                    .map_err(|e| I18nError::ParseError(locale.to_string(), e.to_string()))?;
-
-                locales.insert(locale.to_string(), messages);
+            if !Path::new(&file_path).exists() {
+                return Err(I18nError::FileReadError(
+                    locale.to_string(),
+                    format!("{file_path} not found"),
+                ));
             }
+            let content = fs::read_to_string(&file_path)
+                .map_err(|e| I18nError::FileReadError(locale.to_string(), e.to_string()))?;
+
+            let messages: Messages = toml::from_str(&content)
+                .map_err(|e| I18nError::ParseError(locale.to_string(), e.to_string()))?;
+
+            locales.insert(locale.to_string(), messages);
         }
 
-        if locales.is_empty() {
-            return Err(I18nError::NoLocalesLoaded);
-        }
+        validate_key_sets(&locales, required)?;
+        tracing::debug!(locales = ?SUPPORTED_LOCALES, "i18n key sets validated");
 
         Ok(Self {
             locales: Arc::new(RwLock::new(locales)),
@@ -165,6 +176,48 @@ impl I18n {
     }
 }
 
+/// 一份语言文件的全部完整 key（`error.*`、`success.*`、`validation.*`）。
+fn full_keys(messages: &Messages) -> BTreeSet<String> {
+    let tables = [
+        ("error", &messages.error),
+        ("success", &messages.success),
+        ("validation", &messages.validation),
+    ];
+    tables
+        .iter()
+        .flat_map(|(table, map)| map.keys().map(move |k| format!("{table}.{k}")))
+        .collect()
+}
+
+/// 校验每种语言都含 `required` 的全部 key，且三语 key 集合与 zh-CN 相同。
+fn validate_key_sets(
+    locales: &HashMap<String, Messages>,
+    required: &[&str],
+) -> Result<(), I18nError> {
+    let required: BTreeSet<String> = required.iter().map(|k| k.to_string()).collect();
+    let reference = full_keys(&locales[DEFAULT_LOCALE]);
+    for locale in SUPPORTED_LOCALES {
+        let keys = full_keys(&locales[*locale]);
+        let missing: Vec<String> = required
+            .iter()
+            .chain(reference.iter())
+            .filter(|k| !keys.contains(*k))
+            .cloned()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let extra: Vec<String> = keys.difference(&reference).cloned().collect();
+        if !missing.is_empty() || !extra.is_empty() {
+            return Err(I18nError::KeySetMismatch {
+                locale: locale.to_string(),
+                missing,
+                extra,
+            });
+        }
+    }
+    Ok(())
+}
+
 static GLOBAL: std::sync::OnceLock<I18n> = std::sync::OnceLock::new();
 
 /// 登记进程级 I18n 实例，供没有 `web::Data<I18n>` 的代码（如 `ErrorResponse::new`）本地化；只第一次生效。
@@ -183,6 +236,12 @@ pub enum I18nError {
     FileReadError(String, String),
     ParseError(String, String),
     NoLocalesLoaded,
+    /// 某语言缺少必需 key，或与 zh-CN 的 key 集合不同。
+    KeySetMismatch {
+        locale: String,
+        missing: Vec<String>,
+        extra: Vec<String>,
+    },
 }
 
 impl std::fmt::Display for I18nError {
@@ -197,6 +256,15 @@ impl std::fmt::Display for I18nError {
             I18nError::NoLocalesLoaded => {
                 write!(f, "No locale files were loaded")
             }
+            I18nError::KeySetMismatch {
+                locale,
+                missing,
+                extra,
+            } => write!(
+                f,
+                "Locale '{}' key set mismatch: missing {:?}, extra {:?}",
+                locale, missing, extra
+            ),
         }
     }
 }
