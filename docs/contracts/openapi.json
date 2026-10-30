@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "mp-platform API",
+    "title": "Owl API",
     "version": "6bc8c742",
     "description": "Generated from docs/detailed-design/api/catalog.md. Do not edit.",
     "license": {

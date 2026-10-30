@@ -102,7 +102,7 @@ access token 校验 SHALL 同时确认其 `sid` 对应会话仍有效；`auth.lo
 - **THEN** 响应 `code=1103`；调用 `POST /api/v1/admin/auth/mfa:enroll` 成功
 
 ### Requirement: TOTP 登记与校验
-`auth.mfa.enroll` SHALL 生成 20 字节 base32 密钥与 `otpauth://totp/mp-platform:{username}?issuer=mp-platform&secret=…` URI 及 10 个一次性恢复码；`auth.mfa.verify` 按 RFC 6238（30 秒步长、允许 ±1 步）校验，同一挑战失败 ≥ 5 次作废；校验成功后签发 `mfa=true` 的 token。
+`auth.mfa.enroll` SHALL 生成 20 字节 base32 密钥与 `otpauth://totp/Owl:{username}?issuer=Owl&secret=…` URI 及 10 个一次性恢复码；`auth.mfa.verify` 按 RFC 6238（30 秒步长、允许 ±1 步）校验，同一挑战失败 ≥ 5 次作废；校验成功后签发 `mfa=true` 的 token。
 
 #### Scenario: 相邻时间步
 - **WHEN** 提交的 TOTP 为前一个 30 秒步长的值

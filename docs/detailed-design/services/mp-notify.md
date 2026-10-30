@@ -48,7 +48,7 @@ pub enum InboxAudience { User(i64), TenantRole(&'static str), OrgRole(Uuid, OrgR
 ```text
 ts  = unix 秒
 sig = hex(HMAC-SHA256(webhook_secret, ts ‖ "." ‖ raw_body))
-头：X-MP-Signature: t=<ts>,v1=<sig>     X-MP-Event-Id: <event_id>     X-MP-Event: <event>     User-Agent: mp-platform-webhook/1
+头：X-MP-Signature: t=<ts>,v1=<sig>     X-MP-Event-Id: <event_id>     X-MP-Event: <event>     User-Agent: Owl-Webhook/1
 ```
 `webhook_secret`：开发者在 `dev.oauth_client.update` 首次设置或变更 `webhook_url` 时平台生成 `whsec_` + base64url(32B)（前缀待登记到 `ids-time-config.md` §1）返回一次，KMS 信封加密存 `oauth_client.webhook_secret_enc`（schema §10，R3）。v1 单密钥、无双签名期（schema 只有一列）：换密钥即换 URL 配置，旧密钥立即失效；头中只有一个 `v1=`，但接收方 SDK 按"任一 v1 匹配"实现，为将来双签名留余地。`@mp/server-sdk` 校验：|now − t| ≤ 300s、常量时间比较任一 v1 [参: `signature.rs` `verify`、`constant_time_eq`]。
 

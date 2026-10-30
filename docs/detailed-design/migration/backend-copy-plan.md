@@ -221,7 +221,7 @@ P0 验证：`mp-migrate up --set core` 必须成功；`--set core,im` 追加跑 
 | crate | `backend` → `mp-server`；`im-protocol` → `mp-im-protocol`；`ab-migrations` → `mp-migrations`；`ab-migrate` → `mp-migrate` | `Cargo.toml` + `sed` |
 | Rust 标识符 | `ab_` 前缀 → `mp_`（`ab_platform`、`ab_im_*`、`AB_WIRE2_*` 环境变量 → `MP_WIRE2_*`） | `rg -l 'ab_\|AB_' src migrations \| xargs sed -i '' -E 's/\bab_(im)/KEEPAB_\1/g; s/\bab_/mp_/g; s/\bAB_/MP_/g; s/KEEPAB_/ab_/g'`（`ab_im` schema 保留原名，`services/mp-im.md` §2），之后人工复查 `ab_` 出现在字符串字面量（日志、SQL 注释）的位置 |
 | PG | schema `ab_platform` → `mp_platform`；角色 `ab_*_app` → `mp_*_app`（`db/roles.sql`、`db/rls.sql`）；GUC `ab.tenant_id` **不改名**（契约 schema §12 使用此名） | 同上 + `psql` 验证 |
-| 品牌字符串 | `UakWeb` / `uakweb` / `Agent Base` / `agent-base` → `mp-platform`（README、`User-Agent`、OpenAPI title、日志前缀） | `rg -i 'uakweb\|agent.base'` 清零为 CI 门禁 |
+| 品牌字符串 | `UakWeb` / `uakweb` / `Agent Base` / `agent-base` → `Owl`（ADR-0008；README、`User-Agent`、OpenAPI title、日志前缀） | `rg -i 'uakweb\|agent.base'` 清零为 CI 门禁 |
 | 配置前缀 | `APP__` 保留（`ids-time-config.md` §3） | — |
 | 禁止改名 | diesel 迁移目录名与版本号（链一致性）、`casbin_rule` 表名、`users.id bigint` | — |
 

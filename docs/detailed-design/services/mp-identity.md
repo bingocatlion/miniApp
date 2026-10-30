@@ -76,7 +76,7 @@ impl Audience {
 
 [参: `0019_mfa_challenge` 设计稿；`db/schema.md` `mp_auth.mfa_challenge`]。
 
-- enroll：生成 20 字节 secret（base32），`otpauth://totp/mp-platform:{username}?issuer=mp-platform&secret=…`，暂存 Redis `mp:mfa:enroll:{uid}` 10 分钟；返回 URI 与 10 个一次性恢复码（argon2 哈希存 `users.mfa_recovery_hashes text[]`，schema §1）。enroll 确认成功后 secret 以 KMS 信封加密持久化到 `users.mfa_secret_enc`，`mfa_enabled = true`。
+- enroll：生成 20 字节 secret（base32），`otpauth://totp/Owl:{username}?issuer=Owl&secret=…`，暂存 Redis `mp:mfa:enroll:{uid}` 10 分钟；返回 URI 与 10 个一次性恢复码（argon2 哈希存 `users.mfa_recovery_hashes text[]`，schema §1）。enroll 确认成功后 secret 以 KMS 信封加密持久化到 `users.mfa_secret_enc`，`mfa_enabled = true`。
 - verify（enroll 确认或登录）：RFC 6238，30s 步长，允许 ±1 步；`mfa_challenge.attempts ≥ 5` → 作废；成功 `verified_at=now`，登录路径随后签发 `mfa=true` 的 token。
 - step-up（`security/authn-authz.md` §7 敏感动作）：每次 TOTP 校验成功写 Redis `mp:stepup:{sid}`（TTL 300s）；敏感动作的 handler 检查该键，不存在 → 创建 `mfa_challenge` 并返回 `MfaRequired`（1104，`details.challenge_id`），前端用 `auth.mfa.verify{challenge_id, totp}` 完成后重放原请求。Redis 不可用时敏感动作一律要求 step-up（失败关闭）。
 - disable：需当前口令 + TOTP；Owner / Operator 不允许自行关闭（返回 `PermissionDenied`）。
@@ -177,7 +177,7 @@ sign = hex(HMAC-SHA256(sign_key, canonical))
 
 ## 12. 配置
 
-`JWT_SECRET_DEV/TENANT/OPS`（必填，≥ 32 字节）、`JWT_ACCESS_TTL_*`、`HOST_SIGN_WINDOW_SECS`（300）、`HOST_SIG_REPLAY_TTL_SECS`（600）、`MFA_ISSUER`（`mp-platform`）、`LOGIN_LOCK_MINUTES`（15）、`KMS_HOST_KEY_WRAP_REF`。
+`JWT_SECRET_DEV/TENANT/OPS`（必填，≥ 32 字节）、`JWT_ACCESS_TTL_*`、`HOST_SIGN_WINDOW_SECS`（300）、`HOST_SIG_REPLAY_TTL_SECS`（600）、`MFA_ISSUER`（`Owl`，ADR-0008）、`LOGIN_LOCK_MINUTES`（15）、`KMS_HOST_KEY_WRAP_REF`。
 
 ## 13. 测试点
 

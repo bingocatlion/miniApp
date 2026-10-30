@@ -1,7 +1,7 @@
 ---
 template: doc
 theme: blueprint
-title: 小程序 SaaS 开放平台 技术架构与产品文档
+title: Owl 小程序 SaaS 开放平台 技术架构与产品文档
 subtitle: 多租户 SaaS · 四个控制面 · dimina 基座 + 全能力 SDK · 平台级 OAuth 2.0 授权中心 · Rust 服务端与 SDK 内核（迁自 agent-code-platform）
 version: v0.6 · 2026-10-29 · 设计冻结版：决策 D1–D18 冻结；与详细设计 docs/detailed-design 对齐（契约修订 R1–R25）；前端基座改 soybean-admin main v2.3
 基座: dimina v1.8.0 · soybean-admin main v2.3.0 · agent-code-platform crates/backend
@@ -37,7 +37,7 @@ version: v0.6 · 2026-10-29 · 设计冻结版：决策 D1–D18 冻结；与详
 ```
 
 ```kv cols=3
-* 工作名: mp-platform（crate 前缀 `mp-`，对应 agent-code-platform 的 `ab-`）
+* 品牌: Owl（ADR-0008）；技术工作名 mp-platform（crate 前缀 `mp-`，对应 agent-code-platform 的 `ab-`）
 服务端: Rust 1.96 · actix-web 4 · diesel 2.3.5 · PostgreSQL 17 · Redis 7 · S3/MinIO
 可选后端: ScyllaDB 5.4 · NATS · Typesense / Meilisearch · DuckDB / ClickHouse · Quickwit
 前端: soybean-admin main v2.3.0 · Vue 3.5 · NaiveUI 2.45 · elegant-router · @sa/axios · UnoCSS · Pinia · vue-router 5 · vue-i18n 11 · pnpm monorepo

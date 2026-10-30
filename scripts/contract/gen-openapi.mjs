@@ -57,7 +57,7 @@ export function renderOpenApi(doc, errors) {
   }
   return {
     openapi: '3.1.0',
-    info: { title: 'mp-platform API', version: doc.contract_hash, description: 'Generated from docs/detailed-design/api/catalog.md. Do not edit.', license: { name: 'Proprietary', identifier: 'LicenseRef-Proprietary' } },
+    info: { title: 'Owl API', version: doc.contract_hash, description: 'Generated from docs/detailed-design/api/catalog.md. Do not edit.', license: { name: 'Proprietary', identifier: 'LicenseRef-Proprietary' } },
     servers: [{ url: 'https://api.example.com' }],
     paths,
     components: {
