@@ -91,7 +91,7 @@ jobs:
         image: redis:7
         ports: ['6379:6379']
       minio:
-        image: minio/minio:latest
+        image: chainguard/minio:latest   # minio/minio left Docker Hub
         env:
           MINIO_ROOT_USER: mp_test_only
           MINIO_ROOT_PASSWORD: mp_test_only_password

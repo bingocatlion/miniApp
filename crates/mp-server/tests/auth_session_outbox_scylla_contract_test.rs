@@ -24,12 +24,19 @@ struct NodeRestartContext {
 }
 
 fn unique_i64(offset: i64) -> i64 {
+    // SystemTime has microsecond resolution on macOS: parallel tests in the same microsecond would get the same
+    // keyspace and steal each other's due events. A per-process counter keeps every call distinct.
+    static NEXT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
     let bounded = (nanos % 9_000_000_000_000_000_000u128) as i64;
-    bounded.saturating_add(offset).saturating_add(1_000_000)
+    let sequence = NEXT.fetch_add(1_000, std::sync::atomic::Ordering::Relaxed);
+    bounded
+        .saturating_add(sequence)
+        .saturating_add(offset)
+        .saturating_add(1_000_000)
 }
 
 fn keyspace_name() -> String {

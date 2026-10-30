@@ -37,7 +37,7 @@ REDIS_IMAGE="${REDIS_IMAGE:-redis:7}"
 NATS_IMAGE="${NATS_IMAGE:-nats:2.10}"
 SCYLLA_IMAGE="${SCYLLA_IMAGE:-scylladb/scylla:5.4}"
 WITH_NATS="${MP_TEST_ENV_NATS:-0}"   # opt-in: NATS is an optional bus (mq-nats)
-MINIO_IMAGE="${MINIO_IMAGE:-minio/minio:latest}"   # same as deploy/local; set MINIO_IMAGE to pin a mirrored tag
+MINIO_IMAGE="${MINIO_IMAGE:-chainguard/minio:latest}"   # minio/minio left Docker Hub; same as deploy/local; set MINIO_IMAGE to pin a mirror
 MINIO_USER="${MINIO_USER:-mp_test_only}"; MINIO_PASSWORD="${MINIO_PASSWORD:-mp_test_only_password}"   # throwaway credential, not a secret
 WITH_SCYLLA="${MP_TEST_ENV_SCYLLA:-0}"
 TYPESENSE_IMAGE="${TYPESENSE_IMAGE:-typesense/typesense:27.1}"
@@ -143,7 +143,8 @@ start_containers() {
   # so this waits for the final server.
   wait_ready postgres docker exec "${PG_NAME}" pg_isready -h 127.0.0.1 -U postgres -d "${PG_DB}"
   wait_ready redis docker exec "${REDIS_NAME}" redis-cli ping
-  wait_ready minio docker exec "${MINIO_NAME}" sh -c 'curl -sf http://127.0.0.1:9000/minio/health/live || mc ready local >/dev/null 2>&1'
+  # Probe from the host: minimal images may ship neither curl nor mc.
+  wait_ready minio curl -sf "http://127.0.0.1:$(host_port "${MINIO_NAME}" 9000)/minio/health/live"
   docker exec "${PG_NAME}" psql -h 127.0.0.1 -U postgres -d "${PG_DB}" -qc \
     'CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS pgcrypto;' >/dev/null
   if [[ "${WITH_TYPESENSE}" == 1 ]]; then

@@ -28,9 +28,9 @@ fn scylla_logout_factory_and_recovery_use_the_native_aggregate_outbox() {
     let outbox_factory = section(
         &factory,
         "pub fn auth_session_outbox_repository",
-        // Section end: the next DatabaseManager factory (the device push-token factory that used to follow was
-        // retired with its repository by P2-IM S4-C08, 2026-10-27).
-        "/// Return the native device-profile repository",
+        // Section end: the next DatabaseManager factory in repository/mod.rs (IM factories moved to the
+        // im-gated repository/im_factory.rs, f2 task 2.5).
+        "pub fn menu_repository",
     );
     assert!(
         outbox_factory.contains("DatabaseBackend::ScyllaDB =>"),

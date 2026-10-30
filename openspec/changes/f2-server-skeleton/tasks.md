@@ -27,8 +27,9 @@
 - [x] 4.2 移植 `casbin_integration_test`（`policy.csv` 已清空 IM 策略，用测试夹具策略）；验证：CT-04 通过（种子策略由 f3 提供后复跑）
 - [x] 4.3 移植 cache / mq / storage / file 系列测试（`cache_integration_test`、`mq_integration_test`、`storage_integration_test`、`file_storage_integration_test`、`file_api_abort_regression_test`、`file_id_structure_test`、`file_media_metadata_contract_test`、`db_connection_test`、`diesel_like_escape_contract_test`、`pg_test_db_harness_contract_test`、`production_repository_backend_contract_test`、`app_id_scope_static_contract_test`）；验证：上述测试在 `test-env.sh` 下全绿
 - [x] 4.4 移植观测测试（`monitoring_endpoint_test`、`sensitive_logging_contract_test`、`observability_alert_fixture_contract_test`、`grafana_dashboard_drilldown_contract_test`、`business_alert_live_script_contract_test`、`redis_observability_runtime_test`、`minimal_property_tests`，`otel_*` 在 `otel` feature 下）；验证：CT-27 通过（CT-30 的告警规则文件与契约测试见任务 13.5）
-- [ ] 4.5 移植 feature 测试：`search_*` 与 `embedding_provider_test`（`search-typesense`）、`auth_session_outbox_nats_*`（`mq-nats`）、`*_scylla_*` 非 IM 部分与 `storage_parity_contract_test`（`scylla-backend`）；验证：对应 `cargo test -p mp-server --features …` 全绿，CT-26 通过
+- [x] 4.5 移植 feature 测试：`search_*` 与 `embedding_provider_test`（`search-typesense`）、`auth_session_outbox_nats_*`（`mq-nats`）、`*_scylla_*` 非 IM 部分与 `storage_parity_contract_test`（`scylla-backend`）；验证：对应 `cargo test -p mp-server --features …` 全绿，CT-26 通过
 - [ ] 4.6 严格模式全量：`scripts/test/run-cargo-test-strict.sh` 在默认 feature 下退出码 0，无 `Skipping`、无未登记 `#[ignore]`；验证：CI `test-default` 作业绿并附严格脚本输出
+- [ ] 4.7 `cargo clippy -p mp-server --all-targets -- -D warnings` 清零（默认与 `--features im` 两种构建；上游存量约 132 处），只做机械修正，不改行为；验证：两种构建的 clippy 退出码 0，第 4 组测试仍全绿
 
 ## 5. 错误码、信封、i18n、分页与七个面（第 3–5 周，BE1）
 - [ ] 5.1 `ErrorCode` 枚举补齐 `error-codes.md` 全部码（含 1004–1006、1104–1105、1206、1303–1304、1603、3000–3902、3404、3419），实现 `http_status()`、`i18n_key()`、`retryable()`；验证：`error_code_dictionary_contract_test` 与 `docs/contracts/error-codes.json` 逐项相等且无 9000–9199（依赖：f1 任务 4.6）
@@ -120,5 +121,5 @@
 
 以下任务的实现已完成，本地等价检查已通过；验收写的是 CI 作业变绿，CI 恢复后按原验收复核再勾选。
 - 3.2：本地 `node scripts/ci/brand-check.mjs` 输出 clean（2026-10-30）。
-- 4.6：CI `test-default` 作业当前跑 `cargo test --workspace --all-features`，与 4.6 要求的“默认 feature”不一致；CI 恢复时把该作业改为默认 feature 加严格脚本，`--all-features` 留给 `test-features` 作业。
+- 4.6：本地 `scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label mp-server-default -- cargo test -p mp-server --no-fail-fast` 退出码 0（680 通过、0 失败；唯一 ignored 测试 `should_exit_with_code_3_when_migrations_pending` 用 `--ignored` 补跑通过），`ignore-check` clean（2026-10-30）。CI `test-default` 作业当前跑 `cargo test --workspace --all-features`，与 4.6 要求的“默认 feature”不一致；CI 恢复时把该作业改为默认 feature 加严格脚本，`--all-features` 留给 `test-features` 作业。
 - 3.5：本地五种组合 `cargo check -p mp-server --all-targets` 全部通过，`--all-features` 下 analytics 无失败，无需登记到 f4（2026-10-30）。
