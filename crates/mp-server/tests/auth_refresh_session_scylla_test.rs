@@ -23,21 +23,15 @@ fn keyspace_name() -> String {
 }
 
 async fn scylla_session() -> Option<(Arc<Session>, String)> {
-    let require_scylla = env::var("AUTH_REFRESH_SESSION_SCYLLA_REQUIRED")
-        .or_else(|_| env::var("P2P_CALL_SCYLLA_REQUIRED"))
-        .is_ok();
-    let contact_points =
-        env::var("SCYLLA_CONTACT_POINTS").unwrap_or_else(|_| "127.0.0.1:9042".to_string());
+    // Only the throwaway Scylla of `MP_TEST_ENV_SCYLLA=1 scripts/migrate/test-env.sh run -- ...`: no fallback to a
+    // developer node on 9042 and no skip when it is missing (AI-TDD strict mode).
+    let contact_points = env::var("SCYLLA_CONTACT_POINTS").expect(
+        "SCYLLA_CONTACT_POINTS must point at a throwaway Scylla (MP_TEST_ENV_SCYLLA=1 scripts/migrate/test-env.sh)",
+    );
     let nodes: Vec<&str> = contact_points.split(',').collect();
     let admin_session = match SessionBuilder::new().known_nodes(&nodes).build().await {
         Ok(session) => session,
-        Err(err) => {
-            if require_scylla {
-                panic!("Scylla refresh session test requires a live database: {err:?}");
-            }
-            println!("Skipping Scylla refresh session test: {err:?}");
-            return None;
-        }
+        Err(err) => panic!("Scylla refresh session test requires a live database: {err:?}"),
     };
     let keyspace = keyspace_name();
     admin_session

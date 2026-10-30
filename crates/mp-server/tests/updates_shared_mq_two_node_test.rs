@@ -1392,7 +1392,7 @@ async fn reader_node_get_difference_reads_pts_from_writer_consumer_shared_backen
 
 #[cfg(feature = "mq-nats")]
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires a real NATS broker with JetStream; run backend/scripts/updates-shared-mq-nats-docker-test.sh"]
+#[ignore = "slow: requires a real NATS broker with JetStream; run crates/mp-server/scripts/updates-shared-mq-nats-docker-test.sh"]
 async fn node2_consumes_node1_updates_from_real_nats_jetstream() {
     let metrics = Arc::new(SystemMetrics::default());
     let (topic, config, node1_adapter, node1_producer) =
@@ -1514,7 +1514,7 @@ async fn node2_consumes_node1_updates_from_real_nats_jetstream() {
 
 #[cfg(feature = "mq-nats")]
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires a real NATS broker with JetStream; run backend/scripts/updates-shared-mq-nats-docker-test.sh"]
+#[ignore = "slow: requires a real NATS broker with JetStream; run crates/mp-server/scripts/updates-shared-mq-nats-docker-test.sh"]
 async fn real_nats_jetstream_backlog_snapshot_tracks_durable_consumer_lag() {
     let metrics = Arc::new(SystemMetrics::default());
     let (topic, _config, node1_adapter, node1_producer) =
@@ -1613,7 +1613,7 @@ async fn real_nats_jetstream_backlog_snapshot_tracks_durable_consumer_lag() {
 
 #[cfg(feature = "mq-nats")]
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires a real NATS broker with JetStream; run backend/scripts/updates-shared-mq-nats-docker-test.sh"]
+#[ignore = "slow: requires a real NATS broker with JetStream; run crates/mp-server/scripts/updates-shared-mq-nats-docker-test.sh"]
 async fn node2_real_nats_push_reaches_message_server_online_device() {
     let metrics = Arc::new(SystemMetrics::default());
     let (topic, config, node1_adapter, node1_producer) =
@@ -1708,7 +1708,7 @@ async fn node2_real_nats_push_reaches_message_server_online_device() {
 
 #[cfg(feature = "mq-nats")]
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires a real NATS broker with JetStream; run backend/scripts/updates-shared-mq-nats-docker-test.sh"]
+#[ignore = "slow: requires a real NATS broker with JetStream; run crates/mp-server/scripts/updates-shared-mq-nats-docker-test.sh"]
 async fn protocol_server_background_consumer_delivers_real_nats_push_to_online_device() {
     let metrics = Arc::new(SystemMetrics::default());
     let endpoint =
@@ -1858,7 +1858,7 @@ async fn protocol_server_background_consumer_delivers_real_nats_push_to_online_d
 
 #[cfg(feature = "mq-nats")]
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires a real NATS broker with JetStream; run backend/scripts/updates-shared-mq-nats-docker-test.sh"]
+#[ignore = "slow: requires a real NATS broker with JetStream; run crates/mp-server/scripts/updates-shared-mq-nats-docker-test.sh"]
 async fn protocol_servers_invalidate_only_the_target_authorization_policy_cache_scope() {
     let endpoint =
         std::env::var("MP_TEST_NATS_URL").unwrap_or_else(|_| "nats://127.0.0.1:4222".to_string());
@@ -2023,7 +2023,7 @@ async fn protocol_servers_invalidate_only_the_target_authorization_policy_cache_
 
 #[cfg(feature = "mq-nats")]
 #[actix_rt::test]
-#[ignore = "requires a real NATS broker with JetStream; run backend/scripts/updates-shared-mq-nats-docker-test.sh"]
+#[ignore = "slow: requires a real NATS broker with JetStream; run crates/mp-server/scripts/updates-shared-mq-nats-docker-test.sh"]
 async fn protocol_server_background_consumer_delivers_real_nats_push_to_actix_websocket() {
     let metrics = Arc::new(SystemMetrics::default());
     let endpoint =
@@ -2277,7 +2277,7 @@ async fn protocol_server_background_consumer_delivers_real_nats_push_to_actix_we
 
 #[cfg(feature = "mq-nats")]
 #[actix_rt::test]
-#[ignore = "requires a real NATS broker with JetStream; run backend/scripts/updates-shared-mq-nats-docker-test.sh"]
+#[ignore = "slow: requires a real NATS broker with JetStream; run crates/mp-server/scripts/updates-shared-mq-nats-docker-test.sh"]
 async fn authenticated_admin_updates_route_reports_real_nats_backlog_snapshot() {
     let endpoint =
         std::env::var("MP_TEST_NATS_URL").unwrap_or_else(|_| "nats://127.0.0.1:4222".to_string());

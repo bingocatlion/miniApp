@@ -1859,6 +1859,11 @@ mod tests {
         let text = std::str::from_utf8(&body).expect("utf8");
         assert!(text.contains("monitoring_metrics_scrapes_total 1"));
         assert!(text.contains("process_uptime_seconds"));
-        assert!(text.contains("updates_counter_alloc_db_total"));
+        // Updates metrics exist only with the IM stack (`SystemMetrics::updates`, backend-copy-plan §3).
+        assert_eq!(
+            text.contains("updates_counter_alloc_db_total"),
+            cfg!(feature = "im"),
+            "updates metrics must be exported exactly when feature `im` is enabled"
+        );
     }
 }

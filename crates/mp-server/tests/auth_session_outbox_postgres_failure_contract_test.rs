@@ -1,6 +1,5 @@
 #![cfg(feature = "diesel-backend")]
 
-use std::env;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use chrono::{Duration as ChronoDuration, Utc};
@@ -18,16 +17,13 @@ use mp_server::services::auth::AuthService;
 use std::sync::Arc;
 use uuid::Uuid;
 
-fn database_url() -> Option<String> {
-    match env::var("DATABASE_URL") {
-        Ok(value) => Some(value),
-        Err(_)
-            if env::var("AUTH_SESSION_OUTBOX_POSTGRES_FAILURE_REQUIRED").as_deref() == Ok("1") =>
-        {
-            panic!("DATABASE_URL is required for the PostgreSQL Outbox failure contract")
-        }
-        Err(_) => None,
-    }
+#[path = "support/pg_test_db.rs"]
+mod pg_test_db;
+
+/// Fresh migrated throwaway database (tests/support/pg_test_db.rs). A missing DATABASE_URL fails the contract
+/// instead of skipping it (AI-TDD strict mode).
+fn database_url() -> String {
+    pg_test_db::fresh_database_url("auth_outbox_failure")
 }
 
 fn pool(database_url: &str, max_size: u32, timeout: Duration) -> mp_server::db::DbPool {
@@ -97,10 +93,7 @@ fn cleanup_scope(pool: &mp_server::db::DbPool, app_id: i64) {
 
 #[tokio::test]
 async fn postgres_native_outbox_pool_exhaustion_maps_to_service_unavailable_without_revoking() {
-    let Some(database_url) = database_url() else {
-        eprintln!("skipping PostgreSQL Outbox failure contract: DATABASE_URL not set");
-        return;
-    };
+    let database_url = database_url();
     let seed_pool = pool(&database_url, 2, Duration::from_secs(2));
     prepare_schema(&seed_pool);
 

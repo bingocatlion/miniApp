@@ -1,13 +1,10 @@
 #![cfg(feature = "diesel-backend")]
 
-use std::env;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use chrono::{Duration as ChronoDuration, Utc};
 use diesel::connection::SimpleConnection;
-use diesel::r2d2::{ConnectionManager, Pool};
 use diesel::{sql_query, Connection, QueryableByName, RunQueryDsl};
-use mp_server::db::DbConnection;
 use mp_server::repository::diesel_impl::DieselAuthRefreshSessionRepository;
 use mp_server::repository::{
     AuthRefreshSessionRepository, AuthSessionOutboxRepository, AuthSessionOutboxStatus,
@@ -22,22 +19,13 @@ struct PostgresPlanRow {
     plan: String,
 }
 
-fn postgres_pool() -> Option<mp_server::db::DbPool> {
-    let database_url = match env::var("DATABASE_URL") {
-        Ok(value) => value,
-        Err(_) if env::var("AUTH_SESSION_OUTBOX_POSTGRES_REQUIRED").as_deref() == Ok("1") => {
-            panic!("DATABASE_URL is required for PostgreSQL auth-session outbox contract")
-        }
-        Err(_) => return None,
-    };
-    let manager = ConnectionManager::<DbConnection>::new(database_url);
-    Some(
-        Pool::builder()
-            .max_size(2)
-            .min_idle(Some(0))
-            .build(manager)
-            .expect("build PostgreSQL contract pool"),
-    )
+#[path = "support/pg_test_db.rs"]
+mod pg_test_db;
+
+/// Fresh migrated throwaway database per test (tests/support/pg_test_db.rs): `claim_due` is node-global, so the
+/// two contracts must not share outbox rows. A missing DATABASE_URL fails the contract instead of skipping it.
+fn postgres_pool(label: &str) -> mp_server::db::DbPool {
+    pg_test_db::fresh_pool(label, 2)
 }
 
 fn unique_app_id() -> i64 {
@@ -125,10 +113,7 @@ fn assert_scope_query_uses_app_auth_index(
 
 #[tokio::test]
 async fn postgres_outbox_revoke_claim_and_lease_cas_contract() {
-    let Some(pool) = postgres_pool() else {
-        eprintln!("skipping PostgreSQL auth-session outbox contract: DATABASE_URL not set");
-        return;
-    };
+    let pool = postgres_pool("auth_outbox_cas");
     prepare_outbox_schema(&pool);
     // `claim_due` is intentionally node-global. Remove rows left by an
     // interrupted earlier run so this isolated contract owns its due batch.
@@ -215,10 +200,7 @@ async fn postgres_outbox_revoke_claim_and_lease_cas_contract() {
 /// and an idempotent retry must not create a second durable side effect.
 #[tokio::test]
 async fn postgres_logout_scope_isolated_across_app_and_device_and_is_idempotent() {
-    let Some(pool) = postgres_pool() else {
-        eprintln!("skipping PostgreSQL auth-session outbox contract: DATABASE_URL not set");
-        return;
-    };
+    let pool = postgres_pool("auth_outbox_scope");
     prepare_outbox_schema(&pool);
     clear_previous_contract_rows(&pool);
 

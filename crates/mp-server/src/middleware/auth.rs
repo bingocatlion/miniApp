@@ -290,8 +290,6 @@ mod tests {
     #[cfg(feature = "diesel-backend")]
     use diesel::r2d2::{ConnectionManager, Pool};
     #[cfg(feature = "diesel-backend")]
-    use std::env;
-    #[cfg(feature = "diesel-backend")]
     use std::time::Duration;
 
     use crate::repository::{
@@ -564,13 +562,7 @@ mod tests {
         use crate::repository::NewAuthRefreshSessionEntity;
         use chrono::{Duration as ChronoDuration, Utc};
 
-        let database_url = match env::var("DATABASE_URL") {
-            Ok(value) => value,
-            Err(_) if env::var("AUTH_SESSION_HTTP_503_POSTGRES_REQUIRED").as_deref() == Ok("1") => {
-                panic!("DATABASE_URL is required for PostgreSQL HTTP 503 contract")
-            }
-            Err(_) => return,
-        };
+        let database_url = crate::test_support::database_url("PostgreSQL HTTP 503 contract");
         let pool = Pool::builder()
             .max_size(1)
             // PostgreSQL needs more than the old 50 ms budget for its initial
@@ -580,6 +572,7 @@ mod tests {
             .build(ConnectionManager::<DbConnection>::new(database_url))
             .expect("create native PostgreSQL session pool");
         {
+            let _schema = crate::test_support::schema_lock();
             let mut connection = pool.get().expect("get PostgreSQL migration connection");
             connection
                 .batch_execute(include_str!(

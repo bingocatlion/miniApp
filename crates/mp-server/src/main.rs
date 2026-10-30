@@ -42,6 +42,9 @@ mod mq;
 #[cfg(feature = "diesel-backend")]
 mod migration_gate;
 mod tracing_setup;
+// Same unit-test database isolation as the library test binary (AB-H-26): main.rs recompiles the crate modules.
+#[cfg(test)]
+mod test_support;
 
 #[cfg(feature = "im")]
 mod im_bootstrap;

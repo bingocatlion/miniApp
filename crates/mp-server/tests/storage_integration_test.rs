@@ -198,6 +198,26 @@ mod tests {
         }
     }
 
+    /// Throwaway MinIO of `scripts/migrate/test-env.sh` (CI `test-default` runs a MinIO service). A missing
+    /// endpoint fails the S3 tests instead of skipping them (AI-TDD strict mode).
+    #[cfg(feature = "s3-storage")]
+    fn minio_endpoint() -> String {
+        std::env::var("MP_TEST_S3_ENDPOINT").expect(
+            "MP_TEST_S3_ENDPOINT must point at a throwaway MinIO; run under `scripts/migrate/test-env.sh run -- ...`",
+        )
+    }
+
+    /// Throwaway credentials of the test MinIO (scripts/migrate/test-env.sh defaults; not a secret).
+    #[cfg(feature = "s3-storage")]
+    fn minio_access_key() -> String {
+        std::env::var("MP_TEST_S3_ACCESS_KEY").unwrap_or_else(|_| "mp_test_only".into())
+    }
+
+    #[cfg(feature = "s3-storage")]
+    fn minio_secret_key() -> String {
+        std::env::var("MP_TEST_S3_SECRET_KEY").unwrap_or_else(|_| "mp_test_only_password".into())
+    }
+
     /// S3 (MinIO) 存储后端测试
     #[cfg(feature = "s3-storage")]
     mod s3_storage {
@@ -207,12 +227,10 @@ mod tests {
 
         fn create_test_backend() -> ProxyS3StorageBackend {
             let config = S3StorageConfig {
-                endpoint: std::env::var("S3_ENDPOINT")
-                    .unwrap_or_else(|_| "http://localhost:9100".into()),
+                endpoint: super::minio_endpoint(),
                 region: "us-east-1".to_string(),
-                access_key: std::env::var("S3_ACCESS_KEY").unwrap_or_else(|_| "minioadmin".into()),
-                secret_key: std::env::var("S3_SECRET_KEY")
-                    .unwrap_or_else(|_| "minioadmin123".into()),
+                access_key: super::minio_access_key(),
+                secret_key: super::minio_secret_key(),
                 buckets: vec![BucketConfig {
                     name: "test-bucket".to_string(),
                     policy: BucketPolicy::Private,
@@ -223,7 +241,6 @@ mod tests {
         }
 
         #[tokio::test]
-        #[ignore = "Requires MinIO running"]
         async fn test_s3_init() {
             let backend = create_test_backend();
             let result = backend.init().await;
@@ -231,7 +248,6 @@ mod tests {
         }
 
         #[tokio::test]
-        #[ignore = "Requires MinIO running"]
         async fn test_s3_upload_and_download() {
             let backend = create_test_backend();
             backend.init().await.expect("Failed to init S3");
@@ -268,7 +284,6 @@ mod tests {
 
         /// 上传持久化文件（不删除），用于验证 MinIO 存储
         #[tokio::test]
-        #[ignore = "Requires MinIO running"]
         async fn test_s3_upload_persistent_file() {
             let backend = create_test_backend();
             backend.init().await.expect("Failed to init S3");
@@ -314,7 +329,6 @@ mod tests {
         }
 
         #[tokio::test]
-        #[ignore = "Requires MinIO running"]
         async fn test_s3_multipart_upload() {
             let backend = create_test_backend();
             backend.init().await.expect("Failed to init S3");
@@ -359,113 +373,65 @@ mod tests {
             let _ = backend.delete(bucket, &file_id).await;
         }
 
-        /// 使用真实 PPT 文件测试分片上传
-        /// 文件: /Users/tianlan/Downloads/pk2crtvwv3wudbl.pptx (22MB)
+        /// Multi-part upload of a generated 12 MiB object (3 parts, the last one short) round-trips byte for byte.
+        /// Upstream read a developer's local 22 MB .pptx; the generated payload covers the same multi-part path
+        /// without a machine-specific file.
         #[tokio::test]
-        #[ignore = "Requires MinIO running and real file"]
-        async fn test_s3_multipart_upload_real_pptx() {
-            use tokio::io::AsyncReadExt;
-
+        async fn test_s3_multipart_upload_multiple_parts_round_trips() {
             let backend = create_test_backend();
             backend.init().await.expect("Failed to init S3");
 
             let bucket = "test-bucket";
-            let source_path = "/Users/tianlan/Downloads/pk2crtvwv3wudbl.pptx";
-            let file_id = "presentations/pk2crtvwv3wudbl.pptx";
-
-            // 读取文件
-            let file_data = tokio::fs::read(source_path)
-                .await
-                .expect("Failed to read source file");
+            let file_id = format!(
+                "presentations/multipart-{}.bin",
+                chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
+            );
+            let file_data: Vec<u8> = (0..12 * 1024 * 1024u32).map(|i| (i % 251) as u8).collect();
             let total_size = file_data.len();
-            println!(
-                "📁 文件大小: {} bytes ({:.2} MB)",
-                total_size,
-                total_size as f64 / 1024.0 / 1024.0
-            );
+            let chunk_size = 5 * 1024 * 1024; // S3 minimum part size
+            let num_parts = total_size.div_ceil(chunk_size);
+            assert_eq!(num_parts, 3);
 
-            // 分片大小: 5MB (S3 最小分片大小)
-            let chunk_size = 5 * 1024 * 1024;
-            let num_parts = (total_size + chunk_size - 1) / chunk_size;
-            println!(
-                "📦 分片数量: {} (每片 {}MB)",
-                num_parts,
-                chunk_size / 1024 / 1024
-            );
-
-            // 初始化分片上传
             let upload_id = backend
-                .init_multipart(
-                    bucket,
-                    file_id,
-                    Some(
-                        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                    ),
-                )
+                .init_multipart(bucket, &file_id, Some("application/octet-stream"))
                 .await
                 .expect("Failed to init multipart upload");
-            println!("🚀 分片上传已初始化, upload_id: {}", upload_id);
-
-            // 上传各个分片
             let mut parts = Vec::new();
             for part_num in 1..=num_parts {
                 let start = (part_num - 1) * chunk_size;
                 let end = std::cmp::min(start + chunk_size, total_size);
-                let chunk = file_data[start..end].to_vec();
-
-                println!(
-                    "⬆️  上传分片 {}/{}: {} bytes",
-                    part_num,
-                    num_parts,
-                    chunk.len()
-                );
-
                 let part = backend
-                    .upload_part(bucket, file_id, &upload_id, part_num as i32, chunk)
+                    .upload_part(
+                        bucket,
+                        &file_id,
+                        &upload_id,
+                        part_num as i32,
+                        file_data[start..end].to_vec(),
+                    )
                     .await
-                    .expect(&format!("Failed to upload part {}", part_num));
-
-                println!("✅ 分片 {} 完成, ETag: {}", part_num, part.etag);
+                    .unwrap_or_else(|e| panic!("Failed to upload part {part_num}: {e:?}"));
                 parts.push(part);
             }
 
-            // 完成分片上传
-            println!("🔄 完成分片上传...");
-            let complete_result = backend
-                .complete_multipart(bucket, file_id, &upload_id, parts)
-                .await;
-            assert!(
-                complete_result.is_ok(),
-                "Complete multipart should succeed: {:?}",
-                complete_result.err()
-            );
-
-            let storage_result = complete_result.unwrap();
-            println!("✅ 分片上传完成!");
-            println!("   - 路径: {}", storage_result.path);
-            println!("   - 大小: {} bytes", storage_result.size);
-            println!("   - MD5: {}", storage_result.md5);
-
-            // 验证文件大小
+            let storage_result = backend
+                .complete_multipart(bucket, &file_id, &upload_id, parts)
+                .await
+                .expect("Complete multipart should succeed");
             assert_eq!(
                 storage_result.size, total_size as u64,
                 "Uploaded size should match"
             );
 
-            // 下载并验证内容
-            println!("⬇️  下载验证...");
             let downloaded = backend
-                .download(bucket, file_id)
+                .download(bucket, &file_id)
                 .await
                 .expect("Failed to download file");
-
             assert_eq!(downloaded.len(), total_size, "Downloaded size should match");
             assert_eq!(
                 downloaded, file_data,
                 "Downloaded content should match original"
             );
-
-            println!("✅ 文件验证成功! 文件保留在 MinIO: {}/{}", bucket, file_id);
+            let _ = backend.delete(bucket, &file_id).await;
         }
     }
 
@@ -478,12 +444,10 @@ mod tests {
 
         fn create_test_backend() -> DirectS3StorageBackend {
             let config = S3StorageConfig {
-                endpoint: std::env::var("S3_ENDPOINT")
-                    .unwrap_or_else(|_| "http://localhost:9100".into()),
+                endpoint: super::minio_endpoint(),
                 region: "us-east-1".to_string(),
-                access_key: std::env::var("S3_ACCESS_KEY").unwrap_or_else(|_| "minioadmin".into()),
-                secret_key: std::env::var("S3_SECRET_KEY")
-                    .unwrap_or_else(|_| "minioadmin123".into()),
+                access_key: super::minio_access_key(),
+                secret_key: super::minio_secret_key(),
                 buckets: vec![BucketConfig {
                     name: "test-bucket".to_string(),
                     policy: BucketPolicy::Private,
@@ -494,7 +458,6 @@ mod tests {
         }
 
         #[tokio::test]
-        #[ignore = "Requires MinIO running"]
         async fn test_direct_s3_init() {
             let backend = create_test_backend();
             let result = backend.init().await;
@@ -506,7 +469,6 @@ mod tests {
         }
 
         #[tokio::test]
-        #[ignore = "Requires MinIO running"]
         async fn test_direct_s3_upload_and_download() {
             let backend = create_test_backend();
             backend.init().await.expect("Failed to init DirectS3");
@@ -534,7 +496,6 @@ mod tests {
         }
 
         #[tokio::test]
-        #[ignore = "Requires MinIO running"]
         async fn test_direct_s3_generate_presigned_urls() {
             let backend = create_test_backend();
             backend.init().await.expect("Failed to init DirectS3");

@@ -143,7 +143,7 @@ async fn seed_active_session(
 /// Proves PostgreSQL's durable logout intents remain retryable until JetStream
 /// accepts them, then invalidate only the matching node-two authorization session.
 #[actix_rt::test]
-#[ignore = "requires PostgreSQL and NATS JetStream; run backend/scripts/auth-session-outbox-postgres-nats-docker-test.sh"]
+#[ignore = "slow: requires PostgreSQL and NATS JetStream; run crates/mp-server/scripts/auth-session-outbox-postgres-nats-docker-test.sh"]
 async fn postgres_nats_two_node_logout_outbox_retries_and_closes_only_matching_session() {
     let endpoint =
         env::var("MP_TEST_NATS_URL").unwrap_or_else(|_| "nats://127.0.0.1:4222".to_owned());

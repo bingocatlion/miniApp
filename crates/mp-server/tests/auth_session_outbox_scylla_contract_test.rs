@@ -59,10 +59,13 @@ fn node_restart_context() -> Option<NodeRestartContext> {
     })
 }
 
+/// Only the throwaway Scylla of `MP_TEST_ENV_SCYLLA=1 scripts/migrate/test-env.sh run -- ...`: no fallback to a
+/// developer node on 9042 and no skip when it is missing (AI-TDD strict mode).
+const SCYLLA_CONTACT_POINTS_REQUIRED: &str =
+    "SCYLLA_CONTACT_POINTS must point at a throwaway Scylla (MP_TEST_ENV_SCYLLA=1 scripts/migrate/test-env.sh)";
+
 async fn scylla_session() -> Option<(Arc<Session>, String)> {
-    let required = env::var("AUTH_SESSION_OUTBOX_SCYLLA_REQUIRED").is_ok();
-    let contact_points =
-        env::var("SCYLLA_CONTACT_POINTS").unwrap_or_else(|_| "127.0.0.1:9042".to_string());
+    let contact_points = env::var("SCYLLA_CONTACT_POINTS").expect(SCYLLA_CONTACT_POINTS_REQUIRED);
     let nodes = contact_points.split(',').collect::<Vec<_>>();
     match SessionBuilder::new().known_nodes(&nodes).build().await {
         Ok(admin_session) => {
@@ -85,20 +88,13 @@ async fn scylla_session() -> Option<(Arc<Session>, String)> {
                 .expect("create Scylla outbox session");
             Some((Arc::new(session), keyspace))
         }
-        Err(error) if required => {
-            panic!("Scylla outbox contract requires a live database: {error:?}")
-        }
-        Err(error) => {
-            println!("Skipping Scylla outbox contract: {error:?}");
-            None
-        }
+        Err(error) => panic!("Scylla outbox contract requires a live database: {error:?}"),
     }
 }
 
 /// Open a new client session to an existing isolated contract keyspace.
 async fn reconnect_to_keyspace(keyspace: &str) -> Arc<Session> {
-    let contact_points =
-        env::var("SCYLLA_CONTACT_POINTS").unwrap_or_else(|_| "127.0.0.1:9042".to_string());
+    let contact_points = env::var("SCYLLA_CONTACT_POINTS").expect(SCYLLA_CONTACT_POINTS_REQUIRED);
     let nodes = contact_points.split(',').collect::<Vec<_>>();
     Arc::new(
         SessionBuilder::new()
@@ -113,19 +109,11 @@ async fn reconnect_to_keyspace(keyspace: &str) -> Arc<Session> {
 /// Connect to an explicitly named isolated keyspace, creating it only for a
 /// node-restart write phase.
 async fn scylla_session_for_keyspace(keyspace: &str, create: bool) -> Option<Arc<Session>> {
-    let required = env::var("AUTH_SESSION_OUTBOX_SCYLLA_REQUIRED").is_ok();
-    let contact_points =
-        env::var("SCYLLA_CONTACT_POINTS").unwrap_or_else(|_| "127.0.0.1:9042".to_string());
+    let contact_points = env::var("SCYLLA_CONTACT_POINTS").expect(SCYLLA_CONTACT_POINTS_REQUIRED);
     let nodes = contact_points.split(',').collect::<Vec<_>>();
     let admin_session = match SessionBuilder::new().known_nodes(&nodes).build().await {
         Ok(session) => session,
-        Err(error) if required => {
-            panic!("Scylla node-restart contract requires a live database: {error:?}")
-        }
-        Err(error) => {
-            eprintln!("skip Scylla node-restart contract: {error:?}");
-            return None;
-        }
+        Err(error) => panic!("Scylla node-restart contract requires a live database: {error:?}"),
     };
     if create {
         admin_session

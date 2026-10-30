@@ -530,13 +530,8 @@ mod tests {
     use super::*;
     use crate::cli::DbCommands;
     use crate::cli::UserCommands;
+    use crate::test_support::env_lock;
     use std::env;
-    use std::sync::{Mutex, OnceLock};
-
-    fn env_lock() -> &'static Mutex<()> {
-        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-        LOCK.get_or_init(|| Mutex::new(()))
-    }
 
     struct EnvVarGuard {
         key: &'static str,
@@ -566,12 +561,15 @@ mod tests {
 
     #[tokio::test]
     async fn test_migrate_missing_dir() {
-        let _lock = env_lock().lock().expect("env lock poisoned");
+        let _lock = env_lock();
         // Ensure MIGRATIONS_DIR points to a non-existent path
         let _migrations_dir = EnvVarGuard::set(
             "MIGRATIONS_DIR",
             Some("/this/path/should/not/exist/for/tests"),
         );
+        // The crate directory has a `migrations/` fallback, so the command must also have no database to run
+        // against; otherwise it would apply the migrations to whatever DATABASE_URL the shell exports.
+        let _database_url = EnvVarGuard::set("DATABASE_URL", None);
 
         let cli = Cli {
             config: "config".to_string(),
@@ -598,7 +596,7 @@ mod tests {
 
     #[tokio::test]
     async fn migration_runner_rejects_removed_scylla_backend() {
-        let _lock = env_lock().lock().expect("env lock poisoned");
+        let _lock = env_lock();
         let migration_root = tempfile::tempdir().expect("create migration root");
         let _migrations_dir = EnvVarGuard::set(
             "MIGRATIONS_DIR",
@@ -632,7 +630,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_user_create_fallback_failure() {
-        let _lock = env_lock().lock().expect("env lock poisoned");
+        let _lock = env_lock();
         // Simulate Diesel failing by setting an invalid DATABASE_URL
         let _database_url = EnvVarGuard::set(
             "DATABASE_URL",

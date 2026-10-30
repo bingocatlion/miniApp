@@ -208,7 +208,6 @@ fn postgres_user_repository_real_diesel_path_emits_slow_query_log() {
 }
 
 #[test]
-#[ignore = "TODO(S3, recorded defect): after the read/write/error sequence r2d2 min_idle replenishment opens a 3rd PostgreSQL connection (observed open=3 idle=3 vs asserted 2/2); exact pool gauge counts are timing-dependent. Operation/error/duration metric assertions in this test still need a deterministic pool fixture; checkout/checkin exact counts are covered by postgres_database_manager_pool_gauge_tracks_checkout_and_checkin."]
 fn ported_sqlite_database_manager_real_repository_path_exports_db_observability_metrics() {
     let _env_guard = DATABASE_ENV_MUTEX
         .lock()
@@ -334,17 +333,23 @@ fn ported_sqlite_database_manager_real_repository_path_exports_db_observability_
         metrics.contains("backend_db_errors_total{db_backend=\"postgres\",error_class=\"repository_error\"} 1"),
         "postgres repository error metric missing from real DatabaseManager repository path: {metrics}"
     );
-    assert!(
-        metrics.contains("backend_db_pool_connections{db_backend=\"postgres\",state=\"open\"} 2"),
-        "postgres pool open gauge missing from real DatabaseManager repository path: {metrics}"
+    // Exact open/idle counts are timing-dependent here: r2d2 `min_idle` replenishment may open a third connection
+    // after the read/write/error sequence (observed open=3 idle=3, recorded defect S3). Exact checkout/checkin
+    // counts are asserted by `postgres_database_manager_pool_gauge_tracks_checkout_and_checkin`; this path asserts
+    // that the gauges are exported and consistent and that no connection leaked. (The bridge is process-global, so
+    // pools of earlier tests in this binary are counted too: no upper bound from this pool's max_size.)
+    let gauges = pool_gauges(&system_metrics);
+    assert_eq!(
+        gauges.active, 0,
+        "no connection may stay checked out: {gauges:?}"
+    );
+    assert_eq!(
+        gauges.open, gauges.idle,
+        "every open connection is idle after the sequence: {gauges:?}"
     );
     assert!(
-        metrics.contains("backend_db_pool_connections{db_backend=\"postgres\",state=\"idle\"} 2"),
-        "postgres pool idle gauge missing from real DatabaseManager repository path: {metrics}"
-    );
-    assert!(
-        metrics.contains("backend_db_pool_connections{db_backend=\"postgres\",state=\"active\"} 0"),
-        "postgres pool active gauge missing from real DatabaseManager repository path: {metrics}"
+        gauges.open >= 2,
+        "the warmed pool (min_idle = 2) must be counted: {gauges:?}"
     );
     assert!(
         !metrics.contains("515151")
@@ -385,66 +390,68 @@ fn postgres_database_manager_pool_gauge_tracks_checkout_and_checkin() {
         .diesel_pool()
         .expect("postgres DatabaseManager should expose diesel pool");
 
-    let mut initial_metrics = String::new();
-    system_metrics
-        .db
-        .append_prometheus_metrics(&mut initial_metrics);
-    assert!(
-        initial_metrics
-            .contains("backend_db_pool_connections{db_backend=\"postgres\",state=\"open\"} 2"),
-        "postgres initial pool open gauge must reflect warmed pool: {initial_metrics}"
+    // The pool metrics bridge is process-global (src/db.rs `sql_pool_metrics_bridge`): connections of pools that an
+    // earlier test in this binary built and dropped stay counted. Checkout/checkin are therefore asserted as exact
+    // deltas against the initial reading; the initial reading itself must show this pool warmed (min_idle = 2).
+    let initial = pool_gauges(&system_metrics);
+    assert_eq!(
+        initial.active, 0,
+        "no connection checked out initially: {initial:?}"
+    );
+    assert_eq!(
+        initial.open, initial.idle,
+        "initial connections are idle: {initial:?}"
     );
     assert!(
-        initial_metrics
-            .contains("backend_db_pool_connections{db_backend=\"postgres\",state=\"idle\"} 2"),
-        "postgres initial pool idle gauge must reflect warmed pool: {initial_metrics}"
-    );
-    assert!(
-        initial_metrics.contains("backend_db_pool_connections{db_backend=\"postgres\",state=\"active\"} 0"),
-        "postgres initial pool active gauge must reflect no checked out connections: {initial_metrics}"
+        initial.open >= 2,
+        "postgres initial pool open gauge must reflect warmed pool: {initial:?}"
     );
 
     let held_conn = pool.get().expect("checkout postgres pooled connection");
 
-    let mut checked_out_metrics = String::new();
-    system_metrics
-        .db
-        .append_prometheus_metrics(&mut checked_out_metrics);
-    assert!(
-        checked_out_metrics
-            .contains("backend_db_pool_connections{db_backend=\"postgres\",state=\"open\"} 2"),
-        "postgres checkout must keep open gauge stable: {checked_out_metrics}"
-    );
-    assert!(
-        checked_out_metrics
-            .contains("backend_db_pool_connections{db_backend=\"postgres\",state=\"idle\"} 1"),
-        "postgres checkout must decrement idle gauge: {checked_out_metrics}"
-    );
-    assert!(
-        checked_out_metrics
-            .contains("backend_db_pool_connections{db_backend=\"postgres\",state=\"active\"} 1"),
-        "postgres checkout must increment active gauge: {checked_out_metrics}"
+    let checked_out = pool_gauges(&system_metrics);
+    assert_eq!(
+        checked_out,
+        PoolGauges {
+            open: initial.open,
+            idle: initial.idle - 1,
+            active: 1
+        },
+        "postgres checkout must keep open stable, decrement idle and increment active"
     );
 
     drop(held_conn);
 
-    let mut checked_in_metrics = String::new();
-    system_metrics
-        .db
-        .append_prometheus_metrics(&mut checked_in_metrics);
-    assert!(
-        checked_in_metrics
-            .contains("backend_db_pool_connections{db_backend=\"postgres\",state=\"open\"} 2"),
-        "postgres checkin must preserve open gauge: {checked_in_metrics}"
+    assert_eq!(
+        pool_gauges(&system_metrics),
+        initial,
+        "postgres checkin must restore the initial gauges"
     );
-    assert!(
-        checked_in_metrics
-            .contains("backend_db_pool_connections{db_backend=\"postgres\",state=\"idle\"} 2"),
-        "postgres checkin must restore idle gauge: {checked_in_metrics}"
-    );
-    assert!(
-        checked_in_metrics
-            .contains("backend_db_pool_connections{db_backend=\"postgres\",state=\"active\"} 0"),
-        "postgres checkin must clear active gauge: {checked_in_metrics}"
-    );
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PoolGauges {
+    open: u64,
+    idle: u64,
+    active: u64,
+}
+
+/// Current `backend_db_pool_connections` gauges of the postgres backend.
+fn pool_gauges(system_metrics: &SystemMetrics) -> PoolGauges {
+    let mut metrics = String::new();
+    system_metrics.db.append_prometheus_metrics(&mut metrics);
+    let gauge = |state: &str| -> u64 {
+        let prefix =
+            format!("backend_db_pool_connections{{db_backend=\"postgres\",state=\"{state}\"}} ");
+        metrics
+            .lines()
+            .find_map(|line| line.strip_prefix(prefix.as_str()))
+            .and_then(|value| value.trim().parse().ok())
+            .unwrap_or_else(|| panic!("postgres pool {state} gauge missing: {metrics}"))
+    };
+    PoolGauges {
+        open: gauge("open"),
+        idle: gauge("idle"),
+        active: gauge("active"),
+    }
 }

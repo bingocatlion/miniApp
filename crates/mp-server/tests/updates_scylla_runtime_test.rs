@@ -166,7 +166,7 @@ async fn scylla_backend() -> Option<ScyllaUpdatesBackend> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "manual timeout diagnosis for real Scylla runtime"]
+#[ignore = "slow: manual timeout diagnosis for real Scylla runtime"]
 async fn scylla_runtime_timeout_diagnostic_skips_without_env() {
     let Some((session, keyspace)) = scylla_session().await else {
         return;
@@ -735,7 +735,7 @@ async fn scylla_external_push_failure_store_round_trips_requires_runtime() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires the task-owned Scylla runner; run with --ignored --exact"]
+#[ignore = "slow: requires the task-owned Scylla runner; run with --ignored --exact"]
 async fn scylla_external_push_retry_worker_persists_success_after_backend_reopen() {
     // given
     let backend = Arc::new(

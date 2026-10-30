@@ -1304,7 +1304,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "host performance acceptance; run explicitly and serially"]
+    #[ignore = "slow: host performance acceptance; run explicitly and serially"]
     fn rpc_metrics_p95_overhead_stays_below_five_percent() {
         fn registry(with_metrics: bool) -> MethodRegistry {
             let rate_limiter = Arc::new(RateLimiter::new(RateLimitConfig::default()));

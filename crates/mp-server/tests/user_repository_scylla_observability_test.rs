@@ -32,10 +32,6 @@ impl Drop for EnvVarRestore {
     }
 }
 
-fn scylla_required() -> bool {
-    std::env::var("USER_REPOSITORY_SCYLLA_OBSERVABILITY_REQUIRED").is_ok()
-}
-
 fn unique_keyspace_name() -> String {
     let millis = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -48,16 +44,10 @@ fn unique_keyspace_name() -> String {
     )
 }
 
-fn require_scylla_contact_points() -> Option<String> {
-    match std::env::var("SCYLLA_CONTACT_POINTS") {
-        Ok(value) => Some(value),
-        Err(_) if scylla_required() => {
-            panic!(
-                "SCYLLA_CONTACT_POINTS must be set when USER_REPOSITORY_SCYLLA_OBSERVABILITY_REQUIRED=1"
-            )
-        }
-        Err(_) => None,
-    }
+fn require_scylla_contact_points() -> String {
+    std::env::var("SCYLLA_CONTACT_POINTS").expect(
+        "SCYLLA_CONTACT_POINTS must point at a throwaway Scylla (MP_TEST_ENV_SCYLLA=1 scripts/migrate/test-env.sh)",
+    )
 }
 
 async fn create_admin_session(contact_points: &str) -> scylla::client::session::Session {
@@ -71,10 +61,7 @@ async fn create_admin_session(contact_points: &str) -> scylla::client::session::
 
 #[test]
 fn scylla_database_manager_real_repository_path_exports_db_observability_metrics() {
-    let Some(contact_points) = require_scylla_contact_points() else {
-        println!("Skipping ScyllaDB DB observability test: SCYLLA_CONTACT_POINTS not set");
-        return;
-    };
+    let contact_points = require_scylla_contact_points();
 
     let _env_guard = SCYLLA_DATABASE_ENV_MUTEX
         .lock()

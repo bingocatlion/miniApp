@@ -52,7 +52,6 @@ im = [
     "mp-migrations/im",
 ]
 
-enable-casbin-tests = []
 protocol-storage-postgres = ["diesel"]
 
 [dependencies]

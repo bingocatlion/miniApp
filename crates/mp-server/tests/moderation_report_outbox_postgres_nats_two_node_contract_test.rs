@@ -92,7 +92,7 @@ fn nats_updates_manager() -> Arc<UpdatesManager> {
 /// Proves a PostgreSQL transactionally persisted report intent survives a
 /// broker failure and is acknowledged only after real JetStream delivery.
 #[tokio::test]
-#[ignore = "requires PostgreSQL and NATS JetStream; run moderation-report-outbox-postgres-nats-docker-test.sh"]
+#[ignore = "slow: requires PostgreSQL and NATS JetStream; run crates/mp-server/scripts/moderation-report-outbox-postgres-nats-docker-test.sh"]
 async fn postgres_outbox_retries_through_real_nats_and_is_consumed_by_node_two() {
     let endpoint =
         env::var("MP_TEST_NATS_URL").unwrap_or_else(|_| "nats://127.0.0.1:4222".to_owned());

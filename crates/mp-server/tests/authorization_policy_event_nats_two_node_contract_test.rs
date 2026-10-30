@@ -67,7 +67,7 @@ fn policy_consumer(
 /// Proves each independent NATS consumer group receives the same policy events
 /// and each node retains only the highest version for every policy scope.
 #[tokio::test]
-#[ignore = "requires a real NATS broker with JetStream; run backend/scripts/authorization-policy-event-nats-docker-test.sh"]
+#[ignore = "slow: requires a real NATS broker with JetStream; run crates/mp-server/scripts/authorization-policy-event-nats-docker-test.sh"]
 async fn nats_two_node_policy_event_broadcasts_and_rejects_stale_versions() {
     let endpoint =
         std::env::var("MP_TEST_NATS_URL").unwrap_or_else(|_| "nats://127.0.0.1:4222".to_owned());

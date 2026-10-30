@@ -137,23 +137,29 @@ fn build_typesense_vector_query(query: &VectorQuery) -> SearchResult<String> {
             .join(",")
     );
 
-    let mut vector_query = format!("{}:{}:k={}", query.field_name, vec_str, query.k as u32);
-
+    // Typesense syntax (v0.25+ / 27.x): `field:([v1,...,vN], k:K[, distance_threshold:T])`. The upstream
+    // `field:[...]:k=K` form is rejected by the server ("Malformed vector query string").
+    let mut params = format!("k:{}", query.k as u32);
     if let Some(threshold) = query.threshold {
         if threshold.is_finite() && (0.0..=1.0).contains(&threshold) {
-            vector_query = format!("{}:threshold={}", vector_query, threshold);
+            params = format!("{params}, distance_threshold:{threshold}");
         }
     }
+    // The filter is not part of `vector_query`; validate it here so no query is built around an unsafe filter.
+    build_typesense_vector_filter(query)?;
 
-    if let Some(filter) = &query.filter {
-        let filter = filter.trim();
-        if !filter.is_empty() {
+    Ok(format!("{}:({}, {})", query.field_name, vec_str, params))
+}
+
+/// `filter_by` of a vector search (Typesense applies it to the nearest-neighbour candidates).
+fn build_typesense_vector_filter(query: &VectorQuery) -> SearchResult<Option<String>> {
+    match query.filter.as_deref().map(str::trim) {
+        Some(filter) if !filter.is_empty() => {
             ensure_typesense_vector_filter(filter)?;
-            vector_query = format!("{}:filter={}", vector_query, filter);
+            Ok(Some(filter.to_string()))
         }
+        _ => Ok(None),
     }
-
-    Ok(vector_query)
 }
 
 #[async_trait]
@@ -567,16 +573,16 @@ impl SearchEngineAdapter for TypesenseAdapter {
     ) -> SearchResult<SearchResponse> {
         #[cfg(feature = "search-typesense")]
         {
-            // Build Typesense vector_query string strictly per v0.25.1 spec:
-            // Format: field_name:[v1,v2,...,vN]:k=K[:threshold=THRESHOLD][:alpha=ALPHA][:filter=FILTER]
+            // Typesense vector_query: `field:([v1,...,vN], k:K[, distance_threshold:T])`; filter via filter_by.
             let vq = build_typesense_vector_query(_query)?;
+            let filter_by = build_typesense_vector_filter(_query)?;
 
             let api = DocumentsApiClient::new(self.client.clone());
             let params = SearchCollectionParams {
                 collection_name: _index.to_string(),
-                q: "".to_string(),
+                q: "*".to_string(),
                 query_by: String::from("*"),
-                filter_by: None,
+                filter_by,
                 query_by_weights: None,
                 text_match_type: None,
                 prefix: None,
@@ -770,7 +776,7 @@ impl SearchEngineAdapter for TypesenseAdapter {
 
 #[cfg(test)]
 mod tests {
-    use super::build_typesense_vector_query;
+    use super::{build_typesense_vector_filter, build_typesense_vector_query};
     use crate::search::models::VectorQuery;
 
     fn query(field_name: &str, filter: Option<&str>) -> VectorQuery {
@@ -789,9 +795,15 @@ mod tests {
             build_typesense_vector_query(&query("embedding.v1", Some("category:=electronics")))
                 .expect("safe query should build");
 
-        assert!(built.starts_with("embedding.v1:[0.250000,-0.500000,1e-8]:k=3"));
-        assert!(built.contains(":threshold=0.8"));
-        assert!(built.ends_with(":filter=category:=electronics"));
+        assert_eq!(
+            built,
+            "embedding.v1:([0.250000,-0.500000,1e-8], k:3, distance_threshold:0.8)"
+        );
+        assert_eq!(
+            build_typesense_vector_filter(&query("embedding.v1", Some("category:=electronics")))
+                .expect("safe filter"),
+            Some("category:=electronics".to_string())
+        );
     }
 
     #[test]

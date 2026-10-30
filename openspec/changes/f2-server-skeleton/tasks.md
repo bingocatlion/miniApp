@@ -23,10 +23,10 @@
 
 ## 4. 上游非 IM 测试移植（第 1–3 周，BE2）
 
-- [ ] 4.1 移植仓储契约测试：tenant / user / menu / file / document / tenant_app_mapping / auth_refresh_session / auth_session_outbox（含 failure 与 native architecture）；验证：`cargo test -p mp-server --test tenant_repository_postgres_contract_test --test user_repository_postgres_contract_test --test menu_repository_postgres_contract_test --test file_repository_postgres_contract_test` 等全绿（CT-01、CT-02、CT-03、CT-25）
-- [ ] 4.2 移植 `casbin_integration_test`（`policy.csv` 已清空 IM 策略，用测试夹具策略）；验证：CT-04 通过（种子策略由 f3 提供后复跑）
-- [ ] 4.3 移植 cache / mq / storage / file 系列测试（`cache_integration_test`、`mq_integration_test`、`storage_integration_test`、`file_storage_integration_test`、`file_api_abort_regression_test`、`file_id_structure_test`、`file_media_metadata_contract_test`、`db_connection_test`、`diesel_like_escape_contract_test`、`pg_test_db_harness_contract_test`、`production_repository_backend_contract_test`、`app_id_scope_static_contract_test`）；验证：上述测试在 `test-env.sh` 下全绿
-- [ ] 4.4 移植观测测试（`monitoring_endpoint_test`、`sensitive_logging_contract_test`、`observability_alert_fixture_contract_test`、`grafana_dashboard_drilldown_contract_test`、`business_alert_live_script_contract_test`、`redis_observability_runtime_test`、`minimal_property_tests`，`otel_*` 在 `otel` feature 下）；验证：CT-27、CT-30 通过
+- [x] 4.1 移植仓储契约测试：tenant / user / menu / file / document / tenant_app_mapping / auth_refresh_session / auth_session_outbox（含 failure 与 native architecture）；验证：`cargo test -p mp-server --test tenant_repository_postgres_contract_test --test user_repository_postgres_contract_test --test menu_repository_postgres_contract_test --test file_repository_postgres_contract_test` 等全绿（CT-01、CT-02、CT-03、CT-25）
+- [x] 4.2 移植 `casbin_integration_test`（`policy.csv` 已清空 IM 策略，用测试夹具策略）；验证：CT-04 通过（种子策略由 f3 提供后复跑）
+- [x] 4.3 移植 cache / mq / storage / file 系列测试（`cache_integration_test`、`mq_integration_test`、`storage_integration_test`、`file_storage_integration_test`、`file_api_abort_regression_test`、`file_id_structure_test`、`file_media_metadata_contract_test`、`db_connection_test`、`diesel_like_escape_contract_test`、`pg_test_db_harness_contract_test`、`production_repository_backend_contract_test`、`app_id_scope_static_contract_test`）；验证：上述测试在 `test-env.sh` 下全绿
+- [x] 4.4 移植观测测试（`monitoring_endpoint_test`、`sensitive_logging_contract_test`、`observability_alert_fixture_contract_test`、`grafana_dashboard_drilldown_contract_test`、`business_alert_live_script_contract_test`、`redis_observability_runtime_test`、`minimal_property_tests`，`otel_*` 在 `otel` feature 下）；验证：CT-27 通过（CT-30 的告警规则文件与契约测试见任务 13.5）
 - [ ] 4.5 移植 feature 测试：`search_*` 与 `embedding_provider_test`（`search-typesense`）、`auth_session_outbox_nats_*`（`mq-nats`）、`*_scylla_*` 非 IM 部分与 `storage_parity_contract_test`（`scylla-backend`）；验证：对应 `cargo test -p mp-server --features …` 全绿，CT-26 通过
 - [ ] 4.6 严格模式全量：`scripts/test/run-cargo-test-strict.sh` 在默认 feature 下退出码 0，无 `Skipping`、无未登记 `#[ignore]`；验证：CI `test-default` 作业绿并附严格脚本输出
 
@@ -109,6 +109,7 @@
 - [ ] 13.2 观测：复制 `crates/infra/observability` 的分级与脱敏，请求日志必填字段（`op` = 方法 ID、`surface`、`tenant_hash` 等），`Secret<T>` 包装凭据配置；`log-leak` 作业注入 `MP_SENTINEL_` 语料；验证：CT-27 通过，`log-leak` 作业命中 0（依赖：f1 任务 2.6 的作业骨架）
 - [ ] 13.3 指标：`mp_http_requests_total{surface,code}`、`mp_worker_lease_held{name}`、`mp_worker_tick_errors_total{name}`、`mp_outbox_pending{domain}`；验证：`metrics_catalog_test` 断言 `/metrics` 含上述指标名
 - [ ] 13.4 优雅停机：信号 → `ready=false` → 等 `SHUTDOWN_DRAIN_SECS` → 取消 worker（≤ 30s，删租约）→ HTTP 停止（≤ 15s）→ 退出码 0；验证：L2 `graceful_shutdown_test` 断言 `/ready` 立即 503、3 秒在途请求完成、租约行被删除
+- [ ] 13.5 告警规则：新建 `config/prometheus/alerts.mp.rules.yml`，覆盖 `ops/observability.md` §6 全部告警 ID（P0 最小集先行）；验证：CT-30 `alert_rules_contract_test` 断言规则文件包含 §6 的每个 ID 且表达式引用的指标在 `/metrics` 中存在
 
 ## 14. 闸口复核与 F 退出（第 10 周、第 14 周，BE1）
 
@@ -119,4 +120,5 @@
 
 以下任务的实现已完成，本地等价检查已通过；验收写的是 CI 作业变绿，CI 恢复后按原验收复核再勾选。
 - 3.2：本地 `node scripts/ci/brand-check.mjs` 输出 clean（2026-10-30）。
+- 4.6：CI `test-default` 作业当前跑 `cargo test --workspace --all-features`，与 4.6 要求的“默认 feature”不一致；CI 恢复时把该作业改为默认 feature 加严格脚本，`--all-features` 留给 `test-features` 作业。
 - 3.5：本地五种组合 `cargo check -p mp-server --all-targets` 全部通过，`--all-features` 下 analytics 无失败，无需登记到 f4（2026-10-30）。

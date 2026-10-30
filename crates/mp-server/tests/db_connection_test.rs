@@ -73,34 +73,18 @@ mod diesel_tests {
 
     #[test]
     fn test_diesel_postgres_connection() {
-        // 使用环境变量或默认值
-        if env::var("DATABASE_URL").is_err() {
-            env::set_var("DATABASE_URL", "postgres://mp:mp123@127.0.0.1:5432/mp");
-        }
-
         use mp_server::db::establish_connection_pool;
 
-        println!("🔄 Testing PostgreSQL (Diesel) connection...");
-
-        match establish_connection_pool() {
-            Ok(pool) => {
-                let conn = pool.get();
-                match conn {
-                    Ok(_) => {
-                        println!("✅ PostgreSQL (Diesel) connection successful!");
-                        println!("   Pool size: max={}", pool.max_size());
-                        assert!(true);
-                    }
-                    Err(e) => {
-                        println!("❌ PostgreSQL (Diesel) connection failed: {:?}", e);
-                        assert!(false, "PostgreSQL connection should succeed");
-                    }
-                }
-            }
-            Err(e) => {
-                println!("⚠️ Skipping PostgreSQL connection test: {}", e);
-            }
-        }
+        // The runtime pool reads DATABASE_URL. It must come from the throwaway test environment: the test no longer
+        // falls back to a developer database on 127.0.0.1:5432 and no longer skips when the pool cannot be built.
+        assert!(
+            env::var("DATABASE_URL").is_ok(),
+            "DATABASE_URL must point at a throwaway PostgreSQL; run under `scripts/migrate/test-env.sh run -- ...`"
+        );
+        let pool = establish_connection_pool().expect("create PostgreSQL (Diesel) pool");
+        pool.get()
+            .expect("PostgreSQL (Diesel) connection should succeed");
+        assert_eq!(pool.max_size(), 10);
     }
 
     #[cfg(feature = "im")]

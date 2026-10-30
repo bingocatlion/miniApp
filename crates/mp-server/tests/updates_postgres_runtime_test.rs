@@ -396,7 +396,7 @@ fn postgres_external_push_failure_store_persists_across_instances_skips_without_
 }
 
 #[tokio::test]
-#[ignore = "requires the task-owned PostgreSQL runner; run with --ignored --exact"]
+#[ignore = "slow: requires the task-owned PostgreSQL runner; run with --ignored --exact"]
 async fn postgres_external_push_retry_worker_persists_success_after_backend_reopen() {
     // given
     let backend = Arc::new(postgres_backend().expect("UPDATES_POSTGRES_URL is required"));

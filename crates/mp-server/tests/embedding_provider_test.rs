@@ -43,7 +43,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore] // Requires real OpenAI API key
+    #[ignore = "slow: calls the paid OpenAI embeddings API; needs a real OPENAI_API_KEY, run with --ignored"]
     #[cfg(feature = "search-embedding-openai")]
     async fn test_openai_embed_text_integration() {
         use mp_server::search::embedding::openai::OpenAiEmbeddingProvider;
@@ -67,7 +67,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore] // Requires real OpenAI API key
+    #[ignore = "slow: calls the paid OpenAI embeddings API; needs a real OPENAI_API_KEY, run with --ignored"]
     #[cfg(feature = "search-embedding-openai")]
     async fn test_openai_embed_batch_integration() {
         use mp_server::search::embedding::openai::OpenAiEmbeddingProvider;
@@ -105,36 +105,86 @@ mod tests {
         assert_eq!(provider.default_dimension(), 768);
     }
 
+    /// One-shot local HTTP embedding service: answers the next request with `body` and returns the request text.
+    #[cfg(feature = "search-embedding-openai")]
+    async fn serve_once(body: &'static str) -> (String, tokio::task::JoinHandle<String>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind mock embedding service");
+        let url = format!("http://{}/embed", listener.local_addr().expect("addr"));
+        let handle = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.expect("accept");
+            let mut request = Vec::new();
+            let mut buf = [0u8; 4096];
+            loop {
+                let n = socket.read(&mut buf).await.expect("read request");
+                request.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&request);
+                if let Some((head, rest)) = text.split_once("\r\n\r\n") {
+                    let len = head
+                        .lines()
+                        .find_map(|l| {
+                            l.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                    if rest.len() >= len {
+                        break;
+                    }
+                }
+                if n == 0 {
+                    break;
+                }
+            }
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            socket
+                .write_all(response.as_bytes())
+                .await
+                .expect("write response");
+            String::from_utf8_lossy(&request).into_owned()
+        });
+        (url, handle)
+    }
+
     #[tokio::test]
-    #[ignore] // Requires local embedding service running
     #[cfg(feature = "search-embedding-openai")]
     async fn test_local_embed_text_integration() {
         use mp_server::search::embedding::local::LocalHttpEmbeddingProvider;
         use mp_server::search::embedding::traits::EmbeddingProvider;
 
-        let provider = LocalHttpEmbeddingProvider::new("http://localhost:5000/embed", 2_000)
-            .expect("local provider config");
+        // Upstream called a service on localhost:5000 and asserted nothing; a mock service makes it a real test.
+        let (url, request) = serve_once(r#"{"embedding":[0.25,-0.5,1.0]}"#).await;
+        let provider = LocalHttpEmbeddingProvider::new(&url, 2_000).expect("local provider config");
 
-        // Assuming local service returns JSON with "embedding" field
-        let result = provider.embed_text("test text").await;
-        // This will fail if service is not running, but shouldn't panic
-        let _ = result;
+        let embedding = provider.embed_text("test text").await.expect("embed text");
+        assert_eq!(embedding, vec![0.25, -0.5, 1.0]);
+        assert!(request
+            .await
+            .expect("mock service")
+            .contains(r#""input":"test text""#));
     }
 
     #[tokio::test]
-    #[ignore] // Requires local embedding service running
     #[cfg(feature = "search-embedding-openai")]
     async fn test_local_embed_batch_integration() {
         use mp_server::search::embedding::local::LocalHttpEmbeddingProvider;
         use mp_server::search::embedding::traits::EmbeddingProvider;
 
-        let provider = LocalHttpEmbeddingProvider::new("http://localhost:5000/embed", 2_000)
-            .expect("local provider config");
+        let (url, request) = serve_once(r#"{"embeddings":[[1.0,2.0],[3.0,4.0]]}"#).await;
+        let provider = LocalHttpEmbeddingProvider::new(&url, 2_000).expect("local provider config");
 
         let texts = vec!["text 1".to_string(), "text 2".to_string()];
-        let result = provider.embed_batch(&texts).await;
-        // This will fail if service is not running, but shouldn't panic
-        let _ = result;
+        let embeddings = provider.embed_batch(&texts).await.expect("embed batch");
+        assert_eq!(embeddings, vec![vec![1.0, 2.0], vec![3.0, 4.0]]);
+        assert!(request
+            .await
+            .expect("mock service")
+            .contains(r#""input":["text 1","text 2"]"#));
     }
 
     // ============================================================================
@@ -142,7 +192,8 @@ mod tests {
     // ============================================================================
 
     #[tokio::test]
-    #[cfg(feature = "search-embedding-openai")]
+    // Builds a Meilisearch-backed client: needs that backend compiled in, not only the OpenAI provider.
+    #[cfg(all(feature = "search-embedding-openai", feature = "search-meilisearch"))]
     async fn test_search_client_with_embedding() {
         use mp_server::search::client::SearchClient;
         use mp_server::search::config::{

@@ -97,8 +97,15 @@ fn with_database(url: &str, db: &str) -> String {
     out
 }
 
-/// Ordered list of `up.sql` files: the core group `migrations/`, then (feature `im`) the im group `migrations-im/`
+/// Ordered list of `up.sql` files: the core group `migrations/`, then the im group `migrations-im/`
 /// (f2 task 2.6, backend-copy-plan.md §5).
+///
+/// Both groups are applied in every build during phase 1 of f2 design Decision 1 (tests ported onto the upstream
+/// test chain): until task 6.15 regenerates `src/schema.rs` from `db/migrations`, the default build's diesel schema
+/// is the upstream end state, e.g. `users.subject_id/account_kind/...` and `tenant_app_id_mappings.ab_app_id`
+/// (added by `migrations-im/2026-10-27-100002_ab_im_tenant_scope`) and `documents` (im group, ADR-0002). A
+/// core-only database therefore cannot serve the default repositories yet; `MP_TEST_MIGRATION_SET=core`
+/// reproduces that gap (recorded for task 6.15).
 fn migration_files() -> Vec<PathBuf> {
     // MP_TEST_MIGRATIONS_DIR (optional): an alternative migrations directory, used to record RED evidence of
     // schema contract tests against a subset of the migrations without touching the shared tree.
@@ -107,7 +114,7 @@ fn migration_files() -> Vec<PathBuf> {
         None => {
             let base = Path::new(env!("CARGO_MANIFEST_DIR"));
             let mut roots = vec![base.join("migrations")];
-            if cfg!(feature = "im") {
+            if std::env::var("MP_TEST_MIGRATION_SET").as_deref() != Ok("core") {
                 roots.push(base.join("migrations-im"));
             }
             roots

@@ -11,15 +11,14 @@
 mod tests {
     // 测试服务器配置
     mod server_config {
-        /// 单节点 Redis 配置
-        pub fn standalone_host() -> String {
-            std::env::var("REDIS_HOST").unwrap_or_else(|_| "127.0.0.1".to_string())
-        }
-        pub fn standalone_port() -> u16 {
-            std::env::var("REDIS_PORT")
-                .unwrap_or_else(|_| "6379".to_string())
-                .parse()
-                .unwrap()
+        /// 单节点 Redis：test-env 的一次性 Redis（`MP_TEST_REDIS_URL` / `REDIS_URL`）。缺失时测试失败而不是跳过。
+        pub fn standalone_redis_url() -> String {
+            std::env::var("MP_TEST_REDIS_URL")
+                .or_else(|_| std::env::var("REDIS_URL"))
+                .expect(
+                    "MP_TEST_REDIS_URL (or REDIS_URL) must point at a throwaway Redis; run under \
+                     `scripts/migrate/test-env.sh run -- ...`",
+                )
         }
         pub fn standalone_password() -> String {
             std::env::var("REDIS_PASSWORD").unwrap_or_else(|_| "".to_string())
@@ -34,17 +33,7 @@ mod tests {
 
         /// 获取单节点 Redis URL
         pub fn standalone_url() -> String {
-            let pass = standalone_password();
-            if pass.is_empty() {
-                format!("redis://{}:{}", standalone_host(), standalone_port())
-            } else {
-                format!(
-                    "redis://:{}@{}:{}",
-                    pass,
-                    standalone_host(),
-                    standalone_port()
-                )
-            }
+            standalone_redis_url()
         }
 
         /// 获取哨兵节点列表
@@ -77,18 +66,10 @@ mod tests {
                 config.password = Some(pass);
             }
 
-            match UnifiedRedisClient::new(config).await {
-                Ok(client) => {
-                    println!("✅ 单节点 Redis 连接成功");
-                    assert!(client.is_healthy().await);
-                    println!("✅ 健康检查通过");
-                }
-                Err(e) => {
-                    println!("❌ 单节点 Redis 连接失败: {:?}", e);
-                    // 如果服务器不可用，跳过测试而不是失败
-                    println!("⚠️ 跳过测试 - 服务器可能不可用");
-                }
-            }
+            let client = UnifiedRedisClient::new(config)
+                .await
+                .expect("connect Redis");
+            assert!(client.is_healthy().await);
         }
 
         #[tokio::test]
@@ -100,13 +81,7 @@ mod tests {
                 config.password = Some(standalone_password());
             }
 
-            let client = match UnifiedRedisClient::new(config).await {
-                Ok(c) => c,
-                Err(e) => {
-                    println!("⚠️ 跳过测试 - 连接失败: {:?}", e);
-                    return;
-                }
-            };
+            let client = UnifiedRedisClient::new(config).await.expect("连接失败");
 
             let mut conn = client.get_connection().await.unwrap();
 
@@ -140,13 +115,7 @@ mod tests {
                 config.password = Some(standalone_password());
             }
 
-            let client = match UnifiedRedisClient::new(config).await {
-                Ok(c) => c,
-                Err(e) => {
-                    println!("⚠️ 跳过测试 - 连接失败: {:?}", e);
-                    return;
-                }
-            };
+            let client = UnifiedRedisClient::new(config).await.expect("连接失败");
 
             let mut conn = client.get_connection().await.unwrap();
 
@@ -187,13 +156,7 @@ mod tests {
                 config.password = Some(standalone_password());
             }
 
-            let client = match UnifiedRedisClient::new(config).await {
-                Ok(c) => c,
-                Err(e) => {
-                    println!("⚠️ 跳过测试 - 连接失败: {:?}", e);
-                    return;
-                }
-            };
+            let client = UnifiedRedisClient::new(config).await.expect("连接失败");
 
             let mut conn = client.get_connection().await.unwrap();
 
@@ -234,13 +197,7 @@ mod tests {
                 config.password = Some(standalone_password());
             }
 
-            let client = match UnifiedRedisClient::new(config).await {
-                Ok(c) => c,
-                Err(e) => {
-                    println!("⚠️ 跳过测试 - 连接失败: {:?}", e);
-                    return;
-                }
-            };
+            let client = UnifiedRedisClient::new(config).await.expect("连接失败");
 
             let mut conn = client.get_connection().await.unwrap();
 
@@ -281,13 +238,7 @@ mod tests {
                 config.password = Some(standalone_password());
             }
 
-            let client = match UnifiedRedisClient::new(config).await {
-                Ok(c) => c,
-                Err(e) => {
-                    println!("⚠️ 跳过测试 - 连接失败: {:?}", e);
-                    return;
-                }
-            };
+            let client = UnifiedRedisClient::new(config).await.expect("连接失败");
 
             let mut conn = client.get_connection().await.unwrap();
 
@@ -329,13 +280,7 @@ mod tests {
                 config.password = Some(standalone_password());
             }
 
-            let client = match UnifiedRedisClient::new(config).await {
-                Ok(c) => c,
-                Err(e) => {
-                    println!("⚠️ 跳过测试 - 连接失败: {:?}", e);
-                    return;
-                }
-            };
+            let client = UnifiedRedisClient::new(config).await.expect("连接失败");
 
             let mut conn = client.get_connection().await.unwrap();
 
@@ -377,13 +322,7 @@ mod tests {
                 config.password = Some(standalone_password());
             }
 
-            let client = match UnifiedRedisClient::new(config).await {
-                Ok(c) => c,
-                Err(e) => {
-                    println!("⚠️ 跳过测试 - 连接失败: {:?}", e);
-                    return;
-                }
-            };
+            let client = UnifiedRedisClient::new(config).await.expect("连接失败");
 
             let mut conn = client.get_connection().await.unwrap();
 
@@ -429,13 +368,7 @@ mod tests {
                 config.password = Some(standalone_password());
             }
 
-            let client = match UnifiedRedisClient::new(config).await {
-                Ok(c) => c,
-                Err(e) => {
-                    println!("⚠️ 跳过测试 - 连接失败: {:?}", e);
-                    return;
-                }
-            };
+            let client = UnifiedRedisClient::new(config).await.expect("连接失败");
 
             let mut conn = client.get_connection().await.unwrap();
 
@@ -490,13 +423,7 @@ mod tests {
                 config.password = Some(standalone_password());
             }
 
-            let client = match UnifiedRedisClient::new(config).await {
-                Ok(c) => c,
-                Err(e) => {
-                    println!("⚠️ 跳过测试 - 连接失败: {:?}", e);
-                    return;
-                }
-            };
+            let client = UnifiedRedisClient::new(config).await.expect("连接失败");
 
             // 执行一些命令
             let mut conn = client.get_connection().await.unwrap();
@@ -538,6 +465,7 @@ mod tests {
         use super::*;
 
         #[tokio::test]
+        #[ignore = "slow: needs a Redis Sentinel topology (127.0.0.1:26379, master mymaster) that scripts/migrate/test-env.sh does not start; run with --ignored against one"]
         async fn test_sentinel_connection() {
             use mp_server::cache::{RedisConfig, RedisMode, SentinelConfig, UnifiedRedisClient};
 
@@ -550,25 +478,15 @@ mod tests {
                 read_from_replicas: false,
             });
 
-            match UnifiedRedisClient::new(config).await {
-                Ok(client) => {
-                    println!("✅ 哨兵模式 Redis 连接成功");
-                    assert_eq!(client.mode_name(), "sentinel");
-
-                    if client.is_healthy().await {
-                        println!("✅ 健康检查通过");
-                    } else {
-                        println!("⚠️ 健康检查未通过");
-                    }
-                }
-                Err(e) => {
-                    println!("❌ 哨兵模式连接失败: {:?}", e);
-                    println!("⚠️ 跳过测试 - 哨兵服务器可能不可用");
-                }
-            }
+            let client = UnifiedRedisClient::new(config)
+                .await
+                .expect("connect Redis Sentinel");
+            assert_eq!(client.mode_name(), "sentinel");
+            assert!(client.is_healthy().await, "health check must pass");
         }
 
         #[tokio::test]
+        #[ignore = "slow: needs a Redis Sentinel topology (127.0.0.1:26379, master mymaster) that scripts/migrate/test-env.sh does not start; run with --ignored against one"]
         async fn test_sentinel_basic_operations() {
             use mp_server::cache::{
                 CommandBuilder, RedisConfig, RedisMode, SentinelConfig, UnifiedRedisClient,
@@ -583,13 +501,7 @@ mod tests {
                 read_from_replicas: false,
             });
 
-            let client = match UnifiedRedisClient::new(config).await {
-                Ok(c) => c,
-                Err(e) => {
-                    println!("⚠️ 跳过测试 - 哨兵连接失败: {:?}", e);
-                    return;
-                }
-            };
+            let client = UnifiedRedisClient::new(config).await.expect("哨兵连接失败");
 
             let mut conn = client.get_connection().await.unwrap();
 
@@ -611,6 +523,7 @@ mod tests {
         }
 
         #[tokio::test]
+        #[ignore = "slow: needs a Redis Sentinel topology (127.0.0.1:26379, master mymaster) that scripts/migrate/test-env.sh does not start; run with --ignored against one"]
         async fn test_sentinel_hash_operations() {
             use mp_server::cache::{
                 CommandBuilder, RedisConfig, RedisMode, SentinelConfig, UnifiedRedisClient,
@@ -625,13 +538,7 @@ mod tests {
                 read_from_replicas: false,
             });
 
-            let client = match UnifiedRedisClient::new(config).await {
-                Ok(c) => c,
-                Err(e) => {
-                    println!("⚠️ 跳过测试 - 哨兵连接失败: {:?}", e);
-                    return;
-                }
-            };
+            let client = UnifiedRedisClient::new(config).await.expect("哨兵连接失败");
 
             let mut conn = client.get_connection().await.unwrap();
 
@@ -658,6 +565,7 @@ mod tests {
         }
 
         #[tokio::test]
+        #[ignore = "slow: needs a Redis Sentinel topology (127.0.0.1:26379, master mymaster) that scripts/migrate/test-env.sh does not start; run with --ignored against one"]
         async fn test_sentinel_list_operations() {
             use mp_server::cache::{
                 CommandBuilder, RedisConfig, RedisMode, SentinelConfig, UnifiedRedisClient,
@@ -672,13 +580,7 @@ mod tests {
                 read_from_replicas: false,
             });
 
-            let client = match UnifiedRedisClient::new(config).await {
-                Ok(c) => c,
-                Err(e) => {
-                    println!("⚠️ 跳过测试 - 哨兵连接失败: {:?}", e);
-                    return;
-                }
-            };
+            let client = UnifiedRedisClient::new(config).await.expect("哨兵连接失败");
 
             let mut conn = client.get_connection().await.unwrap();
 
@@ -717,6 +619,7 @@ mod tests {
         }
 
         #[tokio::test]
+        #[ignore = "slow: needs a Redis Sentinel topology (127.0.0.1:26379, master mymaster) that scripts/migrate/test-env.sh does not start; run with --ignored against one"]
         async fn test_sentinel_counter() {
             use mp_server::cache::{
                 CommandBuilder, RedisConfig, RedisMode, SentinelConfig, UnifiedRedisClient,
@@ -731,13 +634,7 @@ mod tests {
                 read_from_replicas: false,
             });
 
-            let client = match UnifiedRedisClient::new(config).await {
-                Ok(c) => c,
-                Err(e) => {
-                    println!("⚠️ 跳过测试 - 哨兵连接失败: {:?}", e);
-                    return;
-                }
-            };
+            let client = UnifiedRedisClient::new(config).await.expect("哨兵连接失败");
 
             let mut conn = client.get_connection().await.unwrap();
 
@@ -768,6 +665,7 @@ mod tests {
         }
 
         #[tokio::test]
+        #[ignore = "slow: needs a Redis Sentinel topology (127.0.0.1:26379, master mymaster) that scripts/migrate/test-env.sh does not start; run with --ignored against one"]
         async fn test_sentinel_expire() {
             use mp_server::cache::{
                 CommandBuilder, RedisConfig, RedisMode, SentinelConfig, UnifiedRedisClient,
@@ -782,13 +680,7 @@ mod tests {
                 read_from_replicas: false,
             });
 
-            let client = match UnifiedRedisClient::new(config).await {
-                Ok(c) => c,
-                Err(e) => {
-                    println!("⚠️ 跳过测试 - 哨兵连接失败: {:?}", e);
-                    return;
-                }
-            };
+            let client = UnifiedRedisClient::new(config).await.expect("哨兵连接失败");
 
             let mut conn = client.get_connection().await.unwrap();
 
@@ -826,44 +718,29 @@ mod tests {
         use super::*;
 
         #[tokio::test]
+        #[ignore = "slow: needs a Redis Cluster (127.0.0.1:7001) that scripts/migrate/test-env.sh does not start; run with --ignored against one"]
         async fn test_cluster_connection() {
             use mp_server::cache::{RedisConfig, UnifiedRedisClient};
 
             // 集群节点不需要密码
             let config = RedisConfig::cluster(cluster_nodes());
 
-            match UnifiedRedisClient::new(config).await {
-                Ok(client) => {
-                    println!("✅ 集群模式 Redis 连接成功");
-                    assert_eq!(client.mode_name(), "cluster");
-
-                    if client.is_healthy().await {
-                        println!("✅ 健康检查通过");
-                    } else {
-                        println!("⚠️ 健康检查未通过");
-                    }
-                }
-                Err(e) => {
-                    println!("❌ 集群模式连接失败: {:?}", e);
-                    println!("⚠️ 跳过测试 - 集群服务器可能不可用");
-                }
-            }
+            let client = UnifiedRedisClient::new(config)
+                .await
+                .expect("connect Redis Cluster");
+            assert_eq!(client.mode_name(), "cluster");
+            assert!(client.is_healthy().await, "health check must pass");
         }
 
         #[tokio::test]
+        #[ignore = "slow: needs a Redis Cluster (127.0.0.1:7001) that scripts/migrate/test-env.sh does not start; run with --ignored against one"]
         async fn test_cluster_basic_operations() {
             use mp_server::cache::{CommandBuilder, RedisConfig, UnifiedRedisClient};
 
             // 集群节点不需要密码
             let config = RedisConfig::cluster(cluster_nodes());
 
-            let client = match UnifiedRedisClient::new(config).await {
-                Ok(c) => c,
-                Err(e) => {
-                    println!("⚠️ 跳过测试 - 集群连接失败: {:?}", e);
-                    return;
-                }
-            };
+            let client = UnifiedRedisClient::new(config).await.expect("集群连接失败");
 
             let mut conn = client.get_connection().await.unwrap();
 
@@ -885,19 +762,14 @@ mod tests {
         }
 
         #[tokio::test]
+        #[ignore = "slow: needs a Redis Cluster (127.0.0.1:7001) that scripts/migrate/test-env.sh does not start; run with --ignored against one"]
         async fn test_cluster_hash_tag() {
             use mp_server::cache::{CommandBuilder, RedisConfig, UnifiedRedisClient};
 
             // 集群节点不需要密码
             let config = RedisConfig::cluster(cluster_nodes());
 
-            let client = match UnifiedRedisClient::new(config).await {
-                Ok(c) => c,
-                Err(e) => {
-                    println!("⚠️ 跳过测试 - 集群连接失败: {:?}", e);
-                    return;
-                }
-            };
+            let client = UnifiedRedisClient::new(config).await.expect("集群连接失败");
 
             let mut conn = client.get_connection().await.unwrap();
 
@@ -933,19 +805,14 @@ mod tests {
         }
 
         #[tokio::test]
+        #[ignore = "slow: needs a Redis Cluster (127.0.0.1:7001) that scripts/migrate/test-env.sh does not start; run with --ignored against one"]
         async fn test_cluster_multi_slot_operations() {
             use mp_server::cache::{CommandBuilder, RedisConfig, UnifiedRedisClient};
 
             // 集群节点不需要密码
             let config = RedisConfig::cluster(cluster_nodes());
 
-            let client = match UnifiedRedisClient::new(config).await {
-                Ok(c) => c,
-                Err(e) => {
-                    println!("⚠️ 跳过测试 - 集群连接失败: {:?}", e);
-                    return;
-                }
-            };
+            let client = UnifiedRedisClient::new(config).await.expect("集群连接失败");
 
             let mut conn = client.get_connection().await.unwrap();
 
@@ -982,19 +849,14 @@ mod tests {
         }
 
         #[tokio::test]
+        #[ignore = "slow: needs a Redis Cluster (127.0.0.1:7001) that scripts/migrate/test-env.sh does not start; run with --ignored against one"]
         async fn test_cluster_hash_operations() {
             use mp_server::cache::{CommandBuilder, RedisConfig, UnifiedRedisClient};
 
             // 集群节点不需要密码
             let config = RedisConfig::cluster(cluster_nodes());
 
-            let client = match UnifiedRedisClient::new(config).await {
-                Ok(c) => c,
-                Err(e) => {
-                    println!("⚠️ 跳过测试 - 集群连接失败: {:?}", e);
-                    return;
-                }
-            };
+            let client = UnifiedRedisClient::new(config).await.expect("集群连接失败");
 
             let mut conn = client.get_connection().await.unwrap();
 
@@ -1031,19 +893,14 @@ mod tests {
         }
 
         #[tokio::test]
+        #[ignore = "slow: needs a Redis Cluster (127.0.0.1:7001) that scripts/migrate/test-env.sh does not start; run with --ignored against one"]
         async fn test_cluster_sorted_set() {
             use mp_server::cache::{CommandBuilder, RedisConfig, UnifiedRedisClient};
 
             // 集群节点不需要密码
             let config = RedisConfig::cluster(cluster_nodes());
 
-            let client = match UnifiedRedisClient::new(config).await {
-                Ok(c) => c,
-                Err(e) => {
-                    println!("⚠️ 跳过测试 - 集群连接失败: {:?}", e);
-                    return;
-                }
-            };
+            let client = UnifiedRedisClient::new(config).await.expect("集群连接失败");
 
             let mut conn = client.get_connection().await.unwrap();
 
@@ -1087,19 +944,14 @@ mod tests {
         }
 
         #[tokio::test]
+        #[ignore = "slow: needs a Redis Cluster (127.0.0.1:7001) that scripts/migrate/test-env.sh does not start; run with --ignored against one"]
         async fn test_cluster_incr_decr() {
             use mp_server::cache::{CommandBuilder, RedisConfig, UnifiedRedisClient};
 
             // 集群节点不需要密码
             let config = RedisConfig::cluster(cluster_nodes());
 
-            let client = match UnifiedRedisClient::new(config).await {
-                Ok(c) => c,
-                Err(e) => {
-                    println!("⚠️ 跳过测试 - 集群连接失败: {:?}", e);
-                    return;
-                }
-            };
+            let client = UnifiedRedisClient::new(config).await.expect("集群连接失败");
 
             let mut conn = client.get_connection().await.unwrap();
 
@@ -1152,13 +1004,9 @@ mod tests {
             config.pool.max_size = 5;
             config.pool.min_idle = 2;
 
-            let pool = match ConnectionPool::from_config(config).await {
-                Ok(p) => p,
-                Err(e) => {
-                    println!("⚠️ 跳过测试 - 连接池创建失败: {:?}", e);
-                    return;
-                }
-            };
+            let pool = ConnectionPool::from_config(config)
+                .await
+                .expect("连接池创建失败");
 
             println!("✅ 连接池创建成功");
             println!("   池大小: {}", pool.size().await);
@@ -1238,13 +1086,7 @@ mod tests {
                 config.password = Some(standalone_password());
             }
 
-            let client = match UnifiedRedisClient::new(config).await {
-                Ok(c) => c,
-                Err(e) => {
-                    println!("⚠️ 跳过测试 - 连接失败: {:?}", e);
-                    return;
-                }
-            };
+            let client = UnifiedRedisClient::new(config).await.expect("连接失败");
 
             let mut conn = client.get_connection().await.unwrap();
             let iterations = 1000;
@@ -1302,13 +1144,7 @@ mod tests {
                 config.password = Some(standalone_password());
             }
 
-            let client = match UnifiedRedisClient::new(config).await {
-                Ok(c) => c,
-                Err(e) => {
-                    println!("⚠️ 跳过测试 - 连接失败: {:?}", e);
-                    return;
-                }
-            };
+            let client = UnifiedRedisClient::new(config).await.expect("连接失败");
 
             let mut conn = client.get_connection().await.unwrap();
             let iterations = 100;

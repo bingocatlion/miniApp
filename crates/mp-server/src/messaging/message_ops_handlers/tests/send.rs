@@ -171,7 +171,7 @@ fn messages_send_message_creates_core_observability_spans() {
 
 #[cfg(feature = "otel")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires a live OTLP Collector; run explicitly with --ignored --exact"]
+#[ignore = "slow: requires a live OTLP Collector; run explicitly with --ignored --exact"]
 async fn messages_send_message_exports_live_im_trace() {
     use opentelemetry::trace::TracerProvider as _;
     use opentelemetry::KeyValue;

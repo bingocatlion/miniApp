@@ -16,13 +16,26 @@ mod tests {
     use std::time::Duration;
     use tokio::time::sleep;
 
+    /// Throwaway Typesense of `MP_TEST_ENV_TYPESENSE=1 scripts/migrate/test-env.sh run -- ...`. A missing URL fails
+    /// the test instead of reaching a developer server on 8108 or skipping (AI-TDD strict mode).
+    fn typesense_url() -> String {
+        std::env::var("MP_TEST_TYPESENSE_URL").expect(
+            "MP_TEST_TYPESENSE_URL must point at a throwaway Typesense; run under \
+             `MP_TEST_ENV_TYPESENSE=1 scripts/migrate/test-env.sh run -- ...`",
+        )
+    }
+
+    fn typesense_api_key() -> String {
+        std::env::var("MP_TEST_TYPESENSE_API_KEY").expect("MP_TEST_TYPESENSE_API_KEY (test-env)")
+    }
+
     fn get_test_config() -> SearchConfig {
         SearchConfig {
             embedding: None,
             default_engine: SearchBackend::Meilisearch,
             typesense: Some(TypesenseConfig {
-                nodes: vec!["http://localhost:8108".to_string()],
-                api_key: "xyz".to_string(),
+                nodes: vec![typesense_url()],
+                api_key: typesense_api_key(),
                 connection_timeout_ms: 2000,
                 vector: VectorConfig {
                     enabled: true,
@@ -61,7 +74,6 @@ mod tests {
     // ============================================================================
 
     #[tokio::test]
-    #[ignore]
     #[cfg(feature = "search-typesense")]
     async fn test_typesense_vector_search() {
         let mut config = get_test_config();
@@ -118,7 +130,7 @@ mod tests {
                     sortable: false,
                     optional: true,
                     vector_config: Some(VectorFieldConfig {
-                        dimension: 768,
+                        dimension: 8, // the documents and the query below are 8-dimensional (upstream declared 768 and never ran)
                         metric: VectorMetric::Cosine,
                         algorithm: VectorAlgorithm::Hnsw,
                     }),
@@ -166,7 +178,11 @@ mod tests {
         };
 
         let res = client.vector_search("products_vec", &query).await;
-        assert!(res.is_ok(), "Vector search should succeed");
+        assert!(
+            res.is_ok(),
+            "Vector search should succeed: {:?}",
+            res.as_ref().err()
+        );
         let res = res.unwrap();
         assert!(
             res.total_hits >= 1,
@@ -289,7 +305,6 @@ mod tests {
     // has issues with tokio::time::timeout and async cancellation. The search_collection()
     // call appears to be non-cancellable. Meilisearch tests below work correctly.
     #[tokio::test]
-    #[ignore]
     #[cfg(feature = "search-typesense")]
     async fn test_typesense_hybrid_search() {
         let mut config = get_test_config();
@@ -463,7 +478,6 @@ mod tests {
     // ============================================================================
 
     #[tokio::test]
-    #[ignore]
     #[cfg(feature = "search-typesense")]
     async fn test_typesense_document_operations() {
         let mut config = get_test_config();
@@ -637,7 +651,6 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore]
     #[cfg(feature = "search-typesense")]
     async fn test_typesense_clear_index() {
         let mut config = get_test_config();

@@ -371,15 +371,13 @@ mod scylla {
     }
 
     /// Session on a fresh keyspace: versioned CQL migrations first (as test-env.sh provisions them), then the
-    /// repository schema (scylla_impl::init_schema). None means skip (no contact points, not required).
+    /// repository schema (scylla_impl::init_schema).
     async fn session(label: &str) -> Option<Arc<Session>> {
-        let points = match std::env::var("SCYLLA_CONTACT_POINTS") {
-            Ok(points) => points,
-            Err(_) if std::env::var("STORAGE_PARITY_SCYLLA_REQUIRED").as_deref() == Ok("1") => {
-                panic!("SCYLLA_CONTACT_POINTS is required for the Scylla storage parity contracts")
-            }
-            Err(_) => return None,
-        };
+        // The scylla module only exists with `scylla-backend`; then the throwaway Scylla is required (no skip).
+        let points = std::env::var("SCYLLA_CONTACT_POINTS").expect(
+            "SCYLLA_CONTACT_POINTS is required for the Scylla storage parity contracts \
+             (MP_TEST_ENV_SCYLLA=1 scripts/migrate/test-env.sh)",
+        );
         let nodes: Vec<&str> = points.split(',').collect();
         let keyspace = format!("parity_{label}_{}", contract::unique_suffix());
         let admin = SessionBuilder::new()

@@ -567,23 +567,15 @@ mod tests {
             r2d2::{ConnectionManager, Pool},
         };
 
-        let database_url = match std::env::var("DATABASE_URL") {
-            Ok(value) => value,
-            Err(_)
-                if std::env::var("AUTH_SESSION_PUBLIC_LOGOUT_POSTGRES_OUTBOX_RED_REQUIRED")
-                    .as_deref()
-                    == Ok("1") =>
-            {
-                panic!("DATABASE_URL is required for PostgreSQL public Logout Outbox RED")
-            }
-            Err(_) => return,
-        };
+        let database_url =
+            crate::test_support::database_url("PostgreSQL public Logout Outbox 503 contract");
         let pool = Pool::builder()
             .max_size(1)
             .connection_timeout(Duration::from_secs(1))
             .build(ConnectionManager::<DbConnection>::new(database_url))
             .expect("create bounded native PostgreSQL session pool");
         {
+            let _schema = crate::test_support::schema_lock();
             let mut connection = pool.get().expect("get PostgreSQL migration connection");
             connection
                 .batch_execute(include_str!(
@@ -721,8 +713,8 @@ mod tests {
             r2d2::{ConnectionManager, Pool},
         };
 
-        let database_url = std::env::var("DATABASE_URL")
-            .expect("DATABASE_URL is required for PostgreSQL public Logout success RED");
+        let database_url =
+            crate::test_support::database_url("PostgreSQL public Logout success contract");
         let pool = Pool::builder()
             .max_size(4)
             .build(ConnectionManager::<crate::db::DbConnection>::new(
@@ -730,6 +722,7 @@ mod tests {
             ))
             .expect("create native PostgreSQL session pool");
         {
+            let _schema = crate::test_support::schema_lock();
             let mut connection = pool.get().expect("get PostgreSQL migration connection");
             connection
                 .batch_execute(include_str!(

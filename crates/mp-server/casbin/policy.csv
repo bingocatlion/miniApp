@@ -13,7 +13,8 @@
 # - /api/v1/users/*         匹配 /api/v1/users/下的任意路径
 # - /api/v1/**              匹配 /api/v1/下的任意深度路径
 #
-# 操作类型: read, write, delete, manage, connect, * (全部)
+# 操作类型: read, write, delete, manage, * (全部)
+# IM / 社交策略已清空（backend-copy-plan §1）；P1 由 permissions.json 生成
 # ============================================================================
 
 # =================================
@@ -32,25 +33,15 @@ p, admin, default, /api/v1/menus/**, manage
 p, admin, default, /api/v1/policies/**, manage
 p, admin, default, /api/v1/analytics/**, read
 p, admin, default, /api/v1/dashboard/**, manage
-p, admin, default, /api/v1/messages/**, manage
-p, admin, default, websocket, connect
 
 # 普通用户权限
 p, user, default, /api/v1/dashboard/**, read
 p, user, default, /api/v1/profile/**, manage
 p, user, default, /api/v1/users/:id, read
-p, user, default, /api/v1/messages/**, read
-p, user, default, /api/v1/messages/send, write
-p, user, default, websocket, connect
 
 # 只读用户权限
 p, viewer, default, /api/v1/dashboard/**, read
 p, viewer, default, /api/v1/profile, read
-p, viewer, default, websocket, connect
-
-# 消息管理员权限
-p, message_admin, default, /api/v1/messages/**, manage
-p, message_admin, default, /api/v1/messages/broadcast, write
 
 # =================================
 # 角色继承 (g2, child_role, parent_role, domain)

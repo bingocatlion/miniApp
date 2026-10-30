@@ -32,10 +32,6 @@ impl Drop for EnvVarRestore {
     }
 }
 
-fn postgres_required() -> bool {
-    std::env::var("USER_REPOSITORY_POSTGRES_OBSERVABILITY_REQUIRED").is_ok()
-}
-
 fn unique_schema_name() -> String {
     let millis = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -48,24 +44,16 @@ fn unique_schema_name() -> String {
     )
 }
 
-fn require_database_url() -> Option<String> {
-    match std::env::var("DATABASE_URL") {
-        Ok(value) => Some(value),
-        Err(_) if postgres_required() => {
-            panic!(
-                "DATABASE_URL must be set when USER_REPOSITORY_POSTGRES_OBSERVABILITY_REQUIRED=1"
-            )
-        }
-        Err(_) => None,
-    }
+/// The test creates its own schema on the throwaway server; a missing DATABASE_URL fails it (AI-TDD strict mode).
+fn require_database_url() -> String {
+    std::env::var("DATABASE_URL").expect(
+        "DATABASE_URL must point at a throwaway PostgreSQL; run under `scripts/migrate/test-env.sh run -- ...`",
+    )
 }
 
 #[test]
 fn postgres_database_manager_real_repository_path_exports_db_observability_metrics() {
-    let Some(database_url) = require_database_url() else {
-        println!("Skipping PostgreSQL DB observability test: DATABASE_URL not set");
-        return;
-    };
+    let database_url = require_database_url();
 
     let _env_guard = POSTGRES_DATABASE_ENV_MUTEX
         .lock()

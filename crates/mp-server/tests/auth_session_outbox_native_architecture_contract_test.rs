@@ -24,7 +24,8 @@ fn auth_session_outbox_factories_select_only_native_implementations() {
     let outbox_factory = section(
         &factory,
         "pub fn auth_session_outbox_repository",
-        "/// Return the native device-profile repository", // next factory since S4-C08 retired the push-token one
+        // Next factory: the device-profile factory that used to follow is IM-only (backend-copy-plan §2.4).
+        "pub fn menu_repository",
     );
 
     for required in [

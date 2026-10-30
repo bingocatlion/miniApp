@@ -29,7 +29,7 @@ use actix_web::{web, HttpResponse, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::OnceLock;
 use tokio::sync::RwLock;
@@ -270,27 +270,34 @@ fn build_wildcard_object(path: &str) -> String {
     format!("{}/**", normalized.trim_end_matches('/'))
 }
 
-fn list_api_source_files(base_dir: &Path) -> Vec<PathBuf> {
-    let mut files = Vec::new();
-    let mut stack = vec![base_dir.to_path_buf()];
-
-    while let Some(current) = stack.pop() {
-        let Ok(entries) = fs::read_dir(&current) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
-                continue;
-            }
-            if path.extension().is_some_and(|ext| ext == "rs") {
-                files.push(path);
-            }
-        }
-    }
-
-    files.sort();
+/// API source files whose routes are compiled into this build, relative to `src/api/`. Files that stay on disk
+/// but are not mounted (`assistant.rs` / `billing.rs`, compiled for IM code only) or belong to the IM stack in a
+/// non-`im` build must not contribute permission resources (backend-copy-plan §2.2).
+fn mounted_api_source_files() -> Vec<&'static str> {
+    #[allow(unused_mut)]
+    let mut files = vec![
+        "admin.rs",
+        "admin_impl/admin_analytics.rs",
+        "admin_impl/admin_analytics_stub.rs",
+        "admin_impl/admin_operations.rs",
+        "admin_impl/admin_users.rs",
+        "analytics.rs",
+        "auth.rs",
+        "casbin.rs",
+        "file.rs",
+        "menu.rs",
+        "tenant.rs",
+        "user.rs",
+    ];
+    #[cfg(feature = "im")]
+    files.extend([
+        "admin_impl/admin_chats.rs",
+        "admin_impl/admin_messages.rs",
+        "admin_impl/admin_moderation.rs",
+        "admin_impl/admin_protocol.rs",
+        "admin_impl/admin_reports.rs",
+        "messages.rs",
+    ]);
     files
 }
 
@@ -298,9 +305,9 @@ fn load_api_sources_from_fs() -> Vec<String> {
     let base = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src")
         .join("api");
-    list_api_source_files(&base)
+    mounted_api_source_files()
         .into_iter()
-        .filter_map(|path| fs::read_to_string(path).ok())
+        .filter_map(|file| fs::read_to_string(base.join(file)).ok())
         .collect::<Vec<_>>()
 }
 
@@ -1040,56 +1047,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn collect_permission_resources_covers_billing_and_control_plane_routes() {
+    fn collect_permission_resources_covers_mounted_control_plane_routes() {
         let resources = collect_permission_resources_uncached();
-        assert!(
-            resources
-                .iter()
-                .any(|item| item.path == "/api/v1/admin/feed/posts"),
-            "expected feed route in permission resources"
-        );
-        assert!(
-            resources
-                .iter()
-                .any(|item| item.path == "/api/v1/admin/messages/search"),
-            "expected message search route in permission resources"
-        );
-        assert!(
-            resources
-                .iter()
-                .any(|item| item.path == "/api/v1/admin/protocol/methods"),
-            "expected protocol methods route in permission resources"
-        );
-        assert!(
-            resources
-                .iter()
-                .any(|item| item.path == "/api/v1/admin/event-bus/dlq"),
-            "expected event bus route in permission resources"
-        );
-        assert!(
-            resources
-                .iter()
-                .any(|item| item.path == "/api/v1/admin/cluster/nodes"),
-            "expected cluster nodes route in permission resources"
-        );
-        assert!(
-            resources
-                .iter()
-                .any(|item| item.path == "/api/v1/admin/cluster/failover"),
-            "expected cluster failover route in permission resources"
-        );
-        assert!(
-            resources
-                .iter()
-                .any(|item| item.path == "/api/v1/admin/billing/quotas"),
-            "expected billing route in permission resources"
-        );
-        assert!(
-            resources
-                .iter()
-                .any(|item| item.path == "/api/v1/admin/reports/export"),
-            "expected report export route in permission resources"
-        );
+        let has = |path: &str| resources.iter().any(|item| item.path == path);
+        // Always mounted (admin_operations.rs, backend-copy-plan §2.2 keep).
+        for path in [
+            "/api/v1/admin/event-bus/dlq",
+            "/api/v1/admin/cluster/nodes",
+            "/api/v1/admin/cluster/failover",
+        ] {
+            assert!(has(path), "expected {path} in permission resources");
+        }
+        // IM operations routes exist only with feature `im` (backend-copy-plan §2.2 gate im).
+        for path in [
+            "/api/v1/admin/messages/search",
+            "/api/v1/admin/protocol/methods",
+            "/api/v1/admin/reports/export",
+        ] {
+            assert_eq!(
+                has(path),
+                cfg!(feature = "im"),
+                "{path} must be a permission resource exactly when feature `im` is enabled"
+            );
+        }
+        // Deleted features (backend-copy-plan §2.2: admin_feed.rs deleted; billing.rs is never mounted) must not
+        // be exposed as permission resources.
+        for prefix in ["/api/v1/admin/feed", "/api/v1/admin/billing"] {
+            assert!(
+                !resources.iter().any(|item| item.path.starts_with(prefix)),
+                "removed {prefix} routes must not be exposed as permission resources"
+            );
+        }
         // User decision 2026-10-27: cross-server federation admin routes were removed.
         assert!(
             !resources

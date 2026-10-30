@@ -12,7 +12,7 @@
 # Safety:
 #  * Containers bind 127.0.0.1 on Docker-assigned random ports (`-p 127.0.0.1::5432`), so they never take a port
 #    from developer services; the script additionally refuses ports reserved on this host for other local servers.
-#  * Only containers named "${MP_TEST_ENV_ID}-{pg,redis,nats,scylla}" and labelled mp.test-env=1 are ever removed. The script
+#  * Only containers named "${MP_TEST_ENV_ID}-{pg,redis,minio,nats,scylla,typesense}" and labelled mp.test-env=1 are ever removed. The script
 #    never stops, restarts or connects to any other server.
 #  * `run` uses a unique id per invocation (mp-tenv-<pid>-<rand>) unless MP_TEST_ENV_ID is set, so concurrent runs and
 #    long-lived `up` environments (default id mp-mig) do not interfere. Teardown runs from an EXIT/INT/TERM trap.
@@ -28,6 +28,8 @@
 # no tmpfs, so contract tests may `docker stop/start` this container to simulate an outage);
 # never the default 9042/19042, so a developer Scylla is never reached. Exports SCYLLA_CONTACT_POINTS, SCYLLA_KEYSPACE
 # (keyspace mp_test, SimpleStrategy RF=1) and MP_TEST_ENV_SCYLLA_CONTAINER.
+# MP_TEST_ENV_TYPESENSE=1 also starts a throwaway Typesense (optional `search-typesense` feature, f2 task 4.5;
+# TYPESENSE_IMAGE overrides the image) and exports MP_TEST_TYPESENSE_URL / MP_TEST_TYPESENSE_API_KEY.
 set -euo pipefail
 
 PG_IMAGE="${PG_IMAGE:-pgvector/pgvector:pg17}"
@@ -38,9 +40,12 @@ WITH_NATS="${MP_TEST_ENV_NATS:-0}"   # opt-in: NATS is an optional bus (mq-nats)
 MINIO_IMAGE="${MINIO_IMAGE:-minio/minio:latest}"   # same as deploy/local; set MINIO_IMAGE to pin a mirrored tag
 MINIO_USER="${MINIO_USER:-mp_test_only}"; MINIO_PASSWORD="${MINIO_PASSWORD:-mp_test_only_password}"   # throwaway credential, not a secret
 WITH_SCYLLA="${MP_TEST_ENV_SCYLLA:-0}"
+TYPESENSE_IMAGE="${TYPESENSE_IMAGE:-typesense/typesense:27.1}"
+WITH_TYPESENSE="${MP_TEST_ENV_TYPESENSE:-0}"   # opt-in: search engine for the search-typesense feature
+TYPESENSE_KEY="${TYPESENSE_KEY:-mp_test_only_typesense}"   # throwaway API key, not a secret
 PG_PASSWORD="${PG_PASSWORD:-mp_test_only}"   # throwaway container credential, not a secret
 PG_DB="${MP_TEST_PG_DB:-mp_platform}"   # database name used by the platform (f2 task 1.2)
-RESERVED_PORTS=" 5432 55432 15432 6379 6399 9000 9001 8848 9848 9092 9093 4222 9042 19042 29042 "
+RESERVED_PORTS=" 5432 55432 15432 6379 6399 9000 9001 8848 9848 9092 9093 4222 9042 19042 29042 8108 "
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 LABEL="mp.test-env=1"
 
@@ -49,6 +54,7 @@ log() { echo "[test-env] $*" >&2; }
 # set_names <id>: derive container names from the environment id.
 set_names() {
   ID="$1"; PG_NAME="${ID}-pg"; REDIS_NAME="${ID}-redis"; NATS_NAME="${ID}-nats"; SCYLLA_NAME="${ID}-scylla"; MINIO_NAME="${ID}-minio"
+  TYPESENSE_NAME="${ID}-typesense"
 }
 
 # free_port: print a currently unused, non-reserved loopback TCP port chosen by the OS.
@@ -129,6 +135,10 @@ start_containers() {
   if [[ "${WITH_NATS}" == 1 ]]; then
     docker run -d --name "${NATS_NAME}" --label "${LABEL}" -p 127.0.0.1::4222 "${NATS_IMAGE}" -js >/dev/null
   fi
+  if [[ "${WITH_TYPESENSE}" == 1 ]]; then
+    docker run -d --name "${TYPESENSE_NAME}" --label "${LABEL}" -p 127.0.0.1::8108 --tmpfs /data "${TYPESENSE_IMAGE}" \
+      --data-dir /data --api-key "${TYPESENSE_KEY}" >/dev/null
+  fi
   # pg_isready over TCP inside the container: the entrypoint's temporary init server listens on the socket only,
   # so this waits for the final server.
   wait_ready postgres docker exec "${PG_NAME}" pg_isready -h 127.0.0.1 -U postgres -d "${PG_DB}"
@@ -136,6 +146,11 @@ start_containers() {
   wait_ready minio docker exec "${MINIO_NAME}" sh -c 'curl -sf http://127.0.0.1:9000/minio/health/live || mc ready local >/dev/null 2>&1'
   docker exec "${PG_NAME}" psql -h 127.0.0.1 -U postgres -d "${PG_DB}" -qc \
     'CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS pgcrypto;' >/dev/null
+  if [[ "${WITH_TYPESENSE}" == 1 ]]; then
+    local ts
+    ts="$(host_port "${TYPESENSE_NAME}" 8108)"
+    wait_ready typesense curl -sf "http://127.0.0.1:${ts}/health"
+  fi
   if [[ "${WITH_SCYLLA}" == 1 ]]; then start_scylla; fi
 }
 
@@ -164,6 +179,13 @@ export MP_TEST_S3_SECRET_KEY='${MINIO_PASSWORD}'
 export MP_TEST_ENV_MINIO_CONTAINER='${MINIO_NAME}'
 EOF
   [[ -n "${nats}" ]] && echo "export MP_TEST_NATS_URL='nats://127.0.0.1:${nats}'"
+  if [[ "${WITH_TYPESENSE}" == 1 ]]; then
+    local ts
+    ts="$(host_port "${TYPESENSE_NAME}" 8108)"; check_port typesense "${ts}"
+    echo "export MP_TEST_TYPESENSE_URL='http://127.0.0.1:${ts}'"
+    echo "export MP_TEST_TYPESENSE_API_KEY='${TYPESENSE_KEY}'"
+    log "ready: typesense 127.0.0.1:${ts}"
+  fi
   if [[ "${WITH_SCYLLA}" == 1 ]]; then
     local scylla
     scylla="$(docker inspect -f '{{index .Config.Labels "mp.test-env.scylla-port"}}' "${SCYLLA_NAME}")"
@@ -205,7 +227,7 @@ migrate() {
 }
 
 # down_quiet: remove this environment's containers (only names owned by the current ID).
-down_quiet() { docker rm -f "${PG_NAME}" "${REDIS_NAME}" "${NATS_NAME}" "${SCYLLA_NAME}" "${MINIO_NAME}" >/dev/null 2>&1 || true; }
+down_quiet() { docker rm -f "${PG_NAME}" "${REDIS_NAME}" "${NATS_NAME}" "${SCYLLA_NAME}" "${MINIO_NAME}" "${TYPESENSE_NAME}" >/dev/null 2>&1 || true; }
 # down: remove this environment's containers and report.
 down() { down_quiet; log "removed ${ID}-* containers"; }
 

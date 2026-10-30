@@ -40,7 +40,7 @@ fn postgres_pool() -> mp_server::db::DbPool {
 /// Proves a PostgreSQL endpoint outbox is settled only after JetStream accepts
 /// its opaque invalidation message.
 #[tokio::test]
-#[ignore = "requires PostgreSQL and NATS JetStream; run backend/scripts/device-token-endpoint-outbox-postgres-nats-docker-test.sh"]
+#[ignore = "slow: requires PostgreSQL and NATS JetStream; run crates/mp-server/scripts/device-token-endpoint-outbox-postgres-nats-docker-test.sh"]
 async fn postgres_endpoint_outbox_delivers_opaque_invalidation_after_broker_ack() {
     // given
     let endpoint =
@@ -183,7 +183,7 @@ async fn postgres_endpoint_outbox_delivers_opaque_invalidation_after_broker_ack(
 
 /// Proves PostgreSQL retains a failed node's endpoint intent for node B.
 #[tokio::test]
-#[ignore = "requires PostgreSQL and NATS JetStream; run backend/scripts/device-token-endpoint-outbox-postgres-nats-docker-test.sh"]
+#[ignore = "slow: requires PostgreSQL and NATS JetStream; run crates/mp-server/scripts/device-token-endpoint-outbox-postgres-nats-docker-test.sh"]
 async fn postgres_endpoint_outbox_retries_on_second_node_after_node_a_failure() {
     let repository = Arc::new(DieselDeviceTokenEndpointRepository::new(postgres_pool()));
 

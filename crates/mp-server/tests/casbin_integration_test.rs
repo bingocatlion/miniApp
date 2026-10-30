@@ -1,22 +1,19 @@
 //! Casbin 权限系统集成测试
 //!
 //! 测试策略 CRUD、权限验证、角色继承、多租户隔离等场景
-
-#![cfg(feature = "enable-casbin-tests")]
-
-use std::env;
+//!
+//! f2 task 4.2 (CT-04 until f3 provides the seed policies): runs in the default build. Repository tests use a fresh
+//! migrated throwaway database (tests/support/pg_test_db.rs; a missing DATABASE_URL fails them). Enforcer tests
+//! use the production `casbin/model.conf` with in-test fixture policies, because `casbin/policy.csv` is an
+//! example file that is not loaded at runtime and was cleared of IM policies (backend-copy-plan §1).
 
 #[cfg(feature = "diesel-backend")]
-use mp_server::db;
+#[path = "support/pg_test_db.rs"]
+mod pg_test_db;
+
 #[cfg(feature = "diesel-backend")]
 use mp_server::repository::diesel_impl::DieselCasbinRepository;
 use mp_server::repository::{CasbinFilter, CasbinRepository, CasbinRule};
-
-/// 测试环境初始化
-fn init_test_env() {
-    dotenvy::dotenv().ok();
-    env_logger::try_init().ok();
-}
 
 // ============================================================================
 // CasbinRule 单元测试
@@ -475,31 +472,14 @@ m = (g(r.sub, p.sub, r.dom) || g2(r.sub, p.sub, r.dom)) && \
 mod repository_tests {
     use super::*;
 
-    fn try_get_test_repository() -> Option<DieselCasbinRepository> {
-        init_test_env();
-
-        // 检查数据库 URL 是否设置
-        if env::var("DATABASE_URL").is_err() {
-            println!("⚠️ Skipping repository tests: DATABASE_URL not set");
-            return None;
-        }
-
-        // 尝试创建连接池，返回 None 表示跳过
-        match db::establish_connection_pool() {
-            Ok(pool) => Some(DieselCasbinRepository::new(pool)),
-            Err(e) => {
-                println!("⚠️ Skipping repository tests: {}", e);
-                None
-            }
-        }
+    /// Repository over a fresh migrated database: tests own their rows and never see each other's policies.
+    fn test_repository(label: &str) -> DieselCasbinRepository {
+        DieselCasbinRepository::new(pg_test_db::fresh_pool(label, 2))
     }
 
     #[tokio::test]
     async fn test_save_and_load_policies() {
-        let repo = match try_get_test_repository() {
-            Some(r) => r,
-            None => return,
-        };
+        let repo = test_repository("casbin_save_and_load_policies");
 
         // 清除现有策略
         let _ = repo.clear_policies().await;
@@ -519,12 +499,8 @@ mod repository_tests {
     }
 
     #[tokio::test]
-    #[ignore]
     async fn test_role_assignment() {
-        let repo = match try_get_test_repository() {
-            Some(r) => r,
-            None => return,
-        };
+        let repo = test_repository("casbin_role_assignment");
 
         let user_id = "test-user-12345";
         let role = "test-admin";
@@ -548,12 +524,8 @@ mod repository_tests {
     }
 
     #[tokio::test]
-    #[ignore]
     async fn test_find_policies_with_filter() {
-        let repo = match try_get_test_repository() {
-            Some(r) => r,
-            None => return,
-        };
+        let repo = test_repository("casbin_find_policies_with_filter");
 
         // 保存多个策略
         let rules = vec![
@@ -583,12 +555,8 @@ mod repository_tests {
     }
 
     #[tokio::test]
-    #[ignore]
     async fn test_batch_operations() {
-        let repo = match try_get_test_repository() {
-            Some(r) => r,
-            None => return,
-        };
+        let repo = test_repository("casbin_batch_operations");
 
         let rules = vec![
             CasbinRule::new_policy("batch-role-1", "batch-domain", "/batch/1", "read"),
@@ -613,18 +581,106 @@ mod repository_tests {
 }
 
 // ============================================================================
-// API 集成测试 (需要运行服务器)
+// 生产模型 + 测试夹具策略（CT-04 前半；三 aud 种子策略由 f3 提供后复跑）
 // ============================================================================
 
-#[cfg(test)]
-mod api_tests {
-    // API 测试需要启动服务器，这里只提供测试框架
-    // 实际测试可以使用 actix-web-test 或 reqwest
+mod production_model_tests {
+    use casbin::{CoreApi, DefaultModel, Enforcer, MemoryAdapter, MgmtApi};
+
+    fn crate_file(relative: &str) -> String {
+        format!("{}/{relative}", env!("CARGO_MANIFEST_DIR"))
+    }
+
+    /// Enforcer over the production `casbin/model.conf` with fixture policies: a platform role bound in the `*`
+    /// domain and a tenant role bound to one tenant domain (domains are tenant UUID strings, db/schema.md §1).
+    async fn fixture_enforcer() -> Enforcer {
+        let model = DefaultModel::from_file(crate_file("casbin/model.conf"))
+            .await
+            .expect("load production casbin model");
+        let mut enforcer = Enforcer::new(model, MemoryAdapter::default())
+            .await
+            .expect("create enforcer");
+        for policy in [
+            ["platform_admin", "*", "/api/v1/admin/**", "manage"],
+            ["tenant_admin", TENANT_A, "/api/v1/users/**", "manage"],
+            ["tenant_admin", TENANT_B, "/api/v1/users/**", "manage"],
+        ] {
+            enforcer
+                .add_policy(policy.iter().map(|v| v.to_string()).collect())
+                .await
+                .expect("add fixture policy");
+        }
+        for grouping in [
+            ["ops-user", "platform_admin", "*"],
+            ["tenant-a-user", "tenant_admin", TENANT_A],
+        ] {
+            enforcer
+                .add_named_grouping_policy("g", grouping.iter().map(|v| v.to_string()).collect())
+                .await
+                .expect("add fixture role assignment");
+        }
+        enforcer
+    }
+
+    const TENANT_A: &str = "0192f000-0000-7000-8000-00000000000a";
+    const TENANT_B: &str = "0192f000-0000-7000-8000-00000000000b";
+
+    #[tokio::test]
+    async fn should_allow_tenant_role_only_inside_its_own_domain() {
+        let enforcer = fixture_enforcer().await;
+
+        assert!(enforcer
+            .enforce(("tenant-a-user", TENANT_A, "/api/v1/users/42", "write"))
+            .unwrap());
+        assert!(
+            !enforcer
+                .enforce(("tenant-a-user", TENANT_B, "/api/v1/users/42", "write"))
+                .unwrap(),
+            "a tenant role must not grant access in another tenant's domain"
+        );
+        assert!(
+            !enforcer
+                .enforce(("tenant-a-user", TENANT_A, "/api/v1/admin/tenants", "read"))
+                .unwrap(),
+            "a tenant role must not reach platform admin routes"
+        );
+    }
+
+    #[tokio::test]
+    async fn should_apply_platform_role_bound_in_wildcard_domain_to_every_tenant() {
+        let enforcer = fixture_enforcer().await;
+
+        for domain in [TENANT_A, TENANT_B] {
+            assert!(enforcer
+                .enforce(("ops-user", domain, "/api/v1/admin/tenants", "delete"))
+                .unwrap());
+        }
+        assert!(
+            !enforcer
+                .enforce(("ops-user", TENANT_A, "/api/v1/users/42", "read"))
+                .unwrap(),
+            "the platform role only carries the policies granted to it"
+        );
+        assert!(!enforcer
+            .enforce(("unknown-user", TENANT_A, "/api/v1/admin/tenants", "read"))
+            .unwrap());
+    }
 
     #[test]
-    fn test_api_placeholder() {
-        // TODO: 使用 actix-web test 框架进行 API 测试
-        // 参考: https://actix.rs/docs/testing
-        assert!(true);
+    fn example_policy_file_has_no_im_policies() {
+        // backend-copy-plan §1: casbin/policy.csv is cleared of IM / social policies.
+        let policies =
+            std::fs::read_to_string(crate_file("casbin/policy.csv")).expect("read policy.csv");
+        for line in policies
+            .lines()
+            .filter(|l| !l.trim_start().starts_with('#'))
+        {
+            for im in ["/api/v1/messages", "websocket", "message_admin"] {
+                assert!(
+                    !line.contains(im),
+                    "IM policy left in casbin/policy.csv: {line}"
+                );
+            }
+        }
     }
 }

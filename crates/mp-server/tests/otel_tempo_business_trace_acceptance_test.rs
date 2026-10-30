@@ -1791,7 +1791,7 @@ async fn push_terminal_failure_span_exports_no_available_provider_to_configured_
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires live Collector, Tempo, and Grafana; run explicitly with --ignored --exact"]
+#[ignore = "slow: requires live Collector, Tempo, and Grafana; run explicitly with --ignored --exact"]
 async fn push_terminal_failure_span_is_queryable_in_live_tempo_and_grafana_proxy() {
     let _guard = otel_test_lock().await;
     let started_at_unix_seconds = SystemTime::now()
@@ -1833,7 +1833,7 @@ async fn push_terminal_failure_span_is_queryable_in_live_tempo_and_grafana_proxy
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires live Collector, Tempo, and Grafana; run explicitly with --ignored --exact"]
+#[ignore = "slow: requires live Collector, Tempo, and Grafana; run explicitly with --ignored --exact"]
 async fn updates_slow_request_span_is_queryable_in_live_tempo_and_grafana_proxy() {
     let _guard = otel_test_lock().await;
     let started_at_unix_seconds = SystemTime::now()
@@ -1873,7 +1873,7 @@ async fn updates_slow_request_span_is_queryable_in_live_tempo_and_grafana_proxy(
 }
 
 #[actix_rt::test]
-#[ignore = "requires live Collector, Tempo, and Grafana; run explicitly with --ignored --exact"]
+#[ignore = "slow: requires live Collector, Tempo, and Grafana; run explicitly with --ignored --exact"]
 async fn e2ee_secret_chat_spans_are_queryable_in_live_tempo_and_grafana_proxy() {
     let _guard = otel_test_lock().await;
     let started_at_unix_seconds = SystemTime::now()
