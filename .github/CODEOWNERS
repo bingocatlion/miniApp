@@ -1,9 +1,8 @@
-# 受控路径需对应 2 人组批准（f1 任务 1.5）。
-# 以下团队为占位名：在 GitHub 组织中创建同名团队（每组至少 2 人）或替换为实际用户名。
-/db/migrations/                    @mp-platform/db-owners
-/db/roles.sql                      @mp-platform/db-owners
-/db/rls.sql                        @mp-platform/db-owners @mp-platform/security-owners
-/docs/contracts/                   @mp-platform/contract-owners
-/docs/detailed-design/             @mp-platform/contract-owners
-/docs/detailed-design/security/    @mp-platform/security-owners
-/docs/adr/                         @mp-platform/contract-owners
+# 受控路径需代码负责人批准（f1 任务 1.5）。当前只有一位负责人；团队扩充后在此补充第二人。
+/db/migrations/                    @bingocatlion
+/db/roles.sql                      @bingocatlion
+/db/rls.sql                        @bingocatlion
+/docs/contracts/                   @bingocatlion
+/docs/detailed-design/             @bingocatlion
+/docs/detailed-design/security/    @bingocatlion
+/docs/adr/                         @bingocatlion
