@@ -4,19 +4,22 @@
 //! `ErrorResponse::new` can put the same `request_id` in the body that the response header
 //! carries, and log lines for code 1000 can name it (`http-surface` spec, "统一响应信封").
 
+use parking_lot::RwLock;
 use std::future::Future;
+use std::sync::Arc;
 
 tokio::task_local! {
     static REQUEST_CONTEXT: RequestContext;
 }
 
 /// Values fixed once per request by the outer middleware.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct RequestContext {
     /// UUID v7 string, echoed in `X-Request-Id` and in error bodies.
     pub request_id: String,
-    /// Negotiated response language; the I18n middleware (f2 task 5.4) overwrites the default.
-    pub locale: String,
+    /// Negotiated response language. The I18n middleware sets it from `?lang` / `Accept-Language`;
+    /// Auth may refine it with the user and tenant preferences (`set_current_locale`).
+    locale: Arc<RwLock<String>>,
 }
 
 impl RequestContext {
@@ -24,14 +27,19 @@ impl RequestContext {
     pub fn new(request_id: impl Into<String>) -> Self {
         Self {
             request_id: request_id.into(),
-            locale: crate::i18n::DEFAULT_LOCALE.to_string(),
+            locale: Arc::new(RwLock::new(crate::i18n::DEFAULT_LOCALE.to_string())),
         }
     }
 
     /// Same context with another negotiated locale.
-    pub fn with_locale(mut self, locale: impl Into<String>) -> Self {
-        self.locale = locale.into();
+    pub fn with_locale(self, locale: impl Into<String>) -> Self {
+        *self.locale.write() = locale.into();
         self
+    }
+
+    /// Current negotiated locale.
+    pub fn locale(&self) -> String {
+        self.locale.read().clone()
     }
 }
 
@@ -45,6 +53,11 @@ pub fn sync_scope<R>(ctx: RequestContext, f: impl FnOnce() -> R) -> R {
     REQUEST_CONTEXT.sync_scope(ctx, f)
 }
 
+/// Clone of the current request context (shares the locale cell), if a context is set.
+pub fn current() -> Option<RequestContext> {
+    REQUEST_CONTEXT.try_with(|ctx| ctx.clone()).ok()
+}
+
 /// Request id of the current request, if a context is set.
 pub fn current_request_id() -> Option<String> {
     REQUEST_CONTEXT.try_with(|ctx| ctx.request_id.clone()).ok()
@@ -53,8 +66,15 @@ pub fn current_request_id() -> Option<String> {
 /// Negotiated locale of the current request, or the default locale outside any request scope.
 pub fn current_locale() -> String {
     REQUEST_CONTEXT
-        .try_with(|ctx| ctx.locale.clone())
+        .try_with(|ctx| ctx.locale())
         .unwrap_or_else(|_| crate::i18n::DEFAULT_LOCALE.to_string())
+}
+
+/// Replaces the negotiated locale of the current request; returns false outside a request scope.
+pub fn set_current_locale(locale: &str) -> bool {
+    REQUEST_CONTEXT
+        .try_with(|ctx| *ctx.locale.write() = locale.to_string())
+        .is_ok()
 }
 
 /// Request id of the current request, or a fresh UUID v7 outside any request scope.
@@ -98,6 +118,16 @@ mod tests {
             current_locale,
         );
         assert_eq!(locale, "ja-JP");
+    }
+
+    #[test]
+    fn set_current_locale_updates_scope_only() {
+        assert!(!set_current_locale("en-US"));
+        let locale = sync_scope(RequestContext::new("rid-4"), || {
+            assert!(set_current_locale("en-US"));
+            current_locale()
+        });
+        assert_eq!(locale, "en-US");
     }
 
     #[test]

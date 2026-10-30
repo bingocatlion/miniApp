@@ -35,7 +35,7 @@
 - [x] 5.1 `ErrorCode` 枚举补齐 `error-codes.md` 全部码（含 1004–1006、1104–1105、1206、1303–1304、1603、3000–3902、3404、3419），实现 `http_status()`、`i18n_key()`、`retryable()`；验证：`error_code_dictionary_contract_test` 与 `docs/contracts/error-codes.json` 逐项相等且无 9000–9199（依赖：f1 任务 4.6）
 - [x] 5.2 信封：`ErrorResponse{code,error_key,message,details,request_id}`、`SuccessResponse`、`PagedResponse`，`code=1000` 内部原因只记日志；验证：golden 测试 `envelope_golden_test` 覆盖成功、分页、错误三种 JSON，1000 响应体不含内部错误文本
 - [x] 5.3 三份 `locales/*.toml` 删 IM 词条、补全部 `error_key`；启动时 key 集合比对失败即退出；验证：`should_fail_startup_when_ja_jp_missing_key` 与三语 key 集合相等测试通过
-- [ ] 5.4 语言协商（`?lang` → `users.locale` → `Accept-Language` → 租户默认 → `zh-CN`，只取支持列表）与 `Content-Language`；验证：`locale_negotiation_test` 表驱动 6 例通过
+- [x] 5.4 语言协商（`?lang` → `users.locale` → `Accept-Language` → 租户默认 → `zh-CN`，只取支持列表）与 `Content-Language`；验证：`locale_negotiation_test` 表驱动 6 例通过
 - [ ] 5.5 分页提取器：页码分页（page ≥ 1、page_size 1–200、sort 白名单、`estimated`）与游标分页（base64url `(sort_key,id)`、limit 1–100、24h 过期 1004）；验证：`pagination_extractor_test` 覆盖越界 1001、非白名单排序 1001、过期 / 篡改游标 1004
 - [ ] 5.6 修订冲突助手：`expected_revision` 不匹配 → 3901 + `details.current_revision`，不写入；验证：`should_return_3901_with_current_revision_when_expected_revision_stale` 通过
 - [ ] 5.7 `surfaces/` 装配七个面与 `AppState`（`services/mp-server.md` §6），`default_service` 返回 404 / 1002 信封；验证：`should_return_1002_when_route_not_mounted` 对未知路径与 catalog 中未挂载方法各一例通过（依赖：f1 任务 4.2）

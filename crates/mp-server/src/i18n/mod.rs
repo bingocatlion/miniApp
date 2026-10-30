@@ -4,6 +4,8 @@
 //!
 //! 提供多语言支持，从 TOML 配置文件加载消息
 
+pub mod negotiation;
+
 use parking_lot::RwLock;
 use serde::Deserialize;
 use std::collections::{BTreeSet, HashMap};
@@ -140,29 +142,10 @@ impl I18n {
         self.get(locale, "validation", key)
     }
 
-    /// 解析 Accept-Language 头部，返回最佳匹配的语言
+    /// 解析 Accept-Language 头部，返回最佳匹配的语言（按 q 权重；无匹配时为默认语言）
     pub fn parse_accept_language(header: &str) -> String {
-        // 解析格式: zh-CN,zh;q=0.9,en;q=0.8
-        let parts: Vec<&str> = header.split(',').collect();
-
-        for part in parts {
-            let lang = part.split(';').next().unwrap_or("").trim();
-
-            // 精确匹配
-            if SUPPORTED_LOCALES.contains(&lang) {
-                return lang.to_string();
-            }
-
-            // 语言前缀匹配 (如 "zh" 匹配 "zh-CN")
-            let lang_prefix = lang.split('-').next().unwrap_or("");
-            for supported in SUPPORTED_LOCALES {
-                if supported.starts_with(lang_prefix) {
-                    return supported.to_string();
-                }
-            }
-        }
-
-        DEFAULT_LOCALE.to_string()
+        negotiation::match_accept_language(header, SUPPORTED_LOCALES)
+            .unwrap_or_else(|| DEFAULT_LOCALE.to_string())
     }
 
     /// 检查是否支持该语言
