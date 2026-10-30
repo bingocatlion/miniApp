@@ -11,7 +11,7 @@
 - [x] 2.3 按 §3 改写 `crates/mp-server/Cargo.toml` features 与可选依赖（新增 `im`、`analytics-duckdb`、`analytics-clickhouse`，删 `p2p`，`[[test]] im_* required-features`）；验证：`cargo metadata --format-version 1 | jq '.packages[]|select(.name=="mp-server").features|keys'` 与 §3 列表一致
 - [x] 2.4 按 §2 与 §4 给 `lib.rs`、`main.rs`、`api/mod.rs`、`services/mod.rs` 加 `cfg(feature="im")`，提取 `bootstrap_im(...) -> Option<ImRuntime>`；验证：`cargo check -p mp-server --no-default-features --features diesel-backend` 通过
 - [x] 2.5 处理隐式依赖：`services/file.rs` 引入默认 no-op 的 `MediaHook`，IM 仓储工厂移到整文件门控的 `repository/im_factory.rs`，`auth.rs` 改用 `auth_session_outbox` 事件；验证：`cargo check -p mp-server` 与 `cargo check -p mp-server --features im` 均通过
-- [ ] 2.6 上游迁移分组：`migrations/`（core）与 `migrations-im/`，删除 `p2p_*` 两个迁移，`mp-migrate up` 增加 `--set core|core,im`；验证：`rg -l 'p2p_' crates/mp-server/migrations crates/mp-server/migrations-im` 输出为空，`mp-migrate up --set core` 与 `--set core,im` 在空库依次成功
+- [x] 2.6 上游迁移分组：`migrations/`（core）与 `migrations-im/`，删除 `p2p_*` 两个迁移，`mp-migrate up` 增加 `--set core|core,im`；验证：`rg -l 'p2p_' crates/mp-server/migrations crates/mp-server/migrations-im` 输出为空，`mp-migrate up --set core` 与 `--set core,im` 在空库依次成功
 
 ## 3. 改名与编译矩阵（第 2–3 周，BE2）
 - [ ] 3.1 按 §7 执行 `ab_ → mp_`、`AB_ → MP_` 改名（保留 `ab_im` schema 名与 GUC `ab.tenant_id`），人工复查字符串字面量；验证：`rg -n '\bab_' crates/mp-server/src | rg -v 'ab_im|ab\.tenant_id'` 输出为空
@@ -53,14 +53,14 @@
 - [x] 6.4 编写 `0002_mp_saas`–`0005_mp_miniapp`（含 `pg_trgm` 与 `ix_miniapp_name_trgm`）；验证：对应 `migration_000N_contract_test` 通过
 - [x] 6.5 编写 `0006_mp_review`–`0009_mp_auth`（`version_code_seq`、`trg_review_no_self`、`ck_code_ttl`、`access_token` / `device_session` 日分区父表 + 8 个日分区）；验证：对应契约测试通过，`pg_inherits` 中 `mp_auth.access_token` 有 8 个分区
 - [x] 6.6 编写 `0010_mp_search`–`0014_mp_file`（`generation_seq`、`audit_log` / `analytics_outbox` / `webhook_delivery` / `release_event` 月分区父表 + 3 个月分区、`ck_two_person`）；验证：对应契约测试通过
-- [ ] 6.7 把上游 `ab_im` 迁移整理为 `db/migrations/im/0100+_ab_im_*`（不改内容），写锁；验证：默认构建 `mp-migrate up` 后无 `ab_im` schema 且 pending=0，`--features im` 构建追加执行成功（f5 依赖本任务）
+- [x] 6.7 按 ADR-0007 由上游全链导出 `ab_im` 基线 `db/migrations/im/0100_ab_im_baseline`（只含 IM 表，核心表不迁入 `ab_im`，不建 `p2p_peers` / `p2p_mailbox_items`），写锁；验证：默认构建 `mp-migrate up` 后无 `ab_im` schema 且 pending=0，`--features im` 构建追加执行成功且 `mp-migrate check` 通过（f5 依赖本任务）
 - [x] 6.8 写锁工具 `node scripts/migrate/lock.mjs add` 与 `migrations.lock.json`（含 `irreversible` 标记）；验证：CT-28 `migration_lock_contract_test` 断言锁与嵌入文件一致
 - [x] 6.9 `db/roles.sql`：14 个 `mp_*` 域的 `_app`、`_readonly`、`_worker` 与 `mp_migrator`、`mp_ops_readonly`，outbox 表对各域 `_app` 授 INSERT（`services/mp-server.md` §7）；验证：连续执行两次后 `\dp` 输出一致
 - [x] 6.10 `db/rls.sql`：类 A 遍历策略、类 B 父表 EXISTS 策略、类 C 豁免（design Decision 3）；验证：连续执行两次后 `pg_policies` 一致，`rls_policy_contract_test` 对每类各一张表断言策略存在
 - [x] 6.11 `mp-migrate check`：lock + pending=0 + RLS 覆盖（读 `docs/detailed-design/db/rls-exempt.json`）+ 连接角色非属主；验证：新增未隔离表、待执行迁移、以 `mp_migrator` 连接三种夹具各使 `check` 失败并输出原因
 - [x] 6.12 expand-only 检查（正则 + `pg_query`，`-- contract` 单独成迁移放行）接入 f1 `migrations` 作业；验证：含 `DROP COLUMN` 的普通迁移夹具失败、带 `-- contract` 的夹具通过
 - [ ] 6.13 全链可逆验证脚本（`up → down → up`，跳过 `irreversible`）与上一发布快照 up；验证：`scripts/migrate/reversibility.sh` 在 CI `migrations` 作业中绿
-- [ ] 6.14 启动迁移断言（pending > 0 → 退出码 3）与 `scripts/local/mp-db.sh up`（迁移 + roles + rls 一键）；验证：`should_exit_with_code_3_when_migrations_pending` 通过，`mp-db.sh up` 后 `mp-migrate check` 通过
+- [x] 6.14 启动迁移断言（pending > 0 → 退出码 3）与 `scripts/local/mp-db.sh up`（迁移 + roles + rls 一键）；验证：`should_exit_with_code_3_when_migrations_pending` 通过，`mp-db.sh up` 后 `mp-migrate check` 通过
 - [ ] 6.15 把仓储与测试夹具从上游链切到 `db/migrations`，`diesel print-schema` 重生成 `schema.rs`（IM 表放 `schema_im.rs`，门控）；验证：第 4 组全部测试在新迁移集上仍全绿
 
 ## 7. 四层租户隔离（第 5–6 周，BE1）

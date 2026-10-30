@@ -72,7 +72,8 @@ FEATURE_ARGS=()
 if [[ -n "${MP_TEST_FEATURES:-}" ]]; then FEATURE_ARGS=(--features "${MP_TEST_FEATURES}"); fi
 if [[ ",${MP_TEST_FEATURES:-}," == *",p2p,"* ]]; then PG_TARGETS+=(p2p_mailbox_postgres_test); fi
 PG_LIB_FILTERS=(native_postgres native_sql should_revoke_authenticated_postgres_session)
-MIG_DIR="crates/mp-server/migrations"
+MIG_DIR="crates/mp-server/migrations"          # upstream core group (f2 task 2.6, backend-copy-plan.md §5)
+MIG_IM_DIR="crates/mp-server/migrations-im"    # upstream im group, applied after the core group
 # Schema a upstream runner pre-provisioned: "" (empty DB), "all" (every migration) or one migration dir.
 premigration() {
   case "$1" in
@@ -87,8 +88,12 @@ premigration() {
 apply_premigration() { # db spec
   case "$2" in
     "") ;;
-    all) for m in $(ls -d "${MIG_DIR}"/*/ | sort); do [[ -f "${m}up.sql" ]] && run_psql_file "$1" "${m}up.sql"; done ;;
-    *) for m in $2; do run_psql_file "$1" "${MIG_DIR}/${m}/up.sql"; done ;;
+    all) for d in "${MIG_DIR}" "${MIG_IM_DIR}"; do
+           for m in $(ls -d "${d}"/*/ | sort); do [[ -f "${m}up.sql" ]] && run_psql_file "$1" "${m}up.sql"; done
+         done ;;
+    *) for m in $2; do
+         if [[ -d "${MIG_DIR}/${m}" ]]; then run_psql_file "$1" "${MIG_DIR}/${m}/up.sql"; else run_psql_file "$1" "${MIG_IM_DIR}/${m}/up.sql"; fi
+       done ;;
   esac
 }
 # Resolve a test executable (cargo --no-run). Tests are executed directly, not via `cargo test`: on macOS cargo

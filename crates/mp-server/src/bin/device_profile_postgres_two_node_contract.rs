@@ -41,7 +41,7 @@ mod enabled {
             .expect("PostgreSQL migration connection");
         connection
             .batch_execute(include_str!(
-                "../../migrations/2026-08-13-000028_create_device_profile_records/up.sql"
+                "../../migrations-im/2026-08-13-000028_create_device_profile_records/up.sql"
             ))
             .expect("device-profile PostgreSQL migration");
         connection
@@ -51,7 +51,7 @@ mod enabled {
             .expect("auth-session outbox PostgreSQL migration");
         connection
             .batch_execute(include_str!(
-                "../../migrations/2026-08-06-000026_create_authorization_policy_event_outbox/up.sql"
+                "../../migrations-im/2026-08-06-000026_create_authorization_policy_event_outbox/up.sql"
             ))
             .expect("authorization-policy event outbox PostgreSQL migration");
     }

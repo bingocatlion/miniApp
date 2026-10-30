@@ -37,6 +37,8 @@ mod cache;
 #[cfg(feature = "mq-nats")]
 mod mq;
 
+#[cfg(feature = "diesel-backend")]
+mod migration_gate;
 mod tracing_setup;
 
 #[cfg(feature = "im")]
@@ -331,6 +333,18 @@ async fn main() -> std::io::Result<()> {
         .expect("Failed to create database manager");
     let system_metrics = Arc::new(monitoring::SystemMetrics::default());
     db_manager.set_system_metrics(system_metrics.clone());
+
+    // mp-server.md §3 step 6: pending migrations -> exit code 3 before any port is bound (no skip switch).
+    #[cfg(feature = "diesel-backend")]
+    {
+        let database_url = env::var("DATABASE_URL").unwrap_or_default();
+        if let Err(f) = migration_gate::assert_no_pending(&database_url) {
+            log::error!("startup migration assertion failed: {}", f.message);
+            eprintln!("startup migration assertion failed: {}", f.message);
+            std::process::exit(f.exit_code);
+        }
+        log::info!("startup migration assertion passed: no pending migrations");
+    }
 
     #[cfg(feature = "diesel-backend")]
     let db_pool = db_manager.diesel_pool().cloned();

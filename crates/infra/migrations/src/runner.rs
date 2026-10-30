@@ -478,7 +478,7 @@ mod tests {
                 .expect("im")
                 .names()
                 .expect("names");
-            assert_eq!(all.len(), 30);
+            assert_eq!(all.len(), 16, "0000..0014 + 0100_ab_im_baseline");
         } else {
             assert_eq!(MigrationSet::compiled(), MigrationSet::Core);
             assert!(

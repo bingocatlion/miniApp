@@ -31,7 +31,7 @@ fn plaintext_device_token_stores_are_retired() {
         );
     }
     assert!(!read("src/repository/traits.rs").contains("pub trait DeviceTokenRepository"));
-    let migration = read("migrations/2026-10-27-100005_ab_im_push_devices/up.sql");
+    let migration = read("migrations-im/2026-10-27-100005_ab_im_push_devices/up.sql");
     assert!(migration.contains("DROP TABLE IF EXISTS ab_im.device_push_tokens;"));
     assert!(migration.contains("DROP TABLE IF EXISTS device_push_token_records;"));
 }

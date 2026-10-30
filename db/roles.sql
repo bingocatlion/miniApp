@@ -103,3 +103,47 @@ BEGIN
     GRANT SELECT ON public.__diesel_schema_migrations TO PUBLIC;
   END IF;
 END $$;
+
+-- IM set (feature `im`, db/migrations/im 0100_ab_im_baseline, ADR-0007): only when schema ab_im exists. Roles follow the
+-- upstream ab_im_rls template: ab_im_app single writer (DML), ab_im_worker cross-tenant jobs (member of ab_im_app,
+-- RLS p_worker_all), ab_im_readonly reader; operators read through mp_ops_readonly (p_ops_read). IM code resolves its
+-- tables unqualified, so the writer roles default to search_path ab_im, public.
+DO $$
+DECLARE
+  r text;
+BEGIN
+  IF to_regnamespace('ab_im') IS NULL THEN
+    RETURN;
+  END IF;
+  FOREACH r IN ARRAY ARRAY['ab_im_app', 'ab_im_worker', 'ab_im_readonly'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+      BEGIN
+        EXECUTE format('CREATE ROLE %I NOLOGIN', r);
+      EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
+      END;
+    END IF;
+  END LOOP;
+  IF NOT pg_has_role('ab_im_worker', 'ab_im_app', 'MEMBER') THEN
+    GRANT ab_im_app TO ab_im_worker;
+  END IF;
+  FOREACH r IN ARRAY ARRAY['ab_im_app', 'ab_im_worker'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_db_role_setting s JOIN pg_roles ro ON ro.oid = s.setrole
+                    WHERE s.setdatabase = 0 AND ro.rolname = r AND 'search_path=ab_im, public' = ANY (s.setconfig)) THEN
+      BEGIN
+        EXECUTE format('ALTER ROLE %I SET search_path = ab_im, public', r);
+      EXCEPTION WHEN insufficient_privilege OR unique_violation OR internal_error THEN NULL;
+      END;
+    END IF;
+  END LOOP;
+
+  REVOKE ALL ON SCHEMA ab_im FROM PUBLIC;
+  GRANT USAGE ON SCHEMA mp_platform TO ab_im_app, ab_im_readonly;
+  GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA mp_platform TO ab_im_app;
+  GRANT USAGE ON SCHEMA ab_im TO ab_im_app, ab_im_readonly, mp_ops_readonly;
+  GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA ab_im TO ab_im_app;
+  GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA ab_im TO ab_im_app;
+  GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA ab_im TO ab_im_app;
+  GRANT SELECT ON ALL TABLES IN SCHEMA ab_im TO ab_im_readonly, mp_ops_readonly;
+  -- Append-only: the send dedup registry is never updated or deleted by the writer.
+  REVOKE UPDATE, DELETE ON ab_im.im_send_dedup FROM ab_im_app;
+END $$;

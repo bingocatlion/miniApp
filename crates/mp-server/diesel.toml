@@ -14,5 +14,7 @@ schema = "ab_im"
 except_tables = ["dialogs"]
 custom_type_derives = ["diesel::query_builder::QueryId"]
 
+# Upstream test chain, core group only (f2 task 2.6). The im group lives in migrations-im/ and is applied after it by
+# scripts/migrate/test-env.sh (MP_TEST_ENV_MIGRATE_IM=1); `diesel migration run` here only covers the core group.
 [migrations_directory]
 dir = "migrations"

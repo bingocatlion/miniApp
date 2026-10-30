@@ -5,7 +5,7 @@ import { readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const FORBIDDEN = /(^|_)create_p2p_(mailbox_items|peers)$/;
-export const MIGRATION_DIRS = ['db/migrations', 'db/migrations/core', 'db/migrations/im', 'crates/mp-server/migrations'];
+export const MIGRATION_DIRS = ['db/migrations', 'db/migrations/core', 'db/migrations/im', 'crates/mp-server/migrations', 'crates/mp-server/migrations-im'];
 
 export function p2pCheck(root) {
   const hits = [];

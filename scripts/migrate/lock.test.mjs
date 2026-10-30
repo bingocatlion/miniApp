@@ -46,5 +46,6 @@ test('check reports Unlocked, Changed and Missing; add refuses Changed', () => {
 test('the repository lock matches db/migrations', () => {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
   assert.deepEqual(run('check', root).code, 0, run('check', root).lines.join('\n'));
-  assert.ok(JSON.parse(readFileSync(join(root, 'db', 'migrations.lock.json'), 'utf8')).irreversible.length >= 1);
+  // ADR-0007: every current migration has a down.sql; the list still exists and is checked by `check`.
+  assert.ok(Array.isArray(JSON.parse(readFileSync(join(root, 'db', 'migrations.lock.json'), 'utf8')).irreversible));
 });

@@ -1,8 +1,6 @@
 {
   "$comment": "sha256 of every db/migrations/{core,im}/<dir>/{up,down}.sql (diesel_migrations; diesel records versions in __diesel_schema_migrations, this lock adds the content-hash gate). Written only by `node scripts/migrate/lock.mjs add`. A locked file is never edited: changes ship as a new migration directory. irreversible = migrations without down.sql.",
-  "irreversible": [
-    "im/2026-10-30-000108_0108_ab_im_drop_legacy_messages"
-  ],
+  "irreversible": [],
   "files": {
     "core/2026-10-30-000000_0000_mp_platform/down.sql": "f6c7bf7fd0cb9a691740c0062a21cba16984449b6ba555704d3d95f339ef3322",
     "core/2026-10-30-000000_0000_mp_platform/up.sql": "fe7e2550ee99ff506cf1dc6c6dcbd1fc23103343b2662d39f88b90ede1560519",
@@ -34,34 +32,7 @@
     "core/2026-10-30-000013_0013_mp_notify/up.sql": "6bed3fbe6a169f1938678887de5dd6d7315f82c11ffef52fb1c5a27647cd1c33",
     "core/2026-10-30-000014_0014_mp_file/down.sql": "8085ba0a060f7c84e7bfd45e1914cb0fd4e3554a1dc3865d814e07f007632cdc",
     "core/2026-10-30-000014_0014_mp_file/up.sql": "5f316597d01c599db78cc98e1f4cc7afc43a0bffd5ef83fd806c3bf2f03121b9",
-    "im/2026-10-30-000100_0100_ab_im_platform_helpers/down.sql": "0e2b8fe7e0686b75c3806a16438db7d8071f40502a6d69b4c50f5b6797aa8374",
-    "im/2026-10-30-000100_0100_ab_im_platform_helpers/up.sql": "70822cd739e2a58a17fb3c92d693a6870dad54ee36bee7697e8a167ec5893968",
-    "im/2026-10-30-000101_0101_ab_im_schema/down.sql": "91189d1e38e1a03fad1683b58526f9f0cd1c7daa276361aecf3a5dc1f53a75e6",
-    "im/2026-10-30-000101_0101_ab_im_schema/up.sql": "eded0b5789f565687fb22b97d276eb84a11848551c62e1df5c75449cff8a2af7",
-    "im/2026-10-30-000102_0102_ab_im_tenant_scope/down.sql": "7be2be0a736922717dd50355fc4d3c9090189afb289945d58a4444ccbd5aaec4",
-    "im/2026-10-30-000102_0102_ab_im_tenant_scope/up.sql": "83783bf44cf2c8494f20d448a10343787830368dd15ad85014871de46fcdcc02",
-    "im/2026-10-30-000103_0103_ab_im_messages/down.sql": "6b8fd9f9f290daacd6ced9ae1f9e7ee00323f2f9f96064ce84e641043d80e30b",
-    "im/2026-10-30-000103_0103_ab_im_messages/up.sql": "55de6f7f791c3c3205378ad9ba1bea923a25af4724de4946e7247c9357e53e1e",
-    "im/2026-10-30-000104_0104_ab_im_groups/down.sql": "e08620e00fedaac6339291d28fc58772820d926a30b3ea23a086d9b5fdff6416",
-    "im/2026-10-30-000104_0104_ab_im_groups/up.sql": "8d4df9ae4f81fddea2d0d1ed2b10ee3336d95067b9fabc735c64160f10540a7e",
-    "im/2026-10-30-000105_0105_ab_im_push_devices/down.sql": "b77452188c0103b10a56b7eebbe1e4b44d9bdda56cfaf3284f03e0aad368dffc",
-    "im/2026-10-30-000105_0105_ab_im_push_devices/up.sql": "01015d3d6004c61600f2e870cb3d02b737867e4e755cd1c0bcb587ebab881036",
-    "im/2026-10-30-000106_0106_ab_im_contacts/down.sql": "88c9222bff6a31126c532628efb2c705148a51a0b4703b2b6866af7edc4a084f",
-    "im/2026-10-30-000106_0106_ab_im_contacts/up.sql": "495eee7af8689862d224dc6883d52da4db3457ce9c803daef11aab763c00bcf4",
-    "im/2026-10-30-000107_0107_ab_im_dialogs/down.sql": "6e0b78d334e6b6f6dc9719f67906ada7f9faf9b8a0b63ceb0c8cca49787b62b2",
-    "im/2026-10-30-000107_0107_ab_im_dialogs/up.sql": "1450941e3b53583dad1bff3f868c05dd37f4364202361b78f141929e3f9079d1",
-    "im/2026-10-30-000108_0108_ab_im_drop_legacy_messages/up.sql": "da6e324010ab55549d012374cee99688725e1992a49b09cb2b7c00e547c47a97",
-    "im/2026-10-30-000109_0109_ab_im_runtime_tables/down.sql": "92836457927f2c2efc2918b0c1288ec60946bf0af000b0f6bf0884a5529e91d4",
-    "im/2026-10-30-000109_0109_ab_im_runtime_tables/up.sql": "4179bddc99fa70f992ebbb3f3527ab5d1319e0354533dc24797fa43548eaa9ca",
-    "im/2026-10-30-000110_0110_ab_im_stream_epoch/down.sql": "350dd22fcdedb850c6235997fc735897f972c2fef89e8ad3569cb368b768bf11",
-    "im/2026-10-30-000110_0110_ab_im_stream_epoch/up.sql": "ef7527f6ba560f294f44960f5d003ce7c76ea28f999a7cbc22766f8dd7a495c2",
-    "im/2026-10-30-000111_0111_ab_im_fanout_and_hide/down.sql": "10f2d2ff3bc8db5b7f53cde9e9416558346803329ab4516df94d364cf1f3d36b",
-    "im/2026-10-30-000111_0111_ab_im_fanout_and_hide/up.sql": "1f995341b2fe867f735b167c13c2b79e508cafb6bd8afdd62c57e71eb6ca1d47",
-    "im/2026-10-30-000112_0112_ab_im_eventing/down.sql": "e0a7694bfbfffb387b28f6eaff00633da8ed0f217a9be687bf61a1e369598517",
-    "im/2026-10-30-000112_0112_ab_im_eventing/up.sql": "b749a671d3818ea863c5862afb1bb699554637f17486b591c4bdf7fe056e7ea8",
-    "im/2026-10-30-000113_0113_ab_im_rls/down.sql": "d24680c55ec62a11ee0e48bf7e36b6d9d9ac565d2d465592f62a6cfea8e652fa",
-    "im/2026-10-30-000113_0113_ab_im_rls/up.sql": "9b232753151252dbca97c0bb260e4c872becac2dd0b97be03a1c0bc837c7a3b6",
-    "im/2026-10-30-000114_0114_ab_im_send_dedup_sender_scope/down.sql": "48f4a080962074902938818df3be0230cac17ead650ffa9b6d655bc53996c06f",
-    "im/2026-10-30-000114_0114_ab_im_send_dedup_sender_scope/up.sql": "59451ecdc24a3c132fda42f0c022d6a8a1f0ca6edf97386b9c623cd06876b4fe"
+    "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
+    "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b"
   }
 }

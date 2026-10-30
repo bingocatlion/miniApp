@@ -670,6 +670,7 @@ fn rpc_stub_inventory_tracks_implemented_account_security_routes() {
 fn api_method_id_is_never_a_persisted_database_column() {
     let mut sql_files = Vec::new();
     collect_sql_files(&backend_root().join("migrations"), &mut sql_files);
+    collect_sql_files(&backend_root().join("migrations-im"), &mut sql_files);
     collect_sql_files(&backend_root().join("deploy/init"), &mut sql_files);
     assert!(
         !sql_files.is_empty(),

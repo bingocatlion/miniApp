@@ -3,7 +3,7 @@ use std::path::Path;
 
 #[test]
 fn device_token_endpoint_has_native_sql_migrations_for_each_sql_dialect() {
-    for path in ["migrations/2026-08-20-000031_create_device_token_endpoints/up.sql"] {
+    for path in ["migrations-im/2026-08-20-000031_create_device_token_endpoints/up.sql"] {
         assert!(
             Path::new(env!("CARGO_MANIFEST_DIR")).join(path).is_file(),
             "missing device-token endpoint migration: {path}"
@@ -13,7 +13,7 @@ fn device_token_endpoint_has_native_sql_migrations_for_each_sql_dialect() {
 
 #[test]
 fn device_token_endpoint_sql_rollbacks_drop_the_transaction_lock_table() {
-    for path in ["migrations/2026-08-20-000031_create_device_token_endpoints/down.sql"] {
+    for path in ["migrations-im/2026-08-20-000031_create_device_token_endpoints/down.sql"] {
         let contents = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(path))
             .expect("read device-token endpoint rollback migration");
         assert!(

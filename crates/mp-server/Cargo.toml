@@ -49,6 +49,7 @@ im = [
     "dep:x509-parser",
     "dep:rmp-serde",
     "protocol-storage-postgres",
+    "mp-migrations/im",
 ]
 
 enable-casbin-tests = []
@@ -122,6 +123,9 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "blo
 
 # Tracing and logging
 tracing = "0.1.44"
+
+# Embedded db/migrations sets for the startup assertion (mp-server.md §3 step 6); `im` adds the im set.
+mp-migrations = { path = "../infra/migrations" }
 
 # IM Protocol integration
 # default-features = false: drops mp-im-protocol's `openssl` default (deny.toml bans openssl-sys).

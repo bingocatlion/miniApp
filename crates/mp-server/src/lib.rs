@@ -42,6 +42,10 @@ pub mod updates;
 #[cfg(feature = "im")]
 pub mod cluster;
 
+// 启动迁移断言（mp-server.md §3 第 6 步）
+#[cfg(feature = "diesel-backend")]
+pub mod migration_gate;
+
 // 配置和国际化
 pub mod config;
 pub mod i18n;

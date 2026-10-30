@@ -19,8 +19,8 @@ fn migration_lock_contract_test() {
         "core 0000..0014"
     );
     assert!(
-        ups.iter().filter(|d| d.starts_with("im/")).count() >= 15,
-        "im 0100+"
+        ups.iter().filter(|d| d.starts_with("im/")).count() >= 1,
+        "im 0100+ (0100_ab_im_baseline, ADR-0007)"
     );
     let no_down: Vec<String> = ups
         .iter()

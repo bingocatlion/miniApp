@@ -41,10 +41,10 @@ mod enabled {
     fn apply_migrations(pool: &mp_server::db::DbPool) {
         let mut connection = pool.get().expect("get PostgreSQL migration connection");
         for migration in [
-            include_str!("../../migrations/2026-02-16-000006_create_moderation_reports/up.sql"),
-            include_str!("../../migrations/2026-07-23-000001_scope_moderation_reports/up.sql"),
+            include_str!("../../migrations-im/2026-02-16-000006_create_moderation_reports/up.sql"),
+            include_str!("../../migrations-im/2026-07-23-000001_scope_moderation_reports/up.sql"),
             include_str!(
-                "../../migrations/2026-07-25-000001_create_moderation_report_outbox/up.sql"
+                "../../migrations-im/2026-07-25-000001_create_moderation_report_outbox/up.sql"
             ),
         ] {
             connection

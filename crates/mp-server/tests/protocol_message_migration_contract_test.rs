@@ -152,7 +152,7 @@ fn assert_legacy_app_zero_smoke_contract(relative_path: &str, runner: &str) {
 #[test]
 fn protocol_message_id_migration_covers_all_sql_backends() {
     for relative_path in [
-        "migrations/2026-06-21-000042_add_protocol_message_id_index_to_protocol_messages/up.sql",
+        "migrations-im/2026-06-21-000042_add_protocol_message_id_index_to_protocol_messages/up.sql",
     ] {
         assert_protocol_message_id_index_contract(relative_path);
     }
@@ -160,7 +160,7 @@ fn protocol_message_id_migration_covers_all_sql_backends() {
 
 #[test]
 fn dialog_owner_identity_migration_covers_all_sql_backends() {
-    for relative_path in ["migrations/2026-06-22-000001_add_owner_user_id_to_dialogs/up.sql"] {
+    for relative_path in ["migrations-im/2026-06-22-000001_add_owner_user_id_to_dialogs/up.sql"] {
         assert_dialog_owner_identity_migration_contract(relative_path);
     }
 }
@@ -188,7 +188,7 @@ fn sql_legacy_app_zero_promotion_smoke_scripts_have_true_database_contract() {
 #[test]
 fn protocol_message_id_migrations_backfill_metadata_ids() {
     let postgres = read(
-        "migrations/2026-06-21-000042_add_protocol_message_id_index_to_protocol_messages/up.sql",
+        "migrations-im/2026-06-21-000042_add_protocol_message_id_index_to_protocol_messages/up.sql",
     );
 
     assert!(

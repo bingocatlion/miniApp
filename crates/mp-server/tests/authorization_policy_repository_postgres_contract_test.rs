@@ -50,11 +50,13 @@ fn apply_schema(pool: &mp_server::db::DbPool) {
     for migration in [
         include_str!("../migrations/2026-05-05-000025_create_auth_refresh_sessions/up.sql"),
         include_str!("../migrations/2026-07-14-000026_create_auth_session_outbox/up.sql"),
-        include_str!("../migrations/2026-08-04-000025_create_authorization_policies/up.sql"),
+        include_str!("../migrations-im/2026-08-04-000025_create_authorization_policies/up.sql"),
         include_str!(
-            "../migrations/2026-08-06-000026_create_authorization_policy_event_outbox/up.sql"
+            "../migrations-im/2026-08-06-000026_create_authorization_policy_event_outbox/up.sql"
         ),
-        include_str!("../migrations/2026-08-09-000027_create_authorization_policy_expiry/up.sql"),
+        include_str!(
+            "../migrations-im/2026-08-09-000027_create_authorization_policy_expiry/up.sql"
+        ),
     ] {
         connection
             .batch_execute(migration)

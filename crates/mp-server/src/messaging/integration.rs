@@ -3563,14 +3563,14 @@ mod tests {
             .expect("admin reports PostgreSQL test should get a connection");
         for migration in [
             include_str!("../../migrations/2026-05-05-000025_create_auth_refresh_sessions/up.sql"),
-            include_str!("../../migrations/2026-08-04-000025_create_authorization_policies/up.sql"),
+            include_str!("../../migrations-im/2026-08-04-000025_create_authorization_policies/up.sql"),
             include_str!(
-                "../../migrations/2026-08-06-000026_create_authorization_policy_event_outbox/up.sql"
+                "../../migrations-im/2026-08-06-000026_create_authorization_policy_event_outbox/up.sql"
             ),
-            include_str!("../../migrations/2026-02-16-000006_create_moderation_reports/up.sql"),
-            include_str!("../../migrations/2026-07-23-000001_scope_moderation_reports/up.sql"),
+            include_str!("../../migrations-im/2026-02-16-000006_create_moderation_reports/up.sql"),
+            include_str!("../../migrations-im/2026-07-23-000001_scope_moderation_reports/up.sql"),
             include_str!(
-                "../../migrations/2026-07-25-000001_create_moderation_report_outbox/up.sql"
+                "../../migrations-im/2026-07-25-000001_create_moderation_report_outbox/up.sql"
             ),
         ] {
             connection

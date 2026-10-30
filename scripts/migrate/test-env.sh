@@ -3,7 +3,8 @@
 #
 #   scripts/migrate/test-env.sh run -- <command> [args...]   # start, export URLs, run command, ALWAYS tear down
 #   eval "$(scripts/migrate/test-env.sh up)"                 # start PG17+pgvector, Redis 7, MinIO (+ NATS when MP_TEST_ENV_NATS=1); print exports
-#   scripts/migrate/test-env.sh migrate                      # apply crates/mp-server/migrations/*/up.sql to the throwaway DB
+#   scripts/migrate/test-env.sh migrate                      # apply crates/mp-server/migrations/*/up.sql (core), then
+#                                                            # migrations-im/*/up.sql when MP_TEST_ENV_MIGRATE_IM=1
 #   scripts/migrate/test-env.sh down                         # remove the containers
 #
 # Example: scripts/migrate/test-env.sh run -- sh -c 'psql "$DATABASE_URL" -c "select 1" && redis-cli -u "$REDIS_URL" ping'
@@ -19,7 +20,8 @@
 # Inside `run`, scripts/migrate/test-env/ is prepended to PATH: it provides `psql`, `pg_isready` and `redis-cli`
 # wrappers that execute inside the throwaway containers when the host lacks those clients.
 # Environment: MP_TEST_ENV_ID, MP_TEST_PG_DB (default mp_platform), PG_IMAGE, REDIS_IMAGE, NATS_IMAGE, MP_TEST_ENV_NATS=0 (skip NATS), MP_TEST_ENV_MIGRATE=1
-# (apply backend migrations before the command in `run`), MP_TEST_ENV_SCYLLA=1 (also start a throwaway ScyllaDB for the
+# (apply backend migrations before the command in `run`), MP_TEST_ENV_MIGRATE_IM=1 (`migrate` also applies the im group
+# crates/mp-server/migrations-im after the core group, backend-copy-plan.md §5; f2 task 2.6), MP_TEST_ENV_SCYLLA=1 (also start a throwaway ScyllaDB for the
 # optional `scylla-backend` feature, ADR-0022; SCYLLA_IMAGE overrides the image).
 # ScyllaDB: the driver connects to the address the node advertises, so the node runs with broadcast-rpc-address
 # 127.0.0.1 and native/shard-aware ports equal to two free host ports picked at start (published 1:1 on 127.0.0.1;
@@ -181,15 +183,24 @@ up() {
   print_exports
 }
 
-# migrate: apply every crates/mp-server/migrations/*/up.sql in order to the throwaway database.
-migrate() {
-  local dir="${ROOT}/crates/mp-server/migrations"
-  log "applying $(ls -d "${dir}"/*/ | wc -l | tr -d ' ') migrations from crates/mp-server/migrations"
+# apply_dir <dir>: apply every <dir>/*/up.sql in order to the throwaway database.
+apply_dir() {
+  local dir="$1" m
+  log "applying $(ls -d "${dir}"/*/ | wc -l | tr -d ' ') migrations from ${dir#"${ROOT}"/}"
   for m in $(ls -d "${dir}"/*/ | sort); do
     [[ -f "${m}up.sql" ]] || continue
     docker exec -i "${PG_NAME}" psql -h 127.0.0.1 -U postgres -d "${PG_DB}" -v ON_ERROR_STOP=1 -q < "${m}up.sql" >/dev/null \
       || { log "migration failed: $(basename "$m")"; exit 1; }
   done
+}
+
+# migrate: apply the upstream core group crates/mp-server/migrations, then (MP_TEST_ENV_MIGRATE_IM=1) the im group
+# crates/mp-server/migrations-im (backend-copy-plan.md §5). The im group only runs on top of the core group.
+migrate() {
+  apply_dir "${ROOT}/crates/mp-server/migrations"
+  if [[ "${MP_TEST_ENV_MIGRATE_IM:-0}" == 1 ]]; then
+    apply_dir "${ROOT}/crates/mp-server/migrations-im"
+  fi
   log "migrations applied"
 }
 

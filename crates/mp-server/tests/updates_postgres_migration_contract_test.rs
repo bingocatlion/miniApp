@@ -20,9 +20,9 @@ fn read(relative_path: &str) -> String {
 
 #[test]
 fn updates_postgres_migrations_cover_four_layer_message_fields() {
-    let create_updates = read("migrations/2026-04-11-000018_create_updates_tables/up.sql");
+    let create_updates = read("migrations-im/2026-04-11-000018_create_updates_tables/up.sql");
     let four_layer_migration =
-        read("migrations/2026-06-29-000001_add_updates_four_layer_fields/up.sql");
+        read("migrations-im/2026-06-29-000001_add_updates_four_layer_fields/up.sql");
     let combined = format!("{create_updates}\n{four_layer_migration}");
 
     for table in [
@@ -46,7 +46,7 @@ fn updates_postgres_migrations_cover_four_layer_message_fields() {
 
 #[test]
 fn updates_postgres_migrations_cover_delivery_msg_id_map() {
-    let migration = read("migrations/2026-06-29-000001_add_updates_four_layer_fields/up.sql");
+    let migration = read("migrations-im/2026-06-29-000001_add_updates_four_layer_fields/up.sql");
 
     for required in [
         "delivery_msg_id_map",
@@ -71,7 +71,7 @@ fn updates_postgres_migrations_cover_delivery_msg_id_map() {
 
 #[test]
 fn updates_postgres_migrations_cover_event_dedup() {
-    let migration = read("migrations/2026-06-29-000001_add_updates_four_layer_fields/up.sql");
+    let migration = read("migrations-im/2026-06-29-000001_add_updates_four_layer_fields/up.sql");
 
     for required in [
         "CREATE TABLE IF NOT EXISTS event_dedup",
@@ -89,8 +89,8 @@ fn updates_postgres_migrations_cover_event_dedup() {
 
 #[test]
 fn updates_postgres_migrations_cover_independent_account_and_delivery_seq_counters() {
-    let up = read("migrations/2026-06-29-000001_add_updates_four_layer_fields/up.sql");
-    let down = read("migrations/2026-06-29-000001_add_updates_four_layer_fields/down.sql");
+    let up = read("migrations-im/2026-06-29-000001_add_updates_four_layer_fields/up.sql");
+    let down = read("migrations-im/2026-06-29-000001_add_updates_four_layer_fields/down.sql");
 
     for table in ["account_seq_counters", "delivery_seq_counters"] {
         assert!(
@@ -114,8 +114,8 @@ fn updates_postgres_migrations_cover_independent_account_and_delivery_seq_counte
 
 #[test]
 fn updates_postgres_migrations_cover_external_push_failures_table() {
-    let up = read("migrations/2026-06-29-000001_add_updates_four_layer_fields/up.sql");
-    let down = read("migrations/2026-06-29-000001_add_updates_four_layer_fields/down.sql");
+    let up = read("migrations-im/2026-06-29-000001_add_updates_four_layer_fields/up.sql");
+    let down = read("migrations-im/2026-06-29-000001_add_updates_four_layer_fields/down.sql");
 
     for required in [
         "CREATE TABLE IF NOT EXISTS external_push_failures",
@@ -156,7 +156,8 @@ fn updates_postgres_migrations_cover_external_push_failures_table() {
 
 #[test]
 fn external_push_failure_endpoint_identity_migrations_cover_native_sql_backends() {
-    for path in ["migrations/2026-08-21-000032_add_external_push_failure_endpoint_identity/up.sql"]
+    for path in
+        ["migrations-im/2026-08-21-000032_add_external_push_failure_endpoint_identity/up.sql"]
     {
         let migration = read(path);
         assert!(

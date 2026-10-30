@@ -193,8 +193,8 @@ P0 原则：**不删除链上任何 up/down**（diesel 版本表与后续迁移�
 | `2026-02-11 … 2026-02-16`（channel_join_requests、matchmaking、chat_channel_core、protocol_messages、user_contacts、privacy_blocklists、moderation_*、matchmaking_templates） | im | gate：移入 `migrations-im/`，`mp-migrate --set im` 执行 |
 | `2026-03-21-000011_create_protocol_id_allocator`、`04-10-000016/000017`（messages app_id）、`04-11-000018_create_updates_tables`、`04-13-000019/000020`、`04-17 … 04-19`（dialogs）、`05-05-000024/000026/000027/000028`（feed、admin_user_devices、runtime_controlplane）、`06-21/06-22/06-29`、`07-17`、`07-23/07-25`（moderation）、`08-04 … 08-27`（authorization_policy、device_profile、device_token_*） | im | gate（同上） |
 | `2026-05-23-000001_create_p2p_mailbox_items`、`05-25-000001_create_p2p_peers` | replace | 不搬原迁移（public schema、无 `tenant_id`）；由 0100+ 段 `ab_im_p2p` 在 `ab_im` 下重建两表并加 `tenant_id` 与 RLS（ADR-0001） |
-| `2026-10-27-100000_ab_platform_helpers` | core | modify：schema `ab_platform` → `mp_platform`（`uuid_v7` 函数被 `ids-time-config.md` 引用） |
-| `2026-10-27-100001 … 100013_ab_im_*`、`2026-10-29-100014` | im | gate；`ab_im_rls` 与 `db/rls.sql` 的租户策略模板复用 |
+| `2026-10-27-100000_ab_platform_helpers` | core | modify：schema `ab_platform` → `mp_platform`（`uuid_v7` 函数被 `ids-time-config.md` 引用）；`db/migrations` 不单独搬：`uuid_v7` 等已在 0000，触发器守卫随 0100 基线进 `ab_im`（ADR-0007） |
+| `2026-10-27-100001 … 100013_ab_im_*`、`2026-10-29-100014` | im | gate；`ab_im_rls` 与 `db/rls.sql` 的租户策略模板复用；测试链内删去 p2p 语句；`db/migrations/im` 不逐个搬，改为上游全链导出的 `0100_ab_im_baseline`，核心表不迁入 `ab_im`（ADR-0007） |
 
 P0 验证：`mp-migrate up --set core` 必须成功；`--set core,im` 追加跑 im 组也必须成功（保证 P7 可启用）。`crates/infra/migrations`（lock 哈希门禁 `migrations.lock.json`）目录不动、crate 名改为 `mp-migrations`（与 `ops/cicd-and-migrations.md` §1 布局一致），`tools/ab-migrate` 搬为 `tools/mp-migrate`，`up` 子命令加 `--set core|im` 参数。
 

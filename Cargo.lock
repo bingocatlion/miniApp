@@ -4186,6 +4186,7 @@ dependencies = [
  "meilisearch-sdk",
  "moka",
  "mp-im-protocol",
+ "mp-migrations",
  "opentelemetry",
  "opentelemetry-http",
  "opentelemetry-otlp",

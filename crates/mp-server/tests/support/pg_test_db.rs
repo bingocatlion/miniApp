@@ -97,21 +97,34 @@ fn with_database(url: &str, db: &str) -> String {
     out
 }
 
-/// Ordered list of `up.sql` files under the backend migrations directory.
+/// Ordered list of `up.sql` files: the core group `migrations/`, then (feature `im`) the im group `migrations-im/`
+/// (f2 task 2.6, backend-copy-plan.md §5).
 fn migration_files() -> Vec<PathBuf> {
     // AB_TEST_MIGRATIONS_DIR (optional): an alternative migrations directory, used to record RED evidence of
     // schema contract tests against a subset of the migrations without touching the shared tree.
-    let dir = std::env::var_os("AB_TEST_MIGRATIONS_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations"));
-    let mut dirs: Vec<PathBuf> = std::fs::read_dir(&dir)
-        .expect("read migrations dir")
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.join("up.sql").is_file())
-        .collect();
-    dirs.sort();
-    dirs.into_iter().map(|d| d.join("up.sql")).collect()
+    let roots: Vec<PathBuf> = match std::env::var_os("AB_TEST_MIGRATIONS_DIR") {
+        Some(dir) => vec![PathBuf::from(dir)],
+        None => {
+            let base = Path::new(env!("CARGO_MANIFEST_DIR"));
+            let mut roots = vec![base.join("migrations")];
+            if cfg!(feature = "im") {
+                roots.push(base.join("migrations-im"));
+            }
+            roots
+        }
+    };
+    let mut files = Vec::new();
+    for dir in roots {
+        let mut dirs: Vec<PathBuf> = std::fs::read_dir(&dir)
+            .expect("read migrations dir")
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.join("up.sql").is_file())
+            .collect();
+        dirs.sort();
+        files.extend(dirs.into_iter().map(|d| d.join("up.sql")));
+    }
+    files
 }
 
 /// Replace the database name of a URL (exposed for harness contract tests).
