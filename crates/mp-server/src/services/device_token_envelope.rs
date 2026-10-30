@@ -140,7 +140,7 @@ impl VaultDeviceTokenEnvelopeKeyProvider {
         let token = env::var("DEVICE_TOKEN_VAULT_TOKEN").ok()?;
         let mount = env::var("DEVICE_TOKEN_VAULT_MOUNT").unwrap_or_else(|_| "secret".into());
         let path = env::var("DEVICE_TOKEN_VAULT_PATH")
-            .unwrap_or_else(|_| "uakweb/device-token-envelope".into());
+            .unwrap_or_else(|_| "mp/device-token-envelope".into());
         let provider = Self::new(
             &addr,
             &mount,
@@ -961,7 +961,7 @@ mod tests {
         let provider = VaultDeviceTokenEnvelopeKeyProvider::new(
             &format!("http://{address}"),
             "secret",
-            "uakweb/device-token-envelope",
+            "mp/device-token-envelope",
             "vault-test",
             None,
         )
@@ -982,7 +982,7 @@ mod tests {
         let provider = VaultDeviceTokenEnvelopeKeyProvider::new(
             "https://vault.example",
             "secret",
-            "uakweb/device-token-envelope",
+            "mp/device-token-envelope",
             "vault-test",
             None,
         )
@@ -1037,7 +1037,7 @@ mod tests {
         let provider = VaultDeviceTokenEnvelopeKeyProvider::new(
             &format!("http://{address}"),
             "secret",
-            "uakweb/device-token-envelope",
+            "mp/device-token-envelope",
             "vault-test",
             None,
         )
@@ -1095,7 +1095,7 @@ mod tests {
         let provider = VaultDeviceTokenEnvelopeKeyProvider::new(
             &format!("http://{address}"),
             "secret",
-            "uakweb/device-token-envelope",
+            "mp/device-token-envelope",
             "vault-test",
             None,
         )
@@ -1142,7 +1142,7 @@ mod tests {
         let provider = VaultDeviceTokenEnvelopeKeyProvider::new(
             &format!("http://{address}"),
             "secret",
-            "uakweb/device-token-envelope",
+            "mp/device-token-envelope",
             "vault-test",
             None,
         )
@@ -1204,7 +1204,7 @@ mod tests {
         let provider = VaultDeviceTokenEnvelopeKeyProvider::new(
             &format!("http://{address}"),
             "secret",
-            "uakweb/device-token-envelope",
+            "mp/device-token-envelope",
             "vault-test",
             None,
         )
@@ -1278,7 +1278,7 @@ mod tests {
         let provider = VaultDeviceTokenEnvelopeKeyProvider::new(
             &format!("http://{address}"),
             "secret",
-            "uakweb/device-token-envelope",
+            "mp/device-token-envelope",
             "vault-test",
             Some("tenant-a".to_string()),
         )
@@ -1350,7 +1350,7 @@ mod tests {
         let provider = VaultDeviceTokenEnvelopeKeyProvider::new(
             &format!("http://{address}"),
             "secret",
-            "uakweb/device-token-envelope",
+            "mp/device-token-envelope",
             "vault-test",
             None,
         )
@@ -1368,7 +1368,7 @@ mod tests {
         let rotated_provider = VaultDeviceTokenEnvelopeKeyProvider::new(
             &format!("http://{address}"),
             "secret",
-            "uakweb/device-token-envelope",
+            "mp/device-token-envelope",
             "vault-test",
             None,
         )
@@ -1390,7 +1390,7 @@ mod tests {
         let restarted_provider = VaultDeviceTokenEnvelopeKeyProvider::new(
             &format!("http://{address}"),
             "secret",
-            "uakweb/device-token-envelope",
+            "mp/device-token-envelope",
             "vault-test",
             None,
         )

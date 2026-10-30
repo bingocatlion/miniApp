@@ -1,4 +1,4 @@
-//! Ported from the UakWeb PostgreSQL contract test (migration S2, decision Q7-A): same assertions against a
+//! Ported from the upstream PostgreSQL contract test (migration S2, decision Q7-A): same assertions against a
 //! throwaway, fully migrated PostgreSQL database; metric labels use the PostgreSQL backend label.
 #![cfg(feature = "diesel-backend")]
 

@@ -3,19 +3,19 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-PROJECT_NAME="${PROJECT_NAME:-uakweb-p2p-mailbox-postgres}"
+PROJECT_NAME="${PROJECT_NAME:-mp-p2p-mailbox-postgres}"
 POSTGRES_IMAGE="${POSTGRES_IMAGE:-postgres:16-alpine}"
 RUST_IMAGE="${RUST_IMAGE:-}"
 TEST_CONTAINER="${PROJECT_NAME}-rust-test"
 POSTGRES_CONTAINER="${PROJECT_NAME}-db"
 NETWORK_NAME="${PROJECT_NAME}-net"
 CARGO_HOME_HOST="${CARGO_HOME_HOST:-${HOME}/.cargo}"
-CARGO_TARGET_DIR_CONTAINER="${CARGO_TARGET_DIR_CONTAINER:-/tmp/uakweb-p2p-mailbox-postgres-target}"
+CARGO_TARGET_DIR_CONTAINER="${CARGO_TARGET_DIR_CONTAINER:-/tmp/mp-p2p-mailbox-postgres-target}"
 CARGO_NET_OFFLINE="${CARGO_NET_OFFLINE:-false}"
 TEST_FEATURES="${TEST_FEATURES:-diesel-backend}"
-POSTGRES_USER="${POSTGRES_USER:-uakweb}"
-POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-uakweb123}"
-POSTGRES_DB="${POSTGRES_DB:-uakweb}"
+POSTGRES_USER="${POSTGRES_USER:-mp}"
+POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-mp123}"
+POSTGRES_DB="${POSTGRES_DB:-mp}"
 
 if ! docker version >/dev/null 2>&1; then
   echo "Docker daemon is not available. Start Docker Desktop or the Docker daemon, then re-run:" >&2
@@ -24,8 +24,8 @@ if ! docker version >/dev/null 2>&1; then
 fi
 
 if [[ -z "${RUST_IMAGE}" ]]; then
-  if docker image inspect uakweb-ffmpeg-libvpx-builder:bookworm >/dev/null 2>&1; then
-    RUST_IMAGE="uakweb-ffmpeg-libvpx-builder:bookworm"
+  if docker image inspect mp-ffmpeg-libvpx-builder:bookworm >/dev/null 2>&1; then
+    RUST_IMAGE="mp-ffmpeg-libvpx-builder:bookworm"
   else
     RUST_IMAGE="rust:1.88-bookworm"
   fi

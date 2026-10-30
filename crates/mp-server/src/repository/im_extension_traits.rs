@@ -1,4 +1,4 @@
-//! Repository ports for the Agent Base IM extensions of the UakWeb tables (S4-C06/C07/C09/C14, P2-IM).
+//! Repository ports for the mp-platform IM extensions of the upstream tables (S4-C06/C07/C09/C14, P2-IM).
 //!
 //! * [`ContactRequestRepository`]: contact request flow on `ab_im.user_contacts` (state/source/revision, D10).
 //! * [`GroupMembershipRepository`]: member interval history (`group_member_period`), member revision and the
@@ -20,7 +20,7 @@ use super::error::RepositoryError;
 pub enum ContactState {
     /// Requested by the owner, waiting for the contact's answer.
     Requested,
-    /// Accepted (UakWeb importContacts rows are accepted).
+    /// Accepted (upstream importContacts rows are accepted).
     Accepted,
     /// Declined by the contact.
     Declined,

@@ -1,4 +1,4 @@
-//! Ported from the UakWeb PostgreSQL contract test (migration S2, decision Q7-A): same assertions and the same
+//! Ported from the upstream PostgreSQL contract test (migration S2, decision Q7-A): same assertions and the same
 //! setup SQL, run against a throwaway, fully migrated PostgreSQL database (tests/support/pg_test_db.rs) with
 //! foreign-key enforcement relaxed exactly like PostgreSQL's default `foreign_keys = OFF`.
 #![cfg(feature = "diesel-backend")]

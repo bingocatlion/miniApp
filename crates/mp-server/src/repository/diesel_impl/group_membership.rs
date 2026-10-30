@@ -142,7 +142,7 @@ pub(crate) fn cutover_if_over_capacity_in_tx(
     app_id: i64,
     chat_id: i64,
 ) -> Result<Option<GroupCutover>, RepositoryError> {
-    // Chat ids are global (bigserial); UakWeb rows may carry the column-default app on the chat and the
+    // Chat ids are global (bigserial); upstream rows may carry the column-default app on the chat and the
     // configured default app on participants, so capacity is counted by chat id.
     let (max, migrated): (i32, Option<i64>) = chats::table
         .filter(chats::id.eq(chat_id))
@@ -259,7 +259,7 @@ pub(crate) fn cutover_in_tx(
             .execute(conn)?;
         member_joined_in_tx(conn, app_id, GroupPeer::Channel(channel_id), *user_id)?;
     }
-    // The last message id of the chat route is the chat pts at the cut (UakWeb chat message ids follow chat pts).
+    // The last message id of the chat route is the chat pts at the cut (upstream chat message ids follow chat pts).
     let cut_message_id = pts;
     diesel::update(chats::table.filter(chats::id.eq(chat_id)))
         .set((

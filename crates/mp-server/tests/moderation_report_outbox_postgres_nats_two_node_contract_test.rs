@@ -95,9 +95,9 @@ fn nats_updates_manager() -> Arc<UpdatesManager> {
 #[ignore = "requires PostgreSQL and NATS JetStream; run moderation-report-outbox-postgres-nats-docker-test.sh"]
 async fn postgres_outbox_retries_through_real_nats_and_is_consumed_by_node_two() {
     let endpoint =
-        env::var("UAKWEB_TEST_NATS_URL").unwrap_or_else(|_| "nats://127.0.0.1:4222".to_owned());
+        env::var("MP_TEST_NATS_URL").unwrap_or_else(|_| "nats://127.0.0.1:4222".to_owned());
     let run_id = Uuid::new_v4().simple().to_string();
-    let subject_prefix = format!("uakweb.moderation-outbox.postgres.{run_id}");
+    let subject_prefix = format!("mp.moderation-outbox.postgres.{run_id}");
     let tenant_id = Uuid::new_v4();
     let app_id = 975_000_000 + (Utc::now().timestamp_millis() % 10_000_000);
     let pool = postgres_pool();
@@ -150,9 +150,7 @@ async fn postgres_outbox_retries_through_real_nats_and_is_consumed_by_node_two()
     let config = MqConfig::builder()
         .backend(MqBackend::Nats)
         .endpoint(endpoint.clone())
-        .client_id(format!(
-            "uakweb-moderation-outbox-postgres-node-two-{run_id}"
-        ))
+        .client_id(format!("mp-moderation-outbox-postgres-node-two-{run_id}"))
         .nats(NatsConfig {
             subject_prefix: Some(subject_prefix),
             use_jetstream: true,

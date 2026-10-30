@@ -5,6 +5,8 @@
 pub mod production;
 
 use serde::Deserialize;
+use std::collections::HashMap;
+use std::path::Path;
 use std::sync::OnceLock;
 
 /// 全局配置实例
@@ -18,6 +20,11 @@ pub fn get_config() -> &'static AppConfig {
             AppConfig::default()
         })
     })
+}
+
+/// 用启动时已加载的配置初始化全局实例（main.rs 第一步之后调用；已初始化则返回 false）
+pub fn init_config(config: AppConfig) -> bool {
+    CONFIG.set(config).is_ok()
 }
 
 /// 应用配置
@@ -44,6 +51,16 @@ pub struct AppConfig {
     pub websocket: WebSocketConfig,
     /// 文件系统配置
     pub filesystem: FileSystemConfig,
+    /// 进程角色与实例数（`MP_ROLE`、`MP_INSTANCE_COUNT`，services/mp-server.md §4）
+    pub runtime: RuntimeConfig,
+    /// 搜索引擎选择（`SEARCH_ENGINE`，ids-time-config.md §3）
+    pub search: SearchSelectConfig,
+    /// 分发面（`HOST_SIGN_WINDOW_SECS`）
+    pub dist: DistConfig,
+    /// 后台 worker 框架（`WORKER_*`，services/mp-server.md §8 / §11）
+    pub worker: WorkerConfig,
+    /// 优雅关停（`SHUTDOWN_*`，services/mp-server.md §10）
+    pub shutdown: ShutdownConfig,
 }
 
 impl Default for AppConfig {
@@ -59,27 +76,174 @@ impl Default for AppConfig {
             i18n: I18nConfig::default(),
             websocket: WebSocketConfig::default(),
             filesystem: FileSystemConfig::default(),
+            runtime: RuntimeConfig::default(),
+            search: SearchSelectConfig::default(),
+            dist: DistConfig::default(),
+            worker: WorkerConfig::default(),
+            shutdown: ShutdownConfig::default(),
         }
     }
 }
 
+/// Flat environment names of ids-time-config.md §3 / services/mp-server.md §11 and the config key each one sets.
+/// They form a layer between `config/local.toml` and `APP__*`, so `APP__RUNTIME__ROLE` still wins over `MP_ROLE`.
+pub const ENV_ALIASES: &[(&str, &str)] = &[
+    ("MP_ROLE", "runtime.role"),
+    ("MP_INSTANCE_COUNT", "runtime.instance_count"),
+    ("SEARCH_ENGINE", "search.engine"),
+    ("ANALYTICS_BACKEND", "analytics.backend"),
+    ("HOST_SIGN_WINDOW_SECS", "dist.host_sign_window_secs"),
+    ("WORKER_LEASE_TTL_SECS", "worker.lease_ttl_secs"),
+    ("WORKER_BATCH_LIMIT", "worker.batch_limit"),
+    ("SHUTDOWN_DRAIN_SECS", "shutdown.drain_secs"),
+    ("SHUTDOWN_TIMEOUT_SECS", "shutdown.timeout_secs"),
+];
+
 impl AppConfig {
-    /// 从配置文件和环境变量加载配置
+    /// 从配置文件和环境变量加载配置（进程环境，`config/` 相对当前目录）
     pub fn load() -> Result<Self, config::ConfigError> {
-        let run_mode = std::env::var("RUN_MODE").unwrap_or_else(|_| "development".into());
+        let env: HashMap<String, String> = std::env::vars().collect();
+        Self::load_from(Path::new("config"), &env)
+    }
+
+    /// Layered load, later layers win (ids-time-config.md §3):
+    /// `{dir}/default.toml` → `{dir}/{RUN_MODE}.toml` (default `development`) → `{dir}/local.toml` →
+    /// flat aliases ([`ENV_ALIASES`]) → `APP__*` (separator `__`). Missing files are skipped.
+    pub fn load_from(
+        dir: &Path,
+        env: &HashMap<String, String>,
+    ) -> Result<Self, config::ConfigError> {
+        let run_mode = env
+            .get("RUN_MODE")
+            .cloned()
+            .unwrap_or_else(|| "development".into());
+        let file = |name: &str| {
+            config::File::from(dir.join(name))
+                .format(config::FileFormat::Toml)
+                .required(false)
+        };
+
+        let aliases: config::Map<String, String> = ENV_ALIASES
+            .iter()
+            .filter_map(|(var, key)| env.get(*var).map(|v| (key.replace('.', "__"), v.clone())))
+            .collect();
+        let app_env: config::Map<String, String> = env
+            .iter()
+            .filter(|(k, _)| k.starts_with("APP__"))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
 
         let config = config::Config::builder()
             // 默认配置
-            .add_source(config::File::with_name("config/default").required(false))
+            .add_source(file("default.toml"))
             // 环境特定配置
-            .add_source(config::File::with_name(&format!("config/{}", run_mode)).required(false))
+            .add_source(file(&format!("{run_mode}.toml")))
             // 本地覆盖（不提交到 git）
-            .add_source(config::File::with_name("config/local").required(false))
-            // 环境变量覆盖（前缀 APP_）
-            .add_source(config::Environment::with_prefix("APP").separator("__"))
+            .add_source(file("local.toml"))
+            // 扁平环境变量别名（MP_ROLE 等）
+            .add_source(
+                config::Environment::default()
+                    .separator("__")
+                    .source(Some(aliases)),
+            )
+            // 环境变量覆盖（前缀 APP__）
+            .add_source(
+                config::Environment::with_prefix("APP")
+                    .separator("__")
+                    .source(Some(app_env)),
+            )
             .build()?;
 
         config.try_deserialize()
+    }
+}
+
+/// 进程角色配置
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct RuntimeConfig {
+    /// `MP_ROLE`：`all | api | worker | im | auth`，逗号多值（解析见 `crate::roles`）
+    pub role: String,
+    /// `MP_INSTANCE_COUNT`：同角色实例数；Redis 不可用时内存限流阈值 = 全局 / 本值（f2 design.md 决策 10）
+    pub instance_count: u32,
+}
+
+impl Default for RuntimeConfig {
+    fn default() -> Self {
+        Self {
+            role: "all".into(),
+            instance_count: 1,
+        }
+    }
+}
+
+/// 搜索引擎选择（具体引擎参数仍由 `search::SearchConfig` 读取）
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct SearchSelectConfig {
+    /// `SEARCH_ENGINE`：`none | typesense | meilisearch`
+    pub engine: String,
+}
+
+impl Default for SearchSelectConfig {
+    fn default() -> Self {
+        Self {
+            engine: "none".into(),
+        }
+    }
+}
+
+/// 分发面配置
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct DistConfig {
+    /// `HOST_SIGN_WINDOW_SECS`：宿主签名时间窗（秒）
+    pub host_sign_window_secs: u64,
+}
+
+impl Default for DistConfig {
+    fn default() -> Self {
+        Self {
+            host_sign_window_secs: 300,
+        }
+    }
+}
+
+/// 后台 worker 框架配置
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct WorkerConfig {
+    /// `WORKER_LEASE_TTL_SECS`：租约 TTL（秒），每 TTL/3 续约
+    pub lease_ttl_secs: u64,
+    /// `WORKER_BATCH_LIMIT`：单轮有界批上限
+    pub batch_limit: u32,
+}
+
+impl Default for WorkerConfig {
+    fn default() -> Self {
+        Self {
+            lease_ttl_secs: 30,
+            batch_limit: 1000,
+        }
+    }
+}
+
+/// 优雅关停配置
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct ShutdownConfig {
+    /// `SHUTDOWN_DRAIN_SECS`：`ready=false` 后等待 LB 摘流的秒数
+    pub drain_secs: u64,
+    /// `SHUTDOWN_TIMEOUT_SECS`：HTTP 在途请求等待上限（秒）
+    pub timeout_secs: u64,
+}
+
+impl Default for ShutdownConfig {
+    fn default() -> Self {
+        Self {
+            drain_secs: 5,
+            timeout_secs: 15,
+        }
     }
 }
 
@@ -137,8 +301,7 @@ pub struct DatabaseConfig {
 impl Default for DatabaseConfig {
     fn default() -> Self {
         Self {
-            url: std::env::var("DATABASE_URL")
-                .unwrap_or_else(|_| "postgres://localhost/uakweb".into()),
+            url: std::env::var("DATABASE_URL").unwrap_or_else(|_| "postgres://localhost/mp".into()),
             backend: std::env::var("DATABASE_BACKEND").unwrap_or_else(|_| "diesel".into()),
             max_connections: 10,
         }
@@ -677,6 +840,126 @@ mod tests {
         assert_eq!(config.server.port, 8080);
         assert!(!config.audit.is_enabled());
         assert!(!config.analytics.is_enabled());
+    }
+
+    fn write(dir: &Path, name: &str, body: &str) {
+        std::fs::write(dir.join(name), body).expect("write config file");
+    }
+
+    fn env(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn should_load_layers_in_order_when_env_overrides() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        // Each layer sets the keys of all later layers plus one key only it sets, so every
+        // assertion below shows which layer won.
+        write(
+            dir.path(),
+            "default.toml",
+            "[server]\nport = 1001\n[worker]\nlease_ttl_secs = 11\nbatch_limit = 101\n\
+             [shutdown]\ndrain_secs = 1\ntimeout_secs = 21\n[runtime]\nrole = \"all\"\n",
+        );
+        write(
+            dir.path(),
+            "staging.toml",
+            "[worker]\nlease_ttl_secs = 12\nbatch_limit = 102\n[shutdown]\ndrain_secs = 2\n\
+             [runtime]\nrole = \"api\"\n",
+        );
+        write(
+            dir.path(),
+            "development.toml",
+            "[worker]\nlease_ttl_secs = 99\n",
+        );
+        write(
+            dir.path(),
+            "local.toml",
+            "[worker]\nbatch_limit = 103\n[shutdown]\ndrain_secs = 3\n[runtime]\nrole = \"worker\"\n",
+        );
+
+        // Files only: default → RUN_MODE → local.
+        let files_only =
+            AppConfig::load_from(dir.path(), &env(&[("RUN_MODE", "staging")])).expect("load files");
+        assert_eq!(files_only.server.port, 1001, "default.toml");
+        assert_eq!(files_only.shutdown.timeout_secs, 21, "default.toml");
+        assert_eq!(
+            files_only.worker.lease_ttl_secs, 12,
+            "RUN_MODE file over default"
+        );
+        assert_eq!(
+            files_only.worker.batch_limit, 103,
+            "local.toml over RUN_MODE file"
+        );
+        assert_eq!(
+            files_only.shutdown.drain_secs, 3,
+            "local.toml over RUN_MODE file"
+        );
+        assert_eq!(
+            files_only.runtime.role, "worker",
+            "local.toml over RUN_MODE file"
+        );
+        assert_eq!(files_only.dist.host_sign_window_secs, 300, "struct default");
+
+        // Env on top: flat alias over local.toml, APP__ over the flat alias.
+        let layered = AppConfig::load_from(
+            dir.path(),
+            &env(&[
+                ("RUN_MODE", "staging"),
+                ("MP_ROLE", "api,auth"),
+                ("SHUTDOWN_DRAIN_SECS", "4"),
+                ("APP__SHUTDOWN__DRAIN_SECS", "5"),
+                ("APP__WORKER__BATCH_LIMIT", "104"),
+                ("HOST_SIGN_WINDOW_SECS", "120"),
+            ]),
+        )
+        .expect("load layered");
+        assert_eq!(
+            layered.worker.lease_ttl_secs, 12,
+            "RUN_MODE file still visible"
+        );
+        assert_eq!(layered.worker.batch_limit, 104, "APP__ over local.toml");
+        assert_eq!(layered.shutdown.drain_secs, 5, "APP__ over flat alias");
+        assert_eq!(layered.runtime.role, "api,auth", "MP_ROLE over local.toml");
+        assert_eq!(
+            layered.dist.host_sign_window_secs, 120,
+            "flat alias over default"
+        );
+
+        // RUN_MODE defaults to development.
+        let dev = AppConfig::load_from(dir.path(), &env(&[])).expect("load development");
+        assert_eq!(
+            dev.worker.lease_ttl_secs, 99,
+            "development.toml when RUN_MODE unset"
+        );
+    }
+
+    #[test]
+    fn should_use_documented_defaults_when_no_layer_sets_new_keys() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let cfg = AppConfig::load_from(dir.path(), &env(&[])).expect("load empty");
+        assert_eq!(cfg.runtime.role, "all");
+        assert_eq!(cfg.runtime.instance_count, 1);
+        assert_eq!(cfg.search.engine, "none");
+        assert_eq!(cfg.dist.host_sign_window_secs, 300);
+        assert_eq!(cfg.worker.lease_ttl_secs, 30);
+        assert_eq!(cfg.worker.batch_limit, 1000);
+        assert_eq!(cfg.shutdown.drain_secs, 5);
+        assert_eq!(cfg.shutdown.timeout_secs, 15);
+    }
+
+    #[test]
+    fn should_parse_repo_config_files_when_loading_crate_config_dir() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("config");
+        for mode in ["development", "production"] {
+            let cfg = AppConfig::load_from(&dir, &env(&[("RUN_MODE", mode)]))
+                .unwrap_or_else(|e| panic!("config/{mode}.toml: {e}"));
+            assert_eq!(cfg.runtime.role, "all", "{mode}");
+            assert!(crate::roles::RoleSet::parse(&cfg.runtime.role).is_ok());
+        }
     }
 
     #[test]

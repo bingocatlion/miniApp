@@ -6,7 +6,7 @@
 //! * PostgreSQL: always compiled (default `diesel-backend`); needs TEST_DATABASE_URL/DATABASE_URL (a throwaway
 //!   server from `scripts/migrate/test-env.sh`; each test gets a fresh migrated database).
 //! * ScyllaDB: compiled with `--features scylla-backend`; needs SCYLLA_CONTACT_POINTS (test-env.sh with
-//!   AB_TEST_ENV_SCYLLA=1). Each test uses its own fresh keyspace (the global due/expiry queues of the outbox
+//!   MP_TEST_ENV_SCYLLA=1). Each test uses its own fresh keyspace (the global due/expiry queues of the outbox
 //!   contracts therefore only hold that test's rows). Without contact points the Scylla tests skip, unless
 //!   STORAGE_PARITY_SCYLLA_REQUIRED=1 (set by scripts/migrate/run-scylla-tests.sh), which fails them.
 //! The dialog contract (tests/common/dialog_repository_contract.rs) is shared by the two dialog suites.

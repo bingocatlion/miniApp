@@ -10,7 +10,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEPLOY_SCRIPT="$SCRIPT_DIR/deploy.sh"
 
 echo "=========================================="
-echo "  UakWeb Backend - 开发环境快速启动"
+echo "  Owl Server - 开发环境快速启动"
 echo "=========================================="
 echo ""
 

@@ -3,19 +3,19 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-PROJECT_NAME="${PROJECT_NAME:-uakweb-authorization-policy-expiry-postgres-two-node}"
+PROJECT_NAME="${PROJECT_NAME:-mp-authorization-policy-expiry-postgres-two-node}"
 POSTGRES_CONTAINER="${PROJECT_NAME}-db"
 POSTGRES_PORT="${POSTGRES_PORT:-15498}"
 TASK_TMP_DIR="${TASK_TMP_DIR:-/Volumes/CodeMain/tmp}"
 PROTOC_BIN="${PROTOC:-$(command -v protoc 2>/dev/null || true)}"
 RUN_ID="$(uuidgen | tr '[:upper:]' '[:lower:]')"
-TARGET_DIR="${CARGO_TARGET_DIR:-$(mktemp -d /private/tmp/uakweb-authorization-policy-expiry-postgres-two-node-target.XXXXXX)}"
+TARGET_DIR="${CARGO_TARGET_DIR:-$(mktemp -d /private/tmp/mp-authorization-policy-expiry-postgres-two-node-target.XXXXXX)}"
 OWNS_TARGET_DIR=false
 [[ -n "${CARGO_TARGET_DIR:-}" ]] || OWNS_TARGET_DIR=true
 TMP_ROOT=""
 
 [[ "${TASK_TMP_DIR}" == /Volumes/CodeMain/tmp || "${TASK_TMP_DIR}" == /Volumes/CodeMain/tmp/* ]] || { echo "TASK_TMP_DIR must be within /Volumes/CodeMain/tmp" >&2; exit 1; }
-case "${TARGET_DIR}" in /private/tmp/uakweb-authorization-policy-expiry-postgres-two-node-target.*) ;; *) echo "CARGO_TARGET_DIR must be a task-scoped /private/tmp/uakweb-authorization-policy-expiry-postgres-two-node-target directory" >&2; exit 1;; esac
+case "${TARGET_DIR}" in /private/tmp/mp-authorization-policy-expiry-postgres-two-node-target.*) ;; *) echo "CARGO_TARGET_DIR must be a task-scoped /private/tmp/mp-authorization-policy-expiry-postgres-two-node-target directory" >&2; exit 1;; esac
 for candidate in "${PROTOC_BIN}" /usr/local/bin/protoc /opt/homebrew/bin/protoc /opt/homebrew/opt/protobuf/bin/protoc; do [[ -x "${candidate}" ]] && { PROTOC_BIN="${candidate}"; break; }; done
 
 cleanup() {
@@ -34,13 +34,13 @@ PROTOC="${PROTOC_BIN}" CARGO_TARGET_DIR="${TARGET_DIR}" cargo build --quiet --ma
 BINARY_PATH="${TARGET_DIR}/debug/authorization_policy_expiry_postgres_two_node_contract"
 [[ -x "${BINARY_PATH}" ]] || { echo "Missing PostgreSQL expiry two-node contract binary" >&2; exit 1; }
 
-TMP_ROOT="$(mktemp -d "${TASK_TMP_DIR}/uakweb-authorization-policy-expiry-postgres-two-node.XXXXXX")"
-docker run -d --name "${POSTGRES_CONTAINER}" -p "127.0.0.1:${POSTGRES_PORT}:5432" -e POSTGRES_USER=uakweb -e POSTGRES_PASSWORD=uakweb123 -e POSTGRES_DB=uakweb postgres:16-alpine >/dev/null
-for _ in $(seq 1 60); do docker exec "${POSTGRES_CONTAINER}" pg_isready -U uakweb -d uakweb >/dev/null 2>&1 && break; sleep 1; done
-docker exec "${POSTGRES_CONTAINER}" pg_isready -U uakweb -d uakweb >/dev/null
+TMP_ROOT="$(mktemp -d "${TASK_TMP_DIR}/mp-authorization-policy-expiry-postgres-two-node.XXXXXX")"
+docker run -d --name "${POSTGRES_CONTAINER}" -p "127.0.0.1:${POSTGRES_PORT}:5432" -e POSTGRES_USER=mp -e POSTGRES_PASSWORD=mp123 -e POSTGRES_DB=mp postgres:16-alpine >/dev/null
+for _ in $(seq 1 60); do docker exec "${POSTGRES_CONTAINER}" pg_isready -U mp -d mp >/dev/null 2>&1 && break; sleep 1; done
+docker exec "${POSTGRES_CONTAINER}" pg_isready -U mp -d mp >/dev/null
 
 common_env=(
-  "DATABASE_URL=postgres://uakweb:uakweb123@127.0.0.1:${POSTGRES_PORT}/uakweb"
+  "DATABASE_URL=postgres://mp:mp123@127.0.0.1:${POSTGRES_PORT}/mp"
   "PROTOCOL_STORAGE_BACKEND=memory" "UPDATES_STORAGE_BACKEND=memory"
   "AUTHORIZATION_POLICY_EXPIRY_POLL_INTERVAL_MS=10"
   "AUTHORIZATION_POLICY_EXPIRY_POSTGRES_TENANT_ID=${RUN_ID}"

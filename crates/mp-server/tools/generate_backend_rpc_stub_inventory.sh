@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CATALOG="${ROOT}/graphify-out/uakweb-codegraph/api-method-catalog.json"
+CATALOG="${ROOT}/graphify-out/mp-codegraph/api-method-catalog.json"
 BASELINE="${ROOT}/backend/config/rpc_stub_remediation_baseline.json"
 JSON_OUT="${ROOT}/backend/docs/Backend_RPC_Stub方法清单_2026-07-14.json"
 MD_OUT="${ROOT}/backend/docs/Backend_RPC_Stub方法Checklist明细_2026-07-14.md"
@@ -139,7 +139,7 @@ fi
   {
     schema_version: 1,
     audit_date: "2026-07-14",
-    source_catalog: "graphify-out/uakweb-codegraph/api-method-catalog.json",
+    source_catalog: "graphify-out/mp-codegraph/api-method-catalog.json",
     remediation_baseline: "backend/config/rpc_stub_remediation_baseline.json",
     scope: "Fixed historical RPC stub remediation scope with current CodeGraph implementation evidence",
     accounting: {

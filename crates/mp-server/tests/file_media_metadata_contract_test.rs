@@ -481,7 +481,7 @@ fn test_filesystem_config() -> FileSystemConfig {
     FileSystemConfig {
         storage_mode: StorageModeConfig::Local,
         local: LocalStorageConfig {
-            base_path: "/tmp/uakweb-file-media-contract".to_string(),
+            base_path: "/tmp/mp-file-media-contract".to_string(),
             buckets: vec![BucketConfig {
                 name: "videos".to_string(),
                 policy: BucketPolicy::Private,
@@ -495,7 +495,7 @@ fn direct_s3_test_filesystem_config() -> FileSystemConfig {
     FileSystemConfig {
         storage_mode: StorageModeConfig::DirectS3,
         local: LocalStorageConfig {
-            base_path: "/tmp/uakweb-file-media-contract-direct-s3".to_string(),
+            base_path: "/tmp/mp-file-media-contract-direct-s3".to_string(),
             buckets: vec![BucketConfig {
                 name: "videos".to_string(),
                 policy: BucketPolicy::Private,

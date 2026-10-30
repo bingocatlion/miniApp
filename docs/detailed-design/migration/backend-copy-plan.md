@@ -167,7 +167,7 @@ enable-casbin-tests = []
 | 636–668 | CORS env 读取、`*_data` clone | keep；删 `integrated_messaging_data` 无条件 clone |
 | 669–780 | `HttpServer::new` 闭包：CORS、`app_data`、`monitoring::configure_with_path`、中间件 | keep；`app_data(integrated_messaging)` 与 `cluster_runtime` gate im |
 | 781–783 | `.configure(api::configure)`、`.configure(configure_integrated_messaging)` | 后者 gate im |
-| 784–830 | TLS / 明文 bind | keep；按 `MP_ROLE` 决定是否 bind（`worker` 角色不监听） |
+| 784–830 | TLS / 明文 bind | keep；按 `MP_ROLE` 决定挂载哪些面（`services/mp-server.md` §4：`worker` / `im` 角色仍监听，只提供健康检查与 `/metrics`，关停时 `/health/ready` 返回 503） |
 | 831–884 | 信号与优雅关闭：`integrated_messaging.stop()`、`cluster_runtime.shutdown()` | gate im；HTTP 15s 超时 keep |
 
 目标：P0 结束时 `main.rs` 在 `--no-default-features --features diesel-backend` 下不含任何 messaging 符号；P1 把 §4 的 im 块移到 `crates/mp-im/src/bootstrap.rs`，`main.rs` 控制在 300 行内。

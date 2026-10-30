@@ -79,7 +79,7 @@ mod enabled {
             .backend(MqBackend::Nats)
             .endpoint(endpoint)
             .client_id(format!(
-                "uakweb-policy-postgres-process-contract-{}",
+                "mp-policy-postgres-process-contract-{}",
                 std::process::id()
             ))
             .nats(NatsConfig {

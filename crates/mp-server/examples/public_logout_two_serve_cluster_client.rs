@@ -50,22 +50,22 @@ async fn authenticated_socket(
     Ok((socket, session))
 }
 
-/// Handshake with the server key pinned from `AB_WIRE2_SERVER_PUBKEY` and the device Noise key from
-/// `AB_WIRE2_DEVICE_KEY` (the token's device id must be derived from it); returns the terminal SESSION state.
+/// Handshake with the server key pinned from `MP_WIRE2_SERVER_PUBKEY` and the device Noise key from
+/// `MP_WIRE2_DEVICE_KEY` (the token's device id must be derived from it); returns the terminal SESSION state.
 async fn wire2_handshake(
     socket: &mut Ws,
     url: &str,
     access_token: &str,
 ) -> Result<(SessionHandle, u8), Box<dyn std::error::Error>> {
-    let public: [u8; 32] = hex::decode(required("AB_WIRE2_SERVER_PUBKEY")?.trim())?
+    let public: [u8; 32] = hex::decode(required("MP_WIRE2_SERVER_PUBKEY")?.trim())?
         .try_into()
-        .map_err(|_| "AB_WIRE2_SERVER_PUBKEY must be 32 bytes")?;
-    let device_key: [u8; 32] = hex::decode(required("AB_WIRE2_DEVICE_KEY")?.trim())?
+        .map_err(|_| "MP_WIRE2_SERVER_PUBKEY must be 32 bytes")?;
+    let device_key: [u8; 32] = hex::decode(required("MP_WIRE2_DEVICE_KEY")?.trim())?
         .try_into()
-        .map_err(|_| "AB_WIRE2_DEVICE_KEY must be 32 bytes")?;
+        .map_err(|_| "MP_WIRE2_DEVICE_KEY must be 32 bytes")?;
     let config = im_protocol::wire2::ClientHandshakeConfig {
         server_key: im_protocol::wire2::PinnedServerKey::from_public(public),
-        app_ref: env::var("AB_WIRE2_APP_REF").unwrap_or_else(|_| "app_default".to_string()),
+        app_ref: env::var("MP_WIRE2_APP_REF").unwrap_or_else(|_| "app_default".to_string()),
         client_build: "public_logout_two_serve_cluster_client".to_string(),
         transport: im_protocol::wire2::TransportKind::Wss,
         client_static_private: device_key,

@@ -54,10 +54,9 @@ static NOT_SECRET_NAME: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock:
 /// `contracts/log-fields.json`, embedded at compile time.
 static TABLE: std::sync::LazyLock<std::collections::HashMap<String, LogClass>> =
     std::sync::LazyLock::new(|| {
-        let raw: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../docs/agent-base/contracts/log-fields.json"
-        ))
-        .unwrap_or_default();
+        let raw: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../docs/contracts/log-fields.json"))
+                .unwrap_or_default();
         raw["fields"]
             .as_object()
             .map(|m| {

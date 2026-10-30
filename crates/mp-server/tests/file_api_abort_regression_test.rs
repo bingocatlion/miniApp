@@ -738,7 +738,7 @@ async fn complete_single_upload_then_download_roundtrips_through_file_api() {
     )
     .await;
 
-    let boundary = "uakweb-complete-boundary";
+    let boundary = "mp-complete-boundary";
     let filename = "roundtrip.txt";
     let file_bytes = b"complete upload then download through file api".to_vec();
     let client_file_id = generate_file_id(
@@ -863,7 +863,7 @@ async fn http_upload_persists_v5_media_metadata_and_relation() {
         cover_params_json: None,
     };
     let body = complete_upload_body_with_fields(
-        "uakweb-media-boundary",
+        "mp-media-boundary",
         &client_file_id,
         "clip.mp4",
         FileContentType::Video,
@@ -884,7 +884,7 @@ async fn http_upload_persists_v5_media_metadata_and_relation() {
         .uri("/api/v1/files/upload")
         .insert_header((
             header::CONTENT_TYPE,
-            "multipart/form-data; boundary=uakweb-media-boundary",
+            "multipart/form-data; boundary=mp-media-boundary",
         ))
         .insert_header(("X-App-Id", APP_ID.to_string()))
         .set_payload(body)
@@ -977,7 +977,7 @@ async fn http_cover_then_video_upload_returns_relation_from_info_endpoint() {
         cover_params_json: Some(r#"{"quality":80,"time_ms":0}"#.to_string()),
     };
     let cover_body = complete_upload_body_with_fields(
-        "uakweb-cover-boundary",
+        "mp-cover-boundary",
         &cover_file_id,
         "cover.jpg",
         FileContentType::Image,
@@ -991,7 +991,7 @@ async fn http_cover_then_video_upload_returns_relation_from_info_endpoint() {
         .uri("/api/v1/files/upload")
         .insert_header((
             header::CONTENT_TYPE,
-            "multipart/form-data; boundary=uakweb-cover-boundary",
+            "multipart/form-data; boundary=mp-cover-boundary",
         ))
         .insert_header(("X-App-Id", APP_ID.to_string()))
         .set_payload(cover_body)
@@ -1040,7 +1040,7 @@ async fn http_cover_then_video_upload_returns_relation_from_info_endpoint() {
         cover_params_json: Some(r#"{"quality":80,"time_ms":0}"#.to_string()),
     };
     let video_body = complete_upload_body_with_fields(
-        "uakweb-video-boundary",
+        "mp-video-boundary",
         &video_file_id,
         "clip.mp4",
         FileContentType::Video,
@@ -1060,7 +1060,7 @@ async fn http_cover_then_video_upload_returns_relation_from_info_endpoint() {
         .uri("/api/v1/files/upload")
         .insert_header((
             header::CONTENT_TYPE,
-            "multipart/form-data; boundary=uakweb-video-boundary",
+            "multipart/form-data; boundary=mp-video-boundary",
         ))
         .insert_header(("X-App-Id", APP_ID.to_string()))
         .set_payload(video_body)
@@ -1158,7 +1158,7 @@ async fn http_video_upload_missing_cover_returns_400_without_storage_side_effect
         cover_params_json: None,
     };
     let body = complete_upload_body_with_fields(
-        "uakweb-missing-cover-boundary",
+        "mp-missing-cover-boundary",
         &client_file_id,
         "clip.mp4",
         FileContentType::Video,
@@ -1173,7 +1173,7 @@ async fn http_video_upload_missing_cover_returns_400_without_storage_side_effect
         .uri("/api/v1/files/upload")
         .insert_header((
             header::CONTENT_TYPE,
-            "multipart/form-data; boundary=uakweb-missing-cover-boundary",
+            "multipart/form-data; boundary=mp-missing-cover-boundary",
         ))
         .insert_header(("X-App-Id", APP_ID.to_string()))
         .set_payload(body)
@@ -1287,7 +1287,7 @@ async fn file_http_handlers_increment_runtime_metrics_for_upload_download_multip
         "public",
     );
     let upload_body = complete_upload_body(
-        "uakweb-runtime-upload-boundary",
+        "mp-runtime-upload-boundary",
         &single_file_id,
         "runtime.txt",
         &single_file_bytes,
@@ -1296,7 +1296,7 @@ async fn file_http_handlers_increment_runtime_metrics_for_upload_download_multip
         .uri("/api/v1/files/upload")
         .insert_header((
             header::CONTENT_TYPE,
-            "multipart/form-data; boundary=uakweb-runtime-upload-boundary",
+            "multipart/form-data; boundary=mp-runtime-upload-boundary",
         ))
         .insert_header(("X-App-Id", APP_ID.to_string()))
         .set_payload(upload_body)
@@ -1351,7 +1351,7 @@ async fn file_http_handlers_increment_runtime_metrics_for_upload_download_multip
 
     let part_bytes = b"part-payload".to_vec();
     let multipart_upload_body = multipart_part_body(
-        "uakweb-runtime-part-boundary",
+        "mp-runtime-part-boundary",
         &multipart_file_id,
         &multipart_upload_id,
         1,
@@ -1361,7 +1361,7 @@ async fn file_http_handlers_increment_runtime_metrics_for_upload_download_multip
         .uri("/api/v1/files/multipart/upload")
         .insert_header((
             header::CONTENT_TYPE,
-            "multipart/form-data; boundary=uakweb-runtime-part-boundary",
+            "multipart/form-data; boundary=mp-runtime-part-boundary",
         ))
         .set_payload(multipart_upload_body)
         .to_request();
@@ -1613,7 +1613,7 @@ async fn incomplete_single_upload_multipart_does_not_create_file_record_or_objec
     )
     .await;
 
-    let boundary = "uakweb-boundary";
+    let boundary = "mp-boundary";
     let client_file_id = generate_file_id(
         APP_ID,
         1001,
@@ -1678,7 +1678,7 @@ async fn socket_aborted_single_upload_does_not_create_file_record_or_object() {
             .configure(file::configure)
     });
 
-    let boundary = "uakweb-boundary";
+    let boundary = "mp-boundary";
     let client_file_id = generate_file_id(
         APP_ID,
         1001,
@@ -1792,7 +1792,7 @@ async fn socket_aborted_multipart_part_does_not_create_part_and_remains_abortabl
             .configure(file::configure)
     });
 
-    let boundary = "uakweb-part-boundary";
+    let boundary = "mp-part-boundary";
     let body = partial_part_upload_body(boundary, &init_response.file_id, &init_response.upload_id);
     let url = reqwest::Url::parse(&srv.url("/api/v1/files/multipart/upload")).expect("server url");
     let host = url.host_str().expect("server host").to_string();

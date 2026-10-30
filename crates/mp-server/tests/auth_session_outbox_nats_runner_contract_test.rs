@@ -15,7 +15,7 @@ fn nats_logout_outbox_runner_owns_and_cleans_its_default_temp_target() {
     for required in [
         "TARGET_DIR=\"${CARGO_TARGET_DIR:-}\"",
         // Migration S2: the SQLite runner was removed; the contract now binds the PostgreSQL+NATS runner.
-        "mktemp -d /tmp/uakweb-auth-session-outbox-postgres-nats-target.XXXXXX",
+        "mktemp -d /tmp/mp-auth-session-outbox-postgres-nats-target.XXXXXX",
         "OWN_TARGET_DIR=1",
         "if [[ \"${OWN_TARGET_DIR}\" == \"1\" ]]; then",
         "rm -rf -- \"${TARGET_DIR}\"",

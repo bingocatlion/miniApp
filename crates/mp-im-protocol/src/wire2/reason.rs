@@ -12,7 +12,7 @@ use std::fmt;
 pub enum WireReason {
     /// Outer magic is not 0xAB57.
     WireBadMagic,
-    /// Input starts with the retired UakWeb `MCAV` v1 header; never parsed further.
+    /// Input starts with the retired legacy `MCAV` v1 header; never parsed further.
     WireLegacyMcav,
     /// Frame header / prologue `wire_major` is not 2.
     WireVersionUnsupported,
@@ -480,10 +480,10 @@ mod tests {
             WireReason::WireLegacyMcav.catalog_code(),
             "WIRE_VERSION_UNSUPPORTED"
         );
-        let err = WireError::new(WireReason::WireLegacyMcav, "UakWeb MCAV v1 frame");
+        let err = WireError::new(WireReason::WireLegacyMcav, "legacy MCAV v1 frame");
         assert_eq!(
             err.to_string(),
-            "WIRE_LEGACY_MCAV (0x0102): UakWeb MCAV v1 frame"
+            "WIRE_LEGACY_MCAV (0x0102): legacy MCAV v1 frame"
         );
     }
 }

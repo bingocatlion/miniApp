@@ -26,9 +26,9 @@ use tokio::sync::Mutex as AsyncMutex;
 
 fn default_client_device_model() -> String {
     if cfg!(target_arch = "wasm32") {
-        "UakWeb Web SDK".to_string()
+        "Owl Web SDK".to_string()
     } else {
-        format!("UakWeb SDK {}", std::env::consts::ARCH)
+        format!("Owl SDK {}", std::env::consts::ARCH)
     }
 }
 
@@ -107,9 +107,9 @@ impl std::fmt::Debug for WireClientConfig {
 }
 
 /// Environment variable with the hex X25519 public key a development client pins.
-pub const SERVER_PUBKEY_ENV: &str = "AB_WIRE2_SERVER_PUBKEY";
+pub const SERVER_PUBKEY_ENV: &str = "MP_WIRE2_SERVER_PUBKEY";
 /// Environment variable with the app ref used in the prologue.
-pub const APP_REF_ENV: &str = "AB_WIRE2_APP_REF";
+pub const APP_REF_ENV: &str = "MP_WIRE2_APP_REF";
 
 impl WireClientConfig {
     /// Defaults for a pinned server key.

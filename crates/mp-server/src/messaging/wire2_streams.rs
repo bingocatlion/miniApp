@@ -10,7 +10,7 @@ use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::{RpcItemStream, RpcServer, StreamRpcHandler};
 use std::sync::Arc;
 
-/// `host.SubscribeInvocation` (methods.json, agentbase-native, `streaming: server-stream`).
+/// `host.SubscribeInvocation` (methods.json, platform-native, `streaming: server-stream`).
 pub const HOST_SUBSCRIBE_INVOCATION_METHOD_ID: i32 = 0x0040_0003;
 
 /// Placeholder for `host.SubscribeInvocation`: no connector invocations are routed to this edge yet.

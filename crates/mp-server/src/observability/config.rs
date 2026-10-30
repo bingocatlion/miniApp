@@ -16,12 +16,12 @@ pub struct ObservabilityConfig {
 impl Default for ObservabilityConfig {
     fn default() -> Self {
         let mut resource_attributes = BTreeMap::new();
-        resource_attributes.insert("service.namespace".to_string(), "uakweb".to_string());
+        resource_attributes.insert("service.namespace".to_string(), "mp-platform".to_string());
         resource_attributes.insert("deployment.environment".to_string(), "dev".to_string());
 
         Self {
             otel_enabled: false,
-            service_name: "uakweb-backend".to_string(),
+            service_name: "mp-server".to_string(),
             otlp_endpoint: "http://localhost:4317".to_string(),
             resource_attributes,
             slow_request_ms: 500,

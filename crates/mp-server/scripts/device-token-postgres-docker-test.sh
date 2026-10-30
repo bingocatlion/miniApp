@@ -4,15 +4,15 @@ set -euo pipefail
 # Run the native PostgreSQL token contract against an isolated disposable database.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-PROJECT_NAME="${PROJECT_NAME:-uakweb-device-token-postgres}"
+PROJECT_NAME="${PROJECT_NAME:-mp-device-token-postgres}"
 POSTGRES_IMAGE="${POSTGRES_IMAGE:-postgres:16-alpine}"
 POSTGRES_CONTAINER="${PROJECT_NAME}-db"
 NETWORK_NAME="${PROJECT_NAME}-net"
-POSTGRES_USER="${POSTGRES_USER:-uakweb}"
-POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-uakweb123}"
-POSTGRES_DB="${POSTGRES_DB:-uakweb}"
+POSTGRES_USER="${POSTGRES_USER:-mp}"
+POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-mp123}"
+POSTGRES_DB="${POSTGRES_DB:-mp}"
 POSTGRES_PORT="${POSTGRES_PORT:-15435}"
-TARGET_DIR="${CARGO_TARGET_DIR:-/tmp/uakweb-device-token-postgres-target}"
+TARGET_DIR="${CARGO_TARGET_DIR:-/tmp/mp-device-token-postgres-target}"
 PROTOC_BIN="${PROTOC:-}"
 if [[ -z "${PROTOC_BIN}" || ! -x "${PROTOC_BIN}" ]]; then
   for candidate in "$(command -v protoc 2>/dev/null || true)" /usr/local/bin/protoc /opt/homebrew/bin/protoc; do

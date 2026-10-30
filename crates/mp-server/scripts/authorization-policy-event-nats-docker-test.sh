@@ -4,7 +4,7 @@ set -euo pipefail
 # Runs the real two-node authorization-policy event fan-out contract.
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "${script_dir}/../.." && pwd)"
-project_name="${PROJECT_NAME:-uakweb-authorization-policy-event-nats}"
+project_name="${PROJECT_NAME:-mp-authorization-policy-event-nats}"
 nats_container="${project_name}-nats"
 nats_image="${NATS_IMAGE:-nats:2-alpine}"
 nats_port="${NATS_PORT:-4257}"
@@ -14,7 +14,7 @@ owns_target_dir=false
 if [[ -n "${CARGO_TARGET_DIR:-}" ]]; then
   target_dir="${CARGO_TARGET_DIR}"
 else
-  target_dir="$(mktemp -d /Volumes/CodeMain/tmp/uakweb-authorization-policy-event-nats.XXXXXX)"
+  target_dir="$(mktemp -d /Volumes/CodeMain/tmp/mp-authorization-policy-event-nats.XXXXXX)"
   owns_target_dir=true
 fi
 
@@ -62,7 +62,7 @@ for _ in $(seq 1 60); do
   if curl -fsS "http://127.0.0.1:${nats_monitor_port}/jsz" >/dev/null 2>&1 \
     && nc -z -w 1 127.0.0.1 "${nats_port}" >/dev/null 2>&1; then
     PROTOC="${protoc_bin}" \
-      UAKWEB_TEST_NATS_URL="nats://127.0.0.1:${nats_port}" \
+      MP_TEST_NATS_URL="nats://127.0.0.1:${nats_port}" \
       CARGO_TARGET_DIR="${target_dir}" \
       cargo test --manifest-path backend/Cargo.toml --no-default-features \
         --features mq-nats --test authorization_policy_event_nats_two_node_contract_test \

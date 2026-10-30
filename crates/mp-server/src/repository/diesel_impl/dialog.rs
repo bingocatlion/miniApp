@@ -17,8 +17,8 @@ use im_protocol::{ProtocolError, ProtocolResult};
 
 // ─── Row 定义 ──────────────────────────────────────────────────────────────
 
-/// Stored owner of a conversation-wide (shared chat/channel) dialog: UakWeb wrote NULL, ab_im.dialogs.owner_user_id
-/// is NOT NULL (S4-C10) and stores 0, the value UakWeb's unique identity index already folded NULL to.
+/// Stored owner of a conversation-wide (shared chat/channel) dialog: upstream wrote NULL, ab_im.dialogs.owner_user_id
+/// is NOT NULL (S4-C10) and stores 0, the value upstream's unique identity index already folded NULL to.
 const SHARED_DIALOG_OWNER: i64 = 0;
 
 /// Domain owner (`None` = shared dialog) -> stored owner column value.
@@ -51,7 +51,7 @@ struct DialogRow {
 }
 
 /// Columns of [`DialogRow`]: explicit so reads ignore the ab_im tenant_id column (S4-C02, derived by
-/// ab_im.derive_tenant_id()) and keep working on the UakWeb shape.
+/// ab_im.derive_tenant_id()) and keep working on the upstream shape.
 type DialogColumns = (
     dialogs::app_id,
     dialogs::owner_user_id,

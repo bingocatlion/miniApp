@@ -4,15 +4,15 @@ set -euo pipefail
 # Runs create/fail-publish/recover processes against task-owned PostgreSQL and JetStream.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-PROJECT_NAME="${PROJECT_NAME:-uakweb-auth-session-outbox-postgres-process-restart}"
+PROJECT_NAME="${PROJECT_NAME:-mp-auth-session-outbox-postgres-process-restart}"
 POSTGRES_CONTAINER="${PROJECT_NAME}-db"
 NATS_CONTAINER="${PROJECT_NAME}-nats"
 POSTGRES_PORT="${POSTGRES_PORT:-15447}"
 NATS_PORT="${NATS_PORT:-4247}"
 NATS_MONITOR_PORT="${NATS_MONITOR_PORT:-8247}"
-POSTGRES_USER="${POSTGRES_USER:-uakweb}"
-POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-uakweb123}"
-POSTGRES_DB="${POSTGRES_DB:-uakweb}"
+POSTGRES_USER="${POSTGRES_USER:-mp}"
+POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-mp123}"
+POSTGRES_DB="${POSTGRES_DB:-mp}"
 PROTOC_BIN="${PROTOC:-}"
 TARGET_DIR="${CARGO_TARGET_DIR:-${REPO_ROOT}/backend/target}"
 BINARY_PATH="${TARGET_DIR}/debug/auth_session_outbox_postgres_process_contract"
@@ -23,7 +23,7 @@ USER_ID="9302"
 DEVICE_ID="9303"
 PROTOCOL_SESSION_ID="9304"
 AUTH_SESSION_ID="$(uuidgen | tr '[:upper:]' '[:lower:]')"
-SUBJECT_PREFIX="uakweb.auth-session-postgres-process-restart.${RUN_ID//-/}"
+SUBJECT_PREFIX="mp.auth-session-postgres-process-restart.${RUN_ID//-/}"
 DATABASE_URL="postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@127.0.0.1:${POSTGRES_PORT}/${POSTGRES_DB}"
 TMP_ROOT=""
 
@@ -55,7 +55,7 @@ PROTOC="${PROTOC_BIN}" CARGO_TARGET_DIR="${TARGET_DIR}" \
     --features diesel-backend,mq-nats --bin auth_session_outbox_postgres_process_contract
 [[ -x "${BINARY_PATH}" ]] || { echo "Missing process contract binary: ${BINARY_PATH}" >&2; exit 1; }
 
-TMP_ROOT="$(mktemp -d /tmp/uakweb-auth-session-outbox-postgres-process-restart.XXXXXX)"
+TMP_ROOT="$(mktemp -d /tmp/mp-auth-session-outbox-postgres-process-restart.XXXXXX)"
 docker rm -f "${POSTGRES_CONTAINER}" "${NATS_CONTAINER}" >/dev/null 2>&1 || true
 docker run -d --name "${POSTGRES_CONTAINER}" \
   -p "127.0.0.1:${POSTGRES_PORT}:5432" \

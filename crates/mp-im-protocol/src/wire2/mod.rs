@@ -1,6 +1,6 @@
-//! wire2 — the Agent Base IM transport security layer (ADR-0019, `detailed-design/wire/wire2-spec.md`).
+//! wire2 — the mp-platform IM transport security layer (ADR-0019, `detailed-design/wire/wire2-spec.md`).
 //!
-//! Replaces the retired UakWeb layer (raw X25519 output used as AES-256-IGE key, no KDF, no MAC, plaintext
+//! Replaces the retired upstream layer (raw X25519 output used as AES-256-IGE key, no KDF, no MAC, plaintext
 //! ServerHello key, MCAV v1 header) with:
 //!
 //! | Layer | Module |

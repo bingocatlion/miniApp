@@ -13,7 +13,7 @@ fn discovery_capability() -> P2pDiscoveryCapability {
         background_listen_supported: false,
         web_relay_only: false,
         protocols: vec![
-            "uakweb-p2p-discovery-v1".to_string(),
+            "mp-p2p-discovery-v1".to_string(),
             "iroh-envelope-v1".to_string(),
         ],
     }
@@ -60,7 +60,7 @@ fn peer(ticket: &str) -> P2pDevicePeer {
 
 #[test]
 fn p2p_discovery_advertisement_roundtrips() {
-    let original = advertisement("uakweb-iroh-v1:ticket-a");
+    let original = advertisement("mp-iroh-v1:ticket-a");
 
     let mut encoded = Vec::new();
     original.encode(&mut encoded).expect("encode advertisement");
@@ -71,7 +71,7 @@ fn p2p_discovery_advertisement_roundtrips() {
     assert_eq!(decoded.app_id, -42);
     assert_eq!(
         decoded.endpoint.unwrap().endpoint_ticket,
-        "uakweb-iroh-v1:ticket-a"
+        "mp-iroh-v1:ticket-a"
     );
 }
 
@@ -81,7 +81,7 @@ fn p2p_discovery_updates_roundtrip_through_uk_update() {
         UkUpdate {
             kind: Some(uk_update::Kind::UpdateP2pPeerDiscovered(
                 UpdateP2pPeerDiscoveredCtor {
-                    advertisement: Some(advertisement("uakweb-iroh-v1:ticket-a")),
+                    advertisement: Some(advertisement("mp-iroh-v1:ticket-a")),
                     date: 1_780_200_000_001,
                 },
             )),
@@ -89,7 +89,7 @@ fn p2p_discovery_updates_roundtrip_through_uk_update() {
         UkUpdate {
             kind: Some(uk_update::Kind::UpdateP2pPeerExpired(
                 UpdateP2pPeerExpiredCtor {
-                    peer: Some(peer("uakweb-iroh-v1:ticket-a")),
+                    peer: Some(peer("mp-iroh-v1:ticket-a")),
                     date: 1_780_200_031_000,
                     reason: "ttl_expired".to_string(),
                 },
@@ -98,8 +98,8 @@ fn p2p_discovery_updates_roundtrip_through_uk_update() {
         UkUpdate {
             kind: Some(uk_update::Kind::UpdateP2pEndpointChanged(
                 UpdateP2pEndpointChangedCtor {
-                    old_peer: Some(peer("uakweb-iroh-v1:ticket-a")),
-                    new_peer: Some(peer("uakweb-iroh-v1:ticket-b")),
+                    old_peer: Some(peer("mp-iroh-v1:ticket-a")),
+                    new_peer: Some(peer("mp-iroh-v1:ticket-b")),
                     date: 1_780_200_010_000,
                 },
             )),
@@ -107,7 +107,7 @@ fn p2p_discovery_updates_roundtrip_through_uk_update() {
         UkUpdate {
             kind: Some(uk_update::Kind::UpdateP2pPeerCapabilityChanged(
                 UpdateP2pPeerCapabilityChangedCtor {
-                    peer: Some(peer("uakweb-iroh-v1:ticket-a")),
+                    peer: Some(peer("mp-iroh-v1:ticket-a")),
                     capability: Some(discovery_capability()),
                     date: 1_780_200_020_000,
                 },

@@ -179,7 +179,7 @@ async fn messages_send_message_exports_live_im_trace() {
     use opentelemetry_sdk::{trace::SdkTracerProvider, Resource};
     use tracing_subscriber::EnvFilter;
 
-    let endpoint = std::env::var("UAKWEB_LIVE_OTLP_TRACES_ENDPOINT")
+    let endpoint = std::env::var("MP_LIVE_OTLP_TRACES_ENDPOINT")
         .unwrap_or_else(|_| "http://127.0.0.1:14319".to_string());
     let exporter = SpanExporter::builder()
         .with_tonic()
@@ -190,9 +190,9 @@ async fn messages_send_message_exports_live_im_trace() {
         .with_simple_exporter(exporter)
         .with_resource(
             Resource::builder()
-                .with_service_name("uakweb-backend-live-im-send-message")
+                .with_service_name("mp-server-live-im-send-message")
                 .with_attributes([
-                    KeyValue::new("service.namespace", "uakweb"),
+                    KeyValue::new("service.namespace", "mp-platform"),
                     KeyValue::new("deployment.environment", "acceptance"),
                     KeyValue::new("lane", "business-im-send-message-live"),
                 ])

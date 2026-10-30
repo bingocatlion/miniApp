@@ -20,7 +20,7 @@ pub type RpcItemStream = Pin<Box<dyn Stream<Item = ProtocolResult<Vec<u8>>> + Se
 
 /// Handler of one server-stream method.
 pub trait StreamRpcHandler: Send + Sync {
-    /// Method id (Uk `ApiMethodId` number or agentbase-native id as i32).
+    /// Method id (Uk `ApiMethodId` number or platform-native id as i32).
     fn method_id(&self) -> i32;
 
     /// Open the stream for `params`; errors before the first item become a unary error response.

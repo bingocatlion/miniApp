@@ -3,19 +3,19 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-PROJECT_NAME="${PROJECT_NAME:-uakweb-moderation-outbox-postgres-nats}"
+PROJECT_NAME="${PROJECT_NAME:-mp-moderation-outbox-postgres-nats}"
 POSTGRES_IMAGE="${POSTGRES_IMAGE:-postgres:16-alpine}"
 NATS_IMAGE="${NATS_IMAGE:-nats:2-alpine}"
-RUST_IMAGE="${RUST_IMAGE:-uakweb-ffmpeg-libvpx-builder:bookworm}"
+RUST_IMAGE="${RUST_IMAGE:-mp-ffmpeg-libvpx-builder:bookworm}"
 POSTGRES_CONTAINER="${PROJECT_NAME}-db"
 NATS_CONTAINER="${PROJECT_NAME}-nats"
 NETWORK_NAME="${PROJECT_NAME}-net"
-POSTGRES_USER="${POSTGRES_USER:-uakweb}"
-POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-uakweb123}"
-POSTGRES_DB="${POSTGRES_DB:-uakweb}"
+POSTGRES_USER="${POSTGRES_USER:-mp}"
+POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-mp123}"
+POSTGRES_DB="${POSTGRES_DB:-mp}"
 POSTGRES_PORT="${POSTGRES_PORT:-15434}"
 NATS_PORT="${NATS_PORT:-4226}"
-TARGET_DIR="${CARGO_TARGET_DIR:-/tmp/uakweb-moderation-outbox-postgres-nats-target}"
+TARGET_DIR="${CARGO_TARGET_DIR:-/tmp/mp-moderation-outbox-postgres-nats-target}"
 PROTOC_BIN="${PROTOC:-}"
 if [[ -z "${PROTOC_BIN}" || ! -x "${PROTOC_BIN}" ]]; then
   for candidate in "$(command -v protoc 2>/dev/null || true)" /usr/local/bin/protoc /opt/homebrew/bin/protoc; do
@@ -90,7 +90,7 @@ fi
 cd "${REPO_ROOT}"
 PROTOC="${PROTOC_BIN}" \
 DATABASE_URL="postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@127.0.0.1:${POSTGRES_PORT}/${POSTGRES_DB}" \
-UAKWEB_TEST_NATS_URL="nats://127.0.0.1:${NATS_PORT}" \
+MP_TEST_NATS_URL="nats://127.0.0.1:${NATS_PORT}" \
 CARGO_TARGET_DIR="${TARGET_DIR}" \
 cargo test \
   --manifest-path backend/Cargo.toml \

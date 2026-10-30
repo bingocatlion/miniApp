@@ -7,12 +7,12 @@ pub mod db_init;
 
 use clap::{Parser, Subcommand};
 
-/// UakWeb Backend CLI
+/// Owl Server CLI
 #[derive(Parser, Clone)]
-#[command(name = "uakweb")]
-#[command(author = "UakWeb Team")]
+#[command(name = "mp-server")]
+#[command(author = "Owl Team")]
 #[command(version = "0.1.0")]
-#[command(about = "UakWeb Backend Server and Management CLI", long_about = None)]
+#[command(about = "Owl Server and Management CLI", long_about = None)]
 #[command(propagate_version = true)]
 pub struct Cli {
     /// 配置文件路径

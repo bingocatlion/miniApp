@@ -2,7 +2,7 @@
 //! authorization-policy repair worker with its other lifecycle workers and stop it on shutdown.
 //! Before O-5 the dispatcher was migrated but never constructed (dead code with the feature on).
 //!
-//! Needs SCYLLA_CONTACT_POINTS + SCYLLA_KEYSPACE (scripts/migrate/test-env.sh with AB_TEST_ENV_SCYLLA=1);
+//! Needs SCYLLA_CONTACT_POINTS + SCYLLA_KEYSPACE (scripts/migrate/test-env.sh with MP_TEST_ENV_SCYLLA=1);
 //! skips without them unless PROTOCOL_SERVER_SCYLLA_REQUIRED=1 (set by scripts/migrate/run-scylla-tests.sh).
 #![cfg(feature = "scylla-backend")]
 

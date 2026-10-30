@@ -163,7 +163,7 @@ fn init_test_tracing(
     std::env::set_var("OTEL_EXPORTER_OTLP_ENDPOINT", otlp_endpoint);
     std::env::set_var(
         "OTEL_RESOURCE_ATTRIBUTES",
-        format!("service.namespace=uakweb,deployment.environment=acceptance,lane={lane}"),
+        format!("service.namespace=mp-platform,deployment.environment=acceptance,lane={lane}"),
     );
 
     let exporter = SpanExporter::builder()
@@ -288,7 +288,7 @@ async fn rpc_dispatch_span_is_exported_to_configured_otlp_collector() {
 
     let (provider, subscriber) = init_test_tracing(
         &otlp_endpoint,
-        "uakweb-backend-otel-acceptance",
+        "mp-server-otel-acceptance",
         "trace-core-chain",
     )
     .expect("tracing should initialize");
@@ -324,9 +324,12 @@ async fn rpc_dispatch_span_is_exported_to_configured_otlp_collector() {
     let rpc_span = find_span(&spans, "rpc acceptance.traceCoreChain");
     assert_eq!(
         rpc_span.resource_attr("service.name"),
-        Some("uakweb-backend-otel-acceptance")
+        Some("mp-server-otel-acceptance")
     );
-    assert_eq!(rpc_span.resource_attr("service.namespace"), Some("uakweb"));
+    assert_eq!(
+        rpc_span.resource_attr("service.namespace"),
+        Some("mp-platform")
+    );
     assert_eq!(
         rpc_span.resource_attr("deployment.environment"),
         Some("acceptance")
@@ -361,7 +364,7 @@ async fn push_enqueue_span_and_metric_are_exported_for_runtime_acceptance() {
 
     let (provider, subscriber) = init_test_tracing(
         &otlp_endpoint,
-        "uakweb-backend-observability-acceptance",
+        "mp-server-observability-acceptance",
         "push-runtime",
     )
     .expect("tracing should initialize");
@@ -390,9 +393,12 @@ async fn push_enqueue_span_and_metric_are_exported_for_runtime_acceptance() {
     let push_span = find_span(&spans, "push.enqueue");
     assert_eq!(
         push_span.resource_attr("service.name"),
-        Some("uakweb-backend-observability-acceptance")
+        Some("mp-server-observability-acceptance")
     );
-    assert_eq!(push_span.resource_attr("service.namespace"), Some("uakweb"));
+    assert_eq!(
+        push_span.resource_attr("service.namespace"),
+        Some("mp-platform")
+    );
     assert_eq!(
         push_span.resource_attr("deployment.environment"),
         Some("acceptance")

@@ -52,7 +52,7 @@ fn libpq_connect_timeout(url: &str) -> Duration {
 #[test]
 fn fresh_databases_are_created_and_migrated_one_at_a_time_per_process() {
     let label = format!("harness_gate_{}", std::process::id());
-    let pattern = format!("ab_t_{label}_%");
+    let pattern = format!("mp_t_{label}_%");
     let done = Arc::new(AtomicBool::new(false));
     let sampler = {
         let done = Arc::clone(&done);
@@ -180,15 +180,15 @@ fn database_exists(admin: &mut PgConnection, name: &str) -> bool {
 }
 
 /// Throwaway databases are never dropped by their own test (pools live until the process ends), so they piled up
-/// (~60 per pass A, ~1.3 GB of tmpfs in the test VM). Each test process now reclaims the `ab_t_*` databases of test
+/// (~60 per pass A, ~1.3 GB of tmpfs in the test VM). Each test process now reclaims the `mp_t_*` databases of test
 /// processes that have exited; databases of live processes and anything without the prefix are left alone.
 #[test]
 fn reclaim_drops_only_databases_of_exited_test_processes() {
     let server = pg_test_db::server_url();
     let mut admin = PgConnection::establish(&server).expect("admin connection");
     let me = std::process::id();
-    let orphan = format!("ab_t_reclaim_orphan_{}_1_0", exited_pid());
-    let live = format!("ab_t_reclaim_live_{me}_2_0");
+    let orphan = format!("mp_t_reclaim_orphan_{}_1_0", exited_pid());
+    let live = format!("mp_t_reclaim_live_{me}_2_0");
     let foreign = format!("reclaim_foreign_{me}");
     for name in [&orphan, &live, &foreign] {
         sql_query(format!("DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)"))
@@ -219,7 +219,7 @@ fn reclaim_drops_only_databases_of_exited_test_processes() {
     );
     assert!(
         database_exists(&mut admin, &foreign),
-        "database {foreign} without the ab_t_ prefix must be kept"
+        "database {foreign} without the mp_t_ prefix must be kept"
     );
     for name in [&live, &foreign] {
         sql_query(format!("DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)"))
@@ -232,11 +232,11 @@ fn reclaim_drops_only_databases_of_exited_test_processes() {
 #[test]
 fn owner_pid_is_parsed_from_the_database_name() {
     assert_eq!(
-        pg_test_db::owner_pid("ab_t_storage_parity_pg_4242_123456789_7"),
+        pg_test_db::owner_pid("mp_t_storage_parity_pg_4242_123456789_7"),
         Some(4242)
     );
-    assert_eq!(pg_test_db::owner_pid("ab_t_x_17_0_0"), Some(17));
-    assert_eq!(pg_test_db::owner_pid("ab_t_nopid"), None);
+    assert_eq!(pg_test_db::owner_pid("mp_t_x_17_0_0"), Some(17));
+    assert_eq!(pg_test_db::owner_pid("mp_t_nopid"), None);
     assert_eq!(pg_test_db::owner_pid("postgres"), None);
-    assert_eq!(pg_test_db::owner_pid("ab_t_label_notanumber_1_2"), None);
+    assert_eq!(pg_test_db::owner_pid("mp_t_label_notanumber_1_2"), None);
 }

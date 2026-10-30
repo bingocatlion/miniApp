@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# UakWeb Backend 部署启动脚本
+# Owl Server 部署启动脚本
 # 
 # 用法:
 #   ./scripts/deploy.sh [command] [options]
@@ -91,7 +91,7 @@ start_deps() {
         
         # 检查 PostgreSQL
         for i in {1..30}; do
-            if docker-compose exec -T postgres pg_isready -U uakweb > /dev/null 2>&1; then
+            if docker-compose exec -T postgres pg_isready -U mp > /dev/null 2>&1; then
                 log_info "PostgreSQL is ready"
                 break
             fi
@@ -363,7 +363,7 @@ health_check() {
 
 show_help() {
     cat << EOF
-UakWeb Backend 部署脚本
+Owl Server 部署脚本
 
 用法: $0 [command] [options]
 

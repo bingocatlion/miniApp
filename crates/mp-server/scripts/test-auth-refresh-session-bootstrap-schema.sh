@@ -3,7 +3,7 @@ set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "${script_dir}/../.." && pwd)"
-db_path="$(mktemp "${TMPDIR:-/tmp}/uakweb-auth-refresh-schema.XXXXXX.sqlite")"
+db_path="$(mktemp "${TMPDIR:-/tmp}/mp-auth-refresh-schema.XXXXXX.sqlite")"
 trap 'rm -f "$db_path"' EXIT
 
 sqlite3 "$db_path" < "$repo_root/backend/deploy/init/init_sqlite.sql" >/dev/null

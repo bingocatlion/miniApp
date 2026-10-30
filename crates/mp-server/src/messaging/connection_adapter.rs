@@ -1852,7 +1852,7 @@ mod tests {
     use wire2_compat::WireProtocol;
 
     /// Deterministic wire2 server key for these tests (TEST ONLY); every ProtocolServer built after the lock reads
-    /// it through `ServerKeyManager::default()` (AB_WIRE2_SERVER_STATIC_KEYS).
+    /// it through `ServerKeyManager::default()` (MP_WIRE2_SERVER_STATIC_KEYS).
     const TEST_WIRE2_SERVER_KEY: [u8; 32] = [0x5e; 32];
 
     /// Device Noise static key of the default WebSocket test client (TEST ONLY).
@@ -5692,7 +5692,7 @@ mod tests {
                                 display_url: "example.com/launch".to_string(),
                                 hash: 44,
                                 r#type: Some("article".to_string()),
-                                site_name: Some("UakWeb Docs".to_string()),
+                                site_name: Some("Owl Docs".to_string()),
                                 title: Some("Launch checklist".to_string()),
                                 description: Some("Commercial readiness".to_string()),
                                 photo: None,
@@ -6222,7 +6222,7 @@ mod tests {
                                     assert_eq!(webpage.display_url, "example.com/launch");
                                     assert_eq!(webpage.hash, 44);
                                     assert_eq!(webpage.r#type.as_deref(), Some("article"));
-                                    assert_eq!(webpage.site_name.as_deref(), Some("UakWeb Docs"));
+                                    assert_eq!(webpage.site_name.as_deref(), Some("Owl Docs"));
                                     assert_eq!(webpage.title.as_deref(), Some("Launch checklist"));
                                     assert_eq!(
                                         webpage.description.as_deref(),
@@ -10831,8 +10831,8 @@ mod tests {
                                 background_listen_supported: false,
                                 web_relay_only: true,
                                 protocols: vec![
-                                    "uakweb-p2p-discovery-v1".to_string(),
-                                    "uakweb-p2p-relay-v1".to_string(),
+                                    "mp-p2p-discovery-v1".to_string(),
+                                    "mp-p2p-relay-v1".to_string(),
                                 ],
                             }),
                             date: 1_785_300_170,
@@ -10959,8 +10959,8 @@ mod tests {
                                     background_listen_supported: true,
                                     web_relay_only: false,
                                     protocols: vec![
-                                        "uakweb-p2p-discovery-v1".to_string(),
-                                        "uakweb-p2p-direct-v1".to_string(),
+                                        "mp-p2p-discovery-v1".to_string(),
+                                        "mp-p2p-direct-v1".to_string(),
                                     ],
                                 }),
                                 issued_at: 1_785_300_173,
@@ -19008,8 +19008,8 @@ mod tests {
                             assert_eq!(
                                 capability.protocols,
                                 vec![
-                                    "uakweb-p2p-discovery-v1".to_string(),
-                                    "uakweb-p2p-relay-v1".to_string(),
+                                    "mp-p2p-discovery-v1".to_string(),
+                                    "mp-p2p-relay-v1".to_string(),
                                 ]
                             );
                             assert_eq!(update.date, 1_785_300_170);
@@ -19250,8 +19250,8 @@ mod tests {
                             assert_eq!(
                                 capability.protocols,
                                 vec![
-                                    "uakweb-p2p-discovery-v1".to_string(),
-                                    "uakweb-p2p-direct-v1".to_string(),
+                                    "mp-p2p-discovery-v1".to_string(),
+                                    "mp-p2p-direct-v1".to_string(),
                                 ]
                             );
                             assert_eq!(advertisement.issued_at, 1_785_300_173);
@@ -26407,7 +26407,7 @@ mod tests {
             .await
             .expect("websocket should connect");
 
-        // a well-formed UakWeb MCAV v1 header (retired ECDH/AES-IGE layer)
+        // a well-formed legacy MCAV v1 header (retired ECDH/AES-IGE layer)
         let mcav = hex::decode("4d4341560001000000000004000000040000000100000000").unwrap();
         framed_send_binary(&mut framed, mcav, "MCAV frame should send").await;
 

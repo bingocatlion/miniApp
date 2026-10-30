@@ -4,7 +4,7 @@
 //! * PostgreSQL: always compiled (default `diesel-backend`); needs TEST_DATABASE_URL/DATABASE_URL (throwaway
 //!   server from `scripts/migrate/test-env.sh`; each test gets a fresh migrated database).
 //! * ScyllaDB: compiled with `--features scylla-backend`; needs SCYLLA_CONTACT_POINTS (test-env.sh with
-//!   AB_TEST_ENV_SCYLLA=1). Each test creates its own Updates keyspace via `ensure_updates_schema`. Without
+//!   MP_TEST_ENV_SCYLLA=1). Each test creates its own Updates keyspace via `ensure_updates_schema`. Without
 //!   contact points the Scylla tests skip, unless STORAGE_PARITY_SCYLLA_REQUIRED=1 (run-scylla-tests.sh).
 
 #[path = "support/updates_store_parity_contract.rs"]

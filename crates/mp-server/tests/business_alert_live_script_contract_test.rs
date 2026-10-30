@@ -24,7 +24,7 @@ fn business_alert_live_script_covers_firing_recovery_and_cleanup() {
         "docker network rm",
         "wait_for_alert_state firing",
         "wait_for_alert_state inactive",
-        "/Volumes/CodeMain/tmp/uakweb-business-alert-acceptance.",
+        "/Volumes/CodeMain/tmp/mp-business-alert-acceptance.",
         "authorization_policy_repair_errors_total",
         "authorization_policy_repair_last_success_timestamp_seconds",
         "|| true",

@@ -9,7 +9,7 @@ publish = false
 # Migration S2 (2026-10-26): PostgreSQL-only. Removed features: mongo-backend,
 # foundationdb-backend, mysql-backend, sqlite-backend, kv-fjall, kv-rocksdb,
 # mq-kafka, mq-redpanda, mq-fluvio, mq-iggy, mq-robustmq, rabbitmq-backend,
-# search-embedding-fastembed, search-embedding-embed-anything (see uakweb-module-map Q4/Q5/Q8/Q9).
+# search-embedding-fastembed, search-embedding-embed-anything (see upstream module map Q4/Q5/Q8/Q9).
 # backend-copy-plan §3: IM / updates / cluster / P2P code is behind `im` (OFF by default).
 default = ["diesel-backend", "protocol-storage-postgres", "s3-storage"]
 # 通用数据库 feature，启用任何数据库后端时自动启用
@@ -151,7 +151,7 @@ base64 = "0.22.1"
 hex = "0.4.3"
 hmac = "0.12"
 sha2 = "0.10"
-# wire2 signed key-set (dev-only signing with AB_WIRE2_DEV_KEYSET_ROOT_SEED; production documents are signed offline)
+# wire2 signed key-set (dev-only signing with MP_WIRE2_DEV_KEYSET_ROOT_SEED; production documents are signed offline)
 ed25519-dalek = { version = "2.2", optional = true }
 tracing-subscriber = { version = "0.3.22", features = ["env-filter", "json"] }
 tracing-appender = "0.2.4"
@@ -188,6 +188,35 @@ serde_json = "1.0"
 # Test gating per docs/migration/test-inventory.md (backend-copy-plan §6). `p2p_*` use `im` (ADR-0001);
 # `otel_tempo_*` also need `im` because they drive the IM RPC handler.
 
+# IM-only examples (protocol client / updates harnesses): built only with feature `im` (f2 task 3.5).
+[[example]]
+name = "public_logout_two_serve_cluster_client"
+required-features = ["im"]
+
+[[example]]
+name = "seed_protocol_device"
+required-features = ["im"]
+
+[[example]]
+name = "updates_publish_duplicate_write_pts"
+required-features = ["im"]
+
+[[example]]
+name = "updates_publish_e2ee_qts"
+required-features = ["im"]
+
+[[example]]
+name = "updates_shared_postgres_backend_harness"
+required-features = ["im"]
+
+[[example]]
+name = "updates_shared_postgres_process_harness"
+required-features = ["im"]
+
+[[example]]
+name = "updates_ws_send_message_client"
+required-features = ["im"]
+
 [[test]]
 name = "admin_device_token_repository_contract_test"
 required-features = ["im"]
@@ -202,7 +231,7 @@ required-features = ["mq-nats"]
 
 [[test]]
 name = "auth_session_outbox_postgres_nats_two_node_contract_test"
-required-features = ["mq-nats"]
+required-features = ["mq-nats", "im"]
 
 [[test]]
 name = "auth_session_outbox_scylla_architecture_contract_test"

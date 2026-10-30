@@ -148,7 +148,7 @@ impl RedisHttpRateLimitBackend {
             .unwrap_or_else(|_| "redis://127.0.0.1:6379".to_string());
 
         let prefix = std::env::var("HTTP_RATE_LIMIT_REDIS_PREFIX")
-            .unwrap_or_else(|_| "uakweb:http:ratelimit".to_string());
+            .unwrap_or_else(|_| "mp:http:ratelimit".to_string());
 
         match redis::Client::open(redis_url).and_then(|c| c.get_connection()) {
             Ok(conn) => Some(Self::new(conn, prefix)),

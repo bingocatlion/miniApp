@@ -17,7 +17,7 @@
       "title": "messages.sendMessage traces",
       "tooltip": "Open Tempo Explore for messages.sendMessage traces",
       "type": "link",
-      "url": "/explore?schemaVersion=1&panes=%7B%22rpcSendMessage%22:%7B%22datasource%22:%22tempo%22,%22queries%22:%5B%7B%22refId%22:%22TraceQL%22,%22query%22:%22%7B%20resource.service.namespace%3D%5C%22uakweb%5C%22%20%26%26%20name%3D%5C%22rpc%20messages.sendMessage%5C%22%20%7D%22%7D%5D,%22range%22:%7B%22from%22:%22now-24h%22,%22to%22:%22now%22%7D%7D%7D"
+      "url": "/explore?schemaVersion=1&panes=%7B%22rpcSendMessage%22:%7B%22datasource%22:%22tempo%22,%22queries%22:%5B%7B%22refId%22:%22TraceQL%22,%22query%22:%22%7B%20resource.service.namespace%3D%5C%22mp-platform%5C%22%20%26%26%20name%3D%5C%22rpc%20messages.sendMessage%5C%22%20%7D%22%7D%5D,%22range%22:%7B%22from%22:%22now-24h%22,%22to%22:%22now%22%7D%7D%7D"
     }
   ],
   "panels": [
@@ -134,7 +134,7 @@
   "refresh": "10s",
   "schemaVersion": 39,
   "tags": [
-    "uakweb",
+    "mp",
     "backend",
     "rpc"
   ],

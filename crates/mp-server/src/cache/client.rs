@@ -518,13 +518,13 @@ mod tests {
 
     #[tokio::test]
     async fn redis_half_open_probe_recovers_circuit_and_exports_closed_metric() {
-        let Some(redis_url) = std::env::var("UAKWEB_TEST_REDIS_URL")
+        let Some(redis_url) = std::env::var("MP_TEST_REDIS_URL")
             .or_else(|_| std::env::var("UPDATES_REDIS_URL"))
             .or_else(|_| std::env::var("REDIS_URL"))
             .ok()
         else {
             eprintln!(
-                "skip real Redis circuit recovery test: set UAKWEB_TEST_REDIS_URL, UPDATES_REDIS_URL, or REDIS_URL"
+                "skip real Redis circuit recovery test: set MP_TEST_REDIS_URL, UPDATES_REDIS_URL, or REDIS_URL"
             );
             return;
         };

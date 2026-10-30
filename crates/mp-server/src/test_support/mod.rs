@@ -4,7 +4,7 @@
 //! Several code paths read `DATABASE_URL` and related variables (default updates config, repository manager, CLI);
 //! with a shared database exported, unit tests wrote into it and the results changed from run to run (86 vs 79
 //! failures on one commit). [`DB_ENV_VARS`] are therefore removed when the lib test binary starts, unless the run
-//! opts in with `AB_LIB_TESTS_USE_DB=1`. Integration tests under `tests/` are separate binaries and keep using
+//! opts in with `MP_LIB_TESTS_USE_DB=1`. Integration tests under `tests/` are separate binaries and keep using
 //! `tests/support/pg_test_db.rs` throwaway databases.
 
 /// Environment variables that point unit tests at a database.
@@ -17,7 +17,7 @@ pub const DB_ENV_VARS: [&str; 5] = [
 ];
 
 /// Opt-in switch that keeps the database variables for a deliberate DB-backed lib test run.
-pub const OPT_IN_VAR: &str = "AB_LIB_TESTS_USE_DB";
+pub const OPT_IN_VAR: &str = "MP_LIB_TESTS_USE_DB";
 
 /// Removes [`DB_ENV_VARS`] unless [`OPT_IN_VAR`] is `1`. Returns the names it removed.
 pub fn isolate_from_database_env() -> Vec<&'static str> {

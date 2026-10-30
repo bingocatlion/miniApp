@@ -14879,7 +14879,7 @@ message UpdateDialogPinnedCtor {
   DialogPeer peer = 3; // 中文说明：字段 peer。
 }
 
-// UakWeb: updateDialogState = Update
+// Upstream: updateDialogState = Update
 // 中文说明：服务端最终会话状态快照，用于删除、已读、置顶、folder 等操作后的本地会话收敛。
 message UpdateDialogStateCtor {
   Peer peer = 1; // 中文说明：会话 peer。

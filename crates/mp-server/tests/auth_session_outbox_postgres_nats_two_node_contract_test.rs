@@ -146,9 +146,9 @@ async fn seed_active_session(
 #[ignore = "requires PostgreSQL and NATS JetStream; run backend/scripts/auth-session-outbox-postgres-nats-docker-test.sh"]
 async fn postgres_nats_two_node_logout_outbox_retries_and_closes_only_matching_session() {
     let endpoint =
-        env::var("UAKWEB_TEST_NATS_URL").unwrap_or_else(|_| "nats://127.0.0.1:4222".to_owned());
+        env::var("MP_TEST_NATS_URL").unwrap_or_else(|_| "nats://127.0.0.1:4222".to_owned());
     let run_id = Uuid::new_v4().simple().to_string();
-    let subject_prefix = format!("uakweb.auth-session-outbox.postgres.{run_id}");
+    let subject_prefix = format!("mp.auth-session-outbox.postgres.{run_id}");
     let pool = postgres_pool();
     apply_migrations(&pool);
     let repository = Arc::new(DieselAuthRefreshSessionRepository::new(pool.clone()));
@@ -194,9 +194,7 @@ async fn postgres_nats_two_node_logout_outbox_retries_and_closes_only_matching_s
     let config = MqConfig::builder()
         .backend(MqBackend::Nats)
         .endpoint(endpoint.clone())
-        .client_id(format!(
-            "uakweb-auth-session-outbox-postgres-node-two-{run_id}"
-        ))
+        .client_id(format!("mp-auth-session-outbox-postgres-node-two-{run_id}"))
         .nats(NatsConfig {
             subject_prefix: Some(subject_prefix),
             use_jetstream: true,

@@ -2,10 +2,10 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/uakweb-production-alert-acceptance.XXXXXX")"
-NETWORK="uakweb-production-alert-acceptance-net"
-METRICS_CONTAINER="uakweb-production-alert-acceptance-metrics"
-PROM_CONTAINER="uakweb-production-alert-acceptance-prometheus"
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/mp-production-alert-acceptance.XXXXXX")"
+NETWORK="mp-production-alert-acceptance-net"
+METRICS_CONTAINER="mp-production-alert-acceptance-metrics"
+PROM_CONTAINER="mp-production-alert-acceptance-prometheus"
 PROM_PORT="${PRODUCTION_ALERT_PROMETHEUS_PORT:-19099}"
 REPORT_FILE="${PRODUCTION_ALERT_REPORT_FILE:-}"
 ALERTS=(

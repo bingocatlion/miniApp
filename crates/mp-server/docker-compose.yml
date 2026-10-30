@@ -8,17 +8,17 @@ services:
   # PostgreSQL 数据库
   postgres:
     image: postgres:16-alpine
-    container_name: uakweb-postgres
+    container_name: mp-postgres
     environment:
-      POSTGRES_USER: uakweb
-      POSTGRES_PASSWORD: uakweb123
-      POSTGRES_DB: uakweb
+      POSTGRES_USER: mp
+      POSTGRES_PASSWORD: mp123
+      POSTGRES_DB: mp
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U uakweb"]
+      test: ["CMD-SHELL", "pg_isready -U mp"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -26,7 +26,7 @@ services:
   # Quickwit 日志搜索服务
   quickwit:
     image: quickwit/quickwit:latest
-    container_name: uakweb-quickwit
+    container_name: mp-quickwit
     command: run
     environment:
       QW_ENABLE_OTLP_ENDPOINT: "true"
@@ -44,7 +44,7 @@ services:
   # ClickHouse 分析数据库
   clickhouse:
     image: clickhouse/clickhouse-server:latest
-    container_name: uakweb-clickhouse
+    container_name: mp-clickhouse
     environment:
       CLICKHOUSE_DB: analytics
       CLICKHOUSE_USER: default
@@ -64,7 +64,7 @@ services:
   # ScyllaDB (可选 - Cassandra 兼容)
   scylla:
     image: scylladb/scylla:latest
-    container_name: uakweb-scylla
+    container_name: mp-scylla
     command: --smp 1 --memory 512M
     ports:
       - "9042:9042"   # CQL
@@ -76,7 +76,7 @@ services:
   # MongoDB (可选)
   mongodb:
     image: mongo:7
-    container_name: uakweb-mongodb
+    container_name: mp-mongodb
     environment:
       MONGO_INITDB_ROOT_USERNAME: admin
       MONGO_INITDB_ROOT_PASSWORD: admin123
@@ -90,7 +90,7 @@ services:
   # Redis (缓存 - 可选)
   redis:
     image: redis:7-alpine
-    container_name: uakweb-redis
+    container_name: mp-redis
     ports:
       - "6379:6379"
     volumes:
@@ -101,7 +101,7 @@ services:
   # MinIO S3 兼容存储
   minio:
     image: minio/minio:latest
-    container_name: uakweb-minio
+    container_name: mp-minio
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: minioadmin
@@ -120,7 +120,7 @@ services:
   # FoundationDB (可选 - 分布式事务)
   foundationdb:
     image: foundationdb/foundationdb:7.1.27
-    container_name: uakweb-foundationdb
+    container_name: mp-foundationdb
     platform: linux/amd64
     ports:
       - "4500:4500"
@@ -148,7 +148,7 @@ services:
         BACKEND_FEATURES: foundationdb-backend
         INSTALL_FDB_CLIENT: ${INSTALL_FDB_CLIENT:-true}
         SKIP_RUNTIME_APT: ${SKIP_RUNTIME_APT:-false}
-    container_name: uakweb-backend-fdb
+    container_name: mp-server-fdb
     depends_on:
       - foundationdb
     environment:

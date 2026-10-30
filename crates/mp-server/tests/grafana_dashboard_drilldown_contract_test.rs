@@ -57,7 +57,7 @@ fn assert_tempo_explore_link(url: &str, required_terms: &[&str]) {
 
 fn assert_no_ephemeral_service_name(url: &str) {
     assert!(
-        !url.contains("uakweb-backend-live-"),
+        !url.contains("mp-server-live-"),
         "drilldown must not be pinned to an acceptance-only service instance: {url}"
     );
 }
@@ -67,16 +67,20 @@ fn files_push_dashboard_exposes_file_and_push_trace_drilldowns() {
     let dashboard = dashboard("config/grafana/dashboards/backend-files-push.json");
 
     let file_failure_url = dashboard_link_url(&dashboard, "File failure traces");
-    assert_tempo_explore_link(file_failure_url, &["file.download", "uakweb"]);
+    assert_tempo_explore_link(file_failure_url, &["file.download", "mp-platform"]);
     assert_no_ephemeral_service_name(file_failure_url);
     let push_terminal_url = dashboard_link_url(&dashboard, "Push terminal failure traces");
     assert_tempo_explore_link(
         push_terminal_url,
-        &["push.terminal_failure", "push_terminal_failure", "uakweb"],
+        &[
+            "push.terminal_failure",
+            "push_terminal_failure",
+            "mp-platform",
+        ],
     );
     assert_no_ephemeral_service_name(push_terminal_url);
     let file_panel_url = panel_link_url(&dashboard, "File Operations", "Open file.download traces");
-    assert_tempo_explore_link(file_panel_url, &["file.download", "uakweb"]);
+    assert_tempo_explore_link(file_panel_url, &["file.download", "mp-platform"]);
     assert_no_ephemeral_service_name(file_panel_url);
 }
 
@@ -85,17 +89,17 @@ fn im_core_dashboard_exposes_updates_and_e2ee_trace_drilldowns() {
     let dashboard = dashboard("config/grafana/dashboards/backend-im-core.json");
 
     let updates_url = dashboard_link_url(&dashboard, "Updates getChannelDifference traces");
-    assert_tempo_explore_link(updates_url, &["handle", "uakweb"]);
+    assert_tempo_explore_link(updates_url, &["handle", "mp-platform"]);
     assert_no_ephemeral_service_name(updates_url);
     let e2ee_url = dashboard_link_url(&dashboard, "E2EE traces");
-    assert_tempo_explore_link(e2ee_url, &["backend.e2ee.secret_chat", "uakweb"]);
+    assert_tempo_explore_link(e2ee_url, &["backend.e2ee.secret_chat", "mp-platform"]);
     assert_no_ephemeral_service_name(e2ee_url);
     let updates_panel_url = panel_link_url(
         &dashboard,
         "Updates Backlog",
         "Open updates.getChannelDifference traces",
     );
-    assert_tempo_explore_link(updates_panel_url, &["handle", "uakweb"]);
+    assert_tempo_explore_link(updates_panel_url, &["handle", "mp-platform"]);
     assert_no_ephemeral_service_name(updates_panel_url);
 }
 
@@ -103,6 +107,6 @@ fn im_core_dashboard_exposes_updates_and_e2ee_trace_drilldowns() {
 fn rpc_dashboard_exposes_send_message_trace_drilldown() {
     let dashboard = dashboard("config/grafana/dashboards/backend-rpc.json");
     let rpc_url = dashboard_link_url(&dashboard, "messages.sendMessage traces");
-    assert_tempo_explore_link(rpc_url, &["rpc%20messages.sendMessage", "uakweb"]);
+    assert_tempo_explore_link(rpc_url, &["rpc%20messages.sendMessage", "mp-platform"]);
     assert_no_ephemeral_service_name(rpc_url);
 }

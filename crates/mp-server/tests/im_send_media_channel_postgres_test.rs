@@ -1,6 +1,6 @@
 //! AB-H-23 / AB-H-24 follow-up (user decision 2026-10-29 "先补频道和媒体路径"): channel sends, `sendMedia`,
 //! `sendMultiMedia`, `forwardMessages` and `sendScreenshotNotification` are one PostgreSQL transaction and
-//! idempotent by `random_id` (design: docs/agent-base/detailed-design/services/ab-im-legacy-send-fix.md §5).
+//! idempotent by `random_id` (design: docs/detailed-design/services/ab-im-legacy-send-fix.md §5).
 //!
 //! Real PG only (see tests/support/send_fixture.rs). Failures are injected with `BEFORE INSERT` triggers.
 #![cfg(feature = "diesel-backend")]

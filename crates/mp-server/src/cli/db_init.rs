@@ -76,7 +76,7 @@ impl DatabaseBackend {
     /// Default connection URL for local development.
     pub fn default_url(&self) -> &'static str {
         match self {
-            Self::Postgres => "postgresql://postgres:password@localhost:5432/uakweb",
+            Self::Postgres => "postgresql://postgres:password@localhost:5432/mp",
         }
     }
 }

@@ -3,7 +3,7 @@ use mp_server::monitoring::SystemMetrics;
 
 #[cfg(feature = "redis-cache")]
 fn redis_url_from_env() -> Option<String> {
-    std::env::var("UAKWEB_TEST_REDIS_URL")
+    std::env::var("MP_TEST_REDIS_URL")
         .or_else(|_| std::env::var("UPDATES_REDIS_URL"))
         .or_else(|_| std::env::var("REDIS_URL"))
         .ok()
@@ -64,7 +64,7 @@ async fn redis_set_get_runtime_auto_populates_backend_metrics() {
 
     let Some(redis_url) = redis_url_from_env() else {
         eprintln!(
-            "skip real Redis observability runtime test: set UAKWEB_TEST_REDIS_URL, UPDATES_REDIS_URL, or REDIS_URL"
+            "skip real Redis observability runtime test: set MP_TEST_REDIS_URL, UPDATES_REDIS_URL, or REDIS_URL"
         );
         return;
     };
@@ -82,10 +82,7 @@ async fn redis_set_get_runtime_auto_populates_backend_metrics() {
         .get_connection_with_system_metrics(Arc::clone(&metrics))
         .await
         .expect("Redis connection should be available after client creation");
-    let key = format!(
-        "uakweb:observability:set-get:{}",
-        uuid::Uuid::new_v4().simple()
-    );
+    let key = format!("mp:observability:set-get:{}", uuid::Uuid::new_v4().simple());
     let value = "redis-observability-runtime";
 
     let set_cmd = CommandBuilder::set(&key, value).ex(60).build();
@@ -145,7 +142,7 @@ async fn redis_connection_pool_with_system_metrics_auto_populates_backend_metric
 
     let Some(redis_url) = redis_url_from_env() else {
         eprintln!(
-            "skip real Redis pool observability runtime test: set UAKWEB_TEST_REDIS_URL, UPDATES_REDIS_URL, or REDIS_URL"
+            "skip real Redis pool observability runtime test: set MP_TEST_REDIS_URL, UPDATES_REDIS_URL, or REDIS_URL"
         );
         return;
     };
@@ -165,10 +162,7 @@ async fn redis_connection_pool_with_system_metrics_auto_populates_backend_metric
             }
         };
 
-    let key = format!(
-        "uakweb:observability:pool:{}",
-        uuid::Uuid::new_v4().simple()
-    );
+    let key = format!("mp:observability:pool:{}", uuid::Uuid::new_v4().simple());
     let value = "redis-observability-pool-runtime";
     {
         let mut conn = pool
@@ -212,7 +206,7 @@ async fn redis_connection_pool_with_system_metrics_auto_populates_backend_metric
 
 #[cfg(feature = "redis-cache")]
 fn redis_container_from_env() -> Option<String> {
-    std::env::var("UAKWEB_TEST_REDIS_CONTAINER").ok()
+    std::env::var("MP_TEST_REDIS_CONTAINER").ok()
 }
 
 #[cfg(feature = "redis-cache")]
@@ -240,12 +234,12 @@ async fn redis_container_stop_start_recovers_circuit_metric() {
 
     let Some(redis_url) = redis_url_from_env() else {
         eprintln!(
-            "skip Redis stop/start recovery test: set UAKWEB_TEST_REDIS_URL, UPDATES_REDIS_URL, or REDIS_URL"
+            "skip Redis stop/start recovery test: set MP_TEST_REDIS_URL, UPDATES_REDIS_URL, or REDIS_URL"
         );
         return;
     };
     let Some(container) = redis_container_from_env() else {
-        eprintln!("skip Redis stop/start recovery test: set UAKWEB_TEST_REDIS_CONTAINER");
+        eprintln!("skip Redis stop/start recovery test: set MP_TEST_REDIS_CONTAINER");
         return;
     };
 
@@ -268,7 +262,7 @@ async fn redis_container_stop_start_recovers_circuit_metric() {
         .await
         .expect("initial Redis connection should succeed");
     let key = format!(
-        "uakweb:observability:recovery:{}",
+        "mp:observability:recovery:{}",
         uuid::Uuid::new_v4().simple()
     );
     conn.execute(&CommandBuilder::set(&key, "before-stop").ex(60).build())

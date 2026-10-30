@@ -36,19 +36,19 @@ check_podman() {
 # 启动 PostgreSQL
 start_postgres() {
     print_status "启动 PostgreSQL..."
-    podman run -d --name uakweb-postgres \
-        -e POSTGRES_USER=uakweb \
-        -e POSTGRES_PASSWORD=uakweb123 \
-        -e POSTGRES_DB=uakweb \
+    podman run -d --name mp-postgres \
+        -e POSTGRES_USER=mp \
+        -e POSTGRES_PASSWORD=mp123 \
+        -e POSTGRES_DB=mp \
         -p 5432:5432 \
-        -v uakweb-postgres-data:/var/lib/postgresql/data \
+        -v mp-postgres-data:/var/lib/postgresql/data \
         --replace \
         postgres:16-alpine
     
     # 等待 PostgreSQL 就绪
     echo -n "等待 PostgreSQL 就绪"
     for i in {1..30}; do
-        if podman exec uakweb-postgres pg_isready -U uakweb &> /dev/null; then
+        if podman exec mp-postgres pg_isready -U mp &> /dev/null; then
             echo ""
             print_status "PostgreSQL 已就绪 (localhost:5432)"
             return 0
@@ -64,11 +64,11 @@ start_postgres() {
 # 启动 Quickwit
 start_quickwit() {
     print_status "启动 Quickwit..."
-    podman run -d --name uakweb-quickwit \
+    podman run -d --name mp-quickwit \
         -e QW_ENABLE_OTLP_ENDPOINT=true \
         -p 7280:7280 \
         -p 7281:7281 \
-        -v uakweb-quickwit-data:/quickwit/qwdata \
+        -v mp-quickwit-data:/quickwit/qwdata \
         --replace \
         quickwit/quickwit:latest run
     
@@ -90,13 +90,13 @@ start_quickwit() {
 # 启动 ClickHouse
 start_clickhouse() {
     print_status "启动 ClickHouse..."
-    podman run -d --name uakweb-clickhouse \
+    podman run -d --name mp-clickhouse \
         -e CLICKHOUSE_DB=analytics \
         -e CLICKHOUSE_USER=default \
         -e CLICKHOUSE_PASSWORD= \
         -p 8123:8123 \
         -p 9000:9000 \
-        -v uakweb-clickhouse-data:/var/lib/clickhouse \
+        -v mp-clickhouse-data:/var/lib/clickhouse \
         --replace \
         clickhouse/clickhouse-server:latest
     
@@ -118,9 +118,9 @@ start_clickhouse() {
 # 启动 ScyllaDB (可选)
 start_scylla() {
     print_status "启动 ScyllaDB..."
-    podman run -d --name uakweb-scylla \
+    podman run -d --name mp-scylla \
         -p 9042:9042 \
-        -v uakweb-scylla-data:/var/lib/scylla \
+        -v mp-scylla-data:/var/lib/scylla \
         --replace \
         scylladb/scylla:latest --smp 1 --memory 512M
     
@@ -130,11 +130,11 @@ start_scylla() {
 # 启动 MongoDB (可选)
 start_mongodb() {
     print_status "启动 MongoDB..."
-    podman run -d --name uakweb-mongodb \
+    podman run -d --name mp-mongodb \
         -e MONGO_INITDB_ROOT_USERNAME=admin \
         -e MONGO_INITDB_ROOT_PASSWORD=admin123 \
         -p 27017:27017 \
-        -v uakweb-mongodb-data:/data/db \
+        -v mp-mongodb-data:/data/db \
         --replace \
         mongo:7
     
@@ -144,8 +144,8 @@ start_mongodb() {
 # 停止所有服务
 stop_all() {
     print_status "停止所有服务..."
-    podman stop uakweb-postgres uakweb-quickwit uakweb-clickhouse uakweb-scylla uakweb-mongodb 2>/dev/null || true
-    podman rm uakweb-postgres uakweb-quickwit uakweb-clickhouse uakweb-scylla uakweb-mongodb 2>/dev/null || true
+    podman stop mp-postgres mp-quickwit mp-clickhouse mp-scylla mp-mongodb 2>/dev/null || true
+    podman rm mp-postgres mp-quickwit mp-clickhouse mp-scylla mp-mongodb 2>/dev/null || true
     print_status "所有服务已停止"
 }
 
@@ -153,7 +153,7 @@ stop_all() {
 status() {
     echo "=== 服务状态 ==="
     echo ""
-    podman ps -a --filter "name=uakweb-" --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
+    podman ps -a --filter "name=mp-" --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
 }
 
 # 查看日志
@@ -163,7 +163,7 @@ logs() {
         print_error "请指定服务名: postgres, quickwit, clickhouse, scylla, mongodb"
         exit 1
     fi
-    podman logs -f "uakweb-$service"
+    podman logs -f "mp-$service"
 }
 
 # 显示帮助

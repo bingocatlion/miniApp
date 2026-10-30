@@ -1,5 +1,5 @@
 //! AB-H-23 / AB-H-24: `messages.sendMessage` is one PostgreSQL transaction and idempotent by `random_id`
-//! (design: docs/agent-base/detailed-design/services/ab-im-legacy-send-fix.md, requirements R1–R7).
+//! (design: docs/detailed-design/services/ab-im-legacy-send-fix.md, requirements R1–R7).
 //!
 //! Real PG only: a fully migrated throwaway database per test (tests/support/pg_test_db.rs; needs
 //! TEST_DATABASE_URL or DATABASE_URL, e.g. `eval "$(scripts/migrate/test-env.sh up)"`). The handler runs with the

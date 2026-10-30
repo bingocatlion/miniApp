@@ -3,13 +3,13 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-PROJECT_NAME="${PROJECT_NAME:-uakweb-legacy-app-zero-postgres}"
+PROJECT_NAME="${PROJECT_NAME:-mp-legacy-app-zero-postgres}"
 POSTGRES_IMAGE="${POSTGRES_IMAGE:-postgres:16-alpine}"
 POSTGRES_CONTAINER="${PROJECT_NAME}-db"
 POSTGRES_DATA_DIR_HOST="${POSTGRES_DATA_DIR_HOST:-${REPO_ROOT}/.tmp/docker-postgres/${PROJECT_NAME}}"
-POSTGRES_USER="${POSTGRES_USER:-uakweb}"
-POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-uakweb123}"
-POSTGRES_DB="${POSTGRES_DB:-uakweb}"
+POSTGRES_USER="${POSTGRES_USER:-mp}"
+POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-mp123}"
+POSTGRES_DB="${POSTGRES_DB:-mp}"
 TARGET_APP_ID="${LEGACY_APP_ZERO_TARGET_APP_ID:-4242}"
 MIGRATION_PATH="${REPO_ROOT}/backend/scripts/migrations/postgres_promote_legacy_app_zero_messages_dialogs.sql"
 

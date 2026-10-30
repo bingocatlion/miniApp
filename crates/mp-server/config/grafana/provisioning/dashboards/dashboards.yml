@@ -3,7 +3,7 @@ apiVersion: 1
 providers:
   - name: Backend Observability
     orgId: 1
-    folder: UakWeb Backend
+    folder: Owl Server
     type: file
     disableDeletion: false
     allowUiUpdates: true
@@ -13,7 +13,7 @@ providers:
 
   - name: Backend Legacy Dashboards
     orgId: 1
-    folder: UakWeb Backend Legacy
+    folder: Owl Legacy
     type: file
     disableDeletion: false
     allowUiUpdates: true

@@ -1,4 +1,4 @@
-//! Ported from the UakWeb SQLite factory contract (migration S2, Q7-A): the PostgreSQL DatabaseManager must
+//! Ported from the upstream SQLite factory contract (migration S2, Q7-A): the PostgreSQL DatabaseManager must
 //! expose the native policy-event outbox that the policy aggregate writes in the same transaction.
 #![cfg(feature = "diesel-backend")]
 

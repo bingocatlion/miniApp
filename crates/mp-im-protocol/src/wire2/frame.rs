@@ -3,7 +3,7 @@
 //! Fixed 12-byte big-endian header: `magic u16 = 0xAB57 | version u8 = 2 | type u8 | flags u8 = 0 |
 //! reserved u8 = 0 | header_len u16 | body_len u32`, then `header_len` bytes of extension (HS_INIT prologue
 //! TLVs only) and `body_len` bytes of body. The header is validated *before* any body is buffered, so a peer
-//! can never make the reader wait for an unchecked length (UakWeb gap G6). Inputs starting with the retired
+//! can never make the reader wait for an unchecked length (upstream gap G6). Inputs starting with the retired
 //! `MCAV` magic are rejected with `WIRE_LEGACY_MCAV` and never parsed further.
 
 use super::prologue::Prologue;
@@ -15,7 +15,7 @@ pub const MAGIC: u16 = 0xAB57;
 pub const WIRE_MAJOR: u8 = 2;
 /// Fixed header length.
 pub const HEADER_LEN: usize = 12;
-/// Retired UakWeb `MCAV` v1 magic (always rejected).
+/// Retired legacy `MCAV` v1 magic (always rejected).
 pub const LEGACY_MCAV_MAGIC: u32 = 0x4D43_4156;
 /// RECORD body ceiling = Noise transport message limit (ciphertext incl. 16-byte tag).
 pub const MAX_RECORD_BODY: usize = 65_535;
@@ -117,7 +117,7 @@ pub struct Frame {
 /// Validate the fixed header from `buf` (which may hold only the header). Never looks at the body.
 pub fn validate_header(buf: &[u8], limits: &FrameLimits) -> WireResult<FrameHeader> {
     if buf.len() >= 4 && u32::from_be_bytes([buf[0], buf[1], buf[2], buf[3]]) == LEGACY_MCAV_MAGIC {
-        return Err(err(WireReason::WireLegacyMcav, "UakWeb MCAV v1 frame"));
+        return Err(err(WireReason::WireLegacyMcav, "legacy MCAV v1 frame"));
     }
     if buf.len() < 2 {
         return Err(err(WireReason::WireTruncated, "shorter than magic"));

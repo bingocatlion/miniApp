@@ -1,6 +1,6 @@
-# UakWeb Backend 数据库初始化脚本
+# Owl Server 数据库初始化脚本
 
-本目录包含 UakWeb 后端系统支持的所有数据库的初始化脚本。
+本目录包含 Owl 后端系统支持的所有数据库的初始化脚本。
 
 ## 目录结构
 
@@ -26,10 +26,10 @@ deploy/init/
 
 ```bash
 # 方法1: 使用 psql
-psql -h localhost -U postgres -d uakweb -f init_postgres.sql
+psql -h localhost -U postgres -d mp -f init_postgres.sql
 
 # 方法2: 使用 Docker
-docker exec -i postgres psql -U postgres -d uakweb < init_postgres.sql
+docker exec -i postgres psql -U postgres -d mp < init_postgres.sql
 ```
 
 **包含内容:**
@@ -41,10 +41,10 @@ docker exec -i postgres psql -U postgres -d uakweb < init_postgres.sql
 
 ```bash
 # 方法1: 使用 mysql 客户端
-mysql -h localhost -u root -p uakweb < init_mysql.sql
+mysql -h localhost -u root -p mp < init_mysql.sql
 
 # 方法2: 使用 Docker
-docker exec -i mysql mysql -u root -p uakweb < init_mysql.sql
+docker exec -i mysql mysql -u root -p mp < init_mysql.sql
 ```
 
 **包含内容:**
@@ -58,10 +58,10 @@ docker exec -i mysql mysql -u root -p uakweb < init_mysql.sql
 
 ```bash
 # 方法1: 创建新数据库
-sqlite3 uakweb.db < init_sqlite.sql
+sqlite3 mp.db < init_sqlite.sql
 
 # 方法2: 在 SQLite 中执行
-sqlite3 uakweb.db
+sqlite3 mp.db
 .read init_sqlite.sql
 ```
 
@@ -99,7 +99,7 @@ mongosh < init_mongodb.js
 docker exec -i mongo mongosh < init_mongodb.js
 
 # 方法3: 指定数据库
-mongosh mongodb://localhost:27017/uakweb init_mongodb.js
+mongosh mongodb://localhost:27017/mp init_mongodb.js
 ```
 
 **包含内容:**
@@ -156,10 +156,10 @@ docker exec -i clickhouse clickhouse-client --multiquery < init_clickhouse.sql
 
 ```bash
 # 方法1: 使用 duckdb CLI
-duckdb uakweb_analytics.duckdb < init_duckdb.sql
+duckdb mp_analytics.duckdb < init_duckdb.sql
 
 # 方法2: 在 DuckDB 中执行
-duckdb uakweb_analytics.duckdb
+duckdb mp_analytics.duckdb
 .read init_duckdb.sql
 ```
 
@@ -268,15 +268,15 @@ export QUICKWIT_URL=http://localhost:7280
 backend = "postgres"  # postgres, scylla, mongodb, foundationdb
 
 [database.postgres]
-url = "postgresql://user:password@localhost:5432/uakweb"
+url = "postgresql://user:password@localhost:5432/mp"
 
 [database.scylla]
 nodes = ["localhost:9042"]
-keyspace = "uakweb"
+keyspace = "mp"
 
 [database.mongodb]
 url = "mongodb://localhost:27017"
-database = "uakweb"
+database = "mp"
 
 [analytics]
 enabled = true
@@ -284,7 +284,7 @@ backend = "clickhouse"
 
 [analytics.clickhouse]
 url = "http://localhost:8123"
-database = "uakweb_analytics"
+database = "mp_analytics"
 
 [audit]
 enabled = true

@@ -94,7 +94,7 @@ impl<S: ServerStorage> MessageServer<S> {
         }
     }
 
-    /// Creates a new MessageServer; wire2 keys come from `AB_WIRE2_SERVER_STATIC_KEYS` or, when unset, an
+    /// Creates a new MessageServer; wire2 keys come from `MP_WIRE2_SERVER_STATIC_KEYS` or, when unset, an
     /// ephemeral development key (see [`ServerKeyManager::default`]).
     pub fn new(storage: Arc<S>, config: ServerConfig) -> Self
     where
@@ -3231,7 +3231,7 @@ mod tests {
             tx: s2c_tx,
             rx: c2s_rx,
         };
-        // a well-formed UakWeb MCAV v1 header (the retired ECDH/AES-IGE layer)
+        // a well-formed legacy MCAV v1 header (the retired ECDH/AES-IGE layer)
         c2s_tx
             .send(hex::decode("4d4341560001000000000004000000040000000100000000").unwrap())
             .unwrap();

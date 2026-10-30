@@ -48,7 +48,9 @@ pub mod migration_gate;
 
 // 配置和国际化
 pub mod config;
+// MP_ROLE 解析（services/mp-server.md §4）
 pub mod i18n;
+pub mod roles;
 
 // 监控和审计
 pub mod audit;

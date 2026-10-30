@@ -3,7 +3,7 @@ set -e
 
 # MinIO configuration
 MINIO_ALIAS="myminio"
-MINIO_URL="http://uakweb-minio:9000"
+MINIO_URL="http://mp-minio:9000"
 MINIO_USER="minioadmin"
 MINIO_PASS="minioadmin123"
 
@@ -12,7 +12,7 @@ echo "Initializing MinIO..."
 # Find the network name
 NETWORK_NAME=$(docker network ls --filter "name=backend" --format "{{.Name}}" | head -n 1)
 if [ -z "$NETWORK_NAME" ]; then
-    NETWORK_NAME="uakweb_default" 
+    NETWORK_NAME="mp_default" 
     if ! docker network inspect $NETWORK_NAME >/dev/null 2>&1; then
          echo "Could not find backend network."
          exit 1

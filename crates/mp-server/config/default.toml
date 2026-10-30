@@ -13,6 +13,36 @@ port = 8080
 default_app_id = 0
 
 # ============================================================================
+# 进程角色（services/mp-server.md §4；ids-time-config.md §3）
+# 扁平环境变量 MP_ROLE / MP_INSTANCE_COUNT 覆盖本段，APP__RUNTIME__* 再覆盖扁平变量
+# ============================================================================
+[runtime]
+# all | api | worker | im | auth，多值用逗号（如 "api,auth"）；未知角色启动失败
+role = "all"
+# 同角色实例数；Redis 不可用时内存限流阈值 = 全局 / 本值
+instance_count = 1
+
+# ============================================================================
+# 分发面（HOST_SIGN_WINDOW_SECS）
+# ============================================================================
+[dist]
+host_sign_window_secs = 300
+
+# ============================================================================
+# 后台 worker 框架（WORKER_LEASE_TTL_SECS / WORKER_BATCH_LIMIT，mp-server.md §8）
+# ============================================================================
+[worker]
+lease_ttl_secs = 30
+batch_limit = 1000
+
+# ============================================================================
+# 优雅关停（SHUTDOWN_DRAIN_SECS / SHUTDOWN_TIMEOUT_SECS，mp-server.md §10）
+# ============================================================================
+[shutdown]
+drain_secs = 5
+timeout_secs = 15
+
+# ============================================================================
 # 日志配置 (Tracing)
 # ============================================================================
 [logging]
@@ -35,7 +65,7 @@ rotation = "daily"
 # 数据库配置
 # ============================================================================
 [database]
-url = "postgres://uakweb:uakweb123@localhost:5432/uakweb"
+url = "postgres://mp:mp123@localhost:5432/mp"
 backend = "diesel"
 max_connections = 10
 
@@ -85,7 +115,7 @@ retention_days = 90
 [analytics]
 # 是否启用分析
 enabled = false
-# 后端类型: duckdb, clickhouse, none
+# 后端类型: duckdb, clickhouse, none（ANALYTICS_BACKEND 覆盖）
 backend = "none"
 
 # DuckDB 配置（当 backend = "duckdb" 时生效）
@@ -114,6 +144,8 @@ default_locale = "zh-CN"
 # 搜索引擎配置
 # ============================================================================
 [search]
+# SEARCH_ENGINE 覆盖：none | typesense | meilisearch（ids-time-config.md §3，默认 none）
+engine = "none"
 default_engine = "meilisearch"
 
 [search.retry]

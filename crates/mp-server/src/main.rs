@@ -11,6 +11,8 @@ mod monitoring;
 mod observability;
 #[cfg(feature = "im")]
 mod p2p;
+#[allow(dead_code)] // shared with the library; the binary uses a subset
+mod roles;
 mod security;
 mod services;
 mod storage;
@@ -249,6 +251,26 @@ async fn main() -> std::io::Result<()> {
     // 加载环境变量
     dotenv().ok();
 
+    // mp-server.md §3 step 3, moved first: config/default.toml → config/{RUN_MODE}.toml → config/local.toml →
+    // flat aliases (MP_ROLE, …) → APP__*. A malformed layer stops startup instead of silently using defaults.
+    let app_config = match config::AppConfig::load() {
+        Ok(cfg) => cfg,
+        Err(e) => {
+            eprintln!("failed to load configuration: {e}");
+            std::process::exit(1);
+        }
+    };
+    config::init_config(app_config.clone());
+
+    // mp-server.md §4: MP_ROLE decides surfaces and workers; an unknown role fails startup.
+    let role_set = match roles::RoleSet::parse(&app_config.runtime.role) {
+        Ok(set) => set,
+        Err(e) => {
+            eprintln!("startup failed: {e}");
+            std::process::exit(2);
+        }
+    };
+
     // 解析命令行参数
     let cli = Cli::parse();
 
@@ -321,7 +343,14 @@ async fn main() -> std::io::Result<()> {
         }
     };
 
-    log::info!("Starting server at {}:{}", host, port);
+    log::info!(
+        "Starting server at {}:{} (MP_ROLE={}, surfaces={:?}, workers={:?})",
+        host,
+        port,
+        role_set,
+        role_set.surfaces(),
+        role_set.workers()
+    );
 
     // 初始化国际化服务
     let i18n = I18n::new("locales").expect("Failed to load i18n locales");
@@ -503,11 +532,6 @@ async fn main() -> std::io::Result<()> {
 
     log::info!("Casbin enforcer initialized with database adapter");
 
-    // 加载应用配置
-    let app_config = {
-        use config::AppConfig;
-        AppConfig::load().unwrap_or_default()
-    };
     log::info!("Application configuration loaded {:?}", &app_config);
 
     let monitoring_enabled = env::var("MONITORING_ENABLED")
@@ -551,18 +575,31 @@ async fn main() -> std::io::Result<()> {
         Arc::new(RwLock::new(file_svc))
     };
 
-    // IM runtime（backend-copy-plan §4 / §9）：默认构建不启动、不注册任何 IM app_data
+    // IM runtime（backend-copy-plan §4 / §9）：默认构建不启动、不注册任何 IM app_data；
+    // feature `im` 下只在角色含 `im`（或 `all`）时启动（mp-server.md §3 step 16）
     #[cfg(feature = "im")]
-    let im_runtime = im_bootstrap::bootstrap_im(
-        db_manager,
-        &host,
-        port,
-        system_metrics.clone(),
-        file_service.clone(),
-        audit_manager.clone(),
-    )
-    .await
-    .map(Arc::new);
+    let im_runtime = if role_set.runs_im() {
+        im_bootstrap::bootstrap_im(
+            db_manager,
+            &host,
+            port,
+            system_metrics.clone(),
+            file_service.clone(),
+            audit_manager.clone(),
+        )
+        .await
+        .map(Arc::new)
+    } else {
+        None
+    };
+    #[cfg(feature = "im")]
+    let im_routes_enabled = role_set.runs_im();
+
+    // Role-selected HTTP routes (mp-server.md §4). The upstream `api::configure` routes are console routes
+    // (api role); the per-surface scopes (public / dist / oauth / open) arrive with f2 group 5. Health and
+    // metrics are mounted for every role.
+    let business_routes_enabled = role_set.surfaces().contains(&roles::Surface::Console);
+    // TODO(f2 group 8): start role_set.workers() through the lease framework (no worker exists yet).
 
     // 读取 CORS 配置
     let cors_origins = env::var("CORS_ALLOWED_ORIGINS")
@@ -596,6 +633,7 @@ async fn main() -> std::io::Result<()> {
     let monitoring_enabled_data = monitoring_enabled;
     let metrics_path_data = metrics_path.clone();
 
+    let shutdown_timeout = app_config.shutdown.timeout_secs;
     let server = HttpServer::new(move || {
         // CORS 配置 - 从环境变量读取
         let mut cors = Cors::default();
@@ -713,10 +751,21 @@ async fn main() -> std::io::Result<()> {
             .wrap(middleware::i18n::I18nMiddleware)
             .wrap(middleware::TenantIsolationMiddleware)
             .wrap(middleware::AuthMiddleware::new(auth_service_data.clone()))
-            // API 路由
-            .configure(api::configure)
-            // Integrated messaging + WebSocket routes (feature `im`)
-            .configure(configure_im_routes)
+            // API 路由（console 面，api / all 角色）
+            .configure(|cfg| {
+                if business_routes_enabled {
+                    api::configure(cfg);
+                }
+            })
+            // Integrated messaging + WebSocket routes (feature `im`, im / all 角色)
+            .configure(|cfg| {
+                #[cfg(feature = "im")]
+                if im_routes_enabled {
+                    configure_im_routes(cfg);
+                }
+                #[cfg(not(feature = "im"))]
+                configure_im_routes(cfg);
+            })
     });
 
     let tls_enabled = env::var("APP_TLS_ENABLED")
@@ -801,11 +850,16 @@ async fn main() -> std::io::Result<()> {
     log::info!("Shutting down HTTP server...");
     // The server will stop accepting new connections
     // Give it a few seconds to finish in-flight requests
-    match tokio::time::timeout(std::time::Duration::from_secs(15), server_task).await {
+    match tokio::time::timeout(
+        std::time::Duration::from_secs(shutdown_timeout),
+        server_task,
+    )
+    .await
+    {
         Ok(Ok(Ok(()))) => log::info!("HTTP server shut down cleanly"),
         Ok(Ok(Err(e))) => log::error!("HTTP server error during shutdown: {}", e),
         Ok(Err(e)) => log::error!("Server task panicked: {}", e),
-        Err(_) => log::warn!("HTTP server shutdown timed out after 15s"),
+        Err(_) => log::warn!("HTTP server shutdown timed out after {}s", shutdown_timeout),
     }
 
     log::info!("Server shutdown complete");

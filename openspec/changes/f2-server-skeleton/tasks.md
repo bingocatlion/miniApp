@@ -14,10 +14,10 @@
 - [x] 2.6 上游迁移分组：`migrations/`（core）与 `migrations-im/`，删除 `p2p_*` 两个迁移，`mp-migrate up` 增加 `--set core|core,im`；验证：`rg -l 'p2p_' crates/mp-server/migrations crates/mp-server/migrations-im` 输出为空，`mp-migrate up --set core` 与 `--set core,im` 在空库依次成功
 
 ## 3. 改名与编译矩阵（第 2–3 周，BE2）
-- [ ] 3.1 按 §7 执行 `ab_ → mp_`、`AB_ → MP_` 改名（保留 `ab_im` schema 名与 GUC `ab.tenant_id`），人工复查字符串字面量；验证：`rg -n '\bab_' crates/mp-server/src | rg -v 'ab_im|ab\.tenant_id'` 输出为空
+- [x] 3.1 按 §7 执行 `ab_ → mp_`、`AB_ → MP_` 改名（保留 `ab_im` schema 名与 GUC `ab.tenant_id`），人工复查字符串字面量；验证：`rg -n '\bab_' crates/mp-server/src | rg -v 'ab_im|ab\.tenant_id'` 输出为空
 - [ ] 3.2 清除品牌词并接入 f1 `brand-check`；验证：`brand-check` 作业在 PR 上绿（依赖：f1 任务 2.10）
-- [ ] 3.3 配置文件按 §1 删 `[messaging]`、`[updates]`、`[p2p]`、`[billing]`，新增 `MP_ROLE`、`SEARCH_ENGINE`、`ANALYTICS_BACKEND`、`HOST_SIGN_WINDOW_SECS`、`WORKER_*`、`SHUTDOWN_*`、`MP_INSTANCE_COUNT`；`AppConfig::load()` 提前到启动第一步；验证：单测 `should_load_layers_in_order_when_env_overrides` 断言 default → RUN_MODE → local → `APP__` 覆盖顺序
-- [ ] 3.4 实现 `roles.rs`：`MP_ROLE` 逗号多值解析与角色 → HTTP 面 / worker 映射（`services/mp-server.md` §4）；验证：`should_parse_api_and_auth_when_role_is_comma_list`、`should_fail_startup_when_role_unknown` 通过
+- [x] 3.3 配置文件按 §1 删 `[messaging]`、`[updates]`、`[p2p]`、`[billing]`，新增 `MP_ROLE`、`SEARCH_ENGINE`、`ANALYTICS_BACKEND`、`HOST_SIGN_WINDOW_SECS`、`WORKER_*`、`SHUTDOWN_*`、`MP_INSTANCE_COUNT`；`AppConfig::load()` 提前到启动第一步；验证：单测 `should_load_layers_in_order_when_env_overrides` 断言 default → RUN_MODE → local → `APP__` 覆盖顺序
+- [x] 3.4 实现 `roles.rs`：`MP_ROLE` 逗号多值解析与角色 → HTTP 面 / worker 映射（`services/mp-server.md` §4）；验证：`should_parse_api_and_auth_when_role_is_comma_list`、`should_fail_startup_when_role_unknown` 通过
 - [ ] 3.5 跑通五种编译组合（默认、`--no-default-features --features diesel-backend`、`--features im`、`--features scylla-backend,redis-cache,mq-nats,search-typesense,otel`、`--all-features`），`--all-features` 中 analytics 失败时登记到 f4；验证：f1 `test-features`、`test-no-default` 作业在 `crates/mp-server` 上运行且除已登记项外全绿（依赖：f1 任务 2.6）
 - [x] 3.6 默认构建不含 IM 符号；验证：`cargo build -p mp-server && nm target/debug/mp-server | grep -c messaging` 输出 0
 
@@ -114,3 +114,9 @@
 
 - [ ] 14.1 第 10 周交接：第 5、7、9–13 组全部测试在 CI 绿，覆盖率改动行 ≥ 90%；向 f3、f4、f5 与 MVP1 交付 `docs/server/README.md`（如何挂载方法、写 TenantTx、注册 worker、写 outbox、选限流维度）；验证：`coverage` 作业绿，README 中示例代码被 `cargo test --doc -p mp-server` 编译通过
 - [ ] 14.2 第 14 周 G4 复核 F 退出标准第 1–3 条：全部 feature 组合（含 `im`、`scylla-backend`、`search-*`、`analytics-*`）编译通过；上游后端测试全绿；RLS 未设租户必拒、Instrumentation 断言租户谓词；验证：`docs/gates/G4-f2.md` 记录 CI 运行链接与计数（依赖：f4 任务 13.1、13.3（分析双后端合入）、f5 任务 2.1–2.6（IM 测试移植合入））
+
+## CI 跟进（GitHub Actions 计费恢复前暂缓勾选）
+
+以下任务的实现已完成，本地等价检查已通过；验收写的是 CI 作业变绿，CI 恢复后按原验收复核再勾选。
+- 3.2：本地 `node scripts/ci/brand-check.mjs` 输出 clean（2026-10-30）。
+- 3.5：本地五种组合 `cargo check -p mp-server --all-targets` 全部通过，`--all-features` 下 analytics 无失败，无需登记到 f4（2026-10-30）。

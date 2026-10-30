@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-PROJECT_NAME="${PROJECT_NAME:-uakweb-authorization-policy-postgres}"
+PROJECT_NAME="${PROJECT_NAME:-mp-authorization-policy-postgres}"
 POSTGRES_CONTAINER="${PROJECT_NAME}-db"
 NETWORK_NAME="${PROJECT_NAME}-net"
 POSTGRES_PORT="${POSTGRES_PORT:-15466}"
@@ -13,7 +13,7 @@ TASK_TMP_DIR="${TASK_TMP_DIR:-/Volumes/CodeMain/tmp}"
   exit 1
 }
 mkdir -p "${TASK_TMP_DIR}"
-TARGET_DIR="${CARGO_TARGET_DIR:-$(mktemp -d "${TASK_TMP_DIR}/uakweb-authorization-policy-postgres-target.XXXXXX")}"
+TARGET_DIR="${CARGO_TARGET_DIR:-$(mktemp -d "${TASK_TMP_DIR}/mp-authorization-policy-postgres-target.XXXXXX")}"
 cleanup_target=false
 if [[ -z "${CARGO_TARGET_DIR:-}" ]]; then
   cleanup_target=true
@@ -36,14 +36,14 @@ trap cleanup EXIT
 docker network create "${NETWORK_NAME}" >/dev/null 2>&1 || true
 docker run -d --name "${POSTGRES_CONTAINER}" --network "${NETWORK_NAME}" \
   -p "127.0.0.1:${POSTGRES_PORT}:5432" \
-  -e POSTGRES_USER=uakweb -e POSTGRES_PASSWORD=uakweb123 -e POSTGRES_DB=uakweb \
+  -e POSTGRES_USER=mp -e POSTGRES_PASSWORD=mp123 -e POSTGRES_DB=mp \
   postgres:16-alpine >/dev/null
 
 for _ in $(seq 1 60); do
-  if docker exec "${POSTGRES_CONTAINER}" pg_isready -U uakweb -d uakweb >/dev/null 2>&1; then
+  if docker exec "${POSTGRES_CONTAINER}" pg_isready -U mp -d mp >/dev/null 2>&1; then
     cd "${REPO_ROOT}"
     PROTOC="${PROTOC_BIN}" AUTHORIZATION_POLICY_POSTGRES_REQUIRED=1 \
-      DATABASE_URL="postgres://uakweb:uakweb123@127.0.0.1:${POSTGRES_PORT}/uakweb" \
+      DATABASE_URL="postgres://mp:mp123@127.0.0.1:${POSTGRES_PORT}/mp" \
       CARGO_TARGET_DIR="${TARGET_DIR}" \
       cargo test --manifest-path backend/Cargo.toml --no-default-features --features diesel-backend \
         --test authorization_policy_repository_postgres_contract_test -- --nocapture --test-threads=1

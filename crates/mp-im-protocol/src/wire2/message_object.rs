@@ -1,6 +1,6 @@
-//! IM message object with `sender_kind` and the Bot chain envelope (wire2-spec §18, `agentbase.im.v1.MessageObject`).
+//! IM message object with `sender_kind` and the Bot chain envelope (wire2-spec §18, `im.v1.MessageObject`).
 //!
-//! Field numbers equal the frozen lock entries (`agentbase.im.v1.MessageObject`, `agentbase.common.v1.BotChain`).
+//! Field numbers equal the frozen lock entries (`im.v1.MessageObject`, `common.v1.BotChain`).
 //! [`validate_message_object`] mirrors `scripts/dd/wire-ref/pb.mjs validateMessageObject()`.
 
 /// `google.protobuf.Timestamp`.
@@ -14,7 +14,7 @@ pub struct Timestamp {
     pub nanos: i32,
 }
 
-/// `agentbase.common.v1.BotChain`.
+/// `common.v1.BotChain`.
 #[derive(Clone, PartialEq, prost::Message)]
 pub struct BotChain {
     /// Causing message/event ref.
@@ -34,7 +34,7 @@ pub struct BotChain {
     pub intent: i32,
 }
 
-/// `agentbase.im.v1.MessageObject`.
+/// `im.v1.MessageObject`.
 #[derive(Clone, PartialEq, prost::Message)]
 pub struct MessageObject {
     /// `msg_…`.

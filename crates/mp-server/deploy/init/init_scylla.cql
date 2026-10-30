@@ -1,22 +1,22 @@
 -- ============================================================================
 -- ScyllaDB / Cassandra 初始化脚本
--- UakWeb Backend Database Schema
+-- Owl Server Database Schema
 -- ============================================================================
 -- 使用方法:
 --   cqlsh -f init_scylla.cql
 -- 或在 Docker/Podman 中:
---   podman exec -i uakweb-scylla cqlsh < init_scylla.cql
+--   podman exec -i mp-scylla cqlsh < init_scylla.cql
 -- ============================================================================
 
 -- 创建 Keyspace
-CREATE KEYSPACE IF NOT EXISTS uakweb
+CREATE KEYSPACE IF NOT EXISTS mp
 WITH replication = {
     'class': 'SimpleStrategy',
     'replication_factor': 1
 }
 AND durable_writes = true;
 
-USE uakweb;
+USE mp;
 
 -- ============================================================================
 -- 租户表

@@ -83,7 +83,7 @@ update_sqlite_password() {
 
   command -v sqlite3 >/dev/null 2>&1 || { echo "ERROR: sqlite3 not found" >&2; exit 2; }
 
-  local raw_db="${SQLITE_DATABASE_URL:-${DATABASE_URL:-uakweb.db}}"
+  local raw_db="${SQLITE_DATABASE_URL:-${DATABASE_URL:-mp.db}}"
   local db_path
   db_path="$(normalize_sqlite_path "$(trim "${raw_db}")")"
   if [[ -z "${db_path}" ]]; then

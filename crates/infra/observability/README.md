@@ -1,7 +1,7 @@
 # mp-observability — OTel traces + scrubbed JSON logs (AB-P0-11)
 
-Implements [ADR-0014](../../../docs/agent-base/adr/0014-observability-and-logging-policy.md) and
-[observability.md](../../../docs/agent-base/detailed-design/ops/observability.md) §1–§4 for every Rust service.
+Implements [ADR-0014](../../../docs/adr/0014-observability-and-logging-policy.md) and
+[observability.md](../../../docs/detailed-design/ops/observability.md) §1–§4 for every Rust service.
 
 | API | What it does |
 |---|---|

@@ -18,7 +18,7 @@
       "title": "Updates getChannelDifference traces",
       "tooltip": "Open Tempo Explore for updates.getChannelDifference handler traces",
       "type": "link",
-      "url": "/explore?schemaVersion=1&panes=%7B%22updatesChannelDifference%22:%7B%22datasource%22:%22tempo%22,%22queries%22:%5B%7B%22refId%22:%22TraceQL%22,%22query%22:%22%7B%20resource.service.namespace%3D%5C%22uakweb%5C%22%20%26%26%20name%3D%5C%22handle%5C%22%20%7D%22%7D%5D,%22range%22:%7B%22from%22:%22now-24h%22,%22to%22:%22now%22%7D%7D%7D"
+      "url": "/explore?schemaVersion=1&panes=%7B%22updatesChannelDifference%22:%7B%22datasource%22:%22tempo%22,%22queries%22:%5B%7B%22refId%22:%22TraceQL%22,%22query%22:%22%7B%20resource.service.namespace%3D%5C%22mp-platform%5C%22%20%26%26%20name%3D%5C%22handle%5C%22%20%7D%22%7D%5D,%22range%22:%7B%22from%22:%22now-24h%22,%22to%22:%22now%22%7D%7D%7D"
     },
     {
       "asDropdown": false,
@@ -30,7 +30,7 @@
       "title": "E2EE traces",
       "tooltip": "Open Tempo Explore for E2EE secret chat traces",
       "type": "link",
-      "url": "/explore?schemaVersion=1&panes=%7B%22e2ee%22:%7B%22datasource%22:%22tempo%22,%22queries%22:%5B%7B%22refId%22:%22TraceQL%22,%22query%22:%22%7B%20resource.service.namespace%3D%5C%22uakweb%5C%22%20%26%26%20name%3D%5C%22backend.e2ee.secret_chat%5C%22%20%7D%22%7D%5D,%22range%22:%7B%22from%22:%22now-24h%22,%22to%22:%22now%22%7D%7D%7D"
+      "url": "/explore?schemaVersion=1&panes=%7B%22e2ee%22:%7B%22datasource%22:%22tempo%22,%22queries%22:%5B%7B%22refId%22:%22TraceQL%22,%22query%22:%22%7B%20resource.service.namespace%3D%5C%22mp-platform%5C%22%20%26%26%20name%3D%5C%22backend.e2ee.secret_chat%5C%22%20%7D%22%7D%5D,%22range%22:%7B%22from%22:%22now-24h%22,%22to%22:%22now%22%7D%7D%7D"
     }
   ],
   "panels": [
@@ -146,7 +146,7 @@
           "links": [
             {
               "title": "Open updates.getChannelDifference traces",
-              "url": "/explore?schemaVersion=1&panes=%7B%22updatesChannelDifference%22:%7B%22datasource%22:%22tempo%22,%22queries%22:%5B%7B%22refId%22:%22TraceQL%22,%22query%22:%22%7B%20resource.service.namespace%3D%5C%22uakweb%5C%22%20%26%26%20name%3D%5C%22handle%5C%22%20%7D%22%7D%5D,%22range%22:%7B%22from%22:%22now-24h%22,%22to%22:%22now%22%7D%7D%7D"
+              "url": "/explore?schemaVersion=1&panes=%7B%22updatesChannelDifference%22:%7B%22datasource%22:%22tempo%22,%22queries%22:%5B%7B%22refId%22:%22TraceQL%22,%22query%22:%22%7B%20resource.service.namespace%3D%5C%22mp-platform%5C%22%20%26%26%20name%3D%5C%22handle%5C%22%20%7D%22%7D%5D,%22range%22:%7B%22from%22:%22now-24h%22,%22to%22:%22now%22%7D%7D%7D"
             }
           ]
         },
@@ -194,7 +194,7 @@
   "refresh": "10s",
   "schemaVersion": 39,
   "tags": [
-    "uakweb",
+    "mp",
     "backend",
     "im"
   ],

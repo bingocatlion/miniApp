@@ -112,7 +112,7 @@ impl RateLimiter {
             #[cfg(feature = "redis-cache")]
             redis_conn: None,
             #[cfg(feature = "redis-cache")]
-            redis_key_prefix: "uakweb:gateway:ratelimit".to_string(),
+            redis_key_prefix: "mp:gateway:ratelimit".to_string(),
         }
     }
 
@@ -156,7 +156,7 @@ impl RateLimiter {
             Ok(conn) => {
                 self.redis_conn = Some(Arc::new(Mutex::new(conn)));
                 self.redis_key_prefix = std::env::var("RATE_LIMIT_REDIS_PREFIX")
-                    .unwrap_or_else(|_| "uakweb:gateway:ratelimit".to_string());
+                    .unwrap_or_else(|_| "mp:gateway:ratelimit".to_string());
             }
             Err(e) => {
                 warn!(

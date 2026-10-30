@@ -1,4 +1,4 @@
-//! Ported from the UakWeb PostgreSQL runtime test (migration S2, decision Q7-A): the PostgreSQL r2d2 pool built by
+//! Ported from the upstream PostgreSQL runtime test (migration S2, decision Q7-A): the PostgreSQL r2d2 pool built by
 //! `establish_connection_pool` must drive the same pool gauge lifecycle (label db_backend="postgres").
 #![cfg(feature = "diesel-backend")]
 

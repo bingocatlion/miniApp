@@ -35,11 +35,10 @@ pub async fn assert_endpoint_outbox_fails_over_to_second_node(
     app_id: i64,
     backend_name: &str,
 ) {
-    let endpoint = std::env::var("UAKWEB_TEST_NATS_URL")
-        .unwrap_or_else(|_| "nats://127.0.0.1:4222".to_owned());
+    let endpoint =
+        std::env::var("MP_TEST_NATS_URL").unwrap_or_else(|_| "nats://127.0.0.1:4222".to_owned());
     let run_id = Uuid::new_v4().simple().to_string();
-    let subject_prefix =
-        format!("uakweb.device-token-endpoint-outbox.cluster.{backend_name}.{run_id}");
+    let subject_prefix = format!("mp.device-token-endpoint-outbox.cluster.{backend_name}.{run_id}");
     let observer_group = format!("device-token-endpoint-{backend_name}-cluster-observer-{run_id}");
     let adapter = Arc::new(
         NatsAdapter::new(
@@ -47,7 +46,7 @@ pub async fn assert_endpoint_outbox_fails_over_to_second_node(
                 .backend(MqBackend::Nats)
                 .endpoint(endpoint)
                 .client_id(format!(
-                    "uakweb-device-token-endpoint-{backend_name}-node-b-{run_id}"
+                    "mp-device-token-endpoint-{backend_name}-node-b-{run_id}"
                 ))
                 .nats(NatsConfig {
                     subject_prefix: Some(subject_prefix),

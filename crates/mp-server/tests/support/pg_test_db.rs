@@ -1,11 +1,11 @@
 //! Throwaway PostgreSQL databases for repository contract tests (migration S2, decision Q7-A).
 //!
-//! Replaces the in-memory SQLite pools the UakWeb contract tests used. Each call creates a fresh
+//! Replaces the in-memory SQLite pools the upstream contract tests used. Each call creates a fresh
 //! database on the server named by `DATABASE_URL` (or `TEST_DATABASE_URL`), applies every
 //! `migrations/*/up.sql` in lexical order, and returns a diesel r2d2 pool bound to it. Databases are
 //! isolated per call, so tests never observe each other's rows. A test cannot drop its own database (its pool lives
-//! until the process ends); instead the first fresh database of every test process reclaims the `ab_t_*` databases
-//! of test processes that have exited ([`reclaim_orphan_databases`]; keep them with `AB_TEST_KEEP_DBS=1`).
+//! until the process ends); instead the first fresh database of every test process reclaims the `mp_t_*` databases
+//! of test processes that have exited ([`reclaim_orphan_databases`]; keep them with `MP_TEST_KEEP_DBS=1`).
 //!
 //! Missing `DATABASE_URL` is a hard failure: these contract tests must not silently pass without a
 //! database. Start one with `eval "$(scripts/migrate/test-env.sh up)"`.
@@ -100,9 +100,9 @@ fn with_database(url: &str, db: &str) -> String {
 /// Ordered list of `up.sql` files: the core group `migrations/`, then (feature `im`) the im group `migrations-im/`
 /// (f2 task 2.6, backend-copy-plan.md §5).
 fn migration_files() -> Vec<PathBuf> {
-    // AB_TEST_MIGRATIONS_DIR (optional): an alternative migrations directory, used to record RED evidence of
+    // MP_TEST_MIGRATIONS_DIR (optional): an alternative migrations directory, used to record RED evidence of
     // schema contract tests against a subset of the migrations without touching the shared tree.
-    let roots: Vec<PathBuf> = match std::env::var_os("AB_TEST_MIGRATIONS_DIR") {
+    let roots: Vec<PathBuf> = match std::env::var_os("MP_TEST_MIGRATIONS_DIR") {
         Some(dir) => vec![PathBuf::from(dir)],
         None => {
             let base = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -133,15 +133,15 @@ pub fn with_database_for_tests(url: &str, db: &str) -> String {
 }
 
 /// Name prefix of every throwaway database this harness creates (see [`fresh_database_url`]).
-pub const TEST_DB_PREFIX: &str = "ab_t_";
+pub const TEST_DB_PREFIX: &str = "mp_t_";
 
 /// Set to keep every throwaway database (post-mortem debugging); disables [`reclaim_orphan_databases`].
-pub const KEEP_DBS_ENV: &str = "AB_TEST_KEEP_DBS";
+pub const KEEP_DBS_ENV: &str = "MP_TEST_KEEP_DBS";
 
 /// Reclaim runs once per test process, before its first fresh database.
 static RECLAIM_ONCE: std::sync::Once = std::sync::Once::new();
 
-/// PID of the test process that created an `ab_t_<label>_<pid>_<nanos>_<counter>` database, if the name has one.
+/// PID of the test process that created an `mp_t_<label>_<pid>_<nanos>_<counter>` database, if the name has one.
 /// The label may contain `_`, so the PID is the third segment from the end.
 pub fn owner_pid(name: &str) -> Option<u32> {
     let rest = name.strip_prefix(TEST_DB_PREFIX)?;
@@ -168,7 +168,7 @@ fn process_alive(pid: u32) -> bool {
         .unwrap_or(true)
 }
 
-/// Drops the `ab_t_*` databases of test processes that have exited and returns how many were dropped.
+/// Drops the `mp_t_*` databases of test processes that have exited and returns how many were dropped.
 ///
 /// Test pools live until their process ends, so a test cannot drop its own database; without this sweep a pass A
 /// left ~60 migrated databases (~1.3 GB of tmpfs in the test VM) behind. Databases of the current process, of
@@ -236,7 +236,7 @@ pub fn fresh_database_url(label: &str) -> String {
         .unwrap_or_default()
         .as_nanos();
     let name = format!(
-        "ab_t_{}_{}_{}_{}",
+        "mp_t_{}_{}_{}_{}",
         label
             .chars()
             .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
@@ -355,13 +355,13 @@ fn build_pool(
         .expect("build PostgreSQL test pool")
 }
 
-/// Tenant that owns the default protocol apps of a migrated test database (the UakWeb default tenant id).
+/// Tenant that owns the default protocol apps of a migrated test database (the upstream default tenant id).
 pub const DEFAULT_TEST_TENANT: &str = "00000000-0000-0000-0000-000000000001";
 
-/// Registers the protocol apps the ported UakWeb fixtures write with (app 0 = column default, the configured
+/// Registers the protocol apps the ported upstream fixtures write with (app 0 = column default, the configured
 /// default app) to [`DEFAULT_TEST_TENANT`]. Since S4-C02 every IM row needs an app bound to a tenant
 /// (ab_im.derive_tenant_id fails closed otherwise); real deployments register apps through provisioning. Skipped
-/// when the alignment migrations are absent (AB_TEST_MIGRATIONS_DIR subsets).
+/// when the alignment migrations are absent (MP_TEST_MIGRATIONS_DIR subsets).
 fn bind_default_test_apps(conn: &mut PgConnection) {
     let default_app = mp_server::config::get_default_app_id();
     let sql = format!(

@@ -69,16 +69,16 @@ fn policy_consumer(
 #[tokio::test]
 #[ignore = "requires a real NATS broker with JetStream; run backend/scripts/authorization-policy-event-nats-docker-test.sh"]
 async fn nats_two_node_policy_event_broadcasts_and_rejects_stale_versions() {
-    let endpoint = std::env::var("UAKWEB_TEST_NATS_URL")
-        .unwrap_or_else(|_| "nats://127.0.0.1:4222".to_owned());
+    let endpoint =
+        std::env::var("MP_TEST_NATS_URL").unwrap_or_else(|_| "nats://127.0.0.1:4222".to_owned());
     let run_id = Uuid::new_v4().simple().to_string();
-    let subject_prefix = format!("uakweb.authorization-policy.test.{run_id}");
+    let subject_prefix = format!("mp.authorization-policy.test.{run_id}");
 
     let publisher = Arc::new(
         NatsAdapter::new(&nats_config(
             &endpoint,
             &subject_prefix,
-            format!("uakweb-policy-publisher-{run_id}"),
+            format!("mp-policy-publisher-{run_id}"),
         ))
         .await
         .expect("publisher NATS connection should be available"),
@@ -92,7 +92,7 @@ async fn nats_two_node_policy_event_broadcasts_and_rejects_stale_versions() {
         NatsAdapter::new(&nats_config(
             &endpoint,
             &subject_prefix,
-            format!("uakweb-policy-node-a-{run_id}"),
+            format!("mp-policy-node-a-{run_id}"),
         ))
         .await
         .expect("node A NATS connection should be available"),
@@ -101,7 +101,7 @@ async fn nats_two_node_policy_event_broadcasts_and_rejects_stale_versions() {
         NatsAdapter::new(&nats_config(
             &endpoint,
             &subject_prefix,
-            format!("uakweb-policy-node-b-{run_id}"),
+            format!("mp-policy-node-b-{run_id}"),
         ))
         .await
         .expect("node B NATS connection should be available"),

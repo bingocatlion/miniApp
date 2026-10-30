@@ -2,13 +2,13 @@
 //! tests/support/pg_test_db.rs; needs TEST_DATABASE_URL or DATABASE_URL).
 //!
 //! Contract per task:
-//! * C03 tenant_app_id_mappings upsert binds an Agent Base app + environment (deterministic interim binding).
+//! * C03 tenant_app_id_mappings upsert binds a platform app + environment (deterministic interim binding).
 //! * C04 new users get a subject and the AB defaults; no FK to Core tenants.
 //! * C05 messages: UUIDv7 msg_uid; idempotent send by (app, sender, client_message_id) with the same content;
 //!   a different content is REQUEST_CONFLICT; im_send_dedup and domain_outbox commit with the message (C16).
 //! * C06/C07 member intervals + member_revision; 201st member CutoverGroup; set-once cutover pointers.
 //! * C09 contact request flow; host mirrors read-only.
-//! * C10 shared dialogs (owner None) are stored with owner 0 and keep the UakWeb owner semantics.
+//! * C10 shared dialogs (owner None) are stored with owner 0 and keep the upstream owner semantics.
 //! * C11 legacy messages tables are gone.
 //! * C12 runtime tables exist by migration; dead letters carry app/tenant; counters/cleanup runtime columns.
 //! * C13 a pts counter reset bumps stream_epoch; the epoch never decreases.
@@ -121,7 +121,7 @@ fn message(
 // ---------------------------------------------------------------- C03 / C04
 
 #[tokio::test]
-async fn c03_mapping_upsert_binds_an_agent_base_app_and_environment() {
+async fn c03_mapping_upsert_binds_an_platform_app_and_environment() {
     let pool = pool("c03_mapping");
     let tenant = Uuid::now_v7();
     exec(
@@ -149,7 +149,7 @@ async fn c03_mapping_upsert_binds_an_agent_base_app_and_environment() {
         mp_server::repository::diesel_impl::legacy_ab_app_id(tenant, 301).to_string(),
         expected.split('/').next().unwrap()
     );
-    // one Agent Base app + environment binds exactly one protocol app_id
+    // one mp-platform app + environment binds exactly one protocol app_id
     let err = try_exec(
         &pool,
         &format!(

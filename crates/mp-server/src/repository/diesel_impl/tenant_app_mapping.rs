@@ -241,7 +241,7 @@ fn row_to_entity(row: TenantAppMappingSqlRow) -> Result<TenantAppMappingEntity, 
     })
 }
 
-/// Interim Agent Base app id of a protocol app_id registered without a Core provisioning event (S4-C03).
+/// Interim mp-platform app id of a protocol app_id registered without a Core provisioning event (S4-C03).
 /// Same derivation as SQL `ab_im.legacy_ab_app_id(tenant, app)`: first 16 bytes of
 /// sha256("ab-im-legacy-app:<tenant>:<app_id>").
 pub fn legacy_ab_app_id(tenant_id: Uuid, app_id: i64) -> Uuid {
@@ -262,11 +262,11 @@ fn upsert_tenant_app_mapping(
 
     #[cfg(feature = "diesel-backend")]
     {
-        // S4-C03: every app_id is bound to one Agent Base app + environment. Admin/seed upserts predate Core app
+        // S4-C03: every app_id is bound to one mp-platform app + environment. Admin/seed upserts predate Core app
         // provisioning events, so a new row gets the interim deterministic binding (legacy_ab_app_id, production);
         // an existing binding is never rewritten by a label update.
         diesel::sql_query(
-            "INSERT INTO tenant_app_id_mappings (tenant_id, app_id, label, created_at, updated_at, ab_app_id, environment) \
+            "INSERT INTO tenant_app_id_mappings (tenant_id, app_id, label, created_at, updated_at, ab_app_id /* ab_im column */, environment) \
              VALUES ($1, $2, $3, NOW(), NOW(), $4, 'production') \
              ON CONFLICT (tenant_id, app_id) DO UPDATE SET label = EXCLUDED.label, updated_at = NOW()",
         )

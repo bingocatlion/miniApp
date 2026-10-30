@@ -6,7 +6,7 @@ runner="${script_dir}/../authorization-policy-postgres-process-restart-docker-te
 
 test -x "${runner}"
 grep -F 'TASK_TMP_DIR="${TASK_TMP_DIR:-/Volumes/CodeMain/tmp}"' "${runner}"
-grep -F 'mktemp -d "${TASK_TMP_DIR}/uakweb-authorization-policy-postgres-process-restart.XXXXXX"' "${runner}"
+grep -F 'mktemp -d "${TASK_TMP_DIR}/mp-authorization-policy-postgres-process-restart.XXXXXX"' "${runner}"
 grep -F 'AUTHORIZATION_POLICY_POSTGRES_PROCESS_PHASE=create' "${runner}"
 grep -F 'docker stop "${NATS_CONTAINER}"' "${runner}"
 grep -F 'AUTHORIZATION_POLICY_POSTGRES_PROCESS_PHASE=fail_publish' "${runner}"

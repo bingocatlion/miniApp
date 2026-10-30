@@ -222,7 +222,7 @@ fn cron_casbin_action() -> String {
 
 /// Casbin objects granted to the cron service account, from `CRON_CASBIN_OBJECTS` (comma separated).
 ///
-/// There is no implicit default object: the only UakWeb default was the removed cross-server health
+/// There is no implicit default object: the only upstream default was the removed cross-server health
 /// route (user decision 2026-10-27), so an unset or blank value grants nothing (fail-closed).
 fn cron_casbin_objects() -> Vec<String> {
     env_non_empty_value(CRON_CASBIN_OBJECTS_ENV)

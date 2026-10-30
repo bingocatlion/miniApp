@@ -1,7 +1,7 @@
 //! App-scoped billing/quota checker contract shared by messaging, file and channel handlers.
 //!
-//! Moved out of the removed UakWeb cross-server module (user decision 2026-10-27, see
-//! docs/agent-base/verification/migration/fed-notes.md); behavior is unchanged.
+//! Moved out of the removed upstream cross-server module (user decision 2026-10-27, see
+//! docs/verification/migration/fed-notes.md); behavior is unchanged.
 
 use async_trait::async_trait;
 use im_protocol::error::ProtocolError;

@@ -1116,16 +1116,16 @@ fn node2_write_consumer_from_vec(
 async fn nats_jetstream_producer(
     metrics: Arc<SystemMetrics>,
 ) -> (String, MqConfig, Arc<NatsAdapter>, MqEventProducerAdapter) {
-    let endpoint = std::env::var("UAKWEB_TEST_NATS_URL")
-        .unwrap_or_else(|_| "nats://127.0.0.1:4222".to_string());
+    let endpoint =
+        std::env::var("MP_TEST_NATS_URL").unwrap_or_else(|_| "nats://127.0.0.1:4222".to_string());
     let run_id = uuid::Uuid::new_v4().simple().to_string();
     let topic = format!("{TOPIC}.{run_id}");
     let config = MqConfig::builder()
         .backend(MqBackend::Nats)
         .endpoint(endpoint)
-        .client_id(format!("uakweb-updates-shared-mq-test-{run_id}"))
+        .client_id(format!("mp-updates-shared-mq-test-{run_id}"))
         .nats(NatsConfig {
-            subject_prefix: Some(format!("uakweb.test.{run_id}")),
+            subject_prefix: Some(format!("mp.test.{run_id}")),
             use_jetstream: true,
             ..NatsConfig::default()
         })
@@ -1711,10 +1711,10 @@ async fn node2_real_nats_push_reaches_message_server_online_device() {
 #[ignore = "requires a real NATS broker with JetStream; run backend/scripts/updates-shared-mq-nats-docker-test.sh"]
 async fn protocol_server_background_consumer_delivers_real_nats_push_to_online_device() {
     let metrics = Arc::new(SystemMetrics::default());
-    let endpoint = std::env::var("UAKWEB_TEST_NATS_URL")
-        .unwrap_or_else(|_| "nats://127.0.0.1:4222".to_string());
+    let endpoint =
+        std::env::var("MP_TEST_NATS_URL").unwrap_or_else(|_| "nats://127.0.0.1:4222".to_string());
     let run_id = uuid::Uuid::new_v4().simple().to_string();
-    let subject_prefix = format!("uakweb.protocol-server.test.{run_id}");
+    let subject_prefix = format!("mp.protocol-server.test.{run_id}");
 
     let _protocol_storage = EnvVarGuard::set("PROTOCOL_STORAGE_BACKEND", Some("memory"));
     let _updates_storage = EnvVarGuard::set("UPDATES_STORAGE_BACKEND", Some("memory"));
@@ -1733,7 +1733,7 @@ async fn protocol_server_background_consumer_delivers_real_nats_push_to_online_d
     let config = MqConfig::builder()
         .backend(MqBackend::Nats)
         .endpoint(endpoint)
-        .client_id(format!("uakweb-protocol-server-nats-test-{run_id}"))
+        .client_id(format!("mp-protocol-server-nats-test-{run_id}"))
         .nats(NatsConfig {
             subject_prefix: Some(subject_prefix),
             use_jetstream: true,
@@ -1860,10 +1860,10 @@ async fn protocol_server_background_consumer_delivers_real_nats_push_to_online_d
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires a real NATS broker with JetStream; run backend/scripts/updates-shared-mq-nats-docker-test.sh"]
 async fn protocol_servers_invalidate_only_the_target_authorization_policy_cache_scope() {
-    let endpoint = std::env::var("UAKWEB_TEST_NATS_URL")
-        .unwrap_or_else(|_| "nats://127.0.0.1:4222".to_string());
+    let endpoint =
+        std::env::var("MP_TEST_NATS_URL").unwrap_or_else(|_| "nats://127.0.0.1:4222".to_string());
     let run_id = Uuid::new_v4().simple().to_string();
-    let subject_prefix = format!("uakweb.policy-cache.test.{run_id}");
+    let subject_prefix = format!("mp.policy-cache.test.{run_id}");
     let group_a = format!("policy-cache-node-a-{run_id}");
     let group_b = format!("policy-cache-node-b-{run_id}");
 
@@ -1881,7 +1881,7 @@ async fn protocol_servers_invalidate_only_the_target_authorization_policy_cache_
     let config = MqConfig::builder()
         .backend(MqBackend::Nats)
         .endpoint(endpoint)
-        .client_id(format!("uakweb-policy-cache-publisher-{run_id}"))
+        .client_id(format!("mp-policy-cache-publisher-{run_id}"))
         .nats(NatsConfig {
             subject_prefix: Some(subject_prefix),
             use_jetstream: true,
@@ -2026,10 +2026,10 @@ async fn protocol_servers_invalidate_only_the_target_authorization_policy_cache_
 #[ignore = "requires a real NATS broker with JetStream; run backend/scripts/updates-shared-mq-nats-docker-test.sh"]
 async fn protocol_server_background_consumer_delivers_real_nats_push_to_actix_websocket() {
     let metrics = Arc::new(SystemMetrics::default());
-    let endpoint = std::env::var("UAKWEB_TEST_NATS_URL")
-        .unwrap_or_else(|_| "nats://127.0.0.1:4222".to_string());
+    let endpoint =
+        std::env::var("MP_TEST_NATS_URL").unwrap_or_else(|_| "nats://127.0.0.1:4222".to_string());
     let run_id = uuid::Uuid::new_v4().simple().to_string();
-    let subject_prefix = format!("uakweb.protocol-ws.test.{run_id}");
+    let subject_prefix = format!("mp.protocol-ws.test.{run_id}");
 
     let _protocol_storage = EnvVarGuard::set("PROTOCOL_STORAGE_BACKEND", Some("memory"));
     let _updates_storage = EnvVarGuard::set("UPDATES_STORAGE_BACKEND", Some("memory"));
@@ -2049,7 +2049,7 @@ async fn protocol_server_background_consumer_delivers_real_nats_push_to_actix_we
     let config = MqConfig::builder()
         .backend(MqBackend::Nats)
         .endpoint(endpoint)
-        .client_id(format!("uakweb-protocol-ws-nats-test-{run_id}"))
+        .client_id(format!("mp-protocol-ws-nats-test-{run_id}"))
         .nats(NatsConfig {
             subject_prefix: Some(subject_prefix),
             use_jetstream: true,
@@ -2279,10 +2279,10 @@ async fn protocol_server_background_consumer_delivers_real_nats_push_to_actix_we
 #[actix_rt::test]
 #[ignore = "requires a real NATS broker with JetStream; run backend/scripts/updates-shared-mq-nats-docker-test.sh"]
 async fn authenticated_admin_updates_route_reports_real_nats_backlog_snapshot() {
-    let endpoint = std::env::var("UAKWEB_TEST_NATS_URL")
-        .unwrap_or_else(|_| "nats://127.0.0.1:4222".to_string());
+    let endpoint =
+        std::env::var("MP_TEST_NATS_URL").unwrap_or_else(|_| "nats://127.0.0.1:4222".to_string());
     let run_id = uuid::Uuid::new_v4().simple().to_string();
-    let subject_prefix = format!("uakweb.admin-route.test.{run_id}");
+    let subject_prefix = format!("mp.admin-route.test.{run_id}");
     let consumer_group = format!("updates-writer-{run_id}");
 
     let _updates_storage = EnvVarGuard::set("UPDATES_STORAGE_BACKEND", Some("memory"));

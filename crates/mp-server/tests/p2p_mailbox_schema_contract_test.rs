@@ -1,4 +1,4 @@
-//! Migration S2: PostgreSQL-only — SQLite/MySQL schema files removed; UakWeb `full_schema.sql` dump was not
+//! Migration S2: PostgreSQL-only — SQLite/MySQL schema files removed; upstream `full_schema.sql` dump was not
 //! migrated (diesel migrations are the schema source of truth).
 use std::fs;
 use std::path::PathBuf;

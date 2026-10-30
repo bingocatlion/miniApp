@@ -6,7 +6,7 @@ set -euo pipefail
 # the event after node A exits and the lease expires.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-PROJECT_NAME="${PROJECT_NAME:-uakweb-authorization-policy-postgres-two-node}"
+PROJECT_NAME="${PROJECT_NAME:-mp-authorization-policy-postgres-two-node}"
 POSTGRES_CONTAINER="${PROJECT_NAME}-db"
 NATS_CONTAINER="${PROJECT_NAME}-nats"
 POSTGRES_PORT="${POSTGRES_PORT:-15488}"
@@ -18,7 +18,7 @@ RUN_ID="$(uuidgen | tr '[:upper:]' '[:lower:]')"
 if [[ -n "${CARGO_TARGET_DIR:-}" ]]; then
   TARGET_DIR="${CARGO_TARGET_DIR}"
 else
-  TARGET_DIR="$(mktemp -d "${TASK_TMP_DIR}/uakweb-authorization-policy-postgres-two-node-target.XXXXXX")"
+  TARGET_DIR="$(mktemp -d "${TASK_TMP_DIR}/mp-authorization-policy-postgres-two-node-target.XXXXXX")"
 fi
 OWNS_TARGET_DIR=false
 [[ -n "${CARGO_TARGET_DIR:-}" ]] || OWNS_TARGET_DIR=true
@@ -56,18 +56,18 @@ PROTOC="${PROTOC_BIN}" CARGO_TARGET_DIR="${TARGET_DIR}" cargo build --quiet --ma
 BINARY_PATH="${TARGET_DIR}/debug/authorization_policy_postgres_two_node_contract"
 [[ -x "${BINARY_PATH}" ]] || { echo "Missing contract binary: ${BINARY_PATH}" >&2; exit 1; }
 
-TMP_ROOT="$(mktemp -d "${TASK_TMP_DIR}/uakweb-authorization-policy-postgres-two-node.XXXXXX")"
-docker run -d --name "${POSTGRES_CONTAINER}" -p "127.0.0.1:${POSTGRES_PORT}:5432" -e POSTGRES_USER=uakweb -e POSTGRES_PASSWORD=uakweb123 -e POSTGRES_DB=uakweb postgres:16-alpine >/dev/null
+TMP_ROOT="$(mktemp -d "${TASK_TMP_DIR}/mp-authorization-policy-postgres-two-node.XXXXXX")"
+docker run -d --name "${POSTGRES_CONTAINER}" -p "127.0.0.1:${POSTGRES_PORT}:5432" -e POSTGRES_USER=mp -e POSTGRES_PASSWORD=mp123 -e POSTGRES_DB=mp postgres:16-alpine >/dev/null
 docker run -d --name "${NATS_CONTAINER}" -p "127.0.0.1:${NATS_PORT}:4222" -p "127.0.0.1:${NATS_MONITOR_PORT}:8222" nats:2-alpine -js -m 8222 >/dev/null
-for _ in $(seq 1 60); do docker exec "${POSTGRES_CONTAINER}" pg_isready -U uakweb -d uakweb >/dev/null 2>&1 && break; sleep 1; done
-docker exec "${POSTGRES_CONTAINER}" pg_isready -U uakweb -d uakweb >/dev/null
+for _ in $(seq 1 60); do docker exec "${POSTGRES_CONTAINER}" pg_isready -U mp -d mp >/dev/null 2>&1 && break; sleep 1; done
+docker exec "${POSTGRES_CONTAINER}" pg_isready -U mp -d mp >/dev/null
 for _ in $(seq 1 60); do curl -fsS "http://127.0.0.1:${NATS_MONITOR_PORT}/jsz" >/dev/null 2>&1 && break; sleep 1; done
 curl -fsS "http://127.0.0.1:${NATS_MONITOR_PORT}/jsz" >/dev/null
 
 common_env=(
-  "DATABASE_URL=postgres://uakweb:uakweb123@127.0.0.1:${POSTGRES_PORT}/uakweb"
+  "DATABASE_URL=postgres://mp:mp123@127.0.0.1:${POSTGRES_PORT}/mp"
   "PROTOCOL_STORAGE_BACKEND=memory" "UPDATES_STORAGE_BACKEND=memory" "UPDATES_EVENT_BUS_BACKEND=nats" "UPDATES_ASYNC_WRITE_ENABLED=true"
-  "EVENT_BUS_NATS_URL=nats://127.0.0.1:${NATS_PORT}" "EVENT_BUS_NATS_SUBJECT_PREFIX=uakweb.policy-postgres-two-node.${RUN_ID//-/}" "EVENT_BUS_NATS_JETSTREAM=true"
+  "EVENT_BUS_NATS_URL=nats://127.0.0.1:${NATS_PORT}" "EVENT_BUS_NATS_SUBJECT_PREFIX=mp.policy-postgres-two-node.${RUN_ID//-/}" "EVENT_BUS_NATS_JETSTREAM=true"
   "AUTHORIZATION_POLICY_EVENT_OUTBOX_POLL_INTERVAL_MS=60000" "AUTHORIZATION_POLICY_POSTGRES_TENANT_ID=${RUN_ID}" "AUTHORIZATION_POLICY_POSTGRES_APP_ID=9701" "AUTHORIZATION_POLICY_POSTGRES_USER_ID=9702"
 )
 

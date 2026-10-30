@@ -18,7 +18,7 @@ use crate::wire2::{channel::now_us, ServerEndpoint};
 use std::sync::Arc;
 
 /// Environment variable with comma-separated hex X25519 private keys; the first is `active`, the rest `retiring`.
-pub const SERVER_KEYS_ENV: &str = "AB_WIRE2_SERVER_STATIC_KEYS";
+pub const SERVER_KEYS_ENV: &str = "MP_WIRE2_SERVER_STATIC_KEYS";
 
 /// Server key manager.
 pub struct ServerKeyManager {
@@ -105,7 +105,7 @@ impl ServerKeyManager {
             target: "im_protocol::wire2",
             key_id = %hex::encode(key.key_id()),
             public_key = %hex::encode(key.public()),
-            "wire2 server uses an ephemeral static key (set {SERVER_KEYS_ENV} in production; dev clients pin public_key via AB_WIRE2_SERVER_PUBKEY)"
+            "wire2 server uses an ephemeral static key (set {SERVER_KEYS_ENV} in production; dev clients pin public_key via MP_WIRE2_SERVER_PUBKEY)"
         );
         Self::new(ServerKeySet::new(vec![key]).expect("single key is unique"))
     }

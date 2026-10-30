@@ -3,13 +3,13 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-PROJECT_NAME="${PROJECT_NAME:-uakweb-updates-shared-mq-nats}"
+PROJECT_NAME="${PROJECT_NAME:-mp-updates-shared-mq-nats}"
 NATS_IMAGE="${NATS_IMAGE:-nats:2-alpine}"
 NATS_CONTAINER="${PROJECT_NAME}-nats"
 NATS_PORT="${NATS_PORT:-4222}"
 NATS_MONITOR_PORT="${NATS_MONITOR_PORT:-8222}"
-TMPDIR="${TMPDIR:-/Volumes/CodeMain/tmp/uakweb-cargo-tmp}"
-CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-/Volumes/CodeMain/tmp/uakweb-backend-shared-mq-nats-target}"
+TMPDIR="${TMPDIR:-/Volumes/CodeMain/tmp/mp-cargo-tmp}"
+CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-/Volumes/CodeMain/tmp/mp-server-shared-mq-nats-target}"
 
 if ! docker version >/dev/null 2>&1; then
   echo "Docker daemon is not available. Start Docker Desktop or the Docker daemon, then re-run:" >&2
@@ -59,7 +59,7 @@ echo "Running real NATS JetStream shared MQ updates test..."
 cd "${REPO_ROOT}"
 TMPDIR="${TMPDIR}" \
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR}" \
-UAKWEB_TEST_NATS_URL="nats://127.0.0.1:${NATS_PORT}" \
+MP_TEST_NATS_URL="nats://127.0.0.1:${NATS_PORT}" \
 EVENT_BUS_NATS_URL="nats://127.0.0.1:${NATS_PORT}" \
 MQ__ENDPOINT="nats://127.0.0.1:${NATS_PORT}" \
 cargo test \

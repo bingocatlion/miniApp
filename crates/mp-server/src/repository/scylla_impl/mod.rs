@@ -372,6 +372,7 @@ mod tests {
     }
 
     /// 测试 ScyllaDB 聊天仓储实现
+    #[cfg(feature = "im")] // IM repositories (backend-copy-plan §2 gate im)
     #[test]
     fn test_scylla_chat_channel_repositories_exist() {
         let chat = std::any::type_name::<ScyllaChatRepository>();
@@ -390,7 +391,7 @@ mod tests {
         assert!(forum_topic.contains("ScyllaForumTopicRepository"));
         assert!(join_request.contains("ScyllaJoinRequestRepository"));
         // D-SCY-02: upstream replaced the StateBacked<ScyllaChatChannelStateStorage> alias with a native
-        // Scylla repository (matchmaking.rs); the stale UakWeb assertion named the old alias.
+        // Scylla repository (matchmaking.rs); the stale upstream assertion named the old alias.
         assert!(matchmaking.contains("ScyllaMatchmakingRepository"));
         assert!(!matchmaking.contains("StateBacked"));
         assert!(message.contains("ScyllaMessageRepository"));

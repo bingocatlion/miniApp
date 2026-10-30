@@ -1,4 +1,4 @@
-//! Restored in migration S2: this contract only uses in-memory fakes; the UakWeb `sqlite-backend` gate
+//! Restored in migration S2: this contract only uses in-memory fakes; the upstream `sqlite-backend` gate
 //! was incidental, so it now runs under the default PostgreSQL build.
 #![cfg(feature = "diesel-backend")]
 

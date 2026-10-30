@@ -43,16 +43,16 @@ fn postgres_pool() -> mp_server::db::DbPool {
 #[ignore = "requires PostgreSQL and NATS JetStream; run backend/scripts/device-token-endpoint-outbox-postgres-nats-docker-test.sh"]
 async fn postgres_endpoint_outbox_delivers_opaque_invalidation_after_broker_ack() {
     // given
-    let endpoint = std::env::var("UAKWEB_TEST_NATS_URL")
-        .unwrap_or_else(|_| "nats://127.0.0.1:4222".to_owned());
+    let endpoint =
+        std::env::var("MP_TEST_NATS_URL").unwrap_or_else(|_| "nats://127.0.0.1:4222".to_owned());
     let run_id = Uuid::new_v4().simple().to_string();
-    let subject_prefix = format!("uakweb.device-token-endpoint-outbox.postgres.{run_id}");
+    let subject_prefix = format!("mp.device-token-endpoint-outbox.postgres.{run_id}");
     let consumer_group = format!("device-token-endpoint-postgres-observer-{run_id}");
     let config = MqConfig::builder()
         .backend(MqBackend::Nats)
         .endpoint(endpoint)
         .client_id(format!(
-            "uakweb-device-token-endpoint-postgres-producer-{run_id}"
+            "mp-device-token-endpoint-postgres-producer-{run_id}"
         ))
         .nats(NatsConfig {
             subject_prefix: Some(subject_prefix),

@@ -21,7 +21,7 @@
 #[cfg(feature = "diesel-backend")]
 mod diesel_tests {
     #[cfg(feature = "im")]
-    /// Binds the configured default protocol app to the UakWeb default tenant when the ab_im alignment
+    /// Binds the configured default protocol app to the upstream default tenant when the ab_im alignment
     /// migrations are present (pass B pre-provisions every migration for this target).
     fn bind_default_app(conn: &mut diesel::PgConnection) {
         use diesel::connection::SimpleConnection;
@@ -75,10 +75,7 @@ mod diesel_tests {
     fn test_diesel_postgres_connection() {
         // 使用环境变量或默认值
         if env::var("DATABASE_URL").is_err() {
-            env::set_var(
-                "DATABASE_URL",
-                "postgres://uakweb:uakweb123@127.0.0.1:5432/uakweb",
-            );
+            env::set_var("DATABASE_URL", "postgres://mp:mp123@127.0.0.1:5432/mp");
         }
 
         use mp_server::db::establish_connection_pool;
@@ -109,10 +106,7 @@ mod diesel_tests {
     #[cfg(feature = "im")]
     fn try_get_join_request_repo() -> Option<(DieselJoinRequestRepository, mp_server::db::DbPool)> {
         if env::var("DATABASE_URL").is_err() {
-            env::set_var(
-                "DATABASE_URL",
-                "postgres://uakweb:uakweb123@127.0.0.1:5432/uakweb",
-            );
+            env::set_var("DATABASE_URL", "postgres://mp:mp123@127.0.0.1:5432/mp");
         }
 
         let pool = match mp_server::db::establish_connection_pool() {
@@ -212,10 +206,7 @@ mod diesel_tests {
     #[cfg(feature = "im")]
     fn try_get_matchmaking_repo() -> Option<(DieselMatchmakingRepository, mp_server::db::DbPool)> {
         if env::var("DATABASE_URL").is_err() {
-            env::set_var(
-                "DATABASE_URL",
-                "postgres://uakweb:uakweb123@127.0.0.1:5432/uakweb",
-            );
+            env::set_var("DATABASE_URL", "postgres://mp:mp123@127.0.0.1:5432/mp");
         }
 
         let pool = match mp_server::db::establish_connection_pool() {
@@ -280,10 +271,7 @@ mod diesel_tests {
     #[cfg(feature = "im")]
     fn try_get_chat_channel_repos() -> Option<ChatChannelRepoBundle> {
         if env::var("DATABASE_URL").is_err() {
-            env::set_var(
-                "DATABASE_URL",
-                "postgres://uakweb:uakweb123@127.0.0.1:5432/uakweb",
-            );
+            env::set_var("DATABASE_URL", "postgres://mp:mp123@127.0.0.1:5432/mp");
         }
 
         let pool = match mp_server::db::establish_connection_pool() {
@@ -402,10 +390,7 @@ mod diesel_tests {
     #[cfg(feature = "im")]
     fn try_get_contact_repo() -> Option<(DieselContactRepository, mp_server::db::DbPool)> {
         if env::var("DATABASE_URL").is_err() {
-            env::set_var(
-                "DATABASE_URL",
-                "postgres://uakweb:uakweb123@127.0.0.1:5432/uakweb",
-            );
+            env::set_var("DATABASE_URL", "postgres://mp:mp123@127.0.0.1:5432/mp");
         }
 
         let pool = match mp_server::db::establish_connection_pool() {

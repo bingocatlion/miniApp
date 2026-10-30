@@ -1,4 +1,4 @@
-//! Agent Base observability base (AB-P0-11; ADR-0014; docs/agent-base/detailed-design/ops/observability.md).
+//! mp-platform observability base (AB-P0-11; ADR-0014; docs/detailed-design/ops/observability.md).
 //!
 //! - [`class`]: log class of every catalog field (A raw, B hmac hash, C digest, D redacted), embedded from
 //!   `contracts/log-fields.json`; unknown fields are C (fail-safe).

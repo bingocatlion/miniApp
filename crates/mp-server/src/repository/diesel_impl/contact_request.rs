@@ -2,7 +2,7 @@
 //!
 //! State machine per directed relation owner -> contact: (none|declined|removed) -> requested -> accepted|declined.
 //! Accepting also writes the reverse relation as accepted (both users see each other as contacts, like
-//! UakWeb importContacts rows). `source = host_mirror` relations are written only by the host bridge and are
+//! Upstream importContacts rows). `source = host_mirror` relations are written only by the host bridge and are
 //! read-only here. Every change bumps `revision` and `updated_at`. All statements run in the app's TenantTx.
 
 use async_trait::async_trait;

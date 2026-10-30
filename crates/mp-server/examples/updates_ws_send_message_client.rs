@@ -80,7 +80,7 @@ impl Wire2Ws {
     }
 }
 
-/// Noise XK handshake with the server key pinned from `AB_WIRE2_SERVER_PUBKEY`; msg3 carries `access_token` and
+/// Noise XK handshake with the server key pinned from `MP_WIRE2_SERVER_PUBKEY`; msg3 carries `access_token` and
 /// the device proves `device_key` (the token's device id must be derived from it, wire2-spec §11). Returns once
 /// the server's terminal SESSION arrived (error unless AUTHENTICATED).
 async fn wire2_connect(
@@ -88,13 +88,13 @@ async fn wire2_connect(
     access_token: &str,
     device_key: [u8; 32],
 ) -> Result<Wire2Ws, Box<dyn std::error::Error>> {
-    let raw = env_required("AB_WIRE2_SERVER_PUBKEY")?;
+    let raw = env_required("MP_WIRE2_SERVER_PUBKEY")?;
     let public: [u8; 32] = hex::decode(raw.trim())?
         .try_into()
-        .map_err(|_| "AB_WIRE2_SERVER_PUBKEY must be 32 bytes")?;
+        .map_err(|_| "MP_WIRE2_SERVER_PUBKEY must be 32 bytes")?;
     let config = im_protocol::wire2::ClientHandshakeConfig {
         server_key: im_protocol::wire2::PinnedServerKey::from_public(public),
-        app_ref: env::var("AB_WIRE2_APP_REF").unwrap_or_else(|_| "app_default".to_string()),
+        app_ref: env::var("MP_WIRE2_APP_REF").unwrap_or_else(|_| "app_default".to_string()),
         client_build: "updates_ws_send_message_client".to_string(),
         transport: im_protocol::wire2::TransportKind::Wss,
         client_static_private: device_key,
@@ -297,7 +297,7 @@ fn encrypted_get_channel_difference_payload(
 }
 
 /// Authenticate with an auth JSON document: `token` (sent in msg3) and `wire2_device_key` (hex X25519 private
-/// key the token's device id was derived from; falls back to `AB_WIRE2_DEVICE_KEY`).
+/// key the token's device id was derived from; falls back to `MP_WIRE2_DEVICE_KEY`).
 async fn send_text_auth_and_wait(
     url: &str,
     auth_json: String,
@@ -310,7 +310,7 @@ async fn send_text_auth_and_wait(
         .to_string();
     let key_hex = match value.get("wire2_device_key").and_then(|k| k.as_str()) {
         Some(k) => k.to_string(),
-        None => env_required("AB_WIRE2_DEVICE_KEY")?,
+        None => env_required("MP_WIRE2_DEVICE_KEY")?,
     };
     let device_key: [u8; 32] = hex::decode(key_hex.trim())?
         .try_into()

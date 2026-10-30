@@ -219,9 +219,9 @@ impl Fixture {
     /// `BEFORE INSERT` trigger on `table` that raises when `condition` (over `NEW`) holds.
     pub fn fail_inserts(&self, table: &str, condition: &str) {
         self.exec(&format!(
-            "CREATE OR REPLACE FUNCTION ab_test_fail_{table}() RETURNS trigger LANGUAGE plpgsql AS $$ \
+            "CREATE OR REPLACE FUNCTION mp_test_fail_{table}() RETURNS trigger LANGUAGE plpgsql AS $$ \
              BEGIN IF {condition} THEN RAISE EXCEPTION 'injected failure on {table}'; END IF; RETURN NEW; END $$; \
-             CREATE TRIGGER ab_test_fail_{table} BEFORE INSERT ON {table} FOR EACH ROW EXECUTE FUNCTION ab_test_fail_{table}();"
+             CREATE TRIGGER mp_test_fail_{table} BEFORE INSERT ON {table} FOR EACH ROW EXECUTE FUNCTION mp_test_fail_{table}();"
         ));
     }
 

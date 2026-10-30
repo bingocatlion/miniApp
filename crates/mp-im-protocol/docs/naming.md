@@ -1,13 +1,13 @@
 # Uk protocol naming (debrand, code migration S2 + upstream sync 2026-10-27)
 
 Decision sources: user decisions 2026-10-26 (keep the existing numeric constructor/method ids; debrand names,
-option Q16-B), the 2026-10-27 user update (UakWeb upstream renamed `TL` -> `UK` itself and is authoritative;
+option Q16-B), the 2026-10-27 user update (upstream renamed `TL` -> `UK` itself and is authoritative;
 prefix is **Uk / UK / uk_**, not `Uak`), and ADR-0019 "方法号决策变更".
 
 ## Rules
 
 1. **Numbers never change.** Constructor ids, `ApiMethodId` values, proto field numbers, enum values and the
-   serialization format stay wire-compatible with UakWeb. Only names, comments and file names change
+   serialization format stay wire-compatible with upstream. Only names, comments and file names change
    (guarded by `tests/proto_contract_guard_tests.rs`: `api_method_id_values_are_unique`,
    `proto_schema_uses_uk_prefix_not_legacy_tl_prefix`).
 2. **Uk prefix everywhere the legacy schema prefix `Tl` / `TL` / `tl` was used.** Same scheme as upstream:

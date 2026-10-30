@@ -7,7 +7,7 @@
 //!
 //! IM repositories are keyed by the protocol `app_id`. Each `app_id` is bound to exactly one tenant by
 //! `ab_im.tenant_app_id_mappings` (decision D2, `detailed-design/db/im-alignment.md`), so the repository-level
-//! tenant predicate is the `app_id` predicate every UakWeb query already carries, and the transaction tenant is
+//! tenant predicate is the `app_id` predicate every upstream query already carries, and the transaction tenant is
 //! resolved from the same `app_id` through the `SECURITY DEFINER` function `ab_im.app_tenant_id(bigint)`.
 //! Writers that omit `tenant_id` get it from the trigger `ab_im.derive_tenant_id()`, which also rejects a row
 //! whose tenant contradicts the app binding or the transaction tenant.

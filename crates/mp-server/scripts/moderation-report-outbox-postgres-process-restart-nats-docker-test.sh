@@ -3,21 +3,21 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-PROJECT_NAME="${PROJECT_NAME:-uakweb-moderation-report-postgres-process-restart}"
+PROJECT_NAME="${PROJECT_NAME:-mp-moderation-report-postgres-process-restart}"
 POSTGRES_CONTAINER="${PROJECT_NAME}-db"
 NATS_CONTAINER="${PROJECT_NAME}-nats"
 POSTGRES_PORT="${POSTGRES_PORT:-15439}"
 NATS_PORT="${NATS_PORT:-4241}"
 NATS_MONITOR_PORT="${NATS_MONITOR_PORT:-8241}"
-POSTGRES_USER="${POSTGRES_USER:-uakweb}"
-POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-uakweb123}"
-POSTGRES_DB="${POSTGRES_DB:-uakweb}"
+POSTGRES_USER="${POSTGRES_USER:-mp}"
+POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-mp123}"
+POSTGRES_DB="${POSTGRES_DB:-mp}"
 PROTOC_BIN="${PROTOC:-$(command -v protoc || true)}"
 RUN_ID="$(uuidgen | tr '[:upper:]' '[:lower:]')"
 TENANT_ID="${RUN_ID}"
 APP_ID="9102"
 REPORT_KEY="$(printf 'postgres-process-restart-%s' "${RUN_ID}" | shasum -a 256 | awk '{print $1}')"
-SUBJECT_PREFIX="uakweb.moderation-postgres-process-restart.${RUN_ID//-/}"
+SUBJECT_PREFIX="mp.moderation-postgres-process-restart.${RUN_ID//-/}"
 DATABASE_URL="postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@127.0.0.1:${POSTGRES_PORT}/${POSTGRES_DB}"
 
 cleanup() {
@@ -65,7 +65,7 @@ curl -fsS "http://127.0.0.1:${NATS_MONITOR_PORT}/jsz" >/dev/null
 
 common_env=(
   "PROTOC=${PROTOC_BIN}"
-  "CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-/tmp/uakweb-moderation-postgres-process-restart-target}"
+  "CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-/tmp/mp-moderation-postgres-process-restart-target}"
   "DATABASE_URL=${DATABASE_URL}"
   "PROTOCOL_STORAGE_BACKEND=memory"
   "UPDATES_STORAGE_BACKEND=memory"
@@ -82,7 +82,7 @@ common_env=(
   "MODERATION_REPORT_OUTBOX_APP_ID=${APP_ID}"
 )
 
-TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/uakweb-moderation-postgres-process-restart.XXXXXX")"
+TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/mp-moderation-postgres-process-restart.XXXXXX")"
 trap 'rm -rf "${TMP_ROOT}"; cleanup' EXIT
 cd "${REPO_ROOT}"
 env "${common_env[@]}" \

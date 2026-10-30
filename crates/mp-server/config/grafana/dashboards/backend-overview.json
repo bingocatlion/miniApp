@@ -2,7 +2,7 @@
   "annotations": {
     "list": []
   },
-  "description": "UakWeb Backend overview for service health, traffic, latency and existing /metrics compatibility.",
+  "description": "Owl Server overview for service health, traffic, latency and existing /metrics compatibility.",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
@@ -207,7 +207,7 @@
   "refresh": "10s",
   "schemaVersion": 39,
   "tags": [
-    "uakweb",
+    "mp",
     "backend",
     "overview"
   ],

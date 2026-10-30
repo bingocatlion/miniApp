@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "audit_date": "2026-07-14",
-  "source_catalog": "graphify-out/uakweb-codegraph/api-method-catalog.json",
+  "source_catalog": "graphify-out/mp-codegraph/api-method-catalog.json",
   "remediation_baseline": "backend/config/rpc_stub_remediation_baseline.json",
   "scope": "Fixed historical RPC stub remediation scope with current CodeGraph implementation evidence",
   "accounting": {

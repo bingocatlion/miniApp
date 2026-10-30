@@ -17,11 +17,11 @@ mod tests {
     #[test]
     fn observability_config_reads_log_otel_env_names() {
         std::env::set_var("LOG_OTEL_ENABLED", "true");
-        std::env::set_var("LOG_OTEL_SERVICE_NAME", "uakweb-backend");
+        std::env::set_var("LOG_OTEL_SERVICE_NAME", "mp-server");
         std::env::set_var("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector:4317");
         std::env::set_var(
             "OTEL_RESOURCE_ATTRIBUTES",
-            "deployment.environment=test,service.namespace=uakweb",
+            "deployment.environment=test,service.namespace=mp-platform",
         );
         std::env::set_var("OBSERVABILITY_SLOW_REQUEST_MS", "750");
         std::env::set_var("OBSERVABILITY_TRACE_SAMPLE_RATIO", "0.25");
@@ -29,7 +29,7 @@ mod tests {
         let config = ObservabilityConfig::from_env();
 
         assert!(config.otel_enabled);
-        assert_eq!(config.service_name, "uakweb-backend");
+        assert_eq!(config.service_name, "mp-server");
         assert_eq!(config.otlp_endpoint, "http://collector:4317");
         assert_eq!(config.slow_request_ms, 750);
         assert_eq!(config.trace_sample_ratio, 0.25);
@@ -39,7 +39,7 @@ mod tests {
         );
         assert_eq!(
             config.resource_attributes.get("service.namespace"),
-            Some(&"uakweb".to_string())
+            Some(&"mp-platform".to_string())
         );
 
         std::env::remove_var("LOG_OTEL_ENABLED");

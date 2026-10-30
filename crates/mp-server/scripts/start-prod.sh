@@ -10,7 +10,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEPLOY_SCRIPT="$SCRIPT_DIR/deploy.sh"
 
 echo "=========================================="
-echo "  UakWeb Backend - 生产环境部署"
+echo "  Owl Server - 生产环境部署"
 echo "=========================================="
 echo ""
 

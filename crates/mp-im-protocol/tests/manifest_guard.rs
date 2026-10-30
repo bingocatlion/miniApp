@@ -35,7 +35,7 @@ fn im_protocol_has_no_aes_feature_or_dependency() {
 #[test]
 fn sdk_consumers_do_not_enable_the_removed_aes_feature() {
     for manifest in [
-        "crates/uakweb-sdk-core/Cargo.toml",
+        "crates/mp-sdk-core/Cargo.toml",
         "sdk/bindings-ffi/Cargo.toml",
         "sdk/bindings-wasm/Cargo.toml",
         "sdk/tests/comprehensive/Cargo.toml",

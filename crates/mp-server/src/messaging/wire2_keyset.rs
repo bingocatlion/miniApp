@@ -5,10 +5,10 @@
 //! (`SignedKeySet::select_active`); they never trust an unsigned key or HS_REJECT content.
 //!
 //! Sources (first match wins):
-//! * `AB_WIRE2_SIGNED_KEYSET` — the signed JSON document itself or a path to it (produced offline by the root
+//! * `MP_WIRE2_SIGNED_KEYSET` — the signed JSON document itself or a path to it (produced offline by the root
 //!   holder for this node's keys). It is served verbatim after a consistency check (it must list this node's
 //!   active key as `active`).
-//! * `AB_WIRE2_DEV_KEYSET_ROOT_SEED` — **development only**: hex Ed25519 seed used to sign the node's current key
+//! * `MP_WIRE2_DEV_KEYSET_ROOT_SEED` — **development only**: hex Ed25519 seed used to sign the node's current key
 //!   set on the fly (logged as a warning; never set in production).
 //!
 //! Responses carry `Cache-Control: public, max-age=300` and a strong `ETag` (SHA-256 of the body); a matching
@@ -20,9 +20,9 @@ use im_protocol::wire2::keys::SignedKeySet;
 use std::sync::Arc;
 
 /// Env var with the signed key-set JSON (or a path to it).
-pub const SIGNED_KEYSET_ENV: &str = "AB_WIRE2_SIGNED_KEYSET";
+pub const SIGNED_KEYSET_ENV: &str = "MP_WIRE2_SIGNED_KEYSET";
 /// Env var with a development-only Ed25519 root seed (hex, 32 bytes).
-pub const DEV_ROOT_SEED_ENV: &str = "AB_WIRE2_DEV_KEYSET_ROOT_SEED";
+pub const DEV_ROOT_SEED_ENV: &str = "MP_WIRE2_DEV_KEYSET_ROOT_SEED";
 /// Cache lifetime of the document (clients re-fetch on `HS_UNKNOWN_KEY_ID` regardless).
 pub const KEYSET_MAX_AGE_SECS: u32 = 300;
 

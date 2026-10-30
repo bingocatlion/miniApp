@@ -19,9 +19,9 @@ use super::reason::{WireError, WireReason, WireResult};
 use crate::protocol::ApiMethodId;
 use prost::Message as _;
 
-/// `wire.Authenticate` (agentbase-native wire control method, methods.json `0x00010001`).
+/// `wire.Authenticate` (platform-native wire control method, methods.json `0x00010001`).
 pub const WIRE_AUTHENTICATE_METHOD_ID: u32 = 0x0001_0001;
-/// `auth.ExchangeHostToken` (agentbase-native, methods.json `0x00100001`).
+/// `auth.ExchangeHostToken` (platform-native, methods.json `0x00100001`).
 pub const AUTH_EXCHANGE_HOST_TOKEN_METHOD_ID: u32 = 0x0010_0001;
 
 /// Methods a PENDING_AUTH channel may call (methods.json `auth: pending-allowed`, wire2-spec §11).
@@ -184,7 +184,7 @@ mod tests {
     fn methods_json() -> serde_json::Value {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../docs/agent-base/detailed-design/wire/methods.json"
+            "/../../docs/detailed-design/wire/methods.json"
         );
         serde_json::from_str(&std::fs::read_to_string(path).expect("read methods.json"))
             .expect("methods json")

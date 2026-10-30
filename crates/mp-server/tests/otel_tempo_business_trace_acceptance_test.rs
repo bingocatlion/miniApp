@@ -191,7 +191,7 @@ const BUSINESS_TRACE_SPECS: &[BusinessTraceAcceptanceSpec] = &[
             "file.multipart",
             "file.presigned",
         ],
-        tempo_query: r#"{ resource.service.namespace="uakweb" && name="file.upload" }"#,
+        tempo_query: r#"{ resource.service.namespace="mp-platform" && name="file.upload" }"#,
         source_markers: &[
             "FILE_UPLOAD_TRACE",
             "FILE_DOWNLOAD_TRACE",
@@ -199,7 +199,7 @@ const BUSINESS_TRACE_SPECS: &[BusinessTraceAcceptanceSpec] = &[
             "ErrorCode::FileNotFound",
         ],
         tempo_query_terms: &[
-            "resource.service.namespace=\"uakweb\"",
+            "resource.service.namespace=\"mp-platform\"",
             "name=\"file.upload\"",
         ],
     },
@@ -212,7 +212,7 @@ const BUSINESS_TRACE_SPECS: &[BusinessTraceAcceptanceSpec] = &[
             "request.class",
             "request.duration_ms",
         ],
-        tempo_query: r#"{ resource.service.namespace="uakweb" && name="handle" && span.method="updates.getDifference" }"#,
+        tempo_query: r#"{ resource.service.namespace="mp-platform" && name="handle" && span.method="updates.getDifference" }"#,
         source_markers: &[
             "tracing::instrument(",
             "request.slow = tracing::field::Empty",
@@ -220,7 +220,7 @@ const BUSINESS_TRACE_SPECS: &[BusinessTraceAcceptanceSpec] = &[
             "request.duration_ms = tracing::field::Empty",
         ],
         tempo_query_terms: &[
-            "resource.service.namespace=\"uakweb\"",
+            "resource.service.namespace=\"mp-platform\"",
             "name=\"handle\"",
             "span.method=\"updates.getDifference\"",
         ],
@@ -235,7 +235,7 @@ const BUSINESS_TRACE_SPECS: &[BusinessTraceAcceptanceSpec] = &[
             "status",
             "error.type",
         ],
-        tempo_query: r#"{ resource.service.namespace="uakweb" && name="push.terminal_failure" && span.delivery.stage="push_terminal_failure" }"#,
+        tempo_query: r#"{ resource.service.namespace="mp-platform" && name="push.terminal_failure" && span.delivery.stage="push_terminal_failure" }"#,
         source_markers: &[
             "retry_exhausted",
             "provider_unavailable",
@@ -243,7 +243,7 @@ const BUSINESS_TRACE_SPECS: &[BusinessTraceAcceptanceSpec] = &[
             "bridge_missing",
         ],
         tempo_query_terms: &[
-            "resource.service.namespace=\"uakweb\"",
+            "resource.service.namespace=\"mp-platform\"",
             "name=\"push.terminal_failure\"",
             "span.delivery.stage=\"push_terminal_failure\"",
         ],
@@ -258,7 +258,7 @@ const BUSINESS_TRACE_SPECS: &[BusinessTraceAcceptanceSpec] = &[
             "status",
             "failure_reason",
         ],
-        tempo_query: r#"{ resource.service.namespace="uakweb" && name="backend.e2ee.secret_chat" }"#,
+        tempo_query: r#"{ resource.service.namespace="mp-platform" && name="backend.e2ee.secret_chat" }"#,
         source_markers: &[
             "secret_chat_span(\"create\"",
             "secret_chat_span(\"accept\"",
@@ -268,7 +268,7 @@ const BUSINESS_TRACE_SPECS: &[BusinessTraceAcceptanceSpec] = &[
             "record_secret_chat_failure",
         ],
         tempo_query_terms: &[
-            "resource.service.namespace=\"uakweb\"",
+            "resource.service.namespace=\"mp-platform\"",
             "name=\"backend.e2ee.secret_chat\"",
         ],
     },
@@ -283,7 +283,7 @@ const BUSINESS_TRACE_SPECS: &[BusinessTraceAcceptanceSpec] = &[
             "auth.state",
             "error.type",
         ],
-        tempo_query: r#"{ resource.service.namespace="uakweb" && name="rpc acceptance.traceCoreChain" }"#,
+        tempo_query: r#"{ resource.service.namespace="mp-platform" && name="rpc acceptance.traceCoreChain" }"#,
         source_markers: &[
             "rpc_dispatch_span(",
             "rpc.method_id",
@@ -291,7 +291,7 @@ const BUSINESS_TRACE_SPECS: &[BusinessTraceAcceptanceSpec] = &[
             "rpc_method_id",
         ],
         tempo_query_terms: &[
-            "resource.service.namespace=\"uakweb\"",
+            "resource.service.namespace=\"mp-platform\"",
             "name=\"rpc acceptance.traceCoreChain\"",
         ],
     },
@@ -360,7 +360,7 @@ fn init_test_tracing(
             Resource::builder()
                 .with_service_name(service_name.to_string())
                 .with_attributes([
-                    OtelKeyValue::new("service.namespace", "uakweb"),
+                    OtelKeyValue::new("service.namespace", "mp-platform"),
                     OtelKeyValue::new("deployment.environment", "acceptance"),
                     OtelKeyValue::new("lane", lane.to_string()),
                 ])
@@ -432,7 +432,7 @@ fn init_live_tracing(
             Resource::builder()
                 .with_service_name(service_name.to_string())
                 .with_attributes([
-                    OtelKeyValue::new("service.namespace", "uakweb"),
+                    OtelKeyValue::new("service.namespace", "mp-platform"),
                     OtelKeyValue::new("deployment.environment", "acceptance"),
                     OtelKeyValue::new("lane", lane.to_string()),
                 ])
@@ -637,7 +637,7 @@ fn validate_push_terminal_failure_trace_detail(
     detail: &Value,
     service_name: &str,
 ) -> Result<(), String> {
-    let expected_environment = env_or_default("UAKWEB_LIVE_EXPECTED_DEPLOYMENT_ENVIRONMENT", "dev");
+    let expected_environment = env_or_default("MP_LIVE_EXPECTED_DEPLOYMENT_ENVIRONMENT", "dev");
     let batches = detail
         .get("batches")
         .and_then(Value::as_array)
@@ -659,7 +659,7 @@ fn validate_push_terminal_failure_trace_detail(
         if resource_service.as_deref() != Some(service_name) {
             continue;
         }
-        require_attribute(resource_attributes, "service.namespace", "uakweb")?;
+        require_attribute(resource_attributes, "service.namespace", "mp-platform")?;
         require_attribute(
             resource_attributes,
             "deployment.environment",
@@ -725,7 +725,7 @@ fn validate_push_terminal_failure_trace_detail(
 }
 
 fn validate_updates_slow_trace_detail(detail: &Value, service_name: &str) -> Result<(), String> {
-    let expected_environment = env_or_default("UAKWEB_LIVE_EXPECTED_DEPLOYMENT_ENVIRONMENT", "dev");
+    let expected_environment = env_or_default("MP_LIVE_EXPECTED_DEPLOYMENT_ENVIRONMENT", "dev");
     let batches = detail
         .get("batches")
         .and_then(Value::as_array)
@@ -743,7 +743,7 @@ fn validate_updates_slow_trace_detail(detail: &Value, service_name: &str) -> Res
         {
             continue;
         }
-        require_attribute(resource_attributes, "service.namespace", "uakweb")?;
+        require_attribute(resource_attributes, "service.namespace", "mp-platform")?;
         require_attribute(
             resource_attributes,
             "deployment.environment",
@@ -821,7 +821,7 @@ fn validate_e2ee_secret_chat_trace_detail(
     detail: &Value,
     service_name: &str,
 ) -> Result<(), String> {
-    let expected_environment = env_or_default("UAKWEB_LIVE_EXPECTED_DEPLOYMENT_ENVIRONMENT", "dev");
+    let expected_environment = env_or_default("MP_LIVE_EXPECTED_DEPLOYMENT_ENVIRONMENT", "dev");
     let batches = detail
         .get("batches")
         .and_then(Value::as_array)
@@ -840,7 +840,7 @@ fn validate_e2ee_secret_chat_trace_detail(
         {
             continue;
         }
-        require_attribute(resource_attributes, "service.namespace", "uakweb")?;
+        require_attribute(resource_attributes, "service.namespace", "mp-platform")?;
         require_attribute(
             resource_attributes,
             "deployment.environment",
@@ -1466,7 +1466,7 @@ fn assert_tempo_query_contract(spec: BusinessTraceAcceptanceSpec) {
     );
     assert!(
         spec.tempo_query
-            .contains(r#"resource.service.namespace="uakweb""#),
+            .contains(r#"resource.service.namespace="mp-platform""#),
         "{} Tempo query must scope to backend service namespace",
         spec.domain
     );
@@ -1641,7 +1641,7 @@ async fn updates_push_business_span_exports_to_configured_otlp_collector_not_liv
 
     let (provider, subscriber) = init_test_tracing(
         otlp_endpoint,
-        "uakweb-backend-business-trace-acceptance",
+        "mp-server-business-trace-acceptance",
         "business-updates-push",
         captured.clone(),
     )
@@ -1665,9 +1665,12 @@ async fn updates_push_business_span_exports_to_configured_otlp_collector_not_liv
     let push_span = find_span(&spans, PUSH_ENQUEUE_SPAN);
     assert_eq!(
         push_span.resource_attr("service.name"),
-        Some("uakweb-backend-business-trace-acceptance")
+        Some("mp-server-business-trace-acceptance")
     );
-    assert_eq!(push_span.resource_attr("service.namespace"), Some("uakweb"));
+    assert_eq!(
+        push_span.resource_attr("service.namespace"),
+        Some("mp-platform")
+    );
     assert_eq!(
         push_span.resource_attr("deployment.environment"),
         Some("acceptance")
@@ -1693,7 +1696,7 @@ async fn updates_push_failure_span_records_terminal_attributes_not_live_tempo_dr
 
     let (provider, subscriber) = init_test_tracing(
         otlp_endpoint,
-        "uakweb-backend-business-trace-acceptance",
+        "mp-server-business-trace-acceptance",
         "business-updates-push-failure",
         captured.clone(),
     )
@@ -1746,7 +1749,7 @@ async fn push_terminal_failure_span_exports_no_available_provider_to_configured_
 
     let (provider, subscriber) = init_test_tracing(
         otlp_endpoint,
-        "uakweb-backend-business-trace-acceptance",
+        "mp-server-business-trace-acceptance",
         "business-push-terminal-failure",
         captured.clone(),
     )
@@ -1766,7 +1769,7 @@ async fn push_terminal_failure_span_exports_no_available_provider_to_configured_
     );
     assert_eq!(
         terminal_span.resource_attr("service.name"),
-        Some("uakweb-backend-business-trace-acceptance")
+        Some("mp-server-business-trace-acceptance")
     );
     assert_eq!(
         terminal_span.resource_attr("lane"),
@@ -1796,13 +1799,12 @@ async fn push_terminal_failure_span_is_queryable_in_live_tempo_and_grafana_proxy
         .expect("system clock should be after unix epoch")
         .as_secs()
         .saturating_sub(1);
-    let otlp_endpoint =
-        env_or_default("UAKWEB_LIVE_OTLP_TRACES_ENDPOINT", "http://127.0.0.1:14319");
-    let tempo_base_url = env_or_default("UAKWEB_LIVE_TEMPO_URL", "http://127.0.0.1:13202");
-    let grafana_base_url = env_or_default("UAKWEB_LIVE_GRAFANA_URL", "http://127.0.0.1:13002");
-    let grafana_user = env_or_default("UAKWEB_LIVE_GRAFANA_USER", "admin");
-    let grafana_password = env_or_default("UAKWEB_LIVE_GRAFANA_PASSWORD", "admin");
-    let service_name = "uakweb-backend-live-push-terminal".to_string();
+    let otlp_endpoint = env_or_default("MP_LIVE_OTLP_TRACES_ENDPOINT", "http://127.0.0.1:14319");
+    let tempo_base_url = env_or_default("MP_LIVE_TEMPO_URL", "http://127.0.0.1:13202");
+    let grafana_base_url = env_or_default("MP_LIVE_GRAFANA_URL", "http://127.0.0.1:13002");
+    let grafana_user = env_or_default("MP_LIVE_GRAFANA_USER", "admin");
+    let grafana_password = env_or_default("MP_LIVE_GRAFANA_PASSWORD", "admin");
+    let service_name = "mp-server-live-push-terminal".to_string();
 
     let lane = "business-push-terminal-failure-live";
     let (provider, subscriber) = init_live_tracing(&otlp_endpoint, &service_name, lane)
@@ -1839,13 +1841,12 @@ async fn updates_slow_request_span_is_queryable_in_live_tempo_and_grafana_proxy(
         .expect("system clock should be after unix epoch")
         .as_secs()
         .saturating_sub(1);
-    let otlp_endpoint =
-        env_or_default("UAKWEB_LIVE_OTLP_TRACES_ENDPOINT", "http://127.0.0.1:14319");
-    let tempo_base_url = env_or_default("UAKWEB_LIVE_TEMPO_URL", "http://127.0.0.1:13202");
-    let grafana_base_url = env_or_default("UAKWEB_LIVE_GRAFANA_URL", "http://127.0.0.1:13002");
-    let grafana_user = env_or_default("UAKWEB_LIVE_GRAFANA_USER", "admin");
-    let grafana_password = env_or_default("UAKWEB_LIVE_GRAFANA_PASSWORD", "admin");
-    let service_name = "uakweb-backend-live-updates-slow".to_string();
+    let otlp_endpoint = env_or_default("MP_LIVE_OTLP_TRACES_ENDPOINT", "http://127.0.0.1:14319");
+    let tempo_base_url = env_or_default("MP_LIVE_TEMPO_URL", "http://127.0.0.1:13202");
+    let grafana_base_url = env_or_default("MP_LIVE_GRAFANA_URL", "http://127.0.0.1:13002");
+    let grafana_user = env_or_default("MP_LIVE_GRAFANA_USER", "admin");
+    let grafana_password = env_or_default("MP_LIVE_GRAFANA_PASSWORD", "admin");
+    let service_name = "mp-server-live-updates-slow".to_string();
     let lane = "business-updates-slow-live";
 
     let (provider, subscriber) = init_live_tracing(&otlp_endpoint, &service_name, lane)
@@ -1880,13 +1881,12 @@ async fn e2ee_secret_chat_spans_are_queryable_in_live_tempo_and_grafana_proxy() 
         .expect("system clock should be after unix epoch")
         .as_secs()
         .saturating_sub(1);
-    let otlp_endpoint =
-        env_or_default("UAKWEB_LIVE_OTLP_TRACES_ENDPOINT", "http://127.0.0.1:14319");
-    let tempo_base_url = env_or_default("UAKWEB_LIVE_TEMPO_URL", "http://127.0.0.1:13202");
-    let grafana_base_url = env_or_default("UAKWEB_LIVE_GRAFANA_URL", "http://127.0.0.1:13002");
-    let grafana_user = env_or_default("UAKWEB_LIVE_GRAFANA_USER", "admin");
-    let grafana_password = env_or_default("UAKWEB_LIVE_GRAFANA_PASSWORD", "admin");
-    let service_name = "uakweb-backend-live-e2ee-secret-chat".to_string();
+    let otlp_endpoint = env_or_default("MP_LIVE_OTLP_TRACES_ENDPOINT", "http://127.0.0.1:14319");
+    let tempo_base_url = env_or_default("MP_LIVE_TEMPO_URL", "http://127.0.0.1:13202");
+    let grafana_base_url = env_or_default("MP_LIVE_GRAFANA_URL", "http://127.0.0.1:13002");
+    let grafana_user = env_or_default("MP_LIVE_GRAFANA_USER", "admin");
+    let grafana_password = env_or_default("MP_LIVE_GRAFANA_PASSWORD", "admin");
+    let service_name = "mp-server-live-e2ee-secret-chat".to_string();
     let lane = "business-e2ee-secret-chat-live";
 
     let (provider, subscriber) = init_live_tracing(&otlp_endpoint, &service_name, lane)
@@ -1928,7 +1928,7 @@ async fn rpc_dispatch_span_and_low_cardinality_method_label_are_exported_not_liv
 
     let (provider, subscriber) = init_test_tracing(
         otlp_endpoint,
-        "uakweb-backend-otel-acceptance",
+        "mp-server-otel-acceptance",
         "trace-core-chain",
         captured.clone(),
     )
@@ -1963,9 +1963,12 @@ async fn rpc_dispatch_span_and_low_cardinality_method_label_are_exported_not_liv
     let rpc_span = find_span(&spans, "rpc acceptance.traceCoreChain");
     assert_eq!(
         rpc_span.resource_attr("service.name"),
-        Some("uakweb-backend-otel-acceptance")
+        Some("mp-server-otel-acceptance")
     );
-    assert_eq!(rpc_span.resource_attr("service.namespace"), Some("uakweb"));
+    assert_eq!(
+        rpc_span.resource_attr("service.namespace"),
+        Some("mp-platform")
+    );
     assert_eq!(
         rpc_span.resource_attr("deployment.environment"),
         Some("acceptance")

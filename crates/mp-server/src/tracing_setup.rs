@@ -55,8 +55,8 @@ impl Default for LogConfig {
             rotation: "daily".to_string(),
             otel_enabled: false,
             otel_endpoint: "http://localhost:4317".to_string(),
-            otel_service_name: "uakweb-backend".to_string(),
-            otel_resource_attributes: "service.namespace=uakweb,deployment.environment=dev"
+            otel_service_name: "mp-server".to_string(),
+            otel_resource_attributes: "service.namespace=mp-platform,deployment.environment=dev"
                 .to_string(),
         }
     }
@@ -305,9 +305,10 @@ pub fn load_log_config_from_env() -> LogConfig {
             .unwrap_or_else(|_| "http://localhost:4317".to_string()),
         otel_service_name: std::env::var("OTEL_SERVICE_NAME")
             .or_else(|_| std::env::var("LOG_OTEL_SERVICE_NAME"))
-            .unwrap_or_else(|_| "uakweb-backend".to_string()),
-        otel_resource_attributes: std::env::var("OTEL_RESOURCE_ATTRIBUTES")
-            .unwrap_or_else(|_| "service.namespace=uakweb,deployment.environment=dev".to_string()),
+            .unwrap_or_else(|_| "mp-server".to_string()),
+        otel_resource_attributes: std::env::var("OTEL_RESOURCE_ATTRIBUTES").unwrap_or_else(|_| {
+            "service.namespace=mp-platform,deployment.environment=dev".to_string()
+        }),
     }
 }
 
@@ -322,10 +323,10 @@ mod tests {
         assert_eq!(config.directory, "./logs");
         assert!(config.console_enabled);
         assert!(config.file_enabled);
-        assert_eq!(config.otel_service_name, "uakweb-backend");
+        assert_eq!(config.otel_service_name, "mp-server");
         assert!(config
             .otel_resource_attributes
-            .contains("service.namespace=uakweb"));
+            .contains("service.namespace=mp-platform"));
     }
 
     #[test]
@@ -340,11 +341,11 @@ mod tests {
     #[test]
     fn load_log_config_supports_log_otel_env_names() {
         std::env::set_var("LOG_OTEL_ENABLED", "true");
-        std::env::set_var("LOG_OTEL_SERVICE_NAME", "uakweb-backend-test");
+        std::env::set_var("LOG_OTEL_SERVICE_NAME", "mp-server-test");
         std::env::set_var("OTEL_EXPORTER_OTLP_ENDPOINT", "http://otel-collector:4317");
         std::env::set_var(
             "OTEL_RESOURCE_ATTRIBUTES",
-            "deployment.environment=test,service.namespace=uakweb",
+            "deployment.environment=test,service.namespace=mp-platform",
         );
         std::env::remove_var("OTEL_ENABLED");
         std::env::remove_var("OTEL_SERVICE_NAME");
@@ -352,11 +353,11 @@ mod tests {
         let config = load_log_config_from_env();
 
         assert!(config.otel_enabled);
-        assert_eq!(config.otel_service_name, "uakweb-backend-test");
+        assert_eq!(config.otel_service_name, "mp-server-test");
         assert_eq!(config.otel_endpoint, "http://otel-collector:4317");
         assert_eq!(
             config.otel_resource_attributes,
-            "deployment.environment=test,service.namespace=uakweb"
+            "deployment.environment=test,service.namespace=mp-platform"
         );
 
         std::env::remove_var("LOG_OTEL_ENABLED");

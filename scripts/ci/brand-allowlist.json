@@ -1,4 +1,35 @@
 {
   "$comment": "Justified exceptions for scripts/ci/brand-check.mjs: {path glob, term (lowercase), reason}. Unused entries fail the check.",
-  "entries": []
+  "entries": [
+    {
+      "path": "crates/mp-server/migrations-im/**",
+      "term": "uakweb",
+      "reason": "Upstream diesel test chain (im group) kept byte-identical as provenance; read-only until removed after F (f2 design.md decision 1). SQL comments and COMMENT ON text only."
+    },
+    {
+      "path": "crates/mp-server/migrations-im/**",
+      "term": "agent base",
+      "reason": "Same upstream im test chain as above; text inside migration comments, not shipped to users."
+    },
+    {
+      "path": "crates/mp-im-protocol/src/wire2/control.rs",
+      "term": "agentbase",
+      "reason": "wire2 protobuf full names (agentbase.wire.v2.*, agentbase.common.v1.*) frozen by the upstream wire spec fields.lock.json; renaming changes the wire contract (IM, f5 decides)."
+    },
+    {
+      "path": "crates/mp-im-protocol/src/wire2/keys.rs",
+      "term": "agentbase",
+      "reason": "wire2 key-id / key-set KDF domain-separation labels (byte constants); renaming changes derived key ids and signatures (IM, f5 decides)."
+    },
+    {
+      "path": "crates/mp-im-protocol/src/wire2/endpoint.rs",
+      "term": "agentbase",
+      "reason": "wire2 device-id KDF label (byte constant); renaming changes derived device ids (IM, f5 decides)."
+    },
+    {
+      "path": "crates/mp-im-protocol/src/wire2/prologue.rs",
+      "term": "agentbase",
+      "reason": "wire2 Noise prologue protocol id (agentbase.rpc); renaming breaks the handshake with existing clients and golden vectors (IM, f5 decides)."
+    }
+  ]
 }

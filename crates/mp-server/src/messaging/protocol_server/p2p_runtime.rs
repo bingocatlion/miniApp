@@ -2,7 +2,7 @@
 //!
 //! User decision 2026-10-27: P2P is kept but disabled by default. With the feature off this module,
 //! the `p2p.*` RPC handlers, the P2P call-state cleanup worker and its metrics are not compiled,
-//! registered or configured. See docs/agent-base/verification/migration/fed-notes.md.
+//! registered or configured. See docs/verification/migration/fed-notes.md.
 
 use std::sync::Arc;
 use std::time::Duration;

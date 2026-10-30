@@ -5,11 +5,11 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 RUN_ID="$(date +%s%N)"
-PROJECT_NAME="uakweb-public-logout-postgres-outbox-red-${RUN_ID}"
+PROJECT_NAME="mp-public-logout-postgres-outbox-red-${RUN_ID}"
 POSTGRES_CONTAINER="${PROJECT_NAME}-db"
 NETWORK_NAME="${PROJECT_NAME}-net"
 POSTGRES_PORT="${POSTGRES_PORT:-15467}"
-TARGET_DIR="${CARGO_TARGET_DIR:-/Volumes/CodeMain/tmp/uakweb-public-logout-postgres-outbox-red-${RUN_ID}}"
+TARGET_DIR="${CARGO_TARGET_DIR:-/Volumes/CodeMain/tmp/mp-public-logout-postgres-outbox-red-${RUN_ID}}"
 OWNS_TARGET_DIR=false
 [[ -n "${CARGO_TARGET_DIR:-}" ]] || OWNS_TARGET_DIR=true
 PROTOC_BIN="${PROTOC:-$(command -v protoc 2>/dev/null || true)}"
@@ -30,19 +30,19 @@ mkdir -p "${TARGET_DIR}"
 docker network create "${NETWORK_NAME}" >/dev/null
 docker run -d --name "${POSTGRES_CONTAINER}" --network "${NETWORK_NAME}" \
   -p "127.0.0.1:${POSTGRES_PORT}:5432" \
-  -e POSTGRES_USER=uakweb -e POSTGRES_PASSWORD=uakweb123 -e POSTGRES_DB=uakweb \
+  -e POSTGRES_USER=mp -e POSTGRES_PASSWORD=mp123 -e POSTGRES_DB=mp \
   postgres:16-alpine >/dev/null
 
 for _ in $(seq 1 60); do
-  docker exec "${POSTGRES_CONTAINER}" pg_isready -U uakweb -d uakweb >/dev/null 2>&1 && break
+  docker exec "${POSTGRES_CONTAINER}" pg_isready -U mp -d mp >/dev/null 2>&1 && break
   sleep 1
 done
-docker exec "${POSTGRES_CONTAINER}" pg_isready -U uakweb -d uakweb >/dev/null
+docker exec "${POSTGRES_CONTAINER}" pg_isready -U mp -d mp >/dev/null
 
 cd "${REPO_ROOT}"
 PROTOC="${PROTOC_BIN}" \
 AUTH_SESSION_PUBLIC_LOGOUT_POSTGRES_OUTBOX_RED_REQUIRED=1 \
-DATABASE_URL="postgres://uakweb:uakweb123@127.0.0.1:${POSTGRES_PORT}/uakweb" \
+DATABASE_URL="postgres://mp:mp123@127.0.0.1:${POSTGRES_PORT}/mp" \
 CARGO_TARGET_DIR="${TARGET_DIR}" CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 \
 cargo test --manifest-path backend/Cargo.toml --no-default-features --features diesel-backend \
   --lib api::auth::tests::should_return_503_without_revoking_when_authenticated_postgres_public_logout_outbox_fails \

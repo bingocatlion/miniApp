@@ -141,7 +141,7 @@ impl RedisClusterRegistry {
             .or_else(|_| std::env::var("CLUSTER_REDIS_URL"))
             .unwrap_or_else(|_| "redis://127.0.0.1:6379".to_string());
         let prefix =
-            std::env::var("CLUSTER_REDIS_PREFIX").unwrap_or_else(|_| "uakweb:cluster".to_string());
+            std::env::var("CLUSTER_REDIS_PREFIX").unwrap_or_else(|_| "mp:cluster".to_string());
         Self::new(
             &redis_url,
             &prefix,

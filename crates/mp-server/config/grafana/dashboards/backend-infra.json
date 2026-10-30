@@ -234,7 +234,7 @@
   "refresh": "10s",
   "schemaVersion": 39,
   "tags": [
-    "uakweb",
+    "mp",
     "backend",
     "infra"
   ],

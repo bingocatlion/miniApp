@@ -1,7 +1,7 @@
 #!/bin/bash
 # ============================================================================
 # Quickwit 初始化脚本
-# UakWeb Backend Audit Log Index
+# Owl Server Audit Log Index
 # ============================================================================
 # 使用方法:
 #   chmod +x init_quickwit.sh

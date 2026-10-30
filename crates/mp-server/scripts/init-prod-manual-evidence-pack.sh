@@ -177,7 +177,7 @@ signoff_content="# 最终人工签署汇总（${RELEASE_ID}）
 
 ## 正式签署命令
 
-cd /Volumes/KIOXIA/UakWeb/backend
+cd crates/mp-server
 bash ./scripts/finalize-prod-signoff-record.sh \
   --prod-env <PROD_ENV_FILE> \
   --gate-report ./docs/生产上线签署门禁报告_latest.md \

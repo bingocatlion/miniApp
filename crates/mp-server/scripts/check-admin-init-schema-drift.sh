@@ -3,7 +3,7 @@ set -euo pipefail
 
 BACKEND_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORKSPACE_DIR="$(dirname "${BACKEND_DIR}")"
-TMP_DB="${TMP_DB:-/tmp/uakweb_admin_schema_drift_check.db}"
+TMP_DB="${TMP_DB:-/tmp/mp_admin_schema_drift_check.db}"
 
 usage() {
   cat <<'EOF'
