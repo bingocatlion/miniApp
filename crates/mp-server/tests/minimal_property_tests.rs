@@ -46,7 +46,7 @@ mod tests {
     fn test_message_strategy() -> impl Strategy<Value = TestMessage> {
         (
             prop::string::string_regex(r"[a-zA-Z0-9 .,!?]{1,100}").unwrap(),
-            prop::option::of(any::<u128>().prop_map(|n| Uuid::from_u128(n))),
+            prop::option::of(any::<u128>().prop_map(Uuid::from_u128)),
         )
             .prop_map(|(content, sender)| TestMessage::new(content, sender))
     }
@@ -132,7 +132,7 @@ mod tests {
             }
 
             // Sort by timestamp
-            messages.sort_by(|a, b| a.timestamp.cmp(&b.timestamp));
+            messages.sort_by_key(|a| a.timestamp);
 
             // Verify ordering
             for i in 1..messages.len() {

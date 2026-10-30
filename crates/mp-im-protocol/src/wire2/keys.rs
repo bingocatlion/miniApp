@@ -415,7 +415,7 @@ impl SignedKeySet {
                     "key-set key_id does not match pubkey",
                 ));
             }
-            if best.as_ref().map_or(true, |(nb, _)| e.not_before_us > *nb) {
+            if best.as_ref().is_none_or(|(nb, _)| e.not_before_us > *nb) {
                 best = Some((e.not_before_us, pinned));
             }
         }

@@ -112,11 +112,8 @@ fn fresh_pool_fails_fast_with_server_limits_when_the_server_cannot_serve_it() {
     let result = catch_unwind(AssertUnwindSafe(|| {
         pg_test_db::fresh_pool("harness_capacity", 100_000)
     }));
-    let message = panic_text(
-        result
-            .err()
-            .expect("a pool larger than max_connections must be rejected"),
-    );
+    let message =
+        panic_text(result.expect_err("a pool larger than max_connections must be rejected"));
     assert!(
         message.contains("cannot serve"),
         "unexpected message: {message}"

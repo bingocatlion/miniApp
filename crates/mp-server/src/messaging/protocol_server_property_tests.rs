@@ -282,8 +282,6 @@ mod property_tests {
 
                 // Test 4: Server statistics should be accessible (indicating handlers are working)
                 let (device_count, user_count) = server.get_stats().await;
-                assert!(device_count >= 0, "Device count should be non-negative");
-                assert!(user_count >= 0, "User count should be non-negative");
             });
         }
 
@@ -485,8 +483,6 @@ mod property_tests {
 
                 // Test 7: Server statistics should reflect authentication activity
                 let (device_count, user_count) = server.get_stats().await;
-                assert!(device_count >= 0, "Device count should be non-negative");
-                assert!(user_count >= 0, "User count should be non-negative");
 
                 // Test 8: Authentication should work across server lifecycle
                 server.start().await.expect("Server should start after authentication setup");
@@ -650,8 +646,6 @@ mod property_tests {
 
                 // Test 5: Server state should remain consistent across connection types
                 let final_stats = server.get_stats().await;
-                assert!(final_stats.0 >= 0, "Final device count should be non-negative");
-                assert!(final_stats.1 >= 0, "Final user count should be non-negative");
             });
         }
 
@@ -731,8 +725,6 @@ mod property_tests {
                     let delivered_count = broadcast_result.unwrap();
                     assert!(delivered_count <= user_ids.len(),
                         "Delivered count should not exceed target user count");
-                    assert!(delivered_count >= 0,
-                        "Delivered count should be non-negative");
                 }
 
                 // Test 3: Message processing should work with different device/session combinations
@@ -832,15 +824,11 @@ mod property_tests {
 
                 // Test 7: Server statistics should reflect message processing activity
                 let (device_count, user_count) = server.get_stats().await;
-                assert!(device_count >= 0, "Device count should be non-negative after processing");
-                assert!(user_count >= 0, "User count should be non-negative after processing");
 
                 // Test 8: Routing should work with various message content sizes
-                let test_contents = vec![
-                    "short".to_string(),
+                let test_contents = ["short".to_string(),
                     "medium length message content".to_string(),
-                    "very long message content that exceeds typical short message limits and tests the system's ability to handle larger payloads".to_string(),
-                ];
+                    "very long message content that exceeds typical short message limits and tests the system's ability to handle larger payloads".to_string()];
 
                 for (i, content) in test_contents.iter().enumerate() {
                     if !user_ids.is_empty() {
@@ -880,8 +868,6 @@ mod property_tests {
                 let initial_user_count = server_guard.online_user_count();
 
                 // Verify im-protocol server is responsive
-                assert!(initial_device_count >= 0, "IM-protocol device count should be accessible");
-                assert!(initial_user_count >= 0, "IM-protocol user count should be accessible");
 
                 // Verify server statistics match im-protocol state
                 drop(server_guard); // Release the lock

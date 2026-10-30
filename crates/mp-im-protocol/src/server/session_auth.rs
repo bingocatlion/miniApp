@@ -245,9 +245,8 @@ impl Wire2SessionAuth {
         facts: ChannelFacts<'_>,
         token: &str,
     ) -> Result<AuthenticatedIdentity, Status> {
-        let identity = self.authenticator.verify_access_token(token).await.map_err(|status| {
+        let identity = self.authenticator.verify_access_token(token).await.inspect_err(|status| {
             tracing::info!(connection_id = facts.connection_id, reason = %status.safe_message, "access token rejected");
-            status
         })?;
         check_device_binding(identity.device_id, facts.client_static)?;
         Ok(identity)

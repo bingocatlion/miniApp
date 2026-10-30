@@ -36,6 +36,7 @@ mod diesel_tests {
         .expect("bind default test app");
     }
 
+    #[cfg(feature = "im")]
     use diesel::prelude::*;
     #[cfg(feature = "im")]
     use mp_server::repository::chat_channel_entities::{

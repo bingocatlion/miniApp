@@ -309,9 +309,8 @@ fn messages_get_discussion_message_returns_payload_for_member() {
         .unwrap();
     let decoded = MessagesGetDiscussionMessageResponse::decode(response.as_slice()).unwrap();
     let result = decoded.result.expect("missing discussion result");
-    let inner = match result.kind.expect("missing discussion kind") {
-        messages_discussion_message::Kind::MessagesDiscussionMessage(inner) => inner,
-    };
+    let messages_discussion_message::Kind::MessagesDiscussionMessage(inner) =
+        result.kind.expect("missing discussion kind");
     assert_eq!(inner.messages.len(), 0);
     assert_eq!(inner.max_id, Some(88));
     assert_eq!(inner.unread_count, 0);
@@ -407,9 +406,8 @@ fn messages_get_discussion_message_returns_repository_messages() {
         .unwrap();
     let decoded = MessagesGetDiscussionMessageResponse::decode(response.as_slice()).unwrap();
     let result = decoded.result.expect("missing discussion result");
-    let inner = match result.kind.expect("missing discussion kind") {
-        messages_discussion_message::Kind::MessagesDiscussionMessage(inner) => inner,
-    };
+    let messages_discussion_message::Kind::MessagesDiscussionMessage(inner) =
+        result.kind.expect("missing discussion kind");
     assert_eq!(inner.messages.len(), 2);
     assert_eq!(inner.max_id, Some(89));
     assert_eq!(inner.read_inbox_max_id, Some(0));

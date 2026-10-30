@@ -132,163 +132,6 @@ pub fn paginate_dialog_list(
     dialogs.into_iter().skip(start).take(take).collect()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::io::{self, Write};
-    use std::sync::{Arc, Mutex};
-    use tracing_subscriber::fmt::MakeWriter;
-
-    #[derive(Clone, Default)]
-    struct CapturedLogs {
-        bytes: Arc<Mutex<Vec<u8>>>,
-    }
-
-    impl CapturedLogs {
-        fn text(&self) -> String {
-            let bytes = self.bytes.lock().expect("captured logs mutex poisoned");
-            String::from_utf8(bytes.clone()).expect("captured logs should be utf-8")
-        }
-    }
-
-    struct CapturedLogWriter {
-        bytes: Arc<Mutex<Vec<u8>>>,
-    }
-
-    impl Write for CapturedLogWriter {
-        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-            self.bytes
-                .lock()
-                .expect("captured logs mutex poisoned")
-                .extend_from_slice(buf);
-            Ok(buf.len())
-        }
-
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-
-    impl<'a> MakeWriter<'a> for CapturedLogs {
-        type Writer = CapturedLogWriter;
-
-        fn make_writer(&'a self) -> Self::Writer {
-            CapturedLogWriter {
-                bytes: Arc::clone(&self.bytes),
-            }
-        }
-    }
-
-    #[test]
-    fn dialog_repository_slow_query_threshold_defaults_and_can_be_disabled() {
-        assert_eq!(
-            dialog_repository_slow_query_threshold_from_env_value(None),
-            Some(Duration::from_millis(
-                DEFAULT_DIALOG_REPOSITORY_SLOW_QUERY_MS
-            ))
-        );
-        assert_eq!(
-            dialog_repository_slow_query_threshold_from_env_value(Some("250")),
-            Some(Duration::from_millis(250))
-        );
-        assert_eq!(
-            dialog_repository_slow_query_threshold_from_env_value(Some("0")),
-            None
-        );
-        assert_eq!(
-            dialog_repository_slow_query_threshold_from_env_value(Some("invalid")),
-            Some(Duration::from_millis(
-                DEFAULT_DIALOG_REPOSITORY_SLOW_QUERY_MS
-            ))
-        );
-    }
-
-    #[test]
-    fn dialog_repository_slow_query_detection_uses_threshold_inclusively() {
-        let threshold = Some(Duration::from_millis(100));
-        assert!(!dialog_repository_operation_is_slow(
-            Duration::from_millis(99),
-            threshold
-        ));
-        assert!(dialog_repository_operation_is_slow(
-            Duration::from_millis(100),
-            threshold
-        ));
-        assert!(!dialog_repository_operation_is_slow(
-            Duration::from_millis(10_000),
-            None
-        ));
-    }
-
-    #[test]
-    fn dialog_repository_slow_query_log_is_filterable_and_sanitized_json() {
-        let captured = CapturedLogs::default();
-        let subscriber = tracing_subscriber::fmt()
-            .json()
-            .with_ansi(false)
-            .with_max_level(tracing::Level::WARN)
-            .with_writer(captured.clone())
-            .finish();
-
-        tracing::subscriber::with_default(subscriber, || {
-            log_dialog_repository_slow_operation(
-                "diesel",
-                "dialog_repository.diesel.list_all_dialogs_for_owner",
-                Duration::from_millis(7),
-                Some(Duration::from_millis(1)),
-            );
-        });
-
-        let output = captured.text();
-        assert!(
-            output.contains("\"target\":\"repository_slow_query\""),
-            "dialog repository slow-query logs must use the shared route target: {output}"
-        );
-        assert!(output.contains("\"message\":\"repository slow query\""));
-        assert!(output.contains("\"backend\":\"diesel\""));
-        assert!(output.contains("\"repository\":\"dialog\""));
-        assert!(
-            output.contains("\"op_name\":\"dialog_repository.diesel.list_all_dialogs_for_owner\"")
-        );
-        assert!(output.contains("\"elapsed_ms\":7"));
-        assert!(output.contains("\"threshold_ms\":1"));
-        assert!(
-            !output.contains("select ")
-                && !output.contains("insert ")
-                && !output.contains("update ")
-                && !output.contains("delete ")
-                && !output.contains("notify_settings")
-                && !output.contains("peer_id"),
-            "dialog repository slow-query logs must not include SQL or dialog identifiers: {output}"
-        );
-    }
-
-    #[test]
-    fn dialog_repository_slow_query_logs_disable_when_threshold_is_zero() {
-        let captured = CapturedLogs::default();
-        let subscriber = tracing_subscriber::fmt()
-            .json()
-            .with_ansi(false)
-            .with_max_level(tracing::Level::WARN)
-            .with_writer(captured.clone())
-            .finish();
-
-        tracing::subscriber::with_default(subscriber, || {
-            log_dialog_repository_slow_operation(
-                "diesel",
-                "dialog_repository.diesel.list_all_dialogs_for_owner",
-                Duration::from_millis(100),
-                None,
-            );
-        });
-
-        assert!(
-            captured.text().trim().is_empty(),
-            "disabled dialog repository slow-query thresholds must not emit logs"
-        );
-    }
-}
-
 /// Dialog Repository Trait - 对话数据CRUD操作
 pub trait DialogRepository: Send + Sync {
     /// 创建或更新对话
@@ -467,6 +310,8 @@ pub trait DialogRepository: Send + Sync {
     }
 
     /// 更新对话其他字段
+    // Established signature; bundling these parameters into a struct would change its API.
+    #[allow(clippy::too_many_arguments)]
     fn update_dialog_fields(
         &self,
         app_id: i64,
@@ -504,6 +349,8 @@ pub trait DialogRepository: Send + Sync {
     ///
     /// 私聊必须传入 `Some(owner_user_id)`，避免 readHistory、未读数或 folder
     /// 更新误写同一 peer 下其他用户的私聊会话。群聊 / 频道使用 `None`。
+    // Established signature; bundling these parameters into a struct would change its API.
+    #[allow(clippy::too_many_arguments)]
     fn update_dialog_fields_for_owner(
         &self,
         app_id: i64,
@@ -568,5 +415,162 @@ pub trait DialogRepository: Send + Sync {
         Ok(self
             .list_all_dialogs_for_owner(app_id, owner_user_id, 0, i32::MAX)?
             .len() as i64)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{self, Write};
+    use std::sync::{Arc, Mutex};
+    use tracing_subscriber::fmt::MakeWriter;
+
+    #[derive(Clone, Default)]
+    struct CapturedLogs {
+        bytes: Arc<Mutex<Vec<u8>>>,
+    }
+
+    impl CapturedLogs {
+        fn text(&self) -> String {
+            let bytes = self.bytes.lock().expect("captured logs mutex poisoned");
+            String::from_utf8(bytes.clone()).expect("captured logs should be utf-8")
+        }
+    }
+
+    struct CapturedLogWriter {
+        bytes: Arc<Mutex<Vec<u8>>>,
+    }
+
+    impl Write for CapturedLogWriter {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.bytes
+                .lock()
+                .expect("captured logs mutex poisoned")
+                .extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl<'a> MakeWriter<'a> for CapturedLogs {
+        type Writer = CapturedLogWriter;
+
+        fn make_writer(&'a self) -> Self::Writer {
+            CapturedLogWriter {
+                bytes: Arc::clone(&self.bytes),
+            }
+        }
+    }
+
+    #[test]
+    fn dialog_repository_slow_query_threshold_defaults_and_can_be_disabled() {
+        assert_eq!(
+            dialog_repository_slow_query_threshold_from_env_value(None),
+            Some(Duration::from_millis(
+                DEFAULT_DIALOG_REPOSITORY_SLOW_QUERY_MS
+            ))
+        );
+        assert_eq!(
+            dialog_repository_slow_query_threshold_from_env_value(Some("250")),
+            Some(Duration::from_millis(250))
+        );
+        assert_eq!(
+            dialog_repository_slow_query_threshold_from_env_value(Some("0")),
+            None
+        );
+        assert_eq!(
+            dialog_repository_slow_query_threshold_from_env_value(Some("invalid")),
+            Some(Duration::from_millis(
+                DEFAULT_DIALOG_REPOSITORY_SLOW_QUERY_MS
+            ))
+        );
+    }
+
+    #[test]
+    fn dialog_repository_slow_query_detection_uses_threshold_inclusively() {
+        let threshold = Some(Duration::from_millis(100));
+        assert!(!dialog_repository_operation_is_slow(
+            Duration::from_millis(99),
+            threshold
+        ));
+        assert!(dialog_repository_operation_is_slow(
+            Duration::from_millis(100),
+            threshold
+        ));
+        assert!(!dialog_repository_operation_is_slow(
+            Duration::from_millis(10_000),
+            None
+        ));
+    }
+
+    #[test]
+    fn dialog_repository_slow_query_log_is_filterable_and_sanitized_json() {
+        let captured = CapturedLogs::default();
+        let subscriber = tracing_subscriber::fmt()
+            .json()
+            .with_ansi(false)
+            .with_max_level(tracing::Level::WARN)
+            .with_writer(captured.clone())
+            .finish();
+
+        tracing::subscriber::with_default(subscriber, || {
+            log_dialog_repository_slow_operation(
+                "diesel",
+                "dialog_repository.diesel.list_all_dialogs_for_owner",
+                Duration::from_millis(7),
+                Some(Duration::from_millis(1)),
+            );
+        });
+
+        let output = captured.text();
+        assert!(
+            output.contains("\"target\":\"repository_slow_query\""),
+            "dialog repository slow-query logs must use the shared route target: {output}"
+        );
+        assert!(output.contains("\"message\":\"repository slow query\""));
+        assert!(output.contains("\"backend\":\"diesel\""));
+        assert!(output.contains("\"repository\":\"dialog\""));
+        assert!(
+            output.contains("\"op_name\":\"dialog_repository.diesel.list_all_dialogs_for_owner\"")
+        );
+        assert!(output.contains("\"elapsed_ms\":7"));
+        assert!(output.contains("\"threshold_ms\":1"));
+        assert!(
+            !output.contains("select ")
+                && !output.contains("insert ")
+                && !output.contains("update ")
+                && !output.contains("delete ")
+                && !output.contains("notify_settings")
+                && !output.contains("peer_id"),
+            "dialog repository slow-query logs must not include SQL or dialog identifiers: {output}"
+        );
+    }
+
+    #[test]
+    fn dialog_repository_slow_query_logs_disable_when_threshold_is_zero() {
+        let captured = CapturedLogs::default();
+        let subscriber = tracing_subscriber::fmt()
+            .json()
+            .with_ansi(false)
+            .with_max_level(tracing::Level::WARN)
+            .with_writer(captured.clone())
+            .finish();
+
+        tracing::subscriber::with_default(subscriber, || {
+            log_dialog_repository_slow_operation(
+                "diesel",
+                "dialog_repository.diesel.list_all_dialogs_for_owner",
+                Duration::from_millis(100),
+                None,
+            );
+        });
+
+        assert!(
+            captured.text().trim().is_empty(),
+            "disabled dialog repository slow-query thresholds must not emit logs"
+        );
     }
 }

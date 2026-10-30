@@ -290,7 +290,7 @@ impl AuthRefreshSessionRepository for DieselAuthRefreshSessionRepository {
                     .map(refresh_entity)
                     .collect::<Result<Vec<_>, _>>()?;
                 apply_filter(&mut v, filter);
-                v.sort_by(|a, b| b.last_seen_at.cmp(&a.last_seen_at));
+                v.sort_by_key(|item| std::cmp::Reverse(item.last_seen_at));
                 let page = pagination.page.max(1);
                 let size = pagination.page_size.max(1);
                 let total = v.len() as i64;
@@ -450,6 +450,8 @@ impl AuthSessionOutboxRepository for DieselAuthRefreshSessionRepository {
     }
 }
 
+// Established signature; bundling these parameters into a struct would change its API.
+#[allow(clippy::too_many_arguments)]
 async fn update_lease(
     pool: &DbPool,
     dialect: AuthRefreshSessionSqlDialect,
@@ -524,7 +526,7 @@ fn ensure_schema(
 fn refresh_table_sql(d: AuthRefreshSessionSqlDialect) -> &'static str {
     match d{AuthRefreshSessionSqlDialect::Postgres=>"CREATE TABLE IF NOT EXISTS auth_refresh_sessions (token_hash VARCHAR(128) PRIMARY KEY,tenant_id UUID NOT NULL,app_id BIGINT NOT NULL,user_id BIGINT NOT NULL,device_id BIGINT NOT NULL,protocol_session_id BIGINT NOT NULL,auth_session_id UUID NOT NULL,token_prefix VARCHAR(32) NOT NULL,client_ip VARCHAR(128),user_agent TEXT,platform_id VARCHAR(128),created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),expires_at TIMESTAMPTZ NOT NULL,revoked_at TIMESTAMPTZ)",AuthRefreshSessionSqlDialect::MySql=>"CREATE TABLE IF NOT EXISTS auth_refresh_sessions (token_hash VARCHAR(128) PRIMARY KEY,tenant_id CHAR(36) NOT NULL,app_id BIGINT NOT NULL,user_id BIGINT NOT NULL,device_id BIGINT NOT NULL,protocol_session_id BIGINT NOT NULL,auth_session_id CHAR(36) NOT NULL,token_prefix VARCHAR(32) NOT NULL,client_ip VARCHAR(128),user_agent TEXT,platform_id VARCHAR(128),created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),last_seen_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),expires_at DATETIME(6) NOT NULL,revoked_at DATETIME(6))",AuthRefreshSessionSqlDialect::Sqlite=>"CREATE TABLE IF NOT EXISTS auth_refresh_sessions (token_hash TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,app_id BIGINT NOT NULL,user_id BIGINT NOT NULL,device_id BIGINT NOT NULL,protocol_session_id BIGINT NOT NULL,auth_session_id TEXT NOT NULL,token_prefix TEXT NOT NULL,client_ip TEXT,user_agent TEXT,platform_id TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,expires_at TEXT NOT NULL,revoked_at TEXT)"}
 }
-fn refresh_indexes(d: AuthRefreshSessionSqlDialect) -> [&'static str; 2] {
+fn refresh_indexes(_d: AuthRefreshSessionSqlDialect) -> [&'static str; 2] {
     [
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_auth_refresh_sessions_app_auth ON auth_refresh_sessions (app_id, auth_session_id)",
         "CREATE INDEX IF NOT EXISTS idx_auth_refresh_sessions_scope ON auth_refresh_sessions (tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id)",

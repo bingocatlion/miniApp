@@ -301,7 +301,7 @@ impl UpdateStateManager {
         const MAX_UPDATES_PER_USER: usize = 1024;
 
         let mut guard = self.updates.write();
-        let queue = guard.entry(user_id).or_insert_with(VecDeque::new);
+        let queue = guard.entry(user_id).or_default();
         queue.push_back(StoredUpdate { pts, update });
         while queue.len() > MAX_UPDATES_PER_USER {
             queue.pop_front();
@@ -328,9 +328,7 @@ impl UpdateStateManager {
         const MAX_UPDATES_PER_USER: usize = 1024;
 
         let mut guard = self.qts_updates.write();
-        let queue = guard
-            .entry((app_id, user_id, device_id))
-            .or_insert_with(VecDeque::new);
+        let queue = guard.entry((app_id, user_id, device_id)).or_default();
         queue.push_back(StoredQtsUpdate { qts, update });
         while queue.len() > MAX_UPDATES_PER_USER {
             queue.pop_front();
@@ -352,9 +350,7 @@ impl UpdateStateManager {
 
         let app_id = normalize_app_id(app_id);
         let mut guard = self.channel_updates.write();
-        let queue = guard
-            .entry((app_id, channel_id))
-            .or_insert_with(VecDeque::new);
+        let queue = guard.entry((app_id, channel_id)).or_default();
         queue.push_back(StoredUpdate { pts, update });
         while queue.len() > MAX_UPDATES_PER_CHANNEL {
             queue.pop_front();

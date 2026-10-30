@@ -195,7 +195,7 @@ impl RpcClient {
         let handler = self
             .methods
             .get(&request.method_id)
-            .ok_or_else(|| ProtocolError::InvalidConstructorId(request.method_id))?;
+            .ok_or(ProtocolError::InvalidConstructorId(request.method_id))?;
 
         let response_time = SystemTime::now()
             .duration_since(UNIX_EPOCH)

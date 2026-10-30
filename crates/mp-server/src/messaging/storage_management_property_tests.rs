@@ -180,10 +180,8 @@ proptest! {
             prop_assert!(result.encryption_integrity_maintained);
 
             // Property: Storage freed should be non-negative
-            prop_assert!(result.storage_freed_bytes >= 0);
 
             // Property: Messages deleted should be non-negative
-            prop_assert!(result.messages_deleted >= 0);
 
             Ok(())
         })?;
@@ -216,7 +214,6 @@ proptest! {
             prop_assert!(result.encryption_integrity_maintained);
 
             // Property: Conversations affected should be reasonable
-            prop_assert!(result.conversations_affected >= 0);
 
             Ok(())
         })?;
@@ -259,7 +256,6 @@ proptest! {
 
             // Property: Recommendations should be valid
             for recommendation in &recommendations {
-                prop_assert!(recommendation.estimated_storage_freed >= 0);
                 prop_assert_eq!(recommendation.preserve_metadata, policy.preserve_encrypted_metadata);
 
                 // Property: Cleanup type should be valid
@@ -349,8 +345,6 @@ mod unit_tests {
         // Verify basic properties
         assert!(result.encryption_integrity_maintained);
         assert!(result.cleanup_duration_ms > 0);
-        assert!(result.messages_deleted >= 0);
-        assert!(result.storage_freed_bytes >= 0);
     }
 
     #[tokio::test]

@@ -126,11 +126,7 @@ impl ServerIssuedDevicePushOwnerScope {
             ));
         }
         let verified = ServerVerifiedDevicePushOwners::from_authority(same_device_user_ids)?;
-        if verified
-            .user_ids
-            .iter()
-            .any(|owner_id| *owner_id == user_id)
-        {
+        if verified.user_ids.contains(&user_id) {
             return Err(DevicePushRegistrationError::InvalidOtherUid(user_id));
         }
         Ok(Self {
@@ -790,7 +786,6 @@ mod native_service_tests {
         let outcomes = join_all((0..8).map(|index| {
             let scope = scope.clone();
             let verified_owners = verified_owners.clone();
-            let key_provider = key_provider;
             async move {
                 let mut replacement = request(Some(first.version));
                 replacement.secret = format!("native-replacement-{index}").into_bytes();

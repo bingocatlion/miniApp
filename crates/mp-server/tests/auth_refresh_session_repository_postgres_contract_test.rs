@@ -8,9 +8,7 @@ mod pg_test_db;
 
 use chrono::{Duration as ChronoDuration, Utc};
 use diesel::prelude::*;
-use diesel::r2d2::{ConnectionManager, Pool};
 use diesel::sql_types::Text;
-use mp_server::db::DbConnection;
 use mp_server::repository::diesel_impl::DieselAuthRefreshSessionRepository;
 use mp_server::repository::{AuthRefreshSessionRepository, NewAuthRefreshSessionEntity};
 use std::io::{self, Write};
@@ -102,6 +100,8 @@ struct PgIndexName {
 }
 
 #[tokio::test]
+// Test-only: the std Mutex serializes env/DB state for the whole async test body by design.
+#[allow(clippy::await_holding_lock)]
 async fn postgres_auth_refresh_session_schema_creates_exact_scope_indexes() {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let pool = pg_pool();

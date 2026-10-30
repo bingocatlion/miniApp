@@ -96,7 +96,7 @@ impl FileService {
         self.storage
             .init()
             .await
-            .map_err(|e| AppError::with_message(ErrorCode::StorageError, &e.to_string()))
+            .map_err(|e| AppError::with_message(ErrorCode::StorageError, e.to_string()))
     }
 
     /// 获取文件系统配置 (用于客户端)
@@ -540,7 +540,7 @@ impl FileService {
         if !self.config.is_file_size_allowed(size) {
             return Err(AppError::with_message(
                 ErrorCode::FileTooLarge,
-                &format!(
+                format!(
                     "File size {} exceeds maximum allowed size {}",
                     size, self.config.upload.max_file_size
                 ),
@@ -552,7 +552,7 @@ impl FileService {
             if !self.config.is_mime_type_allowed(mime) {
                 return Err(AppError::with_message(
                     ErrorCode::FileTypeNotAllowed,
-                    &format!("MIME type {} is not allowed", mime),
+                    format!("MIME type {} is not allowed", mime),
                 ));
             }
         }
@@ -664,7 +664,7 @@ impl FileService {
             self.repository
                 .create(new_file)
                 .await
-                .map_err(|e| AppError::with_message(ErrorCode::General, &e.to_string()))?;
+                .map_err(|e| AppError::with_message(ErrorCode::General, e.to_string()))?;
 
             self.mark_linked_cover_completed(app_id, &file_id, content_type, &media_relation)
                 .await?;
@@ -732,7 +732,7 @@ impl FileService {
         match self.repository.find_by_md5(app_id, bucket, md5).await {
             Ok(Some(file)) => Ok(Some((file.file_id, file.encryption_key))),
             Ok(None) => Ok(None),
-            Err(e) => Err(AppError::with_message(ErrorCode::General, &e.to_string())),
+            Err(e) => Err(AppError::with_message(ErrorCode::General, e.to_string())),
         }
     }
 
@@ -757,7 +757,7 @@ impl FileService {
             .repository
             .find_by_file_id(file_id)
             .await
-            .map_err(|e| AppError::with_message(ErrorCode::General, &e.to_string()))?
+            .map_err(|e| AppError::with_message(ErrorCode::General, e.to_string()))?
             .ok_or_else(|| AppError::with_message(ErrorCode::FileNotFound, file_id))?;
         let media_info = Self::media_info_from_entity(&file)?;
 
@@ -787,7 +787,7 @@ impl FileService {
             .repository
             .find_by_file_id(file_id)
             .await
-            .map_err(|e| AppError::with_message(ErrorCode::General, &e.to_string()))?
+            .map_err(|e| AppError::with_message(ErrorCode::General, e.to_string()))?
             .ok_or_else(|| AppError::with_message(ErrorCode::FileNotFound, file_id))?;
 
         Self::media_info_from_entity(&file)
@@ -1013,7 +1013,7 @@ impl FileService {
             .repository
             .find_by_file_id(file_id)
             .await
-            .map_err(|e| AppError::with_message(ErrorCode::General, &e.to_string()))?
+            .map_err(|e| AppError::with_message(ErrorCode::General, e.to_string()))?
             .ok_or_else(|| AppError::with_message(ErrorCode::FileNotFound, file_id))?;
 
         // 从存储删除
@@ -1026,7 +1026,7 @@ impl FileService {
         self.repository
             .soft_delete(file.id)
             .await
-            .map_err(|e| AppError::with_message(ErrorCode::General, &e.to_string()))?;
+            .map_err(|e| AppError::with_message(ErrorCode::General, e.to_string()))?;
 
         self.media_hook.on_file_deleted(user_id, file_id);
         Ok(())
@@ -1073,7 +1073,7 @@ impl FileService {
 
         // 计算分片数
         let part_size = self.config.upload.part_size;
-        let total_parts = ((req.size as u64 + part_size - 1) / part_size) as i32;
+        let total_parts = (req.size as u64).div_ceil(part_size) as i32;
 
         // 初始化存储分片上传
         let upload_id = self
@@ -1132,7 +1132,7 @@ impl FileService {
             self.repository
                 .create(new_file)
                 .await
-                .map_err(|e| AppError::with_message(ErrorCode::General, &e.to_string()))?;
+                .map_err(|e| AppError::with_message(ErrorCode::General, e.to_string()))?;
         }
 
         Ok(InitMultipartResponse {
@@ -1155,7 +1155,7 @@ impl FileService {
             .repository
             .find_by_file_id(&req.file_id)
             .await
-            .map_err(|e| AppError::with_message(ErrorCode::General, &e.to_string()))?
+            .map_err(|e| AppError::with_message(ErrorCode::General, e.to_string()))?
             .ok_or_else(|| AppError::with_message(ErrorCode::FileNotFound, &req.file_id))?;
 
         #[cfg(feature = "database")]
@@ -1178,7 +1178,7 @@ impl FileService {
             self.repository
                 .update_uploaded_parts(file.id, new_count)
                 .await
-                .map_err(|e| AppError::with_message(ErrorCode::General, &e.to_string()))?;
+                .map_err(|e| AppError::with_message(ErrorCode::General, e.to_string()))?;
         }
 
         Ok(PartInfoDto {
@@ -1199,7 +1199,7 @@ impl FileService {
             .repository
             .find_by_file_id(&req.file_id)
             .await
-            .map_err(|e| AppError::with_message(ErrorCode::General, &e.to_string()))?
+            .map_err(|e| AppError::with_message(ErrorCode::General, e.to_string()))?
             .ok_or_else(|| AppError::with_message(ErrorCode::FileNotFound, &req.file_id))?;
 
         #[cfg(feature = "database")]
@@ -1241,7 +1241,7 @@ impl FileService {
             self.repository
                 .update(file.id, update)
                 .await
-                .map_err(|e| AppError::with_message(ErrorCode::General, &e.to_string()))?;
+                .map_err(|e| AppError::with_message(ErrorCode::General, e.to_string()))?;
 
             let media_relation = FileMediaRelationDto {
                 media_role: file.media_role.as_deref().and_then(|value| match value {
@@ -1298,7 +1298,7 @@ impl FileService {
             .repository
             .find_by_file_id(file_id)
             .await
-            .map_err(|e| AppError::with_message(ErrorCode::General, &e.to_string()))?
+            .map_err(|e| AppError::with_message(ErrorCode::General, e.to_string()))?
             .ok_or_else(|| AppError::with_message(ErrorCode::FileNotFound, file_id))?;
 
         #[cfg(feature = "database")]
@@ -1328,7 +1328,7 @@ impl FileService {
             self.repository
                 .update(file.id, update)
                 .await
-                .map_err(|e| AppError::with_message(ErrorCode::General, &e.to_string()))?;
+                .map_err(|e| AppError::with_message(ErrorCode::General, e.to_string()))?;
         }
 
         Ok(())
@@ -1351,7 +1351,7 @@ impl FileService {
             .ok_or_else(|| {
                 AppError::with_message(
                     ErrorCode::FileNotFound,
-                    &format!("Bucket not found: {}", bucket),
+                    format!("Bucket not found: {}", bucket),
                 )
             })
     }
@@ -1452,7 +1452,7 @@ impl FileService {
             self.repository
                 .create(new_file)
                 .await
-                .map_err(|e| AppError::with_message(ErrorCode::General, &e.to_string()))?;
+                .map_err(|e| AppError::with_message(ErrorCode::General, e.to_string()))?;
         }
 
         Ok(PresignedUploadResponse {
@@ -1551,7 +1551,7 @@ impl FileService {
 
         // 计算分片数
         let part_size = self.config.upload.part_size;
-        let total_parts = ((req.size as u64 + part_size - 1) / part_size) as i32;
+        let total_parts = (req.size as u64).div_ceil(part_size) as i32;
 
         // 初始化存储分片上传
         let upload_id = self
@@ -1634,7 +1634,7 @@ impl FileService {
             self.repository
                 .create(new_file)
                 .await
-                .map_err(|e| AppError::with_message(ErrorCode::General, &e.to_string()))?;
+                .map_err(|e| AppError::with_message(ErrorCode::General, e.to_string()))?;
         }
 
         Ok(PresignedMultipartInitResponse {
@@ -1749,7 +1749,7 @@ impl FileService {
             .repository
             .find_by_file_id(&req.file_id)
             .await
-            .map_err(|e| AppError::with_message(ErrorCode::General, &e.to_string()))?
+            .map_err(|e| AppError::with_message(ErrorCode::General, e.to_string()))?
             .ok_or_else(|| AppError::with_message(ErrorCode::FileNotFound, &req.file_id))?;
 
         // 验证文件确实已上传到 S3
@@ -1793,13 +1793,12 @@ impl FileService {
             media_metadata_json: relation_fields.media_metadata_json,
             processing_status: relation_fields.processing_status,
             processing_error_json: relation_fields.processing_error_json,
-            ..Default::default()
         };
 
         self.repository
             .update(file.id, update)
             .await
-            .map_err(|e| AppError::with_message(ErrorCode::General, &e.to_string()))?;
+            .map_err(|e| AppError::with_message(ErrorCode::General, e.to_string()))?;
 
         self.mark_linked_cover_completed(
             file.app_id,
@@ -1843,7 +1842,7 @@ impl FileService {
             .repository
             .find_by_file_id(&req.file_id)
             .await
-            .map_err(|e| AppError::with_message(ErrorCode::General, &e.to_string()))?
+            .map_err(|e| AppError::with_message(ErrorCode::General, e.to_string()))?
             .ok_or_else(|| AppError::with_message(ErrorCode::FileNotFound, &req.file_id))?;
 
         // 转换分片信息
@@ -1891,13 +1890,12 @@ impl FileService {
             media_metadata_json: relation_fields.media_metadata_json,
             processing_status: relation_fields.processing_status,
             processing_error_json: relation_fields.processing_error_json,
-            ..Default::default()
         };
 
         self.repository
             .update(file.id, update)
             .await
-            .map_err(|e| AppError::with_message(ErrorCode::General, &e.to_string()))?;
+            .map_err(|e| AppError::with_message(ErrorCode::General, e.to_string()))?;
 
         self.mark_linked_cover_completed(
             file.app_id,
@@ -1946,21 +1944,21 @@ impl FileService {
     fn map_storage_error(&self, e: StorageError) -> AppError {
         match e {
             StorageError::NotFound(_) => {
-                AppError::with_message(ErrorCode::FileNotFound, &e.to_string())
+                AppError::with_message(ErrorCode::FileNotFound, e.to_string())
             }
             StorageError::BucketNotFound(_) => {
-                AppError::with_message(ErrorCode::FileNotFound, &e.to_string())
+                AppError::with_message(ErrorCode::FileNotFound, e.to_string())
             }
             StorageError::ValidationError(_) => {
-                AppError::with_message(ErrorCode::FileMd5Mismatch, &e.to_string())
+                AppError::with_message(ErrorCode::FileMd5Mismatch, e.to_string())
             }
             StorageError::MultipartError(_) => {
-                AppError::with_message(ErrorCode::MultipartUploadFailed, &e.to_string())
+                AppError::with_message(ErrorCode::MultipartUploadFailed, e.to_string())
             }
             StorageError::PresignedUrlError(_) => {
-                AppError::with_message(ErrorCode::StorageError, &e.to_string())
+                AppError::with_message(ErrorCode::StorageError, e.to_string())
             }
-            _ => AppError::with_message(ErrorCode::StorageError, &e.to_string()),
+            _ => AppError::with_message(ErrorCode::StorageError, e.to_string()),
         }
     }
 }

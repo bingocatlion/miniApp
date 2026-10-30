@@ -40,6 +40,8 @@ pub enum AuditLogBackend {
 
 impl AuditLogBackend {
     /// Builds from str.
+    // Inherent parser kept for existing callers; a FromStr impl would change its signature/import requirements.
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Option<Self> {
         match s.to_lowercase().as_str() {
             "quickwit" => Some(Self::Quickwit),
@@ -111,11 +113,11 @@ impl AuditLogManager {
                     batch_size,
                     flush_interval,
                 ));
-                return Ok(Self {
+                Ok(Self {
                     sender,
                     enabled: true,
                     logger: Some(logger),
-                });
+                })
             }
             AuditLogBackend::File => {
                 log::info!("Initializing file audit logger at {}", config.file.path);
@@ -127,11 +129,11 @@ impl AuditLogManager {
                     100,
                     5,
                 ));
-                return Ok(Self {
+                Ok(Self {
                     sender,
                     enabled: true,
                     logger: Some(logger),
-                });
+                })
             }
             AuditLogBackend::Database => {
                 #[cfg(feature = "diesel-backend")]
@@ -145,15 +147,15 @@ impl AuditLogManager {
                             100, // Batch size
                             5,   // Flush interval
                         ));
-                        return Ok(Self {
+                        Ok(Self {
                             sender,
                             enabled: true,
                             logger: Some(logger),
-                        });
+                        })
                     } else {
-                        return Err(AuditLogError::Configuration(
+                        Err(AuditLogError::Configuration(
                             "Database pool required for database audit backend".to_string(),
-                        ));
+                        ))
                     }
                 }
                 #[cfg(not(feature = "diesel-backend"))]
@@ -164,11 +166,11 @@ impl AuditLogManager {
             AuditLogBackend::None => {
                 log::info!("Audit logging disabled");
                 tokio::spawn(Self::discard_logs(receiver));
-                return Ok(Self {
+                Ok(Self {
                     sender,
                     enabled: false,
                     logger: None,
-                });
+                })
             }
         }
     }
@@ -223,6 +225,8 @@ impl AuditLogManager {
     }
 
     /// 记录登录事件
+    // Established signature; bundling these parameters into a struct would change its API.
+    #[allow(clippy::too_many_arguments)]
     pub async fn log_login(
         &self,
         tenant_id: uuid::Uuid,

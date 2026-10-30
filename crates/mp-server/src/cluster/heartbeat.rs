@@ -9,7 +9,7 @@ use std::time::Duration;
 use log::{debug, info, warn};
 use tokio::sync::watch;
 
-use super::registry::{ClusterRegistry, NodeStatus, SharedClusterRegistry};
+use super::registry::{NodeStatus, SharedClusterRegistry};
 
 /// 节点状态变更事件。
 #[derive(Debug, Clone)]

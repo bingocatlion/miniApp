@@ -18,6 +18,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing::{debug, info, warn};
+#[cfg(test)]
 use uuid::Uuid;
 
 use crate::messaging::models::{Message, MessageTarget, MessageType};

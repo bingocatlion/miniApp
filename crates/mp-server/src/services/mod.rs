@@ -114,18 +114,18 @@ mod device_token_registration_tests {
     };
     use uuid::Uuid;
 
+    type RecordedUnregisterRequest = (
+        DeviceTokenEndpointKey,
+        DeviceTokenOwnerRelation,
+        BTreeSet<DeviceTokenOwnerRelation>,
+        Option<u64>,
+    );
+
     #[derive(Default)]
     struct RecordingEndpointRepository {
         request: Mutex<Option<RegisterDeviceTokenEndpoint>>,
         endpoint: Mutex<Option<DeviceTokenEndpoint>>,
-        unregister_request: Mutex<
-            Option<(
-                DeviceTokenEndpointKey,
-                DeviceTokenOwnerRelation,
-                BTreeSet<DeviceTokenOwnerRelation>,
-                Option<u64>,
-            )>,
-        >,
+        unregister_request: Mutex<Option<RecordedUnregisterRequest>>,
         owner_lookup_calls: AtomicUsize,
     }
 

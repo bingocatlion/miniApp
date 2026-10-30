@@ -713,7 +713,7 @@ impl ChannelRepository for StubChannelRepo {
             })
             .map(|(_, channel)| channel.clone())
             .collect::<Vec<_>>();
-        items.sort_by(|left, right| right.updated_at.cmp(&left.updated_at));
+        items.sort_by_key(|item| std::cmp::Reverse(item.updated_at));
         let page = pagination.page.max(1);
         let page_size = pagination.page_size.max(1);
         let total = items.len() as i64;
@@ -832,7 +832,7 @@ impl ChannelRepository for StubChannelRepo {
             })
             .cloned()
             .collect::<Vec<_>>();
-        items.sort_by(|left, right| right.updated_at.cmp(&left.updated_at));
+        items.sort_by_key(|item| std::cmp::Reverse(item.updated_at));
 
         let page = pagination.page.max(1);
         let page_size = pagination.page_size.max(1);
@@ -912,24 +912,6 @@ impl StubChannelParticipantRepo {
     }
 }
 
-fn channel_participant_repo_with_member(
-    channel_id: i64,
-    user_id: i64,
-) -> Arc<dyn ChannelParticipantRepository> {
-    Arc::new(StubChannelParticipantRepo::with_participants(vec![
-        ChannelParticipantEntity {
-            channel_id,
-            user_id,
-            role: ChannelParticipantRole::Subscriber,
-            admin_rights: 0,
-            banned_rights: 0,
-            inviter_id: None,
-            joined_at: Utc::now(),
-            banned_until: None,
-        },
-    ]))
-}
-
 #[async_trait::async_trait]
 impl ChannelParticipantRepository for StubChannelParticipantRepo {
     async fn add(
@@ -987,7 +969,7 @@ impl ChannelParticipantRepository for StubChannelParticipantRepo {
             .filter(|participant| participant.channel_id == channel_id)
             .cloned()
             .collect::<Vec<_>>();
-        items.sort_by(|left, right| left.joined_at.cmp(&right.joined_at));
+        items.sort_by_key(|left| left.joined_at);
         let page = pagination.page.max(1);
         let page_size = pagination.page_size.max(1);
         let offset = ((page - 1) * page_size) as usize;
@@ -1020,7 +1002,7 @@ impl ChannelParticipantRepository for StubChannelParticipantRepo {
             })
             .cloned()
             .collect::<Vec<_>>();
-        items.sort_by(|left, right| right.joined_at.cmp(&left.joined_at));
+        items.sort_by_key(|item| std::cmp::Reverse(item.joined_at));
 
         let page = pagination.page.max(1);
         let page_size = pagination.page_size.max(1);
@@ -1057,7 +1039,7 @@ impl ChannelParticipantRepository for StubChannelParticipantRepo {
             })
             .map(|(_, participant)| participant.clone())
             .collect::<Vec<_>>();
-        items.sort_by(|left, right| right.joined_at.cmp(&left.joined_at));
+        items.sort_by_key(|item| std::cmp::Reverse(item.joined_at));
         let page = pagination.page.max(1);
         let page_size = pagination.page_size.max(1);
         let total = items.len() as i64;
@@ -1175,11 +1157,11 @@ struct StubContactRepo {
     privacy_rules: RwLock<HashMap<(i64, String), Vec<PrivacyRuleEntity>>>,
 }
 
+type StubDialogKey = (i64, Option<i64>, String, i64);
+
 #[derive(Default)]
 struct StubDialogRepo {
-    by_key: RwLock<
-        HashMap<(i64, Option<i64>, String, i64), crate::repository::dialog_repository::DialogData>,
-    >,
+    by_key: RwLock<HashMap<StubDialogKey, crate::repository::dialog_repository::DialogData>>,
 }
 
 impl StubDialogRepo {
@@ -1835,6 +1817,8 @@ impl StubMessageRepo {
             .and_then(|value| i32::try_from(value).ok())
     }
 
+    // Established signature; bundling these parameters into a struct would change its API.
+    #[allow(clippy::too_many_arguments)]
     fn insert_protocol_message_with(
         &self,
         target_type: &str,
@@ -1859,6 +1843,8 @@ impl StubMessageRepo {
         );
     }
 
+    // Established signature; bundling these parameters into a struct would change its API.
+    #[allow(clippy::too_many_arguments)]
     fn insert_app_protocol_message_with(
         &self,
         app_id: i64,
@@ -1984,6 +1970,8 @@ impl StubMessageRepo {
         );
     }
 
+    // Established signature; bundling these parameters into a struct would change its API.
+    #[allow(clippy::too_many_arguments)]
     fn insert_app_protocol_message(
         &self,
         app_id: i64,
@@ -2405,7 +2393,7 @@ impl UserRepository for StubUserRepo {
             .cloned()
             .collect::<Vec<_>>();
 
-        users.sort_by(|left, right| left.id.cmp(&right.id));
+        users.sort_by_key(|left| left.id);
         let total = users.len() as i64;
         let offset = pagination.offset() as usize;
         let items = if offset < users.len() {
@@ -2514,16 +2502,18 @@ fn p95_duration_us_ignoring_scheduler_outliers(samples: &mut [u128]) -> u128 {
     p95_duration_us(&mut samples[..retained_len])
 }
 
-fn make_status_dependencies(
-    caller_id: i64,
-    chats: Vec<ChatEntity>,
-    participants_by_chat: Vec<(i64, Vec<ChatParticipantEntity>)>,
-) -> (
+type StatusDependencies = (
     Arc<dyn ChatRepository>,
     Arc<dyn ChatParticipantRepository>,
     Arc<ConnectionManager>,
     Arc<dyn ContactRepository>,
-) {
+);
+
+fn make_status_dependencies(
+    caller_id: i64,
+    chats: Vec<ChatEntity>,
+    participants_by_chat: Vec<(i64, Vec<ChatParticipantEntity>)>,
+) -> StatusDependencies {
     let chat_repo: Arc<dyn ChatRepository> =
         Arc::new(StubChatRepo::with_user_chats(caller_id, chats));
 

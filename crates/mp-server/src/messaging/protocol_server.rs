@@ -788,6 +788,8 @@ impl ProtocolServer {
     /// 需要在外部注入 Repository trait objects 后调用。
     /// handler 注册到 MethodRegistry（附带频控/审计），
     /// 然后从 MethodRegistry 取出 handler 注册到 RpcServer。
+    // Established signature; bundling these parameters into a struct would change its API.
+    #[allow(clippy::too_many_arguments)]
     pub async fn register_gateway_handlers(
         &mut self,
         db_manager: Arc<DatabaseManager>,
@@ -2760,6 +2762,8 @@ fn clamp_i64_to_i32(value: i64) -> i32 {
     }
 }
 
+// Test-only: std Mutex guards serialize env/fixture state for the whole async test body by design.
+#[allow(clippy::await_holding_lock)]
 #[cfg(test)]
 #[allow(unused_imports)]
 mod tests {

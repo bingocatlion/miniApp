@@ -6,7 +6,6 @@ use im_protocol::error::{ProtocolError, ProtocolResult};
 use im_protocol::protocol::ApiMethodId;
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
-use prost::Message;
 
 pub(crate) struct MiscNotImplementedHandler {
     method_id: i32,
@@ -39,14 +38,7 @@ impl RpcHandler for MiscNotImplementedHandler {
     }
 }
 
-fn is_public_bootstrap_method(method_id: i32) -> bool {
-    matches!(
-        method_id,
-        x if x == ApiMethodId::ApiHelpGetconfig as i32
-            || x == ApiMethodId::ApiHelpGetdcoptions as i32
-    )
-}
-
+#[cfg(test)]
 fn is_help_mutating(method_id: i32) -> bool {
     matches!(
         method_id,
@@ -59,6 +51,7 @@ fn is_help_mutating(method_id: i32) -> bool {
     )
 }
 
+#[cfg(test)]
 fn is_misc_mutating(method_id: i32) -> bool {
     is_help_mutating(method_id)
         || matches!(

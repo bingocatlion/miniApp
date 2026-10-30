@@ -156,9 +156,9 @@ fn updates_postgres_migrations_cover_external_push_failures_table() {
 
 #[test]
 fn external_push_failure_endpoint_identity_migrations_cover_native_sql_backends() {
-    for path in
-        ["migrations-im/2026-08-21-000032_add_external_push_failure_endpoint_identity/up.sql"]
     {
+        let path =
+            "migrations-im/2026-08-21-000032_add_external_push_failure_endpoint_identity/up.sql";
         let migration = read(path);
         assert!(
             migration.contains("endpoint_identity TEXT NULL"),

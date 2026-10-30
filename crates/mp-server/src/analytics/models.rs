@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// 分析事件类型
+// Variant names are public library API (the lint only fires in the binary's private re-compile).
+#[allow(clippy::enum_variant_names)]
 #[derive(Debug, Clone)]
 pub enum AnalyticsEvent {
     /// 用户活跃（登录、访问）

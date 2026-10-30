@@ -388,7 +388,7 @@ impl MessageContinuity {
     pub fn add_pending_message(&mut self, device_id: Uuid, message: Message) {
         self.pending_messages
             .entry(device_id)
-            .or_insert_with(Vec::new)
+            .or_default()
             .push(message);
     }
 

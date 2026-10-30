@@ -86,6 +86,8 @@ impl RpcMetrics {
         }
     }
 
+    // Established signature; bundling these parameters into a struct would change its API.
+    #[allow(clippy::too_many_arguments)]
     pub fn record_request(
         &self,
         method: &str,

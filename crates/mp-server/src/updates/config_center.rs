@@ -1130,7 +1130,7 @@ mod tests {
             .await
             .expect("set threshold should succeed");
 
-        let _ = tokio::time::timeout(std::time::Duration::from_millis(500), async {
+        tokio::time::timeout(std::time::Duration::from_millis(500), async {
             loop {
                 if runtime.async_write_enabled() && runtime.supergroup_realtime_threshold() == 4096
                 {

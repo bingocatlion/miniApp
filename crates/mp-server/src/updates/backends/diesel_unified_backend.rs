@@ -179,8 +179,8 @@ struct ChannelMessageRow {
 #[cfg(feature = "diesel")]
 #[derive(Debug, QueryableByName)]
 struct SeqQueueRow {
-    #[diesel(sql_type = BigInt)]
-    id: i64,
+    #[diesel(sql_type = BigInt, column_name = id)]
+    _id: i64,
     #[diesel(sql_type = BigInt)]
     seq: i64,
     #[diesel(sql_type = BigInt)]
@@ -613,12 +613,9 @@ impl DieselUpdatesBackend {
             push_progress_ddl(),
             delivery_msg_id_map_ddl(),
             event_dedup_ddl(),
-            #[cfg(not(feature = "mysql-backend"))]
             event_dedup_expires_at_index_ddl(),
             external_push_failures_ddl(),
-            #[cfg(not(feature = "mysql-backend"))]
             external_push_failures_due_index_ddl(),
-            #[cfg(not(feature = "mysql-backend"))]
             external_push_failures_scope_index_ddl(),
         ];
         for ddl in &ddls {
@@ -744,7 +741,7 @@ impl DieselUpdatesBackend {
                     .bind::<BigInt, _>(delta)
                     .bind::<BigInt, _>(now)
                     .get_result(conn)?;
-                return Ok(row.counter_value);
+                Ok(row.counter_value)
             }
         })
     }
@@ -1052,10 +1049,7 @@ impl DieselUpdatesBackend {
                 .bind::<Int4, _>(shard_id)
                 .bind::<BigInt, _>(limit)
                 .load(conn)?;
-            Ok(rows
-                .into_iter()
-                .filter_map(|r| cleanup_task_from_row(r))
-                .collect())
+            Ok(rows.into_iter().filter_map(cleanup_task_from_row).collect())
         })
     }
 
@@ -2488,9 +2482,7 @@ fn pts_row_to_message(row: PtsMessageRow) -> UpdateMessage {
         seq: row.seq,
         event_id: row.event_id,
         update: decode_uk_update(&row.message_data),
-        pts_count: row
-            .pts_count
-            .unwrap_or_else(|| if row.pts > 0 { 1 } else { 0 }),
+        pts_count: row.pts_count.unwrap_or(if row.pts > 0 { 1 } else { 0 }),
         qts_count: row.qts_count.unwrap_or(0),
         target_device_id: row.target_device_id,
         account_seq: row.account_seq,
@@ -2511,9 +2503,7 @@ fn qts_row_to_message(row: QtsMessageRow) -> UpdateMessage {
         event_id: row.event_id,
         update: decode_uk_update(&row.message_data),
         pts_count: row.pts_count.unwrap_or(0),
-        qts_count: row
-            .qts_count
-            .unwrap_or_else(|| if row.qts > 0 { 1 } else { 0 }),
+        qts_count: row.qts_count.unwrap_or(if row.qts > 0 { 1 } else { 0 }),
         target_device_id: row.target_device_id,
         account_seq: row.account_seq,
         delivery_seq: row.delivery_seq,
@@ -2535,7 +2525,7 @@ fn qts_range_row_to_message(mut row: PtsMessageRow) -> UpdateMessage {
         event_id: row.event_id,
         update: decode_uk_update(&row.message_data),
         pts_count: row.pts_count.unwrap_or(0),
-        qts_count: row.qts_count.unwrap_or_else(|| if qts > 0 { 1 } else { 0 }),
+        qts_count: row.qts_count.unwrap_or(if qts > 0 { 1 } else { 0 }),
         target_device_id: row.target_device_id,
         account_seq: row.account_seq,
         delivery_seq: row.delivery_seq,
@@ -2554,9 +2544,7 @@ fn channel_row_to_message(row: ChannelMessageRow) -> UpdateMessage {
         seq: row.seq,
         event_id: row.event_id,
         update: decode_uk_update(&row.message_data),
-        pts_count: row
-            .pts_count
-            .unwrap_or_else(|| if row.pts > 0 { 1 } else { 0 }),
+        pts_count: row.pts_count.unwrap_or(if row.pts > 0 { 1 } else { 0 }),
         qts_count: row.qts_count.unwrap_or(0),
         target_device_id: row.target_device_id,
         account_seq: row.account_seq,

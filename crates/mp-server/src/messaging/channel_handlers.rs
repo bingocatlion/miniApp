@@ -3,11 +3,7 @@
 //! 实现设计文档 §7 频道核心方法，读扩散模型。
 //! 所有 handler 遵循 im-protocol `RpcHandler` trait。
 
-use std::cmp::Reverse;
-use std::collections::hash_map::DefaultHasher;
-use std::collections::HashSet;
 use std::future::Future;
-use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,27 +12,16 @@ use prost::Message;
 
 use im_protocol::error::{ProtocolError, ProtocolResult};
 use im_protocol::protocol::{
-    channel_admin_log_event, channel_admin_log_event_action, channel_participant,
-    channels_admin_log_results, channels_channel_participant, chat, chat_admin_rights,
-    chat_banned_rights, chat_full, input_channel, input_peer, input_user, messages_chat_full,
-    messages_chats, messages_messages, peer, peer_notify_settings, photo, uk_message, user,
-    ApiMethodId, ChannelAdminLogEvent, ChannelAdminLogEventAction,
-    ChannelAdminLogEventActionChangeTitleCtor, ChannelAdminLogEventActionChangeUsernameCtor,
-    ChannelAdminLogEventActionDeleteMessageCtor, ChannelAdminLogEventActionParticipantJoinCtor,
-    ChannelAdminLogEventActionToggleAntiSpamCtor, ChannelAdminLogEventActionToggleForumCtor,
-    ChannelAdminLogEventActionToggleInvitesCtor,
-    ChannelAdminLogEventActionTogglePreHistoryHiddenCtor,
-    ChannelAdminLogEventActionToggleSignaturesCtor, ChannelAdminLogEventActionToggleSlowModeCtor,
-    ChannelAdminLogEventCtor, ChannelCtor, ChannelFullCtor, ChannelParticipant,
+    channel_participant, channels_channel_participant, chat, chat_admin_rights, chat_banned_rights,
+    chat_full, input_channel, input_peer, messages_chat_full, peer, peer_notify_settings, photo,
+    user, ApiMethodId, ChannelCtor, ChannelFullCtor, ChannelParticipant,
     ChannelParticipantAdminCtor, ChannelParticipantBannedCtor, ChannelParticipantCreatorCtor,
-    ChannelParticipantCtor, ChannelsAdminLogResults, ChannelsAdminLogResultsCtor,
-    ChannelsChannelParticipant, ChannelsChannelParticipantCtor, ChannelsGetAdminLogRequest,
-    ChannelsGetAdminLogResponse, ChannelsGetFullChannelRequest, ChannelsGetFullChannelResponse,
-    ChannelsGetParticipantRequest, ChannelsGetParticipantResponse, Chat, ChatAdminRights,
-    ChatAdminRightsCtor, ChatBannedRights, ChatBannedRightsCtor, ChatFull, InputChannel, InputPeer,
-    InputUser, MessagesChatFull, MessagesChatFullCtor, MessagesChats, MessagesChatsCtor,
-    MessagesMessages, MessagesMessagesCtor, Peer, PeerChannelCtor, PeerNotifySettings,
-    PeerNotifySettingsCtor, PeerUserCtor, Photo, PhotoEmptyCtor, UkMessage, User, UserEmptyCtor,
+    ChannelParticipantCtor, ChannelsChannelParticipant, ChannelsChannelParticipantCtor,
+    ChannelsGetFullChannelRequest, ChannelsGetFullChannelResponse, ChannelsGetParticipantRequest,
+    ChannelsGetParticipantResponse, Chat, ChatAdminRights, ChatAdminRightsCtor, ChatBannedRights,
+    ChatBannedRightsCtor, ChatFull, InputChannel, InputPeer, MessagesChatFull,
+    MessagesChatFullCtor, Peer, PeerNotifySettings, PeerNotifySettingsCtor, PeerUserCtor, Photo,
+    PhotoEmptyCtor, User, UserEmptyCtor,
 };
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
@@ -46,8 +31,8 @@ use crate::messaging::connection_manager::ConnectionManager;
 use crate::messaging::protocol_id_allocator::CHANNEL_MIN_ID;
 use crate::repository::chat_channel_entities::*;
 use crate::repository::chat_channel_traits::*;
-use crate::repository::traits::{MessageRepository, Pagination};
-use crate::repository::{MessageEntity, RepositoryError};
+use crate::repository::traits::MessageRepository;
+use crate::repository::RepositoryError;
 use crate::services::billing_checker::BillingChecker;
 
 const RIGHT_CHANGE_INFO: i64 = 1 << 0;
@@ -113,17 +98,6 @@ fn extract_channel_id(input: &InputChannel) -> Option<i64> {
     }
 }
 
-/// 从 `InputUser` 提取 user_id
-fn extract_user_id(input: &InputUser) -> Option<i64> {
-    match input.kind.as_ref()? {
-        input_user::Kind::InputUser(u) => Some(u.user_id),
-        input_user::Kind::InputUserFromMessage(u) => Some(u.user_id),
-        input_user::Kind::InputExtendedUser(u) => u.user_id.parse::<i64>().ok(),
-        input_user::Kind::InputUserSelf(_) => None,
-        _ => None,
-    }
-}
-
 /// 从 `InputPeer` 中提取 user_id（用于 channels.editBanned.participant）
 fn extract_peer_user_id(input: &InputPeer) -> Option<i64> {
     match input.kind.as_ref()? {
@@ -134,22 +108,6 @@ fn extract_peer_user_id(input: &InputPeer) -> Option<i64> {
     }
 }
 
-fn extract_channel_id_from_peer(peer: &InputPeer) -> Option<i64> {
-    match peer.kind.as_ref()? {
-        input_peer::Kind::InputPeerChannel(c) => Some(c.channel_id),
-        input_peer::Kind::InputPeerChannelFromMessage(c) => Some(c.channel_id),
-        input_peer::Kind::InputPeerExtendedChannel(c) => c.channel_id.parse::<i64>().ok(),
-        _ => None,
-    }
-}
-
-fn is_channel_admin(role: ChannelParticipantRole) -> bool {
-    matches!(
-        role,
-        ChannelParticipantRole::Admin | ChannelParticipantRole::Creator
-    )
-}
-
 fn i64_to_i32_saturating(value: i64) -> i32 {
     match i32::try_from(value) {
         Ok(v) => v,
@@ -158,43 +116,39 @@ fn i64_to_i32_saturating(value: i64) -> i32 {
     }
 }
 
-fn normalize_page_size(limit: i32) -> u32 {
-    if limit <= 0 {
-        20
-    } else {
-        (limit as u32).clamp(1, 100)
-    }
-}
-
 fn decode_admin_rights(mask: i64) -> ChatAdminRights {
-    let mut rights = ChatAdminRightsCtor::default();
-    rights.change_info = Some((mask & RIGHT_CHANGE_INFO) != 0);
-    rights.edit_messages = Some((mask & RIGHT_EDIT_MESSAGES) != 0);
-    rights.delete_messages = Some((mask & RIGHT_DELETE_MESSAGES) != 0);
-    rights.ban_users = Some((mask & RIGHT_BAN_USERS) != 0);
-    rights.invite_users = Some((mask & RIGHT_INVITE_USERS) != 0);
-    rights.pin_messages = Some((mask & RIGHT_PIN_MESSAGES) != 0);
-    rights.add_admins = Some((mask & RIGHT_ADD_ADMINS) != 0);
+    let rights = ChatAdminRightsCtor {
+        change_info: Some((mask & RIGHT_CHANGE_INFO) != 0),
+        edit_messages: Some((mask & RIGHT_EDIT_MESSAGES) != 0),
+        delete_messages: Some((mask & RIGHT_DELETE_MESSAGES) != 0),
+        ban_users: Some((mask & RIGHT_BAN_USERS) != 0),
+        invite_users: Some((mask & RIGHT_INVITE_USERS) != 0),
+        pin_messages: Some((mask & RIGHT_PIN_MESSAGES) != 0),
+        add_admins: Some((mask & RIGHT_ADD_ADMINS) != 0),
+        ..ChatAdminRightsCtor::default()
+    };
     ChatAdminRights {
         kind: Some(chat_admin_rights::Kind::ChatAdminRights(rights)),
     }
 }
 
 fn decode_banned_rights(mask: i64, banned_until: Option<DateTime<Utc>>) -> ChatBannedRights {
-    let mut rights = ChatBannedRightsCtor::default();
-    rights.view_messages = Some((mask & (1 << 0)) != 0);
-    rights.send_messages = Some((mask & (1 << 1)) != 0);
-    rights.send_media = Some((mask & (1 << 2)) != 0);
-    rights.send_stickers = Some((mask & (1 << 3)) != 0);
-    rights.send_gifs = Some((mask & (1 << 4)) != 0);
-    rights.send_games = Some((mask & (1 << 5)) != 0);
-    rights.send_inline = Some((mask & (1 << 6)) != 0);
-    rights.embed_links = Some((mask & (1 << 7)) != 0);
-    rights.send_polls = Some((mask & (1 << 8)) != 0);
-    rights.change_info = Some((mask & (1 << 10)) != 0);
-    rights.invite_users = Some((mask & (1 << 15)) != 0);
-    rights.pin_messages = Some((mask & (1 << 17)) != 0);
-    rights.manage_topics = Some((mask & (1 << 18)) != 0);
+    let mut rights = ChatBannedRightsCtor {
+        view_messages: Some((mask & (1 << 0)) != 0),
+        send_messages: Some((mask & (1 << 1)) != 0),
+        send_media: Some((mask & (1 << 2)) != 0),
+        send_stickers: Some((mask & (1 << 3)) != 0),
+        send_gifs: Some((mask & (1 << 4)) != 0),
+        send_games: Some((mask & (1 << 5)) != 0),
+        send_inline: Some((mask & (1 << 6)) != 0),
+        embed_links: Some((mask & (1 << 7)) != 0),
+        send_polls: Some((mask & (1 << 8)) != 0),
+        change_info: Some((mask & (1 << 10)) != 0),
+        invite_users: Some((mask & (1 << 15)) != 0),
+        pin_messages: Some((mask & (1 << 17)) != 0),
+        manage_topics: Some((mask & (1 << 18)) != 0),
+        ..ChatBannedRightsCtor::default()
+    };
     rights.until_date = banned_until
         .map(|value| value.timestamp() as i32)
         .unwrap_or_default();
@@ -373,6 +327,7 @@ fn channel_participant_entity_for_user_for_app(
     block_on_repo(participant_repo.get_for_app(app_id, channel.id, participant_user_id))
 }
 
+#[cfg(test)]
 fn channel_matches_query(channel: &ChannelEntity, query: &str) -> bool {
     if query.is_empty() {
         return true;
@@ -393,68 +348,23 @@ fn channel_matches_query(channel: &ChannelEntity, query: &str) -> bool {
 }
 
 fn channel_entity_to_chat(channel: &ChannelEntity) -> Chat {
-    let mut ctor = ChannelCtor::default();
-    ctor.id = channel.id;
-    ctor.title = channel.title.clone();
-    ctor.username = channel.username.clone();
-    ctor.date = i64_to_i32_saturating(channel.created_at.timestamp());
-    ctor.participants_count = Some(channel.participant_count);
-    ctor.broadcast = Some(matches!(channel.channel_type, ChannelType::Broadcast));
-    ctor.megagroup = Some(matches!(channel.channel_type, ChannelType::Megagroup));
-    ctor.forum = Some(channel.forum_enabled);
-    ctor.join_request = Some(channel.join_request_required);
-    ctor.slowmode_enabled = Some(channel.slowmode_seconds > 0);
+    let ctor = ChannelCtor {
+        id: channel.id,
+        title: channel.title.clone(),
+        username: channel.username.clone(),
+        date: i64_to_i32_saturating(channel.created_at.timestamp()),
+        participants_count: Some(channel.participant_count),
+        broadcast: Some(matches!(channel.channel_type, ChannelType::Broadcast)),
+        megagroup: Some(matches!(channel.channel_type, ChannelType::Megagroup)),
+        forum: Some(channel.forum_enabled),
+        join_request: Some(channel.join_request_required),
+        slowmode_enabled: Some(channel.slowmode_seconds > 0),
+        ..ChannelCtor::default()
+    };
 
     Chat {
         kind: Some(chat::Kind::Channel(ctor)),
     }
-}
-
-fn messages_chats_response(channels: Vec<ChannelEntity>) -> MessagesChats {
-    let mut ctor = MessagesChatsCtor::default();
-    ctor.chats = channels.iter().map(channel_entity_to_chat).collect();
-    MessagesChats {
-        kind: Some(messages_chats::Kind::MessagesChats(ctor)),
-    }
-}
-
-fn message_metadata_i64(message: &MessageEntity, key: &str) -> Option<i64> {
-    message
-        .metadata
-        .as_ref()
-        .and_then(|metadata| metadata.get(key))
-        .and_then(|value| {
-            value
-                .as_i64()
-                .or_else(|| value.as_u64().map(|raw| raw as i64))
-                .or_else(|| value.as_str().and_then(|raw| raw.parse::<i64>().ok()))
-        })
-}
-
-fn protocol_message_id_from_entity(message: &MessageEntity) -> i32 {
-    if let Some(protocol_id) =
-        message_metadata_i64(message, "protocol_message_id").filter(|value| *value > 0)
-    {
-        return i64_to_i32_saturating(protocol_id.max(1));
-    }
-    let mut hasher = DefaultHasher::new();
-    message.id.hash(&mut hasher);
-    let derived = (hasher.finish() & (i32::MAX as u64)) as i32;
-    derived.max(1)
-}
-
-fn protocol_sender_peer_from_entity(
-    message: &MessageEntity,
-    default_app_id: Option<i64>,
-) -> Option<Peer> {
-    let sender_id =
-        message_metadata_i64(message, "protocol_sender_id").filter(|value| *value > 0)?;
-    Some(Peer {
-        kind: Some(peer::Kind::PeerUser(PeerUserCtor {
-            user_id: sender_id,
-            app_id: default_app_id,
-        })),
-    })
 }
 
 fn require_channel_id(input: Option<&InputChannel>) -> ProtocolResult<i64> {
@@ -503,52 +413,6 @@ fn get_channel_for_app_or_not_found(
     Ok(channel)
 }
 
-fn require_channel_permission_for_app(
-    channel: &ChannelEntity,
-    app_id: i64,
-    caller_id: i64,
-    participant_repo: &Arc<dyn ChannelParticipantRepository>,
-    required_rights: i64,
-) -> ProtocolResult<ChannelParticipantEntity> {
-    if channel.creator_id == caller_id {
-        return Ok(ChannelParticipantEntity {
-            channel_id: channel.id,
-            user_id: caller_id,
-            role: ChannelParticipantRole::Creator,
-            admin_rights: i64::MAX,
-            banned_rights: 0,
-            inviter_id: None,
-            joined_at: Utc::now(),
-            banned_until: None,
-        });
-    }
-
-    let caller = block_on_repo(participant_repo.get_for_app(app_id, channel.id, caller_id))?
-        .ok_or_else(|| {
-            ProtocolError::AuthenticationFailed("caller is not channel participant".to_string())
-        })?;
-
-    if caller.role == ChannelParticipantRole::Banned {
-        return Err(ProtocolError::AuthenticationFailed(
-            "caller is banned from channel".to_string(),
-        ));
-    }
-
-    if !is_channel_admin(caller.role) {
-        return Err(ProtocolError::AuthenticationFailed(
-            "insufficient channel permissions".to_string(),
-        ));
-    }
-
-    if required_rights != 0 && (caller.admin_rights & required_rights) != required_rights {
-        return Err(ProtocolError::AuthenticationFailed(
-            "required channel admin right is missing".to_string(),
-        ));
-    }
-
-    Ok(caller)
-}
-
 fn require_channel_member_for_app(
     channel: &ChannelEntity,
     app_id: i64,
@@ -566,104 +430,6 @@ fn require_channel_member_for_app(
             "caller is not channel participant".to_string(),
         ))
     }
-}
-
-fn json_bool_value(data: Option<&serde_json::Value>, key: &str) -> bool {
-    data.and_then(|value| value.get(key))
-        .and_then(|value| value.as_bool())
-        .unwrap_or(false)
-}
-
-fn json_i32_value(data: Option<&serde_json::Value>, key: &str) -> i32 {
-    data.and_then(|value| value.get(key))
-        .and_then(|value| value.as_i64())
-        .map(i64_to_i32_saturating)
-        .unwrap_or(0)
-}
-
-fn json_string_value(data: Option<&serde_json::Value>, key: &str) -> String {
-    data.and_then(|value| value.get(key))
-        .and_then(|value| value.as_str())
-        .map(|value| value.to_string())
-        .unwrap_or_default()
-}
-
-fn build_admin_log_action(event: &AdminLogEventEntity) -> ChannelAdminLogEventAction {
-    let data = event.action_data.as_ref();
-    let kind = match event.action.as_str() {
-        "channel.edit_title" => {
-            channel_admin_log_event_action::Kind::ChannelAdminLogEventActionChangeTitle(
-                ChannelAdminLogEventActionChangeTitleCtor {
-                    prev_value: json_string_value(data, "before"),
-                    new_value: json_string_value(data, "title"),
-                },
-            )
-        }
-        "channel.update_username"
-        | "channel.toggle_username"
-        | "channel.deactivate_all_usernames" => {
-            channel_admin_log_event_action::Kind::ChannelAdminLogEventActionChangeUsername(
-                ChannelAdminLogEventActionChangeUsernameCtor {
-                    prev_value: json_string_value(data, "before"),
-                    new_value: json_string_value(data, "after"),
-                },
-            )
-        }
-        "channel.toggle_join_request" => {
-            channel_admin_log_event_action::Kind::ChannelAdminLogEventActionToggleInvites(
-                ChannelAdminLogEventActionToggleInvitesCtor {
-                    new_value: json_bool_value(data, "enabled"),
-                },
-            )
-        }
-        "channel.toggle_signatures" => {
-            channel_admin_log_event_action::Kind::ChannelAdminLogEventActionToggleSignatures(
-                ChannelAdminLogEventActionToggleSignaturesCtor {
-                    new_value: json_bool_value(data, "signatures_enabled")
-                        || json_bool_value(data, "profiles_enabled"),
-                },
-            )
-        }
-        "channel.toggle_prehistory_hidden" => {
-            channel_admin_log_event_action::Kind::ChannelAdminLogEventActionTogglePreHistoryHidden(
-                ChannelAdminLogEventActionTogglePreHistoryHiddenCtor {
-                    new_value: json_bool_value(data, "enabled"),
-                },
-            )
-        }
-        "channel.toggle_slow_mode" => {
-            channel_admin_log_event_action::Kind::ChannelAdminLogEventActionToggleSlowMode(
-                ChannelAdminLogEventActionToggleSlowModeCtor {
-                    prev_value: 0,
-                    new_value: json_i32_value(data, "seconds"),
-                },
-            )
-        }
-        "channel.toggle_forum" => {
-            channel_admin_log_event_action::Kind::ChannelAdminLogEventActionToggleForum(
-                ChannelAdminLogEventActionToggleForumCtor {
-                    new_value: json_bool_value(data, "enabled"),
-                },
-            )
-        }
-        "channel.toggle_antispam" => {
-            channel_admin_log_event_action::Kind::ChannelAdminLogEventActionToggleAntiSpam(
-                ChannelAdminLogEventActionToggleAntiSpamCtor {
-                    new_value: json_bool_value(data, "enabled"),
-                },
-            )
-        }
-        "channel.delete_history" => {
-            channel_admin_log_event_action::Kind::ChannelAdminLogEventActionDeleteMessage(
-                ChannelAdminLogEventActionDeleteMessageCtor { message: None },
-            )
-        }
-        _ => channel_admin_log_event_action::Kind::ChannelAdminLogEventActionParticipantJoin(
-            ChannelAdminLogEventActionParticipantJoinCtor {},
-        ),
-    };
-
-    ChannelAdminLogEventAction { kind: Some(kind) }
 }
 
 /// Rejects creation until Channel state can be committed and synchronized atomically.
@@ -882,15 +648,17 @@ impl RpcHandler for ChannelNotImplementedHandler {
     }
 }
 
+// Established signature; bundling these parameters into a struct would change its API.
+#[allow(clippy::too_many_arguments)]
 pub fn register_channel_handlers(
     registry: &mut MethodRegistry,
     channel_repo: Arc<dyn ChannelRepository>,
     participant_repo: Arc<dyn ChannelParticipantRepository>,
-    message_repo: Arc<dyn MessageRepository>,
+    _message_repo: Arc<dyn MessageRepository>,
     _join_request_repo: Arc<dyn JoinRequestRepository>,
     _forum_topic_repo: Arc<dyn ForumTopicRepository>,
     _connection_manager: Arc<ConnectionManager>,
-    admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
+    _admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
     _billing_checker: Arc<dyn BillingChecker>,
 ) {
     let methods: Vec<(MethodMeta, Box<dyn RpcHandler>)> = vec![
@@ -1765,18 +1533,14 @@ mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
     use std::sync::Mutex;
 
-    use crate::repository::mock_message_repository::MockMessageRepository;
-    use crate::repository::traits::{MessageRepository, PagedResult, Pagination};
-    use crate::repository::NewMessageEntity;
+    use crate::repository::traits::{PagedResult, Pagination};
+
     use chrono::Utc;
     use im_protocol::protocol::{
-        channel_participant, channel_participants_filter, channels_admin_log_results,
-        channels_channel_participant, channels_channel_participants, chat_full, messages_chat_full,
-        ChannelsExportMessageLinkRequest, ChannelsExportMessageLinkResponse,
-        ChannelsGetAdminLogRequest, ChannelsGetAdminLogResponse, ChannelsGetFullChannelRequest,
-        ChannelsGetFullChannelResponse, ChannelsGetParticipantRequest,
-        ChannelsGetParticipantResponse, InputChannelCtor, InputMessagesFilterEmptyCtor,
-        InputPeerChannelCtor, InputPeerUserCtor, InputUserCtor, MessagesFilter,
+        channel_participant, channels_channel_participant, chat_full, messages_chat_full,
+        ChannelsGetFullChannelRequest, ChannelsGetFullChannelResponse,
+        ChannelsGetParticipantRequest, ChannelsGetParticipantResponse, InputChannelCtor,
+        InputPeerUserCtor,
     };
 
     struct TestChannelRepo {
@@ -2499,7 +2263,7 @@ mod tests {
                 .filter(|participant| participant.channel_id == channel_id)
                 .cloned()
                 .collect();
-            items.sort_by(|left, right| left.user_id.cmp(&right.user_id));
+            items.sort_by_key(|left| left.user_id);
 
             let total = items.len() as i64;
             let page = if pagination.page == 0 {
@@ -2547,7 +2311,7 @@ mod tests {
                 })
                 .map(|(_, participant)| participant.clone())
                 .collect();
-            items.sort_by(|left, right| left.user_id.cmp(&right.user_id));
+            items.sort_by_key(|left| left.user_id);
 
             let total = items.len() as i64;
             let page = pagination.page.max(1);
@@ -2581,7 +2345,7 @@ mod tests {
                 })
                 .cloned()
                 .collect();
-            items.sort_by(|left, right| right.joined_at.cmp(&left.joined_at));
+            items.sort_by_key(|item| std::cmp::Reverse(item.joined_at));
 
             let total = items.len() as i64;
             let page = if pagination.page == 0 {
@@ -2631,7 +2395,7 @@ mod tests {
                 })
                 .map(|(_, participant)| participant.clone())
                 .collect();
-            items.sort_by(|left, right| right.joined_at.cmp(&left.joined_at));
+            items.sort_by_key(|item| std::cmp::Reverse(item.joined_at));
             let total = items.len() as i64;
             let page = pagination.page.max(1);
             let page_size = pagination.page_size.max(1);
@@ -2911,16 +2675,6 @@ mod tests {
             ),
             Err(ProtocolError::RpcError { code: 501, .. })
         ));
-    }
-
-    fn input_user(user_id: i64) -> InputUser {
-        InputUser {
-            kind: Some(input_user::Kind::InputUser(InputUserCtor {
-                user_id,
-                access_hash: 0,
-                app_id: None,
-            })),
-        }
     }
 
     fn input_peer_user(user_id: i64) -> InputPeer {
@@ -3811,13 +3565,13 @@ mod tests {
             let channel_id = 9001;
             let user_id = 42;
 
-            assert_eq!(repo.add(channel_id, user_id).await.unwrap(), true);
-            assert_eq!(repo.exists(channel_id, user_id).await.unwrap(), true);
+            assert!(repo.add(channel_id, user_id).await.unwrap());
+            assert!(repo.exists(channel_id, user_id).await.unwrap());
 
-            assert_eq!(repo.add(channel_id, user_id).await.unwrap(), false);
+            assert!(!repo.add(channel_id, user_id).await.unwrap());
 
-            assert_eq!(repo.remove(channel_id, user_id).await.unwrap(), true);
-            assert_eq!(repo.exists(channel_id, user_id).await.unwrap(), false);
+            assert!(repo.remove(channel_id, user_id).await.unwrap());
+            assert!(!repo.exists(channel_id, user_id).await.unwrap());
         });
     }
 

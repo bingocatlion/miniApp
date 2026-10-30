@@ -93,7 +93,7 @@ impl RpcHandler for MessagesGetDialogsHandler {
         let mut used_dialog_repository_source = false;
         let repository_homepage_fast_path = req.offset_date == 0
             && req.offset_id == 0
-            && req.offset_peer.as_ref().map_or(true, |peer| {
+            && req.offset_peer.as_ref().is_none_or(|peer| {
                 matches!(
                     peer.kind.as_ref(),
                     None | Some(input_peer::Kind::InputPeerSelf(_))
@@ -941,6 +941,7 @@ impl RpcHandler for MessagesGetPeerDialogsHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesGetDialogFiltersHandler;
 
 impl MessagesGetDialogFiltersHandler {
@@ -967,6 +968,7 @@ impl RpcHandler for MessagesGetDialogFiltersHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesGetSuggestedDialogFiltersHandler;
 
 impl MessagesGetSuggestedDialogFiltersHandler {
@@ -995,6 +997,7 @@ impl RpcHandler for MessagesGetSuggestedDialogFiltersHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesUpdateDialogFilterHandler;
 
 impl MessagesUpdateDialogFilterHandler {
@@ -1006,7 +1009,7 @@ impl MessagesUpdateDialogFilterHandler {
 
 impl RpcHandler for MessagesUpdateDialogFilterHandler {
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = MessagesUpdateDialogFilterRequest::decode(params)
+        let _req = MessagesUpdateDialogFilterRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
         require_user_id(context)?;
         Err(user_state_mutation_pending("messages.updateDialogFilter"))
@@ -1021,6 +1024,7 @@ impl RpcHandler for MessagesUpdateDialogFilterHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesUpdateDialogFiltersOrderHandler;
 
 impl MessagesUpdateDialogFiltersOrderHandler {
@@ -1032,7 +1036,7 @@ impl MessagesUpdateDialogFiltersOrderHandler {
 
 impl RpcHandler for MessagesUpdateDialogFiltersOrderHandler {
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = MessagesUpdateDialogFiltersOrderRequest::decode(params)
+        let _req = MessagesUpdateDialogFiltersOrderRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
         require_user_id(context)?;
         Err(user_state_mutation_pending(
@@ -1049,6 +1053,7 @@ impl RpcHandler for MessagesUpdateDialogFiltersOrderHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesToggleDialogFilterTagsHandler;
 
 impl MessagesToggleDialogFilterTagsHandler {
@@ -1060,7 +1065,7 @@ impl MessagesToggleDialogFilterTagsHandler {
 
 impl RpcHandler for MessagesToggleDialogFilterTagsHandler {
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = MessagesToggleDialogFilterTagsRequest::decode(params)
+        let _req = MessagesToggleDialogFilterTagsRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
         require_user_id(context)?;
         Err(user_state_mutation_pending(
@@ -1850,12 +1855,12 @@ impl RpcHandler for MessagesReorderPinnedSavedDialogsHandler {
 
 pub struct MessagesToggleDialogPinHandler {
     pub(super) dialog_repo: Arc<dyn DialogRepository>,
-    pub(super) contact_repo: Arc<dyn ContactRepository>,
     pub(super) updates_manager: Arc<UpdatesManager>,
 }
 
 impl MessagesToggleDialogPinHandler {
     /// Creates a new `MessagesToggleDialogPinHandler`.
+    #[cfg(test)]
     pub(super) fn new(
         dialog_repo: Arc<dyn DialogRepository>,
         contact_repo: Arc<dyn ContactRepository>,
@@ -1872,12 +1877,11 @@ impl MessagesToggleDialogPinHandler {
     /// Creates a `MessagesToggleDialogPinHandler` wired with the given manager.
     pub(super) fn new_with_manager(
         dialog_repo: Arc<dyn DialogRepository>,
-        contact_repo: Arc<dyn ContactRepository>,
+        _contact_repo: Arc<dyn ContactRepository>,
         updates_manager: Arc<UpdatesManager>,
     ) -> Self {
         Self {
             dialog_repo,
-            contact_repo,
             updates_manager,
         }
     }
@@ -1970,12 +1974,12 @@ impl RpcHandler for MessagesToggleDialogPinHandler {
 
 pub struct MessagesReorderPinnedDialogsHandler {
     pub(super) dialog_repo: Arc<dyn DialogRepository>,
-    pub(super) contact_repo: Arc<dyn ContactRepository>,
     pub(super) updates_manager: Arc<UpdatesManager>,
 }
 
 impl MessagesReorderPinnedDialogsHandler {
     /// Creates a new `MessagesReorderPinnedDialogsHandler`.
+    #[cfg(test)]
     pub(super) fn new(
         dialog_repo: Arc<dyn DialogRepository>,
         contact_repo: Arc<dyn ContactRepository>,
@@ -1992,12 +1996,11 @@ impl MessagesReorderPinnedDialogsHandler {
     /// Creates a `MessagesReorderPinnedDialogsHandler` wired with the given manager.
     pub(super) fn new_with_manager(
         dialog_repo: Arc<dyn DialogRepository>,
-        contact_repo: Arc<dyn ContactRepository>,
+        _contact_repo: Arc<dyn ContactRepository>,
         updates_manager: Arc<UpdatesManager>,
     ) -> Self {
         Self {
             dialog_repo,
-            contact_repo,
             updates_manager,
         }
     }
@@ -2103,7 +2106,6 @@ impl RpcHandler for MessagesReorderPinnedDialogsHandler {
 
 pub struct MessagesGetPinnedDialogsHandler {
     pub(super) dialog_repo: Arc<dyn DialogRepository>,
-    pub(super) contact_repo: Arc<dyn ContactRepository>,
     pub(super) chat_repo: Arc<dyn ChatRepository>,
     pub(super) channel_repo: Arc<dyn ChannelRepository>,
     pub(super) message_repo: Arc<dyn MessageRepository>,
@@ -2113,14 +2115,13 @@ impl MessagesGetPinnedDialogsHandler {
     /// Creates a new `MessagesGetPinnedDialogsHandler`.
     pub(super) fn new(
         dialog_repo: Arc<dyn DialogRepository>,
-        contact_repo: Arc<dyn ContactRepository>,
+        _contact_repo: Arc<dyn ContactRepository>,
         chat_repo: Arc<dyn ChatRepository>,
         channel_repo: Arc<dyn ChannelRepository>,
         message_repo: Arc<dyn MessageRepository>,
     ) -> Self {
         Self {
             dialog_repo,
-            contact_repo,
             chat_repo,
             channel_repo,
             message_repo,

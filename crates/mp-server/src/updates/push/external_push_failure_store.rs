@@ -74,6 +74,8 @@ pub struct ExternalPushFailureRecord {
 }
 
 impl ExternalPushFailureRecord {
+    // Established signature; bundling these parameters into a struct would change its API.
+    #[allow(clippy::too_many_arguments)]
     pub fn terminal(
         app_id: i64,
         user_id: i64,
@@ -205,6 +207,9 @@ pub trait ExternalPushFailureStore: Send + Sync + std::fmt::Debug {
     fn mark_succeeded(&self, failure_key: &str) -> Result<(), UpdatesStorageError>;
     fn mark_terminal(&self, failure_key: &str, reason: &str) -> Result<(), UpdatesStorageError>;
     fn len(&self) -> Result<usize, UpdatesStorageError>;
+    fn is_empty(&self) -> Result<bool, UpdatesStorageError> {
+        Ok(self.len()? == 0)
+    }
 }
 
 /// 内存失败记录存储，用于开发、测试和无持久后端时的保底可观测性。

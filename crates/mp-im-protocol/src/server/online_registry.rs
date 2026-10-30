@@ -20,19 +20,11 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// Configuration for OnlineDeviceRegistry.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct OnlineRegistryConfig {
     /// Maximum number of concurrent devices per user.
     /// None means unlimited devices.
     pub max_devices_per_user: Option<usize>,
-}
-
-impl Default for OnlineRegistryConfig {
-    fn default() -> Self {
-        Self {
-            max_devices_per_user: None, // Unlimited by default
-        }
-    }
 }
 
 /// Online Device Registry combining DeviceRegistry and UserRegistry.
@@ -229,6 +221,8 @@ impl OnlineDeviceRegistry {
     /// // After device is registered and user logs in:
     /// // let result = registry.update_user_id(device_id, user_id);
     /// ```
+    // Public registry API returns Err(()) for "not found"; changing the error type is an API change.
+    #[allow(clippy::result_unit_err)]
     pub fn update_user_id(&self, device_id: i64, user_id: i64) -> Result<Option<i64>, ()> {
         // First, update the DeviceContext with the user_id
         if !self.device_registry.update_user_id(device_id, user_id) {
@@ -269,6 +263,8 @@ impl OnlineDeviceRegistry {
     /// # Returns
     /// - `Ok(())` if the device was updated successfully
     /// - `Err(())` if the device was not found
+    // Public registry API returns Err(()) for "not found"; changing the error type is an API change.
+    #[allow(clippy::result_unit_err)]
     pub fn update_app_id(&self, device_id: i64, app_id: i64) -> Result<(), ()> {
         if !self.device_registry.update_app_id(device_id, app_id) {
             return Err(());
@@ -351,6 +347,8 @@ impl OnlineDeviceRegistry {
     }
 
     /// Updates one connection role. `FileTransferOnly` is sticky.
+    // Public registry API returns Err(()) for "not found"; changing the error type is an API change.
+    #[allow(clippy::result_unit_err)]
     pub fn mark_connection_role(
         &self,
         connection_id: &str,
@@ -369,6 +367,10 @@ impl OnlineDeviceRegistry {
 
     /// Bind a connection to a verified authorization session without changing
     /// any sibling connections for the same device.
+    // Public registry API returns Err(()) for "not found"; changing the error type is an API change.
+    #[allow(clippy::result_unit_err)]
+    // Established public signature used by callers; bundling args would change the API.
+    #[allow(clippy::too_many_arguments)]
     pub fn bind_authenticated_connection(
         &self,
         connection_id: &str,

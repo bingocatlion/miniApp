@@ -34,6 +34,7 @@ use crate::schema::documents;
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "diesel-backend", derive(AsExpression, FromSqlRow))]
 #[cfg_attr(feature = "diesel-backend", diesel(sql_type = crate::schema::sql_types::DocumentType))]
+#[derive(Default)]
 pub enum DocumentType {
     /// 图片
     Image,
@@ -56,13 +57,8 @@ pub enum DocumentType {
     /// 压缩包
     Archive,
     /// 其他
+    #[default]
     Other,
-}
-
-impl Default for DocumentType {
-    fn default() -> Self {
-        Self::Other
-    }
 }
 
 impl DocumentType {

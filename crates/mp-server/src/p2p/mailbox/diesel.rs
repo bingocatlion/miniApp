@@ -378,7 +378,7 @@ fn to_diesel_error(error: serde_json::Error) -> diesel::result::Error {
 fn create_table_sql() -> &'static str {
     #[cfg(feature = "diesel-backend")]
     {
-        return "CREATE TABLE IF NOT EXISTS p2p_mailbox_items (\
+        "CREATE TABLE IF NOT EXISTS p2p_mailbox_items (\
             app_id BIGINT NOT NULL,\
             item_id VARCHAR(128) NOT NULL,\
             sender_account_id BIGINT NOT NULL,\
@@ -395,28 +395,28 @@ fn create_table_sql() -> &'static str {
             created_at BIGINT NOT NULL,\
             expires_at BIGINT NOT NULL,\
             PRIMARY KEY (app_id, target_account_id, target_device_id, item_id)\
-        )";
+        )"
     }
 }
 
 fn create_target_index_sql() -> &'static str {
     {
-        return "CREATE INDEX IF NOT EXISTS idx_p2p_mailbox_target \
-            ON p2p_mailbox_items(app_id, target_account_id, target_device_id, created_at)";
+        "CREATE INDEX IF NOT EXISTS idx_p2p_mailbox_target \
+            ON p2p_mailbox_items(app_id, target_account_id, target_device_id, created_at)"
     }
 }
 
 fn create_expiry_index_sql() -> &'static str {
     {
-        return "CREATE INDEX IF NOT EXISTS idx_p2p_mailbox_expiry \
-            ON p2p_mailbox_items(app_id, expires_at)";
+        "CREATE INDEX IF NOT EXISTS idx_p2p_mailbox_expiry \
+            ON p2p_mailbox_items(app_id, expires_at)"
     }
 }
 
 fn create_sender_index_sql() -> &'static str {
     {
-        return "CREATE INDEX IF NOT EXISTS idx_p2p_mailbox_sender \
-            ON p2p_mailbox_items(app_id, sender_account_id, sender_device_id)";
+        "CREATE INDEX IF NOT EXISTS idx_p2p_mailbox_sender \
+            ON p2p_mailbox_items(app_id, sender_account_id, sender_device_id)"
     }
 }
 
@@ -427,7 +427,7 @@ fn execute_upsert_item(
 ) -> Result<usize, diesel::result::Error> {
     #[cfg(feature = "diesel-backend")]
     {
-        return sql_query(
+        sql_query(
             "INSERT INTO p2p_mailbox_items (\
                 app_id, item_id, sender_account_id, sender_device_id,\
                 target_account_id, target_device_id, payload_type, encrypted_payload,\
@@ -462,7 +462,7 @@ fn execute_upsert_item(
         .bind::<Text, _>(&item.trace_id)
         .bind::<BigInt, _>(item.created_at)
         .bind::<BigInt, _>(item.expires_at)
-        .execute(conn);
+        .execute(conn)
     }
 }
 
@@ -484,45 +484,45 @@ fn select_pull_sql(limit: usize) -> diesel::query_builder::SqlQuery {
 fn delete_item_sql() -> &'static str {
     #[cfg(feature = "diesel-backend")]
     {
-        return "DELETE FROM p2p_mailbox_items \
-            WHERE app_id = $1 AND target_account_id = $2 AND target_device_id = $3 AND item_id = $4";
+        "DELETE FROM p2p_mailbox_items \
+            WHERE app_id = $1 AND target_account_id = $2 AND target_device_id = $3 AND item_id = $4"
     }
 }
 
 fn clear_expired_sql() -> &'static str {
     #[cfg(feature = "diesel-backend")]
     {
-        return "DELETE FROM p2p_mailbox_items WHERE expires_at <= $1";
+        "DELETE FROM p2p_mailbox_items WHERE expires_at <= $1"
     }
 }
 
 fn clear_expired_for_app_sql() -> &'static str {
     #[cfg(feature = "diesel-backend")]
     {
-        return "DELETE FROM p2p_mailbox_items WHERE app_id = $1 AND expires_at <= $2";
+        "DELETE FROM p2p_mailbox_items WHERE app_id = $1 AND expires_at <= $2"
     }
 }
 
 fn count_size_for_device_sql() -> &'static str {
     #[cfg(feature = "diesel-backend")]
     {
-        return "SELECT COUNT(*)::BIGINT AS item_count, COALESCE(SUM(size_bytes), 0)::BIGINT AS total_size_bytes \
-            FROM p2p_mailbox_items WHERE app_id = $1 AND target_account_id = $2 AND target_device_id = $3";
+        "SELECT COUNT(*)::BIGINT AS item_count, COALESCE(SUM(size_bytes), 0)::BIGINT AS total_size_bytes \
+            FROM p2p_mailbox_items WHERE app_id = $1 AND target_account_id = $2 AND target_device_id = $3"
     }
 }
 
 fn count_size_for_account_sql() -> &'static str {
     #[cfg(feature = "diesel-backend")]
     {
-        return "SELECT COUNT(*)::BIGINT AS item_count, COALESCE(SUM(size_bytes), 0)::BIGINT AS total_size_bytes \
-            FROM p2p_mailbox_items WHERE app_id = $1 AND target_account_id = $2";
+        "SELECT COUNT(*)::BIGINT AS item_count, COALESCE(SUM(size_bytes), 0)::BIGINT AS total_size_bytes \
+            FROM p2p_mailbox_items WHERE app_id = $1 AND target_account_id = $2"
     }
 }
 
 fn select_item_id_sql() -> &'static str {
     #[cfg(feature = "diesel-backend")]
     {
-        return "SELECT item_id FROM p2p_mailbox_items \
-            WHERE app_id = $1 AND target_account_id = $2 AND target_device_id = $3 AND item_id = $4";
+        "SELECT item_id FROM p2p_mailbox_items \
+            WHERE app_id = $1 AND target_account_id = $2 AND target_device_id = $3 AND item_id = $4"
     }
 }

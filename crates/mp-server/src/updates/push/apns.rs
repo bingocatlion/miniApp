@@ -72,6 +72,7 @@ impl ApnsConfig {
             && self.topic.is_some()
     }
 
+    #[cfg(test)]
     fn base_url(&self) -> &str {
         if self.production {
             APNS_PRODUCTION_URL
@@ -145,12 +146,9 @@ impl ApnsProvider {
             log::warn!("APNS push provider created but not fully configured");
         }
 
-        let mut client_builder =
-            reqwest::Client::builder().timeout(std::time::Duration::from_secs(10));
+        let client_builder = reqwest::Client::builder().timeout(std::time::Duration::from_secs(10));
         #[cfg(test)]
-        {
-            client_builder = client_builder.no_proxy();
-        }
+        let client_builder = client_builder.no_proxy();
         let client = client_builder.build().unwrap_or_default();
 
         Self {

@@ -12,18 +12,20 @@ use prost::Message;
 use serde_json::{Map, Value};
 
 use im_protocol::error::{ProtocolError, ProtocolResult};
+#[cfg(test)]
+use im_protocol::protocol::MatchmakingSortValue;
 use im_protocol::protocol::{
     ApiMethodId, MatchmakingActionRequest, MatchmakingActionResponse, MatchmakingCardSettings,
     MatchmakingCreateRequest, MatchmakingCreateResponse, MatchmakingGetRequest,
     MatchmakingGetResponse, MatchmakingItem, MatchmakingSearchRequest, MatchmakingSearchResponse,
-    MatchmakingSortValue, MatchmakingStatusValue,
+    MatchmakingStatusValue,
 };
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
 
-use crate::messaging::matchmaking_discovery_config::{
-    get_matchmaking_discovery_config, MatchmakingSortStrategy,
-};
+use crate::messaging::matchmaking_discovery_config::get_matchmaking_discovery_config;
+#[cfg(test)]
+use crate::messaging::matchmaking_discovery_config::MatchmakingSortStrategy;
 use crate::messaging::matchmaking_query_codec::{
     normalize_preferred_creator_ids, parse_matchmaking_sort_proto, resolve_search_sort,
 };

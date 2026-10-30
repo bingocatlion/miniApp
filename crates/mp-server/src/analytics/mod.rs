@@ -29,6 +29,8 @@ pub enum AnalyticsBackend {
 }
 
 impl AnalyticsBackend {
+    // Inherent parser kept for existing callers; a FromStr impl would change its signature/import requirements.
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Option<Self> {
         match s.to_lowercase().as_str() {
             "duckdb" => Some(Self::DuckDB),

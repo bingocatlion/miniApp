@@ -447,7 +447,7 @@ where
         &self,
         interval_duration: Duration,
         shutdown_rx: broadcast::Receiver<()>,
-        mut observe_stats: F,
+        observe_stats: F,
     ) -> P2pCallResult<()>
     where
         F: FnMut(P2pCallCleanupStats) + Send,
@@ -456,7 +456,7 @@ where
             interval_duration,
             shutdown_rx,
             || self.config.app_ids.clone(),
-            move |stats| observe_stats(stats),
+            observe_stats,
         )
         .await
     }
@@ -641,6 +641,8 @@ where
     }
 
     /// Create a call lifecycle record and deliver the encrypted offer to targets.
+    // Established signature; bundling these parameters into a struct would change its API.
+    #[allow(clippy::too_many_arguments)]
     pub async fn request_call(
         &self,
         call_id: String,
@@ -1079,7 +1081,7 @@ fn load_call_state_row(
 fn create_call_state_table_sql() -> &'static str {
     #[cfg(feature = "diesel-backend")]
     {
-        return "CREATE TABLE IF NOT EXISTS p2p_call_states (\
+        "CREATE TABLE IF NOT EXISTS p2p_call_states (\
             app_id BIGINT NOT NULL,\
             call_id VARCHAR(128) NOT NULL,\
             caller_account_id BIGINT NOT NULL,\
@@ -1088,15 +1090,15 @@ fn create_call_state_table_sql() -> &'static str {
             state VARCHAR(32) NOT NULL,\
             updated_at BIGINT NOT NULL,\
             PRIMARY KEY (app_id, call_id)\
-        )";
+        )"
     }
 }
 
 #[cfg(feature = "diesel-backend")]
 fn create_call_state_caller_index_sql() -> &'static str {
     {
-        return "CREATE INDEX IF NOT EXISTS idx_p2p_call_states_caller \
-            ON p2p_call_states(app_id, caller_account_id, updated_at)";
+        "CREATE INDEX IF NOT EXISTS idx_p2p_call_states_caller \
+            ON p2p_call_states(app_id, caller_account_id, updated_at)"
     }
 }
 
@@ -1108,7 +1110,7 @@ fn execute_call_state_upsert(
 ) -> Result<usize, diesel::result::Error> {
     #[cfg(feature = "diesel-backend")]
     {
-        return sql_query(
+        sql_query(
             "INSERT INTO p2p_call_states (\
                 app_id, call_id, caller_account_id, caller_device_id,\
                 targets_proto, state, updated_at\
@@ -1127,7 +1129,7 @@ fn execute_call_state_upsert(
         .bind::<CallStatePayloadSqlType, _>(targets_proto)
         .bind::<Text, _>(&record.state)
         .bind::<BigInt, _>(record.updated_at)
-        .execute(conn);
+        .execute(conn)
     }
 }
 
@@ -1142,7 +1144,7 @@ fn execute_call_state_transition(
 ) -> Result<usize, diesel::result::Error> {
     #[cfg(feature = "diesel-backend")]
     {
-        return sql_query(
+        sql_query(
             "UPDATE p2p_call_states SET state = $1, updated_at = $2 \
             WHERE app_id = $3 AND call_id = $4 AND state = $5",
         )
@@ -1151,7 +1153,7 @@ fn execute_call_state_transition(
         .bind::<BigInt, _>(app_id)
         .bind::<Text, _>(call_id)
         .bind::<Text, _>(expected_state)
-        .execute(conn);
+        .execute(conn)
     }
 }
 
@@ -1159,9 +1161,9 @@ fn execute_call_state_transition(
 fn select_call_state_sql() -> &'static str {
     #[cfg(feature = "diesel-backend")]
     {
-        return "SELECT app_id, call_id, caller_account_id, caller_device_id,\
+        "SELECT app_id, call_id, caller_account_id, caller_device_id,\
             targets_proto, state, updated_at FROM p2p_call_states \
-            WHERE app_id = $1 AND call_id = $2";
+            WHERE app_id = $1 AND call_id = $2"
     }
 }
 
@@ -1169,7 +1171,7 @@ fn select_call_state_sql() -> &'static str {
 fn delete_expired_call_states_sql() -> &'static str {
     #[cfg(feature = "diesel-backend")]
     {
-        return "DELETE FROM p2p_call_states WHERE app_id = $1 AND updated_at < $2";
+        "DELETE FROM p2p_call_states WHERE app_id = $1 AND updated_at < $2"
     }
 }
 
@@ -1397,12 +1399,12 @@ fn participant_matches(
     device_id: Option<i64>,
 ) -> P2pCallResult<bool> {
     if record.caller_account_id == account_id {
-        return Ok(device_id.map_or(true, |value| value == record.caller_device_id));
+        return Ok(device_id.is_none_or(|value| value == record.caller_device_id));
     }
     for target in &record.targets {
         let (target_account_id, target_device_id) = target_identity(target)?;
         if target_account_id == account_id {
-            return Ok(device_id.map_or(true, |value| value == target_device_id));
+            return Ok(device_id.is_none_or(|value| value == target_device_id));
         }
     }
     Ok(false)

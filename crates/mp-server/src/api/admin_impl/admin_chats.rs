@@ -231,6 +231,8 @@ pub async fn create_admin_chat(
 
 /// PUT /api/v1/admin/chats/{id}
 #[put("/api/v1/admin/chats/{id}")]
+// Established signature; bundling these parameters into a struct would change its API.
+#[allow(clippy::too_many_arguments)]
 pub async fn update_admin_chat(
     req: HttpRequest,
     messaging_service: web::Data<Arc<IntegratedMessagingService>>,

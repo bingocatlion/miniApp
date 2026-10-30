@@ -799,7 +799,7 @@ impl MatchmakingService {
 
         match sort {
             MatchmakingSortStrategy::Recent => {
-                all_items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+                all_items.sort_by_key(|item| std::cmp::Reverse(item.created_at));
             }
             MatchmakingSortStrategy::StartTime => {
                 all_items.sort_by(compare_by_start_time);
@@ -1423,11 +1423,13 @@ mod tests {
     #[test]
     fn recommend_score_prefers_preferred_creator_when_weight_high() {
         let now = Utc::now();
-        let mut config = MatchmakingDiscoveryConfig::default();
-        config.preferred_creator_weight = 5.0;
-        config.open_seats_weight = 0.0;
-        config.start_time_weight = 0.0;
-        config.waiting_status_weight = 0.0;
+        let config = MatchmakingDiscoveryConfig {
+            preferred_creator_weight: 5.0,
+            open_seats_weight: 0.0,
+            start_time_weight: 0.0,
+            waiting_status_weight: 0.0,
+            ..MatchmakingDiscoveryConfig::default()
+        };
 
         let normal = MatchmakingEntity {
             id: 1,

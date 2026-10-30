@@ -65,6 +65,9 @@ use crate::updates::write::{
 };
 
 /// L1 设备定向投递写入结果。
+/// Key of the transitional L1 ACK map (transport msg_id -> delivery_seq).
+type DeliveryMsgIdMapKey = (i64, i64, i64, i64);
+
 #[derive(Debug, Clone)]
 pub struct WriteDeviceSeqResult {
     pub app_id: i64,
@@ -225,7 +228,7 @@ pub struct UpdatesManager {
     qts_confirmed_tracker: Arc<dyn QtsCounter>,
     // 过渡期 L1 ACK 映射：transport msg_id -> delivery_seq。
     delivery_msg_id_map:
-        Arc<parking_lot::RwLock<HashMap<(i64, i64, i64, i64), DeliveryMsgIdMapping>>>,
+        Arc<parking_lot::RwLock<HashMap<DeliveryMsgIdMapKey, DeliveryMsgIdMapping>>>,
 
     callback_provider: Arc<parking_lot::RwLock<SharedUpdatesCallbackProvider>>,
     system_metrics: Arc<parking_lot::RwLock<Option<Arc<SystemMetrics>>>>,
@@ -1583,6 +1586,8 @@ impl UpdatesManager {
     /// - `Channel` (成员 >= 2000)：写入 channel PTS，客户端拉取。
     ///
     /// `member_user_ids` 仅在 Realtime 模式时使用（小群推送到每个用户的 PTS）。
+    // Established signature; bundling these parameters into a struct would change its API.
+    #[allow(clippy::too_many_arguments)]
     pub fn record_supergroup_update(
         &self,
         app_id: i64,
@@ -2085,6 +2090,7 @@ impl UpdatesManager {
     }
 
     /// 读取频道维度 PTS 切片并转换为 computation 统一字段结构。
+    #[cfg(test)]
     fn fetch_channel_slice_fields(&self, channel_id: i64, from_pts: i64) -> FetchedSliceFields {
         self.fetch_channel_slice_fields_for_app(local_default_app_id(), channel_id, from_pts)
     }
@@ -2140,7 +2146,7 @@ impl UpdatesManager {
         if messages.is_empty() {
             return build_fetched_slice_fields(None, false, vec![]);
         }
-        let earliest_pts = messages.first().map(|m| seq_extractor(m));
+        let earliest_pts = messages.first().map(&seq_extractor);
         // gap detection: 每条消息的 count 表示其覆盖区间 `(seq - count, seq]`。
         // 下一条消息的区间起点晚于上一条终点时才是空洞。
         let has_gap = messages.windows(2).any(|pair| {
@@ -2528,14 +2534,6 @@ impl UpdatesManager {
         }
     }
 
-    fn mq_dead_letter_labels(
-        &self,
-    ) -> Option<crate::updates::traits::event_bus::MqObservabilityLabels> {
-        self.runtime
-            .event_bus_consumer()
-            .and_then(|consumer| consumer.mq_observability_labels())
-    }
-
     fn cloned_system_metrics(&self) -> Option<Arc<SystemMetrics>> {
         self.system_metrics.read().clone()
     }
@@ -2779,6 +2777,7 @@ impl UpdatesManager {
     /// 判断是否使用新后端路径（Diesel 等非 Memory 后端）。
     ///
     /// 当且仅当 trait bundle 构建成功时返回 true。
+    #[cfg(test)]
     fn use_new_backend(&self) -> bool {
         self.new_backend.is_some()
     }

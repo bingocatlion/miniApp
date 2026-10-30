@@ -156,6 +156,7 @@ impl RpcHandler for AccountUpdateProfileHandler {
     }
 }
 
+#[derive(Default)]
 pub struct AccountUpdateStatusHandler;
 
 impl AccountUpdateStatusHandler {
@@ -331,6 +332,7 @@ impl RpcHandler for AccountDeleteAccountHandler {
     }
 }
 
+#[derive(Default)]
 pub struct AccountSendChangePhoneCodeHandler;
 
 impl AccountSendChangePhoneCodeHandler {
@@ -357,6 +359,7 @@ impl RpcHandler for AccountSendChangePhoneCodeHandler {
     }
 }
 
+#[derive(Default)]
 pub struct AccountChangePhoneHandler;
 
 impl AccountChangePhoneHandler {
@@ -383,6 +386,7 @@ impl RpcHandler for AccountChangePhoneHandler {
     }
 }
 
+#[derive(Default)]
 pub struct AccountSendConfirmPhoneCodeHandler;
 
 impl AccountSendConfirmPhoneCodeHandler {
@@ -409,6 +413,7 @@ impl RpcHandler for AccountSendConfirmPhoneCodeHandler {
     }
 }
 
+#[derive(Default)]
 pub struct AccountConfirmPhoneHandler;
 
 impl AccountConfirmPhoneHandler {
@@ -435,6 +440,7 @@ impl RpcHandler for AccountConfirmPhoneHandler {
     }
 }
 
+#[derive(Default)]
 pub struct AccountSendVerifyPhoneCodeHandler;
 
 impl AccountSendVerifyPhoneCodeHandler {
@@ -461,6 +467,7 @@ impl RpcHandler for AccountSendVerifyPhoneCodeHandler {
     }
 }
 
+#[derive(Default)]
 pub struct AccountVerifyPhoneHandler;
 
 impl AccountVerifyPhoneHandler {
@@ -487,6 +494,7 @@ impl RpcHandler for AccountVerifyPhoneHandler {
     }
 }
 
+#[derive(Default)]
 pub struct AccountSendVerifyEmailCodeHandler;
 
 impl AccountSendVerifyEmailCodeHandler {
@@ -513,6 +521,7 @@ impl RpcHandler for AccountSendVerifyEmailCodeHandler {
     }
 }
 
+#[derive(Default)]
 pub struct AccountVerifyEmailHandler;
 
 impl AccountVerifyEmailHandler {
@@ -1080,6 +1089,7 @@ impl RpcHandler for AccountGetPrivacyHandler {
     }
 }
 
+#[derive(Default)]
 pub struct AccountUpdateNotifySettingsHandler;
 
 impl AccountUpdateNotifySettingsHandler {
@@ -1106,6 +1116,7 @@ impl RpcHandler for AccountUpdateNotifySettingsHandler {
     }
 }
 
+#[derive(Default)]
 pub struct AccountGetNotifySettingsHandler;
 
 impl AccountGetNotifySettingsHandler {
@@ -1132,6 +1143,7 @@ impl RpcHandler for AccountGetNotifySettingsHandler {
     }
 }
 
+#[derive(Default)]
 pub struct AccountResetNotifySettingsHandler;
 
 impl AccountResetNotifySettingsHandler {
@@ -1158,6 +1170,7 @@ impl RpcHandler for AccountResetNotifySettingsHandler {
     }
 }
 
+#[derive(Default)]
 pub struct AccountGetGlobalPrivacySettingsHandler;
 
 impl AccountGetGlobalPrivacySettingsHandler {
@@ -1186,6 +1199,7 @@ impl RpcHandler for AccountGetGlobalPrivacySettingsHandler {
     }
 }
 
+#[derive(Default)]
 pub struct AccountSetGlobalPrivacySettingsHandler;
 
 impl AccountSetGlobalPrivacySettingsHandler {
@@ -1214,6 +1228,7 @@ impl RpcHandler for AccountSetGlobalPrivacySettingsHandler {
     }
 }
 
+#[derive(Default)]
 pub struct AccountGetAuthorizationsHandler;
 
 impl AccountGetAuthorizationsHandler {
@@ -1240,6 +1255,7 @@ impl RpcHandler for AccountGetAuthorizationsHandler {
     }
 }
 
+#[derive(Default)]
 pub struct AccountResetAuthorizationHandler;
 
 impl AccountResetAuthorizationHandler {
@@ -1266,6 +1282,7 @@ impl RpcHandler for AccountResetAuthorizationHandler {
     }
 }
 
+#[derive(Default)]
 pub struct AccountGetPasswordHandler;
 
 impl AccountGetPasswordHandler {
@@ -1292,6 +1309,7 @@ impl RpcHandler for AccountGetPasswordHandler {
     }
 }
 
+#[derive(Default)]
 pub struct AccountGetPasswordSettingsHandler;
 
 impl AccountGetPasswordSettingsHandler {
@@ -1318,6 +1336,7 @@ impl RpcHandler for AccountGetPasswordSettingsHandler {
     }
 }
 
+#[derive(Default)]
 pub struct AccountUpdatePasswordSettingsHandler;
 
 impl AccountUpdatePasswordSettingsHandler {
@@ -1346,6 +1365,7 @@ impl RpcHandler for AccountUpdatePasswordSettingsHandler {
     }
 }
 
+#[derive(Default)]
 pub struct AccountGetTmpPasswordHandler;
 
 impl AccountGetTmpPasswordHandler {
@@ -1398,6 +1418,7 @@ impl RpcHandler for AccountGetTmpPasswordHandler {
     }
 }
 
+#[derive(Default)]
 pub struct AccountConfirmPasswordEmailHandler;
 
 impl AccountConfirmPasswordEmailHandler {
@@ -1424,6 +1445,7 @@ impl RpcHandler for AccountConfirmPasswordEmailHandler {
     }
 }
 
+#[derive(Default)]
 pub struct AccountResendPasswordEmailHandler;
 
 impl AccountResendPasswordEmailHandler {

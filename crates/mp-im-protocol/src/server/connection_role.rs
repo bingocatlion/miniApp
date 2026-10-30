@@ -1,20 +1,15 @@
 //! Connection-level role classification for RPC isolation and push filtering.
 
 /// Role assigned to one transport connection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ConnectionRole {
     /// Connection is authenticated but no business RPC has classified it yet.
+    #[default]
     Pending,
     /// Normal messaging connection. It can receive updates and non-file RPCs.
     Normal,
     /// Dedicated file-transfer connection. It must not receive updates.
     FileTransferOnly,
-}
-
-impl Default for ConnectionRole {
-    fn default() -> Self {
-        Self::Pending
-    }
 }
 
 impl ConnectionRole {

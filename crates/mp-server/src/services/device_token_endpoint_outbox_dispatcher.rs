@@ -320,11 +320,13 @@ mod tests {
         assert_eq!(envelope.kind, "endpoint_removed");
     }
 
+    type RecordedFailure = (Uuid, String, String, String, DateTime<Utc>);
+
     #[derive(Default)]
     struct RecordingRepository {
         claimed: Mutex<Vec<DeviceTokenEndpointOutboxEntity>>,
         delivered: Mutex<Vec<(Uuid, String, String)>>,
-        failed: Mutex<Vec<(Uuid, String, String, String, DateTime<Utc>)>>,
+        failed: Mutex<Vec<RecordedFailure>>,
     }
 
     #[async_trait]

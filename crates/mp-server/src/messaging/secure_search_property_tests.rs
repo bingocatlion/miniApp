@@ -141,7 +141,6 @@ proptest! {
             prop_assert!(search_results.search_time_ms < 10000); // Under 10 seconds for test data
 
             // Property: Results should be properly structured
-            prop_assert!(search_results.total_count >= 0);
             prop_assert!(search_results.results.len() <= search_results.total_count);
 
             Ok(())
@@ -173,7 +172,6 @@ proptest! {
             // Property: Search statistics should be consistent
             let stats = manager.get_search_stats().await.unwrap();
             prop_assert!(stats.indexed_messages > 0);
-            prop_assert!(stats.total_terms >= 0);
             prop_assert!(stats.index_size_bytes > 0);
 
             Ok(())
@@ -270,8 +268,6 @@ proptest! {
 
             // Property: Stats should be consistent after rebuild
             let final_stats = manager.get_search_stats().await.unwrap();
-            prop_assert!(final_stats.indexed_messages >= 0);
-            prop_assert!(final_stats.total_terms >= 0);
 
             Ok(())
         })?;
@@ -386,8 +382,6 @@ proptest! {
 
             // Property: Stats should be consistent after removal
             let stats = manager.get_search_stats().await.unwrap();
-            prop_assert!(stats.indexed_messages >= 0);
-            prop_assert!(stats.total_terms >= 0);
 
             Ok(())
         })?;
@@ -420,7 +414,6 @@ mod unit_tests {
         // Verify basic properties
         assert!(results.encryption_preserved);
         assert!(results.search_time_ms > 0);
-        assert!(results.total_count >= 0);
         assert!(results.results.len() <= results.total_count);
     }
 

@@ -186,7 +186,6 @@ fn messages_get_history_returns_repository_messages() {
 }
 
 #[test]
-#[test]
 fn messages_get_history_rejects_private_peer_without_app_scoped_sender_query() {
     let handler = MessagesGetHistoryHandler::new(
         Arc::new(StubChatRepo::default()),
@@ -955,9 +954,8 @@ fn messages_get_full_chat_returns_chat_for_member() {
         .unwrap();
     let decoded = MessagesGetFullChatResponse::decode(response.as_slice()).unwrap();
     let result = decoded.result.expect("missing full-chat result");
-    let inner = match result.kind.expect("missing full-chat kind") {
-        messages_chat_full::Kind::MessagesChatFull(inner) => inner,
-    };
+    let messages_chat_full::Kind::MessagesChatFull(inner) =
+        result.kind.expect("missing full-chat kind");
     assert_eq!(inner.chats.len(), 1);
     assert_eq!(inner.users.len(), 1);
     match inner.users[0].kind.as_ref() {
@@ -1319,18 +1317,16 @@ fn messages_get_messages_views_returns_views_for_each_id() {
         .unwrap();
     let decoded = MessagesGetMessagesViewsResponse::decode(response.as_slice()).unwrap();
     let result = decoded.result.expect("missing messages views result");
-    let inner = match result.kind.expect("missing messages views kind") {
-        messages_message_views::Kind::MessagesMessageViews(inner) => inner,
-    };
+    let messages_message_views::Kind::MessagesMessageViews(inner) =
+        result.kind.expect("missing messages views kind");
 
     assert_eq!(inner.views.len(), 3);
     assert_eq!(inner.chats.len(), 1);
     assert!(inner.users.is_empty());
 
     for view in inner.views {
-        let content = match view.kind.expect("message view kind should be present") {
-            message_views::Kind::MessageViews(content) => content,
-        };
+        let message_views::Kind::MessageViews(content) =
+            view.kind.expect("message view kind should be present");
         assert_eq!(content.views, Some(0));
         assert_eq!(content.forwards, Some(0));
         assert!(matches!(
@@ -1670,17 +1666,13 @@ fn messages_get_messages_views_returns_repository_counts() {
         .unwrap();
     let decoded = MessagesGetMessagesViewsResponse::decode(response.as_slice()).unwrap();
     let result = decoded.result.expect("missing messages views result");
-    let inner = match result.kind.expect("missing messages views kind") {
-        messages_message_views::Kind::MessagesMessageViews(inner) => inner,
-    };
+    let messages_message_views::Kind::MessagesMessageViews(inner) =
+        result.kind.expect("missing messages views kind");
     assert_eq!(inner.views.len(), 1);
-    let view = match inner.views[0]
+    let message_views::Kind::MessageViews(view) = inner.views[0]
         .kind
         .as_ref()
-        .expect("message view kind should be present")
-    {
-        message_views::Kind::MessageViews(inner) => inner,
-    };
+        .expect("message view kind should be present");
     assert_eq!(view.views, Some(12));
     assert_eq!(view.forwards, Some(3));
     assert!(matches!(

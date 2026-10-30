@@ -53,6 +53,8 @@ pub enum DatabaseBackend {
 
 impl DatabaseBackend {
     /// Parse a backend name; only PostgreSQL aliases are accepted.
+    // Inherent parser kept for existing callers; a FromStr impl would change its signature/import requirements.
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Result<Self, DbInitError> {
         let normalized = s.to_lowercase();
         let parsed = match normalized.as_str() {
@@ -88,6 +90,8 @@ pub enum AuditBackend {
 }
 
 impl AuditBackend {
+    // Inherent parser kept for existing callers; a FromStr impl would change its signature/import requirements.
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Result<Self, DbInitError> {
         match s.to_lowercase().as_str() {
             "quickwit" | "qw" => Ok(Self::Quickwit),
@@ -105,6 +109,12 @@ impl AuditBackend {
 /// 数据库初始化器
 pub struct DbInitializer {
     scripts_dir: String,
+}
+
+impl Default for DbInitializer {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl DbInitializer {
@@ -144,7 +154,7 @@ impl DbInitializer {
     /// 读取初始化脚本内容
     pub fn read_script(&self, backend: DatabaseBackend) -> Result<String, DbInitError> {
         let path = self.get_script_path(backend.script_name())?;
-        std::fs::read_to_string(&path).map_err(|e| DbInitError::IoError(e))
+        std::fs::read_to_string(&path).map_err(DbInitError::IoError)
     }
 
     /// 初始化 PostgreSQL 数据库

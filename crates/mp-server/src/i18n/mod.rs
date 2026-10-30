@@ -10,7 +10,6 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
-use toml;
 
 /// 默认语言
 pub const DEFAULT_LOCALE: &str = "zh-CN";

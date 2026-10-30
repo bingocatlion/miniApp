@@ -31,7 +31,6 @@ use std::{collections::BTreeSet, future::Future};
 
 use base64::Engine;
 use prost::Message;
-use serde::{Deserialize, Serialize};
 use tracing::{debug, error, info, warn};
 
 use crate::observability::tracing::{
@@ -39,35 +38,34 @@ use crate::observability::tracing::{
     MESSAGE_ROUTE_SPAN,
 };
 use im_protocol::protocol::{
-    account_privacy_rules, account_tmp_password, auth_sent_code, auth_sent_code_type, chat,
-    chat_full, chat_participant, chat_participants, chat_photo, contact, contacts_blocked,
-    contacts_contacts, contacts_imported_contacts, dialog, encrypted_file, folder_peer,
-    imported_contact, input_channel, input_contact, input_dialog_peer, input_file,
-    input_folder_peer, input_media, input_peer, input_photo, input_privacy_key, input_privacy_rule,
-    input_reply_to, input_single_media, input_user, message_action, message_peer_reaction,
-    message_reactions, message_replies, message_reply_header, message_views,
-    messages_affected_messages, messages_chat_full, messages_chats, messages_dialogs,
-    messages_discussion_message, messages_message_views, messages_messages, messages_peer_dialogs,
-    messages_saved_dialogs, peer, peer_notify_settings, peer_settings, photo, photos_photo,
-    photos_photos, privacy_rule, received_notify_message, saved_dialog, uk_message, uk_update,
-    uk_updates, updates_state, user, user_full, user_status, users_user_full,
-    AccountChangePhoneRequest, AccountCheckUsernameRequest, AccountCheckUsernameResponse,
-    AccountConfirmPasswordEmailRequest, AccountConfirmPhoneRequest, AccountDeleteAccountRequest,
-    AccountDeleteAccountResponse, AccountGetAuthorizationsRequest,
-    AccountGetGlobalPrivacySettingsRequest, AccountGetNotifySettingsRequest,
-    AccountGetPasswordRequest, AccountGetPasswordSettingsRequest, AccountGetPrivacyRequest,
-    AccountGetPrivacyResponse, AccountGetTmpPasswordRequest, AccountGetTmpPasswordResponse,
-    AccountPrivacyRules, AccountPrivacyRulesCtor, AccountResendPasswordEmailRequest,
-    AccountResetAuthorizationRequest, AccountResetNotifySettingsRequest,
-    AccountSendChangePhoneCodeRequest, AccountSendConfirmPhoneCodeRequest,
-    AccountSendVerifyEmailCodeRequest, AccountSendVerifyPhoneCodeRequest,
-    AccountSetGlobalPrivacySettingsRequest, AccountSetPrivacyRequest, AccountSetPrivacyResponse,
-    AccountTmpPassword, AccountTmpPasswordCtor, AccountUpdateNotifySettingsRequest,
+    account_privacy_rules, account_tmp_password, chat, chat_full, chat_participant,
+    chat_participants, chat_photo, contact, contacts_blocked, contacts_contacts,
+    contacts_imported_contacts, dialog, encrypted_file, folder_peer, imported_contact,
+    input_channel, input_contact, input_dialog_peer, input_file, input_folder_peer, input_media,
+    input_peer, input_photo, input_privacy_key, input_privacy_rule, input_reply_to,
+    input_single_media, input_user, message_action, message_peer_reaction, message_reactions,
+    message_replies, message_reply_header, message_views, messages_affected_messages,
+    messages_chat_full, messages_chats, messages_dialogs, messages_discussion_message,
+    messages_message_views, messages_messages, messages_peer_dialogs, messages_saved_dialogs, peer,
+    peer_notify_settings, peer_settings, photo, photos_photo, photos_photos, privacy_rule,
+    received_notify_message, saved_dialog, uk_message, uk_update, uk_updates, updates_state, user,
+    user_full, user_status, users_user_full, AccountChangePhoneRequest,
+    AccountCheckUsernameRequest, AccountCheckUsernameResponse, AccountConfirmPasswordEmailRequest,
+    AccountConfirmPhoneRequest, AccountDeleteAccountRequest, AccountDeleteAccountResponse,
+    AccountGetAuthorizationsRequest, AccountGetGlobalPrivacySettingsRequest,
+    AccountGetNotifySettingsRequest, AccountGetPasswordRequest, AccountGetPasswordSettingsRequest,
+    AccountGetPrivacyRequest, AccountGetPrivacyResponse, AccountGetTmpPasswordRequest,
+    AccountGetTmpPasswordResponse, AccountPrivacyRules, AccountPrivacyRulesCtor,
+    AccountResendPasswordEmailRequest, AccountResetAuthorizationRequest,
+    AccountResetNotifySettingsRequest, AccountSendChangePhoneCodeRequest,
+    AccountSendConfirmPhoneCodeRequest, AccountSendVerifyEmailCodeRequest,
+    AccountSendVerifyPhoneCodeRequest, AccountSetGlobalPrivacySettingsRequest,
+    AccountSetPrivacyRequest, AccountSetPrivacyResponse, AccountTmpPassword,
+    AccountTmpPasswordCtor, AccountUpdateNotifySettingsRequest,
     AccountUpdatePasswordSettingsRequest, AccountUpdateProfileRequest,
     AccountUpdateProfileResponse, AccountUpdateStatusRequest, AccountUpdateUsernameRequest,
     AccountUpdateUsernameResponse, AccountVerifyEmailRequest, AccountVerifyPhoneRequest,
-    ApiMethodId, AuthSentCode, AuthSentCodeCtor, AuthSentCodeType, AuthSentCodeTypeSmsCtor,
-    ChannelCtor, ChannelsDeleteMessagesRequest, ChannelsDeleteMessagesResponse,
+    ApiMethodId, ChannelCtor, ChannelsDeleteMessagesRequest, ChannelsDeleteMessagesResponse,
     ChannelsReadHistoryRequest, ChannelsReadHistoryResponse, ChannelsReadMessageContentsRequest,
     ChannelsReadMessageContentsResponse, Chat, ChatCtor, ChatFull, ChatFullCtor, ChatParticipant,
     ChatParticipantAdminCtor, ChatParticipantCreatorCtor, ChatParticipantCtor, ChatParticipants,
@@ -169,8 +167,8 @@ use crate::repository::chat_channel_entities::{
     ChatParticipantEntity, NewAdminLogEventEntity, ParticipantRole, PrivacyRuleEntity,
 };
 use crate::repository::chat_channel_traits::{
-    AdminLogRepository, ChannelFilter, ChannelParticipantRepository, ChannelRepository,
-    ChatParticipantRepository, ChatRepository, ContactRepository, FeedInteractionRepository,
+    AdminLogRepository, ChannelParticipantRepository, ChannelRepository, ChatParticipantRepository,
+    ChatRepository, ContactRepository, FeedInteractionRepository,
 };
 use crate::repository::dialog_repository::{DialogData, DialogRepository};
 use crate::repository::traits::{MessageRepository, Pagination, TenantAppMappingRepository};
@@ -312,17 +310,19 @@ fn to_chat_result(chat: &ChatEntity) -> Chat {
 }
 
 fn to_channel_chat_result(channel: &ChannelEntity) -> Chat {
-    let mut ctor = ChannelCtor::default();
-    ctor.id = channel.id;
-    ctor.title = channel.title.clone();
-    ctor.username = channel.username.clone();
-    ctor.date = clamp_i64_to_i32(channel.created_at.timestamp());
-    ctor.participants_count = Some(channel.participant_count);
-    ctor.broadcast = Some(matches!(channel.channel_type, ChannelType::Broadcast));
-    ctor.megagroup = Some(matches!(channel.channel_type, ChannelType::Megagroup));
-    ctor.forum = Some(channel.forum_enabled);
-    ctor.join_request = Some(channel.join_request_required);
-    ctor.slowmode_enabled = Some(channel.slowmode_seconds > 0);
+    let ctor = ChannelCtor {
+        id: channel.id,
+        title: channel.title.clone(),
+        username: channel.username.clone(),
+        date: clamp_i64_to_i32(channel.created_at.timestamp()),
+        participants_count: Some(channel.participant_count),
+        broadcast: Some(matches!(channel.channel_type, ChannelType::Broadcast)),
+        megagroup: Some(matches!(channel.channel_type, ChannelType::Megagroup)),
+        forum: Some(channel.forum_enabled),
+        join_request: Some(channel.join_request_required),
+        slowmode_enabled: Some(channel.slowmode_seconds > 0),
+        ..ChannelCtor::default()
+    };
     Chat {
         kind: Some(chat::Kind::Channel(ctor)),
     }
@@ -364,46 +364,6 @@ enum DialogUnreadMarkKey {
     Folder(i32),
 }
 
-impl SavedDialogPinKey {
-    fn from_item(item: &SavedDialogItem) -> Self {
-        match item {
-            SavedDialogItem::Chat(chat) => SavedDialogPinKey::Chat(chat.id),
-            SavedDialogItem::Channel(channel) => SavedDialogPinKey::Channel(channel.id),
-        }
-    }
-}
-
-fn parse_saved_dialog_pin_rule_variant(variant: &str) -> Option<SavedDialogPinKey> {
-    let (kind, raw_id) = variant.split_once(':')?;
-    let id = raw_id.parse::<i64>().ok()?;
-    if id <= 0 {
-        return None;
-    }
-    match kind {
-        "chat" => Some(SavedDialogPinKey::Chat(id)),
-        "channel" => Some(SavedDialogPinKey::Channel(id)),
-        _ => None,
-    }
-}
-
-fn load_saved_dialog_pin_order(
-    contact_repo: &Arc<dyn ContactRepository>,
-    user_id: i64,
-) -> ProtocolResult<Vec<SavedDialogPinKey>> {
-    let rules = block_on_repo(contact_repo.get_privacy_rules(user_id, SAVED_DIALOG_PINS_KEY))?;
-    let mut order = Vec::new();
-    let mut seen = HashSet::new();
-    for rule in rules {
-        let Some(key) = parse_saved_dialog_pin_rule_variant(&rule.variant) else {
-            continue;
-        };
-        if seen.insert(key) {
-            order.push(key);
-        }
-    }
-    Ok(order)
-}
-
 // ---------------------------------------------------------------------------
 // Dialog pin order (regular dialogs, not saved dialogs)
 // ---------------------------------------------------------------------------
@@ -413,69 +373,6 @@ enum DialogPinKey {
     User(i64),
     Chat(i64),
     Channel(i64),
-}
-
-fn dialog_pin_rule_variant(key: DialogPinKey) -> String {
-    match key {
-        DialogPinKey::User(user_id) => format!("user:{}", user_id),
-        DialogPinKey::Chat(chat_id) => format!("chat:{}", chat_id),
-        DialogPinKey::Channel(channel_id) => format!("channel:{}", channel_id),
-    }
-}
-
-fn parse_dialog_pin_rule_variant(variant: &str) -> Option<DialogPinKey> {
-    let (kind, raw_id) = variant.split_once(':')?;
-    let id = raw_id.parse::<i64>().ok()?;
-    if id <= 0 {
-        return None;
-    }
-    match kind {
-        "user" => Some(DialogPinKey::User(id)),
-        "chat" => Some(DialogPinKey::Chat(id)),
-        "channel" => Some(DialogPinKey::Channel(id)),
-        _ => None,
-    }
-}
-
-fn load_dialog_pin_order(
-    contact_repo: &Arc<dyn ContactRepository>,
-    user_id: i64,
-) -> ProtocolResult<Vec<DialogPinKey>> {
-    let rules = block_on_repo(contact_repo.get_privacy_rules(user_id, DIALOG_PINS_KEY))?;
-    let mut order = Vec::new();
-    let mut seen = HashSet::new();
-    for rule in rules {
-        let Some(key) = parse_dialog_pin_rule_variant(&rule.variant) else {
-            continue;
-        };
-        if seen.insert(key) {
-            order.push(key);
-        }
-    }
-    Ok(order)
-}
-
-fn save_dialog_pin_order(
-    contact_repo: &Arc<dyn ContactRepository>,
-    user_id: i64,
-    order: &[DialogPinKey],
-) -> ProtocolResult<()> {
-    let mut deduped = Vec::new();
-    let mut seen = HashSet::new();
-    for key in order {
-        if seen.insert(*key) {
-            deduped.push(*key);
-        }
-    }
-    let rules = deduped
-        .into_iter()
-        .map(|key| PrivacyRuleEntity {
-            variant: dialog_pin_rule_variant(key),
-            user_ids: vec![],
-            chat_ids: vec![],
-        })
-        .collect::<Vec<_>>();
-    block_on_repo(contact_repo.set_privacy_rules(user_id, DIALOG_PINS_KEY.to_string(), rules))
 }
 
 fn resolve_dialog_pin_key(
@@ -922,79 +819,6 @@ fn record_dialog_unread_mark_update_for_user(
     );
 }
 
-fn saved_dialog_pin_key_to_input_peer(
-    key: SavedDialogPinKey,
-    default_app_id: Option<i64>,
-) -> InputPeer {
-    match key {
-        SavedDialogPinKey::Chat(chat_id) => InputPeer {
-            kind: Some(input_peer::Kind::InputPeerChat(
-                im_protocol::protocol::InputPeerChatCtor {
-                    chat_id,
-                    app_id: default_app_id,
-                },
-            )),
-        },
-        SavedDialogPinKey::Channel(channel_id) => InputPeer {
-            kind: Some(input_peer::Kind::InputPeerChannel(
-                im_protocol::protocol::InputPeerChannelCtor {
-                    channel_id,
-                    access_hash: 0,
-                    app_id: default_app_id,
-                },
-            )),
-        },
-    }
-}
-
-fn dialog_unread_mark_key_to_input_peer(
-    key: DialogUnreadMarkKey,
-    default_app_id: Option<i64>,
-) -> Option<InputPeer> {
-    match key {
-        DialogUnreadMarkKey::User(user_id) => Some(InputPeer {
-            kind: Some(input_peer::Kind::InputPeerUser(
-                im_protocol::protocol::InputPeerUserCtor {
-                    user_id,
-                    access_hash: 0,
-                    app_id: default_app_id,
-                },
-            )),
-        }),
-        DialogUnreadMarkKey::Chat(chat_id) => Some(InputPeer {
-            kind: Some(input_peer::Kind::InputPeerChat(
-                im_protocol::protocol::InputPeerChatCtor {
-                    chat_id,
-                    app_id: default_app_id,
-                },
-            )),
-        }),
-        DialogUnreadMarkKey::Channel(channel_id) => Some(InputPeer {
-            kind: Some(input_peer::Kind::InputPeerChannel(
-                im_protocol::protocol::InputPeerChannelCtor {
-                    channel_id,
-                    access_hash: 0,
-                    app_id: default_app_id,
-                },
-            )),
-        }),
-        DialogUnreadMarkKey::Folder(_) => None,
-    }
-}
-
-fn dialog_filter_title(text: &str) -> im_protocol::protocol::TextWithEntities {
-    im_protocol::protocol::TextWithEntities {
-        kind: Some(
-            im_protocol::protocol::text_with_entities::Kind::TextWithEntities(
-                im_protocol::protocol::TextWithEntitiesCtor {
-                    text: text.to_string(),
-                    entities: vec![],
-                },
-            ),
-        ),
-    }
-}
-
 fn dialog_for_chat(chat: &ChatEntity, top_message: i32, default_app_id: Option<i64>) -> Dialog {
     Dialog {
         kind: Some(dialog::Kind::Dialog(DialogCtor {
@@ -1101,15 +925,6 @@ fn apply_dialog_repository_metadata(
     }
 }
 
-fn derive_read_outbox_max_for_dialog(
-    message_repo: &Arc<dyn MessageRepository>,
-    caller_id: i64,
-    db_dialog: &crate::repository::dialog_repository::DialogData,
-) -> ProtocolResult<i32> {
-    let messages = protocol_messages_for_dialog(message_repo, caller_id, db_dialog)?;
-    Ok(derive_read_outbox_max_from_messages(&messages, caller_id))
-}
-
 fn derive_read_outbox_max_from_messages(messages: &[MessageEntity], caller_id: i64) -> i32 {
     messages
         .iter()
@@ -1122,6 +937,7 @@ fn derive_read_outbox_max_from_messages(messages: &[MessageEntity], caller_id: i
         .unwrap_or(0)
 }
 
+#[cfg(test)]
 fn derive_unread_mentions_for_dialog(
     message_repo: &Arc<dyn MessageRepository>,
     caller_id: i64,
@@ -1145,14 +961,13 @@ fn derive_unread_mentions_from_messages(
             .filter(|message| {
                 protocol_message_id_from_entity(message) > db_dialog.read_inbox_max as i32
             })
-            .filter(|message| {
-                message_sender_id(message).map_or(true, |sender_id| sender_id != caller_id)
-            })
+            .filter(|message| message_sender_id(message) != Some(caller_id))
             .filter(|message| message_mentions_user(message, caller_id))
             .count() as i64,
     )
 }
 
+#[cfg(test)]
 fn derive_unread_reactions_for_dialog(
     message_repo: &Arc<dyn MessageRepository>,
     caller_id: i64,
@@ -1176,9 +991,7 @@ fn derive_unread_reactions_from_messages(
             .filter(|message| {
                 protocol_message_id_from_entity(message) > db_dialog.read_inbox_max as i32
             })
-            .filter(|message| {
-                message_sender_id(message).map_or(true, |sender_id| sender_id != caller_id)
-            })
+            .filter(|message| message_sender_id(message) != Some(caller_id))
             .map(|message| message_unread_reactions_count_for_user(message, caller_id))
             .sum::<i64>(),
     )
@@ -1783,8 +1596,8 @@ fn load_private_dialog_messages(
     for message in outbound
         .items
         .into_iter()
-        .chain(outbound_by_target.into_iter())
-        .chain(inbound.into_iter())
+        .chain(outbound_by_target)
+        .chain(inbound)
     {
         let sender_id = message_sender_id(&message).unwrap_or_default();
         let target_user_id = message_target_user_id(&message).unwrap_or_default();
@@ -2450,75 +2263,6 @@ fn get_saved_dialogs_response(
     }
 }
 
-fn list_visible_saved_channels(
-    channel_repo: &Arc<dyn ChannelRepository>,
-    channel_participant_repo: &Arc<dyn ChannelParticipantRepository>,
-    caller_id: i64,
-) -> ProtocolResult<Vec<ChannelEntity>> {
-    let mut channels = Vec::new();
-    let mut seen_channel_ids = HashSet::new();
-    let page_size: u32 = 200;
-
-    let mut page: u32 = 1;
-    loop {
-        let paged = block_on_repo(channel_repo.search(
-            "",
-            ChannelFilter {
-                creator_id: Some(caller_id),
-                ..ChannelFilter::default()
-            },
-            Pagination::new(page, page_size),
-        ))?;
-        let total = paged.total.max(0) as u64;
-        let fetched = (page as u64).saturating_mul(page_size as u64);
-
-        for channel in paged.items {
-            if channel.deleted_at.is_some() || !seen_channel_ids.insert(channel.id) {
-                continue;
-            }
-            channels.push(channel);
-        }
-
-        if fetched >= total || page >= 10_000 {
-            break;
-        }
-        page = page.saturating_add(1);
-    }
-
-    let mut member_channel_ids = Vec::new();
-    let mut page: u32 = 1;
-    loop {
-        let paged = block_on_repo(
-            channel_participant_repo.list_by_user(caller_id, Pagination::new(page, page_size)),
-        )?;
-        let total = paged.total.max(0) as u64;
-        let fetched = (page as u64).saturating_mul(page_size as u64);
-
-        for participant in paged.items {
-            member_channel_ids.push(participant.channel_id);
-        }
-
-        if fetched >= total || page >= 10_000 {
-            break;
-        }
-        page = page.saturating_add(1);
-    }
-
-    let unresolved_member_ids = member_channel_ids
-        .into_iter()
-        .filter(|channel_id| !seen_channel_ids.contains(channel_id))
-        .collect::<Vec<_>>();
-    let member_channels = block_on_repo(channel_repo.list_by_ids(&unresolved_member_ids))?;
-    for channel in member_channels {
-        if !seen_channel_ids.insert(channel.id) || channel.deleted_at.is_some() {
-            continue;
-        }
-        channels.push(channel);
-    }
-
-    Ok(channels)
-}
-
 /// Lists the channels a caller can read within one verified application.
 ///
 /// This is intentionally separate from `list_visible_saved_channels`: legacy
@@ -2982,6 +2726,8 @@ fn build_protocol_message_metadata(
     metadata
 }
 
+// Established signature; bundling these parameters into a struct would change its API.
+#[allow(clippy::too_many_arguments)]
 fn upsert_dialog_snapshot(
     dialog_repo: &Arc<dyn DialogRepository>,
     app_id: i64,
@@ -3017,6 +2763,8 @@ fn upsert_dialog_snapshot(
     upsert_dialog_snapshot_data(dialog_repo, peer_type, &dialog)
 }
 
+// Established signature; bundling these parameters into a struct would change its API.
+#[allow(clippy::too_many_arguments)]
 fn upsert_dialog_snapshot_with_auto_archive(
     dialog_repo: &Arc<dyn DialogRepository>,
     contact_repo: Option<&Arc<dyn ContactRepository>>,
@@ -3090,7 +2838,7 @@ fn upsert_dialog_snapshot_data(
     peer_type: &str,
     dialog: &DialogData,
 ) -> ProtocolResult<()> {
-    if let Err(error) = dialog_repo.upsert_dialog(&dialog) {
+    if let Err(error) = dialog_repo.upsert_dialog(dialog) {
         error!(
             peer_type,
             error = %error,
@@ -3102,6 +2850,8 @@ fn upsert_dialog_snapshot_data(
     Ok(())
 }
 
+// Established signature; bundling these parameters into a struct would change its API.
+#[allow(clippy::too_many_arguments)]
 fn update_dialog_read_history_state(
     dialog_repo: &Arc<dyn DialogRepository>,
     message_repo: &Arc<dyn MessageRepository>,
@@ -3347,10 +3097,10 @@ fn ensure_delete_messages_permissions(
     Ok(())
 }
 
-fn dialog_states_for_delete_fanout_user<'a>(
-    changed_dialogs: &'a [DialogData],
+fn dialog_states_for_delete_fanout_user(
+    changed_dialogs: &[DialogData],
     target_user_id: i64,
-) -> impl Iterator<Item = &'a DialogData> {
+) -> impl Iterator<Item = &DialogData> {
     changed_dialogs.iter().filter(move |dialog| {
         if dialog.peer_type.eq_ignore_ascii_case("user") {
             dialog.peer_id != target_user_id
@@ -3372,9 +3122,7 @@ fn recalculate_dialog_unread_count(
             .iter()
             .filter(|message| message.app_id == app_id)
             .filter(|message| protocol_message_id_from_entity(message) > read_inbox_max as i32)
-            .filter(|message| {
-                message_sender_id(message).map_or(true, |sender_id| sender_id != caller_id)
-            })
+            .filter(|message| message_sender_id(message) != Some(caller_id))
             .count() as i64,
     )
 }
@@ -3763,6 +3511,8 @@ fn build_user_result(
     }
 }
 
+// Established signature; bundling these parameters into a struct would change its API.
+#[allow(clippy::too_many_arguments)]
 fn build_private_service_message_update(
     sender_user_id: i64,
     peer_user_id: i64,
@@ -4181,59 +3931,10 @@ fn clamp_i64_to_i32(value: i64) -> i32 {
     }
 }
 
-const SAVED_DIALOG_PINS_KEY: &str = "__saved_dialog_pins";
-const DIALOG_PINS_KEY: &str = "__dialog_pins";
 const DIALOG_UNREAD_MARKS_KEY: &str = "__dialog_unread_marks";
-const VERIFICATION_CODE_LENGTH: i32 = 6;
-const VERIFICATION_TIMEOUT_SECS: i64 = 300;
-
-fn storage_rules_to_json_payload(
-    rules: &[PrivacyRuleEntity],
-    expected_type: &str,
-) -> ProtocolResult<Option<String>> {
-    let prefix = format!("{}:", expected_type);
-    for rule in rules {
-        if let Some(payload) = rule.variant.strip_prefix(&prefix) {
-            return Ok(Some(payload.to_string()));
-        }
-    }
-    Ok(None)
-}
-
-fn json_payload_to_storage_rules(payload_type: &str, payload: &str) -> Vec<PrivacyRuleEntity> {
-    vec![PrivacyRuleEntity {
-        variant: format!("{}:{}", payload_type, payload),
-        user_ids: vec![],
-        chat_ids: vec![],
-    }]
-}
-
-fn normalize_phone_number(phone_number: &str) -> Option<String> {
-    let trimmed = phone_number.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let normalized = trimmed
-        .chars()
-        .filter(|ch| !ch.is_whitespace() && *ch != '-')
-        .collect::<String>();
-    if normalized.len() < 5
-        || !normalized.chars().any(|ch| ch.is_ascii_digit())
-        || !normalized
-            .chars()
-            .all(|ch| ch.is_ascii_digit() || ch == '+')
-    {
-        return None;
-    }
-    Some(normalized)
-}
 
 fn now_ts() -> i64 {
     chrono::Utc::now().timestamp()
-}
-
-fn generate_code_hash(prefix: &str, user_id: i64) -> String {
-    format!("{}:{}:{}", prefix, user_id, uuid::Uuid::new_v4().simple())
 }
 
 fn generate_tmp_password_bytes(user_id: i64) -> Vec<u8> {
@@ -4247,23 +3948,6 @@ fn generate_tmp_password_bytes(user_id: i64) -> Vec<u8> {
     );
     bytes.extend_from_slice(uuid::Uuid::new_v4().as_bytes());
     bytes
-}
-
-fn build_sms_sent_code(phone_code_hash: String) -> AuthSentCode {
-    AuthSentCode {
-        kind: Some(auth_sent_code::Kind::AuthSentCode(AuthSentCodeCtor {
-            r#type: Some(AuthSentCodeType {
-                kind: Some(auth_sent_code_type::Kind::AuthSentCodeTypeSms(
-                    AuthSentCodeTypeSmsCtor {
-                        length: VERIFICATION_CODE_LENGTH,
-                    },
-                )),
-            }),
-            phone_code_hash,
-            next_type: None,
-            timeout: Some(VERIFICATION_TIMEOUT_SECS as i32),
-        })),
-    }
 }
 
 fn privacy_key_to_storage_key(key: &InputPrivacyKey) -> Option<String> {
@@ -4493,6 +4177,8 @@ pub use send::*;
 pub use stickers_reactions::*;
 
 /// Registers message op handlers with manager.
+// Established signature; bundling these parameters into a struct would change its API.
+#[allow(clippy::too_many_arguments)]
 pub fn register_message_op_handlers_with_manager(
     admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
     updates_manager: Arc<UpdatesManager>,
@@ -4527,6 +4213,8 @@ pub fn register_message_op_handlers_with_manager(
 }
 
 /// Registers message op handlers with manager and billing.
+// Established signature; bundling these parameters into a struct would change its API.
+#[allow(clippy::too_many_arguments)]
 pub fn register_message_op_handlers_with_manager_and_billing(
     admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
     updates_manager: Arc<UpdatesManager>,

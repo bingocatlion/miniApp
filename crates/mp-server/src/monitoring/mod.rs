@@ -20,6 +20,7 @@ pub mod ws_metrics;
 use actix_web::{web, HttpResponse};
 use std::fmt::Write;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+#[cfg(feature = "im")]
 use std::sync::Arc;
 use std::time::Instant;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -401,6 +402,8 @@ impl SystemMetrics {
     }
 
     /// Records the rpc request finished event.
+    // Established signature; bundling these parameters into a struct would change its API.
+    #[allow(clippy::too_many_arguments)]
     pub fn rpc_request_finished(
         &self,
         method: &str,

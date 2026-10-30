@@ -160,34 +160,30 @@ impl AuthRefreshSessionRepository for MemoryRefreshSessionRepository {
         let sessions = self.sessions.lock().unwrap();
         let mut items: Vec<_> = sessions
             .values()
-            .filter(|session| {
-                filter
-                    .app_id
-                    .map_or(true, |app_id| session.app_id == app_id)
-            })
+            .filter(|session| filter.app_id.is_none_or(|app_id| session.app_id == app_id))
             .filter(|session| {
                 filter
                     .tenant_id
-                    .map_or(true, |tenant_id| session.tenant_id == tenant_id)
+                    .is_none_or(|tenant_id| session.tenant_id == tenant_id)
             })
             .filter(|session| {
                 filter
                     .device_id
-                    .map_or(true, |device_id| session.device_id == device_id)
+                    .is_none_or(|device_id| session.device_id == device_id)
             })
             .filter(|session| {
                 filter
                     .user_id
-                    .map_or(true, |user_id| session.user_id == user_id)
+                    .is_none_or(|user_id| session.user_id == user_id)
             })
             .filter(|session| {
                 filter
                     .revoked
-                    .map_or(true, |revoked| session.revoked_at.is_some() == revoked)
+                    .is_none_or(|revoked| session.revoked_at.is_some() == revoked)
             })
             .cloned()
             .collect();
-        items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        items.sort_by_key(|item| std::cmp::Reverse(item.created_at));
         let total = items.len() as i64;
         let items = items
             .into_iter()

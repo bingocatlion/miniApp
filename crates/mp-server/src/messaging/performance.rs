@@ -233,6 +233,12 @@ pub struct PerformanceMonitor {
     max_samples: usize,
 }
 
+impl Default for PerformanceMonitor {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl PerformanceMonitor {
     pub fn new() -> Self {
         Self {
@@ -896,9 +902,9 @@ mod property_tests {
                 // Wait for all deliveries to complete
                 let mut successful_count = 0;
                 for handle in handles {
-                    match handle.await {
-                        Ok(Ok(_)) => successful_count += 1,
-                        _ => {} // Some failures are expected
+                    // Some failures are expected
+                    if let Ok(Ok(_)) = handle.await {
+                        successful_count += 1
                     }
                 }
 
@@ -944,7 +950,7 @@ mod property_tests {
                 let (active_connections, pool_utilization) = balancer.get_connection_stats().await;
 
                 prop_assert!(active_connections > 0, "Should have active connections");
-                prop_assert!(pool_utilization >= 0.0 && pool_utilization <= 100.0,
+                prop_assert!((0.0..=100.0).contains(&pool_utilization),
                     "Pool utilization should be between 0% and 100%");
 
                 // Verify connection limits are respected

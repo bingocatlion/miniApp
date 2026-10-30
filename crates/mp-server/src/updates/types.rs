@@ -296,6 +296,8 @@ impl UpdateMessage {
     ///
     /// 旧持久化后端和测试辅助在尚未落库 `pts_count/qts_count/account_seq/delivery_seq`
     /// 前使用该构造函数，避免把同一个 `seq` 继续隐式解释成两类序号。
+    // Established signature; bundling these parameters into a struct would change its API.
+    #[allow(clippy::too_many_arguments)]
     pub fn with_legacy_defaults(
         app_id: i64,
         channel_id: Option<i64>,
@@ -685,6 +687,8 @@ impl WireUpdateMessage {
     }
 
     /// 解码为 `UpdateMessage`（protobuf bytes → UkUpdate）。
+    // Public library API consumes the wire struct; renaming to into_* would break callers (bin-only lint).
+    #[allow(clippy::wrong_self_convention)]
     pub fn to_domain(self) -> Result<UpdateMessage, UpdatesStorageError> {
         use prost::Message;
         let update = im_protocol::protocol::UkUpdate::decode(self.update_bytes.as_slice())
@@ -748,6 +752,8 @@ impl WirePushNotification {
         }
     }
 
+    // Public library API consumes the wire struct; renaming to into_* would break callers (bin-only lint).
+    #[allow(clippy::wrong_self_convention)]
     pub fn to_domain(self) -> Result<PushNotification, UpdatesStorageError> {
         Ok(PushNotification {
             app_id: self.app_id,
@@ -780,6 +786,8 @@ impl WireDeviceSeqUpdate {
         }
     }
 
+    // Public library API consumes the wire struct; renaming to into_* would break callers (bin-only lint).
+    #[allow(clippy::wrong_self_convention)]
     pub fn to_domain(self) -> Result<UpdatesEvent, UpdatesStorageError> {
         use prost::Message;
         let updates = self
@@ -926,6 +934,8 @@ impl WireEvent {
     }
 
     /// 将 wire 格式解码为领域事件。
+    // Public library API consumes the wire struct; renaming to into_* would break callers (bin-only lint).
+    #[allow(clippy::wrong_self_convention)]
     pub fn to_domain(self) -> Result<UpdatesEvent, UpdatesStorageError> {
         match self {
             Self::WritePts(m) => Ok(UpdatesEvent::WritePts(m.to_domain()?)),

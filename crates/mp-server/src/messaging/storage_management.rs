@@ -286,7 +286,7 @@ impl StorageManager {
                     .map_err(|e| AppError::with_message(ErrorCode::General, e.to_string()))?;
 
                 let mut messages_to_delete = messages_result.items;
-                messages_to_delete.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+                messages_to_delete.sort_by_key(|a| a.created_at);
 
                 let mut freed_bytes = 0u64;
                 let mut messages_deleted = 0u64;
@@ -300,7 +300,7 @@ impl StorageManager {
                     let integrity_ok = self
                         .encryption_validator
                         .validate_cleanup_integrity(
-                            &[message.clone()],
+                            std::slice::from_ref(&message),
                             self.retention_policy.preserve_encrypted_metadata,
                         )
                         .await?;

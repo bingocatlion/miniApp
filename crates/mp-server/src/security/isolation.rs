@@ -541,8 +541,10 @@ mod tests {
 
     #[tokio::test]
     async fn test_isolation_manager_capacity_limit() {
-        let mut config = SecurityIsolationConfig::default();
-        config.max_secure_memory_containers = 2;
+        let config = SecurityIsolationConfig {
+            max_secure_memory_containers: 2,
+            ..SecurityIsolationConfig::default()
+        };
         let manager = SecurityIsolationManager::new(config);
 
         // Store up to capacity
@@ -560,8 +562,10 @@ mod tests {
 
     #[tokio::test]
     async fn test_isolation_manager_cleanup() {
-        let mut config = SecurityIsolationConfig::default();
-        config.enable_auto_cleanup = false; // Manual cleanup for testing
+        let config = SecurityIsolationConfig {
+            enable_auto_cleanup: false, // Manual cleanup for testing
+            ..SecurityIsolationConfig::default()
+        };
         let manager = SecurityIsolationManager::new(config);
 
         let data = b"test data".to_vec();
@@ -661,9 +665,11 @@ mod tests {
             device_ids in prop::collection::vec("[a-zA-Z0-9]{8,16}", 1..=10)
         ) {
             tokio::runtime::Runtime::new().unwrap().block_on(async {
-                let mut config = SecurityIsolationConfig::default();
-                config.enable_auto_cleanup = false; // Manual control for testing
-                config.max_secure_memory_containers = 100; // Sufficient for test
+                let config = SecurityIsolationConfig {
+                    enable_auto_cleanup: false, // Manual control for testing
+                    max_secure_memory_containers: 100, // Sufficient for test
+                    ..SecurityIsolationConfig::default()
+                };
 
                 let manager = SecurityIsolationManager::new(config);
                 let mut stored_ids = Vec::new();
@@ -725,8 +731,6 @@ mod tests {
 
                 // Test 8: Verify security audit logging
                 let violations = manager.get_recent_violations(100).await;
-                prop_assert!(violations.len() >= 0,
-                    "Should have audit log entries (may be empty for successful operations)");
 
                 // Test 9: Test capacity limits by attempting to exceed max containers
                 let mut excess_ids = Vec::new();

@@ -709,7 +709,7 @@ impl HistoryDeleteScope {
             return Err("history delete target must be non-empty".to_string());
         }
         if self.target_type.eq_ignore_ascii_case("user")
-            && !self.participant_user_id.is_some_and(|value| value > 0)
+            && self.participant_user_id.is_none_or(|value| value <= 0)
         {
             return Err("private history delete participant_user_id must be positive".to_string());
         }
@@ -899,17 +899,13 @@ impl From<crate::models::Router> for MenuEntity {
 /// 附件加密类型 (数据库无关)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum AttachmentEncryptType {
+    #[default]
     None,
     AesCbc,
     AesGcm,
     ChaCha20,
-}
-
-impl Default for AttachmentEncryptType {
-    fn default() -> Self {
-        Self::None
-    }
 }
 
 impl AttachmentEncryptType {
@@ -936,7 +932,9 @@ impl AttachmentEncryptType {
 /// 文件内容类型 (数据库无关)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum FileContentType {
+    #[default]
     Unknown,
     Image,
     Video,
@@ -946,12 +944,6 @@ pub enum FileContentType {
     Text,
     Gif,
     Other,
-}
-
-impl Default for FileContentType {
-    fn default() -> Self {
-        Self::Unknown
-    }
 }
 
 impl FileContentType {
@@ -988,17 +980,13 @@ impl FileContentType {
 /// 上传状态 (数据库无关)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum UploadStatus {
+    #[default]
     Pending,
     Uploading,
     Completed,
     Failed,
-}
-
-impl Default for UploadStatus {
-    fn default() -> Self {
-        Self::Pending
-    }
 }
 
 impl UploadStatus {
@@ -1015,16 +1003,12 @@ impl UploadStatus {
 /// 存储模式 (数据库无关)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum StorageMode {
+    #[default]
     Local,
     ProxyS3,
     DirectS3,
-}
-
-impl Default for StorageMode {
-    fn default() -> Self {
-        Self::Local
-    }
 }
 
 /// 文件实体 (数据库无关)
@@ -1102,6 +1086,8 @@ pub struct NewFileEntity {
 }
 
 impl NewFileEntity {
+    // Established signature; bundling these parameters into a struct would change its API.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         app_id: i64,
         uploader_id: i64,
@@ -1255,6 +1241,7 @@ impl From<crate::models::file::FileEntity> for FileEntity {
 /// 文档类型 (数据库无关)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum DocumentType {
     Image,
     Video,
@@ -1266,13 +1253,8 @@ pub enum DocumentType {
     Powerpoint,
     Text,
     Archive,
+    #[default]
     Other,
-}
-
-impl Default for DocumentType {
-    fn default() -> Self {
-        Self::Other
-    }
 }
 
 /// 文档元数据实体 (数据库无关)

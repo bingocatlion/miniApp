@@ -334,7 +334,7 @@ impl RpcServer {
         let handler = self
             .handlers
             .get(&request.method_id)
-            .ok_or_else(|| ProtocolError::InvalidConstructorId(request.method_id))?;
+            .ok_or(ProtocolError::InvalidConstructorId(request.method_id))?;
 
         let response_time = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -412,7 +412,7 @@ impl RpcServer {
         let handler = self
             .handlers
             .get(&request.method_id)
-            .ok_or_else(|| ProtocolError::InvalidConstructorId(request.method_id))?;
+            .ok_or(ProtocolError::InvalidConstructorId(request.method_id))?;
         let response_time = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()

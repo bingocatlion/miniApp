@@ -1,5 +1,4 @@
 use chrono::Utc;
-use md5;
 use mp_server::models::file::{
     bucket_fingerprint, generate_file_id, generate_file_id_v5, parse_file_id, parse_file_id_meta,
     AttachmentEncryptType, FileContentType, FileMediaRole, FileVariantType,

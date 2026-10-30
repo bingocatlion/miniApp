@@ -78,6 +78,8 @@ impl MessagesSendMessageHandler {
     }
 
     /// Creates a `MessagesSendMessageHandler` wired with the given manager contact channel participants and billing.
+    // Established signature; bundling these parameters into a struct would change its API.
+    #[allow(clippy::too_many_arguments)]
     pub fn new_with_manager_contact_channel_participants_and_billing(
         admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
         updates_manager: Arc<UpdatesManager>,
@@ -403,7 +405,6 @@ pub struct MessagesSendScreenshotNotificationHandler {
     pub(super) admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
     pub(super) updates_manager: Arc<UpdatesManager>,
     pub(super) dialog_repo: Arc<dyn DialogRepository>,
-    pub(super) chat_participant_repo: Arc<dyn ChatParticipantRepository>,
     pub(super) send_store: Arc<dyn super::send_store::SendStore>,
 }
 
@@ -414,14 +415,13 @@ impl MessagesSendScreenshotNotificationHandler {
         updates_manager: Arc<UpdatesManager>,
         message_repo: Arc<dyn MessageRepository>,
         dialog_repo: Arc<dyn DialogRepository>,
-        chat_participant_repo: Arc<dyn ChatParticipantRepository>,
+        _chat_participant_repo: Arc<dyn ChatParticipantRepository>,
     ) -> Self {
         let send_store = super::send_store::select_send_store(&message_repo, &updates_manager);
         Self {
             admin_log,
             updates_manager,
             dialog_repo,
-            chat_participant_repo,
             send_store,
         }
     }
@@ -715,6 +715,8 @@ impl MessagesSendMediaHandler {
     }
 
     /// Creates a `MessagesSendMediaHandler` wired with the given manager chat and channel participants and billing.
+    // Established signature; bundling these parameters into a struct would change its API.
+    #[allow(clippy::too_many_arguments)]
     pub fn new_with_manager_chat_and_channel_participants_and_billing(
         admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
         updates_manager: Arc<UpdatesManager>,
@@ -739,6 +741,8 @@ impl MessagesSendMediaHandler {
     }
 
     /// Creates a `MessagesSendMediaHandler` wired with the given manager contact chat and channel participants and billing.
+    // Established signature; bundling these parameters into a struct would change its API.
+    #[allow(clippy::too_many_arguments)]
     pub fn new_with_manager_contact_chat_and_channel_participants_and_billing(
         admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
         updates_manager: Arc<UpdatesManager>,
@@ -1085,6 +1089,8 @@ impl MessagesSendMultiMediaHandler {
     }
 
     /// Creates a `MessagesSendMultiMediaHandler` wired with the given manager chat and channel participants and billing.
+    // Established signature; bundling these parameters into a struct would change its API.
+    #[allow(clippy::too_many_arguments)]
     pub fn new_with_manager_chat_and_channel_participants_and_billing(
         admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
         updates_manager: Arc<UpdatesManager>,
@@ -1109,6 +1115,8 @@ impl MessagesSendMultiMediaHandler {
     }
 
     /// Creates a `MessagesSendMultiMediaHandler` wired with the given manager contact chat and channel participants and billing.
+    // Established signature; bundling these parameters into a struct would change its API.
+    #[allow(clippy::too_many_arguments)]
     pub fn new_with_manager_contact_chat_and_channel_participants_and_billing(
         admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
         updates_manager: Arc<UpdatesManager>,
@@ -1414,6 +1422,12 @@ impl MessagesUploadEncryptedFileHandler {
     /// Creates a `MessagesUploadEncryptedFileHandler` wired with the given billing.
     pub fn new_with_billing(billing_checker: Arc<dyn BillingChecker>) -> Self {
         Self { billing_checker }
+    }
+}
+
+impl Default for MessagesUploadEncryptedFileHandler {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -1955,6 +1969,8 @@ pub(super) struct SendDialogRepos<'a> {
 /// - user: the recipient's dialog (auto-archived by the contact rules) gets `unread`, the sender's top moves;
 /// - chat: each member that got an update gets `unread`, the sender's top moves;
 /// - anything else: no dialog.
+// Established signature; bundling these parameters into a struct would change its API.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn upsert_send_dialogs(
     repos: &SendDialogRepos<'_>,
     app_id: i64,

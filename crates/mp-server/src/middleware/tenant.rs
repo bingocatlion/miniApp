@@ -131,7 +131,7 @@ where
         // 如果没有认证用户，跳过租户检查（公开接口）
         let Some(user) = auth_user else {
             let fut = self.service.clone().call(req);
-            return Box::pin(async move { fut.await });
+            return Box::pin(fut);
         };
 
         // 如果没有租户服务，返回错误
@@ -153,7 +153,7 @@ where
             });
 
             let fut = self.service.clone().call(req);
-            return Box::pin(async move { fut.await });
+            return Box::pin(fut);
         }
 
         let service = self.service.clone();
@@ -182,7 +182,7 @@ where
                     let fut = service.call(req);
                     fut.await
                 }
-                Err(_) => Err(ErrorForbidden("Tenant not found or inactive").into()),
+                Err(_) => Err(ErrorForbidden("Tenant not found or inactive")),
             }
         })
     }
@@ -235,7 +235,7 @@ macro_rules! tenant_filtered_query {
             $table.into_boxed()
         } else {
             $table
-                .filter(crate::schema::$table::tenant_id.eq($tenant_ctx.tenant_id))
+                .filter($crate::schema::$table::tenant_id.eq($tenant_ctx.tenant_id))
                 .into_boxed()
         }
     }};

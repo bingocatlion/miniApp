@@ -29,7 +29,7 @@
 - [x] 4.4 移植观测测试（`monitoring_endpoint_test`、`sensitive_logging_contract_test`、`observability_alert_fixture_contract_test`、`grafana_dashboard_drilldown_contract_test`、`business_alert_live_script_contract_test`、`redis_observability_runtime_test`、`minimal_property_tests`，`otel_*` 在 `otel` feature 下）；验证：CT-27 通过（CT-30 的告警规则文件与契约测试见任务 13.5）
 - [x] 4.5 移植 feature 测试：`search_*` 与 `embedding_provider_test`（`search-typesense`）、`auth_session_outbox_nats_*`（`mq-nats`）、`*_scylla_*` 非 IM 部分与 `storage_parity_contract_test`（`scylla-backend`）；验证：对应 `cargo test -p mp-server --features …` 全绿，CT-26 通过
 - [ ] 4.6 严格模式全量：`scripts/test/run-cargo-test-strict.sh` 在默认 feature 下退出码 0，无 `Skipping`、无未登记 `#[ignore]`；验证：CI `test-default` 作业绿并附严格脚本输出
-- [ ] 4.7 `cargo clippy -p mp-server --all-targets -- -D warnings` 清零（默认与 `--features im` 两种构建；上游存量约 132 处），只做机械修正，不改行为；验证：两种构建的 clippy 退出码 0，第 4 组测试仍全绿
+- [x] 4.7 `cargo clippy -p mp-server --all-targets -- -D warnings` 清零（默认与 `--features im` 两种构建；上游存量约 132 处），只做机械修正，不改行为；验证：两种构建的 clippy 退出码 0，第 4 组测试仍全绿
 
 ## 5. 错误码、信封、i18n、分页与七个面（第 3–5 周，BE1）
 - [ ] 5.1 `ErrorCode` 枚举补齐 `error-codes.md` 全部码（含 1004–1006、1104–1105、1206、1303–1304、1603、3000–3902、3404、3419），实现 `http_status()`、`i18n_key()`、`retryable()`；验证：`error_code_dictionary_contract_test` 与 `docs/contracts/error-codes.json` 逐项相等且无 9000–9199（依赖：f1 任务 4.6）

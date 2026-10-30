@@ -74,6 +74,9 @@ pub trait DeadLetterStore: Send + Sync {
     fn take(&self, id: &str) -> Result<Option<DeadLetterRecord>, UpdatesStorageError>;
     fn purge_older_than(&self, unix_ts: i64) -> Result<usize, UpdatesStorageError>;
     fn len(&self) -> Result<usize, UpdatesStorageError>;
+    fn is_empty(&self) -> Result<bool, UpdatesStorageError> {
+        Ok(self.len()? == 0)
+    }
     fn list_due(
         &self,
         _now_unix_seconds: i64,

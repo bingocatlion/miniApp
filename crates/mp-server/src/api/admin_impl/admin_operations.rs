@@ -1116,71 +1116,72 @@ pub async fn get_admin_analytics_overview(
     ))
 }
 
-#[cfg(feature = "im")]
-fn map_matchmaking_error(
-    i18n: &I18n,
-    locale: &str,
-    err: crate::messaging::matchmaking_service::MatchmakingError,
-) -> HttpResponse {
-    use crate::messaging::matchmaking_service::MatchmakingError;
-
-    match err {
-        MatchmakingError::PermissionDenied(message) => {
-            let code = ErrorCode::PermissionDenied;
-            let msg = i18n.error(locale, code.i18n_key());
-            ErrorResponse::new(code, msg)
-                .with_details(json!({ "detail": message }))
-                .to_response(code.http_status())
-        }
-        MatchmakingError::NotFound(id) => {
-            let code = ErrorCode::ResourceNotFound;
-            let msg = i18n.error(locale, code.i18n_key());
-            ErrorResponse::new(code, msg)
-                .with_details(json!({ "matchmaking_id": id }))
-                .to_response(code.http_status())
-        }
-        MatchmakingError::Full { filled, total } => {
-            let code = ErrorCode::InvalidParams;
-            let msg = i18n.error(locale, code.i18n_key());
-            ErrorResponse::new(code, msg)
-                .with_details(json!({
-                    "reason": "matchmaking_full",
-                    "filled": filled,
-                    "total": total,
-                }))
-                .to_response(code.http_status())
-        }
-        MatchmakingError::InvalidTransition { from, to } => {
-            let code = ErrorCode::InvalidParams;
-            let msg = i18n.error(locale, code.i18n_key());
-            ErrorResponse::new(code, msg)
-                .with_details(json!({
-                    "reason": "invalid_transition",
-                    "from": from.to_string(),
-                    "to": to.to_string(),
-                }))
-                .to_response(code.http_status())
-        }
-        MatchmakingError::Validation(message) => {
-            let code = ErrorCode::InvalidParams;
-            let msg = i18n.error(locale, code.i18n_key());
-            ErrorResponse::new(code, msg)
-                .with_details(json!({ "detail": message }))
-                .to_response(code.http_status())
-        }
-        MatchmakingError::Repository(message) => {
-            log::error!("matchmaking repository error: {}", message);
-            let detail = message.to_string();
-            let code = ErrorCode::General;
-            let msg = i18n.error(locale, code.i18n_key());
-            ErrorResponse::new(code, msg)
-                .with_details(json!({
-                    "reason": "matchmaking_repository_error",
-                    "detail": detail,
-                }))
-                .to_response(code.http_status())
-        }
-    }
+/// Configure admin routes
+///
+/// IM / users / tenant-app / cluster / updates views are registered only with feature `im`
+/// (backend-copy-plan §2.2, §9); registration order is unchanged so static paths stay ahead of
+/// dynamic ones.
+pub fn configure(cfg: &mut web::ServiceConfig) {
+    #[cfg(feature = "im")]
+    cfg.service(create_admin_user_profile)
+        .service(list_admin_users)
+        .service(list_admin_user_devices)
+        .service(revoke_admin_user_device_token)
+        .service(list_admin_user_sessions)
+        .service(revoke_admin_user_session)
+        .service(revoke_admin_user_sessions_for_user)
+        .service(disconnect_admin_user_connections)
+        .service(get_admin_user_profile)
+        .service(update_admin_user_profile)
+        .service(delete_admin_user_profile)
+        .service(list_admin_tenant_app_mappings)
+        .service(upsert_admin_tenant_app_mapping)
+        .service(delete_admin_tenant_app_mapping)
+        .service(list_admin_chats)
+        .service(get_admin_chat)
+        .service(list_admin_chat_participants)
+        .service(create_admin_chat)
+        .service(update_admin_chat)
+        .service(delete_admin_chat)
+        .service(search_admin_messages)
+        .service(list_admin_message_history)
+        .service(list_admin_message_delivery)
+        .service(moderate_admin_message)
+        .service(list_admin_protocol_methods)
+        .service(get_admin_updates_diagnostic_state)
+        .service(list_admin_reports)
+        .service(export_admin_reports_csv)
+        .service(resolve_admin_report)
+        .service(reject_admin_report)
+        .service(list_admin_moderation_keywords)
+        .service(create_admin_moderation_keyword)
+        .service(update_admin_moderation_keyword)
+        .service(delete_admin_moderation_keyword)
+        .service(batch_update_admin_moderation_keywords)
+        .service(batch_delete_admin_moderation_keywords);
+    cfg.service(list_admin_audits).service(export_admin_audits_csv);
+    #[cfg(feature = "im")]
+    cfg.service(get_admin_metrics)
+        .service(report_admin_feed_compat_metrics)
+        .service(reset_admin_feed_compat_metrics)
+        .service(list_admin_event_bus_dlq)
+        .service(replay_admin_event_bus_dlq)
+        .service(list_admin_cluster_nodes)
+        .service(list_admin_cluster_shards)
+        .service(trigger_admin_cluster_failover);
+    cfg.service(get_admin_analytics_overview)
+        .service(get_admin_analytics_platform_overview)
+        .service(get_admin_analytics_platform_tenants)
+        .service(get_admin_analytics_users_dau)
+        .service(get_admin_analytics_users_mau)
+        .service(get_admin_analytics_users_trend)
+        .service(get_admin_analytics_users_registrations)
+        .service(get_admin_analytics_users_distribution)
+        .service(get_admin_analytics_messages_volume)
+        .service(get_admin_analytics_messages_trend)
+        .service(get_admin_analytics_files_overview)
+        .service(get_admin_analytics_files_storage_trend)
+        .service(export_admin_analytics_csv);
 }
 
 #[cfg(test)]
@@ -1519,72 +1520,4 @@ mod tests {
             AdminClusterFailoverError::InvalidStrategy
         );
     }
-}
-
-/// Configure admin routes
-///
-/// IM / users / tenant-app / cluster / updates views are registered only with feature `im`
-/// (backend-copy-plan §2.2, §9); registration order is unchanged so static paths stay ahead of
-/// dynamic ones.
-pub fn configure(cfg: &mut web::ServiceConfig) {
-    #[cfg(feature = "im")]
-    cfg.service(create_admin_user_profile)
-        .service(list_admin_users)
-        .service(list_admin_user_devices)
-        .service(revoke_admin_user_device_token)
-        .service(list_admin_user_sessions)
-        .service(revoke_admin_user_session)
-        .service(revoke_admin_user_sessions_for_user)
-        .service(disconnect_admin_user_connections)
-        .service(get_admin_user_profile)
-        .service(update_admin_user_profile)
-        .service(delete_admin_user_profile)
-        .service(list_admin_tenant_app_mappings)
-        .service(upsert_admin_tenant_app_mapping)
-        .service(delete_admin_tenant_app_mapping)
-        .service(list_admin_chats)
-        .service(get_admin_chat)
-        .service(list_admin_chat_participants)
-        .service(create_admin_chat)
-        .service(update_admin_chat)
-        .service(delete_admin_chat)
-        .service(search_admin_messages)
-        .service(list_admin_message_history)
-        .service(list_admin_message_delivery)
-        .service(moderate_admin_message)
-        .service(list_admin_protocol_methods)
-        .service(get_admin_updates_diagnostic_state)
-        .service(list_admin_reports)
-        .service(export_admin_reports_csv)
-        .service(resolve_admin_report)
-        .service(reject_admin_report)
-        .service(list_admin_moderation_keywords)
-        .service(create_admin_moderation_keyword)
-        .service(update_admin_moderation_keyword)
-        .service(delete_admin_moderation_keyword)
-        .service(batch_update_admin_moderation_keywords)
-        .service(batch_delete_admin_moderation_keywords);
-    cfg.service(list_admin_audits).service(export_admin_audits_csv);
-    #[cfg(feature = "im")]
-    cfg.service(get_admin_metrics)
-        .service(report_admin_feed_compat_metrics)
-        .service(reset_admin_feed_compat_metrics)
-        .service(list_admin_event_bus_dlq)
-        .service(replay_admin_event_bus_dlq)
-        .service(list_admin_cluster_nodes)
-        .service(list_admin_cluster_shards)
-        .service(trigger_admin_cluster_failover);
-    cfg.service(get_admin_analytics_overview)
-        .service(get_admin_analytics_platform_overview)
-        .service(get_admin_analytics_platform_tenants)
-        .service(get_admin_analytics_users_dau)
-        .service(get_admin_analytics_users_mau)
-        .service(get_admin_analytics_users_trend)
-        .service(get_admin_analytics_users_registrations)
-        .service(get_admin_analytics_users_distribution)
-        .service(get_admin_analytics_messages_volume)
-        .service(get_admin_analytics_messages_trend)
-        .service(get_admin_analytics_files_overview)
-        .service(get_admin_analytics_files_storage_trend)
-        .service(export_admin_analytics_csv);
 }

@@ -11,7 +11,7 @@ pub async fn list_admin_reports(
     let locale = get_locale(&req);
     let app_id = match required_report_app_id(query.app_id) {
         Ok(app_id) => app_id,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     if let Some(response) =
         validate_tenant_report_app_scope(messaging_service.get_ref(), &i18n, &locale, &user, app_id)
@@ -59,7 +59,7 @@ pub async fn export_admin_reports_csv(
     let locale = get_locale(&req);
     let app_id = match required_report_app_id(query.app_id) {
         Ok(app_id) => app_id,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     if let Some(response) =
         validate_tenant_report_app_scope(messaging_service.get_ref(), &i18n, &locale, &user, app_id)
@@ -110,6 +110,8 @@ pub async fn export_admin_reports_csv(
 
 /// POST /api/v1/admin/reports/{id}/resolve
 #[post("/api/v1/admin/reports/{id}/resolve")]
+// Established signature; bundling these parameters into a struct would change its API.
+#[allow(clippy::too_many_arguments)]
 pub async fn resolve_admin_report(
     req: HttpRequest,
     messaging_service: web::Data<Arc<IntegratedMessagingService>>,
@@ -124,7 +126,7 @@ pub async fn resolve_admin_report(
     let report_id = path.into_inner();
     let app_id = match positive_report_app_id(body.app_id) {
         Ok(app_id) => app_id,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     if let Some(response) =
         validate_tenant_report_app_scope(messaging_service.get_ref(), &i18n, &locale, &user, app_id)
@@ -179,6 +181,8 @@ pub async fn resolve_admin_report(
 
 /// POST /api/v1/admin/reports/{id}/reject
 #[post("/api/v1/admin/reports/{id}/reject")]
+// Established signature; bundling these parameters into a struct would change its API.
+#[allow(clippy::too_many_arguments)]
 pub async fn reject_admin_report(
     req: HttpRequest,
     messaging_service: web::Data<Arc<IntegratedMessagingService>>,
@@ -193,7 +197,7 @@ pub async fn reject_admin_report(
     let report_id = path.into_inner();
     let app_id = match positive_report_app_id(body.app_id) {
         Ok(app_id) => app_id,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     if let Some(response) =
         validate_tenant_report_app_scope(messaging_service.get_ref(), &i18n, &locale, &user, app_id)
@@ -246,21 +250,21 @@ pub async fn reject_admin_report(
     }
 }
 
-fn positive_report_app_id(app_id: i64) -> Result<i64, HttpResponse> {
+fn positive_report_app_id(app_id: i64) -> Result<i64, Box<HttpResponse>> {
     (app_id > 0).then_some(app_id).ok_or_else(|| {
-        HttpResponse::BadRequest().json(serde_json::json!({
+        Box::new(HttpResponse::BadRequest().json(serde_json::json!({
             "status": "error",
             "message": "app_id must be positive",
-        }))
+        })))
     })
 }
 
-fn required_report_app_id(app_id: Option<i64>) -> Result<i64, HttpResponse> {
+fn required_report_app_id(app_id: Option<i64>) -> Result<i64, Box<HttpResponse>> {
     app_id.filter(|app_id| *app_id > 0).ok_or_else(|| {
-        HttpResponse::BadRequest().json(serde_json::json!({
+        Box::new(HttpResponse::BadRequest().json(serde_json::json!({
             "status": "error",
             "message": "app_id must be positive",
-        }))
+        })))
     })
 }
 

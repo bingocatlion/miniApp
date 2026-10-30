@@ -459,6 +459,8 @@ struct E2eeMethodHandler {
 }
 
 impl E2eeMethodHandler {
+    // Established signature; bundling these parameters into a struct would change its API.
+    #[allow(clippy::too_many_arguments)]
     fn new(
         method_id: i32,
         storage: Arc<dyn ServerStorage>,
@@ -1096,6 +1098,8 @@ pub fn register_e2ee_handlers_with_manager_and_dialogs(
     );
 }
 
+// Established signature; bundling these parameters into a struct would change its API.
+#[allow(clippy::too_many_arguments)]
 fn register_e2ee_handlers_with_limits_and_manager(
     registry: &mut MethodRegistry,
     storage: Arc<dyn ServerStorage>,
@@ -1184,9 +1188,11 @@ mod tests {
         paginate_dialog_list, DialogData, DialogRepository,
     };
 
+    type DialogKey = (i64, Option<i64>, String, i64);
+
     #[derive(Default)]
     struct E2eeTestDialogRepo {
-        dialogs: Mutex<BTreeMap<(i64, Option<i64>, String, i64), DialogData>>,
+        dialogs: Mutex<BTreeMap<DialogKey, DialogData>>,
     }
 
     impl DialogRepository for E2eeTestDialogRepo {

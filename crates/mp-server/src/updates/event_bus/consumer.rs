@@ -84,6 +84,9 @@ impl EventClaimStatus {
     }
 }
 
+/// (tenant, app, user) scope key for accepted authorization policy versions.
+type PolicyVersionScope = (String, i64, i64);
+
 /// Basu 事件消费者（消费写入与确认事件并落入当前内存后端）。
 #[derive(Clone)]
 pub struct WriteEventConsumer<EC> {
@@ -111,7 +114,7 @@ pub struct WriteEventConsumer<EC> {
     dead_letter_store: Arc<dyn DeadLetterStore>,
     metrics: Option<Arc<SystemMetrics>>,
     /// Highest policy version accepted for each tenant/app/user scope.
-    authorization_policy_versions: Arc<parking_lot::RwLock<HashMap<(String, i64, i64), i64>>>,
+    authorization_policy_versions: Arc<parking_lot::RwLock<HashMap<PolicyVersionScope, i64>>>,
     authorization_policy_cache_invalidator: Option<Arc<dyn AuthorizationPolicyCacheInvalidator>>,
 }
 
@@ -657,6 +660,8 @@ where
 
     /// Validate and observe a moderation lifecycle event without delivering it
     /// to chat clients or mutating user update state.
+    // Established signature; bundling these parameters into a struct would change its API.
+    #[allow(clippy::too_many_arguments)]
     fn handle_moderation_report_created(
         &self,
         tenant_id: &str,
@@ -1525,6 +1530,8 @@ fn should_attempt_external_push(notification: &PushNotification) -> bool {
     )
 }
 
+// Established signature; bundling these parameters into a struct would change its API.
+#[allow(clippy::too_many_arguments)]
 fn format_external_push_failure_context(
     app_id: i64,
     user_id: i64,
@@ -1742,12 +1749,12 @@ fn current_unix_timestamp_seconds() -> i64 {
 fn default_dead_letter_store() -> Arc<dyn DeadLetterStore> {
     #[cfg(test)]
     {
-        return Arc::new(InMemoryDeadLetterStore::new(2000));
+        Arc::new(InMemoryDeadLetterStore::new(2000))
     }
 
     #[cfg(not(test))]
     {
-        return crate::updates::event_bus::dead_letter_store::global_dead_letter_store();
+        crate::updates::event_bus::dead_letter_store::global_dead_letter_store()
     }
 }
 
@@ -2209,6 +2216,8 @@ mod tests {
         )
     }
 
+    // Established signature; bundling these parameters into a struct would change its API.
+    #[allow(clippy::too_many_arguments)]
     fn memory_backend_bundle_with_event_dedup(
         seq_counter: Arc<MemorySeqCounter>,
         pts_counter: Arc<MemoryPtsCounter>,
@@ -4720,7 +4729,7 @@ mod tests {
         let tasks = cleanup_store.pending_tasks(0, 10).unwrap();
         // MemoryCleanupTaskStore 使用 Vec push，会产生 2 个任务（去重在 executor 层面）
         // 但都是同一个 task_type
-        assert!(tasks.len() >= 1);
+        assert!(!tasks.is_empty());
         assert!(tasks
             .iter()
             .all(|t| t.task_type == CleanupTaskType::QtsDeviceLogout));

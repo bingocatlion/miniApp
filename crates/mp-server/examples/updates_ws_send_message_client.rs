@@ -712,8 +712,7 @@ async fn run_offline_difference(
                             return Err("updates.getDifference returned no offline updates".into());
                         }
                         println!(
-                            "updates_ws_send_message_client offline_difference ok: sender_response={} difference_update_count={} ignored_push_frames={}",
-                            "ok",
+                            "updates_ws_send_message_client offline_difference ok: sender_response=ok difference_update_count={} ignored_push_frames={}",
                             update_count,
                             ignored_push_frames,
                         );

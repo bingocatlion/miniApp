@@ -573,8 +573,8 @@ fn data_json_text(raw: &str) -> DataJson {
 fn extract_data_json_text(value: Option<DataJson>, field: &str) -> ProtocolResult<String> {
     value
         .and_then(|raw| raw.kind)
-        .and_then(|kind| match kind {
-            data_json::Kind::DataJson(inner) => Some(inner.data),
+        .map(|kind| match kind {
+            data_json::Kind::DataJson(inner) => inner.data,
         })
         .map(|text| text.trim().to_string())
         .filter(|text| !text.is_empty())
@@ -1443,7 +1443,6 @@ struct AuthRegisterHandler {
     user_repo: Arc<dyn UserRepository>,
     auth_service: Arc<AuthService>,
     connection_manager: Arc<ConnectionManager>,
-    protocol_id_allocator: Arc<ProtocolIdAllocator>,
 }
 
 impl AuthRegisterHandler {
@@ -1451,13 +1450,12 @@ impl AuthRegisterHandler {
         user_repo: Arc<dyn UserRepository>,
         auth_service: Arc<AuthService>,
         connection_manager: Arc<ConnectionManager>,
-        protocol_id_allocator: Arc<ProtocolIdAllocator>,
+        _protocol_id_allocator: Arc<ProtocolIdAllocator>,
     ) -> Self {
         Self {
             user_repo,
             auth_service,
             connection_manager,
-            protocol_id_allocator,
         }
     }
 }
@@ -1547,19 +1545,17 @@ impl RpcHandler for AuthRegisterHandler {
 struct AuthLoginHandler {
     auth_service: Arc<AuthService>,
     connection_manager: Arc<ConnectionManager>,
-    protocol_id_allocator: Arc<ProtocolIdAllocator>,
 }
 
 impl AuthLoginHandler {
     fn new(
         auth_service: Arc<AuthService>,
         connection_manager: Arc<ConnectionManager>,
-        protocol_id_allocator: Arc<ProtocolIdAllocator>,
+        _protocol_id_allocator: Arc<ProtocolIdAllocator>,
     ) -> Self {
         Self {
             auth_service,
             connection_manager,
-            protocol_id_allocator,
         }
     }
 }
@@ -1750,19 +1746,17 @@ impl RpcHandler for AuthCancelCodeHandler {
 struct AuthSignInHandler {
     user_repo: Arc<dyn UserRepository>,
     connection_manager: Arc<ConnectionManager>,
-    protocol_id_allocator: Arc<ProtocolIdAllocator>,
 }
 
 impl AuthSignInHandler {
     fn new(
         user_repo: Arc<dyn UserRepository>,
         connection_manager: Arc<ConnectionManager>,
-        protocol_id_allocator: Arc<ProtocolIdAllocator>,
+        _protocol_id_allocator: Arc<ProtocolIdAllocator>,
     ) -> Self {
         Self {
             user_repo,
             connection_manager,
-            protocol_id_allocator,
         }
     }
 }
@@ -1833,7 +1827,6 @@ struct AuthSignUpHandler {
     user_repo: Arc<dyn UserRepository>,
     auth_service: Arc<AuthService>,
     connection_manager: Arc<ConnectionManager>,
-    protocol_id_allocator: Arc<ProtocolIdAllocator>,
 }
 
 impl AuthSignUpHandler {
@@ -1841,13 +1834,12 @@ impl AuthSignUpHandler {
         user_repo: Arc<dyn UserRepository>,
         auth_service: Arc<AuthService>,
         connection_manager: Arc<ConnectionManager>,
-        protocol_id_allocator: Arc<ProtocolIdAllocator>,
+        _protocol_id_allocator: Arc<ProtocolIdAllocator>,
     ) -> Self {
         Self {
             user_repo,
             auth_service,
             connection_manager,
-            protocol_id_allocator,
         }
     }
 }
@@ -3390,8 +3382,8 @@ mod tests {
         let hash = accept_decoded
             .result
             .and_then(|result| result.kind)
-            .and_then(|kind| match kind {
-                authorization::Kind::Authorization(value) => Some(value.hash),
+            .map(|kind| match kind {
+                authorization::Kind::Authorization(value) => value.hash,
             })
             .expect("authorization hash should exist");
         assert_eq!(hash, protocol_user_id);
@@ -3615,8 +3607,8 @@ mod tests {
                 }
             })
             .and_then(|json| json.kind)
-            .and_then(|kind| match kind {
-                data_json::Kind::DataJson(value) => Some(value.data),
+            .map(|kind| match kind {
+                data_json::Kind::DataJson(value) => value.data,
             })
             .expect("options data json should exist");
         let challenge =
@@ -3651,8 +3643,8 @@ mod tests {
                 }
             })
             .and_then(|json| json.kind)
-            .and_then(|kind| match kind {
-                data_json::Kind::DataJson(value) => Some(value.data),
+            .map(|kind| match kind {
+                data_json::Kind::DataJson(value) => value.data,
             })
             .expect("options data json should exist");
         let challenge =

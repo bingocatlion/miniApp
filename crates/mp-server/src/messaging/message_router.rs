@@ -16,6 +16,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
 use tracing::{debug, info, warn};
+#[cfg(test)]
 use uuid::Uuid;
 
 use crate::observability::tracing::{
@@ -473,7 +474,7 @@ impl MessageRouter {
 
         route_span.record("status", tracing::field::display(normalize_im_status("ok")));
         route_span.record("error.type", tracing::field::display("none"));
-        Ok(successful_deliveries as usize)
+        Ok(successful_deliveries)
     }
 
     /// Resolves message targets to a list of user IDs
@@ -582,7 +583,7 @@ impl MessageRouter {
         // This is a simplified conversion - in a real implementation,
         // you would have proper message type mapping
 
-        let pts = message.timestamp.timestamp() as i64;
+        let pts = message.timestamp.timestamp();
         let update_id = message.id.as_u128() as i64;
 
         // Use UpdateBuilder to create the update

@@ -151,6 +151,8 @@ println!("Sent request with ID: {}", request_id);
 // ========== 共享模块（始终可用）==========
 
 // Protocol模块（由build.rs生成）
+// prost-generated wire oneofs; boxing variants would change the generated public API.
+#[allow(clippy::large_enum_variant)]
 pub mod protocol {
     include!(concat!(env!("OUT_DIR"), "/im.protocol.rs"));
 }

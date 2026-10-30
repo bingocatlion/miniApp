@@ -71,10 +71,7 @@ impl UserRegistry {
     /// ```
     pub fn add_user_device(&self, user_id: i64, device_id: i64) {
         let mut users = self.users.write();
-        users
-            .entry(user_id)
-            .or_insert_with(HashSet::new)
-            .insert(device_id);
+        users.entry(user_id).or_default().insert(device_id);
     }
 
     /// Removes a device from a user's device set.

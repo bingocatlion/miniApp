@@ -12,7 +12,6 @@ use futures_util::future::{ok, LocalBoxFuture, Ready};
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
-use std::str::FromStr;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -200,13 +199,8 @@ where
             .and_then(|v| v.to_str().ok())
             .map(|s| s.to_string());
 
-        let token = auth_header.and_then(|h| {
-            if h.starts_with("Bearer ") {
-                Some(h[7..].to_string())
-            } else {
-                None
-            }
-        });
+        let token =
+            auth_header.and_then(|h| h.strip_prefix("Bearer ").map(|token| token.to_string()));
 
         let auth_service = Arc::clone(&self.auth_service);
         let service = Rc::clone(&self.service);
@@ -264,13 +258,7 @@ pub fn extract_bearer_token(req: &HttpRequest) -> Option<String> {
     req.headers()
         .get(AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
-        .and_then(|h| {
-            if h.starts_with("Bearer ") {
-                Some(h[7..].to_string())
-            } else {
-                None
-            }
-        })
+        .and_then(|h| h.strip_prefix("Bearer ").map(|token| token.to_string()))
 }
 
 #[cfg(test)]

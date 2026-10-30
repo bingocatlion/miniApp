@@ -116,7 +116,7 @@ fn request_route(req: &ServiceRequest) -> String {
     req.match_pattern()
         .or_else(|| {
             req.match_name()
-                .map(|name| format!("/named/{}", normalize_named_route(&name)))
+                .map(|name| format!("/named/{}", normalize_named_route(name)))
         })
         .unwrap_or_else(|| normalize_unknown_path(req.path()))
 }

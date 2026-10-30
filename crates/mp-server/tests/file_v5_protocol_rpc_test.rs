@@ -166,7 +166,7 @@ impl FileRepository for RpcFileRepository {
             .expect("repository mutex should not be poisoned")
             .values()
             .filter(|file| {
-                filter.app_id.map_or(true, |app_id| file.app_id == app_id)
+                filter.app_id.is_none_or(|app_id| file.app_id == app_id)
                     && file.deleted_at.is_none()
             })
             .cloned()

@@ -131,7 +131,7 @@ impl PerformanceProfiler {
 
         // Sort by total duration (descending)
         let mut sorted_metrics: Vec<_> = metrics.values().collect();
-        sorted_metrics.sort_by(|a, b| b.total_duration.cmp(&a.total_duration));
+        sorted_metrics.sort_by_key(|m| std::cmp::Reverse(m.total_duration));
 
         for metric in sorted_metrics {
             report.push_str(&format!("Operation: {}\n", metric.name));
@@ -144,7 +144,7 @@ impl PerformanceProfiler {
             report.push_str(&format!("  Min Duration: {:?}\n", metric.min_duration));
             report.push_str(&format!("  Max Duration: {:?}\n", metric.max_duration));
             report.push_str(&format!("  Last Duration: {:?}\n", metric.last_duration));
-            report.push_str("\n");
+            report.push('\n');
         }
 
         report

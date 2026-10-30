@@ -34,8 +34,10 @@ use crate::schema::files;
 #[repr(u8)]
 #[cfg_attr(feature = "diesel-backend", derive(AsExpression, FromSqlRow))]
 #[cfg_attr(feature = "diesel-backend", diesel(sql_type = crate::schema::sql_types::AttachmentEncryptType))]
+#[derive(Default)]
 pub enum AttachmentEncryptType {
     /// 不加密
+    #[default]
     None = 0,
     /// AES-CBC 加密
     AesCbc = 1,
@@ -43,12 +45,6 @@ pub enum AttachmentEncryptType {
     AesGcm = 2,
     /// ChaCha20 加密
     ChaCha20 = 3,
-}
-
-impl Default for AttachmentEncryptType {
-    fn default() -> Self {
-        Self::None
-    }
 }
 
 impl AttachmentEncryptType {
@@ -107,8 +103,10 @@ impl FromSql<crate::schema::sql_types::AttachmentEncryptType, Pg> for Attachment
 #[repr(u8)]
 #[cfg_attr(feature = "diesel-backend", derive(AsExpression, FromSqlRow))]
 #[cfg_attr(feature = "diesel-backend", diesel(sql_type = crate::schema::sql_types::FileContentType))]
+#[derive(Default)]
 pub enum FileContentType {
     /// 未知类型
+    #[default]
     Unknown = 0,
     /// 图片
     Image = 1,
@@ -126,12 +124,6 @@ pub enum FileContentType {
     Gif = 7,
     /// 其他
     Other = 8,
-}
-
-impl Default for FileContentType {
-    fn default() -> Self {
-        Self::Unknown
-    }
 }
 
 /// 文件 ID 格式版本。
@@ -347,8 +339,10 @@ impl FromSql<crate::schema::sql_types::FileContentType, Pg> for FileContentType 
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "diesel-backend", derive(AsExpression, FromSqlRow))]
 #[cfg_attr(feature = "diesel-backend", diesel(sql_type = crate::schema::sql_types::UploadStatus))]
+#[derive(Default)]
 pub enum UploadStatus {
     /// 待上传
+    #[default]
     Pending,
     /// 上传中
     Uploading,
@@ -356,12 +350,6 @@ pub enum UploadStatus {
     Completed,
     /// 上传失败
     Failed,
-}
-
-impl Default for UploadStatus {
-    fn default() -> Self {
-        Self::Pending
-    }
 }
 
 impl UploadStatus {
@@ -374,6 +362,8 @@ impl UploadStatus {
         }
     }
 
+    // Inherent parser kept for existing callers; a FromStr impl would change its signature/import requirements.
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Self {
         match s {
             "pending" => Self::Pending,
@@ -415,19 +405,15 @@ impl FromSql<crate::schema::sql_types::UploadStatus, Pg> for UploadStatus {
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "diesel-backend", derive(AsExpression, FromSqlRow))]
 #[cfg_attr(feature = "diesel-backend", diesel(sql_type = crate::schema::sql_types::StorageMode))]
+#[derive(Default)]
 pub enum StorageMode {
     /// 本地存储
+    #[default]
     Local,
     /// 代理S3
     ProxyS3,
     /// 直接S3
     DirectS3,
-}
-
-impl Default for StorageMode {
-    fn default() -> Self {
-        Self::Local
-    }
 }
 
 impl StorageMode {
@@ -591,8 +577,8 @@ pub fn bucket_fingerprint(bucket: &str) -> u64 {
 /// 生成文件ID
 ///
 /// 格式: Base64UrlSafe(
-///   Timestamp(8) + AppId(8) + UserHash(6) + EncryptType(1) + ContentType(1)
-///   + BucketFingerprint(8) + FileUuid(16)
+///   Timestamp(8) + AppId(8) + UserHash(6) + EncryptType(1) + ContentType(1) +
+///   BucketFingerprint(8) + FileUuid(16)
 /// )
 /// 总共 48 字节 -> Base64 后约 64 字符
 pub fn generate_file_id(
@@ -634,10 +620,12 @@ pub fn generate_file_id(
 /// 生成 V5 媒体文件 ID。
 ///
 /// 格式: Base64UrlSafe(
-///   V4 48 bytes + MediaRole(1) + RelationFlags(4) + VariantType(1)
-///   + VariantParamHash(8) + SourceUuid(16)
+///   V4 48 bytes + MediaRole(1) + RelationFlags(4) + VariantType(1) +
+///   VariantParamHash(8) + SourceUuid(16)
 /// )
 /// 总共 78 字节。前 48 字节保持与 V4 一致，便于服务端复用 app_id、bucket 和内容校验。
+// Established signature; bundling these parameters into a struct would change its API.
+#[allow(clippy::too_many_arguments)]
 pub fn generate_file_id_v5(
     app_id: i64,
     user_id: i64,

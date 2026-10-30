@@ -85,7 +85,7 @@ mod property_tests {
     fn ordered_message_list_strategy() -> impl Strategy<Value = Vec<Message>> {
         prop::collection::vec(message_strategy(), 1..=20).prop_map(|mut messages| {
             // Sort messages by timestamp to create a known order
-            messages.sort_by(|a, b| a.timestamp.cmp(&b.timestamp));
+            messages.sort_by_key(|a| a.timestamp);
 
             // Assign sequential timestamps to ensure clear ordering
             let message_count = messages.len();
@@ -187,7 +187,7 @@ mod property_tests {
                 }
 
                 // Test 6: Cross-transport deduplication should work
-                if ordered_messages.len() > 0 && transport_types.len() > 1 {
+                if !ordered_messages.is_empty() && transport_types.len() > 1 {
                     let test_message = ordered_messages[0].clone();
                     let first_transport = transport_types[0];
                     let second_transport = transport_types[1];
@@ -233,13 +233,10 @@ mod property_tests {
                     let user2_pending = manager.get_pending_message_count(second_user).await;
 
                     // Pending counts should be independent
-                    assert!(user1_pending >= 0 && user2_pending >= 0,
-                        "User pending counts should be non-negative");
                 }
 
                 // Test 10: Flush functionality should work correctly
                 let flushed_messages = manager.flush_pending_messages(target_user).await;
-                assert!(flushed_messages.len() >= 0, "Flush should return non-negative count");
 
                 // After flush, pending count should be zero for that user
                 let pending_after_flush = manager.get_pending_message_count(target_user).await;
@@ -305,10 +302,6 @@ mod property_tests {
 
                 // Test 15: System should remain functional throughout
                 let final_stats = manager.get_stats().await;
-                assert!(final_stats.messages_processed >= 0, "Stats should remain valid");
-                assert!(final_stats.messages_delivered_in_order >= 0, "In-order count should be non-negative");
-                assert!(final_stats.messages_delivered_out_of_order >= 0, "Out-of-order count should be non-negative");
-                assert!(final_stats.duplicate_messages_dropped >= 0, "Duplicate count should be non-negative");
 
                 Ok::<(), proptest::test_runner::TestCaseError>(())
             }).unwrap();

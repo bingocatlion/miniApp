@@ -311,7 +311,7 @@ impl StorageBackend for LocalStorageBackend {
         let modified = metadata
             .modified()
             .ok()
-            .map(|t| chrono::DateTime::<chrono::Utc>::from(t));
+            .map(chrono::DateTime::<chrono::Utc>::from);
 
         Ok(FileMetadata {
             size: metadata.len(),

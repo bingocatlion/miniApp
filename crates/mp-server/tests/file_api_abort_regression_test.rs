@@ -55,10 +55,13 @@ struct CountingFileRepository {
     files: Mutex<HashMap<String, FileEntity>>,
 }
 
+/// (bucket, file_id, upload_id) -> part number -> bytes.
+type MultipartParts = HashMap<(String, String, String), HashMap<i32, Vec<u8>>>;
+
 #[derive(Default)]
 struct PresignedTestStorage {
     objects: Mutex<HashMap<(String, String), Vec<u8>>>,
-    multipart: Mutex<HashMap<(String, String, String), HashMap<i32, Vec<u8>>>>,
+    multipart: Mutex<MultipartParts>,
 }
 
 impl PresignedTestStorage {

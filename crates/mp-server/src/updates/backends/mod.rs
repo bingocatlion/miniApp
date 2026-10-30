@@ -806,6 +806,7 @@ fn create_scylla_updates_instance() -> Result<UpdatesStorageInstance, String> {
 }
 
 /// 默认 MQ topic 名称。
+#[cfg(feature = "mq-nats")]
 const UPDATES_MQ_TOPIC: &str = "updates.events";
 
 /// 尝试将配置的 EventBusBackend 映射为对应的 MQ 适配器实例。

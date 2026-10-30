@@ -1813,7 +1813,7 @@ impl ChannelRepository for DieselChannelRepository {
                         .and(channels::creator_id.eq(creator_id))
                         .and(channels::deleted_at.is_null());
                     let total = channels::table
-                        .filter(base.clone())
+                        .filter(base)
                         .count()
                         .get_result::<i64>(&mut conn)?;
                     let (page, page_size, offset) = normalize_pagination(pagination);
@@ -1857,7 +1857,7 @@ impl ChannelRepository for DieselChannelRepository {
                     .eq(app_id)
                     .and(channels::deleted_at.is_null());
                 let total = channels::table
-                    .filter(base.clone())
+                    .filter(base)
                     .count()
                     .get_result::<i64>(&mut conn)?;
                 let (page, page_size, offset) = normalize_pagination(pagination);
@@ -2749,7 +2749,7 @@ impl ChannelParticipantRepository for DieselChannelParticipantRepository {
                         .and(channel_participants::user_id.eq(user_id_value))
                         .and(channel_participants::role.ne("banned"));
                     let total = channel_participants::table
-                        .filter(base.clone())
+                        .filter(base)
                         .count()
                         .get_result::<i64>(&mut conn)?;
                     let (page, page_size, offset) = normalize_pagination(pagination);

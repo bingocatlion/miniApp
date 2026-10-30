@@ -661,7 +661,7 @@ mod tests {
     use super::*;
     use std::io::{self, Write};
     use std::sync::{Mutex, OnceLock};
-    use tempfile::tempdir;
+
     use tracing_subscriber::fmt::MakeWriter;
 
     fn env_lock() -> &'static Mutex<()> {

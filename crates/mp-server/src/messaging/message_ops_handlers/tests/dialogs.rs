@@ -770,7 +770,7 @@ fn messages_get_dialogs_1000_dialog_homepage_p95_under_200ms_contract() {
             max_participants: 200,
             admin_rights_default: 0,
             banned_rights_default: 0,
-            pts: i as i64,
+            pts: i,
             created_at,
             updated_at,
             deleted_at: None,
@@ -785,7 +785,7 @@ fn messages_get_dialogs_1000_dialog_homepage_p95_under_200ms_contract() {
             top_message: 50_000 + i,
             read_inbox_max: 0,
             unread_count: 0,
-            pts: i as i64,
+            pts: i,
             folder_id: 0,
             pinned_order: None,
             notify_settings: None,
@@ -3051,7 +3051,7 @@ fn messages_get_dialog_filters_method_id() {
 
 #[test]
 fn dialog_filter_handlers_fail_closed_without_scoped_state() {
-    let contact_repo: Arc<dyn ContactRepository> = Arc::new(StubContactRepo::default());
+    let _contact_repo: Arc<dyn ContactRepository> = Arc::new(StubContactRepo::default());
     let cases: Vec<(i32, Box<dyn RpcHandler>, Vec<u8>)> = vec![
         (
             ApiMethodId::ApiMessagesGetdialogfilters as i32,

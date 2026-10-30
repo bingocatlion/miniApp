@@ -2,20 +2,21 @@
 ///
 /// 提供频道/组局等管理端接口（默认仅骨架）
 use actix_web::http::StatusCode;
-use actix_web::{delete, get, post, put, web, HttpRequest, HttpResponse};
+#[cfg(feature = "im")]
+use actix_web::{delete, put};
+use actix_web::{get, post, web, HttpRequest, HttpResponse};
 use chrono::{Datelike, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+#[cfg(feature = "im")]
 use std::collections::HashSet;
+#[cfg(feature = "im")]
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering as AtomicOrdering};
 use std::sync::Arc;
 
 use crate::analytics::AnalyticsQueryService;
-#[cfg(feature = "im")]
-use crate::api::assistant::{
-    assistant_command_catalog, assistant_runtime_config, update_assistant_runtime_config,
-    AssistantRuntimeConfigUpdate,
-};
+#[cfg(all(feature = "im", test))]
+use crate::api::assistant::{assistant_command_catalog, assistant_runtime_config};
 #[cfg(feature = "diesel-backend")]
 use crate::audit::AuditLogger;
 #[cfg(feature = "diesel-backend")]
@@ -32,34 +33,31 @@ use crate::errors::{ErrorCode, ErrorResponse, PagedResponse, SuccessResponse};
 use crate::i18n::I18n;
 #[cfg(feature = "im")]
 use crate::messaging::integration::IntegratedMessagingService;
-#[cfg(feature = "im")]
-use crate::messaging::matchmaking_discovery_config::{
-    get_matchmaking_discovery_config, update_matchmaking_discovery_config,
-    MatchmakingDiscoveryConfigUpdate,
-};
-#[cfg(feature = "im")]
-use crate::messaging::matchmaking_query_codec::{
-    parse_matchmaking_sort_query, parse_preferred_creator_ids_query, resolve_search_sort,
-};
+#[cfg(all(feature = "im", test))]
+use crate::messaging::matchmaking_query_codec::parse_preferred_creator_ids_query;
 use crate::middleware::i18n::get_locale;
 use crate::middleware::{AuthenticatedUser, Permission};
+#[cfg(feature = "im")]
 use crate::monitoring::SystemMetrics;
 #[cfg(feature = "im")]
 use crate::repository::chat_channel_entities::{
     ChannelEntity, ChannelParticipantRole, ChannelType, ChatEntity, ChatParticipantEntity,
-    ChatType, MatchmakingEntity, MatchmakingStatus, MatchmakingTemplateEntity, NewChannelEntity,
-    NewChannelParticipantEntity, NewChatEntity, NewChatParticipantEntity,
-    NewMatchmakingTemplateEntity, NewModerationKeywordEntity, NewReportEntity, ParticipantRole,
-    PrivacyRuleEntity, ReportStatus, UpdateChannelEntity, UpdateChatEntity,
-    UpdateMatchmakingTemplateEntity, UpdateModerationKeywordEntity,
+    ChatType, MatchmakingEntity, MatchmakingStatus, NewChatEntity, NewChatParticipantEntity, NewModerationKeywordEntity, NewReportEntity, ParticipantRole,
+    PrivacyRuleEntity, ReportStatus, UpdateChatEntity, UpdateModerationKeywordEntity,
 };
 #[cfg(feature = "im")]
-use crate::repository::chat_channel_traits::{ChannelFilter, ChatFilter, ContactRepository};
-use crate::repository::traits::{Pagination, UserFilter};
+use crate::repository::chat_channel_traits::{ChatFilter, ContactRepository};
+use crate::repository::traits::Pagination;
+#[cfg(feature = "im")]
+use crate::repository::traits::UserFilter;
+#[cfg(feature = "im")]
+use crate::repository::RepositoryError;
+#[cfg(feature = "im")]
 use crate::repository::{
-    AdminBotAccountEntity, MessageEntity, NewUserEntity, RepositoryError, TenantAppMappingEntity,
+    MessageEntity, NewUserEntity, TenantAppMappingEntity,
     TenantAppMappingFilter, UpdateUserEntity, UserEntity,
 };
+#[cfg(feature = "im")]
 use crate::services::auth::AuthService;
 #[cfg(feature = "im")]
 use crate::updates::manager::UpdatesManager;
@@ -1321,6 +1319,7 @@ fn normalize_pagination(page: Option<u32>, page_size: Option<u32>) -> Pagination
     Pagination::new(page, page_size)
 }
 
+#[cfg(feature = "im")]
 fn parse_optional_bool(value: &Option<String>) -> Option<bool> {
     value.as_ref().and_then(|raw| {
         let normalized = raw.trim().to_lowercase();
@@ -1332,22 +1331,11 @@ fn parse_optional_bool(value: &Option<String>) -> Option<bool> {
     })
 }
 
+#[cfg(feature = "im")]
 fn parse_optional_u32(value: &Option<String>) -> Option<u32> {
     value
         .as_ref()
         .and_then(|raw| raw.trim().parse::<u32>().ok())
-}
-
-#[cfg(feature = "im")]
-fn derive_channel_access_hash(channel_id: i64) -> i64 {
-    let seed = channel_id as u64;
-    let mixed = seed.wrapping_mul(0x9E37_79B1_85EB_CA87).rotate_left(17) ^ 0xC2B2_AE3D_27D4_EB4F;
-    let access_hash = (mixed & i64::MAX as u64) as i64;
-    if access_hash == 0 {
-        1
-    } else {
-        access_hash
-    }
 }
 
 #[cfg(feature = "im")]
@@ -1358,14 +1346,6 @@ fn map_admin_chat(chat: ChatEntity) -> AdminChatItem {
 #[cfg(feature = "im")]
 fn map_admin_chat_participant(participant: ChatParticipantEntity) -> AdminChatParticipantItem {
     AdminChatParticipantItem { participant }
-}
-
-#[cfg(feature = "im")]
-fn map_admin_channel(channel: ChannelEntity) -> AdminChannelItem {
-    AdminChannelItem {
-        access_hash: derive_channel_access_hash(channel.id),
-        channel,
-    }
 }
 
 #[cfg(feature = "im")]
@@ -1388,70 +1368,10 @@ fn map_admin_message_search_item(
 }
 
 #[cfg(feature = "im")]
-fn map_admin_matchmaking(matchmaking: MatchmakingEntity) -> AdminMatchmakingItem {
-    let chat_access_hash = if matchmaking.chat_id > 0 {
-        Some(derive_channel_access_hash(matchmaking.chat_id))
-    } else {
-        None
-    };
-    AdminMatchmakingItem {
-        chat_access_hash,
-        matchmaking,
-    }
-}
-
 fn repository_error_response(i18n: &I18n, locale: &str, err: RepositoryError) -> HttpResponse {
     let code: ErrorCode = err.into();
     let msg = i18n.error(locale, code.i18n_key());
     ErrorResponse::new(code, msg).to_response(code.http_status())
-}
-
-#[cfg(feature = "im")]
-async fn approve_join_request(
-    messaging_service: &IntegratedMessagingService,
-    channel_id: i64,
-    user_id: i64,
-) -> Result<(bool, bool), RepositoryError> {
-    let join_repo = messaging_service
-        .repository_manager()
-        .database_manager()
-        .join_request_repository();
-    let participant_repo = messaging_service
-        .repository_manager()
-        .database_manager()
-        .channel_participant_repository();
-    let channel_repo = messaging_service
-        .repository_manager()
-        .database_manager()
-        .channel_repository();
-
-    let request_exists = join_repo.exists(channel_id, user_id).await?;
-    if !request_exists {
-        return Ok((false, false));
-    }
-
-    let participant = NewChannelParticipantEntity {
-        channel_id,
-        user_id,
-        role: ChannelParticipantRole::Subscriber,
-        inviter_id: None,
-    };
-
-    let mut participant_added = false;
-    match participant_repo.add(participant).await {
-        Ok(_) => {
-            participant_added = true;
-            if let Err(err) = channel_repo.update_participant_count(channel_id, 1).await {
-                let _ = participant_repo.remove(channel_id, user_id).await;
-                return Err(err);
-            }
-        }
-        Err(RepositoryError::AlreadyExists(_)) => {}
-        Err(err) => return Err(err),
-    }
-
-    let request_removed = join_repo.remove(channel_id, user_id).await?;
-    Ok((request_removed, participant_added))
 }
 
 fn analytics_configuration_error_response(i18n: &I18n, locale: &str, detail: &str) -> HttpResponse {
@@ -1558,6 +1478,7 @@ async fn save_profile_metadata(
         .await
 }
 
+#[cfg(any(feature = "im", test))]
 fn normalize_optional_text(value: Option<String>) -> Option<String> {
     value.and_then(|raw| {
         let normalized = raw.trim();
@@ -1762,24 +1683,7 @@ pub(super) async fn delete_device_push_token(
     Ok(removed)
 }
 
-#[cfg(feature = "im")]
-fn map_matchmaking_template_item(template: MatchmakingTemplateEntity) -> serde_json::Value {
-    json!({
-        "id": template.id,
-        "title": template.title,
-        "game": template.game,
-        "mode": template.mode,
-        "rank": template.rank,
-        "total_seats": template.total_seats,
-        "enabled": template.enabled,
-        "created_from_matchmaking_id": template.source_matchmaking_id,
-        "metadata": template.metadata,
-        "created_at": template.created_at,
-        "updated_at": template.updated_at,
-    })
-}
-
-#[cfg(feature = "im")]
+#[cfg(all(feature = "im", test))]
 fn build_admin_assistant_commands_config() -> AdminAssistantCommandsConfig {
     let runtime = assistant_runtime_config();
     let enabled_commands: HashSet<&str> = runtime
@@ -1805,133 +1709,6 @@ fn build_admin_assistant_commands_config() -> AdminAssistantCommandsConfig {
         },
         max_argument_length: runtime.max_argument_length,
         commands,
-    }
-}
-
-#[cfg(feature = "im")]
-fn admin_bot_capabilities() -> Vec<AdminBotCapabilityItem> {
-    vec![
-        AdminBotCapabilityItem {
-            key: "info".to_string(),
-            title: "Bot 资料".to_string(),
-            status: "available".to_string(),
-            protocol_methods: vec![
-                "bots.getBotInfo".to_string(),
-                "bots.setBotInfo".to_string(),
-                "bots.getPopularAppBots".to_string(),
-                "bots.getBotRecommendations".to_string(),
-            ],
-        },
-        AdminBotCapabilityItem {
-            key: "commands".to_string(),
-            title: "命令与菜单".to_string(),
-            status: "available".to_string(),
-            protocol_methods: vec![
-                "bots.setBotCommands".to_string(),
-                "bots.resetBotCommands".to_string(),
-                "bots.getBotMenuButton".to_string(),
-                "bots.setBotMenuButton".to_string(),
-            ],
-        },
-        AdminBotCapabilityItem {
-            key: "webview".to_string(),
-            title: "WebView 与回调".to_string(),
-            status: "available".to_string(),
-            protocol_methods: vec![
-                "bots.invokeWebViewCustomMethod".to_string(),
-                "bots.answerWebhookJSONQuery".to_string(),
-                "messages.getBotCallbackAnswer".to_string(),
-            ],
-        },
-        AdminBotCapabilityItem {
-            key: "preview_media".to_string(),
-            title: "预览媒体".to_string(),
-            status: "available".to_string(),
-            protocol_methods: vec![
-                "bots.getPreviewInfo".to_string(),
-                "bots.getPreviewMedias".to_string(),
-                "bots.addPreviewMedia".to_string(),
-                "bots.editPreviewMedia".to_string(),
-                "bots.deletePreviewMedia".to_string(),
-            ],
-        },
-    ]
-}
-
-#[cfg(feature = "im")]
-fn admin_bot_known_capability_keys() -> HashSet<String> {
-    admin_bot_capabilities()
-        .into_iter()
-        .map(|item| item.key)
-        .collect()
-}
-
-#[cfg(feature = "im")]
-fn normalize_admin_bot_capabilities(input: Option<Vec<String>>) -> Result<Vec<String>, String> {
-    let known = admin_bot_known_capability_keys();
-    let mut result = Vec::new();
-    let raw = input.unwrap_or_else(|| known.iter().cloned().collect());
-    for item in raw {
-        let key = item.trim().to_string();
-        if key.is_empty() || result.iter().any(|existing| existing == &key) {
-            continue;
-        }
-        if !known.contains(&key) {
-            return Err(format!("unsupported bot capability: {}", key));
-        }
-        result.push(key);
-    }
-    if result.is_empty() {
-        return Err("at least one capability is required".to_string());
-    }
-    result.sort();
-    Ok(result)
-}
-
-#[cfg(feature = "im")]
-fn admin_bot_item_from_entity(entity: AdminBotAccountEntity) -> AdminBotListItem {
-    AdminBotListItem {
-        id: entity.id,
-        username: entity.username,
-        display_name: entity.display_name,
-        tenant_id: entity.tenant_id,
-        active: entity.active,
-        source: "admin_bot_accounts".to_string(),
-        capabilities: entity.capabilities,
-        created_at: entity.created_at,
-        updated_at: entity.updated_at,
-    }
-}
-
-#[cfg(feature = "im")]
-fn to_matchmaking_template_create(
-    body: AdminMatchmakingTemplateCreateBody,
-) -> NewMatchmakingTemplateEntity {
-    NewMatchmakingTemplateEntity {
-        title: body.title,
-        game: body.game,
-        mode: body.mode,
-        rank: body.rank,
-        total_seats: body.total_seats,
-        enabled: body.enabled.unwrap_or(true),
-        source_matchmaking_id: body.source_matchmaking_id,
-        metadata: body.metadata,
-    }
-}
-
-#[cfg(feature = "im")]
-fn to_matchmaking_template_update(
-    body: AdminMatchmakingTemplateUpdateBody,
-) -> UpdateMatchmakingTemplateEntity {
-    UpdateMatchmakingTemplateEntity {
-        title: body.title,
-        game: body.game,
-        mode: body.mode,
-        rank: body.rank,
-        total_seats: body.total_seats,
-        enabled: body.enabled,
-        source_matchmaking_id: body.source_matchmaking_id,
-        metadata: body.metadata,
     }
 }
 

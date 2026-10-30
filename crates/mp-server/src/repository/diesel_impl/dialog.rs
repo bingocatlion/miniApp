@@ -457,25 +457,25 @@ impl DialogRepository for DieselDialogRepository {
 
             // Use separate update calls for each optional field to avoid complex macros
             if let Some(v) = unread_count {
-                diesel::update(target.clone())
+                diesel::update(target)
                     .set((dialogs::unread_count.eq(v), dialogs::updated_at.eq(now)))
                     .execute(&mut conn)
                     .map_err(repo_err)?;
             }
             if let Some(v) = read_inbox_max {
-                diesel::update(target.clone())
+                diesel::update(target)
                     .set((dialogs::read_inbox_max.eq(v), dialogs::updated_at.eq(now)))
                     .execute(&mut conn)
                     .map_err(repo_err)?;
             }
             if let Some(v) = pts {
-                diesel::update(target.clone())
+                diesel::update(target)
                     .set((dialogs::pts.eq(v), dialogs::updated_at.eq(now)))
                     .execute(&mut conn)
                     .map_err(repo_err)?;
             }
             if let Some(v) = folder_id {
-                diesel::update(target.clone())
+                diesel::update(target)
                     .set((dialogs::folder_id.eq(v), dialogs::updated_at.eq(now)))
                     .execute(&mut conn)
                     .map_err(repo_err)?;

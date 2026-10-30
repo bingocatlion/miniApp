@@ -591,12 +591,12 @@ mod tests {
                     storage
                         .upload(bucket, &file_id, data.clone(), None)
                         .await
-                        .expect(&format!("Upload {} failed", i));
+                        .unwrap_or_else(|_| panic!("Upload {} failed", i));
 
                     let downloaded = storage
                         .download(bucket, &file_id)
                         .await
-                        .expect(&format!("Download {} failed", i));
+                        .unwrap_or_else(|_| panic!("Download {} failed", i));
 
                     assert_eq!(downloaded, data);
                 });
@@ -679,7 +679,7 @@ mod tests {
                     let downloaded = storage
                         .download(bucket, file_id)
                         .await
-                        .expect(&format!("Download failed for: {}", file_id));
+                        .unwrap_or_else(|_| panic!("Download failed for: {}", file_id));
 
                     assert_eq!(downloaded, data);
                 }

@@ -74,6 +74,12 @@ pub struct InMemoryHttpRateLimitBackend {
     windows: Arc<DashMap<String, WindowEntry>>,
 }
 
+impl Default for InMemoryHttpRateLimitBackend {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl InMemoryHttpRateLimitBackend {
     pub fn new() -> Self {
         Self {

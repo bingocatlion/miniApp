@@ -15,8 +15,10 @@ use crate::services::billing_checker::{BillingChecker, BillingResult, QuotaError
 /// 也可选择 `Custom`，表示管理员手动设定的自定义配额。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum BillingTier {
     /// 免费版：有限的消息速率、上传带宽和超级群总数
+    #[default]
     Free,
     /// 专业版：更高的配额上限，解锁部分高级功能
     Pro,
@@ -24,12 +26,6 @@ pub enum BillingTier {
     Enterprise,
     /// 自定义：管理员手动配置的配额，不对应任何预设层级
     Custom,
-}
-
-impl Default for BillingTier {
-    fn default() -> Self {
-        Self::Free
-    }
 }
 
 impl BillingTier {
@@ -86,23 +82,12 @@ impl BillingTier {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct BillingQuotaConfig {
     pub message_per_minute: u64,
     pub upload_bytes_per_day: u64,
     pub supergroup_total: u64,
     pub disabled_features: HashSet<String>,
-}
-
-impl Default for BillingQuotaConfig {
-    fn default() -> Self {
-        Self {
-            message_per_minute: 0,
-            upload_bytes_per_day: 0,
-            supergroup_total: 0,
-            disabled_features: HashSet::new(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Default)]

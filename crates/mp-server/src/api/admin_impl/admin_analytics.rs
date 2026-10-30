@@ -1098,11 +1098,7 @@ pub async fn get_admin_analytics_files_overview(
 
     let total_files = count_files(&pool, app_id, tenant_id, None).unwrap_or(0);
     let total_storage_bytes = sum_files(&pool, app_id, tenant_id, None, None).unwrap_or(0);
-    let avg_file_size = if total_files == 0 {
-        0
-    } else {
-        total_storage_bytes / total_files
-    };
+    let avg_file_size = total_storage_bytes.checked_div(total_files).unwrap_or(0);
 
     let image_count =
         count_files(&pool, app_id, tenant_id, Some(FileMimeFilter::Image)).unwrap_or(0);
@@ -1209,6 +1205,8 @@ pub async fn get_admin_analytics_files_storage_trend(
 }
 
 #[post("/api/v1/admin/analytics/export")]
+// Established signature; bundling these parameters into a struct would change its API.
+#[allow(clippy::too_many_arguments)]
 pub async fn export_admin_analytics_csv(
     req: HttpRequest,
     i18n: web::Data<I18n>,
@@ -1314,14 +1312,12 @@ pub async fn export_admin_analytics_csv(
                 .saturating_add(video_count);
             let file_count = total.saturating_sub(known);
 
-            let rows = vec![
-                "metric,value".to_string(),
+            let rows = ["metric,value".to_string(),
                 format!("total,{}", total),
                 format!("text_count,{}", text_count),
                 format!("image_count,{}", image_count),
                 format!("video_count,{}", video_count),
-                format!("file_count,{}", file_count),
-            ];
+                format!("file_count,{}", file_count)];
             (
                 format!(
                     "analytics_messages_{}.csv",
@@ -1339,17 +1335,11 @@ pub async fn export_admin_analytics_csv(
             };
             let total_files = count_files(&pool, app_id, tenant_id, None).unwrap_or(0);
             let total_storage = sum_files(&pool, app_id, tenant_id, None, None).unwrap_or(0);
-            let avg = if total_files == 0 {
-                0
-            } else {
-                total_storage / total_files
-            };
-            let rows = vec![
-                "metric,value".to_string(),
+            let avg = total_storage.checked_div(total_files).unwrap_or(0);
+            let rows = ["metric,value".to_string(),
                 format!("total_files,{}", total_files),
                 format!("total_storage_bytes,{}", total_storage),
-                format!("avg_file_size,{}", avg),
-            ];
+                format!("avg_file_size,{}", avg)];
             (
                 format!("analytics_files_{}.csv", Utc::now().format("%Y%m%d_%H%M%S")),
                 rows.join("\n"),
@@ -1383,13 +1373,11 @@ pub async fn export_admin_analytics_csv(
                 None,
             )
             .unwrap_or(0);
-            let rows = vec![
-                "metric,value".to_string(),
+            let rows = ["metric,value".to_string(),
                 format!("total_tenants,{}", total_tenants),
                 format!("active_tenants,{}", active_tenants),
                 format!("total_users,{}", total_users),
-                format!("total_messages_today,{}", total_messages_today),
-            ];
+                format!("total_messages_today,{}", total_messages_today)];
             (
                 format!(
                     "analytics_platform_{}.csv",
@@ -1424,11 +1412,9 @@ pub async fn export_admin_analytics_csv(
                 )
                 .await
                 .unwrap_or(0);
-            let rows = vec![
-                "metric,value".to_string(),
+            let rows = ["metric,value".to_string(),
                 format!("dau,{}", dau),
-                format!("mau,{}", mau),
-            ];
+                format!("mau,{}", mau)];
             (
                 format!("analytics_users_{}.csv", Utc::now().format("%Y%m%d_%H%M%S")),
                 rows.join("\n"),

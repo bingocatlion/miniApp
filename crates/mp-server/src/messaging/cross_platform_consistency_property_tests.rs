@@ -60,9 +60,9 @@ mod property_tests {
     /// Strategy for generating valid DeviceInfo instances
     fn device_info_strategy() -> impl Strategy<Value = DeviceInfo> {
         (
-            any::<u128>().prop_map(|n| Uuid::from_u128(n)), // device_id
-            any::<u128>().prop_map(|n| Uuid::from_u128(n)), // user_id
-            platform_type_strategy(),                       // platform_type
+            any::<u128>().prop_map(Uuid::from_u128), // device_id
+            any::<u128>().prop_map(Uuid::from_u128), // user_id
+            platform_type_strategy(),                // platform_type
             prop::string::string_regex(r"[a-zA-Z0-9 ]{1,50}").unwrap(), // device_name
         )
             .prop_map(|(device_id, user_id, platform_type, device_name)| {
@@ -100,7 +100,7 @@ mod property_tests {
 
     /// Strategy for generating user IDs
     fn user_id_strategy() -> impl Strategy<Value = Uuid> {
-        any::<u128>().prop_map(|n| Uuid::from_u128(n))
+        any::<u128>().prop_map(Uuid::from_u128)
     }
 
     /// Strategy for generating lists of devices for a user
@@ -292,8 +292,6 @@ mod property_tests {
                     "Synchronized messages should not decrease");
                 assert!(final_stats.keys_rotated >= initial_stats.keys_rotated,
                     "Key rotations should not decrease");
-                assert!(final_stats.sync_failures >= 0, "Sync failures should be non-negative");
-                assert!(final_stats.feature_degradations >= 0, "Feature degradations should be non-negative");
 
                 // Test 10: Active devices per platform should be tracked correctly
                 let mut expected_platform_counts = std::collections::HashMap::new();
@@ -389,7 +387,6 @@ mod property_tests {
 
                 // Test 15: System should remain functional throughout
                 let final_stats = manager.get_stats().await;
-                assert!(final_stats.platform_switches_handled >= 0, "Stats should remain valid");
 
                 // All registered devices should still be retrievable
                 for device in &devices {
@@ -537,7 +534,6 @@ mod property_tests {
 
                 // Verify key rotation was recorded in statistics
                 let stats = manager.get_stats().await;
-                assert!(stats.keys_rotated >= 0, "Key rotation count should be non-negative");
 
                 Ok::<(), proptest::test_runner::TestCaseError>(())
             }).unwrap();

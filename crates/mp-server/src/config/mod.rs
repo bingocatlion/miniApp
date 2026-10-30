@@ -30,6 +30,7 @@ pub fn init_config(config: AppConfig) -> bool {
 /// 应用配置
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
+#[derive(Default)]
 pub struct AppConfig {
     /// 服务器配置
     pub server: ServerConfig,
@@ -61,28 +62,6 @@ pub struct AppConfig {
     pub worker: WorkerConfig,
     /// 优雅关停（`SHUTDOWN_*`，services/mp-server.md §10）
     pub shutdown: ShutdownConfig,
-}
-
-impl Default for AppConfig {
-    fn default() -> Self {
-        Self {
-            server: ServerConfig::default(),
-            database: DatabaseConfig::default(),
-            jwt: JwtConfig::default(),
-            cors: CorsConfig::default(),
-            audit: AuditConfig::default(),
-            analytics: AnalyticsConfig::default(),
-            monitoring: MonitoringConfig::default(),
-            i18n: I18nConfig::default(),
-            websocket: WebSocketConfig::default(),
-            filesystem: FileSystemConfig::default(),
-            runtime: RuntimeConfig::default(),
-            search: SearchSelectConfig::default(),
-            dist: DistConfig::default(),
-            worker: WorkerConfig::default(),
-            shutdown: ShutdownConfig::default(),
-        }
-    }
 }
 
 /// Flat environment names of ids-time-config.md §3 / services/mp-server.md §11 and the config key each one sets.
@@ -581,8 +560,10 @@ impl Default for MonitoringConfig {
 /// 存储模式
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum StorageModeConfig {
     /// 本地存储
+    #[default]
     Local,
     /// 代理 S3 (服务端转发)
     ProxyS3,
@@ -590,26 +571,16 @@ pub enum StorageModeConfig {
     DirectS3,
 }
 
-impl Default for StorageModeConfig {
-    fn default() -> Self {
-        Self::Local
-    }
-}
-
 /// 存储桶策略
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum BucketPolicy {
     /// 公开访问
     Public,
     /// 私有访问 (需要认证)
+    #[default]
     Private,
-}
-
-impl Default for BucketPolicy {
-    fn default() -> Self {
-        Self::Private
-    }
 }
 
 /// 存储桶配置
@@ -964,9 +935,11 @@ mod tests {
 
     #[test]
     fn test_audit_enabled() {
-        let mut config = AuditConfig::default();
-        config.enabled = true;
-        config.backend = "quickwit".into();
+        let mut config = AuditConfig {
+            enabled: true,
+            backend: "quickwit".into(),
+            ..AuditConfig::default()
+        };
         assert!(config.is_enabled());
 
         config.backend = "none".into();

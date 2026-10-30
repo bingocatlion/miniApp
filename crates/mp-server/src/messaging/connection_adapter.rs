@@ -31,10 +31,11 @@ use im_protocol::wire2::{
 };
 use im_protocol::{transport::Connection, ProtocolError, ProtocolResult};
 
+#[cfg(test)]
+use crate::messaging::models::MessageTarget;
 use crate::messaging::{
-    channel_topic::ChannelTopic,
     connection_manager::{Connection as ActixConnection, ConnectionManager, ConnectionRole},
-    models::{is_admin_disconnect_command, Message, MessageTarget},
+    models::{is_admin_disconnect_command, Message},
     protocol_server::ProtocolServer,
 };
 use crate::monitoring::SystemMetrics;
@@ -1707,6 +1708,8 @@ impl Connection for WebSocketConnectionAdapter {
     }
 }
 
+// Test-only: std Mutex guards serialize env/fixture state for the whole async test body by design.
+#[allow(clippy::await_holding_lock)]
 #[cfg(test)]
 #[allow(unused_imports)]
 mod tests {
@@ -12191,7 +12194,7 @@ mod tests {
     fn test_connection_metadata_creation() {
         let meta = ConnectionMetadata::new(Some("127.0.0.1:8080".to_string()));
 
-        assert!(meta.connection_id.len() > 0);
+        assert!(!meta.connection_id.is_empty());
         assert_eq!(meta.remote_addr, Some("127.0.0.1:8080".to_string()));
         assert!(!meta.is_authenticated);
         assert!(meta.user_id.is_none());
@@ -12287,7 +12290,7 @@ mod tests {
             .await;
 
         let protocol_user_id = 9191_i64;
-        let user_id = protocol_user_id;
+        let _user_id = protocol_user_id;
         let device_id = ws_test_device_id();
         storage
             .store_device_record(DeviceRecord {
@@ -25979,7 +25982,7 @@ mod tests {
         let (srv, connection_manager) =
             start_test_ws_server(build_test_message_auth_service_for_ws().await).await;
 
-        let user_id = Uuid::new_v4();
+        let _user_id = Uuid::new_v4();
         let protocol_user_id = 9154_i64;
 
         let (_resp, mut framed) = awc::Client::new()
@@ -26041,7 +26044,7 @@ mod tests {
             )
             .await;
 
-        let user_id = Uuid::new_v4();
+        let _user_id = Uuid::new_v4();
         let protocol_user_id = 9666_i64;
 
         let (_resp, mut framed) = awc::Client::new()
@@ -26104,9 +26107,11 @@ mod tests {
         let _storage_backend = EnvVarGuard::set("PROTOCOL_STORAGE_BACKEND", Some("memory"));
         let _jwt_secret = EnvVarGuard::set("JWT_SECRET", Some("default-secret"));
 
-        let mut config = ConnectionAdapterConfig::default();
-        config.heartbeat_interval = Duration::from_millis(50);
-        config.connection_timeout = Duration::from_secs(2);
+        let config = ConnectionAdapterConfig {
+            heartbeat_interval: Duration::from_millis(50),
+            connection_timeout: Duration::from_secs(2),
+            ..ConnectionAdapterConfig::default()
+        };
 
         let (srv, _connection_manager) = start_test_ws_server_with_config(
             build_test_message_auth_service_for_ws().await,
@@ -26155,7 +26160,7 @@ mod tests {
             .await
             .expect("nop frame should send");
 
-        let user_id = Uuid::new_v4();
+        let _user_id = Uuid::new_v4();
         send_ws_auth_and_expect_success(&mut framed, 0, 9256).await;
 
         let _ = framed.send(WsMessage::Close(None)).await;
@@ -26195,7 +26200,7 @@ mod tests {
             .await
             .expect("continuation last frame should send");
 
-        let user_id = Uuid::new_v4();
+        let _user_id = Uuid::new_v4();
         send_ws_auth_and_expect_success(&mut framed, 0, 9257).await;
 
         let _ = framed.send(WsMessage::Close(None)).await;
@@ -26207,9 +26212,11 @@ mod tests {
         let _storage_backend = EnvVarGuard::set("PROTOCOL_STORAGE_BACKEND", Some("memory"));
         let _jwt_secret = EnvVarGuard::set("JWT_SECRET", Some("default-secret"));
 
-        let mut config = ConnectionAdapterConfig::default();
-        config.heartbeat_interval = Duration::from_millis(40);
-        config.connection_timeout = Duration::from_millis(80);
+        let config = ConnectionAdapterConfig {
+            heartbeat_interval: Duration::from_millis(40),
+            connection_timeout: Duration::from_millis(80),
+            ..ConnectionAdapterConfig::default()
+        };
 
         let (srv, _connection_manager) = start_test_ws_server_with_options(
             build_test_message_auth_service_for_ws().await,
@@ -26261,7 +26268,7 @@ mod tests {
             assert!(*connected);
         }
         assert_eq!(remote_addr, Some("192.168.1.1:9000".to_string()));
-        assert!(connection_id.len() > 0);
+        assert!(!connection_id.is_empty());
     }
 
     #[tokio::test]

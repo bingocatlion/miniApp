@@ -11,7 +11,9 @@
 use log::{debug, info, warn};
 use std::collections::HashMap;
 
-use super::registry::{ClusterNodeInfo, ClusterRegistry, NodeStatus, ShardAssignment};
+#[cfg(test)]
+use super::registry::NodeStatus;
+use super::registry::{ClusterNodeInfo, ClusterRegistry, ShardAssignment};
 
 /// 分片扩容计划。
 #[derive(Debug, Clone)]
@@ -264,12 +266,9 @@ mod tests {
         // 新增 4 个分片应优先分给节点 1
         let plan = coord.plan_expansion(2, 6).unwrap();
 
-        let mut node0_count = 0u32;
         let mut node1_count = 0u32;
         for (_, node_id) in &plan.new_shard_assignments {
-            if *node_id == 0 {
-                node0_count += 1;
-            } else {
+            if *node_id != 0 {
                 node1_count += 1;
             }
         }

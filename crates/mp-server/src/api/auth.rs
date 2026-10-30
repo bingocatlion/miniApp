@@ -268,7 +268,7 @@ pub async fn login(
             if let Ok(tenant) = tenant_service.get_tenant(response.user.tenant_id).await {
                 let mut enforcer_guard = enforcer.write().await;
                 if let Ok(user_info) = user_service
-                    .get_info_with_roles(response.user.id, &tenant.domain, &mut *enforcer_guard)
+                    .get_info_with_roles(response.user.id, &tenant.domain, &mut enforcer_guard)
                     .await
                 {
                     response.user = user_info;
@@ -409,7 +409,7 @@ pub async fn get_access_codes(
     let mut enforcer_guard = enforcer.write().await;
 
     match user_service
-        .get_access_codes(user.user_id, &tenant_domain, &mut *enforcer_guard)
+        .get_access_codes(user.user_id, &tenant_domain, &mut enforcer_guard)
         .await
     {
         Ok(codes) => {

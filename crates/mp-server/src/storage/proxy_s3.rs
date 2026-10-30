@@ -9,7 +9,6 @@ use aws_sdk_s3::{
     types::{CompletedMultipartUpload, CompletedPart},
     Client,
 };
-use std::sync::Arc;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
 use super::error::StorageError;
@@ -148,7 +147,7 @@ impl StorageBackend for ProxyS3StorageBackend {
         reader
             .read_to_end(&mut data)
             .await
-            .map_err(|e| StorageError::Io(e))?;
+            .map_err(StorageError::Io)?;
 
         self.upload(bucket, file_id, data, content_type).await
     }

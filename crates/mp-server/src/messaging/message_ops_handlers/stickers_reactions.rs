@@ -4,6 +4,7 @@
 
 use super::*;
 
+#[derive(Default)]
 pub struct MessagesSearchStickerSetsHandler;
 
 impl MessagesSearchStickerSetsHandler {
@@ -35,6 +36,7 @@ impl RpcHandler for MessagesSearchStickerSetsHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesGetOldFeaturedStickersHandler;
 
 impl MessagesGetOldFeaturedStickersHandler {
@@ -72,6 +74,7 @@ impl RpcHandler for MessagesGetOldFeaturedStickersHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesGetArchivedStickersHandler;
 
 impl MessagesGetArchivedStickersHandler {
@@ -103,6 +106,7 @@ impl RpcHandler for MessagesGetArchivedStickersHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesReadFeaturedStickersHandler;
 
 impl MessagesReadFeaturedStickersHandler {
@@ -128,6 +132,7 @@ impl RpcHandler for MessagesReadFeaturedStickersHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesGetMaskStickersHandler;
 
 impl MessagesGetMaskStickersHandler {
@@ -153,6 +158,7 @@ impl RpcHandler for MessagesGetMaskStickersHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesGetEmojiStickersHandler;
 
 impl MessagesGetEmojiStickersHandler {
@@ -178,6 +184,7 @@ impl RpcHandler for MessagesGetEmojiStickersHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesGetFeaturedEmojiStickersHandler;
 
 impl MessagesGetFeaturedEmojiStickersHandler {
@@ -203,6 +210,7 @@ impl RpcHandler for MessagesGetFeaturedEmojiStickersHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesGetCustomEmojiDocumentsHandler;
 
 impl MessagesGetCustomEmojiDocumentsHandler {
@@ -234,6 +242,7 @@ impl RpcHandler for MessagesGetCustomEmojiDocumentsHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesGetEmojiGroupsHandler;
 
 impl MessagesGetEmojiGroupsHandler {
@@ -259,6 +268,7 @@ impl RpcHandler for MessagesGetEmojiGroupsHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesGetEmojiStatusGroupsHandler;
 
 impl MessagesGetEmojiStatusGroupsHandler {
@@ -284,6 +294,7 @@ impl RpcHandler for MessagesGetEmojiStatusGroupsHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesGetEmojiProfilePhotoGroupsHandler;
 
 impl MessagesGetEmojiProfilePhotoGroupsHandler {
@@ -309,6 +320,7 @@ impl RpcHandler for MessagesGetEmojiProfilePhotoGroupsHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesSearchCustomEmojiHandler;
 
 impl MessagesSearchCustomEmojiHandler {
@@ -347,6 +359,7 @@ impl MessagesGetPeerSettingsHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesGetPeerSettingsHandler;
 
 impl RpcHandler for MessagesGetPeerSettingsHandler {
@@ -366,6 +379,7 @@ impl RpcHandler for MessagesGetPeerSettingsHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesGetTopReactionsHandler;
 
 impl MessagesGetTopReactionsHandler {
@@ -397,6 +411,7 @@ impl RpcHandler for MessagesGetTopReactionsHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesGetRecentReactionsHandler;
 
 impl MessagesGetRecentReactionsHandler {
@@ -428,6 +443,7 @@ impl RpcHandler for MessagesGetRecentReactionsHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesGetDefaultTagReactionsHandler;
 
 impl MessagesGetDefaultTagReactionsHandler {
@@ -453,6 +469,7 @@ impl RpcHandler for MessagesGetDefaultTagReactionsHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesGetStickerSetHandler;
 
 impl MessagesGetStickerSetHandler {
@@ -484,6 +501,7 @@ impl RpcHandler for MessagesGetStickerSetHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesSaveRecentStickerHandler;
 
 impl MessagesSaveRecentStickerHandler {
@@ -515,6 +533,7 @@ impl RpcHandler for MessagesSaveRecentStickerHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesGetAttachedStickersHandler;
 
 impl MessagesGetAttachedStickersHandler {
@@ -546,6 +565,7 @@ impl RpcHandler for MessagesGetAttachedStickersHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesClearRecentStickersHandler;
 
 impl MessagesClearRecentStickersHandler {
@@ -571,6 +591,7 @@ impl RpcHandler for MessagesClearRecentStickersHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesClearAllDraftsHandler;
 
 impl MessagesClearAllDraftsHandler {
@@ -596,6 +617,7 @@ impl RpcHandler for MessagesClearAllDraftsHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesClearRecentReactionsHandler;
 
 impl MessagesClearRecentReactionsHandler {

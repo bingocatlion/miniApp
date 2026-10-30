@@ -113,14 +113,14 @@ pub enum MessageType {
     Broadcast,
 }
 
-impl ToString for MessageType {
-    fn to_string(&self) -> String {
-        match self {
-            MessageType::Notification => "Notification".to_string(),
-            MessageType::Chat => "Chat".to_string(),
-            MessageType::System => "System".to_string(),
-            MessageType::Broadcast => "Broadcast".to_string(),
-        }
+impl std::fmt::Display for MessageType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            MessageType::Notification => "Notification",
+            MessageType::Chat => "Chat",
+            MessageType::System => "System",
+            MessageType::Broadcast => "Broadcast",
+        })
     }
 }
 

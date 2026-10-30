@@ -237,7 +237,7 @@ impl QuickwitAuditLogger {
 #[async_trait]
 impl AuditLogger for QuickwitAuditLogger {
     async fn write(&self, log: &AuditLog) -> Result<(), AuditLogError> {
-        self.write_batch(&[log.clone()]).await
+        self.write_batch(std::slice::from_ref(log)).await
     }
 
     async fn write_batch(&self, logs: &[AuditLog]) -> Result<(), AuditLogError> {

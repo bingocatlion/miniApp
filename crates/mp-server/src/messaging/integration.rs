@@ -174,6 +174,8 @@ impl IntegratedMessagingService {
     ///
     /// # Requirements
     /// Validates: Requirements 1.1, 1.2, 1.3, 1.4, 1.5
+    // Established signature; bundling these parameters into a struct would change its API.
+    #[allow(clippy::too_many_arguments)]
     pub async fn new(
         protocol_config: ProtocolServerConfig,
         router_config: MessageRouterConfig,
@@ -2252,7 +2254,7 @@ impl crate::repository::chat_channel_traits::ForumTopicRepository for InMemoryFo
             .filter(|topic| topic.channel_id == channel_id)
             .cloned()
             .collect();
-        items.sort_by(|left, right| left.id.cmp(&right.id));
+        items.sort_by_key(|left| left.id);
         Ok(paginate_vec(items, pagination))
     }
 
@@ -3131,6 +3133,8 @@ pub fn configure_integrated_messaging(cfg: &mut web::ServiceConfig) {
         .service(matchmaking_search);
 }
 
+// Test-only: std Mutex guards serialize env/fixture state for the whole async test body by design.
+#[allow(clippy::await_holding_lock)]
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3148,8 +3152,7 @@ mod tests {
     use crate::repository::chat_channel_traits::JoinRequestRepository;
     #[cfg(feature = "diesel-backend")]
     use crate::repository::{
-        AuthRefreshSessionRepository, AuthSessionScope, AuthorizationPolicyRepository,
-        AuthorizationPolicyScope, NewAuthRefreshSessionEntity,
+        AuthSessionScope, AuthorizationPolicyScope, NewAuthRefreshSessionEntity,
     };
     use crate::updates::config::{UpdatesConfig, UpdatesStorageBackend};
     #[cfg(feature = "diesel-backend")]
@@ -3168,17 +3171,12 @@ mod tests {
     use im_protocol::protocol::{ApiInvokeModeValue, ApiMethodId, ApiRequest};
     #[cfg(feature = "diesel-backend")]
     use im_protocol::{
-        constants::api,
-        protocol::{
-            message, AccountSetAuthorizationTtlRequest, AccountSetAuthorizationTtlResponse,
-            Message as ProtocolMessage, MessageContainer,
-        },
+        protocol::{AccountSetAuthorizationTtlRequest, AccountSetAuthorizationTtlResponse},
         server::{DeviceRecord, ServerStorage},
         wire2::{uk, ClientEndpoint, ClientEvent, SessionHandle},
     };
     use prost::Message;
-    #[cfg(feature = "diesel-backend")]
-    use serde_json::json;
+
     use serde_json::Value;
     use std::sync::Mutex;
     #[cfg(feature = "diesel-backend")]

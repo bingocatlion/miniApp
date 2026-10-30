@@ -361,6 +361,8 @@ fn load_replayed_message(
     Ok(Some(replay))
 }
 
+// Established signature; bundling these parameters into a struct would change its API.
+#[allow(clippy::too_many_arguments)]
 fn save_message_replay(
     storage: &Arc<dyn ServerStorage>,
     app_id: i64,
@@ -1046,6 +1048,8 @@ impl MessagesSendEncryptedHandler {
         }
     }
 
+    // Established signature; bundling these parameters into a struct would change its API.
+    #[allow(clippy::too_many_arguments)]
     fn handle_send(
         &self,
         context: &RpcContext,
@@ -1511,9 +1515,11 @@ mod tests {
         Arc::new(TestTenantAppMappingRepository { mapped: true })
     }
 
+    type DialogKey = (i64, Option<i64>, String, i64);
+
     #[derive(Default)]
     struct StubDialogRepo {
-        dialogs: RwLock<HashMap<(i64, Option<i64>, String, i64), DialogData>>,
+        dialogs: RwLock<HashMap<DialogKey, DialogData>>,
     }
 
     impl DialogRepository for StubDialogRepo {

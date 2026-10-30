@@ -26,6 +26,7 @@ use mp_server::repository::{
     AuthorizationPolicyEventOutboxRepository, AuthorizationPolicyEventOutboxStatus,
     AuthorizationPolicyExpiryRepository,
 };
+#[cfg(feature = "im")]
 use std::time::Duration;
 use uuid::Uuid;
 

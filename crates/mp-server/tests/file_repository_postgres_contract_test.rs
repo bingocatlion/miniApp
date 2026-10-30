@@ -6,9 +6,6 @@
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
 
-use diesel::connection::SimpleConnection;
-use diesel::r2d2::{ConnectionManager, Pool};
-use mp_server::db::DbConnection;
 use mp_server::repository::diesel_impl::DieselFileRepository;
 use mp_server::repository::{
     AttachmentEncryptType, FileContentType, FileRepository, NewFileEntity, StorageMode,

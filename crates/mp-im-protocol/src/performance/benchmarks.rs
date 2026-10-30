@@ -471,11 +471,7 @@ pub mod benchmarks_impl {
             // Measure memory after adding devices
             let final_memory = Self::get_memory_usage();
             let total_memory_bytes = final_memory.saturating_sub(baseline_memory);
-            let memory_per_device_bytes = if device_count > 0 {
-                total_memory_bytes / device_count
-            } else {
-                0
-            };
+            let memory_per_device_bytes = total_memory_bytes.checked_div(device_count).unwrap_or(0);
 
             // Estimate component memory usage (these are rough estimates)
             let registry_memory_bytes = total_memory_bytes * 60 / 100; // ~60% for registry structures

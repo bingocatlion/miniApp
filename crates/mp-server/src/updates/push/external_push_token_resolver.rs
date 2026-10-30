@@ -15,7 +15,7 @@ use uuid::Uuid;
 use super::external_push_failure_store::ExternalPushEndpointIdentity;
 use super::external_push_policy::PushDeliveryClass;
 use crate::repository::{
-    DevicePushProvider, DevicePushTokenEntity, DevicePushTokenScope, DeviceTokenEndpointOwnerScope,
+    DevicePushProvider, DevicePushTokenScope, DeviceTokenEndpointOwnerScope,
     DeviceTokenEndpointRepository, DeviceTokenOwnerRelation, Pagination, RepositoryError,
     TenantAppMappingFilter, TenantAppMappingRepository, UserRepository,
 };
@@ -340,15 +340,6 @@ pub struct ResolvedDevicePushToken {
 }
 
 impl ResolvedDevicePushToken {
-    fn from_entity(entity: DevicePushTokenEntity) -> Self {
-        Self {
-            scope: entity.scope,
-            provider: entity.provider,
-            token: entity.token,
-            token_hash: entity.token_hash,
-        }
-    }
-
     /// Remove the exact persisted token only if it has not been replaced since resolution.
     pub async fn remove_if_current(
         &self,
@@ -795,6 +786,8 @@ mod tests {
         })
     }
 
+    // Established signature; bundling these parameters into a struct would change its API.
+    #[allow(clippy::too_many_arguments)]
     fn endpoint(
         tenant_id: Uuid,
         app_id: i64,

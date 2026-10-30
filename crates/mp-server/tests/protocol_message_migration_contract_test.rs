@@ -1,6 +1,5 @@
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -151,36 +150,38 @@ fn assert_legacy_app_zero_smoke_contract(relative_path: &str, runner: &str) {
 
 #[test]
 fn protocol_message_id_migration_covers_all_sql_backends() {
-    for relative_path in [
-        "migrations-im/2026-06-21-000042_add_protocol_message_id_index_to_protocol_messages/up.sql",
-    ] {
+    {
+        let relative_path = "migrations-im/2026-06-21-000042_add_protocol_message_id_index_to_protocol_messages/up.sql";
         assert_protocol_message_id_index_contract(relative_path);
     }
 }
 
 #[test]
 fn dialog_owner_identity_migration_covers_all_sql_backends() {
-    for relative_path in ["migrations-im/2026-06-22-000001_add_owner_user_id_to_dialogs/up.sql"] {
+    {
+        let relative_path = "migrations-im/2026-06-22-000001_add_owner_user_id_to_dialogs/up.sql";
         assert_dialog_owner_identity_migration_contract(relative_path);
     }
 }
 
 #[test]
 fn sql_legacy_app_zero_promotion_scripts_have_safe_contract() {
-    for (relative_path, target_token) in [(
-        "scripts/migrations/postgres_promote_legacy_app_zero_messages_dialogs.sql",
-        ":target_app_id",
-    )] {
+    {
+        let (relative_path, target_token) = (
+            "scripts/migrations/postgres_promote_legacy_app_zero_messages_dialogs.sql",
+            ":target_app_id",
+        );
         assert_legacy_app_zero_promotion_contract(relative_path, target_token);
     }
 }
 
 #[test]
 fn sql_legacy_app_zero_promotion_smoke_scripts_have_true_database_contract() {
-    for (relative_path, runner) in [(
-        "scripts/legacy-app-zero-postgres-migration-smoke.sh",
-        "psql",
-    )] {
+    {
+        let (relative_path, runner) = (
+            "scripts/legacy-app-zero-postgres-migration-smoke.sh",
+            "psql",
+        );
         assert_legacy_app_zero_smoke_contract(relative_path, runner);
     }
 }
@@ -338,7 +339,8 @@ fn dialog_repository_records_slow_query_observability_for_real_backends() {
         "dialog repository slow query logs must include sanitized backend/repository/op/timing fields"
     );
 
-    for (backend, relative_path) in [("diesel", "src/repository/diesel_impl/dialog.rs")] {
+    {
+        let (backend, relative_path) = ("diesel", "src/repository/diesel_impl/dialog.rs");
         let source = production_source_before_tests(relative_path);
         assert!(
             source.contains("fn observe_slow_query"),
@@ -404,7 +406,8 @@ fn message_repository_records_slow_query_observability_for_real_backends() {
         "message repository slow query logs must include sanitized backend/repository/op/timing fields"
     );
 
-    for (backend, relative_path) in [("diesel", "src/repository/diesel_impl/message.rs")] {
+    {
+        let (backend, relative_path) = ("diesel", "src/repository/diesel_impl/message.rs");
         let source = production_source_before_tests(relative_path);
         assert!(
             source.contains("async fn observe_slow_query"),
@@ -478,7 +481,8 @@ fn admin_log_repository_records_slow_query_observability_for_real_backends() {
         "admin log repository slow query logs must include sanitized backend/repository/op/timing fields"
     );
 
-    for (backend, relative_path) in [("diesel", "src/repository/diesel_impl/admin_log.rs")] {
+    {
+        let (backend, relative_path) = ("diesel", "src/repository/diesel_impl/admin_log.rs");
         let source = production_source_before_tests(relative_path);
         assert!(
             source.contains("async fn observe_slow_query"),

@@ -130,7 +130,7 @@ pub async fn search_admin_messages(
         }
         true
     });
-    candidates.sort_by(|left, right| right.created_at.cmp(&left.created_at));
+    candidates.sort_by_key(|item| std::cmp::Reverse(item.created_at));
 
     let total = candidates.len() as i64;
     let start = pagination.offset() as usize;
@@ -253,7 +253,7 @@ pub async fn list_admin_message_history(
         }
         true
     });
-    messages.sort_by(|left, right| right.created_at.cmp(&left.created_at));
+    messages.sort_by_key(|item| std::cmp::Reverse(item.created_at));
 
     let total = messages.len() as i64;
     let start = pagination.offset() as usize;
@@ -406,6 +406,8 @@ pub async fn list_admin_message_delivery(
 
 /// POST /api/v1/admin/messages/moderation/{message_id}
 #[post("/api/v1/admin/messages/moderation/{message_id}")]
+// Established signature; bundling these parameters into a struct would change its API.
+#[allow(clippy::too_many_arguments)]
 pub async fn moderate_admin_message(
     req: HttpRequest,
     messaging_service: web::Data<Arc<IntegratedMessagingService>>,

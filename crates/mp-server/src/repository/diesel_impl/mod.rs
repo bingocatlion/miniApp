@@ -131,8 +131,7 @@ mod tests {
     /// 测试 Diesel PostgreSQL 连接
     #[test]
     fn test_diesel_backend_available() {
-        // 这是一个基础测试来验证 Diesel 特性是否启用
-        assert!(true, "Diesel backend should be available");
+        // 这是一个基础测试来验证 Diesel 特性是否启用：本模块能编译即说明 Diesel backend 可用
     }
 
     /// 测试用户存储库实现

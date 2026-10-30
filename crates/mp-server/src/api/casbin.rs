@@ -796,7 +796,7 @@ pub async fn batch_check_permission<R: CasbinRepository + 'static>(
         Ok(results) => {
             let response: Vec<PermissionCheckResult> = checks_clone
                 .into_iter()
-                .zip(results.into_iter())
+                .zip(results)
                 .map(|(check, allowed)| PermissionCheckResult {
                     subject: check.subject,
                     domain: check.domain,

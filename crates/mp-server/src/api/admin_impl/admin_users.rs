@@ -179,7 +179,6 @@ pub async fn list_admin_users(
         email: normalize_optional_text(query.email.clone()),
         search: normalize_optional_text(query.q.clone()),
         is_active: parse_optional_bool(&query.is_active),
-        ..UserFilter::default()
     };
 
     let user_repo = messaging_service
@@ -1333,6 +1332,8 @@ pub async fn get_admin_user_profile(
 
 /// PUT /api/v1/admin/users/{id}
 #[put("/api/v1/admin/users/{id}")]
+// Established signature; bundling these parameters into a struct would change its API.
+#[allow(clippy::too_many_arguments)]
 pub async fn update_admin_user_profile(
     req: HttpRequest,
     messaging_service: web::Data<Arc<IntegratedMessagingService>>,

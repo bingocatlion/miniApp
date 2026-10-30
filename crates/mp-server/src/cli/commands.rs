@@ -124,11 +124,9 @@ impl CommandExecutor {
                     println!("\n[DRY RUN MODE]");
                 }
 
-                if !*yes && !*dry_run {
-                    if !confirm("This will initialize the database. Continue?") {
-                        println!("Aborted.");
-                        return Ok(());
-                    }
+                if !*yes && !*dry_run && !confirm("This will initialize the database. Continue?") {
+                    println!("Aborted.");
+                    return Ok(());
                 }
 
                 initializer.init(db_backend, &connection_url, *dry_run)?;
@@ -268,11 +266,9 @@ impl CommandExecutor {
                 println!("Audit Backend: {:?}", audit_backend);
                 println!("Connection URL: {}", connection_url);
 
-                if !*yes {
-                    if !confirm("This will initialize the audit log index. Continue?") {
-                        println!("Aborted.");
-                        return Ok(());
-                    }
+                if !*yes && !confirm("This will initialize the audit log index. Continue?") {
+                    println!("Aborted.");
+                    return Ok(());
                 }
 
                 initializer.init_audit(audit_backend, &connection_url, false)?;
@@ -525,6 +521,8 @@ fn mask_secrets(content: &str) -> String {
     result
 }
 
+// Test-only: std Mutex guards serialize env/fixture state for the whole async test body by design.
+#[allow(clippy::await_holding_lock)]
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -17,13 +17,15 @@ fn device_token_endpoint_factory_selects_only_native_adapters_and_fails_closed()
         .expect("device-token endpoint factory boundary");
     let factory = &tail[..end];
 
-    for backend in ["DatabaseBackend::Diesel"] {
+    {
+        let backend = "DatabaseBackend::Diesel";
         assert!(
             factory.contains(backend),
             "missing native branch: {backend}"
         );
     }
-    for adapter in ["DieselDeviceTokenEndpointRepository"] {
+    {
+        let adapter = "DieselDeviceTokenEndpointRepository";
         assert!(
             factory.contains(adapter),
             "missing native adapter: {adapter}"

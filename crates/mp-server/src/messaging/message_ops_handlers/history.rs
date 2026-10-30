@@ -327,9 +327,7 @@ impl RpcHandler for MessagesGetDiscussionMessageHandler {
         let unread_count = clamp_i64_to_i32(
             messages
                 .iter()
-                .filter(|item| {
-                    message_sender_id(item).map_or(true, |sender_id| sender_id != caller_id)
-                })
+                .filter(|item| message_sender_id(item) != Some(caller_id))
                 .filter(|item| protocol_message_id_from_entity(item) > 0)
                 .count() as i64,
         );

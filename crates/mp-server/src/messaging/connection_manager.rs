@@ -233,6 +233,12 @@ fn uuid_to_i64(value: &Uuid) -> i64 {
     (hash & 0x7fff_ffff_ffff_ffff) as i64
 }
 
+impl Default for ConnectionManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ConnectionManager {
     pub fn new() -> Self {
         Self {
@@ -308,7 +314,7 @@ impl ConnectionManager {
         let user_id = user_id.to_i64();
         self.user_connections
             .entry(user_id)
-            .or_insert_with(Vec::new)
+            .or_default()
             .push(connection);
 
         self.hydrate_user_topics(user_id);
@@ -737,13 +743,13 @@ impl ConnectionManager {
     fn hydrate_user_topics(&self, _user_id: i64) {}
 
     fn subscribe_user_to_topic_internal(&self, user_id: i64, topic: &str, persist: bool) {
-        let mut topics = self.user_topics.entry(user_id).or_insert_with(HashSet::new);
+        let mut topics = self.user_topics.entry(user_id).or_default();
         topics.insert(topic.to_string());
 
         let mut subscribers = self
             .topic_subscriptions
             .entry(topic.to_string())
-            .or_insert_with(HashSet::new);
+            .or_default();
         subscribers.insert(user_id);
 
         if persist {

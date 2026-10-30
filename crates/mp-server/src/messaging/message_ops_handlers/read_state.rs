@@ -78,6 +78,7 @@ impl RpcHandler for MessagesReadDiscussionHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesReadMentionsHandler;
 
 impl MessagesReadMentionsHandler {
@@ -470,6 +471,7 @@ impl RpcHandler for ChannelsReadHistoryHandler {
     }
 }
 
+#[derive(Default)]
 pub struct MessagesReceivedMessagesHandler;
 
 impl MessagesReceivedMessagesHandler {

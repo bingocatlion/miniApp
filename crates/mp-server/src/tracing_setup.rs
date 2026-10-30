@@ -17,6 +17,8 @@ use tracing_subscriber::{
 };
 
 /// 日志配置
+// The otel_* fields are read only by the `otel` exporter path; the struct shape stays the same across features.
+#[cfg_attr(not(feature = "otel"), allow(dead_code))]
 #[derive(Debug, Clone)]
 pub struct LogConfig {
     /// 日志级别 (trace, debug, info, warn, error)

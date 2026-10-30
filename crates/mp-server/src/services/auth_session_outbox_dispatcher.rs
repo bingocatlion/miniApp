@@ -50,11 +50,6 @@ impl AuthSessionOutboxDispatcher {
         *self.system_metrics.write() = Some(system_metrics);
     }
 
-    #[cfg(test)]
-    pub(crate) fn has_system_metrics(&self) -> bool {
-        self.system_metrics.read().is_some()
-    }
-
     /// Deliver a bounded batch. Publish failures are persisted as pending
     /// retries; only repository failures are returned to the caller.
     pub async fn dispatch_due(
@@ -194,10 +189,7 @@ mod tests {
 
     use super::*;
     use crate::messaging::update_state::UpdateStateManager;
-    use crate::repository::{
-        AuthSessionOutboxStatus, AuthSessionScope, NewAuthRefreshSessionEntity,
-        UnavailableAuthSessionOutboxRepository,
-    };
+    use crate::repository::{AuthSessionScope, UnavailableAuthSessionOutboxRepository};
     use crate::updates::config::UpdatesConfig;
 
     struct CountingOutbox {

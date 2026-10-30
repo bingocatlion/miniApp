@@ -31,13 +31,14 @@ mod property_tests {
         )
             .prop_map(
                 |(conn_timeout, health_timeout, max_queued, partition_threshold, debug)| {
-                    let mut config = FailureHandlingConfig::default();
-                    config.connection_timeout = Duration::from_secs(conn_timeout);
-                    config.health_check_timeout = Duration::from_secs(health_timeout);
-                    config.max_queued_messages = max_queued;
-                    config.partition_detection_threshold = Duration::from_secs(partition_threshold);
-                    config.debug_logging = debug;
-                    config
+                    FailureHandlingConfig {
+                        connection_timeout: Duration::from_secs(conn_timeout),
+                        health_check_timeout: Duration::from_secs(health_timeout),
+                        max_queued_messages: max_queued,
+                        partition_detection_threshold: Duration::from_secs(partition_threshold),
+                        debug_logging: debug,
+                        ..FailureHandlingConfig::default()
+                    }
                 },
             )
     }
@@ -201,7 +202,7 @@ mod property_tests {
 
                 // Test 4: Transport status should be updated
                 let transport_status = manager.get_transport_status().await;
-                assert_eq!(transport_status.get(&transport_type).copied().unwrap_or(true), false,
+                assert!(!transport_status.get(&transport_type).copied().unwrap_or(true),
                     "Failed transport should be marked as unhealthy");
 
                 // Test 5: Recovery attempts should work
@@ -261,7 +262,6 @@ mod property_tests {
 
                 // Test 10: Failure history should be maintained
                 let failure_history = manager.get_failure_history(Some(10)).await;
-                assert!(failure_history.len() >= 0, "Failure history should be accessible");
 
                 let active_failures_multiple = manager.get_active_failures().await;
                 let tracked_failure_count = active_failures_multiple.len() + failure_history.len();
@@ -270,7 +270,6 @@ mod property_tests {
 
                 // Test 11: Network partition detection should work
                 let network_partitions = manager.get_network_partitions().await;
-                assert!(network_partitions.len() >= 0, "Network partitions should be trackable");
 
                 // Test 12: Configuration parameters should be respected
                 assert!(config.connection_timeout > Duration::from_secs(0),
@@ -316,7 +315,6 @@ mod property_tests {
                     assert!(!failure.failure_id.is_nil(), "Failure ID should not be nil");
                     assert!(!failure.error_message.is_empty(), "Error message should not be empty");
                     assert!(!failure.endpoint.is_empty(), "Endpoint should not be empty");
-                    assert!(failure.retry_attempts >= 0, "Retry attempts should be non-negative");
 
                     // Check if recoverability is set correctly based on failure type
                     let expected_recoverable = match failure.failure_type {
@@ -379,7 +377,6 @@ mod property_tests {
                 assert!(!final_transport_status.is_empty(), "Transport status should be maintained");
 
                 let final_active_failures = manager.get_active_failures().await;
-                assert!(final_active_failures.len() >= 0, "Active failures should be trackable");
 
                 Ok::<(), proptest::test_runner::TestCaseError>(())
             }).unwrap();

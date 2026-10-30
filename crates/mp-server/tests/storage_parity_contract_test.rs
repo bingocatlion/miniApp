@@ -9,6 +9,7 @@
 //!   MP_TEST_ENV_SCYLLA=1). Each test uses its own fresh keyspace (the global due/expiry queues of the outbox
 //!   contracts therefore only hold that test's rows). Without contact points the Scylla tests skip, unless
 //!   STORAGE_PARITY_SCYLLA_REQUIRED=1 (set by scripts/migrate/run-scylla-tests.sh), which fails them.
+//!
 //! The dialog contract (tests/common/dialog_repository_contract.rs) is shared by the two dialog suites.
 //! Backend-only behaviour (restart durability, LWT fencing, due shards, repair queues, SQL schema/indexes,
 //! transaction rollback, slow-query labels) stays in the per-backend suites.
@@ -37,10 +38,15 @@ mod postgres {
     use super::{auth_contract, contract, pg_test_db};
     #[cfg(feature = "im")]
     use super::{endpoint_contract, im_contract, key_version_contract};
+    #[cfg(feature = "im")]
     use chrono::{DateTime, Utc};
+    #[cfg(feature = "im")]
     use diesel::sql_types::{BigInt, Integer, Text, Timestamptz};
+    #[cfg(feature = "im")]
     use diesel::{sql_query, OptionalExtension, RunQueryDsl};
+    #[cfg(feature = "im")]
     use futures_util::future::BoxFuture;
+    #[cfg(feature = "im")]
     use mp_server::db::DbPool;
     use mp_server::repository::diesel_impl::{
         DieselAuthRefreshSessionRepository, DieselTenantRepository, DieselUserRepository,
@@ -50,8 +56,11 @@ mod postgres {
         DieselDeviceTokenEndpointRepository, DieselMessageRepository,
         DieselModerationReportOutboxRepository, PostgresAuthorizationPolicyRepository,
     };
+    #[cfg(feature = "im")]
     use mp_server::repository::{AuthSessionScope, AuthorizationPolicyScope};
+    #[cfg(feature = "im")]
     use std::sync::Arc;
+    #[cfg(feature = "im")]
     use uuid::Uuid;
 
     /// Runtime for the async contracts (diesel repositories use spawn_blocking internally).
@@ -64,6 +73,7 @@ mod postgres {
     }
 
     /// Run one blocking SQL statement against the pool on the blocking pool.
+    #[cfg(feature = "im")]
     fn blocking_sql(
         pool: DbPool,
         f: impl FnOnce(&mut mp_server::db::DbConnection) + Send + 'static,
@@ -78,6 +88,7 @@ mod postgres {
     }
 
     /// Backdate hook: `last_seen_at` of the session identified by its token hash.
+    #[cfg(feature = "im")]
     fn backdate(
         pool: DbPool,
     ) -> impl Fn(AuthSessionScope, String, DateTime<Utc>) -> BoxFuture<'static, ()> + Sync {
@@ -241,6 +252,7 @@ mod postgres {
         ));
     }
 
+    #[cfg(feature = "im")]
     #[derive(diesel::QueryableByName)]
     struct AuditRow {
         #[diesel(sql_type = Integer)]

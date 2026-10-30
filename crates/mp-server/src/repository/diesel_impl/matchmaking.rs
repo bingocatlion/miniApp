@@ -433,15 +433,7 @@ mod tests {
     use std::env;
 
     fn has_database_url() -> bool {
-        if false {
-            env::var("MYSQL_DATABASE_URL")
-                .or_else(|_| env::var("DATABASE_URL"))
-                .is_ok()
-        } else if false {
-            true
-        } else {
-            env::var("DATABASE_URL").is_ok()
-        }
+        env::var("DATABASE_URL").is_ok()
     }
 
     fn try_get_test_repository() -> Option<(DieselMatchmakingRepository, DbPool)> {
@@ -474,78 +466,29 @@ mod tests {
 
     fn ensure_matchmaking_table(pool: &DbPool) -> Result<(), RepositoryError> {
         let mut conn = pool.get()?;
-        let create_sql = if false {
-            "CREATE TABLE IF NOT EXISTS public.matchmaking (\
-                id BIGINT PRIMARY KEY AUTO_INCREMENT,\
-                app_id BIGINT NOT NULL DEFAULT 0,\
-                title VARCHAR(255) NOT NULL,\
-                game VARCHAR(100) NOT NULL,\
-                mode VARCHAR(100),\
-                `rank` VARCHAR(100),\
-                start_time DATETIME,\
-                total_seats INTEGER NOT NULL,\
-                filled_seats INTEGER NOT NULL DEFAULT 1,\
-                chat_id BIGINT NOT NULL,\
-                message_id BIGINT NOT NULL,\
-                status VARCHAR(32) NOT NULL DEFAULT 'waiting',\
-                creator_id BIGINT NOT NULL,\
-                template_id BIGINT,\
-                metadata JSON,\
-                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,\
-                updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,\
-                UNIQUE (chat_id, message_id)\
-            )"
-        } else if false {
-            "CREATE TABLE IF NOT EXISTS public.matchmaking (\
-                id INTEGER PRIMARY KEY AUTOINCREMENT,\
-                app_id INTEGER NOT NULL DEFAULT 0,\
-                title TEXT NOT NULL,\
-                game TEXT NOT NULL,\
-                mode TEXT,\
-                rank TEXT,\
-                start_time TEXT,\
-                total_seats INTEGER NOT NULL,\
-                filled_seats INTEGER NOT NULL DEFAULT 1,\
-                chat_id INTEGER NOT NULL,\
-                message_id INTEGER NOT NULL,\
-                status TEXT NOT NULL DEFAULT 'waiting',\
-                creator_id INTEGER NOT NULL,\
-                template_id INTEGER,\
-                metadata TEXT,\
-                created_at TEXT NOT NULL DEFAULT (datetime('now')),\
-                updated_at TEXT NOT NULL DEFAULT (datetime('now')),\
-                UNIQUE (chat_id, message_id)\
-            )"
-        } else {
-            "CREATE TABLE IF NOT EXISTS public.matchmaking (\
-                id BIGSERIAL PRIMARY KEY,\
-                app_id BIGINT NOT NULL DEFAULT 0,\
-                title VARCHAR(255) NOT NULL,\
-                game VARCHAR(100) NOT NULL,\
-                mode VARCHAR(100),\
-                rank VARCHAR(100),\
-                start_time TIMESTAMPTZ,\
-                total_seats INTEGER NOT NULL CHECK (total_seats >= 1),\
-                filled_seats INTEGER NOT NULL DEFAULT 1 CHECK (filled_seats >= 0),\
-                chat_id BIGINT NOT NULL,\
-                message_id BIGINT NOT NULL,\
-                status VARCHAR(32) NOT NULL DEFAULT 'waiting',\
-                creator_id BIGINT NOT NULL,\
-                template_id BIGINT,\
-                metadata JSONB,\
-                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),\
-                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),\
-                UNIQUE (chat_id, message_id)\
-            )"
-        };
+        let create_sql = "CREATE TABLE IF NOT EXISTS public.matchmaking (\
+            id BIGSERIAL PRIMARY KEY,\
+            app_id BIGINT NOT NULL DEFAULT 0,\
+            title VARCHAR(255) NOT NULL,\
+            game VARCHAR(100) NOT NULL,\
+            mode VARCHAR(100),\
+            rank VARCHAR(100),\
+            start_time TIMESTAMPTZ,\
+            total_seats INTEGER NOT NULL CHECK (total_seats >= 1),\
+            filled_seats INTEGER NOT NULL DEFAULT 1 CHECK (filled_seats >= 0),\
+            chat_id BIGINT NOT NULL,\
+            message_id BIGINT NOT NULL,\
+            status VARCHAR(32) NOT NULL DEFAULT 'waiting',\
+            creator_id BIGINT NOT NULL,\
+            template_id BIGINT,\
+            metadata JSONB,\
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),\
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),\
+            UNIQUE (chat_id, message_id)\
+        )";
         diesel::sql_query(create_sql).execute(&mut conn)?;
-        let alter_sql = if false {
-            "ALTER TABLE matchmaking ADD COLUMN app_id BIGINT NOT NULL DEFAULT 0"
-        } else if false {
-            "ALTER TABLE matchmaking ADD COLUMN app_id BIGINT NOT NULL DEFAULT 0"
-        } else {
-            "ALTER TABLE matchmaking ADD COLUMN IF NOT EXISTS app_id BIGINT NOT NULL DEFAULT 0"
-        };
+        let alter_sql =
+            "ALTER TABLE matchmaking ADD COLUMN IF NOT EXISTS app_id BIGINT NOT NULL DEFAULT 0";
         if let Err(error) = diesel::sql_query(alter_sql).execute(&mut conn) {
             let message = error.to_string().to_ascii_lowercase();
             if !message.contains("duplicate column")

@@ -213,7 +213,7 @@ impl MessageHistoryManager {
         }
 
         // Sort messages chronologically (newest first for chat history)
-        history_messages.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
+        history_messages.sort_by_key(|item| std::cmp::Reverse(item.timestamp));
 
         // Calculate pagination info
         let consumed_offset = query.offset.saturating_add(consumed_count);

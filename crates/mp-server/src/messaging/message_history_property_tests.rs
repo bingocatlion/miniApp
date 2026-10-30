@@ -115,7 +115,7 @@ async fn setup_test_messages(
     let app_id = 1_i64;
     let mut message_ids = Vec::new();
 
-    for (content, msg_type) in message_contents.into_iter().zip(message_types.into_iter()) {
+    for (content, msg_type) in message_contents.into_iter().zip(message_types) {
         let new_message =
             NewMessageEntity::new(app_id, user_id, msg_type, "user".to_string(), content);
 
@@ -391,14 +391,10 @@ proptest! {
             let stats = result.unwrap();
 
             // Property: Stats should be consistent
-            assert!(stats.total_messages >= 0,
-                "Total messages should be non-negative");
 
             assert!(stats.encrypted_messages <= stats.total_messages,
                 "Encrypted messages should not exceed total messages");
 
-            assert!(stats.active_conversations >= 0,
-                "Active conversations should be non-negative");
 
             // If we have messages, we should have at least one conversation
             if stats.total_messages > 0 {

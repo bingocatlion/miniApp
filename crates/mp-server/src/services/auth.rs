@@ -906,6 +906,8 @@ async fn upsert_admin_login_device_profile(
 }
 
 #[cfg(feature = "diesel-backend")]
+// Established signature; bundling these parameters into a struct would change its API.
+#[allow(clippy::too_many_arguments)]
 fn upsert_admin_login_device(
     conn: &mut crate::db::DbConnection,
     tenant_id: Uuid,
@@ -958,6 +960,8 @@ fn stable_admin_login_device_id(
     value.max(1)
 }
 
+// Test-only: std Mutex guards serialize env/fixture state for the whole async test body by design.
+#[allow(clippy::await_holding_lock)]
 #[cfg(test)]
 mod tests {
     use super::*;

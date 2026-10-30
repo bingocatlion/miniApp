@@ -36,7 +36,7 @@ pub async fn get_info(
     let mut enforcer_guard = enforcer.write().await;
 
     match user_service
-        .get_info_with_roles(user.user_id, &tenant_domain, &mut *enforcer_guard)
+        .get_info_with_roles(user.user_id, &tenant_domain, &mut enforcer_guard)
         .await
     {
         Ok(info) => {
@@ -74,7 +74,7 @@ pub async fn get_access_codes(
     let mut enforcer_guard = enforcer.write().await;
 
     match user_service
-        .get_access_codes(user.user_id, &tenant_domain, &mut *enforcer_guard)
+        .get_access_codes(user.user_id, &tenant_domain, &mut enforcer_guard)
         .await
     {
         Ok(codes) => {

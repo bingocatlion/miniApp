@@ -79,57 +79,54 @@ pub fn evaluate_external_push(notification: &PushNotification) -> ExternalPushDe
     }
 
     // 白名单：可见消息更新（UpdateNewMessage -> MessageZymix）
-    match update_kind {
-        uk_update::Kind::UpdateNewMessage(inner) => {
-            let Some(message) = inner.message.as_ref() else {
-                return ExternalPushDecision::Skip("new_message_missing_message");
-            };
-            let Some(uk_message::Kind::MessageZymix(msg)) = message.kind.as_ref() else {
-                return ExternalPushDecision::Skip("new_message_unsupported_message_kind");
-            };
+    if let uk_update::Kind::UpdateNewMessage(inner) = update_kind {
+        let Some(message) = inner.message.as_ref() else {
+            return ExternalPushDecision::Skip("new_message_missing_message");
+        };
+        let Some(uk_message::Kind::MessageZymix(msg)) = message.kind.as_ref() else {
+            return ExternalPushDecision::Skip("new_message_unsupported_message_kind");
+        };
 
-            let preview = msg.payload.trim();
-            if preview.is_empty() {
-                return ExternalPushDecision::Skip("empty_payload");
-            }
-
-            let from_id = msg
-                .from_id
-                .as_ref()
-                .and_then(|peer| peer.kind.as_ref())
-                .and_then(|kind| match kind {
-                    im_protocol::protocol::peer::Kind::PeerUser(user) => Some(user.user_id),
-                    _ => None,
-                })
-                .unwrap_or(0);
-
-            let Some((message_scope, peer_id, external_push_ctor)) = msg
-                .peer_id
-                .as_ref()
-                .and_then(|peer| peer.kind.as_ref())
-                .and_then(|kind| match kind {
-                    im_protocol::protocol::peer::Kind::PeerUser(user) => {
-                        Some(("private", user.user_id, "update_short_message"))
-                    }
-                    im_protocol::protocol::peer::Kind::PeerChat(chat) => {
-                        Some(("group", chat.chat_id, "update_short_chat_message"))
-                    }
-                    _ => None,
-                })
-            else {
-                return ExternalPushDecision::Skip("new_message_unsupported_peer");
-            };
-
-            return ExternalPushDecision::AllowVisibleMessage(VisibleMessagePushSummary {
-                message_scope,
-                external_push_ctor,
-                message_id: msg.id,
-                peer_id,
-                sender_id: from_id,
-                preview_text: preview.to_string(),
-            });
+        let preview = msg.payload.trim();
+        if preview.is_empty() {
+            return ExternalPushDecision::Skip("empty_payload");
         }
-        _ => {}
+
+        let from_id = msg
+            .from_id
+            .as_ref()
+            .and_then(|peer| peer.kind.as_ref())
+            .and_then(|kind| match kind {
+                im_protocol::protocol::peer::Kind::PeerUser(user) => Some(user.user_id),
+                _ => None,
+            })
+            .unwrap_or(0);
+
+        let Some((message_scope, peer_id, external_push_ctor)) = msg
+            .peer_id
+            .as_ref()
+            .and_then(|peer| peer.kind.as_ref())
+            .and_then(|kind| match kind {
+                im_protocol::protocol::peer::Kind::PeerUser(user) => {
+                    Some(("private", user.user_id, "update_short_message"))
+                }
+                im_protocol::protocol::peer::Kind::PeerChat(chat) => {
+                    Some(("group", chat.chat_id, "update_short_chat_message"))
+                }
+                _ => None,
+            })
+        else {
+            return ExternalPushDecision::Skip("new_message_unsupported_peer");
+        };
+
+        return ExternalPushDecision::AllowVisibleMessage(VisibleMessagePushSummary {
+            message_scope,
+            external_push_ctor,
+            message_id: msg.id,
+            peer_id,
+            sender_id: from_id,
+            preview_text: preview.to_string(),
+        });
     }
 
     ExternalPushDecision::Skip("not_whitelisted_update")

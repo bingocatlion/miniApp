@@ -85,11 +85,6 @@ impl AuthorizationPolicyEventOutboxDispatcher {
         *self.system_metrics.write() = Some(system_metrics);
     }
 
-    #[cfg(test)]
-    pub(crate) fn has_system_metrics(&self) -> bool {
-        self.system_metrics.read().is_some()
-    }
-
     fn with_lease_owner(
         repository: Arc<dyn AuthorizationPolicyEventOutboxRepository>,
         publisher: Arc<dyn AuthorizationPolicyEventPublisher>,

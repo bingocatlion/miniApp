@@ -400,8 +400,7 @@ mod tests {
             let mut guard = self.tasks.lock().unwrap();
             let before_len = guard.len();
             guard.retain(|t| {
-                !(t.status == TaskStatus::Completed
-                    && t.completed_at.map_or(false, |at| at < before))
+                !(t.status == TaskStatus::Completed && t.completed_at.is_some_and(|at| at < before))
             });
             Ok((before_len - guard.len()) as u64)
         }

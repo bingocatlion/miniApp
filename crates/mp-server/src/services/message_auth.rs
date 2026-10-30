@@ -273,8 +273,7 @@ fn is_user_subscribed_to_topic(ctx: &DomainAuthContext, user_id: i64, topic: &st
     };
     ctx.connection_manager
         .get_topic_subscribers(topic)
-        .iter()
-        .any(|id| *id == user_uuid)
+        .contains(&user_uuid)
 }
 
 fn is_active_user(user: &crate::repository::entities::UserEntity) -> bool {

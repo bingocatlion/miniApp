@@ -475,7 +475,7 @@ impl P2pPeerStore for DieselP2pPeerStore {
 #[cfg(feature = "diesel-backend")]
 fn create_peer_table_sql() -> &'static str {
     {
-        return "CREATE TABLE IF NOT EXISTS p2p_peers (\
+        "CREATE TABLE IF NOT EXISTS p2p_peers (\
             app_id BIGINT NOT NULL,\
             account_id BIGINT NOT NULL,\
             device_id BIGINT NOT NULL,\
@@ -489,23 +489,23 @@ fn create_peer_table_sql() -> &'static str {
             expires_at BIGINT NOT NULL,\
             web_relay_only BOOLEAN NOT NULL DEFAULT FALSE,\
             PRIMARY KEY (app_id, account_id, device_id)\
-        )";
+        )"
     }
 }
 
 #[cfg(feature = "diesel-backend")]
 fn create_peer_account_index_sql() -> &'static str {
     {
-        return "CREATE INDEX IF NOT EXISTS idx_p2p_peers_account \
-            ON p2p_peers(app_id, account_id, expires_at)";
+        "CREATE INDEX IF NOT EXISTS idx_p2p_peers_account \
+            ON p2p_peers(app_id, account_id, expires_at)"
     }
 }
 
 #[cfg(feature = "diesel-backend")]
 fn create_peer_endpoint_index_sql() -> &'static str {
     {
-        return "CREATE INDEX IF NOT EXISTS idx_p2p_peers_endpoint \
-            ON p2p_peers(app_id, account_id, device_id, endpoint_id)";
+        "CREATE INDEX IF NOT EXISTS idx_p2p_peers_endpoint \
+            ON p2p_peers(app_id, account_id, device_id, endpoint_id)"
     }
 }
 
@@ -517,7 +517,7 @@ fn execute_peer_upsert(
 ) -> Result<usize, diesel::result::Error> {
     #[cfg(feature = "diesel-backend")]
     {
-        return sql_query(
+        sql_query(
             "INSERT INTO p2p_peers (\
                 app_id, account_id, device_id, endpoint_id, endpoint_ticket,\
                 relay_url, direct_addrs_json, device_name, platform, updated_at,\
@@ -546,7 +546,7 @@ fn execute_peer_upsert(
         .bind::<BigInt, _>(peer.updated_at)
         .bind::<BigInt, _>(peer.expires_at)
         .bind::<Bool, _>(peer.web_relay_only)
-        .execute(conn);
+        .execute(conn)
     }
 }
 
@@ -581,7 +581,7 @@ fn select_peers_sql() -> String {
 fn delete_peer_sql() -> &'static str {
     #[cfg(feature = "diesel-backend")]
     {
-        return "DELETE FROM p2p_peers \
-            WHERE app_id = $1 AND account_id = $2 AND device_id = $3 AND endpoint_id = $4";
+        "DELETE FROM p2p_peers \
+            WHERE app_id = $1 AND account_id = $2 AND device_id = $3 AND endpoint_id = $4"
     }
 }

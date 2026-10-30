@@ -883,7 +883,7 @@ pub fn casbin_domain_matches(policy_domain: &str, target_domain: &str) -> bool {
 }
 
 /// 按固定索引读取 Casbin 规则字段（0..=5 => v0..=v5）
-pub fn casbin_rule_field<'a>(rule: &'a CasbinRule, index: usize) -> Option<&'a str> {
+pub fn casbin_rule_field(rule: &CasbinRule, index: usize) -> Option<&str> {
     match index {
         0 => Some(rule.v0.as_str()),
         1 => Some(rule.v1.as_str()),
@@ -2190,9 +2190,6 @@ pub trait DocumentRepository: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
-    use std::collections::HashMap;
-    use std::sync::Mutex;
 
     // S4-C08 (P2-IM): the in-memory DeviceTokenRepository contract test was removed with the retired plaintext
     // push token store; push endpoint contracts live in repository/device_token_endpoint.rs.

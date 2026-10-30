@@ -4,6 +4,9 @@
 //! being available. The authentication-owned owner authority supplies the
 //! server-verified same-device proof for `other_uids`.
 
+// Staged adapter: not registered until the owner-authority wiring lands; only unit tests drive it today.
+#![cfg_attr(not(test), allow(dead_code))]
+
 use async_trait::async_trait;
 use chrono::Utc;
 use std::sync::Arc;
@@ -527,18 +530,18 @@ mod tests {
     };
     use crate::services::device_token_envelope::DeviceTokenEnvelopeKeyError;
 
+    type RecordedUnregisterRequest = (
+        DeviceTokenEndpointKey,
+        DeviceTokenOwnerRelation,
+        BTreeSet<DeviceTokenOwnerRelation>,
+        Option<u64>,
+    );
+
     #[derive(Default)]
     struct RecordingEndpointRepository {
         registration: Mutex<Option<RegisterDeviceTokenEndpoint>>,
         endpoint: Mutex<Option<DeviceTokenEndpoint>>,
-        unregister_request: Mutex<
-            Option<(
-                DeviceTokenEndpointKey,
-                DeviceTokenOwnerRelation,
-                BTreeSet<DeviceTokenOwnerRelation>,
-                Option<u64>,
-            )>,
-        >,
+        unregister_request: Mutex<Option<RecordedUnregisterRequest>>,
     }
 
     #[async_trait]
@@ -788,6 +791,8 @@ mod tests {
         }
     }
 
+    // Established signature; bundling these parameters into a struct would change its API.
+    #[allow(clippy::too_many_arguments)]
     fn auth_session(
         tenant_id: Uuid,
         app_id: i64,

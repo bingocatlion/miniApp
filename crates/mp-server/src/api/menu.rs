@@ -154,7 +154,7 @@ pub async fn get_menu_tree(
                 Some(tenant_ctx.tenant_id)
             },
             &tenant_ctx.tenant_domain,
-            &*enforcer_guard,
+            &enforcer_guard,
         )
         .await
     {
@@ -194,7 +194,7 @@ pub async fn get_all_menus(
                 Some(tenant_ctx.tenant_id)
             },
             &tenant_ctx.tenant_domain,
-            &*enforcer_guard,
+            &enforcer_guard,
         )
         .await
     {
@@ -365,6 +365,8 @@ pub async fn delete_menu(
 ///
 /// 将指定租户菜单同步为 Casbin 资源策略（数据库）。
 #[post("/api/v1/menu/sync-policies")]
+// Established signature; bundling these parameters into a struct would change its API.
+#[allow(clippy::too_many_arguments)]
 pub async fn sync_menu_policies(
     req: HttpRequest,
     menu_service: web::Data<Arc<MenuService>>,

@@ -8,10 +8,7 @@ mod pg_test_db;
 use std::sync::{Mutex, OnceLock};
 
 use chrono::Utc;
-use mp_server::repository::{
-    AuthorizationPolicyEventOutboxRepository, AuthorizationPolicyRepository,
-    AuthorizationPolicyScope, DatabaseManager,
-};
+use mp_server::repository::{AuthorizationPolicyScope, DatabaseManager};
 use uuid::Uuid;
 
 fn environment_lock() -> &'static Mutex<()> {
@@ -42,6 +39,8 @@ impl Drop for EnvRestore {
 }
 
 #[tokio::test]
+// Test-only: the std Mutex serializes env/DB state for the whole async test body by design.
+#[allow(clippy::await_holding_lock)]
 async fn should_return_same_postgres_policy_event_outbox_when_policy_aggregate_persists_intent() {
     let _guard = environment_lock()
         .lock()

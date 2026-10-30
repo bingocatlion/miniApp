@@ -465,6 +465,8 @@ impl<S: ServerStorage> MessageServer<S> {
 
     /// Bind one transport connection to a server-verified authorization
     /// session. The caller must have already validated the signed token.
+    // Established public signature used by callers; bundling args would change the API.
+    #[allow(clippy::too_many_arguments)]
     pub fn bind_authenticated_connection(
         &self,
         connection_id: &str,

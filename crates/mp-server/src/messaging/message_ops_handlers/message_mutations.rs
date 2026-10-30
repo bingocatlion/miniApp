@@ -364,6 +364,15 @@ impl RpcHandler for MessagesSendReactionNotImplementedHandler {
     }
 }
 
+/// Repositories `ChannelsDeleteMessagesHandler` needs for a local (non-remote) delete.
+type LocalRepositories<'a> = (
+    &'a Arc<dyn MessageRepository>,
+    &'a Arc<dyn DialogRepository>,
+    &'a Arc<dyn ChannelRepository>,
+    &'a Arc<dyn ChannelParticipantRepository>,
+    &'a Arc<UpdatesManager>,
+);
+
 impl ChannelsDeleteMessagesHandler {
     /// Creates a new `ChannelsDeleteMessagesHandler`.
     pub fn new(admin_log: Arc<dyn AdminLogRepository + Send + Sync>) -> Self {
@@ -397,15 +406,7 @@ impl ChannelsDeleteMessagesHandler {
     }
 
     /// Returns the require local repositories.
-    pub(super) fn require_local_repositories(
-        &self,
-    ) -> ProtocolResult<(
-        &Arc<dyn MessageRepository>,
-        &Arc<dyn DialogRepository>,
-        &Arc<dyn ChannelRepository>,
-        &Arc<dyn ChannelParticipantRepository>,
-        &Arc<UpdatesManager>,
-    )> {
+    pub(super) fn require_local_repositories(&self) -> ProtocolResult<LocalRepositories<'_>> {
         let missing = || {
             ProtocolError::InternalError(
                 "channels.deleteMessages requires repository-backed handler".to_string(),

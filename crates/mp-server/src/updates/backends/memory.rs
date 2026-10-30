@@ -278,9 +278,11 @@ impl QtsCounter for MemoryQtsCounter {
 }
 
 /// 内存 L1 transport msg_id 映射存储。
+type DeliveryMsgIdMapKey = (i64, i64, i64, i64);
+
 #[derive(Debug, Default, Clone)]
 pub struct MemoryDeliveryMsgIdMapStore {
-    mappings: Arc<RwLock<HashMap<(i64, i64, i64, i64), DeliveryMsgIdMapping>>>,
+    mappings: Arc<RwLock<HashMap<DeliveryMsgIdMapKey, DeliveryMsgIdMapping>>>,
 }
 
 impl DeliveryMsgIdMapStore for MemoryDeliveryMsgIdMapStore {
@@ -1035,7 +1037,7 @@ impl CleanupTaskStore for MemoryCleanupTaskStore {
         let before_len = tasks.len();
         tasks.retain(|t| {
             !(matches!(t.status, TaskStatus::Completed)
-                && t.completed_at.map_or(false, |ts| ts < before))
+                && t.completed_at.is_some_and(|ts| ts < before))
         });
         Ok((before_len - tasks.len()) as u64)
     }

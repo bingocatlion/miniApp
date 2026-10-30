@@ -144,8 +144,8 @@ struct ChannelMessageRow {
 #[cfg(feature = "diesel")]
 #[derive(Debug, QueryableByName)]
 struct SeqQueueRow {
-    #[diesel(sql_type = BigInt)]
-    id: i64,
+    #[diesel(sql_type = BigInt, column_name = id)]
+    _id: i64,
     #[diesel(sql_type = BigInt)]
     seq: i64,
     #[diesel(sql_type = BigInt)]
@@ -1796,9 +1796,7 @@ fn pts_row_to_message(row: PtsMessageRow) -> Result<UpdateMessage, UpdatesStorag
         seq: row.seq,
         event_id: row.event_id,
         update,
-        pts_count: row
-            .pts_count
-            .unwrap_or_else(|| if row.pts > 0 { 1 } else { 0 }),
+        pts_count: row.pts_count.unwrap_or(if row.pts > 0 { 1 } else { 0 }),
         qts_count: row.qts_count.unwrap_or(0),
         target_device_id: row.target_device_id,
         account_seq: row.account_seq,
@@ -1819,9 +1817,7 @@ fn qts_row_to_message(row: QtsMessageRow) -> Result<UpdateMessage, UpdatesStorag
         event_id: None,
         update,
         pts_count: row.pts_count.unwrap_or(0),
-        qts_count: row
-            .qts_count
-            .unwrap_or_else(|| if row.qts > 0 { 1 } else { 0 }),
+        qts_count: row.qts_count.unwrap_or(if row.qts > 0 { 1 } else { 0 }),
         target_device_id: row.target_device_id,
         account_seq: row.account_seq,
         delivery_seq: row.delivery_seq,
@@ -1840,9 +1836,7 @@ fn channel_row_to_message(row: ChannelMessageRow) -> Result<UpdateMessage, Updat
         seq: row.seq,
         event_id: None,
         update,
-        pts_count: row
-            .pts_count
-            .unwrap_or_else(|| if row.pts > 0 { 1 } else { 0 }),
+        pts_count: row.pts_count.unwrap_or(if row.pts > 0 { 1 } else { 0 }),
         qts_count: row.qts_count.unwrap_or(0),
         target_device_id: row.target_device_id,
         account_seq: row.account_seq,
@@ -2021,7 +2015,7 @@ mod tests {
             delivery_seq: Some(15),
         };
         let seq_row = SeqQueueRow {
-            id: 1,
+            _id: 1,
             seq: 400,
             app_id: 9,
             user_id: 42,

@@ -296,7 +296,6 @@ mod property_tests {
 
                 // Verify configuration is applied correctly by checking behavior
                 let total_messages = handler.get_total_queue_size().await;
-                assert!(total_messages >= 0, "Total queue size should be non-negative");
 
                 // Test that the handler respects the configuration
                 let users_with_messages = handler.get_users_with_queued_messages().await;
@@ -310,10 +309,6 @@ mod property_tests {
                 let final_stats = handler.get_stats().await;
                 assert!(final_stats.messages_queued >= initial_stats.messages_queued,
                     "Message queued count should only increase");
-                assert!(final_stats.current_queue_size >= 0,
-                    "Current queue size should be non-negative");
-                assert!(final_stats.users_with_queued_messages >= 0,
-                    "Users with queued messages should be non-negative");
 
                 // Test 12: Verify offline message creation and properties
                 if !messages.is_empty() && !target_users.is_empty() {

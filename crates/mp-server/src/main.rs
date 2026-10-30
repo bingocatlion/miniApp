@@ -1,45 +1,77 @@
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod api;
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod config;
+#[allow(unused_imports)]
+// shared with the library (dead_code already allowed inside); the binary uses a subset
 mod errors;
+#[allow(unused_imports)]
+// shared with the library (dead_code already allowed inside); the binary uses a subset
 mod i18n;
 // IM / updates / cluster / P2P: feature `im` (backend-copy-plan §4, ADR-0001)
 #[cfg(feature = "im")]
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod messaging;
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod middleware;
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod models;
+#[allow(unused_imports)]
+// shared with the library (dead_code already allowed inside); the binary uses a subset
 mod monitoring;
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod observability;
 #[cfg(feature = "im")]
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod p2p;
-#[allow(dead_code)] // shared with the library; the binary uses a subset
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod roles;
+#[allow(unused_imports)]
+// shared with the library (dead_code already allowed inside); the binary uses a subset
 mod security;
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod services;
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod storage;
 #[cfg(feature = "im")]
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod updates;
 
 #[cfg(feature = "diesel-backend")]
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod db;
 #[cfg(feature = "diesel-backend")]
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod db_types;
 #[cfg(feature = "diesel-backend")]
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod schema;
 
+#[allow(unused_imports)]
+// shared with the library (dead_code already allowed inside); the binary uses a subset
 mod analytics;
+#[allow(unused_imports)]
+// shared with the library (dead_code already allowed inside); the binary uses a subset
 mod audit;
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod cli;
 #[cfg(feature = "im")]
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod cluster;
+#[allow(unused_imports)]
+// shared with the library (dead_code already allowed inside); the binary uses a subset
 mod repository;
 
 #[cfg(feature = "redis-cache")]
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod cache;
 
 #[cfg(feature = "mq-nats")]
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod mq;
 
 #[cfg(feature = "diesel-backend")]
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod migration_gate;
 mod tracing_setup;
 // Same unit-test database isolation as the library test binary (AB-H-26): main.rs recompiles the crate modules.
@@ -66,7 +98,7 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing_actix_web::TracingLogger;
 
-use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use rustls::pki_types::CertificateDer;
 
 /// IM HTTP / WebSocket routes; empty without feature `im` (backend-copy-plan §4).
 fn configure_im_routes(_cfg: &mut web::ServiceConfig) {
@@ -232,7 +264,7 @@ fn load_tls_config(cert_path: &str, key_path: &str) -> std::io::Result<rustls::S
     let key = match rustls_pemfile::private_key(&mut key_reader)
         .map_err(|e| std::io::Error::new(ErrorKind::InvalidData, format!("invalid key pem: {e}")))?
     {
-        Some(k) => PrivateKeyDer::from(k),
+        Some(k) => k,
         None => {
             return Err(std::io::Error::new(
                 ErrorKind::InvalidData,
@@ -560,18 +592,14 @@ async fn main() -> std::io::Result<()> {
             storage_backend,
             app_config.filesystem.clone(),
             file_repository,
-            if let Some(am) = &audit_manager {
-                Some(am.clone())
-            } else {
-                None
-            },
+            audit_manager.as_ref().map(|am| am.clone()),
         );
 
         if let Err(e) = file_svc.init().await {
-            return Err(std::io::Error::new(
-                ErrorKind::Other,
-                format!("Failed to initialize file storage backend: {}", e),
-            ));
+            return Err(std::io::Error::other(format!(
+                "Failed to initialize file storage backend: {}",
+                e
+            )));
         }
 
         log::info!("File service initialized");

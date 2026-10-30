@@ -5,27 +5,18 @@
 //! 2. 更新分片映射表
 //! 3. 通知相关组件（consumer、push 等）重新加载分片
 
-use std::sync::Arc;
-
 use log::{error, info, warn};
 
-use super::registry::{
-    ClusterNodeInfo, ClusterRegistry, NodeStatus, ShardAssignment, SharedClusterRegistry,
-};
+use super::registry::{ClusterNodeInfo, NodeStatus, ShardAssignment, SharedClusterRegistry};
 
 /// 故障转移策略。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FailoverStrategy {
     /// 均匀分配：将故障节点的分片平均分配到所有存活节点。
     RoundRobin,
     /// 最少负载：优先分配到拥有最少分片的节点。
+    #[default]
     LeastLoaded,
-}
-
-impl Default for FailoverStrategy {
-    fn default() -> Self {
-        Self::LeastLoaded
-    }
 }
 
 /// 故障转移事件（通知上层系统）。
@@ -42,7 +33,6 @@ pub struct FailoverEvent {
 pub struct FailoverCoordinator {
     registry: SharedClusterRegistry,
     strategy: FailoverStrategy,
-    local_node_id: u64,
 }
 
 impl FailoverCoordinator {
@@ -50,13 +40,9 @@ impl FailoverCoordinator {
     pub fn new(
         registry: SharedClusterRegistry,
         strategy: FailoverStrategy,
-        local_node_id: u64,
+        _local_node_id: u64,
     ) -> Self {
-        Self {
-            registry,
-            strategy,
-            local_node_id,
-        }
+        Self { registry, strategy }
     }
 
     /// 处理节点故障：将故障节点的分片重新分配。

@@ -374,7 +374,7 @@ impl GroupMembershipRepository for DieselGroupMembershipRepository {
         let periods = self.member_periods(app_id, peer, user_id).await?;
         Ok(periods
             .iter()
-            .any(|p| pts > p.joined_pts && p.left_pts.map_or(true, |left| pts <= left)))
+            .any(|p| pts > p.joined_pts && p.left_pts.is_none_or(|left| pts <= left)))
     }
 
     async fn cutover_chat_to_channel(

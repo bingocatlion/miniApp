@@ -1,5 +1,7 @@
 use mp_server::repository::dialog_repository::{DialogData, DialogRepository};
 
+// Test fixture builder mirroring every DialogData field; a params struct would only add noise.
+#[allow(clippy::too_many_arguments)]
 fn dialog(
     app_id: i64,
     owner_user_id: Option<i64>,

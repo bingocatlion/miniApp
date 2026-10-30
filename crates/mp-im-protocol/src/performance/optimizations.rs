@@ -88,6 +88,8 @@ pub mod optimizations_impl {
         }
 
         /// Update user ID and invalidate caches
+        // Mirrors OnlineRegistry::update_user_id's public Err(()) contract.
+        #[allow(clippy::result_unit_err)]
         pub fn update_user_id(&self, device_id: i64, user_id: i64) -> Result<Option<i64>, ()> {
             let result = self.inner.update_user_id(device_id, user_id);
 

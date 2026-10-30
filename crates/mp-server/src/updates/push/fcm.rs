@@ -190,12 +190,9 @@ impl FcmProvider {
                 config.api_version,
             );
         }
-        let mut client_builder =
-            reqwest::Client::builder().timeout(std::time::Duration::from_secs(10));
+        let client_builder = reqwest::Client::builder().timeout(std::time::Duration::from_secs(10));
         #[cfg(test)]
-        {
-            client_builder = client_builder.no_proxy();
-        }
+        let client_builder = client_builder.no_proxy();
         let client = client_builder.build().unwrap_or_default();
         Self {
             config,
@@ -341,7 +338,7 @@ impl FcmProvider {
             }
         };
 
-        let send_url = match {
+        let send_url = {
             #[cfg(test)]
             {
                 self.test_send_url
@@ -352,7 +349,8 @@ impl FcmProvider {
             {
                 self.config.v1_send_url()
             }
-        } {
+        };
+        let send_url = match send_url {
             Some(url) => url,
             None => return PushResult::Unavailable("FCM v1: missing project_id".to_string()),
         };

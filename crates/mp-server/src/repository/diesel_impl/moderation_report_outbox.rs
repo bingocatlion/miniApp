@@ -580,6 +580,8 @@ fn outbox_mark_failed_sql(dialect: ModerationReportOutboxSqlDialect) -> String {
     )
 }
 
+// Established signature; bundling these parameters into a struct would change its API.
+#[allow(clippy::too_many_arguments)]
 async fn update_lease(
     pool: &DbPool,
     dialect: ModerationReportOutboxSqlDialect,

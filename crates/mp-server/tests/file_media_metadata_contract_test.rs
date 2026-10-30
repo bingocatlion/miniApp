@@ -208,21 +208,22 @@ impl FileRepository for ContractFileRepository {
             .values()
             .filter(|file| {
                 file.deleted_at.is_none()
-                    && filter.app_id.map_or(true, |app_id| file.app_id == app_id)
+                    && filter.app_id.is_none_or(|app_id| file.app_id == app_id)
                     && filter
                         .uploader_id
-                        .map_or(true, |uploader_id| file.uploader_id == uploader_id)
+                        .is_none_or(|uploader_id| file.uploader_id == uploader_id)
                     && filter
                         .bucket
                         .as_ref()
-                        .map_or(true, |bucket| file.bucket == *bucket)
-                    && filter.upload_status.as_ref().map_or(true, |status| {
-                        file.upload_status.as_str() == status.as_str()
-                    })
+                        .is_none_or(|bucket| file.bucket == *bucket)
+                    && filter
+                        .upload_status
+                        .as_ref()
+                        .is_none_or(|status| file.upload_status.as_str() == status.as_str())
             })
             .cloned()
             .collect();
-        items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        items.sort_by_key(|item| std::cmp::Reverse(item.created_at));
         let total = items.len() as i64;
         let offset = pagination.offset() as usize;
         let page_items = items

@@ -1363,8 +1363,6 @@ pub async fn list_admin_file_uploads(
                         100.0
                     } else if let Some(total) = total_parts {
                         ((uploaded_parts as f64 / total as f64) * 100.0).clamp(0.0, 99.9)
-                    } else if file.upload_status.as_str() == "failed" {
-                        0.0
                     } else {
                         0.0
                     };
@@ -1495,6 +1493,8 @@ pub async fn list_admin_file_security(
 
 /// POST /api/v1/admin/files/security/{file_id}/resolve - 后台文件风险处置
 #[post("/api/v1/admin/files/security/{file_id}/resolve")]
+// Established signature; bundling these parameters into a struct would change its API.
+#[allow(clippy::too_many_arguments)]
 pub async fn resolve_admin_file_security(
     req: HttpRequest,
     path: web::Path<String>,

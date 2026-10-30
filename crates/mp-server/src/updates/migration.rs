@@ -12,7 +12,9 @@ use std::sync::Arc;
 use tracing::{debug, error, info, warn};
 
 use super::backends::UpdatesTraitBundle;
-use super::types::{TaskStatus, UpdatePartitionKey, UpdatesStorageError};
+#[cfg(test)]
+use super::types::TaskStatus;
+use super::types::{UpdatePartitionKey, UpdatesStorageError};
 
 /// 迁移进度统计。
 #[derive(Debug, Default)]
@@ -193,7 +195,7 @@ impl DataMigrator {
         stats: &MigrationStats,
     ) -> Result<PartitionMigrationResult, UpdatesStorageError> {
         let mut result = PartitionMigrationResult {
-            partition_key: key.clone(),
+            partition_key: *key,
             pts_count: 0,
             qts_count: 0,
             channel_count: 0,
@@ -271,66 +273,66 @@ impl DataMigrator {
     /// 迁移单个 partition 的计数器状态（PTS / SEQ / QTS）。
     fn migrate_counters(&self, key: &UpdatePartitionKey) -> Result<(), UpdatesStorageError> {
         // PTS 计数器
-        let src_pts = self.source.pts_counter.current_pts(key.clone())?;
+        let src_pts = self.source.pts_counter.current_pts(*key)?;
         if src_pts > 0 {
-            let dst_pts = self.destination.pts_counter.current_pts(key.clone())?;
+            let dst_pts = self.destination.pts_counter.current_pts(*key)?;
             if src_pts > dst_pts {
                 // 目标没有 set_pts 方法，通过 next_pts 推进到目标值。
                 // 这不是最高效的方式，但保证了幂等性。
                 let gap = src_pts - dst_pts;
                 debug!(partition = %key.to_db_key(), src_pts, dst_pts, gap, "advancing PTS counter");
                 for _ in 0..gap {
-                    self.destination.pts_counter.next_pts(key.clone())?;
+                    self.destination.pts_counter.next_pts(*key)?;
                 }
             }
 
             // deleted_pts
-            let src_deleted = self.source.pts_counter.get_deleted_pts(key.clone())?;
+            let src_deleted = self.source.pts_counter.get_deleted_pts(*key)?;
             if src_deleted > 0 {
                 self.destination
                     .pts_counter
-                    .set_deleted_pts(key.clone(), src_deleted)?;
+                    .set_deleted_pts(*key, src_deleted)?;
             }
         }
 
         // SEQ 计数器
-        let src_seq = self.source.seq_counter.current_seq(key.clone())?;
+        let src_seq = self.source.seq_counter.current_seq(*key)?;
         if src_seq > 0 {
-            let dst_seq = self.destination.seq_counter.current_seq(key.clone())?;
+            let dst_seq = self.destination.seq_counter.current_seq(*key)?;
             if src_seq > dst_seq {
                 let gap = src_seq - dst_seq;
                 debug!(partition = %key.to_db_key(), src_seq, dst_seq, gap, "advancing SEQ counter");
                 for _ in 0..gap {
-                    self.destination.seq_counter.next_seq(key.clone())?;
+                    self.destination.seq_counter.next_seq(*key)?;
                 }
             }
         }
 
         // QTS 计数器
-        let src_qts = self.source.qts_counter.current_qts(key.clone())?;
+        let src_qts = self.source.qts_counter.current_qts(*key)?;
         if src_qts > 0 {
-            let dst_qts = self.destination.qts_counter.current_qts(key.clone())?;
+            let dst_qts = self.destination.qts_counter.current_qts(*key)?;
             if src_qts > dst_qts {
                 let gap = src_qts - dst_qts;
                 debug!(partition = %key.to_db_key(), src_qts, dst_qts, gap, "advancing QTS counter");
                 for _ in 0..gap {
-                    self.destination.qts_counter.next_qts(key.clone())?;
+                    self.destination.qts_counter.next_qts(*key)?;
                 }
             }
 
             // confirmed_qts / deleted_qts
-            let src_confirmed = self.source.qts_counter.get_confirmed_qts(key.clone())?;
+            let src_confirmed = self.source.qts_counter.get_confirmed_qts(*key)?;
             if src_confirmed > 0 {
                 self.destination
                     .qts_counter
-                    .update_confirmed_qts(key.clone(), src_confirmed)?;
+                    .update_confirmed_qts(*key, src_confirmed)?;
             }
 
-            let src_deleted_qts = self.source.qts_counter.get_deleted_qts(key.clone())?;
+            let src_deleted_qts = self.source.qts_counter.get_deleted_qts(*key)?;
             if src_deleted_qts > 0 {
                 self.destination
                     .qts_counter
-                    .set_deleted_qts(key.clone(), src_deleted_qts)?;
+                    .set_deleted_qts(*key, src_deleted_qts)?;
             }
         }
 
@@ -344,7 +346,7 @@ impl DataMigrator {
 
         loop {
             let messages = self.source.pts_message_store.get_pts_range(
-                key.clone(),
+                *key,
                 from_pts + 1,
                 from_pts + self.config.page_size,
             )?;
@@ -359,7 +361,7 @@ impl DataMigrator {
             for msg in messages {
                 self.destination
                     .pts_message_store
-                    .append_pts_message(key.clone(), msg)?;
+                    .append_pts_message(*key, msg)?;
             }
 
             total += batch_len;
@@ -376,7 +378,7 @@ impl DataMigrator {
 
         loop {
             let messages = self.source.qts_message_store.get_qts_range(
-                key.clone(),
+                *key,
                 from_qts + 1,
                 from_qts + self.config.page_size,
             )?;
@@ -391,7 +393,7 @@ impl DataMigrator {
             for msg in messages {
                 self.destination
                     .qts_message_store
-                    .append_qts_message(key.clone(), msg)?;
+                    .append_qts_message(*key, msg)?;
             }
 
             total += batch_len;
@@ -411,7 +413,7 @@ impl DataMigrator {
 
         loop {
             let messages = self.source.channel_message_store.get_channel_range(
-                key.clone(),
+                *key,
                 from_pts + 1,
                 from_pts + self.config.page_size,
             )?;
@@ -426,7 +428,7 @@ impl DataMigrator {
             for msg in messages {
                 self.destination
                     .channel_message_store
-                    .append_channel_message(key.clone(), msg)?;
+                    .append_channel_message(*key, msg)?;
             }
 
             total += batch_len;
@@ -438,14 +440,11 @@ impl DataMigrator {
 
     /// 迁移推送进度。
     fn migrate_push_progress(&self, key: &UpdatePartitionKey) -> Result<(), UpdatesStorageError> {
-        let last_seq = self
-            .source
-            .device_push_progress
-            .get_last_pushed_seq(key.clone())?;
+        let last_seq = self.source.device_push_progress.get_last_pushed_seq(*key)?;
         if last_seq > 0 {
             self.destination
                 .device_push_progress
-                .set_last_pushed_seq(key.clone(), last_seq)?;
+                .set_last_pushed_seq(*key, last_seq)?;
         }
         Ok(())
     }
@@ -580,16 +579,16 @@ mod tests {
 
         // Write 3 PTS messages to source
         for i in 1..=3 {
-            src_bundle.pts_counter.next_pts(key.clone()).unwrap();
+            src_bundle.pts_counter.next_pts(key).unwrap();
             src_bundle
                 .pts_message_store
-                .append_pts_message(key.clone(), make_test_message(i, 0, 0))
+                .append_pts_message(key, make_test_message(i, 0, 0))
                 .unwrap();
         }
 
         let migrator =
             DataMigrator::new(src_bundle, dst_bundle.clone(), MigrationConfig::default());
-        let stats = migrator.migrate_partitions(&[key.clone()]);
+        let stats = migrator.migrate_partitions(&[key]);
 
         assert_eq!(stats.pts_messages_migrated.load(Ordering::Relaxed), 3);
 
@@ -610,16 +609,16 @@ mod tests {
         let key = device_key();
 
         for i in 1..=2 {
-            src_bundle.qts_counter.next_qts(key.clone()).unwrap();
+            src_bundle.qts_counter.next_qts(key).unwrap();
             src_bundle
                 .qts_message_store
-                .append_qts_message(key.clone(), make_test_message(0, i, 0))
+                .append_qts_message(key, make_test_message(0, i, 0))
                 .unwrap();
         }
 
         let migrator =
             DataMigrator::new(src_bundle, dst_bundle.clone(), MigrationConfig::default());
-        let stats = migrator.migrate_partitions(&[key.clone()]);
+        let stats = migrator.migrate_partitions(&[key]);
 
         assert_eq!(stats.qts_messages_migrated.load(Ordering::Relaxed), 2);
 
@@ -639,13 +638,13 @@ mod tests {
         for i in 1..=4 {
             src_bundle
                 .channel_message_store
-                .append_channel_message(key.clone(), make_test_message(i, 0, 0))
+                .append_channel_message(key, make_test_message(i, 0, 0))
                 .unwrap();
         }
 
         let migrator =
             DataMigrator::new(src_bundle, dst_bundle.clone(), MigrationConfig::default());
-        let stats = migrator.migrate_partitions(&[key.clone()]);
+        let stats = migrator.migrate_partitions(&[key]);
 
         assert_eq!(stats.channel_messages_migrated.load(Ordering::Relaxed), 4);
     }
@@ -658,18 +657,15 @@ mod tests {
 
         // Advance source PTS to 5
         for _ in 0..5 {
-            src_bundle.pts_counter.next_pts(key.clone()).unwrap();
+            src_bundle.pts_counter.next_pts(key).unwrap();
         }
-        src_bundle
-            .pts_counter
-            .set_deleted_pts(key.clone(), 2)
-            .unwrap();
+        src_bundle.pts_counter.set_deleted_pts(key, 2).unwrap();
 
         let migrator =
             DataMigrator::new(src_bundle, dst_bundle.clone(), MigrationConfig::default());
-        migrator.migrate_partitions(&[key.clone()]);
+        migrator.migrate_partitions(&[key]);
 
-        let dst_pts = dst_bundle.pts_counter.current_pts(key.clone()).unwrap();
+        let dst_pts = dst_bundle.pts_counter.current_pts(key).unwrap();
         assert_eq!(dst_pts, 5);
 
         let dst_deleted = dst_bundle.pts_counter.get_deleted_pts(key).unwrap();
@@ -684,12 +680,12 @@ mod tests {
 
         src_bundle
             .device_push_progress
-            .set_last_pushed_seq(key.clone(), 42)
+            .set_last_pushed_seq(key, 42)
             .unwrap();
 
         let migrator =
             DataMigrator::new(src_bundle, dst_bundle.clone(), MigrationConfig::default());
-        let stats = migrator.migrate_partitions(&[key.clone()]);
+        let stats = migrator.migrate_partitions(&[key]);
 
         assert_eq!(stats.push_progress_migrated.load(Ordering::Relaxed), 1);
         let dst_seq = dst_bundle
@@ -714,17 +710,17 @@ mod tests {
         };
 
         for i in 1..=3 {
-            src_bundle.pts_counter.next_pts(key1.clone()).unwrap();
+            src_bundle.pts_counter.next_pts(key1).unwrap();
             src_bundle
                 .pts_message_store
-                .append_pts_message(key1.clone(), make_test_message(i, 0, 0))
+                .append_pts_message(key1, make_test_message(i, 0, 0))
                 .unwrap();
         }
         for i in 1..=2 {
-            src_bundle.pts_counter.next_pts(key2.clone()).unwrap();
+            src_bundle.pts_counter.next_pts(key2).unwrap();
             src_bundle
                 .pts_message_store
-                .append_pts_message(key2.clone(), make_test_message(i, 0, 0))
+                .append_pts_message(key2, make_test_message(i, 0, 0))
                 .unwrap();
         }
 
@@ -777,7 +773,7 @@ mod tests {
 
         src_bundle
             .device_push_progress
-            .set_last_pushed_seq(key.clone(), 42)
+            .set_last_pushed_seq(key, 42)
             .unwrap();
 
         let config = MigrationConfig {
@@ -786,7 +782,7 @@ mod tests {
             ..Default::default()
         };
         let migrator = DataMigrator::new(src_bundle, dst_bundle.clone(), config);
-        let stats = migrator.migrate_partitions(&[key.clone()]);
+        let stats = migrator.migrate_partitions(&[key]);
 
         assert_eq!(stats.push_progress_migrated.load(Ordering::Relaxed), 0);
         assert_eq!(stats.cleanup_tasks_migrated.load(Ordering::Relaxed), 0);

@@ -89,6 +89,8 @@ pub enum DatabaseBackend {
 }
 
 impl DatabaseBackend {
+    // Inherent parser kept for existing callers; a FromStr impl would change its signature/import requirements.
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Option<Self> {
         match s.to_lowercase().as_str() {
             "diesel" | "postgres" | "postgresql" => Some(Self::Diesel),
@@ -599,6 +601,8 @@ impl DatabaseManager {
     }
 }
 
+// Test-only: std Mutex guards serialize env/fixture state for the whole async test body by design.
+#[allow(clippy::await_holding_lock)]
 #[cfg(test)]
 mod backend_selection_tests {
     use super::*;

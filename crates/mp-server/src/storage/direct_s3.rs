@@ -148,7 +148,7 @@ impl StorageBackend for DirectS3StorageBackend {
         reader
             .read_to_end(&mut data)
             .await
-            .map_err(|e| StorageError::Io(e))?;
+            .map_err(StorageError::Io)?;
 
         self.upload(bucket, file_id, data, content_type).await
     }

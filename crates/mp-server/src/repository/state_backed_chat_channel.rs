@@ -2281,7 +2281,7 @@ impl<S: ChatChannelStateStorage + 'static> ChannelRepository for StateBackedChan
                 .cloned()
                 .collect();
 
-            items.sort_by(|left, right| right.updated_at.cmp(&left.updated_at));
+            items.sort_by_key(|item| std::cmp::Reverse(item.updated_at));
             Ok(paginate_vec(items, pagination))
         })
         .await
@@ -2387,7 +2387,7 @@ impl<S: ChatChannelStateStorage + 'static> ChannelParticipantRepository
                 })
                 .cloned()
                 .collect::<Vec<_>>();
-            items.sort_by(|left, right| right.joined_at.cmp(&left.joined_at));
+            items.sort_by_key(|item| std::cmp::Reverse(item.joined_at));
             Ok(paginate_vec(items, pagination))
         })
         .await
@@ -2694,7 +2694,7 @@ impl<S: ChatChannelStateStorage + 'static> ForumTopicRepository
                 .filter(|topic| topic.channel_id == channel_id)
                 .cloned()
                 .collect();
-            items.sort_by(|left, right| left.id.cmp(&right.id));
+            items.sort_by_key(|left| left.id);
             Ok(paginate_vec(items, pagination))
         })
         .await
@@ -3750,7 +3750,7 @@ impl<S: ChatChannelStateStorage + 'static> MessageRepository for StateBackedMess
     async fn load_all_offline_messages(&self) -> Result<Vec<OfflineMessage>, RepositoryError> {
         read_state(&self.storage, |state| {
             let mut messages: Vec<_> = state.offline_messages.values().cloned().collect();
-            messages.sort_by(|left, right| left.queued_at.cmp(&right.queued_at));
+            messages.sort_by_key(|left| left.queued_at);
             Ok(messages)
         })
         .await
@@ -3767,7 +3767,7 @@ impl<S: ChatChannelStateStorage + 'static> MessageRepository for StateBackedMess
                 .filter(|message| message.target_user_id == user_id)
                 .cloned()
                 .collect();
-            messages.sort_by(|left, right| left.queued_at.cmp(&right.queued_at));
+            messages.sort_by_key(|left| left.queued_at);
             Ok(messages)
         })
         .await

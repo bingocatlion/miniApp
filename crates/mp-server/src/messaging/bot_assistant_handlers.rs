@@ -137,8 +137,8 @@ fn parse_custom_payload(
     let data = req
         .params
         .and_then(|data| data.kind)
-        .and_then(|kind| match kind {
-            data_json::Kind::DataJson(inner) => Some(inner.data),
+        .map(|kind| match kind {
+            data_json::Kind::DataJson(inner) => inner.data,
         })
         .ok_or_else(|| ProtocolError::RpcError {
             code: 400,
@@ -168,7 +168,7 @@ fn command_catalog() -> Vec<BotCommand> {
 fn command_catalog_with_config(runtime_config: &AssistantRuntimeConfig) -> Vec<BotCommand> {
     assistant_command_catalog()
         .into_iter()
-        .filter(|item| is_assistant_command_enabled(item.command, &runtime_config))
+        .filter(|item| is_assistant_command_enabled(item.command, runtime_config))
         .map(|item| BotCommand {
             kind: Some(bot_command::Kind::BotCommand(BotCommandCtor {
                 command: item.command.to_string(),
@@ -542,8 +542,8 @@ mod tests {
         let raw = response
             .result
             .and_then(|result| result.kind)
-            .and_then(|kind| match kind {
-                data_json::Kind::DataJson(inner) => Some(inner.data),
+            .map(|kind| match kind {
+                data_json::Kind::DataJson(inner) => inner.data,
             })
             .expect("data_json payload should exist");
         serde_json::from_str(&raw).expect("payload should be valid json")

@@ -1,7 +1,7 @@
-/// Connection state management for MessageClient
-///
-/// This module defines the connection states and the handler trait for
-/// reacting to state changes.
+//! Connection state management for MessageClient
+//!
+//! This module defines the connection states and the handler trait for
+//! reacting to state changes.
 
 /// Connection states for the MessageClient
 ///

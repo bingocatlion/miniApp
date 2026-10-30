@@ -360,6 +360,8 @@ fn build_channel_difference_timeout(is_final: bool) -> Option<i32> {
 }
 
 /// 基于 channel 切片构建 getChannelDifference 响应（TooLong/Difference）。
+// Established signature; bundling these parameters into a struct would change its API.
+#[allow(clippy::too_many_arguments)]
 pub fn build_channel_difference_from_slice(
     app_id: i64,
     channel_id: i64,
@@ -383,6 +385,8 @@ pub fn build_channel_difference_from_slice(
     )
 }
 
+// Established signature; bundling these parameters into a struct would change its API.
+#[allow(clippy::too_many_arguments)]
 fn build_channel_difference_from_slice_with_counts(
     app_id: i64,
     channel_id: i64,
@@ -1213,6 +1217,8 @@ pub fn build_difference_for_path(
 }
 
 /// 基于 QTS 切片构建 getDifference 响应。
+// Established signature; bundling these parameters into a struct would change its API.
+#[allow(clippy::too_many_arguments)]
 pub fn build_difference_from_qts_slice(
     current_pts: i64,
     current_qts: i64,
@@ -1246,6 +1252,8 @@ pub fn build_difference_from_qts_slice(
 }
 
 /// 基于 PTS 切片构建 getDifference 响应。
+// Established signature; bundling these parameters into a struct would change its API.
+#[allow(clippy::too_many_arguments)]
 pub fn build_difference_from_pts_slice(
     current_pts: i64,
     current_qts: i64,

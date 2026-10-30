@@ -359,7 +359,7 @@ mod tests {
         // Wait for all tasks to complete
         for handle in handles {
             let device_id = handle.await.unwrap();
-            assert!(device_id >= 0 && device_id < 10);
+            assert!((0..10).contains(&device_id));
         }
 
         // Verify final state

@@ -433,9 +433,11 @@ mod tests {
     #[cfg(feature = "diesel-backend")]
     use crate::repository::DatabaseManager;
 
+    type SeenContext = (i64, Option<String>, Option<i64>, Option<i64>);
+
     struct ContextEchoHandler {
         id: i32,
-        seen: Arc<std::sync::Mutex<Option<(i64, Option<String>, Option<i64>, Option<i64>)>>>,
+        seen: Arc<std::sync::Mutex<Option<SeenContext>>>,
     }
 
     impl RpcHandler for ContextEchoHandler {

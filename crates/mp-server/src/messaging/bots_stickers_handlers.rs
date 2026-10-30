@@ -17,7 +17,6 @@ use im_protocol::protocol::{
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
 use prost::Message;
-use uuid::Uuid;
 
 use super::gateway::method_registry::{MethodMeta, MethodRegistry};
 use crate::messaging::connection_manager::ConnectionManager;
@@ -30,7 +29,6 @@ use crate::repository::RepositoryError;
 struct BotsStickersDeps {
     user_repo: Arc<dyn UserRepository>,
     connection_manager: Arc<ConnectionManager>,
-    protocol_id_allocator: Option<Arc<ProtocolIdAllocator>>,
 }
 
 struct BotsStickersNotImplementedHandler {
@@ -648,8 +646,8 @@ impl RpcHandler for BotsMethodHandler {
                     .params
                     .as_ref()
                     .and_then(|value| value.kind.as_ref())
-                    .and_then(|kind| match kind {
-                        data_json::Kind::DataJson(inner) => Some(inner.data.clone()),
+                    .map(|kind| match kind {
+                        data_json::Kind::DataJson(inner) => inner.data.clone(),
                     })
                     .unwrap_or_else(|| "{}".to_string());
                 Ok(
@@ -1128,12 +1126,11 @@ pub fn register_bots_stickers_handlers(
     registry: &mut MethodRegistry,
     user_repo: Arc<dyn UserRepository>,
     connection_manager: Arc<ConnectionManager>,
-    protocol_id_allocator: Arc<ProtocolIdAllocator>,
+    _protocol_id_allocator: Arc<ProtocolIdAllocator>,
 ) {
     let deps = BotsStickersDeps {
         user_repo,
         connection_manager,
-        protocol_id_allocator: Some(protocol_id_allocator),
     };
     let methods: Vec<(i32, &'static str, bool)> = vec![
         (
@@ -1755,7 +1752,6 @@ mod tests {
         let deps = BotsStickersDeps {
             user_repo: user_repo.clone(),
             connection_manager: connection_manager.clone(),
-            protocol_id_allocator: None,
         };
         (deps, user_repo, connection_manager)
     }

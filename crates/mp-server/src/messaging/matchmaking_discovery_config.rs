@@ -5,17 +5,13 @@ use crate::repository::chat_channel_entities::MatchmakingStatus;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum MatchmakingSortStrategy {
+    #[default]
     Recent,
     StartTime,
     OpenSeats,
     Recommended,
-}
-
-impl Default for MatchmakingSortStrategy {
-    fn default() -> Self {
-        Self::Recent
-    }
 }
 
 pub fn resolve_effective_sort(

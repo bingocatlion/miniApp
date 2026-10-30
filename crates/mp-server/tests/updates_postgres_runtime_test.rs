@@ -99,6 +99,8 @@ fn postgres_dead_letter_store() -> Option<Arc<dyn DeadLetterStore>> {
     Some(new_sql_store(pool).expect("create PostgreSQL dead letter store"))
 }
 
+// Test fixture builder mirroring every message field; a params struct would only add noise.
+#[allow(clippy::too_many_arguments)]
 fn runtime_message(
     app_id: i64,
     channel_id: Option<i64>,

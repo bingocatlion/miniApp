@@ -4,8 +4,6 @@
 
 use std::sync::Arc;
 
-use log::debug;
-
 use super::registry::{ClusterRegistry, SharedClusterRegistry};
 
 /// 分片路由器。
