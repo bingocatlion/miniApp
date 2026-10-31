@@ -740,11 +740,26 @@ async fn main() -> std::io::Result<()> {
         "MIN_SDK_VERSION {min_sdk_version}, contract {}",
         version::CONTRACT_RELEASE_ID
     );
+    // 租户目录：public.tenants，30 秒进程内缓存（f2 任务 7.1）；无 Diesel 连接池时一律 1003
+    let tenant_directory: Arc<dyn surfaces::console::TenantDirectory> = {
+        #[cfg(feature = "diesel-backend")]
+        let inner: Arc<dyn surfaces::console::TenantDirectory> = match db_pool.clone() {
+            Some(pool) => Arc::new(surfaces::tenancy::PgTenantDirectory::new(pool)),
+            None => Arc::new(surfaces::console::NoTenantDirectory),
+        };
+        #[cfg(not(feature = "diesel-backend"))]
+        let inner: Arc<dyn surfaces::console::TenantDirectory> =
+            Arc::new(surfaces::console::NoTenantDirectory);
+        Arc::new(surfaces::tenancy::CachedTenantDirectory::new(
+            inner,
+            surfaces::tenancy::TENANT_CACHE_TTL,
+        ))
+    };
     // 控制台链协作者：JWT 验证器由 f3 接入，之前一律 1102
     let surface_chains = surfaces::SurfaceChains {
         console: surfaces::ConsoleDeps {
             verifier: Arc::new(surfaces::console::RejectAllTokens),
-            tenants: Arc::new(tenant_service.clone()),
+            tenants: tenant_directory.clone(),
             permissions: Arc::new(enforcer.clone()),
         },
         features: surfaces::disabled::FeatureSwitches::from_config(&app_config),

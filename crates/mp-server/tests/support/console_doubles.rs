@@ -1,4 +1,7 @@
 //! Test doubles for the console chain (`mp_server::surfaces::console`).
+//!
+//! Shared by several test crates; each uses a subset.
+#![allow(dead_code)]
 
 use futures_util::future::LocalBoxFuture;
 use mp_server::errors::ErrorCode;
@@ -51,7 +54,6 @@ pub struct RecordingChecker {
 }
 
 impl RecordingChecker {
-    #[allow(dead_code)] // used by console_chain_order_test only
     pub fn calls(&self) -> Vec<(String, String, String, String)> {
         self.calls.lock().unwrap().clone()
     }

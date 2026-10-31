@@ -10,6 +10,7 @@ pub mod credentials;
 pub mod disabled;
 pub mod oauth;
 pub mod state;
+pub mod tenancy;
 
 pub use console::ConsoleDeps;
 pub use state::AppState;

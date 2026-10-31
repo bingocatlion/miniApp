@@ -74,7 +74,7 @@ pub trait ConsoleTokenVerifier: Send + Sync + 'static {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TenantInfo {
     pub tenant_id: Uuid,
-    /// `active`, `suspended` or `pending`.
+    /// `tenants.state`: `pending`, `active`, `suspended` or `tombstoned`.
     pub status: String,
     pub default_locale: Option<String>,
 }
@@ -83,22 +83,6 @@ pub struct TenantInfo {
 pub trait TenantDirectory: Send + Sync + 'static {
     /// `Err(TenantNotFound)` when absent; other codes pass through.
     fn lookup(&self, tenant_id: Uuid) -> LocalBoxFuture<'static, Result<TenantInfo, ErrorCode>>;
-}
-
-impl TenantDirectory for Arc<crate::services::TenantService> {
-    fn lookup(&self, tenant_id: Uuid) -> LocalBoxFuture<'static, Result<TenantInfo, ErrorCode>> {
-        let service = self.clone();
-        Box::pin(async move {
-            let tenant = service.get_tenant(tenant_id).await?;
-            Ok(TenantInfo {
-                tenant_id: tenant.id,
-                status: tenant
-                    .status
-                    .unwrap_or_else(|| tenant_status::ACTIVE.to_string()),
-                default_locale: None,
-            })
-        })
-    }
 }
 
 /// Evaluates Casbin `(sub, dom, obj, act)`.
@@ -326,16 +310,6 @@ pub struct ConsoleTenantService<S> {
     tenants: Arc<dyn TenantDirectory>,
 }
 
-/// Maps a tenant status to the refusal code, `None` for active tenants.
-fn status_refusal(status: &str) -> Option<ErrorCode> {
-    match status {
-        tenant_status::ACTIVE => None,
-        tenant_status::SUSPENDED => Some(ErrorCode::TenantSuspended),
-        tenant_status::PENDING => Some(ErrorCode::TenantInactive),
-        _ => Some(ErrorCode::TenantAccessDenied),
-    }
-}
-
 impl<S, B> Service<ServiceRequest> for ConsoleTenantService<S>
 where
     S: Service<ServiceRequest, Response = ServiceResponse<B>, Error = Error> + 'static,
@@ -378,7 +352,10 @@ where
                     Ok(info) => info,
                     Err(code) => return reject(req, code),
                 };
-                if let Some(code) = status_refusal(&info.status) {
+                if let Some(code) = crate::surfaces::tenancy::status_refusal(
+                    &info.status,
+                    crate::surfaces::tenancy::TenantCheckSurface::Console,
+                ) {
                     return reject(req, code);
                 }
                 let principal_locale = req
@@ -473,17 +450,6 @@ mod tests {
         assert_eq!(expected_aud(Surface::Tenant), Some("mp-tenant"));
         assert_eq!(expected_aud(Surface::Admin), Some("mp-ops"));
         assert_eq!(expected_aud(Surface::Dist), None);
-    }
-
-    #[test]
-    fn tenant_status_refusals() {
-        assert_eq!(status_refusal("active"), None);
-        assert_eq!(
-            status_refusal("suspended"),
-            Some(ErrorCode::TenantSuspended)
-        );
-        assert_eq!(status_refusal("pending"), Some(ErrorCode::TenantInactive));
-        assert_eq!(status_refusal("odd"), Some(ErrorCode::TenantAccessDenied));
     }
 
     #[actix_web::test]
