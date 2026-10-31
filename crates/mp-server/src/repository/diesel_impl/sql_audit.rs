@@ -76,6 +76,206 @@ pub fn first_write_outside(statements: &[String], whitelist: &[&str]) -> Option<
     })
 }
 
+/// Marker that exempts a statement from the tenant-predicate check (system / cross-tenant queries).
+pub const SYSTEM_MARKER: &str = "/* system */";
+
+const RLS_EXEMPT_JSON: &str =
+    include_str!("../../../../../docs/detailed-design/db/rls-exempt.json");
+
+fn qualify(name: &str) -> String {
+    if name.contains('.') {
+        name.to_string()
+    } else {
+        format!("public.{name}")
+    }
+}
+
+/// Tables without a tenant column (`rls-exempt.json` `exempt`), qualified.
+fn exempt_tables() -> &'static std::collections::BTreeSet<String> {
+    static SET: std::sync::OnceLock<std::collections::BTreeSet<String>> =
+        std::sync::OnceLock::new();
+    SET.get_or_init(|| {
+        let doc: serde_json::Value =
+            serde_json::from_str(RLS_EXEMPT_JSON).expect("rls-exempt.json parses");
+        doc["exempt"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str())
+            .map(qualify)
+            .collect()
+    })
+}
+
+/// Child tables isolated through a parent (`parent_policy`): table → parent key column, when the policy names one
+/// (`"<schema>.<parent>(<column>)"`).
+fn parent_keys() -> &'static std::collections::BTreeMap<String, String> {
+    static MAP: std::sync::OnceLock<std::collections::BTreeMap<String, String>> =
+        std::sync::OnceLock::new();
+    MAP.get_or_init(|| {
+        let doc: serde_json::Value =
+            serde_json::from_str(RLS_EXEMPT_JSON).expect("rls-exempt.json parses");
+        doc["parent_policy"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(table, policy)| {
+                let p = policy.as_str()?;
+                let (_, rest) = p.split_once('(')?;
+                let (col, _) = rest.split_once(')')?;
+                let col = col.trim();
+                (!col.is_empty() && col.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+                    .then(|| (qualify(table), col.to_string()))
+            })
+            .collect()
+    })
+}
+
+/// Column names referenced by an expression (last name part of each `ColumnRef`), for JOIN conditions, which
+/// `ParseResult::filter_columns` does not cover.
+fn expr_columns(node: Option<&pg_query::protobuf::Node>, out: &mut Vec<String>) {
+    use pg_query::protobuf::node::Node as N;
+    let Some(inner) = node.and_then(|n| n.node.as_ref()) else {
+        return;
+    };
+    match inner {
+        N::ColumnRef(c) => {
+            if let Some(N::String(s)) = c.fields.last().and_then(|f| f.node.as_ref()) {
+                out.push(s.sval.clone());
+            }
+        }
+        N::AExpr(e) => {
+            expr_columns(e.lexpr.as_deref(), out);
+            expr_columns(e.rexpr.as_deref(), out);
+        }
+        N::BoolExpr(b) => b.args.iter().for_each(|a| expr_columns(Some(a), out)),
+        N::TypeCast(t) => expr_columns(t.arg.as_deref(), out),
+        N::NullTest(t) => expr_columns(t.arg.as_deref(), out),
+        N::FuncCall(f) => f.args.iter().for_each(|a| expr_columns(Some(a), out)),
+        N::List(l) => l.items.iter().for_each(|a| expr_columns(Some(a), out)),
+        _ => {}
+    }
+}
+
+/// Columns used in JOIN … ON conditions anywhere in the statement.
+fn join_columns(parsed: &pg_query::ParseResult) -> Vec<String> {
+    let mut out = Vec::new();
+    for (node, ..) in parsed.protobuf.nodes() {
+        if let pg_query::NodeRef::JoinExpr(j) = node {
+            expr_columns(j.quals.as_deref(), &mut out);
+        }
+    }
+    out
+}
+
+/// Tables whose own key is the tenant (`public.tenants.id`).
+const TENANT_KEYED_TABLES: &[(&str, &str)] = &[("public.tenants", "id")];
+
+/// Why `stmt` lacks a tenant predicate, or `None` when it is fine.
+///
+/// SELECT / UPDATE / DELETE touching a tenant table must filter on `tenant_id` (WHERE or JOIN), or on the parent
+/// key of a `parent_policy` child table, or carry [`SYSTEM_MARKER`]. INSERTs are left to RLS `WITH CHECK` and
+/// `NOT NULL tenant_id`.
+pub fn missing_tenant_predicate(stmt: &str) -> Option<String> {
+    if stmt.contains(SYSTEM_MARKER) {
+        return None;
+    }
+    let parsed = match pg_query::parse(sql_text(stmt), pg_query::ParserOptions::DEFAULT) {
+        Ok(p) => p,
+        Err(e) => return Some(format!("unparseable statement: {e}")),
+    };
+    let kinds = parsed.statement_types();
+    if !kinds
+        .iter()
+        .any(|k| matches!(*k, "SelectStmt" | "UpdateStmt" | "DeleteStmt"))
+    {
+        return None;
+    }
+    let tenant_tables: Vec<String> = parsed
+        .tables()
+        .into_iter()
+        .map(|t| qualify(&t))
+        .filter(|t| !t.starts_with("pg_catalog.") && !t.starts_with("information_schema."))
+        .filter(|t| !exempt_tables().contains(t))
+        .collect();
+    if tenant_tables.is_empty() {
+        return None;
+    }
+    let joins = join_columns(&parsed);
+    let filters: Vec<&str> = parsed
+        .filter_columns
+        .iter()
+        .map(|(_, c)| c.as_str())
+        .chain(joins.iter().map(String::as_str))
+        .collect();
+    if filters.contains(&"tenant_id") {
+        return None;
+    }
+    let all_children_keyed = tenant_tables.iter().all(|t| {
+        let key = TENANT_KEYED_TABLES
+            .iter()
+            .find(|(table, _)| table == t)
+            .map(|(_, k)| k.to_string())
+            .or_else(|| parent_keys().get(t).cloned());
+        key.is_some_and(|key| filters.contains(&key.as_str()))
+    });
+    if all_children_keyed {
+        return None;
+    }
+    Some(format!(
+        "no tenant_id predicate on {}",
+        tenant_tables.join(", ")
+    ))
+}
+
+/// All statements of `stmts` that lack a tenant predicate, with the reason.
+pub fn statements_missing_tenant_predicate(stmts: &[String]) -> Vec<(String, String)> {
+    stmts
+        .iter()
+        .filter_map(|s| missing_tenant_predicate(s).map(|why| (why, s.clone())))
+        .collect()
+}
+
+/// Runs `body` with every statement on the single connection of `pool` captured, then panics listing each
+/// statement that lacks a tenant predicate (see [`missing_tenant_predicate`]).
+///
+/// The pool must have `max_size == 1`, so the repository under test uses the captured connection.
+#[macro_export]
+macro_rules! assert_tenant_predicate {
+    ($pool:expr, $body:expr) => {{
+        let pool = &$pool;
+        assert_eq!(
+            pool.max_size(),
+            1,
+            "assert_tenant_predicate! needs a pool with max_size 1"
+        );
+        let capture = {
+            let mut conn = pool.get().expect("checkout for capture");
+            $crate::repository::diesel_impl::sql_audit::SqlCapture::install(&mut conn)
+        };
+        let out = $body;
+        let statements = {
+            let mut conn = pool.get().expect("checkout after body");
+            capture.finish(&mut conn)
+        };
+        let missing =
+            $crate::repository::diesel_impl::sql_audit::statements_missing_tenant_predicate(
+                &statements,
+            );
+        if !missing.is_empty() {
+            let lines: Vec<String> = missing
+                .iter()
+                .map(|(why, sql)| format!("  - {why}\n    {sql}"))
+                .collect();
+            panic!(
+                "statements without a tenant predicate:\n{}",
+                lines.join("\n")
+            );
+        }
+        out
+    }};
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,6 +304,49 @@ mod tests {
         assert!(dml_targets("SELECT set_config($1, $2, true) AS value")
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn tenant_predicate_rules() {
+        assert!(missing_tenant_predicate("SELECT * FROM mp_platform.async_job").is_some());
+        assert!(missing_tenant_predicate(
+            "SELECT * FROM mp_platform.async_job WHERE tenant_id = $1"
+        )
+        .is_none());
+        assert!(missing_tenant_predicate(
+            "SELECT j.* FROM mp_platform.async_job j JOIN public.tenants t ON t.id = j.tenant_id WHERE t.state = $1"
+        )
+        .is_none());
+        assert!(
+            missing_tenant_predicate("/* system */ SELECT * FROM mp_platform.async_job").is_none()
+        );
+        assert!(
+            missing_tenant_predicate("SELECT * FROM mp_platform.platform_settings").is_none(),
+            "exempt"
+        );
+        assert!(
+            missing_tenant_predicate("SELECT * FROM routers WHERE id = 1").is_none(),
+            "exempt unqualified"
+        );
+        assert!(
+            missing_tenant_predicate("DELETE FROM mp_platform.async_job WHERE id = $1").is_some()
+        );
+        assert!(missing_tenant_predicate(
+            "INSERT INTO mp_platform.async_job (tenant_id) VALUES ($1)"
+        )
+        .is_none());
+        assert!(missing_tenant_predicate("SELECT set_config($1, $2, true)").is_none());
+        assert!(
+            missing_tenant_predicate("SELECT state FROM public.tenants WHERE id = $1").is_none()
+        );
+        assert!(missing_tenant_predicate("SELECT * FROM public.tenants").is_some());
+        assert!(
+            missing_tenant_predicate(
+                "SELECT * FROM mp_identity.host_app_admin WHERE host_app_id = $1"
+            )
+            .is_none(),
+            "parent_policy child keyed by its parent"
+        );
     }
 
     #[test]

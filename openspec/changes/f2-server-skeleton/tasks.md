@@ -69,7 +69,7 @@
 - [x] 7.1 `TenantIsolationMiddleware`：租户来自身份；`X-Tenant-Id` 仅 admin scope 且 system tenant 身份生效、否则忽略；租户状态 1303 / 1301（分发 3301）/ 1300，30 秒缓存；验证：`tenant_isolation_middleware_test` 覆盖切换、忽略、三种状态共 6 例
 - [x] 7.2 `TenantTx::run`（事务局部 `ab.tenant_id`）与连接复用不泄漏；验证：`should_have_empty_tenant_setting_when_connection_reused_after_commit` 通过
 - [x] 7.3 `TenantTx::run_system(SystemScope)`：system tenant UUID + `SET LOCAL ROLE mp_ops_readonly | mp_<d>_worker`，写白名单 `tenants`、`tenant_plan`、`approval`、`audit_log`；验证：`should_reject_system_write_when_table_not_whitelisted` 与白名单写成功两例通过
-- [ ] 7.4 `assert_tenant_predicate!`（diesel Instrumentation + `pg_query`，识别 `tenant_id` 谓词或 `/* system */`）；验证：故意遗漏谓词的夹具仓储测试失败并输出 SQL，带 system 标记的查询通过
+- [x] 7.4 `assert_tenant_predicate!`（diesel Instrumentation + `pg_query`，识别 `tenant_id` 谓词或 `/* system */`）；验证：故意遗漏谓词的夹具仓储测试失败并输出 SQL，带 system 标记的查询通过
 - [ ] 7.5 共有用例套件 `tenant_rls_shared_cases!`（未设租户 0 行、未设租户写拒绝、租户 B 看不到 A），应用到第 4 组全部仓储测试与本 change 新增的全部仓储（`rls-exempt.json` 的 `exempt` 表除外）；`docs/migration/tenant-predicate-backlog.md` 清零；验证：`cargo test -p mp-server --test '*_postgres_contract_test'` 全绿且 backlog 文件为空
 - [ ] 7.6 服务启动拒绝属主角色连接；验证：`should_fail_startup_when_connection_role_owns_tables` 通过
 - [ ] 7.7 Casbin 域隔离：用夹具策略验证跨域角色无效与 `*` 域平台角色；验证：`casbin_domain_isolation_test` 两例通过（真实种子策略依赖 f3 的 Casbin 种子任务，届时复跑 CT-04）
