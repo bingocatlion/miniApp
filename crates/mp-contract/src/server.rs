@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::future::Future;
 use std::sync::{Mutex, OnceLock};
 
-use actix_web::{web, HttpRequest, HttpResponse, Responder, ResponseError};
+use actix_web::{web, HttpMessage, HttpRequest, HttpResponse, Responder, ResponseError};
 
 use crate::{HttpMethod, MethodSpec, Surface};
 
@@ -70,6 +70,11 @@ fn actix_method(m: HttpMethod) -> actix_web::Route {
     }
 }
 
+/// Method id of the matched route, inserted into the request extensions before the handler runs
+/// (Casbin `obj`, idempotency and logs read it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MountedMethod(pub &'static str);
+
 /// Mounts method `M` at `{surface prefix}{M::PATH}` and records it in the registry.
 pub fn mount<M, H, W>(cfg: &mut web::ServiceConfig, handler: H, wrap: W)
 where
@@ -78,11 +83,30 @@ where
     H: Handle<M>,
     W: Wrap,
 {
+    mount_scoped::<M, H, W>(cfg, "", handler, wrap)
+}
+
+/// Like [`mount`], but inside a `web::scope(scope_prefix)`: the route is registered relative to
+/// the scope, so the scope's middleware chain applies to it.
+///
+/// # Panics
+/// When the method's full path does not start with `scope_prefix` (a wiring bug).
+pub fn mount_scoped<M, H, W>(cfg: &mut web::ServiceConfig, scope_prefix: &str, handler: H, wrap: W)
+where
+    M: MethodSpec + 'static,
+    M::Req: 'static,
+    H: Handle<M>,
+    W: Wrap,
+{
+    let full = format!("{}{}", M::SURFACE.prefix(), M::PATH);
+    let path = full
+        .strip_prefix(scope_prefix)
+        .unwrap_or_else(|| panic!("{} ({full}) is outside scope {scope_prefix}", M::ID))
+        .to_owned();
     registry()
         .lock()
         .expect("route registry poisoned")
         .insert((M::SURFACE, M::ID));
-    let path = format!("{}{}", M::SURFACE.prefix(), M::PATH);
     let has_body = !matches!(M::METHOD, HttpMethod::Get | HttpMethod::Delete);
     cfg.route(
         &path,
@@ -90,6 +114,7 @@ where
             let handler = handler.clone();
             let wrap = wrap.clone();
             async move {
+                req.extensions_mut().insert(MountedMethod(M::ID));
                 let parsed: M::Req = if has_body && !body.is_empty() {
                     match serde_json::from_slice(&body) {
                         Ok(v) => v,

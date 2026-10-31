@@ -42,7 +42,7 @@
 - 备选：正则匹配 `tenant_id`。否决：误判子查询与列名，`pg_query` 已是 expand-only 检查的依赖。
 
 ### 5. 中间件装配按面拆 scope，Casbin 用方法 ID
-`surfaces/{console,public,dist,oauth,open,health}.rs` 各自构建 `web::scope` 并按 `services/mp-server.md` §5 的执行顺序 `wrap`（actix 逆序）。Casbin 以 scope 级 `CasbinGuard` 实现，`obj` 取路由注册时由 `mp-contract::mount` 写入请求扩展的方法 ID（不再用 URL 匹配），`dom` 取 `TenantContext.tenant_id` 字符串，平台角色策略域 `*`。`default_service` 统一返回 404 / 1002 信封。dist / oauth / open 的凭据中间件（HostSignature、ManifestToken、OAuthClientAuth、DeviceSession、OAuthBearer、Scope）本 change 只定义 trait 槽位与测试替身，真实验证器由 f3 / MVP3 注入。
+`surfaces/{console,public,dist,oauth,open,health}.rs` 各自构建 `web::scope` 并按 `services/mp-server.md` §5 的执行顺序 `wrap`（actix 逆序）。Casbin 以 scope 级 `CasbinGuard` 实现，`obj` 取路由注册时由 `mp-contract::mount` 写入请求扩展的方法 ID（不再用 URL 匹配），`dom` 取 `TenantContext.tenant_id` 字符串，平台角色策略域 `*`。`default_service` 统一返回 404 / 1002 信封。（实现说明，任务 5.9：actix 的 scope 级 `wrap` 在路由匹配之前执行，拿不到方法 ID，因此 Casbin 以 handler 装饰器 `surfaces::console::Guarded` 实现——仍是链中最后一环，`obj` 取静态方法 ID，`mount` 同时把 `MountedMethod` 写入请求扩展；system tenant 运营者经 `X-Tenant-Id` 指向租户时 `TenantContext` 切换，Casbin `dom` 仍为 `*`。控制台 scope 内先认证，未带凭据访问面内未挂载路径得到 1102，带有效凭据得到 1002。）dist / oauth / open 的凭据中间件（HostSignature、ManifestToken、OAuthClientAuth、DeviceSession、OAuthBearer、Scope）本 change 只定义 trait 槽位与测试替身，真实验证器由 f3 / MVP3 注入。
 
 ### 6. X-Tenant-Id 与租户状态
 `TenantIsolationMiddleware` 改为：仅在 admin scope 内读取 `X-Tenant-Id`，且仅当身份 `tenant_id` 为 system tenant 时生效，其他情况忽略不报错（与参考实现的 `is_system_admin` 兼容）。租户状态读取 `tenants.state`，以 30 秒进程内缓存 + 写入时 Redis 失效广播（Redis 不可用时只靠 TTL）。

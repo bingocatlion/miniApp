@@ -687,6 +687,14 @@ async fn main() -> std::io::Result<()> {
         cursor: cursor_codec.clone(),
     });
     let served_surfaces = role_set.surfaces();
+    // 控制台链协作者：JWT 验证器由 f3 接入，之前一律 1102
+    let surface_chains = surfaces::SurfaceChains {
+        console: surfaces::ConsoleDeps {
+            verifier: Arc::new(surfaces::console::RejectAllTokens),
+            tenants: Arc::new(tenant_service.clone()),
+            permissions: Arc::new(enforcer.clone()),
+        },
+    };
 
     let shutdown_timeout = app_config.shutdown.timeout_secs;
     let server = HttpServer::new(move || {
@@ -780,15 +788,12 @@ async fn main() -> std::io::Result<()> {
         }
 
         app
-            // CORS must wrap all request-processing middleware.
-            .wrap(cors)
-            // Tracing 日志中间件
-            .wrap(TracingLogger::default())
-            // HTTP 指标中间件：记录请求量、延迟、in-flight 和字节数。
-            .wrap(middleware::HttpObservabilityMiddleware::new(
-                system_metrics_data.clone(),
-            ))
-            // HTTP 限流中间件（在 auth 之前，按 IP 限流）
+            // actix 先执行最后一个 wrap。执行顺序（mp-server.md §5）：Cors → TracingLogger →
+            // HttpObservability → RequestId → IP 限流 → I18n → 上游 Auth → 上游 TenantIsolation（仅旧路由
+            // 使用，f3 退役）；控制台 scope 内再接 ConsoleAuth → ConsoleTenant → Casbin（surfaces::console）。
+            .wrap(middleware::TenantIsolationMiddleware)
+            .wrap(middleware::AuthMiddleware::new(auth_service_data.clone()))
+            .wrap(middleware::i18n::I18nMiddleware)
             .wrap(middleware::HttpRateLimiter::from_env(
                 middleware::HttpRateLimitConfig {
                     window: std::time::Duration::from_secs(
@@ -803,13 +808,12 @@ async fn main() -> std::io::Result<()> {
                         .unwrap_or(120),
                 },
             ))
-            // 中间件（按逆序执行：最后包装的最先执行）
-            // 执行顺序：AuthMiddleware -> TenantIsolationMiddleware -> I18nMiddleware
-            .wrap(middleware::i18n::I18nMiddleware)
-            .wrap(middleware::TenantIsolationMiddleware)
-            .wrap(middleware::AuthMiddleware::new(auth_service_data.clone()))
-            // RequestId 最后包装 = 最先执行，覆盖所有内层错误响应（各面链顺序在 f2 任务 5.9 / 5.10 重排）
             .wrap(middleware::RequestIdMiddleware)
+            .wrap(middleware::HttpObservabilityMiddleware::new(
+                system_metrics_data.clone(),
+            ))
+            .wrap(TracingLogger::default())
+            .wrap(cors)
             // API 路由（console 面，api / all 角色）
             .configure(|cfg| {
                 if business_routes_enabled {
@@ -817,7 +821,14 @@ async fn main() -> std::io::Result<()> {
                 }
             })
             // 七个面的 scope（在上游路由之后注册，上游同前缀路由先匹配）；未挂载方法 → 404 / 1002
-            .configure(|cfg| surfaces::configure(cfg, &served_surfaces, |_surface, _cfg| {}))
+            .configure(|cfg| {
+                surfaces::configure(
+                    cfg,
+                    &served_surfaces,
+                    &surface_chains,
+                    |_surface, _prefix, _cfg| {},
+                )
+            })
             // Integrated messaging + WebSocket routes (feature `im`, im / all 角色)
             .configure(|cfg| {
                 #[cfg(feature = "im")]
