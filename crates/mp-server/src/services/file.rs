@@ -99,6 +99,21 @@ impl FileService {
             .map_err(|e| AppError::with_message(ErrorCode::ServiceUnavailable, e.to_string()))
     }
 
+    /// 就绪探针：对第一个配置的桶做一次 `exists` 往返（对象不存在也算可达）。
+    pub async fn storage_health(&self) -> Result<(), String> {
+        let bucket = match self.config.storage_mode {
+            StorageModeConfig::Local => self.config.local.buckets.first(),
+            _ => self.config.s3.buckets.first(),
+        }
+        .map(|b| b.name.clone())
+        .ok_or_else(|| "no bucket configured".to_string())?;
+        self.storage
+            .exists(&bucket, ".mp-health")
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
     /// 获取文件系统配置 (用于客户端)
     pub fn get_fs_config(&self) -> FsConfigResponse {
         FsConfigResponse {

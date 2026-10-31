@@ -45,7 +45,7 @@
 - [x] 5.11 安全头与 CORS：`Cache-Control: no-store`（`/.well-known/*` 为 `max-age=300`）、控制台与公开面白名单 CORS、分发与开放 API 无 CORS 但接受 `Origin: null`；验证：`security_headers_test` 4 例通过
 - [x] 5.12 SDK 版本门 1006 与 `GET /api/v1/version`（嵌入 `catalog.json` 的 `contract_release_id`）；验证：`should_return_426_1006_when_sdk_older_than_min` 与版本接口比对 `catalog.json` 的测试通过
 - [x] 5.13 feature 关闭的专用码：搜索 3500、分析 3600、IM 3800 的“已挂载但关闭”响应包装；验证：`feature_disabled_codes_test` 在默认构建下对受 `im` 门控的路由返回 3800，`SEARCH_ENGINE=none` 返回 3500
-- [ ] 5.14 健康端点：`/live`、`/ready`（db、migrations、audit、storage 阻塞；redis、search、analytics 为 degraded）、`/metrics`；验证：`health_ready_test` 覆盖 Redis 停止仍 200、DB 停止 503
+- [x] 5.14 健康端点：`/live`、`/ready`（db、migrations、audit、storage 阻塞；redis、search、analytics 为 degraded）、`/metrics`；验证：`health_ready_test` 覆盖 Redis 停止仍 200、DB 停止 503
 
 ## 6. mp-migrate 与全量 DDL（第 4–6 周，BE1）
 - [x] 6.1 按已接受的 ADR-0001、ADR-0002（`docs/adr/`）落实 DDL 约束：分区表主键与唯一约束含 `created_at`、`tenants` / `host_app_key` / `member_invite` 的 RLS 策略、`auth_session_outbox` 并入 0001、`admin_logs` / `documents` 归 im 组、上游 `audit_logs` 不建；验证：`mp-migrate up` 在空库成功、`mp-migrate check` 对 `rls-exempt.json` 全覆盖、ADR 编号在 `adr-check` 中登记（依赖：f1 任务 1.6、4.12）

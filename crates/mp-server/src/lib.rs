@@ -38,6 +38,8 @@ pub mod services;
 pub mod surfaces;
 // 构建 / 契约版本与 SDK 版本门（1006）
 pub mod version;
+// 健康与就绪探针（f2 任务 5.14）
+pub mod health;
 
 // 安全模块
 pub mod security;

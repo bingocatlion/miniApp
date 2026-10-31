@@ -5,6 +5,8 @@ mod config;
 #[allow(unused_imports)]
 // shared with the library (dead_code already allowed inside); the binary uses a subset
 mod errors;
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
+mod health;
 #[allow(unused_imports)]
 // shared with the library (dead_code already allowed inside); the binary uses a subset
 mod i18n;
@@ -692,6 +694,45 @@ async fn main() -> std::io::Result<()> {
     });
     let served_surfaces = role_set.surfaces();
     let min_sdk_version = version::min_sdk_version_from_env();
+    // 就绪探针（http-surface spec「健康与就绪」）：db / migrations / audit / storage 阻塞，其余降级
+    let health_probes = {
+        let mut probes: Vec<Arc<dyn health::ReadinessProbe>> = Vec::new();
+        #[cfg(feature = "diesel-backend")]
+        {
+            match db_pool.clone() {
+                Some(pool) => probes.push(health::db_probe(pool)),
+                None => probes.push(health::disabled_probe("db")),
+            }
+            probes.push(health::migrations_probe(
+                env::var("DATABASE_URL").unwrap_or_default(),
+                std::time::Duration::from_secs(60),
+            ));
+        }
+        probes.push(health::audit_probe(audit_manager.clone()));
+        probes.push(health::storage_probe(file_service.clone()));
+        // redis / search / analytics 适配器的真实探针由 f4 接入；关闭时报告 disabled
+        probes.push(health::disabled_probe("redis"));
+        probes.push(health::disabled_probe("search"));
+        probes.push(health::disabled_probe("analytics"));
+        #[cfg(feature = "im")]
+        match im_runtime.clone() {
+            Some(im) => probes.push(Arc::new(health::FnProbe::new("im", move || {
+                let im = im.clone();
+                Box::pin(async move {
+                    let (running, _, _) = im.integrated_messaging.get_health_status().await;
+                    if running {
+                        health::ProbeState::Ok
+                    } else {
+                        health::ProbeState::Down("protocol server not running".into())
+                    }
+                })
+            }))),
+            None => probes.push(health::disabled_probe("im")),
+        }
+        #[cfg(not(feature = "im"))]
+        probes.push(health::disabled_probe("im"));
+        health::HealthProbes(probes)
+    };
     log::info!(
         "MIN_SDK_VERSION {min_sdk_version}, contract {}",
         version::CONTRACT_RELEASE_ID
@@ -720,6 +761,11 @@ async fn main() -> std::io::Result<()> {
             .app_data(web::Data::new(tenant_service_data.clone()))
             .app_data(web::Data::new(menu_service_data.clone()))
             .app_data(web::Data::new(user_service_data.clone()));
+
+        // 健康面：live / ready 所有角色都挂；metrics 受 MONITORING_ENABLED 控制
+        app = app
+            .app_data(web::Data::new(health_probes.clone()))
+            .configure(health::configure);
 
         if monitoring_enabled_data {
             app = app

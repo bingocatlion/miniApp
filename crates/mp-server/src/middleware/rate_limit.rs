@@ -407,6 +407,11 @@ where
     forward_ready!(service);
 
     fn call(&self, req: ServiceRequest) -> Self::Future {
+        // 健康面（live / ready / metrics / version）不经限流（http-surface spec「健康端点无需凭据」）
+        if crate::health::is_health_path(req.path()) {
+            let fut = self.service.call(req);
+            return Box::pin(async move { Ok(fut.await?.map_into_left_body()) });
+        }
         let key = self.limiter.extract_key(&req);
         let system_metrics = req
             .app_data::<web::Data<Arc<crate::monitoring::SystemMetrics>>>()
