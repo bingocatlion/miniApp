@@ -6,6 +6,7 @@ pub mod i18n;
 pub mod observability;
 pub mod rate_limit;
 pub mod request_id;
+pub mod security_headers;
 pub mod tenant;
 
 pub use auth::{AuthMiddleware, AuthenticatedSession, AuthenticatedUser};
@@ -14,6 +15,7 @@ pub use casbin::{check_permission, CasbinGuard, Permission};
 pub use observability::HttpObservabilityMiddleware;
 pub use rate_limit::{HttpRateLimitConfig, HttpRateLimiter, RateLimitKeyStrategy};
 pub use request_id::{RequestId, RequestIdMiddleware};
+pub use security_headers::{CorsConfig, SecurityHeaders, SurfaceCors};
 #[allow(unused_imports)]
 pub use tenant::{
     tenant_status, verify_tenant_access, OptionalTenantContext, TenantContext, TenantFilter,

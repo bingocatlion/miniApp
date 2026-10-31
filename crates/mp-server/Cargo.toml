@@ -60,7 +60,6 @@ actix = { version = "0.13", optional = true }
 actix-web = { version = "4.0", features = ["rustls-0_23"] }
 mp-contract = { path = "../mp-contract", features = ["server"] }
 actix-web-actors = { version = "4.0", optional = true }
-actix-cors = "0.7"
 actix-rt = "2.9"
 dashmap = "5.0"
 casbin = "=2.0.9"

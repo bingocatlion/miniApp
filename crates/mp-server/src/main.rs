@@ -89,8 +89,7 @@ mod test_support;
 #[cfg(feature = "im")]
 mod im_bootstrap;
 
-use actix_cors::Cors;
-use actix_web::{http, web, App, HttpServer};
+use actix_web::{web, App, HttpServer};
 use casbin::{CoreApi, DefaultModel, Enforcer};
 use clap::Parser;
 use cli::commands::CommandExecutor;
@@ -657,23 +656,9 @@ async fn main() -> std::io::Result<()> {
     let business_routes_enabled = role_set.surfaces().contains(&roles::Surface::Console);
     // TODO(f2 group 8): start role_set.workers() through the lease framework (no worker exists yet).
 
-    // 读取 CORS 配置
-    let cors_origins = env::var("CORS_ALLOWED_ORIGINS")
-        .unwrap_or_else(|_| "http://localhost:5555,http://127.0.0.1:5555".to_string());
-    let cors_methods = env::var("CORS_ALLOWED_METHODS")
-        .unwrap_or_else(|_| "GET,POST,PUT,DELETE,OPTIONS".to_string());
-    let cors_headers = env::var("CORS_ALLOWED_HEADERS")
-        .unwrap_or_else(|_| "authorization,accept,content-type,x-requested-with".to_string());
-    let cors_credentials = env::var("CORS_SUPPORTS_CREDENTIALS")
-        .unwrap_or_else(|_| "true".to_string())
-        .parse::<bool>()
-        .unwrap_or(true);
-    let cors_max_age = env::var("CORS_MAX_AGE")
-        .unwrap_or_else(|_| "3600".to_string())
-        .parse::<usize>()
-        .unwrap_or(3600);
-
-    log::info!("CORS allowed origins: {}", cors_origins);
+    // CORS 只作用于控制台、公开面与 /api/v1 旧路由（api-conventions §9）
+    let cors_config = middleware::CorsConfig::from_env();
+    log::info!("CORS allowed origins: {:?}", cors_config.allowed_origins);
 
     // 克隆数据用于闭包
     let audit_manager_data = audit_manager.clone();
@@ -715,41 +700,6 @@ async fn main() -> std::io::Result<()> {
 
     let shutdown_timeout = app_config.shutdown.timeout_secs;
     let server = HttpServer::new(move || {
-        // CORS 配置 - 从环境变量读取
-        let mut cors = Cors::default();
-
-        // 添加允许的源
-        for origin in cors_origins.split(',') {
-            let origin = origin.trim();
-            if !origin.is_empty() {
-                if origin == "*" {
-                    cors = cors.allow_any_origin();
-                } else {
-                    cors = cors.allowed_origin(origin);
-                }
-            }
-        }
-
-        // 添加允许的方法
-        let methods: Vec<&str> = cors_methods.split(',').map(|s| s.trim()).collect();
-        cors = cors.allowed_methods(methods);
-
-        // 添加允许的请求头
-        for header in cors_headers.split(',') {
-            let header = header.trim().to_lowercase();
-            if !header.is_empty() {
-                cors = cors.allowed_header(
-                    http::header::HeaderName::from_bytes(header.as_bytes()).unwrap(),
-                );
-            }
-        }
-
-        // 支持凭证和缓存时间
-        if cors_credentials {
-            cors = cors.supports_credentials();
-        }
-        cors = cors.max_age(cors_max_age);
-
         let mut app = App::new()
             .app_data(web::Data::from(app_state.clone()))
             .app_data(web::Data::new(cursor_codec.clone()))
@@ -805,7 +755,7 @@ async fn main() -> std::io::Result<()> {
         }
 
         app
-            // actix 先执行最后一个 wrap。执行顺序（mp-server.md §5）：Cors → TracingLogger →
+            // actix 先执行最后一个 wrap。执行顺序（mp-server.md §5）：SecurityHeaders → Cors → TracingLogger →
             // HttpObservability → RequestId → IP 限流 → I18n → 上游 Auth → 上游 TenantIsolation（仅旧路由
             // 使用，f3 退役）；控制台 scope 内再接 ConsoleAuth → ConsoleTenant → Casbin（surfaces::console）。
             .wrap(middleware::TenantIsolationMiddleware)
@@ -830,7 +780,9 @@ async fn main() -> std::io::Result<()> {
                 system_metrics_data.clone(),
             ))
             .wrap(TracingLogger::default())
-            .wrap(cors)
+            .wrap(middleware::SurfaceCors::new(cors_config.clone()))
+            // Cache-Control 覆盖所有响应（含 CORS 预检）
+            .wrap(middleware::SecurityHeaders)
             // API 路由（console 面，api / all 角色）
             .configure(|cfg| {
                 if business_routes_enabled {
