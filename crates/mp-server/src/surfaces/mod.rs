@@ -6,6 +6,8 @@
 //! envelope (`http-surface` spec「七个面的路径前缀与身份」).
 
 pub mod console;
+pub mod credentials;
+pub mod oauth;
 pub mod state;
 
 pub use console::ConsoleDeps;
@@ -72,6 +74,20 @@ pub struct SurfaceChains {
     pub console: ConsoleDeps,
 }
 
+impl SurfaceChains {
+    /// Chains with no backing services (route listing, startup without identity wiring): every
+    /// console token is rejected (1102), tenant lookups fail with 1003, Casbin denies.
+    pub fn offline() -> Self {
+        Self {
+            console: ConsoleDeps {
+                verifier: std::sync::Arc::new(console::RejectAllTokens),
+                tenants: std::sync::Arc::new(console::NoTenantDirectory),
+                permissions: std::sync::Arc::new(console::DenyAll),
+            },
+        }
+    }
+}
+
 /// Mounts every business surface in `served` as a `web::Scope` carrying its middleware chain.
 /// `mount(surface, scope_prefix, cfg)` registers the surface's catalog methods inside the scope
 /// (see [`mount_method`]); unclaimed paths in the scope answer [`not_mounted`].
@@ -99,12 +115,63 @@ pub fn configure(
                         .wrap(console::ConsoleAuth::new(*surface, deps.verifier.clone())),
                 );
             }
-            // Public / dist / oauth / open chains: f2 task 5.10.
-            _ => {
+            // OAuth scopes add RFC 6749 `error` / `error_description` to error bodies.
+            Surface::Oauth => {
+                cfg.service(scope.wrap(oauth::OAuthErrorFields));
+            }
+            // Public, dist and open API: app-level chain only; dist / OAuth / open credentials
+            // and open API scopes are per-method decorators (`credentials`), because they differ
+            // by method and actix scope middleware runs before route matching.
+            Surface::Public | Surface::Dist | Surface::Open => {
                 cfg.service(scope);
             }
         }
     }
+}
+
+/// Mounts every catalog method this build implements (the domain modules add theirs here from
+/// f3 on); `surface` / `scope_prefix` select the scope being built.
+pub fn mount_all(surface: Surface, scope_prefix: &str, _cfg: &mut web::ServiceConfig) {
+    tracing::debug!(?surface, scope_prefix, "no domain methods mounted yet");
+}
+
+/// Catalog surface name used by `docs/contracts/catalog.json` and the coverage report.
+pub fn surface_name(surface: Surface) -> &'static str {
+    match surface {
+        Surface::Public => "public",
+        Surface::Dev => "dev",
+        Surface::Tenant => "tenant",
+        Surface::Admin => "admin",
+        Surface::Dist => "dist",
+        Surface::Oauth => "oauth",
+        Surface::Open => "open",
+    }
+}
+
+/// `mp-server routes --json` output: `[{"surface":"dev","id":"auth.login"}, …]` for every method
+/// registered with `mp_contract::server::mount*` in this process, sorted.
+pub fn mounted_routes_json() -> serde_json::Value {
+    let routes: Vec<serde_json::Value> = mp_contract::server::mounted()
+        .into_iter()
+        .map(|(surface, id)| serde_json::json!({ "surface": surface_name(surface), "id": id }))
+        .collect();
+    serde_json::Value::Array(routes)
+}
+
+/// Builds the full surface configuration once (all roles) so the mount registry is filled,
+/// then returns [`mounted_routes_json`]; used by the `routes` CLI command.
+pub fn collect_routes(chains: &SurfaceChains) -> serde_json::Value {
+    let all = BTreeSet::from([
+        RoleSurface::Console,
+        RoleSurface::Public,
+        RoleSurface::Dist,
+        RoleSurface::OAuth,
+        RoleSurface::WellKnown,
+        RoleSurface::Open,
+        RoleSurface::Health,
+    ]);
+    let _ = actix_web::App::new().configure(|cfg| configure(cfg, &all, chains, mount_all));
+    mounted_routes_json()
 }
 
 /// Registers method `M` inside the scope `scope_prefix` when its path belongs there (the OAuth

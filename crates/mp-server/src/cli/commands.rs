@@ -71,6 +71,8 @@ impl CommandExecutor {
             Some(Commands::User { command }) => self.handle_user_command(command).await,
             Some(Commands::Config { command }) => self.handle_config_command(command).await,
             Some(Commands::HashPassword { password }) => self.hash_password(password),
+            // 在 main 中于 tracing 初始化之前处理（stdout 只输出 JSON）
+            Some(Commands::Routes { .. }) => Ok(()),
             None => {
                 // 默认启动服务器
                 self.run_server("127.0.0.1", 8080, None).await

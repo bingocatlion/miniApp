@@ -72,6 +72,13 @@ pub enum Commands {
         /// 要哈希的密码
         password: String,
     },
+
+    /// 列出本构建挂载的 catalog 方法（f1 覆盖率报告读取 `--json` 输出）
+    Routes {
+        /// 以 JSON 数组输出 `[{"surface","id"}]`
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 /// 数据库子命令

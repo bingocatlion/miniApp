@@ -152,6 +152,30 @@ impl ConsoleTokenVerifier for RejectAllTokens {
     }
 }
 
+/// Tenant directory with no backend: every lookup is 1003.
+pub struct NoTenantDirectory;
+
+impl TenantDirectory for NoTenantDirectory {
+    fn lookup(&self, _tenant_id: Uuid) -> LocalBoxFuture<'static, Result<TenantInfo, ErrorCode>> {
+        Box::pin(ready(Err(ErrorCode::ServiceUnavailable)))
+    }
+}
+
+/// Permission checker that denies everything.
+pub struct DenyAll;
+
+impl PermissionChecker for DenyAll {
+    fn allowed(
+        &self,
+        _sub: String,
+        _dom: String,
+        _obj: &'static str,
+        _act: &'static str,
+    ) -> LocalBoxFuture<'static, Result<bool, ErrorCode>> {
+        Box::pin(ready(Ok(false)))
+    }
+}
+
 fn system_tenant() -> Uuid {
     Uuid::parse_str(SYSTEM_ADMIN_TENANT_ID).expect("valid system tenant id")
 }

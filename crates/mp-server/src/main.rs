@@ -316,6 +316,23 @@ async fn main() -> std::io::Result<()> {
     // 解析命令行参数
     let cli = Cli::parse();
 
+    // `mp-server routes --json`：只组装路由、不连任何依赖，stdout 只有 JSON（f1 覆盖率报告读取）
+    if let Some(Commands::Routes { json }) = &cli.command {
+        let routes = surfaces::collect_routes(&surfaces::SurfaceChains::offline());
+        if *json {
+            println!("{routes}");
+        } else {
+            for r in routes.as_array().into_iter().flatten() {
+                println!(
+                    "{}\t{}",
+                    r["surface"].as_str().unwrap_or(""),
+                    r["id"].as_str().unwrap_or("")
+                );
+            }
+        }
+        return Ok(());
+    }
+
     // 设置日志级别并初始化 tracing
     env::set_var("RUST_LOG", &cli.log_level);
 
@@ -822,12 +839,7 @@ async fn main() -> std::io::Result<()> {
             })
             // 七个面的 scope（在上游路由之后注册，上游同前缀路由先匹配）；未挂载方法 → 404 / 1002
             .configure(|cfg| {
-                surfaces::configure(
-                    cfg,
-                    &served_surfaces,
-                    &surface_chains,
-                    |_surface, _prefix, _cfg| {},
-                )
+                surfaces::configure(cfg, &served_surfaces, &surface_chains, surfaces::mount_all)
             })
             // Integrated messaging + WebSocket routes (feature `im`, im / all 角色)
             .configure(|cfg| {
