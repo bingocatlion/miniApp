@@ -54,6 +54,8 @@ mod moderation_keyword;
 mod moderation_report_outbox;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod report;
+#[cfg(feature = "tenant-audit")]
+pub mod sql_audit;
 #[cfg(feature = "diesel-backend")]
 mod tenant;
 #[cfg(feature = "diesel-backend")]
@@ -124,7 +126,7 @@ pub use tenant::DieselTenantRepository;
 #[cfg(feature = "im")] // ab_im table (ADR-0007), f2 task 6.15
 pub use tenant_app_mapping::{legacy_ab_app_id, DieselTenantAppMappingRepository};
 #[cfg(feature = "diesel-backend")]
-pub use tenant_tx::TenantTx;
+pub use tenant_tx::{SystemScope, TenantTx};
 #[cfg(feature = "diesel-backend")]
 pub use user::DieselUserRepository;
 

@@ -13,7 +13,7 @@
 //! Writers that omit `tenant_id` get it from the trigger `ab_im.derive_tenant_id()`, which also rejects a row
 //! whose tenant contradicts the app binding or the transaction tenant.
 
-use diesel::connection::Connection;
+use diesel::connection::{Connection, SimpleConnection};
 use diesel::pg::PgConnection;
 use diesel::sql_types::{BigInt, Nullable, Text, Uuid as SqlUuid};
 use diesel::RunQueryDsl;
@@ -23,6 +23,57 @@ use crate::repository::RepositoryError;
 
 /// Name of the transaction-local PostgreSQL setting read by the RLS policies (`rls.sql`).
 pub const TENANT_SETTING: &str = "ab.tenant_id";
+
+/// Tenant of system transactions (`TenantTx::run_system`).
+pub const SYSTEM_TENANT: Uuid = Uuid::nil();
+
+/// Tables a system transaction may write (`services/mp-server.md` §7, `db/schema.md` §12).
+pub const SYSTEM_WRITE_WHITELIST: &[&str] = &[
+    "public.tenants",
+    "mp_saas.tenant_plan",
+    "mp_audit.approval",
+    "mp_audit.audit_log",
+];
+
+/// Domains of the `mp_<d>_worker` roles (`db/roles.sql`).
+pub const WORKER_DOMAINS: &[&str] = &[
+    "platform",
+    "saas",
+    "identity",
+    "developer",
+    "miniapp",
+    "review",
+    "release",
+    "dist",
+    "auth",
+    "search",
+    "analytics",
+    "audit",
+    "notify",
+    "file",
+];
+
+/// Role a system transaction runs as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SystemScope {
+    /// `mp_ops_readonly`: cross-tenant reads for operators.
+    OpsReadonly,
+    /// `mp_<domain>_worker`: background jobs of one domain (RLS `p_worker_all`).
+    Worker(&'static str),
+}
+
+impl SystemScope {
+    /// PostgreSQL role name; unknown worker domains are rejected (the name is interpolated into `SET ROLE`).
+    pub fn role(self) -> Result<String, RepositoryError> {
+        match self {
+            SystemScope::OpsReadonly => Ok("mp_ops_readonly".to_string()),
+            SystemScope::Worker(d) if WORKER_DOMAINS.contains(&d) => Ok(format!("mp_{d}_worker")),
+            SystemScope::Worker(d) => Err(RepositoryError::Configuration(format!(
+                "unknown worker domain {d:?}"
+            ))),
+        }
+    }
+}
 
 #[derive(diesel::QueryableByName)]
 struct TenantRow {
@@ -57,6 +108,50 @@ impl TenantTx {
             f(c)
         });
         tracing::debug!(target: "repository.tenant_tx", %tenant_id, ok = result.is_ok(), "tenant transaction: end");
+        result
+    }
+
+    /// Runs `f` as a system transaction: `ab.tenant_id` = [`SYSTEM_TENANT`], `SET LOCAL ROLE` from `scope`.
+    ///
+    /// Writes are limited to [`SYSTEM_WRITE_WHITELIST`]. With feature `tenant-audit` (tests, staging) every
+    /// statement is captured and a write to any other table rolls the transaction back with
+    /// [`RepositoryError::Validation`]; production relies on the service layer exposing only whitelisted writers.
+    pub fn run_system<T, F>(
+        conn: &mut PgConnection,
+        scope: SystemScope,
+        f: F,
+    ) -> Result<T, RepositoryError>
+    where
+        F: FnOnce(&mut PgConnection) -> Result<T, RepositoryError>,
+    {
+        let role = scope.role()?;
+        tracing::debug!(target: "repository.tenant_tx", %role, "system transaction: begin");
+        let result = conn.transaction::<T, RepositoryError, _>(|c| {
+            diesel::sql_query("SELECT set_config($1, $2, true) AS value")
+                .bind::<Text, _>(TENANT_SETTING)
+                .bind::<Text, _>(SYSTEM_TENANT.to_string())
+                .load::<SettingRow>(c)?;
+            c.batch_execute(&format!("SET LOCAL ROLE {role}"))?;
+            #[cfg(feature = "tenant-audit")]
+            {
+                let capture = super::sql_audit::SqlCapture::install(c);
+                let out = f(c);
+                let statements = capture.finish(c);
+                let out = out?;
+                if let Some((target, stmt)) =
+                    super::sql_audit::first_write_outside(&statements, SYSTEM_WRITE_WHITELIST)
+                {
+                    tracing::error!(target: "repository.tenant_tx", %target, %stmt, "system write outside whitelist");
+                    return Err(RepositoryError::Validation(format!(
+                        "system transaction may not write {target}"
+                    )));
+                }
+                Ok(out)
+            }
+            #[cfg(not(feature = "tenant-audit"))]
+            f(c)
+        });
+        tracing::debug!(target: "repository.tenant_tx", %role, ok = result.is_ok(), "system transaction: end");
         result
     }
 
