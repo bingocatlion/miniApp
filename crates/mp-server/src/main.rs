@@ -16,6 +16,8 @@ mod request_context;
 mod revision;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod surfaces;
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
+mod version;
 // IM / updates / cluster / P2P: feature `im` (backend-copy-plan §4, ADR-0001)
 #[cfg(feature = "im")]
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
@@ -689,6 +691,11 @@ async fn main() -> std::io::Result<()> {
         cursor: cursor_codec.clone(),
     });
     let served_surfaces = role_set.surfaces();
+    let min_sdk_version = version::min_sdk_version_from_env();
+    log::info!(
+        "MIN_SDK_VERSION {min_sdk_version}, contract {}",
+        version::CONTRACT_RELEASE_ID
+    );
     // 控制台链协作者：JWT 验证器由 f3 接入，之前一律 1102
     let surface_chains = surfaces::SurfaceChains {
         console: surfaces::ConsoleDeps {
@@ -756,7 +763,7 @@ async fn main() -> std::io::Result<()> {
 
         app
             // actix 先执行最后一个 wrap。执行顺序（mp-server.md §5）：SecurityHeaders → Cors → TracingLogger →
-            // HttpObservability → RequestId → IP 限流 → I18n → 上游 Auth → 上游 TenantIsolation（仅旧路由
+            // HttpObservability → RequestId → SDK 版本门 → IP 限流 → I18n → 上游 Auth → 上游 TenantIsolation（仅旧路由
             // 使用，f3 退役）；控制台 scope 内再接 ConsoleAuth → ConsoleTenant → Casbin（surfaces::console）。
             .wrap(middleware::TenantIsolationMiddleware)
             .wrap(middleware::AuthMiddleware::new(auth_service_data.clone()))
@@ -775,6 +782,7 @@ async fn main() -> std::io::Result<()> {
                         .unwrap_or(120),
                 },
             ))
+            .wrap(version::SdkVersionGate::new(min_sdk_version))
             .wrap(middleware::RequestIdMiddleware)
             .wrap(middleware::HttpObservabilityMiddleware::new(
                 system_metrics_data.clone(),
@@ -802,6 +810,8 @@ async fn main() -> std::io::Result<()> {
                 #[cfg(not(feature = "im"))]
                 configure_im_routes(cfg);
             })
+            // 健康面：GET /api/v1/version（所有角色）
+            .configure(|cfg| version::configure(cfg, min_sdk_version))
             .default_service(web::to(surfaces::not_mounted))
     });
 

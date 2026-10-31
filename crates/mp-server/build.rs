@@ -27,7 +27,42 @@ fn rust_string(value: &str) -> String {
     format!("{value:?}")
 }
 
+/// Embeds `MP_CONTRACT_RELEASE_ID` and `MP_BUILD` (f2 task 5.12, `GET /api/v1/version`).
+///
+/// Release builds pass `MP_CONTRACT_RELEASE_ID` from `scripts/contract/release-id.mjs`
+/// (`<git sha12>-<contract_hash>`); local builds fall back to `dev-<contract_hash>` so the crate is
+/// not rebuilt on every commit.
+fn embed_release_ids() {
+    let catalog = PathBuf::from("../../docs/contracts/catalog.json");
+    println!("cargo:rerun-if-changed={}", catalog.display());
+    println!("cargo:rerun-if-env-changed=MP_CONTRACT_RELEASE_ID");
+    println!("cargo:rerun-if-env-changed=MP_BUILD");
+    let raw = fs::read_to_string(&catalog)
+        .unwrap_or_else(|error| panic!("read {}: {error}", catalog.display()));
+    let doc: serde_json::Value = serde_json::from_str(&raw).expect("parse catalog.json");
+    let hash = doc["contract_hash"]
+        .as_str()
+        .expect("catalog.json contract_hash")
+        .to_string();
+    let release_id = env::var("MP_CONTRACT_RELEASE_ID")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| format!("dev-{hash}"));
+    assert!(
+        release_id.ends_with(&format!("-{hash}")),
+        "MP_CONTRACT_RELEASE_ID {release_id} does not end with the catalog contract_hash {hash}"
+    );
+    let build = env::var("MP_BUILD")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| env::var("CARGO_PKG_VERSION").expect("CARGO_PKG_VERSION"));
+    println!("cargo:rustc-env=MP_CONTRACT_RELEASE_ID={release_id}");
+    println!("cargo:rustc-env=MP_CONTRACT_HASH={hash}");
+    println!("cargo:rustc-env=MP_BUILD={build}");
+}
+
 fn main() {
+    embed_release_ids();
     let manifest_path = PathBuf::from("config/rpc_method_manifest.json");
     println!("cargo:rerun-if-changed={}", manifest_path.display());
 

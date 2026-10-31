@@ -36,6 +36,8 @@ pub mod revision;
 // 七个 API 面与 AppState（mp-server.md §5–6）
 pub mod services;
 pub mod surfaces;
+// 构建 / 契约版本与 SDK 版本门（1006）
+pub mod version;
 
 // 安全模块
 pub mod security;
