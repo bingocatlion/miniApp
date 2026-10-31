@@ -1,8 +1,9 @@
-//! Tenant-scoped PostgreSQL transactions for the `ab_im` repositories (ADR-0005 option B, ADR-0020 rule 2).
+//! Tenant-scoped PostgreSQL transactions (`services/mp-server.md` §7, `tenant-isolation` spec「事务层设置租户会话变量」).
 //!
-//! Every IM business transaction runs inside [`TenantTx`]: the first statement of the transaction is
+//! Every business transaction (mp_* domains and the `ab_im` repositories) runs inside [`TenantTx`]: the first
+//! statement of the transaction is
 //! `SELECT set_config('ab.tenant_id', $1, true)` (the bindable form of `SET LOCAL ab.tenant_id`), so the RLS
-//! policy `p_tenant_isolation` of every `ab_im` table with a NOT NULL `tenant_id` sees the right tenant and the
+//! policy `p_tenant_isolation` of every table with a NOT NULL `tenant_id` (db/rls.sql) sees the right tenant and the
 //! setting disappears when the transaction ends (pooled connections never keep a tenant).
 //!
 //! IM repositories are keyed by the protocol `app_id`. Each `app_id` is bound to exactly one tenant by
