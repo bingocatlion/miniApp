@@ -97,25 +97,22 @@ fn with_database(url: &str, db: &str) -> String {
     out
 }
 
-/// Ordered list of `up.sql` files: the core group `migrations/`, then the im group `migrations-im/`
-/// (f2 task 2.6, backend-copy-plan.md §5).
+/// Ordered list of `up.sql` files: `db/migrations/core`, then `db/migrations/im` in builds with feature `im`
+/// (f2 design Decision 1 phase 2, task 6.15; ADR-0007 for the im baseline).
 ///
-/// Both groups are applied in every build during phase 1 of f2 design Decision 1 (tests ported onto the upstream
-/// test chain): until task 6.15 regenerates `src/schema.rs` from `db/migrations`, the default build's diesel schema
-/// is the upstream end state, e.g. `users.subject_id/account_kind/...` and `tenant_app_id_mappings.ab_app_id`
-/// (added by `migrations-im/2026-10-27-100002_ab_im_tenant_scope`) and `documents` (im group, ADR-0002). A
-/// core-only database therefore cannot serve the default repositories yet; `MP_TEST_MIGRATION_SET=core`
-/// reproduces that gap (recorded for task 6.15).
+/// `MP_TEST_MIGRATION_SET=core` forces the core group only, also in `im` builds.
 fn migration_files() -> Vec<PathBuf> {
     // MP_TEST_MIGRATIONS_DIR (optional): an alternative migrations directory, used to record RED evidence of
     // schema contract tests against a subset of the migrations without touching the shared tree.
     let roots: Vec<PathBuf> = match std::env::var_os("MP_TEST_MIGRATIONS_DIR") {
         Some(dir) => vec![PathBuf::from(dir)],
         None => {
-            let base = Path::new(env!("CARGO_MANIFEST_DIR"));
-            let mut roots = vec![base.join("migrations")];
-            if std::env::var("MP_TEST_MIGRATION_SET").as_deref() != Ok("core") {
-                roots.push(base.join("migrations-im"));
+            let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../db/migrations");
+            let mut roots = vec![base.join("core")];
+            if cfg!(feature = "im")
+                && std::env::var("MP_TEST_MIGRATION_SET").as_deref() != Ok("core")
+            {
+                roots.push(base.join("im"));
             }
             roots
         }
@@ -274,7 +271,19 @@ pub fn fresh_database_url(label: &str) -> String {
         conn.batch_execute(&sql)
             .unwrap_or_else(|e| panic!("apply {}: {e}", file.display()));
     }
+    if std::env::var_os("MP_TEST_MIGRATIONS_DIR").is_none() {
+        apply_roles_and_rls(&server, &mut conn);
+    }
     bind_default_test_apps(&mut conn);
+    // IM code names ab_im tables unqualified; in deployments the ab_im_app / ab_im_worker roles default to
+    // `search_path = ab_im, public` (db/roles.sql, ADR-0007). Tests connect as the superuser, so the throwaway
+    // database carries the same default (new connections only; set after the migrations ran).
+    if cfg!(feature = "im") && std::env::var("MP_TEST_MIGRATION_SET").as_deref() != Ok("core") {
+        conn.batch_execute(&format!(
+            "ALTER DATABASE \"{name}\" SET search_path = ab_im, public"
+        ))
+        .expect("set ab_im search_path on the throwaway database");
+    }
     tracing::debug!(
         database = %name,
         gate_wait_ms = started.duration_since(waited).as_millis() as u64,
@@ -369,6 +378,27 @@ pub const DEFAULT_TEST_TENANT: &str = "00000000-0000-0000-0000-000000000001";
 /// default app) to [`DEFAULT_TEST_TENANT`]. Since S4-C02 every IM row needs an app bound to a tenant
 /// (ab_im.derive_tenant_id fails closed otherwise); real deployments register apps through provisioning. Skipped
 /// when the alignment migrations are absent (MP_TEST_MIGRATIONS_DIR subsets).
+/// Applies `db/roles.sql` then `db/rls.sql`, as `mp-migrate up` does after the migrations (f2 task 6.15).
+///
+/// Roles and role memberships are cluster-wide, so concurrent test processes serialize on an advisory lock taken
+/// in the server's admin database (advisory locks are per database).
+fn apply_roles_and_rls(server: &str, conn: &mut PgConnection) {
+    const ROLES_LOCK: i64 = 7_230_615;
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../db");
+    let mut admin = PgConnection::establish(server).expect("connect to PostgreSQL test server");
+    admin
+        .batch_execute(&format!("SELECT pg_advisory_lock({ROLES_LOCK})"))
+        .expect("take roles advisory lock");
+    for file in ["roles.sql", "rls.sql"] {
+        let sql = std::fs::read_to_string(base.join(file)).expect("read db sql");
+        conn.batch_execute(&sql)
+            .unwrap_or_else(|e| panic!("apply db/{file}: {e}"));
+    }
+    admin
+        .batch_execute(&format!("SELECT pg_advisory_unlock({ROLES_LOCK})"))
+        .expect("release roles advisory lock");
+}
+
 fn bind_default_test_apps(conn: &mut PgConnection) {
     let default_app = mp_server::config::get_default_app_id();
     let sql = format!(

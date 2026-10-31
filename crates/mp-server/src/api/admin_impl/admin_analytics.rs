@@ -6,7 +6,9 @@ use diesel::sql_types::Bool;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
-use crate::schema::{files, protocol_messages, tenants, users};
+use crate::schema::{files, tenants, users};
+#[cfg(feature = "im")]
+use crate::schema::protocol_messages;
 
 #[cfg(feature = "diesel-backend")]
 type AnalyticsDateTime = DateTime<Utc>;
@@ -225,6 +227,7 @@ fn count_active_tenants(pool: &DbPool) -> Result<u64, String> {
     Ok(total.max(0) as u64)
 }
 
+#[cfg(feature = "im")]
 fn count_messages(
     pool: &DbPool,
     app_id: Option<i64>,
@@ -258,24 +261,34 @@ fn count_messages(
     Ok(total.max(0) as u64)
 }
 
+/// Without feature `im` there are no IM messages to count.
+#[cfg(not(feature = "im"))]
+fn count_messages(
+    _pool: &DbPool,
+    _app_id: Option<i64>,
+    _tenant_id: Option<uuid::Uuid>,
+    _start: DateTime<Utc>,
+    _end: DateTime<Utc>,
+    _message_type_filter: Option<MessageTypeFilter>,
+) -> Result<u64, String> {
+    Ok(0)
+}
+
 fn sum_files(
     pool: &DbPool,
-    app_id: Option<i64>,
+    // IM app id; files are scoped by `files.tenant_id` since f2 task 6.15, so it no longer filters files.
+    _app_id: Option<i64>,
     tenant_id: Option<uuid::Uuid>,
     start: Option<DateTime<Utc>>,
     end: Option<DateTime<Utc>>,
 ) -> Result<u64, String> {
     let mut conn = pool.get().map_err(|err| err.to_string())?;
     let mut query = files::table
-        .inner_join(users::table.on(users::id.eq(files::uploader_id)))
         .filter(files::deleted_at.is_null())
         .into_boxed::<AnalyticsBackend>();
 
     if let Some(tenant_id) = tenant_id {
-        query = query.filter(users::tenant_id.eq(tenant_id));
-    }
-    if let Some(app_id) = app_id {
-        query = query.filter(files::app_id.eq(app_id));
+        query = query.filter(files::tenant_id.eq(tenant_id));
     }
     if let Some(start) = start {
         query = query.filter(files::created_at.ge(analytics_datetime(start)));
@@ -302,6 +315,7 @@ enum MessageTypeFilter {
     Location,
 }
 
+#[cfg(feature = "im")]
 impl MessageTypeFilter {
     fn sql_condition(self) -> &'static str {
         match self {
@@ -337,21 +351,18 @@ impl FileMimeFilter {
 
 fn count_files(
     pool: &DbPool,
-    app_id: Option<i64>,
+    // IM app id; files are scoped by `files.tenant_id` since f2 task 6.15, so it no longer filters files.
+    _app_id: Option<i64>,
     tenant_id: Option<uuid::Uuid>,
     mime_filter: Option<FileMimeFilter>,
 ) -> Result<u64, String> {
     let mut conn = pool.get().map_err(|err| err.to_string())?;
     let mut query = files::table
-        .inner_join(users::table.on(users::id.eq(files::uploader_id)))
         .filter(files::deleted_at.is_null())
         .into_boxed::<AnalyticsBackend>();
 
     if let Some(tenant_id) = tenant_id {
-        query = query.filter(users::tenant_id.eq(tenant_id));
-    }
-    if let Some(app_id) = app_id {
-        query = query.filter(files::app_id.eq(app_id));
+        query = query.filter(files::tenant_id.eq(tenant_id));
     }
     if let Some(mime_filter) = mime_filter {
         query = query.filter(sql::<Bool>(mime_filter.sql_condition()));
@@ -376,7 +387,14 @@ fn ensure_app_id_scope(
     if is_system_admin(user) {
         return Ok(());
     }
-
+    // Tenant ↔ IM app mappings live in ab_im (feature `im`); without IM there is no app scope to check.
+    #[cfg(not(feature = "im"))]
+    {
+        let _ = (pool, app_id);
+        Ok(())
+    }
+    #[cfg(feature = "im")]
+    {
     use crate::schema::tenant_app_id_mappings::dsl as mapping;
 
     let mut conn = pool.get().map_err(|err| err.to_string())?;
@@ -402,6 +420,7 @@ fn ensure_app_id_scope(
         Ok(())
     } else {
         Err(format!("app_id {} is out of tenant scope", app_id))
+    }
     }
 }
 

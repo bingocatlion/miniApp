@@ -40,10 +40,9 @@ mod diesel_tests {
     use diesel::prelude::*;
     #[cfg(feature = "im")]
     use mp_server::repository::chat_channel_entities::{
-        ChannelParticipantRole, ChannelType, ChatType, MatchmakingFilter, MatchmakingStatus,
-        NewChannelEntity, NewChannelParticipantEntity, NewChatEntity, NewChatParticipantEntity,
-        NewForumTopicEntity, NewMatchmakingEntity, ParticipantRole, PrivacyRuleEntity,
-        UpdateMatchmakingEntity,
+        ChannelParticipantRole, ChannelType, ChatType, NewChannelEntity,
+        NewChannelParticipantEntity, NewChatEntity, NewChatParticipantEntity, NewForumTopicEntity,
+        ParticipantRole, PrivacyRuleEntity,
     };
     #[cfg(feature = "im")]
     use mp_server::repository::chat_channel_traits::ChannelFilter;
@@ -51,14 +50,14 @@ mod diesel_tests {
     use mp_server::repository::diesel_impl::{
         DieselChannelParticipantRepository, DieselChannelRepository,
         DieselChatParticipantRepository, DieselChatRepository, DieselContactRepository,
-        DieselForumTopicRepository, DieselJoinRequestRepository, DieselMatchmakingRepository,
+        DieselForumTopicRepository, DieselJoinRequestRepository,
     };
     #[cfg(feature = "im")]
     use mp_server::repository::traits::Pagination;
     #[cfg(feature = "im")]
     use mp_server::repository::{
         ChannelParticipantRepository, ChannelRepository, ChatParticipantRepository, ChatRepository,
-        ContactRepository, ForumTopicRepository, JoinRequestRepository, MatchmakingRepository,
+        ContactRepository, ForumTopicRepository, JoinRequestRepository,
     };
     use std::env;
 
@@ -188,7 +187,7 @@ mod diesel_tests {
         bounded.saturating_add(suffix)
     }
 
-    #[cfg(feature = "im")]
+    #[cfg(any())] // matchmaking helpers: see the compiled-out tests below (f5 task 1.4)
     fn try_get_matchmaking_repo() -> Option<(DieselMatchmakingRepository, mp_server::db::DbPool)> {
         if env::var("DATABASE_URL").is_err() {
             env::set_var("DATABASE_URL", "postgres://mp:mp123@127.0.0.1:5432/mp");
@@ -243,7 +242,7 @@ mod diesel_tests {
         Some((DieselMatchmakingRepository::new(pool.clone()), pool))
     }
 
-    #[cfg(feature = "im")]
+    #[cfg(any())] // matchmaking helpers: see the compiled-out tests below (f5 task 1.4)
     fn cleanup_matchmaking_chat(pool: &mp_server::db::DbPool, chat_id: i64) {
         use mp_server::schema::matchmaking;
 
@@ -596,7 +595,9 @@ mod diesel_tests {
         cleanup_channel(&pool, channel_id);
     }
 
-    #[cfg(feature = "im")]
+    // Compiled out (f2 task 6.15): ADR-0007 does not build matchmaking tables; the repository is im-legacy-keep
+    // code deleted by f5 task 1.4.
+    #[cfg(any())]
     #[tokio::test]
     async fn test_diesel_matchmaking_repository_roundtrip() {
         let (repo, pool) = match try_get_matchmaking_repo() {
@@ -645,7 +646,9 @@ mod diesel_tests {
         cleanup_matchmaking_chat(&pool, chat_id);
     }
 
-    #[cfg(feature = "im")]
+    // Compiled out (f2 task 6.15): ADR-0007 does not build matchmaking tables; the repository is im-legacy-keep
+    // code deleted by f5 task 1.4.
+    #[cfg(any())]
     #[tokio::test]
     async fn test_diesel_matchmaking_repository_search_and_bounds() {
         let (repo, pool) = match try_get_matchmaking_repo() {

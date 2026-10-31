@@ -58,6 +58,9 @@ mod db_types;
 #[cfg(feature = "diesel-backend")]
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod schema;
+#[cfg(feature = "im")]
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
+mod schema_im;
 
 #[allow(unused_imports)]
 // shared with the library (dead_code already allowed inside); the binary uses a subset

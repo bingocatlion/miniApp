@@ -25,6 +25,7 @@ mod device_profile;
 mod device_token_endpoint;
 #[cfg(feature = "im")]
 mod dialog;
+#[cfg(feature = "im")] // ab_im table (ADR-0007), f2 task 6.15
 mod document;
 #[cfg(feature = "im")]
 mod feed_interaction;
@@ -45,6 +46,7 @@ mod moderation;
 #[cfg(feature = "im")]
 mod moderation_report_outbox;
 mod tenant;
+#[cfg(feature = "im")] // ab_im table (ADR-0007), f2 task 6.15
 mod tenant_app_mapping;
 mod user;
 
@@ -74,6 +76,7 @@ pub use device_profile::ScyllaDeviceProfileRepository;
 pub use device_token_endpoint::ScyllaDeviceTokenEndpointRepository;
 #[cfg(feature = "im")]
 pub use dialog::ScyllaDialogRepository;
+#[cfg(feature = "im")] // ab_im table (ADR-0007), f2 task 6.15
 pub use document::ScyllaDocumentRepository;
 #[cfg(feature = "im")]
 pub use feed_interaction::ScyllaFeedInteractionRepository;
@@ -94,6 +97,7 @@ pub use moderation::{ScyllaModerationKeywordRepository, ScyllaReportRepository};
 #[cfg(feature = "im")]
 pub use moderation_report_outbox::ScyllaModerationReportOutboxRepository;
 pub use tenant::ScyllaTenantRepository;
+#[cfg(feature = "im")] // ab_im table (ADR-0007), f2 task 6.15
 pub use tenant_app_mapping::ScyllaTenantAppMappingRepository;
 pub use user::ScyllaUserRepository;
 
@@ -365,6 +369,7 @@ mod tests {
     }
 
     /// 测试 ScyllaDB 文档存储库实现
+    #[cfg(feature = "im")]
     #[test]
     fn test_scylla_document_repository_exists() {
         let type_name = std::any::type_name::<ScyllaDocumentRepository>();

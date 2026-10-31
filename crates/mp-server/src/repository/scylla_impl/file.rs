@@ -27,7 +27,7 @@ pub struct ScyllaFileRepository {
 #[scylla(crate = scylla)]
 struct FileRow {
     id: Uuid,
-    app_id: i64,
+    tenant_id: Uuid,
     uploader_id: i64,
     file_id: String,
     original_name: String,
@@ -67,7 +67,7 @@ struct FileRow {
 #[scylla(crate = scylla)]
 struct NewFileRow {
     id: Uuid,
-    app_id: i64,
+    tenant_id: Uuid,
     uploader_id: i64,
     file_id: String,
     original_name: String,
@@ -126,7 +126,7 @@ struct UpdateFileRow {
     id: Uuid,
 }
 
-const SELECT_COLUMNS: &str = "id, app_id, uploader_id, file_id, original_name, \
+const SELECT_COLUMNS: &str = "id, tenant_id, uploader_id, file_id, original_name, \
     file_size, md5_hash, mime_type, encrypt_type, content_type, storage_mode, \
     bucket, storage_path, is_multipart, multipart_upload_id, total_parts, \
     uploaded_parts, upload_status, created_at, updated_at, completed_at, \
@@ -145,7 +145,7 @@ impl ScyllaFileRepository {
             .query_unpaged(
                 "CREATE TABLE IF NOT EXISTS files (\
                     id uuid PRIMARY KEY,\
-                    app_id bigint,\
+                    tenant_id uuid,\
                     uploader_id bigint,\
                     file_id text,\
                     original_name text,\
@@ -209,7 +209,7 @@ impl ScyllaFileRepository {
 
         Some(FileEntity {
             id: row.id,
-            app_id: row.app_id,
+            tenant_id: row.tenant_id,
             uploader_id: row.uploader_id,
             file_id: row.file_id,
             original_name: row.original_name,
@@ -246,8 +246,8 @@ impl ScyllaFileRepository {
     }
 
     fn matches_filter(entity: &FileEntity, filter: &FileFilter) -> bool {
-        if let Some(app_id) = filter.app_id {
-            if entity.app_id != app_id {
+        if let Some(tenant_id) = filter.tenant_id {
+            if entity.tenant_id != tenant_id {
                 return false;
             }
         }
@@ -354,19 +354,19 @@ impl FileRepository for ScyllaFileRepository {
 
     async fn find_by_md5(
         &self,
-        app_id: i64,
+        tenant_id: Uuid,
         bucket: &str,
         md5: &str,
     ) -> Result<Option<FileEntity>, RepositoryError> {
         self.observe_slow_query("file_repository.scylladb.find_by_md5", async move {
             let query = format!(
-                "SELECT {} FROM files WHERE app_id = ? AND bucket = ? AND md5_hash = ? AND upload_status = ? ALLOW FILTERING",
+                "SELECT {} FROM files WHERE tenant_id = ? AND bucket = ? AND md5_hash = ? AND upload_status = ? ALLOW FILTERING",
                 SELECT_COLUMNS
             );
 
             let result = self
                 .session
-                .query_unpaged(query.as_str(), (app_id, bucket, md5, "completed"))
+                .query_unpaged(query.as_str(), (tenant_id, bucket, md5, "completed"))
                 .await
                 .map_err(|e| RepositoryError::Query(e.to_string()))?;
 
@@ -404,7 +404,7 @@ impl FileRepository for ScyllaFileRepository {
 
         let params = NewFileRow {
             id: file.id,
-            app_id: file.app_id,
+            tenant_id: file.tenant_id,
             uploader_id: file.uploader_id,
             file_id: file.file_id.clone(),
             original_name: file.original_name.clone(),
@@ -446,7 +446,7 @@ impl FileRepository for ScyllaFileRepository {
 
             Ok(FileEntity {
                 id: file.id,
-                app_id: file.app_id,
+                tenant_id: file.tenant_id,
                 uploader_id: file.uploader_id,
                 file_id: file.file_id,
                 original_name: file.original_name,
@@ -553,7 +553,7 @@ impl FileRepository for ScyllaFileRepository {
 
             Ok(FileEntity {
                 id: existing.id,
-                app_id: existing.app_id,
+                tenant_id: existing.tenant_id,
                 uploader_id: existing.uploader_id,
                 file_id: existing.file_id,
                 original_name: existing.original_name,

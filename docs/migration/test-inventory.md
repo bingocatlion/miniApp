@@ -6,8 +6,8 @@
 
 | 类别 | 含义 | 文件数 |
 |---|---|---|
-| keep | 原样迁入，默认 feature 下运行 | 39 |
-| gate-im | 迁入，`[[test]] required-features = ["im"]` | 39 |
+| keep | 原样迁入，默认 feature 下运行 | 37 |
+| gate-im | 迁入，`[[test]] required-features = ["im"]` | 41 |
 | gate-scylla | 迁入，需 `scylla`（IM 相关同时需 `im`） | 14 |
 | delete | 不迁入 | 10 |
 | required-features | 迁入，需非默认 feature（`mq-nats` / `search-typesense` / `otel` / `im`） | 17 |
@@ -61,7 +61,7 @@
 | `dialog_repository_postgres_contract_test.rs` | gate-im | im |  |
 | `dialog_repository_scylla_contract_test.rs` | gate-scylla | scylla, im |  |
 | `diesel_like_escape_contract_test.rs` | keep |  |  |
-| `document_repository_postgres_contract_test.rs` | keep |  | P0 必绿 |
+| `document_repository_postgres_contract_test.rs` | gate-im | im | 任务 6.15：`documents` 在 `ab_im`（ADR-0007） |
 | `embedding_provider_test.rs` | required-features | search-typesense | 上游已有 |
 | `external_push_native_repository_contract_test.rs` | gate-im | im |  |
 | `file_api_abort_regression_test.rs` | keep |  |  |
@@ -122,7 +122,7 @@
 | `support/storage_parity_contract_auth.rs` | keep |  | modify：`ab_` schema / 前缀改名 |
 | `support/storage_parity_contract_im.rs` | gate-im | im | 仅被 gate im 测试 include |
 | `support/updates_store_parity_contract.rs` | gate-im | im | 仅被 gate im 测试 include |
-| `tenant_app_mapping_repository_postgres_contract_test.rs` | keep |  | P0 必绿 |
+| `tenant_app_mapping_repository_postgres_contract_test.rs` | gate-im | im | 任务 6.15：`tenant_app_id_mappings` 在 `ab_im`（ADR-0007） |
 | `tenant_app_mapping_scylla_test.rs` | gate-scylla | scylla |  |
 | `tenant_repository_postgres_contract_test.rs` | keep |  | P0 必绿 |
 | `updates_async_difference_test.rs` | gate-im | im |  |

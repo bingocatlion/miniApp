@@ -53,7 +53,8 @@ impl MenuRepository for DieselMenuRepository {
                 let menu = routers::table
                     .find(id)
                     .filter(routers::deleted_at.is_null())
-                    .first::<Router>(&mut conn)
+                    .select(Router::as_select())
+                    .first(&mut conn)
                     .optional()?;
 
                 Ok(menu.map(MenuEntity::from))
@@ -83,6 +84,7 @@ impl MenuRepository for DieselMenuRepository {
                             .filter(routers::deleted_at.is_null())
                             .filter(routers::status.eq(1))
                             .order(routers::order_no.asc())
+                            .select(Router::as_select())
                             .load(&mut conn)?
                     }
                     None => routers::table
@@ -90,6 +92,7 @@ impl MenuRepository for DieselMenuRepository {
                         .filter(routers::deleted_at.is_null())
                         .filter(routers::status.eq(1))
                         .order(routers::order_no.asc())
+                        .select(Router::as_select())
                         .load(&mut conn)?,
                 };
 
@@ -113,6 +116,7 @@ impl MenuRepository for DieselMenuRepository {
                     .filter(routers::deleted_at.is_null())
                     .filter(routers::status.eq(1))
                     .order(routers::order_no.asc())
+                    .select(Router::as_select())
                     .load(&mut conn)?;
 
                 Ok(children.into_iter().map(MenuEntity::from).collect())
@@ -151,6 +155,7 @@ impl MenuRepository for DieselMenuRepository {
 
                 let created: Router = diesel::insert_into(routers::table)
                     .values(new_menu)
+                    .returning(Router::as_returning())
                     .get_result(&mut conn)?;
 
                 Ok(MenuEntity::from(created))
@@ -193,6 +198,7 @@ impl MenuRepository for DieselMenuRepository {
 
                 let updated: Router = diesel::update(routers::table.find(id))
                     .set(diesel_update)
+                    .returning(Router::as_returning())
                     .get_result(&mut conn)?;
 
                 Ok(MenuEntity::from(updated))
@@ -269,6 +275,7 @@ impl MenuRepository for DieselMenuRepository {
                     .order(routers::order_no.asc())
                     .offset(pagination.offset() as i64)
                     .limit(pagination.page_size as i64)
+                    .select(Router::as_select())
                     .load(&mut conn)?;
 
                 let items: Vec<MenuEntity> = menus.into_iter().map(MenuEntity::from).collect();

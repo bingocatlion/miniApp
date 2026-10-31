@@ -57,44 +57,13 @@ impl<'a> MakeWriter<'a> for CapturedLogs {
     }
 }
 
-/// Original PostgreSQL setup SQL (tables already exist from migrations; seed rows are inserted).
+/// Tenant that owns the test files (`files.tenant_id` references `tenants`, f2 task 6.15).
+const TENANT: &str = "018fd2ea-1b4c-7c11-8b77-0000000000aa";
+
+/// Seed rows on top of the migrated schema (`db/migrations/core`).
 const SETUP_SQL: &str = r#"
-            CREATE TABLE IF NOT EXISTS public.files (
-                id TEXT PRIMARY KEY,
-                uploader_id BIGINT NOT NULL,
-                file_id VARCHAR(200) NOT NULL,
-                original_name VARCHAR(255) NOT NULL,
-                file_size BIGINT NOT NULL,
-                md5_hash VARCHAR(32) NOT NULL,
-                mime_type VARCHAR(100),
-                encrypt_type TEXT NOT NULL,
-                content_type TEXT NOT NULL,
-                storage_mode TEXT NOT NULL,
-                bucket VARCHAR(100) NOT NULL,
-                storage_path VARCHAR(500) NOT NULL,
-                is_multipart BOOLEAN,
-                multipart_upload_id VARCHAR(200),
-                total_parts INTEGER,
-                uploaded_parts INTEGER,
-                upload_status TEXT NOT NULL,
-                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                completed_at TEXT,
-                deleted_at TEXT,
-                encryption_key VARCHAR(128),
-                app_id BIGINT NOT NULL DEFAULT 0,
-                media_role VARCHAR(32),
-                relation_flags INTEGER,
-                variant_type VARCHAR(64),
-                variant_param_hash BIGINT,
-                source_uuid VARCHAR(64),
-                source_file_id VARCHAR(256),
-                cover_file_id VARCHAR(256),
-                cover_params_json TEXT,
-                media_metadata_json TEXT,
-                processing_status VARCHAR(32),
-                processing_error_json TEXT
-            );
+            INSERT INTO public.tenants (id, name, domain)
+            VALUES ('018fd2ea-1b4c-7c11-8b77-0000000000aa', 'File tests', 'files.test');
             "#;
 
 fn pg_pool() -> mp_server::db::DbPool {
@@ -132,7 +101,7 @@ fn postgres_file_repository_real_diesel_path_emits_slow_query_log() {
         let repo = DieselFileRepository::new(pool);
         let result = runtime.block_on(repo.create(NewFileEntity {
             id: file_uuid,
-            app_id: 42,
+            tenant_id: Uuid::parse_str(TENANT).expect("valid tenant uuid"),
             uploader_id: 84,
             file_id: "commercial-launch-file-ff01".to_string(),
             original_name: "Commercial Launch File.pdf".to_string(),
@@ -175,7 +144,7 @@ fn postgres_file_repository_real_diesel_path_emits_slow_query_log() {
 
     let file = result.expect("postgres diesel file create should succeed");
     assert_eq!(file.id, file_uuid);
-    assert_eq!(file.app_id, 42);
+    assert_eq!(file.tenant_id.to_string(), TENANT);
     assert_eq!(file.uploader_id, 84);
     assert_eq!(file.file_id, "commercial-launch-file-ff01");
     assert_eq!(file.original_name, "Commercial Launch File.pdf");

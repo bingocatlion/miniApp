@@ -1993,7 +1993,8 @@ pub trait MessageRepository: Send + Sync {
 /// 文件查询过滤器
 #[derive(Debug, Clone, Default)]
 pub struct FileFilter {
-    pub app_id: Option<i64>,
+    /// 租户隔离键（`files.tenant_id`）。
+    pub tenant_id: Option<Uuid>,
     pub uploader_id: Option<i64>,
     pub bucket: Option<String>,
     pub upload_status: Option<String>,
@@ -2011,7 +2012,7 @@ pub trait FileRepository: Send + Sync {
     /// 根据 MD5 查找文件（用于秒传）
     async fn find_by_md5(
         &self,
-        app_id: i64,
+        tenant_id: Uuid,
         bucket: &str,
         md5: &str,
     ) -> Result<Option<FileEntity>, RepositoryError>;
@@ -2046,22 +2047,22 @@ pub trait FileRepository: Send + Sync {
         pagination: Pagination,
     ) -> Result<PagedResult<FileEntity>, RepositoryError>;
 
-    /// 根据视频文件 ID 查找同 app_id 下已经关联或可推导的封面文件。
+    /// 根据视频文件 ID 查找同租户下已经关联或可推导的封面文件。
     async fn find_cover_for_video(
         &self,
-        app_id: i64,
+        tenant_id: Uuid,
         video_file_id: &str,
     ) -> Result<Option<FileEntity>, RepositoryError> {
         let Some(video) = self.find_by_file_id(video_file_id).await? else {
             return Ok(None);
         };
-        if video.app_id != app_id {
+        if video.tenant_id != tenant_id {
             return Ok(None);
         }
 
         if let Some(ref cover_file_id) = video.cover_file_id {
             return match self.find_by_file_id(cover_file_id).await? {
-                Some(cover) if cover.app_id == app_id && cover.deleted_at.is_none() => {
+                Some(cover) if cover.tenant_id == tenant_id && cover.deleted_at.is_none() => {
                     Ok(Some(cover))
                 }
                 _ => Ok(None),
@@ -2071,7 +2072,7 @@ pub trait FileRepository: Send + Sync {
         let Some(ref source_uuid) = video.source_uuid else {
             return Ok(None);
         };
-        let variants = self.list_by_source_uuid(app_id, source_uuid).await?;
+        let variants = self.list_by_source_uuid(tenant_id, source_uuid).await?;
         Ok(variants.into_iter().find(|file| {
             file.deleted_at.is_none()
                 && file.media_role.as_deref() == Some("cover")
@@ -2083,13 +2084,13 @@ pub trait FileRepository: Send + Sync {
     /// 列出同一原始媒体资源 UUID 下的所有文件变体。
     async fn list_by_source_uuid(
         &self,
-        app_id: i64,
+        tenant_id: Uuid,
         source_uuid: &str,
     ) -> Result<Vec<FileEntity>, RepositoryError> {
         let page = self
             .list(
                 FileFilter {
-                    app_id: Some(app_id),
+                    tenant_id: Some(tenant_id),
                     ..Default::default()
                 },
                 Pagination::new(1, 10_000),

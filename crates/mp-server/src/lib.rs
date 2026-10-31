@@ -14,6 +14,9 @@ pub mod db;
 mod db_types;
 #[cfg(feature = "diesel-backend")]
 pub mod schema;
+// ab_im 表（feature `im`，由 schema.rs 重新导出）
+#[cfg(feature = "im")]
+pub mod schema_im;
 #[cfg(test)]
 mod test_support;
 

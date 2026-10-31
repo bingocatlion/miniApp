@@ -171,8 +171,6 @@ impl UserRepository for DieselUserRepository {
                     avatar: user.avatar,
                     phone: user.phone,
                     is_active: user.is_active,
-                    // S4-C04: interim own subject until Core identity mapping provisions the account.
-                    subject_id: Uuid::now_v7(),
                 };
 
                 let created: User = diesel::insert_into(users::table)

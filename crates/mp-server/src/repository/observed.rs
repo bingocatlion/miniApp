@@ -432,11 +432,11 @@ impl FileRepository for ObservedFileRepository {
 
     async fn find_by_md5(
         &self,
-        app_id: i64,
+        tenant_id: uuid::Uuid,
         bucket: &str,
         md5: &str,
     ) -> Result<Option<FileEntity>, RepositoryError> {
-        self.observe("read", self.inner.find_by_md5(app_id, bucket, md5))
+        self.observe("read", self.inner.find_by_md5(tenant_id, bucket, md5))
             .await
     }
 
@@ -3369,7 +3369,7 @@ mod tests {
             let now = Utc::now();
             FileEntity {
                 id,
-                app_id: 100,
+                tenant_id: uuid::Uuid::from_u128(100),
                 uploader_id: 1,
                 file_id: "file-1".to_string(),
                 original_name: "example.bin".to_string(),
@@ -3719,7 +3719,7 @@ mod tests {
 
         async fn find_by_md5(
             &self,
-            _app_id: i64,
+            _tenant_id: uuid::Uuid,
             _bucket: &str,
             _md5: &str,
         ) -> Result<Option<FileEntity>, RepositoryError> {
@@ -5250,7 +5250,7 @@ mod tests {
         );
 
         let file = NewFileEntity::new(
-            100,
+            uuid::Uuid::from_u128(100),
             1,
             "file-1".to_string(),
             "example.bin".to_string(),

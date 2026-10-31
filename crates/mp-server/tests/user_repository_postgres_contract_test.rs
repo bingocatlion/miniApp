@@ -238,7 +238,7 @@ fn ported_sqlite_database_manager_real_repository_path_exports_db_observability_
         let mut conn = pool.get().expect("get postgres DatabaseManager connection");
         conn.batch_execute(
             r#"
-            CREATE TABLE IF NOT EXISTS users (
+            CREATE TABLE IF NOT EXISTS public.users (
                 id BIGINT PRIMARY KEY,
                 tenant_id TEXT NOT NULL,
                 username VARCHAR(50) NOT NULL,

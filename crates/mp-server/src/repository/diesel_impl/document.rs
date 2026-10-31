@@ -77,7 +77,8 @@ impl DocumentRepository for DieselDocumentRepository {
                 let doc = documents::table
                     .find(db_id)
                     .filter(documents::deleted_at.is_null())
-                    .first::<DieselDocumentEntity>(&mut conn)
+                    .select(DieselDocumentEntity::as_select())
+                    .first(&mut conn)
                     .optional()?;
 
                 Ok(doc.map(DocumentEntity::from))
@@ -104,7 +105,8 @@ impl DocumentRepository for DieselDocumentRepository {
                     let doc = documents::table
                         .filter(documents::document_id.eq(&document_id))
                         .filter(documents::deleted_at.is_null())
-                        .first::<DieselDocumentEntity>(&mut conn)
+                        .select(DieselDocumentEntity::as_select())
+                        .first(&mut conn)
                         .optional()?;
 
                     Ok(doc.map(DocumentEntity::from))
@@ -128,6 +130,7 @@ impl DocumentRepository for DieselDocumentRepository {
                     .filter(documents::file_id.eq(db_file_id))
                     .filter(documents::deleted_at.is_null())
                     .order(documents::created_at.desc())
+                    .select(DieselDocumentEntity::as_select())
                     .load(&mut conn)?;
 
                 Ok(docs.into_iter().map(DocumentEntity::from).collect())
@@ -160,6 +163,7 @@ impl DocumentRepository for DieselDocumentRepository {
 
                 let created: DieselDocumentEntity = diesel::insert_into(documents::table)
                     .values(new_doc)
+                    .returning(DieselDocumentEntity::as_returning())
                     .get_result(&mut conn)?;
 
                 Ok(DocumentEntity::from(created))
@@ -190,6 +194,7 @@ impl DocumentRepository for DieselDocumentRepository {
 
                 let updated: DieselDocumentEntity = diesel::update(documents::table.find(db_id))
                     .set(update)
+                    .returning(DieselDocumentEntity::as_returning())
                     .get_result(&mut conn)?;
 
                 Ok(DocumentEntity::from(updated))
@@ -289,6 +294,7 @@ impl DocumentRepository for DieselDocumentRepository {
                     .order(documents::created_at.desc())
                     .offset(offset as i64)
                     .limit(pagination.page_size as i64)
+                    .select(DieselDocumentEntity::as_select())
                     .load(&mut conn)?;
 
                 Ok(PagedResult {

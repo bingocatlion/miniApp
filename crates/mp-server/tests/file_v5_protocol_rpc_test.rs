@@ -70,7 +70,7 @@ impl FileRepository for RpcFileRepository {
 
     async fn find_by_md5(
         &self,
-        _app_id: i64,
+        _tenant_id: Uuid,
         _bucket: &str,
         _md5: &str,
     ) -> Result<Option<FileEntity>, RepositoryError> {
@@ -81,7 +81,7 @@ impl FileRepository for RpcFileRepository {
         let now = Utc::now();
         let entity = FileEntity {
             id: file.id,
-            app_id: file.app_id,
+            tenant_id: file.tenant_id,
             uploader_id: file.uploader_id,
             file_id: file.file_id,
             original_name: file.original_name,
@@ -166,7 +166,9 @@ impl FileRepository for RpcFileRepository {
             .expect("repository mutex should not be poisoned")
             .values()
             .filter(|file| {
-                filter.app_id.is_none_or(|app_id| file.app_id == app_id)
+                filter
+                    .tenant_id
+                    .is_none_or(|tenant_id| file.tenant_id == tenant_id)
                     && file.deleted_at.is_none()
             })
             .cloned()
@@ -610,7 +612,7 @@ fn file_upload_and_download_rpc_return_persisted_v5_media_metadata() {
     let registry = registry(file_service, user_repo());
     let source_uuid = Uuid::parse_str("018f6d0a-8d5f-7b7a-9a1e-8c9a7f000201").unwrap();
     let client_file_id = generate_file_id_v5(
-        42,
+        mp_server::config::get_default_app_id(),
         1001,
         AttachmentEncryptType::None,
         FileContentType::Video,

@@ -1,20 +1,12 @@
-# For documentation on how to configure this file,
-# see https://diesel.rs/guides/configuring-diesel-cli
+# Diesel CLI configuration for crates/mp-server.
 #
-# S4-C01 (P2-IM): IM tables live in schema ab_im. `diesel print-schema` prints that schema (dialogs excluded: no
-# primary key) to stdout; scripts/migrate/print-im-schema.mjs flattens the output into the generated block of
-# src/schema.rs (unqualified names, resolved by search_path `ab_im, public`). There is no `file` entry on purpose:
-# an automatic print on `diesel migration run` would overwrite the flattened block and the public tables of other
-# domains kept in src/schema.rs.
-#   diesel print-schema --database-url <migrated scratch db> > /tmp/ab_im.rs
-#   node scripts/migrate/print-im-schema.mjs /tmp/ab_im.rs
+# src/schema.rs and src/schema_im.rs are generated from db/migrations by scripts/migrate/gen-diesel-schema.sh
+# (f2 task 6.15): it migrates a throwaway PostgreSQL (core + im), runs `diesel print-schema` per schema (public,
+# ab_im, mp_*) and assembles both files. Do not run `diesel print-schema` into src/ directly, and do not run
+# `diesel migration run` here: migrations are applied by `mp-migrate up --set core|core,im` (tools/mp-migrate).
 
 [print_schema]
-schema = "ab_im"
-except_tables = ["dialogs"]
 custom_type_derives = ["diesel::query_builder::QueryId"]
 
-# Upstream test chain, core group only (f2 task 2.6). The im group lives in migrations-im/ and is applied after it by
-# scripts/migrate/test-env.sh (MP_TEST_ENV_MIGRATE_IM=1); `diesel migration run` here only covers the core group.
 [migrations_directory]
-dir = "migrations"
+dir = "../../db/migrations/core"

@@ -477,7 +477,14 @@ pub struct FileEntity {
     pub completed_at: Option<DateTime<Utc>>,
     pub deleted_at: Option<DateTime<Utc>>,
     pub encryption_key: Option<String>,
-    pub app_id: i64,
+    /// 文件所属租户（隔离键，`files.tenant_id`，schema.md §1）。
+    pub tenant_id: Uuid,
+    /// 小程序 ID（`scope=package|miniapp_user` 时有值）。
+    pub app_id: Option<Uuid>,
+    /// 终端用户（`mp_auth.mp_user`）ID，`scope=miniapp_user` 时有值。
+    pub owner_user_id: Option<Uuid>,
+    /// `platform | package | miniapp_user | sticker | export`。
+    pub scope: String,
     pub media_role: Option<String>,
     pub relation_flags: Option<i32>,
     pub variant_type: Option<String>,
@@ -497,7 +504,8 @@ pub struct FileEntity {
 #[cfg_attr(feature = "diesel-backend", diesel(table_name = files))]
 pub struct NewFileEntity {
     pub id: Uuid,
-    pub app_id: i64,
+    /// 文件所属租户（隔离键）。
+    pub tenant_id: Uuid,
     pub uploader_id: i64,
     pub file_id: String,
     pub original_name: String,

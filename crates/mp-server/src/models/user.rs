@@ -46,9 +46,6 @@ pub struct NewUser {
     pub avatar: Option<String>,
     pub phone: Option<String>,
     pub is_active: bool,
-    /// Core identity subject of the account (ab_im.users.subject_id, S4-C04). Until Core identity mapping
-    /// provisions accounts, each new IM account gets its own subject (UUIDv7) that Core adopts on first mapping.
-    pub subject_id: Uuid,
 }
 
 #[cfg(feature = "diesel-backend")]
@@ -70,7 +67,6 @@ impl NewUser {
             avatar: None,
             phone: None,
             is_active: true,
-            subject_id: Uuid::now_v7(),
         }
     }
 }

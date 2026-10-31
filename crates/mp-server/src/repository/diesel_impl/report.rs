@@ -15,12 +15,14 @@ use crate::repository::traits::{PagedResult, Pagination};
 use crate::repository::RepositoryError;
 use crate::schema::moderation_reports;
 
-#[derive(Debug, Clone, Queryable)]
+// Selected by column name: the ab_im baseline (ADR-0007) orders columns as pg_dump does.
+#[derive(Debug, Clone, Queryable, Selectable)]
+#[diesel(table_name = moderation_reports)]
 struct ReportRow {
     pub id: i64,
     pub tenant_id: Uuid,
     pub app_id: i64,
-    pub reporter_user_id: Option<i64>,
+    pub reporter_user_id: i64,
     pub idempotency_key: String,
     pub target_type: String,
     pub target_id: Option<String>,
@@ -127,7 +129,7 @@ fn to_entity(row: ReportRow) -> Result<ReportEntity, RepositoryError> {
         id: row.id,
         tenant_id: row.tenant_id,
         app_id: row.app_id,
-        reporter_user_id: row.reporter_user_id,
+        reporter_user_id: Some(row.reporter_user_id),
         idempotency_key: row.idempotency_key,
         target_type: row.target_type,
         target_id: row.target_id,
@@ -244,7 +246,8 @@ impl ReportRepository for DieselReportRepository {
                 .filter(moderation_reports::tenant_id.eq(db_tenant_id))
                 .filter(moderation_reports::app_id.eq(app_id_value))
                 .filter(moderation_reports::id.eq(id_value))
-                .first::<ReportRow>(&mut conn)
+                .select(ReportRow::as_select())
+                .first(&mut conn)
                 .optional()?;
             row.map(to_entity).transpose()
         })
@@ -347,7 +350,8 @@ impl ReportRepository for DieselReportRepository {
                 ))
                 .offset(pagination.offset() as i64)
                 .limit(pagination.page_size as i64)
-                .load::<ReportRow>(&mut conn)?;
+                .select(ReportRow::as_select())
+                .load(&mut conn)?;
             let items = rows
                 .into_iter()
                 .map(to_entity)
@@ -420,7 +424,8 @@ impl ReportRepository for DieselReportRepository {
                         .filter(moderation_reports::id.eq(id_value)),
                 )
                 .set(update)
-                .get_result::<ReportRow>(&mut conn)
+                .returning(ReportRow::as_returning())
+                .get_result(&mut conn)
                 .optional()?
                 .ok_or_else(|| {
                     RepositoryError::NotFound(format!("report {} not found", id_value))
@@ -593,7 +598,8 @@ fn load_report_by_idempotency(
         .filter(moderation_reports::app_id.eq(app_id))
         .filter(moderation_reports::reporter_user_id.eq(reporter_user_id))
         .filter(moderation_reports::idempotency_key.eq(idempotency_key))
-        .first::<ReportRow>(conn)
+        .select(ReportRow::as_select())
+        .first(conn)
         .optional()
         .map_err(RepositoryError::from)
 }

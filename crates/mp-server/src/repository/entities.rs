@@ -1015,7 +1015,8 @@ pub enum StorageMode {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FileEntity {
     pub id: Uuid,
-    pub app_id: i64,
+    /// 文件所属租户（隔离键，`files.tenant_id`）。
+    pub tenant_id: Uuid,
     pub uploader_id: i64,
     pub file_id: String,
     pub original_name: String,
@@ -1054,7 +1055,8 @@ pub struct FileEntity {
 #[derive(Debug, Clone)]
 pub struct NewFileEntity {
     pub id: Uuid,
-    pub app_id: i64,
+    /// 文件所属租户（隔离键）。
+    pub tenant_id: Uuid,
     pub uploader_id: i64,
     pub file_id: String,
     pub original_name: String,
@@ -1089,7 +1091,7 @@ impl NewFileEntity {
     // Established signature; bundling these parameters into a struct would change its API.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        app_id: i64,
+        tenant_id: Uuid,
         uploader_id: i64,
         file_id: String,
         original_name: String,
@@ -1100,7 +1102,7 @@ impl NewFileEntity {
     ) -> Self {
         Self {
             id: Uuid::new_v4(),
-            app_id,
+            tenant_id,
             uploader_id,
             file_id,
             original_name,
@@ -1171,7 +1173,7 @@ impl From<crate::models::file::FileEntity> for FileEntity {
     fn from(f: crate::models::file::FileEntity) -> Self {
         Self {
             id: f.id,
-            app_id: f.app_id,
+            tenant_id: f.tenant_id,
             uploader_id: f.uploader_id,
             file_id: f.file_id,
             original_name: f.original_name,
@@ -1320,6 +1322,7 @@ pub struct UpdateDocumentEntity {
 }
 
 #[cfg(feature = "diesel-backend")]
+#[cfg(feature = "im")] // ab_im table (ADR-0007), f2 task 6.15
 impl From<crate::models::document::DocumentEntity> for DocumentEntity {
     fn from(d: crate::models::document::DocumentEntity) -> Self {
         Self {

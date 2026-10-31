@@ -53,7 +53,8 @@ impl TenantRepository for DieselTenantRepository {
 
                 let tenant = tenants::table
                     .find(db_id)
-                    .first::<Tenant>(&mut conn)
+                    .select(Tenant::as_select())
+                    .first(&mut conn)
                     .optional()?;
 
                 Ok(tenant.map(TenantEntity::from))
@@ -74,7 +75,8 @@ impl TenantRepository for DieselTenantRepository {
 
                 let tenant = tenants::table
                     .filter(tenants::domain.eq(&domain))
-                    .first::<Tenant>(&mut conn)
+                    .select(Tenant::as_select())
+                    .first(&mut conn)
                     .optional()?;
 
                 Ok(tenant.map(TenantEntity::from))
@@ -104,6 +106,7 @@ impl TenantRepository for DieselTenantRepository {
 
                 let created: Tenant = diesel::insert_into(tenants::table)
                     .values((tenants::id.eq(db_id), &new_tenant))
+                    .returning(Tenant::as_returning())
                     .get_result(&mut conn)?;
 
                 Ok(TenantEntity::from(created))
@@ -135,6 +138,7 @@ impl TenantRepository for DieselTenantRepository {
 
                 let updated: Tenant = diesel::update(tenants::table.find(db_id))
                     .set(&diesel_update)
+                    .returning(Tenant::as_returning())
                     .get_result(&mut conn)?;
 
                 Ok(TenantEntity::from(updated))
@@ -218,6 +222,7 @@ impl TenantRepository for DieselTenantRepository {
                     .order(tenants::created_at.desc())
                     .offset(pagination.offset() as i64)
                     .limit(pagination.page_size as i64)
+                    .select(Tenant::as_select())
                     .load(&mut conn)?;
 
                 let items: Vec<TenantEntity> =

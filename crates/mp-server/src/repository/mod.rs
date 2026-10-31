@@ -328,6 +328,7 @@ impl DatabaseManager {
         }
     }
 
+    #[cfg(feature = "im")] // ab_im table (ADR-0007), f2 task 6.15
     fn observe_document_repository(
         &self,
         repository: Arc<dyn DocumentRepository>,
@@ -356,6 +357,7 @@ impl DatabaseManager {
         }
     }
 
+    #[cfg(feature = "im")] // ab_im table (ADR-0007), f2 task 6.15
     fn observe_tenant_app_mapping_repository(
         &self,
         repository: Arc<dyn TenantAppMappingRepository>,
@@ -459,6 +461,7 @@ impl DatabaseManager {
         self.observe_tenant_repository(repository)
     }
 
+    #[cfg(feature = "im")] // ab_im table (ADR-0007), f2 task 6.15
     /// 获取租户 app 映射 Repository。
     pub fn tenant_app_mapping_repository(&self) -> Arc<dyn TenantAppMappingRepository> {
         let repository: Arc<dyn TenantAppMappingRepository> = match self.backend {
@@ -574,6 +577,7 @@ impl DatabaseManager {
         self.observe_file_repository(repository)
     }
 
+    #[cfg(feature = "im")] // ab_im table (ADR-0007), f2 task 6.15
     /// 获取文档 Repository
     pub fn document_repository(&self) -> Arc<dyn DocumentRepository> {
         let repository: Arc<dyn DocumentRepository> = match self.backend {

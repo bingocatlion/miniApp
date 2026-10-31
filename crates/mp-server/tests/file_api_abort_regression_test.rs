@@ -47,7 +47,10 @@ use mp_server::{
     },
 };
 
-const APP_ID: i64 = 9;
+/// Value of the app slot in file ids this deployment issues (f2 task 6.15: files are tenant-scoped).
+fn id_namespace() -> i64 {
+    mp_server::config::get_default_app_id()
+}
 
 #[derive(Default)]
 struct CountingFileRepository {
@@ -388,7 +391,7 @@ impl FileRepository for CountingFileRepository {
 
     async fn find_by_md5(
         &self,
-        _app_id: i64,
+        _tenant_id: Uuid,
         _bucket: &str,
         _md5: &str,
     ) -> Result<Option<FileEntity>, RepositoryError> {
@@ -478,7 +481,7 @@ fn file_entity_from_new(file: NewFileEntity) -> FileEntity {
     let now = chrono::Utc::now();
     FileEntity {
         id: file.id,
-        app_id: file.app_id,
+        tenant_id: file.tenant_id,
         uploader_id: file.uploader_id,
         file_id: file.file_id,
         original_name: file.original_name,
@@ -745,7 +748,7 @@ async fn complete_single_upload_then_download_roundtrips_through_file_api() {
     let filename = "roundtrip.txt";
     let file_bytes = b"complete upload then download through file api".to_vec();
     let client_file_id = generate_file_id(
-        APP_ID,
+        id_namespace(),
         1001,
         AttachmentEncryptType::None,
         FileContentType::Text,
@@ -759,7 +762,6 @@ async fn complete_single_upload_then_download_roundtrips_through_file_api() {
             header::CONTENT_TYPE,
             format!("multipart/form-data; boundary={boundary}"),
         ))
-        .insert_header(("X-App-Id", APP_ID.to_string()))
         .set_payload(body)
         .to_request();
 
@@ -833,7 +835,7 @@ async fn http_upload_persists_v5_media_metadata_and_relation() {
 
     let source_uuid = Uuid::parse_str("018f6d0a-8d5f-7b7a-9a1e-8c9a7f000101").unwrap();
     let client_file_id = generate_file_id_v5(
-        APP_ID,
+        id_namespace(),
         1001,
         AttachmentEncryptType::None,
         FileContentType::Video,
@@ -889,7 +891,6 @@ async fn http_upload_persists_v5_media_metadata_and_relation() {
             header::CONTENT_TYPE,
             "multipart/form-data; boundary=mp-media-boundary",
         ))
-        .insert_header(("X-App-Id", APP_ID.to_string()))
         .set_payload(body)
         .to_request();
     let response = test::call_service(&app, request).await;
@@ -958,7 +959,7 @@ async fn http_cover_then_video_upload_returns_relation_from_info_endpoint() {
 
     let source_uuid = Uuid::parse_str("018f6d0a-8d5f-7b7a-9a1e-8c9a7f000103").unwrap();
     let cover_file_id = generate_file_id_v5(
-        APP_ID,
+        id_namespace(),
         1001,
         AttachmentEncryptType::None,
         FileContentType::Image,
@@ -996,7 +997,6 @@ async fn http_cover_then_video_upload_returns_relation_from_info_endpoint() {
             header::CONTENT_TYPE,
             "multipart/form-data; boundary=mp-cover-boundary",
         ))
-        .insert_header(("X-App-Id", APP_ID.to_string()))
         .set_payload(cover_body)
         .to_request();
     let cover_response = test::call_service(&app, cover_request).await;
@@ -1010,7 +1010,7 @@ async fn http_cover_then_video_upload_returns_relation_from_info_endpoint() {
     );
 
     let video_file_id = generate_file_id_v5(
-        APP_ID,
+        id_namespace(),
         1001,
         AttachmentEncryptType::None,
         FileContentType::Video,
@@ -1065,7 +1065,6 @@ async fn http_cover_then_video_upload_returns_relation_from_info_endpoint() {
             header::CONTENT_TYPE,
             "multipart/form-data; boundary=mp-video-boundary",
         ))
-        .insert_header(("X-App-Id", APP_ID.to_string()))
         .set_payload(video_body)
         .to_request();
     let video_response = test::call_service(&app, video_request).await;
@@ -1139,7 +1138,7 @@ async fn http_video_upload_missing_cover_returns_400_without_storage_side_effect
 
     let source_uuid = Uuid::parse_str("018f6d0a-8d5f-7b7a-9a1e-8c9a7f000102").unwrap();
     let client_file_id = generate_file_id_v5(
-        APP_ID,
+        id_namespace(),
         1001,
         AttachmentEncryptType::None,
         FileContentType::Video,
@@ -1178,7 +1177,6 @@ async fn http_video_upload_missing_cover_returns_400_without_storage_side_effect
             header::CONTENT_TYPE,
             "multipart/form-data; boundary=mp-missing-cover-boundary",
         ))
-        .insert_header(("X-App-Id", APP_ID.to_string()))
         .set_payload(body)
         .to_request();
     let response = test::call_service(&app, request).await;
@@ -1283,7 +1281,7 @@ async fn file_http_handlers_increment_runtime_metrics_for_upload_download_multip
 
     let single_file_bytes = b"runtime metrics upload download payload".to_vec();
     let single_file_id = generate_file_id(
-        APP_ID,
+        id_namespace(),
         1001,
         AttachmentEncryptType::None,
         FileContentType::Text,
@@ -1301,7 +1299,6 @@ async fn file_http_handlers_increment_runtime_metrics_for_upload_download_multip
             header::CONTENT_TYPE,
             "multipart/form-data; boundary=mp-runtime-upload-boundary",
         ))
-        .insert_header(("X-App-Id", APP_ID.to_string()))
         .set_payload(upload_body)
         .to_request();
     let upload_response = test::call_service(&app, upload_request).await;
@@ -1323,7 +1320,7 @@ async fn file_http_handlers_increment_runtime_metrics_for_upload_download_multip
     assert_eq!(missing_download_response.status(), StatusCode::NOT_FOUND);
 
     let multipart_file_id = generate_file_id(
-        APP_ID,
+        id_namespace(),
         1001,
         AttachmentEncryptType::None,
         FileContentType::Text,
@@ -1331,7 +1328,6 @@ async fn file_http_handlers_increment_runtime_metrics_for_upload_download_multip
     );
     let multipart_init_request = test::TestRequest::post()
         .uri("/api/v1/files/multipart/init")
-        .insert_header(("X-App-Id", APP_ID.to_string()))
         .set_json(json!({
             "bucket": "public",
             "filename": "multipart.txt",
@@ -1395,7 +1391,7 @@ async fn file_http_handlers_increment_runtime_metrics_for_upload_download_multip
     assert_status_ok(multipart_complete_response, "multipart complete").await;
 
     let presigned_file_id = generate_file_id(
-        APP_ID,
+        id_namespace(),
         1001,
         AttachmentEncryptType::None,
         FileContentType::Text,
@@ -1403,7 +1399,6 @@ async fn file_http_handlers_increment_runtime_metrics_for_upload_download_multip
     );
     let presigned_upload_request = test::TestRequest::post()
         .uri("/api/v1/files/presigned/upload")
-        .insert_header(("X-App-Id", APP_ID.to_string()))
         .set_json(json!({
             "bucket": "public",
             "filename": "presigned.txt",
@@ -1446,7 +1441,7 @@ async fn file_http_handlers_increment_runtime_metrics_for_upload_download_multip
     assert_status_ok(presigned_download_response, "presigned download").await;
 
     let presigned_multipart_file_id = generate_file_id(
-        APP_ID,
+        id_namespace(),
         1001,
         AttachmentEncryptType::None,
         FileContentType::Text,
@@ -1454,7 +1449,6 @@ async fn file_http_handlers_increment_runtime_metrics_for_upload_download_multip
     );
     let presigned_multipart_init_request = test::TestRequest::post()
         .uri("/api/v1/files/presigned/multipart/init")
-        .insert_header(("X-App-Id", APP_ID.to_string()))
         .set_json(json!({
             "bucket": "public",
             "filename": "presigned-multipart.txt",
@@ -1618,7 +1612,7 @@ async fn incomplete_single_upload_multipart_does_not_create_file_record_or_objec
 
     let boundary = "mp-boundary";
     let client_file_id = generate_file_id(
-        APP_ID,
+        id_namespace(),
         1001,
         AttachmentEncryptType::None,
         FileContentType::Text,
@@ -1683,7 +1677,7 @@ async fn socket_aborted_single_upload_does_not_create_file_record_or_object() {
 
     let boundary = "mp-boundary";
     let client_file_id = generate_file_id(
-        APP_ID,
+        id_namespace(),
         1001,
         AttachmentEncryptType::None,
         FileContentType::Text,
@@ -1744,7 +1738,7 @@ async fn socket_aborted_multipart_part_does_not_create_part_and_remains_abortabl
     )));
 
     let client_file_id = generate_file_id(
-        APP_ID,
+        id_namespace(),
         1001,
         AttachmentEncryptType::None,
         FileContentType::Document,
@@ -1755,7 +1749,7 @@ async fn socket_aborted_multipart_part_does_not_create_part_and_remains_abortabl
         .await
         .init_multipart(
             1001,
-            APP_ID,
+            Uuid::parse_str(SYSTEM_ADMIN_TENANT_ID).expect("valid tenant uuid"),
             mp_server::models::file::InitMultipartRequest {
                 bucket: "public".to_string(),
                 filename: "broken.pdf".to_string(),

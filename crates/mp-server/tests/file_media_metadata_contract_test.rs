@@ -54,7 +54,7 @@ impl FileRepository for ContractFileRepository {
 
     async fn find_by_md5(
         &self,
-        _app_id: i64,
+        _tenant_id: Uuid,
         _bucket: &str,
         _md5: &str,
     ) -> Result<Option<FileEntity>, RepositoryError> {
@@ -65,7 +65,7 @@ impl FileRepository for ContractFileRepository {
         let now = Utc::now();
         let entity = FileEntity {
             id: file.id,
-            app_id: file.app_id,
+            tenant_id: file.tenant_id,
             uploader_id: file.uploader_id,
             file_id: file.file_id,
             original_name: file.original_name,
@@ -208,7 +208,9 @@ impl FileRepository for ContractFileRepository {
             .values()
             .filter(|file| {
                 file.deleted_at.is_none()
-                    && filter.app_id.is_none_or(|app_id| file.app_id == app_id)
+                    && filter
+                        .tenant_id
+                        .is_none_or(|tenant_id| file.tenant_id == tenant_id)
                     && filter
                         .uploader_id
                         .is_none_or(|uploader_id| file.uploader_id == uploader_id)
@@ -506,10 +508,20 @@ fn direct_s3_test_filesystem_config() -> FileSystemConfig {
     }
 }
 
-fn new_test_file(file_id: &str, app_id: i64, source_uuid: Uuid) -> NewFileEntity {
+/// Tenant owning the test files (files are tenant-scoped since f2 task 6.15).
+fn tenant() -> Uuid {
+    Uuid::from_u128(42)
+}
+
+/// Value of the app slot in file ids this deployment issues.
+fn id_namespace() -> i64 {
+    mp_server::config::get_default_app_id()
+}
+
+fn new_test_file(file_id: &str, tenant_id: Uuid, source_uuid: Uuid) -> NewFileEntity {
     NewFileEntity {
         id: Uuid::new_v4(),
-        app_id,
+        tenant_id,
         uploader_id: 1001,
         file_id: file_id.to_string(),
         original_name: format!("{file_id}.bin"),
@@ -546,7 +558,7 @@ async fn repository_can_list_source_files_and_link_video_cover() {
     let repository = ContractFileRepository::default();
     let source_uuid = Uuid::parse_str("018f6d0a-8d5f-7b7a-9a1e-8c9a7f000002").unwrap();
 
-    let mut cover = new_test_file("cover-file-id", 42, source_uuid);
+    let mut cover = new_test_file("cover-file-id", tenant(), source_uuid);
     cover.content_type = mp_server::repository::FileContentType::Image;
     cover.media_role = Some("cover".to_string());
     cover.variant_type = Some("video_cover".to_string());
@@ -556,20 +568,20 @@ async fn repository_can_list_source_files_and_link_video_cover() {
         .await
         .expect("cover should be created");
 
-    let video = new_test_file("video-file-id", 42, source_uuid);
+    let video = new_test_file("video-file-id", tenant(), source_uuid);
     repository
         .create(video)
         .await
         .expect("video should be created");
 
     let source_files = repository
-        .list_by_source_uuid(42, &source_uuid.to_string())
+        .list_by_source_uuid(tenant(), &source_uuid.to_string())
         .await
         .expect("source uuid query should work");
     assert_eq!(source_files.len(), 2);
 
     let inferred_cover = repository
-        .find_cover_for_video(42, "video-file-id")
+        .find_cover_for_video(tenant(), "video-file-id")
         .await
         .expect("cover lookup should work")
         .expect("same source uuid cover should be found");
@@ -593,7 +605,7 @@ async fn repository_can_list_source_files_and_link_video_cover() {
     assert_eq!(linked_video.cover_file_id.as_deref(), Some("cover-file-id"));
 
     let linked_cover = repository
-        .find_cover_for_video(42, "video-file-id")
+        .find_cover_for_video(tenant(), "video-file-id")
         .await
         .expect("linked cover lookup should work")
         .expect("linked cover should be found");
@@ -607,7 +619,7 @@ async fn file_service_accepts_v5_media_client_file_id_for_upload() {
     let service = FileService::new(storage, test_filesystem_config(), repository.clone(), None);
     let source_uuid = Uuid::parse_str("018f6d0a-8d5f-7b7a-9a1e-8c9a7f000001").unwrap();
     let client_file_id = generate_file_id_v5(
-        42,
+        id_namespace(),
         1001,
         AttachmentEncryptType::AesGcm,
         FileContentType::Video,
@@ -622,7 +634,7 @@ async fn file_service_accepts_v5_media_client_file_id_for_upload() {
     let response = service
         .upload_file(
             1001,
-            42,
+            tenant(),
             UploadRequest {
                 bucket: "videos".to_string(),
                 filename: "clip.mp4".to_string(),
@@ -645,7 +657,7 @@ async fn file_service_accepts_v5_media_client_file_id_for_upload() {
         .await
         .expect("repository lookup should work")
         .expect("file entity should be stored");
-    assert_eq!(stored.app_id, 42);
+    assert_eq!(stored.tenant_id, tenant());
     assert_eq!(stored.bucket, "videos");
     assert_eq!(
         stored.content_type,
@@ -668,7 +680,7 @@ async fn file_service_persists_media_metadata_and_relation_for_upload() {
     let service = FileService::new(storage, test_filesystem_config(), repository.clone(), None);
     let source_uuid = Uuid::parse_str("018f6d0a-8d5f-7b7a-9a1e-8c9a7f000003").unwrap();
     let cover_file_id = generate_file_id_v5(
-        42,
+        id_namespace(),
         1001,
         AttachmentEncryptType::None,
         FileContentType::Image,
@@ -682,7 +694,7 @@ async fn file_service_persists_media_metadata_and_relation_for_upload() {
     service
         .upload_file(
             1001,
-            42,
+            tenant(),
             UploadRequest {
                 bucket: "videos".to_string(),
                 filename: "cover.jpg".to_string(),
@@ -700,7 +712,7 @@ async fn file_service_persists_media_metadata_and_relation_for_upload() {
         .expect("cover upload should pass");
 
     let client_file_id = generate_file_id_v5(
-        42,
+        id_namespace(),
         1001,
         AttachmentEncryptType::None,
         FileContentType::Video,
@@ -715,7 +727,7 @@ async fn file_service_persists_media_metadata_and_relation_for_upload() {
     service
         .upload_file(
             1001,
-            42,
+            tenant(),
             UploadRequest {
                 bucket: "videos".to_string(),
                 filename: "clip.mp4".to_string(),
@@ -795,7 +807,7 @@ async fn file_service_marks_cover_pending_until_video_upload_links_it() {
     let service = FileService::new(storage, test_filesystem_config(), repository.clone(), None);
     let source_uuid = Uuid::parse_str("018f6d0a-8d5f-7b7a-9a1e-8c9a7f000006").unwrap();
     let cover_file_id = generate_file_id_v5(
-        42,
+        id_namespace(),
         1001,
         AttachmentEncryptType::None,
         FileContentType::Image,
@@ -809,7 +821,7 @@ async fn file_service_marks_cover_pending_until_video_upload_links_it() {
     service
         .upload_file(
             1001,
-            42,
+            tenant(),
             UploadRequest {
                 bucket: "videos".to_string(),
                 filename: "cover.jpg".to_string(),
@@ -838,7 +850,7 @@ async fn file_service_marks_cover_pending_until_video_upload_links_it() {
     assert!(pending_cover.source_file_id.is_none());
 
     let video_file_id = generate_file_id_v5(
-        42,
+        id_namespace(),
         1001,
         AttachmentEncryptType::None,
         FileContentType::Video,
@@ -852,7 +864,7 @@ async fn file_service_marks_cover_pending_until_video_upload_links_it() {
     service
         .upload_file(
             1001,
-            42,
+            tenant(),
             UploadRequest {
                 bucket: "videos".to_string(),
                 filename: "clip.mp4".to_string(),
@@ -902,7 +914,7 @@ async fn file_service_cleans_up_expired_unlinked_cover_files() {
     );
     let source_uuid = Uuid::parse_str("018f6d0a-8d5f-7b7a-9a1e-8c9a7f000007").unwrap();
     let cover_file_id = generate_file_id_v5(
-        42,
+        id_namespace(),
         1001,
         AttachmentEncryptType::None,
         FileContentType::Image,
@@ -916,7 +928,7 @@ async fn file_service_cleans_up_expired_unlinked_cover_files() {
     service
         .upload_file(
             1001,
-            42,
+            tenant(),
             UploadRequest {
                 bucket: "videos".to_string(),
                 filename: "cover.jpg".to_string(),
@@ -939,7 +951,7 @@ async fn file_service_cleans_up_expired_unlinked_cover_files() {
         .expect("storage exists should work"));
 
     let removed = service
-        .cleanup_pending_media_covers(42, chrono::Duration::zero())
+        .cleanup_pending_media_covers(tenant(), chrono::Duration::zero())
         .await
         .expect("cleanup should pass");
     assert_eq!(removed, 1);
@@ -963,7 +975,7 @@ async fn file_service_rejects_video_has_cover_when_cover_is_missing() {
     let service = FileService::new(storage, test_filesystem_config(), repository, None);
     let source_uuid = Uuid::parse_str("018f6d0a-8d5f-7b7a-9a1e-8c9a7f000004").unwrap();
     let client_file_id = generate_file_id_v5(
-        42,
+        id_namespace(),
         1001,
         AttachmentEncryptType::None,
         FileContentType::Video,
@@ -978,7 +990,7 @@ async fn file_service_rejects_video_has_cover_when_cover_is_missing() {
     let err = service
         .upload_file(
             1001,
-            42,
+            tenant(),
             UploadRequest {
                 bucket: "videos".to_string(),
                 filename: "clip.mp4".to_string(),
@@ -1019,7 +1031,7 @@ async fn file_service_rejects_v5_media_client_file_id_with_wrong_bucket() {
     let service = FileService::new(storage, test_filesystem_config(), repository, None);
     let source_uuid = Uuid::parse_str("018f6d0a-8d5f-7b7a-9a1e-8c9a7f000001").unwrap();
     let client_file_id = generate_file_id_v5(
-        42,
+        id_namespace(),
         1001,
         AttachmentEncryptType::None,
         FileContentType::Video,
@@ -1034,7 +1046,7 @@ async fn file_service_rejects_v5_media_client_file_id_with_wrong_bucket() {
     let error = service
         .upload_file(
             1001,
-            42,
+            tenant(),
             UploadRequest {
                 bucket: "other".to_string(),
                 filename: "clip.mp4".to_string(),
@@ -1071,7 +1083,7 @@ async fn confirm_upload_without_metadata_preserves_presigned_metadata() {
     );
     let source_uuid = Uuid::parse_str("018f6d0a-8d5f-7b7a-9a1e-8c9a7f000005").unwrap();
     let client_file_id = generate_file_id_v5(
-        42,
+        id_namespace(),
         1001,
         AttachmentEncryptType::None,
         FileContentType::Video,
@@ -1086,7 +1098,7 @@ async fn confirm_upload_without_metadata_preserves_presigned_metadata() {
     service
         .get_presigned_upload_url(
             1001,
-            42,
+            tenant(),
             mp_server::models::file::PresignedUploadRequest {
                 bucket: "videos".to_string(),
                 filename: "clip.mp4".to_string(),

@@ -102,7 +102,6 @@ fn postgres_database_manager_real_repository_path_exports_db_observability_metri
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 deleted_at TIMESTAMPTZ,
-                subject_id UUID NOT NULL, -- ab_im.users AB extension (S4-C04) written by the repository
                 CONSTRAINT unique_tenant_username UNIQUE(tenant_id, username),
                 CONSTRAINT unique_tenant_email UNIQUE(tenant_id, email)
             );

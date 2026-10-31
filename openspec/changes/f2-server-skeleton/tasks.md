@@ -62,7 +62,7 @@
 - [x] 6.12 expand-only 检查（正则 + `pg_query`，`-- contract` 单独成迁移放行）接入 f1 `migrations` 作业；验证：含 `DROP COLUMN` 的普通迁移夹具失败、带 `-- contract` 的夹具通过
 - [ ] 6.13 全链可逆验证脚本（`up → down → up`，跳过 `irreversible`）与上一发布快照 up；验证：`scripts/migrate/reversibility.sh` 在 CI `migrations` 作业中绿
 - [x] 6.14 启动迁移断言（pending > 0 → 退出码 3）与 `scripts/local/mp-db.sh up`（迁移 + roles + rls 一键）；验证：`should_exit_with_code_3_when_migrations_pending` 通过，`mp-db.sh up` 后 `mp-migrate check` 通过
-- [ ] 6.15 把仓储与测试夹具从上游链切到 `db/migrations`，`diesel print-schema` 重生成 `schema.rs`（IM 表放 `schema_im.rs`，门控）；验证：第 4 组全部测试在新迁移集上仍全绿
+- [x] 6.15 把仓储与测试夹具从上游链切到 `db/migrations`，`diesel print-schema` 重生成 `schema.rs`（IM 表放 `schema_im.rs`，门控）；验证：第 4 组全部测试在新迁移集上仍全绿
 
 ## 7. 四层租户隔离（第 5–6 周，BE1）
 

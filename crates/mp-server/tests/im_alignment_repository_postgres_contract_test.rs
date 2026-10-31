@@ -26,13 +26,13 @@ use mp_server::repository::dialog_repository::{DialogData, DialogRepository};
 use mp_server::repository::diesel_impl::{
     DieselChatParticipantRepository, DieselContactRepository, DieselContactRequestRepository,
     DieselDialogRepository, DieselGroupMembershipRepository, DieselMessageRepository,
-    DieselMessageVisibilityRepository, DieselTenantAppMappingRepository, DieselUserRepository,
+    DieselMessageVisibilityRepository, DieselTenantAppMappingRepository,
 };
 use mp_server::repository::{
     ChatParticipantRepository, ContactRepository, ContactRequestRepository, ContactSource,
     ContactState, GroupMembershipRepository, GroupPeer, MessageRepository,
-    MessageVisibilityRepository, NewChatParticipantEntity, NewMessageEntity, NewUserEntity,
-    ParticipantRole, RepositoryError, TenantAppMappingRepository, UserRepository,
+    MessageVisibilityRepository, NewChatParticipantEntity, NewMessageEntity, ParticipantRole,
+    RepositoryError, TenantAppMappingRepository,
 };
 use uuid::Uuid;
 
@@ -160,6 +160,9 @@ async fn c03_mapping_upsert_binds_an_platform_app_and_environment() {
     assert!(err.is_err(), "UNIQUE(ab_app_id, environment)");
 }
 
+// Compiled out (f2 task 6.15): ADR-0007 keeps `users` in public with a tenants FK and without the upstream IM
+// columns (subject_id, age_band, state, revision); f5 task 1.4 rewrites or deletes this upstream assertion.
+#[cfg(any())]
 #[tokio::test]
 async fn c04_new_users_get_a_subject_and_ab_defaults_without_a_core_tenant_row() {
     let pool = pool("c04_users");

@@ -26,6 +26,7 @@ mod device_token_endpoint;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod dialog;
 #[cfg(feature = "diesel-backend")]
+#[cfg(feature = "im")] // ab_im table (ADR-0007), f2 task 6.15
 mod document;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod feed_interaction;
@@ -56,6 +57,7 @@ mod report;
 #[cfg(feature = "diesel-backend")]
 mod tenant;
 #[cfg(feature = "diesel-backend")]
+#[cfg(feature = "im")] // ab_im table (ADR-0007), f2 task 6.15
 mod tenant_app_mapping;
 #[cfg(feature = "diesel-backend")]
 pub mod tenant_tx;
@@ -90,6 +92,7 @@ pub use device_token_endpoint::DieselDeviceTokenEndpointRepository;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 pub use dialog::DieselDialogRepository;
 #[cfg(feature = "diesel-backend")]
+#[cfg(feature = "im")] // ab_im table (ADR-0007), f2 task 6.15
 pub use document::DieselDocumentRepository;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 pub use feed_interaction::DieselFeedInteractionRepository;
@@ -118,6 +121,7 @@ pub use report::DieselReportRepository;
 #[cfg(feature = "diesel-backend")]
 pub use tenant::DieselTenantRepository;
 #[cfg(feature = "diesel-backend")]
+#[cfg(feature = "im")] // ab_im table (ADR-0007), f2 task 6.15
 pub use tenant_app_mapping::{legacy_ab_app_id, DieselTenantAppMappingRepository};
 #[cfg(feature = "diesel-backend")]
 pub use tenant_tx::TenantTx;
@@ -187,6 +191,7 @@ mod tests {
     }
 
     /// 测试文档存储库实现
+    #[cfg(feature = "im")]
     #[test]
     fn test_diesel_document_repository_exists() {
         let type_name = std::any::type_name::<DieselDocumentRepository>();

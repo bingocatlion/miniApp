@@ -8,6 +8,7 @@ use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio::sync::RwLock;
+use uuid::Uuid;
 
 use crate::audit::{AuditAction, AuditLog, AuditLogManager};
 use crate::config::AppConfig;
@@ -273,22 +274,6 @@ fn record_file_part(metrics: Option<&web::Data<SystemMetrics>>, status: &str) {
     }
 }
 
-fn normalized_app_id(app_id: Option<i64>) -> i64 {
-    app_id
-        .filter(|value| *value > 0)
-        .unwrap_or_else(crate::config::get_default_app_id)
-}
-
-/// 从请求头中提取 app_id (X-App-Id)
-fn extract_app_id(req: &HttpRequest) -> i64 {
-    normalized_app_id(
-        req.headers()
-            .get("X-App-Id")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.parse::<i64>().ok()),
-    )
-}
-
 fn app_error_response(err: crate::errors::AppError, i18n: &I18n, locale: &str) -> HttpResponse {
     let msg = err
         .message
@@ -335,7 +320,7 @@ pub struct FileQuery {
 
 #[derive(Debug, Deserialize)]
 pub struct AdminFileListQuery {
-    pub app_id: Option<i64>,
+    pub tenant_id: Option<Uuid>,
     pub page: Option<u32>,
     pub page_size: Option<u32>,
     pub q: Option<String>,
@@ -344,7 +329,7 @@ pub struct AdminFileListQuery {
 
 #[derive(Debug, Serialize)]
 pub struct AdminFileListItem {
-    pub app_id: i64,
+    pub tenant_id: Uuid,
     pub bucket: String,
     pub content_type: String,
     pub created_at: String,
@@ -363,7 +348,7 @@ pub struct AdminFileListItem {
 
 #[derive(Debug, Deserialize)]
 pub struct AdminFileUploadListQuery {
-    pub app_id: Option<i64>,
+    pub tenant_id: Option<Uuid>,
     pub file_id: Option<String>,
     pub page: Option<u32>,
     pub page_size: Option<u32>,
@@ -372,7 +357,7 @@ pub struct AdminFileUploadListQuery {
 
 #[derive(Debug, Serialize)]
 pub struct AdminFileUploadTaskItem {
-    pub app_id: i64,
+    pub tenant_id: Uuid,
     pub bucket: String,
     pub completed_at: Option<String>,
     pub created_at: String,
@@ -393,7 +378,7 @@ pub struct AdminFileUploadTaskItem {
 
 #[derive(Debug, Deserialize)]
 pub struct AdminFileSecurityListQuery {
-    pub app_id: Option<i64>,
+    pub tenant_id: Option<Uuid>,
     pub page: Option<u32>,
     pub page_size: Option<u32>,
     pub risk: Option<String>,
@@ -401,7 +386,7 @@ pub struct AdminFileSecurityListQuery {
 
 #[derive(Debug, Serialize)]
 pub struct AdminFileSecurityItem {
-    pub app_id: i64,
+    pub tenant_id: Uuid,
     pub bucket: String,
     pub created_at: String,
     pub encrypted: bool,
@@ -612,10 +597,11 @@ pub async fn upload_file(
     };
 
     // 调用 Service 上传文件
-    let app_id = extract_app_id(&req);
+    // 文件按身份所属租户隔离（files.tenant_id，f2 任务 6.15）
+    let tenant_id = user.tenant_id;
     let upload_size = file_data.len() as u64;
     match service
-        .upload_file(user.user_id, app_id, upload_req, file_data)
+        .upload_file(user.user_id, tenant_id, upload_req, file_data)
         .await
     {
         Ok(response) => {
@@ -742,13 +728,17 @@ pub async fn check_md5(
     body: web::Json<CheckMd5Request>,
     i18n: web::Data<I18n>,
     file_service: web::Data<Arc<RwLock<FileService>>>,
-    _user: AuthenticatedUser,
+    user: AuthenticatedUser,
 ) -> HttpResponse {
     let locale = get_locale(&req);
     let service = file_service.read().await;
 
-    let app_id = extract_app_id(&req);
-    match service.check_by_md5(app_id, &body.bucket, &body.md5).await {
+    // 文件按身份所属租户隔离（files.tenant_id，f2 任务 6.15）
+    let tenant_id = user.tenant_id;
+    match service
+        .check_by_md5(tenant_id, &body.bucket, &body.md5)
+        .await
+    {
         Ok(Some((file_id, encryption_key))) => HttpResponse::Ok().json(SuccessResponse::with_data(
             "success".to_string(),
             CheckMd5Response {
@@ -794,9 +784,10 @@ pub async fn init_multipart(
     let locale = get_locale(&req);
     let service = file_service.read().await;
 
-    let app_id = extract_app_id(&req);
+    // 文件按身份所属租户隔离（files.tenant_id，f2 任务 6.15）
+    let tenant_id = user.tenant_id;
     match service
-        .init_multipart(user.user_id, app_id, body.into_inner())
+        .init_multipart(user.user_id, tenant_id, body.into_inner())
         .await
     {
         Ok(response) => {
@@ -1038,9 +1029,10 @@ pub async fn get_presigned_upload_url(
     let locale = get_locale(&req);
     let service = file_service.read().await;
 
-    let app_id = extract_app_id(&req);
+    // 文件按身份所属租户隔离（files.tenant_id，f2 任务 6.15）
+    let tenant_id = user.tenant_id;
     match service
-        .get_presigned_upload_url(user.user_id, app_id, body.into_inner())
+        .get_presigned_upload_url(user.user_id, tenant_id, body.into_inner())
         .await
     {
         Ok(response) => {
@@ -1100,9 +1092,10 @@ pub async fn init_presigned_multipart(
     let locale = get_locale(&req);
     let service = file_service.read().await;
 
-    let app_id = extract_app_id(&req);
+    // 文件按身份所属租户隔离（files.tenant_id，f2 任务 6.15）
+    let tenant_id = user.tenant_id;
     match service
-        .init_presigned_multipart(user.user_id, app_id, body.into_inner())
+        .init_presigned_multipart(user.user_id, tenant_id, body.into_inner())
         .await
     {
         Ok(response) => {
@@ -1256,7 +1249,7 @@ pub async fn list_admin_files(
 
     match service
         .list_admin_files(
-            query.app_id,
+            query.tenant_id,
             query.q.as_deref(),
             query.status.as_deref(),
             page,
@@ -1270,7 +1263,7 @@ pub async fn list_admin_files(
                 .items
                 .into_iter()
                 .map(|file| AdminFileListItem {
-                    app_id: file.app_id,
+                    tenant_id: file.tenant_id,
                     bucket: file.bucket,
                     content_type: format!("{:?}", file.content_type).to_lowercase(),
                     created_at: file.created_at.to_rfc3339(),
@@ -1318,7 +1311,7 @@ pub async fn list_admin_file_uploads(
 
     match service
         .list_admin_file_uploads(
-            query.app_id,
+            query.tenant_id,
             query.file_id.as_deref(),
             query.status.as_deref(),
             page,
@@ -1350,7 +1343,7 @@ pub async fn list_admin_file_uploads(
                     };
 
                     AdminFileUploadTaskItem {
-                        app_id: file.app_id,
+                        tenant_id: file.tenant_id,
                         bucket: file.bucket,
                         completed_at: file.completed_at.map(|value| value.to_rfc3339()),
                         created_at: file.created_at.to_rfc3339(),
@@ -1403,7 +1396,7 @@ pub async fn list_admin_file_security(
     let service = file_service.read().await;
 
     match service
-        .list_admin_file_security(query.app_id, query.risk.as_deref(), page, page_size)
+        .list_admin_file_security(query.tenant_id, query.risk.as_deref(), page, page_size)
         .await
     {
         Ok(result) => HttpResponse::Ok().json(PagedResponse::new(
@@ -1436,7 +1429,7 @@ pub async fn list_admin_file_security(
                     };
 
                     AdminFileSecurityItem {
-                        app_id: file.app_id,
+                        tenant_id: file.tenant_id,
                         bucket: file.bucket,
                         created_at: file.created_at.to_rfc3339(),
                         encrypted: file.encrypt_type.as_u8() != 0,
@@ -1648,20 +1641,6 @@ mod tests {
             self.fields
                 .insert(field.name().to_string(), format!("{value:?}"));
         }
-    }
-
-    #[test]
-    fn normalized_app_id_uses_default_scope_for_missing_zero_and_negative_values() {
-        assert_eq!(normalized_app_id(None), crate::config::get_default_app_id());
-        assert_eq!(
-            normalized_app_id(Some(0)),
-            crate::config::get_default_app_id()
-        );
-        assert_eq!(
-            normalized_app_id(Some(-9)),
-            crate::config::get_default_app_id()
-        );
-        assert_eq!(normalized_app_id(Some(77)), 77);
     }
 
     #[test]

@@ -100,7 +100,8 @@ impl FileRepository for DieselFileRepository {
                 let file = files::table
                     .find(db_id)
                     .filter(files::deleted_at.is_null())
-                    .first::<DieselFileEntity>(&mut conn)
+                    .select(DieselFileEntity::as_select())
+                    .first(&mut conn)
                     .optional()?;
 
                 Ok(file.map(FileEntity::from))
@@ -122,7 +123,8 @@ impl FileRepository for DieselFileRepository {
                 let file = files::table
                     .filter(files::file_id.eq(&file_id))
                     .filter(files::deleted_at.is_null())
-                    .first::<DieselFileEntity>(&mut conn)
+                    .select(DieselFileEntity::as_select())
+                    .first(&mut conn)
                     .optional()?;
 
                 Ok(file.map(FileEntity::from))
@@ -135,7 +137,7 @@ impl FileRepository for DieselFileRepository {
 
     async fn find_by_md5(
         &self,
-        app_id: i64,
+        tenant_id: Uuid,
         bucket: &str,
         md5: &str,
     ) -> Result<Option<FileEntity>, RepositoryError> {
@@ -148,12 +150,13 @@ impl FileRepository for DieselFileRepository {
                 let mut conn = pool.get()?;
 
                 let file = files::table
-                    .filter(files::app_id.eq(app_id))
+                    .filter(files::tenant_id.eq(tenant_id))
                     .filter(files::bucket.eq(&bucket))
                     .filter(files::md5_hash.eq(&md5))
                     .filter(files::upload_status.eq(ModelUploadStatus::Completed))
                     .filter(files::deleted_at.is_null())
-                    .first::<DieselFileEntity>(&mut conn)
+                    .select(DieselFileEntity::as_select())
+                    .first(&mut conn)
                     .optional()?;
 
                 Ok(file.map(FileEntity::from))
@@ -174,7 +177,7 @@ impl FileRepository for DieselFileRepository {
 
                 let new_file = DieselNewFileEntity {
                     id: created_id,
-                    app_id: file.app_id,
+                    tenant_id: file.tenant_id,
                     uploader_id: file.uploader_id,
                     file_id: file.file_id,
                     original_name: file.original_name,
@@ -207,6 +210,7 @@ impl FileRepository for DieselFileRepository {
 
                 let created: DieselFileEntity = diesel::insert_into(files::table)
                     .values(new_file)
+                    .returning(DieselFileEntity::as_returning())
                     .get_result(&mut conn)?;
 
                 Ok(FileEntity::from(created))
@@ -250,6 +254,7 @@ impl FileRepository for DieselFileRepository {
 
                 let updated: DieselFileEntity = diesel::update(files::table.find(db_id))
                     .set(update)
+                    .returning(DieselFileEntity::as_returning())
                     .get_result(&mut conn)?;
 
                 Ok(FileEntity::from(updated))
@@ -322,8 +327,8 @@ impl FileRepository for DieselFileRepository {
                     .filter(files::deleted_at.is_null())
                     .into_boxed();
 
-                if let Some(app_id) = filter.app_id {
-                    query = query.filter(files::app_id.eq(app_id));
+                if let Some(tenant_id) = filter.tenant_id {
+                    query = query.filter(files::tenant_id.eq(tenant_id));
                 }
 
                 if let Some(uploader_id) = filter.uploader_id {
@@ -352,8 +357,8 @@ impl FileRepository for DieselFileRepository {
 
                 // Clone filters for count query
                 let mut count_query = total_query;
-                if let Some(app_id) = filter.app_id {
-                    count_query = count_query.filter(files::app_id.eq(app_id));
+                if let Some(tenant_id) = filter.tenant_id {
+                    count_query = count_query.filter(files::tenant_id.eq(tenant_id));
                 }
                 if let Some(uploader_id) = filter.uploader_id {
                     count_query = count_query.filter(files::uploader_id.eq(uploader_id));
@@ -370,6 +375,7 @@ impl FileRepository for DieselFileRepository {
                     .order(files::created_at.desc())
                     .offset(offset as i64)
                     .limit(pagination.page_size as i64)
+                    .select(DieselFileEntity::as_select())
                     .load(&mut conn)?;
 
                 Ok(PagedResult {
@@ -393,7 +399,7 @@ impl FileRepository for DieselFileRepository {
         self.observe_slow_query("file_repository.diesel.list_by_uploader", async move {
             self.list(
                 FileFilter {
-                    app_id: None,
+                    tenant_id: None,
                     uploader_id: Some(uploader_id),
                     bucket: None,
                     upload_status: None,

@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use uuid::Uuid;
 
 use base64::{
     engine::general_purpose::{
@@ -175,11 +176,19 @@ fn resolve_user_id(deps: &UploadCompatDeps, context: &RpcContext) -> ProtocolRes
     Ok(user_id)
 }
 
-fn normalized_context_app_id(context: &RpcContext) -> i64 {
-    context
-        .app_id()
-        .filter(|value| *value > 0)
-        .unwrap_or_else(crate::config::get_default_app_id)
+/// Tenant and user id of the caller; files are tenant-scoped (f2 task 6.15).
+fn resolve_user_tenant(
+    deps: &UploadCompatDeps,
+    context: &RpcContext,
+) -> ProtocolResult<(Uuid, i64)> {
+    let user_id = resolve_user_id(deps, context)?;
+    let user = block_on_repo(deps.user_repo.find_by_id(user_id))?.ok_or_else(|| {
+        ProtocolError::RpcError {
+            code: 404,
+            message: "user not found".to_string(),
+        }
+    })?;
+    Ok((user.tenant_id, user_id))
 }
 
 fn pick_upload_bucket(fs_buckets: &[String]) -> String {
@@ -373,7 +382,7 @@ impl UploadSaveFilePartCompatHandler {
 
     fn get_or_create_session(
         &self,
-        app_id: i64,
+        tenant_id: Uuid,
         user_id: i64,
         client_file_id: &str,
     ) -> ProtocolResult<MultipartCompatSession> {
@@ -391,12 +400,12 @@ impl UploadSaveFilePartCompatHandler {
             let init = service
                 .init_multipart(
                     user_id,
-                    app_id,
+                    tenant_id,
                     InitMultipartRequest {
                         bucket: bucket.clone(),
                         filename: format!("upload_compat_{}", client_file_id),
                         client_file_id: generate_file_id(
-                            app_id,
+                            crate::services::file::file_id_namespace(),
                             user_id,
                             AttachmentEncryptType::None,
                             FileContentType::Unknown,
@@ -492,9 +501,8 @@ impl RpcHandler for UploadSaveFilePartCompatHandler {
             });
         }
 
-        let user_id = resolve_user_id(&self.deps, context)?;
-        let app_id = normalized_context_app_id(context);
-        let session = self.get_or_create_session(app_id, user_id, &client_file_id)?;
+        let (tenant_id, user_id) = resolve_user_tenant(&self.deps, context)?;
+        let session = self.get_or_create_session(tenant_id, user_id, &client_file_id)?;
 
         let upload_req = UploadPartRequest {
             file_id: session.backend_file_id.clone(),
@@ -555,11 +563,10 @@ impl RpcHandler for UploadSaveBigFilePartCompatHandler {
             });
         }
 
-        let user_id = resolve_user_id(&self.inner.deps, context)?;
-        let app_id = normalized_context_app_id(context);
+        let (tenant_id, user_id) = resolve_user_tenant(&self.inner.deps, context)?;
         let session = self
             .inner
-            .get_or_create_session(app_id, user_id, &client_file_id)?;
+            .get_or_create_session(tenant_id, user_id, &client_file_id)?;
 
         let upload_req = UploadPartRequest {
             file_id: session.backend_file_id.clone(),
@@ -1365,7 +1372,7 @@ mod tests {
             let now = Utc::now();
             FileEntity {
                 id: file.id,
-                app_id: file.app_id,
+                tenant_id: file.tenant_id,
                 uploader_id: file.uploader_id,
                 file_id: file.file_id,
                 original_name: file.original_name,
@@ -1422,7 +1429,7 @@ mod tests {
 
         async fn find_by_md5(
             &self,
-            app_id: i64,
+            tenant_id: Uuid,
             bucket: &str,
             md5: &str,
         ) -> Result<Option<FileEntity>, RepositoryError> {
@@ -1432,7 +1439,7 @@ mod tests {
                 .expect("lock poisoned")
                 .values()
                 .find(|file| {
-                    file.app_id == app_id
+                    file.tenant_id == tenant_id
                         && file.bucket == bucket
                         && file.md5_hash == md5
                         && file.deleted_at.is_none()
@@ -1508,8 +1515,8 @@ mod tests {
                 .expect("lock poisoned")
                 .values()
                 .filter(|file| {
-                    if let Some(app_id) = filter.app_id {
-                        if file.app_id != app_id {
+                    if let Some(tenant_id) = filter.tenant_id {
+                        if file.tenant_id != tenant_id {
                             return false;
                         }
                     }
@@ -1622,7 +1629,7 @@ mod tests {
         let user_repo = Arc::new(StubUserRepo::default());
         user_repo.insert(UserEntity {
             id: 1001,
-            tenant_id: Uuid::new_v4(),
+            tenant_id: TEST_TENANT,
             username: "upload_tester".to_string(),
             email: "upload_tester@example.com".to_string(),
             password_hash: "hash".to_string(),
@@ -1652,17 +1659,20 @@ mod tests {
         }
     }
 
+    /// Tenant of the fixture user 1001 (files are tenant-scoped since f2 task 6.15).
+    const TEST_TENANT: Uuid = Uuid::from_u128(0x1001);
+
     async fn upload_fixture_file(harness: &TestHarness, payload: &[u8]) -> String {
         let service = harness.deps.file_service.read().await;
         let uploaded = service
             .upload_file(
                 1001,
-                1,
+                TEST_TENANT,
                 UploadRequest {
                     bucket: "public".to_string(),
                     filename: "fixture.bin".to_string(),
                     client_file_id: generate_file_id(
-                        1,
+                        crate::services::file::file_id_namespace(),
                         1001,
                         AttachmentEncryptType::None,
                         FileContentType::Document,

@@ -587,10 +587,11 @@ impl RpcHandler for FileCheckMd5Handler {
         #[cfg(feature = "database")]
         {
             let req = decode_params::<FileCheckMd5Request>(params)?;
-            let app_id = normalized_context_app_id(context);
+            // Files are tenant-scoped (f2 task 6.15).
+            let (tenant_id, _user_id) = resolve_user_identity(&self.deps, context)?;
             let result = block_on_app(async {
                 let service = self.deps.file_service.read().await;
-                service.check_by_md5(app_id, &req.bucket, &req.md5).await
+                service.check_by_md5(tenant_id, &req.bucket, &req.md5).await
             })?;
 
             let (exists, file_id, encryption_key) = match result {
@@ -648,7 +649,7 @@ impl RpcHandler for FileUploadHandler {
             );
             return Err(quota_error_to_protocol_error(denied));
         }
-        let (_tenant_id, user_id) = resolve_user_identity(&self.deps, context)?;
+        let (tenant_id, user_id) = resolve_user_identity(&self.deps, context)?;
 
         let upload_req = UploadRequest {
             bucket: req.bucket,
@@ -672,7 +673,7 @@ impl RpcHandler for FileUploadHandler {
                     ));
                 }
                 let uploaded = service
-                    .upload_file(user_id, app_id, upload_req, req.data)
+                    .upload_file(user_id, tenant_id, upload_req, req.data)
                     .await?;
                 let storage_mode = service.get_fs_config().storage_mode;
                 let media_info = service.get_file_media_info(&uploaded.file_id).await?;
@@ -824,7 +825,7 @@ impl RpcHandler for FileMultipartInitHandler {
             );
             return Err(quota_error_to_protocol_error(denied));
         }
-        let (_tenant_id, user_id) = resolve_user_identity(&self.deps, context)?;
+        let (tenant_id, user_id) = resolve_user_identity(&self.deps, context)?;
         let init_req = InitMultipartRequest {
             bucket: req.bucket,
             filename: req.filename,
@@ -839,7 +840,7 @@ impl RpcHandler for FileMultipartInitHandler {
 
         let (result, storage_mode, stored_media_relation) = block_on_app(async {
             let service = self.deps.file_service.read().await;
-            let init = service.init_multipart(user_id, app_id, init_req).await?;
+            let init = service.init_multipart(user_id, tenant_id, init_req).await?;
             let storage_mode = service.get_fs_config().storage_mode;
             let media_info = service.get_file_media_info(&init.file_id).await?;
             Ok((init, storage_mode, media_info.media_relation))
@@ -1010,7 +1011,7 @@ impl RpcHandler for FilePresignedUploadHandler {
             );
             return Err(quota_error_to_protocol_error(denied));
         }
-        let (_tenant_id, user_id) = resolve_user_identity(&self.deps, context)?;
+        let (tenant_id, user_id) = resolve_user_identity(&self.deps, context)?;
         let service_req = PresignedUploadRequest {
             bucket: req.bucket,
             filename: req.filename,
@@ -1027,7 +1028,7 @@ impl RpcHandler for FilePresignedUploadHandler {
         let result = block_on_app(async {
             let service = self.deps.file_service.read().await;
             service
-                .get_presigned_upload_url(user_id, app_id, service_req)
+                .get_presigned_upload_url(user_id, tenant_id, service_req)
                 .await
         })?;
 
@@ -1124,7 +1125,7 @@ impl RpcHandler for FilePresignedMultipartInitHandler {
             );
             return Err(quota_error_to_protocol_error(denied));
         }
-        let (_tenant_id, user_id) = resolve_user_identity(&self.deps, context)?;
+        let (tenant_id, user_id) = resolve_user_identity(&self.deps, context)?;
         let service_req = PresignedMultipartInitRequest {
             bucket: req.bucket,
             filename: req.filename,
@@ -1141,7 +1142,7 @@ impl RpcHandler for FilePresignedMultipartInitHandler {
         let result = block_on_app(async {
             let service = self.deps.file_service.read().await;
             service
-                .init_presigned_multipart(user_id, app_id, service_req)
+                .init_presigned_multipart(user_id, tenant_id, service_req)
                 .await
         })?;
 

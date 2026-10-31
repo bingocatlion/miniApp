@@ -65,8 +65,13 @@ fn db_error_message(err: &diesel::result::Error) -> String {
 #[test]
 fn im_tables_live_in_ab_im_and_resolve_unqualified() {
     let mut conn = migrated("im_schema");
+    // ADR-0007: core tables (users, auth_refresh_sessions, auth_session_outbox) stay in public.
+    let n = count(
+        &mut conn,
+        "SELECT count(*)::bigint AS n FROM pg_tables WHERE schemaname = 'public' AND tablename = 'users'",
+    );
+    assert_eq!(n, 1, "users stays in public (ADR-0007)");
     for table in [
-        "users",
         "protocol_messages",
         "chats",
         "dialogs",
@@ -93,8 +98,16 @@ fn im_tables_live_in_ab_im_and_resolve_unqualified() {
         v.starts_with("ab_im"),
         "search_path starts with ab_im, got {v}"
     );
-    // the system-management seed (2026-03-04-000010) is readable through the unqualified name
-    assert!(count(&mut conn, "SELECT count(*)::bigint AS n FROM users") >= 1);
+    // unqualified names resolve: IM tables to ab_im, core tables to public (no seed rows since ADR-0007)
+    assert_eq!(
+        count(
+            &mut conn,
+            "SELECT count(*)::bigint AS n FROM pg_class c JOIN pg_namespace s ON s.oid = c.relnamespace \
+             WHERE c.oid IN ('protocol_messages'::regclass, 'users'::regclass) \
+               AND (s.nspname, c.relname) IN (('ab_im', 'protocol_messages'), ('public', 'users'))"
+        ),
+        2
+    );
 }
 
 #[test]

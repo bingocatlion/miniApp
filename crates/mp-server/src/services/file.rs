@@ -48,6 +48,13 @@ pub struct FileService {
     media_hook: Arc<dyn MediaHook>,
 }
 
+/// Value of the 8-byte app slot in file ids issued by this deployment (`server.default_app_id`).
+///
+/// Legacy upstream ids carried the IM app id there; files are now isolated by `files.tenant_id`.
+pub fn file_id_namespace() -> i64 {
+    crate::config::get_default_app_id()
+}
+
 impl FileService {
     /// 创建新的文件服务 (带数据库仓储)
     #[cfg(feature = "database")]
@@ -152,7 +159,6 @@ impl FileService {
 
     fn validate_client_file_id(
         &self,
-        app_id: i64,
         bucket: &str,
         client_file_id: &str,
         expected_encrypt_type: AttachmentEncryptType,
@@ -181,10 +187,12 @@ impl FileService {
             parse_file_id(trimmed).ok_or_else(|| {
                 AppError::with_message(ErrorCode::InvalidParams, "invalid client_file_id value")
             })?;
-        if id_app_id != app_id {
+        // The 8-byte app slot of the file id is a fixed namespace (f2 task 6.15): files are isolated by
+        // `files.tenant_id`, and the slot only has to match what this deployment issues.
+        if id_app_id != file_id_namespace() {
             return Err(AppError::with_message(
                 ErrorCode::InvalidParams,
-                "client_file_id app_id mismatch",
+                "client_file_id namespace mismatch",
             ));
         }
         if id_encrypt_type.as_u8() != expected_encrypt_type.as_u8() {
@@ -346,7 +354,7 @@ impl FileService {
     #[cfg(feature = "database")]
     async fn validate_media_relation(
         &self,
-        app_id: i64,
+        tenant_id: Uuid,
         content_type: FileContentType,
         relation: &FileMediaRelationDto,
     ) -> Result<(), AppError> {
@@ -378,14 +386,14 @@ impl FileService {
             })?;
 
         if cover.deleted_at.is_some()
-            || cover.app_id != app_id
+            || cover.tenant_id != tenant_id
             || cover.content_type != repo_entities::FileContentType::Image
             || cover.upload_status.as_str() != "completed"
             || cover.source_uuid.as_deref() != relation.source_uuid.as_deref()
         {
             return Err(AppError::with_message(
                 ErrorCode::InvalidParams,
-                "invalid_media_relation: cover must be completed image with same app_id and source_uuid",
+                "invalid_media_relation: cover must be completed image with same tenant and source_uuid",
             ));
         }
 
@@ -395,7 +403,7 @@ impl FileService {
     #[cfg(feature = "database")]
     async fn mark_linked_cover_completed(
         &self,
-        app_id: i64,
+        tenant_id: Uuid,
         video_file_id: &str,
         content_type: FileContentType,
         relation: &FileMediaRelationDto,
@@ -420,7 +428,7 @@ impl FileService {
         else {
             return Ok(());
         };
-        if cover.app_id != app_id || cover.deleted_at.is_some() {
+        if cover.tenant_id != tenant_id || cover.deleted_at.is_some() {
             return Ok(());
         }
 
@@ -443,7 +451,7 @@ impl FileService {
     #[cfg(feature = "database")]
     pub async fn cleanup_pending_media_covers(
         &self,
-        app_id: i64,
+        tenant_id: Uuid,
         ttl: chrono::Duration,
     ) -> Result<u64, AppError> {
         let cutoff = Utc::now() - ttl;
@@ -451,7 +459,7 @@ impl FileService {
             .repository
             .list(
                 FileFilter {
-                    app_id: Some(app_id),
+                    tenant_id: Some(tenant_id),
                     upload_status: Some("completed".to_string()),
                     ..Default::default()
                 },
@@ -579,7 +587,7 @@ impl FileService {
     pub async fn upload_file(
         &self,
         uploader_id: i64,
-        app_id: i64,
+        tenant_id: Uuid,
         req: UploadRequest,
         data: Vec<u8>,
     ) -> Result<UploadResponse, AppError> {
@@ -600,7 +608,6 @@ impl FileService {
         });
 
         self.validate_client_file_id(
-            app_id,
             &req.bucket,
             &req.client_file_id,
             req.encrypt_type,
@@ -612,7 +619,7 @@ impl FileService {
         let (media_metadata_json, relation_fields, relation_identity, media_relation) = {
             let requested_media_metadata = req.media_metadata.clone();
             let media_relation = Self::merge_media_relation(&file_id, req.media_relation.clone())?;
-            self.validate_media_relation(app_id, content_type, &media_relation)
+            self.validate_media_relation(tenant_id, content_type, &media_relation)
                 .await?;
             let media_metadata_json = Self::media_metadata_json(&requested_media_metadata)?;
             let relation_fields =
@@ -643,7 +650,7 @@ impl FileService {
             let (media_role, variant_type, variant_param_hash, source_uuid) = relation_identity;
             let new_file = repo_entities::NewFileEntity {
                 id: Uuid::new_v4(),
-                app_id,
+                tenant_id,
                 uploader_id,
                 file_id: file_id.clone(),
                 original_name: req.filename.clone(),
@@ -681,7 +688,7 @@ impl FileService {
                 .await
                 .map_err(|e| AppError::with_message(ErrorCode::General, e.to_string()))?;
 
-            self.mark_linked_cover_completed(app_id, &file_id, content_type, &media_relation)
+            self.mark_linked_cover_completed(tenant_id, &file_id, content_type, &media_relation)
                 .await?;
         }
 
@@ -740,11 +747,11 @@ impl FileService {
     #[cfg(feature = "database")]
     pub async fn check_by_md5(
         &self,
-        app_id: i64,
+        tenant_id: Uuid,
         bucket: &str,
         md5: &str,
     ) -> Result<Option<(String, Option<String>)>, AppError> {
-        match self.repository.find_by_md5(app_id, bucket, md5).await {
+        match self.repository.find_by_md5(tenant_id, bucket, md5).await {
             Ok(Some(file)) => Ok(Some((file.file_id, file.encryption_key))),
             Ok(None) => Ok(None),
             Err(e) => Err(AppError::with_message(ErrorCode::General, e.to_string())),
@@ -755,7 +762,7 @@ impl FileService {
     #[cfg(not(feature = "database"))]
     pub async fn check_by_md5(
         &self,
-        _app_id: i64,
+        _tenant_id: Uuid,
         _bucket: &str,
         _md5: &str,
     ) -> Result<Option<(String, Option<String>)>, AppError> {
@@ -827,7 +834,7 @@ impl FileService {
     #[cfg(feature = "database")]
     pub async fn list_admin_files(
         &self,
-        app_id: Option<i64>,
+        tenant_id: Option<Uuid>,
         q: Option<&str>,
         status: Option<&str>,
         page: u32,
@@ -835,7 +842,7 @@ impl FileService {
     ) -> Result<PagedResult<repo_entities::FileEntity>, RepositoryError> {
         let pagination = Pagination::new(page.max(1), page_size.clamp(1, 200));
         let filter = FileFilter {
-            app_id,
+            tenant_id,
             upload_status: status
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
@@ -883,7 +890,7 @@ impl FileService {
     #[cfg(not(feature = "database"))]
     pub async fn list_admin_files(
         &self,
-        _app_id: Option<i64>,
+        _tenant_id: Option<Uuid>,
         _q: Option<&str>,
         _status: Option<&str>,
         _page: u32,
@@ -898,7 +905,7 @@ impl FileService {
     #[cfg(feature = "database")]
     pub async fn list_admin_file_uploads(
         &self,
-        app_id: Option<i64>,
+        tenant_id: Option<Uuid>,
         file_id: Option<&str>,
         status: Option<&str>,
         page: u32,
@@ -906,7 +913,7 @@ impl FileService {
     ) -> Result<PagedResult<repo_entities::FileEntity>, RepositoryError> {
         let pagination = Pagination::new(page.max(1), page_size.clamp(1, 200));
         let filter = FileFilter {
-            app_id,
+            tenant_id,
             upload_status: status
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
@@ -945,7 +952,7 @@ impl FileService {
     #[cfg(not(feature = "database"))]
     pub async fn list_admin_file_uploads(
         &self,
-        _app_id: Option<i64>,
+        _tenant_id: Option<Uuid>,
         _file_id: Option<&str>,
         _status: Option<&str>,
         _page: u32,
@@ -960,7 +967,7 @@ impl FileService {
     #[cfg(feature = "database")]
     pub async fn list_admin_file_security(
         &self,
-        app_id: Option<i64>,
+        tenant_id: Option<Uuid>,
         risk: Option<&str>,
         page: u32,
         page_size: u32,
@@ -968,7 +975,7 @@ impl FileService {
         let pagination = Pagination::new(page.max(1), page_size.clamp(1, 200));
         let scan_pagination = Pagination::new(1, 10_000);
         let filter = FileFilter {
-            app_id,
+            tenant_id,
             ..Default::default()
         };
         let risk_filter = risk.map(str::trim).filter(|value| !value.is_empty());
@@ -1011,7 +1018,7 @@ impl FileService {
     #[cfg(not(feature = "database"))]
     pub async fn list_admin_file_security(
         &self,
-        _app_id: Option<i64>,
+        _tenant_id: Option<Uuid>,
         _risk: Option<&str>,
         _page: u32,
         _page_size: u32,
@@ -1064,7 +1071,7 @@ impl FileService {
     pub async fn init_multipart(
         &self,
         uploader_id: i64,
-        app_id: i64,
+        tenant_id: Uuid,
         req: InitMultipartRequest,
     ) -> Result<InitMultipartResponse, AppError> {
         // 验证上传
@@ -1078,7 +1085,6 @@ impl FileService {
             .unwrap_or(FileContentType::Unknown);
 
         self.validate_client_file_id(
-            app_id,
             &req.bucket,
             &req.client_file_id,
             req.encrypt_type,
@@ -1102,7 +1108,7 @@ impl FileService {
         {
             let requested_media_metadata = req.media_metadata.clone();
             let media_relation = Self::merge_media_relation(&file_id, req.media_relation.clone())?;
-            self.validate_media_relation(app_id, content_type, &media_relation)
+            self.validate_media_relation(tenant_id, content_type, &media_relation)
                 .await?;
             let media_metadata_json = Self::media_metadata_json(&requested_media_metadata)?;
             let relation_fields =
@@ -1111,7 +1117,7 @@ impl FileService {
                 Self::relation_identity(&media_relation);
             let new_file = repo_entities::NewFileEntity {
                 id: Uuid::new_v4(),
-                app_id,
+                tenant_id,
                 uploader_id,
                 file_id: file_id.clone(),
                 original_name: req.filename.clone(),
@@ -1283,7 +1289,7 @@ impl FileService {
                 cover_params_json: file.cover_params_json.clone(),
             };
             self.mark_linked_cover_completed(
-                file.app_id,
+                file.tenant_id,
                 &req.file_id,
                 FileContentType::from_u8(file.content_type.as_u8()),
                 &media_relation,
@@ -1377,7 +1383,7 @@ impl FileService {
     pub async fn get_presigned_upload_url(
         &self,
         uploader_id: i64,
-        app_id: i64,
+        tenant_id: Uuid,
         req: PresignedUploadRequest,
     ) -> Result<PresignedUploadResponse, AppError> {
         // 验证是否为 direct_s3 模式
@@ -1401,7 +1407,6 @@ impl FileService {
             .unwrap_or(FileContentType::Unknown);
 
         self.validate_client_file_id(
-            app_id,
             &req.bucket,
             &req.client_file_id,
             req.encrypt_type,
@@ -1422,7 +1427,7 @@ impl FileService {
         {
             let requested_media_metadata = req.media_metadata.clone();
             let media_relation = Self::merge_media_relation(&file_id, req.media_relation.clone())?;
-            self.validate_media_relation(app_id, content_type, &media_relation)
+            self.validate_media_relation(tenant_id, content_type, &media_relation)
                 .await?;
             let media_metadata_json = Self::media_metadata_json(&requested_media_metadata)?;
             let relation_fields =
@@ -1431,7 +1436,7 @@ impl FileService {
                 Self::relation_identity(&media_relation);
             let new_file = repo_entities::NewFileEntity {
                 id: Uuid::new_v4(),
-                app_id,
+                tenant_id,
                 uploader_id,
                 file_id: file_id.clone(),
                 original_name: req.filename.clone(),
@@ -1532,7 +1537,7 @@ impl FileService {
     pub async fn init_presigned_multipart(
         &self,
         uploader_id: i64,
-        app_id: i64,
+        tenant_id: Uuid,
         req: PresignedMultipartInitRequest,
     ) -> Result<PresignedMultipartInitResponse, AppError> {
         // 验证是否为 direct_s3 模式
@@ -1556,7 +1561,6 @@ impl FileService {
             .unwrap_or(FileContentType::Unknown);
 
         self.validate_client_file_id(
-            app_id,
             &req.bucket,
             &req.client_file_id,
             req.encrypt_type,
@@ -1604,7 +1608,7 @@ impl FileService {
         {
             let requested_media_metadata = req.media_metadata.clone();
             let media_relation = Self::merge_media_relation(&file_id, req.media_relation.clone())?;
-            self.validate_media_relation(app_id, content_type, &media_relation)
+            self.validate_media_relation(tenant_id, content_type, &media_relation)
                 .await?;
             let media_metadata_json = Self::media_metadata_json(&requested_media_metadata)?;
             let relation_fields =
@@ -1613,7 +1617,7 @@ impl FileService {
                 Self::relation_identity(&media_relation);
             let new_file = repo_entities::NewFileEntity {
                 id: Uuid::new_v4(),
-                app_id,
+                tenant_id,
                 uploader_id,
                 file_id: file_id.clone(),
                 original_name: req.filename.clone(),
@@ -1816,7 +1820,7 @@ impl FileService {
             .map_err(|e| AppError::with_message(ErrorCode::General, e.to_string()))?;
 
         self.mark_linked_cover_completed(
-            file.app_id,
+            file.tenant_id,
             &req.file_id,
             FileContentType::from_u8(file.content_type.as_u8()),
             &media_relation,
@@ -1913,7 +1917,7 @@ impl FileService {
             .map_err(|e| AppError::with_message(ErrorCode::General, e.to_string()))?;
 
         self.mark_linked_cover_completed(
-            file.app_id,
+            file.tenant_id,
             &req.file_id,
             FileContentType::from_u8(file.content_type.as_u8()),
             &media_relation,
