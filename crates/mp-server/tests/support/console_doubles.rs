@@ -105,5 +105,6 @@ pub fn chains(checker: Arc<RecordingChecker>) -> SurfaceChains {
             ]))),
             permissions: checker,
         },
+        features: mp_server::surfaces::disabled::FeatureSwitches::all_off(),
     }
 }

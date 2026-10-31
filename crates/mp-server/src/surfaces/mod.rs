@@ -7,6 +7,7 @@
 
 pub mod console;
 pub mod credentials;
+pub mod disabled;
 pub mod oauth;
 pub mod state;
 
@@ -72,6 +73,8 @@ pub async fn not_mounted(req: HttpRequest) -> HttpResponse {
 #[derive(Clone)]
 pub struct SurfaceChains {
     pub console: ConsoleDeps,
+    /// Optional capabilities; switched-off ones answer 3500 / 3600 / 3800 (`disabled`).
+    pub features: disabled::FeatureSwitches,
 }
 
 impl SurfaceChains {
@@ -84,6 +87,7 @@ impl SurfaceChains {
                 tenants: std::sync::Arc::new(console::NoTenantDirectory),
                 permissions: std::sync::Arc::new(console::DenyAll),
             },
+            features: disabled::FeatureSwitches::all_off(),
         }
     }
 }
@@ -103,7 +107,10 @@ pub fn configure(
         }
         tracing::debug!(?surface, prefix, "mounting surface scope");
         let scope = web::scope(prefix)
-            .configure(|c| mount(*surface, prefix, c))
+            .configure(|c| {
+                disabled::mount(*surface, prefix, c, &chains.features);
+                mount(*surface, prefix, c)
+            })
             .default_service(web::to(not_mounted));
         match surface {
             Surface::Dev | Surface::Tenant | Surface::Admin => {

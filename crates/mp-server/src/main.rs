@@ -703,6 +703,7 @@ async fn main() -> std::io::Result<()> {
             tenants: Arc::new(tenant_service.clone()),
             permissions: Arc::new(enforcer.clone()),
         },
+        features: surfaces::disabled::FeatureSwitches::from_config(&app_config),
     };
 
     let shutdown_timeout = app_config.shutdown.timeout_secs;

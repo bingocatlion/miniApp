@@ -44,7 +44,7 @@
 - [x] 5.10 公开 / 分发 / 授权中心 / 开放 API 链与凭据中间件 trait 槽位（HostSignature、ManifestToken、OAuthClientAuth、DeviceSession、OAuthBearer、Scope），OAuth 错误体加 RFC 6749 字段；新增 `mp-server routes --json` 输出已挂载方法 ID；验证：`surface_chains_test` 断言分发缺签名 3401、开放 API 缺 scope 3419、`/oauth2` 错误含 `error`，`mp-server routes --json` 被 f1 覆盖率报告读取
 - [x] 5.11 安全头与 CORS：`Cache-Control: no-store`（`/.well-known/*` 为 `max-age=300`）、控制台与公开面白名单 CORS、分发与开放 API 无 CORS 但接受 `Origin: null`；验证：`security_headers_test` 4 例通过
 - [x] 5.12 SDK 版本门 1006 与 `GET /api/v1/version`（嵌入 `catalog.json` 的 `contract_release_id`）；验证：`should_return_426_1006_when_sdk_older_than_min` 与版本接口比对 `catalog.json` 的测试通过
-- [ ] 5.13 feature 关闭的专用码：搜索 3500、分析 3600、IM 3800 的“已挂载但关闭”响应包装；验证：`feature_disabled_codes_test` 在默认构建下对受 `im` 门控的路由返回 3800，`SEARCH_ENGINE=none` 返回 3500
+- [x] 5.13 feature 关闭的专用码：搜索 3500、分析 3600、IM 3800 的“已挂载但关闭”响应包装；验证：`feature_disabled_codes_test` 在默认构建下对受 `im` 门控的路由返回 3800，`SEARCH_ENGINE=none` 返回 3500
 - [ ] 5.14 健康端点：`/live`、`/ready`（db、migrations、audit、storage 阻塞；redis、search、analytics 为 degraded）、`/metrics`；验证：`health_ready_test` 覆盖 Redis 停止仍 200、DB 停止 503
 
 ## 6. mp-migrate 与全量 DDL（第 4–6 周，BE1）
