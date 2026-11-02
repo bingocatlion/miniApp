@@ -39,7 +39,7 @@ fn should_not_leak_any_sample_through_any_logging_path() {
             phase = "input",
             content_envelope = "SENTINEL-MESSAGE-BODY-7f3a",
             password = "sk-test1234567890abcdefXYZ",
-            account_ref = "acc_PERSON_123",
+            user_ref = "acc_PERSON_123",
             "send input"
         );
         tracing::info!(
@@ -85,7 +85,7 @@ fn should_not_leak_any_sample_through_any_logging_path() {
     let first = &lines[0]["fields"];
     assert_eq!(first["password"], "[REDACTED]");
     assert_eq!(first["content_envelope"]["len"], 26);
-    assert!(first.get("account_ref_hash").is_some() && first.get("account_ref").is_none());
+    assert!(first.get("user_ref_hash").is_some() && first.get("user_ref").is_none());
     assert_eq!(lines[1]["fields"]["state"], "[PATTERN]");
     assert_eq!(lines[1]["outcome"], "ok");
     assert_eq!(lines[1]["message"], "accepted for [PATTERN]");

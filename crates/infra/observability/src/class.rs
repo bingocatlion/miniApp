@@ -83,10 +83,10 @@ mod tests {
     fn should_use_the_catalog_table_and_default_unknown_fields_to_digest() {
         assert_eq!(class_of("password"), LogClass::D);
         assert_eq!(class_of("refresh_token"), LogClass::D);
-        assert_eq!(class_of("account_ref"), LogClass::B);
+        assert_eq!(class_of("user_ref"), LogClass::B);
         assert_eq!(class_of("tenant_ref"), LogClass::B);
         assert_eq!(class_of("content_envelope"), LogClass::C);
-        assert_eq!(class_of("run_ref"), LogClass::A);
+        assert_eq!(class_of("version_ref"), LogClass::A);
         assert_eq!(class_of("state"), LogClass::A);
         assert_eq!(class_of("op"), LogClass::A, "schema key");
         assert_eq!(
