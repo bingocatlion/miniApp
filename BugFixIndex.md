@@ -5,3 +5,4 @@
 | 日期 | 编号 | 标题 | 影响模块 | 根因一句话 | 回归测试 | 详情 |
 |---|---|---|---|---|---|---|
 | 2026-10-31 | BF-20261031-01 | test-env 迁移不在事务内执行，`SET LOCAL` 失效 | scripts/migrate/test-env.sh | `psql` 逐条自动提交，与 diesel 每迁移一个事务的语义不一致 | `gen-diesel-schema.sh` 全链迁移（core + im） | [详情](docs/bugfix/BugFix-20261031-test-env-migration-transaction.md) |
+| 2026-11-02 | BF-20261102-01 | mp-migrations 连接在 `connect_timeout` 下 panic | crates/infra/migrations | diesel-async 默认运行时未启用计时器 | `serving_role_gate_test` | [详情](docs/bugfix/BugFix-20261102-migrations-connect-timeout-panic.md) |

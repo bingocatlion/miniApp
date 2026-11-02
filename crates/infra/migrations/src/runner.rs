@@ -16,7 +16,29 @@ use diesel_migrations::{embed_migrations, EmbeddedMigrations, MigrationHarness};
 use crate::{bootstrap, embedded, guard, lock, rls, LOCAL_DATABASE, MIGRATOR_ROLE};
 
 /// Blocking connection over diesel-async (tokio-postgres underneath; no libpq).
-pub type Conn = AsyncConnectionWrapper<AsyncPgConnection>;
+pub type Conn = AsyncConnectionWrapper<AsyncPgConnection, TimedRuntime>;
+
+/// Current-thread tokio runtime with IO **and timers** for [`Conn`]: diesel-async's default enables IO only, so a URL
+/// carrying libpq `connect_timeout` panicked inside tokio-postgres ("timers are disabled").
+pub struct TimedRuntime(tokio::runtime::Runtime);
+
+impl diesel_async::async_connection_wrapper::BlockOn for TimedRuntime {
+    fn block_on<F>(&self, f: F) -> F::Output
+    where
+        F: std::future::Future,
+    {
+        self.0.block_on(f)
+    }
+
+    fn get_runtime() -> Self {
+        Self(
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("build migration runtime"),
+        )
+    }
+}
 
 /// `db/migrations/core` (0000–0014), always compiled in.
 pub static CORE: EmbeddedMigrations = embed_migrations!("../../../db/migrations/core");
@@ -440,6 +462,21 @@ pub fn assert_no_pending_on(conn: &mut Conn) -> Result<(), RunError> {
         Err(RunError::NotReady {
             pending: p.len(),
             reasons: vec![format!("pending={}: {}", p.len(), p.join(","))],
+        })
+    }
+}
+
+/// Service startup assertion (`tenant-isolation` spec「应用永不以表属主连接」, f2 task 7.6): the connecting role is
+/// neither a superuser nor (a member of) the owner of a checked table. Fails with exit code 1.
+pub fn assert_serving_role(url: &str) -> Result<(), RunError> {
+    let mut conn = connect(url)?;
+    let reasons = owner_reasons(&mut conn)?;
+    if reasons.is_empty() {
+        Ok(())
+    } else {
+        Err(RunError::NotReady {
+            pending: 0,
+            reasons,
         })
     }
 }

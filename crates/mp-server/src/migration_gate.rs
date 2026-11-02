@@ -40,6 +40,28 @@ pub fn assert_no_pending(database_url: &str) -> Result<(), GateFailure> {
     })
 }
 
+/// Asserts that `database_url` connects as a serving role, not a superuser or table owner (f2 task 7.6,
+/// `tenant-isolation` spec「应用永不以表属主连接」): owners and superusers bypass RLS. Exit code 1 on failure.
+pub fn assert_serving_role(database_url: &str) -> Result<(), GateFailure> {
+    let url = database_url.to_owned();
+    let joined = std::thread::Builder::new()
+        .name("serving-role-gate".into())
+        .spawn(move || mp_migrations::runner::assert_serving_role(&url))
+        .map_err(|e| GateFailure {
+            exit_code: 1,
+            message: format!("serving role assertion thread: {e}"),
+        })?
+        .join()
+        .map_err(|_| GateFailure {
+            exit_code: 1,
+            message: "serving role assertion panicked".into(),
+        })?;
+    joined.map_err(|e| GateFailure {
+        exit_code: 1,
+        message: e.to_string(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

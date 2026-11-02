@@ -40,7 +40,7 @@ scripts/local/mp-db.sh status | reset | down
 | scylla | `scylladb/scylla:5.4` | 29042 | scylla |
 | 观测栈 | `deploy/observability/docker-compose.yml` [搬] | OTel 4317/4318、Prometheus 29090、Grafana 23000、Tempo 23200、Loki 23100 | 单独 compose |
 
-本机 mp-server：`DATABASE_URL=postgres://mp:local_dev_only@127.0.0.1:25432/mp_platform`，`REDIS_URL=redis://127.0.0.1:26379`，`S3_ENDPOINT=http://127.0.0.1:29000`，`MP_ROLE=all`，`RUN_MODE=development`。
+本机 mp-server：`DATABASE_URL=postgres://mp_service_local:local_dev_only@127.0.0.1:25432/mp_platform`（`mp-migrate bootstrap-local` 创建的服务登录角色；以超级用户或属主 `mp_migrate_local` 启动会被拒绝，f2 任务 7.6），`REDIS_URL=redis://127.0.0.1:26379`，`S3_ENDPOINT=http://127.0.0.1:29000`，`MP_ROLE=all`，`RUN_MODE=development`。
 
 ## 3. 生产拓扑
 

@@ -439,6 +439,13 @@ async fn main() -> std::io::Result<()> {
             std::process::exit(f.exit_code);
         }
         log::info!("startup migration assertion passed: no pending migrations");
+        // tenant-isolation spec: never serve as a table owner or superuser (they bypass RLS).
+        if let Err(f) = migration_gate::assert_serving_role(&database_url) {
+            log::error!("startup role assertion failed: {}", f.message);
+            eprintln!("startup role assertion failed: {}", f.message);
+            std::process::exit(f.exit_code);
+        }
+        log::info!("startup role assertion passed: connection role does not own tables");
     }
 
     #[cfg(feature = "diesel-backend")]
