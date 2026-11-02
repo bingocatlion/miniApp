@@ -5,6 +5,7 @@
 //! - [`request`]: `request_id` sources and the normalized `request_hash` (task 9.2).
 //! - [`lookup`]: store trait and the replay / 3900 / execute decision (task 9.2).
 //! - [`store`]: `mp_platform.idempotency_key` reads and writes (task 9.1).
+//! - [`tx`]: the handler transaction that saves its response before commit (task 9.3).
 //!
 //! The HTTP side (scope middleware and handler decorator) is `surfaces::idempotent`.
 //!
@@ -16,7 +17,9 @@ pub mod lookup;
 pub mod request;
 #[cfg(feature = "diesel-backend")]
 pub mod store;
+#[cfg(feature = "diesel-backend")]
+pub mod tx;
 
-pub use key::{IdempotencyKey, StoredResponse, IDEMPOTENCY_TTL_SECS};
+pub use key::{IdempotencyCtx, IdempotencyKey, StoredResponse, TxOutcome, IDEMPOTENCY_TTL_SECS};
 pub use lookup::{Decision, IdempotencyDeps, IdempotencyStore};
 pub use request::{fingerprint, Fingerprint};

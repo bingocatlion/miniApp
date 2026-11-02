@@ -26,3 +26,24 @@ pub struct StoredResponse {
     pub response: serde_json::Value,
     pub expires_at: DateTime<Utc>,
 }
+
+/// What the handler's transaction needs to save its response (built from the request's slot in async code,
+/// moved into the blocking database task).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdempotencyCtx {
+    pub key: IdempotencyKey,
+    pub request_hash: Vec<u8>,
+    /// Localized success message of the envelope, fixed at request time.
+    pub message: String,
+}
+
+/// Result of an idempotent transaction.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TxOutcome<T> {
+    /// This request executed and its record is saved (or the request takes no part in idempotency).
+    Done(T),
+    /// A duplicate committed first: its response is replayed, this request's writes were rolled back.
+    Replay(StoredResponse),
+    /// A duplicate with a different request hash committed first (3900).
+    Conflict,
+}

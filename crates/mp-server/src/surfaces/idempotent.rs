@@ -13,11 +13,14 @@
 //!
 //! A live record with the same hash is replayed (same status and body, `X-Idempotent-Replay: true`)
 //! without running the handler; a different hash answers 3900. Otherwise the slot keeps the key so
-//! the handler's transaction can save the response before commit (task 9.3).
+//! the handler's transaction can save the response before commit (task 9.3): the handler takes
+//! [`tx_context`] before its database task, runs `idempotency::tx::run`, and maps the outcome with
+//! [`settle`] (a duplicate that lost the key race is replayed the same way).
 
 use crate::errors::{ErrorCode, JsonApiError};
 use crate::idempotency::{
-    fingerprint, Decision, Fingerprint, IdempotencyDeps, IdempotencyKey, StoredResponse,
+    fingerprint, Decision, Fingerprint, IdempotencyCtx, IdempotencyDeps, IdempotencyKey,
+    StoredResponse, TxOutcome,
 };
 use crate::middleware::auth::AuthenticatedUser;
 use crate::middleware::rate_limit::extract_client_ip;
@@ -93,6 +96,40 @@ impl IdempotencySlot {
 
     fn take_replay(&self) -> Option<StoredResponse> {
         self.0.borrow_mut().replay.take()
+    }
+}
+
+/// Context for the handler's idempotent transaction: `Some` when method `M` is idempotent in the
+/// catalog and the request's key was decided for execution. Call it in async code (it reads the
+/// request and the negotiated locale) and move the result into the database task.
+pub fn tx_context<M: MethodSpec>(req: &HttpRequest) -> Option<IdempotencyCtx> {
+    if !M::IDEMPOTENT {
+        return None;
+    }
+    let slot = IdempotencySlot::of(req)?;
+    let key = slot.key()?;
+    Some(IdempotencyCtx {
+        key,
+        request_hash: slot.fingerprint().request_hash.to_vec(),
+        message: super::success_message(),
+    })
+}
+
+/// Maps a transaction outcome to the handler result: a replay is handed to the middleware (which
+/// answers with the stored response), a hash conflict is 3900.
+pub fn settle<T>(req: &HttpRequest, outcome: TxOutcome<T>) -> Result<T, JsonApiError> {
+    match outcome {
+        TxOutcome::Done(value) => Ok(value),
+        TxOutcome::Conflict => Err(JsonApiError::new(ErrorCode::RequestConflict)),
+        TxOutcome::Replay(stored) => {
+            let slot = IdempotencySlot::of(req).ok_or_else(|| {
+                tracing::error!("idempotent replay without a slot");
+                JsonApiError::new(ErrorCode::General)
+            })?;
+            slot.set_replay(stored);
+            // Placeholder: the middleware swaps in the replayed response.
+            Err(JsonApiError::new(ErrorCode::RequestConflict))
+        }
     }
 }
 
@@ -355,5 +392,73 @@ where
             }
         }
         self.inner.handle(req, path, body).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use actix_web::test::TestRequest;
+    use mp_contract::{AuthLoginDev, TenantAppsSuspend};
+
+    fn slot_with_key(req: &HttpRequest) -> IdempotencySlot {
+        let fp = Fingerprint {
+            request_id: Uuid::now_v7(),
+            request_hash: [7; 32],
+        };
+        let slot = IdempotencySlot::new(fp.clone());
+        slot.set_key(IdempotencyKey {
+            tenant_id: Uuid::nil(),
+            surface: "tenant".into(),
+            principal: "u:1".into(),
+            request_id: fp.request_id,
+        });
+        req.extensions_mut().insert(slot.clone());
+        slot
+    }
+
+    fn stored() -> StoredResponse {
+        StoredResponse {
+            request_hash: vec![7; 32],
+            status_code: 200,
+            response: serde_json::json!({"code": 0}),
+            expires_at: chrono::DateTime::<chrono::Utc>::UNIX_EPOCH,
+        }
+    }
+
+    #[test]
+    fn tx_context_only_for_idempotent_methods_with_a_decided_key() {
+        let req = TestRequest::default().to_http_request();
+        assert!(tx_context::<TenantAppsSuspend>(&req).is_none(), "no slot");
+        slot_with_key(&req);
+        let ctx = tx_context::<TenantAppsSuspend>(&req).expect("idempotent method");
+        assert_eq!(ctx.request_hash, vec![7; 32]);
+        assert_eq!(ctx.key.principal, "u:1");
+        assert!(
+            tx_context::<AuthLoginDev>(&req).is_none(),
+            "login is never stored"
+        );
+    }
+
+    #[test]
+    fn settle_maps_outcomes() {
+        let req = TestRequest::default().to_http_request();
+        let slot = slot_with_key(&req);
+        assert_eq!(settle(&req, TxOutcome::Done(5)).unwrap(), 5);
+        let conflict = settle::<i32>(&req, TxOutcome::Conflict).unwrap_err();
+        assert_eq!(conflict.code, ErrorCode::RequestConflict);
+        assert!(settle::<i32>(&req, TxOutcome::Replay(stored())).is_err());
+        assert_eq!(
+            slot.take_replay(),
+            Some(stored()),
+            "replay handed to the middleware"
+        );
+    }
+
+    #[test]
+    fn replay_without_slot_is_internal() {
+        let req = TestRequest::default().to_http_request();
+        let err = settle::<i32>(&req, TxOutcome::Replay(stored())).unwrap_err();
+        assert_eq!(err.code, ErrorCode::General);
     }
 }

@@ -99,8 +99,18 @@ impl TenantTx {
     where
         F: FnOnce(&mut PgConnection) -> Result<T, RepositoryError>,
     {
+        Self::run_with(conn, tenant_id, f)
+    }
+
+    /// [`TenantTx::run`] with the caller's error type, so a caller can roll back with an outcome that is not a
+    /// [`RepositoryError`] (the idempotent write rolls back on a key conflict, `idempotency::tx`).
+    pub fn run_with<T, E, F>(conn: &mut PgConnection, tenant_id: Uuid, f: F) -> Result<T, E>
+    where
+        E: From<diesel::result::Error>,
+        F: FnOnce(&mut PgConnection) -> Result<T, E>,
+    {
         tracing::debug!(target: "repository.tenant_tx", %tenant_id, "tenant transaction: begin");
-        let result = conn.transaction::<T, RepositoryError, _>(|c| {
+        let result = conn.transaction::<T, E, _>(|c| {
             diesel::sql_query("SELECT set_config($1, $2, true) AS value")
                 .bind::<Text, _>(TENANT_SETTING)
                 .bind::<Text, _>(tenant_id.to_string())

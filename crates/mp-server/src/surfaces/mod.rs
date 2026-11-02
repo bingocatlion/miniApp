@@ -51,12 +51,19 @@ fn role_surface(surface: Surface, prefix: &str) -> RoleSurface {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Envelope;
 
+/// Localized `message` of a success envelope for the current request (also saved with idempotency records).
+pub fn success_message() -> String {
+    crate::i18n::global()
+        .map(|i| i.success(&crate::request_context::current_locale(), "ok"))
+        .unwrap_or_else(|| "ok".to_string())
+}
+
 impl mp_contract::server::Wrap for Envelope {
     fn wrap<T: serde::Serialize>(&self, value: T) -> HttpResponse {
-        let message = crate::i18n::global()
-            .map(|i| i.success(&crate::request_context::current_locale(), "ok"))
-            .unwrap_or_else(|| "ok".to_string());
-        HttpResponse::Ok().json(crate::errors::SuccessResponse::with_data(message, value))
+        HttpResponse::Ok().json(crate::errors::SuccessResponse::with_data(
+            success_message(),
+            value,
+        ))
     }
 
     fn invalid_input(&self, reason: String) -> HttpResponse {

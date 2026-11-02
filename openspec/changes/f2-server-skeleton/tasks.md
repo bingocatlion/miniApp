@@ -82,7 +82,7 @@
 ## 9. 幂等（第 7 周，BE1）
 - [x] 9.1 `mp-infra::idempotency` 仓储：`(tenant_id, surface, principal, request_id)` 查询与插入、24h `expires_at`；验证：CT-05 `idempotency_repository_postgres_contract_test` 的同键同哈希回放、不同哈希、过期三例与 RLS 共有用例通过
 - [x] 9.2 幂等中间件：接受 body / 表单 / 头三种 `request_id`，`request_hash` 规范化（去 `request_id`、multipart 取字段 + 文件 sha256），命中重放带 `X-Idempotent-Replay: true`，不同哈希 3900；公开面主体 `anon:<HMAC(ip)>`；验证：`idempotency_middleware_test` 覆盖三种来源、重放、3900、不同主体互不重放
-- [ ] 9.3 在 `TenantTx` 提交前写幂等记录，并发同键靠主键等待实现只执行一次，回滚不保存；只为 catalog `idempotent: true` 的方法保存（`auth.login`、`auth.refresh` 等标为 false，其响应含令牌，不得落库；9.2 的 `Idempotent` 装饰器已按同一标志跳过）；验证：`should_execute_once_when_10_concurrent_duplicates`（业务表 1 行、9 个重放）与 `should_reexecute_when_first_attempt_rolled_back` 通过
+- [x] 9.3 在 `TenantTx` 提交前写幂等记录，并发同键靠主键等待实现只执行一次，回滚不保存；只为 catalog `idempotent: true` 的方法保存（`auth.login`、`auth.refresh` 等标为 false，其响应含令牌，不得落库；9.2 的 `Idempotent` 装饰器已按同一标志跳过）；验证：`should_execute_once_when_10_concurrent_duplicates`（业务表 1 行、9 个重放）与 `should_reexecute_when_first_attempt_rolled_back` 通过
 
 ## 10. worker 框架（第 7–8 周，BE1）
 - [ ] 10.1 `Worker` trait 与 `run_with_lease` 抢占（`INSERT … ON CONFLICT … WHERE expires_at < now() RETURNING fencing`）；验证：`should_grant_lease_to_one_holder_when_two_compete` 通过
