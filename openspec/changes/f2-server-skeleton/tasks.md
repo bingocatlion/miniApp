@@ -85,11 +85,11 @@
 - [x] 9.3 在 `TenantTx` 提交前写幂等记录，并发同键靠主键等待实现只执行一次，回滚不保存；只为 catalog `idempotent: true` 的方法保存（`auth.login`、`auth.refresh` 等标为 false，其响应含令牌，不得落库；9.2 的 `Idempotent` 装饰器已按同一标志跳过）；验证：`should_execute_once_when_10_concurrent_duplicates`（业务表 1 行、9 个重放）与 `should_reexecute_when_first_attempt_rolled_back` 通过
 
 ## 10. worker 框架（第 7–8 周，BE1）
-- [ ] 10.1 `Worker` trait 与 `run_with_lease` 抢占（`INSERT … ON CONFLICT … WHERE expires_at < now() RETURNING fencing`）；验证：`should_grant_lease_to_one_holder_when_two_compete` 通过
-- [ ] 10.2 心跳续约（`lease_ttl/3`）与失主取消；验证：`should_cancel_when_heartbeat_updates_zero_rows` 通过，`mp_worker_lease_held{name}` 随之归零
-- [ ] 10.3 栅栏：`WorkerCtx::tx()` 开头 `SELECT … FOR SHARE` 校验 `(name, holder, fencing)`；验证：`should_rollback_stale_holder_write_when_fencing_advanced` 通过
-- [ ] 10.4 有界批（`FOR UPDATE SKIP LOCKED LIMIT batch_limit`）、满批立即下一轮、空批休眠、错误退避 1s→30s 与 `mp_worker_tick_errors_total`；验证：用可推进时钟的 `worker_scheduling_test` 断言 2500 行三轮、6 次失败的退避序列
-- [ ] 10.5 按 `MP_ROLE` 启动 worker（`worker` / `all`，`signing_key_rotation` 允许 `auth`）；验证：`should_start_no_worker_when_role_is_api` 与 `should_start_all_platform_workers_when_role_is_worker` 通过
+- [x] 10.1 `Worker` trait 与 `run_with_lease` 抢占（`INSERT … ON CONFLICT … WHERE expires_at < now() RETURNING fencing`）；验证：`should_grant_lease_to_one_holder_when_two_compete` 通过
+- [x] 10.2 心跳续约（`lease_ttl/3`）与失主取消；验证：`should_cancel_when_heartbeat_updates_zero_rows` 通过，`mp_worker_lease_held{name}` 随之归零
+- [x] 10.3 栅栏：`WorkerCtx::tx()` 开头 `SELECT … FOR SHARE` 校验 `(name, holder, fencing)`（随后 `SET LOCAL ROLE mp_<d>_worker`、不设租户，走 RLS `p_worker_all`；这不是 `run_system` 的系统租户模式，不受其写白名单约束）；验证：`should_rollback_stale_holder_write_when_fencing_advanced` 通过
+- [x] 10.4 有界批（`FOR UPDATE SKIP LOCKED LIMIT batch_limit`）、满批立即下一轮、空批休眠、错误退避 1s→30s 与 `mp_worker_tick_errors_total`；验证：用可推进时钟的 `worker_scheduling_test` 断言 2500 行三轮、6 次失败的退避序列
+- [x] 10.5 按 `MP_ROLE` 启动 worker（`worker` / `all`，`signing_key_rotation` 允许 `auth`）；验证：`should_start_no_worker_when_role_is_api` 与 `should_start_all_platform_workers_when_role_is_worker` 通过
 
 ## 11. outbox、异步任务、分区与 TTL（第 8–9 周，BE1）
 - [ ] 11.1 `OutboxWriter` trait（只接受租户事务连接）；验证：`should_leave_no_outbox_row_when_business_tx_rolls_back` 通过

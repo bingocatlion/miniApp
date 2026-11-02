@@ -45,6 +45,9 @@ pub mod version;
 pub mod health;
 // 幂等写（f2 第 9 组）
 pub mod idempotency;
+// worker 框架：PG 租约、心跳、栅栏、有界批（f2 第 10 组）
+#[cfg(feature = "diesel-backend")]
+pub mod worker;
 
 // 安全模块
 pub mod security;

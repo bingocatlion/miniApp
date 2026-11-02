@@ -22,6 +22,9 @@ mod revision;
 mod surfaces;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod version;
+#[cfg(feature = "diesel-backend")]
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
+mod worker;
 // IM / updates / cluster / P2P: feature `im` (backend-copy-plan §4, ADR-0001)
 #[cfg(feature = "im")]
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
@@ -670,7 +673,19 @@ async fn main() -> std::io::Result<()> {
     // (api role); the per-surface scopes (public / dist / oauth / open) arrive with f2 group 5. Health and
     // metrics are mounted for every role.
     let business_routes_enabled = role_set.surfaces().contains(&roles::Surface::Console);
-    // TODO(f2 group 8): start role_set.workers() through the lease framework (no worker exists yet).
+    // 后台 worker（mp-server.md §8，f2 第 10 组）：按 MP_ROLE 选出可运行的 worker，各自抢 PG 租约后运行。
+    // 具体 worker 由第 11 组（ttl_cleaner、async_job_runner、partition_maintainer）与各域 change 注册到此清单。
+    let worker_shutdown = tokio_util::sync::CancellationToken::new();
+    #[cfg(feature = "diesel-backend")]
+    let worker_handles = {
+        let available: Vec<std::sync::Arc<dyn worker::Worker>> = Vec::new();
+        match db_pool.clone() {
+            Some(pool) => {
+                worker::start_for_roles(&role_set, &available, pool, worker_shutdown.clone())
+            }
+            None => Vec::new(),
+        }
+    };
 
     // CORS 只作用于控制台、公开面与 /api/v1 旧路由（api-conventions §9）
     let cors_config = middleware::CorsConfig::from_env();
@@ -972,6 +987,15 @@ async fn main() -> std::io::Result<()> {
     };
 
     shutdown_signal.await;
+
+    // 停止 worker：取消后等待当前 tick 结束并删除租约（每个 worker 内部最多等 30 s）
+    worker_shutdown.cancel();
+    #[cfg(feature = "diesel-backend")]
+    for handle in worker_handles {
+        if let Err(e) = handle.await {
+            log::error!("worker task panicked: {}", e);
+        }
+    }
 
     // Graceful shutdown sequence
     #[cfg(feature = "im")]

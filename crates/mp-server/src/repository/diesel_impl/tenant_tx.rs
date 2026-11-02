@@ -121,6 +121,20 @@ impl TenantTx {
         result
     }
 
+    /// Switches the current transaction to `mp_<domain>_worker` without setting a tenant: the worker RLS policy
+    /// `p_worker_all` then covers every tenant (`tenant-isolation` spec「worker 跨租户清理」). This is not system
+    /// mode — the system write whitelist does not apply; workers write their own domain's tables. Must run inside a
+    /// transaction (`SET LOCAL`); the worker framework calls it after the lease fence (`worker::WorkerCtx::tx`).
+    pub fn enter_worker_role(
+        conn: &mut PgConnection,
+        domain: &'static str,
+    ) -> Result<(), RepositoryError> {
+        let role = SystemScope::Worker(domain).role()?;
+        conn.batch_execute(&format!("SET LOCAL ROLE {role}"))?;
+        tracing::debug!(target: "repository.tenant_tx", %role, "worker role entered");
+        Ok(())
+    }
+
     /// Runs `f` as a system transaction: `ab.tenant_id` = [`SYSTEM_TENANT`], `SET LOCAL ROLE` from `scope`.
     ///
     /// Writes are limited to [`SYSTEM_WRITE_WHITELIST`]. With feature `tenant-audit` (tests, staging) every
