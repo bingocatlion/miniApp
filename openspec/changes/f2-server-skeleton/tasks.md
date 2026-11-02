@@ -72,7 +72,7 @@
 - [x] 7.4 `assert_tenant_predicate!`（diesel Instrumentation + `pg_query`，识别 `tenant_id` 谓词或 `/* system */`）；验证：故意遗漏谓词的夹具仓储测试失败并输出 SQL，带 system 标记的查询通过
 - [x] 7.5 共有用例套件 `tenant_rls_shared_cases!`（未设租户 0 行、未设租户写拒绝、租户 B 看不到 A），应用到第 4 组全部仓储测试与本 change 新增的全部仓储（`rls-exempt.json` 的 `exempt` 表除外）；`docs/migration/tenant-predicate-backlog.md` 中 f2 负责的条目清零（用户决定 2026-11-02 方案 C：user / 会话 / 会话 outbox 仓储归 f3 任务 2.10 清零）；验证：`cargo test -p mp-server --test '*_postgres_contract_test'` 全绿，`repository_tenant_predicate_test` 通过，backlog 的 f2 小节为空
 - [x] 7.6 服务启动拒绝属主角色连接；验证：`should_fail_startup_when_connection_role_owns_tables` 通过
-- [ ] 7.7 Casbin 域隔离：用夹具策略验证跨域角色无效与 `*` 域平台角色；验证：`casbin_domain_isolation_test` 两例通过（真实种子策略依赖 f3 的 Casbin 种子任务，届时复跑 CT-04）
+- [x] 7.7 Casbin 域隔离：用夹具策略验证跨域角色无效与 `*` 域平台角色；验证：`casbin_domain_isolation_test` 两例通过（真实种子策略依赖 f3 的 Casbin 种子任务，届时复跑 CT-04）
 
 ## 8. 闸口 G2（第 6 周，BE1）
 
