@@ -88,14 +88,14 @@ export interface ConsoleSdk<S extends Surface> {
 ```
 call(method, args)
  ├─ 1 组装：URL = baseUrl + /api/v1/{dev|tenant|admin} + path；Accept-Language；X-SDK-Version；traceparent
- ├─ 2 幂等：mutation 生成 request_id（UUID v7）→ 头 X-Request-Id + body.request_id（multipart 用表单字段）
- ├─ 3 并发：revisioned 方法要求调用方传 expected_revision（缺省 → 本地 1001，不发请求）
+ ├─ 2 幂等：每个 mutation（非 GET，含 auth.* 与 catalog idempotent=false 的方法）生成 request_id（UUID v7）→ 头 X-Request-Id + body.request_id（multipart 用表单字段）；服务端只为 idempotent=true 的方法保存响应
+ ├─ 3 并发：revisioned 的 mutation 要求调用方传 expected_revision（缺省 → 本地 1001，不发请求）；revisioned 的 GET 只返回 revision，不校验
  ├─ 4 凭据：Authorization: Bearer <provider.getAccessToken()>；ops 且 tenantId 存在 → X-Tenant-Id
  ├─ 5 发送：fetch（wasm 内 web-sys fetch；回退 TS fetch），超时 30 s（上传 10 min）
- ├─ 6 解析信封：code==0 → data/pagination；否则 ConsoleSdkError{code,error_key,message,details,request_id}
+ ├─ 6 解析信封：code==0 → data/pagination；否则 ConsoleSdkError{code,error_key,message,details,request_id}；无信封的网关错误：502/503/504 → 1003，429 → 1005，其余 → 1000
  ├─ 7 重试分类（error-codes.md）
  │    R1 1101：单飞刷新 → 用新 token 重放一次；刷新端点自身 401 不递归 → ReauthRequired → onUnauthorized
- │    R2 1003/1005/3501/3601：仅 GET 或带 request_id 的 mutation；退避 base 500 ms ×2，最多 3 次；Retry-After / RateLimit-Reset 优先
+ │    R2 1003/1005/3501/3601：仅 GET 或带 request_id 的 mutation；退避 base 500 ms ×2，最多 3 次重试（连同首发共 4 次请求，间隔 0.5 / 1 / 2 s）；Retry-After / RateLimit-Reset 优先；提示的等待超过 60 s 时不等待，直接抛出（页面按 §11 显示 1005 倒计时）
  │    R3 3901：不重试，抛出并带 details.current_revision；useMutation 提示"已被他人修改，请刷新"
  │    R4 3902（HTTP 202，仅 ops 面）：resolve 为 PendingApproval{kind:'pending_approval', approval_id}（不抛错），useMutation 进入 awaiting_approval，每 15 s 轮询 admin.approvals.list 并在客户端按 approval_id 匹配
  │    R0 其余：直接抛
@@ -109,7 +109,9 @@ struct RefreshGate { inflight: Mutex<Option<Shared<BoxFuture<'static, Result<Str
 // 第一个 1101 创建 future，其余 await 同一个；完成后清空。wasm 用 RefCell + futures::Shared。
 ```
 
-超时 / 网络中断的 mutation：结果 unknown，**不**自动重发；用同 request_id 由用户显式"重试"，服务端返回缓存响应（`X-Idempotent-Replay: true`）。
+超时 / 网络中断（9002 / 9001，没有服务端应答）：
+- GET 无副作用，自动重试 **1 次**（间隔 500 ms，不占 R2 次数），仍失败则抛出（用户决定 2026-11-02）。
+- mutation 结果 unknown，**不**自动重发；错误带 request_id，由用户显式"重试"，服务端返回缓存响应（`X-Idempotent-Replay: true`）。
 
 ## 5. 错误类型
 

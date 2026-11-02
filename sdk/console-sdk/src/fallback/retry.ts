@@ -6,8 +6,12 @@
 import type { ConsoleSdkError } from '../errors';
 import type { MethodDescriptor } from './descriptor';
 
-/** Backoff constants. `maxDelayMs` caps server hints: a longer wait is not taken and the error is thrown. */
-export const RETRY_POLICY = { baseDelayMs: 500, factor: 2, maxRetries: 3, maxDelayMs: 60_000 } as const;
+/**
+ * Backoff constants. `maxDelayMs` caps server hints: a longer wait is not taken and the error is thrown.
+ * `readTransportRetries`: a GET that failed in transport (9001 / 9002, no server answer) is retried this many times
+ * after `baseDelayMs`; mutations never are (user decision 2026-11-02, console-sdk.md §4).
+ */
+export const RETRY_POLICY = { baseDelayMs: 500, factor: 2, maxRetries: 3, maxDelayMs: 60_000, readTransportRetries: 1 } as const;
 
 /**
  * Parses a `Retry-After` value: delta seconds or an HTTP date.
@@ -58,6 +62,20 @@ export function backoffDelayMs(retryIndex: number, headers: Headers, nowMs: numb
 export function isAutoRetryable(d: MethodDescriptor, e: ConsoleSdkError, requestId: string | undefined, enabled: boolean): boolean {
   if (!enabled || e.retryClass !== 'R2' || e.httpStatus === undefined) return false;
   return d.method === 'GET' || requestId !== undefined;
+}
+
+/**
+ * Whether a transport failure (network 9001, timeout 9002 — no server answer, outcome unknown) may be retried: only
+ * for GET, which has no side effect, and only `RETRY_POLICY.readTransportRetries` times. Mutations keep their
+ * request id on the error so the caller can retry explicitly.
+ * @param d descriptor
+ * @param e error of the attempt
+ * @param transportRetries transport retries already made for this call
+ * @param enabled false when the caller disabled retries
+ */
+export function isReadTransportRetryable(d: MethodDescriptor, e: ConsoleSdkError, transportRetries: number, enabled: boolean): boolean {
+  if (!enabled || d.method !== 'GET' || e.httpStatus !== undefined) return false;
+  return (e.code === 9001 || e.code === 9002) && transportRetries < RETRY_POLICY.readTransportRetries;
 }
 
 /**

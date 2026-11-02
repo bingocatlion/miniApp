@@ -61,7 +61,7 @@ SDK 实例 MUST 以 `(surface, baseUrl, tenantId?)` 为键创建，不使用全�
 - **THEN** 请求不含 `X-Tenant-Id` 头
 
 ### Requirement: mutation 幂等键
-SDK MUST 为每次 mutation 生成 UUIDv7 `request_id`，同时写入 `X-Request-Id` 头与 body 的 `request_id`（multipart 为表单字段），该次调用的所有重试复用同一值；超时或网络中断的 mutation 结果视为未知，SHALL NOT 自动重发，由调用方以同一 `request_id` 显式重试。
+SDK MUST 为每次 mutation（非 GET 的调用，包括 `auth.*` 与 catalog 标为 `idempotent: false` 的方法）生成 UUIDv7 `request_id`，同时写入 `X-Request-Id` 头与 body 的 `request_id`（multipart 为表单字段），该次调用的所有重试复用同一值；超时或网络中断的 mutation 结果视为未知，SHALL NOT 自动重发，由调用方以同一 `request_id` 显式重试。
 
 #### Scenario: 重试复用 request_id
 - **WHEN** mutation 首次返回 `1003` 后重试成功
@@ -72,7 +72,7 @@ SDK MUST 为每次 mutation 生成 UUIDv7 `request_id`，同时写入 `X-Request
 - **THEN** SDK 只发出 1 次请求并抛出超时错误
 
 ### Requirement: 并发修订前置校验
-对 catalog 标记为 revisioned 的方法，调用方 MUST 传入 `expected_revision`；缺省时 SDK SHALL 在本地抛出 `1001`，不发出请求。
+对 catalog 标记为 revisioned 的 mutation，调用方 MUST 传入 `expected_revision`（revisioned 的 GET 不校验）；缺省时 SDK SHALL 在本地抛出 `1001`，不发出请求。
 
 #### Scenario: 缺 expected_revision
 - **WHEN** 调用 revisioned 方法 `tenant.reviews.decide` 且 body 不含 `expected_revision`
@@ -90,11 +90,26 @@ SDK MUST 为每次 mutation 生成 UUIDv7 `request_id`，同时写入 `X-Request
 - **THEN** `onUnauthorized` 被调用一次，`readiness().management==='reauth_required'`
 
 ### Requirement: 可重试错误退避（R2）
-`1003`、`1005`、`3501`、`3601` MUST 只对 GET 或带 `request_id` 的 mutation 重试，退避基数 500 ms、倍数 2、最多 3 次；响应含 `Retry-After` 或 `RateLimit-Reset` 时以其为准；耗尽后抛出最后一次错误。
+`1003`、`1005`、`3501`、`3601` MUST 只对 GET 或带 `request_id` 的 mutation 重试，退避基数 500 ms、倍数 2、最多 3 次重试（连同首次共 4 次请求）；响应含 `Retry-After` 或 `RateLimit-Reset` 时以其为准，提示等待超过 60 秒时 SHALL 不等待并直接抛出；耗尽后抛出最后一次错误。
 
 #### Scenario: 遵守 Retry-After
 - **WHEN** GET 请求返回 `429`、`code=1005`、`Retry-After: 2`
 - **THEN** SDK 在约 2 秒后重试，而非 500 ms（CS-12）
+
+### Requirement: 读请求传输失败重试一次
+GET 请求因超时（`9002`）或网络中断（`9001`）失败、没有服务端应答时，SDK MUST 在 500 ms 后自动重试 1 次，该次重试不计入 R2 次数；仍失败则抛出最后一次错误。调用方关闭重试（`retry: false`）时 SHALL NOT 重试。mutation 不适用本条（见「mutation 幂等键」）。
+
+#### Scenario: 网络中断后重试成功
+- **WHEN** GET 请求第一次网络中断、第二次返回成功
+- **THEN** SDK 共发出 2 次请求并返回第二次的结果
+
+#### Scenario: 连续超时
+- **WHEN** GET 请求两次都 30 秒超时
+- **THEN** SDK 共发出 2 次请求后抛出 `code=9002` 的错误
+
+#### Scenario: 调用方关闭重试
+- **WHEN** 以 `retry: false` 发起的 GET 网络中断
+- **THEN** SDK 只发出 1 次请求并抛出 `code=9001`
 
 ### Requirement: 修订冲突与第二审批（R3、R4）
 `3901` MUST 不重试并抛出带 `details.current_revision` 的错误；`3902`（HTTP 202，仅 ops 面）SHALL 解析为 `PendingApproval{kind:'pending_approval', approval_id}` 正常返回而非抛错。

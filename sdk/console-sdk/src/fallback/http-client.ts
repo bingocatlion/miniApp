@@ -17,7 +17,7 @@ import { SDK_VERSION } from '../version';
 import { buildUrl, isMutation, type MethodDescriptor, type Surface } from './descriptor';
 import { RateLimitMonitor, type RateLimitSnapshot } from './rate-limit';
 import { RefreshGate } from './refresh-gate';
-import { backoffDelayMs, isAutoRetryable, RETRY_POLICY, sleep } from './retry';
+import { RETRY_POLICY, backoffDelayMs, isAutoRetryable, isReadTransportRetryable, sleep } from './retry';
 import { assertRevision, isFormData, isPlainObject, prepareBody, type PreparedBody } from './mutation';
 
 /** Default request timeout (pipeline step 5). */
@@ -172,6 +172,7 @@ export class HttpClient {
     this.logger.debug('console_sdk.call', { method_id: d.id, method: d.method, path: url.pathname, request_id: prepared.requestId });
     let refreshed = false;
     let retries = 0;
+    let transportRetries = 0;
     let r: Attempt;
     for (;;) {
       r = await this.send(d, url, prepared, opts, traceId);
@@ -186,6 +187,12 @@ export class HttpClient {
       if (pending) {
         this.logger.info('console_sdk.pending_approval', { method_id: d.id, approval_id: pending.approval_id });
         return pending as R;
+      }
+      if (isReadTransportRetryable(d, err, transportRetries, opts?.retry !== false)) {
+        transportRetries += 1;
+        this.logger.info('console_sdk.retry', { method_id: d.id, code: err.code, attempt: transportRetries, delay_ms: RETRY_POLICY.baseDelayMs, transport: true });
+        await this.backoff(RETRY_POLICY.baseDelayMs, opts?.signal, prepared.requestId);
+        continue;
       }
       if (retries < RETRY_POLICY.maxRetries && isAutoRetryable(d, err, prepared.requestId, opts?.retry !== false)) {
         const delay = backoffDelayMs(retries, r.headers ?? new Headers(), Date.now());

@@ -11,6 +11,7 @@
 - [ ] 1.4 品牌清零：`rg -i 'uakweb|vben|agent-base' sdk/` 为空（第三方 license 除外），环境变量 `UAKWEB_SDK_*` 改 `MP_SDK_*`；验证 CI 品牌扫描 job 绿
   - 进展（2026-11-02）：已实现，`rg -i 'uakweb|vben|agent-base' sdk/` 为 0，`UAKWEB_SDK_*` 改为 `MP_SDK_*`，包名改为 `co.mp.sdk` / `@mp/sdk-wasm`，本地 `brand-check: clean`；CI 品牌扫描 job 恢复后勾选。
 - [ ] 1.5 建立 SDK CI 骨架（主机单测、四目标 `cargo check`、clippy `-D warnings`）；验证 PR 上 SDK job 运行。依赖：f1 任务 2.9（`sdk.yml`）
+  - 决定（2026-11-02）：建 SDK CI 时一并清理 clippy：`--features im` 下上游 `group_channel_session_impl/common.rs:1125` 的拒绝级 `never_loop` 与 116 个警告、默认构建 52 个上游警告，清理后开 `-D warnings`。
 
 ## 2. feature 矩阵与模块门控（第 2–6 周，C1）
 
@@ -23,6 +24,7 @@
 - [x] 2.4 把上游 IM 增量同步 `updates/`、`update_state.rs`、`sync_manager.rs` 移入 `im/sync/`；新建 `mini_updates/` 骨架（`events.rs`、`manifest.rs`、`launch.rs`）挂 feature `updates`（design D2）；验证 `--no-default-features --features updates` 编译且不含 IM 符号
   - 进展（2026-11-02）：`updates/`、`update_state.rs`、`sync_manager.rs`、`migrations/` 移到 `src/im/sync/`（`im/mod.rs`、`im/sync/mod.rs`，gate im），crate 根保留 `pub use im::sync::{updates, update_state, sync_manager}` 旧路径别名，IM 调用方与绑定不改。新建 `src/mini_updates/{mod,events,manifest,launch}.rs`（feature `updates`）：`TrackEvent` 与 500 条分批、`ManifestToken` 7 天轮换窗口与 `manifest_url`、`LaunchPlan` 与离线缓存规则，均为纯函数 + 单测，HTTP 调用留给 4.10 / 第 6 组 / f7。验证：`--no-default-features --features updates,native-tls` 编译，`cargo tree -i mp-im-protocol` 在非 im 组合为空。
 - [ ] 2.5 门控 `messaging_client`、`im_protocol_adapter`、`transport/*`、`dialog_id`、`wire2_config`、`group_channel_session*`（`im-group`）、`conversations` 与 `p2p/*`（`p2p`）；验证 `--features im,im-group,p2p,animation` 编译
+  - 决定（2026-11-02）：`group_channel_session*` 暂留在 `im` 下，`im-group` 的拆分随第 9 组 IM 运行态一起做。
   - 进展（2026-11-02）：IM 模块全部 gate(im)，`conversations`、`p2p/*` gate(p2p)；`--features im,im-group,p2p,animation` 编译通过，`cargo test -p mp-sdk-core --features im` 全绿（IM 集成测试文件加 `#![cfg(feature = "im")]`）。**未做**：`group_channel_session*` 仍挂 `im` 而非 `im-group`——`SessionRpcTransport` 被 IM 文件 RPC、`updates/{sync_manager,persistent_request,qts_confirmer}`、`p2p/mailbox_sync` 与两个绑定直接使用，拆开需先抽出会话 RPC 传输层；`im-group` 目前不门控任何代码（运行态本就是 Non-Goal）。需决定是否在第 9 组再拆。
 - [ ] 2.6 拆 `platform_adapter.rs`：IM 存储与协议注入约 30 处移入 `platform_adapter_im.rs`（gate im），删除 Rpc callback 桥；验证非 im 构建 `cargo tree -i mp-im-protocol` 为空
   - 进展（2026-11-02）：`platform_adapter.rs` 只留平台检测与传输 / 存储选择（`PlatformType`、`PlatformCapabilities`、`TransportType`、`StorageType`、`PlatformConfig`、`get_current_platform` 等），其余（适配器 / 消息客户端 / 存储 / 传输 trait 与实现、DC 发现、更新到消息的映射，约 4300 行）原样移入 `platform_adapter_im.rs`（gate im）并 re-export。非 im 构建 `cargo tree -i mp-im-protocol`（host / android / ios / wasm）为空。**未做**：“删除 Rpc callback 桥”（`OneshotResponseCallback` / `call_runtime_with_response`）——im 构建的 DC 发现依赖它，删除会改变 IM 行为，留给第 3 组去 `block_on` 时一起改。
@@ -76,17 +78,21 @@
 - [ ] 7.1 `udl_filter` 改为通用 `@feature(<name>)`，可过滤 `im`、`im-group`、`p2p`、`animation`、`e2ee`，保留不成对拒绝，并为每个名生成 `real_udl_without_<f>_has_no_<f>_api`；验证 BD-01 全部用例通过且全组合 UDL 不含 `management`
 - [ ] 7.2 按 `bindings.md` §2.1 重写 `api.udl`（`MpConfig`、`MpSdkBuilder`、`MpSdk`、`AppSession`、`AuthClient`、`StoreClient`、`Subscription`、各 `[Trait, WithForeign]` 端口），IM 段移入 `api_im.udl`，保留 `PlatformMediaProcessor` 签名；验证生成成功且不含 `SdkClient`、`create_client`
 - [ ] 7.3 Kotlin 绑定生成与 `co.mp:mp-sdk` 打包（三个 ABI、`KeystoreSecureStorage` 骨架）；验证 `./gradlew :mp-sdk:test` 通过且 `build`、`bindApp` 为 `suspend`
+  - 决定（2026-11-02）：本机只构建 arm64-v8a；armeabi-v7a 与 x86_64 进入任务 7.9 的发布流水线。
   - 进展（2026-11-02）：arm64-v8a `.so` 由 cargo ndk 构建（`android,im,animation`）；Kotlin 绑定从过滤后的 UDL 生成（`co.mp.sdk`）；`./gradlew assembleRelease` 产出 `mp-sdk-android-release.aar`，`testReleaseUnitTest` 53 个用例 52 通过、1 个忽略（`demos/demos_video.mov` 夹具缺失，上游同样缺失）。未完成：armeabi-v7a / x86_64 两个 ABI、`KeystoreSecureStorage` 骨架、`build` / `bindApp` 为 `suspend`（依赖第 4 组 MpSdk 门面）。
 - [x] 7.4 Swift 绑定与 xcframework（`ios-arm64`、`ios-arm64_x86_64-simulator`、`macos-arm64`）、SwiftPM 产品 `MpSdk`；验证 `build-xcframework.sh` 后 `swift test` 通过
   - 完成（2026-11-02）：`sdk/scripts/build-xcframework.sh` 重写为四个 target、从按 feature 过滤后的 UDL 生成 Swift、lipo 合并模拟器切片；产物为 `macos-arm64`、`ios-arm64`、`ios-arm64_x86_64-simulator` 三个切片；`swift build` 通过，`swift test` 39 个用例 0 失败（4 个为上游即跳过）。features 为 `native-tls,im,animation`（MpSdk 门面前 ffi 的 SdkClient 仍包 IM 客户端）。
 - [ ] 7.5 把 Dart 绑定迁到 f7 任务 4.1 建立的 `sdk/c-abi-core`（design D7），删除 UakWeb 专用导出；验证符号检查只含 `mp_sdk_ffi_` 前缀、`bindings-dart` 单测通过。依赖：f7 任务 4.1
+  - 决定（2026-11-02）：迁到 `sdk/c-abi-core` 时删除 `sdk/bindings-ffi/src/dart_c_abi.rs` 的旧 C ABI，统一依赖 c-abi-core，避免 `mp_sdk_ffi_free_string` 等符号重名链接失败。
 - [ ] 7.6 wasm `host` 构建导出 `MpSdk.create / bridgeInvoke / bridgeSubscribe / prepareLaunch / verifyLaunchTicket / readiness / shutdown`；验证 `wasm-pack test --headless --chrome` 通过
+  - 决定（2026-11-02）：Web 宿主带不带 IM 由 feature 控制：正式产物不含 IM（`indexeddb` 存储），带 IM 的构建只在 MVP5 显式开启；`sdk-fork-plan.md` §5 已改为两行。
   - 进展（2026-11-02）：`wasm-pack build --release --target web` 成功（当前默认含 im、animation：13.8 MB，gzip 3.18 MB）；`wasm-pack test --headless --chrome` 跑 4 个测试文件 26 个用例全部通过。未完成：`MpSdk.create / bridgeInvoke / …` 导出依赖第 4 组门面。
 - [ ] 7.7 wasm `console-dev/tenant/ops` 构建与字符串扫描（dev 不含 `/api/v1/admin`、`/api/v1/tenant`，tenant 不含 `/api/v1/admin`、`/api/v1/dev`）；验证 CS-10 / SC-04 扫描通过。交付给：f8 任务 10.1、10.4（消费方）
 - [ ] 7.8 native 产物（APK、xcframework、Dart 库）`strings` 扫描三个管理面路径零命中；验证 CI 扫描 job 绿
   - 进展（2026-11-02）：Android `libmp_sdk_ffi.so`、iOS 三个切片的 `libmp_sdk_ffi.a`、wasm 包的 `strings` 扫描三个管理面路径均为 0 命中（删除了上游 feed 兼容统计上报 `/api/v1/admin/metrics/feed-compat/report`）；Dart 库待第 7.5 后扫描；CI 扫描 job 待 CI 恢复。
 - [ ] 7.9 预发布流水线：`0.x` 版本与 `mp-sdk-core` 同号发布到 JitPack、SwiftPM、npm 私有 registry，`X-SDK-Version` 一致；验证版本一致性检查脚本通过
 - [ ] 7.10 G3 闸口（第 10 周）：Kotlin、Swift、Dart 三套绑定可生成并单测通过，wasm host 与三个 console 构建可加载；验证 G3 检查表 f6 项勾选并附 CI 链接
+  - 决定（2026-11-02）：过渡期 ffi / wasm 绑定默认含 `im`；第 4 组 MpSdk 门面完成后默认改为不含 IM，在本闸口前完成，并按不含 IM 的构建对照 `sdk-fork-plan.md` §6 体积预算。
 
 ## 8. animation 迁移（第 8–9 周，C1）
 

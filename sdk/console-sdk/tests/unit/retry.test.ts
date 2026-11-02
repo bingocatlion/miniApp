@@ -147,7 +147,7 @@ describe('R2 retry', () => {
   });
 });
 
-describe('unknown outcome: timeouts and network errors are never auto-resent', () => {
+describe('unknown outcome: mutations are never auto-resent after a timeout or network error', () => {
   it('should_send_a_timed_out_mutation_once_and_throw_9002_with_its_request_id (CS-07)', async () => {
     const { server, client } = setup([{ respond: { hang: true } }]);
     const r = await settle(client.request(POST, [], { name: 'h' }, undefined));
@@ -167,10 +167,26 @@ describe('unknown outcome: timeouts and network errors are never auto-resent', (
     expect(server.requests[1]?.headers['x-request-id']).toBe(server.requests[0]?.headers['x-request-id']);
   });
 
-  it('should_not_auto_resend_a_get_timeout_either', async () => {
+  it('should_retry_a_get_once_after_a_network_error_and_return_its_result', async () => {
+    const { server, client } = setup([{ respond: { networkError: true }, times: 1 }, { respond: { status: 200, ...ok({ items: [] }) } }]);
+    const r = await settle(client.request(GET, [], undefined, undefined));
+    expect(r.value).toEqual({ items: [] });
+    expect(server.requests).toHaveLength(2);
+  });
+
+  it('should_retry_a_timed_out_get_only_once', async () => {
     const { server, client } = setup([{ respond: { hang: true } }]);
     const r = await settle(client.request(GET, [], undefined, undefined));
     expect(r.error?.code).toBe(9002);
+    expect(server.requests).toHaveLength(1 + RETRY_POLICY.readTransportRetries);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(server.requests).toHaveLength(2);
+  });
+
+  it('should_not_retry_a_get_transport_error_when_retries_are_disabled', async () => {
+    const { server, client } = setup([{ respond: { networkError: true } }]);
+    const r = await settle(client.request(GET, [], undefined, { retry: false }));
+    expect(r.error?.code).toBe(9001);
     expect(server.requests).toHaveLength(1);
   });
 

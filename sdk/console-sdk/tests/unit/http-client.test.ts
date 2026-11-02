@@ -174,7 +174,8 @@ describe('timeouts', () => {
 
   it('should_time_out_a_request_after_30s_with_9002', async () => {
     const { server, client } = setup([{ respond: { hang: true } }]);
-    const p = rejectionOf(client.request(GET_APPS, ['a'], undefined, undefined));
+    // One attempt: the single GET transport retry is covered in retry.test.ts.
+    const p = rejectionOf(client.request(GET_APPS, ['a'], undefined, { retry: false }));
     let settled = false;
     void p.then(() => {
       settled = true;

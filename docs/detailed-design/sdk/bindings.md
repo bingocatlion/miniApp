@@ -312,28 +312,31 @@ for (const name of BRIDGE_EVENTS) container.registerApi(name, function (this: { 
 
 ```
 bindings-harmony/
-├── src/c_abi.rs          [参: acp/sdk/bindings-ffi/src/dart_c_abi.rs 模式] extern "C"，JSON 入出，句柄为不透明指针
-├── include/mp_sdk.h      cbindgen 生成
+├── (sdk/c-abi-core)      [参: acp/sdk/bindings-ffi/src/dart_c_abi.rs 模式] extern "C"，JSON 入出，句柄为不透明指针；与 Dart 共用（§7）
+├── include/mp_sdk.h      cbindgen 生成（scripts/check-header.sh 校验漂移）
 ├── napi/mp_sdk_napi.cpp  NAPI 模块 libmp_sdk_napi.so
 └── ets/                  MpSdk.ets、MpExtModules.ets、HarmonySecureStorage.ets（Asset Store Kit）、AVCodecProcessor.ets
 ```
 
 ```c
-/* include/mp_sdk.h */
+/* include/mp_sdk.h（2026-11-02 与实现对齐：前缀 mp_sdk_ffi_，与 Dart 共用同一套 C ABI，§7） */
 typedef struct MpSdkHandle MpSdkHandle;
 typedef void (*mp_result_cb)(uint64_t req_id, int32_t code, const char* json, void* user);   // code=0 成功
 typedef void (*mp_event_cb)(uint64_t sub_id, const char* json, void* user);
 typedef int32_t (*mp_port_cb)(const char* port, const char* req_json, char** resp_json, void* user); // 宿主 Port 同步回调（SecureStorage/PathResolver）
-MpSdkHandle* mp_sdk_create(const char* config_json, mp_port_cb ports, void* user, char** err_json);
-void     mp_sdk_free(MpSdkHandle*);
-void     mp_sdk_bridge_invoke(MpSdkHandle*, uint64_t req_id, const char* module, const char* event, const char* data_json, mp_result_cb cb, void* user);
-uint64_t mp_sdk_bridge_subscribe(MpSdkHandle*, const char* module, const char* ticket, mp_event_cb cb, void* user);
-void     mp_sdk_unsubscribe(MpSdkHandle*, uint64_t sub_id);
-void     mp_sdk_prepare_launch(MpSdkHandle*, uint64_t req_id, const char* app_id, mp_result_cb cb, void* user);   // → LaunchPlan JSON
-int32_t  mp_sdk_verify_launch_ticket(MpSdkHandle*, const char* ticket, const char* app_id);                    // 0 或 1302
-char*    mp_sdk_readiness_json(MpSdkHandle*);
-void     mp_sdk_shutdown(MpSdkHandle*, mp_result_cb cb, void* user);
-void     mp_sdk_free_string(char*);
+MpSdkHandle* mp_sdk_ffi_create(const char* config_json, mp_port_cb ports, void* user, char** err_json);
+void     mp_sdk_ffi_free(MpSdkHandle*);
+// platform_app_id：宿主注册时已知的 appId（Harmony 闭包、Android registerApi），与票据中的 appId 交叉校验（R28），可为 NULL
+void     mp_sdk_ffi_bridge_invoke(MpSdkHandle*, uint64_t req_id, const char* module, const char* event, const char* data_json, const char* platform_app_id, mp_result_cb cb, void* user);
+uint64_t mp_sdk_ffi_bridge_subscribe(MpSdkHandle*, const char* module, const char* ticket, mp_event_cb cb, void* user);
+void     mp_sdk_ffi_unsubscribe(MpSdkHandle*, uint64_t sub_id);                                                // 幂等
+void     mp_sdk_ffi_prepare_launch(MpSdkHandle*, uint64_t req_id, const char* app_id, mp_result_cb cb, void* user);   // → LaunchPlan JSON
+int32_t  mp_sdk_ffi_verify_launch_ticket(MpSdkHandle*, const char* ticket, const char* app_id);                    // 0 或 1302
+char*    mp_sdk_ffi_ticket_of(MpSdkHandle*, const char* app_id);   // 该 appId 当前的启动票据，宿主写入 __mpt；无则 NULL
+char*    mp_sdk_ffi_readiness_json(MpSdkHandle*);                  // 含 modules 字段（ArkTS readiness().modules）
+void     mp_sdk_ffi_shutdown(MpSdkHandle*, mp_result_cb cb, void* user);   // 回调的 req_id 为 0
+void     mp_sdk_ffi_free_string(char*);
+// Port 回调的 *resp_json 由宿主 malloc 分配、SDK free 释放
 ```
 
 - 回调在 SDK runtime 线程触发；NAPI 层用 `napi_create_threadsafe_function`（每个 Promise / 订阅一个 TSFN，或全局一个 TSFN + req_id 表），`napi_call_threadsafe_function(…, napi_tsfn_nonblocking)` 投递到 ArkTS 线程后 `napi_resolve_deferred`。

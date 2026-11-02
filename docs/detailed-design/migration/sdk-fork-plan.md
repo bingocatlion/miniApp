@@ -105,7 +105,9 @@ cargo check -p mp-sdk-core --features im,im-group,p2p,animation             # IM
 cargo check -p mp-sdk-core --target aarch64-linux-android --no-default-features --features file,media,store,updates,request,bundled-sqlite,rustls-tls
 cargo check -p mp-sdk-core --target aarch64-apple-ios     --no-default-features --features file,media,store,updates,request,rustls-tls
 cargo check -p mp-sdk-core --target wasm32-unknown-unknown --no-default-features --features management-dev,js        # 控制台（tenant / ops 同理各一行）
-cargo check -p mp-sdk-core --target wasm32-unknown-unknown --no-default-features --features file,media,store,request,updates,client-storage-indexeddb,js   # dimina Web 宿主
+# dimina Web 宿主：IM 由 feature 开关控制（用户决定 2026-11-02）。正式产物不带 IM（存储用 indexeddb）；带 IM 的构建只在 MVP5 客服会话时显式开启
+cargo check -p mp-sdk-core --target wasm32-unknown-unknown --no-default-features --features file,media,store,request,updates,indexeddb,js           # Web 宿主（默认，不含 IM）
+cargo check -p mp-sdk-core --target wasm32-unknown-unknown --no-default-features --features file,media,store,request,updates,im,client-storage-indexeddb,js   # Web 宿主 + IM（opt-in）
 # bindings
 cargo check -p mp-sdk-ffi --target aarch64-linux-android --features android
 cargo check -p mp-sdk-ffi --target aarch64-apple-ios
