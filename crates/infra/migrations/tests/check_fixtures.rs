@@ -1,6 +1,9 @@
 //! f2 task 6.11: `mp-migrate check` fails, with a reason, on an un-isolated table, a pending migration and a
 //! connection as the owner; it passes on the migrated database.
 //!   scripts/migrate/test-env.sh run -- cargo test -p mp-migrations --test check_fixtures -- --ignored --test-threads=1
+// Core-set contract for the default build: an im build also requires the im set in `check`, which the im
+// suite covers (tests/im_baseline_live.rs, tools/mp-migrate/tests/exit_code.rs).
+#![cfg(not(feature = "im"))]
 
 mod common;
 

@@ -2,6 +2,9 @@
 //! the migration's objects and constraints present, RLS in force after roles.sql + rls.sql, `down` reverts it
 //! (with every later migration) and a second `up` restores it.
 //!   scripts/migrate/test-env.sh run -- cargo test -p mp-migrations --test migration_contract_test -- --ignored --test-threads=1
+// Core-set contract for the default build: an im build also requires the im set in `check`, which the im
+// suite covers (tests/im_baseline_live.rs, tools/mp-migrate/tests/exit_code.rs).
+#![cfg(not(feature = "im"))]
 
 mod common;
 

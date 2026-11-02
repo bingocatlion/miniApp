@@ -48,7 +48,13 @@ fn should_exit_with_code_3_when_migrations_pending() {
     let (su, admin, migrator, service) = urls();
     assert_eq!(mp_migrate(&["reset-local", "--admin-url", &admin]), 0);
     assert_eq!(mp_migrate(&["bootstrap-local", "--admin-url", &admin]), 0);
-    assert_eq!(mp_migrate(&["up", "--url", &migrator]), 0);
+    // An im build checks the im set too, so it migrates both (a core-only up leaves im pending: exit 3).
+    let set = if cfg!(feature = "im") {
+        "core,im"
+    } else {
+        "core"
+    };
+    assert_eq!(mp_migrate(&["up", "--url", &migrator, "--set", set]), 0);
     assert_eq!(
         mp_migrate(&["check", "--url", &service]),
         0,

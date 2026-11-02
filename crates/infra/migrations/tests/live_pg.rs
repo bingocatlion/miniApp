@@ -1,5 +1,8 @@
 //! L2 journey against a throwaway PG17 (never a developer or shared server):
 //!   scripts/migrate/test-env.sh run -- cargo test -p mp-migrations --test live_pg -- --ignored --test-threads=1
+// Core-set contract for the default build: an im build also requires the im set in `check`, which the im
+// suite covers (tests/im_baseline_live.rs, tools/mp-migrate/tests/exit_code.rs).
+#![cfg(not(feature = "im"))]
 
 mod common;
 
