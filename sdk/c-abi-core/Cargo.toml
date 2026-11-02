@@ -1,0 +1,23 @@
+[package]
+name = "mp-sdk-c-abi-core"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+description = "Owl SDK C ABI (mp_sdk_ffi_*), shared by the HarmonyOS NAPI binding and the Dart FFI binding"
+
+[lib]
+name = "mp_sdk_c_abi_core"
+crate-type = ["rlib"]
+
+[features]
+# The mock kernel backs the C ABI until the real MpSdk facade lands (f6 group 4).
+# The kernel seam is the `SdkKernel` trait; see src/kernel.rs.
+default = ["mock-kernel"]
+mock-kernel = []
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }

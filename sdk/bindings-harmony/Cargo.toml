@@ -1,0 +1,20 @@
+[package]
+name = "mp-sdk-harmony"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+description = "Owl SDK HarmonyOS binding: C ABI staticlib linked into the NAPI module libmp_sdk_napi.so"
+
+[lib]
+name = "mp_sdk_harmony"
+# staticlib: linked by napi/CMakeLists.txt into libmp_sdk_napi.so; rlib: tests / clippy.
+crate-type = ["staticlib", "rlib"]
+
+[features]
+default = ["mock-kernel"]
+mock-kernel = ["mp-sdk-c-abi-core/mock-kernel"]
+
+[dependencies]
+mp-sdk-c-abi-core = { path = "../c-abi-core", default-features = false }

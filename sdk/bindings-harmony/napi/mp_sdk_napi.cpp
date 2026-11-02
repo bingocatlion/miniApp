@@ -1,0 +1,446 @@
+// NAPI module libmp_sdk_napi.so (bindings.md §6, f7 tasks 4.4-4.6).
+//
+// ArkTS surface (types in ets/libmp_sdk_napi.d.ts):
+//   create(configJson: string, portHandler?: (port: string, reqJson: string) => string | null): NativeSdk
+//   NativeSdk.bridgeInvoke(module, event, dataJson, platformAppId?) : Promise<string>
+//   NativeSdk.prepareLaunch(appId) : Promise<string>
+//   NativeSdk.shutdown() : Promise<string>
+//   NativeSdk.bridgeSubscribe(module, ticket, cb: (json: string) => void) : number (0 = refused)
+//   NativeSdk.unsubscribe(subId) / verifyLaunchTicket(ticket, appId) / ticketOf(appId)
+//   NativeSdk.readinessJson() / free()
+//
+// Threading: one threadsafe function per environment wakes the ArkTS thread, which drains the
+// dispatcher queue (results, events, Port calls). napi values are touched on the ArkTS thread only.
+// Async methods return a Promise immediately; rejections carry {code, failJson}.
+#include <memory>
+#include <optional>
+#include <string>
+#include <thread>
+
+#include "core/mp_napi_core.h"
+#include "core/mp_napi_log.h"
+#include "napi/native_api.h"
+
+namespace {
+
+using mp_napi::Dispatcher;
+using mp_napi::SdkSession;
+
+// ---------------------------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------------------------
+
+bool GetString(napi_env env, napi_value v, std::string* out) {
+  napi_valuetype t;
+  if (napi_typeof(env, v, &t) != napi_ok || t != napi_string) return false;
+  size_t len = 0;
+  if (napi_get_value_string_utf8(env, v, nullptr, 0, &len) != napi_ok) return false;
+  out->assign(len, '\0');
+  size_t written = 0;
+  if (napi_get_value_string_utf8(env, v, out->data(), len + 1, &written) != napi_ok) return false;
+  out->resize(written);
+  return true;
+}
+
+/// undefined / null -> nullopt; string -> value; anything else -> false.
+bool GetOptString(napi_env env, napi_value v, std::optional<std::string>* out) {
+  napi_valuetype t;
+  if (napi_typeof(env, v, &t) != napi_ok) return false;
+  if (t == napi_undefined || t == napi_null) {
+    out->reset();
+    return true;
+  }
+  std::string s;
+  if (!GetString(env, v, &s)) return false;
+  *out = std::move(s);
+  return true;
+}
+
+napi_value MakeString(napi_env env, const std::string& s) {
+  napi_value v = nullptr;
+  napi_create_string_utf8(env, s.c_str(), s.size(), &v);
+  return v;
+}
+
+napi_value Undefined(napi_env env) {
+  napi_value v = nullptr;
+  napi_get_undefined(env, &v);
+  return v;
+}
+
+/// Error object carrying numeric `code` and the SDK `failJson`.
+napi_value MakeSdkError(napi_env env, int32_t code, const std::string& fail_json) {
+  napi_value msg = MakeString(env, "mp_sdk call failed: " + std::to_string(code));
+  napi_value err = nullptr;
+  napi_create_error(env, nullptr, msg, &err);
+  napi_value code_v = nullptr;
+  napi_create_int32(env, code, &code_v);
+  napi_set_named_property(env, err, "code", code_v);
+  napi_set_named_property(env, err, "failJson", MakeString(env, fail_json));
+  return err;
+}
+
+napi_value ThrowInvalid(napi_env env, const char* what) {
+  napi_throw_type_error(env, "1001", what);
+  return nullptr;
+}
+
+// ---------------------------------------------------------------------------------------------
+// JsHost / Waker over napi
+// ---------------------------------------------------------------------------------------------
+
+class NapiHost : public mp_napi::JsHost {
+ public:
+  explicit NapiHost(napi_env env) : env_(env) {}
+
+  void Settle(void* deferred, int32_t code, const std::string& json) override {
+    napi_handle_scope scope = nullptr;
+    napi_open_handle_scope(env_, &scope);
+    auto d = static_cast<napi_deferred>(deferred);
+    if (code == mp_napi::kOk) {
+      napi_resolve_deferred(env_, d, MakeString(env_, json));
+    } else {
+      napi_reject_deferred(env_, d, MakeSdkError(env_, code, json));
+    }
+    napi_close_handle_scope(env_, scope);
+  }
+
+  void Deliver(void* callback_ref, uint64_t /*sub_id*/, const std::string& json) override {
+    napi_handle_scope scope = nullptr;
+    napi_open_handle_scope(env_, &scope);
+    napi_value fn = nullptr;
+    if (napi_get_reference_value(env_, static_cast<napi_ref>(callback_ref), &fn) == napi_ok &&
+        fn != nullptr) {
+      napi_value arg = MakeString(env_, json);
+      napi_value result = nullptr;
+      if (napi_call_function(env_, Undefined(env_), fn, 1, &arg, &result) != napi_ok) {
+        napi_value exc = nullptr;
+        napi_get_and_clear_last_exception(env_, &exc);  // a throwing listener must not break the loop
+        MP_NAPI_ERROR("event listener threw");
+      }
+    }
+    napi_close_handle_scope(env_, scope);
+  }
+
+  void ReleaseCallback(void* ref) override {
+    if (ref != nullptr) napi_delete_reference(env_, static_cast<napi_ref>(ref));
+  }
+
+  int32_t CallPort(void* handler_ref, const std::string& port, const std::string& req,
+                   std::string* resp, bool* has_resp) override {
+    napi_handle_scope scope = nullptr;
+    napi_open_handle_scope(env_, &scope);
+    int32_t code = mp_napi::kGeneral;
+    napi_value fn = nullptr;
+    if (napi_get_reference_value(env_, static_cast<napi_ref>(handler_ref), &fn) == napi_ok &&
+        fn != nullptr) {
+      napi_value args[2] = {MakeString(env_, port), MakeString(env_, req)};
+      napi_value result = nullptr;
+      if (napi_call_function(env_, Undefined(env_), fn, 2, args, &result) == napi_ok) {
+        napi_valuetype t;
+        napi_typeof(env_, result, &t);
+        if (t == napi_undefined || t == napi_null) {
+          code = mp_napi::kOk;
+        } else if (GetString(env_, result, resp)) {
+          *has_resp = true;
+          code = mp_napi::kOk;
+        } else {
+          code = mp_napi::kInvalidParams;
+        }
+      } else {
+        // A thrown error with a numeric `code` (e.g. 9020 storage error) is passed through.
+        napi_value exc = nullptr;
+        napi_get_and_clear_last_exception(env_, &exc);
+        napi_value code_v = nullptr;
+        int32_t thrown = 0;
+        if (exc != nullptr && napi_get_named_property(env_, exc, "code", &code_v) == napi_ok &&
+            napi_get_value_int32(env_, code_v, &thrown) == napi_ok && thrown != 0) {
+          code = thrown;
+        }
+      }
+    }
+    napi_close_handle_scope(env_, scope);
+    return code;
+  }
+
+ private:
+  napi_env env_;
+};
+
+class TsfnWaker : public mp_napi::Waker {
+ public:
+  void Set(napi_threadsafe_function tsfn) { tsfn_ = tsfn; }
+  bool Wake(bool blocking) override {
+    if (tsfn_ == nullptr) return false;
+    return napi_call_threadsafe_function(
+               tsfn_, nullptr, blocking ? napi_tsfn_blocking : napi_tsfn_nonblocking) == napi_ok;
+  }
+
+ private:
+  napi_threadsafe_function tsfn_ = nullptr;
+};
+
+/// Per-environment state. Intentionally never deleted: SDK threads may still call the C
+/// callbacks (which point at the dispatcher) after the environment is torn down; Close() makes
+/// those calls no-ops.
+struct EnvState {
+  explicit EnvState(napi_env env)
+      : host(env), dispatcher(&host, &waker, std::this_thread::get_id()) {}
+  NapiHost host;
+  TsfnWaker waker;
+  Dispatcher dispatcher;
+  napi_threadsafe_function tsfn = nullptr;
+};
+
+void CallJs(napi_env /*env*/, napi_value /*js_cb*/, void* context, void* /*data*/) {
+  static_cast<EnvState*>(context)->dispatcher.Drain();
+}
+
+void Cleanup(void* arg) {
+  auto* state = static_cast<EnvState*>(arg);
+  state->waker.Set(nullptr);
+  state->dispatcher.Close();
+  if (state->tsfn != nullptr) {
+    napi_release_threadsafe_function(state->tsfn, napi_tsfn_abort);
+    state->tsfn = nullptr;
+  }
+  MP_NAPI_INFO("environment cleaned up");
+}
+
+EnvState* StateOf(napi_env env) {
+  void* data = nullptr;
+  napi_get_instance_data(env, &data);
+  return static_cast<EnvState*>(data);
+}
+
+// ---------------------------------------------------------------------------------------------
+// NativeSdk methods
+// ---------------------------------------------------------------------------------------------
+
+struct CallInfo {
+  napi_value self = nullptr;
+  napi_value argv[4] = {nullptr, nullptr, nullptr, nullptr};
+  size_t argc = 4;
+  SdkSession* session = nullptr;
+};
+
+bool Unpack(napi_env env, napi_callback_info info, CallInfo* ci) {
+  if (napi_get_cb_info(env, info, &ci->argc, ci->argv, &ci->self, nullptr) != napi_ok) return false;
+  for (size_t i = ci->argc; i < 4; ++i) ci->argv[i] = Undefined(env);
+  void* p = nullptr;
+  if (napi_unwrap(env, ci->self, &p) != napi_ok || p == nullptr) return false;
+  ci->session = static_cast<SdkSession*>(p);
+  return true;
+}
+
+napi_value NewPromise(napi_env env, napi_deferred* deferred) {
+  napi_value promise = nullptr;
+  napi_create_promise(env, deferred, &promise);
+  return promise;
+}
+
+napi_value BridgeInvoke(napi_env env, napi_callback_info info) {
+  CallInfo ci;
+  std::string module, event, data;
+  std::optional<std::string> platform_app_id;
+  if (!Unpack(env, info, &ci) || !GetString(env, ci.argv[0], &module) ||
+      !GetString(env, ci.argv[1], &event) || !GetString(env, ci.argv[2], &data) ||
+      !GetOptString(env, ci.argv[3], &platform_app_id)) {
+    return ThrowInvalid(env, "bridgeInvoke(module, event, dataJson, platformAppId?)");
+  }
+  napi_deferred deferred = nullptr;
+  napi_value promise = NewPromise(env, &deferred);
+  ci.session->BridgeInvoke(deferred, module, event, data, platform_app_id);
+  return promise;
+}
+
+napi_value PrepareLaunch(napi_env env, napi_callback_info info) {
+  CallInfo ci;
+  std::string app_id;
+  if (!Unpack(env, info, &ci) || !GetString(env, ci.argv[0], &app_id)) {
+    return ThrowInvalid(env, "prepareLaunch(appId)");
+  }
+  napi_deferred deferred = nullptr;
+  napi_value promise = NewPromise(env, &deferred);
+  ci.session->PrepareLaunch(deferred, app_id);
+  return promise;
+}
+
+napi_value Shutdown(napi_env env, napi_callback_info info) {
+  CallInfo ci;
+  if (!Unpack(env, info, &ci)) return ThrowInvalid(env, "shutdown()");
+  napi_deferred deferred = nullptr;
+  napi_value promise = NewPromise(env, &deferred);
+  ci.session->Shutdown(deferred);
+  return promise;
+}
+
+napi_value BridgeSubscribe(napi_env env, napi_callback_info info) {
+  CallInfo ci;
+  std::string module, ticket;
+  napi_valuetype t = napi_undefined;
+  if (!Unpack(env, info, &ci) || !GetString(env, ci.argv[0], &module) ||
+      !GetString(env, ci.argv[1], &ticket) || napi_typeof(env, ci.argv[2], &t) != napi_ok ||
+      t != napi_function) {
+    return ThrowInvalid(env, "bridgeSubscribe(module, ticket, callback)");
+  }
+  napi_ref ref = nullptr;
+  napi_create_reference(env, ci.argv[2], 1, &ref);
+  uint64_t sub_id = ci.session->Subscribe(module, ticket, ref);
+  if (sub_id == 0) napi_delete_reference(env, ref);
+  napi_value out = nullptr;
+  napi_create_int64(env, static_cast<int64_t>(sub_id), &out);
+  return out;
+}
+
+napi_value Unsubscribe(napi_env env, napi_callback_info info) {
+  CallInfo ci;
+  int64_t sub_id = 0;
+  if (!Unpack(env, info, &ci) || napi_get_value_int64(env, ci.argv[0], &sub_id) != napi_ok) {
+    return ThrowInvalid(env, "unsubscribe(subId)");
+  }
+  if (sub_id > 0) ci.session->Unsubscribe(static_cast<uint64_t>(sub_id));
+  return Undefined(env);
+}
+
+napi_value VerifyLaunchTicket(napi_env env, napi_callback_info info) {
+  CallInfo ci;
+  std::string ticket, app_id;
+  if (!Unpack(env, info, &ci) || !GetString(env, ci.argv[0], &ticket) ||
+      !GetString(env, ci.argv[1], &app_id)) {
+    return ThrowInvalid(env, "verifyLaunchTicket(ticket, appId)");
+  }
+  napi_value out = nullptr;
+  napi_create_int32(env, ci.session->VerifyLaunchTicket(ticket, app_id), &out);
+  return out;
+}
+
+napi_value TicketOf(napi_env env, napi_callback_info info) {
+  CallInfo ci;
+  std::string app_id;
+  if (!Unpack(env, info, &ci) || !GetString(env, ci.argv[0], &app_id)) {
+    return ThrowInvalid(env, "ticketOf(appId)");
+  }
+  auto ticket = ci.session->TicketOf(app_id);
+  return ticket ? MakeString(env, *ticket) : Undefined(env);
+}
+
+napi_value ReadinessJson(napi_env env, napi_callback_info info) {
+  CallInfo ci;
+  if (!Unpack(env, info, &ci)) return ThrowInvalid(env, "readinessJson()");
+  auto json = ci.session->ReadinessJson();
+  if (!json) {
+    napi_throw_error(env, "9010", "sdk not initialized");
+    return nullptr;
+  }
+  return MakeString(env, *json);
+}
+
+napi_value Free(napi_env env, napi_callback_info info) {
+  CallInfo ci;
+  if (Unpack(env, info, &ci)) ci.session->Destroy();
+  return Undefined(env);
+}
+
+void FinalizeSession(napi_env /*env*/, void* data, void* /*hint*/) {
+  delete static_cast<SdkSession*>(data);  // ~SdkSession -> Destroy (idempotent)
+}
+
+// create(configJson, portHandler?) -> NativeSdk
+napi_value Create(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value argv[2] = {nullptr, nullptr};
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  std::string config;
+  if (argc < 1 || !GetString(env, argv[0], &config)) {
+    return ThrowInvalid(env, "create(configJson, portHandler?)");
+  }
+  EnvState* state = StateOf(env);
+  if (state == nullptr) {
+    napi_throw_error(env, "9010", "module not initialized");
+    return nullptr;
+  }
+  napi_ref port_ref = nullptr;
+  if (argc >= 2) {
+    napi_valuetype t = napi_undefined;
+    napi_typeof(env, argv[1], &t);
+    if (t == napi_function) {
+      napi_create_reference(env, argv[1], 1, &port_ref);
+    } else if (t != napi_undefined && t != napi_null) {
+      return ThrowInvalid(env, "portHandler must be a function");
+    }
+  }
+  auto session = std::make_unique<SdkSession>(mp_napi::RealCAbi(), &state->dispatcher);
+  std::string err;
+  if (!session->Create(config, port_ref, &err)) {
+    if (port_ref != nullptr) napi_delete_reference(env, port_ref);
+    napi_throw(env, MakeSdkError(env, mp_napi::kInvalidParams, err));
+    return nullptr;
+  }
+  napi_value obj = nullptr;
+  napi_create_object(env, &obj);
+  napi_property_descriptor methods[] = {
+      {"bridgeInvoke", nullptr, BridgeInvoke, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"prepareLaunch", nullptr, PrepareLaunch, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"shutdown", nullptr, Shutdown, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"bridgeSubscribe", nullptr, BridgeSubscribe, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"unsubscribe", nullptr, Unsubscribe, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"verifyLaunchTicket", nullptr, VerifyLaunchTicket, nullptr, nullptr, nullptr, napi_default,
+       nullptr},
+      {"ticketOf", nullptr, TicketOf, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"readinessJson", nullptr, ReadinessJson, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"free", nullptr, Free, nullptr, nullptr, nullptr, napi_default, nullptr},
+  };
+  napi_define_properties(env, obj, sizeof(methods) / sizeof(methods[0]), methods);
+  SdkSession* raw = session.release();
+  if (napi_wrap(env, obj, raw, FinalizeSession, nullptr, nullptr) != napi_ok) {
+    delete raw;
+    napi_throw_error(env, "1000", "wrap failed");
+    return nullptr;
+  }
+  return obj;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Module registration
+// ---------------------------------------------------------------------------------------------
+
+napi_value Init(napi_env env, napi_value exports) {
+  auto* state = new EnvState(env);
+  napi_value name = MakeString(env, "mp_sdk_napi");
+  napi_status st = napi_create_threadsafe_function(env, nullptr, nullptr, name, 0, 1, nullptr,
+                                                   nullptr, state, CallJs, &state->tsfn);
+  if (st != napi_ok) {
+    MP_NAPI_ERROR("threadsafe function creation failed");
+    napi_throw_error(env, "1000", "threadsafe function creation failed");
+    return nullptr;
+  }
+  napi_unref_threadsafe_function(env, state->tsfn);  // do not keep the event loop alive
+  state->waker.Set(state->tsfn);
+  napi_set_instance_data(env, state, nullptr, nullptr);
+  napi_add_env_cleanup_hook(env, Cleanup, state);
+  napi_property_descriptor desc[] = {
+      {"create", nullptr, Create, nullptr, nullptr, nullptr, napi_default, nullptr},
+  };
+  napi_define_properties(env, exports, 1, desc);
+  MP_NAPI_INFO("module initialized");
+  return exports;
+}
+
+napi_module g_module = {
+    .nm_version = 1,
+    .nm_flags = 0,
+    .nm_filename = nullptr,
+    .nm_register_func = Init,
+    .nm_modname = "mp_sdk_napi",
+    .nm_priv = nullptr,
+    .reserved = {0},
+};
+
+}  // namespace
+
+// Runs when the loader maps libmp_sdk_napi.so (`import native from 'libmp_sdk_napi.so'`). Kept
+// visible so tooling (llvm-nm -D) can confirm the module registration entry point.
+extern "C" __attribute__((constructor, visibility("default"))) void RegisterMpSdkNapiModule(void) {
+  napi_module_register(&g_module);
+}

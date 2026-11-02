@@ -5241,6 +5241,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mp-sdk-c-abi-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
 name = "mp-sdk-core"
 version = "0.1.0"
 dependencies = [
@@ -5341,6 +5350,13 @@ dependencies = [
  "uniffi_bindgen",
  "uuid",
  "zeroize",
+]
+
+[[package]]
+name = "mp-sdk-harmony"
+version = "0.1.0"
+dependencies = [
+ "mp-sdk-c-abi-core",
 ]
 
 [[package]]

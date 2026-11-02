@@ -1,0 +1,15 @@
+// Binds mp_napi::CAbi to the real Rust C ABI (libmp_sdk_harmony.a, see include/mp_sdk.h).
+#include "core/mp_napi_core.h"
+
+namespace mp_napi {
+
+CAbi RealCAbi() {
+  return CAbi{
+      &mp_sdk_ffi_create,       &mp_sdk_ffi_free,          &mp_sdk_ffi_bridge_invoke,
+      &mp_sdk_ffi_bridge_subscribe, &mp_sdk_ffi_unsubscribe, &mp_sdk_ffi_prepare_launch,
+      &mp_sdk_ffi_verify_launch_ticket, &mp_sdk_ffi_ticket_of, &mp_sdk_ffi_readiness_json,
+      &mp_sdk_ffi_shutdown,     &mp_sdk_ffi_free_string,
+  };
+}
+
+}  // namespace mp_napi

@@ -29,14 +29,22 @@
 
 ## 4. Harmony C ABI 与 NAPI 骨架（第 3–6 周，C2）
 
-- [ ] 4.1 建 `sdk/c-abi-core`，参照 `agent-code-platform/sdk/bindings-ffi/src/dart_c_abi.rs` 写 `extern "C"` 函数集（create / free / bridge_invoke / bridge_subscribe / unsubscribe / prepare_launch / verify_launch_ticket / readiness_json / shutdown / free_string），先接 mock 内核；本任务是 `sdk/c-abi-core` 的唯一创建者，导出符号统一前缀 `mp_sdk_ffi_*`，f6 任务 7.5 在其上迁移 Dart；验证：`cargo test -p mp-c-abi-core` 覆盖每函数成功与失败路径
-- [ ] 4.2 用 cbindgen 生成 `sdk/bindings-harmony/include/mp_sdk.h` 并加入漂移检查；验证：CI `cbindgen --verify` 通过
-- [ ] 4.3 建 crate `mp-sdk-harmony`（staticlib），配置 `aarch64-unknown-linux-ohos` 与 `x86_64-unknown-linux-ohos` 交叉编译；验证：两个 target `cargo build --release` 成功
-- [ ] 4.4 写 `napi/mp_sdk_napi.cpp`：全局 TSFN + `req_id → napi_deferred` 表，异步方法立即返回 Promise；验证：C++ 单测（mock C ABI）断言每 `req_id` 恰好 resolve 一次、100 并发无丢失
-- [ ] 4.5 NAPI 订阅表 `sub_id → napi_ref` 与幂等 `unsubscribe`；验证：单测重复取消无错误、取消后无事件
-- [ ] 4.6 NAPI Port 回调：`napi_tsfn_blocking` + `std::promise`，Rust 侧线程断言（非 blocking 池调用 → debug 断言 / release 返回 9030）；验证：单测 BD-04 在 ArkTS 线程触发 Port 时断言生效
+- [x] 4.1 建 `sdk/c-abi-core`，参照 `agent-code-platform/sdk/bindings-ffi/src/dart_c_abi.rs` 写 `extern "C"` 函数集（create / free / bridge_invoke / bridge_subscribe / unsubscribe / prepare_launch / verify_launch_ticket / readiness_json / shutdown / free_string），先接 mock 内核；本任务是 `sdk/c-abi-core` 的唯一创建者，导出符号统一前缀 `mp_sdk_ffi_*`，f6 任务 7.5 在其上迁移 Dart；验证：`cargo test -p mp-c-abi-core` 覆盖每函数成功与失败路径
+  - 完成（2026-11-02）：crate 名按 `bindings.md` §7 / Cargo 规范取 `mp-sdk-c-abi-core`（验证命令相应为 `cargo test -p mp-sdk-c-abi-core`，50 例全绿：33 单元 + 17 例经 `extern "C"` 签名调用）。内核接缝为 `SdkKernel` trait + `install_kernel_factory`，默认 mock 内核（feature `mock-kernel`），f6 第 4 组接入真实 `MpSdk` 时替换工厂即可。相对 §6 头文件的偏差：符号前缀统一 `mp_sdk_ffi_*`；`bridge_invoke` 增加可空 `platform_app_id`（任务 5.3 / R28 交叉校验）；新增 `mp_sdk_ffi_ticket_of`（§6 ArkTS 样例的 `sdk.ticketOf`）；`shutdown` 回调 `req_id=0`；Port 回调 `*resp_json` 由宿主 `malloc`、SDK `free`。注意：`sdk/bindings-ffi/src/lib.rs` 已导出同名 `mp_sdk_ffi_free_string`，f6 任务 7.5 让 bindings-ffi 依赖本 crate 时须删去其一，否则重复符号
+- [x] 4.2 用 cbindgen 生成 `sdk/bindings-harmony/include/mp_sdk.h` 并加入漂移检查；验证：CI `cbindgen --verify` 通过
+  - 完成：`sdk/bindings-harmony/cbindgen.toml` + `scripts/check-header.sh`（`cbindgen --verify`，手改头文件时退出 1 已验证）；接入 CI 作业随任务 10.5 / f1 2.9
+- [x] 4.3 建 crate `mp-sdk-harmony`（staticlib），配置 `aarch64-unknown-linux-ohos` 与 `x86_64-unknown-linux-ohos` 交叉编译；验证：两个 target `cargo build --release` 成功
+  - 完成：`sdk/bindings-harmony`（crate `mp-sdk-harmony`，staticlib + rlib）；`scripts/build-ohos.sh` 对两个 target `cargo build --release` 成功并用 `llvm-nm` 校验 11 个 `mp_sdk_ffi_*` 符号
+- [x] 4.4 写 `napi/mp_sdk_napi.cpp`：全局 TSFN + `req_id → napi_deferred` 表，异步方法立即返回 Promise；验证：C++ 单测（mock C ABI）断言每 `req_id` 恰好 resolve 一次、100 并发无丢失
+  - 完成（宿主验证）：NAPI 无关核心 `napi/core/mp_napi_core.{h,cpp}`（Dispatcher + SdkSession）承载 req_id 表与 TSFN 唤醒合并，`napi/mp_sdk_napi.cpp` 只做 napi 转换；CMake 经 OHOS 工具链产出 arm64-v8a / x86_64 `libmp_sdk_napi.so`（导出 `RegisterMpSdkNapiModule`）。C++ 单测（mock C ABI）：每 req_id 恰好一次（含内核重复回调被丢弃）、100 并发无丢失；另有对真实 Rust C ABI 的集成测试 5 例。NAPI 胶水本身需在设备 / 模拟器上运行验证（见 4.8）
+- [x] 4.5 NAPI 订阅表 `sub_id → napi_ref` 与幂等 `unsubscribe`；验证：单测重复取消无错误、取消后无事件
+  - 完成（宿主验证）：`SdkSession::Unsubscribe` 幂等（C 层 unsubscribe 只调一次、napi_ref 只释放一次），已入队未投递的事件在取消后丢弃
+- [x] 4.6 NAPI Port 回调：`napi_tsfn_blocking` + `std::promise`，Rust 侧线程断言（非 blocking 池调用 → debug 断言 / release 返回 9030）；验证：单测 BD-04 在 ArkTS 线程触发 Port 时断言生效
+  - 完成（宿主验证）：SDK 线程上 Port 经阻塞唤醒 + `std::promise` 等待（超时 9002，环境销毁 9010）；在 JS 线程上触发 Port 立即返回 9030 且不等待（BD-04）。Rust 侧 `CPortBridge` 在非 blocking 池线程调用时 debug 构建 panic、release 返回 9030（单测覆盖两种策略）
 - [ ] 4.7 ASan 构建跑 C ABI 与 NAPI 单测；验证：无泄漏与重复释放报告
+  - 部分完成：`scripts/test-host.sh --asan` 下 C++ 核心 14 例 + 真实 C ABI 集成 5 例无 ASan 报告（跨边界的 free_string / malloc-free 由 ASan 拦截校验）。macOS 上 Apple clang 17 的 ASan 运行时启动即挂起（dyld 头遍历死循环），改链 Rust 工具链自带的 compiler-rt ASan 运行时；macOS 不支持 LeakSanitizer，泄漏检测待 Linux CI。Rust 侧 ASan 需 nightly（`-Zsanitizer=address`），本机未安装，待补
 - [ ] 4.8 **G2 检查（第 6 周）**：两个 ohos target 编译通过、NAPI 骨架在模拟器加载 `libmp_sdk_napi.so` 并以 mock 内核返回 `__hello`；验证：G2 评审记录附模拟器日志
+  - 未做：需要 HarmonyOS 模拟器 / hvigor（本机无）；`.so` 已可产出，ArkTS 包装 `ets/*.ets` 与 `ets/types/libmp_sdk_napi/index.d.ts` 已写但未经 hvigor 编译
 
 ## 5. Rust 桥路由（第 5–8 周，C2）
 
