@@ -8,6 +8,7 @@ mod backend;
 mod cache;
 mod manager;
 mod player;
+#[cfg(feature = "animation-rlottie")]
 mod rlottie_backend;
 mod source;
 mod types;

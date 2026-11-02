@@ -1,6 +1,7 @@
 //! SDK storage trait definitions for Native and WASM platforms
 
 use crate::errors::Result;
+#[cfg(feature = "im")]
 use crate::messaging_client::{ClientDeviceInfo, Message};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -20,9 +21,13 @@ pub struct SdkStorageStats {
 pub trait SdkStorage: Send + Sync {
     fn app_id(&self) -> i64;
 
+    #[cfg(feature = "im")]
     async fn store_message(&self, message: &Message) -> Result<()>;
+    #[cfg(feature = "im")]
     async fn load_messages(&self, user_id: i64, limit: usize) -> Result<Vec<Message>>;
+    #[cfg(feature = "im")]
     async fn store_device_info(&self, device: &ClientDeviceInfo) -> Result<()>;
+    #[cfg(feature = "im")]
     async fn load_device_info(&self) -> Result<Option<ClientDeviceInfo>>;
     async fn store_session_data(&self, key: &str, data: &[u8]) -> Result<()>;
     async fn load_session_data(&self, key: &str) -> Result<Option<Vec<u8>>>;
@@ -37,9 +42,13 @@ pub trait SdkStorage: Send + Sync {
 pub trait SdkStorage {
     fn app_id(&self) -> i64;
 
+    #[cfg(feature = "im")]
     async fn store_message(&self, message: &Message) -> Result<()>;
+    #[cfg(feature = "im")]
     async fn load_messages(&self, user_id: i64, limit: usize) -> Result<Vec<Message>>;
+    #[cfg(feature = "im")]
     async fn store_device_info(&self, device: &ClientDeviceInfo) -> Result<()>;
+    #[cfg(feature = "im")]
     async fn load_device_info(&self) -> Result<Option<ClientDeviceInfo>>;
     async fn store_session_data(&self, key: &str, data: &[u8]) -> Result<()>;
     async fn load_session_data(&self, key: &str) -> Result<Option<Vec<u8>>>;

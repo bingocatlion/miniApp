@@ -49,6 +49,7 @@ impl FileManager {
     {
         tracing::info!("Starting chunked upload for: {}", filename);
 
+        #[cfg(feature = "im")]
         if let Some(protocol_client) = self
             .file_client
             .resolve_protocol_client_for_file_ops()
@@ -411,6 +412,11 @@ impl FileManager {
 
             tracing::info!("Chunked upload completed via protocol: {}", init.file_id);
             return Ok(init.file_id);
+        }
+        #[cfg(not(feature = "im"))]
+        {
+            self.file_client.ensure_http_file_transport().await?;
+            let _ = (&media, &encrypt_type, &encryption_key);
         }
 
         let total_size = file_data.len() as u64;

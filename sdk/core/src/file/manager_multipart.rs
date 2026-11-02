@@ -67,7 +67,7 @@ impl FileManager {
     where
         P: ProgressCallback + 'static,
     {
-        let mut session = self
+        let session = self
             .multipart_transfer_state_store
             .load_session(task_id)
             .await?
@@ -97,6 +97,34 @@ impl FileManager {
             )));
         }
 
+        #[cfg(feature = "im")]
+        {
+            self.resume_multipart_upload_via_protocol(session, file_data, progress_listener)
+                .await
+        }
+        #[cfg(not(feature = "im"))]
+        {
+            // Without `im` there is no protocol file client: same outcome as an upstream
+            // build whose file-transfer runtime is not wired (f6 task 2.2).
+            let _ = (session, file_data, progress_listener);
+            self.file_client.ensure_http_file_transport().await?;
+            Err(SdkError::file_operation(
+                "multipart resume requires protocol file client",
+            ))
+        }
+    }
+
+    /// Protocol (IM file RPC) part of [`Self::resume_multipart_upload`].
+    #[cfg(feature = "im")]
+    async fn resume_multipart_upload_via_protocol<P>(
+        &self,
+        mut session: crate::file_transfer::MultipartTransferSession,
+        file_data: Bytes,
+        progress_listener: Option<P>,
+    ) -> SdkResult<String>
+    where
+        P: ProgressCallback + 'static,
+    {
         let protocol_client = self
             .file_client
             .resolve_protocol_client_for_file_ops()
@@ -421,17 +449,27 @@ impl FileManager {
         );
         let payload_for_cache = file_data.clone();
 
-        let file_id = if let Some(protocol_client) = self
+        #[cfg(feature = "im")]
+        let protocol_multipart_threshold = match self
             .file_client
             .resolve_protocol_client_for_file_ops()
             .await?
         {
-            let multipart_threshold = protocol_client
-                .get_fs_config()
-                .await
-                .map(|cfg| cfg.multipart_threshold as usize)
-                .unwrap_or(10 * 1024 * 1024);
-
+            Some(protocol_client) => Some(
+                protocol_client
+                    .get_fs_config()
+                    .await
+                    .map(|cfg| cfg.multipart_threshold as usize)
+                    .unwrap_or(10 * 1024 * 1024),
+            ),
+            None => None,
+        };
+        #[cfg(not(feature = "im"))]
+        let protocol_multipart_threshold: Option<usize> = {
+            self.file_client.ensure_http_file_transport().await?;
+            None
+        };
+        let file_id = if let Some(multipart_threshold) = protocol_multipart_threshold {
             if file_data.len() > multipart_threshold {
                 self.upload_chunked_with_options(
                     file_data,

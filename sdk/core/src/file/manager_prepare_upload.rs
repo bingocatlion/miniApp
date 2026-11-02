@@ -165,6 +165,7 @@ impl FileManager {
 
     /// Sets test sdk ffmpeg transcode result.
     #[cfg(all(test, not(target_arch = "wasm32")))]
+    #[cfg_attr(not(feature = "im"), allow(dead_code))]
     pub(super) async fn set_test_sdk_ffmpeg_transcode_result(
         &self,
         result: PlatformVideoTranscodeResult,
@@ -174,6 +175,7 @@ impl FileManager {
 
     /// Sets test video cover extract result.
     #[cfg(all(test, not(target_arch = "wasm32")))]
+    #[cfg_attr(not(feature = "im"), allow(dead_code))]
     pub(super) async fn set_test_video_cover_extract_result(&self, path: String) {
         *self.test_video_cover_extract_result.write().await = Some(path);
     }

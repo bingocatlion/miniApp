@@ -1,5 +1,7 @@
-// Sections between `// @feature(p2p) begin` and `// @feature(p2p) end` are compiled only with the
-// off-by-default `p2p` cargo feature (build.rs filters them out; user decision 2026-10-27).
+// Sections between `// @feature(<name>) begin` and `// @feature(<name>) end` are compiled only with
+// cargo feature <name> of this crate (build.rs filters them out, src/udl_filter.rs): `im` for the
+// messaging client, `p2p` for SDK P2P (off by default, user decision 2026-10-27) and `animation`
+// for the animation player (f6 design D7).
 // Owl SDK UniFFI Interface Definition
 // This file defines the comprehensive public API that will be exposed to all target languages
 // 
@@ -36,6 +38,7 @@ enum LogLevel {
 };
 
 // Connection state for messaging
+// @feature(im) begin
 enum ConnectionState {
     "Disconnected",
     "Connecting", 
@@ -43,6 +46,7 @@ enum ConnectionState {
     "Reconnecting",
     "Error",
 };
+// @feature(im) end
 
 // File operation status
 enum FileOperationStatus {
@@ -245,6 +249,7 @@ enum SdkError {
 };
 
 // Enhanced message structure with metadata
+// @feature(im) begin
 dictionary Message {
     string id;
     string content;
@@ -260,6 +265,7 @@ dictionary Message {
     boolean is_read;
     boolean is_delivered;
 };
+// @feature(im) end
 
 // File information structure
 dictionary FileInfo {
@@ -411,6 +417,7 @@ dictionary P2pDeliveryAck {
 };
 // @feature(p2p) end
 
+// @feature(animation) begin
 interface AnimationManager {
     constructor();
 
@@ -462,6 +469,7 @@ interface AnimationManager {
     [Throws=SdkError]
     void clear_frame_cache();
 };
+// @feature(animation) end
 
 // Authentication token information
 dictionary AuthToken {
@@ -511,19 +519,23 @@ dictionary NetworkStats {
 };
 
 // SDK hole-aware history metrics
+// @feature(im) begin
 dictionary HoleMetricsSnapshot {
     u64 hole_open_total;
     u64 hole_hit_total;
     u64 hole_close_total;
     u64 history_fetch_total;
 };
+// @feature(im) end
 
 // SDK E2EE/QTS sync metrics
+// @feature(im) begin
 dictionary E2eeMetricsSnapshot {
     u64 e2ee_sync_batch_total;
     u64 e2ee_sync_rollback_total;
     u64 decrypt_failure_total;
 };
+// @feature(im) end
 
 // @feature(p2p) begin
 dictionary P2pTransportCapability {
@@ -540,11 +552,13 @@ dictionary SdkUpdateEvent {
     string payload_json;
 };
 
+// @feature(im) begin
 dictionary PeerId {
     PeerType peer_type;
     i64 id;
     i64 access_hash;
 };
+// @feature(im) end
 
 dictionary DialogId {
     i64 app_id;
@@ -552,13 +566,16 @@ dictionary DialogId {
     i64 peer_id;
 };
 
+// @feature(im) begin
 dictionary SdkDialogId {
     i64 app_id;
     DialogPeerType peer_type;
     i64 peer_id;
     string key;
 };
+// @feature(im) end
 
+// @feature(im) begin
 dictionary SdkDialogSummary {
     SdkDialogId dialog_id;
     i64 app_id;
@@ -581,7 +598,9 @@ dictionary SdkDialogSummary {
     i64? notify_mute_until;
     i64 updated_at;
 };
+// @feature(im) end
 
+// @feature(im) begin
 dictionary SdkDialogPage {
     sequence<SdkDialogSummary> dialogs;
     i32 folder_id;
@@ -589,6 +608,7 @@ dictionary SdkDialogPage {
     u32 offset;
     u32? next_offset;
 };
+// @feature(im) end
 
 // Enhanced progress listener trait with detailed progress information
 [Trait, WithForeign]
@@ -602,6 +622,7 @@ interface ProgressListener {
 };
 
 // Enhanced message listener trait
+// @feature(im) begin
 [Trait, WithForeign]
 interface MessageListener {
     void on_message(Message message);
@@ -611,8 +632,10 @@ interface MessageListener {
     void on_message_read_receipt(string message_id, string user_id, u64 read_at);
     void on_message_delivery_receipt(string message_id, u64 delivered_at);
 };
+// @feature(im) end
 
 // Enhanced connection state listener trait
+// @feature(im) begin
 [Trait, WithForeign]
 interface ConnectionStateListener {
     void on_state_change(ConnectionState state);
@@ -620,6 +643,7 @@ interface ConnectionStateListener {
     void on_reconnect_attempt(u32 attempt_number, u32 max_attempts);
     void on_network_quality_changed(f64 quality_score);
 };
+// @feature(im) end
 
 // File operation listener trait
 [Trait, WithForeign]
@@ -1325,6 +1349,7 @@ interface FileManager {
 };
 
 // Enhanced Messaging Client with comprehensive messaging features
+// @feature(im) begin
 interface MessagingClient {
     [Throws=SdkError]
     constructor(string api_endpoint, AuthManager auth_manager);
@@ -2317,6 +2342,7 @@ interface MessagingClient {
     [Throws=SdkError]
     void import_message_history(string file_path);
 };
+// @feature(im) end
 
 // Enhanced integrated SDK Client with comprehensive functionality
 interface SdkClient {

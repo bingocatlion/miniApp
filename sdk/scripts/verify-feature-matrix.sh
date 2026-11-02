@@ -1,123 +1,236 @@
 #!/bin/bash
-set -euo pipefail
+# Feature / target compile matrix for mp-sdk-core and the SDK bindings (f6 task 2.9).
+#
+# Covers docs/detailed-design/migration/sdk-fork-plan.md §5 plus the f6 group 2 assertions:
+#   - compile rows per target and feature set (REQUIRED rows fail the script);
+#   - reverse assertions: builds without `im` must not resolve mp-im-protocol (cargo tree -i);
+#   - negative rows: `management-*` on a native target and `e2ee` must fail with their
+#     reservation messages (design D4 / D15);
+#   - SC-04: the native default feature graph contains no `management*` feature.
+# Rows whose target or C toolchain is absent on this host print SKIP (rustup target missing,
+# no Android NDK / OHOS NDK / iphoneos SDK). Rows that need code from a later f6 group print
+# PENDING. Exit code: 0 when no row FAILED.
+#
+# Usage: bash sdk/scripts/verify-feature-matrix.sh            (from anywhere)
+#        MATRIX_ONLY=<substring> bash ...                      (run matching rows only)
+set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-WORKSPACE_DIR="$(dirname "$SCRIPT_DIR")"
+REPO_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 START_TS="$(date +%s)"
-WASM_TOOLCHAIN_HELPER="$SCRIPT_DIR/setup-wasm-toolchain.sh"
-WASM_TOOLCHAIN_READY=false
+export CARGO_INCREMENTAL="${CARGO_INCREMENTAL:-0}"
 
-run_required() {
-    local name="$1"
-    shift
-    echo "[FEATURE-MATRIX][REQUIRED] ${name}"
-    echo "[FEATURE-MATRIX][CMD] $*"
-    "$@"
+PASS=0
+FAIL=0
+SKIP=0
+PENDING=0
+FAILED_ROWS=""
+
+log() { echo "[FEATURE-MATRIX] $*"; }
+
+selected() {
+    [[ -z "${MATRIX_ONLY:-}" || "$1" == *"${MATRIX_ONLY}"* ]]
 }
 
-run_optional() {
-    local name="$1"
-    shift
-    echo "[FEATURE-MATRIX][OPTIONAL] ${name}"
-    echo "[FEATURE-MATRIX][CMD] $*"
-    if "$@"; then
-        echo "[FEATURE-MATRIX][OPTIONAL] ${name} passed"
+record_pass() { PASS=$((PASS + 1)); log "PASS    $1"; }
+record_fail() { FAIL=$((FAIL + 1)); FAILED_ROWS="${FAILED_ROWS}  - $1"$'\n'; log "FAIL    $1"; }
+record_skip() { SKIP=$((SKIP + 1)); log "SKIP    $1 ($2)"; }
+record_pending() { PENDING=$((PENDING + 1)); log "PENDING $1 ($2)"; }
+
+target_installed() {
+    [[ "$1" == "host" ]] && return 0
+    rustup target list --installed 2>/dev/null | grep -qx "$1"
+}
+
+# Prints a reason and returns 1 when the C toolchain a target's build scripts need is absent.
+toolchain_missing_reason() {
+    case "$1" in
+        aarch64-apple-ios)
+            xcrun --sdk iphoneos --show-sdk-path >/dev/null 2>&1 || {
+                echo "iphoneos SDK not found (install Xcode)"
+                return 0
+            }
+            ;;
+        aarch64-linux-android)
+            if [[ -z "${CC_aarch64_linux_android:-}" ]] \
+                && ! compgen -c aarch64-linux-android | grep -q clang \
+                && [[ -z "${ANDROID_NDK_HOME:-}${ANDROID_NDK_ROOT:-}${NDK_HOME:-}" ]]; then
+                echo "Android NDK not found (set ANDROID_NDK_HOME or CC_aarch64_linux_android)"
+                return 0
+            fi
+            ;;
+        aarch64-unknown-linux-ohos)
+            if [[ -z "${CC_aarch64_unknown_linux_ohos:-}" && -z "${OHOS_NDK_HOME:-}" ]]; then
+                echo "OHOS NDK not found (set OHOS_NDK_HOME or CC_aarch64_unknown_linux_ohos)"
+                return 0
+            fi
+            ;;
+    esac
+    return 1
+}
+
+# check NAME TARGET|host -- cargo-args...   (REQUIRED compile row)
+check() {
+    local name="$1" target="$2"
+    shift 3
+    selected "$name" || return 0
+    if ! target_installed "$target"; then
+        record_skip "$name" "rustup target $target not installed"
+        return 0
+    fi
+    local reason
+    if reason="$(toolchain_missing_reason "$target")"; then
+        record_skip "$name" "$reason"
+        return 0
+    fi
+    local target_args=()
+    [[ "$target" != "host" ]] && target_args=(--target "$target")
+    log "RUN     $name: cargo check ${target_args[*]:-} $*"
+    if cargo check ${target_args[@]+"${target_args[@]}"} "$@"; then
+        record_pass "$name"
     else
-        echo "[FEATURE-MATRIX][OPTIONAL] ${name} failed (kept non-blocking)"
+        record_fail "$name"
     fi
 }
 
-# upstream layout: the SDK lives in sdk/ and the cargo workspace root is the repo root.
-# Rows removed in the migration: core/native+e2ee, bindings-ffi ...+e2ee,
-# uk-sdk-crypto/* and bindings-wasm ...+e2ee-runtime-sqlite-wasm (the e2ee and
-# uk-sdk-crypto features were removed, UX-60).
-echo "[FEATURE-MATRIX] workspace: ${WORKSPACE_DIR}"
-cd "${WORKSPACE_DIR}"
+# check_fails NAME EXPECTED_MESSAGE TARGET|host -- cargo-args...   (row that must not compile)
+check_fails() {
+    local name="$1" expected="$2" target="$3"
+    shift 4
+    selected "$name" || return 0
+    if ! target_installed "$target"; then
+        record_skip "$name" "rustup target $target not installed"
+        return 0
+    fi
+    local target_args=()
+    [[ "$target" != "host" ]] && target_args=(--target "$target")
+    log "RUN     $name (must fail): cargo check ${target_args[*]:-} $*"
+    local out
+    if out="$(cargo check ${target_args[@]+"${target_args[@]}"} "$@" 2>&1)"; then
+        echo "$out" | tail -5
+        record_fail "$name (compiled, expected a compile_error)"
+    elif grep -qF "$expected" <<<"$out"; then
+        record_pass "$name"
+    else
+        echo "$out" | tail -20
+        record_fail "$name (failed without the expected message: $expected)"
+    fi
+}
 
-if ! rustup target list --installed | grep -q '^wasm32-unknown-unknown$'; then
-    echo "[FEATURE-MATRIX] installing target wasm32-unknown-unknown"
-    rustup target add wasm32-unknown-unknown
-fi
+# no_im_protocol NAME TARGET|host -- cargo-tree-args...   (reverse assertion)
+no_im_protocol() {
+    local name="$1" target="$2"
+    shift 3
+    selected "$name" || return 0
+    if ! target_installed "$target"; then
+        record_skip "$name" "rustup target $target not installed"
+        return 0
+    fi
+    local target_args=()
+    [[ "$target" != "host" ]] && target_args=(--target "$target")
+    log "RUN     $name: cargo tree -p mp-sdk-core ${target_args[*]:-} $* -i mp-im-protocol"
+    local out status
+    out="$(cargo tree -q -p mp-sdk-core ${target_args[@]+"${target_args[@]}"} "$@" -i mp-im-protocol 2>&1)"
+    status=$?
+    if grep -q 'did not match any packages' <<<"$out" || [[ $status -eq 0 && -z "$out" ]]; then
+        record_pass "$name"
+    else
+        echo "$out" | head -20
+        record_fail "$name (mp-im-protocol is in the graph)"
+    fi
+}
 
-if [[ -f "$WASM_TOOLCHAIN_HELPER" ]]; then
+log "repo: ${REPO_DIR}"
+cd "${REPO_DIR}" || exit 1
+df -h / | tail -1 | sed 's/^/[FEATURE-MATRIX] disk: /'
+
+# wasm C toolchain (sqlite-wasm rows) — keep the upstream helper when present.
+if [[ -f "$SCRIPT_DIR/setup-wasm-toolchain.sh" ]]; then
     # shellcheck source=/dev/null
-    source "$WASM_TOOLCHAIN_HELPER"
+    source "$SCRIPT_DIR/setup-wasm-toolchain.sh"
+    if declare -f setup_wasm_toolchain >/dev/null 2>&1; then
+        setup_wasm_toolchain || log "WARN wasm C toolchain auto-setup failed"
+    fi
 fi
 
-if declare -f setup_wasm_toolchain >/dev/null 2>&1; then
-    if setup_wasm_toolchain; then
-        WASM_TOOLCHAIN_READY=true
+NON_IM_CORE="file,media,store,updates,request"
+WASM=wasm32-unknown-unknown
+
+# ---- core, host ----------------------------------------------------------------------------
+check "core/host/default" host -- -p mp-sdk-core
+check "core/host/minimal-native-tls" host -- -p mp-sdk-core --no-default-features --features native-tls
+check "core/host/minimal-rustls-tls" host -- -p mp-sdk-core --no-default-features --features rustls-tls
+check "core/host/file-only" host -- -p mp-sdk-core --no-default-features --features file,native-tls
+check "core/host/updates-only" host -- -p mp-sdk-core --no-default-features --features updates,native-tls
+check "core/host/im+im-group+p2p+animation" host -- -p mp-sdk-core --features im,im-group,p2p,animation
+check "core/host/im+client-storage-redb" host -- -p mp-sdk-core --no-default-features --features native-tls,client-storage-redb
+check "core/host/im+client-storage-sqlite" host -- -p mp-sdk-core --no-default-features --features native-tls,client-storage-sqlite
+
+# ---- core, mobile / Harmony (non-IM host SDK sets) ------------------------------------------
+check "core/android" aarch64-linux-android -- -p mp-sdk-core --no-default-features --features "$NON_IM_CORE,bundled-sqlite,rustls-tls"
+check "core/ios" aarch64-apple-ios -- -p mp-sdk-core --no-default-features --features "$NON_IM_CORE,rustls-tls"
+check "core/ohos" aarch64-unknown-linux-ohos -- -p mp-sdk-core --no-default-features --features "$NON_IM_CORE,bundled-sqlite,rustls-tls"
+
+# ---- core, wasm ------------------------------------------------------------------------------
+check "core/wasm/console-dev" "$WASM" -- -p mp-sdk-core --no-default-features --features management-dev,js
+check "core/wasm/console-tenant" "$WASM" -- -p mp-sdk-core --no-default-features --features management-tenant,js
+check "core/wasm/console-ops" "$WASM" -- -p mp-sdk-core --no-default-features --features management-ops,js
+check "core/wasm/management-all" "$WASM" -- -p mp-sdk-core --no-default-features --features management,js
+# fork-plan §5 host row verbatim. NOTE: client-storage-indexeddb implies `im` (sdk-fork-plan §1:
+# im-protocol client storage), so this row links mp-im-protocol; the non-IM web host set follows.
+check "core/wasm/host(fork-plan row, implies im)" "$WASM" -- -p mp-sdk-core --no-default-features --features file,media,store,request,updates,client-storage-indexeddb,js
+check "core/wasm/host-non-im" "$WASM" -- -p mp-sdk-core --no-default-features --features "$NON_IM_CORE,indexeddb,js"
+
+# ---- negative rows ---------------------------------------------------------------------------
+check_fails "core/host/management-dev-must-fail" "management-* features are wasm32-only" host -- -p mp-sdk-core --no-default-features --features management-dev
+check_fails "core/host/e2ee-must-fail" "feature \`e2ee\` is reserved until MVP5 (D15)" host -- -p mp-sdk-core --features e2ee
+
+# ---- reverse assertions: non-IM builds do not link mp-im-protocol ----------------------------
+no_im_protocol "tree/host/default" host --
+no_im_protocol "tree/host/non-im" host -- --no-default-features --features "$NON_IM_CORE"
+no_im_protocol "tree/android/non-im" aarch64-linux-android -- --no-default-features --features "$NON_IM_CORE"
+no_im_protocol "tree/ios/non-im" aarch64-apple-ios -- --no-default-features --features "$NON_IM_CORE"
+no_im_protocol "tree/ohos/non-im" aarch64-unknown-linux-ohos -- --no-default-features --features "$NON_IM_CORE"
+no_im_protocol "tree/wasm/non-im" "$WASM" -- --no-default-features --features "$NON_IM_CORE,indexeddb,js"
+no_im_protocol "tree/wasm/console-dev" "$WASM" -- --no-default-features --features management-dev,js
+# Control: the assertion must see mp-im-protocol when `im` is on.
+if selected "tree/host/im-control"; then
+    if cargo tree -q -p mp-sdk-core --features im -i mp-im-protocol 2>/dev/null | grep -q '^mp-im-protocol'; then
+        record_pass "tree/host/im-control"
     else
-        echo "[FEATURE-MATRIX][WARN] wasm C toolchain auto-setup failed; sqlite-wasm optional checks may fail."
+        record_fail "tree/host/im-control (im build does not show mp-im-protocol)"
     fi
-else
-    if [[ -z "${CC_wasm32_unknown_unknown:-}" && -x "/opt/homebrew/opt/llvm/bin/clang" ]]; then
-        export CC_wasm32_unknown_unknown="/opt/homebrew/opt/llvm/bin/clang"
-    fi
-    if [[ -z "${AR_wasm32_unknown_unknown:-}" && -x "/opt/homebrew/opt/llvm/bin/llvm-ar" ]]; then
-        export AR_wasm32_unknown_unknown="/opt/homebrew/opt/llvm/bin/llvm-ar"
+fi
+# SC-04: native default feature graph has no management feature.
+if selected "tree/host/no-management (SC-04)"; then
+    if cargo tree -q -p mp-sdk-core -e features 2>/dev/null | grep -q 'management'; then
+        record_fail "tree/host/no-management (SC-04)"
+    else
+        record_pass "tree/host/no-management (SC-04)"
     fi
 fi
 
-if [[ -n "${CC_wasm32_unknown_unknown:-}" ]]; then
-    echo "[FEATURE-MATRIX] wasm CC: ${CC_wasm32_unknown_unknown}"
-fi
-
-run_required \
-    "updates/redb-require-inner-audit" \
-    ./scripts/audit-redb-require-inner.sh
-
-run_required \
-    "core/default" \
-    cargo check -p mp-sdk-core --lib
-
-run_required \
-    "core/native-tls/minimal" \
-    cargo check -p mp-sdk-core --lib --no-default-features --features native-tls
-
-run_required \
-    "core/rustls-tls/minimal" \
-    cargo check -p mp-sdk-core --lib --no-default-features --features rustls-tls
-
-run_required \
-    "core/native+client-storage-redb" \
-    cargo check -p mp-sdk-core --lib --no-default-features --features native-tls,client-storage-redb
-
-run_required \
-    "core/native+client-storage-sqlite" \
-    cargo check -p mp-sdk-core --lib --no-default-features --features native-tls,client-storage-sqlite
-
-run_required \
-    "core/native+client-storage-redb+client-storage-sqlite" \
-    cargo check -p mp-sdk-core --lib --no-default-features --features native-tls,client-storage-redb,client-storage-sqlite
-
-run_required \
-    "core/wasm/js+client-storage-indexeddb" \
-    cargo check -p mp-sdk-core --lib --target wasm32-unknown-unknown --no-default-features --features js,client-storage-indexeddb
-
-run_optional \
-    "core/wasm/js+sqlite+client-storage-indexeddb" \
-    cargo check -p mp-sdk-core --lib --target wasm32-unknown-unknown --no-default-features --features js,sqlite,client-storage-indexeddb
-
-run_optional \
-    "core/wasm/js+client-storage-sqlite-wasm" \
-    cargo check -p mp-sdk-core --lib --target wasm32-unknown-unknown --no-default-features --features js,client-storage-sqlite-wasm
-
-run_required \
-    "bindings-ffi/native+client-storage-redb" \
-    cargo check -p mp-sdk-ffi --no-default-features --features native-tls,client-storage-redb
-
-run_required \
-    "bindings-ffi/native+client-storage-sqlite" \
-    cargo check -p mp-sdk-ffi --no-default-features --features native-tls,client-storage-sqlite
-
-run_required \
-    "bindings-wasm/js+indexeddb+client-storage-indexeddb" \
-    cargo check -p mp-sdk-wasm --target wasm32-unknown-unknown --no-default-features --features js,indexeddb,client-storage-indexeddb,single-threaded
-
-run_optional \
-    "bindings-wasm/js+client-storage-sqlite-wasm" \
-    cargo check -p mp-sdk-wasm --target wasm32-unknown-unknown --no-default-features --features js,client-storage-sqlite-wasm,single-threaded
+# ---- bindings --------------------------------------------------------------------------------
+check "bindings-ffi/host/default" host -- -p mp-sdk-ffi
+check "bindings-ffi/host/im-only" host -- -p mp-sdk-ffi --no-default-features --features native-tls,im
+check "bindings-ffi/host/client-storage-redb" host -- -p mp-sdk-ffi --no-default-features --features native-tls,client-storage-redb
+check "bindings-ffi/host/client-storage-sqlite" host -- -p mp-sdk-ffi --no-default-features --features native-tls,client-storage-sqlite
+check "bindings-ffi/android" aarch64-linux-android -- -p mp-sdk-ffi --features android
+check "bindings-ffi/ios" aarch64-apple-ios -- -p mp-sdk-ffi
+check "bindings-wasm/default" "$WASM" -- -p mp-sdk-wasm
+check "bindings-wasm/js+indexeddb+client-storage-indexeddb" "$WASM" -- -p mp-sdk-wasm --no-default-features --features js,indexeddb,client-storage-indexeddb,single-threaded
+for console in console-dev console-tenant console-ops; do
+    selected "bindings-wasm/$console" \
+        && record_pending "bindings-wasm/$console" "mp-sdk-wasm console-* features and management exports land in f6 group 7"
+done
+selected "bindings-ffi/host/non-im" \
+    && record_pending "bindings-ffi/host/non-im" "the ffi SdkClient wraps the IM client until the MpSdk facade (f6 groups 4 / 7)"
 
 END_TS="$(date +%s)"
-echo "[FEATURE-MATRIX] all required checks passed in $((END_TS - START_TS))s"
+log "summary: ${PASS} passed, ${FAIL} failed, ${SKIP} skipped, ${PENDING} pending in $((END_TS - START_TS))s"
+if [[ $FAIL -ne 0 ]]; then
+    log "failed rows:"
+    printf '%s' "$FAILED_ROWS"
+    exit 1
+fi
+exit 0

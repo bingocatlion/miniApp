@@ -3,6 +3,7 @@
 //! This module defines the configuration structure for the Owl SDK.
 
 use crate::storage::StorageBackend;
+#[cfg(feature = "im")]
 use crate::updates::UpdatesStorageBackend;
 use serde::{Deserialize, Serialize};
 
@@ -93,6 +94,7 @@ pub struct SdkConfig {
 
     /// Updates 同步系统配置（可选）
     #[serde(default)]
+    #[cfg(feature = "im")]
     pub updates: Option<crate::updates::UpdatesConfig>,
 
     /// 存储后端配置（可选，默认使用storage_path）
@@ -101,6 +103,7 @@ pub struct SdkConfig {
 
     /// Updates存储后端配置（可选）
     #[serde(default)]
+    #[cfg(feature = "im")]
     pub updates_storage_backend: Option<UpdatesStorageBackend>,
 
     /// P2P聊天服务器配置（可选，默认关闭）。
@@ -259,8 +262,10 @@ impl Default for SdkConfig {
             enable_auto_retry: true,
             logging: LoggingConfig::default(),
             timeouts: TimeoutConfig::default(),
+            #[cfg(feature = "im")]
             updates: None,
             storage_backend: None,
+            #[cfg(feature = "im")]
             updates_storage_backend: None,
             #[cfg(feature = "p2p")]
             p2p: None,
@@ -341,6 +346,7 @@ impl SdkConfig {
         self
     }
 
+    #[cfg(feature = "im")]
     /// Set the updates storage backend
     pub fn with_updates_storage_backend(mut self, backend: UpdatesStorageBackend) -> Self {
         self.updates_storage_backend = Some(backend);

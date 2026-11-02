@@ -35,15 +35,19 @@ use bytes::Bytes;
 use im_protocol::client::storage::{
     ClientStorage as ImClientStorage, IndexedDbClientStorage, SessionKey as ImSessionKey,
 };
+// IM file RPC (`API_FILE_*` over the im-protocol connection) only exists with `im`; without it
+// every file operation takes the HTTP path (f6 task 2.2).
+#[cfg(feature = "im")]
 use im_protocol::protocol::{
     FileCheckMd5Request, FileConfirmMultipartRequest, FileConfirmUploadRequest,
-    FileDownloadRequest, FileDownloadResponse, FileMediaMetadata, FileMediaRelation,
-    FileMediaRoleValue, FileMultipartAbortRequest, FileMultipartCompleteRequest,
-    FileMultipartInitRequest, FileMultipartUploadPartRequest, FilePartInfo,
-    FilePresignedDownloadRequest, FilePresignedMultipartInitRequest,
+    FileDownloadRequest, FileDownloadResponse, FileMultipartAbortRequest,
+    FileMultipartCompleteRequest, FileMultipartInitRequest, FileMultipartUploadPartRequest,
+    FilePartInfo, FilePresignedDownloadRequest, FilePresignedMultipartInitRequest,
     FilePresignedMultipartRefreshRequest, FilePresignedUploadRequest, FileStorageModeValue,
-    FileUploadRequest, FileVariantTypeValue,
+    FileUploadRequest,
 };
+mod media_wire;
+use media_wire::{FileMediaMetadata, FileMediaRelation, FileMediaRoleValue, FileVariantTypeValue};
 #[cfg(not(target_arch = "wasm32"))]
 use rand::{rngs::OsRng, RngCore};
 #[cfg(not(target_arch = "wasm32"))]
@@ -89,6 +93,7 @@ const FILE_ENCRYPT_TYPE_AES_256_GCM: i32 = 1;
 #[cfg(not(target_arch = "wasm32"))]
 const FILE_ENCRYPTION_ALGORITHM_AES_256_GCM: &str = "aes-256-gcm";
 
+#[cfg(feature = "im")]
 fn backend_compatible_content_type_for_filename(filename: &str) -> i32 {
     let ext = std::path::Path::new(filename)
         .extension()
@@ -328,12 +333,16 @@ pub struct FileClient {
     client: reqwest::Client,
     app_id: Arc<AtomicI64>,
     active_operations: Arc<StdMutex<HashMap<String, CancellationToken>>>,
+    #[cfg(feature = "im")]
     protocol_client: Arc<RwLock<Option<crate::file_protocol_client::FileProtocolClient>>>,
     file_transport_mode: Arc<RwLock<FileTransportMode>>,
     file_metadata_hints: Arc<RwLock<HashMap<String, FileMetadataHint>>>,
 }
 
+/// Media description of an upload. Only the IM file RPC sends it; the HTTP upload path (the
+/// only path without `im`) does not carry media metadata yet.
 #[derive(Debug, Clone, Default)]
+#[cfg_attr(not(feature = "im"), allow(dead_code))]
 struct FileProtocolUploadMetadata {
     media_metadata: Option<FileMediaMetadata>,
     media_relation: Option<FileMediaRelation>,
@@ -344,6 +353,7 @@ struct FileProtocolUploadMetadata {
     source_uuid: Option<[u8; 16]>,
 }
 
+#[cfg(feature = "im")]
 impl FileProtocolUploadMetadata {
     fn media_role_or_original(&self) -> u8 {
         if self.media_role == 0 {
@@ -429,6 +439,7 @@ impl FileClient {
         ))
     }
 
+    #[cfg(feature = "im")]
     async fn generate_client_file_id_with_media(
         &self,
         encrypt_type: Option<i32>,
@@ -490,6 +501,7 @@ impl FileClient {
             client,
             app_id: Arc::new(AtomicI64::new(0)),
             active_operations: Arc::new(StdMutex::new(HashMap::new())),
+            #[cfg(feature = "im")]
             protocol_client: Arc::new(RwLock::new(None)),
             file_transport_mode: Arc::new(RwLock::new(FileTransportMode::Auto)),
             file_metadata_hints: Arc::new(RwLock::new(HashMap::new())),
@@ -511,6 +523,7 @@ impl FileClient {
     }
 
     /// 绑定协议文件客户端（启用 `API_FILE_*` 通道）
+    #[cfg(feature = "im")]
     pub async fn set_protocol_client(
         &self,
         protocol_client: crate::file_protocol_client::FileProtocolClient,
@@ -522,6 +535,7 @@ impl FileClient {
     /// 非异步尝试绑定协议文件客户端。
     ///
     /// 适用于不能 `await` 的重连路径（例如同步 rewire API）。
+    #[cfg(feature = "im")]
     pub fn try_set_protocol_client(
         &self,
         protocol_client: crate::file_protocol_client::FileProtocolClient,
@@ -535,6 +549,7 @@ impl FileClient {
     }
 
     /// 通过协议 runtime 绑定文件客户端
+    #[cfg(feature = "im")]
     pub async fn set_protocol_runtime(
         &self,
         runtime: &crate::im_protocol_adapter::ProtocolClientRuntime,
@@ -548,6 +563,7 @@ impl FileClient {
     }
 
     /// 非异步尝试通过协议 runtime 绑定文件客户端。
+    #[cfg(feature = "im")]
     pub fn try_set_protocol_runtime(
         &self,
         runtime: &crate::im_protocol_adapter::ProtocolClientRuntime,
@@ -559,12 +575,14 @@ impl FileClient {
     }
 
     /// 清理协议文件客户端，回退 HTTP 模式
+    #[cfg(feature = "im")]
     pub async fn clear_protocol_client(&self) {
         let mut guard = self.protocol_client.write().await;
         *guard = None;
     }
 
     /// Drain diagnostic events captured by the dedicated file-transfer runtime.
+    #[cfg(feature = "im")]
     pub fn drain_file_runtime_diagnostics(
         &self,
     ) -> Vec<crate::im_protocol_adapter::FileRuntimeDiagnostic> {
@@ -592,6 +610,7 @@ impl FileClient {
         Ok(())
     }
 
+    #[cfg(feature = "im")]
     async fn resolve_protocol_client_for_file_ops(
         &self,
     ) -> SdkResult<Option<crate::file_protocol_client::FileProtocolClient>> {
@@ -607,6 +626,23 @@ impl FileClient {
                     )
                 })
                 .map(Some),
+        }
+    }
+
+    /// Checks that file operations may use HTTP (builds without `im`).
+    ///
+    /// Without `im` there is no protocol file client, so every operation takes the HTTP
+    /// path. `FileTransportMode::Rpc` fails exactly like an `im` build whose protocol
+    /// runtime is not wired (f6 task 2.2).
+    #[cfg(not(feature = "im"))]
+    pub(crate) async fn ensure_http_file_transport(&self) -> SdkResult<()> {
+        let mode = *self.file_transport_mode.read().await;
+        tracing::debug!(target: "sdk.file", ?mode, "ensure_http_file_transport");
+        match mode {
+            FileTransportMode::Auto | FileTransportMode::Http => Ok(()),
+            FileTransportMode::Rpc => Err(SdkError::file_operation(
+                "file transport mode is rpc, but protocol runtime is not wired",
+            )),
         }
     }
 
@@ -666,6 +702,7 @@ impl FileClient {
             return Err(SdkError::auth("Not authenticated"));
         }
 
+        #[cfg(feature = "im")]
         if let Some(protocol_client) = self.resolve_protocol_client_for_file_ops().await? {
             if let Some(ref callback) = progress_listener {
                 callback.on_progress(0, file_data.len() as u64);
@@ -811,6 +848,11 @@ impl FileClient {
 
             tracing::info!("File uploaded via protocol successfully: {}", file_id);
             return Ok(file_id);
+        }
+        #[cfg(not(feature = "im"))]
+        {
+            self.ensure_http_file_transport().await?;
+            let _ = (&media, &encryption_key);
         }
 
         let (_active_operation, cancellation_token) =
@@ -1144,6 +1186,7 @@ impl FileClient {
             return Err(SdkError::auth("Not authenticated"));
         }
 
+        #[cfg(feature = "im")]
         if let Some(protocol_client) = self.resolve_protocol_client_for_file_ops().await? {
             let fs_config = protocol_client.get_fs_config().await.map_err(|e| {
                 SdkError::file_operation(format!("protocol get_fs_config failed: {}", e))
@@ -1245,6 +1288,10 @@ impl FileClient {
                 return Ok(result);
             }
         }
+        #[cfg(not(feature = "im"))]
+        {
+            self.ensure_http_file_transport().await?;
+        }
 
         let (_active_operation, cancellation_token) =
             ActiveFileOperation::register(self.active_operations.clone()).await;
@@ -1316,6 +1363,7 @@ impl FileClient {
         Ok(result)
     }
 
+    #[cfg(feature = "im")]
     async fn remember_file_metadata_hint(&self, file_id: &str, hint: FileMetadataHint) {
         if file_id.trim().is_empty() {
             return;
@@ -1330,6 +1378,7 @@ impl FileClient {
         self.file_metadata_hints.write().await.remove(file_id)
     }
 
+    #[cfg(feature = "im")]
     fn metadata_hint_from_download_response(response: &FileDownloadResponse) -> FileMetadataHint {
         let mut hint = FileMetadataHint::default();
         hint.mime_type = response.content_type.clone();
@@ -2443,6 +2492,7 @@ impl FileTransferExecutor for CoreFileTransferExecutor {
             .filename
             .ok_or_else(|| SdkError::invalid_input("upload task missing filename"))?;
         ctx.update_progress(0, total_bytes).await;
+        #[cfg(feature = "im")]
         if let Some(file_id) = self
             .try_execute_protocol_multipart_upload(
                 Bytes::from(data.clone()),
@@ -2454,6 +2504,10 @@ impl FileTransferExecutor for CoreFileTransferExecutor {
         {
             ctx.update_progress(total_bytes, total_bytes).await;
             return Ok(Some(file_id));
+        }
+        #[cfg(not(feature = "im"))]
+        {
+            self.file_client.ensure_http_file_transport().await?;
         }
         let upload_result = self
             .file_client
@@ -2515,6 +2569,7 @@ impl FileTransferExecutor for CoreFileTransferExecutor {
 }
 
 impl CoreFileTransferExecutor {
+    #[cfg(feature = "im")]
     async fn try_execute_protocol_multipart_upload(
         &self,
         file_data: Bytes,
@@ -2918,6 +2973,7 @@ impl CoreFileTransferExecutor {
         Ok(Some(session.file_id))
     }
 
+    #[cfg(feature = "im")]
     async fn try_resume_queue_presigned_multipart_upload(
         &self,
         protocol_client: &crate::file_protocol_client::FileProtocolClient,
@@ -3139,6 +3195,7 @@ impl CoreFileTransferExecutor {
         Ok(Some(session.file_id))
     }
 
+    #[cfg(feature = "im")]
     async fn try_resume_queue_protocol_multipart_upload(
         &self,
         protocol_client: &crate::file_protocol_client::FileProtocolClient,
@@ -3308,6 +3365,7 @@ impl CoreFileTransferExecutor {
         Ok(Some(session.file_id))
     }
 
+    #[cfg(feature = "im")]
     async fn mark_interrupted_queue_multipart_part(
         &self,
         session: &mut MultipartTransferSession,

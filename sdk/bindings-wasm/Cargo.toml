@@ -11,15 +11,23 @@ description = "WASM bindings for Owl SDK using wasm-bindgen"
 crate-type = ["cdylib", "rlib"]
 
 [features]
-default = ["indexeddb", "js", "single-threaded", "client-storage-indexeddb"]
+# f6 task 2.x: the upstream binding always exported messaging and animation; that surface now
+# needs the matching core features, so `default` names them explicitly. fork-plan §3 makes the
+# final default `host` and adds `console-{dev,tenant,ops}` (f6 group 7, together with the
+# wasm SdkClient no longer wrapping the IM client).
+default = ["indexeddb", "js", "single-threaded", "client-storage-indexeddb", "im", "animation"]
+# Messaging client (core `im`): src/messaging.rs, src/messaging_impl/* and the IM SdkClient.
+im = ["mp-sdk-core/im", "dep:im-protocol"]
+# Animation player (core `animation`): src/animation.rs.
+animation = ["mp-sdk-core/animation"]
 indexeddb = ["mp-sdk-core/indexeddb"]
 js = ["mp-sdk-core/js"]
 sqlite = ["mp-sdk-core/sqlite"]
-client-storage-indexeddb = ["mp-sdk-core/client-storage-indexeddb"]
-client-storage-sqlite-wasm = ["mp-sdk-core/client-storage-sqlite-wasm"]
+client-storage-indexeddb = ["im", "mp-sdk-core/client-storage-indexeddb"]
+client-storage-sqlite-wasm = ["im", "mp-sdk-core/client-storage-sqlite-wasm"]
 single-threaded = []
 # SDK P2P: kept but disabled by default (user decision 2026-10-27); not part of `default` or `wasm-only`.
-p2p = ["mp-sdk-core/p2p"]
+p2p = ["im", "mp-sdk-core/p2p"]
 multi-threaded = []
 # Removed in migration: e2ee-runtime-sqlite-wasm and plugin-package-crypto (uk-sdk-crypto denied, UX-60).
 # Gated code removed by cfg-strip; the private E2EE runtime uses src/messaging_impl/crypto_unavailable.rs.
@@ -30,7 +38,7 @@ wasm-only = ["indexeddb", "js", "client-storage-indexeddb"]
 [dependencies]
 # Core SDK
 mp-sdk-core = { path = "../core", default-features = false }
-im-protocol = { package = "mp-im-protocol", path = "../../crates/mp-im-protocol", default-features = false, features = ["client"] }
+im-protocol = { package = "mp-im-protocol", path = "../../crates/mp-im-protocol", default-features = false, features = ["client"], optional = true }
 
 # WASM bindings
 wasm-bindgen = { version = "0.2" }

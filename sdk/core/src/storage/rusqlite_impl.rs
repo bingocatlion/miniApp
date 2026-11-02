@@ -2,6 +2,7 @@
 
 use super::traits::{SdkStorage, SdkStorageStats};
 use crate::errors::{Result, SdkError};
+#[cfg(feature = "im")]
 use crate::messaging_client::{ClientDeviceInfo, Message};
 #[cfg(feature = "p2p")]
 use crate::p2p::storage::{P2pCallStore, P2pMailboxCursorStore, P2pMessageStore};
@@ -27,6 +28,15 @@ impl RusqliteSdkStorage {
     }
 
     pub async fn new_with_app_id(path: &str, app_id: i64) -> Result<Self> {
+        Self::open_with_app_id(path, app_id)
+    }
+
+    /// Opens (and migrates) the database synchronously.
+    ///
+    /// Same as [`Self::new_with_app_id`] without the `async` wrapper; used by the
+    /// synchronous native `create_storage_manager` factory of non-IM builds.
+    pub fn open_with_app_id(path: &str, app_id: i64) -> Result<Self> {
+        tracing::debug!(path, app_id, "RusqliteSdkStorage::open_with_app_id");
         let normalized_app_id = app_id.max(0);
         let conn = Connection::open(path)
             .map_err(|e| SdkError::StorageError(format!("Failed to open database: {}", e)))?;
@@ -451,6 +461,7 @@ impl SdkStorage for RusqliteSdkStorage {
         self.app_id
     }
 
+    #[cfg(feature = "im")]
     async fn store_message(&self, message: &Message) -> Result<()> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
@@ -471,6 +482,7 @@ impl SdkStorage for RusqliteSdkStorage {
         Ok(())
     }
 
+    #[cfg(feature = "im")]
     async fn load_messages(&self, user_id: i64, limit: usize) -> Result<Vec<Message>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn
@@ -502,6 +514,7 @@ impl SdkStorage for RusqliteSdkStorage {
         Ok(messages)
     }
 
+    #[cfg(feature = "im")]
     async fn store_device_info(&self, device: &ClientDeviceInfo) -> Result<()> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
@@ -521,6 +534,7 @@ impl SdkStorage for RusqliteSdkStorage {
         Ok(())
     }
 
+    #[cfg(feature = "im")]
     async fn load_device_info(&self) -> Result<Option<ClientDeviceInfo>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn
@@ -1066,9 +1080,11 @@ impl P2pCallStore for RusqliteSdkStorage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "im")]
     use rusqlite::Connection;
     use tempfile::tempdir;
 
+    #[cfg(feature = "im")]
     fn create_test_message(id: i64, from: i64, to: i64) -> Message {
         Message {
             id,
@@ -1081,6 +1097,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "im")]
     fn create_test_device() -> ClientDeviceInfo {
         ClientDeviceInfo {
             device_id: 123,
@@ -1092,6 +1109,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "im")]
     #[tokio::test]
     async fn test_rusqlite_store_and_load_messages() {
         let dir = tempdir().unwrap();
@@ -1110,6 +1128,7 @@ mod tests {
         assert_eq!(messages.len(), 2);
     }
 
+    #[cfg(feature = "im")]
     #[tokio::test]
     async fn test_rusqlite_device_info() {
         let dir = tempdir().unwrap();
@@ -1146,6 +1165,7 @@ mod tests {
         assert!(deleted.is_none());
     }
 
+    #[cfg(feature = "im")]
     #[tokio::test]
     async fn test_rusqlite_clear_all() {
         let dir = tempdir().unwrap();
@@ -1165,6 +1185,7 @@ mod tests {
         assert_eq!(stats.session_data_count, 0);
     }
 
+    #[cfg(feature = "im")]
     #[tokio::test]
     async fn test_rusqlite_app_id_isolation_same_db() {
         let dir = tempdir().unwrap();
@@ -1231,6 +1252,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "im")]
     #[tokio::test]
     async fn test_rusqlite_migrates_legacy_schema_to_app_id() {
         let dir = tempdir().unwrap();

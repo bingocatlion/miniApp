@@ -18,14 +18,19 @@ fn main() {
     setup_final_ffmpeg_link_deps();
 
     // Generate UniFFI scaffolding from the comprehensive UDL, filtered by cargo features
-    // (P2P sections only with the off-by-default `p2p` feature; see src/udl_filter.rs).
-    let p2p_enabled = env::var_os("CARGO_FEATURE_P2P").is_some();
+    // (`im`, `p2p`, `animation` sections; see src/udl_filter.rs).
+    let enabled: std::collections::BTreeSet<&str> = udl_filter::FILTERED_FEATURES
+        .into_iter()
+        .filter(|name| {
+            env::var_os(format!("CARGO_FEATURE_{}", name.to_ascii_uppercase())).is_some()
+        })
+        .collect();
     let udl_source = std::fs::read_to_string("./src/api.udl").expect("read src/api.udl");
-    let filtered_udl = udl_filter::filter_udl(&udl_source, p2p_enabled).expect("api.udl markers");
+    let filtered_udl = udl_filter::filter_udl(&udl_source, &enabled).expect("api.udl markers");
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     let filtered_path = out_dir.join("api.udl");
     std::fs::write(&filtered_path, filtered_udl).expect("write filtered api.udl");
-    emit_build_note(&format!("api.udl filtered (p2p_enabled={p2p_enabled})"));
+    emit_build_note(&format!("api.udl filtered (enabled features: {enabled:?})"));
     // The filtered copy lives in OUT_DIR (outside the crate), so name the crate explicitly.
     uniffi::generate_scaffolding_for_crate(
         filtered_path.to_str().expect("utf-8 OUT_DIR"),
@@ -43,12 +48,12 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
 
     // Additional rerun conditions for core dependencies
-    println!("cargo:rerun-if-changed=../../crates/mp-sdk-core/src/lib.rs");
-    println!("cargo:rerun-if-changed=../../crates/mp-sdk-core/src/auth.rs");
-    println!("cargo:rerun-if-changed=../../crates/mp-sdk-core/src/file_client.rs");
-    println!("cargo:rerun-if-changed=../../crates/mp-sdk-core/src/messaging_client.rs");
-    println!("cargo:rerun-if-changed=../../crates/mp-sdk-core/src/error.rs");
-    println!("cargo:rerun-if-changed=../../crates/mp-sdk-core/src/config.rs");
+    println!("cargo:rerun-if-changed=../core/src/lib.rs");
+    println!("cargo:rerun-if-changed=../core/src/auth.rs");
+    println!("cargo:rerun-if-changed=../core/src/file_client.rs");
+    println!("cargo:rerun-if-changed=../core/src/messaging_client.rs");
+    println!("cargo:rerun-if-changed=../core/src/error.rs");
+    println!("cargo:rerun-if-changed=../core/src/config.rs");
 }
 
 /// Re-emit FFmpeg's external static codec dependencies for final FFI artifacts.

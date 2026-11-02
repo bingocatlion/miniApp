@@ -1,6 +1,7 @@
-// Feature filtering for `api.udl`.
+// Feature filtering for `api.udl` (f6 design D7).
 //
-// UniFFI UDL has no `cfg`, so optional API sections are wrapped in marker lines:
+// UniFFI UDL has no `cfg`, so optional API sections are wrapped in marker lines naming a cargo
+// feature of this crate:
 //
 // ```text
 // // @feature(p2p) begin
@@ -8,52 +9,73 @@
 // // @feature(p2p) end
 // ```
 //
-// `build.rs` (via `include!`) writes the filtered UDL to `OUT_DIR/api.udl` and generates the
-// scaffolding from it. SDK P2P is kept but disabled by default (user decision 2026-10-27).
-// Without the `p2p` cargo feature, no P2P interface reaches the generated bindings.
+// `build.rs` (via `include!`) collects the enabled features from `CARGO_FEATURE_*`, writes the
+// filtered UDL to `OUT_DIR/api.udl` and generates the scaffolding from it, so an API section
+// reaches the generated bindings only when its feature is on (`im` for messaging, `p2p` for
+// SDK P2P, `animation` for the animation player). Sections may nest (a `p2p` section inside an
+// `im` section is kept only when both are enabled); a feature cannot be nested inside itself.
 // This file is shared by `build.rs` and the crate's unit tests, so it must stay std-only.
 
-/// Marker opening a P2P-only UDL section (must be the whole trimmed line).
-pub const P2P_BEGIN_MARKER: &str = "// @feature(p2p) begin";
-/// Marker closing a P2P-only UDL section (must be the whole trimmed line).
-pub const P2P_END_MARKER: &str = "// @feature(p2p) end";
+use std::collections::BTreeSet;
 
-/// Returns `udl` with P2P sections kept (`p2p_enabled`) or removed, and the marker lines dropped.
+/// Features whose sections `build.rs` filters (each maps to `CARGO_FEATURE_<NAME>`).
+pub const FILTERED_FEATURES: [&str; 3] = ["im", "p2p", "animation"];
+
+/// Returns the feature name when `trimmed` is `// @feature(<name>) <kind>`.
+fn parse_marker<'a>(trimmed: &'a str, kind: &str) -> Option<&'a str> {
+    let rest = trimmed.strip_prefix("// @feature(")?;
+    let (name, tail) = rest.split_once(')')?;
+    (tail.trim() == kind && !name.is_empty()).then_some(name)
+}
+
+/// Returns `udl` with every `@feature(<name>)` section kept when `<name>` (and every enclosing
+/// section's feature) is in `enabled`, otherwise removed; marker lines are always dropped.
 ///
 /// # Errors
-/// Returns a description when markers are nested, unbalanced or unterminated.
-pub fn filter_udl(udl: &str, p2p_enabled: bool) -> Result<String, String> {
+/// Returns a description when markers are unbalanced, mismatched, unterminated or a feature
+/// is nested inside itself.
+pub fn filter_udl(udl: &str, enabled: &BTreeSet<&str>) -> Result<String, String> {
     let mut out = String::with_capacity(udl.len());
-    let mut inside: Option<usize> = None;
+    // Open sections: (feature, 0-based line of the begin marker).
+    let mut open: Vec<(&str, usize)> = Vec::new();
     for (index, line) in udl.lines().enumerate() {
         let trimmed = line.trim();
-        if trimmed == P2P_BEGIN_MARKER {
-            if let Some(open) = inside {
+        if let Some(name) = parse_marker(trimmed, "begin") {
+            if let Some((_, at)) = open.iter().find(|(n, _)| *n == name) {
                 return Err(format!(
-                    "api.udl:{}: nested p2p section (opened at line {})",
+                    "api.udl:{}: nested {name} section (opened at line {})",
                     index + 1,
-                    open + 1
+                    at + 1
                 ));
             }
-            inside = Some(index);
+            open.push((name, index));
             continue;
         }
-        if trimmed == P2P_END_MARKER {
-            if inside.take().is_none() {
-                return Err(format!(
-                    "api.udl:{}: p2p end marker without begin",
-                    index + 1
-                ));
+        if let Some(name) = parse_marker(trimmed, "end") {
+            match open.pop() {
+                Some((top, _)) if top == name => continue,
+                Some((top, at)) => {
+                    return Err(format!(
+                        "api.udl:{}: {name} end marker closes {top} section opened at line {}",
+                        index + 1,
+                        at + 1
+                    ))
+                }
+                None => {
+                    return Err(format!(
+                        "api.udl:{}: {name} end marker without begin",
+                        index + 1
+                    ))
+                }
             }
-            continue;
         }
-        if inside.is_none() || p2p_enabled {
+        if open.iter().all(|(name, _)| enabled.contains(name)) {
             out.push_str(line);
             out.push('\n');
         }
     }
-    if let Some(open) = inside {
-        return Err(format!("api.udl:{}: unterminated p2p section", open + 1));
+    if let Some((name, at)) = open.pop() {
+        return Err(format!("api.udl:{}: unterminated {name} section", at + 1));
     }
     Ok(out)
 }
@@ -64,30 +86,49 @@ mod tests {
 
     const SAMPLE: &str = "a\n// @feature(p2p) begin\nP2pX\n// @feature(p2p) end\nb\n";
 
+    fn set<'a>(names: &[&'a str]) -> BTreeSet<&'a str> {
+        names.iter().copied().collect()
+    }
+
     #[test]
     fn removes_p2p_sections_when_disabled() {
-        assert_eq!(filter_udl(SAMPLE, false).unwrap(), "a\nb\n");
+        assert_eq!(filter_udl(SAMPLE, &set(&[])).unwrap(), "a\nb\n");
     }
 
     #[test]
     fn keeps_p2p_sections_without_markers_when_enabled() {
-        assert_eq!(filter_udl(SAMPLE, true).unwrap(), "a\nP2pX\nb\n");
+        assert_eq!(filter_udl(SAMPLE, &set(&["p2p"])).unwrap(), "a\nP2pX\nb\n");
+    }
+
+    #[test]
+    fn keeps_nested_section_only_when_all_enclosing_features_enabled() {
+        let udl = "// @feature(im) begin\nI\n// @feature(p2p) begin\nP\n// @feature(p2p) end\n// @feature(im) end\n";
+        assert_eq!(filter_udl(udl, &set(&["p2p"])).unwrap(), "");
+        assert_eq!(filter_udl(udl, &set(&["im"])).unwrap(), "I\n");
+        assert_eq!(filter_udl(udl, &set(&["im", "p2p"])).unwrap(), "I\nP\n");
     }
 
     #[test]
     fn rejects_unbalanced_markers() {
-        assert!(filter_udl("// @feature(p2p) begin\nx\n", false).is_err());
-        assert!(filter_udl("x\n// @feature(p2p) end\n", false).is_err());
+        let none = set(&[]);
+        assert!(filter_udl("// @feature(p2p) begin\nx\n", &none).is_err());
+        assert!(filter_udl("x\n// @feature(p2p) end\n", &none).is_err());
         assert!(filter_udl(
             "// @feature(p2p) begin\n// @feature(p2p) begin\n// @feature(p2p) end\n",
-            false
+            &none
+        )
+        .is_err());
+        assert!(filter_udl(
+            "// @feature(im) begin\n// @feature(p2p) begin\n// @feature(im) end\n",
+            &none
         )
         .is_err());
     }
 
     #[test]
     fn real_udl_without_p2p_has_no_p2p_api() {
-        let filtered = filter_udl(include_str!("api.udl"), false).expect("balanced markers");
+        let filtered =
+            filter_udl(include_str!("api.udl"), &set(&["im", "animation"])).expect("markers");
         for name in [
             "P2pChatService",
             "P2pDiscoveryService",
@@ -102,16 +143,37 @@ mod tests {
         // Non-P2P API is untouched.
         assert!(filtered.contains("void trigger_updates_sync_once()"));
         assert!(filtered.contains("interface SdkClient"));
+        assert!(filtered.contains("interface MessagingClient"));
+        assert!(filtered.contains("interface AnimationManager"));
     }
 
     #[test]
     fn real_udl_with_p2p_keeps_p2p_api() {
-        let filtered = filter_udl(include_str!("api.udl"), true).expect("balanced markers");
+        let filtered = filter_udl(include_str!("api.udl"), &set(&["im", "p2p", "animation"]))
+            .expect("balanced markers");
         assert!(filtered.contains("interface P2pChatService"));
         assert!(filtered.contains("P2pMailboxSyncSummary sync_p2p_mailbox_once"));
         // Marker lines themselves are dropped (the file header only mentions them in prose).
         assert!(filtered
             .lines()
-            .all(|line| line.trim() != P2P_BEGIN_MARKER && line.trim() != P2P_END_MARKER));
+            .all(|line| !line.trim().starts_with("// @feature(")));
+    }
+
+    #[test]
+    fn real_udl_without_im_or_animation_drops_messaging_and_animation() {
+        let filtered = filter_udl(include_str!("api.udl"), &set(&[])).expect("markers");
+        for name in [
+            "interface MessagingClient",
+            "interface MessageListener",
+            "interface ConnectionStateListener",
+            "dictionary Message ",
+            "dictionary SdkDialogPage",
+            "enum ConnectionState",
+            "interface AnimationManager",
+        ] {
+            assert!(!filtered.contains(name), "non-im UDL still exposes {name}");
+        }
+        assert!(filtered.contains("interface AuthManager"));
+        assert!(filtered.contains("interface FileManager"));
     }
 }

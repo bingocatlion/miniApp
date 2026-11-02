@@ -173,7 +173,7 @@ mod tests {
     #[test]
     fn session_data_record_survives_js_number_roundtrip() {
         for key in ["k1", "app:1001:kv:shared", "message_42", "", "ttl-key"] {
-            let legacy_id = super::super::derive_session_data_record_id(key);
+            let legacy_id = super::super::im::derive_session_data_record_id(key);
             let record = session_data_record(
                 session_data_record_id(legacy_id),
                 "[1,2,3,4]".to_string(),
@@ -237,9 +237,9 @@ mod tests {
 
     #[test]
     fn fold_is_deterministic_and_distinguishes_nearby_keys() {
-        let a = session_data_record_id(super::super::derive_session_data_record_id("k1"));
-        let b = session_data_record_id(super::super::derive_session_data_record_id("k1"));
-        let c = session_data_record_id(super::super::derive_session_data_record_id("k2"));
+        let a = session_data_record_id(super::super::im::derive_session_data_record_id("k1"));
+        let b = session_data_record_id(super::super::im::derive_session_data_record_id("k1"));
+        let c = session_data_record_id(super::super::im::derive_session_data_record_id("k2"));
         assert_eq!(a, b);
         assert_ne!(a, c);
         assert_ne!(session_key_id(1), session_key_id(2));

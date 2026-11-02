@@ -2,6 +2,7 @@
 
 use super::traits::{SdkStorage, SdkStorageStats};
 use crate::errors::{Result, SdkError};
+#[cfg(feature = "im")]
 use crate::messaging_client::{ClientDeviceInfo, Message};
 #[cfg(feature = "p2p")]
 use crate::p2p::storage::{P2pCallStore, P2pMailboxCursorStore, P2pMessageStore};
@@ -58,6 +59,7 @@ impl RedbSdkStorage {
         (value as u64) ^ Self::I64_SIGN_MASK
     }
 
+    #[cfg(feature = "im")]
     fn scoped_message_key(&self, message_id: i64) -> u128 {
         ((Self::encode_i64(self.app_id) as u128) << 64) | (Self::encode_i64(message_id) as u128)
     }
@@ -241,6 +243,7 @@ impl SdkStorage for RedbSdkStorage {
         self.app_id
     }
 
+    #[cfg(feature = "im")]
     async fn store_message(&self, message: &Message) -> Result<()> {
         let data = serde_json::to_vec(message)
             .map_err(|e| SdkError::StorageError(format!("Serialization failed: {}", e)))?;
@@ -266,6 +269,7 @@ impl SdkStorage for RedbSdkStorage {
         Ok(())
     }
 
+    #[cfg(feature = "im")]
     async fn load_messages(&self, user_id: i64, limit: usize) -> Result<Vec<Message>> {
         let read_txn = self
             .db
@@ -301,6 +305,7 @@ impl SdkStorage for RedbSdkStorage {
         Ok(messages)
     }
 
+    #[cfg(feature = "im")]
     async fn store_device_info(&self, device: &ClientDeviceInfo) -> Result<()> {
         let data = serde_json::to_vec(device)
             .map_err(|e| SdkError::StorageError(format!("Serialization failed: {}", e)))?;
@@ -326,6 +331,7 @@ impl SdkStorage for RedbSdkStorage {
         Ok(())
     }
 
+    #[cfg(feature = "im")]
     async fn load_device_info(&self) -> Result<Option<ClientDeviceInfo>> {
         let read_txn = self
             .db
@@ -946,6 +952,7 @@ mod tests {
     use super::*;
     use tempfile::tempdir;
 
+    #[cfg(feature = "im")]
     fn create_test_message(id: i64, from: i64, to: i64) -> Message {
         Message {
             id,
@@ -958,6 +965,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "im")]
     fn create_test_message_with_timestamp(id: i64, from: i64, to: i64, timestamp: i64) -> Message {
         Message {
             id,
@@ -970,6 +978,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "im")]
     fn create_test_device() -> ClientDeviceInfo {
         ClientDeviceInfo {
             device_id: 123,
@@ -981,6 +990,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "im")]
     #[tokio::test]
     async fn test_redb_store_and_load_messages() {
         let dir = tempdir().unwrap();
@@ -1006,6 +1016,7 @@ mod tests {
         assert!(loaded.iter().any(|m| m.id == 2));
     }
 
+    #[cfg(feature = "im")]
     #[tokio::test]
     async fn test_redb_device_and_session_crud() {
         let dir = tempdir().unwrap();
@@ -1030,6 +1041,7 @@ mod tests {
         assert!(deleted.is_none());
     }
 
+    #[cfg(feature = "im")]
     #[tokio::test]
     async fn test_redb_load_messages_orders_by_timestamp_desc_with_limit() {
         let dir = tempdir().unwrap();
@@ -1055,6 +1067,7 @@ mod tests {
         assert_eq!(loaded[1].id, 3);
     }
 
+    #[cfg(feature = "im")]
     #[tokio::test]
     async fn test_redb_app_id_isolation_same_db() {
         let dir = tempdir().unwrap();

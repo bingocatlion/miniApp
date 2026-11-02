@@ -97,6 +97,7 @@ pub type BoxedProgressCallback = Arc<dyn ProgressCallback>;
 /// # Thread Safety
 /// Implementations must be Send + Sync to allow message callbacks from
 /// background threads during message reception.
+#[cfg(feature = "im")]
 pub trait MessageCallback: Send + Sync {
     /// Called when a new message is received
     ///
@@ -111,8 +112,10 @@ pub trait MessageCallback: Send + Sync {
 }
 
 /// A no-op message callback for when message notifications are not needed
+#[cfg(feature = "im")]
 pub struct NoOpMessageCallback;
 
+#[cfg(feature = "im")]
 impl MessageCallback for NoOpMessageCallback {
     fn on_message(&self, _message: crate::messaging_client::Message) {
         // Do nothing
@@ -120,12 +123,14 @@ impl MessageCallback for NoOpMessageCallback {
 }
 
 /// Type alias for boxed message callback
+#[cfg(feature = "im")]
 pub type BoxedMessageCallback = Arc<dyn MessageCallback>;
 
 /// Connection state for the messaging client
 ///
 /// This enum represents the various states a messaging client can be in.
 /// It is re-exported from the messaging_client module for convenience.
+#[cfg(feature = "im")]
 pub use crate::messaging_client::ConnectionState;
 
 /// Core trait for connection state change callbacks
@@ -136,6 +141,7 @@ pub use crate::messaging_client::ConnectionState;
 /// # Thread Safety
 /// Implementations must be Send + Sync to allow state change callbacks from
 /// background threads during connection management.
+#[cfg(feature = "im")]
 pub trait ConnectionStateCallback: Send + Sync {
     /// Called when the connection state changes
     ///
@@ -156,8 +162,10 @@ pub trait ConnectionStateCallback: Send + Sync {
 }
 
 /// A no-op connection state callback for when state notifications are not needed
+#[cfg(feature = "im")]
 pub struct NoOpConnectionStateCallback;
 
+#[cfg(feature = "im")]
 impl ConnectionStateCallback for NoOpConnectionStateCallback {
     fn on_state_change(&self, _state: ConnectionState) {
         // Do nothing
@@ -165,10 +173,13 @@ impl ConnectionStateCallback for NoOpConnectionStateCallback {
 }
 
 /// Type alias for boxed connection state callback
+#[cfg(feature = "im")]
 pub type BoxedConnectionStateCallback = Arc<dyn ConnectionStateCallback>;
 
 // Re-export UpdateListener from updates module
+#[cfg(feature = "im")]
 pub use crate::updates::types::NoOpUpdateListener;
+#[cfg(feature = "im")]
 pub use crate::updates::types::UpdateListener;
 
 #[cfg(test)]
@@ -239,6 +250,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "im")]
     fn test_no_op_message_callback() {
         use crate::messaging_client::Message;
 
@@ -258,6 +270,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "im")]
     fn test_connection_state_callback_trait() {
         use std::sync::{Arc, Mutex};
 
@@ -289,6 +302,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "im")]
     fn test_no_op_connection_state_callback() {
         let callback = NoOpConnectionStateCallback;
 

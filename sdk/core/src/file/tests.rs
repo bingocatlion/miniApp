@@ -1,11 +1,18 @@
 //! Unit tests for `file` (moved out of the inline `mod tests` in `file.rs`; Phase 2 refactor, no behavior change).
+//!
+//! Tests of the IM file RPC path are `#[cfg(feature = "im")]` (f6 task 2.2); their shared
+//! helpers are then unused in builds without `im`.
+#![cfg_attr(not(feature = "im"), allow(dead_code, unused_imports))]
 
 use super::*;
 use crate::auth::{AuthManager, AuthToken};
+#[cfg(feature = "im")]
 use crate::file_protocol_client::FileProtocolClient;
+#[cfg(feature = "im")]
 use crate::group_channel_session::SessionRpcTransport;
 use async_trait::async_trait;
 use base64::Engine;
+#[cfg(feature = "im")]
 use im_protocol::protocol::{
     ApiMethodId, FileConfirmMultipartResponse, FileConfirmUploadResponse, FileDownloadResponse,
     FileGetFsConfigResponse, FileIdFormatValue, FileMediaMetadata, FileMediaRelation,
@@ -218,6 +225,7 @@ struct MockFileTransport {
     multipart_threshold: u64,
 }
 
+#[cfg(feature = "im")]
 impl MockFileTransport {
     fn new(storage_mode: i32) -> Self {
         Self {
@@ -334,6 +342,7 @@ impl MockFileTransport {
     }
 }
 
+#[cfg(feature = "im")]
 #[async_trait(?Send)]
 impl SessionRpcTransport for MockFileTransport {
     async fn call(&self, method_id: i32, payload: Vec<u8>) -> crate::errors::Result<i64> {
@@ -561,6 +570,7 @@ impl SessionRpcTransport for MockFileTransport {
     }
 }
 
+#[cfg(feature = "im")]
 async fn make_protocol_file_client_with_transport(transport: Arc<MockFileTransport>) -> FileClient {
     make_authenticated_file_client_with_transport("https://api.example.com", transport).await
 }
@@ -889,6 +899,7 @@ async fn test_prepare_local_file_from_path_copies_without_mutating_source() {
     assert_eq!(indexed.file_size, 16);
 }
 
+#[cfg(feature = "im")]
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
 async fn test_upload_cached_file_does_not_depend_on_source_path() {
@@ -983,6 +994,7 @@ async fn wait_for_file_resource_task_completed(
     );
 }
 
+#[cfg(feature = "im")]
 /// Builds a `FileManager` on a private tempdir with the `Rusqlite { path: ":memory:" }` SDK
 /// storage backend, the configuration most resource-task tests use.
 #[cfg(not(target_arch = "wasm32"))]
@@ -1003,6 +1015,7 @@ async fn make_in_memory_rusqlite_file_manager(storage_root: &std::path::Path) ->
     .expect("file manager")
 }
 
+#[cfg(feature = "im")]
 /// Regression (BugFix-20261028-sdk-file-task-store-isolation): an in-memory SQLite backend must
 /// give each `FileManager` its own file-task store. Before the fix, `":memory:"` was turned into
 /// the relative on-disk file `":memory:.file_tasks.sqlite"`, which every manager in the process
@@ -1134,6 +1147,7 @@ async fn wait_for_file_resource_task_status(
     panic!("resource task should reach {:?}; last={:?}", status, last);
 }
 
+#[cfg(feature = "im")]
 /// Regression (BugFix-20261028-sdk-file-task-store-isolation, part 2): a watcher whose child
 /// transfer is parked (`Paused`) must not keep rewriting an unchanged task record. Before the
 /// fix it saved every 25 ms, so a still-alive older `FileManager` on the same storage kept
@@ -1175,6 +1189,7 @@ async fn test_upload_resource_watcher_does_not_rewrite_unchanged_paused_task() {
     );
 }
 
+#[cfg(feature = "im")]
 /// Download counterpart of the watcher no-op-write regression: a parked download child must not
 /// make the download watcher rewrite the unchanged task record on every poll.
 #[cfg(not(target_arch = "wasm32"))]
@@ -1215,6 +1230,7 @@ async fn test_download_resource_watcher_does_not_rewrite_unchanged_paused_task()
     );
 }
 
+#[cfg(feature = "im")]
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
 async fn test_file_resource_task_store_restores_from_sdk_storage() {
@@ -1334,6 +1350,7 @@ async fn test_file_resource_task_store_restores_from_sdk_storage() {
         .is_none());
 }
 
+#[cfg(feature = "im")]
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
 async fn test_file_resource_download_task_restores_and_completes_from_sdk_storage() {
@@ -1438,6 +1455,7 @@ async fn test_file_resource_download_task_restores_and_completes_from_sdk_storag
     );
 }
 
+#[cfg(feature = "im")]
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
 async fn test_memory_cache_index_supports_prepared_file_resource_upload() {
@@ -1474,6 +1492,7 @@ async fn test_memory_cache_index_supports_prepared_file_resource_upload() {
     assert!(task.child_transfer_task_id.is_some());
 }
 
+#[cfg(feature = "im")]
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
 async fn test_enqueue_upload_cached_file_returns_controllable_resource_task() {
@@ -1533,6 +1552,7 @@ async fn test_enqueue_upload_cached_file_returns_controllable_resource_task() {
     );
 }
 
+#[cfg(feature = "im")]
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
 async fn test_enqueue_prepare_and_upload_file_from_bytes_returns_recoverable_resource_task() {
@@ -1583,6 +1603,7 @@ async fn test_enqueue_prepare_and_upload_file_from_bytes_returns_recoverable_res
     );
 }
 
+#[cfg(feature = "im")]
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
 async fn test_enqueue_prepare_and_upload_video_with_cover_completes_with_video_output() {
@@ -1662,6 +1683,7 @@ async fn test_enqueue_prepare_and_upload_video_with_cover_completes_with_video_o
     );
 }
 
+#[cfg(feature = "im")]
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
 async fn test_enqueue_get_or_prepare_media_completes_with_usable_media_output() {
@@ -1717,6 +1739,7 @@ async fn test_enqueue_get_or_prepare_media_completes_with_usable_media_output() 
     assert!(media.media_relation_json.is_some());
 }
 
+#[cfg(feature = "im")]
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
 async fn test_enqueue_prepare_and_upload_video_extracting_cover_completes_with_final_video_output()
@@ -1824,6 +1847,7 @@ async fn test_enqueue_prepare_and_upload_video_extracting_cover_completes_with_f
     );
 }
 
+#[cfg(feature = "im")]
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
 async fn test_file_resource_upload_pause_and_resume_controls_child_transfer() {
@@ -1907,6 +1931,7 @@ async fn test_file_resource_upload_pause_and_resume_controls_child_transfer() {
     );
 }
 
+#[cfg(feature = "im")]
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
 async fn test_file_resource_upload_cancel_controls_child_transfer() {
@@ -2028,6 +2053,7 @@ async fn test_file_resource_download_cancel_removes_sidecar_files() {
     assert_eq!(child.status, FileTransferStatus::Cancelled);
 }
 
+#[cfg(feature = "im")]
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
 #[ignore = "TODO(recorded pre-existing defect): fails identically on an unmodified Mp copy (upstream docs/verification/migration/s2-red.log baseline section)"]
@@ -2122,6 +2148,7 @@ async fn test_upload_cached_file_auto_encrypts_payload_and_returns_encryption_in
     );
 }
 
+#[cfg(feature = "im")]
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
 #[ignore = "TODO(recorded pre-existing defect): fails identically on an unmodified Mp copy (upstream docs/verification/migration/s2-red.log baseline section)"]
@@ -2182,6 +2209,7 @@ async fn test_upload_cached_file_uses_provided_encryption_key() {
     assert_eq!(init_req.encryption_key.as_deref(), Some("kms:file-key-1"));
 }
 
+#[cfg(feature = "im")]
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
 async fn test_prepare_and_upload_file_returns_local_and_server_ids() {
@@ -2388,6 +2416,7 @@ async fn test_get_or_prepare_file_encrypted_at_rest_decrypts_formal_cache() {
     );
 }
 
+#[cfg(feature = "im")]
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
 async fn test_upload_cached_file_decrypts_encrypted_at_rest_cache_without_marking_remote_encrypted()
@@ -2696,6 +2725,7 @@ async fn test_get_or_download_cached_file_uses_negative_cache_for_not_found() {
     assert!(err.to_string().contains("known missing"));
 }
 
+#[cfg(feature = "im")]
 async fn make_authenticated_file_client_with_transport(
     api_endpoint: &str,
     transport: Arc<MockFileTransport>,
@@ -2706,12 +2736,14 @@ async fn make_authenticated_file_client_with_transport(
     file_client
 }
 
+#[cfg(feature = "im")]
 async fn make_protocol_file_client(storage_mode: i32) -> (FileClient, Arc<MockFileTransport>) {
     let transport = Arc::new(MockFileTransport::new(storage_mode));
     let file_client = make_protocol_file_client_with_transport(transport.clone()).await;
     (file_client, transport)
 }
 
+#[cfg(feature = "im")]
 async fn make_protocol_file_client_with_mock(
     transport: MockFileTransport,
 ) -> (FileClient, Arc<MockFileTransport>) {
@@ -3095,6 +3127,7 @@ async fn test_file_upload_without_auth() {
     ));
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_file_transport_mode_http_forces_http_without_protocol_calls() {
     let transport = Arc::new(MockFileTransport::new(
@@ -3136,6 +3169,7 @@ async fn test_file_transport_mode_rpc_requires_protocol_runtime() {
     }
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_file_transport_mode_auto_prefers_protocol_when_available() {
     let transport = Arc::new(MockFileTransport::new(
@@ -3159,6 +3193,7 @@ async fn test_file_transport_mode_auto_prefers_protocol_when_available() {
     assert!(!calls.contains(&(ApiMethodId::ApiFilePresignedDownload as i32)));
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_protocol_upload_uses_api_file_upload_in_local_mode() {
     let (file_client, transport) =
@@ -3185,6 +3220,7 @@ async fn test_protocol_upload_uses_api_file_upload_in_local_mode() {
     assert_eq!(parsed.content_type, ContentType::Text);
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_protocol_upload_forwards_encryption_metadata() {
     let (file_client, transport) =
@@ -3213,6 +3249,7 @@ async fn test_protocol_upload_forwards_encryption_metadata() {
     assert!(!calls.contains(&(ApiMethodId::ApiFileCheckMd5 as i32)));
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_protocol_upload_uses_api_file_upload_in_proxy_s3_mode() {
     let (file_client, transport) =
@@ -3230,6 +3267,7 @@ async fn test_protocol_upload_uses_api_file_upload_in_proxy_s3_mode() {
     assert!(!calls.contains(&(ApiMethodId::ApiFilePresignedUpload as i32)));
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_protocol_upload_uses_presigned_in_direct_s3_mode() {
     let (file_client, transport) =
@@ -3246,6 +3284,7 @@ async fn test_protocol_upload_uses_presigned_in_direct_s3_mode() {
     assert!(!calls.contains(&(ApiMethodId::ApiFileUpload as i32)));
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_protocol_download_uses_api_file_download_in_local_mode() {
     let (file_client, transport) =
@@ -3264,6 +3303,7 @@ async fn test_protocol_download_uses_api_file_download_in_local_mode() {
 
 #[tokio::test]
 // Un-ignored in migration (M-PROTO): hermetic (in-process HTTP server on 127.0.0.1), passes consistently.
+#[cfg(feature = "im")]
 async fn test_protocol_download_direct_s3_reports_stream_progress() {
     let download_url = spawn_download_http_server(vec![b"ab".to_vec(), b"cd".to_vec()]).await;
     let transport = Arc::new(MockFileTransport::new_with_urls(
@@ -3292,6 +3332,7 @@ async fn test_protocol_download_direct_s3_reports_stream_progress() {
     assert!(!calls.contains(&(ApiMethodId::ApiFileDownload as i32)));
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_file_manager_uses_protocol_multipart_in_local_mode() {
     let (file_client, transport) =
@@ -3321,6 +3362,7 @@ async fn test_file_manager_uses_protocol_multipart_in_local_mode() {
     assert_eq!(parsed.content_type, ContentType::Unknown);
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_file_manager_persists_protocol_multipart_part_state() {
     let (file_client, _transport) =
@@ -3351,6 +3393,7 @@ async fn test_file_manager_persists_protocol_multipart_part_state() {
         .all(|part| part.status == crate::file_transfer::MultipartPartStatus::Completed));
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_file_manager_resume_multipart_upload_skips_completed_parts() {
     let (file_client, transport) =
@@ -3411,6 +3454,7 @@ async fn test_file_manager_resume_multipart_upload_skips_completed_parts() {
     );
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_file_manager_resume_multipart_upload_rejects_aborted_session() {
     let (file_client, _transport) =
@@ -3443,6 +3487,7 @@ async fn test_file_manager_resume_multipart_upload_rejects_aborted_session() {
     assert!(result.is_err());
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_file_manager_cancel_transfer_marks_matching_multipart_session_cancelled() {
     let (file_client, _transport) =
@@ -3498,6 +3543,7 @@ async fn test_file_manager_cancel_transfer_marks_matching_multipart_session_canc
         .all(|part| part.status == crate::file_transfer::MultipartPartStatus::Cancelled));
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_file_manager_enqueue_large_upload_creates_queue_scoped_multipart_session() {
     let (file_client, _transport) =
@@ -3528,6 +3574,7 @@ async fn test_file_manager_enqueue_large_upload_creates_queue_scoped_multipart_s
     );
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_file_manager_queue_upload_completion_marks_queue_scoped_multipart_session_completed()
 {
@@ -3582,6 +3629,7 @@ async fn test_file_manager_queue_upload_completion_marks_queue_scoped_multipart_
         .all(|part| part.status == crate::file_transfer::MultipartPartStatus::Completed));
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_file_manager_queue_large_upload_uses_protocol_multipart() {
     let (file_client, transport) =
@@ -3637,6 +3685,7 @@ async fn test_file_manager_queue_large_upload_uses_protocol_multipart() {
     assert_eq!(session.completed_part_count(), 3);
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_file_manager_parallel_uploads_use_multiple_file_rpc_slots() {
     let upload_part_started = Arc::new(Notify::new());
@@ -3718,6 +3767,7 @@ async fn test_file_manager_parallel_uploads_use_multiple_file_rpc_slots() {
     );
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_file_manager_queue_multipart_pause_returns_uploading_part_to_pending() {
     let upload_part_started = Arc::new(Notify::new());
@@ -3784,6 +3834,7 @@ async fn test_file_manager_queue_multipart_pause_returns_uploading_part_to_pendi
     );
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_file_manager_queue_multipart_resume_reuses_existing_session_and_skips_completed_parts(
 ) {
@@ -3863,6 +3914,7 @@ async fn test_file_manager_queue_multipart_resume_reuses_existing_session_and_sk
     );
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_file_manager_queue_large_direct_s3_upload_uses_presigned_multipart() {
     let uploaded_part_numbers = Arc::new(Mutex::new(Vec::new()));
@@ -3932,6 +3984,7 @@ async fn test_file_manager_queue_large_direct_s3_upload_uses_presigned_multipart
     assert_eq!(session.completed_part_count(), 3);
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_file_manager_queue_direct_s3_multipart_resume_reuses_existing_session_and_skips_completed_parts(
 ) {
@@ -4037,6 +4090,7 @@ async fn test_file_manager_queue_direct_s3_multipart_resume_reuses_existing_sess
     );
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_file_manager_queue_direct_s3_multipart_pause_returns_uploading_part_to_pending() {
     let uploaded_part_numbers = Arc::new(Mutex::new(Vec::new()));
@@ -4110,6 +4164,7 @@ async fn test_file_manager_queue_direct_s3_multipart_pause_returns_uploading_par
     );
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_file_manager_queue_small_upload_keeps_protocol_single_upload() {
     let (file_client, transport) =
@@ -4312,6 +4367,7 @@ async fn test_file_manager_queue_http_download_pause_cleans_active_operation() {
     );
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_file_manager_resume_multipart_upload_refreshes_presigned_part_urls() {
     let uploaded_part_numbers = Arc::new(Mutex::new(Vec::new()));
@@ -4530,6 +4586,7 @@ async fn test_file_manager_resume_upload_with_data_reports_chunk_count_mismatch(
     assert!(uploaded_chunk_indices.lock().expect("poison").is_empty());
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_file_manager_uses_protocol_multipart_in_proxy_s3_mode() {
     let (file_client, transport) =
@@ -4549,6 +4606,7 @@ async fn test_file_manager_uses_protocol_multipart_in_proxy_s3_mode() {
     assert!(!calls.contains(&(ApiMethodId::ApiFilePresignedMultipartInit as i32)));
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_file_manager_uses_presigned_multipart_in_direct_s3_mode() {
     let (file_client, transport) =
@@ -4580,6 +4638,7 @@ async fn test_file_manager_uses_presigned_multipart_in_direct_s3_mode() {
     );
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_file_manager_large_upload_forwards_encryption_metadata_in_multipart_init() {
     let (file_client, transport) =
@@ -4606,6 +4665,7 @@ async fn test_file_manager_large_upload_forwards_encryption_metadata_in_multipar
     assert_eq!(req.encryption_key.as_deref(), Some("enc-k"));
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_file_manager_large_upload_forwards_media_metadata_in_multipart_init() {
     let (file_client, transport) =
@@ -4670,6 +4730,7 @@ async fn test_file_manager_large_upload_forwards_media_metadata_in_multipart_ini
     assert_eq!(relation.cover_file_id.as_deref(), Some("cover-large"));
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_upload_cached_large_file_forwards_media_metadata_to_multipart_init() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -4743,6 +4804,7 @@ async fn test_upload_cached_large_file_forwards_media_metadata_to_multipart_init
     );
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_file_manager_large_upload_forwards_encryption_metadata_in_presigned_init() {
     let (file_client, transport) =
@@ -4768,6 +4830,7 @@ async fn test_file_manager_large_upload_forwards_encryption_metadata_in_presigne
     assert_eq!(req.encryption_key.as_deref(), Some("enc-k2"));
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_file_manager_large_upload_forwards_media_metadata_in_presigned_init_and_confirm() {
     let uploaded_part_numbers = Arc::new(Mutex::new(Vec::new()));
@@ -4865,6 +4928,7 @@ async fn test_file_manager_large_upload_forwards_media_metadata_in_presigned_ini
     );
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_cross_transport_rpc_upload_http_download() {
     let api_endpoint = spawn_file_http_api_server(1).await;
@@ -4897,6 +4961,7 @@ async fn test_cross_transport_rpc_upload_http_download() {
     assert!(!calls.contains(&(ApiMethodId::ApiFileDownload as i32)));
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_cross_transport_http_upload_rpc_download() {
     let api_endpoint = spawn_file_http_api_server(1).await;
@@ -5008,6 +5073,7 @@ async fn test_download_file_http_hits_disk_cache_on_second_read() {
     assert_eq!(entry.encrypt_type, 2);
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_download_response_media_metadata_updates_cache_index() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -5061,6 +5127,7 @@ async fn test_download_response_media_metadata_updates_cache_index() {
     assert_eq!(media_relation["cover_file_id"], "cover-fid");
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_get_or_prepare_media_returns_video_and_cover_handles() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -5121,6 +5188,7 @@ async fn test_get_or_prepare_media_returns_video_and_cover_handles() {
     assert!(media.media_relation_json.is_some());
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_get_or_prepare_media_cover_only_does_not_download_primary_video() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -5190,6 +5258,7 @@ async fn test_get_or_prepare_media_cover_only_does_not_download_primary_video() 
     );
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_get_or_prepare_media_primary_only_returns_playable_path() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -5236,6 +5305,7 @@ async fn test_get_or_prepare_media_primary_only_returns_playable_path() {
     );
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_get_or_prepare_media_metadata_only_does_not_download_primary_or_cover() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -5311,6 +5381,7 @@ async fn test_get_or_prepare_media_metadata_only_does_not_download_primary_or_co
     );
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_get_or_prepare_media_cover_then_primary_and_full_prepare_both_resources() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -5365,6 +5436,7 @@ async fn test_get_or_prepare_media_cover_then_primary_and_full_prepare_both_reso
     );
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_prepare_and_upload_video_requires_cover_success_before_video_has_cover() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -5408,6 +5480,7 @@ async fn test_prepare_and_upload_video_requires_cover_success_before_video_has_c
     );
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_prepare_and_upload_video_encodes_cover_variant_params_in_file_id() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -5498,6 +5571,7 @@ async fn test_prepare_and_upload_video_encodes_cover_variant_params_in_file_id()
     assert_eq!(video_relation.source_uuid, result.source_uuid);
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_prepare_and_upload_video_prefers_sdk_ffmpeg_when_available() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -5589,6 +5663,7 @@ async fn test_prepare_and_upload_video_prefers_sdk_ffmpeg_when_available() {
     assert_eq!(video_req.data, b"s");
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_prepare_and_upload_video_forwards_transcode_skip_policy_and_final_metadata() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -5696,6 +5771,7 @@ async fn test_prepare_and_upload_video_forwards_transcode_skip_policy_and_final_
     assert_eq!(request_options["keep_original_when_smaller"], true);
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_prepare_and_upload_video_extracts_cover_from_final_upload_video() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -5826,6 +5902,7 @@ async fn test_prepare_and_upload_video_extracts_cover_from_final_upload_video() 
     );
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_prepare_and_upload_video_extracting_cover_uses_platform_media_processor() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -5919,6 +5996,7 @@ async fn test_prepare_and_upload_video_extracting_cover_uses_platform_media_proc
     );
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_prepare_and_upload_video_extracting_cover_requires_platform_media_processor_when_forced(
 ) {
@@ -5963,6 +6041,7 @@ async fn test_prepare_and_upload_video_extracting_cover_requires_platform_media_
     );
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_prepare_and_upload_video_requests_platform_native_fallback() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -6039,6 +6118,7 @@ async fn test_prepare_and_upload_video_requests_platform_native_fallback() {
     assert_eq!(video_req.data, b"v");
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_prepare_and_upload_video_forwards_native_quality_and_resolution_options() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -6104,6 +6184,7 @@ async fn test_prepare_and_upload_video_forwards_native_quality_and_resolution_op
     assert!(calls[0].options.disable_audio);
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_prepare_and_upload_video_reports_composite_progress_phases() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -6164,6 +6245,7 @@ async fn test_prepare_and_upload_video_reports_composite_progress_phases() {
     assert!(progress.events().contains(&(7, 7)));
 }
 
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_prepare_and_upload_video_retry_reuses_completed_cover_upload() {
     let dir = tempfile::tempdir().expect("tempdir");

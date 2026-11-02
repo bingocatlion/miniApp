@@ -6,6 +6,7 @@
 
 use super::traits::{SdkStorage, SdkStorageStats};
 use crate::errors::{Result, SdkError};
+#[cfg(feature = "im")]
 use crate::messaging_client::{ClientDeviceInfo, Message};
 #[cfg(feature = "p2p")]
 use crate::p2p::storage::{P2pCallStore, P2pMailboxCursorStore, P2pMessageStore};
@@ -704,6 +705,7 @@ impl SdkStorage for SqliteWasmSdkStorage {
         self.app_id
     }
 
+    #[cfg(feature = "im")]
     async fn store_message(&self, message: &Message) -> Result<()> {
         self.with_db(|db| {
             let stmt = Self::prepare(
@@ -728,6 +730,7 @@ impl SdkStorage for SqliteWasmSdkStorage {
         })
     }
 
+    #[cfg(feature = "im")]
     async fn load_messages(&self, user_id: i64, limit: usize) -> Result<Vec<Message>> {
         self.with_db(|db| {
             let stmt = Self::prepare(
@@ -764,6 +767,7 @@ impl SdkStorage for SqliteWasmSdkStorage {
         })
     }
 
+    #[cfg(feature = "im")]
     async fn store_device_info(&self, device: &ClientDeviceInfo) -> Result<()> {
         self.with_db(|db| {
             let stmt = Self::prepare(
@@ -787,6 +791,7 @@ impl SdkStorage for SqliteWasmSdkStorage {
         })
     }
 
+    #[cfg(feature = "im")]
     async fn load_device_info(&self) -> Result<Option<ClientDeviceInfo>> {
         self.with_db(|db| {
             let stmt = Self::prepare(
@@ -1340,6 +1345,7 @@ mod tests {
         format!("{}_{}.db", prefix, uuid::Uuid::new_v4())
     }
 
+    #[cfg(feature = "im")]
     fn sample_message(id: i64, from_user: i64, to_user: i64, content: &str, ts: i64) -> Message {
         Message {
             id,
@@ -1372,6 +1378,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "im")]
     #[wasm_bindgen_test::wasm_bindgen_test]
     async fn sqlite_wasm_persists_across_reopen() {
         let db_name = unique_db_name("sdk_storage_sqlite_wasm_persist");
@@ -1521,6 +1528,7 @@ mod tests {
         assert!(storage.get_call_state(" ").await.is_err());
     }
 
+    #[cfg(feature = "im")]
     #[wasm_bindgen_test::wasm_bindgen_test]
     async fn sqlite_wasm_migrates_legacy_schema_to_latest_with_app_id() {
         let db_name = unique_db_name("sdk_storage_sqlite_wasm_migrate");

@@ -5,6 +5,7 @@
 
 use super::traits::{SdkStorage, SdkStorageStats};
 use crate::errors::{Result, SdkError};
+#[cfg(feature = "im")]
 use crate::messaging_client::{ClientDeviceInfo, Message};
 #[cfg(feature = "p2p")]
 use crate::p2p::storage::{P2pCallStore, P2pMailboxCursorStore, P2pMessageStore};
@@ -36,18 +37,32 @@ struct MetaRecord {
     value: i64,
 }
 
+/// Payload of a `messages` row. Builds without `im` never write messages; they only count and
+/// clear rows an `im` build wrote, so they read the payload as untyped JSON.
+#[cfg(feature = "im")]
+type StoredMessage = Message;
+#[cfg(not(feature = "im"))]
+type StoredMessage = serde_json::Value;
+
+/// Payload of a `device_info` row (see [`StoredMessage`]).
+#[cfg(feature = "im")]
+type StoredDeviceInfo = ClientDeviceInfo;
+#[cfg(not(feature = "im"))]
+type StoredDeviceInfo = serde_json::Value;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct MessageRecord {
     id: String,
     app_id: i64,
-    message: Message,
+    message: StoredMessage,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(not(feature = "im"), allow(dead_code))]
 struct DeviceInfoRecord {
     id: String,
     app_id: i64,
-    device: ClientDeviceInfo,
+    device: StoredDeviceInfo,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -133,6 +148,7 @@ impl IndexedDbSdkStorage {
             .map_err(|e| SdkError::StorageError(format!("failed to open IndexedDB: {}", e)))
     }
 
+    #[cfg(feature = "im")]
     fn message_record_id(app_id: i64, message_id: i64) -> String {
         format!("{}:{}", app_id, message_id)
     }
@@ -366,7 +382,7 @@ impl IndexedDbSdkStorage {
         Ok(())
     }
 
-    async fn list_messages_for_app(&self, db: &Rexie) -> Result<Vec<Message>> {
+    async fn list_messages_for_app(&self, db: &Rexie) -> Result<Vec<StoredMessage>> {
         let tx = db
             .transaction(&[STORE_MESSAGES], TransactionMode::ReadOnly)
             .map_err(|e| SdkError::StorageError(format!("failed to start read tx: {}", e)))?;
@@ -815,6 +831,7 @@ impl SdkStorage for IndexedDbSdkStorage {
         self.app_id
     }
 
+    #[cfg(feature = "im")]
     async fn store_message(&self, message: &Message) -> Result<()> {
         self.ensure_schema().await?;
         let db = self.open_db().await?;
@@ -841,6 +858,7 @@ impl SdkStorage for IndexedDbSdkStorage {
             .map(|_| ())
     }
 
+    #[cfg(feature = "im")]
     async fn load_messages(&self, user_id: i64, limit: usize) -> Result<Vec<Message>> {
         self.ensure_schema().await?;
         let db = self.open_db().await?;
@@ -851,6 +869,7 @@ impl SdkStorage for IndexedDbSdkStorage {
         Ok(messages)
     }
 
+    #[cfg(feature = "im")]
     async fn store_device_info(&self, device: &ClientDeviceInfo) -> Result<()> {
         self.ensure_schema().await?;
         let db = self.open_db().await?;
@@ -877,6 +896,7 @@ impl SdkStorage for IndexedDbSdkStorage {
             .map(|_| ())
     }
 
+    #[cfg(feature = "im")]
     async fn load_device_info(&self) -> Result<Option<ClientDeviceInfo>> {
         self.ensure_schema().await?;
         let db = self.open_db().await?;
@@ -1266,6 +1286,7 @@ mod tests {
         format!("{}_{}", prefix, uuid::Uuid::new_v4())
     }
 
+    #[cfg(feature = "im")]
     fn sample_message(app_id: i64, trace_id: &str, created_at: i64) -> P2pMessageRecord {
         P2pMessageRecord {
             app_id,
@@ -1286,6 +1307,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "im")]
     #[wasm_bindgen_test::wasm_bindgen_test]
     async fn indexeddb_p2p_message_store_roundtrip() {
         let storage = IndexedDbSdkStorage::new_with_app_id(&unique_db_name("sdk_p2p_indexeddb"), 7)

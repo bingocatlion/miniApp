@@ -58,6 +58,15 @@ fn configure_core_storage_from_wasm_config(wasm_cfg: &SdkConfig) -> mp_sdk_core:
     core_cfg
 }
 
+// The wasm `SdkClient` below wraps the upstream IM all-in-one client, so this crate needs `im`
+// until the `host` / `console-*` builds replace it (fork-plan §3, f6 group 7).
+#[cfg(not(feature = "im"))]
+compile_error!(
+    "mp-sdk-wasm currently requires feature `im`: its SdkClient wraps the IM client until the \
+     host / console-* builds land (f6 group 7)"
+);
+
+#[cfg(feature = "animation")]
 mod animation;
 mod auth;
 mod callbacks;
@@ -65,12 +74,14 @@ mod compat;
 mod config;
 mod error;
 mod file;
+#[cfg(feature = "im")]
 mod messaging;
 #[cfg(feature = "p2p")]
 mod p2p;
 mod storage;
 mod utils;
 
+#[cfg(feature = "animation")]
 pub use animation::*;
 pub use auth::*;
 pub use callbacks::*;
@@ -78,6 +89,7 @@ pub use compat::*;
 pub use config::*;
 pub use error::*;
 pub use file::*;
+#[cfg(feature = "im")]
 pub use messaging::*;
 #[cfg(feature = "p2p")]
 pub use p2p::*;

@@ -249,6 +249,7 @@ impl FileManager {
     }
 
     /// 异步绑定协议 runtime 到底层 `FileClient`。
+    #[cfg(feature = "im")]
     pub async fn set_protocol_runtime(
         &self,
         runtime: &crate::im_protocol_adapter::ProtocolClientRuntime,
@@ -258,6 +259,7 @@ impl FileManager {
     }
 
     /// 同步尝试绑定协议 runtime（用于不能 `await` 的路径）。
+    #[cfg(feature = "im")]
     pub fn try_set_protocol_runtime(
         &self,
         runtime: &crate::im_protocol_adapter::ProtocolClientRuntime,
@@ -267,6 +269,7 @@ impl FileManager {
     }
 
     /// 异步绑定协议 transport 封装。
+    #[cfg(feature = "im")]
     pub async fn set_protocol_client(
         &self,
         protocol_client: crate::file_protocol_client::FileProtocolClient,
@@ -275,6 +278,7 @@ impl FileManager {
     }
 
     /// 同步尝试绑定协议 transport 封装。
+    #[cfg(feature = "im")]
     pub fn try_set_protocol_client(
         &self,
         protocol_client: crate::file_protocol_client::FileProtocolClient,
@@ -283,6 +287,7 @@ impl FileManager {
     }
 
     /// Drain diagnostic events captured by the dedicated file-transfer runtime.
+    #[cfg(feature = "im")]
     pub fn drain_file_runtime_diagnostics(
         &self,
     ) -> Vec<crate::im_protocol_adapter::FileRuntimeDiagnostic> {

@@ -1,4 +1,5 @@
 #![cfg(not(target_arch = "wasm32"))]
+#![cfg(feature = "im")] // IM client test (f6 task 2.5: runs with `--features im`)
 
 use mp_sdk_core::{updates, SdkClient, SdkConfig, StorageBackend};
 use tempfile::tempdir;

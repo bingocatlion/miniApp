@@ -6,7 +6,7 @@ use super::backend::StorageBackend;
 use super::factory::StorageFactory;
 use super::traits::SdkStorage;
 use crate::errors::Result;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "im", not(target_arch = "wasm32")))]
 use crate::errors::SdkError;
 use std::sync::Arc;
 
@@ -21,7 +21,7 @@ pub struct UnifiedStorageManager {
     sdk_storage: Arc<dyn SdkStorage>,
 
     /// im-protocol存储（可选）
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(feature = "im", not(target_arch = "wasm32")))]
     im_storage: Option<Arc<dyn im_protocol::client::storage::ClientStorage>>,
 }
 
@@ -30,7 +30,7 @@ impl UnifiedStorageManager {
     pub fn new(sdk_storage: Arc<dyn SdkStorage>) -> Self {
         Self {
             sdk_storage,
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(all(feature = "im", not(target_arch = "wasm32")))]
             im_storage: None,
         }
     }
@@ -48,7 +48,7 @@ impl UnifiedStorageManager {
     }
 
     /// 创建带im-protocol存储的管理器
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(feature = "im", not(target_arch = "wasm32")))]
     pub fn with_im_storage(
         sdk_storage: Arc<dyn SdkStorage>,
         im_storage: Arc<dyn im_protocol::client::storage::ClientStorage>,
@@ -65,7 +65,7 @@ impl UnifiedStorageManager {
     }
 
     /// 获取im-protocol存储
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(feature = "im", not(target_arch = "wasm32")))]
     pub fn im_protocol(&self) -> Option<&Arc<dyn im_protocol::client::storage::ClientStorage>> {
         self.im_storage.as_ref()
     }
@@ -74,7 +74,7 @@ impl UnifiedStorageManager {
     pub async fn clear_all(&self) -> Result<()> {
         self.sdk_storage.clear_all().await?;
 
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(all(feature = "im", not(target_arch = "wasm32")))]
         if let Some(im_storage) = &self.im_storage {
             im_storage.clear_all().await.map_err(|err| {
                 SdkError::StorageError(format!("clear im-protocol storage: {err}"))
@@ -98,6 +98,7 @@ mod tests {
         assert!(manager.sdk().get_stats().await.is_ok());
     }
 
+    #[cfg(feature = "im")]
     #[tokio::test]
     async fn test_unified_manager_clear_all() {
         let sdk_storage = Arc::new(MemorySdkStorage::new());
@@ -134,7 +135,7 @@ mod tests {
         assert_eq!(stats.message_count, 0);
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(feature = "im", not(target_arch = "wasm32")))]
     #[tokio::test]
     async fn test_unified_manager_clear_all_with_im_storage() {
         use im_protocol::client::storage::{ClientStorage, InMemoryClientStorage, SessionKey};

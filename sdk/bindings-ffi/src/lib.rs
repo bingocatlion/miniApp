@@ -7,6 +7,16 @@
 #![allow(unused_qualifications, clippy::new_without_default)]
 #![allow(clippy::empty_line_after_doc_comments)]
 
+// The FFI `SdkClient` (src/helpers.rs) and the Dart C ABI still wrap the upstream IM all-in-one
+// client, so this crate needs `im` until the MpSdk facade replaces them (f6 groups 4 and 7).
+// The UDL messaging sections are already filtered by `im` (src/udl_filter.rs).
+#[cfg(not(feature = "im"))]
+compile_error!(
+    "mp-sdk-ffi currently requires feature `im`: its SdkClient wraps the IM client until the \
+     MpSdk facade lands (f6 tasks 4.1 / 7.x)"
+);
+
+#[cfg(feature = "animation")]
 mod animation;
 mod auth;
 #[allow(dead_code)]
@@ -15,6 +25,7 @@ mod dart_c_abi;
 mod error;
 mod file;
 mod helpers;
+#[cfg(feature = "im")]
 mod messaging;
 #[cfg(feature = "p2p")]
 mod p2p;
@@ -35,7 +46,7 @@ mod auth_property_tests;
 mod error_property_tests;
 #[cfg(test)]
 mod file_property_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "im"))]
 mod messaging_property_tests;
 #[cfg(all(test, feature = "p2p"))]
 mod p2p_discovery_property_tests;
@@ -43,6 +54,7 @@ mod p2p_discovery_property_tests;
 mod p2p_property_tests;
 
 // Re-export all the types that are used in the UDL
+#[cfg(feature = "animation")]
 pub use animation::AnimationManager;
 pub use auth::{AuthEventListener, AuthManager};
 pub use error::SdkError;
@@ -60,6 +72,7 @@ pub use helpers::{
     SdkClient, SdkConfig, SdkUpdateEvent, SdkUpdateListener, SessionInfo, StorageBackendType,
     StorageStats,
 };
+#[cfg(feature = "im")]
 pub use messaging::{
     ConnectionState, ConnectionStateListener, E2eeMetricsSnapshot, HoleMetricsSnapshot, Message,
     MessageListener, MessagingClient, SdkDialogId, SdkDialogPage, SdkDialogSummary,

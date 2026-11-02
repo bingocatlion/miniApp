@@ -19,7 +19,15 @@ name = "uniffi-bindgen"
 path = "uniffi-bindgen.rs"
 
 [features]
-default = ["native-tls"]
+# f6 task 2.x: the upstream binding always exported messaging and animation; that surface now
+# needs the matching core features, so `default` names them explicitly. The final default set
+# (MpSdk facade without IM) is decided in f6 group 7.
+default = ["native-tls", "im", "animation"]
+
+# Messaging client (core `im`); the UDL `@feature(im)` sections and src/messaging/* need it.
+im = ["mp-sdk-core/im", "dep:im-protocol"]
+# Animation player (core `animation`); UDL `@feature(animation)` section and src/animation.rs.
+animation = ["mp-sdk-core/animation"]
 
 # Core SDK features
 sqlite = ["mp-sdk-core/sqlite"]
@@ -29,11 +37,11 @@ native-tls = ["mp-sdk-core/native-tls"]
 rustls-tls = ["mp-sdk-core/rustls-tls"]
 # SDK P2P: kept but disabled by default (user decision 2026-10-27). Off in `default` and `android`;
 # without it the P2P sections of src/api.udl and the P2P C ABI are not built.
-p2p = ["mp-sdk-core/p2p"]
+p2p = ["im", "mp-sdk-core/p2p"]
 p2p-iroh = ["p2p", "mp-sdk-core/p2p-iroh"]
-client-storage-redb = ["mp-sdk-core/client-storage-redb"]
-client-storage-indexeddb = ["mp-sdk-core/client-storage-indexeddb"]
-client-storage-sqlite = ["mp-sdk-core/client-storage-sqlite"]
+client-storage-redb = ["im", "mp-sdk-core/client-storage-redb"]
+client-storage-indexeddb = ["im", "mp-sdk-core/client-storage-indexeddb"]
+client-storage-sqlite = ["im", "mp-sdk-core/client-storage-sqlite"]
 ffmpeg-linked = ["mp-sdk-core/ffmpeg-linked"]
 # Removed in migration together with the matching mp-sdk-core features: animation-rlottie (Q15),
 # e2ee / e2ee-store-redb / plugin-package-crypto (uk-sdk-crypto denied, UX-60). Gated code removed by cfg-strip.
@@ -42,7 +50,7 @@ android = ["bundled-sqlite", "rustls-tls"]
 [dependencies]
 # Core SDK
 mp-sdk-core = { path = "../core", default-features = false }
-im-protocol = { package = "mp-im-protocol", path = "../../crates/mp-im-protocol", default-features = false, features = ["client"] }
+im-protocol = { package = "mp-im-protocol", path = "../../crates/mp-im-protocol", default-features = false, features = ["client"], optional = true }
 
 # FFI framework
 uniffi = { version = "0.28", features = ["tokio", "bindgen"] }

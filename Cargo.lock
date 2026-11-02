@@ -5267,6 +5267,7 @@ dependencies = [
  "js-sys",
  "libc",
  "md5 0.7.0",
+ "mp-contract",
  "mp-im-protocol",
  "num-bigint 0.4.8",
  "parking_lot 0.12.5",
