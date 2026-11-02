@@ -6,6 +6,8 @@
 //! mp-migrate status      --url <…>                    gate result, applied/pending, roles, owners, RLS tables
 //! mp-migrate check       --url <service url>          exit 0 only when ready; 3 when migrations are pending
 //! mp-migrate reset-local --admin-url <…>              drops only mp_platform (loopback only)
+//! mp-migrate grant-local-service --admin-url <…>      after up: the local service login joins every runtime role
+//!                                                     (mp_<d>_app, mp_<d>_worker, mp_ops_readonly; loopback only)
 //! URLs may come from MP_MIGRATE_ADMIN_URL / MP_MIGRATE_URL; the local login password from MP_MIGRATE_PASSWORD.
 //! `--set core,im` needs a build with `--features im`; the default set is `core`. URLs and passwords are never printed.
 
@@ -19,9 +21,10 @@ enum Command {
     Status { url: String },
     Check { url: String },
     ResetLocal { admin_url: String },
+    GrantLocalService { admin_url: String },
 }
 
-const USAGE: &str = "usage: mp-migrate <bootstrap-local|up|status|check|reset-local> [--url URL] [--admin-url URL] [--set core|core,im]";
+const USAGE: &str = "usage: mp-migrate <bootstrap-local|up|status|check|reset-local|grant-local-service> [--url URL] [--admin-url URL] [--set core|core,im]";
 
 /// Parses `args` (without the program name) with `env` as fallback for URLs and the password.
 fn parse(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Command, String> {
@@ -68,6 +71,9 @@ fn parse(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Comman
         "reset-local" => Ok(Command::ResetLocal {
             admin_url: need(admin_url, "--admin-url", "MP_MIGRATE_ADMIN_URL")?,
         }),
+        "grant-local-service" => Ok(Command::GrantLocalService {
+            admin_url: need(admin_url, "--admin-url", "MP_MIGRATE_ADMIN_URL")?,
+        }),
         other => Err(format!("unknown command {other}; {USAGE}")),
     }
 }
@@ -111,6 +117,8 @@ fn run(cmd: Command) -> i32 {
         }),
         Command::ResetLocal { admin_url } => runner::reset_local(&admin_url)
             .map(|()| println!("reset-local ok: mp_platform dropped")),
+        Command::GrantLocalService { admin_url } => runner::grant_local_service(&admin_url)
+            .map(|n| println!("grant-local-service ok: mp_service_local is a member of {n} roles")),
     };
     match result {
         Ok(()) => 0,
@@ -176,6 +184,12 @@ mod tests {
         assert_eq!(
             parse(&args("reset-local --admin-url a"), &no_env),
             Ok(Command::ResetLocal {
+                admin_url: "a".into()
+            })
+        );
+        assert_eq!(
+            parse(&args("grant-local-service --admin-url a"), &no_env),
+            Ok(Command::GrantLocalService {
                 admin_url: "a".into()
             })
         );

@@ -95,6 +95,7 @@ mp-migrate up      --url $MIGRATOR_URL   # lock 门禁 → 嵌入迁移 → 记�
 mp-migrate status  --url $MIGRATOR_URL   # applied / pending、mp_ 角色、RLS 表
 mp-migrate check   --url $MIGRATOR_URL   # lock 门禁 + pending=0 + 每张表要么有 RLS 策略（tenant_id 或父表 EXISTS）要么在 docs/detailed-design/db/rls-exempt.json（schema §12）+ 连接角色非属主
 mp-migrate reset-local --admin-url …     # 仅本地
+mp-migrate grant-local-service --admin-url …  # 仅本地，up 之后：服务登录 mp_service_local 加入全部 mp_<d>_app、mp_<d>_worker、mp_ops_readonly（im 集另含 ab_im_app / ab_im_worker），从不加入 mp_migrator；部署环境由 IaC 授予同样的成员身份
 psql "$MIGRATOR_URL" -v ON_ERROR_STOP=1 -f db/roles.sql
 psql "$MIGRATOR_URL" -v ON_ERROR_STOP=1 -f db/rls.sql
 ```

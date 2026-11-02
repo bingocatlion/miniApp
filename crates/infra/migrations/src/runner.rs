@@ -482,6 +482,30 @@ pub fn assert_serving_role(url: &str) -> Result<(), RunError> {
 }
 
 /// Drops only `mp_platform` (superuser `admin_url` on database `postgres`, loopback only).
+/// After `up`: makes the local service login a member of every runtime role (`bootstrap::SERVICE_ROLE_PATTERNS`),
+/// as IaC does in deployments. Loopback superuser only; returns the number of roles the login is now a member of.
+pub fn grant_local_service(admin_url: &str) -> Result<usize, RunError> {
+    guard::local_target(admin_url, "postgres").map_err(RunError::Guard)?;
+    let mut admin = connect(admin_url)?;
+    admin
+        .batch_execute(&bootstrap::service_membership_statement())
+        .map_err(db)?;
+    let n = count(
+        &mut admin,
+        &format!(
+            "SELECT count(*) AS n FROM pg_auth_members m JOIN pg_roles s ON s.oid = m.member \
+             WHERE s.rolname = '{}'",
+            crate::LOCAL_SERVICE_ROLE
+        ),
+    )?;
+    tracing::info!(
+        role = crate::LOCAL_SERVICE_ROLE,
+        memberships = n,
+        "local service memberships granted"
+    );
+    Ok(n)
+}
+
 pub fn reset_local(admin_url: &str) -> Result<(), RunError> {
     guard::local_target(admin_url, "postgres").map_err(RunError::Guard)?;
     let mut admin = connect(admin_url)?;

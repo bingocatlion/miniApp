@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # mp-platform local database journey (f2 task 6.14, ops/cicd-and-migrations.md §6.1).
 #
-#   scripts/local/mp-db.sh up       # compose up --wait postgres → bootstrap-local → up (migrations + roles.sql + rls.sql) → check
+#   scripts/local/mp-db.sh up       # compose up --wait postgres → bootstrap-local → up (migrations + roles.sql + rls.sql) → grant-local-service → check
 #   scripts/local/mp-db.sh status   # mp-migrate status
 #   scripts/local/mp-db.sh check    # readiness as the service login (exit 0 only when ready, 3 when migrations are pending)
 #   scripts/local/mp-db.sh reset    # drop mp_platform only, then up again
@@ -42,6 +42,8 @@ compose_up() {
 journey() {
   mp_migrate bootstrap-local
   mp_migrate up --set "$SET"
+  # roles.sql leaves login memberships to IaC; locally the service login joins every runtime role after up.
+  mp_migrate grant-local-service
   mp_migrate check --url "$SERVICE_URL"
   log "ready"
 }

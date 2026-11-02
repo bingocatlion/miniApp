@@ -37,6 +37,33 @@ pub fn database_statements() -> Vec<String> {
     vec!["CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public".into()]
 }
 
+/// Role patterns the local service login joins after `up` (roles.sql leaves memberships to IaC): every domain
+/// writer and worker, the operator reader, and the IM writer / worker when the `im` set is installed. Never the
+/// owner `mp_migrator` (`mp-migrate check` refuses a service connected as the owner).
+pub const SERVICE_ROLE_PATTERNS: &[&str] = &["mp\\_%\\_app", "mp\\_%\\_worker"];
+
+/// Grants the local service login membership in the runtime roles that exist now (run after `up`, idempotent:
+/// existing memberships are skipped). Superuser connection on any database (roles are cluster-wide).
+pub fn service_membership_statement() -> String {
+    let patterns = SERVICE_ROLE_PATTERNS
+        .iter()
+        .map(|p| format!("rolname LIKE '{p}'"))
+        .collect::<Vec<_>>()
+        .join(" OR ");
+    format!(
+        "DO $$ DECLARE r text; BEGIN \
+           FOR r IN SELECT rolname FROM pg_roles \
+             WHERE ({patterns} OR rolname IN ('mp_ops_readonly', 'ab_im_app', 'ab_im_worker')) \
+               AND rolname <> 'mp_migrator' ORDER BY 1 LOOP \
+             IF NOT pg_has_role('{svc}', r, 'MEMBER') THEN \
+               EXECUTE format('GRANT %I TO {svc}', r); \
+             END IF; \
+           END LOOP; \
+         END $$",
+        svc = crate::LOCAL_SERVICE_ROLE
+    )
+}
+
 /// Drop statements of `reset-local`: only the platform database.
 pub fn reset_statements() -> Vec<String> {
     vec![format!(
@@ -98,6 +125,20 @@ mod tests {
         assert_eq!(
             reset_statements(),
             vec!["DROP DATABASE IF EXISTS mp_platform WITH (FORCE)".to_string()]
+        );
+    }
+
+    #[test]
+    fn should_grant_runtime_roles_but_never_the_owner_to_the_service_login() {
+        let s = service_membership_statement();
+        assert!(s.contains("rolname LIKE 'mp\\_%\\_app'"), "{s}");
+        assert!(s.contains("rolname LIKE 'mp\\_%\\_worker'"), "{s}");
+        assert!(s.contains("'mp_ops_readonly', 'ab_im_app', 'ab_im_worker'"));
+        assert!(s.contains("rolname <> 'mp_migrator'"));
+        assert!(s.contains("GRANT %I TO mp_service_local"));
+        assert!(
+            s.contains("pg_has_role('mp_service_local', r, 'MEMBER')"),
+            "idempotent"
         );
     }
 }
