@@ -7,9 +7,11 @@
   - `docs/detailed-design/frontend/consoles.md` §6–§11；
   - `docs/contracts/catalog.json`、`docs/product/permissions.json`；
   - `docs/detailed-design/01-review-and-readiness.md` §8（F + MVP1–MVP5 阶段对照）。
-- 与 OpenSpec 的关系：
-  - 本文是页面级计划，不是 OpenSpec change。
-  - MVP 的 OpenSpec 约定在 F 完成后创建。届时把本文对应阶段的任务搬进各 MVP change 的 `tasks.md`，并把第 5 节中的缺口裁决写进 specs。
+- 与 OpenSpec 的关系（2026-11-02 更新）：
+  - 本文的页面任务已拆进五个 OpenSpec change：`mvp1-web-pages`、`mvp2-web-pages`、`mvp3-web-pages`、`mvp4-web-hardening`、`mvp5-web-im`（`openspec/changes/`）。
+  - 它们共享四个 capability：`console/website`、`console/developer-console`、`console/tenant-console`、`console/ops-console`，后一个 MVP 在前一个的基础上追加要求。
+  - 后端方法不在这些 change 里。各 MVP 的后端 change 仍在 F 完成后创建，前端 change 的任务逐条标出依赖的方法。
+  - 本文与 change 不一致时，以 change 为准，并回改本文。
 
 ## 1. 范围与前提
 
@@ -18,7 +20,7 @@
 | 官网 `website` | `apps/website` + VitePress 文档站 | `prototypes/website/`（10 页） | f8 任务 1.4、9.4：空页面、公告、语言 |
 | 开发者后台 `developer` | `apps/developer` | `prototypes/developer/`（30 页） | f8：登录、MFA、动态菜单、按钮码、i18n、品牌 |
 | 租户管理后台 `tenant` | `apps/tenant` | `prototypes/tenant/`（24 页） | f8：同上，外加租户品牌注入（consoles §10）和自定义域名 |
-| 平台管理后台 `ops` | `apps/ops` | `prototypes/operations/`（25 页） | f8：同上，外加租户切换器 |
+| 平台管理后台 `operations` | `apps/operations` | `prototypes/operations/`（25 页） | f8：同上，外加租户切换器 |
 
 前提条件：
 1. **f8-console-foundation 已完成。** 本文的所有页面任务都建立在 f8 的 console-sdk、登录与 MFA、`auth.menu` 动态菜单、`hasAuth` 按钮码、i18n、错误码映射和 E2E 框架之上，不重复底座工作。
@@ -117,6 +119,7 @@
 | D2.2 | `search` | 全局搜索 | `dev.search` | — |
 | D2.3 | `apps-detail-analytics` | 启动与留存统计 | `dev.analytics.query` | D-08 |
 | D2.4 | `apps-detail-i18n` | 小程序多语言 | `dev.apps.i18n.*` | D-19 |
+| D2.5 | 全局 | 站内信抽屉 | `dev.inbox.*` | O-C10 |
 
 **租户管理后台**
 
@@ -146,6 +149,7 @@
 | O2.8 | `domains` | 自定义域名审核 | `admin.domains.*` | O-G15 |
 | O2.9 | `i18n`、`notify-templates` | 平台文案与通知模板 | `admin.i18n.*`、`admin.notifications.templates.*` | O-G10、O-G31、O-G32 |
 | O2.10 | `system` | 平台设置（含公告维护） | `admin.system.*` | O-G26、O-G27 |
+| O2.11 | 全局 | 站内信抽屉 | `admin.inbox.*` | O-C10 |
 
 ### 3.3 MVP3 开放能力
 
@@ -239,6 +243,10 @@
 | D-21、D-22 | MFA 规则、字段长度与密码强度 | 写进 authn-authz 和 catalog 的载荷约束 |
 | O-G04、O-G24 | 吊销 Host Key 没有页面；没有 `admin.apps.unsuspend` | 补方法和页面入口 |
 | O-G08、O-G12 | 运营账号首次登记 TOTP 的流程；TOTP 动态码错误时的错误码 | 补路由，并定义错误码 |
+| D-02、D-10、D-12 | scope 申请入口不在 MVP1（随 MVP3 交付）；账号资料 MVP1 只读；没有 `orgs_create` 路由，用 `orgs` 页的创建弹窗 | 见 `mvp1-web-pages` design D4 |
+| MVP1-A | 平台强制下架返回 3902，但审批页在 MVP2，MVP1 的待审批会在 24 h 后过期 | 待确认：MVP1 带一个最小审批页，或 MVP1 运营端不提供强制下架（`mvp1-web-pages` 任务 1.23） |
+| MVP1-B | 发布门槛 `capabilities_approved`（3300）在 MVP1 过不去：能力申请与裁决都在 MVP3 | 待确认：种子套餐预批默认能力集，多声明的能力在提审时返回 3004（任务 1.24） |
+| MVP1-C | catalog 中 `dev.versions.upload` 的 `request_schema` 写成了响应结构 | 修正 catalog（任务 1.14） |
 | O-C09 | 解除 `platform_offline` 的角色 | 以 state-machines 为准，收紧 permissions.json |
 | O-C14、O-C22、O-C24、O-G19、O-G22 | permissions.json 的结构；PlatformAdmin 是否拥有全部权限；approvals 路由角色；种子角色是否只读；`admin.users.*` 载荷 | 统一修正 permissions.json 与 consoles §6.3 |
 
@@ -254,7 +262,7 @@
 | T-30、T-31、T-34、T-35、T-37、T-39、T-53 | settings 提交体是否含 `auth_policy`；step-up 清单；Logo 上传；域名列表；i18n key 清单；`notify_channels` 结构；auditor 读 i18n 覆盖 |
 | T-38 | `tenant.tombstone.request` 没有页面入口，返回形状未定义，租户无法跟踪审批 |
 | T-40、T-41、T-43 | 推荐位按宿主限定与主键冲突；slot 目录与 revision；套餐变更是 Owner 职责但没有方法 |
-| O-G01、O-G02 | 平台复核工作台缺少 `admin.reviews.get` 和 checklist 模板来源 |
+| O-G01、O-G02、O-C17 | 平台复核工作台缺少 `admin.reviews.get` 和 checklist 模板来源；3202 在运营面几乎触发不了 |
 | O-C01、O-C02、O-C03 | 路由 meta.roles 与方法权限不一致（Finance、Auditor） |
 | O-C04、O-C05、O-C06、O-C07 | 第二审批动作集合；审批人规则；发起人如何查看自己发起的审批 |
 | O-C10、O-C11、O-C12 | 站内信轮询间隔；租户切换器对哪些角色显示；套餐表单项数 |
@@ -279,6 +287,5 @@ D-01（任务范围与路由树）、W-07（小程序广场）、O-G06（实时�
 
 1. 评审本文，确认阶段归属。审核责任方已定（§1.1）。
 2. 先裁决 T-01（MVP1 审核模式），它决定 MVP1 的上架主链路能否闭环。
-3. F 完成后创建 MVP1 OpenSpec：
-   - 把 §3.1 的页面任务和 §5.1 的裁决写进 proposal、specs 和 tasks；
-   - 后端方法与页面任务放在同一个 change 中，按方法依赖排序。
+3. 前端 MVP change 已建（见文首）。F 完成后创建各 MVP 的后端 change，按前端 change 任务中标出的方法依赖排序；后端方法就绪后，前端 E2E 从 mock 切到真实测试实例。
+4. 计划中尚未归属的一项：开发者自助入驻（T-55、01-review §8 都放在 MVP2），但 §3.2 没有页面任务，`mvp2-web-pages` 记为 Open Question，待确认是否补一行任务。

@@ -150,13 +150,13 @@
 
 ## 8. 阶段命名对照（2026-10-30）
 
-研发计划已改为“基座版 F + MVP1–MVP5”。DD 与架构文档中出现的 P0–P7 按下表对应；`testing/strategy.md` §11 的 P0–P7 验收清单按此表归入新阶段。
+研发计划已改为“基座版 F + MVP1–MVP5”。四个前端（官网、开发者后台、租户管理后台、平台管理后台）各 MVP 的页面任务已提前建成 OpenSpec change（用户 2026-11-02 要求），页面级计划见 `docs/product/frontend-dev-plan.md`；它们依赖的后端方法仍在 F 完成后随各 MVP 后端 change 创建。DD 与架构文档中出现的 P0–P7 按下表对应；`testing/strategy.md` §11 的 P0–P7 验收清单按此表归入新阶段。
 
 | 新阶段 | 包含旧阶段内容 | OpenSpec |
 |---|---|---|
 | F 基座版（约 14 周） | P0 全部；P4 的 SDK 内核 fork 与绑定；P5 的身份底层件（Host Key、设备会话、mp_user）；P6 的 Harmony 绑定；P7 的 IM 与 P2P 运行态、动画迁移；P3 的清单令牌与 launch:check 服务端 | `openspec/changes/f1-…` 至 `f8-…` |
-| MVP1 上架主链路 | P1 的小程序登记与包校验；P2 的单级审核与发布；P3 的宿主接入业务部分 | F 完成后创建 |
-| MVP2 SaaS 运营 | P1 的套餐配额与开发者入驻；P2 的两级审核与审计；P4 的搜索与看板 | 同上 |
-| MVP3 开放能力 | P4 的 MPFile / MPStore / MPMedia；P5 的授权中心业务、开发者对接、Webhook | 同上 |
-| MVP4 规模与加固 | P6 除 Harmony 外的全部 | 同上 |
-| MVP5 IM 产品化与高级能力 | P7 的产品化部分（客服会话、审核、配额、动画运行态、E2EE、群组） | 同上 |
+| MVP1 上架主链路 | P1 的小程序登记与包校验；P2 的单级审核与发布；P3 的宿主接入业务部分 | 前端：`openspec/changes/mvp1-web-pages`（2026-11-02 已创建）；后端：F 完成后创建 |
+| MVP2 SaaS 运营 | P1 的套餐配额与开发者入驻；P2 的两级审核与审计；P4 的搜索与看板 | 前端：`mvp2-web-pages`；后端：F 完成后创建 |
+| MVP3 开放能力 | P4 的 MPFile / MPStore / MPMedia；P5 的授权中心业务、开发者对接、Webhook | 前端：`mvp3-web-pages`；后端：F 完成后创建 |
+| MVP4 规模与加固 | P6 除 Harmony 外的全部 | 前端：`mvp4-web-hardening`；后端：F 完成后创建 |
+| MVP5 IM 产品化与高级能力 | P7 的产品化部分（客服会话、审核、配额、动画运行态、E2EE、群组） | 前端：`mvp5-web-im`；后端：F 完成后创建 |
