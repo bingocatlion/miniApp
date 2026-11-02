@@ -284,13 +284,15 @@ curl -s localhost:8080/api/v1/health/ready ; curl -s -X POST localhost:8080/api/
 
 ## 10. P0 验收清单
 
-- [ ] `cargo check` 五种 feature 组合通过（`--all-features` 允许仅 analytics-* 失败并登记 D4）
-- [ ] `cargo clippy --all-targets -D warnings` 通过
-- [ ] `rg -i 'uakweb|agent-base|\bab_' crates/mp-server/src` 输出为空（迁移目录名、`ab_im` schema 名与 `ab.tenant_id` GUC 除外）
-- [ ] 默认 feature 下二进制不含 `messaging` 符号：`nm target/debug/mp-server | grep -c messaging` 为 0
-- [ ] `mp-migrate --set core` 在空库成功；`--set core,im` 成功；`down` 全链回退成功
-- [ ] §6 keep 列表测试全绿；`run-cargo-test-strict.sh` 退出码 0
+逐项结果见 `docs/migration/p0-receipt.md`（2026-11-02）。健康检查一项的 Redis 探针由 f4 接入；登录响应结构与 `buttons[]` 两项属于 f3。
+
+- [x] `cargo check` 五种 feature 组合通过（`--all-features` 允许仅 analytics-* 失败并登记 D4）
+- [x] `cargo clippy --all-targets -D warnings` 通过
+- [x] `rg -i 'uakweb|agent-base|\bab_' crates/mp-server/src` 输出为空（迁移目录名、`ab_im` schema 名与 `ab.tenant_id` GUC 除外）
+- [x] 默认 feature 下二进制不含 `messaging` 符号：`nm target/debug/mp-server | grep -c messaging` 为 0
+- [x] `mp-migrate --set core` 在空库成功；`--set core,im` 成功；`down` 全链回退成功
+- [x] §6 keep 列表测试全绿；`run-cargo-test-strict.sh` 退出码 0
 - [ ] `/api/v1/health/ready` 返回 DB / Redis / S3 三项 ok；`/metrics` 可抓取
 - [ ] `admin` 面登录返回 `{access_token, refresh_token, expires_in, user}`；错误信封含 `code / error_key / message / request_id`
 - [ ] `auth.user_info` 返回 `buttons[]`（至少含种子策略中的方法 ID）
-- [ ] 默认构建 `cargo build --release` 耗时与二进制体积记录到 `docs/migration/p0-receipt.md`（基线：backend 全量）
+- [x] 默认构建 `cargo build --release` 耗时与二进制体积记录到 `docs/migration/p0-receipt.md`（基线：backend 全量）
