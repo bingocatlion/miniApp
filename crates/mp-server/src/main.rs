@@ -10,6 +10,9 @@ mod health;
 #[allow(unused_imports)]
 // shared with the library (dead_code already allowed inside); the binary uses a subset
 mod i18n;
+#[cfg(feature = "diesel-backend")]
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
+mod idempotency;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod pagination;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset

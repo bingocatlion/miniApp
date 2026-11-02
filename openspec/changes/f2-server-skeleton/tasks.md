@@ -80,7 +80,7 @@
 - [ ] 8.2 G2 证据：默认 feature 严格模式全绿；RLS 未设租户必拒（7.5 套件）；tenant-predicate-backlog 中 f2 负责的条目为零（f3 负责的条目在 f3 闸口清零）；`db/migrations` 0000–0014 空库 up + roles + rls + `mp-migrate check` 通过；验证：`docs/gates/G2-f2.md` 记录 CI 运行链接、测试计数与 `mp-migrate status` 输出，由 BE2 复核
 
 ## 9. 幂等（第 7 周，BE1）
-- [ ] 9.1 `mp-infra::idempotency` 仓储：`(tenant_id, surface, principal, request_id)` 查询与插入、24h `expires_at`；验证：CT-05 `idempotency_repository_postgres_contract_test` 的同键同哈希回放、不同哈希、过期三例与 RLS 共有用例通过
+- [x] 9.1 `mp-infra::idempotency` 仓储：`(tenant_id, surface, principal, request_id)` 查询与插入、24h `expires_at`；验证：CT-05 `idempotency_repository_postgres_contract_test` 的同键同哈希回放、不同哈希、过期三例与 RLS 共有用例通过
 - [ ] 9.2 幂等中间件：接受 body / 表单 / 头三种 `request_id`，`request_hash` 规范化（去 `request_id`、multipart 取字段 + 文件 sha256），命中重放带 `X-Idempotent-Replay: true`，不同哈希 3900；公开面主体 `anon:<HMAC(ip)>`；验证：`idempotency_middleware_test` 覆盖三种来源、重放、3900、不同主体互不重放
 - [ ] 9.3 在 `TenantTx` 提交前写幂等记录，并发同键靠主键等待实现只执行一次，回滚不保存；验证：`should_execute_once_when_10_concurrent_duplicates`（业务表 1 行、9 个重放）与 `should_reexecute_when_first_attempt_rolled_back` 通过
 
