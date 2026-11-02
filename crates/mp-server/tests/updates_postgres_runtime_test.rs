@@ -1,5 +1,8 @@
 #![cfg(feature = "diesel-backend")]
 
+#[path = "support/pg_test_db.rs"]
+mod pg_test_db;
+
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -33,9 +36,27 @@ use mp_server::updates::traits::push_progress::DevicePushProgress;
 use mp_server::updates::traits::seq_queue::SeqQueueStore;
 use mp_server::updates::types::{PushType, UpdateMessage, UpdatePartitionKey};
 
+/// Protocol apps the cases below write under; IM rows need a tenant-bound app (S4-C02).
+const TEST_APPS: [i64; 5] = [90_000, 91_000, 92_000, 93_000, 94_000];
+
+/// One throwaway database per test process, migrated like the server (core + im) with [`TEST_APPS`] bound. The
+/// cases share it, and a case that reopens the backend ("across instances") sees the same rows.
 fn updates_postgres_url() -> Option<String> {
+    static URL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     match std::env::var("UPDATES_POSTGRES_URL") {
-        Ok(value) if !value.trim().is_empty() => Some(value),
+        Ok(value) if !value.trim().is_empty() => Some(
+            URL.get_or_init(|| {
+                let url = pg_test_db::fresh_database_url("updates_runtime");
+                let manager = ConnectionManager::<mp_server::db::DbConnection>::new(url.clone());
+                let pool = Pool::builder()
+                    .max_size(1)
+                    .build(manager)
+                    .expect("bind pool");
+                pg_test_db::bind_test_apps(&pool, &TEST_APPS);
+                url
+            })
+            .clone(),
+        ),
         _ => {
             eprintln!("skip real postgres updates runtime test: UPDATES_POSTGRES_URL is not set");
             None

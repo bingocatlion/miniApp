@@ -1,5 +1,7 @@
 //! Migration S2: PostgreSQL-only — SQLite/MySQL schema files removed; upstream `full_schema.sql` dump was not
 //! migrated (diesel migrations are the schema source of truth).
+// The contract is compiled out until f5 task 7.1 rebuilds the mailbox (see below); its helpers stay for that rewrite.
+#![allow(dead_code)]
 use std::fs;
 use std::path::PathBuf;
 
@@ -43,6 +45,9 @@ fn assert_schema_file_contains_contract(relative_path: &str) {
     );
 }
 
+// ADR-0001: the public-schema p2p_mailbox_items chain is not migrated; the mailbox is rebuilt as ab_im_p2p by f5
+// task 7.1, which rewrites this contract against that migration (docs/migration/im-legacy-keep.md).
+#[cfg(any())]
 #[test]
 fn p2p_mailbox_schema_is_consistent_across_sql_backends() {
     for relative_path in [

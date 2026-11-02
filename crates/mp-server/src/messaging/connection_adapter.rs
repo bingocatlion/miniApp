@@ -2558,8 +2558,9 @@ mod tests {
             r2d2::{ConnectionManager as DieselConnectionManager, Pool},
         };
 
-        let database_url = std::env::var("DATABASE_URL")
-            .expect("DATABASE_URL is required for PostgreSQL WebSocket Logout contract");
+        // Lib unit tests hide DATABASE_URL at start (AB-H-26); the native-SQL tests read it through test_support.
+        let database_url =
+            crate::test_support::database_url("PostgreSQL WebSocket Logout contract");
         let pool = Pool::builder()
             .max_size(max_pool_size)
             .connection_timeout(Duration::from_secs(1))

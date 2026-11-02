@@ -2555,6 +2555,9 @@ mod tests {
         let subscriber = tracing_subscriber::registry().with(capture.clone());
 
         tracing::subscriber::with_default(subscriber, || {
+            // Callsite interest is cached process-wide: a parallel test may have registered the `info!` callsite
+            // while no capturing subscriber was live (cached as never). Recompute it now that ours is installed.
+            tracing::callsite::rebuild_interest_cache();
             record_secret_chat_success("secret_chat.requested");
             record_secret_chat_success("secret_chat.accepted");
             record_secret_chat_success("secret_chat.send_message");

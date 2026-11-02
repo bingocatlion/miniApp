@@ -289,6 +289,19 @@ impl DatabaseManager {
         Ok(manager)
     }
 
+    /// PostgreSQL (diesel) manager over an existing pool, e.g. a test's throwaway database; `from_env` builds the
+    /// pool from `DATABASE_URL` instead.
+    #[cfg(feature = "diesel-backend")]
+    pub fn with_diesel_pool(pool: crate::db::DbPool) -> Self {
+        Self {
+            backend: DatabaseBackend::Diesel,
+            system_metrics: None,
+            diesel_pool: Some(pool),
+            #[cfg(feature = "scylla-backend")]
+            scylla_session: None,
+        }
+    }
+
     /// 当前激活的数据库后端
     pub fn backend(&self) -> DatabaseBackend {
         self.backend

@@ -62,7 +62,10 @@ fn fresh_databases_are_created_and_migrated_one_at_a_time_per_process() {
             let mut max_busy = 0;
             while !done.load(Ordering::SeqCst) {
                 let busy = sql_query(
-                    "SELECT count(*) AS n FROM pg_stat_activity WHERE datname LIKE $1 AND state <> 'idle'",
+                    // Client sessions only: a migration's catalog query may start parallel workers, which show up
+                    // as extra active rows of the same database without being a second migration.
+                    "SELECT count(*) AS n FROM pg_stat_activity \
+                     WHERE datname LIKE $1 AND state <> 'idle' AND backend_type = 'client backend'",
                 )
                 .bind::<diesel::sql_types::Text, _>(&pattern)
                 .get_result::<Count>(&mut admin)

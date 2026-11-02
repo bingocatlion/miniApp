@@ -589,9 +589,8 @@ mod native_service_tests {
 
     #[cfg(feature = "diesel-backend")]
     fn repository() -> DieselDeviceTokenEndpointRepository {
-        let url = std::env::var("MYSQL_DATABASE_URL")
-            .or_else(|_| std::env::var("DATABASE_URL"))
-            .expect("DATABASE_URL or MYSQL_DATABASE_URL is required");
+        // Lib unit tests hide DATABASE_URL at start (AB-H-26); the native-SQL tests read it through test_support.
+        let url = crate::test_support::database_url("device token native SQL service tests");
         let pool = Pool::builder()
             .max_size(4)
             .build(ConnectionManager::<DbConnection>::new(url))
@@ -871,6 +870,11 @@ mod native_service_tests {
             .env(
                 NATIVE_SQL_SERVICE_RESTART_TENANT_ENV,
                 tenant_id.to_string(),
+            )
+            // This process removed DATABASE_URL at start; the seed process needs it to find the same database.
+            .env(
+                "DATABASE_URL",
+                crate::test_support::database_url("device token native SQL service restart"),
             )
             .status()
             .expect("run native SQL service seed process");

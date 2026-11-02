@@ -11,7 +11,12 @@ fn read(relative: &str) -> String {
 
 #[test]
 fn plaintext_device_token_stores_are_retired() {
-    let manager = read("src/repository/mod.rs");
+    // DatabaseManager's IM factories live in repository/im_factory.rs (f2 copy, `im` gated).
+    let manager = format!(
+        "{}{}",
+        read("src/repository/mod.rs"),
+        read("src/repository/im_factory.rs")
+    );
     assert!(
         !manager.contains("pub fn device_token_repository"),
         "no plaintext token factory"

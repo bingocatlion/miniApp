@@ -6,6 +6,7 @@ fn backend_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
+#[cfg(any())] // used only by the compiled-out evidence test below
 fn workspace_root() -> PathBuf {
     backend_root()
         .parent()
@@ -135,9 +136,8 @@ fn implemented_rpc_terminal_gates_require_versioned_acceptance_evidence() {
 
 #[test]
 fn final_acceptance_gate_requires_global_inventory_completion() {
-    // Migration S2: generator copied next to the backend crate (crates/backend/tools).
-    let generator_path =
-        workspace_root().join("backend/tools/generate_backend_rpc_stub_inventory.sh");
+    // The generator lives in this crate's tools/ (upstream crates/backend/tools, copied whole in f2).
+    let generator_path = backend_root().join("tools/generate_backend_rpc_stub_inventory.sh");
     let generator = fs::read_to_string(&generator_path)
         .unwrap_or_else(|error| panic!("read {}: {error}", generator_path.display()));
     assert!(

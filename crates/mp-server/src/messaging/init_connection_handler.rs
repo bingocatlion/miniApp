@@ -1197,9 +1197,15 @@ mod tests {
     #[tokio::test]
     async fn typed_handler_persists_server_scoped_metadata_to_native_postgres() {
         let context = context_for_tenant(Uuid::new_v4());
-        let repository = DatabaseManager::from_env()
-            .await
-            .expect("native PostgreSQL database manager")
+        // Lib unit tests hide DATABASE_URL at start (AB-H-26): build the pool from the URL test_support kept.
+        let url = crate::test_support::database_url(
+            "typed_handler_persists_server_scoped_metadata_to_native_postgres",
+        );
+        let pool = diesel::r2d2::Pool::builder()
+            .max_size(2)
+            .build(diesel::r2d2::ConnectionManager::<crate::db::DbConnection>::new(url))
+            .expect("native PostgreSQL pool");
+        let repository = DatabaseManager::with_diesel_pool(pool)
             .device_profile_repository()
             .expect("native PostgreSQL DeviceProfile repository");
         let handler = InitConnectionHandler::new(

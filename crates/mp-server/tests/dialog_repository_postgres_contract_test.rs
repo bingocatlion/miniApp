@@ -1,6 +1,8 @@
 #![cfg(feature = "diesel-backend")]
 
 mod common;
+#[path = "support/pg_test_db.rs"]
+mod pg_test_db;
 
 use common::dialog_repository_contract::exercise_owner_crud_sort_folder_delete_and_count_contract;
 use diesel::connection::SimpleConnection;
@@ -98,8 +100,10 @@ fn unique_app_id() -> i64 {
 }
 
 fn postgres_pool_with_max_size(max_size: u32) -> Option<mp_server::db::DbPool> {
+    // A throwaway database migrated like the server (core + im under feature `im`), not the shared DATABASE_URL
+    // database: IM rows need the ab_im schema and a tenant-bound app (S4-C02).
     let database_url = match env::var("DATABASE_URL") {
-        Ok(value) => value,
+        Ok(_) => pg_test_db::fresh_database_url("dialog_repo"),
         Err(_) if postgres_required() => {
             panic!("DATABASE_URL must be set when DIALOG_REPOSITORY_POSTGRES_REQUIRED=1")
         }
@@ -193,8 +197,10 @@ fn postgres_dialog_repository_owner_crud_sort_folder_delete_and_count_contract()
     if !prepare_postgres_schema(&pool) {
         return;
     }
+    let app_id = unique_app_id();
+    pg_test_db::bind_test_apps(&pool, &[app_id]);
     let repo = DieselDialogRepository::new(pool);
-    exercise_owner_crud_sort_folder_delete_and_count_contract(&repo, unique_app_id());
+    exercise_owner_crud_sort_folder_delete_and_count_contract(&repo, app_id);
 }
 
 #[test]
@@ -219,6 +225,7 @@ fn postgres_dialog_repository_real_diesel_path_emits_slow_query_log() {
         .finish();
 
     let app_id = unique_app_id();
+    pg_test_db::bind_test_apps(&pool, &[app_id]);
     let result: im_protocol::error::ProtocolResult<()> =
         tracing::subscriber::with_default(subscriber, || {
             tracing::warn!(
