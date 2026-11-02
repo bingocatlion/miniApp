@@ -1,0 +1,70 @@
+{
+  "name": "rate-limit-warn-once",
+  "behavior": "2.7 RateLimit-Remaining < 10 % → one warn event across three responses",
+  "surface": "tenant",
+  "baseUrl": "https://api.example.com",
+  "token": "tok",
+  "server": [
+    {
+      "respond": {
+        "headers": {
+          "RateLimit-Limit": "600",
+          "RateLimit-Remaining": "50"
+        },
+        "body": {
+          "code": 0,
+          "message": "ok",
+          "data": []
+        }
+      },
+      "times": 1
+    },
+    {
+      "respond": {
+        "headers": {
+          "RateLimit-Limit": "600",
+          "RateLimit-Remaining": "30"
+        },
+        "body": {
+          "code": 0,
+          "message": "ok",
+          "data": []
+        }
+      },
+      "times": 1
+    },
+    {
+      "respond": {
+        "headers": {
+          "RateLimit-Limit": "600",
+          "RateLimit-Remaining": "10"
+        },
+        "body": {
+          "code": 0,
+          "message": "ok",
+          "data": []
+        }
+      }
+    }
+  ],
+  "calls": [
+    {
+      "descriptor": {
+        "id": "tenant.reviews.list",
+        "method": "GET",
+        "path": "/api/v1/tenant/reviews",
+        "idempotent": false
+      },
+      "repeat": 3,
+      "expect": {
+        "ok": []
+      }
+    }
+  ],
+  "expect": {
+    "requestCount": 3,
+    "events": {
+      "console.sdk.rate_limit_low": 1
+    }
+  }
+}

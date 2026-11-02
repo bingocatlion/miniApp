@@ -1,0 +1,71 @@
+{
+  "name": "assemble-dev-get",
+  "behavior": "2.2 URL + Accept-Language + X-SDK-Version + traceparent + Bearer; GET has no body / request id / X-Tenant-Id",
+  "surface": "dev",
+  "baseUrl": "https://api.example.com",
+  "token": "tok",
+  "locale": "en-US",
+  "tenantId": "tnt_ignored",
+  "server": [
+    {
+      "respond": {
+        "body": {
+          "code": 0,
+          "message": "ok",
+          "data": {
+            "id": "app_1"
+          }
+        }
+      }
+    }
+  ],
+  "calls": [
+    {
+      "descriptor": {
+        "id": "dev.apps.get",
+        "method": "GET",
+        "path": "/api/v1/dev/apps/{app}",
+        "idempotent": false
+      },
+      "pathArgs": [
+        "app_1"
+      ],
+      "opts": {
+        "query": {
+          "lang": "en"
+        }
+      },
+      "expect": {
+        "ok": {
+          "id": "app_1"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "requestCount": 1,
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/api/v1/dev/apps/app_1",
+        "query": {
+          "lang": "en"
+        },
+        "headers": {
+          "accept-language": "en-US",
+          "x-sdk-version": "0.1.0",
+          "traceparent": {
+            "$match": "^00-[0-9a-f]{32}-[0-9a-f]{16}-01$"
+          },
+          "authorization": "Bearer tok",
+          "x-tenant-id": null,
+          "x-request-id": null,
+          "content-type": null
+        },
+        "body": {
+          "$absent": true
+        }
+      }
+    ]
+  }
+}

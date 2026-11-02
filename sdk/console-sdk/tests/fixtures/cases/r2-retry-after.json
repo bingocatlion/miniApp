@@ -1,0 +1,55 @@
+{
+  "name": "r2-retry-after",
+  "behavior": "2.5 CS-12: 429 + 1005 + Retry-After: 2 → retry after 2 s, not 500 ms",
+  "surface": "tenant",
+  "baseUrl": "https://api.example.com",
+  "token": "tok",
+  "server": [
+    {
+      "respond": {
+        "status": 429,
+        "body": {
+          "code": 1005,
+          "message": "backend text 1005",
+          "request_id": "req_1005"
+        },
+        "headers": {
+          "Retry-After": "2"
+        }
+      },
+      "times": 1
+    },
+    {
+      "respond": {
+        "body": {
+          "code": 0,
+          "message": "ok",
+          "data": []
+        }
+      }
+    }
+  ],
+  "calls": [
+    {
+      "descriptor": {
+        "id": "tenant.reviews.list",
+        "method": "GET",
+        "path": "/api/v1/tenant/reviews",
+        "idempotent": false
+      },
+      "expect": {
+        "ok": []
+      }
+    }
+  ],
+  "expect": {
+    "requests": [
+      {
+        "atMs": 0
+      },
+      {
+        "atMs": 2000
+      }
+    ]
+  }
+}

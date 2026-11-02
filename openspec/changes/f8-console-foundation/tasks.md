@@ -13,14 +13,16 @@
 
 ## 2. console-sdk TS 回退管线（第 2–5 周，FE）
 
-- [ ] 2.1 在 `sdk/console-sdk` 搬迁 `api-client/src/errors.ts` 为 `ConsoleSdkError`（整数 `code`、`retryClass`）与 `toUserMessage`；验证：vitest 断言 `toUserMessage` 只读 `errorKey`
-- [ ] 2.2 搬迁 `HttpClientService`（`services.impl.ts` 3348–3570）为 `fallback/http-client.ts`，以方法描述符驱动：URL 组装、`Accept-Language`、`X-SDK-Version`、`traceparent`、Bearer、ops `X-Tenant-Id`、超时 30 s / 上传 10 min；验证：vitest 请求头与 URL 断言通过
-- [ ] 2.3 实现 mutation `request_id`（UUIDv7，头与 body 双写，重试复用）与 revisioned 缺 `expected_revision` 本地 1001；验证：vitest CS-07 与“网络请求数为 0”用例通过
-- [ ] 2.4 实现实例级 `RefreshGate` 单飞刷新与刷新失败 → `onUnauthorized`；验证：vitest CS-06（20 并发 1101 → 1 次 refresh）与刷新失败用例通过
-- [ ] 2.5 实现 R2 退避（GET 或带 request_id、500 ms ×2、3 次、`Retry-After` / `RateLimit-Reset` 优先）、R3 3901、R4 3902 → `PendingApproval`、超时不自动重发；验证：vitest CS-07、CS-08、CS-12 用假时钟通过
-- [ ] 2.6 实现 `instance.ts` 多实例注册表（键 `(surface, baseUrl, tenantId?)`）与 `initConsoleSdk`、`readiness()`、`setTenant`、`dispose`；验证：vitest CS-05 通过
-- [ ] 2.7 实现 `RateLimit-Remaining` 记录与 < 10% warn 事件；验证：vitest 断言事件发出一次
-- [ ] 2.8 建立管线 fixture 目录 `sdk/console-sdk/tests/fixtures/`（每个行为一份请求 / 响应序列），供后续 wasm 对比；验证：fixture 运行器在 Node 下全绿
+- [x] 2.1 在 `sdk/console-sdk` 搬迁 `api-client/src/errors.ts` 为 `ConsoleSdkError`（整数 `code`、`retryClass`）与 `toUserMessage`；验证：vitest 断言 `toUserMessage` 只读 `errorKey`（2026-11-02 完成：`src/errors.ts`；`tests/unit/errors.test.ts` 40 例，含 `toUserMessage` 读取 `message` 即抛错的用例）
+- [x] 2.2 搬迁 `HttpClientService`（`services.impl.ts` 3348–3570）为 `fallback/http-client.ts`，以方法描述符驱动：URL 组装、`Accept-Language`、`X-SDK-Version`、`traceparent`、Bearer、ops `X-Tenant-Id`、超时 30 s / 上传 10 min；验证：vitest 请求头与 URL 断言通过（2026-11-02 完成：`src/fallback/{http-client,descriptor}.ts`；`tests/unit/http-client.test.ts` 35 例。生成的 `path` 已带 `/api/v1/<surface>`，原样使用；catalog 相对路径补面前缀；其他面路径本地 9012）
+- [x] 2.3 实现 mutation `request_id`（UUIDv7，头与 body 双写，重试复用）与 revisioned 缺 `expected_revision` 本地 1001；验证：vitest CS-07 与“网络请求数为 0”用例通过（2026-11-02 完成：`src/fallback/mutation.ts`、`src/ids.ts`；`tests/unit/request-id.test.ts` + `retry.test.ts` CS-07。所有非 GET 都生成 request_id（api-conventions §4），不只是 catalog `idempotent`；生成的 `MethodRef` 尚无 `revisioned`，见进度说明）
+- [x] 2.4 实现实例级 `RefreshGate` 单飞刷新与刷新失败 → `onUnauthorized`；验证：vitest CS-06（20 并发 1101 → 1 次 refresh）与刷新失败用例通过（2026-11-02 完成：`src/fallback/refresh-gate.ts`；`tests/unit/refresh.test.ts` 14 例，CS-06 为 20 并发 → 1 次 refresh、41 个请求）
+- [x] 2.5 实现 R2 退避（GET 或带 request_id、500 ms ×2、3 次、`Retry-After` / `RateLimit-Reset` 优先）、R3 3901、R4 3902 → `PendingApproval`、超时不自动重发；验证：vitest CS-07、CS-08、CS-12 用假时钟通过（2026-11-02 完成管线部分：`src/fallback/retry.ts`；`tests/unit/retry.test.ts` 31 例，用假时钟。CS-08 的 `useMutation` 状态与轮询属于 7.2，CS-12 的列表降频属于 7.1）
+- [x] 2.6 实现 `instance.ts` 多实例注册表（键 `(surface, baseUrl, tenantId?)`）与 `initConsoleSdk`、`readiness()`、`setTenant`、`dispose`；验证：vitest CS-05 通过（2026-11-02 完成：`src/instance.ts`；`tests/unit/instance.test.ts` 21 例含 CS-05。`engine:'auto'` 目前固定回退 ts 并上报一次 `console.sdk.fallback`，`engine:'wasm'` 在 wasm 构建就绪前返回 9012）
+- [x] 2.7 实现 `RateLimit-Remaining` 记录与 < 10% warn 事件；验证：vitest 断言事件发出一次（2026-11-02 完成：`src/fallback/rate-limit.ts`；`tests/unit/rate-limit.test.ts` 10 例；事件 `console.sdk.rate_limit_low`，比例回到 ≥ 10% 后再次低于时重新发出）
+- [x] 2.8 建立管线 fixture 目录 `sdk/console-sdk/tests/fixtures/`（每个行为一份请求 / 响应序列），供后续 wasm 对比；验证：fixture 运行器在 Node 下全绿（2026-11-02 完成：`tests/fixtures/runner.ts`（格式说明见文件头）+ `cases/*.json` 22 份 + `fixtures.test.ts`，Node 下 23/23 通过；改动三份 fixture 后运行器均报失败，已恢复）
+
+> 第 2 组进度（2026-11-02）：`pnpm -C sdk/console-sdk typecheck` 通过；`pnpm -C sdk/console-sdk test` 9 个文件 205 例全部通过。等待 f1 生成器的事项：(a) 生成的 `MethodRef` 没有 `revisioned` / `upload`，所以经 `sdk.management.*` 调用时本地 1001 预检不会触发（直接用描述符调用会触发）；(b) 尚未生成 `public` namespace，`ConsoleSdk.public` 未提供；(c) 生成的 `fallback/management.ts`（`MpApiError`、只对 `idempotent` 方法加 `X-Request-Id`）没有被 `@mp/console-sdk` 使用，由 `fallback/http-client.ts` 取代，需由生成器决定保留还是删除。
 
 ## 3. 接入生成器产物（第 4–6 周，FE）
 

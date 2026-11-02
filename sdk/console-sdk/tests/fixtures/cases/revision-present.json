@@ -1,0 +1,53 @@
+{
+  "name": "revision-present",
+  "behavior": "2.3 revisioned mutation with expected_revision is sent",
+  "surface": "tenant",
+  "baseUrl": "https://api.example.com",
+  "token": "tok",
+  "server": [
+    {
+      "respond": {
+        "body": {
+          "code": 0,
+          "message": "ok",
+          "data": {
+            "revision": 8
+          }
+        }
+      }
+    }
+  ],
+  "calls": [
+    {
+      "descriptor": {
+        "id": "tenant.reviews.decide",
+        "method": "POST",
+        "path": "/api/v1/tenant/reviews/{id}:decide",
+        "idempotent": true,
+        "revisioned": true
+      },
+      "pathArgs": [
+        "rv_1"
+      ],
+      "body": {
+        "decision": "approve",
+        "expected_revision": 7
+      },
+      "expect": {
+        "ok": {
+          "revision": 8
+        }
+      }
+    }
+  ],
+  "expect": {
+    "requests": [
+      {
+        "path": "/api/v1/tenant/reviews/rv_1:decide",
+        "body": {
+          "expected_revision": 7
+        }
+      }
+    ]
+  }
+}

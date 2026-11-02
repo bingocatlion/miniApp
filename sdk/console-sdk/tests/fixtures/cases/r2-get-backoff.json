@@ -1,0 +1,63 @@
+{
+  "name": "r2-get-backoff",
+  "behavior": "2.5 R2 GET: 500 ms ×2, three retries",
+  "surface": "tenant",
+  "baseUrl": "https://api.example.com",
+  "token": "tok",
+  "server": [
+    {
+      "respond": {
+        "status": 503,
+        "body": {
+          "code": 1003,
+          "message": "backend text 1003",
+          "request_id": "req_1003"
+        }
+      },
+      "times": 3
+    },
+    {
+      "respond": {
+        "body": {
+          "code": 0,
+          "message": "ok",
+          "data": {
+            "n": 1
+          }
+        }
+      }
+    }
+  ],
+  "calls": [
+    {
+      "descriptor": {
+        "id": "tenant.reviews.list",
+        "method": "GET",
+        "path": "/api/v1/tenant/reviews",
+        "idempotent": false
+      },
+      "expect": {
+        "ok": {
+          "n": 1
+        }
+      }
+    }
+  ],
+  "expect": {
+    "requestCount": 4,
+    "requests": [
+      {
+        "atMs": 0
+      },
+      {
+        "atMs": 500
+      },
+      {
+        "atMs": 1500
+      },
+      {
+        "atMs": 3500
+      }
+    ]
+  }
+}

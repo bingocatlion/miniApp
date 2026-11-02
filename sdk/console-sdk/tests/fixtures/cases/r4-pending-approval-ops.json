@@ -1,0 +1,47 @@
+{
+  "name": "r4-pending-approval-ops",
+  "behavior": "2.5 CS-08: ops 202 + 3902 → PendingApproval resolved",
+  "surface": "ops",
+  "baseUrl": "https://api.example.com",
+  "token": "tok",
+  "server": [
+    {
+      "respond": {
+        "status": 202,
+        "body": {
+          "code": 3902,
+          "message": "backend text 3902",
+          "request_id": "req_3902",
+          "details": {
+            "approval_id": "apr_1"
+          }
+        }
+      }
+    }
+  ],
+  "calls": [
+    {
+      "descriptor": {
+        "id": "admin.tenants.suspend",
+        "method": "POST",
+        "path": "/api/v1/admin/tenants/{tenant}:suspend",
+        "idempotent": true
+      },
+      "pathArgs": [
+        "tnt_1"
+      ],
+      "body": {
+        "reason": "abuse"
+      },
+      "expect": {
+        "ok": {
+          "kind": "pending_approval",
+          "approval_id": "apr_1"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "requestCount": 1
+  }
+}

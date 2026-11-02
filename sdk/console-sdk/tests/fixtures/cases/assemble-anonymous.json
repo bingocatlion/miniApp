@@ -1,0 +1,51 @@
+{
+  "name": "assemble-anonymous",
+  "behavior": "2.2 no token → no Authorization header",
+  "surface": "tenant",
+  "baseUrl": "https://api.example.com",
+  "token": null,
+  "server": [
+    {
+      "respond": {
+        "body": {
+          "code": 0,
+          "message": "ok",
+          "data": {
+            "supported": [
+              "zh-CN"
+            ],
+            "default": "zh-CN"
+          }
+        }
+      }
+    }
+  ],
+  "calls": [
+    {
+      "descriptor": {
+        "id": "public.locales.get",
+        "method": "GET",
+        "path": "/api/v1/public/locales",
+        "idempotent": false
+      },
+      "expect": {
+        "ok": {
+          "supported": [
+            "zh-CN"
+          ],
+          "default": "zh-CN"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "requests": [
+      {
+        "headers": {
+          "authorization": null
+        }
+      }
+    ],
+    "authState": "anonymous"
+  }
+}

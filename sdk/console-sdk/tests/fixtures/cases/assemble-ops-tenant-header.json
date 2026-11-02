@@ -1,0 +1,42 @@
+{
+  "name": "assemble-ops-tenant-header",
+  "behavior": "2.2 ops instance with a tenant sends X-Tenant-Id; ops namespace maps to /api/v1/admin",
+  "surface": "ops",
+  "baseUrl": "https://api.example.com",
+  "token": "tok",
+  "tenantId": "tnt_9",
+  "server": [
+    {
+      "respond": {
+        "body": {
+          "code": 0,
+          "message": "ok",
+          "data": []
+        }
+      }
+    }
+  ],
+  "calls": [
+    {
+      "descriptor": {
+        "id": "admin.approvals.list",
+        "method": "GET",
+        "path": "/api/v1/admin/approvals",
+        "idempotent": false
+      },
+      "expect": {
+        "ok": []
+      }
+    }
+  ],
+  "expect": {
+    "requests": [
+      {
+        "path": "/api/v1/admin/approvals",
+        "headers": {
+          "x-tenant-id": "tnt_9"
+        }
+      }
+    ]
+  }
+}

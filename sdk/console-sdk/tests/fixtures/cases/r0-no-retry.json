@@ -1,0 +1,39 @@
+{
+  "name": "r0-no-retry",
+  "behavior": "2.5 R0 code thrown at once",
+  "surface": "tenant",
+  "baseUrl": "https://api.example.com",
+  "token": "tok",
+  "server": [
+    {
+      "respond": {
+        "status": 403,
+        "body": {
+          "code": 1103,
+          "message": "backend text 1103",
+          "request_id": "req_1103",
+          "error_key": "error.permission.denied"
+        }
+      }
+    }
+  ],
+  "calls": [
+    {
+      "descriptor": {
+        "id": "tenant.reviews.list",
+        "method": "GET",
+        "path": "/api/v1/tenant/reviews",
+        "idempotent": false
+      },
+      "expect": {
+        "error": {
+          "code": 1103,
+          "retryClass": "R0"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "requestCount": 1
+  }
+}

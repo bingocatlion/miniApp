@@ -1,0 +1,78 @@
+{
+  "name": "r2-mutation-same-request-id",
+  "behavior": "2.5 CS-07: mutation 1003 → retried with the same request_id",
+  "surface": "tenant",
+  "baseUrl": "https://api.example.com",
+  "token": "tok",
+  "server": [
+    {
+      "respond": {
+        "status": 503,
+        "body": {
+          "code": 1003,
+          "message": "backend text 1003",
+          "request_id": "req_1003"
+        }
+      },
+      "times": 1
+    },
+    {
+      "respond": {
+        "body": {
+          "code": 0,
+          "message": "ok",
+          "data": {
+            "id": "ha_1"
+          }
+        }
+      }
+    }
+  ],
+  "calls": [
+    {
+      "descriptor": {
+        "id": "tenant.host_apps.create",
+        "method": "POST",
+        "path": "/api/v1/tenant/host-apps",
+        "idempotent": true
+      },
+      "body": {
+        "name": "n"
+      },
+      "expect": {
+        "ok": {
+          "id": "ha_1"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "requestCount": 2,
+    "requests": [
+      {
+        "atMs": 0
+      },
+      {
+        "atMs": 500,
+        "headers": {
+          "x-request-id": {
+            "$sameAs": [
+              0,
+              "header",
+              "x-request-id"
+            ]
+          }
+        },
+        "body": {
+          "request_id": {
+            "$sameAs": [
+              0,
+              "body",
+              "request_id"
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

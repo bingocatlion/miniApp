@@ -1,0 +1,407 @@
+/**
+ * TS fallback request pipeline (console-sdk.md §4, §7).
+ *
+ * [搬: agent-code-platform/frontend/packages/sdk/src/services.impl.ts:3348-3570 HttpClientService] — the
+ * module-level object with `baseUrl` and `request/get/post/put/delete/requestRawBinary` becomes one class per SDK
+ * instance driven by method descriptors (f8 D1): no endpoint strings, no `normalizeEndpointForBaseUrl`, no cookie
+ * `credentials` (Bearer first, D18), no `success:false` legacy envelope. Error shaping follows
+ * `createSdkRequestError` (services.impl.ts:3307-3337) but yields {@link ConsoleSdkError}.
+ */
+import type { CredentialProvider } from '../credential';
+import { ConsoleSdkError, localError, LOCAL_ERROR_CODES, type PendingApproval } from '../errors';
+import { EventHub, type SdkEvent, type SdkEventListener } from '../events';
+import type { Call, CallOptions } from '../generated/dev';
+import { newTraceId, traceparent } from '../ids';
+import { noopLogger, redactHeaders, type SdkLogger } from '../logger';
+import { SDK_VERSION } from '../version';
+import { buildUrl, isMutation, type MethodDescriptor, type Surface } from './descriptor';
+import { RateLimitMonitor, type RateLimitSnapshot } from './rate-limit';
+import { RefreshGate } from './refresh-gate';
+import { backoffDelayMs, isAutoRetryable, RETRY_POLICY, sleep } from './retry';
+import { assertRevision, isFormData, isPlainObject, prepareBody, type PreparedBody } from './mutation';
+
+/** Default request timeout (pipeline step 5). */
+export const DEFAULT_TIMEOUT_MS = 30_000;
+/** Upload timeout (pipeline step 5). */
+export const UPLOAD_TIMEOUT_MS = 600_000;
+/** Platform default locale (api-conventions.md §7). */
+const DEFAULT_LOCALE = 'zh-CN';
+
+/** Per-call options: the generated `CallOptions` plus pipeline switches. */
+export interface ConsoleCallOptions extends CallOptions {
+  /** false disables R2 auto-retry for this call */
+  retry?: boolean;
+  /** overrides the timeout of this call */
+  timeoutMs?: number;
+}
+
+/** Options of one pipeline (one per SDK instance). */
+export interface HttpClientOptions {
+  surface: Surface;
+  baseUrl: string;
+  credential: CredentialProvider;
+  /** `Accept-Language`; defaults to `navigator.language`, then `zh-CN` */
+  locale?: string;
+  /** ops only: initial `X-Tenant-Id` */
+  tenantId?: string | null;
+  /** fetch implementation (tests inject a fake) */
+  fetch?: typeof fetch;
+  logger?: SdkLogger;
+  /** called once per failed refresh (ReauthRequired) */
+  onUnauthorized?: () => void;
+  /** event listener registered at construction */
+  onEvent?: SdkEventListener;
+  /** instance key put on events */
+  instanceKey?: string;
+  timeoutMs?: number;
+  uploadTimeoutMs?: number;
+}
+
+/** Response envelope (api-conventions.md §2). */
+interface Envelope {
+  code?: unknown;
+  message?: unknown;
+  error_key?: unknown;
+  request_id?: unknown;
+  details?: unknown;
+  data?: unknown;
+  pagination?: unknown;
+}
+
+/** Management readiness of an instance (console-sdk.md §2 `ReadinessSnapshot.management`). */
+export type AuthState = 'authenticated' | 'reauth_required' | 'anonymous';
+
+/** Method id of the refresh endpoint: a 1101 on it is never refreshed (no recursion). */
+const REFRESH_METHOD_ID = 'auth.refresh';
+
+/** Outcome of one HTTP exchange. */
+type Attempt = { ok: true; value: unknown } | { ok: false; error: ConsoleSdkError; headers?: Headers };
+
+/**
+ * Maps an HTTP status without a usable envelope to a code.
+ * @param status HTTP status
+ */
+function codeOfBareStatus(status: number): number {
+  if (status === 429) return 1005;
+  if (status === 502 || status === 503 || status === 504) return 1003;
+  return 1000;
+}
+
+/** One pipeline instance. */
+export class HttpClient {
+  readonly surface: Surface;
+  readonly baseUrl: string;
+  /** Generated namespaces call through this (`createDev(client.call)` …). */
+  readonly call: Call;
+  protected readonly credential: CredentialProvider;
+  protected readonly logger: SdkLogger;
+  protected readonly events: EventHub;
+  private readonly doFetch: typeof fetch;
+  private readonly locale: string | undefined;
+  private readonly timeoutMs: number;
+  private readonly uploadTimeoutMs: number;
+  private tenant: string | null;
+  private readonly lifetime = new AbortController();
+  private readonly gate = new RefreshGate();
+  private reauthRequired = false;
+  private readonly limits: RateLimitMonitor;
+  private readonly onUnauthorized: (() => void) | undefined;
+  private readonly instanceKey: string | undefined;
+
+  /**
+   * @param o pipeline options
+   */
+  constructor(o: HttpClientOptions) {
+    this.surface = o.surface;
+    this.baseUrl = o.baseUrl;
+    this.credential = o.credential;
+    this.logger = o.logger ?? noopLogger;
+    this.events = new EventHub((err, e) => this.logger.warn('console_sdk.event_listener_failed', { event: e.name, error: String(err) }));
+    if (o.onEvent) this.events.on(o.onEvent);
+    this.doFetch = o.fetch ?? globalThis.fetch.bind(globalThis);
+    this.locale = o.locale;
+    this.timeoutMs = o.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.uploadTimeoutMs = o.uploadTimeoutMs ?? UPLOAD_TIMEOUT_MS;
+    this.tenant = o.tenantId ?? null;
+    this.onUnauthorized = o.onUnauthorized;
+    this.instanceKey = o.instanceKey;
+    this.limits = new RateLimitMonitor((snap) => {
+      this.logger.warn('console_sdk.rate_limit_low', { surface: this.surface, limit: snap.limit, remaining: snap.remaining });
+      this.emit('console.sdk.rate_limit_low', { ...snap }, this.instanceKey);
+    });
+    this.call = <Req, Resp>(ref: MethodDescriptor, pathArgs: string[], body: Req | undefined, opts: CallOptions | undefined) =>
+      this.request<Resp>(ref, pathArgs, body, opts);
+  }
+
+  /** Current ops tenant (always null semantics on dev / tenant: never sent). */
+  get tenantId(): string | null {
+    return this.tenant;
+  }
+
+  /**
+   * Sets the ops tenant context sent as `X-Tenant-Id`.
+   * @param tenantId tenant ref, or null to clear
+   */
+  setTenant(tenantId: string | null): void {
+    this.tenant = tenantId;
+  }
+
+  /**
+   * Subscribes to instance events.
+   * @param l listener
+   * @returns unsubscribe function
+   */
+  on(l: SdkEventListener): () => void {
+    return this.events.on(l);
+  }
+
+  /**
+   * Runs one call through the pipeline.
+   * @param d method descriptor
+   * @param pathArgs path arguments in template order
+   * @param body request body (ignored for GET)
+   * @param opts per-call options
+   * @returns the envelope `data`, or `{items, pagination}` for paginated responses
+   */
+  async request<R>(d: MethodDescriptor, pathArgs: readonly string[], body: unknown, opts: ConsoleCallOptions | undefined): Promise<R> {
+    if (this.lifetime.signal.aborted) throw localError(LOCAL_ERROR_CODES.NotInitialized, { method_id: d.id });
+    const url = buildUrl(this.baseUrl, this.surface, d, pathArgs, opts?.query);
+    assertRevision(d, body);
+    const prepared = prepareBody(d, body, opts?.requestId);
+    const traceId = newTraceId();
+    this.logger.debug('console_sdk.call', { method_id: d.id, method: d.method, path: url.pathname, request_id: prepared.requestId });
+    let refreshed = false;
+    let retries = 0;
+    let r: Attempt;
+    for (;;) {
+      r = await this.send(d, url, prepared, opts, traceId);
+      if (r.ok) break;
+      const err = r.error;
+      if (err.retryClass === 'R1' && !refreshed && d.id !== REFRESH_METHOD_ID) {
+        refreshed = true;
+        if (await this.refreshToken()) continue;
+        break;
+      }
+      const pending = this.pendingApprovalOf(err);
+      if (pending) {
+        this.logger.info('console_sdk.pending_approval', { method_id: d.id, approval_id: pending.approval_id });
+        return pending as R;
+      }
+      if (retries < RETRY_POLICY.maxRetries && isAutoRetryable(d, err, prepared.requestId, opts?.retry !== false)) {
+        const delay = backoffDelayMs(retries, r.headers ?? new Headers(), Date.now());
+        if (delay <= RETRY_POLICY.maxDelayMs) {
+          retries += 1;
+          this.logger.info('console_sdk.retry', { method_id: d.id, code: err.code, attempt: retries, delay_ms: delay, request_id: prepared.requestId });
+          await this.backoff(delay, opts?.signal, prepared.requestId);
+          continue;
+        }
+      }
+      break;
+    }
+    if (r.ok) {
+      this.logger.debug('console_sdk.call_ok', { method_id: d.id, retries });
+      return r.value as R;
+    }
+    this.logger.debug('console_sdk.call_failed', { method_id: d.id, code: r.error.code, request_id: r.error.requestId });
+    throw r.error;
+  }
+
+  /**
+   * R4: on ops, 3902 with `details.approval_id` resolves as {@link PendingApproval}.
+   * @param e error of the attempt
+   */
+  private pendingApprovalOf(e: ConsoleSdkError): PendingApproval | undefined {
+    if (e.code !== 3902 || this.surface !== 'ops') return undefined;
+    const id = e.details?.approval_id;
+    return typeof id === 'string' && id ? { kind: 'pending_approval', approval_id: id } : undefined;
+  }
+
+  /**
+   * Waits before an R2 retry; aborts with 9003 (caller) or 9010 (disposed).
+   * @param ms delay
+   * @param callerSignal caller's abort signal
+   * @param requestId request id of the call
+   */
+  private backoff(ms: number, callerSignal: AbortSignal | undefined, requestId: string | undefined): Promise<void> {
+    const signal = callerSignal ? AbortSignal.any([callerSignal, this.lifetime.signal]) : this.lifetime.signal;
+    const extra = requestId === undefined ? {} : { requestId };
+    return sleep(ms, signal, () =>
+      this.lifetime.signal.aborted ? localError(LOCAL_ERROR_CODES.NotInitialized, undefined, extra) : localError(LOCAL_ERROR_CODES.Cancelled, undefined, extra),
+    );
+  }
+
+  /**
+   * R1: joins the instance's single-flight refresh. On failure the instance enters `reauth_required`,
+   * `onUnauthorized` runs once per failed flight and a `console.sdk.reauth_required` event is emitted.
+   * @returns true when a new token is available
+   */
+  private async refreshToken(): Promise<boolean> {
+    this.logger.info('console_sdk.refresh_join', { surface: this.surface, inflight: this.gate.inflight });
+    const token = await this.gate.run(
+      () => this.credential.refresh(),
+      () => {
+        this.reauthRequired = true;
+        this.logger.warn('console_sdk.reauth_required', { surface: this.surface });
+        this.emit('console.sdk.reauth_required', { surface: this.surface }, this.instanceKey);
+        this.onUnauthorized?.();
+      },
+    );
+    if (token) this.reauthRequired = false;
+    return token !== null;
+  }
+
+  /**
+   * Builds request headers.
+   * @param d descriptor
+   * @param traceId trace id of the call
+   * @param jsonBody true when a JSON body is sent
+   * @param requestId mutation request id (`X-Request-Id`)
+   */
+  protected headersFor(d: MethodDescriptor, traceId: string, jsonBody: boolean, requestId: string | undefined): Record<string, string> {
+    const h: Record<string, string> = {
+      Accept: 'application/json',
+      'Accept-Language': this.locale ?? globalThis.navigator?.language ?? DEFAULT_LOCALE,
+      'X-SDK-Version': SDK_VERSION,
+      traceparent: traceparent(traceId),
+    };
+    const token = this.credential.getAccessToken();
+    if (token) h.Authorization = `Bearer ${token}`;
+    if (this.surface === 'ops' && this.tenant) h['X-Tenant-Id'] = this.tenant;
+    if (jsonBody) h['Content-Type'] = 'application/json';
+    if (requestId !== undefined && isMutation(d)) h['X-Request-Id'] = requestId;
+    return h;
+  }
+
+  /**
+   * Performs one HTTP exchange with timeout and maps the response.
+   * @param d descriptor
+   * @param url request URL
+   * @param prepared prepared body and request id
+   * @param opts call options
+   * @param traceId trace id
+   */
+  protected async send(d: MethodDescriptor, url: URL, prepared: PreparedBody, opts: ConsoleCallOptions | undefined, traceId: string): Promise<Attempt> {
+    const { body, requestId } = prepared;
+    const isForm = isFormData(body);
+    const sendBody = isMutation(d) && body !== undefined;
+    const jsonBody = sendBody && !isForm;
+    const headers = this.headersFor(d, traceId, jsonBody, requestId);
+    const timeout = opts?.timeoutMs ?? (d.upload || isForm ? this.uploadTimeoutMs : this.timeoutMs);
+    const timeoutCtl = new AbortController();
+    const timer = setTimeout(() => timeoutCtl.abort(new DOMException('timeout', 'TimeoutError')), timeout);
+    const signals = [timeoutCtl.signal, this.lifetime.signal, ...(opts?.signal ? [opts.signal] : [])];
+    this.logger.debug('console_sdk.http_request', { method_id: d.id, url: url.pathname, headers: redactHeaders(headers) });
+    let res: Response;
+    try {
+      res = await this.doFetch(url, {
+        method: d.method,
+        headers,
+        body: !sendBody ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
+        signal: AbortSignal.any(signals),
+      });
+    } catch (err) {
+      return { ok: false, error: this.transportError(err, timeoutCtl.signal, opts?.signal, requestId) };
+    } finally {
+      clearTimeout(timer);
+    }
+    return this.parse(res);
+  }
+
+  /**
+   * Maps a fetch rejection to a local error.
+   * @param err rejection
+   * @param timeoutSignal the timeout signal of the attempt
+   * @param callerSignal the caller's signal
+   * @param requestId request id of the call (kept so the caller can retry explicitly with it)
+   */
+  private transportError(err: unknown, timeoutSignal: AbortSignal, callerSignal: AbortSignal | undefined, requestId: string | undefined): ConsoleSdkError {
+    const extra = { cause: err, ...(requestId === undefined ? {} : { requestId }) };
+    if (timeoutSignal.aborted) return localError(LOCAL_ERROR_CODES.Timeout, undefined, extra);
+    if (this.lifetime.signal.aborted) return localError(LOCAL_ERROR_CODES.NotInitialized, undefined, extra);
+    if (callerSignal?.aborted) return localError(LOCAL_ERROR_CODES.Cancelled, undefined, extra);
+    return localError(LOCAL_ERROR_CODES.NetworkUnreachable, undefined, extra);
+  }
+
+  /**
+   * Parses a response into data or an error (pipeline step 6).
+   * @param res fetch response
+   */
+  private async parse(res: Response): Promise<Attempt> {
+    this.limits.record(res.headers);
+    const text = await res.text().catch((err: unknown) => {
+      this.logger.debug('console_sdk.body_unreadable', { status: res.status, error: String(err) });
+      return '';
+    });
+    let env: Envelope | null = null;
+    try {
+      const parsed: unknown = text ? JSON.parse(text) : null;
+      env = isPlainObject(parsed) ? (parsed as Envelope) : null;
+    } catch {
+      env = null; // non-JSON body (gateway page): mapped from the HTTP status below
+    }
+    const headerRequestId = res.headers.get('X-Request-Id') ?? undefined;
+    if (!env || typeof env.code !== 'number') {
+      if (res.ok) return { ok: true, value: env ?? undefined };
+      const error = new ConsoleSdkError({
+        code: codeOfBareStatus(res.status),
+        message: `HTTP ${res.status}`,
+        httpStatus: res.status,
+        ...(headerRequestId === undefined ? {} : { requestId: headerRequestId }),
+      });
+      return { ok: false, error, headers: res.headers };
+    }
+    if (env.code === 0) {
+      const value = env.pagination !== undefined ? { items: env.data, pagination: env.pagination } : env.data;
+      return { ok: true, value };
+    }
+    const requestId = typeof env.request_id === 'string' ? env.request_id : headerRequestId;
+    const error = new ConsoleSdkError({
+      code: env.code,
+      message: typeof env.message === 'string' ? env.message : '',
+      httpStatus: res.status,
+      ...(typeof env.error_key === 'string' ? { errorKey: env.error_key } : {}),
+      ...(requestId === undefined ? {} : { requestId }),
+      ...(isPlainObject(env.details) ? { details: env.details } : {}),
+    });
+    return { ok: false, error, headers: res.headers };
+  }
+
+  /**
+   * Emits an instance event.
+   * @param name event name
+   * @param data payload
+   * @param instance instance key
+   */
+  protected emit(name: SdkEvent['name'], data: Record<string, unknown>, instance?: string): void {
+    this.events.emit({ name, data, ...(instance === undefined ? {} : { instance }) });
+  }
+
+  /**
+   * Management readiness axis: `reauth_required` after a failed refresh (until a refresh succeeds),
+   * otherwise `authenticated` when a token is present, else `anonymous`.
+   */
+  authState(): AuthState {
+    if (this.reauthRequired) return 'reauth_required';
+    return this.credential.getAccessToken() ? 'authenticated' : 'anonymous';
+  }
+
+  /** Last observed rate-limit state of this instance. */
+  rateLimit(): RateLimitSnapshot {
+    return this.limits.snapshot();
+  }
+
+  /**
+   * Reports that this instance runs on the TS fallback engine (`console.sdk.fallback`, console-sdk.md §7).
+   * @param data event payload
+   */
+  emitFallback(data: Record<string, unknown>): void {
+    this.logger.info('console_sdk.fallback', data);
+    this.emit('console.sdk.fallback', data, this.instanceKey);
+  }
+
+  /** Aborts in-flight requests; later calls fail with 9010. */
+  dispose(): void {
+    this.lifetime.abort();
+    this.events.clear();
+  }
+}

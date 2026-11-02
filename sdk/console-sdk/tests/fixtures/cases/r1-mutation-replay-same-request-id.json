@@ -1,0 +1,92 @@
+{
+  "name": "r1-mutation-replay-same-request-id",
+  "behavior": "2.4 replay after refresh keeps the request_id",
+  "surface": "tenant",
+  "baseUrl": "https://api.example.com",
+  "token": "old",
+  "server": [
+    {
+      "match": {
+        "path": "/api/v1/tenant/auth/refresh"
+      },
+      "respond": {
+        "body": {
+          "code": 0,
+          "message": "ok",
+          "data": {
+            "access_token": "new"
+          }
+        }
+      }
+    },
+    {
+      "match": {
+        "headers": {
+          "authorization": "Bearer old"
+        }
+      },
+      "respond": {
+        "status": 401,
+        "body": {
+          "code": 1101,
+          "message": "backend text 1101",
+          "request_id": "req_1101"
+        }
+      }
+    },
+    {
+      "respond": {
+        "body": {
+          "code": 0,
+          "message": "ok",
+          "data": {
+            "id": "ha_1"
+          }
+        }
+      }
+    }
+  ],
+  "calls": [
+    {
+      "descriptor": {
+        "id": "tenant.host_apps.create",
+        "method": "POST",
+        "path": "/api/v1/tenant/host-apps",
+        "idempotent": true
+      },
+      "body": {
+        "name": "n"
+      },
+      "expect": {
+        "ok": {
+          "id": "ha_1"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "requestCount": 3,
+    "requests": [
+      {
+        "headers": {
+          "authorization": "Bearer old"
+        }
+      },
+      {
+        "path": "/api/v1/tenant/auth/refresh"
+      },
+      {
+        "headers": {
+          "authorization": "Bearer new",
+          "x-request-id": {
+            "$sameAs": [
+              0,
+              "header",
+              "x-request-id"
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

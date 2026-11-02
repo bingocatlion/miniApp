@@ -1,0 +1,40 @@
+{
+  "name": "revision-missing-local-1001",
+  "behavior": "2.3 revisioned mutation without expected_revision → local 1001, zero requests",
+  "surface": "tenant",
+  "baseUrl": "https://api.example.com",
+  "token": "tok",
+  "server": [],
+  "calls": [
+    {
+      "descriptor": {
+        "id": "tenant.reviews.decide",
+        "method": "POST",
+        "path": "/api/v1/tenant/reviews/{id}:decide",
+        "idempotent": true,
+        "revisioned": true
+      },
+      "pathArgs": [
+        "rv_1"
+      ],
+      "body": {
+        "decision": "approve"
+      },
+      "expect": {
+        "error": {
+          "code": 1001,
+          "retryClass": "R0",
+          "details": {
+            "fields": [
+              "expected_revision"
+            ],
+            "method_id": "tenant.reviews.decide"
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "requestCount": 0
+  }
+}

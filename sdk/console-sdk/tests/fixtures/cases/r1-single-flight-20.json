@@ -1,0 +1,80 @@
+{
+  "name": "r1-single-flight-20",
+  "behavior": "2.4 CS-06: 20 concurrent 1101 → one auth.refresh, each request replayed once",
+  "surface": "tenant",
+  "baseUrl": "https://api.example.com",
+  "token": "old",
+  "server": [
+    {
+      "match": {
+        "path": "/api/v1/tenant/auth/refresh"
+      },
+      "respond": {
+        "body": {
+          "code": 0,
+          "message": "ok",
+          "data": {
+            "access_token": "new"
+          }
+        }
+      }
+    },
+    {
+      "match": {
+        "headers": {
+          "authorization": "Bearer old"
+        }
+      },
+      "respond": {
+        "status": 401,
+        "body": {
+          "code": 1101,
+          "message": "backend text 1101",
+          "request_id": "req_1101"
+        }
+      }
+    },
+    {
+      "match": {
+        "headers": {
+          "authorization": "Bearer new"
+        }
+      },
+      "respond": {
+        "body": {
+          "code": 0,
+          "message": "ok",
+          "data": {
+            "ok": true
+          }
+        }
+      }
+    }
+  ],
+  "calls": [
+    {
+      "descriptor": {
+        "id": "tenant.reviews.list",
+        "method": "GET",
+        "path": "/api/v1/tenant/reviews",
+        "idempotent": false
+      },
+      "repeat": 20,
+      "expect": {
+        "ok": {
+          "ok": true
+        }
+      }
+    }
+  ],
+  "expect": {
+    "requestCount": 41,
+    "requestCountByPath": {
+      "/api/v1/tenant/auth/refresh": 1,
+      "/api/v1/tenant/reviews": 40
+    },
+    "refreshCalls": 1,
+    "unauthorized": 0,
+    "authState": "authenticated"
+  }
+}

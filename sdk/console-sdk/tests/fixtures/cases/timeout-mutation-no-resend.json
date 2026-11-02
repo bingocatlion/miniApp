@@ -1,0 +1,37 @@
+{
+  "name": "timeout-mutation-no-resend",
+  "behavior": "2.5 CS-07: mutation timeout (30 s) → unknown outcome, 9002, sent once",
+  "surface": "tenant",
+  "baseUrl": "https://api.example.com",
+  "token": "tok",
+  "server": [
+    {
+      "respond": {
+        "hang": true
+      }
+    }
+  ],
+  "calls": [
+    {
+      "descriptor": {
+        "id": "tenant.host_apps.create",
+        "method": "POST",
+        "path": "/api/v1/tenant/host-apps",
+        "idempotent": true
+      },
+      "body": {
+        "name": "n"
+      },
+      "expect": {
+        "error": {
+          "code": 9002,
+          "retryClass": "R2",
+          "requestIdFromRequest": 0
+        }
+      }
+    }
+  ],
+  "expect": {
+    "requestCount": 1
+  }
+}

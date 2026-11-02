@@ -1,0 +1,61 @@
+{
+  "name": "mutation-request-id",
+  "behavior": "2.3 mutation: UUIDv7 request_id in X-Request-Id and body",
+  "surface": "tenant",
+  "baseUrl": "https://api.example.com",
+  "token": "tok",
+  "server": [
+    {
+      "respond": {
+        "body": {
+          "code": 0,
+          "message": "ok",
+          "data": {
+            "id": "ha_1"
+          }
+        }
+      }
+    }
+  ],
+  "calls": [
+    {
+      "descriptor": {
+        "id": "tenant.host_apps.create",
+        "method": "POST",
+        "path": "/api/v1/tenant/host-apps",
+        "idempotent": true
+      },
+      "body": {
+        "name": "Owl Host"
+      },
+      "expect": {
+        "ok": {
+          "id": "ha_1"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "requests": [
+      {
+        "method": "POST",
+        "headers": {
+          "x-request-id": {
+            "$match": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "content-type": "application/json"
+        },
+        "body": {
+          "name": "Owl Host",
+          "request_id": {
+            "$sameAs": [
+              0,
+              "header",
+              "x-request-id"
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

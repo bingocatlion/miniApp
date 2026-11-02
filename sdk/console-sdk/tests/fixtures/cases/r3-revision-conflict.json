@@ -1,0 +1,52 @@
+{
+  "name": "r3-revision-conflict",
+  "behavior": "2.5 CS-08: 3901 not retried, details.current_revision kept",
+  "surface": "tenant",
+  "baseUrl": "https://api.example.com",
+  "token": "tok",
+  "server": [
+    {
+      "respond": {
+        "status": 409,
+        "body": {
+          "code": 3901,
+          "message": "backend text 3901",
+          "request_id": "req_3901",
+          "details": {
+            "current_revision": 9
+          }
+        }
+      }
+    }
+  ],
+  "calls": [
+    {
+      "descriptor": {
+        "id": "tenant.reviews.decide",
+        "method": "POST",
+        "path": "/api/v1/tenant/reviews/{id}:decide",
+        "idempotent": true,
+        "revisioned": true
+      },
+      "pathArgs": [
+        "rv_1"
+      ],
+      "body": {
+        "decision": "approve",
+        "expected_revision": 7
+      },
+      "expect": {
+        "error": {
+          "code": 3901,
+          "retryClass": "R3",
+          "details": {
+            "current_revision": 9
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "requestCount": 1
+  }
+}

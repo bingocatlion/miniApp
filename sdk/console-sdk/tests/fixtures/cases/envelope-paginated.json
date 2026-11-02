@@ -1,0 +1,69 @@
+{
+  "name": "envelope-paginated",
+  "behavior": "2.2 paginated envelope → {items, pagination}",
+  "surface": "tenant",
+  "baseUrl": "https://api.example.com",
+  "token": "tok",
+  "server": [
+    {
+      "respond": {
+        "body": {
+          "code": 0,
+          "message": "ok",
+          "data": [
+            {
+              "id": "rv_1"
+            }
+          ],
+          "pagination": {
+            "page": 1,
+            "page_size": 20,
+            "total": 1,
+            "total_pages": 1
+          }
+        }
+      }
+    }
+  ],
+  "calls": [
+    {
+      "descriptor": {
+        "id": "tenant.reviews.list",
+        "method": "GET",
+        "path": "/api/v1/tenant/reviews",
+        "idempotent": false
+      },
+      "opts": {
+        "query": {
+          "page": 1,
+          "page_size": 20
+        }
+      },
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "id": "rv_1"
+            }
+          ],
+          "pagination": {
+            "page": 1,
+            "page_size": 20,
+            "total": 1,
+            "total_pages": 1
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "requests": [
+      {
+        "query": {
+          "page": "1",
+          "page_size": "20"
+        }
+      }
+    ]
+  }
+}
