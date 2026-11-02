@@ -1,9 +1,9 @@
-# 三个前端的页面开发计划（官网 / 开发者后台 / 平台管理后台）
+# 前端页面开发计划（官网 / 开发者后台 / 租户管理后台 / 平台管理后台）
 
 - 日期：2026-11-02
 - 状态：草案，待评审
 - 输入：
-  - 三份原型 `docs/product/prototypes/{website,developer,operations}/`，以及各自 README 的缺口与冲突清单；
+  - 四份原型 `docs/product/prototypes/{website,developer,tenant,operations}/`，以及各自 README 的缺口与冲突清单（租户原型制作中，见 §1.1）；
   - `docs/detailed-design/frontend/consoles.md` §6–§11；
   - `docs/contracts/catalog.json`、`docs/product/permissions.json`；
   - `docs/detailed-design/01-review-and-readiness.md` §8（F + MVP1–MVP5 阶段对照）。
@@ -17,6 +17,7 @@
 |---|---|---|---|
 | 官网 `website` | `apps/website` + VitePress 文档站 | `prototypes/website/`（10 页） | f8 任务 1.4、9.4：空页面、公告、语言 |
 | 开发者后台 `developer` | `apps/developer` | `prototypes/developer/`（30 页） | f8：登录、MFA、动态菜单、按钮码、i18n、品牌 |
+| 租户管理后台 `tenant` | `apps/tenant` | `prototypes/tenant/`（制作中） | f8：同上，外加租户品牌注入（consoles §10）和自定义域名 |
 | 平台管理后台 `ops` | `apps/ops` | `prototypes/operations/`（25 页） | f8：同上，外加租户切换器 |
 
 前提条件：
@@ -24,24 +25,25 @@
 2. **后端方法先于页面。** 每个页面任务列出所依赖的 catalog 方法。方法所在的 MVP 后端任务没有完成时，页面只能对 mock 开发，不能验收。
 3. **原型只作交互参考。** 原型里的「原型控制」条、状态切换面板和黄色「待确认」框，实现时一律删除。视觉以正式设计稿为准，原型的配色和插画都是占位。
 
-### 1.1 租户管理平台（2026-11-02 用户决定）
+### 1.1 租户管理后台（2026-11-02 用户决定）
 
 **MVP1 的单级审核由租户承担。** 平台复核属于两级审核，放到 MVP2。
 
-- 因此 MVP1 的上架主链路是：开发者提审 → 租户审核 → 发布。宿主绑定审批和租户成员管理也在**租户管理平台**（`apps/tenant`，`/api/v1/tenant`）上完成。
-- 本次原型没有覆盖租户管理平台。它是 MVP1 的前提：补一份原型（`prototypes/tenant/`），再按本文的方式拆进 MVP1 和 MVP2。
-- 本文暂不展开它的页面任务，原型完成后补进 §3。
+- MVP1 的上架主链路：开发者提审 → 租户审核 → 发布到已批准绑定的宿主。租户侧的审核、宿主登记、Host Key 和上架绑定审批都在租户管理后台（`apps/tenant`，`/api/v1/tenant`，aud `mp-tenant`）上完成。
+- 租户管理后台是独立应用，不与开发者后台或平台管理后台合并（consoles §1：四个 app 互不引用，CI 阻断相互 import）。审核工作台是 `packages/shared` 里的公共组件：租户版做单级审核，运营版加 `stage=platform` 做复核。
+- MVP1 的审核模式取 `tenant_only`（mp-review §1：`review_mode_override` 或套餐 `review_mode`）。MVP2 才启用 `tenant_then_platform`。
+- §3 的租户页面任务按 consoles §6.2 和 catalog 的 `tenant.*` 方法编写。原型 `prototypes/tenant/` 完成后，把它的缺口按 `T-` 前缀并入 §5。
 
 ## 2. 阶段总览
 
-| 阶段 | 官网 | 开发者后台 | 平台管理后台 |
-|---|---|---|---|
-| F（f8） | 骨架：首页、套餐静态页、公告、404、语言 | 登录、MFA、菜单、403/404/500 骨架 | 登录、MFA、菜单、租户切换器骨架 |
-| MVP1 上架主链路 | — | 账号与组织、小程序登记、版本上传、提审、发布、宿主绑定 | 小程序管理、运营账号与权限（租户审核在租户管理平台） |
-| MVP2 SaaS 运营 | 租户申请、套餐内容、公告内容 | 用量与配额、搜索、统计、多语言 | 平台复核工作台、租户、入驻申请、套餐、开发者组织、双人审批、审计、搜索与分析运维、系统设置 |
-| MVP3 开放能力 | 文档中心、我的授权 H5 | 服务器对接（OAuth 客户端、scope、Webhook）、授权用户、文件 | 授权中心：scope 与签名密钥 |
-| MVP4 规模与加固 | 合规页（隐私政策、服务条款） | 高危动作的禁用与 step-up 全覆盖 | 高危清单与双人审批对齐、紧急开关、限流可视化 |
-| MVP5 IM | — | 客服会话、配额（另行规划） | 实时凭据签发、IM 审核（另行规划） |
+| 阶段 | 官网 | 开发者后台 | 租户管理后台 | 平台管理后台 |
+|---|---|---|---|---|
+| F（f8） | 骨架：首页、套餐静态页、公告、404、语言 | 登录、MFA、菜单、403/404/500 骨架 | 登录、MFA、菜单、品牌注入骨架 | 登录、MFA、菜单、租户切换器骨架 |
+| MVP1 上架主链路 | — | 账号与组织、小程序登记、版本上传、提审、发布、宿主绑定 | 宿主与 Host Key、上架绑定审批、开发者组织审批、审核队列与工作台、审核模板、小程序管控、成员、基础设置 | 小程序管理、运营账号与权限 |
+| MVP2 SaaS 运营 | 租户申请、套餐内容、公告内容 | 用量与配额、搜索、统计、多语言 | 看板、组织详情、用量、搜索、统计、审计、品牌与域名、多语言覆盖、通知、推荐位、注销申请 | 平台复核工作台、租户、入驻申请、套餐、开发者组织、双人审批、审计、搜索与分析运维、系统设置 |
+| MVP3 开放能力 | 文档中心、我的授权 H5 | 服务器对接（OAuth 客户端、scope、Webhook）、授权用户、文件 | 能力申请裁决、认证策略、终端用户与授权撤销 | 授权中心：scope 与签名密钥 |
+| MVP4 规模与加固 | 合规页（隐私政策、服务条款） | 高危动作的禁用与 step-up 全覆盖 | 同左；自定义域名下的登录与品牌 | 高危清单与双人审批对齐、紧急开关、限流可视化 |
+| MVP5 IM | — | 客服会话、配额（另行规划） | 宿主推送凭据 | 实时凭据签发、IM 审核（另行规划） |
 
 每个 MVP 内部都按三个阶段推进，每个阶段的产出都能独立验收：
 1. **契约裁决**：关闭第 5 节中属于该 MVP 的缺口，更新 catalog 和 permissions.json，并重新生成 console-sdk。
@@ -73,6 +75,21 @@
 | D1.10 | `apps-detail-host-bindings` | 申请绑定宿主、查看状态 | `dev.apps.host_bindings.*` | D-08 |
 | D1.11 | `account`、`403`、`404`、`500` | 账号资料、MFA 管理；错误页 | `auth.user_info`、`auth.mfa.*` | D-10 |
 
+**租户管理后台**
+
+| 编号 | 页面（consoles §6.2 key） | 内容 | 方法 | 缺口 |
+|---|---|---|---|---|
+| T1.1 | `login`（pwd-login / reset-pwd / totp） | 登录，Logo 与主色按租户注入 | `auth.login`、`auth.mfa.*`、`public.tenant_branding.get` | — |
+| T1.2 | `home`（基础版） | 待办：待审核、待批绑定、待批组织 | `tenant.reviews.list`、`tenant.host_bindings.list`、`tenant.developer_orgs.list` | T-01 |
+| T1.3 | `host-apps`、`host-apps_detail`（资料、Host Key、上架绑定页签） | 宿主 App 登记、停用；Host Key 签发、轮换（7 天过渡）、吊销，secret 一次展示 | `tenant.host_apps.*`、`tenant.host_apps.keys.*` | — |
+| T1.4 | `host-bindings` | 待批准的上架绑定队列，批准或驳回（带原因） | `tenant.host_bindings.list/decide` | — |
+| T1.5 | `developer-orgs` | 开发者组织入驻审批、封禁、解封 | `tenant.developer_orgs.list/approve/suspend/unsuspend` | T-02 |
+| T1.6 | `reviews`、`reviews_detail` | 审核队列（领取、释放、自审拦截 3202）和工作台（包信息、校验报告、能力差异、历史、checklist、裁决 3201/3204/3901）；与运营版共用组件 | `tenant.reviews.*` | — |
+| T1.7 | `review-templates` | 审核模板 CRUD、默认模板 | `tenant.review_templates.*` | — |
+| T1.8 | `apps`、`apps_detail`（版本、发布页签） | 本租户小程序；强制下架、恢复、封禁、解封 | `tenant.apps.list/get/force_offline/restore/suspend/unsuspend` | — |
+| T1.9 | `members` | 租户成员加入、改角色、移除 | `tenant.members.*` | — |
+| T1.10 | `settings`（general、review-mode 页签） | 基本信息；审核模式（MVP1 固定 `tenant_only`，只读展示） | `tenant.settings.get/update` | T-03 |
+
 **平台管理后台**
 
 | 编号 | 页面 | 内容 | 方法 | 缺口 |
@@ -100,6 +117,19 @@
 | D2.2 | `search` | 全局搜索 | `dev.search` | — |
 | D2.3 | `apps-detail-analytics` | 启动与留存统计 | `dev.analytics.query` | D-08 |
 | D2.4 | `apps-detail-i18n` | 小程序多语言 | `dev.apps.i18n.*` | D-19 |
+
+**租户管理后台**
+
+| 编号 | 页面 | 内容 | 方法 | 缺口 |
+|---|---|---|---|---|
+| T2.1 | `home`（完整版） | 租户看板（consoles §7.5）：图表与下钻 | `tenant.dashboard.get` | — |
+| T2.2 | `developer-orgs_detail` | 组织资料、成员、小程序、用量 | `tenant.developer_orgs.get` | — |
+| T2.3 | `usage` | 配额用量 | `tenant.usage.get` | — |
+| T2.4 | `search`、`analytics`、`audit` | 租户内检索；统计（按宿主、小程序下钻，导出 CSV）；审计列表与导出 | `tenant.search`、`tenant.analytics.*`、`tenant.audit.*` | — |
+| T2.5 | `settings`（review-mode、locales、branding、domains、i18n、notify 页签） | 审核模式切到 `tenant_then_platform`；语言；品牌；自定义域名（仅 Owner）；文案覆盖；通知 | `tenant.settings.*`、`tenant.domains.*`、`tenant.i18n_overrides.*` | T-03 |
+| T2.6 | `featured` | 推荐位排序（可按宿主限定） | `tenant.featured.list/set` | — |
+| T2.7 | 全局 | 站内信抽屉 | `tenant.inbox.*` | — |
+| T2.8 | 待定 | 租户注销申请（`tenant.tombstone.request`，§6.2 没有页面入口） | `tenant.tombstone.request` | T-04 |
 
 **平台管理后台**
 
@@ -137,6 +167,14 @@
 | D3.4 | `apps-detail-files` | MPFile 文件管理 | `dev.files.*` | — |
 | D3.5 | `docs` | 跳转官网文档站 | — | W-13 |
 
+**租户管理后台**
+
+| 编号 | 页面 | 内容 | 方法 | 缺口 |
+|---|---|---|---|---|
+| T3.1 | `apps_detail`（能力申请页签） | 开发者能力 / scope 申请的裁决 | `tenant.apps.capabilities.decide` | — |
+| T3.2 | `settings`（auth-policy 页签） | 禁用 scope、强制 MFA 角色、用户来源默认值 | `tenant.auth_policy.get/update` | — |
+| T3.3 | `users`、`users_detail` | 终端用户封禁、解封；授权记录与撤销 | `tenant.users.*` | — |
+
 **平台管理后台**
 
 | 编号 | 页面 | 内容 | 方法 | 缺口 |
@@ -148,9 +186,11 @@
 
 | 编号 | 应用 | 内容 | 缺口 |
 |---|---|---|---|
-| H4.1 | 三端 | 「禁用不隐藏」的高危按钮、MFA step-up、1005 限流倒计时、离线横幅，在全部写操作上覆盖并加 E2E | D-04 |
+| H4.1 | 四个前端 | 「禁用不隐藏」的高危按钮、MFA step-up、1005 限流倒计时、离线横幅，在全部写操作上覆盖并加 E2E | D-04 |
 | H4.2 | 平台管理后台 | 第二审批清单与 permissions.json 对齐；`kill.*` 紧急开关；审批人规则 | O-C04、O-C06、O-G27 |
 | H4.3 | 官网 | 隐私政策、服务条款页及申请表单的同意勾选 | W-17 |
+| H4.4 | 租户管理后台 | 自定义域名下的登录、品牌注入与 Cookie 隔离的 E2E | — |
+| H4.5 | 租户管理后台 | 宿主推送凭据页签（feature im，归 MVP5） | — |
 
 ## 4. 每个阶段的验收
 
@@ -165,7 +205,8 @@
 以下编号沿用各原型 README 的编号，前缀表示来源：
 - `W-`：官网 README §4；
 - `D-`：开发者后台 README §6；
-- `O-C`、`O-G`：平台管理后台 README §7 的冲突与缺口。
+- `O-C`、`O-G`：平台管理后台 README §7 的冲突与缺口；
+- `T-`：租户管理后台。T-01 到 T-04 是编写本计划时发现的，原型完成后其 README 的条目接着编号并入。
 
 **每个 MVP 的第 1 阶段必须先关闭本 MVP 的条目。**
 
@@ -173,7 +214,10 @@
 
 | 编号 | 问题 | 建议裁决方向 |
 |---|---|---|
-| — | 租户管理平台原型缺失（§1.1；审核责任方已定为租户） | 补 `prototypes/tenant/`，并把它的缺口并入本节 |
+| — | 租户管理后台原型制作中（§1.1；审核责任方已定为租户） | 原型完成后把 `T-` 条目并入本节 |
+| T-01 | 首页待办没有聚合读方法，`tenant.dashboard.get` 的返回结构未定义，基础版只能拼各列表的 `total` | 定义 `tenant.dashboard.get` 的返回结构，MVP1 先用列表 `total` |
+| T-02 | 开发者组织入驻属于 MVP2（§8「开发者入驻」），但 MVP1 的开发者也必须先挂到某个租户下 | MVP1 先做手工审批（T1.5），自助入驻流程留到 MVP2 |
+| T-03 | `tenant_only` 审核模式需要套餐授予或运营显式放开（mp-review §1），MVP1 由谁设置未定 | MVP1 种子套餐的 `review_mode` 设为 `tenant_only`，租户侧只读 |
 | D-05 | 上传后的初始状态有 `validating`、`dev`、`uploaded` 三种写法 | 统一为 catalog 的 `validating`，并修正架构 G、H 节 |
 | D-04、O-C08 | 发布按钮在 Editor 下是隐藏还是禁用；Security 的高危动作是否也需要双人审批 | 发布按钮按 §5.2 隐藏，并修正 AC-REL-10；高危动作一律双人审批 |
 | D-06 | 缺少邀请列表与撤销方法 | 补 `dev.invites.list` / `revoke` |
@@ -197,6 +241,7 @@
 | W-04、W-05 | 套餐数据由运营维护，官网是否改为读取 `public.plans.list`；价格展示 |
 | W-06、W-12、W-14、W-15、W-16 | 案例页、公告维护入口与正文格式、语言代码（`en` 还是 `en-US`）、`VITE_APP_TITLE` 改为 Owl、「三端截图」 |
 | D-11、D-19 | `dev.usage.get` 的返回结构与层级；多语言的读取和删除方法 |
+| T-04 | `tenant.tombstone.request` 在 consoles §6.2 没有页面入口；注销后租户还能看到什么也未定义 |
 | O-G01、O-G02 | 平台复核工作台缺少 `admin.reviews.get` 和 checklist 模板来源 |
 | O-C01、O-C02、O-C03 | 路由 meta.roles 与方法权限不一致（Finance、Auditor） |
 | O-C04、O-C05、O-C06、O-C07 | 第二审批动作集合；审批人规则；发起人如何查看自己发起的审批 |
@@ -220,7 +265,7 @@ D-01（任务范围与路由树）、W-07（小程序广场）、O-G06（实时�
 ## 6. 下一步
 
 1. 评审本文，确认阶段归属。审核责任方已定（§1.1）。
-2. 补租户管理平台原型。
+2. 租户管理后台原型完成后，并入它的缺口（`T-` 前缀）。
 3. F 完成后创建 MVP1 OpenSpec：
    - 把 §3.1 的页面任务和 §5.1 的裁决写进 proposal、specs 和 tasks；
    - 后端方法与页面任务放在同一个 change 中，按方法依赖排序。
