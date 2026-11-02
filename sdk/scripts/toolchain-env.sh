@@ -6,8 +6,11 @@
 #   iOS:     DEVELOPER_DIR pointing at Xcode (xcode-select may point at the Command Line Tools)
 #   OHOS:    OHOS_NDK_HOME (OpenHarmony native SDK), CC/AR/linker for aarch64 / x86_64 OHOS
 #   Java:    JAVA_HOME (JDK 17 for Gradle)
+# Works when sourced from bash or zsh (no bash-only indirect expansion).
 
 _mp_first_dir() { for d in "$@"; do [[ -d "$d" ]] && { echo "$d"; return; }; done; }
+# Exports $1=$2 unless $1 already has a value (portable replacement for bash's ${!name}).
+_mp_default() { eval "[ -n \"\${$1:-}\" ] || export $1=\"\$2\""; }
 
 # Java
 export JAVA_HOME="${JAVA_HOME:-$(_mp_first_dir /opt/homebrew/opt/openjdk@17 /usr/local/opt/openjdk@17)}"
@@ -27,9 +30,9 @@ if [[ -n "${ANDROID_NDK_HOME:-}" ]]; then
     _rust="${_pair%%:*}"; _clang="${_pair##*:}${_api}-clang"
     _env="$(echo "$_rust" | tr '[:lower:]-' '[:upper:]_')"
     _cc_var="CC_$(echo "$_rust" | tr '-' '_')"; _ar_var="AR_$(echo "$_rust" | tr '-' '_')"
-    [[ -z "${!_cc_var:-}" ]] && export "$_cc_var=$_ndk_bin/$_clang"
-    [[ -z "${!_ar_var:-}" ]] && export "$_ar_var=$_ndk_bin/llvm-ar"
-    _ln="CARGO_TARGET_${_env}_LINKER"; [[ -z "${!_ln:-}" ]] && export "$_ln=$_ndk_bin/$_clang"
+    _mp_default "$_cc_var" "$_ndk_bin/$_clang"
+    _mp_default "$_ar_var" "$_ndk_bin/llvm-ar"
+    _mp_default "CARGO_TARGET_${_env}_LINKER" "$_ndk_bin/$_clang"
   done
 fi
 
@@ -44,9 +47,9 @@ if [[ -n "$OHOS_NDK_HOME" ]]; then
   for _t in aarch64-unknown-linux-ohos x86_64-unknown-linux-ohos; do
     _env="$(echo "$_t" | tr '[:lower:]-' '[:upper:]_')"
     _cc_var="CC_$(echo "$_t" | tr '-' '_')"; _ar_var="AR_$(echo "$_t" | tr '-' '_')"
-    [[ -z "${!_cc_var:-}" ]] && export "$_cc_var=$OHOS_NDK_HOME/llvm/bin/$_t-clang"
-    [[ -z "${!_ar_var:-}" ]] && export "$_ar_var=$OHOS_NDK_HOME/llvm/bin/llvm-ar"
-    _ln="CARGO_TARGET_${_env}_LINKER"; [[ -z "${!_ln:-}" ]] && export "$_ln=$OHOS_NDK_HOME/llvm/bin/$_t-clang"
+    _mp_default "$_cc_var" "$OHOS_NDK_HOME/llvm/bin/$_t-clang"
+    _mp_default "$_ar_var" "$OHOS_NDK_HOME/llvm/bin/llvm-ar"
+    _mp_default "CARGO_TARGET_${_env}_LINKER" "$OHOS_NDK_HOME/llvm/bin/$_t-clang"
   done
 fi
-unset -f _mp_first_dir
+unset -f _mp_first_dir _mp_default

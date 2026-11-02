@@ -1,110 +1,81 @@
 #!/usr/bin/env bash
-# Rebuild sdk/platforms/ios/MpSdk.xcframework from source (the prebuilt Mp xcframework / *.a were not migrated).
+# Build sdk/platforms/ios/MpSdk.xcframework and the Swift glue from source (f6 task 7.4; the prebuilt upstream
+# xcframework was not migrated). Slices: macos-arm64, ios-arm64, ios-arm64_x86_64-simulator (lipo of the two
+# simulator targets: xcodebuild rejects two separate simulator libraries).
 #
-# Usage: sdk/scripts/build-xcframework.sh [--targets t1,t2] [--profile release|dev] [--sync-swift] [--help]
-#   --targets     Rust targets to slice (default: aarch64-apple-darwin plus every installed iOS target among
-#                 aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios when an iOS SDK is available).
+# Usage: sdk/scripts/build-xcframework.sh [--profile release|dev] [--sync-swift] [--help]
 #   --profile     cargo profile (default: release).
-#   --sync-swift  copy the freshly generated MpSdk.swift / MpSdkFFI.h / MpSdkFFI.modulemap into
+#   --sync-swift  copy the generated MpSdk.swift / MpSdkFFI.h / MpSdkFFI.modulemap into
 #                 sdk/platforms/ios/Sources/MpSdk (keeps the Swift glue in lock-step with src/api.udl).
 # Env:
-#   CARGO_WORKSPACE_DIR  directory to run cargo from (default: repo root; mp-sdk-ffi must be a workspace member there).
+#   MP_SDK_FFI_FEATURES  ffi features, built with --no-default-features (default: native-tls,im,animation — the ffi
+#                        SdkClient wraps the IM client until the MpSdk facade, f6 groups 4 / 7).
 #   CARGO_TARGET_DIR     cargo target dir (default: <repo>/target).
-# Without full Xcode (`xcodebuild` unavailable) the xcframework is assembled by hand (Info.plist + slices), which
-# SwiftPM accepts for `swift build` on macOS; iOS device/simulator slices still need Xcode's iOS SDKs.
+# Needs full Xcode (DEVELOPER_DIR, set by sdk/scripts/toolchain-env.sh) and the rustup targets
+# aarch64-apple-darwin, aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SDK_DIR="$(dirname "$SCRIPT_DIR")"
 REPO_ROOT="$(dirname "$SDK_DIR")"
 IOS_DIR="$SDK_DIR/platforms/ios"
+FFI_DIR="$SDK_DIR/bindings-ffi"
 OUT="$IOS_DIR/MpSdk.xcframework"
-CARGO_WORKSPACE_DIR="${CARGO_WORKSPACE_DIR:-$REPO_ROOT}"
 TARGET_DIR="${CARGO_TARGET_DIR:-$REPO_ROOT/target}"
+FEATURES="${MP_SDK_FFI_FEATURES:-native-tls,im,animation}"
 PROFILE=release
 SYNC_SWIFT=false
-TARGETS=""
 LIB=libmp_sdk_ffi.a
+TARGETS=(aarch64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios)
 
 log() { echo "[build-xcframework] $*" >&2; }
-debug() { [ "${DEBUG:-}" = "build-xcframework" ] && echo "[debug build-xcframework] $*" >&2 || true; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --targets) TARGETS="$2"; shift 2 ;;
     --profile) PROFILE="$2"; shift 2 ;;
     --sync-swift) SYNC_SWIFT=true; shift ;;
-    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
     *) log "unknown argument: $1"; exit 2 ;;
   esac
 done
 
-# Pick default targets: host macOS slice plus installed iOS targets when an iOS SDK exists.
-if [ -z "$TARGETS" ]; then
-  TARGETS="aarch64-apple-darwin"
-  if xcrun --sdk iphoneos --show-sdk-path >/dev/null 2>&1; then
-    for t in aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios; do
-      rustup target list --installed 2>/dev/null | grep -qx "$t" && TARGETS="$TARGETS,$t"
-    done
-  else
-    log "no iOS SDK (full Xcode not selected); building macOS slice only"
-  fi
-fi
-IFS=',' read -r -a TARGET_LIST <<< "$TARGETS"
+# shellcheck source=/dev/null
+source "$SCRIPT_DIR/toolchain-env.sh"
+xcodebuild -version >/dev/null 2>&1 || { log "full Xcode required (set DEVELOPER_DIR)"; exit 2; }
 PROFILE_DIR=$([ "$PROFILE" = dev ] && echo debug || echo "$PROFILE")
-debug "targets=${TARGET_LIST[*]} profile=$PROFILE workspace=$CARGO_WORKSPACE_DIR target_dir=$TARGET_DIR"
 
-# 1. Build the static library per target (default features: native-tls; no ffmpeg-linked, see README-ffmpeg.md).
-for t in "${TARGET_LIST[@]}"; do
-  log "cargo build mp-sdk-ffi --target $t --profile $PROFILE"
-  (cd "$CARGO_WORKSPACE_DIR" && CARGO_TARGET_DIR="$TARGET_DIR" cargo build -p mp-sdk-ffi --lib --target "$t" --profile "$PROFILE")
+# 1. Static libraries per target.
+for t in "${TARGETS[@]}"; do
+  log "cargo build mp-sdk-ffi --target $t --profile $PROFILE --features $FEATURES"
+  (cd "$REPO_ROOT" && CARGO_TARGET_DIR="$TARGET_DIR" cargo build -p mp-sdk-ffi --lib --target "$t" \
+    --profile "$PROFILE" --no-default-features --features "$FEATURES")
 done
 
-# 2. Generate Swift glue + C header from the first slice (library mode reads the UniFFI metadata).
+# 2. Swift glue from the feature-filtered UDL that build.rs wrote for this feature set (UDL mode needs the file
+#    inside the crate; uniffi-bindgen defaults --config to the crate's uniffi.toml).
+UDL_SRC="$(ls -t "$TARGET_DIR"/aarch64-apple-ios/"$PROFILE_DIR"/build/mp-sdk-ffi-*/out/api.udl | head -1)"
+mkdir -p "$FFI_DIR/.bindgen"
+cp "$UDL_SRC" "$FFI_DIR/.bindgen/api.udl"
 GEN="$(mktemp -d)"; trap 'rm -rf "$GEN"' EXIT
-FIRST_LIB="$TARGET_DIR/${TARGET_LIST[0]}/$PROFILE_DIR/$LIB"
-log "uniffi-bindgen generate --library $FIRST_LIB --language swift"
-(cd "$CARGO_WORKSPACE_DIR" && CARGO_TARGET_DIR="$TARGET_DIR" cargo run -q -p mp-sdk-ffi --bin uniffi-bindgen -- \
-  generate --library "$FIRST_LIB" --language swift --out-dir "$GEN")
+(cd "$REPO_ROOT" && CARGO_TARGET_DIR="$TARGET_DIR" cargo run -q -p mp-sdk-ffi --bin uniffi-bindgen \
+  --no-default-features --features "$FEATURES" -- \
+  generate "$FFI_DIR/.bindgen/api.udl" --language swift --out-dir "$GEN")
+[ -f "$GEN/MpSdk.swift" ] || { log "uniffi-bindgen produced no MpSdk.swift"; exit 1; }
 mkdir -p "$GEN/Headers"
 cp "$GEN/MpSdkFFI.h" "$GEN/Headers/"
 cp "$GEN/MpSdkFFI.modulemap" "$GEN/Headers/module.modulemap"
 
-# 3. Assemble the xcframework.
+# 3. Universal simulator library, then the xcframework.
+SIM_DIR="$TARGET_DIR/ios-sim-universal/$PROFILE_DIR"
+mkdir -p "$SIM_DIR"
+lipo -create "$TARGET_DIR/aarch64-apple-ios-sim/$PROFILE_DIR/$LIB" "$TARGET_DIR/x86_64-apple-ios/$PROFILE_DIR/$LIB" \
+  -output "$SIM_DIR/$LIB"
 rm -rf "$OUT"
-slice_id() {  # Rust target -> xcframework library identifier / platform / variant
-  case "$1" in
-    aarch64-apple-darwin) echo "macos-arm64 macos -" ;;
-    x86_64-apple-darwin) echo "macos-x86_64 macos -" ;;
-    aarch64-apple-ios) echo "ios-arm64 ios -" ;;
-    aarch64-apple-ios-sim) echo "ios-arm64-simulator ios simulator" ;;
-    x86_64-apple-ios) echo "ios-x86_64-simulator ios simulator" ;;
-    *) log "unsupported target for xcframework: $1"; exit 2 ;;
-  esac
-}
-if xcodebuild -version >/dev/null 2>&1; then
-  args=()
-  for t in "${TARGET_LIST[@]}"; do args+=(-library "$TARGET_DIR/$t/$PROFILE_DIR/$LIB" -headers "$GEN/Headers"); done
-  xcodebuild -create-xcframework "${args[@]}" -output "$OUT"
-else
-  log "xcodebuild unavailable: assembling xcframework manually"
-  entries=""
-  for t in "${TARGET_LIST[@]}"; do
-    read -r id platform variant <<< "$(slice_id "$t")"
-    arch="${id#*-}"; arch="${arch%-simulator}"
-    mkdir -p "$OUT/$id"
-    cp "$TARGET_DIR/$t/$PROFILE_DIR/$LIB" "$OUT/$id/$LIB"
-    cp -R "$GEN/Headers" "$OUT/$id/Headers"
-    variant_xml=""
-    [ "$variant" != "-" ] && variant_xml="<key>SupportedPlatformVariant</key><string>$variant</string>"
-    entries="$entries<dict><key>BinaryPath</key><string>$LIB</string><key>HeadersPath</key><string>Headers</string><key>LibraryIdentifier</key><string>$id</string><key>LibraryPath</key><string>$LIB</string><key>SupportedArchitectures</key><array><string>$arch</string></array><key>SupportedPlatform</key><string>$platform</string>$variant_xml</dict>"
-  done
-  cat > "$OUT/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>AvailableLibraries</key><array>$entries</array><key>CFBundlePackageType</key><string>XFWK</string><key>XCFrameworkFormatVersion</key><string>1.0</string></dict></plist>
-PLIST
-fi
+xcodebuild -create-xcframework \
+  -library "$TARGET_DIR/aarch64-apple-darwin/$PROFILE_DIR/$LIB" -headers "$GEN/Headers" \
+  -library "$TARGET_DIR/aarch64-apple-ios/$PROFILE_DIR/$LIB" -headers "$GEN/Headers" \
+  -library "$SIM_DIR/$LIB" -headers "$GEN/Headers" \
+  -output "$OUT"
 log "xcframework: $OUT"
 
 # 4. Optionally sync the generated Swift glue into the package sources.

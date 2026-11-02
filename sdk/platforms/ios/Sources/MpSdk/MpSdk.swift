@@ -595,39 +595,39 @@ fileprivate struct FfiConverterData: FfiConverterRustBuffer {
 
 
 public protocol AnimationManagerProtocol : AnyObject {
-
+    
     func cacheStatsJson() throws  -> String
-
-    func clearFrameCache() throws
-
+    
+    func clearFrameCache() throws 
+    
     func createPlayerJson(assetId: String, optionsJson: String?) throws  -> String
-
+    
     func getPlayerJson(playerId: String) throws  -> String
-
+    
     func loadAnimationJson(data: Data, cacheKeyHint: String?) throws  -> String
-
+    
     func pause(playerId: String) throws  -> String
-
+    
     func play(playerId: String) throws  -> String
-
-    func releasePlayer(playerId: String) throws
-
+    
+    func releasePlayer(playerId: String) throws 
+    
     func renderCurrentFrameJson(playerId: String) throws  -> String
-
+    
     func runtimeInfoJson() throws  -> String
-
+    
     func seek(playerId: String, frameIndex: UInt32) throws  -> String
-
+    
     func setLoop(playerId: String, loopEnabled: Bool) throws  -> String
-
+    
     func setSpeed(playerId: String, speed: Float) throws  -> String
-
+    
     func setVisible(playerId: String, visible: Bool) throws  -> String
-
+    
     func stop(playerId: String) throws  -> String
-
+    
     func tickVisiblePlayersJson(deltaMs: UInt64) throws  -> String
-
+    
 }
 
 open class AnimationManager:
@@ -684,22 +684,22 @@ public convenience init() {
         try! rustCall { uniffi_mp_sdk_ffi_fn_free_animationmanager(pointer, $0) }
     }
 
+    
 
-
-
+    
 open func cacheStatsJson()throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_cache_stats_json(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func clearFrameCache()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_clear_frame_cache(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func createPlayerJson(assetId: String, optionsJson: String?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_create_player_json(self.uniffiClonePointer(),
@@ -708,7 +708,7 @@ open func createPlayerJson(assetId: String, optionsJson: String?)throws  -> Stri
     )
 })
 }
-
+    
 open func getPlayerJson(playerId: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_get_player_json(self.uniffiClonePointer(),
@@ -716,7 +716,7 @@ open func getPlayerJson(playerId: String)throws  -> String {
     )
 })
 }
-
+    
 open func loadAnimationJson(data: Data, cacheKeyHint: String?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_load_animation_json(self.uniffiClonePointer(),
@@ -725,7 +725,7 @@ open func loadAnimationJson(data: Data, cacheKeyHint: String?)throws  -> String 
     )
 })
 }
-
+    
 open func pause(playerId: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_pause(self.uniffiClonePointer(),
@@ -733,7 +733,7 @@ open func pause(playerId: String)throws  -> String {
     )
 })
 }
-
+    
 open func play(playerId: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_play(self.uniffiClonePointer(),
@@ -741,14 +741,14 @@ open func play(playerId: String)throws  -> String {
     )
 })
 }
-
+    
 open func releasePlayer(playerId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_release_player(self.uniffiClonePointer(),
         FfiConverterString.lower(playerId),$0
     )
 }
 }
-
+    
 open func renderCurrentFrameJson(playerId: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_render_current_frame_json(self.uniffiClonePointer(),
@@ -756,14 +756,14 @@ open func renderCurrentFrameJson(playerId: String)throws  -> String {
     )
 })
 }
-
+    
 open func runtimeInfoJson()throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_runtime_info_json(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func seek(playerId: String, frameIndex: UInt32)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_seek(self.uniffiClonePointer(),
@@ -772,7 +772,7 @@ open func seek(playerId: String, frameIndex: UInt32)throws  -> String {
     )
 })
 }
-
+    
 open func setLoop(playerId: String, loopEnabled: Bool)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_set_loop(self.uniffiClonePointer(),
@@ -781,7 +781,7 @@ open func setLoop(playerId: String, loopEnabled: Bool)throws  -> String {
     )
 })
 }
-
+    
 open func setSpeed(playerId: String, speed: Float)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_set_speed(self.uniffiClonePointer(),
@@ -790,7 +790,7 @@ open func setSpeed(playerId: String, speed: Float)throws  -> String {
     )
 })
 }
-
+    
 open func setVisible(playerId: String, visible: Bool)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_set_visible(self.uniffiClonePointer(),
@@ -799,7 +799,7 @@ open func setVisible(playerId: String, visible: Bool)throws  -> String {
     )
 })
 }
-
+    
 open func stop(playerId: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_stop(self.uniffiClonePointer(),
@@ -807,7 +807,7 @@ open func stop(playerId: String)throws  -> String {
     )
 })
 }
-
+    
 open func tickVisiblePlayersJson(deltaMs: UInt64)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_animationmanager_tick_visible_players_json(self.uniffiClonePointer(),
@@ -815,7 +815,7 @@ open func tickVisiblePlayersJson(deltaMs: UInt64)throws  -> String {
     )
 })
 }
-
+    
 
 }
 
@@ -874,19 +874,19 @@ public func FfiConverterTypeAnimationManager_lower(_ value: AnimationManager) ->
 
 
 public protocol AuthEventListener : AnyObject {
-
-    func onAuthStatusChanged(status: AuthStatus)
-
-    func onLoginFailed(errorMessage: String)
-
-    func onLoginSuccess(session: SessionInfo)
-
-    func onLogout()
-
-    func onTokenExpired()
-
-    func onTokenRefreshed(token: AuthToken)
-
+    
+    func onAuthStatusChanged(status: AuthStatus) 
+    
+    func onLoginFailed(errorMessage: String) 
+    
+    func onLoginSuccess(session: SessionInfo) 
+    
+    func onLogout() 
+    
+    func onTokenExpired() 
+    
+    func onTokenRefreshed(token: AuthToken) 
+    
 }
 
 open class AuthEventListenerImpl:
@@ -936,49 +936,49 @@ open class AuthEventListenerImpl:
         try! rustCall { uniffi_mp_sdk_ffi_fn_free_autheventlistener(pointer, $0) }
     }
 
+    
 
-
-
+    
 open func onAuthStatusChanged(status: AuthStatus) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_auth_status_changed(self.uniffiClonePointer(),
         FfiConverterTypeAuthStatus.lower(status),$0
     )
 }
 }
-
+    
 open func onLoginFailed(errorMessage: String) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_login_failed(self.uniffiClonePointer(),
         FfiConverterString.lower(errorMessage),$0
     )
 }
 }
-
+    
 open func onLoginSuccess(session: SessionInfo) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_login_success(self.uniffiClonePointer(),
         FfiConverterTypeSessionInfo.lower(session),$0
     )
 }
 }
-
+    
 open func onLogout() {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_logout(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func onTokenExpired() {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_token_expired(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func onTokenRefreshed(token: AuthToken) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_token_refreshed(self.uniffiClonePointer(),
         FfiConverterTypeAuthToken.lower(token),$0
     )
 }
 }
-
+    
 
 }
 // Magic number for the Rust proxy to call using the same mechanism as every other method,
@@ -1011,7 +1011,7 @@ fileprivate struct UniffiCallbackInterfaceAuthEventListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -1035,7 +1035,7 @@ fileprivate struct UniffiCallbackInterfaceAuthEventListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -1059,7 +1059,7 @@ fileprivate struct UniffiCallbackInterfaceAuthEventListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -1081,7 +1081,7 @@ fileprivate struct UniffiCallbackInterfaceAuthEventListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -1103,7 +1103,7 @@ fileprivate struct UniffiCallbackInterfaceAuthEventListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -1127,7 +1127,7 @@ fileprivate struct UniffiCallbackInterfaceAuthEventListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -1207,53 +1207,53 @@ public func FfiConverterTypeAuthEventListener_lower(_ value: AuthEventListener) 
 
 
 public protocol AuthManagerProtocol : AnyObject {
-
-    func changePassword(oldPassword: String, newPassword: String) throws
-
-    func disableMfa() throws
-
-    func enableMfa(method: String) throws
-
+    
+    func changePassword(oldPassword: String, newPassword: String) throws 
+    
+    func disableMfa() throws 
+    
+    func enableMfa(method: String) throws 
+    
     func getAccessToken()  -> String?
-
+    
     func getAuthStatus()  -> AuthStatus
-
+    
     func getRefreshToken()  -> String?
-
+    
     func getSessionInfo()  -> SessionInfo?
-
+    
     func getSupportedAuthMethods()  -> [String]
-
+    
     func getTokenExpiry()  -> UInt64?
-
+    
     func getTokenInfo()  -> AuthToken?
-
+    
     func isAuthenticated()  -> Bool
-
+    
     func isTokenExpired()  -> Bool
-
-    func login(username: String, password: String) throws
-
-    func loginWithToken(token: String) throws
-
-    func logout() throws
-
-    func logoutAllDevices() throws
-
-    func refreshToken() throws
-
-    func resetPassword(email: String) throws
-
-    func revokeToken() throws
-
-    func setAuthEventListener(listener: AuthEventListener?)
-
-    func updateSessionMetadata(metadata: [String: String]) throws
-
-    func validateCredentials(username: String, password: String) throws
-
-    func verifyMfaCode(code: String) throws
-
+    
+    func login(username: String, password: String) throws 
+    
+    func loginWithToken(token: String) throws 
+    
+    func logout() throws 
+    
+    func logoutAllDevices() throws 
+    
+    func refreshToken() throws 
+    
+    func resetPassword(email: String) throws 
+    
+    func revokeToken() throws 
+    
+    func setAuthEventListener(listener: AuthEventListener?) 
+    
+    func updateSessionMetadata(metadata: [String: String]) throws 
+    
+    func validateCredentials(username: String, password: String) throws 
+    
+    func verifyMfaCode(code: String) throws 
+    
 }
 
 open class AuthManager:
@@ -1311,9 +1311,9 @@ public convenience init(apiEndpoint: String)throws  {
         try! rustCall { uniffi_mp_sdk_ffi_fn_free_authmanager(pointer, $0) }
     }
 
+    
 
-
-
+    
 open func changePassword(oldPassword: String, newPassword: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_authmanager_change_password(self.uniffiClonePointer(),
         FfiConverterString.lower(oldPassword),
@@ -1321,83 +1321,83 @@ open func changePassword(oldPassword: String, newPassword: String)throws  {try r
     )
 }
 }
-
+    
 open func disableMfa()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_authmanager_disable_mfa(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func enableMfa(method: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_authmanager_enable_mfa(self.uniffiClonePointer(),
         FfiConverterString.lower(method),$0
     )
 }
 }
-
+    
 open func getAccessToken() -> String? {
     return try!  FfiConverterOptionString.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_authmanager_get_access_token(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getAuthStatus() -> AuthStatus {
     return try!  FfiConverterTypeAuthStatus.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_authmanager_get_auth_status(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getRefreshToken() -> String? {
     return try!  FfiConverterOptionString.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_authmanager_get_refresh_token(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getSessionInfo() -> SessionInfo? {
     return try!  FfiConverterOptionTypeSessionInfo.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_authmanager_get_session_info(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getSupportedAuthMethods() -> [String] {
     return try!  FfiConverterSequenceString.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_authmanager_get_supported_auth_methods(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getTokenExpiry() -> UInt64? {
     return try!  FfiConverterOptionUInt64.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_authmanager_get_token_expiry(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getTokenInfo() -> AuthToken? {
     return try!  FfiConverterOptionTypeAuthToken.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_authmanager_get_token_info(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func isAuthenticated() -> Bool {
     return try!  FfiConverterBool.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_authmanager_is_authenticated(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func isTokenExpired() -> Bool {
     return try!  FfiConverterBool.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_authmanager_is_token_expired(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func login(username: String, password: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_authmanager_login(self.uniffiClonePointer(),
         FfiConverterString.lower(username),
@@ -1405,59 +1405,59 @@ open func login(username: String, password: String)throws  {try rustCallWithErro
     )
 }
 }
-
+    
 open func loginWithToken(token: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_authmanager_login_with_token(self.uniffiClonePointer(),
         FfiConverterString.lower(token),$0
     )
 }
 }
-
+    
 open func logout()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_authmanager_logout(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func logoutAllDevices()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_authmanager_logout_all_devices(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func refreshToken()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_authmanager_refresh_token(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func resetPassword(email: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_authmanager_reset_password(self.uniffiClonePointer(),
         FfiConverterString.lower(email),$0
     )
 }
 }
-
+    
 open func revokeToken()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_authmanager_revoke_token(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func setAuthEventListener(listener: AuthEventListener?) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_authmanager_set_auth_event_listener(self.uniffiClonePointer(),
         FfiConverterOptionTypeAuthEventListener.lower(listener),$0
     )
 }
 }
-
+    
 open func updateSessionMetadata(metadata: [String: String])throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_authmanager_update_session_metadata(self.uniffiClonePointer(),
         FfiConverterDictionaryStringString.lower(metadata),$0
     )
 }
 }
-
+    
 open func validateCredentials(username: String, password: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_authmanager_validate_credentials(self.uniffiClonePointer(),
         FfiConverterString.lower(username),
@@ -1465,14 +1465,14 @@ open func validateCredentials(username: String, password: String)throws  {try ru
     )
 }
 }
-
+    
 open func verifyMfaCode(code: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_authmanager_verify_mfa_code(self.uniffiClonePointer(),
         FfiConverterString.lower(code),$0
     )
 }
 }
-
+    
 
 }
 
@@ -1531,15 +1531,15 @@ public func FfiConverterTypeAuthManager_lower(_ value: AuthManager) -> UnsafeMut
 
 
 public protocol ConnectionStateListener : AnyObject {
-
-    func onConnectionError(errorMessage: String)
-
-    func onNetworkQualityChanged(qualityScore: Double)
-
-    func onReconnectAttempt(attemptNumber: UInt32, maxAttempts: UInt32)
-
-    func onStateChange(state: ConnectionState)
-
+    
+    func onConnectionError(errorMessage: String) 
+    
+    func onNetworkQualityChanged(qualityScore: Double) 
+    
+    func onReconnectAttempt(attemptNumber: UInt32, maxAttempts: UInt32) 
+    
+    func onStateChange(state: ConnectionState) 
+    
 }
 
 open class ConnectionStateListenerImpl:
@@ -1589,23 +1589,23 @@ open class ConnectionStateListenerImpl:
         try! rustCall { uniffi_mp_sdk_ffi_fn_free_connectionstatelistener(pointer, $0) }
     }
 
+    
 
-
-
+    
 open func onConnectionError(errorMessage: String) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_connection_error(self.uniffiClonePointer(),
         FfiConverterString.lower(errorMessage),$0
     )
 }
 }
-
+    
 open func onNetworkQualityChanged(qualityScore: Double) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_network_quality_changed(self.uniffiClonePointer(),
         FfiConverterDouble.lower(qualityScore),$0
     )
 }
 }
-
+    
 open func onReconnectAttempt(attemptNumber: UInt32, maxAttempts: UInt32) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_reconnect_attempt(self.uniffiClonePointer(),
         FfiConverterUInt32.lower(attemptNumber),
@@ -1613,14 +1613,14 @@ open func onReconnectAttempt(attemptNumber: UInt32, maxAttempts: UInt32) {try! r
     )
 }
 }
-
+    
 open func onStateChange(state: ConnectionState) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_state_change(self.uniffiClonePointer(),
         FfiConverterTypeConnectionState.lower(state),$0
     )
 }
 }
-
+    
 
 }
 
@@ -1647,7 +1647,7 @@ fileprivate struct UniffiCallbackInterfaceConnectionStateListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -1671,7 +1671,7 @@ fileprivate struct UniffiCallbackInterfaceConnectionStateListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -1697,7 +1697,7 @@ fileprivate struct UniffiCallbackInterfaceConnectionStateListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -1721,7 +1721,7 @@ fileprivate struct UniffiCallbackInterfaceConnectionStateListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -1801,57 +1801,57 @@ public func FfiConverterTypeConnectionStateListener_lower(_ value: ConnectionSta
 
 
 public protocol FileClientProtocol : AnyObject {
-
-    func abortChunkedUpload(uploadId: String) throws
-
+    
+    func abortChunkedUpload(uploadId: String) throws 
+    
     func appId()  -> Int64
-
+    
     func calculateFileChecksum(fileData: Data) throws  -> String
-
-    func cancelOperation(operationId: String) throws
-
+    
+    func cancelOperation(operationId: String) throws 
+    
     func completeChunkedUpload(uploadId: String) throws  -> String
-
+    
     func copyFile(fileId: String, newFilename: String) throws  -> String
-
-    func deleteFile(fileId: String) throws
-
+    
+    func deleteFile(fileId: String) throws 
+    
     func downloadRange(fileId: String, startByte: UInt64, endByte: UInt64, progressListener: ProgressListener?) throws  -> Data
-
+    
     func downloadWithProgress(fileId: String, progressListener: ProgressListener?) throws  -> Data
-
+    
     func drainFileRuntimeDiagnostics() throws  -> [FileRuntimeDiagnostic]
-
+    
     func generateFileId(appId: Int64, userId: Int64, encryptType: Int32, contentType: Int32, bucket: String) throws  -> String
-
+    
     func getActiveOperations()  -> [FileOperation]
-
+    
     func getFileInfo(fileId: String) throws  -> FileInfo
-
+    
     func getOperationStatus(operationId: String) throws  -> FileOperation
-
+    
     func listFiles(limit: UInt32?, cursor: String?) throws  -> [FileInfo]
-
-    func pauseOperation(operationId: String) throws
-
-    func resumeOperation(operationId: String) throws
-
-    func setAppId(appId: Int64) throws
-
-    func setFileOperationListener(listener: FileOperationListener?)
-
+    
+    func pauseOperation(operationId: String) throws 
+    
+    func resumeOperation(operationId: String) throws 
+    
+    func setAppId(appId: Int64) throws 
+    
+    func setFileOperationListener(listener: FileOperationListener?) 
+    
     func startChunkedUpload(filename: String, totalSize: UInt64, metadata: [String: String]?) throws  -> String
-
-    func updateFileMetadata(fileId: String, metadata: [String: String]) throws
-
-    func uploadChunk(uploadId: String, chunkIndex: UInt32, chunkData: Data, progressListener: ProgressListener?) throws
-
+    
+    func updateFileMetadata(fileId: String, metadata: [String: String]) throws 
+    
+    func uploadChunk(uploadId: String, chunkIndex: UInt32, chunkData: Data, progressListener: ProgressListener?) throws 
+    
     func uploadFileWithMetadata(fileData: Data, filename: String, metadata: [String: String]?, progressListener: ProgressListener?) throws  -> String
-
+    
     func uploadWithProgress(fileData: Data, filename: String, progressListener: ProgressListener?) throws  -> String
-
-    func verifyFileIntegrity(fileId: String, expectedChecksum: String) throws
-
+    
+    func verifyFileIntegrity(fileId: String, expectedChecksum: String) throws 
+    
 }
 
 open class FileClient:
@@ -1910,23 +1910,23 @@ public convenience init(apiEndpoint: String, authManager: AuthManager)throws  {
         try! rustCall { uniffi_mp_sdk_ffi_fn_free_fileclient(pointer, $0) }
     }
 
+    
 
-
-
+    
 open func abortChunkedUpload(uploadId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_fileclient_abort_chunked_upload(self.uniffiClonePointer(),
         FfiConverterString.lower(uploadId),$0
     )
 }
 }
-
+    
 open func appId() -> Int64 {
     return try!  FfiConverterInt64.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_fileclient_app_id(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func calculateFileChecksum(fileData: Data)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_fileclient_calculate_file_checksum(self.uniffiClonePointer(),
@@ -1934,14 +1934,14 @@ open func calculateFileChecksum(fileData: Data)throws  -> String {
     )
 })
 }
-
+    
 open func cancelOperation(operationId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_fileclient_cancel_operation(self.uniffiClonePointer(),
         FfiConverterString.lower(operationId),$0
     )
 }
 }
-
+    
 open func completeChunkedUpload(uploadId: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_fileclient_complete_chunked_upload(self.uniffiClonePointer(),
@@ -1949,7 +1949,7 @@ open func completeChunkedUpload(uploadId: String)throws  -> String {
     )
 })
 }
-
+    
 open func copyFile(fileId: String, newFilename: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_fileclient_copy_file(self.uniffiClonePointer(),
@@ -1958,14 +1958,14 @@ open func copyFile(fileId: String, newFilename: String)throws  -> String {
     )
 })
 }
-
+    
 open func deleteFile(fileId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_fileclient_delete_file(self.uniffiClonePointer(),
         FfiConverterString.lower(fileId),$0
     )
 }
 }
-
+    
 open func downloadRange(fileId: String, startByte: UInt64, endByte: UInt64, progressListener: ProgressListener?)throws  -> Data {
     return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_fileclient_download_range(self.uniffiClonePointer(),
@@ -1976,7 +1976,7 @@ open func downloadRange(fileId: String, startByte: UInt64, endByte: UInt64, prog
     )
 })
 }
-
+    
 open func downloadWithProgress(fileId: String, progressListener: ProgressListener?)throws  -> Data {
     return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_fileclient_download_with_progress(self.uniffiClonePointer(),
@@ -1985,14 +1985,14 @@ open func downloadWithProgress(fileId: String, progressListener: ProgressListene
     )
 })
 }
-
+    
 open func drainFileRuntimeDiagnostics()throws  -> [FileRuntimeDiagnostic] {
     return try  FfiConverterSequenceTypeFileRuntimeDiagnostic.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_fileclient_drain_file_runtime_diagnostics(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func generateFileId(appId: Int64, userId: Int64, encryptType: Int32, contentType: Int32, bucket: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_fileclient_generate_file_id(self.uniffiClonePointer(),
@@ -2004,14 +2004,14 @@ open func generateFileId(appId: Int64, userId: Int64, encryptType: Int32, conten
     )
 })
 }
-
+    
 open func getActiveOperations() -> [FileOperation] {
     return try!  FfiConverterSequenceTypeFileOperation.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_fileclient_get_active_operations(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getFileInfo(fileId: String)throws  -> FileInfo {
     return try  FfiConverterTypeFileInfo.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_fileclient_get_file_info(self.uniffiClonePointer(),
@@ -2019,7 +2019,7 @@ open func getFileInfo(fileId: String)throws  -> FileInfo {
     )
 })
 }
-
+    
 open func getOperationStatus(operationId: String)throws  -> FileOperation {
     return try  FfiConverterTypeFileOperation.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_fileclient_get_operation_status(self.uniffiClonePointer(),
@@ -2027,7 +2027,7 @@ open func getOperationStatus(operationId: String)throws  -> FileOperation {
     )
 })
 }
-
+    
 open func listFiles(limit: UInt32?, cursor: String?)throws  -> [FileInfo] {
     return try  FfiConverterSequenceTypeFileInfo.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_fileclient_list_files(self.uniffiClonePointer(),
@@ -2036,35 +2036,35 @@ open func listFiles(limit: UInt32?, cursor: String?)throws  -> [FileInfo] {
     )
 })
 }
-
+    
 open func pauseOperation(operationId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_fileclient_pause_operation(self.uniffiClonePointer(),
         FfiConverterString.lower(operationId),$0
     )
 }
 }
-
+    
 open func resumeOperation(operationId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_fileclient_resume_operation(self.uniffiClonePointer(),
         FfiConverterString.lower(operationId),$0
     )
 }
 }
-
+    
 open func setAppId(appId: Int64)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_fileclient_set_app_id(self.uniffiClonePointer(),
         FfiConverterInt64.lower(appId),$0
     )
 }
 }
-
+    
 open func setFileOperationListener(listener: FileOperationListener?) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_fileclient_set_file_operation_listener(self.uniffiClonePointer(),
         FfiConverterOptionTypeFileOperationListener.lower(listener),$0
     )
 }
 }
-
+    
 open func startChunkedUpload(filename: String, totalSize: UInt64, metadata: [String: String]?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_fileclient_start_chunked_upload(self.uniffiClonePointer(),
@@ -2074,7 +2074,7 @@ open func startChunkedUpload(filename: String, totalSize: UInt64, metadata: [Str
     )
 })
 }
-
+    
 open func updateFileMetadata(fileId: String, metadata: [String: String])throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_fileclient_update_file_metadata(self.uniffiClonePointer(),
         FfiConverterString.lower(fileId),
@@ -2082,7 +2082,7 @@ open func updateFileMetadata(fileId: String, metadata: [String: String])throws  
     )
 }
 }
-
+    
 open func uploadChunk(uploadId: String, chunkIndex: UInt32, chunkData: Data, progressListener: ProgressListener?)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_fileclient_upload_chunk(self.uniffiClonePointer(),
         FfiConverterString.lower(uploadId),
@@ -2092,7 +2092,7 @@ open func uploadChunk(uploadId: String, chunkIndex: UInt32, chunkData: Data, pro
     )
 }
 }
-
+    
 open func uploadFileWithMetadata(fileData: Data, filename: String, metadata: [String: String]?, progressListener: ProgressListener?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_fileclient_upload_file_with_metadata(self.uniffiClonePointer(),
@@ -2103,7 +2103,7 @@ open func uploadFileWithMetadata(fileData: Data, filename: String, metadata: [St
     )
 })
 }
-
+    
 open func uploadWithProgress(fileData: Data, filename: String, progressListener: ProgressListener?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_fileclient_upload_with_progress(self.uniffiClonePointer(),
@@ -2113,7 +2113,7 @@ open func uploadWithProgress(fileData: Data, filename: String, progressListener:
     )
 })
 }
-
+    
 open func verifyFileIntegrity(fileId: String, expectedChecksum: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_fileclient_verify_file_integrity(self.uniffiClonePointer(),
         FfiConverterString.lower(fileId),
@@ -2121,7 +2121,7 @@ open func verifyFileIntegrity(fileId: String, expectedChecksum: String)throws  {
     )
 }
 }
-
+    
 
 }
 
@@ -2180,213 +2180,213 @@ public func FfiConverterTypeFileClient_lower(_ value: FileClient) -> UnsafeMutab
 
 
 public protocol FileManagerProtocol : AnyObject {
-
+    
     func applyCacheCleanupPolicy() throws  -> UInt64
-
-    func cancelFileResourceTask(taskId: String) throws
-
-    func cancelMediaTask(taskId: String) throws
-
-    func cancelTransfer(taskId: String) throws
-
-    func clearCache()
-
-    func clearCacheForFile(fileId: String)
-
+    
+    func cancelFileResourceTask(taskId: String) throws 
+    
+    func cancelMediaTask(taskId: String) throws 
+    
+    func cancelTransfer(taskId: String) throws 
+    
+    func clearCache() 
+    
+    func clearCacheForFile(fileId: String) 
+    
     func compressCachedImage(fileId: String, quality: UInt8) throws  -> String
-
+    
     func cropCachedImage(fileId: String, targetWidth: UInt32, targetHeight: UInt32) throws  -> String
-
+    
     func decodeCachedWebmFirstFramePng(fileId: String) throws  -> String
-
+    
     func decodeCachedWebmFrameSequenceJson(fileId: String, maxFrames: UInt32, fallbackFrameIntervalMs: UInt32) throws  -> String
-
+    
     func decodeCachedWebmRgbaFrameSequenceJson(fileId: String, maxFrames: UInt32, fallbackFrameIntervalMs: UInt32) throws  -> String
-
-    func deleteMultipleFiles(fileIds: [String]) throws
-
+    
+    func deleteMultipleFiles(fileIds: [String]) throws 
+    
     func downloadFile(fileId: String, progressListener: ProgressListener?) throws  -> Data
-
-    func downloadFileChunkedToPath(fileId: String, localPath: String, chunkSize: UInt64, progressListener: ProgressListener?) throws
-
+    
+    func downloadFileChunkedToPath(fileId: String, localPath: String, chunkSize: UInt64, progressListener: ProgressListener?) throws 
+    
     func downloadFileToPath(fileId: String, localPath: String, progressListener: ProgressListener?) throws  -> Data
-
+    
     func downloadMultipleFiles(fileIds: [String], progressListener: ProgressListener?) throws  -> [Data]
-
+    
     func drainFileRuntimeDiagnostics() throws  -> [FileRuntimeDiagnostic]
-
+    
     func enqueueDownloadFile(fileId: String) throws  -> FileTransferTask
-
+    
     func enqueueDownloadFileToPath(fileId: String, localPath: String) throws  -> FileTransferTask
-
+    
     func enqueueGetOrPrepareFileToPathJson(fileId: String, localPath: String, optionsJson: String?) throws  -> String
-
+    
     func enqueueGetOrPrepareMediaJson(fileId: String, optionsJson: String?) throws  -> String
-
+    
     func enqueueMediaCompositionJson(requestJson: String) throws  -> MediaTask
-
+    
     func enqueueMediaCompositionJsonWithProgress(requestJson: String, progressListener: ProgressListener?) throws  -> MediaTask
-
+    
     func enqueueMediaTaskJson(requestJson: String) throws  -> MediaTask
-
+    
     func enqueueMediaTaskJsonWithProgress(requestJson: String, progressListener: ProgressListener?) throws  -> MediaTask
-
+    
     func enqueuePrepareAndUploadFileFromBytesJson(fileData: Data, filename: String, mimeType: String?, uploadOptionsJson: String?) throws  -> String
-
+    
     func enqueuePrepareAndUploadFileFromPathJson(localPath: String, mimeType: String?, uploadOptionsJson: String?) throws  -> String
-
+    
     func enqueuePrepareAndUploadVideoExtractingCoverJson(videoLocalFileId: String, optionsJson: String?) throws  -> String
-
+    
     func enqueuePrepareAndUploadVideoWithCoverJson(videoLocalFileId: String, coverLocalFileId: String, optionsJson: String?) throws  -> String
-
+    
     func enqueueUploadCachedFileJson(localFileId: String, optionsJson: String?) throws  -> String
-
+    
     func enqueueUploadFile(fileData: Data, filename: String) throws  -> FileTransferTask
-
+    
     func ffmpegProbeJson()  -> String
-
+    
     func getCacheLimit()  -> UInt64
-
+    
     func getCacheSize()  -> UInt64
-
+    
     func getCacheStatsReportJson() throws  -> String
-
+    
     func getCachedFiles()  -> [FileInfo]
-
+    
     func getChunkSize()  -> UInt32
-
+    
     func getFileResourceTaskJson(taskId: String) throws  -> String
-
+    
     func getFileResourceTaskRequestJson(taskId: String) throws  -> String?
-
+    
     func getFileSendRecord(recordId: String) throws  -> FileSendRecord
-
+    
     func getMaxConcurrentOperations()  -> UInt32
-
+    
     func getMediaTaskJson(taskId: String) throws  -> String
-
+    
     func getNetworkStats()  -> NetworkStats
-
+    
     func getOrDownloadCachedFileJson(fileId: String, optionsJson: String?, progressListener: ProgressListener?) throws  -> String
-
+    
     func getOrDownloadCachedVariantJson(fileId: String, variantJson: String, optionsJson: String?, progressListener: ProgressListener?) throws  -> String
-
+    
     func getOrPrepareFileJson(fileId: String, optionsJson: String?, progressListener: ProgressListener?) throws  -> String
-
+    
     func getOrPrepareMediaJson(fileId: String, optionsJson: String?, progressListener: ProgressListener?) throws  -> String
-
+    
     func getResumableOperations()  -> [FileOperation]
-
+    
     func getStorageStats()  -> StorageStats
-
+    
     func getTransferTask(taskId: String) throws  -> FileTransferTask
-
+    
     func importLocalMediaFile(localPath: String, fileIdHint: String?) throws  -> String
-
+    
     func isFileSynced(fileId: String)  -> Bool
-
+    
     func listFileResourceTasksJson() throws  -> String
-
+    
     func listFileSendRecords(fileId: String?, status: String?) throws  -> [FileSendRecord]
-
+    
     func listMediaTasksJson(status: String?) throws  -> String
-
+    
     func listTransferTasks(kind: FileTransferKind?, status: FileTransferStatus?)  -> [FileTransferTask]
-
+    
     func mediaCompositionCapabilitiesJson()  -> String
-
-    func optimizeCache() throws
-
-    func pauseAllDownloads() throws
-
-    func pauseAllUploads() throws
-
-    func pauseFileResourceTask(taskId: String) throws
-
-    func pauseTransfer(taskId: String) throws
-
+    
+    func optimizeCache() throws 
+    
+    func pauseAllDownloads() throws 
+    
+    func pauseAllUploads() throws 
+    
+    func pauseFileResourceTask(taskId: String) throws 
+    
+    func pauseTransfer(taskId: String) throws 
+    
     func prepareAndUploadFileFromBytesJson(fileData: Data, filename: String, mimeType: String?, uploadOptionsJson: String?, progressListener: ProgressListener?) throws  -> String
-
+    
     func prepareAndUploadFileFromPathJson(localPath: String, mimeType: String?, uploadOptionsJson: String?, progressListener: ProgressListener?) throws  -> String
-
+    
     func prepareAndUploadVideoExtractingCoverJson(videoLocalFileId: String, optionsJson: String?, progressListener: ProgressListener?) throws  -> String
-
+    
     func prepareAndUploadVideoWithCoverJson(videoLocalFileId: String, coverLocalFileId: String, optionsJson: String?, progressListener: ProgressListener?) throws  -> String
-
+    
     func prepareLocalFileFromBytesJson(fileData: Data, filename: String, mimeType: String?) throws  -> String
-
+    
     func prepareLocalFileFromPathJson(localPath: String, mimeType: String?) throws  -> String
-
+    
     func probeCachedFileJson(fileId: String, variantJson: String?) throws  -> String
-
+    
     func probeCachedMediaJson(fileId: String) throws  -> String
-
+    
     func reconcileCacheIndexJson() throws  -> String
-
+    
     func recordFileSend(fileId: String, recipient: String, caption: String?, messageId: String?, transferTaskId: String?) throws  -> FileSendRecord
-
-    func releaseUsableFile(handleId: String) throws
-
-    func removeCachedFileFamily(fileId: String) throws
-
-    func removeCachedVariantJson(fileId: String, variantJson: String) throws
-
-    func removeFileResourceTask(taskId: String) throws
-
-    func removeFileSendRecord(recordId: String) throws
-
+    
+    func releaseUsableFile(handleId: String) throws 
+    
+    func removeCachedFileFamily(fileId: String) throws 
+    
+    func removeCachedVariantJson(fileId: String, variantJson: String) throws 
+    
+    func removeFileResourceTask(taskId: String) throws 
+    
+    func removeFileSendRecord(recordId: String) throws 
+    
     func removeFileSendRecordsForFile(fileId: String) throws  -> UInt64
-
-    func removeTransfer(taskId: String) throws
-
-    func resumeAllDownloads() throws
-
-    func resumeAllUploads() throws
-
-    func resumeDownload(downloadId: String, progressListener: ProgressListener?) throws
-
-    func resumeFileResourceTask(taskId: String) throws
-
-    func resumeTransfer(taskId: String) throws
-
-    func resumeUpload(uploadId: String, progressListener: ProgressListener?) throws
-
-    func retryTransfer(taskId: String) throws
-
+    
+    func removeTransfer(taskId: String) throws 
+    
+    func resumeAllDownloads() throws 
+    
+    func resumeAllUploads() throws 
+    
+    func resumeDownload(downloadId: String, progressListener: ProgressListener?) throws 
+    
+    func resumeFileResourceTask(taskId: String) throws 
+    
+    func resumeTransfer(taskId: String) throws 
+    
+    func resumeUpload(uploadId: String, progressListener: ProgressListener?) throws 
+    
+    func retryTransfer(taskId: String) throws 
+    
     func searchCachedFilesJson(keyword: String?, bucket: String?, domain: String?, sceneKey: String?, mimePrefix: String?, limit: UInt32) throws  -> String
-
-    func setCacheCleanupPolicy(maxSizeBytes: UInt64, targetSizeBytes: UInt64, strategy: Int32, keepRecentFiles: UInt32) throws
-
-    func setCacheLimit(limit: UInt64)
-
-    func setChunkSize(chunkSize: UInt32)
-
-    func setDownloadConcurrency(maxDownloads: UInt32)
-
-    func setFileOperationListener(listener: FileOperationListener?)
-
-    func setMaxConcurrentOperations(maxOperations: UInt32)
-
-    func setPlatformMediaCompositionProcessor(processor: PlatformMediaCompositionProcessor?)
-
-    func setPlatformMediaProcessor(processor: PlatformMediaProcessor?)
-
-    func setUploadConcurrency(maxUploads: UInt32)
-
-    func syncFile(fileId: String) throws
-
-    func syncWithServer() throws
-
+    
+    func setCacheCleanupPolicy(maxSizeBytes: UInt64, targetSizeBytes: UInt64, strategy: Int32, keepRecentFiles: UInt32) throws 
+    
+    func setCacheLimit(limit: UInt64) 
+    
+    func setChunkSize(chunkSize: UInt32) 
+    
+    func setDownloadConcurrency(maxDownloads: UInt32) 
+    
+    func setFileOperationListener(listener: FileOperationListener?) 
+    
+    func setMaxConcurrentOperations(maxOperations: UInt32) 
+    
+    func setPlatformMediaCompositionProcessor(processor: PlatformMediaCompositionProcessor?) 
+    
+    func setPlatformMediaProcessor(processor: PlatformMediaProcessor?) 
+    
+    func setUploadConcurrency(maxUploads: UInt32) 
+    
+    func syncFile(fileId: String) throws 
+    
+    func syncWithServer() throws 
+    
     func updateFileSendRecordStatus(recordId: String, status: String, messageId: String?, errorMessage: String?) throws  -> FileSendRecord
-
+    
     func uploadCachedFileJson(localFileId: String, optionsJson: String?, progressListener: ProgressListener?) throws  -> String
-
+    
     func uploadLargeFile(fileData: Data, filename: String, progressListener: ProgressListener?) throws  -> String
-
+    
     func uploadLargeFileWithOptions(fileData: Data, filename: String, metadata: [String: String]?, enableCompression: Bool, enableEncryption: Bool, progressListener: ProgressListener?) throws  -> String
-
+    
     func uploadMultipleFiles(filesData: [Data], filenames: [String], progressListener: ProgressListener?) throws  -> [String]
-
+    
 }
 
 open class FileManager:
@@ -2444,50 +2444,50 @@ public convenience init(fileClient: FileClient)throws  {
         try! rustCall { uniffi_mp_sdk_ffi_fn_free_filemanager(pointer, $0) }
     }
 
+    
 
-
-
+    
 open func applyCacheCleanupPolicy()throws  -> UInt64 {
     return try  FfiConverterUInt64.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_apply_cache_cleanup_policy(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func cancelFileResourceTask(taskId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_cancel_file_resource_task(self.uniffiClonePointer(),
         FfiConverterString.lower(taskId),$0
     )
 }
 }
-
+    
 open func cancelMediaTask(taskId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_cancel_media_task(self.uniffiClonePointer(),
         FfiConverterString.lower(taskId),$0
     )
 }
 }
-
+    
 open func cancelTransfer(taskId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_cancel_transfer(self.uniffiClonePointer(),
         FfiConverterString.lower(taskId),$0
     )
 }
 }
-
+    
 open func clearCache() {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_clear_cache(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func clearCacheForFile(fileId: String) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_clear_cache_for_file(self.uniffiClonePointer(),
         FfiConverterString.lower(fileId),$0
     )
 }
 }
-
+    
 open func compressCachedImage(fileId: String, quality: UInt8)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_compress_cached_image(self.uniffiClonePointer(),
@@ -2496,7 +2496,7 @@ open func compressCachedImage(fileId: String, quality: UInt8)throws  -> String {
     )
 })
 }
-
+    
 open func cropCachedImage(fileId: String, targetWidth: UInt32, targetHeight: UInt32)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_crop_cached_image(self.uniffiClonePointer(),
@@ -2506,7 +2506,7 @@ open func cropCachedImage(fileId: String, targetWidth: UInt32, targetHeight: UIn
     )
 })
 }
-
+    
 open func decodeCachedWebmFirstFramePng(fileId: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_decode_cached_webm_first_frame_png(self.uniffiClonePointer(),
@@ -2514,7 +2514,7 @@ open func decodeCachedWebmFirstFramePng(fileId: String)throws  -> String {
     )
 })
 }
-
+    
 open func decodeCachedWebmFrameSequenceJson(fileId: String, maxFrames: UInt32, fallbackFrameIntervalMs: UInt32)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_decode_cached_webm_frame_sequence_json(self.uniffiClonePointer(),
@@ -2524,7 +2524,7 @@ open func decodeCachedWebmFrameSequenceJson(fileId: String, maxFrames: UInt32, f
     )
 })
 }
-
+    
 open func decodeCachedWebmRgbaFrameSequenceJson(fileId: String, maxFrames: UInt32, fallbackFrameIntervalMs: UInt32)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_decode_cached_webm_rgba_frame_sequence_json(self.uniffiClonePointer(),
@@ -2534,14 +2534,14 @@ open func decodeCachedWebmRgbaFrameSequenceJson(fileId: String, maxFrames: UInt3
     )
 })
 }
-
+    
 open func deleteMultipleFiles(fileIds: [String])throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_delete_multiple_files(self.uniffiClonePointer(),
         FfiConverterSequenceString.lower(fileIds),$0
     )
 }
 }
-
+    
 open func downloadFile(fileId: String, progressListener: ProgressListener?)throws  -> Data {
     return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_download_file(self.uniffiClonePointer(),
@@ -2550,7 +2550,7 @@ open func downloadFile(fileId: String, progressListener: ProgressListener?)throw
     )
 })
 }
-
+    
 open func downloadFileChunkedToPath(fileId: String, localPath: String, chunkSize: UInt64, progressListener: ProgressListener?)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_download_file_chunked_to_path(self.uniffiClonePointer(),
         FfiConverterString.lower(fileId),
@@ -2560,7 +2560,7 @@ open func downloadFileChunkedToPath(fileId: String, localPath: String, chunkSize
     )
 }
 }
-
+    
 open func downloadFileToPath(fileId: String, localPath: String, progressListener: ProgressListener?)throws  -> Data {
     return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_download_file_to_path(self.uniffiClonePointer(),
@@ -2570,7 +2570,7 @@ open func downloadFileToPath(fileId: String, localPath: String, progressListener
     )
 })
 }
-
+    
 open func downloadMultipleFiles(fileIds: [String], progressListener: ProgressListener?)throws  -> [Data] {
     return try  FfiConverterSequenceData.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_download_multiple_files(self.uniffiClonePointer(),
@@ -2579,14 +2579,14 @@ open func downloadMultipleFiles(fileIds: [String], progressListener: ProgressLis
     )
 })
 }
-
+    
 open func drainFileRuntimeDiagnostics()throws  -> [FileRuntimeDiagnostic] {
     return try  FfiConverterSequenceTypeFileRuntimeDiagnostic.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_drain_file_runtime_diagnostics(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func enqueueDownloadFile(fileId: String)throws  -> FileTransferTask {
     return try  FfiConverterTypeFileTransferTask.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_download_file(self.uniffiClonePointer(),
@@ -2594,7 +2594,7 @@ open func enqueueDownloadFile(fileId: String)throws  -> FileTransferTask {
     )
 })
 }
-
+    
 open func enqueueDownloadFileToPath(fileId: String, localPath: String)throws  -> FileTransferTask {
     return try  FfiConverterTypeFileTransferTask.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_download_file_to_path(self.uniffiClonePointer(),
@@ -2603,7 +2603,7 @@ open func enqueueDownloadFileToPath(fileId: String, localPath: String)throws  ->
     )
 })
 }
-
+    
 open func enqueueGetOrPrepareFileToPathJson(fileId: String, localPath: String, optionsJson: String?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_get_or_prepare_file_to_path_json(self.uniffiClonePointer(),
@@ -2613,7 +2613,7 @@ open func enqueueGetOrPrepareFileToPathJson(fileId: String, localPath: String, o
     )
 })
 }
-
+    
 open func enqueueGetOrPrepareMediaJson(fileId: String, optionsJson: String?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_get_or_prepare_media_json(self.uniffiClonePointer(),
@@ -2622,7 +2622,7 @@ open func enqueueGetOrPrepareMediaJson(fileId: String, optionsJson: String?)thro
     )
 })
 }
-
+    
 open func enqueueMediaCompositionJson(requestJson: String)throws  -> MediaTask {
     return try  FfiConverterTypeMediaTask.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_media_composition_json(self.uniffiClonePointer(),
@@ -2630,7 +2630,7 @@ open func enqueueMediaCompositionJson(requestJson: String)throws  -> MediaTask {
     )
 })
 }
-
+    
 open func enqueueMediaCompositionJsonWithProgress(requestJson: String, progressListener: ProgressListener?)throws  -> MediaTask {
     return try  FfiConverterTypeMediaTask.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_media_composition_json_with_progress(self.uniffiClonePointer(),
@@ -2639,7 +2639,7 @@ open func enqueueMediaCompositionJsonWithProgress(requestJson: String, progressL
     )
 })
 }
-
+    
 open func enqueueMediaTaskJson(requestJson: String)throws  -> MediaTask {
     return try  FfiConverterTypeMediaTask.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_media_task_json(self.uniffiClonePointer(),
@@ -2647,7 +2647,7 @@ open func enqueueMediaTaskJson(requestJson: String)throws  -> MediaTask {
     )
 })
 }
-
+    
 open func enqueueMediaTaskJsonWithProgress(requestJson: String, progressListener: ProgressListener?)throws  -> MediaTask {
     return try  FfiConverterTypeMediaTask.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_media_task_json_with_progress(self.uniffiClonePointer(),
@@ -2656,7 +2656,7 @@ open func enqueueMediaTaskJsonWithProgress(requestJson: String, progressListener
     )
 })
 }
-
+    
 open func enqueuePrepareAndUploadFileFromBytesJson(fileData: Data, filename: String, mimeType: String?, uploadOptionsJson: String?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_prepare_and_upload_file_from_bytes_json(self.uniffiClonePointer(),
@@ -2667,7 +2667,7 @@ open func enqueuePrepareAndUploadFileFromBytesJson(fileData: Data, filename: Str
     )
 })
 }
-
+    
 open func enqueuePrepareAndUploadFileFromPathJson(localPath: String, mimeType: String?, uploadOptionsJson: String?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_prepare_and_upload_file_from_path_json(self.uniffiClonePointer(),
@@ -2677,7 +2677,7 @@ open func enqueuePrepareAndUploadFileFromPathJson(localPath: String, mimeType: S
     )
 })
 }
-
+    
 open func enqueuePrepareAndUploadVideoExtractingCoverJson(videoLocalFileId: String, optionsJson: String?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_prepare_and_upload_video_extracting_cover_json(self.uniffiClonePointer(),
@@ -2686,7 +2686,7 @@ open func enqueuePrepareAndUploadVideoExtractingCoverJson(videoLocalFileId: Stri
     )
 })
 }
-
+    
 open func enqueuePrepareAndUploadVideoWithCoverJson(videoLocalFileId: String, coverLocalFileId: String, optionsJson: String?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_prepare_and_upload_video_with_cover_json(self.uniffiClonePointer(),
@@ -2696,7 +2696,7 @@ open func enqueuePrepareAndUploadVideoWithCoverJson(videoLocalFileId: String, co
     )
 })
 }
-
+    
 open func enqueueUploadCachedFileJson(localFileId: String, optionsJson: String?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_upload_cached_file_json(self.uniffiClonePointer(),
@@ -2705,7 +2705,7 @@ open func enqueueUploadCachedFileJson(localFileId: String, optionsJson: String?)
     )
 })
 }
-
+    
 open func enqueueUploadFile(fileData: Data, filename: String)throws  -> FileTransferTask {
     return try  FfiConverterTypeFileTransferTask.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_upload_file(self.uniffiClonePointer(),
@@ -2714,49 +2714,49 @@ open func enqueueUploadFile(fileData: Data, filename: String)throws  -> FileTran
     )
 })
 }
-
+    
 open func ffmpegProbeJson() -> String {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_ffmpeg_probe_json(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getCacheLimit() -> UInt64 {
     return try!  FfiConverterUInt64.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_get_cache_limit(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getCacheSize() -> UInt64 {
     return try!  FfiConverterUInt64.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_get_cache_size(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getCacheStatsReportJson()throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_get_cache_stats_report_json(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getCachedFiles() -> [FileInfo] {
     return try!  FfiConverterSequenceTypeFileInfo.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_get_cached_files(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getChunkSize() -> UInt32 {
     return try!  FfiConverterUInt32.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_get_chunk_size(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getFileResourceTaskJson(taskId: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_get_file_resource_task_json(self.uniffiClonePointer(),
@@ -2764,7 +2764,7 @@ open func getFileResourceTaskJson(taskId: String)throws  -> String {
     )
 })
 }
-
+    
 open func getFileResourceTaskRequestJson(taskId: String)throws  -> String? {
     return try  FfiConverterOptionString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_get_file_resource_task_request_json(self.uniffiClonePointer(),
@@ -2772,7 +2772,7 @@ open func getFileResourceTaskRequestJson(taskId: String)throws  -> String? {
     )
 })
 }
-
+    
 open func getFileSendRecord(recordId: String)throws  -> FileSendRecord {
     return try  FfiConverterTypeFileSendRecord.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_get_file_send_record(self.uniffiClonePointer(),
@@ -2780,14 +2780,14 @@ open func getFileSendRecord(recordId: String)throws  -> FileSendRecord {
     )
 })
 }
-
+    
 open func getMaxConcurrentOperations() -> UInt32 {
     return try!  FfiConverterUInt32.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_get_max_concurrent_operations(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getMediaTaskJson(taskId: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_get_media_task_json(self.uniffiClonePointer(),
@@ -2795,14 +2795,14 @@ open func getMediaTaskJson(taskId: String)throws  -> String {
     )
 })
 }
-
+    
 open func getNetworkStats() -> NetworkStats {
     return try!  FfiConverterTypeNetworkStats.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_get_network_stats(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getOrDownloadCachedFileJson(fileId: String, optionsJson: String?, progressListener: ProgressListener?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_get_or_download_cached_file_json(self.uniffiClonePointer(),
@@ -2812,7 +2812,7 @@ open func getOrDownloadCachedFileJson(fileId: String, optionsJson: String?, prog
     )
 })
 }
-
+    
 open func getOrDownloadCachedVariantJson(fileId: String, variantJson: String, optionsJson: String?, progressListener: ProgressListener?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_get_or_download_cached_variant_json(self.uniffiClonePointer(),
@@ -2823,7 +2823,7 @@ open func getOrDownloadCachedVariantJson(fileId: String, variantJson: String, op
     )
 })
 }
-
+    
 open func getOrPrepareFileJson(fileId: String, optionsJson: String?, progressListener: ProgressListener?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_get_or_prepare_file_json(self.uniffiClonePointer(),
@@ -2833,7 +2833,7 @@ open func getOrPrepareFileJson(fileId: String, optionsJson: String?, progressLis
     )
 })
 }
-
+    
 open func getOrPrepareMediaJson(fileId: String, optionsJson: String?, progressListener: ProgressListener?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_get_or_prepare_media_json(self.uniffiClonePointer(),
@@ -2843,21 +2843,21 @@ open func getOrPrepareMediaJson(fileId: String, optionsJson: String?, progressLi
     )
 })
 }
-
+    
 open func getResumableOperations() -> [FileOperation] {
     return try!  FfiConverterSequenceTypeFileOperation.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_get_resumable_operations(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getStorageStats() -> StorageStats {
     return try!  FfiConverterTypeStorageStats.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_get_storage_stats(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getTransferTask(taskId: String)throws  -> FileTransferTask {
     return try  FfiConverterTypeFileTransferTask.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_get_transfer_task(self.uniffiClonePointer(),
@@ -2865,7 +2865,7 @@ open func getTransferTask(taskId: String)throws  -> FileTransferTask {
     )
 })
 }
-
+    
 open func importLocalMediaFile(localPath: String, fileIdHint: String?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_import_local_media_file(self.uniffiClonePointer(),
@@ -2874,7 +2874,7 @@ open func importLocalMediaFile(localPath: String, fileIdHint: String?)throws  ->
     )
 })
 }
-
+    
 open func isFileSynced(fileId: String) -> Bool {
     return try!  FfiConverterBool.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_is_file_synced(self.uniffiClonePointer(),
@@ -2882,14 +2882,14 @@ open func isFileSynced(fileId: String) -> Bool {
     )
 })
 }
-
+    
 open func listFileResourceTasksJson()throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_list_file_resource_tasks_json(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func listFileSendRecords(fileId: String?, status: String?)throws  -> [FileSendRecord] {
     return try  FfiConverterSequenceTypeFileSendRecord.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_list_file_send_records(self.uniffiClonePointer(),
@@ -2898,7 +2898,7 @@ open func listFileSendRecords(fileId: String?, status: String?)throws  -> [FileS
     )
 })
 }
-
+    
 open func listMediaTasksJson(status: String?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_list_media_tasks_json(self.uniffiClonePointer(),
@@ -2906,7 +2906,7 @@ open func listMediaTasksJson(status: String?)throws  -> String {
     )
 })
 }
-
+    
 open func listTransferTasks(kind: FileTransferKind?, status: FileTransferStatus?) -> [FileTransferTask] {
     return try!  FfiConverterSequenceTypeFileTransferTask.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_list_transfer_tasks(self.uniffiClonePointer(),
@@ -2915,46 +2915,46 @@ open func listTransferTasks(kind: FileTransferKind?, status: FileTransferStatus?
     )
 })
 }
-
+    
 open func mediaCompositionCapabilitiesJson() -> String {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_media_composition_capabilities_json(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func optimizeCache()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_optimize_cache(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func pauseAllDownloads()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_pause_all_downloads(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func pauseAllUploads()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_pause_all_uploads(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func pauseFileResourceTask(taskId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_pause_file_resource_task(self.uniffiClonePointer(),
         FfiConverterString.lower(taskId),$0
     )
 }
 }
-
+    
 open func pauseTransfer(taskId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_pause_transfer(self.uniffiClonePointer(),
         FfiConverterString.lower(taskId),$0
     )
 }
 }
-
+    
 open func prepareAndUploadFileFromBytesJson(fileData: Data, filename: String, mimeType: String?, uploadOptionsJson: String?, progressListener: ProgressListener?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_and_upload_file_from_bytes_json(self.uniffiClonePointer(),
@@ -2966,7 +2966,7 @@ open func prepareAndUploadFileFromBytesJson(fileData: Data, filename: String, mi
     )
 })
 }
-
+    
 open func prepareAndUploadFileFromPathJson(localPath: String, mimeType: String?, uploadOptionsJson: String?, progressListener: ProgressListener?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_and_upload_file_from_path_json(self.uniffiClonePointer(),
@@ -2977,7 +2977,7 @@ open func prepareAndUploadFileFromPathJson(localPath: String, mimeType: String?,
     )
 })
 }
-
+    
 open func prepareAndUploadVideoExtractingCoverJson(videoLocalFileId: String, optionsJson: String?, progressListener: ProgressListener?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_and_upload_video_extracting_cover_json(self.uniffiClonePointer(),
@@ -2987,7 +2987,7 @@ open func prepareAndUploadVideoExtractingCoverJson(videoLocalFileId: String, opt
     )
 })
 }
-
+    
 open func prepareAndUploadVideoWithCoverJson(videoLocalFileId: String, coverLocalFileId: String, optionsJson: String?, progressListener: ProgressListener?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_and_upload_video_with_cover_json(self.uniffiClonePointer(),
@@ -2998,7 +2998,7 @@ open func prepareAndUploadVideoWithCoverJson(videoLocalFileId: String, coverLoca
     )
 })
 }
-
+    
 open func prepareLocalFileFromBytesJson(fileData: Data, filename: String, mimeType: String?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_local_file_from_bytes_json(self.uniffiClonePointer(),
@@ -3008,7 +3008,7 @@ open func prepareLocalFileFromBytesJson(fileData: Data, filename: String, mimeTy
     )
 })
 }
-
+    
 open func prepareLocalFileFromPathJson(localPath: String, mimeType: String?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_local_file_from_path_json(self.uniffiClonePointer(),
@@ -3017,7 +3017,7 @@ open func prepareLocalFileFromPathJson(localPath: String, mimeType: String?)thro
     )
 })
 }
-
+    
 open func probeCachedFileJson(fileId: String, variantJson: String?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_probe_cached_file_json(self.uniffiClonePointer(),
@@ -3026,7 +3026,7 @@ open func probeCachedFileJson(fileId: String, variantJson: String?)throws  -> St
     )
 })
 }
-
+    
 open func probeCachedMediaJson(fileId: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_probe_cached_media_json(self.uniffiClonePointer(),
@@ -3034,14 +3034,14 @@ open func probeCachedMediaJson(fileId: String)throws  -> String {
     )
 })
 }
-
+    
 open func reconcileCacheIndexJson()throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_reconcile_cache_index_json(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func recordFileSend(fileId: String, recipient: String, caption: String?, messageId: String?, transferTaskId: String?)throws  -> FileSendRecord {
     return try  FfiConverterTypeFileSendRecord.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_record_file_send(self.uniffiClonePointer(),
@@ -3053,21 +3053,21 @@ open func recordFileSend(fileId: String, recipient: String, caption: String?, me
     )
 })
 }
-
+    
 open func releaseUsableFile(handleId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_release_usable_file(self.uniffiClonePointer(),
         FfiConverterString.lower(handleId),$0
     )
 }
 }
-
+    
 open func removeCachedFileFamily(fileId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_remove_cached_file_family(self.uniffiClonePointer(),
         FfiConverterString.lower(fileId),$0
     )
 }
 }
-
+    
 open func removeCachedVariantJson(fileId: String, variantJson: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_remove_cached_variant_json(self.uniffiClonePointer(),
         FfiConverterString.lower(fileId),
@@ -3075,21 +3075,21 @@ open func removeCachedVariantJson(fileId: String, variantJson: String)throws  {t
     )
 }
 }
-
+    
 open func removeFileResourceTask(taskId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_remove_file_resource_task(self.uniffiClonePointer(),
         FfiConverterString.lower(taskId),$0
     )
 }
 }
-
+    
 open func removeFileSendRecord(recordId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_remove_file_send_record(self.uniffiClonePointer(),
         FfiConverterString.lower(recordId),$0
     )
 }
 }
-
+    
 open func removeFileSendRecordsForFile(fileId: String)throws  -> UInt64 {
     return try  FfiConverterUInt64.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_remove_file_send_records_for_file(self.uniffiClonePointer(),
@@ -3097,26 +3097,26 @@ open func removeFileSendRecordsForFile(fileId: String)throws  -> UInt64 {
     )
 })
 }
-
+    
 open func removeTransfer(taskId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_remove_transfer(self.uniffiClonePointer(),
         FfiConverterString.lower(taskId),$0
     )
 }
 }
-
+    
 open func resumeAllDownloads()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_resume_all_downloads(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func resumeAllUploads()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_resume_all_uploads(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func resumeDownload(downloadId: String, progressListener: ProgressListener?)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_resume_download(self.uniffiClonePointer(),
         FfiConverterString.lower(downloadId),
@@ -3124,21 +3124,21 @@ open func resumeDownload(downloadId: String, progressListener: ProgressListener?
     )
 }
 }
-
+    
 open func resumeFileResourceTask(taskId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_resume_file_resource_task(self.uniffiClonePointer(),
         FfiConverterString.lower(taskId),$0
     )
 }
 }
-
+    
 open func resumeTransfer(taskId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_resume_transfer(self.uniffiClonePointer(),
         FfiConverterString.lower(taskId),$0
     )
 }
 }
-
+    
 open func resumeUpload(uploadId: String, progressListener: ProgressListener?)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_resume_upload(self.uniffiClonePointer(),
         FfiConverterString.lower(uploadId),
@@ -3146,14 +3146,14 @@ open func resumeUpload(uploadId: String, progressListener: ProgressListener?)thr
     )
 }
 }
-
+    
 open func retryTransfer(taskId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_retry_transfer(self.uniffiClonePointer(),
         FfiConverterString.lower(taskId),$0
     )
 }
 }
-
+    
 open func searchCachedFilesJson(keyword: String?, bucket: String?, domain: String?, sceneKey: String?, mimePrefix: String?, limit: UInt32)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_search_cached_files_json(self.uniffiClonePointer(),
@@ -3166,7 +3166,7 @@ open func searchCachedFilesJson(keyword: String?, bucket: String?, domain: Strin
     )
 })
 }
-
+    
 open func setCacheCleanupPolicy(maxSizeBytes: UInt64, targetSizeBytes: UInt64, strategy: Int32, keepRecentFiles: UInt32)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_set_cache_cleanup_policy(self.uniffiClonePointer(),
         FfiConverterUInt64.lower(maxSizeBytes),
@@ -3176,76 +3176,76 @@ open func setCacheCleanupPolicy(maxSizeBytes: UInt64, targetSizeBytes: UInt64, s
     )
 }
 }
-
+    
 open func setCacheLimit(limit: UInt64) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_set_cache_limit(self.uniffiClonePointer(),
         FfiConverterUInt64.lower(limit),$0
     )
 }
 }
-
+    
 open func setChunkSize(chunkSize: UInt32) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_set_chunk_size(self.uniffiClonePointer(),
         FfiConverterUInt32.lower(chunkSize),$0
     )
 }
 }
-
+    
 open func setDownloadConcurrency(maxDownloads: UInt32) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_set_download_concurrency(self.uniffiClonePointer(),
         FfiConverterUInt32.lower(maxDownloads),$0
     )
 }
 }
-
+    
 open func setFileOperationListener(listener: FileOperationListener?) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_set_file_operation_listener(self.uniffiClonePointer(),
         FfiConverterOptionTypeFileOperationListener.lower(listener),$0
     )
 }
 }
-
+    
 open func setMaxConcurrentOperations(maxOperations: UInt32) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_set_max_concurrent_operations(self.uniffiClonePointer(),
         FfiConverterUInt32.lower(maxOperations),$0
     )
 }
 }
-
+    
 open func setPlatformMediaCompositionProcessor(processor: PlatformMediaCompositionProcessor?) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_set_platform_media_composition_processor(self.uniffiClonePointer(),
         FfiConverterOptionTypePlatformMediaCompositionProcessor.lower(processor),$0
     )
 }
 }
-
+    
 open func setPlatformMediaProcessor(processor: PlatformMediaProcessor?) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_set_platform_media_processor(self.uniffiClonePointer(),
         FfiConverterOptionTypePlatformMediaProcessor.lower(processor),$0
     )
 }
 }
-
+    
 open func setUploadConcurrency(maxUploads: UInt32) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_filemanager_set_upload_concurrency(self.uniffiClonePointer(),
         FfiConverterUInt32.lower(maxUploads),$0
     )
 }
 }
-
+    
 open func syncFile(fileId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_sync_file(self.uniffiClonePointer(),
         FfiConverterString.lower(fileId),$0
     )
 }
 }
-
+    
 open func syncWithServer()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_sync_with_server(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func updateFileSendRecordStatus(recordId: String, status: String, messageId: String?, errorMessage: String?)throws  -> FileSendRecord {
     return try  FfiConverterTypeFileSendRecord.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_update_file_send_record_status(self.uniffiClonePointer(),
@@ -3256,7 +3256,7 @@ open func updateFileSendRecordStatus(recordId: String, status: String, messageId
     )
 })
 }
-
+    
 open func uploadCachedFileJson(localFileId: String, optionsJson: String?, progressListener: ProgressListener?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_upload_cached_file_json(self.uniffiClonePointer(),
@@ -3266,7 +3266,7 @@ open func uploadCachedFileJson(localFileId: String, optionsJson: String?, progre
     )
 })
 }
-
+    
 open func uploadLargeFile(fileData: Data, filename: String, progressListener: ProgressListener?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_upload_large_file(self.uniffiClonePointer(),
@@ -3276,7 +3276,7 @@ open func uploadLargeFile(fileData: Data, filename: String, progressListener: Pr
     )
 })
 }
-
+    
 open func uploadLargeFileWithOptions(fileData: Data, filename: String, metadata: [String: String]?, enableCompression: Bool, enableEncryption: Bool, progressListener: ProgressListener?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_upload_large_file_with_options(self.uniffiClonePointer(),
@@ -3289,7 +3289,7 @@ open func uploadLargeFileWithOptions(fileData: Data, filename: String, metadata:
     )
 })
 }
-
+    
 open func uploadMultipleFiles(filesData: [Data], filenames: [String], progressListener: ProgressListener?)throws  -> [String] {
     return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_filemanager_upload_multiple_files(self.uniffiClonePointer(),
@@ -3299,7 +3299,7 @@ open func uploadMultipleFiles(filesData: [Data], filenames: [String], progressLi
     )
 })
 }
-
+    
 
 }
 
@@ -3358,17 +3358,17 @@ public func FfiConverterTypeFileManager_lower(_ value: FileManager) -> UnsafeMut
 
 
 public protocol FileOperationListener : AnyObject {
-
-    func onOperationCancelled(operation: FileOperation)
-
-    func onOperationCompleted(operation: FileOperation)
-
-    func onOperationFailed(operation: FileOperation, errorMessage: String)
-
-    func onOperationProgress(operation: FileOperation)
-
-    func onOperationStarted(operation: FileOperation)
-
+    
+    func onOperationCancelled(operation: FileOperation) 
+    
+    func onOperationCompleted(operation: FileOperation) 
+    
+    func onOperationFailed(operation: FileOperation, errorMessage: String) 
+    
+    func onOperationProgress(operation: FileOperation) 
+    
+    func onOperationStarted(operation: FileOperation) 
+    
 }
 
 open class FileOperationListenerImpl:
@@ -3418,23 +3418,23 @@ open class FileOperationListenerImpl:
         try! rustCall { uniffi_mp_sdk_ffi_fn_free_fileoperationlistener(pointer, $0) }
     }
 
+    
 
-
-
+    
 open func onOperationCancelled(operation: FileOperation) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_cancelled(self.uniffiClonePointer(),
         FfiConverterTypeFileOperation.lower(operation),$0
     )
 }
 }
-
+    
 open func onOperationCompleted(operation: FileOperation) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_completed(self.uniffiClonePointer(),
         FfiConverterTypeFileOperation.lower(operation),$0
     )
 }
 }
-
+    
 open func onOperationFailed(operation: FileOperation, errorMessage: String) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_failed(self.uniffiClonePointer(),
         FfiConverterTypeFileOperation.lower(operation),
@@ -3442,21 +3442,21 @@ open func onOperationFailed(operation: FileOperation, errorMessage: String) {try
     )
 }
 }
-
+    
 open func onOperationProgress(operation: FileOperation) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_progress(self.uniffiClonePointer(),
         FfiConverterTypeFileOperation.lower(operation),$0
     )
 }
 }
-
+    
 open func onOperationStarted(operation: FileOperation) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_started(self.uniffiClonePointer(),
         FfiConverterTypeFileOperation.lower(operation),$0
     )
 }
 }
-
+    
 
 }
 
@@ -3483,7 +3483,7 @@ fileprivate struct UniffiCallbackInterfaceFileOperationListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -3507,7 +3507,7 @@ fileprivate struct UniffiCallbackInterfaceFileOperationListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -3533,7 +3533,7 @@ fileprivate struct UniffiCallbackInterfaceFileOperationListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -3557,7 +3557,7 @@ fileprivate struct UniffiCallbackInterfaceFileOperationListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -3581,7 +3581,7 @@ fileprivate struct UniffiCallbackInterfaceFileOperationListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -3661,19 +3661,19 @@ public func FfiConverterTypeFileOperationListener_lower(_ value: FileOperationLi
 
 
 public protocol MessageListener : AnyObject {
-
-    func onMessage(message: Message)
-
-    func onMessageDeleted(messageId: String)
-
-    func onMessageDeliveryReceipt(messageId: String, deliveredAt: UInt64)
-
-    func onMessageReadReceipt(messageId: String, userId: String, readAt: UInt64)
-
-    func onMessageUpdated(message: Message)
-
-    func onTypingIndicator(userId: String, isTyping: Bool)
-
+    
+    func onMessage(message: Message) 
+    
+    func onMessageDeleted(messageId: String) 
+    
+    func onMessageDeliveryReceipt(messageId: String, deliveredAt: UInt64) 
+    
+    func onMessageReadReceipt(messageId: String, userId: String, readAt: UInt64) 
+    
+    func onMessageUpdated(message: Message) 
+    
+    func onTypingIndicator(userId: String, isTyping: Bool) 
+    
 }
 
 open class MessageListenerImpl:
@@ -3723,23 +3723,23 @@ open class MessageListenerImpl:
         try! rustCall { uniffi_mp_sdk_ffi_fn_free_messagelistener(pointer, $0) }
     }
 
+    
 
-
-
+    
 open func onMessage(message: Message) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message(self.uniffiClonePointer(),
         FfiConverterTypeMessage.lower(message),$0
     )
 }
 }
-
+    
 open func onMessageDeleted(messageId: String) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_deleted(self.uniffiClonePointer(),
         FfiConverterString.lower(messageId),$0
     )
 }
 }
-
+    
 open func onMessageDeliveryReceipt(messageId: String, deliveredAt: UInt64) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_delivery_receipt(self.uniffiClonePointer(),
         FfiConverterString.lower(messageId),
@@ -3747,7 +3747,7 @@ open func onMessageDeliveryReceipt(messageId: String, deliveredAt: UInt64) {try!
     )
 }
 }
-
+    
 open func onMessageReadReceipt(messageId: String, userId: String, readAt: UInt64) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_read_receipt(self.uniffiClonePointer(),
         FfiConverterString.lower(messageId),
@@ -3756,14 +3756,14 @@ open func onMessageReadReceipt(messageId: String, userId: String, readAt: UInt64
     )
 }
 }
-
+    
 open func onMessageUpdated(message: Message) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_updated(self.uniffiClonePointer(),
         FfiConverterTypeMessage.lower(message),$0
     )
 }
 }
-
+    
 open func onTypingIndicator(userId: String, isTyping: Bool) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagelistener_on_typing_indicator(self.uniffiClonePointer(),
         FfiConverterString.lower(userId),
@@ -3771,7 +3771,7 @@ open func onTypingIndicator(userId: String, isTyping: Bool) {try! rustCall() {
     )
 }
 }
-
+    
 
 }
 
@@ -3798,7 +3798,7 @@ fileprivate struct UniffiCallbackInterfaceMessageListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -3822,7 +3822,7 @@ fileprivate struct UniffiCallbackInterfaceMessageListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -3848,7 +3848,7 @@ fileprivate struct UniffiCallbackInterfaceMessageListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -3876,7 +3876,7 @@ fileprivate struct UniffiCallbackInterfaceMessageListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -3900,7 +3900,7 @@ fileprivate struct UniffiCallbackInterfaceMessageListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -3926,7 +3926,7 @@ fileprivate struct UniffiCallbackInterfaceMessageListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -4006,377 +4006,375 @@ public func FfiConverterTypeMessageListener_lower(_ value: MessageListener) -> U
 
 
 public protocol MessagingClientProtocol : AnyObject {
-
+    
     func accountSetAuthorizationTtlRaw(requestBytes: [UInt8]) throws  -> [UInt8]
-
-    func addParticipant(conversationId: String, userId: String) throws
-
-    func addReaction(messageId: String, reaction: String) throws
-
+    
+    func addParticipant(conversationId: String, userId: String) throws 
+    
+    func addReaction(messageId: String, reaction: String) throws 
+    
     func clearAllDrafts() throws  -> Bool
-
-    func clearConversationHistory(conversationId: String) throws
-
-    func clearMessageHistory() throws
-
+    
+    func clearConversationHistory(conversationId: String) throws 
+    
+    func clearMessageHistory() throws 
+    
     func clearRecentReactions() throws  -> Bool
-
+    
     func clearRecentStickers(attached: Bool) throws  -> Bool
-
-    func configureProtocolRuntime(userId: String, accessToken: String, serverUrl: String?) throws
-
-    func configureProtocolRuntimeWithStorage(userId: String, accessToken: String, serverUrl: String?, preferredStorageBackend: StorageBackendType?, storagePath: String?) throws
-
-    func configureProtocolRuntimeWithStorageAndAppId(userId: String, accessToken: String, serverUrl: String?, preferredStorageBackend: StorageBackendType?, storagePath: String?, appId: Int64?) throws
-
-    func connect() throws
-
-    func connectWithOptions(connectionOptions: [String: String]?) throws
-
-    func createConversation(participants: [String]) throws
-
+    
+    func configureProtocolRuntime(userId: String, accessToken: String, serverUrl: String?) throws 
+    
+    func configureProtocolRuntimeWithStorage(userId: String, accessToken: String, serverUrl: String?, preferredStorageBackend: StorageBackendType?, storagePath: String?) throws 
+    
+    func configureProtocolRuntimeWithStorageAndAppId(userId: String, accessToken: String, serverUrl: String?, preferredStorageBackend: StorageBackendType?, storagePath: String?, appId: Int64?) throws 
+    
+    func connect() throws 
+    
+    func connectWithOptions(connectionOptions: [String: String]?) throws 
+    
+    func createConversation(participants: [String]) throws 
+    
     func deleteChat(chatId: Int64, hardDelete: Bool?) throws  -> Bool
-
-    func deleteMessage(messageId: String) throws
-
-    func deletePeerMessages(peer: PeerId, messageIds: [Int64], revoke: Bool) throws
-
-    func disconnect()
-
-    func e2eeAttachPrivateRuntimeToUpdates() throws
-
+    
+    func deleteMessage(messageId: String) throws 
+    
+    func deletePeerMessages(peer: PeerId, messageIds: [Int64], revoke: Bool) throws 
+    
+    func disconnect() 
+    
+    func e2eeAttachPrivateRuntimeToUpdates() throws 
+    
     func e2eeCheckIdentityKey() throws  -> String
-
+    
     func e2eeGetDevices(userId: Int64?) throws  -> String
-
+    
     func e2eeGetKeyBundle(userId: Int64, deviceId: String?) throws  -> String
-
+    
     func e2eeGetPrekeyCount(deviceId: String) throws  -> String
-
-    func e2eeInitPrivateRuntime(userId: Int64, deviceId: String, storeBackend: E2eePrivateStoreBackendType, storePath: String?, storageKeyHex: String?) throws
-
-    func e2eeSetChatPeerCandidates(chatId: Int64, peerUserIds: [Int64]) throws
-
-    func e2eeSetChatPeerMapping(chatId: Int64, peerUserId: Int64) throws
-
+    
+    func e2eeInitPrivateRuntime(userId: Int64, deviceId: String, storeBackend: E2eePrivateStoreBackendType, storePath: String?, storageKeyHex: String?) throws 
+    
+    func e2eeSetChatPeerCandidates(chatId: Int64, peerUserIds: [Int64]) throws 
+    
+    func e2eeSetChatPeerMapping(chatId: Int64, peerUserId: Int64) throws 
+    
     func e2eeUploadIdentityKey(ed25519PublicKey: [UInt8], x25519PublicKey: [UInt8], registrationId: UInt32, forceReplace: Bool) throws  -> String
-
+    
     func e2eeUploadOneTimePrekeys(deviceId: String, prekeysJson: String) throws  -> String
-
+    
     func e2eeUploadSignedPrekey(deviceId: String, keyId: UInt32, publicKey: [UInt8], signature: [UInt8], timestamp: Int64) throws  -> String
-
-    func editMessage(messageId: String, newContent: String) throws
-
-    func editPeerMessage(peer: PeerId, messageId: Int64, newContent: String) throws
-
-    func exportMessageHistory(filePath: String) throws
-
+    
+    func editMessage(messageId: String, newContent: String) throws 
+    
+    func editPeerMessage(peer: PeerId, messageId: Int64, newContent: String) throws 
+    
+    func exportMessageHistory(filePath: String) throws 
+    
     func forwardMessagesBetweenPeers(fromPeer: PeerId, toPeer: PeerId, messageIds: [Int64]) throws  -> String
-
+    
     func forwardMessagesFromChannel(fromChannelId: Int64, fromAccessHash: Int64, toChannelId: Int64, toAccessHash: Int64, messageIds: [Int64]) throws  -> String
-
+    
     func getAllStickersCount(hash: Int64) throws  -> Int32
-
+    
     func getAllStickersSummary(hash: Int64) throws  -> String
-
+    
     func getArchivedStickersCount(masks: Bool, emojis: Bool, offsetId: Int64, limit: Int32) throws  -> Int32
-
+    
     func getArchivedStickersSummary(masks: Bool, emojis: Bool, offsetId: Int64, limit: Int32) throws  -> String
-
+    
     func getAttachedStickersCount(documentId: Int64, documentAccessHash: Int64) throws  -> Int32
-
+    
     func getAttachedStickersSummary(documentId: Int64, documentAccessHash: Int64) throws  -> String
-
+    
     func getAutoReconnect()  -> Bool
-
+    
     func getChatListSummary(page: Int32, pageSize: Int32, query: String?) throws  -> String
-
+    
     func getConnectionState()  -> ConnectionState
-
+    
     func getConversationMessages(conversationId: String, limit: UInt32?, cursor: String?) throws  -> [Message]
-
+    
     func getConversations() throws  -> [String]
-
+    
     func getCustomEmojiDocumentsCount(documentIds: [Int64]) throws  -> Int32
-
+    
     func getCustomEmojiDocumentsSummary(documentIds: [Int64]) throws  -> String
-
+    
     func getDefaultTagReactionsCount(hash: Int64) throws  -> Int32
-
+    
     func getDefaultTagReactionsSummary(hash: Int64) throws  -> String
-
+    
     func getDialogFiltersCount() throws  -> Int32
-
+    
     func getDialogFiltersSummary() throws  -> String
-
+    
     func getDialogUnreadMarksCount() throws  -> Int32
-
+    
     func getDialogUnreadMarksSummary() throws  -> String
-
+    
     func getE2eeMetricsSnapshot()  -> E2eeMetricsSnapshot
-
+    
     func getEmojiGroupsCount(hash: Int32) throws  -> Int32
-
+    
     func getEmojiGroupsSummary(hash: Int32) throws  -> String
-
+    
     func getEmojiProfilePhotoGroupsCount(hash: Int32) throws  -> Int32
-
+    
     func getEmojiProfilePhotoGroupsSummary(hash: Int32) throws  -> String
-
+    
     func getEmojiStatusGroupsCount(hash: Int32) throws  -> Int32
-
+    
     func getEmojiStatusGroupsSummary(hash: Int32) throws  -> String
-
+    
     func getEmojiStickersCount(hash: Int64) throws  -> Int32
-
+    
     func getEmojiStickersSummary(hash: Int64) throws  -> String
-
+    
     func getFavedStickersCount(hash: Int64) throws  -> Int32
-
+    
     func getFavedStickersSummary(hash: Int64) throws  -> String
-
+    
     func getFeaturedEmojiStickersCount(hash: Int64) throws  -> Int32
-
+    
     func getFeaturedEmojiStickersSummary(hash: Int64) throws  -> String
-
+    
     func getFeaturedStickersCount(hash: Int64) throws  -> Int32
-
+    
     func getFeaturedStickersSummary(hash: Int64) throws  -> String
-
+    
     func getFeedCompatUsageStats()  -> [String: String]
-
+    
     func getHoleMetricsSnapshot()  -> HoleMetricsSnapshot
-
+    
     func getLastActivityTimestamp()  -> UInt64
-
+    
     func getLocalDialog(peerType: Int32, peerId: Int64) throws  -> SdkDialogSummary?
-
+    
     func getLocalDialogById(dialogId: SdkDialogId) throws  -> SdkDialogSummary?
-
+    
     func getLocalDialogsPage(folderId: Int32, limit: UInt32, offset: UInt32) throws  -> SdkDialogPage
-
+    
     func getMaskStickersCount(hash: Int64) throws  -> Int32
-
+    
     func getMaskStickersSummary(hash: Int64) throws  -> String
-
+    
     func getMaxMessageSize()  -> UInt32
-
+    
     func getMessage(messageId: String) throws  -> Message?
-
+    
     func getMessageHistory(limit: UInt32) throws  -> [Message]
-
+    
     func getMessageHistoryWithCursor(limit: UInt32, cursor: String?, conversationId: String?) throws  -> [Message]
-
+    
     func getMessageReactions(messageId: String) throws  -> [String]
-
+    
     func getMessageRetentionDays()  -> UInt32
-
+    
     func getNetworkStats()  -> NetworkStats
-
+    
     func getOldFeaturedStickersCount(offset: Int32, limit: Int32, hash: Int64) throws  -> Int32
-
+    
     func getOldFeaturedStickersSummary(offset: Int32, limit: Int32, hash: Int64) throws  -> String
-
+    
     func getPeerDialogUnreadMarksCount(peer: PeerId) throws  -> Int32
-
+    
     func getPeerDialogUnreadMarksSummary(peer: PeerId) throws  -> String
-
+    
     func getPeerDialogsCount(peer: PeerId) throws  -> Int32
-
+    
     func getPeerDialogsSummary(peer: PeerId) throws  -> String
-
+    
     func getPeerDiscussionSummary(peer: PeerId, msgId: Int64) throws  -> String
-
+    
     func getPeerDiscussionUnreadCount(peer: PeerId, msgId: Int64) throws  -> Int32
-
+    
     func getPeerMessageViews(peer: PeerId, messageIds: [Int64], increment: Bool) throws  -> [Int32]
-
+    
     func getPeerMessageViewsSummary(peer: PeerId, messageIds: [Int64], increment: Bool) throws  -> String
-
+    
     func getPeerRecentLocationsCount(peer: PeerId, limit: Int32, hash: Int64) throws  -> Int32
-
+    
     func getPeerRecentLocationsSummary(peer: PeerId, limit: Int32, hash: Int64) throws  -> String
-
+    
     func getPeerRepliesCount(peer: PeerId, msgId: Int64, limit: Int32, offsetId: Int32) throws  -> Int32
-
+    
     func getPeerRepliesSummary(peer: PeerId, msgId: Int64, limit: Int32, offsetId: Int32) throws  -> String
-
+    
     func getPeerSavedDialogsByIdCount(peer: PeerId) throws  -> Int32
-
+    
     func getPeerSavedDialogsByIdSummary(peer: PeerId) throws  -> String
-
+    
     func getPeerSavedDialogsCount(peer: PeerId, limit: Int32, hash: Int64) throws  -> Int32
-
+    
     func getPeerSavedDialogsSummary(peer: PeerId, limit: Int32, hash: Int64) throws  -> String
-
+    
     func getPeerSettingsRelatedCount(peer: PeerId) throws  -> Int32
-
+    
     func getPeerSettingsSummary(peer: PeerId) throws  -> String
-
+    
     func getPeerUnreadMentionsCount(peer: PeerId, limit: Int32, offsetId: Int32, topMsgId: Int32?) throws  -> Int32
-
+    
     func getPeerUnreadMentionsSummary(peer: PeerId, limit: Int32, offsetId: Int32, topMsgId: Int32?) throws  -> String
-
+    
     func getPinnedSavedDialogsCount() throws  -> Int32
-
+    
     func getPinnedSavedDialogsSummary() throws  -> String
-
+    
     func getRecentReactionsCount(limit: Int32, hash: Int64) throws  -> Int32
-
+    
     func getRecentReactionsSummary(limit: Int32, hash: Int64) throws  -> String
-
+    
     func getRecentStickersCount(attached: Bool, hash: Int64) throws  -> Int32
-
+    
     func getRecentStickersSummary(attached: Bool, hash: Int64) throws  -> String
-
+    
     func getSavedDialogsCount(limit: Int32, hash: Int64) throws  -> Int32
-
+    
     func getSavedDialogsSummary(limit: Int32, hash: Int64) throws  -> String
-
+    
     func getSavedGifsCount(hash: Int64) throws  -> Int32
-
+    
     func getSavedGifsSummary(hash: Int64) throws  -> String
-
+    
     func getStickerSetDocumentsCount(shortName: String, hash: Int32) throws  -> Int32
-
+    
     func getStickerSetDocumentsSummary(shortName: String, hash: Int32) throws  -> String
-
+    
     func getSuggestedDialogFiltersCount() throws  -> Int32
-
+    
     func getSuggestedDialogFiltersSummary() throws  -> String
-
+    
     func getTopReactionsCount(limit: Int32, hash: Int64) throws  -> Int32
-
+    
     func getTopReactionsSummary(limit: Int32, hash: Int64) throws  -> String
-
+    
     func getTotalMessageCount()  -> UInt32
-
+    
     func getUnreadMessageCount()  -> UInt32
-
+    
     func getUnreadMessages() throws  -> [Message]
-
+    
     func getUpdatesStorageBackendName()  -> String
-
+    
     func getUserPresence(userId: String) throws  -> String
-
-    func importMessageHistory(filePath: String) throws
-
+    
+    func importMessageHistory(filePath: String) throws 
+    
     func initConnectionRaw(requestBytes: [UInt8]) throws  -> [UInt8]
-
+    
     func isConnected()  -> Bool
-
-    func joinChannelPeer(peer: PeerId) throws
-
-    func leaveChannelPeer(peer: PeerId) throws
-
-    func leaveConversation(conversationId: String) throws
-
-    func markAllMessagesAsRead(conversationId: String?) throws
-
-    func markMessageAsRead(messageId: String) throws
-
+    
+    func joinChannelPeer(peer: PeerId) throws 
+    
+    func leaveChannelPeer(peer: PeerId) throws 
+    
+    func leaveConversation(conversationId: String) throws 
+    
+    func markAllMessagesAsRead(conversationId: String?) throws 
+    
+    func markMessageAsRead(messageId: String) throws 
+    
     func markPeerDialogUnread(peer: PeerId, unread: Bool) throws  -> Bool
-
+    
     func messagesGetDhConfigRaw(requestBytes: [UInt8]) throws  -> [UInt8]
-
+    
     func readFeaturedStickers(stickerSetIds: [Int64]) throws  -> Bool
-
+    
     func readPeerDiscussion(peer: PeerId, msgId: Int64, readMaxId: Int64) throws  -> Bool
-
-    func readPeerHistory(peer: PeerId, maxId: Int64) throws
-
+    
+    func readPeerHistory(peer: PeerId, maxId: Int64) throws 
+    
     func readPeerMentions(peer: PeerId, topMsgId: Int32?) throws  -> Int32
-
-    func readPeerMessageContents(peer: PeerId, messageIds: [Int64]) throws
-
-    func receivedPeerMessages(peer: PeerId, maxId: Int64) throws
-
-    func reconnect() throws
-
+    
+    func readPeerMessageContents(peer: PeerId, messageIds: [Int64]) throws 
+    
+    func receivedPeerMessages(peer: PeerId, maxId: Int64) throws 
+    
+    func reconnect() throws 
+    
     func removeDialogFilter(id: Int32) throws  -> Bool
-
-    func removeParticipant(conversationId: String, userId: String) throws
-
-    func removeReaction(messageId: String, reaction: String) throws
-
+    
+    func removeParticipant(conversationId: String, userId: String) throws 
+    
+    func removeReaction(messageId: String, reaction: String) throws 
+    
     func reorderPinnedSavedDialogs(order: [PeerId], force: Bool) throws  -> Bool
-
-    func reportChannelAntispamFalsePositive(peer: PeerId, messageId: Int64) throws
-
-    func reportChannelSpam(peer: PeerId, targetUserId: Int64, messageIds: [Int64]) throws
-
-    func reportFeedCompatUsageToAdmin(adminBaseUrl: String, mode: String?, authToken: String?, resetLocalAfterReport: Bool) throws  -> [String: String]
-
-    func resetFeedCompatUsageStats()
-
+    
+    func reportChannelAntispamFalsePositive(peer: PeerId, messageId: Int64) throws 
+    
+    func reportChannelSpam(peer: PeerId, targetUserId: Int64, messageIds: [Int64]) throws 
+    
+    func resetFeedCompatUsageStats() 
+    
     func saveRecentSticker(attached: Bool, documentId: Int64, documentAccessHash: Int64, unsave: Bool) throws  -> Bool
-
+    
     func searchCustomEmojiCount(emoticon: String, hash: Int64) throws  -> Int32
-
+    
     func searchCustomEmojiSummary(emoticon: String, hash: Int64) throws  -> String
-
+    
     func searchMessages(query: String, limit: UInt32?, conversationId: String?) throws  -> [Message]
-
+    
     func searchStickerSetsCount(query: String, excludeFeatured: Bool, hash: Int64) throws  -> Int32
-
+    
     func searchStickerSetsSummary(query: String, excludeFeatured: Bool, hash: Int64) throws  -> String
-
+    
     func sendFeedMedia(channelId: Int64, channelAccessHash: Int64, feedId: String, contentKind: Int32, title: String?, summary: String?, caption: String?, payload: [UInt8]?, sourceChannelId: Int64?, sourceMessageId: Int64?) throws  -> String
-
+    
     func sendFeedMediaToPeer(peer: PeerId, feedId: String, contentKind: Int32, title: String?, summary: String?, caption: String?, payload: [UInt8]?, sourceChannelId: Int64?, sourceMessageId: Int64?) throws  -> String
-
+    
     func sendFileMessage(fileId: String, recipient: String, caption: String?) throws  -> String
-
+    
     func sendMessage(content: String, recipient: String) throws  -> String
-
+    
     func sendMessageToPeer(peer: PeerId, content: String) throws  -> String
-
+    
     func sendMessageWithMetadata(content: String, recipient: String, metadata: [String: String]?) throws  -> String
-
+    
     func sendReply(content: String, originalMessageId: String) throws  -> String
-
-    func sendTypingIndicator(recipient: String, isTyping: Bool) throws
-
-    func setAutoReconnect(enabled: Bool)
-
-    func setChannelSlowMode(peer: PeerId, seconds: Int32) throws
-
-    func setConnectionStateListener(listener: ConnectionStateListener?)
-
-    func setMaxMessageSize(maxSizeBytes: UInt32)
-
-    func setMessageListener(listener: MessageListener?)
-
-    func setMessageRetentionDays(days: UInt32)
-
-    func setPeerTyping(peer: PeerId, isTyping: Bool) throws
-
-    func setPresenceStatus(status: String) throws
-
-    func setUpdateListener(listener: SdkUpdateListener?) throws
-
-    func toggleChannelForum(peer: PeerId, enabled: Bool) throws
-
-    func toggleChannelJoinRequest(peer: PeerId, enabled: Bool) throws
-
+    
+    func sendTypingIndicator(recipient: String, isTyping: Bool) throws 
+    
+    func setAutoReconnect(enabled: Bool) 
+    
+    func setChannelSlowMode(peer: PeerId, seconds: Int32) throws 
+    
+    func setConnectionStateListener(listener: ConnectionStateListener?) 
+    
+    func setMaxMessageSize(maxSizeBytes: UInt32) 
+    
+    func setMessageListener(listener: MessageListener?) 
+    
+    func setMessageRetentionDays(days: UInt32) 
+    
+    func setPeerTyping(peer: PeerId, isTyping: Bool) throws 
+    
+    func setPresenceStatus(status: String) throws 
+    
+    func setUpdateListener(listener: SdkUpdateListener?) throws 
+    
+    func toggleChannelForum(peer: PeerId, enabled: Bool) throws 
+    
+    func toggleChannelJoinRequest(peer: PeerId, enabled: Bool) throws 
+    
     func toggleDialogFilterTags(enabled: Bool) throws  -> Bool
-
+    
     func togglePeerSavedDialogPin(peer: PeerId, pinned: Bool) throws  -> Bool
-
-    func triggerUpdatesSyncOnce() throws
-
+    
+    func triggerUpdatesSyncOnce() throws 
+    
     func updateChatSettings(chatId: Int64, title: String?, description: String?, mute: Bool?, pinned: Bool?, archived: Bool?) throws  -> Bool
-
+    
     func updateDialogFiltersOrder(order: [Int32]) throws  -> Bool
-
+    
     func uploadEncryptedFile(encryptedChatId: Int32, encryptedChatAccessHash: Int64, backendFileId: String, keyFingerprint: Int32) throws  -> String
-
+    
     func upsertDialogFilterBasic(id: Int32, title: String, emoticon: String?, titleNoanimate: Bool, color: Int32?, contacts: Bool, nonContacts: Bool, groups: Bool, broadcasts: Bool, bots: Bool, excludeMuted: Bool, excludeRead: Bool, excludeArchived: Bool) throws  -> Bool
-
+    
     func upsertDialogFilterChatlist(id: Int32, title: String, emoticon: String?, titleNoanimate: Bool, color: Int32?, hasMyInvites: Bool, pinnedPeers: [PeerId], includePeers: [PeerId]) throws  -> Bool
-
+    
     func upsertDialogFilterWithPeers(id: Int32, title: String, emoticon: String?, titleNoanimate: Bool, color: Int32?, contacts: Bool, nonContacts: Bool, groups: Bool, broadcasts: Bool, bots: Bool, excludeMuted: Bool, excludeRead: Bool, excludeArchived: Bool, pinnedPeers: [PeerId], includePeers: [PeerId], excludePeers: [PeerId]) throws  -> Bool
-
+    
 }
 
 open class MessagingClient:
@@ -4435,7 +4433,7 @@ public convenience init(apiEndpoint: String, authManager: AuthManager)throws  {
         try! rustCall { uniffi_mp_sdk_ffi_fn_free_messagingclient(pointer, $0) }
     }
 
-
+    
 public static func newWithStorageConfig(apiEndpoint: String, authManager: AuthManager, preferredStorageBackend: StorageBackendType?, storagePath: String?)throws  -> MessagingClient {
     return try  FfiConverterTypeMessagingClient.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_constructor_messagingclient_newwithstorageconfig(
@@ -4446,9 +4444,9 @@ public static func newWithStorageConfig(apiEndpoint: String, authManager: AuthMa
     )
 })
 }
+    
 
-
-
+    
 open func accountSetAuthorizationTtlRaw(requestBytes: [UInt8])throws  -> [UInt8] {
     return try  FfiConverterSequenceUInt8.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_account_set_authorization_ttl_raw(self.uniffiClonePointer(),
@@ -4456,7 +4454,7 @@ open func accountSetAuthorizationTtlRaw(requestBytes: [UInt8])throws  -> [UInt8]
     )
 })
 }
-
+    
 open func addParticipant(conversationId: String, userId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_add_participant(self.uniffiClonePointer(),
         FfiConverterString.lower(conversationId),
@@ -4464,7 +4462,7 @@ open func addParticipant(conversationId: String, userId: String)throws  {try rus
     )
 }
 }
-
+    
 open func addReaction(messageId: String, reaction: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_add_reaction(self.uniffiClonePointer(),
         FfiConverterString.lower(messageId),
@@ -4472,34 +4470,34 @@ open func addReaction(messageId: String, reaction: String)throws  {try rustCallW
     )
 }
 }
-
+    
 open func clearAllDrafts()throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_clear_all_drafts(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func clearConversationHistory(conversationId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_clear_conversation_history(self.uniffiClonePointer(),
         FfiConverterString.lower(conversationId),$0
     )
 }
 }
-
+    
 open func clearMessageHistory()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_clear_message_history(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func clearRecentReactions()throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_clear_recent_reactions(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func clearRecentStickers(attached: Bool)throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_clear_recent_stickers(self.uniffiClonePointer(),
@@ -4507,7 +4505,7 @@ open func clearRecentStickers(attached: Bool)throws  -> Bool {
     )
 })
 }
-
+    
 open func configureProtocolRuntime(userId: String, accessToken: String, serverUrl: String?)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime(self.uniffiClonePointer(),
         FfiConverterString.lower(userId),
@@ -4516,7 +4514,7 @@ open func configureProtocolRuntime(userId: String, accessToken: String, serverUr
     )
 }
 }
-
+    
 open func configureProtocolRuntimeWithStorage(userId: String, accessToken: String, serverUrl: String?, preferredStorageBackend: StorageBackendType?, storagePath: String?)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime_with_storage(self.uniffiClonePointer(),
         FfiConverterString.lower(userId),
@@ -4527,7 +4525,7 @@ open func configureProtocolRuntimeWithStorage(userId: String, accessToken: Strin
     )
 }
 }
-
+    
 open func configureProtocolRuntimeWithStorageAndAppId(userId: String, accessToken: String, serverUrl: String?, preferredStorageBackend: StorageBackendType?, storagePath: String?, appId: Int64?)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime_with_storage_and_app_id(self.uniffiClonePointer(),
         FfiConverterString.lower(userId),
@@ -4539,27 +4537,27 @@ open func configureProtocolRuntimeWithStorageAndAppId(userId: String, accessToke
     )
 }
 }
-
+    
 open func connect()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_connect(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func connectWithOptions(connectionOptions: [String: String]?)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_connect_with_options(self.uniffiClonePointer(),
         FfiConverterOptionDictionaryStringString.lower(connectionOptions),$0
     )
 }
 }
-
+    
 open func createConversation(participants: [String])throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_create_conversation(self.uniffiClonePointer(),
         FfiConverterSequenceString.lower(participants),$0
     )
 }
 }
-
+    
 open func deleteChat(chatId: Int64, hardDelete: Bool?)throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_delete_chat(self.uniffiClonePointer(),
@@ -4568,14 +4566,14 @@ open func deleteChat(chatId: Int64, hardDelete: Bool?)throws  -> Bool {
     )
 })
 }
-
+    
 open func deleteMessage(messageId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_delete_message(self.uniffiClonePointer(),
         FfiConverterString.lower(messageId),$0
     )
 }
 }
-
+    
 open func deletePeerMessages(peer: PeerId, messageIds: [Int64], revoke: Bool)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_delete_peer_messages(self.uniffiClonePointer(),
         FfiConverterTypePeerId.lower(peer),
@@ -4584,26 +4582,26 @@ open func deletePeerMessages(peer: PeerId, messageIds: [Int64], revoke: Bool)thr
     )
 }
 }
-
+    
 open func disconnect() {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_disconnect(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func e2eeAttachPrivateRuntimeToUpdates()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_attach_private_runtime_to_updates(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func e2eeCheckIdentityKey()throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_check_identity_key(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func e2eeGetDevices(userId: Int64?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_get_devices(self.uniffiClonePointer(),
@@ -4611,7 +4609,7 @@ open func e2eeGetDevices(userId: Int64?)throws  -> String {
     )
 })
 }
-
+    
 open func e2eeGetKeyBundle(userId: Int64, deviceId: String?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_get_key_bundle(self.uniffiClonePointer(),
@@ -4620,7 +4618,7 @@ open func e2eeGetKeyBundle(userId: Int64, deviceId: String?)throws  -> String {
     )
 })
 }
-
+    
 open func e2eeGetPrekeyCount(deviceId: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_get_prekey_count(self.uniffiClonePointer(),
@@ -4628,7 +4626,7 @@ open func e2eeGetPrekeyCount(deviceId: String)throws  -> String {
     )
 })
 }
-
+    
 open func e2eeInitPrivateRuntime(userId: Int64, deviceId: String, storeBackend: E2eePrivateStoreBackendType, storePath: String?, storageKeyHex: String?)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_init_private_runtime(self.uniffiClonePointer(),
         FfiConverterInt64.lower(userId),
@@ -4639,7 +4637,7 @@ open func e2eeInitPrivateRuntime(userId: Int64, deviceId: String, storeBackend: 
     )
 }
 }
-
+    
 open func e2eeSetChatPeerCandidates(chatId: Int64, peerUserIds: [Int64])throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_set_chat_peer_candidates(self.uniffiClonePointer(),
         FfiConverterInt64.lower(chatId),
@@ -4647,7 +4645,7 @@ open func e2eeSetChatPeerCandidates(chatId: Int64, peerUserIds: [Int64])throws  
     )
 }
 }
-
+    
 open func e2eeSetChatPeerMapping(chatId: Int64, peerUserId: Int64)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_set_chat_peer_mapping(self.uniffiClonePointer(),
         FfiConverterInt64.lower(chatId),
@@ -4655,7 +4653,7 @@ open func e2eeSetChatPeerMapping(chatId: Int64, peerUserId: Int64)throws  {try r
     )
 }
 }
-
+    
 open func e2eeUploadIdentityKey(ed25519PublicKey: [UInt8], x25519PublicKey: [UInt8], registrationId: UInt32, forceReplace: Bool)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_upload_identity_key(self.uniffiClonePointer(),
@@ -4666,7 +4664,7 @@ open func e2eeUploadIdentityKey(ed25519PublicKey: [UInt8], x25519PublicKey: [UIn
     )
 })
 }
-
+    
 open func e2eeUploadOneTimePrekeys(deviceId: String, prekeysJson: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_upload_one_time_prekeys(self.uniffiClonePointer(),
@@ -4675,7 +4673,7 @@ open func e2eeUploadOneTimePrekeys(deviceId: String, prekeysJson: String)throws 
     )
 })
 }
-
+    
 open func e2eeUploadSignedPrekey(deviceId: String, keyId: UInt32, publicKey: [UInt8], signature: [UInt8], timestamp: Int64)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_upload_signed_prekey(self.uniffiClonePointer(),
@@ -4687,7 +4685,7 @@ open func e2eeUploadSignedPrekey(deviceId: String, keyId: UInt32, publicKey: [UI
     )
 })
 }
-
+    
 open func editMessage(messageId: String, newContent: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_edit_message(self.uniffiClonePointer(),
         FfiConverterString.lower(messageId),
@@ -4695,7 +4693,7 @@ open func editMessage(messageId: String, newContent: String)throws  {try rustCal
     )
 }
 }
-
+    
 open func editPeerMessage(peer: PeerId, messageId: Int64, newContent: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_edit_peer_message(self.uniffiClonePointer(),
         FfiConverterTypePeerId.lower(peer),
@@ -4704,14 +4702,14 @@ open func editPeerMessage(peer: PeerId, messageId: Int64, newContent: String)thr
     )
 }
 }
-
+    
 open func exportMessageHistory(filePath: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_export_message_history(self.uniffiClonePointer(),
         FfiConverterString.lower(filePath),$0
     )
 }
 }
-
+    
 open func forwardMessagesBetweenPeers(fromPeer: PeerId, toPeer: PeerId, messageIds: [Int64])throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_forward_messages_between_peers(self.uniffiClonePointer(),
@@ -4721,7 +4719,7 @@ open func forwardMessagesBetweenPeers(fromPeer: PeerId, toPeer: PeerId, messageI
     )
 })
 }
-
+    
 open func forwardMessagesFromChannel(fromChannelId: Int64, fromAccessHash: Int64, toChannelId: Int64, toAccessHash: Int64, messageIds: [Int64])throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_forward_messages_from_channel(self.uniffiClonePointer(),
@@ -4733,7 +4731,7 @@ open func forwardMessagesFromChannel(fromChannelId: Int64, fromAccessHash: Int64
     )
 })
 }
-
+    
 open func getAllStickersCount(hash: Int64)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_all_stickers_count(self.uniffiClonePointer(),
@@ -4741,7 +4739,7 @@ open func getAllStickersCount(hash: Int64)throws  -> Int32 {
     )
 })
 }
-
+    
 open func getAllStickersSummary(hash: Int64)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_all_stickers_summary(self.uniffiClonePointer(),
@@ -4749,7 +4747,7 @@ open func getAllStickersSummary(hash: Int64)throws  -> String {
     )
 })
 }
-
+    
 open func getArchivedStickersCount(masks: Bool, emojis: Bool, offsetId: Int64, limit: Int32)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_archived_stickers_count(self.uniffiClonePointer(),
@@ -4760,7 +4758,7 @@ open func getArchivedStickersCount(masks: Bool, emojis: Bool, offsetId: Int64, l
     )
 })
 }
-
+    
 open func getArchivedStickersSummary(masks: Bool, emojis: Bool, offsetId: Int64, limit: Int32)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_archived_stickers_summary(self.uniffiClonePointer(),
@@ -4771,7 +4769,7 @@ open func getArchivedStickersSummary(masks: Bool, emojis: Bool, offsetId: Int64,
     )
 })
 }
-
+    
 open func getAttachedStickersCount(documentId: Int64, documentAccessHash: Int64)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_attached_stickers_count(self.uniffiClonePointer(),
@@ -4780,7 +4778,7 @@ open func getAttachedStickersCount(documentId: Int64, documentAccessHash: Int64)
     )
 })
 }
-
+    
 open func getAttachedStickersSummary(documentId: Int64, documentAccessHash: Int64)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_attached_stickers_summary(self.uniffiClonePointer(),
@@ -4789,14 +4787,14 @@ open func getAttachedStickersSummary(documentId: Int64, documentAccessHash: Int6
     )
 })
 }
-
+    
 open func getAutoReconnect() -> Bool {
     return try!  FfiConverterBool.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_auto_reconnect(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getChatListSummary(page: Int32, pageSize: Int32, query: String?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_chat_list_summary(self.uniffiClonePointer(),
@@ -4806,14 +4804,14 @@ open func getChatListSummary(page: Int32, pageSize: Int32, query: String?)throws
     )
 })
 }
-
+    
 open func getConnectionState() -> ConnectionState {
     return try!  FfiConverterTypeConnectionState.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_connection_state(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getConversationMessages(conversationId: String, limit: UInt32?, cursor: String?)throws  -> [Message] {
     return try  FfiConverterSequenceTypeMessage.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_conversation_messages(self.uniffiClonePointer(),
@@ -4823,14 +4821,14 @@ open func getConversationMessages(conversationId: String, limit: UInt32?, cursor
     )
 })
 }
-
+    
 open func getConversations()throws  -> [String] {
     return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_conversations(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getCustomEmojiDocumentsCount(documentIds: [Int64])throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_custom_emoji_documents_count(self.uniffiClonePointer(),
@@ -4838,7 +4836,7 @@ open func getCustomEmojiDocumentsCount(documentIds: [Int64])throws  -> Int32 {
     )
 })
 }
-
+    
 open func getCustomEmojiDocumentsSummary(documentIds: [Int64])throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_custom_emoji_documents_summary(self.uniffiClonePointer(),
@@ -4846,7 +4844,7 @@ open func getCustomEmojiDocumentsSummary(documentIds: [Int64])throws  -> String 
     )
 })
 }
-
+    
 open func getDefaultTagReactionsCount(hash: Int64)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_default_tag_reactions_count(self.uniffiClonePointer(),
@@ -4854,7 +4852,7 @@ open func getDefaultTagReactionsCount(hash: Int64)throws  -> Int32 {
     )
 })
 }
-
+    
 open func getDefaultTagReactionsSummary(hash: Int64)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_default_tag_reactions_summary(self.uniffiClonePointer(),
@@ -4862,42 +4860,42 @@ open func getDefaultTagReactionsSummary(hash: Int64)throws  -> String {
     )
 })
 }
-
+    
 open func getDialogFiltersCount()throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_dialog_filters_count(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getDialogFiltersSummary()throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_dialog_filters_summary(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getDialogUnreadMarksCount()throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_dialog_unread_marks_count(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getDialogUnreadMarksSummary()throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_dialog_unread_marks_summary(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getE2eeMetricsSnapshot() -> E2eeMetricsSnapshot {
     return try!  FfiConverterTypeE2eeMetricsSnapshot.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_e2ee_metrics_snapshot(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getEmojiGroupsCount(hash: Int32)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_emoji_groups_count(self.uniffiClonePointer(),
@@ -4905,7 +4903,7 @@ open func getEmojiGroupsCount(hash: Int32)throws  -> Int32 {
     )
 })
 }
-
+    
 open func getEmojiGroupsSummary(hash: Int32)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_emoji_groups_summary(self.uniffiClonePointer(),
@@ -4913,7 +4911,7 @@ open func getEmojiGroupsSummary(hash: Int32)throws  -> String {
     )
 })
 }
-
+    
 open func getEmojiProfilePhotoGroupsCount(hash: Int32)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_emoji_profile_photo_groups_count(self.uniffiClonePointer(),
@@ -4921,7 +4919,7 @@ open func getEmojiProfilePhotoGroupsCount(hash: Int32)throws  -> Int32 {
     )
 })
 }
-
+    
 open func getEmojiProfilePhotoGroupsSummary(hash: Int32)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_emoji_profile_photo_groups_summary(self.uniffiClonePointer(),
@@ -4929,7 +4927,7 @@ open func getEmojiProfilePhotoGroupsSummary(hash: Int32)throws  -> String {
     )
 })
 }
-
+    
 open func getEmojiStatusGroupsCount(hash: Int32)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_emoji_status_groups_count(self.uniffiClonePointer(),
@@ -4937,7 +4935,7 @@ open func getEmojiStatusGroupsCount(hash: Int32)throws  -> Int32 {
     )
 })
 }
-
+    
 open func getEmojiStatusGroupsSummary(hash: Int32)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_emoji_status_groups_summary(self.uniffiClonePointer(),
@@ -4945,7 +4943,7 @@ open func getEmojiStatusGroupsSummary(hash: Int32)throws  -> String {
     )
 })
 }
-
+    
 open func getEmojiStickersCount(hash: Int64)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_emoji_stickers_count(self.uniffiClonePointer(),
@@ -4953,7 +4951,7 @@ open func getEmojiStickersCount(hash: Int64)throws  -> Int32 {
     )
 })
 }
-
+    
 open func getEmojiStickersSummary(hash: Int64)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_emoji_stickers_summary(self.uniffiClonePointer(),
@@ -4961,7 +4959,7 @@ open func getEmojiStickersSummary(hash: Int64)throws  -> String {
     )
 })
 }
-
+    
 open func getFavedStickersCount(hash: Int64)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_faved_stickers_count(self.uniffiClonePointer(),
@@ -4969,7 +4967,7 @@ open func getFavedStickersCount(hash: Int64)throws  -> Int32 {
     )
 })
 }
-
+    
 open func getFavedStickersSummary(hash: Int64)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_faved_stickers_summary(self.uniffiClonePointer(),
@@ -4977,7 +4975,7 @@ open func getFavedStickersSummary(hash: Int64)throws  -> String {
     )
 })
 }
-
+    
 open func getFeaturedEmojiStickersCount(hash: Int64)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_featured_emoji_stickers_count(self.uniffiClonePointer(),
@@ -4985,7 +4983,7 @@ open func getFeaturedEmojiStickersCount(hash: Int64)throws  -> Int32 {
     )
 })
 }
-
+    
 open func getFeaturedEmojiStickersSummary(hash: Int64)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_featured_emoji_stickers_summary(self.uniffiClonePointer(),
@@ -4993,7 +4991,7 @@ open func getFeaturedEmojiStickersSummary(hash: Int64)throws  -> String {
     )
 })
 }
-
+    
 open func getFeaturedStickersCount(hash: Int64)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_featured_stickers_count(self.uniffiClonePointer(),
@@ -5001,7 +4999,7 @@ open func getFeaturedStickersCount(hash: Int64)throws  -> Int32 {
     )
 })
 }
-
+    
 open func getFeaturedStickersSummary(hash: Int64)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_featured_stickers_summary(self.uniffiClonePointer(),
@@ -5009,28 +5007,28 @@ open func getFeaturedStickersSummary(hash: Int64)throws  -> String {
     )
 })
 }
-
+    
 open func getFeedCompatUsageStats() -> [String: String] {
     return try!  FfiConverterDictionaryStringString.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_feed_compat_usage_stats(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getHoleMetricsSnapshot() -> HoleMetricsSnapshot {
     return try!  FfiConverterTypeHoleMetricsSnapshot.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_hole_metrics_snapshot(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getLastActivityTimestamp() -> UInt64 {
     return try!  FfiConverterUInt64.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_last_activity_timestamp(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getLocalDialog(peerType: Int32, peerId: Int64)throws  -> SdkDialogSummary? {
     return try  FfiConverterOptionTypeSdkDialogSummary.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_local_dialog(self.uniffiClonePointer(),
@@ -5039,7 +5037,7 @@ open func getLocalDialog(peerType: Int32, peerId: Int64)throws  -> SdkDialogSumm
     )
 })
 }
-
+    
 open func getLocalDialogById(dialogId: SdkDialogId)throws  -> SdkDialogSummary? {
     return try  FfiConverterOptionTypeSdkDialogSummary.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_local_dialog_by_id(self.uniffiClonePointer(),
@@ -5047,7 +5045,7 @@ open func getLocalDialogById(dialogId: SdkDialogId)throws  -> SdkDialogSummary? 
     )
 })
 }
-
+    
 open func getLocalDialogsPage(folderId: Int32, limit: UInt32, offset: UInt32)throws  -> SdkDialogPage {
     return try  FfiConverterTypeSdkDialogPage.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_local_dialogs_page(self.uniffiClonePointer(),
@@ -5057,7 +5055,7 @@ open func getLocalDialogsPage(folderId: Int32, limit: UInt32, offset: UInt32)thr
     )
 })
 }
-
+    
 open func getMaskStickersCount(hash: Int64)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_mask_stickers_count(self.uniffiClonePointer(),
@@ -5065,7 +5063,7 @@ open func getMaskStickersCount(hash: Int64)throws  -> Int32 {
     )
 })
 }
-
+    
 open func getMaskStickersSummary(hash: Int64)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_mask_stickers_summary(self.uniffiClonePointer(),
@@ -5073,14 +5071,14 @@ open func getMaskStickersSummary(hash: Int64)throws  -> String {
     )
 })
 }
-
+    
 open func getMaxMessageSize() -> UInt32 {
     return try!  FfiConverterUInt32.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_max_message_size(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getMessage(messageId: String)throws  -> Message? {
     return try  FfiConverterOptionTypeMessage.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message(self.uniffiClonePointer(),
@@ -5088,7 +5086,7 @@ open func getMessage(messageId: String)throws  -> Message? {
     )
 })
 }
-
+    
 open func getMessageHistory(limit: UInt32)throws  -> [Message] {
     return try  FfiConverterSequenceTypeMessage.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message_history(self.uniffiClonePointer(),
@@ -5096,7 +5094,7 @@ open func getMessageHistory(limit: UInt32)throws  -> [Message] {
     )
 })
 }
-
+    
 open func getMessageHistoryWithCursor(limit: UInt32, cursor: String?, conversationId: String?)throws  -> [Message] {
     return try  FfiConverterSequenceTypeMessage.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message_history_with_cursor(self.uniffiClonePointer(),
@@ -5106,7 +5104,7 @@ open func getMessageHistoryWithCursor(limit: UInt32, cursor: String?, conversati
     )
 })
 }
-
+    
 open func getMessageReactions(messageId: String)throws  -> [String] {
     return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message_reactions(self.uniffiClonePointer(),
@@ -5114,21 +5112,21 @@ open func getMessageReactions(messageId: String)throws  -> [String] {
     )
 })
 }
-
+    
 open func getMessageRetentionDays() -> UInt32 {
     return try!  FfiConverterUInt32.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message_retention_days(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getNetworkStats() -> NetworkStats {
     return try!  FfiConverterTypeNetworkStats.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_network_stats(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getOldFeaturedStickersCount(offset: Int32, limit: Int32, hash: Int64)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_old_featured_stickers_count(self.uniffiClonePointer(),
@@ -5138,7 +5136,7 @@ open func getOldFeaturedStickersCount(offset: Int32, limit: Int32, hash: Int64)t
     )
 })
 }
-
+    
 open func getOldFeaturedStickersSummary(offset: Int32, limit: Int32, hash: Int64)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_old_featured_stickers_summary(self.uniffiClonePointer(),
@@ -5148,7 +5146,7 @@ open func getOldFeaturedStickersSummary(offset: Int32, limit: Int32, hash: Int64
     )
 })
 }
-
+    
 open func getPeerDialogUnreadMarksCount(peer: PeerId)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_dialog_unread_marks_count(self.uniffiClonePointer(),
@@ -5156,7 +5154,7 @@ open func getPeerDialogUnreadMarksCount(peer: PeerId)throws  -> Int32 {
     )
 })
 }
-
+    
 open func getPeerDialogUnreadMarksSummary(peer: PeerId)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_dialog_unread_marks_summary(self.uniffiClonePointer(),
@@ -5164,7 +5162,7 @@ open func getPeerDialogUnreadMarksSummary(peer: PeerId)throws  -> String {
     )
 })
 }
-
+    
 open func getPeerDialogsCount(peer: PeerId)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_dialogs_count(self.uniffiClonePointer(),
@@ -5172,7 +5170,7 @@ open func getPeerDialogsCount(peer: PeerId)throws  -> Int32 {
     )
 })
 }
-
+    
 open func getPeerDialogsSummary(peer: PeerId)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_dialogs_summary(self.uniffiClonePointer(),
@@ -5180,7 +5178,7 @@ open func getPeerDialogsSummary(peer: PeerId)throws  -> String {
     )
 })
 }
-
+    
 open func getPeerDiscussionSummary(peer: PeerId, msgId: Int64)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_discussion_summary(self.uniffiClonePointer(),
@@ -5189,7 +5187,7 @@ open func getPeerDiscussionSummary(peer: PeerId, msgId: Int64)throws  -> String 
     )
 })
 }
-
+    
 open func getPeerDiscussionUnreadCount(peer: PeerId, msgId: Int64)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_discussion_unread_count(self.uniffiClonePointer(),
@@ -5198,7 +5196,7 @@ open func getPeerDiscussionUnreadCount(peer: PeerId, msgId: Int64)throws  -> Int
     )
 })
 }
-
+    
 open func getPeerMessageViews(peer: PeerId, messageIds: [Int64], increment: Bool)throws  -> [Int32] {
     return try  FfiConverterSequenceInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_message_views(self.uniffiClonePointer(),
@@ -5208,7 +5206,7 @@ open func getPeerMessageViews(peer: PeerId, messageIds: [Int64], increment: Bool
     )
 })
 }
-
+    
 open func getPeerMessageViewsSummary(peer: PeerId, messageIds: [Int64], increment: Bool)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_message_views_summary(self.uniffiClonePointer(),
@@ -5218,7 +5216,7 @@ open func getPeerMessageViewsSummary(peer: PeerId, messageIds: [Int64], incremen
     )
 })
 }
-
+    
 open func getPeerRecentLocationsCount(peer: PeerId, limit: Int32, hash: Int64)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_recent_locations_count(self.uniffiClonePointer(),
@@ -5228,7 +5226,7 @@ open func getPeerRecentLocationsCount(peer: PeerId, limit: Int32, hash: Int64)th
     )
 })
 }
-
+    
 open func getPeerRecentLocationsSummary(peer: PeerId, limit: Int32, hash: Int64)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_recent_locations_summary(self.uniffiClonePointer(),
@@ -5238,7 +5236,7 @@ open func getPeerRecentLocationsSummary(peer: PeerId, limit: Int32, hash: Int64)
     )
 })
 }
-
+    
 open func getPeerRepliesCount(peer: PeerId, msgId: Int64, limit: Int32, offsetId: Int32)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_replies_count(self.uniffiClonePointer(),
@@ -5249,7 +5247,7 @@ open func getPeerRepliesCount(peer: PeerId, msgId: Int64, limit: Int32, offsetId
     )
 })
 }
-
+    
 open func getPeerRepliesSummary(peer: PeerId, msgId: Int64, limit: Int32, offsetId: Int32)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_replies_summary(self.uniffiClonePointer(),
@@ -5260,7 +5258,7 @@ open func getPeerRepliesSummary(peer: PeerId, msgId: Int64, limit: Int32, offset
     )
 })
 }
-
+    
 open func getPeerSavedDialogsByIdCount(peer: PeerId)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_saved_dialogs_by_id_count(self.uniffiClonePointer(),
@@ -5268,7 +5266,7 @@ open func getPeerSavedDialogsByIdCount(peer: PeerId)throws  -> Int32 {
     )
 })
 }
-
+    
 open func getPeerSavedDialogsByIdSummary(peer: PeerId)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_saved_dialogs_by_id_summary(self.uniffiClonePointer(),
@@ -5276,7 +5274,7 @@ open func getPeerSavedDialogsByIdSummary(peer: PeerId)throws  -> String {
     )
 })
 }
-
+    
 open func getPeerSavedDialogsCount(peer: PeerId, limit: Int32, hash: Int64)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_saved_dialogs_count(self.uniffiClonePointer(),
@@ -5286,7 +5284,7 @@ open func getPeerSavedDialogsCount(peer: PeerId, limit: Int32, hash: Int64)throw
     )
 })
 }
-
+    
 open func getPeerSavedDialogsSummary(peer: PeerId, limit: Int32, hash: Int64)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_saved_dialogs_summary(self.uniffiClonePointer(),
@@ -5296,7 +5294,7 @@ open func getPeerSavedDialogsSummary(peer: PeerId, limit: Int32, hash: Int64)thr
     )
 })
 }
-
+    
 open func getPeerSettingsRelatedCount(peer: PeerId)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_settings_related_count(self.uniffiClonePointer(),
@@ -5304,7 +5302,7 @@ open func getPeerSettingsRelatedCount(peer: PeerId)throws  -> Int32 {
     )
 })
 }
-
+    
 open func getPeerSettingsSummary(peer: PeerId)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_settings_summary(self.uniffiClonePointer(),
@@ -5312,7 +5310,7 @@ open func getPeerSettingsSummary(peer: PeerId)throws  -> String {
     )
 })
 }
-
+    
 open func getPeerUnreadMentionsCount(peer: PeerId, limit: Int32, offsetId: Int32, topMsgId: Int32?)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_unread_mentions_count(self.uniffiClonePointer(),
@@ -5323,7 +5321,7 @@ open func getPeerUnreadMentionsCount(peer: PeerId, limit: Int32, offsetId: Int32
     )
 })
 }
-
+    
 open func getPeerUnreadMentionsSummary(peer: PeerId, limit: Int32, offsetId: Int32, topMsgId: Int32?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_unread_mentions_summary(self.uniffiClonePointer(),
@@ -5334,21 +5332,21 @@ open func getPeerUnreadMentionsSummary(peer: PeerId, limit: Int32, offsetId: Int
     )
 })
 }
-
+    
 open func getPinnedSavedDialogsCount()throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_pinned_saved_dialogs_count(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getPinnedSavedDialogsSummary()throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_pinned_saved_dialogs_summary(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getRecentReactionsCount(limit: Int32, hash: Int64)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_recent_reactions_count(self.uniffiClonePointer(),
@@ -5357,7 +5355,7 @@ open func getRecentReactionsCount(limit: Int32, hash: Int64)throws  -> Int32 {
     )
 })
 }
-
+    
 open func getRecentReactionsSummary(limit: Int32, hash: Int64)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_recent_reactions_summary(self.uniffiClonePointer(),
@@ -5366,7 +5364,7 @@ open func getRecentReactionsSummary(limit: Int32, hash: Int64)throws  -> String 
     )
 })
 }
-
+    
 open func getRecentStickersCount(attached: Bool, hash: Int64)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_recent_stickers_count(self.uniffiClonePointer(),
@@ -5375,7 +5373,7 @@ open func getRecentStickersCount(attached: Bool, hash: Int64)throws  -> Int32 {
     )
 })
 }
-
+    
 open func getRecentStickersSummary(attached: Bool, hash: Int64)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_recent_stickers_summary(self.uniffiClonePointer(),
@@ -5384,7 +5382,7 @@ open func getRecentStickersSummary(attached: Bool, hash: Int64)throws  -> String
     )
 })
 }
-
+    
 open func getSavedDialogsCount(limit: Int32, hash: Int64)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_saved_dialogs_count(self.uniffiClonePointer(),
@@ -5393,7 +5391,7 @@ open func getSavedDialogsCount(limit: Int32, hash: Int64)throws  -> Int32 {
     )
 })
 }
-
+    
 open func getSavedDialogsSummary(limit: Int32, hash: Int64)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_saved_dialogs_summary(self.uniffiClonePointer(),
@@ -5402,7 +5400,7 @@ open func getSavedDialogsSummary(limit: Int32, hash: Int64)throws  -> String {
     )
 })
 }
-
+    
 open func getSavedGifsCount(hash: Int64)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_saved_gifs_count(self.uniffiClonePointer(),
@@ -5410,7 +5408,7 @@ open func getSavedGifsCount(hash: Int64)throws  -> Int32 {
     )
 })
 }
-
+    
 open func getSavedGifsSummary(hash: Int64)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_saved_gifs_summary(self.uniffiClonePointer(),
@@ -5418,7 +5416,7 @@ open func getSavedGifsSummary(hash: Int64)throws  -> String {
     )
 })
 }
-
+    
 open func getStickerSetDocumentsCount(shortName: String, hash: Int32)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_sticker_set_documents_count(self.uniffiClonePointer(),
@@ -5427,7 +5425,7 @@ open func getStickerSetDocumentsCount(shortName: String, hash: Int32)throws  -> 
     )
 })
 }
-
+    
 open func getStickerSetDocumentsSummary(shortName: String, hash: Int32)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_sticker_set_documents_summary(self.uniffiClonePointer(),
@@ -5436,21 +5434,21 @@ open func getStickerSetDocumentsSummary(shortName: String, hash: Int32)throws  -
     )
 })
 }
-
+    
 open func getSuggestedDialogFiltersCount()throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_suggested_dialog_filters_count(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getSuggestedDialogFiltersSummary()throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_suggested_dialog_filters_summary(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getTopReactionsCount(limit: Int32, hash: Int64)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_top_reactions_count(self.uniffiClonePointer(),
@@ -5459,7 +5457,7 @@ open func getTopReactionsCount(limit: Int32, hash: Int64)throws  -> Int32 {
     )
 })
 }
-
+    
 open func getTopReactionsSummary(limit: Int32, hash: Int64)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_top_reactions_summary(self.uniffiClonePointer(),
@@ -5468,35 +5466,35 @@ open func getTopReactionsSummary(limit: Int32, hash: Int64)throws  -> String {
     )
 })
 }
-
+    
 open func getTotalMessageCount() -> UInt32 {
     return try!  FfiConverterUInt32.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_total_message_count(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getUnreadMessageCount() -> UInt32 {
     return try!  FfiConverterUInt32.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_unread_message_count(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getUnreadMessages()throws  -> [Message] {
     return try  FfiConverterSequenceTypeMessage.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_unread_messages(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getUpdatesStorageBackendName() -> String {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_updates_storage_backend_name(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getUserPresence(userId: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_get_user_presence(self.uniffiClonePointer(),
@@ -5504,14 +5502,14 @@ open func getUserPresence(userId: String)throws  -> String {
     )
 })
 }
-
+    
 open func importMessageHistory(filePath: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_import_message_history(self.uniffiClonePointer(),
         FfiConverterString.lower(filePath),$0
     )
 }
 }
-
+    
 open func initConnectionRaw(requestBytes: [UInt8])throws  -> [UInt8] {
     return try  FfiConverterSequenceUInt8.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_init_connection_raw(self.uniffiClonePointer(),
@@ -5519,49 +5517,49 @@ open func initConnectionRaw(requestBytes: [UInt8])throws  -> [UInt8] {
     )
 })
 }
-
+    
 open func isConnected() -> Bool {
     return try!  FfiConverterBool.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_is_connected(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func joinChannelPeer(peer: PeerId)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_join_channel_peer(self.uniffiClonePointer(),
         FfiConverterTypePeerId.lower(peer),$0
     )
 }
 }
-
+    
 open func leaveChannelPeer(peer: PeerId)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_leave_channel_peer(self.uniffiClonePointer(),
         FfiConverterTypePeerId.lower(peer),$0
     )
 }
 }
-
+    
 open func leaveConversation(conversationId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_leave_conversation(self.uniffiClonePointer(),
         FfiConverterString.lower(conversationId),$0
     )
 }
 }
-
+    
 open func markAllMessagesAsRead(conversationId: String?)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_mark_all_messages_as_read(self.uniffiClonePointer(),
         FfiConverterOptionString.lower(conversationId),$0
     )
 }
 }
-
+    
 open func markMessageAsRead(messageId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_mark_message_as_read(self.uniffiClonePointer(),
         FfiConverterString.lower(messageId),$0
     )
 }
 }
-
+    
 open func markPeerDialogUnread(peer: PeerId, unread: Bool)throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_mark_peer_dialog_unread(self.uniffiClonePointer(),
@@ -5570,7 +5568,7 @@ open func markPeerDialogUnread(peer: PeerId, unread: Bool)throws  -> Bool {
     )
 })
 }
-
+    
 open func messagesGetDhConfigRaw(requestBytes: [UInt8])throws  -> [UInt8] {
     return try  FfiConverterSequenceUInt8.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_messages_get_dh_config_raw(self.uniffiClonePointer(),
@@ -5578,7 +5576,7 @@ open func messagesGetDhConfigRaw(requestBytes: [UInt8])throws  -> [UInt8] {
     )
 })
 }
-
+    
 open func readFeaturedStickers(stickerSetIds: [Int64])throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_read_featured_stickers(self.uniffiClonePointer(),
@@ -5586,7 +5584,7 @@ open func readFeaturedStickers(stickerSetIds: [Int64])throws  -> Bool {
     )
 })
 }
-
+    
 open func readPeerDiscussion(peer: PeerId, msgId: Int64, readMaxId: Int64)throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_read_peer_discussion(self.uniffiClonePointer(),
@@ -5596,7 +5594,7 @@ open func readPeerDiscussion(peer: PeerId, msgId: Int64, readMaxId: Int64)throws
     )
 })
 }
-
+    
 open func readPeerHistory(peer: PeerId, maxId: Int64)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_read_peer_history(self.uniffiClonePointer(),
         FfiConverterTypePeerId.lower(peer),
@@ -5604,7 +5602,7 @@ open func readPeerHistory(peer: PeerId, maxId: Int64)throws  {try rustCallWithEr
     )
 }
 }
-
+    
 open func readPeerMentions(peer: PeerId, topMsgId: Int32?)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_read_peer_mentions(self.uniffiClonePointer(),
@@ -5613,7 +5611,7 @@ open func readPeerMentions(peer: PeerId, topMsgId: Int32?)throws  -> Int32 {
     )
 })
 }
-
+    
 open func readPeerMessageContents(peer: PeerId, messageIds: [Int64])throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_read_peer_message_contents(self.uniffiClonePointer(),
         FfiConverterTypePeerId.lower(peer),
@@ -5621,7 +5619,7 @@ open func readPeerMessageContents(peer: PeerId, messageIds: [Int64])throws  {try
     )
 }
 }
-
+    
 open func receivedPeerMessages(peer: PeerId, maxId: Int64)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_received_peer_messages(self.uniffiClonePointer(),
         FfiConverterTypePeerId.lower(peer),
@@ -5629,13 +5627,13 @@ open func receivedPeerMessages(peer: PeerId, maxId: Int64)throws  {try rustCallW
     )
 }
 }
-
+    
 open func reconnect()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_reconnect(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func removeDialogFilter(id: Int32)throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_remove_dialog_filter(self.uniffiClonePointer(),
@@ -5643,7 +5641,7 @@ open func removeDialogFilter(id: Int32)throws  -> Bool {
     )
 })
 }
-
+    
 open func removeParticipant(conversationId: String, userId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_remove_participant(self.uniffiClonePointer(),
         FfiConverterString.lower(conversationId),
@@ -5651,7 +5649,7 @@ open func removeParticipant(conversationId: String, userId: String)throws  {try 
     )
 }
 }
-
+    
 open func removeReaction(messageId: String, reaction: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_remove_reaction(self.uniffiClonePointer(),
         FfiConverterString.lower(messageId),
@@ -5659,7 +5657,7 @@ open func removeReaction(messageId: String, reaction: String)throws  {try rustCa
     )
 }
 }
-
+    
 open func reorderPinnedSavedDialogs(order: [PeerId], force: Bool)throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_reorder_pinned_saved_dialogs(self.uniffiClonePointer(),
@@ -5668,7 +5666,7 @@ open func reorderPinnedSavedDialogs(order: [PeerId], force: Bool)throws  -> Bool
     )
 })
 }
-
+    
 open func reportChannelAntispamFalsePositive(peer: PeerId, messageId: Int64)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_report_channel_antispam_false_positive(self.uniffiClonePointer(),
         FfiConverterTypePeerId.lower(peer),
@@ -5676,7 +5674,7 @@ open func reportChannelAntispamFalsePositive(peer: PeerId, messageId: Int64)thro
     )
 }
 }
-
+    
 open func reportChannelSpam(peer: PeerId, targetUserId: Int64, messageIds: [Int64])throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_report_channel_spam(self.uniffiClonePointer(),
         FfiConverterTypePeerId.lower(peer),
@@ -5685,24 +5683,13 @@ open func reportChannelSpam(peer: PeerId, targetUserId: Int64, messageIds: [Int6
     )
 }
 }
-
-open func reportFeedCompatUsageToAdmin(adminBaseUrl: String, mode: String?, authToken: String?, resetLocalAfterReport: Bool)throws  -> [String: String] {
-    return try  FfiConverterDictionaryStringString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_report_feed_compat_usage_to_admin(self.uniffiClonePointer(),
-        FfiConverterString.lower(adminBaseUrl),
-        FfiConverterOptionString.lower(mode),
-        FfiConverterOptionString.lower(authToken),
-        FfiConverterBool.lower(resetLocalAfterReport),$0
-    )
-})
-}
-
+    
 open func resetFeedCompatUsageStats() {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_reset_feed_compat_usage_stats(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func saveRecentSticker(attached: Bool, documentId: Int64, documentAccessHash: Int64, unsave: Bool)throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_save_recent_sticker(self.uniffiClonePointer(),
@@ -5713,7 +5700,7 @@ open func saveRecentSticker(attached: Bool, documentId: Int64, documentAccessHas
     )
 })
 }
-
+    
 open func searchCustomEmojiCount(emoticon: String, hash: Int64)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_search_custom_emoji_count(self.uniffiClonePointer(),
@@ -5722,7 +5709,7 @@ open func searchCustomEmojiCount(emoticon: String, hash: Int64)throws  -> Int32 
     )
 })
 }
-
+    
 open func searchCustomEmojiSummary(emoticon: String, hash: Int64)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_search_custom_emoji_summary(self.uniffiClonePointer(),
@@ -5731,7 +5718,7 @@ open func searchCustomEmojiSummary(emoticon: String, hash: Int64)throws  -> Stri
     )
 })
 }
-
+    
 open func searchMessages(query: String, limit: UInt32?, conversationId: String?)throws  -> [Message] {
     return try  FfiConverterSequenceTypeMessage.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_search_messages(self.uniffiClonePointer(),
@@ -5741,7 +5728,7 @@ open func searchMessages(query: String, limit: UInt32?, conversationId: String?)
     )
 })
 }
-
+    
 open func searchStickerSetsCount(query: String, excludeFeatured: Bool, hash: Int64)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_search_sticker_sets_count(self.uniffiClonePointer(),
@@ -5751,7 +5738,7 @@ open func searchStickerSetsCount(query: String, excludeFeatured: Bool, hash: Int
     )
 })
 }
-
+    
 open func searchStickerSetsSummary(query: String, excludeFeatured: Bool, hash: Int64)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_search_sticker_sets_summary(self.uniffiClonePointer(),
@@ -5761,7 +5748,7 @@ open func searchStickerSetsSummary(query: String, excludeFeatured: Bool, hash: I
     )
 })
 }
-
+    
 open func sendFeedMedia(channelId: Int64, channelAccessHash: Int64, feedId: String, contentKind: Int32, title: String?, summary: String?, caption: String?, payload: [UInt8]?, sourceChannelId: Int64?, sourceMessageId: Int64?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_send_feed_media(self.uniffiClonePointer(),
@@ -5778,7 +5765,7 @@ open func sendFeedMedia(channelId: Int64, channelAccessHash: Int64, feedId: Stri
     )
 })
 }
-
+    
 open func sendFeedMediaToPeer(peer: PeerId, feedId: String, contentKind: Int32, title: String?, summary: String?, caption: String?, payload: [UInt8]?, sourceChannelId: Int64?, sourceMessageId: Int64?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_send_feed_media_to_peer(self.uniffiClonePointer(),
@@ -5794,7 +5781,7 @@ open func sendFeedMediaToPeer(peer: PeerId, feedId: String, contentKind: Int32, 
     )
 })
 }
-
+    
 open func sendFileMessage(fileId: String, recipient: String, caption: String?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_send_file_message(self.uniffiClonePointer(),
@@ -5804,7 +5791,7 @@ open func sendFileMessage(fileId: String, recipient: String, caption: String?)th
     )
 })
 }
-
+    
 open func sendMessage(content: String, recipient: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_send_message(self.uniffiClonePointer(),
@@ -5813,7 +5800,7 @@ open func sendMessage(content: String, recipient: String)throws  -> String {
     )
 })
 }
-
+    
 open func sendMessageToPeer(peer: PeerId, content: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_send_message_to_peer(self.uniffiClonePointer(),
@@ -5822,7 +5809,7 @@ open func sendMessageToPeer(peer: PeerId, content: String)throws  -> String {
     )
 })
 }
-
+    
 open func sendMessageWithMetadata(content: String, recipient: String, metadata: [String: String]?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_send_message_with_metadata(self.uniffiClonePointer(),
@@ -5832,7 +5819,7 @@ open func sendMessageWithMetadata(content: String, recipient: String, metadata: 
     )
 })
 }
-
+    
 open func sendReply(content: String, originalMessageId: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_send_reply(self.uniffiClonePointer(),
@@ -5841,7 +5828,7 @@ open func sendReply(content: String, originalMessageId: String)throws  -> String
     )
 })
 }
-
+    
 open func sendTypingIndicator(recipient: String, isTyping: Bool)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_send_typing_indicator(self.uniffiClonePointer(),
         FfiConverterString.lower(recipient),
@@ -5849,14 +5836,14 @@ open func sendTypingIndicator(recipient: String, isTyping: Bool)throws  {try rus
     )
 }
 }
-
+    
 open func setAutoReconnect(enabled: Bool) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_set_auto_reconnect(self.uniffiClonePointer(),
         FfiConverterBool.lower(enabled),$0
     )
 }
 }
-
+    
 open func setChannelSlowMode(peer: PeerId, seconds: Int32)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_set_channel_slow_mode(self.uniffiClonePointer(),
         FfiConverterTypePeerId.lower(peer),
@@ -5864,35 +5851,35 @@ open func setChannelSlowMode(peer: PeerId, seconds: Int32)throws  {try rustCallW
     )
 }
 }
-
+    
 open func setConnectionStateListener(listener: ConnectionStateListener?) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_set_connection_state_listener(self.uniffiClonePointer(),
         FfiConverterOptionTypeConnectionStateListener.lower(listener),$0
     )
 }
 }
-
+    
 open func setMaxMessageSize(maxSizeBytes: UInt32) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_set_max_message_size(self.uniffiClonePointer(),
         FfiConverterUInt32.lower(maxSizeBytes),$0
     )
 }
 }
-
+    
 open func setMessageListener(listener: MessageListener?) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_set_message_listener(self.uniffiClonePointer(),
         FfiConverterOptionTypeMessageListener.lower(listener),$0
     )
 }
 }
-
+    
 open func setMessageRetentionDays(days: UInt32) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_set_message_retention_days(self.uniffiClonePointer(),
         FfiConverterUInt32.lower(days),$0
     )
 }
 }
-
+    
 open func setPeerTyping(peer: PeerId, isTyping: Bool)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_set_peer_typing(self.uniffiClonePointer(),
         FfiConverterTypePeerId.lower(peer),
@@ -5900,21 +5887,21 @@ open func setPeerTyping(peer: PeerId, isTyping: Bool)throws  {try rustCallWithEr
     )
 }
 }
-
+    
 open func setPresenceStatus(status: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_set_presence_status(self.uniffiClonePointer(),
         FfiConverterString.lower(status),$0
     )
 }
 }
-
+    
 open func setUpdateListener(listener: SdkUpdateListener?)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_set_update_listener(self.uniffiClonePointer(),
         FfiConverterOptionTypeSdkUpdateListener.lower(listener),$0
     )
 }
 }
-
+    
 open func toggleChannelForum(peer: PeerId, enabled: Bool)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_toggle_channel_forum(self.uniffiClonePointer(),
         FfiConverterTypePeerId.lower(peer),
@@ -5922,7 +5909,7 @@ open func toggleChannelForum(peer: PeerId, enabled: Bool)throws  {try rustCallWi
     )
 }
 }
-
+    
 open func toggleChannelJoinRequest(peer: PeerId, enabled: Bool)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_toggle_channel_join_request(self.uniffiClonePointer(),
         FfiConverterTypePeerId.lower(peer),
@@ -5930,7 +5917,7 @@ open func toggleChannelJoinRequest(peer: PeerId, enabled: Bool)throws  {try rust
     )
 }
 }
-
+    
 open func toggleDialogFilterTags(enabled: Bool)throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_toggle_dialog_filter_tags(self.uniffiClonePointer(),
@@ -5938,7 +5925,7 @@ open func toggleDialogFilterTags(enabled: Bool)throws  -> Bool {
     )
 })
 }
-
+    
 open func togglePeerSavedDialogPin(peer: PeerId, pinned: Bool)throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_toggle_peer_saved_dialog_pin(self.uniffiClonePointer(),
@@ -5947,13 +5934,13 @@ open func togglePeerSavedDialogPin(peer: PeerId, pinned: Bool)throws  -> Bool {
     )
 })
 }
-
+    
 open func triggerUpdatesSyncOnce()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_trigger_updates_sync_once(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func updateChatSettings(chatId: Int64, title: String?, description: String?, mute: Bool?, pinned: Bool?, archived: Bool?)throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_update_chat_settings(self.uniffiClonePointer(),
@@ -5966,7 +5953,7 @@ open func updateChatSettings(chatId: Int64, title: String?, description: String?
     )
 })
 }
-
+    
 open func updateDialogFiltersOrder(order: [Int32])throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_update_dialog_filters_order(self.uniffiClonePointer(),
@@ -5974,7 +5961,7 @@ open func updateDialogFiltersOrder(order: [Int32])throws  -> Bool {
     )
 })
 }
-
+    
 open func uploadEncryptedFile(encryptedChatId: Int32, encryptedChatAccessHash: Int64, backendFileId: String, keyFingerprint: Int32)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_upload_encrypted_file(self.uniffiClonePointer(),
@@ -5985,7 +5972,7 @@ open func uploadEncryptedFile(encryptedChatId: Int32, encryptedChatAccessHash: I
     )
 })
 }
-
+    
 open func upsertDialogFilterBasic(id: Int32, title: String, emoticon: String?, titleNoanimate: Bool, color: Int32?, contacts: Bool, nonContacts: Bool, groups: Bool, broadcasts: Bool, bots: Bool, excludeMuted: Bool, excludeRead: Bool, excludeArchived: Bool)throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_upsert_dialog_filter_basic(self.uniffiClonePointer(),
@@ -6005,7 +5992,7 @@ open func upsertDialogFilterBasic(id: Int32, title: String, emoticon: String?, t
     )
 })
 }
-
+    
 open func upsertDialogFilterChatlist(id: Int32, title: String, emoticon: String?, titleNoanimate: Bool, color: Int32?, hasMyInvites: Bool, pinnedPeers: [PeerId], includePeers: [PeerId])throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_upsert_dialog_filter_chatlist(self.uniffiClonePointer(),
@@ -6020,7 +6007,7 @@ open func upsertDialogFilterChatlist(id: Int32, title: String, emoticon: String?
     )
 })
 }
-
+    
 open func upsertDialogFilterWithPeers(id: Int32, title: String, emoticon: String?, titleNoanimate: Bool, color: Int32?, contacts: Bool, nonContacts: Bool, groups: Bool, broadcasts: Bool, bots: Bool, excludeMuted: Bool, excludeRead: Bool, excludeArchived: Bool, pinnedPeers: [PeerId], includePeers: [PeerId], excludePeers: [PeerId])throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_messagingclient_upsert_dialog_filter_with_peers(self.uniffiClonePointer(),
@@ -6043,7 +6030,7 @@ open func upsertDialogFilterWithPeers(id: Int32, title: String, emoticon: String
     )
 })
 }
-
+    
 
 }
 
@@ -6101,417 +6088,14 @@ public func FfiConverterTypeMessagingClient_lower(_ value: MessagingClient) -> U
 
 
 
-public protocol P2pChatServiceProtocol : AnyObject {
-
-    func advertiseLocalPeer(discoveryScope: String) throws
-
-    func capability()  -> P2pTransportCapability
-
-    func discoverPeersJson(discoveryScope: String, accountId: Int64) throws  -> String
-
-    func drainInboundTextMessagesJson() throws  -> String
-
-    func localEndpointTicket()  -> String
-
-    func localPeerJson()  -> String
-
-    func registerDiscoveryPeerJson(peerJson: String) throws
-
-    func registerPeerTicket(appId: Int64, accountId: Int64, deviceId: Int64, endpointId: String, endpointTicket: String) throws
-
-    func sendTextToPeer(accountId: Int64, deviceId: Int64, content: String, endpointTicket: String?) throws  -> P2pDeliveryAck
-
-    func start() throws
-
-    func state()  -> P2pServerState
-
-    func stop() throws
-
-}
-
-open class P2pChatService:
-    P2pChatServiceProtocol {
-    fileprivate let pointer: UnsafeMutableRawPointer!
-
-    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public struct NoPointer {
-        public init() {}
-    }
-
-    // TODO: We'd like this to be `private` but for Swifty reasons,
-    // we can't implement `FfiConverter` without making this `required` and we can't
-    // make it `required` without making it `public`.
-    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
-        self.pointer = pointer
-    }
-
-    // This constructor can be used to instantiate a fake object.
-    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
-    //
-    // - Warning:
-    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public init(noPointer: NoPointer) {
-        self.pointer = nil
-    }
-
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
-        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_p2pchatservice(self.pointer, $0) }
-    }
-public convenience init(appId: Int64, accountId: Int64, deviceId: Int64, endpointId: String?) {
-    let pointer =
-        try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_constructor_p2pchatservice_new(
-        FfiConverterInt64.lower(appId),
-        FfiConverterInt64.lower(accountId),
-        FfiConverterInt64.lower(deviceId),
-        FfiConverterOptionString.lower(endpointId),$0
-    )
-}
-    self.init(unsafeFromRawPointer: pointer)
-}
-
-    deinit {
-        guard let pointer = pointer else {
-            return
-        }
-
-        try! rustCall { uniffi_mp_sdk_ffi_fn_free_p2pchatservice(pointer, $0) }
-    }
-
-
-
-
-open func advertiseLocalPeer(discoveryScope: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_p2pchatservice_advertise_local_peer(self.uniffiClonePointer(),
-        FfiConverterString.lower(discoveryScope),$0
-    )
-}
-}
-
-open func capability() -> P2pTransportCapability {
-    return try!  FfiConverterTypeP2pTransportCapability.lift(try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_p2pchatservice_capability(self.uniffiClonePointer(),$0
-    )
-})
-}
-
-open func discoverPeersJson(discoveryScope: String, accountId: Int64)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_p2pchatservice_discover_peers_json(self.uniffiClonePointer(),
-        FfiConverterString.lower(discoveryScope),
-        FfiConverterInt64.lower(accountId),$0
-    )
-})
-}
-
-open func drainInboundTextMessagesJson()throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_p2pchatservice_drain_inbound_text_messages_json(self.uniffiClonePointer(),$0
-    )
-})
-}
-
-open func localEndpointTicket() -> String {
-    return try!  FfiConverterString.lift(try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_p2pchatservice_local_endpoint_ticket(self.uniffiClonePointer(),$0
-    )
-})
-}
-
-open func localPeerJson() -> String {
-    return try!  FfiConverterString.lift(try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_p2pchatservice_local_peer_json(self.uniffiClonePointer(),$0
-    )
-})
-}
-
-open func registerDiscoveryPeerJson(peerJson: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_p2pchatservice_register_discovery_peer_json(self.uniffiClonePointer(),
-        FfiConverterString.lower(peerJson),$0
-    )
-}
-}
-
-open func registerPeerTicket(appId: Int64, accountId: Int64, deviceId: Int64, endpointId: String, endpointTicket: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_p2pchatservice_register_peer_ticket(self.uniffiClonePointer(),
-        FfiConverterInt64.lower(appId),
-        FfiConverterInt64.lower(accountId),
-        FfiConverterInt64.lower(deviceId),
-        FfiConverterString.lower(endpointId),
-        FfiConverterString.lower(endpointTicket),$0
-    )
-}
-}
-
-open func sendTextToPeer(accountId: Int64, deviceId: Int64, content: String, endpointTicket: String?)throws  -> P2pDeliveryAck {
-    return try  FfiConverterTypeP2pDeliveryAck.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_p2pchatservice_send_text_to_peer(self.uniffiClonePointer(),
-        FfiConverterInt64.lower(accountId),
-        FfiConverterInt64.lower(deviceId),
-        FfiConverterString.lower(content),
-        FfiConverterOptionString.lower(endpointTicket),$0
-    )
-})
-}
-
-open func start()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_p2pchatservice_start(self.uniffiClonePointer(),$0
-    )
-}
-}
-
-open func state() -> P2pServerState {
-    return try!  FfiConverterTypeP2pServerState.lift(try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_p2pchatservice_state(self.uniffiClonePointer(),$0
-    )
-})
-}
-
-open func stop()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_p2pchatservice_stop(self.uniffiClonePointer(),$0
-    )
-}
-}
-
-
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeP2pChatService: FfiConverter {
-
-    typealias FfiType = UnsafeMutableRawPointer
-    typealias SwiftType = P2pChatService
-
-    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> P2pChatService {
-        return P2pChatService(unsafeFromRawPointer: pointer)
-    }
-
-    public static func lower(_ value: P2pChatService) -> UnsafeMutableRawPointer {
-        return value.uniffiClonePointer()
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> P2pChatService {
-        let v: UInt64 = try readInt(&buf)
-        // The Rust code won't compile if a pointer won't fit in a UInt64.
-        // We have to go via `UInt` because that's the thing that's the size of a pointer.
-        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
-        if (ptr == nil) {
-            throw UniffiInternalError.unexpectedNullPointer
-        }
-        return try lift(ptr!)
-    }
-
-    public static func write(_ value: P2pChatService, into buf: inout [UInt8]) {
-        // This fiddling is because `Int` is the thing that's the same size as a pointer.
-        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
-        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
-    }
-}
-
-
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeP2pChatService_lift(_ pointer: UnsafeMutableRawPointer) throws -> P2pChatService {
-    return try FfiConverterTypeP2pChatService.lift(pointer)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeP2pChatService_lower(_ value: P2pChatService) -> UnsafeMutableRawPointer {
-    return FfiConverterTypeP2pChatService.lower(value)
-}
-
-
-
-
-public protocol P2pDiscoveryServiceProtocol : AnyObject {
-
-    func discoveredPeersJson() throws  -> String
-
-    func drainUpdatesJson() throws  -> String
-
-    func localAdvertisementJson() throws  -> String
-
-    func start() throws
-
-    func stop() throws
-
-}
-
-open class P2pDiscoveryService:
-    P2pDiscoveryServiceProtocol {
-    fileprivate let pointer: UnsafeMutableRawPointer!
-
-    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public struct NoPointer {
-        public init() {}
-    }
-
-    // TODO: We'd like this to be `private` but for Swifty reasons,
-    // we can't implement `FfiConverter` without making this `required` and we can't
-    // make it `required` without making it `public`.
-    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
-        self.pointer = pointer
-    }
-
-    // This constructor can be used to instantiate a fake object.
-    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
-    //
-    // - Warning:
-    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public init(noPointer: NoPointer) {
-        self.pointer = nil
-    }
-
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
-        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_p2pdiscoveryservice(self.pointer, $0) }
-    }
-public convenience init(appId: Int64, accountId: Int64, deviceId: Int64, endpointId: String?) {
-    let pointer =
-        try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_constructor_p2pdiscoveryservice_new(
-        FfiConverterInt64.lower(appId),
-        FfiConverterInt64.lower(accountId),
-        FfiConverterInt64.lower(deviceId),
-        FfiConverterOptionString.lower(endpointId),$0
-    )
-}
-    self.init(unsafeFromRawPointer: pointer)
-}
-
-    deinit {
-        guard let pointer = pointer else {
-            return
-        }
-
-        try! rustCall { uniffi_mp_sdk_ffi_fn_free_p2pdiscoveryservice(pointer, $0) }
-    }
-
-
-
-
-open func discoveredPeersJson()throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_p2pdiscoveryservice_discovered_peers_json(self.uniffiClonePointer(),$0
-    )
-})
-}
-
-open func drainUpdatesJson()throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_p2pdiscoveryservice_drain_updates_json(self.uniffiClonePointer(),$0
-    )
-})
-}
-
-open func localAdvertisementJson()throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_p2pdiscoveryservice_local_advertisement_json(self.uniffiClonePointer(),$0
-    )
-})
-}
-
-open func start()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_p2pdiscoveryservice_start(self.uniffiClonePointer(),$0
-    )
-}
-}
-
-open func stop()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_p2pdiscoveryservice_stop(self.uniffiClonePointer(),$0
-    )
-}
-}
-
-
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeP2pDiscoveryService: FfiConverter {
-
-    typealias FfiType = UnsafeMutableRawPointer
-    typealias SwiftType = P2pDiscoveryService
-
-    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> P2pDiscoveryService {
-        return P2pDiscoveryService(unsafeFromRawPointer: pointer)
-    }
-
-    public static func lower(_ value: P2pDiscoveryService) -> UnsafeMutableRawPointer {
-        return value.uniffiClonePointer()
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> P2pDiscoveryService {
-        let v: UInt64 = try readInt(&buf)
-        // The Rust code won't compile if a pointer won't fit in a UInt64.
-        // We have to go via `UInt` because that's the thing that's the size of a pointer.
-        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
-        if (ptr == nil) {
-            throw UniffiInternalError.unexpectedNullPointer
-        }
-        return try lift(ptr!)
-    }
-
-    public static func write(_ value: P2pDiscoveryService, into buf: inout [UInt8]) {
-        // This fiddling is because `Int` is the thing that's the same size as a pointer.
-        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
-        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
-    }
-}
-
-
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeP2pDiscoveryService_lift(_ pointer: UnsafeMutableRawPointer) throws -> P2pDiscoveryService {
-    return try FfiConverterTypeP2pDiscoveryService.lift(pointer)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeP2pDiscoveryService_lower(_ value: P2pDiscoveryService) -> UnsafeMutableRawPointer {
-    return FfiConverterTypeP2pDiscoveryService.lower(value)
-}
-
-
-
-
 public protocol PlatformMediaCompositionProcessor : AnyObject {
-
+    
     func cancelCompositionTask(taskId: String) throws  -> Bool
-
+    
     func composeMediaJson(requestJson: String) throws  -> String
-
+    
     func probeCompositionCapabilitiesJson() throws  -> String
-
+    
 }
 
 open class PlatformMediaCompositionProcessorImpl:
@@ -6561,9 +6145,9 @@ open class PlatformMediaCompositionProcessorImpl:
         try! rustCall { uniffi_mp_sdk_ffi_fn_free_platformmediacompositionprocessor(pointer, $0) }
     }
 
+    
 
-
-
+    
 open func cancelCompositionTask(taskId: String)throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_platformmediacompositionprocessor_cancel_composition_task(self.uniffiClonePointer(),
@@ -6571,7 +6155,7 @@ open func cancelCompositionTask(taskId: String)throws  -> Bool {
     )
 })
 }
-
+    
 open func composeMediaJson(requestJson: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_platformmediacompositionprocessor_compose_media_json(self.uniffiClonePointer(),
@@ -6579,14 +6163,14 @@ open func composeMediaJson(requestJson: String)throws  -> String {
     )
 })
 }
-
+    
 open func probeCompositionCapabilitiesJson()throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_platformmediacompositionprocessor_probe_composition_capabilities_json(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 
 }
 
@@ -6613,7 +6197,7 @@ fileprivate struct UniffiCallbackInterfacePlatformMediaCompositionProcessor {
                 )
             }
 
-
+            
             let writeReturn = { uniffiOutReturn.pointee = FfiConverterBool.lower($0) }
             uniffiTraitInterfaceCallWithError(
                 callStatus: uniffiCallStatus,
@@ -6638,7 +6222,7 @@ fileprivate struct UniffiCallbackInterfacePlatformMediaCompositionProcessor {
                 )
             }
 
-
+            
             let writeReturn = { uniffiOutReturn.pointee = FfiConverterString.lower($0) }
             uniffiTraitInterfaceCallWithError(
                 callStatus: uniffiCallStatus,
@@ -6661,7 +6245,7 @@ fileprivate struct UniffiCallbackInterfacePlatformMediaCompositionProcessor {
                 )
             }
 
-
+            
             let writeReturn = { uniffiOutReturn.pointee = FfiConverterString.lower($0) }
             uniffiTraitInterfaceCallWithError(
                 callStatus: uniffiCallStatus,
@@ -6742,13 +6326,13 @@ public func FfiConverterTypePlatformMediaCompositionProcessor_lower(_ value: Pla
 
 
 public protocol PlatformMediaProcessor : AnyObject {
-
-    func cancelMediaTask(taskId: String) throws
-
+    
+    func cancelMediaTask(taskId: String) throws 
+    
     func probeCapabilitiesJson() throws  -> String
-
+    
     func processVideoUploadJson(requestJson: String) throws  -> String
-
+    
 }
 
 open class PlatformMediaProcessorImpl:
@@ -6798,23 +6382,23 @@ open class PlatformMediaProcessorImpl:
         try! rustCall { uniffi_mp_sdk_ffi_fn_free_platformmediaprocessor(pointer, $0) }
     }
 
+    
 
-
-
+    
 open func cancelMediaTask(taskId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_platformmediaprocessor_cancel_media_task(self.uniffiClonePointer(),
         FfiConverterString.lower(taskId),$0
     )
 }
 }
-
+    
 open func probeCapabilitiesJson()throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_platformmediaprocessor_probe_capabilities_json(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func processVideoUploadJson(requestJson: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_platformmediaprocessor_process_video_upload_json(self.uniffiClonePointer(),
@@ -6822,7 +6406,7 @@ open func processVideoUploadJson(requestJson: String)throws  -> String {
     )
 })
 }
-
+    
 
 }
 
@@ -6849,7 +6433,7 @@ fileprivate struct UniffiCallbackInterfacePlatformMediaProcessor {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCallWithError(
                 callStatus: uniffiCallStatus,
@@ -6872,7 +6456,7 @@ fileprivate struct UniffiCallbackInterfacePlatformMediaProcessor {
                 )
             }
 
-
+            
             let writeReturn = { uniffiOutReturn.pointee = FfiConverterString.lower($0) }
             uniffiTraitInterfaceCallWithError(
                 callStatus: uniffiCallStatus,
@@ -6897,7 +6481,7 @@ fileprivate struct UniffiCallbackInterfacePlatformMediaProcessor {
                 )
             }
 
-
+            
             let writeReturn = { uniffiOutReturn.pointee = FfiConverterString.lower($0) }
             uniffiTraitInterfaceCallWithError(
                 callStatus: uniffiCallStatus,
@@ -6978,19 +6562,19 @@ public func FfiConverterTypePlatformMediaProcessor_lower(_ value: PlatformMediaP
 
 
 public protocol ProgressListener : AnyObject {
-
-    func onCancelled()
-
-    func onCompleted()
-
-    func onError(errorMessage: String)
-
-    func onProgress(current: UInt64, total: UInt64)
-
-    func onProgressWithSpeed(current: UInt64, total: UInt64, speedBytesPerSec: Double)
-
-    func onStageChanged(stageName: String, stageDescription: String)
-
+    
+    func onCancelled() 
+    
+    func onCompleted() 
+    
+    func onError(errorMessage: String) 
+    
+    func onProgress(current: UInt64, total: UInt64) 
+    
+    func onProgressWithSpeed(current: UInt64, total: UInt64, speedBytesPerSec: Double) 
+    
+    func onStageChanged(stageName: String, stageDescription: String) 
+    
 }
 
 open class ProgressListenerImpl:
@@ -7040,28 +6624,28 @@ open class ProgressListenerImpl:
         try! rustCall { uniffi_mp_sdk_ffi_fn_free_progresslistener(pointer, $0) }
     }
 
+    
 
-
-
+    
 open func onCancelled() {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_progresslistener_on_cancelled(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func onCompleted() {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_progresslistener_on_completed(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func onError(errorMessage: String) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_progresslistener_on_error(self.uniffiClonePointer(),
         FfiConverterString.lower(errorMessage),$0
     )
 }
 }
-
+    
 open func onProgress(current: UInt64, total: UInt64) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_progresslistener_on_progress(self.uniffiClonePointer(),
         FfiConverterUInt64.lower(current),
@@ -7069,7 +6653,7 @@ open func onProgress(current: UInt64, total: UInt64) {try! rustCall() {
     )
 }
 }
-
+    
 open func onProgressWithSpeed(current: UInt64, total: UInt64, speedBytesPerSec: Double) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_progresslistener_on_progress_with_speed(self.uniffiClonePointer(),
         FfiConverterUInt64.lower(current),
@@ -7078,7 +6662,7 @@ open func onProgressWithSpeed(current: UInt64, total: UInt64, speedBytesPerSec: 
     )
 }
 }
-
+    
 open func onStageChanged(stageName: String, stageDescription: String) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_progresslistener_on_stage_changed(self.uniffiClonePointer(),
         FfiConverterString.lower(stageName),
@@ -7086,7 +6670,7 @@ open func onStageChanged(stageName: String, stageDescription: String) {try! rust
     )
 }
 }
-
+    
 
 }
 
@@ -7111,7 +6695,7 @@ fileprivate struct UniffiCallbackInterfaceProgressListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -7133,7 +6717,7 @@ fileprivate struct UniffiCallbackInterfaceProgressListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -7157,7 +6741,7 @@ fileprivate struct UniffiCallbackInterfaceProgressListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -7183,7 +6767,7 @@ fileprivate struct UniffiCallbackInterfaceProgressListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -7211,7 +6795,7 @@ fileprivate struct UniffiCallbackInterfaceProgressListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -7237,7 +6821,7 @@ fileprivate struct UniffiCallbackInterfaceProgressListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -7317,133 +6901,127 @@ public func FfiConverterTypeProgressListener_lower(_ value: ProgressListener) ->
 
 
 public protocol SdkClientProtocol : AnyObject {
-
-    func cancelFailedRequest(localRequestId: Int64) throws
-
-    func clearAllData() throws
-
-    func clearCache() throws
-
-    func clearUserData() throws
-
+    
+    func cancelFailedRequest(localRequestId: Int64) throws 
+    
+    func clearAllData() throws 
+    
+    func clearCache() throws 
+    
+    func clearUserData() throws 
+    
     func createBackup() throws  -> String
-
-    func disableFeature(featureName: String) throws
-
+    
+    func disableFeature(featureName: String) throws 
+    
     func drainFileRuntimeDiagnostics() throws  -> [FileRuntimeDiagnostic]
-
-    func e2eeAttachPrivateRuntimeToUpdates() throws
-
+    
+    func e2eeAttachPrivateRuntimeToUpdates() throws 
+    
     func e2eeDecryptPrivate(peerUserId: Int64, ciphertext: [UInt8]) throws  -> [UInt8]
-
+    
     func e2eeEncryptPrivateWithAutoSession(localDeviceId: String, peerUserId: Int64, peerDeviceId: String, plaintext: [UInt8]) throws  -> [UInt8]
-
-    func e2eeInitPrivateRuntime(userId: Int64, deviceId: String, storeBackend: E2eePrivateStoreBackendType, storePath: String?, storageKeyHex: String?) throws
-
+    
+    func e2eeInitPrivateRuntime(userId: Int64, deviceId: String, storeBackend: E2eePrivateStoreBackendType, storePath: String?, storageKeyHex: String?) throws 
+    
     func e2eeRuntimeCapabilities() throws  -> [String: String]
-
-    func e2eeSetChatPeerCandidates(chatId: Int64, peerUserIds: [Int64]) throws
-
-    func e2eeSetChatPeerMapping(chatId: Int64, peerUserId: Int64) throws
-
-    func enableFeature(featureName: String) throws
-
-    func exportData(filePath: String) throws
-
+    
+    func e2eeSetChatPeerCandidates(chatId: Int64, peerUserIds: [Int64]) throws 
+    
+    func e2eeSetChatPeerMapping(chatId: Int64, peerUserId: Int64) throws 
+    
+    func enableFeature(featureName: String) throws 
+    
+    func exportData(filePath: String) throws 
+    
     func getApiVersion()  -> String
-
+    
     func getAuthManager() throws  -> AuthManager
-
+    
     func getConfig()  -> SdkConfig
-
+    
     func getDiagnostics() throws  -> [String: String]
-
+    
     func getEnabledFeatures()  -> [String]
-
+    
     func getFileManager() throws  -> FileManager
-
+    
     func getHealthStatus() throws  -> [String: String]
-
+    
     func getLifecycleState()  -> String
-
+    
     func getNetworkStats()  -> NetworkStats
-
+    
     func getPendingRequestsJson() throws  -> String
-
+    
     func getPerformanceMetrics() throws  -> [String: String]
-
+    
     func getSdkVersion()  -> String
-
+    
     func getStorageStats()  -> StorageStats
-
-    func importData(filePath: String) throws
-
-    func initialize() throws
-
-    func initializeWithOptions(options: [String: String]?) throws
-
+    
+    func importData(filePath: String) throws 
+    
+    func initialize() throws 
+    
+    func initializeWithOptions(options: [String: String]?) throws 
+    
     func isApiCompatible(requiredVersion: String) throws  -> Bool
-
+    
     func isFeatureEnabled(featureName: String)  -> Bool
-
+    
     func isInitialized()  -> Bool
-
+    
     func isReady()  -> Bool
-
-    func kvDelete(key: String) throws
-
+    
+    func kvDelete(key: String) throws 
+    
     func kvGet(key: String) throws  -> Data?
-
-    func kvSet(key: String, value: Data) throws
-
-    func kvSetTtl(key: String, ttlSecs: UInt64) throws
-
-    func kvSetWithTtl(key: String, value: Data, ttlSecs: UInt64) throws
-
-    func onAppBackground() throws
-
-    func onAppForeground() throws
-
+    
+    func kvSet(key: String, value: Data) throws 
+    
+    func kvSetTtl(key: String, ttlSecs: UInt64) throws 
+    
+    func kvSetWithTtl(key: String, value: Data, ttlSecs: UInt64) throws 
+    
+    func onAppBackground() throws 
+    
+    func onAppForeground() throws 
+    
     func pendingRequestCount() throws  -> UInt64
-
-    func reportFeedCompatUsageToAdmin(adminBaseUrl: String, mode: String?, authToken: String?, resetLocalAfterReport: Bool) throws  -> [String: String]
-
-    func resetToDefaults() throws
-
-    func restart() throws
-
-    func restoreFromBackup(backupData: String) throws
-
+    
+    func resetToDefaults() throws 
+    
+    func restart() throws 
+    
+    func restoreFromBackup(backupData: String) throws 
+    
     func retryAllFailedRequests() throws  -> UInt32
-
-    func retryFailedRequest(localRequestId: Int64) throws
-
-    func runHealthCheck() throws
-
-    func setLifecyclePolicy(softPauseWindowSecs: UInt64, autoHardPause: Bool, autoResume: Bool) throws
-
-    func setUpdateListener(listener: SdkUpdateListener?) throws
-
-    func shutdown() throws
-
-    func shutdownWithFeedCompatReport(adminBaseUrl: String, mode: String?, authToken: String?, resetLocalAfterReport: Bool) throws  -> [String: String]
-
-    func subscribeToEvents(eventType: String, callbackId: String) throws
-
-    func syncP2pMailboxOnce(accountId: Int64, deviceId: Int64, limit: Int32, nowMs: UInt64) throws  -> P2pMailboxSyncSummary
-
-    func testConnectivity() throws
-
-    func triggerUpdatesSyncOnce() throws
-
-    func unsubscribeFromEvents(eventType: String, callbackId: String) throws
-
-    func updateConfig(newConfig: SdkConfig) throws
-
-    func updateConfigPartial(configUpdates: [String: String]) throws
-
-    func validateConfiguration() throws
-
+    
+    func retryFailedRequest(localRequestId: Int64) throws 
+    
+    func runHealthCheck() throws 
+    
+    func setLifecyclePolicy(softPauseWindowSecs: UInt64, autoHardPause: Bool, autoResume: Bool) throws 
+    
+    func setUpdateListener(listener: SdkUpdateListener?) throws 
+    
+    func shutdown() throws 
+    
+    func subscribeToEvents(eventType: String, callbackId: String) throws 
+    
+    func testConnectivity() throws 
+    
+    func triggerUpdatesSyncOnce() throws 
+    
+    func unsubscribeFromEvents(eventType: String, callbackId: String) throws 
+    
+    func updateConfig(newConfig: SdkConfig) throws 
+    
+    func updateConfigPartial(configUpdates: [String: String]) throws 
+    
+    func validateConfiguration() throws 
+    
 }
 
 open class SdkClient:
@@ -7493,61 +7071,61 @@ open class SdkClient:
         try! rustCall { uniffi_mp_sdk_ffi_fn_free_sdkclient(pointer, $0) }
     }
 
+    
 
-
-
+    
 open func cancelFailedRequest(localRequestId: Int64)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_cancel_failed_request(self.uniffiClonePointer(),
         FfiConverterInt64.lower(localRequestId),$0
     )
 }
 }
-
+    
 open func clearAllData()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_clear_all_data(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func clearCache()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_clear_cache(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func clearUserData()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_clear_user_data(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func createBackup()throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_create_backup(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func disableFeature(featureName: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_disable_feature(self.uniffiClonePointer(),
         FfiConverterString.lower(featureName),$0
     )
 }
 }
-
+    
 open func drainFileRuntimeDiagnostics()throws  -> [FileRuntimeDiagnostic] {
     return try  FfiConverterSequenceTypeFileRuntimeDiagnostic.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_drain_file_runtime_diagnostics(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func e2eeAttachPrivateRuntimeToUpdates()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_attach_private_runtime_to_updates(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func e2eeDecryptPrivate(peerUserId: Int64, ciphertext: [UInt8])throws  -> [UInt8] {
     return try  FfiConverterSequenceUInt8.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_decrypt_private(self.uniffiClonePointer(),
@@ -7556,7 +7134,7 @@ open func e2eeDecryptPrivate(peerUserId: Int64, ciphertext: [UInt8])throws  -> [
     )
 })
 }
-
+    
 open func e2eeEncryptPrivateWithAutoSession(localDeviceId: String, peerUserId: Int64, peerDeviceId: String, plaintext: [UInt8])throws  -> [UInt8] {
     return try  FfiConverterSequenceUInt8.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_encrypt_private_with_auto_session(self.uniffiClonePointer(),
@@ -7567,7 +7145,7 @@ open func e2eeEncryptPrivateWithAutoSession(localDeviceId: String, peerUserId: I
     )
 })
 }
-
+    
 open func e2eeInitPrivateRuntime(userId: Int64, deviceId: String, storeBackend: E2eePrivateStoreBackendType, storePath: String?, storageKeyHex: String?)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_init_private_runtime(self.uniffiClonePointer(),
         FfiConverterInt64.lower(userId),
@@ -7578,14 +7156,14 @@ open func e2eeInitPrivateRuntime(userId: Int64, deviceId: String, storeBackend: 
     )
 }
 }
-
+    
 open func e2eeRuntimeCapabilities()throws  -> [String: String] {
     return try  FfiConverterDictionaryStringString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_runtime_capabilities(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func e2eeSetChatPeerCandidates(chatId: Int64, peerUserIds: [Int64])throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_set_chat_peer_candidates(self.uniffiClonePointer(),
         FfiConverterInt64.lower(chatId),
@@ -7593,7 +7171,7 @@ open func e2eeSetChatPeerCandidates(chatId: Int64, peerUserIds: [Int64])throws  
     )
 }
 }
-
+    
 open func e2eeSetChatPeerMapping(chatId: Int64, peerUserId: Int64)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_set_chat_peer_mapping(self.uniffiClonePointer(),
         FfiConverterInt64.lower(chatId),
@@ -7601,132 +7179,132 @@ open func e2eeSetChatPeerMapping(chatId: Int64, peerUserId: Int64)throws  {try r
     )
 }
 }
-
+    
 open func enableFeature(featureName: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_enable_feature(self.uniffiClonePointer(),
         FfiConverterString.lower(featureName),$0
     )
 }
 }
-
+    
 open func exportData(filePath: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_export_data(self.uniffiClonePointer(),
         FfiConverterString.lower(filePath),$0
     )
 }
 }
-
+    
 open func getApiVersion() -> String {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_get_api_version(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getAuthManager()throws  -> AuthManager {
     return try  FfiConverterTypeAuthManager.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_get_auth_manager(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getConfig() -> SdkConfig {
     return try!  FfiConverterTypeSdkConfig.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_get_config(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getDiagnostics()throws  -> [String: String] {
     return try  FfiConverterDictionaryStringString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_get_diagnostics(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getEnabledFeatures() -> [String] {
     return try!  FfiConverterSequenceString.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_get_enabled_features(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getFileManager()throws  -> FileManager {
     return try  FfiConverterTypeFileManager.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_get_file_manager(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getHealthStatus()throws  -> [String: String] {
     return try  FfiConverterDictionaryStringString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_get_health_status(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getLifecycleState() -> String {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_get_lifecycle_state(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getNetworkStats() -> NetworkStats {
     return try!  FfiConverterTypeNetworkStats.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_get_network_stats(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getPendingRequestsJson()throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_get_pending_requests_json(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getPerformanceMetrics()throws  -> [String: String] {
     return try  FfiConverterDictionaryStringString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_get_performance_metrics(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getSdkVersion() -> String {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_get_sdk_version(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func getStorageStats() -> StorageStats {
     return try!  FfiConverterTypeStorageStats.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_get_storage_stats(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func importData(filePath: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_import_data(self.uniffiClonePointer(),
         FfiConverterString.lower(filePath),$0
     )
 }
 }
-
+    
 open func initialize()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_initialize(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func initializeWithOptions(options: [String: String]?)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_initialize_with_options(self.uniffiClonePointer(),
         FfiConverterOptionDictionaryStringString.lower(options),$0
     )
 }
 }
-
+    
 open func isApiCompatible(requiredVersion: String)throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_is_api_compatible(self.uniffiClonePointer(),
@@ -7734,7 +7312,7 @@ open func isApiCompatible(requiredVersion: String)throws  -> Bool {
     )
 })
 }
-
+    
 open func isFeatureEnabled(featureName: String) -> Bool {
     return try!  FfiConverterBool.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_is_feature_enabled(self.uniffiClonePointer(),
@@ -7742,28 +7320,28 @@ open func isFeatureEnabled(featureName: String) -> Bool {
     )
 })
 }
-
+    
 open func isInitialized() -> Bool {
     return try!  FfiConverterBool.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_is_initialized(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func isReady() -> Bool {
     return try!  FfiConverterBool.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_is_ready(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func kvDelete(key: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_delete(self.uniffiClonePointer(),
         FfiConverterString.lower(key),$0
     )
 }
 }
-
+    
 open func kvGet(key: String)throws  -> Data? {
     return try  FfiConverterOptionData.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_get(self.uniffiClonePointer(),
@@ -7771,7 +7349,7 @@ open func kvGet(key: String)throws  -> Data? {
     )
 })
 }
-
+    
 open func kvSet(key: String, value: Data)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set(self.uniffiClonePointer(),
         FfiConverterString.lower(key),
@@ -7779,7 +7357,7 @@ open func kvSet(key: String, value: Data)throws  {try rustCallWithError(FfiConve
     )
 }
 }
-
+    
 open func kvSetTtl(key: String, ttlSecs: UInt64)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set_ttl(self.uniffiClonePointer(),
         FfiConverterString.lower(key),
@@ -7787,7 +7365,7 @@ open func kvSetTtl(key: String, ttlSecs: UInt64)throws  {try rustCallWithError(F
     )
 }
 }
-
+    
 open func kvSetWithTtl(key: String, value: Data, ttlSecs: UInt64)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set_with_ttl(self.uniffiClonePointer(),
         FfiConverterString.lower(key),
@@ -7796,76 +7374,65 @@ open func kvSetWithTtl(key: String, value: Data, ttlSecs: UInt64)throws  {try ru
     )
 }
 }
-
+    
 open func onAppBackground()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_on_app_background(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func onAppForeground()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_on_app_foreground(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func pendingRequestCount()throws  -> UInt64 {
     return try  FfiConverterUInt64.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_pending_request_count(self.uniffiClonePointer(),$0
     )
 })
 }
-
-open func reportFeedCompatUsageToAdmin(adminBaseUrl: String, mode: String?, authToken: String?, resetLocalAfterReport: Bool)throws  -> [String: String] {
-    return try  FfiConverterDictionaryStringString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_report_feed_compat_usage_to_admin(self.uniffiClonePointer(),
-        FfiConverterString.lower(adminBaseUrl),
-        FfiConverterOptionString.lower(mode),
-        FfiConverterOptionString.lower(authToken),
-        FfiConverterBool.lower(resetLocalAfterReport),$0
-    )
-})
-}
-
+    
 open func resetToDefaults()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_reset_to_defaults(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func restart()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_restart(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func restoreFromBackup(backupData: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_restore_from_backup(self.uniffiClonePointer(),
         FfiConverterString.lower(backupData),$0
     )
 }
 }
-
+    
 open func retryAllFailedRequests()throws  -> UInt32 {
     return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_retry_all_failed_requests(self.uniffiClonePointer(),$0
     )
 })
 }
-
+    
 open func retryFailedRequest(localRequestId: Int64)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_retry_failed_request(self.uniffiClonePointer(),
         FfiConverterInt64.lower(localRequestId),$0
     )
 }
 }
-
+    
 open func runHealthCheck()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_run_health_check(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func setLifecyclePolicy(softPauseWindowSecs: UInt64, autoHardPause: Bool, autoResume: Bool)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_set_lifecycle_policy(self.uniffiClonePointer(),
         FfiConverterUInt64.lower(softPauseWindowSecs),
@@ -7874,31 +7441,20 @@ open func setLifecyclePolicy(softPauseWindowSecs: UInt64, autoHardPause: Bool, a
     )
 }
 }
-
+    
 open func setUpdateListener(listener: SdkUpdateListener?)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_set_update_listener(self.uniffiClonePointer(),
         FfiConverterOptionTypeSdkUpdateListener.lower(listener),$0
     )
 }
 }
-
+    
 open func shutdown()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_shutdown(self.uniffiClonePointer(),$0
     )
 }
 }
-
-open func shutdownWithFeedCompatReport(adminBaseUrl: String, mode: String?, authToken: String?, resetLocalAfterReport: Bool)throws  -> [String: String] {
-    return try  FfiConverterDictionaryStringString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_shutdown_with_feed_compat_report(self.uniffiClonePointer(),
-        FfiConverterString.lower(adminBaseUrl),
-        FfiConverterOptionString.lower(mode),
-        FfiConverterOptionString.lower(authToken),
-        FfiConverterBool.lower(resetLocalAfterReport),$0
-    )
-})
-}
-
+    
 open func subscribeToEvents(eventType: String, callbackId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_subscribe_to_events(self.uniffiClonePointer(),
         FfiConverterString.lower(eventType),
@@ -7906,30 +7462,19 @@ open func subscribeToEvents(eventType: String, callbackId: String)throws  {try r
     )
 }
 }
-
-open func syncP2pMailboxOnce(accountId: Int64, deviceId: Int64, limit: Int32, nowMs: UInt64)throws  -> P2pMailboxSyncSummary {
-    return try  FfiConverterTypeP2pMailboxSyncSummary.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_sync_p2p_mailbox_once(self.uniffiClonePointer(),
-        FfiConverterInt64.lower(accountId),
-        FfiConverterInt64.lower(deviceId),
-        FfiConverterInt32.lower(limit),
-        FfiConverterUInt64.lower(nowMs),$0
-    )
-})
-}
-
+    
 open func testConnectivity()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_test_connectivity(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func triggerUpdatesSyncOnce()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_trigger_updates_sync_once(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 open func unsubscribeFromEvents(eventType: String, callbackId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_unsubscribe_from_events(self.uniffiClonePointer(),
         FfiConverterString.lower(eventType),
@@ -7937,27 +7482,27 @@ open func unsubscribeFromEvents(eventType: String, callbackId: String)throws  {t
     )
 }
 }
-
+    
 open func updateConfig(newConfig: SdkConfig)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_update_config(self.uniffiClonePointer(),
         FfiConverterTypeSdkConfig.lower(newConfig),$0
     )
 }
 }
-
+    
 open func updateConfigPartial(configUpdates: [String: String])throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_update_config_partial(self.uniffiClonePointer(),
         FfiConverterDictionaryStringString.lower(configUpdates),$0
     )
 }
 }
-
+    
 open func validateConfiguration()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_validate_configuration(self.uniffiClonePointer(),$0
     )
 }
 }
-
+    
 
 }
 
@@ -8016,9 +7561,9 @@ public func FfiConverterTypeSdkClient_lower(_ value: SdkClient) -> UnsafeMutable
 
 
 public protocol SdkUpdateListener : AnyObject {
-
-    func onUpdate(event: SdkUpdateEvent)
-
+    
+    func onUpdate(event: SdkUpdateEvent) 
+    
 }
 
 open class SdkUpdateListenerImpl:
@@ -8068,16 +7613,16 @@ open class SdkUpdateListenerImpl:
         try! rustCall { uniffi_mp_sdk_ffi_fn_free_sdkupdatelistener(pointer, $0) }
     }
 
+    
 
-
-
+    
 open func onUpdate(event: SdkUpdateEvent) {try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_sdkupdatelistener_on_update(self.uniffiClonePointer(),
         FfiConverterTypeSdkUpdateEvent.lower(event),$0
     )
 }
 }
-
+    
 
 }
 
@@ -8104,7 +7649,7 @@ fileprivate struct UniffiCallbackInterfaceSdkUpdateListener {
                 )
             }
 
-
+            
             let writeReturn = { () }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
@@ -8250,12 +7795,12 @@ public struct FfiConverterTypeAuthToken: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AuthToken {
         return
             try AuthToken(
-                accessToken: FfiConverterString.read(from: &buf),
-                refreshToken: FfiConverterOptionString.read(from: &buf),
-                expiresAt: FfiConverterUInt64.read(from: &buf),
-                tokenType: FfiConverterString.read(from: &buf),
-                scopes: FfiConverterOptionSequenceString.read(from: &buf),
-                userId: FfiConverterOptionString.read(from: &buf),
+                accessToken: FfiConverterString.read(from: &buf), 
+                refreshToken: FfiConverterOptionString.read(from: &buf), 
+                expiresAt: FfiConverterUInt64.read(from: &buf), 
+                tokenType: FfiConverterString.read(from: &buf), 
+                scopes: FfiConverterOptionSequenceString.read(from: &buf), 
+                userId: FfiConverterOptionString.read(from: &buf), 
                 claims: FfiConverterOptionDictionaryStringString.read(from: &buf)
         )
     }
@@ -8332,8 +7877,8 @@ public struct FfiConverterTypeDialogId: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DialogId {
         return
             try DialogId(
-                appId: FfiConverterInt64.read(from: &buf),
-                peerType: FfiConverterTypeDialogPeerType.read(from: &buf),
+                appId: FfiConverterInt64.read(from: &buf), 
+                peerType: FfiConverterTypeDialogPeerType.read(from: &buf), 
                 peerId: FfiConverterInt64.read(from: &buf)
         )
     }
@@ -8406,8 +7951,8 @@ public struct FfiConverterTypeE2eeMetricsSnapshot: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> E2eeMetricsSnapshot {
         return
             try E2eeMetricsSnapshot(
-                e2eeSyncBatchTotal: FfiConverterUInt64.read(from: &buf),
-                e2eeSyncRollbackTotal: FfiConverterUInt64.read(from: &buf),
+                e2eeSyncBatchTotal: FfiConverterUInt64.read(from: &buf), 
+                e2eeSyncRollbackTotal: FfiConverterUInt64.read(from: &buf), 
                 decryptFailureTotal: FfiConverterUInt64.read(from: &buf)
         )
     }
@@ -8528,16 +8073,16 @@ public struct FfiConverterTypeFileInfo: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FileInfo {
         return
             try FileInfo(
-                id: FfiConverterString.read(from: &buf),
-                filename: FfiConverterString.read(from: &buf),
-                originalFilename: FfiConverterOptionString.read(from: &buf),
-                size: FfiConverterUInt64.read(from: &buf),
-                mimeType: FfiConverterOptionString.read(from: &buf),
-                checksum: FfiConverterOptionString.read(from: &buf),
-                createdAt: FfiConverterUInt64.read(from: &buf),
-                modifiedAt: FfiConverterOptionUInt64.read(from: &buf),
-                metadata: FfiConverterOptionDictionaryStringString.read(from: &buf),
-                isEncrypted: FfiConverterBool.read(from: &buf),
+                id: FfiConverterString.read(from: &buf), 
+                filename: FfiConverterString.read(from: &buf), 
+                originalFilename: FfiConverterOptionString.read(from: &buf), 
+                size: FfiConverterUInt64.read(from: &buf), 
+                mimeType: FfiConverterOptionString.read(from: &buf), 
+                checksum: FfiConverterOptionString.read(from: &buf), 
+                createdAt: FfiConverterUInt64.read(from: &buf), 
+                modifiedAt: FfiConverterOptionUInt64.read(from: &buf), 
+                metadata: FfiConverterOptionDictionaryStringString.read(from: &buf), 
+                isEncrypted: FfiConverterBool.read(from: &buf), 
                 encryptionKeyId: FfiConverterOptionString.read(from: &buf)
         )
     }
@@ -8672,17 +8217,17 @@ public struct FfiConverterTypeFileOperation: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FileOperation {
         return
             try FileOperation(
-                id: FfiConverterString.read(from: &buf),
-                fileId: FfiConverterString.read(from: &buf),
-                filename: FfiConverterString.read(from: &buf),
-                status: FfiConverterTypeFileOperationStatus.read(from: &buf),
-                totalBytes: FfiConverterUInt64.read(from: &buf),
-                transferredBytes: FfiConverterUInt64.read(from: &buf),
-                progressPercentage: FfiConverterDouble.read(from: &buf),
-                startedAt: FfiConverterUInt64.read(from: &buf),
-                completedAt: FfiConverterOptionUInt64.read(from: &buf),
-                errorMessage: FfiConverterOptionString.read(from: &buf),
-                isResumable: FfiConverterBool.read(from: &buf),
+                id: FfiConverterString.read(from: &buf), 
+                fileId: FfiConverterString.read(from: &buf), 
+                filename: FfiConverterString.read(from: &buf), 
+                status: FfiConverterTypeFileOperationStatus.read(from: &buf), 
+                totalBytes: FfiConverterUInt64.read(from: &buf), 
+                transferredBytes: FfiConverterUInt64.read(from: &buf), 
+                progressPercentage: FfiConverterDouble.read(from: &buf), 
+                startedAt: FfiConverterUInt64.read(from: &buf), 
+                completedAt: FfiConverterOptionUInt64.read(from: &buf), 
+                errorMessage: FfiConverterOptionString.read(from: &buf), 
+                isResumable: FfiConverterBool.read(from: &buf), 
                 resumeOffset: FfiConverterOptionUInt64.read(from: &buf)
         )
     }
@@ -8758,7 +8303,7 @@ public struct FfiConverterTypeFileRuntimeDiagnostic: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FileRuntimeDiagnostic {
         return
             try FileRuntimeDiagnostic(
-                connectionId: FfiConverterString.read(from: &buf),
+                connectionId: FfiConverterString.read(from: &buf), 
                 reason: FfiConverterString.read(from: &buf)
         )
     }
@@ -8872,15 +8417,15 @@ public struct FfiConverterTypeFileSendRecord: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FileSendRecord {
         return
             try FileSendRecord(
-                recordId: FfiConverterString.read(from: &buf),
-                fileId: FfiConverterString.read(from: &buf),
-                recipient: FfiConverterString.read(from: &buf),
-                caption: FfiConverterOptionString.read(from: &buf),
-                messageId: FfiConverterOptionString.read(from: &buf),
-                transferTaskId: FfiConverterOptionString.read(from: &buf),
-                status: FfiConverterString.read(from: &buf),
-                errorMessage: FfiConverterOptionString.read(from: &buf),
-                createdAt: FfiConverterInt64.read(from: &buf),
+                recordId: FfiConverterString.read(from: &buf), 
+                fileId: FfiConverterString.read(from: &buf), 
+                recipient: FfiConverterString.read(from: &buf), 
+                caption: FfiConverterOptionString.read(from: &buf), 
+                messageId: FfiConverterOptionString.read(from: &buf), 
+                transferTaskId: FfiConverterOptionString.read(from: &buf), 
+                status: FfiConverterString.read(from: &buf), 
+                errorMessage: FfiConverterOptionString.read(from: &buf), 
+                createdAt: FfiConverterInt64.read(from: &buf), 
                 updatedAt: FfiConverterInt64.read(from: &buf)
         )
     }
@@ -8960,8 +8505,8 @@ public struct FfiConverterTypeFileTransferConnectionConfig: FfiConverterRustBuff
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FileTransferConnectionConfig {
         return
             try FileTransferConnectionConfig(
-                maxConnectionsPerDevice: FfiConverterUInt32.read(from: &buf),
-                idleTimeoutMs: FfiConverterUInt64.read(from: &buf),
+                maxConnectionsPerDevice: FfiConverterUInt32.read(from: &buf), 
+                idleTimeoutMs: FfiConverterUInt64.read(from: &buf), 
                 requestTimeoutMs: FfiConverterUInt64.read(from: &buf)
         )
     }
@@ -9100,19 +8645,19 @@ public struct FfiConverterTypeFileTransferTask: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FileTransferTask {
         return
             try FileTransferTask(
-                taskId: FfiConverterString.read(from: &buf),
-                kind: FfiConverterTypeFileTransferKind.read(from: &buf),
-                status: FfiConverterTypeFileTransferStatus.read(from: &buf),
-                fileId: FfiConverterOptionString.read(from: &buf),
-                filename: FfiConverterOptionString.read(from: &buf),
-                localPath: FfiConverterOptionString.read(from: &buf),
-                bucket: FfiConverterString.read(from: &buf),
-                totalBytes: FfiConverterUInt64.read(from: &buf),
-                transferredBytes: FfiConverterUInt64.read(from: &buf),
-                errorMessage: FfiConverterOptionString.read(from: &buf),
-                failureCode: FfiConverterOptionString.read(from: &buf),
-                dedupeKey: FfiConverterOptionString.read(from: &buf),
-                createdAt: FfiConverterUInt64.read(from: &buf),
+                taskId: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterTypeFileTransferKind.read(from: &buf), 
+                status: FfiConverterTypeFileTransferStatus.read(from: &buf), 
+                fileId: FfiConverterOptionString.read(from: &buf), 
+                filename: FfiConverterOptionString.read(from: &buf), 
+                localPath: FfiConverterOptionString.read(from: &buf), 
+                bucket: FfiConverterString.read(from: &buf), 
+                totalBytes: FfiConverterUInt64.read(from: &buf), 
+                transferredBytes: FfiConverterUInt64.read(from: &buf), 
+                errorMessage: FfiConverterOptionString.read(from: &buf), 
+                failureCode: FfiConverterOptionString.read(from: &buf), 
+                dedupeKey: FfiConverterOptionString.read(from: &buf), 
+                createdAt: FfiConverterUInt64.read(from: &buf), 
                 updatedAt: FfiConverterUInt64.read(from: &buf)
         )
     }
@@ -9202,9 +8747,9 @@ public struct FfiConverterTypeHoleMetricsSnapshot: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HoleMetricsSnapshot {
         return
             try HoleMetricsSnapshot(
-                holeOpenTotal: FfiConverterUInt64.read(from: &buf),
-                holeHitTotal: FfiConverterUInt64.read(from: &buf),
-                holeCloseTotal: FfiConverterUInt64.read(from: &buf),
+                holeOpenTotal: FfiConverterUInt64.read(from: &buf), 
+                holeHitTotal: FfiConverterUInt64.read(from: &buf), 
+                holeCloseTotal: FfiConverterUInt64.read(from: &buf), 
                 historyFetchTotal: FfiConverterUInt64.read(from: &buf)
         )
     }
@@ -9326,16 +8871,16 @@ public struct FfiConverterTypeMediaTask: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MediaTask {
         return
             try MediaTask(
-                taskId: FfiConverterString.read(from: &buf),
-                op: FfiConverterString.read(from: &buf),
-                status: FfiConverterTypeMediaTaskStatus.read(from: &buf),
-                progress: FfiConverterFloat.read(from: &buf),
-                inputFileId: FfiConverterOptionString.read(from: &buf),
-                outputFileId: FfiConverterOptionString.read(from: &buf),
-                outputLocalPath: FfiConverterOptionString.read(from: &buf),
-                resultJson: FfiConverterOptionString.read(from: &buf),
-                error: FfiConverterOptionString.read(from: &buf),
-                createdAtMs: FfiConverterInt64.read(from: &buf),
+                taskId: FfiConverterString.read(from: &buf), 
+                op: FfiConverterString.read(from: &buf), 
+                status: FfiConverterTypeMediaTaskStatus.read(from: &buf), 
+                progress: FfiConverterFloat.read(from: &buf), 
+                inputFileId: FfiConverterOptionString.read(from: &buf), 
+                outputFileId: FfiConverterOptionString.read(from: &buf), 
+                outputLocalPath: FfiConverterOptionString.read(from: &buf), 
+                resultJson: FfiConverterOptionString.read(from: &buf), 
+                error: FfiConverterOptionString.read(from: &buf), 
+                createdAtMs: FfiConverterInt64.read(from: &buf), 
                 updatedAtMs: FfiConverterInt64.read(from: &buf)
         )
     }
@@ -9476,18 +9021,18 @@ public struct FfiConverterTypeMessage: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Message {
         return
             try Message(
-                id: FfiConverterString.read(from: &buf),
-                content: FfiConverterString.read(from: &buf),
-                sender: FfiConverterString.read(from: &buf),
-                recipient: FfiConverterString.read(from: &buf),
-                timestamp: FfiConverterUInt64.read(from: &buf),
-                messageType: FfiConverterOptionString.read(from: &buf),
-                metadata: FfiConverterOptionDictionaryStringString.read(from: &buf),
-                isEncrypted: FfiConverterBool.read(from: &buf),
-                replyToId: FfiConverterOptionString.read(from: &buf),
-                attachments: FfiConverterOptionSequenceString.read(from: &buf),
-                expiresAt: FfiConverterOptionUInt64.read(from: &buf),
-                isRead: FfiConverterBool.read(from: &buf),
+                id: FfiConverterString.read(from: &buf), 
+                content: FfiConverterString.read(from: &buf), 
+                sender: FfiConverterString.read(from: &buf), 
+                recipient: FfiConverterString.read(from: &buf), 
+                timestamp: FfiConverterUInt64.read(from: &buf), 
+                messageType: FfiConverterOptionString.read(from: &buf), 
+                metadata: FfiConverterOptionDictionaryStringString.read(from: &buf), 
+                isEncrypted: FfiConverterBool.read(from: &buf), 
+                replyToId: FfiConverterOptionString.read(from: &buf), 
+                attachments: FfiConverterOptionSequenceString.read(from: &buf), 
+                expiresAt: FfiConverterOptionUInt64.read(from: &buf), 
+                isRead: FfiConverterBool.read(from: &buf), 
                 isDelivered: FfiConverterBool.read(from: &buf)
         )
     }
@@ -9594,12 +9139,12 @@ public struct FfiConverterTypeNetworkStats: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NetworkStats {
         return
             try NetworkStats(
-                bytesSent: FfiConverterUInt64.read(from: &buf),
-                bytesReceived: FfiConverterUInt64.read(from: &buf),
-                requestsSent: FfiConverterUInt32.read(from: &buf),
-                requestsReceived: FfiConverterUInt32.read(from: &buf),
-                failedRequests: FfiConverterUInt32.read(from: &buf),
-                averageResponseTimeMs: FfiConverterDouble.read(from: &buf),
+                bytesSent: FfiConverterUInt64.read(from: &buf), 
+                bytesReceived: FfiConverterUInt64.read(from: &buf), 
+                requestsSent: FfiConverterUInt32.read(from: &buf), 
+                requestsReceived: FfiConverterUInt32.read(from: &buf), 
+                failedRequests: FfiConverterUInt32.read(from: &buf), 
+                averageResponseTimeMs: FfiConverterDouble.read(from: &buf), 
                 lastActivityAt: FfiConverterUInt64.read(from: &buf)
         )
     }
@@ -9628,244 +9173,6 @@ public func FfiConverterTypeNetworkStats_lift(_ buf: RustBuffer) throws -> Netwo
 #endif
 public func FfiConverterTypeNetworkStats_lower(_ value: NetworkStats) -> RustBuffer {
     return FfiConverterTypeNetworkStats.lower(value)
-}
-
-
-public struct P2pDeliveryAck {
-    public var traceId: String
-    public var success: Bool
-
-    // Default memberwise initializers are never public by default, so we
-    // declare one manually.
-    public init(traceId: String, success: Bool) {
-        self.traceId = traceId
-        self.success = success
-    }
-}
-
-
-
-extension P2pDeliveryAck: Equatable, Hashable {
-    public static func ==(lhs: P2pDeliveryAck, rhs: P2pDeliveryAck) -> Bool {
-        if lhs.traceId != rhs.traceId {
-            return false
-        }
-        if lhs.success != rhs.success {
-            return false
-        }
-        return true
-    }
-
-    public func hash(into hasher: inout Hasher) {
-        hasher.combine(traceId)
-        hasher.combine(success)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeP2pDeliveryAck: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> P2pDeliveryAck {
-        return
-            try P2pDeliveryAck(
-                traceId: FfiConverterString.read(from: &buf),
-                success: FfiConverterBool.read(from: &buf)
-        )
-    }
-
-    public static func write(_ value: P2pDeliveryAck, into buf: inout [UInt8]) {
-        FfiConverterString.write(value.traceId, into: &buf)
-        FfiConverterBool.write(value.success, into: &buf)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeP2pDeliveryAck_lift(_ buf: RustBuffer) throws -> P2pDeliveryAck {
-    return try FfiConverterTypeP2pDeliveryAck.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeP2pDeliveryAck_lower(_ value: P2pDeliveryAck) -> RustBuffer {
-    return FfiConverterTypeP2pDeliveryAck.lower(value)
-}
-
-
-public struct P2pMailboxSyncSummary {
-    public var pulledCount: UInt64
-    public var ackedCount: UInt64
-    public var deletedItemIds: [String]
-    public var missingItemIds: [String]
-
-    // Default memberwise initializers are never public by default, so we
-    // declare one manually.
-    public init(pulledCount: UInt64, ackedCount: UInt64, deletedItemIds: [String], missingItemIds: [String]) {
-        self.pulledCount = pulledCount
-        self.ackedCount = ackedCount
-        self.deletedItemIds = deletedItemIds
-        self.missingItemIds = missingItemIds
-    }
-}
-
-
-
-extension P2pMailboxSyncSummary: Equatable, Hashable {
-    public static func ==(lhs: P2pMailboxSyncSummary, rhs: P2pMailboxSyncSummary) -> Bool {
-        if lhs.pulledCount != rhs.pulledCount {
-            return false
-        }
-        if lhs.ackedCount != rhs.ackedCount {
-            return false
-        }
-        if lhs.deletedItemIds != rhs.deletedItemIds {
-            return false
-        }
-        if lhs.missingItemIds != rhs.missingItemIds {
-            return false
-        }
-        return true
-    }
-
-    public func hash(into hasher: inout Hasher) {
-        hasher.combine(pulledCount)
-        hasher.combine(ackedCount)
-        hasher.combine(deletedItemIds)
-        hasher.combine(missingItemIds)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeP2pMailboxSyncSummary: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> P2pMailboxSyncSummary {
-        return
-            try P2pMailboxSyncSummary(
-                pulledCount: FfiConverterUInt64.read(from: &buf),
-                ackedCount: FfiConverterUInt64.read(from: &buf),
-                deletedItemIds: FfiConverterSequenceString.read(from: &buf),
-                missingItemIds: FfiConverterSequenceString.read(from: &buf)
-        )
-    }
-
-    public static func write(_ value: P2pMailboxSyncSummary, into buf: inout [UInt8]) {
-        FfiConverterUInt64.write(value.pulledCount, into: &buf)
-        FfiConverterUInt64.write(value.ackedCount, into: &buf)
-        FfiConverterSequenceString.write(value.deletedItemIds, into: &buf)
-        FfiConverterSequenceString.write(value.missingItemIds, into: &buf)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeP2pMailboxSyncSummary_lift(_ buf: RustBuffer) throws -> P2pMailboxSyncSummary {
-    return try FfiConverterTypeP2pMailboxSyncSummary.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeP2pMailboxSyncSummary_lower(_ value: P2pMailboxSyncSummary) -> RustBuffer {
-    return FfiConverterTypeP2pMailboxSyncSummary.lower(value)
-}
-
-
-public struct P2pTransportCapability {
-    public var directP2pSupported: Bool
-    public var relaySupported: Bool
-    public var lanDiscoverySupported: Bool
-    public var backgroundListenSupported: Bool
-    public var webRelayOnly: Bool
-
-    // Default memberwise initializers are never public by default, so we
-    // declare one manually.
-    public init(directP2pSupported: Bool, relaySupported: Bool, lanDiscoverySupported: Bool, backgroundListenSupported: Bool, webRelayOnly: Bool) {
-        self.directP2pSupported = directP2pSupported
-        self.relaySupported = relaySupported
-        self.lanDiscoverySupported = lanDiscoverySupported
-        self.backgroundListenSupported = backgroundListenSupported
-        self.webRelayOnly = webRelayOnly
-    }
-}
-
-
-
-extension P2pTransportCapability: Equatable, Hashable {
-    public static func ==(lhs: P2pTransportCapability, rhs: P2pTransportCapability) -> Bool {
-        if lhs.directP2pSupported != rhs.directP2pSupported {
-            return false
-        }
-        if lhs.relaySupported != rhs.relaySupported {
-            return false
-        }
-        if lhs.lanDiscoverySupported != rhs.lanDiscoverySupported {
-            return false
-        }
-        if lhs.backgroundListenSupported != rhs.backgroundListenSupported {
-            return false
-        }
-        if lhs.webRelayOnly != rhs.webRelayOnly {
-            return false
-        }
-        return true
-    }
-
-    public func hash(into hasher: inout Hasher) {
-        hasher.combine(directP2pSupported)
-        hasher.combine(relaySupported)
-        hasher.combine(lanDiscoverySupported)
-        hasher.combine(backgroundListenSupported)
-        hasher.combine(webRelayOnly)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeP2pTransportCapability: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> P2pTransportCapability {
-        return
-            try P2pTransportCapability(
-                directP2pSupported: FfiConverterBool.read(from: &buf),
-                relaySupported: FfiConverterBool.read(from: &buf),
-                lanDiscoverySupported: FfiConverterBool.read(from: &buf),
-                backgroundListenSupported: FfiConverterBool.read(from: &buf),
-                webRelayOnly: FfiConverterBool.read(from: &buf)
-        )
-    }
-
-    public static func write(_ value: P2pTransportCapability, into buf: inout [UInt8]) {
-        FfiConverterBool.write(value.directP2pSupported, into: &buf)
-        FfiConverterBool.write(value.relaySupported, into: &buf)
-        FfiConverterBool.write(value.lanDiscoverySupported, into: &buf)
-        FfiConverterBool.write(value.backgroundListenSupported, into: &buf)
-        FfiConverterBool.write(value.webRelayOnly, into: &buf)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeP2pTransportCapability_lift(_ buf: RustBuffer) throws -> P2pTransportCapability {
-    return try FfiConverterTypeP2pTransportCapability.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeP2pTransportCapability_lower(_ value: P2pTransportCapability) -> RustBuffer {
-    return FfiConverterTypeP2pTransportCapability.lower(value)
 }
 
 
@@ -9914,8 +9221,8 @@ public struct FfiConverterTypePeerId: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PeerId {
         return
             try PeerId(
-                peerType: FfiConverterTypePeerType.read(from: &buf),
-                id: FfiConverterInt64.read(from: &buf),
+                peerType: FfiConverterTypePeerType.read(from: &buf), 
+                id: FfiConverterInt64.read(from: &buf), 
                 accessHash: FfiConverterInt64.read(from: &buf)
         )
     }
@@ -10210,45 +9517,45 @@ public struct FfiConverterTypeSdkConfig: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SdkConfig {
         return
             try SdkConfig(
-                appId: FfiConverterInt64.read(from: &buf),
-                invokeLayer: FfiConverterInt32.read(from: &buf),
-                apiEndpoint: FfiConverterString.read(from: &buf),
-                storagePath: FfiConverterOptionString.read(from: &buf),
-                cacheSizeLimit: FfiConverterUInt64.read(from: &buf),
-                chunkSize: FfiConverterUInt32.read(from: &buf),
-                enableAutoRetry: FfiConverterBool.read(from: &buf),
-                maxConcurrentUploads: FfiConverterUInt32.read(from: &buf),
-                maxConcurrentDownloads: FfiConverterUInt32.read(from: &buf),
-                messagingServerUrl: FfiConverterOptionString.read(from: &buf),
-                maxMessageHistorySize: FfiConverterUInt32.read(from: &buf),
-                reconnectMaxAttempts: FfiConverterUInt32.read(from: &buf),
-                reconnectDelayMs: FfiConverterUInt64.read(from: &buf),
-                deviceName: FfiConverterString.read(from: &buf),
-                systemVersion: FfiConverterOptionString.read(from: &buf),
-                appVersion: FfiConverterOptionString.read(from: &buf),
-                deviceId: FfiConverterOptionString.read(from: &buf),
-                refreshBeforeExpirySecs: FfiConverterInt64.read(from: &buf),
-                connectTimeoutSecs: FfiConverterUInt64.read(from: &buf),
-                requestTimeoutSecs: FfiConverterUInt64.read(from: &buf),
-                fileOperationTimeoutSecs: FfiConverterUInt64.read(from: &buf),
-                authTimeoutSecs: FfiConverterUInt64.read(from: &buf),
-                messagingTimeoutSecs: FfiConverterUInt64.read(from: &buf),
-                debugLogging: FfiConverterBool.read(from: &buf),
-                enableMetrics: FfiConverterBool.read(from: &buf),
-                enableCrashReporting: FfiConverterBool.read(from: &buf),
-                preferredStorageBackend: FfiConverterOptionTypeStorageBackendType.read(from: &buf),
-                fileTransportMode: FfiConverterOptionTypeFileTransportMode.read(from: &buf),
-                fileTransferConnections: FfiConverterTypeFileTransferConnectionConfig.read(from: &buf),
-                storageEncryptionKeySize: FfiConverterUInt64.read(from: &buf),
-                enableStorageCompression: FfiConverterBool.read(from: &buf),
-                maxRetryAttempts: FfiConverterUInt32.read(from: &buf),
-                retryDelayMs: FfiConverterUInt64.read(from: &buf),
-                enableNetworkCaching: FfiConverterBool.read(from: &buf),
-                networkCacheSizeLimit: FfiConverterUInt64.read(from: &buf),
-                verifySslCertificates: FfiConverterBool.read(from: &buf),
-                trustedCaCertificates: FfiConverterOptionSequenceString.read(from: &buf),
-                enableCertificatePinning: FfiConverterBool.read(from: &buf),
-                legacySecretChatEnabled: FfiConverterBool.read(from: &buf),
+                appId: FfiConverterInt64.read(from: &buf), 
+                invokeLayer: FfiConverterInt32.read(from: &buf), 
+                apiEndpoint: FfiConverterString.read(from: &buf), 
+                storagePath: FfiConverterOptionString.read(from: &buf), 
+                cacheSizeLimit: FfiConverterUInt64.read(from: &buf), 
+                chunkSize: FfiConverterUInt32.read(from: &buf), 
+                enableAutoRetry: FfiConverterBool.read(from: &buf), 
+                maxConcurrentUploads: FfiConverterUInt32.read(from: &buf), 
+                maxConcurrentDownloads: FfiConverterUInt32.read(from: &buf), 
+                messagingServerUrl: FfiConverterOptionString.read(from: &buf), 
+                maxMessageHistorySize: FfiConverterUInt32.read(from: &buf), 
+                reconnectMaxAttempts: FfiConverterUInt32.read(from: &buf), 
+                reconnectDelayMs: FfiConverterUInt64.read(from: &buf), 
+                deviceName: FfiConverterString.read(from: &buf), 
+                systemVersion: FfiConverterOptionString.read(from: &buf), 
+                appVersion: FfiConverterOptionString.read(from: &buf), 
+                deviceId: FfiConverterOptionString.read(from: &buf), 
+                refreshBeforeExpirySecs: FfiConverterInt64.read(from: &buf), 
+                connectTimeoutSecs: FfiConverterUInt64.read(from: &buf), 
+                requestTimeoutSecs: FfiConverterUInt64.read(from: &buf), 
+                fileOperationTimeoutSecs: FfiConverterUInt64.read(from: &buf), 
+                authTimeoutSecs: FfiConverterUInt64.read(from: &buf), 
+                messagingTimeoutSecs: FfiConverterUInt64.read(from: &buf), 
+                debugLogging: FfiConverterBool.read(from: &buf), 
+                enableMetrics: FfiConverterBool.read(from: &buf), 
+                enableCrashReporting: FfiConverterBool.read(from: &buf), 
+                preferredStorageBackend: FfiConverterOptionTypeStorageBackendType.read(from: &buf), 
+                fileTransportMode: FfiConverterOptionTypeFileTransportMode.read(from: &buf), 
+                fileTransferConnections: FfiConverterTypeFileTransferConnectionConfig.read(from: &buf), 
+                storageEncryptionKeySize: FfiConverterUInt64.read(from: &buf), 
+                enableStorageCompression: FfiConverterBool.read(from: &buf), 
+                maxRetryAttempts: FfiConverterUInt32.read(from: &buf), 
+                retryDelayMs: FfiConverterUInt64.read(from: &buf), 
+                enableNetworkCaching: FfiConverterBool.read(from: &buf), 
+                networkCacheSizeLimit: FfiConverterUInt64.read(from: &buf), 
+                verifySslCertificates: FfiConverterBool.read(from: &buf), 
+                trustedCaCertificates: FfiConverterOptionSequenceString.read(from: &buf), 
+                enableCertificatePinning: FfiConverterBool.read(from: &buf), 
+                legacySecretChatEnabled: FfiConverterBool.read(from: &buf), 
                 allowPlaceholderRpcTransport: FfiConverterBool.read(from: &buf)
         )
     }
@@ -10364,9 +9671,9 @@ public struct FfiConverterTypeSdkDialogId: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SdkDialogId {
         return
             try SdkDialogId(
-                appId: FfiConverterInt64.read(from: &buf),
-                peerType: FfiConverterTypeDialogPeerType.read(from: &buf),
-                peerId: FfiConverterInt64.read(from: &buf),
+                appId: FfiConverterInt64.read(from: &buf), 
+                peerType: FfiConverterTypeDialogPeerType.read(from: &buf), 
+                peerId: FfiConverterInt64.read(from: &buf), 
                 key: FfiConverterString.read(from: &buf)
         )
     }
@@ -10452,10 +9759,10 @@ public struct FfiConverterTypeSdkDialogPage: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SdkDialogPage {
         return
             try SdkDialogPage(
-                dialogs: FfiConverterSequenceTypeSdkDialogSummary.read(from: &buf),
-                folderId: FfiConverterInt32.read(from: &buf),
-                limit: FfiConverterUInt32.read(from: &buf),
-                offset: FfiConverterUInt32.read(from: &buf),
+                dialogs: FfiConverterSequenceTypeSdkDialogSummary.read(from: &buf), 
+                folderId: FfiConverterInt32.read(from: &buf), 
+                limit: FfiConverterUInt32.read(from: &buf), 
+                offset: FfiConverterUInt32.read(from: &buf), 
                 nextOffset: FfiConverterOptionUInt32.read(from: &buf)
         )
     }
@@ -10632,25 +9939,25 @@ public struct FfiConverterTypeSdkDialogSummary: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SdkDialogSummary {
         return
             try SdkDialogSummary(
-                dialogId: FfiConverterTypeSdkDialogId.read(from: &buf),
-                appId: FfiConverterInt64.read(from: &buf),
-                peerType: FfiConverterInt32.read(from: &buf),
-                peerTypeName: FfiConverterString.read(from: &buf),
-                peerId: FfiConverterInt64.read(from: &buf),
-                topMessage: FfiConverterInt64.read(from: &buf),
-                readInboxMax: FfiConverterInt64.read(from: &buf),
-                readOutboxMax: FfiConverterInt64.read(from: &buf),
-                unreadCount: FfiConverterInt32.read(from: &buf),
-                unreadMentions: FfiConverterInt32.read(from: &buf),
-                unreadReactions: FfiConverterInt32.read(from: &buf),
-                pts: FfiConverterInt32.read(from: &buf),
-                folderId: FfiConverterInt32.read(from: &buf),
-                ttlPeriod: FfiConverterOptionInt32.read(from: &buf),
-                hasDraft: FfiConverterBool.read(from: &buf),
-                pinnedOrder: FfiConverterInt32.read(from: &buf),
-                isPinned: FfiConverterBool.read(from: &buf),
-                isUnreadMark: FfiConverterBool.read(from: &buf),
-                notifyMuteUntil: FfiConverterOptionInt64.read(from: &buf),
+                dialogId: FfiConverterTypeSdkDialogId.read(from: &buf), 
+                appId: FfiConverterInt64.read(from: &buf), 
+                peerType: FfiConverterInt32.read(from: &buf), 
+                peerTypeName: FfiConverterString.read(from: &buf), 
+                peerId: FfiConverterInt64.read(from: &buf), 
+                topMessage: FfiConverterInt64.read(from: &buf), 
+                readInboxMax: FfiConverterInt64.read(from: &buf), 
+                readOutboxMax: FfiConverterInt64.read(from: &buf), 
+                unreadCount: FfiConverterInt32.read(from: &buf), 
+                unreadMentions: FfiConverterInt32.read(from: &buf), 
+                unreadReactions: FfiConverterInt32.read(from: &buf), 
+                pts: FfiConverterInt32.read(from: &buf), 
+                folderId: FfiConverterInt32.read(from: &buf), 
+                ttlPeriod: FfiConverterOptionInt32.read(from: &buf), 
+                hasDraft: FfiConverterBool.read(from: &buf), 
+                pinnedOrder: FfiConverterInt32.read(from: &buf), 
+                isPinned: FfiConverterBool.read(from: &buf), 
+                isUnreadMark: FfiConverterBool.read(from: &buf), 
+                notifyMuteUntil: FfiConverterOptionInt64.read(from: &buf), 
                 updatedAt: FfiConverterInt64.read(from: &buf)
         )
     }
@@ -10734,7 +10041,7 @@ public struct FfiConverterTypeSdkUpdateEvent: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SdkUpdateEvent {
         return
             try SdkUpdateEvent(
-                kind: FfiConverterString.read(from: &buf),
+                kind: FfiConverterString.read(from: &buf), 
                 payloadJson: FfiConverterString.read(from: &buf)
         )
     }
@@ -10848,15 +10155,15 @@ public struct FfiConverterTypeSessionInfo: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SessionInfo {
         return
             try SessionInfo(
-                userId: FfiConverterString.read(from: &buf),
-                username: FfiConverterString.read(from: &buf),
-                displayName: FfiConverterOptionString.read(from: &buf),
-                email: FfiConverterOptionString.read(from: &buf),
-                createdAt: FfiConverterUInt64.read(from: &buf),
-                lastAccessed: FfiConverterUInt64.read(from: &buf),
-                expiresAt: FfiConverterOptionUInt64.read(from: &buf),
-                deviceId: FfiConverterString.read(from: &buf),
-                deviceName: FfiConverterString.read(from: &buf),
+                userId: FfiConverterString.read(from: &buf), 
+                username: FfiConverterString.read(from: &buf), 
+                displayName: FfiConverterOptionString.read(from: &buf), 
+                email: FfiConverterOptionString.read(from: &buf), 
+                createdAt: FfiConverterUInt64.read(from: &buf), 
+                lastAccessed: FfiConverterUInt64.read(from: &buf), 
+                expiresAt: FfiConverterOptionUInt64.read(from: &buf), 
+                deviceId: FfiConverterString.read(from: &buf), 
+                deviceName: FfiConverterString.read(from: &buf), 
                 userMetadata: FfiConverterOptionDictionaryStringString.read(from: &buf)
         )
     }
@@ -10960,12 +10267,12 @@ public struct FfiConverterTypeStorageStats: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> StorageStats {
         return
             try StorageStats(
-                totalSize: FfiConverterUInt64.read(from: &buf),
-                usedSize: FfiConverterUInt64.read(from: &buf),
-                availableSize: FfiConverterUInt64.read(from: &buf),
-                fileCount: FfiConverterUInt32.read(from: &buf),
-                messageCount: FfiConverterUInt32.read(from: &buf),
-                cacheSize: FfiConverterUInt64.read(from: &buf),
+                totalSize: FfiConverterUInt64.read(from: &buf), 
+                usedSize: FfiConverterUInt64.read(from: &buf), 
+                availableSize: FfiConverterUInt64.read(from: &buf), 
+                fileCount: FfiConverterUInt32.read(from: &buf), 
+                messageCount: FfiConverterUInt32.read(from: &buf), 
+                cacheSize: FfiConverterUInt64.read(from: &buf), 
                 usagePercentage: FfiConverterDouble.read(from: &buf)
         )
     }
@@ -11000,7 +10307,7 @@ public func FfiConverterTypeStorageStats_lower(_ value: StorageStats) -> RustBuf
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
 public enum AuthStatus {
-
+    
     case notAuthenticated
     case authenticating
     case authenticated
@@ -11019,50 +10326,50 @@ public struct FfiConverterTypeAuthStatus: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AuthStatus {
         let variant: Int32 = try readInt(&buf)
         switch variant {
-
+        
         case 1: return .notAuthenticated
-
+        
         case 2: return .authenticating
-
+        
         case 3: return .authenticated
-
+        
         case 4: return .tokenExpired
-
+        
         case 5: return .refreshingToken
-
+        
         case 6: return .authenticationFailed
-
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
 
     public static func write(_ value: AuthStatus, into buf: inout [UInt8]) {
         switch value {
-
-
+        
+        
         case .notAuthenticated:
             writeInt(&buf, Int32(1))
-
-
+        
+        
         case .authenticating:
             writeInt(&buf, Int32(2))
-
-
+        
+        
         case .authenticated:
             writeInt(&buf, Int32(3))
-
-
+        
+        
         case .tokenExpired:
             writeInt(&buf, Int32(4))
-
-
+        
+        
         case .refreshingToken:
             writeInt(&buf, Int32(5))
-
-
+        
+        
         case .authenticationFailed:
             writeInt(&buf, Int32(6))
-
+        
         }
     }
 }
@@ -11092,7 +10399,7 @@ extension AuthStatus: Equatable, Hashable {}
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
 public enum ConnectionState {
-
+    
     case disconnected
     case connecting
     case connected
@@ -11110,44 +10417,44 @@ public struct FfiConverterTypeConnectionState: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ConnectionState {
         let variant: Int32 = try readInt(&buf)
         switch variant {
-
+        
         case 1: return .disconnected
-
+        
         case 2: return .connecting
-
+        
         case 3: return .connected
-
+        
         case 4: return .reconnecting
-
+        
         case 5: return .error
-
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
 
     public static func write(_ value: ConnectionState, into buf: inout [UInt8]) {
         switch value {
-
-
+        
+        
         case .disconnected:
             writeInt(&buf, Int32(1))
-
-
+        
+        
         case .connecting:
             writeInt(&buf, Int32(2))
-
-
+        
+        
         case .connected:
             writeInt(&buf, Int32(3))
-
-
+        
+        
         case .reconnecting:
             writeInt(&buf, Int32(4))
-
-
+        
+        
         case .error:
             writeInt(&buf, Int32(5))
-
+        
         }
     }
 }
@@ -11177,7 +10484,7 @@ extension ConnectionState: Equatable, Hashable {}
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
 public enum DialogPeerType {
-
+    
     case user
     case chat
     case channel
@@ -11194,38 +10501,38 @@ public struct FfiConverterTypeDialogPeerType: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DialogPeerType {
         let variant: Int32 = try readInt(&buf)
         switch variant {
-
+        
         case 1: return .user
-
+        
         case 2: return .chat
-
+        
         case 3: return .channel
-
+        
         case 4: return .secretChat
-
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
 
     public static func write(_ value: DialogPeerType, into buf: inout [UInt8]) {
         switch value {
-
-
+        
+        
         case .user:
             writeInt(&buf, Int32(1))
-
-
+        
+        
         case .chat:
             writeInt(&buf, Int32(2))
-
-
+        
+        
         case .channel:
             writeInt(&buf, Int32(3))
-
-
+        
+        
         case .secretChat:
             writeInt(&buf, Int32(4))
-
+        
         }
     }
 }
@@ -11255,7 +10562,7 @@ extension DialogPeerType: Equatable, Hashable {}
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
 public enum E2eePrivateStoreBackendType {
-
+    
     case memory
     case sqlite
     case redb
@@ -11271,32 +10578,32 @@ public struct FfiConverterTypeE2eePrivateStoreBackendType: FfiConverterRustBuffe
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> E2eePrivateStoreBackendType {
         let variant: Int32 = try readInt(&buf)
         switch variant {
-
+        
         case 1: return .memory
-
+        
         case 2: return .sqlite
-
+        
         case 3: return .redb
-
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
 
     public static func write(_ value: E2eePrivateStoreBackendType, into buf: inout [UInt8]) {
         switch value {
-
-
+        
+        
         case .memory:
             writeInt(&buf, Int32(1))
-
-
+        
+        
         case .sqlite:
             writeInt(&buf, Int32(2))
-
-
+        
+        
         case .redb:
             writeInt(&buf, Int32(3))
-
+        
         }
     }
 }
@@ -11326,7 +10633,7 @@ extension E2eePrivateStoreBackendType: Equatable, Hashable {}
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
 public enum FileOperationStatus {
-
+    
     case pending
     case inProgress
     case completed
@@ -11344,44 +10651,44 @@ public struct FfiConverterTypeFileOperationStatus: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FileOperationStatus {
         let variant: Int32 = try readInt(&buf)
         switch variant {
-
+        
         case 1: return .pending
-
+        
         case 2: return .inProgress
-
+        
         case 3: return .completed
-
+        
         case 4: return .failed
-
+        
         case 5: return .cancelled
-
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
 
     public static func write(_ value: FileOperationStatus, into buf: inout [UInt8]) {
         switch value {
-
-
+        
+        
         case .pending:
             writeInt(&buf, Int32(1))
-
-
+        
+        
         case .inProgress:
             writeInt(&buf, Int32(2))
-
-
+        
+        
         case .completed:
             writeInt(&buf, Int32(3))
-
-
+        
+        
         case .failed:
             writeInt(&buf, Int32(4))
-
-
+        
+        
         case .cancelled:
             writeInt(&buf, Int32(5))
-
+        
         }
     }
 }
@@ -11411,7 +10718,7 @@ extension FileOperationStatus: Equatable, Hashable {}
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
 public enum FileTransferKind {
-
+    
     case upload
     case download
 }
@@ -11426,26 +10733,26 @@ public struct FfiConverterTypeFileTransferKind: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FileTransferKind {
         let variant: Int32 = try readInt(&buf)
         switch variant {
-
+        
         case 1: return .upload
-
+        
         case 2: return .download
-
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
 
     public static func write(_ value: FileTransferKind, into buf: inout [UInt8]) {
         switch value {
-
-
+        
+        
         case .upload:
             writeInt(&buf, Int32(1))
-
-
+        
+        
         case .download:
             writeInt(&buf, Int32(2))
-
+        
         }
     }
 }
@@ -11475,7 +10782,7 @@ extension FileTransferKind: Equatable, Hashable {}
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
 public enum FileTransferStatus {
-
+    
     case pending
     case running
     case pausing
@@ -11496,62 +10803,62 @@ public struct FfiConverterTypeFileTransferStatus: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FileTransferStatus {
         let variant: Int32 = try readInt(&buf)
         switch variant {
-
+        
         case 1: return .pending
-
+        
         case 2: return .running
-
+        
         case 3: return .pausing
-
+        
         case 4: return .paused
-
+        
         case 5: return .cancelling
-
+        
         case 6: return .cancelled
-
+        
         case 7: return .completed
-
+        
         case 8: return .failed
-
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
 
     public static func write(_ value: FileTransferStatus, into buf: inout [UInt8]) {
         switch value {
-
-
+        
+        
         case .pending:
             writeInt(&buf, Int32(1))
-
-
+        
+        
         case .running:
             writeInt(&buf, Int32(2))
-
-
+        
+        
         case .pausing:
             writeInt(&buf, Int32(3))
-
-
+        
+        
         case .paused:
             writeInt(&buf, Int32(4))
-
-
+        
+        
         case .cancelling:
             writeInt(&buf, Int32(5))
-
-
+        
+        
         case .cancelled:
             writeInt(&buf, Int32(6))
-
-
+        
+        
         case .completed:
             writeInt(&buf, Int32(7))
-
-
+        
+        
         case .failed:
             writeInt(&buf, Int32(8))
-
+        
         }
     }
 }
@@ -11581,7 +10888,7 @@ extension FileTransferStatus: Equatable, Hashable {}
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
 public enum FileTransportMode {
-
+    
     case auto
     case http
     case rpc
@@ -11597,32 +10904,32 @@ public struct FfiConverterTypeFileTransportMode: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FileTransportMode {
         let variant: Int32 = try readInt(&buf)
         switch variant {
-
+        
         case 1: return .auto
-
+        
         case 2: return .http
-
+        
         case 3: return .rpc
-
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
 
     public static func write(_ value: FileTransportMode, into buf: inout [UInt8]) {
         switch value {
-
-
+        
+        
         case .auto:
             writeInt(&buf, Int32(1))
-
-
+        
+        
         case .http:
             writeInt(&buf, Int32(2))
-
-
+        
+        
         case .rpc:
             writeInt(&buf, Int32(3))
-
+        
         }
     }
 }
@@ -11652,7 +10959,7 @@ extension FileTransportMode: Equatable, Hashable {}
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
 public enum LogLevel {
-
+    
     case trace
     case debug
     case info
@@ -11670,44 +10977,44 @@ public struct FfiConverterTypeLogLevel: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LogLevel {
         let variant: Int32 = try readInt(&buf)
         switch variant {
-
+        
         case 1: return .trace
-
+        
         case 2: return .debug
-
+        
         case 3: return .info
-
+        
         case 4: return .warn
-
+        
         case 5: return .error
-
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
 
     public static func write(_ value: LogLevel, into buf: inout [UInt8]) {
         switch value {
-
-
+        
+        
         case .trace:
             writeInt(&buf, Int32(1))
-
-
+        
+        
         case .debug:
             writeInt(&buf, Int32(2))
-
-
+        
+        
         case .info:
             writeInt(&buf, Int32(3))
-
-
+        
+        
         case .warn:
             writeInt(&buf, Int32(4))
-
-
+        
+        
         case .error:
             writeInt(&buf, Int32(5))
-
+        
         }
     }
 }
@@ -11737,7 +11044,7 @@ extension LogLevel: Equatable, Hashable {}
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
 public enum MediaTaskStatus {
-
+    
     case pending
     case running
     case cancelled
@@ -11755,44 +11062,44 @@ public struct FfiConverterTypeMediaTaskStatus: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MediaTaskStatus {
         let variant: Int32 = try readInt(&buf)
         switch variant {
-
+        
         case 1: return .pending
-
+        
         case 2: return .running
-
+        
         case 3: return .cancelled
-
+        
         case 4: return .completed
-
+        
         case 5: return .failed
-
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
 
     public static func write(_ value: MediaTaskStatus, into buf: inout [UInt8]) {
         switch value {
-
-
+        
+        
         case .pending:
             writeInt(&buf, Int32(1))
-
-
+        
+        
         case .running:
             writeInt(&buf, Int32(2))
-
-
+        
+        
         case .cancelled:
             writeInt(&buf, Int32(3))
-
-
+        
+        
         case .completed:
             writeInt(&buf, Int32(4))
-
-
+        
+        
         case .failed:
             writeInt(&buf, Int32(5))
-
+        
         }
     }
 }
@@ -11821,93 +11128,8 @@ extension MediaTaskStatus: Equatable, Hashable {}
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
-public enum P2pServerState {
-
-    case stopped
-    case starting
-    case running
-    case stopping
-    case failed
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeP2pServerState: FfiConverterRustBuffer {
-    typealias SwiftType = P2pServerState
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> P2pServerState {
-        let variant: Int32 = try readInt(&buf)
-        switch variant {
-
-        case 1: return .stopped
-
-        case 2: return .starting
-
-        case 3: return .running
-
-        case 4: return .stopping
-
-        case 5: return .failed
-
-        default: throw UniffiInternalError.unexpectedEnumCase
-        }
-    }
-
-    public static func write(_ value: P2pServerState, into buf: inout [UInt8]) {
-        switch value {
-
-
-        case .stopped:
-            writeInt(&buf, Int32(1))
-
-
-        case .starting:
-            writeInt(&buf, Int32(2))
-
-
-        case .running:
-            writeInt(&buf, Int32(3))
-
-
-        case .stopping:
-            writeInt(&buf, Int32(4))
-
-
-        case .failed:
-            writeInt(&buf, Int32(5))
-
-        }
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeP2pServerState_lift(_ buf: RustBuffer) throws -> P2pServerState {
-    return try FfiConverterTypeP2pServerState.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeP2pServerState_lower(_ value: P2pServerState) -> RustBuffer {
-    return FfiConverterTypeP2pServerState.lower(value)
-}
-
-
-
-extension P2pServerState: Equatable, Hashable {}
-
-
-
-// Note that we don't yet support `indirect` for enums.
-// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
-
 public enum PeerType {
-
+    
     case user
     case chat
     case channel
@@ -11923,32 +11145,32 @@ public struct FfiConverterTypePeerType: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PeerType {
         let variant: Int32 = try readInt(&buf)
         switch variant {
-
+        
         case 1: return .user
-
+        
         case 2: return .chat
-
+        
         case 3: return .channel
-
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
 
     public static func write(_ value: PeerType, into buf: inout [UInt8]) {
         switch value {
-
-
+        
+        
         case .user:
             writeInt(&buf, Int32(1))
-
-
+        
+        
         case .chat:
             writeInt(&buf, Int32(2))
-
-
+        
+        
         case .channel:
             writeInt(&buf, Int32(3))
-
+        
         }
     }
 }
@@ -11977,62 +11199,62 @@ extension PeerType: Equatable, Hashable {}
 
 public enum SdkError {
 
-
-
+    
+    
     case NetworkError(message: String)
-
+    
     case AuthenticationError(message: String)
-
+    
     case FileOperationError(message: String)
-
+    
     case InvalidInput(message: String)
-
+    
     case OperationCancelled(message: String)
-
+    
     case StorageError(message: String)
-
+    
     case NotInitialized(message: String)
-
+    
     case ConfigurationError(message: String)
-
+    
     case SerializationError(message: String)
-
+    
     case Timeout(message: String)
-
+    
     case PermissionDenied(message: String)
-
+    
     case NotFound(message: String)
-
+    
     case AlreadyExists(message: String)
-
+    
     case Internal(message: String)
-
+    
     case Unknown(message: String)
-
+    
     case ApiError(message: String)
-
+    
     case ApiError501(message: String)
-
+    
     case RateLimitExceeded(message: String)
-
+    
     case QuotaExceeded(message: String)
-
+    
     case ServiceUnavailable(message: String)
-
+    
     case MaintenanceMode(message: String)
-
+    
     case VersionMismatch(message: String)
-
+    
     case FeatureNotSupported(message: String)
-
+    
     case CryptographicError(message: String)
-
+    
     case DatabaseError(message: String)
-
+    
     case NetworkConnectivityError(message: String)
-
+    
     case CertificateError(message: String)
-
+    
 }
 
 
@@ -12046,117 +11268,117 @@ public struct FfiConverterTypeSdkError: FfiConverterRustBuffer {
         let variant: Int32 = try readInt(&buf)
         switch variant {
 
+        
 
-
-
+        
         case 1: return .NetworkError(
             message: try FfiConverterString.read(from: &buf)
         )
-
+        
         case 2: return .AuthenticationError(
             message: try FfiConverterString.read(from: &buf)
         )
-
+        
         case 3: return .FileOperationError(
             message: try FfiConverterString.read(from: &buf)
         )
-
+        
         case 4: return .InvalidInput(
             message: try FfiConverterString.read(from: &buf)
         )
-
+        
         case 5: return .OperationCancelled(
             message: try FfiConverterString.read(from: &buf)
         )
-
+        
         case 6: return .StorageError(
             message: try FfiConverterString.read(from: &buf)
         )
-
+        
         case 7: return .NotInitialized(
             message: try FfiConverterString.read(from: &buf)
         )
-
+        
         case 8: return .ConfigurationError(
             message: try FfiConverterString.read(from: &buf)
         )
-
+        
         case 9: return .SerializationError(
             message: try FfiConverterString.read(from: &buf)
         )
-
+        
         case 10: return .Timeout(
             message: try FfiConverterString.read(from: &buf)
         )
-
+        
         case 11: return .PermissionDenied(
             message: try FfiConverterString.read(from: &buf)
         )
-
+        
         case 12: return .NotFound(
             message: try FfiConverterString.read(from: &buf)
         )
-
+        
         case 13: return .AlreadyExists(
             message: try FfiConverterString.read(from: &buf)
         )
-
+        
         case 14: return .Internal(
             message: try FfiConverterString.read(from: &buf)
         )
-
+        
         case 15: return .Unknown(
             message: try FfiConverterString.read(from: &buf)
         )
-
+        
         case 16: return .ApiError(
             message: try FfiConverterString.read(from: &buf)
         )
-
+        
         case 17: return .ApiError501(
             message: try FfiConverterString.read(from: &buf)
         )
-
+        
         case 18: return .RateLimitExceeded(
             message: try FfiConverterString.read(from: &buf)
         )
-
+        
         case 19: return .QuotaExceeded(
             message: try FfiConverterString.read(from: &buf)
         )
-
+        
         case 20: return .ServiceUnavailable(
             message: try FfiConverterString.read(from: &buf)
         )
-
+        
         case 21: return .MaintenanceMode(
             message: try FfiConverterString.read(from: &buf)
         )
-
+        
         case 22: return .VersionMismatch(
             message: try FfiConverterString.read(from: &buf)
         )
-
+        
         case 23: return .FeatureNotSupported(
             message: try FfiConverterString.read(from: &buf)
         )
-
+        
         case 24: return .CryptographicError(
             message: try FfiConverterString.read(from: &buf)
         )
-
+        
         case 25: return .DatabaseError(
             message: try FfiConverterString.read(from: &buf)
         )
-
+        
         case 26: return .NetworkConnectivityError(
             message: try FfiConverterString.read(from: &buf)
         )
-
+        
         case 27: return .CertificateError(
             message: try FfiConverterString.read(from: &buf)
         )
-
+        
 
         default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -12165,9 +11387,9 @@ public struct FfiConverterTypeSdkError: FfiConverterRustBuffer {
     public static func write(_ value: SdkError, into buf: inout [UInt8]) {
         switch value {
 
+        
 
-
-
+        
         case .NetworkError(_ /* message is ignored*/):
             writeInt(&buf, Int32(1))
         case .AuthenticationError(_ /* message is ignored*/):
@@ -12223,7 +11445,7 @@ public struct FfiConverterTypeSdkError: FfiConverterRustBuffer {
         case .CertificateError(_ /* message is ignored*/):
             writeInt(&buf, Int32(27))
 
-
+        
         }
     }
 }
@@ -12241,7 +11463,7 @@ extension SdkError: Foundation.LocalizedError {
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
 public enum StorageBackendType {
-
+    
     case memory
     case sqlite
     case indexedDb
@@ -12257,32 +11479,32 @@ public struct FfiConverterTypeStorageBackendType: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> StorageBackendType {
         let variant: Int32 = try readInt(&buf)
         switch variant {
-
+        
         case 1: return .memory
-
+        
         case 2: return .sqlite
-
+        
         case 3: return .indexedDb
-
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
 
     public static func write(_ value: StorageBackendType, into buf: inout [UInt8]) {
         switch value {
-
-
+        
+        
         case .memory:
             writeInt(&buf, Int32(1))
-
-
+        
+        
         case .sqlite:
             writeInt(&buf, Int32(2))
-
-
+        
+        
         case .indexedDb:
             writeInt(&buf, Int32(3))
-
+        
         }
     }
 }
@@ -13282,24 +12504,10 @@ fileprivate struct FfiConverterDictionaryStringString: FfiConverterRustBuffer {
         return dict
     }
 }
-public func canonicalizePluginManifestJson(manifestJson: String) -> String {
-    return try!  FfiConverterString.lift(try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_func_canonicalize_plugin_manifest_json(
-        FfiConverterString.lower(manifestJson),$0
-    )
-})
-}
 public func createClient(config: SdkConfig) -> SdkClient {
     return try!  FfiConverterTypeSdkClient.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_func_create_client(
         FfiConverterTypeSdkConfig.lower(config),$0
-    )
-})
-}
-public func hashPluginPackageFilesJson(inputJson: String) -> String {
-    return try!  FfiConverterString.lift(try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_func_hash_plugin_package_files_json(
-        FfiConverterString.lower(inputJson),$0
     )
 })
 }
@@ -13321,13 +12529,6 @@ public func sdkVersion() -> String {
     )
 })
 }
-public func verifyPluginPackageJson(inputJson: String) -> String {
-    return try!  FfiConverterString.lift(try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_func_verify_plugin_package_json(
-        FfiConverterString.lower(inputJson),$0
-    )
-})
-}
 
 private enum InitializationResult {
     case ok
@@ -13344,1447 +12545,1369 @@ private var initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_func_canonicalize_plugin_manifest_json() != 13238) {
+    if (uniffi_mp_sdk_ffi_checksum_func_create_client() != 64322) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_func_create_client() != 6107) {
+    if (uniffi_mp_sdk_ffi_checksum_func_init_logging() != 22689) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_func_hash_plugin_package_files_json() != 28353) {
+    if (uniffi_mp_sdk_ffi_checksum_func_sdk_git_sha() != 10409) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_func_init_logging() != 2809) {
+    if (uniffi_mp_sdk_ffi_checksum_func_sdk_version() != 25594) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_func_sdk_git_sha() != 51786) {
+    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_cache_stats_json() != 33703) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_func_sdk_version() != 13873) {
+    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_clear_frame_cache() != 36609) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_func_verify_plugin_package_json() != 9790) {
+    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_create_player_json() != 21749) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_cache_stats_json() != 42391) {
+    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_get_player_json() != 59112) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_clear_frame_cache() != 8903) {
+    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_load_animation_json() != 47378) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_create_player_json() != 24054) {
+    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_pause() != 11598) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_get_player_json() != 50417) {
+    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_play() != 32866) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_load_animation_json() != 63026) {
+    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_release_player() != 21746) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_pause() != 59430) {
+    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_render_current_frame_json() != 45369) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_play() != 16678) {
+    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_runtime_info_json() != 61553) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_release_player() != 57410) {
+    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_seek() != 46962) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_render_current_frame_json() != 32850) {
+    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_set_loop() != 62433) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_runtime_info_json() != 3522) {
+    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_set_speed() != 20726) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_seek() != 45605) {
+    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_set_visible() != 53770) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_set_loop() != 32059) {
+    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_stop() != 17865) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_set_speed() != 24132) {
+    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_tick_visible_players_json() != 19765) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_set_visible() != 49778) {
+    if (uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_auth_status_changed() != 56065) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_stop() != 18235) {
+    if (uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_login_failed() != 41389) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_tick_visible_players_json() != 4656) {
+    if (uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_login_success() != 31830) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_auth_status_changed() != 33456) {
+    if (uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_logout() != 14084) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_login_failed() != 35726) {
+    if (uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_token_expired() != 54341) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_login_success() != 12428) {
+    if (uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_token_refreshed() != 56848) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_logout() != 14348) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_change_password() != 48585) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_token_expired() != 33192) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_disable_mfa() != 2252) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_token_refreshed() != 49971) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_enable_mfa() != 13834) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_change_password() != 34325) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_access_token() != 43955) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_disable_mfa() != 44580) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_auth_status() != 39181) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_enable_mfa() != 8399) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_refresh_token() != 54929) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_access_token() != 51903) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_session_info() != 52048) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_auth_status() != 49382) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_supported_auth_methods() != 19557) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_refresh_token() != 21159) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_token_expiry() != 60073) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_session_info() != 3728) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_token_info() != 29944) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_supported_auth_methods() != 53046) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_is_authenticated() != 63190) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_token_expiry() != 62534) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_is_token_expired() != 32595) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_token_info() != 25537) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_login() != 11366) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_is_authenticated() != 37317) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_login_with_token() != 19394) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_is_token_expired() != 51602) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_logout() != 60213) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_login() != 25583) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_logout_all_devices() != 19605) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_login_with_token() != 31071) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_refresh_token() != 23169) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_logout() != 30978) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_reset_password() != 38833) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_logout_all_devices() != 31430) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_revoke_token() != 6548) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_refresh_token() != 17788) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_set_auth_event_listener() != 34680) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_reset_password() != 3290) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_update_session_metadata() != 54565) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_revoke_token() != 14992) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_validate_credentials() != 28089) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_set_auth_event_listener() != 44702) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_verify_mfa_code() != 36916) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_update_session_metadata() != 54004) {
+    if (uniffi_mp_sdk_ffi_checksum_method_connectionstatelistener_on_connection_error() != 27496) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_validate_credentials() != 10544) {
+    if (uniffi_mp_sdk_ffi_checksum_method_connectionstatelistener_on_network_quality_changed() != 32711) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_verify_mfa_code() != 14368) {
+    if (uniffi_mp_sdk_ffi_checksum_method_connectionstatelistener_on_reconnect_attempt() != 21604) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_connectionstatelistener_on_connection_error() != 44913) {
+    if (uniffi_mp_sdk_ffi_checksum_method_connectionstatelistener_on_state_change() != 55127) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_connectionstatelistener_on_network_quality_changed() != 38164) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_abort_chunked_upload() != 19558) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_connectionstatelistener_on_reconnect_attempt() != 5859) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_app_id() != 46967) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_connectionstatelistener_on_state_change() != 45) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_calculate_file_checksum() != 15068) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_abort_chunked_upload() != 8930) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_cancel_operation() != 55011) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_app_id() != 53145) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_complete_chunked_upload() != 35981) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_calculate_file_checksum() != 63118) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_copy_file() != 58707) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_cancel_operation() != 1832) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_delete_file() != 42120) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_complete_chunked_upload() != 47455) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_download_range() != 63582) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_copy_file() != 38712) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_download_with_progress() != 55991) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_delete_file() != 21988) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_drain_file_runtime_diagnostics() != 5609) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_download_range() != 36376) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_generate_file_id() != 14043) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_download_with_progress() != 50563) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_get_active_operations() != 7409) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_drain_file_runtime_diagnostics() != 22053) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_get_file_info() != 7241) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_generate_file_id() != 11754) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_get_operation_status() != 26258) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_get_active_operations() != 63252) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_list_files() != 2877) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_get_file_info() != 21654) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_pause_operation() != 41661) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_get_operation_status() != 47913) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_resume_operation() != 51925) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_list_files() != 52651) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_set_app_id() != 24066) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_pause_operation() != 1186) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_set_file_operation_listener() != 41297) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_resume_operation() != 59514) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_start_chunked_upload() != 33300) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_set_app_id() != 27539) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_update_file_metadata() != 61343) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_set_file_operation_listener() != 15974) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_upload_chunk() != 30723) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_start_chunked_upload() != 3941) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_upload_file_with_metadata() != 46455) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_update_file_metadata() != 8348) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_upload_with_progress() != 25552) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_upload_chunk() != 4323) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_verify_file_integrity() != 33179) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_upload_file_with_metadata() != 13163) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_apply_cache_cleanup_policy() != 52899) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_upload_with_progress() != 32410) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_cancel_file_resource_task() != 1311) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_verify_file_integrity() != 33754) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_cancel_media_task() != 41955) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_apply_cache_cleanup_policy() != 21465) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_cancel_transfer() != 37358) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_cancel_file_resource_task() != 61290) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_clear_cache() != 22574) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_cancel_media_task() != 8404) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_clear_cache_for_file() != 39022) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_cancel_transfer() != 23788) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_compress_cached_image() != 20390) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_clear_cache() != 23743) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_crop_cached_image() != 6437) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_clear_cache_for_file() != 26034) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_decode_cached_webm_first_frame_png() != 10057) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_compress_cached_image() != 46377) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_decode_cached_webm_frame_sequence_json() != 53560) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_crop_cached_image() != 39141) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_decode_cached_webm_rgba_frame_sequence_json() != 61939) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_decode_cached_webm_first_frame_png() != 19123) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_delete_multiple_files() != 57232) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_decode_cached_webm_frame_sequence_json() != 42224) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_download_file() != 54159) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_decode_cached_webm_rgba_frame_sequence_json() != 14850) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_download_file_chunked_to_path() != 44368) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_delete_multiple_files() != 26999) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_download_file_to_path() != 64767) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_download_file() != 14159) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_download_multiple_files() != 55719) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_download_file_chunked_to_path() != 47788) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_drain_file_runtime_diagnostics() != 47276) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_download_file_to_path() != 2471) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_download_file() != 18773) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_download_multiple_files() != 22009) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_download_file_to_path() != 63384) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_drain_file_runtime_diagnostics() != 1537) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_get_or_prepare_file_to_path_json() != 54546) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_download_file() != 9904) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_get_or_prepare_media_json() != 29009) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_download_file_to_path() != 17423) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_media_composition_json() != 40509) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_get_or_prepare_file_to_path_json() != 21434) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_media_composition_json_with_progress() != 60212) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_get_or_prepare_media_json() != 28917) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_media_task_json() != 33669) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_media_composition_json() != 14074) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_media_task_json_with_progress() != 54069) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_media_composition_json_with_progress() != 29039) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_file_from_bytes_json() != 18637) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_media_task_json() != 41139) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_file_from_path_json() != 63033) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_media_task_json_with_progress() != 23351) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_video_extracting_cover_json() != 20897) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_file_from_bytes_json() != 31966) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_video_with_cover_json() != 138) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_file_from_path_json() != 65446) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_upload_cached_file_json() != 46479) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_video_extracting_cover_json() != 28766) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_upload_file() != 47857) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_video_with_cover_json() != 7022) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_ffmpeg_probe_json() != 57807) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_upload_cached_file_json() != 54742) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_cache_limit() != 22375) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_upload_file() != 13193) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_cache_size() != 29273) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_ffmpeg_probe_json() != 64107) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_cache_stats_report_json() != 48559) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_cache_limit() != 21332) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_cached_files() != 61748) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_cache_size() != 59292) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_chunk_size() != 13404) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_cache_stats_report_json() != 44420) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_file_resource_task_json() != 35631) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_cached_files() != 2801) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_file_resource_task_request_json() != 53238) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_chunk_size() != 8167) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_file_send_record() != 57253) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_file_resource_task_json() != 50555) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_max_concurrent_operations() != 55703) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_file_resource_task_request_json() != 58063) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_media_task_json() != 53731) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_file_send_record() != 54350) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_network_stats() != 18710) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_max_concurrent_operations() != 10122) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_or_download_cached_file_json() != 7531) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_media_task_json() != 28064) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_or_download_cached_variant_json() != 43236) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_network_stats() != 39637) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_or_prepare_file_json() != 14620) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_or_download_cached_file_json() != 13732) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_or_prepare_media_json() != 23958) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_or_download_cached_variant_json() != 49693) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_resumable_operations() != 27755) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_or_prepare_file_json() != 29841) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_storage_stats() != 7952) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_or_prepare_media_json() != 21250) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_transfer_task() != 12982) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_resumable_operations() != 51852) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_import_local_media_file() != 29869) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_storage_stats() != 47608) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_is_file_synced() != 9857) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_transfer_task() != 31187) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_list_file_resource_tasks_json() != 21944) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_import_local_media_file() != 3515) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_list_file_send_records() != 44840) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_is_file_synced() != 29254) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_list_media_tasks_json() != 63702) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_list_file_resource_tasks_json() != 7235) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_list_transfer_tasks() != 55041) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_list_file_send_records() != 19098) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_media_composition_capabilities_json() != 49969) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_list_media_tasks_json() != 34262) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_optimize_cache() != 50916) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_list_transfer_tasks() != 46520) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_all_downloads() != 22791) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_media_composition_capabilities_json() != 19019) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_all_uploads() != 38798) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_optimize_cache() != 37131) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_file_resource_task() != 59105) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_all_downloads() != 22310) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_transfer() != 16187) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_all_uploads() != 27178) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_file_from_bytes_json() != 11983) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_file_resource_task() != 23401) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_file_from_path_json() != 25435) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_transfer() != 64108) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_video_extracting_cover_json() != 64170) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_file_from_bytes_json() != 59965) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_video_with_cover_json() != 9279) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_file_from_path_json() != 60300) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_local_file_from_bytes_json() != 64384) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_video_extracting_cover_json() != 21923) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_local_file_from_path_json() != 27486) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_video_with_cover_json() != 58841) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_probe_cached_file_json() != 41865) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_local_file_from_bytes_json() != 38494) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_probe_cached_media_json() != 26633) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_local_file_from_path_json() != 49818) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_reconcile_cache_index_json() != 10837) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_probe_cached_file_json() != 56822) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_record_file_send() != 17562) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_probe_cached_media_json() != 10843) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_release_usable_file() != 36841) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_reconcile_cache_index_json() != 5778) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_cached_file_family() != 7664) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_record_file_send() != 11863) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_cached_variant_json() != 34223) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_release_usable_file() != 32236) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_file_resource_task() != 22679) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_cached_file_family() != 40183) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_file_send_record() != 16056) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_cached_variant_json() != 37126) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_file_send_records_for_file() != 63801) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_file_resource_task() != 19245) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_transfer() != 33329) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_file_send_record() != 29034) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_all_downloads() != 11627) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_file_send_records_for_file() != 28364) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_all_uploads() != 5418) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_transfer() != 40139) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_download() != 37757) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_all_downloads() != 13340) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_file_resource_task() != 7680) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_all_uploads() != 18688) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_transfer() != 1128) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_download() != 43305) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_upload() != 17517) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_file_resource_task() != 57995) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_retry_transfer() != 22654) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_transfer() != 54717) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_search_cached_files_json() != 61047) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_upload() != 35884) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_set_cache_cleanup_policy() != 58760) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_retry_transfer() != 31540) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_set_cache_limit() != 13934) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_search_cached_files_json() != 51466) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_set_chunk_size() != 18976) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_set_cache_cleanup_policy() != 29134) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_set_download_concurrency() != 32700) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_set_cache_limit() != 49301) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_set_file_operation_listener() != 47918) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_set_chunk_size() != 61210) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_set_max_concurrent_operations() != 21507) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_set_download_concurrency() != 49952) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_set_platform_media_composition_processor() != 43600) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_set_file_operation_listener() != 11621) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_set_platform_media_processor() != 38120) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_set_max_concurrent_operations() != 57536) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_set_upload_concurrency() != 16690) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_set_platform_media_composition_processor() != 24467) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_sync_file() != 10711) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_set_platform_media_processor() != 4934) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_sync_with_server() != 58025) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_set_upload_concurrency() != 21170) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_update_file_send_record_status() != 29398) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_sync_file() != 62536) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_cached_file_json() != 1153) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_sync_with_server() != 4714) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_large_file() != 13338) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_update_file_send_record_status() != 60167) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_large_file_with_options() != 27532) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_cached_file_json() != 47978) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_multiple_files() != 19152) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_large_file() != 46955) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_cancelled() != 33338) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_large_file_with_options() != 4321) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_completed() != 34967) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_multiple_files() != 12783) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_failed() != 36383) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_cancelled() != 46028) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_progress() != 24879) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_completed() != 5342) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_started() != 14817) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_failed() != 60577) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message() != 60022) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_progress() != 1819) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message_deleted() != 14153) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_started() != 24590) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message_delivery_receipt() != 56970) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message() != 32107) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message_read_receipt() != 65273) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message_deleted() != 6991) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message_updated() != 14000) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message_delivery_receipt() != 58831) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_typing_indicator() != 17916) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message_read_receipt() != 2579) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_account_set_authorization_ttl_raw() != 47999) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message_updated() != 39463) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_add_participant() != 58187) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_typing_indicator() != 55444) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_add_reaction() != 47786) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_account_set_authorization_ttl_raw() != 16514) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_all_drafts() != 21879) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_add_participant() != 16551) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_conversation_history() != 62734) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_add_reaction() != 48129) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_message_history() != 32321) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_all_drafts() != 44195) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_recent_reactions() != 19823) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_conversation_history() != 31759) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_recent_stickers() != 62834) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_message_history() != 16967) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_configure_protocol_runtime() != 59177) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_recent_reactions() != 27386) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_configure_protocol_runtime_with_storage() != 24532) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_recent_stickers() != 5401) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_configure_protocol_runtime_with_storage_and_app_id() != 7563) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_configure_protocol_runtime() != 57551) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_connect() != 53273) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_configure_protocol_runtime_with_storage() != 12167) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_connect_with_options() != 47368) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_configure_protocol_runtime_with_storage_and_app_id() != 21733) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_create_conversation() != 28032) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_connect() != 41239) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_delete_chat() != 51183) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_connect_with_options() != 48643) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_delete_message() != 25648) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_create_conversation() != 65433) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_delete_peer_messages() != 47327) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_delete_chat() != 17305) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_disconnect() != 40508) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_delete_message() != 60298) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_attach_private_runtime_to_updates() != 61111) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_delete_peer_messages() != 12975) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_check_identity_key() != 38966) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_disconnect() != 10715) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_get_devices() != 16707) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_attach_private_runtime_to_updates() != 6770) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_get_key_bundle() != 25620) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_check_identity_key() != 40857) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_get_prekey_count() != 50089) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_get_devices() != 58024) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_init_private_runtime() != 15460) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_get_key_bundle() != 52574) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_set_chat_peer_candidates() != 9239) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_get_prekey_count() != 61857) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_set_chat_peer_mapping() != 791) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_init_private_runtime() != 2117) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_identity_key() != 25531) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_set_chat_peer_candidates() != 24424) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_one_time_prekeys() != 64298) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_set_chat_peer_mapping() != 3127) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_signed_prekey() != 10932) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_identity_key() != 37430) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_edit_message() != 48936) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_one_time_prekeys() != 39295) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_edit_peer_message() != 13114) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_signed_prekey() != 43932) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_export_message_history() != 6842) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_edit_message() != 41767) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_forward_messages_between_peers() != 57834) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_edit_peer_message() != 20013) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_forward_messages_from_channel() != 24764) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_export_message_history() != 63071) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_all_stickers_count() != 29444) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_forward_messages_between_peers() != 21921) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_all_stickers_summary() != 53302) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_forward_messages_from_channel() != 1731) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_archived_stickers_count() != 39297) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_all_stickers_count() != 50818) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_archived_stickers_summary() != 14649) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_all_stickers_summary() != 21109) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_attached_stickers_count() != 55485) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_archived_stickers_count() != 51166) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_attached_stickers_summary() != 722) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_archived_stickers_summary() != 36375) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_auto_reconnect() != 61424) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_attached_stickers_count() != 47946) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_chat_list_summary() != 48368) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_attached_stickers_summary() != 51577) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_connection_state() != 37563) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_auto_reconnect() != 61662) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_conversation_messages() != 18164) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_chat_list_summary() != 22477) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_conversations() != 9836) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_connection_state() != 59385) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_custom_emoji_documents_count() != 2020) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_conversation_messages() != 22581) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_custom_emoji_documents_summary() != 41905) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_conversations() != 5927) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_default_tag_reactions_count() != 13121) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_custom_emoji_documents_count() != 27092) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_default_tag_reactions_summary() != 36498) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_custom_emoji_documents_summary() != 61310) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_dialog_filters_count() != 22575) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_default_tag_reactions_count() != 2118) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_dialog_filters_summary() != 14497) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_default_tag_reactions_summary() != 17141) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_dialog_unread_marks_count() != 4032) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_dialog_filters_count() != 53404) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_dialog_unread_marks_summary() != 49863) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_dialog_filters_summary() != 11626) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_e2ee_metrics_snapshot() != 49663) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_dialog_unread_marks_count() != 10932) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_groups_count() != 28808) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_dialog_unread_marks_summary() != 29402) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_groups_summary() != 48368) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_e2ee_metrics_snapshot() != 7368) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_profile_photo_groups_count() != 16968) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_groups_count() != 10422) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_profile_photo_groups_summary() != 28174) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_groups_summary() != 25095) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_status_groups_count() != 13453) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_profile_photo_groups_count() != 18010) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_status_groups_summary() != 50697) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_profile_photo_groups_summary() != 60886) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_stickers_count() != 43476) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_status_groups_count() != 1318) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_stickers_summary() != 17734) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_status_groups_summary() != 28317) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_faved_stickers_count() != 33198) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_stickers_count() != 2055) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_faved_stickers_summary() != 61891) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_stickers_summary() != 15659) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_featured_emoji_stickers_count() != 1350) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_faved_stickers_count() != 202) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_featured_emoji_stickers_summary() != 59594) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_faved_stickers_summary() != 7172) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_featured_stickers_count() != 55763) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_featured_emoji_stickers_count() != 33078) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_featured_stickers_summary() != 55095) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_featured_emoji_stickers_summary() != 23694) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_feed_compat_usage_stats() != 8395) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_featured_stickers_count() != 4464) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_hole_metrics_snapshot() != 48402) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_featured_stickers_summary() != 53206) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_last_activity_timestamp() != 48711) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_feed_compat_usage_stats() != 41747) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_local_dialog() != 61795) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_hole_metrics_snapshot() != 38522) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_local_dialog_by_id() != 60707) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_last_activity_timestamp() != 14935) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_local_dialogs_page() != 40903) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_local_dialog() != 31063) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_mask_stickers_count() != 51217) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_local_dialog_by_id() != 1931) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_mask_stickers_summary() != 1099) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_local_dialogs_page() != 56128) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_max_message_size() != 31574) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_mask_stickers_count() != 52582) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message() != 36228) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_mask_stickers_summary() != 51132) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_history() != 4705) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_max_message_size() != 16754) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_history_with_cursor() != 61370) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message() != 19625) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_reactions() != 37382) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_history() != 49155) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_retention_days() != 26300) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_history_with_cursor() != 39962) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_network_stats() != 54533) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_reactions() != 42508) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_old_featured_stickers_count() != 6795) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_retention_days() != 11221) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_old_featured_stickers_summary() != 10006) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_network_stats() != 61278) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_dialog_unread_marks_count() != 39513) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_old_featured_stickers_count() != 63761) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_dialog_unread_marks_summary() != 54617) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_old_featured_stickers_summary() != 6866) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_dialogs_count() != 13355) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_dialog_unread_marks_count() != 57448) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_dialogs_summary() != 14832) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_dialog_unread_marks_summary() != 23083) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_discussion_summary() != 63932) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_dialogs_count() != 7915) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_discussion_unread_count() != 12989) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_dialogs_summary() != 10426) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_message_views() != 40869) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_discussion_summary() != 37899) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_message_views_summary() != 47032) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_discussion_unread_count() != 52823) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_recent_locations_count() != 35416) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_message_views() != 39624) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_recent_locations_summary() != 62118) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_message_views_summary() != 53267) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_replies_count() != 4325) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_recent_locations_count() != 30673) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_replies_summary() != 59329) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_recent_locations_summary() != 33532) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_saved_dialogs_by_id_count() != 18138) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_replies_count() != 41547) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_saved_dialogs_by_id_summary() != 23953) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_replies_summary() != 12076) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_saved_dialogs_count() != 4201) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_saved_dialogs_by_id_count() != 25629) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_saved_dialogs_summary() != 41130) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_saved_dialogs_by_id_summary() != 21139) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_settings_related_count() != 64986) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_saved_dialogs_count() != 24615) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_settings_summary() != 58409) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_saved_dialogs_summary() != 51229) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_unread_mentions_count() != 24419) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_settings_related_count() != 42683) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_unread_mentions_summary() != 60566) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_settings_summary() != 44065) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_pinned_saved_dialogs_count() != 18667) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_unread_mentions_count() != 1509) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_pinned_saved_dialogs_summary() != 37265) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_unread_mentions_summary() != 41864) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_recent_reactions_count() != 4155) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_pinned_saved_dialogs_count() != 24951) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_recent_reactions_summary() != 57188) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_pinned_saved_dialogs_summary() != 46915) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_recent_stickers_count() != 53060) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_recent_reactions_count() != 44686) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_recent_stickers_summary() != 50914) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_recent_reactions_summary() != 51425) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_saved_dialogs_count() != 44519) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_recent_stickers_count() != 42173) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_saved_dialogs_summary() != 19927) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_recent_stickers_summary() != 40134) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_saved_gifs_count() != 63519) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_saved_dialogs_count() != 17187) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_saved_gifs_summary() != 49731) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_saved_dialogs_summary() != 16627) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_sticker_set_documents_count() != 43799) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_saved_gifs_count() != 37434) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_sticker_set_documents_summary() != 34182) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_saved_gifs_summary() != 51067) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_suggested_dialog_filters_count() != 7572) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_sticker_set_documents_count() != 28955) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_suggested_dialog_filters_summary() != 28100) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_sticker_set_documents_summary() != 29433) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_top_reactions_count() != 38113) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_suggested_dialog_filters_count() != 35507) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_top_reactions_summary() != 53901) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_suggested_dialog_filters_summary() != 30682) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_total_message_count() != 264) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_top_reactions_count() != 45216) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_unread_message_count() != 35993) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_top_reactions_summary() != 62476) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_unread_messages() != 10386) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_total_message_count() != 9187) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_updates_storage_backend_name() != 3188) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_unread_message_count() != 10358) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_user_presence() != 60095) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_unread_messages() != 6152) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_import_message_history() != 32459) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_updates_storage_backend_name() != 30693) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_init_connection_raw() != 54807) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_user_presence() != 40776) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_is_connected() != 17398) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_import_message_history() != 11483) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_join_channel_peer() != 59104) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_init_connection_raw() != 16008) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_leave_channel_peer() != 16253) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_is_connected() != 35115) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_leave_conversation() != 47912) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_join_channel_peer() != 41048) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_mark_all_messages_as_read() != 24422) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_leave_channel_peer() != 60809) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_mark_message_as_read() != 60891) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_leave_conversation() != 42268) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_mark_peer_dialog_unread() != 63644) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_mark_all_messages_as_read() != 62309) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_messages_get_dh_config_raw() != 26695) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_mark_message_as_read() != 40332) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_read_featured_stickers() != 7819) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_mark_peer_dialog_unread() != 59533) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_read_peer_discussion() != 1485) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_messages_get_dh_config_raw() != 1231) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_read_peer_history() != 11281) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_read_featured_stickers() != 54791) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_read_peer_mentions() != 46955) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_read_peer_discussion() != 5215) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_read_peer_message_contents() != 63873) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_read_peer_history() != 53753) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_received_peer_messages() != 62750) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_read_peer_mentions() != 54832) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_reconnect() != 119) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_read_peer_message_contents() != 14828) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_remove_dialog_filter() != 15555) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_received_peer_messages() != 53877) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_remove_participant() != 4602) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_reconnect() != 35218) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_remove_reaction() != 21652) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_remove_dialog_filter() != 16316) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_reorder_pinned_saved_dialogs() != 30197) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_remove_participant() != 1021) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_report_channel_antispam_false_positive() != 40465) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_remove_reaction() != 35029) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_report_channel_spam() != 41756) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_reorder_pinned_saved_dialogs() != 41319) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_reset_feed_compat_usage_stats() != 33487) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_report_channel_antispam_false_positive() != 48158) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_save_recent_sticker() != 2930) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_report_channel_spam() != 29169) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_custom_emoji_count() != 14510) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_report_feed_compat_usage_to_admin() != 39793) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_custom_emoji_summary() != 50223) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_reset_feed_compat_usage_stats() != 13847) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_messages() != 21226) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_save_recent_sticker() != 1610) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_sticker_sets_count() != 41815) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_custom_emoji_count() != 23417) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_sticker_sets_summary() != 37557) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_custom_emoji_summary() != 4055) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_feed_media() != 38492) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_messages() != 32621) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_feed_media_to_peer() != 35298) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_sticker_sets_count() != 59432) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_file_message() != 27690) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_sticker_sets_summary() != 17577) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_message() != 26377) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_feed_media() != 22595) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_message_to_peer() != 26077) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_feed_media_to_peer() != 59297) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_message_with_metadata() != 44944) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_file_message() != 57481) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_reply() != 34817) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_message() != 11680) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_typing_indicator() != 12604) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_message_to_peer() != 40260) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_auto_reconnect() != 40028) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_message_with_metadata() != 58818) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_channel_slow_mode() != 19960) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_reply() != 38026) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_connection_state_listener() != 45511) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_typing_indicator() != 42717) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_max_message_size() != 10173) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_auto_reconnect() != 2463) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_message_listener() != 48118) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_channel_slow_mode() != 57811) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_message_retention_days() != 53145) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_connection_state_listener() != 35605) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_peer_typing() != 25343) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_max_message_size() != 45534) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_presence_status() != 41600) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_message_listener() != 10753) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_update_listener() != 58946) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_message_retention_days() != 48496) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_toggle_channel_forum() != 21820) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_peer_typing() != 13472) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_toggle_channel_join_request() != 9881) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_presence_status() != 34722) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_toggle_dialog_filter_tags() != 61608) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_update_listener() != 15049) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_toggle_peer_saved_dialog_pin() != 25273) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_toggle_channel_forum() != 3845) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_trigger_updates_sync_once() != 62875) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_toggle_channel_join_request() != 30353) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_update_chat_settings() != 41062) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_toggle_dialog_filter_tags() != 55003) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_update_dialog_filters_order() != 35068) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_toggle_peer_saved_dialog_pin() != 42161) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_upload_encrypted_file() != 26013) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_trigger_updates_sync_once() != 57841) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_upsert_dialog_filter_basic() != 61842) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_update_chat_settings() != 53806) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_upsert_dialog_filter_chatlist() != 14890) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_update_dialog_filters_order() != 40627) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_upsert_dialog_filter_with_peers() != 64708) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_upload_encrypted_file() != 33454) {
+    if (uniffi_mp_sdk_ffi_checksum_method_platformmediacompositionprocessor_cancel_composition_task() != 55686) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_upsert_dialog_filter_basic() != 38577) {
+    if (uniffi_mp_sdk_ffi_checksum_method_platformmediacompositionprocessor_compose_media_json() != 42802) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_upsert_dialog_filter_chatlist() != 62072) {
+    if (uniffi_mp_sdk_ffi_checksum_method_platformmediacompositionprocessor_probe_composition_capabilities_json() != 33826) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_upsert_dialog_filter_with_peers() != 21065) {
+    if (uniffi_mp_sdk_ffi_checksum_method_platformmediaprocessor_cancel_media_task() != 10361) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_advertise_local_peer() != 41852) {
+    if (uniffi_mp_sdk_ffi_checksum_method_platformmediaprocessor_probe_capabilities_json() != 23411) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_capability() != 64081) {
+    if (uniffi_mp_sdk_ffi_checksum_method_platformmediaprocessor_process_video_upload_json() != 3089) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_discover_peers_json() != 44711) {
+    if (uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_cancelled() != 52395) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_drain_inbound_text_messages_json() != 12841) {
+    if (uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_completed() != 29410) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_local_endpoint_ticket() != 16605) {
+    if (uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_error() != 31371) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_local_peer_json() != 63619) {
+    if (uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_progress() != 47441) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_register_discovery_peer_json() != 26650) {
+    if (uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_progress_with_speed() != 6623) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_register_peer_ticket() != 17551) {
+    if (uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_stage_changed() != 45064) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_send_text_to_peer() != 65219) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_cancel_failed_request() != 33334) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_start() != 62612) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_clear_all_data() != 64342) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_state() != 13510) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_clear_cache() != 21660) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_stop() != 10426) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_clear_user_data() != 33175) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_p2pdiscoveryservice_discovered_peers_json() != 54271) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_create_backup() != 24000) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_p2pdiscoveryservice_drain_updates_json() != 45548) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_disable_feature() != 33294) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_p2pdiscoveryservice_local_advertisement_json() != 52388) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_drain_file_runtime_diagnostics() != 14257) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_p2pdiscoveryservice_start() != 28312) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_attach_private_runtime_to_updates() != 12259) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_p2pdiscoveryservice_stop() != 10943) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_decrypt_private() != 64014) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_platformmediacompositionprocessor_cancel_composition_task() != 22307) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_encrypt_private_with_auto_session() != 64990) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_platformmediacompositionprocessor_compose_media_json() != 46482) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_init_private_runtime() != 10943) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_platformmediacompositionprocessor_probe_composition_capabilities_json() != 35326) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_runtime_capabilities() != 18162) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_platformmediaprocessor_cancel_media_task() != 127) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_set_chat_peer_candidates() != 34977) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_platformmediaprocessor_probe_capabilities_json() != 35073) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_set_chat_peer_mapping() != 18165) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_platformmediaprocessor_process_video_upload_json() != 62542) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_enable_feature() != 4132) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_cancelled() != 42787) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_export_data() != 49453) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_completed() != 61110) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_api_version() != 26286) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_error() != 29520) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_auth_manager() != 36396) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_progress() != 29968) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_config() != 52658) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_progress_with_speed() != 59331) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_diagnostics() != 57979) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_stage_changed() != 23562) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_enabled_features() != 57908) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_cancel_failed_request() != 45360) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_file_manager() != 55181) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_clear_all_data() != 54564) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_health_status() != 43053) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_clear_cache() != 41724) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_lifecycle_state() != 10193) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_clear_user_data() != 34577) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_network_stats() != 46384) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_create_backup() != 46988) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_pending_requests_json() != 16234) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_disable_feature() != 59229) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_performance_metrics() != 34972) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_drain_file_runtime_diagnostics() != 40153) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_sdk_version() != 734) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_attach_private_runtime_to_updates() != 43764) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_storage_stats() != 10821) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_decrypt_private() != 27025) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_import_data() != 46698) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_encrypt_private_with_auto_session() != 17139) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_initialize() != 57363) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_init_private_runtime() != 16185) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_initialize_with_options() != 42863) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_runtime_capabilities() != 45772) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_is_api_compatible() != 60602) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_set_chat_peer_candidates() != 15834) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_is_feature_enabled() != 32840) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_set_chat_peer_mapping() != 55540) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_is_initialized() != 9485) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_enable_feature() != 1480) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_is_ready() != 49682) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_export_data() != 25443) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_delete() != 61177) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_api_version() != 7963) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_get() != 53790) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_auth_manager() != 41996) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set() != 24499) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_config() != 61454) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set_ttl() != 56509) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_diagnostics() != 62559) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set_with_ttl() != 11554) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_enabled_features() != 27642) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_on_app_background() != 18430) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_file_manager() != 14904) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_on_app_foreground() != 1498) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_health_status() != 40872) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_pending_request_count() != 19977) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_lifecycle_state() != 59801) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_reset_to_defaults() != 28802) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_network_stats() != 1848) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_restart() != 40886) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_pending_requests_json() != 53359) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_restore_from_backup() != 60366) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_performance_metrics() != 41763) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_retry_all_failed_requests() != 15829) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_sdk_version() != 44484) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_retry_failed_request() != 21742) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_storage_stats() != 61667) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_run_health_check() != 14574) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_import_data() != 45942) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_set_lifecycle_policy() != 49622) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_initialize() != 58829) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_set_update_listener() != 199) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_initialize_with_options() != 42519) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_shutdown() != 61634) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_is_api_compatible() != 63164) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_subscribe_to_events() != 62602) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_is_feature_enabled() != 921) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_test_connectivity() != 32963) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_is_initialized() != 12857) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_trigger_updates_sync_once() != 10709) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_is_ready() != 9911) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_unsubscribe_from_events() != 56522) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_delete() != 52501) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_update_config() != 10950) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_get() != 11727) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_update_config_partial() != 52206) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set() != 48695) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_validate_configuration() != 33616) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set_ttl() != 50612) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkupdatelistener_on_update() != 54576) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set_with_ttl() != 12717) {
+    if (uniffi_mp_sdk_ffi_checksum_constructor_animationmanager_new() != 23880) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_on_app_background() != 61956) {
+    if (uniffi_mp_sdk_ffi_checksum_constructor_authmanager_new() != 1298) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_on_app_foreground() != 1470) {
+    if (uniffi_mp_sdk_ffi_checksum_constructor_fileclient_new() != 24000) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_pending_request_count() != 11008) {
+    if (uniffi_mp_sdk_ffi_checksum_constructor_filemanager_new() != 38920) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_report_feed_compat_usage_to_admin() != 40204) {
+    if (uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_new() != 12243) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_reset_to_defaults() != 7130) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_restart() != 5061) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_restore_from_backup() != 24483) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_retry_all_failed_requests() != 5615) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_retry_failed_request() != 50167) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_run_health_check() != 26118) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_set_lifecycle_policy() != 59668) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_set_update_listener() != 8442) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_shutdown() != 49466) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_shutdown_with_feed_compat_report() != 40635) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_subscribe_to_events() != 657) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_sync_p2p_mailbox_once() != 27643) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_test_connectivity() != 28006) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_trigger_updates_sync_once() != 33056) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_unsubscribe_from_events() != 4382) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_update_config() != 9393) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_update_config_partial() != 58333) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_validate_configuration() != 5607) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkupdatelistener_on_update() != 56571) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_constructor_animationmanager_new() != 63703) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_constructor_authmanager_new() != 1998) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_constructor_fileclient_new() != 57978) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_constructor_filemanager_new() != 13392) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_new() != 29602) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_newwithstorageconfig() != 18615) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_constructor_p2pchatservice_new() != 53196) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_constructor_p2pdiscoveryservice_new() != 51856) {
+    if (uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_newwithstorageconfig() != 2479) {
         return InitializationResult.apiChecksumMismatch
     }
 

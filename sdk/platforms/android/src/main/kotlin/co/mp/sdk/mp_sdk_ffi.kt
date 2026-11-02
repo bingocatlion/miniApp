@@ -1968,62 +1968,6 @@ internal open class UniffiVTableCallbackInterfaceSdkUpdateListener(
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -2044,1062 +1988,1002 @@ internal interface UniffiLib : Library {
                 uniffiCallbackInterfaceSdkUpdateListener.register(lib)
                 }
         }
-
+        
         // The Cleaner for the whole library
         internal val CLEANER: UniffiCleaner by lazy {
             UniffiCleaner.create()
         }
     }
 
-    fun uniffi_mp_sdk_ffi_fn_clone_animationmanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_clone_animationmanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_animationmanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_free_animationmanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_constructor_animationmanager_new(uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_constructor_animationmanager_new(uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_cache_stats_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_cache_stats_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_clear_frame_cache(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_clear_frame_cache(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_create_player_json(`ptr`: Pointer,`assetId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_create_player_json(`ptr`: Pointer,`assetId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_get_player_json(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_get_player_json(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_load_animation_json(`ptr`: Pointer,`data`: RustBuffer.ByValue,`cacheKeyHint`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_load_animation_json(`ptr`: Pointer,`data`: RustBuffer.ByValue,`cacheKeyHint`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_pause(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_pause(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_play(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_play(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_release_player(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_release_player(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_render_current_frame_json(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_render_current_frame_json(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_runtime_info_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_runtime_info_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_seek(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,`frameIndex`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_seek(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,`frameIndex`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_set_loop(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,`loopEnabled`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_set_loop(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,`loopEnabled`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_set_speed(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,`speed`: Float,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_set_speed(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,`speed`: Float,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_set_visible(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,`visible`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_set_visible(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,`visible`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_stop(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_stop(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_tick_visible_players_json(`ptr`: Pointer,`deltaMs`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_tick_visible_players_json(`ptr`: Pointer,`deltaMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_clone_autheventlistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_clone_autheventlistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_autheventlistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_free_autheventlistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_init_callback_vtable_autheventlistener(`vtable`: UniffiVTableCallbackInterfaceAuthEventListener,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_auth_status_changed(`ptr`: Pointer,`status`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_auth_status_changed(`ptr`: Pointer,`status`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_login_failed(`ptr`: Pointer,`errorMessage`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_login_failed(`ptr`: Pointer,`errorMessage`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_login_success(`ptr`: Pointer,`session`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_login_success(`ptr`: Pointer,`session`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_logout(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_logout(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_token_expired(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_token_expired(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_token_refreshed(`ptr`: Pointer,`token`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_token_refreshed(`ptr`: Pointer,`token`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_clone_authmanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_clone_authmanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_authmanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_free_authmanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_constructor_authmanager_new(`apiEndpoint`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_constructor_authmanager_new(`apiEndpoint`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_change_password(`ptr`: Pointer,`oldPassword`: RustBuffer.ByValue,`newPassword`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_change_password(`ptr`: Pointer,`oldPassword`: RustBuffer.ByValue,`newPassword`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_disable_mfa(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_disable_mfa(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_enable_mfa(`ptr`: Pointer,`method`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_enable_mfa(`ptr`: Pointer,`method`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_access_token(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_access_token(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_auth_status(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_auth_status(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_refresh_token(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_refresh_token(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_session_info(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_session_info(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_supported_auth_methods(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_supported_auth_methods(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_token_expiry(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_token_expiry(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_token_info(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_token_info(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_is_authenticated(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_is_authenticated(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_is_token_expired(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_is_token_expired(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_login(`ptr`: Pointer,`username`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_login(`ptr`: Pointer,`username`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_login_with_token(`ptr`: Pointer,`token`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_login_with_token(`ptr`: Pointer,`token`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_logout(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_logout(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_logout_all_devices(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_logout_all_devices(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_refresh_token(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_refresh_token(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_reset_password(`ptr`: Pointer,`email`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_reset_password(`ptr`: Pointer,`email`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_revoke_token(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_revoke_token(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_set_auth_event_listener(`ptr`: Pointer,`listener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_set_auth_event_listener(`ptr`: Pointer,`listener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_update_session_metadata(`ptr`: Pointer,`metadata`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_update_session_metadata(`ptr`: Pointer,`metadata`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_validate_credentials(`ptr`: Pointer,`username`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_validate_credentials(`ptr`: Pointer,`username`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_verify_mfa_code(`ptr`: Pointer,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_verify_mfa_code(`ptr`: Pointer,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_clone_connectionstatelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_clone_connectionstatelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_connectionstatelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_free_connectionstatelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_init_callback_vtable_connectionstatelistener(`vtable`: UniffiVTableCallbackInterfaceConnectionStateListener,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_connection_error(`ptr`: Pointer,`errorMessage`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_connection_error(`ptr`: Pointer,`errorMessage`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_network_quality_changed(`ptr`: Pointer,`qualityScore`: Double,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_network_quality_changed(`ptr`: Pointer,`qualityScore`: Double,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_reconnect_attempt(`ptr`: Pointer,`attemptNumber`: Int,`maxAttempts`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_reconnect_attempt(`ptr`: Pointer,`attemptNumber`: Int,`maxAttempts`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_state_change(`ptr`: Pointer,`state`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_state_change(`ptr`: Pointer,`state`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_clone_fileclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_clone_fileclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_fileclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_free_fileclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_constructor_fileclient_new(`apiEndpoint`: RustBuffer.ByValue,`authManager`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_constructor_fileclient_new(`apiEndpoint`: RustBuffer.ByValue,`authManager`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_abort_chunked_upload(`ptr`: Pointer,`uploadId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_abort_chunked_upload(`ptr`: Pointer,`uploadId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_app_id(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_app_id(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_calculate_file_checksum(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_calculate_file_checksum(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_cancel_operation(`ptr`: Pointer,`operationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_cancel_operation(`ptr`: Pointer,`operationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_complete_chunked_upload(`ptr`: Pointer,`uploadId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_complete_chunked_upload(`ptr`: Pointer,`uploadId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_copy_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`newFilename`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_copy_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`newFilename`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_delete_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_delete_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_download_range(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`startByte`: Long,`endByte`: Long,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_download_range(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`startByte`: Long,`endByte`: Long,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_download_with_progress(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_download_with_progress(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_drain_file_runtime_diagnostics(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_drain_file_runtime_diagnostics(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_generate_file_id(`ptr`: Pointer,`appId`: Long,`userId`: Long,`encryptType`: Int,`contentType`: Int,`bucket`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_generate_file_id(`ptr`: Pointer,`appId`: Long,`userId`: Long,`encryptType`: Int,`contentType`: Int,`bucket`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_get_active_operations(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_get_active_operations(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_get_file_info(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_get_file_info(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_get_operation_status(`ptr`: Pointer,`operationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_get_operation_status(`ptr`: Pointer,`operationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_list_files(`ptr`: Pointer,`limit`: RustBuffer.ByValue,`cursor`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_list_files(`ptr`: Pointer,`limit`: RustBuffer.ByValue,`cursor`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_pause_operation(`ptr`: Pointer,`operationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_pause_operation(`ptr`: Pointer,`operationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_resume_operation(`ptr`: Pointer,`operationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_resume_operation(`ptr`: Pointer,`operationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_set_app_id(`ptr`: Pointer,`appId`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_set_app_id(`ptr`: Pointer,`appId`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_set_file_operation_listener(`ptr`: Pointer,`listener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_set_file_operation_listener(`ptr`: Pointer,`listener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_start_chunked_upload(`ptr`: Pointer,`filename`: RustBuffer.ByValue,`totalSize`: Long,`metadata`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_start_chunked_upload(`ptr`: Pointer,`filename`: RustBuffer.ByValue,`totalSize`: Long,`metadata`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_update_file_metadata(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`metadata`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_update_file_metadata(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`metadata`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_upload_chunk(`ptr`: Pointer,`uploadId`: RustBuffer.ByValue,`chunkIndex`: Int,`chunkData`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_upload_chunk(`ptr`: Pointer,`uploadId`: RustBuffer.ByValue,`chunkIndex`: Int,`chunkData`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_upload_file_with_metadata(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`metadata`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_upload_file_with_metadata(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`metadata`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_upload_with_progress(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_upload_with_progress(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_verify_file_integrity(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`expectedChecksum`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_verify_file_integrity(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`expectedChecksum`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_clone_filemanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_clone_filemanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_filemanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_free_filemanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_constructor_filemanager_new(`fileClient`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_constructor_filemanager_new(`fileClient`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_apply_cache_cleanup_policy(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_apply_cache_cleanup_policy(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_cancel_file_resource_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_cancel_file_resource_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_cancel_media_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_cancel_media_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_cancel_transfer(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_cancel_transfer(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_clear_cache(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_clear_cache(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_clear_cache_for_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_clear_cache_for_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_compress_cached_image(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`quality`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_compress_cached_image(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`quality`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_crop_cached_image(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`targetWidth`: Int,`targetHeight`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_crop_cached_image(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`targetWidth`: Int,`targetHeight`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_decode_cached_webm_first_frame_png(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_decode_cached_webm_first_frame_png(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_decode_cached_webm_frame_sequence_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`maxFrames`: Int,`fallbackFrameIntervalMs`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_decode_cached_webm_frame_sequence_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`maxFrames`: Int,`fallbackFrameIntervalMs`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_decode_cached_webm_rgba_frame_sequence_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`maxFrames`: Int,`fallbackFrameIntervalMs`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_decode_cached_webm_rgba_frame_sequence_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`maxFrames`: Int,`fallbackFrameIntervalMs`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_delete_multiple_files(`ptr`: Pointer,`fileIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_delete_multiple_files(`ptr`: Pointer,`fileIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_download_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_download_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_download_file_chunked_to_path(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`localPath`: RustBuffer.ByValue,`chunkSize`: Long,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_download_file_chunked_to_path(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`localPath`: RustBuffer.ByValue,`chunkSize`: Long,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_download_file_to_path(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`localPath`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_download_file_to_path(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`localPath`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_download_multiple_files(`ptr`: Pointer,`fileIds`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_download_multiple_files(`ptr`: Pointer,`fileIds`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_drain_file_runtime_diagnostics(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_drain_file_runtime_diagnostics(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_download_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_download_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_download_file_to_path(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`localPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_download_file_to_path(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`localPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_get_or_prepare_file_to_path_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`localPath`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_get_or_prepare_file_to_path_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`localPath`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_get_or_prepare_media_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_get_or_prepare_media_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_media_composition_json(`ptr`: Pointer,`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_media_composition_json(`ptr`: Pointer,`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_media_composition_json_with_progress(`ptr`: Pointer,`requestJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_media_composition_json_with_progress(`ptr`: Pointer,`requestJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_media_task_json(`ptr`: Pointer,`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_media_task_json(`ptr`: Pointer,`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_media_task_json_with_progress(`ptr`: Pointer,`requestJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_media_task_json_with_progress(`ptr`: Pointer,`requestJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_prepare_and_upload_file_from_bytes_json(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,`uploadOptionsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_prepare_and_upload_file_from_bytes_json(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,`uploadOptionsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_prepare_and_upload_file_from_path_json(`ptr`: Pointer,`localPath`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,`uploadOptionsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_prepare_and_upload_file_from_path_json(`ptr`: Pointer,`localPath`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,`uploadOptionsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_prepare_and_upload_video_extracting_cover_json(`ptr`: Pointer,`videoLocalFileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_prepare_and_upload_video_extracting_cover_json(`ptr`: Pointer,`videoLocalFileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_prepare_and_upload_video_with_cover_json(`ptr`: Pointer,`videoLocalFileId`: RustBuffer.ByValue,`coverLocalFileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_prepare_and_upload_video_with_cover_json(`ptr`: Pointer,`videoLocalFileId`: RustBuffer.ByValue,`coverLocalFileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_upload_cached_file_json(`ptr`: Pointer,`localFileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_upload_cached_file_json(`ptr`: Pointer,`localFileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_upload_file(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_upload_file(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_ffmpeg_probe_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_ffmpeg_probe_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_cache_limit(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_cache_limit(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_cache_size(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_cache_size(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_cache_stats_report_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_cache_stats_report_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_cached_files(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_cached_files(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_chunk_size(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_chunk_size(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_file_resource_task_json(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_file_resource_task_json(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_file_resource_task_request_json(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_file_resource_task_request_json(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_file_send_record(`ptr`: Pointer,`recordId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_file_send_record(`ptr`: Pointer,`recordId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_max_concurrent_operations(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_max_concurrent_operations(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_media_task_json(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_media_task_json(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_network_stats(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_network_stats(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_or_download_cached_file_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_or_download_cached_file_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_or_download_cached_variant_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`variantJson`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_or_download_cached_variant_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`variantJson`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_or_prepare_file_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_or_prepare_file_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_or_prepare_media_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_or_prepare_media_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_resumable_operations(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_resumable_operations(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_storage_stats(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_storage_stats(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_transfer_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_transfer_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_import_local_media_file(`ptr`: Pointer,`localPath`: RustBuffer.ByValue,`fileIdHint`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_import_local_media_file(`ptr`: Pointer,`localPath`: RustBuffer.ByValue,`fileIdHint`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_is_file_synced(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_is_file_synced(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_list_file_resource_tasks_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_list_file_resource_tasks_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_list_file_send_records(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`status`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_list_file_send_records(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`status`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_list_media_tasks_json(`ptr`: Pointer,`status`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_list_media_tasks_json(`ptr`: Pointer,`status`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_list_transfer_tasks(`ptr`: Pointer,`kind`: RustBuffer.ByValue,`status`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_list_transfer_tasks(`ptr`: Pointer,`kind`: RustBuffer.ByValue,`status`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_media_composition_capabilities_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_media_composition_capabilities_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_optimize_cache(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_optimize_cache(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_pause_all_downloads(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_pause_all_downloads(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_pause_all_uploads(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_pause_all_uploads(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_pause_file_resource_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_pause_file_resource_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_pause_transfer(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_pause_transfer(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_and_upload_file_from_bytes_json(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,`uploadOptionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_and_upload_file_from_bytes_json(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,`uploadOptionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_and_upload_file_from_path_json(`ptr`: Pointer,`localPath`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,`uploadOptionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_and_upload_file_from_path_json(`ptr`: Pointer,`localPath`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,`uploadOptionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_and_upload_video_extracting_cover_json(`ptr`: Pointer,`videoLocalFileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_and_upload_video_extracting_cover_json(`ptr`: Pointer,`videoLocalFileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_and_upload_video_with_cover_json(`ptr`: Pointer,`videoLocalFileId`: RustBuffer.ByValue,`coverLocalFileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_and_upload_video_with_cover_json(`ptr`: Pointer,`videoLocalFileId`: RustBuffer.ByValue,`coverLocalFileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_local_file_from_bytes_json(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_local_file_from_bytes_json(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_local_file_from_path_json(`ptr`: Pointer,`localPath`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_local_file_from_path_json(`ptr`: Pointer,`localPath`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_probe_cached_file_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`variantJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_probe_cached_file_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`variantJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_probe_cached_media_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_probe_cached_media_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_reconcile_cache_index_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_reconcile_cache_index_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_record_file_send(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`recipient`: RustBuffer.ByValue,`caption`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`transferTaskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_record_file_send(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`recipient`: RustBuffer.ByValue,`caption`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`transferTaskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_release_usable_file(`ptr`: Pointer,`handleId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_release_usable_file(`ptr`: Pointer,`handleId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_remove_cached_file_family(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_remove_cached_file_family(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_remove_cached_variant_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`variantJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_remove_cached_variant_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`variantJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_remove_file_resource_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_remove_file_resource_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_remove_file_send_record(`ptr`: Pointer,`recordId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_remove_file_send_record(`ptr`: Pointer,`recordId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_remove_file_send_records_for_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_remove_file_send_records_for_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_remove_transfer(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_remove_transfer(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_all_downloads(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_all_downloads(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_all_uploads(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_all_uploads(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_download(`ptr`: Pointer,`downloadId`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_download(`ptr`: Pointer,`downloadId`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_file_resource_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_file_resource_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_transfer(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_transfer(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_upload(`ptr`: Pointer,`uploadId`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_upload(`ptr`: Pointer,`uploadId`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_retry_transfer(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_retry_transfer(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_search_cached_files_json(`ptr`: Pointer,`keyword`: RustBuffer.ByValue,`bucket`: RustBuffer.ByValue,`domain`: RustBuffer.ByValue,`sceneKey`: RustBuffer.ByValue,`mimePrefix`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_search_cached_files_json(`ptr`: Pointer,`keyword`: RustBuffer.ByValue,`bucket`: RustBuffer.ByValue,`domain`: RustBuffer.ByValue,`sceneKey`: RustBuffer.ByValue,`mimePrefix`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_cache_cleanup_policy(`ptr`: Pointer,`maxSizeBytes`: Long,`targetSizeBytes`: Long,`strategy`: Int,`keepRecentFiles`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_cache_cleanup_policy(`ptr`: Pointer,`maxSizeBytes`: Long,`targetSizeBytes`: Long,`strategy`: Int,`keepRecentFiles`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_cache_limit(`ptr`: Pointer,`limit`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_cache_limit(`ptr`: Pointer,`limit`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_chunk_size(`ptr`: Pointer,`chunkSize`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_chunk_size(`ptr`: Pointer,`chunkSize`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_download_concurrency(`ptr`: Pointer,`maxDownloads`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_download_concurrency(`ptr`: Pointer,`maxDownloads`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_file_operation_listener(`ptr`: Pointer,`listener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_file_operation_listener(`ptr`: Pointer,`listener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_max_concurrent_operations(`ptr`: Pointer,`maxOperations`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_max_concurrent_operations(`ptr`: Pointer,`maxOperations`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_platform_media_composition_processor(`ptr`: Pointer,`processor`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_platform_media_composition_processor(`ptr`: Pointer,`processor`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_platform_media_processor(`ptr`: Pointer,`processor`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_platform_media_processor(`ptr`: Pointer,`processor`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_upload_concurrency(`ptr`: Pointer,`maxUploads`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_upload_concurrency(`ptr`: Pointer,`maxUploads`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_sync_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_sync_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_sync_with_server(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_sync_with_server(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_update_file_send_record_status(`ptr`: Pointer,`recordId`: RustBuffer.ByValue,`status`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`errorMessage`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_update_file_send_record_status(`ptr`: Pointer,`recordId`: RustBuffer.ByValue,`status`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`errorMessage`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_upload_cached_file_json(`ptr`: Pointer,`localFileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_upload_cached_file_json(`ptr`: Pointer,`localFileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_upload_large_file(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_upload_large_file(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_upload_large_file_with_options(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`metadata`: RustBuffer.ByValue,`enableCompression`: Byte,`enableEncryption`: Byte,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_upload_large_file_with_options(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`metadata`: RustBuffer.ByValue,`enableCompression`: Byte,`enableEncryption`: Byte,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_upload_multiple_files(`ptr`: Pointer,`filesData`: RustBuffer.ByValue,`filenames`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_upload_multiple_files(`ptr`: Pointer,`filesData`: RustBuffer.ByValue,`filenames`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_clone_fileoperationlistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_clone_fileoperationlistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_fileoperationlistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_free_fileoperationlistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_init_callback_vtable_fileoperationlistener(`vtable`: UniffiVTableCallbackInterfaceFileOperationListener,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_cancelled(`ptr`: Pointer,`operation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_cancelled(`ptr`: Pointer,`operation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_completed(`ptr`: Pointer,`operation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_completed(`ptr`: Pointer,`operation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_failed(`ptr`: Pointer,`operation`: RustBuffer.ByValue,`errorMessage`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_failed(`ptr`: Pointer,`operation`: RustBuffer.ByValue,`errorMessage`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_progress(`ptr`: Pointer,`operation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_progress(`ptr`: Pointer,`operation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_started(`ptr`: Pointer,`operation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_started(`ptr`: Pointer,`operation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_clone_messagelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_clone_messagelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_messagelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_free_messagelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_init_callback_vtable_messagelistener(`vtable`: UniffiVTableCallbackInterfaceMessageListener,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message(`ptr`: Pointer,`message`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message(`ptr`: Pointer,`message`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_deleted(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_deleted(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_delivery_receipt(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,`deliveredAt`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_delivery_receipt(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,`deliveredAt`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_read_receipt(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,`userId`: RustBuffer.ByValue,`readAt`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_read_receipt(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,`userId`: RustBuffer.ByValue,`readAt`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_updated(`ptr`: Pointer,`message`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_updated(`ptr`: Pointer,`message`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagelistener_on_typing_indicator(`ptr`: Pointer,`userId`: RustBuffer.ByValue,`isTyping`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagelistener_on_typing_indicator(`ptr`: Pointer,`userId`: RustBuffer.ByValue,`isTyping`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_clone_messagingclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_clone_messagingclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_messagingclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_free_messagingclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_constructor_messagingclient_new(`apiEndpoint`: RustBuffer.ByValue,`authManager`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_constructor_messagingclient_new(`apiEndpoint`: RustBuffer.ByValue,`authManager`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_constructor_messagingclient_newwithstorageconfig(`apiEndpoint`: RustBuffer.ByValue,`authManager`: Pointer,`preferredStorageBackend`: RustBuffer.ByValue,`storagePath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_constructor_messagingclient_newwithstorageconfig(`apiEndpoint`: RustBuffer.ByValue,`authManager`: Pointer,`preferredStorageBackend`: RustBuffer.ByValue,`storagePath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_account_set_authorization_ttl_raw(`ptr`: Pointer,`requestBytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_account_set_authorization_ttl_raw(`ptr`: Pointer,`requestBytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_add_participant(`ptr`: Pointer,`conversationId`: RustBuffer.ByValue,`userId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_add_participant(`ptr`: Pointer,`conversationId`: RustBuffer.ByValue,`userId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_add_reaction(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,`reaction`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_add_reaction(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,`reaction`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_clear_all_drafts(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_clear_all_drafts(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_clear_conversation_history(`ptr`: Pointer,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_clear_conversation_history(`ptr`: Pointer,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_clear_message_history(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_clear_message_history(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_clear_recent_reactions(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_clear_recent_reactions(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_clear_recent_stickers(`ptr`: Pointer,`attached`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_clear_recent_stickers(`ptr`: Pointer,`attached`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime(`ptr`: Pointer,`userId`: RustBuffer.ByValue,`accessToken`: RustBuffer.ByValue,`serverUrl`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime(`ptr`: Pointer,`userId`: RustBuffer.ByValue,`accessToken`: RustBuffer.ByValue,`serverUrl`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime_with_storage(`ptr`: Pointer,`userId`: RustBuffer.ByValue,`accessToken`: RustBuffer.ByValue,`serverUrl`: RustBuffer.ByValue,`preferredStorageBackend`: RustBuffer.ByValue,`storagePath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime_with_storage(`ptr`: Pointer,`userId`: RustBuffer.ByValue,`accessToken`: RustBuffer.ByValue,`serverUrl`: RustBuffer.ByValue,`preferredStorageBackend`: RustBuffer.ByValue,`storagePath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime_with_storage_and_app_id(`ptr`: Pointer,`userId`: RustBuffer.ByValue,`accessToken`: RustBuffer.ByValue,`serverUrl`: RustBuffer.ByValue,`preferredStorageBackend`: RustBuffer.ByValue,`storagePath`: RustBuffer.ByValue,`appId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime_with_storage_and_app_id(`ptr`: Pointer,`userId`: RustBuffer.ByValue,`accessToken`: RustBuffer.ByValue,`serverUrl`: RustBuffer.ByValue,`preferredStorageBackend`: RustBuffer.ByValue,`storagePath`: RustBuffer.ByValue,`appId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_connect(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_connect(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_connect_with_options(`ptr`: Pointer,`connectionOptions`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_connect_with_options(`ptr`: Pointer,`connectionOptions`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_create_conversation(`ptr`: Pointer,`participants`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_create_conversation(`ptr`: Pointer,`participants`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_delete_chat(`ptr`: Pointer,`chatId`: Long,`hardDelete`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_delete_chat(`ptr`: Pointer,`chatId`: Long,`hardDelete`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_delete_message(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_delete_message(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_delete_peer_messages(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`messageIds`: RustBuffer.ByValue,`revoke`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_delete_peer_messages(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`messageIds`: RustBuffer.ByValue,`revoke`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_disconnect(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_disconnect(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_attach_private_runtime_to_updates(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_attach_private_runtime_to_updates(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_check_identity_key(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_check_identity_key(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_get_devices(`ptr`: Pointer,`userId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_get_devices(`ptr`: Pointer,`userId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_get_key_bundle(`ptr`: Pointer,`userId`: Long,`deviceId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_get_key_bundle(`ptr`: Pointer,`userId`: Long,`deviceId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_get_prekey_count(`ptr`: Pointer,`deviceId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_get_prekey_count(`ptr`: Pointer,`deviceId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_init_private_runtime(`ptr`: Pointer,`userId`: Long,`deviceId`: RustBuffer.ByValue,`storeBackend`: RustBuffer.ByValue,`storePath`: RustBuffer.ByValue,`storageKeyHex`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_init_private_runtime(`ptr`: Pointer,`userId`: Long,`deviceId`: RustBuffer.ByValue,`storeBackend`: RustBuffer.ByValue,`storePath`: RustBuffer.ByValue,`storageKeyHex`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_set_chat_peer_candidates(`ptr`: Pointer,`chatId`: Long,`peerUserIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_set_chat_peer_candidates(`ptr`: Pointer,`chatId`: Long,`peerUserIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_set_chat_peer_mapping(`ptr`: Pointer,`chatId`: Long,`peerUserId`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_set_chat_peer_mapping(`ptr`: Pointer,`chatId`: Long,`peerUserId`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_upload_identity_key(`ptr`: Pointer,`ed25519PublicKey`: RustBuffer.ByValue,`x25519PublicKey`: RustBuffer.ByValue,`registrationId`: Int,`forceReplace`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_upload_identity_key(`ptr`: Pointer,`ed25519PublicKey`: RustBuffer.ByValue,`x25519PublicKey`: RustBuffer.ByValue,`registrationId`: Int,`forceReplace`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_upload_one_time_prekeys(`ptr`: Pointer,`deviceId`: RustBuffer.ByValue,`prekeysJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_upload_one_time_prekeys(`ptr`: Pointer,`deviceId`: RustBuffer.ByValue,`prekeysJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_upload_signed_prekey(`ptr`: Pointer,`deviceId`: RustBuffer.ByValue,`keyId`: Int,`publicKey`: RustBuffer.ByValue,`signature`: RustBuffer.ByValue,`timestamp`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_upload_signed_prekey(`ptr`: Pointer,`deviceId`: RustBuffer.ByValue,`keyId`: Int,`publicKey`: RustBuffer.ByValue,`signature`: RustBuffer.ByValue,`timestamp`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_edit_message(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,`newContent`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_edit_message(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,`newContent`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_edit_peer_message(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`messageId`: Long,`newContent`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_edit_peer_message(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`messageId`: Long,`newContent`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_export_message_history(`ptr`: Pointer,`filePath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_export_message_history(`ptr`: Pointer,`filePath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_forward_messages_between_peers(`ptr`: Pointer,`fromPeer`: RustBuffer.ByValue,`toPeer`: RustBuffer.ByValue,`messageIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_forward_messages_between_peers(`ptr`: Pointer,`fromPeer`: RustBuffer.ByValue,`toPeer`: RustBuffer.ByValue,`messageIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_forward_messages_from_channel(`ptr`: Pointer,`fromChannelId`: Long,`fromAccessHash`: Long,`toChannelId`: Long,`toAccessHash`: Long,`messageIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_forward_messages_from_channel(`ptr`: Pointer,`fromChannelId`: Long,`fromAccessHash`: Long,`toChannelId`: Long,`toAccessHash`: Long,`messageIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_all_stickers_count(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_all_stickers_count(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_all_stickers_summary(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_all_stickers_summary(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_archived_stickers_count(`ptr`: Pointer,`masks`: Byte,`emojis`: Byte,`offsetId`: Long,`limit`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_archived_stickers_count(`ptr`: Pointer,`masks`: Byte,`emojis`: Byte,`offsetId`: Long,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_archived_stickers_summary(`ptr`: Pointer,`masks`: Byte,`emojis`: Byte,`offsetId`: Long,`limit`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_archived_stickers_summary(`ptr`: Pointer,`masks`: Byte,`emojis`: Byte,`offsetId`: Long,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_attached_stickers_count(`ptr`: Pointer,`documentId`: Long,`documentAccessHash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_attached_stickers_count(`ptr`: Pointer,`documentId`: Long,`documentAccessHash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_attached_stickers_summary(`ptr`: Pointer,`documentId`: Long,`documentAccessHash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_attached_stickers_summary(`ptr`: Pointer,`documentId`: Long,`documentAccessHash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_auto_reconnect(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_auto_reconnect(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_chat_list_summary(`ptr`: Pointer,`page`: Int,`pageSize`: Int,`query`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_chat_list_summary(`ptr`: Pointer,`page`: Int,`pageSize`: Int,`query`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_connection_state(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_connection_state(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_conversation_messages(`ptr`: Pointer,`conversationId`: RustBuffer.ByValue,`limit`: RustBuffer.ByValue,`cursor`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_conversation_messages(`ptr`: Pointer,`conversationId`: RustBuffer.ByValue,`limit`: RustBuffer.ByValue,`cursor`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_conversations(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_conversations(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_custom_emoji_documents_count(`ptr`: Pointer,`documentIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_custom_emoji_documents_count(`ptr`: Pointer,`documentIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_custom_emoji_documents_summary(`ptr`: Pointer,`documentIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_custom_emoji_documents_summary(`ptr`: Pointer,`documentIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_default_tag_reactions_count(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_default_tag_reactions_count(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_default_tag_reactions_summary(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_default_tag_reactions_summary(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_dialog_filters_count(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_dialog_filters_count(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_dialog_filters_summary(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_dialog_filters_summary(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_dialog_unread_marks_count(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_dialog_unread_marks_count(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_dialog_unread_marks_summary(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_dialog_unread_marks_summary(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_e2ee_metrics_snapshot(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_e2ee_metrics_snapshot(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_emoji_groups_count(`ptr`: Pointer,`hash`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_emoji_groups_count(`ptr`: Pointer,`hash`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_emoji_groups_summary(`ptr`: Pointer,`hash`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_emoji_groups_summary(`ptr`: Pointer,`hash`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_emoji_profile_photo_groups_count(`ptr`: Pointer,`hash`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_emoji_profile_photo_groups_count(`ptr`: Pointer,`hash`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_emoji_profile_photo_groups_summary(`ptr`: Pointer,`hash`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_emoji_profile_photo_groups_summary(`ptr`: Pointer,`hash`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_emoji_status_groups_count(`ptr`: Pointer,`hash`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_emoji_status_groups_count(`ptr`: Pointer,`hash`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_emoji_status_groups_summary(`ptr`: Pointer,`hash`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_emoji_status_groups_summary(`ptr`: Pointer,`hash`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_emoji_stickers_count(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_emoji_stickers_count(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_emoji_stickers_summary(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_emoji_stickers_summary(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_faved_stickers_count(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_faved_stickers_count(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_faved_stickers_summary(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_faved_stickers_summary(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_featured_emoji_stickers_count(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_featured_emoji_stickers_count(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_featured_emoji_stickers_summary(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_featured_emoji_stickers_summary(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_featured_stickers_count(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_featured_stickers_count(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_featured_stickers_summary(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_featured_stickers_summary(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_feed_compat_usage_stats(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_feed_compat_usage_stats(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_hole_metrics_snapshot(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_hole_metrics_snapshot(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_last_activity_timestamp(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_last_activity_timestamp(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_local_dialog(`ptr`: Pointer,`peerType`: Int,`peerId`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_local_dialog(`ptr`: Pointer,`peerType`: Int,`peerId`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_local_dialog_by_id(`ptr`: Pointer,`dialogId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_local_dialog_by_id(`ptr`: Pointer,`dialogId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_local_dialogs_page(`ptr`: Pointer,`folderId`: Int,`limit`: Int,`offset`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_local_dialogs_page(`ptr`: Pointer,`folderId`: Int,`limit`: Int,`offset`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_mask_stickers_count(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_mask_stickers_count(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_mask_stickers_summary(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_mask_stickers_summary(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_max_message_size(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_max_message_size(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message_history(`ptr`: Pointer,`limit`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message_history(`ptr`: Pointer,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message_history_with_cursor(`ptr`: Pointer,`limit`: Int,`cursor`: RustBuffer.ByValue,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message_history_with_cursor(`ptr`: Pointer,`limit`: Int,`cursor`: RustBuffer.ByValue,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message_reactions(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message_reactions(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message_retention_days(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message_retention_days(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_network_stats(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_network_stats(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_old_featured_stickers_count(`ptr`: Pointer,`offset`: Int,`limit`: Int,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_old_featured_stickers_count(`ptr`: Pointer,`offset`: Int,`limit`: Int,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_old_featured_stickers_summary(`ptr`: Pointer,`offset`: Int,`limit`: Int,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_old_featured_stickers_summary(`ptr`: Pointer,`offset`: Int,`limit`: Int,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_dialog_unread_marks_count(`ptr`: Pointer,`peer`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_dialog_unread_marks_count(`ptr`: Pointer,`peer`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_dialog_unread_marks_summary(`ptr`: Pointer,`peer`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_dialog_unread_marks_summary(`ptr`: Pointer,`peer`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_dialogs_count(`ptr`: Pointer,`peer`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_dialogs_count(`ptr`: Pointer,`peer`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_dialogs_summary(`ptr`: Pointer,`peer`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_dialogs_summary(`ptr`: Pointer,`peer`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_discussion_summary(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`msgId`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_discussion_summary(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`msgId`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_discussion_unread_count(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`msgId`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_discussion_unread_count(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`msgId`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_message_views(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`messageIds`: RustBuffer.ByValue,`increment`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_message_views(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`messageIds`: RustBuffer.ByValue,`increment`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_message_views_summary(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`messageIds`: RustBuffer.ByValue,`increment`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_message_views_summary(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`messageIds`: RustBuffer.ByValue,`increment`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_recent_locations_count(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`limit`: Int,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_recent_locations_count(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`limit`: Int,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_recent_locations_summary(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`limit`: Int,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_recent_locations_summary(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`limit`: Int,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_replies_count(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`msgId`: Long,`limit`: Int,`offsetId`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_replies_count(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`msgId`: Long,`limit`: Int,`offsetId`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_replies_summary(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`msgId`: Long,`limit`: Int,`offsetId`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_replies_summary(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`msgId`: Long,`limit`: Int,`offsetId`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_saved_dialogs_by_id_count(`ptr`: Pointer,`peer`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_saved_dialogs_by_id_count(`ptr`: Pointer,`peer`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_saved_dialogs_by_id_summary(`ptr`: Pointer,`peer`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_saved_dialogs_by_id_summary(`ptr`: Pointer,`peer`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_saved_dialogs_count(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`limit`: Int,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_saved_dialogs_count(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`limit`: Int,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_saved_dialogs_summary(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`limit`: Int,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_saved_dialogs_summary(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`limit`: Int,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_settings_related_count(`ptr`: Pointer,`peer`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_settings_related_count(`ptr`: Pointer,`peer`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_settings_summary(`ptr`: Pointer,`peer`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_settings_summary(`ptr`: Pointer,`peer`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_unread_mentions_count(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`limit`: Int,`offsetId`: Int,`topMsgId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_unread_mentions_count(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`limit`: Int,`offsetId`: Int,`topMsgId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_unread_mentions_summary(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`limit`: Int,`offsetId`: Int,`topMsgId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_peer_unread_mentions_summary(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`limit`: Int,`offsetId`: Int,`topMsgId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_pinned_saved_dialogs_count(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_pinned_saved_dialogs_count(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_pinned_saved_dialogs_summary(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_pinned_saved_dialogs_summary(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_recent_reactions_count(`ptr`: Pointer,`limit`: Int,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_recent_reactions_count(`ptr`: Pointer,`limit`: Int,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_recent_reactions_summary(`ptr`: Pointer,`limit`: Int,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_recent_reactions_summary(`ptr`: Pointer,`limit`: Int,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_recent_stickers_count(`ptr`: Pointer,`attached`: Byte,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_recent_stickers_count(`ptr`: Pointer,`attached`: Byte,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_recent_stickers_summary(`ptr`: Pointer,`attached`: Byte,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_recent_stickers_summary(`ptr`: Pointer,`attached`: Byte,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_saved_dialogs_count(`ptr`: Pointer,`limit`: Int,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_saved_dialogs_count(`ptr`: Pointer,`limit`: Int,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_saved_dialogs_summary(`ptr`: Pointer,`limit`: Int,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_saved_dialogs_summary(`ptr`: Pointer,`limit`: Int,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_saved_gifs_count(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_saved_gifs_count(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_saved_gifs_summary(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_saved_gifs_summary(`ptr`: Pointer,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_sticker_set_documents_count(`ptr`: Pointer,`shortName`: RustBuffer.ByValue,`hash`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_sticker_set_documents_count(`ptr`: Pointer,`shortName`: RustBuffer.ByValue,`hash`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_sticker_set_documents_summary(`ptr`: Pointer,`shortName`: RustBuffer.ByValue,`hash`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_sticker_set_documents_summary(`ptr`: Pointer,`shortName`: RustBuffer.ByValue,`hash`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_suggested_dialog_filters_count(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_suggested_dialog_filters_count(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_suggested_dialog_filters_summary(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_suggested_dialog_filters_summary(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_top_reactions_count(`ptr`: Pointer,`limit`: Int,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_top_reactions_count(`ptr`: Pointer,`limit`: Int,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_top_reactions_summary(`ptr`: Pointer,`limit`: Int,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_top_reactions_summary(`ptr`: Pointer,`limit`: Int,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_total_message_count(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_total_message_count(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_unread_message_count(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_unread_message_count(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_unread_messages(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_unread_messages(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_updates_storage_backend_name(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_updates_storage_backend_name(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_user_presence(`ptr`: Pointer,`userId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_user_presence(`ptr`: Pointer,`userId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_import_message_history(`ptr`: Pointer,`filePath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_import_message_history(`ptr`: Pointer,`filePath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_init_connection_raw(`ptr`: Pointer,`requestBytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_init_connection_raw(`ptr`: Pointer,`requestBytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_is_connected(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_is_connected(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_join_channel_peer(`ptr`: Pointer,`peer`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_join_channel_peer(`ptr`: Pointer,`peer`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_leave_channel_peer(`ptr`: Pointer,`peer`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_leave_channel_peer(`ptr`: Pointer,`peer`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_leave_conversation(`ptr`: Pointer,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_leave_conversation(`ptr`: Pointer,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_mark_all_messages_as_read(`ptr`: Pointer,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_mark_all_messages_as_read(`ptr`: Pointer,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_mark_message_as_read(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_mark_message_as_read(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_mark_peer_dialog_unread(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`unread`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_mark_peer_dialog_unread(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`unread`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_messages_get_dh_config_raw(`ptr`: Pointer,`requestBytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_messages_get_dh_config_raw(`ptr`: Pointer,`requestBytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_read_featured_stickers(`ptr`: Pointer,`stickerSetIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_read_featured_stickers(`ptr`: Pointer,`stickerSetIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_read_peer_discussion(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`msgId`: Long,`readMaxId`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_read_peer_discussion(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`msgId`: Long,`readMaxId`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_read_peer_history(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`maxId`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_read_peer_history(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`maxId`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_read_peer_mentions(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`topMsgId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_read_peer_mentions(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`topMsgId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_read_peer_message_contents(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`messageIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_read_peer_message_contents(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`messageIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_received_peer_messages(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`maxId`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_received_peer_messages(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`maxId`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_reconnect(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_reconnect(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_remove_dialog_filter(`ptr`: Pointer,`id`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_remove_dialog_filter(`ptr`: Pointer,`id`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_remove_participant(`ptr`: Pointer,`conversationId`: RustBuffer.ByValue,`userId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_remove_participant(`ptr`: Pointer,`conversationId`: RustBuffer.ByValue,`userId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_remove_reaction(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,`reaction`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_remove_reaction(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,`reaction`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_reorder_pinned_saved_dialogs(`ptr`: Pointer,`order`: RustBuffer.ByValue,`force`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_reorder_pinned_saved_dialogs(`ptr`: Pointer,`order`: RustBuffer.ByValue,`force`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_report_channel_antispam_false_positive(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`messageId`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_report_channel_antispam_false_positive(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`messageId`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_report_channel_spam(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`targetUserId`: Long,`messageIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_report_channel_spam(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`targetUserId`: Long,`messageIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_report_feed_compat_usage_to_admin(`ptr`: Pointer,`adminBaseUrl`: RustBuffer.ByValue,`mode`: RustBuffer.ByValue,`authToken`: RustBuffer.ByValue,`resetLocalAfterReport`: Byte,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_reset_feed_compat_usage_stats(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_reset_feed_compat_usage_stats(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_save_recent_sticker(`ptr`: Pointer,`attached`: Byte,`documentId`: Long,`documentAccessHash`: Long,`unsave`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_save_recent_sticker(`ptr`: Pointer,`attached`: Byte,`documentId`: Long,`documentAccessHash`: Long,`unsave`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_search_custom_emoji_count(`ptr`: Pointer,`emoticon`: RustBuffer.ByValue,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_search_custom_emoji_count(`ptr`: Pointer,`emoticon`: RustBuffer.ByValue,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_search_custom_emoji_summary(`ptr`: Pointer,`emoticon`: RustBuffer.ByValue,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_search_custom_emoji_summary(`ptr`: Pointer,`emoticon`: RustBuffer.ByValue,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_search_messages(`ptr`: Pointer,`query`: RustBuffer.ByValue,`limit`: RustBuffer.ByValue,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_search_messages(`ptr`: Pointer,`query`: RustBuffer.ByValue,`limit`: RustBuffer.ByValue,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_search_sticker_sets_count(`ptr`: Pointer,`query`: RustBuffer.ByValue,`excludeFeatured`: Byte,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_search_sticker_sets_count(`ptr`: Pointer,`query`: RustBuffer.ByValue,`excludeFeatured`: Byte,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_search_sticker_sets_summary(`ptr`: Pointer,`query`: RustBuffer.ByValue,`excludeFeatured`: Byte,`hash`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_search_sticker_sets_summary(`ptr`: Pointer,`query`: RustBuffer.ByValue,`excludeFeatured`: Byte,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_send_feed_media(`ptr`: Pointer,`channelId`: Long,`channelAccessHash`: Long,`feedId`: RustBuffer.ByValue,`contentKind`: Int,`title`: RustBuffer.ByValue,`summary`: RustBuffer.ByValue,`caption`: RustBuffer.ByValue,`payload`: RustBuffer.ByValue,`sourceChannelId`: RustBuffer.ByValue,`sourceMessageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_send_feed_media(`ptr`: Pointer,`channelId`: Long,`channelAccessHash`: Long,`feedId`: RustBuffer.ByValue,`contentKind`: Int,`title`: RustBuffer.ByValue,`summary`: RustBuffer.ByValue,`caption`: RustBuffer.ByValue,`payload`: RustBuffer.ByValue,`sourceChannelId`: RustBuffer.ByValue,`sourceMessageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_send_feed_media_to_peer(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`feedId`: RustBuffer.ByValue,`contentKind`: Int,`title`: RustBuffer.ByValue,`summary`: RustBuffer.ByValue,`caption`: RustBuffer.ByValue,`payload`: RustBuffer.ByValue,`sourceChannelId`: RustBuffer.ByValue,`sourceMessageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_send_feed_media_to_peer(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`feedId`: RustBuffer.ByValue,`contentKind`: Int,`title`: RustBuffer.ByValue,`summary`: RustBuffer.ByValue,`caption`: RustBuffer.ByValue,`payload`: RustBuffer.ByValue,`sourceChannelId`: RustBuffer.ByValue,`sourceMessageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_send_file_message(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`recipient`: RustBuffer.ByValue,`caption`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_send_file_message(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`recipient`: RustBuffer.ByValue,`caption`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_send_message(`ptr`: Pointer,`content`: RustBuffer.ByValue,`recipient`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_send_message(`ptr`: Pointer,`content`: RustBuffer.ByValue,`recipient`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_send_message_to_peer(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`content`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_send_message_to_peer(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`content`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_send_message_with_metadata(`ptr`: Pointer,`content`: RustBuffer.ByValue,`recipient`: RustBuffer.ByValue,`metadata`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_send_message_with_metadata(`ptr`: Pointer,`content`: RustBuffer.ByValue,`recipient`: RustBuffer.ByValue,`metadata`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_send_reply(`ptr`: Pointer,`content`: RustBuffer.ByValue,`originalMessageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_send_reply(`ptr`: Pointer,`content`: RustBuffer.ByValue,`originalMessageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_send_typing_indicator(`ptr`: Pointer,`recipient`: RustBuffer.ByValue,`isTyping`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_send_typing_indicator(`ptr`: Pointer,`recipient`: RustBuffer.ByValue,`isTyping`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_set_auto_reconnect(`ptr`: Pointer,`enabled`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_set_auto_reconnect(`ptr`: Pointer,`enabled`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_set_channel_slow_mode(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`seconds`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_set_channel_slow_mode(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`seconds`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_set_connection_state_listener(`ptr`: Pointer,`listener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_set_connection_state_listener(`ptr`: Pointer,`listener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_set_max_message_size(`ptr`: Pointer,`maxSizeBytes`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_set_max_message_size(`ptr`: Pointer,`maxSizeBytes`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_set_message_listener(`ptr`: Pointer,`listener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_set_message_listener(`ptr`: Pointer,`listener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_set_message_retention_days(`ptr`: Pointer,`days`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_set_message_retention_days(`ptr`: Pointer,`days`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_set_peer_typing(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`isTyping`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_set_peer_typing(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`isTyping`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_set_presence_status(`ptr`: Pointer,`status`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_set_presence_status(`ptr`: Pointer,`status`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_set_update_listener(`ptr`: Pointer,`listener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_set_update_listener(`ptr`: Pointer,`listener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_toggle_channel_forum(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`enabled`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_toggle_channel_forum(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`enabled`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_toggle_channel_join_request(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`enabled`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_toggle_channel_join_request(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`enabled`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_toggle_dialog_filter_tags(`ptr`: Pointer,`enabled`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_toggle_dialog_filter_tags(`ptr`: Pointer,`enabled`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_toggle_peer_saved_dialog_pin(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`pinned`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_toggle_peer_saved_dialog_pin(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`pinned`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_trigger_updates_sync_once(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_trigger_updates_sync_once(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_update_chat_settings(`ptr`: Pointer,`chatId`: Long,`title`: RustBuffer.ByValue,`description`: RustBuffer.ByValue,`mute`: RustBuffer.ByValue,`pinned`: RustBuffer.ByValue,`archived`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_update_chat_settings(`ptr`: Pointer,`chatId`: Long,`title`: RustBuffer.ByValue,`description`: RustBuffer.ByValue,`mute`: RustBuffer.ByValue,`pinned`: RustBuffer.ByValue,`archived`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_update_dialog_filters_order(`ptr`: Pointer,`order`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_update_dialog_filters_order(`ptr`: Pointer,`order`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_upload_encrypted_file(`ptr`: Pointer,`encryptedChatId`: Int,`encryptedChatAccessHash`: Long,`backendFileId`: RustBuffer.ByValue,`keyFingerprint`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_upload_encrypted_file(`ptr`: Pointer,`encryptedChatId`: Int,`encryptedChatAccessHash`: Long,`backendFileId`: RustBuffer.ByValue,`keyFingerprint`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_upsert_dialog_filter_basic(`ptr`: Pointer,`id`: Int,`title`: RustBuffer.ByValue,`emoticon`: RustBuffer.ByValue,`titleNoanimate`: Byte,`color`: RustBuffer.ByValue,`contacts`: Byte,`nonContacts`: Byte,`groups`: Byte,`broadcasts`: Byte,`bots`: Byte,`excludeMuted`: Byte,`excludeRead`: Byte,`excludeArchived`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_upsert_dialog_filter_basic(`ptr`: Pointer,`id`: Int,`title`: RustBuffer.ByValue,`emoticon`: RustBuffer.ByValue,`titleNoanimate`: Byte,`color`: RustBuffer.ByValue,`contacts`: Byte,`nonContacts`: Byte,`groups`: Byte,`broadcasts`: Byte,`bots`: Byte,`excludeMuted`: Byte,`excludeRead`: Byte,`excludeArchived`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_upsert_dialog_filter_chatlist(`ptr`: Pointer,`id`: Int,`title`: RustBuffer.ByValue,`emoticon`: RustBuffer.ByValue,`titleNoanimate`: Byte,`color`: RustBuffer.ByValue,`hasMyInvites`: Byte,`pinnedPeers`: RustBuffer.ByValue,`includePeers`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_upsert_dialog_filter_chatlist(`ptr`: Pointer,`id`: Int,`title`: RustBuffer.ByValue,`emoticon`: RustBuffer.ByValue,`titleNoanimate`: Byte,`color`: RustBuffer.ByValue,`hasMyInvites`: Byte,`pinnedPeers`: RustBuffer.ByValue,`includePeers`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_upsert_dialog_filter_with_peers(`ptr`: Pointer,`id`: Int,`title`: RustBuffer.ByValue,`emoticon`: RustBuffer.ByValue,`titleNoanimate`: Byte,`color`: RustBuffer.ByValue,`contacts`: Byte,`nonContacts`: Byte,`groups`: Byte,`broadcasts`: Byte,`bots`: Byte,`excludeMuted`: Byte,`excludeRead`: Byte,`excludeArchived`: Byte,`pinnedPeers`: RustBuffer.ByValue,`includePeers`: RustBuffer.ByValue,`excludePeers`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_upsert_dialog_filter_with_peers(`ptr`: Pointer,`id`: Int,`title`: RustBuffer.ByValue,`emoticon`: RustBuffer.ByValue,`titleNoanimate`: Byte,`color`: RustBuffer.ByValue,`contacts`: Byte,`nonContacts`: Byte,`groups`: Byte,`broadcasts`: Byte,`bots`: Byte,`excludeMuted`: Byte,`excludeRead`: Byte,`excludeArchived`: Byte,`pinnedPeers`: RustBuffer.ByValue,`includePeers`: RustBuffer.ByValue,`excludePeers`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_clone_p2pchatservice(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_clone_platformmediacompositionprocessor(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_p2pchatservice(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_constructor_p2pchatservice_new(`appId`: Long,`accountId`: Long,`deviceId`: Long,`endpointId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-    ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_method_p2pchatservice_advertise_local_peer(`ptr`: Pointer,`discoveryScope`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_p2pchatservice_capability(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_p2pchatservice_discover_peers_json(`ptr`: Pointer,`discoveryScope`: RustBuffer.ByValue,`accountId`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_p2pchatservice_drain_inbound_text_messages_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_p2pchatservice_local_endpoint_ticket(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_p2pchatservice_local_peer_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_p2pchatservice_register_discovery_peer_json(`ptr`: Pointer,`peerJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_p2pchatservice_register_peer_ticket(`ptr`: Pointer,`appId`: Long,`accountId`: Long,`deviceId`: Long,`endpointId`: RustBuffer.ByValue,`endpointTicket`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_p2pchatservice_send_text_to_peer(`ptr`: Pointer,`accountId`: Long,`deviceId`: Long,`content`: RustBuffer.ByValue,`endpointTicket`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_p2pchatservice_start(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_p2pchatservice_state(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_p2pchatservice_stop(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_clone_p2pdiscoveryservice(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-    ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_p2pdiscoveryservice(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_constructor_p2pdiscoveryservice_new(`appId`: Long,`accountId`: Long,`deviceId`: Long,`endpointId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-    ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_method_p2pdiscoveryservice_discovered_peers_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_p2pdiscoveryservice_drain_updates_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_p2pdiscoveryservice_local_advertisement_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_p2pdiscoveryservice_start(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_p2pdiscoveryservice_stop(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_clone_platformmediacompositionprocessor(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-    ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_platformmediacompositionprocessor(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_free_platformmediacompositionprocessor(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_init_callback_vtable_platformmediacompositionprocessor(`vtable`: UniffiVTableCallbackInterfacePlatformMediaCompositionProcessor,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_platformmediacompositionprocessor_cancel_composition_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_platformmediacompositionprocessor_cancel_composition_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_platformmediacompositionprocessor_compose_media_json(`ptr`: Pointer,`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_platformmediacompositionprocessor_compose_media_json(`ptr`: Pointer,`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_platformmediacompositionprocessor_probe_composition_capabilities_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_platformmediacompositionprocessor_probe_composition_capabilities_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_clone_platformmediaprocessor(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_clone_platformmediaprocessor(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_platformmediaprocessor(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_free_platformmediaprocessor(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_init_callback_vtable_platformmediaprocessor(`vtable`: UniffiVTableCallbackInterfacePlatformMediaProcessor,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_platformmediaprocessor_cancel_media_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_platformmediaprocessor_cancel_media_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_platformmediaprocessor_probe_capabilities_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_platformmediaprocessor_probe_capabilities_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_platformmediaprocessor_process_video_upload_json(`ptr`: Pointer,`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_platformmediaprocessor_process_video_upload_json(`ptr`: Pointer,`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_clone_progresslistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_clone_progresslistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_progresslistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_free_progresslistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_init_callback_vtable_progresslistener(`vtable`: UniffiVTableCallbackInterfaceProgressListener,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_progresslistener_on_cancelled(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_progresslistener_on_cancelled(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_progresslistener_on_completed(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_progresslistener_on_completed(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_progresslistener_on_error(`ptr`: Pointer,`errorMessage`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_progresslistener_on_error(`ptr`: Pointer,`errorMessage`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_progresslistener_on_progress(`ptr`: Pointer,`current`: Long,`total`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_progresslistener_on_progress(`ptr`: Pointer,`current`: Long,`total`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_progresslistener_on_progress_with_speed(`ptr`: Pointer,`current`: Long,`total`: Long,`speedBytesPerSec`: Double,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_progresslistener_on_progress_with_speed(`ptr`: Pointer,`current`: Long,`total`: Long,`speedBytesPerSec`: Double,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_progresslistener_on_stage_changed(`ptr`: Pointer,`stageName`: RustBuffer.ByValue,`stageDescription`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_progresslistener_on_stage_changed(`ptr`: Pointer,`stageName`: RustBuffer.ByValue,`stageDescription`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_clone_sdkclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_clone_sdkclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_sdkclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_free_sdkclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_cancel_failed_request(`ptr`: Pointer,`localRequestId`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_cancel_failed_request(`ptr`: Pointer,`localRequestId`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_clear_all_data(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_clear_all_data(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_clear_cache(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_clear_cache(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_clear_user_data(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_clear_user_data(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_create_backup(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_create_backup(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_disable_feature(`ptr`: Pointer,`featureName`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_disable_feature(`ptr`: Pointer,`featureName`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_drain_file_runtime_diagnostics(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_drain_file_runtime_diagnostics(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_attach_private_runtime_to_updates(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_attach_private_runtime_to_updates(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_decrypt_private(`ptr`: Pointer,`peerUserId`: Long,`ciphertext`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_decrypt_private(`ptr`: Pointer,`peerUserId`: Long,`ciphertext`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_encrypt_private_with_auto_session(`ptr`: Pointer,`localDeviceId`: RustBuffer.ByValue,`peerUserId`: Long,`peerDeviceId`: RustBuffer.ByValue,`plaintext`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_encrypt_private_with_auto_session(`ptr`: Pointer,`localDeviceId`: RustBuffer.ByValue,`peerUserId`: Long,`peerDeviceId`: RustBuffer.ByValue,`plaintext`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_init_private_runtime(`ptr`: Pointer,`userId`: Long,`deviceId`: RustBuffer.ByValue,`storeBackend`: RustBuffer.ByValue,`storePath`: RustBuffer.ByValue,`storageKeyHex`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_init_private_runtime(`ptr`: Pointer,`userId`: Long,`deviceId`: RustBuffer.ByValue,`storeBackend`: RustBuffer.ByValue,`storePath`: RustBuffer.ByValue,`storageKeyHex`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_runtime_capabilities(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_runtime_capabilities(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_set_chat_peer_candidates(`ptr`: Pointer,`chatId`: Long,`peerUserIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_set_chat_peer_candidates(`ptr`: Pointer,`chatId`: Long,`peerUserIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_set_chat_peer_mapping(`ptr`: Pointer,`chatId`: Long,`peerUserId`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_set_chat_peer_mapping(`ptr`: Pointer,`chatId`: Long,`peerUserId`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_enable_feature(`ptr`: Pointer,`featureName`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_enable_feature(`ptr`: Pointer,`featureName`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_export_data(`ptr`: Pointer,`filePath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_export_data(`ptr`: Pointer,`filePath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_api_version(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_api_version(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_auth_manager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_auth_manager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_config(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_config(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_diagnostics(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_diagnostics(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_enabled_features(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_enabled_features(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_file_manager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_file_manager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_health_status(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_health_status(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_lifecycle_state(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_lifecycle_state(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_network_stats(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_network_stats(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_pending_requests_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_pending_requests_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_performance_metrics(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_performance_metrics(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_sdk_version(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_sdk_version(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_storage_stats(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_storage_stats(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_import_data(`ptr`: Pointer,`filePath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_import_data(`ptr`: Pointer,`filePath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_initialize(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_initialize(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_initialize_with_options(`ptr`: Pointer,`options`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_initialize_with_options(`ptr`: Pointer,`options`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_is_api_compatible(`ptr`: Pointer,`requiredVersion`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_is_api_compatible(`ptr`: Pointer,`requiredVersion`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_is_feature_enabled(`ptr`: Pointer,`featureName`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_is_feature_enabled(`ptr`: Pointer,`featureName`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_is_initialized(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_is_initialized(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_is_ready(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_is_ready(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_delete(`ptr`: Pointer,`key`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_delete(`ptr`: Pointer,`key`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_get(`ptr`: Pointer,`key`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_get(`ptr`: Pointer,`key`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set(`ptr`: Pointer,`key`: RustBuffer.ByValue,`value`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set(`ptr`: Pointer,`key`: RustBuffer.ByValue,`value`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set_ttl(`ptr`: Pointer,`key`: RustBuffer.ByValue,`ttlSecs`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set_ttl(`ptr`: Pointer,`key`: RustBuffer.ByValue,`ttlSecs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set_with_ttl(`ptr`: Pointer,`key`: RustBuffer.ByValue,`value`: RustBuffer.ByValue,`ttlSecs`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set_with_ttl(`ptr`: Pointer,`key`: RustBuffer.ByValue,`value`: RustBuffer.ByValue,`ttlSecs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_on_app_background(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_on_app_background(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_on_app_foreground(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_on_app_foreground(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_pending_request_count(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_pending_request_count(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_report_feed_compat_usage_to_admin(`ptr`: Pointer,`adminBaseUrl`: RustBuffer.ByValue,`mode`: RustBuffer.ByValue,`authToken`: RustBuffer.ByValue,`resetLocalAfterReport`: Byte,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_reset_to_defaults(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_reset_to_defaults(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_restart(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_restart(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_restore_from_backup(`ptr`: Pointer,`backupData`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_restore_from_backup(`ptr`: Pointer,`backupData`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_retry_all_failed_requests(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_retry_all_failed_requests(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_retry_failed_request(`ptr`: Pointer,`localRequestId`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_retry_failed_request(`ptr`: Pointer,`localRequestId`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_run_health_check(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_run_health_check(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_set_lifecycle_policy(`ptr`: Pointer,`softPauseWindowSecs`: Long,`autoHardPause`: Byte,`autoResume`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_set_lifecycle_policy(`ptr`: Pointer,`softPauseWindowSecs`: Long,`autoHardPause`: Byte,`autoResume`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_set_update_listener(`ptr`: Pointer,`listener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_set_update_listener(`ptr`: Pointer,`listener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_shutdown(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_shutdown(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_shutdown_with_feed_compat_report(`ptr`: Pointer,`adminBaseUrl`: RustBuffer.ByValue,`mode`: RustBuffer.ByValue,`authToken`: RustBuffer.ByValue,`resetLocalAfterReport`: Byte,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_subscribe_to_events(`ptr`: Pointer,`eventType`: RustBuffer.ByValue,`callbackId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_subscribe_to_events(`ptr`: Pointer,`eventType`: RustBuffer.ByValue,`callbackId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_sync_p2p_mailbox_once(`ptr`: Pointer,`accountId`: Long,`deviceId`: Long,`limit`: Int,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_test_connectivity(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_test_connectivity(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_trigger_updates_sync_once(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_trigger_updates_sync_once(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_unsubscribe_from_events(`ptr`: Pointer,`eventType`: RustBuffer.ByValue,`callbackId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_unsubscribe_from_events(`ptr`: Pointer,`eventType`: RustBuffer.ByValue,`callbackId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_update_config(`ptr`: Pointer,`newConfig`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_update_config(`ptr`: Pointer,`newConfig`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_update_config_partial(`ptr`: Pointer,`configUpdates`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_update_config_partial(`ptr`: Pointer,`configUpdates`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_validate_configuration(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_validate_configuration(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_clone_sdkupdatelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_clone_sdkupdatelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_sdkupdatelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_free_sdkupdatelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_init_callback_vtable_sdkupdatelistener(`vtable`: UniffiVTableCallbackInterfaceSdkUpdateListener,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkupdatelistener_on_update(`ptr`: Pointer,`event`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_method_sdkupdatelistener_on_update(`ptr`: Pointer,`event`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_func_canonicalize_plugin_manifest_json(`manifestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_func_create_client(`config`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_func_create_client(`config`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_func_hash_plugin_package_files_json(`inputJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_func_init_logging(`level`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_func_init_logging(`level`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_func_sdk_git_sha(uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_func_sdk_git_sha(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_func_sdk_version(uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_mp_sdk_ffi_fn_func_sdk_version(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_func_verify_plugin_package_json(`inputJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_mp_sdk_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun ffi_mp_sdk_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_mp_sdk_ffi_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun ffi_mp_sdk_ffi_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    fun ffi_mp_sdk_ffi_rustbuffer_free(`buf`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_mp_sdk_ffi_rustbuffer_free(`buf`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun ffi_mp_sdk_ffi_rustbuffer_reserve(`buf`: RustBuffer.ByValue,`additional`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_mp_sdk_ffi_rustbuffer_reserve(`buf`: RustBuffer.ByValue,`additional`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun ffi_mp_sdk_ffi_rust_future_poll_u8(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -3107,7 +2991,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_mp_sdk_ffi_rust_future_free_u8(`handle`: Long,
     ): Unit
-    fun ffi_mp_sdk_ffi_rust_future_complete_u8(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_mp_sdk_ffi_rust_future_complete_u8(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     fun ffi_mp_sdk_ffi_rust_future_poll_i8(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -3115,7 +2999,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_mp_sdk_ffi_rust_future_free_i8(`handle`: Long,
     ): Unit
-    fun ffi_mp_sdk_ffi_rust_future_complete_i8(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_mp_sdk_ffi_rust_future_complete_i8(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     fun ffi_mp_sdk_ffi_rust_future_poll_u16(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -3123,7 +3007,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_mp_sdk_ffi_rust_future_free_u16(`handle`: Long,
     ): Unit
-    fun ffi_mp_sdk_ffi_rust_future_complete_u16(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_mp_sdk_ffi_rust_future_complete_u16(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Short
     fun ffi_mp_sdk_ffi_rust_future_poll_i16(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -3131,7 +3015,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_mp_sdk_ffi_rust_future_free_i16(`handle`: Long,
     ): Unit
-    fun ffi_mp_sdk_ffi_rust_future_complete_i16(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_mp_sdk_ffi_rust_future_complete_i16(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Short
     fun ffi_mp_sdk_ffi_rust_future_poll_u32(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -3139,7 +3023,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_mp_sdk_ffi_rust_future_free_u32(`handle`: Long,
     ): Unit
-    fun ffi_mp_sdk_ffi_rust_future_complete_u32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_mp_sdk_ffi_rust_future_complete_u32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     fun ffi_mp_sdk_ffi_rust_future_poll_i32(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -3147,7 +3031,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_mp_sdk_ffi_rust_future_free_i32(`handle`: Long,
     ): Unit
-    fun ffi_mp_sdk_ffi_rust_future_complete_i32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_mp_sdk_ffi_rust_future_complete_i32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     fun ffi_mp_sdk_ffi_rust_future_poll_u64(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -3155,7 +3039,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_mp_sdk_ffi_rust_future_free_u64(`handle`: Long,
     ): Unit
-    fun ffi_mp_sdk_ffi_rust_future_complete_u64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_mp_sdk_ffi_rust_future_complete_u64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     fun ffi_mp_sdk_ffi_rust_future_poll_i64(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -3163,7 +3047,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_mp_sdk_ffi_rust_future_free_i64(`handle`: Long,
     ): Unit
-    fun ffi_mp_sdk_ffi_rust_future_complete_i64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_mp_sdk_ffi_rust_future_complete_i64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     fun ffi_mp_sdk_ffi_rust_future_poll_f32(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -3171,7 +3055,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_mp_sdk_ffi_rust_future_free_f32(`handle`: Long,
     ): Unit
-    fun ffi_mp_sdk_ffi_rust_future_complete_f32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_mp_sdk_ffi_rust_future_complete_f32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Float
     fun ffi_mp_sdk_ffi_rust_future_poll_f64(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -3179,7 +3063,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_mp_sdk_ffi_rust_future_free_f64(`handle`: Long,
     ): Unit
-    fun ffi_mp_sdk_ffi_rust_future_complete_f64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_mp_sdk_ffi_rust_future_complete_f64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Double
     fun ffi_mp_sdk_ffi_rust_future_poll_pointer(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -3187,7 +3071,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_mp_sdk_ffi_rust_future_free_pointer(`handle`: Long,
     ): Unit
-    fun ffi_mp_sdk_ffi_rust_future_complete_pointer(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_mp_sdk_ffi_rust_future_complete_pointer(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
     fun ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -3195,7 +3079,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_mp_sdk_ffi_rust_future_free_rust_buffer(`handle`: Long,
     ): Unit
-    fun ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun ffi_mp_sdk_ffi_rust_future_poll_void(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -3203,21 +3087,15 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_mp_sdk_ffi_rust_future_free_void(`handle`: Long,
     ): Unit
-    fun ffi_mp_sdk_ffi_rust_future_complete_void(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    fun ffi_mp_sdk_ffi_rust_future_complete_void(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_checksum_func_canonicalize_plugin_manifest_json(
-    ): Short
     fun uniffi_mp_sdk_ffi_checksum_func_create_client(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_func_hash_plugin_package_files_json(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_func_init_logging(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_func_sdk_git_sha(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_func_sdk_version(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_func_verify_plugin_package_json(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_animationmanager_cache_stats_json(
     ): Short
@@ -3893,8 +3771,6 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_messagingclient_report_channel_spam(
     ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_messagingclient_report_feed_compat_usage_to_admin(
-    ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_messagingclient_reset_feed_compat_usage_stats(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_messagingclient_save_recent_sticker(
@@ -3964,40 +3840,6 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_checksum_method_messagingclient_upsert_dialog_filter_chatlist(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_messagingclient_upsert_dialog_filter_with_peers(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_advertise_local_peer(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_capability(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_discover_peers_json(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_drain_inbound_text_messages_json(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_local_endpoint_ticket(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_local_peer_json(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_register_discovery_peer_json(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_register_peer_ticket(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_send_text_to_peer(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_start(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_state(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_stop(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_p2pdiscoveryservice_discovered_peers_json(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_p2pdiscoveryservice_drain_updates_json(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_p2pdiscoveryservice_local_advertisement_json(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_p2pdiscoveryservice_start(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_p2pdiscoveryservice_stop(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_platformmediacompositionprocessor_cancel_composition_task(
     ): Short
@@ -4111,8 +3953,6 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_sdkclient_pending_request_count(
     ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_sdkclient_report_feed_compat_usage_to_admin(
-    ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_sdkclient_reset_to_defaults(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_sdkclient_restart(
@@ -4131,11 +3971,7 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_sdkclient_shutdown(
     ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_sdkclient_shutdown_with_feed_compat_report(
-    ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_sdkclient_subscribe_to_events(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_sdkclient_sync_p2p_mailbox_once(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_sdkclient_test_connectivity(
     ): Short
@@ -4163,13 +3999,9 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_newwithstorageconfig(
     ): Short
-    fun uniffi_mp_sdk_ffi_checksum_constructor_p2pchatservice_new(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_constructor_p2pdiscoveryservice_new(
-    ): Short
     fun ffi_mp_sdk_ffi_uniffi_contract_version(
     ): Int
-
+    
 }
 
 private fun uniffiCheckContractApiVersion(lib: UniffiLib) {
@@ -4184,1447 +4016,1369 @@ private fun uniffiCheckContractApiVersion(lib: UniffiLib) {
 
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: UniffiLib) {
-    if (lib.uniffi_mp_sdk_ffi_checksum_func_canonicalize_plugin_manifest_json() != 13238.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_func_create_client() != 64322.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_func_create_client() != 6107.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_func_init_logging() != 22689.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_func_hash_plugin_package_files_json() != 28353.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_func_sdk_git_sha() != 10409.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_func_init_logging() != 2809.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_func_sdk_version() != 25594.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_func_sdk_git_sha() != 51786.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_cache_stats_json() != 33703.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_func_sdk_version() != 13873.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_clear_frame_cache() != 36609.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_func_verify_plugin_package_json() != 9790.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_create_player_json() != 21749.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_cache_stats_json() != 42391.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_get_player_json() != 59112.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_clear_frame_cache() != 8903.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_load_animation_json() != 47378.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_create_player_json() != 24054.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_pause() != 11598.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_get_player_json() != 50417.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_play() != 32866.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_load_animation_json() != 63026.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_release_player() != 21746.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_pause() != 59430.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_render_current_frame_json() != 45369.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_play() != 16678.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_runtime_info_json() != 61553.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_release_player() != 57410.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_seek() != 46962.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_render_current_frame_json() != 32850.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_set_loop() != 62433.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_runtime_info_json() != 3522.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_set_speed() != 20726.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_seek() != 45605.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_set_visible() != 53770.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_set_loop() != 32059.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_stop() != 17865.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_set_speed() != 24132.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_tick_visible_players_json() != 19765.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_set_visible() != 49778.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_auth_status_changed() != 56065.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_stop() != 18235.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_login_failed() != 41389.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_tick_visible_players_json() != 4656.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_login_success() != 31830.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_auth_status_changed() != 33456.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_logout() != 14084.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_login_failed() != 35726.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_token_expired() != 54341.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_login_success() != 12428.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_token_refreshed() != 56848.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_logout() != 14348.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_change_password() != 48585.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_token_expired() != 33192.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_disable_mfa() != 2252.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_token_refreshed() != 49971.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_enable_mfa() != 13834.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_change_password() != 34325.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_get_access_token() != 43955.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_disable_mfa() != 44580.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_get_auth_status() != 39181.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_enable_mfa() != 8399.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_get_refresh_token() != 54929.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_get_access_token() != 51903.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_get_session_info() != 52048.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_get_auth_status() != 49382.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_get_supported_auth_methods() != 19557.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_get_refresh_token() != 21159.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_get_token_expiry() != 60073.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_get_session_info() != 3728.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_get_token_info() != 29944.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_get_supported_auth_methods() != 53046.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_is_authenticated() != 63190.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_get_token_expiry() != 62534.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_is_token_expired() != 32595.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_get_token_info() != 25537.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_login() != 11366.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_is_authenticated() != 37317.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_login_with_token() != 19394.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_is_token_expired() != 51602.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_logout() != 60213.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_login() != 25583.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_logout_all_devices() != 19605.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_login_with_token() != 31071.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_refresh_token() != 23169.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_logout() != 30978.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_reset_password() != 38833.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_logout_all_devices() != 31430.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_revoke_token() != 6548.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_refresh_token() != 17788.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_set_auth_event_listener() != 34680.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_reset_password() != 3290.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_update_session_metadata() != 54565.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_revoke_token() != 14992.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_validate_credentials() != 28089.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_set_auth_event_listener() != 44702.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_verify_mfa_code() != 36916.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_update_session_metadata() != 54004.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_connectionstatelistener_on_connection_error() != 27496.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_validate_credentials() != 10544.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_connectionstatelistener_on_network_quality_changed() != 32711.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_verify_mfa_code() != 14368.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_connectionstatelistener_on_reconnect_attempt() != 21604.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_connectionstatelistener_on_connection_error() != 44913.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_connectionstatelistener_on_state_change() != 55127.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_connectionstatelistener_on_network_quality_changed() != 38164.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_abort_chunked_upload() != 19558.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_connectionstatelistener_on_reconnect_attempt() != 5859.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_app_id() != 46967.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_connectionstatelistener_on_state_change() != 45.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_calculate_file_checksum() != 15068.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_abort_chunked_upload() != 8930.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_cancel_operation() != 55011.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_app_id() != 53145.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_complete_chunked_upload() != 35981.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_calculate_file_checksum() != 63118.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_copy_file() != 58707.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_cancel_operation() != 1832.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_delete_file() != 42120.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_complete_chunked_upload() != 47455.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_download_range() != 63582.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_copy_file() != 38712.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_download_with_progress() != 55991.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_delete_file() != 21988.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_drain_file_runtime_diagnostics() != 5609.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_download_range() != 36376.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_generate_file_id() != 14043.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_download_with_progress() != 50563.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_get_active_operations() != 7409.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_drain_file_runtime_diagnostics() != 22053.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_get_file_info() != 7241.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_generate_file_id() != 11754.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_get_operation_status() != 26258.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_get_active_operations() != 63252.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_list_files() != 2877.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_get_file_info() != 21654.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_pause_operation() != 41661.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_get_operation_status() != 47913.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_resume_operation() != 51925.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_list_files() != 52651.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_set_app_id() != 24066.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_pause_operation() != 1186.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_set_file_operation_listener() != 41297.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_resume_operation() != 59514.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_start_chunked_upload() != 33300.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_set_app_id() != 27539.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_update_file_metadata() != 61343.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_set_file_operation_listener() != 15974.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_upload_chunk() != 30723.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_start_chunked_upload() != 3941.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_upload_file_with_metadata() != 46455.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_update_file_metadata() != 8348.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_upload_with_progress() != 25552.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_upload_chunk() != 4323.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_verify_file_integrity() != 33179.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_upload_file_with_metadata() != 13163.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_apply_cache_cleanup_policy() != 52899.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_upload_with_progress() != 32410.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_cancel_file_resource_task() != 1311.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_verify_file_integrity() != 33754.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_cancel_media_task() != 41955.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_apply_cache_cleanup_policy() != 21465.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_cancel_transfer() != 37358.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_cancel_file_resource_task() != 61290.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_clear_cache() != 22574.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_cancel_media_task() != 8404.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_clear_cache_for_file() != 39022.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_cancel_transfer() != 23788.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_compress_cached_image() != 20390.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_clear_cache() != 23743.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_crop_cached_image() != 6437.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_clear_cache_for_file() != 26034.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_decode_cached_webm_first_frame_png() != 10057.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_compress_cached_image() != 46377.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_decode_cached_webm_frame_sequence_json() != 53560.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_crop_cached_image() != 39141.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_decode_cached_webm_rgba_frame_sequence_json() != 61939.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_decode_cached_webm_first_frame_png() != 19123.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_delete_multiple_files() != 57232.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_decode_cached_webm_frame_sequence_json() != 42224.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_download_file() != 54159.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_decode_cached_webm_rgba_frame_sequence_json() != 14850.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_download_file_chunked_to_path() != 44368.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_delete_multiple_files() != 26999.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_download_file_to_path() != 64767.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_download_file() != 14159.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_download_multiple_files() != 55719.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_download_file_chunked_to_path() != 47788.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_drain_file_runtime_diagnostics() != 47276.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_download_file_to_path() != 2471.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_download_file() != 18773.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_download_multiple_files() != 22009.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_download_file_to_path() != 63384.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_drain_file_runtime_diagnostics() != 1537.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_get_or_prepare_file_to_path_json() != 54546.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_download_file() != 9904.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_get_or_prepare_media_json() != 29009.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_download_file_to_path() != 17423.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_media_composition_json() != 40509.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_get_or_prepare_file_to_path_json() != 21434.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_media_composition_json_with_progress() != 60212.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_get_or_prepare_media_json() != 28917.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_media_task_json() != 33669.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_media_composition_json() != 14074.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_media_task_json_with_progress() != 54069.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_media_composition_json_with_progress() != 29039.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_file_from_bytes_json() != 18637.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_media_task_json() != 41139.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_file_from_path_json() != 63033.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_media_task_json_with_progress() != 23351.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_video_extracting_cover_json() != 20897.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_file_from_bytes_json() != 31966.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_video_with_cover_json() != 138.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_file_from_path_json() != 65446.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_upload_cached_file_json() != 46479.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_video_extracting_cover_json() != 28766.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_upload_file() != 47857.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_video_with_cover_json() != 7022.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_ffmpeg_probe_json() != 57807.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_upload_cached_file_json() != 54742.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_cache_limit() != 22375.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_upload_file() != 13193.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_cache_size() != 29273.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_ffmpeg_probe_json() != 64107.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_cache_stats_report_json() != 48559.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_cache_limit() != 21332.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_cached_files() != 61748.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_cache_size() != 59292.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_chunk_size() != 13404.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_cache_stats_report_json() != 44420.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_file_resource_task_json() != 35631.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_cached_files() != 2801.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_file_resource_task_request_json() != 53238.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_chunk_size() != 8167.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_file_send_record() != 57253.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_file_resource_task_json() != 50555.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_max_concurrent_operations() != 55703.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_file_resource_task_request_json() != 58063.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_media_task_json() != 53731.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_file_send_record() != 54350.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_network_stats() != 18710.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_max_concurrent_operations() != 10122.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_or_download_cached_file_json() != 7531.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_media_task_json() != 28064.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_or_download_cached_variant_json() != 43236.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_network_stats() != 39637.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_or_prepare_file_json() != 14620.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_or_download_cached_file_json() != 13732.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_or_prepare_media_json() != 23958.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_or_download_cached_variant_json() != 49693.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_resumable_operations() != 27755.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_or_prepare_file_json() != 29841.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_storage_stats() != 7952.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_or_prepare_media_json() != 21250.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_transfer_task() != 12982.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_resumable_operations() != 51852.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_import_local_media_file() != 29869.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_storage_stats() != 47608.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_is_file_synced() != 9857.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_transfer_task() != 31187.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_list_file_resource_tasks_json() != 21944.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_import_local_media_file() != 3515.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_list_file_send_records() != 44840.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_is_file_synced() != 29254.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_list_media_tasks_json() != 63702.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_list_file_resource_tasks_json() != 7235.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_list_transfer_tasks() != 55041.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_list_file_send_records() != 19098.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_media_composition_capabilities_json() != 49969.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_list_media_tasks_json() != 34262.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_optimize_cache() != 50916.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_list_transfer_tasks() != 46520.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_all_downloads() != 22791.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_media_composition_capabilities_json() != 19019.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_all_uploads() != 38798.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_optimize_cache() != 37131.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_file_resource_task() != 59105.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_all_downloads() != 22310.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_transfer() != 16187.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_all_uploads() != 27178.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_file_from_bytes_json() != 11983.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_file_resource_task() != 23401.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_file_from_path_json() != 25435.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_transfer() != 64108.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_video_extracting_cover_json() != 64170.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_file_from_bytes_json() != 59965.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_video_with_cover_json() != 9279.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_file_from_path_json() != 60300.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_local_file_from_bytes_json() != 64384.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_video_extracting_cover_json() != 21923.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_local_file_from_path_json() != 27486.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_video_with_cover_json() != 58841.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_probe_cached_file_json() != 41865.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_local_file_from_bytes_json() != 38494.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_probe_cached_media_json() != 26633.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_local_file_from_path_json() != 49818.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_reconcile_cache_index_json() != 10837.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_probe_cached_file_json() != 56822.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_record_file_send() != 17562.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_probe_cached_media_json() != 10843.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_release_usable_file() != 36841.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_reconcile_cache_index_json() != 5778.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_cached_file_family() != 7664.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_record_file_send() != 11863.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_cached_variant_json() != 34223.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_release_usable_file() != 32236.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_file_resource_task() != 22679.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_cached_file_family() != 40183.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_file_send_record() != 16056.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_cached_variant_json() != 37126.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_file_send_records_for_file() != 63801.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_file_resource_task() != 19245.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_transfer() != 33329.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_file_send_record() != 29034.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_all_downloads() != 11627.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_file_send_records_for_file() != 28364.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_all_uploads() != 5418.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_transfer() != 40139.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_download() != 37757.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_all_downloads() != 13340.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_file_resource_task() != 7680.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_all_uploads() != 18688.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_transfer() != 1128.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_download() != 43305.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_upload() != 17517.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_file_resource_task() != 57995.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_retry_transfer() != 22654.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_transfer() != 54717.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_search_cached_files_json() != 61047.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_upload() != 35884.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_cache_cleanup_policy() != 58760.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_retry_transfer() != 31540.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_cache_limit() != 13934.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_search_cached_files_json() != 51466.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_chunk_size() != 18976.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_cache_cleanup_policy() != 29134.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_download_concurrency() != 32700.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_cache_limit() != 49301.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_file_operation_listener() != 47918.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_chunk_size() != 61210.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_max_concurrent_operations() != 21507.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_download_concurrency() != 49952.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_platform_media_composition_processor() != 43600.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_file_operation_listener() != 11621.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_platform_media_processor() != 38120.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_max_concurrent_operations() != 57536.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_upload_concurrency() != 16690.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_platform_media_composition_processor() != 24467.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_sync_file() != 10711.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_platform_media_processor() != 4934.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_sync_with_server() != 58025.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_upload_concurrency() != 21170.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_update_file_send_record_status() != 29398.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_sync_file() != 62536.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_cached_file_json() != 1153.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_sync_with_server() != 4714.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_large_file() != 13338.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_update_file_send_record_status() != 60167.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_large_file_with_options() != 27532.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_cached_file_json() != 47978.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_multiple_files() != 19152.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_large_file() != 46955.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_cancelled() != 33338.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_large_file_with_options() != 4321.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_completed() != 34967.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_multiple_files() != 12783.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_failed() != 36383.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_cancelled() != 46028.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_progress() != 24879.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_completed() != 5342.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_started() != 14817.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_failed() != 60577.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message() != 60022.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_progress() != 1819.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message_deleted() != 14153.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_started() != 24590.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message_delivery_receipt() != 56970.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message() != 32107.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message_read_receipt() != 65273.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message_deleted() != 6991.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message_updated() != 14000.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message_delivery_receipt() != 58831.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_typing_indicator() != 17916.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message_read_receipt() != 2579.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_account_set_authorization_ttl_raw() != 47999.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message_updated() != 39463.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_add_participant() != 58187.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_typing_indicator() != 55444.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_add_reaction() != 47786.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_account_set_authorization_ttl_raw() != 16514.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_all_drafts() != 21879.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_add_participant() != 16551.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_conversation_history() != 62734.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_add_reaction() != 48129.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_message_history() != 32321.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_all_drafts() != 44195.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_recent_reactions() != 19823.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_conversation_history() != 31759.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_recent_stickers() != 62834.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_message_history() != 16967.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_configure_protocol_runtime() != 59177.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_recent_reactions() != 27386.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_configure_protocol_runtime_with_storage() != 24532.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_recent_stickers() != 5401.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_configure_protocol_runtime_with_storage_and_app_id() != 7563.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_configure_protocol_runtime() != 57551.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_connect() != 53273.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_configure_protocol_runtime_with_storage() != 12167.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_connect_with_options() != 47368.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_configure_protocol_runtime_with_storage_and_app_id() != 21733.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_create_conversation() != 28032.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_connect() != 41239.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_delete_chat() != 51183.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_connect_with_options() != 48643.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_delete_message() != 25648.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_create_conversation() != 65433.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_delete_peer_messages() != 47327.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_delete_chat() != 17305.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_disconnect() != 40508.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_delete_message() != 60298.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_attach_private_runtime_to_updates() != 61111.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_delete_peer_messages() != 12975.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_check_identity_key() != 38966.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_disconnect() != 10715.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_get_devices() != 16707.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_attach_private_runtime_to_updates() != 6770.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_get_key_bundle() != 25620.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_check_identity_key() != 40857.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_get_prekey_count() != 50089.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_get_devices() != 58024.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_init_private_runtime() != 15460.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_get_key_bundle() != 52574.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_set_chat_peer_candidates() != 9239.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_get_prekey_count() != 61857.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_set_chat_peer_mapping() != 791.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_init_private_runtime() != 2117.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_identity_key() != 25531.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_set_chat_peer_candidates() != 24424.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_one_time_prekeys() != 64298.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_set_chat_peer_mapping() != 3127.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_signed_prekey() != 10932.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_identity_key() != 37430.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_edit_message() != 48936.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_one_time_prekeys() != 39295.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_edit_peer_message() != 13114.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_signed_prekey() != 43932.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_export_message_history() != 6842.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_edit_message() != 41767.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_forward_messages_between_peers() != 57834.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_edit_peer_message() != 20013.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_forward_messages_from_channel() != 24764.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_export_message_history() != 63071.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_all_stickers_count() != 29444.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_forward_messages_between_peers() != 21921.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_all_stickers_summary() != 53302.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_forward_messages_from_channel() != 1731.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_archived_stickers_count() != 39297.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_all_stickers_count() != 50818.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_archived_stickers_summary() != 14649.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_all_stickers_summary() != 21109.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_attached_stickers_count() != 55485.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_archived_stickers_count() != 51166.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_attached_stickers_summary() != 722.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_archived_stickers_summary() != 36375.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_auto_reconnect() != 61424.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_attached_stickers_count() != 47946.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_chat_list_summary() != 48368.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_attached_stickers_summary() != 51577.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_connection_state() != 37563.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_auto_reconnect() != 61662.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_conversation_messages() != 18164.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_chat_list_summary() != 22477.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_conversations() != 9836.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_connection_state() != 59385.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_custom_emoji_documents_count() != 2020.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_conversation_messages() != 22581.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_custom_emoji_documents_summary() != 41905.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_conversations() != 5927.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_default_tag_reactions_count() != 13121.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_custom_emoji_documents_count() != 27092.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_default_tag_reactions_summary() != 36498.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_custom_emoji_documents_summary() != 61310.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_dialog_filters_count() != 22575.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_default_tag_reactions_count() != 2118.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_dialog_filters_summary() != 14497.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_default_tag_reactions_summary() != 17141.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_dialog_unread_marks_count() != 4032.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_dialog_filters_count() != 53404.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_dialog_unread_marks_summary() != 49863.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_dialog_filters_summary() != 11626.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_e2ee_metrics_snapshot() != 49663.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_dialog_unread_marks_count() != 10932.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_groups_count() != 28808.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_dialog_unread_marks_summary() != 29402.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_groups_summary() != 48368.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_e2ee_metrics_snapshot() != 7368.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_profile_photo_groups_count() != 16968.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_groups_count() != 10422.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_profile_photo_groups_summary() != 28174.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_groups_summary() != 25095.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_status_groups_count() != 13453.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_profile_photo_groups_count() != 18010.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_status_groups_summary() != 50697.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_profile_photo_groups_summary() != 60886.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_stickers_count() != 43476.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_status_groups_count() != 1318.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_stickers_summary() != 17734.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_status_groups_summary() != 28317.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_faved_stickers_count() != 33198.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_stickers_count() != 2055.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_faved_stickers_summary() != 61891.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_stickers_summary() != 15659.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_featured_emoji_stickers_count() != 1350.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_faved_stickers_count() != 202.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_featured_emoji_stickers_summary() != 59594.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_faved_stickers_summary() != 7172.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_featured_stickers_count() != 55763.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_featured_emoji_stickers_count() != 33078.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_featured_stickers_summary() != 55095.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_featured_emoji_stickers_summary() != 23694.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_feed_compat_usage_stats() != 8395.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_featured_stickers_count() != 4464.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_hole_metrics_snapshot() != 48402.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_featured_stickers_summary() != 53206.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_last_activity_timestamp() != 48711.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_feed_compat_usage_stats() != 41747.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_local_dialog() != 61795.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_hole_metrics_snapshot() != 38522.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_local_dialog_by_id() != 60707.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_last_activity_timestamp() != 14935.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_local_dialogs_page() != 40903.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_local_dialog() != 31063.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_mask_stickers_count() != 51217.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_local_dialog_by_id() != 1931.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_mask_stickers_summary() != 1099.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_local_dialogs_page() != 56128.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_max_message_size() != 31574.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_mask_stickers_count() != 52582.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message() != 36228.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_mask_stickers_summary() != 51132.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_history() != 4705.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_max_message_size() != 16754.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_history_with_cursor() != 61370.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message() != 19625.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_reactions() != 37382.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_history() != 49155.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_retention_days() != 26300.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_history_with_cursor() != 39962.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_network_stats() != 54533.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_reactions() != 42508.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_old_featured_stickers_count() != 6795.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_retention_days() != 11221.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_old_featured_stickers_summary() != 10006.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_network_stats() != 61278.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_dialog_unread_marks_count() != 39513.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_old_featured_stickers_count() != 63761.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_dialog_unread_marks_summary() != 54617.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_old_featured_stickers_summary() != 6866.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_dialogs_count() != 13355.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_dialog_unread_marks_count() != 57448.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_dialogs_summary() != 14832.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_dialog_unread_marks_summary() != 23083.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_discussion_summary() != 63932.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_dialogs_count() != 7915.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_discussion_unread_count() != 12989.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_dialogs_summary() != 10426.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_message_views() != 40869.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_discussion_summary() != 37899.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_message_views_summary() != 47032.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_discussion_unread_count() != 52823.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_recent_locations_count() != 35416.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_message_views() != 39624.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_recent_locations_summary() != 62118.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_message_views_summary() != 53267.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_replies_count() != 4325.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_recent_locations_count() != 30673.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_replies_summary() != 59329.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_recent_locations_summary() != 33532.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_saved_dialogs_by_id_count() != 18138.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_replies_count() != 41547.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_saved_dialogs_by_id_summary() != 23953.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_replies_summary() != 12076.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_saved_dialogs_count() != 4201.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_saved_dialogs_by_id_count() != 25629.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_saved_dialogs_summary() != 41130.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_saved_dialogs_by_id_summary() != 21139.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_settings_related_count() != 64986.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_saved_dialogs_count() != 24615.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_settings_summary() != 58409.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_saved_dialogs_summary() != 51229.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_unread_mentions_count() != 24419.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_settings_related_count() != 42683.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_unread_mentions_summary() != 60566.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_settings_summary() != 44065.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_pinned_saved_dialogs_count() != 18667.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_unread_mentions_count() != 1509.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_pinned_saved_dialogs_summary() != 37265.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_peer_unread_mentions_summary() != 41864.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_recent_reactions_count() != 4155.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_pinned_saved_dialogs_count() != 24951.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_recent_reactions_summary() != 57188.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_pinned_saved_dialogs_summary() != 46915.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_recent_stickers_count() != 53060.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_recent_reactions_count() != 44686.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_recent_stickers_summary() != 50914.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_recent_reactions_summary() != 51425.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_saved_dialogs_count() != 44519.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_recent_stickers_count() != 42173.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_saved_dialogs_summary() != 19927.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_recent_stickers_summary() != 40134.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_saved_gifs_count() != 63519.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_saved_dialogs_count() != 17187.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_saved_gifs_summary() != 49731.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_saved_dialogs_summary() != 16627.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_sticker_set_documents_count() != 43799.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_saved_gifs_count() != 37434.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_sticker_set_documents_summary() != 34182.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_saved_gifs_summary() != 51067.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_suggested_dialog_filters_count() != 7572.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_sticker_set_documents_count() != 28955.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_suggested_dialog_filters_summary() != 28100.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_sticker_set_documents_summary() != 29433.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_top_reactions_count() != 38113.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_suggested_dialog_filters_count() != 35507.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_top_reactions_summary() != 53901.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_suggested_dialog_filters_summary() != 30682.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_total_message_count() != 264.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_top_reactions_count() != 45216.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_unread_message_count() != 35993.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_top_reactions_summary() != 62476.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_unread_messages() != 10386.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_total_message_count() != 9187.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_updates_storage_backend_name() != 3188.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_unread_message_count() != 10358.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_user_presence() != 60095.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_unread_messages() != 6152.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_import_message_history() != 32459.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_updates_storage_backend_name() != 30693.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_init_connection_raw() != 54807.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_user_presence() != 40776.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_is_connected() != 17398.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_import_message_history() != 11483.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_join_channel_peer() != 59104.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_init_connection_raw() != 16008.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_leave_channel_peer() != 16253.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_is_connected() != 35115.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_leave_conversation() != 47912.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_join_channel_peer() != 41048.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_mark_all_messages_as_read() != 24422.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_leave_channel_peer() != 60809.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_mark_message_as_read() != 60891.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_leave_conversation() != 42268.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_mark_peer_dialog_unread() != 63644.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_mark_all_messages_as_read() != 62309.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_messages_get_dh_config_raw() != 26695.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_mark_message_as_read() != 40332.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_read_featured_stickers() != 7819.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_mark_peer_dialog_unread() != 59533.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_read_peer_discussion() != 1485.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_messages_get_dh_config_raw() != 1231.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_read_peer_history() != 11281.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_read_featured_stickers() != 54791.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_read_peer_mentions() != 46955.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_read_peer_discussion() != 5215.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_read_peer_message_contents() != 63873.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_read_peer_history() != 53753.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_received_peer_messages() != 62750.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_read_peer_mentions() != 54832.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_reconnect() != 119.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_read_peer_message_contents() != 14828.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_remove_dialog_filter() != 15555.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_received_peer_messages() != 53877.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_remove_participant() != 4602.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_reconnect() != 35218.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_remove_reaction() != 21652.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_remove_dialog_filter() != 16316.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_reorder_pinned_saved_dialogs() != 30197.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_remove_participant() != 1021.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_report_channel_antispam_false_positive() != 40465.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_remove_reaction() != 35029.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_report_channel_spam() != 41756.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_reorder_pinned_saved_dialogs() != 41319.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_reset_feed_compat_usage_stats() != 33487.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_report_channel_antispam_false_positive() != 48158.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_save_recent_sticker() != 2930.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_report_channel_spam() != 29169.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_custom_emoji_count() != 14510.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_report_feed_compat_usage_to_admin() != 39793.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_custom_emoji_summary() != 50223.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_reset_feed_compat_usage_stats() != 13847.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_messages() != 21226.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_save_recent_sticker() != 1610.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_sticker_sets_count() != 41815.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_custom_emoji_count() != 23417.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_sticker_sets_summary() != 37557.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_custom_emoji_summary() != 4055.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_feed_media() != 38492.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_messages() != 32621.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_feed_media_to_peer() != 35298.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_sticker_sets_count() != 59432.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_file_message() != 27690.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_sticker_sets_summary() != 17577.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_message() != 26377.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_feed_media() != 22595.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_message_to_peer() != 26077.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_feed_media_to_peer() != 59297.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_message_with_metadata() != 44944.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_file_message() != 57481.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_reply() != 34817.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_message() != 11680.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_typing_indicator() != 12604.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_message_to_peer() != 40260.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_auto_reconnect() != 40028.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_message_with_metadata() != 58818.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_channel_slow_mode() != 19960.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_reply() != 38026.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_connection_state_listener() != 45511.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_typing_indicator() != 42717.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_max_message_size() != 10173.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_auto_reconnect() != 2463.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_message_listener() != 48118.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_channel_slow_mode() != 57811.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_message_retention_days() != 53145.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_connection_state_listener() != 35605.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_peer_typing() != 25343.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_max_message_size() != 45534.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_presence_status() != 41600.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_message_listener() != 10753.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_update_listener() != 58946.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_message_retention_days() != 48496.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_toggle_channel_forum() != 21820.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_peer_typing() != 13472.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_toggle_channel_join_request() != 9881.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_presence_status() != 34722.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_toggle_dialog_filter_tags() != 61608.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_update_listener() != 15049.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_toggle_peer_saved_dialog_pin() != 25273.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_toggle_channel_forum() != 3845.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_trigger_updates_sync_once() != 62875.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_toggle_channel_join_request() != 30353.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_update_chat_settings() != 41062.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_toggle_dialog_filter_tags() != 55003.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_update_dialog_filters_order() != 35068.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_toggle_peer_saved_dialog_pin() != 42161.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_upload_encrypted_file() != 26013.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_trigger_updates_sync_once() != 57841.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_upsert_dialog_filter_basic() != 61842.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_update_chat_settings() != 53806.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_upsert_dialog_filter_chatlist() != 14890.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_update_dialog_filters_order() != 40627.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_upsert_dialog_filter_with_peers() != 64708.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_upload_encrypted_file() != 33454.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_platformmediacompositionprocessor_cancel_composition_task() != 55686.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_upsert_dialog_filter_basic() != 38577.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_platformmediacompositionprocessor_compose_media_json() != 42802.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_upsert_dialog_filter_chatlist() != 62072.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_platformmediacompositionprocessor_probe_composition_capabilities_json() != 33826.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_upsert_dialog_filter_with_peers() != 21065.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_platformmediaprocessor_cancel_media_task() != 10361.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_advertise_local_peer() != 41852.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_platformmediaprocessor_probe_capabilities_json() != 23411.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_capability() != 64081.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_platformmediaprocessor_process_video_upload_json() != 3089.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_discover_peers_json() != 44711.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_cancelled() != 52395.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_drain_inbound_text_messages_json() != 12841.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_completed() != 29410.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_local_endpoint_ticket() != 16605.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_error() != 31371.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_local_peer_json() != 63619.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_progress() != 47441.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_register_discovery_peer_json() != 26650.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_progress_with_speed() != 6623.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_register_peer_ticket() != 17551.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_stage_changed() != 45064.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_send_text_to_peer() != 65219.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_cancel_failed_request() != 33334.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_start() != 62612.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_clear_all_data() != 64342.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_state() != 13510.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_clear_cache() != 21660.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_p2pchatservice_stop() != 10426.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_clear_user_data() != 33175.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_p2pdiscoveryservice_discovered_peers_json() != 54271.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_create_backup() != 24000.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_p2pdiscoveryservice_drain_updates_json() != 45548.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_disable_feature() != 33294.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_p2pdiscoveryservice_local_advertisement_json() != 52388.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_drain_file_runtime_diagnostics() != 14257.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_p2pdiscoveryservice_start() != 28312.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_attach_private_runtime_to_updates() != 12259.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_p2pdiscoveryservice_stop() != 10943.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_decrypt_private() != 64014.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_platformmediacompositionprocessor_cancel_composition_task() != 22307.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_encrypt_private_with_auto_session() != 64990.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_platformmediacompositionprocessor_compose_media_json() != 46482.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_init_private_runtime() != 10943.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_platformmediacompositionprocessor_probe_composition_capabilities_json() != 35326.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_runtime_capabilities() != 18162.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_platformmediaprocessor_cancel_media_task() != 127.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_set_chat_peer_candidates() != 34977.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_platformmediaprocessor_probe_capabilities_json() != 35073.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_set_chat_peer_mapping() != 18165.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_platformmediaprocessor_process_video_upload_json() != 62542.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_enable_feature() != 4132.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_cancelled() != 42787.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_export_data() != 49453.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_completed() != 61110.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_api_version() != 26286.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_error() != 29520.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_auth_manager() != 36396.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_progress() != 29968.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_config() != 52658.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_progress_with_speed() != 59331.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_diagnostics() != 57979.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_stage_changed() != 23562.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_enabled_features() != 57908.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_cancel_failed_request() != 45360.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_file_manager() != 55181.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_clear_all_data() != 54564.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_health_status() != 43053.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_clear_cache() != 41724.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_lifecycle_state() != 10193.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_clear_user_data() != 34577.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_network_stats() != 46384.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_create_backup() != 46988.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_pending_requests_json() != 16234.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_disable_feature() != 59229.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_performance_metrics() != 34972.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_drain_file_runtime_diagnostics() != 40153.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_sdk_version() != 734.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_attach_private_runtime_to_updates() != 43764.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_storage_stats() != 10821.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_decrypt_private() != 27025.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_import_data() != 46698.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_encrypt_private_with_auto_session() != 17139.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_initialize() != 57363.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_init_private_runtime() != 16185.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_initialize_with_options() != 42863.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_runtime_capabilities() != 45772.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_is_api_compatible() != 60602.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_set_chat_peer_candidates() != 15834.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_is_feature_enabled() != 32840.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_set_chat_peer_mapping() != 55540.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_is_initialized() != 9485.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_enable_feature() != 1480.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_is_ready() != 49682.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_export_data() != 25443.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_delete() != 61177.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_api_version() != 7963.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_get() != 53790.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_auth_manager() != 41996.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set() != 24499.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_config() != 61454.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set_ttl() != 56509.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_diagnostics() != 62559.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set_with_ttl() != 11554.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_enabled_features() != 27642.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_on_app_background() != 18430.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_file_manager() != 14904.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_on_app_foreground() != 1498.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_health_status() != 40872.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_pending_request_count() != 19977.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_lifecycle_state() != 59801.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_reset_to_defaults() != 28802.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_network_stats() != 1848.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_restart() != 40886.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_pending_requests_json() != 53359.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_restore_from_backup() != 60366.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_performance_metrics() != 41763.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_retry_all_failed_requests() != 15829.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_sdk_version() != 44484.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_retry_failed_request() != 21742.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_storage_stats() != 61667.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_run_health_check() != 14574.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_import_data() != 45942.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_set_lifecycle_policy() != 49622.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_initialize() != 58829.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_set_update_listener() != 199.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_initialize_with_options() != 42519.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_shutdown() != 61634.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_is_api_compatible() != 63164.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_subscribe_to_events() != 62602.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_is_feature_enabled() != 921.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_test_connectivity() != 32963.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_is_initialized() != 12857.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_trigger_updates_sync_once() != 10709.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_is_ready() != 9911.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_unsubscribe_from_events() != 56522.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_delete() != 52501.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_update_config() != 10950.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_get() != 11727.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_update_config_partial() != 52206.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set() != 48695.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_validate_configuration() != 33616.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set_ttl() != 50612.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkupdatelistener_on_update() != 54576.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set_with_ttl() != 12717.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_constructor_animationmanager_new() != 23880.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_on_app_background() != 61956.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_constructor_authmanager_new() != 1298.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_on_app_foreground() != 1470.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_constructor_fileclient_new() != 24000.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_pending_request_count() != 11008.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_constructor_filemanager_new() != 38920.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_report_feed_compat_usage_to_admin() != 40204.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_new() != 12243.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_reset_to_defaults() != 7130.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_restart() != 5061.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_restore_from_backup() != 24483.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_retry_all_failed_requests() != 5615.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_retry_failed_request() != 50167.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_run_health_check() != 26118.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_set_lifecycle_policy() != 59668.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_set_update_listener() != 8442.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_shutdown() != 49466.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_shutdown_with_feed_compat_report() != 40635.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_subscribe_to_events() != 657.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_sync_p2p_mailbox_once() != 27643.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_test_connectivity() != 28006.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_trigger_updates_sync_once() != 33056.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_unsubscribe_from_events() != 4382.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_update_config() != 9393.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_update_config_partial() != 58333.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_validate_configuration() != 5607.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkupdatelistener_on_update() != 56571.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_constructor_animationmanager_new() != 63703.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_constructor_authmanager_new() != 1998.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_constructor_fileclient_new() != 57978.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_constructor_filemanager_new() != 13392.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_new() != 29602.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_newwithstorageconfig() != 18615.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_constructor_p2pchatservice_new() != 53196.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_constructor_p2pdiscoveryservice_new() != 51856.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_newwithstorageconfig() != 2479.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -5667,7 +5421,7 @@ inline fun <T : Disposable?, R> T.use(block: (T) -> R) =
         }
     }
 
-/**
+/** 
  * Used to instantiate an interface without an actual pointer, for fakes in tests, mostly.
  *
  * @suppress
@@ -6097,39 +5851,39 @@ private class AndroidSystemCleanable(
     override fun clean() = cleanable.clean()
 }
 public interface AnimationManagerInterface {
-
+    
     fun `cacheStatsJson`(): kotlin.String
-
+    
     fun `clearFrameCache`()
-
+    
     fun `createPlayerJson`(`assetId`: kotlin.String, `optionsJson`: kotlin.String?): kotlin.String
-
+    
     fun `getPlayerJson`(`playerId`: kotlin.String): kotlin.String
-
+    
     fun `loadAnimationJson`(`data`: kotlin.ByteArray, `cacheKeyHint`: kotlin.String?): kotlin.String
-
+    
     fun `pause`(`playerId`: kotlin.String): kotlin.String
-
+    
     fun `play`(`playerId`: kotlin.String): kotlin.String
-
+    
     fun `releasePlayer`(`playerId`: kotlin.String)
-
+    
     fun `renderCurrentFrameJson`(`playerId`: kotlin.String): kotlin.String
-
+    
     fun `runtimeInfoJson`(): kotlin.String
-
+    
     fun `seek`(`playerId`: kotlin.String, `frameIndex`: kotlin.UInt): kotlin.String
-
+    
     fun `setLoop`(`playerId`: kotlin.String, `loopEnabled`: kotlin.Boolean): kotlin.String
-
+    
     fun `setSpeed`(`playerId`: kotlin.String, `speed`: kotlin.Float): kotlin.String
-
+    
     fun `setVisible`(`playerId`: kotlin.String, `visible`: kotlin.Boolean): kotlin.String
-
+    
     fun `stop`(`playerId`: kotlin.String): kotlin.String
-
+    
     fun `tickVisiblePlayersJson`(`deltaMs`: kotlin.ULong): kotlin.String
-
+    
     companion object
 }
 
@@ -6221,7 +5975,7 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
         }
     }
 
-
+    
     @Throws(SdkException::class)override fun `cacheStatsJson`(): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6232,21 +5986,21 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `clearFrameCache`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_animationmanager_clear_frame_cache(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `createPlayerJson`(`assetId`: kotlin.String, `optionsJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6257,9 +6011,9 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getPlayerJson`(`playerId`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6270,9 +6024,9 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `loadAnimationJson`(`data`: kotlin.ByteArray, `cacheKeyHint`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6283,9 +6037,9 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `pause`(`playerId`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6296,9 +6050,9 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `play`(`playerId`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6309,21 +6063,21 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `releasePlayer`(`playerId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_animationmanager_release_player(
         it, FfiConverterString.lower(`playerId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `renderCurrentFrameJson`(`playerId`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6334,9 +6088,9 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `runtimeInfoJson`(): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6347,9 +6101,9 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `seek`(`playerId`: kotlin.String, `frameIndex`: kotlin.UInt): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6360,9 +6114,9 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `setLoop`(`playerId`: kotlin.String, `loopEnabled`: kotlin.Boolean): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6373,9 +6127,9 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `setSpeed`(`playerId`: kotlin.String, `speed`: kotlin.Float): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6386,9 +6140,9 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `setVisible`(`playerId`: kotlin.String, `visible`: kotlin.Boolean): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6399,9 +6153,9 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `stop`(`playerId`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6412,9 +6166,9 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `tickVisiblePlayersJson`(`deltaMs`: kotlin.ULong): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6425,14 +6179,14 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
+    
 
+    
 
-
-
-
-
+    
+    
     companion object
-
+    
 }
 
 /**
@@ -6563,19 +6317,19 @@ public object FfiConverterTypeAnimationManager: FfiConverter<AnimationManager, P
 
 
 public interface AuthEventListener {
-
+    
     fun `onAuthStatusChanged`(`status`: AuthStatus)
-
+    
     fun `onLoginFailed`(`errorMessage`: kotlin.String)
-
+    
     fun `onLoginSuccess`(`session`: SessionInfo)
-
+    
     fun `onLogout`()
-
+    
     fun `onTokenExpired`()
-
+    
     fun `onTokenRefreshed`(`token`: AuthToken)
-
+    
     companion object
 }
 
@@ -6661,77 +6415,77 @@ open class AuthEventListenerImpl: Disposable, AutoCloseable, AuthEventListener {
     }
 
     override fun `onAuthStatusChanged`(`status`: AuthStatus)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_auth_status_changed(
         it, FfiConverterTypeAuthStatus.lower(`status`),_status)
 }
     }
-
-
+    
+    
 
     override fun `onLoginFailed`(`errorMessage`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_login_failed(
         it, FfiConverterString.lower(`errorMessage`),_status)
 }
     }
-
-
+    
+    
 
     override fun `onLoginSuccess`(`session`: SessionInfo)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_login_success(
         it, FfiConverterTypeSessionInfo.lower(`session`),_status)
 }
     }
-
-
+    
+    
 
     override fun `onLogout`()
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_logout(
         it, _status)
 }
     }
-
-
+    
+    
 
     override fun `onTokenExpired`()
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_token_expired(
         it, _status)
 }
     }
-
-
+    
+    
 
     override fun `onTokenRefreshed`(`token`: AuthToken)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_token_refreshed(
         it, FfiConverterTypeAuthToken.lower(`token`),_status)
 }
     }
+    
+    
 
+    
 
-
-
-
-
-
+    
+    
     companion object
-
+    
 }
 // Magic number for the Rust proxy to call using the same mechanism as every other method,
 // to free the callback once it's dropped by Rust.
@@ -6991,53 +6745,53 @@ public object FfiConverterTypeAuthEventListener: FfiConverter<AuthEventListener,
 
 
 public interface AuthManagerInterface {
-
+    
     fun `changePassword`(`oldPassword`: kotlin.String, `newPassword`: kotlin.String)
-
+    
     fun `disableMfa`()
-
+    
     fun `enableMfa`(`method`: kotlin.String)
-
+    
     fun `getAccessToken`(): kotlin.String?
-
+    
     fun `getAuthStatus`(): AuthStatus
-
+    
     fun `getRefreshToken`(): kotlin.String?
-
+    
     fun `getSessionInfo`(): SessionInfo?
-
+    
     fun `getSupportedAuthMethods`(): List<kotlin.String>
-
+    
     fun `getTokenExpiry`(): kotlin.ULong?
-
+    
     fun `getTokenInfo`(): AuthToken?
-
+    
     fun `isAuthenticated`(): kotlin.Boolean
-
+    
     fun `isTokenExpired`(): kotlin.Boolean
-
+    
     fun `login`(`username`: kotlin.String, `password`: kotlin.String)
-
+    
     fun `loginWithToken`(`token`: kotlin.String)
-
+    
     fun `logout`()
-
+    
     fun `logoutAllDevices`()
-
+    
     fun `refreshToken`()
-
+    
     fun `resetPassword`(`email`: kotlin.String)
-
+    
     fun `revokeToken`()
-
+    
     fun `setAuthEventListener`(`listener`: AuthEventListener?)
-
+    
     fun `updateSessionMetadata`(`metadata`: Map<kotlin.String, kotlin.String>)
-
+    
     fun `validateCredentials`(`username`: kotlin.String, `password`: kotlin.String)
-
+    
     fun `verifyMfaCode`(`code`: kotlin.String)
-
+    
     companion object
 }
 
@@ -7129,41 +6883,41 @@ open class AuthManager: Disposable, AutoCloseable, AuthManagerInterface {
         }
     }
 
-
+    
     @Throws(SdkException::class)override fun `changePassword`(`oldPassword`: kotlin.String, `newPassword`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_change_password(
         it, FfiConverterString.lower(`oldPassword`),FfiConverterString.lower(`newPassword`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `disableMfa`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_disable_mfa(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `enableMfa`(`method`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_enable_mfa(
         it, FfiConverterString.lower(`method`),_status)
 }
     }
-
-
+    
+    
 
     override fun `getAccessToken`(): kotlin.String? {
             return FfiConverterOptionalString.lift(
@@ -7175,7 +6929,7 @@ open class AuthManager: Disposable, AutoCloseable, AuthManagerInterface {
     }
     )
     }
-
+    
 
     override fun `getAuthStatus`(): AuthStatus {
             return FfiConverterTypeAuthStatus.lift(
@@ -7187,7 +6941,7 @@ open class AuthManager: Disposable, AutoCloseable, AuthManagerInterface {
     }
     )
     }
-
+    
 
     override fun `getRefreshToken`(): kotlin.String? {
             return FfiConverterOptionalString.lift(
@@ -7199,7 +6953,7 @@ open class AuthManager: Disposable, AutoCloseable, AuthManagerInterface {
     }
     )
     }
-
+    
 
     override fun `getSessionInfo`(): SessionInfo? {
             return FfiConverterOptionalTypeSessionInfo.lift(
@@ -7211,7 +6965,7 @@ open class AuthManager: Disposable, AutoCloseable, AuthManagerInterface {
     }
     )
     }
-
+    
 
     override fun `getSupportedAuthMethods`(): List<kotlin.String> {
             return FfiConverterSequenceString.lift(
@@ -7223,7 +6977,7 @@ open class AuthManager: Disposable, AutoCloseable, AuthManagerInterface {
     }
     )
     }
-
+    
 
     override fun `getTokenExpiry`(): kotlin.ULong? {
             return FfiConverterOptionalULong.lift(
@@ -7235,7 +6989,7 @@ open class AuthManager: Disposable, AutoCloseable, AuthManagerInterface {
     }
     )
     }
-
+    
 
     override fun `getTokenInfo`(): AuthToken? {
             return FfiConverterOptionalTypeAuthToken.lift(
@@ -7247,7 +7001,7 @@ open class AuthManager: Disposable, AutoCloseable, AuthManagerInterface {
     }
     )
     }
-
+    
 
     override fun `isAuthenticated`(): kotlin.Boolean {
             return FfiConverterBoolean.lift(
@@ -7259,7 +7013,7 @@ open class AuthManager: Disposable, AutoCloseable, AuthManagerInterface {
     }
     )
     }
-
+    
 
     override fun `isTokenExpired`(): kotlin.Boolean {
             return FfiConverterBoolean.lift(
@@ -7271,145 +7025,145 @@ open class AuthManager: Disposable, AutoCloseable, AuthManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `login`(`username`: kotlin.String, `password`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_login(
         it, FfiConverterString.lower(`username`),FfiConverterString.lower(`password`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `loginWithToken`(`token`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_login_with_token(
         it, FfiConverterString.lower(`token`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `logout`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_logout(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `logoutAllDevices`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_logout_all_devices(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `refreshToken`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_refresh_token(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `resetPassword`(`email`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_reset_password(
         it, FfiConverterString.lower(`email`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `revokeToken`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_revoke_token(
         it, _status)
 }
     }
-
-
+    
+    
 
     override fun `setAuthEventListener`(`listener`: AuthEventListener?)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_set_auth_event_listener(
         it, FfiConverterOptionalTypeAuthEventListener.lower(`listener`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `updateSessionMetadata`(`metadata`: Map<kotlin.String, kotlin.String>)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_update_session_metadata(
         it, FfiConverterMapStringString.lower(`metadata`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `validateCredentials`(`username`: kotlin.String, `password`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_validate_credentials(
         it, FfiConverterString.lower(`username`),FfiConverterString.lower(`password`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `verifyMfaCode`(`code`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_verify_mfa_code(
         it, FfiConverterString.lower(`code`),_status)
 }
     }
+    
+    
 
+    
 
-
-
-
-
-
+    
+    
     companion object
-
+    
 }
 
 /**
@@ -7540,15 +7294,15 @@ public object FfiConverterTypeAuthManager: FfiConverter<AuthManager, Pointer> {
 
 
 public interface ConnectionStateListener {
-
+    
     fun `onConnectionError`(`errorMessage`: kotlin.String)
-
+    
     fun `onNetworkQualityChanged`(`qualityScore`: kotlin.Double)
-
+    
     fun `onReconnectAttempt`(`attemptNumber`: kotlin.UInt, `maxAttempts`: kotlin.UInt)
-
+    
     fun `onStateChange`(`state`: ConnectionState)
-
+    
     companion object
 }
 
@@ -7634,55 +7388,55 @@ open class ConnectionStateListenerImpl: Disposable, AutoCloseable, ConnectionSta
     }
 
     override fun `onConnectionError`(`errorMessage`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_connection_error(
         it, FfiConverterString.lower(`errorMessage`),_status)
 }
     }
-
-
+    
+    
 
     override fun `onNetworkQualityChanged`(`qualityScore`: kotlin.Double)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_network_quality_changed(
         it, FfiConverterDouble.lower(`qualityScore`),_status)
 }
     }
-
-
+    
+    
 
     override fun `onReconnectAttempt`(`attemptNumber`: kotlin.UInt, `maxAttempts`: kotlin.UInt)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_reconnect_attempt(
         it, FfiConverterUInt.lower(`attemptNumber`),FfiConverterUInt.lower(`maxAttempts`),_status)
 }
     }
-
-
+    
+    
 
     override fun `onStateChange`(`state`: ConnectionState)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_state_change(
         it, FfiConverterTypeConnectionState.lower(`state`),_status)
 }
     }
+    
+    
 
+    
 
-
-
-
-
-
+    
+    
     companion object
-
+    
 }
 
 
@@ -7888,57 +7642,57 @@ public object FfiConverterTypeConnectionStateListener: FfiConverter<ConnectionSt
 
 
 public interface FileClientInterface {
-
+    
     fun `abortChunkedUpload`(`uploadId`: kotlin.String)
-
+    
     fun `appId`(): kotlin.Long
-
+    
     fun `calculateFileChecksum`(`fileData`: kotlin.ByteArray): kotlin.String
-
+    
     fun `cancelOperation`(`operationId`: kotlin.String)
-
+    
     fun `completeChunkedUpload`(`uploadId`: kotlin.String): kotlin.String
-
+    
     fun `copyFile`(`fileId`: kotlin.String, `newFilename`: kotlin.String): kotlin.String
-
+    
     fun `deleteFile`(`fileId`: kotlin.String)
-
+    
     fun `downloadRange`(`fileId`: kotlin.String, `startByte`: kotlin.ULong, `endByte`: kotlin.ULong, `progressListener`: ProgressListener?): kotlin.ByteArray
-
+    
     fun `downloadWithProgress`(`fileId`: kotlin.String, `progressListener`: ProgressListener?): kotlin.ByteArray
-
+    
     fun `drainFileRuntimeDiagnostics`(): List<FileRuntimeDiagnostic>
-
+    
     fun `generateFileId`(`appId`: kotlin.Long, `userId`: kotlin.Long, `encryptType`: kotlin.Int, `contentType`: kotlin.Int, `bucket`: kotlin.String): kotlin.String
-
+    
     fun `getActiveOperations`(): List<FileOperation>
-
+    
     fun `getFileInfo`(`fileId`: kotlin.String): FileInfo
-
+    
     fun `getOperationStatus`(`operationId`: kotlin.String): FileOperation
-
+    
     fun `listFiles`(`limit`: kotlin.UInt?, `cursor`: kotlin.String?): List<FileInfo>
-
+    
     fun `pauseOperation`(`operationId`: kotlin.String)
-
+    
     fun `resumeOperation`(`operationId`: kotlin.String)
-
+    
     fun `setAppId`(`appId`: kotlin.Long)
-
+    
     fun `setFileOperationListener`(`listener`: FileOperationListener?)
-
+    
     fun `startChunkedUpload`(`filename`: kotlin.String, `totalSize`: kotlin.ULong, `metadata`: Map<kotlin.String, kotlin.String>?): kotlin.String
-
+    
     fun `updateFileMetadata`(`fileId`: kotlin.String, `metadata`: Map<kotlin.String, kotlin.String>)
-
+    
     fun `uploadChunk`(`uploadId`: kotlin.String, `chunkIndex`: kotlin.UInt, `chunkData`: kotlin.ByteArray, `progressListener`: ProgressListener?)
-
+    
     fun `uploadFileWithMetadata`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `metadata`: Map<kotlin.String, kotlin.String>?, `progressListener`: ProgressListener?): kotlin.String
-
+    
     fun `uploadWithProgress`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `progressListener`: ProgressListener?): kotlin.String
-
+    
     fun `verifyFileIntegrity`(`fileId`: kotlin.String, `expectedChecksum`: kotlin.String)
-
+    
     companion object
 }
 
@@ -8030,17 +7784,17 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
         }
     }
 
-
+    
     @Throws(SdkException::class)override fun `abortChunkedUpload`(`uploadId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileclient_abort_chunked_upload(
         it, FfiConverterString.lower(`uploadId`),_status)
 }
     }
-
-
+    
+    
 
     override fun `appId`(): kotlin.Long {
             return FfiConverterLong.lift(
@@ -8052,9 +7806,9 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `calculateFileChecksum`(`fileData`: kotlin.ByteArray): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -8065,21 +7819,21 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `cancelOperation`(`operationId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileclient_cancel_operation(
         it, FfiConverterString.lower(`operationId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `completeChunkedUpload`(`uploadId`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -8090,9 +7844,9 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `copyFile`(`fileId`: kotlin.String, `newFilename`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -8103,21 +7857,21 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `deleteFile`(`fileId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileclient_delete_file(
         it, FfiConverterString.lower(`fileId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `downloadRange`(`fileId`: kotlin.String, `startByte`: kotlin.ULong, `endByte`: kotlin.ULong, `progressListener`: ProgressListener?): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     callWithPointer {
@@ -8128,9 +7882,9 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `downloadWithProgress`(`fileId`: kotlin.String, `progressListener`: ProgressListener?): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     callWithPointer {
@@ -8141,9 +7895,9 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `drainFileRuntimeDiagnostics`(): List<FileRuntimeDiagnostic> {
             return FfiConverterSequenceTypeFileRuntimeDiagnostic.lift(
     callWithPointer {
@@ -8154,9 +7908,9 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `generateFileId`(`appId`: kotlin.Long, `userId`: kotlin.Long, `encryptType`: kotlin.Int, `contentType`: kotlin.Int, `bucket`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -8167,7 +7921,7 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     }
     )
     }
-
+    
 
     override fun `getActiveOperations`(): List<FileOperation> {
             return FfiConverterSequenceTypeFileOperation.lift(
@@ -8179,9 +7933,9 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getFileInfo`(`fileId`: kotlin.String): FileInfo {
             return FfiConverterTypeFileInfo.lift(
     callWithPointer {
@@ -8192,9 +7946,9 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getOperationStatus`(`operationId`: kotlin.String): FileOperation {
             return FfiConverterTypeFileOperation.lift(
     callWithPointer {
@@ -8205,9 +7959,9 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `listFiles`(`limit`: kotlin.UInt?, `cursor`: kotlin.String?): List<FileInfo> {
             return FfiConverterSequenceTypeFileInfo.lift(
     callWithPointer {
@@ -8218,56 +7972,56 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `pauseOperation`(`operationId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileclient_pause_operation(
         it, FfiConverterString.lower(`operationId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `resumeOperation`(`operationId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileclient_resume_operation(
         it, FfiConverterString.lower(`operationId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `setAppId`(`appId`: kotlin.Long)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileclient_set_app_id(
         it, FfiConverterLong.lower(`appId`),_status)
 }
     }
-
-
+    
+    
 
     override fun `setFileOperationListener`(`listener`: FileOperationListener?)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileclient_set_file_operation_listener(
         it, FfiConverterOptionalTypeFileOperationListener.lower(`listener`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `startChunkedUpload`(`filename`: kotlin.String, `totalSize`: kotlin.ULong, `metadata`: Map<kotlin.String, kotlin.String>?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -8278,33 +8032,33 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `updateFileMetadata`(`fileId`: kotlin.String, `metadata`: Map<kotlin.String, kotlin.String>)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileclient_update_file_metadata(
         it, FfiConverterString.lower(`fileId`),FfiConverterMapStringString.lower(`metadata`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `uploadChunk`(`uploadId`: kotlin.String, `chunkIndex`: kotlin.UInt, `chunkData`: kotlin.ByteArray, `progressListener`: ProgressListener?)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileclient_upload_chunk(
         it, FfiConverterString.lower(`uploadId`),FfiConverterUInt.lower(`chunkIndex`),FfiConverterByteArray.lower(`chunkData`),FfiConverterOptionalTypeProgressListener.lower(`progressListener`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `uploadFileWithMetadata`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `metadata`: Map<kotlin.String, kotlin.String>?, `progressListener`: ProgressListener?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -8315,9 +8069,9 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `uploadWithProgress`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `progressListener`: ProgressListener?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -8328,26 +8082,26 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `verifyFileIntegrity`(`fileId`: kotlin.String, `expectedChecksum`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileclient_verify_file_integrity(
         it, FfiConverterString.lower(`fileId`),FfiConverterString.lower(`expectedChecksum`),_status)
 }
     }
+    
+    
 
+    
 
-
-
-
-
-
+    
+    
     companion object
-
+    
 }
 
 /**
@@ -8478,213 +8232,213 @@ public object FfiConverterTypeFileClient: FfiConverter<FileClient, Pointer> {
 
 
 public interface FileManagerInterface {
-
+    
     fun `applyCacheCleanupPolicy`(): kotlin.ULong
-
+    
     fun `cancelFileResourceTask`(`taskId`: kotlin.String)
-
+    
     fun `cancelMediaTask`(`taskId`: kotlin.String)
-
+    
     fun `cancelTransfer`(`taskId`: kotlin.String)
-
+    
     fun `clearCache`()
-
+    
     fun `clearCacheForFile`(`fileId`: kotlin.String)
-
+    
     fun `compressCachedImage`(`fileId`: kotlin.String, `quality`: kotlin.UByte): kotlin.String
-
+    
     fun `cropCachedImage`(`fileId`: kotlin.String, `targetWidth`: kotlin.UInt, `targetHeight`: kotlin.UInt): kotlin.String
-
+    
     fun `decodeCachedWebmFirstFramePng`(`fileId`: kotlin.String): kotlin.String
-
+    
     fun `decodeCachedWebmFrameSequenceJson`(`fileId`: kotlin.String, `maxFrames`: kotlin.UInt, `fallbackFrameIntervalMs`: kotlin.UInt): kotlin.String
-
+    
     fun `decodeCachedWebmRgbaFrameSequenceJson`(`fileId`: kotlin.String, `maxFrames`: kotlin.UInt, `fallbackFrameIntervalMs`: kotlin.UInt): kotlin.String
-
+    
     fun `deleteMultipleFiles`(`fileIds`: List<kotlin.String>)
-
+    
     fun `downloadFile`(`fileId`: kotlin.String, `progressListener`: ProgressListener?): kotlin.ByteArray
-
+    
     fun `downloadFileChunkedToPath`(`fileId`: kotlin.String, `localPath`: kotlin.String, `chunkSize`: kotlin.ULong, `progressListener`: ProgressListener?)
-
+    
     fun `downloadFileToPath`(`fileId`: kotlin.String, `localPath`: kotlin.String, `progressListener`: ProgressListener?): kotlin.ByteArray
-
+    
     fun `downloadMultipleFiles`(`fileIds`: List<kotlin.String>, `progressListener`: ProgressListener?): List<kotlin.ByteArray>
-
+    
     fun `drainFileRuntimeDiagnostics`(): List<FileRuntimeDiagnostic>
-
+    
     fun `enqueueDownloadFile`(`fileId`: kotlin.String): FileTransferTask
-
+    
     fun `enqueueDownloadFileToPath`(`fileId`: kotlin.String, `localPath`: kotlin.String): FileTransferTask
-
+    
     fun `enqueueGetOrPrepareFileToPathJson`(`fileId`: kotlin.String, `localPath`: kotlin.String, `optionsJson`: kotlin.String?): kotlin.String
-
+    
     fun `enqueueGetOrPrepareMediaJson`(`fileId`: kotlin.String, `optionsJson`: kotlin.String?): kotlin.String
-
+    
     fun `enqueueMediaCompositionJson`(`requestJson`: kotlin.String): MediaTask
-
+    
     fun `enqueueMediaCompositionJsonWithProgress`(`requestJson`: kotlin.String, `progressListener`: ProgressListener?): MediaTask
-
+    
     fun `enqueueMediaTaskJson`(`requestJson`: kotlin.String): MediaTask
-
+    
     fun `enqueueMediaTaskJsonWithProgress`(`requestJson`: kotlin.String, `progressListener`: ProgressListener?): MediaTask
-
+    
     fun `enqueuePrepareAndUploadFileFromBytesJson`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `mimeType`: kotlin.String?, `uploadOptionsJson`: kotlin.String?): kotlin.String
-
+    
     fun `enqueuePrepareAndUploadFileFromPathJson`(`localPath`: kotlin.String, `mimeType`: kotlin.String?, `uploadOptionsJson`: kotlin.String?): kotlin.String
-
+    
     fun `enqueuePrepareAndUploadVideoExtractingCoverJson`(`videoLocalFileId`: kotlin.String, `optionsJson`: kotlin.String?): kotlin.String
-
+    
     fun `enqueuePrepareAndUploadVideoWithCoverJson`(`videoLocalFileId`: kotlin.String, `coverLocalFileId`: kotlin.String, `optionsJson`: kotlin.String?): kotlin.String
-
+    
     fun `enqueueUploadCachedFileJson`(`localFileId`: kotlin.String, `optionsJson`: kotlin.String?): kotlin.String
-
+    
     fun `enqueueUploadFile`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String): FileTransferTask
-
+    
     fun `ffmpegProbeJson`(): kotlin.String
-
+    
     fun `getCacheLimit`(): kotlin.ULong
-
+    
     fun `getCacheSize`(): kotlin.ULong
-
+    
     fun `getCacheStatsReportJson`(): kotlin.String
-
+    
     fun `getCachedFiles`(): List<FileInfo>
-
+    
     fun `getChunkSize`(): kotlin.UInt
-
+    
     fun `getFileResourceTaskJson`(`taskId`: kotlin.String): kotlin.String
-
+    
     fun `getFileResourceTaskRequestJson`(`taskId`: kotlin.String): kotlin.String?
-
+    
     fun `getFileSendRecord`(`recordId`: kotlin.String): FileSendRecord
-
+    
     fun `getMaxConcurrentOperations`(): kotlin.UInt
-
+    
     fun `getMediaTaskJson`(`taskId`: kotlin.String): kotlin.String
-
+    
     fun `getNetworkStats`(): NetworkStats
-
+    
     fun `getOrDownloadCachedFileJson`(`fileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
-
+    
     fun `getOrDownloadCachedVariantJson`(`fileId`: kotlin.String, `variantJson`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
-
+    
     fun `getOrPrepareFileJson`(`fileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
-
+    
     fun `getOrPrepareMediaJson`(`fileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
-
+    
     fun `getResumableOperations`(): List<FileOperation>
-
+    
     fun `getStorageStats`(): StorageStats
-
+    
     fun `getTransferTask`(`taskId`: kotlin.String): FileTransferTask
-
+    
     fun `importLocalMediaFile`(`localPath`: kotlin.String, `fileIdHint`: kotlin.String?): kotlin.String
-
+    
     fun `isFileSynced`(`fileId`: kotlin.String): kotlin.Boolean
-
+    
     fun `listFileResourceTasksJson`(): kotlin.String
-
+    
     fun `listFileSendRecords`(`fileId`: kotlin.String?, `status`: kotlin.String?): List<FileSendRecord>
-
+    
     fun `listMediaTasksJson`(`status`: kotlin.String?): kotlin.String
-
+    
     fun `listTransferTasks`(`kind`: FileTransferKind?, `status`: FileTransferStatus?): List<FileTransferTask>
-
+    
     fun `mediaCompositionCapabilitiesJson`(): kotlin.String
-
+    
     fun `optimizeCache`()
-
+    
     fun `pauseAllDownloads`()
-
+    
     fun `pauseAllUploads`()
-
+    
     fun `pauseFileResourceTask`(`taskId`: kotlin.String)
-
+    
     fun `pauseTransfer`(`taskId`: kotlin.String)
-
+    
     fun `prepareAndUploadFileFromBytesJson`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `mimeType`: kotlin.String?, `uploadOptionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
-
+    
     fun `prepareAndUploadFileFromPathJson`(`localPath`: kotlin.String, `mimeType`: kotlin.String?, `uploadOptionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
-
+    
     fun `prepareAndUploadVideoExtractingCoverJson`(`videoLocalFileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
-
+    
     fun `prepareAndUploadVideoWithCoverJson`(`videoLocalFileId`: kotlin.String, `coverLocalFileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
-
+    
     fun `prepareLocalFileFromBytesJson`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `mimeType`: kotlin.String?): kotlin.String
-
+    
     fun `prepareLocalFileFromPathJson`(`localPath`: kotlin.String, `mimeType`: kotlin.String?): kotlin.String
-
+    
     fun `probeCachedFileJson`(`fileId`: kotlin.String, `variantJson`: kotlin.String?): kotlin.String
-
+    
     fun `probeCachedMediaJson`(`fileId`: kotlin.String): kotlin.String
-
+    
     fun `reconcileCacheIndexJson`(): kotlin.String
-
+    
     fun `recordFileSend`(`fileId`: kotlin.String, `recipient`: kotlin.String, `caption`: kotlin.String?, `messageId`: kotlin.String?, `transferTaskId`: kotlin.String?): FileSendRecord
-
+    
     fun `releaseUsableFile`(`handleId`: kotlin.String)
-
+    
     fun `removeCachedFileFamily`(`fileId`: kotlin.String)
-
+    
     fun `removeCachedVariantJson`(`fileId`: kotlin.String, `variantJson`: kotlin.String)
-
+    
     fun `removeFileResourceTask`(`taskId`: kotlin.String)
-
+    
     fun `removeFileSendRecord`(`recordId`: kotlin.String)
-
+    
     fun `removeFileSendRecordsForFile`(`fileId`: kotlin.String): kotlin.ULong
-
+    
     fun `removeTransfer`(`taskId`: kotlin.String)
-
+    
     fun `resumeAllDownloads`()
-
+    
     fun `resumeAllUploads`()
-
+    
     fun `resumeDownload`(`downloadId`: kotlin.String, `progressListener`: ProgressListener?)
-
+    
     fun `resumeFileResourceTask`(`taskId`: kotlin.String)
-
+    
     fun `resumeTransfer`(`taskId`: kotlin.String)
-
+    
     fun `resumeUpload`(`uploadId`: kotlin.String, `progressListener`: ProgressListener?)
-
+    
     fun `retryTransfer`(`taskId`: kotlin.String)
-
+    
     fun `searchCachedFilesJson`(`keyword`: kotlin.String?, `bucket`: kotlin.String?, `domain`: kotlin.String?, `sceneKey`: kotlin.String?, `mimePrefix`: kotlin.String?, `limit`: kotlin.UInt): kotlin.String
-
+    
     fun `setCacheCleanupPolicy`(`maxSizeBytes`: kotlin.ULong, `targetSizeBytes`: kotlin.ULong, `strategy`: kotlin.Int, `keepRecentFiles`: kotlin.UInt)
-
+    
     fun `setCacheLimit`(`limit`: kotlin.ULong)
-
+    
     fun `setChunkSize`(`chunkSize`: kotlin.UInt)
-
+    
     fun `setDownloadConcurrency`(`maxDownloads`: kotlin.UInt)
-
+    
     fun `setFileOperationListener`(`listener`: FileOperationListener?)
-
+    
     fun `setMaxConcurrentOperations`(`maxOperations`: kotlin.UInt)
-
+    
     fun `setPlatformMediaCompositionProcessor`(`processor`: PlatformMediaCompositionProcessor?)
-
+    
     fun `setPlatformMediaProcessor`(`processor`: PlatformMediaProcessor?)
-
+    
     fun `setUploadConcurrency`(`maxUploads`: kotlin.UInt)
-
+    
     fun `syncFile`(`fileId`: kotlin.String)
-
+    
     fun `syncWithServer`()
-
+    
     fun `updateFileSendRecordStatus`(`recordId`: kotlin.String, `status`: kotlin.String, `messageId`: kotlin.String?, `errorMessage`: kotlin.String?): FileSendRecord
-
+    
     fun `uploadCachedFileJson`(`localFileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
-
+    
     fun `uploadLargeFile`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `progressListener`: ProgressListener?): kotlin.String
-
+    
     fun `uploadLargeFileWithOptions`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `metadata`: Map<kotlin.String, kotlin.String>?, `enableCompression`: kotlin.Boolean, `enableEncryption`: kotlin.Boolean, `progressListener`: ProgressListener?): kotlin.String
-
+    
     fun `uploadMultipleFiles`(`filesData`: List<kotlin.ByteArray>, `filenames`: List<kotlin.String>, `progressListener`: ProgressListener?): List<kotlin.String>
-
+    
     companion object
 }
 
@@ -8776,7 +8530,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
         }
     }
 
-
+    
     @Throws(SdkException::class)override fun `applyCacheCleanupPolicy`(): kotlin.ULong {
             return FfiConverterULong.lift(
     callWithPointer {
@@ -8787,67 +8541,67 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `cancelFileResourceTask`(`taskId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_cancel_file_resource_task(
         it, FfiConverterString.lower(`taskId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `cancelMediaTask`(`taskId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_cancel_media_task(
         it, FfiConverterString.lower(`taskId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `cancelTransfer`(`taskId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_cancel_transfer(
         it, FfiConverterString.lower(`taskId`),_status)
 }
     }
-
-
+    
+    
 
     override fun `clearCache`()
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_clear_cache(
         it, _status)
 }
     }
-
-
+    
+    
 
     override fun `clearCacheForFile`(`fileId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_clear_cache_for_file(
         it, FfiConverterString.lower(`fileId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `compressCachedImage`(`fileId`: kotlin.String, `quality`: kotlin.UByte): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -8858,9 +8612,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `cropCachedImage`(`fileId`: kotlin.String, `targetWidth`: kotlin.UInt, `targetHeight`: kotlin.UInt): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -8871,9 +8625,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `decodeCachedWebmFirstFramePng`(`fileId`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -8884,9 +8638,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `decodeCachedWebmFrameSequenceJson`(`fileId`: kotlin.String, `maxFrames`: kotlin.UInt, `fallbackFrameIntervalMs`: kotlin.UInt): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -8897,9 +8651,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `decodeCachedWebmRgbaFrameSequenceJson`(`fileId`: kotlin.String, `maxFrames`: kotlin.UInt, `fallbackFrameIntervalMs`: kotlin.UInt): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -8910,21 +8664,21 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `deleteMultipleFiles`(`fileIds`: List<kotlin.String>)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_delete_multiple_files(
         it, FfiConverterSequenceString.lower(`fileIds`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `downloadFile`(`fileId`: kotlin.String, `progressListener`: ProgressListener?): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     callWithPointer {
@@ -8935,21 +8689,21 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `downloadFileChunkedToPath`(`fileId`: kotlin.String, `localPath`: kotlin.String, `chunkSize`: kotlin.ULong, `progressListener`: ProgressListener?)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_download_file_chunked_to_path(
         it, FfiConverterString.lower(`fileId`),FfiConverterString.lower(`localPath`),FfiConverterULong.lower(`chunkSize`),FfiConverterOptionalTypeProgressListener.lower(`progressListener`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `downloadFileToPath`(`fileId`: kotlin.String, `localPath`: kotlin.String, `progressListener`: ProgressListener?): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     callWithPointer {
@@ -8960,9 +8714,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `downloadMultipleFiles`(`fileIds`: List<kotlin.String>, `progressListener`: ProgressListener?): List<kotlin.ByteArray> {
             return FfiConverterSequenceByteArray.lift(
     callWithPointer {
@@ -8973,9 +8727,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `drainFileRuntimeDiagnostics`(): List<FileRuntimeDiagnostic> {
             return FfiConverterSequenceTypeFileRuntimeDiagnostic.lift(
     callWithPointer {
@@ -8986,9 +8740,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `enqueueDownloadFile`(`fileId`: kotlin.String): FileTransferTask {
             return FfiConverterTypeFileTransferTask.lift(
     callWithPointer {
@@ -8999,9 +8753,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `enqueueDownloadFileToPath`(`fileId`: kotlin.String, `localPath`: kotlin.String): FileTransferTask {
             return FfiConverterTypeFileTransferTask.lift(
     callWithPointer {
@@ -9012,9 +8766,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `enqueueGetOrPrepareFileToPathJson`(`fileId`: kotlin.String, `localPath`: kotlin.String, `optionsJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -9025,9 +8779,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `enqueueGetOrPrepareMediaJson`(`fileId`: kotlin.String, `optionsJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -9038,9 +8792,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `enqueueMediaCompositionJson`(`requestJson`: kotlin.String): MediaTask {
             return FfiConverterTypeMediaTask.lift(
     callWithPointer {
@@ -9051,9 +8805,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `enqueueMediaCompositionJsonWithProgress`(`requestJson`: kotlin.String, `progressListener`: ProgressListener?): MediaTask {
             return FfiConverterTypeMediaTask.lift(
     callWithPointer {
@@ -9064,9 +8818,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `enqueueMediaTaskJson`(`requestJson`: kotlin.String): MediaTask {
             return FfiConverterTypeMediaTask.lift(
     callWithPointer {
@@ -9077,9 +8831,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `enqueueMediaTaskJsonWithProgress`(`requestJson`: kotlin.String, `progressListener`: ProgressListener?): MediaTask {
             return FfiConverterTypeMediaTask.lift(
     callWithPointer {
@@ -9090,9 +8844,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `enqueuePrepareAndUploadFileFromBytesJson`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `mimeType`: kotlin.String?, `uploadOptionsJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -9103,9 +8857,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `enqueuePrepareAndUploadFileFromPathJson`(`localPath`: kotlin.String, `mimeType`: kotlin.String?, `uploadOptionsJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -9116,9 +8870,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `enqueuePrepareAndUploadVideoExtractingCoverJson`(`videoLocalFileId`: kotlin.String, `optionsJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -9129,9 +8883,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `enqueuePrepareAndUploadVideoWithCoverJson`(`videoLocalFileId`: kotlin.String, `coverLocalFileId`: kotlin.String, `optionsJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -9142,9 +8896,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `enqueueUploadCachedFileJson`(`localFileId`: kotlin.String, `optionsJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -9155,9 +8909,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `enqueueUploadFile`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String): FileTransferTask {
             return FfiConverterTypeFileTransferTask.lift(
     callWithPointer {
@@ -9168,7 +8922,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
-
+    
 
     override fun `ffmpegProbeJson`(): kotlin.String {
             return FfiConverterString.lift(
@@ -9180,7 +8934,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
-
+    
 
     override fun `getCacheLimit`(): kotlin.ULong {
             return FfiConverterULong.lift(
@@ -9192,7 +8946,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
-
+    
 
     override fun `getCacheSize`(): kotlin.ULong {
             return FfiConverterULong.lift(
@@ -9204,9 +8958,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getCacheStatsReportJson`(): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -9217,7 +8971,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
-
+    
 
     override fun `getCachedFiles`(): List<FileInfo> {
             return FfiConverterSequenceTypeFileInfo.lift(
@@ -9229,7 +8983,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
-
+    
 
     override fun `getChunkSize`(): kotlin.UInt {
             return FfiConverterUInt.lift(
@@ -9241,9 +8995,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getFileResourceTaskJson`(`taskId`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -9254,9 +9008,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getFileResourceTaskRequestJson`(`taskId`: kotlin.String): kotlin.String? {
             return FfiConverterOptionalString.lift(
     callWithPointer {
@@ -9267,9 +9021,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getFileSendRecord`(`recordId`: kotlin.String): FileSendRecord {
             return FfiConverterTypeFileSendRecord.lift(
     callWithPointer {
@@ -9280,7 +9034,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
-
+    
 
     override fun `getMaxConcurrentOperations`(): kotlin.UInt {
             return FfiConverterUInt.lift(
@@ -9292,9 +9046,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getMediaTaskJson`(`taskId`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -9305,7 +9059,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
-
+    
 
     override fun `getNetworkStats`(): NetworkStats {
             return FfiConverterTypeNetworkStats.lift(
@@ -9317,9 +9071,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getOrDownloadCachedFileJson`(`fileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -9330,9 +9084,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getOrDownloadCachedVariantJson`(`fileId`: kotlin.String, `variantJson`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -9343,9 +9097,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getOrPrepareFileJson`(`fileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -9356,9 +9110,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getOrPrepareMediaJson`(`fileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -9369,7 +9123,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
-
+    
 
     override fun `getResumableOperations`(): List<FileOperation> {
             return FfiConverterSequenceTypeFileOperation.lift(
@@ -9381,7 +9135,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
-
+    
 
     override fun `getStorageStats`(): StorageStats {
             return FfiConverterTypeStorageStats.lift(
@@ -9393,9 +9147,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getTransferTask`(`taskId`: kotlin.String): FileTransferTask {
             return FfiConverterTypeFileTransferTask.lift(
     callWithPointer {
@@ -9406,9 +9160,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `importLocalMediaFile`(`localPath`: kotlin.String, `fileIdHint`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -9419,7 +9173,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
-
+    
 
     override fun `isFileSynced`(`fileId`: kotlin.String): kotlin.Boolean {
             return FfiConverterBoolean.lift(
@@ -9431,9 +9185,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `listFileResourceTasksJson`(): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -9444,9 +9198,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `listFileSendRecords`(`fileId`: kotlin.String?, `status`: kotlin.String?): List<FileSendRecord> {
             return FfiConverterSequenceTypeFileSendRecord.lift(
     callWithPointer {
@@ -9457,9 +9211,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `listMediaTasksJson`(`status`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -9470,7 +9224,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
-
+    
 
     override fun `listTransferTasks`(`kind`: FileTransferKind?, `status`: FileTransferStatus?): List<FileTransferTask> {
             return FfiConverterSequenceTypeFileTransferTask.lift(
@@ -9482,7 +9236,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
-
+    
 
     override fun `mediaCompositionCapabilitiesJson`(): kotlin.String {
             return FfiConverterString.lift(
@@ -9494,69 +9248,69 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `optimizeCache`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_optimize_cache(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `pauseAllDownloads`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_pause_all_downloads(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `pauseAllUploads`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_pause_all_uploads(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `pauseFileResourceTask`(`taskId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_pause_file_resource_task(
         it, FfiConverterString.lower(`taskId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `pauseTransfer`(`taskId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_pause_transfer(
         it, FfiConverterString.lower(`taskId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `prepareAndUploadFileFromBytesJson`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `mimeType`: kotlin.String?, `uploadOptionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -9567,9 +9321,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `prepareAndUploadFileFromPathJson`(`localPath`: kotlin.String, `mimeType`: kotlin.String?, `uploadOptionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -9580,9 +9334,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `prepareAndUploadVideoExtractingCoverJson`(`videoLocalFileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -9593,9 +9347,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `prepareAndUploadVideoWithCoverJson`(`videoLocalFileId`: kotlin.String, `coverLocalFileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -9606,9 +9360,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `prepareLocalFileFromBytesJson`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `mimeType`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -9619,9 +9373,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `prepareLocalFileFromPathJson`(`localPath`: kotlin.String, `mimeType`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -9632,9 +9386,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `probeCachedFileJson`(`fileId`: kotlin.String, `variantJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -9645,9 +9399,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `probeCachedMediaJson`(`fileId`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -9658,9 +9412,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `reconcileCacheIndexJson`(): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -9671,9 +9425,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `recordFileSend`(`fileId`: kotlin.String, `recipient`: kotlin.String, `caption`: kotlin.String?, `messageId`: kotlin.String?, `transferTaskId`: kotlin.String?): FileSendRecord {
             return FfiConverterTypeFileSendRecord.lift(
     callWithPointer {
@@ -9684,69 +9438,69 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `releaseUsableFile`(`handleId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_release_usable_file(
         it, FfiConverterString.lower(`handleId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `removeCachedFileFamily`(`fileId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_remove_cached_file_family(
         it, FfiConverterString.lower(`fileId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `removeCachedVariantJson`(`fileId`: kotlin.String, `variantJson`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_remove_cached_variant_json(
         it, FfiConverterString.lower(`fileId`),FfiConverterString.lower(`variantJson`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `removeFileResourceTask`(`taskId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_remove_file_resource_task(
         it, FfiConverterString.lower(`taskId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `removeFileSendRecord`(`recordId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_remove_file_send_record(
         it, FfiConverterString.lower(`recordId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `removeFileSendRecordsForFile`(`fileId`: kotlin.String): kotlin.ULong {
             return FfiConverterULong.lift(
     callWithPointer {
@@ -9757,105 +9511,105 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `removeTransfer`(`taskId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_remove_transfer(
         it, FfiConverterString.lower(`taskId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `resumeAllDownloads`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_resume_all_downloads(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `resumeAllUploads`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_resume_all_uploads(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `resumeDownload`(`downloadId`: kotlin.String, `progressListener`: ProgressListener?)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_resume_download(
         it, FfiConverterString.lower(`downloadId`),FfiConverterOptionalTypeProgressListener.lower(`progressListener`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `resumeFileResourceTask`(`taskId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_resume_file_resource_task(
         it, FfiConverterString.lower(`taskId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `resumeTransfer`(`taskId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_resume_transfer(
         it, FfiConverterString.lower(`taskId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `resumeUpload`(`uploadId`: kotlin.String, `progressListener`: ProgressListener?)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_resume_upload(
         it, FfiConverterString.lower(`uploadId`),FfiConverterOptionalTypeProgressListener.lower(`progressListener`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `retryTransfer`(`taskId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_retry_transfer(
         it, FfiConverterString.lower(`taskId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `searchCachedFilesJson`(`keyword`: kotlin.String?, `bucket`: kotlin.String?, `domain`: kotlin.String?, `sceneKey`: kotlin.String?, `mimePrefix`: kotlin.String?, `limit`: kotlin.UInt): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -9866,133 +9620,133 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `setCacheCleanupPolicy`(`maxSizeBytes`: kotlin.ULong, `targetSizeBytes`: kotlin.ULong, `strategy`: kotlin.Int, `keepRecentFiles`: kotlin.UInt)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_set_cache_cleanup_policy(
         it, FfiConverterULong.lower(`maxSizeBytes`),FfiConverterULong.lower(`targetSizeBytes`),FfiConverterInt.lower(`strategy`),FfiConverterUInt.lower(`keepRecentFiles`),_status)
 }
     }
-
-
+    
+    
 
     override fun `setCacheLimit`(`limit`: kotlin.ULong)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_set_cache_limit(
         it, FfiConverterULong.lower(`limit`),_status)
 }
     }
-
-
+    
+    
 
     override fun `setChunkSize`(`chunkSize`: kotlin.UInt)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_set_chunk_size(
         it, FfiConverterUInt.lower(`chunkSize`),_status)
 }
     }
-
-
+    
+    
 
     override fun `setDownloadConcurrency`(`maxDownloads`: kotlin.UInt)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_set_download_concurrency(
         it, FfiConverterUInt.lower(`maxDownloads`),_status)
 }
     }
-
-
+    
+    
 
     override fun `setFileOperationListener`(`listener`: FileOperationListener?)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_set_file_operation_listener(
         it, FfiConverterOptionalTypeFileOperationListener.lower(`listener`),_status)
 }
     }
-
-
+    
+    
 
     override fun `setMaxConcurrentOperations`(`maxOperations`: kotlin.UInt)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_set_max_concurrent_operations(
         it, FfiConverterUInt.lower(`maxOperations`),_status)
 }
     }
-
-
+    
+    
 
     override fun `setPlatformMediaCompositionProcessor`(`processor`: PlatformMediaCompositionProcessor?)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_set_platform_media_composition_processor(
         it, FfiConverterOptionalTypePlatformMediaCompositionProcessor.lower(`processor`),_status)
 }
     }
-
-
+    
+    
 
     override fun `setPlatformMediaProcessor`(`processor`: PlatformMediaProcessor?)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_set_platform_media_processor(
         it, FfiConverterOptionalTypePlatformMediaProcessor.lower(`processor`),_status)
 }
     }
-
-
+    
+    
 
     override fun `setUploadConcurrency`(`maxUploads`: kotlin.UInt)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_set_upload_concurrency(
         it, FfiConverterUInt.lower(`maxUploads`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `syncFile`(`fileId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_sync_file(
         it, FfiConverterString.lower(`fileId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `syncWithServer`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_sync_with_server(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `updateFileSendRecordStatus`(`recordId`: kotlin.String, `status`: kotlin.String, `messageId`: kotlin.String?, `errorMessage`: kotlin.String?): FileSendRecord {
             return FfiConverterTypeFileSendRecord.lift(
     callWithPointer {
@@ -10003,9 +9757,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `uploadCachedFileJson`(`localFileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -10016,9 +9770,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `uploadLargeFile`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `progressListener`: ProgressListener?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -10029,9 +9783,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `uploadLargeFileWithOptions`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `metadata`: Map<kotlin.String, kotlin.String>?, `enableCompression`: kotlin.Boolean, `enableEncryption`: kotlin.Boolean, `progressListener`: ProgressListener?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -10042,9 +9796,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `uploadMultipleFiles`(`filesData`: List<kotlin.ByteArray>, `filenames`: List<kotlin.String>, `progressListener`: ProgressListener?): List<kotlin.String> {
             return FfiConverterSequenceString.lift(
     callWithPointer {
@@ -10055,14 +9809,14 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
+    
 
+    
 
-
-
-
-
+    
+    
     companion object
-
+    
 }
 
 /**
@@ -10193,17 +9947,17 @@ public object FfiConverterTypeFileManager: FfiConverter<FileManager, Pointer> {
 
 
 public interface FileOperationListener {
-
+    
     fun `onOperationCancelled`(`operation`: FileOperation)
-
+    
     fun `onOperationCompleted`(`operation`: FileOperation)
-
+    
     fun `onOperationFailed`(`operation`: FileOperation, `errorMessage`: kotlin.String)
-
+    
     fun `onOperationProgress`(`operation`: FileOperation)
-
+    
     fun `onOperationStarted`(`operation`: FileOperation)
-
+    
     companion object
 }
 
@@ -10289,66 +10043,66 @@ open class FileOperationListenerImpl: Disposable, AutoCloseable, FileOperationLi
     }
 
     override fun `onOperationCancelled`(`operation`: FileOperation)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_cancelled(
         it, FfiConverterTypeFileOperation.lower(`operation`),_status)
 }
     }
-
-
+    
+    
 
     override fun `onOperationCompleted`(`operation`: FileOperation)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_completed(
         it, FfiConverterTypeFileOperation.lower(`operation`),_status)
 }
     }
-
-
+    
+    
 
     override fun `onOperationFailed`(`operation`: FileOperation, `errorMessage`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_failed(
         it, FfiConverterTypeFileOperation.lower(`operation`),FfiConverterString.lower(`errorMessage`),_status)
 }
     }
-
-
+    
+    
 
     override fun `onOperationProgress`(`operation`: FileOperation)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_progress(
         it, FfiConverterTypeFileOperation.lower(`operation`),_status)
 }
     }
-
-
+    
+    
 
     override fun `onOperationStarted`(`operation`: FileOperation)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_started(
         it, FfiConverterTypeFileOperation.lower(`operation`),_status)
 }
     }
+    
+    
 
+    
 
-
-
-
-
-
+    
+    
     companion object
-
+    
 }
 
 
@@ -10567,19 +10321,19 @@ public object FfiConverterTypeFileOperationListener: FfiConverter<FileOperationL
 
 
 public interface MessageListener {
-
+    
     fun `onMessage`(`message`: Message)
-
+    
     fun `onMessageDeleted`(`messageId`: kotlin.String)
-
+    
     fun `onMessageDeliveryReceipt`(`messageId`: kotlin.String, `deliveredAt`: kotlin.ULong)
-
+    
     fun `onMessageReadReceipt`(`messageId`: kotlin.String, `userId`: kotlin.String, `readAt`: kotlin.ULong)
-
+    
     fun `onMessageUpdated`(`message`: Message)
-
+    
     fun `onTypingIndicator`(`userId`: kotlin.String, `isTyping`: kotlin.Boolean)
-
+    
     companion object
 }
 
@@ -10665,77 +10419,77 @@ open class MessageListenerImpl: Disposable, AutoCloseable, MessageListener {
     }
 
     override fun `onMessage`(`message`: Message)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message(
         it, FfiConverterTypeMessage.lower(`message`),_status)
 }
     }
-
-
+    
+    
 
     override fun `onMessageDeleted`(`messageId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_deleted(
         it, FfiConverterString.lower(`messageId`),_status)
 }
     }
-
-
+    
+    
 
     override fun `onMessageDeliveryReceipt`(`messageId`: kotlin.String, `deliveredAt`: kotlin.ULong)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_delivery_receipt(
         it, FfiConverterString.lower(`messageId`),FfiConverterULong.lower(`deliveredAt`),_status)
 }
     }
-
-
+    
+    
 
     override fun `onMessageReadReceipt`(`messageId`: kotlin.String, `userId`: kotlin.String, `readAt`: kotlin.ULong)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_read_receipt(
         it, FfiConverterString.lower(`messageId`),FfiConverterString.lower(`userId`),FfiConverterULong.lower(`readAt`),_status)
 }
     }
-
-
+    
+    
 
     override fun `onMessageUpdated`(`message`: Message)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_updated(
         it, FfiConverterTypeMessage.lower(`message`),_status)
 }
     }
-
-
+    
+    
 
     override fun `onTypingIndicator`(`userId`: kotlin.String, `isTyping`: kotlin.Boolean)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagelistener_on_typing_indicator(
         it, FfiConverterString.lower(`userId`),FfiConverterBoolean.lower(`isTyping`),_status)
 }
     }
+    
+    
 
+    
 
-
-
-
-
-
+    
+    
     companion object
-
+    
 }
 
 
@@ -10970,377 +10724,375 @@ public object FfiConverterTypeMessageListener: FfiConverter<MessageListener, Poi
 
 
 public interface MessagingClientInterface {
-
+    
     fun `accountSetAuthorizationTtlRaw`(`requestBytes`: List<kotlin.UByte>): List<kotlin.UByte>
-
+    
     fun `addParticipant`(`conversationId`: kotlin.String, `userId`: kotlin.String)
-
+    
     fun `addReaction`(`messageId`: kotlin.String, `reaction`: kotlin.String)
-
+    
     fun `clearAllDrafts`(): kotlin.Boolean
-
+    
     fun `clearConversationHistory`(`conversationId`: kotlin.String)
-
+    
     fun `clearMessageHistory`()
-
+    
     fun `clearRecentReactions`(): kotlin.Boolean
-
+    
     fun `clearRecentStickers`(`attached`: kotlin.Boolean): kotlin.Boolean
-
+    
     fun `configureProtocolRuntime`(`userId`: kotlin.String, `accessToken`: kotlin.String, `serverUrl`: kotlin.String?)
-
+    
     fun `configureProtocolRuntimeWithStorage`(`userId`: kotlin.String, `accessToken`: kotlin.String, `serverUrl`: kotlin.String?, `preferredStorageBackend`: StorageBackendType?, `storagePath`: kotlin.String?)
-
+    
     fun `configureProtocolRuntimeWithStorageAndAppId`(`userId`: kotlin.String, `accessToken`: kotlin.String, `serverUrl`: kotlin.String?, `preferredStorageBackend`: StorageBackendType?, `storagePath`: kotlin.String?, `appId`: kotlin.Long?)
-
+    
     fun `connect`()
-
+    
     fun `connectWithOptions`(`connectionOptions`: Map<kotlin.String, kotlin.String>?)
-
+    
     fun `createConversation`(`participants`: List<kotlin.String>)
-
+    
     fun `deleteChat`(`chatId`: kotlin.Long, `hardDelete`: kotlin.Boolean?): kotlin.Boolean
-
+    
     fun `deleteMessage`(`messageId`: kotlin.String)
-
+    
     fun `deletePeerMessages`(`peer`: PeerId, `messageIds`: List<kotlin.Long>, `revoke`: kotlin.Boolean)
-
+    
     fun `disconnect`()
-
+    
     fun `e2eeAttachPrivateRuntimeToUpdates`()
-
+    
     fun `e2eeCheckIdentityKey`(): kotlin.String
-
+    
     fun `e2eeGetDevices`(`userId`: kotlin.Long?): kotlin.String
-
+    
     fun `e2eeGetKeyBundle`(`userId`: kotlin.Long, `deviceId`: kotlin.String?): kotlin.String
-
+    
     fun `e2eeGetPrekeyCount`(`deviceId`: kotlin.String): kotlin.String
-
+    
     fun `e2eeInitPrivateRuntime`(`userId`: kotlin.Long, `deviceId`: kotlin.String, `storeBackend`: E2eePrivateStoreBackendType, `storePath`: kotlin.String?, `storageKeyHex`: kotlin.String?)
-
+    
     fun `e2eeSetChatPeerCandidates`(`chatId`: kotlin.Long, `peerUserIds`: List<kotlin.Long>)
-
+    
     fun `e2eeSetChatPeerMapping`(`chatId`: kotlin.Long, `peerUserId`: kotlin.Long)
-
+    
     fun `e2eeUploadIdentityKey`(`ed25519PublicKey`: List<kotlin.UByte>, `x25519PublicKey`: List<kotlin.UByte>, `registrationId`: kotlin.UInt, `forceReplace`: kotlin.Boolean): kotlin.String
-
+    
     fun `e2eeUploadOneTimePrekeys`(`deviceId`: kotlin.String, `prekeysJson`: kotlin.String): kotlin.String
-
+    
     fun `e2eeUploadSignedPrekey`(`deviceId`: kotlin.String, `keyId`: kotlin.UInt, `publicKey`: List<kotlin.UByte>, `signature`: List<kotlin.UByte>, `timestamp`: kotlin.Long): kotlin.String
-
+    
     fun `editMessage`(`messageId`: kotlin.String, `newContent`: kotlin.String)
-
+    
     fun `editPeerMessage`(`peer`: PeerId, `messageId`: kotlin.Long, `newContent`: kotlin.String)
-
+    
     fun `exportMessageHistory`(`filePath`: kotlin.String)
-
+    
     fun `forwardMessagesBetweenPeers`(`fromPeer`: PeerId, `toPeer`: PeerId, `messageIds`: List<kotlin.Long>): kotlin.String
-
+    
     fun `forwardMessagesFromChannel`(`fromChannelId`: kotlin.Long, `fromAccessHash`: kotlin.Long, `toChannelId`: kotlin.Long, `toAccessHash`: kotlin.Long, `messageIds`: List<kotlin.Long>): kotlin.String
-
+    
     fun `getAllStickersCount`(`hash`: kotlin.Long): kotlin.Int
-
+    
     fun `getAllStickersSummary`(`hash`: kotlin.Long): kotlin.String
-
+    
     fun `getArchivedStickersCount`(`masks`: kotlin.Boolean, `emojis`: kotlin.Boolean, `offsetId`: kotlin.Long, `limit`: kotlin.Int): kotlin.Int
-
+    
     fun `getArchivedStickersSummary`(`masks`: kotlin.Boolean, `emojis`: kotlin.Boolean, `offsetId`: kotlin.Long, `limit`: kotlin.Int): kotlin.String
-
+    
     fun `getAttachedStickersCount`(`documentId`: kotlin.Long, `documentAccessHash`: kotlin.Long): kotlin.Int
-
+    
     fun `getAttachedStickersSummary`(`documentId`: kotlin.Long, `documentAccessHash`: kotlin.Long): kotlin.String
-
+    
     fun `getAutoReconnect`(): kotlin.Boolean
-
+    
     fun `getChatListSummary`(`page`: kotlin.Int, `pageSize`: kotlin.Int, `query`: kotlin.String?): kotlin.String
-
+    
     fun `getConnectionState`(): ConnectionState
-
+    
     fun `getConversationMessages`(`conversationId`: kotlin.String, `limit`: kotlin.UInt?, `cursor`: kotlin.String?): List<Message>
-
+    
     fun `getConversations`(): List<kotlin.String>
-
+    
     fun `getCustomEmojiDocumentsCount`(`documentIds`: List<kotlin.Long>): kotlin.Int
-
+    
     fun `getCustomEmojiDocumentsSummary`(`documentIds`: List<kotlin.Long>): kotlin.String
-
+    
     fun `getDefaultTagReactionsCount`(`hash`: kotlin.Long): kotlin.Int
-
+    
     fun `getDefaultTagReactionsSummary`(`hash`: kotlin.Long): kotlin.String
-
+    
     fun `getDialogFiltersCount`(): kotlin.Int
-
+    
     fun `getDialogFiltersSummary`(): kotlin.String
-
+    
     fun `getDialogUnreadMarksCount`(): kotlin.Int
-
+    
     fun `getDialogUnreadMarksSummary`(): kotlin.String
-
+    
     fun `getE2eeMetricsSnapshot`(): E2eeMetricsSnapshot
-
+    
     fun `getEmojiGroupsCount`(`hash`: kotlin.Int): kotlin.Int
-
+    
     fun `getEmojiGroupsSummary`(`hash`: kotlin.Int): kotlin.String
-
+    
     fun `getEmojiProfilePhotoGroupsCount`(`hash`: kotlin.Int): kotlin.Int
-
+    
     fun `getEmojiProfilePhotoGroupsSummary`(`hash`: kotlin.Int): kotlin.String
-
+    
     fun `getEmojiStatusGroupsCount`(`hash`: kotlin.Int): kotlin.Int
-
+    
     fun `getEmojiStatusGroupsSummary`(`hash`: kotlin.Int): kotlin.String
-
+    
     fun `getEmojiStickersCount`(`hash`: kotlin.Long): kotlin.Int
-
+    
     fun `getEmojiStickersSummary`(`hash`: kotlin.Long): kotlin.String
-
+    
     fun `getFavedStickersCount`(`hash`: kotlin.Long): kotlin.Int
-
+    
     fun `getFavedStickersSummary`(`hash`: kotlin.Long): kotlin.String
-
+    
     fun `getFeaturedEmojiStickersCount`(`hash`: kotlin.Long): kotlin.Int
-
+    
     fun `getFeaturedEmojiStickersSummary`(`hash`: kotlin.Long): kotlin.String
-
+    
     fun `getFeaturedStickersCount`(`hash`: kotlin.Long): kotlin.Int
-
+    
     fun `getFeaturedStickersSummary`(`hash`: kotlin.Long): kotlin.String
-
+    
     fun `getFeedCompatUsageStats`(): Map<kotlin.String, kotlin.String>
-
+    
     fun `getHoleMetricsSnapshot`(): HoleMetricsSnapshot
-
+    
     fun `getLastActivityTimestamp`(): kotlin.ULong
-
+    
     fun `getLocalDialog`(`peerType`: kotlin.Int, `peerId`: kotlin.Long): SdkDialogSummary?
-
+    
     fun `getLocalDialogById`(`dialogId`: SdkDialogId): SdkDialogSummary?
-
+    
     fun `getLocalDialogsPage`(`folderId`: kotlin.Int, `limit`: kotlin.UInt, `offset`: kotlin.UInt): SdkDialogPage
-
+    
     fun `getMaskStickersCount`(`hash`: kotlin.Long): kotlin.Int
-
+    
     fun `getMaskStickersSummary`(`hash`: kotlin.Long): kotlin.String
-
+    
     fun `getMaxMessageSize`(): kotlin.UInt
-
+    
     fun `getMessage`(`messageId`: kotlin.String): Message?
-
+    
     fun `getMessageHistory`(`limit`: kotlin.UInt): List<Message>
-
+    
     fun `getMessageHistoryWithCursor`(`limit`: kotlin.UInt, `cursor`: kotlin.String?, `conversationId`: kotlin.String?): List<Message>
-
+    
     fun `getMessageReactions`(`messageId`: kotlin.String): List<kotlin.String>
-
+    
     fun `getMessageRetentionDays`(): kotlin.UInt
-
+    
     fun `getNetworkStats`(): NetworkStats
-
+    
     fun `getOldFeaturedStickersCount`(`offset`: kotlin.Int, `limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.Int
-
+    
     fun `getOldFeaturedStickersSummary`(`offset`: kotlin.Int, `limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.String
-
+    
     fun `getPeerDialogUnreadMarksCount`(`peer`: PeerId): kotlin.Int
-
+    
     fun `getPeerDialogUnreadMarksSummary`(`peer`: PeerId): kotlin.String
-
+    
     fun `getPeerDialogsCount`(`peer`: PeerId): kotlin.Int
-
+    
     fun `getPeerDialogsSummary`(`peer`: PeerId): kotlin.String
-
+    
     fun `getPeerDiscussionSummary`(`peer`: PeerId, `msgId`: kotlin.Long): kotlin.String
-
+    
     fun `getPeerDiscussionUnreadCount`(`peer`: PeerId, `msgId`: kotlin.Long): kotlin.Int
-
+    
     fun `getPeerMessageViews`(`peer`: PeerId, `messageIds`: List<kotlin.Long>, `increment`: kotlin.Boolean): List<kotlin.Int>
-
+    
     fun `getPeerMessageViewsSummary`(`peer`: PeerId, `messageIds`: List<kotlin.Long>, `increment`: kotlin.Boolean): kotlin.String
-
+    
     fun `getPeerRecentLocationsCount`(`peer`: PeerId, `limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.Int
-
+    
     fun `getPeerRecentLocationsSummary`(`peer`: PeerId, `limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.String
-
+    
     fun `getPeerRepliesCount`(`peer`: PeerId, `msgId`: kotlin.Long, `limit`: kotlin.Int, `offsetId`: kotlin.Int): kotlin.Int
-
+    
     fun `getPeerRepliesSummary`(`peer`: PeerId, `msgId`: kotlin.Long, `limit`: kotlin.Int, `offsetId`: kotlin.Int): kotlin.String
-
+    
     fun `getPeerSavedDialogsByIdCount`(`peer`: PeerId): kotlin.Int
-
+    
     fun `getPeerSavedDialogsByIdSummary`(`peer`: PeerId): kotlin.String
-
+    
     fun `getPeerSavedDialogsCount`(`peer`: PeerId, `limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.Int
-
+    
     fun `getPeerSavedDialogsSummary`(`peer`: PeerId, `limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.String
-
+    
     fun `getPeerSettingsRelatedCount`(`peer`: PeerId): kotlin.Int
-
+    
     fun `getPeerSettingsSummary`(`peer`: PeerId): kotlin.String
-
+    
     fun `getPeerUnreadMentionsCount`(`peer`: PeerId, `limit`: kotlin.Int, `offsetId`: kotlin.Int, `topMsgId`: kotlin.Int?): kotlin.Int
-
+    
     fun `getPeerUnreadMentionsSummary`(`peer`: PeerId, `limit`: kotlin.Int, `offsetId`: kotlin.Int, `topMsgId`: kotlin.Int?): kotlin.String
-
+    
     fun `getPinnedSavedDialogsCount`(): kotlin.Int
-
+    
     fun `getPinnedSavedDialogsSummary`(): kotlin.String
-
+    
     fun `getRecentReactionsCount`(`limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.Int
-
+    
     fun `getRecentReactionsSummary`(`limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.String
-
+    
     fun `getRecentStickersCount`(`attached`: kotlin.Boolean, `hash`: kotlin.Long): kotlin.Int
-
+    
     fun `getRecentStickersSummary`(`attached`: kotlin.Boolean, `hash`: kotlin.Long): kotlin.String
-
+    
     fun `getSavedDialogsCount`(`limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.Int
-
+    
     fun `getSavedDialogsSummary`(`limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.String
-
+    
     fun `getSavedGifsCount`(`hash`: kotlin.Long): kotlin.Int
-
+    
     fun `getSavedGifsSummary`(`hash`: kotlin.Long): kotlin.String
-
+    
     fun `getStickerSetDocumentsCount`(`shortName`: kotlin.String, `hash`: kotlin.Int): kotlin.Int
-
+    
     fun `getStickerSetDocumentsSummary`(`shortName`: kotlin.String, `hash`: kotlin.Int): kotlin.String
-
+    
     fun `getSuggestedDialogFiltersCount`(): kotlin.Int
-
+    
     fun `getSuggestedDialogFiltersSummary`(): kotlin.String
-
+    
     fun `getTopReactionsCount`(`limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.Int
-
+    
     fun `getTopReactionsSummary`(`limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.String
-
+    
     fun `getTotalMessageCount`(): kotlin.UInt
-
+    
     fun `getUnreadMessageCount`(): kotlin.UInt
-
+    
     fun `getUnreadMessages`(): List<Message>
-
+    
     fun `getUpdatesStorageBackendName`(): kotlin.String
-
+    
     fun `getUserPresence`(`userId`: kotlin.String): kotlin.String
-
+    
     fun `importMessageHistory`(`filePath`: kotlin.String)
-
+    
     fun `initConnectionRaw`(`requestBytes`: List<kotlin.UByte>): List<kotlin.UByte>
-
+    
     fun `isConnected`(): kotlin.Boolean
-
+    
     fun `joinChannelPeer`(`peer`: PeerId)
-
+    
     fun `leaveChannelPeer`(`peer`: PeerId)
-
+    
     fun `leaveConversation`(`conversationId`: kotlin.String)
-
+    
     fun `markAllMessagesAsRead`(`conversationId`: kotlin.String?)
-
+    
     fun `markMessageAsRead`(`messageId`: kotlin.String)
-
+    
     fun `markPeerDialogUnread`(`peer`: PeerId, `unread`: kotlin.Boolean): kotlin.Boolean
-
+    
     fun `messagesGetDhConfigRaw`(`requestBytes`: List<kotlin.UByte>): List<kotlin.UByte>
-
+    
     fun `readFeaturedStickers`(`stickerSetIds`: List<kotlin.Long>): kotlin.Boolean
-
+    
     fun `readPeerDiscussion`(`peer`: PeerId, `msgId`: kotlin.Long, `readMaxId`: kotlin.Long): kotlin.Boolean
-
+    
     fun `readPeerHistory`(`peer`: PeerId, `maxId`: kotlin.Long)
-
+    
     fun `readPeerMentions`(`peer`: PeerId, `topMsgId`: kotlin.Int?): kotlin.Int
-
+    
     fun `readPeerMessageContents`(`peer`: PeerId, `messageIds`: List<kotlin.Long>)
-
+    
     fun `receivedPeerMessages`(`peer`: PeerId, `maxId`: kotlin.Long)
-
+    
     fun `reconnect`()
-
+    
     fun `removeDialogFilter`(`id`: kotlin.Int): kotlin.Boolean
-
+    
     fun `removeParticipant`(`conversationId`: kotlin.String, `userId`: kotlin.String)
-
+    
     fun `removeReaction`(`messageId`: kotlin.String, `reaction`: kotlin.String)
-
+    
     fun `reorderPinnedSavedDialogs`(`order`: List<PeerId>, `force`: kotlin.Boolean): kotlin.Boolean
-
+    
     fun `reportChannelAntispamFalsePositive`(`peer`: PeerId, `messageId`: kotlin.Long)
-
+    
     fun `reportChannelSpam`(`peer`: PeerId, `targetUserId`: kotlin.Long, `messageIds`: List<kotlin.Long>)
-
-    fun `reportFeedCompatUsageToAdmin`(`adminBaseUrl`: kotlin.String, `mode`: kotlin.String?, `authToken`: kotlin.String?, `resetLocalAfterReport`: kotlin.Boolean): Map<kotlin.String, kotlin.String>
-
+    
     fun `resetFeedCompatUsageStats`()
-
+    
     fun `saveRecentSticker`(`attached`: kotlin.Boolean, `documentId`: kotlin.Long, `documentAccessHash`: kotlin.Long, `unsave`: kotlin.Boolean): kotlin.Boolean
-
+    
     fun `searchCustomEmojiCount`(`emoticon`: kotlin.String, `hash`: kotlin.Long): kotlin.Int
-
+    
     fun `searchCustomEmojiSummary`(`emoticon`: kotlin.String, `hash`: kotlin.Long): kotlin.String
-
+    
     fun `searchMessages`(`query`: kotlin.String, `limit`: kotlin.UInt?, `conversationId`: kotlin.String?): List<Message>
-
+    
     fun `searchStickerSetsCount`(`query`: kotlin.String, `excludeFeatured`: kotlin.Boolean, `hash`: kotlin.Long): kotlin.Int
-
+    
     fun `searchStickerSetsSummary`(`query`: kotlin.String, `excludeFeatured`: kotlin.Boolean, `hash`: kotlin.Long): kotlin.String
-
+    
     fun `sendFeedMedia`(`channelId`: kotlin.Long, `channelAccessHash`: kotlin.Long, `feedId`: kotlin.String, `contentKind`: kotlin.Int, `title`: kotlin.String?, `summary`: kotlin.String?, `caption`: kotlin.String?, `payload`: List<kotlin.UByte>?, `sourceChannelId`: kotlin.Long?, `sourceMessageId`: kotlin.Long?): kotlin.String
-
+    
     fun `sendFeedMediaToPeer`(`peer`: PeerId, `feedId`: kotlin.String, `contentKind`: kotlin.Int, `title`: kotlin.String?, `summary`: kotlin.String?, `caption`: kotlin.String?, `payload`: List<kotlin.UByte>?, `sourceChannelId`: kotlin.Long?, `sourceMessageId`: kotlin.Long?): kotlin.String
-
+    
     fun `sendFileMessage`(`fileId`: kotlin.String, `recipient`: kotlin.String, `caption`: kotlin.String?): kotlin.String
-
+    
     fun `sendMessage`(`content`: kotlin.String, `recipient`: kotlin.String): kotlin.String
-
+    
     fun `sendMessageToPeer`(`peer`: PeerId, `content`: kotlin.String): kotlin.String
-
+    
     fun `sendMessageWithMetadata`(`content`: kotlin.String, `recipient`: kotlin.String, `metadata`: Map<kotlin.String, kotlin.String>?): kotlin.String
-
+    
     fun `sendReply`(`content`: kotlin.String, `originalMessageId`: kotlin.String): kotlin.String
-
+    
     fun `sendTypingIndicator`(`recipient`: kotlin.String, `isTyping`: kotlin.Boolean)
-
+    
     fun `setAutoReconnect`(`enabled`: kotlin.Boolean)
-
+    
     fun `setChannelSlowMode`(`peer`: PeerId, `seconds`: kotlin.Int)
-
+    
     fun `setConnectionStateListener`(`listener`: ConnectionStateListener?)
-
+    
     fun `setMaxMessageSize`(`maxSizeBytes`: kotlin.UInt)
-
+    
     fun `setMessageListener`(`listener`: MessageListener?)
-
+    
     fun `setMessageRetentionDays`(`days`: kotlin.UInt)
-
+    
     fun `setPeerTyping`(`peer`: PeerId, `isTyping`: kotlin.Boolean)
-
+    
     fun `setPresenceStatus`(`status`: kotlin.String)
-
+    
     fun `setUpdateListener`(`listener`: SdkUpdateListener?)
-
+    
     fun `toggleChannelForum`(`peer`: PeerId, `enabled`: kotlin.Boolean)
-
+    
     fun `toggleChannelJoinRequest`(`peer`: PeerId, `enabled`: kotlin.Boolean)
-
+    
     fun `toggleDialogFilterTags`(`enabled`: kotlin.Boolean): kotlin.Boolean
-
+    
     fun `togglePeerSavedDialogPin`(`peer`: PeerId, `pinned`: kotlin.Boolean): kotlin.Boolean
-
+    
     fun `triggerUpdatesSyncOnce`()
-
+    
     fun `updateChatSettings`(`chatId`: kotlin.Long, `title`: kotlin.String?, `description`: kotlin.String?, `mute`: kotlin.Boolean?, `pinned`: kotlin.Boolean?, `archived`: kotlin.Boolean?): kotlin.Boolean
-
+    
     fun `updateDialogFiltersOrder`(`order`: List<kotlin.Int>): kotlin.Boolean
-
+    
     fun `uploadEncryptedFile`(`encryptedChatId`: kotlin.Int, `encryptedChatAccessHash`: kotlin.Long, `backendFileId`: kotlin.String, `keyFingerprint`: kotlin.Int): kotlin.String
-
+    
     fun `upsertDialogFilterBasic`(`id`: kotlin.Int, `title`: kotlin.String, `emoticon`: kotlin.String?, `titleNoanimate`: kotlin.Boolean, `color`: kotlin.Int?, `contacts`: kotlin.Boolean, `nonContacts`: kotlin.Boolean, `groups`: kotlin.Boolean, `broadcasts`: kotlin.Boolean, `bots`: kotlin.Boolean, `excludeMuted`: kotlin.Boolean, `excludeRead`: kotlin.Boolean, `excludeArchived`: kotlin.Boolean): kotlin.Boolean
-
+    
     fun `upsertDialogFilterChatlist`(`id`: kotlin.Int, `title`: kotlin.String, `emoticon`: kotlin.String?, `titleNoanimate`: kotlin.Boolean, `color`: kotlin.Int?, `hasMyInvites`: kotlin.Boolean, `pinnedPeers`: List<PeerId>, `includePeers`: List<PeerId>): kotlin.Boolean
-
+    
     fun `upsertDialogFilterWithPeers`(`id`: kotlin.Int, `title`: kotlin.String, `emoticon`: kotlin.String?, `titleNoanimate`: kotlin.Boolean, `color`: kotlin.Int?, `contacts`: kotlin.Boolean, `nonContacts`: kotlin.Boolean, `groups`: kotlin.Boolean, `broadcasts`: kotlin.Boolean, `bots`: kotlin.Boolean, `excludeMuted`: kotlin.Boolean, `excludeRead`: kotlin.Boolean, `excludeArchived`: kotlin.Boolean, `pinnedPeers`: List<PeerId>, `includePeers`: List<PeerId>, `excludePeers`: List<PeerId>): kotlin.Boolean
-
+    
     companion object
 }
 
@@ -11432,7 +11184,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         }
     }
 
-
+    
     @Throws(SdkException::class)override fun `accountSetAuthorizationTtlRaw`(`requestBytes`: List<kotlin.UByte>): List<kotlin.UByte> {
             return FfiConverterSequenceUByte.lift(
     callWithPointer {
@@ -11443,33 +11195,33 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `addParticipant`(`conversationId`: kotlin.String, `userId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_add_participant(
         it, FfiConverterString.lower(`conversationId`),FfiConverterString.lower(`userId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `addReaction`(`messageId`: kotlin.String, `reaction`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_add_reaction(
         it, FfiConverterString.lower(`messageId`),FfiConverterString.lower(`reaction`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `clearAllDrafts`(): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithPointer {
@@ -11480,33 +11232,33 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `clearConversationHistory`(`conversationId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_clear_conversation_history(
         it, FfiConverterString.lower(`conversationId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `clearMessageHistory`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_clear_message_history(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `clearRecentReactions`(): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithPointer {
@@ -11517,9 +11269,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `clearRecentStickers`(`attached`: kotlin.Boolean): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithPointer {
@@ -11530,81 +11282,81 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `configureProtocolRuntime`(`userId`: kotlin.String, `accessToken`: kotlin.String, `serverUrl`: kotlin.String?)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime(
         it, FfiConverterString.lower(`userId`),FfiConverterString.lower(`accessToken`),FfiConverterOptionalString.lower(`serverUrl`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `configureProtocolRuntimeWithStorage`(`userId`: kotlin.String, `accessToken`: kotlin.String, `serverUrl`: kotlin.String?, `preferredStorageBackend`: StorageBackendType?, `storagePath`: kotlin.String?)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime_with_storage(
         it, FfiConverterString.lower(`userId`),FfiConverterString.lower(`accessToken`),FfiConverterOptionalString.lower(`serverUrl`),FfiConverterOptionalTypeStorageBackendType.lower(`preferredStorageBackend`),FfiConverterOptionalString.lower(`storagePath`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `configureProtocolRuntimeWithStorageAndAppId`(`userId`: kotlin.String, `accessToken`: kotlin.String, `serverUrl`: kotlin.String?, `preferredStorageBackend`: StorageBackendType?, `storagePath`: kotlin.String?, `appId`: kotlin.Long?)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime_with_storage_and_app_id(
         it, FfiConverterString.lower(`userId`),FfiConverterString.lower(`accessToken`),FfiConverterOptionalString.lower(`serverUrl`),FfiConverterOptionalTypeStorageBackendType.lower(`preferredStorageBackend`),FfiConverterOptionalString.lower(`storagePath`),FfiConverterOptionalLong.lower(`appId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `connect`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_connect(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `connectWithOptions`(`connectionOptions`: Map<kotlin.String, kotlin.String>?)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_connect_with_options(
         it, FfiConverterOptionalMapStringString.lower(`connectionOptions`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `createConversation`(`participants`: List<kotlin.String>)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_create_conversation(
         it, FfiConverterSequenceString.lower(`participants`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `deleteChat`(`chatId`: kotlin.Long, `hardDelete`: kotlin.Boolean?): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithPointer {
@@ -11615,56 +11367,56 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `deleteMessage`(`messageId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_delete_message(
         it, FfiConverterString.lower(`messageId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `deletePeerMessages`(`peer`: PeerId, `messageIds`: List<kotlin.Long>, `revoke`: kotlin.Boolean)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_delete_peer_messages(
         it, FfiConverterTypePeerId.lower(`peer`),FfiConverterSequenceLong.lower(`messageIds`),FfiConverterBoolean.lower(`revoke`),_status)
 }
     }
-
-
+    
+    
 
     override fun `disconnect`()
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_disconnect(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `e2eeAttachPrivateRuntimeToUpdates`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_attach_private_runtime_to_updates(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `e2eeCheckIdentityKey`(): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -11675,9 +11427,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `e2eeGetDevices`(`userId`: kotlin.Long?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -11688,9 +11440,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `e2eeGetKeyBundle`(`userId`: kotlin.Long, `deviceId`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -11701,9 +11453,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `e2eeGetPrekeyCount`(`deviceId`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -11714,45 +11466,45 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `e2eeInitPrivateRuntime`(`userId`: kotlin.Long, `deviceId`: kotlin.String, `storeBackend`: E2eePrivateStoreBackendType, `storePath`: kotlin.String?, `storageKeyHex`: kotlin.String?)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_init_private_runtime(
         it, FfiConverterLong.lower(`userId`),FfiConverterString.lower(`deviceId`),FfiConverterTypeE2eePrivateStoreBackendType.lower(`storeBackend`),FfiConverterOptionalString.lower(`storePath`),FfiConverterOptionalString.lower(`storageKeyHex`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `e2eeSetChatPeerCandidates`(`chatId`: kotlin.Long, `peerUserIds`: List<kotlin.Long>)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_set_chat_peer_candidates(
         it, FfiConverterLong.lower(`chatId`),FfiConverterSequenceLong.lower(`peerUserIds`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `e2eeSetChatPeerMapping`(`chatId`: kotlin.Long, `peerUserId`: kotlin.Long)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_set_chat_peer_mapping(
         it, FfiConverterLong.lower(`chatId`),FfiConverterLong.lower(`peerUserId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `e2eeUploadIdentityKey`(`ed25519PublicKey`: List<kotlin.UByte>, `x25519PublicKey`: List<kotlin.UByte>, `registrationId`: kotlin.UInt, `forceReplace`: kotlin.Boolean): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -11763,9 +11515,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `e2eeUploadOneTimePrekeys`(`deviceId`: kotlin.String, `prekeysJson`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -11776,9 +11528,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `e2eeUploadSignedPrekey`(`deviceId`: kotlin.String, `keyId`: kotlin.UInt, `publicKey`: List<kotlin.UByte>, `signature`: List<kotlin.UByte>, `timestamp`: kotlin.Long): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -11789,45 +11541,45 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `editMessage`(`messageId`: kotlin.String, `newContent`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_edit_message(
         it, FfiConverterString.lower(`messageId`),FfiConverterString.lower(`newContent`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `editPeerMessage`(`peer`: PeerId, `messageId`: kotlin.Long, `newContent`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_edit_peer_message(
         it, FfiConverterTypePeerId.lower(`peer`),FfiConverterLong.lower(`messageId`),FfiConverterString.lower(`newContent`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `exportMessageHistory`(`filePath`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_export_message_history(
         it, FfiConverterString.lower(`filePath`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `forwardMessagesBetweenPeers`(`fromPeer`: PeerId, `toPeer`: PeerId, `messageIds`: List<kotlin.Long>): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -11838,9 +11590,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `forwardMessagesFromChannel`(`fromChannelId`: kotlin.Long, `fromAccessHash`: kotlin.Long, `toChannelId`: kotlin.Long, `toAccessHash`: kotlin.Long, `messageIds`: List<kotlin.Long>): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -11851,9 +11603,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getAllStickersCount`(`hash`: kotlin.Long): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -11864,9 +11616,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getAllStickersSummary`(`hash`: kotlin.Long): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -11877,9 +11629,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getArchivedStickersCount`(`masks`: kotlin.Boolean, `emojis`: kotlin.Boolean, `offsetId`: kotlin.Long, `limit`: kotlin.Int): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -11890,9 +11642,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getArchivedStickersSummary`(`masks`: kotlin.Boolean, `emojis`: kotlin.Boolean, `offsetId`: kotlin.Long, `limit`: kotlin.Int): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -11903,9 +11655,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getAttachedStickersCount`(`documentId`: kotlin.Long, `documentAccessHash`: kotlin.Long): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -11916,9 +11668,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getAttachedStickersSummary`(`documentId`: kotlin.Long, `documentAccessHash`: kotlin.Long): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -11929,7 +11681,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
-
+    
 
     override fun `getAutoReconnect`(): kotlin.Boolean {
             return FfiConverterBoolean.lift(
@@ -11941,9 +11693,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getChatListSummary`(`page`: kotlin.Int, `pageSize`: kotlin.Int, `query`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -11954,7 +11706,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
-
+    
 
     override fun `getConnectionState`(): ConnectionState {
             return FfiConverterTypeConnectionState.lift(
@@ -11966,9 +11718,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getConversationMessages`(`conversationId`: kotlin.String, `limit`: kotlin.UInt?, `cursor`: kotlin.String?): List<Message> {
             return FfiConverterSequenceTypeMessage.lift(
     callWithPointer {
@@ -11979,9 +11731,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getConversations`(): List<kotlin.String> {
             return FfiConverterSequenceString.lift(
     callWithPointer {
@@ -11992,9 +11744,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getCustomEmojiDocumentsCount`(`documentIds`: List<kotlin.Long>): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12005,9 +11757,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getCustomEmojiDocumentsSummary`(`documentIds`: List<kotlin.Long>): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12018,9 +11770,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getDefaultTagReactionsCount`(`hash`: kotlin.Long): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12031,9 +11783,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getDefaultTagReactionsSummary`(`hash`: kotlin.Long): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12044,9 +11796,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getDialogFiltersCount`(): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12057,9 +11809,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getDialogFiltersSummary`(): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12070,9 +11822,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getDialogUnreadMarksCount`(): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12083,9 +11835,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getDialogUnreadMarksSummary`(): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12096,7 +11848,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
-
+    
 
     override fun `getE2eeMetricsSnapshot`(): E2eeMetricsSnapshot {
             return FfiConverterTypeE2eeMetricsSnapshot.lift(
@@ -12108,9 +11860,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getEmojiGroupsCount`(`hash`: kotlin.Int): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12121,9 +11873,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getEmojiGroupsSummary`(`hash`: kotlin.Int): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12134,9 +11886,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getEmojiProfilePhotoGroupsCount`(`hash`: kotlin.Int): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12147,9 +11899,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getEmojiProfilePhotoGroupsSummary`(`hash`: kotlin.Int): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12160,9 +11912,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getEmojiStatusGroupsCount`(`hash`: kotlin.Int): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12173,9 +11925,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getEmojiStatusGroupsSummary`(`hash`: kotlin.Int): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12186,9 +11938,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getEmojiStickersCount`(`hash`: kotlin.Long): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12199,9 +11951,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getEmojiStickersSummary`(`hash`: kotlin.Long): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12212,9 +11964,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getFavedStickersCount`(`hash`: kotlin.Long): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12225,9 +11977,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getFavedStickersSummary`(`hash`: kotlin.Long): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12238,9 +11990,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getFeaturedEmojiStickersCount`(`hash`: kotlin.Long): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12251,9 +12003,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getFeaturedEmojiStickersSummary`(`hash`: kotlin.Long): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12264,9 +12016,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getFeaturedStickersCount`(`hash`: kotlin.Long): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12277,9 +12029,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getFeaturedStickersSummary`(`hash`: kotlin.Long): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12290,7 +12042,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
-
+    
 
     override fun `getFeedCompatUsageStats`(): Map<kotlin.String, kotlin.String> {
             return FfiConverterMapStringString.lift(
@@ -12302,7 +12054,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
-
+    
 
     override fun `getHoleMetricsSnapshot`(): HoleMetricsSnapshot {
             return FfiConverterTypeHoleMetricsSnapshot.lift(
@@ -12314,7 +12066,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
-
+    
 
     override fun `getLastActivityTimestamp`(): kotlin.ULong {
             return FfiConverterULong.lift(
@@ -12326,9 +12078,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getLocalDialog`(`peerType`: kotlin.Int, `peerId`: kotlin.Long): SdkDialogSummary? {
             return FfiConverterOptionalTypeSdkDialogSummary.lift(
     callWithPointer {
@@ -12339,9 +12091,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getLocalDialogById`(`dialogId`: SdkDialogId): SdkDialogSummary? {
             return FfiConverterOptionalTypeSdkDialogSummary.lift(
     callWithPointer {
@@ -12352,9 +12104,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getLocalDialogsPage`(`folderId`: kotlin.Int, `limit`: kotlin.UInt, `offset`: kotlin.UInt): SdkDialogPage {
             return FfiConverterTypeSdkDialogPage.lift(
     callWithPointer {
@@ -12365,9 +12117,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getMaskStickersCount`(`hash`: kotlin.Long): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12378,9 +12130,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getMaskStickersSummary`(`hash`: kotlin.Long): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12391,7 +12143,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
-
+    
 
     override fun `getMaxMessageSize`(): kotlin.UInt {
             return FfiConverterUInt.lift(
@@ -12403,9 +12155,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getMessage`(`messageId`: kotlin.String): Message? {
             return FfiConverterOptionalTypeMessage.lift(
     callWithPointer {
@@ -12416,9 +12168,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getMessageHistory`(`limit`: kotlin.UInt): List<Message> {
             return FfiConverterSequenceTypeMessage.lift(
     callWithPointer {
@@ -12429,9 +12181,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getMessageHistoryWithCursor`(`limit`: kotlin.UInt, `cursor`: kotlin.String?, `conversationId`: kotlin.String?): List<Message> {
             return FfiConverterSequenceTypeMessage.lift(
     callWithPointer {
@@ -12442,9 +12194,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getMessageReactions`(`messageId`: kotlin.String): List<kotlin.String> {
             return FfiConverterSequenceString.lift(
     callWithPointer {
@@ -12455,7 +12207,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
-
+    
 
     override fun `getMessageRetentionDays`(): kotlin.UInt {
             return FfiConverterUInt.lift(
@@ -12467,7 +12219,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
-
+    
 
     override fun `getNetworkStats`(): NetworkStats {
             return FfiConverterTypeNetworkStats.lift(
@@ -12479,9 +12231,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getOldFeaturedStickersCount`(`offset`: kotlin.Int, `limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12492,9 +12244,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getOldFeaturedStickersSummary`(`offset`: kotlin.Int, `limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12505,9 +12257,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getPeerDialogUnreadMarksCount`(`peer`: PeerId): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12518,9 +12270,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getPeerDialogUnreadMarksSummary`(`peer`: PeerId): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12531,9 +12283,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getPeerDialogsCount`(`peer`: PeerId): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12544,9 +12296,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getPeerDialogsSummary`(`peer`: PeerId): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12557,9 +12309,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getPeerDiscussionSummary`(`peer`: PeerId, `msgId`: kotlin.Long): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12570,9 +12322,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getPeerDiscussionUnreadCount`(`peer`: PeerId, `msgId`: kotlin.Long): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12583,9 +12335,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getPeerMessageViews`(`peer`: PeerId, `messageIds`: List<kotlin.Long>, `increment`: kotlin.Boolean): List<kotlin.Int> {
             return FfiConverterSequenceInt.lift(
     callWithPointer {
@@ -12596,9 +12348,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getPeerMessageViewsSummary`(`peer`: PeerId, `messageIds`: List<kotlin.Long>, `increment`: kotlin.Boolean): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12609,9 +12361,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getPeerRecentLocationsCount`(`peer`: PeerId, `limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12622,9 +12374,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getPeerRecentLocationsSummary`(`peer`: PeerId, `limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12635,9 +12387,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getPeerRepliesCount`(`peer`: PeerId, `msgId`: kotlin.Long, `limit`: kotlin.Int, `offsetId`: kotlin.Int): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12648,9 +12400,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getPeerRepliesSummary`(`peer`: PeerId, `msgId`: kotlin.Long, `limit`: kotlin.Int, `offsetId`: kotlin.Int): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12661,9 +12413,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getPeerSavedDialogsByIdCount`(`peer`: PeerId): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12674,9 +12426,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getPeerSavedDialogsByIdSummary`(`peer`: PeerId): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12687,9 +12439,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getPeerSavedDialogsCount`(`peer`: PeerId, `limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12700,9 +12452,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getPeerSavedDialogsSummary`(`peer`: PeerId, `limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12713,9 +12465,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getPeerSettingsRelatedCount`(`peer`: PeerId): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12726,9 +12478,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getPeerSettingsSummary`(`peer`: PeerId): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12739,9 +12491,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getPeerUnreadMentionsCount`(`peer`: PeerId, `limit`: kotlin.Int, `offsetId`: kotlin.Int, `topMsgId`: kotlin.Int?): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12752,9 +12504,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getPeerUnreadMentionsSummary`(`peer`: PeerId, `limit`: kotlin.Int, `offsetId`: kotlin.Int, `topMsgId`: kotlin.Int?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12765,9 +12517,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getPinnedSavedDialogsCount`(): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12778,9 +12530,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getPinnedSavedDialogsSummary`(): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12791,9 +12543,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getRecentReactionsCount`(`limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12804,9 +12556,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getRecentReactionsSummary`(`limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12817,9 +12569,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getRecentStickersCount`(`attached`: kotlin.Boolean, `hash`: kotlin.Long): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12830,9 +12582,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getRecentStickersSummary`(`attached`: kotlin.Boolean, `hash`: kotlin.Long): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12843,9 +12595,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getSavedDialogsCount`(`limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12856,9 +12608,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getSavedDialogsSummary`(`limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12869,9 +12621,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getSavedGifsCount`(`hash`: kotlin.Long): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12882,9 +12634,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getSavedGifsSummary`(`hash`: kotlin.Long): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12895,9 +12647,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getStickerSetDocumentsCount`(`shortName`: kotlin.String, `hash`: kotlin.Int): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12908,9 +12660,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getStickerSetDocumentsSummary`(`shortName`: kotlin.String, `hash`: kotlin.Int): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12921,9 +12673,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getSuggestedDialogFiltersCount`(): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12934,9 +12686,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getSuggestedDialogFiltersSummary`(): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12947,9 +12699,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getTopReactionsCount`(`limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -12960,9 +12712,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getTopReactionsSummary`(`limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -12973,7 +12725,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
-
+    
 
     override fun `getTotalMessageCount`(): kotlin.UInt {
             return FfiConverterUInt.lift(
@@ -12985,7 +12737,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
-
+    
 
     override fun `getUnreadMessageCount`(): kotlin.UInt {
             return FfiConverterUInt.lift(
@@ -12997,9 +12749,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getUnreadMessages`(): List<Message> {
             return FfiConverterSequenceTypeMessage.lift(
     callWithPointer {
@@ -13010,7 +12762,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
-
+    
 
     override fun `getUpdatesStorageBackendName`(): kotlin.String {
             return FfiConverterString.lift(
@@ -13022,9 +12774,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getUserPresence`(`userId`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -13035,21 +12787,21 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `importMessageHistory`(`filePath`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_import_message_history(
         it, FfiConverterString.lower(`filePath`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `initConnectionRaw`(`requestBytes`: List<kotlin.UByte>): List<kotlin.UByte> {
             return FfiConverterSequenceUByte.lift(
     callWithPointer {
@@ -13060,7 +12812,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
-
+    
 
     override fun `isConnected`(): kotlin.Boolean {
             return FfiConverterBoolean.lift(
@@ -13072,69 +12824,69 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `joinChannelPeer`(`peer`: PeerId)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_join_channel_peer(
         it, FfiConverterTypePeerId.lower(`peer`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `leaveChannelPeer`(`peer`: PeerId)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_leave_channel_peer(
         it, FfiConverterTypePeerId.lower(`peer`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `leaveConversation`(`conversationId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_leave_conversation(
         it, FfiConverterString.lower(`conversationId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `markAllMessagesAsRead`(`conversationId`: kotlin.String?)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_mark_all_messages_as_read(
         it, FfiConverterOptionalString.lower(`conversationId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `markMessageAsRead`(`messageId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_mark_message_as_read(
         it, FfiConverterString.lower(`messageId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `markPeerDialogUnread`(`peer`: PeerId, `unread`: kotlin.Boolean): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithPointer {
@@ -13145,9 +12897,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `messagesGetDhConfigRaw`(`requestBytes`: List<kotlin.UByte>): List<kotlin.UByte> {
             return FfiConverterSequenceUByte.lift(
     callWithPointer {
@@ -13158,9 +12910,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `readFeaturedStickers`(`stickerSetIds`: List<kotlin.Long>): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithPointer {
@@ -13171,9 +12923,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `readPeerDiscussion`(`peer`: PeerId, `msgId`: kotlin.Long, `readMaxId`: kotlin.Long): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithPointer {
@@ -13184,21 +12936,21 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `readPeerHistory`(`peer`: PeerId, `maxId`: kotlin.Long)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_read_peer_history(
         it, FfiConverterTypePeerId.lower(`peer`),FfiConverterLong.lower(`maxId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `readPeerMentions`(`peer`: PeerId, `topMsgId`: kotlin.Int?): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -13209,45 +12961,45 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `readPeerMessageContents`(`peer`: PeerId, `messageIds`: List<kotlin.Long>)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_read_peer_message_contents(
         it, FfiConverterTypePeerId.lower(`peer`),FfiConverterSequenceLong.lower(`messageIds`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `receivedPeerMessages`(`peer`: PeerId, `maxId`: kotlin.Long)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_received_peer_messages(
         it, FfiConverterTypePeerId.lower(`peer`),FfiConverterLong.lower(`maxId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `reconnect`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_reconnect(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `removeDialogFilter`(`id`: kotlin.Int): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithPointer {
@@ -13258,33 +13010,33 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `removeParticipant`(`conversationId`: kotlin.String, `userId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_remove_participant(
         it, FfiConverterString.lower(`conversationId`),FfiConverterString.lower(`userId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `removeReaction`(`messageId`: kotlin.String, `reaction`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_remove_reaction(
         it, FfiConverterString.lower(`messageId`),FfiConverterString.lower(`reaction`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `reorderPinnedSavedDialogs`(`order`: List<PeerId>, `force`: kotlin.Boolean): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithPointer {
@@ -13295,57 +13047,44 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `reportChannelAntispamFalsePositive`(`peer`: PeerId, `messageId`: kotlin.Long)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_report_channel_antispam_false_positive(
         it, FfiConverterTypePeerId.lower(`peer`),FfiConverterLong.lower(`messageId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `reportChannelSpam`(`peer`: PeerId, `targetUserId`: kotlin.Long, `messageIds`: List<kotlin.Long>)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_report_channel_spam(
         it, FfiConverterTypePeerId.lower(`peer`),FfiConverterLong.lower(`targetUserId`),FfiConverterSequenceLong.lower(`messageIds`),_status)
 }
     }
-
-
-
-
-    @Throws(SdkException::class)override fun `reportFeedCompatUsageToAdmin`(`adminBaseUrl`: kotlin.String, `mode`: kotlin.String?, `authToken`: kotlin.String?, `resetLocalAfterReport`: kotlin.Boolean): Map<kotlin.String, kotlin.String> {
-            return FfiConverterMapStringString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_report_feed_compat_usage_to_admin(
-        it, FfiConverterString.lower(`adminBaseUrl`),FfiConverterOptionalString.lower(`mode`),FfiConverterOptionalString.lower(`authToken`),FfiConverterBoolean.lower(`resetLocalAfterReport`),_status)
-}
-    }
-    )
-    }
-
+    
+    
 
     override fun `resetFeedCompatUsageStats`()
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_reset_feed_compat_usage_stats(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `saveRecentSticker`(`attached`: kotlin.Boolean, `documentId`: kotlin.Long, `documentAccessHash`: kotlin.Long, `unsave`: kotlin.Boolean): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithPointer {
@@ -13356,9 +13095,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `searchCustomEmojiCount`(`emoticon`: kotlin.String, `hash`: kotlin.Long): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -13369,9 +13108,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `searchCustomEmojiSummary`(`emoticon`: kotlin.String, `hash`: kotlin.Long): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -13382,9 +13121,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `searchMessages`(`query`: kotlin.String, `limit`: kotlin.UInt?, `conversationId`: kotlin.String?): List<Message> {
             return FfiConverterSequenceTypeMessage.lift(
     callWithPointer {
@@ -13395,9 +13134,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `searchStickerSetsCount`(`query`: kotlin.String, `excludeFeatured`: kotlin.Boolean, `hash`: kotlin.Long): kotlin.Int {
             return FfiConverterInt.lift(
     callWithPointer {
@@ -13408,9 +13147,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `searchStickerSetsSummary`(`query`: kotlin.String, `excludeFeatured`: kotlin.Boolean, `hash`: kotlin.Long): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -13421,9 +13160,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `sendFeedMedia`(`channelId`: kotlin.Long, `channelAccessHash`: kotlin.Long, `feedId`: kotlin.String, `contentKind`: kotlin.Int, `title`: kotlin.String?, `summary`: kotlin.String?, `caption`: kotlin.String?, `payload`: List<kotlin.UByte>?, `sourceChannelId`: kotlin.Long?, `sourceMessageId`: kotlin.Long?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -13434,9 +13173,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `sendFeedMediaToPeer`(`peer`: PeerId, `feedId`: kotlin.String, `contentKind`: kotlin.Int, `title`: kotlin.String?, `summary`: kotlin.String?, `caption`: kotlin.String?, `payload`: List<kotlin.UByte>?, `sourceChannelId`: kotlin.Long?, `sourceMessageId`: kotlin.Long?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -13447,9 +13186,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `sendFileMessage`(`fileId`: kotlin.String, `recipient`: kotlin.String, `caption`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -13460,9 +13199,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `sendMessage`(`content`: kotlin.String, `recipient`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -13473,9 +13212,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `sendMessageToPeer`(`peer`: PeerId, `content`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -13486,9 +13225,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `sendMessageWithMetadata`(`content`: kotlin.String, `recipient`: kotlin.String, `metadata`: Map<kotlin.String, kotlin.String>?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -13499,9 +13238,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `sendReply`(`content`: kotlin.String, `originalMessageId`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -13512,148 +13251,148 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `sendTypingIndicator`(`recipient`: kotlin.String, `isTyping`: kotlin.Boolean)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_send_typing_indicator(
         it, FfiConverterString.lower(`recipient`),FfiConverterBoolean.lower(`isTyping`),_status)
 }
     }
-
-
+    
+    
 
     override fun `setAutoReconnect`(`enabled`: kotlin.Boolean)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_set_auto_reconnect(
         it, FfiConverterBoolean.lower(`enabled`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `setChannelSlowMode`(`peer`: PeerId, `seconds`: kotlin.Int)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_set_channel_slow_mode(
         it, FfiConverterTypePeerId.lower(`peer`),FfiConverterInt.lower(`seconds`),_status)
 }
     }
-
-
+    
+    
 
     override fun `setConnectionStateListener`(`listener`: ConnectionStateListener?)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_set_connection_state_listener(
         it, FfiConverterOptionalTypeConnectionStateListener.lower(`listener`),_status)
 }
     }
-
-
+    
+    
 
     override fun `setMaxMessageSize`(`maxSizeBytes`: kotlin.UInt)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_set_max_message_size(
         it, FfiConverterUInt.lower(`maxSizeBytes`),_status)
 }
     }
-
-
+    
+    
 
     override fun `setMessageListener`(`listener`: MessageListener?)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_set_message_listener(
         it, FfiConverterOptionalTypeMessageListener.lower(`listener`),_status)
 }
     }
-
-
+    
+    
 
     override fun `setMessageRetentionDays`(`days`: kotlin.UInt)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_set_message_retention_days(
         it, FfiConverterUInt.lower(`days`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `setPeerTyping`(`peer`: PeerId, `isTyping`: kotlin.Boolean)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_set_peer_typing(
         it, FfiConverterTypePeerId.lower(`peer`),FfiConverterBoolean.lower(`isTyping`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `setPresenceStatus`(`status`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_set_presence_status(
         it, FfiConverterString.lower(`status`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `setUpdateListener`(`listener`: SdkUpdateListener?)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_set_update_listener(
         it, FfiConverterOptionalTypeSdkUpdateListener.lower(`listener`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `toggleChannelForum`(`peer`: PeerId, `enabled`: kotlin.Boolean)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_toggle_channel_forum(
         it, FfiConverterTypePeerId.lower(`peer`),FfiConverterBoolean.lower(`enabled`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `toggleChannelJoinRequest`(`peer`: PeerId, `enabled`: kotlin.Boolean)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_toggle_channel_join_request(
         it, FfiConverterTypePeerId.lower(`peer`),FfiConverterBoolean.lower(`enabled`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `toggleDialogFilterTags`(`enabled`: kotlin.Boolean): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithPointer {
@@ -13664,9 +13403,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `togglePeerSavedDialogPin`(`peer`: PeerId, `pinned`: kotlin.Boolean): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithPointer {
@@ -13677,21 +13416,21 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `triggerUpdatesSyncOnce`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_trigger_updates_sync_once(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `updateChatSettings`(`chatId`: kotlin.Long, `title`: kotlin.String?, `description`: kotlin.String?, `mute`: kotlin.Boolean?, `pinned`: kotlin.Boolean?, `archived`: kotlin.Boolean?): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithPointer {
@@ -13702,9 +13441,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `updateDialogFiltersOrder`(`order`: List<kotlin.Int>): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithPointer {
@@ -13715,9 +13454,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `uploadEncryptedFile`(`encryptedChatId`: kotlin.Int, `encryptedChatAccessHash`: kotlin.Long, `backendFileId`: kotlin.String, `keyFingerprint`: kotlin.Int): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -13728,9 +13467,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `upsertDialogFilterBasic`(`id`: kotlin.Int, `title`: kotlin.String, `emoticon`: kotlin.String?, `titleNoanimate`: kotlin.Boolean, `color`: kotlin.Int?, `contacts`: kotlin.Boolean, `nonContacts`: kotlin.Boolean, `groups`: kotlin.Boolean, `broadcasts`: kotlin.Boolean, `bots`: kotlin.Boolean, `excludeMuted`: kotlin.Boolean, `excludeRead`: kotlin.Boolean, `excludeArchived`: kotlin.Boolean): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithPointer {
@@ -13741,9 +13480,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `upsertDialogFilterChatlist`(`id`: kotlin.Int, `title`: kotlin.String, `emoticon`: kotlin.String?, `titleNoanimate`: kotlin.Boolean, `color`: kotlin.Int?, `hasMyInvites`: kotlin.Boolean, `pinnedPeers`: List<PeerId>, `includePeers`: List<PeerId>): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithPointer {
@@ -13754,9 +13493,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `upsertDialogFilterWithPeers`(`id`: kotlin.Int, `title`: kotlin.String, `emoticon`: kotlin.String?, `titleNoanimate`: kotlin.Boolean, `color`: kotlin.Int?, `contacts`: kotlin.Boolean, `nonContacts`: kotlin.Boolean, `groups`: kotlin.Boolean, `broadcasts`: kotlin.Boolean, `bots`: kotlin.Boolean, `excludeMuted`: kotlin.Boolean, `excludeRead`: kotlin.Boolean, `excludeArchived`: kotlin.Boolean, `pinnedPeers`: List<PeerId>, `includePeers`: List<PeerId>, `excludePeers`: List<PeerId>): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithPointer {
@@ -13767,13 +13506,13 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
+    
 
+    
 
-
-
-
+    
     companion object {
-
+        
     @Throws(SdkException::class) fun `newWithStorageConfig`(`apiEndpoint`: kotlin.String, `authManager`: AuthManager, `preferredStorageBackend`: StorageBackendType?, `storagePath`: kotlin.String?): MessagingClient {
             return FfiConverterTypeMessagingClient.lift(
     uniffiRustCallWithError(SdkException) { _status ->
@@ -13782,11 +13521,11 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
 }
     )
     }
+    
 
-
-
+        
     }
-
+    
 }
 
 /**
@@ -13916,714 +13655,14 @@ public object FfiConverterTypeMessagingClient: FfiConverter<MessagingClient, Poi
 //
 
 
-public interface P2pChatServiceInterface {
-
-    fun `advertiseLocalPeer`(`discoveryScope`: kotlin.String)
-
-    fun `capability`(): P2pTransportCapability
-
-    fun `discoverPeersJson`(`discoveryScope`: kotlin.String, `accountId`: kotlin.Long): kotlin.String
-
-    fun `drainInboundTextMessagesJson`(): kotlin.String
-
-    fun `localEndpointTicket`(): kotlin.String
-
-    fun `localPeerJson`(): kotlin.String
-
-    fun `registerDiscoveryPeerJson`(`peerJson`: kotlin.String)
-
-    fun `registerPeerTicket`(`appId`: kotlin.Long, `accountId`: kotlin.Long, `deviceId`: kotlin.Long, `endpointId`: kotlin.String, `endpointTicket`: kotlin.String)
-
-    fun `sendTextToPeer`(`accountId`: kotlin.Long, `deviceId`: kotlin.Long, `content`: kotlin.String, `endpointTicket`: kotlin.String?): P2pDeliveryAck
-
-    fun `start`()
-
-    fun `state`(): P2pServerState
-
-    fun `stop`()
-
-    companion object
-}
-
-open class P2pChatService: Disposable, AutoCloseable, P2pChatServiceInterface {
-
-    constructor(pointer: Pointer) {
-        this.pointer = pointer
-        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
-    }
-
-    /**
-     * This constructor can be used to instantiate a fake object. Only used for tests. Any
-     * attempt to actually use an object constructed this way will fail as there is no
-     * connected Rust object.
-     */
-    @Suppress("UNUSED_PARAMETER")
-    constructor(noPointer: NoPointer) {
-        this.pointer = null
-        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
-    }
-    constructor(`appId`: kotlin.Long, `accountId`: kotlin.Long, `deviceId`: kotlin.Long, `endpointId`: kotlin.String?) :
-        this(
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_constructor_p2pchatservice_new(
-        FfiConverterLong.lower(`appId`),FfiConverterLong.lower(`accountId`),FfiConverterLong.lower(`deviceId`),FfiConverterOptionalString.lower(`endpointId`),_status)
-}
-    )
-
-    protected val pointer: Pointer?
-    protected val cleanable: UniffiCleaner.Cleanable
-
-    private val wasDestroyed = AtomicBoolean(false)
-    private val callCounter = AtomicLong(1)
-
-    override fun destroy() {
-        // Only allow a single call to this method.
-        // TODO: maybe we should log a warning if called more than once?
-        if (this.wasDestroyed.compareAndSet(false, true)) {
-            // This decrement always matches the initial count of 1 given at creation time.
-            if (this.callCounter.decrementAndGet() == 0L) {
-                cleanable.clean()
-            }
-        }
-    }
-
-    @Synchronized
-    override fun close() {
-        this.destroy()
-    }
-
-    internal inline fun <R> callWithPointer(block: (ptr: Pointer) -> R): R {
-        // Check and increment the call counter, to keep the object alive.
-        // This needs a compare-and-set retry loop in case of concurrent updates.
-        do {
-            val c = this.callCounter.get()
-            if (c == 0L) {
-                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
-            }
-            if (c == Long.MAX_VALUE) {
-                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
-            }
-        } while (! this.callCounter.compareAndSet(c, c + 1L))
-        // Now we can safely do the method call without the pointer being freed concurrently.
-        try {
-            return block(this.uniffiClonePointer())
-        } finally {
-            // This decrement always matches the increment we performed above.
-            if (this.callCounter.decrementAndGet() == 0L) {
-                cleanable.clean()
-            }
-        }
-    }
-
-    // Use a static inner class instead of a closure so as not to accidentally
-    // capture `this` as part of the cleanable's action.
-    private class UniffiCleanAction(private val pointer: Pointer?) : Runnable {
-        override fun run() {
-            pointer?.let { ptr ->
-                uniffiRustCall { status ->
-                    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_free_p2pchatservice(ptr, status)
-                }
-            }
-        }
-    }
-
-    fun uniffiClonePointer(): Pointer {
-        return uniffiRustCall() { status ->
-            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_clone_p2pchatservice(pointer!!, status)
-        }
-    }
-
-
-    @Throws(SdkException::class)override fun `advertiseLocalPeer`(`discoveryScope`: kotlin.String)
-        =
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_p2pchatservice_advertise_local_peer(
-        it, FfiConverterString.lower(`discoveryScope`),_status)
-}
-    }
-
-
-
-    override fun `capability`(): P2pTransportCapability {
-            return FfiConverterTypeP2pTransportCapability.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_p2pchatservice_capability(
-        it, _status)
-}
-    }
-    )
-    }
-
-
-
-    @Throws(SdkException::class)override fun `discoverPeersJson`(`discoveryScope`: kotlin.String, `accountId`: kotlin.Long): kotlin.String {
-            return FfiConverterString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_p2pchatservice_discover_peers_json(
-        it, FfiConverterString.lower(`discoveryScope`),FfiConverterLong.lower(`accountId`),_status)
-}
-    }
-    )
-    }
-
-
-
-    @Throws(SdkException::class)override fun `drainInboundTextMessagesJson`(): kotlin.String {
-            return FfiConverterString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_p2pchatservice_drain_inbound_text_messages_json(
-        it, _status)
-}
-    }
-    )
-    }
-
-
-    override fun `localEndpointTicket`(): kotlin.String {
-            return FfiConverterString.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_p2pchatservice_local_endpoint_ticket(
-        it, _status)
-}
-    }
-    )
-    }
-
-
-    override fun `localPeerJson`(): kotlin.String {
-            return FfiConverterString.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_p2pchatservice_local_peer_json(
-        it, _status)
-}
-    }
-    )
-    }
-
-
-
-    @Throws(SdkException::class)override fun `registerDiscoveryPeerJson`(`peerJson`: kotlin.String)
-        =
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_p2pchatservice_register_discovery_peer_json(
-        it, FfiConverterString.lower(`peerJson`),_status)
-}
-    }
-
-
-
-
-    @Throws(SdkException::class)override fun `registerPeerTicket`(`appId`: kotlin.Long, `accountId`: kotlin.Long, `deviceId`: kotlin.Long, `endpointId`: kotlin.String, `endpointTicket`: kotlin.String)
-        =
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_p2pchatservice_register_peer_ticket(
-        it, FfiConverterLong.lower(`appId`),FfiConverterLong.lower(`accountId`),FfiConverterLong.lower(`deviceId`),FfiConverterString.lower(`endpointId`),FfiConverterString.lower(`endpointTicket`),_status)
-}
-    }
-
-
-
-
-    @Throws(SdkException::class)override fun `sendTextToPeer`(`accountId`: kotlin.Long, `deviceId`: kotlin.Long, `content`: kotlin.String, `endpointTicket`: kotlin.String?): P2pDeliveryAck {
-            return FfiConverterTypeP2pDeliveryAck.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_p2pchatservice_send_text_to_peer(
-        it, FfiConverterLong.lower(`accountId`),FfiConverterLong.lower(`deviceId`),FfiConverterString.lower(`content`),FfiConverterOptionalString.lower(`endpointTicket`),_status)
-}
-    }
-    )
-    }
-
-
-
-    @Throws(SdkException::class)override fun `start`()
-        =
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_p2pchatservice_start(
-        it, _status)
-}
-    }
-
-
-
-    override fun `state`(): P2pServerState {
-            return FfiConverterTypeP2pServerState.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_p2pchatservice_state(
-        it, _status)
-}
-    }
-    )
-    }
-
-
-
-    @Throws(SdkException::class)override fun `stop`()
-        =
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_p2pchatservice_stop(
-        it, _status)
-}
-    }
-
-
-
-
-
-
-
-    companion object
-
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeP2pChatService: FfiConverter<P2pChatService, Pointer> {
-
-    override fun lower(value: P2pChatService): Pointer {
-        return value.uniffiClonePointer()
-    }
-
-    override fun lift(value: Pointer): P2pChatService {
-        return P2pChatService(value)
-    }
-
-    override fun read(buf: ByteBuffer): P2pChatService {
-        // The Rust code always writes pointers as 8 bytes, and will
-        // fail to compile if they don't fit.
-        return lift(Pointer(buf.getLong()))
-    }
-
-    override fun allocationSize(value: P2pChatService) = 8UL
-
-    override fun write(value: P2pChatService, buf: ByteBuffer) {
-        // The Rust code always expects pointers written as 8 bytes,
-        // and will fail to compile if they don't fit.
-        buf.putLong(Pointer.nativeValue(lower(value)))
-    }
-}
-
-
-// This template implements a class for working with a Rust struct via a Pointer/Arc<T>
-// to the live Rust struct on the other side of the FFI.
-//
-// Each instance implements core operations for working with the Rust `Arc<T>` and the
-// Kotlin Pointer to work with the live Rust struct on the other side of the FFI.
-//
-// There's some subtlety here, because we have to be careful not to operate on a Rust
-// struct after it has been dropped, and because we must expose a public API for freeing
-// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
-//
-//   * Each instance holds an opaque pointer to the underlying Rust struct.
-//     Method calls need to read this pointer from the object's state and pass it in to
-//     the Rust FFI.
-//
-//   * When an instance is no longer needed, its pointer should be passed to a
-//     special destructor function provided by the Rust FFI, which will drop the
-//     underlying Rust struct.
-//
-//   * Given an instance, calling code is expected to call the special
-//     `destroy` method in order to free it after use, either by calling it explicitly
-//     or by using a higher-level helper like the `use` method. Failing to do so risks
-//     leaking the underlying Rust struct.
-//
-//   * We can't assume that calling code will do the right thing, and must be prepared
-//     to handle Kotlin method calls executing concurrently with or even after a call to
-//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
-//
-//   * We must never allow Rust code to operate on the underlying Rust struct after
-//     the destructor has been called, and must never call the destructor more than once.
-//     Doing so may trigger memory unsafety.
-//
-//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
-//     is implemented to call the destructor when the Kotlin object becomes unreachable.
-//     This is done in a background thread. This is not a panacea, and client code should be aware that
-//      1. the thread may starve if some there are objects that have poorly performing
-//     `drop` methods or do significant work in their `drop` methods.
-//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
-//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
-//
-// If we try to implement this with mutual exclusion on access to the pointer, there is the
-// possibility of a race between a method call and a concurrent call to `destroy`:
-//
-//    * Thread A starts a method call, reads the value of the pointer, but is interrupted
-//      before it can pass the pointer over the FFI to Rust.
-//    * Thread B calls `destroy` and frees the underlying Rust struct.
-//    * Thread A resumes, passing the already-read pointer value to Rust and triggering
-//      a use-after-free.
-//
-// One possible solution would be to use a `ReadWriteLock`, with each method call taking
-// a read lock (and thus allowed to run concurrently) and the special `destroy` method
-// taking a write lock (and thus blocking on live method calls). However, we aim not to
-// generate methods with any hidden blocking semantics, and a `destroy` method that might
-// block if called incorrectly seems to meet that bar.
-//
-// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
-// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
-// has been called. These are updated according to the following rules:
-//
-//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
-//      The initial value for the flag is false.
-//
-//    * At the start of each method call, we atomically check the counter.
-//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
-//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
-//
-//    * At the end of each method call, we atomically decrement and check the counter.
-//      If it has reached zero then we destroy the underlying Rust struct.
-//
-//    * When `destroy` is called, we atomically flip the flag from false to true.
-//      If the flag was already true we silently fail.
-//      Otherwise we atomically decrement and check the counter.
-//      If it has reached zero then we destroy the underlying Rust struct.
-//
-// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
-// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
-//
-// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
-// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
-// of the underlying Rust code.
-//
-// This makes a cleaner a better alternative to _not_ calling `destroy()` as
-// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
-// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
-// thread may be starved, and the app will leak memory.
-//
-// In this case, `destroy`ing manually may be a better solution.
-//
-// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
-// with Rust peers are reclaimed:
-//
-// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
-// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
-// 3. The memory is reclaimed when the process terminates.
-//
-// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
-//
-
-
-public interface P2pDiscoveryServiceInterface {
-
-    fun `discoveredPeersJson`(): kotlin.String
-
-    fun `drainUpdatesJson`(): kotlin.String
-
-    fun `localAdvertisementJson`(): kotlin.String
-
-    fun `start`()
-
-    fun `stop`()
-
-    companion object
-}
-
-open class P2pDiscoveryService: Disposable, AutoCloseable, P2pDiscoveryServiceInterface {
-
-    constructor(pointer: Pointer) {
-        this.pointer = pointer
-        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
-    }
-
-    /**
-     * This constructor can be used to instantiate a fake object. Only used for tests. Any
-     * attempt to actually use an object constructed this way will fail as there is no
-     * connected Rust object.
-     */
-    @Suppress("UNUSED_PARAMETER")
-    constructor(noPointer: NoPointer) {
-        this.pointer = null
-        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
-    }
-    constructor(`appId`: kotlin.Long, `accountId`: kotlin.Long, `deviceId`: kotlin.Long, `endpointId`: kotlin.String?) :
-        this(
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_constructor_p2pdiscoveryservice_new(
-        FfiConverterLong.lower(`appId`),FfiConverterLong.lower(`accountId`),FfiConverterLong.lower(`deviceId`),FfiConverterOptionalString.lower(`endpointId`),_status)
-}
-    )
-
-    protected val pointer: Pointer?
-    protected val cleanable: UniffiCleaner.Cleanable
-
-    private val wasDestroyed = AtomicBoolean(false)
-    private val callCounter = AtomicLong(1)
-
-    override fun destroy() {
-        // Only allow a single call to this method.
-        // TODO: maybe we should log a warning if called more than once?
-        if (this.wasDestroyed.compareAndSet(false, true)) {
-            // This decrement always matches the initial count of 1 given at creation time.
-            if (this.callCounter.decrementAndGet() == 0L) {
-                cleanable.clean()
-            }
-        }
-    }
-
-    @Synchronized
-    override fun close() {
-        this.destroy()
-    }
-
-    internal inline fun <R> callWithPointer(block: (ptr: Pointer) -> R): R {
-        // Check and increment the call counter, to keep the object alive.
-        // This needs a compare-and-set retry loop in case of concurrent updates.
-        do {
-            val c = this.callCounter.get()
-            if (c == 0L) {
-                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
-            }
-            if (c == Long.MAX_VALUE) {
-                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
-            }
-        } while (! this.callCounter.compareAndSet(c, c + 1L))
-        // Now we can safely do the method call without the pointer being freed concurrently.
-        try {
-            return block(this.uniffiClonePointer())
-        } finally {
-            // This decrement always matches the increment we performed above.
-            if (this.callCounter.decrementAndGet() == 0L) {
-                cleanable.clean()
-            }
-        }
-    }
-
-    // Use a static inner class instead of a closure so as not to accidentally
-    // capture `this` as part of the cleanable's action.
-    private class UniffiCleanAction(private val pointer: Pointer?) : Runnable {
-        override fun run() {
-            pointer?.let { ptr ->
-                uniffiRustCall { status ->
-                    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_free_p2pdiscoveryservice(ptr, status)
-                }
-            }
-        }
-    }
-
-    fun uniffiClonePointer(): Pointer {
-        return uniffiRustCall() { status ->
-            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_clone_p2pdiscoveryservice(pointer!!, status)
-        }
-    }
-
-
-    @Throws(SdkException::class)override fun `discoveredPeersJson`(): kotlin.String {
-            return FfiConverterString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_p2pdiscoveryservice_discovered_peers_json(
-        it, _status)
-}
-    }
-    )
-    }
-
-
-
-    @Throws(SdkException::class)override fun `drainUpdatesJson`(): kotlin.String {
-            return FfiConverterString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_p2pdiscoveryservice_drain_updates_json(
-        it, _status)
-}
-    }
-    )
-    }
-
-
-
-    @Throws(SdkException::class)override fun `localAdvertisementJson`(): kotlin.String {
-            return FfiConverterString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_p2pdiscoveryservice_local_advertisement_json(
-        it, _status)
-}
-    }
-    )
-    }
-
-
-
-    @Throws(SdkException::class)override fun `start`()
-        =
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_p2pdiscoveryservice_start(
-        it, _status)
-}
-    }
-
-
-
-
-    @Throws(SdkException::class)override fun `stop`()
-        =
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_p2pdiscoveryservice_stop(
-        it, _status)
-}
-    }
-
-
-
-
-
-
-
-    companion object
-
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeP2pDiscoveryService: FfiConverter<P2pDiscoveryService, Pointer> {
-
-    override fun lower(value: P2pDiscoveryService): Pointer {
-        return value.uniffiClonePointer()
-    }
-
-    override fun lift(value: Pointer): P2pDiscoveryService {
-        return P2pDiscoveryService(value)
-    }
-
-    override fun read(buf: ByteBuffer): P2pDiscoveryService {
-        // The Rust code always writes pointers as 8 bytes, and will
-        // fail to compile if they don't fit.
-        return lift(Pointer(buf.getLong()))
-    }
-
-    override fun allocationSize(value: P2pDiscoveryService) = 8UL
-
-    override fun write(value: P2pDiscoveryService, buf: ByteBuffer) {
-        // The Rust code always expects pointers written as 8 bytes,
-        // and will fail to compile if they don't fit.
-        buf.putLong(Pointer.nativeValue(lower(value)))
-    }
-}
-
-
-// This template implements a class for working with a Rust struct via a Pointer/Arc<T>
-// to the live Rust struct on the other side of the FFI.
-//
-// Each instance implements core operations for working with the Rust `Arc<T>` and the
-// Kotlin Pointer to work with the live Rust struct on the other side of the FFI.
-//
-// There's some subtlety here, because we have to be careful not to operate on a Rust
-// struct after it has been dropped, and because we must expose a public API for freeing
-// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
-//
-//   * Each instance holds an opaque pointer to the underlying Rust struct.
-//     Method calls need to read this pointer from the object's state and pass it in to
-//     the Rust FFI.
-//
-//   * When an instance is no longer needed, its pointer should be passed to a
-//     special destructor function provided by the Rust FFI, which will drop the
-//     underlying Rust struct.
-//
-//   * Given an instance, calling code is expected to call the special
-//     `destroy` method in order to free it after use, either by calling it explicitly
-//     or by using a higher-level helper like the `use` method. Failing to do so risks
-//     leaking the underlying Rust struct.
-//
-//   * We can't assume that calling code will do the right thing, and must be prepared
-//     to handle Kotlin method calls executing concurrently with or even after a call to
-//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
-//
-//   * We must never allow Rust code to operate on the underlying Rust struct after
-//     the destructor has been called, and must never call the destructor more than once.
-//     Doing so may trigger memory unsafety.
-//
-//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
-//     is implemented to call the destructor when the Kotlin object becomes unreachable.
-//     This is done in a background thread. This is not a panacea, and client code should be aware that
-//      1. the thread may starve if some there are objects that have poorly performing
-//     `drop` methods or do significant work in their `drop` methods.
-//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
-//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
-//
-// If we try to implement this with mutual exclusion on access to the pointer, there is the
-// possibility of a race between a method call and a concurrent call to `destroy`:
-//
-//    * Thread A starts a method call, reads the value of the pointer, but is interrupted
-//      before it can pass the pointer over the FFI to Rust.
-//    * Thread B calls `destroy` and frees the underlying Rust struct.
-//    * Thread A resumes, passing the already-read pointer value to Rust and triggering
-//      a use-after-free.
-//
-// One possible solution would be to use a `ReadWriteLock`, with each method call taking
-// a read lock (and thus allowed to run concurrently) and the special `destroy` method
-// taking a write lock (and thus blocking on live method calls). However, we aim not to
-// generate methods with any hidden blocking semantics, and a `destroy` method that might
-// block if called incorrectly seems to meet that bar.
-//
-// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
-// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
-// has been called. These are updated according to the following rules:
-//
-//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
-//      The initial value for the flag is false.
-//
-//    * At the start of each method call, we atomically check the counter.
-//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
-//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
-//
-//    * At the end of each method call, we atomically decrement and check the counter.
-//      If it has reached zero then we destroy the underlying Rust struct.
-//
-//    * When `destroy` is called, we atomically flip the flag from false to true.
-//      If the flag was already true we silently fail.
-//      Otherwise we atomically decrement and check the counter.
-//      If it has reached zero then we destroy the underlying Rust struct.
-//
-// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
-// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
-//
-// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
-// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
-// of the underlying Rust code.
-//
-// This makes a cleaner a better alternative to _not_ calling `destroy()` as
-// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
-// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
-// thread may be starved, and the app will leak memory.
-//
-// In this case, `destroy`ing manually may be a better solution.
-//
-// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
-// with Rust peers are reclaimed:
-//
-// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
-// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
-// 3. The memory is reclaimed when the process terminates.
-//
-// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
-//
-
-
 public interface PlatformMediaCompositionProcessor {
-
+    
     fun `cancelCompositionTask`(`taskId`: kotlin.String): kotlin.Boolean
-
+    
     fun `composeMediaJson`(`requestJson`: kotlin.String): kotlin.String
-
+    
     fun `probeCompositionCapabilitiesJson`(): kotlin.String
-
+    
     companion object
 }
 
@@ -14708,7 +13747,7 @@ open class PlatformMediaCompositionProcessorImpl: Disposable, AutoCloseable, Pla
         }
     }
 
-
+    
     @Throws(SdkException::class)override fun `cancelCompositionTask`(`taskId`: kotlin.String): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithPointer {
@@ -14719,9 +13758,9 @@ open class PlatformMediaCompositionProcessorImpl: Disposable, AutoCloseable, Pla
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `composeMediaJson`(`requestJson`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -14732,9 +13771,9 @@ open class PlatformMediaCompositionProcessorImpl: Disposable, AutoCloseable, Pla
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `probeCompositionCapabilitiesJson`(): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -14745,14 +13784,14 @@ open class PlatformMediaCompositionProcessorImpl: Disposable, AutoCloseable, Pla
     }
     )
     }
+    
 
+    
 
-
-
-
-
+    
+    
     companion object
-
+    
 }
 
 
@@ -14958,13 +13997,13 @@ public object FfiConverterTypePlatformMediaCompositionProcessor: FfiConverter<Pl
 
 
 public interface PlatformMediaProcessor {
-
+    
     fun `cancelMediaTask`(`taskId`: kotlin.String)
-
+    
     fun `probeCapabilitiesJson`(): kotlin.String
-
+    
     fun `processVideoUploadJson`(`requestJson`: kotlin.String): kotlin.String
-
+    
     companion object
 }
 
@@ -15049,19 +14088,19 @@ open class PlatformMediaProcessorImpl: Disposable, AutoCloseable, PlatformMediaP
         }
     }
 
-
+    
     @Throws(SdkException::class)override fun `cancelMediaTask`(`taskId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_platformmediaprocessor_cancel_media_task(
         it, FfiConverterString.lower(`taskId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `probeCapabilitiesJson`(): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -15072,9 +14111,9 @@ open class PlatformMediaProcessorImpl: Disposable, AutoCloseable, PlatformMediaP
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `processVideoUploadJson`(`requestJson`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -15085,14 +14124,14 @@ open class PlatformMediaProcessorImpl: Disposable, AutoCloseable, PlatformMediaP
     }
     )
     }
+    
 
+    
 
-
-
-
-
+    
+    
     companion object
-
+    
 }
 
 
@@ -15298,19 +14337,19 @@ public object FfiConverterTypePlatformMediaProcessor: FfiConverter<PlatformMedia
 
 
 public interface ProgressListener {
-
+    
     fun `onCancelled`()
-
+    
     fun `onCompleted`()
-
+    
     fun `onError`(`errorMessage`: kotlin.String)
-
+    
     fun `onProgress`(`current`: kotlin.ULong, `total`: kotlin.ULong)
-
+    
     fun `onProgressWithSpeed`(`current`: kotlin.ULong, `total`: kotlin.ULong, `speedBytesPerSec`: kotlin.Double)
-
+    
     fun `onStageChanged`(`stageName`: kotlin.String, `stageDescription`: kotlin.String)
-
+    
     companion object
 }
 
@@ -15396,77 +14435,77 @@ open class ProgressListenerImpl: Disposable, AutoCloseable, ProgressListener {
     }
 
     override fun `onCancelled`()
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_progresslistener_on_cancelled(
         it, _status)
 }
     }
-
-
+    
+    
 
     override fun `onCompleted`()
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_progresslistener_on_completed(
         it, _status)
 }
     }
-
-
+    
+    
 
     override fun `onError`(`errorMessage`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_progresslistener_on_error(
         it, FfiConverterString.lower(`errorMessage`),_status)
 }
     }
-
-
+    
+    
 
     override fun `onProgress`(`current`: kotlin.ULong, `total`: kotlin.ULong)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_progresslistener_on_progress(
         it, FfiConverterULong.lower(`current`),FfiConverterULong.lower(`total`),_status)
 }
     }
-
-
+    
+    
 
     override fun `onProgressWithSpeed`(`current`: kotlin.ULong, `total`: kotlin.ULong, `speedBytesPerSec`: kotlin.Double)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_progresslistener_on_progress_with_speed(
         it, FfiConverterULong.lower(`current`),FfiConverterULong.lower(`total`),FfiConverterDouble.lower(`speedBytesPerSec`),_status)
 }
     }
-
-
+    
+    
 
     override fun `onStageChanged`(`stageName`: kotlin.String, `stageDescription`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_progresslistener_on_stage_changed(
         it, FfiConverterString.lower(`stageName`),FfiConverterString.lower(`stageDescription`),_status)
 }
     }
+    
+    
 
+    
 
-
-
-
-
-
+    
+    
     companion object
-
+    
 }
 
 
@@ -15699,133 +14738,127 @@ public object FfiConverterTypeProgressListener: FfiConverter<ProgressListener, P
 
 
 public interface SdkClientInterface {
-
+    
     fun `cancelFailedRequest`(`localRequestId`: kotlin.Long)
-
+    
     fun `clearAllData`()
-
+    
     fun `clearCache`()
-
+    
     fun `clearUserData`()
-
+    
     fun `createBackup`(): kotlin.String
-
+    
     fun `disableFeature`(`featureName`: kotlin.String)
-
+    
     fun `drainFileRuntimeDiagnostics`(): List<FileRuntimeDiagnostic>
-
+    
     fun `e2eeAttachPrivateRuntimeToUpdates`()
-
+    
     fun `e2eeDecryptPrivate`(`peerUserId`: kotlin.Long, `ciphertext`: List<kotlin.UByte>): List<kotlin.UByte>
-
+    
     fun `e2eeEncryptPrivateWithAutoSession`(`localDeviceId`: kotlin.String, `peerUserId`: kotlin.Long, `peerDeviceId`: kotlin.String, `plaintext`: List<kotlin.UByte>): List<kotlin.UByte>
-
+    
     fun `e2eeInitPrivateRuntime`(`userId`: kotlin.Long, `deviceId`: kotlin.String, `storeBackend`: E2eePrivateStoreBackendType, `storePath`: kotlin.String?, `storageKeyHex`: kotlin.String?)
-
+    
     fun `e2eeRuntimeCapabilities`(): Map<kotlin.String, kotlin.String>
-
+    
     fun `e2eeSetChatPeerCandidates`(`chatId`: kotlin.Long, `peerUserIds`: List<kotlin.Long>)
-
+    
     fun `e2eeSetChatPeerMapping`(`chatId`: kotlin.Long, `peerUserId`: kotlin.Long)
-
+    
     fun `enableFeature`(`featureName`: kotlin.String)
-
+    
     fun `exportData`(`filePath`: kotlin.String)
-
+    
     fun `getApiVersion`(): kotlin.String
-
+    
     fun `getAuthManager`(): AuthManager
-
+    
     fun `getConfig`(): SdkConfig
-
+    
     fun `getDiagnostics`(): Map<kotlin.String, kotlin.String>
-
+    
     fun `getEnabledFeatures`(): List<kotlin.String>
-
+    
     fun `getFileManager`(): FileManager
-
+    
     fun `getHealthStatus`(): Map<kotlin.String, kotlin.String>
-
+    
     fun `getLifecycleState`(): kotlin.String
-
+    
     fun `getNetworkStats`(): NetworkStats
-
+    
     fun `getPendingRequestsJson`(): kotlin.String
-
+    
     fun `getPerformanceMetrics`(): Map<kotlin.String, kotlin.String>
-
+    
     fun `getSdkVersion`(): kotlin.String
-
+    
     fun `getStorageStats`(): StorageStats
-
+    
     fun `importData`(`filePath`: kotlin.String)
-
+    
     fun `initialize`()
-
+    
     fun `initializeWithOptions`(`options`: Map<kotlin.String, kotlin.String>?)
-
+    
     fun `isApiCompatible`(`requiredVersion`: kotlin.String): kotlin.Boolean
-
+    
     fun `isFeatureEnabled`(`featureName`: kotlin.String): kotlin.Boolean
-
+    
     fun `isInitialized`(): kotlin.Boolean
-
+    
     fun `isReady`(): kotlin.Boolean
-
+    
     fun `kvDelete`(`key`: kotlin.String)
-
+    
     fun `kvGet`(`key`: kotlin.String): kotlin.ByteArray?
-
+    
     fun `kvSet`(`key`: kotlin.String, `value`: kotlin.ByteArray)
-
+    
     fun `kvSetTtl`(`key`: kotlin.String, `ttlSecs`: kotlin.ULong)
-
+    
     fun `kvSetWithTtl`(`key`: kotlin.String, `value`: kotlin.ByteArray, `ttlSecs`: kotlin.ULong)
-
+    
     fun `onAppBackground`()
-
+    
     fun `onAppForeground`()
-
+    
     fun `pendingRequestCount`(): kotlin.ULong
-
-    fun `reportFeedCompatUsageToAdmin`(`adminBaseUrl`: kotlin.String, `mode`: kotlin.String?, `authToken`: kotlin.String?, `resetLocalAfterReport`: kotlin.Boolean): Map<kotlin.String, kotlin.String>
-
+    
     fun `resetToDefaults`()
-
+    
     fun `restart`()
-
+    
     fun `restoreFromBackup`(`backupData`: kotlin.String)
-
+    
     fun `retryAllFailedRequests`(): kotlin.UInt
-
+    
     fun `retryFailedRequest`(`localRequestId`: kotlin.Long)
-
+    
     fun `runHealthCheck`()
-
+    
     fun `setLifecyclePolicy`(`softPauseWindowSecs`: kotlin.ULong, `autoHardPause`: kotlin.Boolean, `autoResume`: kotlin.Boolean)
-
+    
     fun `setUpdateListener`(`listener`: SdkUpdateListener?)
-
+    
     fun `shutdown`()
-
-    fun `shutdownWithFeedCompatReport`(`adminBaseUrl`: kotlin.String, `mode`: kotlin.String?, `authToken`: kotlin.String?, `resetLocalAfterReport`: kotlin.Boolean): Map<kotlin.String, kotlin.String>
-
+    
     fun `subscribeToEvents`(`eventType`: kotlin.String, `callbackId`: kotlin.String)
-
-    fun `syncP2pMailboxOnce`(`accountId`: kotlin.Long, `deviceId`: kotlin.Long, `limit`: kotlin.Int, `nowMs`: kotlin.ULong): P2pMailboxSyncSummary
-
+    
     fun `testConnectivity`()
-
+    
     fun `triggerUpdatesSyncOnce`()
-
+    
     fun `unsubscribeFromEvents`(`eventType`: kotlin.String, `callbackId`: kotlin.String)
-
+    
     fun `updateConfig`(`newConfig`: SdkConfig)
-
+    
     fun `updateConfigPartial`(`configUpdates`: Map<kotlin.String, kotlin.String>)
-
+    
     fun `validateConfiguration`()
-
+    
     companion object
 }
 
@@ -15910,55 +14943,55 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
         }
     }
 
-
+    
     @Throws(SdkException::class)override fun `cancelFailedRequest`(`localRequestId`: kotlin.Long)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_cancel_failed_request(
         it, FfiConverterLong.lower(`localRequestId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `clearAllData`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_clear_all_data(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `clearCache`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_clear_cache(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `clearUserData`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_clear_user_data(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `createBackup`(): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -15969,21 +15002,21 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `disableFeature`(`featureName`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_disable_feature(
         it, FfiConverterString.lower(`featureName`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `drainFileRuntimeDiagnostics`(): List<FileRuntimeDiagnostic> {
             return FfiConverterSequenceTypeFileRuntimeDiagnostic.lift(
     callWithPointer {
@@ -15994,21 +15027,21 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `e2eeAttachPrivateRuntimeToUpdates`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_attach_private_runtime_to_updates(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `e2eeDecryptPrivate`(`peerUserId`: kotlin.Long, `ciphertext`: List<kotlin.UByte>): List<kotlin.UByte> {
             return FfiConverterSequenceUByte.lift(
     callWithPointer {
@@ -16019,9 +15052,9 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `e2eeEncryptPrivateWithAutoSession`(`localDeviceId`: kotlin.String, `peerUserId`: kotlin.Long, `peerDeviceId`: kotlin.String, `plaintext`: List<kotlin.UByte>): List<kotlin.UByte> {
             return FfiConverterSequenceUByte.lift(
     callWithPointer {
@@ -16032,21 +15065,21 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `e2eeInitPrivateRuntime`(`userId`: kotlin.Long, `deviceId`: kotlin.String, `storeBackend`: E2eePrivateStoreBackendType, `storePath`: kotlin.String?, `storageKeyHex`: kotlin.String?)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_init_private_runtime(
         it, FfiConverterLong.lower(`userId`),FfiConverterString.lower(`deviceId`),FfiConverterTypeE2eePrivateStoreBackendType.lower(`storeBackend`),FfiConverterOptionalString.lower(`storePath`),FfiConverterOptionalString.lower(`storageKeyHex`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `e2eeRuntimeCapabilities`(): Map<kotlin.String, kotlin.String> {
             return FfiConverterMapStringString.lift(
     callWithPointer {
@@ -16057,55 +15090,55 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `e2eeSetChatPeerCandidates`(`chatId`: kotlin.Long, `peerUserIds`: List<kotlin.Long>)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_set_chat_peer_candidates(
         it, FfiConverterLong.lower(`chatId`),FfiConverterSequenceLong.lower(`peerUserIds`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `e2eeSetChatPeerMapping`(`chatId`: kotlin.Long, `peerUserId`: kotlin.Long)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_set_chat_peer_mapping(
         it, FfiConverterLong.lower(`chatId`),FfiConverterLong.lower(`peerUserId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `enableFeature`(`featureName`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_enable_feature(
         it, FfiConverterString.lower(`featureName`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `exportData`(`filePath`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_export_data(
         it, FfiConverterString.lower(`filePath`),_status)
 }
     }
-
-
+    
+    
 
     override fun `getApiVersion`(): kotlin.String {
             return FfiConverterString.lift(
@@ -16117,9 +15150,9 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getAuthManager`(): AuthManager {
             return FfiConverterTypeAuthManager.lift(
     callWithPointer {
@@ -16130,7 +15163,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
-
+    
 
     override fun `getConfig`(): SdkConfig {
             return FfiConverterTypeSdkConfig.lift(
@@ -16142,9 +15175,9 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getDiagnostics`(): Map<kotlin.String, kotlin.String> {
             return FfiConverterMapStringString.lift(
     callWithPointer {
@@ -16155,7 +15188,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
-
+    
 
     override fun `getEnabledFeatures`(): List<kotlin.String> {
             return FfiConverterSequenceString.lift(
@@ -16167,9 +15200,9 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getFileManager`(): FileManager {
             return FfiConverterTypeFileManager.lift(
     callWithPointer {
@@ -16180,9 +15213,9 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getHealthStatus`(): Map<kotlin.String, kotlin.String> {
             return FfiConverterMapStringString.lift(
     callWithPointer {
@@ -16193,7 +15226,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
-
+    
 
     override fun `getLifecycleState`(): kotlin.String {
             return FfiConverterString.lift(
@@ -16205,7 +15238,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
-
+    
 
     override fun `getNetworkStats`(): NetworkStats {
             return FfiConverterTypeNetworkStats.lift(
@@ -16217,9 +15250,9 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getPendingRequestsJson`(): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -16230,9 +15263,9 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `getPerformanceMetrics`(): Map<kotlin.String, kotlin.String> {
             return FfiConverterMapStringString.lift(
     callWithPointer {
@@ -16243,7 +15276,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
-
+    
 
     override fun `getSdkVersion`(): kotlin.String {
             return FfiConverterString.lift(
@@ -16255,7 +15288,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
-
+    
 
     override fun `getStorageStats`(): StorageStats {
             return FfiConverterTypeStorageStats.lift(
@@ -16267,45 +15300,45 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `importData`(`filePath`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_import_data(
         it, FfiConverterString.lower(`filePath`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `initialize`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_initialize(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `initializeWithOptions`(`options`: Map<kotlin.String, kotlin.String>?)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_initialize_with_options(
         it, FfiConverterOptionalMapStringString.lower(`options`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `isApiCompatible`(`requiredVersion`: kotlin.String): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithPointer {
@@ -16316,7 +15349,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
-
+    
 
     override fun `isFeatureEnabled`(`featureName`: kotlin.String): kotlin.Boolean {
             return FfiConverterBoolean.lift(
@@ -16328,7 +15361,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
-
+    
 
     override fun `isInitialized`(): kotlin.Boolean {
             return FfiConverterBoolean.lift(
@@ -16340,7 +15373,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
-
+    
 
     override fun `isReady`(): kotlin.Boolean {
             return FfiConverterBoolean.lift(
@@ -16352,21 +15385,21 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `kvDelete`(`key`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_delete(
         it, FfiConverterString.lower(`key`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `kvGet`(`key`: kotlin.String): kotlin.ByteArray? {
             return FfiConverterOptionalByteArray.lift(
     callWithPointer {
@@ -16377,69 +15410,69 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `kvSet`(`key`: kotlin.String, `value`: kotlin.ByteArray)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set(
         it, FfiConverterString.lower(`key`),FfiConverterByteArray.lower(`value`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `kvSetTtl`(`key`: kotlin.String, `ttlSecs`: kotlin.ULong)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set_ttl(
         it, FfiConverterString.lower(`key`),FfiConverterULong.lower(`ttlSecs`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `kvSetWithTtl`(`key`: kotlin.String, `value`: kotlin.ByteArray, `ttlSecs`: kotlin.ULong)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set_with_ttl(
         it, FfiConverterString.lower(`key`),FfiConverterByteArray.lower(`value`),FfiConverterULong.lower(`ttlSecs`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `onAppBackground`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_on_app_background(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `onAppForeground`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_on_app_foreground(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `pendingRequestCount`(): kotlin.ULong {
             return FfiConverterULong.lift(
     callWithPointer {
@@ -16450,58 +15483,45 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
+    
 
-
-
-    @Throws(SdkException::class)override fun `reportFeedCompatUsageToAdmin`(`adminBaseUrl`: kotlin.String, `mode`: kotlin.String?, `authToken`: kotlin.String?, `resetLocalAfterReport`: kotlin.Boolean): Map<kotlin.String, kotlin.String> {
-            return FfiConverterMapStringString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_report_feed_compat_usage_to_admin(
-        it, FfiConverterString.lower(`adminBaseUrl`),FfiConverterOptionalString.lower(`mode`),FfiConverterOptionalString.lower(`authToken`),FfiConverterBoolean.lower(`resetLocalAfterReport`),_status)
-}
-    }
-    )
-    }
-
-
-
+    
     @Throws(SdkException::class)override fun `resetToDefaults`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_reset_to_defaults(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `restart`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_restart(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `restoreFromBackup`(`backupData`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_restore_from_backup(
         it, FfiConverterString.lower(`backupData`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `retryAllFailedRequests`(): kotlin.UInt {
             return FfiConverterUInt.lift(
     callWithPointer {
@@ -16512,184 +15532,158 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
+    
 
-
-
+    
     @Throws(SdkException::class)override fun `retryFailedRequest`(`localRequestId`: kotlin.Long)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_retry_failed_request(
         it, FfiConverterLong.lower(`localRequestId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `runHealthCheck`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_run_health_check(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `setLifecyclePolicy`(`softPauseWindowSecs`: kotlin.ULong, `autoHardPause`: kotlin.Boolean, `autoResume`: kotlin.Boolean)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_set_lifecycle_policy(
         it, FfiConverterULong.lower(`softPauseWindowSecs`),FfiConverterBoolean.lower(`autoHardPause`),FfiConverterBoolean.lower(`autoResume`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `setUpdateListener`(`listener`: SdkUpdateListener?)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_set_update_listener(
         it, FfiConverterOptionalTypeSdkUpdateListener.lower(`listener`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `shutdown`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_shutdown(
         it, _status)
 }
     }
+    
+    
 
-
-
-
-    @Throws(SdkException::class)override fun `shutdownWithFeedCompatReport`(`adminBaseUrl`: kotlin.String, `mode`: kotlin.String?, `authToken`: kotlin.String?, `resetLocalAfterReport`: kotlin.Boolean): Map<kotlin.String, kotlin.String> {
-            return FfiConverterMapStringString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_shutdown_with_feed_compat_report(
-        it, FfiConverterString.lower(`adminBaseUrl`),FfiConverterOptionalString.lower(`mode`),FfiConverterOptionalString.lower(`authToken`),FfiConverterBoolean.lower(`resetLocalAfterReport`),_status)
-}
-    }
-    )
-    }
-
-
-
+    
     @Throws(SdkException::class)override fun `subscribeToEvents`(`eventType`: kotlin.String, `callbackId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_subscribe_to_events(
         it, FfiConverterString.lower(`eventType`),FfiConverterString.lower(`callbackId`),_status)
 }
     }
+    
+    
 
-
-
-
-    @Throws(SdkException::class)override fun `syncP2pMailboxOnce`(`accountId`: kotlin.Long, `deviceId`: kotlin.Long, `limit`: kotlin.Int, `nowMs`: kotlin.ULong): P2pMailboxSyncSummary {
-            return FfiConverterTypeP2pMailboxSyncSummary.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_sync_p2p_mailbox_once(
-        it, FfiConverterLong.lower(`accountId`),FfiConverterLong.lower(`deviceId`),FfiConverterInt.lower(`limit`),FfiConverterULong.lower(`nowMs`),_status)
-}
-    }
-    )
-    }
-
-
-
+    
     @Throws(SdkException::class)override fun `testConnectivity`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_test_connectivity(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `triggerUpdatesSyncOnce`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_trigger_updates_sync_once(
         it, _status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `unsubscribeFromEvents`(`eventType`: kotlin.String, `callbackId`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_unsubscribe_from_events(
         it, FfiConverterString.lower(`eventType`),FfiConverterString.lower(`callbackId`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `updateConfig`(`newConfig`: SdkConfig)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_update_config(
         it, FfiConverterTypeSdkConfig.lower(`newConfig`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `updateConfigPartial`(`configUpdates`: Map<kotlin.String, kotlin.String>)
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_update_config_partial(
         it, FfiConverterMapStringString.lower(`configUpdates`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     @Throws(SdkException::class)override fun `validateConfiguration`()
-        =
+        = 
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_validate_configuration(
         it, _status)
 }
     }
+    
+    
 
+    
 
-
-
-
-
-
+    
+    
     companion object
-
+    
 }
 
 /**
@@ -16820,9 +15814,9 @@ public object FfiConverterTypeSdkClient: FfiConverter<SdkClient, Pointer> {
 
 
 public interface SdkUpdateListener {
-
+    
     fun `onUpdate`(`event`: SdkUpdateEvent)
-
+    
     companion object
 }
 
@@ -16908,22 +15902,22 @@ open class SdkUpdateListenerImpl: Disposable, AutoCloseable, SdkUpdateListener {
     }
 
     override fun `onUpdate`(`event`: SdkUpdateEvent)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkupdatelistener_on_update(
         it, FfiConverterTypeSdkUpdateEvent.lower(`event`),_status)
 }
     }
+    
+    
 
+    
 
-
-
-
-
-
+    
+    
     companion object
-
+    
 }
 
 
@@ -16992,15 +15986,15 @@ public object FfiConverterTypeSdkUpdateListener: FfiConverter<SdkUpdateListener,
 
 
 data class AuthToken (
-    val `accessToken`: kotlin.String,
-    val `refreshToken`: kotlin.String?,
-    val `expiresAt`: kotlin.ULong,
-    val `tokenType`: kotlin.String,
-    val `scopes`: List<kotlin.String>?,
-    val `userId`: kotlin.String?,
+    val `accessToken`: kotlin.String, 
+    val `refreshToken`: kotlin.String?, 
+    val `expiresAt`: kotlin.ULong, 
+    val `tokenType`: kotlin.String, 
+    val `scopes`: List<kotlin.String>?, 
+    val `userId`: kotlin.String?, 
     val `claims`: Map<kotlin.String, kotlin.String>?
 ) {
-
+    
     companion object
 }
 
@@ -17044,11 +16038,11 @@ public object FfiConverterTypeAuthToken: FfiConverterRustBuffer<AuthToken> {
 
 
 data class DialogId (
-    val `appId`: kotlin.Long,
-    val `peerType`: DialogPeerType,
+    val `appId`: kotlin.Long, 
+    val `peerType`: DialogPeerType, 
     val `peerId`: kotlin.Long
 ) {
-
+    
     companion object
 }
 
@@ -17080,11 +16074,11 @@ public object FfiConverterTypeDialogId: FfiConverterRustBuffer<DialogId> {
 
 
 data class E2eeMetricsSnapshot (
-    val `e2eeSyncBatchTotal`: kotlin.ULong,
-    val `e2eeSyncRollbackTotal`: kotlin.ULong,
+    val `e2eeSyncBatchTotal`: kotlin.ULong, 
+    val `e2eeSyncRollbackTotal`: kotlin.ULong, 
     val `decryptFailureTotal`: kotlin.ULong
 ) {
-
+    
     companion object
 }
 
@@ -17116,19 +16110,19 @@ public object FfiConverterTypeE2eeMetricsSnapshot: FfiConverterRustBuffer<E2eeMe
 
 
 data class FileInfo (
-    val `id`: kotlin.String,
-    val `filename`: kotlin.String,
-    val `originalFilename`: kotlin.String?,
-    val `size`: kotlin.ULong,
-    val `mimeType`: kotlin.String?,
-    val `checksum`: kotlin.String?,
-    val `createdAt`: kotlin.ULong,
-    val `modifiedAt`: kotlin.ULong?,
-    val `metadata`: Map<kotlin.String, kotlin.String>?,
-    val `isEncrypted`: kotlin.Boolean,
+    val `id`: kotlin.String, 
+    val `filename`: kotlin.String, 
+    val `originalFilename`: kotlin.String?, 
+    val `size`: kotlin.ULong, 
+    val `mimeType`: kotlin.String?, 
+    val `checksum`: kotlin.String?, 
+    val `createdAt`: kotlin.ULong, 
+    val `modifiedAt`: kotlin.ULong?, 
+    val `metadata`: Map<kotlin.String, kotlin.String>?, 
+    val `isEncrypted`: kotlin.Boolean, 
     val `encryptionKeyId`: kotlin.String?
 ) {
-
+    
     companion object
 }
 
@@ -17184,20 +16178,20 @@ public object FfiConverterTypeFileInfo: FfiConverterRustBuffer<FileInfo> {
 
 
 data class FileOperation (
-    val `id`: kotlin.String,
-    val `fileId`: kotlin.String,
-    val `filename`: kotlin.String,
-    val `status`: FileOperationStatus,
-    val `totalBytes`: kotlin.ULong,
-    val `transferredBytes`: kotlin.ULong,
-    val `progressPercentage`: kotlin.Double,
-    val `startedAt`: kotlin.ULong,
-    val `completedAt`: kotlin.ULong?,
-    val `errorMessage`: kotlin.String?,
-    val `isResumable`: kotlin.Boolean,
+    val `id`: kotlin.String, 
+    val `fileId`: kotlin.String, 
+    val `filename`: kotlin.String, 
+    val `status`: FileOperationStatus, 
+    val `totalBytes`: kotlin.ULong, 
+    val `transferredBytes`: kotlin.ULong, 
+    val `progressPercentage`: kotlin.Double, 
+    val `startedAt`: kotlin.ULong, 
+    val `completedAt`: kotlin.ULong?, 
+    val `errorMessage`: kotlin.String?, 
+    val `isResumable`: kotlin.Boolean, 
     val `resumeOffset`: kotlin.ULong?
 ) {
-
+    
     companion object
 }
 
@@ -17256,10 +16250,10 @@ public object FfiConverterTypeFileOperation: FfiConverterRustBuffer<FileOperatio
 
 
 data class FileRuntimeDiagnostic (
-    val `connectionId`: kotlin.String,
+    val `connectionId`: kotlin.String, 
     val `reason`: kotlin.String
 ) {
-
+    
     companion object
 }
 
@@ -17288,18 +16282,18 @@ public object FfiConverterTypeFileRuntimeDiagnostic: FfiConverterRustBuffer<File
 
 
 data class FileSendRecord (
-    val `recordId`: kotlin.String,
-    val `fileId`: kotlin.String,
-    val `recipient`: kotlin.String,
-    val `caption`: kotlin.String?,
-    val `messageId`: kotlin.String?,
-    val `transferTaskId`: kotlin.String?,
-    val `status`: kotlin.String,
-    val `errorMessage`: kotlin.String?,
-    val `createdAt`: kotlin.Long,
+    val `recordId`: kotlin.String, 
+    val `fileId`: kotlin.String, 
+    val `recipient`: kotlin.String, 
+    val `caption`: kotlin.String?, 
+    val `messageId`: kotlin.String?, 
+    val `transferTaskId`: kotlin.String?, 
+    val `status`: kotlin.String, 
+    val `errorMessage`: kotlin.String?, 
+    val `createdAt`: kotlin.Long, 
     val `updatedAt`: kotlin.Long
 ) {
-
+    
     companion object
 }
 
@@ -17352,11 +16346,11 @@ public object FfiConverterTypeFileSendRecord: FfiConverterRustBuffer<FileSendRec
 
 
 data class FileTransferConnectionConfig (
-    val `maxConnectionsPerDevice`: kotlin.UInt,
-    val `idleTimeoutMs`: kotlin.ULong,
+    val `maxConnectionsPerDevice`: kotlin.UInt, 
+    val `idleTimeoutMs`: kotlin.ULong, 
     val `requestTimeoutMs`: kotlin.ULong
 ) {
-
+    
     companion object
 }
 
@@ -17388,22 +16382,22 @@ public object FfiConverterTypeFileTransferConnectionConfig: FfiConverterRustBuff
 
 
 data class FileTransferTask (
-    val `taskId`: kotlin.String,
-    val `kind`: FileTransferKind,
-    val `status`: FileTransferStatus,
-    val `fileId`: kotlin.String?,
-    val `filename`: kotlin.String?,
-    val `localPath`: kotlin.String?,
-    val `bucket`: kotlin.String,
-    val `totalBytes`: kotlin.ULong,
-    val `transferredBytes`: kotlin.ULong,
-    val `errorMessage`: kotlin.String?,
-    val `failureCode`: kotlin.String?,
-    val `dedupeKey`: kotlin.String?,
-    val `createdAt`: kotlin.ULong,
+    val `taskId`: kotlin.String, 
+    val `kind`: FileTransferKind, 
+    val `status`: FileTransferStatus, 
+    val `fileId`: kotlin.String?, 
+    val `filename`: kotlin.String?, 
+    val `localPath`: kotlin.String?, 
+    val `bucket`: kotlin.String, 
+    val `totalBytes`: kotlin.ULong, 
+    val `transferredBytes`: kotlin.ULong, 
+    val `errorMessage`: kotlin.String?, 
+    val `failureCode`: kotlin.String?, 
+    val `dedupeKey`: kotlin.String?, 
+    val `createdAt`: kotlin.ULong, 
     val `updatedAt`: kotlin.ULong
 ) {
-
+    
     companion object
 }
 
@@ -17468,12 +16462,12 @@ public object FfiConverterTypeFileTransferTask: FfiConverterRustBuffer<FileTrans
 
 
 data class HoleMetricsSnapshot (
-    val `holeOpenTotal`: kotlin.ULong,
-    val `holeHitTotal`: kotlin.ULong,
-    val `holeCloseTotal`: kotlin.ULong,
+    val `holeOpenTotal`: kotlin.ULong, 
+    val `holeHitTotal`: kotlin.ULong, 
+    val `holeCloseTotal`: kotlin.ULong, 
     val `historyFetchTotal`: kotlin.ULong
 ) {
-
+    
     companion object
 }
 
@@ -17508,19 +16502,19 @@ public object FfiConverterTypeHoleMetricsSnapshot: FfiConverterRustBuffer<HoleMe
 
 
 data class MediaTask (
-    val `taskId`: kotlin.String,
-    val `op`: kotlin.String,
-    val `status`: MediaTaskStatus,
-    val `progress`: kotlin.Float,
-    val `inputFileId`: kotlin.String?,
-    val `outputFileId`: kotlin.String?,
-    val `outputLocalPath`: kotlin.String?,
-    val `resultJson`: kotlin.String?,
-    val `error`: kotlin.String?,
-    val `createdAtMs`: kotlin.Long,
+    val `taskId`: kotlin.String, 
+    val `op`: kotlin.String, 
+    val `status`: MediaTaskStatus, 
+    val `progress`: kotlin.Float, 
+    val `inputFileId`: kotlin.String?, 
+    val `outputFileId`: kotlin.String?, 
+    val `outputLocalPath`: kotlin.String?, 
+    val `resultJson`: kotlin.String?, 
+    val `error`: kotlin.String?, 
+    val `createdAtMs`: kotlin.Long, 
     val `updatedAtMs`: kotlin.Long
 ) {
-
+    
     companion object
 }
 
@@ -17576,21 +16570,21 @@ public object FfiConverterTypeMediaTask: FfiConverterRustBuffer<MediaTask> {
 
 
 data class Message (
-    val `id`: kotlin.String,
-    val `content`: kotlin.String,
-    val `sender`: kotlin.String,
-    val `recipient`: kotlin.String,
-    val `timestamp`: kotlin.ULong,
-    val `messageType`: kotlin.String?,
-    val `metadata`: Map<kotlin.String, kotlin.String>?,
-    val `isEncrypted`: kotlin.Boolean,
-    val `replyToId`: kotlin.String?,
-    val `attachments`: List<kotlin.String>?,
-    val `expiresAt`: kotlin.ULong?,
-    val `isRead`: kotlin.Boolean,
+    val `id`: kotlin.String, 
+    val `content`: kotlin.String, 
+    val `sender`: kotlin.String, 
+    val `recipient`: kotlin.String, 
+    val `timestamp`: kotlin.ULong, 
+    val `messageType`: kotlin.String?, 
+    val `metadata`: Map<kotlin.String, kotlin.String>?, 
+    val `isEncrypted`: kotlin.Boolean, 
+    val `replyToId`: kotlin.String?, 
+    val `attachments`: List<kotlin.String>?, 
+    val `expiresAt`: kotlin.ULong?, 
+    val `isRead`: kotlin.Boolean, 
     val `isDelivered`: kotlin.Boolean
 ) {
-
+    
     companion object
 }
 
@@ -17652,15 +16646,15 @@ public object FfiConverterTypeMessage: FfiConverterRustBuffer<Message> {
 
 
 data class NetworkStats (
-    val `bytesSent`: kotlin.ULong,
-    val `bytesReceived`: kotlin.ULong,
-    val `requestsSent`: kotlin.UInt,
-    val `requestsReceived`: kotlin.UInt,
-    val `failedRequests`: kotlin.UInt,
-    val `averageResponseTimeMs`: kotlin.Double,
+    val `bytesSent`: kotlin.ULong, 
+    val `bytesReceived`: kotlin.ULong, 
+    val `requestsSent`: kotlin.UInt, 
+    val `requestsReceived`: kotlin.UInt, 
+    val `failedRequests`: kotlin.UInt, 
+    val `averageResponseTimeMs`: kotlin.Double, 
     val `lastActivityAt`: kotlin.ULong
 ) {
-
+    
     companion object
 }
 
@@ -17703,128 +16697,12 @@ public object FfiConverterTypeNetworkStats: FfiConverterRustBuffer<NetworkStats>
 
 
 
-data class P2pDeliveryAck (
-    val `traceId`: kotlin.String,
-    val `success`: kotlin.Boolean
-) {
-
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeP2pDeliveryAck: FfiConverterRustBuffer<P2pDeliveryAck> {
-    override fun read(buf: ByteBuffer): P2pDeliveryAck {
-        return P2pDeliveryAck(
-            FfiConverterString.read(buf),
-            FfiConverterBoolean.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: P2pDeliveryAck) = (
-            FfiConverterString.allocationSize(value.`traceId`) +
-            FfiConverterBoolean.allocationSize(value.`success`)
-    )
-
-    override fun write(value: P2pDeliveryAck, buf: ByteBuffer) {
-            FfiConverterString.write(value.`traceId`, buf)
-            FfiConverterBoolean.write(value.`success`, buf)
-    }
-}
-
-
-
-data class P2pMailboxSyncSummary (
-    val `pulledCount`: kotlin.ULong,
-    val `ackedCount`: kotlin.ULong,
-    val `deletedItemIds`: List<kotlin.String>,
-    val `missingItemIds`: List<kotlin.String>
-) {
-
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeP2pMailboxSyncSummary: FfiConverterRustBuffer<P2pMailboxSyncSummary> {
-    override fun read(buf: ByteBuffer): P2pMailboxSyncSummary {
-        return P2pMailboxSyncSummary(
-            FfiConverterULong.read(buf),
-            FfiConverterULong.read(buf),
-            FfiConverterSequenceString.read(buf),
-            FfiConverterSequenceString.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: P2pMailboxSyncSummary) = (
-            FfiConverterULong.allocationSize(value.`pulledCount`) +
-            FfiConverterULong.allocationSize(value.`ackedCount`) +
-            FfiConverterSequenceString.allocationSize(value.`deletedItemIds`) +
-            FfiConverterSequenceString.allocationSize(value.`missingItemIds`)
-    )
-
-    override fun write(value: P2pMailboxSyncSummary, buf: ByteBuffer) {
-            FfiConverterULong.write(value.`pulledCount`, buf)
-            FfiConverterULong.write(value.`ackedCount`, buf)
-            FfiConverterSequenceString.write(value.`deletedItemIds`, buf)
-            FfiConverterSequenceString.write(value.`missingItemIds`, buf)
-    }
-}
-
-
-
-data class P2pTransportCapability (
-    val `directP2pSupported`: kotlin.Boolean,
-    val `relaySupported`: kotlin.Boolean,
-    val `lanDiscoverySupported`: kotlin.Boolean,
-    val `backgroundListenSupported`: kotlin.Boolean,
-    val `webRelayOnly`: kotlin.Boolean
-) {
-
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeP2pTransportCapability: FfiConverterRustBuffer<P2pTransportCapability> {
-    override fun read(buf: ByteBuffer): P2pTransportCapability {
-        return P2pTransportCapability(
-            FfiConverterBoolean.read(buf),
-            FfiConverterBoolean.read(buf),
-            FfiConverterBoolean.read(buf),
-            FfiConverterBoolean.read(buf),
-            FfiConverterBoolean.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: P2pTransportCapability) = (
-            FfiConverterBoolean.allocationSize(value.`directP2pSupported`) +
-            FfiConverterBoolean.allocationSize(value.`relaySupported`) +
-            FfiConverterBoolean.allocationSize(value.`lanDiscoverySupported`) +
-            FfiConverterBoolean.allocationSize(value.`backgroundListenSupported`) +
-            FfiConverterBoolean.allocationSize(value.`webRelayOnly`)
-    )
-
-    override fun write(value: P2pTransportCapability, buf: ByteBuffer) {
-            FfiConverterBoolean.write(value.`directP2pSupported`, buf)
-            FfiConverterBoolean.write(value.`relaySupported`, buf)
-            FfiConverterBoolean.write(value.`lanDiscoverySupported`, buf)
-            FfiConverterBoolean.write(value.`backgroundListenSupported`, buf)
-            FfiConverterBoolean.write(value.`webRelayOnly`, buf)
-    }
-}
-
-
-
 data class PeerId (
-    val `peerType`: PeerType,
-    val `id`: kotlin.Long,
+    val `peerType`: PeerType, 
+    val `id`: kotlin.Long, 
     val `accessHash`: kotlin.Long
 ) {
-
+    
     companion object
 }
 
@@ -17856,48 +16734,48 @@ public object FfiConverterTypePeerId: FfiConverterRustBuffer<PeerId> {
 
 
 data class SdkConfig (
-    val `appId`: kotlin.Long,
-    val `invokeLayer`: kotlin.Int,
-    val `apiEndpoint`: kotlin.String,
-    val `storagePath`: kotlin.String?,
-    val `cacheSizeLimit`: kotlin.ULong,
-    val `chunkSize`: kotlin.UInt,
-    val `enableAutoRetry`: kotlin.Boolean,
-    val `maxConcurrentUploads`: kotlin.UInt,
-    val `maxConcurrentDownloads`: kotlin.UInt,
-    val `messagingServerUrl`: kotlin.String?,
-    val `maxMessageHistorySize`: kotlin.UInt,
-    val `reconnectMaxAttempts`: kotlin.UInt,
-    val `reconnectDelayMs`: kotlin.ULong,
-    val `deviceName`: kotlin.String,
-    val `systemVersion`: kotlin.String?,
-    val `appVersion`: kotlin.String?,
-    val `deviceId`: kotlin.String?,
-    val `refreshBeforeExpirySecs`: kotlin.Long,
-    val `connectTimeoutSecs`: kotlin.ULong,
-    val `requestTimeoutSecs`: kotlin.ULong,
-    val `fileOperationTimeoutSecs`: kotlin.ULong,
-    val `authTimeoutSecs`: kotlin.ULong,
-    val `messagingTimeoutSecs`: kotlin.ULong,
-    val `debugLogging`: kotlin.Boolean,
-    val `enableMetrics`: kotlin.Boolean,
-    val `enableCrashReporting`: kotlin.Boolean,
-    val `preferredStorageBackend`: StorageBackendType?,
-    val `fileTransportMode`: FileTransportMode?,
-    val `fileTransferConnections`: FileTransferConnectionConfig,
-    val `storageEncryptionKeySize`: kotlin.ULong,
-    val `enableStorageCompression`: kotlin.Boolean,
-    val `maxRetryAttempts`: kotlin.UInt,
-    val `retryDelayMs`: kotlin.ULong,
-    val `enableNetworkCaching`: kotlin.Boolean,
-    val `networkCacheSizeLimit`: kotlin.ULong,
-    val `verifySslCertificates`: kotlin.Boolean,
-    val `trustedCaCertificates`: List<kotlin.String>?,
-    val `enableCertificatePinning`: kotlin.Boolean,
-    val `legacySecretChatEnabled`: kotlin.Boolean,
+    val `appId`: kotlin.Long, 
+    val `invokeLayer`: kotlin.Int, 
+    val `apiEndpoint`: kotlin.String, 
+    val `storagePath`: kotlin.String?, 
+    val `cacheSizeLimit`: kotlin.ULong, 
+    val `chunkSize`: kotlin.UInt, 
+    val `enableAutoRetry`: kotlin.Boolean, 
+    val `maxConcurrentUploads`: kotlin.UInt, 
+    val `maxConcurrentDownloads`: kotlin.UInt, 
+    val `messagingServerUrl`: kotlin.String?, 
+    val `maxMessageHistorySize`: kotlin.UInt, 
+    val `reconnectMaxAttempts`: kotlin.UInt, 
+    val `reconnectDelayMs`: kotlin.ULong, 
+    val `deviceName`: kotlin.String, 
+    val `systemVersion`: kotlin.String?, 
+    val `appVersion`: kotlin.String?, 
+    val `deviceId`: kotlin.String?, 
+    val `refreshBeforeExpirySecs`: kotlin.Long, 
+    val `connectTimeoutSecs`: kotlin.ULong, 
+    val `requestTimeoutSecs`: kotlin.ULong, 
+    val `fileOperationTimeoutSecs`: kotlin.ULong, 
+    val `authTimeoutSecs`: kotlin.ULong, 
+    val `messagingTimeoutSecs`: kotlin.ULong, 
+    val `debugLogging`: kotlin.Boolean, 
+    val `enableMetrics`: kotlin.Boolean, 
+    val `enableCrashReporting`: kotlin.Boolean, 
+    val `preferredStorageBackend`: StorageBackendType?, 
+    val `fileTransportMode`: FileTransportMode?, 
+    val `fileTransferConnections`: FileTransferConnectionConfig, 
+    val `storageEncryptionKeySize`: kotlin.ULong, 
+    val `enableStorageCompression`: kotlin.Boolean, 
+    val `maxRetryAttempts`: kotlin.UInt, 
+    val `retryDelayMs`: kotlin.ULong, 
+    val `enableNetworkCaching`: kotlin.Boolean, 
+    val `networkCacheSizeLimit`: kotlin.ULong, 
+    val `verifySslCertificates`: kotlin.Boolean, 
+    val `trustedCaCertificates`: List<kotlin.String>?, 
+    val `enableCertificatePinning`: kotlin.Boolean, 
+    val `legacySecretChatEnabled`: kotlin.Boolean, 
     val `allowPlaceholderRpcTransport`: kotlin.Boolean
 ) {
-
+    
     companion object
 }
 
@@ -18040,12 +16918,12 @@ public object FfiConverterTypeSdkConfig: FfiConverterRustBuffer<SdkConfig> {
 
 
 data class SdkDialogId (
-    val `appId`: kotlin.Long,
-    val `peerType`: DialogPeerType,
-    val `peerId`: kotlin.Long,
+    val `appId`: kotlin.Long, 
+    val `peerType`: DialogPeerType, 
+    val `peerId`: kotlin.Long, 
     val `key`: kotlin.String
 ) {
-
+    
     companion object
 }
 
@@ -18080,13 +16958,13 @@ public object FfiConverterTypeSdkDialogId: FfiConverterRustBuffer<SdkDialogId> {
 
 
 data class SdkDialogPage (
-    val `dialogs`: List<SdkDialogSummary>,
-    val `folderId`: kotlin.Int,
-    val `limit`: kotlin.UInt,
-    val `offset`: kotlin.UInt,
+    val `dialogs`: List<SdkDialogSummary>, 
+    val `folderId`: kotlin.Int, 
+    val `limit`: kotlin.UInt, 
+    val `offset`: kotlin.UInt, 
     val `nextOffset`: kotlin.UInt?
 ) {
-
+    
     companion object
 }
 
@@ -18124,28 +17002,28 @@ public object FfiConverterTypeSdkDialogPage: FfiConverterRustBuffer<SdkDialogPag
 
 
 data class SdkDialogSummary (
-    val `dialogId`: SdkDialogId,
-    val `appId`: kotlin.Long,
-    val `peerType`: kotlin.Int,
-    val `peerTypeName`: kotlin.String,
-    val `peerId`: kotlin.Long,
-    val `topMessage`: kotlin.Long,
-    val `readInboxMax`: kotlin.Long,
-    val `readOutboxMax`: kotlin.Long,
-    val `unreadCount`: kotlin.Int,
-    val `unreadMentions`: kotlin.Int,
-    val `unreadReactions`: kotlin.Int,
-    val `pts`: kotlin.Int,
-    val `folderId`: kotlin.Int,
-    val `ttlPeriod`: kotlin.Int?,
-    val `hasDraft`: kotlin.Boolean,
-    val `pinnedOrder`: kotlin.Int,
-    val `isPinned`: kotlin.Boolean,
-    val `isUnreadMark`: kotlin.Boolean,
-    val `notifyMuteUntil`: kotlin.Long?,
+    val `dialogId`: SdkDialogId, 
+    val `appId`: kotlin.Long, 
+    val `peerType`: kotlin.Int, 
+    val `peerTypeName`: kotlin.String, 
+    val `peerId`: kotlin.Long, 
+    val `topMessage`: kotlin.Long, 
+    val `readInboxMax`: kotlin.Long, 
+    val `readOutboxMax`: kotlin.Long, 
+    val `unreadCount`: kotlin.Int, 
+    val `unreadMentions`: kotlin.Int, 
+    val `unreadReactions`: kotlin.Int, 
+    val `pts`: kotlin.Int, 
+    val `folderId`: kotlin.Int, 
+    val `ttlPeriod`: kotlin.Int?, 
+    val `hasDraft`: kotlin.Boolean, 
+    val `pinnedOrder`: kotlin.Int, 
+    val `isPinned`: kotlin.Boolean, 
+    val `isUnreadMark`: kotlin.Boolean, 
+    val `notifyMuteUntil`: kotlin.Long?, 
     val `updatedAt`: kotlin.Long
 ) {
-
+    
     companion object
 }
 
@@ -18228,10 +17106,10 @@ public object FfiConverterTypeSdkDialogSummary: FfiConverterRustBuffer<SdkDialog
 
 
 data class SdkUpdateEvent (
-    val `kind`: kotlin.String,
+    val `kind`: kotlin.String, 
     val `payloadJson`: kotlin.String
 ) {
-
+    
     companion object
 }
 
@@ -18260,18 +17138,18 @@ public object FfiConverterTypeSdkUpdateEvent: FfiConverterRustBuffer<SdkUpdateEv
 
 
 data class SessionInfo (
-    val `userId`: kotlin.String,
-    val `username`: kotlin.String,
-    val `displayName`: kotlin.String?,
-    val `email`: kotlin.String?,
-    val `createdAt`: kotlin.ULong,
-    val `lastAccessed`: kotlin.ULong,
-    val `expiresAt`: kotlin.ULong?,
-    val `deviceId`: kotlin.String,
-    val `deviceName`: kotlin.String,
+    val `userId`: kotlin.String, 
+    val `username`: kotlin.String, 
+    val `displayName`: kotlin.String?, 
+    val `email`: kotlin.String?, 
+    val `createdAt`: kotlin.ULong, 
+    val `lastAccessed`: kotlin.ULong, 
+    val `expiresAt`: kotlin.ULong?, 
+    val `deviceId`: kotlin.String, 
+    val `deviceName`: kotlin.String, 
     val `userMetadata`: Map<kotlin.String, kotlin.String>?
 ) {
-
+    
     companion object
 }
 
@@ -18324,15 +17202,15 @@ public object FfiConverterTypeSessionInfo: FfiConverterRustBuffer<SessionInfo> {
 
 
 data class StorageStats (
-    val `totalSize`: kotlin.ULong,
-    val `usedSize`: kotlin.ULong,
-    val `availableSize`: kotlin.ULong,
-    val `fileCount`: kotlin.UInt,
-    val `messageCount`: kotlin.UInt,
-    val `cacheSize`: kotlin.ULong,
+    val `totalSize`: kotlin.ULong, 
+    val `usedSize`: kotlin.ULong, 
+    val `availableSize`: kotlin.ULong, 
+    val `fileCount`: kotlin.UInt, 
+    val `messageCount`: kotlin.UInt, 
+    val `cacheSize`: kotlin.ULong, 
     val `usagePercentage`: kotlin.Double
 ) {
-
+    
     companion object
 }
 
@@ -18377,7 +17255,7 @@ public object FfiConverterTypeStorageStats: FfiConverterRustBuffer<StorageStats>
 
 
 enum class AuthStatus {
-
+    
     NOT_AUTHENTICATED,
     AUTHENTICATING,
     AUTHENTICATED,
@@ -18411,7 +17289,7 @@ public object FfiConverterTypeAuthStatus: FfiConverterRustBuffer<AuthStatus> {
 
 
 enum class ConnectionState {
-
+    
     DISCONNECTED,
     CONNECTING,
     CONNECTED,
@@ -18444,7 +17322,7 @@ public object FfiConverterTypeConnectionState: FfiConverterRustBuffer<Connection
 
 
 enum class DialogPeerType {
-
+    
     USER,
     CHAT,
     CHANNEL,
@@ -18476,7 +17354,7 @@ public object FfiConverterTypeDialogPeerType: FfiConverterRustBuffer<DialogPeerT
 
 
 enum class E2eePrivateStoreBackendType {
-
+    
     MEMORY,
     SQLITE,
     REDB;
@@ -18507,7 +17385,7 @@ public object FfiConverterTypeE2eePrivateStoreBackendType: FfiConverterRustBuffe
 
 
 enum class FileOperationStatus {
-
+    
     PENDING,
     IN_PROGRESS,
     COMPLETED,
@@ -18540,7 +17418,7 @@ public object FfiConverterTypeFileOperationStatus: FfiConverterRustBuffer<FileOp
 
 
 enum class FileTransferKind {
-
+    
     UPLOAD,
     DOWNLOAD;
     companion object
@@ -18570,7 +17448,7 @@ public object FfiConverterTypeFileTransferKind: FfiConverterRustBuffer<FileTrans
 
 
 enum class FileTransferStatus {
-
+    
     PENDING,
     RUNNING,
     PAUSING,
@@ -18606,7 +17484,7 @@ public object FfiConverterTypeFileTransferStatus: FfiConverterRustBuffer<FileTra
 
 
 enum class FileTransportMode {
-
+    
     AUTO,
     HTTP,
     RPC;
@@ -18637,7 +17515,7 @@ public object FfiConverterTypeFileTransportMode: FfiConverterRustBuffer<FileTran
 
 
 enum class LogLevel {
-
+    
     TRACE,
     DEBUG,
     INFO,
@@ -18670,7 +17548,7 @@ public object FfiConverterTypeLogLevel: FfiConverterRustBuffer<LogLevel> {
 
 
 enum class MediaTaskStatus {
-
+    
     PENDING,
     RUNNING,
     CANCELLED,
@@ -18702,41 +17580,8 @@ public object FfiConverterTypeMediaTaskStatus: FfiConverterRustBuffer<MediaTaskS
 
 
 
-enum class P2pServerState {
-
-    STOPPED,
-    STARTING,
-    RUNNING,
-    STOPPING,
-    FAILED;
-    companion object
-}
-
-
-/**
- * @suppress
- */
-public object FfiConverterTypeP2pServerState: FfiConverterRustBuffer<P2pServerState> {
-    override fun read(buf: ByteBuffer) = try {
-        P2pServerState.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
-
-    override fun allocationSize(value: P2pServerState) = 4UL
-
-    override fun write(value: P2pServerState, buf: ByteBuffer) {
-        buf.putInt(value.ordinal + 1)
-    }
-}
-
-
-
-
-
-
 enum class PeerType {
-
+    
     USER,
     CHAT,
     CHANNEL;
@@ -18768,61 +17613,61 @@ public object FfiConverterTypePeerType: FfiConverterRustBuffer<PeerType> {
 
 
 sealed class SdkException(message: String): kotlin.Exception(message) {
-
+        
         class NetworkException(message: String) : SdkException(message)
-
+        
         class AuthenticationException(message: String) : SdkException(message)
-
+        
         class FileOperationException(message: String) : SdkException(message)
-
+        
         class InvalidInput(message: String) : SdkException(message)
-
+        
         class OperationCancelled(message: String) : SdkException(message)
-
+        
         class StorageException(message: String) : SdkException(message)
-
+        
         class NotInitialized(message: String) : SdkException(message)
-
+        
         class ConfigurationException(message: String) : SdkException(message)
-
+        
         class SerializationException(message: String) : SdkException(message)
-
+        
         class Timeout(message: String) : SdkException(message)
-
+        
         class PermissionDenied(message: String) : SdkException(message)
-
+        
         class NotFound(message: String) : SdkException(message)
-
+        
         class AlreadyExists(message: String) : SdkException(message)
-
+        
         class Internal(message: String) : SdkException(message)
-
+        
         class Unknown(message: String) : SdkException(message)
-
+        
         class ApiException(message: String) : SdkException(message)
-
+        
         class ApiError501(message: String) : SdkException(message)
-
+        
         class RateLimitExceeded(message: String) : SdkException(message)
-
+        
         class QuotaExceeded(message: String) : SdkException(message)
-
+        
         class ServiceUnavailable(message: String) : SdkException(message)
-
+        
         class MaintenanceMode(message: String) : SdkException(message)
-
+        
         class VersionMismatch(message: String) : SdkException(message)
-
+        
         class FeatureNotSupported(message: String) : SdkException(message)
-
+        
         class CryptographicException(message: String) : SdkException(message)
-
+        
         class DatabaseException(message: String) : SdkException(message)
-
+        
         class NetworkConnectivityException(message: String) : SdkException(message)
-
+        
         class CertificateException(message: String) : SdkException(message)
-
+        
 
     companion object ErrorHandler : UniffiRustCallStatusErrorHandler<SdkException> {
         override fun lift(error_buf: RustBuffer.ByValue): SdkException = FfiConverterTypeSdkError.lift(error_buf)
@@ -18834,7 +17679,7 @@ sealed class SdkException(message: String): kotlin.Exception(message) {
  */
 public object FfiConverterTypeSdkError : FfiConverterRustBuffer<SdkException> {
     override fun read(buf: ByteBuffer): SdkException {
-
+        
             return when(buf.getInt()) {
             1 -> SdkException.NetworkException(FfiConverterString.read(buf))
             2 -> SdkException.AuthenticationException(FfiConverterString.read(buf))
@@ -18865,7 +17710,7 @@ public object FfiConverterTypeSdkError : FfiConverterRustBuffer<SdkException> {
             27 -> SdkException.CertificateException(FfiConverterString.read(buf))
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
-
+        
     }
 
     override fun allocationSize(value: SdkException): ULong {
@@ -18991,7 +17836,7 @@ public object FfiConverterTypeSdkError : FfiConverterRustBuffer<SdkException> {
 
 
 enum class StorageBackendType {
-
+    
     MEMORY,
     SQLITE,
     INDEXED_DB;
@@ -20251,16 +19096,7 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
             FfiConverterString.write(v, buf)
         }
     }
-} fun `canonicalizePluginManifestJson`(`manifestJson`: kotlin.String): kotlin.String {
-            return FfiConverterString.lift(
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_func_canonicalize_plugin_manifest_json(
-        FfiConverterString.lower(`manifestJson`),_status)
-}
-    )
-    }
-
- fun `createClient`(`config`: SdkConfig): SdkClient {
+} fun `createClient`(`config`: SdkConfig): SdkClient {
             return FfiConverterTypeSdkClient.lift(
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_func_create_client(
@@ -20268,24 +19104,15 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
 }
     )
     }
-
- fun `hashPluginPackageFilesJson`(`inputJson`: kotlin.String): kotlin.String {
-            return FfiConverterString.lift(
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_func_hash_plugin_package_files_json(
-        FfiConverterString.lower(`inputJson`),_status)
-}
-    )
-    }
-
+    
  fun `initLogging`(`level`: LogLevel)
-        =
+        = 
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_func_init_logging(
         FfiConverterTypeLogLevel.lower(`level`),_status)
 }
-
-
+    
+    
  fun `sdkGitSha`(): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCall() { _status ->
@@ -20294,7 +19121,7 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
 }
     )
     }
-
+    
  fun `sdkVersion`(): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCall() { _status ->
@@ -20303,12 +19130,6 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
 }
     )
     }
+    
 
- fun `verifyPluginPackageJson`(`inputJson`: kotlin.String): kotlin.String {
-            return FfiConverterString.lift(
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_func_verify_plugin_package_json(
-        FfiConverterString.lower(`inputJson`),_status)
-}
-    )
-    }
+
