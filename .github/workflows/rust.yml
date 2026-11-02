@@ -106,7 +106,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.96.0
       - uses: Swatinem/rust-cache@v2
-      - run: scripts/test/run-cargo-test-strict.sh --label workspace -- cargo test --workspace --all-features
+      # f2 4.6: default features under the strict script; --all-features combinations run in test-features.
+      - run: scripts/test/run-cargo-test-strict.sh --label workspace -- cargo test --workspace --no-fail-fast
 
   test-features:
     runs-on: ubuntu-24.04
@@ -120,8 +121,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: mp-server feature combination
         run: |
-          # F-period exemption (f1 design D8): removed by f2 task 8.1 once crates/mp-server exists.
-          if [ ! -d crates/mp-server ]; then echo NOT_YET_PRESENT crates/mp-server; exit 0; fi
           cargo check -p mp-server --no-default-features --features "diesel-backend,${{ matrix.features }}"
 
   test-no-default:
@@ -131,7 +130,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.96.0
       - uses: Swatinem/rust-cache@v2
       - run: |
-          if [ ! -d crates/mp-server ]; then echo NOT_YET_PRESENT crates/mp-server; cargo check --workspace --no-default-features; exit 0; fi
           cargo check --workspace --no-default-features
 
   contract-pg17:
@@ -141,8 +139,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.96.0
       - uses: Swatinem/rust-cache@v2
       - run: |
-          if [ ! -d crates/mp-server ]; then echo NOT_YET_PRESENT crates/mp-server; exit 0; fi
-          scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label contract-pg17 -- cargo test -p mp-server --test '*_postgres_contract_test'
+          # Only targets whose required-features are on (a glob selecting an `im` target makes cargo error).
+          targets=$(node scripts/test/contract-targets.mjs _postgres_contract_test)
+          scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label contract-pg17 -- cargo test -p mp-server $targets
 
   scylla:
     runs-on: ubuntu-24.04
@@ -150,7 +149,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.96.0
       - run: |
-          if [ ! -d crates/mp-server ]; then echo NOT_YET_PRESENT crates/mp-server; exit 0; fi
           MP_TEST_ENV_SCYLLA=1 scripts/migrate/test-env.sh run -- cargo test -p mp-server --features scylla-backend --test '*_scylla_*'
 
   migrations:
@@ -161,7 +159,6 @@ jobs:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@1.96.0
       - run: |
-          if [ ! -d db/migrations/core ]; then echo NOT_YET_PRESENT db/migrations/core; exit 0; fi
           node scripts/migrate/lock.mjs check
           node scripts/migrate/expand-only.mjs --base "origin/${GITHUB_BASE_REF:-master}"
           # empty-database up + check as the service login (f2 6.14), roles.sql / rls.sql twice + up → down → up (6.13),
@@ -179,7 +176,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.96.0
       - run: |
-          if [ ! -d crates/mp-server ]; then echo NOT_YET_PRESENT crates/mp-server; exit 0; fi
           MP_LOG_SENTINEL_CORPUS=tests/leak/sentinel_ok.txt cargo test -p mp-server --test log_leak_test
 
   coverage:

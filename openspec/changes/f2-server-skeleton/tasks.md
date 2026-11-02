@@ -121,5 +121,7 @@
 
 以下任务的实现已完成，本地等价检查已通过；验收写的是 CI 作业变绿，CI 恢复后按原验收复核再勾选。
 - 3.2：本地 `node scripts/ci/brand-check.mjs` 输出 clean（2026-10-30）。
-- 4.6：本地 `scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label mp-server-default -- cargo test -p mp-server --no-fail-fast` 退出码 0（680 通过、0 失败；唯一 ignored 测试 `should_exit_with_code_3_when_migrations_pending` 用 `--ignored` 补跑通过），`ignore-check` clean（2026-10-30）。CI `test-default` 作业当前跑 `cargo test --workspace --all-features`，与 4.6 要求的“默认 feature”不一致；CI 恢复时把该作业改为默认 feature 加严格脚本，`--all-features` 留给 `test-features` 作业。
+- 4.6：本地 `scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label mp-server-default -- cargo test -p mp-server --no-fail-fast` 退出码 0（680 通过、0 失败；唯一 ignored 测试 `should_exit_with_code_3_when_migrations_pending` 用 `--ignored` 补跑通过），`ignore-check` clean（2026-10-30）。CI `test-default` 作业已于 2026-11-02（任务 8.1 时）改为默认 feature 加严格脚本（`cargo test --workspace --no-fail-fast`），`--all-features` 留给 `test-features` 作业；CI 恢复后以该作业结果勾选。
 - 3.5：本地五种组合 `cargo check -p mp-server --all-targets` 全部通过，`--all-features` 下 analytics 无失败，无需登记到 f4（2026-10-30）。
+- 8.1：`rust.yml` 已删除 mp-server 的全部 `NOT_YET_PRESENT` 豁免（以及失效的 `db/migrations/core` 豁免），`contract-pg17` 改用 `scripts/test/contract-targets.mjs` 只选默认 feature 可编译的目标；本地编译矩阵 6 组、`contract-pg17`（25/0）、`migrations` 作业全部通过；`test-no-default` 在 13.2 补齐 `log-fields.json` 前为红（2026-11-02）。CI 恢复后以主干作业结果勾选。
+- 8.2：`docs/gates/G2-f2.md` 已写入本地证据；CI 运行链接与 BE2 复核待 CI 恢复后补齐再勾选（2026-11-02）。

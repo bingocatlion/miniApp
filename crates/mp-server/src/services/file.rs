@@ -8,7 +8,6 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 #[cfg(feature = "database")]
 use chrono::Utc;
 use std::sync::Arc;
-#[cfg(feature = "database")]
 use uuid::Uuid;
 
 use crate::audit::AuditLogManager;
