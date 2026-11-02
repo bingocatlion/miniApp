@@ -3,7 +3,8 @@
 //!
 //! Execution order inside the scope, after the app-level Cors → TracingLogger → HttpObservability →
 //! RequestId → IP rate limit → I18n: [`ConsoleAuth`] (aud by prefix) → [`ConsoleTenant`] (tenant
-//! status, `X-Tenant-Id` on admin only) → TenantRateLimit / Idempotency (f2 group 9) → Casbin.
+//! status, `X-Tenant-Id` on admin only) → [`super::idempotent::Idempotency`] (f2 task 9.2; TenantRateLimit
+//! joins in group 12) → Casbin.
 //!
 //! Casbin runs as [`Guarded`], a decorator around the method handler: actix scope middleware runs
 //! before route matching, so only the handler side knows the mounted method id that is the Casbin

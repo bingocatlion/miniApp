@@ -10,7 +10,6 @@ mod health;
 #[allow(unused_imports)]
 // shared with the library (dead_code already allowed inside); the binary uses a subset
 mod i18n;
-#[cfg(feature = "diesel-backend")]
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod idempotency;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
@@ -765,6 +764,16 @@ async fn main() -> std::io::Result<()> {
             surfaces::tenancy::TENANT_CACHE_TTL,
         ))
     };
+    // 幂等存储（f2 任务 9.2）：没有数据库时所有写请求照常执行、不重放
+    #[cfg(feature = "diesel-backend")]
+    let idempotency_deps = db_pool.clone().map(|pool| {
+        Arc::new(crate::idempotency::IdempotencyDeps::new(
+            Arc::new(crate::idempotency::store::PgIdempotencyStore::new(pool)),
+            app_config.jwt.secret.as_bytes(),
+        ))
+    });
+    #[cfg(not(feature = "diesel-backend"))]
+    let idempotency_deps = None;
     // 控制台链协作者：JWT 验证器由 f3 接入，之前一律 1102
     let surface_chains = surfaces::SurfaceChains {
         console: surfaces::ConsoleDeps {
@@ -773,6 +782,7 @@ async fn main() -> std::io::Result<()> {
             permissions: Arc::new(enforcer.clone()),
         },
         features: surfaces::disabled::FeatureSwitches::from_config(&app_config),
+        idempotency: idempotency_deps,
     };
 
     let shutdown_timeout = app_config.shutdown.timeout_secs;

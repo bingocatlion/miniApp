@@ -9,31 +9,8 @@ use chrono::{DateTime, Utc};
 use diesel::pg::PgConnection;
 use diesel::sql_types::{Bytea, Integer, Jsonb, Text, Timestamptz, Uuid as SqlUuid};
 use diesel::{QueryableByName, RunQueryDsl};
-use uuid::Uuid;
 
-/// Retention of an idempotency record (24 h).
-pub const IDEMPOTENCY_TTL_SECS: i64 = 24 * 3600;
-
-/// Identity of one idempotent request.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct IdempotencyKey {
-    pub tenant_id: Uuid,
-    /// Surface name (`dev`, `tenant`, `admin`, `public`, `dist`, `oauth`, `open`).
-    pub surface: String,
-    /// Caller: `u:{id}` (console), credential subject (dist / open / oauth), `anon:<hmac(ip)>` (public).
-    pub principal: String,
-    pub request_id: Uuid,
-}
-
-/// Response saved with the first execution.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StoredResponse {
-    /// SHA-256 of the normalized request (`request_hash`).
-    pub request_hash: Vec<u8>,
-    pub status_code: u16,
-    pub response: serde_json::Value,
-    pub expires_at: DateTime<Utc>,
-}
+pub use super::key::{IdempotencyKey, StoredResponse, IDEMPOTENCY_TTL_SECS};
 
 #[derive(QueryableByName)]
 struct Row {
@@ -127,4 +104,47 @@ pub fn insert(
     };
     tracing::debug!(request_id = %key.request_id, ?outcome, "idempotency insert");
     Ok(outcome)
+}
+
+/// [`super::IdempotencyStore`] over the PostgreSQL pool: each lookup is one `TenantTx` on a blocking thread.
+pub struct PgIdempotencyStore {
+    pool: crate::db::DbPool,
+}
+
+impl PgIdempotencyStore {
+    pub fn new(pool: crate::db::DbPool) -> Self {
+        Self { pool }
+    }
+}
+
+impl super::IdempotencyStore for PgIdempotencyStore {
+    fn find(
+        &self,
+        key: IdempotencyKey,
+    ) -> futures_util::future::LocalBoxFuture<
+        'static,
+        Result<Option<StoredResponse>, crate::errors::ErrorCode>,
+    > {
+        let pool = self.pool.clone();
+        Box::pin(async move {
+            let found = tokio::task::spawn_blocking(move || {
+                let mut conn = pool.get()?;
+                crate::repository::diesel_impl::TenantTx::run(&mut conn, key.tenant_id, |c| {
+                    find(c, &key, Utc::now())
+                })
+            })
+            .await;
+            match found {
+                Ok(Ok(found)) => Ok(found),
+                Ok(Err(e)) => {
+                    tracing::error!(error = %e, "idempotency lookup failed");
+                    Err(crate::errors::ErrorCode::ServiceUnavailable)
+                }
+                Err(e) => {
+                    tracing::error!(error = %e, "idempotency lookup task failed");
+                    Err(crate::errors::ErrorCode::ServiceUnavailable)
+                }
+            }
+        })
+    }
 }

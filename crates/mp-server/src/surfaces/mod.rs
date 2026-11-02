@@ -8,6 +8,7 @@
 pub mod console;
 pub mod credentials;
 pub mod disabled;
+pub mod idempotent;
 pub mod oauth;
 pub mod state;
 pub mod tenancy;
@@ -76,6 +77,8 @@ pub struct SurfaceChains {
     pub console: ConsoleDeps,
     /// Optional capabilities; switched-off ones answer 3500 / 3600 / 3800 (`disabled`).
     pub features: disabled::FeatureSwitches,
+    /// Idempotency store; `None` (no database) runs every write without replay.
+    pub idempotency: Option<std::sync::Arc<crate::idempotency::IdempotencyDeps>>,
 }
 
 impl SurfaceChains {
@@ -89,6 +92,7 @@ impl SurfaceChains {
                 permissions: std::sync::Arc::new(console::DenyAll),
             },
             features: disabled::FeatureSwitches::all_off(),
+            idempotency: None,
         }
     }
 }
@@ -107,6 +111,7 @@ pub fn configure(
             continue;
         }
         tracing::debug!(?surface, prefix, "mounting surface scope");
+        let idempotency = idempotent::Idempotency::new(*surface, chains.idempotency.clone());
         let scope = web::scope(prefix)
             .configure(|c| {
                 disabled::mount(*surface, prefix, c, &chains.features);
@@ -116,22 +121,25 @@ pub fn configure(
         match surface {
             Surface::Dev | Surface::Tenant | Surface::Admin => {
                 let deps = &chains.console;
-                // actix runs the last `wrap` first: Auth → TenantIsolation → handler (Casbin).
+                // actix runs the last `wrap` first: Auth → TenantIsolation → Idempotency →
+                // handler (Casbin).
                 cfg.service(
                     scope
+                        .wrap(idempotency)
                         .wrap(console::ConsoleTenant::new(*surface, deps.tenants.clone()))
                         .wrap(console::ConsoleAuth::new(*surface, deps.verifier.clone())),
                 );
             }
             // OAuth scopes add RFC 6749 `error` / `error_description` to error bodies.
             Surface::Oauth => {
-                cfg.service(scope.wrap(oauth::OAuthErrorFields));
+                cfg.service(scope.wrap(idempotency).wrap(oauth::OAuthErrorFields));
             }
-            // Public, dist and open API: app-level chain only; dist / OAuth / open credentials
-            // and open API scopes are per-method decorators (`credentials`), because they differ
-            // by method and actix scope middleware runs before route matching.
+            // Public, dist and open API: app-level chain plus Idempotency; dist / OAuth / open
+            // credentials and open API scopes are per-method decorators (`credentials`, and
+            // `idempotent::Idempotent` after them), because they differ by method and actix scope
+            // middleware runs before route matching.
             Surface::Public | Surface::Dist | Surface::Open => {
-                cfg.service(scope);
+                cfg.service(scope.wrap(idempotency));
             }
         }
     }

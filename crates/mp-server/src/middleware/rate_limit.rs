@@ -342,7 +342,7 @@ impl HttpRateLimiter {
 }
 
 /// 从请求中提取客户端 IP（支持 X-Forwarded-For / X-Real-IP）。
-fn extract_client_ip(req: &ServiceRequest) -> String {
+pub fn extract_client_ip(req: &ServiceRequest) -> String {
     // 优先 X-Forwarded-For 第一个 IP
     if let Some(forwarded) = req.headers().get("x-forwarded-for") {
         if let Ok(value) = forwarded.to_str() {

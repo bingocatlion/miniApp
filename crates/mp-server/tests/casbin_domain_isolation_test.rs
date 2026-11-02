@@ -115,6 +115,7 @@ async fn call(method: actix_web::http::Method, uri: &str, token: &str) -> (u16, 
             permissions: checker.clone(),
         },
         features: FeatureSwitches::all_off(),
+        idempotency: None,
     };
     let served = BTreeSet::from([RoleSurface::Console]);
     let app = atest::init_service(

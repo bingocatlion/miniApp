@@ -44,7 +44,6 @@ pub mod version;
 // 健康与就绪探针（f2 任务 5.14）
 pub mod health;
 // 幂等写（f2 第 9 组）
-#[cfg(feature = "diesel-backend")]
 pub mod idempotency;
 
 // 安全模块

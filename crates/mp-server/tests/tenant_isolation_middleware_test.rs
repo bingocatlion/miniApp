@@ -140,6 +140,7 @@ async fn call(
             permissions: checker,
         },
         features: FeatureSwitches::all_off(),
+        idempotency: None,
     };
     let served = BTreeSet::from([RoleSurface::Console, RoleSurface::Dist]);
     let app = atest::init_service(
