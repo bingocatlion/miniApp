@@ -1,0 +1,26 @@
+{
+ "$comment": "Measured artifact sizes (sdk-fork-plan.md §6). The budgets there are for non-IM builds; these builds include im + animation because the ffi / wasm SdkClient wraps the IM client until the MpSdk facade (f6 groups 4 / 7). Re-measure after the facade lands.",
+ "measured_at": "2026-11-02",
+ "artifacts": [
+  {
+   "name": "android libmp_sdk_ffi.so (arm64-v8a, release, stripped)",
+   "features": "android,im,animation",
+   "bytes": 28801864,
+   "budget_bytes": 6291456,
+   "budget_applies": false
+  },
+  {
+   "name": "android mp-sdk-android-release.aar",
+   "features": "android,im,animation (arm64-v8a only)",
+   "bytes": 12365812
+  },
+  {
+   "name": "wasm mp_sdk_wasm_bg.wasm (release, wasm-pack --target web)",
+   "features": "default: indexeddb,js,single-threaded,client-storage-indexeddb,im,animation",
+   "bytes": 13809549,
+   "gzip_bytes": 3175170,
+   "budget_gzip_bytes": 2097152,
+   "budget_applies": false
+  }
+ ]
+}
