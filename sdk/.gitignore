@@ -1,0 +1,20 @@
+# Test databases and build outputs never enter the repo (sdk-fork-plan.md §3).
+*.db
+*.sqlite
+*.sqlite3
+*.xcframework/
+build/
+.gradle/
+pkg/
+node_modules/
+.dart_tool/
+local.properties
+# Native libraries built from the bindings (cargo ndk / xcframework / OHOS), produced by the build scripts.
+*.so
+*.a
+*.dylib
+jniLibs/
+# Feature-filtered UDL copied in for UDL-mode binding generation (uniffi needs the UDL inside the crate).
+bindings-ffi/.bindgen/
+# SwiftPM build output
+.build/

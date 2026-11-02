@@ -1,0 +1,22 @@
+# Build output
+/target/
+**/node_modules/
+**/dist/
+*.log
+.DS_Store
+
+# Local env
+.env
+.env.*
+!.env.example
+
+# Read-only reference checkouts kept beside the monorepo (separate git repos)
+/dimina/
+/soybean-admin/
+
+# Tool state
+/.agents/
+/.claude/
+
+# CI artifacts
+/contracts/

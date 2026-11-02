@@ -1,0 +1,9 @@
+# Runtime databases written into the crate dir by tests that use relative default paths
+# (e.g. ./messaging_storage.db, ":memory:.file_tasks.sqlite"); never commit them.
+*.db
+*.db.*
+*.sqlite
+*.sqlite3
+*.redb
+*.db-shm
+*.db-wal
