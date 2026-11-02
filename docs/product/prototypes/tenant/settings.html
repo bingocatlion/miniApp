@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>租户设置 · Owl 租户管理平台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: settings   path: /settings   （consoles.md §6.2）
+  meta.roles: TenantOwner、TenantAdmin
+  页签（?tab=）: general / review-mode / locales / branding / domains（仅 TenantOwner）/ auth-policy / i18n / notify
+  读方法: tenant.settings.get、tenant.auth_policy.get、tenant.i18n_overrides.list
+  按钮码: tenant.settings.update（提交体不含 auth_policy）、tenant.auth_policy.update、tenant.domains.create/verify/delete、tenant.i18n_overrides.put/delete；
+          另：tenant.tombstone.request（§6.2 未分配到任何路由，原型放在 general 页签危险区，见 T-38）
+  step-up: tenant.settings.update（审核模式 / auth_policy）、tenant.domains.*（authn-authz §7）
+  用户故事: US-SET-01/02/03、US-I18N-02；AC-SET-01/02/03/04/06、AC-EUA-05、AC-I18N-02
+-->
+<body data-route="settings">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>租户设置</h1>
+      <p>星河零售（<code>mp_tnt_01HZY8XK</code>）· 标准版 · <code>tenant_settings.revision = 13</code></p>
+      <div class="meta-line">读 <code>tenant.settings.get</code> <code>tenant.auth_policy.get</code> <code>tenant.i18n_overrides.list</code> · 写 <code>tenant.settings.update</code> <code>tenant.auth_policy.update</code> <code>tenant.domains.*</code> <code>tenant.i18n_overrides.*</code></div>
+    </div>
+  </div>
+
+  <div class="gap-note"><b>T-30 冲突：</b>catalog 的 <code>tenant.settings.update</code> 载荷仍包含 <code>auth_policy</code>；consoles §6.2 规定提交体<b>不含</b> <code>auth_policy</code>，由 <code>tenant.auth_policy.update</code> 单独写入（避免两个写入口）。原型按 consoles。</div>
+
+  <div data-tabs-root>
+    <div class="tabs collapsible" data-tabs data-sync-url>
+      <button data-tab="general">基本信息</button>
+      <button data-tab="review-mode">审核模式</button>
+      <button data-tab="locales">语言</button>
+      <button data-tab="branding">品牌</button>
+      <button data-tab="domains" data-owner-tab>自定义域名</button>
+      <button data-tab="auth-policy">授权策略</button>
+      <button data-tab="i18n">词条覆盖</button>
+      <button data-tab="notify">通知</button>
+    </div>
+
+    <!-- ===== general ===== -->
+    <section data-panel="general">
+      <div class="card" data-region="general" data-read="tenant.settings.get" data-read-label="基本信息">
+        <div class="card-title"><h2>基本信息</h2></div>
+        <div class="desc">
+          <div><span class="k">租户名称</span><span class="v">星河零售</span></div>
+          <div><span class="k">tenant_ref</span><span class="v mono">mp_tnt_01HZY8XK</span></div>
+          <div><span class="k">状态</span><span class="v"><span class="tag success">active</span></span></div>
+          <div><span class="k">套餐</span><span class="v">标准版（变更请联系平台，v1 不支持自助升级，D7）</span></div>
+          <div><span class="k">TenantOwner</span><span class="v">陈启明 chen.qm</span></div>
+          <div><span class="k">开通时间</span><span class="v">2026-03-02</span></div>
+        </div>
+        <div class="gap-note mt-12"><b>T-33 缺口：</b>§6.2 有 general 页签，但 <code>tenant.settings.update</code> 的载荷（<code>review_mode_override, locales, default_locale, branding, auth_policy, notify_channels</code>）里没有任何「基本信息」字段：租户名称由谁改（只有运营的 <code>admin.tenants.update</code>）、general 页签放什么都未定义。原型只读展示。</div>
+      </div>
+      <div class="card">
+        <div class="card-title"><h2 class="danger-text">危险区 · 注销租户</h2></div>
+        <p class="small">TenantOwner 发起注销申请后生成平台审批单，经平台<b>双人审批</b>后执行 <code>admin.tenants.tombstone</code>；租户进入 <code>tombstoned</code>，90 天后物理删除（state-machines §5、mp-saas §9）。</p>
+        <button class="btn danger" data-act data-danger data-perm="tenant.tombstone.request" data-approval="1" data-approval-src="catalog §4 tenant.tombstone.request；state-machines §5 / §8" data-title="申请注销租户 · 星河零售" data-target="mp_tnt_01HZY8XK" data-form="#tpl-tombstone" data-reason="required" data-confirm-name="星河零售" data-ok="注销申请已提交">申请注销租户</button>
+        <div class="gap-note mt-12"><b>T-38 缺口：</b><code>tenant.tombstone.request</code> 不在 consoles §6.2 任何路由的按钮码中（CI <code>check-route-methods</code> 会失败），原型放在此处。提交后的返回（3902 还是 200）未定义；租户面没有任何审批读取方法，Owner 无法跟踪审批进度，也没有撤回申请的方法。</div>
+        <div class="gap-note"><b>T-31 冲突：</b>authn-authz §7 的 step-up 清单不含 <code>tenant.tombstone.request</code>（不可逆动作），原型因此不要求 step-up。</div>
+      </div>
+    </section>
+
+    <!-- ===== review-mode ===== -->
+    <section data-panel="review-mode">
+      <div class="card" data-region="review-mode" data-form data-read="tenant.settings.get" data-read-label="审核模式">
+        <div class="card-title"><h2>审核模式 review_mode_override</h2><span class="tag plain">仅 TenantOwner 可改（AC-SET-01）</span></div>
+        <p class="small">套餐默认：<code>tenant_then_platform</code>（标准版），抽审比例 <code>platform_sample_ratio = 20</code>。模式在<b>提审时</b>快照到审核单，修改只影响之后提交的版本（mp-review §3）。</p>
+        <div class="check-list mb-12" role="radiogroup" aria-label="审核模式">
+          <label class="check"><input type="radio" name="rm" value="" checked data-owner-only="仅 TenantOwner 可修改审核模式（permissions.json conditions）"> 跟随套餐（不覆盖）</label>
+          <label class="check"><input type="radio" name="rm" value="platform_only" data-owner-only="仅 TenantOwner 可修改审核模式"> <code>platform_only</code> · 开发者提交 → 平台审核（严格度 2，收紧，允许）</label>
+          <label class="check"><input type="radio" name="rm" value="tenant_then_platform" data-owner-only="仅 TenantOwner 可修改审核模式"> <code>tenant_then_platform</code> · 租户审核 → 平台抽审（严格度 1，等同套餐）</label>
+          <label class="check"><input type="radio" name="rm" value="tenant_only" data-owner-only="仅 TenantOwner 可修改审核模式"> <code>tenant_only</code> · 租户审核后直接通过（严格度 0，放宽：需套餐允许或 <code>platform_settings.allow_review_relax</code> 包含本租户，否则 1001）</label>
+        </div>
+        <div class="row between">
+          <span class="small muted">请求体 <code>{review_mode_override, expected_revision: 13}</code> · 需 MFA step-up</span>
+          <button class="btn primary" id="btn-rm" data-act data-perm="tenant.settings.update" data-owner-only="仅 TenantOwner 可修改审核模式（AC-SET-01：TenantAdmin 提交返回 1103）" data-stepup="1" data-title="保存审核模式" data-target="tenant_settings.review_mode_override" data-ok="审核模式已保存，只影响之后提交的版本">保存</button>
+        </div>
+        <div class="gap-note mt-12"><b>T-01 冲突：</b>2026-11-02 用户决定 MVP1 只有租户这一级审核，与本页可选的 <code>platform_only</code> / <code>tenant_then_platform</code>（以及标准版默认的抽审）冲突：MVP1 没有平台复核页面。是否在 MVP1 隐藏这两个选项、默认套餐改为 <code>tenant_only</code>，需要产品裁决。</div>
+      </div>
+    </section>
+
+    <!-- ===== locales ===== -->
+    <section data-panel="locales">
+      <div class="card" data-region="locales" data-form data-read="tenant.settings.get" data-read-label="语言">
+        <div class="card-title"><h2>启用语言 locales[] / 默认语言</h2><span class="hint">标准版 max_locales = 3</span></div>
+        <div class="row mb-12">
+          <label class="check"><input type="checkbox" checked> zh-CN 简体中文</label>
+          <label class="check"><input type="checkbox" checked> en-US English</label>
+          <label class="check"><input type="checkbox"> ja-JP 日本語</label>
+        </div>
+        <div class="field mb-12" style="max-width:280px"><label>默认语言 default_locale</label><select><option selected>zh-CN</option><option>en-US</option></select></div>
+        <p class="small muted">须为 <code>platform_settings.locales</code> 的子集，数量 ≤ <code>max_locales</code>（超限 1304）；写入 <code>tenants.locales</code>，并通过 <code>public.tenant_branding.get.locales</code> 限制控制台语言切换器（§10.3）、小程序 i18n 名称可用语言（mp-miniapp）。</p>
+        <div class="row" style="justify-content:flex-end"><button class="btn primary" data-act data-perm="tenant.settings.update" data-stepup="0" data-title="保存语言设置" data-target="tenant_settings.locales" data-ok="语言设置已保存">保存</button></div>
+      </div>
+    </section>
+
+    <!-- ===== branding ===== -->
+    <section data-panel="branding">
+      <div class="card" data-region="branding" data-form data-read="tenant.settings.get" data-read-label="品牌">
+        <div class="card-title"><h2>品牌 branding</h2><span class="tag success">套餐 branding = true</span></div>
+        <div class="split">
+          <div class="form">
+            <div class="field"><label>显示名称 app_name（document.title）</label><input type="text" id="bd-name" value="星河零售 · 小程序管理"></div>
+            <div class="field"><label>Logo（logo_file_id）</label><div class="row"><span id="bd-logo"></span><button class="btn sm" type="button" id="btn-logo">上传 PNG / SVG</button></div></div>
+            <div class="field"><label for="bd-color">主色 primary_color</label><div class="row"><input type="color" id="bd-color" value="#c2410c" style="width:44px;height:32px;padding:2px"><input type="text" id="bd-hex" value="#c2410c" style="width:110px" pattern="#[0-9a-fA-F]{6}"></div>
+              <div class="help" id="bd-contrast"></div></div>
+          </div>
+          <div>
+            <div class="brand-preview" id="bp">
+              <div class="bp-head"><span class="brand-logo" id="bp-logo">星</span><b id="bp-name">星河零售 · 小程序管理</b></div>
+              <div class="bp-body"><button class="btn" type="button" id="bp-btn" style="background:#c2410c;border-color:#c2410c;color:#fff">主按钮</button><span class="tag" id="bp-tag">标签</span><a href="#" id="bp-link" onclick="return false">链接文字</a></div>
+            </div>
+            <p class="small muted mt-8 mb-0">预览按 WCAG 2.1 AA 计算主色与白字对比度，不达标时自动改用深色字并提示（AC-SET-02、consoles §12）。保存后对新会话生效（启动时 <code>bootstrapBranding()</code>，§10）。可用顶部原型控制「品牌预览」查看整站效果。</p>
+          </div>
+        </div>
+        <div class="row mt-12" style="justify-content:flex-end"><button class="btn primary" data-act data-perm="tenant.settings.update" data-stepup="0" data-title="保存品牌" data-target="tenant_settings.branding" data-ok="品牌已保存，公开接口缓存 5 分钟后生效">保存</button></div>
+        <div class="gap-note mt-12"><b>T-34 缺口：</b><code>branding.logo_file_id</code> 必须是本租户 <code>files.scope=platform</code> 的文件（mp-saas §5），但租户面没有任何文件上传方法；Logo 尺寸 / 格式要求也未定义。</div>
+      </div>
+    </section>
+
+    <!-- ===== domains（仅 TenantOwner） ===== -->
+    <section data-panel="domains">
+      <div class="card" data-region="domains" data-form data-empty="还没有自定义域名" data-empty-action="添加域名" data-empty-perm="tenant.domains.create">
+        <div class="card-title"><h2>自定义域名</h2><button class="btn primary" data-act data-perm="tenant.domains.create" data-title="添加自定义域名" data-form="#tpl-domain" data-ok="域名已添加（pending），请按提示配置 DNS TXT 记录">＋ 添加域名</button></div>
+        <p class="small muted">流程：添加（pending）→ 配置 DNS TXT <code>_mp-verify.{domain}</code> → 验证（verified）→ 平台运维激活证书 <code>admin.domains.activate</code>（active）→ 访问该域名加载租户品牌（AC-SET-03）。基础版添加返回 1304（AC-SET-04）。全部操作需 MFA step-up。</p>
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>域名</th><th>用途 kind</th><th>状态</th><th class="hide-sm">TXT 记录</th><th>操作</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">console.xinghe-retail.com</td><td>console</td><td><span class="tag success">active</span><span class="sub">证书 cert_ref 已加载</span></td><td class="hide-sm mono small">—</td>
+                <td><button class="btn text danger" data-act data-danger data-perm="tenant.domains.delete" data-title="删除域名 · console.xinghe-retail.com" data-target="dom_01J4A2" data-confirm-name="console.xinghe-retail.com" data-desc="&lt;div class=&quot;alert danger&quot;&gt;&lt;div class=&quot;grow&quot;&gt;删除后域名 &lt;code&gt;disabled&lt;/code&gt;，员工需改用 console.example.com 访问。&lt;/div&gt;&lt;/div&gt;" data-ok="域名已删除（disabled）">删除</button></td></tr>
+              <tr><td class="mono">admin.xinghe-retail.com</td><td>console</td><td><span class="tag info">verified</span><span class="sub">等待平台激活证书</span></td><td class="hide-sm mono small">—</td>
+                <td><button class="btn text danger" data-act data-danger data-perm="tenant.domains.delete" data-title="删除域名 · admin.xinghe-retail.com" data-target="dom_01JB1C" data-confirm-name="admin.xinghe-retail.com" data-ok="域名已删除">删除</button></td></tr>
+              <tr><td class="mono">mp.xinghe-retail.com</td><td>console</td><td><span class="tag warning">pending</span></td><td class="hide-sm mono small">_mp-verify.mp.xinghe-retail.com TXT<br>"mp-verify=K7RP2QXW9M3TB8CD"</td>
+                <td class="nowrap"><button class="btn text" data-act data-perm="tenant.domains.verify" data-title="验证域名 · mp.xinghe-retail.com" data-target="dom_01JB2D" data-desc="&lt;p class=&quot;small&quot;&gt;查询两个上游 DNS（超时 5 s）。TXT 未找到 → &lt;code&gt;1001 details.reason=txt_not_found&lt;/code&gt;；每域名每分钟限 1 次（超限 1005）。&lt;/p&gt;" data-ok="验证通过（verified），已通知平台运维签发证书">验证</button>
+                  <button class="btn text danger" data-act data-danger data-perm="tenant.domains.delete" data-title="删除域名 · mp.xinghe-retail.com" data-target="dom_01JB2D" data-confirm-name="mp.xinghe-retail.com" data-ok="域名已删除">删除</button></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="gap-note mt-12"><b>T-35 缺口：</b><code>tenant.domains.*</code> 只有 create / verify / delete，没有 list / get；本表数据来源未定义（<code>tenant.settings.get</code> 是否返回域名未说明）。证书签发进度（ACME，运维未决）租户看不到；<code>auth_issuer</code> 类域名需要企业版 <code>auth_tier</code> 的规则也只在架构 D 节出现。</div>
+      </div>
+    </section>
+
+    <!-- ===== auth-policy ===== -->
+    <section data-panel="auth-policy">
+      <div class="card" data-region="auth-policy" data-form data-read="tenant.auth_policy.get" data-read-label="授权策略">
+        <div class="card-title"><h2>授权策略 auth_policy</h2><span class="hint">revision 5</span></div>
+        <div class="form cols-2">
+          <div class="field"><span class="label">禁用的 scope disabled_scopes[]（仅 tenant_disableable）</span>
+            <div class="check-list">
+              <label class="check"><input type="checkbox"> <code>phone</code> 手机号</label>
+              <label class="check"><input type="checkbox"> <code>email</code> 邮箱</label>
+              <label class="check"><input type="checkbox" checked> <code>unionid</code> 跨应用标识</label>
+              <label class="check"><input type="checkbox" disabled> <code>openid</code>（不可禁用）</label>
+            </div>
+            <div class="help">禁用后含该 scope 的已有授权立即撤销（撤销链 R6），小程序再请求返回 3412（AC-EUA-05）。</div></div>
+          <div class="field"><span class="label">强制 MFA 的角色 force_mfa_roles[]</span>
+            <div class="check-list">
+              <label class="check"><input type="checkbox" checked disabled> TenantOwner（始终强制）</label>
+              <label class="check"><input type="checkbox" checked disabled> TenantAdmin（始终强制）</label>
+              <label class="check"><input type="checkbox" checked> TenantReviewer</label>
+              <label class="check"><input type="checkbox" checked> TenantHostAdmin</label>
+              <label class="check"><input type="checkbox"> TenantAuditor</label>
+            </div>
+            <div class="help">成员下次登录时返回 1104 要求 TOTP（AC-SET-06）。</div></div>
+          <div class="field span-2"><span class="label">终端用户来源默认值 user_source_default</span>
+            <div class="row"><label class="check"><input type="radio" name="us" checked> host（宿主账号映射）</label><label class="check"><input type="radio" name="us"> native（平台原生账号）</label></div>
+            <div class="help">宿主 App 级 <code>host_app.user_source</code> 优先（D12）。</div></div>
+        </div>
+        <div class="row between mt-12">
+          <span class="small muted">请求体 <code>{disabled_scopes[], force_mfa_roles[], user_source_default, expected_revision: 5}</code></span>
+          <button class="btn primary" data-act data-perm="tenant.auth_policy.update" data-stepup="1" data-title="保存授权策略" data-target="tenant_settings.auth_policy" data-desc="&lt;div class=&quot;alert warning&quot;&gt;&lt;div class=&quot;grow&quot;&gt;将禁用 &lt;code&gt;unionid&lt;/code&gt;：本租户 1,204 条含该 scope 的授权将被撤销。&lt;/div&gt;&lt;/div&gt;" data-ok="授权策略已保存，撤销任务已入队">保存</button>
+        </div>
+        <div class="gap-note mt-12"><b>T-36 缺口：</b>可禁用的 scope 来自 <code>scope_catalog.tenant_disableable</code>，但租户面没有读取 scope 目录的方法，复选项无数据来源。</div>
+        <div class="gap-note"><b>T-32 冲突：</b>字段名：catalog / consoles 为 <code>user_source_default</code>，schema 与 mp-saas §5 存为 <code>auth_policy.user_source</code>（mp-saas §8a 说明两者映射）。</div>
+        <div class="gap-note"><b>T-31 冲突：</b>authn-authz §7 的 step-up 清单写的是「<code>tenant.settings.update</code>（审核模式 / auth_policy）」，而 auth_policy 已拆到 <code>tenant.auth_policy.update</code>，后者不在清单中。原型对本按钮按 step-up 处理（假设）。</div>
+      </div>
+    </section>
+
+    <!-- ===== i18n overrides ===== -->
+    <section data-panel="i18n">
+      <div class="card" data-region="i18n" data-form data-read="tenant.i18n_overrides.list" data-read-label="词条覆盖" data-empty="还没有覆盖词条">
+        <div class="card-title"><h2>词条覆盖</h2>
+          <div class="row"><select id="i18n-locale" style="width:auto" aria-label="语言"><option>zh-CN</option><option>en-US</option></select>
+            <button class="btn primary" data-act data-perm="tenant.i18n_overrides.put" data-title="新增 / 修改覆盖词条" data-form="#tpl-i18n" data-ok="已保存；成员下次加载时按 i18n_override_etag 拉取">＋ 覆盖词条</button></div>
+        </div>
+        <p class="small muted">只允许覆盖 <code>page.*</code> / <code>labels.*</code>，<code>error.*</code> 不可覆盖（AC-I18N-02、consoles §9）；每语言 ≤ 2000 条。登录后前端比较 <code>auth.user_info.i18n_override_etag</code> 决定是否重拉。</p>
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>key</th><th>平台默认</th><th>租户覆盖</th><th>操作</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">page.home.title</td><td>租户看板</td><td>星河经营看板</td><td class="nowrap"><button class="btn text" data-act data-perm="tenant.i18n_overrides.put" data-title="修改 page.home.title" data-target="zh-CN/page.home.title" data-form="#tpl-i18n">编辑</button><button class="btn text danger" data-act data-danger data-perm="tenant.i18n_overrides.delete" data-title="删除覆盖 page.home.title" data-target="zh-CN/page.home.title" data-ok="已删除，恢复平台默认">删除</button></td></tr>
+              <tr><td class="mono">labels.version_state.tenant_review</td><td>租户审核中</td><td>星河审核中</td><td class="nowrap"><button class="btn text" data-act data-perm="tenant.i18n_overrides.put" data-title="修改 labels.version_state.tenant_review" data-target="zh-CN/labels.version_state.tenant_review" data-form="#tpl-i18n">编辑</button><button class="btn text danger" data-act data-danger data-perm="tenant.i18n_overrides.delete" data-title="删除覆盖" data-target="zh-CN/labels.version_state.tenant_review">删除</button></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="gap-note mt-12"><b>T-37 缺口：</b>可覆盖的 key 清单在 <code>platform_settings.i18n_keys</code>（mp-saas §8），租户面没有读取方法，无法提供 key 选择器或展示平台默认文案。</div>
+        <div class="gap-note"><b>T-53 冲突：</b><code>tenant.i18n_overrides.list</code> 在 permissions.json / catalog 中是 TenantAuditor+（登录后全员加载覆盖），authn-authz §4 的 <code>tenant_auditor</code> 种子策略却没有列出它。</div>
+      </div>
+    </section>
+
+    <!-- ===== notify ===== -->
+    <section data-panel="notify">
+      <div class="card" data-region="notify" data-form data-read="tenant.settings.get" data-read-label="通知">
+        <div class="card-title"><h2>通知渠道 notify_channels</h2></div>
+        <div class="form cols-2">
+          <div class="field"><label>邮件发件人名称 email.from_name</label><input type="text" value="星河零售开放平台"></div>
+          <div class="field"><span class="label">Webhook 默认事件 webhook_default_events[]</span>
+            <div class="row"><label class="check"><input type="checkbox" checked> review.decided</label><label class="check"><input type="checkbox" checked> app.listing_changed</label><label class="check"><input type="checkbox"> authorization.revoked</label></div></div>
+          <div class="field span-2"><label class="check"><input type="checkbox"> 开发者组织创建后自动通过入驻审批（<code>notify_channels.auto_approve_orgs</code>）</label></div>
+        </div>
+        <div class="row mt-12" style="justify-content:flex-end"><button class="btn primary" data-act data-perm="tenant.settings.update" data-stepup="0" data-title="保存通知设置" data-target="tenant_settings.notify_channels" data-ok="通知设置已保存">保存</button></div>
+        <div class="gap-note mt-12"><b>T-39 缺口：</b><code>notify_channels</code> 的结构只在 mp-saas §5 出现（<code>{email:{from_name}, webhook_default_events[]}</code>），catalog 未定义；webhook 事件目录（<code>open.authorizations.webhook_events</code>）是否适用于租户默认值未说明。</div>
+        <div class="gap-note"><b>T-20 缺口：</b>「自动通过入驻审批」被 mp-developer §5 放在 <code>notify_channels.auto_approve_orgs</code>（避免加列），与「通知渠道」语义不符。</div>
+      </div>
+    </section>
+  </div>
+
+  <template id="tpl-tombstone">
+    <label class="check"><input type="checkbox" checked> 注销前导出租户数据（<code>export_before_delete</code>）</label>
+    <p class="small muted mb-0">请求体 <code>{reason, export_before_delete}</code>。</p>
+  </template>
+  <template id="tpl-domain">
+    <div class="form cols-2">
+      <div class="field"><label><span class="req">*</span>域名（小写，非平台后缀）</label><input type="text" required placeholder="mp.xinghe-retail.com"></div>
+      <div class="field"><label><span class="req">*</span>用途 kind</label><select required><option value="console">console：员工访问控制台</option><option value="auth_issuer">auth_issuer：OAuth issuer（企业版）</option></select></div>
+    </div>
+  </template>
+  <template id="tpl-i18n">
+    <div class="form cols-2">
+      <div class="field"><label><span class="req">*</span>key（page.* / labels.*）</label><input type="text" required value="page.home.title"></div>
+      <div class="field"><label>语言</label><select><option>zh-CN</option><option>en-US</option></select></div>
+      <div class="field span-2"><label><span class="req">*</span>覆盖文案</label><input type="text" required value="星河经营看板"></div>
+    </div>
+    <p class="small muted mb-0">key 以 <code>error.</code> 开头时服务端返回 1001（AC-I18N-02）。</p>
+  </template>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+  /* 页面脚本：domains 页签仅 TenantOwner；品牌实时预览与 AA 对比度；Logo 上传示意；审核模式 tenant_only 放宽 → 1001 */
+  (function () {
+    document.addEventListener('owl:render', function (e) {
+      document.querySelectorAll('[data-owner-tab]').forEach(function (b) { b.hidden = e.detail.role !== 'TenantOwner'; });
+    });
+    var name = document.getElementById('bd-name'), color = document.getElementById('bd-color'), hex = document.getElementById('bd-hex');
+    document.getElementById('bd-logo').innerHTML = Owl.logoHtml();
+    function preview(c) {
+      if (!/^#[0-9a-fA-F]{6}$/.test(c)) return;
+      var on = Owl.onColor(c), cw = Owl.contrast(c, '#ffffff');
+      var btn = document.getElementById('bp-btn');
+      btn.style.background = c; btn.style.borderColor = c; btn.style.color = on;
+      document.getElementById('bp-logo').style.background = c; document.getElementById('bp-logo').style.color = on;
+      document.getElementById('bp-link').style.color = Owl.contrast(c, '#ffffff') >= 4.5 ? c : '#1f2329';
+      document.getElementById('bp-tag').style.cssText = 'background:' + c + '22;color:' + (Owl.contrast(c, '#ffffff') >= 4.5 ? c : '#1f2329');
+      document.getElementById('bd-contrast').innerHTML = '与白字对比度 <b>' + cw.toFixed(2) + ':1</b> ' + (cw >= 4.5 ? '<span class="contrast-ok">✓ 达到 AA（4.5:1），主按钮用白字</span>' : '<span class="contrast-bad">✗ 未达 AA，已自动改用深色字 #1f2329（AC-SET-02 警告）</span>');
+    }
+    color.addEventListener('input', function () { hex.value = color.value; preview(color.value); });
+    hex.addEventListener('input', function () { if (/^#[0-9a-fA-F]{6}$/.test(hex.value)) { color.value = hex.value; preview(hex.value); } });
+    name.addEventListener('input', function () { document.getElementById('bp-name').textContent = name.value; });
+    var b = Owl.brand(); color.value = b.primary; hex.value = b.primary; name.value = b.name; document.getElementById('bp-name').textContent = b.name; document.getElementById('bp-logo').textContent = b.short;
+    preview(b.primary);
+    document.getElementById('btn-logo').addEventListener('click', function () { Owl.toast('T-34：租户面没有文件上传方法，无法得到 logo_file_id', 'warning'); });
+    // 审核模式：选择 tenant_only 且未获放宽授权 → 服务端 1001（AC-SET-01）
+    document.getElementById('btn-rm').addEventListener('click', function () {
+      var v = (document.querySelector('input[name=rm]:checked') || {}).value;
+      if (v === 'tenant_only') { var n = document.getElementById('owl-next'); if (n && n.value === 'ok') { n.value = '1001'; n.dispatchEvent(new Event('change')); } }
+    }, true);
+  })();
+</script>
+</body>
+</html>

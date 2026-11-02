@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>404 · Owl 租户管理平台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: 404   （consoles.md §6.2 未列出，按 §5.1 常量路由 403/404/500 [搬: views/_builtin/404]，blank 布局）
+  触发: 未知路由 / 1002 / 3000 / 3104（§11）；?reason=domain 时为品牌 1300「域名未绑定租户」（§10.4）。
+-->
+<body data-layout="blank" data-title="404">
+<main id="page" class="content" style="max-width:720px;margin:48px auto">
+  <section class="card">
+    <div class="state-box" id="box">
+      <span data-logo></span>
+      <h4 id="h">404 页面不存在</h4>
+      <p id="p">页面或资源不存在。详情 404 不泄露资源是否属于其他租户（§11）。</p>
+      <div class="row" style="justify-content:center"><a class="btn primary" href="home.html">返回看板</a></div>
+    </div>
+    <div class="gap-note" id="dom-note" hidden><b>T-51 缺口：</b>自定义域名未绑定时，员工应如何找到正确入口（是否跳转 console.example.com）未定义；而在 console.example.com 上登录又无法确定租户。</div>
+  </section>
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+  document.querySelectorAll('[data-logo]').forEach(function (el) { el.innerHTML = Owl.logoHtml(true); });
+  if (/[?&]reason=domain/.test(location.search) || Owl.brand().unbound) {
+    document.getElementById('h').textContent = '域名未绑定租户';
+    document.getElementById('p').innerHTML = '<code>' + Owl.esc(Owl.brand().domain) + '</code> 未绑定到任何租户，或尚未完成证书激活：<code>public.tenant_branding.get</code> 返回 <code>1300 TenantNotFound</code>（consoles §10.4）。请联系贵公司管理员确认访问地址。';
+    document.getElementById('dom-note').hidden = false;
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>组织详情 · Owl 租户管理平台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: developer-orgs_detail   path: /developer-orgs/detail/:org   （consoles.md §6.2）
+  meta.roles: TenantOwner、TenantAdmin
+  页签（?tab=）: profile 组织资料 / members 成员 / apps 小程序 / usage 用量
+  读方法: tenant.developer_orgs.get（成员 / 小程序 / 用量没有对应方法，见 T-19）
+  按钮码: tenant.developer_orgs.approve / suspend / unsuspend（同列表页）
+  用户故事: US-ORG-03；AC-ORG-09
+-->
+<body data-route="developer-orgs_detail">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>组织详情 · <span id="org-name">星河数字</span></h1>
+      <p><code id="org-ref">mp_org_01J2XH7C</code> · <span id="org-state"><span class="tag success">active</span></span> · 创建于 2026-03-18</p>
+      <div class="meta-line">读 <code>tenant.developer_orgs.get</code> · 写 <code>tenant.developer_orgs.approve</code> <code>tenant.developer_orgs.suspend</code> <code>tenant.developer_orgs.unsuspend</code></div>
+    </div>
+    <div class="actions">
+      <a class="btn" href="developer-orgs.html">返回列表</a>
+      <button class="btn danger" data-act data-danger data-perm="tenant.developer_orgs.suspend" data-title="封禁组织 · 星河数字" data-target="mp_org_01J2XH7C" data-reason="required" data-confirm-name="星河数字" data-ok="组织已封禁">封禁</button>
+    </div>
+  </div>
+
+  <div class="gap-note"><b>T-19 缺口：</b>§6.2 要求本页展示「组织资料、成员、小程序、用量」，租户面只有 <code>tenant.developer_orgs.get</code>；成员、组织下的小程序、组织用量都没有读取方法（也未说明是否内嵌在 get 的响应里）。架构 J 节的「实名资料」中资质文件（<code>profile.license_file_id</code>）也没有下载方法。下列「成员 / 小程序 / 用量」页签内容为示意。</div>
+
+  <div data-tabs-root>
+    <div class="tabs collapsible" data-tabs data-sync-url>
+      <button data-tab="profile">组织资料</button><button data-tab="members">成员</button><button data-tab="apps">小程序</button><button data-tab="usage">用量</button>
+    </div>
+    <section data-panel="profile">
+      <div class="card" data-region="profile" data-read="tenant.developer_orgs.get" data-read-label="组织资料">
+        <div class="card-title"><h2>组织资料 profile</h2></div>
+        <div class="desc">
+          <div><span class="k">组织名</span><span class="v">星河数字</span></div>
+          <div><span class="k">公司</span><span class="v">星河零售（集团）数字科技部</span></div>
+          <div><span class="k">联系人</span><span class="v">赵磊 · 138****2071</span></div>
+          <div><span class="k">Owner</span><span class="v">zhao.lei@xinghe-dev</span></div>
+          <div><span class="k">营业执照</span><span class="v"><button class="btn text" id="btn-license">license.pdf（下载方法未定义）</button></span></div>
+          <div><span class="k">revision</span><span class="v">9</span></div>
+        </div>
+        <p class="small muted mt-8 mb-0">手机号等 PII 在控制台按掩码显示（审计 scrubber 同规则，AC-AUD-02）。</p>
+      </div>
+    </section>
+    <section data-panel="members">
+      <div class="card"><div class="card-title"><h2>成员（示意）</h2></div>
+        <div class="table-wrap"><table class="table"><thead><tr><th>账号</th><th>组织角色</th><th>状态</th></tr></thead><tbody>
+          <tr><td>zhao.lei@xinghe-dev</td><td>owner</td><td><span class="tag success">active</span></td></tr>
+          <tr><td>sun.yi@xinghe-dev</td><td>admin</td><td><span class="tag success">active</span></td></tr>
+          <tr><td>qian.mo@xinghe-dev</td><td>editor</td><td><span class="tag success">active</span></td></tr>
+          <tr><td colspan="3" class="muted">… 共 14 人（数据来源未定义，T-19）</td></tr>
+        </tbody></table></div>
+      </div>
+    </section>
+    <section data-panel="apps">
+      <div class="card"><div class="card-title"><h2>小程序（示意）</h2><span class="hint">可改为 tenant.apps.list 按组织过滤，但该方法也没有过滤参数</span></div>
+        <div class="table-wrap"><table class="table"><thead><tr><th>小程序</th><th>状态</th><th>listing</th><th></th></tr></thead><tbody>
+          <tr><td>星河扫码购</td><td><span class="tag success">active</span></td><td>listed</td><td><a class="btn text" href="apps_detail.html?app=mp_app_01J4XK8M">详情</a></td></tr>
+          <tr><td>星河会员</td><td><span class="tag success">active</span></td><td>listed</td><td><a class="btn text" href="apps_detail.html?app=mp_app_01J5HY2C">详情</a></td></tr>
+          <tr><td>星河到家</td><td><span class="tag success">active</span></td><td>listed</td><td><a class="btn text" href="apps_detail.html?app=mp_app_01J6DJ4W">详情</a></td></tr>
+        </tbody></table></div>
+      </div>
+    </section>
+    <section data-panel="usage">
+      <div class="card"><div class="card-title"><h2>用量（示意）</h2></div>
+        <div class="quota-row"><span>小程序</span><div class="progress"><i style="width:15%"></i></div><span class="small">31（租户共 42 / 200）</span></div>
+        <div class="quota-row"><span>席位</span><div class="progress"><i style="width:7%"></i></div><span class="small">14（租户共 61 / 200）</span></div>
+        <div class="quota-row"><span>存储</span><div class="progress"><i style="width:52%"></i></div><span class="small">52 GB</span></div>
+        <p class="small muted mb-0">配额定义在租户套餐上（mp-saas §4），组织级用量口径未定义（同开发者原型 D-11）。</p>
+      </div>
+    </section>
+  </div>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+  (function () {
+    var m = /[?&]org=([\w]+)/.exec(location.search);
+    var ORGS = { mp_org_01JA6S: ['拾光工作室', '<span class="tag warning">pending</span>'], mp_org_01JA7B: ['北岸数据', '<span class="tag warning">pending</span>'], mp_org_01J5YF2A: ['云帆科技', '<span class="tag danger">suspended</span>'] };
+    if (m && ORGS[m[1]]) { document.getElementById('org-ref').textContent = m[1]; document.getElementById('org-name').textContent = ORGS[m[1]][0]; document.getElementById('org-state').innerHTML = ORGS[m[1]][1]; }
+    document.getElementById('btn-license').addEventListener('click', function () { Owl.toast('T-19：资质文件没有下载方法', 'warning'); });
+  })();
+</script>
+</body>
+</html>

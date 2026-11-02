@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>租户内检索 · Owl 租户管理平台</title>
+<link rel="stylesheet" href="assets/style.css">
+<style> mark { background: #fff1b8; padding: 0 2px; border-radius: 2px; } </style>
+</head>
+<!--
+  路由 key: search   path: /search   （consoles.md §6.2）
+  meta.roles: 全部
+  读方法: tenant.search（GET /search?q=&type=apps|orgs|versions，TenantAll）
+  错误: 3500 SearchDisabled、3501 SearchUnavailable（可重试）
+  用户故事: US-SRCH-02；AC-SRCH-03/04/05
+-->
+<body data-route="search">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>租户内检索</h1>
+      <p>检索本租户的小程序、开发者组织、版本。标准版支持多语言（<code>search_tier = multilingual</code>，AC-SRCH-05）。</p>
+      <div class="meta-line">读 <code>tenant.search?q=&amp;type=</code></div>
+    </div>
+    <div class="actions">
+      <label class="small" style="display:inline-flex;gap:6px;align-items:center;background:#fffbe6;border:1px dashed #d4b106;padding:2px 8px;border-radius:6px">原型：搜索接口
+        <select id="srch-sim" style="width:auto"><option value="ok">正常</option><option value="3500">3500 SearchDisabled</option><option value="3501">3501 SearchUnavailable</option></select></label>
+    </div>
+  </div>
+
+  <section class="card" data-region="search" data-read="tenant.search" data-read-label="检索结果">
+    <div class="filters" role="search">
+      <input type="search" id="q" value="星河" aria-label="关键字" style="width:320px">
+      <button class="btn primary" id="btn-q">搜索</button>
+    </div>
+    <div id="srch-state"></div>
+    <div data-tabs-root id="srch-body">
+      <div class="tabs collapsible" data-tabs data-sync-url><button data-tab="apps">小程序 <span class="badge info">4</span></button><button data-tab="orgs">组织 <span class="badge info">1</span></button><button data-tab="versions">版本 <span class="badge info">3</span></button></div>
+      <div data-panel="apps">
+        <ul class="timeline" style="border:0;padding:0">
+          <li style="padding-left:0"><a href="apps_detail.html?app=mp_app_01J4XK8M" data-detail><mark>星河</mark>扫码购</a> <span class="tag success">listed</span><div class="small muted">mp_app_01J4XK8M · 星河数字 · en-US：<mark>Xinghe</mark> Scan &amp; Go</div></li>
+          <li style="padding-left:0"><a href="apps_detail.html?app=mp_app_01J5HY2C" data-detail><mark>星河</mark>会员</a> <span class="tag success">listed</span><div class="small muted">mp_app_01J5HY2C · 星河数字</div></li>
+          <li style="padding-left:0"><a href="apps_detail.html?app=mp_app_01J6DJ4W" data-detail><mark>星河</mark>到家</a> <span class="tag success">listed</span><div class="small muted">mp_app_01J6DJ4W · 星河数字</div></li>
+          <li style="padding-left:0"><a href="apps_detail.html?app=mp_app_01J7TC8E" data-detail><mark>星河</mark>停车</a> <span class="tag danger">suspended</span><div class="small muted">mp_app_01J7TC8E · 云帆科技</div></li>
+        </ul>
+      </div>
+      <div data-panel="orgs">
+        <ul class="timeline" style="border:0;padding:0"><li style="padding-left:0"><a href="developer-orgs_detail.html?org=mp_org_01J2XH7C" data-detail><mark>星河</mark>数字</a> <span class="tag success">active</span><div class="small muted">mp_org_01J2XH7C · 14 名成员</div></li></ul>
+      </div>
+      <div data-panel="versions">
+        <ul class="timeline" style="border:0;padding:0">
+          <li style="padding-left:0"><mark>星河</mark>扫码购 v5.0.0 <span class="tag info">tenant_review</span><div class="small muted">vc 77 · 无租户面版本详情页</div></li>
+          <li style="padding-left:0"><mark>星河</mark>扫码购 v4.8.2 <span class="tag success">online</span><div class="small muted">vc 74</div></li>
+          <li style="padding-left:0"><mark>星河</mark>会员 v2.1.0 <span class="tag info">tenant_review</span><div class="small muted">vc 23</div></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <div class="gap-note"><b>T-24 冲突：</b><code>tenant.search</code> 对全部租户角色开放，但结果跳转目标 <code>apps_detail</code>、<code>developer-orgs_detail</code> 只对 TenantOwner / TenantAdmin 开放：TenantReviewer、TenantHostAdmin、TenantAuditor 点击会进入 403；版本结果在租户面没有详情页。原型对无权角色把结果显示为纯文本。</div>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+  (function () {
+    document.addEventListener('owl:render', function (e) {
+      var ok = e.detail.role === 'TenantOwner' || e.detail.role === 'TenantAdmin';
+      document.querySelectorAll('[data-detail]').forEach(function (a) {
+        if (!a.hasAttribute('data-href')) a.setAttribute('data-href', a.getAttribute('href'));
+        if (ok) a.setAttribute('href', a.getAttribute('data-href')); else { a.removeAttribute('href'); a.title = '目标页 meta.roles 不含 ' + e.detail.role + '（T-24）'; }
+      });
+    });
+    var sim = document.getElementById('srch-sim'), box = document.getElementById('srch-state'), body = document.getElementById('srch-body');
+    function apply() {
+      box.innerHTML = ''; body.hidden = false; body.style.opacity = '';
+      if (sim.value === '3500') { body.hidden = true; box.innerHTML = '<div class="state-box"><h4>搜索未开启</h4><p><code>3500 SearchDisabled</code>：<code>SEARCH_ENGINE=none</code> 或套餐 <code>search_tier=none</code>（AC-SRCH-04）。</p></div>'; }
+      if (sim.value === '3501') { body.style.opacity = '.5'; box.innerHTML = '<div class="alert warning" role="alert"><div class="grow"><span class="t">3501 SearchUnavailable</span>搜索引擎暂不可用（retryable，AC-SRCH-03），以下为上次结果。</div><button class="btn sm" type="button" id="srch-retry">重试</button></div>'; document.getElementById('srch-retry').onclick = function () { sim.value = 'ok'; apply(); }; }
+    }
+    sim.addEventListener('change', apply);
+    document.getElementById('btn-q').addEventListener('click', function () { Owl.toast('tenant.search?q=' + Owl.esc(document.getElementById('q').value) + '&type=apps,orgs,versions', 'success'); });
+  })();
+</script>
+</body>
+</html>

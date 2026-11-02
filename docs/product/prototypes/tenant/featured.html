@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>推荐位 · Owl 租户管理平台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: featured   path: /featured   （consoles.md §6.2）
+  meta.roles: TenantOwner、TenantAdmin
+  读方法: tenant.featured.list
+  按钮码: tenant.featured.set（PUT /featured/{slot}，{slot, host_ref?, items[{app_id, order}]}）
+  规则: mp-saas §8a：slot ^[a-z][a-z0-9_]{1,31}$，每租户 ≤ 20 slot，每 slot ≤ 50 项；items 必须属本租户且 listing=listed，否则 1001（AC-LST-07）
+  用户故事: US-LST-02（架构 J「推荐位」）；AC-LST-07
+-->
+<body data-route="featured">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>推荐位</h1>
+      <p>宿主通过 <code>dist.apps.list?featured=slot</code> 按 <code>order</code> 读取（mp-dist §7）。下架后的小程序在读取时自动过滤，不改存储。</p>
+      <div class="meta-line">读 <code>tenant.featured.list</code> · 写 <code>tenant.featured.set</code></div>
+    </div>
+  </div>
+
+  <div class="split">
+    <section class="card" data-region="featured" data-form data-read="tenant.featured.list" data-read-label="推荐位" data-empty="还没有推荐位">
+      <div class="card-title"><h2>slot：<select id="slot" style="width:auto" aria-label="选择 slot"><option>home_top</option><option>home_grid</option><option>search_hot</option></select></h2>
+        <label class="small" style="display:inline-flex;gap:6px;align-items:center">限定宿主 host_ref
+          <select id="host" style="width:auto"><option value="">不限（全部宿主）</option><option value="hst_01J3XA">星河 App</option><option value="hst_01J3XF">星河到家 App</option></select></label>
+      </div>
+      <p class="small muted">拖动 ⠿ 调整顺序（vue-draggable-plus 示意；也可用 ↑ ↓ 键盘操作）。共 <b id="cnt">4</b> / 50 项。</p>
+      <ul class="drag-list" id="items" aria-label="推荐位条目，可拖动排序">
+        <li draggable="true" data-app="mp_app_01J4XK8M"><span class="handle" aria-hidden="true">⠿</span><span class="ord"></span><span style="flex:1">星河扫码购 <span class="sub small muted mono">mp_app_01J4XK8M</span></span><span class="tag success">listed</span><button class="btn text" type="button" data-up aria-label="上移">↑</button><button class="btn text" type="button" data-down aria-label="下移">↓</button><button class="btn text danger" type="button" data-del aria-label="移除">移除</button></li>
+        <li draggable="true" data-app="mp_app_01J5HY2C"><span class="handle" aria-hidden="true">⠿</span><span class="ord"></span><span style="flex:1">星河会员 <span class="sub small muted mono">mp_app_01J5HY2C</span></span><span class="tag success">listed</span><button class="btn text" type="button" data-up aria-label="上移">↑</button><button class="btn text" type="button" data-down aria-label="下移">↓</button><button class="btn text danger" type="button" data-del aria-label="移除">移除</button></li>
+        <li draggable="true" data-app="mp_app_01J6DJ4W"><span class="handle" aria-hidden="true">⠿</span><span class="ord"></span><span style="flex:1">星河到家 <span class="sub small muted mono">mp_app_01J6DJ4W</span></span><span class="tag success">listed</span><button class="btn text" type="button" data-up aria-label="上移">↑</button><button class="btn text" type="button" data-down aria-label="下移">↓</button><button class="btn text danger" type="button" data-del aria-label="移除">移除</button></li>
+        <li draggable="true" data-app="mp_app_01J6YF7G"><span class="handle" aria-hidden="true">⠿</span><span class="ord"></span><span style="flex:1">云帆加油 <span class="sub small muted mono">mp_app_01J6YF7G</span></span><span class="tag danger">tenant_offline</span><button class="btn text" type="button" data-up aria-label="上移">↑</button><button class="btn text" type="button" data-down aria-label="下移">↓</button><button class="btn text danger" type="button" data-del aria-label="移除">移除</button></li>
+      </ul>
+      <div class="row mt-12">
+        <select id="add-app" style="width:auto" aria-label="添加小程序"><option value="">＋ 添加小程序（只列 listed）</option><option value="mp_app_01J7TC8E|星河停车">星河停车</option><option value="mp_app_01J2JF3H|星河积分商城">星河积分商城</option></select>
+        <span class="spacer" style="flex:1"></span>
+        <button class="btn primary" id="btn-save" data-act data-perm="tenant.featured.set" data-title="保存推荐位" data-target="home_top" data-ok="推荐位已保存，宿主 dist.apps.list?featured=home_top 将按新顺序返回">保存</button>
+      </div>
+      <p class="small muted mt-8 mb-0">请求体预览：<code id="payload"></code></p>
+      <p class="small muted mb-0">第 4 项「云帆加油」已被强制下架：保存时会被服务端拒绝（<code>1001</code>，AC-LST-07）；读取时自动过滤。</p>
+    </section>
+
+    <section class="card">
+      <div class="card-title"><h2>宿主侧预览（home_top）</h2></div>
+      <div class="brand-preview">
+        <div class="bp-head"><span data-logo></span><b>为你推荐</b></div>
+        <div class="bp-body" id="preview"></div>
+      </div>
+      <div class="gap-note mt-12"><b>T-40 冲突：</b>consoles §6.2 写「按 slot（可选限定宿主）」，catalog 载荷带 <code>host_ref?</code>，但 schema <code>featured_slot</code> 主键是 <code>(tenant_id, slot)</code>：同一 slot 只能有一份配置，无法为不同宿主分别配置 <code>home_top</code>。</div>
+      <div class="gap-note"><b>T-41 缺口：</b>slot 目录未定义：有哪些 slot、谁创建、能否删除空 slot（只有正则与数量上限）。<code>featured_slot</code> 有 <code>revision</code>，mp-saas §8a 要求 <code>expected_revision</code>，但 catalog 中 <code>tenant.featured.set</code> 为 <code>revisioned=false</code>。</div>
+    </section>
+  </div>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+  /* 页面脚本：拖拽 / 键盘排序、添加移除、请求体预览、listed 校验 */
+  (function () {
+    var list = document.getElementById('items');
+    var dragging = null;
+    function refresh() {
+      var lis = Array.prototype.slice.call(list.children);
+      lis.forEach(function (li, i) { li.querySelector('.ord').textContent = i + 1; });
+      document.getElementById('cnt').textContent = lis.length;
+      var host = document.getElementById('host').value;
+      var body = { slot: document.getElementById('slot').value, items: lis.map(function (li, i) { return { app_id: li.getAttribute('data-app'), order: i + 1 }; }), expected_revision: 12 };
+      if (host) body.host_ref = host;
+      document.getElementById('payload').textContent = JSON.stringify(body);
+      document.getElementById('preview').innerHTML = lis.filter(function (li) { return li.querySelector('.tag.success'); }).map(function (li) { return '<span class="tag outline plain">' + Owl.esc(li.querySelector('span[style]').firstChild.textContent.trim()) + '</span>'; }).join('');
+      document.getElementById('btn-save').setAttribute('data-target', body.slot);
+    }
+    list.addEventListener('dragstart', function (e) { dragging = e.target.closest('li'); if (dragging) dragging.classList.add('dragging'); });
+    list.addEventListener('dragend', function () { if (dragging) dragging.classList.remove('dragging'); list.querySelectorAll('.over').forEach(function (x) { x.classList.remove('over'); }); dragging = null; refresh(); });
+    list.addEventListener('dragover', function (e) { e.preventDefault(); var over = e.target.closest('li'); if (!over || over === dragging) return; list.querySelectorAll('.over').forEach(function (x) { x.classList.remove('over'); }); over.classList.add('over'); var r = over.getBoundingClientRect(); list.insertBefore(dragging, (e.clientY - r.top) > r.height / 2 ? over.nextSibling : over); });
+    list.addEventListener('click', function (e) {
+      var li = e.target.closest('li'); if (!li) return;
+      if (e.target.hasAttribute('data-up') && li.previousElementSibling) list.insertBefore(li, li.previousElementSibling);
+      if (e.target.hasAttribute('data-down') && li.nextElementSibling) list.insertBefore(li.nextElementSibling, li);
+      if (e.target.hasAttribute('data-del')) li.remove();
+      refresh();
+    });
+    document.getElementById('add-app').addEventListener('change', function (e) {
+      if (!e.target.value) return;
+      var p = e.target.value.split('|');
+      var li = list.children[0].cloneNode(true);
+      li.setAttribute('data-app', p[0]);
+      li.querySelector('span[style]').innerHTML = Owl.esc(p[1]) + ' <span class="sub small muted mono">' + p[0] + '</span>';
+      li.querySelector('.tag').className = 'tag success'; li.querySelector('.tag').textContent = 'listed';
+      list.appendChild(li); e.target.value = ''; refresh();
+    });
+    document.getElementById('slot').addEventListener('change', refresh);
+    document.getElementById('host').addEventListener('change', refresh);
+    // 含非 listed 项时，成功响应改为 1001（AC-LST-07）
+    document.getElementById('btn-save').addEventListener('click', function () {
+      if (list.querySelector('.tag.danger')) { var n = document.getElementById('owl-next'); if (n && n.value === 'ok') { n.value = '1001'; n.dispatchEvent(new Event('change')); } }
+    }, true);
+    document.querySelectorAll('[data-logo]').forEach(function (el) { el.innerHTML = Owl.logoHtml(); });
+    refresh();
+  })();
+</script>
+</body>
+</html>

@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小程序 · Owl 租户管理平台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: apps   path: /apps   （consoles.md §6.2）
+  meta.roles: TenantOwner、TenantAdmin
+  读方法: tenant.apps.list
+  按钮码: tenant.apps.force_offline / restore / suspend / unsuspend（ConfirmReasonDialog；载荷 {reason}）
+  规则: state-machines §3：listing listed/delisted → tenant_offline（原因必填）；tenant_offline → listed（restore）；platform_offline 只有平台可解除
+  用户故事: US-LST-02；AC-LST-03/05/06/08、AC-EUA-08
+-->
+<body data-route="apps">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>小程序</h1>
+      <p>本租户全部小程序。强制下架后设备下次启动 <code>dist.launch.check</code> 返回 <code>allowed=false, action=uninstall</code>（AC-LST-08）；封禁（suspend）后所有清单返回 <code>MiniAppSuspended</code>，OAuth token 全部吊销（AC-EUA-08）。</p>
+      <div class="meta-line">读 <code>tenant.apps.list</code> · 写 <code>tenant.apps.force_offline</code> <code>tenant.apps.restore</code> <code>tenant.apps.suspend</code> <code>tenant.apps.unsuspend</code></div>
+    </div>
+  </div>
+
+  <section class="card" data-region="apps" data-read="tenant.apps.list" data-read-label="小程序列表" data-empty="本租户还没有小程序">
+    <div class="card-title"><h2>小程序列表 <span class="hint">42 个 · 配额 42 / 200</span></h2></div>
+    <div class="filters" role="search">
+      <input type="search" placeholder="名称 / app_id" aria-label="关键字">
+      <select aria-label="状态 state"><option value="">全部 state</option><option>draft</option><option>active</option><option>suspended</option></select>
+      <select aria-label="上架 listing"><option value="">全部 listing</option><option>unlisted</option><option>listed</option><option>delisted</option><option>tenant_offline</option><option>platform_offline</option></select>
+      <select aria-label="开发者组织"><option value="">全部组织</option><option>星河数字</option><option>云帆科技</option><option>拾光工作室</option></select>
+      <button class="btn">查询</button>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>小程序</th><th class="hide-sm">开发者组织</th><th class="hide-md">线上版本</th><th>state</th><th>listing</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><a href="apps_detail.html?app=mp_app_01J4XK8M">星河扫码购</a><span class="sub mono">mp_app_01J4XK8M</span></td>
+            <td class="hide-sm">星河数字</td>
+            <td class="hide-md">v4.8.2（stable vc 74）<span class="sub">v5.0.0 审核中</span></td>
+            <td><span class="tag success">active</span></td>
+            <td><span class="tag success">listed</span></td>
+            <td class="nowrap">
+              <a class="btn text" href="apps_detail.html?app=mp_app_01J4XK8M">详情</a>
+              <button class="btn text danger" data-act data-danger data-perm="tenant.apps.force_offline" data-title="强制下架 · 星河扫码购" data-target="mp_app_01J4XK8M" data-reason="required" data-confirm-name="星河扫码购" data-desc="&lt;div class=&quot;alert danger&quot;&gt;&lt;div class=&quot;grow&quot;&gt;listing → &lt;code&gt;tenant_offline&lt;/code&gt;，活动版本 → &lt;code&gt;offline&lt;/code&gt;；设备下次启动被卸载（AC-LST-08）；搜索索引 60 s 内移除，Webhook &lt;code&gt;app.listing_changed&lt;/code&gt;（AC-LST-06）。开发者不能自行重新上架（3103，AC-LST-02）。&lt;/div&gt;&lt;/div&gt;" data-ok="已强制下架（tenant_offline）">强制下架</button>
+              <button class="btn text danger" data-act data-danger data-perm="tenant.apps.suspend" data-title="封禁小程序 · 星河扫码购" data-target="mp_app_01J4XK8M" data-reason="required" data-confirm-name="星河扫码购" data-desc="&lt;div class=&quot;alert danger&quot;&gt;&lt;div class=&quot;grow&quot;&gt;state → &lt;code&gt;suspended&lt;/code&gt;：所有清单返回 MiniAppSuspended；OAuth 客户端 token 全部吊销（撤销链 R3），用户 token 访问开放 API 返回 3414。&lt;/div&gt;&lt;/div&gt;" data-ok="已封禁">封禁</button>
+            </td>
+          </tr>
+          <tr>
+            <td><a href="apps_detail.html?app=mp_app_01J6YF7G">云帆加油</a><span class="sub mono">mp_app_01J6YF7G</span></td>
+            <td class="hide-sm">云帆科技</td>
+            <td class="hide-md">v1.2.2（offline）</td>
+            <td><span class="tag success">active</span></td>
+            <td><span class="tag danger">tenant_offline</span><span class="sub">lin.xia：「加油站价格展示违规」</span></td>
+            <td class="nowrap">
+              <a class="btn text" href="apps_detail.html?app=mp_app_01J6YF7G">详情</a>
+              <button class="btn text" data-act data-perm="tenant.apps.restore" data-title="恢复上架 · 云帆加油" data-target="mp_app_01J6YF7G" data-reason="required" data-desc="&lt;p class=&quot;small&quot;&gt;tenant_offline → listed；permissions.json 条件 &lt;code&gt;listing=tenant_offline&lt;/code&gt;。&lt;/p&gt;" data-ok="已恢复上架（listed）">恢复上架</button>
+            </td>
+          </tr>
+          <tr>
+            <td><a href="apps_detail.html?app=mp_app_01J3PK9Z">星河拼团</a><span class="sub mono">mp_app_01J3PK9Z</span></td>
+            <td class="hide-sm">星河数字</td>
+            <td class="hide-md">v2.0.1（offline）</td>
+            <td><span class="tag success">active</span></td>
+            <td><span class="tag danger">platform_offline</span><span class="sub">平台：「涉嫌违规拼团营销」</span></td>
+            <td class="nowrap">
+              <a class="btn text" href="apps_detail.html?app=mp_app_01J3PK9Z">详情</a>
+              <button class="btn text" disabled title="平台下架只能由平台解除（state-machines §3；AC-LST-05 返回 1103）">恢复上架</button>
+            </td>
+          </tr>
+          <tr>
+            <td><a href="apps_detail.html?app=mp_app_01J7TC8E">星河停车</a><span class="sub mono">mp_app_01J7TC8E</span></td>
+            <td class="hide-sm">云帆科技</td>
+            <td class="hide-md">v1.3.0（stable）</td>
+            <td><span class="tag danger">suspended</span><span class="sub">「车牌信息泄露排查中」</span></td>
+            <td><span class="tag success">listed</span></td>
+            <td class="nowrap">
+              <a class="btn text" href="apps_detail.html?app=mp_app_01J7TC8E">详情</a>
+              <button class="btn text" data-act data-perm="tenant.apps.unsuspend" data-title="解除封禁 · 星河停车" data-target="mp_app_01J7TC8E" data-reason="optional" data-desc="&lt;p class=&quot;small&quot;&gt;suspended → active；已吊销的 token 不会恢复，用户需重新授权。&lt;/p&gt;" data-ok="已解除封禁">解除封禁</button>
+            </td>
+          </tr>
+          <tr>
+            <td><a href="apps_detail.html?app=mp_app_01J9SG1T">拾光相册</a><span class="sub mono">mp_app_01J9SG1T</span></td>
+            <td class="hide-sm">拾光工作室</td>
+            <td class="hide-md">—<span class="sub">v1.0.0 审核中</span></td>
+            <td><span class="tag info">active</span></td>
+            <td><span class="tag muted">unlisted</span></td>
+            <td class="nowrap"><a class="btn text" href="apps_detail.html?app=mp_app_01J9SG1T">详情</a></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="gap-note"><b>T-54 冲突：</b>AC-LST-05 规定 TenantAdmin 恢复 <code>platform_offline</code> 的小程序返回 <code>1103</code>；state-machines 前言规定违反状态守卫返回 <code>3103 VersionStateInvalid</code>（或对象对应码）。原型按钮直接禁用，不调用接口。</div>
+  <p class="small muted">推荐位配置见 <a href="featured.html">推荐位</a>（架构 J 节「小程序 · 推荐位」）。</p>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

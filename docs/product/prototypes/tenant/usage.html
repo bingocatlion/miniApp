@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>配额用量 · Owl 租户管理平台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: usage   path: /usage   （consoles.md §6.2）
+  meta.roles: TenantOwner、TenantAdmin
+  读方法: tenant.usage.get（QuotaGuard::usage，mp-saas §4）
+  按钮码: —
+  规则: > 80% 黄、> 95% 红（§7.5）；超限返回 1304 details.quota{name, limit, used}，只拒绝新增，不影响存量
+  用户故事: AC-TNT-06、AC-HOST-01、AC-ORG-04、AC-SET-04
+-->
+<body data-route="usage">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>配额用量</h1>
+      <p>套餐：<b>标准版</b>。超限时拒绝新增（<code>1304 TenantQuotaExceeded</code>），已上线小程序继续分发、超出存储后禁止新上传但不下架（mp-saas §4）。</p>
+      <div class="meta-line">读 <code>tenant.usage.get</code></div>
+    </div>
+  </div>
+
+  <section class="card" data-region="usage" data-read="tenant.usage.get" data-read-label="配额用量">
+    <div class="card-title"><h2>累计型配额</h2></div>
+    <div class="quota-row"><span>宿主 App max_host_apps</span><div class="progress"><i style="width:60%"></i></div><span class="small">3 / 5</span></div>
+    <div class="quota-row"><span>开发者组织 max_orgs</span><div class="progress"><i style="width:16%"></i></div><span class="small">8 / 50</span></div>
+    <div class="quota-row"><span>席位 max_seats</span><div class="progress"><i style="width:30.5%"></i></div><span class="small">61 / 200</span></div>
+    <div class="quota-row"><span>小程序 max_miniapps</span><div class="progress"><i style="width:21%"></i></div><span class="small">42 / 200</span></div>
+    <div class="quota-row"><span>对象存储 storage_quota_gb</span><div class="progress warn"><i style="width:84%"></i></div><span class="small warn-text">84 / 100 GB</span></div>
+    <div class="quota-row"><span>启用语言 max_locales</span><div class="progress bad"><i style="width:100%"></i></div><span class="small danger-text">3 / 3</span></div>
+    <div class="card-title mt-16"><h2>月度配额（2026-11）</h2></div>
+    <div class="quota-row"><span>消息 max_messages_month</span><div class="progress"><i style="width:12%"></i></div><span class="small">12 万 / 100 万</span></div>
+    <div class="quota-row"><span>媒体任务 max_media_jobs_month</span><div class="progress"><i style="width:3%"></i></div><span class="small">1.4 万 / 50 万</span></div>
+    <div class="card-title mt-16"><h2>等级与开关</h2></div>
+    <div class="desc">
+      <div><span class="k">审核模式</span><span class="v">tenant_then_platform · 抽审 20%</span></div>
+      <div><span class="k">搜索</span><span class="v">multilingual</span></div>
+      <div><span class="k">统计保留</span><span class="v">90 天</span></div>
+      <div><span class="k">自定义域名 / 品牌</span><span class="v">ok / ok</span></div>
+      <div><span class="k">授权中心</span><span class="v">standard</span></div>
+      <div><span class="k">IM</span><span class="v">support</span></div>
+      <div><span class="k">单包 / 总包</span><span class="v">8 MB / 40 MB</span></div>
+      <div><span class="k">限流</span><span class="v">600 rpm</span></div>
+      <div><span class="k">审计保留</span><span class="v">365 天</span></div>
+    </div>
+  </section>
+
+  <div class="card">
+    <div class="card-title"><h2>需要更多配额？</h2></div>
+    <p class="small mb-0">v1 不提供计费与自助升级（D7）。请联系平台运营调整套餐（运营后台 <code>admin.tenants.plan.set</code>）。</p>
+    <div class="gap-note mt-12"><b>T-43 冲突：</b>架构 E 节把「套餐变更」列为 TenantOwner 的职责，但租户面没有任何套餐变更或申请方法（D7：无自助升级）。</div>
+    <div class="gap-note"><b>T-29 缺口：</b><code>tenant.usage.get</code> 的响应形状未定义（mp-saas §4 只有 <code>Vec&lt;QuotaUsage&gt;</code>），是否同时返回等级类开关与套餐名不明。</div>
+  </div>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

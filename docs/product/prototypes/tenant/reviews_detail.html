@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>审核工作台 · Owl 租户管理平台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: reviews_detail   path: /reviews/detail/:id   （consoles.md §6.2；工作台规格 §7.2，租户为主，ops 同构 stage=platform）
+  MVP1：租户审核是唯一一级审核（2026-11-02 用户决定），本页是 MVP1 上架主链路的关键页面。
+  meta.roles: TenantOwner、TenantAdmin、TenantReviewer
+  读方法: tenant.reviews.get、tenant.review_templates.list、tenant.review_templates.get
+  按钮码: tenant.reviews.claim / tenant.reviews.release / tenant.reviews.decide（均 revisioned，带 expected_revision）
+  错误码: 3204 ReviewNotClaimed、3202 ReviewerConflict、3201 ReviewAlreadyDecided、3901 RevisionConflict、1001 InvalidParams（checklist / reason）、3103（版本已撤回）、1103（他人已领取）
+  用户故事: US-REV-02；AC-REV-05/06/07/08/09/10/11/12/13
+-->
+<body data-route="reviews_detail">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>审核工作台 · 星河扫码购 v5.0.0</h1>
+      <p>审核单 <code id="rv-id">rv_01JA3P</code> · stage <code>tenant</code> · revision <b id="rv-rev">3</b> · due_at <span id="due" data-countdown-min="2520"></span> · 审核模式快照 <code>checklist.__mode = tenant_then_platform</code></p>
+      <div class="meta-line">读 <code>tenant.reviews.get</code> <code>tenant.review_templates.list</code> <code>tenant.review_templates.get</code> · 写 <code>tenant.reviews.claim</code> <code>tenant.reviews.release</code> <code>tenant.reviews.decide</code></div>
+    </div>
+    <div class="actions">
+      <a class="btn" href="reviews.html">返回队列</a>
+    </div>
+  </div>
+
+  <!-- 原型场景切换（非产品功能） -->
+  <div class="proto-bar mb-12" style="border-radius:6px;border:1px solid #ffe58f">
+    <b>原型场景</b>
+    <span class="scenario" id="scenario">
+      <a href="?id=rv_01JA3P&amp;scenario=unclaimed" data-s="unclaimed">未领取</a>
+      <a href="?id=rv_01JA3P&amp;scenario=mine" data-s="mine">本人已领取</a>
+      <a href="?id=rv_01JA3P&amp;scenario=mine&amp;sampled=1" data-s="mine-sampled">本人已领取（抽审命中）</a>
+      <a href="?id=rv_01JA2K&amp;scenario=expired" data-s="expired">已过 due_at（expired）</a>
+      <a href="?id=rv_01JA3P&amp;scenario=other" data-s="other">他人已领取</a>
+      <a href="?id=rv_01JA3P&amp;scenario=decided" data-s="decided">已裁决（3201）</a>
+      <a href="?id=rv_01JA3P&amp;scenario=withdrawn" data-s="withdrawn">开发者已撤回</a>
+      <a href="?id=rv_01JA4C&amp;scenario=self" data-s="self">本人提交（3202）</a>
+    </span>
+    <span class="small">提示：「下一次提交返回」可注入 3901 / 3201 / 3204 / 3202 / 1001 / 3103 / 1103 等。</span>
+  </div>
+
+  <div class="gap-note"><b>T-01 冲突：</b>按 2026-11-02 用户决定，MVP1 的单级审核由租户承担，平台复核放到 MVP2。但本审核单的模式快照是 <code>tenant_then_platform</code>（schema 默认值、标准版默认，抽审 20%）：通过时若 <code>sampled(version_id, 20)</code> 命中，版本会进入 <code>platform_review</code>（state-machines §1、mp-review §5），而 MVP1 没有平台复核页面，版本将停留在平台复核。consoles §7.2 还要求通过后显示「已转平台复核（抽审命中）」。原型按文档演示该分支，不做裁决。</div>
+  <div class="gap-note"><b>T-07 缺口：</b><code>tenant.reviews.get</code> 的响应形状没有定义（catalog 只写「审核工作台需要」，authn-authz §4 只说「审核单详情自带小程序与版本信息」）。版本信息、<code>scan_report</code>、包结构、能力差异、历史审核在下方都按 <code>dev.versions.get</code> / <code>dev.reviews.get</code> 的同形数据示意。历史审核需要列出同一小程序其他版本的审核，但 <code>tenant.reviews.list</code> 只有 <code>state</code>、<code>stage</code> 参数，没有按小程序过滤。</div>
+
+  <div class="split">
+    <!-- ===== 左栏：版本信息 / 校验报告 / 包结构 / 能力差异 / 历史 ===== -->
+    <div>
+      <nav class="tabs" aria-label="左栏快速定位" style="position:sticky;top:0;background:var(--bg);z-index:2">
+        <a class="btn text" href="#sec-version">版本信息</a><a class="btn text" href="#sec-scan">校验报告</a><a class="btn text" href="#sec-tree">包结构</a><a class="btn text" href="#sec-caps">能力差异</a><a class="btn text" href="#sec-history">历史审核</a>
+      </nav>
+
+      <section class="card" id="sec-version" data-region="version" data-read="tenant.reviews.get" data-read-label="审核单详情">
+        <div class="card-title"><h2>版本信息</h2><span id="state-tags"></span></div>
+        <div class="desc c2">
+          <div><span class="k">小程序</span><span class="v">星河扫码购<br><code>mp_app_01J4XK8M</code></span></div>
+          <div><span class="k">版本</span><span class="v">v5.0.0 · version_code 77</span></div>
+          <div><span class="k">开发者组织</span><span class="v">星河数字 · <code>mp_org_01J2XH7C</code></span></div>
+          <div><span class="k">提交人</span><span class="v" id="submitter">zhao.lei@xinghe-dev<br><span class="small muted">account_kind = developer</span></span></div>
+          <div><span class="k">提交时间</span><span class="v">2026-11-02 08:03</span></div>
+          <div><span class="k">类目</span><span class="v">零售 / 扫码购</span></div>
+          <div><span class="k">包大小</span><span class="v">主包 3.4 MB · 总包 11.2 MB</span></div>
+          <div><span class="k">min_dimina</span><span class="v">1.6.0</span></div>
+          <div><span class="k">当前线上</span><span class="v">v4.8.2（stable，vc 74）</span></div>
+        </div>
+        <p class="small mt-12 mb-0"><b>发布说明 release_notes：</b>新增会员手机号快捷登录（需 <code>phone</code> scope）；扫码页支持英文；修复离线购物车合并重复。</p>
+      </section>
+
+      <section class="card" id="sec-scan">
+        <div class="card-title"><h2>校验报告 scan_report</h2><span class="tag success">validating → dev 通过</span></div>
+        <p class="small muted">复用开发者平台 §7.1 校验报告组件（NCollapse）；数据为 <code>dev</code> 状态时的结果。</p>
+        <details class="collapse" open><summary>结构检查（通过）</summary><div class="small">
+          <code>main/app-config.json</code> 存在 · <code>main/logic.js</code> 存在 · 分包 2 个 · 页面 28 个</div></details>
+        <details class="collapse"><summary>appId 一致性（通过）</summary><div class="small"><code>project.config.json.appid = mp_app_01J4XK8M</code></div></details>
+        <details class="collapse" open><summary>大小（对比套餐上限：标准版 8 MB / 40 MB）</summary><div>
+          <div class="quota-row"><span>主包</span><div class="progress"><i style="width:43%"></i></div><span class="small">3.4 / 8 MB</span></div>
+          <div class="quota-row"><span>分包 member</span><div class="progress"><i style="width:10%"></i></div><span class="small">4.1 / 40 MB</span></div>
+          <div class="quota-row"><span>分包 cart</span><div class="progress"><i style="width:9%"></i></div><span class="small">3.7 / 40 MB</span></div>
+          <div class="quota-row"><span>总包</span><div class="progress"><i style="width:28%"></i></div><span class="small">11.2 / 40 MB</span></div>
+        </div></details>
+        <details class="collapse" open><summary>静态扫描（2 条提示，0 条阻断）· scanner_version 1.3.2</summary><div>
+          <div class="table-wrap"><table class="table" style="min-width:520px">
+            <thead><tr><th>规则</th><th>文件</th><th class="num">行</th><th>严重度</th></tr></thead>
+            <tbody>
+              <tr><td><code>no-eval</code></td><td class="mono">cart/utils/merge.js</td><td class="num">52</td><td><span class="tag warning">warn</span></td></tr>
+              <tr><td><code>http-url-literal</code></td><td class="mono">main/pages/scan/index.js</td><td class="num">17</td><td><span class="tag info">info</span></td></tr>
+            </tbody>
+          </table></div>
+        </div></details>
+      </section>
+
+      <section class="card" id="sec-tree">
+        <div class="card-title"><h2>包结构</h2><button class="btn sm" id="btn-download" title="tenant 面没有下载 / 预览方法">下载包 / 预览</button></div>
+        <ul class="tree">
+          <li><span class="node">📦 mp_app_01J4XK8M-v5.0.0.zip</span>
+            <ul>
+              <li><span class="node">main/</span>
+                <ul><li class="mono">app-config.json</li><li class="mono">logic.js</li><li><span class="node">pages/</span><ul><li class="mono">home/ · scan/ · pay-result/ · login/ …（共 19 页）</li></ul></li></ul>
+              </li>
+              <li><span class="node">member/</span><ul><li class="mono">pages/ (5) · phone-login/</li></ul></li>
+              <li><span class="node">cart/</span><ul><li class="mono">pages/ (4) · utils/merge.js</li></ul></li>
+              <li class="mono">project.config.json</li>
+            </ul>
+          </li>
+        </ul>
+        <div class="gap-note"><b>T-08 缺口：</b>租户面没有 <code>tenant.versions.download</code> 或预览方法（开发者面有 <code>dev.versions.download</code>），审核员只能看包结构，无法下载包或在真机 / 模拟器中试用。</div>
+      </section>
+
+      <section class="card" id="sec-caps">
+        <div class="card-title"><h2>声明能力 / scope 差异</h2><span class="hint">绿色 = 相对小程序已批准集合的新增项</span></div>
+        <p class="small mb-8"><b>declared_capabilities：</b><span class="tag outline plain">storage</span> <span class="tag outline plain">file.upload</span> <span class="diff-add">+ media.compress</span></p>
+        <p class="small mb-8"><b>declared_scopes：</b><span class="tag outline plain">openid</span> <span class="tag outline plain">profile</span> <span class="diff-add">+ phone</span></p>
+        <div class="alert info"><div class="grow">对应的能力申请 <code>capability_request</code> 状态 <span class="tag warning">pending</span>（申请理由：「会员手机号快捷登录」）。审核通过<b>不会</b>批准能力（mp-review §5 第 5 步），未批部分会在发布门禁 <code>capabilities_approved</code> 处拦截（state-machines §4）。
+          <a href="apps_detail.html?app=mp_app_01J4XK8M&amp;tab=caps" data-perm="tenant.apps.capabilities.decide">去裁决能力申请 →</a></div></div>
+        <div class="gap-note"><b>T-09 缺口：</b>工作台展示能力差异，但能力裁决方法 <code>tenant.apps.capabilities.decide</code> 只授予 TenantOwner / TenantAdmin，TenantReviewer 看不到「去裁决」入口。审核通过是否要求先批能力、审核员能否在此一并处理，文档都没有定义。</div>
+      </section>
+
+      <section class="card" id="sec-history">
+        <div class="card-title"><h2>历史审核</h2><span class="hint">同一小程序的历史版本</span></div>
+        <ul class="timeline small">
+          <li class="ok">v4.8.2 · 租户审核通过 · su.he · 未命中抽审（xxh64 % 100 = 71 ≥ 20）→ approved<div class="when">2026-10-20 15:12</div></li>
+          <li class="bad">v4.8.1 · 租户审核驳回 · lin.xia：「扫码结果页出现未声明的第三方支付跳转」<div class="when">2026-10-17 10:40</div></li>
+          <li class="ok">v4.8.0 · 租户审核通过 → 抽审命中 → 平台复核通过<div class="when">2026-09-30 18:05</div></li>
+          <li>v4.7.9 · 开发者撤回（review withdrawn）<div class="when">2026-09-21 09:30</div></li>
+        </ul>
+      </section>
+    </div>
+
+    <!-- ===== 右栏：领取状态 / checklist / 裁决 ===== -->
+    <div class="wb-right">
+      <section class="card" data-region="decide" data-form>
+        <div class="card-title"><h2>领取与裁决</h2><span id="claim-state"></span></div>
+        <div id="claim-alert" aria-live="polite"></div>
+        <div class="row mb-12" id="claim-actions">
+          <button class="btn primary" id="btn-claim" data-act data-perm="tenant.reviews.claim" data-title="领取审核 · 星河扫码购 v5.0.0" data-target="rv_01JA3P" data-desc="&lt;p class=&quot;small&quot;&gt;请求体 &lt;code&gt;{expected_revision: 3}&lt;/code&gt;。领取后 2h 未裁决将自动释放为 pending（AC-REV-07）。&lt;/p&gt;" data-ok="已领取（claimed_by = 我）">领取</button>
+          <button class="btn danger" id="btn-release" data-act data-danger data-perm="tenant.reviews.release" data-title="释放审核 · 星河扫码购 v5.0.0" data-target="rv_01JA3P" data-ok="已释放为 pending">释放</button>
+        </div>
+
+        <fieldset class="wb" id="wb">
+          <div class="row between mb-8">
+            <h3>审核 checklist</h3>
+            <label class="small" style="display:inline-flex;gap:6px;align-items:center">模板
+              <select id="tpl-select" aria-label="切换审核模板" style="width:auto" data-read="tenant.review_templates.list" data-read-label="模板选择">
+                <option value="t1" selected>星河零售通用审核 v3（默认 is_default）</option>
+                <option value="t2">大促活动快速审核 v1</option>
+                <option value="p0">平台内置默认项（tenant_id = NULL）</option>
+              </select>
+            </label>
+          </div>
+          <div class="gap-note"><b>T-05 冲突：</b>consoles §7.2 要求右栏「取 <code>is_default</code> 模板，可切换」；mp-review §4 规定提审时已把默认模板复制进 <code>review.checklist</code> 快照，裁决按快照校验 <code>required</code>。切换模板后提交的 checklist 以哪份为准、是否会因快照里的必填项缺失而返回 1001，均未定义。</div>
+          <div class="check-list mb-12" id="checklist" aria-describedby="ck-help"></div>
+          <div class="help small muted mb-8" id="ck-help"><span class="req">*</span> 为模板中 <code>required=true</code> 的项，未填写时服务端返回 <code>1001</code>（AC-REV-08）。</div>
+          <div class="gap-note"><b>T-06 冲突：</b>mp-review §6 定义 checklist 项 <code>kind ∈ {bool, text, choice}</code>，consoles §7.2 只写「NCheckbox 列表」。原型按三种类型渲染。</div>
+
+          <div class="field mb-12">
+            <span class="label">裁决 decision</span>
+            <div class="row" role="radiogroup" aria-label="裁决">
+              <label class="check"><input type="radio" name="decision" value="approve" checked> 通过 approve</label>
+              <label class="check"><input type="radio" name="decision" value="reject"> 驳回 reject</label>
+            </div>
+          </div>
+          <div class="field mb-12">
+            <label for="reason" id="reason-label">原因 reason（驳回必填，≥ 5 字 ≤ 500 字；通过可选）</label>
+            <textarea id="reason" maxlength="500" placeholder="驳回原因将通过站内信、邮件与 Webhook review.decided 发给开发者（AC-REV-10）"></textarea>
+            <div class="counter"><span id="reason-n">0</span> / 500</div>
+            <div class="err" id="reason-err"></div>
+          </div>
+          <div class="gap-note"><b>T-03 冲突：</b>驳回原因长度：consoles §7.2 为「≥ 5 字 ≤ 500 字」，mp-review §5 为「≥ 10 字」。原型前端按 5 字校验；输入 5–9 字提交时模拟服务端按 10 字返回 <code>1001</code>。</div>
+          <input type="hidden" id="expected-revision" value="3">
+          <div id="decide-result"></div>
+          <div class="row between">
+            <span class="small muted">请求体 <code>{decision, reason?, checklist, expected_revision: <b id="er">3</b>}</code> · SDK 自动 request_id · 不需 step-up</span>
+            <button class="btn primary" id="btn-decide" data-perm="tenant.reviews.decide">提交裁决</button>
+          </div>
+        </fieldset>
+      </section>
+
+      <section class="card small">
+        <b>规则（state-machines §1 / §2，mp-review §5）</b>
+        <ul class="mb-0">
+          <li>未领取不能裁决（<code>3204</code>），右栏整体禁用并提示「先领取」。</li>
+          <li>裁决人必须是领取人（<code>decided_by = claimed_by</code>），且 ≠ 版本提交人（<code>3202</code>）。</li>
+          <li>他人领取未超 2h 时领取被拒绝；超过 2h 自动释放为 pending（AC-REV-07）。</li>
+          <li>释放：领取人本人或 TenantAdmin+（permissions.json conditions）。</li>
+          <li>checklist 必填项未填 → <code>1001</code>（AC-REV-08）；驳回原因必填（AC-REV-10）。</li>
+          <li>已裁决再次裁决 → <code>3201</code>，刷新后只读（AC-REV-11）；版本被撤回 → review <code>withdrawn</code>（AC-REV-12）。</li>
+          <li>超过 <code>due_at</code> 只打 <code>expired</code> 标记并升级通知，仍可裁决（AC-REV-13）。</li>
+          <li>通过：<code>tenant_only</code> → approved；<code>tenant_then_platform</code> → 抽审命中进 <code>platform_review</code>，否则 approved（AC-REV-09）。</li>
+        </ul>
+        <div class="gap-note"><b>T-02 冲突：</b>3202 在租户面几乎触发不了：版本提交人是 <code>account_kind=developer</code> 账号，审核员是 <code>tenant_staff</code> 账号（schema §1、mp-identity §3 kind ↔ aud），两者 user id 永远不同；mp-review §5 追加的「审核员是该组织 active 成员时同样拒绝」也因账号体系不同而无法成立。「本人提交」场景仅按 consoles §7.2 演示。</div>
+        <div class="gap-note"><b>T-10 冲突：</b>AC-REV-13 与 state-machines §2 说到期只是「标记、状态不变」；schema §7 与 mp-review §7 却把 <code>review.state</code> 改为 <code>expired</code>（替代 pending / claimed），并要求「expired 的单需先 claim（expired → claimed）」。已领取的单到期后算不算仍被领取、领取人能否直接裁决，文档前后不一致。原型「已过 due_at」场景按 mp-review 演示：原领取人需重新领取。</div>
+        <div class="gap-note"><b>T-11 缺口：</b>他人已领取时，mp-review §5 返回 <code>1103 PermissionDenied{reason:"claimed_by_other"}</code>，与真正的权限不足同码；consoles §7.2 / AC-REV-07 只写「拒绝」。前端需要按 <code>details.reason</code> 区分，错误码词典没有专用码。</div>
+      </section>
+    </div>
+  </div>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+  /* 页面脚本：场景切换（原型）、模板 checklist 渲染、领取 / 释放 / 裁决（含 3204 / 3202 / 3201 / 1001 / 3901 / 3103 分支） */
+  (function () {
+    var qs = function (n) { var m = new RegExp('[?&]' + n + '=([^&]*)').exec(location.search); return m ? decodeURIComponent(m[1]) : null; };
+    var scenario = qs('scenario') || 'unclaimed';
+    var sampled = qs('sampled') === '1';
+    var rid = qs('id') || 'rv_01JA3P';
+    document.getElementById('rv-id').textContent = rid;
+    document.querySelectorAll('#scenario a').forEach(function (a) {
+      var s = a.getAttribute('data-s');
+      a.classList.toggle('on', s === scenario + (sampled ? '-sampled' : '') || (s === scenario && !sampled && s !== 'mine-sampled'));
+    });
+    if (scenario === 'expired') {
+      document.querySelector('h1').textContent = '审核工作台 · 星河会员 v2.1.0';
+      document.getElementById('due').setAttribute('data-countdown-min', '-185');
+    }
+
+    /* ---- 模板（tenant.review_templates.get 的 checklist；mp-review §6） ---- */
+    var TEMPLATES = {
+      t1: [
+        { key: 'content_compliance', label: '内容合规：无违法违规、无未授权品牌素材', required: true, kind: 'bool' },
+        { key: 'privacy_policy_present', label: '隐私政策入口存在，且披露全部 scope 用途（含新增 phone）', required: true, kind: 'bool' },
+        { key: 'scope_purpose_reasonable', label: '申请的 scope 与功能匹配', required: true, kind: 'bool' },
+        { key: 'no_external_payment', label: '不含未声明的外部支付跳转', required: true, kind: 'bool' },
+        { key: 'scan_warnings_reviewed', label: '静态扫描 warn 项评估结论', required: true, kind: 'choice', choices: ['已评估，无风险', '已评估，需开发者在下个版本修复', '不适用'] },
+        { key: 'category_match', label: '类目与实际功能一致', required: false, kind: 'bool' },
+        { key: 'test_note', label: '测试账号 / 复现路径备注', required: false, kind: 'text' }
+      ],
+      t2: [
+        { key: 'content_compliance', label: '活动页内容合规（大促文案、价格标示）', required: true, kind: 'bool' },
+        { key: 'no_external_payment', label: '不含未声明的外部支付跳转', required: true, kind: 'bool' },
+        { key: 'test_note', label: '备注', required: false, kind: 'text' }
+      ],
+      p0: [
+        { key: 'content_compliance', label: '内容合规', required: true, kind: 'bool' },
+        { key: 'privacy_policy_present', label: '隐私政策存在', required: true, kind: 'bool' },
+        { key: 'scope_purpose_reasonable', label: 'scope 用途合理', required: true, kind: 'bool' },
+        { key: 'no_external_payment', label: '无外部支付', required: true, kind: 'bool' },
+        { key: 'scan_warnings_reviewed', label: '扫描告警已评估', required: false, kind: 'bool' }
+      ]
+    };
+    var ck = document.getElementById('checklist');
+    function renderChecklist(id) {
+      ck.innerHTML = TEMPLATES[id].map(function (it, i) {
+        var lab = (it.required ? '<span class="req">*</span>' : '') + Owl.esc(it.label);
+        var ctl;
+        if (it.kind === 'bool') ctl = '<label class="check"><input type="checkbox" data-key="' + it.key + '"' + (it.required ? ' data-required' : '') + '> ' + lab + '</label>';
+        else if (it.kind === 'choice') ctl = '<label class="small" for="ck' + i + '">' + lab + '</label><select id="ck' + i + '" data-key="' + it.key + '"' + (it.required ? ' data-required' : '') + '><option value="">请选择</option>' + it.choices.map(function (c) { return '<option>' + Owl.esc(c) + '</option>'; }).join('') + '</select>';
+        else ctl = '<label class="small" for="ck' + i + '">' + lab + '</label><input id="ck' + i + '" type="text" data-key="' + it.key + '"' + (it.required ? ' data-required' : '') + ' placeholder="自由文本">';
+        return '<div class="ck-item">' + ctl + '<span class="meta">key=' + it.key + ' · kind=' + it.kind + (it.required ? ' · required' : '') + '</span></div>';
+      }).join('');
+    }
+    renderChecklist('t1');
+    document.getElementById('tpl-select').addEventListener('change', function (e) { renderChecklist(e.target.value); Owl.toast('已切换模板（tenant.review_templates.get）。注意 T-05：审核单快照仍是默认模板。', 'warning'); });
+
+    /* ---- 领取状态渲染 ---- */
+    var wb = document.getElementById('wb');
+    var alertBox = document.getElementById('claim-alert');
+    var stateTag = document.getElementById('claim-state');
+    var tagsTop = document.getElementById('state-tags');
+    var bClaim = document.getElementById('btn-claim'), bRel = document.getElementById('btn-release'), bDec = document.getElementById('btn-decide');
+    var rendering = false;
+    function otherOf(user) { return user === 'su.he' ? 'lin.xia' : 'su.he'; }
+    function render(user, role) {
+      if (rendering) return;
+      rendering = true;
+      alertBox.innerHTML = ''; wb.disabled = false; bClaim.hidden = false; bRel.hidden = false;
+      var admin = role === 'TenantOwner' || role === 'TenantAdmin';
+      tagsTop.innerHTML = '<span class="tag info">tenant_review</span>' + (sampled ? ' <span class="tag primary">抽审将命中</span>' : '');
+      if (scenario === 'unclaimed') {
+        stateTag.innerHTML = '<span class="tag warning">pending</span>';
+        alertBox.innerHTML = '<div class="alert warning"><div class="grow"><span class="t">先领取</span>未领取不能裁决（<code>3204 ReviewNotClaimed</code>），右栏已禁用。</div></div>';
+        wb.disabled = true; bRel.hidden = true;
+      } else if (scenario === 'mine') {
+        stateTag.innerHTML = '<span class="tag primary">claimed</span>';
+        alertBox.innerHTML = '<div class="alert info"><div class="grow"><span class="avatar">' + Owl.esc(Owl.me().name.slice(0, 1)) + '</span>你已领取（<code>claimed_by = ' + user + '</code>），<b data-countdown-min="83"></b> 后自动释放为 pending。</div></div>';
+        bClaim.hidden = true;
+      } else if (scenario === 'expired') {
+        stateTag.innerHTML = '<span class="tag danger">expired</span>';
+        alertBox.innerHTML = '<div class="alert warning"><div class="grow"><span class="t">已过 due_at</span>已于 3 小时前标记 <code>expired</code> 并升级通知 TenantAdmin（<code>review.overdue</code>）。仍可裁决（AC-REV-13），但需先领取（mp-review §7：expired → claimed）。原领取人 ' + user + ' 可直接重新领取。</div></div>';
+        wb.disabled = true; bRel.hidden = true;
+      } else if (scenario === 'other') {
+        var other = otherOf(user);
+        stateTag.innerHTML = '<span class="tag primary">claimed</span>';
+        alertBox.innerHTML = '<div class="alert warning"><div class="grow"><span class="avatar">' + (other === 'su.he' ? '苏' : '林') + '</span>已被 <b>' + other + '</b> 领取，<span data-countdown-min="41"></span> 后自动释放。他人领取期间不能领取或裁决（服务端返回 <code>1103{reason:"claimed_by_other"}</code>，见 T-11）。</div></div>';
+        wb.disabled = true; bClaim.disabled = true; bClaim.title = '已被 ' + other + ' 领取';
+        if (!admin) { bRel.disabled = true; bRel.title = '仅领取人（' + other + '）或 TenantAdmin+ 可释放'; }
+      } else if (scenario === 'decided') {
+        stateTag.innerHTML = '<span class="tag success">approved</span>';
+        alertBox.innerHTML = '<div class="alert info"><div class="grow"><span class="t">3201 ReviewAlreadyDecided</span>该审核单已由 su.he 于 2026-11-02 10:12 裁决为 <b>通过</b>（版本 approved），已刷新为只读。</div></div>';
+        wb.disabled = true; bClaim.hidden = true; bRel.hidden = true;
+      } else if (scenario === 'decided-now') {
+        stateTag.innerHTML = '<span class="tag success">' + (lastDecision === 'reject' ? 'rejected' : 'approved') + '</span>';
+        alertBox.innerHTML = '<div class="alert success"><div class="grow">已裁决，页面转为只读；队列 query 已失效重拉。</div></div>';
+        wb.disabled = true; bClaim.hidden = true; bRel.hidden = true;
+      } else if (scenario === 'released') {
+        stateTag.innerHTML = '<span class="tag warning">pending</span>';
+        alertBox.innerHTML = '<div class="alert warning"><div class="grow"><span class="t">3204 ReviewNotClaimed</span>领取已超过 2h 被自动释放（或 decided_by ≠ claimed_by），请重新领取后再裁决。勾选内容已保留。</div></div>';
+        wb.disabled = true; bRel.hidden = true;
+      } else if (scenario === 'withdrawn') {
+        stateTag.innerHTML = '<span class="tag muted">withdrawn</span>';
+        tagsTop.innerHTML = '<span class="tag muted">dev</span>';
+        alertBox.innerHTML = '<div class="alert info"><div class="grow"><span class="t">开发者已撤回</span>提交人于 10:31 调用 <code>dev.versions.withdraw</code>：review → <code>withdrawn</code>、版本回到 <code>dev</code>（AC-REV-12），已通知原领取人。本单只读。</div></div>';
+        wb.disabled = true; bClaim.hidden = true; bRel.hidden = true;
+      } else if (scenario === 'self') {
+        stateTag.innerHTML = '<span class="tag warning">pending</span>';
+        document.querySelector('h1').textContent = '审核工作台 · 星河员工福利 v0.9.0';
+        document.getElementById('submitter').innerHTML = user + '（与当前账号相同，示意）';
+        alertBox.innerHTML = '<div class="alert danger"><div class="grow"><span class="t">3202 ReviewerConflict</span>不能审核本人提交的版本，领取与裁决均被拒绝（AC-REV-06）。</div></div><div class="gap-note"><b>T-02 冲突：</b>tenant_staff 账号不可能是版本提交人，本场景在租户面实际不会出现。</div>';
+        wb.disabled = true; bRel.hidden = true; bClaim.disabled = true; bClaim.title = '不能审核本人提交（3202）';
+      }
+      Owl.regate(alertBox);
+      rendering = false;
+    }
+    document.addEventListener('owl:render', function (e) { render(e.detail.user, e.detail.role); });
+
+    // 领取 / 释放结果
+    Owl.on('tenant.reviews.claim', function () { location.search = '?id=' + rid + '&scenario=mine' + (sampled ? '&sampled=1' : ''); });
+    Owl.on('tenant.reviews.release', function () { location.search = '?id=' + rid + '&scenario=unclaimed'; });
+
+    // 原因计数与必填标记
+    var reason = document.getElementById('reason');
+    reason.addEventListener('input', function () { document.getElementById('reason-n').textContent = reason.value.length; });
+    document.querySelectorAll('input[name=decision]').forEach(function (r) {
+      r.addEventListener('change', function () {
+        var rej = document.querySelector('input[name=decision]:checked').value === 'reject';
+        document.getElementById('reason-label').innerHTML = (rej ? '<span class="req">*</span>' : '') + '原因 reason（驳回必填，≥ 5 字 ≤ 500 字；通过可选）';
+      });
+    });
+
+    document.getElementById('btn-download').addEventListener('click', function () { Owl.toast('T-08：租户面没有下载 / 预览方法，按钮仅示意', 'warning'); });
+
+    var lastDecision = 'approve';
+    function rerender(s) { scenario = s; var me = Owl.me(); render(me.user, me.role); }
+
+    /* ---- 提交裁决 ---- */
+    bDec.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      var res = document.getElementById('decide-result');
+      res.innerHTML = '';
+      if (!Owl.hasAuth('tenant.reviews.decide')) { Owl.toast(Owl.esc(Owl.gateReason('tenant.reviews.decide')), 'warning'); return; }
+      var decision = document.querySelector('input[name=decision]:checked').value;
+      var r = reason.value.trim();
+      document.getElementById('reason-err').textContent = '';
+      var missing = [];
+      document.querySelectorAll('#checklist [data-required]').forEach(function (c) {
+        var empty = c.type === 'checkbox' ? !c.checked : !c.value.trim();
+        c.closest('.ck-item').classList.toggle('invalid', empty);
+        if (empty) missing.push(c.getAttribute('data-key'));
+      });
+      if (missing.length) {
+        res.innerHTML = '<div class="alert danger"><div class="grow"><span class="t">1001 InvalidParams</span>checklist 必填项未填写 ' + missing.length + ' 项（<code>details.fields = ' + JSON.stringify(missing.map(function (k) { return 'checklist.' + k; })) + '</code>，AC-REV-08）。</div></div>';
+        return;
+      }
+      if (decision === 'reject' && (r.length < 5 || r.length > 500)) { document.getElementById('reason-err').textContent = '驳回原因必填，5–500 字'; reason.focus(); return; }
+      lastDecision = decision;
+      var out = Owl.simulate('tenant.reviews.decide');
+      if (out.ok && decision === 'reject' && r.length < 10) out = { code: '1001', reasonLen: true };
+      if (out.ok) {
+        var html;
+        if (decision === 'reject') {
+          html = '<div class="result"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="#d03050" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></svg><h4>已驳回 · 版本 rejected</h4><p>已通过站内信、邮件通知提交人与组织 Admin，并发送 Webhook <code>review.decided{stage:"tenant", decision:"reject"}</code>（AC-REV-10）。开发者需上传新版本重新提审。</p></div>';
+        } else if (sampled) {
+          html = '<div class="result"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="#2080f0" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><h4>已转平台复核（抽审命中）</h4><p><code>DecideOutcome::EscalatedToPlatform</code>：xxh64(version_id) % 100 = 7 &lt; platform_sample_ratio 20 → 新建 <code>review(stage=platform, sampled=true)</code>，版本 <code>platform_review</code>（AC-REV-09）。</p><div class="gap-note"><b>T-01 冲突：</b>MVP1 没有平台复核工作台（放到 MVP2），该版本将停留在 <code>platform_review</code>，开发者无法发布。<br><b>T-50 冲突：</b>catalog 的 <code>tenant.reviews.list</code> 带 <code>stage</code> 参数，但 mp-review §5 规定租户面只能看到 <code>stage=tenant</code>，租户看不到平台复核结论。</div></div>';
+        } else {
+          html = '<div class="result"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="#18a058" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg><h4>已通过 · 版本 approved</h4><p><code>DecideOutcome::VersionApproved</code>：模式 <code>tenant_then_platform</code>，xxh64(version_id) % 100 = 63 ≥ 20，未命中抽审 → <code>approved_at = now</code>。开发者可在开发者平台发布（发布门禁仍会检查 <code>capabilities_approved</code>）。</p></div>';
+        }
+        Owl.modal({ title: '裁决结果（tenant.reviews.decide → code 0）', html: html, actions: [{ text: '留在本页', onClick: function (c) { c(); rerender('decided-now'); } }, { text: '返回队列（下一条）', cls: 'primary', onClick: function () { location.href = 'reviews.html'; } }] });
+        return;
+      }
+      var c = out.code;
+      if (c === '3901') {
+        res.innerHTML = '<div class="alert warning"><div class="grow"><span class="t">3901 RevisionConflict</span>审核单已被修改（<code>details.current_revision = 4</code>，例如他人释放后重新领取）。你的勾选与原因已保留。<div class="mt-8"><button class="btn sm" type="button" id="btn-latest">查看最新</button></div></div></div>';
+        document.getElementById('btn-latest').addEventListener('click', function () { document.getElementById('expected-revision').value = 4; document.getElementById('er').textContent = '4'; document.getElementById('rv-rev').textContent = '4'; res.innerHTML = ''; Owl.toast('已刷新，expected_revision = 4，输入已保留', 'success'); });
+      } else if (c === '3201') {
+        rerender('decided');
+      } else if (c === '3204') {
+        rerender('released');
+      } else if (c === '3202') {
+        res.innerHTML = Owl.errHtml('3202');
+      } else if (c === '3103') {
+        rerender('withdrawn');
+        res.innerHTML = '<div class="alert danger"><div class="grow"><span class="t">3103 VersionStateInvalid</span>版本已不在 <code>tenant_review</code>（<code>details{from:"dev", action:"decide"}</code>）：开发者刚刚撤回了该版本，审核单已 <code>withdrawn</code>（AC-REV-12）。</div></div>';
+      } else if (c === '1001' && out.reasonLen) {
+        document.getElementById('reason-err').textContent = '服务端：驳回原因至少 10 字（mp-review §5，见 T-03）';
+        res.innerHTML = '<div class="alert danger"><div class="grow"><span class="t">1001 InvalidParams</span><code>details.fields = ["reason"]</code>，已回填到原因输入框。</div></div>';
+      } else {
+        res.innerHTML = Owl.errHtml(c);
+        Owl.regate(res);
+      }
+    });
+  })();
+</script>
+</body>
+</html>

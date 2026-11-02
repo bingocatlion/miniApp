@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>宿主详情 · Owl 租户管理平台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: host-apps_detail   path: /host-apps/detail/:host   （consoles.md §6.2）
+  meta.roles: TenantOwner、TenantAdmin、TenantHostAdmin（TenantHostAdmin 仅限 host_app_admin 授予的宿主）
+  页签（?tab=）: profile 资料（编辑仅 TenantAdmin+）/ keys Host Key / bindings 上架绑定 / push 推送凭据（feature im，按 hasAuth 显示）
+  读方法: tenant.host_apps.get、tenant.host_apps.keys.list、tenant.host_bindings.list
+  按钮码: tenant.host_apps.keys.create/rotate/revoke（step-up）、tenant.host_bindings.decide、tenant.host_apps.push_credentials.put/delete；资料页签 tenant.host_apps.update
+  用户故事: US-HOST-01/02/03；AC-HOST-02/03/04/06/07/08
+-->
+<body data-route="host-apps_detail">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>宿主详情 · <span id="host-name">星河 App</span></h1>
+      <p><code id="host-ref">hst_01J3XA</code> · android / ios · user_source <code>host</code> · <span class="tag success">active</span></p>
+      <div class="meta-line">读 <code>tenant.host_apps.get</code> <code>tenant.host_apps.keys.list</code> <code>tenant.host_bindings.list</code></div>
+    </div>
+    <div class="actions"><a class="btn" href="host-apps.html">返回列表</a></div>
+  </div>
+
+  <div class="alert danger" id="host-denied" hidden><div class="grow"><span class="t">1103 PermissionDenied</span>你不是该宿主的 <code>host_app_admin</code>（AC-HOST-07）。TenantHostAdmin 只能操作被授予的宿主（程远 → <code>hst_01J3XA</code>）。<a href="host-apps_detail.html?host=hst_01J3XA">打开我负责的宿主</a></div></div>
+
+  <div id="host-body" data-tabs-root>
+    <div class="tabs collapsible" data-tabs data-sync-url>
+      <button data-tab="profile">资料</button>
+      <button data-tab="keys" data-read-tab="tenant.host_apps.keys.list">Host Key</button>
+      <button data-tab="bindings" data-read-tab="tenant.host_bindings.list">上架绑定</button>
+      <button data-tab="push" data-read-tab="tenant.host_apps.push_credentials.put">推送凭据（im）</button>
+    </div>
+
+    <!-- 资料 -->
+    <section data-panel="profile">
+      <div class="card" data-region="profile" data-form data-read="tenant.host_apps.get" data-read-label="宿主资料">
+        <div class="card-title"><h2>资料</h2><button class="btn" data-act data-perm="tenant.host_apps.update" data-title="编辑宿主 · 星河 App" data-target="hst_01J3XA" data-form="#tpl-host" data-ok="宿主已更新">编辑</button></div>
+        <div class="desc">
+          <div><span class="k">名称</span><span class="v">星河 App</span></div>
+          <div><span class="k">host_ref</span><span class="v mono">hst_01J3XA</span></div>
+          <div><span class="k">状态</span><span class="v"><span class="tag success">active</span></span></div>
+          <div><span class="k">android</span><span class="v mono">com.xinghe.app</span></div>
+          <div><span class="k">ios</span><span class="v mono">com.xinghe.ios</span></div>
+          <div><span class="k">user_source</span><span class="v"><code>host</code>（宿主账号映射）</span></div>
+          <div><span class="k">宿主管理员</span><span class="v">cheng.yuan（程远）</span></div>
+          <div><span class="k">已绑定小程序</span><span class="v">17（approved）</span></div>
+          <div><span class="k">revision</span><span class="v">6</span></div>
+        </div>
+        <div class="gap-note mt-12"><b>T-14 缺口：</b>「宿主管理员」来自 <code>host_app_admin(host_app_id, user_id)</code> 表（schema §4），但没有任何 API 维护它：成员页只能把人设为 <code>tenant_host_admin</code>，无法指定其负责哪个宿主。</div>
+      </div>
+    </section>
+
+    <!-- Host Key -->
+    <section data-panel="keys">
+      <div class="card" data-region="keys" data-read="tenant.host_apps.keys.list" data-read-label="Host Key 列表" data-empty="还没有 Host Key" data-empty-action="签发 Host Key" data-empty-perm="tenant.host_apps.keys.create">
+        <div class="card-title"><h2>Host Key</h2>
+          <div class="btn-group">
+            <button class="btn primary" data-act data-perm="tenant.host_apps.keys.create" data-title="签发 Host Key · 星河 App" data-target="hst_01J3XA" data-form="#tpl-key" data-ok="已签发" data-secret="host_key=hk_7Q2MX4KD9WZ3B8RT5NV6PJ1C|secret={rand}" data-secret-title="Host Key 已签发（secret 仅此一次）">＋ 签发</button>
+          </div>
+        </div>
+        <p class="small muted">每（宿主, 环境）至多 1 把 <code>active</code> + 1 把 <code>rotating</code>（mp-identity §8）。签名校验接受 active 与 rotating；轮换后旧 key 宽限 7 天再自动 revoked（AC-HOST-03）。签发、轮换、吊销都需 MFA step-up（authn-authz §7）。</p>
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>host_key</th><th>环境</th><th>状态</th><th class="hide-sm">创建</th><th class="hide-sm">last_used_at</th><th>操作</th></tr></thead>
+            <tbody>
+              <tr>
+                <td class="mono">hk_3M8QW2ZC7R4TKX9B1VPN5DJH</td><td>production</td><td><span class="tag success">active</span></td><td class="hide-sm">2026-10-28 · cheng.yuan</td><td class="hide-sm">1 分钟前</td>
+                <td class="nowrap">
+                  <button class="btn text" data-act data-perm="tenant.host_apps.keys.rotate" data-title="轮换 Host Key · production" data-target="hk_3M8QW2ZC…" data-desc="&lt;div class=&quot;alert warning&quot;&gt;&lt;div class=&quot;grow&quot;&gt;将签发新 key（active），本 key 进入 &lt;code&gt;rotating&lt;/code&gt;，7 天后自动 revoked。已有的 rotating key（hk_9TQ…）会被&lt;b&gt;立即吊销&lt;/b&gt;。&lt;/div&gt;&lt;/div&gt;" data-ok="已轮换" data-secret="host_key=hk_5JX2ND8QW4KT7RC3MZ9BV1PH|secret={rand}" data-secret-title="新 Host Key（secret 仅此一次）">轮换</button>
+                  <button class="btn text danger" data-act data-danger data-perm="tenant.host_apps.keys.revoke" data-title="吊销 Host Key · production" data-target="hk_3M8QW2ZC…" data-confirm-name="hk_3M8QW2ZC7R4TKX9B1VPN5DJH" data-desc="&lt;div class=&quot;alert danger&quot;&gt;&lt;div class=&quot;grow&quot;&gt;立即 revoked 并删除缓存。之后以该 key 签名的 &lt;code&gt;dist.launch.check&lt;/code&gt; 等请求返回 &lt;code&gt;3400&lt;/code&gt;（AC-HOST-04）。宿主将无法拉取清单，直到换用新 key。&lt;/div&gt;&lt;/div&gt;" data-ok="已吊销">吊销</button>
+                </td>
+              </tr>
+              <tr>
+                <td class="mono">hk_9TQ4XK2M7WB5C8RZ3DNV1PJF</td><td>production</td><td><span class="tag warning">rotating</span><span class="sub">自动吊销 <span data-countdown-min="7400"></span></span></td><td class="hide-sm">2026-09-02 · lin.xia</td><td class="hide-sm">3 小时前</td>
+                <td class="nowrap">
+                  <button class="btn text danger" data-act data-danger data-perm="tenant.host_apps.keys.revoke" data-title="提前吊销 rotating key" data-target="hk_9TQ4XK2M…" data-confirm-name="hk_9TQ4XK2M7WB5C8RZ3DNV1PJF" data-ok="已吊销">立即吊销</button>
+                </td>
+              </tr>
+              <tr>
+                <td class="mono">hk_2BX7KD4QW9M3TC8RZ5NV1PJH</td><td>sandbox</td><td><span class="tag success">active</span></td><td class="hide-sm">2026-10-01 · cheng.yuan</td><td class="hide-sm">昨天</td>
+                <td class="nowrap">
+                  <button class="btn text" data-act data-perm="tenant.host_apps.keys.rotate" data-title="轮换 Host Key · sandbox" data-target="hk_2BX7KD4Q…" data-ok="已轮换" data-secret="host_key=hk_8KD3XW7Q2MB5TC9RZ4NV1PJH|secret={rand}" data-secret-title="新 Host Key（secret 仅此一次）">轮换</button>
+                  <button class="btn text danger" data-act data-danger data-perm="tenant.host_apps.keys.revoke" data-title="吊销 Host Key · sandbox" data-target="hk_2BX7KD4Q…" data-confirm-name="hk_2BX7KD4QW9M3TC8RZ5NV1PJH" data-ok="已吊销">吊销</button>
+                </td>
+              </tr>
+              <tr class="row-muted"><td class="mono">hk_6RZ1QW8XK3M5TC2BD9NV4PJF</td><td>production</td><td><span class="tag muted">revoked</span></td><td class="hide-sm">2026-06-11</td><td class="hide-sm">2026-09-09</td><td>—</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="gap-note mt-12"><b>T-13 缺口：</b><code>host_app_key.environment</code> 区分 production / sandbox，但 <code>tenant.host_apps.keys.create</code> 的载荷未定义（是否带 <code>environment</code>）。已有 active key 时再签发返回 <code>1304</code>（<code>details.quota.name = 'host_keys'</code>，mp-identity §8），用「配额超限」码表达「应改用轮换」，语义不符。</div>
+        <div class="gap-note"><b>T-12 冲突：</b>吊销执行者：state-machines §6 与 authn-authz §1 写「Security 立即 revoked」（平台面 <code>admin.host_apps.keys.revoke</code>，运营原型 G-04 无页面），catalog / permissions.json 让 TenantAdmin / TenantHostAdmin 调用 <code>tenant.host_apps.keys.revoke</code>。</div>
+        <div class="gap-note"><b>T-49 冲突：</b>架构 J 节写轮换端点为 <code>/host-apps/{id}:rotate-key</code>，catalog 为 <code>POST /host-apps/{host}/keys:rotate</code>。原型按 catalog。</div>
+      </div>
+    </section>
+
+    <!-- 上架绑定 -->
+    <section data-panel="bindings">
+      <div class="card" data-region="bindings" data-read="tenant.host_bindings.list" data-read-label="本宿主的上架绑定" data-empty="没有绑定申请">
+        <div class="card-title"><h2>上架绑定（本宿主）</h2><a class="btn text" href="host-bindings.html">全部待批准 →</a></div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>小程序</th><th>开发者组织</th><th>申请时间</th><th>状态</th><th>操作</th></tr></thead>
+            <tbody>
+              <tr><td>星河扫码购<span class="sub mono">mp_app_01J4XK8M</span></td><td>星河数字</td><td>2026-11-02 09:12</td><td><span class="tag warning">requested</span></td>
+                <td class="nowrap"><button class="btn text" data-act data-perm="tenant.host_bindings.decide" data-title="批准上架 · 星河扫码购 → 星河 App" data-target="hb_01JA5C" data-reason="optional" data-desc="&lt;p class=&quot;small&quot;&gt;请求体 &lt;code&gt;{decision:&quot;approve&quot;, reason?}&lt;/code&gt;。批准后发布门禁 &lt;code&gt;host_binding&lt;/code&gt; 通过（AC-HOST-06）；若已有活动 release，清单缓存失效该宿主。&lt;/p&gt;" data-ok="已批准（approved）">批准</button>
+                  <button class="btn text danger" data-act data-perm="tenant.host_bindings.decide" data-title="驳回上架 · 星河扫码购 → 星河 App" data-target="hb_01JA5C" data-reason="required" data-ok="已驳回（rejected）">驳回</button></td></tr>
+              <tr><td>星河会员<span class="sub mono">mp_app_01J5HY2C</span></td><td>星河数字</td><td>2026-08-03</td><td><span class="tag success">approved</span></td><td><button class="btn text danger" data-revoke-binding>撤销绑定</button></td></tr>
+              <tr class="row-muted"><td>云帆加油<span class="sub mono">mp_app_01J6YF7G</span></td><td>云帆科技</td><td>2026-07-20</td><td><span class="tag danger">rejected</span><span class="sub">「与宿主业务无关」</span></td><td>—</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="gap-note mt-12"><b>T-18 缺口：</b>mp-release §4 写「撤销（DELETE 或宿主 suspend）→ revoked」，但 catalog 没有租户面撤销绑定的方法。「撤销绑定」按钮无按钮码，仅示意。</div>
+      </div>
+    </section>
+
+    <!-- 推送凭据（feature im） -->
+    <section data-panel="push">
+      <div class="card" data-region="push">
+        <div class="card-title"><h2>推送凭据</h2><span class="tag info">feature im</span></div>
+        <p class="small muted">按 <code>hasAuth</code> 显示，与 <code>VITE_MP_REALTIME</code> 无关（consoles §6.2）。凭据 KMS 加密存储（<code>push_credential.credential_enc</code>），写入后不回显。</p>
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>provider</th><th>状态</th><th>操作</th></tr></thead>
+            <tbody>
+              <tr><td>apns</td><td><span class="tag muted">未知</span></td><td class="nowrap"><button class="btn text" data-act data-perm="tenant.host_apps.push_credentials.put" data-title="上传推送凭据 · apns" data-target="hst_01J3XA/apns" data-form="#tpl-push" data-ok="凭据已保存（不回显）">上传 / 替换</button><button class="btn text danger" data-act data-danger data-perm="tenant.host_apps.push_credentials.delete" data-title="删除推送凭据 · apns" data-target="hst_01J3XA/apns" data-ok="已删除">删除</button></td></tr>
+              <tr><td>fcm</td><td><span class="tag muted">未知</span></td><td class="nowrap"><button class="btn text" data-act data-perm="tenant.host_apps.push_credentials.put" data-title="上传推送凭据 · fcm" data-target="hst_01J3XA/fcm" data-form="#tpl-push">上传 / 替换</button><button class="btn text danger" data-act data-danger data-perm="tenant.host_apps.push_credentials.delete" data-title="删除推送凭据 · fcm" data-target="hst_01J3XA/fcm">删除</button></td></tr>
+              <tr><td>harmony</td><td><span class="tag muted">未知</span></td><td class="nowrap"><button class="btn text" data-act data-perm="tenant.host_apps.push_credentials.put" data-title="上传推送凭据 · harmony" data-target="hst_01J3XA/harmony" data-form="#tpl-push">上传 / 替换</button><button class="btn text danger" data-act data-danger data-perm="tenant.host_apps.push_credentials.delete" data-title="删除推送凭据 · harmony" data-target="hst_01J3XA/harmony">删除</button></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="gap-note mt-12"><b>T-17 缺口：</b>推送凭据只有 <code>put / delete</code>，没有 list / get，页面无法知道哪个 provider 已配置（状态列只能显示「未知」）；put 的载荷字段（证书 / JSON 密钥 / teamId 等）也未定义。</div>
+      </div>
+    </section>
+  </div>
+
+  <template id="tpl-key">
+    <div class="field"><label><span class="req">*</span>环境 environment（载荷字段见 T-13）</label><select required><option value="production">production</option><option value="sandbox">sandbox</option></select></div>
+    <p class="small muted mb-0">签发后弹出 SecretRevealModal：<code>host_key</code> 明文可见，<code>secret</code> 只返回一次（存 argon2id hash 与 HKDF 派生的签名密钥）。</p>
+  </template>
+  <template id="tpl-push">
+    <div class="field"><label><span class="req">*</span>凭据文件 / JSON</label><textarea required placeholder="粘贴 p8 / service-account JSON（字段未定义，T-17）"></textarea></div>
+  </template>
+  <template id="tpl-host">
+    <div class="form cols-2">
+      <div class="field span-2"><label><span class="req">*</span>名称</label><input type="text" required value="星河 App"></div>
+      <div class="field"><label>android 包名</label><input type="text" value="com.xinghe.app"></div>
+      <div class="field"><label>ios BundleId</label><input type="text" value="com.xinghe.ios"></div>
+      <div class="field"><label>用户来源</label><select><option selected>host</option><option>native</option></select></div>
+    </div>
+  </template>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+  /* 页面脚本：按 ?host= 切换示例宿主；TenantHostAdmin 访问未授予宿主 → 1103；页签按读方法隐藏；撤销绑定示意 */
+  (function () {
+    var m = /[?&]host=([\w]+)/.exec(location.search);
+    var host = m ? m[1] : 'hst_01J3XA';
+    var NAMES = { hst_01J3XA: '星河 App', hst_01J3XF: '星河到家 App', hst_01J2PQ: '星河旧版 App' };
+    document.getElementById('host-ref').textContent = host;
+    document.getElementById('host-name').textContent = NAMES[host] || host;
+    document.addEventListener('owl:render', function (e) {
+      var me = Owl.me();
+      var denied = e.detail.role === 'TenantHostAdmin' && (me.hosts || []).indexOf(host) < 0;
+      document.getElementById('host-denied').hidden = !denied;
+      document.getElementById('host-body').hidden = denied;
+      document.querySelectorAll('[data-read-tab]').forEach(function (b) { b.hidden = !Owl.hasAuth(b.getAttribute('data-read-tab')); });
+    });
+    document.querySelectorAll('[data-revoke-binding]').forEach(function (b) { b.addEventListener('click', function () { Owl.toast('T-18：租户面没有撤销绑定的方法，按钮仅示意', 'warning'); }); });
+  })();
+</script>
+</body>
+</html>

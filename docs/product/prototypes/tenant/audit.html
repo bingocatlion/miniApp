@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>审计 · Owl 租户管理平台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: audit   path: /audit   （consoles.md §6.2）
+  meta.roles: 全部
+  读方法: tenant.audit.list（TenantAll）
+  按钮码: tenant.audit.export（异步 CSV，TenantAll）
+  规则: 每个成功的 mutation 都有记录：操作者、方法 ID、对象 ref、原因、request_id、前后 revision（AC-AUD-01）；密钥 / 手机号已脱敏（AC-AUD-02）；只追加
+  用户故事: US-AUD-01；AC-AUD-01/02/03/04
+-->
+<body data-route="audit">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>审计</h1>
+      <p>本租户全部写操作（只追加，不可修改 / 删除）。保留期 365 天（标准版 <code>audit_retention_days</code>）。TenantAuditor 除导出与站内信已读外的任何 mutation 均返回 1103（AC-AUD-03）。</p>
+      <div class="meta-line">读 <code>tenant.audit.list</code> · 写 <code>tenant.audit.export</code></div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" data-act data-perm="tenant.audit.export" data-title="导出审计 CSV" data-form="#tpl-export" data-ok="导出任务已创建（exp_01JB…）；导出本身写入一条审计（AC-AUD-04）">导出 CSV</button>
+    </div>
+  </div>
+
+  <section class="card" data-region="audit" data-read="tenant.audit.list" data-read-label="审计列表" data-empty="暂无审计记录">
+    <div class="filters" role="search">
+      <input type="search" placeholder="对象 ref / request_id" aria-label="关键字">
+      <select aria-label="类别"><option value="">全部类别</option><option>AUTH</option><option>ADMIN</option><option>STATE</option><option>SECRET</option><option>APPROVAL</option></select>
+      <input type="text" placeholder="操作者" aria-label="操作者" style="width:120px">
+      <input type="text" placeholder="方法 ID，如 tenant.reviews.decide" aria-label="方法 ID" style="width:220px">
+      <input type="date" aria-label="开始" value="2026-11-01"> <input type="date" aria-label="结束" value="2026-11-02">
+      <button class="btn">查询</button>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>时间</th><th>操作者</th><th>动作 / 方法 ID</th><th>对象</th><th class="hide-md">原因</th><th class="hide-sm">revision</th><th></th></tr></thead>
+        <tbody>
+          <tr><td class="nowrap">11-02 10:12:44</td><td>su.he</td><td><code>tenant.reviews.decide</code><span class="sub">STATE · review approved</span></td><td class="mono">rv_01JA1Z</td><td class="hide-md">—</td><td class="hide-sm">4 → 5</td><td><button class="btn text" data-detail="1">详情</button></td></tr>
+          <tr><td class="nowrap">11-02 09:58:03</td><td>cheng.yuan</td><td><code>tenant.host_apps.keys.rotate</code><span class="sub">SECRET · host_key.rotate</span></td><td class="mono">hk_3M8Q…</td><td class="hide-md">定期轮换</td><td class="hide-sm">—</td><td><button class="btn text" data-detail="2">详情</button></td></tr>
+          <tr><td class="nowrap">11-02 09:31:20</td><td>lin.xia</td><td><code>tenant.apps.force_offline</code><span class="sub">STATE · listing listed → tenant_offline</span></td><td class="mono">mp_app_01J6YF7G</td><td class="hide-md">加油站价格展示违规</td><td class="hide-sm">30 → 31</td><td><button class="btn text" data-detail="3">详情</button></td></tr>
+          <tr><td class="nowrap">11-02 09:02:11</td><td>chen.qm</td><td><code>tenant.members.change_role</code><span class="sub">ADMIN · role.grant tenant_admin</span></td><td class="mono">mbr_01J9…</td><td class="hide-md">—</td><td class="hide-sm">—</td><td><button class="btn text" data-detail="4">详情</button></td></tr>
+          <tr><td class="nowrap">11-02 08:47:55</td><td>xu.ning</td><td><code>auth.login</code><span class="sub">AUTH · outcome=success · mfa=false</span></td><td class="mono">—</td><td class="hide-md">—</td><td class="hide-sm">—</td><td><button class="btn text" data-detail="5">详情</button></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="pager"><span>第 1–5 条，共 1,284 条</span><div class="btn-group"><button class="btn" disabled>上一页</button><button class="btn">下一页</button></div></div>
+  </section>
+
+  <div class="gap-note"><b>T-25 冲突：</b>审计导出权限：架构 E 节矩阵中「导出审计」TenantAdmin = ok、TenantReviewer = no；catalog / permissions.json 的 <code>tenant.audit.export</code> 为 TenantAuditor+（全部 5 个租户角色）。原型按 permissions.json 门控，所有角色都能看到「导出 CSV」。</div>
+  <div class="gap-note"><b>T-26 缺口：</b><code>tenant.audit.list</code> 的过滤参数与返回字段未定义（catalog query 为空）；<code>audit_log</code> 没有「类别」列，AUTH / ADMIN / STATE / SECRET 只能从 action 推导（同运营原型 G-17）。</div>
+  <div class="gap-note"><b>T-27 缺口：</b>导出任务没有查询 / 下载方法，只能等站内信 <code>export.done</code>。</div>
+
+  <template id="tpl-export">
+    <div class="form cols-2">
+      <div class="field"><label>开始</label><input type="date" value="2026-10-01"></div>
+      <div class="field"><label>结束</label><input type="date" value="2026-10-31"></div>
+      <div class="field span-2"><label>类别</label><select><option>全部</option><option>STATE</option><option>SECRET</option><option>ADMIN</option></select></div>
+    </div>
+    <p class="small muted mb-0">导出内容同样经 scrubber 脱敏（AC-AUD-02）。载荷未定义（T-26），字段为示意。</p>
+  </template>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+  /* 审计详情抽屉（JsonViewer 示意） */
+  var DETAILS = {
+    1: { request_id: '0192f3a1-7c2e-8a1c-9d01e4b2f6a0', actor: 'su.he (tenant_reviewer)', method: 'tenant.reviews.decide', resource_ref: 'rv_01JA1Z', from: 'claimed', to: 'approved', before: { revision: 4 }, after: { revision: 5, decision: 'approve', checklist: { content_compliance: true, privacy_policy_present: true } } },
+    2: { request_id: '0192f39d-7a11-8a1c-1f2e3d4c5b6a', actor: 'cheng.yuan (tenant_host_admin)', method: 'tenant.host_apps.keys.rotate', resource_ref: 'hk_3M8Q…（掩码，SECRET 类不记明文）', mfa_step_up: true },
+    3: { request_id: '0192f37c-7b02-8a1c-aa01bb02cc03', actor: 'lin.xia (tenant_admin)', method: 'tenant.apps.force_offline', resource_ref: 'mp_app_01J6YF7G', from: 'listed', to: 'tenant_offline', reason: '加油站价格展示违规' },
+    4: { request_id: '0192f35e-7d33-8a1c-0011aa22bb33', actor: 'chen.qm (tenant_owner)', method: 'tenant.members.change_role', before: { role: 'tenant_reviewer' }, after: { role: 'tenant_admin' }, contact: '138****2071' },
+    5: { actor: 'xu.ning (tenant_auditor)', method: 'auth.login', ip: '10.12.*.*', ua: 'Chrome 141', outcome: 'success' }
+  };
+  document.querySelectorAll('[data-detail]').forEach(function (b) {
+    b.addEventListener('click', function () { Owl.drawer({ title: '审计详情', html: '<pre class="mono-block">' + Owl.esc(JSON.stringify(DETAILS[b.getAttribute('data-detail')], null, 2)) + '</pre><p class="small muted">手机号、密钥等字段已由 scrubber 脱敏（AC-AUD-02）。</p>' }); });
+  });
+</script>
+</body>
+</html>

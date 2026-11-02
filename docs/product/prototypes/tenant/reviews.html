@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>审核队列 · Owl 租户管理平台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: reviews   path: /reviews   （consoles.md §6.2；队列规格 §7.2，租户为主）
+  MVP1：租户审核是唯一一级审核（2026-11-02 用户决定）。
+  meta.roles: TenantOwner、TenantAdmin、TenantReviewer
+  读方法: tenant.reviews.list（GET /reviews?state=&stage=tenant）
+  按钮码: tenant.reviews.claim / tenant.reviews.release（裁决 tenant.reviews.decide 在工作台）
+  用户故事: US-REV-02；AC-REV-01/05/06/07/13
+-->
+<body data-route="reviews">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>审核队列</h1>
+      <p>本租户提交到 <code>tenant_review</code> 的版本（<code>stage=tenant</code>）。领取后 2h 未裁决自动释放为 pending（AC-REV-07）；SLA 48h（<code>platform_settings.review_sla_hours.tenant</code>，租户不可自定义，mp-review §7）。</p>
+      <div class="meta-line">读 <code>tenant.reviews.list?state=&amp;stage=tenant</code> · 写 <code>tenant.reviews.claim</code> <code>tenant.reviews.release</code>（裁决在工作台）</div>
+    </div>
+    <div class="actions">
+      <a class="btn" href="review-templates.html" data-perm="tenant.review_templates.create">管理审核模板</a>
+    </div>
+  </div>
+
+  <div class="grid c4 mb-12">
+    <div class="stat"><div class="label">待领取 pending</div><div class="value">2</div><div class="sub">最早 due_at 剩余 26 小时</div></div>
+    <div class="stat"><div class="label">已领取 claimed</div><div class="value">2</div><div class="sub">我领取 1 · 他人 1</div></div>
+    <div class="stat"><div class="label">已过期 expired</div><div class="value danger-text">1</div><div class="sub">已升级通知 TenantAdmin</div></div>
+    <div class="stat"><div class="label">今日已裁决</div><div class="value">6</div><div class="sub">通过 5 · 驳回 1 · 转平台复核 1</div></div>
+  </div>
+
+  <div class="gap-note"><b>T-01 冲突：</b>MVP1 的单级审核由租户承担（2026-11-02 用户决定），但标准版默认 <code>review_mode = tenant_then_platform</code>（抽审 20%），基础版是 <code>platform_only</code>（架构 D 节）。抽审命中或 <code>platform_only</code> 的版本会进入 <code>platform_review</code>，而 MVP1 没有平台复核页面，这些版本无人处理。原型不裁决，仅在「最近已裁决」中展示「已转平台复核」一行。</div>
+
+  <section class="card" data-region="reviews" data-read="tenant.reviews.list" data-read-label="审核队列" data-empty="审核队列为空：暂无待审版本">
+    <div class="card-title">
+      <h2>队列 <span class="hint">stage = tenant</span></h2>
+      <div class="tabs" data-tabs-root-for="q" style="margin:0;border:0">
+        <button data-tab="open">待处理</button><button data-tab="done">最近已裁决</button>
+      </div>
+    </div>
+    <div class="filters" role="search">
+      <input type="search" placeholder="小程序名 / app_id / 版本号" aria-label="关键字">
+      <select aria-label="状态"><option value="">全部状态</option><option>pending</option><option>claimed</option><option>expired</option></select>
+      <label class="check small"><input type="checkbox" id="only-mine"> 只看我领取的</label>
+      <select aria-label="排序" id="sort"><option value="due">due_at 升序（mp-review §8）</option><option value="created">created_at 降序（consoles §7.2）</option></select>
+      <button class="btn">查询</button>
+    </div>
+    <div class="gap-note"><b>T-04 冲突：</b>队列默认排序：consoles §7.2 为 <code>created_at DESC</code>，mp-review §8（索引 <code>ix_review_queue(tenant_id, stage, state, due_at)</code>）为 <code>due_at ASC</code>。原型两种都提供，默认按 due_at。</div>
+
+    <div data-tabs-root>
+      <div data-tabs hidden><button data-tab="open">待处理</button><button data-tab="done">已裁决</button></div>
+      <div data-panel="open">
+        <div class="table-wrap">
+          <table class="table" id="queue">
+            <thead>
+              <tr><th>小程序</th><th>版本</th><th class="hide-sm">开发者组织</th><th class="hide-sm">提交人</th><th class="hide-md">提交时间</th><th>due_at</th><th>状态 / 领取人</th><th class="hide-md">能力变更</th><th>操作</th></tr>
+            </thead>
+            <tbody>
+              <!-- 1. 已过期（expired，仍可裁决 AC-REV-13） -->
+              <tr data-row="expired">
+                <td>星河会员<span class="sub mono">mp_app_01J5HY2C</span></td>
+                <td>v2.1.0<span class="sub">version_code 23</span></td>
+                <td class="hide-sm">星河数字</td>
+                <td class="hide-sm">qian.mo@xinghe-dev</td>
+                <td class="hide-md">2026-10-31 07:40</td>
+                <td><span data-countdown-min="-185"></span></td>
+                <td><span class="tag danger">expired</span><span class="sub">原领取人 <span data-me-user></span> · 需重新领取（T-10）</span></td>
+                <td class="hide-md">—</td>
+                <td class="nowrap">
+                  <button class="btn text" data-act data-perm="tenant.reviews.claim" data-title="领取审核 · 星河会员 v2.1.0" data-target="rv_01JA2K" data-ok="已领取（expired → claimed）" data-go="reviews_detail.html?id=rv_01JA2K&amp;scenario=mine">领取</button>
+                  <a class="btn text" href="reviews_detail.html?id=rv_01JA2K&amp;scenario=expired">进入</a>
+                </td>
+              </tr>
+              <!-- 2. 待领取，有新增 scope -->
+              <tr data-row="pending">
+                <td>星河扫码购<span class="sub mono">mp_app_01J4XK8M</span></td>
+                <td>v5.0.0<span class="sub">version_code 77</span></td>
+                <td class="hide-sm">星河数字</td>
+                <td class="hide-sm">zhao.lei@xinghe-dev</td>
+                <td class="hide-md">2026-11-02 08:03</td>
+                <td><span data-countdown-min="2520"></span></td>
+                <td><span class="tag warning">pending</span></td>
+                <td class="hide-md"><span class="diff-add">+ phone</span> <span class="diff-add">+ media.compress</span></td>
+                <td class="nowrap">
+                  <button class="btn text" data-act data-perm="tenant.reviews.claim" data-title="领取审核 · 星河扫码购 v5.0.0" data-target="rv_01JA3P" data-ok="已领取，2h 内未裁决将自动释放" data-go="reviews_detail.html?id=rv_01JA3P&amp;scenario=mine">领取</button>
+                  <a class="btn text" href="reviews_detail.html?id=rv_01JA3P&amp;scenario=unclaimed">进入</a>
+                </td>
+              </tr>
+              <!-- 3. 待领取，第三方组织 -->
+              <tr data-row="pending">
+                <td>拾光相册<span class="sub mono">mp_app_01J9SG1T</span></td>
+                <td>v1.0.0<span class="sub">version_code 1</span></td>
+                <td class="hide-sm">拾光工作室</td>
+                <td class="hide-sm">ye.qing@shiguang-dev</td>
+                <td class="hide-md">2026-11-02 09:40</td>
+                <td><span data-countdown-min="2610"></span></td>
+                <td><span class="tag warning">pending</span></td>
+                <td class="hide-md"><span class="diff-add">+ file.upload</span></td>
+                <td class="nowrap">
+                  <button class="btn text" data-act data-perm="tenant.reviews.claim" data-title="领取审核 · 拾光相册 v1.0.0" data-target="rv_01JA4A" data-ok="已领取" data-go="reviews_detail.html?id=rv_01JA4A&amp;scenario=mine">领取</button>
+                  <a class="btn text" href="reviews_detail.html?id=rv_01JA4A&amp;scenario=unclaimed">进入</a>
+                </td>
+              </tr>
+              <!-- 4. 我已领取 -->
+              <tr data-row="mine" class="mine">
+                <td>星河到家<span class="sub mono">mp_app_01J6DJ4W</span></td>
+                <td>v3.2.1<span class="sub">version_code 58</span></td>
+                <td class="hide-sm">星河数字</td>
+                <td class="hide-sm">sun.yi@xinghe-dev</td>
+                <td class="hide-md">2026-11-01 14:22</td>
+                <td><span data-countdown-min="1600"></span></td>
+                <td><span class="tag primary">claimed</span><span class="sub"><span class="avatar" data-me-initial></span><span data-me-user></span> · 自动释放 <span data-countdown-min="83"></span></span></td>
+                <td class="hide-md">—</td>
+                <td class="nowrap">
+                  <button class="btn text danger" data-act data-danger data-perm="tenant.reviews.release" data-claimer="@me" data-title="释放审核 · 星河到家 v3.2.1" data-target="rv_01JA1M" data-ok="已释放为 pending">释放</button>
+                  <a class="btn text" href="reviews_detail.html?id=rv_01JA1M&amp;scenario=mine">进入</a>
+                </td>
+              </tr>
+              <!-- 5. 他人已领取 -->
+              <tr data-row="other">
+                <td>星河停车<span class="sub mono">mp_app_01J7TC8E</span></td>
+                <td>v1.4.0<span class="sub">version_code 19</span></td>
+                <td class="hide-sm">云帆科技</td>
+                <td class="hide-sm">gu.fan@yunfan-dev</td>
+                <td class="hide-md">2026-11-02 07:15</td>
+                <td><span data-countdown-min="2480"></span></td>
+                <td><span class="tag primary">claimed</span><span class="sub"><span class="avatar" data-other-initial></span><span data-other-user></span> · 自动释放 <span data-countdown-min="41"></span></span></td>
+                <td class="hide-md">—</td>
+                <td class="nowrap">
+                  <button class="btn text" data-claim-other disabled title="已被他人领取（服务端返回 1103 claimed_by_other，见 T-11）">领取</button>
+                  <button class="btn text danger" data-act data-danger data-perm="tenant.reviews.release" data-claimer="@other" data-title="释放审核 · 星河停车 v1.4.0" data-target="rv_01JA2Z" data-ok="已释放为 pending" data-reason="optional">释放</button>
+                  <a class="btn text" href="reviews_detail.html?id=rv_01JA2Z&amp;scenario=other">进入</a>
+                </td>
+              </tr>
+              <!-- 6. 本人提交（3202 演示） -->
+              <tr data-row="self">
+                <td>星河员工福利<span class="sub mono">mp_app_01J8YG3B</span></td>
+                <td>v0.9.0<span class="sub">version_code 4</span></td>
+                <td class="hide-sm">星河内测组</td>
+                <td class="hide-sm"><span data-me-user></span><span class="sub">与当前账号相同（示意，见 T-02）</span></td>
+                <td class="hide-md">2026-11-01 21:05</td>
+                <td><span data-countdown-min="1980"></span></td>
+                <td><span class="tag warning">pending</span></td>
+                <td class="hide-md">—</td>
+                <td class="nowrap">
+                  <button class="btn text" data-act data-perm="tenant.reviews.claim" data-self="@me" data-self-reason="不能审核本人提交（3202 ReviewerConflict）" data-title="领取审核 · 星河员工福利 v0.9.0" data-target="rv_01JA4C">领取</button>
+                  <a class="btn text" href="reviews_detail.html?id=rv_01JA4C&amp;scenario=self">进入</a>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="pager"><span>第 1–6 条，共 6 条</span><div class="btn-group"><button class="btn" disabled>上一页</button><button class="btn" disabled>下一页</button></div></div>
+      </div>
+      <div data-panel="done">
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>小程序</th><th>版本</th><th>裁决</th><th>审核员</th><th>裁决时间</th><th>结果</th></tr></thead>
+            <tbody>
+              <tr><td>星河扫码购</td><td>v4.8.2</td><td><span class="tag success">approved</span></td><td>su.he</td><td>2026-11-02 10:12</td><td>未命中抽审 → 版本 approved</td></tr>
+              <tr><td>星河积分商城</td><td>v2.0.0</td><td><span class="tag success">approved</span></td><td>lin.xia</td><td>2026-11-02 09:31</td><td><span class="tag info">已转平台复核（抽审命中）</span><span class="sub">版本 platform_review · MVP1 无人处理（T-01）· 租户看不到平台结论（T-50）</span></td></tr>
+              <tr><td>云帆加油</td><td>v1.2.3</td><td><span class="tag danger">rejected</span></td><td>su.he</td><td>2026-11-02 08:50</td><td>「加油站定位未说明 location scope 用途」</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="gap-note"><b>T-50 冲突：</b>catalog 的 <code>tenant.reviews.list</code> 有 <code>stage</code> 查询参数，mp-review §5 却规定「租户面只能看到 <code>stage=tenant</code>」。抽审命中后平台复核的结论租户能否看到、在哪里看，未定义。</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-title"><h2>队列规则</h2></div>
+    <ul class="small">
+      <li><b>领取</b>：仅 <code>pending</code> / <code>expired</code> 行显示，带 <code>expected_revision</code>；已被他人领取再领取会被拒绝（AC-REV-07）。</li>
+      <li><b>释放</b>：<code>claimed_by = 我</code> 或 TenantAdmin+（TenantOwner / TenantAdmin）可释放；TenantReviewer 释放他人领取的行时按钮禁用并说明原因（permissions.json conditions「领取人本人或 TenantAdmin+」）。</li>
+      <li><b>本人提交</b>：<code>submitted_by = 我</code> 时领取按钮禁用，title「不能审核本人提交（3202）」（consoles §7.2）。</li>
+      <li><b>due_at</b>：过期标红并标 <code>expired</code>，仍可裁决（AC-REV-13），并以站内信 <code>review.overdue</code> 通知 TenantAdmin。</li>
+      <li><b>新提交提醒</b>：<code>review.submitted(tenant)</code> 以站内信 + 邮件（每 15 分钟汇总）通知 tenant_reviewer、tenant_admin（mp-review §9）。</li>
+    </ul>
+    <div class="gap-note"><b>T-02 冲突：</b>第 6 行「本人提交」只按 consoles §7.2 演示。审核员（<code>tenant_staff</code>）与提交人（<code>developer</code>）是两套账号，3202 在租户面实际无法触发。</div>
+    <div class="gap-note"><b>T-10 冲突：</b>第 1 行已过期：AC-REV-13 说「状态不变、仍可裁决」，schema / mp-review 却把 <code>state</code> 置为 <code>expired</code> 并要求重新领取。队列里「已过期」与「已领取 + 领取人」能否同时显示未定义。</div>
+    <div class="gap-note"><b>T-11 缺口：</b>领取被他人占用时服务端返回 <code>1103{reason:"claimed_by_other"}</code>（mp-review §5），与「无权限」同码。</div>
+  </section>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+  /* 页面脚本：@me / @other 领取人、释放门控（领取人本人或 TenantAdmin+）、只看我领取的、领取成功后进入工作台 */
+  (function () {
+    function otherOf(user) { return user === 'su.he' ? 'lin.xia' : 'su.he'; }
+    // 把标题行里的页签与面板关联（标题行按钮只做视觉，点击转发给隐藏的 data-tabs）
+    document.querySelectorAll('[data-tabs-root-for] button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        document.querySelectorAll('[data-tabs-root-for] button').forEach(function (x) { x.classList.toggle('active', x === b); });
+        var t = document.querySelector('[data-tabs-root] [data-tabs] button[data-tab="' + b.getAttribute('data-tab') + '"]'); if (t) t.click();
+      });
+    });
+    document.addEventListener('owl:render', function (e) {
+      var u = e.detail.user, role = e.detail.role, other = otherOf(u);
+      document.querySelectorAll('[data-me-initial]').forEach(function (el) { el.textContent = e.detail.name.slice(0, 1); });
+      document.querySelectorAll('[data-other-user]').forEach(function (el) { el.textContent = other; });
+      document.querySelectorAll('[data-other-initial]').forEach(function (el) { el.textContent = other === 'su.he' ? '苏' : '林'; });
+      var admin = role === 'TenantOwner' || role === 'TenantAdmin';
+      document.querySelectorAll('[data-claimer]').forEach(function (b) {
+        if (!Owl.hasAuth('tenant.reviews.release')) return;
+        var mine = b.getAttribute('data-claimer') === '@me';
+        var ok = mine || admin;
+        b.disabled = !ok;
+        b.title = ok ? (mine ? '释放本人领取' : '以 TenantAdmin+ 身份释放他人领取（' + other + '）') : '仅领取人（' + other + '）或 TenantAdmin+ 可释放';
+      });
+      var first = document.querySelector('[data-tabs-root-for] button'); if (first && !document.querySelector('[data-tabs-root-for] button.active')) first.classList.add('active');
+    });
+    document.getElementById('only-mine').addEventListener('change', function (e) {
+      document.querySelectorAll('#queue tbody tr').forEach(function (tr) { tr.hidden = e.target.checked && tr.getAttribute('data-row') !== 'mine'; });
+    });
+    Owl.on('tenant.reviews.claim', function (el) { var go = el.getAttribute('data-go'); if (go) setTimeout(function () { location.href = go; }, 600); });
+    Owl.on('tenant.reviews.release', function (el) {
+      var tr = el.closest('tr'); var cell = tr.children[6];
+      cell.innerHTML = '<span class="tag warning">pending</span><span class="sub">刚刚释放</span>';
+      el.hidden = true;
+    });
+  })();
+</script>
+</body>
+</html>

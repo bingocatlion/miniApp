@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>403 · Owl 租户管理平台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: 403   （consoles.md §6.2 未列出，按 §5.1 常量路由 403/404/500 [搬: views/_builtin/403]，blank 布局）
+  触发: 路由 meta.roles 不满足或服务端 1103（§11）。页面内的路由守卫也会就地渲染同样的 403 区块。
+-->
+<body data-layout="blank" data-title="403">
+<main id="page" class="content" style="max-width:720px;margin:48px auto">
+  <section class="card">
+    <div class="state-box" id="box">
+      <span data-logo></span>
+      <h4 id="h">403 无权访问</h4>
+      <p id="p">当前角色 <b data-me-role></b> 不能访问该页面。所需角色见菜单配置（<code>meta.roles</code>），如需权限请联系 TenantOwner / TenantAdmin。</p>
+      <div class="row" style="justify-content:center"><a class="btn primary" href="home.html">返回看板</a><a class="btn" href="login.html">切换账号</a></div>
+    </div>
+    
+  </section>
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+  document.querySelectorAll('[data-logo]').forEach(function (el) { el.innerHTML = Owl.logoHtml(true); });
+  
+</script>
+</body>
+</html>

@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>租户看板 · Owl 租户管理平台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: home   path: /home   （consoles.md §6.2；看板规格 §7.5）
+  meta.roles: 全部（TenantOwner、TenantAdmin、TenantReviewer、TenantHostAdmin、TenantAuditor）
+  读方法: tenant.dashboard.get（汇总，TenantAll）、tenant.analytics.query（趋势，TenantAll）、tenant.usage.get（配额卡，仅 TenantAdmin+）
+  按钮码: —
+  错误: 3600 AnalyticsDisabled（卡片显示“统计未开启（套餐）”）、3601 AnalyticsUnavailable（内联错误 + 重试，保留上次数据）
+  用户故事: US-ANA-02；AC-ANA-02/04/06
+-->
+<body data-route="home">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>租户看板 · <span data-brand-name></span></h1>
+      <p>你好，<span data-me-name></span>（<span data-me-role></span>）。数据仅限本租户（分析分区 <code>tenant_id</code>，AC-ANA-06）；统计保留期 90 天（标准版 <code>analytics_retention_days</code>）。</p>
+      <div class="meta-line">读 <code>tenant.dashboard.get</code> <code>tenant.analytics.query</code> <code>tenant.usage.get</code></div>
+    </div>
+    <div class="actions">
+      <label class="small proto-inline" style="display:inline-flex;gap:6px;align-items:center;background:#fffbe6;border:1px dashed #d4b106;padding:2px 8px;border-radius:6px">原型：统计接口
+        <select id="ana-sim" style="width:auto"><option value="ok">正常</option><option value="3600">3600 AnalyticsDisabled</option><option value="3601">3601 AnalyticsUnavailable</option></select>
+      </label>
+    </div>
+  </div>
+
+  <!-- 顶部 NStatistic ×6（tenant.dashboard.get） -->
+  <section data-region="stats" data-read="tenant.dashboard.get" data-read-label="看板汇总">
+    <div class="grid c6 mb-12">
+      <div class="stat"><div class="label">小程序数</div><div class="value">42</div><div class="sub">listed 31 · 下架 3</div></div>
+      <div class="stat" id="stat-reviews"><div class="label">待审数</div><div class="value"><a href="reviews.html" id="link-reviews">5</a></div><div class="sub">其中 1 条已过 due_at</div></div>
+      <div class="stat"><div class="label">宿主 App 数</div><div class="value">3</div><div class="sub">active 2 · 待批准绑定 2</div></div>
+      <div class="stat ana"><div class="label">DAU</div><div class="value">18.6 万</div><div class="sub up">↑ 4.2% 环比</div></div>
+      <div class="stat ana"><div class="label">MAU</div><div class="value">92.4 万</div><div class="sub up">↑ 1.1%</div></div>
+      <div class="stat ana"><div class="label">更新成功率</div><div class="value">98.7%</div><div class="sub">manifest → launch</div></div>
+    </div>
+  </section>
+  <div class="gap-note" id="note-reviews" hidden><b>T-48 冲突：</b>§7.5 要求「待审数（点击 → reviews）」，但 <code>reviews</code> 的 meta.roles 不含 TenantHostAdmin / TenantAuditor。当前角色只能看数字，链接已置灰。</div>
+  <div class="gap-note"><b>T-29 缺口：</b><code>tenant.dashboard.get</code>（catalog 只写「汇总」）与 <code>tenant.usage.get</code> 的响应字段都没有定义；「更新成功率」的口径（分子分母取漏斗哪两步）也未定义。</div>
+
+  <div class="grid c2">
+    <section class="card" data-region="trend" data-read="tenant.analytics.query" data-read-label="DAU / MAU 趋势">
+      <div class="card-title"><h2>DAU / MAU 趋势</h2>
+        <div class="btn-group" role="group" aria-label="时间范围"><button class="btn sm" data-range="7">7 天</button><button class="btn sm primary" data-range="30">30 天</button><button class="btn sm" data-range="90">90 天</button><button class="btn sm" disabled title="超过套餐 analytics_retention_days=90">180 天</button></div>
+      </div>
+      <div class="ana-body">
+        <svg class="chart" viewBox="0 0 560 200" role="img" aria-label="近 30 天 DAU 与 MAU 折线图">
+          <g stroke="#eef0f3"><line x1="40" y1="20" x2="550" y2="20"/><line x1="40" y1="70" x2="550" y2="70"/><line x1="40" y1="120" x2="550" y2="120"/><line x1="40" y1="170" x2="550" y2="170"/></g>
+          <text x="4" y="24">100万</text><text x="4" y="74">60万</text><text x="4" y="124">20万</text><text x="14" y="174">0</text>
+          <polyline fill="none" stroke="var(--primary)" stroke-width="2.2" points="40,40 80,38 120,39 160,36 200,37 240,35 280,34 320,33 360,34 400,32 440,31 480,31 520,30 550,29"/>
+          <polyline fill="none" stroke="#18a058" stroke-width="2.2" points="40,152 80,150 120,149 160,153 200,147 240,146 280,150 320,144 360,143 400,145 440,141 480,140 520,139 550,138"/>
+          <text x="40" y="192">10-04</text><text x="280" y="192">10-19</text><text x="510" y="192">11-02</text>
+        </svg>
+        <div class="legend"><span><i style="background:var(--primary)"></i>MAU</span><span><i style="background:#18a058"></i>DAU</span></div>
+        <p class="small muted mb-0"><code>tenant.analytics.query</code> metric=dau,mau&amp;group_by=day&amp;range=30d（参数见 T-28）</p>
+      </div>
+    </section>
+
+    <section class="card" data-region="hosts" data-read="tenant.analytics.query" data-read-label="按宿主 App 启动">
+      <div class="card-title"><h2>按宿主 App 启动（近 7 天）</h2></div>
+      <div class="ana-body">
+        <svg class="chart" viewBox="0 0 560 200" role="img" aria-label="按宿主 App 启动次数柱状图">
+          <rect x="70" y="40" width="120" height="130" rx="4" fill="var(--primary)"/><text x="88" y="34">132.4 万</text><text x="78" y="190">星河 App</text>
+          <rect x="300" y="108" width="120" height="62" rx="4" fill="#36ad6a"/><text x="322" y="102">58.1 万</text><text x="306" y="190">星河到家 App</text>
+        </svg>
+        <p class="small muted mb-0">metric=launches&amp;group_by=host_app</p>
+      </div>
+    </section>
+
+    <section class="card" data-region="versions" data-read="tenant.analytics.query" data-read-label="版本分布">
+      <div class="card-title"><h2>版本分布（星河扫码购）</h2></div>
+      <div class="ana-body row" style="align-items:center">
+        <svg viewBox="0 0 42 42" width="150" height="150" role="img" aria-label="版本分布饼图：v4.8.2 72%，v4.8.0 21%，其他 7%">
+          <circle r="15.9" cx="21" cy="21" fill="none" stroke="var(--primary)" stroke-width="8" stroke-dasharray="72 28" stroke-dashoffset="25"/>
+          <circle r="15.9" cx="21" cy="21" fill="none" stroke="#36ad6a" stroke-width="8" stroke-dasharray="21 79" stroke-dashoffset="53"/>
+          <circle r="15.9" cx="21" cy="21" fill="none" stroke="#f0a020" stroke-width="8" stroke-dasharray="7 93" stroke-dashoffset="32"/>
+        </svg>
+        <div class="legend" style="flex-direction:column;gap:6px"><span><i style="background:var(--primary)"></i>v4.8.2（vc 74）72%</span><span><i style="background:#36ad6a"></i>v4.8.0（vc 71）21%</span><span><i style="background:#f0a020"></i>其他 7%</span></div>
+      </div>
+    </section>
+
+    <section class="card" data-region="funnel" data-read="tenant.analytics.query" data-read-label="更新漏斗">
+      <div class="card-title"><h2>更新漏斗（近 7 天）</h2></div>
+      <div class="ana-body">
+        <div class="quota-row"><span>manifest 拉取</span><div class="progress"><i style="width:100%"></i></div><span class="small">1,204,331</span></div>
+        <div class="quota-row"><span>download</span><div class="progress"><i style="width:31%"></i></div><span class="small">373,342</span></div>
+        <div class="quota-row"><span>ready</span><div class="progress"><i style="width:30.6%"></i></div><span class="small">368,509</span></div>
+        <div class="quota-row"><span>launch</span><div class="progress ok"><i style="width:30.2%"></i></div><span class="small">363,710</span></div>
+        <p class="small muted mb-0">metric=update_funnel（manifest → download → ready → launch）</p>
+      </div>
+    </section>
+  </div>
+
+  <section class="card" data-region="usage" data-read="tenant.usage.get" data-read-label="配额用量卡">
+    <div class="card-title"><h2>配额用量</h2><a class="btn text" href="usage.html">全部配额 →</a></div>
+    <div class="quota-row"><span>宿主 App</span><div class="progress"><i style="width:60%"></i></div><span class="small">3 / 5</span></div>
+    <div class="quota-row"><span>开发者组织</span><div class="progress"><i style="width:16%"></i></div><span class="small">8 / 50</span></div>
+    <div class="quota-row"><span>小程序</span><div class="progress"><i style="width:21%"></i></div><span class="small">42 / 200</span></div>
+    <div class="quota-row"><span>对象存储</span><div class="progress warn"><i style="width:84%"></i></div><span class="small">84 / 100 GB</span></div>
+    <div class="quota-row"><span>启用语言</span><div class="progress bad"><i style="width:100%"></i></div><span class="small">3 / 3</span></div>
+    <p class="small muted mb-0">&gt; 80% 黄、&gt; 95% 红（§7.5）。</p>
+  </section>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+  /* 页面脚本：时间范围切换、3600 / 3601 模拟、待审卡链接门控（T-48） */
+  (function () {
+    document.querySelectorAll('[data-range]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        document.querySelectorAll('[data-range]').forEach(function (x) { x.classList.toggle('primary', x === b); });
+        Owl.toast('已切换为近 ' + b.getAttribute('data-range') + ' 天（上限 = 套餐 analytics_retention_days）', 'success');
+      });
+    });
+    document.addEventListener('owl:render', function (e) {
+      var canReviews = ['TenantOwner', 'TenantAdmin', 'TenantReviewer'].indexOf(e.detail.role) >= 0;
+      var a = document.getElementById('link-reviews');
+      if (!canReviews) { a.removeAttribute('href'); a.style.color = 'var(--text-3)'; a.title = 'reviews 的 meta.roles 不含 ' + e.detail.role; }
+      document.getElementById('note-reviews').hidden = canReviews;
+    });
+    var sim = document.getElementById('ana-sim');
+    sim.addEventListener('change', function () {
+      document.querySelectorAll('.ana-note').forEach(function (n) { n.remove(); });
+      document.querySelectorAll('.ana-body').forEach(function (b) { b.hidden = false; b.classList.remove('stale'); b.style.opacity = ''; });
+      if (sim.value === 'ok') return;
+      document.querySelectorAll('.ana-body').forEach(function (b) {
+        var n = document.createElement('div'); n.className = 'ana-note';
+        if (sim.value === '3600') { b.hidden = true; n.innerHTML = '<div class="state-box"><h4>统计未开启（套餐）</h4><p><code>3600 AnalyticsDisabled</code>（<code>error.analytics.disabled</code>）</p></div>'; }
+        else { b.style.opacity = '.5'; n.innerHTML = '<div class="alert warning" role="alert"><div class="grow"><span class="t">3601 AnalyticsUnavailable</span>分析后端暂不可用，以下为上次数据（stale，AC-ANA-04）。</div><button class="btn sm" type="button" onclick="document.getElementById(\'ana-sim\').value=\'ok\';document.getElementById(\'ana-sim\').dispatchEvent(new Event(\'change\'))">重试</button></div>'; }
+        b.parentNode.insertBefore(n, b);
+      });
+    });
+  })();
+</script>
+</body>
+</html>

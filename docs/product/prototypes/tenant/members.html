@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>成员与角色 · Owl 租户管理平台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: members   path: /members   （consoles.md §6.2）
+  meta.roles: TenantOwner、TenantAdmin
+  读方法: tenant.members.list
+  按钮码: tenant.members.add / change_role（step-up）/ remove
+  条件（permissions.json）: 授予 tenant_admin 仅 TenantOwner；涉及 tenant_admin 的改角色仅 TenantOwner；不能移除 TenantOwner；移除 tenant_admin 仅 TenantOwner
+  角色 ∈ tenant_admin, tenant_reviewer, tenant_host_admin, tenant_auditor（catalog §4）
+  用户故事: US-SET-04；AC-SET-05/06
+-->
+<body data-route="members">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>成员与角色</h1>
+      <p>租户人员（<code>account_kind = tenant_staff</code>，aud <code>mp-tenant</code>）。添加成员会创建账号并发送邀请邮件（mp-identity §10）。Owner / Admin 强制 TOTP，其余角色由授权策略 <code>force_mfa_roles</code> 决定（AC-SET-06）。</p>
+      <div class="meta-line">读 <code>tenant.members.list</code> · 写 <code>tenant.members.add</code> <code>tenant.members.change_role</code> <code>tenant.members.remove</code></div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" data-act data-perm="tenant.members.add" data-title="添加成员" data-form="#tpl-add" data-ok="已创建账号并发送邀请邮件">＋ 添加成员</button>
+    </div>
+  </div>
+
+  <section class="card" data-region="members" data-read="tenant.members.list" data-read-label="成员列表" data-empty="只有你一个人">
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>成员</th><th>角色</th><th class="hide-sm">负责宿主</th><th class="hide-sm">MFA</th><th class="hide-md">最近登录</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>陈启明<span class="sub">chen.qm@xinghe-retail.com</span></td>
+            <td><span class="tag primary">TenantOwner</span></td>
+            <td class="hide-sm">—</td><td class="hide-sm"><span class="tag success">已启用</span></td><td class="hide-md">今天 08:30</td>
+            <td><span class="small muted">每租户 1 人，不可移除</span></td>
+          </tr>
+          <tr>
+            <td>林夏<span class="sub">lin.xia@xinghe-retail.com</span></td>
+            <td><span class="tag primary">TenantAdmin</span></td>
+            <td class="hide-sm">—</td><td class="hide-sm"><span class="tag success">已启用</span></td><td class="hide-md">今天 09:02</td>
+            <td class="nowrap">
+              <button class="btn text" data-act data-perm="tenant.members.change_role" data-owner-only="涉及 tenant_admin 的角色变更仅 TenantOwner（AC-SET-05）" data-title="修改角色 · 林夏" data-target="mbr_01J3LX" data-form="#tpl-role" data-ok="角色已修改">改角色</button>
+              <button class="btn text danger" data-act data-danger data-perm="tenant.members.remove" data-owner-only="移除 tenant_admin 仅 TenantOwner" data-title="移除成员 · 林夏" data-target="mbr_01J3LX" data-confirm-name="林夏" data-ok="已移除">移除</button>
+            </td>
+          </tr>
+          <tr>
+            <td>苏禾<span class="sub">su.he@xinghe-retail.com</span></td>
+            <td><span class="tag">TenantReviewer</span></td>
+            <td class="hide-sm">—</td><td class="hide-sm"><span class="tag success">已启用</span></td><td class="hide-md">今天 10:01</td>
+            <td class="nowrap">
+              <button class="btn text" data-act data-perm="tenant.members.change_role" data-title="修改角色 · 苏禾" data-target="mbr_01J5SH" data-form="#tpl-role" data-ok="角色已修改">改角色</button>
+              <button class="btn text danger" data-act data-danger data-perm="tenant.members.remove" data-title="移除成员 · 苏禾" data-target="mbr_01J5SH" data-confirm-name="苏禾" data-desc="&lt;p class=&quot;small&quot;&gt;移除后吊销其全部刷新会话；其已领取的审核单 2h 后自动释放。&lt;/p&gt;" data-ok="已移除">移除</button>
+            </td>
+          </tr>
+          <tr>
+            <td>程远<span class="sub">cheng.yuan@xinghe-retail.com</span></td>
+            <td><span class="tag">TenantHostAdmin</span></td>
+            <td class="hide-sm">星河 App <button class="btn text sm" id="btn-scope">调整</button></td><td class="hide-sm"><span class="tag success">已启用</span></td><td class="hide-md">今天 09:58</td>
+            <td class="nowrap">
+              <button class="btn text" data-act data-perm="tenant.members.change_role" data-title="修改角色 · 程远" data-target="mbr_01J6CY" data-form="#tpl-role">改角色</button>
+              <button class="btn text danger" data-act data-danger data-perm="tenant.members.remove" data-title="移除成员 · 程远" data-target="mbr_01J6CY" data-confirm-name="程远">移除</button>
+            </td>
+          </tr>
+          <tr>
+            <td>许宁<span class="sub">xu.ning@xinghe-retail.com</span></td>
+            <td><span class="tag">TenantAuditor</span></td>
+            <td class="hide-sm">—</td><td class="hide-sm"><span class="tag muted">未启用</span></td><td class="hide-md">今天 08:47</td>
+            <td class="nowrap">
+              <button class="btn text" data-act data-perm="tenant.members.change_role" data-title="修改角色 · 许宁" data-target="mbr_01J7XN" data-form="#tpl-role">改角色</button>
+              <button class="btn text danger" data-act data-danger data-perm="tenant.members.remove" data-title="移除成员 · 许宁" data-target="mbr_01J7XN" data-confirm-name="许宁">移除</button>
+            </td>
+          </tr>
+          <tr class="row-muted">
+            <td>周默<span class="sub">zhou.mo@xinghe-retail.com</span></td>
+            <td><span class="tag">TenantReviewer</span></td>
+            <td class="hide-sm">—</td><td class="hide-sm">—</td><td class="hide-md"><span class="tag warning">邀请待接受</span></td>
+            <td class="nowrap"><button class="btn text" id="btn-resend">重发邀请</button></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="gap-note"><b>T-42 缺口：</b><code>tenant.members.add</code> 载荷未定义（邮箱邀请还是选择已有账号、能否一次授多个角色）；邀请有效期、重发、撤销没有方法（「重发邀请」仅示意）；TenantOwner 转让没有方法（架构 E 节「每租户 1 人」）。</div>
+  <div class="gap-note"><b>T-14 缺口：</b>TenantHostAdmin 负责哪些宿主由 <code>host_app_admin</code> 表决定，但没有维护该表的 API（「调整」按钮仅示意）。</div>
+  <div class="gap-note"><b>T-31 冲突：</b>authn-authz §7 的 step-up 清单只有 <code>tenant.members.change_role</code>，不含 <code>tenant.members.add</code>（可授予 tenant_admin）与 <code>remove</code>。原型只对改角色要求 step-up。</div>
+
+  <template id="tpl-add">
+    <div class="form cols-2">
+      <div class="field"><label><span class="req">*</span>邮箱</label><input type="email" required placeholder="name@xinghe-retail.com"></div>
+      <div class="field"><label><span class="req">*</span>角色</label><select required class="role-select"><option value="tenant_reviewer">tenant_reviewer 审核员</option><option value="tenant_host_admin">tenant_host_admin 宿主管理员</option><option value="tenant_auditor">tenant_auditor 内审</option><option value="tenant_admin" data-owner-opt>tenant_admin 管理员（仅 TenantOwner 可授予）</option></select></div>
+    </div>
+    <p class="small muted mb-0">TenantAdmin 授予 tenant_admin → 1103（AC-SET-05）。</p>
+  </template>
+  <template id="tpl-role">
+    <div class="field"><label><span class="req">*</span>新角色</label><select required class="role-select"><option value="tenant_reviewer">tenant_reviewer</option><option value="tenant_host_admin">tenant_host_admin</option><option value="tenant_auditor">tenant_auditor</option><option value="tenant_admin" data-owner-opt>tenant_admin（仅 TenantOwner）</option></select></div>
+    <p class="small muted mb-0">需 MFA step-up；变更后 Casbin 广播重载，成员下次请求生效。</p>
+  </template>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+  /* tenant_admin 选项：非 Owner 禁用（表单在弹窗中克隆，打开时再处理） */
+  (function () {
+    new MutationObserver(function () {
+      if (Owl.me().role === 'TenantOwner') return;
+      document.querySelectorAll('.mask [data-owner-opt]').forEach(function (o) { o.disabled = true; });
+    }).observe(document.body, { childList: true });
+    document.getElementById('btn-scope').addEventListener('click', function () { Owl.toast('T-14：没有维护 host_app_admin 的方法', 'warning'); });
+    document.getElementById('btn-resend').addEventListener('click', function () { Owl.toast('T-42：没有重发邀请的方法', 'warning'); });
+  })();
+</script>
+</body>
+</html>

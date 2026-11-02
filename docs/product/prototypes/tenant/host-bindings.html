@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>上架绑定 · Owl 租户管理平台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: host-bindings   path: /host-bindings   （consoles.md §6.2）
+  meta.roles: TenantOwner、TenantAdmin、TenantHostAdmin（TenantHostAdmin 仅本宿主）
+  读方法: tenant.host_bindings.list（GET /host-bindings?state=）
+  按钮码: tenant.host_bindings.decide（{decision, reason?}，ConfirmReasonDialog）
+  MVP1：宿主绑定审批是上架主链路的一环（发布门禁 host_binding，state-machines §4）。
+  用户故事: US-HOST-03；AC-HOST-06/07、AC-REL-02
+-->
+<body data-route="host-bindings">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>上架绑定</h1>
+      <p>开发者在开发者平台申请把小程序上架到某个宿主（<code>dev.apps.host_bindings.request</code>），在此批准后发布门禁 <code>host_binding</code> 才能通过（AC-HOST-06、AC-REL-02）。</p>
+      <div class="meta-line">读 <code>tenant.host_bindings.list?state=</code> · 写 <code>tenant.host_bindings.decide</code></div>
+    </div>
+  </div>
+
+  <div class="alert info" data-host-note hidden><div class="grow">你是 <b>TenantHostAdmin</b>：只显示你负责的宿主（星河 App）的申请；操作他人宿主返回 <code>1103</code>（AC-HOST-07）。</div></div>
+
+  <section class="card" data-region="bindings" data-read="tenant.host_bindings.list" data-read-label="绑定申请队列" data-empty="没有待批准的绑定申请" data-host-scope>
+    <div class="card-title"><h2>绑定申请</h2></div>
+    <div class="filters" role="search">
+      <select aria-label="状态"><option value="requested" selected>requested 待批准</option><option value="approved">approved</option><option value="rejected">rejected</option><option value="revoked">revoked</option></select>
+      <select aria-label="宿主"><option value="">全部宿主</option><option>星河 App</option><option>星河到家 App</option></select>
+      <input type="search" placeholder="小程序名 / app_id" aria-label="关键字">
+      <button class="btn">查询</button>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>小程序</th><th>目标宿主</th><th class="hide-sm">开发者组织</th><th class="hide-md">申请人</th><th>申请时间</th><th>小程序状态</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr data-host="hst_01J3XA">
+            <td>星河扫码购<span class="sub mono">mp_app_01J4XK8M</span></td>
+            <td>星河 App<span class="sub mono">hst_01J3XA</span></td>
+            <td class="hide-sm">星河数字</td>
+            <td class="hide-md">zhao.lei@xinghe-dev</td>
+            <td>2026-11-02 09:12</td>
+            <td><span class="tag info">tenant_review</span><span class="sub">listing unlisted</span></td>
+            <td class="nowrap">
+              <button class="btn text" data-act data-perm="tenant.host_bindings.decide" data-title="批准上架 · 星河扫码购 → 星河 App" data-target="hb_01JA5C" data-reason="optional" data-desc="&lt;p class=&quot;small&quot;&gt;请求体 &lt;code&gt;{decision:&quot;approve&quot;, reason?}&lt;/code&gt;。&lt;/p&gt;" data-ok="已批准（approved），开发者已收到通知">批准</button>
+              <button class="btn text danger" data-act data-perm="tenant.host_bindings.decide" data-title="驳回上架 · 星河扫码购 → 星河 App" data-target="hb_01JA5C" data-reason="required" data-ok="已驳回（rejected）">驳回</button>
+            </td>
+          </tr>
+          <tr data-host="hst_01J3XF">
+            <td>拾光相册<span class="sub mono">mp_app_01J9SG1T</span></td>
+            <td>星河到家 App<span class="sub mono">hst_01J3XF</span></td>
+            <td class="hide-sm">拾光工作室</td>
+            <td class="hide-md">ye.qing@shiguang-dev</td>
+            <td>2026-11-01 17:40</td>
+            <td><span class="tag info">tenant_review</span></td>
+            <td class="nowrap">
+              <button class="btn text" data-act data-perm="tenant.host_bindings.decide" data-title="批准上架 · 拾光相册 → 星河到家 App" data-target="hb_01JA4X" data-reason="optional" data-ok="已批准">批准</button>
+              <button class="btn text danger" data-act data-perm="tenant.host_bindings.decide" data-title="驳回上架 · 拾光相册 → 星河到家 App" data-target="hb_01JA4X" data-reason="required" data-ok="已驳回">驳回</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small muted mt-8 mb-0">驳回原因：catalog 载荷 <code>{decision, reason?}</code> 中 reason 可选；原型对驳回按必填处理（与小程序强制下架一致），这是假设。已 <code>rejected / revoked</code> 的绑定开发者可重新申请（mp-release §4）。</p>
+  </section>
+
+  <div class="gap-note"><b>T-18 缺口：</b>已批准的绑定如何撤销：mp-release §4 写「撤销（DELETE 或宿主 suspend）→ revoked」，catalog 没有租户面的撤销方法，筛选项 <code>revoked</code> 只能来自宿主暂停。</div>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

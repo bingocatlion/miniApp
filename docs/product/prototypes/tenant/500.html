@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>500 · Owl 租户管理平台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: 500   （consoles.md §6.2 未列出，按 §5.1 常量路由 403/404/500 [搬: views/_builtin/500]，blank 布局）
+  触发: 未分类内部错误 1000（error.general），内部原因只进日志。
+-->
+<body data-layout="blank" data-title="500">
+<main id="page" class="content" style="max-width:720px;margin:48px auto">
+  <section class="card">
+    <div class="state-box" id="box">
+      <span data-logo></span>
+      <h4 id="h">500 服务异常</h4>
+      <p id="p">服务暂时出现问题（<code>1000 General</code>）。请稍后重试；如持续出现，请把下方 request_id 提供给平台支持。<br><span class="small">request_id: <code>0192f4c1-7e2d-8a1c-3b4a5c6d7e8f</code></span></p>
+      <div class="row" style="justify-content:center"><button class="btn primary" onclick="location.reload()">重试</button><a class="btn" href="home.html">返回看板</a></div>
+    </div>
+    
+  </section>
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+  document.querySelectorAll('[data-logo]').forEach(function (el) { el.innerHTML = Owl.logoHtml(true); });
+  
+</script>
+</body>
+</html>

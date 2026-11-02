@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>统计 · Owl 租户管理平台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: analytics   path: /analytics   （consoles.md §6.2）
+  meta.roles: 全部
+  读方法: tenant.analytics.query（GET /analytics/{metric}）
+  按钮码: tenant.analytics.export（POST /analytics:export，异步 CSV，TenantAll）
+  错误: 3600 AnalyticsDisabled、3601 AnalyticsUnavailable（保留上次数据，AC-ANA-04）
+  用户故事: US-ANA-02；AC-ANA-02/03/04/06
+-->
+<body data-route="analytics">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>统计</h1>
+      <p>租户维度 DAU / MAU / 启动 / 更新 / 留存，按宿主 App、小程序下钻（架构 J 节）。查询窗口受套餐 <code>analytics_retention_days</code> 限制（标准版 90 天，AC-ANA-02）。</p>
+      <div class="meta-line">读 <code>tenant.analytics.query</code> · 写 <code>tenant.analytics.export</code></div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" data-act data-perm="tenant.analytics.export" data-title="导出 CSV" data-form="#tpl-export" data-ok="导出任务已创建（exp_01JB…），完成后通过站内信通知下载（AC-ANA-03）">导出 CSV</button>
+      <button class="btn" id="btn-tasks">导出任务</button>
+    </div>
+  </div>
+
+  <section class="card">
+    <div class="filters" role="search">
+      <select aria-label="指标"><option>dau</option><option>mau</option><option>launches</option><option>update_funnel</option><option>version_distribution</option><option>retention</option></select>
+      <select aria-label="分组"><option>group_by=day</option><option>group_by=host_app</option><option>group_by=miniapp</option></select>
+      <select aria-label="宿主"><option value="">全部宿主</option><option>星河 App</option><option>星河到家 App</option></select>
+      <select aria-label="小程序"><option value="">全部小程序</option><option>星河扫码购</option><option>星河会员</option></select>
+      <input type="date" aria-label="开始日期" value="2026-10-04"> <span class="muted">至</span> <input type="date" aria-label="结束日期" value="2026-11-02">
+      <button class="btn">查询</button>
+    </div>
+    <div class="gap-note"><b>T-28 缺口：</b>catalog 中 <code>tenant.analytics.query</code> 只有路径参数 <code>{metric}</code>，query 参数为空：metric 取值、<code>group_by</code>、起止日期、按宿主 / 小程序过滤都没有定义（§7.5 的看板却使用了 <code>metric=dau,mau&amp;group_by=day</code>）。筛选项为示意。</div>
+  </section>
+
+  <div class="grid c2">
+    <section class="card" data-region="trend" data-read="tenant.analytics.query" data-read-label="趋势图">
+      <div class="card-title"><h2>DAU（按宿主堆叠）</h2></div>
+      <svg class="chart" viewBox="0 0 560 200" role="img" aria-label="按宿主堆叠的 DAU 面积图">
+        <g stroke="#eef0f3"><line x1="40" y1="20" x2="550" y2="20"/><line x1="40" y1="95" x2="550" y2="95"/><line x1="40" y1="170" x2="550" y2="170"/></g>
+        <path d="M40 170 L40 96 L120 92 L200 94 L280 88 L360 86 L440 84 L550 80 L550 170 Z" fill="var(--primary)" opacity=".75"/>
+        <path d="M40 170 L40 140 L120 138 L200 139 L280 135 L360 133 L440 132 L550 130 L550 170 Z" fill="#36ad6a" opacity=".85"/>
+        <text x="4" y="24">20万</text><text x="4" y="99">10万</text><text x="14" y="174">0</text>
+      </svg>
+      <div class="legend"><span><i style="background:var(--primary)"></i>星河 App</span><span><i style="background:#36ad6a"></i>星河到家 App</span></div>
+    </section>
+    <section class="card" data-region="table" data-read="tenant.analytics.query" data-read-label="明细表">
+      <div class="card-title"><h2>按小程序（近 30 天）</h2></div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>小程序</th><th class="num">DAU</th><th class="num">启动</th><th class="num">次日留存</th><th class="num">更新成功率</th></tr></thead>
+          <tbody>
+            <tr><td>星河扫码购</td><td class="num">96,210</td><td class="num">412 万</td><td class="num">41.2%</td><td class="num">99.1%</td></tr>
+            <tr><td>星河会员</td><td class="num">51,870</td><td class="num">188 万</td><td class="num">36.5%</td><td class="num">98.6%</td></tr>
+            <tr><td>星河到家</td><td class="num">27,330</td><td class="num">95 万</td><td class="num">28.9%</td><td class="num">97.8%</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <div class="gap-note"><b>T-27 缺口：</b>导出返回异步任务（AC-ANA-03），consoles §6.2 的组件写了 <code>ExportTaskDrawer</code>，但 catalog 没有导出任务的列表 / 查询 / 下载方法，任务状态与下载链接只能依赖站内信 <code>export.done</code>。</div>
+
+  <template id="tpl-export">
+    <div class="form cols-2">
+      <div class="field"><label><span class="req">*</span>指标</label><select required><option>dau</option><option>mau</option><option>launches</option><option>update_funnel</option></select></div>
+      <div class="field"><label>分组</label><select><option>day</option><option>host_app</option><option>miniapp</option></select></div>
+      <div class="field"><label>开始</label><input type="date" value="2026-10-04"></div>
+      <div class="field"><label>结束</label><input type="date" value="2026-11-02"></div>
+    </div>
+    <p class="small muted mb-0">载荷未定义（catalog <code>tenant.analytics.export</code> 只写「导出 CSV 异步任务」），字段为示意。导出本身写一条审计（AC-AUD-04）。</p>
+  </template>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+  document.getElementById('btn-tasks').addEventListener('click', function () {
+    Owl.drawer({ title: '导出任务（ExportTaskDrawer 示意）', html: '<div class="gap-note"><b>T-27 缺口：</b>没有任务查询方法，以下列表来源未定义。</div><ul class="timeline small"><li class="ok">exp_7Q2M · 审计 2026-10 · 已完成 · 下载链接 24h 有效<div class="when">昨天 18:02</div></li><li>exp_01JB4 · DAU 近 30 天 · 处理中<div class="when">2 分钟前</div></li></ul>' });
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小程序详情 · Owl 租户管理平台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: apps_detail   path: /apps/detail/:app   （consoles.md §6.2）
+  meta.roles: TenantOwner、TenantAdmin
+  页签（?tab=）: overview 概览 / versions 版本 / releases 发布 / caps 能力申请
+  读方法: tenant.apps.get（版本、发布无租户面读方法，见 T-21）
+  按钮码: tenant.apps.capabilities.decide + 上下架（tenant.apps.force_offline / restore / suspend / unsuspend）
+  用户故事: US-LST-02、US-APP-03（租户侧裁决）；AC-LST-03/05、AC-REL-02（host_binding 门禁）
+-->
+<body data-route="apps_detail">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>星河扫码购</h1>
+      <p><code id="app-id">mp_app_01J4XK8M</code> · 星河数字 · <span class="tag success">active</span> <span class="tag success">listed</span> · 类目 零售 / 扫码购</p>
+      <div class="meta-line">读 <code>tenant.apps.get</code> · 写 <code>tenant.apps.capabilities.decide</code> <code>tenant.apps.force_offline</code> <code>tenant.apps.suspend</code></div>
+    </div>
+    <div class="actions">
+      <a class="btn" href="apps.html">返回列表</a>
+      <button class="btn danger" data-act data-danger data-perm="tenant.apps.force_offline" data-title="强制下架 · 星河扫码购" data-target="mp_app_01J4XK8M" data-reason="required" data-confirm-name="星河扫码购" data-ok="已强制下架（tenant_offline）">强制下架</button>
+      <button class="btn danger" data-act data-danger data-perm="tenant.apps.suspend" data-title="封禁小程序 · 星河扫码购" data-target="mp_app_01J4XK8M" data-reason="required" data-confirm-name="星河扫码购" data-ok="已封禁">封禁</button>
+    </div>
+  </div>
+
+  <div data-tabs-root>
+    <div class="tabs collapsible" data-tabs data-sync-url>
+      <button data-tab="overview">概览</button><button data-tab="versions">版本</button><button data-tab="releases">发布</button><button data-tab="caps">能力申请 <span class="badge">1</span></button>
+    </div>
+
+    <section data-panel="overview">
+      <div class="card" data-region="app" data-read="tenant.apps.get" data-read-label="小程序概览">
+        <div class="card-title"><h2>概览</h2></div>
+        <div class="desc">
+          <div><span class="k">app_id</span><span class="v mono">mp_app_01J4XK8M</span></div>
+          <div><span class="k">名称（i18n）</span><span class="v">星河扫码购 / Xinghe Scan &amp; Go</span></div>
+          <div><span class="k">开发者组织</span><span class="v"><a href="developer-orgs_detail.html?org=mp_org_01J2XH7C">星河数字</a></span></div>
+          <div><span class="k">已批准能力</span><span class="v">storage、file.upload</span></div>
+          <div><span class="k">已批准 scope</span><span class="v">openid、profile</span></div>
+          <div><span class="k">上架宿主</span><span class="v">星河 App（approved）· 星河到家 App（approved）</span></div>
+          <div><span class="k">stable</span><span class="v">v4.8.2 · vc 74 · 2026-10-21 上线</span></div>
+          <div><span class="k">candidate</span><span class="v">—</span></div>
+          <div><span class="k">revision</span><span class="v">31</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section data-panel="versions">
+      <div class="card">
+        <div class="card-title"><h2>版本（示意）</h2></div>
+        <div class="gap-note"><b>T-21 缺口：</b>§6.2 要求本页展示「版本、发布」，但租户面没有 <code>tenant.versions.list / get</code>、<code>tenant.releases.list</code>，也未说明 <code>tenant.apps.get</code> 是否内嵌这些数据。以下表格为示意。</div>
+        <div class="table-wrap"><table class="table"><thead><tr><th>版本</th><th>version_code</th><th>state</th><th>提交 / 审核</th><th></th></tr></thead><tbody>
+          <tr><td>v5.0.0</td><td>77</td><td><span class="tag info">tenant_review</span></td><td>2026-11-02 提交</td><td><a class="btn text" href="reviews_detail.html?id=rv_01JA3P&amp;scenario=unclaimed">审核工作台</a></td></tr>
+          <tr><td>v4.8.2</td><td>74</td><td><span class="tag success">online</span></td><td>su.he 通过</td><td></td></tr>
+          <tr><td>v4.8.1</td><td>73</td><td><span class="tag danger">rejected</span></td><td>lin.xia 驳回</td><td></td></tr>
+          <tr><td>v4.8.0</td><td>71</td><td><span class="tag muted">superseded</span></td><td>平台复核通过</td><td></td></tr>
+        </tbody></table></div>
+      </div>
+    </section>
+
+    <section data-panel="releases">
+      <div class="card">
+        <div class="card-title"><h2>发布（示意，只读）</h2></div>
+        <div class="gap-note"><b>T-21 缺口：</b>同上，没有租户面的发布读取方法。租户对发布只读（发布由开发者 DevAdmin+ 操作）。</div>
+        <ul class="timeline small">
+          <li class="ok">created · v4.8.2 · ratio 10 · sun.yi<div class="when">2026-10-20 16:00</div></li>
+          <li class="ok">rollout · ratio 50 → 100（stable，vc 74）<div class="when">2026-10-21 10:00</div></li>
+          <li>superseded · v4.8.0<div class="when">2026-10-21 10:00</div></li>
+        </ul>
+      </div>
+    </section>
+
+    <section data-panel="caps">
+      <div class="card" data-region="caps" data-form>
+        <div class="card-title"><h2>能力 / scope 申请</h2><span class="tag warning">pending</span></div>
+        <div class="desc c2">
+          <div><span class="k">申请人</span><span class="v">zhao.lei@xinghe-dev · 2026-11-02 08:01</span></div>
+          <div><span class="k">申请理由 purpose</span><span class="v">会员手机号快捷登录；图片压缩以节省流量</span></div>
+          <div><span class="k">capabilities[]</span><span class="v"><span class="diff-add">+ media.compress</span></span></div>
+          <div><span class="k">scopes[]</span><span class="v"><span class="diff-add">+ phone</span>（<code>min_auth_tier = standard</code>，套餐满足）</span></div>
+        </div>
+        <p class="small muted mt-12">批准后并入 <code>miniapp.capabilities</code> / <code>approved_scopes</code> 并使发布快照失效；未批准时发布门禁 <code>capabilities_approved</code> 拦截（state-machines §4）。审核通过不会自动批准能力（mp-review §5）。</p>
+        <div class="row">
+          <button class="btn primary" data-act data-perm="tenant.apps.capabilities.decide" data-title="批准能力申请 · 星河扫码购" data-target="mp_app_01J4XK8M" data-form="#tpl-caps" data-ok="已批准；版本 v5.0.0 的发布门禁 capabilities_approved 将通过">批准</button>
+          <button class="btn danger" data-act data-perm="tenant.apps.capabilities.decide" data-title="驳回能力申请 · 星河扫码购" data-target="mp_app_01J4XK8M" data-desc="&lt;p class=&quot;small&quot;&gt;请求体 &lt;code&gt;{capabilities:[&quot;media.compress&quot;], scopes:[&quot;phone&quot;], decision:&quot;reject&quot;}&lt;/code&gt;，载荷没有 reason 字段（T-22）。&lt;/p&gt;" data-ok="已驳回能力申请">驳回</button>
+        </div>
+        <div class="gap-note mt-12"><b>T-22 缺口：</b><code>tenant.apps.capabilities.decide{capabilities[], scopes[], decision}</code>：能否只批准其中一部分（逐项裁决）、驳回是否需要原因并通知开发者，均未定义。</div>
+        <div class="gap-note"><b>T-09 缺口：</b>能力裁决只对 TenantOwner / TenantAdmin 开放；TenantReviewer 在审核工作台看到能力差异却无法处理，两者的先后关系未定义。</div>
+      </div>
+    </section>
+  </div>
+
+  <template id="tpl-caps">
+    <p class="small mb-8">请求体 <code>{capabilities[], scopes[], decision:"approve"}</code>；勾选要批准的项（是否允许部分批准见 T-22）：</p>
+    <div class="check-list">
+      <label class="check"><input type="checkbox" checked> capability <code>media.compress</code></label>
+      <label class="check"><input type="checkbox" checked> scope <code>phone</code></label>
+    </div>
+  </template>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>宿主 App · Owl 租户管理平台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: host-apps   path: /host-apps   （consoles.md §6.2）
+  meta.roles: TenantOwner、TenantAdmin、TenantHostAdmin（TenantHostAdmin 只见 host_app_admin 名下 App；创建 / 编辑 / 停用按钮只对 TenantAdmin+ 显示）
+  读方法: tenant.host_apps.list
+  按钮码: tenant.host_apps.create / update / suspend / unsuspend
+  载荷: {name, platforms[], bundle_ids, user_source}（catalog §4）；配额 max_host_apps（1304，AC-HOST-01）
+  用户故事: US-HOST-01；AC-HOST-01、AC-HOST-08
+-->
+<body data-route="host-apps">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>宿主 App</h1>
+      <p>登记接入 dimina SDK 的宿主 App（平台、包名 / BundleId、用户来源）。暂停后分发面返回 <code>3403 HostAppSuspended</code>，并吊销该宿主全部清单令牌与设备会话（AC-HOST-08）。</p>
+      <div class="meta-line">读 <code>tenant.host_apps.list</code> · 写 <code>tenant.host_apps.create</code> <code>tenant.host_apps.update</code> <code>tenant.host_apps.suspend</code> <code>tenant.host_apps.unsuspend</code></div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" data-act data-perm="tenant.host_apps.create" data-title="登记宿主 App" data-form="#tpl-host" data-ok="宿主 App 已登记（hst_01JB…），下一步：签发 Host Key">＋ 登记宿主 App</button>
+    </div>
+  </div>
+
+  <div class="alert info" data-host-note hidden><div class="grow">你是 <b>TenantHostAdmin</b>：只显示 <code>host_app_admin</code> 授予你的宿主（permissions.json conditions）；登记 / 编辑 / 暂停按钮仅 TenantAdmin+ 可见。</div></div>
+
+  <section class="card" data-region="hosts" data-form data-read="tenant.host_apps.list" data-read-label="宿主 App 列表" data-empty="还没有宿主 App" data-empty-action="登记宿主 App" data-empty-perm="tenant.host_apps.create" data-host-scope>
+    <div class="card-title"><h2>宿主列表 <span class="hint">配额 3 / 5（标准版 max_host_apps）</span></h2></div>
+    <div class="filters" role="search">
+      <input type="search" placeholder="名称 / host_ref / 包名" aria-label="关键字">
+      <select aria-label="状态"><option value="">全部状态</option><option>active</option><option>suspended</option></select>
+      <button class="btn">查询</button>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>宿主 App</th><th>平台</th><th class="hide-md">包名 / BundleId</th><th>用户来源</th><th class="hide-sm">Host Key</th><th class="hide-sm">宿主管理员</th><th>状态</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr data-host="hst_01J3XA">
+            <td><a href="host-apps_detail.html?host=hst_01J3XA">星河 App</a><span class="sub mono">hst_01J3XA</span></td>
+            <td><span class="tag outline plain">android</span> <span class="tag outline plain">ios</span></td>
+            <td class="hide-md mono small">com.xinghe.app<br>com.xinghe.ios</td>
+            <td><code>host</code></td>
+            <td class="hide-sm">production active · sandbox active<span class="sub">1 把 rotating（剩 5 天）</span></td>
+            <td class="hide-sm">cheng.yuan</td>
+            <td><span class="tag success">active</span></td>
+            <td class="nowrap">
+              <a class="btn text" href="host-apps_detail.html?host=hst_01J3XA">详情</a>
+              <button class="btn text" data-act data-perm="tenant.host_apps.update" data-title="编辑宿主 · 星河 App" data-target="hst_01J3XA" data-form="#tpl-host" data-desc="&lt;p class=&quot;small&quot;&gt;请求体：&lt;code&gt;{name, platforms[], bundle_ids, user_source, expected_revision?}&lt;/code&gt;（T-15）&lt;/p&gt;" data-ok="宿主已更新">编辑</button>
+              <button class="btn text danger" data-act data-danger data-perm="tenant.host_apps.suspend" data-title="暂停宿主 · 星河 App" data-target="hst_01J3XA" data-reason="required" data-confirm-name="星河 App" data-desc="&lt;div class=&quot;alert danger&quot;&gt;&lt;div class=&quot;grow&quot;&gt;暂停后：拉清单与 &lt;code&gt;dist.launch.check&lt;/code&gt; 返回 3403；该宿主全部 manifest_token、设备会话与 refresh family 被吊销（mp-auth 撤销链 R8）。恢复后不会恢复已吊销 token。&lt;/div&gt;&lt;/div&gt;" data-ok="宿主已暂停">暂停</button>
+            </td>
+          </tr>
+          <tr data-host="hst_01J3XF">
+            <td><a href="host-apps_detail.html?host=hst_01J3XF">星河到家 App</a><span class="sub mono">hst_01J3XF</span></td>
+            <td><span class="tag outline plain">android</span> <span class="tag outline plain">ios</span> <span class="tag outline plain">harmony</span></td>
+            <td class="hide-md mono small">com.xinghe.daojia<br>com.xinghe.daojia.ios<br>com.xinghe.daojia.hm</td>
+            <td><code>native</code></td>
+            <td class="hide-sm">production active</td>
+            <td class="hide-sm"><span class="muted">未指定</span></td>
+            <td><span class="tag success">active</span></td>
+            <td class="nowrap">
+              <a class="btn text" href="host-apps_detail.html?host=hst_01J3XF">详情</a>
+              <button class="btn text" data-act data-perm="tenant.host_apps.update" data-title="编辑宿主 · 星河到家 App" data-target="hst_01J3XF" data-form="#tpl-host">编辑</button>
+              <button class="btn text danger" data-act data-danger data-perm="tenant.host_apps.suspend" data-title="暂停宿主 · 星河到家 App" data-target="hst_01J3XF" data-reason="required" data-confirm-name="星河到家 App" data-ok="宿主已暂停">暂停</button>
+            </td>
+          </tr>
+          <tr data-host="hst_01J2PQ">
+            <td>星河旧版 App<span class="sub mono">hst_01J2PQ</span></td>
+            <td><span class="tag outline plain">android</span></td>
+            <td class="hide-md mono small">com.xinghe.legacy</td>
+            <td><code>host</code></td>
+            <td class="hide-sm">全部 revoked</td>
+            <td class="hide-sm"><span class="muted">未指定</span></td>
+            <td><span class="tag danger">suspended</span><span class="sub">「旧版停止维护」</span></td>
+            <td class="nowrap">
+              <a class="btn text" href="host-apps_detail.html?host=hst_01J2PQ">详情</a>
+              <button class="btn text" data-act data-perm="tenant.host_apps.unsuspend" data-title="恢复宿主 · 星河旧版 App" data-target="hst_01J2PQ" data-desc="&lt;p class=&quot;small&quot;&gt;恢复后 SDK 需重新建立设备会话（mp-identity §8）。&lt;/p&gt;" data-ok="宿主已恢复">恢复</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small muted mt-8 mb-0">配额口径：<code>host_app.state ∈ {active, suspended}</code> 计数（mp-saas §4），暂停的宿主也占名额。</p>
+  </section>
+
+  <div class="gap-note"><b>T-15 冲突：</b>permissions.json 给 <code>tenant.host_apps.update</code> 写了条件 <code>expected_revision</code>，但 catalog 中该方法 <code>revisioned=false</code>，载荷也不含 <code>expected_revision</code>（<code>host_app</code> 表有 <code>revision</code> 列）。</div>
+  <div class="gap-note"><b>T-16 缺口：</b>catalog 让 create / update / suspend / unsuspend 四个方法共用载荷 <code>{name, platforms[], bundle_ids, user_source}</code>；mp-identity §8 的 <code>suspend</code> 带 <code>reason</code>。暂停是否必填原因未定义（原型按必填演示）。</div>
+
+  <template id="tpl-host">
+    <div class="form cols-2">
+      <div class="field span-2"><label><span class="req">*</span>名称 name（租户内唯一）</label><input type="text" required value="星河 App"></div>
+      <div class="field span-2"><span class="label"><span class="req">*</span>平台 platforms[]</span>
+        <div class="row"><label class="check"><input type="checkbox" checked> android</label><label class="check"><input type="checkbox" checked> ios</label><label class="check"><input type="checkbox"> harmony</label><label class="check"><input type="checkbox"> web</label></div></div>
+      <div class="field"><label>android 包名</label><input type="text" value="com.xinghe.app"></div>
+      <div class="field"><label>ios BundleId</label><input type="text" value="com.xinghe.ios"></div>
+      <div class="field"><label>harmony bundleName</label><input type="text" placeholder="com.xinghe.hm"></div>
+      <div class="field"><label><span class="req">*</span>用户来源 user_source</label><select required><option value="host" selected>host：宿主账号映射（host_user_token）</option><option value="native">native：平台原生账号（OTP）</option></select><div class="help">宿主级设置优先于租户默认 <code>auth_policy.user_source</code>（D12）。</div></div>
+    </div>
+  </template>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>开发者组织 · Owl 租户管理平台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: developer-orgs   path: /developer-orgs   （consoles.md §6.2）
+  meta.roles: TenantOwner、TenantAdmin
+  读方法: tenant.developer_orgs.list
+  按钮码: tenant.developer_orgs.approve / suspend / unsuspend
+  规则: 组织创建后 pending，入驻审批通过 → active；驳回 → tombstoned（mp-developer §5）；配额 max_orgs（1304，AC-ORG-04）
+  用户故事: US-ORG-03；AC-ORG-02/03/04/09
+-->
+<body data-route="developer-orgs">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>开发者组织</h1>
+      <p>开发者在开发者平台创建组织并申请入驻本租户（<code>dev.orgs.create{tenant_ref}</code>），组织为 <code>pending</code> 期间不能登记小程序（AC-ORG-03）。封禁后其成员的写操作返回 1103，已上线小程序不受影响（AC-ORG-09）。</p>
+      <div class="meta-line">读 <code>tenant.developer_orgs.list</code> · 写 <code>tenant.developer_orgs.approve</code> <code>tenant.developer_orgs.suspend</code> <code>tenant.developer_orgs.unsuspend</code></div>
+    </div>
+  </div>
+
+  <div class="grid c4 mb-12">
+    <div class="stat"><div class="label">待入驻 pending</div><div class="value">2</div></div>
+    <div class="stat"><div class="label">active</div><div class="value">5</div></div>
+    <div class="stat"><div class="label">suspended</div><div class="value">1</div></div>
+    <div class="stat"><div class="label">配额 max_orgs</div><div class="value">8 / 50</div><div class="sub">pending + active + suspended 计数</div></div>
+  </div>
+
+  <section class="card" data-region="orgs" data-form data-read="tenant.developer_orgs.list" data-read-label="组织列表" data-empty="还没有开发者组织申请入驻">
+    <div class="card-title"><h2>组织列表</h2></div>
+    <div class="filters" role="search">
+      <input type="search" placeholder="组织名 / org_ref / 公司名" aria-label="关键字">
+      <select aria-label="状态"><option value="">全部状态</option><option>pending</option><option>active</option><option>suspended</option></select>
+      <button class="btn">查询</button>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>组织</th><th class="hide-sm">公司（实名资料）</th><th class="hide-md">Owner</th><th class="num hide-sm">成员</th><th class="num hide-sm">小程序</th><th>状态</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><a href="developer-orgs_detail.html?org=mp_org_01JA6S">拾光工作室</a><span class="sub mono">mp_org_01JA6S</span></td>
+            <td class="hide-sm">杭州拾光网络科技有限公司</td>
+            <td class="hide-md">ye.qing@shiguang-dev</td>
+            <td class="num hide-sm">3</td><td class="num hide-sm">0</td>
+            <td><span class="tag warning">pending</span><span class="sub">申请于 3 小时前</span></td>
+            <td class="nowrap">
+              <button class="btn text" data-act data-perm="tenant.developer_orgs.approve" data-title="批准入驻 · 拾光工作室" data-target="mp_org_01JA6S" data-desc="&lt;p class=&quot;small&quot;&gt;请求体 &lt;code&gt;{decision:&quot;approve&quot;}&lt;/code&gt;（mp-developer §5）。批准时检查配额 &lt;code&gt;max_orgs&lt;/code&gt;，超限返回 1304（AC-ORG-04）。邮件通知 Owner &lt;code&gt;org.approved&lt;/code&gt;。&lt;/p&gt;" data-ok="已批准入驻，组织 active">批准</button>
+              <button class="btn text danger" data-act data-danger data-perm="tenant.developer_orgs.approve" data-title="驳回入驻 · 拾光工作室" data-target="mp_org_01JA6S" data-reason="required" data-desc="&lt;div class=&quot;alert warning&quot;&gt;&lt;div class=&quot;grow&quot;&gt;请求体 &lt;code&gt;{decision:&quot;reject&quot;, reason}&lt;/code&gt;：组织 &lt;code&gt;pending → tombstoned&lt;/code&gt;，原因写入 &lt;code&gt;profile.reject_reason&lt;/code&gt;。不可恢复，开发者需重新创建组织。&lt;/div&gt;&lt;/div&gt;" data-ok="已驳回（tombstoned）">驳回</button>
+            </td>
+          </tr>
+          <tr>
+            <td><a href="developer-orgs_detail.html?org=mp_org_01JA7B">北岸数据</a><span class="sub mono">mp_org_01JA7B</span></td>
+            <td class="hide-sm">北岸数据服务（深圳）有限公司</td>
+            <td class="hide-md">he.an@beian-dev</td>
+            <td class="num hide-sm">1</td><td class="num hide-sm">0</td>
+            <td><span class="tag warning">pending</span><span class="sub">资质文件未上传</span></td>
+            <td class="nowrap">
+              <button class="btn text" data-act data-perm="tenant.developer_orgs.approve" data-title="批准入驻 · 北岸数据" data-target="mp_org_01JA7B" data-ok="已批准入驻">批准</button>
+              <button class="btn text danger" data-act data-danger data-perm="tenant.developer_orgs.approve" data-title="驳回入驻 · 北岸数据" data-target="mp_org_01JA7B" data-reason="required" data-ok="已驳回">驳回</button>
+            </td>
+          </tr>
+          <tr>
+            <td><a href="developer-orgs_detail.html?org=mp_org_01J2XH7C">星河数字</a><span class="sub mono">mp_org_01J2XH7C</span></td>
+            <td class="hide-sm">星河零售（集团）数字科技部</td>
+            <td class="hide-md">zhao.lei@xinghe-dev</td>
+            <td class="num hide-sm">14</td><td class="num hide-sm">31</td>
+            <td><span class="tag success">active</span></td>
+            <td class="nowrap">
+              <a class="btn text" href="developer-orgs_detail.html?org=mp_org_01J2XH7C">详情</a>
+              <button class="btn text danger" data-act data-danger data-perm="tenant.developer_orgs.suspend" data-title="封禁组织 · 星河数字" data-target="mp_org_01J2XH7C" data-reason="required" data-confirm-name="星河数字" data-desc="&lt;div class=&quot;alert danger&quot;&gt;&lt;div class=&quot;grow&quot;&gt;封禁后该组织成员的任何 mutation 返回 1103；已上线的 31 个小程序清单不受影响（AC-ORG-09）。租户内封禁不需第二审批（跨租户封禁才属于 SM §8 高危动作）。&lt;/div&gt;&lt;/div&gt;" data-ok="组织已封禁">封禁</button>
+            </td>
+          </tr>
+          <tr>
+            <td><a href="developer-orgs_detail.html?org=mp_org_01J5YF2A">云帆科技</a><span class="sub mono">mp_org_01J5YF2A</span></td>
+            <td class="hide-sm">云帆智能科技有限公司</td>
+            <td class="hide-md">gu.fan@yunfan-dev</td>
+            <td class="num hide-sm">6</td><td class="num hide-sm">7</td>
+            <td><span class="tag danger">suspended</span><span class="sub">「多次提交含外链支付的版本」</span></td>
+            <td class="nowrap">
+              <a class="btn text" href="developer-orgs_detail.html?org=mp_org_01J5YF2A">详情</a>
+              <button class="btn text" data-act data-perm="tenant.developer_orgs.unsuspend" data-title="解封组织 · 云帆科技" data-target="mp_org_01J5YF2A" data-reason="optional" data-ok="组织已解封">解封</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="gap-note"><b>T-20 缺口：</b>入驻驳回没有独立方法：catalog 只有 <code>tenant.developer_orgs.approve</code>（注释「入驻审批」，载荷空），mp-developer §5 才说明 <code>approve{decision, reason?}</code> 同时承担驳回、驳回即 <code>tombstoned</code>。「自动审批入驻」开关被放在 <code>tenant_settings.notify_channels.auto_approve_orgs</code>（通知渠道字段里），见 <a href="settings.html?tab=notify">租户设置 › 通知</a>。</div>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>审核模板 · Owl 租户管理平台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: review-templates   path: /review-templates   （consoles.md §6.2）
+  meta.roles: TenantOwner、TenantAdmin（tenant.review_templates.list/get 已对 TenantReviewer 开放，但只在工作台使用，§6.5）
+  读方法: tenant.review_templates.list、tenant.review_templates.get
+  按钮码: tenant.review_templates.create / update / delete
+  模板结构: mp-review §6 checklist = {items:[{key:^[a-z_]{2,32}$, label_i18n:{locale:text}, required, kind: bool|text|choice, choices?}]}，≤ 50 项
+  用户故事: US-REV-02；AC-REV-08
+-->
+<body data-route="review-templates">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>审核模板</h1>
+      <p>审核单在<b>提审时</b>复制「默认模板」的 checklist 作为快照（mp-review §4）；修改模板只影响之后提交的版本。每租户每 stage 恰一个默认模板；无租户模板时使用平台内置默认项。</p>
+      <div class="meta-line">读 <code>tenant.review_templates.list</code> <code>tenant.review_templates.get</code> · 写 <code>tenant.review_templates.create</code> <code>tenant.review_templates.update</code> <code>tenant.review_templates.delete</code></div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" data-act data-perm="tenant.review_templates.create" data-title="新建审核模板" data-form="#tpl-edit" data-ok="模板已创建">＋ 新建模板</button>
+    </div>
+  </div>
+
+  <div class="gap-note"><b>T-52 缺口：</b><code>tenant.review_templates.create/update</code> 在 catalog 中载荷为空：如何设为默认（是否有 <code>is_default</code> 字段、设新默认是否自动取消旧默认）、能否删除当前默认模板、<code>stage</code> 键放在哪里（schema §7 的 <code>review_template</code> 没有 stage 列，mp-review §6 说放在 checklist 根）都未定义。</div>
+
+  <section class="card" data-region="templates" data-read="tenant.review_templates.list" data-read-label="模板列表" data-empty="还没有租户模板，当前使用平台内置默认项" data-empty-action="新建模板" data-empty-perm="tenant.review_templates.create">
+    <div class="card-title"><h2>模板列表</h2><span class="hint">stage = tenant</span></div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>名称</th><th>默认</th><th class="num">项数</th><th class="num">必填</th><th class="hide-sm">最近修改</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>星河零售通用审核 v3<span class="sub mono">rtpl_01J8T3V</span></td>
+            <td><span class="tag success">is_default</span></td>
+            <td class="num">7</td><td class="num">5</td>
+            <td class="hide-sm">lin.xia · 2026-10-12</td>
+            <td class="nowrap">
+              <button class="btn text" data-open="#tpl-view-t1" data-wide data-open-title="星河零售通用审核 v3（tenant.review_templates.get）">查看</button>
+              <button class="btn text" data-act data-perm="tenant.review_templates.update" data-title="编辑模板 · 星河零售通用审核 v3" data-target="rtpl_01J8T3V" data-form="#tpl-edit" data-ok="模板已保存；在审单不受影响（快照）">编辑</button>
+              <button class="btn text danger" data-act data-danger data-perm="tenant.review_templates.delete" data-title="删除模板 · 星河零售通用审核 v3" data-target="rtpl_01J8T3V" data-confirm-name="星河零售通用审核 v3" data-desc="&lt;div class=&quot;alert warning&quot;&gt;&lt;div class=&quot;grow&quot;&gt;这是当前默认模板。删除后新提审将回落到平台内置默认项？还是被拒绝？文档未定义（T-52）。&lt;/div&gt;&lt;/div&gt;">删除</button>
+            </td>
+          </tr>
+          <tr>
+            <td>大促活动快速审核 v1<span class="sub mono">rtpl_01J9D2K</span></td>
+            <td><button class="btn text" data-act data-perm="tenant.review_templates.update" data-title="设为默认 · 大促活动快速审核 v1" data-target="rtpl_01J9D2K" data-desc="&lt;p class=&quot;small&quot;&gt;请求体假设为 &lt;code&gt;{is_default: true}&lt;/code&gt;（T-52）。&lt;/p&gt;" data-ok="已设为默认">设为默认</button></td>
+            <td class="num">3</td><td class="num">2</td>
+            <td class="hide-sm">chen.qm · 2026-10-28</td>
+            <td class="nowrap">
+              <button class="btn text" data-open="#tpl-view-t2" data-open-title="大促活动快速审核 v1">查看</button>
+              <button class="btn text" data-act data-perm="tenant.review_templates.update" data-title="编辑模板 · 大促活动快速审核 v1" data-target="rtpl_01J9D2K" data-form="#tpl-edit">编辑</button>
+              <button class="btn text danger" data-act data-danger data-perm="tenant.review_templates.delete" data-title="删除模板 · 大促活动快速审核 v1" data-target="rtpl_01J9D2K" data-confirm-name="大促活动快速审核 v1" data-ok="模板已删除">删除</button>
+            </td>
+          </tr>
+          <tr class="row-muted">
+            <td>平台内置默认项<span class="sub">tenant_id = NULL · 只读</span></td>
+            <td><span class="tag muted">回落</span></td>
+            <td class="num">5</td><td class="num">4</td>
+            <td class="hide-sm">平台</td>
+            <td class="nowrap"><button class="btn text" data-open="#tpl-view-p0" data-open-title="平台内置默认项">查看</button></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-title"><h2>字段规则（mp-review §6）</h2></div>
+    <ul class="small mb-0">
+      <li><code>key</code>：<code>^[a-z_]{2,32}$</code>，模板内唯一；裁决时 <code>checklist</code> 以 key 提交。</li>
+      <li><code>label_i18n</code>：按租户启用语言（<code>tenants.locales</code>）填写，缺失时回落 <code>default_locale</code>。</li>
+      <li><code>kind</code>：<code>bool</code>（勾选）、<code>text</code>（自由文本）、<code>choice</code>（单选，需 <code>choices</code>）。</li>
+      <li><code>required=true</code> 的项裁决时必须有值，否则 <code>1001</code>（AC-REV-08）。</li>
+      <li>每个模板 ≤ 50 项。</li>
+    </ul>
+    <div class="gap-note"><b>T-06 冲突：</b>consoles §7.2 工作台只写「NCheckbox 列表」，与 mp-review §6 的三种 kind 不一致。</div>
+    <div class="gap-note"><b>T-05 冲突：</b>工作台允许「切换模板」，而审核单在提审时已经固定了模板快照。</div>
+  </section>
+
+  <!-- 编辑表单（NDynamicInput 示意） -->
+  <template id="tpl-edit">
+    <div class="field"><label><span class="req">*</span>模板名称 name</label><input type="text" required value="星河零售通用审核 v3"></div>
+    <label class="check"><input type="checkbox" checked> 设为默认（is_default，载荷字段见 T-52）</label>
+    <div class="table-wrap">
+      <table class="table" style="min-width:640px">
+        <thead><tr><th>key</th><th>label（zh-CN / en-US）</th><th>kind</th><th>choices</th><th>必填</th><th></th></tr></thead>
+        <tbody>
+          <tr><td><input type="text" value="content_compliance" pattern="[a-z_]{2,32}"></td><td><input type="text" value="内容合规：无违法违规、无未授权品牌素材"><input type="text" value="Content compliance" class="mt-8"></td><td><select><option selected>bool</option><option>text</option><option>choice</option></select></td><td>—</td><td><input type="checkbox" checked aria-label="必填"></td><td><button class="btn text" type="button">↑</button><button class="btn text" type="button">↓</button><button class="btn text danger" type="button">删</button></td></tr>
+          <tr><td><input type="text" value="privacy_policy_present"></td><td><input type="text" value="隐私政策入口存在，且披露全部 scope 用途"><input type="text" value="Privacy policy discloses all scopes" class="mt-8"></td><td><select><option selected>bool</option><option>text</option><option>choice</option></select></td><td>—</td><td><input type="checkbox" checked aria-label="必填"></td><td><button class="btn text" type="button">↑</button><button class="btn text" type="button">↓</button><button class="btn text danger" type="button">删</button></td></tr>
+          <tr><td><input type="text" value="scan_warnings_reviewed"></td><td><input type="text" value="静态扫描 warn 项评估结论"><input type="text" value="Scan warnings assessment" class="mt-8"></td><td><select><option>bool</option><option>text</option><option selected>choice</option></select></td><td><input type="text" value="已评估，无风险 | 需修复 | 不适用"></td><td><input type="checkbox" checked aria-label="必填"></td><td><button class="btn text" type="button">↑</button><button class="btn text" type="button">↓</button><button class="btn text danger" type="button">删</button></td></tr>
+          <tr><td><input type="text" value="test_note"></td><td><input type="text" value="测试账号 / 复现路径备注"><input type="text" value="Test account / steps" class="mt-8"></td><td><select><option>bool</option><option selected>text</option><option>choice</option></select></td><td>—</td><td><input type="checkbox" aria-label="必填"></td><td><button class="btn text" type="button">↑</button><button class="btn text" type="button">↓</button><button class="btn text danger" type="button">删</button></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <button class="btn sm" type="button">＋ 添加检查项（当前 4 / 50）</button>
+    <p class="small muted mb-0">原型：表格只示意 NDynamicInput；服务端校验 key 格式、唯一性与 ≤ 50 项，失败 → 1001 <code>details.fields</code>。</p>
+  </template>
+
+  <template id="tpl-view-t1">
+    <ol class="small">
+      <li><b>content_compliance</b> · bool · 必填 — 内容合规：无违法违规、无未授权品牌素材</li>
+      <li><b>privacy_policy_present</b> · bool · 必填 — 隐私政策入口存在，且披露全部 scope 用途</li>
+      <li><b>scope_purpose_reasonable</b> · bool · 必填 — 申请的 scope 与功能匹配</li>
+      <li><b>no_external_payment</b> · bool · 必填 — 不含未声明的外部支付跳转</li>
+      <li><b>scan_warnings_reviewed</b> · choice · 必填 — 静态扫描 warn 项评估结论（已评估无风险 / 需修复 / 不适用）</li>
+      <li><b>category_match</b> · bool — 类目与实际功能一致</li>
+      <li><b>test_note</b> · text — 测试账号 / 复现路径备注</li>
+    </ol>
+  </template>
+  <template id="tpl-view-t2">
+    <ol class="small">
+      <li><b>content_compliance</b> · bool · 必填 — 活动页内容合规（大促文案、价格标示）</li>
+      <li><b>no_external_payment</b> · bool · 必填 — 不含未声明的外部支付跳转</li>
+      <li><b>test_note</b> · text — 备注</li>
+    </ol>
+  </template>
+  <template id="tpl-view-p0">
+    <p class="small">平台内置默认项（mp-review §6），<code>review_template.tenant_id IS NULL</code>，租户不可编辑：</p>
+    <ol class="small"><li>content_compliance</li><li>privacy_policy_present</li><li>scope_purpose_reasonable</li><li>no_external_payment</li><li>scan_warnings_reviewed</li></ol>
+    <div class="gap-note"><b>T-52 缺口：</b>平台模板的 required 标记和文案由谁维护未定义（运营面也没有 <code>admin.review_templates.*</code>，见运营原型 G-02）。</div>
+  </template>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

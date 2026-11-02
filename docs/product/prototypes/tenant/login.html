@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>登录 · Owl 租户管理平台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: login   path: /login/:module(pwd-login|reset-pwd|totp)?   （consoles.md §6.2，constant 路由，blank 布局；品牌 Logo / 主色已注入 §10）
+  meta.roles: —（未登录可访问）
+  方法: auth.login（POST /api/v1/tenant/auth/login，aud mp-tenant）、auth.password.reset（reset-pwd 子模块）
+  规则: Owner / Admin 强制 TOTP，force_mfa_roles 可扩展（authn-authz §7、AC-SET-06）；会话 access 1h / 空闲 2h / 绝对 12h / 并发 5
+  错误: 1100 AuthFailed（表单提示，不登出）、1104 MfaRequired（→ totp）、1200 UserDisabled、1301 TenantSuspended、1303 TenantInactive、1005 RateLimited
+  品牌: 1300（域名未绑定）→ 404 风格页（§10.4）；企业版 auth_issuer → SSO 链接（§10.3）
+  用户故事: US-TNT-05、US-I18N-01；AC-TNT-04/05、AC-SET-06
+-->
+<body data-route="login" data-layout="blank" data-title="登录">
+<main id="page">
+  <div class="login-wrap">
+
+    <section class="login-art" aria-label="产品说明">
+      <div class="row"><span id="art-logo"></span><h1 id="art-name">租户管理平台</h1></div>
+      <p class="muted">管理本企业的宿主 App、开发者组织、小程序审核与上下架、终端用户、统计与审计。</p>
+      <ul>
+        <li>访问域名：<code data-brand-domain></code>（品牌来自 <code>public.tenant_branding.get?domain=</code>）。</li>
+        <li>没有注册入口：账号由 TenantOwner / TenantAdmin 在「成员与角色」中添加，邀请邮件激活。</li>
+        <li>TenantOwner / TenantAdmin 强制 TOTP；其余角色由授权策略 <code>force_mfa_roles</code> 决定。</li>
+        <li>会话：access 1h、空闲 2h、绝对 12h、最多 5 个并发会话（aud <code>mp-tenant</code>，与开发者 / 运营面互不通用）。</li>
+      </ul>
+      <p class="small muted">Powered by Owl</p>
+    </section>
+
+    <section class="login-card" aria-label="登录">
+      <div class="row between mb-12">
+        <div class="row"><span id="card-logo"></span><h2 id="login-title">账号登录</h2></div>
+        <select id="login-locale" aria-label="语言" style="width:auto"></select>
+      </div>
+      <div id="login-alert" aria-live="polite"></div>
+
+      <!-- 子模块 pwd-login -->
+      <form id="mod-pwd" class="form" onsubmit="return false" novalidate>
+        <div class="field"><label for="u"><span class="req">*</span>用户名 / 邮箱</label><input id="u" type="text" autocomplete="username" value="lin.xia@xinghe-retail.com"></div>
+        <div class="field"><label for="p"><span class="req">*</span>口令</label><input id="p" type="password" autocomplete="current-password" value="••••••••••"></div>
+        <div class="field"><label for="cap">验证码 captcha（连续失败后必填）</label><input id="cap" type="text" placeholder="4 位字符"></div>
+        <div class="field">
+          <label for="sim">原型：模拟服务端返回</label>
+          <select id="sim">
+            <option value="1104">口令正确 → 1104 MfaRequired（进入 TOTP）</option>
+            <option value="0">口令正确，角色不强制 MFA → 直接成功</option>
+            <option value="1100">1100 AuthFailed 用户名或口令错误</option>
+            <option value="1200">1200 UserDisabled 账号已禁用</option>
+            <option value="1301">1301 TenantSuspended 租户已被封禁</option>
+            <option value="1303">1303 TenantInactive 租户待激活（pending）</option>
+            <option value="1005">1005 RateLimited 登录限流</option>
+          </select>
+        </div>
+        <button class="btn primary" id="btn-login" type="submit" style="height:38px">登录</button>
+        <a class="btn" id="sso" hidden>使用企业 SSO 登录</a>
+        <div class="row between small"><a href="?module=reset-pwd">忘记口令？</a><span class="muted">没有账号请联系本企业管理员</span></div>
+      </form>
+
+      <!-- 子模块 reset-pwd -->
+      <form id="mod-reset" class="form" onsubmit="return false" hidden>
+        <div class="field"><label for="re"><span class="req">*</span>账号邮箱</label><input id="re" type="email" value="lin.xia@xinghe-retail.com"></div>
+        <button class="btn primary" type="button" id="btn-reset">发送重置邮件</button>
+        <a href="?module=pwd-login" class="small">返回登录</a>
+        <div class="gap-note"><b>T-46 缺口：</b><code>auth.password.reset</code> 的载荷未定义（catalog §2 该行为空；同开发者原型 D-09）：是一步发邮件还是两步（token + 新口令）、邮件链接落在哪个路由都不清楚。</div>
+      </form>
+
+      <!-- 子模块 totp -->
+      <form id="mod-totp" class="form" onsubmit="return false" hidden>
+        <div class="alert info"><div class="grow">服务端返回 <code>1104 MfaRequired</code>，<code>details.challenge_id = <span id="chl">chl_01J…</span></code>。请输入身份验证器中的 6 位动态码。</div></div>
+        <div class="field">
+          <label>6 位动态码（totp）</label>
+          <div class="totp" id="totp">
+            <input inputmode="numeric" maxlength="1" aria-label="第1位"><input inputmode="numeric" maxlength="1" aria-label="第2位"><input inputmode="numeric" maxlength="1" aria-label="第3位"><input inputmode="numeric" maxlength="1" aria-label="第4位"><input inputmode="numeric" maxlength="1" aria-label="第5位"><input inputmode="numeric" maxlength="1" aria-label="第6位">
+          </div>
+          <div class="err" id="totp-err"></div>
+          <div class="help">原型：任意 6 位数字通过；<code>000000</code> 模拟动态码错误。</div>
+        </div>
+        <div class="row"><button class="btn" type="button" id="btn-back">返回</button><button class="btn primary" type="submit" id="btn-totp" style="flex:1">验证并登录</button></div>
+        <div class="gap-note"><b>T-46 缺口：</b>错误码词典没有「TOTP 动态码错误」专用码（1104 只表示需要 TOTP）。</div>
+      </form>
+
+      <div id="mod-ok" hidden>
+        <div class="result">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="#18a058" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg>
+          <h4>登录成功</h4>
+          <p>获得 <code>{access_token, refresh_token, expires_in: 3600, user}</code>；调用 <code>auth.user_info</code>（含 <code>i18n_override_etag</code>）与 <code>auth.menu</code> 生成动态路由。</p>
+          <p class="small muted">etag 与本地不同 → 拉取 <code>tenant.i18n_overrides.list?locale=</code> 并 <code>mergeLocaleMessage</code>（consoles §4）。</p>
+          <a class="btn primary mt-12" href="home.html">进入租户看板</a>
+        </div>
+      </div>
+
+      <hr>
+      <div class="gap-note"><b>T-44 缺口：</b>租户路由树只有 <code>pwd-login | reset-pwd | totp</code>：Owner / Admin 强制 MFA 的首次 TOTP 登记（<code>auth.mfa.enroll / verify</code>）、Owner 接受邀请激活租户（US-TNT-05、AC-TNT-04）、普通成员接受邀请设置口令，都没有对应路由（开发者面有 <code>invites-accept</code>）。</div>
+      <div class="gap-note"><b>T-45 冲突：</b>pending 租户：AC-TNT-05 与 mp-identity §7 规定成员调用任何租户接口返回 <code>1303</code>（只豁免 Dev 面登录与邀请接受），consoles §2 还把 1303 列入「弹窗后登出」码；但 AC-TNT-04 要求 Owner 在接受邀请后完成 TOTP 登记才把租户转为 active——Owner 在租户面登录这一步会被 1303 挡住。</div>
+      <div class="gap-note"><b>T-51 缺口：</b>在共享域名 <code>console.example.com</code> 上登录时租户如何确定：<code>auth.login</code> 载荷没有租户字段，而同一邮箱可以在多个租户各有账号（user-stories §1 边界「不同租户独立账号域」）；该域名下 <code>tenant_branding.get</code> 也查不到租户品牌。可用原型控制「品牌预览 › 平台默认品牌」查看。</div>
+      <div class="gap-note"><b>T-47 冲突：</b>consoles §2 的 <code>VITE_APP_TITLE</code> 写作「MP Console」，与对外品牌 Owl 冲突；原型标题统一用「Owl 租户管理平台」或租户品牌名。</div>
+    </section>
+  </div>
+</main>
+
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+/* 登录页本地脚本：品牌（Logo / 名称 / locales / SSO）、子模块切换（?module=）、模拟 auth.login 各返回码 */
+(function () {
+  var $ = function (s) { return document.querySelector(s); };
+  var TITLES = { 'zh-CN': '账号登录', 'en-US': 'Sign in', 'ja-JP': 'ログイン' };
+  var b = Owl.brand();
+  $('#art-logo').innerHTML = Owl.logoHtml(true); $('#card-logo').innerHTML = Owl.logoHtml();
+  $('#art-name').textContent = b.name;
+  var loc = $('#login-locale');
+  ['zh-CN', 'en-US', 'ja-JP'].filter(function (l) { return b.locales.indexOf(l) >= 0; }).forEach(function (l) { var o = document.createElement('option'); o.value = l; o.textContent = { 'zh-CN': '简体中文', 'en-US': 'English', 'ja-JP': '日本語' }[l]; if (l === Owl.locale()) o.selected = true; loc.appendChild(o); });
+  $('#login-title').textContent = TITLES[Owl.locale()] || TITLES['zh-CN'];
+  if (b.auth_issuer) { var s = $('#sso'); s.hidden = false; s.href = '#'; s.title = '企业版 auth_issuer = ' + b.auth_issuer + '（§10.3）'; s.addEventListener('click', function (e) { e.preventDefault(); Owl.toast('跳转 https://' + Owl.esc(b.auth_issuer) + '（SSO 流程未在文档中定义）', 'warning'); }); }
+
+  function show(mod) {
+    $('#mod-pwd').hidden = mod !== 'pwd-login';
+    $('#mod-reset').hidden = mod !== 'reset-pwd';
+    $('#mod-totp').hidden = mod !== 'totp';
+    $('#mod-ok').hidden = mod !== 'ok';
+    if (mod === 'totp') { var f = document.querySelector('#totp input'); if (f) f.focus(); }
+  }
+  function alertBox(html, cls) { $('#login-alert').innerHTML = html ? '<div class="alert ' + (cls || 'danger') + '" role="alert"><div class="grow">' + html + '</div></div>' : ''; }
+
+  if (b.unbound) {
+    document.querySelector('.login-card').innerHTML = '<div class="state-box"><h4>域名未绑定租户</h4><p><code>public.tenant_branding.get?domain=' + Owl.esc(b.domain) + '</code> → <code>1300 TenantNotFound</code>。按 consoles §10.4 显示 404 风格页，不展示登录表单。</p><a class="btn" href="404.html?reason=domain">查看 404 页</a></div>';
+    return;
+  }
+  var m = /[?&]module=([^&]+)/.exec(location.search);
+  show(m ? (m[1] === 'totp' ? 'totp' : m[1] === 'reset-pwd' ? 'reset-pwd' : 'pwd-login') : 'pwd-login');
+
+  loc.addEventListener('change', function (e) { $('#login-title').textContent = TITLES[e.target.value]; Owl.toast('语言已切换为 ' + e.target.value + '（选项受品牌 locales[] 限制；登录后以 userInfo.locale 为准）', 'success'); });
+
+  $('#btn-login').addEventListener('click', function () {
+    var u = $('#u').value.trim(), p = $('#p').value.trim();
+    if (!u || !p) { alertBox('<span class="t">1001 InvalidParams</span>请填写用户名和口令'); return; }
+    var code = $('#sim').value;
+    if (code === '1100') { alertBox('<span class="t">1100 AuthFailed</span>用户名或口令错误（<code>error.auth.failed</code>）。该码不触发登出，只在表单提示（consoles §2）。'); return; }
+    if (code === '1200') { alertBox('<span class="t">1200 UserDisabled</span>账号已被停用，请联系本企业管理员。'); return; }
+    if (code === '1301') { alertBox('<span class="t">1301 TenantSuspended</span>本租户已被平台封禁（<code>error.tenant.suspended</code>），所有面拒绝访问。'); return; }
+    if (code === '1303') { alertBox('<span class="t">1303 TenantInactive</span>租户尚未激活（pending）：TenantOwner 需先接受邀请并完成 TOTP 登记（AC-TNT-04 / 05）。<br><span class="small">见下方 T-44、T-45。</span>', 'warning'); return; }
+    if (code === '1005') {
+      alertBox('<span class="t">1005 RateLimited</span>登录尝试过于频繁，<b data-countdown-sec="60"></b>（<code>Retry-After: 60</code>），期间登录按钮禁用。', 'warning');
+      $('#btn-login').disabled = true; Owl.regate();
+      setTimeout(function () { $('#btn-login').disabled = false; }, 60000);
+      return;
+    }
+    alertBox('');
+    if (code === '0') { show('ok'); return; }
+    $('#chl').textContent = 'chl_01J' + Math.random().toString(36).slice(2, 8).toUpperCase();
+    show('totp');
+  });
+  $('#btn-reset').addEventListener('click', function () { Owl.toast('已调用 auth.password.reset（载荷未定义，T-46）', 'success'); });
+
+  var ins = Array.prototype.slice.call(document.querySelectorAll('#totp input'));
+  ins.forEach(function (inp, i) { inp.addEventListener('input', function () { if (inp.value && ins[i + 1]) ins[i + 1].focus(); }); });
+  $('#btn-back').addEventListener('click', function () { show('pwd-login'); });
+  $('#btn-totp').addEventListener('click', function () {
+    var v = ins.map(function (i) { return i.value; }).join('');
+    if (!/^\d{6}$/.test(v)) { $('#totp-err').textContent = '请输入 6 位数字'; return; }
+    if (v === '000000') { $('#totp-err').textContent = '动态码不正确或已过期，请重新输入（challenge 仍有效）'; return; }
+    $('#totp-err').textContent = ''; alertBox(''); show('ok');
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>站点地图 · Owl 租户管理平台原型</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  原型入口（不是产品路由）。列出 consoles.md §6.2 tenant 路由树的全部页面，每页一句用途。
+  使用 blank 布局：只显示黄色原型控制条，可在此先选「角色视角」与「品牌预览」再进入页面。
+-->
+<body data-layout="blank" data-title="站点地图">
+<main id="page" class="content" style="max-width:1280px;margin:0 auto">
+
+  <header class="page-head">
+    <div>
+      <h1>Owl 租户管理平台 · 可点击原型</h1>
+      <p>多租户小程序 SaaS 开放平台中，租户（企业客户）使用的控制台（<code>apps/tenant</code>，<code>console.example.com</code> + 租户自定义域名，API <code>/api/v1/tenant</code>，aud <code>mp-tenant</code>）。页面逐一对应 <code>docs/detailed-design/frontend/consoles.md</code> §6.2 路由树。</p>
+      <p class="small">顶部黄色条：「角色视角」切换 5 个租户角色（菜单与按钮按 <code>permissions.json</code> 门控）；「状态切换」演示 §11 状态；「下一次提交返回」注入错误码；「品牌预览」演示 §10 品牌注入。详见 <a href="README.md">README.md</a>。</p>
+    </div>
+    <div class="actions"><a class="btn primary" href="login.html">从登录开始</a><a class="btn" href="home.html">直接进入看板</a><a class="btn" href="reviews.html">审核队列（MVP1 重点）</a></div>
+  </header>
+
+  <div class="alert info"><div class="grow"><span class="t">2026-11-02 用户决定</span>MVP1 的单级审核由租户承担：<a href="reviews.html">审核队列</a> 与 <a href="reviews_detail.html?id=rv_01JA3P&amp;scenario=mine">审核工作台</a> 是 MVP1 上架主链路（开发者提审 → 租户审核 → 发布）的关键页面；平台复核（运营后台）属于第二级，放到 MVP2。相关文档冲突见 README T-01。</div></div>
+
+  <section class="card">
+    <div class="card-title"><h2>常量路由</h2></div>
+    <div class="hub-list">
+      <a class="hub-item" href="login.html"><b>登录</b><span><code>login</code> · 口令登录 / 找回口令 / TOTP 三个子模块，品牌 Logo 与主色已注入；演示 1104 / 1100 / 1200 / 1301 / 1303 / 1005。</span></a>
+      <a class="hub-item" href="403.html"><b>403 无权访问</b><span><code>403</code> · meta.roles 不满足或 1103。</span></a>
+      <a class="hub-item" href="404.html"><b>404 不存在</b><span><code>404</code> · 未知路由；<a href="404.html?reason=domain">?reason=domain</a> 为「域名未绑定租户」（1300）。</span></a>
+      <a class="hub-item" href="500.html"><b>500 服务异常</b><span><code>500</code> · 1000 General，显示 request_id。</span></a>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-title"><h2>概览</h2></div>
+    <div class="hub-list">
+      <a class="hub-item" href="home.html"><b>租户看板</b><span><code>home</code> · 6 个统计卡、DAU / MAU 趋势、按宿主启动、版本分布、更新漏斗、配额卡（§7.5）。</span></a>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-title"><h2>宿主与开发者</h2></div>
+    <div class="hub-list">
+      <a class="hub-item" href="host-apps.html"><b>宿主 App</b><span><code>host-apps</code> · 登记、编辑、暂停 / 恢复宿主 App；TenantHostAdmin 只见自己负责的宿主。</span></a>
+      <a class="hub-item" href="host-apps_detail.html?host=hst_01J3XA"><b>宿主详情</b><span><code>host-apps_detail</code> · 资料、Host Key（签发 / 轮换 / 吊销，secret 一次展示）、上架绑定、推送凭据。</span></a>
+      <a class="hub-item" href="host-bindings.html"><b>上架绑定</b><span><code>host-bindings</code> · 待批准的「小程序上架到宿主」申请，批准后发布门禁 host_binding 通过。</span></a>
+      <a class="hub-item" href="developer-orgs.html"><b>开发者组织</b><span><code>developer-orgs</code> · 入驻审批（批准 / 驳回）、封禁 / 解封。</span></a>
+      <a class="hub-item" href="developer-orgs_detail.html?org=mp_org_01J2XH7C"><b>组织详情</b><span><code>developer-orgs_detail</code> · 组织资料、成员、小程序、用量（后三者无读取方法，示意）。</span></a>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-title"><h2>小程序与审核</h2></div>
+    <div class="hub-list">
+      <a class="hub-item" href="apps.html"><b>小程序</b><span><code>apps</code> · 本租户小程序，强制下架 / 恢复上架、封禁 / 解封。</span></a>
+      <a class="hub-item" href="apps_detail.html?app=mp_app_01J4XK8M&amp;tab=caps"><b>小程序详情</b><span><code>apps_detail</code> · 概览、版本、发布（只读示意）、能力 / scope 申请裁决。</span></a>
+      <a class="hub-item" href="reviews.html"><b>审核队列</b><span><code>reviews</code> · stage=tenant 待审版本，领取 / 释放，due_at 倒计时，本人提交拦截。</span></a>
+      <a class="hub-item" href="reviews_detail.html?id=rv_01JA3P&amp;scenario=mine"><b>审核工作台</b><span><code>reviews_detail</code> · 版本信息、校验报告、包结构、能力差异、历史；模板 checklist；通过 / 驳回；8 个场景。</span></a>
+      <a class="hub-item" href="review-templates.html"><b>审核模板</b><span><code>review-templates</code> · checklist 模板增删改（bool / text / choice，必填项）。</span></a>
+      <a class="hub-item" href="featured.html"><b>推荐位</b><span><code>featured</code> · 按 slot（可选限定宿主）拖拽排序推荐的小程序。</span></a>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-title"><h2>终端用户</h2></div>
+    <div class="hub-list">
+      <a class="hub-item" href="users.html"><b>终端用户</b><span><code>users</code> · 本租户终端用户，封禁 / 解封。</span></a>
+      <a class="hub-item" href="users_detail.html?usr=mp_usr_01JB2Q"><b>用户详情</b><span><code>users_detail</code> · 用户的授权记录，撤销授权。</span></a>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-title"><h2>数据</h2></div>
+    <div class="hub-list">
+      <a class="hub-item" href="search.html"><b>租户内检索</b><span><code>search</code> · 小程序 / 组织 / 版本全文检索，3500 / 3501 状态。</span></a>
+      <a class="hub-item" href="analytics.html"><b>统计</b><span><code>analytics</code> · 按宿主 / 小程序下钻，导出 CSV（异步）。</span></a>
+      <a class="hub-item" href="audit.html"><b>审计</b><span><code>audit</code> · 本租户全部写操作、详情 JSON、导出。</span></a>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-title"><h2>租户</h2></div>
+    <div class="hub-list">
+      <a class="hub-item" href="settings.html"><b>租户设置</b><span><code>settings</code> · 基本信息（含注销申请）、审核模式、语言、品牌、自定义域名、授权策略、词条覆盖、通知 8 个页签。</span></a>
+      <a class="hub-item" href="members.html"><b>成员与角色</b><span><code>members</code> · 添加成员、改角色（tenant_admin 仅 Owner 任免）、移除。</span></a>
+      <a class="hub-item" href="usage.html"><b>配额用量</b><span><code>usage</code> · 套餐配额进度条（&gt; 80% 黄、&gt; 95% 红）与等级开关。</span></a>
+    </div>
+  </section>
+
+  <section class="card small">
+    <b>快速入口（按角色）</b>
+    <ul class="mb-0">
+      <li><a href="reviews.html?role=reviewer">以 TenantReviewer 打开审核队列</a> · <a href="host-apps.html?role=host">以 TenantHostAdmin 打开宿主 App</a> · <a href="audit.html?role=auditor">以 TenantAuditor 打开审计</a> · <a href="settings.html?role=owner&amp;tab=review-mode">以 TenantOwner 打开审核模式</a></li>
+      <li>品牌：<a href="home.html?brand=qinghe">青禾医疗（企业版、自定义 issuer）</a> · <a href="settings.html?brand=lowcon&amp;tab=branding">低对比主色</a> · <a href="home.html?brand=failed">品牌接口失败</a> · <a href="login.html?brand=unbound">域名未绑定</a> · <a href="login.html?brand=owl">平台默认域名</a></li>
+    </ul>
+  </section>
+
+  <div class="gap-note"><b>T-47 冲突：</b>consoles §2 的 <code>VITE_APP_TITLE</code> 是「MP Console」，与对外品牌 Owl 冲突。<b>T-51 缺口：</b>共享域名 console.example.com 上无法确定租户。</div>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
