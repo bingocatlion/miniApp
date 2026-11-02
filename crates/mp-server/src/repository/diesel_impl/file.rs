@@ -5,6 +5,7 @@ use chrono::Utc;
 use diesel::prelude::*;
 use uuid::Uuid;
 
+use super::tenant_tx::{SystemScope, TenantTx};
 use crate::db::DbPool;
 use crate::models::file::{
     AttachmentEncryptType as ModelEncryptType, FileContentType as ModelContentType,
@@ -18,6 +19,17 @@ use crate::repository::{
     PagedResult, Pagination, RepositoryError, StorageMode, UpdateFileEntity, UploadStatus,
 };
 use crate::schema::files;
+
+/// Tenant owning file `id` (system read; files are resolved by globally unique ids).
+fn file_tenant(conn: &mut diesel::PgConnection, id: Uuid) -> Result<Option<Uuid>, RepositoryError> {
+    TenantTx::run_system(conn, SystemScope::OpsReadonly, |c| {
+        Ok(files::table
+            .find(id)
+            .select(files::tenant_id)
+            .first::<Uuid>(c)
+            .optional()?)
+    })
+}
 
 /// Diesel 文件 Repository
 pub struct DieselFileRepository {
@@ -97,12 +109,15 @@ impl FileRepository for DieselFileRepository {
                 let mut conn = pool.get()?;
                 let db_id = crate::db_types::as_db_uuid(id);
 
-                let file = files::table
-                    .find(db_id)
-                    .filter(files::deleted_at.is_null())
-                    .select(DieselFileEntity::as_select())
-                    .first(&mut conn)
-                    .optional()?;
+                // File ids are globally unique and resolved before the tenant is known: system read.
+                let file = TenantTx::run_system(&mut conn, SystemScope::OpsReadonly, |c| {
+                    Ok(files::table
+                        .find(db_id)
+                        .filter(files::deleted_at.is_null())
+                        .select(DieselFileEntity::as_select())
+                        .first(c)
+                        .optional()?)
+                })?;
 
                 Ok(file.map(FileEntity::from))
             })
@@ -120,12 +135,14 @@ impl FileRepository for DieselFileRepository {
             tokio::task::spawn_blocking(move || {
                 let mut conn = pool.get()?;
 
-                let file = files::table
-                    .filter(files::file_id.eq(&file_id))
-                    .filter(files::deleted_at.is_null())
-                    .select(DieselFileEntity::as_select())
-                    .first(&mut conn)
-                    .optional()?;
+                let file = TenantTx::run_system(&mut conn, SystemScope::OpsReadonly, |c| {
+                    Ok(files::table
+                        .filter(files::file_id.eq(&file_id))
+                        .filter(files::deleted_at.is_null())
+                        .select(DieselFileEntity::as_select())
+                        .first(c)
+                        .optional()?)
+                })?;
 
                 Ok(file.map(FileEntity::from))
             })
@@ -149,15 +166,17 @@ impl FileRepository for DieselFileRepository {
             tokio::task::spawn_blocking(move || {
                 let mut conn = pool.get()?;
 
-                let file = files::table
-                    .filter(files::tenant_id.eq(tenant_id))
-                    .filter(files::bucket.eq(&bucket))
-                    .filter(files::md5_hash.eq(&md5))
-                    .filter(files::upload_status.eq(ModelUploadStatus::Completed))
-                    .filter(files::deleted_at.is_null())
-                    .select(DieselFileEntity::as_select())
-                    .first(&mut conn)
-                    .optional()?;
+                let file = TenantTx::run(&mut conn, tenant_id, |c| {
+                    Ok(files::table
+                        .filter(files::tenant_id.eq(tenant_id))
+                        .filter(files::bucket.eq(&bucket))
+                        .filter(files::md5_hash.eq(&md5))
+                        .filter(files::upload_status.eq(ModelUploadStatus::Completed))
+                        .filter(files::deleted_at.is_null())
+                        .select(DieselFileEntity::as_select())
+                        .first(c)
+                        .optional()?)
+                })?;
 
                 Ok(file.map(FileEntity::from))
             })
@@ -208,10 +227,13 @@ impl FileRepository for DieselFileRepository {
                     processing_error_json: file.processing_error_json,
                 };
 
-                let created: DieselFileEntity = diesel::insert_into(files::table)
-                    .values(new_file)
-                    .returning(DieselFileEntity::as_returning())
-                    .get_result(&mut conn)?;
+                let tenant_id = new_file.tenant_id;
+                let created: DieselFileEntity = TenantTx::run(&mut conn, tenant_id, |c| {
+                    Ok(diesel::insert_into(files::table)
+                        .values(new_file)
+                        .returning(DieselFileEntity::as_returning())
+                        .get_result(c)?)
+                })?;
 
                 Ok(FileEntity::from(created))
             })
@@ -252,10 +274,18 @@ impl FileRepository for DieselFileRepository {
                     processing_error_json: file.processing_error_json,
                 };
 
-                let updated: DieselFileEntity = diesel::update(files::table.find(db_id))
+                let tenant_id =
+                    file_tenant(&mut conn, db_id)?.ok_or(diesel::result::Error::NotFound)?;
+                let updated: DieselFileEntity = TenantTx::run(&mut conn, tenant_id, |c| {
+                    Ok(diesel::update(
+                        files::table
+                            .find(db_id)
+                            .filter(files::tenant_id.eq(tenant_id)),
+                    )
                     .set(update)
                     .returning(DieselFileEntity::as_returning())
-                    .get_result(&mut conn)?;
+                    .get_result(c)?)
+                })?;
 
                 Ok(FileEntity::from(updated))
             })
@@ -277,12 +307,20 @@ impl FileRepository for DieselFileRepository {
                 let mut conn = pool.get()?;
                 let db_id = crate::db_types::as_db_uuid(id);
 
-                diesel::update(files::table.find(db_id))
-                    .set((
-                        files::uploaded_parts.eq(Some(uploaded_parts)),
-                        files::upload_status.eq(ModelUploadStatus::Uploading),
-                    ))
-                    .execute(&mut conn)?;
+                if let Some(tenant_id) = file_tenant(&mut conn, db_id)? {
+                    TenantTx::run(&mut conn, tenant_id, |c| {
+                        Ok(diesel::update(
+                            files::table
+                                .find(db_id)
+                                .filter(files::tenant_id.eq(tenant_id)),
+                        )
+                        .set((
+                            files::uploaded_parts.eq(Some(uploaded_parts)),
+                            files::upload_status.eq(ModelUploadStatus::Uploading),
+                        ))
+                        .execute(c)?)
+                    })?;
+                }
 
                 Ok(())
             })
@@ -300,9 +338,17 @@ impl FileRepository for DieselFileRepository {
                 let mut conn = pool.get()?;
                 let db_id = crate::db_types::as_db_uuid(id);
 
-                diesel::update(files::table.find(db_id))
-                    .set(files::deleted_at.eq(Some(crate::db_types::as_db_time(Utc::now()))))
-                    .execute(&mut conn)?;
+                if let Some(tenant_id) = file_tenant(&mut conn, db_id)? {
+                    TenantTx::run(&mut conn, tenant_id, |c| {
+                        Ok(diesel::update(
+                            files::table
+                                .find(db_id)
+                                .filter(files::tenant_id.eq(tenant_id)),
+                        )
+                        .set(files::deleted_at.eq(Some(crate::db_types::as_db_time(Utc::now()))))
+                        .execute(c)?)
+                    })?;
+                }
 
                 Ok(())
             })
@@ -367,16 +413,23 @@ impl FileRepository for DieselFileRepository {
                     count_query = count_query.filter(files::bucket.eq(bucket.clone()));
                 }
 
-                let total: i64 = count_query.count().get_result(&mut conn)?;
-
                 // Get paginated results
                 let offset = (pagination.page.saturating_sub(1)) * pagination.page_size;
-                let items: Vec<DieselFileEntity> = query
-                    .order(files::created_at.desc())
-                    .offset(offset as i64)
-                    .limit(pagination.page_size as i64)
-                    .select(DieselFileEntity::as_select())
-                    .load(&mut conn)?;
+                let read = |c: &mut diesel::PgConnection| {
+                    let total: i64 = count_query.count().get_result(c)?;
+                    let items: Vec<DieselFileEntity> = query
+                        .order(files::created_at.desc())
+                        .offset(offset as i64)
+                        .limit(pagination.page_size as i64)
+                        .select(DieselFileEntity::as_select())
+                        .load(c)?;
+                    Ok((total, items))
+                };
+                // Tenant-scoped when the filter names the tenant; operator / uploader listings are system reads.
+                let (total, items) = match filter.tenant_id {
+                    Some(tenant_id) => TenantTx::run(&mut conn, tenant_id, read)?,
+                    None => TenantTx::run_system(&mut conn, SystemScope::OpsReadonly, read)?,
+                };
 
                 Ok(PagedResult {
                     items: items.into_iter().map(FileEntity::from).collect(),

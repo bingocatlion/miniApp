@@ -70,14 +70,14 @@
 - [x] 7.2 `TenantTx::run`（事务局部 `ab.tenant_id`）与连接复用不泄漏；验证：`should_have_empty_tenant_setting_when_connection_reused_after_commit` 通过
 - [x] 7.3 `TenantTx::run_system(SystemScope)`：system tenant UUID + `SET LOCAL ROLE mp_ops_readonly | mp_<d>_worker`，写白名单 `tenants`、`tenant_plan`、`approval`、`audit_log`；验证：`should_reject_system_write_when_table_not_whitelisted` 与白名单写成功两例通过
 - [x] 7.4 `assert_tenant_predicate!`（diesel Instrumentation + `pg_query`，识别 `tenant_id` 谓词或 `/* system */`）；验证：故意遗漏谓词的夹具仓储测试失败并输出 SQL，带 system 标记的查询通过
-- [ ] 7.5 共有用例套件 `tenant_rls_shared_cases!`（未设租户 0 行、未设租户写拒绝、租户 B 看不到 A），应用到第 4 组全部仓储测试与本 change 新增的全部仓储（`rls-exempt.json` 的 `exempt` 表除外）；`docs/migration/tenant-predicate-backlog.md` 清零；验证：`cargo test -p mp-server --test '*_postgres_contract_test'` 全绿且 backlog 文件为空
+- [x] 7.5 共有用例套件 `tenant_rls_shared_cases!`（未设租户 0 行、未设租户写拒绝、租户 B 看不到 A），应用到第 4 组全部仓储测试与本 change 新增的全部仓储（`rls-exempt.json` 的 `exempt` 表除外）；`docs/migration/tenant-predicate-backlog.md` 中 f2 负责的条目清零（用户决定 2026-11-02 方案 C：user / 会话 / 会话 outbox 仓储归 f3 任务 2.10 清零）；验证：`cargo test -p mp-server --test '*_postgres_contract_test'` 全绿，`repository_tenant_predicate_test` 通过，backlog 的 f2 小节为空
 - [ ] 7.6 服务启动拒绝属主角色连接；验证：`should_fail_startup_when_connection_role_owns_tables` 通过
 - [ ] 7.7 Casbin 域隔离：用夹具策略验证跨域角色无效与 `*` 域平台角色；验证：`casbin_domain_isolation_test` 两例通过（真实种子策略依赖 f3 的 Casbin 种子任务，届时复跑 CT-04）
 
 ## 8. 闸口 G2（第 6 周，BE1）
 
 - [ ] 8.1 删除 f1 workflow 中 `crates/mp-server` 的 `NOT_YET_PRESENT` 豁免，使编译矩阵、`contract-pg17`、`migrations` 作业对 mp-server 真正阻断；验证：workflow 中该豁免行已删除，主干对应作业绿
-- [ ] 8.2 G2 证据：默认 feature 严格模式全绿；RLS 未设租户必拒（7.5 套件）；`db/migrations` 0000–0014 空库 up + roles + rls + `mp-migrate check` 通过；验证：`docs/gates/G2-f2.md` 记录 CI 运行链接、测试计数与 `mp-migrate status` 输出，由 BE2 复核
+- [ ] 8.2 G2 证据：默认 feature 严格模式全绿；RLS 未设租户必拒（7.5 套件）；tenant-predicate-backlog 中 f2 负责的条目为零（f3 负责的条目在 f3 闸口清零）；`db/migrations` 0000–0014 空库 up + roles + rls + `mp-migrate check` 通过；验证：`docs/gates/G2-f2.md` 记录 CI 运行链接、测试计数与 `mp-migrate status` 输出，由 BE2 复核
 
 ## 9. 幂等（第 7 周，BE1）
 - [ ] 9.1 `mp-infra::idempotency` 仓储：`(tenant_id, surface, principal, request_id)` 查询与插入、24h `expires_at`；验证：CT-05 `idempotency_repository_postgres_contract_test` 的同键同哈希回放、不同哈希、过期三例与 RLS 共有用例通过

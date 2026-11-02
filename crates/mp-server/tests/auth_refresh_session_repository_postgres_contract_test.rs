@@ -247,3 +247,16 @@ fn postgres_auth_refresh_session_repository_real_diesel_path_emits_slow_query_lo
         "postgres diesel auth refresh session slow-query logs must stay sanitized: {output}"
     );
 }
+
+// f2 task 7.5: the shared RLS cases for public.auth_refresh_sessions.
+#[macro_use]
+#[path = "support/tenant_rls_cases.rs"]
+mod tenant_rls_cases;
+
+tenant_rls_shared_cases! {
+    auth_refresh_sessions_rls,
+    table: "public.auth_refresh_sessions",
+    role: "mp_identity_app",
+    key: "tenant_id",
+    seed: |t: uuid::Uuid, n: i64| format!("INSERT INTO public.auth_refresh_sessions (token_hash, tenant_id, app_id, user_id, device_id, protocol_session_id, auth_session_id, token_prefix, expires_at) VALUES ('rls-hash-{n}', '{t}', 1, {n}, 1, 1, '{}', 'rls{n}', now() + interval '1 day')", uuid::Uuid::from_u128(0xa5_0000 + n as u128)),
+}

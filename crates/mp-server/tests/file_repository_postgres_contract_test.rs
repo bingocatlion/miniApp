@@ -196,3 +196,26 @@ fn postgres_file_repository_real_diesel_path_emits_slow_query_log() {
         "postgres diesel file slow-query logs must stay sanitized: {output}"
     );
 }
+
+// f2 task 7.5: the shared RLS cases for public.files.
+#[macro_use]
+#[path = "support/tenant_rls_cases.rs"]
+mod tenant_rls_cases;
+
+tenant_rls_shared_cases! {
+    files_rls,
+    table: "public.files",
+    role: "mp_file_app",
+    key: "tenant_id",
+    seed: |t: uuid::Uuid, n: i64| format!(
+        "INSERT INTO public.files (id, tenant_id, uploader_id, file_id, original_name, file_size, md5_hash, bucket, storage_path) \
+         VALUES ('{}', '{t}', {}, 'rls-file-{n}', 'f.bin', 1, '0123456789abcdef0123456789abcdef', 'b', 'p')",
+        uuid::Uuid::from_u128(0xf1_0000 + n as u128),
+        7_600_000 + n
+    ),
+    prereq: |t: uuid::Uuid, n: i64| format!(
+        "INSERT INTO public.users (id, tenant_id, username, email, password_hash) \
+         VALUES ({}, '{t}', 'rls_f{n}', 'rlsf{n}@x.test', 'h');",
+        7_600_000 + n
+    ),
+}

@@ -9,32 +9,89 @@ use diesel::connection::{Connection, Instrumentation, InstrumentationEvent};
 use diesel::pg::PgConnection;
 use std::sync::{Arc, Mutex};
 
+/// Captured statements of one connection, shared by nested captures (`run_system` inside
+/// `assert_tenant_predicate!`).
+type Sink = Arc<Mutex<Vec<String>>>;
+
+/// Active sinks by connection address (a pooled connection keeps its address across checkouts).
+fn sinks() -> &'static Mutex<std::collections::HashMap<usize, Sink>> {
+    static SINKS: std::sync::OnceLock<Mutex<std::collections::HashMap<usize, Sink>>> =
+        std::sync::OnceLock::new();
+    SINKS.get_or_init(Default::default)
+}
+
 /// Statements captured on one connection between [`SqlCapture::install`] and [`SqlCapture::finish`].
+///
+/// The outermost capture owns the instrumentation; a nested capture on the same connection reuses it and only
+/// returns the statements recorded after it started.
 pub struct SqlCapture {
-    statements: Arc<Mutex<Vec<String>>>,
+    key: usize,
+    sink: Sink,
+    start: usize,
+    owner: bool,
 }
 
 impl SqlCapture {
-    /// Installs the capturing instrumentation on `conn` (replacing none: pooled connections carry no other one).
+    /// Starts capturing on `conn` (or joins the capture already active on it).
     pub fn install(conn: &mut PgConnection) -> Self {
-        let statements: Arc<Mutex<Vec<String>>> = Arc::default();
-        let sink = statements.clone();
+        let key = conn as *const PgConnection as usize;
+        let mut map = sinks().lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(sink) = map.get(&key) {
+            let start = sink.lock().map(|v| v.len()).unwrap_or(0);
+            return Self {
+                key,
+                sink: sink.clone(),
+                start,
+                owner: false,
+            };
+        }
+        let sink: Sink = Arc::default();
+        map.insert(key, sink.clone());
+        let writer = sink.clone();
         conn.set_instrumentation(move |event: InstrumentationEvent<'_>| {
-            if let InstrumentationEvent::StartQuery { query, .. } = event {
-                if let Ok(mut v) = sink.lock() {
-                    v.push(query.to_string());
+            let entry = match event {
+                InstrumentationEvent::StartQuery { query, .. } => Some(query.to_string()),
+                InstrumentationEvent::CommitTransaction { depth, .. }
+                | InstrumentationEvent::RollbackTransaction { depth, .. }
+                    if depth.get() == 1 =>
+                {
+                    Some(TX_END.to_string())
                 }
+                _ => None,
+            };
+            if let (Some(entry), Ok(mut v)) = (entry, writer.lock()) {
+                v.push(entry);
             }
         });
-        Self { statements }
+        Self {
+            key,
+            sink,
+            start: 0,
+            owner: true,
+        }
     }
 
-    /// Removes the instrumentation and returns the captured statements in execution order.
+    /// Returns the statements recorded since [`SqlCapture::install`]; the outermost capture also removes the
+    /// instrumentation.
     pub fn finish(self, conn: &mut PgConnection) -> Vec<String> {
-        conn.set_instrumentation(None::<Box<dyn Instrumentation>>);
-        std::mem::take(&mut *self.statements.lock().unwrap_or_else(|p| p.into_inner()))
+        let recorded: Vec<String> = self
+            .sink
+            .lock()
+            .map(|v| v.get(self.start..).unwrap_or_default().to_vec())
+            .unwrap_or_default();
+        if self.owner {
+            conn.set_instrumentation(None::<Box<dyn Instrumentation>>);
+            sinks()
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .remove(&self.key);
+        }
+        recorded
     }
 }
+
+/// Pseudo statement recorded when an outermost transaction commits or rolls back.
+pub const TX_END: &str = "-- <transaction end>";
 
 /// Strips diesel's `-- binds: [...]` debug suffix from a captured statement.
 fn sql_text(captured: &str) -> &str {
@@ -63,17 +120,20 @@ pub fn dml_targets(captured: &str) -> Result<Vec<String>, String> {
 
 /// First write target outside `whitelist` among `statements`, if any.
 pub fn first_write_outside(statements: &[String], whitelist: &[&str]) -> Option<(String, String)> {
-    statements.iter().find_map(|stmt| {
-        let targets = match dml_targets(stmt) {
-            Ok(t) => t,
-            // An unparseable statement cannot be proven safe.
-            Err(e) => return Some((format!("<unparseable: {e}>"), stmt.clone())),
-        };
-        targets
-            .into_iter()
-            .find(|t| !whitelist.contains(&t.as_str()))
-            .map(|t| (t, stmt.clone()))
-    })
+    statements
+        .iter()
+        .filter(|s| s.as_str() != TX_END)
+        .find_map(|stmt| {
+            let targets = match dml_targets(stmt) {
+                Ok(t) => t,
+                // An unparseable statement cannot be proven safe.
+                Err(e) => return Some((format!("<unparseable: {e}>"), stmt.clone())),
+            };
+            targets
+                .into_iter()
+                .find(|t| !whitelist.contains(&t.as_str()))
+                .map(|t| (t, stmt.clone()))
+        })
 }
 
 /// Marker that exempts a statement from the tenant-predicate check (system / cross-tenant queries).
@@ -195,7 +255,12 @@ pub fn missing_tenant_predicate(stmt: &str) -> Option<String> {
         .tables()
         .into_iter()
         .map(|t| qualify(&t))
-        .filter(|t| !t.starts_with("pg_catalog.") && !t.starts_with("information_schema."))
+        // System catalogs: schema-qualified or unqualified (`pg_type` lookups of custom enum OIDs by diesel).
+        .filter(|t| {
+            !t.starts_with("pg_catalog.")
+                && !t.starts_with("information_schema.")
+                && !t.starts_with("public.pg_")
+        })
         .filter(|t| !exempt_tables().contains(t))
         .collect();
     if tenant_tables.is_empty() {
@@ -229,11 +294,29 @@ pub fn missing_tenant_predicate(stmt: &str) -> Option<String> {
 }
 
 /// All statements of `stmts` that lack a tenant predicate, with the reason.
+///
+/// Statements of a system transaction (`TenantTx::run_system`: from its `SET LOCAL ROLE` to the end of the
+/// transaction) are cross-tenant by design and exempt, like statements carrying [`SYSTEM_MARKER`].
 pub fn statements_missing_tenant_predicate(stmts: &[String]) -> Vec<(String, String)> {
-    stmts
-        .iter()
-        .filter_map(|s| missing_tenant_predicate(s).map(|why| (why, s.clone())))
-        .collect()
+    let mut in_system = false;
+    let mut out = Vec::new();
+    for s in stmts {
+        if s == TX_END {
+            in_system = false;
+            continue;
+        }
+        if s.trim_start().starts_with("SET LOCAL ROLE ") {
+            in_system = true;
+            continue;
+        }
+        if in_system {
+            continue;
+        }
+        if let Some(why) = missing_tenant_predicate(s) {
+            out.push((why, s.clone()));
+        }
+    }
+    out
 }
 
 /// Runs `body` with every statement on the single connection of `pool` captured, then panics listing each
@@ -336,6 +419,10 @@ mod tests {
         )
         .is_none());
         assert!(missing_tenant_predicate("SELECT set_config($1, $2, true)").is_none());
+        assert!(missing_tenant_predicate(
+            r#"SELECT "pg_type"."oid" FROM "pg_type" WHERE ("pg_type"."oid" = quote_ident($1)::regtype::oid)"#
+        )
+        .is_none(), "catalog lookups");
         assert!(
             missing_tenant_predicate("SELECT state FROM public.tenants WHERE id = $1").is_none()
         );
@@ -346,6 +433,26 @@ mod tests {
             )
             .is_none(),
             "parent_policy child keyed by its parent"
+        );
+    }
+
+    #[test]
+    fn system_transaction_statements_are_exempt_until_its_end() {
+        let stmts: Vec<String> = [
+            "SELECT set_config($1, $2, true) AS value",
+            "SET LOCAL ROLE mp_ops_readonly",
+            "SELECT * FROM mp_platform.async_job",
+            TX_END,
+            "SELECT * FROM mp_platform.async_job",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let missing = statements_missing_tenant_predicate(&stmts);
+        assert_eq!(
+            missing.len(),
+            1,
+            "only the statement after the system transaction"
         );
     }
 

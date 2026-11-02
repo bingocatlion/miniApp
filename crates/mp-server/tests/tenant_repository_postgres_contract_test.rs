@@ -156,3 +156,16 @@ fn postgres_tenant_repository_real_diesel_path_emits_slow_query_log() {
         "postgres diesel tenant slow-query logs must stay sanitized: {output}"
     );
 }
+
+// f2 task 7.5: the shared RLS cases for public.tenants.
+#[macro_use]
+#[path = "support/tenant_rls_cases.rs"]
+mod tenant_rls_cases;
+
+tenant_rls_shared_cases! {
+    tenants_rls,
+    table: "public.tenants",
+    role: "mp_saas_app",
+    key: "id",
+    seed: |_t: uuid::Uuid, n: i64| format!("INSERT INTO public.tenants (id, name, domain) VALUES ('{}', 'rls t{n}', 'rls-t{n}.test')", uuid::Uuid::from_u128(0xc0_0000 + n as u128)),
+}

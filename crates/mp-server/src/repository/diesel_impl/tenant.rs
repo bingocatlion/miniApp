@@ -5,6 +5,7 @@ use diesel::prelude::*;
 use uuid::Uuid;
 
 use super::like_utils::escape_like_contains_pattern;
+use super::tenant_tx::{SystemScope, TenantTx};
 use crate::db::DbPool;
 use crate::models::{NewTenant, Tenant, UpdateTenant};
 use crate::repository::{
@@ -51,11 +52,14 @@ impl TenantRepository for DieselTenantRepository {
                 let mut conn = pool.get()?;
                 let db_id = crate::db_types::as_db_uuid(id);
 
-                let tenant = tenants::table
-                    .find(db_id)
-                    .select(Tenant::as_select())
-                    .first(&mut conn)
-                    .optional()?;
+                // tenants.id is the tenant key: read inside that tenant's transaction (RLS class B).
+                let tenant = TenantTx::run(&mut conn, id, |c| {
+                    Ok(tenants::table
+                        .find(db_id)
+                        .select(Tenant::as_select())
+                        .first(c)
+                        .optional()?)
+                })?;
 
                 Ok(tenant.map(TenantEntity::from))
             })
@@ -73,11 +77,14 @@ impl TenantRepository for DieselTenantRepository {
             tokio::task::spawn_blocking(move || {
                 let mut conn = pool.get()?;
 
-                let tenant = tenants::table
-                    .filter(tenants::domain.eq(&domain))
-                    .select(Tenant::as_select())
-                    .first(&mut conn)
-                    .optional()?;
+                // Domain → tenant resolution happens before a tenant is known: system read.
+                let tenant = TenantTx::run_system(&mut conn, SystemScope::OpsReadonly, |c| {
+                    Ok(tenants::table
+                        .filter(tenants::domain.eq(&domain))
+                        .select(Tenant::as_select())
+                        .first(c)
+                        .optional()?)
+                })?;
 
                 Ok(tenant.map(TenantEntity::from))
             })
@@ -104,10 +111,13 @@ impl TenantRepository for DieselTenantRepository {
                     status: tenant.status,
                 };
 
-                let created: Tenant = diesel::insert_into(tenants::table)
-                    .values((tenants::id.eq(db_id), &new_tenant))
-                    .returning(Tenant::as_returning())
-                    .get_result(&mut conn)?;
+                // Inserted inside the new tenant's own transaction so RLS WITH CHECK (id = tenant) holds.
+                let created: Tenant = TenantTx::run(&mut conn, tenant.id, |c| {
+                    Ok(diesel::insert_into(tenants::table)
+                        .values((tenants::id.eq(db_id), &new_tenant))
+                        .returning(Tenant::as_returning())
+                        .get_result(c)?)
+                })?;
 
                 Ok(TenantEntity::from(created))
             })
@@ -136,10 +146,12 @@ impl TenantRepository for DieselTenantRepository {
                     status: update.status,
                 };
 
-                let updated: Tenant = diesel::update(tenants::table.find(db_id))
-                    .set(&diesel_update)
-                    .returning(Tenant::as_returning())
-                    .get_result(&mut conn)?;
+                let updated: Tenant = TenantTx::run(&mut conn, id, |c| {
+                    Ok(diesel::update(tenants::table.find(db_id))
+                        .set(&diesel_update)
+                        .returning(Tenant::as_returning())
+                        .get_result(c)?)
+                })?;
 
                 Ok(TenantEntity::from(updated))
             })
@@ -157,7 +169,9 @@ impl TenantRepository for DieselTenantRepository {
                 let mut conn = pool.get()?;
                 let db_id = crate::db_types::as_db_uuid(id);
 
-                diesel::delete(tenants::table.find(db_id)).execute(&mut conn)?;
+                TenantTx::run(&mut conn, id, |c| {
+                    Ok(diesel::delete(tenants::table.find(db_id)).execute(c)?)
+                })?;
 
                 Ok(())
             })
@@ -214,16 +228,18 @@ impl TenantRepository for DieselTenantRepository {
                     count_query = count_query.filter(tenants::status.eq(Some(status.clone())));
                 }
 
-                // Count total
-                let total: i64 = count_query.count().get_result(&mut conn)?;
-
-                // Get page
-                let tenants_list: Vec<Tenant> = query
-                    .order(tenants::created_at.desc())
-                    .offset(pagination.offset() as i64)
-                    .limit(pagination.page_size as i64)
-                    .select(Tenant::as_select())
-                    .load(&mut conn)?;
+                // Cross-tenant listing (operators): system read.
+                let (total, tenants_list) =
+                    TenantTx::run_system(&mut conn, SystemScope::OpsReadonly, |c| {
+                        let total: i64 = count_query.count().get_result(c)?;
+                        let tenants_list: Vec<Tenant> = query
+                            .order(tenants::created_at.desc())
+                            .offset(pagination.offset() as i64)
+                            .limit(pagination.page_size as i64)
+                            .select(Tenant::as_select())
+                            .load(c)?;
+                        Ok((total, tenants_list))
+                    })?;
 
                 let items: Vec<TenantEntity> =
                     tenants_list.into_iter().map(TenantEntity::from).collect();

@@ -238,7 +238,8 @@ migrate() {
 }
 
 # down_quiet: remove this environment's containers (only names owned by the current ID).
-down_quiet() { docker rm -f "${PG_NAME}" "${REDIS_NAME}" "${NATS_NAME}" "${SCYLLA_NAME}" "${MINIO_NAME}" "${TYPESENSE_NAME}" >/dev/null 2>&1 || true; }
+# -v also removes the anonymous volumes the redis / scylla images declare (otherwise one leaks per run).
+down_quiet() { docker rm -f -v "${PG_NAME}" "${REDIS_NAME}" "${NATS_NAME}" "${SCYLLA_NAME}" "${MINIO_NAME}" "${TYPESENSE_NAME}" >/dev/null 2>&1 || true; }
 # down: remove this environment's containers and report.
 down() { down_quiet; log "removed ${ID}-* containers"; }
 

@@ -452,3 +452,16 @@ fn pool_gauges(system_metrics: &SystemMetrics) -> PoolGauges {
         active: gauge("active"),
     }
 }
+
+// f2 task 7.5: the shared RLS cases for public.users.
+#[macro_use]
+#[path = "support/tenant_rls_cases.rs"]
+mod tenant_rls_cases;
+
+tenant_rls_shared_cases! {
+    users_rls,
+    table: "public.users",
+    role: "mp_identity_app",
+    key: "tenant_id",
+    seed: |t: uuid::Uuid, n: i64| format!("INSERT INTO public.users (id, tenant_id, username, email, password_hash) VALUES ({}, '{t}', 'rls_u{n}', 'rls{n}@x.test', 'h')", 7_500_000 + n),
+}

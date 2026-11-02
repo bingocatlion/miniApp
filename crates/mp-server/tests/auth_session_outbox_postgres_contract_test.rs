@@ -297,3 +297,16 @@ async fn postgres_logout_scope_isolated_across_app_and_device_and_is_idempotent(
             .expect("clean PostgreSQL refresh session rows");
     }
 }
+
+// f2 task 7.5: the shared RLS cases for public.auth_session_outbox.
+#[macro_use]
+#[path = "support/tenant_rls_cases.rs"]
+mod tenant_rls_cases;
+
+tenant_rls_shared_cases! {
+    auth_session_outbox_rls,
+    table: "public.auth_session_outbox",
+    role: "mp_identity_app",
+    key: "tenant_id",
+    seed: |t: uuid::Uuid, n: i64| format!("INSERT INTO public.auth_session_outbox (event_id, tenant_id, app_id, user_id, device_id, protocol_session_id, auth_session_id, event_kind, payload_reason, status, next_attempt_at_ms, created_at_ms) VALUES ('{}', '{t}', 1, {n}, 1, 1, '{}', 'revoke', 'logout', 'pending', 0, 0)", uuid::Uuid::from_u128(0xe0_0000 + n as u128), uuid::Uuid::from_u128(0xe1_0000 + n as u128)),
+}
