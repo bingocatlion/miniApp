@@ -3,6 +3,10 @@
 //! Key `(tenant_id, surface, principal, request_id)`; rows live 24 h. Every function runs on a connection the
 //! caller already put inside `TenantTx::run(tenant)` (RLS class A on `tenant_id`), and every statement carries the
 //! tenant predicate.
+//!
+//! The `mp_<d>_app` roles hold only SELECT and INSERT on the table (db/roles.sql), so nothing here updates or
+//! deletes: expired rows are removed by the `ttl_cleaner` worker (task 11.5), and until then they still hold
+//! their key.
 
 use crate::repository::RepositoryError;
 use chrono::{DateTime, Utc};
@@ -59,13 +63,13 @@ pub fn find(
 /// Outcome of [`insert`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InsertOutcome {
-    /// The record is saved (new key, or an expired record replaced).
+    /// The record is saved.
     Inserted,
-    /// A live record already holds the key (a concurrent duplicate committed first).
+    /// A record already holds the key: a duplicate committed first, or an expired record not yet cleaned.
     Conflict,
 }
 
-/// Saves the first response for `key`; an expired record with the same key is replaced.
+/// Saves the first response for `key` (INSERT only, see the module docs).
 ///
 /// A concurrent transaction inserting the same key blocks on the primary key until the first one ends; after
 /// its commit this returns [`InsertOutcome::Conflict`], after its rollback the insert proceeds.
@@ -82,10 +86,7 @@ pub fn insert(
         "INSERT INTO mp_platform.idempotency_key \
            (tenant_id, surface, principal, request_id, request_hash, status_code, response, expires_at) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
-         ON CONFLICT (tenant_id, surface, principal, request_id) DO UPDATE SET \
-           request_hash = EXCLUDED.request_hash, status_code = EXCLUDED.status_code, \
-           response = EXCLUDED.response, expires_at = EXCLUDED.expires_at, created_at = now() \
-         WHERE mp_platform.idempotency_key.tenant_id = $1 AND mp_platform.idempotency_key.expires_at <= $9",
+         ON CONFLICT (tenant_id, surface, principal, request_id) DO NOTHING",
     )
     .bind::<SqlUuid, _>(key.tenant_id)
     .bind::<Text, _>(&key.surface)
@@ -95,7 +96,6 @@ pub fn insert(
     .bind::<Integer, _>(i32::from(status_code))
     .bind::<Jsonb, _>(response)
     .bind::<Timestamptz, _>(expires_at)
-    .bind::<Timestamptz, _>(now)
     .execute(conn)?;
     let outcome = if written == 1 {
         InsertOutcome::Inserted
