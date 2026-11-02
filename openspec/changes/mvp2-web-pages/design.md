@@ -21,7 +21,7 @@
 **Non-Goals:**
 - 新增 F 期底座能力（step-up 挑战协议、R4 轮询本身已在 f8）。
 - 导出任务列表抽屉 `ExportTaskDrawer` 的数据面（T-27 裁决前只做「站内信通知下载」）。
-- 运营后台实时窗（MVP5）、`settings?tab=auth-policy`（MVP3）、开发者自助入驻页面（计划 §3.2 未分配，见 Open Questions）。
+- 运营后台实时窗（MVP5）、`settings?tab=auth-policy`（MVP3）。
 
 ## Decisions
 
@@ -87,6 +87,12 @@
 
 裁决结果写回上表所列文档后，specs 中所有「以 X 的裁决为准」的位置在第 1 阶段末统一复核；裁决与 specs 冲突时，用 `openspec` 更新本 change 的 specs，再开始页面实现。
 
+### D10. 开发者自助入驻（用户 2026-11-02 决定补进 MVP2）
+MVP1 已有组织创建 → `pending` → 租户手工审批（mvp1 T1.5）。MVP2 补齐自助入驻的其余部分（mp-developer §5、US-ORG-02/03）：
+- 租户侧：`settings` 增加「组织入驻自动审批」开关，写 `auto_approve_orgs`（mvp1 任务 1.8 把它移出 `notify_channels`，最终字段位置以该任务为准）；开启后新建组织直接 `active`。
+- 开发者侧：组织状态变化（`org.approved` / `org.rejected`）经站内信（D2.5）通知并跳转 `orgs_detail`；被驳回的组织显示驳回原因与「重新创建组织」引导；`pending` 期间工作台显示进度说明。
+- 开发者账号归属一个租户（`users.tenant_id`），创建组织时 `tenant_ref` 取自当前账号所属租户，不提供租户选择（mp-developer §5；mvp1 任务 1.16）。
+
 ## Risks / Trade-offs
 
 - [§5.2 裁决拖延，页面无法定稿] → 第 1 阶段按缺口组分任务，每组单独关闭；页面实现只阻塞在对应组上，其余页面继续。读方法缺失的区块按 §6 读门控隐藏，不阻塞整页交付。
@@ -107,4 +113,3 @@
 
 ## Open Questions
 
-- 开发者自助入驻（T-55 把它放到 MVP2，01-review §8 也写 MVP2 含开发者入驻）在计划 §3.2 中没有页面任务。需要计划负责人补一行任务或改归属；在此之前它不在本 change 的范围内。

@@ -181,3 +181,14 @@
 #### Scenario: 名称确认不一致
 - **WHEN** TenantOwner 填写原因后输入的租户名称与实际名称不一致
 - **THEN** 确认按钮保持禁用，不发出请求
+
+### Requirement: 组织入驻自动审批开关
+租户管理后台 `settings` MUST 提供「组织入驻自动审批」开关，仅对可调用 `tenant.settings.update` 的角色可编辑，保存带 `expected_revision`。开关开启后，新建的开发者组织直接为 `active`，不出现在 `developer-orgs` 的待审批筛选中；`developer-orgs` 页 SHALL 显示当前是否自动审批。
+
+#### Scenario: 开启自动审批
+- **WHEN** TenantAdmin 开启自动审批后，开发者新建组织
+- **THEN** 该组织状态为 `active`，`developer-orgs` 待审批筛选中没有该组织
+
+#### Scenario: 保存冲突
+- **WHEN** 保存开关时返回 `3901`
+- **THEN** 页面保留当前选择并提供「查看最新」

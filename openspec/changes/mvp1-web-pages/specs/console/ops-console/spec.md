@@ -97,3 +97,18 @@
 #### Scenario: 英文界面
 - **WHEN** 运营人员切换为 en-US 后打开 `access_roles`
 - **THEN** 页面正文与按钮显示英文，无残留中文
+
+### Requirement: MVP1 最小审批页
+平台管理后台 MUST 在 MVP1 提供 `approvals` 页，以 `admin.approvals.list` 列出待第二审批的动作（动作、目标、发起人、原因、到期时间）。本人发起的审批行 SHALL 禁用批准与驳回按钮。批准调用 `admin.approvals.approve`（需 step-up），驳回调用 `admin.approvals.reject` 且原因必填。过滤、详情与顶栏徽标不在 MVP1 范围。
+
+#### Scenario: 不能批准本人发起的审批
+- **WHEN** 运营 A 强制下架某小程序得到 `3902`，随后打开 `approvals`
+- **THEN** 该审批行的批准与驳回按钮处于禁用状态，并提示不能审批本人发起的动作
+
+#### Scenario: 另一运营批准后生效
+- **WHEN** 有审批权限的运营 B 在 `approvals` 批准该审批并完成 step-up
+- **THEN** 审批行变为 `executed`，该小程序在 `apps` 列表中显示为 `platform_offline`
+
+#### Scenario: 驳回必须填写原因
+- **WHEN** 运营 B 点击驳回但未填写原因
+- **THEN** 不发出 `admin.approvals.reject` 请求，原因字段标红提示必填

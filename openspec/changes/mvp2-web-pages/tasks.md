@@ -44,6 +44,7 @@
 - [ ] 4.3 D2.3 `apps_detail?tab=analytics`：`views/apps/detail/modules/analytics-tab.vue` 调 `dev.analytics.query{metric, from, to, group_by}`，DAU / MAU、启动、更新漏斗、版本分布；`3600` / `3601` 状态；宿主名称来源按 MVP1 的 D-08 裁决；依赖：MVP2 后端 `dev.analytics.query`（后端 change 待建）；验证：Playwright 覆盖 3600 与 3601 保留旧数据，组件测试覆盖时间范围切换
 - [ ] 4.4 D2.4 `apps_detail?tab=i18n`：`modules/i18n-tab.vue` 按 1.4 的读取来源显示各语言名称与简介，编辑 / 保存按 `hasAuth('dev.apps.i18n.put')` 显示，删除按裁决接入；`1304 max_locales` 配额提示；依赖：1.4、MVP2 后端 `dev.apps.i18n.*`（后端 change 待建）；验证：Playwright 断言 Viewer 无编辑按钮，1304 显示配额且保留输入
 - [ ] 4.6 D2.5 站内信：在 `apps/developer/src/layouts/modules/global-header` 挂载 `GlobalInbox`，端口实现 `dev.inbox.list/mark_read`；依赖：2.2、MVP2 后端 `dev.inbox.*`（后端 change 待建）；验证：Playwright 覆盖未读数、单条跳转、全部已读后未读为 0
+- [ ] 4.7 D2.6 自助入驻（design D10）：`orgs` / `home` 显示组织入驻进度；`org.approved` / `org.rejected` 站内信跳转 `orgs_detail`；被驳回组织显示原因与「重新创建组织」引导；`tenant_ref` 取当前账号所属租户；依赖：mvp1 任务 1.8（T-20）与 1.16（D-07）、4.6、MVP2 后端 `dev.orgs.*` 与入驻通知（后端 change 待建）；验证：Playwright 跨面用例：开发者创建组织 → 租户驳回（带原因）→ 开发者收到站内信并看到原因；租户开启自动审批后新建组织直接 `active`
 - [ ] 4.5 开发者后台本阶段正文三语词条：`page.developer.{usage,search,analytics,i18n}.*` 与配额项名称 `labels.quota.*`；依赖：4.1–4.4；验证：三语 key 集合相等，en-US / ja-JP 截图无中文残留
 
 ## 5. 租户管理后台（第 3–7 周，FE）
@@ -61,6 +62,7 @@
 - [ ] 5.11 T2.6 `featured`：`views/featured/index.vue` 调 `tenant.featured.list`，按 slot 拖拽排序（`vue-draggable-plus`）与键盘上移 / 下移，保存 `tenant.featured.set`（按 1.8 的 `revisioned` 与 `host_ref` 裁决），`1001` 标出非 listed 条目；依赖：1.8、MVP2 后端 `tenant.featured.*`（后端 change 待建）；验证：Playwright 覆盖键盘排序保存与 1001，axe 无 serious
 - [ ] 5.12 T2.7 站内信：在 `apps/tenant/src/layouts/modules/global-header` 挂载 `GlobalInbox`，端口实现 `tenant.inbox.list/mark_read`；依赖：2.2、MVP2 后端 `tenant.inbox.*`（后端 change 待建）；验证：Playwright 覆盖未读数、单条跳转、全部已读后未读为 0（AC-SET-07）
 - [ ] 5.13 T2.8 注销申请：入口与返回处理按 1.7 的 T-38 裁决（建议放 `settings?tab=general`）；仅 TenantOwner 可用，TenantAdmin 看到禁用按钮与原因；`reason`、`export_before_delete` 必填，输入租户名称确认，step-up；返回 `3902` 时显示待平台审批，有状态读取方法时显示审批进度；依赖：1.7、2.3、MVP2 后端 `tenant.tombstone.*`（后端 change 待建）；验证：Playwright 覆盖 Admin 禁用、名称不一致禁用确认、Owner 提交后显示待审批
+- [ ] 5.15 T2.9 组织入驻自动审批开关（design D10）：`settings` 增加开关，保存走 `tenant.settings.update` 带 `expected_revision`，字段位置按 T-20 裁决；`developer-orgs` 页顶部显示当前是否自动审批；依赖：mvp1 任务 1.8（T-20）、MVP2 后端 `tenant.settings.update`（后端 change 待建）；验证：Playwright 开关开启后开发者新建组织不进入待审批队列；`3901` 冲突保留输入
 - [ ] 5.14 租户管理后台本阶段正文三语词条：`page.tenant.{home,developer_orgs_detail,usage,search,analytics,audit,settings,featured,inbox,tombstone}.*`，含品牌对比度警告、域名 TXT 说明、注销确认文案；依赖：5.1–5.13；验证：三语 key 集合相等，en-US / ja-JP 截图无中文残留
 
 ## 6. 平台管理后台（第 3–8 周，FE）

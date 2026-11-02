@@ -19,15 +19,15 @@
 - [ ] 1.13 T-52：审核模板载荷（`name`、`checklist.items[]`、`is_default`、根部 `stage`）、默认模板不可删除；验证：`tenant.review_templates.create/update` 载荷非 `x-loose`
 - [ ] 1.14 D-05 与 MVP1-C：上传初始状态统一为 `validating`，修正架构 G、H 节；`dev.versions.upload` 的 `request_schema` 改为 multipart 字段、`{version_ref, state}` 移到 `response_schema`；验证：catalog 中 `dev.versions.upload` 与 `upload_sessions.complete` 响应形状一致
 - [ ] 1.15 D-04、O-C08：发布按钮按 consoles §5.2 隐藏并修正 AC-REL-10；高危动作一律双人审批，修正架构 E 矩阵；验证：user-stories 与架构 diff 评审通过
-- [ ] 1.16 D-06、D-07、D-08：补 `dev.invites.list` / `dev.invites.revoke`、开发者面可选租户与可绑定宿主查询方法；验证：catalog 与 permissions.json 含新方法，consoles §6.1 / §6.5 登记
+- [ ] 1.16 D-06、D-07、D-08：补 `dev.invites.list` / `dev.invites.revoke` 与 `dev.hosts.options`；D-07 按 mp-developer §5 定为 `tenant_ref` 取当前账号所属租户，在 consoles §6.1 与 catalog `dev.orgs.create` 说明中写明；验证：catalog 与 permissions.json 含新方法，consoles §6.1 / §6.5 登记
 - [ ] 1.17 D-09、D-13、D-21、D-22：定义 `auth.password.reset` 载荷；`verify-email` 统一为 `login` 子模块；MFA 规则、字段长度与口令强度写进 authn-authz 与 catalog 载荷约束；验证：`rules.auth.register`、`rules.auth.password.reset` 生成成功
 - [ ] 1.18 D-14、D-15、D-16、D-17、D-18、D-20：删除架构 I 节「补充材料」；灰度比例 1–100；`upload_sessions.*` 补进 authn-authz 最小权限；下载按 query 隐藏；`dev.versions.get` 返回 `submitted_by`；删除组织守卫改 3103 并修正 AC-ORG-08；验证：permissions.json 与 user-stories diff 评审通过
 - [ ] 1.19 O-G04、O-G24、O-C09：补 `admin.apps.unsuspend`；`admin.host_apps.keys.revoke` 入口定为 MVP2 `tenants_detail` 并登记为 MVP1 例外；`admin.apps.restore` 收紧为 PlatformAdmin；验证：permissions.json 与 state-machines §3 一致
 - [ ] 1.20 O-G08、O-G12：文档承认运营首次 TOTP 登记复用 f8 `mfa-enroll`；TOTP 错码与 T-46 共用；验证：consoles §6.3 与 error-codes 更新
 - [ ] 1.21 O-C14、O-C22、O-C24、O-G19、O-G22：修正 user-stories 附录 A 的 permissions.json 结构、authn-authz §4 PlatformAdmin 范围、approvals 路由角色显式列表、种子角色只读、`admin.users.*` 载荷；验证：`admin.users.create` 载荷非 `x-loose`，consoles §6.3 角色列无「对应角色」字样
 - [ ] 1.22 计划未列入 §5.1 的缺口 D-02、D-10、D-12：按 design D4 给出裁决并回写计划 §5.1（D-02 明确归 MVP3，删去 D1.5 的 D-02 引用）；验证：评审记录列出每项结论
-- [ ] 1.23 MVP1-A 双人审批闭环（待确认，design D4）：在「MVP1 提前交付最小 `approvals` 页（列表 + 批准 / 拒绝）」与「MVP1 运营 `apps` 页不提供强制下架」中裁决；同时确认 `admin.apps.suspend` 是否按 O-C08「高危动作一律双人审批」补 `secondApprover`；更新计划 §2 / §3.1 / §5.1 与 permissions.json；依赖：MVP1 后端 `admin.approvals.*`（若选提前，后端 change 待建）；验证：评审记录签字，若选提前则本文件追加 5.x 任务与 ops spec 场景，若选不提供则删除 5.3 中强制下架并更新 ops spec
-- [ ] 1.24 MVP1-B 能力门禁（待确认，design D4）：裁决 MVP1 种子预批准套餐默认能力 / scope、提审对超出已批准集合的声明返回 3004、发布弹窗对 `capabilities_approved` 只显示说明不跳转；更新 state-machines §4、consoles §7.3（跳转 credentials 标为 MVP3）、mp-review §4 提审守卫、计划 §5.1；依赖：MVP1 后端种子与提审守卫（后端 change 待建）；验证：评审记录签字，种子中每个 MVP1 套餐有默认已批准能力集合
+- [ ] 1.23 MVP1-A 双人审批闭环（已裁决：MVP1 交付最小 `approvals` 页，design D4）：把裁决写进计划 §2 / §3.1 / §5.1，并确认 `admin.apps.suspend` 是否按 O-C08 补 `secondApprover`、更新 permissions.json；依赖：无；验证：计划与 permissions.json 已更新，评审记录签字
+- [ ] 1.24 MVP1-B 能力门禁（已裁决，design D4）：MVP1 种子套餐与小程序登记预批准默认能力 / scope 集合；提审对超出已批准集合的声明返回 3004；发布弹窗对 `capabilities_approved` 只显示说明不跳转；更新 state-machines §4、consoles §7.3（跳转 credentials 标为 MVP3）、mp-review §4 提审守卫、计划 §5.1；依赖：MVP1 后端种子与提审守卫（后端 change 待建）；验证：种子中每个 MVP1 套餐有默认已批准能力集合，文档改动已合并
 - [ ] 1.25 租户激活流程契约（T-44、T-45 细化，MVP2 申请 → 激活 E2E 依赖本项）：定义 Owner / 成员接受邀请的 token 载荷与路由 `/invites/accept`、首次 TOTP 登记后租户 `pending → active` 的触发方法、激活流程内 `auth.*` 与邀请接受豁免 1303 的方法清单；更新 mp-identity §7、mp-saas §7、AC-TNT-04 / AC-TNT-05、consoles §2（1303 弹窗登出码在激活流程内不触发）；依赖：MVP1 后端租户邀请接受与激活方法（后端 change 待建）；验证：评审记录签字，catalog 含邀请接受方法且载荷非 `x-loose`
 - [ ] 1.26 重新生成 console-sdk：`gen-sdk.mjs` 产出 MVP1 方法类型、`perm-codes.ts`、`rules.<methodId>`、`error.*` key；依赖：f1 生成器；验证：`gen-sdk.mjs --check` 与 `pnpm -r typecheck` 通过
 - [ ] 1.27 扩充 `web/e2e/mock-server`：按裁决后的载荷补全 MVP1 方法 fixture，含 3201 / 3202 / 3204 / 3300 / 3303 / 3901 / 3902 / 1304 / 1603 / 1104 step-up 样本；验证：对每个 MVP1 方法 `curl` 返回信封 `code=0`，错误样本可按请求头注入
@@ -84,6 +84,7 @@
 - [ ] 5.3 O1.3 `views/apps/index.vue`：跨租户列表与租户切换过滤、`admin.apps.get` 详情抽屉、强制下架（原因 + 名称确认 + step-up → 3902 结果）、封禁（禁用不隐藏）、恢复（仅 platform_offline）、解封（O-G24）；依赖：任务 1.19、1.23（MVP1-A）、2.5；MVP1 后端 `admin.apps.*`（后端 change 待建）；验证：Playwright 强制下架返回 3902 后列表状态不变、Reviewer 按钮禁用
 - [ ] 5.4 O1.4 `views/users/index.vue`：运营账号列表、新建 / 编辑（G-22 载荷）、停用 / 启用 / 重置口令确认；依赖：任务 1.21；MVP1 后端 `admin.users.*`（后端 change 待建）；验证：Playwright 新建账号 → 停用 → 启用旅程通过
 - [ ] 5.5 O1.4 `views/access/roles/index.vue`、`views/access/menus/index.vue`、`views/access/policies/index.vue`：角色 CRUD 与分配（NTransfer）、三面菜单树编辑与 `sync_policies`、策略列表与新建 / 删除（种子只读）；依赖：任务 1.21；MVP1 后端 `admin.roles.*`、`admin.menus.*`、`admin.policies.*`（后端 change 待建）；验证：Playwright 修改菜单 → 同步策略 → 另一面账号重新登录后菜单变化
+- [ ] 5.7 MVP1-A 最小审批页 `views/approvals/index.vue`：`admin.approvals.list` 列出待审批（动作、目标、发起人、原因、到期），本人发起的行按钮禁用（`requested_by = me`），批准（step-up）调 `admin.approvals.approve`、驳回调 `admin.approvals.reject`（原因必填）；菜单 key `approvals` 写入 MVP1 路由清单；依赖：任务 1.23、2.5；MVP1 后端 `admin.approvals.*`（后端 change 待建）；验证：Playwright 双账号用例：A 强制下架得 3902 → A 的行禁用 → B 批准 → 小程序变 `platform_offline`；驳回缺原因被拦截
 - [ ] 5.6 运营后台正文词条：以上页面全部 `page.ops.*` 的 zh-CN / en-US / ja-JP；验证：三语 key 集合相等，ESLint 硬编码中文检查对 `apps/operations/src/views` 零告警
 
 ## 6. 验收与闸口 MVP1-W（第 9–10 周，FE 全员）

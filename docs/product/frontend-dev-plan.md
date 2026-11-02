@@ -99,6 +99,7 @@
 | O1.1 | `login` | 口令加 TOTP 登录，首次登记 TOTP | `auth.login`、`auth.mfa.*` | O-G08、O-G12 |
 | O1.2 | `home` | 待办卡片（待复核、待审批），按角色门控 | 各列表的 `total` | O-G07 |
 | O1.3 | `apps` | 全平台小程序、强制下架、封禁 | `admin.apps.*` | O-C02、O-C08、O-C09、O-G04、O-G24 |
+| O1.5 | `approvals`（最小版） | 待第二审批列表、批准、驳回；本人发起的行禁用 | `admin.approvals.*` | MVP1-A |
 | O1.4 | `users`、`access_roles`、`access_menus`、`access_policies` | 运营账号、角色、菜单、Casbin 策略 | `admin.users.*`、`admin.roles.*`、`admin.menus.*`、`admin.policies.*` | O-C14、O-C22、O-C24、O-G19、O-G22 |
 
 ### 3.2 MVP2 SaaS 运营
@@ -120,6 +121,7 @@
 | D2.3 | `apps-detail-analytics` | 启动与留存统计 | `dev.analytics.query` | D-08 |
 | D2.4 | `apps-detail-i18n` | 小程序多语言 | `dev.apps.i18n.*` | D-19 |
 | D2.5 | 全局 | 站内信抽屉 | `dev.inbox.*` | O-C10 |
+| D2.6 | `orgs`、`home` | 自助入驻：入驻进度、批准或驳回通知、驳回原因与重新创建引导；`tenant_ref` 取当前账号所属租户 | `dev.orgs.*` | T-20、D-07 |
 
 **租户管理后台**
 
@@ -132,6 +134,7 @@
 | T2.5 | `settings`（review-mode、locales、branding、domains、i18n、notify 页签） | 审核模式切到 `tenant_then_platform`；语言；品牌；自定义域名（仅 Owner）；文案覆盖；通知 | `tenant.settings.*`、`tenant.domains.*`、`tenant.i18n_overrides.*` | T-30、T-31、T-34、T-35、T-37、T-39、T-53 |
 | T2.6 | `featured` | 推荐位排序（可按宿主限定） | `tenant.featured.list/set` | T-40、T-41 |
 | T2.7 | 全局 | 站内信抽屉 | `tenant.inbox.*` | — |
+| T2.9 | `settings`、`developer-orgs` | 组织入驻自动审批开关 | `tenant.settings.update` | T-20 |
 | T2.8 | 待定 | 租户注销申请（`tenant.tombstone.request`，§6.2 没有页面入口） | `tenant.tombstone.request` | T-38 |
 
 **平台管理后台**
@@ -143,7 +146,7 @@
 | O2.2 | `tenant-applications` | 入驻申请审批 | `admin.tenant_applications.*` | O-C21 |
 | O2.3 | `plans` | 套餐与配额 | `admin.plans.*` | O-C12、O-G20、O-G23 |
 | O2.4 | `developer-orgs` | 跨租户开发者组织、封禁 | `admin.developer_orgs.*` | O-G25 |
-| O2.5 | `approvals` | 双人审批（领取、批准、驳回、过期） | `admin.approvals.*` | O-C04、O-C06、O-C07、O-G11 |
+| O2.5 | `approvals` | 双人审批完整版（在 MVP1 最小版上补过滤、详情、顶栏徽标、过期） | `admin.approvals.*` | O-C04、O-C06、O-C07、O-G11 |
 | O2.6 | `audit` | 审计日志 | `admin.audit.list` | O-G17 |
 | O2.7 | `analytics`、`analytics-ops`、`search-ops` | 平台统计；分析与搜索后端运维 | `admin.analytics.*`、`admin.search.*` | O-C03、O-C20、O-G09、O-G28、O-G29 |
 | O2.8 | `domains` | 自定义域名审核 | `admin.domains.*` | O-G15 |
@@ -234,7 +237,7 @@
 | D-05 | 上传后的初始状态有 `validating`、`dev`、`uploaded` 三种写法 | 统一为 catalog 的 `validating`，并修正架构 G、H 节 |
 | D-04、O-C08 | 发布按钮在 Editor 下是隐藏还是禁用；Security 的高危动作是否也需要双人审批 | 发布按钮按 §5.2 隐藏，并修正 AC-REL-10；高危动作一律双人审批 |
 | D-06 | 缺少邀请列表与撤销方法 | 补 `dev.invites.list` / `revoke` |
-| D-07、D-08 | 创建组织时 `tenant_ref`、绑定宿主时 `host_ref` 没有来源 | 补开发者面的可选租户和宿主查询方法 |
+| D-07、D-08 | 创建组织时 `tenant_ref`、绑定宿主时 `host_ref` 没有来源 | D-07：按 mp-developer §5 取当前账号所属租户；D-08：补 `dev.hosts.options` |
 | D-09、D-13 | `auth.password.reset` 载荷未定义；`verify-email` 路由形态不一致 | 定义载荷；统一为 `login` 的子模块 |
 | D-14 | 审核「补充材料」没有方法 | 在 MVP1 内补方法，或从架构 I 节删除 |
 | D-15 | 灰度比例的取值范围 | 定为 1–100 的整数；0 视为未发布 |
@@ -244,8 +247,8 @@
 | O-G04、O-G24 | 吊销 Host Key 没有页面；没有 `admin.apps.unsuspend` | 补方法和页面入口 |
 | O-G08、O-G12 | 运营账号首次登记 TOTP 的流程；TOTP 动态码错误时的错误码 | 补路由，并定义错误码 |
 | D-02、D-10、D-12 | scope 申请入口不在 MVP1（随 MVP3 交付）；账号资料 MVP1 只读；没有 `orgs_create` 路由，用 `orgs` 页的创建弹窗 | 见 `mvp1-web-pages` design D4 |
-| MVP1-A | 平台强制下架返回 3902，但审批页在 MVP2，MVP1 的待审批会在 24 h 后过期 | 待确认：MVP1 带一个最小审批页，或 MVP1 运营端不提供强制下架（`mvp1-web-pages` 任务 1.23） |
-| MVP1-B | 发布门槛 `capabilities_approved`（3300）在 MVP1 过不去：能力申请与裁决都在 MVP3 | 待确认：种子套餐预批默认能力集，多声明的能力在提审时返回 3004（任务 1.24） |
+| MVP1-A | 平台强制下架返回 3902，但审批页在 MVP2，MVP1 的待审批会在 24 h 后过期 | **已裁决（2026-11-02）**：MVP1 交付最小审批页（列表、批准、驳回），MVP2 补过滤、详情与顶栏徽标（`mvp1-web-pages` 任务 5.7） |
+| MVP1-B | 发布门槛 `capabilities_approved`（3300）在 MVP1 过不去：能力申请与裁决都在 MVP3 | **已裁决（2026-11-02）**：种子套餐预批默认能力集，多声明的能力在提审时返回 3004；发布弹窗对该门槛只显示说明（任务 1.24） |
 | MVP1-C | catalog 中 `dev.versions.upload` 的 `request_schema` 写成了响应结构 | 修正 catalog（任务 1.14） |
 | O-C09 | 解除 `platform_offline` 的角色 | 以 state-machines 为准，收紧 permissions.json |
 | O-C14、O-C22、O-C24、O-G19、O-G22 | permissions.json 的结构；PlatformAdmin 是否拥有全部权限；approvals 路由角色；种子角色是否只读；`admin.users.*` 载荷 | 统一修正 permissions.json 与 consoles §6.3 |
@@ -288,4 +291,4 @@ D-01（任务范围与路由树）、W-07（小程序广场）、O-G06（实时�
 1. 评审本文，确认阶段归属。审核责任方已定（§1.1）。
 2. 先裁决 T-01（MVP1 审核模式），它决定 MVP1 的上架主链路能否闭环。
 3. 前端 MVP change 已建（见文首）。F 完成后创建各 MVP 的后端 change，按前端 change 任务中标出的方法依赖排序；后端方法就绪后，前端 E2E 从 mock 切到真实测试实例。
-4. 计划中尚未归属的一项：开发者自助入驻（T-55、01-review §8 都放在 MVP2），但 §3.2 没有页面任务，`mvp2-web-pages` 记为 Open Question，待确认是否补一行任务。
+4. 开发者自助入驻已补进 MVP2（D2.6、T2.9，用户 2026-11-02 决定）。

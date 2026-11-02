@@ -65,7 +65,7 @@ specs 只写了文档已定的行为；下列条目的裁决结果在第 1 阶�
 | D-05 | 上传后初始状态统一为 `validating`，修正架构 G、H 节 | D1.6 |
 | D-04、O-C08 | 发布按钮按 consoles §5.2 隐藏（非危险动作），修正 AC-REL-10；高危动作一律双人审批 | D1.9、O1.3 |
 | D-06 | 补 `dev.invites.list` / `dev.invites.revoke` | D1.4 |
-| D-07、D-08 | 补开发者面 `dev.tenants.options`（可加入的租户）与 `dev.hosts.options`（本租户可绑定宿主） | D1.4、D1.10 |
+| D-07、D-08 | D-07：按 mp-developer §5，开发者账号只属于一个租户，`tenant_ref` 取当前账号所属租户，不新增租户列表方法；D-08：补 `dev.hosts.options`（本租户可绑定宿主） | D1.4、D1.10 |
 | D-09、D-13 | `auth.password.reset` 两步载荷（申请邮件码 → 带码设新口令）；`verify-email` 统一为 `login` 子模块 | D1.1 |
 | D-14 | 「补充材料」从架构 I 节删除，MVP1 不做 | D1.8 |
 | D-15 | 灰度比例取 1–100 整数，0 视为未发布；滑块最小 1 | D1.9 |
@@ -81,11 +81,11 @@ specs 只写了文档已定的行为；下列条目的裁决结果在第 1 阶�
 - **D-12**（`orgs_create` 路由不存在）：沿用原型做法，工作台空状态跳 `orgs` 并打开创建表单，不新增路由；修正 consoles §4。
 - **D-10**（账号资料与语言不能修改）：MVP1 账号页资料只读、语言只在本地切换；是否补 `auth.profile.update` 留到 MVP2。
 - **D-02**（能力申请入口错位）：计划 §5.3 归 MVP3，但 §3.1 的 D1.5 引用了它。已核对 consoles §6.1 / §7.4 与 AC-APP-06，没有文档要求 MVP1 提供该入口，因此**MVP1 不提供能力 / scope 申请入口**（`dev.apps.capabilities.request` 在 `route-methods-deferred.json` 登记为 mvp3），入口随 MVP3 的 credentials / 概览页签交付；计划 D1.5 的缺口列应删去 D-02。
-- **MVP1-A（新，待确认）双人审批闭环**：O1.3 的 `admin.apps.force_offline` 在 permissions.json 带 `secondApprover`，返回 3902 生成待审批记录；`approvals` 页在 MVP2（计划 O2.5），MVP1 期间无人能批准，审批 24 h 后过期（state-machines §8），强制下架实际无法生效。`admin.apps.suspend` 当前没有 `secondApprover`，但 D-04 / O-C08 的建议裁决是「高危动作一律双人审批」，若采纳也会落入同一问题。建议裁决（二选一）：
+- **MVP1-A（已裁决：用户 2026-11-02 选方案 1，MVP1 交付最小审批页）双人审批闭环**：O1.3 的 `admin.apps.force_offline` 在 permissions.json 带 `secondApprover`，返回 3902 生成待审批记录；`approvals` 页在 MVP2（计划 O2.5），MVP1 期间无人能批准，审批 24 h 后过期（state-machines §8），强制下架实际无法生效。`admin.apps.suspend` 当前没有 `secondApprover`，但 D-04 / O-C08 的建议裁决是「高危动作一律双人审批」，若采纳也会落入同一问题。建议裁决（二选一）：
   1. **推荐**：MVP1 提前交付最小 `approvals` 页（`admin.approvals.list` + `approve` / `reject`，本人发起的行禁用，批准需 step-up），只覆盖 MVP1 会产生审批的动作；MVP2 再补过滤、详情与顶栏徽标。
   2. MVP1 运营 `apps` 页不提供强制下架（及需双人审批的封禁），平台处置在 MVP1 期间走租户面 `tenant.apps.force_offline`。
-  裁决前，页面按 ops spec 只展示 3902 结果；裁决后由任务 1.23 追加页面任务或删除按钮，并同步修改 ops spec。
-- **MVP1-B（新，待确认）能力门禁**：发布门禁 `capabilities_approved`（state-machines §4）在 consoles §7.3 中跳转开发者 credentials 页签，而该页签与租户能力裁决（`tenant.apps.capabilities.decide`，计划 T3.1）都在 MVP3。MVP1 版本若声明了未批准能力，发布会被 3300 拦截且无处处理。建议裁决：
+  已按方案 1 落实：ops spec「MVP1 最小审批页」、任务 5.7。`admin.apps.suspend` 是否补 `secondApprover` 仍随 D-04 / O-C08 在任务 1.23 中确认。
+- **MVP1-B（已裁决：用户 2026-11-02 采纳建议 1 与兜底 2）能力门禁**：发布门禁 `capabilities_approved`（state-machines §4）在 consoles §7.3 中跳转开发者 credentials 页签，而该页签与租户能力裁决（`tenant.apps.capabilities.decide`，计划 T3.1）都在 MVP3。MVP1 版本若声明了未批准能力，发布会被 3300 拦截且无处处理。建议裁决：
   1. MVP1 种子套餐与小程序登记时预批准套餐默认能力 / scope 集合（与 T-01 种子一并交付），`dev.versions.submit_review` 在 MVP1 对超出已批准集合的声明直接返回 3004，使 MVP1 的发布路径不会出现 `capabilities_approved` 失败；
   2. 兜底：MVP1 的发布弹窗对 `capabilities_approved` 门禁只显示说明文案（「声明的能力尚未批准，请联系租户管理员」），不渲染跳转；跳转到 credentials 页签由 MVP3 change 加入。`host_binding` 门禁照常跳转宿主绑定页签。
   - 备选：把能力裁决与 credentials 页签提前到 MVP1。否决：扩大 MVP1 范围，且 scope 目录（T-36）、部分批准（T-22）等缺口属于 MVP3。
@@ -117,8 +117,8 @@ specs 只写了文档已定的行为；下列条目的裁决结果在第 1 阶�
 - [MVP1 后端方法延期] → 页面对 mock 先行完成；闸口 MVP1-W 只认真实后端 E2E，延期时闸口顺延，不以 mock 结果过闸。
 - [第 1 阶段裁决拖延，载荷仍为 `x-loose`] → 表单规则无法生成；以 T-01、T-07、T-20、T-52、D-05、MVP1-C 为阻塞项，其余缺口允许在第 2 阶段并行关闭，但对应页面任务标「依赖」并顺延。
 - [T-01 种子未改，版本滞留 `platform_review`] → E2E 主链路断言「租户通过后版本为 `approved`」，种子错误时闸口必然失败。
-- [MVP1-B 未裁决，声明新能力的版本无法发布] → 主链路 E2E 使用只声明默认能力的样例包；闸口记录单列该项结论。
-- [MVP1-A 未裁决，运营强制下架无法生效] → 闸口记录中单列；若裁决为「隐藏强制下架」，O1.3 任务删去该按钮并更新 specs。
+- [MVP1-B 种子未预批默认能力集] → 主链路 E2E 用只声明默认能力的样例包，另加一条声明额外能力的用例断言提审返回 3004。
+- [MVP1 最小审批页与 MVP2 完整版重复建设] → 最小版只含列表与批准 / 驳回，组件按 MVP2 完整版的结构编写，MVP2 只追加过滤、详情与顶栏徽标。
 - [公共审核组件过早抽象] → 适配接口只包含 consoles §7.2 两面共有的方法；抽审、实时窗等运营专有部分在 MVP2 以插槽扩展。
 - [三语正文工作量] → 每个页面任务同时提交 zh-CN 词条与 en-US / ja-JP 译文，key 完整性 CI 每个 PR 都跑，不在最后集中补。
 
