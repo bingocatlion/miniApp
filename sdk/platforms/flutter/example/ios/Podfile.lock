@@ -1,0 +1,29 @@
+PODS:
+  - Flutter (1.0.0)
+  - mp_sdk (0.1.0):
+    - Flutter
+  - mp_sdk_flutter (0.1.0):
+    - Flutter
+    - mp_sdk
+
+DEPENDENCIES:
+  - Flutter (from `Flutter`)
+  - mp_sdk (from `.symlinks/plugins/mp_sdk/ios`)
+  - mp_sdk_flutter (from `.symlinks/plugins/mp_sdk_flutter/ios`)
+
+EXTERNAL SOURCES:
+  Flutter:
+    :path: Flutter
+  mp_sdk:
+    :path: ".symlinks/plugins/mp_sdk/ios"
+  mp_sdk_flutter:
+    :path: ".symlinks/plugins/mp_sdk_flutter/ios"
+
+SPEC CHECKSUMS:
+  Flutter: cabc95a1d2626b1b06e7179b784ebcf0c0cde467
+  mp_sdk: 27e558f7637a5fc6ef34c7e5b4074a55d58b33fd
+  mp_sdk_flutter: d4b0152bf00a20d451278ba1983264b86e629053
+
+PODFILE CHECKSUM: 3c63482e143d1b91d2d2560aee9fb04ecc74ac7e
+
+COCOAPODS: 1.16.2

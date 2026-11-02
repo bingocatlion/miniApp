@@ -1,0 +1,140 @@
+[package]
+name = "mp-sdk-core"
+version = "0.1.0"
+edition = "2021"
+# Declared upstream via sdk-workspace [workspace.package]; retained pending AB-P0-13 rights confirmation.
+license = "MIT OR Apache-2.0"
+publish = false
+description = "Owl SDK core (forked from mp-sdk-core, f6)"
+
+[features]
+default = ["native-tls"]
+
+# Storage backends
+sqlite = ["dep:sqlite-wasm-rs"]
+bundled-sqlite = ["sqlite"]
+indexeddb = []
+
+# TLS implementations
+native-tls = ["reqwest/native-tls"]
+rustls-tls = ["reqwest/rustls-tls"]
+
+# Platform-specific features
+# Keep `js` as a compatibility feature flag; wasm deps are wired via target deps.
+js = []
+
+# im-protocol storage backends
+client-storage-redb = ["im-protocol/client-storage-redb"]
+client-storage-indexeddb = ["im-protocol/client-storage-indexeddb"]
+client-storage-sqlite = ["im-protocol/client-storage-sqlite"]
+client-storage-sqlite-wasm = ["im-protocol/client-storage-sqlite-wasm", "sqlite"]
+
+# Optional linked FFmpeg media engine (native only)
+ffmpeg-linked = []
+
+# SDK peer-to-peer messaging: kept but disabled by default (user decision 2026-10-27).
+# Not in `default`, and not enabled by bindings/platform builds. With it off nothing P2P compiles or is exported.
+p2p = []
+# Optional native iroh P2P transport integration (implies `p2p`).
+p2p-iroh = ["p2p", "dep:iroh"]
+
+
+[dependencies]
+# Async runtime
+futures = { workspace = true }
+futures-util = { version = "0.3" }
+async-trait = { workspace = true }
+tokio-util = { workspace = true, features = ["compat"] }
+
+# Networking
+reqwest = { workspace = true }
+
+# Serialization
+serde = { workspace = true }
+serde_json = { workspace = true }
+bincode = "1.3"
+
+# Storage
+im-protocol = { package = "mp-im-protocol", path = "../../crates/mp-im-protocol", default-features = false, features = ["client"] }
+
+# Error handling
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+
+# Logging
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+# Utilities
+uuid = { workspace = true }
+chrono = { workspace = true }
+url = { workspace = true }
+bytes = { workspace = true }
+prost = "0.12"
+md5 = "0.7"
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+flate2 = { version = "1.0", default-features = false, features = ["rust_backend"] }
+libc = "0.2"
+
+# Cryptography
+zeroize = { workspace = true }
+hex = { workspace = true }
+sha2 = { workspace = true }
+pbkdf2 = "0.12"
+num-bigint = "0.4"
+aes = "0.8"
+cbc = "0.1"
+aes-gcm = "0.10"
+chacha20poly1305 = "0.10"
+rand = "0.8"
+
+# WASM-specific dependencies
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-sys = { workspace = true, features = [
+    "Window",
+    "Request",
+    "RequestInit",
+    "RequestMode",
+    "Response",
+    "Headers",
+] }
+js-sys = { workspace = true }
+wasm-bindgen = { workspace = true }
+wasm-bindgen-futures = { workspace = true }
+serde-wasm-bindgen = { workspace = true }
+rexie = "0.6"
+async_io_stream = "0.3.3"
+ws_stream_wasm = "0.7.5"
+sqlite-wasm-rs = { version = "0.5.2", optional = true }
+gloo-timers = { version = "0.3", features = ["futures"] }
+web-time = "1"
+chrono = { workspace = true, features = ["wasmbind"] }
+getrandom = { workspace = true, features = ["js"] }
+tokio = { workspace = true, features = ["rt","macros","sync","time","io-util"] }
+uuid = { workspace = true, features = ["v4","js"] }
+
+# Native-only dependencies
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+parking_lot = "0.12"
+tokio = { workspace = true, features = ["rt-multi-thread","macros","sync","time","net"] }
+tokio-tungstenite = { workspace = true }
+ring = { workspace = true }
+ureq = "2.10"
+rusqlite = { version = "0.31", features = ["bundled"] }
+redb = "0.20"
+ed25519-dalek = "2.1"
+x25519-dalek = { version = "2.0", features = ["static_secrets"] }
+iroh = { version = "0.98.2", optional = true }
+
+[dev-dependencies]
+wasm-bindgen-test = "0.3"
+tokio-test = "0.4"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+tempfile = "3.8"
+proptest = { workspace = true }
+
+
+
+

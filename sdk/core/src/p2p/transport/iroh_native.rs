@@ -1,0 +1,252 @@
+use super::{P2pDeliveryAck, P2pTransport, P2pTransportCapability, P2pTransportEnvelope};
+use crate::errors::{Result, SdkError};
+use crate::lock::Mutex;
+use crate::p2p::{P2pDevicePeer, P2pLocalIdentity};
+use async_trait::async_trait;
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use iroh::{endpoint::presets, Endpoint, EndpointAddr, SecretKey};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::task::JoinHandle;
+use tokio::time::timeout;
+
+const MP_P2P_ALPN: &[u8] = b"mp-p2p/1";
+const IROH_TICKET_PREFIX: &str = "mp-iroh-v1:";
+const MAX_ENVELOPE_BYTES: usize = 16 * 1024 * 1024;
+const MAX_INBOUND_ENVELOPES: usize = 1024;
+const DELIVERY_CONFIRM_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Native iroh-backed P2P transport.
+///
+/// This implementation owns endpoint lifecycle, outbound envelope writes, and
+/// inbound envelope dispatch. It transports encrypted envelopes only and keeps
+/// chat, file, sync-space, and call semantics outside the transport boundary.
+pub struct IrohNativeP2pTransport {
+    endpoint: Mutex<Option<Endpoint>>,
+    inbound: Arc<Mutex<Vec<P2pTransportEnvelope>>>,
+    accept_task: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl IrohNativeP2pTransport {
+    /// Create a stopped native iroh transport.
+    pub fn new() -> Self {
+        Self {
+            endpoint: Mutex::new(None),
+            inbound: Arc::new(Mutex::new(Vec::new())),
+            accept_task: Mutex::new(None),
+        }
+    }
+
+    /// Return this endpoint's local addressing material when running.
+    pub fn endpoint_addr(&self) -> Option<String> {
+        self.endpoint
+            .lock()
+            .as_ref()
+            .map(|endpoint| endpoint.addr())
+            .and_then(|addr| Self::encode_endpoint_ticket(&addr).ok())
+    }
+
+    /// Return a snapshot of inbound encrypted envelopes accepted by this endpoint.
+    pub fn inbound_envelopes(&self) -> Vec<P2pTransportEnvelope> {
+        self.inbound.lock().clone()
+    }
+
+    /// Drain and return inbound encrypted envelopes accepted by this endpoint.
+    pub fn drain_inbound_envelopes(&self) -> Vec<P2pTransportEnvelope> {
+        std::mem::take(&mut *self.inbound.lock())
+    }
+
+    fn parse_peer_addr(peer: &P2pDevicePeer) -> Result<EndpointAddr> {
+        let ticket = peer.endpoint.endpoint_ticket.trim();
+        Self::decode_endpoint_ticket(ticket).map_err(|e| {
+            SdkError::ConnectionError(format!(
+                "invalid iroh endpoint ticket for account_id={}, device_id={}: {e}",
+                peer.account_id, peer.device_id
+            ))
+        })
+    }
+
+    fn encode_endpoint_ticket(addr: &EndpointAddr) -> Result<String> {
+        let json = serde_json::to_vec(addr).map_err(|e| {
+            SdkError::Serialization(format!("failed to encode iroh endpoint ticket: {e}"))
+        })?;
+        Ok(format!(
+            "{IROH_TICKET_PREFIX}{}",
+            URL_SAFE_NO_PAD.encode(json)
+        ))
+    }
+
+    fn decode_endpoint_ticket(ticket: &str) -> Result<EndpointAddr> {
+        if let Some(encoded) = ticket.strip_prefix(IROH_TICKET_PREFIX) {
+            let bytes = URL_SAFE_NO_PAD.decode(encoded).map_err(|e| {
+                SdkError::Serialization(format!("failed to decode iroh endpoint ticket: {e}"))
+            })?;
+            return serde_json::from_slice::<EndpointAddr>(&bytes).map_err(|e| {
+                SdkError::Serialization(format!("failed to parse iroh endpoint ticket: {e}"))
+            });
+        }
+
+        serde_json::from_str::<EndpointAddr>(ticket).map_err(|e| {
+            SdkError::Serialization(format!("failed to parse legacy iroh endpoint JSON: {e}"))
+        })
+    }
+
+    fn spawn_accept_loop(
+        endpoint: Endpoint,
+        inbound: Arc<Mutex<Vec<P2pTransportEnvelope>>>,
+    ) -> JoinHandle<()> {
+        tokio::spawn(async move {
+            while let Some(incoming) = endpoint.accept().await {
+                let inbound = Arc::clone(&inbound);
+                tokio::spawn(async move {
+                    let accepting = match incoming.accept() {
+                        Ok(accepting) => accepting,
+                        Err(err) => {
+                            tracing::warn!("failed to accept iroh incoming handshake: {err}");
+                            return;
+                        }
+                    };
+                    let connection = match accepting.await {
+                        Ok(connection) => connection,
+                        Err(err) => {
+                            tracing::warn!("failed to accept iroh incoming connection: {err}");
+                            return;
+                        }
+                    };
+
+                    loop {
+                        let mut stream = match connection.accept_uni().await {
+                            Ok(stream) => stream,
+                            Err(err) => {
+                                tracing::debug!(
+                                    "iroh connection closed for inbound uni streams: {err}"
+                                );
+                                return;
+                            }
+                        };
+                        let bytes = match stream.read_to_end(MAX_ENVELOPE_BYTES).await {
+                            Ok(bytes) => bytes,
+                            Err(err) => {
+                                tracing::warn!("failed to read iroh inbound envelope: {err}");
+                                continue;
+                            }
+                        };
+                        let envelope = match serde_json::from_slice::<P2pTransportEnvelope>(&bytes)
+                        {
+                            Ok(envelope) => envelope,
+                            Err(err) => {
+                                tracing::warn!("failed to decode iroh inbound envelope: {err}");
+                                continue;
+                            }
+                        };
+                        let mut inbound = inbound.lock();
+                        inbound.push(envelope);
+                        if inbound.len() > MAX_INBOUND_ENVELOPES {
+                            let overflow = inbound.len() - MAX_INBOUND_ENVELOPES;
+                            inbound.drain(0..overflow);
+                        }
+                    }
+                });
+            }
+        })
+    }
+}
+
+impl Default for IrohNativeP2pTransport {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[async_trait]
+impl P2pTransport for IrohNativeP2pTransport {
+    fn capability(&self) -> P2pTransportCapability {
+        P2pTransportCapability::native_full()
+    }
+
+    fn endpoint_ticket(&self) -> Option<String> {
+        self.endpoint_addr()
+    }
+
+    async fn start(&self, _identity: &P2pLocalIdentity) -> Result<()> {
+        if self.endpoint.lock().is_some() {
+            return Ok(());
+        }
+
+        let secret_key = SecretKey::generate();
+        let endpoint = Endpoint::builder(presets::N0)
+            .secret_key(secret_key)
+            .alpns(vec![MP_P2P_ALPN.to_vec()])
+            .bind()
+            .await
+            .map_err(|e| {
+                SdkError::ConnectionError(format!("failed to start iroh endpoint: {e}"))
+            })?;
+        let accept_endpoint = endpoint.clone();
+        let inbound = Arc::clone(&self.inbound);
+        let accept_task = Self::spawn_accept_loop(accept_endpoint, inbound);
+        *self.endpoint.lock() = Some(endpoint);
+        *self.accept_task.lock() = Some(accept_task);
+        Ok(())
+    }
+
+    async fn stop(&self) -> Result<()> {
+        let endpoint = self.endpoint.lock().take();
+        if let Some(endpoint) = endpoint {
+            endpoint.close().await;
+        }
+        if let Some(task) = self.accept_task.lock().take() {
+            task.abort();
+        }
+        Ok(())
+    }
+
+    async fn send_envelope(
+        &self,
+        peer: &P2pDevicePeer,
+        envelope: P2pTransportEnvelope,
+    ) -> Result<P2pDeliveryAck> {
+        let trace_id = envelope.trace_id.clone();
+        let endpoint = self.endpoint.lock().as_ref().cloned().ok_or_else(|| {
+            SdkError::NotConnected("iroh p2p transport is not running".to_string())
+        })?;
+        let addr = Self::parse_peer_addr(peer)?;
+        let bytes = serde_json::to_vec(&envelope).map_err(|e| {
+            SdkError::Serialization(format!("failed to encode p2p transport envelope: {e}"))
+        })?;
+        let connection = endpoint.connect(addr, MP_P2P_ALPN).await.map_err(|e| {
+            SdkError::ConnectionError(format!(
+                "failed to connect iroh peer account_id={}, device_id={}: {e}",
+                peer.account_id, peer.device_id
+            ))
+        })?;
+        let mut stream = connection.open_uni().await.map_err(|e| {
+            SdkError::ConnectionError(format!("failed to open iroh send stream: {e}"))
+        })?;
+        stream.write_all(&bytes).await.map_err(|e| {
+            SdkError::ConnectionError(format!("failed to write iroh envelope: {e}"))
+        })?;
+        stream.finish().map_err(|e| {
+            SdkError::ConnectionError(format!("failed to finish iroh send stream: {e}"))
+        })?;
+        timeout(DELIVERY_CONFIRM_TIMEOUT, stream.stopped())
+            .await
+            .map_err(|_| {
+                SdkError::ConnectionError("timed out confirming iroh send stream delivery".into())
+            })?
+            .map_err(|e| {
+                SdkError::ConnectionError(format!(
+                    "failed to confirm iroh send stream delivery: {e}"
+                ))
+            })?;
+
+        Ok(P2pDeliveryAck {
+            trace_id,
+            success: true,
+        })
+    }
+
+    async fn drain_inbound_envelopes(&self) -> Result<Vec<P2pTransportEnvelope>> {
+        Ok(std::mem::take(&mut *self.inbound.lock()))
+    }
+}

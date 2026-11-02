@@ -1,0 +1,80 @@
+# UniFFI Configuration for Owl SDK
+# This configuration provides comprehensive settings for all target platforms
+# and optimizes the generated bindings for production use.
+
+[bindings.kotlin]
+package_name = "co.mp.sdk"
+cdylib_name = "mp_sdk_ffi"
+android_cleaner = true
+generate_immutable_records = true
+# Async operation configuration
+async_runtime = "coroutines"
+# Memory management settings
+enable_cleaner = true
+# Optional type handling
+generate_nullable_types = true
+# Performance optimizations
+enable_inline_functions = true
+# Documentation generation
+generate_documentation = true
+# Threading and concurrency
+thread_safety = "safe"
+# Serialization support
+enable_serialization = true
+
+[bindings.swift]
+module_name = "MpSdk"
+ffi_module_name = "MpSdkFFI"
+generate_module_map = true
+omit_argument_labels = false
+# Async operation configuration
+async_runtime = "async"
+# Memory management settings
+enable_arc = true
+# Optional type handling
+generate_optional_types = true
+# Performance optimizations
+enable_optimizations = true
+# Documentation generation
+generate_documentation = true
+# Threading and concurrency
+actor_isolation = "global"
+# Serialization support
+enable_codable = true
+
+[bindings.python]
+module_name = "mp_sdk"
+generate_documentation = true
+
+# Enhanced custom type mappings for better platform integration
+[bindings.kotlin.custom_types.Url]
+type_name = "java.net.URL"
+into_custom = "java.net.URL({})"
+from_custom = "{}.toString()"
+
+[bindings.swift.custom_types.Url]
+type_name = "URL"
+into_custom = "URL(string: {})!"
+from_custom = "{}.absoluteString"
+
+# Timestamp handling
+[bindings.kotlin.custom_types.Timestamp]
+type_name = "java.time.Instant"
+into_custom = "java.time.Instant.ofEpochSecond({})"
+from_custom = "{}.epochSecond"
+
+[bindings.swift.custom_types.Timestamp]
+type_name = "Date"
+into_custom = "Date(timeIntervalSince1970: TimeInterval({}))"
+from_custom = "UInt64({}.timeIntervalSince1970)"
+
+# Configuration for callback interfaces
+[bindings.kotlin.external_packages]
+# Enable proper callback handling for Android
+"kotlinx.coroutines" = "kotlinx-coroutines-core"
+"kotlinx.serialization" = "kotlinx-serialization-json"
+
+[bindings.swift.external_packages]
+# Enable proper async handling for iOS
+"Foundation" = "Foundation"
+"Combine" = "Combine"

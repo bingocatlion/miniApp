@@ -1,0 +1,2131 @@
+//! File transfer queue and task state management.
+//!
+//! The queue is the SDK-level control plane for file uploads/downloads. It
+//! owns task state, file-level concurrency and pause/cancel commands; concrete
+//! network transfer is delegated to a `FileTransferExecutor`.
+
+use crate::{SdkError, SdkResult};
+use async_trait::async_trait;
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::sync::Arc;
+use tokio::sync::{Mutex, Notify};
+use tokio_util::sync::CancellationToken;
+
+const TRANSFER_TASK_INDEX_KEY: &str = "__uak_file_transfer_task_index_v1";
+const TRANSFER_TASK_KEY_PREFIX: &str = "__uak_file_transfer_task_v1:";
+const MULTIPART_TRANSFER_SESSION_INDEX_KEY: &str = "__uak_file_multipart_transfer_session_index_v1";
+const MULTIPART_TRANSFER_SESSION_KEY_PREFIX: &str = "__uak_file_multipart_transfer_session_v1:";
+
+/// Direction of a file transfer task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileTransferKind {
+    Upload,
+    Download,
+}
+
+/// Observable state for a file transfer task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileTransferStatus {
+    Pending,
+    Running,
+    Pausing,
+    Paused,
+    Cancelling,
+    Cancelled,
+    Completed,
+    Failed,
+}
+
+/// Persistent state for a single multipart upload part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MultipartPartStatus {
+    Pending,
+    Uploading,
+    Completed,
+    Failed,
+    Cancelled,
+}
+
+/// Persistent lifecycle state for a multipart upload session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MultipartTransferSessionStatus {
+    Active,
+    Completed,
+    Failed,
+    Aborted,
+    Cancelled,
+}
+
+/// Snapshot of one multipart upload part.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct MultipartTransferPart {
+    pub part_number: i32,
+    pub offset: u64,
+    pub size: u64,
+    pub status: MultipartPartStatus,
+    pub etag: Option<String>,
+    pub error_message: Option<String>,
+    pub updated_at: i64,
+}
+
+/// Persistent multipart upload session used to resume large file transfers.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct MultipartTransferSession {
+    pub task_id: String,
+    pub kind: FileTransferKind,
+    pub file_id: String,
+    pub upload_id: String,
+    pub filename: String,
+    pub bucket: String,
+    pub total_bytes: u64,
+    pub part_size: u64,
+    #[serde(default = "default_multipart_transfer_session_status")]
+    pub status: MultipartTransferSessionStatus,
+    pub parts: Vec<MultipartTransferPart>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+fn default_multipart_transfer_session_status() -> MultipartTransferSessionStatus {
+    MultipartTransferSessionStatus::Active
+}
+
+impl MultipartTransferSession {
+    /// Create a resumable multipart upload session with one state entry per part.
+    pub fn new_upload(
+        task_id: String,
+        file_id: String,
+        upload_id: String,
+        filename: String,
+        bucket: String,
+        total_bytes: u64,
+        part_size: u64,
+    ) -> SdkResult<Self> {
+        if part_size == 0 {
+            return Err(SdkError::file_operation(
+                "multipart transfer part_size must be greater than zero",
+            ));
+        }
+
+        let now = crate::time::utc_now().timestamp();
+        let total_parts = if total_bytes == 0 {
+            1
+        } else {
+            total_bytes.div_ceil(part_size)
+        };
+        let mut parts = Vec::with_capacity(total_parts as usize);
+        for index in 0..total_parts {
+            let offset = index
+                .checked_mul(part_size)
+                .ok_or_else(|| SdkError::file_operation("multipart part offset overflow"))?;
+            let remaining = total_bytes.saturating_sub(offset);
+            let size = if total_bytes == 0 {
+                0
+            } else {
+                remaining.min(part_size)
+            };
+            parts.push(MultipartTransferPart {
+                part_number: (index + 1) as i32,
+                offset,
+                size,
+                status: MultipartPartStatus::Pending,
+                etag: None,
+                error_message: None,
+                updated_at: now,
+            });
+        }
+
+        Ok(Self {
+            task_id,
+            kind: FileTransferKind::Upload,
+            file_id,
+            upload_id,
+            filename,
+            bucket,
+            total_bytes,
+            part_size,
+            status: MultipartTransferSessionStatus::Active,
+            parts,
+            created_at: now,
+            updated_at: now,
+        })
+    }
+
+    /// Return a part by protocol part number.
+    pub fn part(&self, part_number: i32) -> Option<&MultipartTransferPart> {
+        self.parts
+            .iter()
+            .find(|part| part.part_number == part_number)
+    }
+
+    /// Return how many parts have completed successfully.
+    pub fn completed_part_count(&self) -> usize {
+        self.parts
+            .iter()
+            .filter(|part| part.status == MultipartPartStatus::Completed)
+            .count()
+    }
+
+    /// Mark a part as actively uploading.
+    pub fn mark_part_uploading(&mut self, part_number: i32) -> SdkResult<()> {
+        self.update_part(part_number, MultipartPartStatus::Uploading, None, None)
+    }
+
+    /// Return a part to pending after a resumable pause interrupted it.
+    pub fn mark_part_pending(&mut self, part_number: i32) -> SdkResult<()> {
+        self.update_part(part_number, MultipartPartStatus::Pending, None, None)
+    }
+
+    /// Mark a part as completed and persist its server-provided ETag when available.
+    pub fn mark_part_completed(&mut self, part_number: i32, etag: Option<String>) -> SdkResult<()> {
+        self.update_part(part_number, MultipartPartStatus::Completed, etag, None)
+    }
+
+    /// Mark a part as failed while keeping the rest of the session resumable.
+    pub fn mark_part_failed(&mut self, part_number: i32, error_message: String) -> SdkResult<()> {
+        self.update_part(
+            part_number,
+            MultipartPartStatus::Failed,
+            None,
+            Some(error_message),
+        )
+    }
+
+    /// Mark a part as cancelled after the owning file task was cancelled.
+    pub fn mark_part_cancelled(&mut self, part_number: i32) -> SdkResult<()> {
+        self.update_part(part_number, MultipartPartStatus::Cancelled, None, None)
+    }
+
+    /// Mark the whole multipart upload session as completed.
+    pub fn mark_completed(&mut self) {
+        self.status = MultipartTransferSessionStatus::Completed;
+        self.updated_at = crate::time::utc_now().timestamp();
+    }
+
+    /// Mark the whole multipart upload session as failed.
+    pub fn mark_failed(&mut self) {
+        self.status = MultipartTransferSessionStatus::Failed;
+        self.updated_at = crate::time::utc_now().timestamp();
+    }
+
+    /// Mark the whole multipart upload session as aborted by the server/client.
+    pub fn mark_aborted(&mut self) {
+        self.status = MultipartTransferSessionStatus::Aborted;
+        self.updated_at = crate::time::utc_now().timestamp();
+    }
+
+    /// Mark the whole multipart upload session as cancelled by the user.
+    pub fn mark_cancelled(&mut self) {
+        self.status = MultipartTransferSessionStatus::Cancelled;
+        self.updated_at = crate::time::utc_now().timestamp();
+    }
+
+    fn update_part(
+        &mut self,
+        part_number: i32,
+        status: MultipartPartStatus,
+        etag: Option<String>,
+        error_message: Option<String>,
+    ) -> SdkResult<()> {
+        let now = crate::time::utc_now().timestamp();
+        let Some(part) = self
+            .parts
+            .iter_mut()
+            .find(|part| part.part_number == part_number)
+        else {
+            return Err(SdkError::file_operation(format!(
+                "multipart transfer part {} not found",
+                part_number
+            )));
+        };
+
+        part.status = status;
+        part.etag = etag;
+        part.error_message = error_message;
+        part.updated_at = now;
+        self.updated_at = now;
+        Ok(())
+    }
+}
+
+/// Request payload used when creating a transfer task.
+#[derive(Debug, Clone)]
+pub struct FileTransferRequest {
+    pub kind: FileTransferKind,
+    pub file_data: Option<Vec<u8>>,
+    pub file_id: Option<String>,
+    pub filename: Option<String>,
+    pub local_path: Option<String>,
+    pub bucket: String,
+    pub total_bytes: u64,
+}
+
+impl FileTransferRequest {
+    /// Create an in-memory upload request.
+    pub fn upload_bytes(file_data: Vec<u8>, filename: String) -> Self {
+        let total_bytes = file_data.len() as u64;
+        Self {
+            kind: FileTransferKind::Upload,
+            file_data: Some(file_data),
+            file_id: None,
+            filename: Some(filename),
+            local_path: None,
+            bucket: "default".to_string(),
+            total_bytes,
+        }
+    }
+
+    /// Create a download request that stores the result in SDK-managed memory/cache.
+    pub fn download_to_memory(file_id: String) -> Self {
+        Self {
+            kind: FileTransferKind::Download,
+            file_data: None,
+            file_id: Some(file_id),
+            filename: None,
+            local_path: None,
+            bucket: "default".to_string(),
+            total_bytes: 0,
+        }
+    }
+
+    /// Set the bucket for this transfer.
+    pub fn with_bucket(mut self, bucket: String) -> Self {
+        self.bucket = bucket;
+        self
+    }
+
+    /// Set the local output path for downloads.
+    pub fn with_local_path(mut self, local_path: String) -> Self {
+        self.local_path = Some(local_path);
+        self
+    }
+
+    fn download_dedupe_key(&self) -> SdkResult<Option<String>> {
+        if self.kind != FileTransferKind::Download {
+            return Ok(None);
+        }
+        let file_id = self
+            .file_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| SdkError::invalid_input("download file_id must not be empty"))?;
+        let bucket = self.bucket.trim();
+        let bucket = if bucket.is_empty() { "default" } else { bucket };
+        Ok(Some(format!("download:{bucket}:{file_id}")))
+    }
+
+    fn download_dedupe_key_lossy(&self) -> Option<String> {
+        self.download_dedupe_key().ok().flatten()
+    }
+}
+
+/// Public task snapshot returned by queue APIs.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct FileTransferTask {
+    pub task_id: String,
+    pub kind: FileTransferKind,
+    pub status: FileTransferStatus,
+    pub file_id: Option<String>,
+    pub filename: Option<String>,
+    pub local_path: Option<String>,
+    pub bucket: String,
+    pub total_bytes: u64,
+    pub transferred_bytes: u64,
+    pub error_message: Option<String>,
+    #[serde(default)]
+    pub failure_code: Option<String>,
+    #[serde(default)]
+    pub dedupe_key: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+impl FileTransferTask {
+    fn from_request(task_id: String, request: &FileTransferRequest) -> Self {
+        let now = crate::time::utc_now().timestamp();
+        Self {
+            task_id,
+            kind: request.kind,
+            status: FileTransferStatus::Pending,
+            file_id: request.file_id.clone(),
+            filename: request.filename.clone(),
+            local_path: request.local_path.clone(),
+            bucket: request.bucket.clone(),
+            total_bytes: request.total_bytes,
+            transferred_bytes: 0,
+            error_message: None,
+            failure_code: None,
+            dedupe_key: request.download_dedupe_key_lossy(),
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
+    fn touch(&mut self) {
+        self.updated_at = crate::time::utc_now().timestamp();
+    }
+
+    fn restored_for_display(mut self) -> (Self, bool) {
+        let original_status = self.status;
+        let original_total_bytes = self.total_bytes;
+        let original_transferred_bytes = self.transferred_bytes;
+        self.total_bytes = self.total_bytes.max(self.transferred_bytes);
+        if matches!(
+            self.status,
+            FileTransferStatus::Pending
+                | FileTransferStatus::Running
+                | FileTransferStatus::Pausing
+                | FileTransferStatus::Cancelling
+        ) {
+            self.status = FileTransferStatus::Paused;
+            self.error_message = Some(
+                "transfer was restored after SDK restart; enqueue a new transfer to continue"
+                    .to_string(),
+            );
+            self.touch();
+        }
+        let changed = self.status != original_status
+            || self.total_bytes != original_total_bytes
+            || self.transferred_bytes != original_transferred_bytes;
+        (self, changed)
+    }
+}
+
+fn restored_transfer_context_error(task_id: &str) -> SdkError {
+    SdkError::file_operation(format!(
+        "transfer was restored after SDK restart and cannot continue without request context: {task_id}; enqueue a new transfer to continue"
+    ))
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct FileTransferTaskIndex {
+    task_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct MultipartTransferSessionIndex {
+    task_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+struct QueuedTransfer {
+    request: FileTransferRequest,
+    control: Arc<TransferControl>,
+}
+
+#[derive(Debug)]
+struct TransferControl {
+    task_id: String,
+    attempt_id: u64,
+    pause_token: CancellationToken,
+    cancel_token: CancellationToken,
+    queue: FileTransferQueue,
+}
+
+impl TransferControl {
+    fn new(task_id: String, attempt_id: u64, queue: FileTransferQueue) -> Self {
+        Self {
+            task_id,
+            attempt_id,
+            pause_token: CancellationToken::new(),
+            cancel_token: CancellationToken::new(),
+            queue,
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct QueueState {
+    tasks: HashMap<String, FileTransferTask>,
+    requests: HashMap<String, QueuedTransfer>,
+    upload_pending: VecDeque<String>,
+    download_pending: VecDeque<String>,
+    running_uploads: usize,
+    running_downloads: usize,
+    running_task_ids: HashSet<String>,
+    max_uploads: usize,
+    max_downloads: usize,
+    upload_paused: bool,
+    download_paused: bool,
+    next_attempt_id: u64,
+}
+
+/// Persistent task snapshot store used by the transfer queue.
+#[cfg(not(target_arch = "wasm32"))]
+#[async_trait]
+pub trait FileTransferTaskStore: Send + Sync + 'static {
+    async fn save_task(&self, task: FileTransferTask) -> SdkResult<()>;
+    async fn load_tasks(&self) -> SdkResult<Vec<FileTransferTask>>;
+    async fn delete_task(&self, task_id: &str) -> SdkResult<()>;
+}
+
+/// Persistent task snapshot store used by the transfer queue.
+#[cfg(target_arch = "wasm32")]
+#[async_trait(?Send)]
+pub trait FileTransferTaskStore: 'static {
+    async fn save_task(&self, task: FileTransferTask) -> SdkResult<()>;
+    async fn load_tasks(&self) -> SdkResult<Vec<FileTransferTask>>;
+    async fn delete_task(&self, task_id: &str) -> SdkResult<()>;
+}
+
+/// In-memory task store. Useful for tests and memory-only SDK storage.
+#[derive(Debug, Default)]
+pub struct MemoryFileTransferTaskStore {
+    tasks: Mutex<HashMap<String, FileTransferTask>>,
+}
+
+impl MemoryFileTransferTaskStore {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+impl FileTransferTaskStore for MemoryFileTransferTaskStore {
+    async fn save_task(&self, task: FileTransferTask) -> SdkResult<()> {
+        self.tasks.lock().await.insert(task.task_id.clone(), task);
+        Ok(())
+    }
+
+    async fn load_tasks(&self) -> SdkResult<Vec<FileTransferTask>> {
+        Ok(self.tasks.lock().await.values().cloned().collect())
+    }
+
+    async fn delete_task(&self, task_id: &str) -> SdkResult<()> {
+        self.tasks.lock().await.remove(task_id);
+        Ok(())
+    }
+}
+
+/// Task store backed by the SDK storage session-data namespace.
+///
+/// This keeps transfer queue snapshots portable across Native and WASM storage
+/// backends without requiring each backend to introduce a dedicated table.
+pub struct SdkStorageFileTransferTaskStore {
+    storage: Arc<dyn crate::storage::SdkStorage>,
+}
+
+impl SdkStorageFileTransferTaskStore {
+    /// Create a file transfer task store scoped by the provided SDK storage app_id.
+    pub fn new(storage: Arc<dyn crate::storage::SdkStorage>) -> Self {
+        Self { storage }
+    }
+
+    fn task_key(task_id: &str) -> String {
+        format!("{TRANSFER_TASK_KEY_PREFIX}{task_id}")
+    }
+
+    async fn load_index(&self) -> SdkResult<BTreeSet<String>> {
+        let Some(bytes) = self
+            .storage
+            .load_session_data(TRANSFER_TASK_INDEX_KEY)
+            .await?
+        else {
+            return Ok(BTreeSet::new());
+        };
+        let index: FileTransferTaskIndex = serde_json::from_slice(&bytes)?;
+        Ok(index.task_ids.into_iter().collect())
+    }
+
+    async fn save_index(&self, task_ids: BTreeSet<String>) -> SdkResult<()> {
+        let index = FileTransferTaskIndex {
+            task_ids: task_ids.into_iter().collect(),
+        };
+        let bytes = serde_json::to_vec(&index)?;
+        self.storage
+            .store_session_data(TRANSFER_TASK_INDEX_KEY, &bytes)
+            .await?;
+        Ok(())
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+impl FileTransferTaskStore for SdkStorageFileTransferTaskStore {
+    async fn save_task(&self, task: FileTransferTask) -> SdkResult<()> {
+        let mut index = self.load_index().await?;
+        index.insert(task.task_id.clone());
+        let task_bytes = serde_json::to_vec(&task)?;
+        self.storage
+            .store_session_data(&Self::task_key(&task.task_id), &task_bytes)
+            .await?;
+        self.save_index(index).await
+    }
+
+    async fn load_tasks(&self) -> SdkResult<Vec<FileTransferTask>> {
+        let mut tasks = Vec::new();
+        let mut valid_task_ids = BTreeSet::new();
+        for task_id in self.load_index().await? {
+            if let Some(bytes) = self
+                .storage
+                .load_session_data(&Self::task_key(&task_id))
+                .await?
+            {
+                let task: FileTransferTask = serde_json::from_slice(&bytes)?;
+                valid_task_ids.insert(task.task_id.clone());
+                tasks.push(task);
+            }
+        }
+        self.save_index(valid_task_ids).await?;
+        Ok(tasks)
+    }
+
+    async fn delete_task(&self, task_id: &str) -> SdkResult<()> {
+        self.storage
+            .delete_session_data(&Self::task_key(task_id))
+            .await?;
+        let mut index = self.load_index().await?;
+        index.remove(task_id);
+        self.save_index(index).await
+    }
+}
+
+/// Persistent store for resumable multipart transfer sessions.
+#[cfg(not(target_arch = "wasm32"))]
+#[async_trait]
+pub trait FileMultipartTransferStateStore: Send + Sync + 'static {
+    async fn save_session(&self, session: MultipartTransferSession) -> SdkResult<()>;
+    async fn load_session(&self, task_id: &str) -> SdkResult<Option<MultipartTransferSession>>;
+    async fn load_sessions(&self) -> SdkResult<Vec<MultipartTransferSession>>;
+    async fn delete_session(&self, task_id: &str) -> SdkResult<()>;
+}
+
+/// Persistent store for resumable multipart transfer sessions.
+#[cfg(target_arch = "wasm32")]
+#[async_trait(?Send)]
+pub trait FileMultipartTransferStateStore: 'static {
+    async fn save_session(&self, session: MultipartTransferSession) -> SdkResult<()>;
+    async fn load_session(&self, task_id: &str) -> SdkResult<Option<MultipartTransferSession>>;
+    async fn load_sessions(&self) -> SdkResult<Vec<MultipartTransferSession>>;
+    async fn delete_session(&self, task_id: &str) -> SdkResult<()>;
+}
+
+/// In-memory multipart state store for tests and memory-only SDK storage.
+#[derive(Debug, Default)]
+pub struct MemoryFileMultipartTransferStateStore {
+    sessions: Mutex<HashMap<String, MultipartTransferSession>>,
+}
+
+impl MemoryFileMultipartTransferStateStore {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+impl FileMultipartTransferStateStore for MemoryFileMultipartTransferStateStore {
+    async fn save_session(&self, session: MultipartTransferSession) -> SdkResult<()> {
+        self.sessions
+            .lock()
+            .await
+            .insert(session.task_id.clone(), session);
+        Ok(())
+    }
+
+    async fn load_session(&self, task_id: &str) -> SdkResult<Option<MultipartTransferSession>> {
+        Ok(self.sessions.lock().await.get(task_id).cloned())
+    }
+
+    async fn load_sessions(&self) -> SdkResult<Vec<MultipartTransferSession>> {
+        Ok(self.sessions.lock().await.values().cloned().collect())
+    }
+
+    async fn delete_session(&self, task_id: &str) -> SdkResult<()> {
+        self.sessions.lock().await.remove(task_id);
+        Ok(())
+    }
+}
+
+/// Multipart state store backed by SDK session-data storage.
+pub struct SdkStorageFileMultipartTransferStateStore {
+    storage: Arc<dyn crate::storage::SdkStorage>,
+}
+
+impl SdkStorageFileMultipartTransferStateStore {
+    /// Create a multipart state store scoped by the provided SDK storage app_id.
+    pub fn new(storage: Arc<dyn crate::storage::SdkStorage>) -> Self {
+        Self { storage }
+    }
+
+    fn session_key(task_id: &str) -> String {
+        format!("{MULTIPART_TRANSFER_SESSION_KEY_PREFIX}{task_id}")
+    }
+
+    async fn load_index(&self) -> SdkResult<BTreeSet<String>> {
+        let Some(bytes) = self
+            .storage
+            .load_session_data(MULTIPART_TRANSFER_SESSION_INDEX_KEY)
+            .await?
+        else {
+            return Ok(BTreeSet::new());
+        };
+        let index: MultipartTransferSessionIndex = serde_json::from_slice(&bytes)?;
+        Ok(index.task_ids.into_iter().collect())
+    }
+
+    async fn save_index(&self, task_ids: BTreeSet<String>) -> SdkResult<()> {
+        let index = MultipartTransferSessionIndex {
+            task_ids: task_ids.into_iter().collect(),
+        };
+        let bytes = serde_json::to_vec(&index)?;
+        self.storage
+            .store_session_data(MULTIPART_TRANSFER_SESSION_INDEX_KEY, &bytes)
+            .await?;
+        Ok(())
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+impl FileMultipartTransferStateStore for SdkStorageFileMultipartTransferStateStore {
+    async fn save_session(&self, session: MultipartTransferSession) -> SdkResult<()> {
+        let mut index = self.load_index().await?;
+        index.insert(session.task_id.clone());
+        let session_bytes = serde_json::to_vec(&session)?;
+        self.storage
+            .store_session_data(&Self::session_key(&session.task_id), &session_bytes)
+            .await?;
+        self.save_index(index).await
+    }
+
+    async fn load_session(&self, task_id: &str) -> SdkResult<Option<MultipartTransferSession>> {
+        let Some(bytes) = self
+            .storage
+            .load_session_data(&Self::session_key(task_id))
+            .await?
+        else {
+            return Ok(None);
+        };
+        let session = serde_json::from_slice(&bytes)?;
+        Ok(Some(session))
+    }
+
+    async fn load_sessions(&self) -> SdkResult<Vec<MultipartTransferSession>> {
+        let mut sessions = Vec::new();
+        let mut valid_task_ids = BTreeSet::new();
+        for task_id in self.load_index().await? {
+            if let Some(session) = self.load_session(&task_id).await? {
+                valid_task_ids.insert(session.task_id.clone());
+                sessions.push(session);
+            }
+        }
+        self.save_index(valid_task_ids).await?;
+        Ok(sessions)
+    }
+
+    async fn delete_session(&self, task_id: &str) -> SdkResult<()> {
+        self.storage
+            .delete_session_data(&Self::session_key(task_id))
+            .await?;
+        let mut index = self.load_index().await?;
+        index.remove(task_id);
+        self.save_index(index).await
+    }
+}
+
+/// Execution context passed to the concrete transfer implementation.
+#[derive(Clone)]
+pub struct TransferExecutionContext {
+    task_id: String,
+    attempt_id: u64,
+    queue: FileTransferQueue,
+    pause_token: CancellationToken,
+    cancel_token: CancellationToken,
+}
+
+impl TransferExecutionContext {
+    fn new(control: Arc<TransferControl>) -> Self {
+        Self {
+            task_id: control.task_id.clone(),
+            attempt_id: control.attempt_id,
+            queue: control.queue.clone(),
+            pause_token: control.pause_token.clone(),
+            cancel_token: control.cancel_token.clone(),
+        }
+    }
+
+    /// Return this transfer task id.
+    pub fn task_id(&self) -> &str {
+        &self.task_id
+    }
+
+    /// Persist progress for this transfer.
+    pub async fn update_progress(&self, transferred: u64, total: u64) {
+        self.queue
+            .update_task_progress(&self.task_id, self.attempt_id, transferred, total)
+            .await;
+    }
+
+    /// Fail fast when a pause or cancel command has interrupted the current request.
+    pub async fn check_control(&self) -> SdkResult<()> {
+        if self.cancel_token.is_cancelled() {
+            return Err(SdkError::OperationCancelled);
+        }
+        if self.pause_token.is_cancelled() {
+            return Err(SdkError::OperationCancelled);
+        }
+        Ok(())
+    }
+
+    /// True when the task was explicitly cancelled instead of paused.
+    pub fn is_cancelled(&self) -> bool {
+        self.cancel_token.is_cancelled()
+    }
+
+    /// True when the task was paused.
+    pub fn is_paused(&self) -> bool {
+        self.pause_token.is_cancelled()
+    }
+
+    /// Token used by HTTP/RPC transfer futures to abort the in-flight request.
+    pub fn interruption_token(&self) -> CancellationToken {
+        let token = CancellationToken::new();
+        let pause = self.pause_token.clone();
+        let cancel = self.cancel_token.clone();
+        let linked = token.clone();
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = pause.cancelled() => linked.cancel(),
+                _ = cancel.cancelled() => linked.cancel(),
+            }
+        });
+        token
+    }
+}
+
+/// Concrete file transfer implementation used by the queue workers.
+#[cfg(not(target_arch = "wasm32"))]
+#[async_trait(?Send)]
+pub trait FileTransferExecutor: Send + Sync + 'static {
+    async fn execute_upload(
+        &self,
+        request: FileTransferRequest,
+        ctx: TransferExecutionContext,
+    ) -> SdkResult<Option<String>>;
+    async fn execute_download(
+        &self,
+        request: FileTransferRequest,
+        ctx: TransferExecutionContext,
+    ) -> SdkResult<Option<String>>;
+}
+
+#[cfg(target_arch = "wasm32")]
+#[async_trait(?Send)]
+pub trait FileTransferExecutor: 'static {
+    async fn execute_upload(
+        &self,
+        request: FileTransferRequest,
+        ctx: TransferExecutionContext,
+    ) -> SdkResult<Option<String>>;
+    async fn execute_download(
+        &self,
+        request: FileTransferRequest,
+        ctx: TransferExecutionContext,
+    ) -> SdkResult<Option<String>>;
+}
+
+/// SDK-level file transfer queue.
+#[derive(Clone)]
+pub struct FileTransferQueue {
+    inner: Arc<FileTransferQueueInner>,
+}
+
+struct FileTransferQueueInner {
+    state: Mutex<QueueState>,
+    notify: Notify,
+    executor: Arc<dyn FileTransferExecutor>,
+    task_store: Arc<dyn FileTransferTaskStore>,
+}
+
+impl std::fmt::Debug for FileTransferQueue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FileTransferQueue").finish_non_exhaustive()
+    }
+}
+
+impl FileTransferQueue {
+    /// Create a transfer queue with file-level concurrency limits.
+    pub fn new(
+        executor: Arc<dyn FileTransferExecutor>,
+        max_concurrent_uploads: usize,
+        max_concurrent_downloads: usize,
+    ) -> Self {
+        Self::new_with_task_store(
+            executor,
+            max_concurrent_uploads,
+            max_concurrent_downloads,
+            Arc::new(MemoryFileTransferTaskStore::new()),
+        )
+    }
+
+    /// Create a transfer queue with an explicit task snapshot store.
+    pub fn new_with_task_store(
+        executor: Arc<dyn FileTransferExecutor>,
+        max_concurrent_uploads: usize,
+        max_concurrent_downloads: usize,
+        task_store: Arc<dyn FileTransferTaskStore>,
+    ) -> Self {
+        Self::new_with_task_store_and_restored_tasks(
+            executor,
+            max_concurrent_uploads,
+            max_concurrent_downloads,
+            task_store,
+            Vec::new(),
+        )
+    }
+
+    /// Create a transfer queue with task snapshots restored for listing/history.
+    pub fn new_with_task_store_and_restored_tasks(
+        executor: Arc<dyn FileTransferExecutor>,
+        max_concurrent_uploads: usize,
+        max_concurrent_downloads: usize,
+        task_store: Arc<dyn FileTransferTaskStore>,
+        restored_tasks: Vec<FileTransferTask>,
+    ) -> Self {
+        let (restored_tasks, changed_restored_tasks): (Vec<_>, Vec<_>) = restored_tasks
+            .into_iter()
+            .map(FileTransferTask::restored_for_display)
+            .fold((Vec::new(), Vec::new()), |mut acc, (task, changed)| {
+                if changed {
+                    acc.1.push(task.clone());
+                }
+                acc.0.push(task);
+                acc
+            });
+        Self::persist_restored_task_snapshots(Arc::clone(&task_store), changed_restored_tasks);
+        let restored_tasks = restored_tasks
+            .into_iter()
+            .map(|task| (task.task_id.clone(), task))
+            .collect::<HashMap<_, _>>();
+        let queue = Self {
+            inner: Arc::new(FileTransferQueueInner {
+                state: Mutex::new(QueueState {
+                    tasks: restored_tasks,
+                    max_uploads: max_concurrent_uploads.max(1),
+                    max_downloads: max_concurrent_downloads.max(1),
+                    ..QueueState::default()
+                }),
+                notify: Notify::new(),
+                executor,
+                task_store,
+            }),
+        };
+        queue.spawn_scheduler(FileTransferKind::Upload);
+        queue.spawn_scheduler(FileTransferKind::Download);
+        queue
+    }
+
+    fn persist_restored_task_snapshots(
+        task_store: Arc<dyn FileTransferTaskStore>,
+        restored_tasks: Vec<FileTransferTask>,
+    ) {
+        if restored_tasks.is_empty() {
+            return;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        tokio::spawn(async move {
+            for task in restored_tasks {
+                let _ = task_store.save_task(task).await;
+            }
+        });
+        #[cfg(target_arch = "wasm32")]
+        wasm_bindgen_futures::spawn_local(async move {
+            for task in restored_tasks {
+                let _ = task_store.save_task(task).await;
+            }
+        });
+    }
+
+    /// Enqueue an upload task.
+    pub async fn enqueue_upload(
+        &self,
+        request: FileTransferRequest,
+    ) -> SdkResult<FileTransferTask> {
+        if request.kind != FileTransferKind::Upload {
+            return Err(SdkError::invalid_input("request kind must be upload"));
+        }
+        self.enqueue(request).await
+    }
+
+    /// Enqueue a download task.
+    pub async fn enqueue_download(
+        &self,
+        request: FileTransferRequest,
+    ) -> SdkResult<FileTransferTask> {
+        if request.kind != FileTransferKind::Download {
+            return Err(SdkError::invalid_input("request kind must be download"));
+        }
+        self.enqueue(request).await
+    }
+
+    async fn enqueue(&self, request: FileTransferRequest) -> SdkResult<FileTransferTask> {
+        let dedupe_key = request.download_dedupe_key()?;
+        let mut state = self.inner.state.lock().await;
+        if let Some(dedupe_key) = dedupe_key.as_deref() {
+            if let Some(existing) = Self::find_existing_download_task(&state, dedupe_key) {
+                return Ok(existing);
+            }
+        }
+        let task_id = uuid::Uuid::new_v4().to_string();
+        let task = FileTransferTask::from_request(task_id.clone(), &request);
+        let attempt_id = Self::allocate_attempt_id(&mut state);
+        let control = Arc::new(TransferControl::new(
+            task_id.clone(),
+            attempt_id,
+            self.clone(),
+        ));
+        let queued = QueuedTransfer {
+            request: request.clone(),
+            control,
+        };
+        state.tasks.insert(task_id.clone(), task.clone());
+        state.requests.insert(task_id.clone(), queued);
+        match request.kind {
+            FileTransferKind::Upload => state.upload_pending.push_back(task_id),
+            FileTransferKind::Download => state.download_pending.push_back(task_id),
+        }
+        drop(state);
+        self.persist_task_snapshot(task.clone()).await;
+        self.inner.notify.notify_waiters();
+        Ok(task)
+    }
+
+    /// Pause a single transfer task.
+    pub async fn pause_task(&self, task_id: &str) -> SdkResult<()> {
+        let changed = {
+            let mut state = self.inner.state.lock().await;
+            let mut pending_remove_kind = None;
+            let mut changed = None;
+            let status = state
+                .tasks
+                .get(task_id)
+                .map(|task| task.status)
+                .ok_or_else(|| {
+                    SdkError::file_operation(format!("transfer task not found: {task_id}"))
+                })?;
+            let queued = if status == FileTransferStatus::Running {
+                Some(state.requests.get(task_id).cloned().ok_or_else(|| {
+                    SdkError::file_operation(format!("transfer task not found: {task_id}"))
+                })?)
+            } else {
+                None
+            };
+            if let Some(task) = state.tasks.get_mut(task_id) {
+                match status {
+                    FileTransferStatus::Pending => {
+                        pending_remove_kind = Some(task.kind);
+                        task.status = FileTransferStatus::Paused;
+                        task.touch();
+                        changed = Some(task.clone());
+                    }
+                    FileTransferStatus::Running => {
+                        task.status = FileTransferStatus::Pausing;
+                        task.touch();
+                        if let Some(queued) = queued {
+                            queued.control.pause_token.cancel();
+                        }
+                        changed = Some(task.clone());
+                    }
+                    FileTransferStatus::Paused | FileTransferStatus::Pausing => {}
+                    FileTransferStatus::Completed
+                    | FileTransferStatus::Cancelled
+                    | FileTransferStatus::Cancelling
+                    | FileTransferStatus::Failed => {}
+                }
+            }
+            if let Some(kind) = pending_remove_kind {
+                Self::remove_pending(&mut state, kind, task_id);
+            }
+            changed
+        };
+        if let Some(task) = changed {
+            self.persist_task_snapshot(task).await;
+        }
+        Ok(())
+    }
+
+    /// Resume a paused transfer task.
+    pub async fn resume_task(&self, task_id: &str) -> SdkResult<()> {
+        let changed = {
+            let mut state = self.inner.state.lock().await;
+            let status = state
+                .tasks
+                .get(task_id)
+                .map(|task| task.status)
+                .ok_or_else(|| {
+                    SdkError::file_operation(format!("transfer task not found: {task_id}"))
+                })?;
+            let old = if matches!(
+                status,
+                FileTransferStatus::Paused | FileTransferStatus::Pausing
+            ) {
+                Some(
+                    state
+                        .requests
+                        .get(task_id)
+                        .cloned()
+                        .ok_or_else(|| restored_transfer_context_error(task_id))?,
+                )
+            } else {
+                None
+            };
+            let kind = old.as_ref().map(|old| old.request.kind);
+            let mut changed = None;
+            if let Some(task) = state.tasks.get_mut(task_id) {
+                if matches!(
+                    task.status,
+                    FileTransferStatus::Paused | FileTransferStatus::Pausing
+                ) {
+                    let old = old.expect("resume request exists for resumable status");
+                    let kind = kind.expect("resume kind exists for resumable status");
+                    task.status = FileTransferStatus::Pending;
+                    task.transferred_bytes = 0;
+                    task.total_bytes = old.request.total_bytes;
+                    task.file_id = old.request.file_id.clone();
+                    task.local_path = old.request.local_path.clone();
+                    task.error_message = None;
+                    task.touch();
+                    changed = Some(task.clone());
+                    let attempt_id = Self::allocate_attempt_id(&mut state);
+                    let new_control = Arc::new(TransferControl::new(
+                        task_id.to_string(),
+                        attempt_id,
+                        self.clone(),
+                    ));
+                    state.requests.insert(
+                        task_id.to_string(),
+                        QueuedTransfer {
+                            request: old.request,
+                            control: new_control,
+                        },
+                    );
+                    Self::push_pending(&mut state, kind, task_id.to_string());
+                }
+            }
+            changed
+        };
+        if let Some(task) = changed {
+            self.persist_task_snapshot(task).await;
+        }
+        self.inner.notify.notify_waiters();
+        Ok(())
+    }
+
+    /// Cancel a transfer task.
+    pub async fn cancel_task(&self, task_id: &str) -> SdkResult<()> {
+        let changed = {
+            let mut state = self.inner.state.lock().await;
+            let mut pending_remove_kind = None;
+            let mut changed = None;
+            let status = state
+                .tasks
+                .get(task_id)
+                .map(|task| task.status)
+                .ok_or_else(|| {
+                    SdkError::file_operation(format!("transfer task not found: {task_id}"))
+                })?;
+            let queued = if matches!(
+                status,
+                FileTransferStatus::Running | FileTransferStatus::Pausing
+            ) {
+                Some(state.requests.get(task_id).cloned().ok_or_else(|| {
+                    SdkError::file_operation(format!("transfer task not found: {task_id}"))
+                })?)
+            } else {
+                None
+            };
+            let Some(task) = state.tasks.get_mut(task_id) else {
+                return Err(SdkError::file_operation(format!(
+                    "transfer task not found: {task_id}"
+                )));
+            };
+            match status {
+                FileTransferStatus::Pending | FileTransferStatus::Paused => {
+                    pending_remove_kind = Some(task.kind);
+                    task.status = FileTransferStatus::Cancelled;
+                    task.touch();
+                    changed = Some(task.clone());
+                }
+                FileTransferStatus::Running | FileTransferStatus::Pausing => {
+                    task.status = FileTransferStatus::Cancelling;
+                    task.touch();
+                    if let Some(queued) = queued {
+                        queued.control.cancel_token.cancel();
+                    }
+                    changed = Some(task.clone());
+                }
+                FileTransferStatus::Completed
+                | FileTransferStatus::Cancelled
+                | FileTransferStatus::Cancelling
+                | FileTransferStatus::Failed => {}
+            }
+            if let Some(kind) = pending_remove_kind {
+                Self::remove_pending(&mut state, kind, task_id);
+            }
+            changed
+        };
+        if let Some(task) = changed {
+            self.persist_task_snapshot(task).await;
+        }
+        Ok(())
+    }
+
+    /// Retry a failed or cancelled task.
+    pub async fn retry_task(&self, task_id: &str) -> SdkResult<()> {
+        let changed = {
+            let mut state = self.inner.state.lock().await;
+            let status = state
+                .tasks
+                .get(task_id)
+                .map(|task| task.status)
+                .ok_or_else(|| {
+                    SdkError::file_operation(format!("transfer task not found: {task_id}"))
+                })?;
+            if state
+                .tasks
+                .get(task_id)
+                .is_some_and(Self::is_not_found_download)
+            {
+                return Err(SdkError::not_found(format!(
+                    "download file is known missing and cannot be retried: {task_id}"
+                )));
+            }
+            let old = if matches!(
+                status,
+                FileTransferStatus::Failed | FileTransferStatus::Cancelled
+            ) {
+                Some(
+                    state
+                        .requests
+                        .get(task_id)
+                        .cloned()
+                        .ok_or_else(|| restored_transfer_context_error(task_id))?,
+                )
+            } else {
+                None
+            };
+            let mut changed = None;
+            if let Some(task) = state.tasks.get_mut(task_id) {
+                if matches!(
+                    task.status,
+                    FileTransferStatus::Failed | FileTransferStatus::Cancelled
+                ) {
+                    let old = old.expect("retry request exists for retryable status");
+                    let request = old.request.clone();
+                    let kind = old.request.kind;
+                    task.status = FileTransferStatus::Pending;
+                    task.transferred_bytes = 0;
+                    task.total_bytes = request.total_bytes;
+                    task.file_id = request.file_id.clone();
+                    task.local_path = request.local_path.clone();
+                    task.error_message = None;
+                    task.failure_code = None;
+                    task.touch();
+                    changed = Some(task.clone());
+                    let attempt_id = Self::allocate_attempt_id(&mut state);
+                    let new_control = Arc::new(TransferControl::new(
+                        task_id.to_string(),
+                        attempt_id,
+                        self.clone(),
+                    ));
+                    state.requests.insert(
+                        task_id.to_string(),
+                        QueuedTransfer {
+                            request: request.clone(),
+                            control: new_control,
+                        },
+                    );
+                    Self::push_pending(&mut state, kind, task_id.to_string());
+                }
+            }
+            changed
+        };
+        if let Some(task) = changed {
+            self.persist_task_snapshot(task).await;
+        }
+        self.inner.notify.notify_waiters();
+        Ok(())
+    }
+
+    /// Remove a non-running transfer task and release its retained request context.
+    ///
+    /// Running or interrupting tasks must first reach a terminal/paused state so
+    /// their worker cannot later write back into a deleted snapshot.
+    pub async fn remove_task(&self, task_id: &str) -> SdkResult<()> {
+        {
+            let mut state = self.inner.state.lock().await;
+            let status = state
+                .tasks
+                .get(task_id)
+                .map(|task| task.status)
+                .ok_or_else(|| {
+                    SdkError::file_operation(format!("transfer task not found: {task_id}"))
+                })?;
+            if matches!(
+                status,
+                FileTransferStatus::Running
+                    | FileTransferStatus::Pausing
+                    | FileTransferStatus::Cancelling
+            ) {
+                return Err(SdkError::file_operation(format!(
+                    "transfer task is still active and cannot be removed: {task_id}"
+                )));
+            }
+            let kind = state
+                .tasks
+                .get(task_id)
+                .map(|task| task.kind)
+                .expect("task exists after status lookup");
+            Self::remove_pending(&mut state, kind, task_id);
+            state.requests.remove(task_id);
+            state.tasks.remove(task_id);
+            state.running_task_ids.remove(task_id);
+        }
+        self.inner.task_store.delete_task(task_id).await?;
+        self.inner.notify.notify_waiters();
+        Ok(())
+    }
+
+    /// Pause all upload tasks and prevent new upload workers from starting.
+    pub async fn pause_all_uploads(&self) -> SdkResult<()> {
+        self.pause_all(FileTransferKind::Upload).await
+    }
+
+    /// Resume all upload tasks.
+    pub async fn resume_all_uploads(&self) -> SdkResult<()> {
+        self.resume_all(FileTransferKind::Upload).await
+    }
+
+    /// Pause all download tasks and prevent new download workers from starting.
+    pub async fn pause_all_downloads(&self) -> SdkResult<()> {
+        self.pause_all(FileTransferKind::Download).await
+    }
+
+    /// Resume all download tasks.
+    pub async fn resume_all_downloads(&self) -> SdkResult<()> {
+        self.resume_all(FileTransferKind::Download).await
+    }
+
+    async fn pause_all(&self, kind: FileTransferKind) -> SdkResult<()> {
+        let task_ids = {
+            let mut state = self.inner.state.lock().await;
+            match kind {
+                FileTransferKind::Upload => state.upload_paused = true,
+                FileTransferKind::Download => state.download_paused = true,
+            }
+            state
+                .tasks
+                .values()
+                .filter(|task| task.kind == kind)
+                .map(|task| task.task_id.clone())
+                .collect::<Vec<_>>()
+        };
+        let mut errors = Vec::new();
+        for task_id in task_ids {
+            if let Err(err) = self.pause_task(&task_id).await {
+                errors.push(format!("{task_id}: {err}"));
+            }
+        }
+        if !errors.is_empty() {
+            return Err(SdkError::file_operation(format!(
+                "failed to pause some transfer tasks: {}",
+                errors.join("; ")
+            )));
+        }
+        Ok(())
+    }
+
+    async fn resume_all(&self, kind: FileTransferKind) -> SdkResult<()> {
+        let task_ids = {
+            let mut state = self.inner.state.lock().await;
+            match kind {
+                FileTransferKind::Upload => state.upload_paused = false,
+                FileTransferKind::Download => state.download_paused = false,
+            }
+            state
+                .tasks
+                .values()
+                .filter(|task| {
+                    task.kind == kind
+                        && matches!(
+                            task.status,
+                            FileTransferStatus::Paused | FileTransferStatus::Pausing
+                        )
+                })
+                .map(|task| task.task_id.clone())
+                .collect::<Vec<_>>()
+        };
+        let mut errors = Vec::new();
+        for task_id in task_ids {
+            if let Err(err) = self.resume_task(&task_id).await {
+                errors.push(format!("{task_id}: {err}"));
+            }
+        }
+        self.inner.notify.notify_waiters();
+        if !errors.is_empty() {
+            return Err(SdkError::file_operation(format!(
+                "failed to resume some transfer tasks: {}",
+                errors.join("; ")
+            )));
+        }
+        Ok(())
+    }
+
+    /// Return a task snapshot.
+    pub async fn get_task(&self, task_id: &str) -> SdkResult<FileTransferTask> {
+        let state = self.inner.state.lock().await;
+        state
+            .tasks
+            .get(task_id)
+            .cloned()
+            .ok_or_else(|| SdkError::file_operation(format!("transfer task not found: {task_id}")))
+    }
+
+    /// Return all tasks filtered by kind and status.
+    pub async fn list_tasks(
+        &self,
+        kind: Option<FileTransferKind>,
+        status: Option<FileTransferStatus>,
+    ) -> Vec<FileTransferTask> {
+        let state = self.inner.state.lock().await;
+        let mut tasks = state
+            .tasks
+            .values()
+            .filter(|task| kind.map_or(true, |k| task.kind == k))
+            .filter(|task| status.map_or(true, |s| task.status == s))
+            .cloned()
+            .collect::<Vec<_>>();
+        tasks.sort_by(|left, right| {
+            left.created_at
+                .cmp(&right.created_at)
+                .then_with(|| left.task_id.cmp(&right.task_id))
+        });
+        tasks
+    }
+
+    /// Set upload file-level concurrency.
+    pub async fn set_upload_concurrency(&self, limit: usize) {
+        let mut state = self.inner.state.lock().await;
+        state.max_uploads = limit.max(1);
+        drop(state);
+        self.inner.notify.notify_waiters();
+    }
+
+    /// Set download file-level concurrency.
+    pub async fn set_download_concurrency(&self, limit: usize) {
+        let mut state = self.inner.state.lock().await;
+        state.max_downloads = limit.max(1);
+        drop(state);
+        self.inner.notify.notify_waiters();
+    }
+
+    async fn update_task_progress(
+        &self,
+        task_id: &str,
+        attempt_id: u64,
+        transferred: u64,
+        total: u64,
+    ) {
+        let changed = {
+            let mut state = self.inner.state.lock().await;
+            let is_current_attempt = state
+                .requests
+                .get(task_id)
+                .map_or(false, |queued| queued.control.attempt_id == attempt_id);
+            if is_current_attempt {
+                if let Some(task) = state.tasks.get_mut(task_id) {
+                    if task.status == FileTransferStatus::Running {
+                        if transferred >= task.transferred_bytes {
+                            task.transferred_bytes = transferred;
+                            task.total_bytes = task.total_bytes.max(total).max(transferred);
+                            task.touch();
+                            Some(task.clone())
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        };
+        if let Some(task) = changed {
+            self.persist_task_snapshot(task).await;
+        }
+    }
+
+    fn spawn_scheduler(&self, kind: FileTransferKind) {
+        let queue = self.clone();
+        #[cfg(not(target_arch = "wasm32"))]
+        tokio::spawn(async move {
+            loop {
+                queue.dispatch_available(kind).await;
+                queue.inner.notify.notified().await;
+            }
+        });
+        #[cfg(target_arch = "wasm32")]
+        wasm_bindgen_futures::spawn_local(async move {
+            loop {
+                queue.dispatch_available(kind).await;
+                queue.inner.notify.notified().await;
+            }
+        });
+    }
+
+    async fn dispatch_available(&self, kind: FileTransferKind) {
+        loop {
+            let queued = {
+                let mut state = self.inner.state.lock().await;
+                if Self::is_global_paused(&state, kind) || !Self::has_capacity(&state, kind) {
+                    return;
+                }
+                let Some(task_id) = Self::pop_dispatchable_pending(&mut state, kind) else {
+                    return;
+                };
+                let Some(queued) = state.requests.get(&task_id).cloned() else {
+                    continue;
+                };
+                let Some(task) = state.tasks.get_mut(&task_id) else {
+                    continue;
+                };
+                if task.status != FileTransferStatus::Pending {
+                    continue;
+                }
+                task.status = FileTransferStatus::Running;
+                task.error_message = None;
+                task.touch();
+                let started_task = task.clone();
+                match kind {
+                    FileTransferKind::Upload => state.running_uploads += 1,
+                    FileTransferKind::Download => state.running_downloads += 1,
+                }
+                state.running_task_ids.insert(task_id);
+                (queued, started_task)
+            };
+            self.persist_task_snapshot(queued.1).await;
+            self.spawn_worker(queued.0);
+        }
+    }
+
+    fn spawn_worker(&self, queued: QueuedTransfer) {
+        let queue = self.clone();
+        let executor = Arc::clone(&self.inner.executor);
+        #[cfg(not(target_arch = "wasm32"))]
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("file transfer worker runtime");
+            runtime.block_on(async move {
+                Self::run_worker(queue, executor, queued).await;
+            });
+        });
+        #[cfg(target_arch = "wasm32")]
+        wasm_bindgen_futures::spawn_local(async move {
+            Self::run_worker(queue, executor, queued).await;
+        });
+    }
+
+    async fn run_worker(
+        queue: FileTransferQueue,
+        executor: Arc<dyn FileTransferExecutor>,
+        queued: QueuedTransfer,
+    ) {
+        let task_id = queued.control.task_id.clone();
+        let attempt_id = queued.control.attempt_id;
+        let kind = queued.request.kind;
+        let ctx = TransferExecutionContext::new(queued.control.clone());
+        let result = match kind {
+            FileTransferKind::Upload => executor.execute_upload(queued.request, ctx).await,
+            FileTransferKind::Download => executor.execute_download(queued.request, ctx).await,
+        };
+        queue
+            .complete_worker(&task_id, attempt_id, kind, result)
+            .await;
+    }
+
+    async fn complete_worker(
+        &self,
+        task_id: &str,
+        attempt_id: u64,
+        kind: FileTransferKind,
+        result: SdkResult<Option<String>>,
+    ) {
+        let changed = {
+            let mut state = self.inner.state.lock().await;
+            let is_current_attempt = state
+                .requests
+                .get(task_id)
+                .map_or(false, |queued| queued.control.attempt_id == attempt_id);
+            match kind {
+                FileTransferKind::Upload => {
+                    state.running_uploads = state.running_uploads.saturating_sub(1)
+                }
+                FileTransferKind::Download => {
+                    state.running_downloads = state.running_downloads.saturating_sub(1)
+                }
+            }
+            state.running_task_ids.remove(task_id);
+            let mut changed = None;
+            let mut release_request = false;
+            if is_current_attempt {
+                if let Some(task) = state.tasks.get_mut(task_id) {
+                    match result {
+                        Ok(Some(output)) => {
+                            match kind {
+                                FileTransferKind::Upload => task.file_id = Some(output),
+                                FileTransferKind::Download => task.local_path = Some(output),
+                            }
+                            task.status = FileTransferStatus::Completed;
+                            task.transferred_bytes = task.transferred_bytes.max(task.total_bytes);
+                            task.error_message = None;
+                            task.failure_code = None;
+                            task.touch();
+                            release_request = true;
+                        }
+                        Ok(None) => {
+                            task.status = FileTransferStatus::Completed;
+                            task.transferred_bytes = task.transferred_bytes.max(task.total_bytes);
+                            task.error_message = None;
+                            task.failure_code = None;
+                            task.touch();
+                            release_request = true;
+                        }
+                        Err(SdkError::OperationCancelled) => {
+                            task.status = match task.status {
+                                FileTransferStatus::Cancelling | FileTransferStatus::Cancelled => {
+                                    FileTransferStatus::Cancelled
+                                }
+                                FileTransferStatus::Pending => FileTransferStatus::Pending,
+                                _ => FileTransferStatus::Paused,
+                            };
+                            task.touch();
+                        }
+                        Err(err) => {
+                            match task.status {
+                                FileTransferStatus::Cancelling | FileTransferStatus::Cancelled => {
+                                    task.status = FileTransferStatus::Cancelled;
+                                    task.error_message = None;
+                                    task.failure_code = None;
+                                }
+                                FileTransferStatus::Pausing | FileTransferStatus::Paused => {
+                                    task.status = FileTransferStatus::Paused;
+                                    task.error_message = None;
+                                    task.failure_code = None;
+                                }
+                                _ => {
+                                    task.status = FileTransferStatus::Failed;
+                                    task.failure_code = Self::failure_code_for_error(&err);
+                                    task.error_message = Some(err.to_string());
+                                }
+                            }
+                            task.touch();
+                        }
+                    }
+                    changed = Some(task.clone());
+                }
+            }
+            if release_request {
+                state.requests.remove(task_id);
+            }
+            changed
+        };
+        if let Some(task) = changed {
+            self.persist_task_snapshot(task).await;
+        }
+        self.inner.notify.notify_waiters();
+    }
+
+    async fn persist_task_snapshot(&self, task: FileTransferTask) {
+        if let Err(err) = self.inner.task_store.save_task(task).await {
+            tracing::warn!("failed to persist file transfer task snapshot: {}", err);
+        }
+    }
+
+    fn has_capacity(state: &QueueState, kind: FileTransferKind) -> bool {
+        match kind {
+            FileTransferKind::Upload => state.running_uploads < state.max_uploads,
+            FileTransferKind::Download => state.running_downloads < state.max_downloads,
+        }
+    }
+
+    fn is_global_paused(state: &QueueState, kind: FileTransferKind) -> bool {
+        match kind {
+            FileTransferKind::Upload => state.upload_paused,
+            FileTransferKind::Download => state.download_paused,
+        }
+    }
+
+    fn allocate_attempt_id(state: &mut QueueState) -> u64 {
+        let attempt_id = state.next_attempt_id.max(1);
+        state.next_attempt_id = attempt_id.saturating_add(1);
+        attempt_id
+    }
+
+    fn find_existing_download_task(
+        state: &QueueState,
+        dedupe_key: &str,
+    ) -> Option<FileTransferTask> {
+        state
+            .tasks
+            .values()
+            .find(|task| {
+                task.kind == FileTransferKind::Download
+                    && task.dedupe_key.as_deref() == Some(dedupe_key)
+                    && (matches!(
+                        task.status,
+                        FileTransferStatus::Pending
+                            | FileTransferStatus::Running
+                            | FileTransferStatus::Pausing
+                            | FileTransferStatus::Paused
+                    ) || Self::is_not_found_download(task))
+            })
+            .cloned()
+    }
+
+    fn is_not_found_download(task: &FileTransferTask) -> bool {
+        task.kind == FileTransferKind::Download
+            && task.status == FileTransferStatus::Failed
+            && task.failure_code.as_deref() == Some("not_found")
+    }
+
+    fn failure_code_for_error(err: &SdkError) -> Option<String> {
+        match err {
+            SdkError::NotFound(_) => Some("not_found".to_string()),
+            _ => None,
+        }
+    }
+
+    fn push_pending(state: &mut QueueState, kind: FileTransferKind, task_id: String) {
+        let pending = match kind {
+            FileTransferKind::Upload => &mut state.upload_pending,
+            FileTransferKind::Download => &mut state.download_pending,
+        };
+        if !pending.iter().any(|id| id == &task_id) {
+            pending.push_back(task_id);
+        }
+    }
+
+    fn pop_dispatchable_pending(state: &mut QueueState, kind: FileTransferKind) -> Option<String> {
+        let pending = match kind {
+            FileTransferKind::Upload => &mut state.upload_pending,
+            FileTransferKind::Download => &mut state.download_pending,
+        };
+        let pending_len = pending.len();
+        for _ in 0..pending_len {
+            let Some(task_id) = pending.pop_front() else {
+                break;
+            };
+            if state.running_task_ids.contains(&task_id) {
+                pending.push_back(task_id);
+                continue;
+            }
+            return Some(task_id);
+        }
+        None
+    }
+
+    fn remove_pending(state: &mut QueueState, kind: FileTransferKind, task_id: &str) {
+        let pending = match kind {
+            FileTransferKind::Upload => &mut state.upload_pending,
+            FileTransferKind::Download => &mut state.download_pending,
+        };
+        pending.retain(|id| id != task_id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    struct ImmediateExecutor;
+
+    #[async_trait(?Send)]
+    impl FileTransferExecutor for ImmediateExecutor {
+        async fn execute_upload(
+            &self,
+            _request: FileTransferRequest,
+            _ctx: TransferExecutionContext,
+        ) -> SdkResult<Option<String>> {
+            Ok(Some("completed-file".to_string()))
+        }
+
+        async fn execute_download(
+            &self,
+            _request: FileTransferRequest,
+            _ctx: TransferExecutionContext,
+        ) -> SdkResult<Option<String>> {
+            Ok(Some("/tmp/completed-file".to_string()))
+        }
+    }
+
+    struct NeverCompletingDownloadExecutor;
+
+    #[async_trait(?Send)]
+    impl FileTransferExecutor for NeverCompletingDownloadExecutor {
+        async fn execute_upload(
+            &self,
+            _request: FileTransferRequest,
+            _ctx: TransferExecutionContext,
+        ) -> SdkResult<Option<String>> {
+            Ok(Some("completed-file".to_string()))
+        }
+
+        async fn execute_download(
+            &self,
+            _request: FileTransferRequest,
+            ctx: TransferExecutionContext,
+        ) -> SdkResult<Option<String>> {
+            ctx.interruption_token().cancelled().await;
+            Err(SdkError::OperationCancelled)
+        }
+    }
+
+    struct NotFoundDownloadExecutor;
+
+    #[async_trait(?Send)]
+    impl FileTransferExecutor for NotFoundDownloadExecutor {
+        async fn execute_upload(
+            &self,
+            _request: FileTransferRequest,
+            _ctx: TransferExecutionContext,
+        ) -> SdkResult<Option<String>> {
+            Ok(Some("completed-file".to_string()))
+        }
+
+        async fn execute_download(
+            &self,
+            request: FileTransferRequest,
+            _ctx: TransferExecutionContext,
+        ) -> SdkResult<Option<String>> {
+            Err(SdkError::not_found(format!(
+                "download file not found: {}",
+                request.file_id.unwrap_or_default()
+            )))
+        }
+    }
+
+    #[tokio::test]
+    async fn completed_upload_releases_retained_request_payload() {
+        let queue = FileTransferQueue::new(Arc::new(ImmediateExecutor), 1, 1);
+        let task = queue
+            .enqueue_upload(FileTransferRequest::upload_bytes(
+                vec![7; 1024],
+                "completed.bin".to_string(),
+            ))
+            .await
+            .expect("enqueue upload");
+
+        for _ in 0..10 {
+            let completed = queue.get_task(&task.task_id).await.expect("task exists");
+            if completed.status == FileTransferStatus::Completed {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+
+        let state = queue.inner.state.lock().await;
+        assert_eq!(
+            state
+                .tasks
+                .get(&task.task_id)
+                .expect("task snapshot exists")
+                .status,
+            FileTransferStatus::Completed
+        );
+        assert!(
+            !state.requests.contains_key(&task.task_id),
+            "completed uploads must release retained request payloads"
+        );
+    }
+
+    #[tokio::test]
+    async fn duplicate_download_enqueue_returns_existing_active_task() {
+        let queue = FileTransferQueue::new(Arc::new(NeverCompletingDownloadExecutor), 1, 1);
+        let first = queue
+            .enqueue_download(
+                FileTransferRequest::download_to_memory("file-dup".to_string())
+                    .with_bucket("public".to_string())
+                    .with_local_path("/tmp/file-dup".to_string()),
+            )
+            .await
+            .expect("enqueue first download");
+        let second = queue
+            .enqueue_download(
+                FileTransferRequest::download_to_memory("file-dup".to_string())
+                    .with_bucket("public".to_string())
+                    .with_local_path("/tmp/file-dup-other".to_string()),
+            )
+            .await
+            .expect("enqueue duplicate download");
+
+        assert_eq!(first.task_id, second.task_id);
+        assert_eq!(
+            first.dedupe_key.as_deref(),
+            Some("download:public:file-dup")
+        );
+
+        let tasks = queue
+            .list_tasks(Some(FileTransferKind::Download), None)
+            .await;
+        assert_eq!(
+            tasks.len(),
+            1,
+            "duplicate download must not create a second task"
+        );
+
+        queue
+            .cancel_task(&first.task_id)
+            .await
+            .expect("cancel running task");
+    }
+
+    #[tokio::test]
+    async fn not_found_download_is_persisted_and_blocks_requeue() {
+        let queue = FileTransferQueue::new(Arc::new(NotFoundDownloadExecutor), 1, 1);
+        let first = queue
+            .enqueue_download(
+                FileTransferRequest::download_to_memory("missing-file".to_string())
+                    .with_bucket("public".to_string()),
+            )
+            .await
+            .expect("enqueue missing download");
+
+        for _ in 0..20 {
+            let current = queue.get_task(&first.task_id).await.expect("task exists");
+            if current.status == FileTransferStatus::Failed {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+
+        let failed = queue.get_task(&first.task_id).await.expect("task exists");
+        assert_eq!(failed.status, FileTransferStatus::Failed);
+        assert_eq!(failed.failure_code.as_deref(), Some("not_found"));
+
+        let second = queue
+            .enqueue_download(
+                FileTransferRequest::download_to_memory("missing-file".to_string())
+                    .with_bucket("public".to_string()),
+            )
+            .await
+            .expect("repeat missing download");
+
+        assert_eq!(failed.task_id, second.task_id);
+        assert_eq!(second.status, FileTransferStatus::Failed);
+        assert_eq!(second.failure_code.as_deref(), Some("not_found"));
+
+        let tasks = queue
+            .list_tasks(Some(FileTransferKind::Download), None)
+            .await;
+        assert_eq!(
+            tasks.len(),
+            1,
+            "not_found downloads must not be requeued repeatedly"
+        );
+    }
+
+    #[tokio::test]
+    async fn restored_not_found_download_blocks_requeue_after_restart() {
+        let store = Arc::new(MemoryFileTransferTaskStore::new());
+        let queue = FileTransferQueue::new_with_task_store(
+            Arc::new(NotFoundDownloadExecutor),
+            1,
+            1,
+            store.clone(),
+        );
+        let first = queue
+            .enqueue_download(
+                FileTransferRequest::download_to_memory("restart-missing-file".to_string())
+                    .with_bucket("public".to_string()),
+            )
+            .await
+            .expect("enqueue missing download");
+
+        for _ in 0..20 {
+            let current = queue.get_task(&first.task_id).await.expect("task exists");
+            if current.status == FileTransferStatus::Failed {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+
+        let stored_tasks = store.load_tasks().await.expect("load persisted tasks");
+        assert_eq!(stored_tasks.len(), 1);
+        assert_eq!(stored_tasks[0].failure_code.as_deref(), Some("not_found"));
+
+        let restored_queue = FileTransferQueue::new_with_task_store_and_restored_tasks(
+            Arc::new(NotFoundDownloadExecutor),
+            1,
+            1,
+            store,
+            stored_tasks,
+        );
+        let second = restored_queue
+            .enqueue_download(
+                FileTransferRequest::download_to_memory("restart-missing-file".to_string())
+                    .with_bucket("public".to_string()),
+            )
+            .await
+            .expect("repeat missing download after restart");
+
+        assert_eq!(first.task_id, second.task_id);
+        assert_eq!(second.status, FileTransferStatus::Failed);
+        assert_eq!(second.failure_code.as_deref(), Some("not_found"));
+
+        let tasks = restored_queue
+            .list_tasks(Some(FileTransferKind::Download), None)
+            .await;
+        assert_eq!(
+            tasks.len(),
+            1,
+            "restored not_found downloads must not be requeued repeatedly"
+        );
+    }
+
+    #[tokio::test]
+    async fn not_found_download_retry_is_rejected_and_keeps_failed_cache() {
+        let queue = FileTransferQueue::new(Arc::new(NotFoundDownloadExecutor), 1, 1);
+        let task = queue
+            .enqueue_download(
+                FileTransferRequest::download_to_memory("retry-missing-file".to_string())
+                    .with_bucket("public".to_string()),
+            )
+            .await
+            .expect("enqueue missing download");
+
+        for _ in 0..20 {
+            let current = queue.get_task(&task.task_id).await.expect("task exists");
+            if current.status == FileTransferStatus::Failed {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+
+        let failed = queue.get_task(&task.task_id).await.expect("task exists");
+        assert_eq!(failed.status, FileTransferStatus::Failed);
+        assert_eq!(failed.failure_code.as_deref(), Some("not_found"));
+
+        let retry = queue.retry_task(&task.task_id).await;
+        assert!(
+            retry.is_err(),
+            "not_found download must not be moved back into the queue"
+        );
+
+        let unchanged = queue.get_task(&task.task_id).await.expect("task exists");
+        assert_eq!(unchanged.status, FileTransferStatus::Failed);
+        assert_eq!(unchanged.failure_code.as_deref(), Some("not_found"));
+
+        let tasks = queue
+            .list_tasks(Some(FileTransferKind::Download), None)
+            .await;
+        assert_eq!(
+            tasks.len(),
+            1,
+            "retrying a not_found download must not add duplicate queued work"
+        );
+    }
+
+    #[tokio::test]
+    async fn remove_cancelled_upload_releases_retained_request_payload_and_snapshot() {
+        let queue = FileTransferQueue::new(Arc::new(ImmediateExecutor), 1, 1);
+        queue.pause_all_uploads().await.expect("pause uploads");
+        let task = queue
+            .enqueue_upload(FileTransferRequest::upload_bytes(
+                vec![9; 1024],
+                "cancelled-remove.bin".to_string(),
+            ))
+            .await
+            .expect("enqueue upload");
+
+        queue.cancel_task(&task.task_id).await.expect("cancel task");
+        {
+            let state = queue.inner.state.lock().await;
+            assert!(
+                state.requests.contains_key(&task.task_id),
+                "cancelled task keeps request before explicit removal so retry can work"
+            );
+        }
+
+        queue
+            .remove_task(&task.task_id)
+            .await
+            .expect("remove cancelled task");
+
+        let state = queue.inner.state.lock().await;
+        assert!(
+            !state.requests.contains_key(&task.task_id),
+            "removed task must release retained upload payload"
+        );
+        assert!(
+            !state.tasks.contains_key(&task.task_id),
+            "removed task should disappear from task snapshots"
+        );
+    }
+
+    #[tokio::test]
+    async fn pause_all_reports_tasks_missing_runtime_control_without_unpausing_queue() {
+        let queue = FileTransferQueue::new(Arc::new(ImmediateExecutor), 1, 1);
+        {
+            let mut state = queue.inner.state.lock().await;
+            state.tasks.insert(
+                "missing-control".to_string(),
+                FileTransferTask {
+                    task_id: "missing-control".to_string(),
+                    kind: FileTransferKind::Upload,
+                    status: FileTransferStatus::Running,
+                    file_id: None,
+                    filename: Some("missing-control.bin".to_string()),
+                    local_path: None,
+                    bucket: "default".to_string(),
+                    total_bytes: 100,
+                    transferred_bytes: 10,
+                    error_message: None,
+                    failure_code: None,
+                    dedupe_key: None,
+                    created_at: 1,
+                    updated_at: 1,
+                },
+            );
+        }
+
+        let err = queue
+            .pause_all_uploads()
+            .await
+            .expect_err("pause all should report task control failure");
+
+        assert!(err.to_string().contains("missing-control"), "{err}");
+        assert!(
+            err.to_string()
+                .contains("failed to pause some transfer tasks"),
+            "{err}"
+        );
+
+        let queued_after_error = queue
+            .enqueue_upload(FileTransferRequest::upload_bytes(
+                vec![1, 2, 3],
+                "queued-after-pause-error.bin".to_string(),
+            ))
+            .await
+            .expect("enqueue upload");
+        tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+
+        let pending = queue
+            .get_task(&queued_after_error.task_id)
+            .await
+            .expect("new task exists");
+        assert_eq!(pending.status, FileTransferStatus::Pending);
+    }
+}

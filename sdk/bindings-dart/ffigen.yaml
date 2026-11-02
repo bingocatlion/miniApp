@@ -1,0 +1,47 @@
+# Configuration for ffigen to generate Dart FFI bindings
+name: MpSdkBindings
+description: 'FFI bindings for Owl SDK'
+output: 'lib/src/bindings.dart'
+
+headers:
+  entry-points:
+    - 'lib/src/mp_sdk_ffi.h'
+  include-directives:
+    - 'lib/src/mp_sdk_ffi.h'
+
+compiler-opts:
+  - '-I.'
+  - '-Ilib/src'
+
+# Include specific functions we want to expose
+functions:
+  include:
+    - 'mp_sdk_ffi_*'
+
+# Configure struct handling
+structs:
+  include:
+    - 'MpSdk*'
+    - 'SdkConfig'
+    - 'Message'
+
+# Configure enum handling
+enums:
+  include:
+    - 'SdkError'
+    - 'ConnectionState'
+
+# Configure typedef handling
+typedefs:
+  include:
+    - 'MpSdk*'
+
+# Configure macro handling
+macros:
+  include:
+    - 'MP_SDK_*'
+
+# Comments and documentation
+comments:
+  style: doxygen
+  length: brief

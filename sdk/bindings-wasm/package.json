@@ -1,0 +1,139 @@
+{
+  "name": "@mp/sdk-wasm",
+  "version": "0.1.0",
+  "description": "Owl SDK WebAssembly bindings with TypeScript support",
+  "keywords": [
+    "wasm",
+    "webassembly",
+    "sdk",
+    "mp",
+    "file-upload",
+    "messaging",
+    "authentication",
+    "indexeddb",
+    "typescript",
+    "javascript"
+  ],
+  "author": "Mp Team <team@owl.example.com>",
+  "license": "MIT",
+  "homepage": "https://github.co/mp/sdk#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.co/mp/sdk.git",
+    "directory": "sdk-workspace/bindings-wasm"
+  },
+  "bugs": {
+    "url": "https://github.co/mp/sdk/issues"
+  },
+  "type": "module",
+  "main": "./pkg/mp_sdk_wasm.js",
+  "module": "./pkg/mp_sdk_wasm.js",
+  "types": "./types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "import": "./pkg/mp_sdk_wasm.js",
+      "require": "./pkg-nodejs/mp_sdk_wasm.js",
+      "default": "./pkg/mp_sdk_wasm.js"
+    },
+    "./web": {
+      "types": "./types/index.d.ts",
+      "import": "./pkg-web/mp_sdk_wasm.js",
+      "default": "./pkg-web/mp_sdk_wasm.js"
+    },
+    "./nodejs": {
+      "types": "./types/index.d.ts",
+      "import": "./pkg-nodejs/mp_sdk_wasm.js",
+      "require": "./pkg-nodejs/mp_sdk_wasm.js",
+      "default": "./pkg-nodejs/mp_sdk_wasm.js"
+    },
+    "./bundler": {
+      "types": "./types/index.d.ts",
+      "import": "./pkg-bundler/mp_sdk_wasm.js",
+      "default": "./pkg-bundler/mp_sdk_wasm.js"
+    },
+    "./no-modules": {
+      "types": "./types/index.d.ts",
+      "import": "./pkg-no-modules/mp_sdk_wasm.js",
+      "default": "./pkg-no-modules/mp_sdk_wasm.js"
+    },
+    "./types": {
+      "types": "./types/index.d.ts",
+      "default": "./types/index.d.ts"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "pkg/",
+    "pkg-web/",
+    "pkg-nodejs/",
+    "pkg-bundler/",
+    "pkg-no-modules/",
+    "types/",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=14.0.0"
+  },
+  "browserslist": [
+    "> 1%",
+    "last 2 versions",
+    "not dead",
+    "not ie <= 11"
+  ],
+  "scripts": {
+    "build": "../scripts/build-wasm.sh",
+    "build:web": "wasm-pack build --target web --out-dir pkg-web --release --scope mp",
+    "build:nodejs": "wasm-pack build --target nodejs --out-dir pkg-nodejs --release --scope mp",
+    "build:bundler": "wasm-pack build --target bundler --out-dir pkg-bundler --release --scope mp",
+    "build:no-modules": "wasm-pack build --target no-modules --out-dir pkg-no-modules --release --scope mp",
+    "build:all": "npm run build:web && npm run build:nodejs && npm run build:bundler && npm run build:no-modules",
+    "test": "wasm-pack test --headless --firefox",
+    "test:node": "wasm-pack test --node",
+    "test:chrome": "wasm-pack test --headless --chrome",
+    "test:all": "npm run test:node && npm run test:chrome && npm run test",
+    "clean": "rm -rf pkg pkg-web pkg-nodejs pkg-bundler pkg-no-modules",
+    "size-check": "node scripts/check-bundle-size.js",
+    "lint": "eslint examples/ --ext .js,.ts",
+    "format": "prettier --write examples/ types/",
+    "docs": "typedoc --out docs types/index.d.ts",
+    "prepublishOnly": "npm run build:all && npm run test:all && npm run size-check"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "eslint": "^8.0.0",
+    "prettier": "^3.0.0",
+    "typedoc": "^0.25.0",
+    "typescript": "^5.0.0"
+  },
+  "peerDependencies": {},
+  "optionalDependencies": {},
+  "bundleDependencies": [],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "funding": {
+    "type": "github",
+    "url": "https://github.com/sponsors/mp"
+  },
+  "sideEffects": false,
+  "typesVersions": {
+    "*": {
+      "*": [
+        "./types/index.d.ts"
+      ]
+    }
+  },
+  "webpack": {
+    "resolve": {
+      "fallback": {
+        "fs": false,
+        "path": false,
+        "crypto": false
+      }
+    }
+  }
+}

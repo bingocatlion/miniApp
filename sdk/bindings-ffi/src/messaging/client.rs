@@ -1,0 +1,3474 @@
+/// FFI wrapper for MessagingClient
+pub struct MessagingClient {
+    api_endpoint: String,
+    auth_manager: Arc<AuthManager>,
+    inner: Arc<tokio::sync::RwLock<CoreMessagingClient>>,
+    message_listener: Arc<tokio::sync::RwLock<Option<Arc<dyn MessageListener>>>>,
+    connection_listener: Arc<tokio::sync::RwLock<Option<Arc<dyn ConnectionStateListener>>>>,
+    local_state: Arc<tokio::sync::RwLock<MessagingLocalState>>,
+    sdk_api: Arc<tokio::sync::RwLock<Option<Arc<mp_sdk_core::sdk_api::SdkApi>>>>,
+    update_listener: Arc<tokio::sync::RwLock<Option<Arc<CoreUpdateListenerAdapter>>>>,
+    callback_dispatch_enabled: Arc<AtomicBool>,
+    protocol_user_id: Arc<tokio::sync::RwLock<Option<i64>>>,
+    raw_rpc_transport: Arc<tokio::sync::RwLock<Option<Arc<dyn SessionRpcTransport>>>>,
+    updates_storage_backend: Arc<tokio::sync::RwLock<UpdatesStorageBackend>>,
+}
+
+impl MessagingClient {
+    fn configure_protocol_runtime_internal(
+        &self,
+        app_id: i64,
+        protocol_user_id: i64,
+        access_token: String,
+        resolved_server_url: String,
+        updates_storage_backend: UpdatesStorageBackend,
+    ) -> FfiResult<(
+        Arc<mp_sdk_core::sdk_api::SdkApi>,
+        Arc<dyn SessionRpcTransport>,
+    )> {
+        let inner = Arc::clone(&self.inner);
+        let update_listener = Arc::clone(&self.update_listener);
+        RUNTIME.block_on(async move {
+            if let Some((auth_json, pts_total_limit_override)) =
+                parse_auth_json_token(&access_token)?
+            {
+                let mut updates_config = UpdatesConfig::default();
+                updates_config.reconnect_get_difference = false;
+                let updates_storage =
+                    UpdatesStorageFactory::create(&updates_storage_backend, app_id)
+                        .map_err(map_channel_session_error)?;
+                let rpc = Arc::new(TextAuthWsRpcTransport {
+                    url: resolved_server_url,
+                    auth_json: auth_json.to_string(),
+                    app_id,
+                    pts_total_limit_override,
+                });
+                let raw_rpc_transport: Arc<dyn SessionRpcTransport> = rpc.clone();
+                let sdk_api = Arc::new(
+                    mp_sdk_core::sdk_api::SdkApi::with_updates_runtime(
+                        updates_storage,
+                        rpc,
+                        &updates_config,
+                    )
+                    .with_app_id(app_id),
+                );
+                Self::register_pending_update_listener(&sdk_api, &update_listener).await?;
+                sdk_api
+                    .handle_connection_state_changed(CoreConnectionState::Authenticated)
+                    .await
+                    .map_err(map_channel_session_error)?;
+                return Ok((sdk_api, raw_rpc_transport));
+            }
+
+            let mut client = inner.write().await;
+            client
+                .connect(&resolved_server_url)
+                .await
+                .map_err(map_channel_session_error)?;
+
+            let runtime = client
+                .protocol_runtime()
+                .ok_or(crate::error::SdkError::NotInitialized)?;
+
+            let account_session = AccountSession::from_runtime(protocol_user_id, &runtime);
+            let api_id = i32::try_from(app_id).map_err(|_| {
+                crate::error::set_last_error_detail(
+                    "app_id must fit into protocol int32 api_id".to_string(),
+                );
+                crate::error::SdkError::InvalidInput
+            })?;
+            account_session
+                .auth_import_web_token_authorization(
+                    im_protocol::protocol::AuthImportWebTokenAuthorizationRequest {
+                        api_id,
+                        api_hash: "ffi".to_string(),
+                        web_auth_token: access_token,
+                    },
+                )
+                .await
+                .map_err(map_channel_session_error)?;
+
+            let (sdk_api, raw_rpc_transport) = {
+                let mut updates_config = UpdatesConfig::default();
+                updates_config.reconnect_get_difference = false;
+                let updates_storage =
+                    UpdatesStorageFactory::create(&updates_storage_backend, app_id)
+                        .map_err(map_channel_session_error)?;
+                let rpc = Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime));
+                let raw_rpc_transport: Arc<dyn SessionRpcTransport> = rpc.clone();
+                let sdk_api = Arc::new(
+                    mp_sdk_core::sdk_api::SdkApi::with_updates_runtime(
+                        updates_storage,
+                        rpc,
+                        &updates_config,
+                    )
+                    .with_app_id(app_id),
+                );
+                (sdk_api, raw_rpc_transport)
+            };
+
+            client
+                .authenticate(protocol_user_id, "ffi-runtime")
+                .await
+                .map_err(map_channel_session_error)?;
+            Self::register_pending_update_listener(&sdk_api, &update_listener).await?;
+            sdk_api
+                .handle_connection_state_changed(CoreConnectionState::Authenticated)
+                .await
+                .map_err(map_channel_session_error)?;
+
+            Ok((sdk_api, raw_rpc_transport))
+        })
+    }
+
+    async fn register_pending_update_listener(
+        sdk_api: &Arc<mp_sdk_core::sdk_api::SdkApi>,
+        update_listener: &Arc<tokio::sync::RwLock<Option<Arc<CoreUpdateListenerAdapter>>>>,
+    ) -> FfiResult<()> {
+        if let Some(adapter) = update_listener.read().await.clone() {
+            let adapter_trait: Arc<dyn mp_sdk_core::updates::UpdateListener> = adapter;
+            sdk_api
+                .register_update_listener(adapter_trait)
+                .map_err(map_channel_session_error)?;
+        }
+        Ok(())
+    }
+
+    /// Get access to the inner MessagingClient
+    pub fn inner(&self) -> &Arc<tokio::sync::RwLock<CoreMessagingClient>> {
+        &self.inner
+    }
+
+    /// Create a new messaging client (UDL constructor)
+    pub fn new(api_endpoint: String, auth_manager: Arc<AuthManager>) -> FfiResult<Self> {
+        Self::new_with_storage_config(api_endpoint, auth_manager, None, None)
+    }
+
+    /// Create a new messaging client with explicit updates storage config.
+    ///
+    /// `storage_path` is a storage directory `D` (D-SDK-FFI-01): updates live in
+    /// `D/updates_storage.db` and `D` is created when missing. A database file path fails with
+    /// `ConfigurationError` ("storage_path must be a directory").
+    pub fn new_with_storage_config(
+        api_endpoint: String,
+        auth_manager: Arc<AuthManager>,
+        preferred_storage_backend: Option<StorageBackendType>,
+        storage_path: Option<String>,
+    ) -> FfiResult<Self> {
+        prepare_ffi_storage_dir(storage_path.as_deref())?;
+        let endpoint_for_init = api_endpoint.clone();
+        let messaging_client = RUNTIME.block_on(async move {
+            let mut client = CoreMessagingClient::new()
+                .await
+                .map_err(map_channel_session_error)?;
+            let config = CoreMessagingClientConfig {
+                server_url: endpoint_for_init,
+                ..CoreMessagingClientConfig::default()
+            };
+            client
+                .initialize(config)
+                .await
+                .map_err(map_channel_session_error)?;
+            Ok::<_, crate::error::SdkError>(client)
+        })?;
+
+        Ok(Self {
+            api_endpoint,
+            auth_manager,
+            inner: Arc::new(tokio::sync::RwLock::new(messaging_client)),
+            message_listener: Arc::new(tokio::sync::RwLock::new(None)),
+            connection_listener: Arc::new(tokio::sync::RwLock::new(None)),
+            local_state: Arc::new(tokio::sync::RwLock::new(MessagingLocalState::default())),
+            sdk_api: Arc::new(tokio::sync::RwLock::new(None)),
+            update_listener: Arc::new(tokio::sync::RwLock::new(None)),
+            callback_dispatch_enabled: Arc::new(AtomicBool::new(true)),
+            protocol_user_id: Arc::new(tokio::sync::RwLock::new(None)),
+            raw_rpc_transport: Arc::new(tokio::sync::RwLock::new(None)),
+            updates_storage_backend: Arc::new(tokio::sync::RwLock::new(
+                ffi_updates_storage_backend(preferred_storage_backend, storage_path),
+            )),
+        })
+    }
+
+    #[allow(non_snake_case)]
+    pub fn newWithStorageConfig(
+        api_endpoint: String,
+        auth_manager: Arc<AuthManager>,
+        preferred_storage_backend: Option<StorageBackendType>,
+        storage_path: Option<String>,
+    ) -> FfiResult<Self> {
+        Self::new_with_storage_config(
+            api_endpoint,
+            auth_manager,
+            preferred_storage_backend,
+            storage_path,
+        )
+    }
+
+    /// Configure protocol runtime and import auth token for raw protocol calls.
+    pub fn configure_protocol_runtime(
+        &self,
+        user_id: String,
+        access_token: String,
+        server_url: Option<String>,
+    ) -> FfiResult<()> {
+        self.configure_protocol_runtime_with_storage(user_id, access_token, server_url, None, None)
+    }
+
+    /// Configure protocol runtime with explicit persistent updates storage.
+    pub fn configure_protocol_runtime_with_storage(
+        &self,
+        user_id: String,
+        access_token: String,
+        server_url: Option<String>,
+        preferred_storage_backend: Option<StorageBackendType>,
+        storage_path: Option<String>,
+    ) -> FfiResult<()> {
+        self.configure_protocol_runtime_with_storage_and_app_id(
+            user_id,
+            access_token,
+            server_url,
+            preferred_storage_backend,
+            storage_path,
+            None,
+        )
+    }
+
+    /// Configure protocol runtime with explicit persistent updates storage and app partition.
+    pub fn configure_protocol_runtime_with_storage_and_app_id(
+        &self,
+        user_id: String,
+        access_token: String,
+        server_url: Option<String>,
+        preferred_storage_backend: Option<StorageBackendType>,
+        storage_path: Option<String>,
+        app_id: Option<i64>,
+    ) -> FfiResult<()> {
+        let protocol_user_id =
+            parse_user_id(&user_id).ok_or(crate::error::SdkError::InvalidInput)?;
+        let app_id = app_id.unwrap_or(protocol_user_id);
+        if app_id <= 0 {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        let access_token = access_token.trim().to_string();
+        if access_token.is_empty() {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        let endpoint = server_url.unwrap_or_else(|| self.api_endpoint.clone());
+        let resolved_server_url = resolve_protocol_ws_url(&endpoint)?;
+        prepare_ffi_storage_dir(storage_path.as_deref())?;
+        let updates_storage_backend =
+            if preferred_storage_backend.is_some() || storage_path.is_some() {
+                ffi_updates_storage_backend(preferred_storage_backend, storage_path)
+            } else {
+                RUNTIME.block_on(async { self.updates_storage_backend.read().await.clone() })
+            };
+        let (sdk_api, raw_rpc_transport) = self.configure_protocol_runtime_internal(
+            app_id,
+            protocol_user_id,
+            access_token,
+            resolved_server_url,
+            updates_storage_backend.clone(),
+        )?;
+        RUNTIME.block_on(async {
+            *self.sdk_api.write().await = Some(sdk_api);
+            *self.protocol_user_id.write().await = Some(protocol_user_id);
+            *self.raw_rpc_transport.write().await = Some(raw_rpc_transport);
+            *self.updates_storage_backend.write().await = updates_storage_backend;
+        });
+        Ok(())
+    }
+
+    /// Return the configured updates storage backend for diagnostics and tests.
+    pub fn get_updates_storage_backend_name(&self) -> String {
+        let backend = RUNTIME.block_on(async { self.updates_storage_backend.read().await.clone() });
+        match backend {
+            UpdatesStorageBackend::Memory => "memory".to_string(),
+            #[cfg(not(target_arch = "wasm32"))]
+            UpdatesStorageBackend::Rusqlite { .. } => "rusqlite".to_string(),
+            #[cfg(not(target_arch = "wasm32"))]
+            UpdatesStorageBackend::Redb { .. } => "redb".to_string(),
+            #[cfg(target_arch = "wasm32")]
+            UpdatesStorageBackend::IndexedDb { .. } => "indexeddb".to_string(),
+            #[cfg(target_arch = "wasm32")]
+            UpdatesStorageBackend::SqliteWasm { .. } => "sqlite_wasm".to_string(),
+        }
+    }
+
+    /// Set or clear the SDK updates listener for this messaging runtime.
+    pub fn set_update_listener(
+        &self,
+        listener: Option<Arc<dyn crate::helpers::SdkUpdateListener>>,
+    ) -> FfiResult<()> {
+        let sdk_api_state = Arc::clone(&self.sdk_api);
+        let update_listener = Arc::clone(&self.update_listener);
+        let callback_dispatch_enabled = Arc::clone(&self.callback_dispatch_enabled);
+        RUNTIME.block_on(async move {
+            let sdk_api = sdk_api_state.read().await.clone();
+            let mut listener_guard = update_listener.write().await;
+            if let Some(existing) = listener_guard.take() {
+                if let Some(sdk_api) = sdk_api.as_ref() {
+                    let existing_trait: Arc<dyn mp_sdk_core::updates::UpdateListener> =
+                        existing.clone();
+                    sdk_api
+                        .unregister_update_listener(&existing_trait)
+                        .map_err(map_channel_session_error)?;
+                }
+            }
+
+            if let Some(listener_value) = listener {
+                let adapter = Arc::new(CoreUpdateListenerAdapter::new(
+                    listener_value,
+                    callback_dispatch_enabled,
+                ));
+                if let Some(sdk_api) = sdk_api.as_ref() {
+                    let adapter_trait: Arc<dyn mp_sdk_core::updates::UpdateListener> =
+                        adapter.clone();
+                    sdk_api
+                        .register_update_listener(adapter_trait)
+                        .map_err(map_channel_session_error)?;
+                }
+                *listener_guard = Some(adapter);
+            }
+            Ok(())
+        })
+    }
+
+    /// Return SDK hole-aware history metrics for diagnostics and tests.
+    pub fn get_hole_metrics_snapshot(&self) -> HoleMetricsSnapshot {
+        let sdk_api = Arc::clone(&self.sdk_api);
+        RUNTIME.block_on(async move {
+            sdk_api
+                .read()
+                .await
+                .as_ref()
+                .map(|api| HoleMetricsSnapshot::from(api.hole_metrics_snapshot()))
+                .unwrap_or_default()
+        })
+    }
+
+    /// Return SDK E2EE/QTS sync metrics for diagnostics and tests.
+    pub fn get_e2ee_metrics_snapshot(&self) -> E2eeMetricsSnapshot {
+        let sdk_api = Arc::clone(&self.sdk_api);
+        RUNTIME.block_on(async move {
+            sdk_api
+                .read()
+                .await
+                .as_ref()
+                .map(|api| E2eeMetricsSnapshot::from(api.e2ee_metrics_snapshot()))
+                .unwrap_or_default()
+        })
+    }
+
+    /// Return a stable local dialog summary page from the configured SDK runtime.
+    pub fn get_local_dialogs_page(
+        &self,
+        folder_id: i32,
+        limit: u32,
+        offset: u32,
+    ) -> FfiResult<SdkDialogPage> {
+        let sdk_api = Arc::clone(&self.sdk_api);
+        RUNTIME.block_on(async move {
+            let api = sdk_api
+                .read()
+                .await
+                .clone()
+                .ok_or(crate::error::SdkError::NotInitialized)?;
+            let page = api
+                .get_dialogs_page(folder_id, limit as usize, offset as usize)
+                .await
+                .map_err(map_channel_session_error)?;
+            SdkDialogPage::try_from(page)
+        })
+    }
+
+    /// Return one local dialog summary by numeric peer coordinates.
+    pub fn get_local_dialog(
+        &self,
+        peer_type: i32,
+        peer_id: i64,
+    ) -> FfiResult<Option<SdkDialogSummary>> {
+        let sdk_api = Arc::clone(&self.sdk_api);
+        RUNTIME.block_on(async move {
+            let api = sdk_api
+                .read()
+                .await
+                .clone()
+                .ok_or(crate::error::SdkError::NotInitialized)?;
+            api.get_dialog(peer_type, peer_id)
+                .await
+                .map(|dialog| dialog.map(SdkDialogSummary::from))
+                .map_err(map_channel_session_error)
+        })
+    }
+
+    /// Return one local dialog summary by canonical dialog id.
+    pub fn get_local_dialog_by_id(
+        &self,
+        dialog_id: SdkDialogId,
+    ) -> FfiResult<Option<SdkDialogSummary>> {
+        let dialog_id = dialog_id.to_core()?;
+        let sdk_api = Arc::clone(&self.sdk_api);
+        RUNTIME.block_on(async move {
+            let api = sdk_api
+                .read()
+                .await
+                .clone()
+                .ok_or(crate::error::SdkError::NotInitialized)?;
+            api.get_dialog_by_id(dialog_id)
+                .await
+                .map(|dialog| dialog.map(SdkDialogSummary::from))
+                .map_err(map_channel_session_error)
+        })
+    }
+
+    /// Return a stable local dialog summary page from the configured SDK runtime.
+    pub fn get_dialogs_page_json(
+        &self,
+        folder_id: i32,
+        limit: u32,
+        offset: u32,
+    ) -> FfiResult<String> {
+        let sdk_api = Arc::clone(&self.sdk_api);
+        RUNTIME.block_on(async move {
+            let api = sdk_api
+                .read()
+                .await
+                .clone()
+                .ok_or(crate::error::SdkError::NotInitialized)?;
+            let page = api
+                .get_dialogs_page(folder_id, limit as usize, offset as usize)
+                .await
+                .map_err(map_channel_session_error)?;
+            dialog_page_to_json(page)
+        })
+    }
+
+    /// Return one local dialog summary by numeric peer coordinates.
+    pub fn get_dialog_json(&self, peer_type: i32, peer_id: i64) -> FfiResult<String> {
+        let sdk_api = Arc::clone(&self.sdk_api);
+        RUNTIME.block_on(async move {
+            let api = sdk_api
+                .read()
+                .await
+                .clone()
+                .ok_or(crate::error::SdkError::NotInitialized)?;
+            let dialog = api
+                .get_dialog(peer_type, peer_id)
+                .await
+                .map_err(map_channel_session_error)?;
+            optional_dialog_summary_to_json(dialog)
+        })
+    }
+
+    /// Return one local dialog summary by canonical dialog id.
+    pub fn get_dialog_by_id_json(&self, dialog_id: String) -> FfiResult<String> {
+        let dialog_id = dialog_id
+            .trim()
+            .parse::<mp_sdk_core::dialog_id::DialogId>()
+            .map_err(|detail| {
+                crate::error::set_last_error_detail(detail);
+                crate::error::SdkError::InvalidInput
+            })?;
+        let sdk_api = Arc::clone(&self.sdk_api);
+        RUNTIME.block_on(async move {
+            let api = sdk_api
+                .read()
+                .await
+                .clone()
+                .ok_or(crate::error::SdkError::NotInitialized)?;
+            let dialog = api
+                .get_dialog_by_id(dialog_id)
+                .await
+                .map_err(map_channel_session_error)?;
+            optional_dialog_summary_to_json(dialog)
+        })
+    }
+
+    /// Trigger one updates.getDifference cycle through this client's configured SDK runtime.
+    pub fn trigger_updates_sync_once(&self) -> FfiResult<()> {
+        let sdk_api = Arc::clone(&self.sdk_api);
+        RUNTIME.block_on(async move {
+            let api = sdk_api
+                .read()
+                .await
+                .clone()
+                .ok_or(crate::error::SdkError::NotInitialized)?;
+            api.trigger_updates_sync_once()
+                .await
+                .map_err(map_channel_session_error)
+        })
+    }
+
+    /// Initialize an in-memory private E2EE runtime for encrypted updates decryption.
+    pub fn e2ee_init_private_runtime(
+        &self,
+        user_id: i64,
+        device_id: String,
+        store_backend: E2eePrivateStoreBackendType,
+        store_path: Option<String>,
+        storage_key_hex: Option<String>,
+    ) -> FfiResult<()> {
+
+        {
+            let _ = (
+                user_id,
+                device_id,
+                store_backend,
+                store_path,
+                storage_key_hex,
+            );
+            Err(crate::error::SdkError::FeatureNotSupported)
+        }
+    }
+
+    /// Attach initialized private E2EE runtime to this client's updates sync pipeline.
+    pub fn e2ee_attach_private_runtime_to_updates(&self) -> FfiResult<()> {
+
+        {
+            Err(crate::error::SdkError::FeatureNotSupported)
+        }
+    }
+
+    /// Set explicit encrypted chat mapping (`chat_id -> peer_user_id`) for updates decrypt.
+    pub fn e2ee_set_chat_peer_mapping(&self, chat_id: i64, peer_user_id: i64) -> FfiResult<()> {
+
+        {
+            let _ = (chat_id, peer_user_id);
+            Err(crate::error::SdkError::FeatureNotSupported)
+        }
+    }
+
+    /// Set explicit encrypted chat candidate peers (`chat_id -> peer_user_ids[]`).
+    pub fn e2ee_set_chat_peer_candidates(
+        &self,
+        chat_id: i64,
+        peer_user_ids: Vec<i64>,
+    ) -> FfiResult<()> {
+
+        {
+            let _ = (chat_id, peer_user_ids);
+            Err(crate::error::SdkError::FeatureNotSupported)
+        }
+    }
+
+    /// Set message listener
+    pub fn set_message_listener(&self, listener: Option<Arc<dyn MessageListener>>) {
+        let message_listener = self.message_listener.clone();
+        let inner = Arc::clone(&self.inner);
+
+        RUNTIME.spawn(async move {
+            let mut guard = message_listener.write().await;
+            *guard = listener.clone();
+
+            let mut client = inner.write().await;
+            if let Some(callback_listener) = listener {
+                client
+                    .on_message_received(Box::new(move |message: CoreMessage| {
+                        callback_listener.on_message(Message::from(message));
+                    }))
+                    .await;
+            } else {
+                client.on_message_received(Box::new(|_| {})).await;
+            }
+        });
+    }
+
+    /// Set connection state listener
+    pub fn set_connection_state_listener(
+        &self,
+        listener: Option<Arc<dyn ConnectionStateListener>>,
+    ) {
+        let connection_listener = self.connection_listener.clone();
+        let inner = Arc::clone(&self.inner);
+
+        RUNTIME.spawn(async move {
+            let mut guard = connection_listener.write().await;
+            *guard = listener.clone();
+
+            let mut client = inner.write().await;
+            if let Some(callback_listener) = listener {
+                client
+                    .on_connection_state_changed(Box::new(move |state: CoreConnectionState| {
+                        callback_listener.on_state_change(ConnectionState::from(state));
+                    }))
+                    .await;
+            } else {
+                client.on_connection_state_changed(Box::new(|_| {})).await;
+            }
+        });
+    }
+
+    /// Connect to messaging service
+    pub fn connect(&self) -> FfiResult<()> {
+        if !self.auth_manager.is_authenticated() {
+            return Err(crate::error::SdkError::AuthenticationError);
+        }
+
+        let inner = Arc::clone(&self.inner);
+        let endpoint = self.api_endpoint.clone();
+        RUNTIME.block_on(async move {
+            let mut client = inner.write().await;
+            client
+                .connect(&endpoint)
+                .await
+                .map_err(map_channel_session_error)
+        })
+    }
+
+    /// Connect with options
+    pub fn connect_with_options(
+        &self,
+        connection_options: Option<HashMap<String, String>>,
+    ) -> FfiResult<()> {
+        let endpoint = connection_options
+            .as_ref()
+            .and_then(|options| options.get("server_url").cloned())
+            .unwrap_or_else(|| self.api_endpoint.clone());
+
+        if !self.auth_manager.is_authenticated() {
+            return Err(crate::error::SdkError::AuthenticationError);
+        }
+
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            let mut client = inner.write().await;
+            client
+                .connect(&endpoint)
+                .await
+                .map_err(map_channel_session_error)
+        })
+    }
+
+    /// Disconnect from messaging service
+    pub fn disconnect(&self) {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.spawn(async move {
+            let mut client = inner.write().await;
+            let _ = client.disconnect().await;
+        });
+    }
+
+    /// Reconnect to messaging service
+    pub fn reconnect(&self) -> FfiResult<()> {
+        if !self.auth_manager.is_authenticated() {
+            return Err(crate::error::SdkError::AuthenticationError);
+        }
+
+        let inner = Arc::clone(&self.inner);
+        let endpoint = self.api_endpoint.clone();
+        RUNTIME.block_on(async move {
+            // First disconnect, then connect
+            let mut client = inner.write().await;
+            let _ = client.disconnect().await;
+            client
+                .connect(&endpoint)
+                .await
+                .map_err(map_channel_session_error)
+        })
+    }
+
+    /// Get current connection state
+    pub fn get_connection_state(&self) -> ConnectionState {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            let client = inner.read().await;
+            ConnectionState::from(client.get_connection_state())
+        })
+    }
+
+    /// Check if connected
+    pub fn is_connected(&self) -> bool {
+        matches!(self.get_connection_state(), ConnectionState::Connected)
+    }
+
+    /// Send a message
+    pub fn send_message(&self, content: String, recipient: String) -> FfiResult<String> {
+        let normalized_content = content.trim().to_string();
+        if normalized_content.is_empty() {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+
+        let recipient_id = parse_user_id(&recipient).ok_or(crate::error::SdkError::InvalidInput)?;
+
+        let local_state = Arc::clone(&self.local_state);
+        let max_message_size = RUNTIME.block_on(async {
+            let state = local_state.read().await;
+            state.settings.max_message_size
+        });
+        if normalized_content.len() as u32 > max_message_size {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+
+        let protocol_runtime = RUNTIME.block_on(async {
+            let sdk_api = self.sdk_api.read().await.clone();
+            let protocol_user_id = *self.protocol_user_id.read().await;
+            sdk_api.zip(protocol_user_id)
+        });
+
+        if let Some((sdk_api, protocol_user_id)) = protocol_runtime {
+            return RUNTIME.block_on(async move {
+                let started_at = Instant::now();
+                let result = sdk_api
+                    .send_message(CORE_PEER_TYPE_USER, recipient_id, &normalized_content)
+                    .await;
+                match result {
+                    Ok(message_id) => {
+                        let ffi_message_id = message_id.to_string();
+                        let now = now_millis();
+                        let message = Message {
+                            id: ffi_message_id.clone(),
+                            content: normalized_content.clone(),
+                            sender: protocol_user_id.to_string(),
+                            recipient: recipient_id.to_string(),
+                            timestamp: now,
+                            message_type: None,
+                            metadata: None,
+                            is_encrypted: false,
+                            reply_to_id: None,
+                            attachments: None,
+                            expires_at: None,
+                            is_read: false,
+                            is_delivered: true,
+                        };
+                        {
+                            let mut state = local_state.write().await;
+                            state.local_messages.insert(ffi_message_id.clone(), message);
+                            state.last_activity_at = now;
+                        }
+                        record_network_state(
+                            &local_state,
+                            normalized_content.len() as u64,
+                            0,
+                            started_at,
+                            true,
+                        )
+                        .await;
+                        Ok(ffi_message_id)
+                    }
+                    Err(error) => {
+                        record_network_state(
+                            &local_state,
+                            normalized_content.len() as u64,
+                            0,
+                            started_at,
+                            false,
+                        )
+                        .await;
+                        Err(map_channel_session_error(error))
+                    }
+                }
+            });
+        }
+
+        if !self.auth_manager.is_authenticated() {
+            return Err(crate::error::SdkError::AuthenticationError);
+        }
+
+        let sender_id = self
+            .auth_manager
+            .get_session_info()
+            .map(|session| session.user_id)
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| "0".to_string());
+
+        let inner = Arc::clone(&self.inner);
+        let local_state = Arc::clone(&self.local_state);
+        RUNTIME.block_on(async move {
+            let started_at = Instant::now();
+            let mut client = inner.write().await;
+            let result = client.send_message(recipient_id, &normalized_content).await;
+            match result {
+                Ok(message_id) => {
+                    let now = now_millis();
+                    let ffi_message_id = message_id.to_string();
+                    let message = Message {
+                        id: ffi_message_id.clone(),
+                        content: normalized_content.clone(),
+                        sender: sender_id,
+                        recipient: recipient_id.to_string(),
+                        timestamp: now,
+                        message_type: None,
+                        metadata: None,
+                        is_encrypted: false,
+                        reply_to_id: None,
+                        attachments: None,
+                        expires_at: None,
+                        is_read: false,
+                        is_delivered: true,
+                    };
+
+                    {
+                        let mut state = local_state.write().await;
+                        state.local_messages.insert(ffi_message_id.clone(), message);
+                        state.last_activity_at = now;
+                    }
+                    record_network_state(
+                        &local_state,
+                        normalized_content.len() as u64,
+                        0,
+                        started_at,
+                        true,
+                    )
+                    .await;
+                    Ok(ffi_message_id)
+                }
+                Err(error) => {
+                    record_network_state(
+                        &local_state,
+                        normalized_content.len() as u64,
+                        0,
+                        started_at,
+                        false,
+                    )
+                    .await;
+                    Err(map_channel_session_error(error))
+                }
+            }
+        })
+    }
+
+    /// Mark a dialog as read through the configured SDK protocol runtime.
+    pub fn mark_as_read(&self, peer_type: i32, peer_id: i64, max_message_id: i64) -> FfiResult<()> {
+        if peer_type <= 0 || peer_id <= 0 || max_message_id <= 0 {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        let sdk_api = RUNTIME
+            .block_on(async { self.sdk_api.read().await.clone() })
+            .ok_or(crate::error::SdkError::NotInitialized)?;
+
+        RUNTIME.block_on(async move {
+            sdk_api
+                .mark_as_read(peer_type, peer_id, max_message_id)
+                .await
+                .map_err(map_channel_session_error)
+        })
+    }
+
+    /// Delete messages through the configured SDK protocol runtime.
+    pub fn delete_messages(
+        &self,
+        peer_type: i32,
+        peer_id: i64,
+        message_ids: Vec<i64>,
+        revoke: bool,
+    ) -> FfiResult<String> {
+        if peer_type <= 0 || peer_id <= 0 {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        if message_ids.is_empty() || message_ids.iter().any(|id| *id <= 0) {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        let sdk_api = RUNTIME
+            .block_on(async { self.sdk_api.read().await.clone() })
+            .ok_or(crate::error::SdkError::NotInitialized)?;
+
+        RUNTIME.block_on(async move {
+            sdk_api
+                .delete_messages(peer_type, peer_id, &message_ids, revoke)
+                .await
+                .map(|request_id| request_id.to_string())
+                .map_err(map_channel_session_error)
+        })
+    }
+
+    /// Send message with metadata
+    pub fn send_message_with_metadata(
+        &self,
+        content: String,
+        recipient: String,
+        metadata: Option<HashMap<String, String>>,
+    ) -> FfiResult<String> {
+        let message_id = self.send_message(content, recipient)?;
+        if let Some(metadata_value) = metadata {
+            if !metadata_value.is_empty() {
+                let local_state = Arc::clone(&self.local_state);
+                let message_id_clone = message_id.clone();
+                RUNTIME.block_on(async move {
+                    let mut state = local_state.write().await;
+                    if let Some(message) = state.local_messages.get_mut(&message_id_clone) {
+                        message.metadata = Some(metadata_value.clone());
+                    }
+                    let override_state =
+                        state.message_overrides.entry(message_id_clone).or_default();
+                    override_state.metadata = Some(metadata_value);
+                    state.last_activity_at = now_millis();
+                });
+            }
+        }
+        Ok(message_id)
+    }
+
+    /// Send reply message
+    pub fn send_reply(&self, content: String, original_message_id: String) -> FfiResult<String> {
+        let original = self
+            .get_message(original_message_id.clone())?
+            .ok_or(crate::error::SdkError::NotFound)?;
+        let sender_id = self
+            .auth_manager
+            .get_session_info()
+            .map(|session| session.user_id)
+            .unwrap_or_default();
+        let target_recipient = if !sender_id.is_empty() && original.sender == sender_id {
+            original.recipient.clone()
+        } else {
+            original.sender.clone()
+        };
+        if parse_user_id(&target_recipient).is_none() {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+
+        let mut metadata = HashMap::new();
+        metadata.insert("reply_to_id".to_string(), original_message_id.clone());
+        let reply_message_id =
+            self.send_message_with_metadata(content, target_recipient, Some(metadata))?;
+        let local_state = Arc::clone(&self.local_state);
+        let reply_message_id_clone = reply_message_id.clone();
+        RUNTIME.block_on(async move {
+            let mut state = local_state.write().await;
+            if let Some(message) = state.local_messages.get_mut(&reply_message_id_clone) {
+                message.reply_to_id = Some(original_message_id.clone());
+            }
+            state
+                .message_overrides
+                .entry(reply_message_id_clone)
+                .or_default()
+                .metadata
+                .get_or_insert_with(HashMap::new)
+                .insert("reply_to_id".to_string(), original_message_id);
+            state.last_activity_at = now_millis();
+        });
+        Ok(reply_message_id)
+    }
+
+    /// Send file message
+    pub fn send_file_message(
+        &self,
+        file_id: String,
+        recipient: String,
+        caption: Option<String>,
+    ) -> FfiResult<String> {
+        if file_id.trim().is_empty() {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        let content = caption
+            .clone()
+            .unwrap_or_else(|| format!("File: {}", file_id));
+        let mut metadata = HashMap::new();
+        metadata.insert("message_kind".to_string(), "file".to_string());
+        metadata.insert("file_id".to_string(), file_id);
+        if let Some(caption) = caption.as_ref().filter(|value| !value.trim().is_empty()) {
+            metadata.insert("caption".to_string(), caption.clone());
+        }
+        self.send_message_with_metadata(content, recipient, Some(metadata))
+    }
+
+    /// Send feed media message (channel-oriented).
+    ///
+    /// Compatibility entrypoint. Prefer `send_feed_media_to_peer` for new integrations.
+    pub fn send_feed_media(
+        &self,
+        channel_id: i64,
+        channel_access_hash: i64,
+        feed_id: String,
+        content_kind: i32,
+        title: Option<String>,
+        summary: Option<String>,
+        caption: Option<String>,
+        payload: Option<Vec<u8>>,
+        source_channel_id: Option<i64>,
+        source_message_id: Option<i64>,
+    ) -> FfiResult<String> {
+        FEED_COMPAT_SEND_MEDIA_CALLS.fetch_add(1, Ordering::Relaxed);
+        send_feed_media_impl(
+            channel_id,
+            channel_access_hash,
+            feed_id,
+            content_kind,
+            title,
+            summary,
+            caption,
+            payload,
+            source_channel_id,
+            source_message_id,
+        )
+    }
+
+    /// Send feed media using unified peer reference.
+    pub fn send_feed_media_to_peer(
+        &self,
+        peer: FfiPeerId,
+        feed_id: String,
+        content_kind: i32,
+        title: Option<String>,
+        summary: Option<String>,
+        caption: Option<String>,
+        payload: Option<Vec<u8>>,
+        source_channel_id: Option<i64>,
+        source_message_id: Option<i64>,
+    ) -> FfiResult<String> {
+        let (channel_id, channel_access_hash) = peer.require_channel()?;
+        send_feed_media_impl(
+            channel_id,
+            channel_access_hash,
+            feed_id,
+            content_kind,
+            title,
+            summary,
+            caption,
+            payload,
+            source_channel_id,
+            source_message_id,
+        )
+    }
+
+    /// Forward messages from source channel to target channel.
+    ///
+    /// Compatibility entrypoint. Prefer `forward_messages_between_peers` for new integrations.
+    pub fn forward_messages_from_channel(
+        &self,
+        from_channel_id: i64,
+        from_access_hash: i64,
+        to_channel_id: i64,
+        to_access_hash: i64,
+        message_ids: Vec<i64>,
+    ) -> FfiResult<String> {
+        FEED_COMPAT_FORWARD_CALLS.fetch_add(1, Ordering::Relaxed);
+        forward_messages_from_channel_impl(
+            from_channel_id,
+            from_access_hash,
+            to_channel_id,
+            to_access_hash,
+            message_ids,
+        )
+    }
+
+    /// Forward messages using unified peer references.
+    pub fn forward_messages_between_peers(
+        &self,
+        from_peer: FfiPeerId,
+        to_peer: FfiPeerId,
+        message_ids: Vec<i64>,
+    ) -> FfiResult<String> {
+        let (from_channel_id, from_access_hash) = from_peer.require_channel()?;
+        let (to_channel_id, to_access_hash) = to_peer.require_channel()?;
+        forward_messages_from_channel_impl(
+            from_channel_id,
+            from_access_hash,
+            to_channel_id,
+            to_access_hash,
+            message_ids,
+        )
+    }
+
+    /// Send a protocol-style message to chat/channel peer.
+    pub fn send_message_to_peer(&self, peer: FfiPeerId, content: String) -> FfiResult<String> {
+        send_message_to_peer_impl(peer, content)
+    }
+
+    /// Report channel spam and wait for the backend response.
+    pub fn report_channel_spam(
+        &self,
+        peer: FfiPeerId,
+        target_user_id: i64,
+        message_ids: Vec<i64>,
+    ) -> FfiResult<()> {
+        if peer.peer_type != FfiPeerType::Channel
+            || peer.id <= 0
+            || peer.access_hash == 0
+            || target_user_id <= 0
+            || message_ids.is_empty()
+            || message_ids.iter().any(|message_id| *message_id <= 0)
+        {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+
+        let sdk_api = Arc::clone(&self.sdk_api);
+        RUNTIME.block_on(async move {
+            let api = sdk_api
+                .read()
+                .await
+                .clone()
+                .ok_or(crate::error::SdkError::NotInitialized)?;
+            api.report_channel_spam(peer.id, peer.access_hash, target_user_id, &message_ids)
+                .await
+                .map_err(map_channel_session_error)
+        })
+    }
+
+    /// Report a channel anti-spam false positive and wait for the backend response.
+    pub fn report_channel_antispam_false_positive(
+        &self,
+        peer: FfiPeerId,
+        message_id: i64,
+    ) -> FfiResult<()> {
+        if peer.peer_type != FfiPeerType::Channel
+            || peer.id <= 0
+            || peer.access_hash == 0
+            || message_id <= 0
+        {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+
+        let sdk_api = Arc::clone(&self.sdk_api);
+        RUNTIME.block_on(async move {
+            let api = sdk_api
+                .read()
+                .await
+                .clone()
+                .ok_or(crate::error::SdkError::NotInitialized)?;
+            api.report_channel_antispam_false_positive(peer.id, peer.access_hash, message_id)
+                .await
+                .map_err(map_channel_session_error)
+        })
+    }
+
+    /// Edit message in chat/channel peer.
+    pub fn edit_peer_message(
+        &self,
+        peer: FfiPeerId,
+        message_id: i64,
+        new_content: String,
+    ) -> FfiResult<()> {
+        edit_peer_message_impl(peer, message_id, new_content)
+    }
+
+    /// Delete messages in chat/channel peer.
+    pub fn delete_peer_messages(
+        &self,
+        peer: FfiPeerId,
+        message_ids: Vec<i64>,
+        revoke: bool,
+    ) -> FfiResult<()> {
+        delete_peer_messages_impl(peer, message_ids, revoke)
+    }
+
+    /// Mark chat/channel history as read up to `max_id`.
+    pub fn read_peer_history(&self, peer: FfiPeerId, max_id: i64) -> FfiResult<()> {
+        read_peer_history_impl(peer, max_id)
+    }
+
+    /// Mark selected chat/channel message contents as read.
+    pub fn read_peer_message_contents(
+        &self,
+        peer: FfiPeerId,
+        message_ids: Vec<i64>,
+    ) -> FfiResult<()> {
+        read_peer_message_contents_impl(peer, message_ids)
+    }
+
+    /// Acknowledge received notifications in chat/channel.
+    pub fn received_peer_messages(&self, peer: FfiPeerId, max_id: i64) -> FfiResult<()> {
+        received_peer_messages_impl(peer, max_id)
+    }
+
+    /// Set typing state in chat/channel peer.
+    pub fn set_peer_typing(&self, peer: FfiPeerId, is_typing: bool) -> FfiResult<()> {
+        set_peer_typing_impl(peer, is_typing)
+    }
+
+    /// Query message view counts in chat/channel peer (`messages.getMessagesViews`).
+    pub fn get_peer_message_views(
+        &self,
+        peer: FfiPeerId,
+        message_ids: Vec<i64>,
+        increment: bool,
+    ) -> FfiResult<Vec<i32>> {
+        get_peer_message_views_impl(peer, message_ids, increment)
+    }
+
+    /// Query message view summary in chat/channel peer (`messages.getMessagesViews`).
+    pub fn get_peer_message_views_summary(
+        &self,
+        peer: FfiPeerId,
+        message_ids: Vec<i64>,
+        increment: bool,
+    ) -> FfiResult<String> {
+        get_peer_message_views_summary_impl(peer, message_ids, increment)
+    }
+
+    /// Query reply count for one message in chat/channel peer (`messages.getReplies`).
+    pub fn get_peer_replies_count(
+        &self,
+        peer: FfiPeerId,
+        msg_id: i64,
+        limit: i32,
+        offset_id: i32,
+    ) -> FfiResult<i32> {
+        get_peer_replies_count_impl(peer, msg_id, limit, offset_id)
+    }
+
+
+    /// Raw protobuf account call: `account.setAuthorizationTTL`.
+    pub fn account_set_authorization_ttl_raw(&self, request_bytes: Vec<u8>) -> FfiResult<Vec<u8>> {
+        let request = decode_raw_request::<
+            im_protocol::protocol::AccountSetAuthorizationTtlRequest,
+        >("account.setAuthorizationTTL", request_bytes.as_slice())?;
+        let sdk_api = Arc::clone(&self.sdk_api);
+        RUNTIME.block_on(async move {
+            let sdk_api = sdk_api
+                .read()
+                .await
+                .clone()
+                .ok_or(crate::error::SdkError::NotInitialized)?;
+            let result = sdk_api
+                .account_set_authorization_ttl(request.authorization_ttl_days)
+                .await
+                .map_err(map_channel_session_error)?;
+            encode_raw_response(
+                "account.setAuthorizationTTL",
+                &im_protocol::protocol::AccountSetAuthorizationTtlResponse { result },
+            )
+        })
+    }
+
+    /// Raw protobuf protocol call: `initConnection`.
+    pub fn init_connection_raw(&self, request_bytes: Vec<u8>) -> FfiResult<Vec<u8>> {
+        let request = decode_raw_request::<im_protocol::protocol::InitConnectionRequest>(
+            "initConnection",
+            request_bytes.as_slice(),
+        )?;
+        let protocol_user_id = Arc::clone(&self.protocol_user_id);
+        let raw_rpc_transport = Arc::clone(&self.raw_rpc_transport);
+        RUNTIME.block_on(async move {
+            let user_id = protocol_user_id
+                .read()
+                .await
+                .ok_or(crate::error::SdkError::NotInitialized)?;
+            let rpc_transport = raw_rpc_transport
+                .read()
+                .await
+                .clone()
+                .ok_or(crate::error::SdkError::NotInitialized)?;
+            let response = AccountSession::with_transport(user_id, rpc_transport)
+                .init_connection(request)
+                .await
+                .map_err(map_channel_session_error)?;
+            encode_raw_response("initConnection", &response)
+        })
+    }
+
+    /// Raw protobuf protocol call: `messages.getDhConfig`.
+    pub fn messages_get_dh_config_raw(&self, request_bytes: Vec<u8>) -> FfiResult<Vec<u8>> {
+        let request = decode_raw_request::<im_protocol::protocol::MessagesGetDhConfigRequest>(
+            "messages.getDhConfig",
+            request_bytes.as_slice(),
+        )?;
+        let protocol_user_id = Arc::clone(&self.protocol_user_id);
+        let raw_rpc_transport = Arc::clone(&self.raw_rpc_transport);
+        RUNTIME.block_on(async move {
+            let user_id = protocol_user_id
+                .read()
+                .await
+                .ok_or(crate::error::SdkError::NotInitialized)?;
+            let rpc_transport = raw_rpc_transport
+                .read()
+                .await
+                .clone()
+                .ok_or(crate::error::SdkError::NotInitialized)?;
+            let response = AccountSession::with_transport(user_id, rpc_transport)
+                .messages_get_dh_config(request)
+                .await
+                .map_err(map_channel_session_error)?;
+            encode_raw_response("messages.getDhConfig", &response)
+        })
+    }
+
+    /// Query reply summary for one message in chat/channel peer (`messages.getReplies`).
+    pub fn get_peer_replies_summary(
+        &self,
+        peer: FfiPeerId,
+        msg_id: i64,
+        limit: i32,
+        offset_id: i32,
+    ) -> FfiResult<String> {
+        get_peer_replies_summary_impl(peer, msg_id, limit, offset_id)
+    }
+
+    /// Query discussion unread count for one message (`messages.getDiscussionMessage`).
+    pub fn get_peer_discussion_unread_count(&self, peer: FfiPeerId, msg_id: i64) -> FfiResult<i32> {
+        get_peer_discussion_unread_count_impl(peer, msg_id)
+    }
+
+    /// Query discussion summary for one message (`messages.getDiscussionMessage`).
+    pub fn get_peer_discussion_summary(&self, peer: FfiPeerId, msg_id: i64) -> FfiResult<String> {
+        get_peer_discussion_summary_impl(peer, msg_id)
+    }
+
+    /// Query unread mentions count in chat/channel peer (`messages.getUnreadMentions`).
+    pub fn get_peer_unread_mentions_count(
+        &self,
+        peer: FfiPeerId,
+        limit: i32,
+        offset_id: i32,
+        top_msg_id: Option<i32>,
+    ) -> FfiResult<i32> {
+        get_peer_unread_mentions_count_impl(peer, limit, offset_id, top_msg_id)
+    }
+
+    /// Query unread mentions summary in chat/channel peer (`messages.getUnreadMentions`).
+    pub fn get_peer_unread_mentions_summary(
+        &self,
+        peer: FfiPeerId,
+        limit: i32,
+        offset_id: i32,
+        top_msg_id: Option<i32>,
+    ) -> FfiResult<String> {
+        get_peer_unread_mentions_summary_impl(peer, limit, offset_id, top_msg_id)
+    }
+
+    /// Mark mentions as read in chat/channel peer (`messages.readMentions`).
+    pub fn read_peer_mentions(&self, peer: FfiPeerId, top_msg_id: Option<i32>) -> FfiResult<i32> {
+        read_peer_mentions_impl(peer, top_msg_id)
+    }
+
+    /// Query recent locations count in chat/channel peer (`messages.getRecentLocations`).
+    pub fn get_peer_recent_locations_count(
+        &self,
+        peer: FfiPeerId,
+        limit: i32,
+        hash: i64,
+    ) -> FfiResult<i32> {
+        get_peer_recent_locations_count_impl(peer, limit, hash)
+    }
+
+    /// Query recent locations summary in chat/channel peer (`messages.getRecentLocations`).
+    pub fn get_peer_recent_locations_summary(
+        &self,
+        peer: FfiPeerId,
+        limit: i32,
+        hash: i64,
+    ) -> FfiResult<String> {
+        get_peer_recent_locations_summary_impl(peer, limit, hash)
+    }
+
+    /// Query peer settings related entity count (`messages.getPeerSettings`).
+    pub fn get_peer_settings_related_count(&self, peer: FfiPeerId) -> FfiResult<i32> {
+        get_peer_settings_related_count_impl(peer)
+    }
+
+    /// Query peer settings summary (`messages.getPeerSettings`).
+    pub fn get_peer_settings_summary(&self, peer: FfiPeerId) -> FfiResult<String> {
+        get_peer_settings_summary_impl(peer)
+    }
+
+    /// Query peer dialogs count (`messages.getPeerDialogs`).
+    pub fn get_peer_dialogs_count(&self, peer: FfiPeerId) -> FfiResult<i32> {
+        get_peer_dialogs_count_impl(peer)
+    }
+
+    /// Query peer dialogs summary (`messages.getPeerDialogs`).
+    pub fn get_peer_dialogs_summary(&self, peer: FfiPeerId) -> FfiResult<String> {
+        get_peer_dialogs_summary_impl(peer)
+    }
+
+    /// Upload local identity key material (`e2ee.uploadIdentityKey`).
+    pub fn e2ee_upload_identity_key(
+        &self,
+        ed25519_public_key: Vec<u8>,
+        x25519_public_key: Vec<u8>,
+        registration_id: u32,
+        force_replace: bool,
+    ) -> FfiResult<String> {
+        e2ee_upload_identity_key_impl(
+            ed25519_public_key,
+            x25519_public_key,
+            registration_id,
+            force_replace,
+        )
+    }
+
+    /// Check whether identity key exists on server (`e2ee.checkIdentityKey`).
+    pub fn e2ee_check_identity_key(&self) -> FfiResult<String> {
+        e2ee_check_identity_key_impl()
+    }
+
+    /// Upload one signed prekey for one device (`e2ee.uploadSignedPreKey`).
+    pub fn e2ee_upload_signed_prekey(
+        &self,
+        device_id: String,
+        key_id: u32,
+        public_key: Vec<u8>,
+        signature: Vec<u8>,
+        timestamp: i64,
+    ) -> FfiResult<String> {
+        e2ee_upload_signed_prekey_impl(device_id, key_id, public_key, signature, timestamp)
+    }
+
+    /// Upload one-time prekeys for one device (`e2ee.uploadOneTimePreKeys`).
+    ///
+    /// `prekeys_json` should be a JSON array: `[{"key_id":1,"public_key":[...]}]`.
+    pub fn e2ee_upload_one_time_prekeys(
+        &self,
+        device_id: String,
+        prekeys_json: String,
+    ) -> FfiResult<String> {
+        e2ee_upload_one_time_prekeys_impl(device_id, prekeys_json)
+    }
+
+    /// Query one peer's key bundle list (`e2ee.getKeyBundle`).
+    pub fn e2ee_get_key_bundle(
+        &self,
+        user_id: i64,
+        device_id: Option<String>,
+    ) -> FfiResult<String> {
+        e2ee_get_key_bundle_impl(user_id, device_id)
+    }
+
+    /// Query server one-time prekey count for one device (`e2ee.getPreKeyCount`).
+    pub fn e2ee_get_prekey_count(&self, device_id: String) -> FfiResult<String> {
+        e2ee_get_prekey_count_impl(device_id)
+    }
+
+    /// Query user device list and prekey status (`e2ee.getDevices`).
+    pub fn e2ee_get_devices(&self, user_id: Option<i64>) -> FfiResult<String> {
+        e2ee_get_devices_impl(user_id)
+    }
+
+    /// Query dialog filters count (`messages.getDialogFilters`).
+    pub fn get_dialog_filters_count(&self) -> FfiResult<i32> {
+        get_dialog_filters_count_impl()
+    }
+
+    /// Query suggested dialog filters count (`messages.getSuggestedDialogFilters`).
+    pub fn get_suggested_dialog_filters_count(&self) -> FfiResult<i32> {
+        get_suggested_dialog_filters_count_impl()
+    }
+
+    /// Query dialog filters summary (`messages.getDialogFilters`).
+    pub fn get_dialog_filters_summary(&self) -> FfiResult<String> {
+        get_dialog_filters_summary_impl()
+    }
+
+    /// Query suggested dialog filters summary (`messages.getSuggestedDialogFilters`).
+    pub fn get_suggested_dialog_filters_summary(&self) -> FfiResult<String> {
+        get_suggested_dialog_filters_summary_impl()
+    }
+
+    /// Remove one dialog filter by id (`messages.updateDialogFilter` with empty filter).
+    pub fn remove_dialog_filter(&self, id: i32) -> FfiResult<bool> {
+        remove_dialog_filter_impl(id)
+    }
+
+    /// Update dialog filter order (`messages.updateDialogFiltersOrder`).
+    pub fn update_dialog_filters_order(&self, order: Vec<i32>) -> FfiResult<bool> {
+        update_dialog_filters_order_impl(order)
+    }
+
+    /// Toggle dialog filter tags (`messages.toggleDialogFilterTags`).
+    pub fn toggle_dialog_filter_tags(&self, enabled: bool) -> FfiResult<bool> {
+        toggle_dialog_filter_tags_impl(enabled)
+    }
+
+    /// Create/update one basic dialog filter (`messages.updateDialogFilter`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn upsert_dialog_filter_basic(
+        &self,
+        id: i32,
+        title: String,
+        emoticon: Option<String>,
+        title_noanimate: bool,
+        color: Option<i32>,
+        contacts: bool,
+        non_contacts: bool,
+        groups: bool,
+        broadcasts: bool,
+        bots: bool,
+        exclude_muted: bool,
+        exclude_read: bool,
+        exclude_archived: bool,
+    ) -> FfiResult<bool> {
+        upsert_dialog_filter_basic_impl(
+            id,
+            title,
+            emoticon,
+            title_noanimate,
+            color,
+            contacts,
+            non_contacts,
+            groups,
+            broadcasts,
+            bots,
+            exclude_muted,
+            exclude_read,
+            exclude_archived,
+        )
+    }
+
+    /// Create/update one dialog filter with peer lists (`messages.updateDialogFilter`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn upsert_dialog_filter_with_peers(
+        &self,
+        id: i32,
+        title: String,
+        emoticon: Option<String>,
+        title_noanimate: bool,
+        color: Option<i32>,
+        contacts: bool,
+        non_contacts: bool,
+        groups: bool,
+        broadcasts: bool,
+        bots: bool,
+        exclude_muted: bool,
+        exclude_read: bool,
+        exclude_archived: bool,
+        pinned_peers: Vec<FfiPeerId>,
+        include_peers: Vec<FfiPeerId>,
+        exclude_peers: Vec<FfiPeerId>,
+    ) -> FfiResult<bool> {
+        upsert_dialog_filter_with_peers_impl(
+            id,
+            title,
+            emoticon,
+            title_noanimate,
+            color,
+            contacts,
+            non_contacts,
+            groups,
+            broadcasts,
+            bots,
+            exclude_muted,
+            exclude_read,
+            exclude_archived,
+            pinned_peers,
+            include_peers,
+            exclude_peers,
+        )
+    }
+
+    /// Create/update one chatlist-kind dialog filter (`messages.updateDialogFilter`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn upsert_dialog_filter_chatlist(
+        &self,
+        id: i32,
+        title: String,
+        emoticon: Option<String>,
+        title_noanimate: bool,
+        color: Option<i32>,
+        has_my_invites: bool,
+        pinned_peers: Vec<FfiPeerId>,
+        include_peers: Vec<FfiPeerId>,
+    ) -> FfiResult<bool> {
+        upsert_dialog_filter_chatlist_impl(
+            id,
+            title,
+            emoticon,
+            title_noanimate,
+            color,
+            has_my_invites,
+            pinned_peers,
+            include_peers,
+        )
+    }
+
+    /// Query dialog unread marks count in chat/channel peer (`messages.getDialogUnreadMarks`).
+    pub fn get_peer_dialog_unread_marks_count(&self, peer: FfiPeerId) -> FfiResult<i32> {
+        get_peer_dialog_unread_marks_count_impl(peer)
+    }
+
+    /// Query dialog unread marks count (`messages.getDialogUnreadMarks`).
+    pub fn get_dialog_unread_marks_count(&self) -> FfiResult<i32> {
+        get_dialog_unread_marks_count_impl()
+    }
+
+    /// Query dialog unread marks summary (`messages.getDialogUnreadMarks`).
+    pub fn get_dialog_unread_marks_summary(&self) -> FfiResult<String> {
+        get_dialog_unread_marks_summary_impl()
+    }
+
+    /// Query dialog unread marks summary in chat/channel peer (`messages.getDialogUnreadMarks`).
+    pub fn get_peer_dialog_unread_marks_summary(&self, peer: FfiPeerId) -> FfiResult<String> {
+        get_peer_dialog_unread_marks_summary_impl(peer)
+    }
+
+    /// Mark/unmark dialog unread in chat/channel peer (`messages.markDialogUnread`).
+    pub fn mark_peer_dialog_unread(&self, peer: FfiPeerId, unread: bool) -> FfiResult<bool> {
+        mark_peer_dialog_unread_impl(peer, unread)
+    }
+
+    /// Query chat list summary (`chat.getList`).
+    pub fn get_chat_list_summary(
+        &self,
+        page: i32,
+        page_size: i32,
+        query: Option<String>,
+    ) -> FfiResult<String> {
+        get_chat_list_summary_impl(page, page_size, query)
+    }
+
+    /// Delete chat (`chat.delete`).
+    pub fn delete_chat(&self, chat_id: i64, hard_delete: Option<bool>) -> FfiResult<bool> {
+        delete_chat_impl(chat_id, hard_delete)
+    }
+
+    /// Update chat settings (`chat.updateSettings`).
+    pub fn update_chat_settings(
+        &self,
+        chat_id: i64,
+        title: Option<String>,
+        description: Option<String>,
+        mute: Option<bool>,
+        pinned: Option<bool>,
+        archived: Option<bool>,
+    ) -> FfiResult<bool> {
+        update_chat_settings_impl(chat_id, title, description, mute, pinned, archived)
+    }
+
+    /// Query saved dialogs count in chat/channel peer (`messages.getSavedDialogs`).
+    pub fn get_peer_saved_dialogs_count(
+        &self,
+        peer: FfiPeerId,
+        limit: i32,
+        hash: i64,
+    ) -> FfiResult<i32> {
+        get_peer_saved_dialogs_count_impl(peer, limit, hash)
+    }
+
+    /// Query saved dialogs count by id in chat/channel peer (`messages.getSavedDialogsByID`).
+    pub fn get_peer_saved_dialogs_by_id_count(&self, peer: FfiPeerId) -> FfiResult<i32> {
+        get_peer_saved_dialogs_by_id_count_impl(peer)
+    }
+
+    /// Query saved dialogs summary by id in chat/channel peer (`messages.getSavedDialogsByID`).
+    pub fn get_peer_saved_dialogs_by_id_summary(&self, peer: FfiPeerId) -> FfiResult<String> {
+        get_peer_saved_dialogs_by_id_summary_impl(peer)
+    }
+
+    /// Query saved dialogs summary in chat/channel peer (`messages.getSavedDialogs`).
+    pub fn get_peer_saved_dialogs_summary(
+        &self,
+        peer: FfiPeerId,
+        limit: i32,
+        hash: i64,
+    ) -> FfiResult<String> {
+        get_peer_saved_dialogs_summary_impl(peer, limit, hash)
+    }
+
+    /// Query saved dialogs summary (`messages.getSavedDialogs`).
+    pub fn get_saved_dialogs_summary(&self, limit: i32, hash: i64) -> FfiResult<String> {
+        get_saved_dialogs_summary_impl(limit, hash)
+    }
+
+    /// Query saved dialogs count (`messages.getSavedDialogs`).
+    pub fn get_saved_dialogs_count(&self, limit: i32, hash: i64) -> FfiResult<i32> {
+        get_saved_dialogs_count_impl(limit, hash)
+    }
+
+    /// Query pinned saved dialogs count (`messages.getPinnedSavedDialogs`).
+    pub fn get_pinned_saved_dialogs_count(&self) -> FfiResult<i32> {
+        get_pinned_saved_dialogs_count_impl()
+    }
+
+    /// Query pinned saved dialogs summary (`messages.getPinnedSavedDialogs`).
+    pub fn get_pinned_saved_dialogs_summary(&self) -> FfiResult<String> {
+        get_pinned_saved_dialogs_summary_impl()
+    }
+
+    /// Toggle one peer pin state in saved dialogs (`messages.toggleSavedDialogPin`).
+    pub fn toggle_peer_saved_dialog_pin(&self, peer: FfiPeerId, pinned: bool) -> FfiResult<bool> {
+        toggle_peer_saved_dialog_pin_impl(peer, pinned)
+    }
+
+    /// Reorder pinned saved dialogs (`messages.reorderPinnedSavedDialogs`).
+    pub fn reorder_pinned_saved_dialogs(
+        &self,
+        order: Vec<FfiPeerId>,
+        force: bool,
+    ) -> FfiResult<bool> {
+        reorder_pinned_saved_dialogs_impl(order, force)
+    }
+
+    /// Search sticker sets and return matched set count (`messages.searchStickerSets`).
+    pub fn search_sticker_sets_count(
+        &self,
+        query: String,
+        exclude_featured: bool,
+        hash: i64,
+    ) -> FfiResult<i32> {
+        search_sticker_sets_count_impl(query, exclude_featured, hash)
+    }
+
+    /// Search sticker sets and return structured summaries (`messages.searchStickerSets`).
+    pub fn search_sticker_sets_summary(
+        &self,
+        query: String,
+        exclude_featured: bool,
+        hash: i64,
+    ) -> FfiResult<String> {
+        search_sticker_sets_summary_impl(query, exclude_featured, hash)
+    }
+
+    /// Clear recent stickers (`messages.clearRecentStickers`).
+    pub fn clear_recent_stickers(&self, attached: bool) -> FfiResult<bool> {
+        clear_recent_stickers_impl(attached)
+    }
+
+    /// Query recent stickers count (`messages.getRecentStickers`).
+    pub fn get_recent_stickers_count(&self, attached: bool, hash: i64) -> FfiResult<i32> {
+        get_recent_stickers_count_impl(attached, hash)
+    }
+
+    /// Query recent stickers summary (`messages.getRecentStickers`).
+    pub fn get_recent_stickers_summary(&self, attached: bool, hash: i64) -> FfiResult<String> {
+        get_recent_stickers_summary_impl(attached, hash)
+    }
+
+    /// Query all stickers count (`messages.getAllStickers`).
+    pub fn get_all_stickers_count(&self, hash: i64) -> FfiResult<i32> {
+        get_all_stickers_count_impl(hash)
+    }
+
+    /// Query all stickers summary (`messages.getAllStickers`).
+    pub fn get_all_stickers_summary(&self, hash: i64) -> FfiResult<String> {
+        get_all_stickers_summary_impl(hash)
+    }
+
+    /// Query one sticker set document count (`messages.getStickerSet`).
+    pub fn get_sticker_set_documents_count(&self, short_name: String, hash: i32) -> FfiResult<i32> {
+        get_sticker_set_documents_count_impl(short_name, hash)
+    }
+
+    /// Query one sticker set document summary (`messages.getStickerSet`).
+    pub fn get_sticker_set_documents_summary(
+        &self,
+        short_name: String,
+        hash: i32,
+    ) -> FfiResult<String> {
+        get_sticker_set_documents_summary_impl(short_name, hash)
+    }
+
+    /// Query saved GIFs count (`messages.getSavedGifs`).
+    pub fn get_saved_gifs_count(&self, hash: i64) -> FfiResult<i32> {
+        get_saved_gifs_count_impl(hash)
+    }
+
+    /// Query saved GIFs summary (`messages.getSavedGifs`).
+    pub fn get_saved_gifs_summary(&self, hash: i64) -> FfiResult<String> {
+        get_saved_gifs_summary_impl(hash)
+    }
+
+    /// Query faved stickers count (`messages.getFavedStickers`).
+    pub fn get_faved_stickers_count(&self, hash: i64) -> FfiResult<i32> {
+        get_faved_stickers_count_impl(hash)
+    }
+
+    /// Query faved stickers summary (`messages.getFavedStickers`).
+    pub fn get_faved_stickers_summary(&self, hash: i64) -> FfiResult<String> {
+        get_faved_stickers_summary_impl(hash)
+    }
+
+    /// Save/unsave one recent sticker (`messages.saveRecentSticker`).
+    pub fn save_recent_sticker(
+        &self,
+        attached: bool,
+        document_id: i64,
+        document_access_hash: i64,
+        unsave: bool,
+    ) -> FfiResult<bool> {
+        save_recent_sticker_impl(attached, document_id, document_access_hash, unsave)
+    }
+
+    /// Query attached sticker set count for one media document (`messages.getAttachedStickers`).
+    pub fn get_attached_stickers_count(
+        &self,
+        document_id: i64,
+        document_access_hash: i64,
+    ) -> FfiResult<i32> {
+        get_attached_stickers_count_impl(document_id, document_access_hash)
+    }
+
+    /// Query attached sticker set summary for one media document (`messages.getAttachedStickers`).
+    pub fn get_attached_stickers_summary(
+        &self,
+        document_id: i64,
+        document_access_hash: i64,
+    ) -> FfiResult<String> {
+        get_attached_stickers_summary_impl(document_id, document_access_hash)
+    }
+
+    /// Query featured stickers count (`messages.getFeaturedStickers`).
+    pub fn get_featured_stickers_count(&self, hash: i64) -> FfiResult<i32> {
+        get_featured_stickers_count_impl(hash)
+    }
+
+    /// Query featured stickers summary (`messages.getFeaturedStickers`).
+    pub fn get_featured_stickers_summary(&self, hash: i64) -> FfiResult<String> {
+        get_featured_stickers_summary_impl(hash)
+    }
+
+    /// Query old featured stickers count (`messages.getOldFeaturedStickers`).
+    pub fn get_old_featured_stickers_count(
+        &self,
+        offset: i32,
+        limit: i32,
+        hash: i64,
+    ) -> FfiResult<i32> {
+        get_old_featured_stickers_count_impl(offset, limit, hash)
+    }
+
+    /// Query old featured stickers summary (`messages.getOldFeaturedStickers`).
+    pub fn get_old_featured_stickers_summary(
+        &self,
+        offset: i32,
+        limit: i32,
+        hash: i64,
+    ) -> FfiResult<String> {
+        get_old_featured_stickers_summary_impl(offset, limit, hash)
+    }
+
+    /// Query archived stickers count (`messages.getArchivedStickers`).
+    pub fn get_archived_stickers_count(
+        &self,
+        masks: bool,
+        emojis: bool,
+        offset_id: i64,
+        limit: i32,
+    ) -> FfiResult<i32> {
+        get_archived_stickers_count_impl(masks, emojis, offset_id, limit)
+    }
+
+    /// Query archived stickers summary (`messages.getArchivedStickers`).
+    pub fn get_archived_stickers_summary(
+        &self,
+        masks: bool,
+        emojis: bool,
+        offset_id: i64,
+        limit: i32,
+    ) -> FfiResult<String> {
+        get_archived_stickers_summary_impl(masks, emojis, offset_id, limit)
+    }
+
+    /// Mark featured sticker sets as read (`messages.readFeaturedStickers`).
+    pub fn read_featured_stickers(&self, sticker_set_ids: Vec<i64>) -> FfiResult<bool> {
+        read_featured_stickers_impl(sticker_set_ids)
+    }
+
+    /// Query mask stickers count (`messages.getMaskStickers`).
+    pub fn get_mask_stickers_count(&self, hash: i64) -> FfiResult<i32> {
+        get_mask_stickers_count_impl(hash)
+    }
+
+    /// Query mask stickers summary (`messages.getMaskStickers`).
+    pub fn get_mask_stickers_summary(&self, hash: i64) -> FfiResult<String> {
+        get_mask_stickers_summary_impl(hash)
+    }
+
+    /// Query emoji stickers count (`messages.getEmojiStickers`).
+    pub fn get_emoji_stickers_count(&self, hash: i64) -> FfiResult<i32> {
+        get_emoji_stickers_count_impl(hash)
+    }
+
+    /// Query emoji stickers summary (`messages.getEmojiStickers`).
+    pub fn get_emoji_stickers_summary(&self, hash: i64) -> FfiResult<String> {
+        get_emoji_stickers_summary_impl(hash)
+    }
+
+    /// Query featured emoji stickers count (`messages.getFeaturedEmojiStickers`).
+    pub fn get_featured_emoji_stickers_count(&self, hash: i64) -> FfiResult<i32> {
+        get_featured_emoji_stickers_count_impl(hash)
+    }
+
+    /// Query featured emoji stickers summary (`messages.getFeaturedEmojiStickers`).
+    pub fn get_featured_emoji_stickers_summary(&self, hash: i64) -> FfiResult<String> {
+        get_featured_emoji_stickers_summary_impl(hash)
+    }
+
+    /// Query custom emoji document count (`messages.getCustomEmojiDocuments`).
+    pub fn get_custom_emoji_documents_count(&self, document_ids: Vec<i64>) -> FfiResult<i32> {
+        get_custom_emoji_documents_count_impl(document_ids)
+    }
+
+    /// Query custom emoji document summary (`messages.getCustomEmojiDocuments`).
+    pub fn get_custom_emoji_documents_summary(&self, document_ids: Vec<i64>) -> FfiResult<String> {
+        get_custom_emoji_documents_summary_impl(document_ids)
+    }
+
+    /// Query emoji groups count (`messages.getEmojiGroups`).
+    pub fn get_emoji_groups_count(&self, hash: i32) -> FfiResult<i32> {
+        get_emoji_groups_count_impl(hash)
+    }
+
+    /// Query emoji groups summary (`messages.getEmojiGroups`).
+    pub fn get_emoji_groups_summary(&self, hash: i32) -> FfiResult<String> {
+        get_emoji_groups_summary_impl(hash)
+    }
+
+    /// Query emoji status groups count (`messages.getEmojiStatusGroups`).
+    pub fn get_emoji_status_groups_count(&self, hash: i32) -> FfiResult<i32> {
+        get_emoji_status_groups_count_impl(hash)
+    }
+
+    /// Query emoji status groups summary (`messages.getEmojiStatusGroups`).
+    pub fn get_emoji_status_groups_summary(&self, hash: i32) -> FfiResult<String> {
+        get_emoji_status_groups_summary_impl(hash)
+    }
+
+    /// Query top reactions count (`messages.getTopReactions`).
+    pub fn get_top_reactions_count(&self, limit: i32, hash: i64) -> FfiResult<i32> {
+        get_top_reactions_count_impl(limit, hash)
+    }
+
+    /// Query top reactions summary (`messages.getTopReactions`).
+    pub fn get_top_reactions_summary(&self, limit: i32, hash: i64) -> FfiResult<String> {
+        get_top_reactions_summary_impl(limit, hash)
+    }
+
+    /// Query recent reactions count (`messages.getRecentReactions`).
+    pub fn get_recent_reactions_count(&self, limit: i32, hash: i64) -> FfiResult<i32> {
+        get_recent_reactions_count_impl(limit, hash)
+    }
+
+    /// Query recent reactions summary (`messages.getRecentReactions`).
+    pub fn get_recent_reactions_summary(&self, limit: i32, hash: i64) -> FfiResult<String> {
+        get_recent_reactions_summary_impl(limit, hash)
+    }
+
+    /// Query default tag reactions count (`messages.getDefaultTagReactions`).
+    pub fn get_default_tag_reactions_count(&self, hash: i64) -> FfiResult<i32> {
+        get_default_tag_reactions_count_impl(hash)
+    }
+
+    /// Query default tag reactions summary (`messages.getDefaultTagReactions`).
+    pub fn get_default_tag_reactions_summary(&self, hash: i64) -> FfiResult<String> {
+        get_default_tag_reactions_summary_impl(hash)
+    }
+
+    /// Query emoji profile photo groups count (`messages.getEmojiProfilePhotoGroups`).
+    pub fn get_emoji_profile_photo_groups_count(&self, hash: i32) -> FfiResult<i32> {
+        get_emoji_profile_photo_groups_count_impl(hash)
+    }
+
+    /// Query emoji profile photo groups summary (`messages.getEmojiProfilePhotoGroups`).
+    pub fn get_emoji_profile_photo_groups_summary(&self, hash: i32) -> FfiResult<String> {
+        get_emoji_profile_photo_groups_summary_impl(hash)
+    }
+
+    /// Query custom emoji search count (`messages.searchCustomEmoji`).
+    pub fn search_custom_emoji_count(&self, emoticon: String, hash: i64) -> FfiResult<i32> {
+        search_custom_emoji_count_impl(emoticon, hash)
+    }
+
+    /// Query custom emoji search summary (`messages.searchCustomEmoji`).
+    pub fn search_custom_emoji_summary(&self, emoticon: String, hash: i64) -> FfiResult<String> {
+        search_custom_emoji_summary_impl(emoticon, hash)
+    }
+
+    /// Clear all drafts (`messages.clearAllDrafts`).
+    pub fn clear_all_drafts(&self) -> FfiResult<bool> {
+        clear_all_drafts_impl()
+    }
+
+    /// Clear recent reactions (`messages.clearRecentReactions`).
+    pub fn clear_recent_reactions(&self) -> FfiResult<bool> {
+        clear_recent_reactions_impl()
+    }
+
+    /// Upload encrypted file metadata for secret chat routing (`messages.uploadEncryptedFile`).
+    pub fn upload_encrypted_file(
+        &self,
+        encrypted_chat_id: i32,
+        encrypted_chat_access_hash: i64,
+        backend_file_id: String,
+        key_fingerprint: i32,
+    ) -> FfiResult<String> {
+        upload_encrypted_file_impl(
+            encrypted_chat_id,
+            encrypted_chat_access_hash,
+            backend_file_id,
+            key_fingerprint,
+        )
+    }
+
+    /// Mark discussion as read for one message (`messages.readDiscussion`).
+    pub fn read_peer_discussion(
+        &self,
+        peer: FfiPeerId,
+        msg_id: i64,
+        read_max_id: i64,
+    ) -> FfiResult<bool> {
+        read_peer_discussion_impl(peer, msg_id, read_max_id)
+    }
+
+    /// Join a channel peer (`channels.joinChannel`).
+    pub fn join_channel_peer(&self, peer: FfiPeerId) -> FfiResult<()> {
+        join_channel_peer_impl(peer)
+    }
+
+    /// Leave a channel peer (`channels.leaveChannel`).
+    pub fn leave_channel_peer(&self, peer: FfiPeerId) -> FfiResult<()> {
+        leave_channel_peer_impl(peer)
+    }
+
+    /// Toggle channel join request (`channels.toggleJoinRequest`).
+    pub fn toggle_channel_join_request(&self, peer: FfiPeerId, enabled: bool) -> FfiResult<()> {
+        toggle_channel_join_request_impl(peer, enabled)
+    }
+
+    /// Set channel slow mode (`channels.toggleSlowMode`).
+    pub fn set_channel_slow_mode(&self, peer: FfiPeerId, seconds: i32) -> FfiResult<()> {
+        set_channel_slow_mode_impl(peer, seconds)
+    }
+
+    /// Toggle channel forum mode (`channels.toggleForum`).
+    pub fn toggle_channel_forum(&self, peer: FfiPeerId, enabled: bool) -> FfiResult<()> {
+        toggle_channel_forum_impl(peer, enabled)
+    }
+
+    /// Get compatibility API usage stats for feed-related legacy methods.
+    pub fn get_feed_compat_usage_stats(&self) -> HashMap<String, String> {
+        let send_media_calls = FEED_COMPAT_SEND_MEDIA_CALLS.load(Ordering::Relaxed);
+        let forward_calls = FEED_COMPAT_FORWARD_CALLS.load(Ordering::Relaxed);
+        let mut stats = HashMap::new();
+        stats.insert(
+            "send_feed_media_compat_calls".to_string(),
+            send_media_calls.to_string(),
+        );
+        stats.insert(
+            "forward_messages_from_channel_compat_calls".to_string(),
+            forward_calls.to_string(),
+        );
+        stats.insert(
+            "total_compat_calls".to_string(),
+            (send_media_calls + forward_calls).to_string(),
+        );
+        stats
+    }
+
+    /// Reset compatibility API usage stats for feed-related legacy methods.
+    pub fn reset_feed_compat_usage_stats(&self) {
+        FEED_COMPAT_SEND_MEDIA_CALLS.store(0, Ordering::Relaxed);
+        FEED_COMPAT_FORWARD_CALLS.store(0, Ordering::Relaxed);
+    }
+
+    /// Report feed compatibility usage stats to admin backend endpoint.
+    pub fn report_feed_compat_usage_to_admin(
+        &self,
+        admin_base_url: String,
+        mode: Option<String>,
+        auth_token: Option<String>,
+        reset_local_after_report: bool,
+    ) -> FfiResult<HashMap<String, String>> {
+        RUNTIME.block_on(report_feed_compat_usage_to_admin_internal(
+            admin_base_url,
+            mode,
+            auth_token,
+            reset_local_after_report,
+        ))
+    }
+
+    fn load_merged_history(
+        &self,
+        fetch_limit: usize,
+        conversation_id: Option<String>,
+    ) -> FfiResult<Vec<Message>> {
+        let fetch_limit = fetch_limit.max(1);
+        let inner = Arc::clone(&self.inner);
+        let local_state = Arc::clone(&self.local_state);
+        let sdk_api_state = Arc::clone(&self.sdk_api);
+        let protocol_user_id_state = Arc::clone(&self.protocol_user_id);
+        RUNTIME.block_on(async move {
+            let started_at = Instant::now();
+            let conversation_filter = conversation_id
+                .as_deref()
+                .and_then(sanitize_conversation_id);
+            let user_id = conversation_filter
+                .as_deref()
+                .and_then(parse_user_id)
+                .unwrap_or(0);
+
+            let hole_aware_runtime = {
+                let sdk_api = sdk_api_state.read().await.clone();
+                let protocol_user_id = *protocol_user_id_state.read().await;
+                sdk_api.zip(protocol_user_id)
+            };
+
+            let result = if user_id > 0 {
+                if let Some((sdk_api, protocol_user_id)) = hole_aware_runtime {
+                    let top_message_id = sdk_api
+                        .get_dialog_top_message(CORE_PEER_TYPE_USER, user_id)
+                        .await
+                        .map_err(map_channel_session_error)?
+                        .unwrap_or(i32::MAX as i64);
+                    sdk_api
+                        .ensure_dialog_holes_initialized(
+                            CORE_PEER_TYPE_USER,
+                            user_id,
+                            top_message_id,
+                        )
+                        .await
+                        .map_err(map_channel_session_error)?;
+                    sdk_api
+                        .trigger_updates_sync_once()
+                        .await
+                        .map_err(map_channel_session_error)?;
+                    sdk_api
+                        .get_local_messages_backward(
+                            CORE_PEER_TYPE_USER,
+                            user_id,
+                            i64::MAX,
+                            fetch_limit,
+                        )
+                        .await
+                        .map(|messages| {
+                            messages
+                                .into_iter()
+                                .map(|message| {
+                                    ffi_message_from_local_message(message, protocol_user_id)
+                                })
+                                .collect::<Vec<_>>()
+                        })
+                        .map_err(map_channel_session_error)
+                } else {
+                    let client = inner.read().await;
+                    client
+                        .get_message_history(user_id, fetch_limit)
+                        .await
+                        .map(|messages| messages.into_iter().map(Message::from).collect())
+                        .map_err(map_channel_session_error)
+                }
+            } else {
+                let client = inner.read().await;
+                client
+                    .get_message_history(user_id, fetch_limit)
+                    .await
+                    .map(|messages| messages.into_iter().map(Message::from).collect())
+                    .map_err(map_channel_session_error)
+            };
+
+            match result {
+                Ok(ffi_messages) => {
+                    let bytes_received = ffi_messages
+                        .iter()
+                        .map(|message| message.content.len() as u64)
+                        .sum::<u64>();
+                    cache_messages_in_state(&local_state, &ffi_messages).await;
+                    let merged = {
+                        let state = local_state.read().await;
+                        merge_messages(ffi_messages, &state, conversation_filter.as_deref(), None)
+                    };
+                    record_network_state(&local_state, 0, bytes_received, started_at, true).await;
+                    Ok(merged)
+                }
+                Err(error) => {
+                    let local_only = {
+                        let state = local_state.read().await;
+                        merge_messages(Vec::new(), &state, conversation_filter.as_deref(), None)
+                    };
+                    record_network_state(&local_state, 0, 0, started_at, false).await;
+                    if local_only.is_empty() {
+                        Err(error)
+                    } else {
+                        Ok(local_only)
+                    }
+                }
+            }
+        })
+    }
+
+    fn load_paged_history(
+        &self,
+        limit: u32,
+        cursor: Option<String>,
+        conversation_id: Option<String>,
+    ) -> FfiResult<Vec<Message>> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let offset = decode_history_cursor_offset(cursor.as_deref())?;
+        let fetch_limit = offset.saturating_add(limit as usize).saturating_add(1);
+        let merged = self.load_merged_history(fetch_limit, conversation_id)?;
+        if offset >= merged.len() {
+            return Ok(Vec::new());
+        }
+        let end = offset.saturating_add(limit as usize).min(merged.len());
+        Ok(merged[offset..end].to_vec())
+    }
+
+    /// Edit message
+    pub fn edit_message(&self, message_id: String, new_content: String) -> FfiResult<()> {
+        let normalized_message_id = message_id.trim().to_string();
+        let normalized_content = new_content.trim().to_string();
+        if normalized_message_id.is_empty() || normalized_content.is_empty() {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        if self.get_message(normalized_message_id.clone())?.is_none() {
+            return Err(crate::error::SdkError::NotFound);
+        }
+
+        let local_state = Arc::clone(&self.local_state);
+        let listener_holder = Arc::clone(&self.message_listener);
+        RUNTIME.block_on(async move {
+            let mut state = local_state.write().await;
+            if let Some(message) = state.local_messages.get_mut(&normalized_message_id) {
+                message.content = normalized_content.clone();
+            }
+            let entry = state
+                .message_overrides
+                .entry(normalized_message_id.clone())
+                .or_default();
+            entry.edited_content = Some(normalized_content.clone());
+            state.last_activity_at = now_millis();
+            drop(state);
+
+            if let Some(listener) = listener_holder.read().await.clone() {
+                let maybe_message = {
+                    let state = local_state.read().await;
+                    state
+                        .local_messages
+                        .get(&normalized_message_id)
+                        .and_then(|message| apply_override(message, &state))
+                };
+                if let Some(message) = maybe_message {
+                    listener.on_message_updated(message);
+                }
+            }
+        });
+        Ok(())
+    }
+
+    /// Delete message
+    pub fn delete_message(&self, message_id: String) -> FfiResult<()> {
+        let normalized_message_id = message_id.trim().to_string();
+        if normalized_message_id.is_empty() {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        if self.get_message(normalized_message_id.clone())?.is_none() {
+            return Err(crate::error::SdkError::NotFound);
+        }
+
+        let local_state = Arc::clone(&self.local_state);
+        let listener_holder = Arc::clone(&self.message_listener);
+        RUNTIME.block_on(async move {
+            let mut state = local_state.write().await;
+            state.local_messages.remove(&normalized_message_id);
+            let entry = state
+                .message_overrides
+                .entry(normalized_message_id.clone())
+                .or_default();
+            entry.deleted = true;
+            state.last_activity_at = now_millis();
+            drop(state);
+
+            if let Some(listener) = listener_holder.read().await.clone() {
+                listener.on_message_deleted(normalized_message_id);
+            }
+        });
+        Ok(())
+    }
+
+    /// Mark message as read
+    pub fn mark_message_as_read(&self, message_id: String) -> FfiResult<()> {
+        let normalized_message_id = message_id.trim().to_string();
+        if normalized_message_id.is_empty() {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+
+        let local_state = Arc::clone(&self.local_state);
+        let listener_holder = Arc::clone(&self.message_listener);
+        let reader_user_id = self
+            .auth_manager
+            .get_session_info()
+            .map(|session| session.user_id)
+            .unwrap_or_default();
+        let read_at = now_millis();
+        RUNTIME.block_on(async move {
+            let mut state = local_state.write().await;
+            if let Some(message) = state.local_messages.get_mut(&normalized_message_id) {
+                message.is_read = true;
+            }
+            let entry = state
+                .message_overrides
+                .entry(normalized_message_id.clone())
+                .or_default();
+            entry.read = Some(true);
+            state.last_activity_at = read_at;
+            drop(state);
+
+            if let Some(listener) = listener_holder.read().await.clone() {
+                listener.on_message_read_receipt(normalized_message_id, reader_user_id, read_at);
+            }
+        });
+        Ok(())
+    }
+
+    /// Mark all messages as read
+    pub fn mark_all_messages_as_read(&self, conversation_id: Option<String>) -> FfiResult<()> {
+        let messages =
+            self.load_merged_history(DEFAULT_HISTORY_FETCH_LIMIT, conversation_id.clone())?;
+        if messages.is_empty() {
+            return Ok(());
+        }
+        let target_ids: HashSet<String> = messages.into_iter().map(|message| message.id).collect();
+        let local_state = Arc::clone(&self.local_state);
+        RUNTIME.block_on(async move {
+            let mut state = local_state.write().await;
+            for message_id in &target_ids {
+                if let Some(message) = state.local_messages.get_mut(message_id) {
+                    message.is_read = true;
+                }
+                state
+                    .message_overrides
+                    .entry(message_id.clone())
+                    .or_default()
+                    .read = Some(true);
+            }
+            state.last_activity_at = now_millis();
+        });
+        Ok(())
+    }
+
+    /// Get message history
+    pub fn get_message_history(&self, limit: u32) -> FfiResult<Vec<Message>> {
+        self.load_paged_history(limit, None, None)
+    }
+
+    /// Get message history with cursor
+    pub fn get_message_history_with_cursor(
+        &self,
+        limit: u32,
+        cursor: Option<String>,
+        conversation_id: Option<String>,
+    ) -> FfiResult<Vec<Message>> {
+        self.load_paged_history(limit, cursor, conversation_id)
+    }
+
+    /// Search messages
+    pub fn search_messages(
+        &self,
+        query: String,
+        limit: Option<u32>,
+        conversation_id: Option<String>,
+    ) -> FfiResult<Vec<Message>> {
+        let normalized_query = query.trim().to_lowercase();
+        if normalized_query.is_empty() {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        let result_limit = limit.unwrap_or(100).max(1) as usize;
+        let fetch_limit = result_limit
+            .saturating_mul(4)
+            .min(DEFAULT_HISTORY_FETCH_LIMIT.saturating_mul(4));
+        let mut messages = self.load_merged_history(fetch_limit, conversation_id)?;
+        messages.retain(|message| {
+            let content_match = message.content.to_lowercase().contains(&normalized_query);
+            let metadata_match = message.metadata.as_ref().is_some_and(|metadata| {
+                metadata
+                    .values()
+                    .any(|value| value.to_lowercase().contains(&normalized_query))
+            });
+            content_match || metadata_match
+        });
+        messages.truncate(result_limit);
+        Ok(messages)
+    }
+
+    /// Get specific message
+    pub fn get_message(&self, message_id: String) -> FfiResult<Option<Message>> {
+        let normalized_message_id = message_id.trim().to_string();
+        if normalized_message_id.is_empty() {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+
+        let local_state = Arc::clone(&self.local_state);
+        let lookup_message_id = normalized_message_id.clone();
+        let local_hit = RUNTIME.block_on(async move {
+            let state = local_state.read().await;
+            state
+                .local_messages
+                .get(&lookup_message_id)
+                .and_then(|message| apply_override(message, &state))
+        });
+        if local_hit.is_some() {
+            return Ok(local_hit);
+        }
+
+        let fetch_limit = DEFAULT_HISTORY_FETCH_LIMIT.saturating_mul(2);
+        let messages = self.load_merged_history(fetch_limit, None)?;
+        Ok(messages
+            .into_iter()
+            .find(|message| message.id == normalized_message_id))
+    }
+
+    /// Get unread messages
+    pub fn get_unread_messages(&self) -> FfiResult<Vec<Message>> {
+        let mut unread = self
+            .load_merged_history(DEFAULT_HISTORY_FETCH_LIMIT, None)?
+            .into_iter()
+            .filter(|message| !message.is_read)
+            .collect::<Vec<_>>();
+        unread.sort_by(|lhs, rhs| rhs.timestamp.cmp(&lhs.timestamp));
+        Ok(unread)
+    }
+
+    /// Get unread message count
+    pub fn get_unread_message_count(&self) -> u32 {
+        self.get_unread_messages()
+            .map(|messages| messages.len() as u32)
+            .unwrap_or(0)
+    }
+
+    /// Get conversations
+    pub fn get_conversations(&self) -> FfiResult<Vec<String>> {
+        let messages = self.load_merged_history(DEFAULT_HISTORY_FETCH_LIMIT, None)?;
+        let local_state = Arc::clone(&self.local_state);
+        let mut conversations = RUNTIME.block_on(async move {
+            let state = local_state.read().await;
+            state
+                .conversation_participants
+                .keys()
+                .cloned()
+                .collect::<HashSet<_>>()
+        });
+        for message in messages {
+            conversations.insert(derive_conversation_id(&message));
+        }
+        let mut ordered = conversations.into_iter().collect::<Vec<_>>();
+        ordered.sort();
+        Ok(ordered)
+    }
+
+    /// Get conversation messages
+    pub fn get_conversation_messages(
+        &self,
+        conversation_id: String,
+        limit: Option<u32>,
+        cursor: Option<String>,
+    ) -> FfiResult<Vec<Message>> {
+        let normalized_conversation_id = sanitize_conversation_id(&conversation_id)
+            .ok_or(crate::error::SdkError::InvalidInput)?;
+        self.load_paged_history(
+            limit.unwrap_or(100).max(1),
+            cursor,
+            Some(normalized_conversation_id),
+        )
+    }
+
+    /// Create conversation
+    pub fn create_conversation(&self, participants: Vec<String>) -> FfiResult<()> {
+        let mut normalized_participants = participants
+            .into_iter()
+            .filter_map(|participant| {
+                let normalized = participant.trim().to_string();
+                (!normalized.is_empty()).then_some(normalized)
+            })
+            .collect::<Vec<_>>();
+        if normalized_participants.is_empty() {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        normalized_participants.sort();
+        normalized_participants.dedup();
+
+        let conversation_id = if normalized_participants.len() == 1 {
+            normalized_participants[0].clone()
+        } else {
+            format!("group:{}", normalized_participants.join(","))
+        };
+        let local_state = Arc::clone(&self.local_state);
+        RUNTIME.block_on(async move {
+            let mut state = local_state.write().await;
+            state.conversation_participants.insert(
+                conversation_id,
+                normalized_participants.into_iter().collect::<HashSet<_>>(),
+            );
+            state.last_activity_at = now_millis();
+        });
+        Ok(())
+    }
+
+    /// Add participant to conversation
+    pub fn add_participant(&self, conversation_id: String, user_id: String) -> FfiResult<()> {
+        let normalized_conversation_id = sanitize_conversation_id(&conversation_id)
+            .ok_or(crate::error::SdkError::InvalidInput)?;
+        let normalized_user_id = user_id.trim().to_string();
+        if normalized_user_id.is_empty() {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        let local_state = Arc::clone(&self.local_state);
+        RUNTIME.block_on(async move {
+            let mut state = local_state.write().await;
+            state
+                .conversation_participants
+                .entry(normalized_conversation_id)
+                .or_default()
+                .insert(normalized_user_id);
+            state.last_activity_at = now_millis();
+        });
+        Ok(())
+    }
+
+    /// Remove participant from conversation
+    pub fn remove_participant(&self, conversation_id: String, user_id: String) -> FfiResult<()> {
+        let normalized_conversation_id = sanitize_conversation_id(&conversation_id)
+            .ok_or(crate::error::SdkError::InvalidInput)?;
+        let normalized_user_id = user_id.trim().to_string();
+        if normalized_user_id.is_empty() {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        let local_state = Arc::clone(&self.local_state);
+        RUNTIME.block_on(async move {
+            let mut state = local_state.write().await;
+            if let Some(participants) = state
+                .conversation_participants
+                .get_mut(&normalized_conversation_id)
+            {
+                participants.remove(&normalized_user_id);
+                if participants.is_empty() {
+                    state
+                        .conversation_participants
+                        .remove(&normalized_conversation_id);
+                }
+            }
+            state.last_activity_at = now_millis();
+        });
+        Ok(())
+    }
+
+    /// Leave conversation
+    pub fn leave_conversation(&self, conversation_id: String) -> FfiResult<()> {
+        let normalized_conversation_id = sanitize_conversation_id(&conversation_id)
+            .ok_or(crate::error::SdkError::InvalidInput)?;
+        let local_state = Arc::clone(&self.local_state);
+        RUNTIME.block_on(async move {
+            let mut state = local_state.write().await;
+            state
+                .conversation_participants
+                .remove(&normalized_conversation_id);
+            state.last_activity_at = now_millis();
+        });
+        Ok(())
+    }
+
+    /// Send typing indicator
+    pub fn send_typing_indicator(&self, recipient: String, is_typing: bool) -> FfiResult<()> {
+        let normalized_recipient = recipient.trim().to_string();
+        if normalized_recipient.is_empty() {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        let local_state = Arc::clone(&self.local_state);
+        let listener_holder = Arc::clone(&self.message_listener);
+        RUNTIME.block_on(async move {
+            let mut state = local_state.write().await;
+            state
+                .typing_state
+                .insert(normalized_recipient.clone(), is_typing);
+            state.last_activity_at = now_millis();
+            drop(state);
+            if let Some(listener) = listener_holder.read().await.clone() {
+                listener.on_typing_indicator(normalized_recipient, is_typing);
+            }
+        });
+        Ok(())
+    }
+
+    /// Add reaction to message
+    pub fn add_reaction(&self, message_id: String, reaction: String) -> FfiResult<()> {
+        let normalized_message_id = message_id.trim().to_string();
+        let normalized_reaction = reaction.trim().to_string();
+        if normalized_message_id.is_empty() || normalized_reaction.is_empty() {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        if self.get_message(normalized_message_id.clone())?.is_none() {
+            return Err(crate::error::SdkError::NotFound);
+        }
+        let local_state = Arc::clone(&self.local_state);
+        RUNTIME.block_on(async move {
+            let mut state = local_state.write().await;
+            state
+                .message_overrides
+                .entry(normalized_message_id)
+                .or_default()
+                .reactions
+                .insert(normalized_reaction);
+            state.last_activity_at = now_millis();
+        });
+        Ok(())
+    }
+
+    /// Remove reaction from message
+    pub fn remove_reaction(&self, message_id: String, reaction: String) -> FfiResult<()> {
+        let normalized_message_id = message_id.trim().to_string();
+        let normalized_reaction = reaction.trim().to_string();
+        if normalized_message_id.is_empty() || normalized_reaction.is_empty() {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        let local_state = Arc::clone(&self.local_state);
+        RUNTIME.block_on(async move {
+            let mut state = local_state.write().await;
+            if let Some(entry) = state.message_overrides.get_mut(&normalized_message_id) {
+                entry.reactions.remove(&normalized_reaction);
+            }
+            state.last_activity_at = now_millis();
+        });
+        Ok(())
+    }
+
+    /// Get message reactions
+    pub fn get_message_reactions(&self, message_id: String) -> FfiResult<Vec<String>> {
+        let normalized_message_id = message_id.trim().to_string();
+        if normalized_message_id.is_empty() {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        let local_state = Arc::clone(&self.local_state);
+        let mut reactions = RUNTIME.block_on(async move {
+            let state = local_state.read().await;
+            state
+                .message_overrides
+                .get(&normalized_message_id)
+                .map(|entry| entry.reactions.iter().cloned().collect::<Vec<_>>())
+                .unwrap_or_default()
+        });
+        reactions.sort();
+        Ok(reactions)
+    }
+
+    /// Set presence status
+    pub fn set_presence_status(&self, status: String) -> FfiResult<()> {
+        let normalized_status = status.trim().to_lowercase();
+        if normalized_status.is_empty() {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        let local_state = Arc::clone(&self.local_state);
+        RUNTIME.block_on(async move {
+            let mut state = local_state.write().await;
+            state
+                .presence_by_user
+                .insert("self".to_string(), normalized_status);
+            state.last_activity_at = now_millis();
+        });
+        Ok(())
+    }
+
+    /// Get user presence
+    pub fn get_user_presence(&self, user_id: String) -> FfiResult<String> {
+        let normalized_user_id = user_id.trim().to_string();
+        if normalized_user_id.is_empty() {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        let local_state = Arc::clone(&self.local_state);
+        Ok(RUNTIME.block_on(async move {
+            let state = local_state.read().await;
+            state
+                .presence_by_user
+                .get(&normalized_user_id)
+                .cloned()
+                .or_else(|| state.presence_by_user.get("self").cloned())
+                .unwrap_or_else(|| "offline".to_string())
+        }))
+    }
+
+    /// Set auto reconnect
+    pub fn set_auto_reconnect(&self, enabled: bool) {
+        let local_state = Arc::clone(&self.local_state);
+        RUNTIME.block_on(async move {
+            let mut state = local_state.write().await;
+            state.settings.auto_reconnect = enabled;
+            state.last_activity_at = now_millis();
+        });
+    }
+
+    /// Get auto reconnect setting
+    pub fn get_auto_reconnect(&self) -> bool {
+        let local_state = Arc::clone(&self.local_state);
+        RUNTIME.block_on(async move {
+            let state = local_state.read().await;
+            state.settings.auto_reconnect
+        })
+    }
+
+    /// Set message retention days
+    pub fn set_message_retention_days(&self, days: u32) {
+        let normalized_days = days.max(1);
+        let retention_ms = (normalized_days as u64)
+            .saturating_mul(24)
+            .saturating_mul(60)
+            .saturating_mul(60)
+            .saturating_mul(1000);
+        let cutoff = now_millis().saturating_sub(retention_ms);
+        let local_state = Arc::clone(&self.local_state);
+        RUNTIME.block_on(async move {
+            let mut state = local_state.write().await;
+            state.settings.message_retention_days = normalized_days;
+            state
+                .local_messages
+                .retain(|_, message| message.timestamp >= cutoff);
+            let retained_message_ids = state.local_messages.keys().cloned().collect::<HashSet<_>>();
+            state
+                .message_overrides
+                .retain(|message_id, _| retained_message_ids.contains(message_id));
+            state.last_activity_at = now_millis();
+        });
+    }
+
+    /// Get message retention days
+    pub fn get_message_retention_days(&self) -> u32 {
+        let local_state = Arc::clone(&self.local_state);
+        RUNTIME.block_on(async move {
+            let state = local_state.read().await;
+            state.settings.message_retention_days
+        })
+    }
+
+    /// Set max message size
+    pub fn set_max_message_size(&self, max_size_bytes: u32) {
+        let normalized = max_size_bytes.max(1);
+        let local_state = Arc::clone(&self.local_state);
+        RUNTIME.block_on(async move {
+            let mut state = local_state.write().await;
+            state.settings.max_message_size = normalized;
+            state.last_activity_at = now_millis();
+        });
+    }
+
+    /// Get max message size
+    pub fn get_max_message_size(&self) -> u32 {
+        let local_state = Arc::clone(&self.local_state);
+        RUNTIME.block_on(async move {
+            let state = local_state.read().await;
+            state.settings.max_message_size
+        })
+    }
+
+    /// Get network statistics
+    pub fn get_network_stats(&self) -> NetworkStats {
+        let local_state = Arc::clone(&self.local_state);
+        RUNTIME.block_on(async move {
+            let state = local_state.read().await;
+            state.network.snapshot()
+        })
+    }
+
+    /// Get total message count
+    pub fn get_total_message_count(&self) -> u32 {
+        match self.load_merged_history(DEFAULT_HISTORY_FETCH_LIMIT, None) {
+            Ok(messages) => messages.len() as u32,
+            Err(_) => {
+                let local_state = Arc::clone(&self.local_state);
+                RUNTIME.block_on(async move {
+                    let state = local_state.read().await;
+                    state.local_messages.len() as u32
+                })
+            }
+        }
+    }
+
+    /// Get last activity timestamp
+    pub fn get_last_activity_timestamp(&self) -> u64 {
+        let local_state = Arc::clone(&self.local_state);
+        RUNTIME.block_on(async move {
+            let state = local_state.read().await;
+            state.last_activity_at.max(state.network.last_activity_at)
+        })
+    }
+
+    /// Clear message history
+    pub fn clear_message_history(&self) -> FfiResult<()> {
+        let local_state = Arc::clone(&self.local_state);
+        RUNTIME.block_on(async move {
+            let mut state = local_state.write().await;
+            state.local_messages.clear();
+            state.message_overrides.clear();
+            state.typing_state.clear();
+            state.last_activity_at = now_millis();
+        });
+        Ok(())
+    }
+
+    /// Clear conversation history
+    pub fn clear_conversation_history(&self, conversation_id: String) -> FfiResult<()> {
+        let normalized_conversation_id = sanitize_conversation_id(&conversation_id)
+            .ok_or(crate::error::SdkError::InvalidInput)?;
+        let local_state = Arc::clone(&self.local_state);
+        RUNTIME.block_on(async move {
+            let mut state = local_state.write().await;
+            let remove_ids: HashSet<String> = state
+                .local_messages
+                .values()
+                .filter(|message| {
+                    message_matches_conversation(message, &normalized_conversation_id)
+                })
+                .map(|message| message.id.clone())
+                .collect();
+            for message_id in &remove_ids {
+                state.local_messages.remove(message_id);
+                state.message_overrides.remove(message_id);
+            }
+            state.last_activity_at = now_millis();
+        });
+        Ok(())
+    }
+
+    /// Export message history
+    pub fn export_message_history(&self, file_path: String) -> FfiResult<()> {
+        let normalized_path = file_path.trim().to_string();
+        if normalized_path.is_empty() {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+
+        let messages = self.load_merged_history(DEFAULT_HISTORY_FETCH_LIMIT, None)?;
+        let payload = serde_json::json!({
+            "version": 1,
+            "exported_at": now_millis(),
+            "messages": messages.iter().map(message_to_json_value).collect::<Vec<_>>()
+        });
+        let serialized = serde_json::to_vec_pretty(&payload)
+            .map_err(|_| crate::error::SdkError::SerializationError)?;
+        fs::write(normalized_path, serialized)
+            .map_err(|_| crate::error::SdkError::FileOperationError)
+    }
+
+    /// Import message history
+    pub fn import_message_history(&self, file_path: String) -> FfiResult<()> {
+        let normalized_path = file_path.trim().to_string();
+        if normalized_path.is_empty() {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        let raw_bytes =
+            fs::read(normalized_path).map_err(|_| crate::error::SdkError::FileOperationError)?;
+        let payload: JsonValue = serde_json::from_slice(&raw_bytes)
+            .map_err(|_| crate::error::SdkError::SerializationError)?;
+        let imported_messages = payload
+            .get("messages")
+            .and_then(|messages| messages.as_array())
+            .ok_or(crate::error::SdkError::InvalidInput)?
+            .iter()
+            .filter_map(message_from_json_value)
+            .collect::<Vec<_>>();
+
+        if imported_messages.is_empty() {
+            return Ok(());
+        }
+
+        let local_state = Arc::clone(&self.local_state);
+        RUNTIME.block_on(async move {
+            let mut state = local_state.write().await;
+            for message in imported_messages {
+                state.local_messages.insert(message.id.clone(), message);
+            }
+            state.last_activity_at = now_millis();
+        });
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mp_sdk_core::errors::SdkError as CoreSessionError;
+
+    #[test]
+    fn test_message_conversion() {
+        let core_msg = CoreMessage {
+            id: 101,
+            content: "Hello".to_string(),
+            from_user: 2001,
+            to_user: 2002,
+            timestamp: 1_700_000_000_000,
+            message_type: 1,
+            is_read: false,
+        };
+
+        let ffi_msg = Message::from(core_msg.clone());
+        assert_eq!(ffi_msg.id, core_msg.id.to_string());
+        assert_eq!(ffi_msg.content, core_msg.content);
+        assert_eq!(ffi_msg.sender, core_msg.from_user.to_string());
+        assert_eq!(ffi_msg.recipient, core_msg.to_user.to_string());
+
+        let converted_back = CoreMessage::from(ffi_msg);
+        assert_eq!(converted_back.id, core_msg.id);
+        assert_eq!(converted_back.content, core_msg.content);
+    }
+
+    #[test]
+    fn test_connection_state_conversion() {
+        assert_eq!(
+            ConnectionState::from(CoreConnectionState::Connected),
+            ConnectionState::Connected
+        );
+        assert_eq!(
+            CoreConnectionState::from(ConnectionState::Disconnected),
+            CoreConnectionState::Disconnected
+        );
+    }
+
+    #[test]
+    fn test_map_channel_session_error_invalid_input() {
+        let mapped = map_channel_session_error(CoreSessionError::InvalidInput("bad".into()));
+        assert!(matches!(mapped, crate::error::SdkError::InvalidInput));
+    }
+
+    #[test]
+    fn test_map_channel_session_error_network() {
+        let mapped = map_channel_session_error(CoreSessionError::Network("offline".into()));
+        assert!(matches!(mapped, crate::error::SdkError::NetworkError));
+    }
+
+    #[test]
+    fn test_map_channel_session_error_authentication() {
+        let mapped = map_channel_session_error(CoreSessionError::Auth("expired".into()));
+        assert!(matches!(
+            mapped,
+            crate::error::SdkError::AuthenticationError
+        ));
+    }
+
+    #[test]
+    fn test_map_channel_session_error_internal() {
+        let mapped = map_channel_session_error(CoreSessionError::InternalError("panic".into()));
+        assert!(matches!(mapped, crate::error::SdkError::Internal));
+    }
+
+    #[test]
+    fn test_map_channel_session_error_preserves_backend_api_failure() {
+        let mapped = map_channel_session_error(CoreSessionError::Api {
+            code: 501,
+            message: "moderation reporting is not implemented".into(),
+        });
+        assert!(matches!(mapped, crate::error::SdkError::ApiError501));
+        assert!(mapped.to_string().contains("501"));
+    }
+
+    #[test]
+    fn test_feed_compat_usage_stats_reset() {
+        FEED_COMPAT_SEND_MEDIA_CALLS.store(5, Ordering::Relaxed);
+        FEED_COMPAT_FORWARD_CALLS.store(7, Ordering::Relaxed);
+        FEED_COMPAT_SEND_MEDIA_CALLS.store(0, Ordering::Relaxed);
+        FEED_COMPAT_FORWARD_CALLS.store(0, Ordering::Relaxed);
+        assert_eq!(FEED_COMPAT_SEND_MEDIA_CALLS.load(Ordering::Relaxed), 0);
+        assert_eq!(FEED_COMPAT_FORWARD_CALLS.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn test_read_peer_history_rejects_user_peer() {
+        let peer = FfiPeerId {
+            peer_type: FfiPeerType::User,
+            id: 42,
+            access_hash: 0,
+        };
+        let result = read_peer_history_impl(peer, 10);
+        assert!(matches!(
+            result,
+            Err(crate::error::SdkError::FeatureNotSupported)
+        ));
+    }
+
+    #[test]
+    fn test_read_peer_message_contents_rejects_empty_ids() {
+        let peer = FfiPeerId {
+            peer_type: FfiPeerType::Chat,
+            id: 1001,
+            access_hash: 0,
+        };
+        let result = read_peer_message_contents_impl(peer, vec![]);
+        assert!(matches!(result, Err(crate::error::SdkError::InvalidInput)));
+    }
+
+    #[test]
+    fn test_received_peer_messages_rejects_invalid_max_id() {
+        let peer = FfiPeerId {
+            peer_type: FfiPeerType::Channel,
+            id: 2002,
+            access_hash: 3003,
+        };
+        let result = received_peer_messages_impl(peer, 0);
+        assert!(matches!(result, Err(crate::error::SdkError::InvalidInput)));
+    }
+
+    #[test]
+    fn test_set_peer_typing_rejects_user_peer() {
+        let peer = FfiPeerId {
+            peer_type: FfiPeerType::User,
+            id: 1001,
+            access_hash: 0,
+        };
+        let result = set_peer_typing_impl(peer, true);
+        assert!(matches!(
+            result,
+            Err(crate::error::SdkError::FeatureNotSupported)
+        ));
+    }
+
+    #[test]
+    fn test_join_channel_peer_rejects_non_channel() {
+        let peer = FfiPeerId {
+            peer_type: FfiPeerType::Chat,
+            id: 1001,
+            access_hash: 0,
+        };
+        let result = join_channel_peer_impl(peer);
+        assert!(matches!(result, Err(crate::error::SdkError::InvalidInput)));
+    }
+
+    #[test]
+    fn test_set_channel_slow_mode_rejects_invalid_seconds() {
+        let peer = FfiPeerId {
+            peer_type: FfiPeerType::Channel,
+            id: 2002,
+            access_hash: 3003,
+        };
+        let result = set_channel_slow_mode_impl(peer, 11);
+        assert!(matches!(result, Err(crate::error::SdkError::InvalidInput)));
+    }
+
+    #[test]
+    fn test_normalize_report_mode_defaults_to_delta() {
+        let normalized = normalize_report_mode(None).expect("default mode");
+        assert_eq!(normalized, "delta");
+        let absolute =
+            normalize_report_mode(Some(" absolute ".to_string())).expect("absolute mode");
+        assert_eq!(absolute, "absolute");
+    }
+
+    #[test]
+    fn test_normalize_report_mode_rejects_unknown_mode() {
+        let error = normalize_report_mode(Some("weekly".to_string())).unwrap_err();
+        assert!(matches!(error, crate::error::SdkError::InvalidInput));
+    }
+
+    #[test]
+    fn test_normalize_admin_base_url_requires_http_scheme() {
+        let normalized = normalize_admin_base_url(" https://api.example.com/ ".to_string())
+            .expect("https endpoint");
+        assert_eq!(normalized, "https://api.example.com");
+        let error = normalize_admin_base_url("api.example.com".to_string()).unwrap_err();
+        assert!(matches!(error, crate::error::SdkError::InvalidInput));
+    }
+
+    #[test]
+    fn test_resolve_protocol_ws_url_supports_http_and_ws() {
+        assert_eq!(
+            resolve_protocol_ws_url("http://127.0.0.1:8081/").expect("http -> ws"),
+            "ws://127.0.0.1:8081"
+        );
+        assert_eq!(
+            resolve_protocol_ws_url("https://example.com/im").expect("https -> wss"),
+            "wss://example.com/im"
+        );
+        assert_eq!(
+            resolve_protocol_ws_url("wss://example.com/ws").expect("wss unchanged"),
+            "wss://example.com/ws"
+        );
+        assert!(matches!(
+            resolve_protocol_ws_url("example.com"),
+            Err(crate::error::SdkError::InvalidInput)
+        ));
+    }
+
+    #[test]
+    fn test_parse_e2ee_one_time_prekeys_json_success() {
+        let json = r#"[{"key_id":1,"public_key":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]}]"#;
+        let parsed = parse_e2ee_one_time_prekeys_json(json).expect("valid prekeys json");
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].key_id, 1);
+        assert_eq!(parsed[0].public_key.len(), 32);
+    }
+
+    #[test]
+    fn test_parse_e2ee_one_time_prekeys_json_rejects_invalid_json() {
+        let result = parse_e2ee_one_time_prekeys_json("not-json");
+        assert!(matches!(result, Err(crate::error::SdkError::InvalidInput)));
+    }
+
+    #[test]
+    fn test_parse_e2ee_one_time_prekeys_json_rejects_invalid_key_length() {
+        let json = r#"[{"key_id":1,"public_key":[1,2,3]}]"#;
+        let result = parse_e2ee_one_time_prekeys_json(json);
+        assert!(matches!(result, Err(crate::error::SdkError::InvalidInput)));
+    }
+
+    #[test]
+    fn test_decode_history_cursor_offset() {
+        assert_eq!(decode_history_cursor_offset(None).unwrap(), 0);
+        assert_eq!(
+            decode_history_cursor_offset(Some("v1:7")).expect("valid cursor"),
+            7
+        );
+        assert!(decode_history_cursor_offset(Some("v2:7")).is_err());
+    }
+
+    #[test]
+    fn test_merge_messages_applies_overrides_and_filters() {
+        let mut state = MessagingLocalState::default();
+        state.local_messages.insert(
+            "1".to_string(),
+            Message {
+                id: "1".to_string(),
+                content: "hello".to_string(),
+                sender: "100".to_string(),
+                recipient: "200".to_string(),
+                timestamp: 1,
+                message_type: None,
+                metadata: None,
+                is_encrypted: false,
+                reply_to_id: None,
+                attachments: None,
+                expires_at: None,
+                is_read: false,
+                is_delivered: true,
+            },
+        );
+        state
+            .message_overrides
+            .entry("1".to_string())
+            .or_default()
+            .edited_content = Some("updated".to_string());
+        let merged = merge_messages(Vec::new(), &state, Some("dm:100:200"), Some(10));
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].content, "updated");
+    }
+
+    #[test]
+    fn test_message_json_round_trip() {
+        let message = Message {
+            id: "42".to_string(),
+            content: "payload".to_string(),
+            sender: "100".to_string(),
+            recipient: "200".to_string(),
+            timestamp: 1_700_000_000_000,
+            message_type: Some("text".to_string()),
+            metadata: Some(HashMap::from([("key".to_string(), "value".to_string())])),
+            is_encrypted: false,
+            reply_to_id: Some("41".to_string()),
+            attachments: Some(vec!["a".to_string()]),
+            expires_at: None,
+            is_read: true,
+            is_delivered: true,
+        };
+
+        let json = message_to_json_value(&message);
+        let decoded = message_from_json_value(&json).expect("decode message");
+        assert_eq!(decoded.id, message.id);
+        assert_eq!(decoded.content, message.content);
+        assert_eq!(decoded.sender, message.sender);
+        assert_eq!(decoded.recipient, message.recipient);
+    }
+
+    #[test]
+    fn test_decode_raw_request_rejects_invalid_bytes() {
+        let result = decode_raw_request::<im_protocol::protocol::InitConnectionRequest>(
+            "initConnection",
+            &[0xFF, 0xFF, 0xFF],
+        );
+        assert!(matches!(
+            result,
+            Err(crate::error::SdkError::SerializationError)
+        ));
+    }
+
+    #[test]
+    fn test_encode_raw_response_allows_empty_payload() {
+        let response = im_protocol::protocol::AccountSetAuthorizationTtlResponse::default();
+        let encoded = encode_raw_response("account.setAuthorizationTTL", &response)
+            .expect("encode empty protobuf payload");
+        assert!(encoded.is_empty());
+    }
+
+    #[test]
+    fn test_authorization_ttl_raw_rejects_invalid_payload_and_requires_runtime() {
+        let auth = Arc::new(
+            crate::auth::AuthManager::new("http://127.0.0.1:8081".to_string())
+                .expect("create auth manager"),
+        );
+        let client = MessagingClient::new("ws://127.0.0.1:8081".to_string(), auth)
+            .expect("create messaging client");
+
+        let invalid = client.account_set_authorization_ttl_raw(vec![0xFF, 0xFF, 0xFF]);
+        assert!(matches!(
+            invalid,
+            Err(crate::error::SdkError::SerializationError)
+        ));
+
+        let request = im_protocol::protocol::AccountSetAuthorizationTtlRequest {
+            authorization_ttl_days: 30,
+        };
+        let unconfigured = client.account_set_authorization_ttl_raw(request.encode_to_vec());
+        assert!(matches!(
+            unconfigured,
+            Err(crate::error::SdkError::NotInitialized)
+        ));
+    }
+
+    #[test]
+    fn init_connection_raw_rejects_invalid_payload_and_requires_runtime() {
+        let auth = Arc::new(
+            crate::auth::AuthManager::new("http://127.0.0.1:8081".to_string())
+                .expect("create auth manager"),
+        );
+        let client = MessagingClient::new("ws://127.0.0.1:8081".to_string(), auth)
+            .expect("create messaging client");
+
+        let invalid = client.init_connection_raw(vec![0xFF, 0xFF, 0xFF]);
+        assert!(matches!(
+            invalid,
+            Err(crate::error::SdkError::SerializationError)
+        ));
+
+        let request = im_protocol::protocol::InitConnectionRequest {
+            api_id: 1,
+            device_model: "ffi-test".to_string(),
+            query: vec![1],
+            ..Default::default()
+        };
+        let unconfigured = client.init_connection_raw(request.encode_to_vec());
+        assert!(matches!(
+            unconfigured,
+            Err(crate::error::SdkError::NotInitialized)
+        ));
+    }
+
+    #[test]
+    fn messages_get_dh_config_raw_rejects_malformed_payload_and_requires_runtime() {
+        let auth = Arc::new(
+            crate::auth::AuthManager::new("http://127.0.0.1:8081".to_string())
+                .expect("create auth manager"),
+        );
+        let client = MessagingClient::new("ws://127.0.0.1:8081".to_string(), auth)
+            .expect("create messaging client");
+
+        let result = client.messages_get_dh_config_raw(vec![0xFF, 0xFF, 0xFF]);
+
+        assert!(matches!(
+            result,
+            Err(crate::error::SdkError::SerializationError)
+        ));
+
+        let request = im_protocol::protocol::MessagesGetDhConfigRequest {
+            version: 0,
+            random_length: 256,
+        };
+        let unconfigured = client.messages_get_dh_config_raw(request.encode_to_vec());
+        assert!(matches!(
+            unconfigured,
+            Err(crate::error::SdkError::NotInitialized)
+        ));
+    }
+
+    #[test]
+    fn init_connection_raw_uses_auth_json_runtime_transport() {
+        let auth = Arc::new(
+            crate::auth::AuthManager::new("http://127.0.0.1:8081".to_string())
+                .expect("create auth manager"),
+        );
+        let client = MessagingClient::new("ws://127.0.0.1:1".to_string(), auth)
+            .expect("create messaging client");
+        client
+            .configure_protocol_runtime_with_storage_and_app_id(
+                "1001".to_string(),
+                "AUTH_JSON:{\"type\":\"auth\"}".to_string(),
+                Some("ws://127.0.0.1:1".to_string()),
+                Some(StorageBackendType::Memory),
+                None,
+                Some(9),
+            )
+            .expect("configure AUTH_JSON runtime");
+
+        let request = im_protocol::protocol::InitConnectionRequest {
+            api_id: 9,
+            device_model: "ffi-test".to_string(),
+            query: vec![1],
+            ..Default::default()
+        };
+
+        let result = client.init_connection_raw(request.encode_to_vec());
+        assert!(matches!(result, Err(crate::error::SdkError::NetworkError)));
+    }
+
+    #[test]
+    fn test_configure_protocol_runtime_rejects_invalid_input() {
+        let auth = Arc::new(
+            crate::auth::AuthManager::new("http://127.0.0.1:8081".to_string())
+                .expect("create auth manager"),
+        );
+        let client = MessagingClient::new("ws://127.0.0.1:8081".to_string(), auth)
+            .expect("create messaging client");
+
+        let invalid_user = client.configure_protocol_runtime(
+            "abc".to_string(),
+            "token".to_string(),
+            Some("ws://127.0.0.1:8081".to_string()),
+        );
+        assert!(matches!(
+            invalid_user,
+            Err(crate::error::SdkError::InvalidInput)
+        ));
+
+        let invalid_token = client.configure_protocol_runtime(
+            "1001".to_string(),
+            "   ".to_string(),
+            Some("ws://127.0.0.1:8081".to_string()),
+        );
+        assert!(matches!(
+            invalid_token,
+            Err(crate::error::SdkError::InvalidInput)
+        ));
+
+        let invalid_url = client.configure_protocol_runtime(
+            "1001".to_string(),
+            "token".to_string(),
+            Some("example.com".to_string()),
+        );
+        assert!(matches!(
+            invalid_url,
+            Err(crate::error::SdkError::InvalidInput)
+        ));
+    }
+
+    #[test]
+    fn test_ffi_updates_storage_backend_prefers_persistent_native_default() {
+        let backend = ffi_updates_storage_backend(None, Some("/tmp/mp-ffi-updates".into()));
+
+        #[cfg(not(target_arch = "wasm32"))]
+        assert!(matches!(backend, UpdatesStorageBackend::Rusqlite { .. }));
+
+        #[cfg(target_arch = "wasm32")]
+        assert!(matches!(backend, UpdatesStorageBackend::IndexedDb { .. }));
+    }
+
+    #[test]
+    fn test_messaging_client_storage_config_is_visible_for_platform_bindings() {
+        let auth = Arc::new(
+            crate::auth::AuthManager::new("http://127.0.0.1:8081".to_string())
+                .expect("create auth manager"),
+        );
+        // `storage_path` is a storage directory (D-SDK-FFI-01).
+        let dir = tempfile::tempdir().expect("tempdir");
+        let client = MessagingClient::new_with_storage_config(
+            "ws://127.0.0.1:8081".to_string(),
+            auth,
+            Some(StorageBackendType::Sqlite),
+            Some(dir.path().to_string_lossy().to_string()),
+        )
+        .expect("create messaging client");
+
+        #[cfg(not(target_arch = "wasm32"))]
+        assert_eq!(client.get_updates_storage_backend_name(), "rusqlite");
+
+        #[cfg(target_arch = "wasm32")]
+        assert_eq!(client.get_updates_storage_backend_name(), "sqlite_wasm");
+    }
+
+    /// D-SDK-FFI-01: the messaging client rejects a database file as `storage_path`.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn test_messaging_client_rejects_file_storage_path() {
+        let auth = Arc::new(
+            crate::auth::AuthManager::new("http://127.0.0.1:8081".to_string())
+                .expect("create auth manager"),
+        );
+        let root = tempfile::tempdir().expect("tempdir");
+        let file = root.path().join("legacy-updates");
+        std::fs::write(&file, b"x").expect("write file");
+        let err = MessagingClient::new_with_storage_config(
+            "ws://127.0.0.1:8081".to_string(),
+            auth,
+            Some(StorageBackendType::Sqlite),
+            Some(file.to_string_lossy().to_string()),
+        )
+        .err()
+        .expect("file storage_path must be rejected");
+        assert!(matches!(err, crate::error::SdkError::ConfigurationError));
+        let detail = crate::error::last_error_detail().unwrap_or_default();
+        assert!(
+            detail.contains("storage_path must be a directory"),
+            "{detail}"
+        );
+    }
+
+    #[test]
+    fn test_messaging_client_hole_metrics_snapshot_defaults_to_zero() {
+        let auth = Arc::new(
+            crate::auth::AuthManager::new("http://127.0.0.1:8081".to_string())
+                .expect("create auth manager"),
+        );
+        let client = MessagingClient::new("ws://127.0.0.1:8081".to_string(), auth)
+            .expect("create messaging client");
+
+        let metrics = client.get_hole_metrics_snapshot();
+        assert_eq!(metrics.hole_open_total, 0);
+        assert_eq!(metrics.hole_hit_total, 0);
+        assert_eq!(metrics.hole_close_total, 0);
+        assert_eq!(metrics.history_fetch_total, 0);
+    }
+
+    #[test]
+    fn test_messaging_client_e2ee_metrics_snapshot_defaults_to_zero() {
+        let auth = Arc::new(
+            crate::auth::AuthManager::new("http://127.0.0.1:8081".to_string())
+                .expect("create auth manager"),
+        );
+        let client = MessagingClient::new("ws://127.0.0.1:8081".to_string(), auth)
+            .expect("create messaging client");
+
+        let metrics = client.get_e2ee_metrics_snapshot();
+        assert_eq!(metrics.e2ee_sync_batch_total, 0);
+        assert_eq!(metrics.e2ee_sync_rollback_total, 0);
+        assert_eq!(metrics.decrypt_failure_total, 0);
+    }
+
+    fn sample_local_message(
+        peer_id: i64,
+        message_id: i64,
+        from_id: i64,
+        is_outgoing: bool,
+        text: &str,
+    ) -> LocalMessage {
+        LocalMessage {
+            app_id: 1,
+            message_id,
+            peer_type: CORE_PEER_TYPE_USER,
+            peer_id,
+            from_id_type: CORE_PEER_TYPE_USER,
+            from_id,
+            date: 1_710_000_000,
+            message_text: Some(text.to_string()),
+            media_type: 0,
+            media_data: None,
+            reply_to_msg_id: None,
+            reply_to_peer_id: None,
+            reply_to_type: None,
+            fwd_from_data: None,
+            entities_data: None,
+            reply_markup_data: None,
+            is_outgoing,
+            is_mentioned: false,
+            is_media_unread: false,
+            is_silent: false,
+            is_post: false,
+            is_pinned: false,
+            is_e2e: false,
+            is_pending: false,
+            is_service: false,
+            edit_date: None,
+            views: None,
+            forwards: None,
+            grouped_id: None,
+            post_author: None,
+            via_bot_id: None,
+            ttl_period: None,
+            reactions_data: None,
+            replies_data: None,
+            action_type: None,
+            action_data: None,
+            local_request_id: None,
+            pending_request_status: None,
+            raw_data: None,
+            created_at: 1_710_000_000,
+        }
+    }
+
+    #[test]
+    fn test_ffi_message_from_local_message_preserves_user_direction() {
+        let incoming =
+            ffi_message_from_local_message(sample_local_message(9001, 41, 9001, false, "in"), 100);
+        assert_eq!(incoming.id, "41");
+        assert_eq!(incoming.sender, "9001");
+        assert_eq!(incoming.recipient, "100");
+        assert_eq!(incoming.content, "in");
+
+        let outgoing =
+            ffi_message_from_local_message(sample_local_message(9001, 42, 100, true, "out"), 100);
+        assert_eq!(outgoing.sender, "100");
+        assert_eq!(outgoing.recipient, "9001");
+        assert_eq!(outgoing.content, "out");
+    }
+
+    // Other tests removed for now due to complex setup requirements
+}

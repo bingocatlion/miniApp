@@ -1,0 +1,17 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+  package="co.mp.sdk">
+  
+  <!-- Internet permission for API calls -->
+  <uses-permission android:name="android.permission.INTERNET" />
+  
+  <!-- Network state permission for connection monitoring -->
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  
+  <!-- Storage permissions for file operations -->
+  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+  
+  <!-- For Android 10+ scoped storage -->
+  <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" 
+                   android:minSdkVersion="30" />
+</manifest>

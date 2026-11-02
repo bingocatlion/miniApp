@@ -1,0 +1,441 @@
+//! Authentication FFI wrapper
+//!
+//! This module provides FFI wrappers for authentication functionality.
+
+use crate::error::{convert_result, FfiResult};
+use crate::helpers::{AuthStatus, AuthToken, SessionInfo};
+use crate::runtime::RUNTIME;
+use mp_sdk_core::auth::AuthManager as CoreAuthManager;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+/// Authentication event listener trait for FFI
+pub trait AuthEventListener: Send + Sync {
+    fn on_auth_status_changed(&self, status: AuthStatus);
+    fn on_token_refreshed(&self, token: AuthToken);
+    fn on_token_expired(&self);
+    fn on_login_success(&self, session: SessionInfo);
+    fn on_login_failed(&self, error_message: String);
+    fn on_logout(&self);
+}
+
+/// FFI wrapper for AuthManager
+pub struct AuthManager {
+    pub inner: CoreAuthManager,
+    event_listener: Arc<tokio::sync::RwLock<Option<Arc<dyn AuthEventListener>>>>,
+}
+
+impl AuthManager {
+    /// Get access to the inner AuthManager
+    pub fn inner(&self) -> &CoreAuthManager {
+        &self.inner
+    }
+
+    /// Create a new AuthManager wrapper
+    pub fn from_core(inner: CoreAuthManager) -> Self {
+        Self {
+            inner,
+            event_listener: Arc::new(tokio::sync::RwLock::new(None)),
+        }
+    }
+
+    /// Create a new authentication manager (UDL constructor)
+    pub fn new(api_endpoint: String) -> FfiResult<Self> {
+        let auth_manager =
+            RUNTIME.block_on(async move { CoreAuthManager::new(api_endpoint).await })?;
+
+        Ok(Self {
+            inner: auth_manager,
+            event_listener: Arc::new(tokio::sync::RwLock::new(None)),
+        })
+    }
+
+    /// Login with username and password
+    pub fn login(&self, username: String, password: String) -> FfiResult<()> {
+        let inner = self.inner.clone();
+        let listener = self.event_listener.clone();
+
+        RUNTIME.block_on(async move {
+            // Notify status change
+            if let Some(listener) = listener.read().await.as_ref() {
+                listener.on_auth_status_changed(AuthStatus::Authenticating);
+            }
+
+            let result = inner.login(&username, &password).await;
+
+            match &result {
+                Ok(_) => {
+                    if let Some(listener) = listener.read().await.as_ref() {
+                        listener.on_auth_status_changed(AuthStatus::Authenticated);
+
+                        // Create session info from auth manager
+                        if let Some(session_info) = inner.get_session_info().await {
+                            let ffi_session = SessionInfo {
+                                user_id: session_info.user_id.clone(),
+                                username: session_info.username.clone(),
+                                display_name: None,
+                                email: None,
+                                created_at: session_info.created_at,
+                                last_accessed: session_info.last_accessed,
+                                expires_at: session_info.expires_at,
+                                device_id: "unknown".to_string(),
+                                device_name: "Unknown Device".to_string(),
+                                user_metadata: None,
+                            };
+                            listener.on_login_success(ffi_session);
+                        }
+                    }
+                }
+                Err(e) => {
+                    if let Some(listener) = listener.read().await.as_ref() {
+                        listener.on_auth_status_changed(AuthStatus::AuthenticationFailed);
+                        listener.on_login_failed(e.to_string());
+                    }
+                }
+            }
+
+            convert_result(result)
+        })
+    }
+
+    /// Restore a Backend-issued access token for authenticated SDK operations.
+    pub fn login_with_token(&self, token: String) -> FfiResult<()> {
+        let inner = self.inner.clone();
+        let listener = self.event_listener.clone();
+
+        RUNTIME.block_on(async move {
+            // Notify status change
+            if let Some(listener) = listener.read().await.as_ref() {
+                listener.on_auth_status_changed(AuthStatus::Authenticating);
+            }
+
+            let result = inner.restore_access_token(token).await;
+
+            match &result {
+                Ok(_) => {
+                    if let Some(listener) = listener.read().await.as_ref() {
+                        listener.on_auth_status_changed(AuthStatus::Authenticated);
+                    }
+                }
+                Err(e) => {
+                    if let Some(listener) = listener.read().await.as_ref() {
+                        listener.on_auth_status_changed(AuthStatus::AuthenticationFailed);
+                        listener.on_login_failed(format!("Token login failed: {:?}", e));
+                    }
+                }
+            }
+
+            convert_result(result)
+        })
+    }
+
+    /// Logout and clear tokens
+    pub fn logout(&self) -> FfiResult<()> {
+        let inner = self.inner.clone();
+        let listener = self.event_listener.clone();
+
+        RUNTIME.block_on(async move {
+            let result = inner.logout().await;
+
+            if result.is_ok() {
+                if let Some(listener) = listener.read().await.as_ref() {
+                    listener.on_auth_status_changed(AuthStatus::NotAuthenticated);
+                    listener.on_logout();
+                }
+            }
+
+            convert_result(result)
+        })
+    }
+
+    /// Logout from all devices
+    pub fn logout_all_devices(&self) -> FfiResult<()> {
+        // For now, this is the same as regular logout
+        // In a full implementation, this would notify the server to invalidate all sessions
+        self.logout()
+    }
+
+    /// Get the current access token
+    pub fn get_access_token(&self) -> Option<String> {
+        let inner = self.inner.clone();
+        RUNTIME.block_on(async move { inner.get_token().await })
+    }
+
+    /// Get the current refresh token
+    pub fn get_refresh_token(&self) -> Option<String> {
+        // For now, return None as the core AuthManager doesn't expose refresh token separately
+        // In a full implementation, this would return the refresh token
+        None
+    }
+
+    /// Get token information
+    pub fn get_token_info(&self) -> Option<AuthToken> {
+        let inner = self.inner.clone();
+        RUNTIME.block_on(async move {
+            if let Some(token) = inner.get_token().await {
+                Some(AuthToken {
+                    access_token: token,
+                    refresh_token: None,
+                    expires_at: 0, // Would need to get from core
+                    token_type: "Bearer".to_string(),
+                    scopes: None,
+                    user_id: inner.get_current_user().await,
+                    claims: None,
+                })
+            } else {
+                None
+            }
+        })
+    }
+
+    /// Check if the user is authenticated
+    pub fn is_authenticated(&self) -> bool {
+        let inner = self.inner.clone();
+        RUNTIME.block_on(async move { inner.is_authenticated().await })
+    }
+
+    /// Check if token is expired
+    pub fn is_token_expired(&self) -> bool {
+        let inner = self.inner.clone();
+        RUNTIME.block_on(async move { !inner.is_authenticated().await })
+    }
+
+    /// Get token expiry timestamp
+    pub fn get_token_expiry(&self) -> Option<u64> {
+        // For now, return None as the core AuthManager doesn't expose expiry directly
+        // In a full implementation, this would return the token expiry timestamp
+        None
+    }
+
+    /// Refresh the authentication token
+    pub fn refresh_token(&self) -> FfiResult<()> {
+        let inner = self.inner.clone();
+        let listener = self.event_listener.clone();
+
+        RUNTIME.block_on(async move {
+            // Notify status change
+            if let Some(listener) = listener.read().await.as_ref() {
+                listener.on_auth_status_changed(AuthStatus::RefreshingToken);
+            }
+
+            let result = inner.refresh_token().await;
+
+            match &result {
+                Ok(_) => {
+                    if let Some(listener) = listener.read().await.as_ref() {
+                        listener.on_auth_status_changed(AuthStatus::Authenticated);
+
+                        // Create token info and notify
+                        if let Some(token) = inner.get_token().await {
+                            let auth_token = AuthToken {
+                                access_token: token,
+                                refresh_token: None,
+                                expires_at: 0,
+                                token_type: "Bearer".to_string(),
+                                scopes: None,
+                                user_id: inner.get_current_user().await,
+                                claims: None,
+                            };
+                            listener.on_token_refreshed(auth_token);
+                        }
+                    }
+                }
+                Err(_) => {
+                    if let Some(listener) = listener.read().await.as_ref() {
+                        listener.on_auth_status_changed(AuthStatus::TokenExpired);
+                        listener.on_token_expired();
+                    }
+                }
+            }
+
+            convert_result(result)
+        })
+    }
+
+    /// Revoke token
+    pub fn revoke_token(&self) -> FfiResult<()> {
+        // For now, this is the same as logout
+        // In a full implementation, this would revoke the token on the server
+        self.logout()
+    }
+
+    /// Get current session information
+    pub fn get_session_info(&self) -> Option<SessionInfo> {
+        let inner = self.inner.clone();
+        RUNTIME.block_on(async move {
+            if let Some(session_info) = inner.get_session_info().await {
+                Some(SessionInfo {
+                    user_id: session_info.user_id.clone(),
+                    username: session_info.username.clone(),
+                    display_name: None,
+                    email: None,
+                    created_at: session_info.created_at,
+                    last_accessed: session_info.last_accessed,
+                    expires_at: session_info.expires_at,
+                    device_id: "unknown".to_string(),
+                    device_name: "Unknown Device".to_string(),
+                    user_metadata: None,
+                })
+            } else {
+                None
+            }
+        })
+    }
+
+    /// Get authentication status
+    pub fn get_auth_status(&self) -> AuthStatus {
+        if self.is_authenticated() {
+            AuthStatus::Authenticated
+        } else {
+            AuthStatus::NotAuthenticated
+        }
+    }
+
+    /// Update session metadata
+    pub fn update_session_metadata(&self, _metadata: HashMap<String, String>) -> FfiResult<()> {
+        // For now, return an error as this would require core SDK support
+        Err(crate::error::SdkError::FeatureNotSupported)
+    }
+
+    /// Enable multi-factor authentication
+    pub fn enable_mfa(&self, _method: String) -> FfiResult<()> {
+        // For now, return an error as this would require core SDK support
+        Err(crate::error::SdkError::FeatureNotSupported)
+    }
+
+    /// Disable multi-factor authentication
+    pub fn disable_mfa(&self) -> FfiResult<()> {
+        // For now, return an error as this would require core SDK support
+        Err(crate::error::SdkError::FeatureNotSupported)
+    }
+
+    /// Verify MFA code
+    pub fn verify_mfa_code(&self, _code: String) -> FfiResult<()> {
+        // For now, return an error as this would require core SDK support
+        Err(crate::error::SdkError::FeatureNotSupported)
+    }
+
+    /// Change password
+    pub fn change_password(&self, _old_password: String, _new_password: String) -> FfiResult<()> {
+        // For now, return an error as this would require core SDK support
+        Err(crate::error::SdkError::FeatureNotSupported)
+    }
+
+    /// Reset password
+    pub fn reset_password(&self, _email: String) -> FfiResult<()> {
+        // For now, return an error as this would require core SDK support
+        Err(crate::error::SdkError::FeatureNotSupported)
+    }
+
+    /// Set authentication event listener
+    pub fn set_auth_event_listener(&self, listener: Option<Arc<dyn AuthEventListener>>) {
+        let event_listener = self.event_listener.clone();
+        RUNTIME.spawn(async move {
+            let mut guard = event_listener.write().await;
+            *guard = listener;
+        });
+    }
+
+    /// Validate credentials
+    pub fn validate_credentials(&self, username: String, password: String) -> FfiResult<()> {
+        // Basic validation
+        if username.trim().is_empty() {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        if password.is_empty() {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        if username.len() > 255 {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        if password.len() > 1024 {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        Ok(())
+    }
+
+    /// Get supported authentication methods
+    pub fn get_supported_auth_methods(&self) -> Vec<String> {
+        vec!["password".to_string(), "token".to_string()]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_auth_manager_creation() {
+        let auth = AuthManager::new("https://api.example.com".to_string());
+        assert!(auth.is_ok());
+
+        let auth = auth.unwrap();
+        assert!(!auth.is_authenticated());
+        assert!(auth.get_access_token().is_none());
+    }
+
+    #[test]
+    fn test_auth_status() {
+        let auth = AuthManager::new("https://api.example.com".to_string()).unwrap();
+        assert_eq!(auth.get_auth_status(), AuthStatus::NotAuthenticated);
+    }
+
+    #[test]
+    fn test_supported_auth_methods() {
+        let auth = AuthManager::new("https://api.example.com".to_string()).unwrap();
+        let methods = auth.get_supported_auth_methods();
+        assert!(methods.contains(&"password".to_string()));
+        assert!(methods.contains(&"token".to_string()));
+    }
+
+    #[test]
+    fn should_map_invalid_token_to_ffi_invalid_input_when_restoring_access_token() {
+        let auth = AuthManager::new("https://api.example.com".to_string()).unwrap();
+
+        let error = auth
+            .login_with_token("   ".to_string())
+            .expect_err("an empty access token must be rejected");
+
+        assert!(matches!(error, crate::error::SdkError::InvalidInput));
+    }
+
+    #[test]
+    fn test_credential_validation() {
+        let auth = AuthManager::new("https://api.example.com".to_string()).unwrap();
+
+        // Valid credentials
+        assert!(auth
+            .validate_credentials("user".to_string(), "pass".to_string())
+            .is_ok());
+
+        // Invalid credentials
+        assert!(auth
+            .validate_credentials("".to_string(), "pass".to_string())
+            .is_err());
+        assert!(auth
+            .validate_credentials("user".to_string(), "".to_string())
+            .is_err());
+
+        // Too long credentials
+        let long_username = "a".repeat(256);
+        let long_password = "a".repeat(1025);
+        assert!(auth
+            .validate_credentials(long_username, "pass".to_string())
+            .is_err());
+        assert!(auth
+            .validate_credentials("user".to_string(), long_password)
+            .is_err());
+    }
+
+    #[test]
+    fn test_token_info() {
+        let auth = AuthManager::new("https://api.example.com".to_string()).unwrap();
+
+        // No token initially
+        assert!(auth.get_token_info().is_none());
+        assert!(auth.get_access_token().is_none());
+        assert!(auth.get_refresh_token().is_none());
+        assert!(auth.get_token_expiry().is_none());
+        assert!(auth.is_token_expired());
+    }
+}

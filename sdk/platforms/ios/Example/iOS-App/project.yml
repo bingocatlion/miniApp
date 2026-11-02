@@ -1,0 +1,30 @@
+name: MpSdkiOSApp
+options:
+  bundleIdPrefix: co.mp.sdk.example
+  deploymentTarget:
+    iOS: "15.0"
+settings:
+  base:
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+packages:
+  MpSdk:
+    path: ../..
+targets:
+  MpSdkiOSApp:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: Sources
+    resources:
+      - path: Sources/Resources
+    dependencies:
+      - package: MpSdk
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: co.mp.sdk.example.iosapp
+        PRODUCT_NAME: MpSdkiOSApp
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Sources/Info.plist
+        ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: NO

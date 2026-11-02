@@ -9,6 +9,10 @@ members = [
     "crates/infra/migrations",
     "crates/infra/observability",
     "tools/mp-migrate",
+    "sdk/core",
+    "sdk/bindings-ffi",
+    "sdk/bindings-wasm",
+    "sdk/third_party/ws_stream_wasm",
 ]
 
 [workspace.package]
@@ -22,3 +26,38 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# Shared by the SDK crates forked from the upstream sdk-workspace (sdk/core, sdk/bindings-*; f6).
+tokio = { version = "1.0", features = ["rt", "macros", "sync", "time", "io-util"] }
+anyhow = "1.0"
+thiserror = "1.0"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = "0.3"
+serde-wasm-bindgen = "0.6"
+futures = "0.3"
+async-trait = "0.1"
+tokio-util = "0.7"
+tokio-tungstenite = "0.21"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "multipart"] }
+ring = "0.17"
+zeroize = { version = "1.0", features = ["derive"] }
+hex = "0.4"
+uuid = { version = "1.0", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+url = { version = "2.0", features = ["serde"] }
+bytes = "1.0"
+getrandom = "0.2"
+sha2 = "0.10"
+proptest = "1.4"
+# Test-only versions used by the SDK crates (from the upstream sdk-workspace).
+criterion = "0.5"
+tempfile = "3.12"
+test-case = "3.3"
+rstest = "0.22"
+serial_test = "3.1"
+mockall = "0.13"
+
+# Panic-free fork of ws_stream_wasm required by mp-sdk-core on wasm32 (carried over from upstream, f6 task 1.1).
+[patch.crates-io]
+ws_stream_wasm = { path = "sdk/third_party/ws_stream_wasm" }

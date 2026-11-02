@@ -1,0 +1,85 @@
+[package]
+name = "mp-sdk-wasm"
+version = "0.1.0"
+edition = "2021"
+# Declared upstream via sdk-workspace [workspace.package]; same terms as mp-sdk-core (user-owned).
+license = "MIT OR Apache-2.0"
+publish = false
+description = "WASM bindings for Owl SDK using wasm-bindgen"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["indexeddb", "js", "single-threaded", "client-storage-indexeddb"]
+indexeddb = ["mp-sdk-core/indexeddb"]
+js = ["mp-sdk-core/js"]
+sqlite = ["mp-sdk-core/sqlite"]
+client-storage-indexeddb = ["mp-sdk-core/client-storage-indexeddb"]
+client-storage-sqlite-wasm = ["mp-sdk-core/client-storage-sqlite-wasm"]
+single-threaded = []
+# SDK P2P: kept but disabled by default (user decision 2026-10-27); not part of `default` or `wasm-only`.
+p2p = ["mp-sdk-core/p2p"]
+multi-threaded = []
+# Removed in migration: e2ee-runtime-sqlite-wasm and plugin-package-crypto (uk-sdk-crypto denied, UX-60).
+# Gated code removed by cfg-strip; the private E2EE runtime uses src/messaging_impl/crypto_unavailable.rs.
+
+# Ensure we don't pull in native-only features
+wasm-only = ["indexeddb", "js", "client-storage-indexeddb"]
+
+[dependencies]
+# Core SDK
+mp-sdk-core = { path = "../core", default-features = false }
+im-protocol = { package = "mp-im-protocol", path = "../../crates/mp-im-protocol", default-features = false, features = ["client"] }
+
+# WASM bindings
+wasm-bindgen = { version = "0.2" }
+wasm-bindgen-futures = { version = "0.4" }
+js-sys = { version = "0.3" }
+web-sys = { version = "0.3", features = ["console", "Window", "Document", "Storage", "IdbDatabase", "IdbFactory", "IdbOpenDbRequest", "IdbRequest", "IdbTransaction", "IdbObjectStore", "IdbObjectStoreParameters", "IdbIndex", "IdbIndexParameters", "IdbVersionChangeEvent", "IdbCursorWithValue", "IdbKeyRange", "IdbTransactionMode", "Headers", "Request", "RequestInit", "Response", "AbortController", "AbortSignal", "FormData", "DedicatedWorkerGlobalScope", "Event", "Navigator", "Performance", "DomException", "Blob", "BlobPropertyBag", "Url"] }
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0" }
+serde-wasm-bindgen = { version = "0.6" }
+prost = "0.12"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "multipart"] }
+
+# Async runtime (optimized for WASM)
+tokio = { version = "1.0", features = ["rt", "macros", "sync", "time"] }
+futures = { version = "0.3" }
+
+# Error handling
+anyhow = { version = "1.0" }
+thiserror = { version = "1.0" }
+async-trait = { version = "0.1" }
+
+# Utilities
+uuid = { version = "1.0", features = ["v4", "serde", "js"] }
+chrono = { version = "0.4", features = ["serde", "wasmbind"] }
+bytes = { version = "1.0" }
+getrandom = { version = "0.2", features = ["js"] }
+url = { version = "2.0", features = ["serde"] }
+sha2 = { version = "0.10" }
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+
+# Logging
+tracing = { version = "0.1" }
+tracing-wasm = "0.2"
+console_error_panic_hook = "0.1"
+
+# Performance optimizations
+once_cell = "1.0"
+
+[dev-dependencies]
+wasm-bindgen-test = "0.3"
+base64 = "0.22"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+proptest = { version = "1.4" }
+# Paused-clock runtime for the hermetic connection property (SDK-FIX 3): retry/backoff sleeps advance virtually.
+tokio = { version = "1.0", features = ["rt", "time", "test-util"] }
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false

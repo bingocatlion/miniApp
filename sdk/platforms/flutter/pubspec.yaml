@@ -1,0 +1,39 @@
+name: mp_sdk_flutter
+description: Flutter plugin for Owl SDK
+version: 0.1.0
+license: MIT OR Apache-2.0
+publish_to: none
+homepage: https://github.co/mp/sdk
+repository: https://github.co/mp/sdk
+issue_tracker: https://github.co/mp/sdk/issues
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+  flutter: ">=3.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  mp_sdk:
+    path: ../../bindings-dart
+  plugin_platform_interface: ^2.1.7
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: co.mp.sdk.flutter
+        pluginClass: MpSdkFlutterPlugin
+      ios:
+        pluginClass: MpSdkFlutterPlugin
+      linux:
+        pluginClass: MpSdkFlutterPlugin
+      macos:
+        pluginClass: MpSdkFlutterPlugin
+      windows:
+        pluginClass: MpSdkFlutterPlugin

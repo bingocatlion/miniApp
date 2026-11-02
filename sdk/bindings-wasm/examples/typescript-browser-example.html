@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Owl SDK TypeScript Browser Example</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            line-height: 1.6;
+        }
+        
+        .container {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-top: 20px;
+        }
+        
+        .section {
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            padding: 20px;
+            background: #f9f9f9;
+        }
+        
+        .section h3 {
+            margin-top: 0;
+            color: #333;
+        }
+        
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        
+        button:hover {
+            background: #0056b3;
+        }
+        
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        
+        .log {
+            background: #000;
+            color: #0f0;
+            padding: 15px;
+            border-radius: 4px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            height: 300px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            margin-top: 20px;
+        }
+        
+        .progress-bar {
+            width: 100%;
+            height: 20px;
+            background: #f0f0f0;
+            border-radius: 10px;
+            overflow: hidden;
+            margin: 10px 0;
+        }
+        
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #007bff, #28a745);
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+        
+        .status {
+            display: inline-block;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+        
+        .status-connected { background: #d4edda; color: #155724; }
+        .status-disconnected { background: #f8d7da; color: #721c24; }
+        .status-connecting { background: #fff3cd; color: #856404; }
+        .status-reconnecting { background: #cce7ff; color: #004085; }
+        
+        input[type="file"] {
+            margin: 10px 0;
+        }
+        
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 10px;
+            margin: 10px 0;
+        }
+        
+        .stat-item {
+            background: white;
+            padding: 10px;
+            border-radius: 4px;
+            text-align: center;
+            border: 1px solid #ddd;
+        }
+        
+        .stat-value {
+            font-size: 18px;
+            font-weight: bold;
+            color: #007bff;
+        }
+        
+        .stat-label {
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <h1>🚀 Owl SDK TypeScript Browser Example</h1>
+    <p>This example demonstrates the Owl SDK WASM bindings with full TypeScript support in a browser environment.</p>
+    
+    <div class="section">
+        <h3>📊 SDK Information</h3>
+        <div class="stats">
+            <div class="stat-item">
+                <div class="stat-value" id="sdk-version">-</div>
+                <div class="stat-label">SDK Version</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-value" id="indexeddb-support">-</div>
+                <div class="stat-label">IndexedDB</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-value" id="webworker-support">-</div>
+                <div class="stat-label">Web Workers</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-value" id="sdk-status">Not Initialized</div>
+                <div class="stat-label">SDK Status</div>
+            </div>
+        </div>
+        <button id="init-sdk">Initialize SDK</button>
+        <button id="shutdown-sdk" disabled>Shutdown SDK</button>
+    </div>
+    
+    <div class="container">
+        <div class="section">
+            <h3>🔐 Authentication</h3>
+            <input type="text" id="username" placeholder="Username" value="demo-user">
+            <input type="password" id="password" placeholder="Password" value="demo-password">
+            <br>
+            <button id="login" disabled>Login</button>
+            <button id="logout" disabled>Logout</button>
+            <button id="refresh-token" disabled>Refresh Token</button>
+            <p>Status: <span class="status" id="auth-status">Not authenticated</span></p>
+        </div>
+        
+        <div class="section">
+            <h3>📁 File Operations</h3>
+            <input type="file" id="file-input" accept="*/*">
+            <div class="progress-bar">
+                <div class="progress-fill" id="upload-progress"></div>
+            </div>
+            <button id="upload-file" disabled>Upload File</button>
+            <button id="clear-cache" disabled>Clear Cache</button>
+            <p>Cache Size: <span id="cache-size">0 bytes</span></p>
+        </div>
+        
+        <div class="section">
+            <h3>💬 Messaging</h3>
+            <input type="text" id="message-input" placeholder="Enter message..." value="Hello from browser!">
+            <input type="text" id="recipient-input" placeholder="Recipient" value="demo-recipient">
+            <br>
+            <button id="connect-messaging" disabled>Connect</button>
+            <button id="disconnect-messaging" disabled>Disconnect</button>
+            <button id="send-message" disabled>Send Message</button>
+            <p>Connection: <span class="status" id="connection-status">Disconnected</span></p>
+        </div>
+        
+        <div class="section">
+            <h3>💾 Storage</h3>
+            <input type="text" id="storage-key" placeholder="Key" value="test-key">
+            <input type="text" id="storage-value" placeholder="Value" value="test-value">
+            <br>
+            <button id="store-data" disabled>Store Data</button>
+            <button id="retrieve-data" disabled>Retrieve Data</button>
+            <button id="delete-data" disabled>Delete Data</button>
+            <button id="clear-storage" disabled>Clear Storage</button>
+            <p>Retrieved: <span id="retrieved-value">-</span></p>
+        </div>
+    </div>
+    
+    <div class="log" id="log"></div>
+    
+    <script type="module">
+        // Import the SDK (in a real application, this would be from npm)
+        // For this example, we'll simulate the import
+        let SDK = null;
+        let sdkClient = null;
+        let authManager = null;
+        let fileManager = null;
+        let messagingClient = null;
+        let storageManager = null;
+        
+        // Logging function
+        function log(message, type = 'info') {
+            const logElement = document.getElementById('log');
+            const timestamp = new Date().toLocaleTimeString();
+            const prefix = type === 'error' ? '❌' : type === 'success' ? '✅' : 'ℹ️';
+            logElement.textContent += `[${timestamp}] ${prefix} ${message}\n`;
+            logElement.scrollTop = logElement.scrollHeight;
+        }
+        
+        // Update UI elements
+        function updateUI() {
+            // This would be implemented with actual SDK calls
+            log('UI updated');
+        }
+        
+        // Initialize SDK
+        document.getElementById('init-sdk').addEventListener('click', async () => {
+            try {
+                log('Initializing Owl SDK...');
+                
+                // In a real application, you would import and initialize the actual SDK
+                // import init, { SdkClient, sdk_version, is_indexeddb_supported, is_web_workers_supported } from '@mp/sdk-wasm';
+                // await init();
+                
+                // For this demo, we'll simulate the initialization
+                document.getElementById('sdk-version').textContent = '0.1.0';
+                document.getElementById('indexeddb-support').textContent = 'indexedDB' in window ? '✅' : '❌';
+                document.getElementById('webworker-support').textContent = 'Worker' in window ? '✅' : '❌';
+                document.getElementById('sdk-status').textContent = 'Initialized';
+                
+                // Enable buttons
+                document.querySelectorAll('button[disabled]').forEach(btn => {
+                    if (btn.id !== 'shutdown-sdk') btn.disabled = false;
+                });
+                document.getElementById('init-sdk').disabled = true;
+                document.getElementById('shutdown-sdk').disabled = false;
+                
+                log('SDK initialized successfully', 'success');
+                
+            } catch (error) {
+                log(`Initialization error: ${error.message}`, 'error');
+            }
+        });
+        
+        // Shutdown SDK
+        document.getElementById('shutdown-sdk').addEventListener('click', async () => {
+            try {
+                log('Shutting down SDK...');
+                
+                // Disable all buttons except init
+                document.querySelectorAll('button').forEach(btn => btn.disabled = true);
+                document.getElementById('init-sdk').disabled = false;
+                
+                document.getElementById('sdk-status').textContent = 'Shutdown';
+                log('SDK shutdown complete', 'success');
+                
+            } catch (error) {
+                log(`Shutdown error: ${error.message}`, 'error');
+            }
+        });
+        
+        // Authentication
+        document.getElementById('login').addEventListener('click', async () => {
+            try {
+                const username = document.getElementById('username').value;
+                const password = document.getElementById('password').value;
+                
+                log(`Logging in as ${username}...`);
+                
+                // Simulate login
+                setTimeout(() => {
+                    document.getElementById('auth-status').textContent = 'Authenticated';
+                    document.getElementById('auth-status').className = 'status status-connected';
+                    log('Login successful', 'success');
+                }, 1000);
+                
+            } catch (error) {
+                log(`Login error: ${error.message}`, 'error');
+            }
+        });
+        
+        document.getElementById('logout').addEventListener('click', async () => {
+            try {
+                log('Logging out...');
+                
+                document.getElementById('auth-status').textContent = 'Not authenticated';
+                document.getElementById('auth-status').className = 'status status-disconnected';
+                log('Logout successful', 'success');
+                
+            } catch (error) {
+                log(`Logout error: ${error.message}`, 'error');
+            }
+        });
+        
+        // File operations
+        document.getElementById('upload-file').addEventListener('click', async () => {
+            const fileInput = document.getElementById('file-input');
+            const file = fileInput.files[0];
+            
+            if (!file) {
+                log('Please select a file first', 'error');
+                return;
+            }
+            
+            try {
+                log(`Uploading file: ${file.name} (${(file.size / 1024).toFixed(1)} KB)`);
+                
+                // Simulate upload progress
+                const progressBar = document.getElementById('upload-progress');
+                let progress = 0;
+                
+                const interval = setInterval(() => {
+                    progress += Math.random() * 20;
+                    if (progress >= 100) {
+                        progress = 100;
+                        clearInterval(interval);
+                        log(`Upload completed: ${file.name}`, 'success');
+                    }
+                    
+                    progressBar.style.width = `${progress}%`;
+                    log(`Upload progress: ${progress.toFixed(1)}%`);
+                }, 200);
+                
+            } catch (error) {
+                log(`Upload error: ${error.message}`, 'error');
+            }
+        });
+        
+        document.getElementById('clear-cache').addEventListener('click', async () => {
+            try {
+                log('Clearing file cache...');
+                document.getElementById('cache-size').textContent = '0 bytes';
+                log('Cache cleared', 'success');
+            } catch (error) {
+                log(`Cache clear error: ${error.message}`, 'error');
+            }
+        });
+        
+        // Messaging
+        document.getElementById('connect-messaging').addEventListener('click', async () => {
+            try {
+                log('Connecting to messaging service...');
+                
+                document.getElementById('connection-status').textContent = 'Connecting';
+                document.getElementById('connection-status').className = 'status status-connecting';
+                
+                setTimeout(() => {
+                    document.getElementById('connection-status').textContent = 'Connected';
+                    document.getElementById('connection-status').className = 'status status-connected';
+                    log('Connected to messaging service', 'success');
+                }, 1500);
+                
+            } catch (error) {
+                log(`Connection error: ${error.message}`, 'error');
+            }
+        });
+        
+        document.getElementById('disconnect-messaging').addEventListener('click', async () => {
+            try {
+                log('Disconnecting from messaging service...');
+                
+                document.getElementById('connection-status').textContent = 'Disconnected';
+                document.getElementById('connection-status').className = 'status status-disconnected';
+                log('Disconnected from messaging service', 'success');
+                
+            } catch (error) {
+                log(`Disconnection error: ${error.message}`, 'error');
+            }
+        });
+        
+        document.getElementById('send-message').addEventListener('click', async () => {
+            try {
+                const message = document.getElementById('message-input').value;
+                const recipient = document.getElementById('recipient-input').value;
+                
+                if (!message.trim()) {
+                    log('Please enter a message', 'error');
+                    return;
+                }
+                
+                log(`Sending message to ${recipient}: ${message}`);
+                log('Message sent successfully', 'success');
+                
+                // Clear input
+                document.getElementById('message-input').value = '';
+                
+            } catch (error) {
+                log(`Send message error: ${error.message}`, 'error');
+            }
+        });
+        
+        // Storage operations
+        document.getElementById('store-data').addEventListener('click', async () => {
+            try {
+                const key = document.getElementById('storage-key').value;
+                const value = document.getElementById('storage-value').value;
+                
+                if (!key.trim() || !value.trim()) {
+                    log('Please enter both key and value', 'error');
+                    return;
+                }
+                
+                log(`Storing data: ${key} = ${value}`);
+                log('Data stored successfully', 'success');
+                
+            } catch (error) {
+                log(`Store error: ${error.message}`, 'error');
+            }
+        });
+        
+        document.getElementById('retrieve-data').addEventListener('click', async () => {
+            try {
+                const key = document.getElementById('storage-key').value;
+                
+                if (!key.trim()) {
+                    log('Please enter a key', 'error');
+                    return;
+                }
+                
+                log(`Retrieving data for key: ${key}`);
+                
+                // Simulate retrieval
+                const value = document.getElementById('storage-value').value || 'stored-value';
+                document.getElementById('retrieved-value').textContent = value;
+                log(`Retrieved: ${key} = ${value}`, 'success');
+                
+            } catch (error) {
+                log(`Retrieve error: ${error.message}`, 'error');
+            }
+        });
+        
+        document.getElementById('delete-data').addEventListener('click', async () => {
+            try {
+                const key = document.getElementById('storage-key').value;
+                
+                if (!key.trim()) {
+                    log('Please enter a key', 'error');
+                    return;
+                }
+                
+                log(`Deleting data for key: ${key}`);
+                document.getElementById('retrieved-value').textContent = '-';
+                log('Data deleted successfully', 'success');
+                
+            } catch (error) {
+                log(`Delete error: ${error.message}`, 'error');
+            }
+        });
+        
+        document.getElementById('clear-storage').addEventListener('click', async () => {
+            try {
+                log('Clearing all storage...');
+                document.getElementById('retrieved-value').textContent = '-';
+                log('Storage cleared successfully', 'success');
+            } catch (error) {
+                log(`Clear storage error: ${error.message}`, 'error');
+            }
+        });
+        
+        // Initial log
+        log('Owl SDK TypeScript Browser Example loaded');
+        log('Click "Initialize SDK" to begin');
+    </script>
+</body>
+</html>

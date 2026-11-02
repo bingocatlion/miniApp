@@ -1,0 +1,4 @@
+module MpSdkFFI {
+    header "MpSdkFFI.h"
+    export *
+}

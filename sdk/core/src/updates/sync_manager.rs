@@ -1,0 +1,3594 @@
+//! UpdatesSyncManager — 核心协调器（§5）
+//!
+//! 组合 UpdateStateMachine（复用）+ UpdatesStorage + RPC（复用 SessionRpcTransport）。
+//! 处理 Updates 接收、getDifference、TooLong 重建、事件通知。
+
+use super::config::UpdatesConfig;
+use super::pending_queue::PendingUpdateQueue;
+use super::storage::UpdatesStorage;
+use super::types::*;
+use super::update_applier;
+use crate::errors::SdkError;
+use crate::group_channel_session::SessionRpcTransport;
+use crate::lock::Mutex;
+use crate::messaging_client::ConnectionState;
+use crate::update_state::{UpdateApplyOutcome, UpdateStateMachine};
+#[cfg(target_arch = "wasm32")]
+use im_protocol::protocol::encrypted_message;
+use im_protocol::protocol::{
+    channel_messages_filter, input_channel, uk_update, uk_updates, updates_difference,
+    updates_state, ApiMethodId, ChannelMessagesFilter, ChannelMessagesFilterEmptyCtor,
+    InputChannel, InputChannelCtor, MessagesReceivedQueueRequest, UkUpdate, UkUpdates,
+    UpdateShortChatMessageCtor, UpdateShortMessageCtor, UpdatesDifference,
+    UpdatesGetChannelDifferenceRequest, UpdatesGetChannelDifferenceResponse,
+    UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse, UpdatesGetStateRequest,
+    UpdatesGetStateResponse, UpdatesState, UpdatesStateCtor,
+};
+use prost::Message;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, RwLock};
+use tracing::{debug, warn};
+
+/// RPC 超时检测器抽象（§需求 2.9.3）
+pub trait RpcTimeoutChecker: Send + Sync {
+    fn check_and_invoke_timeouts(&self) -> std::result::Result<usize, SdkError>;
+}
+
+/// 单次 getDifference 同步结果摘要。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DifferenceSyncSummary {
+    /// 实际执行的 getDifference 递归轮数。
+    pub iterations: u32,
+    /// 本轮应用到本地存储并发出的事件数量。
+    pub events_applied: usize,
+    /// 本轮新增的普通消息数量；这些消息会在 storage 层关闭对应普通空洞。
+    pub new_messages_applied: usize,
+    /// 本轮由 getDifference 新消息实际关闭的普通消息空洞数量。
+    pub closed_message_holes: usize,
+    /// 本轮新增普通消息的 `(peer_type, peer_id, message_id)` 坐标。
+    pub new_message_coords: BTreeSet<(i32, i64, i64)>,
+}
+
+/// E2EE 同步指标快照。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct E2eeMetricsSnapshot {
+    /// E2EE/QTS 更新本地提交成功并发送确认的次数。
+    pub e2ee_sync_batch_total: u64,
+    /// 新 E2EE 更新因解密/验签/落库失败回滚的次数。
+    pub e2ee_sync_rollback_total: u64,
+    /// 新 E2EE 解密失败次数。
+    pub decrypt_failure_total: u64,
+}
+
+#[derive(Debug, Default)]
+struct E2eeMetrics {
+    e2ee_sync_batch_total: AtomicU64,
+    e2ee_sync_rollback_total: AtomicU64,
+    decrypt_failure_total: AtomicU64,
+}
+
+impl E2eeMetrics {
+    fn snapshot(&self) -> E2eeMetricsSnapshot {
+        E2eeMetricsSnapshot {
+            e2ee_sync_batch_total: self.e2ee_sync_batch_total.load(Ordering::Relaxed),
+            e2ee_sync_rollback_total: self.e2ee_sync_rollback_total.load(Ordering::Relaxed),
+            decrypt_failure_total: self.decrypt_failure_total.load(Ordering::Relaxed),
+        }
+    }
+
+    fn record_sync_batch(&self) {
+        self.e2ee_sync_batch_total.fetch_add(1, Ordering::Relaxed);
+    }
+
+    #[allow(dead_code)]
+    fn record_rollback(&self) {
+        self.e2ee_sync_rollback_total
+            .fetch_add(1, Ordering::Relaxed);
+    }
+
+    #[allow(dead_code)]
+    fn record_decrypt_failure(&self) {
+        self.decrypt_failure_total.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Updates 同步管理器 — SDK Updates 系统核心
+#[allow(dead_code)]
+pub struct UpdatesSyncManager {
+    /// 复用现有状态机（不修改 update_state.rs）
+    state_machine: Arc<Mutex<UpdateStateMachine>>,
+
+    /// Updates 本地存储
+    storage: Arc<dyn UpdatesStorage>,
+
+    /// 复用现有 RPC 机制
+    rpc: Arc<dyn SessionRpcTransport>,
+
+    /// 是否正在执行 getDifference
+    is_getting_difference: Arc<AtomicBool>,
+
+    /// 是否正在执行 TooLong 重建
+    is_rebuilding: Arc<AtomicBool>,
+
+    /// 空洞等待队列（内存）
+    pending_queue: Arc<Mutex<PendingUpdateQueue>>,
+
+    /// random_id -> local_request_id 去重映射（§2.2.10）
+    pending_random_ids: Arc<Mutex<HashMap<i64, i64>>>,
+
+    /// 事件侦听器
+    listeners: Arc<RwLock<Vec<Arc<dyn UpdateListener>>>>,
+
+    /// 连接状态（用于 getDifference 执行门控）
+    connection_state: Arc<RwLock<ConnectionState>>,
+
+    /// 非 Authenticated 阶段累计的差量同步需求标记
+    need_get_diff: Arc<AtomicBool>,
+
+    /// RPC 超时检测器（可选）
+    rpc_timeout_checker: Arc<RwLock<Option<Arc<dyn RpcTimeoutChecker>>>>,
+
+    /// 防止重复启动超时检测循环
+    timeout_checker_started: Arc<AtomicBool>,
+
+    /// 配置
+    config: UpdatesConfig,
+
+    /// E2EE/QTS 同步可观测指标。
+    e2ee_metrics: Arc<E2eeMetrics>,
+}
+
+impl UpdatesSyncManager {
+    /// 创建新的同步管理器
+    pub fn new(
+        storage: Arc<dyn UpdatesStorage>,
+        rpc: Arc<dyn SessionRpcTransport>,
+        config: UpdatesConfig,
+    ) -> Self {
+        Self {
+            state_machine: Arc::new(Mutex::new(UpdateStateMachine::new())),
+            storage,
+            rpc,
+            is_getting_difference: Arc::new(AtomicBool::new(false)),
+            is_rebuilding: Arc::new(AtomicBool::new(false)),
+            pending_queue: Arc::new(Mutex::new(PendingUpdateQueue::with_limit(
+                config.max_pending_updates,
+            ))),
+            pending_random_ids: Arc::new(Mutex::new(HashMap::new())),
+            listeners: Arc::new(RwLock::new(Vec::new())),
+            connection_state: Arc::new(RwLock::new(ConnectionState::Authenticated)),
+            need_get_diff: Arc::new(AtomicBool::new(false)),
+            rpc_timeout_checker: Arc::new(RwLock::new(None)),
+            timeout_checker_started: Arc::new(AtomicBool::new(false)),
+            config,
+            e2ee_metrics: Arc::new(E2eeMetrics::default()),
+        }
+    }
+
+    /// 注入 im-protocol RPC 超时检测器（§需求 2.9.3）
+    pub fn set_rpc_timeout_checker(&self, checker: Arc<dyn RpcTimeoutChecker>) {
+        {
+            let mut guard = match self.rpc_timeout_checker.write() {
+                Ok(lock) => lock,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            *guard = Some(checker);
+        }
+        self.start_timeout_checker();
+    }
+
+    /// 读取 E2EE/QTS 同步指标快照。
+    pub fn e2ee_metrics_snapshot(&self) -> E2eeMetricsSnapshot {
+        self.e2ee_metrics.snapshot()
+    }
+
+    /// 是否存在待补拉的 getDifference 任务（仅调试/测试）
+    pub fn needs_get_difference(&self) -> bool {
+        self.need_get_diff.load(Ordering::Acquire)
+    }
+
+    /// 当前连接状态快照
+    pub fn connection_state(&self) -> ConnectionState {
+        match self.connection_state.read() {
+            Ok(state) => state.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        }
+    }
+
+    /// 注册待确认 random_id 映射（发送阶段）
+    pub fn register_pending_random_id(&self, random_id: i64, local_request_id: i64) {
+        if random_id <= 0 || local_request_id <= 0 {
+            return;
+        }
+        self.pending_random_ids
+            .lock()
+            .insert(random_id, local_request_id);
+    }
+
+    /// 查询 pending random_id 映射数量（仅调试/测试）
+    pub fn pending_random_id_count(&self) -> usize {
+        self.pending_random_ids.lock().len()
+    }
+
+    /// 连接状态变化处理（§需求 10）
+    pub async fn handle_connection_state_changed(
+        &self,
+        state: ConnectionState,
+    ) -> std::result::Result<(), SdkError> {
+        {
+            let mut guard = match self.connection_state.write() {
+                Ok(lock) => lock,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            *guard = state.clone();
+        }
+        self.emit_update(SdkUpdate::ConnectionStateChanged {
+            state: state.clone(),
+        });
+
+        match state {
+            ConnectionState::Authenticated => {
+                let should_trigger = self.need_get_diff.swap(false, Ordering::AcqRel)
+                    || self.config.reconnect_get_difference;
+                if should_trigger {
+                    self.trigger_get_difference().await?;
+                }
+            }
+            ConnectionState::Disconnected
+            | ConnectionState::Reconnecting
+            | ConnectionState::Failed(_) => {
+                self.need_get_diff.store(true, Ordering::Release);
+            }
+            ConnectionState::Connecting | ConnectionState::Connected => {}
+        }
+
+        Ok(())
+    }
+
+    fn start_timeout_checker(&self) {
+        if self
+            .timeout_checker_started
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return;
+        }
+
+        let checker = {
+            let guard = match self.rpc_timeout_checker.read() {
+                Ok(lock) => lock,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            guard.clone()
+        };
+
+        let Some(checker) = checker else {
+            self.timeout_checker_started.store(false, Ordering::Release);
+            return;
+        };
+
+        let interval_ms = self.config.rpc_timeout_check_interval_ms.max(1);
+
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            tokio::spawn(async move {
+                let mut ticker =
+                    tokio::time::interval(std::time::Duration::from_millis(interval_ms));
+                loop {
+                    ticker.tick().await;
+                    match checker.check_and_invoke_timeouts() {
+                        Ok(timed_out) => {
+                            if timed_out > 0 {
+                                debug!(timed_out, "rpc timeout checker invoked callbacks");
+                            }
+                        }
+                        Err(err) => warn!(error = %err, "rpc timeout checker tick failed"),
+                    }
+                }
+            });
+        }
+
+        #[cfg(target_arch = "wasm32")]
+        {
+            wasm_bindgen_futures::spawn_local(async move {
+                let interval_ms = interval_ms.min(u32::MAX as u64) as u32;
+                loop {
+                    gloo_timers::future::TimeoutFuture::new(interval_ms).await;
+                    match checker.check_and_invoke_timeouts() {
+                        Ok(timed_out) => {
+                            if timed_out > 0 {
+                                debug!(timed_out, "rpc timeout checker invoked callbacks");
+                            }
+                        }
+                        Err(err) => warn!(error = %err, "rpc timeout checker tick failed"),
+                    }
+                }
+            });
+        }
+    }
+
+    /// 初始化（登录后或恢复时调用, §5.3）
+    pub async fn initialize(&self) -> std::result::Result<(), SdkError> {
+        self.storage.migrate_to_latest().await?;
+        self.start_timeout_checker();
+
+        let local_state = self.storage.get_updates_state().await?;
+        {
+            let mut state_machine = self.state_machine.lock();
+            let state = local_state_to_proto(local_state);
+            let _ = state_machine.apply_state(Some(&state));
+        }
+
+        // 本地状态全零时先走 getState 做一次对齐，避免首次 getDifference 参数无效。
+        if local_state.pts == 0
+            && local_state.qts == 0
+            && local_state.date == 0
+            && local_state.seq == 0
+        {
+            self.refresh_state_from_server().await?;
+        }
+
+        self.persist_state().await?;
+        if self.config.reconnect_get_difference {
+            self.trigger_get_difference().await?;
+        }
+
+        self.emit_update(SdkUpdate::SdkReady);
+        debug!("updates sync manager initialized");
+        Ok(())
+    }
+
+    /// 处理 im-protocol 推送的 UkUpdates（§2.2.8 processUpdates）
+    pub async fn handle_updates(&self, updates: &UkUpdates) -> std::result::Result<(), SdkError> {
+        if matches!(
+            updates.kind.as_ref(),
+            Some(uk_updates::Kind::UpdatesTooLong(_))
+        ) {
+            return self.handle_too_long().await;
+        }
+
+        let (outcome, next_state_machine) = {
+            let current = self.state_machine.lock().clone();
+            let mut next = current;
+            let outcome = next.apply_updates(updates);
+            (outcome, next)
+        };
+
+        match outcome {
+            UpdateApplyOutcome::Applied => {
+                self.apply_to_storage(updates).await?;
+                {
+                    let mut state_machine = self.state_machine.lock();
+                    *state_machine = next_state_machine;
+                }
+                self.persist_state().await?;
+            }
+            UpdateApplyOutcome::NeedDifference | UpdateApplyOutcome::GapDetected => {
+                self.capture_pending_updates(updates);
+                self.trigger_get_difference().await?;
+            }
+            UpdateApplyOutcome::NeedChannelDifference => {
+                for channel_id in collect_channel_ids_from_uk_updates(updates) {
+                    let _ = self.trigger_get_channel_difference(channel_id).await;
+                }
+            }
+        }
+
+        for random_id in collect_message_id_ack_random_ids_from_updates(updates) {
+            self.pending_random_ids.lock().remove(&random_id);
+        }
+
+        Ok(())
+    }
+
+    /// 触发 getDifference（§2.2.6）
+    pub async fn trigger_get_difference(&self) -> std::result::Result<(), SdkError> {
+        self.trigger_get_difference_with_summary().await.map(|_| ())
+    }
+
+    /// 触发 getDifference 并返回本轮同步摘要（§2.2.6）。
+    pub async fn trigger_get_difference_with_summary(
+        &self,
+    ) -> std::result::Result<DifferenceSyncSummary, SdkError> {
+        if self.connection_state() != ConnectionState::Authenticated {
+            self.need_get_diff.store(true, Ordering::Release);
+            debug!(
+                state = ?self.connection_state(),
+                "skip getDifference because connection is not authenticated"
+            );
+            return Ok(DifferenceSyncSummary::default());
+        }
+        self.need_get_diff.store(false, Ordering::Release);
+
+        if self
+            .is_getting_difference
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            debug!("getDifference already in progress, skipping duplicate trigger");
+            return Ok(DifferenceSyncSummary::default());
+        }
+
+        let mut iterations = 0u32;
+        let mut summary = DifferenceSyncSummary::default();
+        let max_iterations = self.config.max_difference_recursion.max(1) as u32;
+        let mut recovered_from_invalid_timestamp = false;
+        let mut rebuilt_from_too_long = false;
+        let result = async {
+            loop {
+                if iterations >= max_iterations {
+                    warn!(max_iterations, "getDifference reached recursion cap");
+                    break;
+                }
+                iterations += 1;
+
+                let snapshot = self.state_machine.lock().state();
+                let request = UpdatesGetDifferenceRequest {
+                    pts: snapshot.pts,
+                    pts_limit: Some(self.config.get_difference_pts_limit_wifi.max(1)),
+                    pts_total_limit: None,
+                    date: snapshot.date,
+                    qts: snapshot.qts,
+                    qts_limit: None,
+                };
+
+                let payload = request.encode_to_vec();
+                let response_data = match self
+                    .rpc
+                    .call_with_response(ApiMethodId::ApiUpdatesGetdifference as i32, payload)
+                    .await
+                {
+                    Ok(response_data) => response_data,
+                    Err(err)
+                        if !recovered_from_invalid_timestamp
+                            && is_persistent_timestamp_invalid(&err) =>
+                    {
+                        warn!(
+                            error = %err,
+                            "getDifference rejected by server with invalid timestamp, refreshing state and retrying once"
+                        );
+                        self.refresh_state_from_server().await?;
+                        self.persist_state().await?;
+                        recovered_from_invalid_timestamp = true;
+                        continue;
+                    }
+                    Err(err) => return Err(err),
+                };
+                let response = UpdatesGetDifferenceResponse::decode(response_data.as_slice())
+                    .map_err(|err| {
+                        SdkError::Serialization(format!(
+                            "decode UpdatesGetDifferenceResponse failed: {}",
+                            err
+                        ))
+                    })?;
+                let difference = response.result.ok_or_else(|| {
+                    SdkError::Serialization("missing UpdatesDifference in response".into())
+                })?;
+                #[cfg(target_arch = "wasm32")]
+                self.validate_wasm_new_e2ee_difference_before_commit(&difference)?;
+
+                let difference_too_long = is_difference_too_long(&difference);
+                let (outcome, next_state_machine) = {
+                    let current = self.state_machine.lock().clone();
+                    let mut next = current;
+                    let outcome = next.apply_difference(&difference);
+                    (outcome, next)
+                };
+
+                if difference_too_long {
+                    self.rebuild_local_history_for_too_long().await?;
+                    rebuilt_from_too_long = true;
+                }
+
+                let apply_report = update_applier::apply_difference_data_with_context_and_report(
+                    self.storage.as_ref(),
+                    &difference,
+                    update_applier::DifferenceApplyContext {
+                        current_user_id: self.config.current_user_id,
+                    },
+                )
+                .await?;
+                let storage_events = apply_report.events;
+                for update in collect_confirmable_qts_updates_from_difference(&difference) {
+
+
+                    self.confirm_qts_for_applied_update(update).await?;
+                }
+                {
+                    let mut state_machine = self.state_machine.lock();
+                    *state_machine = next_state_machine;
+                }
+                let emitted_events = storage_events.len();
+                summary.events_applied += emitted_events;
+                summary.closed_message_holes += apply_report.closed_message_holes;
+                summary.new_messages_applied += storage_events
+                    .iter()
+                    .filter(|event| matches!(event, SdkUpdate::NewMessage { .. }))
+                    .count();
+                for event in &storage_events {
+                    if let SdkUpdate::NewMessage { message } = event {
+                        summary.new_message_coords.insert((
+                            message.peer_type,
+                            message.peer_id,
+                            message.message_id,
+                        ));
+                    }
+                }
+                for event in storage_events {
+                    self.emit_update(event);
+                }
+
+                self.persist_state().await?;
+                debug!(
+                    iterations,
+                    emitted_events, "difference data applied to storage"
+                );
+
+                for channel_id in collect_channel_ids_from_difference(&difference) {
+                    let _ = self.trigger_get_channel_difference(channel_id).await;
+                }
+                for random_id in collect_message_id_ack_random_ids_from_difference(&difference) {
+                    self.pending_random_ids.lock().remove(&random_id);
+                }
+
+                match outcome {
+                    UpdateApplyOutcome::Applied => break,
+                    UpdateApplyOutcome::NeedDifference | UpdateApplyOutcome::GapDetected => {
+                        let snapshot = self.state_machine.lock().state();
+                        if !difference_too_long && snapshot.qts > 0 {
+                            self.emit_update(SdkUpdate::EncryptedSessionGap {
+                                chat_id: 0,
+                                from_qts: i64::from(request.qts),
+                                to_qts: i64::from(snapshot.qts),
+                                reason: "get_difference_qts_gap".to_string(),
+                            });
+                        }
+                        continue
+                    }
+                    UpdateApplyOutcome::NeedChannelDifference => break,
+                }
+            }
+
+            summary.iterations = iterations;
+            if rebuilt_from_too_long {
+                self.emit_update(SdkUpdate::DatabaseRebuilt);
+            }
+            Ok(summary)
+        }
+        .await;
+
+        self.is_getting_difference.store(false, Ordering::Release);
+        if result.is_ok() {
+            self.emit_update(SdkUpdate::SyncCompleted {
+                updates_applied: iterations,
+            });
+        }
+        result
+    }
+
+    /// 使用服务端 getState 覆盖本地状态（用于初始化与时间戳失配恢复）。
+    async fn refresh_state_from_server(&self) -> std::result::Result<(), SdkError> {
+        let response_data = self
+            .rpc
+            .call_with_response(
+                ApiMethodId::ApiUpdatesGetstate as i32,
+                UpdatesGetStateRequest {}.encode_to_vec(),
+            )
+            .await?;
+        let response =
+            UpdatesGetStateResponse::decode(response_data.as_slice()).map_err(|err| {
+                SdkError::Serialization(format!("decode UpdatesGetStateResponse failed: {}", err))
+            })?;
+        if let Some(state) = response.result {
+            let mut state_machine = self.state_machine.lock();
+            let _ = state_machine.apply_state(Some(&state));
+        }
+        Ok(())
+    }
+
+    /// 触发 getChannelDifference（§2.2.7）
+    pub async fn trigger_get_channel_difference(
+        &self,
+        channel_id: i64,
+    ) -> std::result::Result<(), SdkError> {
+        if self.connection_state() != ConnectionState::Authenticated {
+            self.need_get_diff.store(true, Ordering::Release);
+            debug!(
+                channel_id,
+                state = ?self.connection_state(),
+                "skip getChannelDifference because connection is not authenticated"
+            );
+            return Ok(());
+        }
+
+        if channel_id <= 0 {
+            return Err(SdkError::invalid_input(
+                "channel_id must be positive for getChannelDifference",
+            ));
+        }
+
+        let mut iterations = 0u32;
+        let max_iterations = self.config.max_difference_recursion.max(1) as u32;
+        loop {
+            if iterations >= max_iterations {
+                warn!(
+                    channel_id,
+                    max_iterations, "getChannelDifference reached recursion cap"
+                );
+                break;
+            }
+            iterations += 1;
+
+            let pts = self
+                .storage
+                .get_channel_pts(channel_id)
+                .await
+                .unwrap_or(0)
+                .max(0);
+            let request = UpdatesGetChannelDifferenceRequest {
+                force: Some(true),
+                channel: Some(InputChannel {
+                    kind: Some(input_channel::Kind::InputChannel(InputChannelCtor {
+                        channel_id,
+                        access_hash: 0,
+                        app_id: None,
+                    })),
+                }),
+                filter: Some(ChannelMessagesFilter {
+                    kind: Some(channel_messages_filter::Kind::ChannelMessagesFilterEmpty(
+                        ChannelMessagesFilterEmptyCtor {},
+                    )),
+                }),
+                pts,
+                limit: self.config.get_channel_difference_limit.max(1),
+            };
+
+            let response_data = self
+                .rpc
+                .call_with_response(
+                    ApiMethodId::ApiUpdatesGetchanneldifference as i32,
+                    request.encode_to_vec(),
+                )
+                .await?;
+            let response = UpdatesGetChannelDifferenceResponse::decode(response_data.as_slice())
+                .map_err(|err| {
+                    SdkError::Serialization(format!(
+                        "decode UpdatesGetChannelDifferenceResponse failed: {}",
+                        err
+                    ))
+                })?;
+            let difference = response.result.ok_or_else(|| {
+                SdkError::Serialization("missing UpdatesChannelDifference in response".into())
+            })?;
+
+            let outcome = {
+                let mut state_machine = self.state_machine.lock();
+                state_machine.apply_channel_difference(channel_id, &difference)
+            };
+            let storage_events =
+                update_applier::apply_channel_difference_data(self.storage.as_ref(), &difference)
+                    .await?;
+            let emitted_events = storage_events.len();
+            for event in storage_events {
+                self.emit_update(event);
+            }
+            let current_pts = self.state_machine.lock().channel_pts(channel_id);
+            self.storage
+                .save_channel_pts(channel_id, current_pts)
+                .await?;
+            debug!(
+                channel_id,
+                emitted_events, current_pts, "channel difference data applied to storage"
+            );
+
+            if outcome != UpdateApplyOutcome::NeedChannelDifference {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// updatesTooLong 处理（§2.4.1）
+    pub async fn handle_too_long(&self) -> std::result::Result<(), SdkError> {
+        if self
+            .is_rebuilding
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            debug!("tooLong rebuild already in progress, skipping duplicate trigger");
+            return Ok(());
+        }
+
+        let result = async {
+            self.rebuild_local_history_for_too_long().await?;
+            self.trigger_get_difference().await?;
+            self.emit_update(SdkUpdate::DatabaseRebuilt);
+            Ok(())
+        }
+        .await;
+
+        self.is_rebuilding.store(false, Ordering::Release);
+        result
+    }
+
+    async fn rebuild_local_history_for_too_long(&self) -> std::result::Result<(), SdkError> {
+        self.storage.cleanup_for_too_long().await?;
+        {
+            let mut queue = self.pending_queue.lock();
+            queue.clear(PendingUpdateType::Pts);
+            queue.clear(PendingUpdateType::Qts);
+            queue.clear(PendingUpdateType::Seq);
+            queue.clear(PendingUpdateType::ChannelPts);
+        }
+        self.emit_update(SdkUpdate::HistoryInvalidated {
+            peer_type: 0,
+            peer_id: 0,
+            min_id: 0,
+            max_id: i64::MAX,
+            reason: "updates_too_long_rebuild".to_string(),
+        });
+        Ok(())
+    }
+
+    /// 注册更新侦听器
+    pub fn register_listener(&self, listener: Arc<dyn UpdateListener>) {
+        let mut listeners = match self.listeners.write() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if listeners
+            .iter()
+            .any(|current| Arc::ptr_eq(current, &listener))
+        {
+            return;
+        }
+        listeners.push(listener);
+    }
+
+    /// 移除更新侦听器
+    pub fn unregister_listener(&self, listener: &Arc<dyn UpdateListener>) {
+        let mut listeners = match self.listeners.write() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        listeners.retain(|current| !Arc::ptr_eq(current, listener));
+    }
+
+    /// 获取当前状态快照
+    pub fn state_snapshot(&self) -> crate::update_state::UpdatesStateSnapshot {
+        self.state_machine.lock().state()
+    }
+
+    // ===== 内部方法 =====
+
+    /// 将 Updates 数据写入存储
+    async fn apply_to_storage(&self, updates: &UkUpdates) -> std::result::Result<(), SdkError> {
+        match updates.kind.as_ref() {
+            Some(uk_updates::Kind::UpdateShortMessage(value)) => {
+                if let Some(message) = local_message_from_short_message(value) {
+                    let events =
+                        update_applier::apply_single_update(self.storage.as_ref(), &message)
+                            .await?;
+                    let emitted_events = events.len();
+                    for event in events {
+                        self.emit_update(event);
+                    }
+                    debug!(
+                        message_id = message.message_id,
+                        peer_type = message.peer_type,
+                        peer_id = message.peer_id,
+                        emitted_events,
+                        "short message update applied to storage"
+                    );
+                }
+                return Ok(());
+            }
+            Some(uk_updates::Kind::UpdateShortChatMessage(value)) => {
+                if let Some(message) = local_message_from_short_chat_message(value) {
+                    let events =
+                        update_applier::apply_single_update(self.storage.as_ref(), &message)
+                            .await?;
+                    let emitted_events = events.len();
+                    for event in events {
+                        self.emit_update(event);
+                    }
+                    debug!(
+                        message_id = message.message_id,
+                        peer_type = message.peer_type,
+                        peer_id = message.peer_id,
+                        emitted_events,
+                        "short chat message update applied to storage"
+                    );
+                }
+                return Ok(());
+            }
+            Some(uk_updates::Kind::UpdateShortSentMessage(_)) => {
+                // UpdateShortSentMessage 仅包含摘要字段（无 peer/random_id），由 send RPC 路径处理确认。
+                return Ok(());
+            }
+            _ => {}
+        }
+
+        update_applier::apply_updates_peer_data(self.storage.as_ref(), updates).await?;
+        let update_list = extract_update_list(updates);
+        let updates_count = update_list.len();
+        let mut emitted_events = 0usize;
+
+        for update in update_list {
+            #[cfg(target_arch = "wasm32")]
+            self.validate_wasm_new_e2ee_update_before_commit(update)?;
+
+            let events = update_applier::apply_typed_update(self.storage.as_ref(), update).await?;
+
+            self.confirm_qts_for_applied_update(update).await?;
+
+            emitted_events += events.len();
+            for event in events {
+                self.emit_update(event);
+            }
+        }
+
+        debug!(updates_count, emitted_events, "updates applied to storage");
+        Ok(())
+    }
+
+    /// 持久化当前状态
+    #[allow(dead_code)]
+    async fn persist_state(&self) -> std::result::Result<(), SdkError> {
+        let snapshot = self.state_machine.lock().state();
+        self.storage
+            .save_updates_state(&LocalUpdatesState {
+                app_id: 0,
+                pts: snapshot.pts,
+                qts: snapshot.qts,
+                date: snapshot.date,
+                seq: snapshot.seq,
+            })
+            .await
+    }
+
+    /// 通知所有侦听器
+    #[allow(dead_code)]
+    fn emit_update(&self, update: SdkUpdate) {
+        let listeners = match self.listeners.read() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        for listener in listeners.iter() {
+            listener.on_update(update.clone());
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn validate_wasm_new_e2ee_difference_before_commit(
+        &self,
+        difference: &UpdatesDifference,
+    ) -> std::result::Result<(), SdkError> {
+        for encrypted in encrypted_messages_from_difference(difference) {
+            if let Some((chat_id, ciphertext)) = encrypted_message_payload(encrypted) {
+                validate_wasm_new_e2ee_ciphertext_shape(
+                    self.e2ee_metrics.as_ref(),
+                    chat_id,
+                    ciphertext,
+                )?;
+            }
+        }
+        for update in collect_confirmable_qts_updates_from_difference(difference) {
+            self.validate_wasm_new_e2ee_update_before_commit(update)?;
+        }
+        Ok(())
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn validate_wasm_new_e2ee_update_before_commit(
+        &self,
+        update: &UkUpdate,
+    ) -> std::result::Result<(), SdkError> {
+        let Some(uk_update::Kind::UpdateNewEncryptedMessage(value)) = update.kind.as_ref() else {
+            return Ok(());
+        };
+        let Some(message) = value.message.as_ref() else {
+            return Ok(());
+        };
+        if let Some((chat_id, ciphertext)) = encrypted_message_payload(message) {
+            validate_wasm_new_e2ee_ciphertext_shape(
+                self.e2ee_metrics.as_ref(),
+                chat_id,
+                ciphertext,
+            )?;
+        }
+        Ok(())
+    }
+
+    async fn confirm_qts_for_applied_update(
+        &self,
+        update: &UkUpdate,
+    ) -> std::result::Result<(), SdkError> {
+        let Some(qts) = qts_from_confirmable_update(update) else {
+            return Ok(());
+        };
+        if qts <= 0 {
+            return Ok(());
+        }
+
+        let payload = MessagesReceivedQueueRequest { max_qts: qts }.encode_to_vec();
+        self.rpc
+            .call_with_response(ApiMethodId::ApiMessagesReceivedqueue as i32, payload)
+            .await?;
+        self.e2ee_metrics.record_sync_batch();
+        debug!(qts, "confirmed qts after local encrypted update commit");
+        Ok(())
+    }
+
+    fn capture_pending_updates(&self, updates: &UkUpdates) {
+        let received_at = now_seconds();
+        let ttl_secs = self.config.pending_update_ttl_secs.min(i64::MAX as u64) as i64;
+        let expires_at = received_at.saturating_add(ttl_secs);
+        let entries = pending_updates_from_uk_updates(updates, received_at, expires_at);
+        if entries.is_empty() {
+            return;
+        }
+
+        let mut queue = self.pending_queue.lock();
+        for entry in entries {
+            let _ = queue.enqueue(entry);
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn encrypted_messages_from_difference(
+    difference: &UpdatesDifference,
+) -> Vec<&im_protocol::protocol::EncryptedMessage> {
+    let mut messages = Vec::new();
+    match difference.kind.as_ref() {
+        Some(updates_difference::Kind::UpdatesDifference(value)) => {
+            messages.extend(value.new_encrypted_messages.iter());
+        }
+        Some(updates_difference::Kind::UpdatesDifferenceSlice(value)) => {
+            messages.extend(value.new_encrypted_messages.iter());
+        }
+        _ => {}
+    }
+    messages
+}
+
+#[cfg(target_arch = "wasm32")]
+fn validate_wasm_new_e2ee_ciphertext_shape(
+    metrics: &E2eeMetrics,
+    chat_id: i64,
+    ciphertext: &[u8],
+) -> std::result::Result<(), SdkError> {
+    if ciphertext.first().copied() != Some(0xE2) {
+        return Ok(());
+    }
+    if ciphertext.len() >= 7 {
+        return Ok(());
+    }
+    metrics.record_rollback();
+    metrics.record_decrypt_failure();
+    Err(SdkError::Crypto(format!(
+        "private e2ee ciphertext too short for chat_id={chat_id}: {} bytes",
+        ciphertext.len()
+    )))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn encrypted_message_payload(
+    message: &im_protocol::protocol::EncryptedMessage,
+) -> Option<(i64, &[u8])> {
+    match message.kind.as_ref()? {
+        encrypted_message::Kind::EncryptedMessage(inner) => {
+            Some((i64::from(inner.chat_id), inner.bytes.as_slice()))
+        }
+        encrypted_message::Kind::EncryptedMessageService(inner) => {
+            Some((i64::from(inner.chat_id), inner.bytes.as_slice()))
+        }
+    }
+}
+
+fn local_state_to_proto(local: LocalUpdatesState) -> UpdatesState {
+    UpdatesState {
+        kind: Some(updates_state::Kind::UpdatesState(UpdatesStateCtor {
+            pts: local.pts,
+            qts: local.qts,
+            date: local.date,
+            seq: local.seq,
+            unread_count: 0,
+        })),
+    }
+}
+
+fn local_message_from_short_message(update: &UpdateShortMessageCtor) -> Option<LocalMessage> {
+    if update.id <= 0 || update.user_id <= 0 {
+        return None;
+    }
+
+    Some(LocalMessage {
+        app_id: 0,
+        message_id: i64::from(update.id),
+        peer_type: 1,
+        peer_id: update.user_id,
+        from_id_type: 1,
+        from_id: update.user_id,
+        date: i64::from(update.date),
+        message_text: (!update.message.is_empty()).then_some(update.message.clone()),
+        media_type: 0,
+        media_data: None,
+        reply_to_msg_id: None,
+        reply_to_peer_id: None,
+        reply_to_type: None,
+        fwd_from_data: update.fwd_from.as_ref().map(Message::encode_to_vec),
+        entities_data: encode_entities_to_bytes(update.entities.as_slice()),
+        reply_markup_data: None,
+        is_outgoing: update.out.unwrap_or(false),
+        is_mentioned: update.mentioned.unwrap_or(false),
+        is_media_unread: update.media_unread.unwrap_or(false),
+        is_silent: update.silent.unwrap_or(false),
+        is_post: false,
+        is_pinned: false,
+        is_e2e: false,
+        is_pending: false,
+        is_service: false,
+        edit_date: None,
+        views: None,
+        forwards: None,
+        grouped_id: None,
+        post_author: None,
+        via_bot_id: update.via_bot_id,
+        ttl_period: update.ttl_period,
+        reactions_data: None,
+        replies_data: None,
+        action_type: None,
+        action_data: None,
+        local_request_id: None,
+        pending_request_status: None,
+        raw_data: Some(update.encode_to_vec()),
+        created_at: now_seconds(),
+    })
+}
+
+fn local_message_from_short_chat_message(
+    update: &UpdateShortChatMessageCtor,
+) -> Option<LocalMessage> {
+    if update.id <= 0 || update.chat_id <= 0 {
+        return None;
+    }
+
+    Some(LocalMessage {
+        app_id: 0,
+        message_id: i64::from(update.id),
+        peer_type: 2,
+        peer_id: update.chat_id,
+        from_id_type: 1,
+        from_id: update.from_id,
+        date: i64::from(update.date),
+        message_text: (!update.message.is_empty()).then_some(update.message.clone()),
+        media_type: 0,
+        media_data: None,
+        reply_to_msg_id: None,
+        reply_to_peer_id: None,
+        reply_to_type: None,
+        fwd_from_data: update.fwd_from.as_ref().map(Message::encode_to_vec),
+        entities_data: encode_entities_to_bytes(update.entities.as_slice()),
+        reply_markup_data: None,
+        is_outgoing: update.out.unwrap_or(false),
+        is_mentioned: update.mentioned.unwrap_or(false),
+        is_media_unread: update.media_unread.unwrap_or(false),
+        is_silent: update.silent.unwrap_or(false),
+        is_post: false,
+        is_pinned: false,
+        is_e2e: false,
+        is_pending: false,
+        is_service: false,
+        edit_date: None,
+        views: None,
+        forwards: None,
+        grouped_id: None,
+        post_author: None,
+        via_bot_id: update.via_bot_id,
+        ttl_period: update.ttl_period,
+        reactions_data: None,
+        replies_data: None,
+        action_type: None,
+        action_data: None,
+        local_request_id: None,
+        pending_request_status: None,
+        raw_data: Some(update.encode_to_vec()),
+        created_at: now_seconds(),
+    })
+}
+
+fn encode_entities_to_bytes<T: Message>(entities: &[T]) -> Option<Vec<u8>> {
+    if entities.is_empty() {
+        return None;
+    }
+    let mut output = Vec::new();
+    for entity in entities {
+        output.extend(entity.encode_to_vec());
+    }
+    Some(output)
+}
+
+fn now_seconds() -> i64 {
+    (crate::utils::current_timestamp_ms() / 1000) as i64
+}
+
+fn pending_updates_from_uk_updates(
+    updates: &UkUpdates,
+    received_at: i64,
+    expires_at: i64,
+) -> Vec<PendingUpdate> {
+    let mut entries = Vec::new();
+    match updates.kind.as_ref() {
+        Some(uk_updates::Kind::UpdateShortMessage(value)) => {
+            entries.push(PendingUpdate {
+                update_type: PendingUpdateType::Pts,
+                sequence_value: i64::from(value.pts),
+                pts_count: value.pts_count,
+                channel_id: None,
+                raw_data: updates.encode_to_vec(),
+                received_at,
+                expires_at,
+            });
+        }
+        Some(uk_updates::Kind::UpdateShortChatMessage(value)) => {
+            entries.push(PendingUpdate {
+                update_type: PendingUpdateType::Pts,
+                sequence_value: i64::from(value.pts),
+                pts_count: value.pts_count,
+                channel_id: None,
+                raw_data: updates.encode_to_vec(),
+                received_at,
+                expires_at,
+            });
+        }
+        Some(uk_updates::Kind::UpdateShortSentMessage(value)) => {
+            entries.push(PendingUpdate {
+                update_type: PendingUpdateType::Pts,
+                sequence_value: i64::from(value.pts),
+                pts_count: value.pts_count,
+                channel_id: None,
+                raw_data: updates.encode_to_vec(),
+                received_at,
+                expires_at,
+            });
+        }
+        Some(uk_updates::Kind::UpdateShort(value)) => {
+            if let Some(update) = value.update.as_ref() {
+                if let Some(entry) = pending_update_from_uk_update(
+                    update,
+                    i64::from(value.date),
+                    received_at,
+                    expires_at,
+                ) {
+                    entries.push(entry);
+                }
+            }
+        }
+        Some(uk_updates::Kind::Updates(value)) => {
+            for update in &value.updates {
+                if let Some(entry) = pending_update_from_uk_update(
+                    update,
+                    i64::from(value.seq),
+                    received_at,
+                    expires_at,
+                ) {
+                    entries.push(entry);
+                }
+            }
+            if entries.is_empty() {
+                entries.push(PendingUpdate {
+                    update_type: PendingUpdateType::Seq,
+                    sequence_value: i64::from(value.seq),
+                    pts_count: 0,
+                    channel_id: None,
+                    raw_data: updates.encode_to_vec(),
+                    received_at,
+                    expires_at,
+                });
+            }
+        }
+        Some(uk_updates::Kind::UpdatesCombined(value)) => {
+            for update in &value.updates {
+                if let Some(entry) = pending_update_from_uk_update(
+                    update,
+                    i64::from(value.seq),
+                    received_at,
+                    expires_at,
+                ) {
+                    entries.push(entry);
+                }
+            }
+            if entries.is_empty() {
+                entries.push(PendingUpdate {
+                    update_type: PendingUpdateType::Seq,
+                    sequence_value: i64::from(value.seq),
+                    pts_count: 0,
+                    channel_id: None,
+                    raw_data: updates.encode_to_vec(),
+                    received_at,
+                    expires_at,
+                });
+            }
+        }
+        Some(uk_updates::Kind::UpdatesTooLong(_)) | None => {}
+    }
+    entries
+}
+
+fn qts_from_confirmable_update(update: &UkUpdate) -> Option<i32> {
+    match update.kind.as_ref()? {
+        uk_update::Kind::UpdateNewEncryptedMessage(value) => Some(value.qts),
+        uk_update::Kind::UpdateBotNewBusinessMessage(value) => Some(value.qts),
+        _ => None,
+    }
+}
+
+fn pending_update_from_uk_update(
+    update: &UkUpdate,
+    fallback_sequence: i64,
+    received_at: i64,
+    expires_at: i64,
+) -> Option<PendingUpdate> {
+    let (update_type, sequence_value, pts_count, channel_id) = match update.kind.as_ref() {
+        Some(uk_update::Kind::UpdateNewMessage(value)) => (
+            PendingUpdateType::Pts,
+            i64::from(value.pts),
+            value.pts_count,
+            None,
+        ),
+        Some(uk_update::Kind::UpdateReadHistoryInbox(value)) => (
+            PendingUpdateType::Pts,
+            i64::from(value.pts),
+            value.pts_count,
+            None,
+        ),
+        Some(uk_update::Kind::UpdateReadHistoryOutbox(value)) => (
+            PendingUpdateType::Pts,
+            i64::from(value.pts),
+            value.pts_count,
+            None,
+        ),
+        Some(uk_update::Kind::UpdateReadMessagesContents(value)) => (
+            PendingUpdateType::Pts,
+            i64::from(value.pts),
+            value.pts_count,
+            None,
+        ),
+        Some(uk_update::Kind::UpdateDialogState(value)) => {
+            (PendingUpdateType::Pts, i64::from(value.pts), 1, None)
+        }
+        Some(uk_update::Kind::UpdateReadChannelInbox(value)) => (
+            PendingUpdateType::ChannelPts,
+            i64::from(value.pts),
+            0,
+            Some(value.channel_id),
+        ),
+        Some(uk_update::Kind::UpdateChannelTooLong(value)) => (
+            PendingUpdateType::ChannelPts,
+            i64::from(value.pts.unwrap_or_default()),
+            0,
+            Some(value.channel_id),
+        ),
+        Some(uk_update::Kind::UpdateNewEncryptedMessage(value)) => {
+            (PendingUpdateType::Qts, i64::from(value.qts), 1, None)
+        }
+        Some(uk_update::Kind::UpdateEncryptedMessagesRead(value)) => {
+            (PendingUpdateType::Qts, i64::from(value.date), 1, None)
+        }
+        Some(uk_update::Kind::UpdatePtsChanged(_)) => {
+            (PendingUpdateType::Seq, fallback_sequence, 0, None)
+        }
+        _ => return None,
+    };
+
+    Some(PendingUpdate {
+        update_type,
+        sequence_value,
+        pts_count,
+        channel_id,
+        raw_data: update.encode_to_vec(),
+        received_at,
+        expires_at,
+    })
+}
+
+fn extract_update_list(updates: &UkUpdates) -> Vec<&UkUpdate> {
+    match updates.kind.as_ref() {
+        Some(uk_updates::Kind::UpdateShort(update)) => update
+            .update
+            .as_ref()
+            .map(|single| vec![single])
+            .unwrap_or_default(),
+        Some(uk_updates::Kind::Updates(update)) => update.updates.iter().collect(),
+        Some(uk_updates::Kind::UpdatesCombined(update)) => update.updates.iter().collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn collect_channel_ids_from_uk_updates(updates: &UkUpdates) -> Vec<i64> {
+    let mut channel_ids = HashSet::new();
+    for update in extract_update_list(updates) {
+        collect_channel_ids_from_update(update, &mut channel_ids);
+    }
+    let mut ids: Vec<i64> = channel_ids.into_iter().collect();
+    ids.sort_unstable();
+    ids
+}
+
+fn collect_message_id_ack_random_ids_from_updates(updates: &UkUpdates) -> Vec<i64> {
+    let mut random_ids = Vec::new();
+    for update in extract_update_list(updates) {
+        if let Some(uk_update::Kind::UpdateMessageId(value)) = update.kind.as_ref() {
+            if value.random_id > 0 {
+                random_ids.push(value.random_id);
+            }
+        }
+    }
+    random_ids.sort_unstable();
+    random_ids.dedup();
+    random_ids
+}
+
+fn collect_channel_ids_from_difference(difference: &UpdatesDifference) -> Vec<i64> {
+    let mut channel_ids = HashSet::new();
+    match difference.kind.as_ref() {
+        Some(updates_difference::Kind::UpdatesDifference(diff)) => {
+            for update in &diff.other_updates {
+                collect_channel_ids_from_update(update, &mut channel_ids);
+            }
+        }
+        Some(updates_difference::Kind::UpdatesDifferenceSlice(diff)) => {
+            for update in &diff.other_updates {
+                collect_channel_ids_from_update(update, &mut channel_ids);
+            }
+        }
+        _ => {}
+    }
+    let mut ids: Vec<i64> = channel_ids.into_iter().collect();
+    ids.sort_unstable();
+    ids
+}
+
+fn collect_confirmable_qts_updates_from_difference(
+    difference: &UpdatesDifference,
+) -> Vec<&UkUpdate> {
+    let mut updates = Vec::new();
+    match difference.kind.as_ref() {
+        Some(updates_difference::Kind::UpdatesDifference(diff)) => {
+            updates.extend(diff.other_updates.iter().filter(|update| {
+                qts_from_confirmable_update(update)
+                    .map(|qts| qts > 0)
+                    .unwrap_or(false)
+            }));
+        }
+        Some(updates_difference::Kind::UpdatesDifferenceSlice(diff)) => {
+            updates.extend(diff.other_updates.iter().filter(|update| {
+                qts_from_confirmable_update(update)
+                    .map(|qts| qts > 0)
+                    .unwrap_or(false)
+            }));
+        }
+        _ => {}
+    }
+    updates
+}
+
+fn is_difference_too_long(difference: &UpdatesDifference) -> bool {
+    matches!(
+        difference.kind.as_ref(),
+        Some(updates_difference::Kind::UpdatesDifferenceTooLong(_))
+    )
+}
+
+fn collect_message_id_ack_random_ids_from_difference(difference: &UpdatesDifference) -> Vec<i64> {
+    let mut random_ids = Vec::new();
+    let mut collect_from_updates = |updates: &[UkUpdate]| {
+        for update in updates {
+            if let Some(uk_update::Kind::UpdateMessageId(value)) = update.kind.as_ref() {
+                if value.random_id > 0 {
+                    random_ids.push(value.random_id);
+                }
+            }
+        }
+    };
+
+    match difference.kind.as_ref() {
+        Some(updates_difference::Kind::UpdatesDifference(diff)) => {
+            collect_from_updates(diff.other_updates.as_slice());
+        }
+        Some(updates_difference::Kind::UpdatesDifferenceSlice(diff)) => {
+            collect_from_updates(diff.other_updates.as_slice());
+        }
+        _ => {}
+    }
+
+    random_ids.sort_unstable();
+    random_ids.dedup();
+    random_ids
+}
+
+fn collect_channel_ids_from_update(update: &UkUpdate, target: &mut HashSet<i64>) {
+    match update.kind.as_ref() {
+        Some(uk_update::Kind::UpdateReadChannelInbox(value)) => {
+            if value.channel_id > 0 {
+                target.insert(value.channel_id);
+            }
+        }
+        Some(uk_update::Kind::UpdateChannelReadMessagesContents(value)) => {
+            if value.channel_id > 0 {
+                target.insert(value.channel_id);
+            }
+        }
+        Some(uk_update::Kind::UpdateChannelTooLong(value)) => {
+            if value.channel_id > 0 {
+                target.insert(value.channel_id);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn is_persistent_timestamp_invalid(err: &SdkError) -> bool {
+    matches!(
+        err,
+        SdkError::Api { code: 400, message } if message.contains("PERSISTENT_TIMESTAMP_INVALID")
+    )
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::{RpcTimeoutChecker, UpdatesSyncManager};
+    use crate::errors::{Result as SdkResult, SdkError};
+    use crate::group_channel_session::SessionRpcTransport;
+    use crate::messaging_client::ConnectionState;
+    use crate::updates::native_storage::RusqliteUpdatesStorage;
+    use crate::updates::storage::UpdatesStorage;
+    use crate::updates::types::{
+        LocalDialog, LocalMessage, LocalUpdatesState, PendingUpdateType, SdkUpdate, UpdateListener,
+    };
+    use crate::updates::UpdatesConfig;
+    use async_trait::async_trait;
+    use im_protocol::protocol::{
+        dialog, encrypted_chat, encrypted_message, peer, uk_message, uk_update, uk_updates,
+        updates_channel_difference, updates_difference, updates_state, ApiMethodId, Dialog,
+        DialogCtor, EncryptedChat, EncryptedChatEmptyCtor, EncryptedMessage, EncryptedMessageCtor,
+        MessageCtor, Peer, PeerChannelCtor, PeerUserCtor, UkMessage, UkUpdate, UkUpdates,
+        UpdateDialogStateCtor, UpdateEncryptionCtor, UpdateMessageIdCtor,
+        UpdateNewEncryptedMessageCtor, UpdateNewMessageCtor, UpdateShortChatMessageCtor,
+        UpdateShortMessageCtor, UpdatesChannelDifference, UpdatesChannelDifferenceCtor,
+        UpdatesChannelDifferenceTooLongCtor, UpdatesCtor, UpdatesDifference, UpdatesDifferenceCtor,
+        UpdatesDifferenceSliceCtor, UpdatesDifferenceTooLongCtor,
+        UpdatesGetChannelDifferenceResponse, UpdatesGetDifferenceRequest,
+        UpdatesGetDifferenceResponse, UpdatesGetStateResponse, UpdatesState, UpdatesStateCtor,
+        UpdatesTooLongCtor,
+    };
+    use prost::Message;
+    use std::collections::VecDeque;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    use tempfile::tempdir;
+
+    enum MockRpcResponse {
+        Success(Vec<u8>),
+        Error(SdkError),
+    }
+
+    struct MockRpcTransport {
+        responses: Mutex<VecDeque<MockRpcResponse>>,
+        call_with_response_methods: Mutex<Vec<i32>>,
+        call_with_response_payloads: Mutex<Vec<(i32, Vec<u8>)>>,
+    }
+
+    impl MockRpcTransport {
+        fn with_response(response: Vec<u8>) -> Self {
+            Self::with_responses(vec![response])
+        }
+
+        fn with_responses(responses: Vec<Vec<u8>>) -> Self {
+            let responses = responses
+                .into_iter()
+                .map(MockRpcResponse::Success)
+                .collect::<Vec<_>>();
+            Self::with_mock_responses(responses)
+        }
+
+        fn with_mock_responses(responses: Vec<MockRpcResponse>) -> Self {
+            Self {
+                responses: Mutex::new(responses.into()),
+                call_with_response_methods: Mutex::new(Vec::new()),
+                call_with_response_payloads: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn method_call_count(&self, method_id: i32) -> usize {
+            self.call_with_response_methods
+                .lock()
+                .expect("rpc call methods lock")
+                .iter()
+                .filter(|current| **current == method_id)
+                .count()
+        }
+
+        fn method_payloads(&self, method_id: i32) -> Vec<Vec<u8>> {
+            self.call_with_response_payloads
+                .lock()
+                .expect("rpc call payloads lock")
+                .iter()
+                .filter(|(current_method_id, _)| *current_method_id == method_id)
+                .map(|(_, payload)| payload.clone())
+                .collect()
+        }
+    }
+
+    #[async_trait(?Send)]
+    impl SessionRpcTransport for MockRpcTransport {
+        async fn call(&self, _method_id: i32, _payload: Vec<u8>) -> SdkResult<i64> {
+            Ok(1)
+        }
+
+        async fn call_with_response(&self, method_id: i32, payload: Vec<u8>) -> SdkResult<Vec<u8>> {
+            self.call_with_response_methods
+                .lock()
+                .expect("rpc call methods lock")
+                .push(method_id);
+            self.call_with_response_payloads
+                .lock()
+                .expect("rpc call payloads lock")
+                .push((method_id, payload));
+            match self
+                .responses
+                .lock()
+                .expect("rpc responses lock")
+                .pop_front()
+                .ok_or_else(|| {
+                    SdkError::network(format!(
+                        "mock call_with_response missing response for method {}",
+                        method_id
+                    ))
+                })? {
+                MockRpcResponse::Success(response) => Ok(response),
+                MockRpcResponse::Error(err) => Err(err),
+            }
+        }
+    }
+
+    #[derive(Default)]
+    struct RecordingListener {
+        updates: Mutex<Vec<SdkUpdate>>,
+    }
+
+    impl RecordingListener {
+        fn has_new_message(&self, peer_type: i32, peer_id: i64, message_id: i64) -> bool {
+            self.updates
+                .lock()
+                .expect("listener updates lock")
+                .iter()
+                .any(|update| match update {
+                    SdkUpdate::NewMessage { message } => {
+                        message.peer_type == peer_type
+                            && message.peer_id == peer_id
+                            && message.message_id == message_id
+                    }
+                    _ => false,
+                })
+        }
+
+        fn has_dialog_updated(&self, peer_type: i32, peer_id: i64, top_message: i64) -> bool {
+            self.updates
+                .lock()
+                .expect("listener updates lock")
+                .iter()
+                .any(|update| match update {
+                    SdkUpdate::DialogUpdated { dialog } => {
+                        dialog.peer_type == peer_type
+                            && dialog.peer_id == peer_id
+                            && dialog.top_message == top_message
+                    }
+                    _ => false,
+                })
+        }
+
+        fn has_database_rebuilt(&self) -> bool {
+            self.updates
+                .lock()
+                .expect("listener updates lock")
+                .iter()
+                .any(|update| matches!(update, SdkUpdate::DatabaseRebuilt))
+        }
+
+        fn has_history_invalidated(&self, expected_reason: &str) -> bool {
+            self.updates
+                .lock()
+                .expect("listener updates lock")
+                .iter()
+                .any(|update| {
+                    matches!(
+                        update,
+                        SdkUpdate::HistoryInvalidated { reason, .. }
+                            if reason == expected_reason
+                    )
+                })
+        }
+
+        fn has_encrypted_session_gap(&self, expected_from_qts: i64, expected_to_qts: i64) -> bool {
+            self.updates
+                .lock()
+                .expect("listener updates lock")
+                .iter()
+                .any(|update| {
+                    matches!(
+                        update,
+                        SdkUpdate::EncryptedSessionGap {
+                            from_qts,
+                            to_qts,
+                            reason,
+                            ..
+                        } if *from_qts == expected_from_qts
+                            && *to_qts == expected_to_qts
+                            && reason == "get_difference_qts_gap"
+                    )
+                })
+        }
+
+        fn has_sync_completed_with_iterations(&self, expected_updates_applied: u32) -> bool {
+            self.updates
+                .lock()
+                .expect("listener updates lock")
+                .iter()
+                .any(|update| {
+                    matches!(
+                    update,
+                    SdkUpdate::SyncCompleted { updates_applied }
+                        if *updates_applied == expected_updates_applied
+                    )
+                })
+        }
+
+        fn has_connection_state(&self, expected: ConnectionState) -> bool {
+            self.updates
+                .lock()
+                .expect("listener updates lock")
+                .iter()
+                .any(|update| {
+                    matches!(
+                        update,
+                        SdkUpdate::ConnectionStateChanged { state } if state == &expected
+                    )
+                })
+        }
+    }
+
+    impl UpdateListener for RecordingListener {
+        fn on_update(&self, update: SdkUpdate) {
+            self.updates
+                .lock()
+                .expect("listener updates lock")
+                .push(update);
+        }
+    }
+
+    fn encode_channel_difference_response(channel_id: i64, message_id: i32) -> Vec<u8> {
+        UpdatesGetChannelDifferenceResponse {
+            result: Some(UpdatesChannelDifference {
+                kind: Some(updates_channel_difference::Kind::UpdatesChannelDifference(
+                    UpdatesChannelDifferenceCtor {
+                        r#final: Some(true),
+                        pts: 9,
+                        timeout: None,
+                        new_messages: vec![im_protocol::protocol::UkMessage {
+                            kind: Some(uk_message::Kind::Message(MessageCtor {
+                                id: message_id,
+                                peer_id: Some(Peer {
+                                    kind: Some(peer::Kind::PeerChannel(PeerChannelCtor {
+                                        channel_id,
+                                        app_id: None,
+                                    })),
+                                }),
+                                from_id: Some(Peer {
+                                    kind: Some(peer::Kind::PeerUser(PeerUserCtor {
+                                        user_id: 7,
+                                        app_id: None,
+                                    })),
+                                }),
+                                date: 1_700_000_200,
+                                message: "channel diff message".to_string(),
+                                ..Default::default()
+                            })),
+                        }],
+                        other_updates: vec![],
+                        chats: vec![],
+                        users: vec![],
+                    },
+                )),
+            }),
+        }
+        .encode_to_vec()
+    }
+
+    fn encode_difference_too_long_response(pts: i32) -> Vec<u8> {
+        UpdatesGetDifferenceResponse {
+            result: Some(UpdatesDifference {
+                kind: Some(updates_difference::Kind::UpdatesDifferenceTooLong(
+                    UpdatesDifferenceTooLongCtor { pts },
+                )),
+            }),
+        }
+        .encode_to_vec()
+    }
+
+    fn encode_channel_difference_too_long_response(
+        channel_id: i64,
+        pts: i32,
+        message_id: i32,
+    ) -> Vec<u8> {
+        UpdatesGetChannelDifferenceResponse {
+            result: Some(UpdatesChannelDifference {
+                kind: Some(
+                    updates_channel_difference::Kind::UpdatesChannelDifferenceTooLong(
+                        UpdatesChannelDifferenceTooLongCtor {
+                            r#final: Some(true),
+                            timeout: None,
+                            dialog: Some(Dialog {
+                                kind: Some(dialog::Kind::Dialog(DialogCtor {
+                                    peer: Some(Peer {
+                                        kind: Some(peer::Kind::PeerChannel(PeerChannelCtor {
+                                            channel_id,
+                                            app_id: None,
+                                        })),
+                                    }),
+                                    pts: Some(pts),
+                                    ..Default::default()
+                                })),
+                            }),
+                            messages: vec![UkMessage {
+                                kind: Some(uk_message::Kind::Message(MessageCtor {
+                                    id: message_id,
+                                    peer_id: Some(Peer {
+                                        kind: Some(peer::Kind::PeerChannel(PeerChannelCtor {
+                                            channel_id,
+                                            app_id: None,
+                                        })),
+                                    }),
+                                    from_id: Some(Peer {
+                                        kind: Some(peer::Kind::PeerUser(PeerUserCtor {
+                                            user_id: 7,
+                                            app_id: None,
+                                        })),
+                                    }),
+                                    date: 1_700_000_300,
+                                    message: "channel too long recovered".to_string(),
+                                    ..Default::default()
+                                })),
+                            }],
+                            chats: vec![],
+                            users: vec![],
+                        },
+                    ),
+                ),
+            }),
+        }
+        .encode_to_vec()
+    }
+
+    fn user_peer(user_id: i64) -> Peer {
+        Peer {
+            kind: Some(peer::Kind::PeerUser(PeerUserCtor {
+                user_id,
+                app_id: None,
+            })),
+        }
+    }
+
+    fn difference_state(pts: i32, qts: i32, date: i32, seq: i32) -> UpdatesState {
+        UpdatesState {
+            kind: Some(updates_state::Kind::UpdatesState(UpdatesStateCtor {
+                pts,
+                qts,
+                date,
+                seq,
+                unread_count: 0,
+            })),
+        }
+    }
+
+    fn encode_get_state_response(pts: i32, qts: i32, date: i32, seq: i32) -> Vec<u8> {
+        UpdatesGetStateResponse {
+            result: Some(difference_state(pts, qts, date, seq)),
+        }
+        .encode_to_vec()
+    }
+
+    fn short_message_update(
+        user_id: i64,
+        message_id: i32,
+        text: &str,
+        pts: i32,
+        pts_count: i32,
+        date: i32,
+    ) -> UkUpdates {
+        UkUpdates {
+            kind: Some(uk_updates::Kind::UpdateShortMessage(
+                UpdateShortMessageCtor {
+                    out: Some(false),
+                    mentioned: Some(false),
+                    media_unread: Some(false),
+                    silent: Some(false),
+                    id: message_id,
+                    user_id,
+                    message: text.to_string(),
+                    pts,
+                    pts_count,
+                    date,
+                    fwd_from: None,
+                    via_bot_id: None,
+                    reply_to: None,
+                    entities: vec![],
+                    ttl_period: None,
+                },
+            )),
+        }
+    }
+
+    fn short_chat_message_update(
+        chat_id: i64,
+        from_id: i64,
+        message_id: i32,
+        text: &str,
+        pts: i32,
+        pts_count: i32,
+        date: i32,
+    ) -> UkUpdates {
+        UkUpdates {
+            kind: Some(uk_updates::Kind::UpdateShortChatMessage(
+                UpdateShortChatMessageCtor {
+                    out: Some(false),
+                    mentioned: Some(false),
+                    media_unread: Some(false),
+                    silent: Some(false),
+                    id: message_id,
+                    from_id,
+                    chat_id,
+                    message: text.to_string(),
+                    pts,
+                    pts_count,
+                    date,
+                    fwd_from: None,
+                    via_bot_id: None,
+                    reply_to: None,
+                    entities: vec![],
+                    ttl_period: None,
+                },
+            )),
+        }
+    }
+
+    fn encode_difference_response_with_message(
+        peer_user_id: i64,
+        message_id: i32,
+        text: &str,
+        pts: i32,
+        qts: i32,
+        date: i32,
+        seq: i32,
+    ) -> Vec<u8> {
+        UpdatesGetDifferenceResponse {
+            result: Some(UpdatesDifference {
+                kind: Some(updates_difference::Kind::UpdatesDifference(
+                    UpdatesDifferenceCtor {
+                        new_messages: vec![UkMessage {
+                            kind: Some(uk_message::Kind::Message(MessageCtor {
+                                id: message_id,
+                                peer_id: Some(user_peer(peer_user_id)),
+                                from_id: Some(user_peer(peer_user_id)),
+                                date,
+                                message: text.to_string(),
+                                ..Default::default()
+                            })),
+                        }],
+                        new_encrypted_messages: vec![],
+                        other_updates: vec![],
+                        chats: vec![],
+                        users: vec![],
+                        state: Some(difference_state(pts, qts, date, seq)),
+                    },
+                )),
+            }),
+        }
+        .encode_to_vec()
+    }
+
+    fn encode_difference_response_with_message_id_ack(
+        random_id: i64,
+        pts: i32,
+        qts: i32,
+        date: i32,
+        seq: i32,
+    ) -> Vec<u8> {
+        UpdatesGetDifferenceResponse {
+            result: Some(UpdatesDifference {
+                kind: Some(updates_difference::Kind::UpdatesDifference(
+                    UpdatesDifferenceCtor {
+                        new_messages: vec![],
+                        new_encrypted_messages: vec![],
+                        other_updates: vec![UkUpdate {
+                            kind: Some(uk_update::Kind::UpdateMessageId(UpdateMessageIdCtor {
+                                id: 100,
+                                random_id,
+                            })),
+                        }],
+                        chats: vec![],
+                        users: vec![],
+                        state: Some(difference_state(pts, qts, date, seq)),
+                    },
+                )),
+            }),
+        }
+        .encode_to_vec()
+    }
+
+    fn encode_difference_response_with_update_encryption(
+        chat_id: i32,
+        pts: i32,
+        qts: i32,
+        date: i32,
+        seq: i32,
+    ) -> Vec<u8> {
+        UpdatesGetDifferenceResponse {
+            result: Some(UpdatesDifference {
+                kind: Some(updates_difference::Kind::UpdatesDifference(
+                    UpdatesDifferenceCtor {
+                        new_messages: vec![],
+                        new_encrypted_messages: vec![],
+                        other_updates: vec![UkUpdate {
+                            kind: Some(uk_update::Kind::UpdateEncryption(UpdateEncryptionCtor {
+                                chat: Some(EncryptedChat {
+                                    kind: Some(encrypted_chat::Kind::EncryptedChatEmpty(
+                                        EncryptedChatEmptyCtor { id: chat_id },
+                                    )),
+                                }),
+                                date,
+                            })),
+                        }],
+                        chats: vec![],
+                        users: vec![],
+                        state: Some(difference_state(pts, qts, date, seq)),
+                    },
+                )),
+            }),
+        }
+        .encode_to_vec()
+    }
+
+    fn encode_difference_response_with_bulk_messages(
+        peer_user_id: i64,
+        count: i32,
+        pts: i32,
+        qts: i32,
+        date: i32,
+        seq: i32,
+    ) -> Vec<u8> {
+        let mut messages = Vec::with_capacity(count.max(0) as usize);
+        for index in 0..count.max(0) {
+            let message_id = index + 1;
+            messages.push(UkMessage {
+                kind: Some(uk_message::Kind::Message(MessageCtor {
+                    id: message_id,
+                    peer_id: Some(user_peer(peer_user_id)),
+                    from_id: Some(user_peer(peer_user_id)),
+                    date,
+                    message: format!("bulk-diff-message-{message_id}"),
+                    ..Default::default()
+                })),
+            });
+        }
+
+        UpdatesGetDifferenceResponse {
+            result: Some(UpdatesDifference {
+                kind: Some(updates_difference::Kind::UpdatesDifference(
+                    UpdatesDifferenceCtor {
+                        new_messages: messages,
+                        new_encrypted_messages: vec![],
+                        other_updates: vec![],
+                        chats: vec![],
+                        users: vec![],
+                        state: Some(difference_state(pts, qts, date, seq)),
+                    },
+                )),
+            }),
+        }
+        .encode_to_vec()
+    }
+
+    fn encode_difference_slice_response(pts: i32, qts: i32, date: i32, seq: i32) -> Vec<u8> {
+        UpdatesGetDifferenceResponse {
+            result: Some(UpdatesDifference {
+                kind: Some(updates_difference::Kind::UpdatesDifferenceSlice(
+                    UpdatesDifferenceSliceCtor {
+                        new_messages: vec![],
+                        new_encrypted_messages: vec![],
+                        other_updates: vec![],
+                        chats: vec![],
+                        users: vec![],
+                        intermediate_state: Some(difference_state(pts, qts, date, seq)),
+                    },
+                )),
+            }),
+        }
+        .encode_to_vec()
+    }
+
+    fn sample_non_e2e_message(peer_type: i32, peer_id: i64, message_id: i64) -> LocalMessage {
+        LocalMessage {
+            app_id: 0,
+            message_id,
+            peer_type,
+            peer_id,
+            from_id_type: 1,
+            from_id: peer_id,
+            date: 1_700_000_000,
+            message_text: Some("seed old message".to_string()),
+            media_type: 0,
+            media_data: None,
+            reply_to_msg_id: None,
+            reply_to_peer_id: None,
+            reply_to_type: None,
+            fwd_from_data: None,
+            entities_data: None,
+            reply_markup_data: None,
+            is_outgoing: false,
+            is_mentioned: false,
+            is_media_unread: false,
+            is_silent: false,
+            is_post: false,
+            is_pinned: false,
+            is_e2e: false,
+            is_pending: false,
+            is_service: false,
+            edit_date: None,
+            views: None,
+            forwards: None,
+            grouped_id: None,
+            post_author: None,
+            via_bot_id: None,
+            ttl_period: None,
+            reactions_data: None,
+            replies_data: None,
+            action_type: None,
+            action_data: None,
+            local_request_id: None,
+            pending_request_status: None,
+            raw_data: None,
+            created_at: 1_700_000_000,
+        }
+    }
+
+    fn sample_dialog(
+        peer_type: i32,
+        peer_id: i64,
+        top_message: i64,
+        updated_at: i64,
+    ) -> LocalDialog {
+        LocalDialog {
+            app_id: 0,
+            peer_type,
+            peer_id,
+            top_message,
+            read_inbox_max: top_message.saturating_sub(3),
+            read_outbox_max: 0,
+            unread_count: 3,
+            unread_mentions: 0,
+            unread_reactions: 0,
+            pts: 0,
+            folder_id: 0,
+            ttl_period: None,
+            has_draft: false,
+            pinned_order: 0,
+            is_pinned: false,
+            is_unread_mark: false,
+            notify_mute_until: None,
+            notify_settings: None,
+            updated_at,
+        }
+    }
+
+    #[derive(Default)]
+    struct CountingTimeoutChecker {
+        ticks: AtomicUsize,
+    }
+
+    impl CountingTimeoutChecker {
+        fn tick_count(&self) -> usize {
+            self.ticks.load(Ordering::Acquire)
+        }
+    }
+
+    impl RpcTimeoutChecker for CountingTimeoutChecker {
+        fn check_and_invoke_timeouts(&self) -> std::result::Result<usize, SdkError> {
+            self.ticks.fetch_add(1, Ordering::AcqRel);
+            Ok(0)
+        }
+    }
+
+    #[tokio::test]
+    async fn trigger_get_channel_difference_applies_new_messages_to_storage() {
+        let dir = tempdir().expect("create temp dir");
+        let db_path = dir.path().join("updates.db");
+        let storage_impl = Arc::new(
+            RusqliteUpdatesStorage::open(db_path.to_str().expect("db path")).expect("open storage"),
+        );
+        let storage: Arc<dyn UpdatesStorage> = storage_impl;
+
+        let channel_id = 9301;
+        let message_id = 501;
+        let rpc: Arc<dyn SessionRpcTransport> = Arc::new(MockRpcTransport::with_response(
+            encode_channel_difference_response(channel_id, message_id),
+        ));
+        let manager = UpdatesSyncManager::new(storage.clone(), rpc, UpdatesConfig::default());
+
+        let listener = Arc::new(RecordingListener::default());
+        let listener_trait: Arc<dyn UpdateListener> = listener.clone();
+        manager.register_listener(listener_trait);
+
+        manager
+            .trigger_get_channel_difference(channel_id)
+            .await
+            .expect("trigger channel difference");
+
+        assert!(storage
+            .message_exists(3, channel_id, i64::from(message_id))
+            .await
+            .expect("channel message should be stored"));
+        assert_eq!(
+            storage
+                .get_channel_pts(channel_id)
+                .await
+                .expect("channel pts saved"),
+            9
+        );
+        assert!(listener.has_new_message(3, channel_id, i64::from(message_id)));
+    }
+
+    #[tokio::test]
+    async fn trigger_get_channel_difference_rejects_invalid_channel_id() {
+        let dir = tempdir().expect("create temp dir");
+        let db_path = dir.path().join("updates.db");
+        let storage_impl = Arc::new(
+            RusqliteUpdatesStorage::open(db_path.to_str().expect("db path")).expect("open storage"),
+        );
+        let storage: Arc<dyn UpdatesStorage> = storage_impl;
+        let rpc: Arc<dyn SessionRpcTransport> =
+            Arc::new(MockRpcTransport::with_response(Vec::new()));
+        let manager = UpdatesSyncManager::new(storage, rpc, UpdatesConfig::default());
+
+        let err = manager
+            .trigger_get_channel_difference(0)
+            .await
+            .expect_err("invalid channel_id should fail");
+        assert!(matches!(err, SdkError::InvalidInput(_)));
+    }
+
+    #[tokio::test]
+    async fn trigger_get_channel_difference_too_long_cleans_channel_history_and_restores_pts() {
+        let dir = tempdir().expect("create temp dir");
+        let db_path = dir.path().join("updates.db");
+        let storage_impl = Arc::new(
+            RusqliteUpdatesStorage::open(db_path.to_str().expect("db path")).expect("open storage"),
+        );
+        let storage: Arc<dyn UpdatesStorage> = storage_impl;
+
+        storage
+            .upsert_message(&sample_non_e2e_message(3, 9810, 101))
+            .await
+            .expect("seed channel message");
+        storage
+            .save_channel_pts(9810, 12)
+            .await
+            .expect("seed channel pts");
+
+        let rpc: Arc<dyn SessionRpcTransport> = Arc::new(MockRpcTransport::with_response(
+            encode_channel_difference_too_long_response(9810, 77, 202),
+        ));
+        let mut config = UpdatesConfig::default();
+        config.max_difference_recursion = 1;
+        let manager = UpdatesSyncManager::new(storage.clone(), rpc, config);
+
+        manager
+            .trigger_get_channel_difference(9810)
+            .await
+            .expect("channel too long should recover");
+
+        assert!(!storage
+            .message_exists(3, 9810, 101)
+            .await
+            .expect("old channel message should be cleaned"));
+        assert!(storage
+            .message_exists(3, 9810, 202)
+            .await
+            .expect("recovered channel message should be saved"));
+        assert_eq!(
+            storage
+                .get_channel_pts(9810)
+                .await
+                .expect("channel pts should be restored"),
+            77
+        );
+    }
+
+    #[tokio::test]
+    async fn handle_updates_realtime_path_persists_message_and_notifies_listener() {
+        let dir = tempdir().expect("create temp dir");
+        let db_path = dir.path().join("updates.db");
+        let storage_impl = Arc::new(
+            RusqliteUpdatesStorage::open(db_path.to_str().expect("db path")).expect("open storage"),
+        );
+        let storage: Arc<dyn UpdatesStorage> = storage_impl;
+        let rpc_impl = Arc::new(MockRpcTransport::with_responses(Vec::new()));
+        let rpc: Arc<dyn SessionRpcTransport> = rpc_impl.clone();
+        let manager = UpdatesSyncManager::new(storage.clone(), rpc, UpdatesConfig::default());
+
+        let listener = Arc::new(RecordingListener::default());
+        let listener_trait: Arc<dyn UpdateListener> = listener.clone();
+        manager.register_listener(listener_trait);
+
+        let updates = UkUpdates {
+            kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
+                updates: vec![UkUpdate {
+                    kind: Some(uk_update::Kind::UpdateNewMessage(UpdateNewMessageCtor {
+                        message: Some(UkMessage {
+                            kind: Some(uk_message::Kind::Message(MessageCtor {
+                                id: 777,
+                                peer_id: Some(Peer {
+                                    kind: Some(peer::Kind::PeerUser(PeerUserCtor {
+                                        user_id: 9901,
+                                        app_id: None,
+                                    })),
+                                }),
+                                from_id: Some(Peer {
+                                    kind: Some(peer::Kind::PeerUser(PeerUserCtor {
+                                        user_id: 9901,
+                                        app_id: None,
+                                    })),
+                                }),
+                                date: 1_700_300_123,
+                                message: "realtime update message".to_string(),
+                                ..Default::default()
+                            })),
+                        }),
+                        pts: 1,
+                        pts_count: 1,
+                    })),
+                }],
+                users: vec![],
+                chats: vec![],
+                date: 1_700_300_123,
+                seq: 1,
+            })),
+        };
+
+        manager
+            .handle_updates(&updates)
+            .await
+            .expect("handle updates should succeed");
+
+        assert!(storage
+            .message_exists(1, 9901, 777)
+            .await
+            .expect("new message should be persisted"));
+        assert!(listener.has_new_message(1, 9901, 777));
+
+        let state = storage
+            .get_updates_state()
+            .await
+            .expect("updates state should persist");
+        assert_eq!(state.seq, 1);
+        assert_eq!(state.date, 1_700_300_123);
+
+        assert_eq!(
+            rpc_impl.method_call_count(ApiMethodId::ApiUpdatesGetdifference as i32),
+            0,
+            "applied realtime updates should not trigger getDifference"
+        );
+    }
+
+    #[tokio::test]
+    async fn handle_updates_short_message_persists_message_and_notifies_listener() {
+        let dir = tempdir().expect("create temp dir");
+        let db_path = dir.path().join("updates.db");
+        let storage_impl = Arc::new(
+            RusqliteUpdatesStorage::open(db_path.to_str().expect("db path")).expect("open storage"),
+        );
+        let storage: Arc<dyn UpdatesStorage> = storage_impl;
+        let rpc: Arc<dyn SessionRpcTransport> =
+            Arc::new(MockRpcTransport::with_responses(Vec::new()));
+        let manager = UpdatesSyncManager::new(storage.clone(), rpc, UpdatesConfig::default());
+
+        let listener = Arc::new(RecordingListener::default());
+        let listener_trait: Arc<dyn UpdateListener> = listener.clone();
+        manager.register_listener(listener_trait);
+
+        manager
+            .handle_updates(&short_message_update(
+                8808,
+                345,
+                "short update",
+                1,
+                1,
+                1_700_400_001,
+            ))
+            .await
+            .expect("handle short message");
+
+        assert!(storage
+            .message_exists(1, 8808, 345)
+            .await
+            .expect("short message should persist"));
+        assert!(listener.has_new_message(1, 8808, 345));
+        assert!(listener.has_dialog_updated(1, 8808, 345));
+    }
+
+    #[tokio::test]
+    async fn handle_updates_short_chat_message_persists_message_and_notifies_listener() {
+        let dir = tempdir().expect("create temp dir");
+        let db_path = dir.path().join("updates.db");
+        let storage_impl = Arc::new(
+            RusqliteUpdatesStorage::open(db_path.to_str().expect("db path")).expect("open storage"),
+        );
+        let storage: Arc<dyn UpdatesStorage> = storage_impl;
+        let rpc: Arc<dyn SessionRpcTransport> =
+            Arc::new(MockRpcTransport::with_responses(Vec::new()));
+        let manager = UpdatesSyncManager::new(storage.clone(), rpc, UpdatesConfig::default());
+
+        let listener = Arc::new(RecordingListener::default());
+        let listener_trait: Arc<dyn UpdateListener> = listener.clone();
+        manager.register_listener(listener_trait);
+
+        manager
+            .handle_updates(&short_chat_message_update(
+                9909,
+                1201,
+                456,
+                "short chat update",
+                1,
+                1,
+                1_700_400_101,
+            ))
+            .await
+            .expect("handle short chat message");
+
+        assert!(storage
+            .message_exists(2, 9909, 456)
+            .await
+            .expect("short chat message should persist"));
+        assert!(listener.has_new_message(2, 9909, 456));
+        assert!(listener.has_dialog_updated(2, 9909, 456));
+    }
+
+    #[tokio::test]
+    async fn trigger_get_difference_applies_messages_and_emits_sync_completed() {
+        let dir = tempdir().expect("create temp dir");
+        let db_path = dir.path().join("updates.db");
+        let storage_impl = Arc::new(
+            RusqliteUpdatesStorage::open(db_path.to_str().expect("db path")).expect("open storage"),
+        );
+        let storage: Arc<dyn UpdatesStorage> = storage_impl;
+        let rpc_impl = Arc::new(MockRpcTransport::with_response(
+            encode_difference_response_with_message(8801, 601, "difference msg", 31, 7, 123, 9),
+        ));
+        let rpc: Arc<dyn SessionRpcTransport> = rpc_impl.clone();
+        let manager = UpdatesSyncManager::new(storage.clone(), rpc, UpdatesConfig::default());
+
+        let listener = Arc::new(RecordingListener::default());
+        let listener_trait: Arc<dyn UpdateListener> = listener.clone();
+        manager.register_listener(listener_trait);
+
+        manager
+            .trigger_get_difference()
+            .await
+            .expect("trigger difference should succeed");
+
+        assert!(storage
+            .message_exists(1, 8801, 601)
+            .await
+            .expect("difference message should be persisted"));
+        let state = storage
+            .get_updates_state()
+            .await
+            .expect("updates state should persist");
+        assert_eq!(state.pts, 31);
+        assert_eq!(state.qts, 7);
+        assert_eq!(state.date, 123);
+        assert_eq!(state.seq, 9);
+        assert!(listener.has_new_message(1, 8801, 601));
+        assert!(listener.has_sync_completed_with_iterations(1));
+        assert_eq!(
+            rpc_impl.method_call_count(ApiMethodId::ApiUpdatesGetdifference as i32),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn trigger_get_difference_uses_qts_state_and_never_pulls_mailbox() {
+        let dir = tempdir().expect("create temp dir");
+        let db_path = dir.path().join("updates.db");
+        let storage_impl = Arc::new(
+            RusqliteUpdatesStorage::open(db_path.to_str().expect("db path")).expect("open storage"),
+        );
+        let storage: Arc<dyn UpdatesStorage> = storage_impl;
+        storage
+            .save_updates_state(&LocalUpdatesState {
+                app_id: 0,
+                pts: 11,
+                qts: 5,
+                date: 123,
+                seq: 9,
+            })
+            .await
+            .expect("seed qts state");
+        let rpc_impl = Arc::new(MockRpcTransport::with_response(
+            UpdatesGetDifferenceResponse {
+                result: Some(UpdatesDifference {
+                    kind: Some(updates_difference::Kind::UpdatesDifference(
+                        UpdatesDifferenceCtor {
+                            new_messages: vec![],
+                            new_encrypted_messages: vec![],
+                            other_updates: vec![],
+                            chats: vec![],
+                            users: vec![],
+                            state: Some(difference_state(11, 5, 123, 9)),
+                        },
+                    )),
+                }),
+            }
+            .encode_to_vec(),
+        ));
+        let rpc: Arc<dyn SessionRpcTransport> = rpc_impl.clone();
+        let mut config = UpdatesConfig::default();
+        config.reconnect_get_difference = false;
+        let manager = UpdatesSyncManager::new(storage, rpc, config);
+
+        manager
+            .initialize()
+            .await
+            .expect("initialize from local qts state");
+
+        manager
+            .trigger_get_difference()
+            .await
+            .expect("qts difference should succeed");
+
+        let payloads = rpc_impl.method_payloads(ApiMethodId::ApiUpdatesGetdifference as i32);
+        assert_eq!(payloads.len(), 1);
+        let request =
+            UpdatesGetDifferenceRequest::decode(payloads[0].as_slice()).expect("decode request");
+        assert_eq!(request.pts, 11);
+        assert_eq!(request.qts, 5);
+        assert_eq!(request.date, 123);
+        assert_eq!(
+            rpc_impl.method_call_count(ApiMethodId::ApiP2pMailboxpull as i32),
+            0,
+            "Encrypted QTS recovery must not use P2P mailbox pull"
+        );
+        assert_eq!(
+            rpc_impl.method_call_count(ApiMethodId::ApiP2pMailboxackdelete as i32),
+            0,
+            "Encrypted QTS recovery must not use P2P mailbox ack-delete"
+        );
+    }
+
+    #[tokio::test]
+    async fn trigger_get_difference_emits_encrypted_session_gap_for_qts_slice() {
+        let dir = tempdir().expect("create temp dir");
+        let db_path = dir.path().join("updates.db");
+        let storage_impl = Arc::new(
+            RusqliteUpdatesStorage::open(db_path.to_str().expect("db path")).expect("open storage"),
+        );
+        let storage: Arc<dyn UpdatesStorage> = storage_impl;
+        storage
+            .save_updates_state(&LocalUpdatesState {
+                app_id: 0,
+                pts: 11,
+                qts: 5,
+                date: 123,
+                seq: 9,
+            })
+            .await
+            .expect("seed qts state");
+
+        let rpc_impl = Arc::new(MockRpcTransport::with_responses(vec![
+            UpdatesGetDifferenceResponse {
+                result: Some(UpdatesDifference {
+                    kind: Some(updates_difference::Kind::UpdatesDifferenceSlice(
+                        UpdatesDifferenceSliceCtor {
+                            new_messages: vec![],
+                            new_encrypted_messages: vec![],
+                            other_updates: vec![],
+                            chats: vec![],
+                            users: vec![],
+                            intermediate_state: Some(difference_state(11, 8, 124, 10)),
+                        },
+                    )),
+                }),
+            }
+            .encode_to_vec(),
+            UpdatesGetDifferenceResponse {
+                result: Some(UpdatesDifference {
+                    kind: Some(updates_difference::Kind::UpdatesDifference(
+                        UpdatesDifferenceCtor {
+                            new_messages: vec![],
+                            new_encrypted_messages: vec![],
+                            other_updates: vec![],
+                            chats: vec![],
+                            users: vec![],
+                            state: Some(difference_state(11, 8, 124, 10)),
+                        },
+                    )),
+                }),
+            }
+            .encode_to_vec(),
+        ]));
+        let rpc: Arc<dyn SessionRpcTransport> = rpc_impl.clone();
+        let mut config = UpdatesConfig::default();
+        config.reconnect_get_difference = false;
+        let manager = UpdatesSyncManager::new(storage, rpc, config);
+        let listener = Arc::new(RecordingListener::default());
+        let listener_trait: Arc<dyn UpdateListener> = listener.clone();
+        manager.register_listener(listener_trait);
+
+        manager
+            .initialize()
+            .await
+            .expect("initialize from local qts state");
+
+        manager
+            .trigger_get_difference()
+            .await
+            .expect("qts slice difference should succeed");
+
+        assert!(listener.has_encrypted_session_gap(5, 8));
+        assert!(listener.has_sync_completed_with_iterations(2));
+        assert_eq!(
+            rpc_impl.method_call_count(ApiMethodId::ApiUpdatesGetdifference as i32),
+            2
+        );
+    }
+
+    #[tokio::test]
+    async fn sdk_applies_update_encryption_difference_without_false_qts_gap() {
+        let dir = tempdir().expect("create temp dir");
+        let db_path = dir.path().join("updates.db");
+        let storage_impl = Arc::new(
+            RusqliteUpdatesStorage::open(db_path.to_str().expect("db path")).expect("open storage"),
+        );
+        let storage: Arc<dyn UpdatesStorage> = storage_impl;
+        storage
+            .save_updates_state(&LocalUpdatesState {
+                app_id: 0,
+                pts: 11,
+                qts: 5,
+                date: 123,
+                seq: 9,
+            })
+            .await
+            .expect("seed qts state");
+
+        let rpc_impl = Arc::new(MockRpcTransport::with_response(
+            encode_difference_response_with_update_encryption(9905, 11, 6, 124, 10),
+        ));
+        let rpc: Arc<dyn SessionRpcTransport> = rpc_impl.clone();
+        let mut config = UpdatesConfig::default();
+        config.reconnect_get_difference = false;
+        let manager = UpdatesSyncManager::new(storage.clone(), rpc, config);
+        let listener = Arc::new(RecordingListener::default());
+        let listener_trait: Arc<dyn UpdateListener> = listener.clone();
+        manager.register_listener(listener_trait);
+
+        manager
+            .initialize()
+            .await
+            .expect("initialize from local qts state");
+
+        manager
+            .trigger_get_difference()
+            .await
+            .expect("UpdateEncryption difference should apply without a false qts gap");
+
+        let state = storage
+            .get_updates_state()
+            .await
+            .expect("updates state should persist");
+        assert_eq!(state.qts, 6);
+        assert_eq!(manager.state_snapshot().qts, 6);
+        assert_eq!(
+            rpc_impl.method_call_count(ApiMethodId::ApiUpdatesGetdifference as i32),
+            1,
+            "UpdateEncryption must not trigger a follow-up getDifference qts gap loop"
+        );
+        assert_eq!(
+            rpc_impl.method_call_count(ApiMethodId::ApiMessagesReceivedqueue as i32),
+            0,
+            "UpdateEncryption qts_count=0 metadata must not be confirmed as an encrypted message"
+        );
+        assert!(
+            !listener.has_encrypted_session_gap(5, 6),
+            "UpdateEncryption qts_count=0 metadata must not emit a false qts gap"
+        );
+        assert!(listener.has_sync_completed_with_iterations(1));
+    }
+
+    #[tokio::test]
+    async fn encrypted_update_confirms_qts_after_local_commit() {
+        let dir = tempdir().expect("create temp dir");
+        let db_path = dir.path().join("updates.db");
+        let storage_impl = Arc::new(
+            RusqliteUpdatesStorage::open(db_path.to_str().expect("db path")).expect("open storage"),
+        );
+        let storage: Arc<dyn UpdatesStorage> = storage_impl;
+        let rpc_impl = Arc::new(MockRpcTransport::with_response(Vec::new()));
+        let rpc: Arc<dyn SessionRpcTransport> = rpc_impl.clone();
+        let manager = UpdatesSyncManager::new(storage.clone(), rpc, UpdatesConfig::default());
+
+        let updates = UkUpdates {
+            kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
+                updates: vec![UkUpdate {
+                    kind: Some(uk_update::Kind::UpdateNewEncryptedMessage(
+                        UpdateNewEncryptedMessageCtor {
+                            message: Some(EncryptedMessage {
+                                kind: Some(encrypted_message::Kind::EncryptedMessage(
+                                    EncryptedMessageCtor {
+                                        random_id: 910_007,
+                                        chat_id: 5002,
+                                        date: 1_700_000_667,
+                                        bytes: vec![1, 2, 3],
+                                        file: None,
+                                    },
+                                )),
+                            }),
+                            qts: 7,
+                        },
+                    )),
+                }],
+                users: vec![],
+                chats: vec![],
+                date: 1_700_000_667,
+                seq: 1,
+            })),
+        };
+
+        manager
+            .handle_updates(&updates)
+            .await
+            .expect("legacy encrypted update should commit and confirm qts");
+
+        assert!(storage
+            .message_exists(2, 5002, 910_007)
+            .await
+            .expect("encrypted placeholder should be persisted"));
+        assert_eq!(
+            rpc_impl.method_call_count(ApiMethodId::ApiMessagesReceivedqueue as i32),
+            1,
+            "successful encrypted commit must confirm qts"
+        );
+        let payloads = rpc_impl.method_payloads(ApiMethodId::ApiMessagesReceivedqueue as i32);
+        assert_eq!(payloads.len(), 1);
+        let request =
+            im_protocol::protocol::MessagesReceivedQueueRequest::decode(payloads[0].as_slice())
+                .expect("decode qts confirmation");
+        assert_eq!(request.max_qts, 7);
+        let metrics = manager.e2ee_metrics_snapshot();
+        assert_eq!(metrics.e2ee_sync_batch_total, 1);
+        assert_eq!(metrics.e2ee_sync_rollback_total, 0);
+        assert_eq!(metrics.decrypt_failure_total, 0);
+    }
+
+    #[tokio::test]
+    async fn trigger_get_difference_confirms_qts_after_encrypted_difference_commit() {
+        let dir = tempdir().expect("create temp dir");
+        let db_path = dir.path().join("updates.db");
+        let storage_impl = Arc::new(
+            RusqliteUpdatesStorage::open(db_path.to_str().expect("db path")).expect("open storage"),
+        );
+        let storage: Arc<dyn UpdatesStorage> = storage_impl;
+        let encrypted_update = UkUpdate {
+            kind: Some(uk_update::Kind::UpdateNewEncryptedMessage(
+                UpdateNewEncryptedMessageCtor {
+                    message: Some(EncryptedMessage {
+                        kind: Some(encrypted_message::Kind::EncryptedMessage(
+                            EncryptedMessageCtor {
+                                random_id: 910_009,
+                                chat_id: 5004,
+                                date: 1_700_000_669,
+                                bytes: vec![1, 2, 3, 4, 5],
+                                file: None,
+                            },
+                        )),
+                    }),
+                    qts: 9,
+                },
+            )),
+        };
+        let rpc_impl = Arc::new(MockRpcTransport::with_responses(vec![
+            encode_get_state_response(0, 0, 0, 0),
+            UpdatesGetDifferenceResponse {
+                result: Some(UpdatesDifference {
+                    kind: Some(updates_difference::Kind::UpdatesDifference(
+                        UpdatesDifferenceCtor {
+                            new_messages: vec![],
+                            new_encrypted_messages: vec![],
+                            other_updates: vec![encrypted_update],
+                            chats: vec![],
+                            users: vec![],
+                            state: Some(difference_state(0, 9, 1_700_000_669, 1)),
+                        },
+                    )),
+                }),
+            }
+            .encode_to_vec(),
+            Vec::new(),
+        ]));
+        let rpc: Arc<dyn SessionRpcTransport> = rpc_impl.clone();
+        let mut config = UpdatesConfig::default();
+        config.reconnect_get_difference = false;
+        let manager = UpdatesSyncManager::new(storage.clone(), rpc, config);
+
+        manager.initialize().await.expect("initialize manager");
+        manager
+            .trigger_get_difference()
+            .await
+            .expect("legacy encrypted difference should commit and confirm qts");
+
+        assert_eq!(
+            rpc_impl.method_call_count(ApiMethodId::ApiUpdatesGetstate as i32),
+            1,
+            "empty local state should be initialized via getState before getDifference"
+        );
+        assert!(storage
+            .message_exists(2, 5004, 910_009)
+            .await
+            .expect("encrypted placeholder should be persisted"));
+        assert_eq!(
+            rpc_impl.method_call_count(ApiMethodId::ApiMessagesReceivedqueue as i32),
+            1,
+            "successful encrypted difference commit must confirm qts"
+        );
+        let payloads = rpc_impl.method_payloads(ApiMethodId::ApiMessagesReceivedqueue as i32);
+        assert_eq!(payloads.len(), 1);
+        let request =
+            im_protocol::protocol::MessagesReceivedQueueRequest::decode(payloads[0].as_slice())
+                .expect("decode qts confirmation");
+        assert_eq!(request.max_qts, 9);
+        let state = storage
+            .get_updates_state()
+            .await
+            .expect("load updates state");
+        assert_eq!(state.qts, 9);
+        let metrics = manager.e2ee_metrics_snapshot();
+        assert_eq!(metrics.e2ee_sync_batch_total, 1);
+        assert_eq!(metrics.e2ee_sync_rollback_total, 0);
+        assert_eq!(metrics.decrypt_failure_total, 0);
+    }
+
+    #[tokio::test]
+    async fn trigger_get_difference_recovers_from_persistent_timestamp_invalid_once() {
+        let dir = tempdir().expect("create temp dir");
+        let db_path = dir.path().join("updates.db");
+        let storage_impl = Arc::new(
+            RusqliteUpdatesStorage::open(db_path.to_str().expect("db path")).expect("open storage"),
+        );
+        let storage: Arc<dyn UpdatesStorage> = storage_impl;
+
+        storage
+            .save_updates_state(&LocalUpdatesState {
+                app_id: 0,
+                pts: 9_999,
+                qts: 777,
+                date: 2_000_000_000,
+                seq: 777,
+            })
+            .await
+            .expect("seed invalid local state");
+
+        let rpc_impl = Arc::new(MockRpcTransport::with_mock_responses(vec![
+            MockRpcResponse::Error(SdkError::api(
+                400,
+                "RPC error: 400 - PERSISTENT_TIMESTAMP_INVALID".to_string(),
+            )),
+            MockRpcResponse::Success(encode_get_state_response(50, 6, 130, 11)),
+            MockRpcResponse::Success(encode_difference_response_with_message(
+                8802,
+                602,
+                "difference after recovery",
+                51,
+                6,
+                131,
+                12,
+            )),
+        ]));
+        let rpc: Arc<dyn SessionRpcTransport> = rpc_impl.clone();
+        let manager = UpdatesSyncManager::new(storage.clone(), rpc, UpdatesConfig::default());
+
+        manager
+            .trigger_get_difference()
+            .await
+            .expect("trigger difference should recover and succeed");
+
+        assert!(storage
+            .message_exists(1, 8802, 602)
+            .await
+            .expect("difference message should be persisted after recovery"));
+        let state = storage
+            .get_updates_state()
+            .await
+            .expect("updates state should persist");
+        assert_eq!(state.pts, 51);
+        assert_eq!(state.qts, 6);
+        assert_eq!(state.date, 131);
+        assert_eq!(state.seq, 12);
+        assert_eq!(
+            rpc_impl.method_call_count(ApiMethodId::ApiUpdatesGetdifference as i32),
+            2,
+            "one failed + one retried getDifference call expected"
+        );
+        assert_eq!(
+            rpc_impl.method_call_count(ApiMethodId::ApiUpdatesGetstate as i32),
+            1,
+            "recovery should refresh state via getState once"
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "performance test: run manually"]
+    async fn trigger_get_difference_processes_10000_updates_under_budget() {
+        let dir = tempdir().expect("create temp dir");
+        let db_path = dir.path().join("updates.db");
+        let storage_impl = Arc::new(
+            RusqliteUpdatesStorage::open(db_path.to_str().expect("db path")).expect("open storage"),
+        );
+        let storage: Arc<dyn UpdatesStorage> = storage_impl;
+        let total = 10_000;
+        let rpc_impl = Arc::new(MockRpcTransport::with_response(
+            encode_difference_response_with_bulk_messages(9100, total, total, 1, 222, 10),
+        ));
+        let rpc: Arc<dyn SessionRpcTransport> = rpc_impl;
+        let manager = UpdatesSyncManager::new(storage.clone(), rpc, UpdatesConfig::default());
+
+        let started_at = Instant::now();
+        manager
+            .trigger_get_difference()
+            .await
+            .expect("bulk getDifference should succeed");
+        let elapsed = started_at.elapsed();
+
+        assert!(storage
+            .message_exists(1, 9100, i64::from(total))
+            .await
+            .expect("latest bulk message should be stored"));
+        assert!(
+            elapsed <= Duration::from_secs(10),
+            "processing 10000 updates is slower than expected: {:?}",
+            elapsed
+        );
+    }
+
+    #[tokio::test]
+    async fn trigger_get_difference_stops_at_recursion_cap_for_slice() {
+        let dir = tempdir().expect("create temp dir");
+        let db_path = dir.path().join("updates.db");
+        let storage_impl = Arc::new(
+            RusqliteUpdatesStorage::open(db_path.to_str().expect("db path")).expect("open storage"),
+        );
+        let storage: Arc<dyn UpdatesStorage> = storage_impl;
+        let rpc_impl = Arc::new(MockRpcTransport::with_responses(vec![
+            encode_difference_slice_response(10, 2, 100, 5),
+            encode_difference_slice_response(20, 3, 101, 6),
+            encode_difference_slice_response(30, 4, 102, 7),
+        ]));
+        let rpc: Arc<dyn SessionRpcTransport> = rpc_impl.clone();
+        let mut config = UpdatesConfig::default();
+        config.max_difference_recursion = 2;
+        let manager = UpdatesSyncManager::new(storage.clone(), rpc, config);
+
+        let listener = Arc::new(RecordingListener::default());
+        let listener_trait: Arc<dyn UpdateListener> = listener.clone();
+        manager.register_listener(listener_trait);
+
+        manager
+            .trigger_get_difference()
+            .await
+            .expect("slice difference should terminate at recursion cap");
+
+        let state = storage
+            .get_updates_state()
+            .await
+            .expect("updates state should persist");
+        assert_eq!(state.pts, 20);
+        assert_eq!(state.qts, 3);
+        assert_eq!(state.date, 101);
+        assert_eq!(state.seq, 6);
+        assert!(listener.has_sync_completed_with_iterations(2));
+        assert_eq!(
+            rpc_impl.method_call_count(ApiMethodId::ApiUpdatesGetdifference as i32),
+            2,
+            "difference loop should stop at configured recursion cap"
+        );
+    }
+
+    #[tokio::test]
+    async fn handle_updates_gap_triggers_difference_and_recovers_hole() {
+        let dir = tempdir().expect("create temp dir");
+        let db_path = dir.path().join("updates.db");
+        let storage_impl = Arc::new(
+            RusqliteUpdatesStorage::open(db_path.to_str().expect("db path")).expect("open storage"),
+        );
+        let storage: Arc<dyn UpdatesStorage> = storage_impl;
+
+        storage
+            .create_first_holes(1, 7701, 10)
+            .await
+            .expect("seed holes for peer");
+        let holes_before = storage.get_holes(1, 7701).await.expect("load seed holes");
+        assert_eq!(holes_before.len(), 1);
+        assert_eq!(holes_before[0].hole_start, 1);
+        assert_eq!(holes_before[0].hole_end, 9);
+
+        let rpc_impl = Arc::new(MockRpcTransport::with_response(
+            encode_difference_response_with_message(7701, 6, "recovered gap message", 8, 2, 222, 3),
+        ));
+        let rpc: Arc<dyn SessionRpcTransport> = rpc_impl.clone();
+        let manager = UpdatesSyncManager::new(storage.clone(), rpc, UpdatesConfig::default());
+
+        let listener = Arc::new(RecordingListener::default());
+        let listener_trait: Arc<dyn UpdateListener> = listener.clone();
+        manager.register_listener(listener_trait);
+
+        manager
+            .handle_updates(&short_message_update(7701, 1, "baseline", 1, 1, 111))
+            .await
+            .expect("baseline update should apply");
+        manager
+            .handle_updates(&short_message_update(7701, 2, "gap update", 3, 1, 112))
+            .await
+            .expect("gap should trigger difference and recover");
+
+        assert_eq!(
+            rpc_impl.method_call_count(ApiMethodId::ApiUpdatesGetdifference as i32),
+            1,
+            "gap update should trigger a single getDifference round"
+        );
+        assert!(storage
+            .message_exists(1, 7701, 6)
+            .await
+            .expect("difference message should be persisted"));
+        assert!(listener.has_new_message(1, 7701, 6));
+        assert!(listener.has_sync_completed_with_iterations(1));
+
+        let state = storage
+            .get_updates_state()
+            .await
+            .expect("updates state should be restored by difference");
+        assert_eq!(state.pts, 8);
+        assert_eq!(state.qts, 2);
+        assert_eq!(state.date, 222);
+        assert_eq!(state.seq, 3);
+
+        let holes_after = storage
+            .get_holes(1, 7701)
+            .await
+            .expect("load holes after recovery");
+        let hole_ranges: Vec<(i64, i64)> = holes_after
+            .iter()
+            .map(|hole| (hole.hole_start, hole.hole_end))
+            .collect();
+        assert_eq!(
+            hole_ranges,
+            vec![(2, 5), (7, 9)],
+            "baseline realtime update closes id=1 and getDifference recovery closes recovered id=6",
+        );
+    }
+
+    #[tokio::test]
+    async fn account_seq_recovery_jump_triggers_single_difference_repair() {
+        let dir = tempdir().expect("create temp dir");
+        let db_path = dir.path().join("updates.db");
+        let storage_impl = Arc::new(
+            RusqliteUpdatesStorage::open(db_path.to_str().expect("db path")).expect("open storage"),
+        );
+        let storage: Arc<dyn UpdatesStorage> = storage_impl;
+
+        let rpc_impl = Arc::new(MockRpcTransport::with_response(
+            encode_difference_response_with_message(
+                7702,
+                7,
+                "recovered account seq jump",
+                2,
+                0,
+                223,
+                129,
+            ),
+        ));
+        let rpc: Arc<dyn SessionRpcTransport> = rpc_impl.clone();
+        let manager = UpdatesSyncManager::new(storage.clone(), rpc, UpdatesConfig::default());
+
+        let listener = Arc::new(RecordingListener::default());
+        let listener_trait: Arc<dyn UpdateListener> = listener.clone();
+        manager.register_listener(listener_trait);
+
+        manager
+            .handle_updates(&UkUpdates {
+                kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
+                    updates: vec![],
+                    users: vec![],
+                    chats: vec![],
+                    date: 111,
+                    seq: 1,
+                })),
+            })
+            .await
+            .expect("baseline account seq should apply");
+        manager
+            .handle_updates(&UkUpdates {
+                kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
+                    updates: vec![],
+                    users: vec![],
+                    chats: vec![],
+                    date: 112,
+                    seq: 128,
+                })),
+            })
+            .await
+            .expect("account seq jump should trigger difference repair");
+
+        assert_eq!(
+            rpc_impl.method_call_count(ApiMethodId::ApiUpdatesGetdifference as i32),
+            1,
+            "account_seq jump should trigger a single getDifference round"
+        );
+        assert!(storage
+            .message_exists(1, 7702, 7)
+            .await
+            .expect("difference message should be persisted after account_seq jump"));
+        assert!(listener.has_new_message(1, 7702, 7));
+        assert!(listener.has_sync_completed_with_iterations(1));
+
+        let state = storage
+            .get_updates_state()
+            .await
+            .expect("updates state should be restored by account_seq difference");
+        assert_eq!(state.pts, 2);
+        assert_eq!(state.qts, 0);
+        assert_eq!(state.date, 223);
+        assert_eq!(state.seq, 129);
+        assert_eq!(manager.state_snapshot().seq, 129);
+    }
+
+    #[tokio::test]
+    async fn handle_updates_gap_respects_pending_queue_limit() {
+        let dir = tempdir().expect("create temp dir");
+        let db_path = dir.path().join("updates.db");
+        let storage_impl = Arc::new(
+            RusqliteUpdatesStorage::open(db_path.to_str().expect("db path")).expect("open storage"),
+        );
+        let storage: Arc<dyn UpdatesStorage> = storage_impl;
+        let rpc_impl = Arc::new(MockRpcTransport::with_responses(Vec::new()));
+        let rpc: Arc<dyn SessionRpcTransport> = rpc_impl;
+        let mut config = UpdatesConfig::default();
+        config.max_pending_updates = 2;
+        config.reconnect_get_difference = false;
+        let manager = UpdatesSyncManager::new(storage, rpc, config);
+
+        manager
+            .handle_connection_state_changed(ConnectionState::Disconnected)
+            .await
+            .expect("set disconnected");
+        manager
+            .handle_updates(&short_message_update(7702, 1, "baseline", 1, 1, 111))
+            .await
+            .expect("apply baseline");
+
+        manager
+            .handle_updates(&short_message_update(7702, 2, "gap-1", 3, 1, 112))
+            .await
+            .expect("capture first pending gap");
+        manager
+            .handle_updates(&short_message_update(7702, 3, "gap-2", 5, 1, 113))
+            .await
+            .expect("capture second pending gap");
+        manager
+            .handle_updates(&short_message_update(7702, 4, "gap-3", 7, 1, 114))
+            .await
+            .expect("capture third pending gap");
+
+        let queue = manager.pending_queue.lock();
+        let total_pending = queue.pts_queue.len()
+            + queue.qts_queue.len()
+            + queue.seq_queue.len()
+            + queue
+                .channel_queues
+                .values()
+                .map(std::vec::Vec::len)
+                .sum::<usize>();
+        assert_eq!(total_pending, 2);
+        assert_eq!(queue.pts_queue.len(), 2);
+        assert!(queue
+            .pts_queue
+            .iter()
+            .all(|pending| pending.update_type == PendingUpdateType::Pts));
+    }
+
+    #[test]
+    fn pending_update_from_dialog_state_is_single_step_pts() {
+        let update = UkUpdate {
+            kind: Some(uk_update::Kind::UpdateDialogState(UpdateDialogStateCtor {
+                peer: Some(Peer {
+                    kind: Some(peer::Kind::PeerUser(PeerUserCtor {
+                        user_id: 42001,
+                        app_id: Some(9),
+                    })),
+                }),
+                top_message: 16,
+                read_inbox_max: 16,
+                read_outbox_max: 0,
+                unread_count: 0,
+                unread_mentions: 0,
+                unread_reactions: 0,
+                pts: 18,
+                folder_id: 0,
+                ttl_period: None,
+                has_draft: false,
+                pinned_order: 0,
+                is_pinned: false,
+                is_unread_mark: false,
+                notify_mute_until: None,
+                updated_at: 0,
+            })),
+        };
+
+        let pending = super::pending_update_from_uk_update(&update, 44, 100, 200)
+            .expect("dialog state should be queued as PTS update");
+        assert_eq!(pending.update_type, PendingUpdateType::Pts);
+        assert_eq!(pending.sequence_value, 18);
+        assert_eq!(pending.pts_count, 1);
+        assert_eq!(pending.channel_id, None);
+    }
+
+    #[tokio::test]
+    async fn handle_too_long_rebuilds_from_difference_and_emits_database_rebuilt() {
+        let dir = tempdir().expect("create temp dir");
+        let db_path = dir.path().join("updates.db");
+        let storage_impl = Arc::new(
+            RusqliteUpdatesStorage::open(db_path.to_str().expect("db path")).expect("open storage"),
+        );
+        let storage: Arc<dyn UpdatesStorage> = storage_impl;
+
+        storage
+            .upsert_message(&sample_non_e2e_message(1, 5001, 91))
+            .await
+            .expect("seed non-e2e message");
+        storage
+            .upsert_dialog(&sample_dialog(1, 5001, 91, 1_700_000_111))
+            .await
+            .expect("seed stale dialog");
+        storage
+            .create_first_holes(1, 5001, 91)
+            .await
+            .expect("seed holes");
+        storage
+            .save_channel_pts(7301, 17)
+            .await
+            .expect("seed channel pts");
+        assert!(storage
+            .message_exists(1, 5001, 91)
+            .await
+            .expect("seed message exists"));
+        assert!(storage.has_holes(1, 5001).await.expect("seed holes exists"));
+
+        let rpc_impl = Arc::new(MockRpcTransport::with_response(
+            encode_difference_response_with_message(9901, 1001, "rebuild message", 40, 8, 150, 10),
+        ));
+        let rpc: Arc<dyn SessionRpcTransport> = rpc_impl.clone();
+        let manager = UpdatesSyncManager::new(storage.clone(), rpc, UpdatesConfig::default());
+
+        let listener = Arc::new(RecordingListener::default());
+        let listener_trait: Arc<dyn UpdateListener> = listener.clone();
+        manager.register_listener(listener_trait);
+
+        manager
+            .handle_too_long()
+            .await
+            .expect("too long rebuild should succeed");
+
+        assert!(!storage
+            .message_exists(1, 5001, 91)
+            .await
+            .expect("old message should be cleaned"));
+        assert!(storage
+            .get_dialog(1, 5001)
+            .await
+            .expect("old dialog lookup should succeed")
+            .is_none());
+        assert!(storage
+            .message_exists(1, 9901, 1001)
+            .await
+            .expect("difference message should be restored"));
+        let dialogs = storage
+            .get_dialogs(0, 50, 0)
+            .await
+            .expect("restored dialog list");
+        assert_eq!(dialogs.len(), 1);
+        assert_eq!(dialogs[0].peer_type, 1);
+        assert_eq!(dialogs[0].peer_id, 9901);
+        assert_eq!(dialogs[0].top_message, 1001);
+        assert!(listener.has_dialog_updated(1, 9901, 1001));
+        assert!(!storage
+            .has_holes(1, 5001)
+            .await
+            .expect("holes should be cleaned"));
+        assert_eq!(
+            storage
+                .get_channel_pts(7301)
+                .await
+                .expect("channel pts read"),
+            0,
+            "too long cleanup should clear channel pts cache"
+        );
+        assert!(listener.has_database_rebuilt());
+        assert!(listener.has_history_invalidated("updates_too_long_rebuild"));
+        assert!(listener.has_sync_completed_with_iterations(1));
+        assert_eq!(
+            rpc_impl.method_call_count(ApiMethodId::ApiUpdatesGetdifference as i32),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn handle_updates_too_long_rebuilds_and_notifies_recovery_listener() {
+        let dir = tempdir().expect("create temp dir");
+        let db_path = dir.path().join("updates.db");
+        let storage_impl = Arc::new(
+            RusqliteUpdatesStorage::open(db_path.to_str().expect("db path")).expect("open storage"),
+        );
+        let storage: Arc<dyn UpdatesStorage> = storage_impl;
+
+        storage
+            .upsert_message(&sample_non_e2e_message(1, 5002, 92))
+            .await
+            .expect("seed stale message");
+        storage
+            .create_first_holes(1, 5002, 92)
+            .await
+            .expect("seed stale holes");
+        assert!(storage
+            .message_exists(1, 5002, 92)
+            .await
+            .expect("stale message exists before tooLong"));
+        assert!(storage
+            .has_holes(1, 5002)
+            .await
+            .expect("stale holes exist before tooLong"));
+
+        let rpc_impl = Arc::new(MockRpcTransport::with_response(
+            encode_difference_response_with_message(
+                9902,
+                1002,
+                "push tooLong rebuild message",
+                41,
+                8,
+                151,
+                10,
+            ),
+        ));
+        let rpc: Arc<dyn SessionRpcTransport> = rpc_impl.clone();
+        let manager = UpdatesSyncManager::new(storage.clone(), rpc, UpdatesConfig::default());
+
+        let listener = Arc::new(RecordingListener::default());
+        let listener_trait: Arc<dyn UpdateListener> = listener.clone();
+        manager.register_listener(listener_trait);
+
+        manager
+            .handle_updates(&UkUpdates {
+                kind: Some(uk_updates::Kind::UpdatesTooLong(UpdatesTooLongCtor {})),
+            })
+            .await
+            .expect("updatesTooLong push should rebuild from difference");
+
+        assert!(!storage
+            .message_exists(1, 5002, 92)
+            .await
+            .expect("stale message should be cleaned"));
+        assert!(!storage
+            .has_holes(1, 5002)
+            .await
+            .expect("stale holes should be cleaned"));
+        assert!(storage
+            .message_exists(1, 9902, 1002)
+            .await
+            .expect("difference message should be restored"));
+        assert!(listener.has_history_invalidated("updates_too_long_rebuild"));
+        assert!(listener.has_database_rebuilt());
+        assert!(listener.has_sync_completed_with_iterations(1));
+        assert_eq!(
+            rpc_impl.method_call_count(ApiMethodId::ApiUpdatesGetdifference as i32),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn trigger_get_difference_too_long_rebuilds_and_notifies_recovery_listener() {
+        let dir = tempdir().expect("create temp dir");
+        let db_path = dir.path().join("updates.db");
+        let storage_impl = Arc::new(
+            RusqliteUpdatesStorage::open(db_path.to_str().expect("db path")).expect("open storage"),
+        );
+        let storage: Arc<dyn UpdatesStorage> = storage_impl;
+
+        storage
+            .upsert_message(&sample_non_e2e_message(1, 5003, 93))
+            .await
+            .expect("seed stale message");
+        storage
+            .create_first_holes(1, 5003, 93)
+            .await
+            .expect("seed stale holes");
+        assert!(storage
+            .message_exists(1, 5003, 93)
+            .await
+            .expect("stale message exists before differenceTooLong"));
+        assert!(storage
+            .has_holes(1, 5003)
+            .await
+            .expect("stale holes exist before differenceTooLong"));
+
+        let rpc_impl = Arc::new(MockRpcTransport::with_responses(vec![
+            encode_difference_too_long_response(42),
+            encode_difference_response_with_message(
+                9903,
+                1003,
+                "difference tooLong rebuild message",
+                42,
+                8,
+                152,
+                10,
+            ),
+        ]));
+        let rpc: Arc<dyn SessionRpcTransport> = rpc_impl.clone();
+        let manager = UpdatesSyncManager::new(storage.clone(), rpc, UpdatesConfig::default());
+
+        let listener = Arc::new(RecordingListener::default());
+        let listener_trait: Arc<dyn UpdateListener> = listener.clone();
+        manager.register_listener(listener_trait);
+
+        let summary = manager
+            .trigger_get_difference_with_summary()
+            .await
+            .expect("differenceTooLong response should rebuild and retry");
+
+        assert_eq!(summary.iterations, 2);
+        assert_eq!(summary.new_messages_applied, 1);
+        assert!(!storage
+            .message_exists(1, 5003, 93)
+            .await
+            .expect("stale message should be cleaned"));
+        assert!(!storage
+            .has_holes(1, 5003)
+            .await
+            .expect("stale holes should be cleaned"));
+        assert!(storage
+            .message_exists(1, 9903, 1003)
+            .await
+            .expect("retry difference message should be restored"));
+        assert!(listener.has_history_invalidated("updates_too_long_rebuild"));
+        assert!(listener.has_database_rebuilt());
+        assert!(listener.has_sync_completed_with_iterations(2));
+        assert_eq!(
+            rpc_impl.method_call_count(ApiMethodId::ApiUpdatesGetdifference as i32),
+            2
+        );
+    }
+
+    #[tokio::test]
+    async fn trigger_get_difference_when_disconnected_sets_need_flag_without_rpc() {
+        let dir = tempdir().expect("create temp dir");
+        let db_path = dir.path().join("updates.db");
+        let storage_impl = Arc::new(
+            RusqliteUpdatesStorage::open(db_path.to_str().expect("db path")).expect("open storage"),
+        );
+        let storage: Arc<dyn UpdatesStorage> = storage_impl;
+        let rpc_impl = Arc::new(MockRpcTransport::with_responses(Vec::new()));
+        let rpc: Arc<dyn SessionRpcTransport> = rpc_impl.clone();
+        let manager = UpdatesSyncManager::new(storage, rpc, UpdatesConfig::default());
+
+        manager
+            .handle_connection_state_changed(ConnectionState::Disconnected)
+            .await
+            .expect("set disconnected");
+
+        manager
+            .trigger_get_difference()
+            .await
+            .expect("trigger should be deferred while disconnected");
+
+        assert!(manager.needs_get_difference());
+        assert_eq!(
+            rpc_impl.method_call_count(ApiMethodId::ApiUpdatesGetdifference as i32),
+            0
+        );
+    }
+
+    #[tokio::test]
+    async fn authenticated_state_consumes_need_get_diff_and_triggers_difference() {
+        let dir = tempdir().expect("create temp dir");
+        let db_path = dir.path().join("updates.db");
+        let storage_impl = Arc::new(
+            RusqliteUpdatesStorage::open(db_path.to_str().expect("db path")).expect("open storage"),
+        );
+        let storage: Arc<dyn UpdatesStorage> = storage_impl;
+
+        storage
+            .create_first_holes(1, 9101, 91)
+            .await
+            .expect("seed offline history hole");
+        let holes_before = storage
+            .get_holes(1, 9101)
+            .await
+            .expect("load seeded offline holes");
+        assert_eq!(
+            holes_before
+                .iter()
+                .map(|hole| (hole.hole_start, hole.hole_end))
+                .collect::<Vec<_>>(),
+            vec![(1, 90)]
+        );
+
+        let rpc_impl = Arc::new(MockRpcTransport::with_response(
+            encode_difference_response_with_message(9101, 41, "auth resumed diff", 51, 5, 333, 21),
+        ));
+        let rpc: Arc<dyn SessionRpcTransport> = rpc_impl.clone();
+        let mut config = UpdatesConfig::default();
+        config.reconnect_get_difference = false;
+        let manager = UpdatesSyncManager::new(storage.clone(), rpc, config);
+
+        let listener = Arc::new(RecordingListener::default());
+        let listener_trait: Arc<dyn UpdateListener> = listener.clone();
+        manager.register_listener(listener_trait);
+
+        manager
+            .handle_connection_state_changed(ConnectionState::Disconnected)
+            .await
+            .expect("set disconnected");
+        assert!(manager.needs_get_difference());
+
+        manager
+            .handle_connection_state_changed(ConnectionState::Authenticated)
+            .await
+            .expect("authenticated should trigger deferred difference");
+
+        assert!(!manager.needs_get_difference());
+        assert!(listener.has_connection_state(ConnectionState::Disconnected));
+        assert!(listener.has_connection_state(ConnectionState::Authenticated));
+        assert!(storage
+            .message_exists(1, 9101, 41)
+            .await
+            .expect("deferred difference message should be persisted"));
+        assert!(listener.has_new_message(1, 9101, 41));
+        assert!(listener.has_sync_completed_with_iterations(1));
+        let holes_after = storage
+            .get_holes(1, 9101)
+            .await
+            .expect("load holes after authenticated difference");
+        assert_eq!(
+            holes_after
+                .iter()
+                .map(|hole| (hole.hole_start, hole.hole_end))
+                .collect::<Vec<_>>(),
+            vec![(1, 40), (42, 90)],
+            "offline getDifference recovery should close the recovered message id"
+        );
+        assert_eq!(
+            rpc_impl.method_call_count(ApiMethodId::ApiUpdatesGetdifference as i32),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn handle_updates_update_message_id_consumes_pending_random_id_mapping() {
+        let dir = tempdir().expect("create temp dir");
+        let db_path = dir.path().join("updates.db");
+        let storage_impl = Arc::new(
+            RusqliteUpdatesStorage::open(db_path.to_str().expect("db path")).expect("open storage"),
+        );
+        let storage: Arc<dyn UpdatesStorage> = storage_impl;
+        let rpc: Arc<dyn SessionRpcTransport> =
+            Arc::new(MockRpcTransport::with_responses(Vec::new()));
+        let manager = UpdatesSyncManager::new(storage, rpc, UpdatesConfig::default());
+
+        manager.register_pending_random_id(42_001, 9001);
+        assert_eq!(manager.pending_random_id_count(), 1);
+
+        let updates = UkUpdates {
+            kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
+                updates: vec![UkUpdate {
+                    kind: Some(uk_update::Kind::UpdateMessageId(UpdateMessageIdCtor {
+                        id: 501,
+                        random_id: 42_001,
+                    })),
+                }],
+                users: vec![],
+                chats: vec![],
+                date: 1_700_120_001,
+                seq: 1,
+            })),
+        };
+        manager
+            .handle_updates(&updates)
+            .await
+            .expect("handle updates should succeed");
+
+        assert_eq!(manager.pending_random_id_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn trigger_get_difference_update_message_id_consumes_pending_random_id_mapping() {
+        let dir = tempdir().expect("create temp dir");
+        let db_path = dir.path().join("updates.db");
+        let storage_impl = Arc::new(
+            RusqliteUpdatesStorage::open(db_path.to_str().expect("db path")).expect("open storage"),
+        );
+        let storage: Arc<dyn UpdatesStorage> = storage_impl;
+        let rpc_impl = Arc::new(MockRpcTransport::with_response(
+            encode_difference_response_with_message_id_ack(56_002, 10, 1, 120, 2),
+        ));
+        let rpc: Arc<dyn SessionRpcTransport> = rpc_impl;
+        let manager = UpdatesSyncManager::new(storage, rpc, UpdatesConfig::default());
+
+        manager.register_pending_random_id(56_002, 9002);
+        assert_eq!(manager.pending_random_id_count(), 1);
+
+        manager
+            .trigger_get_difference()
+            .await
+            .expect("trigger difference should succeed");
+
+        assert_eq!(manager.pending_random_id_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn initialize_starts_rpc_timeout_checker_when_injected() {
+        let dir = tempdir().expect("create temp dir");
+        let db_path = dir.path().join("updates.db");
+        let storage_impl = Arc::new(
+            RusqliteUpdatesStorage::open(db_path.to_str().expect("db path")).expect("open storage"),
+        );
+        let storage: Arc<dyn UpdatesStorage> = storage_impl;
+        storage
+            .save_updates_state(&LocalUpdatesState {
+                app_id: 0,
+                pts: 1,
+                qts: 1,
+                date: 1,
+                seq: 1,
+            })
+            .await
+            .expect("seed non-zero state to skip getState rpc");
+        let rpc: Arc<dyn SessionRpcTransport> =
+            Arc::new(MockRpcTransport::with_responses(Vec::new()));
+        let mut config = UpdatesConfig::default();
+        config.reconnect_get_difference = false;
+        config.rpc_timeout_check_interval_ms = 10;
+        let manager = UpdatesSyncManager::new(storage, rpc, config);
+
+        let checker = Arc::new(CountingTimeoutChecker::default());
+        manager.set_rpc_timeout_checker(checker.clone());
+
+        manager.initialize().await.expect("initialize manager");
+        tokio::time::sleep(std::time::Duration::from_millis(45)).await;
+
+        assert!(
+            checker.tick_count() > 0,
+            "timeout checker should be invoked by background timer"
+        );
+    }
+}

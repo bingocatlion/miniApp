@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Owl SDK WASM Example</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        .section {
+            margin-bottom: 30px;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+        }
+        .section h3 {
+            margin-top: 0;
+            color: #333;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 15px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        input, textarea {
+            width: 100%;
+            padding: 8px;
+            margin: 5px 0;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            box-sizing: border-box;
+        }
+        .progress {
+            width: 100%;
+            height: 20px;
+            background: #f0f0f0;
+            border-radius: 10px;
+            overflow: hidden;
+            margin: 10px 0;
+        }
+        .progress-bar {
+            height: 100%;
+            background: #007bff;
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+        .log {
+            background: #f8f9fa;
+            border: 1px solid #e9ecef;
+            border-radius: 4px;
+            padding: 10px;
+            height: 200px;
+            overflow-y: auto;
+            font-family: monospace;
+            font-size: 12px;
+        }
+        .status {
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .status.success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .status.error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .status.info {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Owl SDK WASM Example</h1>
+        <p>This example demonstrates the Owl SDK WebAssembly bindings in a web browser.</p>
+        
+        <div id="status" class="status info">
+            <strong>Status:</strong> Loading SDK...
+        </div>
+    </div>
+
+    <!-- SDK Configuration -->
+    <div class="container">
+        <div class="section">
+            <h3>SDK Configuration</h3>
+            <input type="text" id="apiEndpoint" placeholder="API Endpoint" value="https://api.owl.example.com">
+            <input type="number" id="cacheSize" placeholder="Cache Size (MB)" value="100">
+            <input type="number" id="chunkSize" placeholder="Chunk Size (KB)" value="1024">
+            <label>
+                <input type="checkbox" id="autoRetry" checked> Enable Auto Retry
+            </label>
+            <br>
+            <button onclick="initializeSDK()">Initialize SDK</button>
+            <button onclick="shutdownSDK()">Shutdown SDK</button>
+        </div>
+    </div>
+
+    <!-- Authentication -->
+    <div class="container">
+        <div class="section">
+            <h3>Authentication</h3>
+            <input type="text" id="username" placeholder="Username">
+            <input type="password" id="password" placeholder="Password">
+            <button onclick="login()">Login</button>
+            <button onclick="logout()">Logout</button>
+            <button onclick="checkAuthStatus()">Check Status</button>
+            <button onclick="refreshToken()">Refresh Token</button>
+        </div>
+    </div>
+
+    <!-- File Management -->
+    <div class="container">
+        <div class="section">
+            <h3>File Management</h3>
+            <input type="file" id="fileInput" onchange="handleFileSelect(event)">
+            <div class="progress">
+                <div class="progress-bar" id="uploadProgress"></div>
+            </div>
+            <button onclick="uploadFile()" id="uploadBtn" disabled>Upload File</button>
+            <button onclick="cancelUpload()" id="cancelBtn" disabled>Cancel Upload</button>
+            <br><br>
+            <input type="text" id="fileId" placeholder="File ID for download">
+            <div class="progress">
+                <div class="progress-bar" id="downloadProgress"></div>
+            </div>
+            <button onclick="downloadFile()">Download File</button>
+            <button onclick="clearCache()">Clear Cache</button>
+            <button onclick="getCacheSize()">Get Cache Size</button>
+        </div>
+    </div>
+
+    <!-- Storage Management -->
+    <div class="container">
+        <div class="section">
+            <h3>IndexedDB Storage Management</h3>
+            <div style="margin-bottom: 15px;">
+                <input type="text" id="storeName" placeholder="Store Name" value="cache">
+                <input type="text" id="storeKey" placeholder="Key">
+                <textarea id="storeValue" placeholder="Value (JSON)" rows="3"></textarea>
+                <input type="number" id="ttlSeconds" placeholder="TTL (seconds, optional)">
+            </div>
+            <div style="margin-bottom: 15px;">
+                <button onclick="storeData()">Store Data</button>
+                <button onclick="retrieveData()">Retrieve Data</button>
+                <button onclick="deleteData()">Delete Data</button>
+                <button onclick="clearStore()">Clear Store</button>
+            </div>
+            <div style="margin-bottom: 15px;">
+                <button onclick="getStorageStats()">Get Storage Stats</button>
+                <button onclick="getAllKeys()">Get All Keys</button>
+                <button onclick="testBatchOperations()">Test Batch Operations</button>
+                <button onclick="cleanupExpiredCache()">Cleanup Expired</button>
+            </div>
+            <div style="margin-bottom: 15px;">
+                <button onclick="migrateStorage()">Migrate to Version 2</button>
+                <button onclick="testStorageConfig()">Test Custom Config</button>
+            </div>
+            
+            <h4>Storage Results:</h4>
+            <div id="storageResults" class="log"></div>
+        </div>
+    </div>
+
+    <!-- Messaging -->
+    <div class="container">
+        <div class="section">
+            <h3>Messaging</h3>
+            <input type="text" id="recipient" placeholder="Recipient">
+            <textarea id="messageContent" placeholder="Message content" rows="3"></textarea>
+            <button onclick="sendMessage()">Send Message</button>
+            <button onclick="connectMessaging()">Connect</button>
+            <button onclick="disconnectMessaging()">Disconnect</button>
+            <button onclick="getMessageHistory()">Get History</button>
+            
+            <h4>Messages:</h4>
+            <div id="messages" class="log"></div>
+        </div>
+    </div>
+
+    <!-- Logs -->
+    <div class="container">
+        <div class="section">
+            <h3>Logs</h3>
+            <button onclick="clearLogs()">Clear Logs</button>
+            <div id="logs" class="log"></div>
+        </div>
+    </div>
+
+    <script type="module">
+        import init, { 
+            SdkClient, 
+            SdkConfig, 
+            AuthManager, 
+            FileManager, 
+            MessagingClient,
+            StorageManager,
+            CacheManager,
+            BatchOperations,
+            sdk_version,
+            build_info,
+            generate_uuid,
+            format_file_size,
+            current_timestamp,
+            is_indexeddb_supported,
+            is_web_workers_supported
+        } from '../pkg-web/mp_sdk_wasm.js';
+
+        let sdk = null;
+        let authManager = null;
+        let fileManager = null;
+        let messagingClient = null;
+        let storageManager = null;
+        let cacheManager = null;
+        let selectedFile = null;
+        let currentUploadId = null;
+
+        // Initialize WASM module
+        async function initWasm() {
+            try {
+                await init();
+                log('WASM module initialized successfully');
+                updateStatus('SDK loaded successfully', 'success');
+                
+                // Show build info
+                const version = sdk_version();
+                const buildInfo = build_info();
+                log(`SDK Version: ${version}`);
+                log(`Build Info: ${JSON.stringify(buildInfo)}`);
+                
+                // Check browser capabilities
+                log(`IndexedDB supported: ${is_indexeddb_supported()}`);
+                log(`Web Workers supported: ${is_web_workers_supported()}`);
+                
+            } catch (error) {
+                log(`Failed to initialize WASM: ${error}`);
+                updateStatus('Failed to load SDK', 'error');
+            }
+        }
+
+        // Initialize SDK
+        window.initializeSDK = async function() {
+            try {
+                const apiEndpoint = document.getElementById('apiEndpoint').value;
+                const cacheSize = parseInt(document.getElementById('cacheSize').value) * 1024 * 1024;
+                const chunkSize = parseInt(document.getElementById('chunkSize').value) * 1024;
+                const autoRetry = document.getElementById('autoRetry').checked;
+
+                const config = new SdkConfig(apiEndpoint);
+                config.set_cache_size_limit(cacheSize);
+                config.set_chunk_size(chunkSize);
+                config.set_enable_auto_retry(autoRetry);
+
+                sdk = new SdkClient(config);
+                await sdk.initialize();
+
+                authManager = sdk.get_auth_manager();
+                fileManager = sdk.get_file_manager();
+                messagingClient = sdk.get_messaging_client();
+                storageManager = sdk.get_storage_manager();
+                cacheManager = new CacheManager(cacheSize);
+
+                // Initialize storage and cache
+                await storageManager.initialize();
+                await cacheManager.initialize();
+
+                // Set up messaging callbacks
+                messagingClient.set_message_listener((message) => {
+                    addMessage(`From ${message.sender}: ${message.content}`);
+                });
+
+                messagingClient.set_connection_state_listener((state) => {
+                    log(`Connection state: ${state}`);
+                });
+
+                log('SDK initialized successfully');
+                updateStatus('SDK initialized and ready', 'success');
+            } catch (error) {
+                log(`Failed to initialize SDK: ${error}`);
+                updateStatus('SDK initialization failed', 'error');
+            }
+        };
+
+        // Shutdown SDK
+        window.shutdownSDK = async function() {
+            try {
+                if (sdk) {
+                    await sdk.shutdown();
+                    sdk = null;
+                    authManager = null;
+                    fileManager = null;
+                    messagingClient = null;
+                    log('SDK shutdown successfully');
+                    updateStatus('SDK shutdown', 'info');
+                }
+            } catch (error) {
+                log(`Failed to shutdown SDK: ${error}`);
+            }
+        };
+
+        // Authentication functions
+        window.login = async function() {
+            try {
+                if (!authManager) {
+                    log('SDK not initialized');
+                    return;
+                }
+
+                const username = document.getElementById('username').value;
+                const password = document.getElementById('password').value;
+
+                if (!username || !password) {
+                    log('Please enter username and password');
+                    return;
+                }
+
+                await authManager.login(username, password);
+                log('Login successful');
+                updateStatus('Logged in successfully', 'success');
+            } catch (error) {
+                log(`Login failed: ${error}`);
+                updateStatus('Login failed', 'error');
+            }
+        };
+
+        window.logout = async function() {
+            try {
+                if (!authManager) {
+                    log('SDK not initialized');
+                    return;
+                }
+
+                await authManager.logout();
+                log('Logout successful');
+                updateStatus('Logged out', 'info');
+            } catch (error) {
+                log(`Logout failed: ${error}`);
+            }
+        };
+
+        window.checkAuthStatus = async function() {
+            try {
+                if (!authManager) {
+                    log('SDK not initialized');
+                    return;
+                }
+
+                const isAuth = await authManager.is_authenticated();
+                const token = await authManager.get_token();
+                
+                log(`Authenticated: ${isAuth}`);
+                if (token) {
+                    log(`Token: ${token.substring(0, 20)}...`);
+                }
+            } catch (error) {
+                log(`Failed to check auth status: ${error}`);
+            }
+        };
+
+        window.refreshToken = async function() {
+            try {
+                if (!authManager) {
+                    log('SDK not initialized');
+                    return;
+                }
+
+                await authManager.refresh_token();
+                log('Token refreshed successfully');
+            } catch (error) {
+                log(`Failed to refresh token: ${error}`);
+            }
+        };
+
+        // File management functions
+        window.handleFileSelect = function(event) {
+            selectedFile = event.target.files[0];
+            if (selectedFile) {
+                log(`Selected file: ${selectedFile.name} (${format_file_size(selectedFile.size)})`);
+                document.getElementById('uploadBtn').disabled = false;
+            }
+        };
+
+        window.uploadFile = async function() {
+            try {
+                if (!fileManager || !selectedFile) {
+                    log('SDK not initialized or no file selected');
+                    return;
+                }
+
+                document.getElementById('uploadBtn').disabled = true;
+                document.getElementById('cancelBtn').disabled = false;
+
+                const fileData = new Uint8Array(await selectedFile.arrayBuffer());
+                
+                const progressCallback = (current, total) => {
+                    const percentage = (current / total) * 100;
+                    document.getElementById('uploadProgress').style.width = `${percentage}%`;
+                    log(`Upload progress: ${percentage.toFixed(1)}%`);
+                };
+
+                currentUploadId = generate_uuid();
+                const fileId = await fileManager.upload_large_file(
+                    fileData, 
+                    selectedFile.name, 
+                    progressCallback
+                );
+
+                log(`File uploaded successfully. File ID: ${fileId}`);
+                document.getElementById('fileId').value = fileId;
+                updateStatus('File uploaded successfully', 'success');
+            } catch (error) {
+                log(`Upload failed: ${error}`);
+                updateStatus('Upload failed', 'error');
+            } finally {
+                document.getElementById('uploadBtn').disabled = false;
+                document.getElementById('cancelBtn').disabled = true;
+                currentUploadId = null;
+            }
+        };
+
+        window.cancelUpload = async function() {
+            try {
+                if (!fileManager || !currentUploadId) {
+                    return;
+                }
+
+                await fileManager.cancel_operation(currentUploadId);
+                log('Upload cancelled');
+                document.getElementById('uploadProgress').style.width = '0%';
+            } catch (error) {
+                log(`Failed to cancel upload: ${error}`);
+            }
+        };
+
+        window.downloadFile = async function() {
+            try {
+                if (!fileManager) {
+                    log('SDK not initialized');
+                    return;
+                }
+
+                const fileId = document.getElementById('fileId').value;
+                if (!fileId) {
+                    log('Please enter a file ID');
+                    return;
+                }
+
+                const progressCallback = (current, total) => {
+                    const percentage = (current / total) * 100;
+                    document.getElementById('downloadProgress').style.width = `${percentage}%`;
+                    log(`Download progress: ${percentage.toFixed(1)}%`);
+                };
+
+                const fileData = await fileManager.download_file(fileId, progressCallback);
+                
+                // Create download link
+                const blob = new Blob([fileData]);
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `downloaded_file_${fileId}`;
+                a.click();
+                URL.revokeObjectURL(url);
+
+                log(`File downloaded successfully (${format_file_size(fileData.length)})`);
+                updateStatus('File downloaded successfully', 'success');
+            } catch (error) {
+                log(`Download failed: ${error}`);
+                updateStatus('Download failed', 'error');
+            }
+        };
+
+        window.clearCache = async function() {
+            try {
+                if (!fileManager) {
+                    log('SDK not initialized');
+                    return;
+                }
+
+                await fileManager.clear_cache();
+                log('Cache cleared successfully');
+            } catch (error) {
+                log(`Failed to clear cache: ${error}`);
+            }
+        };
+
+        window.getCacheSize = async function() {
+            try {
+                if (!fileManager) {
+                    log('SDK not initialized');
+                    return;
+                }
+
+                const size = await fileManager.get_cache_size();
+                log(`Cache size: ${format_file_size(size)}`);
+            } catch (error) {
+                log(`Failed to get cache size: ${error}`);
+            }
+        };
+
+        // Messaging functions
+        window.sendMessage = async function() {
+            try {
+                if (!messagingClient) {
+                    log('SDK not initialized');
+                    return;
+                }
+
+                const recipient = document.getElementById('recipient').value;
+                const content = document.getElementById('messageContent').value;
+
+                if (!recipient || !content) {
+                    log('Please enter recipient and message content');
+                    return;
+                }
+
+                await messagingClient.send_message(content, recipient);
+                log(`Message sent to ${recipient}`);
+                document.getElementById('messageContent').value = '';
+            } catch (error) {
+                log(`Failed to send message: ${error}`);
+            }
+        };
+
+        window.connectMessaging = async function() {
+            try {
+                if (!messagingClient) {
+                    log('SDK not initialized');
+                    return;
+                }
+
+                await messagingClient.connect();
+                log('Connected to messaging service');
+            } catch (error) {
+                log(`Failed to connect: ${error}`);
+            }
+        };
+
+        window.disconnectMessaging = async function() {
+            try {
+                if (!messagingClient) {
+                    log('SDK not initialized');
+                    return;
+                }
+
+                await messagingClient.disconnect();
+                log('Disconnected from messaging service');
+            } catch (error) {
+                log(`Failed to disconnect: ${error}`);
+            }
+        };
+
+        window.getMessageHistory = async function() {
+            try {
+                if (!messagingClient) {
+                    log('SDK not initialized');
+                    return;
+                }
+
+                const peerUserId = document.getElementById('recipient').value.trim();
+                if (!peerUserId) {
+                    log('Please enter recipient user id before loading scoped history');
+                    return;
+                }
+
+                const messages = await messagingClient.get_message_history(10, peerUserId);
+                log(`Retrieved ${messages.length} scoped messages for ${peerUserId}`);
+                
+                messages.forEach(msg => {
+                    addMessage(`[${new Date(msg.timestamp).toLocaleString()}] ${msg.sender} → ${msg.recipient}: ${msg.content}`);
+                });
+            } catch (error) {
+                log(`Failed to get message history: ${error}`);
+            }
+        };
+
+        // Storage management functions
+        window.storeData = async function() {
+            try {
+                if (!storageManager) {
+                    logStorage('Storage manager not initialized');
+                    return;
+                }
+
+                const storeName = document.getElementById('storeName').value || 'cache';
+                const key = document.getElementById('storeKey').value;
+                const value = document.getElementById('storeValue').value;
+
+                if (!key || !value) {
+                    logStorage('Please enter key and value');
+                    return;
+                }
+
+                let parsedValue;
+                try {
+                    parsedValue = JSON.parse(value);
+                } catch {
+                    parsedValue = value; // Use as string if not valid JSON
+                }
+
+                await storageManager.store(storeName, key, parsedValue);
+                logStorage(`Data stored successfully in ${storeName}[${key}]`);
+            } catch (error) {
+                logStorage(`Failed to store data: ${error}`);
+            }
+        };
+
+        window.retrieveData = async function() {
+            try {
+                if (!storageManager) {
+                    logStorage('Storage manager not initialized');
+                    return;
+                }
+
+                const storeName = document.getElementById('storeName').value || 'cache';
+                const key = document.getElementById('storeKey').value;
+
+                if (!key) {
+                    logStorage('Please enter a key');
+                    return;
+                }
+
+                const result = await storageManager.retrieve(storeName, key);
+                if (result === null || result === undefined) {
+                    logStorage(`No data found for key: ${key}`);
+                } else {
+                    logStorage(`Retrieved data: ${JSON.stringify(result, null, 2)}`);
+                }
+            } catch (error) {
+                logStorage(`Failed to retrieve data: ${error}`);
+            }
+        };
+
+        window.deleteData = async function() {
+            try {
+                if (!storageManager) {
+                    logStorage('Storage manager not initialized');
+                    return;
+                }
+
+                const storeName = document.getElementById('storeName').value || 'cache';
+                const key = document.getElementById('storeKey').value;
+
+                if (!key) {
+                    logStorage('Please enter a key');
+                    return;
+                }
+
+                await storageManager.delete(storeName, key);
+                logStorage(`Data deleted successfully: ${key}`);
+            } catch (error) {
+                logStorage(`Failed to delete data: ${error}`);
+            }
+        };
+
+        window.clearStore = async function() {
+            try {
+                if (!storageManager) {
+                    logStorage('Storage manager not initialized');
+                    return;
+                }
+
+                const storeName = document.getElementById('storeName').value || 'cache';
+                await storageManager.clear_store(storeName);
+                logStorage(`Store cleared successfully: ${storeName}`);
+            } catch (error) {
+                logStorage(`Failed to clear store: ${error}`);
+            }
+        };
+
+        window.getStorageStats = async function() {
+            try {
+                if (!storageManager) {
+                    logStorage('Storage manager not initialized');
+                    return;
+                }
+
+                const stats = await storageManager.get_storage_stats();
+                logStorage(`Storage Statistics:\n${JSON.stringify(stats, null, 2)}`);
+            } catch (error) {
+                logStorage(`Failed to get storage stats: ${error}`);
+            }
+        };
+
+        window.getAllKeys = async function() {
+            try {
+                if (!storageManager) {
+                    logStorage('Storage manager not initialized');
+                    return;
+                }
+
+                const storeName = document.getElementById('storeName').value || 'cache';
+                const keys = await storageManager.get_all_keys(storeName);
+                logStorage(`Keys in ${storeName}: ${JSON.stringify(keys)}`);
+            } catch (error) {
+                logStorage(`Failed to get keys: ${error}`);
+            }
+        };
+
+        window.testBatchOperations = async function() {
+            try {
+                if (!storageManager) {
+                    logStorage('Storage manager not initialized');
+                    return;
+                }
+
+                const batchOps = new BatchOperations(storageManager);
+                const storeName = document.getElementById('storeName').value || 'cache';
+
+                // Test batch store
+                const items = [
+                    { key: 'batch_test_1', value: { data: 'test data 1', timestamp: Date.now() } },
+                    { key: 'batch_test_2', value: { data: 'test data 2', timestamp: Date.now() } },
+                    { key: 'batch_test_3', value: { data: 'test data 3', timestamp: Date.now() } }
+                ];
+
+                logStorage('Testing batch store...');
+                await batchOps.batch_store(storeName, items);
+                logStorage('Batch store completed');
+
+                // Test batch retrieve
+                logStorage('Testing batch retrieve...');
+                const keys = ['batch_test_1', 'batch_test_2', 'batch_test_3'];
+                const results = await batchOps.batch_retrieve(storeName, keys);
+                logStorage(`Batch retrieve results: ${JSON.stringify(results)}`);
+
+                // Test batch delete
+                logStorage('Testing batch delete...');
+                await batchOps.batch_delete(storeName, keys);
+                logStorage('Batch delete completed');
+
+            } catch (error) {
+                logStorage(`Batch operations failed: ${error}`);
+            }
+        };
+
+        window.cleanupExpiredCache = async function() {
+            try {
+                if (!cacheManager) {
+                    logStorage('Cache manager not initialized');
+                    return;
+                }
+
+                const cleanedCount = await cacheManager.cleanup_expired();
+                logStorage(`Cleaned up ${cleanedCount} expired cache entries`);
+            } catch (error) {
+                logStorage(`Failed to cleanup expired cache: ${error}`);
+            }
+        };
+
+        window.migrateStorage = async function() {
+            try {
+                if (!storageManager) {
+                    logStorage('Storage manager not initialized');
+                    return;
+                }
+
+                logStorage('Migrating storage to version 2...');
+                await storageManager.migrate(2);
+                logStorage('Storage migration completed successfully');
+            } catch (error) {
+                logStorage(`Storage migration failed: ${error}`);
+            }
+        };
+
+        window.testStorageConfig = async function() {
+            try {
+                const customConfig = {
+                    db_name: "custom_test_db",
+                    db_version: 1,
+                    stores: [
+                        {
+                            name: "custom_store",
+                            key_path: "id",
+                            auto_increment: false,
+                            indexes: [
+                                {
+                                    name: "by_category",
+                                    key_path: "category",
+                                    unique: false,
+                                    multi_entry: false
+                                }
+                            ]
+                        }
+                    ],
+                    migration_enabled: true
+                };
+
+                const customStorage = StorageManager.with_config(customConfig);
+                await customStorage.initialize();
+                
+                // Test storing data in custom store
+                await customStorage.store("custom_store", "test_key", {
+                    id: "test_key",
+                    category: "test",
+                    data: "Custom storage test data"
+                });
+
+                const retrievedData = await customStorage.retrieve("custom_store", "test_key");
+                logStorage(`Custom storage test successful: ${JSON.stringify(retrievedData)}`);
+
+            } catch (error) {
+                logStorage(`Custom storage config test failed: ${error}`);
+            }
+        };
+
+        // Utility functions
+        function log(message) {
+            const timestamp = new Date().toLocaleTimeString();
+            const logElement = document.getElementById('logs');
+            logElement.innerHTML += `[${timestamp}] ${message}\n`;
+            logElement.scrollTop = logElement.scrollHeight;
+        }
+
+        function addMessage(message) {
+            const messagesElement = document.getElementById('messages');
+            messagesElement.innerHTML += `${message}\n`;
+            messagesElement.scrollTop = messagesElement.scrollHeight;
+        }
+
+        function logStorage(message) {
+            const timestamp = new Date().toLocaleTimeString();
+            const storageElement = document.getElementById('storageResults');
+            storageElement.innerHTML += `[${timestamp}] ${message}\n`;
+            storageElement.scrollTop = storageElement.scrollHeight;
+        }
+
+        function updateStatus(message, type) {
+            const statusElement = document.getElementById('status');
+            statusElement.innerHTML = `<strong>Status:</strong> ${message}`;
+            statusElement.className = `status ${type}`;
+        }
+
+        window.clearLogs = function() {
+            document.getElementById('logs').innerHTML = '';
+        };
+
+        // Initialize when page loads
+        initWasm();
+    </script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+# This directory will contain Dart wrapper code
+# Files to be created:
+# - bindings.dart (generated FFI bindings)
+# - auth.dart (Auth wrapper)
+# - file.dart (File operations wrapper)
+# - messaging.dart (Messaging wrapper)
+# - loader.dart (Dynamic library loader)

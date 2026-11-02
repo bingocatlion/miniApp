@@ -4,10 +4,12 @@
 
 ## 1. 分叉、改名与删除（第 1–2 周，C1）
 
-- [ ] 1.1 复制 `crates/uakweb-sdk-core` 到 `sdk/core`（crate `mp-sdk-core`，版本 `0.1.0`），`im-protocol` 依赖改为 optional 的 `crates/mp-im-protocol`；验证 `cargo check -p mp-sdk-core` 主机默认通过。依赖：f2 任务 2.1（`crates/mp-im-protocol` 随 backend 复制）
+- [x] 1.1 复制 `crates/uakweb-sdk-core` 到 `sdk/core`（crate `mp-sdk-core`，版本 `0.1.0`），`im-protocol` 依赖改为 optional 的 `crates/mp-im-protocol`；验证 `cargo check -p mp-sdk-core` 主机默认通过。依赖：f2 任务 2.1（`crates/mp-im-protocol` 随 backend 复制）
 - [ ] 1.2 按 `mp-sdk-core.md` §2 删除清单移除 `integrated_sdk.rs`、`sdk_api/`、`file_protocol_client.rs`（IM 文件 RPC 改门控）、`storage_legacy.rs`、`bin/`、`examples/*_harness`、`sdk-difference-harness` feature；验证 `cargo check` 通过且被删文件不存在
-- [ ] 1.3 复制 `sdk/bindings-ffi`（crate `mp-sdk-ffi`）、`sdk/bindings-wasm`（`mp-sdk-wasm` / `@mp/sdk-wasm`）、`sdk/bindings-dart`、`sdk/platforms/{android,ios,desktop,flutter}`，改 `uniffi.toml`（`co.mp.sdk`、`mp_sdk_ffi`、`MpSdk`、`MpSdkFFI`），删除 `plugin_package_crypto.rs` 与提交入库的 `*.db` / `*.sqlite` 并加 `.gitignore`；验证 `cargo check -p mp-sdk-ffi -p mp-sdk-wasm` 通过
+  - 进展（2026-11-02）：已删 `bin/`、`examples/*_harness` 与 `sdk-difference-harness` feature。`integrated_sdk.rs`、`sdk_api/`、`storage_legacy.rs`、`file_protocol_client.rs` 是 IM 客户端代码，bindings-ffi 仍引用，第 9 组 IM 运行态也要用，所以按 `sdk-fork-plan.md` §2 改为 gate(im)，不删除；在第 2 组门控时完成本任务。
+- [x] 1.3 复制 `sdk/bindings-ffi`（crate `mp-sdk-ffi`）、`sdk/bindings-wasm`（`mp-sdk-wasm` / `@mp/sdk-wasm`）、`sdk/bindings-dart`、`sdk/platforms/{android,ios,desktop,flutter}`，改 `uniffi.toml`（`co.mp.sdk`、`mp_sdk_ffi`、`MpSdk`、`MpSdkFFI`），删除 `plugin_package_crypto.rs` 与提交入库的 `*.db` / `*.sqlite` 并加 `.gitignore`；验证 `cargo check -p mp-sdk-ffi -p mp-sdk-wasm` 通过
 - [ ] 1.4 品牌清零：`rg -i 'uakweb|vben|agent-base' sdk/` 为空（第三方 license 除外），环境变量 `UAKWEB_SDK_*` 改 `MP_SDK_*`；验证 CI 品牌扫描 job 绿
+  - 进展（2026-11-02）：已实现，`rg -i 'uakweb|vben|agent-base' sdk/` 为 0，`UAKWEB_SDK_*` 改为 `MP_SDK_*`，包名改为 `co.mp.sdk` / `@mp/sdk-wasm`，本地 `brand-check: clean`；CI 品牌扫描 job 恢复后勾选。
 - [ ] 1.5 建立 SDK CI 骨架（主机单测、四目标 `cargo check`、clippy `-D warnings`）；验证 PR 上 SDK job 运行。依赖：f1 任务 2.9（`sdk.yml`）
 
 ## 2. feature 矩阵与模块门控（第 2–6 周，C1）

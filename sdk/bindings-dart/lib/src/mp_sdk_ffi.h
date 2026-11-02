@@ -1,0 +1,191 @@
+#ifndef MP_SDK_FFI_H
+#define MP_SDK_FFI_H
+
+#include <stdint.h>
+#include <stdbool.h>
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// Forward declarations
+typedef struct SdkClient SdkClient;
+typedef struct AuthManager AuthManager;
+typedef struct FileManager FileManager;
+typedef struct MessagingClient MessagingClient;
+typedef struct FileClient FileClient;
+
+// Configuration structure
+typedef struct {
+    int64_t app_id;
+    const char* api_endpoint;
+    const char* storage_path; // storage directory, not a database file (NULL = defaults)
+    int32_t preferred_storage_backend;
+    uint64_t cache_size_limit;
+    uint32_t chunk_size;
+    bool enable_auto_retry;
+    uint32_t file_transfer_max_connections_per_device;
+    uint64_t file_transfer_idle_timeout_ms;
+    uint64_t file_transfer_request_timeout_ms;
+} SdkConfig;
+
+// Error codes
+typedef enum {
+    SDK_ERROR_NONE = 0,
+    SDK_ERROR_NETWORK = 1,
+    SDK_ERROR_AUTHENTICATION = 2,
+    SDK_ERROR_FILE_OPERATION = 3,
+    SDK_ERROR_INVALID_INPUT = 4,
+    SDK_ERROR_OPERATION_CANCELLED = 5,
+    SDK_ERROR_STORAGE = 6,
+    SDK_ERROR_UNKNOWN = 7,
+    SDK_ERROR_FEATURE_NOT_SUPPORTED = 8,
+    SDK_ERROR_API = 9,
+} SdkError;
+
+// Message structure
+typedef struct {
+    const char* id;
+    const char* content;
+    const char* sender;
+    const char* recipient;
+    uint64_t timestamp;
+} Message;
+
+// Connection state
+typedef enum {
+    CONNECTION_STATE_CONNECTED = 0,
+    CONNECTION_STATE_DISCONNECTED = 1,
+    CONNECTION_STATE_CONNECTING = 2,
+    CONNECTION_STATE_RECONNECTING = 3,
+} ConnectionState;
+
+// Function declarations
+SdkClient* mp_sdk_ffi_create_client(SdkConfig config);
+void mp_sdk_ffi_client_free(SdkClient* client);
+SdkError mp_sdk_ffi_client_initialize(SdkClient* client);
+bool mp_sdk_ffi_client_is_ready(SdkClient* client);
+void mp_sdk_ffi_client_shutdown(SdkClient* client);
+SdkError mp_sdk_ffi_client_on_app_background(SdkClient* client);
+SdkError mp_sdk_ffi_client_on_app_foreground(SdkClient* client);
+char* mp_sdk_ffi_client_get_lifecycle_state(SdkClient* client);
+SdkError mp_sdk_ffi_client_kv_set(SdkClient* client, const char* key, const uint8_t* value, size_t value_len);
+SdkError mp_sdk_ffi_client_kv_get(SdkClient* client, const char* key, uint8_t** result, size_t* result_len);
+SdkError mp_sdk_ffi_client_kv_delete(SdkClient* client, const char* key);
+uint64_t mp_sdk_ffi_client_pending_request_count(SdkClient* client);
+SdkError mp_sdk_ffi_client_get_pending_requests_json(SdkClient* client, char** result);
+SdkError mp_sdk_ffi_record_p2p_call_media_commands_json(const char* input_json, char** result);
+uint32_t mp_sdk_ffi_client_retry_all_failed_requests(SdkClient* client);
+SdkError mp_sdk_ffi_client_set_update_listener(SdkClient* client, void* context, void (*callback)(void* context, char* kind, char* payload_json));
+SdkError mp_sdk_ffi_client_clear_update_listener(SdkClient* client);
+SdkError mp_sdk_ffi_client_drain_file_runtime_diagnostics_json(SdkClient* client, char** result);
+SdkError mp_sdk_ffi_client_e2ee_runtime_capabilities_json(SdkClient* client, char** result);
+SdkError mp_sdk_ffi_client_e2ee_init_private_runtime(SdkClient* client, int64_t user_id, const char* device_id, int32_t store_backend, const char* store_path, const char* storage_key_hex);
+SdkError mp_sdk_ffi_client_e2ee_attach_private_runtime_to_updates(SdkClient* client);
+SdkError mp_sdk_ffi_client_e2ee_set_chat_peer_mapping(SdkClient* client, int64_t chat_id, int64_t peer_user_id);
+SdkError mp_sdk_ffi_client_e2ee_set_chat_peer_candidates(SdkClient* client, int64_t chat_id, const int64_t* peer_user_ids, size_t peer_user_ids_len);
+SdkError mp_sdk_ffi_client_e2ee_encrypt_private_with_auto_session(SdkClient* client, const char* local_device_id, int64_t peer_user_id, const char* peer_device_id, const uint8_t* plaintext, size_t plaintext_len, uint8_t** result, size_t* result_len);
+SdkError mp_sdk_ffi_client_e2ee_decrypt_private(SdkClient* client, int64_t peer_user_id, const uint8_t* ciphertext, size_t ciphertext_len, uint8_t** result, size_t* result_len);
+
+AuthManager* mp_sdk_ffi_client_get_auth_manager(SdkClient* client);
+FileManager* mp_sdk_ffi_client_get_file_manager(SdkClient* client);
+
+// Auth Manager functions
+AuthManager* mp_sdk_ffi_auth_manager_new(const char* api_endpoint);
+void mp_sdk_ffi_auth_manager_free(AuthManager* auth);
+SdkError mp_sdk_ffi_auth_manager_login(AuthManager* auth, const char* username, const char* password);
+SdkError mp_sdk_ffi_auth_manager_login_with_token(AuthManager* auth, const char* token);
+SdkError mp_sdk_ffi_auth_manager_logout(AuthManager* auth);
+const char* mp_sdk_ffi_auth_manager_get_token(AuthManager* auth);
+bool mp_sdk_ffi_auth_manager_is_authenticated(AuthManager* auth);
+SdkError mp_sdk_ffi_auth_manager_refresh_token(AuthManager* auth);
+
+// File Manager functions
+FileManager* mp_sdk_ffi_file_manager_new(FileClient* file_client);
+void mp_sdk_ffi_file_manager_free(FileManager* manager);
+SdkError mp_sdk_ffi_file_manager_upload_large_file(FileManager* manager, const uint8_t* file_data, size_t data_len, const char* filename, char** result);
+SdkError mp_sdk_ffi_file_manager_download_file(FileManager* manager, const char* file_id, uint8_t** result, size_t* result_len);
+SdkError mp_sdk_ffi_file_manager_drain_file_runtime_diagnostics_json(FileManager* manager, char** result);
+SdkError mp_sdk_ffi_file_manager_enqueue_upload_file(FileManager* manager, const uint8_t* file_data, size_t data_len, const char* filename, char** task_id_result);
+SdkError mp_sdk_ffi_file_manager_enqueue_upload_file_json(FileManager* manager, const uint8_t* file_data, size_t data_len, const char* filename, char** task_json_result);
+SdkError mp_sdk_ffi_file_manager_enqueue_download_file(FileManager* manager, const char* file_id, char** task_id_result);
+SdkError mp_sdk_ffi_file_manager_enqueue_download_file_json(FileManager* manager, const char* file_id, char** task_json_result);
+SdkError mp_sdk_ffi_file_manager_enqueue_download_file_to_path_json(FileManager* manager, const char* file_id, const char* local_path, char** task_json_result);
+SdkError mp_sdk_ffi_file_manager_pause_transfer(FileManager* manager, const char* task_id);
+SdkError mp_sdk_ffi_file_manager_resume_transfer(FileManager* manager, const char* task_id);
+SdkError mp_sdk_ffi_file_manager_cancel_transfer(FileManager* manager, const char* task_id);
+SdkError mp_sdk_ffi_file_manager_retry_transfer(FileManager* manager, const char* task_id);
+SdkError mp_sdk_ffi_file_manager_remove_transfer(FileManager* manager, const char* task_id);
+SdkError mp_sdk_ffi_file_manager_pause_all_uploads(FileManager* manager);
+SdkError mp_sdk_ffi_file_manager_resume_all_uploads(FileManager* manager);
+SdkError mp_sdk_ffi_file_manager_pause_all_downloads(FileManager* manager);
+SdkError mp_sdk_ffi_file_manager_resume_all_downloads(FileManager* manager);
+SdkError mp_sdk_ffi_file_manager_get_transfer_task_json(FileManager* manager, const char* task_id, char** task_json_result);
+SdkError mp_sdk_ffi_file_manager_list_transfer_tasks_json(FileManager* manager, int32_t kind_filter, int32_t status_filter, char** tasks_json_result);
+SdkError mp_sdk_ffi_file_manager_record_file_send_json(FileManager* manager, const char* file_id, const char* recipient, const char* caption, const char* message_id, const char* transfer_task_id, char** record_json_result);
+SdkError mp_sdk_ffi_file_manager_list_file_send_records_json(FileManager* manager, const char* file_id, const char* status, char** records_json_result);
+SdkError mp_sdk_ffi_file_manager_remove_file_send_record(FileManager* manager, const char* record_id);
+SdkError mp_sdk_ffi_file_manager_remove_file_send_records_for_file(FileManager* manager, const char* file_id, uint64_t* removed_count_result);
+SdkError mp_sdk_ffi_file_manager_ffmpeg_probe_json(FileManager* manager, char** result);
+SdkError mp_sdk_ffi_file_manager_media_composition_capabilities_json(FileManager* manager, char** result);
+SdkError mp_sdk_ffi_file_manager_probe_cached_media_json(FileManager* manager, const char* file_id, char** result);
+SdkError mp_sdk_ffi_file_manager_probe_cached_file_json(FileManager* manager, const char* file_id, const char* variant_json, char** result);
+SdkError mp_sdk_ffi_file_manager_get_or_download_cached_file_json(FileManager* manager, const char* file_id, const char* options_json, char** result);
+SdkError mp_sdk_ffi_file_manager_get_or_download_cached_variant_json(FileManager* manager, const char* file_id, const char* variant_json, const char* options_json, char** result);
+SdkError mp_sdk_ffi_file_manager_remove_cached_variant_json(FileManager* manager, const char* file_id, const char* variant_json);
+SdkError mp_sdk_ffi_file_manager_remove_cached_file_family(FileManager* manager, const char* file_id);
+SdkError mp_sdk_ffi_file_manager_reconcile_cache_index_json(FileManager* manager, char** result);
+SdkError mp_sdk_ffi_file_manager_decode_cached_webm_first_frame_png(FileManager* manager, const char* file_id, char** result);
+SdkError mp_sdk_ffi_file_manager_decode_cached_webm_frame_sequence_json(FileManager* manager, const char* file_id, uint32_t max_frames, uint32_t fallback_frame_interval_ms, char** result);
+SdkError mp_sdk_ffi_file_manager_enqueue_media_task_json(FileManager* manager, const char* request_json, char** result);
+SdkError mp_sdk_ffi_file_manager_enqueue_media_composition_json(FileManager* manager, const char* request_json, char** result);
+SdkError mp_sdk_ffi_file_manager_get_media_task_json(FileManager* manager, const char* task_id, char** result);
+SdkError mp_sdk_ffi_file_manager_list_media_tasks_json(FileManager* manager, const char* status, char** result);
+SdkError mp_sdk_ffi_file_manager_cancel_media_task(FileManager* manager, const char* task_id);
+SdkError mp_sdk_ffi_file_manager_set_upload_concurrency(FileManager* manager, uint32_t max_uploads);
+SdkError mp_sdk_ffi_file_manager_set_download_concurrency(FileManager* manager, uint32_t max_downloads);
+void mp_sdk_ffi_file_manager_clear_cache(FileManager* manager);
+uint64_t mp_sdk_ffi_file_manager_get_cache_size(FileManager* manager);
+
+// File Client functions
+FileClient* mp_sdk_ffi_file_client_new(const char* api_endpoint, AuthManager* auth_manager);
+void mp_sdk_ffi_file_client_free(FileClient* client);
+SdkError mp_sdk_ffi_file_client_set_app_id(FileClient* client, int64_t app_id);
+int64_t mp_sdk_ffi_file_client_get_app_id(FileClient* client);
+SdkError mp_sdk_ffi_file_client_upload_with_progress(FileClient* client, const uint8_t* file_data, size_t data_len, const char* filename, char** result);
+SdkError mp_sdk_ffi_file_client_download_with_progress(FileClient* client, const char* file_id, uint8_t** result, size_t* result_len);
+SdkError mp_sdk_ffi_file_client_cancel_operation(FileClient* client, const char* operation_id);
+SdkError mp_sdk_ffi_file_client_drain_file_runtime_diagnostics_json(FileClient* client, char** result);
+
+// Messaging Client functions
+MessagingClient* mp_sdk_ffi_messaging_client_new(const char* api_endpoint, AuthManager* auth_manager);
+void mp_sdk_ffi_messaging_client_free(MessagingClient* client);
+SdkError mp_sdk_ffi_messaging_client_send_message(MessagingClient* client, const char* content, const char* recipient);
+SdkError mp_sdk_ffi_messaging_client_account_set_authorization_ttl_raw(MessagingClient* client, const uint8_t* request, size_t request_len, uint8_t** result, size_t* result_len);
+SdkError mp_sdk_ffi_messaging_client_init_connection_raw(MessagingClient* client, const uint8_t* request, size_t request_len, uint8_t** result, size_t* result_len);
+SdkError mp_sdk_ffi_messaging_client_messages_get_dh_config_raw(MessagingClient* client, const uint8_t* request, size_t request_len, uint8_t** result, size_t* result_len);
+SdkError mp_sdk_ffi_messaging_client_report_channel_spam(MessagingClient* client, int64_t channel_id, int64_t channel_access_hash, int64_t target_user_id, const int64_t* message_ids, size_t message_ids_len);
+SdkError mp_sdk_ffi_messaging_client_report_channel_antispam_false_positive(MessagingClient* client, int64_t channel_id, int64_t channel_access_hash, int64_t message_id);
+SdkError mp_sdk_ffi_messaging_client_connect(MessagingClient* client);
+void mp_sdk_ffi_messaging_client_disconnect(MessagingClient* client);
+SdkError mp_sdk_ffi_messaging_client_get_message_history_json(MessagingClient* client, uint32_t limit, char** result);
+SdkError mp_sdk_ffi_messaging_client_get_message_history_with_cursor_json(MessagingClient* client, uint32_t limit, const char* cursor, const char* conversation_id, char** result);
+SdkError mp_sdk_ffi_messaging_client_get_dialogs_page_json(MessagingClient* client, int32_t folder_id, uint32_t limit, uint32_t offset, char** result);
+SdkError mp_sdk_ffi_messaging_client_get_dialog_json(MessagingClient* client, int32_t peer_type, int64_t peer_id, char** result);
+SdkError mp_sdk_ffi_messaging_client_get_dialog_by_id_json(MessagingClient* client, const char* dialog_id, char** result);
+SdkError mp_sdk_ffi_messaging_client_send_feed_media_to_channel(MessagingClient* client, int64_t channel_id, int64_t channel_access_hash, const char* feed_id, int32_t content_kind, const char* title, const char* summary, const char* caption, const uint8_t* payload, size_t payload_len, int64_t source_channel_id, int64_t source_message_id, char** result);
+
+// Utility functions
+const char* mp_sdk_ffi_version(void);
+const char* mp_sdk_ffi_git_sha(void);
+
+// Memory management
+void mp_sdk_ffi_free_string(char* str);
+void mp_sdk_ffi_free_bytes(uint8_t* bytes);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // MP_SDK_FFI_H

@@ -1,0 +1,46 @@
+//! Media processing engine and task primitives.
+//!
+//! Native builds can enable `ffmpeg-linked` to decode/transcode through the
+//! linked FFmpeg C API. Default and WASM builds keep the public API available
+//! while reporting an explicit unsupported engine.
+
+pub mod composition;
+mod types;
+
+#[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
+pub mod ffmpeg;
+
+pub use types::{MediaTask, MediaTaskInput, MediaTaskRequest, MediaTaskStatus};
+
+pub fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+#[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
+pub fn ffmpeg_probe_json() -> String {
+    ffmpeg::probe_json()
+}
+
+#[cfg(not(all(feature = "ffmpeg-linked", not(target_arch = "wasm32"))))]
+pub fn ffmpeg_probe_json() -> String {
+    serde_json::json!({
+        "linked": false,
+        "engine": "none",
+        "has_vp9_decoder": false,
+        "has_h264_encoder": false,
+        "has_aac_encoder": false,
+        "platform": std::env::consts::OS,
+        "reason": "native FFmpeg media processing requires the ffmpeg-linked feature",
+    })
+    .to_string()
+}
+
+#[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
+pub fn unsupported_message() -> String {
+    "media operation is not implemented by the linked FFmpeg engine".to_string()
+}
+
+#[cfg(not(all(feature = "ffmpeg-linked", not(target_arch = "wasm32"))))]
+pub fn unsupported_message() -> String {
+    "native FFmpeg media processing requires ffmpeg-linked".to_string()
+}

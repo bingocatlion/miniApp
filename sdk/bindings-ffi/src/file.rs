@@ -1,0 +1,3033 @@
+//! File management FFI wrappers
+//!
+//! This module provides FFI wrappers for file operations.
+
+use crate::auth::AuthManager;
+use crate::error::{convert_result, FfiResult};
+use crate::helpers::{
+    FileInfo, FileOperation, FileOperationStatus, FileRuntimeDiagnostic, FileSendRecord,
+    FileTransferKind, FileTransferStatus, FileTransferTask, MediaTask, MediaTaskStatus,
+    NetworkStats, StorageStats,
+};
+use crate::runtime::RUNTIME;
+use mp_sdk_core::file::{
+    FileAccessOptions as CoreFileAccessOptions,
+    FileCacheCleanupPolicy as CoreFileCacheCleanupPolicy,
+    FileCacheCleanupStrategy as CoreFileCacheCleanupStrategy,
+    FileCacheLookupOptions as CoreFileCacheLookupOptions,
+    FileCacheSearchQuery as CoreFileCacheSearchQuery, FileClient as CoreFileClient,
+    FileManager as CoreFileManager, FileUploadOptions as CoreFileUploadOptions,
+    FileVariantKind as CoreFileVariantKind, FileVariantSpec as CoreFileVariantSpec,
+    MediaAccessOptions as CoreMediaAccessOptions,
+    PlatformMediaCompositionProcessor as CorePlatformMediaCompositionProcessor,
+    PlatformMediaCompositionRequest as CorePlatformMediaCompositionRequest,
+    PlatformMediaCompositionResult as CorePlatformMediaCompositionResult,
+    PlatformMediaProcessor as CorePlatformMediaProcessor,
+    PlatformVideoUploadProcessRequest as CorePlatformVideoUploadProcessRequest,
+    PlatformVideoUploadProcessResult as CorePlatformVideoUploadProcessResult, ProgressCallback,
+    VideoUploadOptions as CoreVideoUploadOptions,
+};
+use mp_sdk_core::file_models::{
+    generate_file_id as core_generate_file_id, ContentType, EncryptType,
+};
+use mp_sdk_core::{
+    FileSendRecord as CoreFileSendRecord, FileTransferKind as CoreFileTransferKind,
+    FileTransferStatus as CoreFileTransferStatus, FileTransferTask as CoreFileTransferTask,
+    MediaTask as CoreMediaTask, MediaTaskStatus as CoreMediaTaskStatus,
+};
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::Arc;
+use tokio::sync::{Mutex, RwLock};
+
+/// Progress listener trait for FFI with enhanced callbacks
+pub trait ProgressListener: Send + Sync {
+    fn on_progress(&self, current: u64, total: u64);
+    fn on_progress_with_speed(&self, current: u64, total: u64, speed_bytes_per_sec: f64);
+    fn on_stage_changed(&self, stage_name: String, stage_description: String);
+    fn on_error(&self, error_message: String);
+    fn on_completed(&self);
+    fn on_cancelled(&self);
+}
+
+/// File operation listener trait for FFI
+pub trait FileOperationListener: Send + Sync {
+    fn on_operation_started(&self, operation: FileOperation);
+    fn on_operation_progress(&self, operation: FileOperation);
+    fn on_operation_completed(&self, operation: FileOperation);
+    fn on_operation_failed(&self, operation: FileOperation, error_message: String);
+    fn on_operation_cancelled(&self, operation: FileOperation);
+}
+
+/// Platform native media processor implemented by Android/iOS glue.
+pub trait PlatformMediaProcessor: Send + Sync {
+    fn probe_capabilities_json(&self) -> FfiResult<String>;
+    fn process_video_upload_json(&self, request_json: String) -> FfiResult<String>;
+    fn cancel_media_task(&self, task_id: String) -> FfiResult<()>;
+}
+
+/// Platform native media composition processor implemented by Android/iOS/macOS glue.
+pub trait PlatformMediaCompositionProcessor: Send + Sync {
+    fn probe_composition_capabilities_json(&self) -> FfiResult<String>;
+    fn compose_media_json(&self, request_json: String) -> FfiResult<String>;
+    fn cancel_composition_task(&self, task_id: String) -> FfiResult<bool>;
+}
+
+/// Adapter to convert FFI ProgressListener to core ProgressCallback
+struct ProgressListenerAdapter {
+    listener: Arc<dyn ProgressListener>,
+}
+
+impl ProgressCallback for ProgressListenerAdapter {
+    fn on_progress(&self, current: u64, total: u64) {
+        self.listener.on_progress(current, total);
+
+        // Calculate speed (simplified - in real implementation would track over time)
+        let speed = if current > 0 && total > 0 {
+            (current as f64) / 1.0 // Placeholder calculation
+        } else {
+            0.0
+        };
+
+        self.listener.on_progress_with_speed(current, total, speed);
+
+        // Notify stage changes
+        if current == 0 {
+            self.listener
+                .on_stage_changed("starting".to_string(), "Starting operation".to_string());
+        } else if current == total {
+            self.listener.on_completed();
+        }
+    }
+}
+
+struct PlatformMediaProcessorAdapter {
+    processor: Arc<dyn PlatformMediaProcessor>,
+}
+
+struct PlatformMediaCompositionProcessorAdapter {
+    processor: Arc<dyn PlatformMediaCompositionProcessor>,
+}
+
+fn platform_media_ffi_error(error: crate::error::SdkError) -> mp_sdk_core::SdkError {
+    mp_sdk_core::SdkError::file_operation(format!("platform media processor error: {error}"))
+}
+
+#[async_trait::async_trait]
+impl CorePlatformMediaProcessor for PlatformMediaProcessorAdapter {
+    async fn process_video_upload(
+        &self,
+        request: CorePlatformVideoUploadProcessRequest,
+    ) -> mp_sdk_core::SdkResult<CorePlatformVideoUploadProcessResult> {
+        let request_json = serde_json::to_string(&request)
+            .map_err(|err| mp_sdk_core::SdkError::serialization(err.to_string()))?;
+        let response_json = self
+            .processor
+            .process_video_upload_json(request_json)
+            .map_err(platform_media_ffi_error)?;
+        serde_json::from_str(&response_json)
+            .map_err(|err| mp_sdk_core::SdkError::serialization(err.to_string()))
+    }
+}
+
+#[async_trait::async_trait]
+impl CorePlatformMediaCompositionProcessor for PlatformMediaCompositionProcessorAdapter {
+    async fn compose_media(
+        &self,
+        request: CorePlatformMediaCompositionRequest,
+    ) -> mp_sdk_core::SdkResult<CorePlatformMediaCompositionResult> {
+        let request_json = serde_json::to_string(&request)
+            .map_err(|err| mp_sdk_core::SdkError::serialization(err.to_string()))?;
+        let response_json = self
+            .processor
+            .compose_media_json(request_json)
+            .map_err(platform_media_ffi_error)?;
+        serde_json::from_str(&response_json)
+            .map_err(|err| mp_sdk_core::SdkError::serialization(err.to_string()))
+    }
+
+    async fn cancel_composition_task(&self, task_id: &str) -> mp_sdk_core::SdkResult<bool> {
+        self.processor
+            .cancel_composition_task(task_id.to_string())
+            .map_err(platform_media_ffi_error)
+    }
+}
+
+#[derive(Debug, Clone)]
+struct ChunkUploadSession {
+    filename: String,
+    total_size: u64,
+    metadata: Option<HashMap<String, String>>,
+    chunks: HashMap<u32, Vec<u8>>,
+    created_at: u64,
+}
+
+#[derive(Debug, Default, Clone)]
+struct NetworkStatsState {
+    bytes_sent: u64,
+    bytes_received: u64,
+    requests_sent: u32,
+    requests_received: u32,
+    failed_requests: u32,
+    total_response_time_ms: f64,
+    response_samples: u32,
+    last_activity_at: u64,
+}
+
+fn now_ms() -> u64 {
+    chrono::Utc::now().timestamp_millis() as u64
+}
+
+fn build_local_file_info(
+    file_id: String,
+    filename: String,
+    size: u64,
+    metadata: Option<HashMap<String, String>>,
+    created_at: u64,
+) -> FileInfo {
+    FileInfo {
+        id: file_id,
+        filename,
+        original_filename: None,
+        size,
+        mime_type: Some("application/octet-stream".to_string()),
+        checksum: None,
+        created_at,
+        modified_at: None,
+        metadata,
+        is_encrypted: false,
+        encryption_key_id: None,
+    }
+}
+
+fn cleanup_strategy_from_i32(value: i32) -> CoreFileCacheCleanupStrategy {
+    match value {
+        1 => CoreFileCacheCleanupStrategy::OldestFirst,
+        2 => CoreFileCacheCleanupStrategy::LargestFirst,
+        3 => CoreFileCacheCleanupStrategy::LeastActiveScene,
+        _ => CoreFileCacheCleanupStrategy::LeastRecentlyUsed,
+    }
+}
+
+fn parse_optional_json(value: Option<String>) -> FfiResult<Option<serde_json::Value>> {
+    let Some(raw) = value else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("null") {
+        return Ok(None);
+    }
+    serde_json::from_str(trimmed)
+        .map(Some)
+        .map_err(|_| crate::error::SdkError::InvalidInput)
+}
+
+fn parse_file_variant_spec_json(value: Option<String>) -> FfiResult<Option<CoreFileVariantSpec>> {
+    let Some(json) = parse_optional_json(value)? else {
+        return Ok(None);
+    };
+    if json.is_null() {
+        return Ok(None);
+    }
+    let object = json
+        .as_object()
+        .ok_or(crate::error::SdkError::InvalidInput)?;
+    let kind = object
+        .get("kind")
+        .and_then(|value| value.as_str())
+        .unwrap_or("original")
+        .trim()
+        .to_ascii_lowercase();
+    let variant_kind = match kind.as_str() {
+        "" | "original" => CoreFileVariantKind::Original,
+        "center_crop" | "centercrop" | "crop" => CoreFileVariantKind::CenterCrop,
+        "compress" => CoreFileVariantKind::Compress,
+        "webm_first_frame_png" | "webm_first_frame" => CoreFileVariantKind::WebmFirstFramePng,
+        "webm_frame_sequence" => CoreFileVariantKind::WebmFrameSequence,
+        custom => CoreFileVariantKind::Custom(custom.to_string()),
+    };
+    let width = object
+        .get("width")
+        .and_then(|value| value.as_u64())
+        .map(u32::try_from)
+        .transpose()
+        .map_err(|_| crate::error::SdkError::InvalidInput)?;
+    let height = object
+        .get("height")
+        .and_then(|value| value.as_u64())
+        .map(u32::try_from)
+        .transpose()
+        .map_err(|_| crate::error::SdkError::InvalidInput)?;
+    let quality = object
+        .get("quality")
+        .and_then(|value| value.as_u64())
+        .map(u8::try_from)
+        .transpose()
+        .map_err(|_| crate::error::SdkError::InvalidInput)?;
+    let format = object
+        .get("format")
+        .and_then(|value| value.as_str())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned);
+
+    if matches!(variant_kind, CoreFileVariantKind::CenterCrop)
+        && (width.is_none() || height.is_none())
+    {
+        return Err(crate::error::SdkError::InvalidInput);
+    }
+
+    Ok(Some(CoreFileVariantSpec {
+        kind: variant_kind,
+        width,
+        height,
+        format,
+        quality,
+    }))
+}
+
+fn parse_cache_lookup_options_json(value: Option<String>) -> FfiResult<CoreFileCacheLookupOptions> {
+    let Some(json) = parse_optional_json(value)? else {
+        return Ok(CoreFileCacheLookupOptions::default());
+    };
+    if json.is_null() {
+        return Ok(CoreFileCacheLookupOptions::default());
+    }
+    let object = json
+        .as_object()
+        .ok_or(crate::error::SdkError::InvalidInput)?;
+    let mut options = CoreFileCacheLookupOptions::default();
+    options.bucket = object
+        .get("bucket")
+        .and_then(|value| value.as_str())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned);
+    options.force_refresh = object
+        .get("force_refresh")
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false);
+    if let Some(ttl) = object
+        .get("negative_cache_ttl_secs")
+        .and_then(|value| value.as_u64())
+    {
+        options.negative_cache_ttl_secs = ttl;
+    }
+    options.chunk_size = object.get("chunk_size").and_then(|value| value.as_u64());
+    Ok(options)
+}
+
+fn parse_typed_optional_json<T>(value: Option<String>) -> FfiResult<Option<T>>
+where
+    T: serde::de::DeserializeOwned,
+{
+    let Some(raw) = value else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("null") {
+        return Ok(None);
+    }
+    serde_json::from_str(trimmed)
+        .map(Some)
+        .map_err(|_| crate::error::SdkError::InvalidInput)
+}
+
+fn parse_typed_json_or_default<T>(value: Option<String>) -> FfiResult<T>
+where
+    T: serde::de::DeserializeOwned + Default,
+{
+    Ok(parse_typed_optional_json(value)?.unwrap_or_default())
+}
+
+fn to_json_string<T: serde::Serialize>(value: &T) -> FfiResult<String> {
+    serde_json::to_string(value).map_err(|_| crate::error::SdkError::SerializationError)
+}
+
+fn transfer_kind_from_core(kind: CoreFileTransferKind) -> FileTransferKind {
+    match kind {
+        CoreFileTransferKind::Upload => FileTransferKind::Upload,
+        CoreFileTransferKind::Download => FileTransferKind::Download,
+    }
+}
+
+fn transfer_kind_to_core(kind: FileTransferKind) -> CoreFileTransferKind {
+    match kind {
+        FileTransferKind::Upload => CoreFileTransferKind::Upload,
+        FileTransferKind::Download => CoreFileTransferKind::Download,
+    }
+}
+
+fn transfer_status_from_core(status: CoreFileTransferStatus) -> FileTransferStatus {
+    match status {
+        CoreFileTransferStatus::Pending => FileTransferStatus::Pending,
+        CoreFileTransferStatus::Running => FileTransferStatus::Running,
+        CoreFileTransferStatus::Pausing => FileTransferStatus::Pausing,
+        CoreFileTransferStatus::Paused => FileTransferStatus::Paused,
+        CoreFileTransferStatus::Cancelling => FileTransferStatus::Cancelling,
+        CoreFileTransferStatus::Cancelled => FileTransferStatus::Cancelled,
+        CoreFileTransferStatus::Completed => FileTransferStatus::Completed,
+        CoreFileTransferStatus::Failed => FileTransferStatus::Failed,
+    }
+}
+
+fn transfer_status_to_core(status: FileTransferStatus) -> CoreFileTransferStatus {
+    match status {
+        FileTransferStatus::Pending => CoreFileTransferStatus::Pending,
+        FileTransferStatus::Running => CoreFileTransferStatus::Running,
+        FileTransferStatus::Pausing => CoreFileTransferStatus::Pausing,
+        FileTransferStatus::Paused => CoreFileTransferStatus::Paused,
+        FileTransferStatus::Cancelling => CoreFileTransferStatus::Cancelling,
+        FileTransferStatus::Cancelled => CoreFileTransferStatus::Cancelled,
+        FileTransferStatus::Completed => CoreFileTransferStatus::Completed,
+        FileTransferStatus::Failed => CoreFileTransferStatus::Failed,
+    }
+}
+
+fn transfer_task_from_core(task: CoreFileTransferTask) -> FileTransferTask {
+    FileTransferTask {
+        task_id: task.task_id,
+        kind: transfer_kind_from_core(task.kind),
+        status: transfer_status_from_core(task.status),
+        file_id: task.file_id,
+        filename: task.filename,
+        local_path: task.local_path,
+        bucket: task.bucket,
+        total_bytes: task.total_bytes,
+        transferred_bytes: task.transferred_bytes,
+        error_message: task.error_message,
+        failure_code: task.failure_code,
+        dedupe_key: task.dedupe_key,
+        created_at: task.created_at.max(0) as u64,
+        updated_at: task.updated_at.max(0) as u64,
+    }
+}
+
+fn file_send_record_from_core(record: CoreFileSendRecord) -> FileSendRecord {
+    FileSendRecord {
+        record_id: record.record_id,
+        file_id: record.file_id,
+        recipient: record.recipient,
+        caption: record.caption,
+        message_id: record.message_id,
+        transfer_task_id: record.transfer_task_id,
+        status: record.status,
+        error_message: record.error_message,
+        created_at: record.created_at,
+        updated_at: record.updated_at,
+    }
+}
+
+fn media_status_from_core(status: CoreMediaTaskStatus) -> MediaTaskStatus {
+    match status {
+        CoreMediaTaskStatus::Pending => MediaTaskStatus::Pending,
+        CoreMediaTaskStatus::Running => MediaTaskStatus::Running,
+        CoreMediaTaskStatus::Cancelled => MediaTaskStatus::Cancelled,
+        CoreMediaTaskStatus::Completed => MediaTaskStatus::Completed,
+        CoreMediaTaskStatus::Failed => MediaTaskStatus::Failed,
+    }
+}
+
+fn media_task_from_core(task: CoreMediaTask) -> MediaTask {
+    MediaTask {
+        task_id: task.task_id,
+        op: task.op,
+        status: media_status_from_core(task.status),
+        progress: task.progress,
+        input_file_id: task.input_file_id,
+        output_file_id: task.output_file_id,
+        output_local_path: task.output_local_path,
+        result_json: task.result_json,
+        error: task.error,
+        created_at_ms: task.created_at_ms,
+        updated_at_ms: task.updated_at_ms,
+    }
+}
+
+fn transferred_bytes(session: &ChunkUploadSession) -> u64 {
+    session
+        .chunks
+        .values()
+        .map(|chunk| chunk.len() as u64)
+        .sum()
+}
+
+fn operation_from_chunk_session(upload_id: &str, session: &ChunkUploadSession) -> FileOperation {
+    let transferred = transferred_bytes(session);
+    let progress = if session.total_size == 0 {
+        0.0
+    } else {
+        (transferred as f64 / session.total_size as f64) * 100.0
+    };
+    FileOperation {
+        id: upload_id.to_string(),
+        file_id: String::new(),
+        filename: session.filename.clone(),
+        status: FileOperationStatus::InProgress,
+        total_bytes: session.total_size,
+        transferred_bytes: transferred,
+        progress_percentage: progress.min(100.0),
+        started_at: session.created_at,
+        completed_at: None,
+        error_message: None,
+        is_resumable: true,
+        resume_offset: Some(transferred.min(session.total_size)),
+    }
+}
+
+/// FFI wrapper for FileClient
+pub struct FileClient {
+    inner: Arc<CoreFileClient>,
+    operation_listener: Arc<tokio::sync::RwLock<Option<Arc<dyn FileOperationListener>>>>,
+    local_files: Arc<RwLock<HashMap<String, FileInfo>>>,
+    chunk_uploads: Arc<RwLock<HashMap<String, ChunkUploadSession>>>,
+    paused_operations: Arc<RwLock<HashSet<String>>>,
+}
+
+impl FileClient {
+    /// Get access to the inner FileClient
+    pub fn inner(&self) -> &Arc<CoreFileClient> {
+        &self.inner
+    }
+
+    /// Create a new file client (UDL constructor)
+    pub fn new(api_endpoint: String, auth_manager: Arc<AuthManager>) -> FfiResult<Self> {
+        let inner_auth = auth_manager.inner().clone();
+        let file_client =
+            RUNTIME.block_on(async move { CoreFileClient::new(api_endpoint, inner_auth).await })?;
+
+        Ok(Self {
+            inner: Arc::new(file_client),
+            operation_listener: Arc::new(tokio::sync::RwLock::new(None)),
+            local_files: Arc::new(RwLock::new(HashMap::new())),
+            chunk_uploads: Arc::new(RwLock::new(HashMap::new())),
+            paused_operations: Arc::new(RwLock::new(HashSet::new())),
+        })
+    }
+
+    /// Set the app_id propagated through file upload/download requests.
+    pub fn set_app_id(&self, app_id: i64) -> FfiResult<()> {
+        if app_id <= 0 {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        self.inner.set_app_id(app_id);
+        Ok(())
+    }
+
+    /// Get the current app_id propagated through file upload/download requests.
+    pub fn app_id(&self) -> i64 {
+        self.inner.app_id()
+    }
+
+    /// Drain diagnostic events captured by the dedicated file-transfer runtime.
+    pub fn drain_file_runtime_diagnostics(&self) -> FfiResult<Vec<FileRuntimeDiagnostic>> {
+        Ok(self
+            .inner
+            .drain_file_runtime_diagnostics()
+            .into_iter()
+            .map(FileRuntimeDiagnostic::from)
+            .collect())
+    }
+
+    /// Upload a file with progress tracking
+    pub fn upload_with_progress(
+        &self,
+        file_data: Vec<u8>,
+        filename: String,
+        progress_listener: Option<Arc<dyn ProgressListener>>,
+    ) -> FfiResult<String> {
+        let inner = Arc::clone(&self.inner);
+        let local_files = Arc::clone(&self.local_files);
+        let data = bytes::Bytes::from(file_data);
+        let file_size = data.len() as u64;
+        let created_at = now_ms();
+
+        RUNTIME.block_on(async move {
+            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
+            let file_id =
+                convert_result(inner.upload_with_progress(data, &filename, callback).await)?;
+
+            let file_info =
+                build_local_file_info(file_id.clone(), filename, file_size, None, created_at);
+            local_files.write().await.insert(file_id.clone(), file_info);
+            Ok(file_id)
+        })
+    }
+
+    /// Generate a 48-byte Base64URL file id for upload initialization.
+    pub fn generate_file_id(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        encrypt_type: i32,
+        content_type: i32,
+        bucket: String,
+    ) -> FfiResult<String> {
+        if app_id <= 0 {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        if user_id <= 0 {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        let enc = EncryptType::from_u8(encrypt_type.clamp(0, 255) as u8);
+        let ct = ContentType::from_u8(content_type.clamp(0, 255) as u8);
+        Ok(core_generate_file_id(app_id, user_id, enc, ct, &bucket))
+    }
+
+    /// Upload file with metadata
+    pub fn upload_file_with_metadata(
+        &self,
+        file_data: Vec<u8>,
+        filename: String,
+        metadata: Option<HashMap<String, String>>,
+        progress_listener: Option<Arc<dyn ProgressListener>>,
+    ) -> FfiResult<String> {
+        let inner = Arc::clone(&self.inner);
+        let local_files = Arc::clone(&self.local_files);
+        let data = bytes::Bytes::from(file_data);
+        let file_size = data.len() as u64;
+        let created_at = now_ms();
+
+        RUNTIME.block_on(async move {
+            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
+
+            // For now, ignore metadata as core doesn't support it yet
+            let file_metadata = metadata;
+            let file_id =
+                convert_result(inner.upload_with_progress(data, &filename, callback).await)?;
+            let file_info = build_local_file_info(
+                file_id.clone(),
+                filename,
+                file_size,
+                file_metadata,
+                created_at,
+            );
+            local_files.write().await.insert(file_id.clone(), file_info);
+            Ok(file_id)
+        })
+    }
+
+    /// Download a file with progress tracking
+    pub fn download_with_progress(
+        &self,
+        file_id: String,
+        progress_listener: Option<Arc<dyn ProgressListener>>,
+    ) -> FfiResult<Vec<u8>> {
+        let inner = Arc::clone(&self.inner);
+
+        RUNTIME.block_on(async move {
+            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
+
+            let result = inner.download_with_progress(&file_id, callback).await;
+            convert_result(result.map(|bytes| bytes.to_vec()))
+        })
+    }
+
+    /// Download a range of bytes from a file
+    pub fn download_range(
+        &self,
+        file_id: String,
+        start_byte: u64,
+        end_byte: u64,
+        progress_listener: Option<Arc<dyn ProgressListener>>,
+    ) -> FfiResult<Vec<u8>> {
+        let inner = Arc::clone(&self.inner);
+
+        RUNTIME.block_on(async move {
+            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
+            let start =
+                i64::try_from(start_byte).map_err(|_| crate::error::SdkError::InvalidInput)?;
+            let end = i64::try_from(end_byte).map_err(|_| crate::error::SdkError::InvalidInput)?;
+            if end < start {
+                return Err(crate::error::SdkError::InvalidInput);
+            }
+            let result = inner
+                .download_range_with_progress(&file_id, Some(start), Some(end), callback)
+                .await;
+            convert_result(result.map(|bytes| bytes.to_vec()))
+        })
+    }
+
+    /// Start chunked upload
+    pub fn start_chunked_upload(
+        &self,
+        filename: String,
+        total_size: u64,
+        metadata: Option<HashMap<String, String>>,
+    ) -> FfiResult<String> {
+        if filename.trim().is_empty() {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        if total_size == 0 {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+
+        let upload_id = format!(
+            "upload_{}_{}_{}",
+            filename,
+            chrono::Utc::now().timestamp_millis(),
+            uuid::Uuid::new_v4().to_string()[..8].to_string()
+        );
+        let session = ChunkUploadSession {
+            filename,
+            total_size,
+            metadata,
+            chunks: HashMap::new(),
+            created_at: now_ms(),
+        };
+        let chunk_uploads = Arc::clone(&self.chunk_uploads);
+        let upload_id_for_store = upload_id.clone();
+        RUNTIME.block_on(async move {
+            chunk_uploads
+                .write()
+                .await
+                .insert(upload_id_for_store, session);
+        });
+        Ok(upload_id)
+    }
+
+    /// Upload a chunk
+    pub fn upload_chunk(
+        &self,
+        upload_id: String,
+        chunk_index: u32,
+        chunk_data: Vec<u8>,
+        progress_listener: Option<Arc<dyn ProgressListener>>,
+    ) -> FfiResult<()> {
+        if chunk_data.is_empty() {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        let chunk_uploads = Arc::clone(&self.chunk_uploads);
+        let paused_operations = Arc::clone(&self.paused_operations);
+        RUNTIME.block_on(async move {
+            if paused_operations.read().await.contains(&upload_id) {
+                return Err(crate::error::SdkError::OperationCancelled);
+            }
+            let mut uploads = chunk_uploads.write().await;
+            let session = uploads
+                .get_mut(&upload_id)
+                .ok_or(crate::error::SdkError::NotFound)?;
+            session.chunks.insert(chunk_index, chunk_data);
+
+            if let Some(listener) = progress_listener {
+                listener.on_progress(transferred_bytes(session), session.total_size);
+            }
+            Ok(())
+        })
+    }
+
+    /// Complete chunked upload
+    pub fn complete_chunked_upload(&self, upload_id: String) -> FfiResult<String> {
+        let inner = Arc::clone(&self.inner);
+        let chunk_uploads = Arc::clone(&self.chunk_uploads);
+        let local_files = Arc::clone(&self.local_files);
+        let paused_operations = Arc::clone(&self.paused_operations);
+
+        RUNTIME.block_on(async move {
+            let session = {
+                let mut uploads = chunk_uploads.write().await;
+                uploads.remove(&upload_id)
+            }
+            .ok_or(crate::error::SdkError::NotFound)?;
+            paused_operations.write().await.remove(&upload_id);
+
+            let mut ordered_chunks: Vec<(u32, Vec<u8>)> = session.chunks.into_iter().collect();
+            ordered_chunks.sort_by_key(|(index, _)| *index);
+
+            let mut merged = Vec::new();
+            for (_, chunk) in ordered_chunks {
+                merged.extend_from_slice(&chunk);
+            }
+
+            if merged.is_empty() || merged.len() as u64 > session.total_size {
+                return Err(crate::error::SdkError::InvalidInput);
+            }
+
+            let file_id = convert_result(
+                inner
+                    .upload_with_progress::<ProgressListenerAdapter>(
+                        bytes::Bytes::from(merged),
+                        &session.filename,
+                        None,
+                    )
+                    .await,
+            )?;
+
+            let file_info = build_local_file_info(
+                file_id.clone(),
+                session.filename,
+                session.total_size,
+                session.metadata,
+                session.created_at,
+            );
+            local_files.write().await.insert(file_id.clone(), file_info);
+            Ok(file_id)
+        })
+    }
+
+    /// Abort chunked upload
+    pub fn abort_chunked_upload(&self, upload_id: String) -> FfiResult<()> {
+        let chunk_uploads = Arc::clone(&self.chunk_uploads);
+        let paused_operations = Arc::clone(&self.paused_operations);
+        RUNTIME.block_on(async move {
+            let removed = chunk_uploads.write().await.remove(&upload_id);
+            paused_operations.write().await.remove(&upload_id);
+            if removed.is_some() {
+                Ok(())
+            } else {
+                Err(crate::error::SdkError::NotFound)
+            }
+        })
+    }
+
+    /// Get file information
+    pub fn get_file_info(&self, file_id: String) -> FfiResult<FileInfo> {
+        let local_files = Arc::clone(&self.local_files);
+        RUNTIME.block_on(async move {
+            local_files
+                .read()
+                .await
+                .get(&file_id)
+                .cloned()
+                .ok_or(crate::error::SdkError::NotFound)
+        })
+    }
+
+    /// List files
+    pub fn list_files(
+        &self,
+        limit: Option<u32>,
+        cursor: Option<String>,
+    ) -> FfiResult<Vec<FileInfo>> {
+        let page_limit = limit.unwrap_or(50) as usize;
+        let offset = cursor
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(|value| value.parse::<usize>())
+            .transpose()
+            .map_err(|_| crate::error::SdkError::InvalidInput)?
+            .unwrap_or(0);
+        let local_files = Arc::clone(&self.local_files);
+
+        RUNTIME.block_on(async move {
+            let mut files: Vec<FileInfo> = local_files.read().await.values().cloned().collect();
+            files.sort_by(|left, right| right.created_at.cmp(&left.created_at));
+            Ok(files.into_iter().skip(offset).take(page_limit).collect())
+        })
+    }
+
+    /// Delete file
+    pub fn delete_file(&self, file_id: String) -> FfiResult<()> {
+        let local_files = Arc::clone(&self.local_files);
+        RUNTIME.block_on(async move {
+            let removed = local_files.write().await.remove(&file_id);
+            if removed.is_some() {
+                Ok(())
+            } else {
+                Err(crate::error::SdkError::NotFound)
+            }
+        })
+    }
+
+    /// Copy file
+    pub fn copy_file(&self, file_id: String, new_filename: String) -> FfiResult<String> {
+        if new_filename.trim().is_empty() {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        let local_files = Arc::clone(&self.local_files);
+        RUNTIME.block_on(async move {
+            let source = {
+                let files = local_files.read().await;
+                files
+                    .get(&file_id)
+                    .cloned()
+                    .ok_or(crate::error::SdkError::NotFound)?
+            };
+
+            let mut cloned = source;
+            cloned.id = format!("copy_{}", uuid::Uuid::new_v4());
+            cloned.filename = new_filename;
+            cloned.created_at = now_ms();
+            cloned.modified_at = Some(cloned.created_at);
+
+            let new_file_id = cloned.id.clone();
+            local_files
+                .write()
+                .await
+                .insert(new_file_id.clone(), cloned);
+            Ok(new_file_id)
+        })
+    }
+
+    /// Update file metadata
+    pub fn update_file_metadata(
+        &self,
+        file_id: String,
+        metadata: HashMap<String, String>,
+    ) -> FfiResult<()> {
+        let local_files = Arc::clone(&self.local_files);
+        RUNTIME.block_on(async move {
+            let mut files = local_files.write().await;
+            let file_info = files
+                .get_mut(&file_id)
+                .ok_or(crate::error::SdkError::NotFound)?;
+            file_info.metadata = Some(metadata);
+            file_info.modified_at = Some(now_ms());
+            Ok(())
+        })
+    }
+
+    /// Cancel an ongoing operation
+    pub fn cancel_operation(&self, operation_id: String) -> FfiResult<()> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move { convert_result(inner.cancel_operation(&operation_id).await) })
+    }
+
+    /// Pause operation
+    pub fn pause_operation(&self, operation_id: String) -> FfiResult<()> {
+        let chunk_uploads = Arc::clone(&self.chunk_uploads);
+        let paused_operations = Arc::clone(&self.paused_operations);
+        RUNTIME.block_on(async move {
+            if chunk_uploads.read().await.contains_key(&operation_id) {
+                paused_operations.write().await.insert(operation_id);
+                Ok(())
+            } else {
+                Err(crate::error::SdkError::NotFound)
+            }
+        })
+    }
+
+    /// Resume operation
+    pub fn resume_operation(&self, operation_id: String) -> FfiResult<()> {
+        let paused_operations = Arc::clone(&self.paused_operations);
+        RUNTIME.block_on(async move {
+            if paused_operations.write().await.remove(&operation_id) {
+                Ok(())
+            } else {
+                Err(crate::error::SdkError::NotFound)
+            }
+        })
+    }
+
+    /// Get active operations
+    pub fn get_active_operations(&self) -> Vec<FileOperation> {
+        let chunk_uploads = Arc::clone(&self.chunk_uploads);
+        let paused_operations = Arc::clone(&self.paused_operations);
+        RUNTIME.block_on(async move {
+            let paused = paused_operations.read().await.clone();
+            chunk_uploads
+                .read()
+                .await
+                .iter()
+                .map(|(upload_id, session)| {
+                    let mut operation = operation_from_chunk_session(upload_id, session);
+                    if paused.contains(upload_id) {
+                        operation.status = FileOperationStatus::Pending;
+                    }
+                    operation
+                })
+                .collect()
+        })
+    }
+
+    /// Get operation status
+    pub fn get_operation_status(&self, operation_id: String) -> FfiResult<FileOperation> {
+        let chunk_uploads = Arc::clone(&self.chunk_uploads);
+        let local_files = Arc::clone(&self.local_files);
+        let paused_operations = Arc::clone(&self.paused_operations);
+
+        RUNTIME.block_on(async move {
+            if let Some(session) = chunk_uploads.read().await.get(&operation_id).cloned() {
+                let mut operation = operation_from_chunk_session(&operation_id, &session);
+                if paused_operations.read().await.contains(&operation_id) {
+                    operation.status = FileOperationStatus::Pending;
+                }
+                return Ok(operation);
+            }
+
+            if let Some(file) = local_files.read().await.get(&operation_id).cloned() {
+                return Ok(FileOperation {
+                    id: operation_id,
+                    file_id: file.id,
+                    filename: file.filename,
+                    status: FileOperationStatus::Completed,
+                    total_bytes: file.size,
+                    transferred_bytes: file.size,
+                    progress_percentage: 100.0,
+                    started_at: file.created_at,
+                    completed_at: Some(file.modified_at.unwrap_or(file.created_at)),
+                    error_message: None,
+                    is_resumable: false,
+                    resume_offset: None,
+                });
+            }
+
+            Err(crate::error::SdkError::NotFound)
+        })
+    }
+
+    /// Set file operation listener
+    pub fn set_file_operation_listener(&self, listener: Option<Arc<dyn FileOperationListener>>) {
+        let operation_listener = self.operation_listener.clone();
+        RUNTIME.spawn(async move {
+            let mut guard = operation_listener.write().await;
+            *guard = listener;
+        });
+    }
+
+    /// Calculate file checksum
+    pub fn calculate_file_checksum(&self, file_data: Vec<u8>) -> FfiResult<String> {
+        use sha2::{Digest, Sha256};
+        let mut hasher = Sha256::new();
+        hasher.update(&file_data);
+        let result = hasher.finalize();
+        Ok(format!("{:x}", result))
+    }
+
+    /// Verify file integrity
+    pub fn verify_file_integrity(
+        &self,
+        file_id: String,
+        expected_checksum: String,
+    ) -> FfiResult<()> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            let bytes = convert_result(
+                inner
+                    .download_with_progress::<ProgressListenerAdapter>(&file_id, None)
+                    .await,
+            )?;
+
+            use sha2::{Digest, Sha256};
+            let mut hasher = Sha256::new();
+            hasher.update(&bytes);
+            let actual_checksum = format!("{:x}", hasher.finalize());
+
+            if actual_checksum.eq_ignore_ascii_case(expected_checksum.trim()) {
+                Ok(())
+            } else {
+                Err(crate::error::SdkError::FileOperationError)
+            }
+        })
+    }
+}
+
+/// FFI wrapper for FileManager
+pub struct FileManager {
+    inner: Arc<CoreFileManager>,
+    operation_listener: Arc<tokio::sync::RwLock<Option<Arc<dyn FileOperationListener>>>>,
+    cached_files: Arc<RwLock<HashMap<String, FileInfo>>>,
+    synced_files: Arc<RwLock<HashSet<String>>>,
+    recent_operations: Arc<RwLock<HashMap<String, FileOperation>>>,
+    cache_limit: Arc<AtomicU64>,
+    chunk_size: Arc<AtomicU32>,
+    max_concurrent_operations: Arc<AtomicU32>,
+    network_state: Arc<Mutex<NetworkStatsState>>,
+    total_capacity: u64,
+}
+
+impl FileManager {
+    /// Get access to the inner FileManager
+    pub fn inner(&self) -> &Arc<CoreFileManager> {
+        &self.inner
+    }
+
+    /// Drain diagnostic events captured by the dedicated file-transfer runtime.
+    pub fn drain_file_runtime_diagnostics(&self) -> FfiResult<Vec<FileRuntimeDiagnostic>> {
+        Ok(self
+            .inner
+            .drain_file_runtime_diagnostics()
+            .into_iter()
+            .map(FileRuntimeDiagnostic::from)
+            .collect())
+    }
+
+    /// Create a new file manager (UDL constructor)
+    pub fn new(file_client: Arc<FileClient>) -> FfiResult<Self> {
+        let inner_client = file_client.inner().as_ref().clone();
+        let file_manager =
+            RUNTIME.block_on(async move { CoreFileManager::new(inner_client).await })?;
+
+        Ok(Self {
+            inner: Arc::new(file_manager),
+            operation_listener: Arc::new(tokio::sync::RwLock::new(None)),
+            cached_files: Arc::new(RwLock::new(HashMap::new())),
+            synced_files: Arc::new(RwLock::new(HashSet::new())),
+            recent_operations: Arc::new(RwLock::new(HashMap::new())),
+            cache_limit: Arc::new(AtomicU64::new(100 * 1024 * 1024)),
+            chunk_size: Arc::new(AtomicU32::new(1024 * 1024)),
+            max_concurrent_operations: Arc::new(AtomicU32::new(5)),
+            network_state: Arc::new(Mutex::new(NetworkStatsState::default())),
+            total_capacity: 1024 * 1024 * 1024,
+        })
+    }
+
+    /// Upload a large file with chunking support
+    pub fn upload_large_file(
+        &self,
+        file_data: Vec<u8>,
+        filename: String,
+        progress_listener: Option<Arc<dyn ProgressListener>>,
+    ) -> FfiResult<String> {
+        let inner = Arc::clone(&self.inner);
+        let cached_files = Arc::clone(&self.cached_files);
+        let synced_files = Arc::clone(&self.synced_files);
+        let recent_operations = Arc::clone(&self.recent_operations);
+        let network_state = Arc::clone(&self.network_state);
+        let data = bytes::Bytes::from(file_data);
+        let total_size = data.len() as u64;
+        let started_at = now_ms();
+        let operation_id = format!("upload:{}", uuid::Uuid::new_v4());
+        let filename_for_meta = filename.clone();
+
+        RUNTIME.block_on(async move {
+            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
+            let request_start = std::time::Instant::now();
+            let result = inner.upload_large_file(data, &filename, callback).await;
+            let elapsed_ms = request_start.elapsed().as_millis() as f64;
+
+            let file_id = match convert_result(result) {
+                Ok(file_id) => file_id,
+                Err(err) => {
+                    let mut state = network_state.lock().await;
+                    state.requests_sent = state.requests_sent.saturating_add(1);
+                    state.failed_requests = state.failed_requests.saturating_add(1);
+                    state.last_activity_at = now_ms();
+                    return Err(err);
+                }
+            };
+
+            let created_at = now_ms();
+            let file_info = build_local_file_info(
+                file_id.clone(),
+                filename_for_meta.clone(),
+                total_size,
+                None,
+                created_at,
+            );
+            cached_files
+                .write()
+                .await
+                .insert(file_id.clone(), file_info);
+            synced_files.write().await.insert(file_id.clone());
+            recent_operations.write().await.insert(
+                operation_id.clone(),
+                FileOperation {
+                    id: operation_id,
+                    file_id: file_id.clone(),
+                    filename: filename_for_meta,
+                    status: FileOperationStatus::Completed,
+                    total_bytes: total_size,
+                    transferred_bytes: total_size,
+                    progress_percentage: 100.0,
+                    started_at,
+                    completed_at: Some(created_at),
+                    error_message: None,
+                    is_resumable: false,
+                    resume_offset: None,
+                },
+            );
+
+            let mut state = network_state.lock().await;
+            state.bytes_sent = state.bytes_sent.saturating_add(total_size);
+            state.requests_sent = state.requests_sent.saturating_add(1);
+            state.requests_received = state.requests_received.saturating_add(1);
+            state.total_response_time_ms += elapsed_ms;
+            state.response_samples = state.response_samples.saturating_add(1);
+            state.last_activity_at = now_ms();
+
+            Ok(file_id)
+        })
+    }
+
+    /// Import bytes into the SDK cache and return a cached handle JSON payload.
+    pub fn prepare_local_file_from_bytes_json(
+        &self,
+        file_data: Vec<u8>,
+        filename: String,
+        mime_type: Option<String>,
+    ) -> FfiResult<String> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            let handle = convert_result(
+                inner
+                    .prepare_local_file_from_bytes(
+                        bytes::Bytes::from(file_data),
+                        &filename,
+                        mime_type.as_deref(),
+                    )
+                    .await,
+            )?;
+            to_json_string(&handle)
+        })
+    }
+
+    /// Copy a native local file into the SDK cache and return a cached handle JSON payload.
+    pub fn prepare_local_file_from_path_json(
+        &self,
+        local_path: String,
+        mime_type: Option<String>,
+    ) -> FfiResult<String> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            let handle = convert_result(
+                inner
+                    .prepare_local_file_from_path(&local_path, mime_type.as_deref())
+                    .await,
+            )?;
+            to_json_string(&handle)
+        })
+    }
+
+    /// Upload an SDK-cached local file and return a FileUploadResult JSON payload.
+    pub fn upload_cached_file_json(
+        &self,
+        local_file_id: String,
+        options_json: Option<String>,
+        progress_listener: Option<Arc<dyn ProgressListener>>,
+    ) -> FfiResult<String> {
+        let options = parse_typed_optional_json::<CoreFileUploadOptions>(options_json)?;
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
+            let result = convert_result(
+                inner
+                    .upload_cached_file(&local_file_id, options, callback)
+                    .await,
+            )?;
+            to_json_string(&result)
+        })
+    }
+
+    /// Enqueue an SDK-cached local file upload task and return a FileResourceTask JSON payload.
+    pub fn enqueue_upload_cached_file_json(
+        &self,
+        local_file_id: String,
+        options_json: Option<String>,
+    ) -> FfiResult<String> {
+        let options = parse_typed_optional_json::<CoreFileUploadOptions>(options_json)?;
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            let task = convert_result(
+                inner
+                    .enqueue_upload_cached_file(&local_file_id, options)
+                    .await,
+            )?;
+            to_json_string(&task)
+        })
+    }
+
+    /// Import bytes into the SDK cache, upload the cached copy, and return JSON.
+    pub fn prepare_and_upload_file_from_bytes_json(
+        &self,
+        file_data: Vec<u8>,
+        filename: String,
+        mime_type: Option<String>,
+        upload_options_json: Option<String>,
+        progress_listener: Option<Arc<dyn ProgressListener>>,
+    ) -> FfiResult<String> {
+        let options = parse_typed_optional_json::<CoreFileUploadOptions>(upload_options_json)?;
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
+            let result = convert_result(
+                inner
+                    .prepare_and_upload_file_from_bytes(
+                        bytes::Bytes::from(file_data),
+                        &filename,
+                        mime_type.as_deref(),
+                        options,
+                        callback,
+                    )
+                    .await,
+            )?;
+            to_json_string(&result)
+        })
+    }
+
+    /// Import bytes into cache and upload as a recoverable FileResourceTask.
+    pub fn enqueue_prepare_and_upload_file_from_bytes_json(
+        &self,
+        file_data: Vec<u8>,
+        filename: String,
+        mime_type: Option<String>,
+        upload_options_json: Option<String>,
+    ) -> FfiResult<String> {
+        let options = parse_typed_optional_json::<CoreFileUploadOptions>(upload_options_json)?;
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            let task = convert_result(
+                inner
+                    .enqueue_prepare_and_upload_file_from_bytes(
+                        bytes::Bytes::from(file_data),
+                        &filename,
+                        mime_type.as_deref(),
+                        options,
+                    )
+                    .await,
+            )?;
+            to_json_string(&task)
+        })
+    }
+
+    /// Import a native local path into the SDK cache, upload the cached copy, and return JSON.
+    pub fn prepare_and_upload_file_from_path_json(
+        &self,
+        local_path: String,
+        mime_type: Option<String>,
+        upload_options_json: Option<String>,
+        progress_listener: Option<Arc<dyn ProgressListener>>,
+    ) -> FfiResult<String> {
+        let options = parse_typed_optional_json::<CoreFileUploadOptions>(upload_options_json)?;
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
+            let result = convert_result(
+                inner
+                    .prepare_and_upload_file_from_path(
+                        &local_path,
+                        mime_type.as_deref(),
+                        options,
+                        callback,
+                    )
+                    .await,
+            )?;
+            to_json_string(&result)
+        })
+    }
+
+    /// Import a local path into cache and upload as a recoverable FileResourceTask.
+    pub fn enqueue_prepare_and_upload_file_from_path_json(
+        &self,
+        local_path: String,
+        mime_type: Option<String>,
+        upload_options_json: Option<String>,
+    ) -> FfiResult<String> {
+        let options = parse_typed_optional_json::<CoreFileUploadOptions>(upload_options_json)?;
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            let task = convert_result(
+                inner
+                    .enqueue_prepare_and_upload_file_from_path(
+                        &local_path,
+                        mime_type.as_deref(),
+                        options,
+                    )
+                    .await,
+            )?;
+            to_json_string(&task)
+        })
+    }
+
+    /// Return a usable local file handle by file_id, downloading or deriving variants as needed.
+    pub fn get_or_prepare_file_json(
+        &self,
+        file_id: String,
+        options_json: Option<String>,
+        progress_listener: Option<Arc<dyn ProgressListener>>,
+    ) -> FfiResult<String> {
+        let options = parse_typed_json_or_default::<CoreFileAccessOptions>(options_json)?;
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
+            let handle =
+                convert_result(inner.get_or_prepare_file(&file_id, options, callback).await)?;
+            to_json_string(&handle)
+        })
+    }
+
+    /// Enqueue a native get-or-prepare download task to a local path and return task JSON.
+    pub fn enqueue_get_or_prepare_file_to_path_json(
+        &self,
+        file_id: String,
+        local_path: String,
+        options_json: Option<String>,
+    ) -> FfiResult<String> {
+        let options = parse_typed_json_or_default::<CoreFileAccessOptions>(options_json)?;
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            let task = convert_result(
+                inner
+                    .enqueue_get_or_prepare_file_to_path(&file_id, &local_path, options)
+                    .await,
+            )?;
+            to_json_string(&task)
+        })
+    }
+
+    /// Pause a high-level file resource task.
+    pub fn pause_file_resource_task(&self, task_id: String) -> FfiResult<()> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME
+            .block_on(async move { convert_result(inner.pause_file_resource_task(&task_id).await) })
+    }
+
+    /// Resume a high-level file resource task.
+    pub fn resume_file_resource_task(&self, task_id: String) -> FfiResult<()> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(
+            async move { convert_result(inner.resume_file_resource_task(&task_id).await) },
+        )
+    }
+
+    /// Cancel a high-level file resource task and clean local temporary sidecars.
+    pub fn cancel_file_resource_task(&self, task_id: String) -> FfiResult<()> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(
+            async move { convert_result(inner.cancel_file_resource_task(&task_id).await) },
+        )
+    }
+
+    /// Return a high-level file resource task JSON payload.
+    pub fn get_file_resource_task_json(&self, task_id: String) -> FfiResult<String> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            let task = convert_result(inner.get_file_resource_task(&task_id).await)?;
+            to_json_string(&task)
+        })
+    }
+
+    /// Return all high-level file resource tasks as JSON.
+    pub fn list_file_resource_tasks_json(&self) -> FfiResult<String> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            let tasks = convert_result(inner.list_file_resource_tasks().await)?;
+            to_json_string(&tasks)
+        })
+    }
+
+    /// Return a high-level file resource task request snapshot JSON payload.
+    pub fn get_file_resource_task_request_json(
+        &self,
+        task_id: String,
+    ) -> FfiResult<Option<String>> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            convert_result(inner.get_file_resource_task_request_json(&task_id).await)
+        })
+    }
+
+    /// Remove a high-level file resource task and its request snapshot.
+    pub fn remove_file_resource_task(&self, task_id: String) -> FfiResult<()> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(
+            async move { convert_result(inner.remove_file_resource_task(&task_id).await) },
+        )
+    }
+
+    /// Release a temporary usable file handle created by get_or_prepare_file_json.
+    pub fn release_usable_file(&self, handle_id: String) -> FfiResult<()> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move { convert_result(inner.release_usable_file(&handle_id).await) })
+    }
+
+    /// Return a usable media resource JSON payload by primary file_id.
+    pub fn get_or_prepare_media_json(
+        &self,
+        file_id: String,
+        options_json: Option<String>,
+        progress_listener: Option<Arc<dyn ProgressListener>>,
+    ) -> FfiResult<String> {
+        let options = parse_typed_json_or_default::<CoreMediaAccessOptions>(options_json)?;
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
+            let media = convert_result(
+                inner
+                    .get_or_prepare_media(&file_id, options, callback)
+                    .await,
+            )?;
+            to_json_string(&media)
+        })
+    }
+
+    /// Prepare a media resource as a recoverable FileResourceTask.
+    pub fn enqueue_get_or_prepare_media_json(
+        &self,
+        file_id: String,
+        options_json: Option<String>,
+    ) -> FfiResult<String> {
+        let options = parse_typed_json_or_default::<CoreMediaAccessOptions>(options_json)?;
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            let task = convert_result(inner.enqueue_get_or_prepare_media(&file_id, options).await)?;
+            to_json_string(&task)
+        })
+    }
+
+    /// Upload video and cover cached files as a single ordered media relation workflow.
+    pub fn prepare_and_upload_video_with_cover_json(
+        &self,
+        video_local_file_id: String,
+        cover_local_file_id: String,
+        options_json: Option<String>,
+        progress_listener: Option<Arc<dyn ProgressListener>>,
+    ) -> FfiResult<String> {
+        let options = parse_typed_json_or_default::<CoreVideoUploadOptions>(options_json)?;
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
+            let result = convert_result(
+                inner
+                    .prepare_and_upload_video_with_cover(
+                        &video_local_file_id,
+                        &cover_local_file_id,
+                        options,
+                        callback,
+                    )
+                    .await,
+            )?;
+            to_json_string(&result)
+        })
+    }
+
+    /// Upload video and cover cached files as a recoverable FileResourceTask.
+    pub fn enqueue_prepare_and_upload_video_with_cover_json(
+        &self,
+        video_local_file_id: String,
+        cover_local_file_id: String,
+        options_json: Option<String>,
+    ) -> FfiResult<String> {
+        let options = parse_typed_json_or_default::<CoreVideoUploadOptions>(options_json)?;
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            let task = convert_result(
+                inner
+                    .enqueue_prepare_and_upload_video_with_cover(
+                        &video_local_file_id,
+                        &cover_local_file_id,
+                        options,
+                    )
+                    .await,
+            )?;
+            to_json_string(&task)
+        })
+    }
+
+    /// Upload video after extracting its cover from the final upload video in SDK cache.
+    pub fn prepare_and_upload_video_extracting_cover_json(
+        &self,
+        video_local_file_id: String,
+        options_json: Option<String>,
+        progress_listener: Option<Arc<dyn ProgressListener>>,
+    ) -> FfiResult<String> {
+        let options = parse_typed_json_or_default::<CoreVideoUploadOptions>(options_json)?;
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
+            let result = convert_result(
+                inner
+                    .prepare_and_upload_video_extracting_cover(
+                        &video_local_file_id,
+                        options,
+                        callback,
+                    )
+                    .await,
+            )?;
+            to_json_string(&result)
+        })
+    }
+
+    /// Upload video after cover extraction as a recoverable FileResourceTask.
+    pub fn enqueue_prepare_and_upload_video_extracting_cover_json(
+        &self,
+        video_local_file_id: String,
+        options_json: Option<String>,
+    ) -> FfiResult<String> {
+        let options = parse_typed_json_or_default::<CoreVideoUploadOptions>(options_json)?;
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            let task = convert_result(
+                inner
+                    .enqueue_prepare_and_upload_video_extracting_cover(
+                        &video_local_file_id,
+                        options,
+                    )
+                    .await,
+            )?;
+            to_json_string(&task)
+        })
+    }
+
+    /// Register the platform-native media processor implemented by Android/iOS glue.
+    pub fn set_platform_media_processor(&self, processor: Option<Arc<dyn PlatformMediaProcessor>>) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let inner = Arc::clone(&self.inner);
+            RUNTIME.block_on(async move {
+                if let Some(processor) = processor {
+                    inner
+                        .register_platform_media_processor(Arc::new(
+                            PlatformMediaProcessorAdapter { processor },
+                        ))
+                        .await;
+                } else {
+                    inner.clear_platform_media_processor().await;
+                }
+            });
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = processor;
+        }
+    }
+
+    /// Register the platform-native media composition processor implemented by platform glue.
+    pub fn set_platform_media_composition_processor(
+        &self,
+        processor: Option<Arc<dyn PlatformMediaCompositionProcessor>>,
+    ) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let inner = Arc::clone(&self.inner);
+            RUNTIME.block_on(async move {
+                if let Some(processor) = processor {
+                    inner
+                        .register_platform_media_composition_processor(Arc::new(
+                            PlatformMediaCompositionProcessorAdapter { processor },
+                        ))
+                        .await;
+                } else {
+                    inner.clear_platform_media_composition_processor().await;
+                }
+            });
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = processor;
+        }
+    }
+
+    /// Upload large file with options
+    pub fn upload_large_file_with_options(
+        &self,
+        file_data: Vec<u8>,
+        filename: String,
+        metadata: Option<HashMap<String, String>>,
+        enable_compression: bool,
+        enable_encryption: bool,
+        progress_listener: Option<Arc<dyn ProgressListener>>,
+    ) -> FfiResult<String> {
+        let inner = Arc::clone(&self.inner);
+        let cached_files = Arc::clone(&self.cached_files);
+        let synced_files = Arc::clone(&self.synced_files);
+        let recent_operations = Arc::clone(&self.recent_operations);
+        let network_state = Arc::clone(&self.network_state);
+        let data = bytes::Bytes::from(file_data);
+        let total_size = data.len() as u64;
+        let started_at = now_ms();
+        let operation_id = format!("upload:{}", uuid::Uuid::new_v4());
+        let filename_for_meta = filename.clone();
+
+        RUNTIME.block_on(async move {
+            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
+
+            // For now, ignore additional options as core doesn't support them yet
+            let _ = (enable_compression, enable_encryption);
+            let metadata_for_file = metadata;
+            let request_start = std::time::Instant::now();
+            let result = inner.upload_large_file(data, &filename, callback).await;
+            let elapsed_ms = request_start.elapsed().as_millis() as f64;
+
+            let file_id = match convert_result(result) {
+                Ok(file_id) => file_id,
+                Err(err) => {
+                    let mut state = network_state.lock().await;
+                    state.requests_sent = state.requests_sent.saturating_add(1);
+                    state.failed_requests = state.failed_requests.saturating_add(1);
+                    state.last_activity_at = now_ms();
+                    return Err(err);
+                }
+            };
+
+            let created_at = now_ms();
+            let file_info = build_local_file_info(
+                file_id.clone(),
+                filename_for_meta.clone(),
+                total_size,
+                metadata_for_file,
+                created_at,
+            );
+            cached_files
+                .write()
+                .await
+                .insert(file_id.clone(), file_info);
+            synced_files.write().await.insert(file_id.clone());
+            recent_operations.write().await.insert(
+                operation_id.clone(),
+                FileOperation {
+                    id: operation_id,
+                    file_id: file_id.clone(),
+                    filename: filename_for_meta,
+                    status: FileOperationStatus::Completed,
+                    total_bytes: total_size,
+                    transferred_bytes: total_size,
+                    progress_percentage: 100.0,
+                    started_at,
+                    completed_at: Some(created_at),
+                    error_message: None,
+                    is_resumable: false,
+                    resume_offset: None,
+                },
+            );
+
+            let mut state = network_state.lock().await;
+            state.bytes_sent = state.bytes_sent.saturating_add(total_size);
+            state.requests_sent = state.requests_sent.saturating_add(1);
+            state.requests_received = state.requests_received.saturating_add(1);
+            state.total_response_time_ms += elapsed_ms;
+            state.response_samples = state.response_samples.saturating_add(1);
+            state.last_activity_at = now_ms();
+
+            Ok(file_id)
+        })
+    }
+
+    /// Download a file with caching
+    pub fn download_file(
+        &self,
+        file_id: String,
+        progress_listener: Option<Arc<dyn ProgressListener>>,
+    ) -> FfiResult<Vec<u8>> {
+        let inner = Arc::clone(&self.inner);
+        let cached_files = Arc::clone(&self.cached_files);
+        let synced_files = Arc::clone(&self.synced_files);
+        let recent_operations = Arc::clone(&self.recent_operations);
+        let network_state = Arc::clone(&self.network_state);
+        let started_at = now_ms();
+        let operation_id = format!("download:{}", uuid::Uuid::new_v4());
+        let file_id_for_op = file_id.clone();
+
+        RUNTIME.block_on(async move {
+            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
+            let request_start = std::time::Instant::now();
+            let result = inner.download_file(&file_id, callback).await;
+            let elapsed_ms = request_start.elapsed().as_millis() as f64;
+            let bytes = match convert_result(result) {
+                Ok(bytes) => bytes,
+                Err(err) => {
+                    let mut state = network_state.lock().await;
+                    state.requests_sent = state.requests_sent.saturating_add(1);
+                    state.failed_requests = state.failed_requests.saturating_add(1);
+                    state.last_activity_at = now_ms();
+                    return Err(err);
+                }
+            };
+            let size = bytes.len() as u64;
+            let now = now_ms();
+
+            cached_files.write().await.insert(
+                file_id.clone(),
+                build_local_file_info(
+                    file_id.clone(),
+                    format!("file_{}", file_id),
+                    size,
+                    None,
+                    now,
+                ),
+            );
+            synced_files.write().await.insert(file_id.clone());
+            recent_operations.write().await.insert(
+                operation_id.clone(),
+                FileOperation {
+                    id: operation_id,
+                    file_id: file_id_for_op,
+                    filename: format!("file_{}", file_id),
+                    status: FileOperationStatus::Completed,
+                    total_bytes: size,
+                    transferred_bytes: size,
+                    progress_percentage: 100.0,
+                    started_at,
+                    completed_at: Some(now),
+                    error_message: None,
+                    is_resumable: false,
+                    resume_offset: None,
+                },
+            );
+
+            let mut state = network_state.lock().await;
+            state.bytes_received = state.bytes_received.saturating_add(size);
+            state.requests_sent = state.requests_sent.saturating_add(1);
+            state.requests_received = state.requests_received.saturating_add(1);
+            state.total_response_time_ms += elapsed_ms;
+            state.response_samples = state.response_samples.saturating_add(1);
+            state.last_activity_at = now_ms();
+
+            Ok(bytes.to_vec())
+        })
+    }
+
+    /// Enqueue an upload task and return immediately with task metadata.
+    pub fn enqueue_upload_file(
+        &self,
+        file_data: Vec<u8>,
+        filename: String,
+    ) -> FfiResult<FileTransferTask> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            convert_result(
+                inner
+                    .enqueue_upload_file(bytes::Bytes::from(file_data), &filename)
+                    .await,
+            )
+            .map(transfer_task_from_core)
+        })
+    }
+
+    /// Enqueue a download task and return immediately with task metadata.
+    pub fn enqueue_download_file(&self, file_id: String) -> FfiResult<FileTransferTask> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            convert_result(inner.enqueue_download_file(&file_id).await).map(transfer_task_from_core)
+        })
+    }
+
+    /// Enqueue a native download task that writes to a local path.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn enqueue_download_file_to_path(
+        &self,
+        file_id: String,
+        local_path: String,
+    ) -> FfiResult<FileTransferTask> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            convert_result(
+                inner
+                    .enqueue_download_file_to_path(&file_id, &local_path)
+                    .await,
+            )
+            .map(transfer_task_from_core)
+        })
+    }
+
+    /// Pause a transfer task.
+    pub fn pause_transfer(&self, task_id: String) -> FfiResult<()> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move { convert_result(inner.pause_transfer(&task_id).await) })
+    }
+
+    /// Resume a transfer task.
+    pub fn resume_transfer(&self, task_id: String) -> FfiResult<()> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move { convert_result(inner.resume_transfer(&task_id).await) })
+    }
+
+    /// Cancel a transfer task.
+    pub fn cancel_transfer(&self, task_id: String) -> FfiResult<()> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move { convert_result(inner.cancel_transfer(&task_id).await) })
+    }
+
+    /// Retry a transfer task.
+    pub fn retry_transfer(&self, task_id: String) -> FfiResult<()> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move { convert_result(inner.retry_transfer(&task_id).await) })
+    }
+
+    /// Remove a non-running transfer task and release retained request context.
+    pub fn remove_transfer(&self, task_id: String) -> FfiResult<()> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move { convert_result(inner.remove_transfer(&task_id).await) })
+    }
+
+    /// Pause all upload tasks.
+    pub fn pause_all_uploads(&self) -> FfiResult<()> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move { convert_result(inner.pause_all_uploads().await) })
+    }
+
+    /// Resume all upload tasks.
+    pub fn resume_all_uploads(&self) -> FfiResult<()> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move { convert_result(inner.resume_all_uploads().await) })
+    }
+
+    /// Pause all download tasks.
+    pub fn pause_all_downloads(&self) -> FfiResult<()> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move { convert_result(inner.pause_all_downloads().await) })
+    }
+
+    /// Resume all download tasks.
+    pub fn resume_all_downloads(&self) -> FfiResult<()> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move { convert_result(inner.resume_all_downloads().await) })
+    }
+
+    /// Get a transfer task snapshot.
+    pub fn get_transfer_task(&self, task_id: String) -> FfiResult<FileTransferTask> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            convert_result(inner.get_transfer_task(&task_id).await).map(transfer_task_from_core)
+        })
+    }
+
+    /// List transfer tasks.
+    pub fn list_transfer_tasks(
+        &self,
+        kind: Option<FileTransferKind>,
+        status: Option<FileTransferStatus>,
+    ) -> Vec<FileTransferTask> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            inner
+                .list_transfer_tasks(
+                    kind.map(transfer_kind_to_core),
+                    status.map(transfer_status_to_core),
+                )
+                .await
+                .into_iter()
+                .map(transfer_task_from_core)
+                .collect()
+        })
+    }
+
+    /// Record an app-level file message send for later querying.
+    pub fn record_file_send(
+        &self,
+        file_id: String,
+        recipient: String,
+        caption: Option<String>,
+        message_id: Option<String>,
+        transfer_task_id: Option<String>,
+    ) -> FfiResult<FileSendRecord> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            convert_result(
+                inner
+                    .record_file_send(
+                        &file_id,
+                        &recipient,
+                        caption.as_deref(),
+                        message_id.as_deref(),
+                        transfer_task_id.as_deref(),
+                    )
+                    .await,
+            )
+            .map(file_send_record_from_core)
+        })
+    }
+
+    /// Update a file send record status.
+    pub fn update_file_send_record_status(
+        &self,
+        record_id: String,
+        status: String,
+        message_id: Option<String>,
+        error_message: Option<String>,
+    ) -> FfiResult<FileSendRecord> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            convert_result(
+                inner
+                    .update_file_send_record_status(
+                        &record_id,
+                        &status,
+                        message_id.as_deref(),
+                        error_message.as_deref(),
+                    )
+                    .await,
+            )
+            .map(file_send_record_from_core)
+        })
+    }
+
+    /// Get one file send record.
+    pub fn get_file_send_record(&self, record_id: String) -> FfiResult<FileSendRecord> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            convert_result(inner.get_file_send_record(&record_id).await)
+                .map(file_send_record_from_core)
+        })
+    }
+
+    /// List file send records by optional file_id/status.
+    pub fn list_file_send_records(
+        &self,
+        file_id: Option<String>,
+        status: Option<String>,
+    ) -> FfiResult<Vec<FileSendRecord>> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            convert_result(
+                inner
+                    .list_file_send_records(file_id.as_deref(), status.as_deref())
+                    .await,
+            )
+            .map(|records| {
+                records
+                    .into_iter()
+                    .map(file_send_record_from_core)
+                    .collect()
+            })
+        })
+    }
+
+    /// Remove one file send record.
+    pub fn remove_file_send_record(&self, record_id: String) -> FfiResult<()> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(
+            async move { convert_result(inner.remove_file_send_record(&record_id).await) },
+        )
+    }
+
+    /// Remove all send records linked to a file_id.
+    pub fn remove_file_send_records_for_file(&self, file_id: String) -> FfiResult<u64> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            convert_result(inner.remove_file_send_records_for_file(&file_id).await)
+                .map(|count| count as u64)
+        })
+    }
+
+    /// Set upload file-level concurrency.
+    pub fn set_upload_concurrency(&self, max_uploads: u32) {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            inner.set_upload_concurrency(max_uploads as usize).await;
+        });
+    }
+
+    /// Set download file-level concurrency.
+    pub fn set_download_concurrency(&self, max_downloads: u32) {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            inner.set_download_concurrency(max_downloads as usize).await;
+        });
+    }
+
+    /// Download file to path
+    pub fn download_file_to_path(
+        &self,
+        file_id: String,
+        local_path: String,
+        progress_listener: Option<Arc<dyn ProgressListener>>,
+    ) -> FfiResult<Vec<u8>> {
+        let bytes = self.download_file(file_id, progress_listener)?;
+        std::fs::write(&local_path, &bytes)
+            .map_err(|_| crate::error::SdkError::FileOperationError)?;
+        Ok(bytes)
+    }
+
+    /// Resume an interrupted upload
+    pub fn resume_upload(
+        &self,
+        upload_id: String,
+        progress_listener: Option<Arc<dyn ProgressListener>>,
+    ) -> FfiResult<()> {
+        let inner = Arc::clone(&self.inner);
+
+        RUNTIME.block_on(async move {
+            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
+
+            convert_result(inner.resume_upload(&upload_id, callback).await)
+        })
+    }
+
+    /// Resume download
+    pub fn resume_download(
+        &self,
+        download_id: String,
+        progress_listener: Option<Arc<dyn ProgressListener>>,
+    ) -> FfiResult<()> {
+        self.download_file(download_id, progress_listener)
+            .map(|_| ())
+    }
+
+    /// Download file in chunks with resumable sidecar state and write to local path.
+    pub fn download_file_chunked_to_path(
+        &self,
+        file_id: String,
+        local_path: String,
+        chunk_size: u64,
+        progress_listener: Option<Arc<dyn ProgressListener>>,
+    ) -> FfiResult<()> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (file_id, local_path, chunk_size, progress_listener);
+            return Err(crate::error::SdkError::NotSupported);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let inner = Arc::clone(&self.inner);
+            return RUNTIME.block_on(async move {
+                let callback =
+                    progress_listener.map(|listener| ProgressListenerAdapter { listener });
+                convert_result(
+                    inner
+                        .download_chunked_with_resume(&file_id, &local_path, chunk_size, callback)
+                        .await,
+                )
+            });
+        }
+    }
+
+    /// Get resumable operations
+    pub fn get_resumable_operations(&self) -> Vec<FileOperation> {
+        let recent_operations = Arc::clone(&self.recent_operations);
+        RUNTIME.block_on(async move {
+            recent_operations
+                .read()
+                .await
+                .values()
+                .filter(|op| op.is_resumable || matches!(op.status, FileOperationStatus::Pending))
+                .cloned()
+                .collect()
+        })
+    }
+
+    /// Upload multiple files
+    pub fn upload_multiple_files(
+        &self,
+        files_data: Vec<Vec<u8>>,
+        filenames: Vec<String>,
+        progress_listener: Option<Arc<dyn ProgressListener>>,
+    ) -> FfiResult<Vec<String>> {
+        if files_data.len() != filenames.len() {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+
+        let inner = Arc::clone(&self.inner);
+
+        RUNTIME.block_on(async move {
+            let mut file_ids = Vec::new();
+
+            for (data, filename) in files_data.into_iter().zip(filenames.into_iter()) {
+                let bytes = bytes::Bytes::from(data);
+                let callback = progress_listener
+                    .as_ref()
+                    .map(|listener| ProgressListenerAdapter {
+                        listener: listener.clone(),
+                    });
+
+                match inner.upload_large_file(bytes, &filename, callback).await {
+                    Ok(file_id) => file_ids.push(file_id),
+                    Err(e) => return convert_result(Err(e)),
+                }
+            }
+
+            Ok(file_ids)
+        })
+    }
+
+    /// Download multiple files
+    pub fn download_multiple_files(
+        &self,
+        file_ids: Vec<String>,
+        progress_listener: Option<Arc<dyn ProgressListener>>,
+    ) -> FfiResult<Vec<Vec<u8>>> {
+        let inner = Arc::clone(&self.inner);
+
+        RUNTIME.block_on(async move {
+            let mut files_data = Vec::new();
+
+            for file_id in file_ids {
+                let callback = progress_listener
+                    .as_ref()
+                    .map(|listener| ProgressListenerAdapter {
+                        listener: listener.clone(),
+                    });
+
+                match inner.download_file(&file_id, callback).await {
+                    Ok(bytes) => files_data.push(bytes.to_vec()),
+                    Err(e) => return convert_result(Err(e)),
+                }
+            }
+
+            Ok(files_data)
+        })
+    }
+
+    /// Delete multiple files
+    pub fn delete_multiple_files(&self, file_ids: Vec<String>) -> FfiResult<()> {
+        if file_ids.is_empty() {
+            return Ok(());
+        }
+        let cached_files = Arc::clone(&self.cached_files);
+        let synced_files = Arc::clone(&self.synced_files);
+        RUNTIME.block_on(async move {
+            let mut cache = cached_files.write().await;
+            let mut synced = synced_files.write().await;
+            for file_id in file_ids {
+                cache.remove(&file_id);
+                synced.remove(&file_id);
+            }
+            Ok(())
+        })
+    }
+
+    /// Clear the file cache
+    pub fn clear_cache(&self) {
+        let inner = Arc::clone(&self.inner);
+        let cached_files = Arc::clone(&self.cached_files);
+        let synced_files = Arc::clone(&self.synced_files);
+        RUNTIME.spawn(async move {
+            let _ = inner.clear_cache().await;
+            cached_files.write().await.clear();
+            synced_files.write().await.clear();
+        });
+    }
+
+    /// Clear cache for specific file
+    pub fn clear_cache_for_file(&self, file_id: String) {
+        let cached_files = Arc::clone(&self.cached_files);
+        let synced_files = Arc::clone(&self.synced_files);
+        RUNTIME.block_on(async move {
+            cached_files.write().await.remove(&file_id);
+            synced_files.write().await.remove(&file_id);
+        });
+    }
+
+    /// Get current cache size
+    pub fn get_cache_size(&self) -> u64 {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move { inner.get_cache_size().await })
+    }
+
+    /// Get cache limit
+    pub fn get_cache_limit(&self) -> u64 {
+        self.cache_limit.load(Ordering::Relaxed)
+    }
+
+    /// Set cache limit
+    pub fn set_cache_limit(&self, limit: u64) {
+        if limit == 0 {
+            return;
+        }
+        self.cache_limit.store(limit, Ordering::Relaxed);
+    }
+
+    /// Optimize cache
+    pub fn optimize_cache(&self) -> FfiResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let cached_files = Arc::clone(&self.cached_files);
+        let limit = self.cache_limit.load(Ordering::Relaxed);
+        RUNTIME.block_on(async move {
+            let mut files = cached_files.write().await;
+            let mut entries: Vec<(String, FileInfo)> = files
+                .iter()
+                .map(|(file_id, info)| (file_id.clone(), info.clone()))
+                .collect();
+            entries.sort_by(|(_, left), (_, right)| right.created_at.cmp(&left.created_at));
+
+            let mut kept = HashMap::new();
+            let mut used = 0u64;
+            for (file_id, info) in entries {
+                if used.saturating_add(info.size) > limit {
+                    continue;
+                }
+                used = used.saturating_add(info.size);
+                kept.insert(file_id, info);
+            }
+
+            *files = kept;
+            let _ = inner.enforce_cache_cleanup_policy().await;
+            Ok(())
+        })
+    }
+
+    /// Configure cache cleanup policy.
+    ///
+    /// strategy: 0=LeastRecentlyUsed, 1=OldestFirst, 2=LargestFirst, 3=LeastActiveScene
+    pub fn set_cache_cleanup_policy(
+        &self,
+        max_size_bytes: u64,
+        target_size_bytes: u64,
+        strategy: i32,
+        keep_recent_files: u32,
+    ) -> FfiResult<()> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            let policy = CoreFileCacheCleanupPolicy {
+                max_size_bytes,
+                target_size_bytes,
+                strategy: cleanup_strategy_from_i32(strategy),
+                keep_recent_files: keep_recent_files as usize,
+            };
+            inner.set_cache_cleanup_policy(policy).await;
+            Ok(())
+        })
+    }
+
+    /// Execute cache cleanup policy and return deleted file count.
+    pub fn apply_cache_cleanup_policy(&self) -> FfiResult<u64> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            let deleted = convert_result(inner.enforce_cache_cleanup_policy().await)?;
+            Ok(deleted as u64)
+        })
+    }
+
+    /// Get rich cache statistics as JSON.
+    pub fn get_cache_stats_report_json(&self) -> FfiResult<String> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            let report = convert_result(inner.get_cache_stats_report().await)?;
+            serde_json::to_string(&report).map_err(|_| crate::error::SdkError::SerializationError)
+        })
+    }
+
+    /// Reconcile cache index with physical cache files and return a JSON report.
+    pub fn reconcile_cache_index_json(&self) -> FfiResult<String> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            let report = convert_result(inner.reconcile_cache_index().await)?;
+            serde_json::to_string(&report).map_err(|_| crate::error::SdkError::SerializationError)
+        })
+    }
+
+    /// Search cached files and return compact JSON result.
+    pub fn search_cached_files_json(
+        &self,
+        keyword: Option<String>,
+        bucket: Option<String>,
+        domain: Option<String>,
+        scene_key: Option<String>,
+        mime_prefix: Option<String>,
+        limit: u32,
+    ) -> FfiResult<String> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            let query = CoreFileCacheSearchQuery {
+                keyword,
+                bucket,
+                domain,
+                scene_key,
+                mime_prefix,
+                limit: limit.max(1) as usize,
+            };
+            let hits = convert_result(inner.search_cached_files(query).await)?;
+            serde_json::to_string(&hits).map_err(|_| crate::error::SdkError::SerializationError)
+        })
+    }
+
+    /// Probe the local cache by file_id and optional variant JSON.
+    pub fn probe_cached_file_json(
+        &self,
+        file_id: String,
+        variant_json: Option<String>,
+    ) -> FfiResult<String> {
+        let inner = Arc::clone(&self.inner);
+        let variant = parse_file_variant_spec_json(variant_json)?;
+        RUNTIME.block_on(async move {
+            let handle = convert_result(inner.probe_cached_file(&file_id, variant).await)?;
+            serde_json::to_string(&handle).map_err(|_| crate::error::SdkError::SerializationError)
+        })
+    }
+
+    /// Return a cached file handle, downloading and indexing the original file on cache miss.
+    pub fn get_or_download_cached_file_json(
+        &self,
+        file_id: String,
+        options_json: Option<String>,
+        progress_listener: Option<Arc<dyn ProgressListener>>,
+    ) -> FfiResult<String> {
+        let inner = Arc::clone(&self.inner);
+        let options = parse_cache_lookup_options_json(options_json)?;
+        RUNTIME.block_on(async move {
+            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
+            let handle = convert_result(
+                inner
+                    .get_or_download_cached_file(&file_id, options, callback)
+                    .await,
+            )?;
+            serde_json::to_string(&handle).map_err(|_| crate::error::SdkError::SerializationError)
+        })
+    }
+
+    /// Return a cached derived variant, creating it from the downloaded original on cache miss.
+    pub fn get_or_download_cached_variant_json(
+        &self,
+        file_id: String,
+        variant_json: String,
+        options_json: Option<String>,
+        progress_listener: Option<Arc<dyn ProgressListener>>,
+    ) -> FfiResult<String> {
+        let inner = Arc::clone(&self.inner);
+        let variant = parse_file_variant_spec_json(Some(variant_json))?
+            .ok_or(crate::error::SdkError::InvalidInput)?;
+        let options = parse_cache_lookup_options_json(options_json)?;
+        RUNTIME.block_on(async move {
+            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
+            let handle = convert_result(
+                inner
+                    .get_or_download_cached_variant(&file_id, variant, options, callback)
+                    .await,
+            )?;
+            serde_json::to_string(&handle).map_err(|_| crate::error::SdkError::SerializationError)
+        })
+    }
+
+    /// Remove a single cached variant for a source file.
+    pub fn remove_cached_variant_json(
+        &self,
+        file_id: String,
+        variant_json: String,
+    ) -> FfiResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let variant = parse_file_variant_spec_json(Some(variant_json))?
+            .ok_or(crate::error::SdkError::InvalidInput)?;
+        RUNTIME.block_on(async move {
+            convert_result(inner.remove_cached_variant(&file_id, variant).await)
+        })
+    }
+
+    /// Remove the original cache entry and all derived variants for a source file.
+    pub fn remove_cached_file_family(&self, file_id: String) -> FfiResult<()> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(
+            async move { convert_result(inner.remove_cached_file_family(&file_id).await) },
+        )
+    }
+
+    /// Crop cached image by file_id and return local derived image path.
+    pub fn crop_cached_image(
+        &self,
+        file_id: String,
+        target_width: u32,
+        target_height: u32,
+    ) -> FfiResult<String> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            convert_result(
+                inner
+                    .crop_cached_image(&file_id, target_width, target_height)
+                    .await,
+            )
+        })
+    }
+
+    /// Compress cached image by file_id and return local derived image path.
+    pub fn compress_cached_image(&self, file_id: String, quality: u8) -> FfiResult<String> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            convert_result(inner.compress_cached_image(&file_id, quality).await)
+        })
+    }
+
+    /// Return linked FFmpeg/media engine probe JSON.
+    pub fn ffmpeg_probe_json(&self) -> String {
+        self.inner.ffmpeg_probe_json()
+    }
+
+    /// Return media composition schema and engine capabilities JSON.
+    pub fn media_composition_capabilities_json(&self) -> String {
+        self.inner.media_composition_capabilities_json()
+    }
+
+    /// Import an app-local media file into SDK cache and return its cached file_id.
+    pub fn import_local_media_file(
+        &self,
+        local_path: String,
+        file_id_hint: Option<String>,
+    ) -> FfiResult<String> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            convert_result(
+                inner
+                    .import_local_media_file(&local_path, file_id_hint.as_deref())
+                    .await,
+            )
+        })
+    }
+
+    /// Probe cached media and return a task/result JSON payload.
+    pub fn probe_cached_media_json(&self, file_id: String) -> FfiResult<String> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME
+            .block_on(async move { convert_result(inner.probe_cached_media_json(&file_id).await) })
+    }
+
+    /// Decode cached WebM first frame and return local PNG path.
+    pub fn decode_cached_webm_first_frame_png(&self, file_id: String) -> FfiResult<String> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            convert_result(inner.decode_cached_webm_first_frame_png(&file_id).await)
+        })
+    }
+
+    /// Decode cached WebM into a PNG frame sequence manifest JSON.
+    pub fn decode_cached_webm_frame_sequence_json(
+        &self,
+        file_id: String,
+        max_frames: u32,
+        fallback_frame_interval_ms: u32,
+    ) -> FfiResult<String> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            convert_result(
+                inner
+                    .decode_cached_webm_frame_sequence_json(
+                        &file_id,
+                        max_frames,
+                        fallback_frame_interval_ms,
+                    )
+                    .await,
+            )
+        })
+    }
+
+    /// Decode cached WebM into a raw RGBA frame sequence manifest JSON.
+    pub fn decode_cached_webm_rgba_frame_sequence_json(
+        &self,
+        file_id: String,
+        max_frames: u32,
+        fallback_frame_interval_ms: u32,
+    ) -> FfiResult<String> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            convert_result(
+                inner
+                    .decode_cached_webm_rgba_frame_sequence_json(
+                        &file_id,
+                        max_frames,
+                        fallback_frame_interval_ms,
+                    )
+                    .await,
+            )
+        })
+    }
+
+    /// Enqueue a media task described by JSON.
+    pub fn enqueue_media_task_json(&self, request_json: String) -> FfiResult<MediaTask> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            convert_result(inner.enqueue_media_task_json(&request_json).await)
+                .map(media_task_from_core)
+        })
+    }
+
+    /// Enqueue a media composition task described by JSON.
+    pub fn enqueue_media_composition_json(&self, request_json: String) -> FfiResult<MediaTask> {
+        self.enqueue_media_task_json(request_json)
+    }
+
+    /// Enqueue a media task described by JSON with optional progress callbacks.
+    pub fn enqueue_media_task_json_with_progress(
+        &self,
+        request_json: String,
+        progress_listener: Option<Arc<dyn ProgressListener>>,
+    ) -> FfiResult<MediaTask> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
+            convert_result(
+                inner
+                    .enqueue_media_task_json_with_progress(&request_json, callback)
+                    .await,
+            )
+            .map(media_task_from_core)
+        })
+    }
+
+    /// Enqueue a media composition task described by JSON with optional progress callbacks.
+    pub fn enqueue_media_composition_json_with_progress(
+        &self,
+        request_json: String,
+        progress_listener: Option<Arc<dyn ProgressListener>>,
+    ) -> FfiResult<MediaTask> {
+        self.enqueue_media_task_json_with_progress(request_json, progress_listener)
+    }
+
+    /// Return media task JSON by id.
+    pub fn get_media_task_json(&self, task_id: String) -> FfiResult<String> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move { convert_result(inner.get_media_task_json(&task_id).await) })
+    }
+
+    /// List media tasks as JSON by optional status string.
+    pub fn list_media_tasks_json(&self, status: Option<String>) -> FfiResult<String> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move {
+            convert_result(inner.list_media_tasks_json(status.as_deref()).await)
+        })
+    }
+
+    /// Cancel a queued/running media task.
+    pub fn cancel_media_task(&self, task_id: String) -> FfiResult<()> {
+        let inner = Arc::clone(&self.inner);
+        RUNTIME.block_on(async move { convert_result(inner.cancel_media_task(&task_id).await) })
+    }
+
+    /// Get cached files
+    pub fn get_cached_files(&self) -> Vec<FileInfo> {
+        let cached_files = Arc::clone(&self.cached_files);
+        RUNTIME.block_on(async move {
+            let mut files: Vec<FileInfo> = cached_files.read().await.values().cloned().collect();
+            files.sort_by(|left, right| right.created_at.cmp(&left.created_at));
+            files
+        })
+    }
+
+    /// Sync with server
+    pub fn sync_with_server(&self) -> FfiResult<()> {
+        let cached_files = Arc::clone(&self.cached_files);
+        let synced_files = Arc::clone(&self.synced_files);
+        RUNTIME.block_on(async move {
+            let file_ids: Vec<String> = cached_files.read().await.keys().cloned().collect();
+            let mut synced = synced_files.write().await;
+            for file_id in file_ids {
+                synced.insert(file_id);
+            }
+            Ok(())
+        })
+    }
+
+    /// Sync specific file
+    pub fn sync_file(&self, file_id: String) -> FfiResult<()> {
+        let cached_files = Arc::clone(&self.cached_files);
+        let synced_files = Arc::clone(&self.synced_files);
+        RUNTIME.block_on(async move {
+            if cached_files.read().await.contains_key(&file_id) {
+                synced_files.write().await.insert(file_id);
+                Ok(())
+            } else {
+                Err(crate::error::SdkError::NotFound)
+            }
+        })
+    }
+
+    /// Check if file is synced
+    pub fn is_file_synced(&self, file_id: String) -> bool {
+        let synced_files = Arc::clone(&self.synced_files);
+        RUNTIME.block_on(async move { synced_files.read().await.contains(&file_id) })
+    }
+
+    /// Get storage statistics
+    pub fn get_storage_stats(&self) -> StorageStats {
+        let cached_files = Arc::clone(&self.cached_files);
+        let total_size = self.total_capacity;
+        let cache_size = self.get_cache_size();
+        let (used_size, file_count) = RUNTIME.block_on(async move {
+            let files = cached_files.read().await;
+            let used = files.values().map(|info| info.size).sum::<u64>();
+            (used, files.len() as u32)
+        });
+        let available_size = total_size.saturating_sub(used_size);
+        let usage_percentage = if total_size == 0 {
+            0.0
+        } else {
+            (used_size as f64 / total_size as f64) * 100.0
+        };
+
+        StorageStats {
+            total_size,
+            used_size,
+            available_size,
+            file_count,
+            message_count: 0,
+            cache_size,
+            usage_percentage,
+        }
+    }
+
+    /// Get network statistics
+    pub fn get_network_stats(&self) -> NetworkStats {
+        let network_state = Arc::clone(&self.network_state);
+        RUNTIME.block_on(async move {
+            let state = network_state.lock().await;
+            let average_response_time_ms = if state.response_samples == 0 {
+                0.0
+            } else {
+                state.total_response_time_ms / f64::from(state.response_samples)
+            };
+            NetworkStats {
+                bytes_sent: state.bytes_sent,
+                bytes_received: state.bytes_received,
+                requests_sent: state.requests_sent,
+                requests_received: state.requests_received,
+                failed_requests: state.failed_requests,
+                average_response_time_ms,
+                last_activity_at: state.last_activity_at,
+            }
+        })
+    }
+
+    /// Set chunk size
+    pub fn set_chunk_size(&self, chunk_size: u32) {
+        if chunk_size > 0 {
+            self.chunk_size.store(chunk_size, Ordering::Relaxed);
+        }
+    }
+
+    /// Get chunk size
+    pub fn get_chunk_size(&self) -> u32 {
+        self.chunk_size.load(Ordering::Relaxed)
+    }
+
+    /// Set max concurrent operations
+    pub fn set_max_concurrent_operations(&self, max_operations: u32) {
+        if max_operations > 0 {
+            self.max_concurrent_operations
+                .store(max_operations, Ordering::Relaxed);
+        }
+    }
+
+    /// Get max concurrent operations
+    pub fn get_max_concurrent_operations(&self) -> u32 {
+        self.max_concurrent_operations.load(Ordering::Relaxed)
+    }
+
+    /// Set file operation listener
+    pub fn set_file_operation_listener(&self, listener: Option<Arc<dyn FileOperationListener>>) {
+        let operation_listener = self.operation_listener.clone();
+        RUNTIME.spawn(async move {
+            let mut guard = operation_listener.write().await;
+            *guard = listener;
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use async_trait::async_trait;
+    use im_protocol::protocol::{
+        ApiInvokeModeValue, ApiMethodId, ApiRequest, FileGetFsConfigResponse, FileIdFormatValue,
+        FileStorageModeValue, FileUploadResponse,
+    };
+    use mp_sdk_core::errors::SdkError as CoreRuntimeError;
+    use mp_sdk_core::group_channel_session::SessionRpcTransport;
+    use prost::Message;
+    use std::sync::Mutex as StdMutex;
+
+    struct MockFfiCompositionProcessor;
+
+    impl PlatformMediaCompositionProcessor for MockFfiCompositionProcessor {
+        fn probe_composition_capabilities_json(&self) -> FfiResult<String> {
+            Ok(r#"{"mock":true}"#.to_string())
+        }
+
+        fn compose_media_json(&self, request_json: String) -> FfiResult<String> {
+            let request: serde_json::Value = serde_json::from_str(&request_json)
+                .map_err(|_| crate::error::SdkError::InvalidInput)?;
+            let output_path = request["output_local_path"]
+                .as_str()
+                .ok_or(crate::error::SdkError::InvalidInput)?;
+            std::fs::write(output_path, b"ffi-platform-composition")
+                .map_err(|_| crate::error::SdkError::FileOperationError)?;
+            Ok(serde_json::json!({
+                "engine": "ffi-mock-platform-composition",
+                "output_local_path": output_path,
+                "mime_type": "video/mp4",
+                "result_json": "{\"ffi_mock\":true}"
+            })
+            .to_string())
+        }
+
+        fn cancel_composition_task(&self, _task_id: String) -> FfiResult<bool> {
+            Ok(true)
+        }
+    }
+
+    #[test]
+    fn parses_cache_variant_json_for_center_crop() {
+        let variant = parse_file_variant_spec_json(Some(
+            r#"{"kind":"center_crop","width":120,"height":90,"format":"png","quality":85}"#
+                .to_string(),
+        ))
+        .expect("parse variant")
+        .expect("variant");
+
+        assert_eq!(variant.kind, CoreFileVariantKind::CenterCrop);
+        assert_eq!(variant.width, Some(120));
+        assert_eq!(variant.height, Some(90));
+        assert_eq!(variant.format.as_deref(), Some("png"));
+        assert_eq!(variant.quality, Some(85));
+        assert_eq!(variant.variant_key(), "center_crop:120x90:png:q85");
+    }
+
+    #[test]
+    fn rejects_center_crop_variant_without_dimensions() {
+        let err = parse_file_variant_spec_json(Some(r#"{"kind":"center_crop"}"#.to_string()))
+            .expect_err("center crop requires dimensions");
+        assert!(matches!(err, crate::error::SdkError::InvalidInput));
+    }
+
+    #[test]
+    fn parses_cache_lookup_options_json_with_defaults() {
+        let options = parse_cache_lookup_options_json(Some(
+            r#"{"bucket":"avatars","force_refresh":true,"negative_cache_ttl_secs":60,"chunk_size":4096}"#
+                .to_string(),
+        ))
+        .expect("parse options");
+
+        assert_eq!(options.bucket.as_deref(), Some("avatars"));
+        assert!(options.force_refresh);
+        assert_eq!(options.negative_cache_ttl_secs, 60);
+        assert_eq!(options.chunk_size, Some(4096));
+
+        let defaults = parse_cache_lookup_options_json(None).expect("default options");
+        assert!(!defaults.force_refresh);
+        assert!(defaults.negative_cache_ttl_secs > 0);
+        assert!(defaults.chunk_size.is_none());
+    }
+
+    fn test_file_manager() -> FileManager {
+        let auth = Arc::new(
+            crate::auth::AuthManager::new("http://127.0.0.1:1".to_string()).expect("auth manager"),
+        );
+        let file_client =
+            Arc::new(FileClient::new("http://127.0.0.1:1".to_string(), auth).expect("file client"));
+        FileManager::new(file_client).expect("file manager")
+    }
+
+    #[test]
+    fn ffi_file_runtime_diagnostics_empty_without_file_runtime() {
+        let auth = Arc::new(
+            crate::auth::AuthManager::new("http://127.0.0.1:1".to_string()).expect("auth manager"),
+        );
+        let file_client =
+            Arc::new(FileClient::new("http://127.0.0.1:1".to_string(), auth).expect("file client"));
+        let manager = FileManager::new(file_client.clone()).expect("file manager");
+
+        assert!(file_client
+            .drain_file_runtime_diagnostics()
+            .expect("client diagnostics")
+            .is_empty());
+        assert!(manager
+            .drain_file_runtime_diagnostics()
+            .expect("manager diagnostics")
+            .is_empty());
+    }
+
+    struct RecordingFileRpcTransport {
+        requests: StdMutex<Vec<ApiRequest>>,
+    }
+
+    impl RecordingFileRpcTransport {
+        fn new() -> Self {
+            Self {
+                requests: StdMutex::new(Vec::new()),
+            }
+        }
+
+        fn requests(&self) -> Vec<ApiRequest> {
+            self.requests.lock().expect("poison").clone()
+        }
+    }
+
+    #[async_trait(?Send)]
+    impl SessionRpcTransport for RecordingFileRpcTransport {
+        async fn call(
+            &self,
+            method_id: i32,
+            _payload: Vec<u8>,
+        ) -> mp_sdk_core::errors::Result<i64> {
+            Err(CoreRuntimeError::InternalError(format!(
+                "unexpected raw file RPC call for method_id={method_id}"
+            )))
+        }
+
+        async fn call_api_request_with_response(
+            &self,
+            request: ApiRequest,
+        ) -> mp_sdk_core::errors::Result<Vec<u8>> {
+            let method_id = request.method_id;
+            self.requests.lock().expect("poison").push(request);
+            match method_id {
+                value if value == ApiMethodId::ApiFileCheckMd5 as i32 => {
+                    Err(CoreRuntimeError::api(404, "force upload path".to_string()))
+                }
+                value if value == ApiMethodId::ApiFileGetFsConfig as i32 => {
+                    Ok(FileGetFsConfigResponse {
+                        storage_mode: FileStorageModeValue::FileStorageModeLocal as i32,
+                        max_file_size: 1024 * 1024,
+                        allowed_mime_types: vec![],
+                        multipart_threshold: 1024 * 1024,
+                        buckets: vec![],
+                        file_id_format: FileIdFormatValue::FileIdFormatSdkV4Base64url48bAppidBucket
+                            as i32,
+                    }
+                    .encode_to_vec())
+                }
+                value if value == ApiMethodId::ApiFileUpload as i32 => Ok(FileUploadResponse {
+                    file_id: "ffi-file-rpc".to_string(),
+                    storage_path: "/tmp/ffi-file-rpc".to_string(),
+                    file_size: 3,
+                    md5: "md5".to_string(),
+                    download_url: None,
+                    storage_mode: FileStorageModeValue::FileStorageModeLocal as i32,
+                    file_id_meta: None,
+                    media_metadata: None,
+                    media_relation: None,
+                }
+                .encode_to_vec()),
+                _ => Err(CoreRuntimeError::api(
+                    500,
+                    format!("unexpected method_id={method_id}"),
+                )),
+            }
+        }
+    }
+
+    fn start_auth_mock_server() -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind auth mock");
+        let addr = listener.local_addr().expect("auth mock addr");
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                use std::io::{Read, Write};
+                let mut buffer = [0u8; 2048];
+                let _ = stream.read(&mut buffer);
+                let body = r#"{"code":0,"data":{"access_token":"token","expires_in":3600,"token_type":"Bearer","user_id":"1001"}}"#;
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    #[test]
+    fn ffi_file_upload_routes_through_core_file_rpc_without_updates_request() {
+        let auth_endpoint = start_auth_mock_server();
+        let auth = Arc::new(crate::auth::AuthManager::new(auth_endpoint).expect("auth manager"));
+        auth.login("tester".to_string(), "password".to_string())
+            .expect("mock login");
+        let file_client =
+            Arc::new(FileClient::new("http://127.0.0.1:1".to_string(), auth).expect("file client"));
+        file_client.set_app_id(1).expect("set app_id");
+        let transport = Arc::new(RecordingFileRpcTransport::new());
+        RUNTIME.block_on(async {
+            file_client
+                .inner()
+                .set_protocol_client(mp_sdk_core::FileProtocolClient::with_transport(
+                    transport.clone(),
+                ))
+                .await;
+            file_client
+                .inner()
+                .set_file_transport_mode(mp_sdk_core::config::FileTransportMode::Rpc)
+                .await;
+        });
+
+        let file_id = file_client
+            .upload_with_progress(b"abc".to_vec(), "ffi.txt".to_string(), None)
+            .expect("ffi upload through core file RPC");
+
+        assert_eq!(file_id, "ffi-file-rpc");
+        let requests = transport.requests();
+        assert!(
+            requests
+                .iter()
+                .any(|request| request.method_id == ApiMethodId::ApiFileUpload as i32),
+            "expected FFI upload to reach core FileProtocolClient upload path: {requests:?}"
+        );
+        for request in requests {
+            assert_eq!(
+                request.invoke_mode,
+                ApiInvokeModeValue::ApiInvokeModeWithoutUpdates as i32
+            );
+            assert_eq!(request.invoke_layer, 0);
+        }
+    }
+
+    #[test]
+    fn exposes_media_composition_capabilities_through_ffi_wrapper() {
+        let manager = test_file_manager();
+        let capabilities: serde_json::Value =
+            serde_json::from_str(&manager.media_composition_capabilities_json())
+                .expect("capabilities json");
+        assert_eq!(capabilities["schema_version"], 1);
+        assert_eq!(capabilities["output"]["default_container"], "mp4");
+    }
+
+    #[test]
+    fn media_composition_alias_routes_to_core_media_task_api() {
+        let manager = test_file_manager();
+        let request = serde_json::json!({
+            "op": "compose",
+            "output": {
+                "container": "mov",
+                "video_codec": "h264",
+                "audio_codec": "aac",
+                "orientation_policy": "bake"
+            },
+            "timeline": {
+                "duration_ms": 1000,
+                "canvas": {"width": 640, "height": 360},
+                "tracks": [
+                    {
+                        "id": "main-video",
+                        "kind": "video",
+                        "source": {"kind": "cached_file", "file_id": "video-id"},
+                        "transform": {
+                            "coordinate_space": "normalized",
+                            "opacity": 1.0
+                        }
+                    }
+                ]
+            }
+        });
+        let task = manager
+            .enqueue_media_composition_json(request.to_string())
+            .expect("enqueue composition alias");
+        assert_eq!(task.op, "compose");
+        assert_eq!(task.status, MediaTaskStatus::Failed);
+        assert!(
+            task.error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("UnsupportedCodec"),
+            "alias should route through composition validation: {:?}",
+            task.error
+        );
+    }
+
+    #[test]
+    fn platform_media_composition_processor_registration_routes_force_native_requests() {
+        let manager = test_file_manager();
+        manager
+            .set_platform_media_composition_processor(Some(Arc::new(MockFfiCompositionProcessor)));
+        let source_handle_json = manager
+            .prepare_local_file_from_bytes_json(
+                b"mock-video".to_vec(),
+                "source.mp4".to_string(),
+                Some("video/mp4".to_string()),
+            )
+            .expect("prepare source video");
+        let source_handle: serde_json::Value =
+            serde_json::from_str(&source_handle_json).expect("source handle parses");
+        let source_file_id = source_handle["file_id"]
+            .as_str()
+            .expect("source file_id")
+            .to_string();
+        let request = serde_json::json!({
+            "op": "compose",
+            "engine_policy": "ForcePlatformNative",
+            "output": {
+                "container": "mp4",
+                "video_codec": "h264",
+                "audio_codec": "aac",
+                "orientation_policy": "bake"
+            },
+            "timeline": {
+                "duration_ms": 1000,
+                "canvas": {"width": 640, "height": 360},
+                "tracks": [
+                    {
+                        "id": "main-video",
+                        "kind": "video",
+                        "source": {"kind": "cached_file", "file_id": source_file_id},
+                        "transform": {
+                            "coordinate_space": "normalized",
+                            "opacity": 1.0
+                        }
+                    }
+                ]
+            }
+        });
+        let task = manager
+            .enqueue_media_composition_json(request.to_string())
+            .expect("enqueue platform composition");
+        assert_eq!(task.status, MediaTaskStatus::Completed);
+        let result: serde_json::Value =
+            serde_json::from_str(task.result_json.as_deref().expect("result json"))
+                .expect("result parses");
+        assert_eq!(result["engine"]["name"], "ffi-mock-platform-composition");
+    }
+}

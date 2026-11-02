@@ -1,0 +1,291 @@
+# Android-specific configuration for Owl SDK FFI
+# This file documents all Android-specific build settings and features
+
+[android]
+# Minimum supported Android API level
+min_api_level = 21  # Android 5.0 (Lollipop)
+
+# Target Android API level
+target_api_level = 34  # Android 14
+
+# Supported Android architectures
+architectures = [
+    "aarch64-linux-android",    # arm64-v8a (64-bit ARM)
+    "armv7-linux-androideabi",  # armeabi-v7a (32-bit ARM)
+    "x86_64-linux-android",     # x86_64 (64-bit Intel)
+    "i686-linux-android"        # x86 (32-bit Intel)
+]
+
+# Architecture to ABI mapping
+[android.abi_mapping]
+"aarch64-linux-android" = "arm64-v8a"
+"armv7-linux-androideabi" = "armeabi-v7a"
+"x86_64-linux-android" = "x86_64"
+"i686-linux-android" = "x86"
+
+# Build optimizations for Android
+[android.build_optimizations]
+# Enable link-time optimization for release builds
+lto = true
+
+# Strip debug symbols for smaller binaries
+strip_symbols = true
+
+# Remove unused code sections
+gc_sections = true
+
+# Optimize for size rather than speed
+optimize_size = true
+
+# Android-specific compiler flags
+[android.compiler_flags]
+# Workaround for x86_64 Android compiler bug
+x86_64_workaround = true
+
+# Enable position-independent code
+pic = true
+
+# Use Android-specific system libraries
+use_android_libs = true
+
+# NDK configuration
+[android.ndk]
+# Preferred NDK version
+version = "26.3.11579264"
+
+# Alternative NDK versions (for compatibility)
+compatible_versions = [
+    "25.2.9519653",
+    "26.1.10909125",
+    "26.2.11394342",
+    "26.3.11579264"
+]
+
+# NDK installation paths to check
+search_paths = [
+    "$ANDROID_NDK_HOME",
+    "$ANDROID_NDK_ROOT",
+    "$HOME/Library/Android/sdk/ndk",
+    "$HOME/Android/Sdk/ndk",
+    "$HOME/AppData/Local/Android/Sdk/ndk",
+    "/opt/android-ndk",
+    "/usr/local/android-ndk"
+]
+
+# Cargo features for Android builds
+[android.features]
+# Default features for Android
+default = ["bundled-sqlite", "android"]
+
+# Android-specific features
+android_specific = [
+    "android",           # Enable Android-specific code paths
+    "bundled-sqlite",    # Use bundled SQLite (no system dependency)
+    "rustls-tls",        # Use Rust TLS implementation (no OpenSSL)
+    "async"              # Enable async runtime support
+]
+
+# Features to disable on Android
+disabled = [
+    "native-tls",        # Avoid OpenSSL dependency issues
+    "indexeddb"          # Not available on Android
+]
+
+# JNI library configuration
+[android.jni]
+# Library name (without lib prefix and .so suffix)
+library_name = "mp_sdk_ffi"
+
+# JNI library directory structure
+lib_dirs = [
+    "src/main/jniLibs/arm64-v8a",
+    "src/main/jniLibs/armeabi-v7a", 
+    "src/main/jniLibs/x86_64",
+    "src/main/jniLibs/x86"
+]
+
+# Kotlin bindings configuration
+[android.kotlin]
+# Package name for generated Kotlin bindings
+package_name = "co.mp.sdk"
+
+# Output directory for Kotlin bindings
+output_dir = "platforms/android/src/main/kotlin"
+
+# Enable Android-specific optimizations
+android_cleaner = true
+generate_immutable_records = true
+
+# Gradle configuration
+[android.gradle]
+# Android Gradle Plugin version
+agp_version = "8.2.0"
+
+# Kotlin version
+kotlin_version = "1.9.20"
+
+# Compile SDK version
+compile_sdk = 34
+
+# Build tools version
+build_tools_version = "34.0.0"
+
+# Dependencies
+[android.dependencies]
+# Core Android dependencies
+androidx_core = "1.12.0"
+androidx_appcompat = "1.6.1"
+
+# Kotlin coroutines for async support
+kotlinx_coroutines_core = "1.7.3"
+kotlinx_coroutines_android = "1.7.3"
+
+# JSON serialization
+kotlinx_serialization_json = "1.6.0"
+
+# Testing dependencies
+junit = "4.13.2"
+androidx_test_ext_junit = "1.1.5"
+androidx_test_espresso_core = "3.5.1"
+
+# ProGuard/R8 configuration
+[android.proguard]
+# Rules to keep UniFFI-generated classes
+keep_uniffi_classes = true
+
+# Rules to keep callback interfaces
+keep_callbacks = true
+
+# Optimize but don't obfuscate (for debugging)
+optimize = true
+obfuscate = false
+
+# Performance optimizations
+[android.performance]
+# Enable parallel builds
+parallel_builds = true
+
+# Use build cache
+build_cache = true
+
+# Enable incremental compilation
+incremental = true
+
+# Memory settings for builds
+heap_size = "4g"
+metaspace_size = "512m"
+
+# Security considerations
+[android.security]
+# Enable network security config
+network_security_config = true
+
+# Use secure random number generation
+secure_random = true
+
+# Clear sensitive data from memory
+clear_sensitive_data = true
+
+# Validate all inputs
+input_validation = true
+
+# Testing configuration
+[android.testing]
+# Enable instrumentation tests
+instrumentation_tests = true
+
+# Enable unit tests
+unit_tests = true
+
+# Test on multiple API levels
+test_api_levels = [21, 26, 29, 33, 34]
+
+# Test on multiple architectures
+test_architectures = ["arm64-v8a", "x86_64"]
+
+# Emulator configuration for testing
+[android.emulator]
+# Default emulator configuration
+default_avd = "test_api_34"
+api_level = 34
+abi = "x86_64"
+device = "pixel_4"
+
+# Alternative test configurations
+[[android.emulator.configs]]
+name = "api_21_arm64"
+api_level = 21
+abi = "arm64-v8a"
+device = "nexus_5x"
+
+[[android.emulator.configs]]
+name = "api_29_x86"
+api_level = 29
+abi = "x86_64"
+device = "pixel_3"
+
+# Deployment configuration
+[android.deployment]
+# Maven Central deployment
+maven_central = true
+group_id = "co.mp"
+artifact_id = "sdk-android"
+
+# GitHub Packages as backup
+github_packages = true
+
+# Local repository for development
+local_repository = true
+
+# Documentation
+[android.documentation]
+# Generate KDoc documentation
+generate_kdoc = true
+
+# Include code examples
+include_examples = true
+
+# Generate API reference
+api_reference = true
+
+# Troubleshooting common issues
+[android.troubleshooting]
+# Common NDK issues and solutions
+ndk_issues = [
+    {
+        issue = "NDK not found",
+        solution = "Run ./scripts/setup-android-dev.sh or set ANDROID_NDK_HOME"
+    },
+    {
+        issue = "x86_64 linking errors", 
+        solution = "Workaround is automatically applied in build.rs"
+    },
+    {
+        issue = "Library not loading",
+        solution = "Check ABI compatibility and library placement in jniLibs"
+    }
+]
+
+# Build performance issues
+performance_issues = [
+    {
+        issue = "Slow builds",
+        solution = "Enable parallel builds and increase heap size"
+    },
+    {
+        issue = "Out of memory",
+        solution = "Increase Gradle heap size and use build cache"
+    }
+]
+
+# Runtime issues
+runtime_issues = [
+    {
+        issue = "UnsatisfiedLinkError",
+        solution = "Ensure correct ABI and library name"
+    },
+    {
+        issue = "ClassNotFoundException", 
+        solution = "Check ProGuard rules and package name"
+    }
+]

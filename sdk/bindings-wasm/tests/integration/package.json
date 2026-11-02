@@ -1,0 +1,20 @@
+{
+  "name": "mp-sdk-wasm-integration-tests",
+  "version": "0.1.0",
+  "description": "Integration tests for Owl SDK WASM bindings",
+  "type": "module",
+  "scripts": {
+    "test": "node --experimental-wasm-modules test-runner.js",
+    "test:chrome": "wasm-pack test --headless --chrome",
+    "test:firefox": "wasm-pack test --headless --firefox",
+    "test:safari": "wasm-pack test --headless --safari"
+  },
+  "devDependencies": {
+    "fast-check": "^3.15.0",
+    "@types/node": "^20.10.0",
+    "typescript": "^5.3.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

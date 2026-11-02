@@ -1,0 +1,11 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 840aa57cd7335356b08323139abcee1b60358b11e5e4f108711bc4394767c9a9 # shrinks to api_endpoint = "https://a.AA"
+cc 9eaf60fc8ae3ddc585287129ba8f16832ea74ece67e55da48e58a382a61f3a62 # shrinks to api_endpoints = ["https://0.AA"]
+cc 172508abe977c171cd1496471382ce988a0c3d6850dc34cf79b416b3ae41d694 # shrinks to api_endpoint = "https://A.aA", invalid_username = "", invalid_password = ""
+cc fcdc3f672d302efd17d7aef93f1531e2deca67e77428b7a4cb3d9fa98ca19ba6 # shrinks to api_endpoint = "https://0.aA", username_length = 1, password_length = 1
+cc d189a3f4f4d4a69b8a0252a3655038783376c665c35f1a7986845f938c556332 # shrinks to api_endpoint = "https://0.aA", (username, password) = ("AA_", "!aAA!a0]")

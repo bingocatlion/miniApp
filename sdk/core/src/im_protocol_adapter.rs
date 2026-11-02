@@ -1,0 +1,937 @@
+use std::collections::VecDeque;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+use std::time::Duration as StdDuration;
+use std::time::Instant;
+
+use async_trait::async_trait;
+use tokio::sync::Mutex;
+
+use im_protocol::client::{
+    ClientConfig, InMemoryClientStorage, InMemoryStateManager, MessageClient, UpdateHandler,
+};
+use im_protocol::file_transfer_methods::is_file_transfer_rpc_method_id;
+use im_protocol::protocol::{
+    api_response, ApiError, ApiInvokeModeValue, ApiRequest, ApiResponse, InitConnectionRequest,
+    UkUpdates,
+};
+use im_protocol::transport::Connection;
+use im_protocol::wire2::{Fields, WireMessage};
+use im_protocol::{ProtocolError, ProtocolResult};
+use prost::Message;
+
+use crate::config::FileTransferConnectionConfig;
+use crate::errors::{Result, SdkError};
+use crate::group_channel_session::SessionRpcTransport;
+#[cfg(target_arch = "wasm32")]
+use crate::lock::Mutex as ParkingMutex;
+use crate::transport_manager::{TransportConfig, TransportManager, TransportState};
+use crate::update_state::{attach_state_sync_handler, UpdateStateMachine};
+#[cfg(not(target_arch = "wasm32"))]
+use parking_lot::Mutex as ParkingMutex;
+
+/// Update handler that buffers all inbound UkUpdates for upper-layer polling.
+struct ReceivedUpdatesHandler {
+    queue: Arc<ParkingMutex<VecDeque<UkUpdates>>>,
+}
+
+impl ReceivedUpdatesHandler {
+    fn new(queue: Arc<ParkingMutex<VecDeque<UkUpdates>>>) -> Self {
+        Self { queue }
+    }
+}
+
+impl UpdateHandler for ReceivedUpdatesHandler {
+    fn handle(&self, updates: &UkUpdates) -> ProtocolResult<()> {
+        let mut queue = self.queue.lock();
+        queue.push_back(updates.clone());
+
+        // Keep a bounded queue to prevent unbounded memory growth when polling is delayed.
+        const MAX_BUFFERED_UPDATES: usize = 4096;
+        while queue.len() > MAX_BUFFERED_UPDATES {
+            queue.pop_front();
+        }
+
+        #[cfg(target_arch = "wasm32")]
+        {
+            let update_kind = match updates.kind.as_ref() {
+                Some(im_protocol::protocol::uk_updates::Kind::UpdatesTooLong(_)) => {
+                    "updates_too_long"
+                }
+                Some(im_protocol::protocol::uk_updates::Kind::UpdateShortMessage(_)) => {
+                    "update_short_message"
+                }
+                Some(im_protocol::protocol::uk_updates::Kind::UpdateShortChatMessage(_)) => {
+                    "update_short_chat_message"
+                }
+                Some(im_protocol::protocol::uk_updates::Kind::UpdateShort(_)) => "update_short",
+                Some(im_protocol::protocol::uk_updates::Kind::UpdatesCombined(_)) => {
+                    "updates_combined"
+                }
+                Some(im_protocol::protocol::uk_updates::Kind::Updates(_)) => "updates",
+                Some(im_protocol::protocol::uk_updates::Kind::UpdateShortSentMessage(_)) => {
+                    "update_short_sent_message"
+                }
+                None => "none",
+            };
+            tracing::info!(
+                target: "sdk.im_protocol_adapter",
+                queue_len = queue.len(),
+                update_kind = %update_kind,
+                "received updates buffered"
+            );
+        }
+
+        Ok(())
+    }
+}
+
+/// Adapter that exposes TransportManager as an im-protocol Connection.
+pub struct TransportManagerConnection {
+    manager: Arc<Mutex<TransportManager>>,
+    connected: Arc<AtomicBool>,
+    connection_id: String,
+    remote_addr: Option<String>,
+}
+
+impl TransportManagerConnection {
+    pub fn new(
+        manager: Arc<Mutex<TransportManager>>,
+        connection_id: String,
+        remote_addr: Option<String>,
+    ) -> Self {
+        Self {
+            manager,
+            connected: Arc::new(AtomicBool::new(true)),
+            connection_id,
+            remote_addr,
+        }
+    }
+
+    pub fn set_connected(&self, connected: bool) {
+        self.connected.store(connected, Ordering::SeqCst);
+    }
+}
+
+#[async_trait]
+impl Connection for TransportManagerConnection {
+    async fn send(&mut self, data: &[u8]) -> ProtocolResult<()> {
+        #[cfg(target_arch = "wasm32")]
+        tracing::info!("tmc.send start bytes={}", data.len());
+        let mut manager = self.manager.lock().await;
+        #[cfg(target_arch = "wasm32")]
+        tracing::info!("tmc.send got manager lock");
+        manager
+            .send(data)
+            .await
+            .map_err(|e| ProtocolError::InternalError(e.to_string()))?;
+        Ok(())
+    }
+
+    async fn receive(&mut self) -> ProtocolResult<Vec<u8>> {
+        let mut manager = self.manager.lock().await;
+        #[cfg(target_arch = "wasm32")]
+        tracing::info!("tmc.receive got manager lock");
+        match manager.receive().await {
+            Ok(data) => Ok(data),
+            Err(e) => {
+                self.connected.store(false, Ordering::SeqCst);
+                Err(ProtocolError::InternalError(e.to_string()))
+            }
+        }
+    }
+
+    async fn try_receive(&mut self) -> ProtocolResult<Option<Vec<u8>>> {
+        let mut manager = self.manager.lock().await;
+        #[cfg(target_arch = "wasm32")]
+        tracing::debug!("tmc.try_receive got manager lock");
+        match manager.try_receive().await {
+            Ok(data) => Ok(data),
+            Err(e) => {
+                self.connected.store(false, Ordering::SeqCst);
+                Err(ProtocolError::InternalError(e.to_string()))
+            }
+        }
+    }
+
+    async fn close(&mut self) -> ProtocolResult<()> {
+        let mut manager = self.manager.lock().await;
+        #[cfg(target_arch = "wasm32")]
+        tracing::info!("tmc.close got manager lock");
+        manager
+            .disconnect()
+            .await
+            .map_err(|e| ProtocolError::InternalError(e.to_string()))?;
+        self.connected.store(false, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn is_connected(&self) -> bool {
+        self.connected.load(Ordering::SeqCst)
+    }
+
+    fn connection_id(&self) -> String {
+        self.connection_id.clone()
+    }
+
+    fn remote_addr(&self) -> Option<String> {
+        self.remote_addr.clone()
+    }
+}
+
+/// Runtime wrapper around im-protocol MessageClient with UpdateStateMachine attached.
+#[derive(Clone)]
+pub struct ProtocolClientRuntime {
+    client:
+        Arc<MessageClient<TransportManagerConnection, InMemoryClientStorage, InMemoryStateManager>>,
+    update_state: Arc<ParkingMutex<UpdateStateMachine>>,
+    received_updates: Arc<ParkingMutex<VecDeque<UkUpdates>>>,
+    transport_manager: Arc<Mutex<TransportManager>>,
+}
+
+impl ProtocolClientRuntime {
+    pub async fn connect(transport_config: TransportConfig) -> Result<Self> {
+        Self::connect_with_client_config(transport_config, ClientConfig::default()).await
+    }
+
+    pub async fn connect_with_client_config(
+        transport_config: TransportConfig,
+        client_config: ClientConfig,
+    ) -> Result<Self> {
+        let remote_addr = transport_config.server_url.clone();
+        let mut manager = TransportManager::new(transport_config).await?;
+        manager.connect().await?;
+
+        let connection_id = format!("transport-{}", uuid::Uuid::new_v4());
+        let manager = Arc::new(Mutex::new(manager));
+        let connection =
+            TransportManagerConnection::new(manager.clone(), connection_id, Some(remote_addr));
+
+        let storage = Arc::new(InMemoryClientStorage::new());
+        let state_manager = Arc::new(InMemoryStateManager::new());
+        let client = MessageClient::new(connection, storage, state_manager, client_config);
+        let client = Arc::new(client);
+        let received_updates = Arc::new(ParkingMutex::new(VecDeque::new()));
+
+        let update_state = {
+            let mut processor = client.update_processor().write();
+            processor.register_handler(Box::new(ReceivedUpdatesHandler::new(
+                received_updates.clone(),
+            )));
+            attach_state_sync_handler(&mut processor)
+        };
+
+        Ok(Self {
+            client,
+            update_state,
+            received_updates,
+            transport_manager: manager,
+        })
+    }
+
+    pub fn update_state(&self) -> Arc<ParkingMutex<UpdateStateMachine>> {
+        self.update_state.clone()
+    }
+
+    pub fn client(
+        &self,
+    ) -> Arc<MessageClient<TransportManagerConnection, InMemoryClientStorage, InMemoryStateManager>>
+    {
+        self.client.clone()
+    }
+
+    pub fn set_app_id(&self, app_id: i64) -> Result<()> {
+        self.client
+            .set_app_id(app_id)
+            .map_err(|err| crate::errors::SdkError::InternalError(err.to_string()))
+    }
+
+    pub fn app_id(&self) -> Result<i64> {
+        self.client
+            .app_id()
+            .map_err(|err| crate::errors::SdkError::InternalError(err.to_string()))
+    }
+
+    pub fn set_invoke_mode(&self, mode: ApiInvokeModeValue) -> Result<()> {
+        self.client
+            .set_invoke_mode(mode)
+            .map_err(|err| crate::errors::SdkError::InternalError(err.to_string()))
+    }
+
+    pub fn invoke_mode(&self) -> Result<ApiInvokeModeValue> {
+        self.client
+            .invoke_mode()
+            .map_err(|err| crate::errors::SdkError::InternalError(err.to_string()))
+    }
+
+    pub fn set_invoke_layer(&self, layer: i32) -> Result<()> {
+        self.client
+            .set_invoke_layer(layer)
+            .map_err(|err| crate::errors::SdkError::InternalError(err.to_string()))
+    }
+
+    pub fn invoke_layer(&self) -> Result<i32> {
+        self.client
+            .invoke_layer()
+            .map_err(|err| crate::errors::SdkError::InternalError(err.to_string()))
+    }
+
+    pub fn drain_received_updates(&self) -> Vec<UkUpdates> {
+        let mut queue = self.received_updates.lock();
+        queue.drain(..).collect()
+    }
+
+    /// Bind the identity of an external (gateway token) authentication to this runtime's wire2 channel;
+    /// performs the Noise XK handshake first when needed. No key material is passed or stored.
+    pub async fn restore_pre_authenticated_session(
+        &self,
+        device_id: i64,
+        session_id: i64,
+    ) -> Result<()> {
+        self.client
+            .restore_pre_authenticated_session(device_id, session_id)
+            .await
+            .map_err(|err| crate::errors::SdkError::InternalError(err.to_string()))
+    }
+
+    pub async fn disconnect(&self) -> Result<()> {
+        let mut manager = self.transport_manager.lock().await;
+        manager.disconnect().await
+    }
+
+    pub fn start_receive_loop(&self) {
+        let client = self.client.clone();
+        spawn_receive_loop(client);
+    }
+
+    pub async fn report_init_connection(&self, request: InitConnectionRequest) -> Result<bool> {
+        if request.api_id <= 0 {
+            return Err(crate::errors::SdkError::invalid_input(
+                "initConnection api_id must be positive",
+            ));
+        }
+        if request.query.is_empty() {
+            return Err(crate::errors::SdkError::invalid_input(
+                "initConnection query cannot be empty",
+            ));
+        }
+        self.client
+            .send_request(
+                im_protocol::protocol::ApiMethodId::ApiInitconnection as i32,
+                request.encode_to_vec(),
+                None,
+            )
+            .await
+            .map(|_| true)
+            .map_err(|err| crate::errors::SdkError::Network(err.to_string()))
+    }
+
+    pub async fn connection_state(&self) -> TransportState {
+        let manager = self.transport_manager.lock().await;
+        manager.get_state().await
+    }
+}
+
+/// Diagnostic emitted when a file-transfer-only runtime receives unexpected data.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileRuntimeDiagnostic {
+    pub connection_id: String,
+    pub reason: String,
+}
+
+/// File-transfer-only runtime.
+///
+/// This runtime owns a dedicated connection, does not register UpdateProcessor
+/// handlers, and never starts the normal message receive loop.
+#[derive(Clone)]
+pub struct FileProtocolRuntime {
+    client:
+        Arc<MessageClient<TransportManagerConnection, InMemoryClientStorage, InMemoryStateManager>>,
+    transport_manager: Arc<Mutex<TransportManager>>,
+    connection_id: String,
+    config: FileTransferConnectionConfig,
+    diagnostics: Arc<ParkingMutex<Vec<FileRuntimeDiagnostic>>>,
+}
+
+impl FileProtocolRuntime {
+    pub async fn connect(
+        transport_config: TransportConfig,
+        client_config: ClientConfig,
+        config: FileTransferConnectionConfig,
+    ) -> Result<Self> {
+        let remote_addr = transport_config.server_url.clone();
+        let mut manager = TransportManager::new(transport_config).await?;
+        manager.connect().await?;
+
+        let connection_id = format!("file-transfer-{}", uuid::Uuid::new_v4());
+        let manager = Arc::new(Mutex::new(manager));
+        let connection = TransportManagerConnection::new(
+            manager.clone(),
+            connection_id.clone(),
+            Some(remote_addr),
+        );
+        let storage = Arc::new(InMemoryClientStorage::new());
+        let state_manager = Arc::new(InMemoryStateManager::new());
+        let client = Arc::new(MessageClient::new(
+            connection,
+            storage,
+            state_manager,
+            client_config,
+        ));
+        client
+            .set_invoke_mode(ApiInvokeModeValue::ApiInvokeModeWithoutUpdates)
+            .map_err(|err| SdkError::InternalError(err.to_string()))?;
+        client
+            .set_invoke_layer(0)
+            .map_err(|err| SdkError::InternalError(err.to_string()))?;
+
+        Ok(Self {
+            client,
+            transport_manager: manager,
+            connection_id,
+            config,
+            diagnostics: Arc::new(ParkingMutex::new(Vec::new())),
+        })
+    }
+
+    pub fn rpc_transport(&self) -> FileProtocolRpcTransport {
+        FileProtocolRpcTransport {
+            runtime: Arc::new(self.clone()),
+        }
+    }
+
+    pub fn connection_id(&self) -> &str {
+        &self.connection_id
+    }
+
+    pub fn drain_diagnostics(&self) -> Vec<FileRuntimeDiagnostic> {
+        let mut diagnostics = self.diagnostics.lock();
+        diagnostics.drain(..).collect()
+    }
+
+    pub fn set_app_id(&self, app_id: i64) -> Result<()> {
+        self.client
+            .set_app_id(app_id)
+            .map_err(|err| SdkError::InternalError(err.to_string()))
+    }
+
+    /// Bind the identity of an external (gateway token) authentication to this runtime's wire2 channel;
+    /// performs the Noise XK handshake first when needed. No key material is passed or stored.
+    pub async fn restore_pre_authenticated_session(
+        &self,
+        device_id: i64,
+        session_id: i64,
+    ) -> Result<()> {
+        self.client
+            .restore_pre_authenticated_session(device_id, session_id)
+            .await
+            .map_err(|err| SdkError::InternalError(err.to_string()))
+    }
+
+    pub async fn disconnect(&self) -> Result<()> {
+        let mut manager = self.transport_manager.lock().await;
+        manager.disconnect().await
+    }
+
+    async fn call_api_request_with_response(&self, request: ApiRequest) -> Result<Vec<u8>> {
+        if !is_file_transfer_rpc_method_id(request.method_id) {
+            return Err(SdkError::Config(format!(
+                "file runtime rejects non-file RPC method_id={}",
+                request.method_id
+            )));
+        }
+        if request.invoke_mode != ApiInvokeModeValue::ApiInvokeModeWithoutUpdates as i32 {
+            return Err(SdkError::Config(format!(
+                "file runtime requires WITHOUT_UPDATES for method_id={}",
+                request.method_id
+            )));
+        }
+        if request.invoke_layer != 0 {
+            return Err(SdkError::Config(format!(
+                "file runtime requires invoke_layer=0 for method_id={}",
+                request.method_id
+            )));
+        }
+
+        let request_id = request.request_id;
+        let request_method_id = request.method_id;
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        let mut receiver = Box::pin(receiver);
+        let callback: Box<dyn im_protocol::client::ResponseCallback> =
+            Box::new(FileResponseCallback::new(sender));
+        self.client
+            .send_api_request(request, Some(callback))
+            .await
+            .map_err(|err| SdkError::InternalError(format!("file rpc send failed: {}", err)))?;
+
+        let timeout = StdDuration::from_millis(self.config.request_timeout_ms.max(1));
+        let deadline = Instant::now() + timeout;
+        loop {
+            match crate::time::timeout(StdDuration::from_millis(1), &mut receiver).await {
+                Ok(outcome) => {
+                    return match outcome.map_err(|_| {
+                        SdkError::InternalError(format!(
+                            "file rpc callback dropped: method_id={}, request_id={}",
+                            request_method_id, request_id
+                        ))
+                    })? {
+                        FileRpcCallbackOutcome::Success(data) => Ok(data),
+                        FileRpcCallbackOutcome::Error { code, message } => {
+                            Err(SdkError::Api { code, message })
+                        }
+                        FileRpcCallbackOutcome::Timeout => Err(SdkError::Network(format!(
+                            "file rpc timeout: method_id={}, request_id={}",
+                            request_method_id, request_id
+                        ))),
+                    };
+                }
+                Err(_) if Instant::now() >= deadline => {
+                    let _ = self.client.rpc_client().cancel_request(request_id);
+                    return Err(SdkError::Network(format!(
+                        "file rpc timeout: method_id={}, request_id={}",
+                        request_method_id, request_id
+                    )));
+                }
+                Err(_) => {}
+            }
+
+            let frame = {
+                let mut manager = self.transport_manager.lock().await;
+                manager.try_receive().await
+            }?;
+
+            let Some(bytes) = frame else {
+                crate::time::sleep(StdDuration::from_millis(5)).await;
+                continue;
+            };
+
+            if let Some(reason) = self.handle_file_runtime_frame(&bytes).await? {
+                self.record_diagnostic_and_disconnect(reason.clone()).await;
+                return Err(SdkError::Network(reason));
+            }
+
+            if let Ok(outcome) =
+                crate::time::timeout(StdDuration::from_millis(0), &mut receiver).await
+            {
+                return match outcome.map_err(|_| {
+                    SdkError::InternalError(format!(
+                        "file rpc callback dropped: method_id={}, request_id={}",
+                        request_method_id, request_id
+                    ))
+                })? {
+                    FileRpcCallbackOutcome::Success(data) => Ok(data),
+                    FileRpcCallbackOutcome::Error { code, message } => {
+                        Err(SdkError::Api { code, message })
+                    }
+                    FileRpcCallbackOutcome::Timeout => Err(SdkError::Network(format!(
+                        "file rpc timeout: method_id={}, request_id={}",
+                        request_method_id, request_id
+                    ))),
+                };
+            }
+        }
+    }
+
+    async fn handle_file_runtime_frame(&self, bytes: &[u8]) -> Result<Option<String>> {
+        // every frame must open with this runtime's wire2 session (AEAD); plaintext or legacy frames fail here
+        let messages = self.client.open_inbound_frame(bytes).await.map_err(|err| {
+            SdkError::Network(format!("file runtime wire2 frame rejected: {err}"))
+        })?;
+        if let Err(reason) = file_runtime_disposition(&messages) {
+            return Ok(Some(reason));
+        }
+        self.client
+            .handle_inbound_messages(messages)
+            .await
+            .map_err(|err| SdkError::InternalError(err.to_string()))?;
+        Ok(None)
+    }
+
+    async fn record_diagnostic_and_disconnect(&self, reason: String) {
+        tracing::error!(
+            target: "sdk.file_protocol_runtime",
+            connection_id = %self.connection_id,
+            reason = %reason,
+            "file-transfer-only runtime received unexpected frame"
+        );
+        self.diagnostics.lock().push(FileRuntimeDiagnostic {
+            connection_id: self.connection_id.clone(),
+            reason,
+        });
+        let _ = self.disconnect().await;
+    }
+}
+
+#[derive(Clone)]
+pub struct FileProtocolRpcTransport {
+    runtime: Arc<FileProtocolRuntime>,
+}
+
+#[async_trait(?Send)]
+impl SessionRpcTransport for FileProtocolRpcTransport {
+    async fn call(&self, method_id: i32, payload: Vec<u8>) -> Result<i64> {
+        let _ = payload;
+        Err(SdkError::Config(format!(
+            "file runtime does not support fire-and-forget RPC method_id={method_id}"
+        )))
+    }
+
+    async fn call_api_request_with_response(&self, request: ApiRequest) -> Result<Vec<u8>> {
+        self.runtime.call_api_request_with_response(request).await
+    }
+}
+
+enum FileRpcCallbackOutcome {
+    Success(Vec<u8>),
+    Error { code: i32, message: String },
+    Timeout,
+}
+
+struct FileResponseCallback {
+    sender: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<FileRpcCallbackOutcome>>>,
+}
+
+impl FileResponseCallback {
+    fn new(sender: tokio::sync::oneshot::Sender<FileRpcCallbackOutcome>) -> Self {
+        Self {
+            sender: std::sync::Mutex::new(Some(sender)),
+        }
+    }
+
+    fn complete(&self, outcome: FileRpcCallbackOutcome) {
+        if let Ok(mut guard) = self.sender.lock() {
+            if let Some(sender) = guard.take() {
+                let _ = sender.send(outcome);
+            }
+        }
+    }
+}
+
+impl im_protocol::client::ResponseCallback for FileResponseCallback {
+    fn on_success(&self, response: &ApiResponse) {
+        match response.result.as_ref() {
+            Some(api_response::Result::Data(data)) => {
+                self.complete(FileRpcCallbackOutcome::Success(data.clone()))
+            }
+            Some(api_response::Result::Error(error)) => self.on_error(error),
+            None => self.complete(FileRpcCallbackOutcome::Error {
+                code: 500,
+                message: "missing file rpc response payload".to_string(),
+            }),
+        }
+    }
+
+    fn on_error(&self, error: &ApiError) {
+        let message = if error.details.trim().is_empty() {
+            error.message.clone()
+        } else {
+            format!("{}: {}", error.message, error.details)
+        };
+        self.complete(FileRpcCallbackOutcome::Error {
+            code: error.code,
+            message,
+        });
+    }
+
+    fn on_timeout(&self) {
+        self.complete(FileRpcCallbackOutcome::Timeout);
+    }
+}
+
+/// File-transfer-only connections accept RPC results and connection housekeeping only; a PUSH (or any other
+/// application message) is a protocol misuse that closes the runtime.
+fn file_runtime_disposition(messages: &[WireMessage]) -> std::result::Result<(), String> {
+    for message in messages {
+        match message.fields {
+            Fields::Response { .. }
+            | Fields::Error { .. }
+            | Fields::Pong { .. }
+            | Fields::Session { .. } => {}
+            Fields::Push { .. } => return Err("file runtime received UkUpdates PUSH".to_string()),
+            other => {
+                return Err(format!(
+                    "file runtime received unexpected {} message",
+                    other.kind().name()
+                ))
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn spawn_receive_loop(
+    client: Arc<
+        MessageClient<TransportManagerConnection, InMemoryClientStorage, InMemoryStateManager>,
+    >,
+) {
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("failed to build local runtime for receive_loop");
+        let local = tokio::task::LocalSet::new();
+        runtime.block_on(local.run_until(async move {
+            if let Err(err) = client.receive_loop().await {
+                tracing::warn!("receive_loop stopped: {}", err);
+            }
+        }));
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
+fn spawn_receive_loop(
+    client: Arc<
+        MessageClient<TransportManagerConnection, InMemoryClientStorage, InMemoryStateManager>,
+    >,
+) {
+    wasm_bindgen_futures::spawn_local(async move {
+        if let Err(err) = client.receive_loop().await {
+            tracing::warn!("receive_loop stopped: {}", err);
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::platform_adapter::TransportType;
+    use im_protocol::protocol::{api_response, ApiResponse};
+    use im_protocol::protocol::{uk_updates, UpdateShortMessageCtor};
+    use std::sync::Mutex as StdMutex;
+
+    fn short_update_with_id(id: i32) -> UkUpdates {
+        UkUpdates {
+            kind: Some(uk_updates::Kind::UpdateShortMessage(
+                UpdateShortMessageCtor {
+                    out: None,
+                    mentioned: None,
+                    media_unread: None,
+                    silent: None,
+                    id,
+                    user_id: 1001,
+                    message: "buffered".to_string(),
+                    pts: id,
+                    pts_count: 1,
+                    date: 1_700_000_000 + id,
+                    fwd_from: None,
+                    via_bot_id: None,
+                    reply_to: None,
+                    entities: Vec::new(),
+                    ttl_period: None,
+                },
+            )),
+        }
+    }
+
+    struct FlagCallback {
+        data: Arc<StdMutex<Option<Vec<u8>>>>,
+    }
+
+    impl im_protocol::client::ResponseCallback for FlagCallback {
+        fn on_success(&self, response: &ApiResponse) {
+            if let Some(api_response::Result::Data(data)) = response.result.as_ref() {
+                *self.data.lock().expect("callback lock") = Some(data.clone());
+            }
+        }
+
+        fn on_error(&self, _error: &ApiError) {}
+
+        fn on_timeout(&self) {}
+    }
+
+    async fn test_file_runtime() -> FileProtocolRuntime {
+        let transport_config = TransportConfig {
+            server_url: "ws://127.0.0.1:9/ws".to_string(),
+            preferred_transport: Some(TransportType::WebSocket),
+            ..Default::default()
+        };
+        let remote_addr = transport_config.server_url.clone();
+        let manager = TransportManager::new(transport_config)
+            .await
+            .expect("transport manager");
+        let manager = Arc::new(Mutex::new(manager));
+        let connection_id = "file-runtime-test".to_string();
+        let connection = TransportManagerConnection::new(
+            manager.clone(),
+            connection_id.clone(),
+            Some(remote_addr),
+        );
+        let storage = Arc::new(InMemoryClientStorage::new());
+        let state_manager = Arc::new(InMemoryStateManager::new());
+        let client = Arc::new(MessageClient::new(
+            connection,
+            storage,
+            state_manager,
+            ClientConfig::default(),
+        ));
+
+        FileProtocolRuntime {
+            client,
+            transport_manager: manager,
+            connection_id,
+            config: FileTransferConnectionConfig::default(),
+            diagnostics: Arc::new(ParkingMutex::new(Vec::new())),
+        }
+    }
+
+    #[tokio::test]
+    async fn file_runtime_rejects_plaintext_or_legacy_response_frames() {
+        // the retired path accepted plaintext ApiResponse / AES-IGE frames; wire2 requires an AEAD record
+        let runtime = test_file_runtime().await;
+        let callback_data = Arc::new(StdMutex::new(None));
+        runtime
+            .client
+            .rpc_client()
+            .register_pending_request(
+                7001,
+                StdDuration::from_secs(30),
+                Some(Box::new(FlagCallback {
+                    data: callback_data.clone(),
+                })),
+                0,
+            )
+            .expect("register request");
+        let plaintext = ApiResponse {
+            request_id: 7001,
+            success: true,
+            result: Some(api_response::Result::Data(vec![1, 2, 3])),
+            ..Default::default()
+        }
+        .encode_to_vec();
+        let mcav = vec![
+            0x4d, 0x43, 0x41, 0x56, 0, 1, 0, 0, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 1, 0, 0, 0, 0,
+        ];
+        for frame in [plaintext, mcav] {
+            assert!(runtime.handle_file_runtime_frame(&frame).await.is_err());
+        }
+        assert_eq!(
+            *callback_data.lock().expect("callback lock"),
+            None,
+            "no unauthenticated response completes a call"
+        );
+        assert_eq!(
+            runtime
+                .client
+                .rpc_client()
+                .pending_count()
+                .expect("pending"),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn file_runtime_rejects_gateway_control_text() {
+        // wire2-spec §2 (P2-WIRE): JSON text is never protocol input; replaces `file_runtime_ignores_gateway_control_text`
+        let runtime = test_file_runtime().await;
+        let err = runtime
+            .handle_file_runtime_frame(br#"{"type":"auth_success"}"#)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("WIRE_UNEXPECTED_FRAME"), "{err}");
+    }
+
+    #[test]
+    fn file_runtime_disposition_rejects_pushes_and_accepts_rpc_results() {
+        let response = WireMessage::new(
+            Fields::Response {
+                request_id: 1,
+                method_id: 562,
+            },
+            vec![],
+        );
+        let error = WireMessage::new(
+            Fields::Error {
+                request_id: 2,
+                method_id: 562,
+            },
+            vec![],
+        );
+        let pong = WireMessage::new(
+            Fields::Pong {
+                ping_id: 1,
+                sent_at_us: 0,
+            },
+            vec![],
+        );
+        assert_eq!(file_runtime_disposition(&[response, error, pong]), Ok(()));
+        let push = WireMessage::new(
+            Fields::Push {
+                push_seq: 1,
+                update_id: 0x74ae_4240,
+            },
+            vec![],
+        );
+        assert_eq!(
+            file_runtime_disposition(&[push]),
+            Err("file runtime received UkUpdates PUSH".to_string())
+        );
+        let wakeup = WireMessage::new(Fields::Wakeup { reason: 1 }, vec![]);
+        assert!(file_runtime_disposition(&[wakeup])
+            .unwrap_err()
+            .contains("WAKEUP"));
+    }
+
+    #[test]
+    fn test_received_updates_handler_preserves_order() {
+        let queue = Arc::new(ParkingMutex::new(VecDeque::new()));
+        let handler = ReceivedUpdatesHandler::new(queue.clone());
+
+        handler.handle(&short_update_with_id(1)).unwrap();
+        handler.handle(&short_update_with_id(2)).unwrap();
+
+        let queue = queue.lock();
+        assert_eq!(queue.len(), 2);
+
+        let first = queue
+            .front()
+            .and_then(|updates| match updates.kind.as_ref() {
+                Some(uk_updates::Kind::UpdateShortMessage(value)) => Some(value.id),
+                _ => None,
+            })
+            .unwrap();
+        let second = queue
+            .back()
+            .and_then(|updates| match updates.kind.as_ref() {
+                Some(uk_updates::Kind::UpdateShortMessage(value)) => Some(value.id),
+                _ => None,
+            })
+            .unwrap();
+
+        assert_eq!(first, 1);
+        assert_eq!(second, 2);
+    }
+
+    #[test]
+    fn test_received_updates_handler_keeps_bounded_buffer() {
+        let queue = Arc::new(ParkingMutex::new(VecDeque::new()));
+        let handler = ReceivedUpdatesHandler::new(queue.clone());
+
+        for id in 0..5000 {
+            handler.handle(&short_update_with_id(id)).unwrap();
+        }
+
+        let queue = queue.lock();
+        assert_eq!(queue.len(), 4096);
+
+        let oldest = queue
+            .front()
+            .and_then(|updates| match updates.kind.as_ref() {
+                Some(uk_updates::Kind::UpdateShortMessage(value)) => Some(value.id),
+                _ => None,
+            })
+            .unwrap();
+        let newest = queue
+            .back()
+            .and_then(|updates| match updates.kind.as_ref() {
+                Some(uk_updates::Kind::UpdateShortMessage(value)) => Some(value.id),
+                _ => None,
+            })
+            .unwrap();
+
+        assert_eq!(oldest, 5000 - 4096);
+        assert_eq!(newest, 4999);
+    }
+}

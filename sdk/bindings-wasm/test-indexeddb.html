@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IndexedDB Storage Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .test-section {
+            margin: 20px 0;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+        }
+        .success { color: green; }
+        .error { color: red; }
+        .info { color: blue; }
+        button {
+            margin: 5px;
+            padding: 8px 15px;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        button:hover { background: #0056b3; }
+        #log {
+            background: #f8f9fa;
+            border: 1px solid #e9ecef;
+            border-radius: 4px;
+            padding: 10px;
+            height: 300px;
+            overflow-y: auto;
+            font-family: monospace;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <h1>IndexedDB Storage Backend Test</h1>
+    
+    <div class="test-section">
+        <h3>Basic Storage Operations</h3>
+        <button onclick="testBasicOperations()">Test Basic Operations</button>
+        <button onclick="testCacheManager()">Test Cache Manager</button>
+        <button onclick="testBatchOperations()">Test Batch Operations</button>
+        <button onclick="testStorageStats()">Test Storage Stats</button>
+        <button onclick="clearLog()">Clear Log</button>
+    </div>
+
+    <div class="test-section">
+        <h3>Test Results</h3>
+        <div id="log"></div>
+    </div>
+
+    <script type="module">
+        import init, { 
+            StorageManager, 
+            CacheManager, 
+            BatchOperations,
+            sdk_version 
+        } from './pkg-web/mp_sdk_wasm.js';
+
+        let storageManager = null;
+        let cacheManager = null;
+
+        // Initialize WASM module
+        async function initWasm() {
+            try {
+                await init();
+                log('WASM module initialized successfully', 'success');
+                log(`SDK Version: ${sdk_version()}`, 'info');
+                
+                // Initialize storage manager
+                storageManager = new StorageManager("test_db");
+                await storageManager.initialize();
+                log('Storage manager initialized', 'success');
+                
+                // Initialize cache manager
+                cacheManager = new CacheManager(1024 * 1024); // 1MB
+                await cacheManager.initialize();
+                log('Cache manager initialized', 'success');
+                
+            } catch (error) {
+                log(`Failed to initialize: ${error}`, 'error');
+            }
+        }
+
+        // Test basic storage operations
+        window.testBasicOperations = async function() {
+            try {
+                log('=== Testing Basic Storage Operations ===', 'info');
+                
+                // Test store operation
+                const testData = { message: "Hello IndexedDB!", timestamp: Date.now() };
+                await storageManager.store("cache", "test_key", testData);
+                log('✓ Data stored successfully', 'success');
+                
+                // Test retrieve operation
+                const retrievedData = await storageManager.retrieve("cache", "test_key");
+                if (retrievedData && retrievedData.message === testData.message) {
+                    log('✓ Data retrieved successfully', 'success');
+                } else {
+                    log('✗ Data retrieval failed or data mismatch', 'error');
+                }
+                
+                // Test get all keys
+                const keys = await storageManager.get_all_keys("cache");
+                log(`✓ Retrieved ${keys.length || 0} keys from cache store`, 'success');
+                
+                // Test delete operation
+                await storageManager.delete("cache", "test_key");
+                log('✓ Data deleted successfully', 'success');
+                
+                // Verify deletion
+                const deletedData = await storageManager.retrieve("cache", "test_key");
+                if (!deletedData || deletedData === null) {
+                    log('✓ Data deletion verified', 'success');
+                } else {
+                    log('✗ Data deletion failed', 'error');
+                }
+                
+            } catch (error) {
+                log(`Basic operations test failed: ${error}`, 'error');
+            }
+        };
+
+        // Test cache manager
+        window.testCacheManager = async function() {
+            try {
+                log('=== Testing Cache Manager ===', 'info');
+                
+                // Test cache with TTL
+                const cacheData = { value: "cached_value", created: Date.now() };
+                await cacheManager.cache_with_expiry("cache_key", cacheData, 60); // 60 seconds TTL
+                log('✓ Data cached with TTL', 'success');
+                
+                // Test cache retrieval
+                const cachedData = await cacheManager.get("cache_key");
+                if (cachedData && cachedData.value === cacheData.value) {
+                    log('✓ Cached data retrieved successfully', 'success');
+                } else {
+                    log('✗ Cache retrieval failed', 'error');
+                }
+                
+                // Test cache without TTL
+                await cacheManager.cache("permanent_key", { data: "permanent_data" });
+                log('✓ Data cached without TTL', 'success');
+                
+                // Test cache stats
+                const stats = await cacheManager.get_stats();
+                log(`✓ Cache stats retrieved: ${JSON.stringify(stats)}`, 'success');
+                
+                // Test cleanup expired (should return 0 since nothing is expired)
+                const cleanedCount = await cacheManager.cleanup_expired();
+                log(`✓ Cleanup completed, removed ${cleanedCount} expired entries`, 'success');
+                
+                // Test cache removal
+                await cacheManager.remove("cache_key");
+                log('✓ Cache entry removed', 'success');
+                
+            } catch (error) {
+                log(`Cache manager test failed: ${error}`, 'error');
+            }
+        };
+
+        // Test batch operations
+        window.testBatchOperations = async function() {
+            try {
+                log('=== Testing Batch Operations ===', 'info');
+                
+                const batchOps = new BatchOperations(storageManager);
+                
+                // Test batch store
+                const items = [
+                    { key: "batch_1", value: { data: "batch_data_1" } },
+                    { key: "batch_2", value: { data: "batch_data_2" } },
+                    { key: "batch_3", value: { data: "batch_data_3" } }
+                ];
+                
+                const storeResults = await batchOps.batch_store("cache", items);
+                log(`✓ Batch store completed: ${storeResults.length} operations`, 'success');
+                
+                // Test batch retrieve
+                const keys = ["batch_1", "batch_2", "batch_3"];
+                const retrieveResults = await batchOps.batch_retrieve("cache", keys);
+                log(`✓ Batch retrieve completed: ${retrieveResults.length} operations`, 'success');
+                
+                // Test batch delete
+                const deleteResults = await batchOps.batch_delete("cache", keys);
+                log(`✓ Batch delete completed: ${deleteResults.length} operations`, 'success');
+                
+            } catch (error) {
+                log(`Batch operations test failed: ${error}`, 'error');
+            }
+        };
+
+        // Test storage statistics
+        window.testStorageStats = async function() {
+            try {
+                log('=== Testing Storage Statistics ===', 'info');
+                
+                // Add some test data first
+                for (let i = 0; i < 5; i++) {
+                    await storageManager.store("cache", `stats_test_${i}`, { 
+                        index: i, 
+                        data: `test_data_${i}`,
+                        timestamp: Date.now()
+                    });
+                }
+                log('✓ Added test data for statistics', 'success');
+                
+                // Get storage statistics
+                const stats = await storageManager.get_storage_stats();
+                log(`✓ Storage statistics: ${JSON.stringify(stats, null, 2)}`, 'success');
+                
+                // Test migration (to version 2)
+                await storageManager.migrate(2);
+                log('✓ Storage migration to version 2 completed', 'success');
+                
+                // Clear test data
+                await storageManager.clear_store("cache");
+                log('✓ Test data cleared', 'success');
+                
+            } catch (error) {
+                log(`Storage stats test failed: ${error}`, 'error');
+            }
+        };
+
+        // Utility functions
+        function log(message, type = 'info') {
+            const timestamp = new Date().toLocaleTimeString();
+            const logElement = document.getElementById('log');
+            const className = type === 'success' ? 'success' : type === 'error' ? 'error' : 'info';
+            logElement.innerHTML += `<div class="${className}">[${timestamp}] ${message}</div>`;
+            logElement.scrollTop = logElement.scrollHeight;
+        }
+
+        window.clearLog = function() {
+            document.getElementById('log').innerHTML = '';
+        };
+
+        // Initialize when page loads
+        initWasm();
+    </script>
+</body>
+</html>

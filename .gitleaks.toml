@@ -24,7 +24,8 @@ keywords = ["whsec_"]
 [allowlist]
 description = "Rendered HTML is generated from the .source.md beside it (still scanned); MP_SENTINEL_ marks deliberate test corpora."
 # tests/leak holds deliberate fixtures; scripts/ci/leak-rules.test.mjs copies them elsewhere and asserts detection.
-# Upstream test fixtures (f2 copy): scrubber corpora with the public jwt.io sample token, proptest regression seeds.
-paths = ['''^docs/.*\.html$''', '''^tests/leak/''', '''^crates/infra/observability/(src/scrub\.rs|tests/leak\.rs)$''', '''^crates/mp-server/proptest-regressions/''']
+# Upstream test fixtures (f2 / f6 copies): scrubber corpora with the public jwt.io sample token, proptest regression
+# seeds (shrunk random inputs, e.g. sdk/core/tests/*.proptest-regressions).
+paths = ['''^docs/.*\.html$''', '''^tests/leak/''', '''^crates/infra/observability/(src/scrub\.rs|tests/leak\.rs)$''', '''^crates/mp-server/proptest-regressions/''', '''^sdk/.*proptest-regressions''']
 # sha256 of a fixed test token (device_token tests); the PEM armour header in the test-only pkcs8_pem helper.
 regexes = ['''MP_SENTINEL_[A-Za-z0-9_-]*''', '''73fff793651a92729a8553521d5f1c55c9cb417046f1dc0f82b22fc4930b82b3''', '''-----BEGIN PRIVATE KEY-----`, 64-column lines''']

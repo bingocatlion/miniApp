@@ -1,0 +1,207 @@
+package co.mp.sdk
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import co.mp.sdk.media.nativecompressor.MpNativeVideoCompressor
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+@RunWith(AndroidJUnit4::class)
+class MpSdkInstrumentationTest {
+    private lateinit var context: Context
+    private lateinit var tempDir: File
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        tempDir = File(context.cacheDir, "mp_instrumentation_test_${System.currentTimeMillis()}")
+        tempDir.mkdirs()
+    }
+
+    @After
+    fun tearDown() {
+        tempDir.deleteRecursively()
+    }
+
+    @Test
+    fun testSDKInitializationWithAndroidContext() {
+        val config =
+            testSdkConfig(
+                storagePath = context.filesDir.absolutePath,
+                debugLogging = true,
+                deviceName = "Android Instrumentation Test",
+            )
+
+        val sdkClient = createClient(config)
+        assertNotNull(sdkClient)
+
+        sdkClient.initialize()
+        assertTrue(sdkClient.isReady())
+        assertNotNull(sdkClient.getAuthManager())
+        assertNotNull(sdkClient.getFileManager())
+        sdkClient.shutdown()
+    }
+
+    @Test
+    fun testFileManagerUsesCurrentGeneratedConstructors() {
+        val authManager = AuthManager("https://api.example.com")
+        assertNotNull(authManager)
+
+        val fileClient = FileClient("https://api.example.com", authManager)
+        val fileManager = FileManager(fileClient)
+        assertNotNull(fileManager)
+
+        assertEquals(0UL, fileManager.getCacheSize())
+        assertNotNull(fileManager.getStorageStats())
+        assertTrue(context.cacheDir.exists())
+        assertTrue(context.cacheDir.canWrite())
+    }
+
+    @Test
+    fun testMessagingClientUsesCurrentGeneratedConstructors() {
+        val authManager = AuthManager("https://api.example.com")
+        val messagingClient = MessagingClient("https://api.example.com", authManager)
+
+        assertNotNull(messagingClient)
+        assertEquals(ConnectionState.DISCONNECTED, messagingClient.getConnectionState())
+    }
+
+    @Test
+    fun testNativeVideoCompressorCompressesDemoVideoWhenFixtureExists() {
+        val input = findNativeVideoDemoFixture()
+        assumeTrue(
+            "Native video compressor fixture not found. Push demos_video.mov to /sdcard/Download/demos_video.mov or package it as instrumentation asset.",
+            input?.isFile == true,
+        )
+        val output = File(tempDir, "mp-native-compressed.mp4")
+        output.delete()
+        val requestJson =
+            JSONObject()
+                .put("input", JSONObject().put("kind", "local_file").put("local_path", input!!.absolutePath))
+                .put("output", JSONObject().put("kind", "local_file").put("local_path", output.absolutePath))
+                .put(
+                    "options",
+                    JSONObject()
+                        .put("quality", "medium")
+                        .put("disable_audio", false)
+                        .put("output_container", "mp4"),
+                )
+                .toString()
+        val latch = CountDownLatch(1)
+        var resultJson = ""
+
+        MpNativeVideoCompressor(context).startCompressionJson(
+            requestJson = requestJson,
+            onProgress = {},
+            completion = {
+                resultJson = it
+                latch.countDown()
+            },
+        )
+
+        assertTrue("Native video compression should complete within 120 seconds", latch.await(120, TimeUnit.SECONDS))
+        val result = JSONObject(resultJson)
+        assertEquals("native-light-compressor", result.getString("engine"))
+        assertEquals("completed", result.getString("status"))
+        assertTrue("Native video compression output should exist", output.isFile)
+        assertTrue("Native video compression output should be non-empty", output.length() > 0L)
+    }
+
+    @Test
+    fun testProgressCallbacksOnAndroid() {
+        val latch = CountDownLatch(3)
+        var progressUpdates = 0
+        var lastProgress = 0
+
+        val progressListener =
+            object : TestProgressListener() {
+                override fun onProgress(
+                    current: ULong,
+                    total: ULong,
+                ) {
+                    progressUpdates++
+                    if (total > 0UL) {
+                        lastProgress = ((current.toDouble() / total.toDouble()) * 100).toInt()
+                    }
+                    latch.countDown()
+                }
+            }
+
+        runOnUiThread {
+            progressListener.onProgress(0UL, 100UL)
+            progressListener.onProgress(50UL, 100UL)
+            progressListener.onProgress(100UL, 100UL)
+        }
+
+        assertTrue(latch.await(5, TimeUnit.SECONDS))
+        assertEquals(3, progressUpdates)
+        assertEquals(100, lastProgress)
+    }
+
+    @Test
+    fun testMessageCallbacksOnAndroid() {
+        val latch = CountDownLatch(2)
+        val receivedMessages = mutableListOf<Message>()
+
+        val messageListener =
+            object : TestMessageListener() {
+                override fun onMessage(message: Message) {
+                    receivedMessages.add(message)
+                    latch.countDown()
+                }
+            }
+
+        val message1 = testMessage(1L, 2L, 1L, "First Android test message")
+        val message2 = testMessage(2L, 3L, 1L, "Second Android test message")
+
+        runOnUiThread {
+            messageListener.onMessage(message1)
+            messageListener.onMessage(message2)
+        }
+
+        assertTrue(latch.await(5, TimeUnit.SECONDS))
+        assertEquals(listOf(message1.content, message2.content), receivedMessages.map { it.content })
+    }
+
+    private fun findNativeVideoDemoFixture(): File? {
+        val assetCopy = copyInstrumentationAssetToCache("demos_video.mov")
+        if (assetCopy?.isFile == true) {
+            return assetCopy
+        }
+        val externalCandidates =
+            listOf(
+                File("/sdcard/Download/demos_video.mov"),
+                File("/sdcard/Movies/demos_video.mov"),
+            )
+        return externalCandidates.firstOrNull { it.isFile }
+    }
+
+    private fun copyInstrumentationAssetToCache(assetName: String): File? =
+        try {
+            val output = File(tempDir, assetName)
+            InstrumentationRegistry.getInstrumentation().context.assets.open(assetName).use { input ->
+                output.outputStream().use { stream ->
+                    input.copyTo(stream)
+                }
+            }
+            output
+        } catch (_: Throwable) {
+            null
+        }
+
+    private fun runOnUiThread(action: () -> Unit) {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(action)
+    }
+}

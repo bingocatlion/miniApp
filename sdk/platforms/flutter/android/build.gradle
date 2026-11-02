@@ -1,0 +1,79 @@
+group 'co.mp.sdk.flutter'
+version '1.0-SNAPSHOT'
+
+buildscript {
+    ext.kotlin_version = '1.7.10'
+    repositories {
+        google()
+        mavenCentral()
+    }
+
+    dependencies {
+        classpath 'com.android.tools.build:gradle:7.3.0'
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
+    }
+}
+
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+apply plugin: 'com.android.library'
+apply plugin: 'kotlin-android'
+
+def localAndroidSdkKotlinSource = file('../../android/src/main/kotlin')
+def hasLocalAndroidSdkSource = localAndroidSdkKotlinSource.exists()
+
+android {
+    namespace 'co.mp.sdk.flutter'
+    compileSdkVersion 34
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    kotlinOptions {
+        jvmTarget = '1.8'
+    }
+
+    sourceSets {
+        main.java.srcDirs += 'src/main/kotlin'
+        if (hasLocalAndroidSdkSource) {
+            // Reuse the generated Android bindings so the Flutter plugin can call runtime SdkClient APIs.
+            main.java.srcDirs += localAndroidSdkKotlinSource.absolutePath
+        }
+        test.java.srcDirs += 'src/test/kotlin'
+    }
+
+    defaultConfig {
+        minSdkVersion 21
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    testOptions {
+        unitTests.all {
+            useJUnitPlatform()
+
+            testLogging {
+               events "passed", "skipped", "failed", "standardOut", "standardError"
+               outputs.upToDateWhen {false}
+               showStandardStreams = true
+            }
+        }
+    }
+}
+
+dependencies {
+    implementation "org.jetbrains.kotlin:kotlin-stdlib-jdk7:$kotlin_version"
+    if (hasLocalAndroidSdkSource) {
+        implementation 'androidx.annotation:annotation:1.7.1'
+        implementation 'com.googlecode.mp4parser:isoparser:1.0.6'
+        implementation 'net.java.dev.jna:jna:5.14.0@aar'
+    }
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.mockito:mockito-core:5.0.0'
+}

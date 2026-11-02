@@ -1,0 +1,24 @@
+# This file contains machine-specific properties for the Android build.
+# Copy this file to local.properties and fill in the appropriate values.
+
+# Location of the Android SDK. This is only used by Gradle.
+# For customization when using a Version Control System, please read the
+# header note.
+sdk.dir=/path/to/android/sdk
+
+# Location of the Android NDK (if different from SDK)
+ndk.dir=/path/to/android/ndk
+
+# Signing configuration (for release builds)
+signing.keyId=YOUR_KEY_ID
+signing.password=YOUR_KEY_PASSWORD
+signing.secretKeyRingFile=/path/to/secring.gpg
+
+# Maven Central publishing credentials
+ossrhUsername=your_sonatype_username
+ossrhPassword=your_sonatype_password
+
+# Build optimization
+org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=512m
+org.gradle.parallel=true
+org.gradle.caching=true

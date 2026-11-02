@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 9e0530d9426899ca7e6aa9aa5f7b6b3598ecb3b8b7f41cb167b5677efcc79e10 # shrinks to config = MessagingClientConfig { server_url: "ws://A:0000", connection_timeout_ms: 1000, heartbeat_interval_ms: 5000, max_retry_attempts: 1, retry_delay_ms: 100, debug_logging: false, device_name: "jsI3 t 4K6o2Oka3M ", user_agent: "9/lC RWC." }, user_id = 7097514099496291981, target_user_id = 9109288752178687357, credentials = "A6L1CHt87", messages_before = ["GT9jAV.NECgIf.9i .,H C.? 1,.D P!Y,w!,.F?.ZN.c0jf2F?!e? ..zuG,", "?Dc,aH ,QJ83p.?WOih5K? TUvy0C,y??Ux6 3Y ,?a A.,.?16!o.ZFAyg,.2PpHB  Z57W,H..kfj?M.09??,,,Kx.y6?9rk?.M .?,?FMfR,KPg?Y??x.Hw", ".AUO,E Hdd,!X?w9Q,,cz,vX,..d???aB 1.x?wnyY,635..s?N5!B.,0lDOA!RR.,8.U,?WE  Q,6H?l8R????9"], messages_after = ["8.m?Q,uB.6Z9?.yyeM..j.Z", "9??lWamiR6..qP.X!!YIoS.epba0,r?dua .q?.! NUp.!?E.uuPI", "11"]

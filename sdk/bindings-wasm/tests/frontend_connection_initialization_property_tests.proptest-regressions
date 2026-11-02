@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 69c45969c13bce1d8dbe8d657457409af52d48c6eeb1ca0dafeade9ed02ddd14 # shrinks to server_url = "ws://a:0000", timeout = 1000, heartbeat = 5000
+cc 3e48351ff124fb842d962ad452e2d0a6d962db1927135e1b42bb8a27ba6d2e31 # shrinks to config = MessagingClientConfig { server_url: "ws://-:0000", connection_timeout_ms: 1000, heartbeat_interval_ms: 5000, max_retry_attempts: 1, retry_delay_ms: 1000, debug_logging: false, device_name: "g2K L8awx 7oVd9mks   ", user_agent: "D 9X2HP7S  NR BN5A/R .4Ja 0vd" }
+cc dff96e174556b0c923468f4ada99b15bdc31880ba52c508ccfd21e2edf64b2f7 # shrinks to config = MessagingClientConfig { server_url: "ws://a:0000", connection_timeout_ms: 1000, heartbeat_interval_ms: 5000, max_retry_attempts: 1, retry_delay_ms: 1000, debug_logging: false, device_name: "x k e6p69x PKrsxGGq EXL", user_agent: "WE6Z  xYh J O.VJ70wUuh /37" }

@@ -1,0 +1,9 @@
+include: package:lints/recommended.yaml
+
+analyzer:
+  exclude:
+    - example/**
+    - test/**
+    - lib/src/**
+    - run_examples.dart
+    - validate_plugin_structure.dart

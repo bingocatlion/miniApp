@@ -1,0 +1,27 @@
+{
+  "name": "mp-sdk-wasm-examples",
+  "version": "0.1.0",
+  "description": "Examples for Owl SDK WebAssembly bindings",
+  "main": "nodejs-example.js",
+  "scripts": {
+    "node-example": "node nodejs-example.js",
+    "serve-web": "python3 -m http.server 8080 || python -m SimpleHTTPServer 8080",
+    "test": "node nodejs-example.js",
+    "validate": "node validate-examples.js",
+    "validate:ffmpeg-wasm": "node validate-real-ffmpeg-wasm.js"
+  },
+  "keywords": [
+    "mp",
+    "sdk",
+    "wasm",
+    "webassembly",
+    "example"
+  ],
+  "author": "Mp Team",
+  "license": "MIT",
+  "dependencies": {},
+  "devDependencies": {},
+  "engines": {
+    "node": ">=14.0.0"
+  }
+}

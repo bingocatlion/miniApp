@@ -1,0 +1,2552 @@
+// Sections between `// @feature(p2p) begin` and `// @feature(p2p) end` are compiled only with the
+// off-by-default `p2p` cargo feature (build.rs filters them out; user decision 2026-10-27).
+// Owl SDK UniFFI Interface Definition
+// This file defines the comprehensive public API that will be exposed to all target languages
+// 
+// Requirements Coverage:
+// - 1.2: Complete UDL interface file defining all public interfaces
+// - 7.1: API naming conventions consistent across platforms
+// - 7.2: Asynchronous operation support with callbacks
+// - 7.3: Progress callbacks and cancellation support
+// - 8.1: Unified error handling mechanism
+// - 9.1: Memory management with Arc for shared objects
+// - 13.1: Performance optimization with minimal FFI overhead
+
+namespace mp_sdk_ffi {
+    // Initialize logging for the SDK with specified level
+    void init_logging(LogLevel level);
+    
+    // Get SDK version and build information
+    string sdk_version();
+    string sdk_git_sha();
+    
+    // Create a new SDK client with the given configuration
+    SdkClient create_client(SdkConfig config);
+
+    // Plugin package crypto verification JSON APIs.
+};
+
+// Logging level enumeration
+enum LogLevel {
+    "Trace",
+    "Debug", 
+    "Info",
+    "Warn",
+    "Error",
+};
+
+// Connection state for messaging
+enum ConnectionState {
+    "Disconnected",
+    "Connecting", 
+    "Connected",
+    "Reconnecting",
+    "Error",
+};
+
+// File operation status
+enum FileOperationStatus {
+    "Pending",
+    "InProgress",
+    "Completed",
+    "Failed",
+    "Cancelled",
+};
+
+enum FileTransferKind {
+    "Upload",
+    "Download",
+};
+
+enum FileTransferStatus {
+    "Pending",
+    "Running",
+    "Pausing",
+    "Paused",
+    "Cancelling",
+    "Cancelled",
+    "Completed",
+    "Failed",
+};
+
+enum MediaTaskStatus {
+    "Pending",
+    "Running",
+    "Cancelled",
+    "Completed",
+    "Failed",
+};
+
+// @feature(p2p) begin
+enum P2pServerState {
+    "Stopped",
+    "Starting",
+    "Running",
+    "Stopping",
+    "Failed",
+};
+// @feature(p2p) end
+
+// Authentication status
+enum AuthStatus {
+    "NotAuthenticated",
+    "Authenticating",
+    "Authenticated",
+    "TokenExpired",
+    "RefreshingToken",
+    "AuthenticationFailed",
+};
+
+// Storage backend type
+enum StorageBackendType {
+    "Memory",
+    "Sqlite",
+    "IndexedDb",
+};
+
+// File transport mode
+enum FileTransportMode {
+    "Auto",
+    "Http",
+    "Rpc",
+};
+
+dictionary FileTransferConnectionConfig {
+    u32 max_connections_per_device;
+    u64 idle_timeout_ms;
+    u64 request_timeout_ms;
+};
+
+dictionary FileRuntimeDiagnostic {
+    string connection_id;
+    string reason;
+};
+
+// Local private E2EE runtime storage backend
+enum E2eePrivateStoreBackendType {
+    "Memory",
+    "Sqlite",
+    "Redb",
+};
+
+enum PeerType {
+    "User",
+    "Chat",
+    "Channel",
+};
+
+enum DialogPeerType {
+    "User",
+    "Chat",
+    "Channel",
+    "SecretChat",
+};
+
+// Comprehensive SDK configuration
+dictionary SdkConfig {
+    // Core settings
+    i64 app_id;
+    i32 invoke_layer;
+    string api_endpoint;
+    // Storage DIRECTORY (not a database file): messaging_storage.db, updates_storage.db and
+    // file_cache/ live inside it; a database file path fails with ConfigurationError.
+    string? storage_path;
+    u64 cache_size_limit;
+    u32 chunk_size;
+    boolean enable_auto_retry;
+    
+    // Concurrency settings
+    u32 max_concurrent_uploads;
+    u32 max_concurrent_downloads;
+    
+    // Messaging settings
+    string? messaging_server_url;
+    u32 max_message_history_size;
+    u32 reconnect_max_attempts;
+    u64 reconnect_delay_ms;
+    
+    // Device and session settings
+    string device_name;
+    string? system_version;
+    string? app_version;
+    string? device_id;
+    i64 refresh_before_expiry_secs;
+    
+    // Timeout settings
+    u64 connect_timeout_secs;
+    u64 request_timeout_secs;
+    u64 file_operation_timeout_secs;
+    u64 auth_timeout_secs;
+    u64 messaging_timeout_secs;
+    
+    // Logging and debugging
+    boolean debug_logging;
+    boolean enable_metrics;
+    boolean enable_crash_reporting;
+    
+    // Storage settings
+    StorageBackendType? preferred_storage_backend;
+    FileTransportMode? file_transport_mode;
+    FileTransferConnectionConfig file_transfer_connections;
+    u64 storage_encryption_key_size;
+    boolean enable_storage_compression;
+    
+    // Network settings
+    u32 max_retry_attempts;
+    u64 retry_delay_ms;
+    boolean enable_network_caching;
+    u64 network_cache_size_limit;
+    
+    // Security settings
+    boolean verify_ssl_certificates;
+    sequence<string>? trusted_ca_certificates;
+    boolean enable_certificate_pinning;
+
+    // Runtime wiring settings
+    // Legacy SecretChat fallback switch for mixed-protocol deployments.
+    // Default in Rust helper config: false.
+    boolean legacy_secret_chat_enabled;
+
+    // Default policy in Rust helper config:
+    // - all build types: false (require explicit runtime wiring by default)
+    boolean allow_placeholder_rpc_transport;
+};
+
+// Comprehensive error type with detailed error information
+[Error]
+enum SdkError {
+    "NetworkError",
+    "AuthenticationError", 
+    "FileOperationError",
+    "InvalidInput",
+    "OperationCancelled",
+    "StorageError",
+    "NotInitialized",
+    "ConfigurationError",
+    "SerializationError",
+    "Timeout",
+    "PermissionDenied",
+    "NotFound",
+    "AlreadyExists",
+    "Internal",
+    "Unknown",
+    "ApiError",
+    "ApiError501",
+    "RateLimitExceeded",
+    "QuotaExceeded",
+    "ServiceUnavailable",
+    "MaintenanceMode",
+    "VersionMismatch",
+    "FeatureNotSupported",
+    "CryptographicError",
+    "DatabaseError",
+    "NetworkConnectivityError",
+    "CertificateError",
+};
+
+// Enhanced message structure with metadata
+dictionary Message {
+    string id;
+    string content;
+    string sender;
+    string recipient;
+    u64 timestamp;
+    string? message_type;
+    record<string, string>? metadata;
+    boolean is_encrypted;
+    string? reply_to_id;
+    sequence<string>? attachments;
+    u64? expires_at;
+    boolean is_read;
+    boolean is_delivered;
+};
+
+// File information structure
+dictionary FileInfo {
+    string id;
+    string filename;
+    string? original_filename;
+    u64 size;
+    string? mime_type;
+    string? checksum;
+    u64 created_at;
+    u64? modified_at;
+    record<string, string>? metadata;
+    boolean is_encrypted;
+    string? encryption_key_id;
+};
+
+// Upload/Download operation information
+dictionary FileOperation {
+    string id;
+    string file_id;
+    string filename;
+    FileOperationStatus status;
+    u64 total_bytes;
+    u64 transferred_bytes;
+    f64 progress_percentage;
+    u64 started_at;
+    u64? completed_at;
+    string? error_message;
+    boolean is_resumable;
+    u64? resume_offset;
+};
+
+dictionary FileTransferTask {
+    string task_id;
+    FileTransferKind kind;
+    FileTransferStatus status;
+    string? file_id;
+    string? filename;
+    string? local_path;
+    string bucket;
+    u64 total_bytes;
+    u64 transferred_bytes;
+    string? error_message;
+    string? failure_code;
+    string? dedupe_key;
+    u64 created_at;
+    u64 updated_at;
+};
+
+dictionary FileSendRecord {
+    string record_id;
+    string file_id;
+    string recipient;
+    string? caption;
+    string? message_id;
+    string? transfer_task_id;
+    string status;
+    string? error_message;
+    i64 created_at;
+    i64 updated_at;
+};
+
+// @feature(p2p) begin
+dictionary P2pMailboxSyncSummary {
+    u64 pulled_count;
+    u64 acked_count;
+    sequence<string> deleted_item_ids;
+    sequence<string> missing_item_ids;
+};
+// @feature(p2p) end
+
+dictionary MediaTask {
+    string task_id;
+    string op;
+    MediaTaskStatus status;
+    f32 progress;
+    string? input_file_id;
+    string? output_file_id;
+    string? output_local_path;
+    string? result_json;
+    string? error;
+    i64 created_at_ms;
+    i64 updated_at_ms;
+};
+
+// Animation APIs use JSON payloads for forward-compatible cross-platform
+// bindings. JSON shapes are documented in the SDK TGS/Lottie architecture doc.
+// @feature(p2p) begin
+interface P2pChatService {
+    constructor(i64 app_id, i64 account_id, i64 device_id, string? endpoint_id);
+
+    P2pTransportCapability capability();
+    P2pServerState state();
+
+    [Throws=SdkError]
+    void start();
+
+    [Throws=SdkError]
+    void stop();
+
+    string local_endpoint_ticket();
+    string local_peer_json();
+
+    [Throws=SdkError]
+    void advertise_local_peer(string discovery_scope);
+
+    [Throws=SdkError]
+    void register_peer_ticket(i64 app_id, i64 account_id, i64 device_id, string endpoint_id, string endpoint_ticket);
+
+    [Throws=SdkError]
+    void register_discovery_peer_json(string peer_json);
+
+    [Throws=SdkError]
+    string discover_peers_json(string discovery_scope, i64 account_id);
+
+    [Throws=SdkError]
+    P2pDeliveryAck send_text_to_peer(i64 account_id, i64 device_id, string content, string? endpoint_ticket);
+
+    [Throws=SdkError]
+    string drain_inbound_text_messages_json();
+};
+// @feature(p2p) end
+
+// @feature(p2p) begin
+interface P2pDiscoveryService {
+    constructor(i64 app_id, i64 account_id, i64 device_id, string? endpoint_id);
+
+    [Throws=SdkError]
+    void start();
+
+    [Throws=SdkError]
+    void stop();
+
+    [Throws=SdkError]
+    string local_advertisement_json();
+
+    [Throws=SdkError]
+    string discovered_peers_json();
+
+    [Throws=SdkError]
+    string drain_updates_json();
+};
+// @feature(p2p) end
+
+// @feature(p2p) begin
+dictionary P2pDeliveryAck {
+    string trace_id;
+    boolean success;
+};
+// @feature(p2p) end
+
+interface AnimationManager {
+    constructor();
+
+    [Throws=SdkError]
+    string load_animation_json(bytes data, string? cache_key_hint);
+
+    [Throws=SdkError]
+    string create_player_json(string asset_id, string? options_json);
+
+    [Throws=SdkError]
+    string get_player_json(string player_id);
+
+    [Throws=SdkError]
+    string play(string player_id);
+
+    [Throws=SdkError]
+    string pause(string player_id);
+
+    [Throws=SdkError]
+    string stop(string player_id);
+
+    [Throws=SdkError]
+    string seek(string player_id, u32 frame_index);
+
+    [Throws=SdkError]
+    string set_visible(string player_id, boolean visible);
+
+    [Throws=SdkError]
+    string set_speed(string player_id, f32 speed);
+
+    [Throws=SdkError]
+    string set_loop(string player_id, boolean loop_enabled);
+
+    [Throws=SdkError]
+    void release_player(string player_id);
+
+    [Throws=SdkError]
+    string tick_visible_players_json(u64 delta_ms);
+
+    [Throws=SdkError]
+    string render_current_frame_json(string player_id);
+
+    [Throws=SdkError]
+    string cache_stats_json();
+
+    [Throws=SdkError]
+    string runtime_info_json();
+
+    [Throws=SdkError]
+    void clear_frame_cache();
+};
+
+// Authentication token information
+dictionary AuthToken {
+    string access_token;
+    string? refresh_token;
+    u64 expires_at;
+    string token_type;
+    sequence<string>? scopes;
+    string? user_id;
+    record<string, string>? claims;
+};
+
+// User session information
+dictionary SessionInfo {
+    string user_id;
+    string username;
+    string? display_name;
+    string? email;
+    u64 created_at;
+    u64 last_accessed;
+    u64? expires_at;
+    string device_id;
+    string device_name;
+    record<string, string>? user_metadata;
+};
+
+// Storage statistics
+dictionary StorageStats {
+    u64 total_size;
+    u64 used_size;
+    u64 available_size;
+    u32 file_count;
+    u32 message_count;
+    u64 cache_size;
+    f64 usage_percentage;
+};
+
+// Network statistics
+dictionary NetworkStats {
+    u64 bytes_sent;
+    u64 bytes_received;
+    u32 requests_sent;
+    u32 requests_received;
+    u32 failed_requests;
+    f64 average_response_time_ms;
+    u64 last_activity_at;
+};
+
+// SDK hole-aware history metrics
+dictionary HoleMetricsSnapshot {
+    u64 hole_open_total;
+    u64 hole_hit_total;
+    u64 hole_close_total;
+    u64 history_fetch_total;
+};
+
+// SDK E2EE/QTS sync metrics
+dictionary E2eeMetricsSnapshot {
+    u64 e2ee_sync_batch_total;
+    u64 e2ee_sync_rollback_total;
+    u64 decrypt_failure_total;
+};
+
+// @feature(p2p) begin
+dictionary P2pTransportCapability {
+    boolean direct_p2p_supported;
+    boolean relay_supported;
+    boolean lan_discovery_supported;
+    boolean background_listen_supported;
+    boolean web_relay_only;
+};
+// @feature(p2p) end
+
+dictionary SdkUpdateEvent {
+    string kind;
+    string payload_json;
+};
+
+dictionary PeerId {
+    PeerType peer_type;
+    i64 id;
+    i64 access_hash;
+};
+
+dictionary DialogId {
+    i64 app_id;
+    DialogPeerType peer_type;
+    i64 peer_id;
+};
+
+dictionary SdkDialogId {
+    i64 app_id;
+    DialogPeerType peer_type;
+    i64 peer_id;
+    string key;
+};
+
+dictionary SdkDialogSummary {
+    SdkDialogId dialog_id;
+    i64 app_id;
+    i32 peer_type;
+    string peer_type_name;
+    i64 peer_id;
+    i64 top_message;
+    i64 read_inbox_max;
+    i64 read_outbox_max;
+    i32 unread_count;
+    i32 unread_mentions;
+    i32 unread_reactions;
+    i32 pts;
+    i32 folder_id;
+    i32? ttl_period;
+    boolean has_draft;
+    i32 pinned_order;
+    boolean is_pinned;
+    boolean is_unread_mark;
+    i64? notify_mute_until;
+    i64 updated_at;
+};
+
+dictionary SdkDialogPage {
+    sequence<SdkDialogSummary> dialogs;
+    i32 folder_id;
+    u32 limit;
+    u32 offset;
+    u32? next_offset;
+};
+
+// Enhanced progress listener trait with detailed progress information
+[Trait, WithForeign]
+interface ProgressListener {
+    void on_progress(u64 current, u64 total);
+    void on_progress_with_speed(u64 current, u64 total, f64 speed_bytes_per_sec);
+    void on_stage_changed(string stage_name, string stage_description);
+    void on_error(string error_message);
+    void on_completed();
+    void on_cancelled();
+};
+
+// Enhanced message listener trait
+[Trait, WithForeign]
+interface MessageListener {
+    void on_message(Message message);
+    void on_message_updated(Message message);
+    void on_message_deleted(string message_id);
+    void on_typing_indicator(string user_id, boolean is_typing);
+    void on_message_read_receipt(string message_id, string user_id, u64 read_at);
+    void on_message_delivery_receipt(string message_id, u64 delivered_at);
+};
+
+// Enhanced connection state listener trait
+[Trait, WithForeign]
+interface ConnectionStateListener {
+    void on_state_change(ConnectionState state);
+    void on_connection_error(string error_message);
+    void on_reconnect_attempt(u32 attempt_number, u32 max_attempts);
+    void on_network_quality_changed(f64 quality_score);
+};
+
+// File operation listener trait
+[Trait, WithForeign]
+interface FileOperationListener {
+    void on_operation_started(FileOperation operation);
+    void on_operation_progress(FileOperation operation);
+    void on_operation_completed(FileOperation operation);
+    void on_operation_failed(FileOperation operation, string error_message);
+    void on_operation_cancelled(FileOperation operation);
+};
+
+// Platform native media processor implemented by Android/iOS/macOS glue.
+// Rust SDK owns cache/upload orchestration and calls this callback only for
+// platform-specific compression/transcode/thumbnail work.
+[Trait, WithForeign]
+interface PlatformMediaProcessor {
+    [Throws=SdkError]
+    string probe_capabilities_json();
+
+    [Throws=SdkError]
+    string process_video_upload_json(string request_json);
+
+    [Throws=SdkError]
+    void cancel_media_task(string task_id);
+};
+
+// Platform native media composition processor implemented by Android/iOS/macOS glue.
+// Rust SDK owns cache/task orchestration and calls this callback only for
+// platform-specific composition/export work.
+[Trait, WithForeign]
+interface PlatformMediaCompositionProcessor {
+    [Throws=SdkError]
+    string probe_composition_capabilities_json();
+
+    [Throws=SdkError]
+    string compose_media_json(string request_json);
+
+    [Throws=SdkError]
+    boolean cancel_composition_task(string task_id);
+};
+
+// Authentication event listener trait
+[Trait, WithForeign]
+interface AuthEventListener {
+    void on_auth_status_changed(AuthStatus status);
+    void on_token_refreshed(AuthToken token);
+    void on_token_expired();
+    void on_login_success(SessionInfo session);
+    void on_login_failed(string error_message);
+    void on_logout();
+};
+
+// SDK updates listener trait
+[Trait, WithForeign]
+interface SdkUpdateListener {
+    void on_update(SdkUpdateEvent event);
+};
+
+// Enhanced Authentication Manager with comprehensive auth features
+interface AuthManager {
+    [Throws=SdkError]
+    constructor(string api_endpoint);
+    
+    // Basic authentication
+    [Throws=SdkError]
+    void login(string username, string password);
+    
+    [Throws=SdkError]
+    void login_with_token(string token);
+    
+    [Throws=SdkError]
+    void logout();
+    
+    [Throws=SdkError]
+    void logout_all_devices();
+    
+    // Token management
+    string? get_access_token();
+    string? get_refresh_token();
+    AuthToken? get_token_info();
+    boolean is_authenticated();
+    boolean is_token_expired();
+    u64? get_token_expiry();
+    
+    [Throws=SdkError]
+    void refresh_token();
+    
+    [Throws=SdkError]
+    void revoke_token();
+    
+    // Session management
+    SessionInfo? get_session_info();
+    AuthStatus get_auth_status();
+    
+    [Throws=SdkError]
+    void update_session_metadata(record<string, string> metadata);
+    
+    // Multi-factor authentication
+    [Throws=SdkError]
+    void enable_mfa(string method);
+    
+    [Throws=SdkError]
+    void disable_mfa();
+    
+    [Throws=SdkError]
+    void verify_mfa_code(string code);
+    
+    // Password management
+    [Throws=SdkError]
+    void change_password(string old_password, string new_password);
+    
+    [Throws=SdkError]
+    void reset_password(string email);
+    
+    // Event listeners
+    void set_auth_event_listener(AuthEventListener? listener);
+    
+    // Utility methods
+    [Throws=SdkError]
+    void validate_credentials(string username, string password);
+    
+    sequence<string> get_supported_auth_methods();
+};
+
+// Enhanced File Client with comprehensive file operations
+interface FileClient {
+    [Throws=SdkError]
+    constructor(string api_endpoint, AuthManager auth_manager);
+
+    // Tenant/app scope propagated through HTTP and RPC file requests.
+    [Throws=SdkError]
+    void set_app_id(i64 app_id);
+
+    i64 app_id();
+
+    [Throws=SdkError]
+    sequence<FileRuntimeDiagnostic> drain_file_runtime_diagnostics();
+    
+    // Basic upload/download operations
+    [Throws=SdkError]
+    string upload_with_progress(
+        bytes file_data,
+        string filename,
+        ProgressListener? progress_listener
+    );
+    
+    [Throws=SdkError]
+    string upload_file_with_metadata(
+        bytes file_data,
+        string filename,
+        record<string, string>? metadata,
+        ProgressListener? progress_listener
+    );
+
+    [Throws=SdkError]
+    string generate_file_id(
+        i64 app_id,
+        i64 user_id,
+        i32 encrypt_type,
+        i32 content_type,
+        string bucket
+    );
+    
+    [Throws=SdkError]
+    bytes download_with_progress(
+        string file_id,
+        ProgressListener? progress_listener
+    );
+    
+    [Throws=SdkError]
+    bytes download_range(
+        string file_id,
+        u64 start_byte,
+        u64 end_byte,
+        ProgressListener? progress_listener
+    );
+    
+    // Chunked operations for large files
+    [Throws=SdkError]
+    string start_chunked_upload(
+        string filename,
+        u64 total_size,
+        record<string, string>? metadata
+    );
+    
+    [Throws=SdkError]
+    void upload_chunk(
+        string upload_id,
+        u32 chunk_index,
+        bytes chunk_data,
+        ProgressListener? progress_listener
+    );
+    
+    [Throws=SdkError]
+    string complete_chunked_upload(string upload_id);
+    
+    [Throws=SdkError]
+    void abort_chunked_upload(string upload_id);
+    
+    // File management
+    [Throws=SdkError]
+    FileInfo get_file_info(string file_id);
+    
+    [Throws=SdkError]
+    sequence<FileInfo> list_files(u32? limit, string? cursor);
+    
+    [Throws=SdkError]
+    void delete_file(string file_id);
+    
+    [Throws=SdkError]
+    string copy_file(string file_id, string new_filename);
+    
+    [Throws=SdkError]
+    void update_file_metadata(string file_id, record<string, string> metadata);
+    
+    // Operation management
+    [Throws=SdkError]
+    void cancel_operation(string operation_id);
+    
+    [Throws=SdkError]
+    void pause_operation(string operation_id);
+    
+    [Throws=SdkError]
+    void resume_operation(string operation_id);
+    
+    sequence<FileOperation> get_active_operations();
+    
+    [Throws=SdkError]
+    FileOperation get_operation_status(string operation_id);
+    
+    // Event listeners
+    void set_file_operation_listener(FileOperationListener? listener);
+    
+    // Utility methods
+    [Throws=SdkError]
+    string calculate_file_checksum(bytes file_data);
+    
+    [Throws=SdkError]
+    void verify_file_integrity(string file_id, string expected_checksum);
+};
+
+// Enhanced File Manager with advanced file management features
+interface FileManager {
+    [Throws=SdkError]
+    constructor(FileClient file_client);
+
+    [Throws=SdkError]
+    sequence<FileRuntimeDiagnostic> drain_file_runtime_diagnostics();
+    
+    // Large file operations with resumable uploads
+    [Throws=SdkError]
+    string upload_large_file(
+        bytes file_data,
+        string filename,
+        ProgressListener? progress_listener
+    );
+
+    [Throws=SdkError]
+    string prepare_local_file_from_bytes_json(
+        bytes file_data,
+        string filename,
+        string? mime_type
+    );
+
+    [Throws=SdkError]
+    string prepare_local_file_from_path_json(
+        string local_path,
+        string? mime_type
+    );
+
+    [Throws=SdkError]
+    string upload_cached_file_json(
+        string local_file_id,
+        string? options_json,
+        ProgressListener? progress_listener
+    );
+
+    [Throws=SdkError]
+    string enqueue_upload_cached_file_json(
+        string local_file_id,
+        string? options_json
+    );
+
+    [Throws=SdkError]
+    string prepare_and_upload_file_from_bytes_json(
+        bytes file_data,
+        string filename,
+        string? mime_type,
+        string? upload_options_json,
+        ProgressListener? progress_listener
+    );
+
+    [Throws=SdkError]
+    string enqueue_prepare_and_upload_file_from_bytes_json(
+        bytes file_data,
+        string filename,
+        string? mime_type,
+        string? upload_options_json
+    );
+
+    [Throws=SdkError]
+    string prepare_and_upload_file_from_path_json(
+        string local_path,
+        string? mime_type,
+        string? upload_options_json,
+        ProgressListener? progress_listener
+    );
+
+    [Throws=SdkError]
+    string enqueue_prepare_and_upload_file_from_path_json(
+        string local_path,
+        string? mime_type,
+        string? upload_options_json
+    );
+
+    [Throws=SdkError]
+    string get_or_prepare_file_json(
+        string file_id,
+        string? options_json,
+        ProgressListener? progress_listener
+    );
+
+    [Throws=SdkError]
+    string enqueue_get_or_prepare_file_to_path_json(
+        string file_id,
+        string local_path,
+        string? options_json
+    );
+
+    [Throws=SdkError]
+    void pause_file_resource_task(string task_id);
+
+    [Throws=SdkError]
+    void resume_file_resource_task(string task_id);
+
+    [Throws=SdkError]
+    void cancel_file_resource_task(string task_id);
+
+    [Throws=SdkError]
+    string get_file_resource_task_json(string task_id);
+
+    [Throws=SdkError]
+    string list_file_resource_tasks_json();
+
+    [Throws=SdkError]
+    string? get_file_resource_task_request_json(string task_id);
+
+    [Throws=SdkError]
+    void remove_file_resource_task(string task_id);
+
+    [Throws=SdkError]
+    void release_usable_file(string handle_id);
+
+    [Throws=SdkError]
+    string get_or_prepare_media_json(
+        string file_id,
+        string? options_json,
+        ProgressListener? progress_listener
+    );
+
+    [Throws=SdkError]
+    string enqueue_get_or_prepare_media_json(
+        string file_id,
+        string? options_json
+    );
+
+    [Throws=SdkError]
+    string prepare_and_upload_video_with_cover_json(
+        string video_local_file_id,
+        string cover_local_file_id,
+        string? options_json,
+        ProgressListener? progress_listener
+    );
+
+    [Throws=SdkError]
+    string enqueue_prepare_and_upload_video_with_cover_json(
+        string video_local_file_id,
+        string cover_local_file_id,
+        string? options_json
+    );
+
+    [Throws=SdkError]
+    string prepare_and_upload_video_extracting_cover_json(
+        string video_local_file_id,
+        string? options_json,
+        ProgressListener? progress_listener
+    );
+
+    [Throws=SdkError]
+    string enqueue_prepare_and_upload_video_extracting_cover_json(
+        string video_local_file_id,
+        string? options_json
+    );
+
+    void set_platform_media_processor(PlatformMediaProcessor? processor);
+
+    void set_platform_media_composition_processor(PlatformMediaCompositionProcessor? processor);
+    
+    [Throws=SdkError]
+    string upload_large_file_with_options(
+        bytes file_data,
+        string filename,
+        record<string, string>? metadata,
+        boolean enable_compression,
+        boolean enable_encryption,
+        ProgressListener? progress_listener
+    );
+    
+    [Throws=SdkError]
+    bytes download_file(
+        string file_id,
+        ProgressListener? progress_listener
+    );
+
+    [Throws=SdkError]
+    FileTransferTask enqueue_upload_file(
+        bytes file_data,
+        string filename
+    );
+
+    [Throws=SdkError]
+    FileTransferTask enqueue_download_file(string file_id);
+
+    [Throws=SdkError]
+    FileTransferTask enqueue_download_file_to_path(
+        string file_id,
+        string local_path
+    );
+
+    [Throws=SdkError]
+    void pause_transfer(string task_id);
+
+    [Throws=SdkError]
+    void resume_transfer(string task_id);
+
+    [Throws=SdkError]
+    void cancel_transfer(string task_id);
+
+    [Throws=SdkError]
+    void retry_transfer(string task_id);
+
+    [Throws=SdkError]
+    void remove_transfer(string task_id);
+
+    [Throws=SdkError]
+    void pause_all_uploads();
+
+    [Throws=SdkError]
+    void resume_all_uploads();
+
+    [Throws=SdkError]
+    void pause_all_downloads();
+
+    [Throws=SdkError]
+    void resume_all_downloads();
+
+    [Throws=SdkError]
+    FileTransferTask get_transfer_task(string task_id);
+
+    sequence<FileTransferTask> list_transfer_tasks(
+        FileTransferKind? kind,
+        FileTransferStatus? status
+    );
+
+    [Throws=SdkError]
+    FileSendRecord record_file_send(
+        string file_id,
+        string recipient,
+        string? caption,
+        string? message_id,
+        string? transfer_task_id
+    );
+
+    [Throws=SdkError]
+    FileSendRecord update_file_send_record_status(
+        string record_id,
+        string status,
+        string? message_id,
+        string? error_message
+    );
+
+    [Throws=SdkError]
+    FileSendRecord get_file_send_record(string record_id);
+
+    [Throws=SdkError]
+    sequence<FileSendRecord> list_file_send_records(
+        string? file_id,
+        string? status
+    );
+
+    [Throws=SdkError]
+    void remove_file_send_record(string record_id);
+
+    [Throws=SdkError]
+    u64 remove_file_send_records_for_file(string file_id);
+
+    void set_upload_concurrency(u32 max_uploads);
+    void set_download_concurrency(u32 max_downloads);
+    
+    [Throws=SdkError]
+    bytes download_file_to_path(
+        string file_id,
+        string local_path,
+        ProgressListener? progress_listener
+    );
+    
+    // Resumable operations
+    [Throws=SdkError]
+    void resume_upload(string upload_id, ProgressListener? progress_listener);
+    
+    [Throws=SdkError]
+    void resume_download(string download_id, ProgressListener? progress_listener);
+
+    // Native-only resumable chunk download to target path
+    [Throws=SdkError]
+    void download_file_chunked_to_path(
+        string file_id,
+        string local_path,
+        u64 chunk_size,
+        ProgressListener? progress_listener
+    );
+    
+    sequence<FileOperation> get_resumable_operations();
+    
+    // Batch operations
+    [Throws=SdkError]
+    sequence<string> upload_multiple_files(
+        sequence<bytes> files_data,
+        sequence<string> filenames,
+        ProgressListener? progress_listener
+    );
+    
+    [Throws=SdkError]
+    sequence<bytes> download_multiple_files(
+        sequence<string> file_ids,
+        ProgressListener? progress_listener
+    );
+    
+    [Throws=SdkError]
+    void delete_multiple_files(sequence<string> file_ids);
+    
+    // Cache management
+    void clear_cache();
+    void clear_cache_for_file(string file_id);
+    u64 get_cache_size();
+    u64 get_cache_limit();
+    void set_cache_limit(u64 limit);
+    
+    [Throws=SdkError]
+    void optimize_cache();
+
+    [Throws=SdkError]
+    void set_cache_cleanup_policy(
+        u64 max_size_bytes,
+        u64 target_size_bytes,
+        i32 strategy,
+        u32 keep_recent_files
+    );
+
+    [Throws=SdkError]
+    u64 apply_cache_cleanup_policy();
+
+    [Throws=SdkError]
+    string get_cache_stats_report_json();
+
+    [Throws=SdkError]
+    string reconcile_cache_index_json();
+
+    [Throws=SdkError]
+    string search_cached_files_json(
+        string? keyword,
+        string? bucket,
+        string? domain,
+        string? scene_key,
+        string? mime_prefix,
+        u32 limit
+    );
+
+    [Throws=SdkError]
+    string probe_cached_file_json(
+        string file_id,
+        string? variant_json
+    );
+
+    [Throws=SdkError]
+    string get_or_download_cached_file_json(
+        string file_id,
+        string? options_json,
+        ProgressListener? progress_listener
+    );
+
+    [Throws=SdkError]
+    string get_or_download_cached_variant_json(
+        string file_id,
+        string variant_json,
+        string? options_json,
+        ProgressListener? progress_listener
+    );
+
+    [Throws=SdkError]
+    void remove_cached_variant_json(
+        string file_id,
+        string variant_json
+    );
+
+    [Throws=SdkError]
+    void remove_cached_file_family(string file_id);
+
+    [Throws=SdkError]
+    string crop_cached_image(
+        string file_id,
+        u32 target_width,
+        u32 target_height
+    );
+
+    [Throws=SdkError]
+    string compress_cached_image(
+        string file_id,
+        u8 quality
+    );
+
+    string ffmpeg_probe_json();
+
+    string media_composition_capabilities_json();
+
+    [Throws=SdkError]
+    MediaTask enqueue_media_composition_json(string request_json);
+
+    [Throws=SdkError]
+    MediaTask enqueue_media_composition_json_with_progress(
+        string request_json,
+        ProgressListener? progress_listener
+    );
+
+    [Throws=SdkError]
+    string import_local_media_file(
+        string local_path,
+        string? file_id_hint
+    );
+
+    [Throws=SdkError]
+    string probe_cached_media_json(string file_id);
+
+    [Throws=SdkError]
+    string decode_cached_webm_first_frame_png(string file_id);
+
+    [Throws=SdkError]
+    string decode_cached_webm_frame_sequence_json(
+        string file_id,
+        u32 max_frames,
+        u32 fallback_frame_interval_ms
+    );
+
+    [Throws=SdkError]
+    string decode_cached_webm_rgba_frame_sequence_json(
+        string file_id,
+        u32 max_frames,
+        u32 fallback_frame_interval_ms
+    );
+
+    [Throws=SdkError]
+    MediaTask enqueue_media_task_json(string request_json);
+
+    [Throws=SdkError]
+    MediaTask enqueue_media_task_json_with_progress(
+        string request_json,
+        ProgressListener? progress_listener
+    );
+
+    [Throws=SdkError]
+    string get_media_task_json(string task_id);
+
+    [Throws=SdkError]
+    string list_media_tasks_json(string? status);
+
+    [Throws=SdkError]
+    void cancel_media_task(string task_id);
+    
+    sequence<FileInfo> get_cached_files();
+    
+    // Synchronization
+    [Throws=SdkError]
+    void sync_with_server();
+    
+    [Throws=SdkError]
+    void sync_file(string file_id);
+    
+    boolean is_file_synced(string file_id);
+    
+    // Statistics and monitoring
+    StorageStats get_storage_stats();
+    NetworkStats get_network_stats();
+    
+    // Configuration
+    void set_chunk_size(u32 chunk_size);
+    u32 get_chunk_size();
+    
+    void set_max_concurrent_operations(u32 max_operations);
+    u32 get_max_concurrent_operations();
+    
+    // Event listeners
+    void set_file_operation_listener(FileOperationListener? listener);
+};
+
+// Enhanced Messaging Client with comprehensive messaging features
+interface MessagingClient {
+    [Throws=SdkError]
+    constructor(string api_endpoint, AuthManager auth_manager);
+
+    // storage_path is a storage DIRECTORY; updates use <storage_path>/updates_storage.db.
+    [Name=newWithStorageConfig, Throws=SdkError]
+    constructor(
+        string api_endpoint,
+        AuthManager auth_manager,
+        StorageBackendType? preferred_storage_backend,
+        string? storage_path
+    );
+    
+    // Event listeners
+    void set_message_listener(MessageListener? listener);
+    void set_connection_state_listener(ConnectionStateListener? listener);
+    
+    // Connection management
+    [Throws=SdkError]
+    void connect();
+    
+    [Throws=SdkError]
+    void connect_with_options(record<string, string>? connection_options);
+
+    // Configure protocol runtime for raw protocol calls.
+    // server_url accepts ws/wss/http/https (http(s) auto-converts to ws(s)).
+    [Throws=SdkError]
+    void configure_protocol_runtime(
+        string user_id,
+        string access_token,
+        string? server_url
+    );
+
+    [Throws=SdkError]
+    void configure_protocol_runtime_with_storage(
+        string user_id,
+        string access_token,
+        string? server_url,
+        StorageBackendType? preferred_storage_backend,
+        string? storage_path
+    );
+
+    [Throws=SdkError]
+    void configure_protocol_runtime_with_storage_and_app_id(
+        string user_id,
+        string access_token,
+        string? server_url,
+        StorageBackendType? preferred_storage_backend,
+        string? storage_path,
+        i64? app_id
+    );
+
+    string get_updates_storage_backend_name();
+    HoleMetricsSnapshot get_hole_metrics_snapshot();
+    E2eeMetricsSnapshot get_e2ee_metrics_snapshot();
+
+    [Throws=SdkError]
+    SdkDialogPage get_local_dialogs_page(
+        i32 folder_id,
+        u32 limit,
+        u32 offset
+    );
+
+    [Throws=SdkError]
+    SdkDialogSummary? get_local_dialog(
+        i32 peer_type,
+        i64 peer_id
+    );
+
+    [Throws=SdkError]
+    SdkDialogSummary? get_local_dialog_by_id(SdkDialogId dialog_id);
+
+    [Throws=SdkError]
+    void trigger_updates_sync_once();
+
+    [Throws=SdkError]
+    void e2ee_init_private_runtime(
+        i64 user_id,
+        string device_id,
+        E2eePrivateStoreBackendType store_backend,
+        string? store_path,
+        string? storage_key_hex
+    );
+
+    [Throws=SdkError]
+    void e2ee_attach_private_runtime_to_updates();
+
+    [Throws=SdkError]
+    void e2ee_set_chat_peer_mapping(
+        i64 chat_id,
+        i64 peer_user_id
+    );
+
+    [Throws=SdkError]
+    void e2ee_set_chat_peer_candidates(
+        i64 chat_id,
+        sequence<i64> peer_user_ids
+    );
+
+    [Throws=SdkError]
+    void set_update_listener(SdkUpdateListener? listener);
+    
+    void disconnect();
+    
+    [Throws=SdkError]
+    void reconnect();
+    
+    ConnectionState get_connection_state();
+    
+    boolean is_connected();
+    
+    // Message operations
+    [Throws=SdkError]
+    string send_message(string content, string recipient);
+    
+    [Throws=SdkError]
+    string send_message_with_metadata(
+        string content,
+        string recipient,
+        record<string, string>? metadata
+    );
+    
+    [Throws=SdkError]
+    string send_reply(string content, string original_message_id);
+    
+    [Throws=SdkError]
+    string send_file_message(
+        string file_id,
+        string recipient,
+        string? caption
+    );
+
+    // Feed media operations (channel-oriented)
+    // Note: channel access hash is required for real request routing.
+    // Compatibility API: prefer `send_feed_media_to_peer` for new integrations.
+    [Throws=SdkError]
+    string send_feed_media(
+        i64 channel_id,
+        i64 channel_access_hash,
+        string feed_id,
+        i32 content_kind,
+        string? title,
+        string? summary,
+        string? caption,
+        sequence<u8>? payload,
+        i64? source_channel_id,
+        i64? source_message_id
+    );
+
+    [Throws=SdkError]
+    string send_feed_media_to_peer(
+        PeerId peer,
+        string feed_id,
+        i32 content_kind,
+        string? title,
+        string? summary,
+        string? caption,
+        sequence<u8>? payload,
+        i64? source_channel_id,
+        i64? source_message_id
+    );
+
+    // Compatibility API: prefer `forward_messages_between_peers` for new integrations.
+    [Throws=SdkError]
+    string forward_messages_from_channel(
+        i64 from_channel_id,
+        i64 from_access_hash,
+        i64 to_channel_id,
+        i64 to_access_hash,
+        sequence<i64> message_ids
+    );
+
+    [Throws=SdkError]
+    string forward_messages_between_peers(
+        PeerId from_peer,
+        PeerId to_peer,
+        sequence<i64> message_ids
+    );
+
+    // Protocol-style peer messaging operations (chat/channel)
+    [Throws=SdkError]
+    string send_message_to_peer(
+        PeerId peer,
+        string content
+    );
+
+    // Checked moderation-report calls. These wait for the backend response so callers can
+    // observe fail-closed API errors such as the current 501 contract.
+    [Throws=SdkError]
+    void report_channel_spam(
+        PeerId peer,
+        i64 target_user_id,
+        sequence<i64> message_ids
+    );
+
+    [Throws=SdkError]
+    void report_channel_antispam_false_positive(
+        PeerId peer,
+        i64 message_id
+    );
+
+    // Raw protobuf account call: `account.setAuthorizationTTL`.
+    [Throws=SdkError]
+    sequence<u8> account_set_authorization_ttl_raw(sequence<u8> request_bytes);
+
+    // Raw protobuf protocol call: `initConnection`.
+    [Throws=SdkError]
+    sequence<u8> init_connection_raw(sequence<u8> request_bytes);
+
+    // Raw protobuf protocol call: `messages.getDhConfig`.
+    [Throws=SdkError]
+    sequence<u8> messages_get_dh_config_raw(sequence<u8> request_bytes);
+
+    [Throws=SdkError]
+    void edit_peer_message(
+        PeerId peer,
+        i64 message_id,
+        string new_content
+    );
+
+    [Throws=SdkError]
+    void delete_peer_messages(
+        PeerId peer,
+        sequence<i64> message_ids,
+        boolean revoke
+    );
+
+    [Throws=SdkError]
+    void read_peer_history(
+        PeerId peer,
+        i64 max_id
+    );
+
+    [Throws=SdkError]
+    void read_peer_message_contents(
+        PeerId peer,
+        sequence<i64> message_ids
+    );
+
+    [Throws=SdkError]
+    void received_peer_messages(
+        PeerId peer,
+        i64 max_id
+    );
+
+    [Throws=SdkError]
+    void set_peer_typing(
+        PeerId peer,
+        boolean is_typing
+    );
+
+    [Throws=SdkError]
+    sequence<i32> get_peer_message_views(
+        PeerId peer,
+        sequence<i64> message_ids,
+        boolean increment
+    );
+
+    [Throws=SdkError]
+    string get_peer_message_views_summary(
+        PeerId peer,
+        sequence<i64> message_ids,
+        boolean increment
+    );
+
+    [Throws=SdkError]
+    i32 get_peer_replies_count(
+        PeerId peer,
+        i64 msg_id,
+        i32 limit,
+        i32 offset_id
+    );
+
+    [Throws=SdkError]
+    string get_peer_replies_summary(
+        PeerId peer,
+        i64 msg_id,
+        i32 limit,
+        i32 offset_id
+    );
+
+    [Throws=SdkError]
+    i32 get_peer_discussion_unread_count(
+        PeerId peer,
+        i64 msg_id
+    );
+
+    [Throws=SdkError]
+    string get_peer_discussion_summary(
+        PeerId peer,
+        i64 msg_id
+    );
+
+    [Throws=SdkError]
+    i32 get_peer_unread_mentions_count(
+        PeerId peer,
+        i32 limit,
+        i32 offset_id,
+        i32? top_msg_id
+    );
+
+    [Throws=SdkError]
+    string get_peer_unread_mentions_summary(
+        PeerId peer,
+        i32 limit,
+        i32 offset_id,
+        i32? top_msg_id
+    );
+
+    [Throws=SdkError]
+    i32 read_peer_mentions(
+        PeerId peer,
+        i32? top_msg_id
+    );
+
+    [Throws=SdkError]
+    i32 get_peer_recent_locations_count(
+        PeerId peer,
+        i32 limit,
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    string get_peer_recent_locations_summary(
+        PeerId peer,
+        i32 limit,
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    i32 get_peer_settings_related_count(
+        PeerId peer
+    );
+
+    [Throws=SdkError]
+    string get_peer_settings_summary(
+        PeerId peer
+    );
+
+    [Throws=SdkError]
+    i32 get_peer_dialogs_count(
+        PeerId peer
+    );
+
+    [Throws=SdkError]
+    string get_peer_dialogs_summary(
+        PeerId peer
+    );
+
+    [Throws=SdkError]
+    string e2ee_upload_identity_key(
+        sequence<u8> ed25519_public_key,
+        sequence<u8> x25519_public_key,
+        u32 registration_id,
+        boolean force_replace
+    );
+
+    [Throws=SdkError]
+    string e2ee_check_identity_key();
+
+    [Throws=SdkError]
+    string e2ee_upload_signed_prekey(
+        string device_id,
+        u32 key_id,
+        sequence<u8> public_key,
+        sequence<u8> signature,
+        i64 timestamp
+    );
+
+    [Throws=SdkError]
+    string e2ee_upload_one_time_prekeys(
+        string device_id,
+        string prekeys_json
+    );
+
+    [Throws=SdkError]
+    string e2ee_get_key_bundle(
+        i64 user_id,
+        string? device_id
+    );
+
+    [Throws=SdkError]
+    string e2ee_get_prekey_count(
+        string device_id
+    );
+
+    [Throws=SdkError]
+    string e2ee_get_devices(
+        i64? user_id
+    );
+
+    [Throws=SdkError]
+    i32 get_dialog_filters_count();
+
+    [Throws=SdkError]
+    i32 get_suggested_dialog_filters_count();
+
+    [Throws=SdkError]
+    string get_dialog_filters_summary();
+
+    [Throws=SdkError]
+    string get_suggested_dialog_filters_summary();
+
+    [Throws=SdkError]
+    boolean remove_dialog_filter(
+        i32 id
+    );
+
+    [Throws=SdkError]
+    boolean update_dialog_filters_order(
+        sequence<i32> order
+    );
+
+    [Throws=SdkError]
+    boolean toggle_dialog_filter_tags(
+        boolean enabled
+    );
+
+    [Throws=SdkError]
+    boolean upsert_dialog_filter_basic(
+        i32 id,
+        string title,
+        string? emoticon,
+        boolean title_noanimate,
+        i32? color,
+        boolean contacts,
+        boolean non_contacts,
+        boolean groups,
+        boolean broadcasts,
+        boolean bots,
+        boolean exclude_muted,
+        boolean exclude_read,
+        boolean exclude_archived
+    );
+
+    [Throws=SdkError]
+    boolean upsert_dialog_filter_with_peers(
+        i32 id,
+        string title,
+        string? emoticon,
+        boolean title_noanimate,
+        i32? color,
+        boolean contacts,
+        boolean non_contacts,
+        boolean groups,
+        boolean broadcasts,
+        boolean bots,
+        boolean exclude_muted,
+        boolean exclude_read,
+        boolean exclude_archived,
+        sequence<PeerId> pinned_peers,
+        sequence<PeerId> include_peers,
+        sequence<PeerId> exclude_peers
+    );
+
+    [Throws=SdkError]
+    boolean upsert_dialog_filter_chatlist(
+        i32 id,
+        string title,
+        string? emoticon,
+        boolean title_noanimate,
+        i32? color,
+        boolean has_my_invites,
+        sequence<PeerId> pinned_peers,
+        sequence<PeerId> include_peers
+    );
+
+    [Throws=SdkError]
+    i32 get_peer_dialog_unread_marks_count(
+        PeerId peer
+    );
+
+    [Throws=SdkError]
+    i32 get_dialog_unread_marks_count();
+
+    [Throws=SdkError]
+    string get_dialog_unread_marks_summary();
+
+    [Throws=SdkError]
+    string get_peer_dialog_unread_marks_summary(
+        PeerId peer
+    );
+
+    [Throws=SdkError]
+    boolean mark_peer_dialog_unread(
+        PeerId peer,
+        boolean unread
+    );
+
+    [Throws=SdkError]
+    string get_chat_list_summary(
+        i32 page,
+        i32 page_size,
+        string? query
+    );
+
+    [Throws=SdkError]
+    boolean delete_chat(
+        i64 chat_id,
+        boolean? hard_delete
+    );
+
+    [Throws=SdkError]
+    boolean update_chat_settings(
+        i64 chat_id,
+        string? title,
+        string? description,
+        boolean? mute,
+        boolean? pinned,
+        boolean? archived
+    );
+
+    [Throws=SdkError]
+    i32 get_peer_saved_dialogs_count(
+        PeerId peer,
+        i32 limit,
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    i32 get_peer_saved_dialogs_by_id_count(
+        PeerId peer
+    );
+
+    [Throws=SdkError]
+    string get_peer_saved_dialogs_by_id_summary(
+        PeerId peer
+    );
+
+    [Throws=SdkError]
+    string get_peer_saved_dialogs_summary(
+        PeerId peer,
+        i32 limit,
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    string get_saved_dialogs_summary(
+        i32 limit,
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    i32 get_saved_dialogs_count(
+        i32 limit,
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    i32 get_pinned_saved_dialogs_count();
+
+    [Throws=SdkError]
+    string get_pinned_saved_dialogs_summary();
+
+    [Throws=SdkError]
+    boolean toggle_peer_saved_dialog_pin(
+        PeerId peer,
+        boolean pinned
+    );
+
+    [Throws=SdkError]
+    boolean reorder_pinned_saved_dialogs(
+        sequence<PeerId> order,
+        boolean force
+    );
+
+    [Throws=SdkError]
+    i32 search_sticker_sets_count(
+        string query,
+        boolean exclude_featured,
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    string search_sticker_sets_summary(
+        string query,
+        boolean exclude_featured,
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    boolean clear_recent_stickers(
+        boolean attached
+    );
+
+    [Throws=SdkError]
+    i32 get_recent_stickers_count(
+        boolean attached,
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    string get_recent_stickers_summary(
+        boolean attached,
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    i32 get_all_stickers_count(
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    string get_all_stickers_summary(
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    i32 get_sticker_set_documents_count(
+        string short_name,
+        i32 hash
+    );
+
+    [Throws=SdkError]
+    string get_sticker_set_documents_summary(
+        string short_name,
+        i32 hash
+    );
+
+    [Throws=SdkError]
+    i32 get_saved_gifs_count(
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    string get_saved_gifs_summary(
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    i32 get_faved_stickers_count(
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    string get_faved_stickers_summary(
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    boolean save_recent_sticker(
+        boolean attached,
+        i64 document_id,
+        i64 document_access_hash,
+        boolean unsave
+    );
+
+    [Throws=SdkError]
+    i32 get_attached_stickers_count(
+        i64 document_id,
+        i64 document_access_hash
+    );
+
+    [Throws=SdkError]
+    string get_attached_stickers_summary(
+        i64 document_id,
+        i64 document_access_hash
+    );
+
+    [Throws=SdkError]
+    i32 get_featured_stickers_count(
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    string get_featured_stickers_summary(
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    i32 get_old_featured_stickers_count(
+        i32 offset,
+        i32 limit,
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    string get_old_featured_stickers_summary(
+        i32 offset,
+        i32 limit,
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    i32 get_archived_stickers_count(
+        boolean masks,
+        boolean emojis,
+        i64 offset_id,
+        i32 limit
+    );
+
+    [Throws=SdkError]
+    string get_archived_stickers_summary(
+        boolean masks,
+        boolean emojis,
+        i64 offset_id,
+        i32 limit
+    );
+
+    [Throws=SdkError]
+    boolean read_featured_stickers(
+        sequence<i64> sticker_set_ids
+    );
+
+    [Throws=SdkError]
+    i32 get_mask_stickers_count(
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    string get_mask_stickers_summary(
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    i32 get_emoji_stickers_count(
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    string get_emoji_stickers_summary(
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    i32 get_featured_emoji_stickers_count(
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    string get_featured_emoji_stickers_summary(
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    i32 get_custom_emoji_documents_count(
+        sequence<i64> document_ids
+    );
+
+    [Throws=SdkError]
+    string get_custom_emoji_documents_summary(
+        sequence<i64> document_ids
+    );
+
+    [Throws=SdkError]
+    i32 get_emoji_groups_count(
+        i32 hash
+    );
+
+    [Throws=SdkError]
+    string get_emoji_groups_summary(
+        i32 hash
+    );
+
+    [Throws=SdkError]
+    i32 get_emoji_status_groups_count(
+        i32 hash
+    );
+
+    [Throws=SdkError]
+    string get_emoji_status_groups_summary(
+        i32 hash
+    );
+
+    [Throws=SdkError]
+    i32 get_top_reactions_count(
+        i32 limit,
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    string get_top_reactions_summary(
+        i32 limit,
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    i32 get_recent_reactions_count(
+        i32 limit,
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    string get_recent_reactions_summary(
+        i32 limit,
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    i32 get_default_tag_reactions_count(
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    string get_default_tag_reactions_summary(
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    i32 get_emoji_profile_photo_groups_count(
+        i32 hash
+    );
+
+    [Throws=SdkError]
+    string get_emoji_profile_photo_groups_summary(
+        i32 hash
+    );
+
+    [Throws=SdkError]
+    i32 search_custom_emoji_count(
+        string emoticon,
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    string search_custom_emoji_summary(
+        string emoticon,
+        i64 hash
+    );
+
+    [Throws=SdkError]
+    boolean clear_all_drafts();
+
+    [Throws=SdkError]
+    boolean clear_recent_reactions();
+
+    [Throws=SdkError]
+    string upload_encrypted_file(
+        i32 encrypted_chat_id,
+        i64 encrypted_chat_access_hash,
+        string backend_file_id,
+        i32 key_fingerprint
+    );
+
+    [Throws=SdkError]
+    boolean read_peer_discussion(
+        PeerId peer,
+        i64 msg_id,
+        i64 read_max_id
+    );
+
+    // Channel governance operations (channel peer only)
+    [Throws=SdkError]
+    void join_channel_peer(
+        PeerId peer
+    );
+
+    [Throws=SdkError]
+    void leave_channel_peer(
+        PeerId peer
+    );
+
+    [Throws=SdkError]
+    void toggle_channel_join_request(
+        PeerId peer,
+        boolean enabled
+    );
+
+    [Throws=SdkError]
+    void set_channel_slow_mode(
+        PeerId peer,
+        i32 seconds
+    );
+
+    [Throws=SdkError]
+    void toggle_channel_forum(
+        PeerId peer,
+        boolean enabled
+    );
+
+    // Feed compatibility API usage governance.
+    record<string, string> get_feed_compat_usage_stats();
+    void reset_feed_compat_usage_stats();
+    [Throws=SdkError]
+    record<string, string> report_feed_compat_usage_to_admin(
+        string admin_base_url,
+        string? mode,
+        string? auth_token,
+        boolean reset_local_after_report
+    );
+    
+    [Throws=SdkError]
+    void edit_message(string message_id, string new_content);
+    
+    [Throws=SdkError]
+    void delete_message(string message_id);
+    
+    [Throws=SdkError]
+    void mark_message_as_read(string message_id);
+    
+    [Throws=SdkError]
+    void mark_all_messages_as_read(string? conversation_id);
+    
+    // Message history and search
+    [Throws=SdkError]
+    sequence<Message> get_message_history(u32 limit);
+    
+    [Throws=SdkError]
+    sequence<Message> get_message_history_with_cursor(
+        u32 limit,
+        string? cursor,
+        string? conversation_id
+    );
+    
+    [Throws=SdkError]
+    sequence<Message> search_messages(
+        string query,
+        u32? limit,
+        string? conversation_id
+    );
+    
+    [Throws=SdkError]
+    Message? get_message(string message_id);
+    
+    [Throws=SdkError]
+    sequence<Message> get_unread_messages();
+    
+    u32 get_unread_message_count();
+    
+    // Conversation management
+    [Throws=SdkError]
+    sequence<string> get_conversations();
+    
+    [Throws=SdkError]
+    sequence<Message> get_conversation_messages(
+        string conversation_id,
+        u32? limit,
+        string? cursor
+    );
+    
+    [Throws=SdkError]
+    void create_conversation(sequence<string> participants);
+    
+    [Throws=SdkError]
+    void add_participant(string conversation_id, string user_id);
+    
+    [Throws=SdkError]
+    void remove_participant(string conversation_id, string user_id);
+    
+    [Throws=SdkError]
+    void leave_conversation(string conversation_id);
+    
+    // Typing indicators
+    [Throws=SdkError]
+    void send_typing_indicator(string recipient, boolean is_typing);
+    
+    // Message reactions and status
+    [Throws=SdkError]
+    void add_reaction(string message_id, string reaction);
+    
+    [Throws=SdkError]
+    void remove_reaction(string message_id, string reaction);
+    
+    [Throws=SdkError]
+    sequence<string> get_message_reactions(string message_id);
+    
+    // Presence and status
+    [Throws=SdkError]
+    void set_presence_status(string status);
+    
+    [Throws=SdkError]
+    string get_user_presence(string user_id);
+    
+    // Configuration and settings
+    void set_auto_reconnect(boolean enabled);
+    boolean get_auto_reconnect();
+    
+    void set_message_retention_days(u32 days);
+    u32 get_message_retention_days();
+    
+    void set_max_message_size(u32 max_size_bytes);
+    u32 get_max_message_size();
+    
+    // Statistics and monitoring
+    NetworkStats get_network_stats();
+    
+    u32 get_total_message_count();
+    u64 get_last_activity_timestamp();
+    
+    // Utility methods
+    [Throws=SdkError]
+    void clear_message_history();
+    
+    [Throws=SdkError]
+    void clear_conversation_history(string conversation_id);
+    
+    [Throws=SdkError]
+    void export_message_history(string file_path);
+    
+    [Throws=SdkError]
+    void import_message_history(string file_path);
+};
+
+// Enhanced integrated SDK Client with comprehensive functionality
+interface SdkClient {
+    [Throws=SdkError]
+    void initialize();
+    
+    [Throws=SdkError]
+    void initialize_with_options(record<string, string>? options);
+
+    [Throws=SdkError]
+    void set_update_listener(SdkUpdateListener? listener);
+
+    // Pending queue management
+    [Throws=SdkError]
+    string get_pending_requests_json();
+
+// @feature(p2p) begin
+    [Throws=SdkError]
+    P2pMailboxSyncSummary sync_p2p_mailbox_once(
+        i64 account_id,
+        i64 device_id,
+        i32 limit,
+        u64 now_ms
+    );
+// @feature(p2p) end
+
+    [Throws=SdkError]
+    void trigger_updates_sync_once();
+
+    [Throws=SdkError]
+    u64 pending_request_count();
+
+    [Throws=SdkError]
+    u32 retry_all_failed_requests();
+
+    [Throws=SdkError]
+    void retry_failed_request(i64 local_request_id);
+
+    [Throws=SdkError]
+    void cancel_failed_request(i64 local_request_id);
+    
+    // Component access
+    [Throws=SdkError]
+    AuthManager get_auth_manager();
+    
+    [Throws=SdkError]
+    FileManager get_file_manager();
+
+    // Local private E2EE runtime management
+    [Throws=SdkError]
+    void e2ee_init_private_runtime(
+        i64 user_id,
+        string device_id,
+        E2eePrivateStoreBackendType store_backend,
+        string? store_path,
+        string? storage_key_hex
+    );
+
+    [Throws=SdkError]
+    void e2ee_attach_private_runtime_to_updates();
+
+    [Throws=SdkError]
+    void e2ee_set_chat_peer_mapping(
+        i64 chat_id,
+        i64 peer_user_id
+    );
+
+    [Throws=SdkError]
+    void e2ee_set_chat_peer_candidates(
+        i64 chat_id,
+        sequence<i64> peer_user_ids
+    );
+
+    [Throws=SdkError]
+    sequence<u8> e2ee_encrypt_private_with_auto_session(
+        string local_device_id,
+        i64 peer_user_id,
+        string peer_device_id,
+        sequence<u8> plaintext
+    );
+
+    [Throws=SdkError]
+    sequence<u8> e2ee_decrypt_private(
+        i64 peer_user_id,
+        sequence<u8> ciphertext
+    );
+
+    [Throws=SdkError]
+    record<string, string> e2ee_runtime_capabilities();
+    
+    // State management
+    boolean is_ready();
+    boolean is_initialized();
+    
+    [Throws=SdkError]
+    void shutdown();
+
+    [Throws=SdkError]
+    void on_app_background();
+
+    [Throws=SdkError]
+    void on_app_foreground();
+
+    string get_lifecycle_state();
+
+    [Throws=SdkError]
+    void set_lifecycle_policy(
+        u64 soft_pause_window_secs,
+        boolean auto_hard_pause,
+        boolean auto_resume
+    );
+
+    [Throws=SdkError]
+    record<string, string> report_feed_compat_usage_to_admin(
+        string admin_base_url,
+        string? mode,
+        string? auth_token,
+        boolean reset_local_after_report
+    );
+
+    [Throws=SdkError]
+    record<string, string> shutdown_with_feed_compat_report(
+        string admin_base_url,
+        string? mode,
+        string? auth_token,
+        boolean reset_local_after_report
+    );
+    
+    [Throws=SdkError]
+    void restart();
+    
+    // Configuration management
+    SdkConfig get_config();
+    
+    [Throws=SdkError]
+    void update_config(SdkConfig new_config);
+    
+    [Throws=SdkError]
+    void update_config_partial(record<string, string> config_updates);
+    
+    // Health and diagnostics
+    [Throws=SdkError]
+    record<string, string> get_health_status();
+    
+    [Throws=SdkError]
+    record<string, string> get_diagnostics();
+
+    [Throws=SdkError]
+    sequence<FileRuntimeDiagnostic> drain_file_runtime_diagnostics();
+    
+    [Throws=SdkError]
+    void run_health_check();
+
+    // App KV operations
+    [Throws=SdkError]
+    void kv_set(string key, bytes value);
+
+    [Throws=SdkError]
+    bytes? kv_get(string key);
+
+    [Throws=SdkError]
+    void kv_set_ttl(string key, u64 ttl_secs);
+
+    [Throws=SdkError]
+    void kv_set_with_ttl(string key, bytes value, u64 ttl_secs);
+
+    [Throws=SdkError]
+    void kv_delete(string key);
+    
+    // Statistics and monitoring
+    StorageStats get_storage_stats();
+    NetworkStats get_network_stats();
+    
+    [Throws=SdkError]
+    record<string, string> get_performance_metrics();
+    
+    // Feature management
+    sequence<string> get_enabled_features();
+    boolean is_feature_enabled(string feature_name);
+    
+    [Throws=SdkError]
+    void enable_feature(string feature_name);
+    
+    [Throws=SdkError]
+    void disable_feature(string feature_name);
+    
+    // Data management
+    [Throws=SdkError]
+    void clear_all_data();
+    
+    [Throws=SdkError]
+    void clear_cache();
+    
+    [Throws=SdkError]
+    void clear_user_data();
+    
+    [Throws=SdkError]
+    void export_data(string file_path);
+    
+    [Throws=SdkError]
+    void import_data(string file_path);
+    
+    // Backup and restore
+    [Throws=SdkError]
+    string create_backup();
+    
+    [Throws=SdkError]
+    void restore_from_backup(string backup_data);
+    
+    // Version and compatibility
+    string get_sdk_version();
+    string get_api_version();
+    
+    [Throws=SdkError]
+    boolean is_api_compatible(string required_version);
+    
+    // Event system
+    [Throws=SdkError]
+    void subscribe_to_events(string event_type, string callback_id);
+    
+    [Throws=SdkError]
+    void unsubscribe_from_events(string event_type, string callback_id);
+    
+    // Utility methods
+    [Throws=SdkError]
+    void validate_configuration();
+    
+    [Throws=SdkError]
+    void test_connectivity();
+    
+    [Throws=SdkError]
+    void reset_to_defaults();
+};
