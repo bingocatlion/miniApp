@@ -514,12 +514,6 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn test_normalize_report_mode_defaults_delta() {
-        let mode = normalize_report_mode(None).expect("default report mode");
-        assert_eq!(mode, "delta");
-    }
-
-    #[wasm_bindgen_test]
     fn test_to_js_safe_positive_user_id_bounds() {
         assert_eq!(to_js_safe_positive_user_id(1), Some(1));
         assert_eq!(

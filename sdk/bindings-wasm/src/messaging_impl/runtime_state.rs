@@ -41,7 +41,6 @@ use mp_sdk_core::{
 use self::crypto_unavailable::WasmCryptoMachine;
 use uuid::Uuid;
 use wasm_bindgen::prelude::*;
-use wasm_bindgen::JsCast;
 
 use crate::auth::AuthManager;
 use crate::error::SdkError;
@@ -271,37 +270,6 @@ fn is_persistent_timestamp_invalid_error(error: &mp_sdk_core::errors::SdkError) 
         mp_sdk_core::errors::SdkError::Api { code: 400, message }
             if message.contains(PERSISTENT_TIMESTAMP_INVALID_MARKER)
     )
-}
-
-fn normalize_report_mode(mode: Option<String>) -> Result<String, JsValue> {
-    let normalized = mode
-        .unwrap_or_else(|| "delta".to_string())
-        .trim()
-        .to_lowercase();
-    match normalized.as_str() {
-        "absolute" | "delta" => Ok(normalized),
-        _ => Err(to_js_sdk_error(
-            "InvalidInput",
-            "mode must be absolute or delta",
-        )),
-    }
-}
-
-fn normalize_admin_base_url(url: String) -> Result<String, JsValue> {
-    let normalized = url.trim().trim_end_matches('/').to_string();
-    if normalized.is_empty() {
-        return Err(to_js_sdk_error(
-            "InvalidInput",
-            "admin_base_url is required",
-        ));
-    }
-    if !(normalized.starts_with("http://") || normalized.starts_with("https://")) {
-        return Err(to_js_sdk_error(
-            "InvalidInput",
-            "admin_base_url must start with http:// or https://",
-        ));
-    }
-    Ok(normalized)
 }
 
 #[derive(Clone)]

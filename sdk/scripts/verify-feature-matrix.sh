@@ -215,7 +215,7 @@ check "bindings-ffi/host/default" host -- -p mp-sdk-ffi
 check "bindings-ffi/host/im-only" host -- -p mp-sdk-ffi --no-default-features --features native-tls,im
 check "bindings-ffi/host/client-storage-redb" host -- -p mp-sdk-ffi --no-default-features --features native-tls,client-storage-redb
 check "bindings-ffi/host/client-storage-sqlite" host -- -p mp-sdk-ffi --no-default-features --features native-tls,client-storage-sqlite
-check "bindings-ffi/android" aarch64-linux-android -- -p mp-sdk-ffi --features android
+check "bindings-ffi/android" aarch64-linux-android -- -p mp-sdk-ffi --no-default-features --features android,im,animation
 check "bindings-ffi/ios" aarch64-apple-ios -- -p mp-sdk-ffi
 check "bindings-wasm/default" "$WASM" -- -p mp-sdk-wasm
 check "bindings-wasm/js+indexeddb+client-storage-indexeddb" "$WASM" -- -p mp-sdk-wasm --no-default-features --features js,indexeddb,client-storage-indexeddb,single-threaded

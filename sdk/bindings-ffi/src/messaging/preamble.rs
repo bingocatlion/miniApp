@@ -7,7 +7,6 @@ use crate::helpers::{
 use crate::runtime::RUNTIME;
 use futures_util::{SinkExt, StreamExt};
 use prost::Message as ProstMessage;
-use reqwest::StatusCode;
 use serde_json::Value as JsonValue;
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -622,45 +621,6 @@ pub(crate) fn feed_compat_usage_stats_snapshot() -> (u64, u64, u64) {
     (send_calls, forward_calls, send_calls + forward_calls)
 }
 
-fn normalize_report_mode(mode: Option<String>) -> Result<String, crate::error::SdkError> {
-    let normalized = mode
-        .unwrap_or_else(|| "delta".to_string())
-        .trim()
-        .to_lowercase();
-    match normalized.as_str() {
-        "absolute" | "delta" => Ok(normalized),
-        _ => Err(crate::error::SdkError::InvalidInput),
-    }
-}
-
-fn normalize_admin_base_url(url: String) -> Result<String, crate::error::SdkError> {
-    let normalized = url.trim().trim_end_matches('/').to_string();
-    if normalized.is_empty() {
-        return Err(crate::error::SdkError::InvalidInput);
-    }
-    if !(normalized.starts_with("http://") || normalized.starts_with("https://")) {
-        return Err(crate::error::SdkError::InvalidInput);
-    }
-    Ok(normalized)
-}
-
-fn admin_feed_compat_report_endpoint(base_url: &str) -> String {
-    format!("{base_url}/api/v1/admin/metrics/feed-compat/report")
-}
-
-fn map_http_status_to_sdk_error(status: StatusCode) -> crate::error::SdkError {
-    match status.as_u16() {
-        400 => crate::error::SdkError::InvalidInput,
-        401 => crate::error::SdkError::AuthenticationError,
-        403 => crate::error::SdkError::PermissionDenied,
-        404 => crate::error::SdkError::NotFound,
-        409 => crate::error::SdkError::AlreadyExists,
-        429 => crate::error::SdkError::RateLimitExceeded,
-        500..=599 => crate::error::SdkError::ServiceUnavailable,
-        _ => crate::error::SdkError::NetworkError,
-    }
-}
-
 fn json_value_as_string(value: &JsonValue) -> Option<String> {
     match value {
         JsonValue::Null => None,
@@ -669,88 +629,6 @@ fn json_value_as_string(value: &JsonValue) -> Option<String> {
         JsonValue::String(inner) => Some(inner.clone()),
         _ => Some(value.to_string()),
     }
-}
-
-pub(crate) async fn report_feed_compat_usage_to_admin_internal(
-    admin_base_url: String,
-    mode: Option<String>,
-    auth_token: Option<String>,
-    reset_local_after_report: bool,
-) -> Result<HashMap<String, String>, crate::error::SdkError> {
-    let mode = normalize_report_mode(mode)?;
-    let base_url = normalize_admin_base_url(admin_base_url)?;
-    let endpoint = admin_feed_compat_report_endpoint(&base_url);
-    let (send_calls, forward_calls, total_calls) = feed_compat_usage_stats_snapshot();
-    let auth_token = auth_token
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty());
-
-    let payload = serde_json::json!({
-        "mode": mode,
-        "feed_compat_send_calls": send_calls,
-        "feed_compat_forward_calls": forward_calls
-    });
-
-    let client = reqwest::Client::new();
-    let mut request = client.post(endpoint).json(&payload);
-    if let Some(token) = auth_token {
-        request = request.bearer_auth(token);
-    }
-
-    let response = request
-        .send()
-        .await
-        .map_err(|_| crate::error::SdkError::NetworkError)?;
-    let status = response.status();
-    let body_text = response
-        .text()
-        .await
-        .map_err(|_| crate::error::SdkError::NetworkError)?;
-
-    if !status.is_success() {
-        return Err(map_http_status_to_sdk_error(status));
-    }
-
-    let mut result = HashMap::new();
-    result.insert("http_status".to_string(), status.as_u16().to_string());
-    result.insert("reported_mode".to_string(), payload["mode"].to_string());
-    result.insert("reported_send_calls".to_string(), send_calls.to_string());
-    result.insert(
-        "reported_forward_calls".to_string(),
-        forward_calls.to_string(),
-    );
-    result.insert("reported_total_calls".to_string(), total_calls.to_string());
-
-    if let Ok(parsed) = serde_json::from_str::<JsonValue>(&body_text) {
-        let data = parsed.get("data").unwrap_or(&parsed);
-        if let Some(performed) = data.get("performed").and_then(|value| value.as_bool()) {
-            result.insert("performed".to_string(), performed.to_string());
-            if reset_local_after_report && performed {
-                FEED_COMPAT_SEND_MEDIA_CALLS.store(0, Ordering::Relaxed);
-                FEED_COMPAT_FORWARD_CALLS.store(0, Ordering::Relaxed);
-            }
-        }
-        if let Some(value) = data
-            .get("feed_compat_send_calls")
-            .and_then(json_value_as_string)
-        {
-            result.insert("backend_send_calls".to_string(), value);
-        }
-        if let Some(value) = data
-            .get("feed_compat_forward_calls")
-            .and_then(json_value_as_string)
-        {
-            result.insert("backend_forward_calls".to_string(), value);
-        }
-        if let Some(value) = data
-            .get("feed_compat_total_calls")
-            .and_then(json_value_as_string)
-        {
-            result.insert("backend_total_calls".to_string(), value);
-        }
-    }
-
-    Ok(result)
 }
 
 /// Enhanced message structure for FFI

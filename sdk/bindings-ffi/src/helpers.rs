@@ -1902,46 +1902,6 @@ impl SdkClient {
         Ok(())
     }
 
-    /// Report local feed compatibility usage stats to admin backend.
-    pub fn report_feed_compat_usage_to_admin(
-        &self,
-        admin_base_url: String,
-        mode: Option<String>,
-        auth_token: Option<String>,
-        reset_local_after_report: bool,
-    ) -> FfiResult<HashMap<String, String>> {
-        self.ensure_operation_allowed()?;
-        RUNTIME.block_on(
-            crate::messaging::report_feed_compat_usage_to_admin_internal(
-                admin_base_url,
-                mode,
-                auth_token,
-                reset_local_after_report,
-            ),
-        )
-    }
-
-    /// Shutdown SDK after attempting feed compatibility usage report.
-    ///
-    /// This method always attempts shutdown even when report fails.
-    pub fn shutdown_with_feed_compat_report(
-        &self,
-        admin_base_url: String,
-        mode: Option<String>,
-        auth_token: Option<String>,
-        reset_local_after_report: bool,
-    ) -> FfiResult<HashMap<String, String>> {
-        let report_result = self.report_feed_compat_usage_to_admin(
-            admin_base_url,
-            mode,
-            auth_token,
-            reset_local_after_report,
-        );
-        let shutdown_result = self.shutdown();
-        shutdown_result?;
-        report_result
-    }
-
     /// Restart the SDK
     pub fn restart(&self) -> FfiResult<()> {
         if self.is_initialized() {
@@ -3083,36 +3043,6 @@ mod tests {
         assert!(diagnostics.contains_key("feed_compat_send_calls"));
         assert!(diagnostics.contains_key("feed_compat_forward_calls"));
         assert!(diagnostics.contains_key("feed_compat_total_calls"));
-    }
-
-    #[test]
-    fn test_report_feed_compat_usage_to_admin_rejects_invalid_url() {
-        let config = SdkConfig::default();
-        let client = SdkClient::new(config);
-        let error = client
-            .report_feed_compat_usage_to_admin(
-                "admin.local".to_string(),
-                Some("delta".to_string()),
-                None,
-                false,
-            )
-            .unwrap_err();
-        assert!(matches!(error, crate::error::SdkError::InvalidInput));
-    }
-
-    #[test]
-    fn test_shutdown_with_feed_compat_report_rejects_invalid_url() {
-        let config = SdkConfig::default();
-        let client = SdkClient::new(config);
-        let error = client
-            .shutdown_with_feed_compat_report(
-                "invalid".to_string(),
-                Some("delta".to_string()),
-                None,
-                false,
-            )
-            .unwrap_err();
-        assert!(matches!(error, crate::error::SdkError::InvalidInput));
     }
 
     #[test]

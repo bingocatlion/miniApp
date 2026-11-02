@@ -18,7 +18,7 @@ fn run() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
 
     if args.len() < 2 {
-        bail!("Usage: uniffi-bindgen generate --library <path> --language <lang> --out-dir <dir>");
+        bail!("Usage: uniffi-bindgen generate (--library <path> | <file.udl> [--config <uniffi.toml>]) --language <lang> --out-dir <dir>");
     }
 
     if args[1] != "generate" {
@@ -29,6 +29,7 @@ fn run() -> Result<()> {
     let mut languages: Vec<String> = Vec::new();
     let mut out_dir: Option<String> = None;
     let mut udl_file: Option<String> = None;
+    let mut config_file: Option<String> = None;
 
     let mut i = 2;
     while i < args.len() {
@@ -57,6 +58,14 @@ fn run() -> Result<()> {
                     bail!("--out-dir requires a directory");
                 }
             }
+            "--config" => {
+                if i + 1 < args.len() {
+                    config_file = Some(args[i + 1].clone());
+                    i += 2;
+                } else {
+                    bail!("--config requires a path");
+                }
+            }
             _ => {
                 if args[i].ends_with(".udl") {
                     udl_file = Some(args[i].clone());
@@ -80,8 +89,14 @@ fn run() -> Result<()> {
 
     if let Some(udl_file) = udl_file {
         let udl_file = Utf8PathBuf::from(udl_file);
+        // The feature-filtered UDL lives in OUT_DIR (build.rs), away from this crate's uniffi.toml: default the
+        // config to the crate's own file so package / module names (co.mp.sdk, MpSdk) apply.
+        let config_file =
+            Utf8PathBuf::from(config_file.unwrap_or_else(|| {
+                concat!(env!("CARGO_MANIFEST_DIR"), "/uniffi.toml").to_string()
+            }));
         for language in languages {
-            generate_udl_bindings(&udl_file, &out_dir, language.as_str())?;
+            generate_udl_bindings(&udl_file, &config_file, &out_dir, language.as_str())?;
         }
     } else {
         let library_path = Utf8PathBuf::from(library_path.context("--library is required")?);
@@ -98,11 +113,16 @@ fn run() -> Result<()> {
     Ok(())
 }
 
-fn generate_udl_bindings(udl_file: &Utf8Path, out_dir: &Utf8Path, language: &str) -> Result<()> {
+fn generate_udl_bindings(
+    udl_file: &Utf8Path,
+    config_file: &Utf8Path,
+    out_dir: &Utf8Path,
+    language: &str,
+) -> Result<()> {
     match language.to_ascii_lowercase().as_str() {
         "kotlin" | "kt" | "kts" => generate_bindings(
             udl_file,
-            None,
+            Some(config_file),
             KotlinBindingGenerator,
             Some(out_dir),
             None,
@@ -111,7 +131,7 @@ fn generate_udl_bindings(udl_file: &Utf8Path, out_dir: &Utf8Path, language: &str
         )?,
         "swift" => generate_bindings(
             udl_file,
-            None,
+            Some(config_file),
             SwiftBindingGenerator,
             Some(out_dir),
             None,

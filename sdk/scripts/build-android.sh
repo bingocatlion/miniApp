@@ -137,11 +137,12 @@ print_error() {
 }
 
 build_features() {
-    local features="android"
+    # im + animation: the ffi SdkClient still wraps the IM client until the MpSdk facade (f6 groups 4 / 7).
+    local features="android,im,animation"
     if [ "$ANIMATION_RLOTTIE" != true ]; then
-        features="bundled-sqlite,rustls-tls"
+        features="bundled-sqlite,rustls-tls,im,animation"
     fi
-    if [ "${MP_P2P_IROH:-true}" = true ]; then
+    if [ "${MP_P2P_IROH:-false}" = true ]; then
         features="$features,p2p-iroh"
     fi
     if [ "$FFMPEG_LINKED" = true ]; then
@@ -151,8 +152,8 @@ build_features() {
 }
 
 bindgen_host_features() {
-    local features="bundled-sqlite,rustls-tls"
-    if [ "${MP_P2P_IROH:-true}" = true ]; then
+    local features="bundled-sqlite,rustls-tls,im,animation"
+    if [ "${MP_P2P_IROH:-false}" = true ]; then
         features="$features,p2p-iroh"
     fi
     echo "$features"

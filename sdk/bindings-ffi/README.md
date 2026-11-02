@@ -132,38 +132,6 @@ The crate is configured to build as:
 cargo test
 ```
 
-## Feed 兼容调用上报（Lifecycle 示例）
-
-可在应用退出阶段直接调用 `SdkClient.shutdown_with_feed_compat_report(...)`，完成“上报 + 关闭”。
-
-```kotlin
-val config = SdkConfig()
-config.apiEndpoint = "https://api.example.com"
-val sdk = SdkClient(config)
-sdk.initialize()
-
-// ...业务运行期间使用 MessagingClient 产生 feed 兼容调用计数...
-
-val report = sdk.shutdownWithFeedCompatReport(
-    "https://admin.example.com", // admin_base_url
-    "delta",                     // mode: delta | absolute
-    "your-admin-token",          // auth_token，可空
-    true                         // 上报成功后重置本地计数
-)
-println("feed compat report result: $report")
-```
-
-仅上报不关闭可用：
-
-```kotlin
-val report = sdk.reportFeedCompatUsageToAdmin(
-    "https://admin.example.com",
-    "delta",
-    null,
-    false
-)
-```
-
 ### Checking the Build
 
 ```bash

@@ -2223,13 +2223,6 @@ interface MessagingClient {
     // Feed compatibility API usage governance.
     record<string, string> get_feed_compat_usage_stats();
     void reset_feed_compat_usage_stats();
-    [Throws=SdkError]
-    record<string, string> report_feed_compat_usage_to_admin(
-        string admin_base_url,
-        string? mode,
-        string? auth_token,
-        boolean reset_local_after_report
-    );
     
     [Throws=SdkError]
     void edit_message(string message_id, string new_content);
@@ -2455,21 +2448,7 @@ interface SdkClient {
         boolean auto_resume
     );
 
-    [Throws=SdkError]
-    record<string, string> report_feed_compat_usage_to_admin(
-        string admin_base_url,
-        string? mode,
-        string? auth_token,
-        boolean reset_local_after_report
-    );
 
-    [Throws=SdkError]
-    record<string, string> shutdown_with_feed_compat_report(
-        string admin_base_url,
-        string? mode,
-        string? auth_token,
-        boolean reset_local_after_report
-    );
     
     [Throws=SdkError]
     void restart();

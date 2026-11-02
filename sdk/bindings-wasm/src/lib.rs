@@ -240,54 +240,6 @@ impl SdkClient {
         })
     }
 
-    /// Report local feed compatibility usage stats to admin backend.
-    #[wasm_bindgen]
-    pub fn report_feed_compat_usage_to_admin(
-        &mut self,
-        admin_base_url: String,
-        mode: Option<String>,
-        auth_token: Option<String>,
-        reset_local_after_report: bool,
-    ) -> Promise {
-        let auth = self.get_auth_manager();
-        let messaging = MessagingClient::new(self.config.api_endpoint(), &auth);
-        messaging.report_feed_compat_usage_to_admin(
-            admin_base_url,
-            mode,
-            auth_token,
-            reset_local_after_report,
-        )
-    }
-
-    /// Shutdown SDK after attempting feed compatibility usage report.
-    ///
-    /// This method always attempts local shutdown state cleanup even when report fails.
-    #[wasm_bindgen]
-    pub fn shutdown_with_feed_compat_report(
-        &mut self,
-        admin_base_url: String,
-        mode: Option<String>,
-        auth_token: Option<String>,
-        reset_local_after_report: bool,
-    ) -> Promise {
-        let report_promise = self.report_feed_compat_usage_to_admin(
-            admin_base_url,
-            mode,
-            auth_token,
-            reset_local_after_report,
-        );
-        self.initialized = false;
-        self.messaging_client = None;
-        self.file_manager = None;
-        self.auth_manager = None;
-        self.storage_manager = None;
-
-        wasm_bindgen_futures::future_to_promise(async move {
-            JsFuture::from(report_promise).await?;
-            Ok(JsValue::from("SDK shutdown complete"))
-        })
-    }
-
     /// Get SDK configuration
     #[wasm_bindgen]
     pub fn get_config(&self) -> SdkConfig {

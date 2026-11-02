@@ -2040,22 +2040,6 @@ impl MessagingClient {
         FEED_COMPAT_FORWARD_CALLS.store(0, Ordering::Relaxed);
     }
 
-    /// Report feed compatibility usage stats to admin backend endpoint.
-    pub fn report_feed_compat_usage_to_admin(
-        &self,
-        admin_base_url: String,
-        mode: Option<String>,
-        auth_token: Option<String>,
-        reset_local_after_report: bool,
-    ) -> FfiResult<HashMap<String, String>> {
-        RUNTIME.block_on(report_feed_compat_usage_to_admin_internal(
-            admin_base_url,
-            mode,
-            auth_token,
-            reset_local_after_report,
-        ))
-    }
-
     fn load_merged_history(
         &self,
         fetch_limit: usize,
@@ -3006,30 +2990,6 @@ mod tests {
         };
         let result = set_channel_slow_mode_impl(peer, 11);
         assert!(matches!(result, Err(crate::error::SdkError::InvalidInput)));
-    }
-
-    #[test]
-    fn test_normalize_report_mode_defaults_to_delta() {
-        let normalized = normalize_report_mode(None).expect("default mode");
-        assert_eq!(normalized, "delta");
-        let absolute =
-            normalize_report_mode(Some(" absolute ".to_string())).expect("absolute mode");
-        assert_eq!(absolute, "absolute");
-    }
-
-    #[test]
-    fn test_normalize_report_mode_rejects_unknown_mode() {
-        let error = normalize_report_mode(Some("weekly".to_string())).unwrap_err();
-        assert!(matches!(error, crate::error::SdkError::InvalidInput));
-    }
-
-    #[test]
-    fn test_normalize_admin_base_url_requires_http_scheme() {
-        let normalized = normalize_admin_base_url(" https://api.example.com/ ".to_string())
-            .expect("https endpoint");
-        assert_eq!(normalized, "https://api.example.com");
-        let error = normalize_admin_base_url("api.example.com".to_string()).unwrap_err();
-        assert!(matches!(error, crate::error::SdkError::InvalidInput));
     }
 
     #[test]
