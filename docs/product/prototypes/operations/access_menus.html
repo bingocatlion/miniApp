@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>菜单与同步 · Owl 运营后台</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  .tree .node { padding: 2px 6px; border-radius: 4px; cursor: grab; }
+  .tree .node:hover { background: #f2f3f5; }
+  .tree .key { font-family: var(--mono); font-size: 12.5px; }
+  .tree .path { color: var(--text-3); font-size: 12px; }
+</style>
+</head>
+<!--
+  路由 key: access_menus   path: /access/menus   （consoles.md §6.3，[搬: api/menu.rs]）
+  meta.roles: PlatformAdmin
+  读方法: admin.menus.list
+  按钮码: admin.menus.create / update / delete、admin.menus.sync_policies
+  规则: consoles §5.1（routers 表字段 ↔ ElegantConstRoute；后端只返回 routers.surface = 当前面；CI check-menu-seed 比对 key 集合）
+-->
+<body data-route="access_menus">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>菜单与同步</h1>
+      <p>三个控制台的动态菜单（<code>auth.menu</code> → <code>GET /menu/user</code>）。路由 key 必须与前端 elegant-router 生成的 key 一致；拖拽调整 order。修改后执行「同步策略」把菜单 roles 同步到 Casbin。</p>
+      <div class="meta-line">读 <code>admin.menus.list</code> · 写 <code>admin.menus.create</code> <code>admin.menus.update</code> <code>admin.menus.delete</code> <code>admin.menus.sync_policies</code></div>
+    </div>
+    <div class="actions">
+      <button class="btn" data-act data-perm="admin.menus.sync_policies" data-title="同步菜单策略" data-desc="&lt;div class='alert warning'&gt;&lt;div class='grow'&gt;将按当前菜单 roles[] 重建菜单可见性策略（POST /menu/sync-policies）。在线用户下一次拉取 &lt;code&gt;auth.menu&lt;/code&gt; 生效。&lt;/div&gt;&lt;/div&gt;" data-ok="已同步：新增 2 条、移除 0 条">同步策略</button>
+      <button class="btn primary" data-act data-perm="admin.menus.create" data-title="新建菜单项" data-form="#tpl-menu" data-ok="菜单项已创建">＋ 新建菜单</button>
+    </div>
+  </div>
+
+  <div data-tabs-root>
+    <div class="tabs collapsible" data-tabs data-sync-url>
+      <button data-tab="ops">运营后台 ops</button>
+      <button data-tab="tenant">租户管理平台 tenant</button>
+      <button data-tab="dev">开发者平台 dev</button>
+    </div>
+
+    <div class="split">
+      <section class="card" data-region="menus" data-form data-read="admin.menus.list" data-read-label="菜单树" data-empty="该面没有菜单" data-empty-action="新建菜单" data-empty-perm="admin.menus.create">
+        <!-- ops 面：consoles §6.3 -->
+        <div data-panel="ops">
+          <div class="card-title"><h2>ops 菜单树 <span class="hint">routers.surface = ops · 24 项</span></h2></div>
+          <ul class="tree">
+            <li><span class="node"><span class="key">home</span> <span class="path">/home</span> <span class="tag plain muted">全部</span></span></li>
+            <li><span class="node"><span class="key">tenants</span> <span class="path">/tenants</span> <span class="tag plain outline">PlatformAdmin, Finance, Auditor, Security</span></span>
+              <ul><li><span class="node"><span class="key">tenants_detail</span> <span class="path">/tenants/detail/:tnt</span> <span class="tag plain muted">hide_in_menu</span></span></li></ul></li>
+            <li><span class="node"><span class="key">tenant-applications</span> <span class="path">/tenant-applications</span> <span class="tag plain outline">PlatformAdmin</span></span></li>
+            <li><span class="node"><span class="key">plans</span> <span class="path">/plans</span> <span class="tag plain outline">PlatformAdmin, Finance</span></span></li>
+            <li><span class="node"><span class="key">domains</span> <span class="path">/domains</span> <span class="tag plain outline">PlatformOps</span></span></li>
+            <li><span class="node"><span class="key">reviews</span> <span class="path">/reviews</span> <span class="tag plain outline">PlatformReviewer, Admin</span></span>
+              <ul><li><span class="node"><span class="key">reviews_detail</span> <span class="path">/reviews/detail/:id</span> <span class="tag plain muted">hide_in_menu</span></span></li></ul></li>
+            <li><span class="node"><span class="key">apps</span> <span class="path">/apps</span> <span class="tag plain outline">Admin, Security, Reviewer, Auditor</span></span></li>
+            <li><span class="node"><span class="key">developer-orgs</span> <span class="path">/developer-orgs</span> <span class="tag plain outline">Admin, Security</span></span></li>
+            <li><span class="node"><span class="key">users</span> <span class="path">/users</span> <span class="tag plain outline">PlatformAdmin</span></span></li>
+            <li><span class="node"><span class="key">access</span> <span class="path">/access</span> <span class="tag plain muted">父级 layout.base</span></span>
+              <ul>
+                <li><span class="node"><span class="key">access_roles</span> <span class="path">/access/roles</span></span></li>
+                <li><span class="node"><span class="key">access_policies</span> <span class="path">/access/policies</span></span></li>
+                <li><span class="node" data-edit="access_menus"><span class="key">access_menus</span> <span class="path">/access/menus</span> <span class="ops"><button class="btn text sm" data-act data-perm="admin.menus.update" data-title="编辑菜单 · access_menus" data-target="access_menus" data-form="#tpl-menu">编辑</button></span></span></li>
+              </ul></li>
+            <li><span class="node"><span class="key">oauth</span> <span class="path">/oauth</span> <span class="tag plain muted">父级</span></span>
+              <ul><li><span class="node"><span class="key">oauth_scopes</span> <span class="path">/oauth/scopes</span></span></li><li><span class="node"><span class="key">oauth_keys</span> <span class="path">/oauth/keys</span> <span class="tag plain outline">PlatformOps</span></span></li></ul></li>
+            <li><span class="node"><span class="key">search-ops</span> <span class="path">/search-ops</span> <span class="tag plain outline">PlatformOps</span></span></li>
+            <li><span class="node"><span class="key">analytics-ops</span> <span class="path">/analytics-ops</span> <span class="tag plain outline">PlatformOps</span></span></li>
+            <li><span class="node"><span class="key">analytics</span> <span class="path">/analytics</span> <span class="tag plain outline">Admin, Auditor, Finance</span></span></li>
+            <li><span class="node"><span class="key">i18n</span> <span class="path">/i18n</span></span></li>
+            <li><span class="node"><span class="key">approvals</span> <span class="path">/approvals</span> <span class="tag plain warning">「对应角色」</span></span></li>
+            <li><span class="node"><span class="key">audit</span> <span class="path">/audit</span> <span class="tag plain outline">Auditor, Admin, Security</span></span></li>
+            <li><span class="node"><span class="key">notify-templates</span> <span class="path">/notify-templates</span></span></li>
+            <li><span class="node" data-edit="system"><span class="key">system</span> <span class="path">/system</span> <span class="tag plain outline">PlatformOps</span> <span class="ops"><button class="btn text sm" data-act data-perm="admin.menus.update" data-title="编辑菜单 · system" data-target="system" data-form="#tpl-menu">编辑</button><button class="btn text sm danger" data-act data-danger data-perm="admin.menus.delete" data-title="删除菜单 · system" data-target="system" data-confirm-name="system" data-desc="&lt;div class='alert danger'&gt;&lt;div class='grow'&gt;删除后 CI &lt;code&gt;check-menu-seed&lt;/code&gt; 将因前端仍有 &lt;code&gt;views/system&lt;/code&gt; 而失败；只应删除前端已移除的路由。&lt;/div&gt;&lt;/div&gt;">删除</button></span></span></li>
+          </ul>
+          <p class="small muted">常量路由 <code>login</code>、<code>403/404/500</code> 不在后端菜单中（adapter <code>getConstantRoutes()</code> 本地返回）。</p>
+        </div>
+        <!-- tenant 面：consoles §6.2 -->
+        <div data-panel="tenant">
+          <div class="card-title"><h2>tenant 菜单树 <span class="hint">routers.surface = tenant · 22 项</span></h2></div>
+          <ul class="tree">
+            <li><span class="node"><span class="key">home</span> <span class="path">/home</span></span></li>
+            <li><span class="node"><span class="key">host-apps</span> <span class="path">/host-apps</span> <span class="tag plain outline">TenantOwner, Admin, HostAdmin</span></span><ul><li><span class="node"><span class="key">host-apps_detail</span> <span class="path">/host-apps/detail/:host</span></span></li></ul></li>
+            <li><span class="node"><span class="key">host-bindings</span> <span class="path">/host-bindings</span></span></li>
+            <li><span class="node"><span class="key">developer-orgs</span> <span class="path">/developer-orgs</span></span><ul><li><span class="node"><span class="key">developer-orgs_detail</span> <span class="path">/developer-orgs/detail/:org</span></span></li></ul></li>
+            <li><span class="node"><span class="key">apps</span> <span class="path">/apps</span></span><ul><li><span class="node"><span class="key">apps_detail</span> <span class="path">/apps/detail/:app</span></span></li></ul></li>
+            <li><span class="node"><span class="key">reviews</span> <span class="path">/reviews</span> <span class="tag plain outline">TenantOwner, Admin, Reviewer</span></span><ul><li><span class="node"><span class="key">reviews_detail</span> <span class="path">/reviews/detail/:id</span></span></li></ul></li>
+            <li><span class="node"><span class="key">review-templates</span> <span class="path">/review-templates</span></span></li>
+            <li><span class="node"><span class="key">users</span> <span class="path">/users</span></span><ul><li><span class="node"><span class="key">users_detail</span> <span class="path">/users/detail/:usr</span></span></li></ul></li>
+            <li><span class="node"><span class="key">search</span></span> · <span class="node"><span class="key">analytics</span></span> · <span class="node"><span class="key">audit</span></span> · <span class="node"><span class="key">settings</span></span> · <span class="node"><span class="key">featured</span></span> · <span class="node"><span class="key">members</span></span> · <span class="node"><span class="key">usage</span></span></li>
+          </ul>
+        </div>
+        <!-- dev 面：consoles §6.1 -->
+        <div data-panel="dev">
+          <div class="card-title"><h2>dev 菜单树 <span class="hint">routers.surface = dev · 11 项</span></h2></div>
+          <ul class="tree">
+            <li><span class="node"><span class="key">home</span> <span class="path">/home</span></span></li>
+            <li><span class="node"><span class="key">orgs</span> <span class="path">/orgs</span></span><ul><li><span class="node"><span class="key">orgs_detail</span> <span class="path">/orgs/detail/:org</span></span></li></ul></li>
+            <li><span class="node"><span class="key">apps</span> <span class="path">/apps</span></span><ul><li><span class="node"><span class="key">apps_create</span> <span class="tag plain muted">hide_in_menu</span></span></li><li><span class="node"><span class="key">apps_detail</span></span></li><li><span class="node"><span class="key">versions_upload</span> <span class="tag plain muted">hide_in_menu</span></span></li><li><span class="node"><span class="key">versions_detail</span></span></li></ul></li>
+            <li><span class="node"><span class="key">search</span></span> · <span class="node"><span class="key">account</span></span> · <span class="node"><span class="key">docs</span> <span class="path">/iframe-page/:url</span></span></li>
+          </ul>
+        </div>
+      </section>
+
+      <aside class="card" data-read="admin.menus.list" data-read-label="字段映射">
+        <div class="card-title"><h2>选中项 · access_menus</h2></div>
+        <dl class="desc c2" style="grid-template-columns:1fr">
+          <div><dt>route_name</dt><dd class="mono">access_menus</dd></div>
+          <div><dt>route_path</dt><dd class="mono">/access/menus</dd></div>
+          <div><dt>component</dt><dd class="mono">view.access_menus <span class="muted">（adapter 补 layout.base$）</span></dd></div>
+          <div><dt>i18n_key</dt><dd class="mono">route.access_menus</dd></div>
+          <div><dt>icon / order</dt><dd>menu / 140</dd></div>
+          <div><dt>hide_in_menu / keep_alive</dt><dd>false / false</dd></div>
+          <div><dt>roles[]</dt><dd class="mono">PlatformAdmin</dd></div>
+          <div><dt>constant</dt><dd>false</dd></div>
+        </dl>
+        <div class="gap-note"><b>冲突 C-24：</b><code>approvals</code> 的 meta.roles 在 consoles §6.3 写作「对应角色」，无法写入 <code>routers.roles[]</code>；菜单种子需要具体角色列表。</div>
+      </aside>
+    </div>
+  </div>
+
+  <template id="tpl-menu">
+    <div class="form cols-2">
+      <div class="field"><label><span class="req">*</span>面 surface</label><select required><option>ops</option><option>tenant</option><option>dev</option></select></div>
+      <div class="field"><label>父级</label><select><option value="">（一级）</option><option>access</option><option>oauth</option></select></div>
+      <div class="field"><label><span class="req">*</span>route_name（elegant key）</label><input type="text" required value="access_menus"></div>
+      <div class="field"><label><span class="req">*</span>route_path</label><input type="text" required value="/access/menus"></div>
+      <div class="field"><label><span class="req">*</span>component</label><input type="text" required value="view.access_menus"><div class="help">只存 <code>view.&lt;name&gt;</code>，层级前缀由 adapter 补全。</div></div>
+      <div class="field"><label><span class="req">*</span>i18n_key</label><input type="text" required value="route.access_menus"></div>
+      <div class="field"><label>icon</label><input type="text" value="menu"></div>
+      <div class="field"><label>order</label><input type="number" value="140"></div>
+      <div class="field span-2"><label>roles[]（空 = 该面任意登录角色）</label>
+        <div class="row"><label class="check"><input type="checkbox" checked> PlatformAdmin</label><label class="check"><input type="checkbox"> PlatformReviewer</label><label class="check"><input type="checkbox"> PlatformFinance</label><label class="check"><input type="checkbox"> PlatformSecurity</label><label class="check"><input type="checkbox"> PlatformAuditor</label><label class="check"><input type="checkbox"> PlatformOps</label></div></div>
+      <div class="field"><label class="check"><input type="checkbox"> hide_in_menu</label></div>
+      <div class="field"><label class="check"><input type="checkbox"> keep_alive</label></div>
+      <div class="field"><label class="check"><input type="checkbox"> constant</label></div>
+      <input type="hidden" name="expected_revision" value="9">
+    </div>
+  </template>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

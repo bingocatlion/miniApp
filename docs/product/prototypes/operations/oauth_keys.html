@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>签名密钥 · Owl 运营后台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: oauth_keys   path: /oauth/keys   （consoles.md §6.3）
+  meta.roles: PlatformOps
+  读方法: admin.signing_keys.list
+  按钮码: admin.signing_keys.rotate（紧急轮换 {emergency:true} 需第二审批：authn-authz §6、mp-auth §12、state-machines §8）
+  状态机: signing_key next → current → retired（state-machines §7）
+-->
+<body data-route="oauth_keys">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>签名密钥 / JWKS</h1>
+      <p>授权中心 <code>id_token</code> 签名密钥（KMS 非对称，私钥不出 KMS）。平台默认一把，企业版租户各一把。常规轮换每 90 天由 worker 自动完成；泄露时使用紧急轮换（双人审批）。</p>
+      <div class="meta-line">读 <code>admin.signing_keys.list</code> · 写 <code>admin.signing_keys.rotate</code> · JWKS 缓存 Redis 60 s，开发者缓存 ≤ 10 分钟</div>
+    </div>
+    <div class="actions">
+      <button class="btn" data-act data-perm="admin.signing_keys.rotate" data-title="立即轮换（常规）· 平台默认" data-target="tenant=平台默认" data-desc="&lt;p&gt;将 next 切为 current，旧 current → retired（JWKS 再保留 7 天验签），并创建新 next。等价于提前执行 worker 的 T 时刻切换。&lt;/p&gt;" data-ok="已轮换：kid 8QF2C7XN3M0P5R1T 成为 current">常规轮换</button>
+      <button class="btn danger" data-act data-danger data-approval="1" data-perm="admin.signing_keys.rotate" data-title="紧急轮换 · 平台默认（泄露处置）" data-target="tenant=平台默认, emergency=true" data-reason="required" data-confirm-name="EMERGENCY" data-approval-src="authn-authz §6「紧急轮换 + 第二审批」、mp-auth §12、state-machines §8；permissions.json 该方法无 secondApprover（C-04）" data-desc="&lt;div class='alert danger'&gt;&lt;div class='grow'&gt;&lt;b&gt;SEV2&lt;/b&gt;：批准执行后立即 next → current，泄露的旧 key &lt;b&gt;直接移出 JWKS&lt;/b&gt;（不保留验签期），已签发 id_token 全部失效，开发者需刷新 JWKS 与用户 token。&lt;/div&gt;&lt;/div&gt;">紧急轮换</button>
+    </div>
+  </div>
+
+  <section class="card" data-region="keys" data-form data-read="admin.signing_keys.list" data-read-label="签名密钥列表" data-empty="尚未创建签名密钥">
+    <div class="card-title"><h2>密钥列表 <span class="hint">平台默认 3 把 · 企业版租户 2 把</span></h2></div>
+    <div class="filters">
+      <select aria-label="归属"><option>全部归属</option><option>平台默认（tenant_id NULL）</option><option>青禾医疗 mp_tnt_01HZYA2M</option></select>
+      <select aria-label="状态"><option>全部状态</option><option>next</option><option>current</option><option>retired</option></select>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>kid</th><th>alg</th><th>归属</th><th>状态</th><th class="hide-sm">创建</th><th class="hide-sm">激活</th><th>retire / 移出 JWKS</th><th class="hide-md">kms_ref</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">8QF2C7XN3M0P5R1T</td><td>RS256</td><td>平台默认</td><td><span class="tag info">next</span><span class="sub">JWKS 已发布 5 天</span></td><td class="hide-sm">2026-10-28</td><td class="hide-sm">—</td><td>计划 2026-11-04 切为 current</td><td class="mono hide-md">kms://ops/sig/8QF2…</td></tr>
+          <tr><td class="mono">K1D9W4HZ6B2NQ7YE</td><td>RS256</td><td>平台默认</td><td><span class="tag success">current</span></td><td class="hide-sm">2026-07-29</td><td class="hide-sm">2026-08-05</td><td>—</td><td class="mono hide-md">kms://ops/sig/K1D9…</td></tr>
+          <tr class="row-muted"><td class="mono">T7M3P0RA5C8XV2LS</td><td>RS256</td><td>平台默认</td><td><span class="tag muted">retired</span></td><td class="hide-sm">2026-04-30</td><td class="hide-sm">2026-05-07</td><td>retired 2026-08-05 · 已移出 08-12</td><td class="mono hide-md">kms://ops/sig/T7M3…</td></tr>
+          <tr><td class="mono">Q5H8N1JD3F6KZ9WA</td><td>RS256</td><td>青禾医疗<span class="sub mono">mp_tnt_01HZYA2M</span></td><td><span class="tag success">current</span></td><td class="hide-sm">2026-09-20</td><td class="hide-sm">2026-09-27</td><td>—</td><td class="mono hide-md">kms://tnt/A2M/Q5H8…</td></tr>
+          <tr><td class="mono">B0X4E7GT2R9MC1PU</td><td>RS256</td><td>青禾医疗<span class="sub mono">mp_tnt_01HZYA2M</span></td><td><span class="tag info">next</span></td><td class="hide-sm">2026-11-01</td><td class="hide-sm">—</td><td>最早 2026-12-26</td><td class="mono hide-md">kms://tnt/A2M/B0X4…</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="gap-note"><b>冲突 C-23：</b>authn-authz §6 写「RSA-2048 / ES256」，mp-auth §3 发现文档 <code>id_token_signing_alg_values_supported:["RS256"]</code>、§12 只有 <code>sign_rs256</code>。原型只展示 RS256。</div>
+  </section>
+
+  <div class="grid c2">
+    <section class="card">
+      <div class="card-title"><h2>常规轮换时间线（90 天）</h2></div>
+      <ul class="timeline">
+        <li class="ok"><div><b>T − 7d</b> 生成 next 并发布到 JWKS（current + next 并存）</div><div class="when">平台默认：2026-10-28 已完成</div></li>
+        <li><div><b>T</b> 原子切换：next → current，旧 current → retired，再创建新 next</div><div class="when">条件 current.activated_at &lt; now − 90d 且 next 已发布 ≥ 7 天 · 预计 2026-11-04</div></li>
+        <li><div><b>T + 7d</b> retired 从 JWKS 移除</div><div class="when">预计 2026-11-11</div></li>
+      </ul>
+      <p class="small muted">由 <code>signing_key_rotation</code> worker 每日检查（mp-auth §12）。</p>
+    </section>
+    <section class="card">
+      <div class="card-title"><h2>JWKS 预览 <span class="hint">/.well-known/jwks.json · 平台默认</span></h2></div>
+      <div class="mono-block">{
+  "keys": [
+    { "kty": "RSA", "use": "sig", "alg": "RS256",
+      "kid": "K1D9W4HZ6B2NQ7YE", "n": "0vx7agoebGcQSuu…", "e": "AQAB" },
+    { "kty": "RSA", "use": "sig", "alg": "RS256",
+      "kid": "8QF2C7XN3M0P5R1T", "n": "xjlCRBqkOnw3Z…", "e": "AQAB" }
+  ]
+}</div>
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="card-title"><h2>紧急轮换规则与契约问题</h2></div>
+    <ul class="small">
+      <li>紧急轮换提交后返回 <code>3902 SecondApprovalRequired</code>，进入 <a href="approvals.html">双人审批</a>（action <code>signing_key.emergency_rotate</code>）。</li>
+      <li>轮换 runbook：申请 → 写新版本 → 重叠窗口新签旧验 → 探活 ≥ 99.9% / 1h → 吊销旧版；疑似泄露跳过重叠窗口（authn-authz §6）。</li>
+    </ul>
+    <div class="gap-note"><b>冲突 C-04：</b>authn-authz §7 / state-machines §8 把「签名密钥紧急轮换」列为第二审批动作，但 permissions.json 的 <code>admin.signing_keys.rotate</code> 没有 <code>secondApprover</code>。原型按设计文档走 3902。</div>
+    <div class="gap-note"><b>冲突 C-06：</b>mp-server §14.6 规定审批人 = 发起所需角色（PlatformOps）或 platform_admin；但 <code>admin.approvals.approve</code> 只授予 PlatformAdmin / PlatformSecurity —— PlatformOps 发起的紧急轮换实际只能由 PlatformAdmin 批准。另 C-07：PlatformOps 没有 <code>admin.approvals.list</code>，无法轮询自己发起的审批状态。</div>
+    <div class="gap-note"><b>缺口 G-18：</b><code>admin.signing_keys.rotate</code> 的载荷 <code>{emergency}</code> 只出现在 authn-authz / mp-auth，catalog 未列；是否带租户（企业版每租户一把）也未定义。原型「常规轮换」= 不带 emergency 的提前切换，同为推断。</div>
+  </section>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

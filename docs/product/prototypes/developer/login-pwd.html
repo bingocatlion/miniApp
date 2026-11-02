@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>登录 · Owl 开发者平台（原型）</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="login" data-no-panel>
+<a class="skip-link" href="#main">跳到主要内容</a>
+<div class="login-top"><select class="locale-select" aria-label="界面语言" style="width:auto">
+  <option value="zh-CN">简体中文</option><option value="en-US">English</option><option value="ja-JP">日本語</option></select>
+  <a class="btn sm" href="index.html">站点地图</a></div>
+<div class="blank">
+<main id="main" class="login-card" style="padding:32px">
+  <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#646cff"/><path d="M9 13l5 3h12l5-3v13a11 11 0 01-22 0z" fill="#fff"/><circle cx="15.5" cy="22" r="4" fill="#646cff"/><circle cx="24.5" cy="22" r="4" fill="#646cff"/><circle cx="15.5" cy="22" r="1.6" fill="#fff"/><circle cx="24.5" cy="22" r="1.6" fill="#fff"/><path d="M18.5 27l1.5 2 1.5-2z" fill="#f5a623"/></svg><div><b>Owl 开发者平台</b><span>小程序登记、传包、提审、发布一站完成</span></div></div>
+  <span class="route-meta">route: login · /login/pwd-login</span>
+
+  <!-- auth.login {username,password,captcha?,totp?} → {access_token,refresh_token,expires_in,user}；1104 → 切到 totp 子模块 -->
+  <h1 style="margin:16px 0 12px">登录</h1>
+  <form id="f-login" class="form" onsubmit="return false" novalidate>
+    <div class="form-alert" id="login-alert"></div>
+    <div class="field"><label class="req" for="lg-user">邮箱 / 用户名</label>
+      <input id="lg-user" name="username" type="text" required autocomplete="username" value="linxz@xinghe.dev"><div class="err">请输入邮箱或用户名</div></div>
+    <div class="field"><label class="req" for="lg-pwd">密码</label>
+      <input id="lg-pwd" name="password" type="password" required autocomplete="current-password"><div class="err">请输入密码</div></div>
+    <div class="field"><label for="lg-cap">图形验证码 <span class="hint">（登录限流触发后出现，useCaptcha）</span></label>
+      <div class="inline"><input id="lg-cap" name="captcha" type="text" style="flex:1" placeholder="不区分大小写"><svg class="captcha-img" viewBox="0 0 110 32" role="img" aria-label="图形验证码"><rect width="110" height="32" rx="6" fill="#eef0ff"/><path d="M5 22 C30 6, 60 30, 105 10" stroke="#c9ccff" fill="none"/><text x="16" y="22" font-family="monospace" font-size="18" fill="#646cff" transform="rotate(-4 50 16)">7K2Q</text></svg></div></div>
+    <div class="inline" style="justify-content:space-between;margin-bottom:14px">
+      <label class="inline"><input type="checkbox" checked> 记住我</label>
+      <a href="login-reset-pwd.html">忘记密码？</a></div>
+    <button class="btn primary block" type="button" data-submit="f-login" data-href="home.html" data-toast="登录成功，正在进入工作台">登录</button>
+    <p style="margin-top:12px;text-align:center;font-size:13px">还没有账号？<a href="login-register.html">注册开发者账号</a></p>
+    <div class="sim-bar" aria-label="模拟服务端错误"><span>模拟服务端响应：</span><button class="btn" type="button" data-sim-code="1100" data-target="login-alert" data-detail="">1100 用户名或密码错误</button><button class="btn" type="button" data-sim-code="1005" data-target="login-alert" data-detail="请 60 秒后重试，并输入图形验证码">1005 登录限流</button><button class="btn" type="button" data-sim-code="1200" data-target="login-alert" data-detail="">1200 账号停用</button><button class="btn" type="button" data-sim-code="1301" data-target="login-alert" data-detail="">1301 租户封禁</button><button class="btn" type="button" data-sim-code="1303" data-target="login-alert" data-detail="">1303 租户未开通</button></div><div class="sim-bar"><a class="btn" href="login-totp.html">1104 需要 MFA → TOTP</a></div>
+    <p class="hint" style="font-size:12px;color:#86909c">1104 MfaRequired 时保留 <code>details.challenge_id</code> 并跳转 <a href="login-totp.html">TOTP 子模块</a>；1102 静默登出；1200/1301/1303 弹窗后登出；1100 不登出。</p>
+  </form>
+</main>
+</div>
+
+<div class="toast-region" id="toast-region" aria-live="polite"></div>
+<script src="assets/app.js"></script>
+</body>
+</html>

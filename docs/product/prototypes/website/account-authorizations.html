@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>我的授权</title>
+<meta name="description" content="原型：我的授权 H5（route account_authorizations，path /account/authorizations，blank 布局，宿主 WebView 内打开）">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!-- blank 布局：无官网顶栏 / 页脚；移动端优先、单列、max-width 640px；跟随 prefers-color-scheme -->
+<body data-default-state="list">
+
+<!-- §11 offline：只读缓存列表 + 横幅，撤销按钮禁用 -->
+<div class="offline-banner" data-states="offline" role="status">当前无网络，显示的是缓存的授权列表，暂不能撤销。</div>
+
+<main id="main" class="h5">
+  <!-- ===== 顶部：用户信息（open.users.me → profile 昵称 / 头像） ===== -->
+  <header class="h5-top" data-states="list loading empty offline error">
+    <div class="avatar" aria-hidden="true">林</div>
+    <div style="flex:1;min-width:0">
+      <h1 style="font-size:20px;margin:0" data-i18n="auth.title">我的授权</h1>
+      <p class="small muted" style="margin:0">林小鹿 · 管理你授权给小程序的信息</p>
+    </div>
+  </header>
+
+  <!-- ===== §11 loading：骨架（aria-busy） ===== -->
+  <div data-states="loading" aria-busy="true" aria-label="正在加载授权列表">
+    <div class="list-item"><div class="skeleton sk-avatar"></div><div style="flex:1"><div class="skeleton sk-title"></div><div class="skeleton sk-line" style="width:70%"></div></div></div>
+    <div class="list-item"><div class="skeleton sk-avatar"></div><div style="flex:1"><div class="skeleton sk-title" style="width:40%"></div><div class="skeleton sk-line" style="width:60%"></div></div></div>
+    <div class="list-item"><div class="skeleton sk-avatar"></div><div style="flex:1"><div class="skeleton sk-title" style="width:55%"></div><div class="skeleton sk-line" style="width:50%"></div></div></div>
+  </div>
+
+  <!-- ===== §11 error（可重试 1003） ===== -->
+  <div class="alert error" data-states="error" role="alert" style="margin-top:16px">
+    <span class="alert-icon" aria-hidden="true">×</span>
+    <div class="alert-body"><p class="alert-title">加载失败</p><p>网络或服务暂时不可用，以下为上次加载的内容。</p><p class="request-id">error.service.unavailable · 1003 · request_id req_01JB9C0K5V8YQA</p></div>
+    <button class="btn touch" type="button" data-set-state="loading">重试</button>
+  </div>
+
+  <!-- ===== 授权列表（open.authorizations.list） ===== -->
+  <section data-states="list offline error" aria-labelledby="auth-list-title">
+    <p class="small muted" id="auth-list-title" style="margin:16px 0 0">已授权 <b id="auth-count">4</b> 个小程序。撤销后，该小程序的所有授权立即失效，下次使用时需重新授权。</p>
+    <ul class="list" id="auth-list">
+      <li class="list-item" data-name="鲜果到家">
+        <div class="app-icon" style="background:#2f9e5b" aria-hidden="true">鲜</div>
+        <div class="thing">
+          <h3>鲜果到家</h3>
+          <div class="scopes" aria-label="已授权范围"><span class="tag">昵称、头像、语言</span><span class="tag">手机号</span><span class="tag">写入文件</span></div>
+          <p class="small muted" style="margin:0">授权时间 2026-10-12 14:20</p>
+        </div>
+        <button class="btn danger touch" type="button" data-revoke="鲜果到家" data-mutation data-block-in="offline" data-i18n="auth.revoke">撤销</button>
+      </li>
+      <li class="list-item" data-name="社区团购助手">
+        <div class="app-icon" style="background:#d9622b" aria-hidden="true">团</div>
+        <div class="thing">
+          <h3>社区团购助手</h3>
+          <div class="scopes"><span class="tag">昵称、头像、语言</span><span class="tag">保持登录</span></div>
+          <p class="small muted" style="margin:0">授权时间 2026-09-30 08:05</p>
+        </div>
+        <button class="btn danger touch" type="button" data-revoke="社区团购助手" data-mutation data-block-in="offline">撤销</button>
+      </li>
+      <li class="list-item" data-name="积分商城">
+        <div class="app-icon" style="background:#3b4fd8" aria-hidden="true">积</div>
+        <div class="thing">
+          <h3>积分商城</h3>
+          <div class="scopes"><span class="tag">昵称、头像、语言</span><span class="tag">云端同步数据</span></div>
+          <p class="small muted" style="margin:0">授权时间 2026-08-17 19:42</p>
+        </div>
+        <button class="btn danger touch" type="button" data-revoke="积分商城" data-mutation data-block-in="offline">撤销</button>
+      </li>
+      <li class="list-item" data-name="电子会员卡">
+        <div class="app-icon" style="background:#8a4fc4" aria-hidden="true">卡</div>
+        <div class="thing">
+          <h3>电子会员卡</h3>
+          <div class="scopes"><span class="tag">昵称、头像、语言</span><span class="tag">客服 / 通知会话</span></div>
+          <p class="small muted" style="margin:0">授权时间 2026-07-03 11:16</p>
+        </div>
+        <button class="btn danger touch" type="button" data-revoke="电子会员卡" data-mutation data-block-in="offline">撤销</button>
+      </li>
+    </ul>
+    <p class="small muted" style="margin-top:12px">"本小程序身份标识（openid）"为使用小程序的基础授权，不单独展示。</p>
+    <div class="todo-note" style="margin-top:12px"><strong>待确认：</strong>架构 V 节要求列表显示"最近使用"并提供"一键撤销全部"；但 consoles.md §7.6 的列表字段只有图标、名称、scope、授权时间，catalog 也只有单项 <code>open.authorizations.revoke</code>。本原型按 §7.6 + catalog 实现，未展示这两项。</div>
+  </section>
+
+  <!-- ===== §11 empty ===== -->
+  <div class="empty" data-states="empty">
+    <svg viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="40" fill="var(--c-bg-mute)"/><rect x="34" y="44" width="28" height="22" rx="4" fill="var(--c-border)"/><path d="M39 44v-6a9 9 0 0 1 18 0v6" fill="none" stroke="var(--c-border)" stroke-width="5"/></svg>
+    <h2 style="font-size:18px">暂无授权</h2>
+    <p>你还没有向任何小程序授权个人信息。</p>
+  </div>
+
+  <!-- ===== 无 window.__mp（浏览器直开）：不做口令登录 ===== -->
+  <div class="result" data-states="no-host">
+    <svg viewBox="0 0 96 96" aria-hidden="true"><rect x="30" y="12" width="36" height="72" rx="8" fill="var(--c-bg-mute)" stroke="var(--c-border)" stroke-width="3"/><circle cx="48" cy="74" r="3" fill="var(--c-border)"/></svg>
+    <h2 style="font-size:18px">请在宿主 App 内打开</h2>
+    <p>"我的授权"需要在接入了 Owl 的 App 内，从小程序的授权管理入口打开。</p>
+  </div>
+
+  <!-- ===== 会话失效（3414 OAuthTokenRevoked / 1102 TokenInvalid） ===== -->
+  <div class="result" data-states="expired">
+    <svg viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="40" fill="var(--c-warning-soft)"/><path d="M48 28v24" stroke="var(--c-warning)" stroke-width="7" stroke-linecap="round"/><circle cx="48" cy="66" r="4.5" fill="var(--c-warning)"/></svg>
+    <h2 style="font-size:18px">会话失效，请重新登录</h2>
+    <p>正在通知 App 刷新登录状态…</p>
+    <p class="request-id">error.oauth.revoked · 3414 → window.__mp.sessionExpired()</p>
+  </div>
+</main>
+
+<!-- ===== 撤销确认（ConfirmReasonDialog，仅确认不需原因；移动端为底部弹层） ===== -->
+<div class="modal-backdrop sheet" id="revoke-modal" role="dialog" aria-modal="true" aria-labelledby="revoke-title">
+  <div class="modal">
+    <h2 id="revoke-title">撤销对「<span id="revoke-app-name">鲜果到家</span>」的授权？</h2>
+    <p class="muted">撤销后立即生效：该小程序将无法再读取你的上述信息，下次使用时需要重新授权。</p>
+    <div class="actions">
+      <button class="btn touch" type="button" data-close-modal>取消</button>
+      <button class="btn danger solid touch" type="button" id="revoke-confirm">确认撤销</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 原型工具条 ===== -->
+<details class="proto-panel">
+  <summary>原型 · 状态切换 <span aria-hidden="true">▾</span></summary>
+  <div class="proto-body">
+    <button type="button" data-set-state="list">默认：授权列表（点"撤销"走确认）</button>
+    <button type="button" data-set-state="loading">loading：骨架</button>
+    <button type="button" data-set-state="empty">empty：暂无授权</button>
+    <button type="button" data-set-state="error">error 可重试：1003</button>
+    <button type="button" data-set-state="offline">offline：缓存列表 + 撤销禁用</button>
+    <button type="button" data-set-state="expired">会话失效：3414 / 1102</button>
+    <button type="button" data-set-state="no-host">浏览器直开：无 window.__mp</button>
+    <button type="button" disabled title="撤销无 expected_revision，3901 不适用">conflict（不适用）</button>
+    <label class="proto-hint" for="h5-lang">语言（实际由 ?lang= 决定，H5 内无切换器）</label>
+    <select id="h5-lang" class="lang-select" data-lang-switch><option value="zh-CN">zh-CN 简体中文</option><option value="en-US">en-US English</option><option value="ja-JP">ja-JP 日本語</option></select>
+  </div>
+</details>
+
+<script src="assets/app.js"></script>
+</body>
+</html>

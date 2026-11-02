@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>全局看板 · Owl 运营后台</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  /* 页面局部：图表配色（单色系 + 一个强调色，状态不只靠颜色） */
+  .c-line { stroke: var(--primary); stroke-width: 2; fill: none; }
+  .c-area { fill: var(--primary); opacity: .08; }
+  .c-grid { stroke: #eef0f3; stroke-width: 1; }
+  .c-axis { stroke: #c9cdd4; stroke-width: 1; }
+  .c-bar { fill: var(--primary); }
+  .c-bar.weak { fill: #b9bdff; }
+  .c-bar.muted { fill: #c9cdd4; }
+  .chart .lbl { fill: var(--text-2); font-size: 12px; }
+  .chart .val { fill: var(--text); font-size: 12px; font-weight: 600; }
+</style>
+</head>
+<!--
+  路由 key: analytics   path: /analytics   （consoles.md §6.3）
+  meta.roles: PlatformAdmin、PlatformAuditor、PlatformFinance
+  读方法: admin.analytics.query（permissions.json：PlatformAdmin、PlatformAuditor —— 不含 Finance，见 README C-03）
+  按钮码: 无（只读）
+  用户故事: US-ANA-02（平台侧）、AC-ANA-02/04/06；架构 Q 节「看板指标」
+-->
+<body data-route="analytics">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>全局看板</h1>
+      <p>全平台与各租户的 DAU / MAU / 启动 / 更新漏斗 / 版本分布 / 留存。数据来自 <code>AnalyticsReader</code>（当前后端 DuckDB）。</p>
+      <div class="meta-line">读 <code>admin.analytics.query</code>（<code>GET /analytics/{metric}?tenant=</code>，metric ∈ dau, mau, launches, update_funnel, version_distribution, retention）</div>
+    </div>
+  </div>
+
+  <div class="gap-note"><b>冲突 C-03：</b>本页 meta.roles 含 PlatformFinance，但 <code>admin.analytics.query</code> 只授 PlatformAdmin / PlatformAuditor。Finance 进入本页后全部图表按 §6 读门控隐藏。</div>
+
+  <!-- 全部内容受读门控 -->
+  <div data-read="admin.analytics.query" data-read-label="全局看板图表">
+
+    <!-- 筛选：租户跟随顶栏 X-Tenant-Id，也可在此覆盖 ?tenant= -->
+    <section class="card">
+      <div class="filters mb-0" role="search">
+        <label class="small muted">租户</label>
+        <select id="ana-tenant" aria-label="租户">
+          <option value="">全平台（不带 tenant）</option>
+          <option value="mp_tnt_01HZY8XK">星河零售</option><option value="mp_tnt_01HZYA2M">青禾医疗</option><option value="mp_tnt_01HZYC7Q">蓝鲸出行</option><option value="mp_tnt_01HZYE4T">北辰教育</option><option value="mp_tnt_01HZYG9W">云杉文旅</option>
+        </select>
+        <label class="small muted">时间</label>
+        <div class="btn-group" role="group" aria-label="时间范围">
+          <button class="btn sm" data-range="7">近 7 天</button><button class="btn sm primary" data-range="30">近 30 天</button><button class="btn sm" data-range="90">近 90 天</button>
+        </div>
+        <span class="small muted" id="ana-scope">范围：全平台 · 2026-10-03 → 2026-11-01（UTC，按 locale 显示）</span>
+      </div>
+    </section>
+
+    <!-- 降级提示（data.degraded=true） -->
+    <div class="alert info" id="ana-degraded" hidden><div class="grow"><span class="t">降级数据</span>分析后端不可用，DAU / 启动改读 <code>daily_snapshot</code>（仅到昨日），响应 <code>data.degraded=true</code>；留存与更新漏斗不可降级（3601）。</div></div>
+    <div class="row mb-12 small muted">原型：<button class="btn sm" id="ana-toggle-degraded">模拟 degraded=true</button><button class="btn sm" id="ana-toggle-3600">模拟 3600 AnalyticsDisabled</button></div>
+
+    <div class="grid c4 mb-12">
+      <div class="stat"><div class="label">DAU（昨日）</div><div class="value">3.29 M</div><div class="sub up">较上周同日 +4.1%</div></div>
+      <div class="stat"><div class="label">MAU</div><div class="value">11.8 M</div><div class="sub up">+2.7%</div></div>
+      <div class="stat"><div class="label">启动次数（30 天）</div><div class="value">346.4 M</div><div class="sub">5 个租户</div></div>
+      <div class="stat"><div class="label">更新成功率</div><div class="value">93.7%</div><div class="sub down">UpdateFailed 主因：下载超时</div></div>
+    </div>
+
+    <div class="grid c2">
+      <!-- DAU 趋势 -->
+      <section class="card" data-region="dau" aria-label="DAU 趋势">
+        <div class="card-title"><h2>DAU 趋势 <span class="hint">metric=dau · group_by=day</span></h2><div class="legend"><span><i style="background:var(--primary)"></i>DAU（百万）</span></div></div>
+        <svg class="chart" viewBox="0 0 720 240" role="img" aria-label="近 30 天 DAU 折线，从 2.79M 升至 3.29M，周末高峰">
+          <g>
+            <line class="c-grid" x1="48" x2="704" y1="16" y2="16"/><line class="c-grid" x1="48" x2="704" y1="50.9" y2="50.9"/><line class="c-grid" x1="48" x2="704" y1="85.8" y2="85.8"/><line class="c-grid" x1="48" x2="704" y1="120.7" y2="120.7"/><line class="c-grid" x1="48" x2="704" y1="155.6" y2="155.6"/><line class="c-grid" x1="48" x2="704" y1="190.5" y2="190.5"/>
+            <line class="c-axis" x1="48" x2="704" y1="208" y2="208"/>
+            <text x="40" y="20" text-anchor="end">3.6</text><text x="40" y="55" text-anchor="end">3.4</text><text x="40" y="90" text-anchor="end">3.2</text><text x="40" y="125" text-anchor="end">3.0</text><text x="40" y="160" text-anchor="end">2.8</text><text x="40" y="195" text-anchor="end">2.6</text>
+            <text x="48" y="226" text-anchor="start">10-03</text><text x="206.3" y="226" text-anchor="middle">10-10</text><text x="364.7" y="226" text-anchor="middle">10-17</text><text x="523" y="226" text-anchor="middle">10-24</text><text x="704" y="226" text-anchor="end">11-01</text>
+          </g>
+          <polygon class="c-area" points="48,208 48.0,143.4 70.6,134.7 93.2,136.4 115.9,129.5 138.5,127.7 161.1,91.1 183.7,91.1 206.3,117.2 229.0,126.0 251.6,124.2 274.2,108.5 296.8,115.5 319.4,63.1 342.1,68.4 364.7,106.8 387.3,112.0 409.9,101.5 432.6,96.3 455.2,99.8 477.8,50.9 500.4,49.2 523.0,101.5 545.7,87.6 568.3,87.6 590.9,91.1 613.5,94.5 636.1,33.5 658.8,38.7 681.4,75.3 704.0,70.1 704.0,208"/>
+          <polyline class="c-line" points="48.0,143.4 70.6,134.7 93.2,136.4 115.9,129.5 138.5,127.7 161.1,91.1 183.7,91.1 206.3,117.2 229.0,126.0 251.6,124.2 274.2,108.5 296.8,115.5 319.4,63.1 342.1,68.4 364.7,106.8 387.3,112.0 409.9,101.5 432.6,96.3 455.2,99.8 477.8,50.9 500.4,49.2 523.0,101.5 545.7,87.6 568.3,87.6 590.9,91.1 613.5,94.5 636.1,33.5 658.8,38.7 681.4,75.3 704.0,70.1"/>
+          <circle cx="704" cy="70.1" r="4" fill="var(--primary)" stroke="#fff" stroke-width="2"/>
+          <text class="val" x="696" y="60" text-anchor="end">3.29 M</text>
+        </svg>
+      </section>
+
+      <!-- 按租户启动 -->
+      <section class="card" data-region="launches" aria-label="按租户启动次数">
+        <div class="card-title"><h2>启动次数（按租户） <span class="hint">metric=launches · 30 天</span></h2></div>
+        <svg class="chart" viewBox="0 0 520 220" role="img" aria-label="按租户启动次数横向条形图">
+          <g data-tenant="mp_tnt_01HZYA2M"><text class="lbl" x="92" y="30" text-anchor="end">青禾医疗</text><rect class="c-bar" x="100" y="16" width="340" height="22" rx="3"/><text class="val" x="446" y="32">182.4 M</text></g>
+          <g data-tenant="mp_tnt_01HZYG9W"><text class="lbl" x="92" y="70" text-anchor="end">云杉文旅</text><rect class="c-bar" x="100" y="56" width="179" height="22" rx="3"/><text class="val" x="285" y="72">96.1 M</text></g>
+          <g data-tenant="mp_tnt_01HZY8XK"><text class="lbl" x="92" y="110" text-anchor="end">星河零售</text><rect class="c-bar" x="100" y="96" width="121" height="22" rx="3"/><text class="val" x="227" y="112">64.7 M</text></g>
+          <g data-tenant="mp_tnt_01HZYC7Q"><text class="lbl" x="92" y="150" text-anchor="end">蓝鲸出行</text><rect class="c-bar muted" x="100" y="136" width="6" height="22" rx="3"/><text class="val" x="112" y="152">3.2 M · 10-28 起封禁</text></g>
+          <g data-tenant="mp_tnt_01HZYE4T"><text class="lbl" x="92" y="190" text-anchor="end">北辰教育</text><rect class="c-bar muted" x="100" y="176" width="1" height="22"/><text class="val" x="108" y="192">0 · pending</text></g>
+        </svg>
+      </section>
+    </div>
+
+    <div class="grid c2">
+      <!-- 更新漏斗 -->
+      <section class="card" data-region="funnel" aria-label="更新漏斗">
+        <div class="card-title"><h2>更新漏斗 <span class="hint">metric=update_funnel · manifest → download → ready → launch</span></h2></div>
+        <svg class="chart" viewBox="0 0 520 200" role="img" aria-label="更新漏斗：清单 12.4M，下载 4.74M，就绪 4.58M，启动 4.44M">
+          <text class="lbl" x="92" y="30" text-anchor="end">清单检查</text><rect class="c-bar" x="100" y="16" width="360" height="24" rx="3"/><text class="val" x="466" y="33">12.4 M</text>
+          <text class="lbl" x="92" y="74" text-anchor="end">下载完成</text><rect class="c-bar" x="100" y="60" width="138" height="24" rx="3"/><text class="val" x="244" y="77">4.74 M · 38.2%</text>
+          <text class="lbl" x="92" y="118" text-anchor="end">就绪</text><rect class="c-bar weak" x="100" y="104" width="133" height="24" rx="3"/><text class="val" x="239" y="121">4.58 M · 96.6%</text>
+          <text class="lbl" x="92" y="162" text-anchor="end">新版启动</text><rect class="c-bar weak" x="100" y="148" width="129" height="24" rx="3"/><text class="val" x="235" y="165">4.44 M · 96.9%</text>
+        </svg>
+        <p class="small muted mb-0">清单检查 → 下载转化低属正常：多数检查结果为「已是最新」。失败原因 Top：下载超时 41%、sha256 不符 22%、存储空间不足 18%。</p>
+      </section>
+
+      <!-- 版本分布 -->
+      <section class="card" data-region="versions" aria-label="版本分布">
+        <div class="card-title"><h2>版本分布 <span class="hint">metric=version_distribution · 青禾医疗 / 青禾挂号</span></h2></div>
+        <div class="quota-row"><span class="small mono">v2.4.0（code 41）</span><div class="progress"><i style="width:62%"></i></div><span class="small">62.0%</span></div>
+        <div class="quota-row"><span class="small mono">v2.3.2（code 39）</span><div class="progress"><i style="width:27%"></i></div><span class="small">27.4%</span></div>
+        <div class="quota-row"><span class="small mono">v2.3.1（code 38）</span><div class="progress"><i style="width:7%"></i></div><span class="small">7.1%</span></div>
+        <div class="quota-row"><span class="small mono">其他</span><div class="progress"><i style="width:4%"></i></div><span class="small">3.5%</span></div>
+        <div class="gap-note"><b>缺口 G-29：</b><code>admin.analytics.query</code> 只定义了 <code>?tenant=</code>，没有 <code>app</code> / <code>from</code> / <code>to</code> / <code>group_by</code> 参数（对比 <code>dev.analytics.query</code>）；按小程序看版本分布、按日期范围查询的参数形状未定义。</div>
+      </section>
+    </div>
+
+    <!-- 留存 -->
+    <section class="card" data-region="retention" data-tenant-scope aria-label="留存">
+      <div class="card-title"><h2>留存 <span class="hint">metric=retention · 1 / 7 / 30 日（不可降级）</span></h2></div>
+      <div class="table-wrap">
+        <table class="table" style="min-width:560px">
+          <thead><tr><th>租户</th><th>套餐留存上限</th><th class="num">次日</th><th class="num">7 日</th><th class="num">30 日</th><th class="num hide-sm">平均审核时长</th><th class="num hide-sm">发布频次（周）</th></tr></thead>
+          <tbody>
+            <tr data-tenant="mp_tnt_01HZYA2M"><td>青禾医疗</td><td>企业版 · 自定义</td><td class="num">48.2%</td><td class="num">31.5%</td><td class="num">19.8%</td><td class="num hide-sm">6.4 h</td><td class="num hide-sm">23</td></tr>
+            <tr data-tenant="mp_tnt_01HZYG9W"><td>云杉文旅</td><td>企业版 · 自定义</td><td class="num">39.7%</td><td class="num">22.1%</td><td class="num">11.4%</td><td class="num hide-sm">9.1 h</td><td class="num hide-sm">11</td></tr>
+            <tr data-tenant="mp_tnt_01HZY8XK"><td>星河零售</td><td>标准版 · 90 天</td><td class="num">35.0%</td><td class="num">18.6%</td><td class="num">8.9%</td><td class="num hide-sm">14.2 h</td><td class="num hide-sm">7</td></tr>
+            <tr data-tenant="mp_tnt_01HZYC7Q" class="row-muted"><td>蓝鲸出行</td><td>基础版 · 7 天</td><td class="num">31.2%</td><td class="num">—</td><td class="num">—</td><td class="num hide-sm">26.0 h</td><td class="num hide-sm">0</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small muted mb-0">基础版仅保留 7 天（AC-ANA-02），7 / 30 日留存不可计算显示「—」。查询永不跨租户混合分区（AC-ANA-06）。</p>
+    </section>
+
+    <div class="gap-note"><b>缺口 G-09：</b>架构 Q 节写「租户 / 平台导出 CSV」，但 catalog 只有 <code>tenant.analytics.export</code>，没有 <code>admin.analytics.export</code>。本页不提供导出按钮。</div>
+  </div>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+  /* 页面局部交互：租户选择跟随 X-Tenant-Id；时间范围；降级 / 3600 演示 */
+  document.addEventListener('DOMContentLoaded', function () {
+    var sel = document.getElementById('ana-tenant');
+    var scope = document.getElementById('ana-scope');
+    var range = 30;
+    function render() {
+      var name = sel.options[sel.selectedIndex].text;
+      var days = { 7: '2026-10-26', 30: '2026-10-03', 90: '2026-08-04' }[range];
+      scope.textContent = '范围：' + name + ' · ' + days + ' → 2026-11-01（GET /analytics/{metric}' + (sel.value ? '?tenant=' + sel.value : '') + '）';
+      if (sel.value === 'mp_tnt_01HZYC7Q' && range > 7) Owl.toast('蓝鲸出行为基础版（analytics_retention_days=7），超出部分只返回 7 天内数据（AC-ANA-02）', 'warning');
+    }
+    var t = (new URLSearchParams(location.search)).get('tenant') || Owl.tenant();
+    if (t) sel.value = t;
+    sel.addEventListener('change', render);
+    document.querySelectorAll('[data-range]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        range = +b.getAttribute('data-range');
+        document.querySelectorAll('[data-range]').forEach(function (x) { x.classList.toggle('primary', x === b); });
+        render();
+      });
+    });
+    document.getElementById('ana-toggle-degraded').addEventListener('click', function () {
+      var d = document.getElementById('ana-degraded'); d.hidden = !d.hidden;
+      ['retention', 'funnel'].forEach(function (k) {
+        var reg = document.querySelector('[data-region="' + k + '"]');
+        var a = reg.querySelector('.ana-3601');
+        if (!d.hidden && !a) reg.insertAdjacentHTML('afterbegin', '<div class="alert warning ana-3601"><div class="grow"><span class="t">3601 AnalyticsUnavailable</span>该指标明细不可降级，保留上次数据（stale）。<button class="btn sm">重试</button></div></div>');
+        if (d.hidden && a) a.remove();
+      });
+    });
+    document.getElementById('ana-toggle-3600').addEventListener('click', function () {
+      Owl.modal({ title: '3600 AnalyticsDisabled', html: '<div class="alert warning"><div class="grow"><code>ANALYTICS_BACKEND=none</code> 或该租户套餐未开启统计：各卡片显示「统计未开启」（<code>error.analytics.disabled</code>）。</div></div>' });
+    });
+    render();
+  });
+</script>
+</body>
+</html>

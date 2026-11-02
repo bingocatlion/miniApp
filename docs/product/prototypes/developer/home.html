@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工作台 · Owl 开发者平台（原型）</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="home">
+<a class="skip-link" href="#main">跳到主要内容</a>
+<div class="banner offline" id="offline-banner" hidden role="status">网络已断开（navigator.onLine=false）：所有写操作按钮已禁用，恢复后自动启用。</div>
+<div class="layout">
+  <aside class="sider" aria-label="主菜单">
+    <a class="logo" href="home.html"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#646cff"/><path d="M9 13l5 3h12l5-3v13a11 11 0 01-22 0z" fill="#fff"/><circle cx="15.5" cy="22" r="4" fill="#646cff"/><circle cx="24.5" cy="22" r="4" fill="#646cff"/><circle cx="15.5" cy="22" r="1.6" fill="#fff"/><circle cx="24.5" cy="22" r="1.6" fill="#fff"/><path d="M18.5 27l1.5 2 1.5-2z" fill="#f5a623"/></svg><span>Owl<small data-i18n="console">开发者平台</small></span></a>
+    <nav><ul class="menu"><li><a href="home.html" aria-current="page"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10l7-6 7 6v7a1 1 0 01-1 1h-4v-5H8v5H4a1 1 0 01-1-1z"/></svg><span data-i18n="home">工作台</span></a></li><li><a href="orgs.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="3"/><circle cx="14" cy="8" r="2.4"/><path d="M1.5 17c.6-3 2.8-5 5.5-5s4.9 2 5.5 5M12 12.5c2.6-.6 5.4.8 6.3 4.5"/></svg><span data-i18n="orgs">组织</span></a></li><li><a href="apps.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="11" y="3" width="6" height="6" rx="1.5"/><rect x="3" y="11" width="6" height="6" rx="1.5"/><rect x="11" y="11" width="6" height="6" rx="1.5"/></svg><span data-i18n="apps">小程序</span></a></li><li><a href="search.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13 13l4.5 4.5"/></svg><span data-i18n="search">搜索</span></a></li><li><a href="docs.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 2.5h7l3.5 3.5v11.5H5z"/><path d="M12 2.5V6h3.5M7.5 10h5M7.5 13h5"/></svg><span data-i18n="docs">文档中心</span></a></li><li><a href="account.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="7" r="3.5"/><path d="M3 18c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg><span data-i18n="account">账号</span></a></li></ul></nav>
+  </aside>
+  <div class="main-wrap">
+  <header class="topbar">
+    <button class="icon-btn hamburger" type="button" aria-label="展开菜单"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg></button>
+    <nav class="breadcrumb" aria-label="面包屑"><span aria-current="page">工作台</span></nav>
+    <div class="spacer"></div>
+    <!-- 组织切换器：useOrgStore.currentOrgRef；角色取 auth.user_info.orgs[].my_role -->
+    <div class="org-switch"><label for="org-select" data-i18n="org">组织</label>
+      <select id="org-select" aria-label="切换当前组织" style="width:auto;max-width:260px"><option value="org_01JB7XQ2" data-role="owner">星河科技工作室 · 云途出行（owner）</option><option value="org_01JB9KD5" data-role="admin">蓝鲸实验室 · 云途出行（admin）</option><option value="org_01JC2MA8" data-role="editor">极光互动 · 明川银行（editor）</option><option value="org_01JC5QT1" data-role="viewer">青柠数据 · 明川银行（viewer）</option></select></div>
+    <span class="tag primary plain" title="开发者所属租户（随组织）">套餐 标准版</span>
+    <!-- 语言切换（§9）：?lang= → userInfo.locale → 浏览器 → 租户默认 → zh-CN -->
+    <select class="locale-select" aria-label="界面语言" style="width:auto">
+      <option value="zh-CN">简体中文</option><option value="en-US">English</option><option value="ja-JP">日本語</option></select>
+    <!-- GlobalInbox：60s 轮询 dev.inbox.list?unread=true -->
+    <button class="icon-btn" type="button" data-open="inbox-drawer" aria-label="站内信"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 14V9a5 5 0 0110 0v5l1.5 2h-13z"/><path d="M8.5 18a1.6 1.6 0 003 0"/></svg><span class="badge-dot inbox-badge">3</span></button>
+    <a class="user-chip" href="account.html" title="账号"><span class="avatar">林</span><span class="name">林小舟</span>
+      <span class="tag info plain" data-role-name>DeveloperOwner</span></a>
+    <a class="btn sm" href="login-pwd.html" title="auth.logout 后清理本地会话" data-i18n="logout">退出登录</a>
+  </header>
+  <main id="main">
+    <div class="page-head">
+      <div><h1>工作台</h1><div class="desc">我的组织、待办与配额概览（当前组织：星河科技工作室 · 云途出行）</div>
+        <span class="route-meta">route: home · /home</span></div>
+      <div class="actions"></div>
+    </div>
+    <div data-state-region data-retry-code="3601" data-empty="你还没有加入任何组织。可以创建组织，或通过邀请链接加入。" data-empty-action="创建组织" data-empty-href="orgs.html#create" data-empty-perm="dev.orgs.create">
+    <div class="grid grid-4" style="margin-bottom:16px">
+      <div class="stat"><div class="label">小程序</div><div class="value">6</div><div class="trend">已上架 2 · 草稿 1</div></div>
+      <div class="stat"><div class="label">审核中版本</div><div class="value">1</div><div class="trend">租户审核 1 · 平台复核 0</div></div>
+      <div class="stat"><div class="label">灰度中</div><div class="value">1</div><div class="trend">城市公交 2.2.1 · 20%</div></div>
+      <div class="stat"><div class="label">昨日 DAU（全部小程序）</div><div class="value">48,213</div><div class="trend">较前日 +3.2%</div></div>
+    </div>
+    <div class="split">
+      <div>
+        <section class="card" aria-labelledby="h-todo"><header><h2 id="h-todo">待办 <span class="sub">校验失败 / 被驳回 / 灰度中</span></h2><a class="btn sm" href="apps.html">全部小程序</a></header>
+        <ul class="timeline">
+          <li class="error"><b>校验失败</b> · 城市公交 2.3.0 缺少 <code>main/logic.js</code>（3100） <a href="versions-detail.html">查看报告</a><div class="t">11-02 09:02 · 林小舟</div></li>
+          <li class="error"><b>被驳回</b> · 城市公交 2.2.0 租户审核驳回：隐私协议入口缺失 <a href="apps-detail-reviews.html">查看原因</a><div class="t">11-01 15:40 · 云途出行审核员</div></li>
+          <li class="warning"><b>审核中</b> · 停车缴费 1.5.0 租户审核中，SLA 剩余 18 小时 <a href="apps-detail-reviews.html">查看</a><div class="t">11-01 18:40 提交</div></li>
+          <li><b>灰度中</b> · 城市公交 2.2.1 灰度 20%，可调整比例或全量 <a href="apps-detail-releases.html">去发布面板</a><div class="t">10-31 11:00 · vc 106</div></li>
+          <li class="success"><b>待发布</b> · 健康打卡 1.0.0 已通过审核，尚无已批准宿主绑定 <a href="apps-detail-host-bindings.html">申请绑定</a><div class="t">10-31 14:05</div></li>
+        </ul></section>
+        <section class="card" aria-labelledby="h-trend"><header><h2 id="h-trend">启动次数趋势 <span class="sub">近 7 天 · dev.analytics.query metric=launches</span></h2>
+          <div class="legend"><span><i style="background:#646cff"></i>城市公交</span><span><i style="background:#18a058"></i>停车缴费</span></div></header>
+          <svg class="chart" viewBox="0 0 640 200" role="img" aria-label="近 7 天启动次数折线图：城市公交约 3.1 万到 3.8 万，停车缴费约 1.2 万到 1.5 万">
+            <g stroke="#eef0f3"><line x1="40" y1="20" x2="630" y2="20"/><line x1="40" y1="70" x2="630" y2="70"/><line x1="40" y1="120" x2="630" y2="120"/><line x1="40" y1="170" x2="630" y2="170"/></g>
+            <g font-size="10" fill="#86909c"><text x="4" y="24">40k</text><text x="4" y="74">30k</text><text x="4" y="124">20k</text><text x="4" y="174">10k</text>
+            <text x="40" y="192">10-27</text><text x="135" y="192">10-28</text><text x="230" y="192">10-29</text><text x="325" y="192">10-30</text><text x="420" y="192">10-31</text><text x="515" y="192">11-01</text><text x="600" y="192">11-02</text></g>
+            <polyline fill="none" stroke="#646cff" stroke-width="2.5" points="50,65 145,58 240,50 335,62 430,40 525,35 620,30"/>
+            <polyline fill="none" stroke="#18a058" stroke-width="2.5" points="50,155 145,150 240,148 335,152 430,146 525,142 620,140"/>
+          </svg></section>
+      </div>
+      <div>
+        <section class="card" aria-labelledby="h-orgs"><header><h2 id="h-orgs">我的组织</h2><a class="btn sm" href="orgs.html">管理</a></header>
+          <ul class="timeline">
+            <li class="success"><a href="orgs-detail.html">星河科技工作室</a> <span class="tag info plain">owner</span><div class="t">云途出行 · 正常 · 6 个小程序</div></li>
+            <li class="success">蓝鲸实验室 <span class="tag info plain">admin</span><div class="t">云途出行 · 正常 · 3 个小程序</div></li>
+            <li class="warning">极光互动 <span class="tag info plain">editor</span><div class="t">明川银行 · 待入驻审批</div></li>
+            <li class="success">青柠数据 <span class="tag info plain">viewer</span><div class="t">明川银行 · 正常</div></li>
+          </ul></section>
+        <!-- 配额卡：仅 hasAuth('dev.usage.get')（Admin+） -->
+        <section class="card" aria-labelledby="h-quota" data-read="dev.usage.get"><header><h2 id="h-quota">配额用量 <span class="sub">dev.usage.get · 标准版</span></h2><a class="btn sm" href="orgs-detail.html#usage">详情</a></header>
+          <div class="quota-row"><span>小程序数</span><div class="progress"><span style="width:3%"></span></div><span class="num">6 / 200</span></div>
+          <div class="quota-row"><span>成员席位</span><div class="progress warn"><span style="width:84%"></span></div><span class="num">168 / 200</span></div>
+          <div class="quota-row"><span>对象存储</span><div class="progress"><span style="width:42%"></span></div><span class="num">42 / 100 GB</span></div>
+          <div class="quota-row"><span>i18n 语言数</span><div class="progress danger"><span style="width:100%"></span></div><span class="num">3 / 3</span></div>
+          <p class="hint" style="font-size:12px;color:#86909c">&gt; 80% 黄色，&gt; 95% 红色。超限操作返回 1304 TenantQuotaExceeded。</p>
+        </section>
+      </div>
+    </div>
+    </div>
+  </main>
+  </div>
+</div>
+<!-- 站内信抽屉（catalog §8b dev.inbox.list / dev.inbox.mark_read） -->
+<dialog id="inbox-drawer" class="drawer" aria-labelledby="inbox-title">
+  <div class="dlg-head"><h2 id="inbox-title" data-i18n="inbox">站内信</h2>
+    <div class="actions"><button class="btn sm" id="inbox-read-all" type="button">全部已读</button>
+    <button class="btn text" type="button" data-close aria-label="关闭">✕</button></div></div>
+  <div class="dlg-body"><ul class="inbox-list"><li class="unread"><div><a class="ttl" href="versions-detail.html">版本 2.3.0 校验失败</a><div>城市公交 · details.violations 含 main/logic.js 缺失</div><div class="t">10 分钟前</div></div></li><li class="unread"><div><a class="ttl" href="apps-detail-reviews.html">租户审核已驳回</a><div>城市公交 2.2.0 · 原因：隐私协议入口缺失</div><div class="t">2 小时前</div></div></li><li class="unread"><div><a class="ttl" href="apps-detail-webhooks.html">Webhook 已自动禁用</a><div>停车缴费 · production · 连续 50 次投递失败</div><div class="t">昨天 21:14</div></div></li><li class=""><div><a class="ttl" href="orgs-detail.html">组织入驻已批准</a><div>蓝鲸实验室 已通过 云途出行 入驻审批</div><div class="t">11-01 09:30</div></div></li><li class=""><div><a class="ttl" href="orgs-detail.html#members">新成员加入</a><div>周岚 接受邀请加入 星河科技工作室（editor）</div><div class="t">10-30 16:02</div></div></li><li class=""><div><a class="ttl" href="apps-detail-host-bindings.html">宿主绑定已批准</a><div>城市公交 → 云途出行 App（host_01HA）</div><div class="t">10-28 11:20</div></div></li></ul>
+    <p class="hint" style="font-size:12px;color:#86909c;margin-top:12px">单条点击调用 <code>dev.inbox.mark_read{ids:[id]}</code> 并跳转 link；每 60 秒轮询未读。</p></div>
+</dialog>
+
+<!-- SecretRevealModal（§11）：密钥仅展示一次；不可点遮罩关闭；复制并勾选「我已保存」后才能关闭 -->
+<dialog id="secret-modal" aria-labelledby="secret-title">
+  <div class="dlg-head"><h2 id="secret-title">请立即保存 <span id="secret-label">secret</span></h2></div>
+  <div class="dlg-body">
+    <div class="alert warning"><span class="ico">!</span><div class="body">该密钥只展示这一次，关闭后无法再次查看；如遗失只能再次轮换。旧密钥已立即失效（无宽限期）。</div></div>
+    <div class="secret-box" id="secret-value">—</div>
+    <input type="hidden" id="secret-copied" value="0">
+    <p style="margin-top:12px"><button class="btn primary" type="button" id="secret-copy">复制</button></p>
+    <label class="inline"><input type="checkbox" id="secret-ack"> 我已将密钥保存到安全位置</label>
+  </div>
+  <div class="dlg-foot"><button class="btn" type="button" id="secret-close" data-close disabled>关闭</button></div>
+</dialog>
+
+<!-- MFA step-up（authn-authz §6：轮换密钥、转让所有权等敏感动作 5 分钟内需重新 TOTP，1104 带 challenge_id） -->
+<dialog id="stepup-modal" aria-labelledby="stepup-title">
+  <div class="dlg-head"><h2 id="stepup-title">安全验证</h2><button class="btn text" type="button" data-close aria-label="关闭">✕</button></div>
+  <div class="dlg-body">
+    <p>该操作为敏感操作，需要重新输入身份验证器中的 6 位动态码（1104 MfaRequired，<code>challenge_id=mfa_ch_01JC9R</code>）。</p>
+    <form id="stepup-form" onsubmit="return false">
+      <div class="field"><label class="req" for="stepup-code">动态验证码</label>
+        <input id="stepup-code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required data-rule="totp" placeholder="6 位数字">
+        <div class="err">请输入 6 位数字验证码</div></div>
+    </form>
+  </div>
+  <div class="dlg-foot"><button class="btn" type="button" data-close>取消</button><button class="btn primary" type="button" id="stepup-confirm">验证</button></div>
+</dialog>
+
+
+<div class="toast-region" id="toast-region" aria-live="polite"></div>
+<script src="assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>组织详情 · Owl 开发者平台（原型）</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="orgs_detail" data-page-read="dev.orgs.get">
+<a class="skip-link" href="#main">跳到主要内容</a>
+<div class="banner offline" id="offline-banner" hidden role="status">网络已断开（navigator.onLine=false）：所有写操作按钮已禁用，恢复后自动启用。</div>
+<div class="layout">
+  <aside class="sider" aria-label="主菜单">
+    <a class="logo" href="home.html"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#646cff"/><path d="M9 13l5 3h12l5-3v13a11 11 0 01-22 0z" fill="#fff"/><circle cx="15.5" cy="22" r="4" fill="#646cff"/><circle cx="24.5" cy="22" r="4" fill="#646cff"/><circle cx="15.5" cy="22" r="1.6" fill="#fff"/><circle cx="24.5" cy="22" r="1.6" fill="#fff"/><path d="M18.5 27l1.5 2 1.5-2z" fill="#f5a623"/></svg><span>Owl<small data-i18n="console">开发者平台</small></span></a>
+    <nav><ul class="menu"><li><a href="home.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10l7-6 7 6v7a1 1 0 01-1 1h-4v-5H8v5H4a1 1 0 01-1-1z"/></svg><span data-i18n="home">工作台</span></a></li><li><a href="orgs.html" aria-current="page"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="3"/><circle cx="14" cy="8" r="2.4"/><path d="M1.5 17c.6-3 2.8-5 5.5-5s4.9 2 5.5 5M12 12.5c2.6-.6 5.4.8 6.3 4.5"/></svg><span data-i18n="orgs">组织</span></a></li><li><a href="apps.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="11" y="3" width="6" height="6" rx="1.5"/><rect x="3" y="11" width="6" height="6" rx="1.5"/><rect x="11" y="11" width="6" height="6" rx="1.5"/></svg><span data-i18n="apps">小程序</span></a></li><li><a href="search.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13 13l4.5 4.5"/></svg><span data-i18n="search">搜索</span></a></li><li><a href="docs.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 2.5h7l3.5 3.5v11.5H5z"/><path d="M12 2.5V6h3.5M7.5 10h5M7.5 13h5"/></svg><span data-i18n="docs">文档中心</span></a></li><li><a href="account.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="7" r="3.5"/><path d="M3 18c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg><span data-i18n="account">账号</span></a></li></ul></nav>
+  </aside>
+  <div class="main-wrap">
+  <header class="topbar">
+    <button class="icon-btn hamburger" type="button" aria-label="展开菜单"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg></button>
+    <nav class="breadcrumb" aria-label="面包屑"><a href="orgs.html">组织</a> / <span aria-current="page">星河科技工作室</span></nav>
+    <div class="spacer"></div>
+    <!-- 组织切换器：useOrgStore.currentOrgRef；角色取 auth.user_info.orgs[].my_role -->
+    <div class="org-switch"><label for="org-select" data-i18n="org">组织</label>
+      <select id="org-select" aria-label="切换当前组织" style="width:auto;max-width:260px"><option value="org_01JB7XQ2" data-role="owner">星河科技工作室 · 云途出行（owner）</option><option value="org_01JB9KD5" data-role="admin">蓝鲸实验室 · 云途出行（admin）</option><option value="org_01JC2MA8" data-role="editor">极光互动 · 明川银行（editor）</option><option value="org_01JC5QT1" data-role="viewer">青柠数据 · 明川银行（viewer）</option></select></div>
+    <span class="tag primary plain" title="开发者所属租户（随组织）">套餐 标准版</span>
+    <!-- 语言切换（§9）：?lang= → userInfo.locale → 浏览器 → 租户默认 → zh-CN -->
+    <select class="locale-select" aria-label="界面语言" style="width:auto">
+      <option value="zh-CN">简体中文</option><option value="en-US">English</option><option value="ja-JP">日本語</option></select>
+    <!-- GlobalInbox：60s 轮询 dev.inbox.list?unread=true -->
+    <button class="icon-btn" type="button" data-open="inbox-drawer" aria-label="站内信"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 14V9a5 5 0 0110 0v5l1.5 2h-13z"/><path d="M8.5 18a1.6 1.6 0 003 0"/></svg><span class="badge-dot inbox-badge">3</span></button>
+    <a class="user-chip" href="account.html" title="账号"><span class="avatar">林</span><span class="name">林小舟</span>
+      <span class="tag info plain" data-role-name>DeveloperOwner</span></a>
+    <a class="btn sm" href="login-pwd.html" title="auth.logout 后清理本地会话" data-i18n="logout">退出登录</a>
+  </header>
+  <main id="main">
+    <div class="page-head">
+      <div><h1>星河科技工作室</h1><div class="desc">org_01JB7XQ2 · 所属租户 云途出行 · <span class="tag success">正常</span> · 我的角色 <span data-role-name></span></div>
+        <span class="route-meta">route: orgs_detail · /orgs/detail/:org · dev.orgs.update · transfer_ownership · delete · members.*</span></div>
+      <div class="actions"></div>
+    </div>
+    <div data-tabs id="org-tabs">
+      <select class="tab-select" data-for="org-tabs" aria-label="切换页签"><option value="p-profile">资料</option><option value="p-members">成员</option><option value="p-invites">邀请</option><option value="p-usage">用量</option></select>
+      <div class="tabs collapsible" role="tablist">
+        <button role="tab" aria-selected="true" aria-controls="p-profile" data-hash="profile">资料</button>
+        <button role="tab" aria-selected="false" aria-controls="p-members" data-hash="members" data-read="dev.members.list">成员</button>
+        <button role="tab" aria-selected="false" aria-controls="p-invites" data-hash="invites" data-read="dev.members.list">邀请</button>
+        <button role="tab" aria-selected="false" aria-controls="p-usage" data-hash="usage" data-read="dev.usage.get">用量</button>
+      </div>
+
+      <!-- 资料：dev.orgs.get / dev.orgs.update{name?,profile?,expected_revision} -->
+      <section id="p-profile" role="tabpanel" data-state-region data-fatal-code="1001" data-fatal-detail="details.reason = org_has_apps；details.apps[] = 城市公交、停车缴费…（AC-ORG-08）">
+        <div class="card"><header><h2>组织资料 <span class="sub">revision 7</span></h2></header>
+          <form id="f-org-up" class="form" onsubmit="return false" novalidate>
+            <div class="form-alert" id="orgup-alert"></div>
+            <input type="hidden" name="expected_revision" value="7">
+            <div class="field"><label class="req" for="ou-name">组织名称</label><input id="ou-name" name="name" type="text" required value="星河科技工作室" data-max="64"><div class="err">必填，≤ 64 字</div></div>
+            <div class="field-row"><div class="field"><label for="ou-company">主体名称</label><input id="ou-company" type="text" value="杭州星河信息科技有限公司"></div>
+              <div class="field"><label for="ou-mail">联系邮箱</label><input id="ou-mail" type="email" data-rule="email" value="dev@xinghe.dev"><div class="err">邮箱格式不正确</div></div></div>
+            <div class="field"><label for="ou-desc">简介</label><textarea id="ou-desc" data-max="500">专注城市出行与生活服务类小程序。</textarea></div>
+            <button class="btn primary" type="button" data-perm="dev.orgs.update" data-submit="f-org-up" data-toast="已保存（revision 8）">保存</button>
+            <div class="sim-bar" aria-label="模拟服务端错误"><span>模拟服务端响应：</span><button class="btn" type="button" data-sim-code="3901" data-target="orgup-alert" data-detail="details.current_revision = 8">3901 修订冲突</button><button class="btn" type="button" data-sim-code="1001" data-target="orgup-alert" data-detail="" data-fields="name">1001 参数校验失败</button><button class="btn" type="button" data-sim-code="1103" data-target="orgup-alert" data-detail="组织被租户封禁时所有 mutation 返回 1103（AC-ORG-09）">1103 组织已封禁</button></div>
+          </form></div>
+        <div class="card" style="border:1px solid #f1b8c4"><header><h2 style="color:#d03050">危险区域</h2></header>
+          <div class="inline" style="justify-content:space-between;margin-bottom:12px"><div><b>转让所有权</b><div class="desc" style="font-size:12px;color:#86909c">转让后你将变为 admin；需 MFA step-up</div></div>
+            <button class="btn" type="button" data-perm="dev.orgs.transfer_ownership" data-open="dlg-transfer">转让所有权</button></div>
+          <div class="inline" style="justify-content:space-between"><div><b>删除组织</b><div class="desc" style="font-size:12px;color:#86909c">组织下不能有 state≠tombstoned 的小程序，否则 1001 org_has_apps</div></div>
+            <button class="btn danger" type="button" data-perm="dev.orgs.delete" data-open="dlg-org-delete">删除组织</button></div>
+        </div>
+      </section>
+
+      <!-- 成员：dev.members.list / change_role / remove（Admin+；授予或撤销 admin 仅 Owner；不能改 Owner） -->
+      <section id="p-members" role="tabpanel" hidden data-state-region>
+        <div class="card"><header><h2>成员 <span class="sub">5 人 · 席位 168 / 200（租户级）</span></h2>
+          <button class="btn primary" type="button" data-perm="dev.members.invite" data-open="dlg-invite">+ 邀请成员</button></header>
+          <div class="form-alert" id="mem-alert"></div>
+          <div class="table-wrap"><table class="data"><thead><tr><th>成员</th><th>邮箱</th><th>角色</th><th>加入时间</th><th>操作</th></tr></thead><tbody><tr><td><span class="avatar" style="width:24px;height:24px;font-size:11px">林</span> 林小舟</td><td>linxz@xinghe.dev</td><td><span class="tag info plain">owner</span></td><td>2026-03-12</td><td class="ops"><span class="tag muted plain" title="Owner 不能被移除，只能转让">所有者</span></td></tr><tr><td><span class="avatar" style="width:24px;height:24px;font-size:11px">陈</span> 陈墨</td><td>chenmo@xinghe.dev</td><td><select aria-label="修改 陈墨 的角色" data-perm="dev.members.change_role" style="width:auto">
+              <option value="admin" data-min-role="owner" selected>admin（仅 Owner 可授予）</option><option value="editor">editor</option><option value="viewer">viewer</option></select></td><td>2026-03-15</td><td class="ops"><button class="btn text danger" type="button" data-perm="dev.members.remove" data-open="dlg-remove">移除</button></td></tr><tr><td><span class="avatar" style="width:24px;height:24px;font-size:11px">周</span> 周岚</td><td>zhoulan@xinghe.dev</td><td><select aria-label="修改 周岚 的角色" data-perm="dev.members.change_role" style="width:auto">
+              <option value="admin" data-min-role="owner">admin（仅 Owner 可授予）</option><option value="editor" selected>editor</option><option value="viewer">viewer</option></select></td><td>2026-10-30</td><td class="ops"><button class="btn text danger" type="button" data-perm="dev.members.remove" data-open="dlg-remove">移除</button></td></tr><tr><td><span class="avatar" style="width:24px;height:24px;font-size:11px">王</span> 王一帆</td><td>wangyf@xinghe.dev</td><td><select aria-label="修改 王一帆 的角色" data-perm="dev.members.change_role" style="width:auto">
+              <option value="admin" data-min-role="owner">admin（仅 Owner 可授予）</option><option value="editor" selected>editor</option><option value="viewer">viewer</option></select></td><td>2026-05-02</td><td class="ops"><button class="btn text danger" type="button" data-perm="dev.members.remove" data-open="dlg-remove">移除</button></td></tr><tr><td><span class="avatar" style="width:24px;height:24px;font-size:11px">李</span> 李想</td><td>lixiang@xinghe.dev</td><td><select aria-label="修改 李想 的角色" data-perm="dev.members.change_role" style="width:auto">
+              <option value="admin" data-min-role="owner">admin（仅 Owner 可授予）</option><option value="editor">editor</option><option value="viewer" selected>viewer</option></select></td><td>2026-08-19</td><td class="ops"><button class="btn text danger" type="button" data-perm="dev.members.remove" data-open="dlg-remove">移除</button></td></tr></tbody></table></div>
+          <div class="sim-bar" aria-label="模拟服务端错误"><span>模拟服务端响应：</span><button class="btn" type="button" data-sim-code="1103" data-target="mem-alert" data-detail="授予 / 撤销 admin 仅 Owner（AC-ORG-05）">1103 Admin 授予 admin</button><button class="btn" type="button" data-sim-code="1001" data-target="mem-alert" data-detail="">1001 不能修改 Owner</button></div>
+        </div>
+      </section>
+
+      <!-- 邀请：dev.members.invite {email, role}，7 天有效 -->
+      <section id="p-invites" role="tabpanel" hidden data-state-region>
+        <div class="card"><header><h2>邀请成员</h2></header>
+          <form id="f-invite-inline" class="form" onsubmit="return false" novalidate>
+            <div class="form-alert" id="inv2-alert"></div>
+            <div class="field-row"><div class="field"><label class="req" for="iv-mail">邮箱</label><input id="iv-mail" name="email" type="email" required data-rule="email"><div class="err">请输入有效邮箱</div></div>
+            <div class="field"><label class="req" for="iv-role">角色</label><select id="iv-role" name="role"><option value="admin" data-min-role="owner">admin（仅 Owner 可邀请）</option><option value="editor" selected>editor</option><option value="viewer">viewer</option></select></div></div>
+            <button class="btn primary" type="button" data-perm="dev.members.invite" data-submit="f-invite-inline" data-toast="邀请已发送，7 天内有效">发送邀请</button>
+            <div class="sim-bar" aria-label="模拟服务端错误"><span>模拟服务端响应：</span><button class="btn" type="button" data-sim-code="1103" data-target="inv2-alert" data-detail="role=admin 仅 Owner（AC-ORG-05）">1103 授予 admin</button><button class="btn" type="button" data-sim-code="1304" data-target="inv2-alert" data-detail="details.quota{name:&quot;max_seats&quot;,limit:200,used:200}">1304 席位已满</button><button class="btn" type="button" data-sim-code="1201" data-target="inv2-alert" data-detail="">1201 已是成员</button></div>
+          </form></div>
+        <div class="card"><header><h2>待接受的邀请 <span class="proto-flag">catalog 缺少 dev.invites.list</span></h2></header>
+          <div class="table-wrap"><table class="data"><thead><tr><th>邮箱</th><th>角色</th><th>发送时间</th><th>过期时间</th><th>状态</th></tr></thead><tbody>
+            <tr><td>sunny@partner.cn</td><td>editor</td><td>11-01 10:20</td><td>11-08 10:20</td><td><span class="tag info">待接受</span></td></tr>
+            <tr><td>qa-team@xinghe.dev</td><td>viewer</td><td>10-22 09:00</td><td>10-29 09:00</td><td><span class="tag muted">已过期</span></td></tr>
+          </tbody></table></div>
+          <p class="hint" style="font-size:12px;color:#86909c;margin-top:8px">接口未定义邀请列表 / 撤销邀请，本表为原型示意（见 README 差异清单）。</p></div>
+      </section>
+
+      <!-- 用量：dev.usage.get（Admin+） -->
+      <section id="p-usage" role="tabpanel" hidden data-state-region>
+        <div class="card"><header><h2>配额用量 <span class="sub">套餐：标准版（租户 云途出行）</span></h2></header>
+          <div class="quota-row"><span>小程序数 max_miniapps</span><div class="progress"><span style="width:3%"></span></div><span class="num">6 / 200</span></div>
+          <div class="quota-row"><span>席位 max_seats</span><div class="progress warn"><span style="width:84%"></span></div><span class="num">168 / 200</span></div>
+          <div class="quota-row"><span>对象存储 storage_quota_gb</span><div class="progress"><span style="width:42%"></span></div><span class="num">42 / 100 GB</span></div>
+          <div class="quota-row"><span>总包上限 max_total_pkg_mb</span><div class="progress"><span style="width:0"></span></div><span class="num">40 MB / 版本</span></div>
+          <div class="quota-row"><span>主包上限 max_main_pkg_mb</span><div class="progress"><span style="width:0"></span></div><span class="num">8 MB / 版本</span></div>
+          <div class="quota-row"><span>i18n 语言数 max_locales</span><div class="progress danger"><span style="width:100%"></span></div><span class="num">3 / 3</span></div>
+          <div class="quota-row"><span>统计保留 analytics_retention_days</span><div class="progress"><span style="width:0"></span></div><span class="num">90 天</span></div>
+          <div class="quota-row"><span>授权中心 auth_tier</span><div class="progress"><span style="width:0"></span></div><span class="num">标准（无 private_key_jwt）</span></div>
+          <p class="hint" style="font-size:12px;color:#86909c">dev.usage.get 的返回字段未在 catalog 定义，以上取自架构 D 节配额维度<span class="proto-flag">原型假设</span></p>
+        </div>
+      </section>
+    </div>
+  </main>
+  </div>
+</div>
+<!-- 站内信抽屉（catalog §8b dev.inbox.list / dev.inbox.mark_read） -->
+<dialog id="inbox-drawer" class="drawer" aria-labelledby="inbox-title">
+  <div class="dlg-head"><h2 id="inbox-title" data-i18n="inbox">站内信</h2>
+    <div class="actions"><button class="btn sm" id="inbox-read-all" type="button">全部已读</button>
+    <button class="btn text" type="button" data-close aria-label="关闭">✕</button></div></div>
+  <div class="dlg-body"><ul class="inbox-list"><li class="unread"><div><a class="ttl" href="versions-detail.html">版本 2.3.0 校验失败</a><div>城市公交 · details.violations 含 main/logic.js 缺失</div><div class="t">10 分钟前</div></div></li><li class="unread"><div><a class="ttl" href="apps-detail-reviews.html">租户审核已驳回</a><div>城市公交 2.2.0 · 原因：隐私协议入口缺失</div><div class="t">2 小时前</div></div></li><li class="unread"><div><a class="ttl" href="apps-detail-webhooks.html">Webhook 已自动禁用</a><div>停车缴费 · production · 连续 50 次投递失败</div><div class="t">昨天 21:14</div></div></li><li class=""><div><a class="ttl" href="orgs-detail.html">组织入驻已批准</a><div>蓝鲸实验室 已通过 云途出行 入驻审批</div><div class="t">11-01 09:30</div></div></li><li class=""><div><a class="ttl" href="orgs-detail.html#members">新成员加入</a><div>周岚 接受邀请加入 星河科技工作室（editor）</div><div class="t">10-30 16:02</div></div></li><li class=""><div><a class="ttl" href="apps-detail-host-bindings.html">宿主绑定已批准</a><div>城市公交 → 云途出行 App（host_01HA）</div><div class="t">10-28 11:20</div></div></li></ul>
+    <p class="hint" style="font-size:12px;color:#86909c;margin-top:12px">单条点击调用 <code>dev.inbox.mark_read{ids:[id]}</code> 并跳转 link；每 60 秒轮询未读。</p></div>
+</dialog>
+
+<!-- SecretRevealModal（§11）：密钥仅展示一次；不可点遮罩关闭；复制并勾选「我已保存」后才能关闭 -->
+<dialog id="secret-modal" aria-labelledby="secret-title">
+  <div class="dlg-head"><h2 id="secret-title">请立即保存 <span id="secret-label">secret</span></h2></div>
+  <div class="dlg-body">
+    <div class="alert warning"><span class="ico">!</span><div class="body">该密钥只展示这一次，关闭后无法再次查看；如遗失只能再次轮换。旧密钥已立即失效（无宽限期）。</div></div>
+    <div class="secret-box" id="secret-value">—</div>
+    <input type="hidden" id="secret-copied" value="0">
+    <p style="margin-top:12px"><button class="btn primary" type="button" id="secret-copy">复制</button></p>
+    <label class="inline"><input type="checkbox" id="secret-ack"> 我已将密钥保存到安全位置</label>
+  </div>
+  <div class="dlg-foot"><button class="btn" type="button" id="secret-close" data-close disabled>关闭</button></div>
+</dialog>
+
+<!-- MFA step-up（authn-authz §6：轮换密钥、转让所有权等敏感动作 5 分钟内需重新 TOTP，1104 带 challenge_id） -->
+<dialog id="stepup-modal" aria-labelledby="stepup-title">
+  <div class="dlg-head"><h2 id="stepup-title">安全验证</h2><button class="btn text" type="button" data-close aria-label="关闭">✕</button></div>
+  <div class="dlg-body">
+    <p>该操作为敏感操作，需要重新输入身份验证器中的 6 位动态码（1104 MfaRequired，<code>challenge_id=mfa_ch_01JC9R</code>）。</p>
+    <form id="stepup-form" onsubmit="return false">
+      <div class="field"><label class="req" for="stepup-code">动态验证码</label>
+        <input id="stepup-code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required data-rule="totp" placeholder="6 位数字">
+        <div class="err">请输入 6 位数字验证码</div></div>
+    </form>
+  </div>
+  <div class="dlg-foot"><button class="btn" type="button" data-close>取消</button><button class="btn primary" type="button" id="stepup-confirm">验证</button></div>
+</dialog>
+
+
+<dialog id="dlg-invite" aria-labelledby="dlg-inv-t"><div class="dlg-head"><h2 id="dlg-inv-t">邀请成员</h2><button class="btn text" type="button" data-close aria-label="关闭">✕</button></div>
+  <div class="dlg-body"><form id="f-invite" class="form" onsubmit="return false" novalidate>
+    <div class="field"><label class="req" for="di-mail">邮箱</label><input id="di-mail" type="email" required data-rule="email"><div class="err">请输入有效邮箱</div></div>
+    <div class="field"><label class="req" for="di-role">角色</label><select id="di-role"><option value="admin" data-min-role="owner">admin（仅 Owner）</option><option value="editor" selected>editor</option><option value="viewer">viewer</option></select>
+      <div class="hint">邀请链接 7 天有效；接受时检查席位 max_seats</div></div></form></div>
+  <div class="dlg-foot"><button class="btn" type="button" data-close>取消</button><button class="btn primary" type="button" data-submit="f-invite" data-toast="邀请已发送">发送</button></div></dialog>
+<dialog id="dlg-remove" aria-labelledby="dlg-rm-t"><div class="dlg-head"><h2 id="dlg-rm-t">移除成员</h2></div>
+  <div class="dlg-body"><p>确认将 <b>周岚</b> 移出「星河科技工作室」？其会话中的组织权限立即失效。</p></div>
+  <div class="dlg-foot"><button class="btn" type="button" data-close>取消</button><button class="btn danger solid" type="button" data-action data-toast="已移除（dev.members.remove）">移除</button></div></dialog>
+<dialog id="dlg-transfer" aria-labelledby="dlg-tr-t"><div class="dlg-head"><h2 id="dlg-tr-t">转让所有权</h2><button class="btn text" type="button" data-close aria-label="关闭">✕</button></div>
+  <div class="dlg-body"><form id="f-transfer" class="form" onsubmit="return false" novalidate>
+    <div class="alert warning"><span class="ico">!</span><div class="body">每个组织只有 1 位 Owner。转让后你将降为 admin，且无法撤销。</div></div>
+    <div class="field"><label class="req" for="tr-to">新所有者 to_user_ref</label><select id="tr-to" required><option value="">选择成员</option><option value="usr_01HCHENMO">陈墨（admin）</option><option value="usr_01HZHOUL">周岚（editor）</option></select><div class="err">请选择成员</div></div>
+    <div class="field"><label class="req" for="tr-confirm">输入组织名称确认</label><input id="tr-confirm" type="text" required data-equals="星河科技工作室" placeholder="星河科技工作室"><div class="err">名称不一致</div></div></form></div>
+  <div class="dlg-foot"><button class="btn" type="button" data-close>取消</button><button class="btn primary" type="button" data-submit="f-transfer" data-stepup data-toast="所有权已转让（dev.orgs.transfer_ownership）">确认转让</button></div></dialog>
+<dialog id="dlg-org-delete" aria-labelledby="dlg-od-t"><div class="dlg-head"><h2 id="dlg-od-t">删除组织</h2><button class="btn text" type="button" data-close aria-label="关闭">✕</button></div>
+  <div class="dlg-body"><form id="f-od" class="form" onsubmit="return false" novalidate>
+    <div class="form-alert" id="od-alert"></div>
+    <div class="alert error"><span class="ico">!</span><div class="body">组织下仍有 5 个未删除的小程序：城市公交、停车缴费、健康打卡、积分商城、违章查询。须先删除全部小程序（AC-ORG-08）。</div></div>
+    <div class="field"><label class="req" for="od-confirm">输入组织名称确认</label><input id="od-confirm" type="text" required data-equals="星河科技工作室"><div class="err">名称不一致</div></div>
+    <div class="sim-bar" aria-label="模拟服务端错误"><span>模拟服务端响应：</span><button class="btn" type="button" data-sim-code="1001" data-target="od-alert" data-detail="details.reason = org_has_apps；details.apps[] = mp_app_7f3kq9d2, mp_app_2m8xr4tw …">1001 org_has_apps</button></div></form></div>
+  <div class="dlg-foot"><button class="btn" type="button" data-close>取消</button><button class="btn danger solid" type="button" data-submit="f-od" data-toast="组织已删除">删除</button></div></dialog>
+<div class="toast-region" id="toast-region" aria-live="polite"></div>
+<script src="assets/app.js"></script>
+</body>
+</html>

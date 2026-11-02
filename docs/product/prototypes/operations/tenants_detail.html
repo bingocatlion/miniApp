@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>租户详情 · Owl 运营后台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: tenants_detail   path: /tenants/detail/:tnt   （consoles.md §6.3；原型用 ?tnt=）
+  meta.roles: PlatformAdmin、PlatformFinance、PlatformAuditor、PlatformSecurity
+  页签（?tab=）: plan 套餐配额 / domains 域名 / members 成员 / usage 用量 / audit 审计
+  读方法: admin.tenants.get（仅 PlatformAdmin，冲突 C-01）、admin.domains.list（仅 PlatformOps）、admin.audit.list
+  按钮码: admin.tenants.update、admin.tenants.plan.set、admin.tenants.suspend / unsuspend / tombstone（第二审批）
+  用户故事: US-TNT-03/04，AC-TNT-06/07/08
+-->
+<body data-route="tenants_detail">
+<main id="page">
+
+  <!-- 页面头：名称 / 状态 / 动作随 ?tnt= 渲染 -->
+  <div class="page-head">
+    <div>
+      <div class="row"><h1 id="t-name">星河零售</h1><span id="t-state" class="tag success">active</span></div>
+      <p class="mono" id="t-ref">mp_tnt_01HZY8XK</p>
+      <div class="meta-line">读 <code>admin.tenants.get</code> · revision <code>7</code> · 创建 2026-03-14 10:21 · system tenant 视角跨租户只读（<code>mp_ops_readonly</code>）</div>
+    </div>
+    <div class="actions">
+      <a class="btn" href="tenants.html">返回列表</a>
+      <button class="btn" data-act data-perm="admin.tenants.update" data-title="编辑租户" data-form="#tpl-update" data-ok="租户资料已更新">编辑</button>
+      <button class="btn" data-act data-perm="admin.tenants.plan.set" data-title="改套餐" data-form="#tpl-plan" data-ok="套餐已更新，plan.changed 已通知 TenantOwner">改套餐</button>
+      <button class="btn danger" data-show-when="active" data-act data-danger data-perm="admin.tenants.suspend" data-title="封禁租户" data-reason="required" data-approval-src="catalog §5；permissions.json secondApprover；state-machines §8" data-desc="&lt;div class='alert danger'&gt;&lt;div class='grow'&gt;批准执行后该租户所有面返回 &lt;code&gt;1301&lt;/code&gt;，分发清单返回 &lt;code&gt;3301&lt;/code&gt;，&lt;code&gt;dist.launch.check&lt;/code&gt; 返回 &lt;code&gt;allowed=false, reason=suspended&lt;/code&gt;。&lt;/div&gt;&lt;/div&gt;">封禁</button>
+      <button class="btn danger" data-show-when="suspended" data-act data-danger data-perm="admin.tenants.unsuspend" data-title="解封租户" data-reason="required" data-approval-src="permissions.json secondApprover / catalog §5；state-machines §8 未列（冲突 C-05）">解封</button>
+      <button class="btn danger" data-show-when="suspended active" data-act data-danger data-perm="admin.tenants.tombstone" data-title="墓碑化租户" data-reason="required" data-desc="&lt;div class='alert danger'&gt;&lt;div class='grow'&gt;tombstoned 后保留 90 天再物理删除；通常由 TenantOwner 发起 &lt;code&gt;tenant.tombstone.request&lt;/code&gt;。&lt;/div&gt;&lt;/div&gt;">墓碑化</button>
+    </div>
+  </div>
+
+  <div class="gap-note"><b>冲突 C-01：</b>本页 meta.roles 含 PlatformFinance / PlatformAuditor / PlatformSecurity，但 <code>admin.tenants.get</code> 仅 PlatformAdmin 可调；下方「租户资料」按读门控对其他角色隐藏。</div>
+
+  <div data-tabs-root>
+    <div class="tabs collapsible" data-tabs data-sync-url>
+      <button data-tab="plan">套餐配额</button>
+      <button data-tab="domains">域名</button>
+      <button data-tab="members">成员</button>
+      <button data-tab="usage">用量</button>
+      <button data-tab="audit">审计</button>
+    </div>
+
+    <!-- ========== 套餐配额 ========== -->
+    <div data-panel="plan">
+      <section class="card" data-region="tenant-info" data-read="admin.tenants.get" data-read-label="租户资料与套餐">
+        <div class="card-title"><h2>租户资料</h2></div>
+        <dl class="desc">
+          <div><dt>名称</dt><dd id="d-name">星河零售</dd></div>
+          <div><dt>tenant_ref</dt><dd class="mono" id="d-ref">mp_tnt_01HZY8XK</dd></div>
+          <div><dt>状态</dt><dd id="d-state">active</dd></div>
+          <div><dt>默认语言</dt><dd>zh-CN</dd></div>
+          <div><dt>Owner</dt><dd>陈明 chen.ming@xinghe-retail.cn</dd></div>
+          <div><dt>审核模式</dt><dd><code>tenant_then_platform</code>（租户无覆盖）</dd></div>
+        </dl>
+        <div class="card-title mt-16"><h2>当前套餐：<span id="d-plan">标准版</span> <span class="hint">plan_standard · 套餐模板值，租户无单独覆盖</span></h2><a class="btn text" href="plans.html">查看模板 →</a></div>
+        <dl class="desc">
+          <div><dt>宿主 App 数</dt><dd>5</dd></div>
+          <div><dt>组织 / 席位</dt><dd>50 / 200</dd></div>
+          <div><dt>小程序数</dt><dd>200</dd></div>
+          <div><dt>单包 / 总包</dt><dd>8 MB / 40 MB</dd></div>
+          <div><dt>对象存储</dt><dd>100 GB</dd></div>
+          <div><dt>审核模式</dt><dd>tenant_then_platform · 抽审 20%</dd></div>
+          <div><dt>搜索</dt><dd>multilingual</dd></div>
+          <div><dt>统计保留</dt><dd>90 天</dd></div>
+          <div><dt>自定义域名 / 品牌</dt><dd>是 / 是</dd></div>
+          <div><dt>语言数</dt><dd>3</dd></div>
+          <div><dt>文件（每小程序）</dt><dd>10 GB / 200 MB</dd></div>
+          <div><dt>IM 等级 / 消息月配额</dt><dd>support / 1,000,000</dd></div>
+          <div><dt>授权中心</dt><dd>standard</dd></div>
+          <div><dt>媒体任务 / 月</dt><dd>500,000</dd></div>
+          <div><dt>限流 / 审计保留 / 设备</dt><dd>600 rpm / 365 天 / 10</dd></div>
+        </dl>
+      </section>
+      <section class="card">
+        <div class="card-title"><h2>配额用量 <span class="hint">&gt; 80% 黄、&gt; 95% 红</span></h2></div>
+        <div class="quota-row"><span>max_miniapps</span><div class="progress"><i style="width:43.5%"></i></div><span class="right">87 / 200</span></div>
+        <div class="quota-row"><span>max_host_apps</span><div class="progress warn"><i style="width:80%"></i></div><span class="right">4 / 5</span></div>
+        <div class="quota-row"><span>max_orgs</span><div class="progress"><i style="width:36%"></i></div><span class="right">18 / 50</span></div>
+        <div class="quota-row"><span>max_seats</span><div class="progress"><i style="width:61%"></i></div><span class="right">122 / 200</span></div>
+        <div class="quota-row"><span>storage_quota_gb</span><div class="progress bad"><i style="width:96%"></i></div><span class="right">96 / 100 GB</span></div>
+        <div class="quota-row"><span>max_messages_month</span><div class="progress"><i style="width:22%"></i></div><span class="right">22.4 万 / 100 万</span></div>
+        <div class="gap-note"><b>缺口 G-03：</b>用量来自 <code>quota_usage</code> 表，但运营面没有读取方法（只有租户面 <code>tenant.usage.get</code>、开发者面 <code>dev.usage.get</code>）。数据为示意。</div>
+      </section>
+    </div>
+
+    <!-- ========== 域名 ========== -->
+    <div data-panel="domains">
+      <section class="card" data-region="tenant-domains" data-read="admin.domains.list" data-read-label="租户域名">
+        <div class="card-title"><h2>自定义域名 <span class="hint">admin.domains.list（按租户过滤）</span></h2><a class="btn text" href="domains.html">去域名与证书 →</a></div>
+        <div class="table-wrap"><table class="table">
+          <thead><tr><th>域名</th><th>kind</th><th>状态</th><th>验证时间</th><th>cert_ref</th></tr></thead>
+          <tbody>
+            <tr><td>console.xinghe-retail.cn</td><td><code>console</code></td><td><span class="tag success">active</span></td><td>2026-04-02 14:11</td><td class="mono">cert/xinghe-console-2026</td></tr>
+            <tr><td>auth.xinghe-retail.cn</td><td><code>auth_issuer</code></td><td><span class="tag info">verified</span></td><td>2026-10-30 09:40</td><td class="muted">—（待运维激活）</td></tr>
+          </tbody>
+        </table></div>
+      </section>
+      <div class="gap-note"><b>冲突 C-01 / 缺口 G-03：</b><code>admin.domains.list</code> 仅授予 PlatformOps，而本页 meta.roles 不含 PlatformOps；本页签对本页的全部可见角色都被读门控隐藏。catalog 也未定义 <code>?tenant=</code> 过滤参数。</div>
+    </div>
+
+    <!-- ========== 成员 ========== -->
+    <div data-panel="members">
+      <section class="card" data-region="tenant-members" data-empty="暂无成员数据">
+        <div class="card-title"><h2>租户成员</h2></div>
+        <div class="state-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-4 3-6 7-6s7 2 7 6"/></svg>
+          <h4>契约缺口：无运营面成员读写方法</h4>
+          <p>租户成员只有租户面 <code>tenant.members.*</code>（TenantOwner / TenantAdmin）。</p>
+        </div>
+        <div class="gap-note"><b>缺口 G-03：</b>consoles §6.3 要求本页有「成员」页签，架构 K 节要求「租户所有者任命」，但 catalog §5 没有 <code>admin.tenants.members.*</code> 或任命 Owner 的方法。原型不虚构该功能。</div>
+      </section>
+    </div>
+
+    <!-- ========== 用量 ========== -->
+    <div data-panel="usage">
+      <section class="card" data-region="tenant-usage">
+        <div class="card-title"><h2>用量趋势（近 30 天）</h2></div>
+        <svg class="chart" viewBox="0 0 640 180" role="img" aria-label="对象存储用量趋势">
+          <g stroke="#eef0f3"><line x1="40" y1="20" x2="630" y2="20"/><line x1="40" y1="80" x2="630" y2="80"/><line x1="40" y1="140" x2="630" y2="140"/></g>
+          <g><text x="8" y="24">100</text><text x="14" y="84">50</text><text x="22" y="144">0</text></g>
+          <polyline fill="none" stroke="#d48806" stroke-width="2.5" points="40,62 120,58 200,52 280,47 360,40 440,35 520,30 630,24"/>
+          <text x="40" y="170">10-03</text><text x="590" y="170">11-01</text>
+        </svg>
+        <p class="small muted">对象存储（GB），接近 100 GB 上限；发布门禁 <code>quota</code> 将拦截新发布（state-machines §4）。</p>
+        <div class="gap-note"><b>缺口 G-03：</b>运营面没有用量读方法，数据为示意。</div>
+      </section>
+    </div>
+
+    <!-- ========== 审计 ========== -->
+    <div data-panel="audit">
+      <section class="card" data-region="tenant-audit" data-read="admin.audit.list" data-read-label="租户审计">
+        <div class="card-title"><h2>该租户审计记录 <span class="hint">admin.audit.list（按 tenant 过滤）</span></h2><a class="btn text" href="audit.html">全平台审计 →</a></div>
+        <div class="table-wrap"><table class="table">
+          <thead><tr><th>时间</th><th>面</th><th>操作者</th><th>方法 ID</th><th>对象</th><th class="hide-sm">request_id</th></tr></thead>
+          <tbody>
+            <tr><td>2026-11-02 09:14</td><td>tenant</td><td>chen.ming</td><td><code>tenant.apps.force_offline</code></td><td class="mono">mp_app_01J8KQ2</td><td class="mono hide-sm">0192f3a1-…-7b2</td></tr>
+            <tr><td>2026-11-01 17:40</td><td>admin</td><td>qian.yu</td><td><code>admin.tenants.plan.set</code></td><td class="mono">mp_tnt_01HZY8XK</td><td class="mono hide-sm">0192f2c0-…-1aa</td></tr>
+            <tr><td>2026-10-31 11:02</td><td>dev</td><td>wu.tao</td><td><code>dev.releases.create</code></td><td class="mono">mp_rel_01J8M7A</td><td class="mono hide-sm">0192ef91-…-c03</td></tr>
+          </tbody>
+        </table></div>
+        <div class="gap-note"><b>缺口 G-17：</b><code>admin.audit.list</code> 的过滤参数（tenant、surface、actor、action、时间）在 catalog 中未定义。</div>
+      </section>
+    </div>
+  </div>
+
+  <!-- 表单模板 -->
+  <template id="tpl-update">
+    <div class="form cols-2">
+      <div class="field"><label><span class="req">*</span>名称</label><input type="text" required value="星河零售"></div>
+      <div class="field"><label>默认语言</label><select><option>zh-CN</option><option>en-US</option><option>ja-JP</option></select></div>
+      <input type="hidden" name="expected_revision" value="7">
+    </div>
+  </template>
+  <template id="tpl-plan">
+    <div class="form">
+      <div class="field"><label><span class="req">*</span>新套餐</label><select required><option>基础版（plan_basic）</option><option selected>标准版（plan_standard）</option><option>企业版（plan_enterprise）</option></select><div class="help">降级后超出部分不回收，后续创建类动作返回 1304（AC-TNT-06）。</div></div>
+      <div class="gap-note"><b>缺口 G-05：</b><code>PUT /tenants/{tnt}/plan</code> 载荷未定义。</div>
+    </div>
+  </template>
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+/* 按 ?tnt= 渲染租户名称、状态与可用动作（状态机 §5） */
+(function () {
+  var m = /[?&]tnt=([^&]+)/.exec(location.search);
+  var ref = m ? decodeURIComponent(m[1]) : 'mp_tnt_01HZY8XK';
+  var t = (Owl.TENANTS.filter(function (x) { return x.ref === ref; })[0]) || Owl.TENANTS[0];
+  var cls = { active: 'success', pending: 'warning', suspended: 'danger', tombstoned: 'muted' }[t.state];
+  document.getElementById('t-name').textContent = t.name;
+  document.getElementById('d-name').textContent = t.name;
+  document.getElementById('t-ref').textContent = t.ref;
+  document.getElementById('d-ref').textContent = t.ref;
+  document.getElementById('d-state').textContent = t.state;
+  document.getElementById('d-plan').textContent = t.plan;
+  var st = document.getElementById('t-state'); st.className = 'tag ' + cls; st.textContent = t.state;
+  Array.prototype.forEach.call(document.querySelectorAll('[data-act]'), function (b) {
+    b.setAttribute('data-target', t.ref);
+    b.setAttribute('data-title', b.getAttribute('data-title') + ' · ' + t.name);
+    if (b.hasAttribute('data-danger')) b.setAttribute('data-confirm-name', t.name);
+    var when = b.getAttribute('data-show-when');
+    if (when && when.split(' ').indexOf(t.state) < 0) b.remove();
+  });
+})();
+</script>
+</body>
+</html>

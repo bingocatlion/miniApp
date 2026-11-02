@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>角色 · Owl 运营后台</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  /* 双列穿梭框（NTransfer 示意） */
+  .transfer { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; }
+  .transfer select { min-height: 200px; }
+  .transfer .mid { display: flex; flex-direction: column; gap: 6px; }
+</style>
+</head>
+<!--
+  路由 key: access_roles   path: /access/roles   （consoles.md §6.3，[搬: api/casbin.rs]）
+  meta.roles: PlatformAdmin
+  读方法: admin.roles.list
+  按钮码: admin.roles.create / update / delete / assign / unassign
+  相关: authn-authz §3（Casbin 模型，g = 用户→角色，dom）、§4（角色 → 策略种子）
+-->
+<body data-route="access_roles">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>角色</h1>
+      <p>Casbin 角色与用户分配。平台角色在 <code>*</code> 域（跨租户），用户分配写入 <code>g, u:{id}, &lt;role&gt;, *</code>。种子角色由 permissions.json 生成。</p>
+      <div class="meta-line">读 <code>admin.roles.list</code> · 写 <code>admin.roles.create</code> <code>admin.roles.update</code> <code>admin.roles.delete</code> <code>admin.roles.assign</code> <code>admin.roles.unassign</code></div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" data-act data-perm="admin.roles.create" data-title="新建角色" data-form="#tpl-role" data-ok="角色已创建；在「Casbin 策略」页为其追加 p 行">＋ 新建角色</button>
+    </div>
+  </div>
+
+  <section class="card" data-region="roles" data-form data-read="admin.roles.list" data-read-label="角色列表" data-empty="没有角色" data-empty-action="新建角色" data-empty-perm="admin.roles.create">
+    <div class="card-title"><h2>角色列表 <span class="hint">7 个（6 种子 + 1 自定义）</span></h2></div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>角色 id</th><th>名称</th><th>dom</th><th>来源</th><th class="num">p 行</th><th class="num">成员</th><th class="hide-md">说明</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">platform_admin</td><td>平台管理员</td><td><code>*</code></td><td><span class="tag info">种子</span></td><td class="num">68</td><td class="num">1</td><td class="hide-md">全租户；高危动作需第二审批</td>
+            <td class="nowrap"><button class="btn text" data-members="platform_admin">成员</button><button class="btn text" data-act data-perm="admin.roles.assign" data-title="分配成员 · platform_admin" data-target="platform_admin" data-form="#tpl-assign">分配</button><button class="btn text danger" data-perm="admin.roles.delete" data-danger disabled title="种子角色只读（G-19）">删除</button></td></tr>
+          <tr><td class="mono">platform_reviewer</td><td>平台复核员</td><td><code>*</code></td><td><span class="tag info">种子</span></td><td class="num">9</td><td class="num">2</td><td class="hide-md">合规复核与抽审</td>
+            <td class="nowrap"><button class="btn text" data-members="platform_reviewer">成员</button><button class="btn text" data-act data-perm="admin.roles.assign" data-title="分配成员 · platform_reviewer" data-target="platform_reviewer" data-form="#tpl-assign">分配</button><button class="btn text danger" data-perm="admin.roles.delete" data-danger disabled title="种子角色只读（G-19）">删除</button></td></tr>
+          <tr><td class="mono">platform_finance</td><td>财务</td><td><code>*</code></td><td><span class="tag info">种子</span></td><td class="num">8</td><td class="num">1</td><td class="hide-md">套餐、配额</td>
+            <td class="nowrap"><button class="btn text" data-members="platform_finance">成员</button><button class="btn text" data-act data-perm="admin.roles.assign" data-title="分配成员 · platform_finance" data-target="platform_finance" data-form="#tpl-assign">分配</button><button class="btn text danger" data-perm="admin.roles.delete" data-danger disabled title="种子角色只读（G-19）">删除</button></td></tr>
+          <tr><td class="mono">platform_security</td><td>风控安全</td><td><code>*</code></td><td><span class="tag info">种子</span></td><td class="num">18</td><td class="num">1</td><td class="hide-md">强制下架、封禁、Host Key 吊销</td>
+            <td class="nowrap"><button class="btn text" data-members="platform_security">成员</button><button class="btn text" data-act data-perm="admin.roles.assign" data-title="分配成员 · platform_security" data-target="platform_security" data-form="#tpl-assign">分配</button><button class="btn text danger" data-perm="admin.roles.delete" data-danger disabled title="种子角色只读（G-19）">删除</button></td></tr>
+          <tr><td class="mono">platform_auditor</td><td>审计</td><td><code>*</code></td><td><span class="tag info">种子</span></td><td class="num">6</td><td class="num">1</td><td class="hide-md">只读，导出全平台审计</td>
+            <td class="nowrap"><button class="btn text" data-members="platform_auditor">成员</button><button class="btn text" data-act data-perm="admin.roles.assign" data-title="分配成员 · platform_auditor" data-target="platform_auditor" data-form="#tpl-assign">分配</button><button class="btn text danger" data-perm="admin.roles.delete" data-danger disabled title="种子角色只读（G-19）">删除</button></td></tr>
+          <tr><td class="mono">platform_ops</td><td>平台运维</td><td><code>*</code></td><td><span class="tag info">种子</span></td><td class="num">15</td><td class="num">2</td><td class="hide-md">后端健康、索引重建、分析库切换</td>
+            <td class="nowrap"><button class="btn text" data-members="platform_ops">成员</button><button class="btn text" data-act data-perm="admin.roles.assign" data-title="分配成员 · platform_ops" data-target="platform_ops" data-form="#tpl-assign">分配</button><button class="btn text danger" data-perm="admin.roles.delete" data-danger disabled title="种子角色只读（G-19）">删除</button></td></tr>
+          <tr><td class="mono">tenant_content_moderator</td><td>租户内容巡检（自定义）</td><td><code>mp_tnt_01HZYA2M</code><span class="sub">青禾医疗</span></td><td><span class="tag warning">自定义</span></td><td class="num">3</td><td class="num">0</td><td class="hide-md">在 tenant_auditor 基础上追加 tenant.reviews.list/get</td>
+            <td class="nowrap"><button class="btn text" data-members="tenant_content_moderator">成员</button><button class="btn text" data-act data-perm="admin.roles.update" data-title="编辑角色 · tenant_content_moderator" data-target="tenant_content_moderator" data-form="#tpl-role-edit">编辑</button><button class="btn text danger" data-act data-danger data-perm="admin.roles.delete" data-title="删除角色 · tenant_content_moderator" data-target="tenant_content_moderator" data-confirm-name="tenant_content_moderator" data-desc="&lt;div class='alert danger'&gt;&lt;div class='grow'&gt;删除角色会同时移除其全部 p 行与 g 分配。&lt;/div&gt;&lt;/div&gt;">删除</button></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card" data-read="admin.roles.list" data-read-label="用户分配（g 行）">
+    <div class="card-title"><h2>用户分配（g 行） <span class="hint">平台域 *</span></h2></div>
+    <div class="mono-block">g, u:1001, platform_admin, *
+g, u:1002, platform_reviewer, *
+g, u:1031, platform_reviewer, *
+g, u:1003, platform_finance, *
+g, u:1004, platform_security, *
+g, u:1005, platform_auditor, *
+g, u:1024, platform_ops, *
+g, u:1017, platform_ops, *      # 账号已 disabled，分配保留</div>
+    <div class="table-wrap mt-12">
+      <table class="table" style="min-width:560px">
+        <thead><tr><th>用户</th><th>角色</th><th>dom</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr><td>高云 <span class="mono muted">u:1024</span></td><td class="mono">platform_ops</td><td><code>*</code></td><td><button class="btn text danger" data-act data-danger data-perm="admin.roles.unassign" data-title="移除分配 · 高云 / platform_ops" data-target="g, u:1024, platform_ops, *" data-reason="required">移除</button></td></tr>
+          <tr><td>马驰 <span class="mono muted">u:1017</span></td><td class="mono">platform_ops</td><td><code>*</code></td><td><button class="btn text danger" data-act data-danger data-perm="admin.roles.unassign" data-title="移除分配 · 马驰 / platform_ops" data-target="g, u:1017, platform_ops, *" data-reason="required">移除</button></td></tr>
+          <tr><td>林骁 <span class="mono muted">u:1001</span></td><td class="mono">platform_admin</td><td><code>*</code></td><td><button class="btn text danger" data-act data-danger data-perm="admin.roles.unassign" data-title="移除分配 · 林骁 / platform_admin" data-target="g, u:1001, platform_admin, *" data-reason="required" data-self="lin.xiao" data-self-reason="不能移除自己的 platform_admin（原型假设，防止锁死）">移除</button></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="gap-note"><b>冲突 C-22：</b>authn-authz §4 写 <code>platform_admin</code> =「以上全部」（含 platform_ops 的 <code>admin.domains.* / signing_keys.* / search.indexes.* / analytics.backend.* / system.*</code>），但 permissions.json 中这 13 个方法只授予 PlatformOps，PlatformAdmin 的 p 行为 68 条（表中按 permissions.json 计数）。</div>
+    <div class="gap-note"><b>缺口 G-19：</b>authn-authz §4 只说明 <code>admin.policies.*</code> 不能改种子策略；种子<em>角色</em>能否改名 / 删除未说明。原型假设种子角色只读（删除禁用），仅可分配成员。</div>
+    <div class="gap-note"><b>冲突 C-14：</b>user-stories 附录 A 规定 permissions.json 有 <code>roles</code> / <code>routes</code> 键，实际文件只有 <code>roleSets</code> / <code>methods</code>，角色的 label / surface 无单源。</div>
+  </section>
+
+  <template id="tpl-role">
+    <div class="form cols-2">
+      <div class="field"><label><span class="req">*</span>角色 id（snake_case）</label><input type="text" required placeholder="tenant_content_moderator"><div class="help">仅允许 <code>tenant_*</code> / <code>developer_*</code> 自定义追加（原型假设，与策略页规则一致）。</div></div>
+      <div class="field"><label><span class="req">*</span>名称</label><input type="text" required placeholder="租户内容巡检"></div>
+      <div class="field"><label><span class="req">*</span>dom</label><select required><option value="">请选择租户域</option><option>mp_tnt_01HZY8XK 星河零售</option><option>mp_tnt_01HZYA2M 青禾医疗</option><option>mp_tnt_01HZYG9W 云杉文旅</option></select></div>
+      <div class="field"><label>继承（g, role, 被继承角色, dom）</label><select><option value="">无</option><option>tenant_auditor</option><option>tenant_reviewer</option></select></div>
+      <div class="field span-2"><label>说明</label><textarea placeholder="用途说明"></textarea></div>
+    </div>
+  </template>
+  <template id="tpl-role-edit">
+    <div class="form cols-2">
+      <div class="field"><label>角色 id</label><input type="text" value="tenant_content_moderator" disabled></div>
+      <div class="field"><label><span class="req">*</span>名称</label><input type="text" required value="租户内容巡检（自定义）"></div>
+      <div class="field span-2"><label>说明</label><textarea>在 tenant_auditor 基础上追加 tenant.reviews.list/get</textarea></div>
+    </div>
+  </template>
+  <template id="tpl-assign">
+    <div class="transfer">
+      <div class="field"><label>可选用户（active 控制台账号）</label><select multiple aria-label="可选用户"><option>许宁 u:1031</option><option>周岚 u:1002</option><option>钱语 u:1003</option><option>韩锋 u:1004</option><option>宋雯 u:1005</option></select></div>
+      <div class="mid"><button class="btn sm" type="button">→</button><button class="btn sm" type="button">←</button></div>
+      <div class="field"><label>已分配</label><select multiple aria-label="已分配"><option>高云 u:1024</option></select></div>
+    </div>
+    <p class="help mt-8">右移 = <code>admin.roles.assign</code>，左移 = <code>admin.roles.unassign</code>；提交时按差集逐条调用。</p>
+  </template>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+  // 穿梭框左右移动（仅前端示意）
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.transfer .mid button'); if (!b) return;
+    var sels = b.closest('.transfer').querySelectorAll('select');
+    var from = b.textContent === '→' ? sels[0] : sels[1], to = b.textContent === '→' ? sels[1] : sels[0];
+    Array.prototype.slice.call(from.selectedOptions).forEach(function (o) { to.appendChild(o); });
+  });
+  // 查看成员抽屉
+  var MEMBERS = { platform_admin: ['林骁 u:1001'], platform_reviewer: ['周岚 u:1002', '许宁 u:1031'], platform_finance: ['钱语 u:1003'], platform_security: ['韩锋 u:1004'], platform_auditor: ['宋雯 u:1005'], platform_ops: ['高云 u:1024', '马驰 u:1017（disabled）'], tenant_content_moderator: [] };
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-members]'); if (!b) return;
+    var r = b.getAttribute('data-members'), list = MEMBERS[r] || [];
+    Owl.drawer({ title: '成员 · ' + r, html: list.length ? '<ul>' + list.map(function (m) { return '<li>' + Owl.esc(m) + '</li>'; }).join('') + '</ul>' : '<div class="state-box"><h4>暂无成员</h4></div>' });
+  });
+</script>
+</body>
+</html>

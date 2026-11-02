@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>通知模板 · Owl 运营后台</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  .preview { border: 1px solid var(--border); border-radius: 6px; background: #fafbfc; }
+  .preview .mail-head { padding: 10px 12px; border-bottom: 1px solid var(--border); font-size: 13px; }
+  .preview .mail-body { padding: 14px 16px; background: #fff; font-size: 13px; min-height: 160px; }
+  .tpl-list tr { cursor: pointer; }
+  .tpl-list tr.sel td { background: var(--primary-weak); }
+</style>
+</head>
+<!--
+  路由 key: notify-templates   path: /notify-templates   （consoles.md §6.3）
+  meta.roles: PlatformAdmin
+  读方法: admin.notifications.templates.list、admin.notifications.templates.get
+  按钮码: admin.notifications.templates.put、admin.notifications.templates.delete
+  规则: mp-notify §5（mail_template(template, locale, tenant_id, subject, body, revision)；平台模板 tenant_id = system；租户覆盖行由 PlatformAdmin 经 X-Tenant-Id 维护；查找 (租户,语言)→(system,语言)→(system,zh-CN)；minijinja 自动转义）、§6（控制台事件目录）
+-->
+<body data-route="notify-templates">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>通知模板</h1>
+      <p>控制台邮件模板（站内信使用 <code>notify.{kind}</code> 前端词条）。当前作用域：<b data-tenant-name></b> —— 未设置 <code>X-Tenant-Id</code> 时编辑平台模板（system），切换顶栏租户后编辑该租户的覆盖模板。</p>
+      <div class="meta-line">读 <code>admin.notifications.templates.list</code> <code>admin.notifications.templates.get</code> · 写 <code>admin.notifications.templates.put</code> <code>admin.notifications.templates.delete</code></div>
+    </div>
+  </div>
+
+  <div class="split">
+    <section class="card" data-region="templates" data-read="admin.notifications.templates.list" data-read-label="模板列表" data-empty="没有模板">
+      <div class="card-title"><h2>模板列表 <span class="hint">14 个事件 × 3 种语言</span></h2></div>
+      <div class="filters">
+        <select id="f-locale" aria-label="语言"><option>zh-CN</option><option>en-US</option><option>ja-JP</option></select>
+        <input type="search" placeholder="模板名" aria-label="模板名">
+      </div>
+      <div class="table-wrap">
+        <table class="table tpl-list" style="min-width:520px">
+          <thead><tr><th>template</th><th>收件人</th><th>zh-CN</th><th>en-US</th><th>ja-JP</th></tr></thead>
+          <tbody data-tenant-scope>
+            <tr class="sel" data-tpl="approval.requested"><td class="mono">approval.requested</td><td>具备审批角色的其他人</td><td><span class="tag success plain">system</span></td><td><span class="tag success plain">system</span></td><td><span class="tag success plain">system</span></td></tr>
+            <tr data-tpl="review.submitted"><td class="mono">review.submitted</td><td>租户审核员 / 平台复核员（15 分钟汇总）</td><td><span class="tag success plain">system</span></td><td><span class="tag success plain">system</span></td><td><span class="tag muted plain">回落 zh-CN</span></td></tr>
+            <tr data-tpl="review.decided"><td class="mono">review.decided</td><td>提交人 + 组织 Admin</td><td><span class="tag success plain">system</span></td><td><span class="tag success plain">system</span></td><td><span class="tag success plain">system</span></td></tr>
+            <tr data-tpl="review.overdue"><td class="mono">review.overdue</td><td>TenantAdmin / PlatformAdmin</td><td><span class="tag success plain">system</span></td><td><span class="tag success plain">system</span></td><td><span class="tag muted plain">回落 zh-CN</span></td></tr>
+            <tr data-tpl="org.pending_approval"><td class="mono">org.pending_approval</td><td>租户 tenant_admin</td><td><span class="tag success plain">system</span></td><td><span class="tag success plain">system</span></td><td><span class="tag success plain">system</span></td></tr>
+            <tr data-tpl="tenant.application.submitted"><td class="mono">tenant.application.submitted</td><td>PlatformAdmin</td><td><span class="tag success plain">system</span></td><td><span class="tag muted plain">回落 zh-CN</span></td><td><span class="tag muted plain">回落 zh-CN</span></td></tr>
+            <tr data-tpl="plan.changed"><td class="mono">plan.changed</td><td>TenantOwner</td><td><span class="tag success plain">system</span></td><td><span class="tag success plain">system</span></td><td><span class="tag success plain">system</span></td></tr>
+            <tr data-tpl="tenant.suspended"><td class="mono">tenant.suspended</td><td>TenantOwner</td><td><span class="tag success plain">system</span></td><td><span class="tag success plain">system</span></td><td><span class="tag success plain">system</span></td></tr>
+            <tr data-tpl="domain.verified"><td class="mono">domain.verified</td><td>TenantOwner</td><td><span class="tag success plain">system</span></td><td><span class="tag success plain">system</span></td><td><span class="tag muted plain">回落 zh-CN</span></td></tr>
+            <tr data-tpl="domain.issue_cert"><td class="mono">domain.issue_cert</td><td>PlatformOps</td><td><span class="tag success plain">system</span></td><td><span class="tag muted plain">回落 zh-CN</span></td><td><span class="tag muted plain">回落 zh-CN</span></td></tr>
+            <tr data-tpl="host_key.rotated"><td class="mono">host_key.rotated</td><td>TenantHostAdmin</td><td><span class="tag success plain">system</span></td><td><span class="tag success plain">system</span></td><td><span class="tag success plain">system</span></td></tr>
+            <tr data-tpl="webhook.disabled"><td class="mono">webhook.disabled</td><td>组织 Admin</td><td><span class="tag success plain">system</span></td><td><span class="tag success plain">system</span></td><td><span class="tag success plain">system</span></td></tr>
+            <tr data-tpl="member.invited"><td class="mono">member.invited</td><td>被邀请邮箱</td><td><span class="tag success plain">system</span></td><td><span class="tag success plain">system</span></td><td><span class="tag success plain">system</span></td></tr>
+            <tr data-tpl="member.invited" data-tenant="mp_tnt_01HZYA2M"><td class="mono">member.invited<span class="sub">青禾医疗覆盖</span></td><td>被邀请邮箱</td><td><span class="tag warning plain">租户覆盖</span></td><td><span class="tag muted plain">回落 system</span></td><td><span class="tag muted plain">回落 system</span></td></tr>
+            <tr data-tpl="native.otp"><td class="mono">native.otp</td><td>终端用户（邮件或短信）</td><td><span class="tag success plain">system</span></td><td><span class="tag success plain">system</span></td><td><span class="tag success plain">system</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card" data-region="editor" data-form data-read="admin.notifications.templates.get" data-read-label="模板编辑器">
+      <div class="card-title"><h2>编辑 · <span class="mono" id="ed-name">approval.requested</span> / <span id="ed-locale">zh-CN</span></h2><span class="hint">revision 4</span></div>
+      <form class="form" onsubmit="return false">
+        <div class="field"><label><span class="req">*</span>主题 subject</label><input type="text" id="ed-subject" value="【Owl】{{ requester }} 申请「{{ action_label }}」，等待你的第二审批"></div>
+        <div class="field"><label><span class="req">*</span>正文 body（minijinja，自动 HTML 转义）</label>
+          <textarea id="ed-body" style="min-height:170px;font-family:var(--mono);font-size:12px">&lt;p&gt;{{ approver_name }}，你好：&lt;/p&gt;
+&lt;p&gt;{{ requester }} 于 {{ requested_at }} 发起高危操作「{{ action_label }}」，对象 {{ resource_ref }}。&lt;/p&gt;
+&lt;p&gt;申请原因：{{ reason }}&lt;/p&gt;
+&lt;p&gt;该申请将于 {{ expires_at }} 过期（24 小时）。请在运营后台「双人审批」中处理。&lt;/p&gt;
+&lt;p&gt;审批编号：{{ approval_id }}&lt;/p&gt;</textarea></div>
+        <div class="field"><div class="label">可用参数</div>
+          <div class="row" id="ed-params"><code>approver_name</code><code>requester</code><code>requested_at</code><code>action_label</code><code>resource_ref</code><code>reason</code><code>expires_at</code><code>approval_id</code></div></div>
+        <input type="hidden" name="expected_revision" value="4">
+        <div class="row">
+          <button class="btn primary" data-act data-perm="admin.notifications.templates.put" data-title="保存模板" data-target="approval.requested / zh-CN / system" data-ok="模板已保存（revision 5）">保存</button>
+          <button class="btn danger" data-act data-danger data-perm="admin.notifications.templates.delete" data-title="删除模板" data-target="approval.requested / zh-CN" data-desc="&lt;p&gt;删除租户覆盖后回落 system 模板；删除 system 语言模板后回落 (system, zh-CN)。&lt;b&gt;不建议删除 system zh-CN&lt;/b&gt;，它是最终回落。&lt;/p&gt;">删除</button>
+        </div>
+      </form>
+      <h3 class="mt-16 mb-8">实时预览 <span class="small muted">（示例参数）</span></h3>
+      <div class="preview">
+        <div class="mail-head"><div class="small muted">收件人：林骁 &lt;lin.xiao@owl-ops.example.com&gt;</div><b id="pv-subject"></b></div>
+        <div class="mail-body" id="pv-body"></div>
+      </div>
+      <p class="small muted mt-8">查找顺序：(租户, 语言) → (system, 语言) → (system, zh-CN)；收件人语言：<code>users.locale</code> → 租户 <code>default_locale</code> → zh-CN。同一收件人同模板 15 分钟内多条合并为一封。</p>
+      <div class="gap-note"><b>缺口 G-10：</b>catalog 路径为 <code>/notify/templates/{id}</code>，但表 <code>mail_template</code> 主键是 <code>(template, locale, tenant_id)</code>，没有 id 列；<code>{id}</code> 如何编码 locale 与租户未定义。原型按「模板名 + 语言 + X-Tenant-Id」理解。</div>
+      <div class="gap-note"><b>缺口 G-32：</b>mp-notify §5 说 body「存预编译 HTML（MJML 在管理端编译）」，但运营后台没有 MJML 编辑 / 编译的设计，也未说明每个模板的可用参数清单来源。原型直接编辑 HTML。</div>
+    </section>
+  </div>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+  // 实时预览：用示例参数替换 {{ var }}，并对参数值做 HTML 转义（模拟 minijinja 自动转义）
+  var SAMPLE = { approver_name: '林骁', requester: '韩锋', requested_at: '2026-11-02 10:05', action_label: '封禁租户', resource_ref: 'mp_tnt_01HZYC7Q（蓝鲸出行）', reason: '多次违规分发 <script> 注入包', expires_at: '2026-11-03 10:05', approval_id: 'apv_01J9R2KX7M' };
+  function render(tpl, escape) { return tpl.replace(/\{\{\s*(\w+)\s*\}\}/g, function (_, k) { var v = SAMPLE[k] == null ? '{{ ' + k + ' }}' : SAMPLE[k]; return escape ? Owl.esc(v) : v; }); }
+  function refresh() {
+    document.getElementById('pv-subject').textContent = render(document.getElementById('ed-subject').value, false);
+    document.getElementById('pv-body').innerHTML = render(document.getElementById('ed-body').value, true);
+  }
+  document.getElementById('ed-subject').addEventListener('input', refresh);
+  document.getElementById('ed-body').addEventListener('input', refresh);
+  refresh();
+  // 选择模板行 → admin.notifications.templates.get
+  document.querySelector('.tpl-list').addEventListener('click', function (e) {
+    var tr = e.target.closest('tr[data-tpl]'); if (!tr) return;
+    document.querySelectorAll('.tpl-list tr').forEach(function (r) { r.classList.remove('sel'); });
+    tr.classList.add('sel');
+    document.getElementById('ed-name').textContent = tr.getAttribute('data-tpl');
+    Owl.toast('已加载 <code>' + tr.getAttribute('data-tpl') + '</code>（admin.notifications.templates.get）');
+  });
+  document.getElementById('f-locale').addEventListener('change', function (e) { document.getElementById('ed-locale').textContent = e.target.value; });
+</script>
+</body>
+</html>

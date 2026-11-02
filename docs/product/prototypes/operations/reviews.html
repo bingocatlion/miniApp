@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>平台复核 · Owl 运营后台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: reviews   path: /reviews   （consoles.md §6.3；队列规格同 tenant §7.2，stage=platform，含“抽审”标签）
+  meta.roles: PlatformReviewer、PlatformAdmin
+  读方法: admin.reviews.list（GET /reviews?stage=platform）
+  按钮码: admin.reviews.claim / admin.reviews.release（裁决 admin.reviews.decide 在工作台）
+  可选: admin.realtime.credentials.issue（实时窗，feature im，VITE_MP_REALTIME=N 默认不含）
+  用户故事: US-REV-03；AC-REV-06/07/09/13/14
+-->
+<body data-route="reviews">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>平台复核队列</h1>
+      <p>review_mode = <code>platform_only</code>（全量平台审核）或 <code>tenant_then_platform</code> 中被抽审命中（<code>sampled=true</code>）的版本进入本队列。领取后 2h 未裁决自动释放为 pending（AC-REV-07）。</p>
+      <div class="meta-line">读 <code>admin.reviews.list?stage=platform</code> · 写 <code>admin.reviews.claim</code> <code>admin.reviews.release</code> <code>admin.reviews.decide</code></div>
+    </div>
+    <div class="actions">
+      <!-- 实时窗：feature im，默认构建 VITE_MP_REALTIME=N，按钮仅示意 -->
+      <button class="btn" id="btn-realtime" title="VITE_MP_REALTIME=N（默认构建不含 realtime 面）">实时窗（feature im）</button>
+    </div>
+  </div>
+
+  <!-- 统计条 -->
+  <div class="grid c4 mb-12">
+    <div class="stat"><div class="label">待领取 pending</div><div class="value">3</div><div class="sub">其中 1 条已过 due_at</div></div>
+    <div class="stat"><div class="label">已领取 claimed</div><div class="value">2</div><div class="sub">我领取 1 · 他人 1</div></div>
+    <div class="stat"><div class="label">抽审命中（sampled）</div><div class="value">3</div><div class="sub">来自 tenant_then_platform 租户</div></div>
+    <div class="stat"><div class="label">SLA</div><div class="value">48h</div><div class="sub">platform_settings.review_sla_hours</div></div>
+  </div>
+
+  <section class="card" data-region="reviews" data-read="admin.reviews.list" data-read-label="平台复核队列" data-empty="平台复核队列为空" data-tenant-scope>
+    <div class="card-title">
+      <h2>队列 <span class="hint">默认 created_at DESC · 当前范围：<span data-tenant-name></span></span></h2>
+    </div>
+    <div class="filters" role="search">
+      <input type="search" placeholder="小程序名 / app_id / 版本号" aria-label="关键字">
+      <select aria-label="状态"><option value="">全部状态</option><option>pending</option><option>claimed</option><option>expired（标记）</option></select>
+      <select aria-label="来源"><option value="">全部来源</option><option>抽审（sampled）</option><option>全量（platform_only）</option></select>
+      <select aria-label="租户"><option value="">全部租户（跟随顶栏 X-Tenant-Id）</option><option>星河零售</option><option>青禾医疗</option><option>北辰教育</option><option>云杉文旅</option></select>
+      <button class="btn">查询</button>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr><th>小程序</th><th>版本</th><th class="hide-sm">租户</th><th class="hide-sm">提交人</th><th class="hide-md">提交时间</th><th>due_at</th><th>状态</th><th>来源</th><th>操作</th></tr>
+        </thead>
+        <tbody>
+          <!-- 1. 已过期（expired 标记，仍可裁决 AC-REV-13） -->
+          <tr data-tenant="mp_tnt_01HZYA2M">
+            <td>青禾挂号<span class="sub mono">mp_app_01J7QH2K</span></td>
+            <td>v2.4.0<span class="sub">version_code 41</span></td>
+            <td class="hide-sm">青禾医疗</td>
+            <td class="hide-sm">wu.jie@qinghe-dev</td>
+            <td class="hide-md">2026-10-30 18:12</td>
+            <td><span data-countdown-min="-75"></span></td>
+            <td><span class="tag warning">pending</span> <span class="tag danger plain">expired</span></td>
+            <td><span class="tag primary">抽审</span><span class="sub">tenant_then_platform · 20%</span></td>
+            <td class="nowrap">
+              <button class="btn text" data-act data-perm="admin.reviews.claim" data-title="领取复核 · 青禾挂号 v2.4.0" data-target="rv_01J9Q3" data-ok="已领取（claimed_by = 我），2h 内未裁决将自动释放">领取</button>
+              <a class="btn text" href="reviews_detail.html?id=rv_01J9Q3">进入</a>
+            </td>
+          </tr>
+          <!-- 2. 待领取，全量（platform_only） -->
+          <tr data-tenant="mp_tnt_01HZYE4T">
+            <td>北辰选课<span class="sub mono">mp_app_01J8BC5N</span></td>
+            <td>v1.0.0<span class="sub">version_code 1</span></td>
+            <td class="hide-sm">北辰教育</td>
+            <td class="hide-sm">li.na@beichen-dev</td>
+            <td class="hide-md">2026-11-02 09:40</td>
+            <td><span data-countdown-min="2610"></span></td>
+            <td><span class="tag warning">pending</span></td>
+            <td><span class="tag info">全量</span><span class="sub">platform_only</span></td>
+            <td class="nowrap">
+              <button class="btn text" data-act data-perm="admin.reviews.claim" data-title="领取复核 · 北辰选课 v1.0.0" data-target="rv_01J9R1" data-ok="已领取">领取</button>
+              <a class="btn text" href="reviews_detail.html?id=rv_01J9R1">进入</a>
+            </td>
+          </tr>
+          <!-- 3. 本人提交（3202）：领取按钮禁用 -->
+          <tr data-tenant="mp_tnt_01HZY8XK">
+            <td>星河会员（内测组织）<span class="sub mono">mp_app_01J6XH9P</span></td>
+            <td>v0.9.3<span class="sub">version_code 12</span></td>
+            <td class="hide-sm">星河零售</td>
+            <td class="hide-sm"><span data-me-user></span><span class="sub">与当前账号相同（示意）</span></td>
+            <td class="hide-md">2026-11-01 21:05</td>
+            <td><span data-countdown-min="1980"></span></td>
+            <td><span class="tag warning">pending</span></td>
+            <td><span class="tag primary">抽审</span></td>
+            <td class="nowrap">
+              <button class="btn text self-row" data-act data-perm="admin.reviews.claim" data-title="领取复核 · 星河会员 v0.9.3" data-target="rv_01J9R4" data-self-reason="不能审核本人提交（3202 ReviewerConflict）">领取</button>
+              <a class="btn text" href="reviews_detail.html?id=rv_01J9R4&amp;scenario=self">进入</a>
+            </td>
+          </tr>
+          <!-- 4. 我已领取 -->
+          <tr data-tenant="mp_tnt_01HZYG9W">
+            <td>云杉景区导览<span class="sub mono">mp_app_01J5YS3D</span></td>
+            <td>v3.2.1<span class="sub">version_code 58</span></td>
+            <td class="hide-sm">云杉文旅</td>
+            <td class="hide-sm">sato.k@yunshan-dev</td>
+            <td class="hide-md">2026-11-01 14:22</td>
+            <td><span data-countdown-min="1600"></span></td>
+            <td><span class="tag primary">claimed</span><span class="sub"><span class="avatar">周</span>zhou.lan · 自动释放 <span data-countdown-min="83"></span></span></td>
+            <td><span class="tag info">全量</span><span class="sub">企业版（tenant_only，平台抽检）</span></td>
+            <td class="nowrap">
+              <button class="btn text danger" data-act data-perm="admin.reviews.release" data-danger data-claimer="zhou.lan" data-title="释放复核 · 云杉景区导览 v3.2.1" data-target="rv_01J9P8" data-ok="已释放为 pending">释放</button>
+              <a class="btn text" href="reviews_detail.html?id=rv_01J9P8&amp;scenario=mine">进入</a>
+            </td>
+          </tr>
+          <!-- 5. 他人已领取 -->
+          <tr data-tenant="mp_tnt_01HZY8XK">
+            <td>星河扫码购<span class="sub mono">mp_app_01J4XK8M</span></td>
+            <td>v5.0.0<span class="sub">version_code 77</span></td>
+            <td class="hide-sm">星河零售</td>
+            <td class="hide-sm">zhao.lei@xinghe-dev</td>
+            <td class="hide-md">2026-11-02 08:03</td>
+            <td><span data-countdown-min="2520"></span></td>
+            <td><span class="tag primary">claimed</span><span class="sub"><span class="avatar">林</span>lin.xiao · 自动释放 <span data-countdown-min="41"></span></span></td>
+            <td><span class="tag primary">抽审</span></td>
+            <td class="nowrap">
+              <button class="btn text danger" data-act data-perm="admin.reviews.release" data-danger data-claimer="lin.xiao" data-title="释放复核 · 星河扫码购 v5.0.0" data-target="rv_01J9R2" data-ok="已释放为 pending">释放</button>
+              <a class="btn text" href="reviews_detail.html?id=rv_01J9R2&amp;scenario=other">进入</a>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="pager"><span>第 1–5 条，共 5 条</span><div class="btn-group"><button class="btn" disabled>上一页</button><button class="btn" disabled>下一页</button></div></div>
+  </section>
+
+  <section class="card">
+    <div class="card-title"><h2>队列规则</h2></div>
+    <ul class="small">
+      <li><b>领取</b>：仅 <code>pending</code> 行显示；已被他人领取再领取会被拒绝（AC-REV-07）。</li>
+      <li><b>释放</b>：<code>claimed_by = 我</code> 或 PlatformAdmin 可释放（state-machines §2）；其余角色按钮禁用并说明原因。</li>
+      <li><b>本人提交</b>：<code>submitted_by = 我</code> 时领取按钮禁用，title「不能审核本人提交（3202）」。</li>
+      <li><b>due_at</b>：过期标红并带 <code>expired</code> 标记，状态不变、仍可裁决（AC-REV-13），同时站内信 <code>review.overdue</code> 通知 PlatformAdmin。</li>
+    </ul>
+    <div class="gap-note"><b>冲突 C-17：</b>运营账号是 <code>operator</code> 类账号，版本提交人是开发者账号，二者 user id 不同，3202 在运营面实际几乎不可触发；第 3 行仅按 consoles §7.2 演示自审拦截。</div>
+    <div class="gap-note"><b>缺口 G-06：</b><code>admin.realtime.credentials.issue</code>（第二审批）没有对应路由；本页右上「实时窗」按 consoles §7.2 作为可选抽屉示意。</div>
+  </section>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+  /* 页面脚本：本人提交行、释放权限（claimer 本人或 Admin）、实时窗抽屉 */
+  document.addEventListener('owl:render', function (e) {
+    var u = e.detail.user, role = e.detail.role;
+    document.querySelectorAll('.self-row').forEach(function (b) { b.setAttribute('data-self', u); b.disabled = true; b.title = b.getAttribute('data-self-reason'); });
+    document.querySelectorAll('[data-claimer]').forEach(function (b) {
+      if (!Owl.hasAuth('admin.reviews.release')) return;
+      var ok = b.getAttribute('data-claimer') === u || role === 'PlatformAdmin';
+      b.disabled = !ok;
+      if (!ok) b.title = '仅领取人（' + b.getAttribute('data-claimer') + '）或 PlatformAdmin 可释放';
+    });
+  });
+  document.getElementById('btn-realtime').addEventListener('click', function () {
+    Owl.drawer({
+      title: '实时审核窗（realtime 面，可选）',
+      html: '<div class="alert warning"><div class="grow">当前构建 <code>VITE_MP_REALTIME=N</code>（P0–P6 默认不含 feature im）。以下为 P7 启用后的示意。</div></div>' +
+        '<p class="small">打开实时窗需先签发取证会话凭据 <code>admin.realtime.credentials.issue</code> → <code>{token, expires_at, url}</code>。permissions.json 标注 secondApprover（PlatformAdmin / PlatformSecurity），因此提交后返回 <code>3902</code>，批准后才可连接。</p>' +
+        '<ul class="timeline small"><li><span class="when">10:21:04</span> 星河零售 · 审核员 tenant_rev_02 领取 星河扫码购 v5.0.0</li><li class="ok"><span class="when">10:18:40</span> 青禾医疗 · 审核员 qh_rev_01 通过 青禾挂号 v2.4.0（抽审命中 → 平台复核）</li><li class="bad"><span class="when">10:02:13</span> 云杉文旅 · 审核员 ys_rev_03 驳回 云杉票务 v1.8.0</li></ul>',
+      actions: [{ text: '申请取证会话', cls: 'primary', perm: 'admin.realtime.credentials.issue', onClick: function (close, d, b) {
+        b.setAttribute('data-act', ''); b.setAttribute('data-perm', 'admin.realtime.credentials.issue'); b.setAttribute('data-title', '签发实时窗凭据'); b.setAttribute('data-reason', 'required'); b.setAttribute('data-target', '租户 星河零售 审核员事件流');
+        close(); Owl.act(b);
+      } }]
+    });
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>复核工作台 · Owl 运营后台</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  /* 页面局部：工作台右栏吸顶、折叠块 */
+  .wb-right { position: sticky; top: 72px; }
+  details.collapse { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 8px; }
+  details.collapse > summary { padding: 8px 12px; cursor: pointer; font-weight: 500; background: #fafafc; border-radius: 6px; }
+  details.collapse > div { padding: 10px 12px; }
+  fieldset.wb { border: 0; margin: 0; padding: 0; min-width: 0; }
+  fieldset.wb[disabled] { opacity: .55; }
+  .scenario { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+  .scenario a { font-size: 12px; padding: 2px 8px; border-radius: 10px; background: #fff; border: 1px solid #ffd666; color: #7a5a00; }
+  .scenario a.on { background: #ffe58f; font-weight: 600; text-decoration: none; }
+</style>
+</head>
+<!--
+  路由 key: reviews_detail   path: /reviews/detail/:id   （consoles.md §6.3；工作台规格 §7.2，ops 同构 stage=platform）
+  meta.roles: PlatformReviewer、PlatformAdmin
+  读方法: admin.reviews.list（catalog 无 admin.reviews.get —— 缺口 G-01）
+  按钮码: admin.reviews.claim / admin.reviews.release / admin.reviews.decide
+  错误码: 3204 ReviewNotClaimed、3202 ReviewerConflict、3201 ReviewAlreadyDecided、3901 RevisionConflict、1001 InvalidParams（checklist 必填）
+  用户故事: US-REV-03/04；AC-REV-05/06/07/08/11/13/14
+-->
+<body data-route="reviews_detail">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>复核工作台 · 青禾挂号 v2.4.0</h1>
+      <p>review <code id="rv-id">rv_01J9Q3</code> · stage <code>platform</code> · 租户 青禾医疗（<code>mp_tnt_01HZYA2M</code>） · due_at <span data-countdown-min="-75"></span></p>
+      <div class="meta-line">读 <code>admin.reviews.list</code>（按 id 过滤，见 G-01）· 写 <code>admin.reviews.claim</code> <code>admin.reviews.release</code> <code>admin.reviews.decide</code></div>
+    </div>
+    <div class="actions">
+      <a class="btn" href="reviews.html">返回队列</a>
+    </div>
+  </div>
+
+  <!-- 原型场景切换（非产品功能） -->
+  <div class="proto-bar mb-12" style="border-radius:6px;border:1px solid #ffe58f">
+    <b>原型场景</b>
+    <span class="scenario" id="scenario">
+      <a href="?id=rv_01J9Q3&amp;scenario=unclaimed" data-s="unclaimed">未领取</a>
+      <a href="?id=rv_01J9Q3&amp;scenario=mine" data-s="mine">本人已领取</a>
+      <a href="?id=rv_01J9Q3&amp;scenario=other" data-s="other">他人已领取</a>
+      <a href="?id=rv_01J9Q3&amp;scenario=decided" data-s="decided">已裁决（3201）</a>
+      <a href="?id=rv_01J9Q3&amp;scenario=self" data-s="self">本人提交（3202）</a>
+    </span>
+  </div>
+
+  <div class="gap-note"><b>缺口 G-01：</b>catalog §5 只有 <code>admin.reviews.list</code>，没有 <code>admin.reviews.get</code>（租户面有 <code>tenant.reviews.get</code>）。工作台需要的包结构、校验报告、声明能力差异与历史审核无单条读取方法；原型按 <code>dev.reviews.get</code> 同形数据展示。</div>
+
+  <div class="split">
+    <!-- ===== 左栏：版本信息 / 校验报告 / 包结构 / 能力差异 / 历史 ===== -->
+    <div>
+      <section class="card" data-region="version">
+        <div class="card-title"><h2>版本信息</h2><span class="tag primary">抽审命中 sampled=true</span></div>
+        <div class="desc">
+          <div><span class="k">小程序</span><span class="v">青禾挂号<br><code>mp_app_01J7QH2K</code></span></div>
+          <div><span class="k">版本</span><span class="v">v2.4.0 · version_code 41</span></div>
+          <div><span class="k">开发者组织</span><span class="v">青禾数字 · <code>mp_org_01J2QD7A</code></span></div>
+          <div><span class="k">提交人</span><span class="v" id="submitter">wu.jie@qinghe-dev</span></div>
+          <div><span class="k">提交时间</span><span class="v">2026-10-30 18:12</span></div>
+          <div><span class="k">审核模式</span><span class="v"><code>tenant_then_platform</code> · 抽审 20%</span></div>
+          <div><span class="k">包大小</span><span class="v">主包 3.1 MB · 总包 14.6 MB</span></div>
+          <div><span class="k">min_dimina</span><span class="v">1.6.0</span></div>
+          <div><span class="k">revision</span><span class="v">7</span></div>
+        </div>
+        <p class="small mt-12"><b>发布说明：</b>新增医保电子凭证支付前置校验；预约页支持英文；修复候诊排队提醒重复推送。</p>
+      </section>
+
+      <section class="card">
+        <div class="card-title"><h2>租户审核结果</h2></div>
+        <ul class="timeline">
+          <li class="ok"><b>租户审核通过</b> · 审核员 qh_rev_01（TenantReviewer） · 模板「青禾医疗通用审核 v3」全部勾选<div class="when">2026-10-31 10:18 · hash(version_id) % 100 = 7 &lt; 20 → 抽审命中，转平台复核（AC-REV-09）</div></li>
+        </ul>
+      </section>
+
+      <section class="card">
+        <div class="card-title"><h2>校验报告 scan_report</h2><span class="tag success">state=dev 时通过</span></div>
+        <details class="collapse" open><summary>结构检查（通过）</summary><div class="small">
+          <code>main/app-config.json</code> 存在 · <code>main/logic.js</code> 存在 · 分包 3 个 · 页面 42 个</div></details>
+        <details class="collapse"><summary>appId 一致性（通过）</summary><div class="small"><code>project.config.json.appid = mp_app_01J7QH2K</code></div></details>
+        <details class="collapse" open><summary>大小（对比套餐上限：企业版 可配 → 8 MB / 40 MB）</summary><div>
+          <div class="quota-row"><span>主包</span><div class="progress"><i style="width:39%"></i></div><span class="small">3.1 / 8 MB</span></div>
+          <div class="quota-row"><span>分包 registration</span><div class="progress"><i style="width:12%"></i></div><span class="small">4.9 / 40 MB</span></div>
+          <div class="quota-row"><span>分包 payment</span><div class="progress"><i style="width:9%"></i></div><span class="small">3.6 / 40 MB</span></div>
+          <div class="quota-row"><span>总包</span><div class="progress"><i style="width:37%"></i></div><span class="small">14.6 / 40 MB</span></div>
+        </div></details>
+        <details class="collapse" open><summary>静态扫描（2 条提示，0 条阻断）· scanner_version 1.3.2</summary><div>
+          <div class="table-wrap"><table class="table" style="min-width:520px">
+            <thead><tr><th>规则</th><th>文件</th><th class="num">行</th><th>严重度</th></tr></thead>
+            <tbody>
+              <tr><td><code>no-eval</code></td><td class="mono">payment/utils/sign.js</td><td class="num">88</td><td><span class="tag warning">warn</span></td></tr>
+              <tr><td><code>http-url-literal</code></td><td class="mono">main/pages/notice/index.js</td><td class="num">12</td><td><span class="tag info">info</span></td></tr>
+            </tbody>
+          </table></div>
+        </div></details>
+      </section>
+
+      <section class="card">
+        <div class="card-title"><h2>包结构</h2></div>
+        <ul class="tree">
+          <li><span class="node">📦 mp_app_01J7QH2K-v2.4.0.zip</span>
+            <ul>
+              <li><span class="node">main/</span>
+                <ul><li class="mono">app-config.json</li><li class="mono">logic.js</li><li><span class="node">pages/</span><ul><li class="mono">home/ · booking/ · queue/ · notice/ …（共 31 页）</li></ul></li></ul>
+              </li>
+              <li><span class="node">registration/</span><ul><li class="mono">pages/ (7)</li></ul></li>
+              <li><span class="node">payment/</span><ul><li class="mono">pages/ (4) · utils/sign.js</li></ul></li>
+              <li class="mono">project.config.json</li>
+            </ul>
+          </li>
+        </ul>
+      </section>
+
+      <section class="card">
+        <div class="card-title"><h2>声明能力 / scope 差异</h2><span class="hint">绿色 = 本版本新增（相对已批准集合）</span></div>
+        <p class="small mb-8"><b>capabilities：</b><span class="tag outline plain">file.upload</span> <span class="tag outline plain">storage</span> <span class="diff-add">+ media.compress</span></p>
+        <p class="small mb-0"><b>scopes：</b><span class="tag outline plain">openid</span> <span class="tag outline plain">profile</span> <span class="diff-add">+ phone</span></p>
+        <p class="small muted mt-8">新增项随本次审核确认（<code>dev.apps.capabilities.request</code>）；租户已裁决 <code>tenant.apps.capabilities.decide</code>。</p>
+      </section>
+
+      <section class="card">
+        <div class="card-title"><h2>历史审核</h2></div>
+        <ul class="timeline small">
+          <li class="ok">v2.3.2 · 平台复核通过 · zhou.lan<div class="when">2026-09-12 16:40</div></li>
+          <li class="bad">v2.3.1 · 平台复核驳回 · lin.xiao：「隐私协议未披露手机号用途」<div class="when">2026-09-05 11:02</div></li>
+          <li class="ok">v2.3.0 · 租户审核通过（未命中抽审）<div class="when">2026-08-20 09:15</div></li>
+        </ul>
+      </section>
+    </div>
+
+    <!-- ===== 右栏：领取状态 / checklist / 裁决 ===== -->
+    <div class="wb-right">
+      <section class="card" data-region="decide" data-form>
+        <div class="card-title"><h2>裁决</h2><span id="claim-state"></span></div>
+        <div id="claim-alert"></div>
+        <div class="row mb-12" id="claim-actions">
+          <button class="btn primary" id="btn-claim" data-act data-perm="admin.reviews.claim" data-title="领取复核 · 青禾挂号 v2.4.0" data-target="rv_01J9Q3" data-ok="已领取，2h 内未裁决将自动释放">领取</button>
+          <button class="btn danger" id="btn-release" data-act data-danger data-perm="admin.reviews.release" data-title="释放复核 · 青禾挂号 v2.4.0" data-target="rv_01J9Q3" data-ok="已释放为 pending">释放</button>
+        </div>
+        <fieldset class="wb" id="wb">
+          <h3 class="mb-8">审核 checklist <span class="small muted">模板「平台合规复核 v2」</span></h3>
+          <div class="check-list mb-12" id="checklist">
+            <label class="check"><input type="checkbox" data-required> <span class="req">*</span>隐私政策已披露全部 scope 用途（含新增 phone）</label>
+            <label class="check"><input type="checkbox" data-required> <span class="req">*</span>无违法违规内容 / 医疗广告合规</label>
+            <label class="check"><input type="checkbox" data-required> <span class="req">*</span>支付相关页面不含未声明的外部跳转</label>
+            <label class="check"><input type="checkbox"> 静态扫描 warn 项已评估</label>
+            <label class="check"><input type="checkbox"> 多语言元数据与包内文案一致</label>
+          </div>
+          <div class="gap-note"><b>缺口 G-02：</b>平台复核的 checklist 模板来源未定义：<code>review_template.tenant_id</code> 可为空（平台模板），但 catalog 没有 <code>admin.review_templates.*</code>，也没有 is_default 规则。原型使用固定模板。</div>
+          <div class="field mb-12">
+            <span class="label">裁决</span>
+            <div class="row">
+              <label class="check"><input type="radio" name="decision" value="approve" checked> 通过 approve</label>
+              <label class="check"><input type="radio" name="decision" value="reject"> 驳回 reject</label>
+            </div>
+          </div>
+          <div class="field mb-12">
+            <label id="reason-label">原因 reason（驳回必填，≥ 5 字 ≤ 500 字）</label>
+            <textarea id="reason" maxlength="500" placeholder="驳回原因将通过站内信、邮件与 Webhook review.decided 发给开发者"></textarea>
+            <div class="err" id="reason-err"></div>
+          </div>
+          <input type="hidden" id="expected-revision" value="7">
+          <div id="decide-result"></div>
+          <div class="row between">
+            <span class="small muted">expected_revision = 7 · SDK 自动 request_id</span>
+            <button class="btn primary" id="btn-decide" data-perm="admin.reviews.decide">提交裁决</button>
+          </div>
+        </fieldset>
+      </section>
+      <section class="card small">
+        <b>规则</b>
+        <ul class="mb-0">
+          <li>未领取不能裁决（3204），右栏整体禁用。</li>
+          <li>裁决人必须是领取人（<code>decided_by = claimed_by</code>），且 ≠ 版本提交人（3202）。</li>
+          <li>checklist 必填项未勾选 → 1001（AC-REV-08）。</li>
+          <li>已裁决再次裁决 → 3201，刷新后只读（AC-REV-11）。</li>
+          <li>通过 → 版本 <code>approved</code>（AC-REV-14）；驳回 → <code>rejected</code>（AC-REV-10）。</li>
+        </ul>
+      </section>
+    </div>
+  </div>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+  /* 页面脚本：场景切换（原型）+ 裁决提交（含 3204 / 3202 / 3201 / 1001 / 3901 分支） */
+  (function () {
+    var m = /[?&]scenario=([a-z]+)/.exec(location.search);
+    var scenario = m ? m[1] : 'unclaimed';
+    var m2 = /[?&]id=([\w]+)/.exec(location.search);
+    if (m2) document.getElementById('rv-id').textContent = m2[1];
+    document.querySelectorAll('#scenario a').forEach(function (a) { a.classList.toggle('on', a.getAttribute('data-s') === scenario); });
+
+    var wb = document.getElementById('wb');
+    var alertBox = document.getElementById('claim-alert');
+    var stateTag = document.getElementById('claim-state');
+    var bClaim = document.getElementById('btn-claim'), bRel = document.getElementById('btn-release'), bDec = document.getElementById('btn-decide');
+
+    var rendering = false;
+    function render(user, role) {
+      if (rendering) return;   // Owl.regate 会再次派发 owl:render，防止递归
+      rendering = true;
+      alertBox.innerHTML = ''; wb.disabled = false; bClaim.hidden = false; bRel.hidden = false;
+      if (scenario === 'unclaimed') {
+        stateTag.innerHTML = '<span class="tag warning">pending</span> <span class="tag danger plain">expired</span>';
+        alertBox.innerHTML = '<div class="alert warning"><div class="grow">先领取再裁决（<code>3204 ReviewNotClaimed</code>）。</div></div>';
+        wb.disabled = true; bRel.hidden = true;
+      } else if (scenario === 'mine') {
+        stateTag.innerHTML = '<span class="tag primary">claimed</span>';
+        alertBox.innerHTML = '<div class="alert info"><div class="grow">你已领取（claimed_by = ' + user + '），<b data-countdown-min="83"></b> 后自动释放为 pending。</div></div>';
+        bClaim.hidden = true;
+      } else if (scenario === 'other') {
+        stateTag.innerHTML = '<span class="tag primary">claimed</span>';
+        var other = user === 'lin.xiao' ? 'zhou.lan' : 'lin.xiao';
+        alertBox.innerHTML = '<div class="alert warning"><div class="grow"><span class="avatar">' + (other === 'lin.xiao' ? '林' : '周') + '</span>已被 <b>' + other + '</b> 领取，<span data-countdown-min="41"></span> 后自动释放。他人领取期间不能领取或裁决。</div></div>';
+        wb.disabled = true; bClaim.disabled = true; bClaim.title = '已被 ' + other + ' 领取';
+        if (role !== 'PlatformAdmin') { bRel.disabled = true; bRel.title = '仅领取人或 PlatformAdmin 可释放'; }
+      } else if (scenario === 'decided') {
+        stateTag.innerHTML = '<span class="tag success">approved</span>';
+        alertBox.innerHTML = '<div class="alert info"><div class="grow"><span class="t">3201 ReviewAlreadyDecided</span>该审核单已由 zhou.lan 于 2026-11-02 09:58 裁决为 <b>通过</b>，已刷新为只读。</div></div>';
+        wb.disabled = true; bClaim.hidden = true; bRel.hidden = true;
+      } else if (scenario === 'self') {
+        stateTag.innerHTML = '<span class="tag warning">pending</span>';
+        document.getElementById('submitter').textContent = user + '（与当前账号相同，示意）';
+        alertBox.innerHTML = '<div class="alert danger"><div class="grow"><span class="t">3202 ReviewerConflict</span>不能审核本人提交的版本，领取与裁决均被拒绝。</div></div>' +
+          '<div class="gap-note"><b>冲突 C-17：</b>运营账号与开发者账号分属不同 user，该场景在运营面实际几乎不会出现。</div>';
+        wb.disabled = true; bRel.hidden = true; bClaim.disabled = true; bClaim.title = '不能审核本人提交（3202）';
+      }
+      Owl.regate(alertBox);
+      rendering = false;
+    }
+    document.addEventListener('owl:render', function (e) { render(e.detail.user, e.detail.role); });
+
+    // 领取 / 释放成功后切换场景
+    Owl.on('admin.reviews.claim', function () { location.search = '?id=rv_01J9Q3&scenario=mine'; });
+    Owl.on('admin.reviews.release', function () { location.search = '?id=rv_01J9Q3&scenario=unclaimed'; });
+
+    // 驳回时原因必填提示
+    document.querySelectorAll('input[name=decision]').forEach(function (r) {
+      r.addEventListener('change', function () {
+        document.getElementById('reason-label').innerHTML = r.value === 'reject' && r.checked ? '<span class="req">*</span>原因 reason（驳回必填，≥ 5 字 ≤ 500 字）' : '原因 reason（驳回必填，≥ 5 字 ≤ 500 字）';
+      });
+    });
+
+    bDec.addEventListener('click', function () {
+      var res = document.getElementById('decide-result');
+      res.innerHTML = '';
+      if (!Owl.hasAuth('admin.reviews.decide')) { Owl.toast(Owl.esc(Owl.gateReason('admin.reviews.decide')), 'warning'); return; }
+      var decision = document.querySelector('input[name=decision]:checked').value;
+      var reason = document.getElementById('reason').value.trim();
+      var missing = Array.prototype.filter.call(document.querySelectorAll('#checklist input[data-required]'), function (c) { return !c.checked; });
+      document.getElementById('reason-err').textContent = '';
+      if (missing.length) {
+        res.innerHTML = '<div class="alert danger"><div class="grow"><span class="t">1001 InvalidParams</span>checklist 必填项未勾选 ' + missing.length + ' 项（<code>details.fields = ["checklist"]</code>，AC-REV-08）。</div></div>';
+        return;
+      }
+      if (decision === 'reject' && (reason.length < 5 || reason.length > 500)) { document.getElementById('reason-err').textContent = '驳回原因必填，5–500 字'; return; }
+      Owl.stepUp('admin.reviews.decide', function () {
+        var r = Owl.simulate('admin.reviews.decide');
+        if (r.ok) {
+          Owl.toast('裁决已提交：' + (decision === 'approve' ? '通过 → 版本 approved' : '驳回 → 版本 rejected，已通知开发者') + '（<code>admin.reviews.decide</code>）', 'success');
+          setTimeout(function () { location.href = 'reviews.html'; }, 1200);
+        } else if (r.code === '3901') {
+          res.innerHTML = '<div class="alert warning"><div class="grow"><span class="t">3901 RevisionConflict</span>审核单已被修改（current_revision = 8）。你的勾选与原因已保留。<div class="mt-8"><button class="btn sm" type="button" onclick="document.getElementById(\'expected-revision\').value=8;this.closest(\'.alert\').remove();Owl.toast(\'已刷新，expected_revision=8\',\'success\')">查看最新</button></div></div></div>';
+        } else {
+          res.innerHTML = '<div class="alert danger"><div class="grow"><span class="t">' + r.code + '</span>裁决失败，请参考原型控制条中「下一次提交返回」的说明。</div></div>';
+        }
+      });
+    });
+  })();
+</script>
+</body>
+</html>

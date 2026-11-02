@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>全平台审计 · Owl 运营后台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: audit   path: /audit   （consoles.md §6.3）
+  meta.roles: PlatformAuditor、PlatformAdmin、PlatformSecurity
+  读方法: admin.audit.list
+  按钮码: admin.audit.export
+  用户故事: US-AUD-02，AC-AUD-01/02/04；authn-authz §8 审计要求
+-->
+<body data-route="audit">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>全平台审计</h1>
+      <p>只追加的审计日志：所有 mutation、登录、状态机转换、密钥、PII 揭示、审批。审计写入与业务同事务（<code>mp_audit.audit_log</code>）。</p>
+      <div class="meta-line">读 <code>admin.audit.list</code> · 写 <code>admin.audit.export</code></div>
+    </div>
+    <div class="actions">
+      <!-- 导出不是危险动作：无权限时隐藏 -->
+      <button class="btn primary" data-act data-perm="admin.audit.export" data-title="导出审计 CSV" data-form="#tpl-export" data-ok="已创建导出任务 job_id = job_7f3a2c（async_job kind=audit_export）；完成后站内信通知，下载链接 24h 有效。导出本身已写一条审计">导出 CSV</button>
+    </div>
+  </div>
+
+  <section class="card" data-region="audit" data-read="admin.audit.list" data-read-label="审计列表" data-empty="暂无审计记录" data-tenant-scope>
+    <div class="card-title"><h2>审计记录 <span class="hint">当前 X-Tenant-Id：<span data-tenant-name></span> · created_at DESC</span></h2></div>
+
+    <!-- 筛选（参数形状见缺口 G-17） -->
+    <form class="filters" role="search" onsubmit="return false">
+      <select aria-label="租户"><option value="">全部租户</option><option>系统租户（平台）</option><option>星河零售</option><option>青禾医疗</option><option>蓝鲸出行</option><option>北辰教育</option><option>云杉文旅</option></select>
+      <select aria-label="面"><option value="">全部面</option><option>dev</option><option>tenant</option><option>admin</option></select>
+      <select aria-label="类别"><option value="">全部类别</option><option>AUTH</option><option>ADMIN</option><option>STATE</option><option>SECRET</option><option>PII</option><option>APPROVAL</option><option>OAUTH</option></select>
+      <input type="search" placeholder="操作者 actor_id" aria-label="操作者" style="width:150px">
+      <input type="search" placeholder="动作（方法 ID）如 admin.tenants.suspend" aria-label="动作" style="width:240px">
+      <input type="search" placeholder="resource_ref" aria-label="资源" style="width:170px">
+      <input type="search" placeholder="request_id" aria-label="request_id" style="width:170px">
+      <input type="datetime-local" aria-label="开始时间" value="2026-11-01T00:00" style="width:190px">
+      <input type="datetime-local" aria-label="结束时间" value="2026-11-02T23:59" style="width:190px">
+      <button class="btn">查询</button>
+    </form>
+    <div class="gap-note"><b>缺口 G-17：</b>catalog 只写 <code>GET /audit</code>，未定义筛选参数（tenant / surface / actor / action / resource_ref / request_id / from / to）与类别字段（schema <code>audit_log</code> 无 class 列，类别由 action 推导）。原型按 AC-AUD-01 的字段给出筛选项。</div>
+
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>时间</th><th>类别</th><th>租户</th><th class="hide-sm">面</th><th>操作者</th><th>动作</th><th>对象</th><th class="hide-md">结果</th><th class="hide-md">request_id</th><th class="hide-sm">IP</th><th></th></tr></thead>
+        <tbody>
+          <tr data-tenant="mp_tnt_01HZYC7Q"><td class="nowrap">11-02 14:12:07</td><td><span class="tag info">APPROVAL</span></td><td>蓝鲸出行</td><td class="hide-sm">admin</td><td>operator · han.feng</td><td class="mono small">admin.tenants.unsuspend</td><td class="mono small">mp_tnt_01HZYC7Q</td><td class="hide-md"><span class="tag warning">3902 待审批</span></td><td class="hide-md mono small">0192f3a1…c7e2</td><td class="hide-sm mono small">10.8.2.14</td><td><button class="btn text" data-open="#tpl-d1" data-open-kind="drawer" data-open-title="审计详情 #48213377">详情</button></td></tr>
+          <tr data-tenant="mp_tnt_01HZYA2M"><td class="nowrap">11-02 13:58:44</td><td><span class="tag primary">STATE</span></td><td>青禾医疗</td><td class="hide-sm">admin</td><td>operator · zhou.lan</td><td class="mono small">admin.reviews.decide</td><td class="mono small">rv_01J9Q3K2</td><td class="hide-md"><span class="tag success">ok</span></td><td class="hide-md mono small">0192f39e…11ab</td><td class="hide-sm mono small">10.8.2.31</td><td><button class="btn text" data-open="#tpl-d2" data-open-kind="drawer" data-open-title="审计详情 #48213102">详情</button></td></tr>
+          <tr data-tenant="mp_tnt_01HZY8XK"><td class="nowrap">11-02 13:41:19</td><td><span class="tag danger">SECRET</span></td><td>星河零售</td><td class="hide-sm">tenant</td><td>tenant_staff · u:20471</td><td class="mono small">tenant.host_apps.keys.rotate</td><td class="mono small">mp_hk_01J8ZX…</td><td class="hide-md"><span class="tag success">ok</span></td><td class="hide-md mono small">0192f38c…9d04</td><td class="hide-sm mono small">203.0.113.24</td><td><button class="btn text" data-open="#tpl-d3" data-open-kind="drawer" data-open-title="审计详情 #48212870">详情</button></td></tr>
+          <tr data-tenant="mp_tnt_01HZYG9W"><td class="nowrap">11-02 12:30:02</td><td><span class="tag warning">PII</span></td><td>云杉文旅</td><td class="hide-sm">open</td><td>client · mp_app_01J7…sdk</td><td class="mono small">pii.reveal</td><td class="mono small">openid_hash 9f2c…</td><td class="hide-md"><span class="tag success">ok</span></td><td class="hide-md mono small">0192f34b…02fe</td><td class="hide-sm mono small">198.51.100.7</td><td><button class="btn text" data-open="#tpl-d4" data-open-kind="drawer" data-open-title="审计详情 #48211954">详情</button></td></tr>
+          <tr data-tenant=""><td class="nowrap">11-02 09:02:55</td><td><span class="tag plain">AUTH</span></td><td>系统租户</td><td class="hide-sm">admin</td><td>operator · gao.yun</td><td class="mono small">auth.login</td><td class="mono small">mp_usr_01HX…</td><td class="hide-md"><span class="tag danger">1104</span></td><td class="hide-md mono small">0192f27a…77c1</td><td class="hide-sm mono small">10.8.2.40</td><td><button class="btn text" data-open="#tpl-d5" data-open-kind="drawer" data-open-title="审计详情 #48209930">详情</button></td></tr>
+          <tr data-tenant=""><td class="nowrap">11-01 18:20:13</td><td><span class="tag success">ADMIN</span></td><td>系统租户</td><td class="hide-sm">admin</td><td>operator · lin.xiao</td><td class="mono small">admin.plans.update</td><td class="mono small">plan_standard</td><td class="hide-md"><span class="tag success">ok</span></td><td class="hide-md mono small">0192ee10…4a9b</td><td class="hide-sm mono small">10.8.2.12</td><td><button class="btn text" data-open="#tpl-d6" data-open-kind="drawer" data-open-title="审计详情 #48190211">详情</button></td></tr>
+          <tr data-tenant="mp_tnt_01HZYA2M"><td class="nowrap">11-01 16:05:41</td><td><span class="tag muted">OAUTH</span></td><td>青禾医疗</td><td class="hide-sm">oauth</td><td>system</td><td class="mono small">oauth.refresh_reuse</td><td class="mono small">family 7c1e…</td><td class="hide-md"><span class="tag danger">3415</span></td><td class="hide-md mono small">0192ed6f…aa20</td><td class="hide-sm mono small">—</td><td><button class="btn text" data-open="#tpl-d7" data-open-kind="drawer" data-open-title="审计详情 #48188020">详情</button></td></tr>
+          <tr data-tenant="mp_tnt_01HZYC7Q"><td class="nowrap">10-28 10:03:12</td><td><span class="tag info">APPROVAL</span></td><td>蓝鲸出行</td><td class="hide-sm">admin</td><td>operator · lin.xiao</td><td class="mono small">admin.approvals.approve</td><td class="mono small">apv_01J9F2K8 → tenant.suspend</td><td class="hide-md"><span class="tag success">executed</span></td><td class="hide-md mono small">0192d0a2…b311</td><td class="hide-sm mono small">10.8.2.12</td><td><button class="btn text" data-open="#tpl-d8" data-open-kind="drawer" data-open-title="审计详情 #47902114">详情</button></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="pager"><span>游标分页 · 第 1 页（每页 50）</span><div class="btn-group"><button class="btn" disabled>上一页</button><button class="btn">下一页</button></div></div>
+  </section>
+
+  <section class="card">
+    <div class="card-title"><h2>规则</h2></div>
+    <ul class="small">
+      <li>只追加：审计记录不提供修改 / 删除（US-AUD 非目标）。<code>mp_audit.approval</code> 行永久保留（随租户删除）；<code>audit_log</code> 按 <code>audit_retention_days</code>（默认 365 天）分区，删除前整月归档 Parquet。</li>
+      <li>脱敏：密钥只记 key id 与掩码，手机号 / 邮箱打码，PII 只记 <code>openid_hash</code>（AC-AUD-02）。</li>
+      <li>导出：异步 CSV（<code>async_job kind=audit_export</code>），完成后站内信 + 24h 签名 URL；导出动作本身写一条审计（AC-AUD-04）。</li>
+      <li>DIST 类（签名失败等）量大，不写 audit_log，只进指标与日志。</li>
+    </ul>
+  </section>
+
+  <!-- 导出表单 -->
+  <template id="tpl-export">
+    <div class="form cols-2">
+      <div class="field"><label>租户</label><select><option>全部租户</option><option>星河零售</option><option>青禾医疗</option><option>蓝鲸出行</option><option>北辰教育</option><option>云杉文旅</option></select></div>
+      <div class="field"><label>类别</label><select><option>全部</option><option>APPROVAL</option><option>SECRET</option><option>STATE</option></select></div>
+      <div class="field"><label><span class="req">*</span>开始</label><input type="date" required value="2026-10-01"></div>
+      <div class="field"><label><span class="req">*</span>结束</label><input type="date" required value="2026-10-31"></div>
+      <div class="field span-2"><div class="help">默认沿用当前列表筛选条件。P1–P4 未建 async_job 表前只支持 ≤ 10 万行同步小导出（mp-server §14.5）。</div></div>
+    </div>
+  </template>
+
+  <!-- 详情抽屉：JSON 查看器（before / after，已脱敏） -->
+  <template id="tpl-d1">
+    <dl class="desc c2 mb-12"><div><dt>动作</dt><dd class="mono">admin.tenants.unsuspend</dd></div><div><dt>结果</dt><dd>3902 · approval_id apv_01J9R7M2</dd></div><div><dt>操作者</dt><dd>han.feng（PlatformSecurity）</dd></div><div><dt>UA</dt><dd class="small">Chrome 131 / macOS</dd></div></dl>
+    <div class="mono-block">{
+  "approval_id": "apv_01J9R7M2",
+  "action": "tenant.unsuspend",
+  "resource_ref": "mp_tnt_01HZYC7Q",
+  "reason": "整改材料已核验（工单 SEC-2291）",
+  "before": { "state": "suspended" },
+  "after": null
+}</div>
+  </template>
+  <template id="tpl-d2">
+    <div class="mono-block">{
+  "action": "admin.reviews.decide",
+  "resource_ref": "rv_01J9Q3K2",
+  "request_id": "0192f39e-7a10-8a1c-9d2e-3b4c11ab",
+  "before": { "state": "claimed", "revision": 3 },
+  "after":  { "state": "approved", "revision": 4,
+              "checklist": { "privacy_policy": true, "no_hidden_payment": true },
+              "version_state": "platform_review → approved" }
+}</div>
+  </template>
+  <template id="tpl-d3">
+    <div class="alert info"><div class="grow">SECRET 类：只记 key id 与掩码，<b>不记明文</b>。</div></div>
+    <div class="mono-block">{
+  "action": "tenant.host_apps.keys.rotate",
+  "resource_ref": "mp_hk_01J8ZX4Q",
+  "before": { "key_id": "mp_hk_01J8ZX4Q", "state": "active", "secret": "hks_****…****9c1" },
+  "after":  { "new_key_id": "mp_hk_01J9RA2B", "old_state": "rotating", "grace_until": "2026-11-09T13:41:19Z" }
+}</div>
+  </template>
+  <template id="tpl-d4">
+    <div class="mono-block">{
+  "action": "pii.reveal",
+  "scope": "phone",
+  "client_id": "mp_app_01J7KQ…",
+  "openid_hash": "9f2c…e41a",
+  "result": { "phone_number": "138****6621" }
+}</div>
+  </template>
+  <template id="tpl-d5">
+    <div class="mono-block">{
+  "action": "auth.login",
+  "outcome": "fail",
+  "code": 1104,
+  "details": { "challenge_id": "chl_01J9RB7Q" },
+  "ip": "10.8.2.40",
+  "note": "失败原因只记码（AUTH 类）"
+}</div>
+  </template>
+  <template id="tpl-d6">
+    <div class="mono-block">{
+  "action": "admin.plans.update",
+  "resource_ref": "plan_standard",
+  "before": { "platform_sample_ratio": 20, "max_miniapps": 200, "revision": 6 },
+  "after":  { "platform_sample_ratio": 15, "max_miniapps": 200, "revision": 7 }
+}</div>
+  </template>
+  <template id="tpl-d7">
+    <div class="mono-block">{
+  "action": "oauth.refresh_reuse",
+  "client_id": "mp_app_01J6WQ…",
+  "family_id": "7c1e…b0",
+  "effect": "family revoked(reason=reuse); webhook authorization.revoked"
+}</div>
+  </template>
+  <template id="tpl-d8">
+    <div class="mono-block">{
+  "action": "admin.approvals.approve",
+  "approval_id": "apv_01J9F2K8",
+  "approval_action": "tenant.suspend",
+  "requested_by": "han.feng",
+  "approved_by": "lin.xiao",
+  "state": "pending → approved → executed",
+  "executed_at": "2026-10-28T02:03:12Z"
+}</div>
+  </template>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

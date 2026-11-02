@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>上传版本 · Owl 开发者平台（原型）</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="versions_upload" data-page-read="dev.versions.upload">
+<a class="skip-link" href="#main">跳到主要内容</a>
+<div class="banner offline" id="offline-banner" hidden role="status">网络已断开（navigator.onLine=false）：所有写操作按钮已禁用，恢复后自动启用。</div>
+<div class="layout">
+  <aside class="sider" aria-label="主菜单">
+    <a class="logo" href="home.html"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#646cff"/><path d="M9 13l5 3h12l5-3v13a11 11 0 01-22 0z" fill="#fff"/><circle cx="15.5" cy="22" r="4" fill="#646cff"/><circle cx="24.5" cy="22" r="4" fill="#646cff"/><circle cx="15.5" cy="22" r="1.6" fill="#fff"/><circle cx="24.5" cy="22" r="1.6" fill="#fff"/><path d="M18.5 27l1.5 2 1.5-2z" fill="#f5a623"/></svg><span>Owl<small data-i18n="console">开发者平台</small></span></a>
+    <nav><ul class="menu"><li><a href="home.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10l7-6 7 6v7a1 1 0 01-1 1h-4v-5H8v5H4a1 1 0 01-1-1z"/></svg><span data-i18n="home">工作台</span></a></li><li><a href="orgs.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="3"/><circle cx="14" cy="8" r="2.4"/><path d="M1.5 17c.6-3 2.8-5 5.5-5s4.9 2 5.5 5M12 12.5c2.6-.6 5.4.8 6.3 4.5"/></svg><span data-i18n="orgs">组织</span></a></li><li><a href="apps.html" aria-current="page"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="11" y="3" width="6" height="6" rx="1.5"/><rect x="3" y="11" width="6" height="6" rx="1.5"/><rect x="11" y="11" width="6" height="6" rx="1.5"/></svg><span data-i18n="apps">小程序</span></a></li><li><a href="search.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13 13l4.5 4.5"/></svg><span data-i18n="search">搜索</span></a></li><li><a href="docs.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 2.5h7l3.5 3.5v11.5H5z"/><path d="M12 2.5V6h3.5M7.5 10h5M7.5 13h5"/></svg><span data-i18n="docs">文档中心</span></a></li><li><a href="account.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="7" r="3.5"/><path d="M3 18c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg><span data-i18n="account">账号</span></a></li></ul></nav>
+  </aside>
+  <div class="main-wrap">
+  <header class="topbar">
+    <button class="icon-btn hamburger" type="button" aria-label="展开菜单"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg></button>
+    <nav class="breadcrumb" aria-label="面包屑"><a href="apps.html">小程序</a> / <a href="apps-detail-overview.html">城市公交</a> / <span aria-current="page">上传版本</span></nav>
+    <div class="spacer"></div>
+    <!-- 组织切换器：useOrgStore.currentOrgRef；角色取 auth.user_info.orgs[].my_role -->
+    <div class="org-switch"><label for="org-select" data-i18n="org">组织</label>
+      <select id="org-select" aria-label="切换当前组织" style="width:auto;max-width:260px"><option value="org_01JB7XQ2" data-role="owner">星河科技工作室 · 云途出行（owner）</option><option value="org_01JB9KD5" data-role="admin">蓝鲸实验室 · 云途出行（admin）</option><option value="org_01JC2MA8" data-role="editor">极光互动 · 明川银行（editor）</option><option value="org_01JC5QT1" data-role="viewer">青柠数据 · 明川银行（viewer）</option></select></div>
+    <span class="tag primary plain" title="开发者所属租户（随组织）">套餐 标准版</span>
+    <!-- 语言切换（§9）：?lang= → userInfo.locale → 浏览器 → 租户默认 → zh-CN -->
+    <select class="locale-select" aria-label="界面语言" style="width:auto">
+      <option value="zh-CN">简体中文</option><option value="en-US">English</option><option value="ja-JP">日本語</option></select>
+    <!-- GlobalInbox：60s 轮询 dev.inbox.list?unread=true -->
+    <button class="icon-btn" type="button" data-open="inbox-drawer" aria-label="站内信"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 14V9a5 5 0 0110 0v5l1.5 2h-13z"/><path d="M8.5 18a1.6 1.6 0 003 0"/></svg><span class="badge-dot inbox-badge">3</span></button>
+    <a class="user-chip" href="account.html" title="账号"><span class="avatar">林</span><span class="name">林小舟</span>
+      <span class="tag info plain" data-role-name>DeveloperOwner</span></a>
+    <a class="btn sm" href="login-pwd.html" title="auth.logout 后清理本地会话" data-i18n="logout">退出登录</a>
+  </header>
+  <main id="main">
+    <div class="page-head">
+      <div><h1>上传版本 · 城市公交</h1><div class="desc">hideInMenu · Editor+ · 小程序 state ∈ {draft, active} 才可用；入口为版本页签「上传版本」</div>
+        <span class="route-meta">route: versions_upload · /versions/upload/:app · dev.versions.upload · upload_sessions.create/complete/abort</span></div>
+      <div class="actions"></div>
+    </div>
+    <!-- 续传恢复：useUploadSessionStore（localStg）中存在 24h 内未完成会话 -->
+    <div class="alert warning" role="status"><span class="ico">!</span><div class="body"><div class="title">发现未完成的分片上传</div>
+      city_bus-2.4.0-full.zip（28.4 MB）· upload_ref <code>upl_01JC9Q4N</code> · 已完成 3 / 6 片 · 将于 11-03 08:10 过期。继续前请重新选择同一文件，比对 sha256 一致才续传，不一致则 abort 后重新开始。
+      <div style="margin-top:6px" class="actions"><button class="btn sm primary" type="button" data-perm="dev.versions.upload_sessions.complete" data-action data-toast="sha256 一致，继续上传剩余 3 片">重新选择文件并续传</button>
+        <button class="btn sm" type="button" data-perm="dev.versions.upload_sessions.abort" data-action data-toast="会话已 abort（SM§9 open→aborted），无版本残留">放弃（abort）</button></div></div></div>
+
+    <div data-state-region data-fatal-code="3001" data-fatal-detail="小程序已被封禁（suspended），不能上传新版本。">
+    <div class="split">
+      <div>
+        <section class="card"><header><h2>1. 选择包</h2><span class="proto-flag">演示：选择模拟包</span></header>
+          <div class="field"><label for="pkg-file">产物 zip（dmcc build 输出，accept=.zip，max=1）</label>
+            <input id="pkg-file" type="file" accept=".zip"></div>
+          <div class="field"><label for="pkg-demo">模拟包（原型用）</label><select id="pkg-demo">
+            <option value="ok">合法包 8.2 MB（单请求）</option><option value="big">合法包 28.4 MB（分片）</option><option value="nologic">缺 main/logic.js</option>
+            <option value="appid">appid 不一致</option><option value="huge">46 MB 超上限</option><option value="notzip">非 zip</option></select></div>
+          <p><b id="pkg-name">—</b></p>
+          <h3 style="margin:8px 0">前端预检（JSZip 只读目录）</h3>
+          <ul id="pre-list" style="list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:6px;font-size:13px"></ul>
+          <div id="pre-alert" style="margin-top:10px"></div>
+          <p style="font-size:12px;color:#86909c">大小上限：当前用户有 dev.usage.get（Admin+）时取套餐 max_total_pkg_mb；否则只校验 ≤ 40 MB 平台硬上限。</p>
+        </section>
+        <section class="card"><header><h2>2. 版本信息</h2></header>
+          <form id="f-up" class="form wide" onsubmit="return false" novalidate>
+            <div class="form-alert" id="up-alert"></div>
+            <div class="field"><label class="req" for="up-ver">版本号 version_name（semver）</label><input id="up-ver" name="version_name" type="text" required data-rule="semver" value="2.4.0"><div class="hint">须为语义化版本，如 2.4.0、2.4.0-beta.1</div><div class="err">版本号必须符合 semver（如 2.4.0）</div></div>
+            <div class="field"><label for="up-notes">更新说明 release_notes</label><textarea id="up-notes" data-max="2000" placeholder="≤ 2000 字">新增实时拥挤度展示；修复换乘方案排序问题。</textarea><div class="err">不超过 2000 字</div></div>
+            <div class="field"><span class="label">声明能力 declared_capabilities[]（已批准 + 可申请）</span><div class="checks">
+              <label><input type="checkbox" checked> file.upload <span class="tag success plain">已批准</span></label><label><input type="checkbox" checked> media.compress <span class="tag success plain">已批准</span></label>
+              <label><input type="checkbox"> store.local <span class="tag success plain">已批准</span></label><label><input type="checkbox"> store.sync <span class="tag muted plain">可申请</span></label></div>
+              <div class="hint">超出套餐允许的能力在提交审核时返回 3004；未批准的能力发布时门禁 capabilities_approved 失败</div></div>
+            <div class="field"><label for="up-scopes">声明 scope declared_scopes[]（来自 scope 目录）</label>
+              <select id="up-scopes" multiple size="5" style="height:auto"><option selected>openid</option><option selected>profile</option><option selected>file.write</option><option>file.read</option><option>phone</option><option>email</option><option>unionid</option><option>offline_access</option></select></div>
+            <input type="hidden" name="request_id" value="01JC9QZ7-auto">
+          </form></section>
+      </div>
+      <div>
+        <section class="card"><header><h2>3. 上传</h2></header>
+          <p id="path-label" style="font-size:13px"></p>
+          <div id="path-single">
+            <div class="progress" aria-label="上传进度 64%"><span style="width:64%"></span></div>
+            <p style="font-size:12px;color:#86909c;margin-top:6px">64% · 5.2 / 8.2 MB · 2.4 MB/s（onUploadProgress）</p>
+          </div>
+          <div id="path-chunk" hidden>
+            <p style="font-size:13px">part_size 5 MB · 共 6 片 · 并发 3 · 失败片指数退避最多 3 次</p>
+            <div style="display:flex;flex-wrap:wrap;gap:6px"><span class="tag success plain" title="part 1">#1 完成</span> <span class="tag success plain" title="part 2">#2 完成</span> <span class="tag success plain" title="part 3">#3 完成</span> <span class="tag info plain" title="part 4">#4 上传中 62%</span> <span class="tag info plain" title="part 5">#5 上传中 18%</span> <span class="tag warning plain" title="part 6">#6 重试 1/3</span> </div>
+            <div class="progress" style="margin-top:10px" aria-label="总进度 58%"><span style="width:58%"></span></div>
+          </div>
+          <div class="actions" style="margin-top:14px">
+            <a class="btn" href="apps-detail-versions.html">取消</a>
+            <button class="btn primary" id="up-go" type="button" data-perm="dev.versions.upload" data-submit="f-up" data-href="versions-detail.html" data-toast="上传完成：{version_ref, state:'validating'}，跳转版本详情">开始上传</button>
+          </div>
+          <div class="sim-bar" aria-label="模拟服务端错误"><span>模拟服务端响应：</span><button class="btn" type="button" data-sim-code="3100" data-target="up-alert" data-detail="details.violations[]: main/logic.js 缺失">3100 包不合法</button><button class="btn" type="button" data-sim-code="3101" data-target="up-alert" data-detail="主包 5 MB 超过基础版 4 MB（AC-VER-03）">3101 包过大</button><button class="btn" type="button" data-sim-code="3102" data-target="up-alert" data-detail="">3102 appid 不一致</button><button class="btn" type="button" data-sim-code="3105" data-target="up-alert" data-detail="pages/pay/index.js:42 调用禁用 API eval">3105 静态扫描失败</button><button class="btn" type="button" data-sim-code="1304" data-target="up-alert" data-detail="details.quota{name:&quot;storage_quota_gb&quot;,limit:100,used:100}">1304 配额</button><button class="btn" type="button" data-sim-code="1603" data-target="up-alert" data-detail="缺 part #5，可续传">1603 分片未齐</button><button class="btn" type="button" data-sim-code="3001" data-target="up-alert" data-detail="">3001 小程序已封禁</button><button class="btn" type="button" data-sim-code="1001" data-target="up-alert" data-detail="" data-fields="version_name">1001 版本号非法</button></div>
+        </section>
+        <section class="card"><header><h2>提交后</h2></header>
+          <p style="font-size:13px">响应 <code>{version_ref, state:'validating'}</code> → 跳转版本详情，每 2 秒轮询 <code>dev.versions.get</code>（最多 60 次）直到 state ∈ {dev, invalid}。同一 request_id 重放返回原 version_ref 且 <code>X-Idempotent-Replay: true</code>（AC-VER-06）。</p></section>
+      </div>
+    </div></div>
+<script>
+/* 版本上传页演示脚本：模拟 JSZip 前端预检与路径选择（≤ 20 MB 单请求 / > 20 MB 分片） */
+(function () {
+  var PKGS = {
+    ok:      { name: 'city_bus-2.4.0.zip', mb: 8.2,  checks: [1,1,1,1,1], note: '' },
+    big:     { name: 'city_bus-2.4.0-full.zip', mb: 28.4, checks: [1,1,1,1,1], note: '' },
+    nologic: { name: 'city_bus-2.3.0.zip', mb: 3.9,  checks: [1,1,1,0,1], note: '缺少 main/logic.js' },
+    appid:   { name: 'other_app.zip', mb: 2.1, checks: [1,1,1,1,0], note: 'project.config.json.appid = "taxi_go"，与 mp_app_7f3kq9d2 / city_bus 都不一致' },
+    huge:    { name: 'city_bus-all-assets.zip', mb: 46.0, checks: [1,0,1,1,1], note: '超过平台硬上限 40 MB（以服务端 3101 为准）' },
+    notzip:  { name: 'city_bus.rar', mb: 5.0, checks: [0,1,0,0,0], note: '只接受 .zip' }
+  };
+  var LABELS = ['扩展名为 .zip', '大小 ≤ 套餐 max_total_pkg_mb（40 MB）', '包含 main/app-config.json', '包含 main/logic.js', 'project.config.json.appid === appId 或别名'];
+  function render(key) {
+    var p = PKGS[key];
+    document.getElementById('pkg-name').textContent = p.name + ' · ' + p.mb.toFixed(1) + ' MB';
+    var ok = p.checks.every(function (c) { return c; });
+    document.getElementById('pre-list').innerHTML = LABELS.map(function (l, i) {
+      return '<li>' + (p.checks[i] ? '<span class="tag success">通过</span> ' : '<span class="tag error">失败</span> ') + l + '</li>';
+    }).join('');
+    var alert = document.getElementById('pre-alert');
+    alert.innerHTML = ok ? '' : '<div class="alert error" role="alert"><span class="ico">!</span><div class="body"><div class="title">前端预检未通过，已禁用提交</div>' + p.note + '。服务端仍是权威，最终结果以校验报告为准。</div></div>';
+    var chunk = p.mb > 20;
+    document.getElementById('path-single').hidden = chunk;
+    document.getElementById('path-chunk').hidden = !chunk;
+    document.getElementById('path-label').innerHTML = chunk
+      ? '<span class="tag warning">分片上传</span> 包 &gt; 20 MB → <code>dev.versions.upload_sessions.create</code> → 各片 PUT → <code>…complete{etags[]}</code>'
+      : '<span class="tag info">单请求上传</span> 包 ≤ 20 MB → <code>dev.versions.upload</code>（multipart，request_id 为表单字段）';
+    var go = document.getElementById('up-go');
+    if (go) { go.disabled = !ok; go.title = ok ? '' : '前端预检未通过'; }
+  }
+  document.addEventListener('DOMContentLoaded', function () {
+    var sel = document.getElementById('pkg-demo');
+    sel.addEventListener('change', function () { render(sel.value); });
+    render(sel.value);
+  });
+})();
+</script>
+  </main>
+  </div>
+</div>
+<!-- 站内信抽屉（catalog §8b dev.inbox.list / dev.inbox.mark_read） -->
+<dialog id="inbox-drawer" class="drawer" aria-labelledby="inbox-title">
+  <div class="dlg-head"><h2 id="inbox-title" data-i18n="inbox">站内信</h2>
+    <div class="actions"><button class="btn sm" id="inbox-read-all" type="button">全部已读</button>
+    <button class="btn text" type="button" data-close aria-label="关闭">✕</button></div></div>
+  <div class="dlg-body"><ul class="inbox-list"><li class="unread"><div><a class="ttl" href="versions-detail.html">版本 2.3.0 校验失败</a><div>城市公交 · details.violations 含 main/logic.js 缺失</div><div class="t">10 分钟前</div></div></li><li class="unread"><div><a class="ttl" href="apps-detail-reviews.html">租户审核已驳回</a><div>城市公交 2.2.0 · 原因：隐私协议入口缺失</div><div class="t">2 小时前</div></div></li><li class="unread"><div><a class="ttl" href="apps-detail-webhooks.html">Webhook 已自动禁用</a><div>停车缴费 · production · 连续 50 次投递失败</div><div class="t">昨天 21:14</div></div></li><li class=""><div><a class="ttl" href="orgs-detail.html">组织入驻已批准</a><div>蓝鲸实验室 已通过 云途出行 入驻审批</div><div class="t">11-01 09:30</div></div></li><li class=""><div><a class="ttl" href="orgs-detail.html#members">新成员加入</a><div>周岚 接受邀请加入 星河科技工作室（editor）</div><div class="t">10-30 16:02</div></div></li><li class=""><div><a class="ttl" href="apps-detail-host-bindings.html">宿主绑定已批准</a><div>城市公交 → 云途出行 App（host_01HA）</div><div class="t">10-28 11:20</div></div></li></ul>
+    <p class="hint" style="font-size:12px;color:#86909c;margin-top:12px">单条点击调用 <code>dev.inbox.mark_read{ids:[id]}</code> 并跳转 link；每 60 秒轮询未读。</p></div>
+</dialog>
+
+<!-- SecretRevealModal（§11）：密钥仅展示一次；不可点遮罩关闭；复制并勾选「我已保存」后才能关闭 -->
+<dialog id="secret-modal" aria-labelledby="secret-title">
+  <div class="dlg-head"><h2 id="secret-title">请立即保存 <span id="secret-label">secret</span></h2></div>
+  <div class="dlg-body">
+    <div class="alert warning"><span class="ico">!</span><div class="body">该密钥只展示这一次，关闭后无法再次查看；如遗失只能再次轮换。旧密钥已立即失效（无宽限期）。</div></div>
+    <div class="secret-box" id="secret-value">—</div>
+    <input type="hidden" id="secret-copied" value="0">
+    <p style="margin-top:12px"><button class="btn primary" type="button" id="secret-copy">复制</button></p>
+    <label class="inline"><input type="checkbox" id="secret-ack"> 我已将密钥保存到安全位置</label>
+  </div>
+  <div class="dlg-foot"><button class="btn" type="button" id="secret-close" data-close disabled>关闭</button></div>
+</dialog>
+
+<!-- MFA step-up（authn-authz §6：轮换密钥、转让所有权等敏感动作 5 分钟内需重新 TOTP，1104 带 challenge_id） -->
+<dialog id="stepup-modal" aria-labelledby="stepup-title">
+  <div class="dlg-head"><h2 id="stepup-title">安全验证</h2><button class="btn text" type="button" data-close aria-label="关闭">✕</button></div>
+  <div class="dlg-body">
+    <p>该操作为敏感操作，需要重新输入身份验证器中的 6 位动态码（1104 MfaRequired，<code>challenge_id=mfa_ch_01JC9R</code>）。</p>
+    <form id="stepup-form" onsubmit="return false">
+      <div class="field"><label class="req" for="stepup-code">动态验证码</label>
+        <input id="stepup-code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required data-rule="totp" placeholder="6 位数字">
+        <div class="err">请输入 6 位数字验证码</div></div>
+    </form>
+  </div>
+  <div class="dlg-foot"><button class="btn" type="button" data-close>取消</button><button class="btn primary" type="button" id="stepup-confirm">验证</button></div>
+</dialog>
+
+
+<div class="toast-region" id="toast-region" aria-live="polite"></div>
+<script src="assets/app.js"></script>
+</body>
+</html>

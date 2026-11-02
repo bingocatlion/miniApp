@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>登录 · Owl 运营后台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: login   path: /login/:module(pwd-login|totp)?   （consoles.md §6.3，constant 路由，blank 布局）
+  meta.roles: —（未登录可访问）
+  方法: auth.login（POST /api/v1/admin/auth/login，aud mp-ops）
+  规则: 全员强制 TOTP（authn-authz §7）；无注册入口；企业网入口（Nginx allow 企业网段）
+  错误: 1100 AuthFailed（不登出，仅表单提示）、1104 MfaRequired（details.challenge_id → totp 子模块）、1200 UserDisabled、1005 RateLimited
+  用户故事: US-I18N-01（语言切换），Y 节 鉴权与会话
+-->
+<body data-route="login" data-layout="blank">
+<main id="page">
+  <div class="login-wrap">
+
+    <!-- 左侧说明（≥ 1024px 显示） -->
+    <section class="login-art" aria-label="产品说明">
+      <div class="row">
+        <svg width="40" height="40" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#646cff"/><circle cx="11.5" cy="14" r="4.5" fill="#fff"/><circle cx="20.5" cy="14" r="4.5" fill="#fff"/><circle cx="11.5" cy="14" r="2" fill="#1f2335"/><circle cx="20.5" cy="14" r="2" fill="#1f2335"/><path d="M14 21l2 3 2-3z" fill="#ffc53d"/></svg>
+        <h1>Owl 平台运营后台</h1>
+      </div>
+      <p class="muted">面向平台运营、复核、财务、风控、审计与运维人员。租户、套餐、全局合规复核、系统与后端健康。</p>
+      <ul>
+        <li>仅限企业网入口访问（ops 域名网关 <code>allow 企业网段; deny all;</code>）。</li>
+        <li>不提供注册：控制台账号由 PlatformAdmin 在「控制台账号」中创建。</li>
+        <li>全员强制 TOTP；高危动作还需 5 分钟内 step-up 与双人审批。</li>
+        <li>会话：access 30 分钟、空闲 30 分钟、绝对 8 小时、每账号最多 2 个并发会话（token audience <code>mp-ops</code>，与开发者 / 租户面互不通用）。</li>
+      </ul>
+    </section>
+
+    <!-- 右侧登录卡 -->
+    <section class="login-card" aria-label="登录">
+      <div class="row between mb-12">
+        <h2 id="login-title">账号登录</h2>
+        <!-- 语言切换：?lang= → userInfo.locale → 浏览器 → zh-CN（consoles §9） -->
+        <select id="login-locale" aria-label="语言" style="width:auto">
+          <option value="zh-CN">简体中文</option><option value="en-US">English</option><option value="ja-JP">日本語</option>
+        </select>
+      </div>
+
+      <div id="login-alert" aria-live="polite"></div>
+
+      <!-- 子模块 pwd-login -->
+      <form id="mod-pwd" class="form" onsubmit="return false" novalidate>
+        <div class="field"><label for="u"><span class="req">*</span>用户名</label><input id="u" type="text" autocomplete="username" value="lin.xiao"></div>
+        <div class="field"><label for="p"><span class="req">*</span>口令</label><input id="p" type="password" autocomplete="current-password" value="••••••••••"></div>
+        <div class="field">
+          <label for="cap">验证码（captcha，可选；连续失败后必填）</label>
+          <div class="row">
+            <input id="cap" type="text" style="flex:1" placeholder="4 位字符">
+            <svg width="96" height="32" viewBox="0 0 96 32" role="img" aria-label="验证码图片"><rect width="96" height="32" rx="4" fill="#eef0ff"/><path d="M4 22 Q24 6 48 18 T92 10" stroke="#c5c8ff" fill="none"/><text x="14" y="22" font-size="18" font-family="monospace" fill="#4b52d9">K7rP</text></svg>
+          </div>
+        </div>
+        <div class="field">
+          <label for="sim">原型：模拟服务端返回</label>
+          <select id="sim">
+            <option value="1104">口令正确 → 1104 MfaRequired（进入 TOTP）</option>
+            <option value="1100">1100 AuthFailed 用户名或口令错误</option>
+            <option value="1200">1200 UserDisabled 账号已禁用</option>
+            <option value="1005">1005 RateLimited 登录限流</option>
+          </select>
+        </div>
+        <button class="btn primary" id="btn-login" type="submit" style="height:38px">登录</button>
+        <p class="small muted mb-0">忘记口令？请联系 PlatformAdmin 重置（<code>admin.users.reset_password</code>）。运营后台不提供自助找回与注册。</p>
+      </form>
+
+      <!-- 子模块 totp -->
+      <form id="mod-totp" class="form" onsubmit="return false" hidden>
+        <div class="alert info"><div class="grow">服务端返回 <code>1104 MfaRequired</code>，<code>details.challenge_id = <span id="chl">chl_01J…</span></code>。请输入身份验证器中的 6 位动态码。</div></div>
+        <div class="field">
+          <label>6 位动态码（totp）</label>
+          <div class="totp" id="totp">
+            <input inputmode="numeric" maxlength="1" aria-label="第1位"><input inputmode="numeric" maxlength="1" aria-label="第2位"><input inputmode="numeric" maxlength="1" aria-label="第3位"><input inputmode="numeric" maxlength="1" aria-label="第4位"><input inputmode="numeric" maxlength="1" aria-label="第5位"><input inputmode="numeric" maxlength="1" aria-label="第6位">
+          </div>
+          <div class="err" id="totp-err"></div>
+          <div class="help">原型：任意 6 位数字通过；<code>000000</code> 模拟动态码错误。</div>
+        </div>
+        <div class="row">
+          <button class="btn" type="button" id="btn-back">返回</button>
+          <button class="btn primary" type="submit" id="btn-totp" style="flex:1">验证并登录</button>
+        </div>
+        <div class="gap-note"><b>缺口 G-12：</b>错误码词典没有「TOTP 动态码错误」专用码（1104 只表示需要 TOTP），原型只显示通用提示。</div>
+      </form>
+
+      <!-- 登录成功 -->
+      <div id="mod-ok" hidden>
+        <div class="result">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="#18a058" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg>
+          <h4>登录成功</h4>
+          <p>已获得 <code>{access_token, refresh_token, expires_in: 1800, user}</code>；调用 <code>auth.user_info</code> 与 <code>auth.menu</code> 生成动态路由。</p>
+          <p class="small muted">locale 取 <code>userInfo.locale</code>；运营后台不加载租户覆盖词条。</p>
+          <a class="btn primary mt-12" href="home.html">进入首页看板</a>
+        </div>
+      </div>
+
+      <hr>
+      <div class="gap-note"><b>缺口 G-08：</b>运营后台路由树只有 <code>pwd-login | totp</code> 两个登录子模块，没有账号 / MFA 登记页。新建运营账号首次登录时如何完成 <code>auth.mfa.enroll</code>（扫码绑定 TOTP）未定义。</div>
+    </section>
+  </div>
+</main>
+
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+/* 登录页本地脚本：子模块切换（?module=）、模拟 auth.login 各返回码 */
+(function () {
+  var $ = function (s) { return document.querySelector(s); };
+  var TITLES = { 'zh-CN': '账号登录', 'en-US': 'Sign in', 'ja-JP': 'ログイン' };
+  function show(mod) {
+    $('#mod-pwd').hidden = mod !== 'pwd-login';
+    $('#mod-totp').hidden = mod !== 'totp';
+    $('#mod-ok').hidden = mod !== 'ok';
+    if (mod === 'totp') { var f = document.querySelector('#totp input'); if (f) f.focus(); }
+  }
+  function alertBox(html, cls) { $('#login-alert').innerHTML = html ? '<div class="alert ' + (cls || 'danger') + '" role="alert"><div class="grow">' + html + '</div></div>' : ''; }
+
+  var m = /[?&]module=([^&]+)/.exec(location.search);
+  show(m && m[1] === 'totp' ? 'totp' : 'pwd-login');
+
+  $('#login-locale').addEventListener('change', function (e) { $('#login-title').textContent = TITLES[e.target.value]; Owl.toast('语言已切换为 ' + e.target.value + '（登录后以 userInfo.locale 为准）', 'success'); });
+
+  $('#btn-login').addEventListener('click', function () {
+    var u = $('#u').value.trim(), p = $('#p').value.trim();
+    if (!u || !p) { alertBox('<span class="t">1001 InvalidParams</span>请填写用户名和口令'); return; }
+    var code = $('#sim').value;
+    if (code === '1100') { alertBox('<span class="t">1100 AuthFailed</span>用户名或口令错误（<code>error.auth.failed</code>）。该码不触发登出，仅在表单提示；连续失败将要求验证码并限流。'); return; }
+    if (code === '1200') { alertBox('<span class="t">1200 UserDisabled</span>账号已被 PlatformAdmin 禁用（<code>error.user.disabled</code>），请联系管理员。'); return; }
+    if (code === '1005') {
+      alertBox('<span class="t">1005 RateLimited</span>登录尝试过于频繁，<b data-countdown-sec="60"></b>（<code>Retry-After: 60</code>），期间登录按钮禁用。', 'warning');
+      $('#btn-login').disabled = true; Owl.regate();
+      setTimeout(function () { $('#btn-login').disabled = false; }, 60000);
+      return;
+    }
+    alertBox('');
+    $('#chl').textContent = 'chl_01J' + Math.random().toString(36).slice(2, 8).toUpperCase();
+    show('totp');
+  });
+
+  var ins = Array.prototype.slice.call(document.querySelectorAll('#totp input'));
+  ins.forEach(function (inp, i) { inp.addEventListener('input', function () { if (inp.value && ins[i + 1]) ins[i + 1].focus(); }); });
+
+  $('#btn-back').addEventListener('click', function () { show('pwd-login'); });
+  $('#btn-totp').addEventListener('click', function () {
+    var v = ins.map(function (i) { return i.value; }).join('');
+    if (!/^\d{6}$/.test(v)) { $('#totp-err').textContent = '请输入 6 位数字'; return; }
+    if (v === '000000') { $('#totp-err').textContent = '动态码不正确或已过期，请重新输入（challenge 仍有效）'; return; }
+    $('#totp-err').textContent = '';
+    alertBox('');
+    show('ok');
+  });
+})();
+</script>
+</body>
+</html>

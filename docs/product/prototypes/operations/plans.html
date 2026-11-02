@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>套餐模板 · Owl 运营后台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: plans   path: /plans   （consoles.md §6.3，组件 NForm「13 项配额」）
+  meta.roles: PlatformAdmin、PlatformFinance
+  读方法: admin.plans.list、admin.plans.get
+  按钮码: admin.plans.create、admin.plans.update、admin.plans.delete
+  表: mp_saas.tenant_plan（schema §3）；架构 D 节默认值
+  用户故事: US-TNT-03，AC-TNT-06（超限 1304）
+-->
+<body data-route="plans">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>套餐模板</h1>
+      <p>套餐数值为默认建议，可在此修改；配额在服务层统一检查，超限返回 <code>1304 TenantQuotaExceeded</code>。v1 不做计费。</p>
+      <div class="meta-line">读 <code>admin.plans.list</code> <code>admin.plans.get</code> · 写 <code>admin.plans.create</code> <code>admin.plans.update</code> <code>admin.plans.delete</code></div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" data-act data-perm="admin.plans.create" data-title="新建套餐" data-form="#tpl-plan" data-ok="套餐已创建">＋ 新建套餐</button>
+    </div>
+  </div>
+
+  <section class="card" data-region="plans" data-read="admin.plans.list" data-read-label="套餐列表" data-empty="还没有套餐" data-empty-action="新建套餐" data-empty-perm="admin.plans.create">
+    <div class="card-title"><h2>套餐列表 <span class="hint">4 个 · 使用中的租户数为示意</span></h2></div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>套餐</th><th>审核模式</th><th class="num">小程序</th><th class="num hide-sm">宿主 App</th><th class="hide-sm">单包 / 总包</th><th class="hide-md">搜索</th><th class="hide-md">统计保留</th><th class="hide-md">授权中心</th><th class="num">租户</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><b>基础版</b> <span class="tag muted plain">plan_basic</span><span class="sub">revision 3</span></td>
+            <td><code>platform_only</code></td><td class="num">20</td><td class="num hide-sm">1</td><td class="hide-sm">4 / 20 MB</td><td class="hide-md">keyword</td><td class="hide-md">7 天</td><td class="hide-md">basic</td><td class="num">1</td>
+            <td class="nowrap"><button class="btn text" data-act data-perm="admin.plans.update" data-title="编辑套餐 · 基础版" data-target="plan_basic" data-form="#tpl-plan" data-ok="套餐已保存（revision 4）">编辑</button>
+              <button class="btn text danger" data-act data-danger data-perm="admin.plans.delete" data-title="删除套餐 · 基础版" data-target="plan_basic" data-confirm-name="基础版" data-desc="&lt;div class='alert warning'&gt;&lt;div class='grow'&gt;仍有 1 个租户使用此套餐。&lt;/div&gt;&lt;/div&gt;&lt;div class='gap-note'&gt;&lt;b&gt;缺口 G-23：&lt;/b&gt;catalog 未定义删除仍被租户引用的套餐时的行为（拒绝 / 迁移到 default_plan_id）。&lt;/div&gt;">删除</button></td>
+          </tr>
+          <tr>
+            <td><b>标准版</b> <span class="tag primary">默认 is_default</span><span class="sub">plan_standard · revision 13</span></td>
+            <td><code>tenant_then_platform</code><span class="sub">抽审 20%</span></td><td class="num">200</td><td class="num hide-sm">5</td><td class="hide-sm">8 / 40 MB</td><td class="hide-md">multilingual</td><td class="hide-md">90 天</td><td class="hide-md">standard</td><td class="num">2</td>
+            <td class="nowrap"><button class="btn text" data-act data-perm="admin.plans.update" data-title="编辑套餐 · 标准版" data-target="plan_standard" data-form="#tpl-plan" data-ok="套餐已保存（revision 14）">编辑</button>
+              <button class="btn text danger" data-act data-danger data-perm="admin.plans.delete" data-title="删除套餐 · 标准版" data-target="plan_standard" data-confirm-name="标准版">删除</button></td>
+          </tr>
+          <tr>
+            <td><b>企业版</b> <span class="tag muted plain">plan_enterprise</span><span class="sub">revision 6</span></td>
+            <td><code>tenant_only</code></td><td class="num">不限</td><td class="num hide-sm">不限</td><td class="hide-sm">可配（16 / 40 MB）</td><td class="hide-md">vector</td><td class="hide-md">365 天</td><td class="hide-md">enterprise</td><td class="num">2</td>
+            <td class="nowrap"><button class="btn text" data-act data-perm="admin.plans.update" data-title="编辑套餐 · 企业版" data-target="plan_enterprise" data-form="#tpl-plan">编辑</button>
+              <button class="btn text danger" data-act data-danger data-perm="admin.plans.delete" data-title="删除套餐 · 企业版" data-target="plan_enterprise" data-confirm-name="企业版">删除</button></td>
+          </tr>
+          <tr>
+            <td><b>标准版 · 教育优惠</b> <span class="tag muted plain">plan_edu_2026</span><span class="sub">revision 1</span></td>
+            <td><code>tenant_then_platform</code><span class="sub">抽审 50%</span></td><td class="num">100</td><td class="num hide-sm">3</td><td class="hide-sm">8 / 40 MB</td><td class="hide-md">keyword</td><td class="hide-md">90 天</td><td class="hide-md">standard</td><td class="num">0</td>
+            <td class="nowrap"><button class="btn text" data-act data-perm="admin.plans.update" data-title="编辑套餐 · 教育优惠" data-target="plan_edu_2026" data-form="#tpl-plan">编辑</button>
+              <button class="btn text danger" data-act data-danger data-perm="admin.plans.delete" data-title="删除套餐 · 教育优惠" data-target="plan_edu_2026" data-confirm-name="标准版 · 教育优惠" data-ok="套餐已删除">删除</button></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 内联编辑表单（标准版），用于演示 3901 冲突态：状态切换选 conflict -->
+  <section class="card" data-region="plan-edit" data-form data-read="admin.plans.get" data-read-label="套餐编辑">
+    <div class="card-title"><h2>编辑：标准版 <span class="hint">admin.plans.get → admin.plans.update · expected_revision = 13</span></h2></div>
+    <form class="form" onsubmit="return false" id="plan-inline"></form>
+    <div class="row mt-12">
+      <button class="btn primary" data-act data-perm="admin.plans.update" data-title="保存套餐 · 标准版" data-target="plan_standard" data-ok="套餐已保存（revision 14）；已开通租户在下一次配额检查时生效">保存</button>
+      <span class="small muted">在原型控制条「下一次提交返回」选 3901 或「状态切换」选 conflict 查看冲突态。</span>
+    </div>
+    <div class="gap-note"><b>冲突 C-12：</b>consoles §6.3 写「NForm（13 项配额）」，架构 D 节表格 15 个维度，<code>tenant_plan</code> 实际 24 列（含 <code>platform_sample_ratio</code>、<code>rate_limit_rpm</code>、<code>audit_retention_days</code>、<code>max_devices_per_user</code>）。原型列出表的全部列。</div>
+    <div class="gap-note"><b>缺口 G-20：</b>架构 K 节「复核：抽审比例」没有独立接口，只能通过套餐的 <code>platform_sample_ratio</code> 设置（作用于该套餐所有租户）。</div>
+  </section>
+
+  <!-- 套餐表单模板：tenant_plan 全部列，分组 -->
+  <template id="tpl-plan">
+    <fieldset class="form cols-3" style="border:0;padding:0;margin:0">
+      <legend class="small muted" style="grid-column:1/-1">基本</legend>
+      <div class="field"><label><span class="req">*</span>名称 name（唯一）</label><input type="text" required value="标准版"></div>
+      <div class="field"><label>is_default（默认套餐）</label><label class="switch"><input type="checkbox" checked><span></span></label></div>
+      <div class="field"><label>expected_revision</label><input type="text" value="13" readonly></div>
+    </fieldset>
+    <fieldset class="form cols-3 mt-12" style="border:0;padding:0;margin:0">
+      <legend class="small muted" style="grid-column:1/-1">规模（留空 = 不限）</legend>
+      <div class="field"><label>max_host_apps 宿主 App 数</label><input type="number" min="0" value="5"></div>
+      <div class="field"><label>max_orgs 开发者组织数</label><input type="number" min="0" value="50"></div>
+      <div class="field"><label>max_seats 席位</label><input type="number" min="0" value="200"></div>
+      <div class="field"><label>max_miniapps 小程序数</label><input type="number" min="0" value="200"></div>
+      <div class="field"><label>max_devices_per_user 每用户设备</label><input type="number" min="1" value="10"></div>
+      <div class="field"><label>rate_limit_rpm 限流（次/分）</label><input type="number" min="1" value="600"></div>
+    </fieldset>
+    <fieldset class="form cols-3 mt-12" style="border:0;padding:0;margin:0">
+      <legend class="small muted" style="grid-column:1/-1">包与存储</legend>
+      <div class="field"><label>max_main_pkg_mb 单包 MB</label><input type="number" min="1" value="8"></div>
+      <div class="field"><label>max_total_pkg_mb 总包 MB</label><input type="number" min="1" max="40" value="40"><div class="help">平台硬上限 40 MB</div></div>
+      <div class="field"><label>storage_quota_gb 对象存储 GB</label><input type="number" min="1" value="100"></div>
+      <div class="field"><label>file_quota_gb 文件配额 / 小程序</label><input type="number" min="0" value="10"></div>
+      <div class="field"><label>max_file_mb 单文件 MB</label><input type="number" min="1" value="200"></div>
+      <div class="field"><label>max_media_jobs_month 媒体任务 / 月</label><input type="number" min="0" value="500000"></div>
+    </fieldset>
+    <fieldset class="form cols-3 mt-12" style="border:0;padding:0;margin:0">
+      <legend class="small muted" style="grid-column:1/-1">审核</legend>
+      <div class="field"><label>review_mode</label><select><option>platform_only</option><option selected>tenant_then_platform</option><option>tenant_only</option></select></div>
+      <div class="field span-2"><label>platform_sample_ratio 平台抽审比例 %</label><div class="range-row"><input type="range" min="0" max="100" value="20" oninput="this.nextElementSibling.value=this.value"><output>20</output></div><div class="help">仅 tenant_then_platform 生效：hash(version_id) % 100 &lt; ratio 进入平台复核（AC-REV-09）</div></div>
+    </fieldset>
+    <fieldset class="form cols-3 mt-12" style="border:0;padding:0;margin:0">
+      <legend class="small muted" style="grid-column:1/-1">能力等级</legend>
+      <div class="field"><label>search_tier</label><select><option>none</option><option>keyword</option><option selected>multilingual</option><option>vector</option></select></div>
+      <div class="field"><label>analytics_retention_days</label><input type="number" min="1" value="90"></div>
+      <div class="field"><label>audit_retention_days</label><input type="number" min="1" value="365"></div>
+      <div class="field"><label>max_locales 语言数</label><input type="number" min="1" value="3"></div>
+      <div class="field"><label>custom_domain 自定义域名</label><label class="switch"><input type="checkbox" checked><span></span></label></div>
+      <div class="field"><label>branding 品牌</label><label class="switch"><input type="checkbox" checked><span></span></label></div>
+      <div class="field"><label>im_tier</label><select><option>none</option><option selected>support</option><option>group</option></select></div>
+      <div class="field"><label>max_messages_month 消息 / 月</label><input type="number" min="0" value="1000000"></div>
+      <div class="field"><label>auth_tier 授权中心</label><select><option>basic</option><option selected>standard</option><option>enterprise</option></select><div class="help">enterprise 才允许 private_key_jwt、自定义 issuer</div></div>
+    </fieldset>
+  </template>
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+/* 把模板内容复制进内联编辑表单 */
+document.getElementById('plan-inline').innerHTML = document.getElementById('tpl-plan').innerHTML;
+</script>
+</body>
+</html>

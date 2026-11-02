@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>租户申请 · Owl 运营后台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: tenant-applications   path: /tenant-applications   （consoles.md §6.3）
+  meta.roles: PlatformAdmin
+  读方法: admin.tenant_applications.list
+  按钮码: admin.tenant_applications.decide  载荷 {decision, plan_id?, tenant_ref?}（mp-saas §7）；reject 时 note 必填
+  状态: tenant_application.state ∈ submitted / approved / rejected（schema §3）
+  用户故事: US-TNT-01/02，AC-TNT-01、AC-TNT-02、AC-TNT-03
+-->
+<body data-route="tenant-applications">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>租户申请</h1>
+      <p>官网 <code>public.tenant_applications.create</code> 提交的入驻申请（验证码必填，每 IP 5 次 / 天；同邮箱 24h 内重复提交返回 1005）。批准即建租户（state=pending）并向 Owner 邮箱发送邀请。</p>
+      <div class="meta-line">读 <code>admin.tenant_applications.list</code> · 写 <code>admin.tenant_applications.decide</code></div>
+    </div>
+  </div>
+
+  <section class="card" data-region="applications" data-read="admin.tenant_applications.list" data-read-label="租户申请列表" data-empty="暂无待处理申请" >
+    <div class="card-title"><h2>申请列表 <span class="hint">默认 submitted 优先，按提交时间倒序</span></h2></div>
+    <div class="filters" role="search">
+      <input type="search" placeholder="公司 / 联系人 / 邮箱" aria-label="关键字">
+      <select aria-label="状态"><option value="">全部状态</option><option selected>submitted</option><option>approved</option><option>rejected</option></select>
+      <button class="btn">查询</button>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>公司</th><th>联系人</th><th class="hide-sm">邮箱 / 电话</th><th>意向套餐</th><th class="hide-md">备注</th><th>提交时间</th><th>状态</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr id="app-1">
+            <td>海川物流有限公司<span class="sub mono">tapp_01J9R2K</span></td>
+            <td>赵海川</td>
+            <td class="hide-sm">zhao.hc@haichuan-logistics.cn<span class="sub">138****6621</span></td>
+            <td>标准版</td>
+            <td class="hide-md">司机端 App 需接入 20+ 小程序，计划 12 月上线</td>
+            <td>2026-11-02 08:12</td>
+            <td data-state><span class="tag warning">submitted</span></td>
+            <td class="nowrap" data-ops>
+              <button class="btn text" data-act data-perm="admin.tenant_applications.decide" data-title="批准申请 · 海川物流" data-target="tapp_01J9R2K" data-form="#tpl-approve" data-ok="已批准：租户 mp_tnt_01J9R3A 已创建（pending），Owner 邀请已发送至 zhao.hc@haichuan-logistics.cn" data-row="app-1">批准</button>
+              <button class="btn text danger" data-act data-danger data-perm="admin.tenant_applications.decide" data-title="驳回申请 · 海川物流" data-target="tapp_01J9R2K" data-reason="required" data-desc="驳回时 &lt;code&gt;note&lt;/code&gt; 必填，并邮件通知申请人（mp-saas §7）。" data-ok="已驳回，已邮件通知申请人" data-row="app-1" data-reject>驳回</button>
+            </td>
+          </tr>
+          <tr id="app-2">
+            <td>松果健康科技<span class="sub mono">tapp_01J9QZ7</span></td>
+            <td>钟雨桐</td>
+            <td class="hide-sm">yutong@songguo-health.com<span class="sub">186****0193</span></td>
+            <td>企业版</td>
+            <td class="hide-md">需要私有 issuer 域名与 private_key_jwt</td>
+            <td>2026-11-01 21:47</td>
+            <td data-state><span class="tag warning">submitted</span></td>
+            <td class="nowrap" data-ops>
+              <button class="btn text" data-act data-perm="admin.tenant_applications.decide" data-title="批准申请 · 松果健康" data-target="tapp_01J9QZ7" data-form="#tpl-approve" data-ok="已批准：租户已创建（pending），Owner 邀请已发送" data-row="app-2">批准</button>
+              <button class="btn text danger" data-act data-danger data-perm="admin.tenant_applications.decide" data-title="驳回申请 · 松果健康" data-target="tapp_01J9QZ7" data-reason="required" data-ok="已驳回，已邮件通知申请人" data-row="app-2" data-reject>驳回</button>
+            </td>
+          </tr>
+          <tr>
+            <td>北辰教育集团<span class="sub mono">tapp_01J9N4C</span></td>
+            <td>许北辰</td>
+            <td class="hide-sm">admin@beichen-edu.cn<span class="sub">139****2280</span></td>
+            <td>标准版</td>
+            <td class="hide-md">校园 App</td>
+            <td>2026-11-01 14:05</td>
+            <td><span class="tag success">approved</span><span class="sub">林骁 · 建租户 <a href="tenants_detail.html?tnt=mp_tnt_01HZYE4T">mp_tnt_01HZYE4T</a></span></td>
+            <td class="muted">—</td>
+          </tr>
+          <tr class="row-muted">
+            <td>某某信息咨询<span class="sub mono">tapp_01J9K0X</span></td>
+            <td>王某</td>
+            <td class="hide-sm">wang@example.net<span class="sub">—</span></td>
+            <td>—</td>
+            <td class="hide-md">测试</td>
+            <td>2026-10-29 03:12</td>
+            <td><span class="tag danger">rejected</span><span class="sub">note：资料不完整，无法核实企业主体</span></td>
+            <td class="muted">—</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="pager"><span>第 1–4 条，共 4 条</span><div class="btn-group"><button class="btn" disabled>上一页</button><button class="btn" disabled>下一页</button></div></div>
+  </section>
+
+  <section class="card">
+    <div class="card-title"><h2>批准后发生什么</h2></div>
+    <ol class="small">
+      <li>同一事务建 <code>tenants(state=pending, plan_id, default_locale, tenant_ref=mp_tnt_…)</code>、<code>tenant_settings</code> 默认行、Casbin 基线策略、三套菜单复制，并回写 <code>tenant_application.tenant_id</code>。</li>
+      <li>向 <code>owner_email</code>（= 申请联系人邮箱）发送 Owner 邀请，token 7 天有效。</li>
+      <li>Owner 接受邀请并完成 TOTP 登记后租户转 <code>active</code>（AC-TNT-04）；pending 期间租户面调用返回 <code>1303</code>。</li>
+    </ol>
+    <div class="gap-note"><b>冲突 C-21：</b>user-stories §1 边界写「审批 24h 未处理 → expired」，但 <code>tenant_application.state</code> 只有 submitted / approved / rejected，没有 expired；该句可能指双人审批 approval 的过期。原型不展示申请过期。</div>
+  </section>
+
+  <template id="tpl-approve">
+    <div class="form cols-2">
+      <div class="field"><label>decision</label><input type="text" value="approve" readonly></div>
+      <div class="field"><label>套餐 plan_id（可选，缺省取申请意向或 default_plan_id）</label><select><option value="">按申请意向</option><option>基础版（plan_basic）</option><option>标准版（plan_standard）</option><option>企业版（plan_enterprise）</option></select></div>
+      <div class="field span-2"><label>tenant_ref（可选）</label><input type="text" placeholder="留空自动生成 mp_tnt_…"><div class="help">将创建 pending 租户并发送 Owner 邀请（AC-TNT-03）。</div></div>
+    </div>
+  </template>
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+/* 裁决成功后更新行状态（原型内存态） */
+Owl.on('admin.tenant_applications.decide', function (el) {
+  var row = document.getElementById(el.getAttribute('data-row'));
+  if (!row) return;
+  var rej = el.hasAttribute('data-reject');
+  row.querySelector('[data-state]').innerHTML = rej ? '<span class="tag danger">rejected</span><span class="sub">' + Owl.me().name + '</span>' : '<span class="tag success">approved</span><span class="sub">' + Owl.me().name + ' · 租户 pending</span>';
+  row.querySelector('[data-ops]').innerHTML = '<span class="muted">—</span>';
+});
+</script>
+</body>
+</html>

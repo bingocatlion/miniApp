@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>版本详情 · Owl 开发者平台（原型）</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="versions_detail" data-page-read="dev.versions.get">
+<a class="skip-link" href="#main">跳到主要内容</a>
+<div class="banner offline" id="offline-banner" hidden role="status">网络已断开（navigator.onLine=false）：所有写操作按钮已禁用，恢复后自动启用。</div>
+<div class="layout">
+  <aside class="sider" aria-label="主菜单">
+    <a class="logo" href="home.html"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#646cff"/><path d="M9 13l5 3h12l5-3v13a11 11 0 01-22 0z" fill="#fff"/><circle cx="15.5" cy="22" r="4" fill="#646cff"/><circle cx="24.5" cy="22" r="4" fill="#646cff"/><circle cx="15.5" cy="22" r="1.6" fill="#fff"/><circle cx="24.5" cy="22" r="1.6" fill="#fff"/><path d="M18.5 27l1.5 2 1.5-2z" fill="#f5a623"/></svg><span>Owl<small data-i18n="console">开发者平台</small></span></a>
+    <nav><ul class="menu"><li><a href="home.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10l7-6 7 6v7a1 1 0 01-1 1h-4v-5H8v5H4a1 1 0 01-1-1z"/></svg><span data-i18n="home">工作台</span></a></li><li><a href="orgs.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="3"/><circle cx="14" cy="8" r="2.4"/><path d="M1.5 17c.6-3 2.8-5 5.5-5s4.9 2 5.5 5M12 12.5c2.6-.6 5.4.8 6.3 4.5"/></svg><span data-i18n="orgs">组织</span></a></li><li><a href="apps.html" aria-current="page"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="11" y="3" width="6" height="6" rx="1.5"/><rect x="3" y="11" width="6" height="6" rx="1.5"/><rect x="11" y="11" width="6" height="6" rx="1.5"/></svg><span data-i18n="apps">小程序</span></a></li><li><a href="search.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13 13l4.5 4.5"/></svg><span data-i18n="search">搜索</span></a></li><li><a href="docs.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 2.5h7l3.5 3.5v11.5H5z"/><path d="M12 2.5V6h3.5M7.5 10h5M7.5 13h5"/></svg><span data-i18n="docs">文档中心</span></a></li><li><a href="account.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="7" r="3.5"/><path d="M3 18c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg><span data-i18n="account">账号</span></a></li></ul></nav>
+  </aside>
+  <div class="main-wrap">
+  <header class="topbar">
+    <button class="icon-btn hamburger" type="button" aria-label="展开菜单"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg></button>
+    <nav class="breadcrumb" aria-label="面包屑"><a href="apps.html">小程序</a> / <a href="apps-detail-versions.html">城市公交</a> / <span aria-current="page">2.3.0</span></nav>
+    <div class="spacer"></div>
+    <!-- 组织切换器：useOrgStore.currentOrgRef；角色取 auth.user_info.orgs[].my_role -->
+    <div class="org-switch"><label for="org-select" data-i18n="org">组织</label>
+      <select id="org-select" aria-label="切换当前组织" style="width:auto;max-width:260px"><option value="org_01JB7XQ2" data-role="owner">星河科技工作室 · 云途出行（owner）</option><option value="org_01JB9KD5" data-role="admin">蓝鲸实验室 · 云途出行（admin）</option><option value="org_01JC2MA8" data-role="editor">极光互动 · 明川银行（editor）</option><option value="org_01JC5QT1" data-role="viewer">青柠数据 · 明川银行（viewer）</option></select></div>
+    <span class="tag primary plain" title="开发者所属租户（随组织）">套餐 标准版</span>
+    <!-- 语言切换（§9）：?lang= → userInfo.locale → 浏览器 → 租户默认 → zh-CN -->
+    <select class="locale-select" aria-label="界面语言" style="width:auto">
+      <option value="zh-CN">简体中文</option><option value="en-US">English</option><option value="ja-JP">日本語</option></select>
+    <!-- GlobalInbox：60s 轮询 dev.inbox.list?unread=true -->
+    <button class="icon-btn" type="button" data-open="inbox-drawer" aria-label="站内信"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 14V9a5 5 0 0110 0v5l1.5 2h-13z"/><path d="M8.5 18a1.6 1.6 0 003 0"/></svg><span class="badge-dot inbox-badge">3</span></button>
+    <a class="user-chip" href="account.html" title="账号"><span class="avatar">林</span><span class="name">林小舟</span>
+      <span class="tag info plain" data-role-name>DeveloperOwner</span></a>
+    <a class="btn sm" href="login-pwd.html" title="auth.logout 后清理本地会话" data-i18n="logout">退出登录</a>
+  </header>
+  <main id="main">
+    <div class="page-head">
+      <div><h1>城市公交 · 2.3.0</h1><div class="desc">ver_01JC9P3D · 校验报告、页面列表、分包体积、两级审核结果、下载</div>
+        <span class="route-meta">route: versions_detail · /versions/detail/:ver · dev.versions.submit_review · withdraw · download</span></div>
+      <div class="actions"><label class="inline" style="font-size:12px;color:#86909c">演示版本状态 <select id="vstate-select" style="width:auto"><option value="validating">validating · 校验中</option><option value="invalid" selected>invalid · 校验失败</option><option value="dev">dev · 开发版</option><option value="tenant_review">tenant_review · 租户审核中</option><option value="platform_review">platform_review · 平台复核中</option><option value="approved">approved · 已通过</option><option value="rejected">rejected · 已驳回</option><option value="gray">gray · 灰度中</option><option value="online">online · 线上</option><option value="superseded">superseded · 被替代</option><option value="rolled_back">rolled_back · 已回滚</option><option value="offline">offline · 已下架</option></select></label></div>
+    </div>
+    <div data-state-region data-fatal-code="3104" data-fatal-detail="版本不存在。">
+    <!-- 状态横幅：按版本状态切换（db/state-machines.md §1） -->
+    <div data-vstate="validating"><div class="alert info" role="status"><span class="ico">i</span><div class="body"><div class="title">校验中…</div>正在检查结构、appId、大小与静态扫描。页面每 2 秒轮询 dev.versions.get（第 7 / 60 次）。</div></div></div>
+    <div data-vstate="invalid"><div class="alert error" role="alert"><span class="ico">!</span><div class="body"><div class="title">校验失败（3100 PackageInvalid）</div>
+      <ul><li><b>main/logic.js</b>：必需文件缺失</li><li><b>sub_ticket/</b>：分包缺少 logic.js</li></ul>
+      <div style="margin-top:6px"><a class="btn sm primary" href="versions-upload.html" data-perm="dev.versions.upload">重新上传</a></div></div></div></div>
+    <div data-vstate="dev"><div class="alert success"><span class="ico">✓</span><div class="body"><div class="title">校验通过，当前为开发版</div>可提交审核（同一小程序同时只允许一个版本在审）。
+      <div style="margin-top:6px" class="actions"><button class="btn sm primary" type="button" data-perm="dev.versions.submit_review" data-action data-toast="已提交审核 → 租户审核中">提交审核</button></div></div></div></div>
+    <div data-vstate="tenant_review,platform_review"><div class="alert warning"><span class="ico">!</span><div class="body"><div class="title">审核中</div>review pending · due_at 11-04 09:10。提交人本人或 Admin+ 可撤回。
+      <div style="margin-top:6px"><button class="btn sm" type="button" data-perm="dev.versions.withdraw" data-action data-toast="已撤回，回到开发版">撤回</button></div></div></div></div>
+    <div data-vstate="approved"><div class="alert success"><span class="ico">✓</span><div class="body"><div class="title">审核已通过</div>可在发布面板灰度或全量发布（Admin+）。
+      <div style="margin-top:6px"><a class="btn sm primary" href="apps-detail-releases.html" data-perm="dev.releases.create" data-gate="hide">去发布</a></div></div></div></div>
+    <div data-vstate="rejected"><div class="alert error"><span class="ico">!</span><div class="body"><div class="title">已驳回（租户审核）</div>原因：首页未提供隐私协议入口。rejected 为终态，请修改后上传新版本。
+      <div style="margin-top:6px"><a class="btn sm" href="versions-upload.html" data-perm="dev.versions.upload">上传新版本</a></div></div></div></div>
+    <div data-vstate="gray,online"><div class="alert info"><span class="ico">i</span><div class="body">已发布（version_code 107）。<a href="apps-detail-releases.html">前往发布面板</a> 调整比例或回滚。</div></div></div>
+    <div data-vstate="superseded,rolled_back,offline"><div class="alert info"><span class="ico">i</span><div class="body">该版本已不在线上（被替代 / 已回滚 / 已下架），仅供查看与下载。</div></div></div>
+
+    <section class="card"><header><h2>版本信息 <span class="sub">dev.versions.get</span></h2>
+      <button class="btn" type="button" data-perm="dev.versions.download" data-action data-toast="302 → 签名 URL（≤ 10 分钟有效）">下载包</button></header>
+      <dl class="desc-list">
+        <div><dt>version_ref</dt><dd class="mono">ver_01JC9P3D</dd></div><div><dt>状态</dt><dd><span class="tag" data-vstate-text>校验失败</span></dd></div>
+        <div><dt>version_name</dt><dd>2.3.0</dd></div><div><dt>version_code</dt><dd>—（发布时铸造）</dd></div>
+        <div><dt>大小</dt><dd>3.9 MB（主包 2.6 MB）</dd></div><div><dt>sha256</dt><dd class="mono">9f86d081…b0f00a08</dd></div>
+        <div><dt>上传人</dt><dd>林小舟 · 11-02 09:02</dd></div><div><dt>min_dimina_version</dt><dd>1.6.0</dd></div>
+        <div><dt>声明能力</dt><dd>file.upload、media.compress</dd></div><div><dt>声明 scope</dt><dd>openid、profile、file.write、<span class="tag warning new">phone（新增）</span></dd></div>
+        <div style="grid-column:1/-1"><dt>更新说明</dt><dd>新增乘车码离线刷新；优化首页加载。</dd></div>
+      </dl></section>
+
+    <div class="grid grid-2">
+      <section class="card"><header><h2>校验报告 <span class="sub">scan_report</span></h2></header>
+        <details class="collapse" open><summary><span class="tag error">2 项失败</span> 结构检查</summary><div>
+          <ul style="margin:0;padding-left:18px;font-size:13px"><li>main/app-config.json ✓</li><li style="color:#d03050">main/logic.js ✗ 缺失</li><li style="color:#d03050">sub_ticket/logic.js ✗ 缺失</li><li>文件数 412 ≤ 5000 ✓</li><li>无 .. 路径 ✓</li></ul></div></details>
+        <details class="collapse"><summary><span class="tag success">通过</span> appId</summary><div style="font-size:13px">project.config.json.appid = <code>city_bus</code>（别名匹配）</div></details>
+        <details class="collapse" open><summary><span class="tag success">通过</span> 大小</summary><div>
+          <div class="quota-row"><span>主包</span><div class="progress"><span style="width:32%"></span></div><span class="num">2.6 / 8 MB</span></div>
+          <div class="quota-row"><span>sub_ticket</span><div class="progress"><span style="width:10%"></span></div><span class="num">0.8 MB</span></div>
+          <div class="quota-row"><span>sub_profile</span><div class="progress"><span style="width:6%"></span></div><span class="num">0.5 MB</span></div>
+          <div class="quota-row"><span>总包</span><div class="progress"><span style="width:10%"></span></div><span class="num">3.9 / 40 MB</span></div></div></details>
+        <details class="collapse"><summary><span class="tag warning">1 警告</span> 静态扫描</summary><div><div class="table-wrap"><table class="data" style="min-width:420px"><thead><tr><th>规则</th><th>文件</th><th>行</th><th>严重度</th></tr></thead><tbody>
+          <tr><td>no-dynamic-eval</td><td>main/pages_route_detail.js</td><td>118</td><td><span class="tag warning">warning</span></td></tr></tbody></table></div></div></details>
+      </section>
+      <section class="card"><header><h2>包结构与页面</h2></header>
+        <ul class="tree" aria-label="包结构">
+          <li>main/<ul><li>app-config.json<span class="sz">4 KB</span></li><li style="color:#d03050">logic.js（缺失）</li><li>app.css<span class="sz">22 KB</span></li><li>pages_index_index.js<span class="sz">310 KB</span></li><li>pages_route_detail.js<span class="sz">188 KB</span></li><li>static/<span class="sz">1.9 MB</span></li></ul></li>
+          <li>sub_ticket/<span class="sz">0.8 MB</span></li><li>sub_profile/<span class="sz">0.5 MB</span></li><li>miniprogram_npm/<span class="sz">0.2 MB</span></li><li>config.json<span class="sz">1 KB</span></li>
+        </ul>
+        <h3 style="margin:12px 0 6px">页面 app.pages（6）</h3>
+        <p class="mono" style="font-size:12px;line-height:1.8">pages/index/index · pages/route/detail · pages/stop/index · sub_ticket/pages/code · sub_ticket/pages/history · sub_profile/pages/me</p>
+        <p style="font-size:12px;color:#86909c">tabBar：首页 / 乘车码 / 我的</p>
+      </section>
+    </div>
+    <section class="card"><header><h2>两级审核 <span class="sub">dev.reviews.get</span></h2></header>
+      <div data-vstate="validating,invalid,dev"><p style="color:#86909c;font-size:13px">尚未提交审核。</p></div>
+      <div data-vstate="tenant_review,platform_review,approved,rejected,gray,online,superseded,rolled_back,offline">
+      <ul class="timeline"><li><b>提交审核</b> · 林小舟<div class="t">11-02 09:10</div></li>
+        <li class="success"><b>租户审核</b> · 通过 · checklist 8/8 · 抽审命中<div class="t">11-02 15:00</div></li>
+        <li class="warning"><b>平台复核</b> · 进行中 / 结果见状态<div class="t">—</div></li></ul></div>
+    </section>
+    </div>
+  </main>
+  </div>
+</div>
+<!-- 站内信抽屉（catalog §8b dev.inbox.list / dev.inbox.mark_read） -->
+<dialog id="inbox-drawer" class="drawer" aria-labelledby="inbox-title">
+  <div class="dlg-head"><h2 id="inbox-title" data-i18n="inbox">站内信</h2>
+    <div class="actions"><button class="btn sm" id="inbox-read-all" type="button">全部已读</button>
+    <button class="btn text" type="button" data-close aria-label="关闭">✕</button></div></div>
+  <div class="dlg-body"><ul class="inbox-list"><li class="unread"><div><a class="ttl" href="versions-detail.html">版本 2.3.0 校验失败</a><div>城市公交 · details.violations 含 main/logic.js 缺失</div><div class="t">10 分钟前</div></div></li><li class="unread"><div><a class="ttl" href="apps-detail-reviews.html">租户审核已驳回</a><div>城市公交 2.2.0 · 原因：隐私协议入口缺失</div><div class="t">2 小时前</div></div></li><li class="unread"><div><a class="ttl" href="apps-detail-webhooks.html">Webhook 已自动禁用</a><div>停车缴费 · production · 连续 50 次投递失败</div><div class="t">昨天 21:14</div></div></li><li class=""><div><a class="ttl" href="orgs-detail.html">组织入驻已批准</a><div>蓝鲸实验室 已通过 云途出行 入驻审批</div><div class="t">11-01 09:30</div></div></li><li class=""><div><a class="ttl" href="orgs-detail.html#members">新成员加入</a><div>周岚 接受邀请加入 星河科技工作室（editor）</div><div class="t">10-30 16:02</div></div></li><li class=""><div><a class="ttl" href="apps-detail-host-bindings.html">宿主绑定已批准</a><div>城市公交 → 云途出行 App（host_01HA）</div><div class="t">10-28 11:20</div></div></li></ul>
+    <p class="hint" style="font-size:12px;color:#86909c;margin-top:12px">单条点击调用 <code>dev.inbox.mark_read{ids:[id]}</code> 并跳转 link；每 60 秒轮询未读。</p></div>
+</dialog>
+
+<!-- SecretRevealModal（§11）：密钥仅展示一次；不可点遮罩关闭；复制并勾选「我已保存」后才能关闭 -->
+<dialog id="secret-modal" aria-labelledby="secret-title">
+  <div class="dlg-head"><h2 id="secret-title">请立即保存 <span id="secret-label">secret</span></h2></div>
+  <div class="dlg-body">
+    <div class="alert warning"><span class="ico">!</span><div class="body">该密钥只展示这一次，关闭后无法再次查看；如遗失只能再次轮换。旧密钥已立即失效（无宽限期）。</div></div>
+    <div class="secret-box" id="secret-value">—</div>
+    <input type="hidden" id="secret-copied" value="0">
+    <p style="margin-top:12px"><button class="btn primary" type="button" id="secret-copy">复制</button></p>
+    <label class="inline"><input type="checkbox" id="secret-ack"> 我已将密钥保存到安全位置</label>
+  </div>
+  <div class="dlg-foot"><button class="btn" type="button" id="secret-close" data-close disabled>关闭</button></div>
+</dialog>
+
+<!-- MFA step-up（authn-authz §6：轮换密钥、转让所有权等敏感动作 5 分钟内需重新 TOTP，1104 带 challenge_id） -->
+<dialog id="stepup-modal" aria-labelledby="stepup-title">
+  <div class="dlg-head"><h2 id="stepup-title">安全验证</h2><button class="btn text" type="button" data-close aria-label="关闭">✕</button></div>
+  <div class="dlg-body">
+    <p>该操作为敏感操作，需要重新输入身份验证器中的 6 位动态码（1104 MfaRequired，<code>challenge_id=mfa_ch_01JC9R</code>）。</p>
+    <form id="stepup-form" onsubmit="return false">
+      <div class="field"><label class="req" for="stepup-code">动态验证码</label>
+        <input id="stepup-code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required data-rule="totp" placeholder="6 位数字">
+        <div class="err">请输入 6 位数字验证码</div></div>
+    </form>
+  </div>
+  <div class="dlg-foot"><button class="btn" type="button" data-close>取消</button><button class="btn primary" type="button" id="stepup-confirm">验证</button></div>
+</dialog>
+
+
+<div class="toast-region" id="toast-region" aria-live="polite"></div>
+<script src="assets/app.js"></script>
+</body>
+</html>

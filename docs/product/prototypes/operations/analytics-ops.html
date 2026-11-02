@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>分析运维 · Owl 运营后台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: analytics-ops   path: /analytics-ops   （consoles.md §6.3）
+  meta.roles: PlatformOps
+  读方法: admin.analytics.backend.get
+  按钮码: admin.analytics.backend.switch（第二审批）、admin.analytics.backend.backfill
+  用户故事: US-ANA-03，AC-ANA-04/05；架构 N / Q 节；services/mp-analytics.md §9、§10
+-->
+<body data-route="analytics-ops">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>分析运维</h1>
+      <p>分析后端状态、DuckDB → ClickHouse 切换（双人审批）、按日回填。分析库是投影，不是业务真相；事件先落 <code>analytics_outbox</code> 再异步 flush（架构 Q 节）。</p>
+      <div class="meta-line">读 <code>admin.analytics.backend.get</code> · 写 <code>admin.analytics.backend.switch</code> <code>admin.analytics.backend.backfill</code></div>
+    </div>
+    <div class="actions">
+      <button class="btn danger" data-act data-danger data-approval="1" data-perm="admin.analytics.backend.switch" data-title="切换分析后端 → ClickHouse" data-target="analytics.backend_switch" data-form="#tpl-switch" data-reason="required" data-confirm-name="clickhouse"
+        data-approval-src="catalog §5「switch 需第二审批」、AC-ANA-05、state-machines §8、authn-authz §7；permissions.json 未标 secondApprover（README C-04）"
+        data-desc="&lt;div class='alert warning'&gt;&lt;div class='grow'&gt;批准后执行：预检目标后端 health 与 DDL → &lt;code&gt;backend_state.secondary=clickhouse&lt;/code&gt;，双写 7 天 → 回填 → 校验 → 切换 &lt;code&gt;active_backend&lt;/code&gt;。&lt;code&gt;dual_write_until&lt;/code&gt; 前可一键切回。&lt;/div&gt;&lt;/div&gt;">切换后端…</button>
+      <button class="btn primary" data-act data-perm="admin.analytics.backend.backfill" data-title="回填分析数据" data-form="#tpl-backfill" data-ok="回填任务已提交，进度写入 backend_state.backfill">回填…</button>
+    </div>
+  </div>
+
+  <!-- 后端状态 -->
+  <section class="card" data-region="backend" data-read="admin.analytics.backend.get" data-read-label="分析后端状态">
+    <div class="card-title"><h2>后端状态 <span class="hint">admin.analytics.backend.get · mp_analytics.backend_state</span></h2><span class="tag info">ANALYTICS_BACKEND = duckdb</span></div>
+    <div class="grid c4">
+      <div class="stat"><div class="label">active_backend</div><div class="value">DuckDB</div><div class="sub">单实例本地 data/analytics/*.duckdb</div></div>
+      <div class="stat"><div class="label">secondary（双写）</div><div class="value muted">—</div><div class="sub">dual_write_until：未设置</div></div>
+      <div class="stat"><div class="label">analytics_outbox 积压</div><div class="value">2,318</div><div class="sub">last_flush_id 88,410,227 · 12 s 前</div></div>
+      <div class="stat"><div class="label">今日事件</div><div class="value">41.6 M</div><div class="sub up">较昨日 +6.2%</div></div>
+    </div>
+    <div class="table-wrap mt-12">
+      <table class="table" style="min-width:560px">
+        <thead><tr><th>后端</th><th>角色</th><th>health</th><th class="hide-sm">DDL</th><th class="num">p95 查询</th><th class="hide-sm">说明</th></tr></thead>
+        <tbody>
+          <tr><td>DuckDB（feature analytics-duckdb）</td><td><span class="tag primary">active</span></td><td><span class="tag success">ok</span></td><td class="hide-sm">已建</td><td class="num">420 ms</td><td class="hide-sm">单实例；夜间导出 Parquet 到 S3</td></tr>
+          <tr><td>ClickHouse 集群（feature analytics-clickhouse）</td><td><span class="tag muted">standby</span></td><td><span class="tag success">ok</span></td><td class="hide-sm">已建 mp_events / mp_dau_mv / mp_launch_mv</td><td class="num">—</td><td class="hide-sm">PARTITION BY toYYYYMM(ts)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="grid c2">
+    <!-- 切换流程 -->
+    <section class="card" aria-label="切换流程">
+      <div class="card-title"><h2>切换流程 <span class="hint">mp-analytics §10</span></h2></div>
+      <ol class="timeline" style="list-style:none">
+        <li class="ok"><b>0 发起</b> · PlatformOps 提交 <code>switch{to:'clickhouse'}</code> → <code>3902</code>，待第二审批<div class="when">审批有效期 24h</div></li>
+        <li><b>1 预检</b> · 目标后端 health 通过、DDL 已建</li>
+        <li><b>2 双写</b> · <code>backend_state.secondary = clickhouse</code>，<code>dual_write_until = now + 7d</code></li>
+        <li><b>3 回填</b> · <code>backfill{from_date, to_date}</code>：DuckDB 导出 Parquet → S3 → <code>INSERT … FROM s3()</code>，按日幂等</li>
+        <li><b>4 校验</b> · 抽样 7 天 dau 与 launches 两端差异 &lt; 0.5%</li>
+        <li><b>5 切换</b> · <code>active_backend = clickhouse</code>；api 实例每 30 s 读 backend_state 热切换 Reader</li>
+        <li><b>6 回退</b> · <code>dual_write_until</code> 前可一键切回（无数据丢失）</li>
+      </ol>
+      <div class="gap-note"><b>冲突 C-04：</b>permissions.json 的 <code>admin.analytics.backend.switch</code> 没有 <code>secondApprover</code>，而 catalog、AC-ANA-05、state-machines §8 都要求第二审批；原型按 3902 演示。</div>
+      <div class="gap-note"><b>冲突 C-06：</b>审批人角色 =「发起所需角色或 platform_admin」（mp-server §14.6），但 <code>admin.approvals.approve</code> 只授 PlatformAdmin / PlatformSecurity —— PlatformOps 发起的切换实际只能由 PlatformAdmin 批准。</div>
+      <div class="gap-note"><b>冲突 C-07：</b>PlatformOps 没有 <code>admin.approvals.list</code>，无法按 consoles §8 用 useApprovalStore 轮询自己发起的审批状态（顶栏角标对 Ops 失效）。</div>
+      <div class="gap-note"><b>缺口 G-28：</b>「回退（切回原后端）」是否也算 <code>analytics.backend_switch</code> 需要第二审批，文档未说明。</div>
+    </section>
+
+    <!-- 回填进度 -->
+    <section class="card" data-region="backfill" aria-label="回填进度">
+      <div class="card-title"><h2>回填进度 <span class="hint">backend_state.backfill（按日）</span></h2><span class="tag info">running</span></div>
+      <p class="small muted">任务：2026-10-20 → 2026-10-26（演练集群，DuckDB → ClickHouse）</p>
+      <div class="quota-row"><span class="small">2026-10-20</span><div class="progress ok"><i style="width:100%"></i></div><span class="small ok-text">完成 · 39.8 M</span></div>
+      <div class="quota-row"><span class="small">2026-10-21</span><div class="progress ok"><i style="width:100%"></i></div><span class="small ok-text">完成 · 40.1 M</span></div>
+      <div class="quota-row"><span class="small">2026-10-22</span><div class="progress ok"><i style="width:100%"></i></div><span class="small ok-text">完成 · 38.9 M</span></div>
+      <div class="quota-row"><span class="small">2026-10-23</span><div class="progress"><i style="width:57%"></i></div><span class="small">57% 插入中</span></div>
+      <div class="quota-row"><span class="small">2026-10-24</span><div class="progress"><i style="width:0"></i></div><span class="small muted">等待</span></div>
+      <div class="quota-row"><span class="small">2026-10-25</span><div class="progress"><i style="width:0"></i></div><span class="small muted">等待</span></div>
+      <div class="quota-row"><span class="small">2026-10-26</span><div class="progress bad"><i style="width:22%"></i></div><span class="small danger-text">失败 · Parquet 缺失（重试）</span></div>
+      <p class="small muted">按日幂等：先 <code>ALTER TABLE DELETE WHERE toDate(ts)=d</code> 再插入，可重复提交同一区间。</p>
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="card-title"><h2>降级与保留期</h2></div>
+    <ul class="small">
+      <li>后端不可用或 <code>ANALYTICS_BACKEND=none</code>：<code>dau / launches</code> 改读 <code>daily_snapshot</code>（仅昨日及以前），响应 <code>data.degraded=true</code>；<code>retention / update_funnel</code> 明细不可降级 → <code>3601 AnalyticsUnavailable</code>（AC-ANA-04）。</li>
+      <li>ClickHouse TTL 按套餐 <code>analytics_retention_days</code>；DuckDB 文件按租户分片。</li>
+    </ul>
+    <div class="gap-note"><b>冲突 C-20：</b>架构 K 节「分析运维」列有「保留期」管理，但 catalog 无对应方法（保留期只来自套餐 <code>analytics_retention_days</code>）。原型不提供保留期编辑。</div>
+  </section>
+
+  <template id="tpl-switch">
+    <div class="form cols-2">
+      <div class="field"><label>当前 active_backend</label><input type="text" value="duckdb" disabled></div>
+      <div class="field"><label><span class="req">*</span>目标 to</label><select required><option>clickhouse</option><option>duckdb</option><option>none</option></select></div>
+      <div class="field span-2"><label class="check"><input type="checkbox" required> 我已确认目标后端 health 通过、DDL 已建（预检失败时执行阶段返回错误，审批保持 pending）</label></div>
+    </div>
+  </template>
+  <template id="tpl-backfill">
+    <div class="form cols-2">
+      <div class="field"><label><span class="req">*</span>from_date</label><input type="date" required value="2026-10-20"></div>
+      <div class="field"><label><span class="req">*</span>to_date</label><input type="date" required value="2026-10-26"></div>
+      <div class="field span-2"><div class="help">按日幂等；DuckDB → ClickHouse 走 Parquet。缺失日期先导出再插入。</div></div>
+    </div>
+  </template>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

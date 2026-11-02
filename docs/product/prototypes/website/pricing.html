@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Owl 套餐与配额</title>
+<meta name="description" content="原型：套餐对比（route pricing，path /pricing，静态，数据来自架构文档 D 节）">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- ===== 全局顶栏（官网公共） ===== -->
+<a class="skip-link" href="#main">跳到正文</a>
+<header class="site-header">
+  <div class="container bar">
+    <a class="brand" href="home.html" aria-label="Owl 首页"><svg viewBox="0 0 32 32" aria-hidden="true" width="32" height="32"><rect width="32" height="32" rx="8" fill="var(--c-primary)"/><path d="M7 8 L12 12 L20 12 L25 8 L25 22 Q16 29 7 22 Z" fill="#fff"/><circle cx="12.5" cy="17" r="3.4" fill="var(--c-accent)"/><circle cx="19.5" cy="17" r="3.4" fill="var(--c-accent)"/><circle cx="12.5" cy="17" r="1.5" fill="#1d2333"/><circle cx="19.5" cy="17" r="1.5" fill="#1d2333"/><path d="M15 20.5 L16 22.5 L17 20.5 Z" fill="var(--c-accent)"/></svg><span>Owl</span></a>
+    <nav class="nav" id="site-nav" aria-label="主导航">
+      <a href="home.html" data-i18n="nav.home">首页</a>
+      <a href="pricing.html" data-i18n="nav.pricing" aria-current="page">套餐</a>
+      <a href="docs.html" data-i18n="nav.docs">文档中心</a>
+      <a href="announcements.html" data-i18n="nav.announcements">公告</a>
+      <a class="show-sm" href="apply.html">申请开通</a>
+      <a class="show-sm" href="https://developer.example.com/login">开发者平台登录 / 注册</a>
+      <a class="show-sm" href="https://console.example.com/login">租户管理平台登录</a>
+    </nav>
+    <div class="header-actions">
+      <label class="sr-only" for="lang-pricing">语言</label>
+      <select id="lang-pricing" class="lang-select" data-lang-switch title="语言（public.locales.get）">
+        <option value="zh-CN">简体中文</option><option value="en-US">English</option><option value="ja-JP">日本語</option>
+      </select>
+      <div class="dropdown hide-sm" data-dropdown>
+        <button class="btn ghost" type="button" aria-haspopup="true" aria-expanded="false" data-i18n="nav.login">登录 / 注册</button>
+        <div class="dropdown-menu" role="menu">
+          <a role="menuitem" href="https://developer.example.com/login">开发者平台登录<small>developer.example.com</small></a>
+          <a role="menuitem" href="https://developer.example.com/login/register">注册开发者账号<small>注册后需验证邮箱</small></a>
+          <a role="menuitem" href="https://console.example.com/login">租户管理平台登录<small>console.example.com 或租户自定义域名</small></a>
+        </div>
+      </div>
+      <a class="btn primary hide-sm" href="apply.html" data-i18n="nav.apply">申请开通</a>
+      <button class="btn nav-toggle" type="button" data-nav-toggle aria-controls="site-nav" aria-expanded="false" aria-label="打开菜单">☰</button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <!-- ===== 页头 ===== -->
+  <section class="hero" style="padding-bottom:24px">
+    <div class="container">
+      <p class="eyebrow">套餐</p>
+      <h1 data-i18n="pricing.title">套餐与配额</h1>
+      <p class="lead">三档套餐覆盖从单个 App 试点到集团级多 App 生态。下表为默认配额，开通时可由平台运营按需调整。</p>
+      <!-- D7：v1 不做计费、在线支付、自助升级 -->
+      <div class="alert info" style="max-width:720px">
+        <span class="alert-icon" aria-hidden="true">i</span>
+        <div class="alert-body"><p>当前版本不提供在线支付与自助升级。提交开通申请时可填写意向套餐，平台运营审批时确认最终套餐与配额。</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 套餐卡片 ===== -->
+  <section class="block" style="padding-top:16px">
+    <div class="container">
+      <div class="plan-cards">
+        <article class="card plan">
+          <h2 style="font-size:20px">基础版</h2>
+          <p class="muted" style="margin:0">单个宿主 App 的试点接入</p>
+          <!-- 价格：D 节无价格，v1 不计费，故不展示金额 -->
+          <div class="price">联系商务</div>
+          <ul>
+            <li>宿主 App 1 个，小程序 20 个</li>
+            <li>开发者组织 5 个 / 席位 20</li>
+            <li>平台审核</li>
+            <li>租户内关键词搜索，7 天看板</li>
+            <li>授权中心：openid / profile</li>
+          </ul>
+          <a class="btn" href="apply.html?plan=basic">申请基础版</a>
+        </article>
+        <article class="card plan featured">
+          <span class="tag primary ribbon">常用</span>
+          <h2 style="font-size:20px">标准版</h2>
+          <p class="muted" style="margin:0">多 App、自有审核团队</p>
+          <div class="price">联系商务</div>
+          <ul>
+            <li>宿主 App 5 个，小程序 200 个</li>
+            <li>开发者组织 50 个 / 席位 200</li>
+            <li>租户审核 + 平台抽审</li>
+            <li>多语言搜索（3 种语言），90 天统计</li>
+            <li>自定义域名与品牌</li>
+            <li>客服 / 通知会话，每月 100 万条消息</li>
+            <li>授权中心：+ phone / email / unionid、Webhook</li>
+          </ul>
+          <a class="btn primary" href="apply.html?plan=standard">申请标准版</a>
+        </article>
+        <article class="card plan">
+          <h2 style="font-size:20px">企业版</h2>
+          <p class="muted" style="margin:0">集团级生态，配额按需配置</p>
+          <div class="price">联系商务</div>
+          <ul>
+            <li>宿主 App、组织、席位、小程序不限</li>
+            <li>租户自主审核</li>
+            <li>向量 / 混合搜索，自定义统计与导出</li>
+            <li>语言数不限</li>
+            <li>IM：+ 群组、媒体消息</li>
+            <li>授权中心：+ private_key_jwt、自定义 issuer 域名</li>
+          </ul>
+          <a class="btn" href="apply.html?plan=enterprise">申请企业版</a>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 完整对比表（D 节逐行） ===== -->
+  <section class="block alt">
+    <div class="container">
+      <div class="section-head"><h2>完整对比</h2><p class="muted">"可配"表示由平台运营按合同配置。</p></div>
+      <div class="table-wrap">
+        <table class="compare">
+          <caption class="sr-only">三档套餐配额对比</caption>
+          <thead><tr><th scope="col">维度</th><th scope="col">基础版</th><th scope="col">标准版</th><th scope="col">企业版</th></tr></thead>
+          <tbody>
+            <tr class="group"><td colspan="4">接入规模</td></tr>
+            <tr><th scope="row">宿主 App 数</th><td>1</td><td>5</td><td>不限</td></tr>
+            <tr><th scope="row">开发者组织数 / 席位</th><td>5 / 20</td><td>50 / 200</td><td>不限</td></tr>
+            <tr><th scope="row">小程序数</th><td>20</td><td>200</td><td>不限</td></tr>
+            <tr class="group"><td colspan="4">包与存储</td></tr>
+            <tr><th scope="row">单包 / 总包上限</th><td>4 MB / 20 MB</td><td>8 MB / 40 MB</td><td>可配</td></tr>
+            <tr><th scope="row">对象存储配额</th><td>10 GB</td><td>100 GB</td><td>可配</td></tr>
+            <tr><th scope="row">文件能力配额（每小程序）</th><td>1 GB / 单文件 50 MB</td><td>10 GB / 单文件 200 MB</td><td>可配</td></tr>
+            <tr><th scope="row">媒体任务（每月）</th><td>1 万</td><td>50 万</td><td>可配</td></tr>
+            <tr class="group"><td colspan="4">审核与运营</td></tr>
+            <tr><th scope="row">审核模式</th><td>平台审核</td><td>租户审核 + 平台抽审</td><td>租户审核</td></tr>
+            <tr><th scope="row">搜索</th><td>租户内关键词</td><td>+ 多语言</td><td>+ 向量 / 混合</td></tr>
+            <tr><th scope="row">统计分析</th><td>7 天看板</td><td>90 天</td><td>自定义 + 导出</td></tr>
+            <tr><th scope="row">自定义域名 / 品牌</th><td><span class="no">— 不支持</span></td><td><span class="yes">✓ 支持</span></td><td><span class="yes">✓ 支持</span></td></tr>
+            <tr><th scope="row">i18n 语言数</th><td>1</td><td>3</td><td>不限</td></tr>
+            <tr class="group"><td colspan="4">消息与授权</td></tr>
+            <tr><th scope="row">IM 等级</th><td><span class="no">— 不支持</span></td><td>客服 / 通知会话</td><td>+ 群组、媒体消息</td></tr>
+            <tr><th scope="row">消息配额（每月）</th><td><span class="no">—</span></td><td>100 万条</td><td>可配</td></tr>
+            <tr><th scope="row">授权中心</th><td>openid / profile</td><td>+ phone / email / unionid、Webhook</td><td>+ private_key_jwt、自定义 issuer 域名</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small muted" style="margin-top:12px">超出配额时，相关操作会提示"已达套餐上限"，请联系平台运营调整套餐。</p>
+    </div>
+  </section>
+
+  <!-- ===== 常见问题（基于文档事实） ===== -->
+  <section class="block">
+    <div class="container" style="max-width:820px">
+      <h2>常见问题</h2>
+      <details class="ann"><summary><h3>可以在线购买或自助升级吗？</h3></summary><div class="ann-body">当前版本不支持在线支付与自助升级。套餐由平台运营在审批开通或后续调整时设置。</div></details>
+      <details class="ann" style="margin-top:12px"><summary><h3>不同租户之间的数据会互通吗？</h3></summary><div class="ann-body">不会。租户之间的数据、开发者、小程序、搜索索引与统计完全隔离，也不支持租户间小程序互通。</div></details>
+      <details class="ann" style="margin-top:12px"><summary><h3>审核模式可以自己调整吗？</h3></summary><div class="ann-body">租户负责人可在套餐允许的范围内设置审核模式。</div></details>
+    </div>
+  </section>
+</main>
+
+<!-- ===== 全局页脚（官网公共） ===== -->
+<footer class="site-footer">
+  <div class="container">
+    <div class="cols">
+      <div><a class="brand" href="home.html"><svg viewBox="0 0 32 32" aria-hidden="true" width="32" height="32"><rect width="32" height="32" rx="8" fill="var(--c-primary)"/><path d="M7 8 L12 12 L20 12 L25 8 L25 22 Q16 29 7 22 Z" fill="#fff"/><circle cx="12.5" cy="17" r="3.4" fill="var(--c-accent)"/><circle cx="19.5" cy="17" r="3.4" fill="var(--c-accent)"/><circle cx="12.5" cy="17" r="1.5" fill="#1d2333"/><circle cx="19.5" cy="17" r="1.5" fill="#1d2333"/><path d="M15 20.5 L16 22.5 L17 20.5 Z" fill="var(--c-accent)"/></svg><span>Owl</span></a><p class="muted small" style="margin-top:8px">多租户小程序 SaaS 开放平台</p></div>
+      <div><h4>产品</h4><ul><li><a href="home.html">首页</a></li><li><a href="pricing.html">套餐</a></li><li><a href="announcements.html">公告</a></li></ul></div>
+      <div><h4>开发者</h4><ul><li><a href="docs.html">文档中心</a></li><li><a href="docs.html#downloads">SDK 与工具</a></li><li><a href="https://developer.example.com/login/register">注册开发者</a></li><li><a href="https://developer.example.com/login">开发者平台</a></li></ul></div>
+      <div><h4>企业客户</h4><ul><li><a href="apply.html">申请开通</a></li><li><a href="https://console.example.com/login">租户管理平台</a></li></ul></div>
+    </div>
+    <p class="legal">© 2026 Owl · 原型示例域名均为 example.com · <a href="index.html">原型目录</a></p>
+  </div>
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>

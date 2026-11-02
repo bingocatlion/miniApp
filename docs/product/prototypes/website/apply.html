@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Owl 租户开通申请</title>
+<meta name="description" content="原型：租户申请表单 + 验证码（route apply，path /apply，public.tenant_applications.create）">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-default-state="form">
+<!-- ===== 全局顶栏（官网公共） ===== -->
+<a class="skip-link" href="#main">跳到正文</a>
+<header class="site-header">
+  <div class="container bar">
+    <a class="brand" href="home.html" aria-label="Owl 首页"><svg viewBox="0 0 32 32" aria-hidden="true" width="32" height="32"><rect width="32" height="32" rx="8" fill="var(--c-primary)"/><path d="M7 8 L12 12 L20 12 L25 8 L25 22 Q16 29 7 22 Z" fill="#fff"/><circle cx="12.5" cy="17" r="3.4" fill="var(--c-accent)"/><circle cx="19.5" cy="17" r="3.4" fill="var(--c-accent)"/><circle cx="12.5" cy="17" r="1.5" fill="#1d2333"/><circle cx="19.5" cy="17" r="1.5" fill="#1d2333"/><path d="M15 20.5 L16 22.5 L17 20.5 Z" fill="var(--c-accent)"/></svg><span>Owl</span></a>
+    <nav class="nav" id="site-nav" aria-label="主导航">
+      <a href="home.html" data-i18n="nav.home">首页</a>
+      <a href="pricing.html" data-i18n="nav.pricing">套餐</a>
+      <a href="docs.html" data-i18n="nav.docs">文档中心</a>
+      <a href="announcements.html" data-i18n="nav.announcements">公告</a>
+      <a class="show-sm" href="apply.html">申请开通</a>
+      <a class="show-sm" href="https://developer.example.com/login">开发者平台登录 / 注册</a>
+      <a class="show-sm" href="https://console.example.com/login">租户管理平台登录</a>
+    </nav>
+    <div class="header-actions">
+      <label class="sr-only" for="lang-apply">语言</label>
+      <select id="lang-apply" class="lang-select" data-lang-switch title="语言（public.locales.get）">
+        <option value="zh-CN">简体中文</option><option value="en-US">English</option><option value="ja-JP">日本語</option>
+      </select>
+      <div class="dropdown hide-sm" data-dropdown>
+        <button class="btn ghost" type="button" aria-haspopup="true" aria-expanded="false" data-i18n="nav.login">登录 / 注册</button>
+        <div class="dropdown-menu" role="menu">
+          <a role="menuitem" href="https://developer.example.com/login">开发者平台登录<small>developer.example.com</small></a>
+          <a role="menuitem" href="https://developer.example.com/login/register">注册开发者账号<small>注册后需验证邮箱</small></a>
+          <a role="menuitem" href="https://console.example.com/login">租户管理平台登录<small>console.example.com 或租户自定义域名</small></a>
+        </div>
+      </div>
+      <a class="btn primary hide-sm" href="apply.html" data-i18n="nav.apply">申请开通</a>
+      <button class="btn nav-toggle" type="button" data-nav-toggle aria-controls="site-nav" aria-expanded="false" aria-label="打开菜单">☰</button>
+    </div>
+  </div>
+</header>
+
+<!-- §11 offline：顶部横幅，提交按钮禁用 -->
+<div class="offline-banner" data-states="offline" role="status">网络已断开，恢复连接前无法提交申请。已填写的内容不会丢失。</div>
+
+<main id="main" class="container" style="padding-top:32px;padding-bottom:40px">
+  <div style="max-width:1080px;margin:0 auto">
+
+    <!-- ===== 成功结果（NResult success） ===== -->
+    <section class="card result" data-states="success" aria-live="polite">
+      <svg viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="44" fill="var(--c-success-soft)"/><path d="M30 49l12 12 24-26" fill="none" stroke="var(--c-success)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <h2>申请已提交</h2>
+      <p>我们已收到你的开通申请，平台运营会尽快审核。<br>审核结果将发送到 <b id="success-email">zhang.wei@xinghe-retail.cn</b>。</p>
+      <p class="small muted">审批通过后，负责人会收到租户邀请邮件（7 天内有效），接受邀请并绑定两步验证后即可登录租户管理平台。</p>
+      <div class="todo-note" style="max-width:560px;margin:12px auto;text-align:left"><strong>待确认：</strong>catalog 未定义 <code>public.tenant_applications.create</code> 的响应体（是否返回申请编号），也没有申请进度查询接口；本页因此不展示申请编号与"查询进度"入口。</div>
+      <div class="row" style="justify-content:center"><a class="btn primary" href="home.html">返回首页</a><a class="btn" href="docs.html">先看看文档</a></div>
+    </section>
+
+    <!-- ===== 申请表单区（除 success 以外的所有状态都显示） ===== -->
+    <div data-states="form invalid ratelimit-ip ratelimit-email error offline" class="apply-grid">
+      <section>
+        <h1 data-i18n="apply.title">租户开通申请</h1>
+        <p class="muted">填写企业与联系人信息，平台运营审核通过后为你开通租户。带 <span style="color:var(--c-danger)">*</span> 为必填。</p>
+
+        <!-- §11 rate-limited（1005）：每 IP 每天 5 次 -->
+        <div class="alert warning" data-states="ratelimit-ip" role="alert" style="margin-bottom:16px">
+          <span class="alert-icon" aria-hidden="true">!</span>
+          <div class="alert-body">
+            <p class="alert-title">今日提交次数已达上限</p>
+            <p>同一网络每天最多提交 5 次开通申请。请在 <b data-countdown="5400" data-countdown-target="apply-submit">1 小时 30 分 0 秒</b> 后再试，或直接联系平台运营。</p>
+            <p class="request-id">error.rate_limited · code 1005 · Retry-After 5400 · request_id req_01JB7Q2M9XK4T8</p>
+          </div>
+        </div>
+        <!-- AC-TNT-02 的另一种口径：同一邮箱 24h 内已提交（与 IP 口径存在冲突，见 README） -->
+        <div class="alert warning" data-states="ratelimit-email" role="alert" style="margin-bottom:16px">
+          <span class="alert-icon" aria-hidden="true">!</span>
+          <div class="alert-body">
+            <p class="alert-title">该邮箱近期已提交过申请</p>
+            <p>该联系邮箱 24 小时内已提交过开通申请，请耐心等待审核结果，稍后再试（<b data-countdown="3600" data-countdown-target="apply-submit">1 小时</b>）。</p>
+            <p class="request-id">error.rate_limited · code 1005 · request_id req_01JB7Q4D2HV0NS</p>
+          </div>
+        </div>
+        <!-- §11 error（可重试）：1003 -->
+        <div class="alert error" data-states="error" role="alert" style="margin-bottom:16px">
+          <span class="alert-icon" aria-hidden="true">×</span>
+          <div class="alert-body">
+            <p class="alert-title">服务暂时不可用</p>
+            <p>提交未成功，你填写的内容已保留。请稍后点击"重试提交"。</p>
+            <p class="request-id">error.service.unavailable · code 1003 · request_id req_01JB7Q6ZC3W1PE</p>
+          </div>
+          <button class="btn" type="button" data-set-state="form">重试提交</button>
+        </div>
+        <!-- §11 error（不可重试）：1001 字段回填 -->
+        <div class="alert error" data-states="invalid" role="alert" style="margin-bottom:16px">
+          <span class="alert-icon" aria-hidden="true">×</span>
+          <div class="alert-body"><p class="alert-title">部分信息未通过校验</p><p>请根据下方标红字段修改后重新提交。</p><p class="request-id">error.params.invalid · code 1001 · request_id req_01JB7Q7S0A9MBF</p></div>
+        </div>
+
+        <!-- 表单：字段与 catalog 载荷一一对应 {company, contact_name, contact_email, contact_phone?, plan_id?, note?, captcha} -->
+        <form id="apply-form" class="form card" novalidate>
+          <fieldset style="border:0;padding:0;margin:0" class="form">
+            <legend class="eyebrow" style="margin-bottom:4px">企业信息</legend>
+            <div class="field">
+              <label for="company">企业名称<span class="req" aria-hidden="true">*</span></label>
+              <input id="company" name="company" type="text" required autocomplete="organization" value="星河零售集团有限公司" aria-describedby="company-hint">
+              <p class="hint" id="company-hint">请填写营业执照上的企业全称。</p>
+              <p class="error-text" role="alert"></p>
+            </div>
+            <div class="field">
+              <label for="plan_id">意向套餐</label>
+              <select id="plan_id" name="plan_id">
+                <option value="">暂不确定，由运营推荐</option>
+                <option value="basic">基础版</option>
+                <option value="standard" selected>标准版</option>
+                <option value="enterprise">企业版</option>
+              </select>
+              <p class="hint">仅作参考，最终套餐以审批结果为准。<a href="pricing.html">比较套餐</a></p>
+            </div>
+          </fieldset>
+
+          <fieldset style="border:0;padding:0;margin:0" class="form">
+            <legend class="eyebrow" style="margin-bottom:4px">联系人</legend>
+            <div class="grid grid-2" style="gap:18px">
+              <div class="field">
+                <label for="contact_name">联系人姓名<span class="req" aria-hidden="true">*</span></label>
+                <input id="contact_name" name="contact_name" type="text" required autocomplete="name" value="张伟">
+                <p class="error-text" role="alert"></p>
+              </div>
+              <div class="field">
+                <label for="contact_phone">手机号</label>
+                <input id="contact_phone" name="contact_phone" type="tel" autocomplete="tel" placeholder="选填，例如 138 0013 8000">
+                <p class="error-text" role="alert"></p>
+              </div>
+            </div>
+            <div class="field">
+              <label for="contact_email">联系邮箱<span class="req" aria-hidden="true">*</span></label>
+              <input id="contact_email" name="contact_email" type="email" required autocomplete="email" value="zhang.wei@xinghe-retail.cn" aria-describedby="email-hint">
+              <p class="hint" id="email-hint">审批结果与租户负责人邀请将发送到此邮箱。</p>
+              <p class="error-text" role="alert"></p>
+            </div>
+          </fieldset>
+
+          <div class="field">
+            <label for="note">备注<span class="counter" id="note-count">31 / 500</span></label>
+            <textarea id="note" name="note" maxlength="500" placeholder="选填：介绍你的宿主 App、预计接入的小程序数量等">计划接入会员 App 与门店导购 App 两个宿主。</textarea>
+            <p class="error-text" role="alert"></p>
+          </div>
+
+          <!-- 人机验证（captcha 必填；提供方 turnstile / hcaptcha 由服务端配置） -->
+          <div class="field">
+            <span class="label">人机验证<span class="req" aria-hidden="true">*</span></span>
+            <label class="captcha-box">
+              <input type="checkbox" name="captcha" required>
+              <span>我不是机器人</span>
+              <span class="cap-logo">验证码组件<br>（第三方提供）</span>
+            </label>
+            <p class="error-text" role="alert">请完成人机验证</p>
+          </div>
+
+          <div class="row">
+            <button id="apply-submit" class="btn primary lg" type="submit" data-mutation data-block-in="offline ratelimit-ip ratelimit-email">提交申请</button>
+            <span class="small muted">提交即表示你同意平台通过所填邮箱与你联系。</span>
+          </div>
+        </form>
+      </section>
+
+      <!-- ===== 右侧说明栏 ===== -->
+      <aside class="stack">
+        <div class="card flat">
+          <h3>申请之后会发生什么</h3>
+          <ol class="small" style="padding-left:18px;margin:0;color:var(--c-text-2)">
+            <li>平台运营收到待处理申请并审核。</li>
+            <li>通过：创建租户，向联系邮箱发送负责人邀请（7 天内有效）。</li>
+            <li>负责人接受邀请并绑定两步验证（TOTP）后，租户激活。</li>
+            <li>驳回：我们会通过邮件告知原因。</li>
+          </ol>
+        </div>
+        <div class="card flat">
+          <h3>提交须知</h3>
+          <ul class="small" style="padding-left:18px;margin:0;color:var(--c-text-2)">
+            <li>同一网络每天最多提交 5 次申请。</li>
+            <li>当前版本不涉及在线付费。</li>
+            <li>已是其他租户负责人的邮箱，也可以申请新租户（各租户账号相互独立）。</li>
+          </ul>
+        </div>
+        <div class="card flat">
+          <h3>只是想开发小程序？</h3>
+          <p class="small muted">开发者无需申请租户，直接在开发者平台注册即可。</p>
+          <a class="btn" href="https://developer.example.com/login/register">注册开发者账号</a>
+        </div>
+      </aside>
+    </div>
+  </div>
+</main>
+
+<!-- ===== 原型工具条：状态切换（仅原型） ===== -->
+<details class="proto-panel" open>
+  <summary>原型 · 状态切换 <span aria-hidden="true">▾</span></summary>
+  <div class="proto-body">
+    <button type="button" data-set-state="form">默认：填写表单（可点"提交"走前端校验 → 成功）</button>
+    <button type="button" data-set-state="invalid">error 不可重试：1001 字段回填</button>
+    <button type="button" data-set-state="error">error 可重试：1003 服务不可用</button>
+    <button type="button" data-set-state="ratelimit-ip">rate-limited：每 IP 5 次/天（1005）</button>
+    <button type="button" data-set-state="ratelimit-email">rate-limited：同邮箱 24h（AC-TNT-02 口径）</button>
+    <button type="button" data-set-state="offline">offline：离线横幅 + 提交禁用</button>
+    <button type="button" data-set-state="success">success：申请已提交</button>
+    <button type="button" disabled title="官网表单无 expected_revision，3901 不适用">conflict（不适用）</button>
+    <p class="proto-hint">loading：提交时按钮显示"提交中…"并防重（点击提交查看）。</p>
+  </div>
+</details>
+
+<!-- ===== 全局页脚（官网公共） ===== -->
+<footer class="site-footer">
+  <div class="container">
+    <div class="cols">
+      <div><a class="brand" href="home.html"><svg viewBox="0 0 32 32" aria-hidden="true" width="32" height="32"><rect width="32" height="32" rx="8" fill="var(--c-primary)"/><path d="M7 8 L12 12 L20 12 L25 8 L25 22 Q16 29 7 22 Z" fill="#fff"/><circle cx="12.5" cy="17" r="3.4" fill="var(--c-accent)"/><circle cx="19.5" cy="17" r="3.4" fill="var(--c-accent)"/><circle cx="12.5" cy="17" r="1.5" fill="#1d2333"/><circle cx="19.5" cy="17" r="1.5" fill="#1d2333"/><path d="M15 20.5 L16 22.5 L17 20.5 Z" fill="var(--c-accent)"/></svg><span>Owl</span></a><p class="muted small" style="margin-top:8px">多租户小程序 SaaS 开放平台</p></div>
+      <div><h4>产品</h4><ul><li><a href="home.html">首页</a></li><li><a href="pricing.html">套餐</a></li><li><a href="announcements.html">公告</a></li></ul></div>
+      <div><h4>开发者</h4><ul><li><a href="docs.html">文档中心</a></li><li><a href="docs.html#downloads">SDK 与工具</a></li><li><a href="https://developer.example.com/login/register">注册开发者</a></li><li><a href="https://developer.example.com/login">开发者平台</a></li></ul></div>
+      <div><h4>企业客户</h4><ul><li><a href="apply.html">申请开通</a></li><li><a href="https://console.example.com/login">租户管理平台</a></li></ul></div>
+    </div>
+    <p class="legal">© 2026 Owl · 原型示例域名均为 example.com · <a href="index.html">原型目录</a></p>
+  </div>
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>

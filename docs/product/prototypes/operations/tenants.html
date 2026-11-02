@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>租户 · Owl 运营后台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: tenants   path: /tenants   （consoles.md §6.3）
+  meta.roles: PlatformAdmin、PlatformFinance、PlatformAuditor、PlatformSecurity
+  读方法: admin.tenants.list（permissions.json 仅 PlatformAdmin —— 与 meta.roles 冲突，见 README C-01）
+  按钮码: admin.tenants.create / update / suspend / unsuspend / tombstone、admin.tenants.plan.set
+  用户故事: US-TNT-02/03/04，AC-TNT-06/07/08
+-->
+<body data-route="tenants">
+<main id="page">
+
+  <!-- 页面头 -->
+  <div class="page-head">
+    <div>
+      <h1>租户</h1>
+      <p>全平台租户列表、开通、改套餐、封禁 / 解封（双人审批）。状态机：pending → active → suspended → tombstoned（state-machines §5）。</p>
+      <div class="meta-line">读 <code>admin.tenants.list</code> · 写 <code>admin.tenants.create</code> <code>admin.tenants.update</code> <code>admin.tenants.plan.set</code> <code>admin.tenants.suspend</code> <code>admin.tenants.unsuspend</code> <code>admin.tenants.tombstone</code></div>
+    </div>
+    <div class="actions">
+      <!-- 开通租户：非危险动作，无权限时隐藏（v-if） -->
+      <button class="btn primary" data-act data-perm="admin.tenants.create" data-title="开通租户" data-form="#tpl-create" data-ok="租户已创建（state=pending），已向 owner_email 发送 Owner 邀请">＋ 开通租户</button>
+    </div>
+  </div>
+
+  <!-- 列表区：data-region 接收 §11 状态切换；data-read 做读方法门控 -->
+  <section class="card" data-region="tenants" data-form data-read="admin.tenants.list" data-read-label="租户列表" data-empty="还没有租户" data-empty-action="开通租户" data-empty-perm="admin.tenants.create">
+    <div class="card-title">
+      <h2>租户列表 <span class="hint">共 5 条 · 默认 created_at DESC</span></h2>
+    </div>
+    <div class="filters" role="search">
+      <input type="search" placeholder="名称 / tenant_ref / Owner 邮箱" aria-label="关键字">
+      <select aria-label="状态">
+        <option value="">全部状态</option><option>pending</option><option>active</option><option>suspended</option><option>tombstoned</option>
+      </select>
+      <select aria-label="套餐"><option value="">全部套餐</option><option>基础版</option><option>标准版</option><option>企业版</option></select>
+      <button class="btn">查询</button>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr><th>租户</th><th>套餐</th><th>审核模式</th><th>状态</th><th class="hide-sm">Owner</th><th class="num hide-sm">小程序</th><th class="hide-sm">默认语言</th><th class="hide-md">创建时间</th><th>操作</th></tr>
+        </thead>
+        <tbody>
+          <tr id="row-01HZY8XK">
+            <td><a href="tenants_detail.html?tnt=mp_tnt_01HZY8XK">星河零售</a><span class="sub mono">mp_tnt_01HZY8XK</span></td>
+            <td>标准版</td><td><code>tenant_then_platform</code><span class="sub">抽审 20%</span></td>
+            <td data-state><span class="tag success">active</span></td>
+            <td class="hide-sm">chen.ming@xinghe-retail.cn</td><td class="num hide-sm">87 / 200</td><td class="hide-sm">zh-CN</td><td class="hide-md">2026-03-14 10:21</td>
+            <td class="nowrap">
+              <a class="btn text" href="tenants_detail.html?tnt=mp_tnt_01HZY8XK">详情</a>
+              <button class="btn text" data-act data-perm="admin.tenants.plan.set" data-title="改套餐 · 星河零售" data-target="mp_tnt_01HZY8XK" data-form="#tpl-plan" data-ok="套餐已更新，plan.changed 已通知 TenantOwner">改套餐</button>
+              <button class="btn text danger" data-act data-danger data-perm="admin.tenants.suspend" data-title="封禁租户 · 星河零售" data-target="mp_tnt_01HZY8XK" data-reason="required" data-confirm-name="星河零售" data-approval-src="catalog §5「第二审批」；permissions.json secondApprover；state-machines §8" data-desc="&lt;div class='alert danger'&gt;&lt;div class='grow'&gt;批准执行后：该租户所有面返回 &lt;code&gt;1301 TenantSuspended&lt;/code&gt;；分发清单返回 &lt;code&gt;3301&lt;/code&gt;；&lt;code&gt;dist.launch.check&lt;/code&gt; 返回 &lt;code&gt;allowed=false, reason=suspended&lt;/code&gt;（AC-TNT-08）。&lt;/div&gt;&lt;/div&gt;">封禁</button>
+            </td>
+          </tr>
+          <tr>
+            <td><a href="tenants_detail.html?tnt=mp_tnt_01HZYA2M">青禾医疗</a><span class="sub mono">mp_tnt_01HZYA2M</span></td>
+            <td>企业版</td><td><code>tenant_only</code></td>
+            <td><span class="tag success">active</span></td>
+            <td class="hide-sm">owner@qinghe-med.com</td><td class="num hide-sm">312 / 不限</td><td class="hide-sm">zh-CN</td><td class="hide-md">2026-01-08 16:02</td>
+            <td class="nowrap">
+              <a class="btn text" href="tenants_detail.html?tnt=mp_tnt_01HZYA2M">详情</a>
+              <button class="btn text" data-act data-perm="admin.tenants.plan.set" data-title="改套餐 · 青禾医疗" data-target="mp_tnt_01HZYA2M" data-form="#tpl-plan">改套餐</button>
+              <button class="btn text danger" data-act data-danger data-perm="admin.tenants.suspend" data-title="封禁租户 · 青禾医疗" data-target="mp_tnt_01HZYA2M" data-reason="required" data-confirm-name="青禾医疗">封禁</button>
+            </td>
+          </tr>
+          <tr>
+            <td><a href="tenants_detail.html?tnt=mp_tnt_01HZYC7Q">蓝鲸出行</a><span class="sub mono">mp_tnt_01HZYC7Q</span></td>
+            <td>基础版</td><td><code>platform_only</code></td>
+            <td><span class="tag danger">suspended</span><span class="sub">2026-10-28 由 韩锋 申请、林骁 批准</span></td>
+            <td class="hide-sm">ops@lanjing-go.com</td><td class="num hide-sm">20 / 20</td><td class="hide-sm">zh-CN</td><td class="hide-md">2026-05-30 09:45</td>
+            <td class="nowrap">
+              <a class="btn text" href="tenants_detail.html?tnt=mp_tnt_01HZYC7Q">详情</a>
+              <button class="btn text danger" data-act data-danger data-perm="admin.tenants.unsuspend" data-title="解封租户 · 蓝鲸出行" data-target="mp_tnt_01HZYC7Q" data-reason="required" data-approval-src="permissions.json secondApprover / catalog §5；但 state-machines §8 高危清单未含解封（README C-05）">解封</button>
+              <button class="btn text danger" data-act data-danger data-perm="admin.tenants.tombstone" data-title="墓碑化租户 · 蓝鲸出行" data-target="mp_tnt_01HZYC7Q" data-reason="required" data-confirm-name="蓝鲸出行" data-desc="&lt;div class='alert danger'&gt;&lt;div class='grow'&gt;tombstoned 后数据保留 90 天；通常由 TenantOwner 调 &lt;code&gt;tenant.tombstone.request&lt;/code&gt; 生成审批，平台双人审批后执行（state-machines §5）。&lt;/div&gt;&lt;/div&gt;">墓碑化</button>
+            </td>
+          </tr>
+          <tr>
+            <td><a href="tenants_detail.html?tnt=mp_tnt_01HZYE4T">北辰教育</a><span class="sub mono">mp_tnt_01HZYE4T</span></td>
+            <td>标准版</td><td><code>tenant_then_platform</code><span class="sub">抽审 20%</span></td>
+            <td><span class="tag warning">pending</span><span class="sub">Owner 邀请未接受（7 天有效）</span></td>
+            <td class="hide-sm">admin@beichen-edu.cn</td><td class="num hide-sm">0 / 200</td><td class="hide-sm">zh-CN</td><td class="hide-md">2026-11-01 15:30</td>
+            <td class="nowrap">
+              <a class="btn text" href="tenants_detail.html?tnt=mp_tnt_01HZYE4T">详情</a>
+              <button class="btn text" data-act data-perm="admin.tenants.update" data-title="编辑租户 · 北辰教育" data-target="mp_tnt_01HZYE4T" data-form="#tpl-update">编辑</button>
+            </td>
+          </tr>
+          <tr>
+            <td><a href="tenants_detail.html?tnt=mp_tnt_01HZYG9W">云杉文旅</a><span class="sub mono">mp_tnt_01HZYG9W</span></td>
+            <td>企业版</td><td><code>tenant_only</code></td>
+            <td><span class="tag success">active</span></td>
+            <td class="hide-sm">it@yunshan-travel.com</td><td class="num hide-sm">145 / 不限</td><td class="hide-sm">ja-JP</td><td class="hide-md">2026-02-19 11:12</td>
+            <td class="nowrap">
+              <a class="btn text" href="tenants_detail.html?tnt=mp_tnt_01HZYG9W">详情</a>
+              <button class="btn text" data-act data-perm="admin.tenants.plan.set" data-title="改套餐 · 云杉文旅" data-target="mp_tnt_01HZYG9W" data-form="#tpl-plan">改套餐</button>
+              <button class="btn text danger" data-act data-danger data-perm="admin.tenants.suspend" data-title="封禁租户 · 云杉文旅" data-target="mp_tnt_01HZYG9W" data-reason="required" data-confirm-name="云杉文旅">封禁</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="pager"><span>第 1–5 条，共 5 条</span><div class="btn-group"><button class="btn" disabled>上一页</button><button class="btn" disabled>下一页</button></div></div>
+  </section>
+
+  <!-- 规则说明（原型标注） -->
+  <section class="card">
+    <div class="card-title"><h2>高危动作规则</h2></div>
+    <ul class="small">
+      <li>封禁 / 解封 / 墓碑化：提交后返回 <code>3902 SecondApprovalRequired</code>（HTTP 202），在 <a href="approvals.html">双人审批</a> 由另一名 PlatformAdmin / PlatformSecurity 批准后才执行；发起人本人批准被拒绝（AC-TNT-08）。</li>
+      <li>所有 <code>admin.*</code> 写操作需 5 分钟内 MFA step-up（authn-authz §7）。</li>
+      <li>危险按钮「禁用不隐藏」并在 title 给出所需角色；开通 / 改套餐等无权限时直接隐藏（consoles §5.2）。</li>
+    </ul>
+    <div class="gap-note"><b>冲突 C-01：</b>本页 meta.roles 含 PlatformFinance / PlatformAuditor / PlatformSecurity，但 <code>admin.tenants.list</code> 仅授予 PlatformAdmin。按 §6 读门控，这三类角色进入本页后列表被隐藏。切换「角色视角」可复现。</div>
+  </section>
+
+  <!-- ===== 表单模板（Owl.act 通过 data-form 克隆） ===== -->
+  <template id="tpl-create">
+    <div class="form cols-2">
+      <div class="field"><label><span class="req">*</span>租户名称 name</label><input type="text" required placeholder="海川物流"></div>
+      <div class="field"><label>tenant_ref（可选）</label><input type="text" placeholder="留空自动生成 mp_tnt_…"></div>
+      <div class="field"><label><span class="req">*</span>套餐 plan_id</label><select required><option value="">请选择</option><option>基础版（plan_basic）</option><option selected>标准版（plan_standard）</option><option>企业版（plan_enterprise）</option></select></div>
+      <div class="field"><label><span class="req">*</span>默认语言 default_locale</label><select required><option>zh-CN</option><option>en-US</option><option>ja-JP</option></select></div>
+      <div class="field span-2"><label><span class="req">*</span>Owner 邮箱 owner_email</label><input type="email" required placeholder="owner@example.com"><div class="help">创建后租户 state=pending，向该邮箱发送 Owner 邀请（7 天）；Owner 接受并完成 TOTP 登记后转 active（AC-TNT-03/04）。</div></div>
+    </div>
+  </template>
+  <template id="tpl-plan">
+    <div class="form">
+      <div class="field"><label><span class="req">*</span>新套餐</label><select required><option>基础版（plan_basic）</option><option selected>标准版（plan_standard）</option><option>企业版（plan_enterprise）</option></select><div class="help">降级时若当前用量超过新上限，后续创建类动作返回 1304（不回收已有资源）。</div></div>
+      <div class="gap-note"><b>缺口 G-05：</b>catalog 未给出 <code>PUT /tenants/{tnt}/plan</code> 的载荷（是否支持租户级配额覆盖、是否带 <code>expected_revision</code>）。原型只做套餐选择。</div>
+    </div>
+  </template>
+  <template id="tpl-update">
+    <div class="form cols-2">
+      <div class="field"><label><span class="req">*</span>名称</label><input type="text" required value="北辰教育"></div>
+      <div class="field"><label>默认语言</label><select><option>zh-CN</option><option>en-US</option><option>ja-JP</option></select></div>
+      <input type="hidden" name="expected_revision" value="3">
+    </div>
+  </template>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

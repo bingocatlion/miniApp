@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>scope 目录 · Owl 运营后台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: oauth_scopes   path: /oauth/scopes   （consoles.md §6.3）
+  meta.roles: PlatformAdmin
+  读方法: admin.scopes.list
+  按钮码: admin.scopes.create / update / deprecate（无删除，mp-auth §13）
+  数据: mp_auth.scope_catalog(scope, title_i18n, description_i18n, consent_required, reconfirm_each_time, tenant_disableable, min_auth_tier, deprecated)
+-->
+<body data-route="oauth_scopes">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>scope 目录</h1>
+      <p>授权中心对小程序开放的 scope。修改后 <code>platform_settings.scope_catalog_revision += 1</code>，各实例按 revision 刷新缓存。<b>不提供删除</b>：已签发 consent 引用 scope 名，只能「废弃」——不再出现在新授权与同意页，已有 consent 保持。</p>
+      <div class="meta-line">读 <code>admin.scopes.list</code> · 写 <code>admin.scopes.create</code> <code>admin.scopes.update</code> <code>admin.scopes.deprecate</code> · 当前 <code>scope_catalog_revision = 17</code>（只读）</div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" data-act data-perm="admin.scopes.create" data-title="新增 scope" data-form="#tpl-scope" data-ok="scope 已新增，scope_catalog_revision → 18">＋ 新增 scope</button>
+    </div>
+  </div>
+
+  <section class="card" data-region="scopes" data-form data-read="admin.scopes.list" data-read-label="scope 列表" data-empty="scope 目录为空" data-empty-action="新增 scope" data-empty-perm="admin.scopes.create">
+    <div class="card-title"><h2>scope 列表 <span class="hint">10 个 · 1 个已废弃</span></h2></div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>scope</th><th>标题（zh-CN）</th><th class="hide-md">说明</th><th>min_auth_tier</th><th>同意</th><th class="hide-sm">租户可禁用</th><th class="num hide-sm">有效 consent</th><th>状态</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">openid</td><td>识别你的身份</td><td class="hide-md">获取在该小程序内的唯一标识</td><td>basic</td><td>需同意</td><td class="hide-sm">否</td><td class="num hide-sm">4,812,330</td><td><span class="tag success">active</span></td>
+            <td class="nowrap"><button class="btn text" data-act data-perm="admin.scopes.update" data-title="编辑 scope · openid" data-target="openid" data-form="#tpl-scope-edit">编辑</button><button class="btn text danger" data-danger data-perm="admin.scopes.deprecate" disabled title="openid 为 OIDC 必需 scope，不可废弃（原型假设）">废弃</button></td></tr>
+          <tr><td class="mono">profile</td><td>获取昵称与头像</td><td class="hide-md">name、picture、locale</td><td>basic</td><td>需同意</td><td class="hide-sm">是</td><td class="num hide-sm">3,206,114</td><td><span class="tag success">active</span></td>
+            <td class="nowrap"><button class="btn text" data-act data-perm="admin.scopes.update" data-title="编辑 scope · profile" data-target="profile" data-form="#tpl-scope-edit">编辑</button><button class="btn text danger" data-act data-danger data-perm="admin.scopes.deprecate" data-title="废弃 scope · profile" data-target="profile" data-reason="required" data-confirm-name="profile">废弃</button></td></tr>
+          <tr><td class="mono">phone</td><td>获取手机号</td><td class="hide-md">每次使用需再次确认</td><td>standard</td><td>每次确认</td><td class="hide-sm">是</td><td class="num hide-sm">612,904</td><td><span class="tag success">active</span></td>
+            <td class="nowrap"><button class="btn text" data-act data-perm="admin.scopes.update" data-title="编辑 scope · phone" data-target="phone" data-form="#tpl-scope-edit">编辑</button><button class="btn text danger" data-act data-danger data-perm="admin.scopes.deprecate" data-title="废弃 scope · phone" data-target="phone" data-reason="required" data-confirm-name="phone">废弃</button></td></tr>
+          <tr><td class="mono">email</td><td>获取邮箱</td><td class="hide-md">每次使用需再次确认</td><td>standard</td><td>每次确认</td><td class="hide-sm">是</td><td class="num hide-sm">88,450</td><td><span class="tag success">active</span></td>
+            <td class="nowrap"><button class="btn text" data-act data-perm="admin.scopes.update" data-title="编辑 scope · email" data-target="email" data-form="#tpl-scope-edit">编辑</button><button class="btn text danger" data-act data-danger data-perm="admin.scopes.deprecate" data-title="废弃 scope · email" data-target="email" data-reason="required" data-confirm-name="email">废弃</button></td></tr>
+          <tr><td class="mono">unionid</td><td>跨小程序统一标识</td><td class="hide-md">同租户内跨小程序</td><td>standard</td><td>需同意</td><td class="hide-sm">是</td><td class="num hide-sm">402,771</td><td><span class="tag success">active</span></td>
+            <td class="nowrap"><button class="btn text" data-act data-perm="admin.scopes.update" data-title="编辑 scope · unionid" data-target="unionid" data-form="#tpl-scope-edit">编辑</button><button class="btn text danger" data-act data-danger data-perm="admin.scopes.deprecate" data-title="废弃 scope · unionid" data-target="unionid" data-reason="required" data-confirm-name="unionid">废弃</button></td></tr>
+          <tr><td class="mono">offline_access</td><td>保持登录</td><td class="hide-md">签发 refresh token（30 天滑动 / 90 天上限）</td><td>standard</td><td>需同意</td><td class="hide-sm">是</td><td class="num hide-sm">1,120,553</td><td><span class="tag success">active</span></td>
+            <td class="nowrap"><button class="btn text" data-act data-perm="admin.scopes.update" data-title="编辑 scope · offline_access" data-target="offline_access" data-form="#tpl-scope-edit">编辑</button><button class="btn text danger" data-act data-danger data-perm="admin.scopes.deprecate" data-title="废弃 scope · offline_access" data-target="offline_access" data-reason="required" data-confirm-name="offline_access">废弃</button></td></tr>
+          <tr><td class="mono">file.read</td><td>读取文件</td><td class="hide-md">open.files.get / download / list</td><td>basic</td><td>需同意</td><td class="hide-sm">是</td><td class="num hide-sm">930,207</td><td><span class="tag success">active</span></td>
+            <td class="nowrap"><button class="btn text" data-act data-perm="admin.scopes.update" data-title="编辑 scope · file.read" data-target="file.read" data-form="#tpl-scope-edit">编辑</button><button class="btn text danger" data-act data-danger data-perm="admin.scopes.deprecate" data-title="废弃 scope · file.read" data-target="file.read" data-reason="required" data-confirm-name="file.read">废弃</button></td></tr>
+          <tr><td class="mono">file.write</td><td>上传文件</td><td class="hide-md">open.files.presign / complete / delete</td><td>basic</td><td>需同意</td><td class="hide-sm">是</td><td class="num hide-sm">701,882</td><td><span class="tag success">active</span></td>
+            <td class="nowrap"><button class="btn text" data-act data-perm="admin.scopes.update" data-title="编辑 scope · file.write" data-target="file.write" data-form="#tpl-scope-edit">编辑</button><button class="btn text danger" data-act data-danger data-perm="admin.scopes.deprecate" data-title="废弃 scope · file.write" data-target="file.write" data-reason="required" data-confirm-name="file.write">废弃</button></td></tr>
+          <tr><td class="mono">store.sync</td><td>同步离线数据</td><td class="hide-md">open.store.sync.push / pull</td><td>basic</td><td>需同意</td><td class="hide-sm">是</td><td class="num hide-sm">55,019</td><td><span class="tag success">active</span></td>
+            <td class="nowrap"><button class="btn text" data-act data-perm="admin.scopes.update" data-title="编辑 scope · store.sync" data-target="store.sync" data-form="#tpl-scope-edit">编辑</button><button class="btn text danger" data-act data-danger data-perm="admin.scopes.deprecate" data-title="废弃 scope · store.sync" data-target="store.sync" data-reason="required" data-confirm-name="store.sync">废弃</button></td></tr>
+          <tr class="row-muted"><td class="mono">im.session</td><td>客服与通知会话</td><td class="hide-md">feature im（P7）；套餐 im_tier</td><td>basic</td><td>需同意</td><td class="hide-sm">是</td><td class="num hide-sm">0</td><td><span class="tag muted">deprecated</span><span class="sub">示例：2026-09 试运行后废弃</span></td>
+            <td class="nowrap"><button class="btn text" data-act data-perm="admin.scopes.update" data-title="编辑 scope · im.session" data-target="im.session" data-form="#tpl-scope-edit">编辑</button></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small muted mt-8">开发者服务器 <code>client_credentials</code> 可授予的 scope 是代码常量 <code>CLIENT_GRANTABLE = {openid, phone, file.read, file.write, im.session}</code>，不在目录中配置（mp-auth §7）。租户可用 <code>tenant.auth_policy.disabled_scopes</code> 在本租户禁用 scope。</p>
+    <div class="gap-note"><b>缺口 G-14：</b>架构 K「授权中心运维」列有 issuer 列表、异常授权风控，catalog §5 没有对应方法，本原型不提供这些界面。</div>
+    <div class="gap-note"><b>缺口 G-30：</b><code>im.session</code> 在示例中为废弃状态仅作演示；文档未规定 <code>admin.scopes.deprecate</code> 是否可撤销（re-activate），update 能否改 <code>deprecated</code> 也未说明。</div>
+  </section>
+
+  <template id="tpl-scope">
+    <div class="form cols-2">
+      <div class="field"><label><span class="req">*</span>scope 名</label><input type="text" required placeholder="calendar.read"><div class="help">创建后不可改名（consent 引用 scope 名）。</div></div>
+      <div class="field"><label><span class="req">*</span>min_auth_tier</label><select required><option>basic</option><option>standard</option><option>enterprise</option></select></div>
+      <div class="field"><label><span class="req">*</span>标题 zh-CN</label><input type="text" required></div>
+      <div class="field"><label>标题 en-US / ja-JP</label><input type="text" placeholder="Read calendar / カレンダーの読み取り"></div>
+      <div class="field span-2"><label><span class="req">*</span>说明 zh-CN（同意页展示）</label><textarea required></textarea></div>
+      <div class="field"><label class="check"><input type="checkbox" checked> consent_required</label></div>
+      <div class="field"><label class="check"><input type="checkbox"> reconfirm_each_time</label></div>
+      <div class="field"><label class="check"><input type="checkbox" checked> tenant_disableable</label></div>
+    </div>
+  </template>
+  <template id="tpl-scope-edit">
+    <div class="form cols-2">
+      <div class="field"><label>scope 名</label><input type="text" value="phone" disabled></div>
+      <div class="field"><label>min_auth_tier</label><select><option>basic</option><option selected>standard</option><option>enterprise</option></select></div>
+      <div class="field"><label><span class="req">*</span>标题 zh-CN</label><input type="text" required value="获取手机号"></div>
+      <div class="field"><label>标题 en-US</label><input type="text" value="Phone number"></div>
+      <div class="field"><label>标题 ja-JP</label><input type="text" value="電話番号"></div>
+      <div class="field"><label class="check"><input type="checkbox" checked> reconfirm_each_time</label></div>
+      <div class="field span-2"><label>说明 zh-CN</label><textarea>用于身份核验，每次使用都会再次征求你的确认</textarea></div>
+      <input type="hidden" name="expected_revision" value="17">
+    </div>
+  </template>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

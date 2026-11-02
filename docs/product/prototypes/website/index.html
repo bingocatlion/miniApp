@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Owl 官网原型目录</title>
+<meta name="description" content="官网（apps/website）可点击原型的站点地图与评审入口">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<main id="main" class="container" style="padding-bottom:48px">
+  <!-- ===== 头部 ===== -->
+  <header class="hub-hero">
+    <a class="brand" href="home.html"><svg viewBox="0 0 32 32" aria-hidden="true" width="32" height="32"><rect width="32" height="32" rx="8" fill="var(--c-primary)"/><path d="M7 8 L12 12 L20 12 L25 8 L25 22 Q16 29 7 22 Z" fill="#fff"/><circle cx="12.5" cy="17" r="3.4" fill="var(--c-accent)"/><circle cx="19.5" cy="17" r="3.4" fill="var(--c-accent)"/><circle cx="12.5" cy="17" r="1.5" fill="#1d2333"/><circle cx="19.5" cy="17" r="1.5" fill="#1d2333"/><path d="M15 20.5 L16 22.5 L17 20.5 Z" fill="var(--c-accent)"/></svg> Owl</a>
+    <h1 style="font-size:28px;margin-top:16px">官网原型目录</h1>
+    <p class="muted">对应 <code>web/apps/website</code>（consoles.md §6.4，全部 constant 路由、blank 布局）。用浏览器直接打开即可点击浏览；每个有接口的页面右下角有"原型 · 状态切换"面板，可切换 loading / empty / error / 限流 / 离线等状态（§11）。也可以在 URL 后加 <code>?state=名称</code> 直接打开某个状态。</p>
+    <div class="legend">
+      <span class="tag primary">官网路由</span>
+      <span class="tag warning">参考稿（不属于官网路由）</span>
+      <span class="todo-note" style="padding:2px 8px">紫色虚线框 = 文档缺口 / 冲突，详见 README.md</span>
+    </div>
+  </header>
+
+  <!-- ===== 站点地图 ===== -->
+  <section>
+    <h2 style="font-size:20px">站点地图</h2>
+    <div class="table-wrap">
+      <table class="hub-table">
+        <thead><tr><th>页面</th><th>路由 key</th><th>path</th><th>用途</th><th>可演示状态</th></tr></thead>
+        <tbody>
+          <tr><td><a href="home.html">首页</a> <span class="tag primary">官网</span></td><td>home</td><td>/</td><td>价值主张、三端截图、租户开通三步、开发者接入三步</td><td>静态</td></tr>
+          <tr><td><a href="pricing.html">套餐</a> <span class="tag primary">官网</span></td><td>pricing</td><td>/pricing</td><td>D 节三档套餐对比，CTA 预选意向套餐</td><td>静态</td></tr>
+          <tr><td><a href="apply.html">租户申请</a> <span class="tag primary">官网</span></td><td>apply</td><td>/apply</td><td>企业信息、联系人、意向套餐、人机验证；提交后进入运营待开通</td><td><a href="apply.html?state=invalid">1001</a> · <a href="apply.html?state=error">1003</a> · <a href="apply.html?state=ratelimit-ip">1005 每 IP 5 次/天</a> · <a href="apply.html?state=offline">离线</a> · <a href="apply.html?state=success">成功</a></td></tr>
+          <tr><td><a href="announcements.html">公告</a> <span class="tag primary">官网</span></td><td>announcements</td><td>/announcements</td><td>平台公告列表（分页，展开看正文）</td><td><a href="announcements.html?state=loading">加载</a> · <a href="announcements.html?state=empty">空</a> · <a href="announcements.html?state=error">1003</a> · <a href="announcements.html?state=ratelimit">1005</a> · <a href="announcements.html?state=offline">离线</a></td></tr>
+          <tr><td><a href="docs.html">文档中心</a> <span class="tag primary">官网</span></td><td>docs</td><td>/docs/*</td><td>VitePress 独立产物：五大分区 + SDK / 工具下载入口</td><td>静态</td></tr>
+          <tr><td><a href="docs-page.html">文档文章样例</a> <span class="tag primary">官网</span></td><td>docs</td><td>/docs/…/quickstart</td><td>宿主接入快速开始（侧栏 + 目录）</td><td>静态</td></tr>
+          <tr><td><a href="account-authorizations.html">我的授权 H5</a> <span class="tag primary">官网</span></td><td>account_authorizations</td><td>/account/authorizations</td><td>宿主 WebView 内查看、撤销对小程序的授权（移动端优先）</td><td><a href="account-authorizations.html?state=loading">加载</a> · <a href="account-authorizations.html?state=empty">空</a> · <a href="account-authorizations.html?state=error">1003</a> · <a href="account-authorizations.html?state=offline">离线</a> · <a href="account-authorizations.html?state=expired">3414</a> · <a href="account-authorizations.html?state=no-host">浏览器直开</a></td></tr>
+          <tr><td><a href="404.html">404</a> <span class="tag primary">官网</span></td><td>404</td><td>—</td><td>未知路由</td><td>静态</td></tr>
+          <tr><td><a href="consent.html">授权同意 / 登录</a> <span class="tag warning">参考稿</span></td><td>—</td><td>（SDK UI Kit 原生）</td><td>授权码流程中的同意页与登录页，供对照"我的授权"上下游</td><td><a href="consent.html?state=login">login_required</a> · <a href="consent.html?state=granted">同意</a> · <a href="consent.html?state=denied">拒绝</a> · <a href="consent.html?state=disabled">3412</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ===== 全局交互 ===== -->
+  <section style="margin-top:28px" class="grid grid-2">
+    <div class="card flat">
+      <h3>全局交互</h3>
+      <ul class="small" style="padding-left:18px;margin:0">
+        <li>顶栏语言切换：zh-CN / en-US / ja-JP（§9）。原型只翻译导航、首页主标题等少量词条作示例。</li>
+        <li>"登录 / 注册"下拉：跳转开发者平台、租户管理平台（L 节"链接"）。</li>
+        <li>375px 宽度下导航收进汉堡菜单；我的授权 H5 单列，最大宽 640px，按钮 ≥ 44px。</li>
+        <li>颜色跟随系统浅色 / 深色。</li>
+      </ul>
+    </div>
+    <div class="card flat">
+      <h3>评审提示</h3>
+      <ul class="small" style="padding-left:18px;margin:0">
+        <li>价格：D 节无价格且 v1 不计费，套餐页统一显示"联系商务"。</li>
+        <li>"案例"页、小程序展示 / 搜索：源文档没有官网路由和公开接口，未做页面。</li>
+        <li>完整的缺口与冲突清单见 <code>README.md</code>。</li>
+      </ul>
+    </div>
+  </section>
+</main>
+<script src="assets/app.js"></script>
+</body>
+</html>

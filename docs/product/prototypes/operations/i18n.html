@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>后端词条 · Owl 运营后台</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  .cell { display: flex; flex-direction: column; gap: 4px; min-width: 180px; }
+  .cell input.dirty { border-color: var(--warning); background: #fffdf5; }
+</style>
+</head>
+<!--
+  路由 key: i18n   path: /i18n   （consoles.md §6.3）
+  meta.roles: PlatformAdmin
+  读方法: admin.i18n.messages.list
+  按钮码: admin.i18n.messages.put、admin.i18n.messages.delete
+  规则: mp-server §14.7（存 platform_settings['i18n.messages']，只允许覆盖 locales/*.toml 已有 key；30 s 轮询 / Redis PUBLISH ≤ 1 s）
+  用户故事: US-I18N-03、AC-I18N-03（60 s 内新请求使用新文案）、AC-I18N-01（error_key 不变）
+-->
+<body data-route="i18n">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>后端词条</h1>
+      <p>热更新后端响应 <code>message</code> 的本地化文案（<code>error.* / success.* / validation.*</code> 等）。只能覆盖 <code>locales/{zh-CN,en-US,ja-JP}.toml</code> 中已存在的 key；<code>error_key</code> 不变。保存后 60 s 内生效（Redis 可用时 ≤ 1 s）。</p>
+      <div class="meta-line">读 <code>admin.i18n.messages.list</code> · 写 <code>admin.i18n.messages.put</code>（PUT /i18n/messages/{locale}/{key}）<code>admin.i18n.messages.delete</code></div>
+    </div>
+    <div class="actions">
+      <a class="btn" href="system.html" title="platform_settings.locales 在系统页维护">平台语言：zh-CN · en-US · ja-JP</a>
+    </div>
+  </div>
+
+  <section class="card" data-region="messages" data-form data-read="admin.i18n.messages.list" data-read-label="词条表" data-empty="没有词条">
+    <div class="card-title"><h2>词条 <span class="hint">toml 共 412 个 key · 已覆盖 6 条</span></h2></div>
+    <div class="filters" role="search">
+      <select aria-label="命名空间"><option value="">全部命名空间</option><option>error.*</option><option>success.*</option><option>validation.*</option><option>miniapp.*</option><option>review.*</option><option>release.*</option><option>dist.*</option></select>
+      <select aria-label="来源"><option value="">全部</option><option>仅覆盖</option><option>仅 toml 默认</option></select>
+      <input type="search" placeholder="key 或文案" aria-label="关键字">
+      <button class="btn">查询</button>
+    </div>
+    <div class="table-wrap">
+      <table class="table" id="msg-table">
+        <thead><tr><th>key</th><th>zh-CN</th><th>en-US</th><th>ja-JP</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr data-key="error.request.second_approval">
+            <td class="mono">error.request.second_approval<span class="sub">3902</span></td>
+            <td><div class="cell"><input type="text" value="已登记，待第二审批" data-locale="zh-CN"><span class="tag warning plain">覆盖</span></div></td>
+            <td><div class="cell"><input type="text" value="Submitted. Awaiting a second approver." data-locale="en-US"><span class="tag muted plain">toml 默认</span></div></td>
+            <td><div class="cell"><input type="text" value="登録済み。二人目の承認待ちです。" data-locale="ja-JP"><span class="tag muted plain">toml 默认</span></div></td>
+            <td class="nowrap"><button class="btn text" data-act data-perm="admin.i18n.messages.put" data-title="保存词条 · error.request.second_approval" data-target="error.request.second_approval" data-ok="已保存；60 s 内新请求生效">保存</button><button class="btn text danger" data-act data-danger data-perm="admin.i18n.messages.delete" data-title="删除覆盖 · error.request.second_approval (zh-CN)" data-target="zh-CN / error.request.second_approval" data-desc="&lt;p&gt;删除覆盖后回落到 toml 默认文案「操作已提交，需第二位审批人批准」。&lt;/p&gt;" data-ok="已删除覆盖，回落 toml 默认">恢复默认</button></td>
+          </tr>
+          <tr data-key="error.review.reviewer_conflict">
+            <td class="mono">error.review.reviewer_conflict<span class="sub">3202</span></td>
+            <td><div class="cell"><input type="text" value="不能审核本人提交的版本" data-locale="zh-CN"><span class="tag muted plain">toml 默认</span></div></td>
+            <td><div class="cell"><input type="text" value="You cannot review your own submission." data-locale="en-US"><span class="tag muted plain">toml 默认</span></div></td>
+            <td><div class="cell"><input type="text" value="自分が提出したバージョンは審査できません。" data-locale="ja-JP"><span class="tag muted plain">toml 默认</span></div></td>
+            <td class="nowrap"><button class="btn text" data-act data-perm="admin.i18n.messages.put" data-title="保存词条 · error.review.reviewer_conflict" data-target="error.review.reviewer_conflict">保存</button></td>
+          </tr>
+          <tr data-key="error.review.not_claimed">
+            <td class="mono">error.review.not_claimed<span class="sub">3204</span></td>
+            <td><div class="cell"><input type="text" value="请先领取该审核单再裁决" data-locale="zh-CN"><span class="tag warning plain">覆盖</span></div></td>
+            <td><div class="cell"><input type="text" value="Claim the review before deciding." data-locale="en-US"><span class="tag warning plain">覆盖</span></div></td>
+            <td><div class="cell"><input type="text" value="判定する前に審査を引き受けてください。" data-locale="ja-JP"><span class="tag muted plain">toml 默认</span></div></td>
+            <td class="nowrap"><button class="btn text" data-act data-perm="admin.i18n.messages.put" data-title="保存词条 · error.review.not_claimed" data-target="error.review.not_claimed">保存</button><button class="btn text danger" data-act data-danger data-perm="admin.i18n.messages.delete" data-title="删除覆盖 · error.review.not_claimed" data-target="zh-CN,en-US / error.review.not_claimed">恢复默认</button></td>
+          </tr>
+          <tr data-key="error.review.decided">
+            <td class="mono">error.review.decided<span class="sub">3201</span></td>
+            <td><div class="cell"><input type="text" value="该审核单已裁决" data-locale="zh-CN"><span class="tag muted plain">toml 默认</span></div></td>
+            <td><div class="cell"><input type="text" value="This review has already been decided." data-locale="en-US"><span class="tag muted plain">toml 默认</span></div></td>
+            <td><div class="cell"><input type="text" value="この審査は既に判定済みです。" data-locale="ja-JP"><span class="tag muted plain">toml 默认</span></div></td>
+            <td class="nowrap"><button class="btn text" data-act data-perm="admin.i18n.messages.put" data-title="保存词条 · error.review.decided" data-target="error.review.decided">保存</button></td>
+          </tr>
+          <tr data-key="error.tenant.suspended">
+            <td class="mono">error.tenant.suspended<span class="sub">1301</span></td>
+            <td><div class="cell"><input type="text" value="租户已被停用，请联系平台运营" data-locale="zh-CN"><span class="tag warning plain">覆盖</span></div></td>
+            <td><div class="cell"><input type="text" value="Tenant suspended." data-locale="en-US"><span class="tag muted plain">toml 默认</span></div></td>
+            <td><div class="cell"><input type="text" value="テナントは停止されています。" data-locale="ja-JP"><span class="tag muted plain">toml 默认</span></div></td>
+            <td class="nowrap"><button class="btn text" data-act data-perm="admin.i18n.messages.put" data-title="保存词条 · error.tenant.suspended" data-target="error.tenant.suspended">保存</button><button class="btn text danger" data-act data-danger data-perm="admin.i18n.messages.delete" data-title="删除覆盖 · error.tenant.suspended" data-target="zh-CN / error.tenant.suspended">恢复默认</button></td>
+          </tr>
+          <tr data-key="error.release.gate">
+            <td class="mono">error.release.gate<span class="sub">3300</span></td>
+            <td><div class="cell"><input type="text" value="发布前检查未通过" data-locale="zh-CN"><span class="tag muted plain">toml 默认</span></div></td>
+            <td><div class="cell"><input type="text" value="Release gate failed." data-locale="en-US"><span class="tag muted plain">toml 默认</span></div></td>
+            <td><div class="cell"><input type="text" value="" placeholder="（toml 缺失）" data-locale="ja-JP"><span class="tag danger plain">缺失</span></div></td>
+            <td class="nowrap"><button class="btn text" data-act data-perm="admin.i18n.messages.put" data-title="保存词条 · error.release.gate" data-target="error.release.gate">保存</button></td>
+          </tr>
+          <tr data-key="success.review.decided">
+            <td class="mono">success.review.decided</td>
+            <td><div class="cell"><input type="text" value="裁决已提交" data-locale="zh-CN"><span class="tag muted plain">toml 默认</span></div></td>
+            <td><div class="cell"><input type="text" value="Decision submitted." data-locale="en-US"><span class="tag muted plain">toml 默认</span></div></td>
+            <td><div class="cell"><input type="text" value="判定を送信しました。" data-locale="ja-JP"><span class="tag muted plain">toml 默认</span></div></td>
+            <td class="nowrap"><button class="btn text" data-act data-perm="admin.i18n.messages.put" data-title="保存词条 · success.review.decided" data-target="success.review.decided">保存</button></td>
+          </tr>
+          <tr data-key="dist.launch.delisted">
+            <td class="mono">dist.launch.delisted</td>
+            <td><div class="cell"><input type="text" value="该小程序已下架" data-locale="zh-CN"><span class="tag warning plain">覆盖</span></div></td>
+            <td><div class="cell"><input type="text" value="This mini app is no longer available." data-locale="en-US"><span class="tag muted plain">toml 默认</span></div></td>
+            <td><div class="cell"><input type="text" value="このミニアプリは公開停止されています。" data-locale="ja-JP"><span class="tag muted plain">toml 默认</span></div></td>
+            <td class="nowrap"><button class="btn text" data-act data-perm="admin.i18n.messages.put" data-title="保存词条 · dist.launch.delisted" data-target="dist.launch.delisted">保存</button><button class="btn text danger" data-act data-danger data-perm="admin.i18n.messages.delete" data-title="删除覆盖 · dist.launch.delisted" data-target="zh-CN / dist.launch.delisted">恢复默认</button></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="pager"><span>第 1–8 条，共 412 条</span><div class="btn-group"><button class="btn" disabled>上一页</button><button class="btn">下一页</button></div></div>
+  </section>
+
+  <section class="card">
+    <div class="card-title"><h2>规则</h2></div>
+    <ul class="small">
+      <li>新 key 不能在此添加：PUT 一个 toml 中不存在的 key 返回 <code>1001 InvalidParams</code>（可用「下一次提交返回」模拟）。</li>
+      <li>编辑过的单元格以黄色边框标记；「保存」按行逐 locale 调用 <code>PUT /i18n/messages/{locale}/{key}</code>。</li>
+      <li>前端界面词条（<code>route.* / page.* / labels.*</code>）随前端构建发布，不在此维护；租户覆盖词条在租户管理平台，<code>error.*</code> 不允许租户覆盖。</li>
+      <li>后端按 <code>?lang=</code> → 用户偏好 → <code>Accept-Language</code> → 租户默认 → <code>zh-CN</code> 协商语言（架构 P 节）。</li>
+    </ul>
+    <div class="gap-note"><b>缺口 G-31：</b>catalog 未定义 <code>admin.i18n.messages.list</code> 的返回形状（是否同时返回 toml 默认值与覆盖值、是否标记缺失 locale），本页「覆盖 / toml 默认 / 缺失」标记为原型假设。</div>
+  </section>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+  // 单元格编辑标脏
+  document.getElementById('msg-table').addEventListener('input', function (e) {
+    if (e.target.matches('input[data-locale]')) e.target.classList.add('dirty');
+  });
+  Owl.on('admin.i18n.messages.put', function (el) {
+    el.closest('tr').querySelectorAll('input.dirty').forEach(function (i) {
+      i.classList.remove('dirty');
+      var tag = i.parentNode.querySelector('.tag'); tag.className = 'tag warning plain'; tag.textContent = '覆盖';
+    });
+  });
+</script>
+</body>
+</html>

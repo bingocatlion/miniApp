@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Owl 文档中心</title>
+<meta name="description" content="原型：文档中心首页（route docs，path /docs/*，VitePress 独立构建，不在 Vue 路由内）">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- ===== 全局顶栏（官网公共） ===== -->
+<a class="skip-link" href="#main">跳到正文</a>
+<header class="site-header">
+  <div class="container bar">
+    <a class="brand" href="home.html" aria-label="Owl 首页"><svg viewBox="0 0 32 32" aria-hidden="true" width="32" height="32"><rect width="32" height="32" rx="8" fill="var(--c-primary)"/><path d="M7 8 L12 12 L20 12 L25 8 L25 22 Q16 29 7 22 Z" fill="#fff"/><circle cx="12.5" cy="17" r="3.4" fill="var(--c-accent)"/><circle cx="19.5" cy="17" r="3.4" fill="var(--c-accent)"/><circle cx="12.5" cy="17" r="1.5" fill="#1d2333"/><circle cx="19.5" cy="17" r="1.5" fill="#1d2333"/><path d="M15 20.5 L16 22.5 L17 20.5 Z" fill="var(--c-accent)"/></svg><span>Owl</span></a>
+    <nav class="nav" id="site-nav" aria-label="主导航">
+      <a href="home.html" data-i18n="nav.home">首页</a>
+      <a href="pricing.html" data-i18n="nav.pricing">套餐</a>
+      <a href="docs.html" data-i18n="nav.docs" aria-current="page">文档中心</a>
+      <a href="announcements.html" data-i18n="nav.announcements">公告</a>
+      <a class="show-sm" href="apply.html">申请开通</a>
+      <a class="show-sm" href="https://developer.example.com/login">开发者平台登录 / 注册</a>
+      <a class="show-sm" href="https://console.example.com/login">租户管理平台登录</a>
+    </nav>
+    <div class="header-actions">
+      <label class="sr-only" for="lang-docs">语言</label>
+      <select id="lang-docs" class="lang-select" data-lang-switch title="语言（public.locales.get）">
+        <option value="zh-CN">简体中文</option><option value="en-US">English</option><option value="ja-JP">日本語</option>
+      </select>
+      <div class="dropdown hide-sm" data-dropdown>
+        <button class="btn ghost" type="button" aria-haspopup="true" aria-expanded="false" data-i18n="nav.login">登录 / 注册</button>
+        <div class="dropdown-menu" role="menu">
+          <a role="menuitem" href="https://developer.example.com/login">开发者平台登录<small>developer.example.com</small></a>
+          <a role="menuitem" href="https://developer.example.com/login/register">注册开发者账号<small>注册后需验证邮箱</small></a>
+          <a role="menuitem" href="https://console.example.com/login">租户管理平台登录<small>console.example.com 或租户自定义域名</small></a>
+        </div>
+      </div>
+      <a class="btn primary hide-sm" href="apply.html" data-i18n="nav.apply">申请开通</a>
+      <button class="btn nav-toggle" type="button" data-nav-toggle aria-controls="site-nav" aria-expanded="false" aria-label="打开菜单">☰</button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <!-- ===== 文档首页头部 ===== -->
+  <section class="hero" style="padding:48px 0 24px">
+    <div class="container">
+      <p class="eyebrow">/docs/ · 多语言</p>
+      <h1 data-i18n="docs.title">文档中心</h1>
+      <p class="lead">宿主接入、小程序开发、命令行工具、API 与审核规范。文档提供简体中文、English、日本語三种语言。</p>
+      <form class="row" role="search" style="max-width:560px;margin-top:16px" onsubmit="event.preventDefault();OwlProto.toast('原型：文档站内搜索（VitePress 本地搜索，假设）')">
+        <label for="doc-search" class="sr-only">搜索文档</label>
+        <input id="doc-search" type="search" placeholder="搜索文档，例如 Host Key、code2session" style="flex:1;min-width:0">
+        <button class="btn primary" type="submit">搜索</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- ===== 五大文档分区（L 节：宿主接入、小程序开发、CLI、API、审核规范） ===== -->
+  <section class="block" style="padding-top:24px">
+    <div class="container">
+      <div class="grid grid-3">
+        <article class="card">
+          <div class="icon-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg></div>
+          <h3>宿主接入</h3>
+          <p class="muted small">面向租户与宿主 App 团队：登记宿主 App、签发 Host Key、集成 SDK、拉取分发清单、身份桥接。</p>
+          <ul class="small" style="padding-left:18px">
+            <li><a href="docs-page.html">快速开始：5 步接入宿主 App</a></li>
+            <li><a href="docs-page.html#hostkey">Host Key 签名与轮换</a></li>
+            <li><a href="docs-page.html#identity">用户来源：宿主映射 / 平台原生账号</a></li>
+          </ul>
+        </article>
+        <article class="card">
+          <div class="icon-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m8 8-5 4 5 4m8-8 5 4-5 4M14 4l-4 16"/></svg></div>
+          <h3>小程序开发</h3>
+          <p class="muted small">小程序框架与组件文档由 dimina 提供；本站说明 Owl 特有的包结构要求与开放能力 SDK。</p>
+          <ul class="small" style="padding-left:18px">
+            <li><a href="https://github.com/didi/dimina" rel="noopener">dimina 开发文档（外部）↗</a></li>
+            <li><a href="docs-page.html#package">上传包结构要求</a></li>
+            <li><a href="docs-page.html">开放能力：授权、文件、存储</a></li>
+          </ul>
+        </article>
+        <article class="card">
+          <div class="icon-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 10 3 2-3 2m5 0h5"/></svg></div>
+          <h3>命令行工具（CLI）</h3>
+          <p class="muted small">本地用 <code>dmcc build</code> 编译，<code>mp-cli upload</code> 上传编译产物。</p>
+          <ul class="small" style="padding-left:18px">
+            <li><a href="docs-page.html#cli">安装与登录</a></li>
+            <li><a href="docs-page.html#cli">mp-cli upload 参数</a></li>
+          </ul>
+        </article>
+        <article class="card">
+          <div class="icon-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg></div>
+          <h3>API</h3>
+          <p class="muted small">授权中心（OAuth 2.0 / OIDC）、开放 API、Webhook 事件与签名、错误码。</p>
+          <ul class="small" style="padding-left:18px">
+            <li><a href="docs-page.html#oauth">授权码 + PKCE 流程</a></li>
+            <li><a href="docs-page.html#oauth">scope 一览</a></li>
+            <li><a href="docs-page.html">Webhook 签名校验</a></li>
+          </ul>
+        </article>
+        <article class="card">
+          <div class="icon-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 12l2 2 4-4"/><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/></svg></div>
+          <h3>审核规范</h3>
+          <p class="muted small">两级审核流程、驳回常见原因、授权范围用途说明要求。</p>
+          <ul class="small" style="padding-left:18px">
+            <li><a href="docs-page.html">审核流程与时效</a></li>
+            <li><a href="docs-page.html">隐私与授权说明要求</a></li>
+          </ul>
+        </article>
+        <article class="card" style="background:var(--c-bg-soft)">
+          <h3>还没有账号？</h3>
+          <p class="muted small">企业客户请申请开通租户；开发者请直接注册开发者账号。</p>
+          <div class="row"><a class="btn primary" href="apply.html">申请开通</a><a class="btn" href="https://developer.example.com/login/register">开发者注册</a></div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 下载入口（SDK / 工具） ===== -->
+  <section class="block alt" id="downloads">
+    <div class="container">
+      <div class="section-head">
+        <h2>SDK 与工具下载</h2>
+        <p class="muted">宿主 SDK 支持 Android API 26+、iOS 14+、HarmonyOS 5 与 Web。</p>
+      </div>
+      <div class="todo-note" style="margin-bottom:16px"><strong>待确认：</strong>源文档未给出 SDK / CLI 的下载地址、包仓库（Maven / CocoaPods / ohpm / npm）坐标与版本号；以下"获取方式"均为占位，按钮不可用。</div>
+      <div class="grid grid-2">
+        <div class="card flat dl-item"><div class="icon-badge" style="margin:0">A</div><div class="meta"><b>宿主 SDK · Android</b><div class="small muted">Android API 26+ · 含 SDK UI Kit（登录 / 授权同意 / 我的授权）</div></div><button class="btn" disabled title="下载地址待定">获取</button></div>
+        <div class="card flat dl-item"><div class="icon-badge" style="margin:0">i</div><div class="meta"><b>宿主 SDK · iOS</b><div class="small muted">iOS 14+ · 含 SDK UI Kit</div></div><button class="btn" disabled title="下载地址待定">获取</button></div>
+        <div class="card flat dl-item"><div class="icon-badge" style="margin:0">H</div><div class="meta"><b>宿主 SDK · HarmonyOS</b><div class="small muted">HarmonyOS 5 · ArkTS 包装</div></div><button class="btn" disabled title="下载地址待定">获取</button></div>
+        <div class="card flat dl-item"><div class="icon-badge" style="margin:0">W</div><div class="meta"><b>宿主 SDK · Web</b><div class="small muted">WebAssembly 绑定</div></div><button class="btn" disabled title="下载地址待定">获取</button></div>
+        <div class="card flat dl-item"><div class="icon-badge" style="margin:0">&gt;_</div><div class="meta"><b>mp-cli</b><div class="small muted">上传编译产物 zip</div></div><button class="btn" disabled title="下载地址待定">获取</button></div>
+        <div class="card flat dl-item"><div class="icon-badge" style="margin:0">N</div><div class="meta"><b>服务端 SDK · Node</b><div class="small muted"><code>@mp/server-sdk</code>：验 token、调开放 API、验 Webhook 签名（Rust / Go 后续）</div></div><button class="btn" disabled title="下载地址待定">获取</button></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- ===== 全局页脚（官网公共） ===== -->
+<footer class="site-footer">
+  <div class="container">
+    <div class="cols">
+      <div><a class="brand" href="home.html"><svg viewBox="0 0 32 32" aria-hidden="true" width="32" height="32"><rect width="32" height="32" rx="8" fill="var(--c-primary)"/><path d="M7 8 L12 12 L20 12 L25 8 L25 22 Q16 29 7 22 Z" fill="#fff"/><circle cx="12.5" cy="17" r="3.4" fill="var(--c-accent)"/><circle cx="19.5" cy="17" r="3.4" fill="var(--c-accent)"/><circle cx="12.5" cy="17" r="1.5" fill="#1d2333"/><circle cx="19.5" cy="17" r="1.5" fill="#1d2333"/><path d="M15 20.5 L16 22.5 L17 20.5 Z" fill="var(--c-accent)"/></svg><span>Owl</span></a><p class="muted small" style="margin-top:8px">多租户小程序 SaaS 开放平台</p></div>
+      <div><h4>产品</h4><ul><li><a href="home.html">首页</a></li><li><a href="pricing.html">套餐</a></li><li><a href="announcements.html">公告</a></li></ul></div>
+      <div><h4>开发者</h4><ul><li><a href="docs.html">文档中心</a></li><li><a href="docs.html#downloads">SDK 与工具</a></li><li><a href="https://developer.example.com/login/register">注册开发者</a></li><li><a href="https://developer.example.com/login">开发者平台</a></li></ul></div>
+      <div><h4>企业客户</h4><ul><li><a href="apply.html">申请开通</a></li><li><a href="https://console.example.com/login">租户管理平台</a></li></ul></div>
+    </div>
+    <p class="legal">© 2026 Owl · 原型示例域名均为 example.com · <a href="index.html">原型目录</a></p>
+  </div>
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>找回密码 · Owl 开发者平台（原型）</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="login" data-no-panel>
+<a class="skip-link" href="#main">跳到主要内容</a>
+<div class="login-top"><select class="locale-select" aria-label="界面语言" style="width:auto">
+  <option value="zh-CN">简体中文</option><option value="en-US">English</option><option value="ja-JP">日本語</option></select>
+  <a class="btn sm" href="index.html">站点地图</a></div>
+<div class="blank">
+<main id="main" class="login-card" style="padding:32px">
+  <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#646cff"/><path d="M9 13l5 3h12l5-3v13a11 11 0 01-22 0z" fill="#fff"/><circle cx="15.5" cy="22" r="4" fill="#646cff"/><circle cx="24.5" cy="22" r="4" fill="#646cff"/><circle cx="15.5" cy="22" r="1.6" fill="#fff"/><circle cx="24.5" cy="22" r="1.6" fill="#fff"/><path d="M18.5 27l1.5 2 1.5-2z" fill="#f5a623"/></svg><div><b>Owl 开发者平台</b><span>小程序登记、传包、提审、发布一站完成</span></div></div>
+  <span class="route-meta">route: login · /login/reset-pwd</span>
+
+  <!-- auth.password.reset：catalog 未定义载荷，以下字段为原型假设（见 README 差异清单） -->
+  <h1 style="margin:16px 0 12px">找回密码 <span class="proto-flag">载荷未定义</span></h1>
+  <form id="f-reset" class="form" onsubmit="return false" novalidate>
+    <div class="form-alert" id="reset-alert"></div>
+    <div class="field"><label class="req" for="rs-email">注册邮箱</label>
+      <input id="rs-email" type="email" required data-rule="email"><div class="err">请输入有效邮箱</div></div>
+    <div class="field"><label class="req" for="rs-code">邮件验证码</label>
+      <div class="inline"><input id="rs-code" type="text" required style="flex:1"><button class="btn" type="button" data-action data-toast="验证码已发送（60 秒后可重发）">发送验证码</button></div><div class="err">请输入验证码</div></div>
+    <div class="field"><label class="req" for="rs-pwd">新密码</label>
+      <input id="rs-pwd" type="password" required data-rule="password"><div class="err">8–64 位，含字母与数字</div></div>
+    <div class="field"><label class="req" for="rs-pwd2">确认新密码</label>
+      <input id="rs-pwd2" type="password" required data-same="rs-pwd"><div class="err">两次输入的密码不一致（1202）</div></div>
+    <button class="btn primary block" type="button" data-submit="f-reset" data-href="login-pwd.html" data-toast="密码已重置，请重新登录">重置密码</button>
+    <p style="margin-top:12px;text-align:center;font-size:13px"><a href="login-pwd.html">返回登录</a></p>
+    <div class="sim-bar" aria-label="模拟服务端错误"><span>模拟服务端响应：</span><button class="btn" type="button" data-sim-code="1002" data-target="reset-alert" data-detail="">1002 验证码失效</button><button class="btn" type="button" data-sim-code="1202" data-target="reset-alert" data-detail="">1202 两次密码不一致</button><button class="btn" type="button" data-sim-code="1005" data-target="reset-alert" data-detail="">1005 限流</button></div>
+  </form>
+</main>
+</div>
+
+<div class="toast-region" id="toast-region" aria-live="polite"></div>
+<script src="assets/app.js"></script>
+</body>
+</html>

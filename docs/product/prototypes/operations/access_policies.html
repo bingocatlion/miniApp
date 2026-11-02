@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Casbin 策略 · Owl 运营后台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: access_policies   path: /access/policies   （consoles.md §6.3，[搬: api/casbin.rs]）
+  meta.roles: PlatformAdmin
+  读方法: admin.policies.list
+  按钮码: admin.policies.create、admin.policies.delete
+  规则: authn-authz §3（模型 r = sub, dom, obj, act；obj = 方法 ID；act = call）、§4（admin.policies.* 只能改 tenant_* / developer_* 的自定义追加策略，种子策略只读）
+-->
+<body data-route="access_policies">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>Casbin 策略</h1>
+      <p>p 行：<code>p, &lt;role&gt;, &lt;dom&gt;, &lt;方法 ID&gt;, call</code>。种子策略由 CI 从 permissions.json 重新生成，手改失效，此处只读；只能为 <code>tenant_*</code> / <code>developer_*</code> 角色追加自定义策略。</p>
+      <div class="meta-line">读 <code>admin.policies.list</code> · 写 <code>admin.policies.create</code> <code>admin.policies.delete</code></div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" data-act data-perm="admin.policies.create" data-title="追加自定义策略" data-form="#tpl-create" data-ok="策略已追加；该角色用户下一次 auth.user_info 的 buttons[] 将包含此方法">＋ 追加策略</button>
+    </div>
+  </div>
+
+  <div class="split">
+    <section class="card" data-region="policies" data-form data-read="admin.policies.list" data-read-label="策略列表" data-empty="没有策略" data-empty-action="追加策略" data-empty-perm="admin.policies.create">
+      <div class="card-title"><h2>策略列表 <span class="hint">种子 1,214 条 · 自定义 4 条（示例显示 12 条）</span></h2></div>
+      <div class="filters" role="search">
+        <select aria-label="面"><option value="">全部面</option><option>admin</option><option>tenant</option><option>dev</option></select>
+        <select aria-label="角色"><option value="">全部角色</option><option>platform_*</option><option>tenant_*</option><option>developer_account</option></select>
+        <select aria-label="dom"><option value="">全部 dom</option><option>*</option><option>mp_tnt_01HZYA2M</option><option>mp_tnt_01HZY8XK</option></select>
+        <select aria-label="来源"><option value="">全部来源</option><option>种子</option><option>自定义</option></select>
+        <input type="search" placeholder="方法 ID，如 admin.tenants." aria-label="方法 ID">
+        <button class="btn">查询</button>
+      </div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>sub（角色）</th><th>dom</th><th>obj（方法 ID）</th><th>act</th><th>来源</th><th>操作</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">platform_admin</td><td><code>*</code></td><td class="mono">admin.tenants.suspend</td><td>call</td><td><span class="tag info">种子</span></td><td><button class="btn text danger" data-perm="admin.policies.delete" data-danger disabled title="种子策略只读：CI 从 permissions.json 重新生成，手改失效">删除</button></td></tr>
+            <tr><td class="mono">platform_security</td><td><code>*</code></td><td class="mono">admin.apps.force_offline</td><td>call</td><td><span class="tag info">种子</span></td><td><button class="btn text danger" data-perm="admin.policies.delete" data-danger disabled title="种子策略只读">删除</button></td></tr>
+            <tr><td class="mono">platform_reviewer</td><td><code>*</code></td><td class="mono">admin.reviews.decide</td><td>call</td><td><span class="tag info">种子</span></td><td><button class="btn text danger" data-perm="admin.policies.delete" data-danger disabled title="种子策略只读">删除</button></td></tr>
+            <tr><td class="mono">platform_finance</td><td><code>*</code></td><td class="mono">admin.tenants.plan.set</td><td>call</td><td><span class="tag info">种子</span></td><td><button class="btn text danger" data-perm="admin.policies.delete" data-danger disabled title="种子策略只读">删除</button></td></tr>
+            <tr><td class="mono">platform_auditor</td><td><code>*</code></td><td class="mono">admin.audit.export</td><td>call</td><td><span class="tag info">种子</span></td><td><button class="btn text danger" data-perm="admin.policies.delete" data-danger disabled title="种子策略只读">删除</button></td></tr>
+            <tr><td class="mono">platform_ops</td><td><code>*</code></td><td class="mono">admin.search.indexes.rebuild</td><td>call</td><td><span class="tag info">种子</span></td><td><button class="btn text danger" data-perm="admin.policies.delete" data-danger disabled title="种子策略只读">删除</button></td></tr>
+            <tr><td class="mono">tenant_reviewer</td><td class="mono">mp_tnt_01HZY8XK</td><td class="mono">tenant.reviews.decide</td><td>call</td><td><span class="tag info">种子</span></td><td><button class="btn text danger" data-perm="admin.policies.delete" data-danger disabled title="种子策略只读">删除</button></td></tr>
+            <tr><td class="mono">developer_account</td><td class="mono">mp_tnt_01HZY8XK</td><td class="mono">dev.versions.upload</td><td>call</td><td><span class="tag info">种子</span></td><td><button class="btn text danger" data-perm="admin.policies.delete" data-danger disabled title="种子策略只读">删除</button></td></tr>
+            <tr><td class="mono">tenant_content_moderator</td><td class="mono">mp_tnt_01HZYA2M</td><td class="mono">tenant.reviews.list</td><td>call</td><td><span class="tag warning">自定义</span></td><td><button class="btn text danger" data-act data-danger data-perm="admin.policies.delete" data-title="删除策略" data-target="p, tenant_content_moderator, mp_tnt_01HZYA2M, tenant.reviews.list, call" data-reason="required">删除</button></td></tr>
+            <tr><td class="mono">tenant_content_moderator</td><td class="mono">mp_tnt_01HZYA2M</td><td class="mono">tenant.reviews.get</td><td>call</td><td><span class="tag warning">自定义</span></td><td><button class="btn text danger" data-act data-danger data-perm="admin.policies.delete" data-title="删除策略" data-target="p, tenant_content_moderator, mp_tnt_01HZYA2M, tenant.reviews.get, call" data-reason="required">删除</button></td></tr>
+            <tr><td class="mono">tenant_content_moderator</td><td class="mono">mp_tnt_01HZYA2M</td><td class="mono">tenant.audit.list</td><td>call</td><td><span class="tag warning">自定义</span></td><td><button class="btn text danger" data-act data-danger data-perm="admin.policies.delete" data-title="删除策略" data-target="p, tenant_content_moderator, mp_tnt_01HZYA2M, tenant.audit.list, call" data-reason="required">删除</button></td></tr>
+            <tr><td class="mono">tenant_auditor</td><td class="mono">mp_tnt_01HZYG9W</td><td class="mono">tenant.usage.get</td><td>call</td><td><span class="tag warning">自定义</span></td><td><button class="btn text danger" data-act data-danger data-perm="admin.policies.delete" data-title="删除策略" data-target="p, tenant_auditor, mp_tnt_01HZYG9W, tenant.usage.get, call" data-reason="required">删除</button></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="pager"><span>第 1–12 条，共 1,218 条</span><div class="btn-group"><button class="btn" disabled>上一页</button><button class="btn">下一页</button></div></div>
+    </section>
+
+    <aside>
+      <section class="card">
+        <div class="card-title"><h2>模型 model.conf <span class="hint">只读</span></h2></div>
+        <div class="mono-block">[request_definition]
+r = sub, dom, obj, act
+[policy_definition]
+p = sub, dom, obj, act
+[role_definition]
+g = _, _, _
+[policy_effect]
+e = some(where (p.eft == allow))
+[matchers]
+m = g(r.sub, p.sub, r.dom) &amp;&amp; (r.dom == p.dom || p.dom == "*") &amp;&amp; keyMatch2(r.obj, p.obj) &amp;&amp; regexMatch(r.act, p.act)</div>
+      </section>
+      <section class="card">
+        <div class="card-title"><h2>判定顺序（authn-authz §5）</h2></div>
+        <ol class="small">
+          <li>面匹配（1102）</li><li>租户状态（1303 / 1301 / 1300）</li><li>套餐配额（1304）</li><li><b>Casbin enforce（1103）</b></li><li>资源归属（1103 / 1302）</li><li>附加条件（3202、3204、3902、3103…）</li>
+        </ol>
+        <p class="small muted">开发者组织内角色（owner/admin/editor/viewer）不进 Casbin，由 <code>require_org_role</code> 判定，因此本页 developer 面只有 <code>developer_account</code>。</p>
+      </section>
+      <div class="gap-note"><b>冲突 C-14：</b>附录 A 要求 permissions.json 含 <code>roles</code> / <code>routes</code> 键并据此生成策略与菜单，实际文件缺这两个键；种子 p 行条数与角色标签无法从单源核对。</div>
+    </aside>
+  </div>
+
+  <template id="tpl-create">
+    <div class="form cols-2">
+      <div class="field"><label><span class="req">*</span>sub（角色）</label><select required><option value="">请选择</option><option>tenant_content_moderator</option><option>tenant_auditor</option><option>tenant_reviewer</option><option>tenant_host_admin</option></select><div class="help">只允许 <code>tenant_*</code> / <code>developer_*</code>；platform_* 不可追加。</div></div>
+      <div class="field"><label><span class="req">*</span>dom（租户）</label><select required><option value="">请选择</option><option>mp_tnt_01HZY8XK 星河零售</option><option>mp_tnt_01HZYA2M 青禾医疗</option><option>mp_tnt_01HZYG9W 云杉文旅</option></select></div>
+      <div class="field span-2"><label><span class="req">*</span>obj（方法 ID，不允许通配）</label><input type="text" required placeholder="tenant.reviews.get"><div class="help">必须是 catalog 中存在的 <code>tenant.*</code> / <code>dev.*</code> 方法 ID；p 行不含通配（authn-authz §3）。</div></div>
+      <div class="field"><label>act</label><input type="text" value="call" disabled></div>
+    </div>
+  </template>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

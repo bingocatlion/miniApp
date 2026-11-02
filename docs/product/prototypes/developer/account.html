@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>账号 · Owl 开发者平台（原型）</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="account">
+<a class="skip-link" href="#main">跳到主要内容</a>
+<div class="banner offline" id="offline-banner" hidden role="status">网络已断开（navigator.onLine=false）：所有写操作按钮已禁用，恢复后自动启用。</div>
+<div class="layout">
+  <aside class="sider" aria-label="主菜单">
+    <a class="logo" href="home.html"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#646cff"/><path d="M9 13l5 3h12l5-3v13a11 11 0 01-22 0z" fill="#fff"/><circle cx="15.5" cy="22" r="4" fill="#646cff"/><circle cx="24.5" cy="22" r="4" fill="#646cff"/><circle cx="15.5" cy="22" r="1.6" fill="#fff"/><circle cx="24.5" cy="22" r="1.6" fill="#fff"/><path d="M18.5 27l1.5 2 1.5-2z" fill="#f5a623"/></svg><span>Owl<small data-i18n="console">开发者平台</small></span></a>
+    <nav><ul class="menu"><li><a href="home.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10l7-6 7 6v7a1 1 0 01-1 1h-4v-5H8v5H4a1 1 0 01-1-1z"/></svg><span data-i18n="home">工作台</span></a></li><li><a href="orgs.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="3"/><circle cx="14" cy="8" r="2.4"/><path d="M1.5 17c.6-3 2.8-5 5.5-5s4.9 2 5.5 5M12 12.5c2.6-.6 5.4.8 6.3 4.5"/></svg><span data-i18n="orgs">组织</span></a></li><li><a href="apps.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="11" y="3" width="6" height="6" rx="1.5"/><rect x="3" y="11" width="6" height="6" rx="1.5"/><rect x="11" y="11" width="6" height="6" rx="1.5"/></svg><span data-i18n="apps">小程序</span></a></li><li><a href="search.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13 13l4.5 4.5"/></svg><span data-i18n="search">搜索</span></a></li><li><a href="docs.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 2.5h7l3.5 3.5v11.5H5z"/><path d="M12 2.5V6h3.5M7.5 10h5M7.5 13h5"/></svg><span data-i18n="docs">文档中心</span></a></li><li><a href="account.html" aria-current="page"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="7" r="3.5"/><path d="M3 18c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg><span data-i18n="account">账号</span></a></li></ul></nav>
+  </aside>
+  <div class="main-wrap">
+  <header class="topbar">
+    <button class="icon-btn hamburger" type="button" aria-label="展开菜单"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg></button>
+    <nav class="breadcrumb" aria-label="面包屑"><span aria-current="page">账号</span></nav>
+    <div class="spacer"></div>
+    <!-- 组织切换器：useOrgStore.currentOrgRef；角色取 auth.user_info.orgs[].my_role -->
+    <div class="org-switch"><label for="org-select" data-i18n="org">组织</label>
+      <select id="org-select" aria-label="切换当前组织" style="width:auto;max-width:260px"><option value="org_01JB7XQ2" data-role="owner">星河科技工作室 · 云途出行（owner）</option><option value="org_01JB9KD5" data-role="admin">蓝鲸实验室 · 云途出行（admin）</option><option value="org_01JC2MA8" data-role="editor">极光互动 · 明川银行（editor）</option><option value="org_01JC5QT1" data-role="viewer">青柠数据 · 明川银行（viewer）</option></select></div>
+    <span class="tag primary plain" title="开发者所属租户（随组织）">套餐 标准版</span>
+    <!-- 语言切换（§9）：?lang= → userInfo.locale → 浏览器 → 租户默认 → zh-CN -->
+    <select class="locale-select" aria-label="界面语言" style="width:auto">
+      <option value="zh-CN">简体中文</option><option value="en-US">English</option><option value="ja-JP">日本語</option></select>
+    <!-- GlobalInbox：60s 轮询 dev.inbox.list?unread=true -->
+    <button class="icon-btn" type="button" data-open="inbox-drawer" aria-label="站内信"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 14V9a5 5 0 0110 0v5l1.5 2h-13z"/><path d="M8.5 18a1.6 1.6 0 003 0"/></svg><span class="badge-dot inbox-badge">3</span></button>
+    <a class="user-chip" href="account.html" title="账号"><span class="avatar">林</span><span class="name">林小舟</span>
+      <span class="tag info plain" data-role-name>DeveloperOwner</span></a>
+    <a class="btn sm" href="login-pwd.html" title="auth.logout 后清理本地会话" data-i18n="logout">退出登录</a>
+  </header>
+  <main id="main">
+    <div class="page-head">
+      <div><h1>账号</h1><div class="desc">资料、修改密码、MFA、语言偏好</div>
+        <span class="route-meta">route: account · /account · auth.password.change · auth.mfa.enroll/verify/disable</span></div>
+      <div class="actions"></div>
+    </div>
+    <div data-tabs id="acc-tabs">
+      <select class="tab-select" data-for="acc-tabs" aria-label="切换页签"><option value="a-profile">资料</option><option value="a-pwd">修改密码</option><option value="a-mfa">两步验证 MFA</option><option value="a-lang">语言</option></select>
+      <div class="tabs collapsible" role="tablist">
+        <button role="tab" aria-selected="true" aria-controls="a-profile" data-hash="profile">资料</button>
+        <button role="tab" aria-selected="false" aria-controls="a-pwd" data-hash="password">修改密码</button>
+        <button role="tab" aria-selected="false" aria-controls="a-mfa" data-hash="mfa">两步验证 MFA</button>
+        <button role="tab" aria-selected="false" aria-controls="a-lang" data-hash="locale">语言</button>
+      </div>
+      <section id="a-profile" role="tabpanel" class="card">
+        <!-- auth.user_info → {user_ref, username, roles[], buttons[], home_path, locale, orgs[]} -->
+        <dl class="desc-list">
+          <div><dt>用户 ID</dt><dd class="mono">usr_01HLINXZ8Q</dd></div><div><dt>用户名 / 邮箱</dt><dd>linxz@xinghe.dev <span class="tag success">已验证</span></dd></div>
+          <div><dt>显示名称</dt><dd>林小舟</dd></div><div><dt>语言</dt><dd>zh-CN</dd></div>
+          <div><dt>MFA</dt><dd><span class="tag success">已开启</span></dd></div><div><dt>首页</dt><dd><code>/home</code></dd></div>
+          <div style="grid-column:1/-1"><dt>所属组织</dt><dd>星河科技工作室（owner）· 蓝鲸实验室（admin）· 极光互动（editor）· 青柠数据（viewer）</dd></div>
+        </dl>
+        <p class="hint" style="font-size:12px;color:#86909c;margin-top:8px">资料只读：catalog 未提供修改显示名称 / 语言偏好的接口<span class="proto-flag">缺口</span></p>
+      </section>
+      <section id="a-pwd" role="tabpanel" class="card" hidden>
+        <form id="f-pwd" class="form" onsubmit="return false" novalidate>
+          <div class="form-alert" id="pwd-alert"></div>
+          <div class="field"><label class="req" for="pw-old">原密码</label><input id="pw-old" type="password" required autocomplete="current-password"><div class="err">请输入原密码</div></div>
+          <div class="field"><label class="req" for="pw-new">新密码</label><input id="pw-new" type="password" required data-rule="password" autocomplete="new-password"><div class="err">8–64 位，含字母与数字</div></div>
+          <div class="field"><label class="req" for="pw-new2">确认新密码</label><input id="pw-new2" type="password" required data-same="pw-new"><div class="err">两次输入的密码不一致（1202）</div></div>
+          <button class="btn primary" type="button" data-submit="f-pwd" data-toast="密码已修改，其他设备会话已失效（原型假设）">保存</button>
+          <div class="sim-bar" aria-label="模拟服务端错误"><span>模拟服务端响应：</span><button class="btn" type="button" data-sim-code="1203" data-target="pwd-alert" data-detail="">1203 原密码错误</button><button class="btn" type="button" data-sim-code="1202" data-target="pwd-alert" data-detail="">1202 两次不一致</button><button class="btn" type="button" data-sim-code="1005" data-target="pwd-alert" data-detail="">1005 限流</button></div>
+        </form>
+      </section>
+      <section id="a-mfa" role="tabpanel" class="card" hidden>
+        <div class="alert info"><span class="ico">i</span><div class="body">Owner / Admin 强制开启 MFA（catalog §2）。轮换 AppSecret、client_secret、转让所有权等敏感操作需 5 分钟内重新验证。</div></div>
+        <div class="grid grid-2">
+          <div><h3>1. 绑定身份验证器 <span class="sub" style="font-weight:400;color:#86909c">auth.mfa.enroll</span></h3>
+            <button class="btn" type="button" data-action data-toast="已生成新密钥（auth.mfa.enroll）">生成二维码</button>
+            <svg viewBox="0 0 120 120" width="150" height="150" role="img" aria-label="TOTP 二维码占位" style="display:block;margin:12px 0;border:1px solid #e5e6eb;border-radius:6px">
+              <rect width="120" height="120" fill="#fff"/><rect x="8" y="8" width="30" height="30" fill="#1f2329"/><rect x="14" y="14" width="18" height="18" fill="#fff"/><rect x="18" y="18" width="10" height="10" fill="#1f2329"/>
+              <rect x="82" y="8" width="30" height="30" fill="#1f2329"/><rect x="88" y="14" width="18" height="18" fill="#fff"/><rect x="92" y="18" width="10" height="10" fill="#1f2329"/>
+              <rect x="8" y="82" width="30" height="30" fill="#1f2329"/><rect x="14" y="88" width="18" height="18" fill="#fff"/><rect x="18" y="92" width="10" height="10" fill="#1f2329"/>
+              <g fill="#1f2329"><rect x="46" y="10" width="6" height="6"/><rect x="58" y="16" width="6" height="6"/><rect x="50" y="46" width="6" height="6"/><rect x="64" y="52" width="6" height="6"/><rect x="76" y="46" width="6" height="6"/><rect x="88" y="58" width="6" height="6"/><rect x="46" y="70" width="6" height="6"/><rect x="58" y="82" width="6" height="6"/><rect x="70" y="94" width="6" height="6"/><rect x="94" y="88" width="6" height="6"/><rect x="100" y="100" width="6" height="6"/><rect x="10" y="52" width="6" height="6"/><rect x="22" y="64" width="6" height="6"/></g></svg>
+            <p class="mono" style="font-size:12px">手动输入密钥：JBSW Y3DP EHPK 3PXP</p></div>
+          <div><h3>2. 输入验证码确认 <span class="sub" style="font-weight:400;color:#86909c">auth.mfa.verify</span></h3>
+            <form id="f-mfa" class="form" onsubmit="return false" novalidate>
+              <div class="form-alert" id="mfa-alert"></div>
+              <div class="field"><label class="req" for="mfa-code">6 位动态码</label><input id="mfa-code" type="text" inputmode="numeric" maxlength="6" required data-rule="totp"><div class="err">请输入 6 位数字</div></div>
+              <button class="btn primary" type="button" data-submit="f-mfa" data-toast="MFA 已开启">验证并开启</button>
+              <div class="sim-bar" aria-label="模拟服务端错误"><span>模拟服务端响应：</span><button class="btn" type="button" data-sim-code="1100" data-target="mfa-alert" data-detail="">1100 验证码错误</button></div>
+            </form>
+            <hr><h3>关闭 MFA <span class="sub" style="font-weight:400;color:#86909c">auth.mfa.disable</span></h3>
+            <p style="font-size:13px;color:#86909c">Owner / Admin 不可关闭（强制）；Editor / Viewer 可关闭，需当前 TOTP。</p>
+            <button class="btn danger" type="button" data-action data-stepup data-toast="MFA 已关闭">关闭 MFA</button>
+          </div>
+        </div>
+      </section>
+      <section id="a-lang" role="tabpanel" class="card" hidden>
+        <div class="field" style="max-width:320px"><label for="acc-loc">界面语言</label>
+          <select id="acc-loc" class="locale-select"><option value="zh-CN">简体中文 zh-CN</option><option value="en-US">English en-US</option><option value="ja-JP">日本語 ja-JP</option></select>
+          <div class="hint">协商顺序：?lang= → userInfo.locale → 浏览器 → 租户默认 → zh-CN。错误提示文案按 error.* 词条渲染，不使用后端 message。</div></div>
+      </section>
+    </div>
+  </main>
+  </div>
+</div>
+<!-- 站内信抽屉（catalog §8b dev.inbox.list / dev.inbox.mark_read） -->
+<dialog id="inbox-drawer" class="drawer" aria-labelledby="inbox-title">
+  <div class="dlg-head"><h2 id="inbox-title" data-i18n="inbox">站内信</h2>
+    <div class="actions"><button class="btn sm" id="inbox-read-all" type="button">全部已读</button>
+    <button class="btn text" type="button" data-close aria-label="关闭">✕</button></div></div>
+  <div class="dlg-body"><ul class="inbox-list"><li class="unread"><div><a class="ttl" href="versions-detail.html">版本 2.3.0 校验失败</a><div>城市公交 · details.violations 含 main/logic.js 缺失</div><div class="t">10 分钟前</div></div></li><li class="unread"><div><a class="ttl" href="apps-detail-reviews.html">租户审核已驳回</a><div>城市公交 2.2.0 · 原因：隐私协议入口缺失</div><div class="t">2 小时前</div></div></li><li class="unread"><div><a class="ttl" href="apps-detail-webhooks.html">Webhook 已自动禁用</a><div>停车缴费 · production · 连续 50 次投递失败</div><div class="t">昨天 21:14</div></div></li><li class=""><div><a class="ttl" href="orgs-detail.html">组织入驻已批准</a><div>蓝鲸实验室 已通过 云途出行 入驻审批</div><div class="t">11-01 09:30</div></div></li><li class=""><div><a class="ttl" href="orgs-detail.html#members">新成员加入</a><div>周岚 接受邀请加入 星河科技工作室（editor）</div><div class="t">10-30 16:02</div></div></li><li class=""><div><a class="ttl" href="apps-detail-host-bindings.html">宿主绑定已批准</a><div>城市公交 → 云途出行 App（host_01HA）</div><div class="t">10-28 11:20</div></div></li></ul>
+    <p class="hint" style="font-size:12px;color:#86909c;margin-top:12px">单条点击调用 <code>dev.inbox.mark_read{ids:[id]}</code> 并跳转 link；每 60 秒轮询未读。</p></div>
+</dialog>
+
+<!-- SecretRevealModal（§11）：密钥仅展示一次；不可点遮罩关闭；复制并勾选「我已保存」后才能关闭 -->
+<dialog id="secret-modal" aria-labelledby="secret-title">
+  <div class="dlg-head"><h2 id="secret-title">请立即保存 <span id="secret-label">secret</span></h2></div>
+  <div class="dlg-body">
+    <div class="alert warning"><span class="ico">!</span><div class="body">该密钥只展示这一次，关闭后无法再次查看；如遗失只能再次轮换。旧密钥已立即失效（无宽限期）。</div></div>
+    <div class="secret-box" id="secret-value">—</div>
+    <input type="hidden" id="secret-copied" value="0">
+    <p style="margin-top:12px"><button class="btn primary" type="button" id="secret-copy">复制</button></p>
+    <label class="inline"><input type="checkbox" id="secret-ack"> 我已将密钥保存到安全位置</label>
+  </div>
+  <div class="dlg-foot"><button class="btn" type="button" id="secret-close" data-close disabled>关闭</button></div>
+</dialog>
+
+<!-- MFA step-up（authn-authz §6：轮换密钥、转让所有权等敏感动作 5 分钟内需重新 TOTP，1104 带 challenge_id） -->
+<dialog id="stepup-modal" aria-labelledby="stepup-title">
+  <div class="dlg-head"><h2 id="stepup-title">安全验证</h2><button class="btn text" type="button" data-close aria-label="关闭">✕</button></div>
+  <div class="dlg-body">
+    <p>该操作为敏感操作，需要重新输入身份验证器中的 6 位动态码（1104 MfaRequired，<code>challenge_id=mfa_ch_01JC9R</code>）。</p>
+    <form id="stepup-form" onsubmit="return false">
+      <div class="field"><label class="req" for="stepup-code">动态验证码</label>
+        <input id="stepup-code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required data-rule="totp" placeholder="6 位数字">
+        <div class="err">请输入 6 位数字验证码</div></div>
+    </form>
+  </div>
+  <div class="dlg-foot"><button class="btn" type="button" data-close>取消</button><button class="btn primary" type="button" id="stepup-confirm">验证</button></div>
+</dialog>
+
+
+<div class="toast-region" id="toast-region" aria-live="polite"></div>
+<script src="assets/app.js"></script>
+</body>
+</html>

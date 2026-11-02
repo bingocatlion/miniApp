@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>开发者组织 · Owl 运营后台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: developer-orgs   path: /developer-orgs   （consoles.md §6.3；跨租户开发者组织）
+  meta.roles: PlatformAdmin、PlatformSecurity
+  读方法: admin.developer_orgs.list
+  按钮码: admin.developer_orgs.suspend（跨租户封禁：SM§8 / authn §7 列为第二审批，permissions.json 未标 secondApprover —— C-04）、admin.developer_orgs.unsuspend
+  用户故事: US-ORG-03（租户面）、架构 K「封禁开发者（跨租户）」；AC-ORG-09
+-->
+<body data-route="developer-orgs">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>开发者组织（跨租户）</h1>
+      <p>全平台开发者组织检索与封禁。组织被封禁后，其成员调用任意 mutation 返回 <code>1103</code>，已上线小程序清单不受影响（AC-ORG-09）。入驻审批在租户管理平台完成。</p>
+      <div class="meta-line">读 <code>admin.developer_orgs.list</code> · 写 <code>admin.developer_orgs.suspend</code> <code>admin.developer_orgs.unsuspend</code></div>
+    </div>
+  </div>
+
+  <section class="card" data-region="orgs" data-read="admin.developer_orgs.list" data-read-label="开发者组织列表" data-empty="没有开发者组织" data-tenant-scope>
+    <div class="card-title"><h2>组织 <span class="hint">当前范围：<span data-tenant-name></span></span></h2></div>
+    <div class="filters" role="search">
+      <input type="search" placeholder="组织名 / org ref / Owner 邮箱" aria-label="关键字">
+      <select aria-label="状态"><option value="">全部状态</option><option>pending</option><option>active</option><option>suspended</option></select>
+      <button class="btn">查询</button>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>组织</th><th class="hide-sm">租户</th><th class="hide-sm">Owner</th><th class="num">成员</th><th class="num">小程序</th><th>状态</th><th class="hide-md">创建时间</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr data-tenant="mp_tnt_01HZY8XK">
+            <td>星河数科<span class="sub mono">mp_org_01J1XS4Q</span></td><td class="hide-sm">星河零售</td><td class="hide-sm">zhao.lei@xinghe-dev.cn</td>
+            <td class="num">14</td><td class="num">23</td><td><span class="tag success">active</span></td><td class="hide-md">2026-03-20</td>
+            <td class="nowrap"><button class="btn text danger" data-act data-danger data-perm="admin.developer_orgs.suspend" data-approval="1" data-approval-src="state-machines §8 与 authn-authz §7 将「封禁开发者组织（跨租户）」列为第二审批，mp-server §14.6 action=org.suspend_cross_tenant；但 permissions.json 未标 secondApprover（README C-04）" data-title="封禁组织 · 星河数科" data-target="mp_org_01J1XS4Q" data-reason="required" data-confirm-name="星河数科">封禁</button></td>
+          </tr>
+          <tr data-tenant="mp_tnt_01HZY8XK">
+            <td>外包团队 A<span class="sub mono">mp_org_01J3WB8E</span></td><td class="hide-sm">星河零售</td><td class="hide-sm">pm@outsrc-a.com</td>
+            <td class="num">5</td><td class="num">2</td><td><span class="tag danger">suspended</span><span class="sub">2026-10-20 · 「抽奖活动诱导分享」</span></td><td class="hide-md">2026-06-02</td>
+            <td class="nowrap"><button class="btn text" data-act data-perm="admin.developer_orgs.unsuspend" data-title="解封组织 · 外包团队 A" data-target="mp_org_01J3WB8E" data-reason="required" data-ok="组织已解封（suspended → active）">解封</button></td>
+          </tr>
+          <tr data-tenant="mp_tnt_01HZYA2M">
+            <td>青禾数字<span class="sub mono">mp_org_01J2QD7A</span></td><td class="hide-sm">青禾医疗</td><td class="hide-sm">wu.jie@qinghe-dev.com</td>
+            <td class="num">31</td><td class="num">48</td><td><span class="tag success">active</span></td><td class="hide-md">2026-01-10</td>
+            <td class="nowrap"><button class="btn text danger" data-act data-danger data-perm="admin.developer_orgs.suspend" data-approval="1" data-approval-src="state-machines §8 / authn-authz §7（permissions.json 未标，C-04）" data-title="封禁组织 · 青禾数字" data-target="mp_org_01J2QD7A" data-reason="required" data-confirm-name="青禾数字">封禁</button></td>
+          </tr>
+          <tr data-tenant="mp_tnt_01HZYE4T">
+            <td>北辰信息中心<span class="sub mono">mp_org_01J8BX2F</span></td><td class="hide-sm">北辰教育</td><td class="hide-sm">li.na@beichen-dev.cn</td>
+            <td class="num">3</td><td class="num">1</td><td><span class="tag warning">pending</span><span class="sub">待租户入驻审批</span></td><td class="hide-md">2026-11-01</td>
+            <td class="nowrap"><span class="small muted">入驻审批在租户侧</span></td>
+          </tr>
+          <tr data-tenant="mp_tnt_01HZYG9W">
+            <td>云杉科技<span class="sub mono">mp_org_01J5YK1R</span></td><td class="hide-sm">云杉文旅</td><td class="hide-sm">sato.k@yunshan-dev.jp</td>
+            <td class="num">19</td><td class="num">37</td><td><span class="tag success">active</span></td><td class="hide-md">2026-02-21</td>
+            <td class="nowrap"><button class="btn text danger" data-act data-danger data-perm="admin.developer_orgs.suspend" data-approval="1" data-approval-src="state-machines §8 / authn-authz §7（permissions.json 未标，C-04）" data-title="封禁组织 · 云杉科技" data-target="mp_org_01J5YK1R" data-reason="required" data-confirm-name="云杉科技">封禁</button></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="pager"><span>第 1–5 条，共 5 条</span><div class="btn-group"><button class="btn" disabled>上一页</button><button class="btn" disabled>下一页</button></div></div>
+  </section>
+
+  <section class="card">
+    <div class="card-title"><h2>规则与文档冲突</h2></div>
+    <ul class="small">
+      <li>封禁：危险动作（禁用不隐藏），原因必填；原型按 state-machines §8 走双人审批（返回 3902）。</li>
+      <li>解封：原型按 permissions.json 直接执行（无第二审批）。</li>
+      <li>缺口 G-25：平台无组织详情读方法（无 <code>admin.developer_orgs.get</code>），列表即全部信息。</li>
+    </ul>
+    <div class="gap-note"><b>冲突 C-04：</b>第二审批动作集合不一致——state-machines §8、authn-authz §7、mp-server §14.6（<code>org.suspend_cross_tenant</code>）都把「封禁开发者组织（跨租户）」列为高危双人审批；catalog §5 该行未写「第二审批」，permissions.json 也无 <code>secondApprover</code>。原型标注两种依据，按 SM§8 演示 3902，未自行裁定契约。</div>
+  </section>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

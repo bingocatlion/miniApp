@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>站点地图 · Owl 运营后台原型</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  原型入口（不是产品路由）。列出 consoles.md §6.3 operations 路由树的全部页面，每页一句用途。
+  使用 blank 布局：只显示黄色原型控制条，可在此先选「角色视角」再进入页面。
+-->
+<body data-layout="blank">
+<main id="page" class="content" style="max-width:1280px;margin:0 auto">
+
+  <header class="page-head">
+    <div>
+      <h1>Owl 平台运营后台 · 可点击原型</h1>
+      <p>多租户小程序 SaaS 开放平台的平台运营方控制台（ops.example.com，企业网入口，aud <code>mp-ops</code>）。页面逐一对应 <code>docs/detailed-design/frontend/consoles.md</code> §6.3 路由树。</p>
+      <p class="small">左上「角色视角」切换 6 个平台角色（菜单与按钮按 <code>permissions.json</code> 门控）；「状态切换」演示 §11 的加载 / 空 / 错误 / 冲突等状态；「下一次提交返回」可让下一次写操作返回指定错误码。详见 <a href="README.md">README.md</a>。</p>
+    </div>
+    <div class="actions"><a class="btn primary" href="login.html">从登录开始</a><a class="btn" href="home.html">直接进入首页</a></div>
+  </header>
+
+  <section class="card">
+    <div class="card-title"><h2>常量路由</h2></div>
+    <div class="hub-list">
+      <a class="hub-item" href="login.html"><b>登录（口令 + 强制 TOTP）</b><span><code>login</code> · 运营全员强制 MFA，无注册入口；演示 1104 / 1100 / 1200 / 1005。</span></a>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-title"><h2>概览</h2></div>
+    <div class="hub-list">
+      <a class="hub-item" href="home.html"><b>首页看板</b><span><code>home</code> · 租户数、小程序数、待复核、待审批、平台 DAU 趋势、后端健康卡（各卡按读方法门控）。</span></a>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-title"><h2>租户与套餐</h2></div>
+    <div class="hub-list">
+      <a class="hub-item" href="tenants.html"><b>租户</b><span><code>tenants</code> · 租户列表、开通、改套餐、封禁 / 解封 / 墓碑化（双人审批）。</span></a>
+      <a class="hub-item" href="tenants_detail.html?tnt=mp_tnt_01HZY8XK"><b>租户详情</b><span><code>tenants_detail</code> · 套餐配额、域名、成员、用量、审计五个页签。</span></a>
+      <a class="hub-item" href="tenant-applications.html"><b>租户申请</b><span><code>tenant-applications</code> · 官网申请审批：通过即建租户（pending）并邀请 Owner；驳回需填写说明。</span></a>
+      <a class="hub-item" href="plans.html"><b>套餐模板</b><span><code>plans</code> · 基础 / 标准 / 企业及自定义套餐的配额项增删改。</span></a>
+      <a class="hub-item" href="domains.html"><b>域名与证书</b><span><code>domains</code> · 租户自定义域名（console / auth_issuer）DNS 验证后激活证书。</span></a>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-title"><h2>审核与治理</h2></div>
+    <div class="hub-list">
+      <a class="hub-item" href="reviews.html"><b>平台复核队列</b><span><code>reviews</code> · stage=platform 待复核版本，领取 / 释放，抽审标签，due_at 倒计时。</span></a>
+      <a class="hub-item" href="reviews_detail.html?id=rv_01J9Q3"><b>复核工作台</b><span><code>reviews_detail</code> · 包信息、校验报告、能力差异、checklist、裁决；3202 / 3204 / 3201 规则。</span></a>
+      <a class="hub-item" href="apps.html"><b>跨租户小程序</b><span><code>apps</code> · 全平台小程序检索、平台强制下架（双人审批）、封禁、恢复。</span></a>
+      <a class="hub-item" href="developer-orgs.html"><b>开发者组织</b><span><code>developer-orgs</code> · 跨租户开发者组织封禁 / 解封。</span></a>
+      <a class="hub-item" href="approvals.html"><b>双人审批</b><span><code>approvals</code> · 高危动作审批队列；本人发起的行禁用（审批人 ≠ 申请人）。</span></a>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-title"><h2>访问控制</h2></div>
+    <div class="hub-list">
+      <a class="hub-item" href="users.html"><b>控制台账号</b><span><code>users</code> · 运营人员账号创建、编辑、停用 / 启用、重置口令。</span></a>
+      <a class="hub-item" href="access_roles.html"><b>角色</b><span><code>access_roles</code> · 角色增删改与用户分配（Casbin g 行）。</span></a>
+      <a class="hub-item" href="access_policies.html"><b>Casbin 策略</b><span><code>access_policies</code> · p 行查看；仅可追加 tenant_* / developer_* 自定义策略。</span></a>
+      <a class="hub-item" href="access_menus.html"><b>菜单与同步</b><span><code>access_menus</code> · 三个控制台的菜单树维护与策略同步。</span></a>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-title"><h2>授权中心</h2></div>
+    <div class="hub-list">
+      <a class="hub-item" href="oauth_scopes.html"><b>scope 目录</b><span><code>oauth_scopes</code> · scope 新增、编辑、弃用（不提供删除）。</span></a>
+      <a class="hub-item" href="oauth_keys.html"><b>签名密钥</b><span><code>oauth_keys</code> · JWKS 签名密钥计划轮换与紧急轮换（第二审批）。</span></a>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-title"><h2>运维</h2></div>
+    <div class="hub-list">
+      <a class="hub-item" href="search-ops.html"><b>搜索运维</b><span><code>search-ops</code> · 索引列表、健康、按租户重建（旧索引继续服务）。</span></a>
+      <a class="hub-item" href="analytics-ops.html"><b>分析运维</b><span><code>analytics-ops</code> · 分析后端状态、DuckDB → ClickHouse 切换（第二审批）、补数。</span></a>
+      <a class="hub-item" href="system.html"><b>系统</b><span><code>system</code> · 健康、指标、后端选择只读视图、platform_settings 与紧急开关。</span></a>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-title"><h2>数据与审计</h2></div>
+    <div class="hub-list">
+      <a class="hub-item" href="analytics.html"><b>全局看板</b><span><code>analytics</code> · 全平台 / 按租户 DAU、MAU、启动、更新漏斗、版本分布、留存。</span></a>
+      <a class="hub-item" href="audit.html"><b>全平台审计</b><span><code>audit</code> · 审计查询、详情（before / after）、异步导出 CSV。</span></a>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-title"><h2>平台配置</h2></div>
+    <div class="hub-list">
+      <a class="hub-item" href="i18n.html"><b>后端词条</b><span><code>i18n</code> · 后端消息词条三语热更新（60 s 内生效）。</span></a>
+      <a class="hub-item" href="notify-templates.html"><b>通知模板</b><span><code>notify-templates</code> · 邮件 / 站内通知模板编辑与预览，支持租户覆盖。</span></a>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-title"><h2>全局组件（非路由）</h2></div>
+    <ul class="small">
+      <li>顶栏：租户切换器（只改 <code>X-Tenant-Id</code>）、语言切换（zh-CN / en-US / ja-JP）、MFA step-up 状态、待第二审批徽标、站内信铃铛（<code>admin.inbox.list</code> / <code>admin.inbox.mark_read</code>）、退出登录（<code>auth.logout</code>）。</li>
+      <li>写操作统一流程：填写 / 确认 → MFA step-up（<code>1104</code>）→ 结果（成功 / <code>3902</code> 待第二审批 / 错误码）。</li>
+      <li>403：路由 <code>meta.roles</code> 不满足或服务端 <code>1103</code> 时在页面内显示。</li>
+    </ul>
+  </section>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

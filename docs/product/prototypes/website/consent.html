@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>授权同意页参考稿</title>
+<meta name="description" content="参考稿：SDK UI Kit 原生授权同意页 / 登录页（oauth.authorize、oauth.authorize.consent）。不属于官网路由。">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-default-state="consent">
+
+<main id="main" class="container" style="padding-top:24px;padding-bottom:48px">
+  <!-- ===== 说明：本页不属于官网 ===== -->
+  <div class="todo-note" style="max-width:820px;margin:0 auto 20px">
+    <strong>参考稿，不属于官网路由：</strong>按架构 V 节，授权同意页与登录页是 <b>SDK UI Kit 原生页面</b>（Android / iOS / Harmony / Web），宿主可换肤，<b>不在 WebView 中运行</b>；consoles.md §6.4 的官网路由树也没有同意页。此处仅为让评审对照"我的授权"H5 的上下游体验，视觉需由 SDK UI Kit 设计稿替代。
+    <a href="index.html">返回原型目录</a>
+  </div>
+
+  <div class="grid" style="grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:40px;max-width:980px;margin:0 auto;align-items:start" id="consent-grid">
+    <!-- ===== 手机框：宿主 App 内的小程序 ===== -->
+    <div class="phone-frame" aria-label="宿主 App 内的小程序界面示意">
+      <div class="statusbar"><span>9:41</span><span>●●● 5G</span></div>
+      <div class="host-bar"><span>鲜果到家</span><span class="muted small">··· ⊙</span></div>
+      <div style="padding:16px;flex:1;display:grid;gap:10px;align-content:start;opacity:.55" aria-hidden="true">
+        <div class="skeleton" style="height:120px;animation:none"></div>
+        <div class="skeleton sk-line" style="animation:none"></div><div class="skeleton sk-line" style="width:60%;animation:none"></div>
+      </div>
+
+      <!-- 状态 consent：oauth.authorize → consent_required -->
+      <div class="sheet-panel" data-states="consent" role="dialog" aria-labelledby="consent-title">
+        <div class="row" style="gap:10px">
+          <div class="app-icon" style="background:#2f9e5b;width:40px;height:40px" aria-hidden="true">鲜</div>
+          <div><b id="consent-title">鲜果到家</b><div class="small muted">申请获取以下信息</div></div>
+        </div>
+        <div style="margin-top:8px">
+          <label class="scope-row"><input type="checkbox" name="scope" value="profile" checked><span><span class="t">昵称、头像、语言</span><span class="d" style="display:block">用于展示你的会员信息</span></span></label>
+          <label class="scope-row"><input type="checkbox" name="scope" value="phone"><span><span class="t">手机号 <span class="tag warning">每次确认</span></span><span class="d" style="display:block">用于配送联系；手机号 138****8000</span></span></label>
+          <label class="scope-row"><input type="checkbox" name="scope" value="file.write" checked><span><span class="t">在本小程序中保存文件</span><span class="d" style="display:block">用于上传售后凭证照片</span></span></label>
+        </div>
+        <p class="small muted" style="margin:10px 0">可只勾选部分信息。授权可随时在"我的授权"中撤销。</p>
+        <div class="row" style="flex-wrap:nowrap">
+          <button class="btn touch" type="button" id="consent-deny" style="flex:1">拒绝</button>
+          <button class="btn primary touch" type="button" id="consent-agree" style="flex:1">同意</button>
+        </div>
+      </div>
+
+      <!-- 状态 login：oauth.authorize → login_required（平台原生账号 source=native） -->
+      <div class="sheet-panel" data-states="login" role="dialog" aria-labelledby="login-title">
+        <b id="login-title" style="font-size:17px">登录后继续</b>
+        <p class="small muted">"鲜果到家"需要你登录后才能继续</p>
+        <div class="form" style="gap:12px">
+          <div class="field"><label for="login-id">手机号 / 邮箱</label><input id="login-id" type="text" value="138 0013 8000"></div>
+          <div class="field"><label for="otp">验证码</label><div class="row" style="flex-wrap:nowrap"><input id="otp" type="text" inputmode="numeric" placeholder="6 位验证码"><button class="btn touch" type="button">获取</button></div></div>
+          <button class="btn primary touch" type="button" data-set-state="consent">登录</button>
+          <button class="btn ghost small" type="button">使用口令登录</button>
+        </div>
+      </div>
+
+      <!-- 状态 granted：返回 code -->
+      <div class="sheet-panel center" data-states="granted" role="status">
+        <b>已授权</b>
+        <p class="small muted" style="margin:6px 0 0">本次授权：<span id="granted-list">openid（静默）、profile、file.write</span></p>
+        <p class="small muted">小程序已获得一次性授权码（60 秒有效）。</p>
+        <button class="btn touch" type="button" data-set-state="consent">重新演示</button>
+      </div>
+
+      <!-- 状态 denied -->
+      <div class="sheet-panel center" data-states="denied" role="status">
+        <b>你已拒绝授权</b>
+        <p class="small muted">小程序的部分功能可能无法使用。</p>
+        <button class="btn touch" type="button" data-set-state="consent">重新演示</button>
+      </div>
+
+      <!-- 状态 scope-disabled：3412（租户禁用 scope） -->
+      <div class="sheet-panel" data-states="disabled" role="alert">
+        <div class="alert warning"><span class="alert-icon" aria-hidden="true">!</span><div class="alert-body"><p class="alert-title">无法获取手机号</p><p>当前 App 不允许小程序获取手机号。</p><p class="request-id">code 3412</p></div></div>
+        <button class="btn touch" type="button" data-set-state="consent" style="width:100%;margin-top:10px">知道了</button>
+      </div>
+    </div>
+
+    <!-- ===== 右侧：流程说明 ===== -->
+    <section class="stack">
+      <h1 style="font-size:24px">授权同意 / 登录（SDK UI Kit）</h1>
+      <ol class="small" style="padding-left:18px;color:var(--c-text-2)">
+        <li>小程序调用 <code>mp.auth.authorize({scope})</code>，SDK 请求 <code>oauth.authorize</code>。</li>
+        <li>返回 <code>login_required</code> → 弹登录页（宿主映射用户不会出现此步）。</li>
+        <li>返回 <code>consent_required</code> → 展示小程序名、图标、scope 标题与说明；已同意的 scope 直接跳过。</li>
+        <li>用户可部分勾选；提交 <code>oauth.authorize.consent</code>，code 只覆盖勾选项（AC-EUA-02）。</li>
+        <li><code>openid</code>、<code>unionid</code> 静默授权不出现在同意页；<code>phone</code> / <code>email</code> 每次确认。</li>
+      </ol>
+      <div class="todo-note"><strong>待确认：</strong>同意页上"手机号脱敏展示"、scope 用途说明的来源（开发者填写的用途说明是否回显给用户）文档未定义；本稿假设回显开发者填写的用途。</div>
+    </section>
+  </div>
+</main>
+
+<details class="proto-panel" open>
+  <summary>原型 · 状态切换 <span aria-hidden="true">▾</span></summary>
+  <div class="proto-body">
+    <button type="button" data-set-state="consent">consent_required：同意页</button>
+    <button type="button" data-set-state="login">login_required：登录页（原生账号）</button>
+    <button type="button" data-set-state="granted">已授权（返回 code）</button>
+    <button type="button" data-set-state="denied">已拒绝</button>
+    <button type="button" data-set-state="disabled">3412：租户禁用该 scope</button>
+  </div>
+</details>
+
+<style>@media (max-width: 760px) { #consent-grid { grid-template-columns: minmax(0,1fr) !important; } }</style>
+<script src="assets/app.js"></script>
+</body>
+</html>

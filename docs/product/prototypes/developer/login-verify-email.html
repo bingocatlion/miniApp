@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>验证邮箱 · Owl 开发者平台（原型）</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="login" data-no-panel>
+<a class="skip-link" href="#main">跳到主要内容</a>
+<div class="login-top"><select class="locale-select" aria-label="界面语言" style="width:auto">
+  <option value="zh-CN">简体中文</option><option value="en-US">English</option><option value="ja-JP">日本語</option></select>
+  <a class="btn sm" href="index.html">站点地图</a></div>
+<div class="blank">
+<main id="main" class="login-card" style="padding:32px">
+  <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#646cff"/><path d="M9 13l5 3h12l5-3v13a11 11 0 01-22 0z" fill="#fff"/><circle cx="15.5" cy="22" r="4" fill="#646cff"/><circle cx="24.5" cy="22" r="4" fill="#646cff"/><circle cx="15.5" cy="22" r="1.6" fill="#fff"/><circle cx="24.5" cy="22" r="1.6" fill="#fff"/><path d="M18.5 27l1.5 2 1.5-2z" fill="#f5a623"/></svg><div><b>Owl 开发者平台</b><span>小程序登记、传包、提审、发布一站完成</span></div></div>
+  <span class="route-meta">route: login · /login/verify-email</span>
+
+  <!-- auth.verify_email {token}；未验证账号可登录但只能访问本提示页（AC-ORG-01） -->
+  <h1 style="margin:16px 0 8px">验证你的邮箱</h1>
+  <div class="alert info"><span class="ico">i</span><div class="body">验证邮件已发送至 <b>linxz@xinghe.dev</b>。点击邮件中的链接（携带 <code>?token=</code>）即可完成验证。未验证前，登录后只能访问本页。</div></div>
+  <form id="f-ve" class="form" onsubmit="return false">
+    <div class="form-alert" id="ve-alert"></div>
+    <div class="field"><label for="ve-token">验证令牌（从链接自动读取）</label>
+      <input id="ve-token" type="text" required value="evt_01JC9S2W8K4M" readonly><div class="err">缺少令牌</div></div>
+    <button class="btn primary block" type="button" data-submit="f-ve" data-href="orgs.html" data-toast="邮箱验证成功，去创建或加入组织">完成验证</button>
+    <p style="margin-top:12px;text-align:center;font-size:13px">没收到邮件？<button class="btn text" type="button" data-action data-toast="已重新发送（catalog 未定义重发接口，原型假设）">重新发送</button></p>
+    <div class="sim-bar" aria-label="模拟服务端错误"><span>模拟服务端响应：</span><button class="btn" type="button" data-sim-code="1002" data-target="ve-alert" data-detail="">1002 令牌无效或已过期</button><button class="btn" type="button" data-sim-code="1005" data-target="ve-alert" data-detail="">1005 限流</button></div>
+  </form>
+</main>
+</div>
+
+<div class="toast-region" id="toast-region" aria-live="polite"></div>
+<script src="assets/app.js"></script>
+</body>
+</html>

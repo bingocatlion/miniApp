@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>搜索运维 · Owl 运营后台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: search-ops   path: /search-ops   （consoles.md §6.3）
+  meta.roles: PlatformOps
+  读方法: admin.search.indexes.list、admin.search.indexes.health
+  按钮码: admin.search.indexes.rebuild
+  用户故事: US-SRCH-01/02，AC-SRCH-03/04/06；架构 O 节；services/mp-search.md §6、§8、§9
+-->
+<body data-route="search-ops">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>搜索运维</h1>
+      <p>索引列表、健康、按租户重建。搜索索引是 PostgreSQL 的投影，可随时从权威数据重建（架构 M / O 节）。</p>
+      <div class="meta-line">读 <code>admin.search.indexes.list</code> <code>admin.search.indexes.health</code> · 写 <code>admin.search.indexes.rebuild</code></div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" data-act data-perm="admin.search.indexes.rebuild" data-title="重建索引" data-form="#tpl-rebuild" data-ok="已提交重建任务 job_id = mp_tnt_01HZY8XK:miniapps:8；完成前旧索引继续服务">重建索引…</button>
+    </div>
+  </div>
+
+  <!-- 引擎与健康 -->
+  <div class="grid c2">
+    <section class="card" aria-label="搜索引擎（只读）">
+      <div class="card-title"><h2>搜索引擎 <span class="hint">只读视图</span></h2><span class="tag success">SEARCH_ENGINE = typesense</span></div>
+      <dl class="desc c2">
+        <div><dt>引擎</dt><dd>Typesense 27（默认推荐，中文分词）</dd></div>
+        <div><dt>部署</dt><dd>3 节点 Raft，2 vCPU / 4 GiB 各</dd></div>
+        <div><dt>备选</dt><dd>Meilisearch（同一 <code>SearchEngineAdapter</code> trait）</dd></div>
+        <div><dt>向量嵌入</dt><dd>LocalHttp（仅企业版 <code>search_tier=vector</code>）</dd></div>
+        <div><dt>别名规则</dt><dd class="mono">{prefix}miniapps_{tenant} → …_g{n}</dd></div>
+        <div><dt>多语言</dt><dd>whatlang 检测：zh / en / ja 字段组</dd></div>
+      </dl>
+      <div class="gap-note"><b>冲突 C-20：</b>架构 K 节写「切换 Typesense / Meilisearch」为运营后台功能，但 catalog 无对应方法；mp-search §9 规定切换 = 改配置 → 新引擎全量重建所有租户 → 切 <code>SEARCH_ENGINE</code> 并重启 api 角色（无双写）。原型只提供只读视图。</div>
+    </section>
+
+    <section class="card" data-region="health" data-read="admin.search.indexes.health" data-read-label="引擎健康" aria-label="引擎健康">
+      <div class="card-title"><h2>健康 <span class="hint">admin.search.indexes.health · 30 s 刷新</span></h2><span class="tag success">healthy</span></div>
+      <div class="grid c3">
+        <div class="stat"><div class="label">check_health</div><div class="value ok-text">3 / 3</div><div class="sub">节点 ok · leader ts-1</div></div>
+        <div class="stat"><div class="label">outbox 积压</div><div class="value">142</div><div class="sub">search_outbox pending</div></div>
+        <div class="stat"><div class="label">dead 行</div><div class="value warn-text">3</div><div class="sub">超过重试上限</div></div>
+      </div>
+      <table class="table mt-12" style="min-width:0">
+        <thead><tr><th>节点</th><th>状态</th><th class="num">延迟</th><th class="hide-sm">版本</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">ts-1.search.svc</td><td><span class="tag success">leader</span></td><td class="num">4 ms</td><td class="hide-sm">27.1</td></tr>
+          <tr><td class="mono">ts-2.search.svc</td><td><span class="tag success">follower</span></td><td class="num">5 ms</td><td class="hide-sm">27.1</td></tr>
+          <tr><td class="mono">ts-3.search.svc</td><td><span class="tag success">follower</span></td><td class="num">6 ms</td><td class="hide-sm">27.1</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+
+  <!-- 进行中的重建任务 -->
+  <section class="card" aria-label="重建任务">
+    <div class="card-title"><h2>进行中的重建 <span class="hint">job_id = {tenant_ref}:{index}:{rebuild_generation}</span></h2></div>
+    <div class="alert info"><div class="grow">重建写入新物理索引 <code>…_g{n+1}</code>，有水位与墓碑屏障；任务完成前别名仍指向旧索引，<b>旧索引继续服务</b>（AC-SRCH-06），完成后原子切换别名。</div></div>
+    <div class="quota-row"><span class="mono small">mp_tnt_01HZYA2M:miniapps:5</span><div class="progress"><i style="width:64%"></i></div><span class="small">64% · 18,240 / 28,500 文档</span></div>
+    <div class="quota-row"><span class="mono small">mp_tnt_01HZYG9W:versions:3</span><div class="progress ok"><i style="width:100%"></i></div><span class="small ok-text">完成 · 别名已切换</span></div>
+  </section>
+
+  <!-- 索引列表 -->
+  <section class="card" data-region="indexes" data-read="admin.search.indexes.list" data-read-label="索引列表" data-empty="尚无索引（SEARCH_ENGINE=none 或未初始化）" data-empty-action="重建索引" data-empty-perm="admin.search.indexes.rebuild" data-tenant-scope>
+    <div class="card-title"><h2>索引列表 <span class="hint">admin.search.indexes.list · 当前 X-Tenant-Id：<span data-tenant-name></span></span></h2></div>
+    <div class="filters" role="search">
+      <select aria-label="索引类型"><option value="">全部类型</option><option>miniapps</option><option>orgs</option><option>versions</option></select>
+      <select aria-label="健康"><option value="">全部</option><option>积压 &gt; 100</option><option>有 dead 行</option></select>
+      <button class="btn">查询</button>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>别名 → 物理索引</th><th>租户</th><th class="hide-sm">search_tier</th><th class="num">文档数</th><th class="num hide-sm">watermark</th><th class="num">积压</th><th class="num">dead</th><th class="hide-md">last_ok_at</th><th class="num hide-sm">generation</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr data-tenant="mp_tnt_01HZY8XK"><td class="mono small">owl_miniapps_mp_tnt_01HZY8XK<span class="sub">→ …_g7</span></td><td>星河零售</td><td class="hide-sm">multilingual</td><td class="num">8,712</td><td class="num hide-sm">1,203,881</td><td class="num">12</td><td class="num">0</td><td class="hide-md">11-02 14:31:08</td><td class="num hide-sm">7</td>
+            <td><button class="btn text" data-act data-perm="admin.search.indexes.rebuild" data-title="重建 · 星河零售 miniapps" data-target="mp_tnt_01HZY8XK:miniapps" data-ok="已提交 job_id = mp_tnt_01HZY8XK:miniapps:8">重建</button></td></tr>
+          <tr data-tenant="mp_tnt_01HZY8XK"><td class="mono small">owl_orgs_mp_tnt_01HZY8XK<span class="sub">→ …_g2</span></td><td>星河零售</td><td class="hide-sm">multilingual</td><td class="num">46</td><td class="num hide-sm">1,203,880</td><td class="num">0</td><td class="num">0</td><td class="hide-md">11-02 14:31:08</td><td class="num hide-sm">2</td>
+            <td><button class="btn text" data-act data-perm="admin.search.indexes.rebuild" data-title="重建 · 星河零售 orgs" data-target="mp_tnt_01HZY8XK:orgs">重建</button></td></tr>
+          <tr data-tenant="mp_tnt_01HZYA2M"><td class="mono small">owl_miniapps_mp_tnt_01HZYA2M<span class="sub">→ …_g4（重建中 g5）</span></td><td>青禾医疗</td><td class="hide-sm">vector</td><td class="num">28,500</td><td class="num hide-sm">1,203,702</td><td class="num warn-text">118</td><td class="num warn-text">3</td><td class="hide-md">11-02 14:30:51</td><td class="num hide-sm">5</td>
+            <td><button class="btn text" disabled title="已有重建任务进行中">重建中</button></td></tr>
+          <tr data-tenant="mp_tnt_01HZYA2M"><td class="mono small">owl_versions_mp_tnt_01HZYA2M<span class="sub">→ …_g3</span></td><td>青禾医疗</td><td class="hide-sm">vector</td><td class="num">4,019</td><td class="num hide-sm">1,203,700</td><td class="num">6</td><td class="num">0</td><td class="hide-md">11-02 14:30:51</td><td class="num hide-sm">3</td>
+            <td><button class="btn text" data-act data-perm="admin.search.indexes.rebuild" data-title="重建 · 青禾医疗 versions" data-target="mp_tnt_01HZYA2M:versions">重建</button></td></tr>
+          <tr data-tenant="mp_tnt_01HZYC7Q" class="row-muted"><td class="mono small">owl_miniapps_mp_tnt_01HZYC7Q<span class="sub">→ …_g1</span></td><td>蓝鲸出行 <span class="tag danger">suspended</span></td><td class="hide-sm">keyword</td><td class="num">20</td><td class="num hide-sm">1,198,004</td><td class="num">0</td><td class="num">0</td><td class="hide-md">10-28 09:12:40</td><td class="num hide-sm">1</td>
+            <td><button class="btn text" data-act data-perm="admin.search.indexes.rebuild" data-title="重建 · 蓝鲸出行 miniapps" data-target="mp_tnt_01HZYC7Q:miniapps">重建</button></td></tr>
+          <tr data-tenant="mp_tnt_01HZYG9W"><td class="mono small">owl_miniapps_mp_tnt_01HZYG9W<span class="sub">→ …_g6</span></td><td>云杉文旅</td><td class="hide-sm">vector</td><td class="num">11,377</td><td class="num hide-sm">1,203,879</td><td class="num">6</td><td class="num">0</td><td class="hide-md">11-02 14:31:02</td><td class="num hide-sm">6</td>
+            <td><button class="btn text" data-act data-perm="admin.search.indexes.rebuild" data-title="重建 · 云杉文旅 miniapps" data-target="mp_tnt_01HZYG9W:miniapps">重建</button></td></tr>
+          <tr data-tenant="mp_tnt_01HZYE4T"><td class="mono small">owl_miniapps_mp_tnt_01HZYE4T<span class="sub">→ 未创建</span></td><td>北辰教育 <span class="tag warning">pending</span></td><td class="hide-sm">multilingual</td><td class="num">0</td><td class="num hide-sm">—</td><td class="num">0</td><td class="num">0</td><td class="hide-md">—</td><td class="num hide-sm">0</td>
+            <td><button class="btn text" data-act data-perm="admin.search.indexes.rebuild" data-title="初始化 · 北辰教育 miniapps" data-target="mp_tnt_01HZYE4T:miniapps">初始化</button></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="pager"><span>积压 = search_outbox 中 pending 行；dead = 超过重试上限的行（需人工处理后重建）</span></div>
+  </section>
+
+  <section class="card">
+    <div class="card-title"><h2>降级与错误码</h2></div>
+    <ul class="small">
+      <li><code>SEARCH_ENGINE=none</code> 或引擎不可用：控制台搜索走 PostgreSQL <code>ILIKE</code> + <code>pg_trgm</code> 兜底；终端 <code>dist.search</code> 返回 <code>3500 SearchDisabled</code>（AC-SRCH-04），不走兜底以免压垮 PG。</li>
+      <li>引擎暂时不可用：<code>3501 SearchUnavailable</code>，可重试（R2 退避，AC-SRCH-03）。用「状态切换 → error 可重试」查看列表的 stale 表现。</li>
+      <li>也可用 CLI：<code>mp-server index rebuild --tenant &lt;ref&gt; --index miniapps</code>。</li>
+    </ul>
+  </section>
+
+  <template id="tpl-rebuild">
+    <div class="form cols-2">
+      <div class="field"><label>租户 tenant（可选）</label><select><option value="">（全部租户）</option><option>星河零售 · mp_tnt_01HZY8XK</option><option>青禾医疗 · mp_tnt_01HZYA2M</option><option>蓝鲸出行 · mp_tnt_01HZYC7Q</option><option>北辰教育 · mp_tnt_01HZYE4T</option><option>云杉文旅 · mp_tnt_01HZYG9W</option></select></div>
+      <div class="field"><label><span class="req">*</span>索引 index</label><select required><option>miniapps</option><option>orgs</option><option>versions</option></select></div>
+      <div class="field span-2"><div class="help">请求只把 <code>index_state.rebuild_generation</code> +1，返回 <code>job_id</code>；<code>search_rebuild</code> worker 异步执行。完成前旧索引继续服务。</div></div>
+    </div>
+  </template>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

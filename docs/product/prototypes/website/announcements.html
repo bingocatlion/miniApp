@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Owl 平台公告</title>
+<meta name="description" content="原型：公告列表（route announcements，path /announcements，public.announcements.list）">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-default-state="list">
+<!-- ===== 全局顶栏（官网公共） ===== -->
+<a class="skip-link" href="#main">跳到正文</a>
+<header class="site-header">
+  <div class="container bar">
+    <a class="brand" href="home.html" aria-label="Owl 首页"><svg viewBox="0 0 32 32" aria-hidden="true" width="32" height="32"><rect width="32" height="32" rx="8" fill="var(--c-primary)"/><path d="M7 8 L12 12 L20 12 L25 8 L25 22 Q16 29 7 22 Z" fill="#fff"/><circle cx="12.5" cy="17" r="3.4" fill="var(--c-accent)"/><circle cx="19.5" cy="17" r="3.4" fill="var(--c-accent)"/><circle cx="12.5" cy="17" r="1.5" fill="#1d2333"/><circle cx="19.5" cy="17" r="1.5" fill="#1d2333"/><path d="M15 20.5 L16 22.5 L17 20.5 Z" fill="var(--c-accent)"/></svg><span>Owl</span></a>
+    <nav class="nav" id="site-nav" aria-label="主导航">
+      <a href="home.html" data-i18n="nav.home">首页</a>
+      <a href="pricing.html" data-i18n="nav.pricing">套餐</a>
+      <a href="docs.html" data-i18n="nav.docs">文档中心</a>
+      <a href="announcements.html" data-i18n="nav.announcements" aria-current="page">公告</a>
+      <a class="show-sm" href="apply.html">申请开通</a>
+      <a class="show-sm" href="https://developer.example.com/login">开发者平台登录 / 注册</a>
+      <a class="show-sm" href="https://console.example.com/login">租户管理平台登录</a>
+    </nav>
+    <div class="header-actions">
+      <label class="sr-only" for="lang-announcements">语言</label>
+      <select id="lang-announcements" class="lang-select" data-lang-switch title="语言（public.locales.get）">
+        <option value="zh-CN">简体中文</option><option value="en-US">English</option><option value="ja-JP">日本語</option>
+      </select>
+      <div class="dropdown hide-sm" data-dropdown>
+        <button class="btn ghost" type="button" aria-haspopup="true" aria-expanded="false" data-i18n="nav.login">登录 / 注册</button>
+        <div class="dropdown-menu" role="menu">
+          <a role="menuitem" href="https://developer.example.com/login">开发者平台登录<small>developer.example.com</small></a>
+          <a role="menuitem" href="https://developer.example.com/login/register">注册开发者账号<small>注册后需验证邮箱</small></a>
+          <a role="menuitem" href="https://console.example.com/login">租户管理平台登录<small>console.example.com 或租户自定义域名</small></a>
+        </div>
+      </div>
+      <a class="btn primary hide-sm" href="apply.html" data-i18n="nav.apply">申请开通</a>
+      <button class="btn nav-toggle" type="button" data-nav-toggle aria-controls="site-nav" aria-expanded="false" aria-label="打开菜单">☰</button>
+    </div>
+  </div>
+</header>
+
+<div class="offline-banner" data-states="offline" role="status">网络已断开，当前显示的是上次加载的公告。</div>
+
+<main id="main" class="container" style="padding-top:32px;padding-bottom:40px;max-width:880px">
+  <header class="section-head">
+    <h1 data-i18n="ann.title">平台公告</h1>
+    <p class="muted">版本发布、维护计划与规则变更。公告按发布时间倒序排列，过期公告自动下线。</p>
+  </header>
+
+  <!-- ===== §11 loading：AsyncBoundary 骨架（>300ms 才显示），aria-busy ===== -->
+  <div data-states="loading" aria-busy="true" aria-label="正在加载公告">
+    <div class="ann-list">
+      <div class="card flat"><div class="skeleton sk-title"></div><div class="skeleton sk-line" style="width:30%"></div></div>
+      <div class="card flat"><div class="skeleton sk-title" style="width:62%"></div><div class="skeleton sk-line" style="width:30%"></div></div>
+      <div class="card flat"><div class="skeleton sk-title" style="width:44%"></div><div class="skeleton sk-line" style="width:30%"></div></div>
+      <div class="card flat"><div class="skeleton sk-title" style="width:58%"></div><div class="skeleton sk-line" style="width:30%"></div></div>
+      <div class="card flat"><div class="skeleton sk-title" style="width:40%"></div><div class="skeleton sk-line" style="width:30%"></div></div>
+    </div>
+  </div>
+
+  <!-- ===== §11 empty：总数 0 且无筛选（公开页无主动作） ===== -->
+  <div class="empty card flat" data-states="empty">
+    <svg viewBox="0 0 96 96" aria-hidden="true"><rect x="18" y="22" width="60" height="52" rx="8" fill="var(--c-bg-mute)"/><path d="M30 40h36M30 52h24" stroke="var(--c-border)" stroke-width="5" stroke-linecap="round"/></svg>
+    <h2 style="font-size:18px">暂无公告</h2>
+    <p>当前没有有效的平台公告。</p>
+  </div>
+
+  <!-- ===== §11 error（可重试 1003）：内联提示 + 重试，保留上次数据（stale） ===== -->
+  <div class="alert error" data-states="error" role="alert" style="margin-bottom:16px">
+    <span class="alert-icon" aria-hidden="true">×</span>
+    <div class="alert-body">
+      <p class="alert-title">公告加载失败</p>
+      <p>以下为上次加载的内容，可能不是最新。</p>
+      <p class="request-id">error.service.unavailable · code 1003 · request_id req_01JB8A1F7Q2RZC</p>
+    </div>
+    <button class="btn" type="button" data-set-state="loading">重试</button>
+  </div>
+  <!-- ===== §11 rate-limited（1005，公开面每 IP 120 次/60s） ===== -->
+  <div class="alert warning" data-states="ratelimit" role="alert" style="margin-bottom:16px">
+    <span class="alert-icon" aria-hidden="true">!</span>
+    <div class="alert-body">
+      <p class="alert-title">请求过于频繁</p>
+      <p>请 <b data-countdown="42" data-countdown-target="ann-retry">42 秒</b> 后再试。</p>
+      <p class="request-id">error.rate_limited · code 1005 · Retry-After 42</p>
+    </div>
+    <button class="btn" type="button" id="ann-retry" data-set-state="list">重试</button>
+  </div>
+
+  <!-- ===== 公告列表（展开即正文，无详情路由） ===== -->
+  <div data-states="list error ratelimit offline">
+    <p class="small muted" data-states="error offline"><span class="tag warning">数据可能过期</span> 最后更新于 2026-11-02 09:41</p>
+    <div class="ann-list">
+      <details class="ann" open>
+        <summary><h3>Owl v1.2 发布：标准版支持多语言搜索</h3><span class="tag primary">版本</span><time class="small muted" datetime="2026-10-28T02:00:00Z">2026-10-28 10:00</time></summary>
+        <div class="ann-body">
+          <p>标准版及以上租户的小程序搜索现支持按设备语言检索小程序名称与简介（zh-CN、en-US、ja-JP）。租户管理员可在"设置 → 语言"中启用语言，启用数量受套餐 i18n 语言数限制。</p>
+          <p class="small muted">有效期至 2026-12-31</p>
+        </div>
+      </details>
+      <details class="ann">
+        <summary><h3>11 月 9 日凌晨计划维护通知</h3><span class="tag warning">维护</span><time class="small muted" datetime="2026-10-25T06:30:00Z">2026-10-25 14:30</time></summary>
+        <div class="ann-body"><p>2026-11-09 02:00–04:00（北京时间）将进行例行维护，期间控制台可能短暂不可用。具体影响范围以维护当日公告为准。</p></div>
+      </details>
+      <details class="ann">
+        <summary><h3>审核规范更新：隐私授权说明要求</h3><span class="tag">规则</span><time class="small muted" datetime="2026-10-18T01:00:00Z">2026-10-18 09:00</time></summary>
+        <div class="ann-body"><p>自 11 月起，申请 <code>phone</code>、<code>email</code> 等需同意的授权范围时，须在开发者平台填写用途说明，审核阶段将核对用途与实际功能是否一致。详见<a href="docs.html">文档中心 · 审核规范</a>。</p></div>
+      </details>
+      <details class="ann">
+        <summary><h3>开发者服务端 SDK（Node）发布</h3><span class="tag primary">版本</span><time class="small muted" datetime="2026-10-09T03:00:00Z">2026-10-09 11:00</time></summary>
+        <div class="ann-body"><p><code>@mp/server-sdk</code> 提供验 token、调用开放 API、验证 Webhook 签名的能力，开发者无需关心协议细节。</p></div>
+      </details>
+      <details class="ann">
+        <summary><h3>Host Key 轮换提醒</h3><span class="tag">安全</span><time class="small muted" datetime="2026-09-30T02:00:00Z">2026-09-30 10:00</time></summary>
+        <div class="ann-body"><p>Host Key 轮换后旧 Key 将保留 7 天过渡期，请宿主 App 在此期间完成新 Key 的发版替换。</p></div>
+      </details>
+    </div>
+
+    <!-- 分页（public.announcements.list 分页，总数 ≤ 50） -->
+    <nav class="pager" aria-label="公告分页">
+      <span aria-disabled="true">‹</span>
+      <a href="#" aria-current="page">1</a>
+      <a href="#">2</a>
+      <a href="#">3</a>
+      <a href="#" aria-label="下一页">›</a>
+    </nav>
+    <p class="center small muted">共 12 条</p>
+  </div>
+</main>
+
+<!-- ===== 原型工具条 ===== -->
+<details class="proto-panel" open>
+  <summary>原型 · 状态切换 <span aria-hidden="true">▾</span></summary>
+  <div class="proto-body">
+    <button type="button" data-set-state="list">默认：公告列表</button>
+    <button type="button" data-set-state="loading">loading：骨架屏</button>
+    <button type="button" data-set-state="empty">empty：暂无公告</button>
+    <button type="button" data-set-state="error">error 可重试：1003（保留旧数据）</button>
+    <button type="button" data-set-state="ratelimit">rate-limited：1005 倒计时</button>
+    <button type="button" data-set-state="offline">offline：横幅 + 旧数据</button>
+    <button type="button" disabled title="只读列表，无 3901">conflict（不适用）</button>
+    <p class="proto-hint">提示：标题、正文来自 title_i18n / body_i18n，按当前语言取值。</p>
+  </div>
+</details>
+
+<!-- ===== 全局页脚（官网公共） ===== -->
+<footer class="site-footer">
+  <div class="container">
+    <div class="cols">
+      <div><a class="brand" href="home.html"><svg viewBox="0 0 32 32" aria-hidden="true" width="32" height="32"><rect width="32" height="32" rx="8" fill="var(--c-primary)"/><path d="M7 8 L12 12 L20 12 L25 8 L25 22 Q16 29 7 22 Z" fill="#fff"/><circle cx="12.5" cy="17" r="3.4" fill="var(--c-accent)"/><circle cx="19.5" cy="17" r="3.4" fill="var(--c-accent)"/><circle cx="12.5" cy="17" r="1.5" fill="#1d2333"/><circle cx="19.5" cy="17" r="1.5" fill="#1d2333"/><path d="M15 20.5 L16 22.5 L17 20.5 Z" fill="var(--c-accent)"/></svg><span>Owl</span></a><p class="muted small" style="margin-top:8px">多租户小程序 SaaS 开放平台</p></div>
+      <div><h4>产品</h4><ul><li><a href="home.html">首页</a></li><li><a href="pricing.html">套餐</a></li><li><a href="announcements.html">公告</a></li></ul></div>
+      <div><h4>开发者</h4><ul><li><a href="docs.html">文档中心</a></li><li><a href="docs.html#downloads">SDK 与工具</a></li><li><a href="https://developer.example.com/login/register">注册开发者</a></li><li><a href="https://developer.example.com/login">开发者平台</a></li></ul></div>
+      <div><h4>企业客户</h4><ul><li><a href="apply.html">申请开通</a></li><li><a href="https://console.example.com/login">租户管理平台</a></li></ul></div>
+    </div>
+    <p class="legal">© 2026 Owl · 原型示例域名均为 example.com · <a href="index.html">原型目录</a></p>
+  </div>
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>域名与证书 · Owl 运营后台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: domains   path: /domains   （consoles.md §6.3）
+  meta.roles: PlatformOps
+  读方法: admin.domains.list
+  按钮码: admin.domains.activate（证书就绪后写 cert_ref，状态 verified → active；mp-saas §6）
+  状态: tenant_domain.state ∈ pending / verified / active / disabled；kind ∈ console / auth_issuer
+  用户故事: US-SET-03，AC-SET-03、AC-SET-04
+-->
+<body data-route="domains">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>域名与证书</h1>
+      <p>租户在租户管理平台添加域名并通过 DNS TXT（<code>_mp-verify.{domain}</code>）验证后进入 <code>verified</code>；证书由运维签发（ACME 方案未决），就绪后在此激活。激活后网关按 <code>cert_ref</code> 加载证书。</p>
+      <div class="meta-line">读 <code>admin.domains.list</code> · 写 <code>admin.domains.activate</code> · 站内信 <code>domain.issue_cert</code> 通知 PlatformOps</div>
+    </div>
+  </div>
+
+  <section class="card" data-region="domains" data-tenant-scope data-read="admin.domains.list" data-read-label="域名列表" data-empty="暂无租户自定义域名">
+    <div class="card-title"><h2>租户域名 <span class="hint">当前范围：<span data-tenant-name></span></span></h2></div>
+    <div class="filters" role="search">
+      <input type="search" placeholder="域名" aria-label="域名关键字">
+      <select aria-label="kind"><option value="">全部类型</option><option>console</option><option>auth_issuer</option></select>
+      <select aria-label="状态"><option value="">全部状态</option><option>pending</option><option selected>verified</option><option>active</option><option>disabled</option></select>
+      <button class="btn">查询</button>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>域名</th><th>租户</th><th>kind</th><th>状态</th><th class="hide-sm">验证时间</th><th class="hide-md">cert_ref</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr id="dm-1" data-tenant="mp_tnt_01HZYA2M">
+            <td>console.qinghe-med.com</td><td>青禾医疗<span class="sub mono">mp_tnt_01HZYA2M</span></td><td><code>console</code></td>
+            <td data-state><span class="tag info">verified</span><span class="sub">待激活</span></td><td class="hide-sm">2026-11-01 22:05</td><td class="hide-md muted" data-cert>—</td>
+            <td data-ops><button class="btn text" data-act data-perm="admin.domains.activate" data-title="激活域名 · console.qinghe-med.com" data-target="console.qinghe-med.com" data-form="#tpl-activate" data-ok="域名已激活（active），网关将加载证书" data-row="dm-1">激活</button></td>
+          </tr>
+          <tr id="dm-2" data-tenant="mp_tnt_01HZY8XK">
+            <td>auth.xinghe-retail.cn</td><td>星河零售<span class="sub mono">mp_tnt_01HZY8XK</span></td><td><code>auth_issuer</code></td>
+            <td data-state><span class="tag info">verified</span><span class="sub">待激活</span></td><td class="hide-sm">2026-10-30 09:40</td><td class="hide-md muted" data-cert>—</td>
+            <td data-ops><button class="btn text" data-act data-perm="admin.domains.activate" data-title="激活 issuer 域名 · auth.xinghe-retail.cn" data-target="auth.xinghe-retail.cn" data-form="#tpl-activate" data-desc="&lt;div class='alert warning'&gt;&lt;div class='grow'&gt;&lt;code&gt;auth_issuer&lt;/code&gt; 激活后 mp-auth 的 issuer 解析生效，新签发的 id_token 使用该域名作为 &lt;code&gt;iss&lt;/code&gt;。&lt;/div&gt;&lt;/div&gt;" data-ok="issuer 域名已激活" data-row="dm-2">激活</button></td>
+          </tr>
+          <tr data-tenant="mp_tnt_01HZY8XK">
+            <td>console.xinghe-retail.cn</td><td>星河零售<span class="sub mono">mp_tnt_01HZY8XK</span></td><td><code>console</code></td>
+            <td><span class="tag success">active</span></td><td class="hide-sm">2026-04-02 14:11</td><td class="hide-md mono">cert/xinghe-console-2026</td>
+            <td class="muted">—</td>
+          </tr>
+          <tr data-tenant="mp_tnt_01HZYG9W">
+            <td>mp.yunshan-travel.com</td><td>云杉文旅<span class="sub mono">mp_tnt_01HZYG9W</span></td><td><code>console</code></td>
+            <td><span class="tag warning">pending</span><span class="sub">等待租户 DNS TXT 验证</span></td><td class="hide-sm">—</td><td class="hide-md muted">—</td>
+            <td><button class="btn text" disabled title="仅 verified 状态可激活">激活</button></td>
+          </tr>
+          <tr class="row-muted" data-tenant="mp_tnt_01HZYC7Q">
+            <td>go.lanjing-go.com</td><td>蓝鲸出行<span class="sub mono">mp_tnt_01HZYC7Q</span></td><td><code>console</code></td>
+            <td><span class="tag muted">disabled</span><span class="sub">租户已删除该域名</span></td><td class="hide-sm">2026-06-11 10:02</td><td class="hide-md mono">cert/lanjing-console-2026</td>
+            <td class="muted">—</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-title"><h2>说明</h2></div>
+    <ul class="small">
+      <li>基础版套餐 <code>custom_domain=false</code>，租户添加域名即返回 <code>1304</code>（AC-SET-04），不会出现在本列表。</li>
+      <li><code>auth_issuer</code> 域名 disabled 后，旧域名 <code>/.well-known</code> 302 到新域名，过渡 7 天。</li>
+    </ul>
+    <div class="gap-note"><b>缺口 G-15：</b>运营面只有 <code>admin.domains.activate</code>；架构 K 节写「自定义域名审核」，但没有驳回 / 停用（disabled）域名的方法，也未定义 <code>activate</code> 载荷（原型按 mp-saas §6 推断为 <code>{cert_ref}</code>）。</div>
+  </section>
+
+  <template id="tpl-activate">
+    <div class="form">
+      <div class="field"><label><span class="req">*</span>cert_ref（证书引用）</label><input type="text" required placeholder="cert/qinghe-console-2026"><div class="help">证书须已由运维签发并上传到网关证书存储；状态 verified → active。</div></div>
+    </div>
+  </template>
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+/* 激活成功后更新行状态 */
+Owl.on('admin.domains.activate', function (el) {
+  var row = document.getElementById(el.getAttribute('data-row'));
+  if (!row) return;
+  row.querySelector('[data-state]').innerHTML = '<span class="tag success">active</span>';
+  row.querySelector('[data-cert]').textContent = 'cert/' + el.getAttribute('data-target').split('.')[1] + '-2026';
+  row.querySelector('[data-ops]').innerHTML = '<span class="muted">—</span>';
+});
+</script>
+</body>
+</html>

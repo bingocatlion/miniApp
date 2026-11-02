@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>城市公交 · 发布 · Owl 开发者平台（原型）</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="apps_detail" data-page-read="dev.releases.list">
+<a class="skip-link" href="#main">跳到主要内容</a>
+<div class="banner offline" id="offline-banner" hidden role="status">网络已断开（navigator.onLine=false）：所有写操作按钮已禁用，恢复后自动启用。</div>
+<div class="layout">
+  <aside class="sider" aria-label="主菜单">
+    <a class="logo" href="home.html"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#646cff"/><path d="M9 13l5 3h12l5-3v13a11 11 0 01-22 0z" fill="#fff"/><circle cx="15.5" cy="22" r="4" fill="#646cff"/><circle cx="24.5" cy="22" r="4" fill="#646cff"/><circle cx="15.5" cy="22" r="1.6" fill="#fff"/><circle cx="24.5" cy="22" r="1.6" fill="#fff"/><path d="M18.5 27l1.5 2 1.5-2z" fill="#f5a623"/></svg><span>Owl<small data-i18n="console">开发者平台</small></span></a>
+    <nav><ul class="menu"><li><a href="home.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10l7-6 7 6v7a1 1 0 01-1 1h-4v-5H8v5H4a1 1 0 01-1-1z"/></svg><span data-i18n="home">工作台</span></a></li><li><a href="orgs.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="3"/><circle cx="14" cy="8" r="2.4"/><path d="M1.5 17c.6-3 2.8-5 5.5-5s4.9 2 5.5 5M12 12.5c2.6-.6 5.4.8 6.3 4.5"/></svg><span data-i18n="orgs">组织</span></a></li><li><a href="apps.html" aria-current="page"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="11" y="3" width="6" height="6" rx="1.5"/><rect x="3" y="11" width="6" height="6" rx="1.5"/><rect x="11" y="11" width="6" height="6" rx="1.5"/></svg><span data-i18n="apps">小程序</span></a></li><li><a href="search.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13 13l4.5 4.5"/></svg><span data-i18n="search">搜索</span></a></li><li><a href="docs.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 2.5h7l3.5 3.5v11.5H5z"/><path d="M12 2.5V6h3.5M7.5 10h5M7.5 13h5"/></svg><span data-i18n="docs">文档中心</span></a></li><li><a href="account.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="7" r="3.5"/><path d="M3 18c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg><span data-i18n="account">账号</span></a></li></ul></nav>
+  </aside>
+  <div class="main-wrap">
+  <header class="topbar">
+    <button class="icon-btn hamburger" type="button" aria-label="展开菜单"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg></button>
+    <nav class="breadcrumb" aria-label="面包屑"><a href="apps.html">小程序</a> / <a href="apps-detail-overview.html">城市公交</a> / <span aria-current="page">发布</span></nav>
+    <div class="spacer"></div>
+    <!-- 组织切换器：useOrgStore.currentOrgRef；角色取 auth.user_info.orgs[].my_role -->
+    <div class="org-switch"><label for="org-select" data-i18n="org">组织</label>
+      <select id="org-select" aria-label="切换当前组织" style="width:auto;max-width:260px"><option value="org_01JB7XQ2" data-role="owner">星河科技工作室 · 云途出行（owner）</option><option value="org_01JB9KD5" data-role="admin">蓝鲸实验室 · 云途出行（admin）</option><option value="org_01JC2MA8" data-role="editor">极光互动 · 明川银行（editor）</option><option value="org_01JC5QT1" data-role="viewer">青柠数据 · 明川银行（viewer）</option></select></div>
+    <span class="tag primary plain" title="开发者所属租户（随组织）">套餐 标准版</span>
+    <!-- 语言切换（§9）：?lang= → userInfo.locale → 浏览器 → 租户默认 → zh-CN -->
+    <select class="locale-select" aria-label="界面语言" style="width:auto">
+      <option value="zh-CN">简体中文</option><option value="en-US">English</option><option value="ja-JP">日本語</option></select>
+    <!-- GlobalInbox：60s 轮询 dev.inbox.list?unread=true -->
+    <button class="icon-btn" type="button" data-open="inbox-drawer" aria-label="站内信"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 14V9a5 5 0 0110 0v5l1.5 2h-13z"/><path d="M8.5 18a1.6 1.6 0 003 0"/></svg><span class="badge-dot inbox-badge">3</span></button>
+    <a class="user-chip" href="account.html" title="账号"><span class="avatar">林</span><span class="name">林小舟</span>
+      <span class="tag info plain" data-role-name>DeveloperOwner</span></a>
+    <a class="btn sm" href="login-pwd.html" title="auth.logout 后清理本地会话" data-i18n="logout">退出登录</a>
+  </header>
+  <main id="main">
+    <!-- 小程序头部：dev.apps.get -->
+    <section class="card">
+      <div class="page-head" style="margin:0">
+        <div class="app-head"><span class="app-icon" style="background:#2080f0" aria-hidden="true">公</span><div><h1>城市公交</h1>
+          <div class="meta"><span class="mono">mp_app_7f3kq9d2</span><span>别名 city_bus</span><span>出行</span><span class="tag success" title="active">正常</span><span class="tag success" title="listed">已上架</span><span>stable 2.1.0 · vc 105</span><span>candidate 2.2.1 · 20%</span><span>revision 12</span></div>
+          <span class="route-meta">route: apps_detail · /apps/detail/:app?tab=releases</span></div></div>
+        <div class="actions">
+          <a class="btn" href="versions-upload.html" data-perm="dev.versions.upload">上传版本</a>
+          <a class="btn primary" href="apps-detail-releases.html#create" data-perm="dev.releases.create" data-gate="hide">发布</a>
+        </div>
+      </div>
+    </section>
+    <!-- 页签：?tab=；host-bindings / credentials / webhooks / authorizations / files 只对 Admin+ 显示（读方法 Admin+） -->
+    <select class="tab-select" aria-label="切换页签"><option value="apps-detail-overview.html">概览</option><option value="apps-detail-versions.html">版本</option><option value="apps-detail-reviews.html">审核</option><option value="apps-detail-releases.html" selected>发布</option><option value="apps-detail-host-bindings.html" data-read="dev.apps.host_bindings.list">宿主绑定</option><option value="apps-detail-credentials.html" data-read="dev.oauth_client.get">凭证与服务器</option><option value="apps-detail-webhooks.html" data-read="dev.webhooks.deliveries.list">Webhook</option><option value="apps-detail-authorizations.html" data-read="dev.authorizations.stats">授权用户</option><option value="apps-detail-analytics.html">统计</option><option value="apps-detail-files.html" data-read="dev.files.list">文件</option><option value="apps-detail-i18n.html">多语言</option></select>
+    <nav class="tabs collapsible" aria-label="小程序详情页签"><a href="apps-detail-overview.html">概览</a><a href="apps-detail-versions.html">版本</a><a href="apps-detail-reviews.html">审核</a><a href="apps-detail-releases.html" aria-current="page">发布</a><a href="apps-detail-host-bindings.html" data-read="dev.apps.host_bindings.list">宿主绑定<span class="lock" title="仅 Admin+">Admin+</span></a><a href="apps-detail-credentials.html" data-read="dev.oauth_client.get">凭证与服务器<span class="lock" title="仅 Admin+">Admin+</span></a><a href="apps-detail-webhooks.html" data-read="dev.webhooks.deliveries.list">Webhook<span class="lock" title="仅 Admin+">Admin+</span></a><a href="apps-detail-authorizations.html" data-read="dev.authorizations.stats">授权用户<span class="lock" title="仅 Admin+">Admin+</span></a><a href="apps-detail-analytics.html">统计</a><a href="apps-detail-files.html" data-read="dev.files.list">文件<span class="lock" title="仅 Admin+">Admin+</span></a><a href="apps-detail-i18n.html">多语言</a></nav>
+
+    <div data-state-region data-fatal-code="3103" data-fatal-detail="details{from:'tenant_offline', action:'relist'}">
+    <section class="card"><header><h2>发布概要 <span class="sub">dev.releases.list</span></h2>
+      <div class="actions"><button class="btn primary" type="button" data-perm="dev.releases.create" data-open="dlg-release" id="create">发布新版本</button>
+      <button class="btn danger" type="button" data-perm="dev.releases.rollback" data-open="dlg-rollback">回滚</button></div></header>
+      <div class="slot-bar">
+        <div class="slot"><div class="k">stable 槽</div><div class="v">2.1.0</div><div class="k">version_code 105 · 10-20 10:00 上线</div></div>
+        <div class="slot candidate"><div class="k">candidate 槽</div><div class="v">2.2.1 · 20%</div><div class="k">version_code 106 · 10-31 11:00</div>
+          <div style="margin-top:6px"><button class="btn sm" type="button" data-perm="dev.releases.rollout" data-open="dlg-rollout">调整比例</button></div></div>
+        <div class="slot"><div class="k">上架 listing</div><div class="v"><span class="tag success" title="listed">已上架</span></div><div class="k">首次全量时自动 listed</div>
+          <div style="margin-top:6px"><button class="btn sm" type="button" data-perm="dev.apps.delist" data-open="dlg-delist">下架</button></div></div>
+        <div class="slot"><div class="k">revision</div><div class="v">12</div><div class="k">发布 / 回滚 / 上下架串行化（行锁）</div></div>
+      </div>
+    </section>
+    <section class="card"><header><h2>下架状态示例</h2></header>
+      <div class="grid grid-2">
+        <div class="alert warning"><span class="ico">!</span><div class="body"><div class="title">积分商城 · 开发者下架 delisted</div>原因：活动结束暂停服务（陈墨 10-29）。清单返回 3301，已装设备 launch.check 返回 allowed=false, action=keep。
+          <div style="margin-top:6px"><button class="btn sm primary" type="button" data-perm="dev.apps.relist" data-open="dlg-relist">重新上架</button></div></div></div>
+        <div class="alert error"><span class="ico">!</span><div class="body"><div class="title">违章查询 · 租户下架 tenant_offline</div>下架方：云途出行（租户）。listing_reason：存在未备案的数据采集行为。设备端 action=uninstall。
+          <div style="margin-top:6px"><button class="btn sm" type="button" disabled title="租户 / 平台下架时开发者不能重新上架（AC-LST-02，3103）">重新上架</button></div></div></div>
+      </div></section>
+    <section class="card"><header><h2>发布历史 <span class="sub">release_event</span></h2></header>
+      <ul class="timeline">
+        <li><b>created</b> · 2.2.1 → candidate · ratio 10% · vc 106 · 陈墨<div>note：修复到站提醒后台回收</div><div class="t">10-31 11:00</div></li>
+        <li><b>rollout</b> · 2.2.1 · 10% → 20% · 陈墨<div class="t">11-01 09:30</div></li>
+        <li class="success"><b>created</b> · 2.1.0 → stable · ratio 100% · vc 105 · 林小舟<div class="t">10-20 10:00</div></li>
+        <li class="muted"><b>superseded</b> · 2.0.3（vc 104）被 2.1.0 替代<div class="t">10-20 10:00</div></li>
+        <li class="error"><b>rolled_back</b> · 2.0.2（vc 102）回滚到 2.0.1 → 铸造新 vc 103 · 陈墨<div>note：2.0.2 首页白屏</div><div class="t">09-13 08:12</div></li>
+        <li class="muted"><b>delisted</b>（示例：积分商城）· 原因 活动结束暂停服务<div class="t">10-29 18:00</div></li>
+      </ul></section></div>
+  </main>
+  </div>
+</div>
+<!-- 站内信抽屉（catalog §8b dev.inbox.list / dev.inbox.mark_read） -->
+<dialog id="inbox-drawer" class="drawer" aria-labelledby="inbox-title">
+  <div class="dlg-head"><h2 id="inbox-title" data-i18n="inbox">站内信</h2>
+    <div class="actions"><button class="btn sm" id="inbox-read-all" type="button">全部已读</button>
+    <button class="btn text" type="button" data-close aria-label="关闭">✕</button></div></div>
+  <div class="dlg-body"><ul class="inbox-list"><li class="unread"><div><a class="ttl" href="versions-detail.html">版本 2.3.0 校验失败</a><div>城市公交 · details.violations 含 main/logic.js 缺失</div><div class="t">10 分钟前</div></div></li><li class="unread"><div><a class="ttl" href="apps-detail-reviews.html">租户审核已驳回</a><div>城市公交 2.2.0 · 原因：隐私协议入口缺失</div><div class="t">2 小时前</div></div></li><li class="unread"><div><a class="ttl" href="apps-detail-webhooks.html">Webhook 已自动禁用</a><div>停车缴费 · production · 连续 50 次投递失败</div><div class="t">昨天 21:14</div></div></li><li class=""><div><a class="ttl" href="orgs-detail.html">组织入驻已批准</a><div>蓝鲸实验室 已通过 云途出行 入驻审批</div><div class="t">11-01 09:30</div></div></li><li class=""><div><a class="ttl" href="orgs-detail.html#members">新成员加入</a><div>周岚 接受邀请加入 星河科技工作室（editor）</div><div class="t">10-30 16:02</div></div></li><li class=""><div><a class="ttl" href="apps-detail-host-bindings.html">宿主绑定已批准</a><div>城市公交 → 云途出行 App（host_01HA）</div><div class="t">10-28 11:20</div></div></li></ul>
+    <p class="hint" style="font-size:12px;color:#86909c;margin-top:12px">单条点击调用 <code>dev.inbox.mark_read{ids:[id]}</code> 并跳转 link；每 60 秒轮询未读。</p></div>
+</dialog>
+
+<!-- SecretRevealModal（§11）：密钥仅展示一次；不可点遮罩关闭；复制并勾选「我已保存」后才能关闭 -->
+<dialog id="secret-modal" aria-labelledby="secret-title">
+  <div class="dlg-head"><h2 id="secret-title">请立即保存 <span id="secret-label">secret</span></h2></div>
+  <div class="dlg-body">
+    <div class="alert warning"><span class="ico">!</span><div class="body">该密钥只展示这一次，关闭后无法再次查看；如遗失只能再次轮换。旧密钥已立即失效（无宽限期）。</div></div>
+    <div class="secret-box" id="secret-value">—</div>
+    <input type="hidden" id="secret-copied" value="0">
+    <p style="margin-top:12px"><button class="btn primary" type="button" id="secret-copy">复制</button></p>
+    <label class="inline"><input type="checkbox" id="secret-ack"> 我已将密钥保存到安全位置</label>
+  </div>
+  <div class="dlg-foot"><button class="btn" type="button" id="secret-close" data-close disabled>关闭</button></div>
+</dialog>
+
+<!-- MFA step-up（authn-authz §6：轮换密钥、转让所有权等敏感动作 5 分钟内需重新 TOTP，1104 带 challenge_id） -->
+<dialog id="stepup-modal" aria-labelledby="stepup-title">
+  <div class="dlg-head"><h2 id="stepup-title">安全验证</h2><button class="btn text" type="button" data-close aria-label="关闭">✕</button></div>
+  <div class="dlg-body">
+    <p>该操作为敏感操作，需要重新输入身份验证器中的 6 位动态码（1104 MfaRequired，<code>challenge_id=mfa_ch_01JC9R</code>）。</p>
+    <form id="stepup-form" onsubmit="return false">
+      <div class="field"><label class="req" for="stepup-code">动态验证码</label>
+        <input id="stepup-code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required data-rule="totp" placeholder="6 位数字">
+        <div class="err">请输入 6 位数字验证码</div></div>
+    </form>
+  </div>
+  <div class="dlg-foot"><button class="btn" type="button" data-close>取消</button><button class="btn primary" type="button" id="stepup-confirm">验证</button></div>
+</dialog>
+
+
+<!-- 发布弹窗：dev.releases.create {version_ref, ratio, note, expected_revision} -->
+<dialog id="dlg-release" class="lg" aria-labelledby="rl-t"><div class="dlg-head"><h2 id="rl-t">发布新版本</h2><button class="btn text" type="button" data-close aria-label="关闭">✕</button></div>
+  <div class="dlg-body"><form id="f-rl" class="form wide" onsubmit="return false" novalidate>
+    <div class="form-alert" id="rl-alert"></div>
+    <div class="field"><label class="req" for="rl-ver">选择版本（只列 state=approved）</label><select id="rl-ver" required><option value="">请选择</option><option value="ver_01JC8P">2.2.1-hotfix.1（已通过）</option></select>
+      <div class="hint">示例数据：当前 candidate 2.2.1 已在灰度；存在活动 candidate 时须 ratio ≥ 当前比例</div><div class="err">请选择已通过的版本</div></div>
+    <div class="field"><label for="rl-ratio">灰度比例 ratio（0–100，步长 5）</label>
+      <div class="range-row"><input type="range" id="rl-range" min="0" max="100" step="5" value="10" data-link="rl-ratio" data-label="rl-hint" data-btn="rl-go" aria-label="灰度比例滑块">
+        <input type="number" id="rl-ratio" min="0" max="100" step="1" value="10" data-link="rl-range" data-label="rl-hint" data-btn="rl-go" aria-label="灰度比例"></div>
+      <div class="range-ticks"><span>0</span><span>10</span><span>50</span><span>100</span></div>
+      <div id="rl-hint" style="margin-top:6px"><span class="tag info">灰度 10% 设备命中 candidate</span></div></div>
+    <div class="field"><label for="rl-note">备注 note</label><textarea id="rl-note" data-max="500" placeholder="本次发布说明"></textarea></div>
+    <input type="hidden" name="expected_revision" value="12">
+    <div class="sim-bar" aria-label="模拟服务端错误"><span>模拟服务端响应：</span><button class="btn" type="button" data-sim-code="3300" data-target="rl-alert" data-detail="<ul><li>host_binding：无已批准宿主绑定 → <a href=apps-detail-host-bindings.html>宿主绑定</a></li><li>capabilities_approved：phone 未批准 → <a href=apps-detail-credentials.html>凭证 / scope</a></li><li>quota：storage_quota_gb 已满 → <a href=orgs-detail.html#usage>用量</a></li></ul>">3300 门禁未通过</button><button class="btn" type="button" data-sim-code="3901" data-target="rl-alert" data-detail="另一位管理员已发布（AC-REL-09）">3901 并发发布</button><button class="btn" type="button" data-sim-code="3303" data-target="rl-alert" data-detail="">3303 比例低于当前</button><button class="btn" type="button" data-sim-code="1103" data-target="rl-alert" data-detail="AC-REL-10">1103 Editor 发布</button></div></form></div>
+  <div class="dlg-foot"><button class="btn" type="button" data-close>取消</button>
+    <button class="btn primary" id="rl-go" type="button" data-submit="f-rl" data-full-label="全量发布" data-partial-label="灰度发布" data-toast="已发布：铸造 version_code 107，candidate 10%">灰度发布</button></div></dialog>
+
+<!-- 调整比例：dev.releases.rollout {ratio}；最小值 = 当前 ratio（3303 不能降低）；=100 文案「全量」 -->
+<dialog id="dlg-rollout" aria-labelledby="ro-t"><div class="dlg-head"><h2 id="ro-t">调整灰度比例 · 2.2.1</h2><button class="btn text" type="button" data-close aria-label="关闭">✕</button></div>
+  <div class="dlg-body"><form id="f-ro" class="form wide" onsubmit="return false"><div class="form-alert" id="ro-alert"></div>
+    <p style="font-size:13px">当前 20%。只能提高；设为 100 时 candidate 升为 stable，旧 stable 2.1.0 → superseded。</p>
+    <div class="range-row"><input type="range" id="ro-range" min="20" max="100" step="5" value="50" data-link="ro-ratio" data-label="ro-hint" data-btn="ro-go" aria-label="灰度比例滑块">
+      <input type="number" id="ro-ratio" min="20" max="100" value="50" data-link="ro-range" data-label="ro-hint" data-btn="ro-go" aria-label="灰度比例"></div>
+    <div id="ro-hint" style="margin-top:6px"><span class="tag info">灰度 50% 设备命中 candidate</span></div>
+    <div class="sim-bar" aria-label="模拟服务端错误"><span>模拟服务端响应：</span><button class="btn" type="button" data-sim-code="3303" data-target="ro-alert" data-detail="当前 ratio=50，提交 30（AC-REL-03）">3303 比例降低</button><button class="btn" type="button" data-sim-code="3300" data-target="ro-alert" data-detail="gates[]: listing_allowed">3300 门禁未通过</button></div></form></div>
+  <div class="dlg-foot"><button class="btn" type="button" data-close>取消</button><button class="btn primary" id="ro-go" type="button" data-action data-full-label="全量" data-partial-label="调整比例" data-toast="比例已更新">调整比例</button></div></dialog>
+
+<!-- 回滚：ConfirmReasonDialog；dev.releases.rollback {to_version_ref?} -->
+<dialog id="dlg-rollback" aria-labelledby="rb-t"><div class="dlg-head"><h2 id="rb-t">回滚</h2><button class="btn text" type="button" data-close aria-label="关闭">✕</button></div>
+  <div class="dlg-body"><form id="f-rb" class="form" onsubmit="return false" novalidate><div class="form-alert" id="rb-alert"></div>
+    <div class="field"><label class="req" for="rb-to">目标版本</label><select id="rb-to"><option value="ver_2_0_3" selected>2.0.3（上一个 superseded stable，vc 104）</option><option value="ver_2_0_1">2.0.1（vc 103）</option></select></div>
+    <div class="alert warning"><span class="ico">!</span><div class="body">将用目标版本包铸造<b>新的 version_code 107</b> 作为 stable；当前 release 标记 rolled_back，candidate 清空。dimina 因 vc 更高而下载。</div></div>
+    <div class="field"><label class="req" for="rb-c">输入小程序名称确认</label><input id="rb-c" type="text" required data-equals="城市公交" placeholder="城市公交"><div class="err">名称不一致</div></div>
+    <div class="sim-bar" aria-label="模拟服务端错误"><span>模拟服务端响应：</span><button class="btn" type="button" data-sim-code="3103" data-target="rb-alert" data-detail="AC-REL-08">3103 无可回滚版本</button></div></form></div>
+  <div class="dlg-foot"><button class="btn" type="button" data-close>取消</button><button class="btn danger solid" type="button" data-submit="f-rb" data-toast="已回滚：stable = 2.0.3 内容，vc 107">确认回滚</button></div></dialog>
+
+<dialog id="dlg-delist" aria-labelledby="dl-t"><div class="dlg-head"><h2 id="dl-t">下架小程序</h2><button class="btn text" type="button" data-close aria-label="关闭">✕</button></div>
+  <div class="dlg-body"><form id="f-dl" class="form" onsubmit="return false" novalidate>
+    <p style="font-size:13px">下架后清单返回 3301，搜索索引 60 秒内移除，Webhook app.listing_changed 发出；已装设备无法启动（action=keep）。</p>
+    <div class="field"><label class="req" for="dl-r">原因 reason</label><textarea id="dl-r" required data-max="500"></textarea><div class="err">原因必填</div></div></form></div>
+  <div class="dlg-foot"><button class="btn" type="button" data-close>取消</button><button class="btn danger solid" type="button" data-submit="f-dl" data-toast="已下架（delisted）">下架</button></div></dialog>
+<dialog id="dlg-relist" aria-labelledby="rlst-t"><div class="dlg-head"><h2 id="rlst-t">重新上架</h2><button class="btn text" type="button" data-close aria-label="关闭">✕</button></div>
+  <div class="dlg-body"><form id="f-rlst" class="form" onsubmit="return false" novalidate>
+    <div class="field"><label class="req" for="rlst-r">原因 reason</label><textarea id="rlst-r" required></textarea><div class="err">原因必填</div></div></form></div>
+  <div class="dlg-foot"><button class="btn" type="button" data-close>取消</button><button class="btn primary" type="button" data-submit="f-rlst" data-toast="已重新上架（listed）">上架</button></div></dialog>
+<div class="toast-region" id="toast-region" aria-live="polite"></div>
+<script src="assets/app.js"></script>
+</body>
+</html>

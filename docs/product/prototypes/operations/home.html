@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>首页看板 · Owl 运营后台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: home   path: /home   （consoles.md §6.3）
+  meta.roles: 全部（空）
+  页面: 全局看板：租户数、小程序数、待复核、平台 DAU 趋势、后端健康卡
+  读方法（逐卡门控，§6 读权限门控 → 隐藏）:
+    租户数 admin.tenants.list（total）· 小程序数 admin.apps.list · 待复核 admin.reviews.list?stage=platform
+    待审批 admin.approvals.list · DAU 趋势 admin.analytics.query · 后端健康 admin.system.health
+  按钮码: 无（只读）
+  用户故事: US-ANA（运营看板）、架构 K「全局看板」
+-->
+<body data-route="home">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>首页看板</h1>
+      <p>欢迎，<span data-me-name></span>（<span data-me-role></span>）。各卡片按读方法单独门控：无对应读权限的卡片不显示。</p>
+      <div class="meta-line">当前租户范围：<span data-tenant-name></span>（顶栏租户切换器写 <code>X-Tenant-Id</code>）</div>
+    </div>
+  </div>
+
+  <div class="gap-note"><b>缺口 G-07：</b>catalog 没有运营面聚合读方法（类似 <code>tenant.dashboard.get</code>）。原型按各列表方法的 <code>pagination.total</code> 拼装统计卡，因此每张卡的可见性取决于不同的读方法。</div>
+
+  <!-- 统计卡 -->
+  <div class="grid c4 mb-12">
+    <div class="stat" data-read="admin.tenants.list" data-read-label="租户数">
+      <div class="label">租户数 <span class="perm-code">admin.tenants.list</span></div>
+      <div class="value">5</div>
+      <div class="sub">active 3 · pending 1 · suspended 1</div>
+    </div>
+    <div class="stat" data-read="admin.apps.list" data-read-label="小程序数">
+      <div class="label">小程序数（跨租户） <span class="perm-code">admin.apps.list</span></div>
+      <div class="value">564</div>
+      <div class="sub">listed 498 · platform_offline 3 <span class="up">↑ 12 本周</span></div>
+    </div>
+    <div class="stat" data-read="admin.reviews.list" data-read-label="待复核">
+      <div class="label">待平台复核 <span class="perm-code">admin.reviews.list</span></div>
+      <div class="value"><a href="reviews.html">4</a></div>
+      <div class="sub">抽审 3 · 全量 1 · <span class="down">1 条已过 due_at</span></div>
+    </div>
+    <div class="stat" data-read="admin.approvals.list" data-read-label="待第二审批">
+      <div class="label">待第二审批 <span class="perm-code">admin.approvals.list</span></div>
+      <div class="value"><a href="approvals.html">3</a></div>
+      <div class="sub">最早一条 <span data-countdown-min="312"></span> 后过期</div>
+    </div>
+  </div>
+
+  <div class="split">
+    <!-- DAU 趋势（AnalyticsReader，全平台或按 X-Tenant-Id） -->
+    <section class="card" data-region="dau" data-read="admin.analytics.query" data-read-label="平台 DAU 趋势">
+      <div class="card-title">
+        <h2>平台 DAU / 启动趋势 <span class="hint">admin.analytics.query · metric=dau,launches · group_by=day · 近 14 天</span></h2>
+        <select aria-label="时间范围" style="width:auto"><option>近 7 天</option><option selected>近 14 天</option><option>近 30 天</option><option>近 90 天</option></select>
+      </div>
+      <div class="legend mb-8"><span><i style="background:#646cff"></i>DAU（万）</span><span><i style="background:#18a058"></i>启动次数（十万）</span></div>
+      <svg class="chart" viewBox="0 0 640 220" role="img" aria-label="近 14 天 DAU 与启动次数折线图">
+        <!-- 网格 -->
+        <g stroke="#eef0f3"><line x1="40" y1="20" x2="630" y2="20"/><line x1="40" y1="65" x2="630" y2="65"/><line x1="40" y1="110" x2="630" y2="110"/><line x1="40" y1="155" x2="630" y2="155"/><line x1="40" y1="200" x2="630" y2="200"/></g>
+        <g><text x="8" y="24">400</text><text x="8" y="69">300</text><text x="8" y="114">200</text><text x="8" y="159">100</text><text x="20" y="204">0</text></g>
+        <!-- DAU -->
+        <polyline fill="none" stroke="#646cff" stroke-width="2.5" points="40,92 85,88 130,85 176,80 221,96 266,104 312,78 357,74 402,70 448,72 493,90 538,98 584,66 630,60"/>
+        <!-- 启动 -->
+        <polyline fill="none" stroke="#18a058" stroke-width="2" stroke-dasharray="5 3" points="40,120 85,116 130,112 176,108 221,124 266,130 312,104 357,100 402,98 448,96 493,118 538,122 584,92 630,86"/>
+        <g><text x="34" y="216">10-20</text><text x="170" y="216">10-23</text><text x="306" y="216">10-26</text><text x="442" y="216">10-29</text><text x="604" y="216">11-01</text></g>
+      </svg>
+      <p class="small muted mb-0">昨日 DAU 3.12 万（对比上周同日 <span class="ok-text">+6.4%</span>）；分析后端不可用时 dau / launches 降级读 <code>daily_snapshot</code>（响应 <code>degraded=true</code>），按 3601 显示可重试错误并保留上次数据。</p>
+    </section>
+
+    <!-- 后端健康（admin.system.health：/ready 结果 + worker_lease + outbox 积压） -->
+    <section class="card" data-region="health" data-read="admin.system.health" data-read-label="后端健康">
+      <div class="card-title"><h2>后端健康 <span class="hint">admin.system.health</span></h2><a class="btn text" href="system.html">系统详情 →</a></div>
+      <div class="table-wrap">
+        <table class="table" style="min-width:0">
+          <thead><tr><th>依赖</th><th>后端</th><th>状态</th><th class="num">延迟</th></tr></thead>
+          <tbody>
+            <tr><td>权威数据库</td><td>PostgreSQL 17</td><td><span class="tag success">ok</span></td><td class="num">3 ms</td></tr>
+            <tr><td>缓存 / 共享状态</td><td>Redis 7 哨兵</td><td><span class="tag success">ok</span></td><td class="num">1 ms</td></tr>
+            <tr><td>对象存储</td><td>S3 直连（预签名）</td><td><span class="tag success">ok</span></td><td class="num">22 ms</td></tr>
+            <tr><td>搜索（可选）</td><td>Typesense 27</td><td><span class="tag warning">degraded</span><span class="sub">积压 1,284</span></td><td class="num">41 ms</td></tr>
+            <tr><td>分析（可选）</td><td>DuckDB → 双写 ClickHouse</td><td><span class="tag success">ok</span></td><td class="num">18 ms</td></tr>
+            <tr><td>审计</td><td>数据库</td><td><span class="tag success">ok</span></td><td class="num">2 ms</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="alert warning mt-12 mb-0"><div class="grow"><span class="t">搜索积压偏高</span><code>miniapps_mp_tnt_01HZYA2M</code> 积压 1,284 条，建议在 <a href="search-ops.html">搜索运维</a> 查看。</div></div>
+    </section>
+  </div>
+
+  <!-- 待办 / 快捷入口（链接本身不做门控，目标页面自带路由守卫） -->
+  <section class="card">
+    <div class="card-title"><h2>快捷入口</h2></div>
+    <div class="grid c4">
+      <a class="hub-item" href="tenant-applications.html"><b>租户申请 · 2 条待处理</b><span>官网提交的入驻申请</span></a>
+      <a class="hub-item" href="reviews.html"><b>平台复核队列</b><span>领取 → 按 checklist 裁决</span></a>
+      <a class="hub-item" href="approvals.html"><b>双人审批</b><span>封禁、强制下架等高危动作</span></a>
+      <a class="hub-item" href="audit.html"><b>全平台审计</b><span>查询与异步导出</span></a>
+    </div>
+  </section>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

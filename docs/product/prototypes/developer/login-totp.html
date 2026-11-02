@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>两步验证 · Owl 开发者平台（原型）</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="login" data-no-panel>
+<a class="skip-link" href="#main">跳到主要内容</a>
+<div class="login-top"><select class="locale-select" aria-label="界面语言" style="width:auto">
+  <option value="zh-CN">简体中文</option><option value="en-US">English</option><option value="ja-JP">日本語</option></select>
+  <a class="btn sm" href="index.html">站点地图</a></div>
+<div class="blank">
+<main id="main" class="login-card" style="padding:32px">
+  <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#646cff"/><path d="M9 13l5 3h12l5-3v13a11 11 0 01-22 0z" fill="#fff"/><circle cx="15.5" cy="22" r="4" fill="#646cff"/><circle cx="24.5" cy="22" r="4" fill="#646cff"/><circle cx="15.5" cy="22" r="1.6" fill="#fff"/><circle cx="24.5" cy="22" r="1.6" fill="#fff"/><path d="M18.5 27l1.5 2 1.5-2z" fill="#f5a623"/></svg><div><b>Owl 开发者平台</b><span>小程序登记、传包、提审、发布一站完成</span></div></div>
+  <span class="route-meta">route: login · /login/totp</span>
+
+  <!-- 第二步：auth.login 再次提交 {username,password,totp}；challenge_id 来自 1104 details -->
+  <h1 style="margin:16px 0 4px">两步验证</h1>
+  <p style="color:#86909c;font-size:13px">账号 <b>linxz@xinghe.dev</b> 已开启 MFA（Owner / Admin 强制）。请打开身份验证器输入 6 位动态码。</p>
+  <form id="f-totp" class="form" onsubmit="return false" novalidate>
+    <div class="form-alert" id="totp-alert"></div>
+    <input type="hidden" name="challenge_id" value="mfa_ch_01JC9R6T">
+    <div class="field"><label class="req" for="tp-code">动态验证码</label>
+      <input id="tp-code" type="text" inputmode="numeric" maxlength="6" required data-rule="totp" autocomplete="one-time-code" style="font-size:22px;letter-spacing:10px;text-align:center;height:46px" placeholder="······">
+      <div class="err">请输入 6 位数字</div></div>
+    <button class="btn primary block" type="button" data-submit="f-totp" data-href="home.html" data-toast="验证通过">验证并登录</button>
+    <p style="margin-top:12px;text-align:center;font-size:13px"><a href="login-pwd.html">返回密码登录</a></p>
+    <div class="sim-bar" aria-label="模拟服务端错误"><span>模拟服务端响应：</span><button class="btn" type="button" data-sim-code="1100" data-target="totp-alert" data-detail="">1100 验证码错误</button><button class="btn" type="button" data-sim-code="1005" data-target="totp-alert" data-detail="">1005 尝试过多</button><button class="btn" type="button" data-sim-code="1002" data-target="totp-alert" data-detail="请重新输入密码登录">1002 challenge 已过期</button></div>
+  </form>
+</main>
+</div>
+
+<div class="toast-region" id="toast-region" aria-live="polite"></div>
+<script src="assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>跨租户小程序 · Owl 运营后台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: apps   path: /apps   （consoles.md §6.3；跨租户，X-Tenant-Id 可选，ADR-0006）
+  meta.roles: PlatformAdmin、PlatformSecurity、PlatformReviewer、PlatformAuditor
+  读方法: admin.apps.list、admin.apps.get（permissions.json：Admin / Reviewer / Security —— 不含 Auditor，见 C-02）
+  按钮码: admin.apps.force_offline（第二审批）、admin.apps.restore、admin.apps.suspend
+  用户故事: US-LST-03；AC-LST-04/05/06/08
+-->
+<body data-route="apps">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>跨租户小程序</h1>
+      <p>全平台小程序检索与治理：平台强制下架（<code>platform_offline</code>，双人审批）、平台恢复、封禁（<code>suspended</code>）。顶栏租户切换器设置 <code>X-Tenant-Id</code> 时只看该租户。</p>
+      <div class="meta-line">读 <code>admin.apps.list</code> <code>admin.apps.get</code> · 写 <code>admin.apps.force_offline</code> <code>admin.apps.restore</code> <code>admin.apps.suspend</code></div>
+    </div>
+  </div>
+
+  <section class="card" data-region="apps" data-read="admin.apps.list" data-read-label="跨租户小程序列表" data-empty="没有小程序" data-tenant-scope>
+    <div class="card-title"><h2>小程序 <span class="hint">当前范围：<span data-tenant-name></span></span></h2></div>
+    <div class="filters" role="search">
+      <input type="search" placeholder="名称 / app_id / app_alias / 组织" aria-label="关键字">
+      <select aria-label="state"><option value="">全部 state</option><option>draft</option><option>active</option><option>suspended</option><option>tombstoned</option></select>
+      <select aria-label="listing"><option value="">全部 listing</option><option>unlisted</option><option>listed</option><option>delisted</option><option>tenant_offline</option><option>platform_offline</option></select>
+      <button class="btn">查询</button>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr><th>小程序</th><th class="hide-sm">租户</th><th class="hide-md">开发者组织</th><th>state</th><th>listing</th><th class="hide-sm">stable</th><th class="hide-md">candidate</th><th>操作</th></tr>
+        </thead>
+        <tbody>
+          <tr data-tenant="mp_tnt_01HZY8XK">
+            <td><a href="#" data-open="#tpl-detail" data-open-kind="drawer" data-open-title="小程序详情 · 星河扫码购">星河扫码购</a><span class="sub mono">mp_app_01J4XK8M</span></td>
+            <td class="hide-sm">星河零售</td><td class="hide-md">星河数科</td>
+            <td><span class="tag success">active</span></td>
+            <td><span class="tag success">listed</span></td>
+            <td class="hide-sm">v4.9.2<span class="sub">version_code 76</span></td>
+            <td class="hide-md">v5.0.0 · 10%</td>
+            <td class="nowrap">
+              <button class="btn text danger" data-act data-danger data-perm="admin.apps.force_offline" data-title="平台强制下架 · 星河扫码购" data-target="mp_app_01J4XK8M" data-reason="required" data-confirm-name="星河扫码购" data-approval-src="catalog §5（第二审批）；permissions.json secondApprover；state-machines §8；AC-LST-04（发起人不限角色一律双人）" data-desc="&lt;div class='alert danger'&gt;&lt;div class='grow'&gt;批准执行后：listing → &lt;code&gt;platform_offline&lt;/code&gt;，版本 → &lt;code&gt;offline&lt;/code&gt;；清单返回 &lt;code&gt;3301&lt;/code&gt;；设备下次启动 &lt;code&gt;dist.launch.check&lt;/code&gt; 返回 &lt;code&gt;allowed=false, action=uninstall&lt;/code&gt;，离线设备沿用缓存拒绝结果（AC-LST-08）；搜索索引 60 s 内移除，Webhook &lt;code&gt;app.listing_changed&lt;/code&gt;（AC-LST-06）。租户不能解除平台下架（AC-LST-05）。&lt;/div&gt;&lt;/div&gt;">强制下架</button>
+              <button class="btn text danger" data-act data-danger data-perm="admin.apps.suspend" data-title="封禁小程序 · 星河扫码购" data-target="mp_app_01J4XK8M" data-reason="required" data-desc="&lt;div class='alert danger'&gt;&lt;div class='grow'&gt;state → &lt;code&gt;suspended&lt;/code&gt;：所有清单返回 &lt;code&gt;3001 MiniAppSuspended&lt;/code&gt;，该小程序 OAuth 客户端 token 全部吊销（state-machines §3）。&lt;/div&gt;&lt;/div&gt;" data-ok="已封禁">封禁</button>
+            </td>
+          </tr>
+          <tr data-tenant="mp_tnt_01HZYA2M">
+            <td><a href="#" data-open="#tpl-detail" data-open-kind="drawer" data-open-title="小程序详情 · 青禾挂号">青禾挂号</a><span class="sub mono">mp_app_01J7QH2K</span></td>
+            <td class="hide-sm">青禾医疗</td><td class="hide-md">青禾数字</td>
+            <td><span class="tag success">active</span></td>
+            <td><span class="tag success">listed</span></td>
+            <td class="hide-sm">v2.3.2<span class="sub">version_code 40</span></td>
+            <td class="hide-md">—<span class="sub">v2.4.0 平台复核中</span></td>
+            <td class="nowrap">
+              <button class="btn text danger" data-act data-danger data-perm="admin.apps.force_offline" data-title="平台强制下架 · 青禾挂号" data-target="mp_app_01J7QH2K" data-reason="required" data-confirm-name="青禾挂号">强制下架</button>
+              <button class="btn text danger" data-act data-danger data-perm="admin.apps.suspend" data-title="封禁小程序 · 青禾挂号" data-target="mp_app_01J7QH2K" data-reason="required" data-ok="已封禁">封禁</button>
+            </td>
+          </tr>
+          <tr data-tenant="mp_tnt_01HZYC7Q">
+            <td><a href="#" data-open="#tpl-detail" data-open-kind="drawer" data-open-title="小程序详情 · 蓝鲸打车">蓝鲸打车</a><span class="sub mono">mp_app_01J3LJ6C</span></td>
+            <td class="hide-sm">蓝鲸出行 <span class="tag danger plain">租户 suspended</span></td><td class="hide-md">蓝鲸技术部</td>
+            <td><span class="tag success">active</span></td>
+            <td><span class="tag danger">platform_offline</span><span class="sub">平台下架：「违规收集位置信息」· 2026-10-27 韩锋 / 林骁</span></td>
+            <td class="hide-sm">v6.1.0<span class="sub">version_code 103</span></td>
+            <td class="hide-md">—</td>
+            <td class="nowrap">
+              <button class="btn text" data-act data-perm="admin.apps.restore" data-title="平台恢复上架 · 蓝鲸打车" data-target="mp_app_01J3LJ6C" data-reason="required" data-ok="已恢复：platform_offline → listed">恢复</button>
+            </td>
+          </tr>
+          <tr data-tenant="mp_tnt_01HZYG9W">
+            <td><a href="#" data-open="#tpl-detail" data-open-kind="drawer" data-open-title="小程序详情 · 云杉票务">云杉票务</a><span class="sub mono">mp_app_01J5YS7T</span></td>
+            <td class="hide-sm">云杉文旅</td><td class="hide-md">云杉科技</td>
+            <td><span class="tag success">active</span></td>
+            <td><span class="tag warning">tenant_offline</span><span class="sub">租户下架：「票价信息过期」</span></td>
+            <td class="hide-sm">v1.7.4<span class="sub">version_code 22</span></td>
+            <td class="hide-md">—</td>
+            <td class="nowrap">
+              <button class="btn text danger" data-act data-danger data-perm="admin.apps.force_offline" data-title="平台强制下架 · 云杉票务" data-target="mp_app_01J5YS7T" data-reason="required" data-confirm-name="云杉票务">强制下架</button>
+              <span class="small muted" title="tenant_offline 只能由租户 tenant.apps.restore 解除">恢复（租户侧）</span>
+            </td>
+          </tr>
+          <tr data-tenant="mp_tnt_01HZY8XK">
+            <td><a href="#" data-open="#tpl-detail" data-open-kind="drawer" data-open-title="小程序详情 · 星河抽奖">星河抽奖</a><span class="sub mono">mp_app_01J6XH2B</span></td>
+            <td class="hide-sm">星河零售</td><td class="hide-md">外包团队 A</td>
+            <td><span class="tag danger">suspended</span><span class="sub">平台封禁 2026-10-20</span></td>
+            <td><span class="tag muted">delisted</span><span class="sub">开发者下架</span></td>
+            <td class="hide-sm">v1.2.0<span class="sub">version_code 9</span></td>
+            <td class="hide-md">—</td>
+            <td class="nowrap"><span class="small muted">解封：无平台方法</span></td>
+          </tr>
+          <tr data-tenant="mp_tnt_01HZYE4T">
+            <td><a href="#" data-open="#tpl-detail" data-open-kind="drawer" data-open-title="小程序详情 · 北辰选课">北辰选课</a><span class="sub mono">mp_app_01J8BC5N</span></td>
+            <td class="hide-sm">北辰教育</td><td class="hide-md">北辰信息中心</td>
+            <td><span class="tag muted">draft</span></td>
+            <td><span class="tag muted">unlisted</span></td>
+            <td class="hide-sm">—</td><td class="hide-md">—<span class="sub">v1.0.0 平台复核中</span></td>
+            <td class="nowrap">—</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="pager"><span>第 1–6 条，共 6 条（游标分页）</span><div class="btn-group"><button class="btn" disabled>上一页</button><button class="btn">下一页</button></div></div>
+  </section>
+
+  <section class="card">
+    <div class="card-title"><h2>规则与文档缺口</h2></div>
+    <ul class="small">
+      <li>强制下架：任何发起人（PlatformAdmin 或 PlatformSecurity）一律返回 <code>3902</code>，批准后 <code>platform_offline</code>（AC-LST-04）。</li>
+      <li>恢复：仅 <code>platform_offline</code> 行显示；<code>tenant_offline</code> 由租户恢复，<code>delisted</code> 由开发者 relist。</li>
+      <li>封禁：危险动作，禁用不隐藏；无需双人审批。</li>
+    </ul>
+    <div class="gap-note"><b>冲突 C-02：</b>本页 meta.roles 含 PlatformAuditor，但 <code>admin.apps.list/get</code> 不含 Auditor；审计角色进入本页后列表被读门控隐藏。</div>
+    <div class="gap-note"><b>冲突 C-08：</b>架构 E 节矩阵写 PlatformSecurity 平台强制下架「ok」（无第二审批）、PlatformAdmin「ok 第二审批」；AC-LST-04 与 state-machines §8 要求发起人不限角色一律双人。原型按 AC-LST-04 展示。</div>
+    <div class="gap-note"><b>冲突 C-09：</b>state-machines §3 写 <code>platform_offline → listed</code> 仅 PlatformAdmin；<code>admin.apps.restore</code> 授予 PlatformAdmin / PlatformSecurity。原型按 permissions.json 门控。</div>
+    <div class="gap-note"><b>缺口 G-24：</b>catalog §5 有 <code>admin.apps.suspend</code> 但没有 <code>admin.apps.unsuspend</code>（租户面有 <code>tenant.apps.unsuspend</code>）；state-machines §3 的 <code>suspended → active</code> 写「同上（TenantAdmin / Security）」。平台封禁的小程序在运营后台无法解封。</div>
+    <div class="gap-note"><b>缺口 G-04：</b><code>admin.host_apps.keys.revoke</code>（PlatformSecurity 跨租户立即吊销 Host Key）在 §6.3 没有承载页面，也没有跨租户 Host Key 列表读方法。</div>
+    <div class="gap-note"><b>缺口 G-21：</b>推荐位（featured slots）只有租户面 <code>tenant.featured.*</code>，运营后台无推荐位页面与方法。</div>
+  </section>
+
+  <!-- 详情抽屉（admin.apps.get） -->
+  <template id="tpl-detail">
+    <div data-read="admin.apps.get" data-read-label="小程序详情">
+      <p class="small muted">读 <code>admin.apps.get</code>（跨租户）</p>
+      <div class="desc c2">
+        <div><span class="k">app_id</span><span class="v"><code>mp_app_01J4XK8M</code></span></div>
+        <div><span class="k">app_alias</span><span class="v">xinghe-scan</span></div>
+        <div><span class="k">租户</span><span class="v">星河零售</span></div>
+        <div><span class="k">组织</span><span class="v">星河数科 <code>mp_org_01J1XS4Q</code></span></div>
+        <div><span class="k">类目</span><span class="v">零售 / 购物</span></div>
+        <div><span class="k">state / listing</span><span class="v">active / listed</span></div>
+        <div><span class="k">已批准能力</span><span class="v">file.upload, storage, payment.bridge</span></div>
+        <div><span class="k">已批准 scope</span><span class="v">openid, profile, phone</span></div>
+        <div><span class="k">宿主绑定</span><span class="v">星河 App（iOS / Android）、星河会员 H5</span></div>
+        <div><span class="k">revision</span><span class="v">31</span></div>
+      </div>
+      <h3 class="mt-16 mb-8">发布历史 release_event</h3>
+      <ul class="timeline small">
+        <li>rollout v5.0.0 → 10%<div class="when">2026-11-01 20:00 · zhao.lei</div></li>
+        <li class="ok">created stable v4.9.2 · version_code 76<div class="when">2026-10-12 10:30</div></li>
+        <li class="bad">rolled_back v4.9.1 → v4.9.0 内容（新 version_code 75）<div class="when">2026-10-08 22:14</div></li>
+      </ul>
+    </div>
+  </template>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

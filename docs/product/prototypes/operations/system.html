@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>系统 · Owl 运营后台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: system   path: /system   （consoles.md §6.3）
+  meta.roles: PlatformOps
+  读方法: admin.system.health、admin.system.metrics
+  按钮码: admin.system.settings（PATCH /settings，platform_settings，带 expected_revision）
+  用户故事: 无专属 US（架构 K「系统」、N「后端选择只读视图」；mp-server §14.7；ops/cicd-and-migrations L2 动态配置）
+-->
+<body data-route="system">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>系统</h1>
+      <p>实例健康、worker 租约、outbox 积压、指标快照、后端选择（只读）与平台动态配置 <code>platform_settings</code>。</p>
+      <div class="meta-line">读 <code>admin.system.health</code> <code>admin.system.metrics</code> · 写 <code>admin.system.settings</code></div>
+    </div>
+  </div>
+
+  <div data-tabs-root>
+    <div class="tabs collapsible" data-tabs data-sync-url>
+      <button data-tab="health">健康</button>
+      <button data-tab="metrics">指标</button>
+      <button data-tab="backends">后端选择</button>
+      <button data-tab="settings">平台设置</button>
+    </div>
+
+    <!-- ===== 健康 ===== -->
+    <div data-panel="health">
+      <section class="card" data-region="ready" data-read="admin.system.health" data-read-label="实例健康">
+        <div class="card-title"><h2>/ready 依赖检查 <span class="hint">admin.system.health · 本实例 api-7c9f-2</span></h2><span class="tag warning">degraded</span></div>
+        <div class="grid c6">
+          <div class="stat"><div class="label">PostgreSQL 17</div><div class="value ok-text" style="font-size:18px">✓ ok</div><div class="sub">3 ms · 主库</div></div>
+          <div class="stat"><div class="label">Redis 7</div><div class="value ok-text" style="font-size:18px">✓ ok</div><div class="sub">1 ms · 哨兵</div></div>
+          <div class="stat"><div class="label">S3 / MinIO</div><div class="value ok-text" style="font-size:18px">✓ ok</div><div class="sub">18 ms · HEAD</div></div>
+          <div class="stat"><div class="label">搜索（可选）</div><div class="value ok-text" style="font-size:18px">✓ ok</div><div class="sub">Typesense 3/3</div></div>
+          <div class="stat"><div class="label">分析（可选）</div><div class="value warn-text" style="font-size:18px">! slow</div><div class="sub">DuckDB p95 420 ms</div></div>
+          <div class="stat"><div class="label">审计</div><div class="value ok-text" style="font-size:18px">✓ ok</div><div class="sub">AUDIT_BACKEND=db</div></div>
+        </div>
+      </section>
+
+      <div class="grid c2">
+        <section class="card" data-region="leases" data-read="admin.system.health" data-read-label="worker 租约">
+          <div class="card-title"><h2>worker 租约 <span class="hint">mp_platform.worker_lease</span></h2></div>
+          <div class="table-wrap">
+            <table class="table" style="min-width:460px">
+              <thead><tr><th>name</th><th>holder</th><th>到期</th><th class="num hide-sm">fencing</th></tr></thead>
+              <tbody>
+                <tr><td class="mono small">analytics_flusher</td><td class="mono small">worker-5d2a-1</td><td><span data-countdown-sec="41"></span></td><td class="num hide-sm">18,204</td></tr>
+                <tr><td class="mono small">search_indexer</td><td class="mono small">worker-5d2a-2</td><td><span data-countdown-sec="52"></span></td><td class="num hide-sm">9,771</td></tr>
+                <tr><td class="mono small">search_rebuild</td><td class="mono small">worker-5d2a-2</td><td><span data-countdown-sec="33"></span></td><td class="num hide-sm">412</td></tr>
+                <tr><td class="mono small">notify_dispatcher</td><td class="mono small">worker-5d2a-1</td><td><span data-countdown-sec="57"></span></td><td class="num hide-sm">30,118</td></tr>
+                <tr><td class="mono small">async_job_runner</td><td class="mono small">worker-5d2a-3</td><td><span data-countdown-sec="12"></span></td><td class="num hide-sm">2,045</td></tr>
+                <tr class="row-muted"><td class="mono small">ttl_cleaner</td><td class="mono small">worker-5d2a-3</td><td><span class="danger-text">已过期 3 分钟 · 待接管</span></td><td class="num hide-sm">887</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card" data-region="outbox" data-read="admin.system.health" data-read-label="outbox 积压">
+          <div class="card-title"><h2>outbox 积压 <span class="hint">pending 行数</span></h2></div>
+          <div class="quota-row"><span class="small mono">search_outbox</span><div class="progress"><i style="width:14%"></i></div><span class="small">142</span></div>
+          <div class="quota-row"><span class="small mono">analytics_outbox</span><div class="progress warn"><i style="width:46%"></i></div><span class="small">2,318</span></div>
+          <div class="quota-row"><span class="small mono">notify（webhook）</span><div class="progress"><i style="width:8%"></i></div><span class="small">57</span></div>
+          <div class="quota-row"><span class="small mono">notify（mail）</span><div class="progress"><i style="width:3%"></i></div><span class="small">12</span></div>
+          <div class="quota-row"><span class="small mono">async_job</span><div class="progress"><i style="width:2%"></i></div><span class="small">3</span></div>
+          <p class="small muted mb-0">条形按告警阈值（5,000）归一；超过 80% 黄、95% 红。</p>
+        </section>
+      </div>
+    </div>
+
+    <!-- ===== 指标 ===== -->
+    <div data-panel="metrics">
+      <section class="card" data-region="metrics" data-read="admin.system.metrics" data-read-label="指标快照">
+        <div class="card-title"><h2>指标快照 <span class="hint">admin.system.metrics · 本实例注册表 mp_outbox_* / mp_worker_* / mp_http_*</span></h2><button class="btn sm" onclick="Owl.toast('已刷新快照','success')">刷新</button></div>
+        <div class="grid c4 mb-12">
+          <div class="stat"><div class="label">HTTP 请求 / 分钟</div><div class="value">18,420</div><div class="sub">mp_http_requests_total 速率</div></div>
+          <div class="stat"><div class="label">5xx 比例</div><div class="value ok-text">0.04%</div><div class="sub">近 5 分钟</div></div>
+          <div class="stat"><div class="label">p99 延迟</div><div class="value">212 ms</div><div class="sub">mp_http_request_duration_seconds</div></div>
+          <div class="stat"><div class="label">worker 失败</div><div class="value warn-text">3</div><div class="sub">mp_worker_failures_total（1h）</div></div>
+        </div>
+        <div class="mono-block">{
+  "instance": "api-7c9f-2",
+  "taken_at": "2026-11-02T06:31:40Z",
+  "mp_http_requests_total": { "2xx": 91822410, "4xx": 1204410, "5xx": 3622 },
+  "mp_http_request_duration_seconds": { "p50": 0.018, "p95": 0.094, "p99": 0.212 },
+  "mp_outbox_pending": { "search": 142, "analytics": 2318, "notify": 69 },
+  "mp_outbox_oldest_age_seconds": { "search": 4, "analytics": 12, "notify": 31 },
+  "mp_worker_lease_held": { "analytics_flusher": 1, "search_indexer": 1, "ttl_cleaner": 0 },
+  "mp_worker_failures_total": { "search_rebuild": 0, "async_job_runner": 1, "notify_dispatcher": 2 }
+}</div>
+        <p class="small muted">Prometheus 全量指标见 <code>/metrics</code>（内网 NetworkPolicy）；本接口只给本实例当前值快照。</p>
+      </section>
+    </div>
+
+    <!-- ===== 后端选择（只读） ===== -->
+    <div data-panel="backends">
+      <section class="card" aria-label="后端选择只读视图">
+        <div class="card-title"><h2>可插拔后端 <span class="hint">只读 · cargo feature + 运行期 *_BACKEND（架构 N 节）</span></h2></div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>类别</th><th>当前</th><th class="hide-sm">可选</th><th>选择方式</th></tr></thead>
+            <tbody>
+              <tr><td>权威数据库</td><td><span class="tag success">PostgreSQL 17</span></td><td class="hide-sm">ScyllaDB 5.4（仅仓储层，PG 仍权威）</td><td class="mono small">DATABASE_BACKEND=diesel</td></tr>
+              <tr><td>缓存 / 共享状态</td><td><span class="tag success">Redis 7 哨兵</span></td><td class="hide-sm">进程内 moka</td><td class="mono small">feature redis-cache</td></tr>
+              <tr><td>对象存储</td><td><span class="tag success">S3 直连（预签名）</span></td><td class="hide-sm">本地文件系统、S3 代理</td><td class="mono small">config/direct_s3.toml</td></tr>
+              <tr><td>消息总线</td><td><span class="tag success">Basu + PG outbox</span></td><td class="hide-sm">NATS</td><td class="mono small">MQ_BACKEND=basu</td></tr>
+              <tr><td>搜索引擎</td><td><span class="tag success">Typesense</span></td><td class="hide-sm">Meilisearch、关闭（PG ILIKE）</td><td class="mono small">SearchConfig.default_engine</td></tr>
+              <tr><td>向量嵌入</td><td><span class="tag success">LocalHttp</span></td><td class="hide-sm">OpenAI、关闭</td><td class="mono small">EmbeddingConfig.backend</td></tr>
+              <tr><td>统计分析</td><td><span class="tag success">DuckDB</span></td><td class="hide-sm">ClickHouse、none</td><td class="mono small">ANALYTICS_BACKEND=duckdb · <a href="analytics-ops.html">分析运维</a></td></tr>
+              <tr><td>审计日志</td><td><span class="tag success">数据库</span></td><td class="hide-sm">文件、Quickwit（异步镜像）</td><td class="mono small">AUDIT_BACKEND=db</td></tr>
+              <tr><td>可观测</td><td><span class="tag success">OTLP</span></td><td class="hide-sm">控制台 + 滚动 JSON 文件</td><td class="mono small">feature otel</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="small muted mb-0">PostgreSQL 承担 RLS、事务 outbox 与权威状态；其他后端都是缓存或投影。切换需改配置并滚动重启，本页不提供写入口。</p>
+      </section>
+    </div>
+
+    <!-- ===== 平台设置 ===== -->
+    <div data-panel="settings">
+      <section class="card" data-region="settings" data-form aria-label="平台设置">
+        <div class="card-title"><h2>platform_settings <span class="hint">PATCH /settings · expected_revision 按 key</span></h2></div>
+        <div class="gap-note"><b>缺口 G-26：</b><code>admin.system.settings</code> 只有 <code>PATCH /settings</code>，catalog 没有读取 platform_settings 的方法（无 GET），编辑器的初始值与各 key 的 <code>revision</code> 从哪里来未定义。原型假设随 <code>admin.system.health</code> 或另有读接口返回。</div>
+        <div class="alert info"><div class="grow">生效：各实例每 30 s（<code>PLATFORM_SETTINGS_REFRESH_SECS</code>）比对 revision 重载；写入同时 Redis <code>PUBLISH mp:settings:inval</code>，Redis 可用时 ≤ 1 s 生效。每次修改写 ADMIN 类审计（before / after）。</div></div>
+
+        <form class="form cols-2" onsubmit="return false">
+          <div class="field"><label>locales <span class="perm-code">rev 4</span></label><input type="text" value="zh-CN, en-US, ja-JP"><div class="help">平台支持语言；租户在套餐 max_locales 内启用子集</div></div>
+          <div class="field"><label>min_sdk_version <span class="perm-code">rev 9</span></label><input type="text" value="1.6.0"><div class="help">低于此版本的 SDK 返回 1006 SdkTooOld</div></div>
+          <div class="field"><label>default_plan_id <span class="perm-code">rev 2</span></label><select><option>基础版（plan_basic）</option><option selected>标准版（plan_standard）</option><option>企业版（plan_enterprise）</option></select></div>
+          <div class="field"><label>scope_catalog_revision <span class="perm-code">只读</span></label><input type="text" value="17" disabled><div class="help">由 <a href="oauth_scopes.html">scope 目录</a>（admin.scopes.*）维护</div></div>
+          <div class="field"><label>manifest_schema_version <span class="perm-code">rev 3</span></label><input type="text" value="2"></div>
+          <div class="field"><label>review_sla_hours <span class="perm-code">rev 5</span></label><input type="number" value="48" min="1"><div class="help">审核 due_at = 提交时间 + SLA</div></div>
+          <div class="field"><label>categories <span class="perm-code">rev 11</span></label><textarea>retail, medical, travel, education, mobility, finance, tools, lifestyle</textarea></div>
+          <div class="field"><label>file_content_types <span class="perm-code">rev 6</span></label><textarea>image/png, image/jpeg, image/webp, video/mp4, application/pdf</textarea></div>
+          <div class="field"><label>allow_review_relax <span class="perm-code">rev 1</span></label><label class="switch"><input type="checkbox"><span></span></label><div class="help">是否允许放宽审核（当前关闭）</div></div>
+          <div class="field"><label>i18n_keys / i18n.messages</label><div class="help">i18n_keys 随前端构建写入（只读）；后端词条在 <a href="i18n.html">后端词条</a> 页维护</div></div>
+          <div class="field"><label>im_blocklist <span class="perm-code">rev 2</span></label><textarea placeholder="每行一个词">（共 214 条，已折叠）</textarea></div>
+          <div class="field"><label>announcements <span class="perm-code">rev 8</span></label><textarea>[{"id":"an_31","title_i18n":{"zh-CN":"11 月 5 日 02:00–04:00 例行维护"},"published_at":"2026-11-01T00:00:00Z","expires_at":"2026-11-06T00:00:00Z"}]</textarea><div class="help">≤ 50 条；官网 public.announcements.list 读取，缓存 60 s</div></div>
+          <input type="hidden" name="expected_revision" value="per-key">
+          <div class="field span-2 row"><button class="btn primary" data-act data-perm="admin.system.settings" data-title="保存平台设置" data-target="platform_settings" data-ok="已保存（revision +1），≤ 30 s 全部实例生效">保存修改</button><span class="small muted">可用「下一次提交返回 → 3901」演示冲突</span></div>
+        </form>
+      </section>
+
+      <!-- 紧急开关 kill.* -->
+      <section class="card" aria-label="紧急开关">
+        <div class="card-title"><h2>紧急开关 kill.* <span class="hint">危险操作：禁用不隐藏</span></h2></div>
+        <div class="table-wrap">
+          <table class="table" style="min-width:560px">
+            <thead><tr><th>key</th><th>作用</th><th>状态</th><th>操作</th></tr></thead>
+            <tbody>
+              <tr><td class="mono small">kill.dist.search</td><td>关闭终端小程序搜索（dist.search 返回 3500）</td><td data-kill-state="kill.dist.search"><span class="tag success">关闭（正常）</span></td><td><button class="btn text danger" data-act data-danger data-perm="admin.system.settings" data-kill="kill.dist.search" data-title="开启 kill.dist.search" data-target="platform_settings.kill.dist.search" data-reason="required" data-confirm-name="kill.dist.search">开启</button></td></tr>
+              <tr><td class="mono small">kill.webhook.delivery</td><td>暂停开发者 Webhook 投递（积压保留）</td><td data-kill-state="kill.webhook.delivery"><span class="tag success">关闭（正常）</span></td><td><button class="btn text danger" data-act data-danger data-perm="admin.system.settings" data-kill="kill.webhook.delivery" data-title="开启 kill.webhook.delivery" data-target="platform_settings.kill.webhook.delivery" data-reason="required" data-confirm-name="kill.webhook.delivery">开启</button></td></tr>
+              <tr><td class="mono small">kill.package.upload</td><td>暂停全平台版本包上传</td><td data-kill-state="kill.package.upload"><span class="tag danger">已开启 · 10-31 由 高云</span></td><td><button class="btn text danger" data-act data-danger data-perm="admin.system.settings" data-kill="kill.package.upload" data-kill-off data-title="关闭 kill.package.upload" data-target="platform_settings.kill.package.upload" data-reason="required">关闭</button></td></tr>
+              <tr><td class="mono small">kill.cdn</td><td>停止签发 CDN 签名 URL（终端无法下载新包）</td><td data-kill-state="kill.cdn"><span class="tag success">关闭（正常）</span></td><td><button class="btn text danger" data-act data-danger data-perm="admin.system.settings" data-kill="kill.cdn" data-title="开启 kill.cdn" data-target="platform_settings.kill.cdn" data-reason="required" data-confirm-name="kill.cdn">开启</button></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="gap-note"><b>缺口 G-27：</b>kill.* 紧急开关影响全平台，但不在 state-machines §8 高危（第二审批）清单中；是否需要双人审批文档未说明。原型按普通 <code>admin.*</code> 写操作（step-up）处理。</div>
+      </section>
+    </div>
+  </div>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+  /* 成功后翻转 kill.* 状态（原型本地演示） */
+  Owl.on('admin.system.settings', function (el) {
+    var key = el.getAttribute('data-kill');
+    if (!key) return;
+    var cell = document.querySelector('[data-kill-state="' + key + '"]');
+    var turningOff = el.hasAttribute('data-kill-off');
+    cell.innerHTML = turningOff ? '<span class="tag success">关闭（正常）</span>' : '<span class="tag danger">已开启 · 刚刚由 ' + Owl.me().name + '</span>';
+    el.textContent = turningOff ? '开启' : '关闭';
+    el.setAttribute('data-title', (turningOff ? '开启 ' : '关闭 ') + key);
+    if (turningOff) { el.removeAttribute('data-kill-off'); el.setAttribute('data-confirm-name', key); }
+    else { el.setAttribute('data-kill-off', ''); el.removeAttribute('data-confirm-name'); }
+  });
+</script>
+</body>
+</html>

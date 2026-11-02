@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>双人审批 · Owl 运营后台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<!--
+  路由 key: approvals   path: /approvals   （consoles.md §6.3；meta.roles 文档写作“对应角色”，原型取 admin.approvals.list 角色 —— C-07）
+  meta.roles（原型）: PlatformAdmin、PlatformSecurity、PlatformAuditor
+  读方法: admin.approvals.list（Admin / Security / Auditor）
+  按钮码: admin.approvals.approve、admin.approvals.reject（Admin / Security；审批人 ≠ 申请人；approve 需 MFA step-up）
+  状态机: approval pending → approved → executed；pending → rejected / expired（24h）（state-machines §8，mp-server §14.6）
+  用户故事: AC-TNT-07/08、AC-LST-04、AC-ANA-05
+-->
+<body data-route="approvals">
+<main id="page">
+
+  <div class="page-head">
+    <div>
+      <h1>双人审批</h1>
+      <p>高危动作提交后返回 <code>3902 SecondApprovalRequired</code> 并在此登记。另一名具备审批角色者批准后，系统以审批人身份幂等执行原动作；执行失败则整个事务回滚、审批仍为 pending。</p>
+      <div class="meta-line">读 <code>admin.approvals.list</code> · 写 <code>admin.approvals.approve</code> <code>admin.approvals.reject</code> · 当前账号 <code data-me-user></code>（<span data-me-role></span>）</div>
+    </div>
+  </div>
+
+  <div class="grid c4 mb-12">
+    <div class="stat"><div class="label">待审批 pending</div><div class="value" id="cnt-pending">4</div><div class="sub">24h 内未处理将 expired</div></div>
+    <div class="stat"><div class="label">本人发起待审批</div><div class="value" id="cnt-mine">0</div><div class="sub">useApprovalStore · 15 s 轮询</div></div>
+    <div class="stat"><div class="label">近 7 天已执行</div><div class="value">6</div><div class="sub">executed</div></div>
+    <div class="stat"><div class="label">近 7 天拒绝 / 过期</div><div class="value">2 / 1</div><div class="sub">rejected / expired</div></div>
+  </div>
+
+  <section class="card" data-region="approvals" data-read="admin.approvals.list" data-read-label="审批队列" data-empty="没有待处理的审批" data-tenant-scope data-tabs-root>
+    <div class="tabs collapsible" data-tabs data-sync-url>
+      <button data-tab="pending">待审批 pending</button>
+      <button data-tab="approved">已批准 approved</button>
+      <button data-tab="executed">已执行 executed</button>
+      <button data-tab="rejected">已拒绝 rejected</button>
+      <button data-tab="expired">已过期 expired</button>
+    </div>
+
+    <!-- ===== pending ===== -->
+    <div data-panel="pending">
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>approval_id</th><th>动作 action</th><th>对象 resource_ref</th><th class="hide-sm">租户</th><th class="hide-md">载荷摘要</th><th>申请人</th><th class="hide-sm">允许审批人</th><th>expires_at</th><th>操作</th></tr></thead>
+          <tbody id="tb-pending">
+            <tr data-tenant="mp_tnt_01HZYC7Q" data-by="han.feng" data-approvers="PlatformAdmin,PlatformSecurity">
+              <td class="mono">apv_01J9S2KQ</td>
+              <td><code>tenant.suspend</code><span class="sub">admin.tenants.suspend</span></td>
+              <td class="mono">mp_tnt_01HZYC7Q</td><td class="hide-sm">蓝鲸出行</td>
+              <td class="hide-md small">reason：「多次被投诉违规收集位置信息，监管通报 37 号」</td>
+              <td><span class="avatar">韩</span>han.feng<span class="sub">PlatformSecurity · 10 分钟前</span></td>
+              <td class="hide-sm small">PlatformAdmin / PlatformSecurity</td>
+              <td><span data-countdown-min="1430"></span></td>
+              <td class="nowrap">
+                <button class="btn text" data-act data-perm="admin.approvals.approve" data-self="han.feng" data-self-reason="requested_by = me（审批人 ≠ 申请人，ck_two_person）" data-title="批准 · 封禁租户 蓝鲸出行" data-target="apv_01J9S2KQ" data-desc="&lt;p class='small'&gt;批准后立即以你的身份执行 &lt;code&gt;tenant.suspend&lt;/code&gt;：租户所有面返回 &lt;code&gt;1301&lt;/code&gt;，清单 &lt;code&gt;3301&lt;/code&gt;，&lt;code&gt;dist.launch.check&lt;/code&gt; 返回 &lt;code&gt;allowed=false, reason=suspended&lt;/code&gt;（AC-TNT-08）。&lt;/p&gt;" data-ok="已批准并执行（approved → executed）">批准</button>
+                <button class="btn text danger" data-act data-danger data-perm="admin.approvals.reject" data-self="han.feng" data-self-reason="requested_by = me（审批人 ≠ 申请人，ck_two_person）" data-title="拒绝 · 封禁租户 蓝鲸出行" data-target="apv_01J9S2KQ" data-reason="required" data-ok="已拒绝（pending → rejected），原动作不执行">拒绝</button>
+              </td>
+            </tr>
+            <tr data-tenant="mp_tnt_01HZYA2M" data-by="lin.xiao" data-approvers="PlatformAdmin,PlatformSecurity">
+              <td class="mono">apv_01J9S1DM</td>
+              <td><code>app.force_offline</code><span class="sub">admin.apps.force_offline</span></td>
+              <td class="mono">mp_app_01J7QH2K</td><td class="hide-sm">青禾医疗</td>
+              <td class="hide-md small">reason：「v2.3.2 支付页存在未声明外跳」<span class="sub">原型：先把「下一次提交返回」设为 3103 再批准，演示 execute 失败 → 事务回滚、仍为 pending</span></td>
+              <td><span class="avatar">林</span>lin.xiao<span class="sub">PlatformAdmin · 1 小时前</span></td>
+              <td class="hide-sm small">PlatformAdmin / PlatformSecurity</td>
+              <td><span data-countdown-min="1370"></span></td>
+              <td class="nowrap">
+                <button class="btn text" data-act data-perm="admin.approvals.approve" data-self="lin.xiao" data-self-reason="requested_by = me（审批人 ≠ 申请人，ck_two_person）" data-title="批准 · 平台强制下架 青禾挂号" data-target="apv_01J9S1DM" data-ok="已批准并执行：listing → platform_offline">批准</button>
+                <button class="btn text danger" data-act data-danger data-perm="admin.approvals.reject" data-self="lin.xiao" data-self-reason="requested_by = me（审批人 ≠ 申请人，ck_two_person）" data-title="拒绝 · 平台强制下架 青禾挂号" data-target="apv_01J9S1DM" data-reason="required" data-ok="已拒绝">拒绝</button>
+              </td>
+            </tr>
+            <tr data-tenant="mp_tnt_00000000" data-by="gao.yun" data-approvers="PlatformOps,PlatformAdmin">
+              <td class="mono">apv_01J9RZ7W</td>
+              <td><code>analytics.backend_switch</code><span class="sub">admin.analytics.backend.switch</span></td>
+              <td class="mono">analytics:backend</td><td class="hide-sm">system tenant</td>
+              <td class="hide-md small"><code>{to: "clickhouse"}</code> · 预检 health 通过、DDL 已建；双写 7 天</td>
+              <td><span class="avatar">高</span>gao.yun<span class="sub">PlatformOps · 3 小时前</span></td>
+              <td class="hide-sm small">PlatformOps / PlatformAdmin<span class="sub danger-text">实际可调 approve：仅 PlatformAdmin（C-06）</span></td>
+              <td><span data-countdown-min="1250"></span></td>
+              <td class="nowrap">
+                <button class="btn text" data-act data-perm="admin.approvals.approve" data-self="gao.yun" data-self-reason="requested_by = me" data-title="批准 · 分析后端切换到 ClickHouse" data-target="apv_01J9RZ7W" data-ok="已批准并执行：secondary=clickhouse，开始双写">批准</button>
+                <button class="btn text danger" data-act data-danger data-perm="admin.approvals.reject" data-self="gao.yun" data-self-reason="requested_by = me" data-title="拒绝 · 分析后端切换" data-target="apv_01J9RZ7W" data-reason="required" data-ok="已拒绝">拒绝</button>
+              </td>
+            </tr>
+            <tr data-tenant="mp_tnt_00000000" data-by="gao.yun" data-approvers="PlatformOps,PlatformAdmin">
+              <td class="mono">apv_01J9RY3P</td>
+              <td><code>signing_key.emergency_rotate</code><span class="sub">admin.signing_keys.rotate{emergency:true}</span></td>
+              <td class="mono">kid: owl-2026-09-a</td><td class="hide-sm">system tenant（平台默认密钥）</td>
+              <td class="hide-md small">疑似泄露：立即 next → current，旧 key 立即移出 JWKS（SEV2）</td>
+              <td><span class="avatar">高</span>gao.yun<span class="sub">PlatformOps · 40 分钟前</span></td>
+              <td class="hide-sm small">PlatformOps / PlatformAdmin<span class="sub danger-text">实际可调 approve：仅 PlatformAdmin（C-06）</span></td>
+              <td><span data-countdown-min="1400"></span></td>
+              <td class="nowrap">
+                <button class="btn text" data-act data-perm="admin.approvals.approve" data-self="gao.yun" data-self-reason="requested_by = me" data-title="批准 · 签名密钥紧急轮换" data-target="apv_01J9RY3P" data-ok="已批准并执行：新 key 生效，旧 key 已移出 JWKS">批准</button>
+                <button class="btn text danger" data-act data-danger data-perm="admin.approvals.reject" data-self="gao.yun" data-self-reason="requested_by = me" data-title="拒绝 · 签名密钥紧急轮换" data-target="apv_01J9RY3P" data-reason="required" data-ok="已拒绝">拒绝</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small muted mt-8" id="session-note" hidden>含本次会话中你在其他页面发起的待审批项（黄色高亮 = 本人发起）。</p>
+    </div>
+
+    <!-- ===== approved（中间态） ===== -->
+    <div data-panel="approved">
+      <div class="state-box">
+        <h4>暂无 approved 状态的审批</h4>
+        <p><code>approved</code> 与 <code>executed</code> 在同一事务内完成（mp-server §14.6），通常只在执行进行中短暂可见；执行失败会整体回滚为 pending。</p>
+      </div>
+    </div>
+
+    <!-- ===== executed ===== -->
+    <div data-panel="executed">
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>approval_id</th><th>动作</th><th>对象</th><th class="hide-sm">租户</th><th>申请人</th><th>审批人</th><th>executed_at</th></tr></thead>
+          <tbody id="tb-executed">
+            <tr data-tenant="mp_tnt_01HZYC7Q"><td class="mono">apv_01J9H4QX</td><td><code>app.force_offline</code></td><td class="mono">mp_app_01J3LJ6C</td><td class="hide-sm">蓝鲸出行</td><td>han.feng</td><td>lin.xiao</td><td>2026-10-27 15:42</td></tr>
+            <tr data-tenant="mp_tnt_01HZYC7Q"><td class="mono">apv_01J9J0AB</td><td><code>tenant.suspend</code></td><td class="mono">mp_tnt_01HZYC7Q</td><td class="hide-sm">蓝鲸出行</td><td>han.feng</td><td>lin.xiao</td><td>2026-10-28 09:10</td></tr>
+            <tr data-tenant="mp_tnt_01HZY8XK"><td class="mono">apv_01J9E7MN</td><td><code>org.suspend_cross_tenant</code></td><td class="mono">mp_org_01J3WB8E</td><td class="hide-sm">星河零售</td><td>lin.xiao</td><td>han.feng</td><td>2026-10-20 18:03</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ===== rejected ===== -->
+    <div data-panel="rejected">
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>approval_id</th><th>动作</th><th>对象</th><th>申请人</th><th>拒绝人</th><th>原因</th><th>时间</th></tr></thead>
+          <tbody>
+            <tr data-tenant="mp_tnt_01HZYG9W"><td class="mono">apv_01J9K2RT</td><td><code>app.force_offline</code></td><td class="mono">mp_app_01J5YS7T</td><td>lin.xiao</td><td>han.feng</td><td>「租户已自行下架，无需平台介入」</td><td>2026-10-30 11:20</td></tr>
+            <tr data-tenant="mp_tnt_01HZYA2M"><td class="mono">apv_01J9L8CD</td><td><code>tenant.tombstone</code></td><td class="mono">mp_tnt_01HZYA2M</td><td>lin.xiao</td><td>han.feng</td><td>「合同未到期，需法务确认」</td><td>2026-10-31 16:05</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ===== expired ===== -->
+    <div data-panel="expired">
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>approval_id</th><th>动作</th><th>对象</th><th>申请人</th><th>expires_at</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr data-tenant="mp_tnt_01HZY8XK"><td class="mono">apv_01J98ZQ1</td><td><code>app.force_offline</code></td><td class="mono">mp_app_01J6XH2B</td><td>han.feng</td><td>2026-10-19 08:00</td><td class="small">24h 内无人处理 → <code>ttl_cleaner</code> 置 expired，不执行；需重新发起</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-title"><h2>审批规则</h2></div>
+    <ul class="small">
+      <li>审批人 ≠ 申请人：本人发起的行高亮，批准 / 拒绝按钮禁用并标 <code>requested_by = me</code>（DB 约束 <code>ck_two_person</code> 兜底，否则 <code>1103</code>）。</li>
+      <li>批准需 5 分钟内 MFA step-up（<code>admin.approvals.approve</code> 在 authn-authz §7 敏感动作清单中）。</li>
+      <li>审批人角色 ∈ 发起该动作所需角色或 platform_admin（mp-server §14.6）。</li>
+      <li>PlatformAuditor 只读：可查看队列，无批准 / 拒绝按钮。</li>
+    </ul>
+    <div class="gap-note"><b>冲突 C-06：</b>mp-server §14.6 规定审批人 = 发起所需角色或 platform_admin，authn-authz §7 写「同级或 PlatformAdmin」；但 <code>admin.approvals.approve</code> 只授予 PlatformAdmin / PlatformSecurity。PlatformOps 发起的分析后端切换、签名密钥紧急轮换，实际只有 PlatformAdmin 能批准；PlatformSecurity 能调用 approve 却不在这两类动作的允许审批人中。</div>
+    <div class="gap-note"><b>冲突 C-07：</b>§6.3 本路由 meta.roles 写作「对应角色」。PlatformOps / Finance / Reviewer 发起的审批（分析切换、紧急轮换、实时窗凭据）无 <code>admin.approvals.list</code> 权限，useApprovalStore 无法轮询自己的审批状态，本页对其不可见。</div>
+    <div class="gap-note"><b>缺口 G-11：</b><code>admin.approvals.list</code> 未定义过滤参数（state / mine / action），也没有 <code>admin.approvals.get</code>；前端只能整页拉取（page_size=200）后在客户端按 approval_id 匹配。</div>
+  </section>
+
+</main>
+<script src="assets/perms.js"></script>
+<script src="assets/app.js"></script>
+<script>
+  /* 页面脚本：合并本会话发起的待审批、本人行高亮、审批人角色检查、批准/拒绝后的行状态 */
+  (function () {
+    var ACTION = {
+      'admin.tenants.suspend': 'tenant.suspend', 'admin.tenants.unsuspend': 'tenant.unsuspend', 'admin.tenants.tombstone': 'tenant.tombstone',
+      'admin.apps.force_offline': 'app.force_offline', 'admin.developer_orgs.suspend': 'org.suspend_cross_tenant',
+      'admin.signing_keys.rotate': 'signing_key.emergency_rotate', 'admin.analytics.backend.switch': 'analytics.backend_switch',
+      'admin.realtime.credentials.issue': 'realtime.credentials.issue'
+    };
+    var APPROVERS = { 'admin.analytics.backend.switch': 'PlatformOps,PlatformAdmin', 'admin.signing_keys.rotate': 'PlatformOps,PlatformAdmin', 'admin.realtime.credentials.issue': 'PlatformAdmin,PlatformSecurity' };
+
+    document.addEventListener('DOMContentLoaded', function () {
+      var tb = document.getElementById('tb-pending');
+      var items = Owl.pending();
+      items.slice().reverse().forEach(function (p) {
+        var e = Owl.esc;
+        var tr = document.createElement('tr');
+        tr.setAttribute('data-by', p.by);
+        tr.setAttribute('data-approvers', APPROVERS[p.code] || 'PlatformAdmin,PlatformSecurity');
+        tr.innerHTML = '<td class="mono">' + e(p.id) + '</td><td><code>' + e(ACTION[p.code] || p.code) + '</code><span class="sub">' + e(p.code) + '</span></td><td class="mono">' + e(p.target || '—') + '</td><td class="hide-sm">—</td>' +
+          '<td class="hide-md small">' + e(p.title) + '（本次会话发起）</td><td><span class="avatar">' + e(p.by.slice(0, 1).toUpperCase()) + '</span>' + e(p.by) + '<span class="sub">' + e(p.role) + ' · 刚刚</span></td>' +
+          '<td class="hide-sm small">' + e((APPROVERS[p.code] || 'PlatformAdmin,PlatformSecurity').replace(',', ' / ')) + '</td><td><span data-countdown-min="1440"></span></td>' +
+          '<td class="nowrap"><button class="btn text" data-act data-perm="admin.approvals.approve" data-self="' + e(p.by) + '" data-self-reason="requested_by = me（审批人 ≠ 申请人，ck_two_person）" data-title="批准 · ' + e(p.title) + '" data-target="' + e(p.id) + '" data-ok="已批准并执行">批准</button> ' +
+          '<button class="btn text danger" data-act data-danger data-perm="admin.approvals.reject" data-self="' + e(p.by) + '" data-self-reason="requested_by = me（审批人 ≠ 申请人，ck_two_person）" data-title="拒绝 · ' + e(p.title) + '" data-target="' + e(p.id) + '" data-reason="required" data-ok="已拒绝">拒绝</button></td>';
+        tb.insertBefore(tr, tb.firstChild);
+      });
+      if (items.length) document.getElementById('session-note').hidden = false;
+      document.getElementById('cnt-pending').textContent = tb.children.length;
+      Owl.regate(tb);
+    });
+
+    document.addEventListener('owl:render', function (e) {
+      var u = e.detail.user, role = e.detail.role, mine = 0;
+      document.querySelectorAll('#tb-pending tr').forEach(function (tr) {
+        var isMine = tr.getAttribute('data-by') === u;
+        tr.classList.toggle('mine', isMine);
+        if (isMine) mine++;
+        // 审批人角色检查（C-06）：允许审批人列表不含当前角色时禁用批准
+        var allowed = (tr.getAttribute('data-approvers') || '').split(',');
+        var ap = tr.querySelector('[data-perm="admin.approvals.approve"]');
+        if (ap && !isMine && Owl.hasAuth('admin.approvals.approve') && allowed.indexOf(role) < 0) {
+          ap.disabled = true;
+          ap.title = '该动作允许审批人为 ' + allowed.join(' / ') + '（mp-server §14.6），当前 ' + role + '；服务端将返回 1103';
+        }
+      });
+      document.getElementById('cnt-mine').textContent = mine;
+    });
+
+    function finish(el, stateHtml, toExecuted) {
+      var tr = el.closest('tr'); if (!tr) return;
+      var id = tr.firstElementChild.textContent.trim();
+      Owl.clearPending(id);
+      tr.lastElementChild.innerHTML = stateHtml;
+      if (toExecuted) {
+        var row = document.createElement('tr');
+        row.innerHTML = '<td class="mono">' + Owl.esc(id) + '</td><td>' + tr.children[1].innerHTML + '</td><td class="mono">' + tr.children[2].textContent + '</td><td class="hide-sm">' + tr.children[3].textContent + '</td><td>' + Owl.esc(tr.getAttribute('data-by')) + '</td><td>' + Owl.esc(Owl.me().user) + '</td><td>刚刚</td>';
+        document.getElementById('tb-executed').insertBefore(row, document.getElementById('tb-executed').firstChild);
+      }
+      tr.classList.add('row-muted');
+    }
+    Owl.on('admin.approvals.approve', function (el) { finish(el, '<span class="tag success">executed</span>', true); });
+    Owl.on('admin.approvals.reject', function (el) { finish(el, '<span class="tag muted">rejected</span>', false); });
+  })();
+</script>
+</body>
+</html>

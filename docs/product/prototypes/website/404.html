@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>页面不存在</title>
+<meta name="description" content="原型：404（route 404，soybean views/_builtin/404 搬用）">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- ===== 全局顶栏（官网公共） ===== -->
+<a class="skip-link" href="#main">跳到正文</a>
+<header class="site-header">
+  <div class="container bar">
+    <a class="brand" href="home.html" aria-label="Owl 首页"><svg viewBox="0 0 32 32" aria-hidden="true" width="32" height="32"><rect width="32" height="32" rx="8" fill="var(--c-primary)"/><path d="M7 8 L12 12 L20 12 L25 8 L25 22 Q16 29 7 22 Z" fill="#fff"/><circle cx="12.5" cy="17" r="3.4" fill="var(--c-accent)"/><circle cx="19.5" cy="17" r="3.4" fill="var(--c-accent)"/><circle cx="12.5" cy="17" r="1.5" fill="#1d2333"/><circle cx="19.5" cy="17" r="1.5" fill="#1d2333"/><path d="M15 20.5 L16 22.5 L17 20.5 Z" fill="var(--c-accent)"/></svg><span>Owl</span></a>
+    <nav class="nav" id="site-nav" aria-label="主导航">
+      <a href="home.html" data-i18n="nav.home">首页</a>
+      <a href="pricing.html" data-i18n="nav.pricing">套餐</a>
+      <a href="docs.html" data-i18n="nav.docs">文档中心</a>
+      <a href="announcements.html" data-i18n="nav.announcements">公告</a>
+      <a class="show-sm" href="apply.html">申请开通</a>
+      <a class="show-sm" href="https://developer.example.com/login">开发者平台登录 / 注册</a>
+      <a class="show-sm" href="https://console.example.com/login">租户管理平台登录</a>
+    </nav>
+    <div class="header-actions">
+      <label class="sr-only" for="lang-none">语言</label>
+      <select id="lang-none" class="lang-select" data-lang-switch title="语言（public.locales.get）">
+        <option value="zh-CN">简体中文</option><option value="en-US">English</option><option value="ja-JP">日本語</option>
+      </select>
+      <div class="dropdown hide-sm" data-dropdown>
+        <button class="btn ghost" type="button" aria-haspopup="true" aria-expanded="false" data-i18n="nav.login">登录 / 注册</button>
+        <div class="dropdown-menu" role="menu">
+          <a role="menuitem" href="https://developer.example.com/login">开发者平台登录<small>developer.example.com</small></a>
+          <a role="menuitem" href="https://developer.example.com/login/register">注册开发者账号<small>注册后需验证邮箱</small></a>
+          <a role="menuitem" href="https://console.example.com/login">租户管理平台登录<small>console.example.com 或租户自定义域名</small></a>
+        </div>
+      </div>
+      <a class="btn primary hide-sm" href="apply.html" data-i18n="nav.apply">申请开通</a>
+      <button class="btn nav-toggle" type="button" data-nav-toggle aria-controls="site-nav" aria-expanded="false" aria-label="打开菜单">☰</button>
+    </div>
+  </div>
+</header>
+
+<main id="main" class="container">
+  <!-- ===== 404 结果页 ===== -->
+  <section class="result" style="padding:80px 16px">
+    <svg viewBox="0 0 96 96" aria-hidden="true" style="width:140px;height:140px">
+      <!-- 猫头鹰歪头 -->
+      <g transform="rotate(-12 48 50)">
+        <path d="M22 26 L32 34 L64 34 L74 26 L74 66 Q48 86 22 66 Z" fill="var(--c-primary)"/>
+        <circle cx="37" cy="50" r="10" fill="#fff"/><circle cx="59" cy="50" r="10" fill="#fff"/>
+        <circle cx="39" cy="51" r="4" fill="#1d2333"/><circle cx="57" cy="51" r="4" fill="#1d2333"/>
+        <path d="M45 60 L48 66 L51 60 Z" fill="var(--c-accent)"/>
+      </g>
+    </svg>
+    <h1 style="font-size:32px">页面不存在</h1>
+    <p>你访问的页面可能已被移除，或链接有误。</p>
+    <div class="row" style="justify-content:center"><a class="btn primary" href="home.html">返回首页</a><a class="btn" href="docs.html">去文档中心</a></div>
+  </section>
+</main>
+
+<!-- ===== 全局页脚（官网公共） ===== -->
+<footer class="site-footer">
+  <div class="container">
+    <div class="cols">
+      <div><a class="brand" href="home.html"><svg viewBox="0 0 32 32" aria-hidden="true" width="32" height="32"><rect width="32" height="32" rx="8" fill="var(--c-primary)"/><path d="M7 8 L12 12 L20 12 L25 8 L25 22 Q16 29 7 22 Z" fill="#fff"/><circle cx="12.5" cy="17" r="3.4" fill="var(--c-accent)"/><circle cx="19.5" cy="17" r="3.4" fill="var(--c-accent)"/><circle cx="12.5" cy="17" r="1.5" fill="#1d2333"/><circle cx="19.5" cy="17" r="1.5" fill="#1d2333"/><path d="M15 20.5 L16 22.5 L17 20.5 Z" fill="var(--c-accent)"/></svg><span>Owl</span></a><p class="muted small" style="margin-top:8px">多租户小程序 SaaS 开放平台</p></div>
+      <div><h4>产品</h4><ul><li><a href="home.html">首页</a></li><li><a href="pricing.html">套餐</a></li><li><a href="announcements.html">公告</a></li></ul></div>
+      <div><h4>开发者</h4><ul><li><a href="docs.html">文档中心</a></li><li><a href="docs.html#downloads">SDK 与工具</a></li><li><a href="https://developer.example.com/login/register">注册开发者</a></li><li><a href="https://developer.example.com/login">开发者平台</a></li></ul></div>
+      <div><h4>企业客户</h4><ul><li><a href="apply.html">申请开通</a></li><li><a href="https://console.example.com/login">租户管理平台</a></li></ul></div>
+    </div>
+    <p class="legal">© 2026 Owl · 原型示例域名均为 example.com · <a href="index.html">原型目录</a></p>
+  </div>
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>

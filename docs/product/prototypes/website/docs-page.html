@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>宿主接入快速开始</title>
+<meta name="description" content="原型：文档中心文章页样例（/docs/zh-CN/host/quickstart，VitePress 产物）">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- ===== 全局顶栏（官网公共） ===== -->
+<a class="skip-link" href="#main">跳到正文</a>
+<header class="site-header">
+  <div class="container bar">
+    <a class="brand" href="home.html" aria-label="Owl 首页"><svg viewBox="0 0 32 32" aria-hidden="true" width="32" height="32"><rect width="32" height="32" rx="8" fill="var(--c-primary)"/><path d="M7 8 L12 12 L20 12 L25 8 L25 22 Q16 29 7 22 Z" fill="#fff"/><circle cx="12.5" cy="17" r="3.4" fill="var(--c-accent)"/><circle cx="19.5" cy="17" r="3.4" fill="var(--c-accent)"/><circle cx="12.5" cy="17" r="1.5" fill="#1d2333"/><circle cx="19.5" cy="17" r="1.5" fill="#1d2333"/><path d="M15 20.5 L16 22.5 L17 20.5 Z" fill="var(--c-accent)"/></svg><span>Owl</span></a>
+    <nav class="nav" id="site-nav" aria-label="主导航">
+      <a href="home.html" data-i18n="nav.home">首页</a>
+      <a href="pricing.html" data-i18n="nav.pricing">套餐</a>
+      <a href="docs.html" data-i18n="nav.docs" aria-current="page">文档中心</a>
+      <a href="announcements.html" data-i18n="nav.announcements">公告</a>
+      <a class="show-sm" href="apply.html">申请开通</a>
+      <a class="show-sm" href="https://developer.example.com/login">开发者平台登录 / 注册</a>
+      <a class="show-sm" href="https://console.example.com/login">租户管理平台登录</a>
+    </nav>
+    <div class="header-actions">
+      <label class="sr-only" for="lang-docs">语言</label>
+      <select id="lang-docs" class="lang-select" data-lang-switch title="语言（public.locales.get）">
+        <option value="zh-CN">简体中文</option><option value="en-US">English</option><option value="ja-JP">日本語</option>
+      </select>
+      <div class="dropdown hide-sm" data-dropdown>
+        <button class="btn ghost" type="button" aria-haspopup="true" aria-expanded="false" data-i18n="nav.login">登录 / 注册</button>
+        <div class="dropdown-menu" role="menu">
+          <a role="menuitem" href="https://developer.example.com/login">开发者平台登录<small>developer.example.com</small></a>
+          <a role="menuitem" href="https://developer.example.com/login/register">注册开发者账号<small>注册后需验证邮箱</small></a>
+          <a role="menuitem" href="https://console.example.com/login">租户管理平台登录<small>console.example.com 或租户自定义域名</small></a>
+        </div>
+      </div>
+      <a class="btn primary hide-sm" href="apply.html" data-i18n="nav.apply">申请开通</a>
+      <button class="btn nav-toggle" type="button" data-nav-toggle aria-controls="site-nav" aria-expanded="false" aria-label="打开菜单">☰</button>
+    </div>
+  </div>
+</header>
+
+<div class="container docs-layout">
+  <!-- ===== 左侧：文档导航 ===== -->
+  <nav class="docs-side" aria-label="文档导航">
+    <h4>宿主接入</h4>
+    <a href="docs-page.html" aria-current="page">快速开始</a>
+    <a href="#hostkey">Host Key 签名与轮换</a>
+    <a href="#identity">用户来源</a>
+    <h4>小程序开发</h4>
+    <a href="https://github.com/didi/dimina" rel="noopener">dimina 开发文档 ↗</a>
+    <a href="#package">上传包结构</a>
+    <h4>命令行工具</h4>
+    <a href="#cli">mp-cli</a>
+    <h4>API</h4>
+    <a href="#oauth">授权码 + PKCE</a>
+    <a href="#oauth">scope 一览</a>
+    <h4>审核规范</h4>
+    <a href="docs.html">审核流程</a>
+    <h4>下载</h4>
+    <a href="docs.html#downloads">SDK 与工具</a>
+  </nav>
+
+  <!-- ===== 正文 ===== -->
+  <main id="main" class="docs-article">
+    <p class="small muted"><a href="docs.html">文档中心</a> / 宿主接入 / 快速开始</p>
+    <h1 style="font-size:32px">快速开始：5 步接入宿主 App</h1>
+    <p class="muted">适用角色：租户管理员、宿主 App 接入负责人。预计阅读 8 分钟。</p>
+
+    <div class="alert info"><span class="alert-icon" aria-hidden="true">i</span><div class="alert-body"><p>开始前，请确认你的企业已<a href="apply.html">开通租户</a>，并能登录租户管理平台。</p></div></div>
+
+    <h2 id="register">1. 登记宿主 App</h2>
+    <p>在租户管理平台"宿主 App"中登记平台、包名 / BundleId 与用户来源。可登记的宿主 App 数量受套餐限制（基础版 1 个、标准版 5 个）。</p>
+
+    <h2 id="hostkey">2. 签发 Host Key</h2>
+    <p>宿主 App 接入负责人签发 Host Key。<b>密钥只在签发时显示一次</b>，请立即妥善保存。</p>
+    <table>
+      <thead><tr><th>操作</th><th>效果</th></tr></thead>
+      <tbody>
+        <tr><td>轮换</td><td>新 Key 立即生效，旧 Key 保留 7 天过渡期，之后失效</td></tr>
+        <tr><td>吊销</td><td>该 Key 签名的请求立即被拒绝</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="sdk">3. 集成 SDK（Android 示例）</h2>
+<pre><code>MpPlatform.init(context, MpConfig(
+    hostKey = "hk_xxx", baseUrl = "https://dist.example.com", locale = "zh-CN",
+    identity = HostIdentity.Mapped { hostUserTokenProvider() },
+    modules = setOf(Auth, User, File, Media, Store, Request, Update),
+))
+Dimina.init(context, Dimina.DiminaConfig.Builder().addApiNamespace("mp").build())
+MpPlatform.registerExtModules(Dimina.getInstance())</code></pre>
+
+    <h2 id="identity">4. 选择用户来源</h2>
+    <ul>
+      <li><b>宿主映射</b>：用宿主 App 自有登录态换取平台用户身份。</li>
+      <li><b>平台原生账号</b>：SDK 自带注册 / 登录界面，支持手机 / 邮箱 + 口令或验证码。</li>
+    </ul>
+
+    <h2 id="launch">5. 打开小程序</h2>
+<pre><code>val mp = MiniProgram(appId = "mp_app_abc", name = "示例", path = null,
+    updateManifestUrl = MpPlatform.manifestUrl("mp_app_abc"), scene = 1001)
+MpPlatform.launch(activity, mp)</code></pre>
+    <p>SDK 会在启动前做上架与封禁检查；小程序已下架时拒绝启动。</p>
+
+    <h2 id="package">附：上传包结构</h2>
+<pre><code>main/
+  app-config.json   # 必需
+  logic.js          # 必需
+  app.css
+  static/
+sub_&lt;root&gt;/          # 分包，各自 logic.js
+config.json         # 可选</code></pre>
+    <p>文件数 ≤ 5000，禁止 <code>..</code> 路径；包体积上限见<a href="pricing.html">套餐</a>。</p>
+
+    <h2 id="cli">附：mp-cli</h2>
+<pre><code>dmcc build -c src -s dist
+mp-cli upload</code></pre>
+    <div class="todo-note"><strong>待确认：</strong>mp-cli 的安装方式、登录方式与完整参数源文档未定义，此处仅示意命令。</div>
+
+    <h2 id="oauth">附：授权 scope 一览</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>scope</th><th>含义</th><th>需用户同意</th></tr></thead>
+        <tbody>
+          <tr><td><code>openid</code></td><td>本小程序 openid</td><td>否（静默）</td></tr>
+          <tr><td><code>unionid</code></td><td>同一开发者组织下的 unionid</td><td>否</td></tr>
+          <tr><td><code>profile</code></td><td>昵称、头像、语言</td><td>是</td></tr>
+          <tr><td><code>phone</code> / <code>email</code></td><td>手机号 / 邮箱</td><td>是，每次确认</td></tr>
+          <tr><td><code>file.read</code> / <code>file.write</code></td><td>读写用户在本小程序的文件</td><td>是</td></tr>
+          <tr><td><code>store.sync</code></td><td>云端同步本小程序存储</td><td>是</td></tr>
+          <tr><td><code>im.session</code></td><td>与用户建立客服 / 通知会话</td><td>是</td></tr>
+          <tr><td><code>p2p</code></td><td>与其他设备 / 用户直连</td><td>是</td></tr>
+          <tr><td><code>offline_access</code></td><td>签发 refresh token</td><td>是</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <hr style="border:0;border-top:1px solid var(--c-border);margin:32px 0 16px">
+    <div class="row" style="justify-content:space-between"><a href="docs.html">‹ 文档中心</a><a href="#hostkey">Host Key 签名与轮换 ›</a></div>
+  </main>
+
+  <!-- ===== 右侧：本页目录 ===== -->
+  <aside class="docs-toc" aria-label="本页目录">
+    <b class="small">本页目录</b>
+    <a href="#register">登记宿主 App</a>
+    <a href="#hostkey">签发 Host Key</a>
+    <a href="#sdk">集成 SDK</a>
+    <a href="#identity">选择用户来源</a>
+    <a href="#launch">打开小程序</a>
+    <a href="#package">上传包结构</a>
+    <a href="#cli">mp-cli</a>
+    <a href="#oauth">scope 一览</a>
+  </aside>
+</div>
+
+<!-- ===== 全局页脚（官网公共） ===== -->
+<footer class="site-footer">
+  <div class="container">
+    <div class="cols">
+      <div><a class="brand" href="home.html"><svg viewBox="0 0 32 32" aria-hidden="true" width="32" height="32"><rect width="32" height="32" rx="8" fill="var(--c-primary)"/><path d="M7 8 L12 12 L20 12 L25 8 L25 22 Q16 29 7 22 Z" fill="#fff"/><circle cx="12.5" cy="17" r="3.4" fill="var(--c-accent)"/><circle cx="19.5" cy="17" r="3.4" fill="var(--c-accent)"/><circle cx="12.5" cy="17" r="1.5" fill="#1d2333"/><circle cx="19.5" cy="17" r="1.5" fill="#1d2333"/><path d="M15 20.5 L16 22.5 L17 20.5 Z" fill="var(--c-accent)"/></svg><span>Owl</span></a><p class="muted small" style="margin-top:8px">多租户小程序 SaaS 开放平台</p></div>
+      <div><h4>产品</h4><ul><li><a href="home.html">首页</a></li><li><a href="pricing.html">套餐</a></li><li><a href="announcements.html">公告</a></li></ul></div>
+      <div><h4>开发者</h4><ul><li><a href="docs.html">文档中心</a></li><li><a href="docs.html#downloads">SDK 与工具</a></li><li><a href="https://developer.example.com/login/register">注册开发者</a></li><li><a href="https://developer.example.com/login">开发者平台</a></li></ul></div>
+      <div><h4>企业客户</h4><ul><li><a href="apply.html">申请开通</a></li><li><a href="https://console.example.com/login">租户管理平台</a></li></ul></div>
+    </div>
+    <p class="legal">© 2026 Owl · 原型示例域名均为 example.com · <a href="index.html">原型目录</a></p>
+  </div>
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>
