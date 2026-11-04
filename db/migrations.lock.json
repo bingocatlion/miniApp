@@ -42,6 +42,8 @@
     "core/2026-11-04-000018_0018_keep_audit_archive_receipts/up.sql": "67cd4a4373996afece128b6f5fca7a31b4e3133872cc1c34cac5b4472b5555a1",
     "core/2026-11-04-000019_0019_revoke_partition_routine_public/down.sql": "b36068e611ed7bd6df980b77d79146f978e85063bd2e9471933b7c12e4c93e3d",
     "core/2026-11-04-000019_0019_revoke_partition_routine_public/up.sql": "88f5500e71249076d91c0f9ff65847137892aefca482e2778db4509472a6a6d0",
+    "core/2026-11-04-000020_0020_tenant_rate_limit_lookup/down.sql": "06ea53d4569003d22242138f8ca5a47fd3c49dc957ba0e2fe51c8ca7c882dd39",
+    "core/2026-11-04-000020_0020_tenant_rate_limit_lookup/up.sql": "7f15fceafcc005d098336fa34ab4076a1a16a6e542228305faf4402a89d712ac",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b"
   }

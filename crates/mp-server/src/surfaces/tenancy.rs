@@ -60,13 +60,24 @@ impl TenantDirectory for PgTenantDirectory {
         let pool = self.pool.clone();
         Box::pin(async move {
             let row = tokio::task::spawn_blocking(move || {
-                use crate::schema::tenants;
                 use diesel::prelude::*;
+                use diesel::sql_types::{Integer, Text, Uuid as SqlUuid};
+                #[derive(diesel::QueryableByName)]
+                struct TenantRateRow {
+                    #[diesel(sql_type = Text)]
+                    state: String,
+                    #[diesel(sql_type = Text)]
+                    default_locale: String,
+                    #[diesel(sql_type = Integer)]
+                    rate_limit_rpm: i32,
+                }
                 let mut conn = pool.get().map_err(|e| e.to_string())?;
-                tenants::table
-                    .find(tenant_id)
-                    .select((tenants::state, tenants::default_locale))
-                    .first::<(String, String)>(&mut conn)
+                diesel::sql_query(
+                    "SELECT state, default_locale, mp_platform.tenant_rate_limit_rpm(id) AS rate_limit_rpm \
+                     FROM public.tenants WHERE id = $1",
+                )
+                    .bind::<SqlUuid, _>(tenant_id)
+                    .get_result::<TenantRateRow>(&mut conn)
                     .optional()
                     .map_err(|e| e.to_string())
             })
@@ -74,10 +85,11 @@ impl TenantDirectory for PgTenantDirectory {
             .map_err(|e| e.to_string())
             .and_then(|r| r);
             match row {
-                Ok(Some((state, locale))) => Ok(TenantInfo {
+                Ok(Some(row)) => Ok(TenantInfo {
                     tenant_id,
-                    status: state,
-                    default_locale: Some(locale),
+                    status: row.state,
+                    default_locale: Some(row.default_locale),
+                    rate_limit_rpm: row.rate_limit_rpm.max(1) as u32,
                 }),
                 Ok(None) => Err(ErrorCode::TenantNotFound),
                 Err(e) => {
@@ -217,6 +229,7 @@ mod tests {
                 tenant_id,
                 status: "active".into(),
                 default_locale: None,
+                rate_limit_rpm: 600,
             })))
         }
     }

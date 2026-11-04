@@ -40,6 +40,7 @@ impl TenantDirectory for Tenants {
                 tenant_id,
                 status: status.to_string(),
                 default_locale: Some("en-US".into()),
+                rate_limit_rpm: 600,
             })
             .ok_or(ErrorCode::TenantNotFound);
         Box::pin(async move { found })

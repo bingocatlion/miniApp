@@ -877,7 +877,7 @@ async fn main() -> std::io::Result<()> {
         app
             // actix 先执行最后一个 wrap。执行顺序（mp-server.md §5）：SecurityHeaders → Cors → TracingLogger →
             // HttpObservability → RequestId → SDK 版本门 → IP 限流 → I18n → 上游 Auth → 上游 TenantIsolation（仅旧路由
-            // 使用，f3 退役）；控制台 scope 内再接 ConsoleAuth → ConsoleTenant → Casbin（surfaces::console）。
+            // 使用，f3 退役）；控制台 scope 内再接 ConsoleAuth → ConsoleTenant → TenantRateLimit → Casbin。
             .wrap(middleware::TenantIsolationMiddleware)
             .wrap(middleware::AuthMiddleware::new(auth_service_data.clone()))
             .wrap(middleware::i18n::I18nMiddleware)

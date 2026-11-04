@@ -76,16 +76,18 @@ actix `wrap` 逆序执行；下表按**执行顺序**（外 → 内）列出，�
 
 | 面 | 执行顺序 | 备注 |
 |---|---|---|
-| console `/api/v1/{dev,tenant,admin}` | Cors [搬: main.rs:689-744] → TracingLogger → HttpObservability [搬: `middleware/observability.rs`] → RequestId [新] → HttpRateLimiter（`KeyStrategy::Ip`）[搬: `middleware/rate_limit.rs`] → I18n [搬] → Auth(aud 按前缀) [搬: `middleware/auth.rs`] → TenantIsolation [搬: `middleware/tenant.rs`] → TenantRateLimit（套餐 rpm）[新] → Idempotency [新] → Casbin（`CasbinGuard` 作为 scope 级 wrap）[搬: `middleware/casbin.rs:157`] | `X-Tenant-Id` 仅 admin 前缀识别 |
+| console `/api/v1/{dev,tenant,admin}` | Cors [搬: main.rs:689-744] → TracingLogger → HttpObservability [搬: `middleware/observability.rs`] → RequestId [新] → I18n [搬] → Auth(aud 按前缀) [搬: `middleware/auth.rs`] → TenantIsolation [搬: `middleware/tenant.rs`] → TenantRateLimit（`tenant_plan.rate_limit_rpm`）→ Idempotency [新] → Casbin（`CasbinGuard` 作为 scope 级 wrap）[搬: `middleware/casbin.rs:157`] | 根级 IP limiter 对控制台放行；租户身份解析后限额；`X-Tenant-Id` 仅 admin 前缀识别 |
 | public `/api/v1/public` | Cors → TracingLogger → HttpObservability → RequestId → HttpRateLimiter（每 IP 120/60s，api-conventions §5）→ I18n | 无 Auth；`public.tenant_applications.create` 另有每 IP 5 次/天（`mp-saas.md` §7）。成功和 429 响应均带 `RateLimit-Limit`、`RateLimit-Remaining`、`RateLimit-Reset`；429 使用 1005 错误信封并带 `Retry-After` |
 | dist `/v1/dist` | TracingLogger → HttpObservability → RequestId → DistRateLimit [新] → HostSignature [新，`mp-identity.md` §9] **或** ManifestToken [新，`mp-dist.md` §4.1，仅 `GET /apps/{appId}/manifest`] → TenantIsolation（由 host_app 推出 tenant）→ I18n | 无 Cors；`Origin: null` 允许；`POST /auth/code2session` 走 AppSecret（`mp-dist.md` §11），不经 HostSignature；DistRateLimit 维度见 `mp-dist.md` §4.1 |
 | oauth `/oauth2`、`/.well-known` | TracingLogger → HttpObservability → RequestId → HttpRateLimiter(IP, 120/60s) + ClientRateLimit → 按路由三选一：OAuthClientAuth（token / introspect / revoke；`/oauth2/token` 的 `client_id` 以 `.sdk` 结尾时改走 DeviceSession，catalog `oauth.token.device`）、DeviceSession（authorize / consent / native / session）、HostSignature（`device:challenge`、`device:session`，catalog §7）[新，`mp-auth.md`] | 错误体加 RFC 6749 字段 |
-| open `/v1/open` | TracingLogger → HttpObservability → RequestId → HttpRateLimiter(IP) → OAuthBearer [新] → TenantRateLimit（token 的租户，套餐 rpm）→ Scope [新] | token 解析后注入 `TenantContext`；缺 scope → `OAuthInsufficientScope`（3419） |
+| open `/v1/open` | TracingLogger → HttpObservability → RequestId → HttpRateLimiter(IP) → OAuthBearer [新] → TenantRateLimit（token 的租户，套餐 rpm）→ Scope [新] | token 解析后注入 `TenantContext`；缺 scope → `OAuthInsufficientScope`（3419）。当前尚无已挂载的 open API 业务 handler，RPM 限流须在 bearer method decorator 接入时启用；现有未挂载路径仍受根级 IP 限流 |
 | health `/api/v1/health/*`、`/metrics`、`/api/v1/version` | 无 | 内网 |
 
 `HttpRateLimiter` 对所有经过限流的面，在成功和 429 响应中都写入 `RateLimit-Limit`、`RateLimit-Remaining`、`RateLimit-Reset`；429 另外携带 `Retry-After`，响应体使用标准 1005 错误信封。key 维度由 `KeyStrategy::{Ip, Tenant, Credential(kind)}` 选择。Tenant strategy 使用已经注入的 `TenantContext`；Credential strategy 使用认证适配器注入的非敏感稳定标识，身份未就绪时回退到 IP。
 
-根级 IP 限流器覆盖公开面与授权中心（默认 120 次 / 60 秒）。由于它在 surface scope 前执行，OAuth 路径上的 429 由限流器直接附加 RFC 6749 的 `slow_down` 与 `error_description`，保持授权中心错误体契约。
+控制台的租户限流在 `ConsoleTenant` 完成身份与租户解析后执行。限额读取 `public.tenants.plan_id → mp_saas.tenant_plan.rate_limit_rpm`；基础默认 600 RPM，标准套餐由套餐行配置为 3000，自定义值逐租户生效。应用角色通过 `mp_platform.tenant_rate_limit_rpm(uuid)` SECURITY DEFINER 函数只读取 RPM，不获得 `tenant_plan` 表的 SELECT 权限。目录缓存沿用 30 秒 TTL。
+
+根级 IP 限流器对控制台路径放行，由认证后的套餐限流接管；公开面与授权中心默认仍按每 IP 120 次 / 60 秒限流。由于根级 limiter 在 OAuth scope 前执行，OAuth 路径上的 429 由限流器直接附加 RFC 6749 的 `slow_down` 与 `error_description`，保持授权中心错误体契约。
 
 `RequestId`：读 `X-Request-Id`（必须 UUID v7，否则忽略并生成）→ 写入 `req.extensions()` 与响应头；错误响应由 `ErrorResponse.request_id` 带出 [参: `errors/mod.rs:272`]。
 

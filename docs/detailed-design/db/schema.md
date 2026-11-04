@@ -368,6 +368,7 @@ CREATE TABLE mp_file.upload_session (id uuid PRIMARY KEY DEFAULT mp_platform.uui
 - `rls.sql` 遍历所有 `tenant_id uuid NOT NULL` 的表：`ENABLE ROW LEVEL SECURITY; CREATE POLICY p_tenant_isolation USING (tenant_id = current_setting('ab.tenant_id', true)::uuid)`；worker 角色 `p_worker_all`；`mp_ops_readonly` 的 `p_ops_read`。
 - 无 `tenant_id` 的子表（`developer_member`、`miniapp_i18n`、`openid_mapping`、`refresh_token`、`scan_report`）：策略用父表 EXISTS。
 - system tenant 查询：`TenantTx::run_system(conn, f)` 设 `ab.tenant_id = '00000000-…'` 并切换到 `mp_ops_readonly` 或 `mp_<d>_worker`（跨租户只读；写只允许 `tenants`、`tenant_plan`、`approval`、`audit_log`）。
+- 控制台租户限流只需套餐 RPM：`mp_platform.tenant_rate_limit_rpm(uuid)` 以 SECURITY DEFINER 返回 `tenants.plan_id` 对应的 `tenant_plan.rate_limit_rpm`（无计划时 600），撤销 PUBLIC EXECUTE；app 角色可执行该函数，但仍无 `mp_saas.tenant_plan` SELECT 权限。
 - 每个仓储契约测试包含"未设租户 → 0 行 / 拒绝"用例；diesel `Instrumentation` 断言每条 SQL 含租户谓词或显式 `system` 标记 [参: `testing/strategy.md`]。
 
 ## 13. 索引与分区

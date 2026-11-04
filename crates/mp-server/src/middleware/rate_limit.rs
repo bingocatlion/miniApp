@@ -302,36 +302,10 @@ impl HttpRateLimiter {
 
     /// 从环境变量创建（HTTP_RATE_LIMIT_BACKEND=redis 启用 Redis 后端）。
     pub fn from_env(config: HttpRateLimitConfig) -> Self {
-        let backend_type = std::env::var("HTTP_RATE_LIMIT_BACKEND")
-            .unwrap_or_else(|_| "inmemory".to_string())
-            .to_lowercase();
-
-        let backend: Arc<dyn HttpRateLimitBackend> = if backend_type == "redis" {
-            #[cfg(feature = "redis-cache")]
-            {
-                match RedisHttpRateLimitBackend::from_env() {
-                    Some(redis_backend) => Arc::new(redis_backend),
-                    None => {
-                        tracing::warn!("HTTP_RATE_LIMIT_BACKEND=redis but connection failed, fallback to inmemory");
-                        Arc::new(InMemoryHttpRateLimitBackend::new())
-                    }
-                }
-            }
-            #[cfg(not(feature = "redis-cache"))]
-            {
-                tracing::warn!(
-                    "HTTP_RATE_LIMIT_BACKEND=redis ignored: redis-cache feature not enabled"
-                );
-                Arc::new(InMemoryHttpRateLimitBackend::new())
-            }
-        } else {
-            Arc::new(InMemoryHttpRateLimitBackend::new())
-        };
-
         Self {
             config,
             key_strategy: KeyStrategy::Ip,
-            backend,
+            backend: http_rate_limit_backend_from_env(),
         }
     }
 
@@ -428,6 +402,150 @@ pub struct HttpRateLimiterService<S> {
     limiter: HttpRateLimiter,
 }
 
+/// Authenticated tenant quota attached by the tenant-resolution middleware.
+#[derive(Debug, Clone, Copy)]
+pub struct TenantRateLimitQuota {
+    /// Tenant identity resolved from the authenticated principal.
+    pub tenant_id: uuid::Uuid,
+    /// Requests allowed in the rolling minute for the tenant's current plan.
+    pub requests_per_minute: u32,
+}
+
+/// Enforces each resolved tenant's `tenant_plan.rate_limit_rpm` quota.
+#[derive(Clone)]
+pub struct TenantRateLimiter {
+    backend: Arc<dyn HttpRateLimitBackend>,
+}
+
+impl TenantRateLimiter {
+    /// Creates a tenant limiter backed by a process-local sliding window.
+    pub fn new() -> Self {
+        Self {
+            backend: Arc::new(InMemoryHttpRateLimitBackend::new()),
+        }
+    }
+
+    /// Creates a tenant limiter using the configured shared HTTP quota backend.
+    pub fn from_env() -> Self {
+        static BACKEND: std::sync::OnceLock<Arc<dyn HttpRateLimitBackend>> =
+            std::sync::OnceLock::new();
+        Self {
+            backend: Arc::clone(BACKEND.get_or_init(http_rate_limit_backend_from_env)),
+        }
+    }
+}
+
+impl Default for TenantRateLimiter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Selects the configured HTTP quota backend, falling back to in-process storage if Redis cannot start.
+fn http_rate_limit_backend_from_env() -> Arc<dyn HttpRateLimitBackend> {
+    let backend_type = std::env::var("HTTP_RATE_LIMIT_BACKEND")
+        .unwrap_or_else(|_| "inmemory".to_string())
+        .to_lowercase();
+    if backend_type != "redis" {
+        return Arc::new(InMemoryHttpRateLimitBackend::new());
+    }
+    #[cfg(feature = "redis-cache")]
+    {
+        match RedisHttpRateLimitBackend::from_env() {
+            Some(redis_backend) => Arc::new(redis_backend),
+            None => {
+                tracing::warn!(
+                    "HTTP_RATE_LIMIT_BACKEND=redis but connection failed, fallback to inmemory"
+                );
+                Arc::new(InMemoryHttpRateLimitBackend::new())
+            }
+        }
+    }
+    #[cfg(not(feature = "redis-cache"))]
+    {
+        tracing::warn!("HTTP_RATE_LIMIT_BACKEND=redis ignored: redis-cache feature not enabled");
+        Arc::new(InMemoryHttpRateLimitBackend::new())
+    }
+}
+
+impl<S, B> Transform<S, ServiceRequest> for TenantRateLimiter
+where
+    S: Service<ServiceRequest, Response = ServiceResponse<B>, Error = Error>,
+    S::Future: 'static,
+    B: 'static,
+{
+    type Response = ServiceResponse<EitherBody<B>>;
+    type Error = Error;
+    type Transform = TenantRateLimiterService<S>;
+    type InitError = ();
+    type Future = Ready<Result<Self::Transform, Self::InitError>>;
+
+    fn new_transform(&self, service: S) -> Self::Future {
+        ok(TenantRateLimiterService {
+            service,
+            backend: self.backend.clone(),
+        })
+    }
+}
+
+pub struct TenantRateLimiterService<S> {
+    service: S,
+    backend: Arc<dyn HttpRateLimitBackend>,
+}
+
+impl<S, B> Service<ServiceRequest> for TenantRateLimiterService<S>
+where
+    S: Service<ServiceRequest, Response = ServiceResponse<B>, Error = Error>,
+    S::Future: 'static,
+    B: 'static,
+{
+    type Response = ServiceResponse<EitherBody<B>>;
+    type Error = Error;
+    type Future = LocalBoxFuture<'static, Result<Self::Response, Self::Error>>;
+
+    forward_ready!(service);
+
+    fn call(&self, req: ServiceRequest) -> Self::Future {
+        let quota = req.extensions().get::<TenantRateLimitQuota>().copied();
+        let Some(quota) = quota else {
+            let future = self.service.call(req);
+            return Box::pin(async move { Ok(future.await?.map_into_left_body()) });
+        };
+        let config = HttpRateLimitConfig {
+            window: Duration::from_secs(60),
+            max_requests: quota.requests_per_minute.max(1),
+        };
+        match self
+            .backend
+            .check(&format!("tenant:{}", quota.tenant_id), &config)
+        {
+            Ok(remaining) => {
+                let future = self.service.call(req);
+                Box::pin(async move {
+                    let mut response = future.await?;
+                    add_rate_limit_headers(
+                        response.headers_mut(),
+                        config.max_requests,
+                        remaining,
+                        config.window.as_secs(),
+                    );
+                    Ok(response.map_into_left_body())
+                })
+            }
+            Err(retry_after) => {
+                let retry_secs = retry_after.as_secs().max(1);
+                let response = rate_limit_error_response(
+                    req.path(),
+                    config.max_requests,
+                    config.window.as_secs(),
+                    retry_secs,
+                );
+                Box::pin(async move { Ok(req.into_response(response).map_into_right_body()) })
+            }
+        }
+    }
+}
+
 impl<S, B> Service<ServiceRequest> for HttpRateLimiterService<S>
 where
     S: Service<ServiceRequest, Response = ServiceResponse<B>, Error = Error>,
@@ -441,8 +559,8 @@ where
     forward_ready!(service);
 
     fn call(&self, req: ServiceRequest) -> Self::Future {
-        // 健康面（live / ready / metrics / version）不经限流（http-surface spec「健康端点无需凭据」）
-        if crate::health::is_health_path(req.path()) {
+        // Health routes skip quotas; console routes use the later authenticated tenant quota.
+        if crate::health::is_health_path(req.path()) || is_console_path(req.path()) {
             let fut = self.service.call(req);
             return Box::pin(async move { Ok(fut.await?.map_into_left_body()) });
         }
@@ -487,6 +605,13 @@ where
             }
         }
     }
+}
+
+/// Console requests use the authenticated tenant quota instead of an earlier IP quota.
+fn is_console_path(path: &str) -> bool {
+    ["/api/v1/dev", "/api/v1/tenant", "/api/v1/admin"]
+        .iter()
+        .any(|prefix| path == *prefix || path.starts_with(&format!("{prefix}/")))
 }
 
 /// Builds a rate-limit envelope and adds OAuth error fields for authorization-center paths.

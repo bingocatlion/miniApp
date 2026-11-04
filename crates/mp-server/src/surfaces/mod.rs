@@ -113,6 +113,7 @@ pub fn configure(
     chains: &SurfaceChains,
     mount: impl Fn(Surface, &str, &mut web::ServiceConfig),
 ) {
+    let tenant_rate_limiter = crate::middleware::TenantRateLimiter::from_env();
     for (surface, prefix) in SURFACE_PREFIXES {
         if !served.contains(&role_surface(*surface, prefix)) {
             continue;
@@ -128,11 +129,12 @@ pub fn configure(
         match surface {
             Surface::Dev | Surface::Tenant | Surface::Admin => {
                 let deps = &chains.console;
-                // actix runs the last `wrap` first: Auth → TenantIsolation → Idempotency →
-                // handler (Casbin).
+                // actix runs the last `wrap` first: auth → tenant lookup → tenant RPM →
+                // idempotency → handler (Casbin).
                 cfg.service(
                     scope
                         .wrap(idempotency)
+                        .wrap(tenant_rate_limiter.clone())
                         .wrap(console::ConsoleTenant::new(*surface, deps.tenants.clone()))
                         .wrap(console::ConsoleAuth::new(*surface, deps.verifier.clone())),
                 );

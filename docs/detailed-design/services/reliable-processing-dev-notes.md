@@ -64,3 +64,13 @@ PostgreSQL 合约测试先在 `todo!()` 桩处失败，再成功验证 5000 条�
 根级 `HttpRateLimiter` 默认使用 `KeyStrategy::Ip` 与 120 次 / 60 秒配置，覆盖公开面及 OAuth authorization-center scope。新增 PG-free Actix surface 合约测试，分别验证两个 scope 同 IP 的第 121 次请求返回 429 / 1005 与 `Retry-After`。
 
 OAuth 429 曾因根级 limiter 先于 OAuth scope 运行而缺少 RFC 6749 body 字段。新增路径识别并补 `error=slow_down` / `error_description`；根因和回归测试记录在 `BugFixIndex.md` BF-20261104-02。
+
+## 2026-11-04：f2 任务 12.3 完成
+
+控制台 scope 的顺序为认证 → 租户解析 → 租户限流。`TenantInfo` 随目录缓存返回 `rate_limit_rpm`；系统操作员自身使用 600 默认值，带 `X-Tenant-Id` 访问目标租户时按目标套餐限额。租户 key 使用 UUID，不能跨租户串额度。根级 IP limiter 对控制台路径放行，否则默认 120/IP 会先于 600 RPM 套餐门槛触发；公开与 OAuth IP 配额不变，回归见 BF-20261104-03。
+
+套餐读取通过 `mp_platform.tenant_rate_limit_rpm(uuid)` SECURITY DEFINER 函数完成。它只返回单个 RPM 值，app role 无 `tenant_plan` 表 SELECT 权限；套餐读复用 `CachedTenantDirectory` 的 30 秒缓存。计划的 RPM 字段直接生效：基础默认 600、标准配置 3000、自定义按表内值执行。
+
+RED：叠加根级 limiter 的 surface 测试在第 121 次得到 429，证明根级 IP 门槛遮蔽租户配额。GREEN：控制台集成验证到第 600 次成功、第 601 次 429，第二租户 2 RPM 独立；PostgreSQL 合约验证 app role 可执行最小函数、基础默认 600、自定义 3000 且不能读取套餐表。
+
+测试阶段第一次检查 `has_table_privilege` 时在 `SET ROLE mp_identity_app` 后解析限定表名，因没有 `mp_saas` schema USAGE 而失败；将权限检查移至拥有者连接、再以 app role 调用限额函数后，合约通过。应用权限保持不变。

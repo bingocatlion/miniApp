@@ -101,7 +101,7 @@
 ## 12. 分级限流（第 9–10 周，BE1）
 - [x] 12.1 改造 `HttpRateLimiter`：头名改为 `RateLimit-Limit/-Remaining/-Reset` + `Retry-After`，`KeyStrategy::{Ip, Tenant, Credential(kind)}`；验证：`rate_limit_headers_test` 断言正常响应额度头与 429 `code=1005`
 - [x] 12.2 IP 维度用于公开面与授权中心面（默认 120 / 60s）；验证：`should_return_1005_on_121st_request_from_same_ip` 通过
-- [ ] 12.3 租户维度在身份之后、按 `tenant_plan.rate_limit_rpm`（600 / 3000 / 自定义）；验证：`should_limit_basic_tenant_at_600_rpm_without_affecting_others` 通过
+- [x] 12.3 控制台租户维度在身份之后、按 `tenant_plan.rate_limit_rpm`（600 / 3000 / 自定义）；open API bearer method decorator 接入时复用该 limiter；验证：`should_limit_basic_tenant_at_600_rpm_without_affecting_others` 通过
 - [ ] 12.4 凭据维度与默认值配置表（清单令牌 60、每 IP 清单 1200、每宿主 ≥ 20000、搜索每宿主 3000、`launch.check` 每设备 30、OAuth token 端点 300 rpm）；验证：`credential_rate_limit_test` 用清单令牌维度断言第 61 次 1005（f3 / MVP3 在路由上选用维度）
 - [ ] 12.5 Redis 不可用降级为进程内固定窗口（阈值 = 全局 / `MP_INSTANCE_COUNT`）；验证：`should_fallback_to_in_process_window_when_redis_down`（3 实例、第 41 次 1005）通过
 

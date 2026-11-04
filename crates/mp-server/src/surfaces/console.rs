@@ -78,6 +78,8 @@ pub struct TenantInfo {
     /// `tenants.state`: `pending`, `active`, `suspended` or `tombstoned`.
     pub status: String,
     pub default_locale: Option<String>,
+    /// Requests allowed per rolling minute by the tenant's assigned plan.
+    pub rate_limit_rpm: u32,
 }
 
 /// Looks tenants up by id (`TenantService` in production).
@@ -341,13 +343,16 @@ where
                 (true, Some(t)) => t,
                 _ => user.tenant_id,
             };
-            let ctx = if is_system && tenant_id == user.tenant_id {
-                TenantContext {
-                    tenant_id,
-                    tenant_domain: "system".into(),
-                    tenant_status: tenant_status::ACTIVE.into(),
-                    is_system_admin: true,
-                }
+            let (ctx, rate_limit_rpm) = if is_system && tenant_id == user.tenant_id {
+                (
+                    TenantContext {
+                        tenant_id,
+                        tenant_domain: "system".into(),
+                        tenant_status: tenant_status::ACTIVE.into(),
+                        is_system_admin: true,
+                    },
+                    600,
+                )
             } else {
                 let info = match tenants.lookup(tenant_id).await {
                     Ok(info) => info,
@@ -368,14 +373,23 @@ where
                     principal_locale.as_deref(),
                     info.default_locale.as_deref(),
                 );
-                TenantContext {
-                    tenant_id,
-                    tenant_domain: tenant_id.to_string(),
-                    tenant_status: info.status,
-                    is_system_admin: is_system,
-                }
+                let rpm = info.rate_limit_rpm;
+                (
+                    TenantContext {
+                        tenant_id,
+                        tenant_domain: tenant_id.to_string(),
+                        tenant_status: info.status,
+                        is_system_admin: is_system,
+                    },
+                    rpm,
+                )
             };
             req.extensions_mut().insert(ctx);
+            req.extensions_mut()
+                .insert(crate::middleware::TenantRateLimitQuota {
+                    tenant_id,
+                    requests_per_minute: rate_limit_rpm,
+                });
             Ok(service.call(req).await?.map_into_left_body())
         })
     }
