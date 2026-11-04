@@ -112,7 +112,7 @@ flowchart TB
 | 每域角色（`db/roles.sql` [搬]） | `mp_<d>_app`（写）、`mp_<d>_readonly`、`mp_<d>_worker`、`mp_ops_readonly`、`mp_migrator`；登录用户由 IaC 授予成员身份 |
 | 连接池按角色 | api：每域 `mp_<d>_app` 池 10；worker：`mp_<d>_worker` 池 5；admin 跨租户读：`mp_ops_readonly` 池 3；只读副本池用于 `tenant.analytics` / `admin.audit.list` |
 | 参数 | `shared_buffers=4GB`、`work_mem=16MB`、`wal_level=replica`、`synchronous_commit=on`、`log_min_duration_statement=500ms` |
-| 分区 | `audit_log`、`analytics_outbox`、`webhook_delivery`、`release_event` 按月 RANGE；`access_token`、`device_session` 按日 RANGE（保留 8 天）；`partition_maintainer` worker 预建（日分区提前 7 天、月分区提前 3 个月）并按 `nfr` §6 drop |
+| 分区 | `audit_log`、`analytics_outbox`、`webhook_delivery`、`release_event` 按月 RANGE；前三者按 `nfr` §6 保留，`release_event` 永久保留；`access_token`、`device_session` 按日 RANGE（保留 8 天）；`partition_maintainer` 预建（日 7 天、月 3 个月） |
 | 备份 | §12 |
 
 ## 6. Redis

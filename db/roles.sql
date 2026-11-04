@@ -104,6 +104,27 @@ BEGIN
   END IF;
 END $$;
 
+-- Partition DDL and cross-domain retention checks are exposed only through narrow SECURITY DEFINER routines.
+REVOKE EXECUTE ON FUNCTION mp_platform.ensure_managed_partition(regclass, date, text),
+  mp_platform.audit_retention_days(),
+  mp_platform.analytics_partition_is_expired(regclass, timestamptz),
+  mp_platform.record_audit_partition_archive(regclass, text),
+  mp_platform.read_audit_partition_page(regclass, bigint, integer),
+  mp_platform.drop_managed_partition(regclass, regclass)
+ FROM PUBLIC, mp_platform_app, mp_saas_app, mp_identity_app, mp_developer_app, mp_miniapp_app, mp_review_app, mp_release_app,
+  mp_dist_app, mp_auth_app, mp_search_app, mp_analytics_app, mp_audit_app, mp_notify_app, mp_file_app;
+GRANT EXECUTE ON FUNCTION mp_platform.ensure_managed_partition(regclass, date, text),
+  mp_platform.audit_retention_days(),
+  mp_platform.analytics_partition_is_expired(regclass, timestamptz),
+  mp_platform.record_audit_partition_archive(regclass, text),
+  mp_platform.read_audit_partition_page(regclass, bigint, integer),
+  mp_platform.drop_managed_partition(regclass, regclass)
+TO mp_platform_worker;
+-- Name resolution for the allow-listed SECURITY DEFINER partition routines; no table DML is granted here.
+GRANT USAGE ON SCHEMA mp_auth, mp_audit, mp_analytics, mp_notify, mp_release TO mp_platform_worker;
+-- The platform TTL worker owns bounded cleanup of expired idempotency records.
+GRANT DELETE ON mp_platform.idempotency_key TO mp_platform_worker;
+
 -- IM set (feature `im`, db/migrations/im 0100_ab_im_baseline, ADR-0007): only when schema ab_im exists. Roles follow the
 -- upstream ab_im_rls template: ab_im_app single writer (DML), ab_im_worker cross-tenant jobs (member of ab_im_app,
 -- RLS p_worker_all), ab_im_readonly reader; operators read through mp_ops_readonly (p_ops_read). IM code resolves its

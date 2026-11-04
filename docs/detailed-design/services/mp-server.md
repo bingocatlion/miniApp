@@ -19,7 +19,7 @@ crates/
     src/time.rs         [新] RFC3339 毫秒序列化
   mp-infra/             [搬: crates/backend/src/{db.rs,repository/{traits.rs,error.rs,mod.rs},repository/diesel_impl/tenant_tx.rs,cache/,storage/,mq/,audit/}]
     src/tenant_tx.rs    TenantTx::run / run_system（§7）
-    src/outbox.rs       [新] OutboxWriter trait（search / analytics / notify 三张表的同事务写入）
+    src/outbox.rs       [新] OutboxWriter trait（search / analytics / webhook / mail 四张表的同事务写入）
     src/worker.rs       [新] Worker 框架：PG 租约、心跳、有界批（§8）
     src/idempotency.rs  [新] mp_platform.idempotency_key 读写
   mp-identity/  mp-saas/  mp-developer/  mp-miniapp/  mp-review/  mp-release/
@@ -76,12 +76,16 @@ actix `wrap` 逆序执行；下表按**执行顺序**（外 → 内）列出，�
 
 | 面 | 执行顺序 | 备注 |
 |---|---|---|
-| console `/api/v1/{dev,tenant,admin}` | Cors [搬: main.rs:689-744] → TracingLogger → HttpObservability [搬: `middleware/observability.rs`] → RequestId [新] → HttpRateLimiter（IP）[搬: `middleware/rate_limit.rs`] → I18n [搬] → Auth(aud 按前缀) [搬: `middleware/auth.rs`] → TenantIsolation [搬: `middleware/tenant.rs`] → TenantRateLimit（套餐 rpm）[新] → Idempotency [新] → Casbin（`CasbinGuard` 作为 scope 级 wrap）[搬: `middleware/casbin.rs:157`] | `X-Tenant-Id` 仅 admin 前缀识别 |
-| public `/api/v1/public` | Cors → TracingLogger → HttpObservability → RequestId → HttpRateLimiter（每 IP 120/60s，api-conventions §5）→ I18n | 无 Auth；`public.tenant_applications.create` 另有每 IP 5 次/天（`mp-saas.md` §7） |
+| console `/api/v1/{dev,tenant,admin}` | Cors [搬: main.rs:689-744] → TracingLogger → HttpObservability [搬: `middleware/observability.rs`] → RequestId [新] → HttpRateLimiter（`KeyStrategy::Ip`）[搬: `middleware/rate_limit.rs`] → I18n [搬] → Auth(aud 按前缀) [搬: `middleware/auth.rs`] → TenantIsolation [搬: `middleware/tenant.rs`] → TenantRateLimit（套餐 rpm）[新] → Idempotency [新] → Casbin（`CasbinGuard` 作为 scope 级 wrap）[搬: `middleware/casbin.rs:157`] | `X-Tenant-Id` 仅 admin 前缀识别 |
+| public `/api/v1/public` | Cors → TracingLogger → HttpObservability → RequestId → HttpRateLimiter（每 IP 120/60s，api-conventions §5）→ I18n | 无 Auth；`public.tenant_applications.create` 另有每 IP 5 次/天（`mp-saas.md` §7）。成功和 429 响应均带 `RateLimit-Limit`、`RateLimit-Remaining`、`RateLimit-Reset`；429 使用 1005 错误信封并带 `Retry-After` |
 | dist `/v1/dist` | TracingLogger → HttpObservability → RequestId → DistRateLimit [新] → HostSignature [新，`mp-identity.md` §9] **或** ManifestToken [新，`mp-dist.md` §4.1，仅 `GET /apps/{appId}/manifest`] → TenantIsolation（由 host_app 推出 tenant）→ I18n | 无 Cors；`Origin: null` 允许；`POST /auth/code2session` 走 AppSecret（`mp-dist.md` §11），不经 HostSignature；DistRateLimit 维度见 `mp-dist.md` §4.1 |
-| oauth `/oauth2`、`/.well-known` | TracingLogger → HttpObservability → RequestId → HttpRateLimiter(IP) + ClientRateLimit → 按路由三选一：OAuthClientAuth（token / introspect / revoke；`/oauth2/token` 的 `client_id` 以 `.sdk` 结尾时改走 DeviceSession，catalog `oauth.token.device`）、DeviceSession（authorize / consent / native / session）、HostSignature（`device:challenge`、`device:session`，catalog §7）[新，`mp-auth.md`] | 错误体加 RFC 6749 字段 |
+| oauth `/oauth2`、`/.well-known` | TracingLogger → HttpObservability → RequestId → HttpRateLimiter(IP, 120/60s) + ClientRateLimit → 按路由三选一：OAuthClientAuth（token / introspect / revoke；`/oauth2/token` 的 `client_id` 以 `.sdk` 结尾时改走 DeviceSession，catalog `oauth.token.device`）、DeviceSession（authorize / consent / native / session）、HostSignature（`device:challenge`、`device:session`，catalog §7）[新，`mp-auth.md`] | 错误体加 RFC 6749 字段 |
 | open `/v1/open` | TracingLogger → HttpObservability → RequestId → HttpRateLimiter(IP) → OAuthBearer [新] → TenantRateLimit（token 的租户，套餐 rpm）→ Scope [新] | token 解析后注入 `TenantContext`；缺 scope → `OAuthInsufficientScope`（3419） |
 | health `/api/v1/health/*`、`/metrics`、`/api/v1/version` | 无 | 内网 |
+
+`HttpRateLimiter` 对所有经过限流的面，在成功和 429 响应中都写入 `RateLimit-Limit`、`RateLimit-Remaining`、`RateLimit-Reset`；429 另外携带 `Retry-After`，响应体使用标准 1005 错误信封。key 维度由 `KeyStrategy::{Ip, Tenant, Credential(kind)}` 选择。Tenant strategy 使用已经注入的 `TenantContext`；Credential strategy 使用认证适配器注入的非敏感稳定标识，身份未就绪时回退到 IP。
+
+根级 IP 限流器覆盖公开面与授权中心（默认 120 次 / 60 秒）。由于它在 surface scope 前执行，OAuth 路径上的 429 由限流器直接附加 RFC 6749 的 `slow_down` 与 `error_description`，保持授权中心错误体契约。
 
 `RequestId`：读 `X-Request-Id`（必须 UUID v7，否则忽略并生成）→ 写入 `req.extensions()` 与响应头；错误响应由 `ErrorResponse.request_id` 带出 [参: `errors/mod.rs:272`]。
 
@@ -128,6 +132,25 @@ pub enum SystemScope { OpsReadonly, Worker(&'static str /* domain */) }
 - 每个 handler 恰好一个 `TenantTx::run`；跨域写入（如发布同时写 `release`、`search_outbox`、`analytics_outbox`、`audit_log`）允许在**同一事务**内，因为本平台单库多 schema 且 `mp_<d>_app` 角色被授予 outbox 表的 INSERT（与 agent-base ADR-0006 "不跨 schema 写"不同，这是有意简化：outbox 表是基础设施表，`db/schema.md` §12 已定义 worker 角色）。
 - `run_system` 的写白名单：`tenants`、`tenant_plan`、`approval`、`audit_log`（`db/schema.md` §12）；其余写入在 `Instrumentation` 断言中失败。
 
+### 7.1 同事务写入 outbox
+
+业务事务需要产生投递意图时，使用 `TenantTx::run_outbox`。它先按 `TenantTx::run` 设置事务级租户，再创建不可脱离当前连接的 `TenantTxConn`。`OutboxWriter` 只接收该能力对象，PostgreSQL writer 从其绑定的租户 ID 写入，不接受调用者传入租户 ID。
+
+```rust,ignore
+TenantTx::run_outbox(&mut conn, tenant_id, |tx| {
+    writer.write_search(tx, NewSearchOutbox {
+        index: "miniapp".into(),
+        doc_id: miniapp_id.to_string(),
+        op: "upsert".into(),
+        generation,
+        payload: Some(payload),
+    })?;
+    Ok(())
+})?;
+```
+
+`TenantTxConn` 不公开底层连接或构造器。outbox 插入与业务写入共用同一 PostgreSQL 事务，因此业务闭包返回错误时两者一并回滚。writer 覆盖 `mp_search.search_outbox`、`mp_analytics.analytics_outbox`、`mp_notify.webhook_delivery` 和 `mp_notify.mail_queue`。
+
 ## 8. Worker 框架（PG 租约互斥）
 
 [新]，参照 agent-base `relay_lease` 栅栏 [参: `docs/agent-base/adr/0006-outbox-transport.md` 决定 4]。
@@ -158,6 +181,12 @@ pub struct WorkerCtx { pub pool: DbPool, pub holder: String, pub fencing: i64, p
 
 默认 `lease_ttl = 30s`，`interval = 1s`（outbox 类）/ `60s`（清理类）/ `1h`（`daily_snapshot`、`quota_monthly_reset`、`partition_maintainer`）。
 
+### 8.2 通用 Outbox relay
+
+为 search、analytics、webhook、mail 各启动一个 `OutboxRelayWorker`。每个 worker 只读取对应的 source，并使用其领域 worker 角色；mail 与 webhook 共用 `mp_notify_worker`。source 以 `next_attempt_at <= now()` 选择有界批，投递成功后在 fenced worker 事务中标记完成；投递失败则增加 `attempts` 并持久化下一次尝试时间。退避从 1 秒开始倍增，最大 30 秒，不因重试次数自动丢弃记录。Pending gauge 计入所有未完成行，包括等待退避到期的记录。
+
+Source 映射：search 的完成标记为 `processed_at`，analytics 为 `flushed_at`，webhook 状态改为 `delivered`，mail 状态改为 `sent`。投递发生在数据库事务外，完成标记和失败时间更新各自使用单独的栅栏事务；因此进程在投递成功后、标记完成前崩溃时可能重复投递，sink 应按 outbox ID 做幂等处理。
+
 ### 8.1 worker 清单（租约名 = worker 名，全部在 `worker` 或 `all` 角色启动，`signing_key_rotation` 另可在 `auth` 角色启动）
 
 | worker | 职责 | 文档 |
@@ -165,6 +194,7 @@ pub struct WorkerCtx { pub pool: DbPool, pub holder: String, pub fencing: i64, p
 | `package_validator` | 包校验与扫描 | `mp-miniapp.md` §7 |
 | `review_sla` | 审核到期、领取超时、提醒 | `mp-review.md` §7 |
 | `search_indexer` / `search_rebuild` | 搜索 outbox 投影 / 索引重建 | `mp-search.md` §5、§6 |
+| `outbox_relay_search` / `outbox_relay_analytics` / `outbox_relay_webhook` / `outbox_relay_mail` | 四类 outbox 通用投递与持久化重试 | 本文 §8.2 |
 | `analytics_flusher` / `daily_snapshot` | 分析 flush / 日快照 | `mp-analytics.md` §5、§9 |
 | `webhook_deliverer` / `mail_sender` | Webhook / 邮件投递 | `mp-notify.md` §4、§5 |
 | `oauth_revocation` | 撤销链大批量扇出（`mp_auth.revocation_job`） | `mp-auth.md` §10 |
@@ -174,9 +204,15 @@ pub struct WorkerCtx { pub pool: DbPool, pub holder: String, pub fencing: i64, p
 | `tenant_retention` | 租户 tombstone 90 天后全域删除 | `mp-saas.md` §9 |
 | `upload_session_reaper` | 过期分片会话 abort、孤儿包对象清理 | `mp-miniapp.md` §6.1 |
 | `async_job_runner` | 导出、`privacy.delete_user` 等异步任务（§14.5） | 本文 |
-| `partition_maintainer` | 每日预建 `access_token` / `device_session` 未来 7 天日分区并 drop 超 8 天分区；每月 1 日预建 `audit_log` / `analytics_outbox` / `webhook_delivery` / `release_event` 未来 3 个月分区，按 `nfr/slo-capacity-limits.md` §6 drop 过期月分区（`audit_log` 先导出归档） | 本文 |
-| `ttl_cleaner` | 所有 `expires_at` 类表的有界批删（每批 1000）：`authorization_code`、`login_code`、`mfa_challenge`、`idempotency_key`、`host_session`、`manifest_token`、`launch_ticket`、`member_invite`（→ `expired`）、`approval`（→ `expired`）、`inbox_item`（> 90 天）、tombstone 小程序 / 组织 30 天物理删除 | 各域文档 |
+| `partition_maintainer` | 每日预建 `access_token` / `device_session` 未来 7 天日分区并 drop 超 8 天分区；每月预建 `audit_log` / `analytics_outbox` / `webhook_delivery` / `release_event` 未来 3 个月分区；前三者按 NFR 保留期删除（`audit_log` 先导出归档），`release_event` 永久保留 | 本文 |
+| `ttl_cleaner` | 有界批次清理；当前已接入 `mp_platform.idempotency_key`（每批 1000、每小时）；其他 TTL 表由属主模块注册并使用其领域 worker 权限 | 本文 §8.3、各域文档 |
 | `im_push` | IM 推送（feature `im`，`im` 角色） | `mp-im.md` |
+
+### 8.3 TTL 清理扩展约定
+
+`IdempotencyKeyCleaner` 是平台 TTL 清理实现：每次 `tick` 仅删除最多 1000 条已到期记录，使用 fenced worker 事务，批次间通过独立 tick 提交并释放事务。查询使用 `FOR UPDATE SKIP LOCKED` 支持多个实例安全并发；满批时通用 worker loop 立即开始下一批，未满批则按小时轮询。
+
+新增其他 TTL 表时，由属主模块定义自己的清理 worker、保留条件与角色授权，并将实现注册到 `main.rs` worker 清单；不得让平台 worker 获得跨域表 DELETE 权限。
 
 ## 9. 健康与就绪
 
@@ -264,10 +300,21 @@ feature `animation`（P7）。feature 关闭时返回 `{items: [], next_cursor: 
 - `tenant.audit.list`（TenantAuditor+）：过滤 `actor`、`action` 前缀、`resource_ref`、`from/to`（≤ 90 天），走只读副本池；`admin.audit.list` 跨租户 `run_system(OpsReadonly)`，可带 `tenant`。
 - `*.audit.export`：建 `async_job(kind='audit_export')`（§14.5），CSV 写 `mp-exports/tmp/…`，完成后站内信 + 24h 签名 URL。
 - 保留：`partition_maintainer` 在 drop 月分区前把整月导出 Parquet 到 `mp-exports/archive/audit/…`（归档保留 13 个月，`ops/deployment.md` §7）。
+- `AuditPartitionArchiver` 通过 `AuditPartitionReader` 按页读出审计分区；单页最多 5000 行。注入的 adapter 必须完成 Parquet 编码与对象持久化后才返回成功。成功后 worker 在同一个 fenced 事务中写归档回执并 drop；失败时保留原分区。
 
 ### 14.5 异步任务 `async_job`
 
-导出（`tenant.analytics.export`、`tenant.audit.export`、`admin.audit.export`）与 `privacy.delete_user` 使用持久任务表 `mp_platform.async_job`（`db/schema.md` §11）。`async_job_runner` worker：`state='pending'` 行 `FOR UPDATE SKIP LOCKED`，执行 → `done`（写 `result_ref`）或 `failed`（`attempts ≥ 3`）；接口返回 `{job_id}`，完成通知走站内信。表未加前，P1–P4 只实现同步小导出（≤ 10 万行）。
+导出（`tenant.analytics.export`、`tenant.audit.export`、`admin.audit.export`）与 `privacy.delete_user` 使用持久任务表 `mp_platform.async_job`（`db/schema.md` §11）。通过 `TenantTx::run_outbox` 内的 `AsyncJobWriter::enqueue` 写入任务并返回 `job_id`，确保任务和业务数据原子提交。`async_job_runner` 持有 worker 租约，在 fenced 事务中把遗留 `running` 恢复为 `pending`，再以 `FOR UPDATE SKIP LOCKED` 认领有界批次；处理成功写入 `done` 与 `result_ref`，失败后回到 `pending`，第 3 次失败转为 `failed`。任务处理在数据库事务外执行，处理器应按 `job_id` 保证副作用幂等。接口返回 `{job_id}`，完成通知走站内信。表未加前，P1–P4 只实现同步小导出（≤ 10 万行）。
+
+```rust,ignore
+TenantTx::run_outbox(&mut conn, tenant_id, |tx| {
+    AsyncJobWriter.enqueue(tx, NewAsyncJob {
+        kind: "tenant.analytics.export".into(),
+        params,
+        created_by: Some(user_id),
+    })
+})?; // 返回 job_id
+```
 
 ### 14.6 审批 `approval`（`admin.approvals.*`，表 `mp_audit.approval`）
 

@@ -77,7 +77,11 @@ worker 每次拉取 MUST 使用 `FOR UPDATE SKIP LOCKED` 且不超过 `batch_lim
 
 #### Scenario: 投递失败重试
 - **WHEN** 投递处理器对某 outbox 行第一次返回错误
-- **THEN** 该行 `attempts` 加 1 且保持未处理，下一轮再次投递，成功后 `processed_at` 非空
+- **THEN** 该行 `attempts` 加 1、保持未处理且 `next_attempt_at` 延后 1 秒；到期后再次投递，成功后标记为已处理
+
+#### Scenario: 重试退避可跨进程恢复
+- **WHEN** 某 outbox 行连续投递失败
+- **THEN** source 将重试时间持久化为指数退避（1、2、4、8、16、30 秒封顶），worker 重启后仍只拉取到期记录
 
 #### Scenario: 积压指标
 - **WHEN** `search_outbox` 有 42 行未处理
@@ -99,15 +103,23 @@ worker 每次拉取 MUST 使用 `FOR UPDATE SKIP LOCKED` 且不超过 `batch_lim
 - **THEN** 该任务回到 `pending` 并被新执行器完成
 
 ### Requirement: 分区维护
-分区维护 worker MUST 每日为 `access_token`、`device_session` 预建未来 7 天的日分区并删除超过 8 天的日分区；每月 1 日为 `audit_log`、`analytics_outbox`、`webhook_delivery`、`release_event` 预建未来 3 个月分区，并按保留期删除过期月分区，`audit_log` 分区 SHALL 在删除前先导出归档。
+分区维护 worker MUST 每日为 `access_token`、`device_session` 预建未来 7 天的日分区并删除超过 8 天的日分区；每月为 `audit_log`、`analytics_outbox`、`webhook_delivery`、`release_event` 预建未来 3 个月分区。前三者 SHALL 按保留规则删除过期月分区；`release_event` MUST 永久保留。`audit_log` 分区 SHALL 在删除前先导出归档；worker 仅通过受限的 `SECURITY DEFINER` 分区接口执行 DDL。
 
 #### Scenario: 日分区滚动
 - **WHEN** 分区维护在某日运行
 - **THEN** 未来 7 天的日分区均存在，创建日早于 8 天前的日分区不存在
 
+#### Scenario: 月分区滚动
+- **WHEN** 分区维护在 12 月运行
+- **THEN** 当前月和未来 2 个月分区均存在，`release_event` 的旧分区仍存在
+
 #### Scenario: 审计分区先归档
 - **WHEN** 某 `audit_log` 月分区超过保留期且归档导出失败
 - **THEN** 该分区不被删除，worker 记录错误并在下一轮重试
+
+#### Scenario: 审计归档成功
+- **WHEN** 归档接口成功写入完整分区并返回
+- **THEN** worker 记录归档回执后删除分区，回执保留作审计证据
 
 ### Requirement: 过期数据有界清理
 TTL 清理 worker MUST 按每批至多 1000 行删除或推进 `expires_at` 已过期的记录（含 `idempotency_key` 24 小时过期），单批之间释放事务，SHALL NOT 以单个大事务清理全部过期数据。

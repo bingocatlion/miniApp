@@ -32,6 +32,16 @@
     "core/2026-10-30-000013_0013_mp_notify/up.sql": "6bed3fbe6a169f1938678887de5dd6d7315f82c11ffef52fb1c5a27647cd1c33",
     "core/2026-10-30-000014_0014_mp_file/down.sql": "8085ba0a060f7c84e7bfd45e1914cb0fd4e3554a1dc3865d814e07f007632cdc",
     "core/2026-10-30-000014_0014_mp_file/up.sql": "5f316597d01c599db78cc98e1f4cc7afc43a0bffd5ef83fd806c3bf2f03121b9",
+    "core/2026-11-04-000015_0015_outbox_retry_schedule/down.sql": "39e4f626428503128bb4263ed4c7d6e2d2176ff276ca7bcb3f1c528e4d7498f2",
+    "core/2026-11-04-000015_0015_outbox_retry_schedule/up.sql": "8b37e65920823f18a80989cb200bfe398f63b3cf3a0ba59d679fba8466510789",
+    "core/2026-11-04-000016_0016_partition_maintenance/down.sql": "8442864f9fb32385919ebc4119a98dacba96a643c79fcd16a406b6836c6a09ff",
+    "core/2026-11-04-000016_0016_partition_maintenance/up.sql": "dc9d45d37715b6688160bf69a95e87d6835e5a00accc05a7944f113280906774",
+    "core/2026-11-04-000017_0017_audit_partition_reader/down.sql": "be3e71bd3a1e031af74512fc9db3bae507eb0af1a9f69a86ae64914bdf4248fd",
+    "core/2026-11-04-000017_0017_audit_partition_reader/up.sql": "a4de9fbcbbffb2df422bd677dca04c4f3e01b9affdb15dea4f75925ff6ec6a40",
+    "core/2026-11-04-000018_0018_keep_audit_archive_receipts/down.sql": "fd589fb62df76cebcb4f06838efd178b566f1a9aff7a262b6a1099fae45aca7e",
+    "core/2026-11-04-000018_0018_keep_audit_archive_receipts/up.sql": "67cd4a4373996afece128b6f5fca7a31b4e3133872cc1c34cac5b4472b5555a1",
+    "core/2026-11-04-000019_0019_revoke_partition_routine_public/down.sql": "b36068e611ed7bd6df980b77d79146f978e85063bd2e9471933b7c12e4c93e3d",
+    "core/2026-11-04-000019_0019_revoke_partition_routine_public/up.sql": "88f5500e71249076d91c0f9ff65847137892aefca482e2778db4509472a6a6d0",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b"
   }

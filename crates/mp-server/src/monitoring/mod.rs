@@ -1032,6 +1032,19 @@ impl SystemMetrics {
         self.file.append_prometheus_metrics(output);
         self.mq.append_prometheus_metrics(output);
         self.redis.append_prometheus_metrics(output);
+        let pending_outboxes = crate::worker::metrics::outbox_pending_snapshot();
+        let _ = writeln!(
+            output,
+            "# HELP mp_outbox_pending Number of undelivered outbox rows by domain"
+        );
+        let _ = writeln!(output, "# TYPE mp_outbox_pending gauge");
+        for (domain, value) in pending_outboxes {
+            let _ = writeln!(
+                output,
+                "mp_outbox_pending{{domain=\"{}\"}} {}",
+                domain, value
+            );
+        }
         #[cfg(feature = "im")]
         self.rpc.append_prometheus_metrics(output);
         #[cfg(feature = "im")]

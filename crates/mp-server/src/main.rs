@@ -1,5 +1,8 @@
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod api;
+#[cfg(feature = "diesel-backend")]
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
+mod async_job;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod config;
 #[allow(unused_imports)]
@@ -12,14 +15,23 @@ mod health;
 mod i18n;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod idempotency;
+#[cfg(feature = "diesel-backend")]
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
+mod outbox;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod pagination;
+#[cfg(feature = "diesel-backend")]
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
+mod partition_maintainer;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod request_context;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod revision;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod surfaces;
+#[cfg(feature = "diesel-backend")]
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
+mod ttl_cleaner;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod version;
 #[cfg(feature = "diesel-backend")]
@@ -674,11 +686,12 @@ async fn main() -> std::io::Result<()> {
     // metrics are mounted for every role.
     let business_routes_enabled = role_set.surfaces().contains(&roles::Surface::Console);
     // 后台 worker（mp-server.md §8，f2 第 10 组）：按 MP_ROLE 选出可运行的 worker，各自抢 PG 租约后运行。
-    // 具体 worker 由第 11 组（ttl_cleaner、async_job_runner、partition_maintainer）与各域 change 注册到此清单。
+    // TTL 清理 worker 在此注册；其它 worker 由其属主 change 完成后追加到清单。
     let worker_shutdown = tokio_util::sync::CancellationToken::new();
     #[cfg(feature = "diesel-backend")]
     let worker_handles = {
-        let available: Vec<std::sync::Arc<dyn worker::Worker>> = Vec::new();
+        let available: Vec<std::sync::Arc<dyn worker::Worker>> =
+            vec![std::sync::Arc::new(ttl_cleaner::IdempotencyKeyCleaner)];
         match db_pool.clone() {
             Some(pool) => {
                 worker::start_for_roles(&role_set, &available, pool, worker_shutdown.clone())

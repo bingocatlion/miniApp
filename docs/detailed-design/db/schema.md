@@ -58,6 +58,8 @@ CREATE TABLE mp_platform.idempotency_key (
   PRIMARY KEY (tenant_id, surface, principal, request_id));
 CREATE INDEX ix_idem_expires ON mp_platform.idempotency_key(expires_at);
 CREATE TABLE mp_platform.platform_settings (key text PRIMARY KEY, value jsonb NOT NULL, revision bigint NOT NULL DEFAULT 1, updated_by uuid);
+CREATE TABLE mp_platform.audit_partition_archive (
+  partition_name text PRIMARY KEY, archive_key text NOT NULL, exported_at timestamptz NOT NULL DEFAULT now());
 -- keys: locales, min_sdk_version, default_plan_id, scope_catalog_revision, manifest_schema_version, categories, file_content_types, review_sla_hours,
 --       allow_review_relax, i18n_keys, i18n.messages, im_blocklist, announcements, kill.*（紧急开关）
 CREATE TABLE mp_platform.worker_lease (name text PRIMARY KEY, holder text NOT NULL, expires_at timestamptz NOT NULL, fencing bigint NOT NULL DEFAULT 0);  -- outbox worker 互斥
@@ -308,16 +310,20 @@ CREATE TABLE mp_auth.signing_key (kid text PRIMARY KEY, tenant_id uuid, alg text
 
 ```sql
 CREATE TABLE mp_search.search_outbox (id bigserial PRIMARY KEY, tenant_id uuid NOT NULL, index text NOT NULL, doc_id text NOT NULL,
-  op text NOT NULL CHECK (op IN ('upsert','delete')), generation bigint NOT NULL, payload jsonb, created_at timestamptz NOT NULL DEFAULT now(), processed_at timestamptz, attempts int NOT NULL DEFAULT 0);
+  op text NOT NULL CHECK (op IN ('upsert','delete')), generation bigint NOT NULL, payload jsonb, created_at timestamptz NOT NULL DEFAULT now(), processed_at timestamptz, attempts int NOT NULL DEFAULT 0,
+  next_attempt_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX ix_search_outbox_pending ON mp_search.search_outbox(processed_at) WHERE processed_at IS NULL;
+CREATE INDEX ix_search_outbox_due ON mp_search.search_outbox(next_attempt_at, id) WHERE processed_at IS NULL;
 CREATE SEQUENCE mp_search.generation_seq AS bigint;
 CREATE TABLE mp_search.index_state (tenant_id uuid NOT NULL, index text NOT NULL, watermark bigint NOT NULL DEFAULT 0, rebuild_generation bigint NOT NULL DEFAULT 0,
   last_ok_at timestamptz, PRIMARY KEY (tenant_id, index));
 
 CREATE TABLE mp_analytics.analytics_outbox (id bigserial PRIMARY KEY, tenant_id uuid NOT NULL, event text NOT NULL, ts timestamptz NOT NULL,
-  payload jsonb NOT NULL, dedup_key text, created_at timestamptz NOT NULL DEFAULT now(), flushed_at timestamptz);
+  payload jsonb NOT NULL, dedup_key text, created_at timestamptz NOT NULL DEFAULT now(), flushed_at timestamptz, attempts int NOT NULL DEFAULT 0,
+  next_attempt_at timestamptz NOT NULL DEFAULT now());
 CREATE UNIQUE INDEX ux_analytics_dedup ON mp_analytics.analytics_outbox(dedup_key) WHERE dedup_key IS NOT NULL;
 CREATE INDEX ix_analytics_pending ON mp_analytics.analytics_outbox(flushed_at) WHERE flushed_at IS NULL;
+CREATE INDEX ix_analytics_outbox_due ON mp_analytics.analytics_outbox(next_attempt_at, id) WHERE flushed_at IS NULL;
 CREATE TABLE mp_analytics.backend_state (key text PRIMARY KEY, value jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now()); -- active_backend, dual_write_until, last_flush_id
 CREATE TABLE mp_analytics.daily_snapshot (tenant_id uuid NOT NULL, miniapp_id uuid, host_app_id uuid, day date NOT NULL, metrics jsonb NOT NULL,
   PRIMARY KEY (tenant_id, day, miniapp_id, host_app_id));  -- 看板缓存，分析库不可用时的降级源
@@ -369,7 +375,9 @@ CREATE TABLE mp_file.upload_session (id uuid PRIMARY KEY DEFAULT mp_platform.uui
 - 高频读：`release`（`miniapp_id, slot` 唯一活动槽）、`access_token`（hash 主键）、`authorization_code`（hash 唯一）、`host_app_key(host_key)`。
 - 分区表的主键与唯一约束都包含 `created_at`（PostgreSQL 硬性要求，见 ADR-0002）；跨分区唯一由业务层或分析后端保证。
 - `access_token`、`device_session`：按日 `PARTITION BY RANGE (created_at)`，保留 8 天后 drop；默认负载下约 2e8 行 / 周。P5 压测后决定是否把有效性判定挪到 Redis（撤销仍查 PG，永不缓存撤销结果）。
-- `audit_log`、`analytics_outbox`、`webhook_delivery`、`release_event`：按月 `PARTITION BY RANGE (created_at)`，保留期见 `nfr/`；分区不影响幂等（幂等在 `idempotency_key`）。
+- `audit_log`、`analytics_outbox`、`webhook_delivery`、`release_event`：按月 `PARTITION BY RANGE (created_at)`；前三者按 `nfr/` 保留，`release_event` 永久保留；分区不影响幂等（幂等在 `idempotency_key`）。
+- `partition_maintainer` 只通过 `mp_platform` 内受限 `SECURITY DEFINER` 白名单函数创建和删除分区；平台 worker 不拥有表，也没有直接 DDL 权限。审计删除要求同事务写入归档回执。
+- `ttl_cleaner` 以每批最多 1000 条、每 tick 独立 fenced 事务清理 `idempotency_key`；仅 `mp_platform_worker` 具有该表 DELETE 权限，其它 TTL 表由属主 worker 清理。
 - `files` 已有索引沿用；新增 `(tenant_id, app_id, owner_user_id)`。
 
 ## 14. 数据保留与删除
@@ -381,6 +389,7 @@ CREATE TABLE mp_file.upload_session (id uuid PRIMARY KEY DEFAULT mp_platform.uui
 | `idempotency_key` | 24h | worker |
 | `analytics_outbox` | flush 后 7 天 | 分区 drop |
 | `audit_log` | 套餐 `audit_retention_days`（默认 365） | 分区 drop + 导出归档 |
+| `release_event` | 永久 | 不删除分区 |
 | 终端用户删除 | `mp_user.state=deleted`：清 PII 列、撤销全部 consent/token、文件标记删除；`openid` 保留 90 天后删 | `privacy.delete_user` 任务 |
 | 小程序 tombstone | 保留 30 天可恢复；之后删包与文件 | worker |
 | 租户 tombstone | 导出包（可选）→ 90 天 → 全域删除 | 运营双人审批 |

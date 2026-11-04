@@ -7,6 +7,24 @@ use std::sync::LazyLock;
 
 static LEASE_HELD: LazyLock<Mutex<BTreeMap<String, i64>>> = LazyLock::new(Default::default);
 static TICK_ERRORS: LazyLock<Mutex<BTreeMap<String, u64>>> = LazyLock::new(Default::default);
+static OUTBOX_PENDING: LazyLock<Mutex<BTreeMap<String, i64>>> = LazyLock::new(Default::default);
+
+/// Sets the current undelivered outbox backlog for one domain.
+pub fn set_outbox_pending(domain: &str, pending: i64) {
+    OUTBOX_PENDING
+        .lock()
+        .insert(domain.to_owned(), pending.max(0));
+}
+
+/// Current undelivered outbox backlog for one domain.
+pub fn outbox_pending(domain: &str) -> i64 {
+    OUTBOX_PENDING.lock().get(domain).copied().unwrap_or(0)
+}
+
+/// Snapshot of all domain outbox backlog gauges.
+pub fn outbox_pending_snapshot() -> BTreeMap<String, i64> {
+    OUTBOX_PENDING.lock().clone()
+}
 
 /// Sets `mp_worker_lease_held{name}` (1 while this process holds the lease, else 0).
 pub fn set_lease_held(name: &str, held: bool) {

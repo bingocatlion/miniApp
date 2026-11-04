@@ -40,13 +40,49 @@ impl Default for HttpRateLimitConfig {
 
 /// 限流键提取策略。
 #[derive(Debug, Clone, Copy)]
-pub enum RateLimitKeyStrategy {
+pub enum KeyStrategy {
     /// 按客户端 IP 限流。
-    ClientIp,
-    /// 按已认证用户 ID 限流（未认证时回退到 IP）。
-    UserId,
-    /// 按 IP + 路径 限流。
-    IpAndPath,
+    Ip,
+    /// 按已解析租户限流；租户上下文缺失时回退到 IP。
+    Tenant,
+    /// 按凭据类别和身份提供的非敏感、不透明标识限流。
+    Credential(CredentialKind),
+}
+
+/// 凭据限流的类别，用于隔离不同认证凭据的命名空间。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CredentialKind {
+    /// 发布到客户端的小程序清单令牌。
+    ManifestToken,
+    /// 宿主身份。
+    Host,
+    /// 设备身份。
+    Device,
+    /// OAuth 客户端身份。
+    OAuthClient,
+}
+
+impl CredentialKind {
+    /// Stable namespace used in backend keys.
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::ManifestToken => "manifest_token",
+            Self::Host => "host",
+            Self::Device => "device",
+            Self::OAuthClient => "oauth_client",
+        }
+    }
+}
+
+/// Opaque credential identity inserted by the authentication adapter before rate limiting.
+///
+/// identifier must be a stable non-secret ID, never a bearer token or signing secret.
+#[derive(Debug, Clone)]
+pub struct RateLimitCredential {
+    /// Credential class used by the configured KeyStrategy.
+    pub kind: CredentialKind,
+    /// Stable, non-secret identifier for that credential.
+    pub identifier: String,
 }
 
 /// 限流后端判定结果：Ok(remaining) 或 Err(retry_after)。
@@ -238,7 +274,7 @@ impl HttpRateLimitBackend for RedisHttpRateLimitBackend {
 #[derive(Clone)]
 pub struct HttpRateLimiter {
     config: HttpRateLimitConfig,
-    key_strategy: RateLimitKeyStrategy,
+    key_strategy: KeyStrategy,
     backend: Arc<dyn HttpRateLimitBackend>,
 }
 
@@ -247,7 +283,7 @@ impl HttpRateLimiter {
     pub fn new(config: HttpRateLimitConfig) -> Self {
         Self {
             config,
-            key_strategy: RateLimitKeyStrategy::ClientIp,
+            key_strategy: KeyStrategy::Ip,
             backend: Arc::new(InMemoryHttpRateLimitBackend::new()),
         }
     }
@@ -259,7 +295,7 @@ impl HttpRateLimiter {
     ) -> Self {
         Self {
             config,
-            key_strategy: RateLimitKeyStrategy::ClientIp,
+            key_strategy: KeyStrategy::Ip,
             backend,
         }
     }
@@ -294,13 +330,13 @@ impl HttpRateLimiter {
 
         Self {
             config,
-            key_strategy: RateLimitKeyStrategy::ClientIp,
+            key_strategy: KeyStrategy::Ip,
             backend,
         }
     }
 
     /// 设置限流键策略。
-    pub fn with_key_strategy(mut self, strategy: RateLimitKeyStrategy) -> Self {
+    pub fn with_key_strategy(mut self, strategy: KeyStrategy) -> Self {
         self.key_strategy = strategy;
         self
     }
@@ -323,20 +359,18 @@ impl HttpRateLimiter {
     /// 从请求中提取限流键。
     fn extract_key(&self, req: &ServiceRequest) -> String {
         match self.key_strategy {
-            RateLimitKeyStrategy::ClientIp => extract_client_ip(req),
-            RateLimitKeyStrategy::UserId => {
-                if let Some(user) = req
-                    .extensions()
-                    .get::<crate::middleware::auth::AuthenticatedUser>()
-                {
-                    format!("user:{}", user.user_id)
-                } else {
-                    format!("ip:{}", extract_client_ip(req))
-                }
-            }
-            RateLimitKeyStrategy::IpAndPath => {
-                format!("{}:{}", extract_client_ip(req), req.path())
-            }
+            KeyStrategy::Ip => format!("ip:{}", extract_client_ip(req)),
+            KeyStrategy::Tenant => req
+                .extensions()
+                .get::<crate::middleware::tenant::TenantContext>()
+                .map(|tenant| format!("tenant:{}", tenant.tenant_id))
+                .unwrap_or_else(|| format!("ip:{}", extract_client_ip(req))),
+            KeyStrategy::Credential(kind) => req
+                .extensions()
+                .get::<RateLimitCredential>()
+                .filter(|credential| credential.kind == kind)
+                .map(|credential| format!("credential:{}:{}", kind.as_str(), credential.identifier))
+                .unwrap_or_else(|| format!("ip:{}", extract_client_ip(req))),
         }
     }
 }
@@ -434,23 +468,7 @@ where
                 let window = self.limiter.config.window.as_secs();
                 Box::pin(async move {
                     let mut res = fut.await?;
-                    // 添加标准限流响应头
-                    let headers = res.headers_mut();
-                    headers.insert(
-                        header::HeaderName::from_static("x-ratelimit-limit"),
-                        header::HeaderValue::from_str(&max.to_string())
-                            .unwrap_or_else(|_| header::HeaderValue::from_static("0")),
-                    );
-                    headers.insert(
-                        header::HeaderName::from_static("x-ratelimit-remaining"),
-                        header::HeaderValue::from_str(&remaining.to_string())
-                            .unwrap_or_else(|_| header::HeaderValue::from_static("0")),
-                    );
-                    headers.insert(
-                        header::HeaderName::from_static("x-ratelimit-reset"),
-                        header::HeaderValue::from_str(&window.to_string())
-                            .unwrap_or_else(|_| header::HeaderValue::from_static("0")),
-                    );
+                    add_rate_limit_headers(res.headers_mut(), max, remaining, window);
                     Ok(res.map_into_left_body())
                 })
             }
@@ -459,20 +477,80 @@ where
                     metrics.record_rate_limit_blocked();
                 }
                 let retry_secs = retry_after.as_secs().max(1);
-                let max = self.limiter.config.max_requests;
-                let response = HttpResponse::TooManyRequests()
-                    .insert_header(("Retry-After", retry_secs.to_string()))
-                    .insert_header(("X-RateLimit-Limit", max.to_string()))
-                    .insert_header(("X-RateLimit-Remaining", "0"))
-                    .json(serde_json::json!({
-                        "error": "RATE_LIMITED",
-                        "message": "Too many requests",
-                        "retry_after": retry_secs
-                    }));
+                let response = rate_limit_error_response(
+                    req.path(),
+                    self.limiter.config.max_requests,
+                    self.limiter.config.window.as_secs(),
+                    retry_secs,
+                );
                 Box::pin(async move { Ok(req.into_response(response).map_into_right_body()) })
             }
         }
     }
+}
+
+/// Builds a rate-limit envelope and adds OAuth error fields for authorization-center paths.
+fn rate_limit_error_response(path: &str, limit: u32, reset: u64, retry_secs: u64) -> HttpResponse {
+    let error = crate::errors::ErrorResponse::new(
+        crate::errors::ErrorCode::RateLimited,
+        crate::errors::localized_message(crate::errors::ErrorCode::RateLimited),
+    );
+    let mut response = if is_oauth_path(path) {
+        let mut body =
+            serde_json::to_value(&error).expect("rate-limit error envelope is serializable");
+        let description = error.message.clone();
+        let oauth_error = crate::surfaces::oauth::oauth_error(
+            i64::from(crate::errors::ErrorCode::RateLimited.code()),
+            actix_web::http::StatusCode::TOO_MANY_REQUESTS.as_u16(),
+        );
+        let object = body
+            .as_object_mut()
+            .expect("serialized rate-limit error envelope is an object");
+        object.insert("error".to_string(), oauth_error.into());
+        object.insert("error_description".to_string(), description.into());
+        HttpResponse::TooManyRequests().json(body)
+    } else {
+        error.to_response(actix_web::http::StatusCode::TOO_MANY_REQUESTS)
+    };
+    response.headers_mut().insert(
+        header::RETRY_AFTER,
+        header::HeaderValue::from_str(&retry_secs.to_string())
+            .unwrap_or_else(|_| header::HeaderValue::from_static("1")),
+    );
+    add_rate_limit_headers(response.headers_mut(), limit, 0, reset);
+    response
+}
+
+/// Returns whether a path belongs to an OAuth authorization-center scope.
+fn is_oauth_path(path: &str) -> bool {
+    path == "/oauth2"
+        || path.starts_with("/oauth2/")
+        || path == "/.well-known"
+        || path.starts_with("/.well-known/")
+}
+
+/// Adds the standard rate-limit quota fields to a response.
+fn add_rate_limit_headers(
+    headers: &mut actix_web::http::header::HeaderMap,
+    limit: u32,
+    remaining: u32,
+    reset: u64,
+) {
+    headers.insert(
+        header::HeaderName::from_static("ratelimit-limit"),
+        header::HeaderValue::from_str(&limit.to_string())
+            .unwrap_or_else(|_| header::HeaderValue::from_static("0")),
+    );
+    headers.insert(
+        header::HeaderName::from_static("ratelimit-remaining"),
+        header::HeaderValue::from_str(&remaining.to_string())
+            .unwrap_or_else(|_| header::HeaderValue::from_static("0")),
+    );
+    headers.insert(
+        header::HeaderName::from_static("ratelimit-reset"),
+        header::HeaderValue::from_str(&reset.to_string())
+            .unwrap_or_else(|_| header::HeaderValue::from_static("0")),
+    );
 }
 
 #[cfg(test)]

@@ -9,6 +9,7 @@
     "casbin_rule",
     "routers",
     "mp_platform.worker_lease",
+    "mp_platform.audit_partition_archive",
     "mp_miniapp.scan_rule",
     "mp_auth.mfa_challenge",
     "mp_auth.sign_in_throttle",

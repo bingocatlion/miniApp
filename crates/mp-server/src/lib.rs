@@ -44,7 +44,19 @@ pub mod version;
 // 健康与就绪探针（f2 任务 5.14）
 pub mod health;
 // 幂等写（f2 第 9 组）
+/// Durable tenant-scoped async jobs (f2 task 11.3).
+#[cfg(feature = "diesel-backend")]
+pub mod async_job;
 pub mod idempotency;
+/// Tenant-scoped transactional outbox writing (f2 task 11.1).
+#[cfg(feature = "diesel-backend")]
+pub mod outbox;
+/// PostgreSQL partition maintenance (f2 task 11.4).
+#[cfg(feature = "diesel-backend")]
+pub mod partition_maintainer;
+/// Bounded TTL cleanup for shared platform data (f2 task 11.5).
+#[cfg(feature = "diesel-backend")]
+pub mod ttl_cleaner;
 // worker 框架：PG 租约、心跳、栅栏、有界批（f2 第 10 组）
 #[cfg(feature = "diesel-backend")]
 pub mod worker;

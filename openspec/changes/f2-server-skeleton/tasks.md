@@ -92,15 +92,15 @@
 - [x] 10.5 按 `MP_ROLE` 启动 worker（`worker` / `all`，`signing_key_rotation` 允许 `auth`）；验证：`should_start_no_worker_when_role_is_api` 与 `should_start_all_platform_workers_when_role_is_worker` 通过
 
 ## 11. outbox、异步任务、分区与 TTL（第 8–9 周，BE1）
-- [ ] 11.1 `OutboxWriter` trait（只接受租户事务连接）；验证：`should_leave_no_outbox_row_when_business_tx_rolls_back` 通过
-- [ ] 11.2 通用 outbox 中继（`OutboxSource` / `OutboxSink`，四张表映射，`attempts` 与退避，`mp_outbox_pending{domain}`），用测试 Sink 验证；验证：`outbox_relay_test` 覆盖首次失败重试、成功标记、积压指标三例
-- [ ] 11.3 `async_job` 创建接口助手（返回 `job_id`）与 `async_job_runner`（`pending → running → done | failed`，`attempts ≥ 3` 失败，换主时 `running → pending`）；验证：`async_job_runner_test` 覆盖完成、三次失败、崩溃恢复三例
-- [ ] 11.4 `partition_maintainer`：日分区预建 7 天、删 8 天前；月分区预建 3 个月、按保留期删除，`audit_log` 先导出归档、导出失败不删；验证：`partition_maintainer_test` 用可推进时钟断言日 / 月滚动与导出失败保留
-- [ ] 11.5 `ttl_cleaner` 框架（每批 1000、批间释放事务）并接入 `idempotency_key`；其他表的清理项由各属主模块注册；验证：`should_delete_5000_expired_keys_in_5_batches` 通过
+- [x] 11.1 `OutboxWriter` trait（只接受租户事务连接）；验证：`should_leave_no_outbox_row_when_business_tx_rolls_back` 通过
+- [x] 11.2 通用 outbox 中继（`OutboxSource` / `OutboxSink`，四张表映射，持久化 `attempts` 与退避，`mp_outbox_pending{domain}`）；为 `search_outbox` 增加 `next_attempt_at`，为 `analytics_outbox` 增加 `attempts`、`next_attempt_at`；用测试 Sink 验证首次失败重试、成功标记、积压指标
+- [x] 11.3 `async_job` 创建接口助手（返回 `job_id`）与 `async_job_runner`（`pending → running → done | failed`，`attempts ≥ 3` 失败，换主时 `running → pending`）；验证：`async_job_runner_test` 覆盖完成、三次失败、崩溃恢复三例
+- [x] 11.4 `partition_maintainer`：日分区预建 7 天、删 8 天前；月分区预建 3 个月、按保留期删除，`audit_log` 先导出归档、导出失败不删；验证：`partition_maintainer_test` 用可推进时钟断言日 / 月滚动与导出失败保留
+- [x] 11.5 `ttl_cleaner` 框架（每批 1000、批间释放事务）并接入 `idempotency_key`；其他表的清理项由各属主模块注册；验证：`should_delete_5000_expired_keys_in_5_batches` 通过
 
 ## 12. 分级限流（第 9–10 周，BE1）
-- [ ] 12.1 改造 `HttpRateLimiter`：头名改为 `RateLimit-Limit/-Remaining/-Reset` + `Retry-After`，`KeyStrategy::{Ip, Tenant, Credential(kind)}`；验证：`rate_limit_headers_test` 断言正常响应额度头与 429 `code=1005`
-- [ ] 12.2 IP 维度用于公开面与授权中心面（默认 120 / 60s）；验证：`should_return_1005_on_121st_request_from_same_ip` 通过
+- [x] 12.1 改造 `HttpRateLimiter`：头名改为 `RateLimit-Limit/-Remaining/-Reset` + `Retry-After`，`KeyStrategy::{Ip, Tenant, Credential(kind)}`；验证：`rate_limit_headers_test` 断言正常响应额度头与 429 `code=1005`
+- [x] 12.2 IP 维度用于公开面与授权中心面（默认 120 / 60s）；验证：`should_return_1005_on_121st_request_from_same_ip` 通过
 - [ ] 12.3 租户维度在身份之后、按 `tenant_plan.rate_limit_rpm`（600 / 3000 / 自定义）；验证：`should_limit_basic_tenant_at_600_rpm_without_affecting_others` 通过
 - [ ] 12.4 凭据维度与默认值配置表（清单令牌 60、每 IP 清单 1200、每宿主 ≥ 20000、搜索每宿主 3000、`launch.check` 每设备 30、OAuth token 端点 300 rpm）；验证：`credential_rate_limit_test` 用清单令牌维度断言第 61 次 1005（f3 / MVP3 在路由上选用维度）
 - [ ] 12.5 Redis 不可用降级为进程内固定窗口（阈值 = 全局 / `MP_INSTANCE_COUNT`）；验证：`should_fallback_to_in_process_window_when_redis_down`（3 实例、第 41 次 1005）通过

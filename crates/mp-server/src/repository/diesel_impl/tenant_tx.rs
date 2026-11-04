@@ -91,6 +91,28 @@ struct SettingRow {
 pub struct TenantTx;
 
 impl TenantTx {
+    /// Runs a tenant transaction with an outbox writing capability bound to the same connection.
+    pub fn run_outbox<T, F>(
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        f: F,
+    ) -> Result<T, RepositoryError>
+    where
+        F: FnOnce(&mut crate::outbox::TenantTxConn<'_>) -> Result<T, RepositoryError>,
+    {
+        tracing::debug!(target: "repository.tenant_tx", %tenant_id, "tenant outbox transaction: begin");
+        let result = conn.transaction::<T, RepositoryError, _>(|c| {
+            diesel::sql_query("SELECT set_config($1, $2, true) AS value")
+                .bind::<Text, _>(TENANT_SETTING)
+                .bind::<Text, _>(tenant_id.to_string())
+                .load::<SettingRow>(c)?;
+            let mut tx = crate::outbox::TenantTxConn::new(c, tenant_id);
+            f(&mut tx)
+        });
+        tracing::debug!(target: "repository.tenant_tx", %tenant_id, ok = result.is_ok(), "tenant outbox transaction: end");
+        result
+    }
+
     /// Runs `f` in one transaction whose first statement pins `ab.tenant_id` to `tenant_id`.
     ///
     /// The setting is transaction-local (`set_config(..., true)`), so it is discarded on commit and on rollback.

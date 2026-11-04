@@ -13,6 +13,7 @@ async fn metrics_endpoint_returns_prometheus_text() {
     let metrics = SystemMetrics::default();
     metrics.connection_established();
     metrics.message_sent();
+    mp_server::worker::metrics::set_outbox_pending("search", 42);
 
     let app = test::init_service(
         App::new()
@@ -29,6 +30,7 @@ async fn metrics_endpoint_returns_prometheus_text() {
     let text = std::str::from_utf8(&body).expect("utf8");
     assert!(text.contains("# HELP active_connections"));
     assert!(text.contains("messages_sent_total"));
+    assert!(text.contains("mp_outbox_pending{domain=\"search\"} 42"));
 }
 
 /// With the optional `p2p` feature off (default) no P2P metric family is exported.

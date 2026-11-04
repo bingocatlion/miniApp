@@ -1,0 +1,66 @@
+# 可靠处理研发记录
+
+## 2026-11-04：f2 任务 11.1 完成
+
+### 事务边界
+
+`TenantTx::run` 在一个 PostgreSQL 事务中设置事务级 `ab.tenant_id`，并向闭包传入 `&mut PgConnection`。outbox 写入必须使用这个事务连接，不能另取连接或另开事务，否则业务回滚时会留下孤立投递记录。
+
+设计要求通过 `TenantTxConn` 能力封装限制写入入口，并支持四张平台 outbox 表：搜索、分析、Webhook 和邮件。后续实现还应确保租户 ID 与当前事务租户一致。
+
+### 实现与验证
+
+新增 `TenantTx::run_outbox`，只在 tenant setting 设置后创建 `TenantTxConn`。`OutboxWriter` 四个方法均接收该 capability，不接收 caller-supplied tenant ID；PostgreSQL writer 将搜索、分析、Webhook、邮件意图写入同一事务。
+
+首次测试构建遇到锁定依赖 `aws-runtime` E0282。对照只读上游 Cargo.lock 后，恢复兼容 AWS / Smithy 版本组合，记录见 `BugFixIndex.md` BF-20261104-01。临时 PostgreSQL RED 触发未实现桩；GREEN 后目标契约通过，全量 `cargo test -p mp-server` 通过，clippy `-D warnings` 通过，OpenSpec strict validation 通过。
+
+测试环境由 `scripts/migrate/test-env.sh` 创建并清理专属容器。`cargo test -p mp-server` 中已有慢速启动门测试和一条文档测试标记 ignored，本任务没有修改或放宽它们。
+
+## 2026-11-04：f2 任务 11.2 完成
+
+当前 `search_outbox` 有 `attempts`，但没有持久化的 `next_attempt_at`；`analytics_outbox` 只有 `flushed_at`，没有 `attempts` 或 `next_attempt_at`。仅用进程内退避会在 worker 重启后丢失延迟状态，不能提供可靠、可恢复的重试节奏。
+
+用户确认新增持久化重试字段。迁移 `2026-11-04-000015_0015_outbox_retry_schedule` 为 search 增加 `next_attempt_at`，为 analytics 增加 `attempts` 与 `next_attempt_at`；Webhook 与 mail 已有这些字段。四种 source 使用统一 1s→30s 指数退避，并在每轮刷新 pending gauge。
+
+中继通过 `OutboxSource` / `OutboxSink` 适配四类表，投递成功后确认；失败时写回 attempts 与下次运行时间。确认前崩溃会导致重复投递，因此语义为至少一次。sink 错误日志不输出错误正文，避免凭据或载荷泄露。
+
+PostgreSQL 集成测试覆盖四表映射、重试持久化、暂缓期间不重复投递、成功确认和积压指标。`outbox_relay_test` 3 项、监控端点目标测试、`mp-server` 全量测试均通过；clippy、格式检查、diff 检查和 OpenSpec strict validation 均通过。
+
+## 2026-11-04：f2 任务 11.3 完成
+
+`AsyncJobWriter::enqueue` 只接受 `TenantTxConn`，从事务能力取得租户 ID 并返回生成的 `job_id`。它与业务写入在同一事务中提交或回滚。
+
+`AsyncJobRunner` 持有 worker 租约，使用 fenced worker 事务回收旧主遗留的 `running` 行，并通过 `FOR UPDATE SKIP LOCKED` 认领有界批次。处理器在数据库事务外运行；完成后记录 `done` 与可选 `result_ref`，失败前两次回到 `pending`，第三次置 `failed`。handler 错误正文不写日志。handler 应按 job ID 保证外部副作用幂等。
+
+RED 阶段 PostgreSQL 集成测试在 `todo!()` 桩上运行失败。GREEN 后，`async_job_runner_test` 的完成、三次失败、换主恢复三个场景均通过；`cargo test -p mp-server` 全量通过（330 个库测试、333 个二进制测试及集成套件；仓库既有慢测试与文档测试仍标记 ignored），clippy `-D warnings`、fmt 与 diff 检查通过。
+
+## 2026-11-04：f2 任务 11.4 完成
+
+`PartitionMaintainer` 使用注入式 UTC 时钟规划日/月窗口。daily 分区创建今天至未来第 6 天，保留 8 天；monthly 创建当月及未来 2 个月。`release_event` 依 NFR 永久保留；audit 按 `tenant_plan` 最大保留天数判断，analytics 还要求本月所有记录完成 flush 并超过 7 天，webhook 按 30 天保留。
+
+worker 只通过授予 `mp_platform_worker` 的窄 SECURITY DEFINER routines 创建/删除分区。其它应用角色与 PUBLIC 没有执行权，平台 worker 无直接 DDL 或跨域表读权。审计归档使用可注入 `AuditPartitionArchiver` 和 fenced 分页 reader；稳定 `.parquet` key 由注入 adapter 编码并上传。归档失败不登记回执、不删除分区；成功后登记回执并删除分区，回执作为长期证据保留。
+
+`partition_maintainer_test` 覆盖跨月窗口、数据库日/月分区滚动、worker 权限白名单、归档失败保留、成功分页读取与归档后删除。目标集成测试 3 项、全量 `cargo test -p mp-server`、clippy `-D warnings`、fmt、diff、迁移锁与 OpenSpec strict validation 均通过。当前 `main.rs` 尚未组装 worker 实例；归档 encoder/uploader 由运行环境注入后才可启用生产清理。
+
+
+## 2026-11-04：f2 任务 11.5 完成
+
+`IdempotencyKeyCleaner` 每次 tick 在一个 fenced `WorkerCtx::tx_blocking` 事务中，按 `expires_at` 顺序使用 `FOR UPDATE SKIP LOCKED` 删除最多 1000 条到期幂等键。满批返回 1000，由公共 worker loop 立即启动下一 tick；每次 tick 独立提交，因此批间释放事务锁。worker 已加入 `main.rs` 可运行清单并每小时轮询。
+
+`db/roles.sql` 仅给 `mp_platform_worker` 增加 `mp_platform.idempotency_key` 的 DELETE 权限；业务 app 继续无 DELETE 权限。其它表的 TTL 由各属主模块注册，不在本平台 worker 越权清理。
+
+PostgreSQL 合约测试先在 `todo!()` 桩处失败，再成功验证 5000 条过期键分 5 批清理，每批返回 1000，未来到期键不受影响。每批的独立事务由每次 tick 各自调用 `tx_blocking` 保证。
+
+
+## 2026-11-04：f2 任务 12.1 完成
+
+`HttpRateLimiter` 的成功和 429 响应统一使用 `RateLimit-Limit`、`RateLimit-Remaining`、`RateLimit-Reset`；超限仍带 `Retry-After`，并改用标准 `ErrorResponse` 返回 HTTP 429、`code=1005`。新增 `KeyStrategy::{Ip, Tenant, Credential(kind)}`；租户上下文缺失或指定凭据身份未注入时回退到 IP。凭据 key 只接收非敏感稳定标识，不能使用 bearer token 或签名密钥。
+
+`rate_limit_headers_test` 的 RED 阶段因旧 `X-RateLimit-*` 头缺失标准头而失败；GREEN 后覆盖正常请求额度头和 429 错误信封、额度头与 `Retry-After`。后续 12.2–12.5 再接入各 API 面阈值、租户套餐读取、凭据解析与 Redis 故障降级。
+
+
+## 2026-11-04：f2 任务 12.2 完成
+
+根级 `HttpRateLimiter` 默认使用 `KeyStrategy::Ip` 与 120 次 / 60 秒配置，覆盖公开面及 OAuth authorization-center scope。新增 PG-free Actix surface 合约测试，分别验证两个 scope 同 IP 的第 121 次请求返回 429 / 1005 与 `Retry-After`。
+
+OAuth 429 曾因根级 limiter 先于 OAuth scope 运行而缺少 RFC 6749 body 字段。新增路径识别并补 `error=slow_down` / `error_description`；根因和回归测试记录在 `BugFixIndex.md` BF-20261104-02。

@@ -56,12 +56,17 @@
 - 备选：给 `async_job` 加 `locked_by/locked_until`。否决：需要改 schema（ADR），而租约已提供互斥。
 
 ### 9. 通用 outbox 中继
-`OutboxWriter` trait 只接受 `&mut TenantTxConn`（编译期保证同事务）。中继 worker 泛型于 `OutboxSource`（拉取 SQL、标记 SQL、`attempts` 列）与 `OutboxSink`（投递），四张表映射：`search_outbox`（`processed_at`、`attempts`）、`analytics_outbox`（`flushed_at`）、`webhook_delivery`（`state`、`next_attempt_at`）、`mail_queue`（`state`、`next_attempt_at`）。本 change 只用测试 Sink 验证框架；真实 Sink 由 f4 / MVP 提供。`mp_outbox_pending{domain}` 由中继每轮更新。
+`OutboxWriter` trait 只接受 `&mut TenantTxConn`（编译期保证同事务）。中继 worker 泛型于 `OutboxSource`（读取 due rows、确认成功、记录失败）与 `OutboxSink`（投递），四张表映射：`search_outbox`（`processed_at`、`attempts`、`next_attempt_at`）、`analytics_outbox`（`flushed_at`、`attempts`、`next_attempt_at`）、`webhook_delivery`（`state`、`attempts`、`next_attempt_at`）、`mail_queue`（`state`、`attempts`、`next_attempt_at`）。迁移为前两表补齐持久化重试字段，并建 partial due 索引。失败仍保留 pending 状态，`attempts += 1`，按 1s、2s、4s…30s 退避；没有终止次数，保持至少一次投递。每轮刷新 `mp_outbox_pending{domain}`。本 change 只用测试 Sink 验证框架；真实 Sink 由 f4 / MVP 提供。
 
-### 10. 限流：一个中间件三个维度
+### 10. 分区维护与审计归档
+`partition_maintainer` 每日创建 `access_token` / `device_session` 未来 7 天的分区并删除保留期外分区；每轮为审计、分析、Webhook、发布事件创建当前月加未来 2 个月分区。`release_event` 依 NFR 永久保留。Analytics 分区仅在所有行均已 flush 且超过 7 天后删除；审计分区按所有租户套餐中的最大 `audit_retention_days` 判断到期。
+
+平台 worker 只获准执行 `mp_platform_worker` 上的窄 `SECURITY DEFINER` 接口，不获表所有权或直接 DDL 权限。审计归档接口以稳定对象 key 请求注入式 encoder/uploader；reader 通过 fenced、5000 行上限的 SQL 函数分页读取。归档成功后同一 fenced 事务登记回执并删除分区；归档失败不写回执、不删除分区。对象编码与上传 adapter 由应用组合层注入。
+
+### 11. 限流：一个中间件三个维度
 保留 `HttpRateLimiter` 的 Redis / 内存双后端（参考 `middleware/rate_limit.rs`），改头名为 `RateLimit-*`，新增 `KeyStrategy::{Ip, Tenant, Credential(kind)}`；租户阈值从 `tenant_plan.rate_limit_rpm` 读取（随 `TenantContext` 缓存）。凭据维度（清单令牌、宿主、设备、OAuth 客户端）的默认值放配置表，由 f3 / MVP3 在各自路由上选择维度。Redis 不可用时内存窗口阈值 = 全局 / `MP_INSTANCE_COUNT`（新配置键，默认 1）。按 `_conventions/api-conventions.md` §5 取值（与 `nfr/slo-capacity-limits.md` §4 不一致处以 conventions 为准，见 Risks）。
 
-### 11. 错误码与 i18n 单源
+### 12. 错误码与 i18n 单源
 `ErrorCode` 枚举手写（便于 match），但由测试与 `docs/contracts/error-codes.json` 逐项比对码、HTTP、`error_key`、`retryable`；`I18n::new` 启动时比对三份 toml key 集合与 `error-codes.json` 的 key，缺失即启动失败。信封字段 `msg → message`，加 `error_key`、`details`、`request_id`（`backend-copy-plan.md` §2.5）。
 
 ### 12. Redis 在 F 起为必选部署依赖，但运行期可降级
