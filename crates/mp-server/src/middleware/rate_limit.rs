@@ -138,13 +138,30 @@ pub struct RateLimitCredential {
     pub identifier: String,
 }
 
-/// 限流后端判定结果：Ok(remaining) 或 Err(retry_after)。
-pub type RateLimitCheckResult = Result<u32, Duration>;
+/// Result returned by a quota backend. `Unavailable` asks the fallback wrapper to retry locally.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RateLimitBackendResult {
+    /// Request is allowed with this many requests remaining under this limit.
+    Allowed { remaining: u32, limit: u32 },
+    /// Request is blocked until this duration elapses under this limit.
+    Limited { retry_after: Duration, limit: u32 },
+    /// Shared backend could not be reached.
+    Unavailable,
+}
+
+/// Decision returned by `HttpRateLimiter` with the effective limit for response headers.
+#[derive(Debug, Clone, Copy)]
+struct RateLimitDecision {
+    /// Whether the request is allowed or should be retried later.
+    pub result: Result<u32, Duration>,
+    /// Effective request limit, including per-instance fallback scaling.
+    pub limit: u32,
+}
 
 /// HTTP 限流后端 trait。
 pub trait HttpRateLimitBackend: Send + Sync {
     /// 检查请求是否被限流。
-    fn check(&self, key: &str, config: &HttpRateLimitConfig) -> RateLimitCheckResult;
+    fn check(&self, key: &str, config: &HttpRateLimitConfig) -> RateLimitBackendResult;
     /// 清理过期窗口条目。
     fn cleanup_expired(&self, window: Duration);
     /// 当前活跃窗口数（监控用）。
@@ -178,7 +195,7 @@ impl InMemoryHttpRateLimitBackend {
 }
 
 impl HttpRateLimitBackend for InMemoryHttpRateLimitBackend {
-    fn check(&self, key: &str, config: &HttpRateLimitConfig) -> RateLimitCheckResult {
+    fn check(&self, key: &str, config: &HttpRateLimitConfig) -> RateLimitBackendResult {
         let now = Instant::now();
         let cutoff = now - config.window;
 
@@ -194,11 +211,17 @@ impl HttpRateLimitBackend for InMemoryHttpRateLimitBackend {
         if entry.timestamps.len() as u32 >= config.max_requests {
             let oldest = entry.timestamps.first().copied().unwrap_or(now);
             let retry_after = config.window - now.duration_since(oldest);
-            Err(retry_after)
+            RateLimitBackendResult::Limited {
+                retry_after,
+                limit: config.max_requests,
+            }
         } else {
             entry.timestamps.push(now);
             let remaining = config.max_requests - entry.timestamps.len() as u32;
-            Ok(remaining)
+            RateLimitBackendResult::Allowed {
+                remaining,
+                limit: config.max_requests,
+            }
         }
     }
 
@@ -214,6 +237,143 @@ impl HttpRateLimitBackend for InMemoryHttpRateLimitBackend {
 
     fn active_window_count(&self) -> usize {
         self.windows.len()
+    }
+}
+
+struct FixedWindowEntry {
+    started_at: Instant,
+    requests: u32,
+}
+
+/// Process-local fixed-window counter used only while a shared backend is unavailable.
+struct InMemoryFixedWindowHttpRateLimitBackend {
+    windows: DashMap<String, FixedWindowEntry>,
+}
+
+impl InMemoryFixedWindowHttpRateLimitBackend {
+    /// Creates an empty fixed-window backend.
+    pub fn new() -> Self {
+        Self {
+            windows: DashMap::new(),
+        }
+    }
+}
+
+impl Default for InMemoryFixedWindowHttpRateLimitBackend {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl HttpRateLimitBackend for InMemoryFixedWindowHttpRateLimitBackend {
+    fn check(&self, key: &str, config: &HttpRateLimitConfig) -> RateLimitBackendResult {
+        self.check_at(key, config, Instant::now())
+    }
+
+    fn cleanup_expired(&self, window: Duration) {
+        let now = Instant::now();
+        self.windows
+            .retain(|_, entry| now.duration_since(entry.started_at) < window);
+    }
+
+    fn active_window_count(&self) -> usize {
+        self.windows.len()
+    }
+}
+
+impl InMemoryFixedWindowHttpRateLimitBackend {
+    /// Checks a request at a supplied instant so window boundaries can be tested without sleeping.
+    fn check_at(
+        &self,
+        key: &str,
+        config: &HttpRateLimitConfig,
+        now: Instant,
+    ) -> RateLimitBackendResult {
+        let mut entry = self
+            .windows
+            .entry(key.to_owned())
+            .or_insert(FixedWindowEntry {
+                started_at: now,
+                requests: 0,
+            });
+        if now.duration_since(entry.started_at) >= config.window {
+            entry.started_at = now;
+            entry.requests = 0;
+        }
+        if entry.requests >= config.max_requests {
+            let retry_after = config
+                .window
+                .saturating_sub(now.duration_since(entry.started_at));
+            RateLimitBackendResult::Limited {
+                retry_after,
+                limit: config.max_requests,
+            }
+        } else {
+            entry.requests += 1;
+            RateLimitBackendResult::Allowed {
+                remaining: config.max_requests - entry.requests,
+                limit: config.max_requests,
+            }
+        }
+    }
+}
+
+/// Retries failed shared-backend checks against a process-local window with divided quotas.
+struct InMemoryFallbackHttpRateLimitBackend {
+    primary: Arc<dyn HttpRateLimitBackend>,
+    fallback: Arc<InMemoryFixedWindowHttpRateLimitBackend>,
+    instance_count: u32,
+}
+
+impl InMemoryFallbackHttpRateLimitBackend {
+    /// Creates a fallback backend; instance count is clamped to at least one.
+    fn new(primary: Arc<dyn HttpRateLimitBackend>, instance_count: u32) -> Self {
+        Self {
+            primary,
+            fallback: Arc::new(InMemoryFixedWindowHttpRateLimitBackend::new()),
+            instance_count: instance_count.max(1),
+        }
+    }
+
+    fn local_config(&self, config: &HttpRateLimitConfig) -> HttpRateLimitConfig {
+        HttpRateLimitConfig {
+            window: config.window,
+            max_requests: config.max_requests / self.instance_count,
+        }
+    }
+}
+
+impl HttpRateLimitBackend for InMemoryFallbackHttpRateLimitBackend {
+    fn check(&self, key: &str, config: &HttpRateLimitConfig) -> RateLimitBackendResult {
+        match self.primary.check(key, config) {
+            RateLimitBackendResult::Unavailable => {
+                self.fallback.check(key, &self.local_config(config))
+            }
+            result => result,
+        }
+    }
+
+    fn cleanup_expired(&self, window: Duration) {
+        self.primary.cleanup_expired(window);
+        self.fallback.cleanup_expired(window);
+    }
+
+    fn active_window_count(&self) -> usize {
+        self.fallback.active_window_count()
+    }
+}
+
+struct UnavailableHttpRateLimitBackend;
+
+impl HttpRateLimitBackend for UnavailableHttpRateLimitBackend {
+    fn check(&self, _key: &str, _config: &HttpRateLimitConfig) -> RateLimitBackendResult {
+        RateLimitBackendResult::Unavailable
+    }
+
+    fn cleanup_expired(&self, _window: Duration) {}
+
+    fn active_window_count(&self) -> usize {
+        0
     }
 }
 
@@ -257,7 +417,7 @@ impl RedisHttpRateLimitBackend {
 
 #[cfg(feature = "redis-cache")]
 impl HttpRateLimitBackend for RedisHttpRateLimitBackend {
-    fn check(&self, key: &str, config: &HttpRateLimitConfig) -> RateLimitCheckResult {
+    fn check(&self, key: &str, config: &HttpRateLimitConfig) -> RateLimitBackendResult {
         let window_ms = (config.window.as_millis() as i64).max(1);
         let now_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -303,12 +463,17 @@ impl HttpRateLimitBackend for RedisHttpRateLimitBackend {
             .invoke(&mut *conn);
 
         match result {
-            Ok((0, remaining)) => Ok(remaining.max(0) as u32),
-            Ok((_, retry_ms)) => Err(Duration::from_millis(retry_ms.max(1) as u64)),
+            Ok((0, remaining)) => RateLimitBackendResult::Allowed {
+                remaining: remaining.max(0) as u32,
+                limit: config.max_requests,
+            },
+            Ok((_, retry_ms)) => RateLimitBackendResult::Limited {
+                retry_after: Duration::from_millis(retry_ms.max(1) as u64),
+                limit: config.max_requests,
+            },
             Err(e) => {
                 tracing::warn!("Redis HTTP rate limiter failed: {}", e);
-                // On Redis failure, allow the request (fail-open)
-                Ok(config.max_requests)
+                RateLimitBackendResult::Unavailable
             }
         }
     }
@@ -346,10 +511,22 @@ impl HttpRateLimiter {
         config: HttpRateLimitConfig,
         backend: Arc<dyn HttpRateLimitBackend>,
     ) -> Self {
+        Self::with_backend_and_instance_count(config, backend, configured_instance_count())
+    }
+
+    /// Uses a supplied backend and instance count, with a local fixed-window fallback.
+    pub fn with_backend_and_instance_count(
+        config: HttpRateLimitConfig,
+        backend: Arc<dyn HttpRateLimitBackend>,
+        instance_count: u32,
+    ) -> Self {
         Self {
             config,
             key_strategy: KeyStrategy::Ip,
-            backend,
+            backend: Arc::new(InMemoryFallbackHttpRateLimitBackend::new(
+                backend,
+                instance_count,
+            )),
         }
     }
 
@@ -369,8 +546,24 @@ impl HttpRateLimiter {
     }
 
     /// 检查请求是否被限流，返回 `Ok(remaining)` 或 `Err(retry_after)`。
-    fn check(&self, key: &str) -> Result<u32, Duration> {
-        self.backend.check(key, &self.config)
+    fn check(&self, key: &str) -> RateLimitDecision {
+        match self.backend.check(key, &self.config) {
+            RateLimitBackendResult::Allowed { remaining, limit } => RateLimitDecision {
+                result: Ok(remaining),
+                limit,
+            },
+            RateLimitBackendResult::Limited { retry_after, limit } => RateLimitDecision {
+                result: Err(retry_after),
+                limit,
+            },
+            RateLimitBackendResult::Unavailable => {
+                tracing::error!("HTTP rate limit backend unavailable without a fallback");
+                RateLimitDecision {
+                    result: Ok(self.config.max_requests),
+                    limit: self.config.max_requests,
+                }
+            }
+        }
     }
 
     /// 清理过期窗口条目（应由后台任务定期调用）。
@@ -428,6 +621,38 @@ pub fn extract_client_ip(req: &ServiceRequest) -> String {
     req.peer_addr()
         .map(|addr| addr.ip().to_string())
         .unwrap_or_else(|| "unknown".to_string())
+}
+
+#[cfg(test)]
+mod fixed_window_tests {
+    use super::*;
+
+    #[test]
+    fn fixed_window_resets_at_its_original_boundary() {
+        // given
+        let backend = InMemoryFixedWindowHttpRateLimitBackend::new();
+        let config = HttpRateLimitConfig {
+            window: Duration::from_secs(60),
+            max_requests: 1,
+        };
+        let start = Instant::now();
+
+        // when
+        let first = backend.check_at("ip:127.0.0.1", &config, start);
+        let blocked = backend.check_at("ip:127.0.0.1", &config, start + Duration::from_secs(59));
+        let reset = backend.check_at("ip:127.0.0.1", &config, start + Duration::from_secs(60));
+
+        // then
+        assert!(matches!(
+            first,
+            RateLimitBackendResult::Allowed { remaining: 0, .. }
+        ));
+        assert!(matches!(blocked, RateLimitBackendResult::Limited { .. }));
+        assert!(matches!(
+            reset,
+            RateLimitBackendResult::Allowed { remaining: 0, .. }
+        ));
+    }
 }
 
 impl<S, B> Transform<S, ServiceRequest> for HttpRateLimiter
@@ -502,23 +727,38 @@ fn http_rate_limit_backend_from_env() -> Arc<dyn HttpRateLimitBackend> {
     if backend_type != "redis" {
         return Arc::new(InMemoryHttpRateLimitBackend::new());
     }
+    let instance_count = configured_instance_count();
     #[cfg(feature = "redis-cache")]
     {
         match RedisHttpRateLimitBackend::from_env() {
-            Some(redis_backend) => Arc::new(redis_backend),
+            Some(redis_backend) => Arc::new(InMemoryFallbackHttpRateLimitBackend::new(
+                Arc::new(redis_backend),
+                instance_count,
+            )),
             None => {
                 tracing::warn!(
                     "HTTP_RATE_LIMIT_BACKEND=redis but connection failed, fallback to inmemory"
                 );
-                Arc::new(InMemoryHttpRateLimitBackend::new())
+                Arc::new(InMemoryFallbackHttpRateLimitBackend::new(
+                    Arc::new(UnavailableHttpRateLimitBackend),
+                    instance_count,
+                ))
             }
         }
     }
     #[cfg(not(feature = "redis-cache"))]
     {
         tracing::warn!("HTTP_RATE_LIMIT_BACKEND=redis ignored: redis-cache feature not enabled");
-        Arc::new(InMemoryHttpRateLimitBackend::new())
+        Arc::new(InMemoryFallbackHttpRateLimitBackend::new(
+            Arc::new(UnavailableHttpRateLimitBackend),
+            instance_count,
+        ))
     }
+}
+
+/// Reads the configured count of replicas sharing one global rate-limit policy.
+fn configured_instance_count() -> u32 {
+    crate::config::get_config().runtime.instance_count.max(1)
 }
 
 impl<S, B> Transform<S, ServiceRequest> for TenantRateLimiter
@@ -572,28 +812,33 @@ where
             .backend
             .check(&format!("tenant:{}", quota.tenant_id), &config)
         {
-            Ok(remaining) => {
+            RateLimitBackendResult::Allowed { remaining, limit } => {
                 let future = self.service.call(req);
                 Box::pin(async move {
                     let mut response = future.await?;
                     add_rate_limit_headers(
                         response.headers_mut(),
-                        config.max_requests,
+                        limit,
                         remaining,
                         config.window.as_secs(),
                     );
                     Ok(response.map_into_left_body())
                 })
             }
-            Err(retry_after) => {
+            RateLimitBackendResult::Limited { retry_after, limit } => {
                 let retry_secs = retry_after.as_secs().max(1);
                 let response = rate_limit_error_response(
                     req.path(),
-                    config.max_requests,
+                    limit,
                     config.window.as_secs(),
                     retry_secs,
                 );
                 Box::pin(async move { Ok(req.into_response(response).map_into_right_body()) })
+            }
+            RateLimitBackendResult::Unavailable => {
+                tracing::error!("tenant rate limit backend unavailable without a fallback");
+                let future = self.service.call(req);
+                Box::pin(async move { Ok(future.await?.map_into_left_body()) })
             }
         }
     }
@@ -632,10 +877,10 @@ where
             metrics.record_rate_limit_check_duration_us(check_start.elapsed().as_micros() as u64);
         }
 
-        match check_result {
+        match check_result.result {
             Ok(remaining) => {
                 let fut = self.service.call(req);
-                let max = self.limiter.config.max_requests;
+                let max = check_result.limit;
                 let window = self.limiter.config.window.as_secs();
                 Box::pin(async move {
                     let mut res = fut.await?;
@@ -650,7 +895,7 @@ where
                 let retry_secs = retry_after.as_secs().max(1);
                 let response = rate_limit_error_response(
                     req.path(),
-                    self.limiter.config.max_requests,
+                    check_result.limit,
                     self.limiter.config.window.as_secs(),
                     retry_secs,
                 );
@@ -742,9 +987,9 @@ mod tests {
             max_requests: 3,
         });
 
-        assert!(limiter.check("test_key").is_ok());
-        assert!(limiter.check("test_key").is_ok());
-        assert!(limiter.check("test_key").is_ok());
+        assert!(limiter.check("test_key").result.is_ok());
+        assert!(limiter.check("test_key").result.is_ok());
+        assert!(limiter.check("test_key").result.is_ok());
     }
 
     #[test]
@@ -754,9 +999,9 @@ mod tests {
             max_requests: 2,
         });
 
-        assert!(limiter.check("test_key").is_ok());
-        assert!(limiter.check("test_key").is_ok());
-        assert!(limiter.check("test_key").is_err());
+        assert!(limiter.check("test_key").result.is_ok());
+        assert!(limiter.check("test_key").result.is_ok());
+        assert!(limiter.check("test_key").result.is_err());
     }
 
     #[test]
@@ -766,9 +1011,9 @@ mod tests {
             max_requests: 5,
         });
 
-        assert_eq!(limiter.check("key").unwrap(), 4);
-        assert_eq!(limiter.check("key").unwrap(), 3);
-        assert_eq!(limiter.check("key").unwrap(), 2);
+        assert_eq!(limiter.check("key").result.unwrap(), 4);
+        assert_eq!(limiter.check("key").result.unwrap(), 3);
+        assert_eq!(limiter.check("key").result.unwrap(), 2);
     }
 
     #[test]
@@ -778,10 +1023,10 @@ mod tests {
             max_requests: 1,
         });
 
-        assert!(limiter.check("key_a").is_ok());
-        assert!(limiter.check("key_b").is_ok());
-        assert!(limiter.check("key_a").is_err());
-        assert!(limiter.check("key_b").is_err());
+        assert!(limiter.check("key_a").result.is_ok());
+        assert!(limiter.check("key_b").result.is_ok());
+        assert!(limiter.check("key_a").result.is_err());
+        assert!(limiter.check("key_b").result.is_err());
     }
 
     #[test]
@@ -792,7 +1037,7 @@ mod tests {
         });
 
         let _ = limiter.check("key");
-        let err = limiter.check("key").unwrap_err();
+        let err = limiter.check("key").result.unwrap_err();
         assert!(err.as_secs() > 0);
     }
 

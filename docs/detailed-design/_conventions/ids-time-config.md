@@ -44,6 +44,7 @@
 | `MANIFEST_CDN_BASE`、`CDN_SIGN_KEY_REF` | — | 签名 URL |
 | `CRON_AUTH_TOKEN` | — | [搬] worker 内部身份 |
 | `HTTP_RATE_LIMIT_WINDOW_SECS` / `_MAX_REQUESTS` | `60` / `120` | [搬] |
+| `MP_INSTANCE_COUNT` | `1` | Redis 限流降级时全局额度拆分到各实例 |
 | `MIN_SDK_VERSION` | `0.1.0` | 兼容门 |
 
 ## 4. cargo feature

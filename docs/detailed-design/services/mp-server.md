@@ -91,6 +91,8 @@ actix `wrap` 逆序执行；下表按**执行顺序**（外 → 内）列出，�
 
 凭据限流默认值集中由 `CredentialRateLimitRule` 提供：manifest token 60/分钟、manifest IP 1200/分钟、宿主 20000/分钟、搜索宿主 3000/分钟、`launch.check` 设备 30/分钟、OAuth token 客户端 300/分钟。凭据 key 使用认证后注入的稳定非敏感 subject；签名密钥、bearer token 不进入限流 key。各业务路由选择对应规则由 f3 / MVP3 接入；目前此处提供策略与身份适配，不代表所有凭据路由已启用。
 
+配置 Redis 限流但连接失败，或 Redis 在请求期报错时，limiter 使用进程内固定窗口；本机额度按 `floor(全局额度 / MP_INSTANCE_COUNT)` 计算。`MP_INSTANCE_COUNT` 是同一限流面的实例总数，默认为 1。恢复 Redis 后下一次请求自动回到共享后端。
+
 `RequestId`：读 `X-Request-Id`（必须 UUID v7，否则忽略并生成）→ 写入 `req.extensions()` 与响应头；错误响应由 `ErrorResponse.request_id` 带出 [参: `errors/mod.rs:272`]。
 
 ## 6. `AppState` 与 `app_data` 注入
@@ -244,6 +246,7 @@ Source 映射：search 的完成标记为 `processed_at`，analytics 为 `flushe
 | 键 | 默认 | 说明 |
 |---|---|---|
 | `MP_ROLE` | `all` | §4 |
+| `MP_INSTANCE_COUNT` | 1 | Redis 限流降级时用于拆分进程内额度 |
 | `WORKER_LEASE_TTL_SECS` | 30 | §8 |
 | `WORKER_BATCH_LIMIT` | 1000 | 有界批上限 |
 | `SHUTDOWN_DRAIN_SECS` / `SHUTDOWN_TIMEOUT_SECS` | 5 / 15 | §10 |

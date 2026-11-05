@@ -15,8 +15,9 @@ pub use casbin::{check_permission, CasbinGuard, Permission};
 pub use observability::HttpObservabilityMiddleware;
 pub use rate_limit::{
     credential_rate_limit_policy, CredentialKind, CredentialRateLimitPolicy,
-    CredentialRateLimitRule, HttpRateLimitConfig, HttpRateLimiter, KeyStrategy,
-    RateLimitCredential, TenantRateLimitQuota, TenantRateLimiter,
+    CredentialRateLimitRule, HttpRateLimitBackend, HttpRateLimitConfig, HttpRateLimiter,
+    KeyStrategy, RateLimitBackendResult, RateLimitCredential, TenantRateLimitQuota,
+    TenantRateLimiter,
 };
 pub use request_id::{RequestId, RequestIdMiddleware};
 pub use security_headers::{CorsConfig, SecurityHeaders, SurfaceCors};
