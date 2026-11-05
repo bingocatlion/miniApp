@@ -82,7 +82,7 @@ query：`mt`（必填）、`lang`（可选）；`ts`、`sign` 可选，Android /
 - 校验（`ManifestToken` 中间件）：`sha256(mt)` → Redis 正缓存 `mp:mt:{hash}` 60s（内容 `{tenant_id, host_app_id, device_key_id, expires_at}`；吊销时同步 `DEL`）→ miss 查 PG。不存在 / `revoked_at` 非空 / 过期 → `ManifestTokenInvalid`（3404，`details.reason ∈ {invalid, expired, revoked, device_revoked, host_mismatch}`）；`device_key.state=revoked` → 3404 `device_revoked`；`host_app.state=suspended` → `HostAppSuspended`（3403）。`last_used_at` 异步更新，每令牌每分钟最多一次。
 - 轮换 `POST /v1/dist/manifest-token:rotate{device_key_ref}`：Host 头签名 + 设备签名（头 `X-Device-Ts`、`X-Device-Sign = base64url(Ed25519(device_priv, "mp-mt-rotate\n" ‖ device_key_ref ‖ "\n" ‖ ts))`，`|now − ts| ≤ 300s`）。成功：新令牌 `expires_at = now + 30d`；该设备其余未吊销令牌 `expires_at = min(原值, now + 7d)`（新旧并存 7 天）；同一设备未吊销令牌 > 2 个时吊销最旧的。SDK 在到期前 7 天内调用。
 - 吊销：设备重注册换公钥（§10）、撤销链 R4（设备吊销）、R8（宿主 App 封禁）时，该设备 / 宿主的令牌全部 `revoked_at = now` 并删缓存。
-- 限流（`DistRateLimit`）：每令牌 60 rpm、每来源 IP 1200 rpm（容纳 NAT）、每宿主 App 清单总量 `DIST_MANIFEST_RPM_PER_HOST`（默认取契约值 600，见下注）；超限 `RateLimited`（1005）。注：契约 api-conventions §5 的"每 Host Key 清单 600 rpm"已按容量模型改为每宿主 ≥ 20000 rpm（默认值，`api-conventions.md` §5）。
+- 限流（`DistRateLimit`）：每令牌 60 rpm、每来源 IP 1200 rpm（容纳 NAT）、每宿主 App 清单总量 `DIST_MANIFEST_RPM_PER_HOST`（默认 20000，容量模型头部宿主约 18.7k rpm）；搜索每宿主 3000 rpm，`launch.check` 每设备 30 rpm；超限 `RateLimited`（1005）。路由在认证后选择对应凭据限流策略，见 `mp-server.md` §5。
 - 清理：`ttl_cleaner` 删除 `expires_at < now − 1d` 的行。
 
 ## 4.2 启动检查 `POST /v1/dist/launch:check`（R27、R28）

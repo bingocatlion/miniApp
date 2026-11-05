@@ -74,6 +74,59 @@ impl CredentialKind {
     }
 }
 
+/// Named route policy whose default limit is applied by the surface selected in f3 / MVP3.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CredentialRateLimitRule {
+    /// Each manifest token may issue 60 requests per minute.
+    ManifestToken,
+    /// Manifest requests may also be bounded by source IP.
+    ManifestIp,
+    /// General host credential quota.
+    Host,
+    /// Host credential quota for search.
+    SearchHost,
+    /// Per-device quota for `launch.check`.
+    LaunchCheckDevice,
+    /// OAuth client quota for the token endpoint.
+    OAuthTokenClient,
+}
+
+/// Default request limit and key strategy for one credential-related route rule.
+#[derive(Debug, Clone, Copy)]
+pub struct CredentialRateLimitPolicy {
+    /// Strategy that identifies a bucket for this rule.
+    pub key_strategy: KeyStrategy,
+    /// Maximum requests per window.
+    pub max_requests: u32,
+    /// Window length for the rule.
+    pub window: Duration,
+}
+
+/// Returns the configured default for a named credential-related route rule.
+pub fn credential_rate_limit_policy(rule: CredentialRateLimitRule) -> CredentialRateLimitPolicy {
+    let (key_strategy, max_requests) = match rule {
+        CredentialRateLimitRule::ManifestToken => {
+            (KeyStrategy::Credential(CredentialKind::ManifestToken), 60)
+        }
+        CredentialRateLimitRule::ManifestIp => (KeyStrategy::Ip, 1_200),
+        CredentialRateLimitRule::Host => (KeyStrategy::Credential(CredentialKind::Host), 20_000),
+        CredentialRateLimitRule::SearchHost => {
+            (KeyStrategy::Credential(CredentialKind::Host), 3_000)
+        }
+        CredentialRateLimitRule::LaunchCheckDevice => {
+            (KeyStrategy::Credential(CredentialKind::Device), 30)
+        }
+        CredentialRateLimitRule::OAuthTokenClient => {
+            (KeyStrategy::Credential(CredentialKind::OAuthClient), 300)
+        }
+    };
+    CredentialRateLimitPolicy {
+        key_strategy,
+        max_requests,
+        window: Duration::from_secs(60),
+    }
+}
+
 /// Opaque credential identity inserted by the authentication adapter before rate limiting.
 ///
 /// identifier must be a stable non-secret ID, never a bearer token or signing secret.

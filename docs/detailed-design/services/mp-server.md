@@ -89,6 +89,8 @@ actix `wrap` 逆序执行；下表按**执行顺序**（外 → 内）列出，�
 
 根级 IP 限流器对控制台路径放行，由认证后的套餐限流接管；公开面与授权中心默认仍按每 IP 120 次 / 60 秒限流。由于根级 limiter 在 OAuth scope 前执行，OAuth 路径上的 429 由限流器直接附加 RFC 6749 的 `slow_down` 与 `error_description`，保持授权中心错误体契约。
 
+凭据限流默认值集中由 `CredentialRateLimitRule` 提供：manifest token 60/分钟、manifest IP 1200/分钟、宿主 20000/分钟、搜索宿主 3000/分钟、`launch.check` 设备 30/分钟、OAuth token 客户端 300/分钟。凭据 key 使用认证后注入的稳定非敏感 subject；签名密钥、bearer token 不进入限流 key。各业务路由选择对应规则由 f3 / MVP3 接入；目前此处提供策略与身份适配，不代表所有凭据路由已启用。
+
 `RequestId`：读 `X-Request-Id`（必须 UUID v7，否则忽略并生成）→ 写入 `req.extensions()` 与响应头；错误响应由 `ErrorResponse.request_id` 带出 [参: `errors/mod.rs:272`]。
 
 ## 6. `AppState` 与 `app_data` 注入

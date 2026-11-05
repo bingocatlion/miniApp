@@ -9,6 +9,7 @@
 //! open API scope (3419).
 
 use crate::errors::{ErrorCode, JsonApiError};
+use crate::middleware::rate_limit::{CredentialKind as RateLimitKind, RateLimitCredential};
 use actix_web::{http::header, HttpMessage, HttpRequest};
 use futures_util::future::LocalBoxFuture;
 use mp_contract::server::Handle;
@@ -92,6 +93,21 @@ pub struct Credential {
     pub scopes: BTreeSet<String>,
 }
 
+/// Converts a verified credential into the stable, non-secret identifier used by quota buckets.
+fn rate_limit_credential(credential: &Credential) -> Option<RateLimitCredential> {
+    let kind = match credential.kind {
+        CredentialKind::HostSignature => RateLimitKind::Host,
+        CredentialKind::ManifestToken => RateLimitKind::ManifestToken,
+        CredentialKind::OAuthClientAuth => RateLimitKind::OAuthClient,
+        CredentialKind::DeviceSession => RateLimitKind::Device,
+        CredentialKind::OAuthBearer => return None,
+    };
+    Some(RateLimitCredential {
+        kind,
+        identifier: credential.subject.clone(),
+    })
+}
+
 /// Verifies one credential kind; f3 / MVP3 provide implementations.
 pub trait CredentialVerifier: Send + Sync + 'static {
     fn kind(&self) -> CredentialKind;
@@ -140,6 +156,9 @@ where
             JsonApiError::new(code)
         })?;
         tracing::debug!(?kind, method = M::ID, subject = %credential.subject, "credential accepted");
+        if let Some(rate_limit_credential) = rate_limit_credential(&credential) {
+            req.extensions_mut().insert(rate_limit_credential);
+        }
         req.extensions_mut().insert(credential);
         self.inner.handle(req, path, body).await
     }
@@ -225,5 +244,46 @@ mod tests {
             CredentialKind::OAuthClientAuth.missing_code(),
             ErrorCode::OAuthClientAuthRequired
         );
+    }
+
+    #[test]
+    fn verified_secrets_map_to_stable_rate_limit_identities() {
+        // given
+        let base = Credential {
+            kind: CredentialKind::ManifestToken,
+            tenant_id: Some(Uuid::from_u128(7)),
+            subject: "manifest-key-id-7".into(),
+            scopes: BTreeSet::new(),
+        };
+
+        // when
+        let manifest = rate_limit_credential(&base).expect("manifest has its own quota key");
+        let host = rate_limit_credential(&Credential {
+            kind: CredentialKind::HostSignature,
+            ..base.clone()
+        })
+        .expect("host has its own quota key");
+        let oauth = rate_limit_credential(&Credential {
+            kind: CredentialKind::OAuthClientAuth,
+            ..base.clone()
+        })
+        .expect("OAuth client has its own quota key");
+        let device = rate_limit_credential(&Credential {
+            kind: CredentialKind::DeviceSession,
+            ..base.clone()
+        })
+        .expect("device has its own quota key");
+        let bearer = rate_limit_credential(&Credential {
+            kind: CredentialKind::OAuthBearer,
+            ..base
+        });
+
+        // then
+        assert_eq!(manifest.kind, RateLimitKind::ManifestToken);
+        assert_eq!(manifest.identifier, "manifest-key-id-7");
+        assert_eq!(host.kind, RateLimitKind::Host);
+        assert_eq!(oauth.kind, RateLimitKind::OAuthClient);
+        assert_eq!(device.kind, RateLimitKind::Device);
+        assert!(bearer.is_none());
     }
 }

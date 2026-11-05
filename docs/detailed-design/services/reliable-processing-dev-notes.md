@@ -74,3 +74,10 @@ OAuth 429 曾因根级 limiter 先于 OAuth scope 运行而缺少 RFC 6749 body 
 RED：叠加根级 limiter 的 surface 测试在第 121 次得到 429，证明根级 IP 门槛遮蔽租户配额。GREEN：控制台集成验证到第 600 次成功、第 601 次 429，第二租户 2 RPM 独立；PostgreSQL 合约验证 app role 可执行最小函数、基础默认 600、自定义 3000 且不能读取套餐表。
 
 测试阶段第一次检查 `has_table_privilege` 时在 `SET ROLE mp_identity_app` 后解析限定表名，因没有 `mp_saas` schema USAGE 而失败；将权限检查移至拥有者连接、再以 app role 调用限额函数后，合约通过。应用权限保持不变。
+
+
+## 2026-11-05：f2 任务 12.4 完成
+
+新增 `CredentialRateLimitRule` 默认策略表：清单令牌 60/分钟、清单 IP 1200/分钟、宿主 20000/分钟、搜索宿主 3000/分钟、`launch.check` 每设备 30/分钟、OAuth token 客户端 300/分钟。凭据认证适配器将验证后的非敏感稳定 subject 映射为限流身份；OAuth bearer 继续使用租户套餐限流，不复用 OAuth 客户端凭据额度。不得把 token 或签名密钥用作 key。
+
+RED：契约测试先用 `todo!()` 策略桩运行，清单令牌限额请求触发未实现 panic；GREEN：第 61 次请求返回 429 / 1005，六条默认策略逐一核对，身份映射单测覆盖 manifest、host、OAuth client、device 与 bearer。业务路由在 f3 / MVP3 按路由选策略，本任务只提供策略与认证身份桥接。
