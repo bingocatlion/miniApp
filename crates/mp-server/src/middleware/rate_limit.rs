@@ -407,8 +407,8 @@ impl RedisHttpRateLimitBackend {
 
         match redis::Client::open(redis_url).and_then(|c| c.get_connection()) {
             Ok(conn) => Some(Self::new(conn, prefix)),
-            Err(e) => {
-                tracing::warn!("Failed to init Redis HTTP rate limiter: {}", e);
+            Err(_) => {
+                tracing::warn!("Redis HTTP rate limiter connection unavailable");
                 None
             }
         }
@@ -730,7 +730,10 @@ fn http_rate_limit_backend_from_env() -> Arc<dyn HttpRateLimitBackend> {
     let instance_count = configured_instance_count();
     #[cfg(feature = "redis-cache")]
     {
-        match RedisHttpRateLimitBackend::from_env() {
+        match crate::startup::optional_dependency(
+            "redis rate limiter",
+            RedisHttpRateLimitBackend::from_env(),
+        ) {
             Some(redis_backend) => Arc::new(InMemoryFallbackHttpRateLimitBackend::new(
                 Arc::new(redis_backend),
                 instance_count,
@@ -748,7 +751,7 @@ fn http_rate_limit_backend_from_env() -> Arc<dyn HttpRateLimitBackend> {
     }
     #[cfg(not(feature = "redis-cache"))]
     {
-        tracing::warn!("HTTP_RATE_LIMIT_BACKEND=redis ignored: redis-cache feature not enabled");
+        crate::startup::optional_dependency::<()>("redis rate limiter", None);
         Arc::new(InMemoryFallbackHttpRateLimitBackend::new(
             Arc::new(UnavailableHttpRateLimitBackend),
             instance_count,

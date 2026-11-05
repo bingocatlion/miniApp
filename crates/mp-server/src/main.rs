@@ -27,6 +27,8 @@ mod partition_maintainer;
 mod request_context;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod revision;
+#[allow(dead_code, unused_imports)]
+mod startup;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod surfaces;
 #[cfg(feature = "diesel-backend")]
@@ -475,18 +477,12 @@ async fn main() -> std::io::Result<()> {
     #[cfg(not(feature = "diesel-backend"))]
     let audit_init = audit::AuditLogManager::new().await;
 
-    let audit_manager = match audit_init {
+    let audit_manager = match startup::required_dependency("audit", audit_init) {
         Ok(manager) => {
             log::info!("Audit log manager initialized");
             Some(Arc::new(manager))
         }
-        Err(e) => {
-            log::warn!(
-                "Failed to initialize audit log manager: {}. Audit logging disabled.",
-                e
-            );
-            None
-        }
+        Err(error) => return Err(error),
     };
 
     // 初始化分析管理器
@@ -650,12 +646,7 @@ async fn main() -> std::io::Result<()> {
             audit_manager.as_ref().map(|am| am.clone()),
         );
 
-        if let Err(e) = file_svc.init().await {
-            return Err(std::io::Error::other(format!(
-                "Failed to initialize file storage backend: {}",
-                e
-            )));
-        }
+        startup::required_dependency("storage", file_svc.init().await)?;
 
         log::info!("File service initialized");
         Arc::new(RwLock::new(file_svc))

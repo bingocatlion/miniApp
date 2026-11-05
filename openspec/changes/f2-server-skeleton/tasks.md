@@ -106,7 +106,7 @@
 - [x] 12.5 Redis 不可用降级为进程内固定窗口（阈值 = 全局 / `MP_INSTANCE_COUNT`）；验证：`should_fallback_to_in_process_window_when_redis_down`（3 实例、第 41 次 1005）通过
 
 ## 13. 启动序列、观测与优雅停机（第 10 周，BE1）
-- [ ] 13.1 启动序列按 `services/mp-server.md` §3：审计不可用启动失败、存储失败启动失败、Redis 不可用降级继续；验证：L2 `startup_sequence_test` 三例通过
+- [x] 13.1 启动序列按 `services/mp-server.md` §3：审计不可用启动失败、存储失败启动失败、Redis 不可用降级继续；验证：L2 `startup_sequence_test` 三例通过
 - [ ] 13.2 观测：复制 `crates/infra/observability` 的分级与脱敏，请求日志必填字段（`op` = 方法 ID、`surface`、`tenant_hash` 等），`Secret<T>` 包装凭据配置；`log-leak` 作业注入 `MP_SENTINEL_` 语料；验证：CT-27 通过，`log-leak` 作业命中 0（依赖：f1 任务 2.6 的作业骨架）
 - [ ] 13.3 指标：`mp_http_requests_total{surface,code}`、`mp_worker_lease_held{name}`、`mp_worker_tick_errors_total{name}`、`mp_outbox_pending{domain}`；验证：`metrics_catalog_test` 断言 `/metrics` 含上述指标名
 - [ ] 13.4 优雅停机：信号 → `ready=false` → 等 `SHUTDOWN_DRAIN_SECS` → 取消 worker（≤ 30s，删租约）→ HTTP 停止（≤ 15s）→ 退出码 0；验证：L2 `graceful_shutdown_test` 断言 `/ready` 立即 503、3 秒在途请求完成、租约行被删除

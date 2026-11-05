@@ -44,7 +44,7 @@ crates/
 4. `I18n::new("locales")` [搬]；启动时校验三份 toml 的 key 集合一致，缺键 → 启动失败（error-codes.md 规则）。
 5. `DatabaseManager::from_env()` [搬: `repository/mod.rs`]；`SystemMetrics` 注入；`diesel_pool()`。
 6. **[新] 迁移版本断言** `mp_migrations::assert_no_pending(pool)`：待执行迁移 > 0 → 退出码 3，不启动（ops 文档的 `mp-migrate` Job 先跑）。
-7. `AuditLogManager::new(pool)` [搬: `audit/mod.rs:55`]；失败 → **启动失败**（原代码降级为 None；本平台审计是合规必需，改为硬依赖）。
+7. `AuditLogManager::new(pool)` [搬: `audit/mod.rs:55`]；已启用的审计后端初始化失败 → **启动失败**。显式关闭审计仍遵循本地 / 测试配置，不将关闭状态误判为后端故障。
 8. [新] `RedisClient`（feature `redis-cache`，`RedisConfig::from_env()` [搬: `cache/config.rs:296`]）；不可达时按 §9 降级，不阻塞启动。
 9. 存储 `create_storage_backend(&cfg.filesystem)` [搬: `storage/mod.rs`]，`FileService::init()` [搬: `services/file.rs:70`]；失败 → 启动失败。
 10. 搜索 `SearchClient::from_config(SearchConfig)` [搬: `search/client.rs`]；`SEARCH_ENGINE=none` 时为 `None`。
