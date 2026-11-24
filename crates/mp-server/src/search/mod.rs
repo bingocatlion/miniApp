@@ -3,6 +3,7 @@ pub mod config;
 pub mod error;
 pub mod filter_safety;
 pub mod models;
+pub mod schema;
 pub mod traits;
 
 #[cfg(feature = "search-meilisearch")]

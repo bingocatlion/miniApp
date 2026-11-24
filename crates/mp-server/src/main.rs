@@ -18,6 +18,8 @@ mod idempotency;
 #[cfg(feature = "diesel-backend")]
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod outbox;
+#[cfg(feature = "diesel-backend")]
+use mp_server::search_index;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod pagination;
 #[cfg(feature = "diesel-backend")]

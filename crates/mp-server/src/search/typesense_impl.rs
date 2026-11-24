@@ -193,18 +193,36 @@ impl SearchEngineAdapter for TypesenseAdapter {
     }
 
     #[cfg(feature = "search-typesense")]
+    /// Creates a collection with the declared search, facet, sort and locale settings.
     async fn create_index(&self, schema: &IndexSchema) -> SearchResult<()> {
         let fields: Vec<TsField> = schema
             .fields
             .iter()
-            .map(|f| TsField {
-                name: f.name.clone(),
-                r#type: Self::map_field_type(f.field_type),
-                optional: Some(f.optional),
-                facet: Some(f.filterable),
-                index: Some(f.searchable),
-                num_dim: f.vector_config.as_ref().map(|v| v.dimension as i32),
-                ..TsField::default()
+            .map(|field| {
+                let sortable =
+                    field.sortable || schema.default_sorting_field.as_ref() == Some(&field.name);
+                TsField {
+                    name: field.name.clone(),
+                    r#type: Self::map_field_type(field.field_type),
+                    optional: Some(field.optional),
+                    facet: Some(field.filterable),
+                    index: Some(
+                        field.searchable
+                            || field.filterable
+                            || sortable
+                            || field.vector_config.is_some(),
+                    ),
+                    sort: Some(sortable),
+                    locale: field
+                        .multilingual_config
+                        .as_ref()
+                        .and_then(|config| config.language.clone()),
+                    num_dim: field
+                        .vector_config
+                        .as_ref()
+                        .map(|config| config.dimension as i32),
+                    ..TsField::default()
+                }
             })
             .collect();
 
@@ -221,13 +239,16 @@ impl SearchEngineAdapter for TypesenseAdapter {
         let api = CollectionsApiClient::new(self.client.clone());
         let params = CreateCollectionParams { collection_schema };
 
-        match api.create_collection(params).await {
-            Ok(_) => Ok(()),
-            Err(e) => Err(SearchError::EngineApiError {
+        tracing::debug!(index = %schema.name, fields = schema.fields.len(), "create Typesense collection");
+        let result = api
+            .create_collection(params)
+            .await
+            .map_err(|e| SearchError::EngineApiError {
                 code: 500,
                 message: format!("{:?}", e),
-            }),
-        }
+            });
+        tracing::debug!(index = %schema.name, created = result.is_ok(), "Typesense collection creation finished");
+        result.map(|_| ())
     }
 
     #[cfg(not(feature = "search-typesense"))]

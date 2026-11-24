@@ -2,15 +2,8 @@
 
 use super::{insert_search_outbox, PostgresOutboxWriter, TenantTxConn};
 use crate::repository::RepositoryError;
+pub use crate::search_index::IndexKind;
 use uuid::Uuid;
-
-/// Logical indexes supported by the search projection worker.
-#[derive(Clone, Copy)]
-pub enum IndexKind {
-    MiniApps,
-    Versions,
-    Orgs,
-}
 
 /// Operation the search projection worker applies to the current document.
 #[derive(Clone, Copy)]
@@ -40,15 +33,10 @@ impl SearchOutboxWriter for PostgresOutboxWriter {
         doc_id: Uuid,
         op: SearchOp,
     ) -> Result<(), RepositoryError> {
-        let index = match index {
-            IndexKind::MiniApps => "miniapps",
-            IndexKind::Versions => "versions",
-            IndexKind::Orgs => "orgs",
-        };
         let op = match op {
             SearchOp::Upsert => "upsert",
             SearchOp::Delete => "delete",
         };
-        insert_search_outbox(tx, index, &doc_id.to_string(), op, None, None)
+        insert_search_outbox(tx, index.as_str(), &doc_id.to_string(), op, None, None)
     }
 }

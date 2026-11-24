@@ -113,6 +113,7 @@ pub mod cache;
 // 搜索引擎模块 (可选)
 #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
 pub mod search;
+pub mod search_index;
 
 // 消息队列模块 (可选)
 #[cfg(feature = "mq-nats")]

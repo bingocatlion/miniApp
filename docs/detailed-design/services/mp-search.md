@@ -67,6 +67,29 @@ pub struct MiniAppDoc {
 
 `VersionDoc{id, tenant_id, miniapp_id, app_id, app_name, version_name, state, submitted_by, submitted_at, updated_at, generation}`；`OrgDoc{id, tenant_id, org_ref, name, state, owner_name, company, updated_at, generation}`。
 
+`IndexKind` 同时用于 outbox 逻辑索引名、稳定别名和物理索引名。`projection_schema` 根据租户和 generation 生成三种投影的字段配置。小程序的地区变体按语言合并，例如 `en-US` 与 `en-GB` 共用 `name_en`、`description_en`。
+
+```rust
+use mp_server::search::schema::projection_schema;
+use mp_server::search_index::IndexKind;
+
+let kind = IndexKind::MiniApps;
+let alias = kind.alias("mp_dev_", tenant_id);
+let locales = ["zh-CN", "en-US", "ja-JP"].map(str::to_owned);
+let schema = projection_schema(kind, "mp_dev_", tenant_id, 0, &locales)?;
+engine.create_index(&schema).await?;
+```
+
+Typesense 的字段索引覆盖全文搜索、过滤和排序，语言使用字段的 `locale`。Meilisearch 使用独立的设置任务应用 searchable、filterable、sortable 和 `localizedAttributes`，建索引接口会等到创建与设置均成功。 [Typesense 字段配置](https://typesense.org/docs/27.1/api/collections.html) · [Meilisearch 语言设置](https://www.meilisearch.com/blog/meilisearch-1-10)
+
+建索引契约使用两个隔离服务。在环境中配置 `MP_TEST_TYPESENSE_URL`、`MP_TEST_TYPESENSE_API_KEY`、`MP_TEST_MEILISEARCH_URL`、`MP_TEST_MEILISEARCH_API_KEY`。测试只接受 `127.0.0.1` 端点。
+
+```bash
+scripts/test/run-cargo-test-strict.sh --label search-projection -- \
+  cargo test --locked -p mp-server --features search-typesense,search-meilisearch \
+  --test search_projection_schema_contract_test
+```
+
 ## 5. Outbox 与索引 worker
 
 其他域在业务事务内通过 `mp_server::outbox::search::SearchOutboxWriter` 提交投影意图。`TenantTx::run_outbox` 将写入能力绑定到调用方的 PostgreSQL 连接和当前租户。

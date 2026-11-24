@@ -1,0 +1,177 @@
+//! Live index-creation contracts for both search engines.
+
+use std::time::Duration;
+
+use mp_server::search::{
+    config::{MeilisearchConfig, MultilingualConfig, TypesenseConfig, VectorConfig},
+    meilisearch_impl::MeilisearchAdapter,
+    schema::projection_schema,
+    traits::SearchEngineAdapter,
+    typesense_impl::TypesenseAdapter,
+};
+use mp_server::search_index::IndexKind;
+use reqwest::{Client, Url};
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+const LOCALES: [&str; 4] = ["zh-CN", "en-US", "ja-JP", "en-GB"];
+
+const PROJECTIONS: [(IndexKind, &str, &str, &str); 3] = [
+    (IndexKind::MiniApps, "name_ja", "listing", "launch_30d"),
+    (
+        IndexKind::Versions,
+        "app_name",
+        "miniapp_id",
+        "submitted_at",
+    ),
+    (IndexKind::Orgs, "company", "state", "updated_at"),
+];
+
+/// Loads an explicitly selected loopback fixture with its throwaway credentials.
+fn fixture(engine: &str) -> (String, String) {
+    let url = std::env::var(format!("MP_TEST_{engine}_URL")).expect("missing search fixture URL");
+    let endpoint = Url::parse(&url).expect("valid search fixture URL");
+    assert_eq!(endpoint.host_str(), Some("127.0.0.1"), "loopback only");
+    let key = std::env::var(format!("MP_TEST_{engine}_API_KEY")).expect("missing fixture key");
+    (url, key)
+}
+
+/// Verifies the collection schema the Typesense server actually registered.
+#[tokio::test]
+async fn should_create_three_projection_schemas_in_typesense() {
+    let (url, api_key) = fixture("TYPESENSE");
+    let adapter = TypesenseAdapter::new(TypesenseConfig {
+        nodes: vec![url.clone()],
+        api_key: api_key.clone(),
+        connection_timeout_ms: 2000,
+        vector: VectorConfig {
+            enabled: false,
+            default_dimension: 768,
+            hnsw: None,
+        },
+        multilingual: MultilingualConfig {
+            default_language: "en".into(),
+            supported_languages: Vec::new(),
+        },
+    })
+    .unwrap();
+    let locales = LOCALES.map(str::to_owned);
+    let tenant_id = Uuid::new_v4();
+    let http = Client::new();
+    for (kind, searchable, filterable, sortable) in PROJECTIONS {
+        let name = kind.physical_name("mp_test_", tenant_id, 0);
+        let schema = projection_schema(kind, "mp_test_", tenant_id, 0, &locales).unwrap();
+        assert_eq!(schema.name, name);
+        adapter.create_index(&schema).await.unwrap();
+        let response = http
+            .get(format!("{url}/collections/{name}"))
+            .header("X-TYPESENSE-API-KEY", &api_key)
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap();
+        let fields = response["fields"].as_array().unwrap();
+        let field = |name: &str| {
+            fields
+                .iter()
+                .find(|field| field["name"] == name)
+                .unwrap_or_else(|| panic!("missing Typesense field {name}"))
+        };
+        assert_eq!(field(searchable)["index"], true);
+        assert_eq!(field(filterable)["facet"], true);
+        assert_eq!(field("tenant_id")["facet"], true);
+        assert_eq!(field("generation")["type"], "int64");
+        assert_eq!(field(sortable)["sort"], true);
+        if kind == IndexKind::MiniApps {
+            assert_eq!(field("name_ja")["locale"], "ja");
+            assert_eq!(field("description_zh")["locale"], "zh");
+            assert_eq!(field("name_en")["optional"], true);
+            assert_eq!(
+                fields
+                    .iter()
+                    .filter(|value| value["name"] == "name_en")
+                    .count(),
+                1
+            );
+        }
+        adapter.delete_index(&name).await.unwrap();
+    }
+}
+
+/// Verifies that creating an index applies settings on the Meilisearch server.
+#[tokio::test]
+async fn should_create_three_projection_schemas_in_meilisearch() {
+    let (url, api_key) = fixture("MEILISEARCH");
+    let adapter = MeilisearchAdapter::new(MeilisearchConfig {
+        url: url.clone(),
+        api_key: api_key.clone(),
+        timeout_ms: 2000,
+        vector: VectorConfig {
+            enabled: false,
+            default_dimension: 768,
+            hnsw: None,
+        },
+        multilingual: MultilingualConfig {
+            default_language: "en".into(),
+            supported_languages: Vec::new(),
+        },
+    })
+    .unwrap();
+    let locales = LOCALES.map(str::to_owned);
+    let tenant_id = Uuid::new_v4();
+    let http = Client::new();
+    for (kind, searchable, filterable, sortable) in PROJECTIONS {
+        let schema = projection_schema(kind, "mp_test_", tenant_id, 0, &locales).unwrap();
+        adapter.create_index(&schema).await.unwrap();
+        let settings = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let response = http
+                    .get(format!("{url}/indexes/{}/settings", schema.name))
+                    .bearer_auth(&api_key)
+                    .send()
+                    .await
+                    .unwrap();
+                if response.status() != reqwest::StatusCode::NOT_FOUND {
+                    break response
+                        .error_for_status()
+                        .unwrap()
+                        .json::<Value>()
+                        .await
+                        .unwrap();
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .expect("Meilisearch index exists after creation");
+        for (setting, expected) in [
+            ("searchableAttributes", searchable),
+            ("filterableAttributes", filterable),
+            ("filterableAttributes", "tenant_id"),
+            ("filterableAttributes", "generation"),
+            ("sortableAttributes", sortable),
+        ] {
+            assert!(
+                settings[setting]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!(expected)),
+                "missing {setting} entry {expected}"
+            );
+        }
+        if kind == IndexKind::MiniApps {
+            let localized = settings["localizedAttributes"].as_array().unwrap();
+            assert!(
+                localized.contains(&json!({"attributePatterns": ["name_ja"], "locales": ["jpn"]}))
+            );
+            assert!(localized
+                .contains(&json!({"attributePatterns": ["description_zh"], "locales": ["zho"]})));
+            assert_eq!(localized.len(), 6);
+        }
+        adapter.delete_index(&schema.name).await.unwrap();
+    }
+}

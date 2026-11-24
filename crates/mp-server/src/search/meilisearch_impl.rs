@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 use reqwest::Client as HttpClient;
 
 #[cfg(feature = "search-meilisearch")]
-use meilisearch_sdk::client::Client;
+use meilisearch_sdk::{client::Client, errors::ErrorCode, task_info::TaskInfo, tasks::Task};
 
 pub struct MeilisearchAdapter {
     #[allow(dead_code)]
@@ -28,16 +28,98 @@ pub struct MeilisearchAdapter {
 
 impl MeilisearchAdapter {
     #[cfg(feature = "search-meilisearch")]
+    /// Creates the client for the configured Meilisearch endpoint.
     pub fn new(config: MeilisearchConfig) -> SearchResult<Self> {
-        // meilisearch-sdk 0.27.1 Client::new returns Client, not Result usually.
-        // But if compiler said "found Result", maybe verify URL happens?
-        // Or maybe I mistook the error message.
-        // Let's assume it returns Client for now, and if it fails, I'll see.
-        // Wait, previous error: `expected struct `Client`, found enum `Result` `
-        // So it definitely returns Result.
         let client = Client::new(&config.url, Some(&config.api_key))
             .map_err(|e| SearchError::ConfigError(e.to_string()))?;
         Ok(Self { config, client })
+    }
+
+    /// Waits until the index creation or settings update is committed by the engine.
+    async fn wait_for_schema_task(&self, index: &str, task: TaskInfo) -> SearchResult<()> {
+        match task.wait_for_completion(&self.client, None, None).await {
+            Ok(Task::Succeeded { .. }) => Ok(()),
+            Ok(Task::Failed { content })
+                if content.error.error_code == ErrorCode::IndexAlreadyExists =>
+            {
+                Err(SearchError::IndexAlreadyExistsError(index.into()))
+            }
+            Ok(Task::Failed { content }) => Err(SearchError::EngineApiError {
+                code: 500,
+                message: format!(
+                    "Meilisearch schema task failed: {:?}",
+                    content.error.error_code
+                ),
+            }),
+            Err(meilisearch_sdk::errors::Error::Timeout) => {
+                Err(SearchError::TimeoutError { timeout_ms: 5000 })
+            }
+            _ => Err(SearchError::EngineApiError {
+                code: 500,
+                message: "could not confirm completion of Meilisearch schema task".into(),
+            }),
+        }
+    }
+
+    /// Sends one settings patch including the locale rules absent from the SDK settings type.
+    async fn apply_schema_settings(&self, schema: &IndexSchema) -> SearchResult<()> {
+        let mut searchable = Vec::new();
+        let mut filterable = Vec::new();
+        let mut sortable = Vec::new();
+        let mut localized = Vec::new();
+        for field in &schema.fields {
+            if field.searchable {
+                searchable.push(&field.name);
+                if let Some(language) = field
+                    .multilingual_config
+                    .as_ref()
+                    .and_then(|config| config.language.as_deref())
+                {
+                    localized
+                        .push(json!({"attributePatterns": [&field.name], "locales": [language]}));
+                }
+            }
+            if field.filterable {
+                filterable.push(&field.name);
+            }
+            if field.sortable || schema.default_sorting_field.as_ref() == Some(&field.name) {
+                sortable.push(&field.name);
+            }
+        }
+        let mut settings = json!({
+            "searchableAttributes": searchable,
+            "filterableAttributes": filterable,
+            "sortableAttributes": sortable,
+        });
+        if !localized.is_empty() {
+            settings["localizedAttributes"] = Value::Array(localized);
+        }
+
+        let mut endpoint = reqwest::Url::parse(self.client.get_host())
+            .map_err(|_| SearchError::ConfigError("invalid Meilisearch endpoint".into()))?;
+        endpoint
+            .path_segments_mut()
+            .map_err(|_| SearchError::ConfigError("invalid Meilisearch endpoint path".into()))?
+            .pop_if_empty()
+            .extend(["indexes", &schema.name, "settings"]);
+        let task: TaskInfo = async {
+            HttpClient::new()
+                .patch(endpoint)
+                .bearer_auth(&self.config.api_key)
+                .timeout(std::time::Duration::from_millis(self.config.timeout_ms))
+                .json(&settings)
+                .send()
+                .await?
+                .error_for_status()?
+                .json()
+                .await
+        }
+        .await
+        .map_err(|error: reqwest::Error| SearchError::EngineApiError {
+            code: error.status().map_or(500, |status| status.as_u16()),
+            message: error.without_url().to_string(),
+        })?;
+        self.wait_for_schema_task(&schema.name, task).await
     }
 
     #[cfg(not(feature = "search-meilisearch"))]
@@ -76,18 +158,21 @@ impl SearchEngineAdapter for MeilisearchAdapter {
     }
 
     #[cfg(feature = "search-meilisearch")]
+    /// Creates an index and returns once its schema settings are active.
     async fn create_index(&self, schema: &IndexSchema) -> SearchResult<()> {
-        // Meilisearch creates index on the fly, but we can explicit create to set primary key
-        match self.client.create_index(&schema.name, Some("id")).await {
-            Ok(_task) => {
-                // Should wait for task? For now async
-                Ok(())
-            }
-            Err(e) => Err(SearchError::EngineApiError {
+        tracing::debug!(index = %schema.name, fields = schema.fields.len(), "create Meilisearch index");
+        let task = self
+            .client
+            .create_index(&schema.name, Some("id"))
+            .await
+            .map_err(|_| SearchError::EngineApiError {
                 code: 500,
-                message: e.to_string(),
-            }),
-        }
+                message: "Meilisearch could not enqueue index creation".into(),
+            })?;
+        self.wait_for_schema_task(&schema.name, task).await?;
+        let result = self.apply_schema_settings(schema).await;
+        tracing::debug!(index = %schema.name, configured = result.is_ok(), "Meilisearch index settings finished");
+        result
     }
 
     #[cfg(not(feature = "search-meilisearch"))]
