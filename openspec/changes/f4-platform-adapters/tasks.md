@@ -98,7 +98,7 @@
 
 ## 13. 分析：双后端契约与隐私验收（第 13 周，BE1）
 - [ ] 13.1 运行 SA-05：同一 fixture 在 DuckDB 与 ClickHouse 六指标逐行相等、`dedup_key` 去重一致；验证：CI job `analytics-parity` 绿
-  - 本机完成六指标读写对照、两端保留清理对照与 CT-24 PostgreSQL 去重。`analytics-parity` CI 运行仍待验收。
+  - `analytics-parity` 已接入 Rust workflow，使用 `analytics` compose profile 和一次性 PG17 执行 20 项严格契约。本机原生实库测试通过，远端 Rust workflow 当前被禁用，容器与 CI 运行仍待验收。
 - [x] 13.2 哨兵隐私测试：以 `MP_SENTINEL_` 宿主用户 id 与设备 id 走完 outbox → flusher → 两后端，全表扫描无哨兵；验证：L2 `should_not_store_identifiers_in_analytics` 通过
   - 跨事务重复投递只保留两条 outbox 事件。PG17 实测原始哨兵进入 outbox，lease worker 确认两条，DuckDB 2.0.0 和 ClickHouse 26.12.1.363 实库读回两条及预期哈希，逐表全列扫描无哨兵。
 - [ ] 13.3 `--all-features` 编译与 clippy 通过，移除 `testing/strategy.md` 中"analytics-* 允许失败"的 CI 豁免；依赖：f1 任务 2.6（CI 编译矩阵）；验证：CI `cargo check -p mp-server --all-features` 与 `clippy -D warnings` 绿

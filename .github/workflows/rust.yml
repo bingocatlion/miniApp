@@ -174,6 +174,36 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: scripts/migrate/test-env.sh run -- node scripts/test/run-im-contracts.mjs all
 
+  analytics-parity:
+    runs-on: ubuntu-24.04
+    env:
+      COMPOSE_FILE: deploy/local/docker-compose.yml
+      COMPOSE_PROJECT_NAME: ci-analytics-${{ github.run_id }}-${{ github.run_attempt }}
+      MP_TEST_CLICKHOUSE_URL: http://127.0.0.1:28123
+      MP_TEST_CLICKHOUSE_USER: mp_analytics
+      MP_TEST_CLICKHOUSE_PASSWORD: local_dev_only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Start the local ClickHouse profile
+        run: docker compose --profile analytics up -d --wait --wait-timeout 120 clickhouse
+      - name: Compare analytics backends and verify outbox delivery
+        run: |
+          scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label analytics-parity -- \
+            cargo test --locked -p mp-server --features analytics-duckdb,analytics-clickhouse \
+              --test analytics_backend_parity_contract_test \
+              --test analytics_clickhouse_schema_test \
+              --test analytics_flusher_contract_test \
+              --test analytics_outbox_postgres_contract_test \
+              --test analytics_runtime_contract_test
+      - name: Show ClickHouse logs on failure
+        if: failure()
+        run: docker compose --profile analytics logs --tail 100 clickhouse
+      - name: Remove the ClickHouse fixture
+        if: always()
+        run: docker compose --profile analytics down --volumes
+
   migrations:
     runs-on: ubuntu-24.04
     steps:

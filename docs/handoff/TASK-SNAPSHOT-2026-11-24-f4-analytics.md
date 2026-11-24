@@ -35,3 +35,5 @@ RED 在真实构建中触发初始化未实现桩。运行测试覆盖重开后�
 10.5 启动接线已完成。RED 触发配置后端的探针桩。GREEN 使用 `AnalyticsRuntime` 统一后端、worker 和 readiness。PG17 与 DuckDB 2.0.0、带鉴权的 ClickHouse 26.12.1.363 实测投递，同时验证 DuckDB 自动保留清理、角色注册、后端不可用时非阻塞降级。默认组合通过 344 项库测试和 12 项契约，双分析 feature 通过 355 项库测试和 18 项契约。ClickHouse 24.x 容器及远端 CI 验收仍待进行。
 
 13.2 已完成。RED 在 PostgreSQL 事务写入和 flusher 确认之后触发双存储扫描桩。GREEN 从新建的 DuckDB 和 ClickHouse 数据库发现表并扫描所有列，核对 `MiniAppLaunch` 与 `ConsoleLogin` 的两条记录和预期 HMAC，未发现 `MP_SENTINEL_`。源 outbox 明确校验了两个原始标识，也验证跨事务重复投递去重。双分析 feature 的严格测试通过 20 项契约，下一步接入 `analytics-parity` CI 作业。
+
+13.1 已接入 Rust workflow。`analytics-parity` 使用项目的 `analytics` compose profile 启动 ClickHouse 24，复用 `test-env.sh` 的一次性 PG17，在严格模式运行 SA-05、CT-24、schema、flusher 及 readiness 合同。作业失败时输出 ClickHouse 日志并清理独立项目的容器与卷。配置和命令已本地核对。远端 GitHub Actions 的 Rust workflow 为 `disabled_manually`，因此 13.1 的 CI 验收仍待完成。
