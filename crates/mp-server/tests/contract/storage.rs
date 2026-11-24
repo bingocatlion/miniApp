@@ -191,3 +191,83 @@ pub async fn multipart_lifecycle(backend: &dyn StorageBackend, bucket: &str, key
         Err(StorageError::MultipartError(_))
     ));
 }
+
+/// Uses signed URLs over HTTP to upload, download and complete one signed part.
+#[cfg(feature = "s3-storage")]
+pub async fn presigned_transfers(backend: &dyn StorageBackend, bucket: &str, key: &str) {
+    // given
+    backend.init().await.unwrap();
+    let http = reqwest::Client::new();
+    let data = b"object transferred by a signed request";
+    let ttl = 300;
+    let upload = backend
+        .generate_presigned_upload_url(bucket, key, ttl)
+        .await
+        .unwrap();
+    assert_eq!(upload.method, "PUT");
+    assert!(upload.expires_at > chrono::Utc::now().timestamp());
+
+    // when
+    let response = http
+        .put(upload.url)
+        .body(data.to_vec())
+        .send()
+        .await
+        .unwrap();
+    assert!(
+        response.status().is_success(),
+        "signed PUT: {}",
+        response.status()
+    );
+    let download = backend
+        .generate_presigned_download_url(bucket, key, ttl)
+        .await
+        .unwrap();
+    assert_eq!(download.method, "GET");
+    let response = http.get(download.url).send().await.unwrap();
+
+    // then
+    assert!(
+        response.status().is_success(),
+        "signed GET: {}",
+        response.status()
+    );
+    assert_eq!(response.bytes().await.unwrap().as_ref(), data);
+    let multipart = format!("{key}.part-test");
+    let upload_id = backend
+        .init_multipart(bucket, &multipart, None)
+        .await
+        .unwrap();
+    let part = backend
+        .generate_presigned_part_url(bucket, &multipart, &upload_id, 1, ttl)
+        .await
+        .unwrap();
+    assert_eq!(part.method, "PUT");
+    let response = http.put(part.url).body(data.to_vec()).send().await.unwrap();
+    assert!(
+        response.status().is_success(),
+        "signed part: {}",
+        response.status()
+    );
+    let parts = backend
+        .list_parts(bucket, &multipart, &upload_id)
+        .await
+        .unwrap();
+    assert_eq!(parts.len(), 1);
+    assert_eq!(parts[0].part_number, 1);
+    assert_eq!(parts[0].size, data.len() as u64);
+    assert_eq!(
+        response.headers()["etag"]
+            .to_str()
+            .unwrap()
+            .trim_matches('"'),
+        parts[0].etag
+    );
+    backend
+        .complete_multipart(bucket, &multipart, &upload_id, parts)
+        .await
+        .unwrap();
+    assert_eq!(backend.download(bucket, &multipart).await.unwrap(), data);
+    backend.delete(bucket, &multipart).await.unwrap();
+    backend.delete(bucket, key).await.unwrap();
+}

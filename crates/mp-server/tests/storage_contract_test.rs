@@ -83,3 +83,12 @@ async fn should_complete_and_abort_multipart_uploads(#[case] mode: StorageModeCo
     let key = format!("contract-{}.bin", uuid::Uuid::new_v4().simple());
     storage_contract::multipart_lifecycle(backend.as_ref(), BUCKET, &key).await;
 }
+
+/// Confirms the direct backend's native signatures against a real S3-compatible endpoint.
+#[cfg(feature = "s3-storage")]
+#[tokio::test]
+async fn should_use_native_presigned_urls_with_direct_s3() {
+    let (backend, _scratch) = fixture(StorageModeConfig::DirectS3);
+    let key = format!("signed/object-{}.bin", uuid::Uuid::new_v4().simple());
+    storage_contract::presigned_transfers(backend.as_ref(), BUCKET, &key).await;
+}
