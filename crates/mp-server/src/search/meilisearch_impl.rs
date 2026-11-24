@@ -19,7 +19,7 @@ use reqwest::Client as HttpClient;
 #[cfg(feature = "search-meilisearch")]
 use meilisearch_sdk::{
     client::Client,
-    errors::{Error as MeilisearchError, ErrorCode, ErrorType},
+    errors::{Error as MeilisearchError, ErrorCode, ErrorType, MeilisearchError as ErrorResponse},
     task_info::TaskInfo,
     tasks::Task,
 };
@@ -36,17 +36,7 @@ pub struct MeilisearchAdapter {
 /// Preserves failure classification without exposing response payloads or connection details.
 fn map_engine_error(error: MeilisearchError) -> SearchError {
     match error {
-        MeilisearchError::Meilisearch(error) if error.error_type == ErrorType::Auth => {
-            SearchError::AuthenticationError("Meilisearch rejected the search API key".into())
-        }
-        MeilisearchError::Meilisearch(error) => SearchError::EngineApiError {
-            code: if error.error_type == ErrorType::InvalidRequest {
-                400
-            } else {
-                500
-            },
-            message: format!("Meilisearch request failed: {:?}", error.error_code),
-        },
+        MeilisearchError::Meilisearch(error) => map_error_response(error),
         MeilisearchError::MeilisearchCommunication(error) => SearchError::EngineApiError {
             code: error.status_code,
             message: "Meilisearch request failed".into(),
@@ -59,6 +49,23 @@ fn map_engine_error(error: MeilisearchError) -> SearchError {
             SearchError::SerializationError("invalid Meilisearch response".into())
         }
         _ => SearchError::Unknown("Meilisearch request failed".into()),
+    }
+}
+
+/// Gives requests and asynchronous tasks the same sanitized failure classification.
+fn map_error_response(error: ErrorResponse) -> SearchError {
+    match error.error_type {
+        ErrorType::Auth => {
+            SearchError::AuthenticationError("Meilisearch rejected the search API key".into())
+        }
+        error_type => SearchError::EngineApiError {
+            code: if error_type == ErrorType::InvalidRequest {
+                400
+            } else {
+                500
+            },
+            message: format!("Meilisearch request failed: {:?}", error.error_code),
+        },
     }
 }
 
@@ -80,13 +87,7 @@ impl MeilisearchAdapter {
             {
                 Err(SearchError::IndexAlreadyExistsError(index.into()))
             }
-            Ok(Task::Failed { content }) => Err(SearchError::EngineApiError {
-                code: 500,
-                message: format!(
-                    "Meilisearch index task failed: {:?}",
-                    content.error.error_code
-                ),
-            }),
+            Ok(Task::Failed { content }) => Err(map_error_response(content.error)),
             Err(error) => Err(map_engine_error(error)),
             Ok(_) => Err(SearchError::EngineApiError {
                 code: 500,
@@ -287,12 +288,33 @@ impl SearchEngineAdapter for MeilisearchAdapter {
         })
     }
 
+    /// Submits all upserts in one task and returns the input ids after it succeeds.
     async fn add_documents(&self, index: &str, docs: Vec<Value>) -> SearchResult<Vec<String>> {
-        // Meilisearch batch add
-        for doc in docs {
-            self.add_document(index, doc).await?;
+        if docs.is_empty() {
+            return Ok(Vec::new());
         }
-        Ok(vec![]) // Dummy IDs
+        let ids = docs
+            .iter()
+            .map(|doc| match doc.get("id") {
+                Some(Value::String(id)) => Ok(id.clone()),
+                Some(Value::Number(id)) => Ok(id.to_string()),
+                _ => Err(SearchError::InvalidSchemaError(
+                    "Meilisearch batch documents require an id".into(),
+                )),
+            })
+            .collect::<SearchResult<Vec<_>>>()?;
+        let index = self.resolve_index(index).await?;
+        let task = index
+            .add_documents(&docs, Some("id"))
+            .await
+            .map_err(map_engine_error)?;
+        self.wait_for_task(&index.uid, task).await?;
+        tracing::debug!(
+            engine = "meilisearch",
+            count = ids.len(),
+            "search document batch committed"
+        );
+        Ok(ids)
     }
 
     async fn update_document(&self, index: &str, _id: &str, doc: Value) -> SearchResult<()> {
@@ -317,41 +339,20 @@ impl SearchEngineAdapter for MeilisearchAdapter {
     }
 
     async fn delete_document(&self, index: &str, id: &str) -> SearchResult<()> {
-        #[cfg(feature = "search-meilisearch")]
-        {
-            let idx = self.resolve_index(index).await?;
-            match idx.delete_document(id).await {
-                Ok(_) => Ok(()),
-                Err(e) => Err(SearchError::EngineApiError {
-                    code: 500,
-                    message: e.to_string(),
-                }),
-            }
-        }
-        #[cfg(not(feature = "search-meilisearch"))]
-        {
-            Err(SearchError::UnsupportedFeature {
-                feature: "delete_document".into(),
-                engine: "meilisearch".into(),
-            })
-        }
+        self.delete_documents(index, vec![id.to_owned()]).await
     }
 
-    async fn delete_documents(&self, _index: &str, _ids: Vec<String>) -> SearchResult<()> {
-        #[cfg(feature = "search-meilisearch")]
-        {
-            for id in _ids {
-                self.delete_document(_index, &id).await?;
-            }
-            Ok(())
+    /// Deletes all targeted ids in one task, including when some were already absent.
+    async fn delete_documents(&self, index: &str, ids: Vec<String>) -> SearchResult<()> {
+        if ids.is_empty() {
+            return Ok(());
         }
-        #[cfg(not(feature = "search-meilisearch"))]
-        {
-            Err(SearchError::UnsupportedFeature {
-                feature: "delete_documents".into(),
-                engine: "meilisearch".into(),
-            })
-        }
+        let index = self.resolve_index(index).await?;
+        let task = index
+            .delete_documents(&ids)
+            .await
+            .map_err(map_engine_error)?;
+        self.wait_for_task(&index.uid, task).await
     }
 
     #[cfg(feature = "search-meilisearch")]
@@ -359,10 +360,20 @@ impl SearchEngineAdapter for MeilisearchAdapter {
         let index = self.resolve_index(index_name).await?;
         match index.get_document(id).await {
             Ok(doc) => Ok(doc),
-            Err(_) => Err(SearchError::DocumentNotFoundError {
-                index: index_name.to_string(),
-                id: id.to_string(),
-            }),
+            Err(MeilisearchError::Meilisearch(error))
+                if error.error_code == ErrorCode::DocumentNotFound =>
+            {
+                Err(SearchError::DocumentNotFoundError {
+                    index: index_name.into(),
+                    id: id.into(),
+                })
+            }
+            Err(MeilisearchError::Meilisearch(error))
+                if error.error_code == ErrorCode::IndexNotFound =>
+            {
+                Err(SearchError::IndexNotFoundError(index_name.into()))
+            }
+            Err(error) => Err(map_engine_error(error)),
         }
     }
 

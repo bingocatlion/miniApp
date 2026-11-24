@@ -159,6 +159,8 @@ let sources = projection::miniapps(conn, &[ProjectionKey {
 
 `projection::versions` 和 `projection::orgs` 接受相同的键结构。
 
+适配器的 `add_documents` 按完整文档 upsert，返回已确认的文档 ID。Typesense 一次发送 JSONL 并逐行检查结果，HTTP 200 中的失败行仍返回错误。Meilisearch 批量写入和删除均确认引擎任务完成。重复执行同一批 upsert 或删除会收敛到相同结果。引擎连接失败和文档不存在返回不同错误，供 worker 选择后续处理。 [Typesense Documents](https://typesense.org/docs/27.1/api/documents.html)
+
 `launch_30d` 日更：`daily_snapshot` worker 结束后为每租户写一条 `op=Upsert, doc_id=*` 的批量刷新任务（worker 识别 `*` 为"刷新该租户全部 listed 文档的 launch_30d 字段"，用 Typesense `update` partial）。
 
 ## 6. 重建（带水位）

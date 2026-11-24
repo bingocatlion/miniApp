@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use mp_server::search::{
     config::{MeilisearchConfig, MultilingualConfig, TypesenseConfig, VectorConfig},
+    error::SearchError,
     meilisearch_impl::MeilisearchAdapter,
     models::{FieldDefinition, FieldType, IndexSchema, SearchRequest},
     schema::projection_schema,
@@ -37,6 +38,25 @@ fn fixture(engine: &str) -> (String, String) {
     (url, key)
 }
 
+/// Creates a document index for the shared adapter behavior contracts.
+async fn create_title_index(adapter: &dyn SearchEngineAdapter, name: &str) {
+    let schema = IndexSchema {
+        name: name.into(),
+        fields: vec![FieldDefinition {
+            name: "title".into(),
+            field_type: FieldType::String,
+            searchable: true,
+            filterable: false,
+            sortable: false,
+            optional: false,
+            vector_config: None,
+            multilingual_config: None,
+        }],
+        default_sorting_field: None,
+    };
+    adapter.create_index(&schema).await.unwrap();
+}
+
 /// Ensures reads and writes through a stable alias follow an atomic generation change.
 async fn assert_alias_follows_generation(adapter: &dyn SearchEngineAdapter) {
     let kind = IndexKind::MiniApps;
@@ -47,21 +67,7 @@ async fn assert_alias_follows_generation(adapter: &dyn SearchEngineAdapter) {
     assert_eq!(adapter.get_alias(&alias).await.unwrap(), None);
 
     for name in [&previous, &next] {
-        let schema = IndexSchema {
-            name: name.clone(),
-            fields: vec![FieldDefinition {
-                name: "title".into(),
-                field_type: FieldType::String,
-                searchable: true,
-                filterable: false,
-                sortable: false,
-                optional: false,
-                vector_config: None,
-                multilingual_config: None,
-            }],
-            default_sorting_field: None,
-        };
-        adapter.create_index(&schema).await.unwrap();
+        create_title_index(adapter, name).await;
     }
 
     adapter.swap_alias(&alias, &previous).await.unwrap();
@@ -112,6 +118,102 @@ async fn assert_alias_follows_generation(adapter: &dyn SearchEngineAdapter) {
     let missing = kind.physical_name("mp_test_", tenant, 2);
     assert!(adapter.swap_alias(&alias, &missing).await.is_err());
     assert_eq!(adapter.get_alias(&alias).await.unwrap(), Some(next));
+}
+
+/// Verifies that replaying a projection replaces documents and repeated deletes succeed.
+#[tokio::test]
+async fn should_commit_idempotent_document_batches_for_projection() {
+    let (typesense_url, typesense_key) = fixture("TYPESENSE");
+    let (meili_url, meili_key) = fixture("MEILISEARCH");
+    let typesense = typesense_adapter(&typesense_url, &typesense_key);
+    let meilisearch = meilisearch_adapter(&meili_url, &meili_key);
+    let adapters: [&dyn SearchEngineAdapter; 2] = [&typesense, &meilisearch];
+    let ids = vec!["first".to_owned(), "second".to_owned()];
+    for adapter in adapters {
+        let name = format!("projection_{}", Uuid::new_v4().simple());
+        create_title_index(adapter, &name).await;
+        for title in ["old", "current"] {
+            let docs = ids
+                .iter()
+                .map(|id| json!({"id": id, "title": title}))
+                .collect();
+            assert_eq!(
+                adapter.add_documents(&name, docs).await.unwrap(),
+                ids,
+                "{}",
+                adapter.backend_name()
+            );
+        }
+        for id in &ids {
+            assert_eq!(
+                adapter.get_document(&name, id).await.unwrap()["title"],
+                "current"
+            );
+        }
+        for _ in 0..2 {
+            adapter.delete_documents(&name, ids.clone()).await.unwrap();
+            for id in &ids {
+                assert!(matches!(
+                    adapter.get_document(&name, id).await,
+                    Err(SearchError::DocumentNotFoundError { .. })
+                ));
+            }
+        }
+        adapter.delete_index(&name).await.unwrap();
+    }
+}
+
+/// Confirms that a partial Typesense import is surfaced without exposing document content.
+#[tokio::test]
+async fn should_report_typesense_row_errors_even_with_a_successful_http_status() {
+    let (url, key) = fixture("TYPESENSE");
+    let adapter = typesense_adapter(&url, &key);
+    let name = format!("projection_{}", Uuid::new_v4().simple());
+    create_title_index(&adapter, &name).await;
+
+    let error = adapter
+        .add_documents(
+            &name,
+            vec![
+                json!({"id": "good", "title": "accepted"}),
+                json!({"id": "bad", "private_field": "fixture-doc-value"}),
+            ],
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        SearchError::EngineApiError { code: 400, .. }
+    ));
+    assert!(!error.to_string().contains("fixture-doc-value"));
+    assert_eq!(
+        adapter.get_document(&name, "good").await.unwrap()["title"],
+        "accepted"
+    );
+    assert!(matches!(
+        adapter.get_document(&name, "bad").await,
+        Err(SearchError::DocumentNotFoundError { .. })
+    ));
+    adapter.delete_index(&name).await.unwrap();
+}
+
+/// A failed connection stays distinct from a genuinely missing document.
+#[tokio::test]
+async fn should_report_engine_outage_when_reading_a_document() {
+    let endpoint = "http://127.0.0.1:1";
+    let typesense = typesense_adapter(endpoint, "fixture-key");
+    let meilisearch = meilisearch_adapter(endpoint, "fixture-key");
+    let adapters: [&dyn SearchEngineAdapter; 2] = [&typesense, &meilisearch];
+    for adapter in adapters {
+        assert!(
+            matches!(
+                adapter.get_document("documents", "first").await,
+                Err(SearchError::ConnectionError(_))
+            ),
+            "{}",
+            adapter.backend_name()
+        );
+    }
 }
 
 /// Verifies that native Typesense collection aliases point to the requested generation.

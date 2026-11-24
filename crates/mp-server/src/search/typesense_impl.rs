@@ -19,12 +19,12 @@ use typesense_rs::{
         configuration::{ApiKey as TsApiKey, Configuration},
         documents_api::{
             DeleteDocumentParams, DocumentsApi, DocumentsApiClient, GetDocumentParams,
-            IndexDocumentParams, SearchCollectionParams,
+            ImportDocumentsParams, IndexDocumentParams, SearchCollectionParams,
         },
         health_api::{HealthApi, HealthApiClient},
         Error as TypesenseError,
     },
-    models::{CollectionAliasSchema, CollectionSchema, Field as TsField},
+    models::{CollectionAliasSchema, CollectionSchema, Field as TsField, IndexAction},
 };
 
 pub struct TypesenseAdapter {
@@ -98,7 +98,7 @@ fn ensure_typesense_vector_filter(value: &str) -> SearchResult<()> {
 }
 
 /// Preserves API status without putting engine responses or connection details into logs.
-fn map_alias_error<T>(error: TypesenseError<T>) -> SearchError {
+fn map_engine_error<T>(error: TypesenseError<T>) -> SearchError {
     match error {
         TypesenseError::ResponseError(response)
             if matches!(response.status.as_u16(), 401 | 403) =>
@@ -107,15 +107,37 @@ fn map_alias_error<T>(error: TypesenseError<T>) -> SearchError {
         }
         TypesenseError::ResponseError(response) => SearchError::EngineApiError {
             code: response.status.as_u16(),
-            message: "Typesense alias request failed".into(),
+            message: "Typesense request failed".into(),
         },
         TypesenseError::Reqwest(_) | TypesenseError::Io(_) => {
-            SearchError::ConnectionError("Typesense alias endpoint unavailable".into())
+            SearchError::ConnectionError("Typesense endpoint unavailable".into())
         }
         TypesenseError::Serde(_) => {
-            SearchError::SerializationError("invalid Typesense alias response".into())
+            SearchError::SerializationError("invalid Typesense response".into())
         }
     }
+}
+
+/// Reads one import receipt. Typesense reports per-document failures in HTTP 200 bodies.
+fn parse_import_result(line: &str) -> SearchResult<String> {
+    #[derive(serde::Deserialize)]
+    struct Receipt {
+        success: bool,
+        id: Option<String>,
+        code: Option<u16>,
+    }
+
+    let receipt: Receipt = serde_json::from_str(line)
+        .map_err(|_| SearchError::SerializationError("invalid Typesense import receipt".into()))?;
+    if !receipt.success {
+        return Err(SearchError::EngineApiError {
+            code: receipt.code.unwrap_or(400),
+            message: "Typesense rejected a document in the import batch".into(),
+        });
+    }
+    receipt
+        .id
+        .ok_or_else(|| SearchError::SerializationError("Typesense import receipt has no id".into()))
 }
 
 fn build_typesense_vector_query(query: &VectorQuery) -> SearchResult<String> {
@@ -349,14 +371,14 @@ impl SearchEngineAdapter for TypesenseAdapter {
             Err(TypesenseError::ResponseError(response)) if response.status.as_u16() == 404 => {
                 return Err(SearchError::IndexNotFoundError(target.into()));
             }
-            Err(error) => return Err(map_alias_error(error)),
+            Err(error) => return Err(map_engine_error(error)),
         }
         api.upsert_alias(UpsertAliasParams {
             alias_name: alias.into(),
             collection_alias_schema: Some(CollectionAliasSchema::new(target.into())),
         })
         .await
-        .map_err(map_alias_error)?;
+        .map_err(map_engine_error)?;
         tracing::debug!(engine = "typesense", "search alias target published");
         Ok(())
     }
@@ -372,7 +394,7 @@ impl SearchEngineAdapter for TypesenseAdapter {
         {
             Ok(alias) => Some(alias.collection_name),
             Err(TypesenseError::ResponseError(response)) if response.status.as_u16() == 404 => None,
-            Err(error) => return Err(map_alias_error(error)),
+            Err(error) => return Err(map_engine_error(error)),
         };
         tracing::debug!(
             engine = "typesense",
@@ -415,11 +437,44 @@ impl SearchEngineAdapter for TypesenseAdapter {
         })
     }
 
+    /// Upserts a batch and checks each import result before acknowledging it to the caller.
     async fn add_documents(&self, index: &str, docs: Vec<Value>) -> SearchResult<Vec<String>> {
-        let mut ids = Vec::new();
-        for doc in docs {
-            ids.push(self.add_document(index, doc).await?);
+        if docs.is_empty() {
+            return Ok(Vec::new());
         }
+        let count = docs.len();
+        let body = docs
+            .iter()
+            .map(Value::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let response = DocumentsApiClient::new(self.client.clone())
+            .import_documents(ImportDocumentsParams {
+                collection_name: index.into(),
+                body,
+                batch_size: None,
+                return_id: Some(true),
+                remote_embedding_batch_size: None,
+                return_doc: None,
+                action: Some(IndexAction::Upsert),
+                dirty_values: None,
+            })
+            .await
+            .map_err(map_engine_error)?;
+        if response.lines().count() != count {
+            return Err(SearchError::SerializationError(
+                "Typesense import returned an unexpected result count".into(),
+            ));
+        }
+        let ids = response
+            .lines()
+            .map(parse_import_result)
+            .collect::<SearchResult<Vec<_>>>()?;
+        tracing::debug!(
+            engine = "typesense",
+            count,
+            "search document batch committed"
+        );
         Ok(ids)
     }
 
@@ -460,10 +515,13 @@ impl SearchEngineAdapter for TypesenseAdapter {
             };
             match api.delete_document(params).await {
                 Ok(_) => Ok(()),
-                Err(e) => Err(SearchError::EngineApiError {
-                    code: 500,
-                    message: format!("{:?}", e),
-                }),
+                Err(TypesenseError::ResponseError(response)) if response.status.as_u16() == 404 => {
+                    Err(SearchError::DocumentNotFoundError {
+                        index: index.into(),
+                        id: id.into(),
+                    })
+                }
+                Err(error) => Err(map_engine_error(error)),
             }
         }
         #[cfg(not(feature = "search-typesense"))]
@@ -478,10 +536,18 @@ impl SearchEngineAdapter for TypesenseAdapter {
     async fn delete_documents(&self, _index: &str, _ids: Vec<String>) -> SearchResult<()> {
         #[cfg(feature = "search-typesense")]
         {
-            for id in _ids {
-                self.delete_document(_index, &id).await?;
-            }
-            Ok(())
+            use futures_util::{stream, StreamExt, TryStreamExt};
+
+            stream::iter(_ids)
+                .map(|id| async move {
+                    match self.delete_document(_index, &id).await {
+                        Err(SearchError::DocumentNotFoundError { .. }) => Ok(()),
+                        result => result,
+                    }
+                })
+                .buffer_unordered(16)
+                .try_for_each(|()| async { Ok(()) })
+                .await
         }
         #[cfg(not(feature = "search-typesense"))]
         {
@@ -501,10 +567,13 @@ impl SearchEngineAdapter for TypesenseAdapter {
         };
         match api.get_document(params).await {
             Ok(doc) => Ok(doc),
-            Err(_e) => Err(SearchError::DocumentNotFoundError {
-                index: index.to_string(),
-                id: id.to_string(),
-            }),
+            Err(TypesenseError::ResponseError(response)) if response.status.as_u16() == 404 => {
+                Err(SearchError::DocumentNotFoundError {
+                    index: index.to_string(),
+                    id: id.to_string(),
+                })
+            }
+            Err(error) => Err(map_engine_error(error)),
         }
     }
 
