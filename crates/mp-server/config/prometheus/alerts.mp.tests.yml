@@ -1,0 +1,67 @@
+rule_files:
+  - alerts.mp.rules.yml
+
+evaluation_interval: 30s
+
+tests:
+  - interval: 30s
+    input_series:
+      - series: 'mp_http_requests_total{surface="dist", route="/v1/dist/apps/{appId}/manifest", method="GET", status="500", code="1000"}'
+        values: '0+10x180'
+      - series: 'mp_http_requests_total{surface="dist", route="/v1/dist/launch:check", method="POST", status="200", code="0"}'
+        values: '0+10x180'
+    alert_rule_test:
+      - eval_time: 75m
+        alertname: A-SLO-BURN-FAST
+        exp_alerts:
+          - exp_labels:
+              slo: manifest
+              error_budget: "0.0005"
+              severity: sev2
+              runbook: RB-01
+            exp_annotations:
+              summary: HTTP SLO is exhausting its error budget
+      - eval_time: 75m
+        alertname: A-MANIFEST-5XX
+        exp_alerts:
+          - exp_labels:
+              severity: sev2
+              runbook: RB-02
+            exp_annotations:
+              summary: Manifest responses exceed the server error threshold
+  - interval: 30s
+    input_series:
+      - series: 'pg_replication_lag_seconds{instance="replica-a"}'
+        values: '11+0x8'
+      - series: 'pg_up{instance="replica-b", replication_role="sync"}'
+        values: '0+0x8'
+      - series: 'mp_outbox_lag_seconds{domain="search"}'
+        values: '120+0x28'
+      - series: 'mp_outbox_lag_seconds{domain="analytics"}'
+        values: '901+0x28'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: A-PG-REPL
+        exp_alerts:
+          - exp_labels:
+              instance: replica-a
+              severity: sev2
+              runbook: RB-04
+            exp_annotations:
+              summary: PostgreSQL replication is delayed or a configured sync replica is unavailable
+          - exp_labels:
+              instance: replica-b
+              replication_role: sync
+              severity: sev2
+              runbook: RB-04
+            exp_annotations:
+              summary: PostgreSQL replication is delayed or a configured sync replica is unavailable
+      - eval_time: 12m
+        alertname: A-OUTBOX-LAG
+        exp_alerts:
+          - exp_labels:
+              domain: analytics
+              severity: sev3
+              runbook: RB-03
+            exp_annotations:
+              summary: Outbox processing is behind the domain threshold

@@ -5451,6 +5451,7 @@ dependencies = [
  "validator",
  "whatlang",
  "x509-parser",
+ "yaml-rust",
  "zeroize",
 ]
 

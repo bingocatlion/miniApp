@@ -89,6 +89,8 @@
 | `mp_host_sig_replay_check_skipped_total` | counter | — | Redis 不可用时跳过重放检查 |
 | `mp_worker_lease_held` | gauge | `name` | 租约持有 |
 | `mp_worker_tick_errors_total` | counter | `name` | |
+| `mp_package_validation_oldest_seconds` | gauge | — | 最早仍处于 validating 的包年龄 |
+| `mp_readiness_degraded` | gauge | — | 最近一次就绪探测返回 degraded 时为 1 |
 | `mp_package_validation_duration_seconds` | histogram | `result(pass\|warn\|fail)` | |
 | `mp_package_scan_findings_total` | counter | `rule, severity` | |
 | `mp_review_pending` | gauge | `stage` | 队列深度 |

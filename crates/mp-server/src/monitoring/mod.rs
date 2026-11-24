@@ -70,6 +70,7 @@ pub struct SystemMetrics {
     pub messages_delivered: AtomicU64,
     pub delivery_errors: AtomicU64,
     pub metrics_scrapes_total: AtomicU64,
+    readiness_state: AtomicU64,
     pub metrics_last_scrape_timestamp_seconds: AtomicU64,
     pub db: DbMetrics,
     pub http: HttpMetrics,
@@ -140,6 +141,7 @@ impl Default for SystemMetrics {
             messages_sent: AtomicU64::new(0),
             messages_delivered: AtomicU64::new(0),
             delivery_errors: AtomicU64::new(0),
+            readiness_state: AtomicU64::new(0),
             metrics_scrapes_total: AtomicU64::new(0),
             metrics_last_scrape_timestamp_seconds: AtomicU64::new(0),
             db: DbMetrics::default(),
@@ -930,6 +932,12 @@ impl SystemMetrics {
         [0; 7]
     }
 
+    /// Records the latest probe result for the degraded readiness alert.
+    pub(crate) fn observe_readiness(&self, degraded: bool) {
+        self.readiness_state
+            .store(if degraded { 2 } else { 1 }, Ordering::Relaxed);
+    }
+
     fn append_prometheus_metrics(&self, output: &mut String) {
         write_prometheus_metric(
             output,
@@ -1033,6 +1041,23 @@ impl SystemMetrics {
         self.mq.append_prometheus_metrics(output);
         self.redis.append_prometheus_metrics(output);
         crate::worker::metrics::append_prometheus_metrics(output);
+        let readiness = self.readiness_state.load(Ordering::Relaxed);
+        if readiness != 0 {
+            write_prometheus_metric(
+                output,
+                "mp_readiness_degraded",
+                "Whether the latest readiness probe found a degraded instance",
+                "gauge",
+                u8::from(readiness == 2),
+            );
+        }
+        write_prometheus_metric(
+            output,
+            "mp_obs_scrubber_pattern_hits_total",
+            "Sensitive patterns removed by the shared log scrubber",
+            "counter",
+            mp_observability::scrub::pattern_hits(),
+        );
         #[cfg(feature = "im")]
         self.rpc.append_prometheus_metrics(output);
         #[cfg(feature = "im")]

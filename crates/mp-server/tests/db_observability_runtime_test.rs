@@ -130,6 +130,16 @@ fn postgres_r2d2_events_drive_db_pool_connection_gauge_lifecycle() {
     );
 
     let checked_out = pool.get().expect("checkout postgres pooled connection");
+    let histogram = db_metrics_text(&metrics);
+    assert!(
+        histogram
+            .lines()
+            .any(|line| line == r#"mp_db_pool_wait_seconds_count{domain="platform"} 1"#),
+        "the pool wait alert requires real checkout samples"
+    );
+    assert!(histogram
+        .lines()
+        .any(|line| line == r#"mp_db_pool_wait_seconds_bucket{domain="platform",le="+Inf"} 1"#));
 
     wait_for_db_pool_gauge_snapshot(
         &metrics,

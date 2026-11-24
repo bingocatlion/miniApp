@@ -29,6 +29,15 @@ pub trait OutboxSink: Send + Sync {
     async fn deliver(&self, record: OutboxRecord) -> Result<(), String>;
 }
 
+/// Pending rows and their oldest creation time, including rows in retry backoff.
+#[derive(QueryableByName)]
+pub struct OutboxBacklog {
+    #[diesel(sql_type = BigInt)]
+    pub pending: i64,
+    #[diesel(sql_type = Nullable<Timestamptz>)]
+    pub oldest: Option<DateTime<Utc>>,
+}
+
 /// Database operations for a normalized domain outbox source.
 pub trait OutboxSource: Send + Sync {
     /// Low-cardinality metric domain for this source.
@@ -65,7 +74,12 @@ pub trait OutboxSource: Send + Sync {
     ) -> Result<(), RepositoryError>;
 
     /// Counts all pending rows, including rows waiting for their retry time.
-    fn pending_count(&self, connection: &mut PgConnection) -> Result<i64, RepositoryError>;
+    fn pending_count(&self, connection: &mut PgConnection) -> Result<i64, RepositoryError> {
+        Ok(self.backlog(connection)?.pending)
+    }
+
+    /// Measures depth and age together so each scrape can use one consistent snapshot.
+    fn backlog(&self, connection: &mut PgConnection) -> Result<OutboxBacklog, RepositoryError>;
 }
 
 /// Concrete PostgreSQL source configuration for one outbox domain.
@@ -124,12 +138,6 @@ struct OutboxRow {
     kind: String,
     #[diesel(sql_type = Jsonb)]
     payload: serde_json::Value,
-}
-
-#[derive(QueryableByName)]
-struct CountRow {
-    #[diesel(sql_type = BigInt)]
-    count: i64,
 }
 
 impl PostgresOutboxSource {
@@ -255,14 +263,14 @@ impl OutboxSource for PostgresOutboxSource {
         Ok(())
     }
 
-    fn pending_count(&self, connection: &mut PgConnection) -> Result<i64, RepositoryError> {
+    fn backlog(&self, connection: &mut PgConnection) -> Result<OutboxBacklog, RepositoryError> {
         let query = match self.source {
-            SourceDomain::Search => "SELECT COUNT(*) AS count FROM mp_search.search_outbox WHERE processed_at IS NULL",
-            SourceDomain::Analytics => "SELECT COUNT(*) AS count FROM mp_analytics.analytics_outbox WHERE flushed_at IS NULL",
-            SourceDomain::Webhook => "SELECT COUNT(*) AS count FROM mp_notify.webhook_delivery WHERE state = 'pending'",
-            SourceDomain::Mail => "SELECT COUNT(*) AS count FROM mp_notify.mail_queue WHERE state = 'pending'",
+            SourceDomain::Search => "SELECT COUNT(*) AS pending, MIN(created_at) AS oldest FROM mp_search.search_outbox WHERE processed_at IS NULL",
+            SourceDomain::Analytics => "SELECT COUNT(*) AS pending, MIN(created_at) AS oldest FROM mp_analytics.analytics_outbox WHERE flushed_at IS NULL",
+            SourceDomain::Webhook => "SELECT COUNT(*) AS pending, MIN(created_at) AS oldest FROM mp_notify.webhook_delivery WHERE state = 'pending'",
+            SourceDomain::Mail => "SELECT COUNT(*) AS pending, MIN(created_at) AS oldest FROM mp_notify.mail_queue WHERE state = 'pending'",
         };
-        Ok(sql_query(query).get_result::<CountRow>(connection)?.count)
+        Ok(sql_query(query).get_result::<OutboxBacklog>(connection)?)
     }
 }
 
@@ -342,14 +350,23 @@ impl Worker for OutboxRelayWorker {
         }
 
         let source = Arc::clone(&self.source);
-        let pending = ctx
-            .tx_blocking(move |connection| source.pending_count(connection))
+        let backlog = ctx
+            .tx_blocking(move |connection| source.backlog(connection))
             .await?;
-        crate::worker::metrics::set_outbox_pending(self.source.metric_domain(), pending);
+        let observed_at = (self.clock)();
+        let lag = backlog
+            .oldest
+            .map_or(0, |oldest| (observed_at - oldest).num_seconds().max(0));
+        crate::worker::metrics::record_outbox_backlog(
+            self.source.metric_domain(),
+            backlog.pending,
+            lag,
+        );
         tracing::debug!(
             domain = self.source.metric_domain(),
             fetched = records.len(),
-            pending,
+            pending = backlog.pending,
+            lag,
             "outbox relay tick complete"
         );
         Ok(records.len())

@@ -7,11 +7,13 @@ use crate::observability::metrics::escape_label_value;
 
 const DEFAULT_SLOW_QUERY_MS: u64 = 500;
 const DB_SLOW_QUERY_THRESHOLD_ENV: &str = "BACKEND_DB_SLOW_QUERY_THRESHOLD_MS";
+const POOL_WAIT_BUCKETS_MS: [u64; 10] = [1, 5, 10, 25, 50, 100, 250, 500, 1000, 5000];
 
 pub struct DbMetrics {
     operations: RwLock<BTreeMap<OperationKey, OperationStats>>,
     errors: RwLock<BTreeMap<ErrorKey, u64>>,
     pool_connections: RwLock<BTreeMap<PoolKey, u64>>,
+    pool_wait: RwLock<PoolWait>,
     slow_query_threshold_ms: Option<u64>,
 }
 
@@ -21,6 +23,7 @@ impl Default for DbMetrics {
             operations: RwLock::default(),
             errors: RwLock::default(),
             pool_connections: RwLock::default(),
+            pool_wait: RwLock::default(),
             slow_query_threshold_ms: db_slow_query_threshold_from_env(),
         }
     }
@@ -60,12 +63,21 @@ struct OperationStats {
     slow_queries: u64,
 }
 
+/// Checkout wait histogram for the shared platform database pool.
+#[derive(Default)]
+struct PoolWait {
+    buckets: [u64; POOL_WAIT_BUCKETS_MS.len()],
+    count: u64,
+    sum_seconds: f64,
+}
+
 impl DbMetrics {
     pub fn with_slow_query_threshold_ms(slow_query_threshold_ms: Option<u64>) -> Self {
         Self {
             operations: RwLock::default(),
             errors: RwLock::default(),
             pool_connections: RwLock::default(),
+            pool_wait: RwLock::default(),
             slow_query_threshold_ms,
         }
     }
@@ -128,7 +140,57 @@ impl DbMetrics {
         pool_connections.insert(key, value);
     }
 
+    /// Records a measured wait for a checkout from the platform PostgreSQL pool.
+    #[cfg(feature = "diesel-backend")]
+    pub(crate) fn record_pool_wait(&self, duration: std::time::Duration) {
+        let mut wait = self.pool_wait.write().expect("db metrics lock poisoned");
+        wait.count = wait.count.saturating_add(1);
+        wait.sum_seconds += duration.as_secs_f64();
+        for (bound_ms, count) in POOL_WAIT_BUCKETS_MS.iter().zip(wait.buckets.iter_mut()) {
+            if duration <= std::time::Duration::from_millis(*bound_ms) {
+                *count = count.saturating_add(1);
+            }
+        }
+    }
+
+    /// Renders the histogram consumed by the pool wait alert.
+    fn append_pool_wait(&self, output: &mut String) {
+        let name = "mp_db_pool_wait_seconds";
+        let _ = writeln!(
+            output,
+            "# HELP {name} Time waiting for a platform PostgreSQL pool checkout"
+        );
+        let _ = writeln!(output, "# TYPE {name} histogram");
+        let wait = self.pool_wait.read().expect("db metrics lock poisoned");
+        if wait.count == 0 {
+            return;
+        }
+        for (bound_ms, count) in POOL_WAIT_BUCKETS_MS.iter().zip(wait.buckets.iter()) {
+            let le = *bound_ms as f64 / 1_000.0;
+            let _ = writeln!(
+                output,
+                r#"{name}_bucket{{domain="platform",le="{le}"}} {count}"#
+            );
+        }
+        let _ = writeln!(
+            output,
+            r#"{name}_bucket{{domain="platform",le="+Inf"}} {}"#,
+            wait.count
+        );
+        let _ = writeln!(
+            output,
+            r#"{name}_count{{domain="platform"}} {}"#,
+            wait.count
+        );
+        let _ = writeln!(
+            output,
+            r#"{name}_sum{{domain="platform"}} {:.9}"#,
+            wait.sum_seconds
+        );
+    }
+
     pub fn append_prometheus_metrics(&self, output: &mut String) {
+        self.append_pool_wait(output);
         let operations = self.operations.read().expect("db metrics lock poisoned");
         let errors = self.errors.read().expect("db metrics lock poisoned");
         let pool_connections = self

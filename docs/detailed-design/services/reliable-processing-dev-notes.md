@@ -117,3 +117,11 @@ RED 停机协调桩无法撤销就绪。GREEN 使用真实 HTTP 监听和 PG17�
 ### 2026-11-24 · 14.1 接入示例
 
 `docs/server/README.md` 的 Rust 代码块由 mp-server 库文档直接包含。五个示例通过 `cargo test --doc -p mp-server`。CI 验证与覆盖率仍由 14.1 门禁跟踪。
+
+### 2026-11-24 · 13.5 告警定义与服务指标
+
+规则包含设计表的 21 个告警。Prometheus 测试覆盖快速燃烧率、清单 5xx、PG 副本和 outbox 阈值。RED 阶段复现规则缺失、脱敏计数器缺失、outbox 退避期间缺少年龄、HTTP 延迟和就绪状态缺失，以及 PostgreSQL checkout 直方图缺失。
+
+HTTP 延迟按服务面、注册路由、HTTP 方法聚合。就绪指标使用实际探测结果。outbox 的计数和最早时间从同一条 SQL 读取，用 worker 时钟计算年龄，包括退避期未处理行。连接池指标使用 r2d2 checkout 事件的实测时长。脱敏告警读取共享 scrubber 的实际模式命中计数。
+
+`scripts/ci/check-platform-alert-inputs.mjs` 从规则提取应用指标并核对真实抓取结果。13.5 等待尚未接入的域业务信号、RLS 拒绝信号和完整的 exporter 验收。

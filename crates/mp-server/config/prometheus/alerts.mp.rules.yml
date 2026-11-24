@@ -1,0 +1,388 @@
+# Platform alert contract: docs/detailed-design/ops/observability.md §6.
+groups:
+  - name: mp.slo
+    interval: 30s
+    rules:
+      - record: mp:sli_availability:ratio_rate5m
+        labels:
+          slo: manifest
+          error_budget: "0.0005"
+        expr: |
+          (sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/apps/{appId}/manifest",method="GET",status!~"5..",code!="1003"}[5m])) or 0 * sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/apps/{appId}/manifest",method="GET"}[5m])))
+          / sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/apps/{appId}/manifest",method="GET"}[5m]))
+      - record: mp:sli_availability:ratio_rate5m
+        labels:
+          slo: dist_list
+          error_budget: "0.001"
+        expr: |
+          (sum(rate(mp_http_requests_total{surface="dist",route=~"/v1/dist/(apps|search)",status!~"5..",code!="1003"}[5m])) or 0 * sum(rate(mp_http_requests_total{surface="dist",route=~"/v1/dist/(apps|search)"}[5m])))
+          / sum(rate(mp_http_requests_total{surface="dist",route=~"/v1/dist/(apps|search)"}[5m]))
+      - record: mp:sli_availability:ratio_rate5m
+        labels:
+          slo: events
+          error_budget: "0.001"
+        expr: |
+          (sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/events",method="POST",status!~"5..",code!="1003"}[5m])) or 0 * sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/events",method="POST"}[5m])))
+          / sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/events",method="POST"}[5m]))
+      - record: mp:sli_availability:ratio_rate5m
+        labels:
+          slo: launch_check
+          error_budget: "0.0005"
+        expr: |
+          (sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/launch:check",method="POST",status!~"5..",code!="1003"}[5m])) or 0 * sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/launch:check",method="POST"}[5m])))
+          / sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/launch:check",method="POST"}[5m]))
+      - record: mp:sli_availability:ratio_rate5m
+        labels:
+          slo: oauth
+          error_budget: "0.0005"
+        expr: |
+          (sum(rate(mp_http_requests_total{surface="oauth",route=~"/oauth2/(token|authorize)",status!~"5..",code!="1003"}[5m])) or 0 * sum(rate(mp_http_requests_total{surface="oauth",route=~"/oauth2/(token|authorize)"}[5m])))
+          / sum(rate(mp_http_requests_total{surface="oauth",route=~"/oauth2/(token|authorize)"}[5m]))
+      - record: mp:sli_availability:ratio_rate5m
+        labels:
+          slo: open_read
+          error_budget: "0.001"
+        expr: |
+          (sum(rate(mp_http_requests_total{route=~"/(oauth2/(introspect|userinfo)|v1/open/.*)",status!~"5..",code!="1003"}[5m])) or 0 * sum(rate(mp_http_requests_total{route=~"/(oauth2/(introspect|userinfo)|v1/open/.*)"}[5m])))
+          / sum(rate(mp_http_requests_total{route=~"/(oauth2/(introspect|userinfo)|v1/open/.*)"}[5m]))
+      - record: mp:sli_availability:ratio_rate5m
+        labels:
+          slo: console_read
+          error_budget: "0.001"
+        expr: |
+          (sum(rate(mp_http_requests_total{surface=~"dev|tenant|admin",method="GET",status!~"5..",code!="1003"}[5m])) or 0 * sum(rate(mp_http_requests_total{surface=~"dev|tenant|admin",method="GET"}[5m])))
+          / sum(rate(mp_http_requests_total{surface=~"dev|tenant|admin",method="GET"}[5m]))
+      - record: mp:sli_availability:ratio_rate5m
+        labels:
+          slo: console_write
+          error_budget: "0.001"
+        expr: |
+          (sum(rate(mp_http_requests_total{surface=~"dev|tenant|admin",method=~"POST|PUT|PATCH|DELETE",route!~".*(upload|uploads).*",status!~"5..",code!="1003"}[5m])) or 0 * sum(rate(mp_http_requests_total{surface=~"dev|tenant|admin",method=~"POST|PUT|PATCH|DELETE",route!~".*(upload|uploads).*"}[5m])))
+          / sum(rate(mp_http_requests_total{surface=~"dev|tenant|admin",method=~"POST|PUT|PATCH|DELETE",route!~".*(upload|uploads).*"}[5m]))
+      - record: mp:slo_burn:ratio_rate5m
+        expr: |
+          ((1 - mp:sli_availability:ratio_rate5m{error_budget="0.0005"}) / 0.0005)
+          or ((1 - mp:sli_availability:ratio_rate5m{error_budget="0.001"}) / 0.001)
+      - record: mp:sli_availability:ratio_rate1h
+        labels:
+          slo: manifest
+          error_budget: "0.0005"
+        expr: |
+          (sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/apps/{appId}/manifest",method="GET",status!~"5..",code!="1003"}[1h])) or 0 * sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/apps/{appId}/manifest",method="GET"}[1h])))
+          / sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/apps/{appId}/manifest",method="GET"}[1h]))
+      - record: mp:sli_availability:ratio_rate1h
+        labels:
+          slo: dist_list
+          error_budget: "0.001"
+        expr: |
+          (sum(rate(mp_http_requests_total{surface="dist",route=~"/v1/dist/(apps|search)",status!~"5..",code!="1003"}[1h])) or 0 * sum(rate(mp_http_requests_total{surface="dist",route=~"/v1/dist/(apps|search)"}[1h])))
+          / sum(rate(mp_http_requests_total{surface="dist",route=~"/v1/dist/(apps|search)"}[1h]))
+      - record: mp:sli_availability:ratio_rate1h
+        labels:
+          slo: events
+          error_budget: "0.001"
+        expr: |
+          (sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/events",method="POST",status!~"5..",code!="1003"}[1h])) or 0 * sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/events",method="POST"}[1h])))
+          / sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/events",method="POST"}[1h]))
+      - record: mp:sli_availability:ratio_rate1h
+        labels:
+          slo: launch_check
+          error_budget: "0.0005"
+        expr: |
+          (sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/launch:check",method="POST",status!~"5..",code!="1003"}[1h])) or 0 * sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/launch:check",method="POST"}[1h])))
+          / sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/launch:check",method="POST"}[1h]))
+      - record: mp:sli_availability:ratio_rate1h
+        labels:
+          slo: oauth
+          error_budget: "0.0005"
+        expr: |
+          (sum(rate(mp_http_requests_total{surface="oauth",route=~"/oauth2/(token|authorize)",status!~"5..",code!="1003"}[1h])) or 0 * sum(rate(mp_http_requests_total{surface="oauth",route=~"/oauth2/(token|authorize)"}[1h])))
+          / sum(rate(mp_http_requests_total{surface="oauth",route=~"/oauth2/(token|authorize)"}[1h]))
+      - record: mp:sli_availability:ratio_rate1h
+        labels:
+          slo: open_read
+          error_budget: "0.001"
+        expr: |
+          (sum(rate(mp_http_requests_total{route=~"/(oauth2/(introspect|userinfo)|v1/open/.*)",status!~"5..",code!="1003"}[1h])) or 0 * sum(rate(mp_http_requests_total{route=~"/(oauth2/(introspect|userinfo)|v1/open/.*)"}[1h])))
+          / sum(rate(mp_http_requests_total{route=~"/(oauth2/(introspect|userinfo)|v1/open/.*)"}[1h]))
+      - record: mp:sli_availability:ratio_rate1h
+        labels:
+          slo: console_read
+          error_budget: "0.001"
+        expr: |
+          (sum(rate(mp_http_requests_total{surface=~"dev|tenant|admin",method="GET",status!~"5..",code!="1003"}[1h])) or 0 * sum(rate(mp_http_requests_total{surface=~"dev|tenant|admin",method="GET"}[1h])))
+          / sum(rate(mp_http_requests_total{surface=~"dev|tenant|admin",method="GET"}[1h]))
+      - record: mp:sli_availability:ratio_rate1h
+        labels:
+          slo: console_write
+          error_budget: "0.001"
+        expr: |
+          (sum(rate(mp_http_requests_total{surface=~"dev|tenant|admin",method=~"POST|PUT|PATCH|DELETE",route!~".*(upload|uploads).*",status!~"5..",code!="1003"}[1h])) or 0 * sum(rate(mp_http_requests_total{surface=~"dev|tenant|admin",method=~"POST|PUT|PATCH|DELETE",route!~".*(upload|uploads).*"}[1h])))
+          / sum(rate(mp_http_requests_total{surface=~"dev|tenant|admin",method=~"POST|PUT|PATCH|DELETE",route!~".*(upload|uploads).*"}[1h]))
+      - record: mp:slo_burn:ratio_rate1h
+        expr: |
+          ((1 - mp:sli_availability:ratio_rate1h{error_budget="0.0005"}) / 0.0005)
+          or ((1 - mp:sli_availability:ratio_rate1h{error_budget="0.001"}) / 0.001)
+      - record: mp:sli_availability:ratio_rate6h
+        labels:
+          slo: manifest
+          error_budget: "0.0005"
+        expr: |
+          (sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/apps/{appId}/manifest",method="GET",status!~"5..",code!="1003"}[6h])) or 0 * sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/apps/{appId}/manifest",method="GET"}[6h])))
+          / sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/apps/{appId}/manifest",method="GET"}[6h]))
+      - record: mp:sli_availability:ratio_rate6h
+        labels:
+          slo: dist_list
+          error_budget: "0.001"
+        expr: |
+          (sum(rate(mp_http_requests_total{surface="dist",route=~"/v1/dist/(apps|search)",status!~"5..",code!="1003"}[6h])) or 0 * sum(rate(mp_http_requests_total{surface="dist",route=~"/v1/dist/(apps|search)"}[6h])))
+          / sum(rate(mp_http_requests_total{surface="dist",route=~"/v1/dist/(apps|search)"}[6h]))
+      - record: mp:sli_availability:ratio_rate6h
+        labels:
+          slo: events
+          error_budget: "0.001"
+        expr: |
+          (sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/events",method="POST",status!~"5..",code!="1003"}[6h])) or 0 * sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/events",method="POST"}[6h])))
+          / sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/events",method="POST"}[6h]))
+      - record: mp:sli_availability:ratio_rate6h
+        labels:
+          slo: launch_check
+          error_budget: "0.0005"
+        expr: |
+          (sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/launch:check",method="POST",status!~"5..",code!="1003"}[6h])) or 0 * sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/launch:check",method="POST"}[6h])))
+          / sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/launch:check",method="POST"}[6h]))
+      - record: mp:sli_availability:ratio_rate6h
+        labels:
+          slo: oauth
+          error_budget: "0.0005"
+        expr: |
+          (sum(rate(mp_http_requests_total{surface="oauth",route=~"/oauth2/(token|authorize)",status!~"5..",code!="1003"}[6h])) or 0 * sum(rate(mp_http_requests_total{surface="oauth",route=~"/oauth2/(token|authorize)"}[6h])))
+          / sum(rate(mp_http_requests_total{surface="oauth",route=~"/oauth2/(token|authorize)"}[6h]))
+      - record: mp:sli_availability:ratio_rate6h
+        labels:
+          slo: open_read
+          error_budget: "0.001"
+        expr: |
+          (sum(rate(mp_http_requests_total{route=~"/(oauth2/(introspect|userinfo)|v1/open/.*)",status!~"5..",code!="1003"}[6h])) or 0 * sum(rate(mp_http_requests_total{route=~"/(oauth2/(introspect|userinfo)|v1/open/.*)"}[6h])))
+          / sum(rate(mp_http_requests_total{route=~"/(oauth2/(introspect|userinfo)|v1/open/.*)"}[6h]))
+      - record: mp:sli_availability:ratio_rate6h
+        labels:
+          slo: console_read
+          error_budget: "0.001"
+        expr: |
+          (sum(rate(mp_http_requests_total{surface=~"dev|tenant|admin",method="GET",status!~"5..",code!="1003"}[6h])) or 0 * sum(rate(mp_http_requests_total{surface=~"dev|tenant|admin",method="GET"}[6h])))
+          / sum(rate(mp_http_requests_total{surface=~"dev|tenant|admin",method="GET"}[6h]))
+      - record: mp:sli_availability:ratio_rate6h
+        labels:
+          slo: console_write
+          error_budget: "0.001"
+        expr: |
+          (sum(rate(mp_http_requests_total{surface=~"dev|tenant|admin",method=~"POST|PUT|PATCH|DELETE",route!~".*(upload|uploads).*",status!~"5..",code!="1003"}[6h])) or 0 * sum(rate(mp_http_requests_total{surface=~"dev|tenant|admin",method=~"POST|PUT|PATCH|DELETE",route!~".*(upload|uploads).*"}[6h])))
+          / sum(rate(mp_http_requests_total{surface=~"dev|tenant|admin",method=~"POST|PUT|PATCH|DELETE",route!~".*(upload|uploads).*"}[6h]))
+      - record: mp:slo_burn:ratio_rate6h
+        expr: |
+          ((1 - mp:sli_availability:ratio_rate6h{error_budget="0.0005"}) / 0.0005)
+          or ((1 - mp:sli_availability:ratio_rate6h{error_budget="0.001"}) / 0.001)
+  - name: mp.alerts
+    rules:
+      - alert: A-SLO-BURN-FAST
+        expr: |
+          (mp:slo_burn:ratio_rate1h >= 14.4) and on (slo) (mp:slo_burn:ratio_rate5m >= 14.4)
+        for: 2m
+        labels:
+          severity: sev2
+          runbook: RB-01
+        annotations:
+          summary: HTTP SLO is exhausting its error budget
+      - alert: A-SLO-BURN-SLOW
+        expr: |
+          mp:slo_burn:ratio_rate6h >= 6
+        for: 15m
+        labels:
+          severity: sev3
+          runbook: RB-01
+        annotations:
+          summary: HTTP SLO has sustained budget burn
+      - alert: A-MANIFEST-5XX
+        expr: |
+          sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/apps/{appId}/manifest",status=~"5.."}[5m]))
+          / sum(rate(mp_http_requests_total{surface="dist",route="/v1/dist/apps/{appId}/manifest"}[5m])) > 0.01
+        for: 5m
+        labels:
+          severity: sev2
+          runbook: RB-02
+        annotations:
+          summary: Manifest responses exceed the server error threshold
+      - alert: A-MANIFEST-LATENCY
+        expr: |
+          histogram_quantile(0.95, sum by (le, route) (rate(mp_http_request_duration_seconds_bucket{
+          surface="dist",route=~"/v1/dist/(apps/[^/]+/manifest|launch:check)"}[5m]))) > 0.15
+        for: 10m
+        labels:
+          severity: sev3
+          runbook: RB-02
+        annotations:
+          summary: Manifest or launch-check latency exceeds 150 ms
+      - alert: A-MANIFEST-TOKEN
+        expr: |
+          (sum(rate(mp_manifest_token_failures_total[5m])) > 10)
+          and (sum(rate(mp_manifest_token_failures_total[5m])) > 5 * sum(rate(mp_manifest_token_failures_total[1h] offset 10m)))
+        for: 10m
+        labels:
+          severity: sev3
+          runbook: RB-02
+        annotations:
+          summary: Manifest token rejections exceed their baseline
+      - alert: A-HOST-SIG
+        expr: |
+          (sum(rate(mp_host_signature_failures_total[5m])) > 10)
+          and (sum(rate(mp_host_signature_failures_total[5m])) > 5 * sum(rate(mp_host_signature_failures_total[1h] offset 10m)))
+        for: 10m
+        labels:
+          severity: sev3
+          runbook: RB-02
+        annotations:
+          summary: Host signature rejections exceed their baseline
+      - alert: A-OUTBOX-LAG
+        expr: |
+          (mp_outbox_lag_seconds{domain="notify"} > 300)
+          or (mp_outbox_lag_seconds{domain="search"} > 120)
+          or (mp_outbox_lag_seconds{domain="analytics"} > 900)
+        for: 10m
+        labels:
+          severity: sev3
+          runbook: RB-03
+        annotations:
+          summary: Outbox processing is behind the domain threshold
+      - alert: A-PG-REPL
+        expr: |
+          (pg_replication_lag_seconds > 10)
+          or (pg_up{replication_role="sync"} == 0)
+          or (up{job="postgres",replication_role="sync"} == 0)
+        for: 2m
+        labels:
+          severity: sev2
+          runbook: RB-04
+        annotations:
+          summary: PostgreSQL replication is delayed or a configured sync replica is unavailable
+      - alert: A-PG-POOL
+        expr: |
+          histogram_quantile(0.95, sum by (le, domain) (rate(mp_db_pool_wait_seconds_bucket[5m]))) > 0.1
+        for: 10m
+        labels:
+          severity: sev3
+          runbook: RB-04
+        annotations:
+          summary: PostgreSQL connection checkout p95 exceeds 100 ms
+      - alert: A-OAUTH-FAIL
+        expr: |
+          sum(rate(mp_oauth_token_failures_total{error!="invalid_grant"}[5m]))
+          / sum(rate(mp_http_requests_total{surface="oauth",route="/oauth2/token",method="POST"}[5m])) > 0.05
+        for: 10m
+        labels:
+          severity: sev2
+          runbook: RB-05
+        annotations:
+          summary: OAuth token error rate exceeds five percent
+      - alert: A-OAUTH-REUSE
+        expr: |
+          sum(rate(mp_oauth_refresh_reuse_total[5m])) > 1 / 60
+        for: 15m
+        labels:
+          severity: sev3
+          runbook: RB-05
+        annotations:
+          summary: OAuth refresh token reuse exceeds one per minute
+      - alert: A-WEBHOOK-FAIL
+        expr: |
+          (sum(rate(mp_webhook_deliveries_total{outcome="delivered"}[5m]))
+          or 0 * sum(rate(mp_webhook_deliveries_total{outcome=~"delivered|failed"}[5m])))
+          / sum(rate(mp_webhook_deliveries_total{outcome=~"delivered|failed"}[5m])) < 0.95
+        for: 30m
+        labels:
+          severity: sev3
+          runbook: RB-06
+        annotations:
+          summary: Webhook success rate fell below 95 percent
+      - alert: A-VALIDATE-STUCK
+        expr: |
+          mp_package_validation_oldest_seconds > 600
+        for: 5m
+        labels:
+          severity: sev3
+          runbook: RB-07
+        annotations:
+          summary: A package has been waiting for validation for more than ten minutes
+      - alert: A-REVIEW-SLA
+        expr: |
+          increase(mp_review_sla_breaches_total[5m]) > 0
+        for: 0s
+        labels:
+          severity: sev4
+          runbook: RB-08
+        annotations:
+          summary: A review passed its decision deadline
+      - alert: A-SCRUBBER-HIT
+        expr: |
+          increase(mp_obs_scrubber_pattern_hits_total[5m]) > 0
+        for: 0s
+        labels:
+          severity: sev2
+          runbook: RB-09
+        annotations:
+          summary: The log scrubber detected a sensitive pattern in telemetry
+      - alert: A-RLS-UNSET
+        expr: |
+          increase(mp_db_rls_unset_rejections_total[5m]) > 0
+        for: 0s
+        labels:
+          severity: sev2
+          runbook: RB-09
+        annotations:
+          summary: Database rejected a tenant-scoped operation without a tenant setting
+      - alert: A-SEARCH-DOWN
+        expr: |
+          sum(rate(mp_search_queries_total{fallback="true"}[5m]))
+          / sum(rate(mp_search_queries_total[5m])) > 0.5
+        for: 10m
+        labels:
+          severity: sev3
+          runbook: RB-10
+        annotations:
+          summary: More than half of search queries use fallback
+      - alert: A-ANALYTICS-LAG
+        expr: |
+          mp_analytics_flush_lag_seconds > 3600
+        for: 15m
+        labels:
+          severity: sev3
+          runbook: RB-10
+        annotations:
+          summary: Analytics has more than one hour of pending data
+      - alert: A-ACME-FAIL
+        expr: |
+          probe_ssl_earliest_cert_expiry - time() < 14 * 24 * 3600
+        for: 1h
+        labels:
+          severity: sev3
+          runbook: RB-11
+        annotations:
+          summary: External TLS certificate expires in less than fourteen days
+      - alert: A-CLOCK-SKEW
+        expr: |
+          abs(node_timex_offset_seconds) > 2
+        for: 5m
+        labels:
+          severity: sev3
+          runbook: RB-12
+        annotations:
+          summary: Node time is more than two seconds from its reference clock
+      - alert: A-READY-DEGRADED
+        expr: |
+          avg(mp_readiness_degraded) > 0.5
+        for: 10m
+        labels:
+          severity: sev3
+          runbook: RB-10
+        annotations:
+          summary: More than half of server instances report degraded readiness

@@ -171,6 +171,7 @@ opentelemetry-proto = { version = "0.29", optional = true }
 tracing-opentelemetry = { version = "0.30", optional = true }
 
 [dev-dependencies]
+yaml-rust = "0.4"
 # Integration tests always run with the tenant SQL audit (f2 tasks 7.3 / 7.4).
 mp-server = { path = ".", default-features = false, features = ["tenant-audit"] }
 # AB-H-26: lib unit tests hide database env vars at start (src/test_support); test-only, never in release builds

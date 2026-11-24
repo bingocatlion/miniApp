@@ -120,6 +120,7 @@ where
                             &method,
                             status,
                             code,
+                            duration_us,
                         );
                         access.log(Some(response.request()), status, code, duration_us);
                         Ok(response)
@@ -141,6 +142,7 @@ where
                             &method,
                             status,
                             code,
+                            duration_us,
                         );
                         access.log(None, status, code, duration_us);
                         Err(error)

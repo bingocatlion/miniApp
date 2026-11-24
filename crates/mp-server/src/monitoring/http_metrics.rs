@@ -10,7 +10,7 @@ const HTTP_DURATION_BUCKETS_SECONDS: &[f64] =
 #[derive(Default)]
 pub struct HttpMetrics {
     requests: RwLock<BTreeMap<RequestKey, RequestStats>>,
-    platform_requests: RwLock<BTreeMap<PlatformRequestKey, u64>>,
+    platform_requests: RwLock<BTreeMap<PlatformRequestKey, RequestStats>>,
     in_flight: RwLock<BTreeMap<InFlightKey, u64>>,
     rate_limit_hits: RwLock<BTreeMap<RouteKey, u64>>,
     body_bytes: RwLock<BTreeMap<BodyBytesKey, u64>>,
@@ -56,6 +56,57 @@ struct RequestStats {
     duration_buckets: BTreeMap<u64, u64>,
 }
 
+impl RequestStats {
+    /// Updates the count, sum, and cumulative bucket counts.
+    fn observe(&mut self, duration_us: u64) {
+        self.count = self.count.saturating_add(1);
+        self.duration_total_us = self.duration_total_us.saturating_add(duration_us);
+        for bucket in HTTP_DURATION_BUCKETS_SECONDS {
+            let bucket_us = bucket_to_microseconds(*bucket);
+            if duration_us <= bucket_us {
+                let count = self.duration_buckets.entry(bucket_us).or_default();
+                *count = count.saturating_add(1);
+            }
+        }
+    }
+
+    /// Aggregates status-specific histograms without exposing status in the latency metric.
+    fn merge(&mut self, stats: &Self) {
+        self.count = self.count.saturating_add(stats.count);
+        self.duration_total_us = self
+            .duration_total_us
+            .saturating_add(stats.duration_total_us);
+        for (bucket, count) in &stats.duration_buckets {
+            let total = self.duration_buckets.entry(*bucket).or_default();
+            *total = total.saturating_add(*count);
+        }
+    }
+
+    /// Renders one Prometheus histogram.
+    fn render(&self, output: &mut String, name: &str, labels: &str) {
+        for bucket in HTTP_DURATION_BUCKETS_SECONDS {
+            let le = format_bucket_label(*bucket);
+            let count = self
+                .duration_buckets
+                .get(&bucket_to_microseconds(*bucket))
+                .copied()
+                .unwrap_or(0);
+            let _ = writeln!(output, r#"{name}_bucket{{{labels},le="{le}"}} {count}"#);
+        }
+        let _ = writeln!(
+            output,
+            r#"{name}_bucket{{{labels},le="+Inf"}} {}"#,
+            self.count
+        );
+        let _ = writeln!(output, "{name}_count{{{labels}}} {}", self.count);
+        let _ = writeln!(
+            output,
+            "{name}_sum{{{labels}}} {:.6}",
+            self.duration_total_us as f64 / 1_000_000.0
+        );
+    }
+}
+
 impl HttpMetrics {
     pub fn record_request(
         &self,
@@ -74,15 +125,7 @@ impl HttpMetrics {
         };
 
         let mut requests = self.requests.write().expect("http metrics lock poisoned");
-        let stats = requests.entry(key).or_default();
-        stats.count = stats.count.saturating_add(1);
-        stats.duration_total_us = stats.duration_total_us.saturating_add(duration_us);
-        for bucket in HTTP_DURATION_BUCKETS_SECONDS {
-            let bucket_us = bucket_to_microseconds(*bucket);
-            if duration_us <= bucket_us {
-                *stats.duration_buckets.entry(bucket_us).or_default() += 1;
-            }
-        }
+        requests.entry(key).or_default().observe(duration_us);
         drop(requests);
 
         if request_body_bytes > 0 {
@@ -130,6 +173,7 @@ impl HttpMetrics {
         method: &str,
         status: u16,
         code: i32,
+        duration_us: u64,
     ) {
         let key = PlatformRequestKey {
             surface,
@@ -142,8 +186,7 @@ impl HttpMetrics {
             .platform_requests
             .write()
             .expect("http metrics lock poisoned");
-        let count = requests.entry(key).or_default();
-        *count = count.saturating_add(1);
+        requests.entry(key).or_default().observe(duration_us);
     }
 
     /// Renders platform counters with bounded method, route and surface labels.
@@ -158,7 +201,8 @@ impl HttpMetrics {
             .platform_requests
             .read()
             .expect("http metrics lock poisoned");
-        for (key, count) in requests.iter() {
+        let mut latency = BTreeMap::<_, RequestStats>::new();
+        for (key, stats) in requests.iter() {
             let _ = writeln!(
                 output,
                 "mp_http_requests_total{{surface=\"{}\",route=\"{}\",method=\"{}\",status=\"{}\",code=\"{}\"}} {}",
@@ -167,8 +211,26 @@ impl HttpMetrics {
                 key.method,
                 key.status,
                 key.code,
-                count
+                stats.count
             );
+            latency
+                .entry((key.surface, &key.route, &key.method))
+                .or_default()
+                .merge(stats);
+        }
+        let name = "mp_http_request_duration_seconds";
+        write_help_type(
+            output,
+            name,
+            "HTTP duration by surface and route",
+            "histogram",
+        );
+        for ((surface, route, method), stats) in latency {
+            let labels = format!(
+                r#"surface="{surface}",route="{}",method="{method}""#,
+                escape_label_value(route)
+            );
+            stats.render(output, name, &labels);
         }
     }
 
@@ -212,33 +274,7 @@ impl HttpMetrics {
                 escape_label_value(&key.route),
                 escape_label_value(&key.status)
             );
-            for bucket in HTTP_DURATION_BUCKETS_SECONDS {
-                let bucket_us = bucket_to_microseconds(*bucket);
-                let bucket_count = stats.duration_buckets.get(&bucket_us).copied().unwrap_or(0);
-                let _ = writeln!(
-                    output,
-                    "backend_http_request_duration_seconds_bucket{{{},le=\"{}\"}} {}",
-                    labels,
-                    format_bucket_label(*bucket),
-                    bucket_count
-                );
-            }
-            let _ = writeln!(
-                output,
-                "backend_http_request_duration_seconds_bucket{{{},le=\"+Inf\"}} {}",
-                labels, stats.count
-            );
-            let _ = writeln!(
-                output,
-                "backend_http_request_duration_seconds_count{{{}}} {}",
-                labels, stats.count
-            );
-            let _ = writeln!(
-                output,
-                "backend_http_request_duration_seconds_sum{{{}}} {:.6}",
-                labels,
-                stats.duration_total_us as f64 / 1_000_000.0
-            );
+            stats.render(output, "backend_http_request_duration_seconds", &labels);
         }
 
         write_help_type(

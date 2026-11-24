@@ -142,17 +142,26 @@ pub async fn evaluate(probes: &HealthProbes) -> Readiness {
 pub async fn ready_handler(
     probes: Option<web::Data<HealthProbes>>,
     shutdown: Option<web::Data<crate::shutdown::ShutdownState>>,
+    metrics: Option<web::Data<crate::monitoring::SystemMetrics>>,
 ) -> HttpResponse {
     let probes = probes.map(|p| p.get_ref().clone()).unwrap_or_default();
     let result = match shutdown.as_deref() {
         Some(state) => tokio::select! {
             biased;
-            _ = state.draining() => return HttpResponse::ServiceUnavailable()
-                .json(serde_json::json!({"status": "not_ready", "checks": {"shutdown": {"status": "draining"}}})),
+            _ = state.draining() => {
+                if let Some(metrics) = &metrics {
+                    metrics.observe_readiness(false);
+                }
+                return HttpResponse::ServiceUnavailable()
+                    .json(serde_json::json!({"status": "not_ready", "checks": {"shutdown": {"status": "draining"}}}));
+            },
             result = evaluate(&probes) => result,
         },
         None => evaluate(&probes).await,
     };
+    if let Some(metrics) = metrics {
+        metrics.observe_readiness(result.body["status"] == "degraded");
+    }
     if result.ready {
         HttpResponse::Ok().json(result.body)
     } else {

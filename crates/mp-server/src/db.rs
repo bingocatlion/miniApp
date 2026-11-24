@@ -88,7 +88,7 @@ impl SqlPoolMetricsBridge {
         self.publish_snapshot(snapshot);
     }
 
-    fn handle_checkout(&self, connection_id: u64) {
+    fn handle_checkout(&self, connection_id: u64, duration: std::time::Duration) {
         let snapshot = {
             let mut lifecycle = self
                 .lifecycle
@@ -97,6 +97,14 @@ impl SqlPoolMetricsBridge {
             lifecycle.connections.insert(connection_id, true);
             lifecycle.snapshot()
         };
+        let sink = self
+            .sink
+            .read()
+            .expect("sql pool metrics sink lock poisoned")
+            .clone();
+        if let Some(metrics) = sink {
+            metrics.db.record_pool_wait(duration);
+        }
         self.publish_snapshot(snapshot);
     }
 
@@ -178,7 +186,8 @@ impl HandleEvent for SqlPoolEventHandler {
     }
 
     fn handle_checkout(&self, event: r2d2::event::CheckoutEvent) {
-        self.bridge.handle_checkout(event.connection_id());
+        self.bridge
+            .handle_checkout(event.connection_id(), event.duration());
     }
 
     fn handle_timeout(&self, _event: r2d2::event::TimeoutEvent) {

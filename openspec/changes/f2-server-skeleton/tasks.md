@@ -130,3 +130,4 @@
 
 - 6.13：用历史迁移基线 `7aa4cb2` 和当前核心迁移在本机独立 PG17 实测快照升级及可逆链，2095 行 schema fingerprint 一致（2026-11-24）。仓库尚无上一发布 tag，远端 `migrations` 验收待补。
 - 14.1：已写 `docs/server/README.md`，5 个 Rust 示例通过 doc test（2026-11-24）。CI 分组回归与改动行覆盖率仍待证据。
+- 13.5：21 个 ID 与 PromQL 校验通过，已接入 HTTP 延迟、就绪、连接池等待、脱敏与 outbox 年龄样本。完整告警输入以实际 scrape 为准，13.5 待业务和 RLS 指标接入后验收。

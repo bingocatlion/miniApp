@@ -7,23 +7,42 @@ use std::sync::LazyLock;
 
 static LEASE_HELD: LazyLock<Mutex<BTreeMap<String, i64>>> = LazyLock::new(Default::default);
 static TICK_ERRORS: LazyLock<Mutex<BTreeMap<String, u64>>> = LazyLock::new(Default::default);
-static OUTBOX_PENDING: LazyLock<Mutex<BTreeMap<String, i64>>> = LazyLock::new(Default::default);
+static OUTBOX: LazyLock<Mutex<BTreeMap<String, OutboxStats>>> = LazyLock::new(Default::default);
+
+#[derive(Default)]
+struct OutboxStats {
+    pending: i64,
+    lag_seconds: Option<i64>,
+}
 
 /// Sets the current undelivered outbox backlog for one domain.
 pub fn set_outbox_pending(domain: &str, pending: i64) {
-    OUTBOX_PENDING
-        .lock()
-        .insert(domain.to_owned(), pending.max(0));
+    OUTBOX.lock().entry(domain.to_owned()).or_default().pending = pending.max(0);
+}
+
+/// Records a consistent depth and age snapshot collected by the owned relay worker.
+pub(crate) fn record_outbox_backlog(domain: &str, pending: i64, lag_seconds: i64) {
+    OUTBOX.lock().insert(
+        domain.to_owned(),
+        OutboxStats {
+            pending: pending.max(0),
+            lag_seconds: Some(lag_seconds.max(0)),
+        },
+    );
 }
 
 /// Current undelivered outbox backlog for one domain.
 pub fn outbox_pending(domain: &str) -> i64 {
-    OUTBOX_PENDING.lock().get(domain).copied().unwrap_or(0)
+    OUTBOX.lock().get(domain).map_or(0, |stats| stats.pending)
 }
 
 /// Snapshot of all domain outbox backlog gauges.
 pub fn outbox_pending_snapshot() -> BTreeMap<String, i64> {
-    OUTBOX_PENDING.lock().clone()
+    OUTBOX
+        .lock()
+        .iter()
+        .map(|(domain, stats)| (domain.clone(), stats.pending))
+        .collect()
 }
 
 /// Sets `mp_worker_lease_held{name}` (1 while this process holds the lease, else 0).
@@ -86,12 +105,28 @@ pub(crate) fn append_prometheus_metrics(output: &mut String) {
         "# HELP mp_outbox_pending Number of undelivered outbox rows by domain"
     );
     let _ = writeln!(output, "# TYPE mp_outbox_pending gauge");
-    for (domain, count) in outbox_pending_snapshot() {
+    let outboxes = OUTBOX.lock();
+    for (domain, stats) in outboxes.iter() {
         let _ = writeln!(
             output,
-            "mp_outbox_pending{{domain=\"{}\"}} {count}",
-            escape_label_value(&domain)
+            "mp_outbox_pending{{domain=\"{}\"}} {}",
+            escape_label_value(domain),
+            stats.pending
         );
+    }
+    let _ = writeln!(
+        output,
+        "# HELP mp_outbox_lag_seconds Age of the oldest pending outbox row"
+    );
+    let _ = writeln!(output, "# TYPE mp_outbox_lag_seconds gauge");
+    for (domain, stats) in outboxes.iter() {
+        if let Some(lag) = stats.lag_seconds {
+            let _ = writeln!(
+                output,
+                "mp_outbox_lag_seconds{{domain=\"{}\"}} {lag}",
+                escape_label_value(domain)
+            );
+        }
     }
 }
 

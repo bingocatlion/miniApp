@@ -179,7 +179,7 @@ async fn outbox_relay_retries_failed_delivery_and_marks_success() {
         .execute(&mut connection)
         .expect("seed relay worker lease");
 
-    let now = Arc::new(Mutex::new(Utc::now()));
+    let now = Arc::new(Mutex::new(Utc::now() + chrono::Duration::seconds(180)));
     let clock = Arc::clone(&now);
     let sink = Arc::new(FailOnceSink {
         calls: AtomicUsize::new(0),
@@ -198,6 +198,22 @@ async fn outbox_relay_retries_failed_delivery_and_marks_success() {
     // when
     assert_eq!(worker.tick(&ctx).await.expect("first relay tick"), 1);
     assert_eq!(mp_server::worker::metrics::outbox_pending("search"), 1);
+    let metrics = mp_server::monitoring::SystemMetrics::default();
+    let body = actix_web::body::to_bytes(metrics.metrics_endpoint().await.into_body())
+        .await
+        .unwrap();
+    let lag = std::str::from_utf8(&body)
+        .unwrap()
+        .lines()
+        .find_map(|line| line.strip_prefix("mp_outbox_lag_seconds{domain=\"search\"} "))
+        .expect("the pending retry still appears in the outbox lag gauge")
+        .parse::<i64>()
+        .unwrap();
+    assert!(
+        lag >= 180,
+        "alert age must start at creation, not the next retry"
+    );
+
     assert_eq!(worker.tick(&ctx).await.expect("early relay tick"), 0);
     assert_eq!(sink.calls.load(Ordering::SeqCst), 1);
     *now.lock().expect("clock lock") += chrono::Duration::seconds(1);
