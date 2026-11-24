@@ -1,0 +1,85 @@
+//! Contracts for the platform adapter configuration layers.
+
+use std::collections::HashMap;
+use std::fs;
+
+use mp_server::config::{AppConfig, StorageModeConfig};
+
+/// Loads configuration from the explicit environment of a fixture.
+fn load(dir: &std::path::Path, pairs: &[(&str, &str)]) -> AppConfig {
+    let env: HashMap<_, _> = pairs
+        .iter()
+        .map(|(key, value)| (key.to_string(), value.to_string()))
+        .collect();
+    AppConfig::load_from(dir, &env).unwrap()
+}
+
+/// Flat backend values are visible in one place and in the existing runtime consumers.
+#[test]
+fn should_parse_all_backend_values_from_env() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = load(
+        dir.path(),
+        &[
+            ("STORAGE_BACKEND", "direct_s3"),
+            ("CACHE_BACKEND", "redis"),
+            ("MQ_BACKEND", "nats"),
+            ("SEARCH_ENGINE", "typesense"),
+            ("ANALYTICS_BACKEND", "duckdb"),
+            ("AUDIT_BACKEND", "quickwit"),
+        ],
+    );
+    assert_eq!(config.adapters.storage.backend, "direct_s3");
+    assert_eq!(config.adapters.cache.backend, "redis");
+    assert_eq!(config.adapters.mq.backend, "nats");
+    assert_eq!(config.adapters.search.backend, "typesense");
+    assert_eq!(config.adapters.analytics.backend, "duckdb");
+    assert_eq!(config.adapters.audit.backend, "quickwit");
+    assert_eq!(config.filesystem.storage_mode, StorageModeConfig::DirectS3);
+    assert_eq!(config.search.engine, "typesense");
+    assert_eq!(config.analytics.backend, "duckdb");
+    assert_eq!(config.audit.backend, "quickwit");
+}
+
+/// A higher layer wins regardless of whether it uses the legacy or canonical key.
+#[test]
+fn should_apply_normal_precedence_to_legacy_and_new_selector_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("default.toml"),
+        "[adapters.storage]\nbackend = 'direct_s3'\n[adapters.search]\nbackend = 'typesense'",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("development.toml"),
+        "[filesystem]\nstorage_mode = 'local'\n[search]\nengine = 'meilisearch'",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("local.toml"),
+        "[analytics]\nbackend = 'clickhouse'\n[adapters.analytics]\nbackend = 'duckdb'",
+    )
+    .unwrap();
+
+    let files = load(dir.path(), &[]);
+    assert_eq!(files.adapters.storage.backend, "local");
+    assert_eq!(files.adapters.search.backend, "meilisearch");
+    assert_eq!(files.adapters.analytics.backend, "duckdb");
+    let overridden = load(
+        dir.path(),
+        &[
+            ("STORAGE_BACKEND", "direct_s3"),
+            ("SEARCH_ENGINE", "none"),
+            ("APP__FILESYSTEM__STORAGE_MODE", "proxy_s3"),
+            ("APP__SEARCH__ENGINE", "typesense"),
+            ("APP__ADAPTERS__SEARCH__BACKEND", "meilisearch"),
+        ],
+    );
+    assert_eq!(overridden.adapters.storage.backend, "proxy_s3");
+    assert_eq!(
+        overridden.filesystem.storage_mode,
+        StorageModeConfig::ProxyS3
+    );
+    assert_eq!(overridden.adapters.search.backend, "meilisearch");
+    assert_eq!(overridden.search.engine, "meilisearch");
+}

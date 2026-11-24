@@ -31,6 +31,7 @@
 | `PROTOCOL_SERVER_PORT` | `8081` | feature `im` |
 | `DATABASE_URL`、`DATABASE_BACKEND` | — / `diesel` | [搬] |
 | `REDIS_URL` | — | feature `redis-cache` |
+| `CACHE_BACKEND` | `none` | `none \| redis`，Redis 连接模式通过 `REDIS_MODE` 配置 |
 | `STORAGE_BACKEND` | `local` | `local \| proxy_s3 \| direct_s3` [搬: `config/{local_storage,proxy_s3,direct_s3}.toml`] |
 | `MQ_BACKEND` | `basu` | `basu \| nats` |
 | `SEARCH_ENGINE` | `none` | `none \| typesense \| meilisearch`，其余见 `SearchConfig` |
@@ -47,6 +48,10 @@
 | `HTTP_RATE_LIMIT_WINDOW_SECS` / `_MAX_REQUESTS` | `60` / `120` | [搬] |
 | `MP_INSTANCE_COUNT` | `1` | Redis 限流降级时全局额度拆分到各实例 |
 | `MIN_SDK_VERSION` | `0.1.0` | 兼容门 |
+
+六类选择器集中在 `AppConfig.adapters` 下。`SEARCH_ENGINE` 对应 `adapters.search.backend`，其余使用 `STORAGE_BACKEND`、`CACHE_BACKEND`、`MQ_BACKEND`、`ANALYTICS_BACKEND` 和 `AUDIT_BACKEND`。先合并默认、环境与本地配置文件，再应用扁平环境变量和 `APP__ADAPTERS__<GROUP>__BACKEND` 等覆盖。
+
+旧的 `filesystem.storage_mode`、`search.engine`、`analytics.backend` 和 `audit.backend` 仍可按同一优先级配置。同一层同时提供新旧路径时使用新路径。审计启用状态由原有 `audit.enabled` 控制。
 
 ## 4. cargo feature
 

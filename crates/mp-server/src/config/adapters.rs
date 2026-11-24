@@ -1,9 +1,154 @@
 //! Validates compiled adapter availability before server dependencies are initialized.
 
-use super::{AnalyticsConfig, AppConfig};
+use config::{Config, ConfigError, Map, Source, Value, ValueKind};
+
+use super::{AnalyticsConfig, AppConfig, StorageModeConfig};
 use crate::analytics::{AnalyticsBackend, AnalyticsError};
 use crate::roles::{Role, RoleSet};
 use crate::search::{config::SearchBackend, error::SearchError};
+
+/// Selectors shared by the platform's six adapter groups.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(default)]
+pub struct AdaptersConfig {
+    pub storage: BackendSelector,
+    pub cache: BackendSelector,
+    pub mq: BackendSelector,
+    pub search: BackendSelector,
+    pub analytics: BackendSelector,
+    pub audit: BackendSelector,
+}
+
+/// Configuration selector for one adapter group.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct BackendSelector {
+    pub backend: String,
+}
+
+impl Default for AdaptersConfig {
+    /// Defaults match the service's behavior when no adapter selector is supplied.
+    fn default() -> Self {
+        Self {
+            storage: BackendSelector {
+                backend: "local".into(),
+            },
+            cache: BackendSelector {
+                backend: "none".into(),
+            },
+            mq: BackendSelector {
+                backend: "basu".into(),
+            },
+            search: BackendSelector {
+                backend: "none".into(),
+            },
+            analytics: BackendSelector {
+                backend: "none".into(),
+            },
+            audit: BackendSelector {
+                backend: "none".into(),
+            },
+        }
+    }
+}
+
+const LEGACY_SELECTORS: [(&str, &str, &str); 4] = [
+    ("filesystem", "storage_mode", "storage"),
+    ("search", "engine", "search"),
+    ("analytics", "backend", "analytics"),
+    ("audit", "backend", "audit"),
+];
+
+/// Projects legacy keys into the canonical table within one configuration layer.
+#[derive(Debug, Clone)]
+pub(super) struct SelectorLayer<S>(pub S);
+
+impl<S: Source + Clone + Send + Sync + 'static> Source for SelectorLayer<S> {
+    /// Preserves the configuration source when cloning a builder.
+    fn clone_into_box(&self) -> Box<dyn Source + Send + Sync> {
+        Box::new(self.clone())
+    }
+
+    /// Normalizes legacy names before this layer can override earlier values.
+    fn collect(&self) -> Result<Map<String, Value>, ConfigError> {
+        let mut root = Value::from(Map::<String, Value>::new());
+        // Environment sources contain dotted paths while TOML already has nested tables.
+        self.0.collect_to(&mut root)?;
+        let ValueKind::Table(mut layer) = root.kind else {
+            return Err(ConfigError::Message(
+                "configuration layer must be a table".into(),
+            ));
+        };
+        for (section, key, name) in LEGACY_SELECTORS {
+            let legacy = layer.get(section).and_then(|entry| match &entry.kind {
+                ValueKind::Table(table) => table.get(key).cloned(),
+                _ => None,
+            });
+            let Some(value) = legacy else { continue };
+            let Some(adapters) = table_entry(&mut layer, "adapters") else {
+                continue;
+            };
+            let Some(selector) = table_entry(adapters, name) else {
+                continue;
+            };
+            selector.entry("backend".into()).or_insert(value);
+        }
+        Ok(layer)
+    }
+}
+
+/// Returns a nested table while leaving malformed settings for deserialization to reject.
+fn table_entry<'a>(
+    table: &'a mut Map<String, Value>,
+    key: &str,
+) -> Option<&'a mut Map<String, Value>> {
+    let entry = table
+        .entry(key.into())
+        .or_insert_with(|| Value::from(Map::<String, Value>::new()));
+    match &mut entry.kind {
+        ValueKind::Table(table) => Some(table),
+        _ => None,
+    }
+}
+
+/// Applies resolved selectors to existing adapter consumers and preserves legacy defaults.
+pub(super) fn apply_selectors(source: &Config, app: &mut AppConfig) {
+    if source.get::<Value>("adapters.storage.backend").is_err() {
+        app.adapters.storage.backend = app.filesystem.storage_mode.backend_name().into();
+    } else if let Some(mode) = StorageModeConfig::from_backend(&app.adapters.storage.backend) {
+        app.filesystem.storage_mode = mode;
+    }
+    for (path, selector, legacy) in [
+        (
+            "adapters.search.backend",
+            &mut app.adapters.search,
+            &mut app.search.engine,
+        ),
+        (
+            "adapters.analytics.backend",
+            &mut app.adapters.analytics,
+            &mut app.analytics.backend,
+        ),
+        (
+            "adapters.audit.backend",
+            &mut app.adapters.audit,
+            &mut app.audit.backend,
+        ),
+    ] {
+        if source.get::<Value>(path).is_ok() {
+            legacy.clone_from(&selector.backend);
+        } else {
+            selector.backend.clone_from(legacy);
+        }
+    }
+    let defaults = AdaptersConfig::default();
+    if source.get::<Value>("adapters.cache.backend").is_err() {
+        app.adapters.cache = defaults.cache;
+    }
+    if source.get::<Value>("adapters.mq.backend").is_err() {
+        app.adapters.mq = defaults.mq;
+    }
+}
 
 /// Adapter selections that have passed startup validation.
 pub struct ValidatedAdapters {

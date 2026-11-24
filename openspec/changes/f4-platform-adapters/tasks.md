@@ -1,7 +1,8 @@
 # Tasks
 
 ## 1. 统一适配器配置与启动校验（第 11 周，BE2）
-- [ ] 1.1 在 `AppConfig` 增加 `adapters.{storage,cache,mq,search,analytics,audit}` 段并从 `*_BACKEND` 读取；依赖：f2 任务 2.1、3.3；验证：L0 `should_parse_all_backend_values_from_env` 通过
+- [x] 1.1 在 `AppConfig` 增加 `adapters.{storage,cache,mq,search,analytics,audit}` 段并从 `*_BACKEND` 读取；依赖：f2 任务 2.1、3.3；验证：L0 `should_parse_all_backend_values_from_env` 通过
+  - 六类环境变量进入统一配置。旧存储、搜索、分析和审计字段沿用各层的覆盖顺序，并同步给现有运行时调用方。
 - [ ] 1.2 实现 `adapters::validate`：值非法或所需 feature 未编译时返回含配置键与 feature 名的错误并在 `main.rs` 启动序列中调用；验证：L2 `should_fail_startup_when_backend_feature_missing`（以 `--no-default-features` 构建配置 `direct_s3`）通过
 - [ ] 1.3 就绪检查接入 `storage`、`audit`（阻塞）与 `redis`、`search`、`analytics`（`degraded` 不阻塞）的各适配器健康探针；依赖：f2 任务 5.14；验证：L2 依赖逐个停机时 `/ready` 状态码与 `checks` 字段符合 spec
 - [ ] 1.4 写入 design.md「Migration Plan」第 2 步配置键到 `config/default.toml`、`config/development.toml` 与部署文档样例；验证：`config_load_test` 读取默认配置文件无缺键

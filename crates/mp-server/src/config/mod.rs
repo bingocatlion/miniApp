@@ -34,6 +34,8 @@ pub fn init_config(config: AppConfig) -> bool {
 #[serde(default)]
 #[derive(Default)]
 pub struct AppConfig {
+    /// Selection of each platform adapter.
+    pub adapters: adapters::AdaptersConfig,
     /// 服务器配置
     pub server: ServerConfig,
     /// 数据库配置
@@ -71,11 +73,15 @@ pub struct AppConfig {
 pub const ENV_ALIASES: &[(&str, &str)] = &[
     ("MP_ROLE", "runtime.role"),
     ("MP_INSTANCE_COUNT", "runtime.instance_count"),
-    ("SEARCH_ENGINE", "search.engine"),
+    ("STORAGE_BACKEND", "adapters.storage.backend"),
+    ("CACHE_BACKEND", "adapters.cache.backend"),
+    ("MQ_BACKEND", "adapters.mq.backend"),
+    ("SEARCH_ENGINE", "adapters.search.backend"),
     ("SEARCH_URL", "search.url"),
     ("SEARCH_API_KEY", "search.api_key"),
     ("SEARCH_INDEX_PREFIX", "search.index_prefix"),
-    ("ANALYTICS_BACKEND", "analytics.backend"),
+    ("ANALYTICS_BACKEND", "adapters.analytics.backend"),
+    ("AUDIT_BACKEND", "adapters.audit.backend"),
     ("ANALYTICS_DUCKDB_DIR", "analytics.duckdb.directory"),
     ("CLICKHOUSE_URL", "analytics.clickhouse.url"),
     ("CLICKHOUSE_DATABASE", "analytics.clickhouse.database"),
@@ -125,11 +131,11 @@ impl AppConfig {
 
         let config = config::Config::builder()
             // 默认配置
-            .add_source(file("default.toml"))
+            .add_source(adapters::SelectorLayer(file("default.toml")))
             // 环境特定配置
-            .add_source(file(&format!("{run_mode}.toml")))
+            .add_source(adapters::SelectorLayer(file(&format!("{run_mode}.toml"))))
             // 本地覆盖（不提交到 git）
-            .add_source(file("local.toml"))
+            .add_source(adapters::SelectorLayer(file("local.toml")))
             // 扁平环境变量别名（MP_ROLE 等）
             .add_source(
                 config::Environment::default()
@@ -137,14 +143,16 @@ impl AppConfig {
                     .source(Some(aliases)),
             )
             // 环境变量覆盖（前缀 APP__）
-            .add_source(
+            .add_source(adapters::SelectorLayer(
                 config::Environment::with_prefix("APP")
                     .separator("__")
                     .source(Some(app_env)),
-            )
+            ))
             .build()?;
 
-        config.try_deserialize()
+        let mut app: Self = config.clone().try_deserialize()?;
+        adapters::apply_selectors(&config, &mut app);
+        Ok(app)
     }
 }
 
@@ -632,6 +640,27 @@ pub enum StorageModeConfig {
     ProxyS3,
     /// 直接 S3 (客户端直连)
     DirectS3,
+}
+
+impl StorageModeConfig {
+    /// Returns the platform selector name used in configuration and environment variables.
+    pub fn backend_name(&self) -> &'static str {
+        match self {
+            Self::Local => "local",
+            Self::ProxyS3 => "proxy_s3",
+            Self::DirectS3 => "direct_s3",
+        }
+    }
+
+    /// Resolves the documented storage adapter names.
+    pub fn from_backend(name: &str) -> Option<Self> {
+        match name.to_ascii_lowercase().as_str() {
+            "local" => Some(Self::Local),
+            "proxy_s3" => Some(Self::ProxyS3),
+            "direct_s3" => Some(Self::DirectS3),
+            _ => None,
+        }
+    }
 }
 
 /// 存储桶策略
