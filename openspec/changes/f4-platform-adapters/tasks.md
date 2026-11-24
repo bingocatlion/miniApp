@@ -47,9 +47,9 @@
 - [ ] 7.6 为 CT-20 补充分区与归档用例：预建未来 3 个月分区、超保留期整月导出 Parquet 到 `mp-exports/archive/audit/`、对象存储不可用时不 drop；依赖：f2 任务 11.4（`partition_maintainer` 实现导出与 drop）；验证：CT-20 新增两例通过
 
 ## 8. 搜索：引擎、outbox 与索引 worker（第 11 周，BE1）
-- [ ] 8.1 `SEARCH_ENGINE` 选择接入 `adapters::validate`，`SearchEngineAdapter` 增补 `swap_alias` / `get_alias`（Typesense alias、Meilisearch `swapIndexes`）；验证：L1 两引擎别名切换用例通过
+- [x] 8.1 `SEARCH_ENGINE` 选择接入 `adapters::validate`，`SearchEngineAdapter` 增补 `swap_alias` / `get_alias`（Typesense alias、Meilisearch `swapIndexes`）；验证：L1 两引擎别名切换用例通过
   - 启动选择和就绪检查已接入。真实启动进程验证非法选择、缺少 feature 和连接设置错误。搜索引擎不可达时报告 degraded。
-  - Typesense 已接入原生别名。通过稳定名读写、切换代、保留旧物理索引和缺失目标保护以真实引擎验证。Meilisearch 切换继续跟踪。
+  - Typesense 原生别名和 Meilisearch 指针交换通过同一套真实引擎契约。覆盖稳定名读写与查询、切换、保留旧物理索引、重复发布和缺失目标保护。
 - [x] 8.2 实现 `IndexSchema`（miniapps / versions / orgs、多语言字段 `name_{l}` 与分词配置、facet / sort 字段）与物理名 / 别名命名；验证：L0 命名用例与 L1 建索引用例通过
   - 三类索引生成稳定别名和按代物理名。Typesense 27.1 与 Meilisearch 1.12.8 原生实例各创建三类索引，读回过滤、排序和中英日语言设置。两项既有搜索集成测试及 PG17 搜索 outbox 契约通过。
 - [x] 8.3 实现 `SearchOutboxWriter::enqueue`（同事务、`generation_seq`、空 payload）；依赖：f2 任务 6.6、11.1；验证：CT-23 `search_outbox_postgres_contract_test` 含回滚无行与 generation 单调

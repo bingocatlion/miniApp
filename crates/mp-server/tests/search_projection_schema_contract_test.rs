@@ -5,7 +5,7 @@ use std::time::Duration;
 use mp_server::search::{
     config::{MeilisearchConfig, MultilingualConfig, TypesenseConfig, VectorConfig},
     meilisearch_impl::MeilisearchAdapter,
-    models::{FieldDefinition, FieldType, IndexSchema},
+    models::{FieldDefinition, FieldType, IndexSchema, SearchRequest},
     schema::projection_schema,
     traits::SearchEngineAdapter,
     typesense_impl::TypesenseAdapter,
@@ -93,6 +93,21 @@ async fn assert_alias_follows_generation(adapter: &dyn SearchEngineAdapter) {
         adapter.get_document(&previous, "test_doc").await.unwrap()["title"],
         "before"
     );
+    let request = SearchRequest {
+        index_name: alias.clone(),
+        query: "after".into(),
+        vector_query: None,
+        hybrid_search: false,
+        hybrid_alpha: None,
+        filters: None,
+        sort_by: None,
+        page: 1,
+        per_page: 10,
+        highlight_fields: None,
+        language: None,
+    };
+    let response = adapter.search(&request).await.unwrap();
+    assert_eq!(response.hits[0]["title"], "after");
 
     let missing = kind.physical_name("mp_test_", tenant, 2);
     assert!(adapter.swap_alias(&alias, &missing).await.is_err());
@@ -104,6 +119,14 @@ async fn assert_alias_follows_generation(adapter: &dyn SearchEngineAdapter) {
 async fn should_swap_the_typesense_alias_to_a_new_generation() {
     let (url, api_key) = fixture("TYPESENSE");
     let adapter = typesense_adapter(&url, &api_key);
+    assert_alias_follows_generation(&adapter).await;
+}
+
+/// Runs the same generation-switch contract against the native Meilisearch server.
+#[tokio::test]
+async fn should_swap_the_meilisearch_alias_to_a_new_generation() {
+    let (url, api_key) = fixture("MEILISEARCH");
+    let adapter = meilisearch_adapter(&url, &api_key);
     assert_alias_follows_generation(&adapter).await;
 }
 
@@ -208,13 +231,11 @@ async fn should_create_three_projection_schemas_in_typesense() {
     }
 }
 
-/// Verifies that creating an index applies settings on the Meilisearch server.
-#[tokio::test]
-async fn should_create_three_projection_schemas_in_meilisearch() {
-    let (url, api_key) = fixture("MEILISEARCH");
-    let adapter = MeilisearchAdapter::new(MeilisearchConfig {
-        url: url.clone(),
-        api_key: api_key.clone(),
+/// Builds the native Meilisearch adapter used by projection contracts.
+fn meilisearch_adapter(url: &str, api_key: &str) -> MeilisearchAdapter {
+    MeilisearchAdapter::new(MeilisearchConfig {
+        url: url.to_owned(),
+        api_key: api_key.to_owned(),
         timeout_ms: 2000,
         vector: VectorConfig {
             enabled: false,
@@ -226,7 +247,14 @@ async fn should_create_three_projection_schemas_in_meilisearch() {
             supported_languages: Vec::new(),
         },
     })
-    .unwrap();
+    .unwrap()
+}
+
+/// Verifies that creating an index applies settings on the Meilisearch server.
+#[tokio::test]
+async fn should_create_three_projection_schemas_in_meilisearch() {
+    let (url, api_key) = fixture("MEILISEARCH");
+    let adapter = meilisearch_adapter(&url, &api_key);
     let locales = LOCALES.map(str::to_owned);
     let tenant_id = Uuid::new_v4();
     let http = Client::new();

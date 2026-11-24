@@ -40,6 +40,8 @@ mp-search/src/
 
 Typesense 使用原生 collection alias。新物理索引确认存在后，`swap_alias` 发布目标，后续经稳定别名的读写由 Typesense 路由。`get_alias` 返回目标物理名，别名不存在时返回 `None`。相同目标可以重复发布，缺失的目标返回错误。 [Typesense Collection Alias](https://typesense.org/docs/27.1/api/collection-alias.html)
 
+Meilisearch 在每个租户别名的 `{alias}_mp_alias` 索引中保存当前物理名。切换时先写入临时索引，再以 `swapIndexes` 原子发布指针。适配器按指针路由文档读写和查询，两个文档索引保留原物理名。交换完成后清理临时索引。交换结果未知时保留临时索引，等待确认。引擎 API key 需要覆盖该别名的元数据索引，并具备创建、文档读写、交换、查询任务和清理索引的权限。 [Meilisearch 索引交换](https://www.meilisearch.com/blog/zero-downtime-index-deployment)
+
 ```rust
 let alias = kind.alias(prefix, tenant_id);
 let target = kind.physical_name(prefix, tenant_id, generation);

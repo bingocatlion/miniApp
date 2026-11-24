@@ -25,3 +25,5 @@ RED 在 PG17 中运行到 worker 读实现桩。GREEN 以实际 worker 角色读
 双搜索 feature 的 367 项库测试、17 项启动、就绪及原生引擎契约通过。默认构建的 6 项启动测试、无默认 feature 的库编译和双搜索 feature 严格 Clippy 通过。8.1 的别名切换继续跟踪。 [BF-20261124-15](../bugfix/BugFix-20261124-search-startup-selection.md)
 
 任务 8.1 的 Typesense 别名阶段已完成。RED 触发别名查询实现桩。GREEN 在真实 Typesense 27.1 上以稳定别名读写旧代，切换新代后校验新文档和旧物理索引，重复切换保持当前目标，缺失的目标被拒绝。双搜索 feature 的 367 项库测试、6 项原生引擎契约和严格 Clippy 通过。Meilisearch 的别名切换继续跟踪。
+
+任务 8.1 已完成。Meilisearch 的 RED 返回 `UnsupportedFeature`。GREEN 以真实 Meilisearch 1.12.8 验证指针交换、稳定名读写和查询、旧物理索引保留、重复切换和缺失目标保护。两个引擎共用这套契约。双搜索 feature 的 367 项库测试、7 项原生引擎契约、2 项过滤安全契约及严格 Clippy 通过。

@@ -44,7 +44,7 @@
 
 ### D-5 搜索：上游 trait 增补别名操作
 
-上游 `SearchEngineAdapter` 无别名接口；新增 `swap_alias(alias, target)`、`get_alias(alias)`（Typesense collection alias；Meilisearch 用 `swapIndexes` 模拟：固定名索引 + 交换）。文档 `generation` 字段用于防旧覆盖，重建墓碑存 Redis `mp:search:tomb:{index}:{doc_id}`（24h）。Redis 不可用时重建拒绝启动并告警（墓碑不可靠会导致已删除文档回灌）。
+上游 `SearchEngineAdapter` 新增 `swap_alias(alias, target)` 和 `get_alias(alias)`。Typesense 使用原生 collection alias。Meilisearch 为每个别名保存指向当前代的元数据索引，使用 `swapIndexes` 原子发布指针，并保留两代文档索引的物理名。文档 `generation` 字段用于防旧覆盖，重建墓碑存 Redis `mp:search:tomb:{index}:{doc_id}`（24h）。Redis 不可用时重建拒绝启动并告警（墓碑不可靠会导致已删除文档回灌）。
 
 ### D-6 过滤构造器包裹上游 `filter_safety`
 

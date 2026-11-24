@@ -17,13 +17,49 @@ use serde_json::{json, Value};
 use reqwest::Client as HttpClient;
 
 #[cfg(feature = "search-meilisearch")]
-use meilisearch_sdk::{client::Client, errors::ErrorCode, task_info::TaskInfo, tasks::Task};
+use meilisearch_sdk::{
+    client::Client,
+    errors::{Error as MeilisearchError, ErrorCode, ErrorType},
+    task_info::TaskInfo,
+    tasks::Task,
+};
+
+mod alias;
 
 pub struct MeilisearchAdapter {
     #[allow(dead_code)]
     config: MeilisearchConfig,
     #[cfg(feature = "search-meilisearch")]
     client: Client,
+}
+
+/// Preserves failure classification without exposing response payloads or connection details.
+fn map_engine_error(error: MeilisearchError) -> SearchError {
+    match error {
+        MeilisearchError::Meilisearch(error) if error.error_type == ErrorType::Auth => {
+            SearchError::AuthenticationError("Meilisearch rejected the search API key".into())
+        }
+        MeilisearchError::Meilisearch(error) => SearchError::EngineApiError {
+            code: if error.error_type == ErrorType::InvalidRequest {
+                400
+            } else {
+                500
+            },
+            message: format!("Meilisearch request failed: {:?}", error.error_code),
+        },
+        MeilisearchError::MeilisearchCommunication(error) => SearchError::EngineApiError {
+            code: error.status_code,
+            message: "Meilisearch request failed".into(),
+        },
+        MeilisearchError::HttpError(_) => {
+            SearchError::ConnectionError("Meilisearch endpoint unavailable".into())
+        }
+        MeilisearchError::Timeout => SearchError::TimeoutError { timeout_ms: 5_000 },
+        MeilisearchError::ParseError(_) => {
+            SearchError::SerializationError("invalid Meilisearch response".into())
+        }
+        _ => SearchError::Unknown("Meilisearch request failed".into()),
+    }
 }
 
 impl MeilisearchAdapter {
@@ -35,8 +71,8 @@ impl MeilisearchAdapter {
         Ok(Self { config, client })
     }
 
-    /// Waits until the index creation or settings update is committed by the engine.
-    async fn wait_for_schema_task(&self, index: &str, task: TaskInfo) -> SearchResult<()> {
+    /// Waits until a mutating index task is committed by the engine.
+    async fn wait_for_task(&self, index: &str, task: TaskInfo) -> SearchResult<()> {
         match task.wait_for_completion(&self.client, None, None).await {
             Ok(Task::Succeeded { .. }) => Ok(()),
             Ok(Task::Failed { content })
@@ -47,16 +83,14 @@ impl MeilisearchAdapter {
             Ok(Task::Failed { content }) => Err(SearchError::EngineApiError {
                 code: 500,
                 message: format!(
-                    "Meilisearch schema task failed: {:?}",
+                    "Meilisearch index task failed: {:?}",
                     content.error.error_code
                 ),
             }),
-            Err(meilisearch_sdk::errors::Error::Timeout) => {
-                Err(SearchError::TimeoutError { timeout_ms: 5000 })
-            }
-            _ => Err(SearchError::EngineApiError {
+            Err(error) => Err(map_engine_error(error)),
+            Ok(_) => Err(SearchError::EngineApiError {
                 code: 500,
-                message: "could not confirm completion of Meilisearch schema task".into(),
+                message: "could not confirm completion of Meilisearch index task".into(),
             }),
         }
     }
@@ -119,7 +153,7 @@ impl MeilisearchAdapter {
             code: error.status().map_or(500, |status| status.as_u16()),
             message: error.without_url().to_string(),
         })?;
-        self.wait_for_schema_task(&schema.name, task).await
+        self.wait_for_task(&schema.name, task).await
     }
 
     #[cfg(not(feature = "search-meilisearch"))]
@@ -169,7 +203,7 @@ impl SearchEngineAdapter for MeilisearchAdapter {
                 code: 500,
                 message: "Meilisearch could not enqueue index creation".into(),
             })?;
-        self.wait_for_schema_task(&schema.name, task).await?;
+        self.wait_for_task(&schema.name, task).await?;
         let result = self.apply_schema_settings(schema).await;
         tracing::debug!(index = %schema.name, configured = result.is_ok(), "Meilisearch index settings finished");
         result
@@ -223,19 +257,26 @@ impl SearchEngineAdapter for MeilisearchAdapter {
         })
     }
 
+    /// Atomically publishes the alias pointer while keeping both generation indices intact.
+    async fn swap_alias(&self, alias: &str, target: &str) -> SearchResult<()> {
+        self.publish_alias(alias, target).await
+    }
+
+    /// Reads the engine's persistent alias pointer.
+    async fn get_alias(&self, alias: &str) -> SearchResult<Option<String>> {
+        self.read_alias(alias).await
+    }
+
     #[cfg(feature = "search-meilisearch")]
     async fn add_document(&self, index_name: &str, doc: Value) -> SearchResult<String> {
-        let index = self.client.index(index_name);
-        match index.add_documents(&[doc], Some("id")).await {
-            Ok(task) => {
-                // Ideally return the ID, but Meilisearch returns task info
-                Ok(format!("task_{}", task.task_uid))
-            }
-            Err(e) => Err(SearchError::EngineApiError {
-                code: 500,
-                message: e.to_string(),
-            }),
-        }
+        let index = self.resolve_index(index_name).await?;
+        let task = index
+            .add_documents(&[doc], Some("id"))
+            .await
+            .map_err(map_engine_error)?;
+        let uid = task.task_uid;
+        self.wait_for_task(&index.uid, task).await?;
+        Ok(format!("task_{uid}"))
     }
 
     #[cfg(not(feature = "search-meilisearch"))]
@@ -257,7 +298,7 @@ impl SearchEngineAdapter for MeilisearchAdapter {
     async fn update_document(&self, index: &str, _id: &str, doc: Value) -> SearchResult<()> {
         #[cfg(feature = "search-meilisearch")]
         {
-            let idx = self.client.index(index);
+            let idx = self.resolve_index(index).await?;
             match idx.add_documents(&[doc], Some("id")).await {
                 Ok(_task) => Ok(()),
                 Err(e) => Err(SearchError::EngineApiError {
@@ -278,7 +319,7 @@ impl SearchEngineAdapter for MeilisearchAdapter {
     async fn delete_document(&self, index: &str, id: &str) -> SearchResult<()> {
         #[cfg(feature = "search-meilisearch")]
         {
-            let idx = self.client.index(index);
+            let idx = self.resolve_index(index).await?;
             match idx.delete_document(id).await {
                 Ok(_) => Ok(()),
                 Err(e) => Err(SearchError::EngineApiError {
@@ -315,7 +356,7 @@ impl SearchEngineAdapter for MeilisearchAdapter {
 
     #[cfg(feature = "search-meilisearch")]
     async fn get_document(&self, index_name: &str, id: &str) -> SearchResult<Value> {
-        let index = self.client.index(index_name);
+        let index = self.resolve_index(index_name).await?;
         match index.get_document(id).await {
             Ok(doc) => Ok(doc),
             Err(_) => Err(SearchError::DocumentNotFoundError {
@@ -336,7 +377,8 @@ impl SearchEngineAdapter for MeilisearchAdapter {
     async fn clear_index(&self, _index: &str) -> SearchResult<()> {
         #[cfg(feature = "search-meilisearch")]
         {
-            match self.client.delete_index(_index).await {
+            let index = self.resolve_index(_index).await?;
+            match self.client.delete_index(&index.uid).await {
                 Ok(_) => Ok(()),
                 Err(e) => Err(SearchError::EngineApiError {
                     code: 500,
@@ -355,9 +397,9 @@ impl SearchEngineAdapter for MeilisearchAdapter {
 
     #[cfg(feature = "search-meilisearch")]
     async fn search(&self, request: &SearchRequest) -> SearchResult<SearchResponse> {
-        let index = self.client.index(&request.index_name);
-        let mut query = index.search();
         let filters = safe_search_filter(&request.filters)?;
+        let index = self.resolve_index(&request.index_name).await?;
+        let mut query = index.search();
 
         query.with_query(&request.query);
         query.with_limit(request.per_page);
@@ -400,7 +442,6 @@ impl SearchEngineAdapter for MeilisearchAdapter {
         // Use direct HTTP call to Meilisearch vector search endpoint (v1.5+)
         #[cfg(feature = "search-meilisearch")]
         {
-            let url = format!("{}/indexes/{}/search", self.config.url, _index);
             let http = HttpClient::new();
 
             // Build request body strictly per Meilisearch v1.5+ spec
@@ -429,6 +470,8 @@ impl SearchEngineAdapter for MeilisearchAdapter {
                 }
             }
 
+            let index = self.resolve_index(_index).await?;
+            let url = format!("{}/indexes/{}/search", self.config.url, index.uid);
             let mut req = http.post(&url).header("Content-Type", "application/json");
             if !self.config.api_key.is_empty() {
                 req = req.header("X-Meili-API-Key", &self.config.api_key);
