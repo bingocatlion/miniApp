@@ -1,3 +1,5 @@
+#![doc = include_str!("../../../docs/server/README.md")]
+
 //! Backend 库导出
 //!
 //! 将主要模块导出供外部测试使用

@@ -113,3 +113,7 @@ RED 缺少 `mp_http_requests_total`。GREEN 指标合同验证四个家族及其
 Actix 自动信号处理关闭，由进程统一处理 SIGINT/SIGTERM。就绪 handler 与停机协调器共享状态，停机信号可打断正在等待的探测。摘流窗口后同时取消所有 worker，30 秒总预算中预留 5 秒清理句柄和租约。最后调用 Actix 的 graceful stop，最多等待 15 秒。
 
 RED 停机协调桩无法撤销就绪。GREEN 使用真实 HTTP 监听和 PG17，验证停机时 readiness 503、三秒在途请求正常完成、租约实际删除。健康检查、租约、worker 调度共 19 例回归通过。
+
+### 2026-11-24 · 14.1 接入示例
+
+`docs/server/README.md` 的 Rust 代码块由 mp-server 库文档直接包含。五个示例通过 `cargo test --doc -p mp-server`。CI 验证与覆盖率仍由 14.1 门禁跟踪。
