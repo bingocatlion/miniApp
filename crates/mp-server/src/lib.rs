@@ -111,7 +111,6 @@ pub mod cache;
 // KV 存储模块 (可选)
 
 // 搜索引擎模块 (可选)
-#[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
 pub mod search;
 pub mod search_index;
 

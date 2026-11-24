@@ -74,6 +74,61 @@ async fn should_stay_ready_when_redis_down() {
     }
 }
 
+/// Real adapter health failures mark search degraded while readiness stays HTTP 200.
+#[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+#[actix_web::test]
+async fn should_stay_ready_when_the_selected_search_engine_is_down() {
+    use mp_server::config::AppConfig;
+    use mp_server::search::config::SearchBackend;
+    use mp_server::startup::search_readiness_probe;
+
+    let directory = tempfile::tempdir().unwrap();
+    let settings = include_str!("../config/default.toml")
+        .replace("http://localhost:8108", "http://127.0.0.1:1")
+        .replace("http://localhost:7700", "http://127.0.0.1:1");
+    std::fs::write(directory.path().join("default.toml"), settings).unwrap();
+    let config = AppConfig::load_from(directory.path(), &Default::default()).unwrap();
+    for (engine, name) in [
+        #[cfg(feature = "search-typesense")]
+        (SearchBackend::Typesense, "typesense"),
+        #[cfg(feature = "search-meilisearch")]
+        (SearchBackend::Meilisearch, "meilisearch"),
+    ] {
+        let client = config
+            .search
+            .client(engine)
+            .await
+            .expect("client creation does not require the engine");
+        assert_eq!(client.backend_name(), name);
+        let (status, body) = get_ready(healthy_except(
+            "search",
+            search_readiness_probe(Some(Arc::new(client))),
+        ))
+        .await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["status"], "degraded");
+        assert_eq!(body["checks"]["search"]["status"], "degraded");
+        assert_eq!(
+            body["checks"]["search"]["error"],
+            "search backend unavailable"
+        );
+    }
+}
+
+/// The none selection uses a disabled probe with no adapter client.
+#[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+#[actix_web::test]
+async fn should_report_disabled_without_a_search_client() {
+    let (status, body) = get_ready(healthy_except(
+        "search",
+        mp_server::startup::search_readiness_probe(None),
+    ))
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["status"], "ready");
+    assert_eq!(body["checks"]["search"]["status"], "disabled");
+}
+
 #[actix_web::test]
 async fn should_return_503_when_db_down() {
     // A real db probe against a pool whose server refuses connections (port 1, loopback).

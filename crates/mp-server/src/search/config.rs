@@ -9,12 +9,30 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
 pub struct SearchConfig {
     pub default_engine: SearchBackend,
     pub typesense: Option<TypesenseConfig>,
     pub meilisearch: Option<MeilisearchConfig>,
     pub embedding: Option<EmbeddingConfig>,
     pub retry: RetryConfig,
+}
+
+impl Default for SearchConfig {
+    /// Supplies the existing defaults for omitted client settings.
+    fn default() -> Self {
+        Self {
+            default_engine: SearchBackend::Meilisearch,
+            typesense: None,
+            meilisearch: None,
+            embedding: None,
+            retry: RetryConfig {
+                max_attempts: 3,
+                initial_backoff_ms: 100,
+                max_backoff_ms: 400,
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

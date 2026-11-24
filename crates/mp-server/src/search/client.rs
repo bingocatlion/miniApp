@@ -6,7 +6,10 @@
  * @LastEditors: Lion
  * @LastEditTime: 2026-01-06 22:04:43
  */
-use crate::search::config::SearchConfig;
+use crate::search::config::{
+    MeilisearchConfig, MultilingualConfig, SearchBackend, SearchConfig, TypesenseConfig,
+    VectorConfig,
+};
 use crate::search::embedding::traits::EmbeddingProvider;
 use crate::search::error::{SearchError, SearchResult};
 use crate::search::models::{
@@ -23,6 +26,96 @@ pub struct SearchClient {
 }
 
 impl SearchClient {
+    /// Builds the selected runtime client without opening a network connection.
+    pub async fn configured(
+        mut config: SearchConfig,
+        backend: SearchBackend,
+        url_override: Option<&str>,
+        key_override: Option<&str>,
+    ) -> SearchResult<Self> {
+        config.default_engine = backend;
+        let vector = VectorConfig {
+            enabled: false,
+            default_dimension: 0,
+            hnsw: None,
+        };
+        let multilingual = MultilingualConfig {
+            default_language: "en".into(),
+            supported_languages: ["zh", "en", "ja"].map(str::to_owned).to_vec(),
+        };
+        match backend {
+            SearchBackend::Typesense => {
+                let engine = config.typesense.get_or_insert(TypesenseConfig {
+                    nodes: Vec::new(),
+                    api_key: String::new(),
+                    connection_timeout_ms: 2_000,
+                    vector,
+                    multilingual,
+                });
+                if let Some(url) = url_override {
+                    engine.nodes = vec![url.into()];
+                }
+                if engine.nodes.is_empty() {
+                    return Err(Self::invalid_endpoint());
+                }
+                for node in &mut engine.nodes {
+                    *node = Self::validated_endpoint(node)?;
+                }
+                Self::apply_key(&mut engine.api_key, key_override)?;
+            }
+            SearchBackend::Meilisearch => {
+                let engine = config.meilisearch.get_or_insert(MeilisearchConfig {
+                    url: String::new(),
+                    api_key: String::new(),
+                    timeout_ms: 2_000,
+                    vector,
+                    multilingual,
+                });
+                engine.url = Self::validated_endpoint(url_override.unwrap_or(&engine.url))?;
+                Self::apply_key(&mut engine.api_key, key_override)?;
+            }
+        }
+        Self::new(config).await
+    }
+
+    /// Normalizes an HTTP endpoint before handing it to the engine SDK.
+    fn validated_endpoint(url: &str) -> SearchResult<String> {
+        let url = reqwest::Url::parse(url)
+            .ok()
+            .filter(|url| {
+                matches!(url.scheme(), "http" | "https")
+                    && url.host().is_some()
+                    && url.username().is_empty()
+                    && url.password().is_none()
+                    && url.query().is_none()
+                    && url.fragment().is_none()
+            })
+            .ok_or_else(Self::invalid_endpoint)?;
+        Ok(url.as_str().trim_end_matches('/').to_owned())
+    }
+
+    /// Creates an endpoint error safe to include in startup output.
+    fn invalid_endpoint() -> SearchError {
+        SearchError::ConfigError(
+            "SEARCH_URL must be an HTTP(S) base URL without credentials, a query, or a fragment"
+                .into(),
+        )
+    }
+
+    /// Validates the effective HTTP header and applies the explicit key if present.
+    fn apply_key(api_key: &mut String, key_override: Option<&str>) -> SearchResult<()> {
+        let key = key_override.unwrap_or(api_key);
+        if key.trim().is_empty() || reqwest::header::HeaderValue::from_str(key).is_err() {
+            return Err(SearchError::ConfigError(
+                "SEARCH_API_KEY must be a nonempty HTTP header value".into(),
+            ));
+        }
+        if let Some(key) = key_override {
+            *api_key = key.into();
+        }
+        Ok(())
+    }
+
     pub async fn new(config: SearchConfig) -> SearchResult<Self> {
         let adapter: Box<dyn SearchEngineAdapter> = match config.default_engine {
             #[cfg(feature = "search-typesense")]

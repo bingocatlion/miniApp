@@ -34,6 +34,7 @@
 | `STORAGE_BACKEND` | `local` | `local \| proxy_s3 \| direct_s3` [搬: `config/{local_storage,proxy_s3,direct_s3}.toml`] |
 | `MQ_BACKEND` | `basu` | `basu \| nats` |
 | `SEARCH_ENGINE` | `none` | `none \| typesense \| meilisearch`，其余见 `SearchConfig` |
+| `SEARCH_URL` / `SEARCH_API_KEY` | 所选引擎的配置文件值 | 可覆盖所选引擎的 HTTP(S) 基础地址与密钥 |
 | `ANALYTICS_BACKEND` | `none` | `none \| duckdb \| clickhouse` [搬: `AnalyticsBackend::from_str`] |
 | `AUDIT_BACKEND` | `db` | `db \| file \| quickwit` |
 | `JWT_SECRET` / `JWT_*` | 必填 | [搬: `JwtConfig`]；按 aud 分密钥 `JWT_SECRET_DEV/TENANT/OPS`；IM 协议 token 用 `JWT_SECRET_IM`（aud `mp-im`，ADR-0001） |

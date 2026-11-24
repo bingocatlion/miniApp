@@ -29,3 +29,4 @@
 | 2026-11-24 | BF-20261124-12 | 全 feature 严格 Clippy 暴露适配器告警 | mp-server / Rust CI | CI 原先只对默认 feature 执行 Clippy，多个可选模块的告警未进入门禁 | `cargo clippy --locked -p mp-server --all-features -- -D warnings` | [详情](docs/bugfix/BugFix-20261124-all-features-clippy.md) |
 | 2026-11-24 | BF-20261124-13 | DuckDB 静态编译与 SDK 的 SHA-2 锁定冲突 | Cargo.lock / mp-server 分析 | `libduckdb-sys` 1.20000.1 的 `bundled` 要求稳定 `sha2` 0.11，`iroh-base` 精确固定同系列的候选版本 | 双分析 feature 契约、已有 DuckDB 2.0 文件读回 | [详情](docs/bugfix/BugFix-20261124-duckdb-bundled-resolution.md) |
 | 2026-11-24 | BF-20261124-14 | 建搜索索引时丢失 facet 和语言设置 | mp-server 搜索适配器 | Typesense 将仅过滤的列标为不可索引，Meilisearch 未提交字段设置任务 | 两引擎原生 L1 建索引与设置读回 | [详情](docs/bugfix/BugFix-20261124-search-schema-adapters.md) |
+| 2026-11-24 | BF-20261124-15 | 搜索配置无效时仍初始化服务依赖 | mp-server 启动 | 适配器校验仅处理分析后端，搜索就绪检查固定显示 disabled | `startup_search_backend_test`、`health_ready_test` | [详情](docs/bugfix/BugFix-20261124-search-startup-selection.md) |

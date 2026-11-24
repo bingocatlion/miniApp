@@ -72,6 +72,8 @@ pub const ENV_ALIASES: &[(&str, &str)] = &[
     ("MP_ROLE", "runtime.role"),
     ("MP_INSTANCE_COUNT", "runtime.instance_count"),
     ("SEARCH_ENGINE", "search.engine"),
+    ("SEARCH_URL", "search.url"),
+    ("SEARCH_API_KEY", "search.api_key"),
     ("ANALYTICS_BACKEND", "analytics.backend"),
     ("ANALYTICS_DUCKDB_DIR", "analytics.duckdb.directory"),
     ("CLICKHOUSE_URL", "analytics.clickhouse.url"),
@@ -164,19 +166,57 @@ impl Default for RuntimeConfig {
     }
 }
 
-/// 搜索引擎选择（具体引擎参数仍由 `search::SearchConfig` 读取）
-#[derive(Debug, Clone, Deserialize)]
+/// 搜索引擎选择及进程使用的引擎连接配置。
+#[derive(Clone, Deserialize)]
 #[serde(default)]
 pub struct SearchSelectConfig {
     /// `SEARCH_ENGINE`：`none | typesense | meilisearch`
     pub engine: String,
+    /// `SEARCH_URL`：搜索引擎的 HTTP(S) 基础地址。
+    pub url: Option<Secret<String>>,
+    /// `SEARCH_API_KEY`：访问引擎的 API key。
+    pub api_key: Option<Secret<String>>,
+    #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+    #[serde(flatten)]
+    options: crate::search::config::SearchConfig,
+}
+
+impl std::fmt::Debug for SearchSelectConfig {
+    /// Omits the selected engine's endpoint and credentials.
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SearchSelectConfig")
+            .field("engine", &self.engine)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Default for SearchSelectConfig {
     fn default() -> Self {
         Self {
             engine: "none".into(),
+            url: None,
+            api_key: None,
+            #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+            options: Default::default(),
         }
+    }
+}
+
+impl SearchSelectConfig {
+    /// Resolves the selected adapter's settings, with explicit runtime overrides applied last.
+    #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+    pub async fn client(
+        &self,
+        backend: crate::search::config::SearchBackend,
+    ) -> crate::search::error::SearchResult<crate::search::client::SearchClient> {
+        crate::search::client::SearchClient::configured(
+            self.options.clone(),
+            backend,
+            self.url.as_ref().map(|value| value.expose().as_str()),
+            self.api_key.as_ref().map(|value| value.expose().as_str()),
+        )
+        .await
     }
 }
 

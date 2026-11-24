@@ -18,6 +18,7 @@ mod idempotency;
 #[cfg(feature = "diesel-backend")]
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod outbox;
+use mp_server::search;
 #[cfg(feature = "diesel-backend")]
 use mp_server::search_index;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
@@ -416,7 +417,7 @@ async fn main() -> std::io::Result<()> {
     // 以下是原有的服务器启动逻辑
     // ====================================================================
 
-    let analytics_backend = match config::adapters::validate(&app_config.analytics, &role_set) {
+    let adapters = match config::adapters::validate(&app_config, &role_set) {
         Ok(backend) => backend,
         Err(error) => {
             eprintln!("startup failed: {error}");
@@ -424,9 +425,21 @@ async fn main() -> std::io::Result<()> {
         }
     };
     let analytics_runtime = Arc::new(
-        analytics::AnalyticsRuntime::new(analytics_backend, &app_config.analytics)
+        analytics::AnalyticsRuntime::new(adapters.analytics, &app_config.analytics)
             .map_err(|error| std::io::Error::new(ErrorKind::InvalidInput, error))?,
     );
+    #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+    let search_client = if let Some(backend) = adapters.search {
+        match app_config.search.client(backend).await {
+            Ok(client) => Some(Arc::new(client)),
+            Err(error) => {
+                eprintln!("startup failed: {error}");
+                std::process::exit(2);
+            }
+        }
+    } else {
+        None
+    };
 
     // 从命令行参数获取服务器配置
     let (host, port) = match &cli.command {
@@ -757,9 +770,11 @@ async fn main() -> std::io::Result<()> {
         }
         probes.push(health::audit_probe(audit_manager.clone()));
         probes.push(health::storage_probe(file_service.clone()));
-        // redis / search 适配器的真实探针由 f4 接入；关闭时报告 disabled
         probes.push(health::disabled_probe("redis"));
+        #[cfg(not(any(feature = "search-typesense", feature = "search-meilisearch")))]
         probes.push(health::disabled_probe("search"));
+        #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+        probes.push(startup::search_readiness_probe(search_client.clone()));
         probes.push(analytics_runtime.readiness_probe());
         #[cfg(feature = "im")]
         match im_runtime.clone() {

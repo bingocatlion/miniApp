@@ -217,7 +217,17 @@ ORDER BY similarity(m.name, $1) DESC, m.updated_at DESC LIMIT $2 OFFSET $3;
 
 ## 10. 配置
 
-`SEARCH_ENGINE`、`SearchConfig.{typesense,meilisearch,embedding,retry}` [搬]、`SEARCH_INDEX_PREFIX`、`SEARCH_INDEXER_BATCH`（500）、`SEARCH_MAX_ATTEMPTS`（10）、`SEARCH_OLD_INDEX_RETENTION_HOURS`（24）、`SEARCH_OPS_FANOUT`（16）。
+`SEARCH_ENGINE` 默认 `none`。选择 `typesense` 或 `meilisearch` 时需编译同名的 `search-*` feature。启动从 `[search.typesense]` 或 `[search.meilisearch]` 读取连接设置，`SEARCH_URL` 和 `SEARCH_API_KEY` 可覆盖所选引擎的地址和密钥。其他客户端设置继续从 `SearchConfig` 读取。
+
+```sh
+export SEARCH_ENGINE=typesense
+export SEARCH_URL=http://127.0.0.1:8108
+cargo run --locked -p mp-server --features search-typesense -- serve
+```
+
+在部署环境中注入 `SEARCH_API_KEY`，本地可沿用与引擎一致的配置文件值。非法选择、未编译的引擎和无效连接配置以退出码 2 拒绝启动。启用的搜索引擎断线时，`/api/v1/health/ready` 的 `checks.search.status` 为 `degraded`，其他必需依赖健康时返回 HTTP 200。选择 `none` 时不构造客户端，就绪检查显示 `disabled`。
+
+索引配置包括 `SEARCH_INDEX_PREFIX`、`SEARCH_INDEXER_BATCH`（500）、`SEARCH_MAX_ATTEMPTS`（10）、`SEARCH_OLD_INDEX_RETENTION_HOURS`（24）、`SEARCH_OPS_FANOUT`（16）。
 
 ## 11. 指标
 

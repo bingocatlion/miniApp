@@ -1,11 +1,66 @@
 //! Validates compiled adapter availability before server dependencies are initialized.
 
-use super::AnalyticsConfig;
+use super::{AnalyticsConfig, AppConfig};
 use crate::analytics::{AnalyticsBackend, AnalyticsError};
 use crate::roles::{Role, RoleSet};
+use crate::search::{config::SearchBackend, error::SearchError};
+
+/// Adapter selections that have passed startup validation.
+pub struct ValidatedAdapters {
+    pub analytics: AnalyticsBackend,
+    pub search: Option<SearchBackend>,
+}
+
+/// A configuration error reported before server dependencies are initialized.
+#[derive(Debug, thiserror::Error)]
+pub enum AdapterConfigError {
+    #[error(transparent)]
+    Analytics(#[from] AnalyticsError),
+    #[error(transparent)]
+    Search(#[from] SearchError),
+}
+
+/// Resolves the configured adapters without contacting services.
+pub fn validate(
+    config: &AppConfig,
+    roles: &RoleSet,
+) -> Result<ValidatedAdapters, AdapterConfigError> {
+    let search = validate_search(&config.search.engine)?;
+    let analytics = validate_analytics(&config.analytics, roles)?;
+    tracing::debug!(?search, ?analytics, "validated adapter selectors");
+    Ok(ValidatedAdapters { analytics, search })
+}
+
+/// Resolves the search selector, rejecting engines absent from this binary.
+fn validate_search(engine: &str) -> Result<Option<SearchBackend>, SearchError> {
+    let (backend, compiled, feature) = match engine.to_ascii_lowercase().as_str() {
+        "none" => return Ok(None),
+        "typesense" => (
+            SearchBackend::Typesense,
+            cfg!(feature = "search-typesense"),
+            "search-typesense",
+        ),
+        "meilisearch" => (
+            SearchBackend::Meilisearch,
+            cfg!(feature = "search-meilisearch"),
+            "search-meilisearch",
+        ),
+        _ => {
+            return Err(SearchError::ConfigError(
+                "SEARCH_ENGINE must be none, typesense, or meilisearch".into(),
+            ))
+        }
+    };
+    if !compiled {
+        return Err(SearchError::ConfigError(format!(
+            "selected SEARCH_ENGINE requires the {feature} Cargo feature"
+        )));
+    }
+    Ok(Some(backend))
+}
 
 /// Validates the configured analytics selector and returns the backend for server startup.
-pub fn validate(
+fn validate_analytics(
     analytics: &AnalyticsConfig,
     roles: &RoleSet,
 ) -> Result<AnalyticsBackend, AnalyticsError> {
@@ -46,7 +101,7 @@ mod tests {
                 ..AnalyticsConfig::default()
             };
             assert_eq!(
-                validate(&config, &RoleSet::parse("api,worker").unwrap()).unwrap(),
+                validate_analytics(&config, &RoleSet::parse("api,worker").unwrap()).unwrap(),
                 AnalyticsBackend::None
             );
         }
@@ -73,7 +128,7 @@ mod tests {
                 backend: name.into(),
                 ..AnalyticsConfig::default()
             };
-            let result = validate(&config, &RoleSet::parse(role).unwrap());
+            let result = validate_analytics(&config, &RoleSet::parse(role).unwrap());
             if feature_enabled {
                 assert_eq!(result.unwrap(), expected);
             } else {

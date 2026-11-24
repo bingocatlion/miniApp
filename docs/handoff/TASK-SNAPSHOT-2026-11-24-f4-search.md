@@ -19,3 +19,7 @@ RED 中两类构建测试触发显式桩，tombstone 错走 locale 校验，65,5
 任务 8.5 的 PostgreSQL 批读阶段已实现。迁移 0023 为 `mp_search_worker` 提供小程序、版本、组织的受限投影读取。三个入口按租户和文档 UUID 共同匹配，每批最多 500 对键。小程序和翻译来自同一 SQL 快照，启动量统计最近 30 个已结束的 UTC 日。
 
 RED 在 PG17 中运行到 worker 读实现桩。GREEN 以实际 worker 角色读回三类投影，验证重复键合并、错租户无结果、禁止直接读取源表、500 键接受、501 键和长度不一致拒绝。迁移契约验证入口、内部函数及源表的授权边界，并验证回滚删除函数。双搜索 feature 的库测试 367 项、PG17 搜索契约 3 项、迁移契约 18 项及严格 Clippy 通过。8.5 的租约批处理、引擎投递、墓碑与重试仍待实现。
+
+任务 8.1 的引擎选择和就绪检查阶段已实现。启动按 `SEARCH_ENGINE` 校验编译 feature，使用现有引擎配置，允许以 `SEARCH_URL`、`SEARCH_API_KEY` 覆盖。未知选择原先继续读取 i18n 并以 101 退出，现在在依赖初始化前以 2 拒绝。关闭显示 `disabled`，引擎断线返回 HTTP 200 并标记搜索为 `degraded`。真实 Typesense 27.1 与 Meilisearch 1.12.8 分别报告 `ok`。
+
+双搜索 feature 的 367 项库测试、17 项启动、就绪及原生引擎契约通过。默认构建的 6 项启动测试、无默认 feature 的库编译和双搜索 feature 严格 Clippy 通过。8.1 的别名切换继续跟踪。 [BF-20261124-15](../bugfix/BugFix-20261124-search-startup-selection.md)

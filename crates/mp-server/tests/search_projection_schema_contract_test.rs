@@ -36,6 +36,36 @@ fn fixture(engine: &str) -> (String, String) {
     (url, key)
 }
 
+/// The configured readiness probe reaches each selected native engine.
+#[tokio::test]
+async fn should_report_the_configured_native_search_engine_healthy() {
+    use mp_server::config::{adapters, AppConfig};
+    use mp_server::health::{self, HealthProbes};
+    use mp_server::roles::RoleSet;
+    use mp_server::startup::search_readiness_probe;
+    use std::sync::Arc;
+
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("config");
+    let role = RoleSet::parse("api").unwrap();
+    for engine in ["TYPESENSE", "MEILISEARCH"] {
+        let (url, key) = fixture(engine);
+        let env = [
+            ("SEARCH_ENGINE".into(), engine.to_lowercase()),
+            ("SEARCH_URL".into(), url),
+            ("SEARCH_API_KEY".into(), key),
+        ]
+        .into_iter()
+        .collect();
+        let config = AppConfig::load_from(&directory, &env).unwrap();
+        let backend = adapters::validate(&config, &role).unwrap().search.unwrap();
+        let client = config.search.client(backend).await.unwrap();
+        let probe = search_readiness_probe(Some(Arc::new(client)));
+        let ready = health::evaluate(&HealthProbes(vec![probe])).await;
+        assert!(ready.ready, "{engine}");
+        assert_eq!(ready.body["checks"]["search"]["status"], "ok", "{engine}");
+    }
+}
+
 /// Verifies the collection schema the Typesense server actually registered.
 #[tokio::test]
 async fn should_create_three_projection_schemas_in_typesense() {
