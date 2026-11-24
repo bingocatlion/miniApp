@@ -4,6 +4,11 @@ use std::process::{Command, Output};
 
 /// Runs startup without inheriting any developer service endpoint.
 fn startup(key: &str, value: &str) -> Output {
+    serve(&[(key, value)], &[])
+}
+
+/// Runs a real server command with an isolated environment and optional CLI flags.
+fn serve(settings: &[(&str, &str)], flags: &[&str]) -> Output {
     let dir = tempfile::tempdir().unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_mp-server"));
     command
@@ -11,7 +16,8 @@ fn startup(key: &str, value: &str) -> Output {
         .current_dir(dir.path())
         .env("STORAGE_BACKEND", "local")
         .env("MP_ROLE", "all")
-        .env(key, value)
+        .envs(settings.iter().copied())
+        .args(flags)
         .args(["serve", "--host", "127.0.0.1", "--port", "0"]);
     for key in [
         "DYLD_LIBRARY_PATH",
@@ -23,6 +29,40 @@ fn startup(key: &str, value: &str) -> Output {
         }
     }
     command.output().unwrap()
+}
+
+/// The local KMS is rejected before the file or any other dependency is accessed.
+#[test]
+fn should_fail_startup_when_local_kms_is_selected_outside_development() {
+    // given
+    let key_file = "unavailable-test-key";
+    let scenarios: [(&str, &[&str]); 5] = [
+        ("production", &[]),
+        ("production", &["--env", "development"]),
+        ("development", &["--env", "production"]),
+        ("staging", &[]),
+        ("test", &[]),
+    ];
+    for (mode, flags) in scenarios {
+        // when
+        let output = serve(
+            &[
+                ("RUN_MODE", mode),
+                ("KMS_BACKEND", "local"),
+                ("KMS_LOCAL_KEY_FILE", key_file),
+            ],
+            flags,
+        );
+
+        // then
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("local KMS requires RUN_MODE=development"),
+            "{stderr}"
+        );
+        assert_eq!(output.status.code(), Some(2), "{stderr}");
+        assert!(!stderr.contains(key_file), "{stderr}");
+    }
 }
 
 /// Rejects the shared adapter selectors before constructing any dependency.

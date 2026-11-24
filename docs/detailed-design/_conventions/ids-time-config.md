@@ -39,6 +39,7 @@
 | `ANALYTICS_BACKEND` | `none` | `none \| duckdb \| clickhouse` [搬: `AnalyticsBackend::from_str`] |
 | `AUDIT_BACKEND` | `db` | `db \| file \| quickwit` |
 | `JWT_SECRET` / `JWT_*` | 必填 | [搬: `JwtConfig`]；按 aud 分密钥 `JWT_SECRET_DEV/TENANT/OPS`；IM 协议 token 用 `JWT_SECRET_IM`（aud `mp-im`，ADR-0001） |
+| `KMS_BACKEND` / `KMS_LOCAL_KEY_FILE` | — | 本地文件提供者选择 `local`，限 `RUN_MODE=development`；密钥文件包含 32 个二进制字节 |
 | `IM_CREDENTIAL_TTL_SECS` | `900` | IM 协议 token 有效期（ADR-0001） |
 | `DEVICE_CERT_SIGNING_KEY_REF` | 必填（feature `im`） | 设备证书 Ed25519 签名密钥的 KMS 引用（ADR-0003） |
 | `OAUTH_SIGNING_KEY_REF` | 必填 | KMS 引用，JWKS 轮换见 `services/mp-auth.md` |

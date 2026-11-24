@@ -28,6 +28,11 @@ instance_count = 1
 [dist]
 host_sign_window_secs = 300
 
+# 开发环境可通过 KMS_BACKEND=local 和 KMS_LOCAL_KEY_FILE 启用文件 KMS。
+[kms]
+# backend = "local"
+# local_key_file = "/path/to/development-kms.key"
+
 # ============================================================================
 # 后台 worker 框架（WORKER_LEASE_TTL_SECS / WORKER_BATCH_LIMIT，mp-server.md §8）
 # ============================================================================

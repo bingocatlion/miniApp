@@ -4,7 +4,8 @@
 
 - [ ] 1.1 在 `config/default.toml` 与 `AppConfig` 增加 design.md「Migration Plan」第 4 步列出的配置键及默认值，`JWT_SECRET_*` < 32 字节时启动失败；依赖：f2 任务 3.3；验证：`config_load_test` 中 `should_fail_startup_when_jwt_secret_shorter_than_32_bytes` 通过
 - [ ] 1.2 实现 `mp-kernel::ids` 的不透明令牌工具 `OpaqueToken::{generate(prefix), hash()}`（32 字节 CSPRNG、无填充 base64url、SHA-256），覆盖 `mpcr_/mpdv_/mpmt_/mplt_/mphu_` 前缀；验证：L0 用例断言格式正则与 hash 稳定，`cargo test -p mp-kernel ids::` 通过
-- [ ] 1.3 实现 `KmsEnvelope` trait 与 `local` 后端（仅 `RUN_MODE=development`，文件密钥），提供 `wrap/unwrap`；验证：L0 往返测试通过，`RUN_MODE=production` 选 `local` 时启动失败的测试通过
+- [x] 1.3 实现 `KmsEnvelope` trait 与 `local` 后端（仅 `RUN_MODE=development`，文件密钥），提供 `wrap/unwrap`；验证：L0 往返测试通过，`RUN_MODE=production` 选 `local` 时启动失败的测试通过
+  - 32 字节文件密钥通过 AES-256-GCM 封装，认证密钥引用。L0 覆盖重新加载文件后的往返、篡改、错误引用和错误密钥。真实服务进程在 production、staging、test 和非开发 CLI 环境下以 2 退出。
 - [ ] 1.4 新增 `Clock` 注入点并在本 change 所有 TTL 判断中使用；验证：`grep -rn "Utc::now()" crates/mp-identity crates/mp-auth crates/mp-dist` 仅出现在 `SystemClock` 实现中
 
 ## 2. 控制台认证：登录、令牌与会话（第 4–6 周，BE2）

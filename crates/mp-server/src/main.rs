@@ -350,6 +350,7 @@ async fn main() -> std::io::Result<()> {
 
     // 解析命令行参数
     let cli = Cli::parse();
+    let configured_run_mode = env::var_os("RUN_MODE");
 
     // `mp-server routes --json`：只组装路由、不连任何依赖，stdout 只有 JSON（f1 覆盖率报告读取）
     if let Some(Commands::Routes { json }) = &cli.command {
@@ -423,6 +424,20 @@ async fn main() -> std::io::Result<()> {
     // ====================================================================
     // 以下是原有的服务器启动逻辑
     // ====================================================================
+
+    // An explicit non-development environment or CLI mode forbids the local provider.
+    // The command executor can set RUN_MODE, so retain the value used to load config.
+    let kms_run_mode = match configured_run_mode.as_deref() {
+        Some(mode) if mode != "development" => mode.to_str().unwrap_or_default(),
+        _ => &cli.env,
+    };
+    let _kms_envelope = match app_config.kms.open(kms_run_mode) {
+        Ok(provider) => provider,
+        Err(error) => {
+            eprintln!("startup failed: {error}");
+            std::process::exit(2);
+        }
+    };
 
     let adapters = match config::adapters::validate(&app_config, &role_set) {
         Ok(backend) => backend,

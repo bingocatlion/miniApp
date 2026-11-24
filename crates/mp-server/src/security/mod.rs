@@ -3,6 +3,7 @@
 use uuid::Uuid;
 
 pub mod isolation;
+pub mod kms;
 
 #[allow(unused_imports)]
 pub use isolation::{

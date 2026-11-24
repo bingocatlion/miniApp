@@ -194,6 +194,10 @@ CDN：源站 `mp-packages`；签名算法以 `services/mp-dist.md` §6 为准：
 
 密钥：引导凭据（`DATABASE_URL`、`REDIS_URL`、S3、`JWT_SECRET_*`、`CRON_AUTH_TOKEN`、日志 HMAC key）由 external-secrets 同步为 K8s Secret 挂环境变量；业务密钥（`OAUTH_SIGNING_KEY_REF`、`CDN_SIGN_KEY_REF`、`tenant_key`、TOTP DEK）只存 KMS 引用，进程运行时经 `SecretPort` 解封；镜像与 values 文件中禁止明文（CI gitleaks）。启动时校验所有必填键，缺失即退出（fail-fast）。
 
+本地开发可用 `KMS_BACKEND=local` 和 `KMS_LOCAL_KEY_FILE=/secure/path/development-kms.key` 启用文件 KMS。密钥是恰好 32 字节的原始二进制文件，可用 `umask 077` 和 `openssl rand -out development-kms.key 32` 在仓库外的私有目录生成。保留同一文件以便重启后解开已有密文。配置也接受 `[kms]` 下的 `backend` 与 `local_key_file`，以及优先级更高的 `APP__KMS__BACKEND` 与 `APP__KMS__LOCAL_KEY_FILE`。显式设置的 `RUN_MODE` 和 `--env` 均须为 `development`，否则服务在读取密钥文件和连接依赖前退出。当前构建实现了 `local`，选择尚未接入的后端会导致启动失败。
+
+服务通过 `security::kms::KmsEnvelope` 注入 KMS。调用 `kms.wrap("local:host-wrap", &secret).await?` 后持久化返回的密文，读取时调用 `kms.unwrap("local:host-wrap", &ciphertext).await?`。解封要求同一密钥引用，明文缓冲区在释放时清零。开发信封由版本、随机 nonce 和 AES-256-GCM 认证密文组成。
+
 ## 11. 升级与回滚
 
 1. CI 产出镜像 digest + `contract_release_id` + 迁移版本（BOM）。

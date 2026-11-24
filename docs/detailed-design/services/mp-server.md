@@ -27,6 +27,7 @@ crates/
     每个域 crate：src/{service.rs, repository.rs(trait), diesel_impl/, api/, dto.rs, events.rs}
   mp-server/            [搬: crates/backend/src/{main.rs,cli/,config/,middleware/,tracing_setup.rs,monitoring/,observability/,cluster/}]
     src/main.rs         §3 启动序列
+    src/security/kms.rs  KmsEnvelope 接口与开发文件实现
     src/roles.rs        [新] MP_ROLE 解析与角色 → 启动项映射（§4）
     src/surfaces/       [新] 七个面的 App 装配：console.rs(dev/tenant/admin)、public.rs、dist.rs、oauth.rs、open.rs、health.rs
     src/middleware/     [搬] auth.rs、tenant.rs、casbin.rs、i18n.rs、observability.rs、rate_limit.rs；[新] host_signature.rs、oauth_bearer.rs、idempotency.rs、request_id.rs
@@ -55,6 +56,8 @@ crates/
 15. 按角色构建 `HttpServer`（§5），`bind` 或 `bind_rustls_0_23` [搬: main.rs:788-830]；`AddrInUse` → `build_addr_in_use_error` [搬]。
 16. feature `im` 且角色含 `im`：`IntegratedMessagingService::start()` [搬: main.rs:574-635，行段以 `migration/backend-copy-plan.md` §4 为准]，端口 `PROTOCOL_SERVER_PORT`。
 17. 写就绪标记 `ready=true`；进入 §10 的信号等待。
+
+在初始化 i18n 和外部依赖前，服务入口通过 `AppConfig.kms.open` 加载显式选定的 KMS。配置和域服务依赖 `security::kms`，KMS 接口与文件提供者独立于服务装配。开发文件提供者在校验环境后才会读密钥文件。参见 [部署配置与调用示例](../ops/deployment.md#10-配置与密钥注入)。
 
 ## 4. `MP_ROLE` 与启动项
 

@@ -8,8 +8,10 @@ pub mod production;
 use mp_observability::types::Secret;
 use serde::Deserialize;
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+
+use crate::security::kms::{KmsEnvelopeError, LocalKmsEnvelope};
 
 /// 全局配置实例
 static CONFIG: OnceLock<AppConfig> = OnceLock::new();
@@ -42,6 +44,8 @@ pub struct AppConfig {
     pub database: DatabaseConfig,
     /// JWT 配置
     pub jwt: JwtConfig,
+    /// Wrapping key provider for platform secrets.
+    pub kms: KmsConfig,
     /// CORS 配置
     pub cors: CorsConfig,
     /// 审计日志配置
@@ -75,6 +79,8 @@ pub struct AppConfig {
 pub const ENV_ALIASES: &[(&str, &str)] = &[
     ("MP_ROLE", "runtime.role"),
     ("MP_INSTANCE_COUNT", "runtime.instance_count"),
+    ("KMS_BACKEND", "kms.backend"),
+    ("KMS_LOCAL_KEY_FILE", "kms.local_key_file"),
     ("STORAGE_BACKEND", "adapters.storage.backend"),
     ("CACHE_BACKEND", "adapters.cache.backend"),
     ("MQ_BACKEND", "adapters.mq.backend"),
@@ -159,6 +165,34 @@ impl AppConfig {
         let mut app: Self = config.clone().try_deserialize()?;
         adapters::apply_selectors(&config, &mut app);
         Ok(app)
+    }
+}
+
+/// Configuration for the secret envelope provider.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct KmsConfig {
+    /// An explicitly selected provider. Omitted until a consumer requires KMS.
+    pub backend: Option<String>,
+    /// A binary 32-byte key file for the development backend.
+    pub local_key_file: Option<PathBuf>,
+}
+
+impl KmsConfig {
+    /// Loads a selected KMS and rejects unsupported configurations at startup.
+    pub fn open(&self, run_mode: &str) -> Result<Option<LocalKmsEnvelope>, KmsEnvelopeError> {
+        match self.backend.as_deref() {
+            None => Ok(None),
+            Some("local") if run_mode != "development" => Err(KmsEnvelopeError::LocalForbidden),
+            Some("local") => {
+                let path = self
+                    .local_key_file
+                    .as_deref()
+                    .ok_or(KmsEnvelopeError::InvalidLocalKeyFile)?;
+                LocalKmsEnvelope::from_file(run_mode, path).map(Some)
+            }
+            Some(_) => Err(KmsEnvelopeError::BackendUnavailable),
+        }
     }
 }
 
