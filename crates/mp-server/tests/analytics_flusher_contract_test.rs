@@ -1,0 +1,379 @@
+//! PostgreSQL contract for the analytics flusher's leased delivery and durable retry.
+#![cfg(feature = "diesel-backend")]
+
+#[path = "support/pg_test_db.rs"]
+mod pg_test_db;
+
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
+
+use async_trait::async_trait;
+use chrono::{DateTime, TimeDelta, Utc};
+use diesel::connection::SimpleConnection;
+use diesel::sql_types::{BigInt, Integer, Jsonb, Text, Timestamptz, Uuid as SqlUuid};
+use diesel::{sql_query, QueryableByName, RunQueryDsl};
+use mp_server::analytics::{
+    flusher::AnalyticsFlusher, AnalyticsError, AnalyticsWriter, NormalizedAnalyticsEvent,
+};
+use mp_server::db::DbConnection;
+use mp_server::outbox::{
+    relay::{OutboxSource, PostgresOutboxSource},
+    NewAnalyticsOutbox, OutboxWriter, PostgresOutboxWriter,
+};
+use mp_server::repository::diesel_impl::TenantTx;
+use mp_server::worker::{Worker, WorkerCtx, WorkerError};
+use serde_json::{json, Value};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+#[derive(Default)]
+struct RecordingSink(Mutex<Vec<i64>>, Mutex<Vec<u16>>);
+
+#[derive(Default)]
+struct RecoverableSink {
+    available: AtomicBool,
+    recorded: RecordingSink,
+}
+
+#[async_trait]
+impl AnalyticsWriter for RecoverableSink {
+    /// Injects a backend outage while the PostgreSQL workload is real.
+    async fn write_batch_idempotent(
+        &self,
+        events: &[NormalizedAnalyticsEvent],
+    ) -> Result<(), AnalyticsError> {
+        if !self.available.load(Ordering::SeqCst) {
+            return Err(AnalyticsError::Connection("injected outage".into()));
+        }
+        self.recorded.write_batch_idempotent(events).await
+    }
+}
+
+#[async_trait]
+impl AnalyticsWriter for RecordingSink {
+    /// Records only the IDs presented to the sink.
+    async fn write_batch_idempotent(
+        &self,
+        events: &[NormalizedAnalyticsEvent],
+    ) -> Result<(), AnalyticsError> {
+        self.0
+            .lock()
+            .unwrap()
+            .extend(events.iter().map(|event| event.outbox_id));
+        self.1
+            .lock()
+            .unwrap()
+            .extend(events.iter().map(|event| event.retention_days.get()));
+        Ok(())
+    }
+}
+
+/// Prepares a real leased worker on a fresh database.
+fn fixture(name: &str) -> WorkerCtx {
+    let pool = pg_test_db::fresh_pool(name, 3);
+    sql_query(
+        "INSERT INTO mp_platform.worker_lease(name,holder,expires_at,fencing)
+        VALUES ('analytics_flusher','contract',now()+interval '5 minutes',1)",
+    )
+    .execute(&mut pool.get().unwrap())
+    .unwrap();
+    WorkerCtx {
+        pool,
+        name: "analytics_flusher",
+        domain: "analytics",
+        holder: "contract".into(),
+        fencing: 1,
+        cancel: CancellationToken::new(),
+    }
+}
+
+/// Creates one due record on the current fixture partition.
+fn enqueue(
+    conn: &mut DbConnection,
+    tenant: Uuid,
+    event: &str,
+    payload: Value,
+    due: DateTime<Utc>,
+) -> i64 {
+    #[derive(QueryableByName)]
+    struct Key {
+        #[diesel(sql_type = BigInt)]
+        id: i64,
+    }
+    sql_query(
+        "INSERT INTO mp_analytics.analytics_outbox(tenant_id,event,ts,payload,next_attempt_at)
+        VALUES ($1,$2,$3,$4,$3) RETURNING id",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<Text, _>(event)
+    .bind::<Timestamptz, _>(due)
+    .bind::<Jsonb, _>(payload)
+    .get_result::<Key>(conn)
+    .unwrap()
+    .id
+}
+
+/// Reads a numeric checkpoint field after the worker transaction commits.
+fn counter(conn: &mut DbConnection, key: &str) -> i64 {
+    #[derive(QueryableByName)]
+    struct Count {
+        #[diesel(sql_type = BigInt)]
+        value: i64,
+    }
+    sql_query("SELECT COALESCE((SELECT value::bigint FROM mp_analytics.backend_state WHERE key=$1),0) AS value")
+        .bind::<Text,_>(key).get_result::<Count>(conn).unwrap().value
+}
+
+/// Poison is acknowledged once, while the valid neighboring events reach the sink.
+#[tokio::test]
+async fn poisons_are_counted_without_stalling_valid_events() {
+    let ctx = fixture("analytics_flusher_poison");
+    let tenant = Uuid::from_u128(1);
+    let now = Utc::now();
+    let mut conn = ctx.pool.get().unwrap();
+    let plan = Uuid::new_v4();
+    sql_query("INSERT INTO mp_saas.tenant_plan(id,name,analytics_retention_days) VALUES ($1,'short analytics',7)")
+        .bind::<SqlUuid,_>(plan).execute(&mut conn).unwrap();
+    sql_query("INSERT INTO public.tenants(id,name,domain,plan_id) VALUES ($1,'flusher','flusher.test',$2)")
+        .bind::<SqlUuid,_>(tenant).bind::<SqlUuid,_>(plan).execute(&mut conn).unwrap();
+    let payload = json!({"aud":"mp-dev","uid_hash":"0a".repeat(32)});
+    let first = enqueue(&mut conn, tenant, "ConsoleLogin", payload.clone(), now);
+    enqueue(
+        &mut conn,
+        tenant,
+        "ConsoleLogin",
+        json!({"uid":"MP_SENTINEL"}),
+        now,
+    );
+    let third = enqueue(&mut conn, tenant, "ConsoleLogin", payload.clone(), now);
+    enqueue(
+        &mut conn,
+        tenant,
+        "ConsoleLogin",
+        payload,
+        now + TimeDelta::seconds(1),
+    );
+    let sink = Arc::new(RecordingSink::default());
+    let worker = AnalyticsFlusher::new(Some(sink.clone())).with_clock(move || now);
+    assert_eq!(worker.tick(&ctx).await.unwrap(), 3);
+    assert_eq!(*sink.0.lock().unwrap(), [first, third]);
+    assert_eq!(*sink.1.lock().unwrap(), [7, 7]);
+    assert_eq!(counter(&mut conn, "poison_count"), 1);
+    assert_eq!(counter(&mut conn, "last_flush_id"), third);
+    assert_eq!(worker.tick(&ctx).await.unwrap(), 0);
+    assert_eq!(counter(&mut conn, "poison_count"), 1);
+}
+
+/// A fresh worker instance can catch up five persisted batches after an outage.
+#[tokio::test]
+async fn outage_preserves_5000_pending_events_and_recovery_drains_them() {
+    let ctx = fixture("analytics_flusher_recovery");
+    let now = Utc::now();
+    let mut conn = ctx.pool.get().unwrap();
+    let sink = Arc::new(RecoverableSink::default());
+    sql_query(
+        "INSERT INTO mp_analytics.analytics_outbox(tenant_id,event,ts,payload,next_attempt_at)
+        SELECT $1,'ConsoleLogin',$2,jsonb_build_object('aud','mp-ops','uid_hash',repeat('ab',32)),$2
+        FROM generate_series(1,5000)",
+    )
+    .bind::<SqlUuid, _>(Uuid::new_v4())
+    .bind::<Timestamptz, _>(now)
+    .execute(&mut conn)
+    .unwrap();
+    let offline = AnalyticsFlusher::new(Some(sink.clone())).with_clock(move || now);
+    for _ in 0..5 {
+        assert_eq!(offline.tick(&ctx).await.unwrap(), 1000);
+    }
+    assert_eq!(offline.tick(&ctx).await.unwrap(), 0);
+    assert_eq!(
+        PostgresOutboxSource::analytics()
+            .pending_count(&mut conn)
+            .unwrap(),
+        5000
+    );
+    assert_eq!(counter(&mut conn, "last_flush_id"), 0);
+
+    sink.available.store(true, Ordering::SeqCst);
+    let recovered =
+        AnalyticsFlusher::new(Some(sink.clone())).with_clock(move || now + TimeDelta::seconds(1));
+    for _ in 0..5 {
+        assert_eq!(recovered.tick(&ctx).await.unwrap(), 1000);
+    }
+    assert_eq!(recovered.tick(&ctx).await.unwrap(), 0);
+    assert_eq!(
+        PostgresOutboxSource::analytics()
+            .pending_count(&mut conn)
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        *sink.recorded.0.lock().unwrap(),
+        (1..=5000).collect::<Vec<_>>()
+    );
+    assert_eq!(counter(&mut conn, "last_flush_id"), 5000);
+}
+
+/// Long-lived outages remain retriable and cap the durable delay at sixty seconds.
+#[tokio::test]
+async fn retry_schedule_caps_at_sixty_seconds() {
+    #[derive(QueryableByName)]
+    struct Retry {
+        #[diesel(sql_type = Integer)]
+        attempts: i32,
+        #[diesel(sql_type = Timestamptz)]
+        next_attempt_at: DateTime<Utc>,
+    }
+    let ctx = fixture("analytics_flusher_retry");
+    let now = DateTime::from_timestamp_micros(Utc::now().timestamp_micros()).unwrap();
+    let clock = Arc::new(Mutex::new(now));
+    let worker = AnalyticsFlusher::new(Some(Arc::new(RecoverableSink::default()))).with_clock({
+        let clock = clock.clone();
+        move || *clock.lock().unwrap()
+    });
+    let mut conn = ctx.pool.get().unwrap();
+    enqueue(
+        &mut conn,
+        Uuid::new_v4(),
+        "ConsoleLogin",
+        json!({"aud":"mp-ops","uid_hash":"ab".repeat(32)}),
+        now,
+    );
+    for (offset, delay) in [1, 2, 4, 8, 16, 32, 60, 60].into_iter().enumerate() {
+        assert_eq!(worker.tick(&ctx).await.unwrap(), 1);
+        let state = sql_query("SELECT attempts,next_attempt_at FROM mp_analytics.analytics_outbox")
+            .get_result::<Retry>(&mut conn)
+            .unwrap();
+        assert_eq!(state.attempts, offset as i32 + 1);
+        assert_eq!(
+            state.next_attempt_at,
+            *clock.lock().unwrap() + TimeDelta::seconds(delay)
+        );
+        assert_eq!(worker.tick(&ctx).await.unwrap(), 0);
+        *clock.lock().unwrap() = state.next_attempt_at;
+    }
+}
+
+/// Disabled delivery skips format parsing and removes keys only when their rows expire.
+#[tokio::test]
+async fn disabled_flushing_cleans_expired_rows_and_only_orphan_keys() {
+    #[derive(QueryableByName)]
+    struct Key {
+        #[diesel(sql_type = Text)]
+        dedup_key: String,
+    }
+    let ctx = fixture("analytics_flusher_cleanup");
+    let tenant = Uuid::new_v4();
+    let now = Utc::now() + TimeDelta::seconds(2);
+    let mut conn = ctx.pool.get().unwrap();
+    TenantTx::run_outbox(&mut conn, tenant, |tx| {
+        for key in ["expired", "boundary", "pending"] {
+            PostgresOutboxWriter.write_analytics(
+                tx,
+                NewAnalyticsOutbox {
+                    event: "not_in_catalog".into(),
+                    ts: now,
+                    payload: json!({}),
+                    dedup_key: Some(key.into()),
+                },
+            )?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    sql_query("UPDATE mp_analytics.analytics_outbox SET next_attempt_at = $1 WHERE dedup_key <> 'expired'")
+        .bind::<Timestamptz,_>(now + TimeDelta::days(1)).execute(&mut conn).unwrap();
+    sql_query(
+        "UPDATE mp_analytics.analytics_outbox SET next_attempt_at = $1 WHERE dedup_key = 'pending'",
+    )
+    .bind::<Timestamptz, _>(now + TimeDelta::days(20))
+    .execute(&mut conn)
+    .unwrap();
+    assert_eq!(
+        AnalyticsFlusher::new(None)
+            .with_clock(move || now)
+            .tick(&ctx)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        AnalyticsFlusher::new(None)
+            .with_clock(move || now + TimeDelta::days(1))
+            .tick(&ctx)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        AnalyticsFlusher::new(None)
+            .with_clock(move || now + TimeDelta::days(8))
+            .tick(&ctx)
+            .await
+            .unwrap(),
+        0
+    );
+    for table in ["analytics_outbox", "analytics_outbox_key"] {
+        let keys: Vec<_> = sql_query(format!(
+            "SELECT dedup_key FROM mp_analytics.{table} ORDER BY dedup_key"
+        ))
+        .load::<Key>(&mut conn)
+        .unwrap()
+        .into_iter()
+        .map(|row| row.dedup_key)
+        .collect();
+        assert_eq!(keys, ["boundary", "pending"]);
+    }
+    assert_eq!(counter(&mut conn, "poison_count"), 0);
+    assert_eq!(
+        PostgresOutboxSource::analytics()
+            .pending_count(&mut conn)
+            .unwrap(),
+        1
+    );
+}
+
+/// Rows locked elsewhere remain pending, and a stale fence never calls the sink.
+#[tokio::test]
+async fn skips_locked_keys_and_rejects_a_stale_holder() {
+    let ctx = fixture("analytics_flusher_fence");
+    let tenant = Uuid::new_v4();
+    let now = Utc::now();
+    let mut lock = ctx.pool.get().unwrap();
+    let first = enqueue(
+        &mut lock,
+        tenant,
+        "ConsoleLogin",
+        json!({"aud":"mp-ops","uid_hash":"ab".repeat(32)}),
+        now,
+    );
+    let second = enqueue(
+        &mut lock,
+        tenant,
+        "ConsoleLogin",
+        json!({"aud":"mp-ops","uid_hash":"ab".repeat(32)}),
+        now,
+    );
+    lock.batch_execute("BEGIN").unwrap();
+    sql_query("SELECT id FROM mp_analytics.analytics_outbox WHERE id=$1 FOR UPDATE")
+        .bind::<BigInt, _>(first)
+        .execute(&mut lock)
+        .unwrap();
+    let sink = Arc::new(RecordingSink::default());
+    let worker = AnalyticsFlusher::new(Some(sink.clone())).with_clock(move || now);
+    let mut stale = ctx.clone();
+    stale.cancel = CancellationToken::new();
+    stale.fencing = 0;
+    assert!(matches!(
+        worker.tick(&stale).await,
+        Err(WorkerError::LeaseLost)
+    ));
+    assert!(sink.0.lock().unwrap().is_empty());
+    assert_eq!(worker.tick(&ctx).await.unwrap(), 1);
+    assert_eq!(*sink.0.lock().unwrap(), [second]);
+    lock.batch_execute("ROLLBACK").unwrap();
+    assert_eq!(worker.tick(&ctx).await.unwrap(), 1);
+    assert_eq!(*sink.0.lock().unwrap(), [second, first]);
+    assert_eq!(counter(&mut lock, "last_flush_id"), second);
+}

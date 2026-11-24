@@ -17,6 +17,8 @@ mod clickhouse_impl;
 #[cfg(feature = "analytics-duckdb")]
 mod duckdb_impl;
 mod events;
+#[cfg(feature = "diesel-backend")]
+pub mod flusher;
 mod metrics;
 mod models;
 mod traits;

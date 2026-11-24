@@ -125,6 +125,10 @@ GRANT USAGE ON SCHEMA mp_auth, mp_audit, mp_analytics, mp_notify, mp_release TO 
 -- The platform TTL worker owns bounded cleanup of expired idempotency records.
 GRANT DELETE ON mp_platform.idempotency_key TO mp_platform_worker;
 
+-- Analytics workers may read only the retention limit of a tenant's plan.
+REVOKE EXECUTE ON FUNCTION mp_analytics.retention_plans(uuid[]) FROM PUBLIC, mp_analytics_app;
+GRANT EXECUTE ON FUNCTION mp_analytics.retention_plans(uuid[]) TO mp_analytics_worker;
+
 -- IM set (feature `im`, db/migrations/im 0100_ab_im_baseline, ADR-0007): only when schema ab_im exists. Roles follow the
 -- upstream ab_im_rls template: ab_im_app single writer (DML), ab_im_worker cross-tenant jobs (member of ab_im_app,
 -- RLS p_worker_all), ab_im_readonly reader; operators read through mp_ops_readonly (p_ops_read). IM code resolves its

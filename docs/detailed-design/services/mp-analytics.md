@@ -88,13 +88,15 @@ writer.write_batch_idempotent(&[event]).await?; // writer 是 &dyn AnalyticsWrit
 ## 5. Outbox worker `analytics_flusher`
 
 1. 租约名 `analytics_flusher`（全局唯一持有者；DuckDB 单写者规则由此保证）。
-2. `SELECT id, tenant_id, event, ts, payload FROM analytics_outbox WHERE flushed_at IS NULL ORDER BY id LIMIT 1000 FOR UPDATE SKIP LOCKED`。
+2. `SELECT id, created_at, tenant_id, event, ts, payload FROM analytics_outbox WHERE flushed_at IS NULL AND next_attempt_at <= now ORDER BY id, created_at LIMIT 1000 FOR UPDATE SKIP LOCKED`。
 3. 归一化为 `NormalizedAnalyticsEvent`。失败行标 `flushed_at=now` 并增加 `backend_state['poison_count']`，同批的有效记录继续处理。
-4. `active = backend_state['active_backend']`（`none|duckdb|clickhouse`）；`dual = backend_state['dual_write_until'] > now` 时同时写 `secondary`。
+4. 本阶段由进程配置选择 `none`、`duckdb` 或 `clickhouse`。运行期热切换和双写由 §10 的后端切换流程接入。
 5. 幂等批写由后端记录 `last_flush_id`（DuckDB 表 `_meta`、ClickHouse 表 `mp_flush_log`）。对于低于或等于水位的部分，按已写入的 outbox ID 跳过重放。PostgreSQL 事务可能在较大的 ID 已处理后才提交较小的 ID，后续批次仍需写入这些迟到事件。
 6. 成功 → 按本次实际写入后端的 outbox ID 标记 `flushed_at=now` 并推进 `backend_state['last_flush_id']`。失败 → 不标记、退避（1s→60s），`AnalyticsUnavailable` 仅影响查询，不影响写入路径（业务写 outbox 照常）。
 7. `none` 后端：直接标 flushed（数据保留 7 天，可回填）。
-8. 清理：`flushed_at < now − 7d` 由按月分区 drop（schema §13）+ 当月分区内批删。
+8. 清理：`flushed_at < now − 7d` 的已处理行可按月分区移除（schema §13）。flusher 在批次未满时执行有界行级清理，并移除超过保留窗口且已无关联记录的去重键。
+
+flusher 在带租约栅栏的 PostgreSQL 事务内锁定行，并对外部批写设置 10 秒限时。后端失败时，有效行按各自 `attempts` 安排 1 秒至 60 秒退避，同批坏消息仍可被确认。用 `(id, created_at)` 精确更新主键，允许跳过其他事务锁定的行。套餐通过仅授权给 `mp_analytics_worker` 的 `retention_plans(uuid[])` 获取，适配器使用 `NonZeroU16` 表示保留天数。
 
 `PostgresOutboxWriter::write_analytics` 在业务 `TenantTx` 内写 outbox。0021 的 `BEFORE INSERT` 触发器在 `(tenant_id, dedup_key)` 上执行 `ON CONFLICT DO NOTHING`，键为空的计数事件照常写入。触发器对已有 outbox 历史逐键补登记，无需迁移时扫描整表。业务回滚同时撤销事件与键登记。键清理由 10.5 跟随 outbox 保留期执行。
 

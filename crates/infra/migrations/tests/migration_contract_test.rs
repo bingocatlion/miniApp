@@ -371,3 +371,16 @@ fn migration_0021_contract_test() {
         ],
     );
 }
+
+/// Analytics retention reads only tenant limits through the worker's narrow routine.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0022_contract_test() {
+    contract(22, &[
+        "to_regprocedure('mp_analytics.retention_plans(uuid[])') IS NOT NULL",
+        "has_function_privilege('mp_analytics_worker', 'mp_analytics.retention_plans(uuid[])', 'EXECUTE')",
+        "NOT has_function_privilege('mp_analytics_app', 'mp_analytics.retention_plans(uuid[])', 'EXECUTE')",
+        "NOT has_function_privilege('mp_dist_app', 'mp_analytics.retention_plans(uuid[])', 'EXECUTE')",
+        "NOT has_table_privilege('mp_analytics_worker', 'mp_saas.tenant_plan', 'SELECT')",
+    ], &["to_regprocedure('mp_analytics.retention_plans(uuid[])') IS NULL"]);
+}
