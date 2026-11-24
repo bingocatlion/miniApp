@@ -24,6 +24,8 @@ pub enum StorageError {
     PartNotFound { upload_id: String, part_number: i32 },
     /// 分片数据不完整
     IncompleteParts { expected: i32, actual: i32 },
+    /// The supplied multipart receipts no longer identify the current parts.
+    PartReceiptMismatch,
     /// 预签名URL错误
     PresignedUrlError(String),
     /// S3 错误
@@ -55,6 +57,7 @@ impl fmt::Display for StorageError {
             StorageError::IncompleteParts { expected, actual } => {
                 write!(f, "Incomplete parts: expected {}, got {}", expected, actual)
             }
+            StorageError::PartReceiptMismatch => write!(f, "multipart part receipt mismatch"),
             StorageError::PresignedUrlError(msg) => write!(f, "Presigned URL error: {}", msg),
             #[cfg(feature = "s3-storage")]
             StorageError::S3Error(msg) => write!(f, "S3 error: {}", msg),

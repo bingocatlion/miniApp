@@ -69,7 +69,7 @@ catalog `dev.versions.upload_sessions.create/complete/abort`，复用 `mp_file.u
 
 1. `create{version_name, size, sha256, release_notes?, declared_*}`：同 §6 第 1 步的预检（`size` 对套餐 `max_total_pkg_mb`）；`StorageBackend::init_multipart(bucket, key)`；`part_size = 8 MiB`；`upload_session(miniapp_id, user_id=NULL, file_id=NULL, storage_upload_id, part_size, total_size=size, sha256, expires_at=now+24h)`；`purpose='package'`，版本元数据（`version_name`、`release_notes`、`declared_*`、`uploaded_by`、`storage_key`）存 `upload_session.meta`（schema §11）；返回 `{upload_ref, part_size, parts[{n, url = generate_presigned_part_url(…, 1h)}]}`。`(miniapp_id, version_name)` 在会话期间以 Redis `SET NX mp:verup:{miniapp}:{version_name}` 占位，防止并发同名。
 2. 客户端直传各分片到对象存储（不经 mp-server）。
-3. `complete{etags[]}`：`complete_multipart`；`get_metadata` 校验总大小 = `total_size`；sha256 由校验 worker 第 1 步复核（服务端不在请求内重读整包）；之后与 §6 第 5、6 步相同（建 `package_artifact`、`miniapp_version(validating)`、`reserve(StorageBytes)`），`upload_session.state=completed`。分片不齐 → `FileUploadIncomplete`（1603）。
+3. `complete{etags[]}`：完成服务核对分片、合并对象并验证 `total_size`。存在预期 SHA-256 时，以流式读取校验合并结果。校验通过后，在会话事务中执行 §6 第 5、6 步（建 `package_artifact`、`miniapp_version(validating)`、`reserve(StorageBytes)`），写入首次响应并将会话置为 `completed`。后续包校验 worker 复核 SHA-256。分片不齐或大小不符返回 1603。SHA-256 不符时删除合并对象并返回 1001。
 4. `abort`：`abort_multipart`，`state=aborted`。`upload_session_reaper` worker：`open AND expires_at < now` → `abort_multipart` + `expired`（state-machines §9）。
 
 ## 7. 包校验算法（`PackageValidator::validate`）

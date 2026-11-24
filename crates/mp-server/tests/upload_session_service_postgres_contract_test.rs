@@ -14,7 +14,7 @@ use mp_server::{
         UploadPurpose, UploadSessionRepository, UploadSessionState,
     },
     schema::mp_file::upload_session,
-    services::upload_session::{CreateUploadSession, UploadSessionService},
+    services::upload_session::{CreateUploadSession, UploadSessionScope, UploadSessionService},
     storage::{FileStorage, ObjectKey},
 };
 use tempfile::TempDir;
@@ -25,14 +25,27 @@ const TENANT: Uuid = Uuid::from_u128(100);
 const APP: Uuid = Uuid::from_u128(101);
 const VERSION: Uuid = Uuid::from_u128(102);
 const BUCKET: &str = "packages";
+const PACKAGE_SCOPE: UploadSessionScope = UploadSessionScope {
+    tenant_id: TENANT,
+    miniapp_id: APP,
+    purpose: UploadPurpose::Package,
+    user_id: None,
+};
 
 /// Creates a private local bucket and a pool restricted to the file app role.
 fn fixture(signed: bool) -> (DbPool, TempDir, FileStorage) {
-    let pool = pg_test_db::fresh_pool("upload_session_service", 1);
-    pool.get()
-        .unwrap()
-        .batch_execute("SET ROLE mp_file_app")
-        .unwrap();
+    fixture_with_pool_size(signed, 1)
+}
+
+/// Assigns the restricted file role to each independent connection.
+fn fixture_with_pool_size(signed: bool, pool_size: u32) -> (DbPool, TempDir, FileStorage) {
+    let pool = pg_test_db::fresh_pool("upload_session_service", pool_size);
+    {
+        let mut connections: Vec<_> = (0..pool_size).map(|_| pool.get().unwrap()).collect();
+        for connection in &mut connections {
+            connection.batch_execute("SET ROLE mp_file_app").unwrap();
+        }
+    }
     let scratch = tempfile::tempdir().unwrap();
     let mut filesystem = FileSystemConfig {
         storage_mode: StorageModeConfig::Local,
@@ -92,6 +105,460 @@ fn assert_no_uploads(pool: &DbPool, scratch: &TempDir) {
     let parts = scratch.path().join(BUCKET).join(".parts");
     if parts.exists() {
         assert!(std::fs::read_dir(parts).unwrap().next().is_none());
+    }
+}
+
+/// Looks up the session through the file app's tenant transaction.
+fn read_session(
+    pool: &DbPool,
+    id: Uuid,
+) -> mp_server::repository::diesel_impl::upload_session::UploadSession {
+    UploadSessionRepository::find(&mut pool.get().unwrap(), TENANT, id)
+        .unwrap()
+        .unwrap()
+}
+
+/// Missing uploads remain open with the existing parts available for retry.
+#[tokio::test]
+async fn should_leave_an_upload_open_when_a_part_is_missing() {
+    // given
+    let (pool, _scratch, storage) = fixture(true);
+    let backend = storage.backend();
+    let service = UploadSessionService::new(pool.clone(), backend.clone());
+    let request = package();
+    let key = request.key.clone();
+    let created = service.create(TENANT, request).await.unwrap();
+    let upload_id = read_session(&pool, created.id)
+        .data
+        .storage_upload_id
+        .unwrap();
+    let first = backend
+        .upload_part(
+            BUCKET,
+            key.as_str(),
+            &upload_id,
+            1,
+            vec![1; 8 * MIB as usize],
+        )
+        .await
+        .unwrap();
+    let third = backend
+        .upload_part(
+            BUCKET,
+            key.as_str(),
+            &upload_id,
+            3,
+            vec![3; 4 * MIB as usize],
+        )
+        .await
+        .unwrap();
+
+    // when
+    let error = service
+        .complete(
+            PACKAGE_SCOPE,
+            created.id,
+            vec![first.etag, third.etag],
+            |_, _, _| {
+                panic!("incomplete uploads never reach the business callback");
+            },
+        )
+        .await
+        .unwrap_err();
+
+    // then
+    assert_eq!(error.code.code(), 1603);
+    assert_eq!(
+        read_session(&pool, created.id).state,
+        UploadSessionState::Open
+    );
+    assert_eq!(
+        backend
+            .list_parts(BUCKET, key.as_str(), &upload_id)
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
+    assert!(!backend.exists(BUCKET, key.as_str()).await.unwrap());
+}
+
+/// Valid receipts for bytes of the wrong length leave the multipart upload available.
+#[tokio::test]
+async fn should_leave_an_upload_open_when_its_parts_have_the_wrong_total_size() {
+    // given
+    let (pool, _scratch, storage) = fixture(true);
+    let backend = storage.backend();
+    let service = UploadSessionService::new(pool.clone(), backend.clone());
+    let request = CreateUploadSession {
+        total_size: 4,
+        sha256: None,
+        ..package()
+    };
+    let key = request.key.clone();
+    let created = service.create(TENANT, request).await.unwrap();
+    let upload_id = read_session(&pool, created.id)
+        .data
+        .storage_upload_id
+        .unwrap();
+    let part = backend
+        .upload_part(BUCKET, key.as_str(), &upload_id, 1, b"bad".to_vec())
+        .await
+        .unwrap();
+
+    // when
+    let error = service
+        .complete(PACKAGE_SCOPE, created.id, vec![part.etag], |_, _, _| {
+            panic!("a wrong-sized upload cannot publish");
+        })
+        .await
+        .unwrap_err();
+
+    // then
+    assert_eq!(error.code.code(), 1603);
+    assert_eq!(
+        read_session(&pool, created.id).state,
+        UploadSessionState::Open
+    );
+    assert_eq!(
+        backend
+            .list_parts(BUCKET, key.as_str(), &upload_id)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(!backend.exists(BUCKET, key.as_str()).await.unwrap());
+}
+
+/// A checksum mismatch removes the merged object before returning the client error.
+#[tokio::test]
+async fn should_remove_the_merged_object_when_its_sha256_does_not_match() {
+    // given
+    let (pool, _scratch, storage) = fixture(true);
+    let backend = storage.backend();
+    let service = UploadSessionService::new(pool.clone(), backend.clone());
+    let request = CreateUploadSession {
+        total_size: 4,
+        ..package()
+    };
+    let key = request.key.clone();
+    let created = service.create(TENANT, request).await.unwrap();
+    let upload_id = read_session(&pool, created.id)
+        .data
+        .storage_upload_id
+        .unwrap();
+    let part = backend
+        .upload_part(BUCKET, key.as_str(), &upload_id, 1, b"data".to_vec())
+        .await
+        .unwrap();
+
+    // when
+    let error = service
+        .complete(PACKAGE_SCOPE, created.id, vec![part.etag], |_, _, _| {
+            panic!("mismatched objects never reach the business callback");
+        })
+        .await
+        .unwrap_err();
+
+    // then
+    assert_eq!(error.code.code(), 1001);
+    assert!(!backend.exists(BUCKET, key.as_str()).await.unwrap());
+    assert!(backend
+        .list_parts(BUCKET, key.as_str(), &upload_id)
+        .await
+        .is_err());
+}
+
+/// Updates a genuine tenant quota row on the completion transaction.
+fn add_quota(conn: &mut PgConnection, size: u64) -> Result<(), mp_server::errors::JsonApiError> {
+    use diesel::sql_types::{BigInt, Uuid as SqlUuid};
+    use mp_server::errors::{ErrorCode, JsonApiError};
+
+    diesel::sql_query(concat!(
+        "INSERT INTO mp_file.file_quota_usage (tenant_id, miniapp_id, used_bytes, file_count) ",
+        "VALUES ($1, $2, $3, 1) ON CONFLICT (tenant_id, miniapp_id) DO UPDATE ",
+        "SET used_bytes = file_quota_usage.used_bytes + EXCLUDED.used_bytes, ",
+        "file_count = file_quota_usage.file_count + 1",
+    ))
+    .bind::<SqlUuid, _>(TENANT)
+    .bind::<SqlUuid, _>(APP)
+    .bind::<BigInt, _>(size as i64)
+    .execute(conn)
+    .map_err(|_| JsonApiError::new(ErrorCode::ServiceUnavailable))?;
+    Ok(())
+}
+
+/// Reads the scope's counters from the same PostgreSQL role used by the service.
+fn read_quota(pool: &DbPool) -> Option<(i64, i64)> {
+    use mp_server::{
+        repository::diesel_impl::TenantTx, schema::mp_file::file_quota_usage as table,
+    };
+
+    TenantTx::run(&mut pool.get().unwrap(), TENANT, |conn| {
+        Ok(table::table
+            .filter(table::tenant_id.eq(TENANT))
+            .filter(table::miniapp_id.eq(APP))
+            .select((table::used_bytes, table::file_count))
+            .first(conn)
+            .optional()?)
+    })
+    .unwrap()
+}
+
+/// A retry publishes an already merged object once, and completed calls replay the committed reply.
+#[tokio::test]
+async fn should_recover_a_merged_object_and_replay_completion_without_charging_twice() {
+    use mp_server::errors::{ErrorCode, JsonApiError};
+    use sha2::{Digest, Sha256};
+
+    // given
+    let (pool, _scratch, storage) = fixture(true);
+    let backend = storage.backend();
+    let service = UploadSessionService::new(pool.clone(), backend.clone());
+    let request = CreateUploadSession {
+        total_size: 4,
+        sha256: Some(Sha256::digest(b"data").into()),
+        ..package()
+    };
+    let key = request.key.clone();
+    let created = service.create(TENANT, request).await.unwrap();
+    let upload_id = read_session(&pool, created.id)
+        .data
+        .storage_upload_id
+        .unwrap();
+    let part = backend
+        .upload_part(BUCKET, key.as_str(), &upload_id, 1, b"data".to_vec())
+        .await
+        .unwrap();
+
+    // when
+    let error = mp_server::assert_tenant_predicate!(pool, {
+        service
+            .complete(
+                PACKAGE_SCOPE,
+                created.id,
+                vec![part.etag.clone()],
+                |conn, _, object| {
+                    add_quota(conn, object.size)?;
+                    Err(JsonApiError::new(ErrorCode::ServiceUnavailable))
+                },
+            )
+            .await
+            .unwrap_err()
+    });
+
+    // then
+    assert_eq!(error.code.code(), 1003);
+    assert!(read_quota(&pool).is_none());
+    assert_eq!(
+        read_session(&pool, created.id).state,
+        UploadSessionState::Open
+    );
+    assert_eq!(
+        backend.download(BUCKET, key.as_str()).await.unwrap(),
+        b"data"
+    );
+    let reply = service
+        .complete(
+            PACKAGE_SCOPE,
+            created.id,
+            vec![part.etag],
+            |conn, session, object| {
+                add_quota(conn, object.size)?;
+                Ok(serde_json::json!({"id": session.id, "size": object.size}))
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(reply, serde_json::json!({"id": created.id, "size": 4}));
+    let replay = service
+        .complete(PACKAGE_SCOPE, created.id, Vec::new(), |_, _, _| {
+            panic!("completed replay cannot execute the business callback");
+        })
+        .await
+        .unwrap();
+    assert_eq!(replay, reply);
+    assert_eq!(read_quota(&pool), Some((4, 1)));
+    let stored = read_session(&pool, created.id);
+    assert_eq!(stored.state, UploadSessionState::Completed);
+    assert_eq!(stored.parts_done, [1]);
+}
+
+/// Competing connections commit one set of business writes and share the same response.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn should_publish_once_when_two_connections_complete_the_same_upload() {
+    // given
+    let (pool, _scratch, storage) = fixture_with_pool_size(true, 2);
+    let backend = storage.backend();
+    let service = UploadSessionService::new(pool.clone(), backend.clone());
+    let request = CreateUploadSession {
+        total_size: 4,
+        sha256: None,
+        ..package()
+    };
+    let key = request.key.clone();
+    let created = service.create(TENANT, request).await.unwrap();
+    let upload_id = read_session(&pool, created.id)
+        .data
+        .storage_upload_id
+        .unwrap();
+    let part = backend
+        .upload_part(BUCKET, key.as_str(), &upload_id, 1, b"data".to_vec())
+        .await
+        .unwrap();
+
+    // when
+    let (left, right) = tokio::join!(
+        service.complete(
+            PACKAGE_SCOPE,
+            created.id,
+            vec![part.etag.clone()],
+            |conn, _, object| {
+                add_quota(conn, object.size)?;
+                Ok(serde_json::json!({"publisher": 1}))
+            }
+        ),
+        service.complete(
+            PACKAGE_SCOPE,
+            created.id,
+            vec![part.etag],
+            |conn, _, object| {
+                add_quota(conn, object.size)?;
+                Ok(serde_json::json!({"publisher": 2}))
+            }
+        ),
+    );
+
+    // then
+    assert_eq!(left.unwrap(), right.unwrap());
+    assert_eq!(read_quota(&pool), Some((4, 1)));
+    assert_eq!(
+        read_session(&pool, created.id).state,
+        UploadSessionState::Completed
+    );
+}
+
+/// An upload session cannot publish over or cancel a pre-existing destination.
+#[tokio::test]
+async fn should_preserve_the_preexisting_object_when_an_upload_uses_its_key() {
+    // given
+    let (pool, _scratch, storage) = fixture(true);
+    let backend = storage.backend();
+    let service = UploadSessionService::new(pool.clone(), backend.clone());
+    let request = CreateUploadSession {
+        total_size: 4,
+        sha256: None,
+        ..package()
+    };
+    let key = request.key.clone();
+    backend
+        .upload(BUCKET, key.as_str(), b"old!".to_vec(), None)
+        .await
+        .unwrap();
+    let created = service.create(TENANT, request).await.unwrap();
+    let upload_id = read_session(&pool, created.id)
+        .data
+        .storage_upload_id
+        .unwrap();
+    let part = backend
+        .upload_part(BUCKET, key.as_str(), &upload_id, 1, b"new!".to_vec())
+        .await
+        .unwrap();
+
+    // when
+    let error = service
+        .complete(PACKAGE_SCOPE, created.id, vec![part.etag], |_, _, _| {
+            panic!("a conflicting upload cannot publish");
+        })
+        .await
+        .unwrap_err();
+    service.abort(PACKAGE_SCOPE, created.id).await.unwrap();
+
+    // then
+    assert_eq!(error.code.code(), 3900);
+    assert_eq!(
+        read_session(&pool, created.id).state,
+        UploadSessionState::Aborted
+    );
+    assert_eq!(
+        backend.download(BUCKET, key.as_str()).await.unwrap(),
+        b"old!"
+    );
+}
+
+/// Canceling removes the scoped upload or a merged object awaiting its transaction.
+#[tokio::test]
+async fn should_abort_the_scoped_upload_and_reject_later_completion() {
+    use mp_server::errors::{ErrorCode, JsonApiError};
+
+    let (pool, _scratch, storage) = fixture(true);
+    let backend = storage.backend();
+    let service = UploadSessionService::new(pool.clone(), backend.clone());
+    for merged in [false, true] {
+        // given
+        let request = CreateUploadSession {
+            total_size: 4,
+            sha256: None,
+            ..package()
+        };
+        let key = request.key.clone();
+        let created = service.create(TENANT, request).await.unwrap();
+        let upload_id = read_session(&pool, created.id)
+            .data
+            .storage_upload_id
+            .unwrap();
+        let part = backend
+            .upload_part(BUCKET, key.as_str(), &upload_id, 1, b"data".to_vec())
+            .await
+            .unwrap();
+        if merged {
+            let failure = service
+                .complete(PACKAGE_SCOPE, created.id, vec![part.etag], |_, _, _| {
+                    Err(JsonApiError::new(ErrorCode::ServiceUnavailable))
+                })
+                .await
+                .unwrap_err();
+            assert_eq!(failure.code.code(), 1003);
+            assert!(backend.exists(BUCKET, key.as_str()).await.unwrap());
+        }
+        let other_app = UploadSessionScope {
+            miniapp_id: Uuid::from_u128(201),
+            ..PACKAGE_SCOPE
+        };
+        assert_eq!(
+            service
+                .abort(other_app, created.id)
+                .await
+                .unwrap_err()
+                .code
+                .code(),
+            1002
+        );
+
+        // when
+        service.abort(PACKAGE_SCOPE, created.id).await.unwrap();
+
+        // then
+        service.abort(PACKAGE_SCOPE, created.id).await.unwrap();
+        assert_eq!(
+            read_session(&pool, created.id).state,
+            UploadSessionState::Aborted
+        );
+        assert!(backend
+            .list_parts(BUCKET, key.as_str(), &upload_id)
+            .await
+            .is_err());
+        assert!(!backend.exists(BUCKET, key.as_str()).await.unwrap());
+        let error = service
+            .complete(PACKAGE_SCOPE, created.id, Vec::new(), |_, _, _| {
+                panic!("an aborted upload cannot publish");
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(error.code.code(), 1001);
+        assert_eq!(error.details.unwrap()["reason"], "session_not_open");
     }
 }
 

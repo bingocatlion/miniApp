@@ -3,17 +3,27 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, TimeDelta, Utc};
+use diesel::PgConnection;
 use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
+use tokio::io::AsyncReadExt;
+use tokio::runtime::Handle;
 use uuid::Uuid;
 
 use crate::{
     db::DbPool,
-    errors::{AppError, ErrorCode},
+    errors::{AppError, ErrorCode, JsonApiError},
     repository::{
-        diesel_impl::upload_session::{NewUploadSession, UploadPurpose, UploadSessionRepository},
+        diesel_impl::upload_session::{
+            NewUploadSession, UploadPurpose, UploadSession, UploadSessionRepository,
+            UploadSessionState, COMPLETION_INTENT,
+        },
+        diesel_impl::TenantTx,
         RepositoryError,
     },
-    storage::{ObjectKey, PresignedUrl, StorageBackend, MAX_MULTIPART_PARTS},
+    storage::{
+        ObjectKey, PartInfo, PresignedUrl, StorageBackend, StorageError, MAX_MULTIPART_PARTS,
+    },
 };
 
 const MIB: u64 = 1024 * 1024;
@@ -23,6 +33,7 @@ const MAX_PART_SIZE: u64 = 64 * MIB;
 const MAX_PACKAGE_SIZE: u64 = 100_000_000;
 const SESSION_TTL: TimeDelta = TimeDelta::hours(24);
 const PART_URL_TTL_SECONDS: u64 = 60 * 60;
+const COMPLETION_REPLY: &str = "_mp_completion_reply";
 
 /// One upload and the size policy selected by the caller for its purpose.
 pub struct CreateUploadSession {
@@ -54,6 +65,24 @@ pub struct CreatedUploadSession {
     pub parts: Vec<UploadPartUrl>,
 }
 
+/// The application and optional user authorized to operate on a stored session.
+#[derive(Clone, Copy)]
+pub struct UploadSessionScope {
+    pub tenant_id: Uuid,
+    pub miniapp_id: Uuid,
+    pub purpose: UploadPurpose,
+    /// When set, only the file's owning user can operate on the session.
+    pub user_id: Option<Uuid>,
+}
+
+/// The verified object passed to the caller's transactional completion hook.
+pub struct CompletedUpload {
+    pub bucket: String,
+    pub key: String,
+    pub size: u64,
+    pub etag: Option<String>,
+}
+
 /// Coordinates the multipart backend and PostgreSQL session repository.
 #[derive(Clone)]
 pub struct UploadSessionService {
@@ -65,6 +94,273 @@ impl UploadSessionService {
     /// Uses a shared storage backend and a database pool.
     pub fn new(pool: DbPool, storage: Arc<dyn StorageBackend>) -> Self {
         Self { pool, storage }
+    }
+
+    /// Completes an upload and commits its business response with the terminal state.
+    pub async fn complete<F>(
+        &self,
+        scope: UploadSessionScope,
+        id: Uuid,
+        etags: Vec<String>,
+        publish: F,
+    ) -> Result<Value, JsonApiError>
+    where
+        F: FnOnce(
+                &mut PgConnection,
+                &UploadSession,
+                &CompletedUpload,
+            ) -> Result<Value, JsonApiError>
+            + Send
+            + 'static,
+    {
+        let preparation_tags = etags.clone();
+        if let Some(reply) = self
+            .with_locked_session(scope, id, move |service, rt, conn, session| {
+                service.prepare_completion(rt, conn, session, &preparation_tags)
+            })
+            .await?
+        {
+            return Ok(reply);
+        }
+        self.with_locked_session(scope, id, move |service, rt, conn, session| {
+            service.finish_completion(rt, conn, session, &etags, publish)
+        })
+        .await?
+    }
+
+    /// Cancels the backend upload and records the aborted state.
+    pub async fn abort(&self, scope: UploadSessionScope, id: Uuid) -> Result<(), JsonApiError> {
+        self.with_locked_session(scope, id, |service, runtime, conn, mut session| {
+            match session.state {
+                UploadSessionState::Aborted => return Ok(()),
+                UploadSessionState::Open => {}
+                _ => return Err(session_not_open().into()),
+            }
+            let owns_destination = completion_intent(&session)?.is_some();
+            let target = UploadTarget::from_session(&session)?;
+            runtime
+                .block_on(service.storage.abort_multipart(target.bucket, target.key, target.upload_id))
+                .map_err(|_| operation_unavailable("abort"))?;
+            if owns_destination {
+                runtime.block_on(service.discard_object(&target))?;
+            }
+            clear_completion_intent(&mut session);
+            session.state = UploadSessionState::Aborted;
+            UploadSessionRepository::save_locked(conn, &session)?;
+            tracing::debug!(target: "storage.upload_session", session_id = %session.id, "aborted multipart session");
+            Ok(())
+        })
+        .await
+    }
+
+    /// Runs a scoped operation against a row locked until its transaction concludes.
+    async fn with_locked_session<T, F>(
+        &self,
+        scope: UploadSessionScope,
+        id: Uuid,
+        operate: F,
+    ) -> Result<T, JsonApiError>
+    where
+        T: Send + 'static,
+        F: FnOnce(
+                &Self,
+                &Handle,
+                &mut PgConnection,
+                UploadSession,
+            ) -> Result<T, UploadOperationError>
+            + Send
+            + 'static,
+    {
+        let service = self.clone();
+        let runtime = Handle::current();
+        tokio::task::spawn_blocking(move || {
+            let mut conn = service
+                .pool
+                .get()
+                .map_err(|_| UploadOperationError::Database)?;
+            TenantTx::run_with(&mut conn, scope.tenant_id, |conn| {
+                let row = UploadSessionRepository::find_locked(conn, scope.tenant_id, id)?;
+                operate(&service, &runtime, conn, scope.authorize(row)?)
+            })
+        })
+        .await
+        .map_err(|_| operation_unavailable("locked_task"))?
+        .map_err(UploadOperationError::into_api)
+    }
+
+    /// Saves the validated part receipts before any external merge can take place.
+    fn prepare_completion(
+        &self,
+        runtime: &Handle,
+        conn: &mut PgConnection,
+        mut session: UploadSession,
+        etags: &[String],
+    ) -> Result<Option<Value>, UploadOperationError> {
+        if let Some(reply) = completed_reply(&session)? {
+            return Ok(Some(reply));
+        }
+        require_open(&session)?;
+        let target = UploadTarget::from_session(&session)?;
+        if let Some(parts) = completion_intent(&session)? {
+            if runtime.block_on(self.object_exists(&target))? {
+                validate_parts(&session, &parts, etags)?;
+                return Ok(None);
+            }
+        } else if UploadSessionRepository::destination_reserved(
+            conn,
+            &session,
+            target.bucket,
+            target.key,
+        )? || runtime.block_on(self.object_exists(&target))?
+        {
+            return Err(JsonApiError::new(ErrorCode::RequestConflict).into());
+        }
+        let parts = runtime.block_on(self.inspect_parts(&session, &target, etags))?;
+        session.parts_done = parts.iter().map(|part| part.part_number).collect();
+        session.data.meta[COMPLETION_INTENT] =
+            serde_json::to_value(parts).map_err(|_| operation_unavailable("encode_intent"))?;
+        UploadSessionRepository::save_locked(conn, &session)?;
+        Ok(None)
+    }
+
+    /// Reconciles a prepared merge, runs business writes, and commits the replay response.
+    fn finish_completion<F>(
+        &self,
+        runtime: &Handle,
+        conn: &mut PgConnection,
+        mut session: UploadSession,
+        etags: &[String],
+        publish: F,
+    ) -> Result<Result<Value, JsonApiError>, UploadOperationError>
+    where
+        F: FnOnce(
+            &mut PgConnection,
+            &UploadSession,
+            &CompletedUpload,
+        ) -> Result<Value, JsonApiError>,
+    {
+        if let Some(reply) = completed_reply(&session)? {
+            return Ok(Ok(reply));
+        }
+        require_open(&session)?;
+        let target = UploadTarget::from_session(&session)?;
+        let parts = completion_intent(&session)?
+            .ok_or_else(|| JsonApiError::new(ErrorCode::FileUploadIncomplete))?;
+        validate_parts(&session, &parts, etags)?;
+        let parts_done = parts.iter().map(|part| part.part_number).collect();
+        if !runtime.block_on(self.object_exists(&target))? {
+            runtime
+                .block_on(self.storage.complete_multipart(
+                    target.bucket,
+                    target.key,
+                    target.upload_id,
+                    parts,
+                ))
+                .map_err(completion_storage_error)?;
+        }
+        let object = match runtime.block_on(self.verify_completed_object(&session, &target)) {
+            Ok(object) => object,
+            Err(error)
+                if matches!(
+                    error.code,
+                    ErrorCode::InvalidParams | ErrorCode::FileUploadIncomplete
+                ) =>
+            {
+                clear_completion_intent(&mut session);
+                UploadSessionRepository::save_locked(conn, &session)?;
+                return Ok(Err(error));
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let reply = publish(conn, &session, &object)?;
+        clear_completion_intent(&mut session);
+        session.data.meta[COMPLETION_REPLY] = reply.clone();
+        session.parts_done = parts_done;
+        session.state = UploadSessionState::Completed;
+        UploadSessionRepository::save_locked(conn, &session)?;
+        tracing::debug!(target: "storage.upload_session", session_id = %session.id, "completed multipart session");
+        Ok(Ok(reply))
+    }
+
+    /// Checks whether the reserved object is visible to the backend.
+    async fn object_exists(&self, target: &UploadTarget<'_>) -> Result<bool, JsonApiError> {
+        self.storage
+            .exists(target.bucket, target.key)
+            .await
+            .map_err(|_| operation_unavailable("check_destination"))
+    }
+
+    /// Looks up the provider's actual parts and checks the ordered receipt and declared size.
+    async fn inspect_parts(
+        &self,
+        session: &UploadSession,
+        target: &UploadTarget<'_>,
+        etags: &[String],
+    ) -> Result<Vec<PartInfo>, JsonApiError> {
+        let mut parts = self
+            .storage
+            .list_parts(target.bucket, target.key, target.upload_id)
+            .await
+            .map_err(completion_storage_error)?;
+        parts.sort_unstable_by_key(|part| part.part_number);
+        validate_parts(session, &parts, etags)?;
+        Ok(parts)
+    }
+
+    /// Verifies the merged object and discards it if size or the expected checksum differs.
+    async fn verify_completed_object(
+        &self,
+        session: &UploadSession,
+        target: &UploadTarget<'_>,
+    ) -> Result<CompletedUpload, JsonApiError> {
+        let metadata = self
+            .storage
+            .get_metadata(target.bucket, target.key)
+            .await
+            .map_err(|_| operation_unavailable("completed_metadata"))?;
+        if Some(metadata.size) != u64::try_from(session.data.total_size).ok() {
+            self.discard_object(target).await?;
+            return Err(JsonApiError::new(ErrorCode::FileUploadIncomplete));
+        }
+        if let Some(expected) = session.data.sha256 {
+            let mut stream = self
+                .storage
+                .download_stream(target.bucket, target.key)
+                .await
+                .map_err(|_| operation_unavailable("download_checksum"))?;
+            let mut digest = Sha256::new();
+            let mut buffer = vec![0_u8; 64 * 1024];
+            loop {
+                let read = stream
+                    .read(&mut buffer)
+                    .await
+                    .map_err(|_| operation_unavailable("read_checksum"))?;
+                if read == 0 {
+                    break;
+                }
+                digest.update(&buffer[..read]);
+            }
+            let actual: [u8; 32] = digest.finalize().into();
+            if actual != expected {
+                self.discard_object(target).await?;
+                return Err(JsonApiError::new(ErrorCode::InvalidParams)
+                    .with_details(serde_json::json!({"reason":"sha256_mismatch"})));
+            }
+        }
+        Ok(CompletedUpload {
+            bucket: target.bucket.to_owned(),
+            key: target.key.to_owned(),
+            size: metadata.size,
+            etag: metadata.etag,
+        })
+    }
+
+    /// Deletes an object owned by the operation, allowing retries after a successful deletion.
+    async fn discard_object(&self, target: &UploadTarget<'_>) -> Result<(), JsonApiError> {
+        match self.storage.delete(target.bucket, target.key).await {
+            Ok(()) | Err(StorageError::NotFound(_)) => Ok(()),
+            Err(_) => Err(operation_unavailable("discard_object")),
+        }
     }
 
     /// Starts the multipart upload and persists an open session.
@@ -164,6 +460,8 @@ impl UploadSessionService {
             });
         }
         let mut meta = std::mem::take(&mut request.meta);
+        meta.remove(COMPLETION_INTENT);
+        meta.remove(COMPLETION_REPLY);
         meta.insert("bucket".into(), request.bucket.as_str().into());
         meta.insert("storage_key".into(), request.key.as_str().into());
         let draft = NewUploadSession {
@@ -194,6 +492,198 @@ impl UploadSessionService {
             parts,
         })
     }
+}
+
+/// Separates API errors from database failures while the tenant transaction rolls back.
+enum UploadOperationError {
+    Client(JsonApiError),
+    Database,
+}
+
+impl From<JsonApiError> for UploadOperationError {
+    /// Preserves the action's response and any structured details.
+    fn from(error: JsonApiError) -> Self {
+        Self::Client(error)
+    }
+}
+
+impl From<RepositoryError> for UploadOperationError {
+    /// Keeps raw database errors out of the public response.
+    fn from(_: RepositoryError) -> Self {
+        Self::Database
+    }
+}
+
+impl From<diesel::result::Error> for UploadOperationError {
+    /// Handles transaction and commit failures through the same sanitized error.
+    fn from(_: diesel::result::Error) -> Self {
+        Self::Database
+    }
+}
+
+impl UploadOperationError {
+    /// Returns the error safe to use from an API handler.
+    fn into_api(self) -> JsonApiError {
+        match self {
+            Self::Client(error) => error,
+            Self::Database => operation_unavailable("locked_database"),
+        }
+    }
+}
+
+/// Reads a stored replay response without re-running business work.
+fn completed_reply(session: &UploadSession) -> Result<Option<Value>, JsonApiError> {
+    if session.state != UploadSessionState::Completed {
+        return Ok(None);
+    }
+    session
+        .data
+        .meta
+        .get(COMPLETION_REPLY)
+        .filter(|_| !session.parts_done.is_empty())
+        .cloned()
+        .map(Some)
+        .ok_or_else(|| operation_unavailable("missing_completion_reply"))
+}
+
+/// Retrieves the validated part receipts retained across a merge and commit.
+fn completion_intent(session: &UploadSession) -> Result<Option<Vec<PartInfo>>, JsonApiError> {
+    let Some(value) = session
+        .data
+        .meta
+        .get(COMPLETION_INTENT)
+        .filter(|_| !session.parts_done.is_empty())
+    else {
+        return Ok(None);
+    };
+    let parts: Vec<PartInfo> = serde_json::from_value(value.clone())
+        .map_err(|_| operation_unavailable("decode_intent"))?;
+    if parts
+        .iter()
+        .map(|part| part.part_number)
+        .ne(session.parts_done.iter().copied())
+    {
+        return Err(operation_unavailable("invalid_intent"));
+    }
+    Ok(Some(parts))
+}
+
+/// Releases the destination after a known invalid or published object.
+fn clear_completion_intent(session: &mut UploadSession) {
+    if let Some(meta) = session.data.meta.as_object_mut() {
+        meta.remove(COMPLETION_INTENT);
+    }
+    session.parts_done.clear();
+}
+
+impl UploadSessionScope {
+    /// Resolves only sessions within the caller's application, purpose, and ownership scope.
+    fn authorize(self, session: Option<UploadSession>) -> Result<UploadSession, JsonApiError> {
+        session
+            .filter(|session| {
+                session.data.miniapp_id == self.miniapp_id
+                    && session.data.purpose == self.purpose
+                    && self
+                        .user_id
+                        .is_none_or(|user| session.data.user_id == Some(user))
+            })
+            .ok_or_else(|| JsonApiError::new(ErrorCode::ResourceNotFound))
+    }
+}
+
+/// The backend location and upload ID persisted at creation.
+struct UploadTarget<'a> {
+    bucket: &'a str,
+    key: &'a str,
+    upload_id: &'a str,
+}
+
+impl<'a> UploadTarget<'a> {
+    /// Reads the backend identity from the trusted session row.
+    fn from_session(session: &'a UploadSession) -> Result<Self, JsonApiError> {
+        let meta = &session.data.meta;
+        let (Some(bucket), Some(key), Some(upload_id)) = (
+            meta["bucket"].as_str(),
+            meta["storage_key"].as_str(),
+            session.data.storage_upload_id.as_deref(),
+        ) else {
+            return Err(operation_unavailable("target"));
+        };
+        Ok(Self {
+            bucket,
+            key,
+            upload_id,
+        })
+    }
+}
+
+/// Rejects operations on terminal or elapsed sessions.
+fn require_open(session: &UploadSession) -> Result<(), JsonApiError> {
+    if session.state == UploadSessionState::Open && Utc::now() < session.data.expires_at {
+        Ok(())
+    } else {
+        Err(session_not_open())
+    }
+}
+
+/// Matches the completed-upload contract for a terminal or elapsed session.
+fn session_not_open() -> JsonApiError {
+    JsonApiError::new(ErrorCode::InvalidParams)
+        .with_details(serde_json::json!({"reason":"session_not_open"}))
+}
+
+/// Requires a contiguous part sequence, matching receipts, and the exact declared size.
+fn validate_parts(
+    session: &UploadSession,
+    parts: &[PartInfo],
+    etags: &[String],
+) -> Result<(), JsonApiError> {
+    let part_size = u64::try_from(session.data.part_size)
+        .ok()
+        .filter(|size| *size > 0)
+        .ok_or_else(|| operation_unavailable("part_size"))?;
+    let total = u64::try_from(session.data.total_size)
+        .ok()
+        .filter(|size| *size > 0)
+        .ok_or_else(|| operation_unavailable("total_size"))?;
+    let count = total.div_ceil(part_size);
+    let part_total = parts
+        .iter()
+        .try_fold(0_u64, |sum, part| sum.checked_add(part.size));
+    if parts.len() as u64 != count
+        || parts.len() != etags.len()
+        || part_total != Some(total)
+        || parts
+            .iter()
+            .zip(etags)
+            .enumerate()
+            .any(|(index, (part, etag))| {
+                part.part_number != index as i32 + 1
+                    || part.etag.is_empty()
+                    || part.etag.trim_matches('"') != etag.trim_matches('"')
+            })
+    {
+        return Err(JsonApiError::new(ErrorCode::FileUploadIncomplete));
+    }
+    Ok(())
+}
+
+/// Keeps missing parts distinct from infrastructure errors without exposing provider details.
+fn completion_storage_error(error: StorageError) -> JsonApiError {
+    match error {
+        StorageError::MultipartError(_)
+        | StorageError::PartNotFound { .. }
+        | StorageError::IncompleteParts { .. }
+        | StorageError::PartReceiptMismatch
+        | StorageError::NotFound(_) => JsonApiError::new(ErrorCode::FileUploadIncomplete),
+        _ => operation_unavailable("storage"),
+    }
+}
+
+/// Reports the failing phase without logging credentials, paths, or signed URLs.
+fn operation_unavailable(phase: &'static str) -> JsonApiError {
+    tracing::warn!(target: "storage.upload_session", phase, "multipart session operation failed");
+    JsonApiError::new(ErrorCode::ServiceUnavailable)
 }
 
 impl CreateUploadSession {

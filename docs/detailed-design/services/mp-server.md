@@ -307,6 +307,8 @@ Source 映射：search 的完成标记为 `processed_at`，analytics 为 `flushe
 
 分片创建可调用 `UploadSessionService::new(pool, file_storage.backend()).create(tenant_id, request).await?`。请求使用 `ObjectKey` 构造目标，由业务调用方填写该用途的 `max_total_size`。20 MiB 包按默认 8 MiB 切分返回三条编号连续的 PUT URL，每条有效一小时，会话有效 24 小时。仓储元数据中的 `bucket` 和 `storage_key` 由创建服务根据目标设置。
 
+完成可调用 `service.complete(scope, upload_id, etags, publish).await?`，其中 `scope` 包含租户、小程序、用途和可选用户。按分片编号升序传递 ETag。回调 `publish(conn, session, object)` 在会话事务中写文件和配额并返回业务响应。服务保存首次提交的响应供重试回放。客户端取消可调用 `service.abort(scope, upload_id).await?`。完成和取消通过同一会话行锁协调。
+
 `StorageBackend::generate_presigned_{upload,download,part}_url` 返回客户端直接请求的 HTTP 方法、URL 与过期时间。直连 S3 返回原生 URL。配置应用签名的本地与代理 S3 将 URL 发往 `/api/v1/storage/transfer`，读取用 GET，写对象或分片用 PUT，分片响应返回 `ETag`。入口先校验签名和作用域，再访问存储。上传体受文件大小配置限制。部署参数见 `ops/deployment.md` §7。
 
 ### 14.2 KV 同步 `store`（`open.store.sync.push/pull`，可选能力，P5）

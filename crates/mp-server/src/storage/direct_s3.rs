@@ -17,7 +17,8 @@ use super::error::StorageError;
 use super::traits::StorageBackend;
 use super::types::*;
 use super::utils::{
-    inclusive_range_end, s3_get_object, s3_head_object, s3_multipart_error, s3_object_exists,
+    inclusive_range_end, s3_get_object, s3_head_object, s3_list_parts, s3_multipart_error,
+    s3_object_exists,
 };
 use crate::config::S3StorageConfig;
 
@@ -410,31 +411,7 @@ impl StorageBackend for DirectS3StorageBackend {
         upload_id: &str,
     ) -> Result<Vec<PartInfo>, StorageError> {
         self.validate_bucket(bucket)?;
-
-        let result = self
-            .client
-            .list_parts()
-            .bucket(bucket)
-            .key(file_id)
-            .upload_id(upload_id)
-            .send()
-            .await
-            .map_err(|error| s3_multipart_error(error, upload_id))?;
-
-        let parts = result
-            .parts()
-            .iter()
-            .map(|p| PartInfo {
-                part_number: p.part_number().unwrap_or(0),
-                etag: p
-                    .e_tag()
-                    .map(|s| s.trim_matches('"').to_string())
-                    .unwrap_or_default(),
-                size: p.size().unwrap_or(0) as u64,
-            })
-            .collect();
-
-        Ok(parts)
+        s3_list_parts(&self.client, bucket, file_id, upload_id).await
     }
 
     // ========================================================================

@@ -1973,6 +1973,7 @@ impl FileService {
             StorageError::MultipartError(_) => {
                 AppError::with_message(ErrorCode::General, e.to_string())
             }
+            StorageError::PartReceiptMismatch => AppError::new(ErrorCode::FileUploadIncomplete),
             StorageError::PresignedUrlError(_) => {
                 AppError::with_message(ErrorCode::ServiceUnavailable, e.to_string())
             }

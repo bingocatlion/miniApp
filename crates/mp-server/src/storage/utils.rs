@@ -78,15 +78,58 @@ pub(super) fn s3_multipart_error(
     upload_id: &str,
 ) -> super::StorageError {
     use aws_sdk_s3::error::ProvideErrorMetadata;
-    if error
+    match error
         .as_service_error()
         .and_then(ProvideErrorMetadata::code)
-        == Some("NoSuchUpload")
     {
-        super::StorageError::MultipartError(format!("Upload {upload_id} not found"))
-    } else {
-        super::StorageError::S3Error(error.to_string())
+        Some("NoSuchUpload") => {
+            super::StorageError::MultipartError(format!("Upload {upload_id} not found"))
+        }
+        Some("InvalidPart" | "InvalidPartOrder" | "EntityTooSmall") => {
+            super::StorageError::PartReceiptMismatch
+        }
+        _ => super::StorageError::S3Error(error.to_string()),
     }
+}
+
+/// Reads all native S3 part pages and preserves upload-missing and service errors.
+#[cfg(feature = "s3-storage")]
+pub(super) async fn s3_list_parts(
+    client: &aws_sdk_s3::Client,
+    bucket: &str,
+    file_id: &str,
+    upload_id: &str,
+) -> Result<Vec<super::PartInfo>, super::StorageError> {
+    let mut pages = client
+        .list_parts()
+        .bucket(bucket)
+        .key(file_id)
+        .upload_id(upload_id)
+        .into_paginator()
+        .send();
+    let mut parts = Vec::new();
+    let mut truncated = false;
+    while let Some(result) = pages.next().await {
+        let page = result.map_err(|error| s3_multipart_error(error, upload_id))?;
+        truncated = page.is_truncated().unwrap_or(false);
+        parts.extend(page.parts().iter().map(|part| {
+            super::PartInfo {
+                part_number: part.part_number().unwrap_or(0),
+                etag: part
+                    .e_tag()
+                    .unwrap_or_default()
+                    .trim_matches('"')
+                    .to_owned(),
+                size: part.size().unwrap_or(0) as u64,
+            }
+        }));
+    }
+    if truncated {
+        return Err(super::StorageError::S3Error(
+            "multipart listing ended before the final page".into(),
+        ));
+    }
+    Ok(parts)
 }
 
 /// Resolves a requested end into the last byte returned by a satisfiable range.

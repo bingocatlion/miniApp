@@ -469,6 +469,12 @@ impl StorageBackend for LocalStorageBackend {
             for part in &sorted_parts {
                 let part_path = Self::part_path(&parts_dir, part.part_number);
                 let data = fs::read(&part_path).await?;
+                if (part.size != 0 && part.size != data.len() as u64)
+                    || (!part.etag.is_empty()
+                        && part.etag.trim_matches('"') != calculate_md5(&data))
+                {
+                    return Err(StorageError::PartReceiptMismatch);
+                }
                 context.consume(&data);
                 output.write_all(&data).await?;
                 total_size += data.len() as u64;
@@ -584,6 +590,44 @@ mod tests {
                 policy: crate::config::BucketPolicy::Private,
             }],
         }
+    }
+
+    /// Changing an uploaded part invalidates an earlier completion receipt.
+    #[tokio::test]
+    async fn should_reject_a_local_part_replaced_after_its_receipt_was_read() {
+        // given
+        let scratch = TempDir::new().unwrap();
+        let storage =
+            LocalStorageBackend::new(create_test_config(scratch.path().to_str().unwrap()));
+        let upload = storage
+            .init_multipart("test", "part.dat", None)
+            .await
+            .unwrap();
+        let first = storage
+            .upload_part("test", "part.dat", &upload, 1, b"old".to_vec())
+            .await
+            .unwrap();
+        let current = storage
+            .upload_part("test", "part.dat", &upload, 1, b"new".to_vec())
+            .await
+            .unwrap();
+
+        // when
+        let result = storage
+            .complete_multipart("test", "part.dat", &upload, vec![first])
+            .await;
+
+        // then
+        assert!(
+            result.is_err(),
+            "replaced part must invalidate the previous receipt"
+        );
+        assert!(!storage.exists("test", "part.dat").await.unwrap());
+        let listed = storage
+            .list_parts("test", "part.dat", &upload)
+            .await
+            .unwrap();
+        assert_eq!(listed[0].etag, current.etag);
     }
 
     /// The second backend instance can continue and complete the same multipart upload.

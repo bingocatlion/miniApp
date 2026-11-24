@@ -92,6 +92,75 @@ async fn should_complete_and_abort_multipart_uploads(#[case] mode: StorageModeCo
     storage_contract::multipart_lifecycle(backend.as_ref(), BUCKET, &key).await;
 }
 
+/// Exercises the real S3 requests against a deterministic two-page listing.
+#[cfg(feature = "s3-storage")]
+#[rstest]
+#[case::proxy_s3(StorageModeConfig::ProxyS3)]
+#[case::direct_s3(StorageModeConfig::DirectS3)]
+#[actix_web::test]
+async fn should_list_all_multipart_parts_when_s3_paginates(#[case] mode: StorageModeConfig) {
+    use actix_web::{web, HttpRequest, HttpResponse};
+
+    // given
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let server = HttpServer::new(|| {
+        App::new().route("/{bucket}/{object}", web::get().to(|request: HttpRequest| async move {
+            let second = request.query_string().split('&')
+                .any(|param| param == "part-number-marker=1");
+            let (number, truncated, next) = if second {
+                (2, "false", "")
+            } else {
+                (1, "true", "<NextPartNumberMarker>1</NextPartNumberMarker>")
+            };
+            HttpResponse::Ok().content_type("application/xml").body(format!(
+                "<ListPartsResult><IsTruncated>{truncated}</IsTruncated>{next}<Part><PartNumber>{number}</PartNumber><ETag>part-{number}</ETag><Size>1</Size></Part></ListPartsResult>"
+            ))
+        }))
+    })
+    .workers(1)
+    .listen(listener)
+    .unwrap()
+    .run();
+    let handle = server.handle();
+    actix_web::rt::spawn(server);
+    let mut config = FileSystemConfig {
+        storage_mode: mode,
+        ..Default::default()
+    };
+    config.s3.endpoint = endpoint;
+    config.s3.access_key = "fixture_access".to_owned().into();
+    config.s3.secret_key = "fixture_secret".to_owned().into();
+    config.s3.buckets = vec![BucketConfig {
+        name: BUCKET.into(),
+        policy: BucketPolicy::Private,
+    }];
+    let backend = create_storage_backend(&config);
+
+    // when
+    let parts = backend
+        .list_parts(BUCKET, "parts.bin", "fixture-upload")
+        .await
+        .unwrap();
+    handle.stop(false).await;
+
+    // then
+    assert_eq!(
+        parts
+            .iter()
+            .map(|part| part.part_number)
+            .collect::<Vec<_>>(),
+        [1, 2]
+    );
+    assert_eq!(
+        parts
+            .iter()
+            .map(|part| part.etag.as_str())
+            .collect::<Vec<_>>(),
+        ["part-1", "part-2"]
+    );
+}
+
 /// Serves the same storage configuration and CORS middleware used by the runtime.
 fn transfer_server(
     mode: StorageModeConfig,

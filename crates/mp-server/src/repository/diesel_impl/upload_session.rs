@@ -2,6 +2,7 @@
 
 use chrono::{DateTime, Utc};
 use diesel::prelude::*;
+use diesel::sql_types::{Bool, Text, Uuid as SqlUuid};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -9,6 +10,9 @@ use crate::repository::RepositoryError;
 use crate::schema::mp_file::upload_session;
 
 use super::tenant_tx::TenantTx;
+
+/// Metadata stored before the provider is asked to complete a multipart upload.
+pub(crate) const COMPLETION_INTENT: &str = "_mp_completion_intent";
 
 /// Purpose attached to a multipart upload at creation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,6 +165,84 @@ impl TryFrom<UploadSessionRow> for UploadSession {
 pub struct UploadSessionRepository;
 
 impl UploadSessionRepository {
+    /// Reads and locks an upload inside the caller's tenant transaction.
+    pub(crate) fn find_locked(
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<UploadSession>, RepositoryError> {
+        use upload_session::dsl as table;
+        let row = table::upload_session
+            .filter(table::tenant_id.eq(tenant_id))
+            .filter(table::id.eq(id))
+            .for_update()
+            .select(UploadSessionRow::as_select())
+            .first(conn)
+            .optional()?;
+        row.map(UploadSession::try_from).transpose()
+    }
+
+    /// Serializes reservations for a destination and checks for another open finalization.
+    pub(crate) fn destination_reserved(
+        conn: &mut PgConnection,
+        session: &UploadSession,
+        bucket: &str,
+        key: &str,
+    ) -> Result<bool, RepositoryError> {
+        #[derive(QueryableByName)]
+        struct Reservation {
+            #[diesel(sql_type = Bool)]
+            reserved: bool,
+        }
+
+        diesel::sql_query(concat!(
+            "SELECT pg_advisory_xact_lock(hashtextextended(",
+            "concat('mp_file.upload:', $1::uuid, ':', $2, ':', $3), 0))"
+        ))
+        .bind::<SqlUuid, _>(session.tenant_id)
+        .bind::<Text, _>(bucket)
+        .bind::<Text, _>(key)
+        .execute(conn)?;
+        Ok(diesel::sql_query(concat!(
+            "SELECT EXISTS (SELECT 1 FROM mp_file.upload_session ",
+            "WHERE tenant_id = $1 AND id <> $2 AND state = 'open' ",
+            "AND meta->>'bucket' = $3 AND meta->>'storage_key' = $4 ",
+            "AND cardinality(parts_done) > 0 AND jsonb_exists(meta, $5)) AS reserved"
+        ))
+        .bind::<SqlUuid, _>(session.tenant_id)
+        .bind::<SqlUuid, _>(session.id)
+        .bind::<Text, _>(bucket)
+        .bind::<Text, _>(key)
+        .bind::<Text, _>(COMPLETION_INTENT)
+        .get_result::<Reservation>(conn)?
+        .reserved)
+    }
+
+    /// Persists a guarded update to an open row already locked by the caller.
+    pub(crate) fn save_locked(
+        conn: &mut PgConnection,
+        session: &UploadSession,
+    ) -> Result<(), RepositoryError> {
+        use upload_session::dsl as table;
+        let target = table::upload_session
+            .filter(table::tenant_id.eq(session.tenant_id))
+            .filter(table::id.eq(session.id))
+            .filter(table::state.eq(UploadSessionState::Open.as_db_value()));
+        let updated = diesel::update(target)
+            .set((
+                table::state.eq(session.state.as_db_value()),
+                table::meta.eq(&session.data.meta),
+                table::parts_done.eq(&session.parts_done),
+            ))
+            .execute(conn)?;
+        if updated != 1 {
+            return Err(RepositoryError::NotFound(
+                "locked open upload session".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Creates an open session and returns the inserted row.
     pub fn create(
         conn: &mut PgConnection,
