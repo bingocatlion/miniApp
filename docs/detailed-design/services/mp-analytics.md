@@ -43,14 +43,16 @@ mp-analytics/src/
 | `TenantCreated` / `OrgCreated` / `MemberJoined` | … | `mp-saas` / `mp-developer` | `{kind}:{id}` |
 | 保留 `UserActivity` / `UserRegistration` / `UserLogin` | [搬: `models.rs:11`] | 兼容 | — |
 
+`NormalizedAnalyticsEvent::from_outbox_payload` 按事件名解析表中的限定字段，使用 outbox 行提供的租户、时间与 ID。审核、发布、安装包、授权、登录、IM、租户和组织事件也使用同一批写入口。摘要要求 32 字节十六进制，`TenantCreated.plan` 使用内部套餐 UUID。启动元数据仅保留受限语言标签、SDK 和 Dimina 的数字版本及已知 OS。归一化丢弃其余输入字段，解析错误只返回固定消息，供 flusher 识别无效行。
+
 ## 4. trait 扩展
 
 ```rust
 #[async_trait] pub trait AnalyticsWriter: Send + Sync {          // [搬: traits.rs:13]
     async fn write(&self, event: &AnalyticsEvent) -> Result<(), AnalyticsError>;
     async fn write_batch(&self, events: &[AnalyticsEvent]) -> Result<(), AnalyticsError>;
-    /// [新] 幂等批写：按 outbox id 区间去重（后端记录已写最大 id）
-    async fn write_batch_idempotent(&self, first_id: i64, last_id: i64, events: &[AnalyticsEvent]) -> Result<(), AnalyticsError>;
+    /// 从已排序的 outbox 行派生首尾 ID，并按实际 ID 去重。
+    async fn write_batch_idempotent(&self, events: &[NormalizedAnalyticsEvent]) -> Result<(), AnalyticsError>;
     async fn health(&self) -> Result<(), AnalyticsError>;
 }
 #[async_trait] pub trait AnalyticsReader: Send + Sync {          // [搬: traits.rs:23] 原 4 个方法保留
@@ -62,20 +64,32 @@ mp-analytics/src/
     async fn query_launches(&self, q: &MetricQuery) -> Result<Vec<SeriesPoint>, AnalyticsError>;
     async fn query_update_funnel(&self, q: &MetricQuery) -> Result<UpdateFunnel, AnalyticsError>;
     async fn query_version_distribution(&self, q: &MetricQuery) -> Result<Vec<VersionShare>, AnalyticsError>;
-    async fn query_retention(&self, q: &MetricQuery, days: &[u16] /* 1,7,30 */) -> Result<Vec<RetentionStats>, AnalyticsError>;
+    async fn query_retention(&self, q: &MetricQuery, days: &[u16] /* 1,7,30 */) -> Result<Vec<RetentionCohort>, AnalyticsError>;
     async fn query_active_devices(&self, q: &MetricQuery, grain: Grain /* Day|Month */) -> Result<Vec<SeriesPoint>, AnalyticsError>;
 }
-pub struct MetricQuery { pub tenant_id: Option<Uuid> /* None 仅运营 */, pub app_ids: Option<Vec<String>>,
+pub struct MetricQuery { pub scope: MetricScope, pub app_ids: Option<Vec<String>>,
     pub host_app_id: Option<Uuid>, pub from: NaiveDate, pub to: NaiveDate, pub group_by: GroupBy /* Day|HostApp|Version */ }
 ```
 
 `platform_id` 在本平台语义为 `host_app_id`。
 
+归一化业务事件与已有 `AnalyticsEvent` 用户事件分开建模，保留后者的 `user_id()` 调用。旧查询签名保留，由已有支持这些查询的适配器提供。DuckDB 的异步实现将同步 SQL 交给阻塞线程池。`NoopAnalytics` 接收写入，查询返回配置不可用。
+
+```rust
+use mp_server::analytics::{AnalyticsWriter, NormalizedAnalyticsEvent};
+
+let event = NormalizedAnalyticsEvent::from_outbox_payload(
+    outbox_id, tenant_id, event_time, retention_days, "VersionValidated",
+    serde_json::json!({"app_id": app_id, "result": "pass"}),
+)?;
+writer.write_batch_idempotent(&[event]).await?; // writer 是 &dyn AnalyticsWriter
+```
+
 ## 5. Outbox worker `analytics_flusher`
 
 1. 租约名 `analytics_flusher`（全局唯一持有者；DuckDB 单写者规则由此保证）。
 2. `SELECT id, tenant_id, event, ts, payload FROM analytics_outbox WHERE flushed_at IS NULL ORDER BY id LIMIT 1000 FOR UPDATE SKIP LOCKED`。
-3. 反序列化为 `AnalyticsEvent`；失败行标 `flushed_at=now` 并写 `backend_state['poison_count']++`（不阻塞）。
+3. 归一化为 `NormalizedAnalyticsEvent`。失败行标 `flushed_at=now` 并增加 `backend_state['poison_count']`，同批的有效记录继续处理。
 4. `active = backend_state['active_backend']`（`none|duckdb|clickhouse`）；`dual = backend_state['dual_write_until'] > now` 时同时写 `secondary`。
 5. 幂等批写由后端记录 `last_flush_id`（DuckDB 表 `_meta`、ClickHouse 表 `mp_flush_log`）。对于低于或等于水位的部分，按已写入的 outbox ID 跳过重放。PostgreSQL 事务可能在较大的 ID 已处理后才提交较小的 ID，后续批次仍需写入这些迟到事件。
 6. 成功 → 按本次实际写入后端的 outbox ID 标记 `flushed_at=now` 并推进 `backend_state['last_flush_id']`。失败 → 不标记、退避（1s→60s），`AnalyticsUnavailable` 仅影响查询，不影响写入路径（业务写 outbox 照常）。

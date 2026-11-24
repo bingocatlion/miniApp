@@ -377,7 +377,9 @@ fn duckdb_rejects_the_1001st_result_group() {
 #[cfg(feature = "analytics-clickhouse")]
 #[tokio::test]
 async fn clickhouse_matches_duckdb_for_the_same_events() {
-    use mp_server::analytics::ClickHouseAnalyticsStore;
+    use mp_server::analytics::{
+        AnalyticsReader, AnalyticsWriter, ClickHouseAnalyticsStore, NormalizedAnalyticsEvent,
+    };
 
     let (admin, client, database) = analytics_clickhouse::fixture().await;
     let directory = tempfile::tempdir().unwrap();
@@ -385,14 +387,24 @@ async fn clickhouse_matches_duckdb_for_the_same_events() {
     let ch = ClickHouseAnalyticsStore::open(client.clone(), None)
         .await
         .unwrap();
+    let duck_read: &dyn AnalyticsReader = &duck;
+    let ch_read: &dyn AnalyticsReader = &ch;
+    let duck_write: &dyn AnalyticsWriter = &duck;
+    let ch_write: &dyn AnalyticsWriter = &ch;
+    duck_write.health().await.unwrap();
+    ch_write.health().await.unwrap();
     let Fixture {
         events,
         query,
         today,
     } = fixture();
-    duck.write_batch_idempotent(&events).unwrap();
-    ch.write_batch_idempotent(&events).await.unwrap();
-    ch.write_batch_idempotent(&events).await.unwrap();
+    let normalized: Vec<_> = events.iter().map(NormalizedAnalyticsEvent::from).collect();
+    duck_write
+        .write_batch_idempotent(&normalized)
+        .await
+        .unwrap();
+    ch_write.write_batch_idempotent(&normalized).await.unwrap();
+    ch_write.write_batch_idempotent(&normalized).await.unwrap();
 
     for group_by in [GroupBy::Day, GroupBy::HostApp, GroupBy::Version] {
         let grouped = MetricQuery {
@@ -401,26 +413,32 @@ async fn clickhouse_matches_duckdb_for_the_same_events() {
         };
         for grain in [Grain::Day, Grain::Month] {
             assert_eq!(
-                ch.query_active_devices(&grouped, grain).await.unwrap(),
-                duck.query_active_devices(&grouped, grain).unwrap()
+                ch_read.query_active_devices(&grouped, grain).await.unwrap(),
+                duck_read
+                    .query_active_devices(&grouped, grain)
+                    .await
+                    .unwrap()
             );
         }
         assert_eq!(
-            ch.query_launches(&grouped).await.unwrap(),
-            duck.query_launches(&grouped).unwrap()
+            ch_read.query_launches(&grouped).await.unwrap(),
+            duck_read.query_launches(&grouped).await.unwrap()
         );
     }
     assert_eq!(
-        ch.query_update_funnel(&query).await.unwrap(),
-        duck.query_update_funnel(&query).unwrap()
+        ch_read.query_update_funnel(&query).await.unwrap(),
+        duck_read.query_update_funnel(&query).await.unwrap()
     );
     assert_eq!(
-        ch.query_version_distribution(&query).await.unwrap(),
-        duck.query_version_distribution(&query).unwrap()
+        ch_read.query_version_distribution(&query).await.unwrap(),
+        duck_read.query_version_distribution(&query).await.unwrap()
     );
     assert_eq!(
-        ch.query_retention(&query, &[1, 7, 30]).await.unwrap(),
-        duck.query_retention(&query, &[1, 7, 30]).unwrap()
+        ch_read.query_retention(&query, &[1, 7, 30]).await.unwrap(),
+        duck_read
+            .query_retention(&query, &[1, 7, 30])
+            .await
+            .unwrap()
     );
 
     let host_query = MetricQuery {
@@ -556,5 +574,40 @@ async fn clickhouse_matches_duckdb_for_the_same_events() {
         duck.query_launches(&expired).unwrap()
     );
     assert!(duck.query_launches(&expired).unwrap().is_empty());
+
+    let hash = "ea".repeat(32);
+    let platform_event = NormalizedAnalyticsEvent::from_outbox_payload(
+        23,
+        TENANT,
+        Utc::now(),
+        7.try_into().unwrap(),
+        "ConsoleLogin",
+        serde_json::json!({"aud":"mp-tenant", "uid_hash":hash,
+         "raw_user":"MP_SENTINEL_USER", "device_id":"MP_SENTINEL_DEVICE"}),
+    )
+    .unwrap();
+    let platform_batch = [platform_event];
+    duck_write
+        .write_batch_idempotent(&platform_batch)
+        .await
+        .unwrap();
+    ch_write
+        .write_batch_idempotent(&platform_batch)
+        .await
+        .unwrap();
+    ch_write
+        .write_batch_idempotent(&platform_batch)
+        .await
+        .unwrap();
+    let (name, payload): (String, String) = client
+        .query("SELECT event, payload FROM mp_events WHERE outbox_id = 23")
+        .fetch_one()
+        .await
+        .unwrap();
+    assert_eq!(name, "ConsoleLogin");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&payload).unwrap(),
+        serde_json::json!({"aud":"mp-tenant", "uid_hash":hash})
+    );
     analytics_clickhouse::cleanup(admin, &database).await;
 }

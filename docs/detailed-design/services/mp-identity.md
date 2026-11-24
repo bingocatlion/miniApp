@@ -173,7 +173,7 @@ sign = hex(HMAC-SHA256(sign_key, canonical))
 
 审计动作：`auth.login`、`auth.logout`、`auth.mfa.enroll|disable`、`user.create|disable`、`role.grant|revoke`、`host_app.create|suspend|unsuspend`、`host_key.create|rotate|revoke`、`push_credential.put|delete`。
 
-推送凭据（由 `mp-im` 实现，ADR-0001；本节仅描述存储与加密约定）`tenant.host_apps.push_credentials.put/delete`（TenantHostAdmin+，feature `im`）：凭据 KMS 信封加密写 `mp_identity.push_credential.credential_enc`，`revision += 1`；明文永不返回。分析 outbox：`ConsoleLogin{tenant_id, aud, uid}`。通知：`host_key.rotated`（邮件给 TenantHostAdmin）、`host_key.expiring`（到期前 1 天）。
+推送凭据（由 `mp-im` 实现，ADR-0001；本节仅描述存储与加密约定）`tenant.host_apps.push_credentials.put/delete`（TenantHostAdmin+，feature `im`）：凭据 KMS 信封加密写 `mp_identity.push_credential.credential_enc`，`revision += 1`；明文永不返回。登录分析 outbox 使用 `ConsoleLogin{tenant_id, aud, uid_hash}`。通知：`host_key.rotated`（邮件给 TenantHostAdmin）、`host_key.expiring`（到期前 1 天）。
 
 ## 12. 配置
 

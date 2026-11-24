@@ -7,9 +7,12 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
-use super::{events::outbox_batch_bounds, AnalyticsError, AnalyticsOutboxEvent};
+use super::{
+    events::outbox_batch_bounds, AnalyticsError, AnalyticsOutboxEvent, NormalizedAnalyticsEvent,
+};
 
 mod metrics;
+mod traits;
 
 const DEDUP_BLOCKS: &str = "1024";
 
@@ -34,6 +37,7 @@ struct ClickHouseEvent {
     // A tuple has no length prefix, so these two fixed arrays encode FixedString(64).
     device_hash: ([u8; 32], [u8; 32]),
     scene: u16,
+    locale: String,
     reason: &'static str,
     payload: String,
     outbox_id: u64,
@@ -42,20 +46,26 @@ struct ClickHouseEvent {
 
 impl ClickHouseEvent {
     /// Converts an event to the ClickHouse types without exposing input data in errors.
-    fn from_outbox(event: &AnalyticsOutboxEvent) -> Result<Self, AnalyticsError> {
-        let fields = event.kind.fields();
+    fn from_outbox(event: &NormalizedAnalyticsEvent) -> Result<Self, AnalyticsError> {
+        let fields = &event.fields;
         let invalid_version = |_| AnalyticsError::Write("invalid analytics version code".into());
-        let (high, low) = event.device_hash.split_at(16);
         let mut device_hash = ([0; 32], [0; 32]);
-        hex::encode_to_slice(high, &mut device_hash.0).expect("fixed hex output size");
-        hex::encode_to_slice(low, &mut device_hash.1).expect("fixed hex output size");
+        if let Some(hash) = &fields.device_hash {
+            let (high, low) = hash.split_at(16);
+            hex::encode_to_slice(high, &mut device_hash.0).expect("fixed hex output size");
+            hex::encode_to_slice(low, &mut device_hash.1).expect("fixed hex output size");
+        }
         Ok(Self {
             ts: event.timestamp.timestamp_millis(),
             tenant_id: event.tenant_id,
-            host_app_id: event.host_app_id,
-            app_id: event.app_id.to_string(),
+            host_app_id: fields.host_app_id.unwrap_or_default(),
+            app_id: fields.app_id.map(|app| app.to_string()).unwrap_or_default(),
             event: fields.name,
-            version_code: event.version_code.try_into().map_err(invalid_version)?,
+            version_code: fields
+                .version_code
+                .unwrap_or_default()
+                .try_into()
+                .map_err(invalid_version)?,
             target_version_code: fields
                 .target_version_code
                 .unwrap_or_default()
@@ -63,8 +73,9 @@ impl ClickHouseEvent {
                 .map_err(invalid_version)?,
             device_hash,
             scene: fields.scene.unwrap_or_default(),
+            locale: fields.locale.clone().unwrap_or_default(),
             reason: fields.reason.unwrap_or_default(),
-            payload: fields.payload.unwrap_or_default(),
+            payload: fields.payload.clone().unwrap_or_default(),
             outbox_id: event.outbox_id as u64,
             retention_days: event.retention_days.get(),
         })
@@ -111,12 +122,24 @@ impl ClickHouseAnalyticsStore {
             .map_err(|_| AnalyticsError::Connection("ClickHouse analytics probe failed".into()))
     }
 
-    /// Persists normalized events and records the outbox watermark.
+    /// Persists a batch from the typed mini-app compatibility entry point.
     pub async fn write_batch_idempotent(
         &self,
         events: &[AnalyticsOutboxEvent],
     ) -> Result<(), AnalyticsError> {
-        let Some((first_id, last_id)) = outbox_batch_bounds(events)? else {
+        outbox_batch_bounds(events.iter().map(|event| event.outbox_id))?;
+        let normalized: Vec<_> = events.iter().map(NormalizedAnalyticsEvent::from).collect();
+        self.write_normalized_batch(&normalized).await
+    }
+
+    /// Persists catalog events and records the outbox watermark.
+    async fn write_normalized_batch(
+        &self,
+        events: &[NormalizedAnalyticsEvent],
+    ) -> Result<(), AnalyticsError> {
+        let Some((first_id, last_id)) =
+            outbox_batch_bounds(events.iter().map(|event| event.outbox_id))?
+        else {
             return Ok(());
         };
         let mut months = BTreeSet::new();

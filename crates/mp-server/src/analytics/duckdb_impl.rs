@@ -2,7 +2,7 @@ use std::{
     collections::{BTreeSet, HashSet},
     fs,
     path::Path,
-    sync::Mutex,
+    sync::{Arc, Mutex},
 };
 
 use duckdb::{
@@ -11,10 +11,13 @@ use duckdb::{
     Connection,
 };
 
-use super::{events::outbox_batch_bounds, AnalyticsError, AnalyticsOutboxEvent};
+use super::{
+    events::outbox_batch_bounds, AnalyticsError, AnalyticsOutboxEvent, NormalizedAnalyticsEvent,
+};
 
 mod metrics;
 mod retention;
+mod traits;
 pub use retention::DuckDbMaintenance;
 
 const SCHEMA: &str = "
@@ -44,8 +47,9 @@ const SCHEMA: &str = "
 ";
 
 /// File-backed analytics storage shared by the worker and its read connections.
+#[derive(Clone)]
 pub struct DuckDbAnalyticsStore {
-    database: Mutex<Connection>,
+    database: Arc<Mutex<Connection>>,
 }
 
 impl DuckDbAnalyticsStore {
@@ -67,7 +71,7 @@ impl DuckDbAnalyticsStore {
         })?;
         tracing::debug!("DuckDB analytics storage initialized");
         Ok(Self {
-            database: Mutex::new(database),
+            database: Arc::new(Mutex::new(database)),
         })
     }
 
@@ -78,12 +82,24 @@ impl DuckDbAnalyticsStore {
         })
     }
 
-    /// Persists normalized events and the outbox checkpoint in one transaction.
+    /// Persists a batch from the typed mini-app compatibility entry point.
     pub fn write_batch_idempotent(
         &self,
         events: &[AnalyticsOutboxEvent],
     ) -> Result<(), AnalyticsError> {
-        let Some((first_id, last_id)) = outbox_batch_bounds(events)? else {
+        outbox_batch_bounds(events.iter().map(|event| event.outbox_id))?;
+        let normalized: Vec<_> = events.iter().map(NormalizedAnalyticsEvent::from).collect();
+        self.write_normalized_batch(&normalized)
+    }
+
+    /// Persists catalog events and the outbox checkpoint in one transaction.
+    fn write_normalized_batch(
+        &self,
+        events: &[NormalizedAnalyticsEvent],
+    ) -> Result<(), AnalyticsError> {
+        let Some((first_id, last_id)) =
+            outbox_batch_bounds(events.iter().map(|event| event.outbox_id))?
+        else {
             return Ok(());
         };
         tracing::debug!(
@@ -141,20 +157,20 @@ impl DuckDbAnalyticsStore {
                         expired += 1;
                         continue;
                     }
-                    let fields = event.kind.fields();
+                    let fields = &event.fields;
                     appender.append_row(params![
                         tenant_id,
                         Value::Timestamp(TimeUnit::Microsecond, timestamp_ms * 1000),
                         fields.name,
-                        event.host_app_id.to_string(),
-                        event.app_id.to_string(),
-                        event.version_code,
+                        fields.host_app_id.map(|host| host.to_string()),
+                        fields.app_id.map(|app| app.to_string()),
+                        fields.version_code,
                         fields.target_version_code,
-                        hex::encode(event.device_hash),
+                        fields.device_hash.map(hex::encode),
                         fields.scene.map(i32::from),
-                        Option::<String>::None,
+                        fields.locale.as_deref(),
                         fields.reason,
-                        fields.payload,
+                        fields.payload.as_deref(),
                         event.outbox_id,
                     ])?;
                 }
@@ -212,9 +228,49 @@ impl DuckDbAnalyticsStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::analytics::{AnalyticsUpdateFailure, MiniAppAnalyticsKind};
+    use crate::analytics::{AnalyticsUpdateFailure, AnalyticsWriter, MiniAppAnalyticsKind};
     use chrono::DateTime;
     use uuid::Uuid;
+
+    /// Writes a console record through the same sink as mini-app events without raw identifiers.
+    #[tokio::test]
+    async fn persists_normalized_console_events_with_null_device_columns() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = DuckDbAnalyticsStore::open(temp.path()).unwrap();
+        let writer: &dyn AnalyticsWriter = &store;
+        let hash = "ef".repeat(32);
+        let row = NormalizedAnalyticsEvent::from_outbox_payload(
+            1,
+            Uuid::from_u128(33),
+            chrono::Utc::now(),
+            7.try_into().unwrap(),
+            "ConsoleLogin",
+            serde_json::json!({
+                "aud":"mp-ops", "uid_hash":hash, "ip":"MP_SENTINEL_IP", "uid":"MP_SENTINEL_UID"
+            }),
+        )
+        .unwrap();
+        writer
+            .write_batch_idempotent(std::slice::from_ref(&row))
+            .await
+            .unwrap();
+        writer.write_batch_idempotent(&[row]).await.unwrap();
+        let (count, payload): (u64, String) = store
+            .read(|conn| {
+                conn.query_row(
+                    "SELECT count(*), max(payload::VARCHAR) FROM events WHERE event='ConsoleLogin'
+             AND device_hash IS NULL AND host_app_id IS NULL AND app_id IS NULL",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+            })
+            .unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&payload).unwrap(),
+            serde_json::json!({"aud":"mp-ops", "uid_hash":hash})
+        );
+    }
 
     /// Creates a launch event with stable IDs and UTC event time.
     fn row(outbox_id: i64) -> AnalyticsOutboxEvent {

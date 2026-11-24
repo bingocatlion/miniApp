@@ -1,6 +1,7 @@
 use std::num::NonZeroU16;
 
 use chrono::{DateTime, Utc};
+use serde::Deserialize;
 use uuid::Uuid;
 
 use super::AnalyticsError;
@@ -44,7 +45,8 @@ pub enum MiniAppAnalyticsKind {
 }
 
 /// Allowed failure categories for update analytics.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum AnalyticsUpdateFailure {
     Network,
     ShaMismatch,
@@ -67,9 +69,14 @@ impl AnalyticsUpdateFailure {
 }
 
 /// Backend-independent columns derived from the typed event.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct AnalyticsEventFields {
     pub name: &'static str,
+    pub app_id: Option<Uuid>,
+    pub host_app_id: Option<Uuid>,
+    pub version_code: Option<i64>,
+    pub device_hash: Option<[u8; 32]>,
+    pub locale: Option<String>,
     pub target_version_code: Option<i64>,
     pub scene: Option<u16>,
     pub reason: Option<&'static str>,
@@ -121,20 +128,23 @@ impl MiniAppAnalyticsKind {
 
 /// Validates a bounded ordered outbox batch and returns its inclusive ID bounds.
 pub(super) fn outbox_batch_bounds(
-    events: &[AnalyticsOutboxEvent],
+    mut ids: impl ExactSizeIterator<Item = i64>,
 ) -> Result<Option<(i64, i64)>, AnalyticsError> {
-    let Some(first) = events.first() else {
+    let size = ids.len();
+    let Some(first) = ids.next() else {
         return Ok(None);
     };
-    if events.len() > MAX_OUTBOX_BATCH
-        || first.outbox_id <= 0
-        || events
-            .windows(2)
-            .any(|pair| pair[0].outbox_id >= pair[1].outbox_id)
-    {
-        return Err(AnalyticsError::Write(
-            "invalid analytics outbox batch ID order or size".into(),
-        ));
+    let invalid =
+        || AnalyticsError::Write("invalid analytics outbox batch ID order or size".into());
+    if size > MAX_OUTBOX_BATCH || first <= 0 {
+        return Err(invalid());
     }
-    Ok(Some((first.outbox_id, events[events.len() - 1].outbox_id)))
+    let mut last = first;
+    for id in ids {
+        if id <= last {
+            return Err(invalid());
+        }
+        last = id;
+    }
+    Ok(Some((first, last)))
 }
