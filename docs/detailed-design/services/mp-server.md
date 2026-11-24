@@ -269,6 +269,8 @@ Source 映射：search 的完成标记为 `processed_at`，analytics 为 `flushe
 
 其余见 `ids-time-config.md` §3。
 
+Rust 缓存入口位于 `mp_infra::cache`。用 `CacheKeyspace::new("staging", None)?` 构造前缀后，将其交给 `CacheConnection::new(connection, keys)`。调用 `cache.set("mp:hostkey:hk_ABC", bytes, Some(600)).await?` 会写入 `mp:staging:hostkey:hk_ABC` 并设置 600 秒过期时间。非法键或缺少过期时间时调用返回配置或参数错误，Redis 无需接收命令。
+
 ## 12. 指标与日志
 
 - 每个面一个 `surface` 标签；每个 worker `name` 标签；租约抢占 / 失主事件以 `warn` 记录，含 `holder`、`epoch`。

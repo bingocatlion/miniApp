@@ -6,6 +6,7 @@ members = [
     "crates/mp-contract",
     "crates/mp-server",
     "crates/mp-im-protocol",
+    "crates/infra",
     "crates/infra/migrations",
     "crates/infra/observability",
     "tools/mp-migrate",

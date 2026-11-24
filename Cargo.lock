@@ -5165,6 +5165,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mp-infra"
+version = "0.1.0"
+dependencies = [
+ "redis",
+ "thiserror 1.0.69",
+ "tokio",
+]
+
+[[package]]
 name = "mp-migrate"
 version = "0.1.0"
 dependencies = [

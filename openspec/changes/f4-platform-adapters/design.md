@@ -32,6 +32,8 @@
 
 选择 Redis 缓存时复用 `RedisMode` 解析部署模式，`REDIS_URL` 为必填种子地址。客户端在启动阶段校验静态配置。就绪探针按选定模式连接并 PING，断线报告 `degraded`，其他必需检查通过时维持 HTTP 200。`CACHE_BACKEND=none` 的探针报告 `disabled`。
 
+`mp-infra` 的缓存入口用 `CacheKeyspace` 将逻辑键的第一个 `mp:` 替换为部署前缀。`CacheConnection` 检验键和 TTL 后才发送缓存写入。写入使用同一条 Redis 命令携带值和过期时间，避免分两条命令时留下永久键。
+
 ### D-2 契约测试：按 trait 写一次、按后端工厂实例化
 
 每个 trait 一个 `tests/contract/<adapter>.rs` 测试体，函数签名 `async fn run_<adapter>_contract(factory: impl AdapterFactory)`，由 `rstest` `#[case]` 为每个已编译后端各实例化一次；外部依赖（MinIO、Redis 三模式、NATS、Typesense、Meilisearch、ClickHouse）用 f2 的 `test-env.sh run --` 随机端口容器。复用上游 `storage_parity_contract_test` 的模式。备选"每后端各写一套测试"正是上游漂移的来源，放弃。
