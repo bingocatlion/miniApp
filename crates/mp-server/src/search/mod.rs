@@ -26,6 +26,8 @@ pub mod query;
     any(feature = "search-typesense", feature = "search-meilisearch")
 ))]
 pub mod queue;
+#[cfg(feature = "diesel-backend")]
+pub mod rebuild;
 #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
 pub mod schema;
 #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]

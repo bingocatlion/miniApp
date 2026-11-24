@@ -237,6 +237,10 @@ name = "search_fallback_test"
 required-features = ["diesel-backend"]
 
 [[test]]
+name = "search_rebuild_request_test"
+required-features = ["diesel-backend"]
+
+[[test]]
 name = "search_document_postgres_contract_test"
 required-features = ["diesel-backend", "search-typesense"]
 

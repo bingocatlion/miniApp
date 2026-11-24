@@ -175,7 +175,17 @@ let report = process_due(ctx, Utc::now, move |conn, rows| {
 
 ## 6. 重建（带水位）
 
-触发：`admin.search.indexes.rebuild{tenant?, index}` 或 CLI `mp-server index rebuild --tenant <ref> --index miniapps`。请求只做 `UPDATE index_state SET rebuild_generation = rebuild_generation + 1`（无专用任务表），返回 `job_id = {tenant_ref}:{index}:{rebuild_generation}`；`search_rebuild` worker 轮询 `index_state` 中 `rebuild_generation` 大于别名当前指向物理索引 `g` 号的行并执行下列步骤。
+CLI `mp-server index rebuild --tenant <ref> --index miniapps` 负责提出重建请求，运营 HTTP 入口由 MVP2 接入。请求使用 `index_state.rebuild_generation` 记录进度。首次为已有租户创建状态时返回第 1 代，之后原子递增并保留已有水位和最近成功时间。CLI 的 job ID 格式为 `{tenant_ref}:{index}:{rebuild_generation}`。
+
+已实现的请求库入口接受已解析的租户 ID 和类型化索引，执行短 PostgreSQL 事务。
+
+```rust,ignore
+use mp_server::{search::rebuild::request_rebuild, search_index::IndexKind};
+
+let generation = request_rebuild(&mut connection, tenant_id, IndexKind::MiniApps)?;
+```
+
+`search_rebuild` worker 读取 `rebuild_generation` 大于当前别名指向代号的记录，按以下流程处理。
 
 1. 新物理索引名 `…_g{rebuild_generation}`；`create_index(schema)`。
 2. 记录水位 `W = max(search_outbox.id)`（重建开始时刻）。

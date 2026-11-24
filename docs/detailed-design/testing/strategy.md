@@ -164,7 +164,7 @@ fixture 由 `scripts/fixtures/gen-packages.mjs` 生成并提交；`cargo fuzz` �
 | SA-01 | `search_outbox_flow_test` | 发布 → outbox upsert → 引擎可见 ≤ 60s；下架 → delete；查询时二次校验 `listing`（下架后旧文档不返回） |
 | SA-02 | `search_engine_contract_test::should_scope_native_search_to_the_selected_tenant_and_category`、`search_filter_safety_contract_test` | 两种原生引擎查询混合租户的夹具时只返回指定租户和类别；无效值及冲突的混合查询租户返回 1001 |
 | SA-03 | `search_fallback_test` | PG17 真实应用角色验证租户、组织与宿主条件，覆盖引擎关闭和断线、翻译、字面通配符、相关度及 20 项上限。分发侧分别返回 3500 和 3501 |
-| SA-04 | `search_rebuild_test` | `rebuild_generation` 递增后旧 generation 丢弃 |
+| SA-04 | `search_rebuild_request_test`、`search_rebuild_test` | PG17 验证并发请求按租户和索引递增并保留既有水位。重建流程验证旧 generation 丢弃 |
 | SA-05 | `analytics_backend_parity_contract_test` | 同一事件集写入 DuckDB 与 ClickHouse（容器），六个 metric（dau, mau, launches, update_funnel, version_distribution, retention）结果逐行相等；`dedup_key` 去重一致 |
 | SA-06 | `analytics_fallback_test` | 后端停止 → 读 `daily_snapshot`，`details.partial=true` |
 | SA-07 | `events_batch_test` | 500 条通过、501 条 1001；签名校验；租户隔离 |
