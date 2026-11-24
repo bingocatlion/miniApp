@@ -59,6 +59,8 @@ test('IM adapter test targets require the features used by their test crates', (
     ['updates_redis_seq_queue_lifecycle_test', 'redis-cache'],
     ['updates_shared_mq_two_node_test', 'mq-nats'],
     ['device_token_endpoint_outbox_postgres_nats_contract_test', 'mq-nats'],
+    ['authorization_policy_event_nats_two_node_contract_test', 'mq-nats'],
+    ['moderation_report_outbox_postgres_nats_two_node_contract_test', 'mq-nats'],
   ];
   for (const [name, adapter] of targets) {
     assert.deepEqual(selectTargets(workspace, name, ['im']), [], name);

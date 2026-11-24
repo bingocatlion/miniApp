@@ -262,7 +262,7 @@ required-features = ["im"]
 
 [[test]]
 name = "authorization_policy_event_nats_two_node_contract_test"
-required-features = ["im"]
+required-features = ["im", "mq-nats"]
 
 [[test]]
 name = "authorization_policy_event_outbox_dispatcher_contract_test"
@@ -371,7 +371,7 @@ required-features = ["im"]
 
 [[test]]
 name = "moderation_report_outbox_postgres_nats_two_node_contract_test"
-required-features = ["im"]
+required-features = ["im", "mq-nats"]
 
 [[test]]
 name = "otel_tempo_business_trace_acceptance_test"
