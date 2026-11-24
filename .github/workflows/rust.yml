@@ -114,14 +114,36 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        features: ['', 'im', 'scylla-backend', 'search-typesense,search-meilisearch', 'analytics-duckdb,analytics-clickhouse', 'redis-cache,s3-storage,mq-nats,otel']
+        include:
+          - name: default
+            args: ''
+          - name: diesel-only
+            args: --no-default-features --features diesel-backend
+          - name: im
+            args: --features im
+          - name: scylla
+            args: --no-default-features --features diesel-backend,scylla-backend
+          - name: search
+            args: --no-default-features --features diesel-backend,search-typesense,search-meilisearch
+          - name: analytics
+            args: --no-default-features --features diesel-backend,analytics-duckdb,analytics-clickhouse
+          - name: redis-s3-nats-otel
+            args: --no-default-features --features diesel-backend,redis-cache,s3-storage,mq-nats,otel
+          - name: adapters
+            args: --features scylla-backend,redis-cache,mq-nats,search-typesense,otel
+          - name: all
+            args: --all-features
+    name: test-features (${{ matrix.name }})
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.96.0
       - uses: Swatinem/rust-cache@v2
-      - name: mp-server feature combination
+      - name: Check mp-server feature combination
+        env:
+          CARGO_CHECK_ARGS: ${{ matrix.args }}
         run: |
-          cargo check -p mp-server --no-default-features --features "diesel-backend,${{ matrix.features }}"
+          read -r -a args <<< "$CARGO_CHECK_ARGS"
+          cargo check -p mp-server --all-targets "${args[@]}"
 
   test-no-default:
     runs-on: ubuntu-24.04
@@ -145,11 +167,23 @@ jobs:
 
   scylla:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        features: [scylla-backend, 'im,scylla-backend']
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.96.0
-      - run: |
-          MP_TEST_ENV_SCYLLA=1 scripts/migrate/test-env.sh run -- cargo test -p mp-server --features scylla-backend --test '*_scylla_*'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run enabled Scylla contracts
+        env:
+          TEST_FEATURES: ${{ matrix.features }}
+          MP_TEST_ENV_SCYLLA: '1'
+        run: |
+          targets=$(node scripts/test/contract-targets.mjs --contains _scylla_ "$TEST_FEATURES")
+          scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label scylla -- cargo test -p mp-server --features "$TEST_FEATURES" $targets
 
   migrations:
     runs-on: ubuntu-24.04

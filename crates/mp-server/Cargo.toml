@@ -455,7 +455,7 @@ required-features = ["search-typesense"]
 
 [[test]]
 name = "tenant_app_mapping_scylla_test"
-required-features = ["scylla-backend"]
+required-features = ["im", "scylla-backend"]
 
 [[test]]
 name = "updates_async_difference_test"

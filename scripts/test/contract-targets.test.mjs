@@ -28,3 +28,22 @@ test('enabled features include gated targets', () => {
     'user_repository_postgres_contract_test',
   ]);
 });
+
+test('a backend job can select infix targets without selecting gated tests', () => {
+  const fixture = {
+    packages: [{
+      name: 'mp-server',
+      targets: [
+        { name: 'auth_scylla_contract_test', kind: ['test'], 'required-features': ['scylla-backend'] },
+        { name: 'mapping_scylla_test', kind: ['test'], 'required-features': ['scylla-backend', 'im'] },
+      ],
+    }],
+  };
+  assert.deepEqual(selectTargets(fixture, '_scylla_', ['scylla-backend'], { contains: true }), [
+    'auth_scylla_contract_test',
+  ]);
+  assert.deepEqual(selectTargets(fixture, '_scylla_', ['scylla-backend', 'im'], { contains: true }), [
+    'auth_scylla_contract_test',
+    'mapping_scylla_test',
+  ]);
+});

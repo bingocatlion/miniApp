@@ -193,6 +193,8 @@ EOF
     check_port scylla "${scylla}"
     echo "export SCYLLA_CONTACT_POINTS='127.0.0.1:${scylla}'"
     echo "export SCYLLA_KEYSPACE='mp_test'"
+    echo "export UPDATES_SCYLLA_CONTACT_POINTS='127.0.0.1:${scylla}'"
+    echo "export UPDATES_SCYLLA_KEYSPACE='mp_test'"
     echo "export MP_TEST_ENV_SCYLLA_CONTAINER='${SCYLLA_NAME}'"
     log "ready: scylla 127.0.0.1:${scylla} (keyspace mp_test)"
   fi

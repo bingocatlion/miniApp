@@ -125,3 +125,7 @@ RED 停机协调桩无法撤销就绪。GREEN 使用真实 HTTP 监听和 PG17�
 HTTP 延迟按服务面、注册路由、HTTP 方法聚合。就绪指标使用实际探测结果。outbox 的计数和最早时间从同一条 SQL 读取，用 worker 时钟计算年龄，包括退避期未处理行。连接池指标使用 r2d2 checkout 事件的实测时长。脱敏告警读取共享 scrubber 的实际模式命中计数。
 
 `scripts/ci/check-platform-alert-inputs.mjs` 从规则提取应用指标并核对真实抓取结果。13.5 等待尚未接入的域业务信号、RLS 拒绝信号和完整的 exporter 验收。
+
+### 2026-11-24 · 3.5 编译组合与 Scylla CI
+
+编译组合按 OpenSpec 的五组跑 `--all-targets`，保留分析、搜索等独立组合。Scylla CI 按当前 features 从 Cargo metadata 选测试目标。依赖 ab_im 的租户映射在同时启用 IM 与 Scylla 时运行，纯 Scylla 组仍运行表结构和仓储相关合同。目标选择 RED 后通过 3 例，CI 仍待仓库恢复执行。
