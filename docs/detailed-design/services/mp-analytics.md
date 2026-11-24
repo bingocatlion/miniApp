@@ -77,8 +77,8 @@ pub struct MetricQuery { pub tenant_id: Option<Uuid> /* None 仅运营 */, pub a
 2. `SELECT id, tenant_id, event, ts, payload FROM analytics_outbox WHERE flushed_at IS NULL ORDER BY id LIMIT 1000 FOR UPDATE SKIP LOCKED`。
 3. 反序列化为 `AnalyticsEvent`；失败行标 `flushed_at=now` 并写 `backend_state['poison_count']++`（不阻塞）。
 4. `active = backend_state['active_backend']`（`none|duckdb|clickhouse`）；`dual = backend_state['dual_write_until'] > now` 时同时写 `secondary`。
-5. `write_batch_idempotent(first_id, last_id, events)`：后端各自记录 `last_flush_id`（DuckDB 表 `_meta`、ClickHouse 表 `mp_flush_log`）；`first_id ≤ last_flush_id` 的部分跳过（worker 崩溃后重放不重复）。
-6. 成功 → `UPDATE analytics_outbox SET flushed_at=now WHERE id BETWEEN … AND flushed_at IS NULL`；`backend_state['last_flush_id']`。失败 → 不标记、退避（1s→60s），`AnalyticsUnavailable` 仅影响查询，不影响写入路径（业务写 outbox 照常）。
+5. 幂等批写由后端记录 `last_flush_id`（DuckDB 表 `_meta`、ClickHouse 表 `mp_flush_log`）。对于低于或等于水位的部分，按已写入的 outbox ID 跳过重放。PostgreSQL 事务可能在较大的 ID 已处理后才提交较小的 ID，后续批次仍需写入这些迟到事件。
+6. 成功 → 按本次实际写入后端的 outbox ID 标记 `flushed_at=now` 并推进 `backend_state['last_flush_id']`。失败 → 不标记、退避（1s→60s），`AnalyticsUnavailable` 仅影响查询，不影响写入路径（业务写 outbox 照常）。
 7. `none` 后端：直接标 flushed（数据保留 7 天，可回填）。
 8. 清理：`flushed_at < now − 7d` 由按月分区 drop（schema §13）+ 当月分区内批删。
 
@@ -96,18 +96,29 @@ pub struct MetricQuery { pub tenant_id: Option<Uuid> /* None 仅运营 */, pub a
     reason VARCHAR, payload JSON, outbox_id BIGINT NOT NULL);
   CREATE TABLE IF NOT EXISTS _meta (k VARCHAR PRIMARY KEY, v VARCHAR);   -- last_flush_id
   CREATE INDEX IF NOT EXISTS ix_events_tenant_ts ON events(tenant_id, ts);
+  CREATE UNIQUE INDEX IF NOT EXISTS ix_events_outbox_id ON events(outbox_id);
   ```
-- 写入：Appender API 批量追加；同事务更新 `_meta.last_flush_id`。
+- 写入：每批最多 1000 条按 outbox ID 严格升序排列的归一化事件，允许序号有间隔。Appender 批量追加记录，在同一事务中更新 `_meta.last_flush_id`。与水位交叠的批次通过唯一索引识别已写入 ID。
 - 保留：每日 `DELETE FROM events WHERE ts < now - INTERVAL (retention) DAY`，按租户套餐 `analytics_retention_days` 分组执行；每周 `CHECKPOINT`。
 - Parquet 导出：每日 02:00 `COPY (SELECT * FROM events WHERE ts::DATE = yesterday) TO 's3://mp-exports/archive/analytics/date=YYYY-MM-DD/part.parquet' (FORMAT PARQUET)`（`archive/` 前缀保留 13 个月，`ops/deployment.md` §7）（httpfs 扩展，凭据来自存储配置）；用于备份与迁移 ClickHouse（§10）。
 
 `mp_server::analytics::DuckDbAnalyticsStore` 随 `analytics-duckdb` 编译。`open(directory)` 初始化 `events`、`_meta` 和索引，`health()` 通过只读事务检查两个表。初始化的 DDL 在同一事务中提交。
 
 ```rust
-use mp_server::analytics::DuckDbAnalyticsStore;
+use mp_server::analytics::{AnalyticsOutboxEvent, DuckDbAnalyticsStore, MiniAppAnalyticsKind};
 
 let store = DuckDbAnalyticsStore::open(std::path::Path::new("data/analytics"))?;
 store.health()?;
+store.write_batch_idempotent(&[AnalyticsOutboxEvent {
+    outbox_id: 1,
+    tenant_id: uuid::Uuid::from_u128(1),
+    timestamp: chrono::Utc::now(),
+    host_app_id: uuid::Uuid::from_u128(2),
+    app_id: uuid::Uuid::from_u128(3),
+    version_code: 7,
+    device_hash: [0xAB; 32], // 示例值，实际由事件归一化层提供。
+    kind: MiniAppAnalyticsKind::Launch { scene: Some(1001) },
+}])?;
 ```
 
 ## 7. ClickHouse 后端

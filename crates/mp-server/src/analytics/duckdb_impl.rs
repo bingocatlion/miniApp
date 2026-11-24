@@ -1,8 +1,12 @@
-use std::{fs, path::Path, sync::Mutex};
+use std::{collections::HashSet, fs, path::Path, sync::Mutex};
 
-use duckdb::Connection;
+use duckdb::{
+    params, params_from_iter,
+    types::{TimeUnit, Value},
+    Connection,
+};
 
-use super::AnalyticsError;
+use super::{events::outbox_batch_bounds, AnalyticsError, AnalyticsOutboxEvent};
 
 const SCHEMA: &str = "
     CREATE TABLE IF NOT EXISTS events (
@@ -22,6 +26,7 @@ const SCHEMA: &str = "
     );
     CREATE TABLE IF NOT EXISTS _meta (k VARCHAR PRIMARY KEY, v VARCHAR);
     CREATE INDEX IF NOT EXISTS ix_events_tenant_ts ON events(tenant_id, ts);
+    CREATE UNIQUE INDEX IF NOT EXISTS ix_events_outbox_id ON events(outbox_id);
 ";
 
 /// File-backed analytics storage shared by the worker and its read connections.
@@ -59,6 +64,96 @@ impl DuckDbAnalyticsStore {
         })
     }
 
+    /// Persists normalized events and the outbox checkpoint in one transaction.
+    pub fn write_batch_idempotent(
+        &self,
+        events: &[AnalyticsOutboxEvent],
+    ) -> Result<(), AnalyticsError> {
+        let Some((first_id, last_id)) = outbox_batch_bounds(events)? else {
+            return Ok(());
+        };
+        tracing::debug!(
+            first_id,
+            last_id,
+            event_count = events.len(),
+            "write DuckDB analytics batch"
+        );
+        let mut database = self
+            .database
+            .lock()
+            .map_err(|_| AnalyticsError::Write("DuckDB analytics writer lock poisoned".into()))?;
+        let write_result = (|| {
+            let transaction = database.transaction()?;
+            let watermark: i64 = transaction.query_row(
+                "SELECT COALESCE((SELECT v::BIGINT FROM _meta WHERE k = 'last_flush_id'), 0)",
+                [],
+                |row| row.get(0),
+            )?;
+            // A PostgreSQL sequence ID can become visible after a larger ID has been flushed.
+            let overlap = events.partition_point(|event| event.outbox_id <= watermark);
+            let mut saved_ids = HashSet::<i64>::new();
+            if overlap > 0 {
+                let placeholders = vec!["?"; overlap].join(", ");
+                let mut statement = transaction.prepare(&format!(
+                    "SELECT outbox_id FROM events WHERE outbox_id IN ({placeholders})"
+                ))?;
+                let ids = events[..overlap].iter().map(|event| event.outbox_id);
+                saved_ids = statement
+                    .query_map(params_from_iter(ids), |row| row.get(0))?
+                    .collect::<duckdb::Result<_>>()?;
+            }
+
+            if saved_ids.len() < events.len() {
+                let mut appender = transaction.appender("events")?;
+                for event in events
+                    .iter()
+                    .filter(|event| !saved_ids.contains(&event.outbox_id))
+                {
+                    let fields = event.kind.fields();
+                    appender.append_row(params![
+                        event.tenant_id.to_string(),
+                        Value::Timestamp(
+                            TimeUnit::Microsecond,
+                            event.timestamp.timestamp_millis() * 1000
+                        ),
+                        fields.name,
+                        event.host_app_id.to_string(),
+                        event.app_id.to_string(),
+                        event.version_code,
+                        fields.target_version_code,
+                        hex::encode(event.device_hash),
+                        fields.scene.map(i32::from),
+                        Option::<String>::None,
+                        fields.reason,
+                        fields.payload,
+                        event.outbox_id,
+                    ])?;
+                }
+                appender.flush()?;
+            }
+
+            if last_id > watermark {
+                transaction.execute(
+                    "INSERT INTO _meta VALUES ('last_flush_id', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v",
+                    [last_id.to_string()],
+                )?;
+            }
+            transaction.commit()?;
+            Ok::<_, duckdb::Error>(saved_ids.len())
+        })();
+        let replayed = write_result.map_err(|_| {
+            AnalyticsError::Write("DuckDB analytics batch transaction failed".into())
+        })?;
+        tracing::debug!(
+            first_id,
+            last_id,
+            appended = events.len() - replayed,
+            replayed,
+            "committed DuckDB analytics batch"
+        );
+        Ok(())
+    }
+
     /// Runs an operation on a separate connection in a read-only transaction.
     fn read<T>(
         &self,
@@ -87,6 +182,191 @@ impl DuckDbAnalyticsStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::analytics::{AnalyticsUpdateFailure, MiniAppAnalyticsKind};
+    use chrono::DateTime;
+    use uuid::Uuid;
+
+    /// Creates a launch event with stable IDs and UTC event time.
+    fn row(outbox_id: i64) -> AnalyticsOutboxEvent {
+        AnalyticsOutboxEvent {
+            outbox_id,
+            tenant_id: Uuid::from_u128(1),
+            timestamp: DateTime::from_timestamp_millis(1_791_000_000_123).unwrap(),
+            host_app_id: Uuid::from_u128(2),
+            app_id: Uuid::from_u128(3),
+            version_code: 7,
+            device_hash: [0xAB; 32],
+            kind: MiniAppAnalyticsKind::Launch { scene: Some(1001) },
+        }
+    }
+
+    /// Reopening after a backend commit must not duplicate a replay, including an overlap.
+    #[test]
+    fn replays_committed_batches_without_losing_late_ids() {
+        let temp = tempfile::tempdir().unwrap();
+        let original = [row(3), row(7)];
+        {
+            let store = DuckDbAnalyticsStore::open(temp.path()).unwrap();
+            store.write_batch_idempotent(&original).unwrap();
+        }
+
+        let store = DuckDbAnalyticsStore::open(temp.path()).unwrap();
+        store.write_batch_idempotent(&original).unwrap();
+        store.write_batch_idempotent(&[row(7), row(9)]).unwrap();
+        store.write_batch_idempotent(&[row(4)]).unwrap();
+        store.write_batch_idempotent(&[row(4)]).unwrap();
+        let ids = store
+            .read(|conn| {
+                conn.prepare("SELECT outbox_id FROM events ORDER BY outbox_id")?
+                    .query_map([], |row| row.get::<_, i64>(0))?
+                    .collect::<duckdb::Result<Vec<_>>>()
+            })
+            .unwrap();
+        assert_eq!(ids, [3, 4, 7, 9]);
+        let watermark = store
+            .read(|conn| {
+                conn.query_row("SELECT v FROM _meta WHERE k = 'last_flush_id'", [], |row| {
+                    row.get::<_, String>(0)
+                })
+            })
+            .unwrap();
+        assert_eq!(watermark, "9");
+        store
+            .read(|conn| {
+                conn.query_row(
+                    "SELECT tenant_id::VARCHAR, epoch_ms(ts), event, host_app_id::VARCHAR,
+                        app_id, version_code, device_hash, scene FROM events WHERE outbox_id = 3",
+                    [],
+                    |saved| {
+                        let launch = row(3);
+                        assert_eq!(saved.get::<_, String>(0)?, launch.tenant_id.to_string());
+                        assert_eq!(saved.get::<_, i64>(1)?, launch.timestamp.timestamp_millis());
+                        assert_eq!(saved.get::<_, String>(2)?, "MiniAppLaunch");
+                        assert_eq!(saved.get::<_, String>(3)?, launch.host_app_id.to_string());
+                        assert_eq!(saved.get::<_, String>(4)?, launch.app_id.to_string());
+                        assert_eq!(saved.get::<_, i64>(5)?, launch.version_code);
+                        assert_eq!(saved.get::<_, String>(6)?, "ab".repeat(32));
+                        assert_eq!(saved.get::<_, i32>(7)?, 1001);
+                        Ok(())
+                    },
+                )
+            })
+            .unwrap();
+    }
+
+    /// A failed checkpoint must roll back even the rows already flushed by Appender.
+    #[test]
+    fn checkpoint_failure_rolls_back_appended_rows() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = DuckDbAnalyticsStore::open(temp.path()).unwrap();
+        store
+            .database
+            .lock()
+            .unwrap()
+            .execute_batch(
+                "DROP TABLE _meta;
+             CREATE TABLE _meta (k VARCHAR PRIMARY KEY, v VARCHAR CHECK (v = '1'));
+             INSERT INTO _meta VALUES ('last_flush_id', '1');",
+            )
+            .unwrap();
+
+        assert!(matches!(
+            store.write_batch_idempotent(&[row(2), row(3)]),
+            Err(AnalyticsError::Write(_))
+        ));
+        drop(store);
+
+        let store = DuckDbAnalyticsStore::open(temp.path()).unwrap();
+        let state = store
+            .read(|conn| {
+                conn.query_row(
+                    "SELECT (SELECT count(*) FROM events), v FROM _meta WHERE k = 'last_flush_id'",
+                    [],
+                    |row| Ok((row.get::<_, u64>(0)?, row.get::<_, String>(1)?)),
+                )
+            })
+            .unwrap();
+        assert_eq!(state, (0, "1".into()));
+    }
+
+    /// The event columns and JSON retain the typed update dimensions.
+    #[test]
+    fn writes_typed_update_fields() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = DuckDbAnalyticsStore::open(temp.path()).unwrap();
+        let kinds = [
+            MiniAppAnalyticsKind::UpdateCheck,
+            MiniAppAnalyticsKind::UpdateDownloaded {
+                target_version_code: 8,
+                duration_ms: 420,
+            },
+            MiniAppAnalyticsKind::UpdateApplied {
+                target_version_code: 8,
+            },
+            MiniAppAnalyticsKind::UpdateFailed {
+                target_version_code: 8,
+                reason: AnalyticsUpdateFailure::ShaMismatch,
+            },
+        ];
+        let events = kinds
+            .into_iter()
+            .enumerate()
+            .map(|(offset, kind)| AnalyticsOutboxEvent {
+                kind,
+                ..row(offset as i64 + 1)
+            })
+            .collect::<Vec<_>>();
+        store.write_batch_idempotent(&events).unwrap();
+        let actual = store.read(|conn| conn.prepare(
+            "SELECT event, target_version_code, reason, json_extract_string(payload, '$.duration_ms')
+             FROM events ORDER BY outbox_id",
+        )?.query_map([], |event| Ok((event.get::<_, String>(0)?, event.get::<_, Option<i64>>(1)?,
+            event.get::<_, Option<String>>(2)?, event.get::<_, Option<String>>(3)?)))?
+            .collect::<duckdb::Result<Vec<_>>>()).unwrap();
+        assert_eq!(
+            actual,
+            [
+                ("UpdateCheck".into(), None, None, None),
+                ("UpdateDownloaded".into(), Some(8), None, Some("420".into())),
+                ("UpdateApplied".into(), Some(8), None, None),
+                (
+                    "UpdateFailed".into(),
+                    Some(8),
+                    Some("sha_mismatch".into()),
+                    None
+                ),
+            ]
+        );
+    }
+
+    /// Invalid bounds are rejected and empty batches do not create a checkpoint.
+    #[test]
+    fn rejects_invalid_batches_before_writing() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = DuckDbAnalyticsStore::open(temp.path()).unwrap();
+        store.write_batch_idempotent(&[]).unwrap();
+        for invalid in [&[row(0)][..], &[row(2), row(1)], &[row(1), row(1)]] {
+            assert!(matches!(
+                store.write_batch_idempotent(invalid),
+                Err(AnalyticsError::Write(_))
+            ));
+        }
+        let oversized = (1..=1001).map(row).collect::<Vec<_>>();
+        assert!(matches!(
+            store.write_batch_idempotent(&oversized),
+            Err(AnalyticsError::Write(_))
+        ));
+        let counts = store
+            .read(|conn| {
+                conn.query_row(
+                    "SELECT (SELECT count(*) FROM events), (SELECT count(*) FROM _meta)",
+                    [],
+                    |row| Ok((row.get::<_, u64>(0)?, row.get::<_, u64>(1)?)),
+                )
+            })
+            .unwrap();
+        assert_eq!(counts, (0, 0));
+    }
 
     /// The on-disk schema is idempotent and readable while the writer remains open.
     #[test]

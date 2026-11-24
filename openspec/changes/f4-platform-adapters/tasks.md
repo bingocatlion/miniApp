@@ -73,7 +73,8 @@
 ## 11. 分析：DuckDB 实现（第 12 周，BE1）
 - [x] 11.1 实现 DuckDB DDL（`events`、`_meta`、`ix_events_tenant_ts`）与写连接 / 只读连接分离；验证：L1 建表幂等与只读连接写入被拒用例通过
   - 2026-11-24 用锁定 DuckDB 2.0.0 本机验证，分析模块 13 例通过，含重开、只读事务与建表失败回滚。
-- [ ] 11.2 实现 `write_batch_idempotent`（Appender 批量 + 同事务更新 `last_flush_id`、区间跳过）；验证：L2 写后标记前崩溃重放事件数不变
+- [x] 11.2 实现 `write_batch_idempotent`（Appender 批量 + 同事务更新 `last_flush_id`、区间跳过）；验证：L2 写后标记前崩溃重放事件数不变
+  - 本机 DuckDB 实库覆盖提交后重开、同批重放、区间重叠、较小 ID 迟到及水位写失败回滚。PostgreSQL flusher 联调跟踪 10.5。
 - [ ] 11.3 实现六个查询（dau、mau、launches、update_funnel、version_distribution、retention）与租户过滤、窗口上限 1001；验证：SA-05 中 DuckDB 部分对 fixture 期望值通过
 - [ ] 11.4 实现每日按租户保留期删除与每周 `CHECKPOINT`；验证：L1 7 天保留套餐事件 8 天后不可见
 
