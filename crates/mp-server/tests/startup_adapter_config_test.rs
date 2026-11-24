@@ -1,0 +1,82 @@
+//! Real process contracts for the platform adapter feature checks.
+
+use std::process::{Command, Output};
+
+/// Runs startup without inheriting any developer service endpoint.
+fn startup(key: &str, value: &str) -> Output {
+    let dir = tempfile::tempdir().unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_mp-server"));
+    command
+        .env_clear()
+        .current_dir(dir.path())
+        .env("STORAGE_BACKEND", "local")
+        .env("MP_ROLE", "all")
+        .env(key, value)
+        .args(["serve", "--host", "127.0.0.1", "--port", "0"]);
+    for key in [
+        "DYLD_LIBRARY_PATH",
+        "DYLD_FALLBACK_LIBRARY_PATH",
+        "LD_LIBRARY_PATH",
+    ] {
+        if let Some(value) = std::env::var_os(key) {
+            command.env(key, value);
+        }
+    }
+    command.output().unwrap()
+}
+
+/// Rejects the shared adapter selectors before constructing any dependency.
+#[test]
+fn should_reject_unknown_backend_names_before_startup() {
+    let arbitrary_value = "unexpected-backend-value";
+    for (key, allowed) in [
+        ("STORAGE_BACKEND", "local, proxy_s3, or direct_s3"),
+        ("CACHE_BACKEND", "none or redis"),
+        ("MQ_BACKEND", "basu or nats"),
+        ("AUDIT_BACKEND", "db, file, quickwit, or none"),
+    ] {
+        let output = startup(key, arbitrary_value);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{stderr}");
+        assert!(
+            stderr.contains(&format!("{key} must be {allowed}")),
+            "{stderr}"
+        );
+        assert!(!stderr.contains(arbitrary_value), "{stderr}");
+    }
+}
+
+/// Building without S3 prevents an explicit selection from falling back to local storage.
+#[cfg(not(feature = "s3-storage"))]
+#[test]
+fn should_fail_startup_when_backend_feature_missing() {
+    for backend in ["direct_s3", "proxy_s3"] {
+        let output = startup("STORAGE_BACKEND", backend);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{stderr}");
+        assert!(
+            stderr.contains("STORAGE_BACKEND requires the s3-storage Cargo feature"),
+            "{stderr}"
+        );
+    }
+}
+
+/// The minimal cache and bus versions identify the unavailable features.
+#[cfg(any(not(feature = "redis-cache"), not(feature = "mq-nats")))]
+#[test]
+fn should_name_missing_cache_and_bus_features() {
+    for (key, backend, feature) in [
+        #[cfg(not(feature = "redis-cache"))]
+        ("CACHE_BACKEND", "redis", "redis-cache"),
+        #[cfg(not(feature = "mq-nats"))]
+        ("MQ_BACKEND", "nats", "mq-nats"),
+    ] {
+        let output = startup(key, backend);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{stderr}");
+        assert!(
+            stderr.contains(&format!("{key} requires the {feature} Cargo feature")),
+            "{stderr}"
+        );
+    }
+}

@@ -53,6 +53,8 @@
 
 旧的 `filesystem.storage_mode`、`search.engine`、`analytics.backend` 和 `audit.backend` 仍可按同一优先级配置。同一层同时提供新旧路径时使用新路径。审计启用状态由原有 `audit.enabled` 控制。
 
+启动时先校验选择器和 Cargo feature，再初始化依赖。`proxy_s3` 与 `direct_s3` 需要 `s3-storage`，`redis` 需要 `redis-cache`，`nats` 需要 `mq-nats`，数据库审计需要 `diesel-backend`。不存在的选择给出允许值，缺少编译支持时给出配置键与 feature 名。
+
 ## 4. cargo feature
 
 | crate | feature | 默认 | 内容 |

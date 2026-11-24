@@ -3,7 +3,10 @@
 use std::collections::HashMap;
 use std::fs;
 
-use mp_server::config::{AppConfig, StorageModeConfig};
+use mp_server::{
+    config::{adapters, AppConfig, StorageModeConfig},
+    roles::RoleSet,
+};
 
 /// Loads configuration from the explicit environment of a fixture.
 fn load(dir: &std::path::Path, pairs: &[(&str, &str)]) -> AppConfig {
@@ -82,4 +85,50 @@ fn should_apply_normal_precedence_to_legacy_and_new_selector_paths() {
     );
     assert_eq!(overridden.adapters.search.backend, "meilisearch");
     assert_eq!(overridden.search.engine, "meilisearch");
+}
+
+/// Compiled adapters pass validation without opening any live service connections.
+#[test]
+fn should_accept_compiled_adapter_selectors() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = load(
+        dir.path(),
+        &[
+            (
+                "STORAGE_BACKEND",
+                if cfg!(feature = "s3-storage") {
+                    "direct_s3"
+                } else {
+                    "local"
+                },
+            ),
+            (
+                "CACHE_BACKEND",
+                if cfg!(feature = "redis-cache") {
+                    "redis"
+                } else {
+                    "none"
+                },
+            ),
+            (
+                "MQ_BACKEND",
+                if cfg!(feature = "mq-nats") {
+                    "nats"
+                } else {
+                    "basu"
+                },
+            ),
+            (
+                "AUDIT_BACKEND",
+                if cfg!(feature = "diesel-backend") {
+                    "db"
+                } else {
+                    "file"
+                },
+            ),
+            ("SEARCH_ENGINE", "none"),
+            ("ANALYTICS_BACKEND", "none"),
+        ],
+    );
+    adapters::validate(&config, &RoleSet::parse("all").unwrap()).unwrap();
 }

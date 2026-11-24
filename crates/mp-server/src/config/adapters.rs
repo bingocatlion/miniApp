@@ -2,8 +2,9 @@
 
 use config::{Config, ConfigError, Map, Source, Value, ValueKind};
 
-use super::{AnalyticsConfig, AppConfig, StorageModeConfig};
+use super::{AppConfig, StorageModeConfig};
 use crate::analytics::{AnalyticsBackend, AnalyticsError};
+use crate::audit::AuditLogBackend;
 use crate::roles::{Role, RoleSet};
 use crate::search::{config::SearchBackend, error::SearchError};
 
@@ -163,6 +164,16 @@ pub enum AdapterConfigError {
     Analytics(#[from] AnalyticsError),
     #[error(transparent)]
     Search(#[from] SearchError),
+    #[error("{key} must be {allowed}")]
+    InvalidSelector {
+        key: &'static str,
+        allowed: &'static str,
+    },
+    #[error("{key} requires the {feature} Cargo feature")]
+    MissingFeature {
+        key: &'static str,
+        feature: &'static str,
+    },
 }
 
 /// Resolves the configured adapters without contacting services.
@@ -170,10 +181,78 @@ pub fn validate(
     config: &AppConfig,
     roles: &RoleSet,
 ) -> Result<ValidatedAdapters, AdapterConfigError> {
-    let search = validate_search(&config.search.engine)?;
-    let analytics = validate_analytics(&config.analytics, roles)?;
+    validate_platform_adapters(&config.adapters)?;
+    let search = validate_search(&config.adapters.search.backend)?;
+    let analytics = validate_analytics(&config.adapters.analytics.backend, roles)?;
     tracing::debug!(?search, ?analytics, "validated adapter selectors");
     Ok(ValidatedAdapters { analytics, search })
+}
+
+/// Checks the storage, cache, bus and audit selectors without starting their clients.
+fn validate_platform_adapters(config: &AdaptersConfig) -> Result<(), AdapterConfigError> {
+    let storage = StorageModeConfig::from_backend(&config.storage.backend).ok_or(
+        AdapterConfigError::InvalidSelector {
+            key: "STORAGE_BACKEND",
+            allowed: "local, proxy_s3, or direct_s3",
+        },
+    )?;
+    if storage != StorageModeConfig::Local {
+        require_feature(
+            "STORAGE_BACKEND",
+            "s3-storage",
+            cfg!(feature = "s3-storage"),
+        )?;
+    }
+    match config.cache.backend.to_ascii_lowercase().as_str() {
+        "none" => {}
+        "redis" => require_feature(
+            "CACHE_BACKEND",
+            "redis-cache",
+            cfg!(feature = "redis-cache"),
+        )?,
+        _ => {
+            return Err(AdapterConfigError::InvalidSelector {
+                key: "CACHE_BACKEND",
+                allowed: "none or redis",
+            })
+        }
+    }
+    match config.mq.backend.to_ascii_lowercase().as_str() {
+        "basu" => {}
+        "nats" => require_feature("MQ_BACKEND", "mq-nats", cfg!(feature = "mq-nats"))?,
+        _ => {
+            return Err(AdapterConfigError::InvalidSelector {
+                key: "MQ_BACKEND",
+                allowed: "basu or nats",
+            })
+        }
+    }
+    let audit = AuditLogBackend::from_str(&config.audit.backend).ok_or(
+        AdapterConfigError::InvalidSelector {
+            key: "AUDIT_BACKEND",
+            allowed: "db, file, quickwit, or none",
+        },
+    )?;
+    if audit == AuditLogBackend::Database {
+        require_feature(
+            "AUDIT_BACKEND",
+            "diesel-backend",
+            cfg!(feature = "diesel-backend"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Names the required Cargo feature when the selected platform adapter is unavailable.
+fn require_feature(
+    key: &'static str,
+    feature: &'static str,
+    compiled: bool,
+) -> Result<(), AdapterConfigError> {
+    if !compiled {
+        return Err(AdapterConfigError::MissingFeature { key, feature });
+    }
+    Ok(())
 }
 
 /// Resolves the search selector, rejecting engines absent from this binary.
@@ -205,11 +284,8 @@ fn validate_search(engine: &str) -> Result<Option<SearchBackend>, SearchError> {
 }
 
 /// Validates the configured analytics selector and returns the backend for server startup.
-fn validate_analytics(
-    analytics: &AnalyticsConfig,
-    roles: &RoleSet,
-) -> Result<AnalyticsBackend, AnalyticsError> {
-    let backend = AnalyticsBackend::from_str(&analytics.backend).ok_or_else(|| {
+fn validate_analytics(name: &str, roles: &RoleSet) -> Result<AnalyticsBackend, AnalyticsError> {
+    let backend = AnalyticsBackend::from_str(name).ok_or_else(|| {
         AnalyticsError::Configuration(
             "ANALYTICS_BACKEND must be none, duckdb, or clickhouse".into(),
         )
@@ -241,12 +317,8 @@ mod tests {
     #[test]
     fn accepts_disabled_analytics_without_backend_features() {
         for name in ["none", "disabled"] {
-            let config = AnalyticsConfig {
-                backend: name.into(),
-                ..AnalyticsConfig::default()
-            };
             assert_eq!(
-                validate_analytics(&config, &RoleSet::parse("api,worker").unwrap()).unwrap(),
+                validate_analytics(name, &RoleSet::parse("api,worker").unwrap()).unwrap(),
                 AnalyticsBackend::None
             );
         }
@@ -269,11 +341,7 @@ mod tests {
                 AnalyticsBackend::ClickHouse,
             ),
         ] {
-            let config = AnalyticsConfig {
-                backend: name.into(),
-                ..AnalyticsConfig::default()
-            };
-            let result = validate_analytics(&config, &RoleSet::parse(role).unwrap());
+            let result = validate_analytics(name, &RoleSet::parse(role).unwrap());
             if feature_enabled {
                 assert_eq!(result.unwrap(), expected);
             } else {
