@@ -375,6 +375,7 @@ CREATE TABLE mp_file.upload_session (id uuid PRIMARY KEY DEFAULT mp_platform.uui
 - **不使用 `FORCE ROW LEVEL SECURITY`**，与参考 `db/rls.sql` 一致：表属主 `mp_migrator` 需要做数据回填，应用角色 `mp_<d>_app` 不是属主，RLS 对其照常生效。防线是“应用永不以属主身份连接”，由 `mp-migrate check` 校验连接角色。
 - RLS 豁免表（无 `tenant_id` 且不经父表策略的全局表，如 `platform_settings`、`tenant_plan`、`scope_catalog`、`signing_key`、`tenant_application`）登记在 `db/rls-exempt.json`，`mp-migrate check` 要求每张表要么有策略、要么在豁免表中。
 - `rls.sql` 遍历所有 `tenant_id uuid NOT NULL` 的表：`ENABLE ROW LEVEL SECURITY; CREATE POLICY p_tenant_isolation USING (tenant_id = current_setting('ab.tenant_id', true)::uuid)`；worker 角色 `p_worker_all`；`mp_ops_readonly` 的 `p_ops_read`。
+- 审计应用角色对 `mp_audit.audit_log` 仅有 `INSERT` 和 `SELECT`。应用及只读角色通过父表访问审计行，由父表统一执行 RLS。`roles.sql` 清除现有子分区的直接授权和审计 schema 的表默认授权，其他审计表在迁移时照常获得显式授权。
 - 无 `tenant_id` 的子表（`developer_member`、`miniapp_i18n`、`openid_mapping`、`refresh_token`、`scan_report`）：策略用父表 EXISTS。
 - system tenant 查询：`TenantTx::run_system(conn, f)` 设 `ab.tenant_id = '00000000-…'` 并切换到 `mp_ops_readonly` 或 `mp_<d>_worker`（跨租户只读；写只允许 `tenants`、`tenant_plan`、`approval`、`audit_log`）。
 - 控制台租户限流只需套餐 RPM：`mp_platform.tenant_rate_limit_rpm(uuid)` 以 SECURITY DEFINER 返回 `tenants.plan_id` 对应的 `tenant_plan.rate_limit_rpm`（无计划时 600），撤销 PUBLIC EXECUTE；app 角色可执行该函数，但仍无 `mp_saas.tenant_plan` SELECT 权限。

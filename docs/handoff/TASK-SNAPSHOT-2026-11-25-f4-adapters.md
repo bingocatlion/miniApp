@@ -7,3 +7,5 @@
 2026-11-25 完成 2.3。RED 中真实 MinIO 的连接关闭后，`exists` 仍返回 `Ok(false)`。GREEN 用隔离 MinIO 验证 proxy S3 和 direct S3 在 `.probe` 不存在时返回 200，断线后返回 503 且存储检查为 `down`。默认库测试、就绪和存储共 373 项通过。该证据计入 1.3 的存储部分。 [BF-20261125-07](../bugfix/BugFix-20261125-minio-readiness-not-found.md)
 
 2026-11-25 完成 7.1。RED 中数据库审计只有读取权限时仍返回 200，且服务未按预期退出。GREEN 以 PG17 受限应用账号验证启动拒绝、运行中的表和序列授权丢失返回 503 及恢复后返回 200。文件路径不可追加和本机 Quickwit HTTP 协议故障也返回 503。默认库、审计、就绪、启动和存储共 380 项通过。该证据计入 1.3 的审计部分。 [BF-20261125-08](../bugfix/BugFix-20261125-audit-readiness-append-permission.md)
+
+2026-11-25 完成 7.4。RED 查到四个审计子分区有直接授权。GREEN 撤销现有分区及未来分区的直接访问路径，保留父表的租户内追加和读取。CT-20 审计访问、启动、分区维护、系统租户事务、迁移锁及 PG17 迁移 RLS 契约共 13 项通过。 [BF-20261125-09](../bugfix/BugFix-20261125-audit-partition-access.md)

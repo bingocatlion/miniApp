@@ -58,9 +58,14 @@ BEGIN
     -- readers
     EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I, mp_ops_readonly', 'mp_' || d, 'mp_' || d || '_readonly');
     EXECUTE format('GRANT SELECT ON ALL TABLES IN SCHEMA %I TO %I, mp_ops_readonly', 'mp_' || d, 'mp_' || d || '_readonly');
-    -- future objects created by the migrating role inherit the same matrix
-    EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %I GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I', 'mp_' || d, 'mp_' || d || '_app');
-    EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %I GRANT SELECT ON TABLES TO %I, mp_ops_readonly', 'mp_' || d, 'mp_' || d || '_readonly');
+    -- Runtime audit partitions take their access rules from the partitioned parent.
+    -- Other audit tables receive their explicit grants above each time migrations run.
+    IF d = 'audit' THEN
+      ALTER DEFAULT PRIVILEGES IN SCHEMA mp_audit REVOKE ALL ON TABLES FROM mp_audit_app, mp_audit_readonly, mp_ops_readonly;
+    ELSE
+      EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %I GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I', 'mp_' || d, 'mp_' || d || '_app');
+      EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %I GRANT SELECT ON TABLES TO %I, mp_ops_readonly', 'mp_' || d, 'mp_' || d || '_readonly');
+    END IF;
     EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %I GRANT USAGE, SELECT ON SEQUENCES TO %I', 'mp_' || d, 'mp_' || d || '_app');
 
     -- kept public tables: every domain reads them
@@ -86,16 +91,22 @@ BEGIN
   END LOOP;
   GRANT USAGE, SELECT ON SEQUENCE public.routers_id_seq, public.casbin_rule_id_seq TO mp_identity_app;
 
-  -- Append-only tables: the writer may INSERT and SELECT only (parents and every partition).
+  -- Audit access through the parent enforces both append-only writes and tenant RLS.
+  REVOKE UPDATE, DELETE ON mp_audit.audit_log FROM mp_audit_app;
+  FOR r IN SELECT relid::text FROM pg_partition_tree('mp_audit.audit_log') WHERE level > 0
+  LOOP
+    EXECUTE format('REVOKE ALL ON TABLE %s FROM mp_audit_app, mp_audit_readonly, mp_ops_readonly', r);
+  END LOOP;
+
+  -- Release events are append-only on the parent and every partition.
   FOR r IN
     SELECT format('%I.%I', n.nspname, c.relname)
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
      WHERE c.relkind IN ('r', 'p')
-       AND ((n.nspname = 'mp_audit' AND (c.relname = 'audit_log' OR c.relname LIKE 'audit\_log\_p%'))
-         OR (n.nspname = 'mp_release' AND (c.relname = 'release_event' OR c.relname LIKE 'release\_event\_p%')))
+       AND n.nspname = 'mp_release' AND (c.relname = 'release_event' OR c.relname LIKE 'release\_event\_p%')
      ORDER BY 1
   LOOP
-    EXECUTE format('REVOKE UPDATE, DELETE ON %s FROM %I', r, CASE WHEN r LIKE 'mp_audit.%' THEN 'mp_audit_app' ELSE 'mp_release_app' END);
+    EXECUTE format('REVOKE UPDATE, DELETE ON %s FROM mp_release_app', r);
   END LOOP;
 
   -- The startup assertion (mp_migrations::assert_no_pending) and `mp-migrate check` run as non-owner service roles.
