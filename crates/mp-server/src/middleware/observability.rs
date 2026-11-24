@@ -112,7 +112,15 @@ where
                             .response()
                             .extensions()
                             .get::<ResponseCode>()
-                            .map(|c| c.0);
+                            .map_or_else(|| fallback_code(status), |c| c.0);
+                        let route_pattern = response.request().match_pattern();
+                        metrics.http.record_platform_request(
+                            access.surface,
+                            route_pattern.as_deref().unwrap_or("/other"),
+                            &method,
+                            status,
+                            code,
+                        );
                         access.log(Some(response.request()), status, code, duration_us);
                         Ok(response)
                     }
@@ -126,7 +134,15 @@ where
                             request_body_bytes,
                             0,
                         );
-                        access.log(None, status, None, duration_us);
+                        let code = fallback_code(status);
+                        metrics.http.record_platform_request(
+                            access.surface,
+                            "/other",
+                            &method,
+                            status,
+                            code,
+                        );
+                        access.log(None, status, code, duration_us);
                         Err(error)
                     }
                 }
@@ -199,7 +215,7 @@ impl RequestAccess {
     }
 
     /// Emits one event for the response. The shared sink hashes the identity references.
-    fn log(&self, req: Option<&HttpRequest>, status: u16, code: Option<i32>, duration_us: u64) {
+    fn log(&self, req: Option<&HttpRequest>, status: u16, code: i32, duration_us: u64) {
         let extensions = req.map(HttpMessage::extensions);
         let op = extensions
             .as_ref()
@@ -238,7 +254,7 @@ impl RequestAccess {
             app_id,
             op,
             outcome,
-            http_code = code.unwrap_or_else(|| fallback_code(status)),
+            http_code = code,
             latency_ms = duration_us as f64 / 1000.0,
             "HTTP request completed"
         );

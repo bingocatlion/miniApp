@@ -10,9 +10,20 @@ const HTTP_DURATION_BUCKETS_SECONDS: &[f64] =
 #[derive(Default)]
 pub struct HttpMetrics {
     requests: RwLock<BTreeMap<RequestKey, RequestStats>>,
+    platform_requests: RwLock<BTreeMap<PlatformRequestKey, u64>>,
     in_flight: RwLock<BTreeMap<InFlightKey, u64>>,
     rate_limit_hits: RwLock<BTreeMap<RouteKey, u64>>,
     body_bytes: RwLock<BTreeMap<BodyBytesKey, u64>>,
+}
+
+/// Labels shared by the request metric and platform alerting rules.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct PlatformRequestKey {
+    surface: &'static str,
+    route: String,
+    method: String,
+    status: u16,
+    code: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -111,7 +122,58 @@ impl HttpMetrics {
         *hits.entry(key).or_default() += 1;
     }
 
+    /// Records the platform request outcome using a registered route pattern (or a fixed fallback).
+    pub(crate) fn record_platform_request(
+        &self,
+        surface: &'static str,
+        route: &str,
+        method: &str,
+        status: u16,
+        code: i32,
+    ) {
+        let key = PlatformRequestKey {
+            surface,
+            route: normalize_route(route),
+            method: normalize_method(method),
+            status,
+            code,
+        };
+        let mut requests = self
+            .platform_requests
+            .write()
+            .expect("http metrics lock poisoned");
+        let count = requests.entry(key).or_default();
+        *count = count.saturating_add(1);
+    }
+
+    /// Renders platform counters with bounded method, route and surface labels.
+    fn append_platform_requests(&self, output: &mut String) {
+        write_help_type(
+            output,
+            "mp_http_requests_total",
+            "Total HTTP requests by API surface, route and result",
+            "counter",
+        );
+        let requests = self
+            .platform_requests
+            .read()
+            .expect("http metrics lock poisoned");
+        for (key, count) in requests.iter() {
+            let _ = writeln!(
+                output,
+                "mp_http_requests_total{{surface=\"{}\",route=\"{}\",method=\"{}\",status=\"{}\",code=\"{}\"}} {}",
+                key.surface,
+                escape_label_value(&key.route),
+                key.method,
+                key.status,
+                key.code,
+                count
+            );
+        }
+    }
+
     pub fn append_prometheus_metrics(&self, output: &mut String) {
+        self.append_platform_requests(output);
         let requests = self.requests.read().expect("http metrics lock poisoned");
         let in_flight = self.in_flight.read().expect("http metrics lock poisoned");
         let rate_limit_hits = self

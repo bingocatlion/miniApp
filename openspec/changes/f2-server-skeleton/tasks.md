@@ -108,7 +108,7 @@
 ## 13. 启动序列、观测与优雅停机（第 10 周，BE1）
 - [x] 13.1 启动序列按 `services/mp-server.md` §3：审计不可用启动失败、存储失败启动失败、Redis 不可用降级继续；验证：L2 `startup_sequence_test` 三例通过
 - [ ] 13.2 观测：复制 `crates/infra/observability` 的分级与脱敏，请求日志必填字段（`op` = 方法 ID、`surface`、`tenant_hash` 等），`Secret<T>` 包装凭据配置；`log-leak` 作业注入 `MP_SENTINEL_` 语料；验证：CT-27 通过，`log-leak` 作业命中 0（依赖：f1 任务 2.6 的作业骨架）
-- [ ] 13.3 指标：`mp_http_requests_total{surface,code}`、`mp_worker_lease_held{name}`、`mp_worker_tick_errors_total{name}`、`mp_outbox_pending{domain}`；验证：`metrics_catalog_test` 断言 `/metrics` 含上述指标名
+- [x] 13.3 指标：`mp_http_requests_total{surface,code}`、`mp_worker_lease_held{name}`、`mp_worker_tick_errors_total{name}`、`mp_outbox_pending{domain}`；验证：`metrics_catalog_test` 断言 `/metrics` 含上述指标名
 - [ ] 13.4 优雅停机：信号 → `ready=false` → 等 `SHUTDOWN_DRAIN_SECS` → 取消 worker（≤ 30s，删租约）→ HTTP 停止（≤ 15s）→ 退出码 0；验证：L2 `graceful_shutdown_test` 断言 `/ready` 立即 503、3 秒在途请求完成、租约行被删除
 - [ ] 13.5 告警规则：新建 `config/prometheus/alerts.mp.rules.yml`，覆盖 `ops/observability.md` §6 全部告警 ID（P0 最小集先行）；验证：CT-30 `alert_rules_contract_test` 断言规则文件包含 §6 的每个 ID 且表达式引用的指标在 `/metrics` 中存在
 

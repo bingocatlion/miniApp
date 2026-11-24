@@ -51,6 +51,50 @@ pub fn snapshot() -> (BTreeMap<String, i64>, BTreeMap<String, u64>) {
     (LEASE_HELD.lock().clone(), TICK_ERRORS.lock().clone())
 }
 
+/// Exposes the live worker and outbox data through the platform metrics endpoint.
+pub(crate) fn append_prometheus_metrics(output: &mut String) {
+    use crate::observability::metrics::escape_label_value;
+    use std::fmt::Write;
+
+    let (leases, errors) = snapshot();
+    let _ = writeln!(
+        output,
+        "# HELP mp_worker_lease_held Whether this process holds the named worker lease"
+    );
+    let _ = writeln!(output, "# TYPE mp_worker_lease_held gauge");
+    for (name, held) in leases {
+        let _ = writeln!(
+            output,
+            "mp_worker_lease_held{{name=\"{}\"}} {held}",
+            escape_label_value(&name)
+        );
+    }
+    let _ = writeln!(
+        output,
+        "# HELP mp_worker_tick_errors_total Failed worker ticks"
+    );
+    let _ = writeln!(output, "# TYPE mp_worker_tick_errors_total counter");
+    for (name, count) in errors {
+        let _ = writeln!(
+            output,
+            "mp_worker_tick_errors_total{{name=\"{}\"}} {count}",
+            escape_label_value(&name)
+        );
+    }
+    let _ = writeln!(
+        output,
+        "# HELP mp_outbox_pending Number of undelivered outbox rows by domain"
+    );
+    let _ = writeln!(output, "# TYPE mp_outbox_pending gauge");
+    for (domain, count) in outbox_pending_snapshot() {
+        let _ = writeln!(
+            output,
+            "mp_outbox_pending{{domain=\"{}\"}} {count}",
+            escape_label_value(&domain)
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

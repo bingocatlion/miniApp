@@ -101,3 +101,9 @@ RED：`startup_sequence_test` 在 required / optional 桩处运行，三种场�
 请求 ID 在入口生成。访问日志中间件在响应返回后读取已验证的身份和业务码，短路响应的操作名按静态 catalog 匹配。响应码扩展避免解析或缓存响应体。控制台和文件共享 JSON 分类脱敏层。部署通过 `MP_LOG_HMAC_KEY` 向同一环境的实例注入共享密钥。
 
 RED 分别复现访问日志缺失和配置 Debug 输出明文模拟凭据。GREEN 通过 `log_leak_test` 和 `sensitive_logging_contract_test`。GitHub Actions 账单限制待解除，远端验收保留。
+
+### 2026-11-24 · 13.3 请求与 worker 指标
+
+`/metrics` 导出 `mp_http_requests_total`，与访问日志共用信封错误码。路由标签取 Actix 注册模板，未匹配请求归入 `/other`。worker 租约、tick 错误和 outbox 积压沿用各组件采集的实际数据。
+
+RED 缺少 `mp_http_requests_total`。GREEN 指标合同验证四个家族及其实时样本。已有监控端点 4 例和访问日志 1 例均通过。
