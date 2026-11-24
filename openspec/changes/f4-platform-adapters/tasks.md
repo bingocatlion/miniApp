@@ -45,7 +45,8 @@
 ## 7. 审计（第 12–13 周，BE2）
 - [x] 7.1 为 db / file / quickwit 三实现补全 `AuditLogger::health_check` 并接入 `checks.audit`；依赖：f2 任务 13.1（审计不可用启动失败）；验证：L2 撤销审计写权限后启动非零退出、运行中审计库不可写时 `/ready` 503
   - PG17 受限应用角色验证真实服务进程在撤销 `INSERT` 后非零退出。运行中的 HTTP 契约验证表或序列授权撤销时 503，恢复后 200。文件不可追加及 Quickwit 集群 HTTP 故障也返回 503。
-- [ ] 7.2 提供同事务写入 API `audit.write_in(conn, entry)` 并校验按类必填字段（AUTH / ADMIN / STATE / SECRET）；验证：L1 业务回滚无审计行、STATE 缺 `reason` 写入被拒两个用例通过
+- [x] 7.2 提供同事务写入 API `audit.write_in(conn, entry)` 并校验按类必填字段（AUTH / ADMIN / STATE / SECRET）；验证：L1 业务回滚无审计行、STATE 缺 `reason` 写入被拒两个用例通过
+  - PG17 以受限应用角色写入并读回四类记录。业务约束失败会回滚审计行，STATE 缺少 `reason` 或数据库拒绝审计追加会回滚业务写入。
 - [ ] 7.3 接入脱敏：字段名规则 + 令牌前缀（`mpat_` 等 9 个）→ `[REDACTED]`；依赖：f2 任务 13.2；验证：CT-27 新增审计路径哨兵用例通过
 - [x] 7.4 在 `roles.sql` 中把 `mp_audit_app` 对 `audit_log` 限定为 `INSERT, SELECT`；依赖：f2 任务 6.9；验证：CT-20 `audit_repository_postgres_contract_test` 断言 UPDATE / DELETE 权限错误、未设租户 0 行
   - PG17 验证父表追加、租户隔离、未设租户零行、更新删除被拒。现有和 worker 新建的子分区均撤销直接应用与只读授权，既有默认授权可随迁移清理。

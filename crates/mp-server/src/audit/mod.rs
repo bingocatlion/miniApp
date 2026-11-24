@@ -15,6 +15,8 @@ mod file_audit;
 mod models;
 mod quickwit;
 mod traits;
+#[cfg(feature = "diesel-backend")]
+mod transactional;
 
 #[cfg(feature = "diesel-backend")]
 pub use db_audit::DatabaseAuditLogger;
@@ -22,6 +24,8 @@ pub use file_audit::FileAuditLogger;
 pub use models::*;
 pub use quickwit::QuickwitAuditLogger;
 pub use traits::*;
+#[cfg(feature = "diesel-backend")]
+pub use transactional::{AuditDetails, AuditEntry, AuditWriter};
 
 use crate::config::{get_config, AuditConfig};
 #[cfg(feature = "diesel-backend")]

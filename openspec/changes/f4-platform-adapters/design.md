@@ -64,7 +64,7 @@
 
 ### D-10 审计不可变由数据库权限保证
 
-`mp_audit_app` 角色对 `audit_log` 只授 `INSERT, SELECT`（在 f2 的 `roles.sql` 中落实），不加触发器（不改冻结 schema）；CT-20 契约测试断言 UPDATE / DELETE 权限错误。必填字段校验与脱敏在 `AuditLogManager::write` 中执行，脱敏复用 f2 搬入的 `crates/infra/observability` scrubber 并补充令牌前缀规则。分区预建、drop 前导出 Parquet 与导出失败不删除由 f2 `partition_maintainer`（f2 任务 11.4）实现，本 change 只在 CT-20 中补审计侧断言。
+`mp_audit_app` 角色对 `audit_log` 只授 `INSERT, SELECT`（在 f2 的 `roles.sql` 中落实），不加触发器（不改冻结 schema）；CT-20 契约测试断言 UPDATE / DELETE 权限错误。`AuditWriter::write_in` 复用 `TenantTxConn`，从业务事务取得连接和租户，并在追加前校验按类必填字段。脱敏层复用 f2 搬入的 `crates/infra/observability` scrubber 并补充令牌前缀规则。分区预建、drop 前导出 Parquet 与导出失败不删除由 f2 `partition_maintainer`（f2 任务 11.4）实现，本 change 只在 CT-20 中补审计侧断言。
 
 ## Risks / Trade-offs
 
