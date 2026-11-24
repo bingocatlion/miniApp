@@ -4,6 +4,10 @@
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
 
+#[cfg(feature = "analytics-clickhouse")]
+#[path = "support/analytics_clickhouse.rs"]
+mod analytics_clickhouse;
+
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
@@ -126,6 +130,15 @@ fn counter(conn: &mut DbConnection, key: &str) -> i64 {
         .bind::<Text,_>(key).get_result::<Count>(conn).unwrap().value
 }
 
+/// Assigns the fixture tenant a plan with the requested analytics retention.
+fn assign_retention(conn: &mut DbConnection, tenant: Uuid, days: i32) {
+    let plan = Uuid::new_v4();
+    sql_query("INSERT INTO mp_saas.tenant_plan(id,name,analytics_retention_days) VALUES ($1,'short analytics',$2)")
+        .bind::<SqlUuid,_>(plan).bind::<Integer,_>(days).execute(conn).unwrap();
+    sql_query("INSERT INTO public.tenants(id,name,domain,plan_id) VALUES ($1,'flusher','flusher.test',$2)")
+        .bind::<SqlUuid,_>(tenant).bind::<SqlUuid,_>(plan).execute(conn).unwrap();
+}
+
 /// Poison is acknowledged once, while the valid neighboring events reach the sink.
 #[tokio::test]
 async fn poisons_are_counted_without_stalling_valid_events() {
@@ -133,11 +146,7 @@ async fn poisons_are_counted_without_stalling_valid_events() {
     let tenant = Uuid::from_u128(1);
     let now = Utc::now();
     let mut conn = ctx.pool.get().unwrap();
-    let plan = Uuid::new_v4();
-    sql_query("INSERT INTO mp_saas.tenant_plan(id,name,analytics_retention_days) VALUES ($1,'short analytics',7)")
-        .bind::<SqlUuid,_>(plan).execute(&mut conn).unwrap();
-    sql_query("INSERT INTO public.tenants(id,name,domain,plan_id) VALUES ($1,'flusher','flusher.test',$2)")
-        .bind::<SqlUuid,_>(tenant).bind::<SqlUuid,_>(plan).execute(&mut conn).unwrap();
+    assign_retention(&mut conn, tenant, 7);
     let payload = json!({"aud":"mp-dev","uid_hash":"0a".repeat(32)});
     let first = enqueue(&mut conn, tenant, "ConsoleLogin", payload.clone(), now);
     enqueue(
@@ -376,4 +385,193 @@ async fn skips_locked_keys_and_rejects_a_stale_holder() {
     assert_eq!(worker.tick(&ctx).await.unwrap(), 1);
     assert_eq!(*sink.0.lock().unwrap(), [second, first]);
     assert_eq!(counter(&mut lock, "last_flush_id"), second);
+}
+
+/// The configured worker acquires its lease on worker roles and leaves API roles alone.
+#[tokio::test]
+async fn worker_registry_runs_the_configured_disabled_backend() {
+    use mp_server::analytics::{AnalyticsBackend, AnalyticsRuntime};
+    use mp_server::roles::RoleSet;
+    use mp_server::worker::start_for_roles;
+    use std::time::Duration;
+
+    let ctx = fixture("analytics_runtime_registry");
+    let mut conn = ctx.pool.get().unwrap();
+    sql_query("DELETE FROM mp_platform.worker_lease WHERE name='analytics_flusher'")
+        .execute(&mut conn)
+        .unwrap();
+    enqueue(
+        &mut conn,
+        Uuid::new_v4(),
+        "not_in_catalog",
+        json!({}),
+        Utc::now(),
+    );
+    let backend =
+        Arc::new(AnalyticsRuntime::new(AnalyticsBackend::None, &Default::default()).unwrap());
+    let available: Vec<Arc<dyn Worker>> = vec![Arc::new(AnalyticsFlusher::configured(backend))];
+    let shutdown = CancellationToken::new();
+    assert!(start_for_roles(
+        &RoleSet::parse("api").unwrap(),
+        &available,
+        ctx.pool.clone(),
+        shutdown.clone()
+    )
+    .is_empty());
+    assert_eq!(
+        PostgresOutboxSource::analytics()
+            .pending_count(&mut conn)
+            .unwrap(),
+        1
+    );
+    let workers = start_for_roles(
+        &RoleSet::parse("worker").unwrap(),
+        &available,
+        ctx.pool.clone(),
+        shutdown.clone(),
+    );
+    assert_eq!(workers.len(), 1);
+    let drained = tokio::time::timeout(Duration::from_secs(10), async {
+        while PostgresOutboxSource::analytics()
+            .pending_count(&mut conn)
+            .unwrap()
+            != 0
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    shutdown.cancel();
+    for worker in workers {
+        worker.await.unwrap();
+    }
+    drained.expect("configured flusher acquired the lease and acknowledged the event");
+    assert_eq!(counter(&mut conn, "poison_count"), 0);
+}
+
+/// The worker uses the configured DuckDB directory and applies the tenant's retention on its first tick.
+#[cfg(feature = "analytics-duckdb")]
+#[tokio::test]
+async fn configured_duckdb_flushes_and_applies_plan_retention() {
+    use mp_server::analytics::{
+        AnalyticsBackend, AnalyticsRuntime, DuckDbAnalyticsStore, GroupBy, MetricQuery, MetricScope,
+    };
+    use mp_server::config::{AnalyticsConfig, DuckDbConfig};
+
+    let ctx = fixture("analytics_runtime_duckdb");
+    let directory = tempfile::tempdir().unwrap();
+    let runtime = Arc::new(
+        AnalyticsRuntime::new(
+            AnalyticsBackend::DuckDB,
+            &AnalyticsConfig {
+                duckdb: DuckDbConfig {
+                    directory: directory.path().display().to_string(),
+                    ..DuckDbConfig::default()
+                },
+                ..AnalyticsConfig::default()
+            },
+        )
+        .unwrap(),
+    );
+    let tenant = Uuid::new_v4();
+    let mut conn = ctx.pool.get().unwrap();
+    assign_retention(&mut conn, tenant, 7);
+    let now = Utc::now();
+    let old = now - TimeDelta::days(8);
+    let payload = json!({"host_app_id":Uuid::from_u128(2),"app_id":Uuid::from_u128(3),
+        "version_code":1,"device_hash":"ab".repeat(32)});
+    enqueue(&mut conn, tenant, "MiniAppLaunch", payload.clone(), old);
+    enqueue(&mut conn, tenant, "MiniAppLaunch", payload, now);
+    let worker = AnalyticsFlusher::configured(runtime.clone()).with_clock(move || now);
+    assert_eq!(worker.tick(&ctx).await.unwrap(), 2);
+    assert_eq!(
+        PostgresOutboxSource::analytics()
+            .pending_count(&mut conn)
+            .unwrap(),
+        0
+    );
+    runtime.health().await.unwrap();
+    drop(worker);
+    drop(runtime);
+    let store = DuckDbAnalyticsStore::open(directory.path()).unwrap();
+    let launches = store
+        .query_launches(&MetricQuery {
+            scope: MetricScope::Operations {
+                tenant_id: Some(tenant),
+            },
+            app_ids: None,
+            host_app_id: None,
+            from: old.date_naive(),
+            to: now.date_naive(),
+            group_by: GroupBy::Day,
+        })
+        .unwrap();
+    assert_eq!(launches.len(), 1);
+    assert_eq!(
+        (launches[0].key.clone(), launches[0].value),
+        (now.date_naive().to_string(), 1)
+    );
+}
+
+/// Configured ClickHouse and PostgreSQL both commit an actual runtime flush.
+#[cfg(feature = "analytics-clickhouse")]
+#[tokio::test]
+async fn configured_clickhouse_flushes_through_one_shared_runtime() {
+    use mp_server::analytics::{AnalyticsBackend, AnalyticsRuntime};
+    use mp_server::config::{AnalyticsConfig, ClickHouseConfig};
+    use mp_server::health::{evaluate, HealthProbes};
+
+    let ctx = fixture("analytics_runtime_clickhouse");
+    let (admin, client, database) = analytics_clickhouse::fixture().await;
+    let runtime = Arc::new(
+        AnalyticsRuntime::new(
+            AnalyticsBackend::ClickHouse,
+            &AnalyticsConfig {
+                clickhouse: ClickHouseConfig {
+                    url: std::env::var("MP_TEST_CLICKHOUSE_URL").unwrap(),
+                    database: database.clone(),
+                    user: std::env::var("MP_TEST_CLICKHOUSE_USER")
+                        .unwrap_or_else(|_| "default".into()),
+                    password: std::env::var("MP_TEST_CLICKHOUSE_PASSWORD")
+                        .unwrap_or_default()
+                        .into(),
+                    cluster: None,
+                },
+                ..AnalyticsConfig::default()
+            },
+        )
+        .unwrap(),
+    );
+    let now = Utc::now();
+    let mut conn = ctx.pool.get().unwrap();
+    let id = enqueue(
+        &mut conn,
+        Uuid::new_v4(),
+        "ConsoleLogin",
+        json!({"aud":"mp-ops","uid_hash":"ab".repeat(32)}),
+        now,
+    );
+    assert_eq!(
+        AnalyticsFlusher::configured(runtime.clone())
+            .with_clock(move || now)
+            .tick(&ctx)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        PostgresOutboxSource::analytics()
+            .pending_count(&mut conn)
+            .unwrap(),
+        0
+    );
+    let flushed = client
+        .query("SELECT outbox_id FROM mp_events")
+        .fetch_one::<u64>()
+        .await
+        .unwrap();
+    assert_eq!(flushed, id as u64);
+    let readiness = evaluate(&HealthProbes(vec![runtime.readiness_probe()])).await;
+    assert_eq!(readiness.body["checks"]["analytics"]["status"], "ok");
+    analytics_clickhouse::cleanup(admin, &database).await;
 }

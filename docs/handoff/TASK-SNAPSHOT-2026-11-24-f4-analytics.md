@@ -30,4 +30,6 @@ RED 在真实构建中触发初始化未实现桩。运行测试覆盖重开后�
 
 10.3 扩展公共读写 trait，与 DuckDB、ClickHouse 和 `NoopAnalytics` 接通。归一化事件覆盖目录中的 SDK 和业务变体，旧用户活动 API 保留。RED 分别触发批写和归一化未实现桩。默认 `cargo check -p mp-server --locked` 验证编译，双分析 feature 通过 355 项库测试和 7 项契约。两种实库均验证登录记录重放和脱敏。下一阶段由 10.5 把相同入口接到 PostgreSQL outbox lease worker。
 
-10.5 的 PostgreSQL worker 核心已落地。RED 触发 `flush PostgreSQL analytics outbox rows under the lease`。GREEN 验证 5000 行分批故障重试和恢复、坏消息计数、60 秒上限、栅栏与 `SKIP LOCKED`、关闭模式的 7 天清理。0022 的 worker-only 查询只返回套餐保留天数。生产启动注册和按配置打开两个后端属于同任务下一阶段。
+10.5 的 PostgreSQL worker 核心已落地。RED 触发 `flush PostgreSQL analytics outbox rows under the lease`。GREEN 验证 5000 行分批故障重试和恢复、坏消息计数、60 秒上限、栅栏与 `SKIP LOCKED`、关闭模式的 7 天清理。0022 的 worker-only 查询只返回套餐保留天数，17 项迁移契约通过。
+
+10.5 启动接线已完成。RED 触发配置后端的探针桩。GREEN 使用 `AnalyticsRuntime` 统一后端、worker 和 readiness。PG17 与 DuckDB 2.0.0、带鉴权的 ClickHouse 26.12.1.363 实测投递，同时验证 DuckDB 自动保留清理、角色注册、后端不可用时非阻塞降级。默认组合通过 344 项库测试和 12 项契约，双分析 feature 通过 355 项库测试和 18 项契约。ClickHouse 24.x 容器及远端 CI 验收仍待进行。

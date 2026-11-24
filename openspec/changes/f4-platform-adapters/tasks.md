@@ -70,9 +70,9 @@
   - 业务事件用 `NormalizedAnalyticsEvent` 建模，保留旧 `AnalyticsEvent.user_id()` 接口。双后端走统一 traits，实库验证兼容批写、六指标对照和登录载荷脱敏。闭合事件目录和 Noop 分别测试。
 - [x] 10.4 实现 `AnalyticsOutboxWriter`（同事务、`dedup_key` `ON CONFLICT DO NOTHING`）；依赖：f2 任务 6.6；验证：CT-24 `analytics_outbox_postgres_contract_test` 含重复 `dedup_key` 一行用例
   - 复用 `PostgresOutboxWriter` 入口。PG17 验证跨事务与并发去重、回滚释放键、跨租户独立、空键和历史行前滚。0021 迁移合同检查 RLS 与可逆性。
-- [ ] 10.5 实现 `analytics_flusher` worker（全局租约、批 1000、毒消息计数、`none` 直接标记、失败退避 1–60s、flush 后 7 天保留清理）；依赖：f2 任务 10.1–10.4；验证：L2 毒消息与后端停机积压追平两用例通过（以 noop / 故障注入后端）
+- [x] 10.5 实现 `analytics_flusher` worker（全局租约、批 1000、毒消息计数、`none` 直接标记、失败退避 1–60s、flush 后 7 天保留清理）；依赖：f2 任务 10.1–10.4；验证：L2 毒消息与后端停机积压追平两用例通过（以 noop / 故障注入后端）
   - 与 outbox 清理联动，有界删除过期且无对应 outbox 行的 `analytics_outbox_key`。仍有待 flush 或 retained outbox 行时保留键。
-  - PostgreSQL 核心 worker 已实现，验证 5000 行故障后追平、毒消息、60 秒退避、租约栅栏、行锁跳过及保留清理。实际进程注册与后端就绪仍待接入。
+  - PostgreSQL 17 实测 5000 行故障后追平、毒消息、60 秒退避、租约栅栏、行锁跳过及保留清理。服务进程已注册 worker，并通过角色调度合同。DuckDB 和带鉴权的 ClickHouse 均实测从 PostgreSQL flush；ClickHouse 故障只降级 readiness，DuckDB 已接入日常保留维护。
 - [x] 10.6 `ANALYTICS_BACKEND` 接入 `adapters::validate`，DuckDB 在 `MP_ROLE ≠ all` 时启动失败；验证：L2 `MP_ROLE=api` + duckdb 启动失败
   - 编译两个分析 feature 时启动 `mp-server serve`，`api` 加 DuckDB 退出 2 并报告 `MP_ROLE=all` 约束。默认构建另验证缺少所选 feature 的报错。
 

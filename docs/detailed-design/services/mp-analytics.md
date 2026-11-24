@@ -98,6 +98,8 @@ writer.write_batch_idempotent(&[event]).await?; // writer 是 &dyn AnalyticsWrit
 
 flusher 在带租约栅栏的 PostgreSQL 事务内锁定行，并对外部批写设置 10 秒限时。后端失败时，有效行按各自 `attempts` 安排 1 秒至 60 秒退避，同批坏消息仍可被确认。用 `(id, created_at)` 精确更新主键，允许跳过其他事务锁定的行。套餐通过仅授权给 `mp_analytics_worker` 的 `retention_plans(uuid[])` 获取，适配器使用 `NonZeroU16` 表示保留天数。
 
+主进程向 `worker` 和 `all` 角色登记 `AnalyticsFlusher::configured`。它与 `checks.analytics` 共用按需打开的运行时后端。初次连接失败时，后续尝试可重新初始化。DuckDB 每个 UTC 日调用一次套餐保留维护，失效时重试。DuckDB 维护使用独立的租约事务，已确认的 PostgreSQL 批次会继续保留确认状态。
+
 `PostgresOutboxWriter::write_analytics` 在业务 `TenantTx` 内写 outbox。0021 的 `BEFORE INSERT` 触发器在 `(tenant_id, dedup_key)` 上执行 `ON CONFLICT DO NOTHING`，键为空的计数事件照常写入。触发器对已有 outbox 历史逐键补登记，无需迁移时扫描整表。业务回滚同时撤销事件与键登记。键清理由 10.5 跟随 outbox 保留期执行。
 
 ```rust
@@ -271,6 +273,8 @@ worker（每日 01:00 UTC，租约）：对每个租户、每个 (miniapp, host_
 `ANALYTICS_BACKEND`、`ANALYTICS_DUCKDB_DIR`（`data/analytics`）、`CLICKHOUSE_URL/USER/PASSWORD/DATABASE/CLUSTER`、`ANALYTICS_FLUSH_BATCH`（1000）、`ANALYTICS_OUTBOX_RETENTION_DAYS`（7）、`ANALYTICS_QUERY_CACHE_SECS`（300）、`ANALYTICS_PARQUET_EXPORT`（true）。
 
 `mp-server serve` 加载分层配置后，通过 `config::adapters::validate` 检查分析后端选择。非法值、缺少 Cargo feature 或 DuckDB 角色约束不满足均在连接数据库或绑定监听端口前退出，退出码为 2。None 和已有的 `disabled` 别名可在所有角色使用。CLI 离线命令保留原行为。
+
+DuckDB 文件位于 `ANALYTICS_DUCKDB_DIR/events.duckdb`。ClickHouse 读取 `CLICKHOUSE_URL`、`CLICKHOUSE_DATABASE`、`CLICKHOUSE_USER`、`CLICKHOUSE_PASSWORD` 和可选 `CLICKHOUSE_CLUSTER`。密码使用 `Secret<String>`。探针在后端不可用时报告 `degraded`，其余服务就绪条件仍决定 HTTP 状态。
 
 ## 13. 指标
 

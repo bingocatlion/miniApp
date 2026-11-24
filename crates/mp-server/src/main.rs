@@ -414,10 +414,17 @@ async fn main() -> std::io::Result<()> {
     // 以下是原有的服务器启动逻辑
     // ====================================================================
 
-    if let Err(error) = config::adapters::validate(&app_config.analytics, &role_set) {
-        eprintln!("startup failed: {error}");
-        std::process::exit(2);
-    }
+    let analytics_backend = match config::adapters::validate(&app_config.analytics, &role_set) {
+        Ok(backend) => backend,
+        Err(error) => {
+            eprintln!("startup failed: {error}");
+            std::process::exit(2);
+        }
+    };
+    let analytics_runtime = Arc::new(
+        analytics::AnalyticsRuntime::new(analytics_backend, &app_config.analytics)
+            .map_err(|error| std::io::Error::new(ErrorKind::InvalidInput, error))?,
+    );
 
     // 从命令行参数获取服务器配置
     let (host, port) = match &cli.command {
@@ -490,18 +497,16 @@ async fn main() -> std::io::Result<()> {
         Err(error) => return Err(error),
     };
 
-    // 初始化分析管理器
-    let analytics_manager = match analytics::AnalyticsManager::new().await {
-        Ok(manager) => {
-            log::info!("Analytics manager initialized");
-            Some(Arc::new(manager))
-        }
-        Err(e) => {
-            log::warn!(
-                "Failed to initialize analytics manager: {}. Analytics disabled.",
-                e
-            );
-            None
+    // The compatibility tracker is the disabled-mode consumer of legacy user events.
+    let analytics_manager = if analytics_runtime.enabled() {
+        None
+    } else {
+        match analytics::AnalyticsManager::new().await {
+            Ok(manager) => Some(Arc::new(manager)),
+            Err(_) => {
+                log::warn!("Legacy analytics tracker initialization failed");
+                None
+            }
         }
     };
 
@@ -686,8 +691,12 @@ async fn main() -> std::io::Result<()> {
     let worker_shutdown = tokio_util::sync::CancellationToken::new();
     #[cfg(feature = "diesel-backend")]
     let worker_handles = {
-        let available: Vec<std::sync::Arc<dyn worker::Worker>> =
-            vec![std::sync::Arc::new(ttl_cleaner::IdempotencyKeyCleaner)];
+        let available: Vec<Arc<dyn worker::Worker>> = vec![
+            Arc::new(ttl_cleaner::IdempotencyKeyCleaner),
+            Arc::new(analytics::flusher::AnalyticsFlusher::configured(
+                analytics_runtime.clone(),
+            )),
+        ];
         match db_pool.clone() {
             Some(pool) => {
                 worker::start_for_roles(&role_set, &available, pool, worker_shutdown.clone())
@@ -746,10 +755,10 @@ async fn main() -> std::io::Result<()> {
         }
         probes.push(health::audit_probe(audit_manager.clone()));
         probes.push(health::storage_probe(file_service.clone()));
-        // redis / search / analytics 适配器的真实探针由 f4 接入；关闭时报告 disabled
+        // redis / search 适配器的真实探针由 f4 接入；关闭时报告 disabled
         probes.push(health::disabled_probe("redis"));
         probes.push(health::disabled_probe("search"));
-        probes.push(health::disabled_probe("analytics"));
+        probes.push(analytics_runtime.readiness_probe());
         #[cfg(feature = "im")]
         match im_runtime.clone() {
             Some(im) => probes.push(Arc::new(health::FnProbe::new("im", move || {

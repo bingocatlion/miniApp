@@ -21,6 +21,7 @@ mod events;
 pub mod flusher;
 mod metrics;
 mod models;
+mod runtime;
 mod traits;
 
 pub use catalog::NormalizedAnalyticsEvent;
@@ -31,6 +32,7 @@ pub use duckdb_impl::{DuckDbAnalyticsStore, DuckDbMaintenance};
 pub use events::*;
 pub use metrics::*;
 pub use models::*;
+pub use runtime::AnalyticsRuntime;
 pub use traits::*;
 
 use std::sync::Arc;

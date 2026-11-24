@@ -73,6 +73,12 @@ pub const ENV_ALIASES: &[(&str, &str)] = &[
     ("MP_INSTANCE_COUNT", "runtime.instance_count"),
     ("SEARCH_ENGINE", "search.engine"),
     ("ANALYTICS_BACKEND", "analytics.backend"),
+    ("ANALYTICS_DUCKDB_DIR", "analytics.duckdb.directory"),
+    ("CLICKHOUSE_URL", "analytics.clickhouse.url"),
+    ("CLICKHOUSE_DATABASE", "analytics.clickhouse.database"),
+    ("CLICKHOUSE_USER", "analytics.clickhouse.user"),
+    ("CLICKHOUSE_PASSWORD", "analytics.clickhouse.password"),
+    ("CLICKHOUSE_CLUSTER", "analytics.clickhouse.cluster"),
     ("HOST_SIGN_WINDOW_SECS", "dist.host_sign_window_secs"),
     ("WORKER_LEASE_TTL_SECS", "worker.lease_ttl_secs"),
     ("WORKER_BATCH_LIMIT", "worker.batch_limit"),
@@ -472,12 +478,14 @@ impl AnalyticsConfig {
 #[serde(default)]
 pub struct DuckDbConfig {
     pub path: String,
+    pub directory: String,
 }
 
 impl Default for DuckDbConfig {
     fn default() -> Self {
         Self {
             path: std::env::var("DUCKDB_PATH").unwrap_or_else(|_| "./data/analytics.duckdb".into()),
+            directory: "data/analytics".into(),
         }
     }
 }
@@ -488,6 +496,9 @@ impl Default for DuckDbConfig {
 pub struct ClickHouseConfig {
     pub url: String,
     pub database: String,
+    pub user: String,
+    pub password: Secret<String>,
+    pub cluster: Option<String>,
 }
 
 impl Default for ClickHouseConfig {
@@ -495,6 +506,9 @@ impl Default for ClickHouseConfig {
         Self {
             url: std::env::var("CLICKHOUSE_URL").unwrap_or_else(|_| "http://localhost:8123".into()),
             database: "analytics".into(),
+            user: "default".into(),
+            password: String::new().into(),
+            cluster: None,
         }
     }
 }

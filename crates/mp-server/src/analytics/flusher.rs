@@ -7,7 +7,9 @@ use chrono::{DateTime, TimeDelta, Utc};
 use diesel::pg::PgConnection;
 use tokio::runtime::Handle;
 
-use super::{events::MAX_OUTBOX_BATCH, AnalyticsWriter, NormalizedAnalyticsEvent};
+use super::{
+    events::MAX_OUTBOX_BATCH, AnalyticsRuntime, AnalyticsWriter, NormalizedAnalyticsEvent,
+};
 use crate::outbox::relay::{OutboxSource, PostgresOutboxSource};
 use crate::repository::RepositoryError;
 use crate::worker::{Worker, WorkerCtx, WorkerError};
@@ -23,6 +25,8 @@ type Clock = dyn Fn() -> DateTime<Utc> + Send + Sync;
 pub struct AnalyticsFlusher {
     writer: Option<Arc<dyn AnalyticsWriter>>,
     clock: Arc<Clock>,
+    #[cfg(feature = "analytics-duckdb")]
+    runtime: Option<Arc<AnalyticsRuntime>>,
 }
 
 impl AnalyticsFlusher {
@@ -31,6 +35,20 @@ impl AnalyticsFlusher {
         Self {
             writer,
             clock: Arc::new(Utc::now),
+            #[cfg(feature = "analytics-duckdb")]
+            runtime: None,
+        }
+    }
+
+    /// Uses the process backend and schedules the file store's retention maintenance.
+    pub fn configured(runtime: Arc<AnalyticsRuntime>) -> Self {
+        Self {
+            writer: runtime
+                .enabled()
+                .then(|| runtime.clone() as Arc<dyn AnalyticsWriter>),
+            clock: Arc::new(Utc::now),
+            #[cfg(feature = "analytics-duckdb")]
+            runtime: Some(runtime),
         }
     }
 
@@ -38,6 +56,49 @@ impl AnalyticsFlusher {
     pub fn with_clock(mut self, clock: impl Fn() -> DateTime<Utc> + Send + Sync + 'static) -> Self {
         self.clock = Arc::new(clock);
         self
+    }
+
+    /// Runs due DuckDB maintenance under the lease, independently of flushed PostgreSQL rows.
+    #[cfg(feature = "analytics-duckdb")]
+    async fn maintain_runtime(&self, ctx: &WorkerCtx) -> Result<(), WorkerError> {
+        let now = (self.clock)();
+        let Some(runtime) = self
+            .runtime
+            .as_ref()
+            .filter(|runtime| runtime.duckdb_maintenance_due(now))
+            .cloned()
+        else {
+            return Ok(());
+        };
+        let handle = Handle::current();
+        let result = ctx
+            .tx_blocking(move |conn| {
+                let mut plans = postgres::load_plans(conn, None)?;
+                let system_tenant = uuid::Uuid::nil();
+                if !plans.contains_key(&system_tenant) {
+                    plans.extend(postgres::load_plans(conn, Some(&[system_tenant]))?);
+                }
+                handle.block_on(async {
+                    let maintenance =
+                        tokio::time::timeout(WRITE_TIMEOUT, runtime.maintain_duckdb(now, plans));
+                    if matches!(maintenance.await, Ok(Ok(()))) {
+                        Ok(())
+                    } else {
+                        Err(RepositoryError::Connection(
+                            "DuckDB analytics maintenance unavailable".into(),
+                        ))
+                    }
+                })
+            })
+            .await;
+        match result {
+            Ok(()) => Ok(()),
+            Err(WorkerError::LeaseLost) => Err(WorkerError::LeaseLost),
+            Err(_) => {
+                tracing::warn!("DuckDB analytics maintenance will be retried");
+                Ok(())
+            }
+        }
     }
 }
 
@@ -86,6 +147,8 @@ impl Worker for AnalyticsFlusher {
             orphan_keys = outcome.orphan_keys,
             "analytics outbox batch committed"
         );
+        #[cfg(feature = "analytics-duckdb")]
+        self.maintain_runtime(ctx).await?;
         Ok(outcome.selected)
     }
 }

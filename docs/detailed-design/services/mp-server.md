@@ -193,6 +193,8 @@ pub struct WorkerCtx { pub pool: DbPool, pub holder: String, pub fencing: i64, p
 
 Source 映射：search 的完成标记为 `processed_at`，analytics 为 `flushed_at`，webhook 状态改为 `delivered`，mail 状态改为 `sent`。投递发生在数据库事务外，完成标记和失败时间更新各自使用单独的栅栏事务；因此进程在投递成功后、标记完成前崩溃时可能重复投递，sink 应按 outbox ID 做幂等处理。
 
+进程中的分析源由 `analytics_flusher` 消费，通用 analytics source 继续供 backlog 和旧契约工具使用。`analytics_flusher` 的批次事务、重试上限和后端配置见 [mp-analytics.md](mp-analytics.md#5-outbox-worker-analytics_flusher)。
+
 ### 8.1 worker 清单（租约名 = worker 名，全部在 `worker` 或 `all` 角色启动，`signing_key_rotation` 另可在 `auth` 角色启动）
 
 | worker | 职责 | 文档 |
