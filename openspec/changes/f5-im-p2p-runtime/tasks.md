@@ -14,7 +14,8 @@
 
 - [ ] 2.1 移植 IM 5 个测试（`im_alignment_repository_postgres_contract_test`、`im_message_visibility_scylla_contract_test`、`im_send_atomic_postgres_test`、`im_send_media_channel_postgres_test`、`im_tenant_scope_postgres_contract_test`），`[[test]] required-features=["im"]`；验证 `cargo test -p mp-server --features im --test im_*` 全绿（scylla 用例在 `im,scylla-backend` job）
 - [ ] 2.2 移植 updates 7 个测试（`updates_async_difference_test`、`updates_postgres_migration_contract_test`、`updates_postgres_runtime_test`、`updates_redis_seq_queue_lifecycle_test`、`updates_scylla_runtime_test`、`updates_shared_mq_two_node_test`、`updates_store_parity_contract_test`）；验证对应 job 全绿
-- [ ] 2.3 移植推送 3 个测试（`push_bridge_delivery_test`、`push_observability_runtime_test`、`external_push_native_repository_contract_test`）；验证全绿
+- [x] 2.3 移植推送 3 个测试（`push_bridge_delivery_test`、`push_observability_runtime_test`、`external_push_native_repository_contract_test`）；验证全绿
+  - 2026-11-24 本地带 `im` feature 按严格脚本执行，三个目标分别通过 6、9、1 例，无失败或跳过。证据见 `docs/gates/G4-f2.md`。
 - [ ] 2.4 移植设备 token 7 个测试（`admin_device_token_repository_contract_test`、`device_token_endpoint_{outbox_postgres_nats,repository_factory,repository_postgres,repository_scylla,sql_schema}_contract_test`、`device_token_repository_factory_contract_test`）；验证全绿
 - [ ] 2.5 移植 `messages_received_queue_handler_test`、`dialog_repository_postgres_contract_test`（含 `tests/common/dialog_repository_contract.rs`）；验证全绿，至此 24 个测试计数脚本输出 `24/24 passed`
 - [ ] 2.6 移植其余 `im` 门控测试（`authorization_policy_*`、`protocol_*`、`rpc_stub_inventory_contract_test`、`file_v5_protocol_rpc_test`、`moderation_report_outbox_postgres_nats_two_node_contract_test`），测试夹具改用 `test_support` 直接造 IM 用户（design Risks）；验证 `run-cargo-test-strict.sh --features im` 无 Skipping、退出码 0
