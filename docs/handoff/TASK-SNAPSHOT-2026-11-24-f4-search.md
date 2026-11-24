@@ -9,3 +9,9 @@ PG17 严格执行 CT-23、CT-24、通用 outbox writer 和 relay 共 10 项，�
 任务 8.2 已完成。`IndexKind` 统一 outbox 中的逻辑名称、租户别名和物理名。小程序、版本、组织共享租户和代字段。小程序的中、英、日名称和描述按语言配置分词，同一语言的地区变体共用字段。
 
 RED 中命名和 schema 测试触发实现桩。启用 schema 后，真实 Typesense 27.1 拒绝未索引的租户 facet，真实 Meilisearch 1.12.8 返回的设置缺少 `name_ja`。GREEN 中两个 loopback 原生引擎各成功建立三类索引并读回字段设置。命名单测、两项原生契约、两项原搜索集成测试和 PG17 CT-23 均通过。两个搜索 feature 的严格 Clippy 和无默认 feature 编译均通过。 [BF-20261124-14](../bugfix/BugFix-20261124-search-schema-adapters.md)
+
+任务 8.4 已完成。`DocBuilder` 使用带租户标识的 PostgreSQL 行构建小程序、版本及组织文档。小程序和组织的 tombstone 转为删除，已 tombstoned 的父小程序也使版本转为删除。字段选择与建索引使用同一语言后缀规则。同一语言按配置中的 locale 次序选取翻译。
+
+RED 中两类构建测试触发显式桩，tombstone 错走 locale 校验，65,537 字节的不可裁剪文档被接受。GREEN 验证默认及本地化描述的 2,000 字符限制和 65,536 字节 JSON 上限，按本地化描述、默认描述的顺序裁剪，剩余字段超限时返回 `DocumentTooLarge`。PG17 从迁移后的表读回三类行，覆盖稳定版本、已批准宿主、`daily_snapshot` 启动量、可空提交时间与组织联接。
+
+最终双搜索 feature 的库测试 367 项、PG17 合同 2 项和原生建索引合同 2 项通过。严格 Clippy 与无默认 feature 的库编译通过。索引 worker 的租约批读与投递继续跟踪在 8.5。

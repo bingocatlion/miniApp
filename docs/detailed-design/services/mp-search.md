@@ -90,6 +90,22 @@ scripts/test/run-cargo-test-strict.sh --label search-projection -- \
   --test search_projection_schema_contract_test
 ```
 
+`DocBuilder` 将 `MiniAppRow`、`VersionRow` 和 `OrgRow` 变成可写入适配器的 `DocumentChange`。读取方提供带租户范围的行以及稳定版、已批准宿主和近 30 天启动数等查询结果。时间字段以 Unix 秒输出，generation 取当前 outbox。小程序或组织的 tombstone 生成删除意图，父小程序的 tombstone 也使版本投影生成删除意图。
+
+小程序翻译按配置中 locale 的次序选择。同一语言使用第一个有翻译的地区版本，其名称和描述来自同一行。默认和本地化描述先限制为 2,000 个 Unicode 字符。序列化后的 JSON 超过 65,536 字节时，先缩减本地化描述，再缩减默认描述。如果剩余字段仍超限，返回 `DocumentTooLarge`。
+
+```rust
+use mp_server::search::document::{DocBuilder, DocumentChange};
+
+let change = DocBuilder::miniapp(row, &translations, &locales, outbox_generation)?;
+match change {
+    DocumentChange::Upsert { document, .. } => {
+        engine.add_documents(&alias, vec![document]).await?;
+    }
+    DocumentChange::Delete { id } => engine.delete_documents(&alias, vec![id.to_string()]).await?,
+}
+```
+
 ## 5. Outbox 与索引 worker
 
 其他域在业务事务内通过 `mp_server::outbox::search::SearchOutboxWriter` 提交投影意图。`TenantTx::run_outbox` 将写入能力绑定到调用方的 PostgreSQL 连接和当前租户。

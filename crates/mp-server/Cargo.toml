@@ -233,6 +233,10 @@ name = "search_projection_schema_contract_test"
 required-features = ["search-typesense", "search-meilisearch"]
 
 [[test]]
+name = "search_document_postgres_contract_test"
+required-features = ["diesel-backend", "search-typesense"]
+
+[[test]]
 name = "analytics_clickhouse_schema_test"
 required-features = ["analytics-clickhouse"]
 

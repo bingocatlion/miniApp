@@ -52,7 +52,8 @@
   - 三类索引生成稳定别名和按代物理名。Typesense 27.1 与 Meilisearch 1.12.8 原生实例各创建三类索引，读回过滤、排序和中英日语言设置。两项既有搜索集成测试及 PG17 搜索 outbox 契约通过。
 - [x] 8.3 实现 `SearchOutboxWriter::enqueue`（同事务、`generation_seq`、空 payload）；依赖：f2 任务 6.6、11.1；验证：CT-23 `search_outbox_postgres_contract_test` 含回滚无行与 generation 单调
   - PG17 以 `mp_miniapp_app` 验证三种逻辑索引和跨租户全局序列。业务约束回滚后无 outbox 行；提交的四条写入保留操作类型，payload 均为 SQL `NULL`。
-- [ ] 8.4 实现 `DocBuilder`（PG 行 → `MiniAppDoc`/`VersionDoc`/`OrgDoc`，tombstoned 转 Delete，描述截断 2000 字符、文档 ≤ 64 KB）；验证：L0 截断与转换用例通过
+- [x] 8.4 实现 `DocBuilder`（PG 行 → `MiniAppDoc`/`VersionDoc`/`OrgDoc`，tombstoned 转 Delete，描述截断 2000 字符、文档 ≤ 64 KB）；验证：L0 截断与转换用例通过
+  - L0 验证三类文档与删除意图、Unicode 截断，以及 JSON 65,536 / 65,537 字节边界。PG17 读取实际迁移表及关联字段并构建三类文档。批量读取、权限接线和索引写入跟踪在 8.5。
 - [ ] 8.5 实现 `search_indexer` worker（租约、批 500、同批归并、防旧覆盖、墓碑写 Redis、attempts ≥ 10 死信、引擎不可达整批退避、推进 watermark）；依赖：f2 任务 10.1–10.4；验证：L2 同批归并只删一次、旧代不覆盖、引擎停机 attempts 仍 0 三用例通过
 - [ ] 8.6 本地 compose 增加 `search` profile（Typesense），并在 `docs/` 开发手册写明启动命令；验证：`docker compose --profile search up -d` 后 `search_engine_contract_test` 连接成功
 

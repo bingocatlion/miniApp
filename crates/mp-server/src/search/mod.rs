@@ -1,5 +1,6 @@
 pub mod client;
 pub mod config;
+pub mod document;
 pub mod error;
 pub mod filter_safety;
 pub mod models;

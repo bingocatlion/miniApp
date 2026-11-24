@@ -41,6 +41,12 @@ pub enum SearchError {
     #[error("Serialization error: {0}")]
     SerializationError(String),
 
+    #[error("Search document is {actual_bytes} bytes, exceeding the limit of {max_bytes} bytes")]
+    DocumentTooLarge {
+        actual_bytes: usize,
+        max_bytes: usize,
+    },
+
     #[error("Timeout: operation took longer than {timeout_ms}ms")]
     TimeoutError { timeout_ms: u64 },
 
