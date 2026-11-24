@@ -11,6 +11,7 @@
 
 ## 2. 对象存储：后端一致性与对象键（第 11 周，BE2）
 - [ ] 2.1 把上游 `storage_integration_test` / `storage_parity_contract_test` 改写为 `tests/contract/storage.rs` 的工厂化契约测试（依赖：f2 任务 4.3），覆盖 spec 所列全部操作，`local` 与 MinIO（`proxy_s3`、`direct_s3`）三后端实例化；验证：`test-env.sh run -- cargo test --test storage_contract_test` 三后端全绿
+  - 已建立三后端共享契约。真实 MinIO 代理与直连用例复现对象缺失被包装为通用错误，修正后与本地存储一致，覆盖普通、流式和范围读取及元数据。其余操作继续在 2.1 跟踪。
 - [ ] 2.2 实现 `ObjectKey::{package, user_file, export}` 构造器（显式租户参数），替换代码中手拼对象键；验证：L0 键格式用例与 `grep -rn '"packages/' crates/` 只出现在构造器内
 - [x] 2.3 将存储不可达纳入就绪检查 `.probe`；验证：L2 MinIO 停机时 `/ready` 503 且 `checks.storage` 失败
   - 本机隔离 MinIO 通过受控连接供 proxy 和 direct S3 使用。缺少探针对象时为 200，断开 MinIO 连接后为 503 且 `checks.storage.status=down`。

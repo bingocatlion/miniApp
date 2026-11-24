@@ -5429,6 +5429,7 @@ dependencies = [
  "redis",
  "reqwest 0.12.28",
  "rmp-serde",
+ "rstest",
  "rustls 0.23.46",
  "rustls-pemfile 2.2.0",
  "scylla",

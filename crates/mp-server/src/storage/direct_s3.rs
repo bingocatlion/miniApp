@@ -16,6 +16,7 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use super::error::StorageError;
 use super::traits::StorageBackend;
 use super::types::*;
+use super::utils::{s3_get_object, s3_head_object, s3_object_exists};
 use crate::config::S3StorageConfig;
 
 /// Direct S3 存储后端
@@ -161,20 +162,7 @@ impl StorageBackend for DirectS3StorageBackend {
     async fn download(&self, bucket: &str, file_id: &str) -> Result<Vec<u8>, StorageError> {
         self.validate_bucket(bucket)?;
 
-        let result = self
-            .client
-            .get_object()
-            .bucket(bucket)
-            .key(file_id)
-            .send()
-            .await
-            .map_err(|e| {
-                if e.to_string().contains("NoSuchKey") {
-                    StorageError::NotFound(format!("{}/{}", bucket, file_id))
-                } else {
-                    StorageError::S3Error(e.to_string())
-                }
-            })?;
+        let result = s3_get_object(&self.client, bucket, file_id, None).await?;
 
         let data = result
             .body
@@ -192,20 +180,7 @@ impl StorageBackend for DirectS3StorageBackend {
     ) -> Result<Box<dyn AsyncRead + Send + Unpin>, StorageError> {
         self.validate_bucket(bucket)?;
 
-        let result = self
-            .client
-            .get_object()
-            .bucket(bucket)
-            .key(file_id)
-            .send()
-            .await
-            .map_err(|e| {
-                if e.to_string().contains("NoSuchKey") {
-                    StorageError::NotFound(format!("{}/{}", bucket, file_id))
-                } else {
-                    StorageError::S3Error(e.to_string())
-                }
-            })?;
+        let result = s3_get_object(&self.client, bucket, file_id, None).await?;
 
         Ok(Box::new(result.body.into_async_read()))
     }
@@ -219,29 +194,14 @@ impl StorageBackend for DirectS3StorageBackend {
     ) -> Result<RangeDownloadResult, StorageError> {
         self.validate_bucket(bucket)?;
 
-        let head = self
-            .client
-            .head_object()
-            .bucket(bucket)
-            .key(file_id)
-            .send()
-            .await
-            .map_err(|e| StorageError::S3Error(e.to_string()))?;
+        let head = s3_head_object(&self.client, bucket, file_id).await?;
 
         let total_size = head.content_length().unwrap_or(0) as u64;
         let end = end.unwrap_or(total_size.saturating_sub(1));
 
         let range = format!("bytes={}-{}", start, end);
 
-        let result = self
-            .client
-            .get_object()
-            .bucket(bucket)
-            .key(file_id)
-            .range(&range)
-            .send()
-            .await
-            .map_err(|e| StorageError::S3Error(e.to_string()))?;
+        let result = s3_get_object(&self.client, bucket, file_id, Some(range)).await?;
 
         let content_length = result.content_length().unwrap_or(0) as u64;
 
@@ -270,20 +230,13 @@ impl StorageBackend for DirectS3StorageBackend {
 
     async fn exists(&self, bucket: &str, file_id: &str) -> Result<bool, StorageError> {
         self.validate_bucket(bucket)?;
-        super::utils::s3_object_exists(&self.client, bucket, file_id).await
+        s3_object_exists(&self.client, bucket, file_id).await
     }
 
     async fn get_size(&self, bucket: &str, file_id: &str) -> Result<u64, StorageError> {
         self.validate_bucket(bucket)?;
 
-        let result = self
-            .client
-            .head_object()
-            .bucket(bucket)
-            .key(file_id)
-            .send()
-            .await
-            .map_err(|e| StorageError::S3Error(e.to_string()))?;
+        let result = s3_head_object(&self.client, bucket, file_id).await?;
 
         Ok(result.content_length().unwrap_or(0) as u64)
     }
@@ -295,14 +248,7 @@ impl StorageBackend for DirectS3StorageBackend {
     ) -> Result<FileMetadata, StorageError> {
         self.validate_bucket(bucket)?;
 
-        let result = self
-            .client
-            .head_object()
-            .bucket(bucket)
-            .key(file_id)
-            .send()
-            .await
-            .map_err(|e| StorageError::S3Error(e.to_string()))?;
+        let result = s3_head_object(&self.client, bucket, file_id).await?;
 
         Ok(FileMetadata {
             size: result.content_length().unwrap_or(0) as u64,

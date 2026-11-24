@@ -21,3 +21,5 @@
 2026-11-25 完成 7.5 的服务接线。RED 中 `AUDIT_BACKEND` 选择镜像后仍未开启审计。GREEN 验证真实进程在 Quickwit 连接被拒时 `/ready` 返回 200。PG17 受限 API 与 worker 登录验证兼容日志和同事务写入均提交到 PostgreSQL，两条镜像失败计数和退避分别落地。默认 `mp-server` 套件 1,072 项通过，三项使用原有或隔离环境配置忽略，其中原生 Quickwit 契约已单独执行。无默认特性的配置与就绪用例十项通过。严格 Clippy、OpenSpec 和迁移哈希锁校验通过。 [BF-20261125-11](../bugfix/BugFix-20261125-audit-mirror-authority.md)
 
 2026-11-25 完成 7.6。RED 在真实 PG17 和 MinIO 上到达未实现的 Parquet 归档入口。GREEN 核对 1,002 行跨页完整读回，确认当月与未来三个月预建、MinIO 断线时保留分区并触发告警、恢复后重试、迟到追加阻止删除。真实 `MP_ROLE=worker` 进程使用受限登录领取租约并写入归档回执。默认套件首轮 1,075 项通过，三项按既有配置忽略。最终归档、分区、就绪及告警契约共 16 项通过，迁移 0027 升级、回退、再升级及 Prometheus 告警校验通过。默认特性的全目标严格 Clippy 通过。F4 进度 30/63。 [BF-20261125-12](../bugfix/BugFix-20261125-audit-archive-completeness.md)
+
+2026-11-25 完成 2.1 的缺失对象阶段。RED 在原生 MinIO 上复现 proxy S3 和 direct S3 下载缺失对象时返回通用服务错误。GREEN 在本地、代理和直连上验证幂等删除、存在性、五种读取路径的 `NotFound`，保留就绪契约对连接断开的判定。默认 `mp-server` 套件 1,078 项通过，三项按既有配置忽略。正常读写、范围边界、分片与预签名继续在 2.1 跟踪。 [BF-20261125-13](../bugfix/BugFix-20261125-s3-missing-object-error.md)

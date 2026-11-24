@@ -5,6 +5,58 @@
 use std::path::{Path, PathBuf};
 use tokio::io::AsyncReadExt;
 
+/// Looks up S3 object metadata with a distinct missing-object outcome.
+#[cfg(feature = "s3-storage")]
+pub(super) async fn s3_head_object(
+    client: &aws_sdk_s3::Client,
+    bucket: &str,
+    file_id: &str,
+) -> Result<aws_sdk_s3::operation::head_object::HeadObjectOutput, super::StorageError> {
+    client
+        .head_object()
+        .bucket(bucket)
+        .key(file_id)
+        .send()
+        .await
+        .map_err(|error| {
+            if error
+                .as_service_error()
+                .is_some_and(|error| error.is_not_found())
+            {
+                super::StorageError::NotFound(format!("{bucket}/{file_id}"))
+            } else {
+                super::StorageError::S3Error(error.to_string())
+            }
+        })
+}
+
+/// Opens a full or ranged S3 read and maps modeled missing-key errors.
+#[cfg(feature = "s3-storage")]
+pub(super) async fn s3_get_object(
+    client: &aws_sdk_s3::Client,
+    bucket: &str,
+    file_id: &str,
+    range: Option<String>,
+) -> Result<aws_sdk_s3::operation::get_object::GetObjectOutput, super::StorageError> {
+    client
+        .get_object()
+        .bucket(bucket)
+        .key(file_id)
+        .set_range(range)
+        .send()
+        .await
+        .map_err(|error| {
+            if error
+                .as_service_error()
+                .is_some_and(|error| error.is_no_such_key())
+            {
+                super::StorageError::NotFound(format!("{bucket}/{file_id}"))
+            } else {
+                super::StorageError::S3Error(error.to_string())
+            }
+        })
+}
+
 /// Tests object existence while preserving authorization and transport failures.
 #[cfg(feature = "s3-storage")]
 pub(super) async fn s3_object_exists(
@@ -12,22 +64,10 @@ pub(super) async fn s3_object_exists(
     bucket: &str,
     file_id: &str,
 ) -> Result<bool, super::StorageError> {
-    match client
-        .head_object()
-        .bucket(bucket)
-        .key(file_id)
-        .send()
-        .await
-    {
+    match s3_head_object(client, bucket, file_id).await {
         Ok(_) => Ok(true),
-        Err(error)
-            if error
-                .as_service_error()
-                .is_some_and(|error| error.is_not_found()) =>
-        {
-            Ok(false)
-        }
-        Err(error) => Err(super::StorageError::S3Error(error.to_string())),
+        Err(super::StorageError::NotFound(_)) => Ok(false),
+        Err(error) => Err(error),
     }
 }
 
