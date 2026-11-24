@@ -7,6 +7,7 @@ mod common;
 
 use common::*;
 use diesel::connection::SimpleConnection;
+use diesel::{migration::MigrationSource, pg::Pg};
 use diesel_migrations::MigrationHarness;
 use mp_migrations::runner::{self, MigrationSet};
 
@@ -98,10 +99,14 @@ fn should_run_core_then_im_and_keep_core_tables_out_of_ab_im() {
     drop(c);
     exec("REVOKE ab_im_app FROM mp_service_local");
 
-    // down of the baseline removes ab_im only; core is untouched and up re-applies it
+    // Revert the IM set by version rather than the highest timestamp across both sets.
+    // Some core migrations were added after the IM baseline.
     let mut m = as_migrator();
-    m.revert_last_migration(MigrationSet::CoreIm.source().expect("im"))
-        .expect("down.sql");
+    let mut migrations = MigrationSource::<Pg>::migrations(&runner::IM).expect("IM migrations");
+    migrations.sort_by_key(|migration| migration.name().version().to_string());
+    for migration in migrations.iter().rev() {
+        m.revert_migration(migration.as_ref()).expect("IM down.sql");
+    }
     drop(m);
     assert_all(&[
         "to_regnamespace('ab_im') IS NULL",

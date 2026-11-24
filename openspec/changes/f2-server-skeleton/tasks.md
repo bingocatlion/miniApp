@@ -119,7 +119,7 @@
 
 ## CI 跟进（GitHub Actions 计费恢复前暂缓勾选）
 
-以下任务的实现已完成，本地等价检查已通过；验收写的是 CI 作业变绿，CI 恢复后按原验收复核再勾选。
+以下记录区分本地证据和剩余验收。需要 CI 结果的任务在作业恢复后按原条件复核。
 - 3.2：本地 `node scripts/ci/brand-check.mjs` 输出 clean（2026-10-30）。
 - 4.6：本地 `scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label mp-server-default -- cargo test -p mp-server --no-fail-fast` 退出码 0（680 通过、0 失败；唯一 ignored 测试 `should_exit_with_code_3_when_migrations_pending` 用 `--ignored` 补跑通过），`ignore-check` clean（2026-10-30）。CI `test-default` 作业已于 2026-11-02（任务 8.1 时）改为默认 feature 加严格脚本（`cargo test --workspace --no-fail-fast`），`--all-features` 留给 `test-features` 作业；CI 恢复后以该作业结果勾选。
 - 3.5：本地五种组合 `cargo check -p mp-server --all-targets` 全部通过，`--all-features` 下 analytics 无失败，无需登记到 f4（2026-10-30）。
@@ -131,3 +131,5 @@
 - 6.13：用历史迁移基线 `7aa4cb2` 和当前核心迁移在本机独立 PG17 实测快照升级及可逆链，2095 行 schema fingerprint 一致（2026-11-24）。仓库尚无上一发布 tag，远端 `migrations` 验收待补。
 - 14.1：已写 `docs/server/README.md`，5 个 Rust 示例通过 doc test（2026-11-24）。CI 分组回归与改动行覆盖率仍待证据。
 - 13.5：21 个 ID 与 PromQL 校验通过，已接入 HTTP 延迟、就绪、连接池等待、脱敏与 outbox 年龄样本。完整告警输入以实际 scrape 为准，13.5 待业务和 RLS 指标接入后验收。
+
+- 2026-11-24：3.5 五种本地编译组合通过。4.6 本地默认严格脚本 966 通过、0 失败、2 个既有 ignored。8.2 当前空库 21 条迁移已应用、0 条待执行，见 G2。
