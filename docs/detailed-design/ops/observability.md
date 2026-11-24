@@ -74,7 +74,7 @@
 | `mp_db_pool_connections` | gauge | `domain, role, state(idle\|active)` | 每域池 |
 | `mp_db_pool_wait_seconds` | histogram | `domain` | 取连接等待 |
 | `mp_db_operation_duration_seconds` | histogram | `domain, op` | [搬: `backend_db_operation_duration_seconds`] |
-| `mp_db_rls_unset_rejections_total` | counter | `domain` | 未设租户被拒（应恒为 0） |
+| `mp_db_rls_unset_rejections_total` | counter | `domain` | 服务 PostgreSQL 连接池观察到的缺失租户上下文写入拒绝。每个域从 0 开始，`public` 归入 `platform`，`ab_im` 归入 `im`。 |
 | `mp_outbox_pending` | gauge | `domain(search\|analytics\|notify\|mail)` | 未处理行数，包含等待退避到期的行 |
 | `mp_outbox_lag_seconds` | gauge | `domain` | `now - min(created_at) WHERE processed_at IS NULL` |
 | `mp_outbox_failures_total` | counter | `domain, reason` | |

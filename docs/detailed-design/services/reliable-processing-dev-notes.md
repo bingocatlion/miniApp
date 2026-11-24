@@ -124,7 +124,13 @@ RED 停机协调桩无法撤销就绪。GREEN 使用真实 HTTP 监听和 PG17�
 
 HTTP 延迟按服务面、注册路由、HTTP 方法聚合。就绪指标使用实际探测结果。outbox 的计数和最早时间从同一条 SQL 读取，用 worker 时钟计算年龄，包括退避期未处理行。连接池指标使用 r2d2 checkout 事件的实测时长。脱敏告警读取共享 scrubber 的实际模式命中计数。
 
-`scripts/ci/check-platform-alert-inputs.mjs` 从规则提取应用指标并核对真实抓取结果。13.5 等待尚未接入的域业务信号、RLS 拒绝信号和完整的 exporter 验收。
+`scripts/ci/check-platform-alert-inputs.mjs` 从规则提取应用指标并核对真实抓取结果。13.5 等待尚未接入的域业务信号和完整的 exporter 验收。
+
+### 2026-11-24 · 13.5 缺失租户上下文告警
+
+两类 RLS 策略在 `WITH CHECK` 发现租户上下文缺失时返回 SQLSTATE `42501`，以固定 hint 和目标 schema 标出原因。数据库连接池只计数该标记，按固定域导出从 0 开始的计数器。读取仍由 `USING` 过滤。SQL 审计在捕获期间转发完成事件，退出时恢复连接上的观察器。
+
+RED 在实际 PG17 拒绝写入后抓取 `/metrics`，发现计数器缺失。GREEN 覆盖 A/B 两类策略、多域、租户错配、正常租户和 worker 写入，以及 SQL 审计前后的计数。使用历史迁移基线在 PG17 验证 core + IM 的角色和策略重复执行，回退重建后 schema 指纹一致。已有环境通过 `mp-migrate up` 重新应用角色和策略。
 
 ### 2026-11-24 · 3.5 编译组合与 Scylla CI
 

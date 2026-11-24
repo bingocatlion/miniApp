@@ -8,7 +8,10 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use crate::monitoring::SystemMetrics;
 
 #[cfg(feature = "diesel-backend")]
-use diesel::pg::PgConnection;
+use diesel::{
+    connection::{Connection, InstrumentationEvent},
+    pg::PgConnection,
+};
 
 /// 数据库连接类型
 #[cfg(feature = "diesel-backend")]
@@ -216,6 +219,45 @@ fn sql_pool_metrics_bridge() -> Arc<SqlPoolMetricsBridge> {
     )
 }
 
+/// Counts only the structured denial emitted by the tenant policy.
+#[cfg(feature = "diesel-backend")]
+pub(crate) fn observe_rls_query(event: InstrumentationEvent<'_>) {
+    let InstrumentationEvent::FinishQuery {
+        error: Some(diesel::result::Error::DatabaseError(_, info)),
+        ..
+    } = event
+    else {
+        return;
+    };
+    if info.hint() != Some("mp_rls_tenant_unset") {
+        return;
+    }
+    let Some(schema) = info.details() else {
+        return;
+    };
+    let bridge = sql_pool_metrics_bridge();
+    let sink = bridge
+        .sink
+        .read()
+        .expect("sql pool metrics sink lock poisoned");
+    if let Some(metrics) = sink.as_ref() {
+        metrics.db.record_rls_unset_rejection(schema);
+    }
+}
+
+#[cfg(feature = "diesel-backend")]
+#[derive(Debug)]
+struct PgInstrumentation;
+
+#[cfg(feature = "diesel-backend")]
+impl diesel::r2d2::CustomizeConnection<PgConnection, diesel::r2d2::Error> for PgInstrumentation {
+    /// Installs the query observer on each newly opened pooled connection.
+    fn on_acquire(&self, conn: &mut PgConnection) -> Result<(), diesel::r2d2::Error> {
+        conn.set_instrumentation(observe_rls_query);
+        Ok(())
+    }
+}
+
 fn database_url() -> Result<String, String> {
     #[cfg(feature = "diesel-backend")]
     {
@@ -240,6 +282,8 @@ pub fn establish_connection_pool() -> Result<DbPool, String> {
         .idle_timeout(Some(std::time::Duration::from_secs(600)))
         .max_lifetime(Some(std::time::Duration::from_secs(1800)))
         .event_handler(Box::new(event_handler));
+    #[cfg(feature = "diesel-backend")]
+    let builder = builder.connection_customizer(Box::new(PgInstrumentation));
 
     builder
         .build(manager)

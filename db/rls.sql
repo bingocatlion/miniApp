@@ -20,6 +20,15 @@
 
 SET client_min_messages = warning;
 
+-- A structured denial lets the application distinguish a missing session GUC from tenant mismatch.
+CREATE OR REPLACE FUNCTION mp_platform.reject_unset_rls_tenant(target_schema text)
+RETURNS boolean LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog AS $f$
+BEGIN
+  RAISE EXCEPTION USING ERRCODE = '42501',
+    MESSAGE = 'new row violates row-level security policy: tenant context is unset',
+    HINT = 'mp_rls_tenant_unset', DETAIL = target_schema;
+END $f$;
+
 -- pg_temp helpers (session-local, never persisted).
 CREATE OR REPLACE FUNCTION pg_temp.mp_policy(p_rel regclass, p_name text, p_spec text)
 RETURNS void LANGUAGE plpgsql AS $f$
@@ -40,6 +49,17 @@ BEGIN
     EXECUTE format('ALTER TABLE %s ENABLE ROW LEVEL SECURITY', p_rel);
   END IF;
 END $f$;
+
+-- The worker policy permits writes with no GUC regardless of policy evaluation order.
+CREATE OR REPLACE FUNCTION pg_temp.mp_write_check(isolation text, target_schema text, worker_role text)
+RETURNS text LANGUAGE sql AS $f$
+  SELECT format($check$
+CASE WHEN nullif(current_setting('ab.tenant_id', true), '') IS NULL
+          AND NOT pg_catalog.pg_has_role(current_user, %L, 'USAGE')
+     THEN mp_platform.reject_unset_rls_tenant(%L)
+     ELSE (%s)
+END$check$, worker_role, target_schema, isolation)
+$f$;
 
 DO $$
 DECLARE
@@ -86,7 +106,8 @@ BEGIN
     worker := CASE WHEN t.nsp = 'public' THEN 'mp_platform_worker' ELSE t.nsp || '_worker' END;
     rel := format('%I.%I', t.nsp, t.rel)::regclass;
     PERFORM pg_temp.mp_enable_rls(rel);
-    PERFORM pg_temp.mp_policy(rel, 'p_tenant_isolation', format('USING (%s) WITH CHECK (%s)', t.isolation, t.isolation));
+    PERFORM pg_temp.mp_policy(rel, 'p_tenant_isolation',
+      format('USING (%s) WITH CHECK (%s)', t.isolation, pg_temp.mp_write_check(t.isolation, t.nsp, worker)));
     IF t.shared_read IS NOT NULL THEN
       PERFORM pg_temp.mp_policy(rel, 'p_shared_read', format('FOR SELECT USING (%s)', t.shared_read));
     ELSE
@@ -111,7 +132,8 @@ BEGIN
     worker := CASE t.nsp WHEN 'public' THEN 'mp_platform_worker' WHEN 'ab_im' THEN 'ab_im_worker' ELSE t.nsp || '_worker' END;
     rel := format('%I.%I', t.nsp, t.rel)::regclass;
     PERFORM pg_temp.mp_enable_rls(rel);
-    PERFORM pg_temp.mp_policy(rel, 'p_tenant_isolation', format('USING (tenant_id = %s) WITH CHECK (tenant_id = %s)', cur, cur));
+    PERFORM pg_temp.mp_policy(rel, 'p_tenant_isolation',
+      format('USING (tenant_id = %s) WITH CHECK (%s)', cur, pg_temp.mp_write_check(format('tenant_id = %s', cur), t.nsp, worker)));
     PERFORM pg_temp.mp_policy(rel, 'p_worker_all', format('TO %I USING (true) WITH CHECK (true)', worker));
     PERFORM pg_temp.mp_policy(rel, 'p_ops_read', 'FOR SELECT TO mp_ops_readonly USING (true)');
   END LOOP;

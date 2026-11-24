@@ -5,7 +5,7 @@
 //! the whitelist) and on tenant predicates. Enabled in this crate's tests (self dev-dependency) and optionally in
 //! staging; production builds do not carry the parser.
 
-use diesel::connection::{Connection, Instrumentation, InstrumentationEvent};
+use diesel::connection::{Connection, InstrumentationEvent};
 use diesel::pg::PgConnection;
 use std::sync::{Arc, Mutex};
 
@@ -57,7 +57,10 @@ impl SqlCapture {
                 {
                     Some(TX_END.to_string())
                 }
-                _ => None,
+                event => {
+                    crate::db::observe_rls_query(event);
+                    None
+                }
             };
             if let (Some(entry), Ok(mut v)) = (entry, writer.lock()) {
                 v.push(entry);
@@ -71,8 +74,7 @@ impl SqlCapture {
         }
     }
 
-    /// Returns the statements recorded since [`SqlCapture::install`]; the outermost capture also removes the
-    /// instrumentation.
+    /// Returns the captured statements and restores the query observer after the outermost capture.
     pub fn finish(self, conn: &mut PgConnection) -> Vec<String> {
         let recorded: Vec<String> = self
             .sink
@@ -80,7 +82,7 @@ impl SqlCapture {
             .map(|v| v.get(self.start..).unwrap_or_default().to_vec())
             .unwrap_or_default();
         if self.owner {
-            conn.set_instrumentation(None::<Box<dyn Instrumentation>>);
+            conn.set_instrumentation(crate::db::observe_rls_query);
             sinks()
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())

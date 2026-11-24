@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::RwLock;
 
 use crate::observability::labels::{is_allowed_metric_label, DatabaseBackendLabel};
@@ -8,12 +9,30 @@ use crate::observability::metrics::escape_label_value;
 const DEFAULT_SLOW_QUERY_MS: u64 = 500;
 const DB_SLOW_QUERY_THRESHOLD_ENV: &str = "BACKEND_DB_SLOW_QUERY_THRESHOLD_MS";
 const POOL_WAIT_BUCKETS_MS: [u64; 10] = [1, 5, 10, 25, 50, 100, 250, 500, 1000, 5000];
+const RLS_DOMAINS: [&str; 15] = [
+    "platform",
+    "saas",
+    "identity",
+    "developer",
+    "miniapp",
+    "review",
+    "release",
+    "dist",
+    "auth",
+    "search",
+    "analytics",
+    "audit",
+    "notify",
+    "file",
+    "im",
+];
 
 pub struct DbMetrics {
     operations: RwLock<BTreeMap<OperationKey, OperationStats>>,
     errors: RwLock<BTreeMap<ErrorKey, u64>>,
     pool_connections: RwLock<BTreeMap<PoolKey, u64>>,
     pool_wait: RwLock<PoolWait>,
+    rls_unset_rejections: [AtomicU64; RLS_DOMAINS.len()],
     slow_query_threshold_ms: Option<u64>,
 }
 
@@ -24,6 +43,7 @@ impl Default for DbMetrics {
             errors: RwLock::default(),
             pool_connections: RwLock::default(),
             pool_wait: RwLock::default(),
+            rls_unset_rejections: Default::default(),
             slow_query_threshold_ms: db_slow_query_threshold_from_env(),
         }
     }
@@ -78,6 +98,7 @@ impl DbMetrics {
             errors: RwLock::default(),
             pool_connections: RwLock::default(),
             pool_wait: RwLock::default(),
+            rls_unset_rejections: Default::default(),
             slow_query_threshold_ms,
         }
     }
@@ -189,8 +210,37 @@ impl DbMetrics {
         );
     }
 
+    /// Counts a structured policy denial under a bounded domain label.
+    #[cfg(feature = "diesel-backend")]
+    pub(crate) fn record_rls_unset_rejection(&self, schema: &str) {
+        let domain = match schema {
+            "public" => "platform",
+            "ab_im" => "im",
+            schema => schema.strip_prefix("mp_").unwrap_or_default(),
+        };
+        if let Some(index) = RLS_DOMAINS.iter().position(|&known| known == domain) {
+            self.rls_unset_rejections[index].fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Exports zero samples so the first denial is visible to increase().
+    fn append_rls_unset_rejections(&self, output: &mut String) {
+        let name = "mp_db_rls_unset_rejections_total";
+        write_help_type(
+            output,
+            name,
+            "Writes denied by RLS for missing tenant context",
+            "counter",
+        );
+        for (domain, count) in RLS_DOMAINS.iter().zip(&self.rls_unset_rejections) {
+            let count = count.load(Ordering::Relaxed);
+            let _ = writeln!(output, r#"{name}{{domain="{domain}"}} {count}"#);
+        }
+    }
+
     pub fn append_prometheus_metrics(&self, output: &mut String) {
         self.append_pool_wait(output);
+        self.append_rls_unset_rejections(output);
         let operations = self.operations.read().expect("db metrics lock poisoned");
         let errors = self.errors.read().expect("db metrics lock poisoned");
         let pool_connections = self
