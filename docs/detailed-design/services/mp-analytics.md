@@ -87,7 +87,7 @@ pub struct MetricQuery { pub tenant_id: Option<Uuid> /* None 仅运营 */, pub a
 ## 6. DuckDB 后端
 
 - 适用：单实例 / 租户自托管 / 小规模（架构 §P31 风险：DuckDB 单写者）。`ANALYTICS_BACKEND=duckdb` 且检测到 `MP_ROLE` 部署实例数 > 1 时（通过 `worker_lease` 历史 holder 数）启动告警但不阻止。
-- 文件布局：`{ANALYTICS_DUCKDB_DIR}/events.duckdb`（单文件；架构写作 `{tenant_shard}.duckdb`，本设计 v1 不分片，`tenant_id` 作为排序首键），只读查询连接与写连接分离：写连接仅 flusher 持有；api 角色在**同实例**上以 `access_mode=READ_ONLY` 打开（DuckDB 允许单进程内多连接）。因此 DuckDB 部署要求 api 与 worker 同进程（`MP_ROLE=all`），这是硬约束。
+- 文件布局为 `{ANALYTICS_DUCKDB_DIR}/events.duckdb`。v1 使用单文件，`tenant_id` 为索引首列。写入侧持有数据库连接，读取侧用 `Connection::try_clone` 在同一实例上取得独立连接，并用 `BEGIN TRANSACTION READ ONLY` 约束每次读取。DuckDB 要求同一文件的连接共享打开配置，事务级只读让数据库拒绝读取路径中的写入。API 与 worker 需要同进程运行（`MP_ROLE=all`）。[DuckDB 连接配置](https://duckdb.org/docs/current/clients/java/connecting) · [DuckDB 只读事务](https://github.com/duckdb/duckdb/pull/12202)
 - DDL：
   ```sql
   CREATE TABLE IF NOT EXISTS events (
@@ -100,6 +100,15 @@ pub struct MetricQuery { pub tenant_id: Option<Uuid> /* None 仅运营 */, pub a
 - 写入：Appender API 批量追加；同事务更新 `_meta.last_flush_id`。
 - 保留：每日 `DELETE FROM events WHERE ts < now - INTERVAL (retention) DAY`，按租户套餐 `analytics_retention_days` 分组执行；每周 `CHECKPOINT`。
 - Parquet 导出：每日 02:00 `COPY (SELECT * FROM events WHERE ts::DATE = yesterday) TO 's3://mp-exports/archive/analytics/date=YYYY-MM-DD/part.parquet' (FORMAT PARQUET)`（`archive/` 前缀保留 13 个月，`ops/deployment.md` §7）（httpfs 扩展，凭据来自存储配置）；用于备份与迁移 ClickHouse（§10）。
+
+`mp_server::analytics::DuckDbAnalyticsStore` 随 `analytics-duckdb` 编译。`open(directory)` 初始化 `events`、`_meta` 和索引，`health()` 通过只读事务检查两个表。初始化的 DDL 在同一事务中提交。
+
+```rust
+use mp_server::analytics::DuckDbAnalyticsStore;
+
+let store = DuckDbAnalyticsStore::open(std::path::Path::new("data/analytics"))?;
+store.health()?;
+```
 
 ## 7. ClickHouse 后端
 
