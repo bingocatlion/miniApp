@@ -229,8 +229,8 @@ mod tests {
             let config = S3StorageConfig {
                 endpoint: super::minio_endpoint(),
                 region: "us-east-1".to_string(),
-                access_key: super::minio_access_key(),
-                secret_key: super::minio_secret_key(),
+                access_key: super::minio_access_key().into(),
+                secret_key: super::minio_secret_key().into(),
                 buckets: vec![BucketConfig {
                     name: "test-bucket".to_string(),
                     policy: BucketPolicy::Private,
@@ -446,8 +446,8 @@ mod tests {
             let config = S3StorageConfig {
                 endpoint: super::minio_endpoint(),
                 region: "us-east-1".to_string(),
-                access_key: super::minio_access_key(),
-                secret_key: super::minio_secret_key(),
+                access_key: super::minio_access_key().into(),
+                secret_key: super::minio_secret_key().into(),
                 buckets: vec![BucketConfig {
                     name: "test-bucket".to_string(),
                     policy: BucketPolicy::Private,

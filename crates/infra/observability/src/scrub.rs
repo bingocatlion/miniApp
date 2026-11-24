@@ -22,6 +22,7 @@ static PATTERNS: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
     let p =
         |re: &str, group: usize, luhn: bool| Regex::new(re).map(|re| Pattern { re, group, luhn });
     [
+        p(r"(?:MP_SENTINEL_|mpat_|mprt_|mpac_|mpmt_|mpdv_|hk_)[A-Za-z0-9_-]+", 0, false),
         p(r"eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*", 0, false),
         p(r"(?i)bearer\s+[A-Za-z0-9._~+/=-]{8,}", 0, false),
         p(r"(sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,})", 0, false),

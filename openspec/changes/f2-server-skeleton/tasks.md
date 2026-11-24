@@ -125,3 +125,5 @@
 - 3.5：本地五种组合 `cargo check -p mp-server --all-targets` 全部通过，`--all-features` 下 analytics 无失败，无需登记到 f4（2026-10-30）。
 - 8.1：`rust.yml` 已删除 mp-server 的全部 `NOT_YET_PRESENT` 豁免（以及失效的 `db/migrations/core` 豁免），`contract-pg17` 改用 `scripts/test/contract-targets.mjs` 只选默认 feature 可编译的目标；本地编译矩阵 6 组、`contract-pg17`（25/0）、`migrations` 作业全部通过；`test-no-default` 在 13.2 补齐 `log-fields.json` 前为红（2026-11-02）。CI 恢复后以主干作业结果勾选。
 - 8.2：`docs/gates/G2-f2.md` 已写入本地证据；CI 运行链接与 BE2 复核待 CI 恢复后补齐再勾选（2026-11-02）。
+
+- 13.2：CT-27 通过，本地按 `log-leak` 命令注入测试语料，JSON sink 命中 0（2026-11-24）。Actions 账单或支出限制导致远端作业未启动，待远端验收。

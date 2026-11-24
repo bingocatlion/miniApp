@@ -128,7 +128,6 @@ use std::io::ErrorKind;
 use std::process::Command;
 use std::sync::Arc;
 use tokio::sync::RwLock;
-use tracing_actix_web::TracingLogger;
 
 use rustls::pki_types::CertificateDer;
 
@@ -711,7 +710,7 @@ async fn main() -> std::io::Result<()> {
 
     // AppState（mp-server.md §6）；旧 handler 仍按单个 web::Data 取服务，P1 拆 crate 时删除
     let cursor_codec =
-        pagination::CursorCodec::from_server_secret(app_config.jwt.secret.as_bytes());
+        pagination::CursorCodec::from_server_secret(app_config.jwt.secret.expose().as_bytes());
     let app_state = Arc::new(surfaces::AppState {
         cfg: Arc::new(app_config.clone()),
         i18n: Arc::new(i18n.clone()),
@@ -788,7 +787,7 @@ async fn main() -> std::io::Result<()> {
     let idempotency_deps = db_pool.clone().map(|pool| {
         Arc::new(crate::idempotency::IdempotencyDeps::new(
             Arc::new(crate::idempotency::store::PgIdempotencyStore::new(pool)),
-            app_config.jwt.secret.as_bytes(),
+            app_config.jwt.secret.expose().as_bytes(),
         ))
     });
     #[cfg(not(feature = "diesel-backend"))]
@@ -866,8 +865,8 @@ async fn main() -> std::io::Result<()> {
         }
 
         app
-            // actix 先执行最后一个 wrap。执行顺序（mp-server.md §5）：SecurityHeaders → Cors → TracingLogger →
-            // HttpObservability → RequestId → SDK 版本门 → IP 限流 → I18n → 上游 Auth → 上游 TenantIsolation（仅旧路由
+            // actix 先执行最后一个 wrap。RequestId → HttpObservability → SecurityHeaders → Cors →
+            // SDK 版本门 → IP 限流 → I18n → 上游 Auth → 上游 TenantIsolation（仅旧路由
             // 使用，f3 退役）；控制台 scope 内再接 ConsoleAuth → ConsoleTenant → TenantRateLimit → Casbin。
             .wrap(middleware::TenantIsolationMiddleware)
             .wrap(middleware::AuthMiddleware::new(auth_service_data.clone()))
@@ -887,14 +886,13 @@ async fn main() -> std::io::Result<()> {
                 },
             ))
             .wrap(version::SdkVersionGate::new(min_sdk_version))
-            .wrap(middleware::RequestIdMiddleware)
-            .wrap(middleware::HttpObservabilityMiddleware::new(
-                system_metrics_data.clone(),
-            ))
-            .wrap(TracingLogger::default())
             .wrap(middleware::SurfaceCors::new(cors_config.clone()))
             // Cache-Control 覆盖所有响应（含 CORS 预检）
             .wrap(middleware::SecurityHeaders)
+            .wrap(middleware::HttpObservabilityMiddleware::new(
+                system_metrics_data.clone(),
+            ))
+            .wrap(middleware::RequestIdMiddleware)
             // API 路由（console 面，api / all 角色）
             .configure(|cfg| {
                 if business_routes_enabled {

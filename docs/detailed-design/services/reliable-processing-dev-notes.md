@@ -95,3 +95,9 @@ RED：三实例、120 次全局额度的 Redis 不可用契约测试在第 41 �
 新增统一的 required / optional 启动依赖策略。已启用审计后端初始化失败会返回启动错误；FileService 存储初始化失败同样停止启动。Redis HTTP 限流后端连接不可用时，记录不含连接详情的告警并保留进程内固定窗口，不阻止启动。显式关闭审计仍区分于已启用后端故障。
 
 RED：`startup_sequence_test` 在 required / optional 桩处运行，三种场景均触发未实现 panic。GREEN：审计和存储失败都返回启动错误；Redis 不可用返回降级分支。Redis 分配额度和第 41 次 1005 由 `redis_rate_limit_fallback_test` 覆盖。
+
+### 2026-11-24 · 13.2 请求日志
+
+请求 ID 在入口生成。访问日志中间件在响应返回后读取已验证的身份和业务码，短路响应的操作名按静态 catalog 匹配。响应码扩展避免解析或缓存响应体。控制台和文件共享 JSON 分类脱敏层。部署通过 `MP_LOG_HMAC_KEY` 向同一环境的实例注入共享密钥。
+
+RED 分别复现访问日志缺失和配置 Debug 输出明文模拟凭据。GREEN 通过 `log_leak_test` 和 `sensitive_logging_contract_test`。GitHub Actions 账单限制待解除，远端验收保留。

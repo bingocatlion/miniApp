@@ -535,6 +535,10 @@ impl ResponseError for JsonApiError {
     }
 }
 
+/// Business code attached to a rendered error response for access telemetry.
+#[derive(Clone, Copy)]
+pub(crate) struct ResponseCode(pub i32);
+
 /// API 错误响应（`api-conventions.md` §2）
 ///
 /// `{"code","error_key","message","details"?,"request_id"}`。`request_id` 取当前请求上下文
@@ -601,7 +605,9 @@ impl ErrorResponse {
 
     /// 转换为 HTTP 响应
     pub fn to_response(&self, status: StatusCode) -> HttpResponse {
-        HttpResponse::build(status).json(self)
+        let mut response = HttpResponse::build(status).json(self);
+        response.extensions_mut().insert(ResponseCode(self.code));
+        response
     }
 }
 

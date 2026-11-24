@@ -4,6 +4,7 @@
 
 pub mod production;
 
+use mp_observability::types::Secret;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::Path;
@@ -272,7 +273,7 @@ pub fn get_default_app_id() -> i64 {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct DatabaseConfig {
-    pub url: String,
+    pub url: Secret<String>,
     pub backend: String,
     pub max_connections: u32,
 }
@@ -280,7 +281,9 @@ pub struct DatabaseConfig {
 impl Default for DatabaseConfig {
     fn default() -> Self {
         Self {
-            url: std::env::var("DATABASE_URL").unwrap_or_else(|_| "postgres://localhost/mp".into()),
+            url: std::env::var("DATABASE_URL")
+                .unwrap_or_else(|_| "postgres://localhost/mp".into())
+                .into(),
             backend: std::env::var("DATABASE_BACKEND").unwrap_or_else(|_| "diesel".into()),
             max_connections: 10,
         }
@@ -291,7 +294,7 @@ impl Default for DatabaseConfig {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct JwtConfig {
-    pub secret: String,
+    pub secret: Secret<String>,
     pub access_expires_in: u64,
     pub refresh_expires_in: u64,
 }
@@ -300,7 +303,8 @@ impl Default for JwtConfig {
     fn default() -> Self {
         Self {
             secret: std::env::var("JWT_SECRET")
-                .unwrap_or_else(|_| "change-me-in-production".into()),
+                .unwrap_or_else(|_| "change-me-in-production".into())
+                .into(),
             access_expires_in: std::env::var("JWT_ACCESS_EXPIRES_IN")
                 .ok()
                 .and_then(|s| s.parse().ok())
@@ -639,9 +643,9 @@ pub struct S3StorageConfig {
     /// 区域
     pub region: String,
     /// 访问密钥 ID
-    pub access_key: String,
+    pub access_key: Secret<String>,
     /// 访问密钥
-    pub secret_key: String,
+    pub secret_key: Secret<String>,
     /// 存储桶配置
     pub buckets: Vec<BucketConfig>,
     /// 是否使用路径样式 (用于 MinIO 等)
@@ -654,8 +658,8 @@ impl Default for S3StorageConfig {
             endpoint: std::env::var("S3_ENDPOINT")
                 .unwrap_or_else(|_| "http://localhost:9000".into()),
             region: std::env::var("S3_REGION").unwrap_or_else(|_| "us-east-1".into()),
-            access_key: std::env::var("S3_ACCESS_KEY").unwrap_or_default(),
-            secret_key: std::env::var("S3_SECRET_KEY").unwrap_or_default(),
+            access_key: std::env::var("S3_ACCESS_KEY").unwrap_or_default().into(),
+            secret_key: std::env::var("S3_SECRET_KEY").unwrap_or_default().into(),
             buckets: vec![
                 BucketConfig {
                     name: "public".into(),

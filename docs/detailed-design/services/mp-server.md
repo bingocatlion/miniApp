@@ -76,11 +76,11 @@ actix `wrap` 逆序执行；下表按**执行顺序**（外 → 内）列出，�
 
 | 面 | 执行顺序 | 备注 |
 |---|---|---|
-| console `/api/v1/{dev,tenant,admin}` | Cors [搬: main.rs:689-744] → TracingLogger → HttpObservability [搬: `middleware/observability.rs`] → RequestId [新] → I18n [搬] → Auth(aud 按前缀) [搬: `middleware/auth.rs`] → TenantIsolation [搬: `middleware/tenant.rs`] → TenantRateLimit（`tenant_plan.rate_limit_rpm`）→ Idempotency [新] → Casbin（`CasbinGuard` 作为 scope 级 wrap）[搬: `middleware/casbin.rs:157`] | 根级 IP limiter 对控制台放行；租户身份解析后限额；`X-Tenant-Id` 仅 admin 前缀识别 |
-| public `/api/v1/public` | Cors → TracingLogger → HttpObservability → RequestId → HttpRateLimiter（每 IP 120/60s，api-conventions §5）→ I18n | 无 Auth；`public.tenant_applications.create` 另有每 IP 5 次/天（`mp-saas.md` §7）。成功和 429 响应均带 `RateLimit-Limit`、`RateLimit-Remaining`、`RateLimit-Reset`；429 使用 1005 错误信封并带 `Retry-After` |
-| dist `/v1/dist` | TracingLogger → HttpObservability → RequestId → DistRateLimit [新] → HostSignature [新，`mp-identity.md` §9] **或** ManifestToken [新，`mp-dist.md` §4.1，仅 `GET /apps/{appId}/manifest`] → TenantIsolation（由 host_app 推出 tenant）→ I18n | 无 Cors；`Origin: null` 允许；`POST /auth/code2session` 走 AppSecret（`mp-dist.md` §11），不经 HostSignature；DistRateLimit 维度见 `mp-dist.md` §4.1 |
-| oauth `/oauth2`、`/.well-known` | TracingLogger → HttpObservability → RequestId → HttpRateLimiter(IP, 120/60s) + ClientRateLimit → 按路由三选一：OAuthClientAuth（token / introspect / revoke；`/oauth2/token` 的 `client_id` 以 `.sdk` 结尾时改走 DeviceSession，catalog `oauth.token.device`）、DeviceSession（authorize / consent / native / session）、HostSignature（`device:challenge`、`device:session`，catalog §7）[新，`mp-auth.md`] | 错误体加 RFC 6749 字段 |
-| open `/v1/open` | TracingLogger → HttpObservability → RequestId → HttpRateLimiter(IP) → OAuthBearer [新] → TenantRateLimit（token 的租户，套餐 rpm）→ Scope [新] | token 解析后注入 `TenantContext`；缺 scope → `OAuthInsufficientScope`（3419）。当前尚无已挂载的 open API 业务 handler，RPM 限流须在 bearer method decorator 接入时启用；现有未挂载路径仍受根级 IP 限流 |
+| console `/api/v1/{dev,tenant,admin}` | RequestId → HttpObservability → SecurityHeaders → Cors → I18n [搬] → Auth(aud 按前缀) [搬: `middleware/auth.rs`] → TenantIsolation [搬: `middleware/tenant.rs`] → TenantRateLimit（`tenant_plan.rate_limit_rpm`）→ Idempotency [新] → Casbin（`CasbinGuard` 作为 scope 级 wrap）[搬: `middleware/casbin.rs:157`] | 根级 IP limiter 对控制台放行；租户身份解析后限额；`X-Tenant-Id` 仅 admin 前缀识别 |
+| public `/api/v1/public` | RequestId → HttpObservability → SecurityHeaders → Cors → HttpRateLimiter（每 IP 120/60s，api-conventions §5）→ I18n | 无 Auth；`public.tenant_applications.create` 另有每 IP 5 次/天（`mp-saas.md` §7）。成功和 429 响应均带 `RateLimit-Limit`、`RateLimit-Remaining`、`RateLimit-Reset`；429 使用 1005 错误信封并带 `Retry-After` |
+| dist `/v1/dist` | RequestId → HttpObservability → SecurityHeaders → DistRateLimit [新] → HostSignature [新，`mp-identity.md` §9] **或** ManifestToken [新，`mp-dist.md` §4.1，仅 `GET /apps/{appId}/manifest`] → TenantIsolation（由 host_app 推出 tenant）→ I18n | 无 Cors；`Origin: null` 允许；`POST /auth/code2session` 走 AppSecret（`mp-dist.md` §11），不经 HostSignature；DistRateLimit 维度见 `mp-dist.md` §4.1 |
+| oauth `/oauth2`、`/.well-known` | RequestId → HttpObservability → SecurityHeaders → HttpRateLimiter(IP, 120/60s) + ClientRateLimit → 按路由三选一：OAuthClientAuth（token / introspect / revoke；`/oauth2/token` 的 `client_id` 以 `.sdk` 结尾时改走 DeviceSession，catalog `oauth.token.device`）、DeviceSession（authorize / consent / native / session）、HostSignature（`device:challenge`、`device:session`，catalog §7）[新，`mp-auth.md`] | 错误体加 RFC 6749 字段 |
+| open `/v1/open` | RequestId → HttpObservability → SecurityHeaders → HttpRateLimiter(IP) → OAuthBearer [新] → TenantRateLimit（token 的租户，套餐 rpm）→ Scope [新] | token 解析后注入 `TenantContext`；缺 scope → `OAuthInsufficientScope`（3419）。当前尚无已挂载的 open API 业务 handler，RPM 限流须在 bearer method decorator 接入时启用；现有未挂载路径仍受根级 IP 限流 |
 | health `/api/v1/health/*`、`/metrics`、`/api/v1/version` | 无 | 内网 |
 
 `HttpRateLimiter` 对所有经过限流的面，在成功和 429 响应中都写入 `RateLimit-Limit`、`RateLimit-Remaining`、`RateLimit-Reset`；429 另外携带 `Retry-After`，响应体使用标准 1005 错误信封。key 维度由 `KeyStrategy::{Ip, Tenant, Credential(kind)}` 选择。Tenant strategy 使用已经注入的 `TenantContext`；Credential strategy 使用认证适配器注入的非敏感稳定标识，身份未就绪时回退到 IP。
@@ -265,6 +265,8 @@ Source 映射：search 的完成标记为 `processed_at`，analytics 为 `flushe
 
 - 每个面一个 `surface` 标签；每个 worker `name` 标签；租约抢占 / 失主事件以 `warn` 记录，含 `holder`、`epoch`。
 - 日志脱敏：`Secret<T>` 包装 `JWT_SECRET`、host key secret、client secret [搬: `crates/infra/observability`]。
+- 请求日志由 `HttpObservability` 生成，`JsonLogLayer` 对 stdout 和滚动文件使用同一套字段分类。响应通过内部扩展携带业务错误码，日志层不读取响应正文。
+- 部署通过 `MP_LOG_HMAC_KEY` 向同一环境的实例注入共享密钥。本地未配置时使用进程随机密钥。
 
 ## 13. 测试点
 

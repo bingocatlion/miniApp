@@ -74,7 +74,7 @@ where
             Some(id) => id,
             None => {
                 if client.is_some() {
-                    tracing::debug!(client = ?client, "X-Request-Id is not a UUID v7, regenerated");
+                    tracing::debug!("X-Request-Id is not a UUID v7, regenerated");
                 }
                 uuid::Uuid::now_v7().to_string()
             }

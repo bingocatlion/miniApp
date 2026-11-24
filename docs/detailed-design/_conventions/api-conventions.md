@@ -6,7 +6,7 @@
 
 | 面 | 前缀 | 身份 | 中间件链（外 → 内） |
 |---|---|---|---|
-| 开发者 | `/api/v1/dev` | 开发者 JWT，aud `mp-dev` | Cors → TracingLogger → Observability → RateLimit → I18n → Auth → TenantIsolation → Casbin（执行顺序；`TenantIsolationMiddleware` 依赖已认证用户 [搬: `main.rs` 751–786]） |
+| 开发者 | `/api/v1/dev` | 开发者 JWT，aud `mp-dev` | RequestId → Observability → SecurityHeaders → Cors → RateLimit → I18n → Auth → TenantIsolation → Casbin（执行顺序；`TenantIsolationMiddleware` 依赖已认证用户 [搬: `main.rs` 751–786]） |
 | 租户 | `/api/v1/tenant` | 租户 JWT，aud `mp-tenant` | 同上 |
 | 运营 | `/api/v1/admin` | 运营 JWT，aud `mp-ops`；`X-Tenant-Id` 可选 | 同上，Tenant 允许 system tenant 切换 |
 | 公开 | `/api/v1/public` | 匿名 | Cors → RateLimit（严）→ I18n |

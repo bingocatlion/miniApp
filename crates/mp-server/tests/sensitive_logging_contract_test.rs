@@ -85,3 +85,33 @@ fn im_trace_log_events_do_not_export_identity_or_message_identifiers() {
         );
     }
 }
+
+#[test]
+fn credential_config_deserializes_values_without_printing_them() {
+    let credentials = [
+        ("APP__JWT__SECRET", "MP_SENTINEL_JWT_TEST"),
+        (
+            "APP__DATABASE__URL",
+            "postgres://user:MP_SENTINEL_DB_TEST@localhost/mp",
+        ),
+        (
+            "APP__FILESYSTEM__S3__ACCESS_KEY",
+            "MP_SENTINEL_S3_ACCESS_TEST",
+        ),
+        (
+            "APP__FILESYSTEM__S3__SECRET_KEY",
+            "MP_SENTINEL_S3_SECRET_TEST",
+        ),
+    ];
+    let env = credentials
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .into();
+    let config = mp_server::config::AppConfig::load_from(Path::new("nonexistent-config"), &env)
+        .expect("valid credential config");
+    let log = format!("{config:?}");
+    assert!(
+        !log.contains("MP_SENTINEL_"),
+        "Debug must redact credentials"
+    );
+    assert!(log.matches("[REDACTED]").count() >= credentials.len());
+}

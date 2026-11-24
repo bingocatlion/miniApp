@@ -934,7 +934,11 @@ fn rate_limit_error_response(path: &str, limit: u32, reset: u64, retry_secs: u64
             .expect("serialized rate-limit error envelope is an object");
         object.insert("error".to_string(), oauth_error.into());
         object.insert("error_description".to_string(), description.into());
-        HttpResponse::TooManyRequests().json(body)
+        let mut response = HttpResponse::TooManyRequests().json(body);
+        response
+            .extensions_mut()
+            .insert(crate::errors::ResponseCode(error.code));
+        response
     } else {
         error.to_response(actix_web::http::StatusCode::TOO_MANY_REQUESTS)
     };

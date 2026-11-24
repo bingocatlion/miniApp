@@ -73,8 +73,7 @@ impl mp_contract::server::Wrap for Envelope {
 }
 
 /// Default service: 404 with the `ResourceNotFound` (1002) envelope.
-pub async fn not_mounted(req: HttpRequest) -> HttpResponse {
-    tracing::debug!(method = %req.method(), path = %req.path(), "route not mounted");
+pub async fn not_mounted(_: HttpRequest) -> HttpResponse {
     JsonApiError::new(ErrorCode::ResourceNotFound).error_response()
 }
 

@@ -14,7 +14,7 @@ pub enum LogClass {
 }
 
 /// Schema keys of observability.md §2 that are written as top-level attributes (class A, pattern-scanned).
-pub const SCHEMA_KEYS: [&str; 10] = [
+pub const SCHEMA_KEYS: &[&str] = &[
     "op",
     "outcome",
     "error_code",
@@ -25,10 +25,20 @@ pub const SCHEMA_KEYS: [&str; 10] = [
     "phase",
     "domain",
     "message",
+    "role",
+    "module",
+    "surface",
+    "app_id",
 ];
 
 /// Class of a field name: the embedded catalog table, schema keys as A, everything else C.
 pub fn class_of(name: &str) -> LogClass {
+    if matches!(
+        name.to_ascii_lowercase().as_str(),
+        "sign" | "x-host-sign" | "x_host_sign" | "totp" | "code" | "mt" | "s"
+    ) {
+        return LogClass::D;
+    }
     if SCHEMA_KEYS.contains(&name) {
         return LogClass::A;
     }

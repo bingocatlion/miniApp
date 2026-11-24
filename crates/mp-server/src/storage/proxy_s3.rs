@@ -27,8 +27,13 @@ pub struct ProxyS3StorageBackend {
 impl ProxyS3StorageBackend {
     /// 创建新的 Proxy S3 存储后端
     pub fn new(config: S3StorageConfig) -> Self {
-        let credentials =
-            Credentials::new(&config.access_key, &config.secret_key, None, None, "static");
+        let credentials = Credentials::new(
+            config.access_key.expose(),
+            config.secret_key.expose(),
+            None,
+            None,
+            "static",
+        );
 
         let s3_config = Builder::new()
             .behavior_version(BehaviorVersion::latest())

@@ -3,8 +3,22 @@
 use std::fmt;
 
 /// Class D value (credential, token, key): prints `[REDACTED]`.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(transparent)]
 pub struct Secret<T>(pub T);
+
+impl<T> From<T> for Secret<T> {
+    fn from(value: T) -> Self {
+        Self(value)
+    }
+}
+
+impl<T> Secret<T> {
+    /// Accesses the original credential at the point where it is needed.
+    pub fn expose(&self) -> &T {
+        &self.0
+    }
+}
 
 /// Class C value (message text, prompt, payload): prints `{len,h}` of its `Display` form.
 #[derive(Clone, PartialEq, Eq)]

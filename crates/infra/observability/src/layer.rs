@@ -15,7 +15,7 @@ use crate::class::{class_of, LogClass};
 use crate::scrub::{hmac16, scan, scrub_field};
 
 /// Static attributes of the process.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ServiceInfo {
     pub service: String,
     pub domain: String,
@@ -32,13 +32,18 @@ pub type Sink = Arc<Mutex<dyn Write + Send>>;
 /// The Layer.
 pub struct JsonLogLayer {
     info: ServiceInfo,
-    sink: Sink,
+    sinks: Vec<Sink>,
 }
 
 impl JsonLogLayer {
     /// Layer writing to `sink`.
     pub fn new(info: ServiceInfo, sink: Sink) -> JsonLogLayer {
-        JsonLogLayer { info, sink }
+        Self::with_sinks(info, vec![sink])
+    }
+
+    /// Writes each scrubbed JSON record to all configured sinks.
+    pub fn with_sinks(info: ServiceInfo, sinks: Vec<Sink>) -> Self {
+        Self { info, sinks }
     }
 }
 
@@ -136,8 +141,24 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for JsonLogLayer {
         }
         line.insert("trace_id".into(), Value::String(trace_id));
         line.insert("span_id".into(), Value::String(span_id));
+        let http_request = event.metadata().target() == "mp_http_access";
         let mut fields = Map::new();
         for (name, value) in &raw {
+            if http_request {
+                let key = match name.as_str() {
+                    "http_code" => Some("code"),
+                    "http_trace_id" if line["trace_id"] == "" => Some("trace_id"),
+                    "http_span_id" if line["span_id"] == "" => Some("span_id"),
+                    _ => None,
+                };
+                if let Some(key) = key {
+                    line.insert(key.into(), value.clone());
+                    continue;
+                }
+                if matches!(name.as_str(), "http_trace_id" | "http_span_id") {
+                    continue;
+                }
+            }
             if name == "tenant_ref" {
                 let text = value
                     .as_str()
@@ -145,8 +166,24 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for JsonLogLayer {
                     .unwrap_or_else(|| value.to_string());
                 line.insert(
                     "tenant_hash".into(),
-                    Value::String(hmac16(&self.info.hash_key, &text)),
+                    Value::String(
+                        if http_request && matches!(text.as_str(), "system" | "anonymous") {
+                            text
+                        } else {
+                            hmac16(&self.info.hash_key, &text)
+                        },
+                    ),
                 );
+                continue;
+            }
+            if http_request && name == "principal_ref" {
+                let value = value.as_str().unwrap_or("anonymous");
+                let hash = if value == "anonymous" {
+                    "anonymous".to_string()
+                } else {
+                    hmac16(&self.info.hash_key, value)
+                };
+                line.insert("principal_hash".into(), Value::String(hash));
                 continue;
             }
             let class = class_of(name);
@@ -162,8 +199,11 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for JsonLogLayer {
             fields.insert(k, v);
         }
         line.insert("fields".into(), Value::Object(fields));
-        if let Ok(mut sink) = self.sink.lock() {
-            let _ = writeln!(sink, "{}", Value::Object(line));
+        let log = Value::Object(line);
+        for sink in &self.sinks {
+            if let Ok(mut writer) = sink.lock() {
+                let _ = writeln!(writer, "{log}");
+            }
         }
     }
 }
