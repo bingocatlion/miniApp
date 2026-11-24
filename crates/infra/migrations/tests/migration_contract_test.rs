@@ -384,3 +384,27 @@ fn migration_0022_contract_test() {
         "NOT has_table_privilege('mp_analytics_worker', 'mp_saas.tenant_plan', 'SELECT')",
     ], &["to_regprocedure('mp_analytics.retention_plans(uuid[])') IS NULL"]);
 }
+
+/// Projection routines expose a bounded read to the search worker's role only.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0023_contract_test() {
+    contract(23, &[
+        "(SELECT count(*) = 3 AND bool_and(prosecdef) AND bool_and(proconfig @> ARRAY['search_path=pg_catalog']) FROM pg_proc WHERE oid IN (to_regprocedure('mp_search.read_miniapps(uuid[],uuid[])'), to_regprocedure('mp_search.read_versions(uuid[],uuid[])'), to_regprocedure('mp_search.read_orgs(uuid[],uuid[])')))",
+        "has_function_privilege('mp_search_worker', 'mp_search.read_miniapps(uuid[],uuid[])', 'EXECUTE')",
+        "has_function_privilege('mp_search_worker', 'mp_search.read_versions(uuid[],uuid[])', 'EXECUTE')",
+        "has_function_privilege('mp_search_worker', 'mp_search.read_orgs(uuid[],uuid[])', 'EXECUTE')",
+        "NOT has_function_privilege('mp_search_worker', 'mp_search.projection_keys(uuid[],uuid[])', 'EXECUTE')",
+        "NOT has_function_privilege('mp_search_app', 'mp_search.read_miniapps(uuid[],uuid[])', 'EXECUTE')",
+        "NOT has_function_privilege('mp_dist_app', 'mp_search.read_versions(uuid[],uuid[])', 'EXECUTE')",
+        "NOT has_function_privilege('mp_search_readonly', 'mp_search.read_orgs(uuid[],uuid[])', 'EXECUTE')",
+        "NOT has_table_privilege('mp_search_worker', 'mp_miniapp.miniapp', 'SELECT')",
+        "NOT has_table_privilege('mp_search_worker', 'mp_miniapp.miniapp_version', 'SELECT')",
+        "NOT has_table_privilege('mp_search_worker', 'mp_developer.developer_org', 'SELECT')",
+    ], &[
+        "to_regprocedure('mp_search.read_miniapps(uuid[],uuid[])') IS NULL",
+        "to_regprocedure('mp_search.read_versions(uuid[],uuid[])') IS NULL",
+        "to_regprocedure('mp_search.read_orgs(uuid[],uuid[])') IS NULL",
+        "to_regprocedure('mp_search.projection_keys(uuid[],uuid[])') IS NULL",
+    ]);
+}

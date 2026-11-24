@@ -5,7 +5,7 @@ use std::collections::{btree_map::Entry, BTreeMap};
 use chrono::{DateTime, Utc};
 #[cfg(feature = "diesel-backend")]
 use diesel::sql_types::{Array, BigInt, Bool, Nullable, Text, Timestamptz, Uuid as SqlUuid};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -58,6 +58,7 @@ pub struct MiniAppRow {
 }
 
 /// Translated name and description from `miniapp_i18n` for the selected mini-app.
+#[derive(Deserialize)]
 #[cfg_attr(feature = "diesel-backend", derive(diesel::QueryableByName))]
 pub struct MiniAppTranslationRow {
     #[cfg_attr(feature = "diesel-backend", diesel(sql_type = Text))]

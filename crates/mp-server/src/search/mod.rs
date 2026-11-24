@@ -4,6 +4,8 @@ pub mod document;
 pub mod error;
 pub mod filter_safety;
 pub mod models;
+#[cfg(feature = "diesel-backend")]
+pub mod projection;
 pub mod schema;
 pub mod traits;
 

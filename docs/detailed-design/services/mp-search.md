@@ -128,11 +128,25 @@ TenantTx::run_outbox(conn, tenant_id, |tx| {
 
 1. `SELECT … FROM search_outbox WHERE processed_at IS NULL ORDER BY id LIMIT 500 FOR UPDATE SKIP LOCKED`。
 2. 按 `(tenant_id, index, doc_id)` 归并，只保留最大 generation 的一条（同批内去重）。
-3. 对 Upsert：`TenantTx::run_system(Worker("search"))` 批量读 PG 当前行并构造文档（`doc.generation = outbox.generation`）；PG 行已不存在或 `state=tombstoned` → 转为 Delete。
+3. 对 Upsert，在 `WorkerCtx::tx` 的租约事务中，以 `mp_search_worker` 批量读取当前 PostgreSQL 行并构造文档。写入的 `doc.generation` 来自 outbox。源行缺失或已进入 `tombstoned` 状态时转为 Delete。
 4. 旧覆盖保护：引擎侧文档 `generation` ≥ 本次时跳过（Typesense 用 `filter_by=generation:>={g}` 先查 id 集；Meilisearch 直接读文档）。由于 worker 单持租约且按 id 顺序处理，常态下不会乱序；该检查用于重建期间与 worker 并发的场景（§6）。
 5. 删除（墓碑）：`delete_documents`；同时在 Redis 写 `mp:search:tomb:{index}:{doc_id} = generation`（TTL 24h），重建扫描阶段据此跳过已删除文档。
 6. `add_documents`（upsert 模式）按索引分组批量提交；成功 → `processed_at=now`；失败 → `attempts += 1`，`attempts ≥ SEARCH_MAX_ATTEMPTS(10)` 时置 `processed_at=now` 并告警；死信判定为 `processed_at IS NOT NULL AND attempts ≥ 10`（成功行的 attempts 必 < 10，无需 `dead` 列）；引擎不可达 → 整批不标记，退避。
 7. 更新 `index_state.watermark = max(outbox.id)`、`last_ok_at`。
+
+迁移 0023 将投影读取权限授予 `mp_search_worker`。每次读取最多传入 500 对租户和文档 UUID，按两者同时匹配，重复键只返回一行。数据库函数仅返回索引所需字段。小程序和翻译在同一 SQL 快照中读取，`launch_30d` 统计最近 30 个已结束的 UTC 日。
+
+```rust
+use mp_server::search::projection::{self, ProjectionKey};
+
+// conn is the PostgreSQL connection in the fenced search worker transaction.
+let sources = projection::miniapps(conn, &[ProjectionKey {
+    tenant_id,
+    doc_id: miniapp_id,
+}])?;
+```
+
+`projection::versions` 和 `projection::orgs` 接受相同的键结构。
 
 `launch_30d` 日更：`daily_snapshot` worker 结束后为每租户写一条 `op=Upsert, doc_id=*` 的批量刷新任务（worker 识别 `*` 为"刷新该租户全部 listed 文档的 launch_30d 字段"，用 Typesense `update` partial）。
 

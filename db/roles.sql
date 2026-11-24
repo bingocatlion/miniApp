@@ -129,6 +129,15 @@ GRANT DELETE ON mp_platform.idempotency_key TO mp_platform_worker;
 REVOKE EXECUTE ON FUNCTION mp_analytics.retention_plans(uuid[]) FROM PUBLIC, mp_analytics_app;
 GRANT EXECUTE ON FUNCTION mp_analytics.retention_plans(uuid[]) TO mp_analytics_worker;
 
+-- Search workers read scoped projection columns without cross-domain table grants.
+REVOKE EXECUTE ON FUNCTION mp_search.projection_keys(uuid[], uuid[]),
+  mp_search.read_miniapps(uuid[], uuid[]),
+  mp_search.read_versions(uuid[], uuid[]), mp_search.read_orgs(uuid[], uuid[])
+FROM PUBLIC, mp_search_app, mp_search_readonly;
+GRANT EXECUTE ON FUNCTION mp_search.read_miniapps(uuid[], uuid[]),
+  mp_search.read_versions(uuid[], uuid[]), mp_search.read_orgs(uuid[], uuid[])
+TO mp_search_worker;
+
 -- IM set (feature `im`, db/migrations/im 0100_ab_im_baseline, ADR-0007): only when schema ab_im exists. Roles follow the
 -- upstream ab_im_rls template: ab_im_app single writer (DML), ab_im_worker cross-tenant jobs (member of ab_im_app,
 -- RLS p_worker_all), ab_im_readonly reader; operators read through mp_ops_readonly (p_ops_read). IM code resolves its

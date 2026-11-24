@@ -3,11 +3,15 @@
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
 
-use diesel::{connection::SimpleConnection, sql_query, RunQueryDsl};
+use diesel::{
+    connection::SimpleConnection, sql_query, sql_types::Bool, QueryableByName, RunQueryDsl,
+};
 use mp_server::search::document::{
     DocBuilder, DocumentChange, MiniAppRow, MiniAppTranslationRow, OrgRow, VersionRow,
 };
+use mp_server::search::projection::{self, ProjectionKey};
 use serde_json::{json, Value};
+use uuid::Uuid;
 
 const FIXTURE: &str = r#"
 INSERT INTO public.tenants (id, name, domain)
@@ -126,4 +130,87 @@ fn payload(change: DocumentChange) -> Value {
         panic!("fixture row must produce an upsert");
     };
     document
+}
+
+/// The worker reads its batch by tenant and document key without receiving source table grants.
+#[test]
+fn should_read_a_scoped_projection_batch_as_the_search_worker() {
+    #[derive(QueryableByName)]
+    struct Allowed {
+        #[diesel(sql_type = Bool)]
+        source_table: bool,
+        #[diesel(sql_type = Bool)]
+        worker_only: bool,
+    }
+
+    let pool = pg_test_db::fresh_pool("search_projection_worker", 1);
+    let mut conn = pool.get().unwrap();
+    conn.batch_execute(FIXTURE).unwrap();
+    let tenant_id = Uuid::parse_str("b4000000-0000-0000-0000-000000000001").unwrap();
+    let key = |doc_id: &str| ProjectionKey {
+        tenant_id,
+        doc_id: Uuid::parse_str(doc_id).unwrap(),
+    };
+    let app_key = key("b4000000-0000-0000-0000-000000000003");
+    let version_key = key("b4000000-0000-0000-0000-000000000005");
+    let org_key = key("b4000000-0000-0000-0000-000000000002");
+    let wrong_tenant = |key: ProjectionKey| ProjectionKey {
+        tenant_id: Uuid::new_v4(),
+        ..key
+    };
+    conn.batch_execute("SET ROLE mp_search_worker").unwrap();
+
+    let mut apps =
+        projection::miniapps(&mut conn, &[wrong_tenant(app_key), app_key, app_key]).unwrap();
+    assert_eq!(apps.len(), 1);
+    let app = apps.pop().unwrap();
+    assert_eq!(app.row.id, app_key.doc_id);
+    assert_eq!(app.row.tenant_id, tenant_id);
+    let document =
+        payload(DocBuilder::miniapp(app.row, &app.translations, &["ja-JP".into()], 71).unwrap());
+    assert_eq!(document["name_ja"], "サンプル");
+    assert_eq!(document["launch_30d"], 17);
+    assert_eq!(
+        document["host_app_ids"],
+        json!(["b4000000-0000-0000-0000-000000000006"])
+    );
+    assert_eq!(document["version_code"], 1042);
+    assert!(document.get("app_secret_hash").is_none());
+
+    let versions =
+        projection::versions(&mut conn, &[wrong_tenant(version_key), version_key]).unwrap();
+    assert_eq!(versions.len(), 1);
+    assert_eq!(versions[0].app_id, "mp_app_projection_fixture");
+    let orgs = projection::orgs(&mut conn, &[wrong_tenant(org_key), org_key]).unwrap();
+    assert_eq!(orgs.len(), 1);
+    assert_eq!(orgs[0].owner_name, "Fixture Owner");
+    assert_eq!(orgs[0].company.as_deref(), Some("Fixture Co"));
+    assert!(projection::miniapps(&mut conn, &[]).unwrap().is_empty());
+    assert_eq!(
+        projection::miniapps(&mut conn, &[app_key; 500])
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(projection::miniapps(&mut conn, &[app_key; 501]).is_err());
+    assert!(sql_query(
+        "SELECT id FROM mp_search.read_miniapps(ARRAY[NULL::uuid], ARRAY[]::uuid[])"
+    )
+    .execute(&mut conn)
+    .is_err());
+    assert!(sql_query("SELECT id FROM mp_miniapp.miniapp")
+        .execute(&mut conn)
+        .is_err());
+    conn.batch_execute("RESET ROLE").unwrap();
+
+    let privileges = sql_query(
+        "SELECT has_table_privilege('mp_search_worker', 'mp_miniapp.miniapp', 'SELECT') AS source_table,
+                has_function_privilege('mp_search_worker', 'mp_search.read_miniapps(uuid[],uuid[])', 'EXECUTE') AND
+                NOT has_function_privilege('mp_search_app', 'mp_search.read_miniapps(uuid[],uuid[])', 'EXECUTE') AND
+                NOT has_function_privilege('mp_dist_app', 'mp_search.read_versions(uuid[],uuid[])', 'EXECUTE') AND
+                NOT has_function_privilege('mp_search_readonly', 'mp_search.read_orgs(uuid[],uuid[])', 'EXECUTE')
+                AS worker_only",
+    ).get_result::<Allowed>(&mut conn).unwrap();
+    assert!(!privileges.source_table);
+    assert!(privileges.worker_only);
 }
