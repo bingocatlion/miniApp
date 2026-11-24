@@ -99,12 +99,10 @@ impl AuditLogManager {
 
         match backend {
             AuditLogBackend::Quickwit => {
-                log::info!(
-                    "Initializing Quickwit audit logger at {}",
-                    config.quickwit.url
-                );
+                log::info!("Initializing Quickwit audit logger");
                 let logger: Arc<dyn AuditLogger> =
                     Arc::new(QuickwitAuditLogger::with_config(&config.quickwit).await?);
+                logger.health_check().await?;
                 let batch_size = config.quickwit.batch_size;
                 let flush_interval = config.quickwit.flush_interval;
                 tokio::spawn(Self::process_logs_with_config(
@@ -141,6 +139,7 @@ impl AuditLogManager {
                     if let Some(p) = pool {
                         log::info!("Initializing database audit logger");
                         let logger: Arc<dyn AuditLogger> = Arc::new(DatabaseAuditLogger::new(p));
+                        logger.health_check().await?;
                         tokio::spawn(Self::process_logs_with_config(
                             receiver,
                             logger.clone(),

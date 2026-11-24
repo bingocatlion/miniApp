@@ -238,7 +238,7 @@ pub fn audit_probe(audit: Option<Arc<crate::audit::AuditLogManager>>) -> Arc<dyn
                 Some(a) if !a.is_enabled() => ProbeState::Disabled,
                 Some(a) => match a.health_check().await {
                     Ok(()) => ProbeState::Ok,
-                    Err(e) => ProbeState::Down(e.to_string()),
+                    Err(_) => ProbeState::Down("audit backend unavailable".into()),
                 },
             }
         })

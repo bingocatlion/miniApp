@@ -116,10 +116,22 @@ impl FileAuditLogger {
 
 #[async_trait]
 impl AuditLogger for FileAuditLogger {
+    /// Checks the configured destination can be opened for append without creating or writing it.
     async fn health_check(&self) -> Result<(), AuditLogError> {
-        tokio::fs::metadata(&self.path).await.map_err(|e| {
+        let metadata = tokio::fs::metadata(&self.path).await.map_err(|e| {
             AuditLogError::Connection(format!("Audit log file inaccessible: {}", e))
         })?;
+        if !metadata.is_file() {
+            return Err(AuditLogError::Connection(
+                "audit destination is not a regular file".into(),
+            ));
+        }
+        OpenOptions::new()
+            .append(true)
+            .open(&self.path)
+            .await
+            .map_err(|e| AuditLogError::Connection(format!("Audit log append failed: {e}")))?;
+        tracing::debug!("file audit health checked");
         Ok(())
     }
 

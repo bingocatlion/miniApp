@@ -107,6 +107,115 @@ async fn get_ready(probes: HealthProbes) -> (u16, serde_json::Value) {
     (status, atest::read_body_json(res).await)
 }
 
+/// The file backend must report a path that can no longer be opened for append.
+#[actix_web::test]
+async fn should_fail_readiness_when_audit_path_cannot_be_appended() {
+    use mp_server::{audit::AuditLogManager, config::AuditConfig};
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("audit.log");
+    let mut config = AuditConfig {
+        enabled: true,
+        backend: "file".into(),
+        ..Default::default()
+    };
+    config.file.path = path.to_str().unwrap().into();
+    let manager = Arc::new(
+        AuditLogManager::with_config(
+            &config,
+            #[cfg(feature = "diesel-backend")]
+            None,
+        )
+        .await
+        .unwrap(),
+    );
+    let probe = health::audit_probe(Some(manager));
+    let (status, body) = get_ready(healthy_except("audit", probe.clone())).await;
+    assert_eq!(status, 200, "{body}");
+
+    std::fs::rename(&path, directory.path().join("previous.log")).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    let (status, body) = get_ready(healthy_except("audit", probe)).await;
+    assert_eq!(status, 503, "{body}");
+    assert_eq!(body["checks"]["audit"]["status"], "down");
+    assert_eq!(
+        body["checks"]["audit"]["error"],
+        "audit backend unavailable"
+    );
+}
+
+/// Exercises the selected Quickwit client against a local HTTP fixture.
+#[actix_web::test]
+async fn should_fail_readiness_when_quickwit_reports_unavailable() {
+    use actix_web::{HttpResponse, HttpServer};
+    use mp_server::{audit::AuditLogManager, config::AuditConfig};
+    use std::{
+        net::TcpListener,
+        sync::atomic::{AtomicBool, Ordering},
+    };
+
+    let available = web::Data::new(AtomicBool::new(true));
+    let state = available.clone();
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = HttpServer::new(move || {
+        App::new()
+            .app_data(state.clone())
+            .route("/api/v1/indexes", web::post().to(HttpResponse::Created))
+            .route(
+                "/api/v1/cluster",
+                web::get().to(|state: web::Data<AtomicBool>| async move {
+                    if state.load(Ordering::Relaxed) {
+                        HttpResponse::Ok().finish()
+                    } else {
+                        HttpResponse::ServiceUnavailable().finish()
+                    }
+                }),
+            )
+    })
+    .workers(1)
+    .listen(listener)
+    .unwrap()
+    .run();
+    let handle = server.handle();
+    let task = actix_web::rt::spawn(server);
+
+    let mut config = AuditConfig {
+        enabled: true,
+        backend: "quickwit".into(),
+        ..Default::default()
+    };
+    config.quickwit.url = format!("http://{address}");
+    let build_manager = || {
+        AuditLogManager::with_config(
+            &config,
+            #[cfg(feature = "diesel-backend")]
+            None,
+        )
+    };
+    let manager = Arc::new(build_manager().await.unwrap());
+    let probe = health::audit_probe(Some(manager));
+    let (status, body) = get_ready(healthy_except("audit", probe.clone())).await;
+    assert_eq!(status, 200, "{body}");
+
+    available.store(false, Ordering::Relaxed);
+    let (status, body) = get_ready(healthy_except("audit", probe)).await;
+    let refused_at_startup = build_manager().await.is_err();
+    handle.stop(false).await;
+    task.await.unwrap().unwrap();
+
+    assert_eq!(status, 503, "{body}");
+    assert!(
+        refused_at_startup,
+        "unavailable Quickwit accepted at startup"
+    );
+    assert_eq!(body["checks"]["audit"]["status"], "down");
+    assert_eq!(
+        body["checks"]["audit"]["error"],
+        "audit backend unavailable"
+    );
+}
+
 #[actix_web::test]
 async fn should_stay_ready_when_redis_down() {
     let (status, body) = get_ready(healthy_except(

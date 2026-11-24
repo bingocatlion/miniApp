@@ -230,6 +230,7 @@ Source 映射：search 的完成标记为 `processed_at`，analytics 为 `flushe
 - `GET /api/v1/health/ready`：全部通过才 200，否则 503 并返回 `{checks:{db, migrations, audit, storage, redis, search, analytics, im}}`：
   - `db`：`SELECT 1` 任一域池；`migrations`：无待执行；`audit`：`AuditLogger::health_check` [搬: `audit/traits.rs:25`]；`storage`：`exists(bucket, ".probe")`。
   - S3 探针对象缺失时仍报告存储可达。连接与授权错误会使 `checks.storage` 为 `down`，就绪端点返回 503。响应使用固定错误摘要。
+  - 数据库审计检查表读取、`INSERT`、ID 序列权限和连接事务的读写状态。文件审计检查目标为可追加打开的普通文件。Quickwit 审计检查 `GET /api/v1/cluster`。探针不追加审计事件。已启用的审计后端初始化失败时服务退出，运行中失败时就绪端点返回 503。
   - `redis`、`search`、`analytics`：**不阻塞就绪**（状态 `degraded`，告警）。`im`：feature 开且角色含 `im` 时协议服务已监听。
 - `GET /metrics`：Prometheus [搬: `SystemMetrics`]；指标名以 `ops/observability.md` §3 目录为准（`mp_outbox_pending{domain}`、`mp_manifest_requests_total{outcome}`、`mp_oauth_tokens_issued_total`、`mp_http_requests_total{surface,code}` 等），本模块新增 `mp_worker_lease_held{name}`、`mp_worker_tick_errors_total{name}`。
 - `GET /api/v1/version`：`{build, contract_release_id, min_sdk_version}`。

@@ -217,6 +217,13 @@ struct CountRow {
     n: i64,
 }
 
+/// Effective append permissions of the pooled connection without doing an insert.
+#[derive(QueryableByName)]
+struct AuditWritable {
+    #[diesel(sql_type = Bool)]
+    writable: bool,
+}
+
 pub struct DatabaseAuditLogger {
     pool: DbPool,
 }
@@ -245,12 +252,29 @@ impl DatabaseAuditLogger {
 
 #[async_trait]
 impl AuditLogger for DatabaseAuditLogger {
+    /// Checks access to the table and the ability to use its default ID sequence.
     async fn health_check(&self) -> Result<(), AuditLogError> {
         self.blocking(|conn| {
             diesel::sql_query("SELECT 1 FROM mp_audit.audit_log LIMIT 1")
                 .execute(conn)
-                .map(|_| ())
-                .map_err(|e| AuditLogError::Connection(format!("audit_log health check: {}", e)))
+                .map_err(|e| AuditLogError::Connection(format!("audit_log health check: {e}")))?;
+            let check: AuditWritable = diesel::sql_query(
+                "SELECT has_table_privilege('mp_audit.audit_log', 'INSERT')
+                    AND COALESCE(has_sequence_privilege(
+                        pg_get_serial_sequence('mp_audit.audit_log', 'id'), 'USAGE, UPDATE'
+                    ), false)
+                    AND current_setting('transaction_read_only') = 'off' AS writable",
+            )
+            .get_result(conn)
+            .map_err(|e| AuditLogError::Connection(format!("audit_log append check: {e}")))?;
+            tracing::debug!(writable = check.writable, "database audit health checked");
+            if check.writable {
+                Ok(())
+            } else {
+                Err(AuditLogError::Connection(
+                    "audit_log is not writable".into(),
+                ))
+            }
         })
         .await
     }

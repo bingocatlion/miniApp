@@ -6,7 +6,7 @@
 - [x] 1.2 实现 `adapters::validate`：值非法或所需 feature 未编译时返回含配置键与 feature 名的错误并在 `main.rs` 启动序列中调用；验证：L2 `should_fail_startup_when_backend_feature_missing`（以 `--no-default-features` 构建配置 `direct_s3`）通过
   - 启动进程验证缺少 S3 feature 的 direct 和 proxy 模式、未知配置、Redis 与 NATS 的缺失 feature。另验证编译进当前进程的选择通过校验。
 - [ ] 1.3 就绪检查接入 `storage`、`audit`（阻塞）与 `redis`、`search`、`analytics`（`degraded` 不阻塞）的各适配器健康探针；依赖：f2 任务 5.14；验证：L2 依赖逐个停机时 `/ready` 状态码与 `checks` 字段符合 spec
-  - 已用真实 MinIO 验证存储探针可达时为 200，断开后为 503。审计与 Redis 的完整验收继续跟踪。
+  - 真实 MinIO 断开与 PG17 审计追加权限撤销均返回 503；审计授权恢复后返回 200。Redis 的运行时探针及完整降级矩阵继续跟踪。
 - [ ] 1.4 写入 design.md「Migration Plan」第 2 步配置键到 `config/default.toml`、`config/development.toml` 与部署文档样例；验证：`config_load_test` 读取默认配置文件无缺键
 
 ## 2. 对象存储：后端一致性与对象键（第 11 周，BE2）
@@ -43,7 +43,8 @@
 - [ ] 6.4 在 `docs/` 架构说明中写明"总线只承载可丢失通知，业务事件走 outbox"并列出当前总线主题；验证：L2 `should_project_search_after_crash_before_bus_delivery` 通过且文档链接检查通过
 
 ## 7. 审计（第 12–13 周，BE2）
-- [ ] 7.1 为 db / file / quickwit 三实现补全 `AuditLogger::health_check` 并接入 `checks.audit`；依赖：f2 任务 13.1（审计不可用启动失败）；验证：L2 撤销审计写权限后启动非零退出、运行中审计库不可写时 `/ready` 503
+- [x] 7.1 为 db / file / quickwit 三实现补全 `AuditLogger::health_check` 并接入 `checks.audit`；依赖：f2 任务 13.1（审计不可用启动失败）；验证：L2 撤销审计写权限后启动非零退出、运行中审计库不可写时 `/ready` 503
+  - PG17 受限应用角色验证真实服务进程在撤销 `INSERT` 后非零退出。运行中的 HTTP 契约验证表或序列授权撤销时 503，恢复后 200。文件不可追加及 Quickwit 集群 HTTP 故障也返回 503。
 - [ ] 7.2 提供同事务写入 API `audit.write_in(conn, entry)` 并校验按类必填字段（AUTH / ADMIN / STATE / SECRET）；验证：L1 业务回滚无审计行、STATE 缺 `reason` 写入被拒两个用例通过
 - [ ] 7.3 接入脱敏：字段名规则 + 令牌前缀（`mpat_` 等 9 个）→ `[REDACTED]`；依赖：f2 任务 13.2；验证：CT-27 新增审计路径哨兵用例通过
 - [ ] 7.4 在 `roles.sql` 中把 `mp_audit_app` 对 `audit_log` 限定为 `INSERT, SELECT`；依赖：f2 任务 6.9；验证：CT-20 `audit_repository_postgres_contract_test` 断言 UPDATE / DELETE 权限错误、未设租户 0 行
