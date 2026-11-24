@@ -143,7 +143,7 @@ flowchart TB
 
 审计归档使用与文件服务相同的存储模式，独立访问私有 `mp-exports`。生产运维预建此桶并配置 `archive/` 对象锁和生命周期，归档 worker 仅上传和确认对象。审计分区通过迁移属主创建，使用默认的 PostgreSQL READ COMMITTED 隔离级别完成归档。归档回执记录具体对象键，重试使用新键，未被回执引用的对象也按该前缀的生命周期到期。
 
-本地或代理 S3 需要向客户端签发存储 URL 时，为 API 设置 `APP__STORAGE_TRANSFER__BASE_URL=https://files.example.com`。通过 Secret 注入配套的 `APP__STORAGE_TRANSFER__SIGNING_KEY`，密钥至少 32 字节，同一公开来源的服务副本使用相同密钥。将 `/api/v1/storage/transfer` 交给 API 进程处理。入口访问日志使用路径字段，签名查询参数属于访问凭据。代理 S3 从 API 访问内网对象存储。本地分片状态存于处理上传的同一进程。
+本地或代理 S3 需要向客户端签发存储 URL 时，为 API 设置 `APP__STORAGE_TRANSFER__BASE_URL=https://files.example.com`。通过 Secret 注入配套的 `APP__STORAGE_TRANSFER__SIGNING_KEY`，密钥至少 32 字节，同一公开来源的服务副本使用相同密钥。将 `/api/v1/storage/transfer` 交给 API 进程处理。入口访问日志使用路径字段，签名查询参数属于访问凭据。代理 S3 从 API 访问内网对象存储。本地分片与对象归属标记写入存储卷，进程重启后使用同一存储目录和签名配置可继续上传。
 
 CDN：源站 `mp-packages`；签名算法以 `services/mp-dist.md` §6 为准：单对象 `?exp=&sig=`，`sig = base64url(HMAC-SHA256(cdn_key, "/" + storage_key + "\n" + exp))`，TTL 10 分钟；Web `webBaseUrl` 前缀签名 `/_s/{exp}/{sig}/{prefix}`，TTL 24h，边缘函数剥离并校验前缀；缓存键不含签名参数；清单永不经 CDN。CORS：`mp-files` 对控制台域名允许 `PUT`（分片上传）；`mp-packages` 不开 CORS（dimina 原生下载）；`/v1/dist/search` 与清单允许 `Origin: null`（API §9）。`STORAGE_BACKEND=direct_s3` 为生产默认值。
 

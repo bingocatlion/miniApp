@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     object_key::{is_portable_object_key, valid_segment},
-    PresignedUrl, StorageError, PLATFORM_EXPORTS_BUCKET,
+    PresignedUrl, StorageError, MAX_MULTIPART_PARTS, PLATFORM_EXPORTS_BUCKET,
 };
 use crate::config::{FileSystemConfig, StorageModeConfig, StorageTransferConfig};
 
@@ -197,7 +197,7 @@ impl TransferSigner {
             ));
         }
         if let TransferOperation::Part { upload_id, number } = operation {
-            if !(1..=10_000).contains(number)
+            if !(1..=MAX_MULTIPART_PARTS).contains(number)
                 || upload_id.is_empty()
                 || upload_id.len() > 1_024
                 || (self.local && !valid_segment(upload_id))

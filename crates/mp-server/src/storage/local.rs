@@ -3,10 +3,9 @@
 //! 本地文件存储后端实现
 
 use async_trait::async_trait;
-use moka::sync::Cache;
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 use tokio::fs::{self, File};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWriteExt, BufReader};
 use uuid::Uuid;
@@ -25,34 +24,15 @@ pub struct LocalStorageBackend {
     base_path: PathBuf,
     /// 配置
     config: LocalStorageConfig,
-    /// 分片上传状态缓存 (30分钟TTL, 最大1万条目)
-    multipart_uploads: Arc<Cache<String, MultipartUploadState>>,
-}
-
-/// 分片上传状态
-#[derive(Debug, Clone)]
-struct MultipartUploadState {
-    bucket: String,
-    file_id: String,
-    content_type: Option<String>,
-    parts: Vec<PartInfo>,
-    created_at: chrono::DateTime<chrono::Utc>,
 }
 
 impl LocalStorageBackend {
     /// 创建新的本地存储后端
     pub fn new(config: LocalStorageConfig) -> Self {
-        // 创建缓存: 30分钟TTL, 最大1万条目
-        let cache: Cache<String, MultipartUploadState> = Cache::builder()
-            .time_to_live(Duration::from_secs(30 * 60))
-            .max_capacity(10_000)
-            .build();
-
         Self {
             transfer_signer: None,
             base_path: PathBuf::from(&config.base_path),
             config,
-            multipart_uploads: Arc::new(cache),
         }
     }
 
@@ -78,9 +58,52 @@ impl LocalStorageBackend {
     }
 
     /// 获取分片文件路径
-    fn part_path(&self, bucket: &str, upload_id: &str, part_number: i32) -> PathBuf {
-        self.parts_dir(bucket, upload_id)
-            .join(format!("part_{:05}", part_number))
+    fn part_path(directory: &Path, part_number: i32) -> PathBuf {
+        directory.join(format!("part_{part_number:05}"))
+    }
+
+    /// Binds an upload to its object key through a filesystem-safe directory name.
+    fn scoped_parts_dir(upload_dir: &Path, file_id: &str) -> PathBuf {
+        upload_dir.join(hex::encode(Sha256::digest(file_id.as_bytes())))
+    }
+
+    /// Finds a persisted multipart directory scoped to the requested bucket and object.
+    async fn find_parts_dir(
+        &self,
+        bucket: &str,
+        file_id: &str,
+        upload_id: &str,
+    ) -> Result<Option<PathBuf>, StorageError> {
+        self.validate_bucket(bucket)?;
+        if upload_id.len() != 32 || !upload_id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Ok(None);
+        }
+        let directory = Self::scoped_parts_dir(&self.parts_dir(bucket, upload_id), file_id);
+        match fs::symlink_metadata(&directory).await {
+            Ok(metadata) => Ok(metadata.is_dir().then_some(directory)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Looks up an existing multipart directory for an upload or read operation.
+    async fn require_parts_dir(
+        &self,
+        bucket: &str,
+        file_id: &str,
+        upload_id: &str,
+    ) -> Result<PathBuf, StorageError> {
+        self.find_parts_dir(bucket, file_id, upload_id)
+            .await?
+            .ok_or_else(|| StorageError::MultipartError("upload not found".into()))
+    }
+
+    /// Removes multipart files once, including when another request already removed them.
+    async fn remove_parts_dir(directory: &Path) -> Result<(), StorageError> {
+        match fs::remove_dir_all(directory).await {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            result => Ok(result?),
+        }
     }
 
     /// 确保目录存在
@@ -344,76 +367,59 @@ impl StorageBackend for LocalStorageBackend {
         &self,
         bucket: &str,
         file_id: &str,
-        content_type: Option<&str>,
+        _content_type: Option<&str>,
     ) -> Result<String, StorageError> {
         self.validate_bucket(bucket)?;
 
-        let upload_id = Uuid::new_v4().to_string().replace("-", "");
+        let upload_id = Uuid::new_v4().simple().to_string();
 
-        // 创建分片目录
+        fs::create_dir_all(self.bucket_path(bucket).join(".parts")).await?;
         let parts_dir = self.parts_dir(bucket, &upload_id);
-        fs::create_dir_all(&parts_dir).await?;
-
-        // 保存状态
-        let state = MultipartUploadState {
-            bucket: bucket.to_string(),
-            file_id: file_id.to_string(),
-            content_type: content_type.map(|s| s.to_string()),
-            parts: Vec::new(),
-            created_at: chrono::Utc::now(),
-        };
-
-        self.multipart_uploads.insert(upload_id.clone(), state);
-
-        log::debug!("Initialized multipart upload: {}", upload_id);
+        fs::create_dir(&parts_dir).await?;
+        if let Err(error) = fs::create_dir(Self::scoped_parts_dir(&parts_dir, file_id)).await {
+            if Self::remove_parts_dir(&parts_dir).await.is_err() {
+                tracing::warn!("failed to remove an uninitialized multipart directory");
+            }
+            return Err(error.into());
+        }
+        tracing::debug!("initialized local multipart upload");
         Ok(upload_id)
     }
 
     async fn upload_part(
         &self,
         bucket: &str,
-        _file_id: &str,
+        file_id: &str,
         upload_id: &str,
         part_number: i32,
         data: Vec<u8>,
     ) -> Result<PartInfo, StorageError> {
-        self.validate_bucket(bucket)?;
-
-        // 验证上传存在
-        if self.multipart_uploads.get(upload_id).is_none() {
-            return Err(StorageError::MultipartError(format!(
-                "Upload {} not found",
-                upload_id
-            )));
+        if !(1..=MAX_MULTIPART_PARTS).contains(&part_number) {
+            return Err(StorageError::ValidationError("invalid part number".into()));
         }
-
-        let part_path = self.part_path(bucket, upload_id, part_number);
-        self.ensure_dir(&part_path).await?;
-
-        // 计算 MD5
-        let md5 = calculate_md5(&data);
+        let directory = self.require_parts_dir(bucket, file_id, upload_id).await?;
+        let path = Self::part_path(&directory, part_number);
+        let pending = directory.join(format!(".part-{}.tmp", Uuid::new_v4().simple()));
+        let write_result = async {
+            fs::write(&pending, &data).await?;
+            fs::rename(&pending, path).await
+        }
+        .await;
+        if let Err(error) = write_result {
+            if let Err(cleanup) = fs::remove_file(&pending).await {
+                if cleanup.kind() != std::io::ErrorKind::NotFound {
+                    tracing::warn!("failed to remove an unpublished local upload part");
+                }
+            }
+            return Err(error.into());
+        }
         let size = data.len() as u64;
-
-        // 写入分片
-        fs::write(&part_path, &data).await?;
-
-        let part_info = PartInfo {
+        tracing::debug!(part_number, size, "uploaded local multipart part");
+        Ok(PartInfo {
             part_number,
-            etag: md5,
+            etag: calculate_md5(&data),
             size,
-        };
-
-        // 更新状态
-        if let Some(mut state) = self.multipart_uploads.get(upload_id) {
-            // 移除旧的同一分片（如果存在）
-            state.parts.retain(|p| p.part_number != part_number);
-            state.parts.push(part_info.clone());
-            state.parts.sort_by_key(|p| p.part_number);
-            self.multipart_uploads.insert(upload_id.to_string(), state);
-        }
-
-        log::debug!("Uploaded part {} for upload {}", part_number, upload_id);
-        Ok(part_info)
+        })
     }
 
     async fn complete_multipart(
@@ -423,13 +429,7 @@ impl StorageBackend for LocalStorageBackend {
         upload_id: &str,
         parts: Vec<PartInfo>,
     ) -> Result<StorageResult, StorageError> {
-        self.validate_bucket(bucket)?;
-
-        // 获取上传状态。只有最终文件原子提交成功后才移除状态，避免失败完成请求
-        // 留下不可继续取消或重试的半完成分片上传。
-        let _state = self.multipart_uploads.get(upload_id).ok_or_else(|| {
-            StorageError::MultipartError(format!("Upload {} not found", upload_id))
-        })?;
+        let parts_dir = self.require_parts_dir(bucket, file_id, upload_id).await?;
 
         // 验证分片完整性
         let mut sorted_parts = parts;
@@ -442,7 +442,7 @@ impl StorageBackend for LocalStorageBackend {
         // 先验证所有分片存在，再写临时文件，最后 rename 到目标路径。
         // 这样缺分片、读写异常或请求取消时不会暴露半成品文件。
         for part in &sorted_parts {
-            let part_path = self.part_path(bucket, upload_id, part.part_number);
+            let part_path = Self::part_path(&parts_dir, part.part_number);
 
             if !part_path.exists() {
                 return Err(StorageError::PartNotFound {
@@ -467,7 +467,7 @@ impl StorageBackend for LocalStorageBackend {
             let mut total_size = 0u64;
 
             for part in &sorted_parts {
-                let part_path = self.part_path(bucket, upload_id, part.part_number);
+                let part_path = Self::part_path(&parts_dir, part.part_number);
                 let data = fs::read(&part_path).await?;
                 context.consume(&data);
                 output.write_all(&data).await?;
@@ -492,14 +492,8 @@ impl StorageBackend for LocalStorageBackend {
             return Err(err.into());
         }
 
-        // 最终文件提交成功后再移除上传状态。
-        self.multipart_uploads.remove(upload_id);
-
-        // 清理分片目录
-        let parts_dir = self.parts_dir(bucket, upload_id);
-        if parts_dir.exists() {
-            fs::remove_dir_all(&parts_dir).await?;
-        }
+        // 最终文件提交成功后再清理分片目录与会话标记。
+        Self::remove_parts_dir(&self.parts_dir(bucket, upload_id)).await?;
 
         log::info!(
             "Completed multipart upload {}, file: {}, size: {}, parts: {}",
@@ -520,40 +514,60 @@ impl StorageBackend for LocalStorageBackend {
     async fn abort_multipart(
         &self,
         bucket: &str,
-        _file_id: &str,
+        file_id: &str,
         upload_id: &str,
     ) -> Result<(), StorageError> {
-        self.validate_bucket(bucket)?;
-
-        // 移除状态
-        self.multipart_uploads.remove(upload_id);
-
-        // 清理分片目录
-        let parts_dir = self.parts_dir(bucket, upload_id);
-        if parts_dir.exists() {
-            fs::remove_dir_all(&parts_dir).await?;
+        if self
+            .find_parts_dir(bucket, file_id, upload_id)
+            .await?
+            .is_some()
+        {
+            Self::remove_parts_dir(&self.parts_dir(bucket, upload_id)).await?;
         }
-
-        log::debug!("Aborted multipart upload: {}", upload_id);
+        tracing::debug!("aborted local multipart upload");
         Ok(())
     }
 
     async fn list_parts(
         &self,
         bucket: &str,
-        _file_id: &str,
+        file_id: &str,
         upload_id: &str,
     ) -> Result<Vec<PartInfo>, StorageError> {
-        self.validate_bucket(bucket)?;
-
-        if let Some(state) = self.multipart_uploads.get(upload_id) {
-            Ok(state.parts.clone())
-        } else {
-            Err(StorageError::MultipartError(format!(
-                "Upload {} not found",
-                upload_id
-            )))
+        let directory = self.require_parts_dir(bucket, file_id, upload_id).await?;
+        let mut entries = fs::read_dir(directory).await?;
+        let mut parts = Vec::new();
+        let mut buffer = vec![0; 8192];
+        while let Some(entry) = entries.next_entry().await? {
+            let name = entry.file_name();
+            let number = name
+                .to_str()
+                .and_then(|name| name.strip_prefix("part_"))
+                .filter(|part| part.len() == 5)
+                .and_then(|part| part.parse::<i32>().ok())
+                .filter(|part| (1..=MAX_MULTIPART_PARTS).contains(part));
+            let Some(part_number) = number else {
+                continue;
+            };
+            let mut file = File::open(entry.path()).await?;
+            let mut hash = md5::Context::new();
+            let mut size = 0;
+            loop {
+                let n = file.read(&mut buffer).await?;
+                if n == 0 {
+                    break;
+                }
+                hash.consume(&buffer[..n]);
+                size += n as u64;
+            }
+            parts.push(PartInfo {
+                part_number,
+                etag: format!("{:x}", hash.finalize()),
+                size,
+            });
         }
+        parts.sort_unstable_by_key(|part| part.part_number);
+        Ok(parts)
     }
 }
 
@@ -570,6 +584,53 @@ mod tests {
                 policy: crate::config::BucketPolicy::Private,
             }],
         }
+    }
+
+    /// The second backend instance can continue and complete the same multipart upload.
+    #[tokio::test]
+    async fn should_resume_a_multipart_upload_after_reopening_local_storage() {
+        // given
+        let scratch = TempDir::new().unwrap();
+        let config = create_test_config(scratch.path().to_str().unwrap());
+        let original = LocalStorageBackend::new(config.clone());
+        let upload = original
+            .init_multipart("test", "file.dat", None)
+            .await
+            .unwrap();
+        let second = original
+            .upload_part("test", "file.dat", &upload, 2, b"tail".to_vec())
+            .await
+            .unwrap();
+        drop(original);
+        let reopened = LocalStorageBackend::new(config);
+
+        // when
+        let restored = reopened
+            .list_parts("test", "file.dat", &upload)
+            .await
+            .unwrap();
+
+        // then
+        assert_eq!(restored.len(), 1);
+        assert_eq!(restored[0].part_number, 2);
+        assert_eq!(restored[0].etag, second.etag);
+        assert_eq!(restored[0].size, second.size);
+        reopened
+            .upload_part("test", "file.dat", &upload, 1, b"head".to_vec())
+            .await
+            .unwrap();
+        let parts = reopened
+            .list_parts("test", "file.dat", &upload)
+            .await
+            .unwrap();
+        reopened
+            .complete_multipart("test", "file.dat", &upload, parts)
+            .await
+            .unwrap();
+        assert_eq!(
+            reopened.download("test", "file.dat").await.unwrap(),
+            b"headtail"
+        );
     }
 
     #[tokio::test]

@@ -4,6 +4,9 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Maximum part number shared by the native and application-signed multipart APIs.
+pub const MAX_MULTIPART_PARTS: i32 = 10_000;
+
 /// 存储结果
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StorageResult {

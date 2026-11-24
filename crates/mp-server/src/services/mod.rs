@@ -41,6 +41,8 @@ pub mod moderation_report_outbox_dispatcher;
 #[cfg(all(feature = "scylla-backend", feature = "im"))]
 pub mod scylla_authorization_policy_repair_dispatcher;
 pub mod tenant;
+#[cfg(feature = "diesel-backend")]
+pub mod upload_session;
 pub mod user;
 
 pub use auth::AuthService;

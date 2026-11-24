@@ -49,3 +49,4 @@
 | 2026-11-25 | BF-20261125-15 | S3 分片上传结束后返回通用错误 | mp-server 文件存储 | 未转换 SDK 的 NoSuchUpload | 三后端 `storage_contract_test` 分片完成、取消及重试用例 | [详情](docs/bugfix/BugFix-20261125-s3-multipart-lifecycle.md) |
 | 2026-11-25 | BF-20261125-16 | 签名存储传输在真实服务返回 404 | mp-server 路由 | 旧 /api/v1 scope 在精确传输入口之前注册 | 真 API 进程签名 PUT/GET 与共享存储契约 | [详情](docs/bugfix/BugFix-20261125-storage-transfer-route-order.md) |
 | 2026-11-25 | BF-20261125-17 | Web 前缀校验拒绝 UTF-8 资源名 | mp-server CDN | 对浏览器资源路径沿用了 ASCII 对象键规则 | `should_accept_browser_encoded_web_assets_under_signed_prefix` | [详情](docs/bugfix/BugFix-20261125-cdn-prefix-utf8-assets.md) |
+| 2026-11-25 | BF-20261125-18 | 本地后端重启后无法续传分片 | mp-server 文件存储 | 上传状态只存在有 30 分钟 TTL 的进程内缓存，磁盘分片缺少会话归属 | `should_resume_a_multipart_upload_after_reopening_local_storage` | [详情](docs/bugfix/BugFix-20261125-local-multipart-recovery.md) |

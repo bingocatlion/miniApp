@@ -42,6 +42,8 @@
 
 仓储使用现有 `mp_file.upload_session`，与其他 PostgreSQL 仓储放在 `mp-server` 的 Diesel 实现中。创建、读取与终态迁移接收显式租户，通过 `TenantTx` 设置事务内租户并在 SQL 中绑定租户字段。终态迁移以单条 SQL 从 `open` 原子更新，便于上层处理重试和竞争。分片与内容校验由存储服务完成。
 
+创建服务接收调用方按用途和已授权套餐确定的字节上限。包同时受 100,000,000 字节硬上限约束。校验分片尺寸和对象键作用域后初始化存储、签发每片 PUT 链接，再持久化包含桶和对象键的开放会话。签名或入库失败时尝试中止此次底层上传。客户端连接中断后，已经启动的创建操作仍可完成持久化或执行清理。
+
 ### D-4 CDN 签名密钥环与可共享的校验向量
 
 `CdnSigner` 持有 `KeyRing{current, previous: Option<(key, retire_at)>}`，签名只用 `current`，`verify` 两把都试（供测试与边缘函数参考实现）。仓库提交 `docs/contracts/fixtures/cdn-sign-vectors.json`，边缘函数（运维）按同一向量自测。`exp` 向上取整到 60s 边界以提升 CDN 命中（`mp-dist.md` §6）。
