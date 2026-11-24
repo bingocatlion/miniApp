@@ -71,6 +71,22 @@ pub(super) async fn s3_object_exists(
     }
 }
 
+/// Resolves a requested end into the last byte returned by a satisfiable range.
+pub(super) fn inclusive_range_end(
+    total_size: u64,
+    start: u64,
+    end: Option<u64>,
+) -> Result<u64, super::StorageError> {
+    let last_byte = total_size.saturating_sub(1);
+    let end = end.unwrap_or(last_byte).min(last_byte);
+    if start >= total_size || start > end {
+        return Err(super::StorageError::ValidationError(
+            "requested byte range cannot be read from the object".into(),
+        ));
+    }
+    Ok(end)
+}
+
 /// 计算数据的 MD5 哈希值
 pub fn calculate_md5(data: &[u8]) -> String {
     let digest = md5::compute(data);

@@ -243,7 +243,7 @@ impl StorageBackend for LocalStorageBackend {
         let metadata = file.metadata().await?;
         let total_size = metadata.len();
 
-        let end = end.unwrap_or(total_size - 1).min(total_size - 1);
+        let end = super::utils::inclusive_range_end(total_size, start, end)?;
         let content_length = end - start + 1;
 
         // Seek 到起始位置

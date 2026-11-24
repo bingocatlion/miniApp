@@ -14,7 +14,7 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use super::error::StorageError;
 use super::traits::StorageBackend;
 use super::types::*;
-use super::utils::{s3_get_object, s3_head_object, s3_object_exists};
+use super::utils::{inclusive_range_end, s3_get_object, s3_head_object, s3_object_exists};
 use crate::config::S3StorageConfig;
 
 /// Proxy S3 存储后端
@@ -197,7 +197,7 @@ impl StorageBackend for ProxyS3StorageBackend {
         let head = s3_head_object(&self.client, bucket, file_id).await?;
 
         let total_size = head.content_length().unwrap_or(0) as u64;
-        let end = end.unwrap_or(total_size.saturating_sub(1));
+        let end = inclusive_range_end(total_size, start, end)?;
 
         let range = format!("bytes={}-{}", start, end);
 

@@ -55,9 +55,9 @@ pub trait StorageBackend: Send + Sync {
         file_id: &str,
     ) -> Result<Box<dyn AsyncRead + Send + Unpin>, StorageError>;
 
-    /// 范围下载文件
+    /// 下载字节范围，起止位置均包含。
     ///
-    /// 支持断点续传和视频seek
+    /// 结束位置超过文件长度时截至最后一个字节。空文件及不可满足的范围返回校验错误。
     async fn download_range(
         &self,
         bucket: &str,

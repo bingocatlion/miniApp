@@ -45,3 +45,4 @@
 | 2026-11-25 | BF-20261125-11 | 可选审计镜像影响数据库权威写入 | mp-server 审计配置 | 选择镜像会沿用旧禁用开关，或把镜像当成服务的唯一审计后端 | `audit_runtime_postgres_contract_test` | [详情](docs/bugfix/BugFix-20261125-audit-mirror-authority.md) |
 | 2026-11-25 | BF-20261125-12 | 审计月归档可能漏行或漏掉迟到追加 | mp-server 审计归档 | 分页只按 ID 且删除前未校验源分区行数 | CT-20 复合键跨页、迟到追加和 MinIO 故障恢复 | [详情](docs/bugfix/BugFix-20261125-audit-archive-completeness.md) |
 | 2026-11-25 | BF-20261125-13 | S3 缺失对象返回通用错误 | mp-server 文件存储 | GET 依赖 SDK 的显示文本，HEAD 直接包装错误 | 三后端 `storage_contract_test` 缺失对象与幂等删除用例 | [详情](docs/bugfix/BugFix-20261125-s3-missing-object-error.md) |
+| 2026-11-25 | BF-20261125-14 | 范围下载出现下溢或错误的结束位置 | mp-server 文件存储 | 本地先做无符号减法，S3 返回的范围沿用请求边界 | 三后端 `storage_contract_test` 流式读写与范围边界用例 | [详情](docs/bugfix/BugFix-20261125-storage-range-bounds.md) |
