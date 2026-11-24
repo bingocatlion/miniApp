@@ -213,6 +213,18 @@ fn postgres_dialog_repository_real_diesel_path_emits_slow_query_log() {
         return;
     }
 
+    // Delay inside the actual write so the test cannot miss the threshold if the host
+    // deschedules this thread before the repository operation starts.
+    pool.get()
+        .expect("install PostgreSQL slow-query fixture")
+        .batch_execute(
+            "CREATE FUNCTION public.dialog_test_delay_insert() RETURNS trigger
+             LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.02); RETURN NEW; END $$;
+             CREATE TRIGGER dialog_test_delay_insert BEFORE INSERT ON dialogs
+             FOR EACH ROW EXECUTE FUNCTION public.dialog_test_delay_insert();",
+        )
+        .expect("create trigger delaying the test insert");
+
     let previous_threshold = env::var("DIALOG_REPOSITORY_SLOW_QUERY_MS").ok();
     env::set_var("DIALOG_REPOSITORY_SLOW_QUERY_MS", "1");
 
@@ -228,6 +240,7 @@ fn postgres_dialog_repository_real_diesel_path_emits_slow_query_log() {
     pg_test_db::bind_test_apps(&pool, &[app_id]);
     let result: im_protocol::error::ProtocolResult<()> =
         tracing::subscriber::with_default(subscriber, || {
+            tracing::callsite::rebuild_interest_cache();
             tracing::warn!(
                 target: "repository_slow_query",
                 backend = "diesel",
@@ -245,12 +258,6 @@ fn postgres_dialog_repository_real_diesel_path_emits_slow_query_log() {
             );
             captured.clear();
 
-            let held_connection = pool.get().expect("hold postgres connection");
-            let release_handle = std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_millis(250));
-                drop(held_connection);
-            });
-
             let repo = DieselDialogRepository::new(pool);
             repo.upsert_dialog(&DialogData {
                 app_id,
@@ -266,11 +273,7 @@ fn postgres_dialog_repository_real_diesel_path_emits_slow_query_log() {
                 notify_settings: Some(serde_json::json!({"mute_until": 456789})),
                 notify_settings_from: Some(8801),
                 updated_at: 1_700_800_001,
-            })?;
-            release_handle
-                .join()
-                .expect("release postgres connection holder");
-            Ok(())
+            })
         });
 
     match previous_threshold {

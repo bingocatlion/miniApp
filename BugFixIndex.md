@@ -22,3 +22,4 @@
 | 2026-11-24 | BF-20261124-05 | 迁移测试夹具固定在初始 15 条核心迁移 | mp-migrations 合同测试 | 可靠处理和限流追加迁移后仍用固定总数，单条待迁移夹具也回退到旧版本 | PG17 核心和 IM 迁移合同，核对锁清单中的完整版本顺序 | [详情](docs/bugfix/BugFix-20261124-migration-contract-inventory.md) |
 | 2026-11-24 | BF-20261124-06 | IM 回退夹具误回退较新的核心迁移 | mp-migrations IM 合同测试 | 两组共用版本表，通过最高时间戳挑选回退对象会选到核心 0020 | `should_run_core_then_im_and_keep_core_tables_out_of_ab_im` | [详情](docs/bugfix/BugFix-20261124-im-rollback-selection.md) |
 | 2026-11-24 | BF-20261124-07 | 无默认 feature 构建仍引用 worker 指标 | mp-server 监控 | 指标采集调用缺少 worker 模块的 `diesel-backend` 条件 | `cargo check -p mp-server --no-default-features`、`metrics_catalog_test` | [详情](docs/bugfix/BugFix-20261124-worker-metrics-feature-gate.md) |
+| 2026-11-24 | BF-20261124-08 | IM 对话仓储慢查询日志测试偶发失败 | mp-server IM 测试 | 夹具的延迟依赖调用线程先于释放连接线程被调度，日志捕获也依赖 tracing 缓存状态 | `postgres_dialog_repository_real_diesel_path_emits_slow_query_log` | [详情](docs/bugfix/BugFix-20261124-dialog-slow-query-fixture.md) |
