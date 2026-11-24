@@ -233,6 +233,10 @@ name = "analytics_clickhouse_schema_test"
 required-features = ["analytics-clickhouse"]
 
 [[test]]
+name = "analytics_backend_parity_contract_test"
+required-features = ["analytics-duckdb"]
+
+[[test]]
 name = "admin_device_token_repository_contract_test"
 required-features = ["im"]
 

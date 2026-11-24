@@ -171,6 +171,9 @@ pub enum AnalyticsError {
 
     #[error("Query error: {0}")]
     Query(String),
+
+    #[error("Invalid analytics query: {0}")]
+    InvalidParams(&'static str),
 }
 
 #[cfg(test)]

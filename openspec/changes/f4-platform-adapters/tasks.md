@@ -65,6 +65,7 @@
 - [ ] 10.1 第 11 周前 2 天尝试取回 UakWeb `duckdb_impl.rs` / `clickhouse_impl.rs`，在 PR 中记录取回结果与取舍（取回 / 重写）；验证：PR 描述含来源说明，`docs/adr/` 新增或更新 D4 落地记录
   - 2026-11-24 本机上游目录不可用，仓库各引用的历史无原实现。暂按 D-7 重写，记录见 ADR-0009，PR 来源说明待补。
 - [ ] 10.2 先写 `analytics_backend_parity_contract_test`（SA-05）与 fixture 事件集（跨日、跨宿主、跨版本、重复设备、7 天保留边界），此时为红；验证：测试编译通过且因实现缺失而失败（`todo!()` 桩）
+  - DuckDB 夹具已编译并在 `query DuckDB active devices` 桩运行失败。夹具包含 7 天和 8 天两条事件，ClickHouse 共用及执行保留策略后的验收待补。
 - [ ] 10.3 扩展 `AnalyticsWriter`（`write_batch_idempotent`、`health`）与 `AnalyticsReader`（五个新查询）、`AnalyticsEvent` 新变体，`noop` 实现；验证：`cargo check -p mp-server` 默认 feature 通过
 - [x] 10.4 实现 `AnalyticsOutboxWriter`（同事务、`dedup_key` `ON CONFLICT DO NOTHING`）；依赖：f2 任务 6.6；验证：CT-24 `analytics_outbox_postgres_contract_test` 含重复 `dedup_key` 一行用例
   - 复用 `PostgresOutboxWriter` 入口。PG17 验证跨事务与并发去重、回滚释放键、跨租户独立、空键和历史行前滚。0021 迁移合同检查 RLS 与可逆性。
@@ -77,7 +78,8 @@
   - 2026-11-24 用锁定 DuckDB 2.0.0 本机验证，分析模块 13 例通过，含重开、只读事务与建表失败回滚。
 - [x] 11.2 实现 `write_batch_idempotent`（Appender 批量 + 同事务更新 `last_flush_id`、区间跳过）；验证：L2 写后标记前崩溃重放事件数不变
   - 本机 DuckDB 实库覆盖提交后重开、同批重放、区间重叠、较小 ID 迟到及水位写失败回滚。PostgreSQL flusher 联调跟踪 10.5。
-- [ ] 11.3 实现六个查询（dau、mau、launches、update_funnel、version_distribution、retention）与租户过滤、窗口上限 1001；验证：SA-05 中 DuckDB 部分对 fixture 期望值通过
+- [x] 11.3 实现六个查询（dau、mau、launches、update_funnel、version_distribution、retention）与租户过滤、窗口上限 1001；验证：SA-05 中 DuckDB 部分对 fixture 期望值通过
+  - DuckDB 2.0.0 以相同 fixture 通过六项指标、跨租户/宿主/应用隔离、日期范围和第 1001 个分组拒绝。带 PG17 的 `mp-server --lib` 345 项通过。
 - [ ] 11.4 实现每日按租户保留期删除与每周 `CHECKPOINT`；验证：L1 7 天保留套餐事件 8 天后不可见
 
 ## 12. 分析：ClickHouse 实现（第 12–13 周，BE1）

@@ -16,6 +16,7 @@ mod clickhouse_impl;
 #[cfg(feature = "analytics-duckdb")]
 mod duckdb_impl;
 mod events;
+mod metrics;
 mod models;
 mod traits;
 
@@ -24,6 +25,7 @@ pub use clickhouse_impl::ClickHouseAnalyticsStore;
 #[cfg(feature = "analytics-duckdb")]
 pub use duckdb_impl::DuckDbAnalyticsStore;
 pub use events::*;
+pub use metrics::*;
 pub use models::*;
 pub use traits::*;
 

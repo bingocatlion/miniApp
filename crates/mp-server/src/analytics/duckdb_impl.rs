@@ -8,6 +8,8 @@ use duckdb::{
 
 use super::{events::outbox_batch_bounds, AnalyticsError, AnalyticsOutboxEvent};
 
+mod metrics;
+
 const SCHEMA: &str = "
     CREATE TABLE IF NOT EXISTS events (
         tenant_id UUID NOT NULL,

@@ -199,6 +199,27 @@ store.write_batch_idempotent(&events).await?;
 
 响应形状：`dau/mau/launches` → `{series:[{key:"2026-10-01"|host_ref|version_name, value}]}`；`update_funnel` → `{check, downloaded, applied, failed, failure_reasons:[{reason,count}]}`；`version_distribution` → `{items:[{version_code, version_name, devices, share}]}`；`retention` → `{cohorts:[{day, size, d1, d7, d30}]}`。查询结果 Redis 缓存 5 分钟（键含参数 hash）。`tenant.analytics.export`：`async_job(kind='analytics_export')`（`mp-server.md` §14.5）生成 CSV 到 `mp-exports/tmp/`，完成后站内通知 + 签名 URL（24h）。
 
+存储读取入口使用 `MetricQuery`。服务层授权后选择 `MetricScope::Tenant` 或 `MetricScope::Operations`，运营查询可指定租户。`from` 和 `to` 是包含首尾的 UTC 日期，按照表中的日期差上限验证。显式传入空应用集合时返回空结果。聚合查询读取最多 1001 个分组，遇到第 1001 个分组返回 `InvalidParams`。
+
+- DAU / MAU 按租户与设备散列精确去重。日期分组按日或月返回有数据的周期。宿主 / 版本分组在整个请求窗口内分别计数。
+- 启动次数和更新漏斗按事件计数。`version_distribution` 以窗口内各租户、应用、设备的最后一次启动归属版本。同毫秒按 outbox ID 取较大的记录。`share` 为 0 到 1 的分数。
+- 留存队列按过滤后可见历史的首次启动日计算，日内重复访问只算一次。队列首日需落在请求窗口内。未观察到对应日期或未请求该天数时返回 `null`。观察到日期且无回访时返回 `0`。
+- 存储层返回内部宿主 UUID 与版本号。HTTP 端点负责取元数据并解析对外引用与展示名。
+
+```rust
+use mp_server::analytics::{Grain, GroupBy, MetricQuery, MetricScope};
+
+let query = MetricQuery {
+    scope: MetricScope::Tenant { tenant_id, retention_days: 30.try_into()? },
+    app_ids: Some(vec![app_id.to_string()]),
+    host_app_id: None,
+    from, to,
+    group_by: GroupBy::Day,
+};
+let dau = duckdb_store.query_active_devices(&query, Grain::Day)?;
+let retention = duckdb_store.query_retention(&query, &[1, 7, 30])?;
+```
+
 `tenant.dashboard.get`（TenantAuditor+，本模块属主）→ `{apps_total, apps_listed, reviews_pending, host_apps, dau_yesterday, launches_7d}`：前四项 PG 实时 COUNT，后两项读 `daily_snapshot`（不依赖分析后端）；Redis 缓存 60s。
 
 ## 9. `daily_snapshot` 降级源
