@@ -162,7 +162,7 @@ async fn should_transfer_objects_with_presigned_urls(#[case] mode: StorageModeCo
         &format!("{}.bin", uuid::Uuid::new_v4().simple()),
     )
     .unwrap();
-    storage_contract::presigned_transfers(backend.as_ref(), BUCKET, key.as_str()).await;
+    storage_contract::presigned_transfers(backend, BUCKET, &key).await;
     server.stop(false).await;
 }
 

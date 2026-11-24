@@ -97,7 +97,8 @@ impl TransferSigner {
             .map_err(|_| StorageError::ConfigError("invalid storage transfer endpoint".into()))?;
         let audience = format!("mp-storage-transfer:{}", endpoint);
         let mut validation = Validation::new(Algorithm::HS256);
-        validation.leeway = 0;
+        // The transfer verifier applies the exact expiry to its request clock.
+        validation.validate_exp = false;
         validation.set_required_spec_claims(&["exp", "aud"]);
         validation.set_audience(&[&audience]);
         let local = matches!(filesystem.storage_mode, StorageModeConfig::Local);
@@ -153,13 +154,18 @@ impl TransferSigner {
 
     /// Verifies authentication, expiration, method and the configured object scope before storage access.
     pub(super) fn verify(&self, ticket: &str, method: &str) -> Option<TransferClaims> {
+        self.verify_at(ticket, method, Utc::now().timestamp())
+    }
+
+    /// Verifies a transfer at the supplied Unix second.
+    pub(super) fn verify_at(&self, ticket: &str, method: &str, now: i64) -> Option<TransferClaims> {
         if ticket.len() > MAX_TICKET_BYTES {
             return None;
         }
         let claims = decode::<TransferClaims>(ticket, &self.decoding_key, &self.validation)
             .ok()?
             .claims;
-        if claims.exp <= Utc::now().timestamp() || claims.operation.method() != method {
+        if claims.exp <= now || claims.operation.method() != method {
             return None;
         }
         self.validate_target(&claims.bucket, &claims.key, &claims.operation)

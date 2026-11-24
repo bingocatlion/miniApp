@@ -1,12 +1,14 @@
 //! Single-object CDN signing and verification.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
 
-use super::{object_key::is_portable_object_key, ObjectKey, PresignedUrl};
+use super::{
+    object_key::is_portable_object_key, ObjectKey, PresignedUrl, StorageBackend, StorageError,
+};
 
 const SECONDS_PER_MINUTE: i64 = 60;
 const ENCODED_MAC_LEN: usize = 43;
@@ -21,17 +23,94 @@ pub enum CdnSignError {
     /// The requested expiration cannot be represented.
     #[error("invalid CDN signing lifetime")]
     InvalidLifetime,
+    /// The fallback origin could not issue a download URL.
+    #[error(transparent)]
+    Storage(#[from] StorageError),
 }
 
-/// Issues URLs accepted by the CDN verification contract.
+/// Issues an object download URL for the configured delivery path.
 pub struct CdnSigner {
-    base_directory: String,
-    mac: SigningMac,
+    target: SigningTarget,
+}
+
+enum SigningTarget {
+    Cdn(Box<CdnEndpoint>),
+    Storage {
+        backend: Arc<dyn StorageBackend>,
+        bucket: String,
+    },
 }
 
 impl CdnSigner {
     /// Creates an issuer for a configured CDN directory and signing key.
     pub fn new(base: &str, key: &[u8]) -> Result<Self, CdnSignError> {
+        Ok(Self {
+            target: SigningTarget::Cdn(Box::new(CdnEndpoint::new(base, key)?)),
+        })
+    }
+
+    /// Delegates to the origin's download signer when no CDN is configured.
+    pub fn from_storage(backend: Arc<dyn StorageBackend>, bucket: String) -> Self {
+        Self {
+            target: SigningTarget::Storage { backend, bucket },
+        }
+    }
+
+    /// Signs one object using the configured delivery path.
+    pub async fn sign(
+        &self,
+        key: &ObjectKey,
+        lifetime: Duration,
+    ) -> Result<PresignedUrl, CdnSignError> {
+        self.sign_at(key, lifetime, chrono::Utc::now().timestamp())
+            .await
+    }
+
+    /// Checks a CDN-issued URL against the configured edge and current time.
+    pub fn verify(&self, url: &str) -> bool {
+        self.verify_at(url, chrono::Utc::now().timestamp())
+    }
+
+    /// Signs at a supplied Unix second, passing the exact lifetime to the storage origin.
+    async fn sign_at(
+        &self,
+        key: &ObjectKey,
+        lifetime: Duration,
+        issued_at: i64,
+    ) -> Result<PresignedUrl, CdnSignError> {
+        let seconds = lifetime.as_secs();
+        if seconds == 0 || lifetime.subsec_nanos() != 0 {
+            return Err(CdnSignError::InvalidLifetime);
+        }
+        match &self.target {
+            SigningTarget::Cdn(cdn) => cdn.sign_at(key, seconds, issued_at),
+            SigningTarget::Storage { backend, bucket } => {
+                let signed = backend
+                    .generate_presigned_download_url(bucket, key.as_str(), seconds)
+                    .await?;
+                tracing::debug!(target: "storage.cdn", expires_at = signed.expires_at, "signed origin object");
+                Ok(signed)
+            }
+        }
+    }
+
+    /// Checks only URLs issued by the configured CDN edge.
+    fn verify_at(&self, url: &str, now: i64) -> bool {
+        match &self.target {
+            SigningTarget::Cdn(cdn) => cdn.verify_at(url, now),
+            SigningTarget::Storage { .. } => false,
+        }
+    }
+}
+
+struct CdnEndpoint {
+    base_directory: String,
+    mac: SigningMac,
+}
+
+impl CdnEndpoint {
+    /// Creates an issuer for a configured CDN directory and signing key.
+    fn new(base: &str, key: &[u8]) -> Result<Self, CdnSignError> {
         let base = reqwest::Url::parse(base).map_err(|_| CdnSignError::InvalidConfig)?;
         if !matches!(base.scheme(), "http" | "https")
             || base.host().is_none()
@@ -49,28 +128,14 @@ impl CdnSigner {
         })
     }
 
-    /// Signs one exact storage object with a lifetime expressed in whole seconds.
-    pub async fn sign(
-        &self,
-        key: &ObjectKey,
-        lifetime: Duration,
-    ) -> Result<PresignedUrl, CdnSignError> {
-        self.sign_at(key, lifetime, chrono::Utc::now().timestamp())
-    }
-
-    /// Checks a signed object URL against the configured CDN and current time.
-    pub fn verify(&self, url: &str) -> bool {
-        self.verify_at(url, chrono::Utc::now().timestamp())
-    }
-
     /// Signs one exact storage object at the supplied Unix second.
     fn sign_at(
         &self,
         key: &ObjectKey,
-        lifetime: Duration,
+        seconds: u64,
         issued_at: i64,
     ) -> Result<PresignedUrl, CdnSignError> {
-        let expires_at = rounded_expiry(issued_at, lifetime)?;
+        let expires_at = rounded_expiry(issued_at, seconds)?;
         let key = key.as_str();
         let tag = URL_SAFE_NO_PAD.encode(self.object_mac(key, expires_at).finalize().into_bytes());
         tracing::debug!(target: "storage.cdn", expires_at, "signed CDN object");
@@ -121,10 +186,9 @@ impl CdnSigner {
 }
 
 /// Uses the final second of the signing minute so every URL in it grants the requested lifetime.
-fn rounded_expiry(issued_at: i64, lifetime: Duration) -> Result<i64, CdnSignError> {
-    let lifetime_secs =
-        i64::try_from(lifetime.as_secs()).map_err(|_| CdnSignError::InvalidLifetime)?;
-    if issued_at < 0 || lifetime_secs == 0 || lifetime.subsec_nanos() != 0 {
+fn rounded_expiry(issued_at: i64, lifetime: u64) -> Result<i64, CdnSignError> {
+    let lifetime_secs = i64::try_from(lifetime).map_err(|_| CdnSignError::InvalidLifetime)?;
+    if issued_at < 0 {
         return Err(CdnSignError::InvalidLifetime);
     }
 
@@ -145,13 +209,13 @@ mod tests {
     use uuid::Uuid;
 
     /// Verifies the canonical MAC, minute boundaries and expiry at the edge.
-    #[test]
-    fn should_sign_one_cdn_url_per_minute_and_expire_at_its_boundary() {
+    #[tokio::test]
+    async fn should_sign_one_cdn_url_per_minute_and_expire_at_its_boundary() {
         let base = "https://cdn.example.test/cache";
         let signer = CdnSigner::new(base, &[0x5a; 32]).unwrap();
         let key = ObjectKey::package(Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
         let ttl = Duration::from_secs(600);
-        let signed = signer.sign_at(&key, ttl, 1_000).unwrap();
+        let signed = signer.sign_at(&key, ttl, 1_000).await.unwrap();
         assert_eq!(signed.method, "GET");
         assert_eq!(signed.expires_at, 1_620);
         assert_eq!(
@@ -164,11 +228,11 @@ mod tests {
 
         for same_minute in [960, 1_019] {
             assert_eq!(
-                signer.sign_at(&key, ttl, same_minute).unwrap().url,
+                signer.sign_at(&key, ttl, same_minute).await.unwrap().url,
                 signed.url
             );
         }
-        let next_minute = signer.sign_at(&key, ttl, 1_020).unwrap();
+        let next_minute = signer.sign_at(&key, ttl, 1_020).await.unwrap();
         assert_eq!(next_minute.expires_at, 1_680);
         assert_ne!(next_minute.url, signed.url);
 
@@ -177,5 +241,52 @@ mod tests {
         let different_origin =
             CdnSigner::new("https://another.example.test/cache", &[0x5a; 32]).unwrap();
         assert!(!different_origin.verify_at(&signed.url, 1_619));
+    }
+
+    /// Verifies the exact MF-17 boundary with the application origin's signature checker.
+    #[tokio::test]
+    async fn should_expire_the_origin_package_url_after_600_seconds() {
+        use crate::config::{FileSystemConfig, StorageModeConfig, StorageTransferConfig};
+        use crate::storage::FileStorage;
+
+        let filesystem = FileSystemConfig {
+            storage_mode: StorageModeConfig::Local,
+            ..Default::default()
+        };
+        let config = StorageTransferConfig {
+            base_url: Some("http://127.0.0.1:40507".into()),
+            signing_key: Some(
+                format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple()).into(),
+            ),
+        };
+        let backend = FileStorage::new(&filesystem, &config).unwrap().backend();
+        let signer = CdnSigner::from_storage(backend.clone(), "private".into());
+        let key = ObjectKey::package(
+            Uuid::from_u128(11),
+            Uuid::from_u128(12),
+            Uuid::from_u128(13),
+        );
+
+        let before = chrono::Utc::now().timestamp();
+        let signed = signer.sign(&key, Duration::from_secs(600)).await.unwrap();
+        let after = chrono::Utc::now().timestamp();
+        assert!((before + 600..=after + 600).contains(&signed.expires_at));
+        assert_eq!(signed.method, "GET");
+
+        let url = reqwest::Url::parse(&signed.url).unwrap();
+        assert_eq!(url.port(), Some(40507));
+        let ticket = url
+            .query_pairs()
+            .find_map(|(name, value)| (name == "ticket").then_some(value))
+            .unwrap();
+        let origin = backend.transfer_signer().unwrap();
+        let claim = origin
+            .verify_at(&ticket, "GET", signed.expires_at - 1)
+            .unwrap();
+        assert_eq!(claim.bucket, "private");
+        assert_eq!(claim.key, key.as_str());
+        assert!(origin
+            .verify_at(&ticket, "GET", signed.expires_at)
+            .is_none());
     }
 }

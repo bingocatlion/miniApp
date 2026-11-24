@@ -192,8 +192,16 @@ pub async fn multipart_lifecycle(backend: &dyn StorageBackend, bucket: &str, key
     ));
 }
 
-/// Uses signed URLs over HTTP to upload, download and complete one signed part.
-pub async fn presigned_transfers(backend: &dyn StorageBackend, bucket: &str, key: &str) {
+/// Uses signed URLs over HTTP to upload, download via the CDN fallback and complete one part.
+pub async fn presigned_transfers(
+    backend: std::sync::Arc<dyn StorageBackend>,
+    bucket: &str,
+    object: &mp_server::storage::ObjectKey,
+) {
+    use mp_server::storage::CdnSigner;
+    use std::time::Duration;
+
+    let key = object.as_str();
     // given
     backend.init().await.unwrap();
     let http = reqwest::Client::new();
@@ -218,11 +226,12 @@ pub async fn presigned_transfers(backend: &dyn StorageBackend, bucket: &str, key
         "signed PUT: {}",
         response.status()
     );
-    let download = backend
-        .generate_presigned_download_url(bucket, key, ttl)
-        .await
-        .unwrap();
+    let origin = CdnSigner::from_storage(backend.clone(), bucket.into());
+    let before = chrono::Utc::now().timestamp();
+    let download = origin.sign(object, Duration::from_secs(600)).await.unwrap();
+    let after = chrono::Utc::now().timestamp();
     assert_eq!(download.method, "GET");
+    assert!((before + 600..=after + 600).contains(&download.expires_at));
     let response = http.get(download.url).send().await.unwrap();
 
     // then
