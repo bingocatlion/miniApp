@@ -80,6 +80,7 @@
 ## 11. 分析：DuckDB 实现（第 12 周，BE1）
 - [x] 11.1 实现 DuckDB DDL（`events`、`_meta`、`ix_events_tenant_ts`）与写连接 / 只读连接分离；验证：L1 建表幂等与只读连接写入被拒用例通过
   - 2026-11-24 用锁定 DuckDB 2.0.0 本机验证，分析模块 13 例通过，含重开、只读事务与建表失败回滚。
+  - D-9 静态构建包含 JSON 扩展，链接检查与双后端 20 项严格契约通过。已验证旧动态库创建的 `events.duckdb` 能由静态构建读写，并由旧动态库读回。
 - [x] 11.2 实现 `write_batch_idempotent`（Appender 批量 + 同事务更新 `last_flush_id`、区间跳过）；验证：L2 写后标记前崩溃重放事件数不变
   - 本机 DuckDB 实库覆盖提交后重开、同批重放、区间重叠、较小 ID 迟到及水位写失败回滚。PostgreSQL flusher 联调跟踪 10.5。
 - [x] 11.3 实现六个查询（dau、mau、launches、update_funnel、version_distribution、retention）与租户过滤、窗口上限 1001；验证：SA-05 中 DuckDB 部分对 fixture 期望值通过

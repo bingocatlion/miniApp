@@ -142,7 +142,7 @@ TenantTx::run_outbox(&mut connection, tenant_id, |tx| {
 - 检查点：首次维护和距上次成功满 7 个 UTC 日执行 `CHECKPOINT`。检查点失败时保留已提交的清理，下一次维护重试检查点。见 [DuckDB CHECKPOINT](https://duckdb.org/docs/2.0/sql/statements/checkpoint)。
 - Parquet 导出：每日 02:00 `COPY (SELECT * FROM events WHERE ts::DATE = yesterday) TO 's3://mp-exports/archive/analytics/date=YYYY-MM-DD/part.parquet' (FORMAT PARQUET)`（`archive/` 前缀保留 13 个月，`ops/deployment.md` §7）（httpfs 扩展，凭据来自存储配置）；用于备份与迁移 ClickHouse（§10）。
 
-`mp_server::analytics::DuckDbAnalyticsStore` 随 `analytics-duckdb` 编译。`open(directory)` 初始化 `events`、`_meta` 和索引，`health()` 通过只读事务检查两个表。初始化的 DDL 在同一事务中提交。
+`mp_server::analytics::DuckDbAnalyticsStore` 随 `analytics-duckdb` 编译。Rust 绑定的 `json` feature 将 DuckDB 2.0 和 JSON 扩展静态链接。`open(directory)` 初始化 `events`、`_meta` 和索引，`health()` 通过只读事务检查两个表。初始化的 DDL 在同一事务中提交。
 
 ```rust
 use mp_server::analytics::{AnalyticsOutboxEvent, DuckDbAnalyticsStore, MiniAppAnalyticsKind};

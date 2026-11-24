@@ -39,3 +39,5 @@ RED 在真实构建中触发初始化未实现桩。运行测试覆盖重开后�
 13.1 已接入 Rust workflow。`analytics-parity` 使用项目的 `analytics` compose profile 启动 ClickHouse 24，复用 `test-env.sh` 的一次性 PG17，在严格模式运行 SA-05、CT-24、schema、flusher 及 readiness 合同。作业失败时输出 ClickHouse 日志并清理独立项目的容器与卷。配置和命令已本地核对。远端 GitHub Actions 的 Rust workflow 为 `disabled_manually`，因此 13.1 的 CI 验收仍待完成。
 
 13.3 的本地全 feature 编译和严格 Clippy 已通过。首轮检查在库阶段报告 69 条诊断，修复后保留排序方向、错误行为和公开默认值。消息总线投递保证枚举沿用公开 Rust 名称和序列化值，仅对此枚举保留命名 lint 例外。双后端与 PG17 的 20 项严格契约再次通过，消息队列指标 4 项与 CI 脚本回归 11 项通过。`test-features (all)` 已加入严格 Clippy，远端 CI 证据仍待补齐。排查记录见 [BF-20261124-12](../bugfix/BugFix-20261124-all-features-clippy.md)。
+
+D-9 的 DuckDB 静态构建已验证。`json` feature 编入引擎与 JSON 扩展。绑定版本锁定为 1.20000.0，化解与 SDK 依赖的 SHA-2 解析冲突。原生包版本字符串为 `v2.0.0-dev88614`，其源码提交与 `v2.0.0` 标签一致。由动态库创建的数据库可被静态构建读写，更新后的查询结果和水位也能被原动态库读回。最终锁文件通过双后端 20 项严格契约。 [BF-20261124-13](../bugfix/BugFix-20261124-duckdb-bundled-resolution.md)

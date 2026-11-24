@@ -27,3 +27,4 @@
 | 2026-11-24 | BF-20261124-10 | ClickHouse 默认压缩与 Rust 客户端不兼容 | mp-server ClickHouse 分析存储 | 服务端默认使用 ZSTD 压缩块，锁定客户端的响应解码器支持 LZ4 | `analytics_clickhouse_schema_test` | [详情](docs/bugfix/BugFix-20261124-clickhouse-http-compression.md) |
 | 2026-11-24 | BF-20261124-11 | 分析 outbox 跨事务重传重复入库 | PostgreSQL 分析 outbox | 原分区唯一索引含 `created_at`，跨事务的同一业务键可以同时存在 | CT-24、0021 迁移合同 | [详情](docs/bugfix/BugFix-20261124-analytics-outbox-dedup.md) |
 | 2026-11-24 | BF-20261124-12 | 全 feature 严格 Clippy 暴露适配器告警 | mp-server / Rust CI | CI 原先只对默认 feature 执行 Clippy，多个可选模块的告警未进入门禁 | `cargo clippy --locked -p mp-server --all-features -- -D warnings` | [详情](docs/bugfix/BugFix-20261124-all-features-clippy.md) |
+| 2026-11-24 | BF-20261124-13 | DuckDB 静态编译与 SDK 的 SHA-2 锁定冲突 | Cargo.lock / mp-server 分析 | `libduckdb-sys` 1.20000.1 的 `bundled` 要求稳定 `sha2` 0.11，`iroh-base` 精确固定同系列的候选版本 | 双分析 feature 契约、已有 DuckDB 2.0 文件读回 | [详情](docs/bugfix/BugFix-20261124-duckdb-bundled-resolution.md) |
