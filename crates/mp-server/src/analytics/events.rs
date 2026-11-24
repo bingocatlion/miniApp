@@ -1,3 +1,5 @@
+use std::num::NonZeroU16;
+
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
@@ -16,6 +18,8 @@ pub struct AnalyticsOutboxEvent {
     pub app_id: Uuid,
     pub version_code: i64,
     pub device_hash: [u8; 32],
+    /// Tenant retention plan when the outbox event was normalized.
+    pub retention_days: NonZeroU16,
     pub kind: MiniAppAnalyticsKind,
 }
 

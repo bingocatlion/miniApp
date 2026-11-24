@@ -12,4 +12,6 @@ RED 在真实构建中触发初始化未实现桩。运行测试覆盖重开后�
 
 11.2 已用 DuckDB 2.0.0 实库验证。Appender 与 `last_flush_id` 同事务，重开后同批重放与区间交叠不增行。用 outbox ID 唯一索引识别已写入事件，允许 PostgreSQL 延迟提交较小 ID。模拟检查点约束失败时 Appender 刷入的行一并回滚。补充启动、四种更新事件、批大小和顺序契约。DuckDB 专项共 7 例通过。
 
-下一阶段处理 ClickHouse 批写、六项指标查询与双后端对照。PostgreSQL flusher 还需按实际处理 ID 标记，f2 14.2 继续跟踪完整 G4。
+12.2 已用 ClickHouse 26.12.1.363 单节点实库验证。RED 在 `launch_replay_does_not_inflate_events_or_materialized_views` 命中 `todo!`。GREEN 中，模拟事件写成功而 `mp_flush_log` 约束拒绝水位推进；重开后用范围更大的批次重放，明细和启动视图均为 7 条贡献，DAU 为 1 个设备，最终水位 30。单节点启用服务端 dedup，ID 摘要区分边界相同的不同批次。两个分析 feature 同开，ClickHouse 实库合同 2 例通过，带独立 PG17 fixture 的 `mp-server --lib` 347 例通过。24.x 容器和副本切换未验收。
+
+下一阶段处理六项指标查询与 SA-05 双后端对照。PostgreSQL flusher 还需按实际处理 ID 标记，f2 14.2 继续跟踪完整 G4。

@@ -1,10 +1,72 @@
-use clickhouse::Client;
+use std::collections::{BTreeSet, HashSet};
 
-use super::AnalyticsError;
+use chrono::Datelike;
+use clickhouse::{Client, Row};
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use tokio::sync::Mutex;
+use uuid::Uuid;
+
+use super::{events::outbox_batch_bounds, AnalyticsError, AnalyticsOutboxEvent};
+
+const DEDUP_BLOCKS: &str = "1024";
 
 /// Schema and connectivity of a ClickHouse analytics database.
 pub struct ClickHouseAnalyticsStore {
     client: Client,
+    writer: Mutex<()>,
+}
+
+/// RowBinary representation of typed `mp_events` columns.
+#[derive(Row, Serialize)]
+struct ClickHouseEvent {
+    ts: i64,
+    #[serde(with = "clickhouse::serde::uuid")]
+    tenant_id: Uuid,
+    #[serde(with = "clickhouse::serde::uuid")]
+    host_app_id: Uuid,
+    app_id: String,
+    event: &'static str,
+    version_code: u64,
+    target_version_code: u64,
+    // A tuple has no length prefix, so these two fixed arrays encode FixedString(64).
+    device_hash: ([u8; 32], [u8; 32]),
+    scene: u16,
+    reason: &'static str,
+    payload: String,
+    outbox_id: u64,
+    retention_days: u16,
+}
+
+impl ClickHouseEvent {
+    /// Converts an event to the ClickHouse types without exposing input data in errors.
+    fn from_outbox(event: &AnalyticsOutboxEvent) -> Result<Self, AnalyticsError> {
+        let fields = event.kind.fields();
+        let invalid_version = |_| AnalyticsError::Write("invalid analytics version code".into());
+        let (high, low) = event.device_hash.split_at(16);
+        let mut device_hash = ([0; 32], [0; 32]);
+        hex::encode_to_slice(high, &mut device_hash.0).expect("fixed hex output size");
+        hex::encode_to_slice(low, &mut device_hash.1).expect("fixed hex output size");
+        Ok(Self {
+            ts: event.timestamp.timestamp_millis(),
+            tenant_id: event.tenant_id,
+            host_app_id: event.host_app_id,
+            app_id: event.app_id.to_string(),
+            event: fields.name,
+            version_code: event.version_code.try_into().map_err(invalid_version)?,
+            target_version_code: fields
+                .target_version_code
+                .unwrap_or_default()
+                .try_into()
+                .map_err(invalid_version)?,
+            device_hash,
+            scene: fields.scene.unwrap_or_default(),
+            reason: fields.reason.unwrap_or_default(),
+            payload: fields.payload.unwrap_or_default(),
+            outbox_id: event.outbox_id as u64,
+            retention_days: event.retention_days.get(),
+        })
+    }
 }
 
 impl ClickHouseAnalyticsStore {
@@ -19,11 +81,22 @@ impl ClickHouseAnalyticsStore {
                 ))
             })?;
         }
+        if cluster.is_none() {
+            // CREATE IF NOT EXISTS cannot update the standalone table created by 12.1.
+            client.query(&format!(
+                "ALTER TABLE mp_events MODIFY SETTING non_replicated_deduplication_window = {DEDUP_BLOCKS}"
+            )).execute().await.map_err(|_| {
+                AnalyticsError::Connection("enable ClickHouse standalone insert deduplication".into())
+            })?;
+        }
         tracing::debug!(
             replicated = cluster.is_some(),
             "ClickHouse analytics storage initialized"
         );
-        Ok(Self { client })
+        Ok(Self {
+            client,
+            writer: Mutex::new(()),
+        })
     }
 
     /// Checks that the server is reachable and the analytics table resolves.
@@ -34,6 +107,118 @@ impl ClickHouseAnalyticsStore {
             .await
             .map(|_| ())
             .map_err(|_| AnalyticsError::Connection("ClickHouse analytics probe failed".into()))
+    }
+
+    /// Persists normalized events and records the outbox watermark.
+    pub async fn write_batch_idempotent(
+        &self,
+        events: &[AnalyticsOutboxEvent],
+    ) -> Result<(), AnalyticsError> {
+        let Some((first_id, last_id)) = outbox_batch_bounds(events)? else {
+            return Ok(());
+        };
+        let mut months = BTreeSet::new();
+        let mut tenants = BTreeSet::new();
+        let mut ids = Vec::with_capacity(events.len());
+        for event in events {
+            let year = event.timestamp.year();
+            if !(1900..=2299).contains(&year) {
+                return Err(AnalyticsError::Write(
+                    "analytics timestamp outside ClickHouse DateTime64 range".into(),
+                ));
+            }
+            months.insert(year as u32 * 100 + event.timestamp.month());
+            tenants.insert(event.tenant_id.to_string());
+            ids.push(event.outbox_id as u64);
+        }
+        let rows = events
+            .iter()
+            .map(ClickHouseEvent::from_outbox)
+            .collect::<Result<Vec<_>, _>>()?;
+        tracing::debug!(
+            first_id,
+            last_id,
+            event_count = events.len(),
+            "write ClickHouse analytics batch"
+        );
+        let _writer = self.writer.lock().await;
+        let write_error =
+            |stage: &str| AnalyticsError::Write(format!("ClickHouse analytics: {stage}"));
+        let watermark = self
+            .client
+            .query("SELECT max(last_id) FROM mp_flush_log")
+            .fetch_one::<u64>()
+            .await
+            .map_err(|_| write_error("read watermark"))?;
+
+        // Data may have reached ClickHouse ahead of its watermark. This check also
+        // keeps late IDs below the watermark eligible for insertion.
+        let saved_ids: HashSet<_> = self
+            .client
+            .query(
+                "SELECT outbox_id FROM mp_events
+             WHERE toYYYYMM(ts) IN ? AND tenant_id IN ? AND outbox_id IN ?",
+            )
+            .bind(months)
+            .bind(tenants)
+            .bind(ids)
+            .fetch_all::<u64>()
+            .await
+            .map_err(|_| write_error("read previously inserted IDs"))?
+            .into_iter()
+            .collect();
+        let missing = rows
+            .iter()
+            .filter(|row| !saved_ids.contains(&row.outbox_id))
+            .collect::<Vec<_>>();
+        if let (Some(first), Some(last)) = (missing.first(), missing.last()) {
+            // Late visibility can produce a different set with the same ID bounds.
+            let mut digest = Sha256::new();
+            for row in &missing {
+                digest.update(row.outbox_id.to_be_bytes());
+            }
+            let token = format!(
+                "{}-{}-{:x}",
+                first.outbox_id,
+                last.outbox_id,
+                digest.finalize()
+            );
+            let mut insert = self
+                .client
+                .insert::<ClickHouseEvent>("mp_events")
+                .map_err(|_| write_error("prepare event insert"))?
+                .with_option("async_insert", "0")
+                .with_option("insert_deduplicate", "1")
+                .with_option("deduplicate_blocks_in_dependent_materialized_views", "1")
+                .with_option("insert_deduplication_token", token);
+            for row in &missing {
+                insert
+                    .write(row)
+                    .await
+                    .map_err(|_| write_error("send events"))?;
+            }
+            insert
+                .end()
+                .await
+                .map_err(|_| write_error("commit event insert"))?;
+        }
+        if last_id as u64 > watermark {
+            self.client
+                .query("INSERT INTO mp_flush_log SELECT now(), ?")
+                .bind(last_id as u64)
+                .with_option("async_insert", "0")
+                .execute()
+                .await
+                .map_err(|_| write_error("write watermark"))?;
+        }
+        tracing::debug!(
+            first_id,
+            last_id,
+            appended = missing.len(),
+            replayed = saved_ids.len(),
+            "committed ClickHouse analytics batch"
+        );
+        Ok(())
     }
 }
 

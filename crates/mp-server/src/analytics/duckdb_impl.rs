@@ -196,6 +196,7 @@ mod tests {
             app_id: Uuid::from_u128(3),
             version_code: 7,
             device_hash: [0xAB; 32],
+            retention_days: 7.try_into().unwrap(),
             kind: MiniAppAnalyticsKind::Launch { scene: Some(1001) },
         }
     }

@@ -117,6 +117,7 @@ store.write_batch_idempotent(&[AnalyticsOutboxEvent {
     app_id: uuid::Uuid::from_u128(3),
     version_code: 7,
     device_hash: [0xAB; 32], // 示例值，实际由事件归一化层提供。
+    retention_days: 7.try_into()?,
     kind: MiniAppAnalyticsKind::Launch { scene: Some(1001) },
 }])?;
 ```
@@ -153,7 +154,7 @@ ENGINE = ReplicatedReplacingMergeTree ORDER BY tuple();
 - 分区决策：架构 §Q 草图为 `PARTITION BY (tenant_id, toYYYYMM(ts))`；本设计改为仅按月分区、`tenant_id` 进排序键首位，避免租户数 × 月数导致分区爆炸（ClickHouse 建议分区数 < 1000）。租户删除用 `ALTER TABLE … DELETE WHERE tenant_id=`（轻量删除）。
 - TTL 按套餐：分区只按月（R25），写入时携带 `retention_days = plan.analytics_retention_days`（列级 TTL 表达式引用该列），套餐变更只影响新数据。
 - 只读导出用户（企业版）：`CREATE ROW POLICY tenant_rp ON mp_events FOR SELECT USING tenant_id = {tenant} TO ro_{tenant}`。
-- 写入：`clickhouse` crate `insert` 批量；`insert_deduplication_token = "{first_id}-{last_id}"` 提供服务端幂等，再辅以 `mp_flush_log`。
+- 写入：`write_batch_idempotent(&events)` 读取 `mp_flush_log` 与该批租户、月份和已落库的 ID。只将缺失 ID 用 RowBinary 同步批量写入，再推进水位。服务端 token 包含待写首尾 ID 和排序 ID 序列的 SHA-256，避免同边界、不同内部 ID 的批次共用 token。初始化为单节点开启 1024 个块的去重窗口。运行期每个实例内串行写入，跨进程仍由 `analytics_flusher` 租约保证只有一个写者。连接使用同一节点；高可用节点切换及物化视图部分失败恢复留在集群运行验收。见 [ClickHouse 重试去重](https://clickhouse.com/docs/concepts/features/operations/insert/deduplicating-inserts-on-retries)。
 
 ```rust
 use mp_server::analytics::ClickHouseAnalyticsStore;
@@ -163,6 +164,8 @@ let client = clickhouse::Client::default()
     .with_database("mp_analytics");
 let store = ClickHouseAnalyticsStore::open(client, None).await?;
 store.health().await?;
+// events 使用上节的 AnalyticsOutboxEvent，并携带写入时的租户保留期。
+store.write_batch_idempotent(&events).await?;
 ```
 
 ## 8. 查询 API

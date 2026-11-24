@@ -39,11 +39,15 @@
 - **THEN** 其余 999 条写入后端，毒消息被标记 flushed，`poison_count` 增加 1
 
 ### Requirement: 按 outbox 区间幂等写入
-后端写入 SHALL 以 `(first_id, last_id)` 区间幂等：每个后端各自持久记录 `last_flush_id`（DuckDB `_meta`，ClickHouse `mp_flush_log` 并附 `insert_deduplication_token = "{first_id}-{last_id}"`），`first_id ≤ last_flush_id` 的部分 MUST 跳过。
+后端写入 SHALL 按批次的 outbox ID 幂等。每个后端各自持久记录 `last_flush_id`（DuckDB `_meta`，ClickHouse `mp_flush_log`）。对已持久化的 ID MUST 跳过，低于水位但尚未持久化的 ID MUST 允许写入。ClickHouse 的 `insert_deduplication_token` 由待写的首尾 ID 和排序后的 ID 列表摘要构成。
 
 #### Scenario: 写后标记前崩溃
 - **WHEN** flusher 写入后端成功但在标记 outbox 前崩溃，重启后重放同一批
 - **THEN** 后端事件数不变，outbox 被标记 flushed
+
+#### Scenario: 较小序号延迟提交
+- **WHEN** 大 ID 的 outbox 行已落库，较小 ID 的 PostgreSQL 事务随后提交
+- **THEN** 较小 ID 的事件成功落库一次，水位保持单调
 
 ### Requirement: 两后端读取结果一致
 `AnalyticsReader` 的 `dau`、`mau`、`launches`、`update_funnel`、`version_distribution`、`retention` 六个指标 SHALL 对同一事件集在 DuckDB 与 ClickHouse 上逐行相等；两实现 MUST 共用同一组契约测试与 fixture。
