@@ -18,8 +18,13 @@ mod idempotency;
 #[cfg(feature = "diesel-backend")]
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod outbox;
-use mp_server::search;
-#[cfg(feature = "diesel-backend")]
+#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
+mod search;
+#[cfg(any(
+    feature = "diesel-backend",
+    feature = "search-typesense",
+    feature = "search-meilisearch"
+))]
 use mp_server::search_index;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod pagination;
@@ -712,6 +717,49 @@ async fn main() -> std::io::Result<()> {
                 analytics_runtime.clone(),
             )),
         ];
+        #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+        let available = {
+            let mut available = available;
+            if let Some(engine) = search_client
+                .as_ref()
+                .filter(|_| role_set.workers().contains("search_indexer"))
+            {
+                let redis_url =
+                    env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".into());
+                let redis = redis::Client::open(redis_url).map_err(|_| {
+                    std::io::Error::new(
+                        ErrorKind::InvalidInput,
+                        "invalid REDIS_URL for search indexer",
+                    )
+                })?;
+                let prefix = app_config.search.index_prefix.clone().unwrap_or_else(|| {
+                    let mode = env::var("RUN_MODE").unwrap_or_else(|_| "dev".into());
+                    let namespace = match mode.as_str() {
+                        "development" => "dev",
+                        "production" => "prod",
+                        other => other,
+                    };
+                    format!("mp_{namespace}_")
+                });
+                if prefix.is_empty()
+                    || !prefix
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+                {
+                    return Err(std::io::Error::new(
+                        ErrorKind::InvalidInput,
+                        "invalid SEARCH_INDEX_PREFIX",
+                    ));
+                }
+                available.push(Arc::new(search::indexer::SearchIndexer::new(
+                    engine.clone(),
+                    redis,
+                    prefix,
+                    app_config.i18n.supported_locales.clone(),
+                )));
+            }
+            available
+        };
         match db_pool.clone() {
             Some(pool) => {
                 worker::start_for_roles(&role_set, &available, pool, worker_shutdown.clone())

@@ -138,10 +138,10 @@ TenantTx::run_outbox(conn, tenant_id, |tx| {
 `search_indexer` worker（`mp-server.md` §8 租约，批 500）：
 
 1. `SELECT … FROM search_outbox WHERE processed_at IS NULL AND next_attempt_at <= now() ORDER BY id LIMIT 500 FOR UPDATE SKIP LOCKED`。
-2. 按 `(tenant_id, index, doc_id)` 归并，只保留最大 generation 的一条（同批内去重）。
+2. 按 `(tenant_id, index, doc_id)` 归并。最大 generation 决定本次操作，相同 generation 时 Delete 优先。已被更高代取代的记录无需再投递。
 3. 对 Upsert，在 `WorkerCtx::tx` 的租约事务中，以 `mp_search_worker` 批量读取当前 PostgreSQL 行并构造文档。写入的 `doc.generation` 来自 outbox。源行缺失或已进入 `tombstoned` 状态时转为 Delete。
-4. 旧覆盖保护：引擎侧文档 `generation` ≥ 本次时跳过（Typesense 用 `filter_by=generation:>={g}` 先查 id 集；Meilisearch 直接读文档）。由于 worker 单持租约且按 id 顺序处理，常态下不会乱序；该检查用于重建期间与 worker 并发的场景（§6）。
-5. 删除（墓碑）：`delete_documents`；同时在 Redis 写 `mp:search:tomb:{index}:{doc_id} = generation`（TTL 24h），重建扫描阶段据此跳过已删除文档。
+4. 写前在稳定别名读取引擎文档和 Redis 墓碑。引擎里的 generation 大于等于本次时跳过，更高代墓碑也会阻止本次写入。首次收到某租户索引的任务时，创建并发布该索引的 generation 0。
+5. 删除前写入 Redis `mp:search:tomb:{alias}:{doc_id} = generation`，TTL 为 24 小时。Lua 比较完整十进制 generation，防止重放降低墓碑代号。删除未完成时，相同 generation 的重试会继续删除旧文档。
 6. `add_documents`（upsert 模式）按索引分组批量提交；成功 → `processed_at=now`；失败 → `attempts += 1`，`attempts ≥ SEARCH_MAX_ATTEMPTS(10)` 时置 `processed_at=now` 并告警；死信判定为 `processed_at IS NOT NULL AND attempts ≥ 10`（成功行的 attempts 必 < 10，无需 `dead` 列）；引擎不可达 → 整批不标记，退避。
 7. 按租户和索引推进 `index_state.watermark` 与 `last_ok_at`。水位只取成功行的最大 ID，且单调递增。失败行保留各自的处理状态。
 
@@ -168,6 +168,8 @@ let report = process_due(ctx, Utc::now, move |conn, rows| {
     dispatch(conn, rows)
 }).await?;
 ```
+
+`SEARCH_ENGINE` 选中引擎且 `MP_ROLE` 含 `worker` 或 `all` 时，服务会注册 `search_indexer`。worker 经 `REDIS_URL` 连接墓碑存储，默认 `redis://127.0.0.1:6379`。单轮引擎与 Redis 调用限时 18 秒。Redis 或搜索引擎不可用时，整批按同一方式延迟。事务提交后将新增死信计入 `mp_search_dead_total`。
 
 `launch_30d` 日更：`daily_snapshot` worker 结束后为每租户写一条 `op=Upsert, doc_id=*` 的批量刷新任务（worker 识别 `*` 为"刷新该租户全部 listed 文档的 launch_30d 字段"，用 Typesense `update` partial）。
 
@@ -248,7 +250,7 @@ cargo run --locked -p mp-server --features search-typesense -- serve
 
 在部署环境中注入 `SEARCH_API_KEY`，本地可沿用与引擎一致的配置文件值。非法选择、未编译的引擎和无效连接配置以退出码 2 拒绝启动。启用的搜索引擎断线时，`/api/v1/health/ready` 的 `checks.search.status` 为 `degraded`，其他必需依赖健康时返回 HTTP 200。选择 `none` 时不构造客户端，就绪检查显示 `disabled`。
 
-索引配置包括 `SEARCH_INDEX_PREFIX`、`SEARCH_INDEXER_BATCH`（500）、`SEARCH_MAX_ATTEMPTS`（10）、`SEARCH_OLD_INDEX_RETENTION_HOURS`（24）、`SEARCH_OPS_FANOUT`（16）。
+worker 从 `SEARCH_INDEX_PREFIX` 读取索引前缀。未设置时使用 `mp_{RUN_MODE}_`，其中默认开发环境为 `mp_dev_`，生产环境为 `mp_prod_`。当前索引 worker 的批次上限为 500，死信阈值为 10。重建旧索引保留期为 24 小时，运营查询最大并发为 16。
 
 ## 11. 指标
 

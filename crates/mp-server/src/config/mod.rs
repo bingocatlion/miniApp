@@ -74,6 +74,7 @@ pub const ENV_ALIASES: &[(&str, &str)] = &[
     ("SEARCH_ENGINE", "search.engine"),
     ("SEARCH_URL", "search.url"),
     ("SEARCH_API_KEY", "search.api_key"),
+    ("SEARCH_INDEX_PREFIX", "search.index_prefix"),
     ("ANALYTICS_BACKEND", "analytics.backend"),
     ("ANALYTICS_DUCKDB_DIR", "analytics.duckdb.directory"),
     ("CLICKHOUSE_URL", "analytics.clickhouse.url"),
@@ -176,6 +177,8 @@ pub struct SearchSelectConfig {
     pub url: Option<Secret<String>>,
     /// `SEARCH_API_KEY`：访问引擎的 API key。
     pub api_key: Option<Secret<String>>,
+    /// `SEARCH_INDEX_PREFIX` overrides the environment-scoped namespace.
+    pub index_prefix: Option<String>,
     #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
     #[serde(flatten)]
     options: crate::search::config::SearchConfig,
@@ -197,6 +200,7 @@ impl Default for SearchSelectConfig {
             engine: "none".into(),
             url: None,
             api_key: None,
+            index_prefix: None,
             #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
             options: Default::default(),
         }

@@ -3,11 +3,19 @@
 
 use parking_lot::Mutex;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::LazyLock;
 
 static LEASE_HELD: LazyLock<Mutex<BTreeMap<String, i64>>> = LazyLock::new(Default::default);
 static TICK_ERRORS: LazyLock<Mutex<BTreeMap<String, u64>>> = LazyLock::new(Default::default);
 static OUTBOX: LazyLock<Mutex<BTreeMap<String, OutboxStats>>> = LazyLock::new(Default::default);
+static SEARCH_DEAD: AtomicU64 = AtomicU64::new(0);
+
+/// Counts search dead letters only after their database transaction commits.
+#[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+pub(crate) fn record_search_dead_letters(count: usize) {
+    SEARCH_DEAD.fetch_add(count as u64, Ordering::Relaxed);
+}
 
 #[derive(Default)]
 struct OutboxStats {
@@ -74,6 +82,17 @@ pub fn snapshot() -> (BTreeMap<String, i64>, BTreeMap<String, u64>) {
 pub(crate) fn append_prometheus_metrics(output: &mut String) {
     use crate::observability::metrics::escape_label_value;
     use std::fmt::Write;
+
+    let _ = writeln!(
+        output,
+        "# HELP mp_search_dead_total Search projections that exhausted delivery attempts"
+    );
+    let _ = writeln!(output, "# TYPE mp_search_dead_total counter");
+    let _ = writeln!(
+        output,
+        "mp_search_dead_total {}",
+        SEARCH_DEAD.load(Ordering::Relaxed)
+    );
 
     let (leases, errors) = snapshot();
     let _ = writeln!(

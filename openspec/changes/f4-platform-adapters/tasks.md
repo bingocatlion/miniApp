@@ -56,10 +56,10 @@
   - PG17 以 `mp_miniapp_app` 验证三种逻辑索引和跨租户全局序列。业务约束回滚后无 outbox 行；提交的四条写入保留操作类型，payload 均为 SQL `NULL`。
 - [x] 8.4 实现 `DocBuilder`（PG 行 → `MiniAppDoc`/`VersionDoc`/`OrgDoc`，tombstoned 转 Delete，描述截断 2000 字符、文档 ≤ 64 KB）；验证：L0 截断与转换用例通过
   - L0 验证三类文档与删除意图、Unicode 截断，以及 JSON 65,536 / 65,537 字节边界。PG17 读取实际迁移表及关联字段并构建三类文档。批量读取、权限接线和索引写入跟踪在 8.5。
-- [ ] 8.5 实现 `search_indexer` worker（租约、批 500、同批归并、防旧覆盖、墓碑写 Redis、attempts ≥ 10 死信、引擎不可达整批退避、推进 watermark）；依赖：f2 任务 10.1–10.4；验证：L2 同批归并只删一次、旧代不覆盖、引擎停机 attempts 仍 0 三用例通过
+- [x] 8.5 实现 `search_indexer` worker（租约、批 500、同批归并、防旧覆盖、墓碑写 Redis、attempts ≥ 10 死信、引擎不可达整批退避、推进 watermark）；依赖：f2 任务 10.1–10.4；验证：L2 同批归并只删一次、旧代不覆盖、引擎停机 attempts 仍 0 三用例通过
   - 迁移 0023 已实现按租户和文档键读取三类投影。PG17 以 `mp_search_worker` 验证 500 键上限、租户隔离及源表读取权限。后续接入持租约的批处理和投递。
   - 两种原生引擎已支持幂等文档批写与删除。Typesense 检查逐项导入回执，Meilisearch 等待任务落地。读取失败区分连接断开和文档缺失。
-  - PostgreSQL 队列已实现租约事务内选取、成功确认、单条退避和死信、引擎不可用整批延迟以及水位推进。索引归并、代保护、墓碑和启动接线继续跟踪。
+  - worker 已注册到服务的后台角色。PG17、Redis 7.4、Typesense 27.1、Meilisearch 1.12.8 端到端验证同批只删一次、旧代不覆盖、24 小时墓碑防回灌、100 条断线积压 attempts 保持 0 并恢复、死信指标及成功水位。
 - [ ] 8.6 本地 compose 增加 `search` profile（Typesense），并在 `docs/` 开发手册写明启动命令；验证：`docker compose --profile search up -d` 后 `search_engine_contract_test` 连接成功
 
 ## 9. 搜索：重建、过滤安全、多语言与兜底（第 11–12 周，BE1）

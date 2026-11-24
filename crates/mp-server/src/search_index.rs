@@ -3,7 +3,7 @@
 use uuid::Uuid;
 
 /// Logical index family used by a search projection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum IndexKind {
     MiniApps,
     Versions,

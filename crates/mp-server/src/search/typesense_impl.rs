@@ -288,9 +288,11 @@ impl SearchEngineAdapter for TypesenseAdapter {
         let result = api
             .create_collection(params)
             .await
-            .map_err(|e| SearchError::EngineApiError {
-                code: 500,
-                message: format!("{:?}", e),
+            .map_err(|error| match error {
+                TypesenseError::ResponseError(response) if response.status.as_u16() == 409 => {
+                    SearchError::IndexAlreadyExistsError(schema.name.clone())
+                }
+                other => map_engine_error(other),
             });
         tracing::debug!(index = %schema.name, created = result.is_ok(), "Typesense collection creation finished");
         result.map(|_| ())
