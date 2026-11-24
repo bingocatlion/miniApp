@@ -136,14 +136,7 @@ impl UploadSessionService {
                 UploadSessionState::Open => {}
                 _ => return Err(session_not_open().into()),
             }
-            let owns_destination = completion_intent(&session)?.is_some();
-            let target = UploadTarget::from_session(&session)?;
-            runtime
-                .block_on(service.storage.abort_multipart(target.bucket, target.key, target.upload_id))
-                .map_err(|_| operation_unavailable("abort"))?;
-            if owns_destination {
-                runtime.block_on(service.discard_object(&target))?;
-            }
+            runtime.block_on(discard_open_upload(service.storage.as_ref(), &session))?;
             clear_completion_intent(&mut session);
             session.state = UploadSessionState::Aborted;
             UploadSessionRepository::save_locked(conn, &session)?;
@@ -319,7 +312,7 @@ impl UploadSessionService {
             .await
             .map_err(|_| operation_unavailable("completed_metadata"))?;
         if Some(metadata.size) != u64::try_from(session.data.total_size).ok() {
-            self.discard_object(target).await?;
+            discard_object(self.storage.as_ref(), target).await?;
             return Err(JsonApiError::new(ErrorCode::FileUploadIncomplete));
         }
         if let Some(expected) = session.data.sha256 {
@@ -342,7 +335,7 @@ impl UploadSessionService {
             }
             let actual: [u8; 32] = digest.finalize().into();
             if actual != expected {
-                self.discard_object(target).await?;
+                discard_object(self.storage.as_ref(), target).await?;
                 return Err(JsonApiError::new(ErrorCode::InvalidParams)
                     .with_details(serde_json::json!({"reason":"sha256_mismatch"})));
             }
@@ -353,14 +346,6 @@ impl UploadSessionService {
             size: metadata.size,
             etag: metadata.etag,
         })
-    }
-
-    /// Deletes an object owned by the operation, allowing retries after a successful deletion.
-    async fn discard_object(&self, target: &UploadTarget<'_>) -> Result<(), JsonApiError> {
-        match self.storage.delete(target.bucket, target.key).await {
-            Ok(()) | Err(StorageError::NotFound(_)) => Ok(()),
-            Err(_) => Err(operation_unavailable("discard_object")),
-        }
     }
 
     /// Starts the multipart upload and persists an open session.
@@ -569,11 +554,42 @@ fn completion_intent(session: &UploadSession) -> Result<Option<Vec<PartInfo>>, J
 }
 
 /// Releases the destination after a known invalid or published object.
-fn clear_completion_intent(session: &mut UploadSession) {
+pub(crate) fn clear_completion_intent(session: &mut UploadSession) {
     if let Some(meta) = session.data.meta.as_object_mut() {
         meta.remove(COMPLETION_INTENT);
     }
     session.parts_done.clear();
+}
+
+/// Aborts the native upload and cleans up a merged object reserved by this open session.
+pub(crate) async fn discard_open_upload(
+    storage: &dyn StorageBackend,
+    session: &UploadSession,
+) -> Result<(), JsonApiError> {
+    let owns_destination = completion_intent(session)?.is_some();
+    if session.data.storage_upload_id.is_none() && !owns_destination {
+        return Ok(());
+    }
+    let target = UploadTarget::from_session(session)?;
+    storage
+        .abort_multipart(target.bucket, target.key, target.upload_id)
+        .await
+        .map_err(|_| operation_unavailable("abort"))?;
+    if owns_destination {
+        discard_object(storage, &target).await?;
+    }
+    Ok(())
+}
+
+/// Deletes an object owned by the operation, allowing retries after successful deletion.
+async fn discard_object(
+    storage: &dyn StorageBackend,
+    target: &UploadTarget<'_>,
+) -> Result<(), JsonApiError> {
+    match storage.delete(target.bucket, target.key).await {
+        Ok(()) | Err(StorageError::NotFound(_)) => Ok(()),
+        Err(_) => Err(operation_unavailable("discard_object")),
+    }
 }
 
 impl UploadSessionScope {

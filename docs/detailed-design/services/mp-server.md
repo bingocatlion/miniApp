@@ -303,6 +303,8 @@ Source 映射：search 的完成标记为 `processed_at`，analytics 为 `flushe
 
 `upload_session` 过期由 `upload_session_reaper` 处理（state-machines §9）。
 
+回收器由 `MP_ROLE=worker` 或 `all` 启动，使用配置中的存储桶和 `mp_file_worker` 角色。未满批时每分钟轮询，满批后立即继续。单批选择最多 1,000 条开放会话，跳过正在完成或取消的行。在每条会话的受租约保护事务中取消底层上传，并清理该会话预留的未发布对象，成功后写入 `expired`。存储失败的会话留待退避重试。
+
 业务代码通过 `repository::diesel_impl::upload_session::UploadSessionRepository` 操作该表。例如 `UploadSessionRepository::create(conn, tenant_id, &draft)?` 返回带 UUIDv7 的 `open` 会话，`UploadSessionRepository::find(conn, tenant_id, session.id)?` 按相同租户读回。完成业务校验后，调用 `UploadSessionRepository::transition_open(conn, tenant_id, session.id, UploadSessionState::Completed)?`。返回 `None` 表示当前租户中没有这条开放会话。调用方可再读当前状态以处理重试。
 
 分片创建可调用 `UploadSessionService::new(pool, file_storage.backend()).create(tenant_id, request).await?`。请求使用 `ObjectKey` 构造目标，由业务调用方填写该用途的 `max_total_size`。20 MiB 包按默认 8 MiB 切分返回三条编号连续的 PUT URL，每条有效一小时，会话有效 24 小时。仓储元数据中的 `bucket` 和 `storage_key` 由创建服务根据目标设置。

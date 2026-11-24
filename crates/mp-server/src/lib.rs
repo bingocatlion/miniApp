@@ -64,6 +64,8 @@ pub mod partition_maintainer;
 /// Bounded TTL cleanup for shared platform data (f2 task 11.5).
 #[cfg(feature = "diesel-backend")]
 pub mod ttl_cleaner;
+#[cfg(feature = "diesel-backend")]
+pub mod upload_session_reaper;
 // worker 框架：PG 租约、心跳、栅栏、有界批（f2 第 10 组）
 #[cfg(feature = "diesel-backend")]
 pub mod worker;

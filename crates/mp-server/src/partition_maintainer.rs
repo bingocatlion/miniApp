@@ -54,20 +54,7 @@ pub fn plan_partition_window(
     }
 }
 
-/// Stable UTC source used by the worker and fake-clock tests.
-pub trait Clock: Send + Sync {
-    /// Returns the current instant.
-    fn now(&self) -> DateTime<Utc>;
-}
-
-/// System UTC clock.
-pub struct SystemClock;
-
-impl Clock for SystemClock {
-    fn now(&self) -> DateTime<Utc> {
-        Utc::now()
-    }
-}
+pub use crate::worker::{Clock, SystemClock};
 
 /// A partition identity and its half-open calendar range.
 #[derive(Debug, Clone)]

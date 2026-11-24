@@ -45,6 +45,8 @@ mod surfaces;
 #[cfg(feature = "diesel-backend")]
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod ttl_cleaner;
+#[cfg(feature = "diesel-backend")]
+mod upload_session_reaper;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod version;
 #[cfg(feature = "diesel-backend")]
@@ -738,6 +740,9 @@ async fn main() -> std::io::Result<()> {
     let worker_handles = {
         let mut available: Vec<Arc<dyn worker::Worker>> = vec![
             Arc::new(ttl_cleaner::IdempotencyKeyCleaner),
+            Arc::new(upload_session_reaper::UploadSessionReaper::new(
+                storage::create_storage_backend(&app_config.filesystem),
+            )),
             Arc::new(analytics::flusher::AnalyticsFlusher::configured(
                 analytics_runtime.clone(),
             )),

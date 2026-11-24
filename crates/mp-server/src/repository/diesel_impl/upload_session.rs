@@ -165,6 +165,43 @@ impl TryFrom<UploadSessionRow> for UploadSession {
 pub struct UploadSessionRepository;
 
 impl UploadSessionRepository {
+    /// Selects a bounded batch under the file worker's cross-tenant policy.
+    pub(crate) fn expired_candidates(
+        conn: &mut PgConnection,
+        cutoff: DateTime<Utc>,
+        limit: i64,
+    ) -> Result<Vec<(Uuid, Uuid)>, RepositoryError> {
+        use upload_session::dsl as table;
+        Ok(table::upload_session
+            .filter(table::state.eq(UploadSessionState::Open.as_db_value()))
+            .filter(table::expires_at.lt(cutoff))
+            .order((table::expires_at.asc(), table::id.asc()))
+            .limit(limit)
+            .select((table::tenant_id, table::id))
+            .load(conn)?)
+    }
+
+    /// Rechecks eligibility without waiting on an active completion or cancellation.
+    pub(crate) fn find_expired_locked(
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        id: Uuid,
+        cutoff: DateTime<Utc>,
+    ) -> Result<Option<UploadSession>, RepositoryError> {
+        use upload_session::dsl as table;
+        let row = table::upload_session
+            .filter(table::tenant_id.eq(tenant_id))
+            .filter(table::id.eq(id))
+            .filter(table::state.eq(UploadSessionState::Open.as_db_value()))
+            .filter(table::expires_at.lt(cutoff))
+            .for_update()
+            .skip_locked()
+            .select(UploadSessionRow::as_select())
+            .first(conn)
+            .optional()?;
+        row.map(UploadSession::try_from).transpose()
+    }
+
     /// Reads and locks an upload inside the caller's tenant transaction.
     pub(crate) fn find_locked(
         conn: &mut PgConnection,
