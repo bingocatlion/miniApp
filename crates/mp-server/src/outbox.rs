@@ -1,6 +1,7 @@
 //! Tenant-scoped transactional outbox writes (f2 task 11.1).
 
 pub mod relay;
+pub mod search;
 
 use crate::repository::RepositoryError;
 use chrono::{DateTime, Utc};
@@ -105,22 +106,46 @@ pub trait OutboxWriter {
 /// PostgreSQL implementation for the platform search outbox.
 pub struct PostgresOutboxWriter;
 
+/// Inserts an intent on the tenant connection, allocating a generation when requested.
+fn insert_search_outbox(
+    tx: &mut TenantTxConn<'_>,
+    index: &str,
+    doc_id: &str,
+    op: &str,
+    generation: Option<i64>,
+    payload: Option<Value>,
+) -> Result<(), RepositoryError> {
+    let tenant_id = tx.tenant_id();
+    tracing::debug!(target: "outbox.writer", %tenant_id, %index, %op, "write search outbox intent");
+    let inserted = sql_query(
+        "INSERT INTO mp_search.search_outbox (tenant_id, index, doc_id, op, generation, payload)
+         VALUES ($1, $2, $3, $4, COALESCE($5, nextval('mp_search.generation_seq')), $6)",
+    )
+    .bind::<SqlUuid, _>(tenant_id)
+    .bind::<Text, _>(index)
+    .bind::<Text, _>(doc_id)
+    .bind::<Text, _>(op)
+    .bind::<Nullable<BigInt>, _>(generation)
+    .bind::<Nullable<Jsonb>, _>(payload)
+    .execute(tx.connection())?;
+    tracing::debug!(target: "outbox.writer", %tenant_id, inserted, "recorded search outbox intent");
+    Ok(())
+}
+
 impl OutboxWriter for PostgresOutboxWriter {
     fn write_search(
         &self,
         tx: &mut TenantTxConn<'_>,
         item: NewSearchOutbox,
     ) -> Result<(), RepositoryError> {
-        tracing::debug!(target: "outbox.writer", tenant_id = %tx.tenant_id(), index = %item.index, op = %item.op, "write search outbox intent");
-        sql_query("INSERT INTO mp_search.search_outbox (tenant_id, index, doc_id, op, generation, payload) VALUES ($1, $2, $3, $4, $5, $6)")
-            .bind::<SqlUuid, _>(tx.tenant_id())
-            .bind::<Text, _>(item.index)
-            .bind::<Text, _>(item.doc_id)
-            .bind::<Text, _>(item.op)
-            .bind::<BigInt, _>(item.generation)
-            .bind::<Nullable<Jsonb>, _>(item.payload)
-            .execute(tx.connection())?;
-        Ok(())
+        insert_search_outbox(
+            tx,
+            &item.index,
+            &item.doc_id,
+            &item.op,
+            Some(item.generation),
+            item.payload,
+        )
     }
 
     fn write_analytics(

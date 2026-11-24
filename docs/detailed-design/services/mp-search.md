@@ -69,15 +69,21 @@ pub struct MiniAppDoc {
 
 ## 5. Outbox 与索引 worker
 
-写入方：其他域在业务事务内调用
+其他域在业务事务内通过 `mp_server::outbox::search::SearchOutboxWriter` 提交投影意图。`TenantTx::run_outbox` 将写入能力绑定到调用方的 PostgreSQL 连接和当前租户。
 
 ```rust
-pub trait SearchOutboxWriter {
-    fn enqueue(&self, conn: &mut PgConnection, tenant_id: Uuid, index: IndexKind, doc_id: Uuid, op: Op /* Upsert|Delete */) -> Result<(), RepositoryError>;
-}
+use mp_server::outbox::{
+    search::{IndexKind, SearchOp, SearchOutboxWriter},
+    PostgresOutboxWriter,
+};
+use mp_server::repository::diesel_impl::TenantTx;
+
+TenantTx::run_outbox(conn, tenant_id, |tx| {
+    PostgresOutboxWriter.enqueue(tx, IndexKind::MiniApps, miniapp_id, SearchOp::Upsert)
+})?;
 ```
 
-`generation`：`search_outbox.generation` 取 `nextval('mp_search.generation_seq')`（schema §11），单调全局；`payload` 为空（worker 读最新 PG 状态构造文档，避免 outbox 存旧快照）。
+插入时以 `nextval('mp_search.generation_seq')` 分配全局单调的 `generation`（schema §11）。序列允许事务回滚留下间隔。`payload` 为 SQL `NULL`，worker 根据文档 ID 和租户读取最新 PostgreSQL 状态。
 
 `search_indexer` worker（`mp-server.md` §8 租约，批 500）：
 
