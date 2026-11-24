@@ -185,17 +185,17 @@ use mp_server::{search::rebuild::request_rebuild, search_index::IndexKind};
 let generation = request_rebuild(&mut connection, tenant_id, IndexKind::MiniApps)?;
 ```
 
-`search_rebuild` worker 读取 `rebuild_generation` 大于当前别名指向代号的记录，按以下流程处理。
+配置搜索引擎且启用 `worker` 或 `all` 角色时，服务注册 `search_rebuild`。worker 读取 `rebuild_generation > applied_generation` 的请求，并优先恢复已有切换记录。
 
 1. 新物理索引名 `…_g{rebuild_generation}`；`create_index(schema)`。
 2. 在短 `READ COMMITTED` 事务调用 `rebuild_checkpoint` 记录水位 `W = max(search_outbox.id)`。水位读取先尝试取表级共享锁，遇到仍持有写锁的事务立即重试。PostgreSQL 的序列分配顺序可能早于提交顺序，取锁确保先分配的小 ID 对水位查询可见。
 3. 用 `rebuild_keys` 按租户、索引和 UUID 游标扫描源键，每页最多 500 个。迁移 0024 限制扫描入口只能由 `mp_search_worker` 执行。每个键附最近已提交的 outbox generation，同代优先采用删除，历史为空时从 0 开始。随后复用常规投影读与构建器写入新索引，并检查 Redis 墓碑。
 4. 使用 `rebuild_changes` 按 ID 升序读取 `(W, checkpoint]` 内同租户同索引的所有意图，每页最多 500 条。正常投递已经处理的记录也进入重放。别名切换前，常规 worker 仍写入旧索引。
-5. 切别名到新索引（原子）；`index_state.watermark = 当前 max id`；再追平一次 `id > 切换前水位` 的记录（双写窗口收尾）。
-6. 旧索引保留 24h 后删除（`admin.search.indexes.list` 可见）。
-7. 失败任一步：删除新索引，别名不动，`index_state` 记录错误。
+5. 原子切换前持久化目标代、前一代和首次追平水位。首次建立别名时创建第 0 代作为回滚目标。切换与二次追平持有和常规投递共用的租户索引事务锁。第二次读取当前已提交的高水位并重放新增记录。仍在提交的业务事务保留待投递 outbox，由常规 worker 在解锁后处理。
+6. PostgreSQL 在同一事务确认应用代、水位与旧代保留期限。旧代在 `retired_index` 中记录 24 小时期限，清理前再次核对当前别名指向更新的代。
+7. 别名切换回执丢失时保留切换记录，并暂停这个租户索引的常规投递。下一轮核对远端别名后继续追平。已确认切换后的追平失败时，先持久化回滚决定，再恢复前一代别名并清理新索引。回滚回执丢失时，后续轮次继续确认回滚。成功后恢复常规投递。
 
-重建期间查询不中断（别名指向旧索引）。
+重建扫描与首次追平期间，查询仍经旧别名读取。切换后，二次追平补齐两次水位之间的已提交记录。
 
 重建输入的读取顺序如下。单次水位事务在扫描和引擎调用前结束。
 

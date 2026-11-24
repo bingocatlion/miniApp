@@ -47,11 +47,8 @@ fn coalesce(
 ) -> BTreeMap<Key, Intent> {
     let mut winners = BTreeMap::new();
     for (row, pending) in rows.iter().enumerate() {
-        let kind = match pending.index.as_str() {
-            "miniapps" => IndexKind::MiniApps,
-            "versions" => IndexKind::Versions,
-            "orgs" => IndexKind::Orgs,
-            _ => continue,
+        let Some(kind) = IndexKind::from_name(&pending.index) else {
+            continue;
         };
         let Ok(id) = Uuid::parse_str(&pending.doc_id) else {
             continue;

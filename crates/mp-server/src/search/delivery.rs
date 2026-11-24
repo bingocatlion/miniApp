@@ -132,7 +132,7 @@ fn redis_unavailable(_: redis::RedisError) -> SearchError {
 }
 
 /// Creates and publishes generation zero for a new tenant index.
-async fn ensure_alias(
+pub(super) async fn ensure_alias(
     engine: &SearchClient,
     alias: &str,
     prefix: &str,

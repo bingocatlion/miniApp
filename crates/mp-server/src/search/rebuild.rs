@@ -16,6 +16,10 @@ use crate::{
 mod builder;
 #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
 pub use builder::SearchRebuilder;
+#[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+mod publication;
+#[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+mod state;
 
 #[derive(QueryableByName)]
 struct RebuildGeneration {

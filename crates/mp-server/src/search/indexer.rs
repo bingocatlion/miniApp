@@ -69,6 +69,11 @@ impl Worker for SearchIndexer {
         let runtime = Handle::current();
         let report = queue::process_due(ctx, Utc::now, move |conn, rows| {
             let plan = plan::build(conn, rows, &indexer.locales)?;
+            for &(kind, tenant) in plan.groups.keys() {
+                if !queue::try_delivery_scope(conn, tenant, kind)? {
+                    return Ok(BatchDisposition::Unavailable);
+                }
+            }
             let result = runtime.block_on(async {
                 tokio::time::timeout(
                     DELIVERY_TIMEOUT,

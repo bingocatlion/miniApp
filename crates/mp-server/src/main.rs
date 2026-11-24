@@ -753,6 +753,12 @@ async fn main() -> std::io::Result<()> {
                 }
                 available.push(Arc::new(search::indexer::SearchIndexer::new(
                     engine.clone(),
+                    redis.clone(),
+                    prefix.clone(),
+                    app_config.i18n.supported_locales.clone(),
+                )));
+                available.push(Arc::new(search::rebuild::SearchRebuilder::new(
+                    engine.clone(),
                     redis,
                     prefix,
                     app_config.i18n.supported_locales.clone(),

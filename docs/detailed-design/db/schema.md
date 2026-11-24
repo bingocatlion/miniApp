@@ -316,7 +316,13 @@ CREATE INDEX ix_search_outbox_pending ON mp_search.search_outbox(processed_at) W
 CREATE INDEX ix_search_outbox_due ON mp_search.search_outbox(next_attempt_at, id) WHERE processed_at IS NULL;
 CREATE SEQUENCE mp_search.generation_seq AS bigint;
 CREATE TABLE mp_search.index_state (tenant_id uuid NOT NULL, index text NOT NULL, watermark bigint NOT NULL DEFAULT 0, rebuild_generation bigint NOT NULL DEFAULT 0,
-  last_ok_at timestamptz, PRIMARY KEY (tenant_id, index));
+  last_ok_at timestamptz, applied_generation bigint NOT NULL DEFAULT 0,
+  switch_generation bigint, switch_previous bigint, switch_checkpoint bigint,
+  switch_rollback boolean NOT NULL DEFAULT false,
+  last_rebuild_error text, PRIMARY KEY (tenant_id, index));
+CREATE TABLE mp_search.retired_index (tenant_id uuid NOT NULL, index text NOT NULL, generation bigint NOT NULL,
+  delete_after timestamptz NOT NULL, PRIMARY KEY (tenant_id, index, generation));
+CREATE INDEX ix_retired_search_index_due ON mp_search.retired_index(delete_after);
 
 CREATE TABLE mp_analytics.analytics_outbox (id bigserial, tenant_id uuid NOT NULL, event text NOT NULL, ts timestamptz NOT NULL,
   payload jsonb NOT NULL, dedup_key text, created_at timestamptz NOT NULL DEFAULT now(), flushed_at timestamptz, attempts int NOT NULL DEFAULT 0,

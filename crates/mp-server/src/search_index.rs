@@ -11,6 +11,16 @@ pub enum IndexKind {
 }
 
 impl IndexKind {
+    /// Resolves only supported search projection families.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "miniapps" => Some(Self::MiniApps),
+            "versions" => Some(Self::Versions),
+            "orgs" => Some(Self::Orgs),
+            _ => None,
+        }
+    }
+
     /// Returns the logical family stored in a search outbox row.
     pub const fn as_str(self) -> &'static str {
         match self {

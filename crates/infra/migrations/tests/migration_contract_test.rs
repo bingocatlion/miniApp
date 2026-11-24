@@ -436,3 +436,34 @@ fn migration_0024_contract_test() {
         "{unsupported}"
     );
 }
+
+/// Publication can recover an external alias change and keeps retirement rows tenant scoped.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0025_contract_test() {
+    contract(
+        25,
+        &[
+            &exists("mp_search.retired_index"),
+            &exists("mp_search.ix_retired_search_index_due"),
+            &policy("mp_search.retired_index", "p_tenant_isolation"),
+            &policy("mp_search.retired_index", "p_worker_all"),
+            "has_table_privilege('mp_search_worker', 'mp_search.retired_index', 'DELETE')",
+            "NOT has_table_privilege('mp_dist_worker', 'mp_search.retired_index', 'DELETE')",
+            "EXISTS (SELECT FROM pg_attribute WHERE attrelid = 'mp_search.index_state'::regclass AND attname = 'applied_generation' AND attnotnull AND NOT attisdropped)",
+            "EXISTS (SELECT FROM pg_constraint WHERE conrelid = 'mp_search.index_state'::regclass AND conname = 'search_rebuild_switch_complete')",
+        ],
+        &[
+            "to_regclass('mp_search.retired_index') IS NULL",
+            "NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid = 'mp_search.index_state'::regclass AND attname = 'applied_generation' AND NOT attisdropped)",
+        ],
+    );
+    let invalid = rejected(
+        "INSERT INTO mp_search.index_state (tenant_id, index, switch_generation)
+         VALUES ('10000000-0000-0000-0000-000000000001', 'orgs', 1)",
+    );
+    assert!(
+        invalid.contains("search_rebuild_switch_complete"),
+        "{invalid}"
+    );
+}

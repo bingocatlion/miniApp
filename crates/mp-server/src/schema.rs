@@ -1351,6 +1351,21 @@ pub mod mp_search {
             last_ok_at -> Nullable<Timestamptz>,
             created_at -> Timestamptz,
             updated_at -> Timestamptz,
+            applied_generation -> Int8,
+            switch_generation -> Nullable<Int8>,
+            switch_previous -> Nullable<Int8>,
+            switch_checkpoint -> Nullable<Int8>,
+            switch_rollback -> Bool,
+            last_rebuild_error -> Nullable<Text>,
+        }
+    }
+
+    diesel::table! {
+        mp_search.retired_index (tenant_id, index, generation) {
+            tenant_id -> Uuid,
+            index -> Text,
+            generation -> Int8,
+            delete_after -> Timestamptz,
         }
     }
 
@@ -1366,10 +1381,11 @@ pub mod mp_search {
             created_at -> Timestamptz,
             processed_at -> Nullable<Timestamptz>,
             attempts -> Int4,
+            next_attempt_at -> Timestamptz,
         }
     }
 
-    diesel::allow_tables_to_appear_in_same_query!(index_state, search_outbox,);
+    diesel::allow_tables_to_appear_in_same_query!(index_state, retired_index, search_outbox,);
 }
 
 // ---- im bridge: ab_im tables (schema_im.rs) are reachable as crate::schema::<table> ----

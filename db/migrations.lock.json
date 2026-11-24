@@ -52,6 +52,8 @@
     "core/2026-11-24-000023_0023_search_projection_reads/up.sql": "3d2dd597fc57f626a78424abc812fee97a9380705efadfa972a444669734aa98",
     "core/2026-11-25-000024_0024_search_rebuild_scan/down.sql": "5a5628b829b2a55f1fe766d49e86eeb26a91446483c69891e9fcb1e0a14c37dd",
     "core/2026-11-25-000024_0024_search_rebuild_scan/up.sql": "8863876eba58d5e000470cb37753bd8136402cb68553b353616d8d23cc770d87",
+    "core/2026-11-25-000025_0025_search_rebuild_publication/down.sql": "332147033bf303c071c66cb11b9cd5414c762050648019c796e1dc30e5470fa4",
+    "core/2026-11-25-000025_0025_search_rebuild_publication/up.sql": "1d1a13844877fefa431c518e6354ab9d081d7c937c558572a25c045c191f448d",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b"
   }

@@ -21,7 +21,7 @@ use crate::{
     worker::{WorkerCtx, WorkerError},
 };
 
-const ENGINE_TIMEOUT: Duration = Duration::from_secs(18);
+pub(super) const ENGINE_TIMEOUT: Duration = Duration::from_secs(18);
 
 #[derive(Clone)]
 struct Staging {
@@ -34,10 +34,10 @@ struct Staging {
 
 /// Builds an unpublished generation from the PostgreSQL source and outbox.
 pub struct SearchRebuilder {
-    engine: Arc<SearchClient>,
+    pub(super) engine: Arc<SearchClient>,
     redis: redis::Client,
-    prefix: String,
-    locales: Arc<[String]>,
+    pub(super) prefix: String,
+    pub(super) locales: Arc<[String]>,
 }
 
 impl SearchRebuilder {
@@ -107,7 +107,7 @@ impl SearchRebuilder {
     }
 
     /// Checks Redis before creating or mutating a staged index.
-    async fn ready_redis(&self) -> Result<MultiplexedConnection, WorkerError> {
+    pub(super) async fn ready_redis(&self) -> Result<MultiplexedConnection, WorkerError> {
         let connection = tokio::time::timeout(ENGINE_TIMEOUT, async {
             let mut connection = self.redis.get_multiplexed_async_connection().await?;
             redis::cmd("PING")
@@ -288,6 +288,6 @@ where
 }
 
 /// Reports engine failures as a worker repository operation.
-fn engine_error(error: SearchError) -> RepositoryError {
+pub(super) fn engine_error(error: SearchError) -> RepositoryError {
     RepositoryError::Query(error.to_string())
 }

@@ -14,15 +14,19 @@ use std::{
 use actix_web::{dev::Server, http::StatusCode, web, App, HttpRequest, HttpResponse, HttpServer};
 use diesel::{
     sql_query,
-    sql_types::{BigInt, Nullable, Text, Uuid as SqlUuid},
+    sql_types::{BigInt, Bool, Nullable, Text, Uuid as SqlUuid},
     QueryableByName, RunQueryDsl,
 };
 use mp_server::{
     db::DbConnection,
     monitoring::{self, SystemMetrics},
     search::{
-        client::SearchClient, config::SearchBackend, error::SearchError, indexer::SearchIndexer,
-        rebuild::SearchRebuilder, schema::projection_schema,
+        client::SearchClient,
+        config::SearchBackend,
+        error::SearchError,
+        indexer::SearchIndexer,
+        rebuild::{request_rebuild, SearchRebuilder},
+        schema::projection_schema,
     },
     search_index::IndexKind,
     worker::{Worker, WorkerCtx},
@@ -165,14 +169,17 @@ async fn assert_generation_delivery(engine: Arc<SearchClient>, ctx: WorkerCtx) {
 
 struct ImportGate {
     path: String,
+    method: &'static str,
     reject: bool,
+    on_match: usize,
+    after_forwarding: bool,
     arrived: Notify,
     release: Notify,
     imports: AtomicUsize,
 }
 
 /// Proxies the disposable engine and optionally pauses the first import into the staged index.
-fn observed_typesense(gate: Option<Arc<ImportGate>>) -> (String, String, Arc<AtomicUsize>, Server) {
+fn observed_typesense(gates: Vec<Arc<ImportGate>>) -> (String, String, Arc<AtomicUsize>, Server) {
     let (upstream, key) = endpoint("TYPESENSE");
     let deletes = Arc::new(AtomicUsize::new(0));
     let recorded = deletes.clone();
@@ -183,26 +190,27 @@ fn observed_typesense(gate: Option<Arc<ImportGate>>) -> (String, String, Arc<Ato
         let upstream = upstream.clone();
         let recorded = recorded.clone();
         let client = client.clone();
-        let gate = gate.clone();
+        let gates = gates.clone();
         App::new().default_service(web::to(move |req: HttpRequest, body: web::Bytes| {
             let recorded = recorded.clone();
             let upstream = upstream.clone();
             let client = client.clone();
-            let gate = gate.clone();
+            let gates = gates.clone();
             async move {
                 if req.method() == "DELETE" && req.path().contains("/documents/") {
                     recorded.fetch_add(1, Ordering::Relaxed);
                 }
-                if let Some(gate) =
-                    gate.filter(|gate| req.method() == "POST" && req.path() == gate.path)
-                {
-                    if gate.imports.fetch_add(1, Ordering::Relaxed) == 0 {
-                        gate.arrived.notify_one();
-                        if gate.reject {
-                            return HttpResponse::ServiceUnavailable().finish();
-                        }
-                        gate.release.notified().await;
+                let gate = gates.into_iter().find(|gate| {
+                    req.method() == gate.method
+                        && req.path() == gate.path
+                        && gate.imports.fetch_add(1, Ordering::Relaxed) == gate.on_match
+                });
+                if let Some(gate) = gate.as_ref().filter(|gate| !gate.after_forwarding) {
+                    gate.arrived.notify_one();
+                    if gate.reject {
+                        return HttpResponse::ServiceUnavailable().finish();
                     }
+                    gate.release.notified().await;
                 }
                 let method = reqwest::Method::from_bytes(req.method().as_str().as_bytes()).unwrap();
                 let mut forwarded = client
@@ -214,6 +222,11 @@ fn observed_typesense(gate: Option<Arc<ImportGate>>) -> (String, String, Arc<Ato
                     }
                 }
                 let response = forwarded.send().await.unwrap();
+                if let Some(gate) = gate.filter(|gate| gate.after_forwarding) {
+                    assert!(response.status().is_success());
+                    gate.arrived.notify_one();
+                    return HttpResponse::BadGateway().finish();
+                }
                 HttpResponse::build(StatusCode::from_u16(response.status().as_u16()).unwrap())
                     .body(response.bytes().await.unwrap())
             }
@@ -229,7 +242,7 @@ fn observed_typesense(gate: Option<Arc<ImportGate>>) -> (String, String, Arc<Ato
 /// Confirms one native delete in the coalesced batch and preserves newer documents.
 #[actix_web::test]
 async fn should_coalesce_and_preserve_newer_typesense_generation() {
-    let (url, key, deletes, server) = observed_typesense(None);
+    let (url, key, deletes, server) = observed_typesense(vec![]);
     let handle = server.handle();
     let server = actix_web::rt::spawn(server);
     assert_generation_delivery(
@@ -284,9 +297,9 @@ fn add_org(conn: &mut DbConnection, tenant: Uuid, n: u32) {
     .unwrap();
 }
 
-/// Replays writes during a paused physical import while the current alias remains available.
+/// Publishes a complete rebuild while the old alias serves concurrent additions and deletions.
 #[actix_web::test]
-async fn should_build_a_replacement_while_the_current_index_serves_writes() {
+async fn should_publish_a_rebuild_during_fifty_adds_and_ten_deletes() {
     let tenant = Uuid::new_v4();
     let kind = IndexKind::Orgs;
     let (active_ctx, rebuild_ctx) = rebuild_fixture(tenant);
@@ -297,6 +310,7 @@ async fn should_build_a_replacement_while_the_current_index_serves_writes() {
     engine.swap_alias(&alias, &schema.name).await.unwrap();
     {
         let mut conn = active_ctx.pool.get().unwrap();
+        request_rebuild(&mut conn, tenant, kind).unwrap();
         for n in 1..=16 {
             add_org(&mut conn, tenant, n);
             if n <= 15 {
@@ -325,12 +339,15 @@ async fn should_build_a_replacement_while_the_current_index_serves_writes() {
     let staged = kind.physical_name(PREFIX, tenant, 1);
     let gate = Arc::new(ImportGate {
         path: format!("/collections/{staged}/documents/import"),
+        method: "POST",
         reject: false,
+        on_match: 0,
+        after_forwarding: false,
         arrived: Notify::new(),
         release: Notify::new(),
         imports: AtomicUsize::new(0),
     });
-    let (url, key, _, server) = observed_typesense(Some(gate.clone()));
+    let (url, key, _, server) = observed_typesense(vec![gate.clone()]);
     let handle = server.handle();
     let server = actix_web::rt::spawn(server);
     let rebuilding = SearchRebuilder::new(
@@ -339,8 +356,8 @@ async fn should_build_a_replacement_while_the_current_index_serves_writes() {
         PREFIX.into(),
         Vec::new(),
     );
-    let mut build =
-        tokio::spawn(async move { rebuilding.prepare(&rebuild_ctx, tenant, kind, 1).await });
+    let verify = rebuild_ctx.clone();
+    let mut build = tokio::spawn(async move { rebuilding.tick(&rebuild_ctx).await });
     tokio::select! {
         result = &mut build => panic!("rebuild ended before the first import: {result:?}"),
         result = tokio::time::timeout(std::time::Duration::from_secs(20), gate.arrived.notified()) => {
@@ -381,22 +398,24 @@ async fn should_build_a_replacement_while_the_current_index_serves_writes() {
     }
     assert_eq!(indexer.tick(&active_ctx).await.unwrap(), 60);
     gate.release.notify_one();
-    assert_eq!(build.await.unwrap().unwrap(), 75);
+    assert_eq!(build.await.unwrap().unwrap(), 1);
+    let state = publication_state(&verify, tenant);
+    assert_eq!((state.applied_generation, state.watermark), (1, 75));
     assert_eq!(
         engine.get_alias(&alias).await.unwrap().as_deref(),
-        Some(schema.name.as_str())
+        Some(staged.as_str())
     );
     for n in (1..=10).chain([16]) {
         assert!(matches!(
             engine
-                .get_document(&staged, &Uuid::from_u128(n).to_string())
+                .get_document(&alias, &Uuid::from_u128(n).to_string())
                 .await,
             Err(SearchError::DocumentNotFoundError { .. })
         ));
     }
     for n in (11..=15).chain(21..=70) {
         let doc = engine
-            .get_document(&staged, &Uuid::from_u128(n).to_string())
+            .get_document(&alias, &Uuid::from_u128(n).to_string())
             .await
             .unwrap();
         assert_eq!(doc["name"], format!("Org {n}"));
@@ -425,12 +444,15 @@ async fn should_discard_staged_index_when_the_engine_rejects_an_import() {
     let staged = kind.physical_name(PREFIX, tenant, 1);
     let gate = Arc::new(ImportGate {
         path: format!("/collections/{staged}/documents/import"),
+        method: "POST",
         reject: true,
+        on_match: 0,
+        after_forwarding: false,
         arrived: Notify::new(),
         release: Notify::new(),
         imports: AtomicUsize::new(0),
     });
-    let (url, key, _, server) = observed_typesense(Some(gate.clone()));
+    let (url, key, _, server) = observed_typesense(vec![gate.clone()]);
     let handle = server.handle();
     let server = actix_web::rt::spawn(server);
     let rebuilding = SearchRebuilder::new(
@@ -454,6 +476,390 @@ async fn should_discard_staged_index_when_the_engine_rejects_an_import() {
     assert_eq!(response.status(), reqwest::StatusCode::NOT_FOUND);
     handle.stop(true).await;
     server.await.unwrap().unwrap();
+}
+
+#[derive(QueryableByName)]
+struct RebuildReceipt {
+    #[diesel(sql_type = BigInt)]
+    applied_generation: i64,
+    #[diesel(sql_type = BigInt)]
+    watermark: i64,
+    #[diesel(sql_type = Bool)]
+    retired_for_one_day: bool,
+}
+
+/// The leased worker excludes normal delivery during cutover, replays again, and retires safely.
+#[actix_web::test]
+async fn should_publish_replay_and_retain_the_previous_generation() {
+    let tenant = Uuid::new_v4();
+    let (active, rebuild) = rebuild_fixture(tenant);
+    let kind = IndexKind::Orgs;
+    let alias = kind.alias(PREFIX, tenant);
+    let engine = engine("TYPESENSE", SearchBackend::Typesense).await;
+    let old = projection_schema(kind, PREFIX, tenant, 0, &[]).unwrap();
+    engine.create_index(&old).await.unwrap();
+    engine.swap_alias(&alias, &old.name).await.unwrap();
+    {
+        let mut conn = active.pool.get().unwrap();
+        add_org(&mut conn, tenant, 1);
+        enqueue(&mut conn, tenant, Uuid::from_u128(1), "upsert", 1);
+        request_rebuild(&mut conn, tenant, kind).unwrap();
+    }
+    let indexer = SearchIndexer::new(engine.clone(), redis_fixture(), PREFIX.into(), Vec::new());
+    assert_eq!(indexer.tick(&active).await.unwrap(), 1);
+    let gate = Arc::new(ImportGate {
+        path: format!("/aliases/{alias}"),
+        method: "PUT",
+        reject: false,
+        on_match: 0,
+        after_forwarding: false,
+        arrived: Notify::new(),
+        release: Notify::new(),
+        imports: AtomicUsize::new(0),
+    });
+    let (url, key, _, server) = observed_typesense(vec![gate.clone()]);
+    let handle = server.handle();
+    let server = actix_web::rt::spawn(server);
+    let worker = Arc::new(SearchRebuilder::new(
+        engine_at(&url, &key, SearchBackend::Typesense).await,
+        redis_fixture(),
+        PREFIX.into(),
+        Vec::new(),
+    ));
+    let (worker_task, ctx) = (worker.clone(), rebuild.clone());
+    let mut tick = tokio::spawn(async move { worker_task.tick(&ctx).await });
+    tokio::select! {
+        result = &mut tick => panic!("rebuild ended before publication: {result:?}"),
+        result = tokio::time::timeout(std::time::Duration::from_secs(20), gate.arrived.notified()) => {
+            result.expect("alias update did not arrive");
+        }
+    }
+    assert_eq!(
+        engine.get_alias(&alias).await.unwrap().as_deref(),
+        Some(old.name.as_str())
+    );
+    {
+        let mut conn = active.pool.get().unwrap();
+        add_org(&mut conn, tenant, 2);
+        enqueue(&mut conn, tenant, Uuid::from_u128(2), "upsert", 2);
+    }
+    assert_eq!(indexer.tick(&active).await.unwrap(), 1);
+    assert!(matches!(
+        engine
+            .get_document(&old.name, &Uuid::from_u128(2).to_string())
+            .await,
+        Err(SearchError::DocumentNotFoundError { .. })
+    ));
+    gate.release.notify_one();
+    assert_eq!(tick.await.unwrap().unwrap(), 1);
+    let staged = kind.physical_name(PREFIX, tenant, 1);
+    assert_eq!(
+        engine.get_alias(&alias).await.unwrap().as_deref(),
+        Some(staged.as_str())
+    );
+    assert_eq!(
+        engine
+            .get_document(&alias, &Uuid::from_u128(2).to_string())
+            .await
+            .unwrap()["generation"],
+        2
+    );
+    let receipt = sql_query(
+        "SELECT s.applied_generation, s.watermark,
+                r.delete_after BETWEEN now() + interval '23 hours 59 minutes' AND now() + interval '24 hours'
+                  AS retired_for_one_day
+         FROM mp_search.index_state s
+         JOIN mp_search.retired_index r USING (tenant_id, index) WHERE s.tenant_id = $1 AND r.generation = 0",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .get_result::<RebuildReceipt>(&mut active.pool.get().unwrap())
+    .unwrap();
+    assert_eq!((receipt.applied_generation, receipt.watermark), (1, 2));
+    assert!(receipt.retired_for_one_day);
+    assert_eq!(worker.tick(&rebuild).await.unwrap(), 0);
+    assert!(engine
+        .get_document(&old.name, &Uuid::from_u128(1).to_string())
+        .await
+        .is_ok());
+    sql_query("UPDATE mp_search.retired_index SET delete_after = now() - interval '1 second'")
+        .execute(&mut active.pool.get().unwrap())
+        .unwrap();
+    assert_eq!(worker.tick(&rebuild).await.unwrap(), 1);
+    let response = reqwest::Client::new()
+        .get(format!("{url}/collections/{}", old.name))
+        .header("X-TYPESENSE-API-KEY", key)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::NOT_FOUND);
+    assert_eq!(
+        engine.get_alias(&alias).await.unwrap().as_deref(),
+        Some(staged.as_str())
+    );
+    handle.stop(true).await;
+    server.await.unwrap().unwrap();
+}
+
+#[derive(QueryableByName)]
+struct PublicationState {
+    #[diesel(sql_type = BigInt)]
+    applied_generation: i64,
+    #[diesel(sql_type = BigInt)]
+    watermark: i64,
+    #[diesel(sql_type = Nullable<BigInt>)]
+    switch_generation: Option<i64>,
+    #[diesel(sql_type = Bool)]
+    switch_rollback: bool,
+    #[diesel(sql_type = Nullable<Text>)]
+    last_rebuild_error: Option<String>,
+}
+
+/// Reads the committed publication receipt after a tick.
+fn publication_state(ctx: &WorkerCtx, tenant: Uuid) -> PublicationState {
+    sql_query(
+        "SELECT applied_generation, watermark, switch_generation, switch_rollback, last_rebuild_error
+         FROM mp_search.index_state WHERE tenant_id = $1 AND index = 'orgs'",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .get_result(&mut ctx.pool.get().unwrap())
+    .unwrap()
+}
+
+/// Rejects replay after the alias has changed and verifies rollback before allowing retry.
+#[actix_web::test]
+async fn should_restore_old_alias_after_post_switch_replay_fails() {
+    let tenant = Uuid::new_v4();
+    let (active, ctx) = rebuild_fixture(tenant);
+    let kind = IndexKind::Orgs;
+    let alias = kind.alias(PREFIX, tenant);
+    let engine = engine("TYPESENSE", SearchBackend::Typesense).await;
+    let old = projection_schema(kind, PREFIX, tenant, 0, &[]).unwrap();
+    engine.create_index(&old).await.unwrap();
+    engine.swap_alias(&alias, &old.name).await.unwrap();
+    {
+        let mut conn = active.pool.get().unwrap();
+        add_org(&mut conn, tenant, 1);
+        add_org(&mut conn, tenant, 2);
+        enqueue(&mut conn, tenant, Uuid::from_u128(1), "upsert", 1);
+        request_rebuild(&mut conn, tenant, kind).unwrap();
+    }
+    let indexer = SearchIndexer::new(engine.clone(), redis_fixture(), PREFIX.into(), Vec::new());
+    assert_eq!(indexer.tick(&active).await.unwrap(), 1);
+    let gate = Arc::new(ImportGate {
+        path: format!("/aliases/{alias}"),
+        method: "PUT",
+        reject: false,
+        on_match: 0,
+        after_forwarding: false,
+        arrived: Notify::new(),
+        release: Notify::new(),
+        imports: AtomicUsize::new(0),
+    });
+    let replacement = kind.physical_name(PREFIX, tenant, 1);
+    let rejection = Arc::new(ImportGate {
+        path: format!("/collections/{replacement}/documents/import"),
+        method: "POST",
+        reject: true,
+        on_match: 1,
+        after_forwarding: false,
+        arrived: Notify::new(),
+        release: Notify::new(),
+        imports: AtomicUsize::new(0),
+    });
+    let lost_rollback = Arc::new(ImportGate {
+        path: format!("/aliases/{alias}"),
+        method: "PUT",
+        reject: true,
+        on_match: 0,
+        after_forwarding: true,
+        arrived: Notify::new(),
+        release: Notify::new(),
+        imports: AtomicUsize::new(0),
+    });
+    let (url, key, _, server) =
+        observed_typesense(vec![gate.clone(), rejection.clone(), lost_rollback]);
+    let handle = server.handle();
+    let server = actix_web::rt::spawn(server);
+    let worker = Arc::new(SearchRebuilder::new(
+        engine_at(&url, &key, SearchBackend::Typesense).await,
+        redis_fixture(),
+        PREFIX.into(),
+        Vec::new(),
+    ));
+    let (worker_task, worker_ctx) = (worker.clone(), ctx.clone());
+    let mut tick = tokio::spawn(async move { worker_task.tick(&worker_ctx).await });
+    tokio::select! {
+        result = &mut tick => panic!("rebuild ended before publication: {result:?}"),
+        result = tokio::time::timeout(std::time::Duration::from_secs(20), gate.arrived.notified()) => {
+            result.expect("alias update did not arrive");
+        }
+    }
+    {
+        let mut conn = active.pool.get().unwrap();
+        for n in 3..=4u32 {
+            add_org(&mut conn, tenant, n);
+            enqueue(
+                &mut conn,
+                tenant,
+                Uuid::from_u128(u128::from(n)),
+                "upsert",
+                i64::from(n),
+            );
+        }
+    }
+    gate.release.notify_one();
+    assert!(tick.await.unwrap().is_err());
+    assert_eq!(rejection.imports.load(Ordering::Relaxed), 2);
+    assert_eq!(
+        gate.imports.load(Ordering::Relaxed),
+        2,
+        "switch plus rollback"
+    );
+    assert_eq!(
+        engine.get_alias(&alias).await.unwrap().as_deref(),
+        Some(old.name.as_str())
+    );
+    let state = publication_state(&ctx, tenant);
+    assert_eq!((state.applied_generation, state.watermark), (0, 1));
+    assert_eq!(state.switch_generation, Some(1));
+    assert!(state.switch_rollback);
+    assert!(state.last_rebuild_error.is_some());
+    assert_eq!(worker.tick(&ctx).await.unwrap(), 1);
+    let response = reqwest::Client::new()
+        .get(format!("{url}/collections/{replacement}"))
+        .header("X-TYPESENSE-API-KEY", key)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::NOT_FOUND);
+    let state = publication_state(&ctx, tenant);
+    assert_eq!((state.applied_generation, state.watermark), (0, 1));
+    assert!(state.switch_generation.is_none());
+    assert!(!state.switch_rollback);
+    assert!(state.last_rebuild_error.is_some());
+
+    assert_eq!(worker.tick(&ctx).await.unwrap(), 1);
+    let state = publication_state(&ctx, tenant);
+    assert_eq!((state.applied_generation, state.watermark), (1, 3));
+    assert!(state.last_rebuild_error.is_none());
+    handle.stop(true).await;
+    server.await.unwrap().unwrap();
+}
+
+/// An unknown swap receipt keeps its journal and preserves the possible active index.
+#[actix_web::test]
+async fn should_reconcile_an_alias_swap_with_a_lost_receipt() {
+    let tenant = Uuid::new_v4();
+    let (active, ctx) = rebuild_fixture(tenant);
+    let kind = IndexKind::Orgs;
+    let alias = kind.alias(PREFIX, tenant);
+    let engine = engine("TYPESENSE", SearchBackend::Typesense).await;
+    let old = projection_schema(kind, PREFIX, tenant, 0, &[]).unwrap();
+    engine.create_index(&old).await.unwrap();
+    engine.swap_alias(&alias, &old.name).await.unwrap();
+    request_rebuild(&mut active.pool.get().unwrap(), tenant, kind).unwrap();
+    let gate = Arc::new(ImportGate {
+        path: format!("/aliases/{alias}"),
+        method: "PUT",
+        reject: true,
+        on_match: 0,
+        after_forwarding: true,
+        arrived: Notify::new(),
+        release: Notify::new(),
+        imports: AtomicUsize::new(0),
+    });
+    let (url, key, _, server) = observed_typesense(vec![gate]);
+    let handle = server.handle();
+    let server = actix_web::rt::spawn(server);
+    let worker = SearchRebuilder::new(
+        engine_at(&url, &key, SearchBackend::Typesense).await,
+        redis_fixture(),
+        PREFIX.into(),
+        Vec::new(),
+    );
+    assert!(worker.tick(&ctx).await.is_err());
+    let replacement = kind.physical_name(PREFIX, tenant, 1);
+    assert_eq!(
+        engine.get_alias(&alias).await.unwrap().as_deref(),
+        Some(replacement.as_str())
+    );
+    assert_eq!(publication_state(&ctx, tenant).switch_generation, Some(1));
+    {
+        let mut conn = active.pool.get().unwrap();
+        add_org(&mut conn, tenant, 1);
+        enqueue(&mut conn, tenant, Uuid::from_u128(1), "upsert", 1);
+    }
+    let indexer = SearchIndexer::new(engine.clone(), redis_fixture(), PREFIX.into(), Vec::new());
+    assert_eq!(indexer.tick(&active).await.unwrap(), 1);
+    assert!(matches!(
+        engine
+            .get_document(&alias, &Uuid::from_u128(1).to_string())
+            .await,
+        Err(SearchError::DocumentNotFoundError { .. })
+    ));
+    assert_eq!(worker.tick(&ctx).await.unwrap(), 1);
+    assert_eq!(publication_state(&ctx, tenant).applied_generation, 1);
+    assert_eq!(
+        engine
+            .get_document(&alias, &Uuid::from_u128(1).to_string())
+            .await
+            .unwrap()["name"],
+        "Org 1"
+    );
+    handle.stop(true).await;
+    server.await.unwrap().unwrap();
+}
+
+/// Resumes from a Meilisearch alias already switched by a worker that lost its database receipt.
+#[cfg(feature = "search-meilisearch")]
+#[tokio::test]
+async fn should_resume_a_published_meilisearch_generation_from_the_journal() {
+    let tenant = Uuid::new_v4();
+    let (_, ctx) = rebuild_fixture(tenant);
+    let kind = IndexKind::Orgs;
+    let alias = kind.alias(PREFIX, tenant);
+    let engine = engine("MEILISEARCH", SearchBackend::Meilisearch).await;
+    let worker = SearchRebuilder::new(engine.clone(), redis_fixture(), PREFIX.into(), Vec::new());
+    let old = projection_schema(kind, PREFIX, tenant, 0, &[]).unwrap();
+    engine.create_index(&old).await.unwrap();
+    engine.swap_alias(&alias, &old.name).await.unwrap();
+    request_rebuild(&mut ctx.pool.get().unwrap(), tenant, kind).unwrap();
+    assert_eq!(worker.prepare(&ctx, tenant, kind, 1).await.unwrap(), 0);
+    sql_query("UPDATE mp_search.index_state SET switch_generation = 1, switch_previous = 0, switch_checkpoint = 0 WHERE tenant_id = $1")
+        .bind::<SqlUuid, _>(tenant).execute(&mut ctx.pool.get().unwrap()).unwrap();
+    let replacement = kind.physical_name(PREFIX, tenant, 1);
+    engine.swap_alias(&alias, &replacement).await.unwrap();
+    {
+        let mut conn = ctx.pool.get().unwrap();
+        add_org(&mut conn, tenant, 1);
+        enqueue(&mut conn, tenant, Uuid::from_u128(1), "upsert", 1);
+    }
+    assert_eq!(worker.tick(&ctx).await.unwrap(), 1);
+    let state = publication_state(&ctx, tenant);
+    assert_eq!((state.applied_generation, state.watermark), (1, 1));
+    assert!(state.switch_generation.is_none());
+    assert!(state.last_rebuild_error.is_none());
+    assert_eq!(
+        engine
+            .get_document(&alias, &Uuid::from_u128(1).to_string())
+            .await
+            .unwrap()["name"],
+        "Org 1"
+    );
+    request_rebuild(&mut ctx.pool.get().unwrap(), tenant, kind).unwrap();
+    assert_eq!(worker.tick(&ctx).await.unwrap(), 1);
+    assert_eq!(publication_state(&ctx, tenant).applied_generation, 2);
+    assert_eq!(
+        engine.get_alias(&alias).await.unwrap().as_deref(),
+        Some(kind.physical_name(PREFIX, tenant, 2).as_str())
+    );
+    assert_eq!(
+        engine
+            .get_document(&alias, &Uuid::from_u128(1).to_string())
+            .await
+            .unwrap()["name"],
+        "Org 1"
+    );
 }
 
 /// Retries an interrupted replacement and rejects an attempt to replace a published generation.

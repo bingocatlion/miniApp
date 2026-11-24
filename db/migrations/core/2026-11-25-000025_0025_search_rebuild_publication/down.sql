@@ -1,0 +1,9 @@
+DROP TABLE mp_search.retired_index;
+ALTER TABLE mp_search.index_state
+  DROP CONSTRAINT search_rebuild_switch_complete,
+  DROP COLUMN applied_generation,
+  DROP COLUMN switch_generation,
+  DROP COLUMN switch_previous,
+  DROP COLUMN switch_checkpoint,
+  DROP COLUMN switch_rollback,
+  DROP COLUMN last_rebuild_error;

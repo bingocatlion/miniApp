@@ -2,7 +2,7 @@
 
 use chrono::{DateTime, TimeDelta, Utc};
 use diesel::pg::PgConnection;
-use diesel::sql_types::{Array, BigInt, Integer, Text, Timestamptz, Uuid as SqlUuid};
+use diesel::sql_types::{Array, BigInt, Bool, Integer, Text, Timestamptz, Uuid as SqlUuid};
 use diesel::{sql_query, Connection, OptionalExtension, QueryableByName, RunQueryDsl};
 use uuid::Uuid;
 
@@ -15,6 +15,68 @@ pub const MAX_SEARCH_BATCH: usize = 500;
 /// Attempts after which a row is marked processed and treated as a dead letter.
 pub const SEARCH_MAX_ATTEMPTS: i32 = 10;
 const OUTAGE_DELAY: TimeDelta = TimeDelta::seconds(30);
+
+/// Holds a tenant/index lock until the surrounding fenced transaction finishes.
+pub(super) fn try_scope(
+    conn: &mut PgConnection,
+    tenant: Uuid,
+    kind: IndexKind,
+) -> Result<bool, RepositoryError> {
+    #[derive(QueryableByName)]
+    struct ScopeLock {
+        #[diesel(sql_type = Bool)]
+        acquired: bool,
+    }
+    Ok(sql_query(
+        "SELECT pg_try_advisory_xact_lock(hashtextextended('mp.search:' || $1::uuid::text || ':' || $2, 0)) AS acquired",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<Text, _>(kind.as_str())
+    .get_result::<ScopeLock>(conn)?.acquired)
+}
+
+/// Prevents ordinary delivery from passing a durable switch or rollback between worker ticks.
+pub(super) fn try_delivery_scope(
+    conn: &mut PgConnection,
+    tenant: Uuid,
+    kind: IndexKind,
+) -> Result<bool, RepositoryError> {
+    if !try_scope(conn, tenant, kind)? {
+        return Ok(false);
+    }
+    #[derive(QueryableByName)]
+    struct Availability {
+        #[diesel(sql_type = Bool)]
+        available: bool,
+    }
+    Ok(sql_query(
+        "SELECT NOT EXISTS (SELECT 1 FROM mp_search.index_state
+         WHERE tenant_id = $1 AND index = $2 AND switch_generation IS NOT NULL) AS available",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<Text, _>(kind.as_str())
+    .get_result::<Availability>(conn)?
+    .available)
+}
+
+/// Reads the committed high ID after a scope is fenced from regular delivery.
+///
+/// A writer still in flight retains its pending row for delivery after the fence.
+pub(super) fn visible_watermark(conn: &mut PgConnection) -> Result<i64, RepositoryError> {
+    #[derive(QueryableByName)]
+    struct Watermark {
+        #[diesel(sql_type = BigInt)]
+        id: i64,
+    }
+    sql_query(
+        "SELECT COALESCE((SELECT max(id) FROM mp_search.search_outbox), 0) AS id
+         WHERE current_setting('transaction_isolation') = 'read committed'",
+    )
+    .get_result::<Watermark>(conn)
+    .optional()?
+    .map(|watermark| watermark.id)
+    .ok_or_else(|| RepositoryError::Validation("search checkpoint requires READ COMMITTED".into()))
+}
 
 /// A durable outbox intent selected for delivery or reconstruction.
 #[derive(QueryableByName)]
@@ -39,25 +101,10 @@ pub struct PendingProjection {
 /// outer transaction. An in-flight writer causes immediate failure so the caller
 /// can retry without keeping the outbox locked.
 pub fn rebuild_checkpoint(conn: &mut PgConnection) -> Result<i64, RepositoryError> {
-    #[derive(QueryableByName)]
-    struct Checkpoint {
-        #[diesel(sql_type = BigInt)]
-        id: i64,
-    }
-
     let checkpoint = conn.transaction::<_, RepositoryError, _>(|db| {
         // Sequence IDs can be allocated in one order and committed in another.
         sql_query("LOCK TABLE mp_search.search_outbox IN SHARE MODE NOWAIT").execute(db)?;
-        let checkpoint = sql_query(
-            "SELECT COALESCE((SELECT max(id) FROM mp_search.search_outbox), 0) AS id
-             WHERE current_setting('transaction_isolation') = 'read committed'",
-        )
-        .get_result::<Checkpoint>(db)
-        .optional()?
-        .ok_or_else(|| {
-            RepositoryError::Validation("search checkpoint requires READ COMMITTED".into())
-        })?;
-        Ok(checkpoint.id)
+        visible_watermark(db)
     })?;
     tracing::debug!(checkpoint, "captured committed search outbox checkpoint");
     Ok(checkpoint)
