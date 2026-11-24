@@ -5,6 +5,32 @@
 use std::path::{Path, PathBuf};
 use tokio::io::AsyncReadExt;
 
+/// Tests object existence while preserving authorization and transport failures.
+#[cfg(feature = "s3-storage")]
+pub(super) async fn s3_object_exists(
+    client: &aws_sdk_s3::Client,
+    bucket: &str,
+    file_id: &str,
+) -> Result<bool, super::StorageError> {
+    match client
+        .head_object()
+        .bucket(bucket)
+        .key(file_id)
+        .send()
+        .await
+    {
+        Ok(_) => Ok(true),
+        Err(error)
+            if error
+                .as_service_error()
+                .is_some_and(|error| error.is_not_found()) =>
+        {
+            Ok(false)
+        }
+        Err(error) => Err(super::StorageError::S3Error(error.to_string())),
+    }
+}
+
 /// 计算数据的 MD5 哈希值
 pub fn calculate_md5(data: &[u8]) -> String {
     let digest = md5::compute(data);

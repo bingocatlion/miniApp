@@ -114,10 +114,10 @@ impl FileService {
         .map(|b| b.name.clone())
         .ok_or_else(|| "no bucket configured".to_string())?;
         self.storage
-            .exists(&bucket, ".mp-health")
+            .exists(&bucket, ".probe")
             .await
             .map(|_| ())
-            .map_err(|e| e.to_string())
+            .map_err(|_| "storage backend unavailable".to_string())
     }
 
     /// 获取文件系统配置 (用于客户端)

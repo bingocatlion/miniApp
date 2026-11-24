@@ -7,6 +7,62 @@ use mp_server::middleware::{HttpRateLimitConfig, HttpRateLimiter};
 use std::sync::Arc;
 use std::time::Duration;
 
+#[cfg(all(feature = "diesel-backend", feature = "s3-storage"))]
+#[path = "support/pg_test_db.rs"]
+mod pg_test_db;
+
+/// A loopback proxy whose shutdown ends every connection to a disposable fixture.
+#[cfg(all(feature = "diesel-backend", feature = "s3-storage"))]
+struct FixtureProxy {
+    address: std::net::SocketAddr,
+    task: tokio::task::JoinHandle<()>,
+}
+
+#[cfg(all(feature = "diesel-backend", feature = "s3-storage"))]
+impl FixtureProxy {
+    /// Opens a dedicated address so the test can disconnect one dependency independently.
+    async fn start(upstream: std::net::SocketAddr) -> Self {
+        use tokio::{
+            io::copy_bidirectional,
+            net::{TcpListener, TcpStream},
+            task::JoinSet,
+        };
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move {
+            let mut connections = JoinSet::new();
+            loop {
+                tokio::select! {
+                    accepted = listener.accept() => {
+                        let Ok((mut client, _)) = accepted else { break };
+                        connections.spawn(async move {
+                            if let Ok(mut server) = TcpStream::connect(upstream).await {
+                                let _ = copy_bidirectional(&mut client, &mut server).await;
+                            }
+                        });
+                    }
+                    _ = connections.join_next(), if !connections.is_empty() => {}
+                }
+            }
+        });
+        Self { address, task }
+    }
+
+    /// Closes the listener and stops all accepted connections.
+    async fn stop(mut self) {
+        self.task.abort();
+        assert!((&mut self.task).await.unwrap_err().is_cancelled());
+    }
+}
+
+#[cfg(all(feature = "diesel-backend", feature = "s3-storage"))]
+impl Drop for FixtureProxy {
+    /// Cleans up the fixture even if an assertion panics.
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
 fn fixed(name: &'static str, state: ProbeState) -> Arc<dyn ReadinessProbe> {
     Arc::new(FnProbe::new(
         name,
@@ -147,6 +203,67 @@ async fn should_return_503_when_db_down() {
         !error.contains("mp:x@"),
         "no credentials in the error: {error}"
     );
+}
+
+/// Missing objects stay healthy. A stopped MinIO route fails both S3 modes through real HTTP readiness.
+#[cfg(all(feature = "diesel-backend", feature = "s3-storage"))]
+#[actix_web::test]
+async fn should_return_503_when_minio_is_unreachable() {
+    use mp_server::{
+        config::{
+            BucketConfig, BucketPolicy, FileSystemConfig, S3StorageConfig, StorageModeConfig,
+        },
+        repository::diesel_impl::DieselFileRepository,
+        services::FileService,
+        storage::create_storage_backend,
+    };
+    let url = std::env::var("MP_TEST_S3_ENDPOINT").expect("throwaway MinIO");
+    let endpoint = reqwest::Url::parse(&url).unwrap();
+    assert_eq!(endpoint.host_str(), Some("127.0.0.1"));
+    let upstream = ([127, 0, 0, 1], endpoint.port().expect("fixture port")).into();
+    let pool = pg_test_db::fresh_pool("storage_ready", 1);
+    for mode in [StorageModeConfig::ProxyS3, StorageModeConfig::DirectS3] {
+        let proxy = FixtureProxy::start(upstream).await;
+        let bucket = format!("readiness-{}", uuid::Uuid::new_v4().simple());
+        let secret = std::env::var("MP_TEST_S3_SECRET_KEY")
+            .unwrap_or_else(|_| "mp_test_only_password".into());
+        let config = FileSystemConfig {
+            storage_mode: mode,
+            s3: S3StorageConfig {
+                endpoint: format!("http://{}", proxy.address),
+                access_key: std::env::var("MP_TEST_S3_ACCESS_KEY")
+                    .unwrap_or_else(|_| "mp_test_only".into())
+                    .into(),
+                secret_key: secret.clone().into(),
+                buckets: vec![BucketConfig {
+                    name: bucket.clone(),
+                    policy: BucketPolicy::Private,
+                }],
+                ..S3StorageConfig::default()
+            },
+            ..FileSystemConfig::default()
+        };
+        let backend = create_storage_backend(&config);
+        let files = FileService::new(
+            backend.clone(),
+            config,
+            Arc::new(DieselFileRepository::new(pool.clone())),
+            None,
+        );
+        files.init().await.expect("MinIO bucket initialization");
+        assert!(!backend.exists(&bucket, ".probe").await.unwrap());
+        let probe = health::storage_probe(Arc::new(tokio::sync::RwLock::new(files)));
+        let (status, body) = get_ready(healthy_except("storage", probe.clone())).await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["checks"]["storage"]["status"], "ok");
+
+        proxy.stop().await;
+        assert!(backend.exists(&bucket, ".probe").await.is_err());
+        let (status, body) = get_ready(healthy_except("storage", probe)).await;
+        assert_eq!(status, 503, "{body}");
+        assert_eq!(body["checks"]["storage"]["status"], "down");
+        assert!(!body.to_string().contains(&secret));
+    }
 }
 
 #[actix_web::test]

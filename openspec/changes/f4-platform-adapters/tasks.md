@@ -6,12 +6,14 @@
 - [x] 1.2 实现 `adapters::validate`：值非法或所需 feature 未编译时返回含配置键与 feature 名的错误并在 `main.rs` 启动序列中调用；验证：L2 `should_fail_startup_when_backend_feature_missing`（以 `--no-default-features` 构建配置 `direct_s3`）通过
   - 启动进程验证缺少 S3 feature 的 direct 和 proxy 模式、未知配置、Redis 与 NATS 的缺失 feature。另验证编译进当前进程的选择通过校验。
 - [ ] 1.3 就绪检查接入 `storage`、`audit`（阻塞）与 `redis`、`search`、`analytics`（`degraded` 不阻塞）的各适配器健康探针；依赖：f2 任务 5.14；验证：L2 依赖逐个停机时 `/ready` 状态码与 `checks` 字段符合 spec
+  - 已用真实 MinIO 验证存储探针可达时为 200，断开后为 503。审计与 Redis 的完整验收继续跟踪。
 - [ ] 1.4 写入 design.md「Migration Plan」第 2 步配置键到 `config/default.toml`、`config/development.toml` 与部署文档样例；验证：`config_load_test` 读取默认配置文件无缺键
 
 ## 2. 对象存储：后端一致性与对象键（第 11 周，BE2）
 - [ ] 2.1 把上游 `storage_integration_test` / `storage_parity_contract_test` 改写为 `tests/contract/storage.rs` 的工厂化契约测试（依赖：f2 任务 4.3），覆盖 spec 所列全部操作，`local` 与 MinIO（`proxy_s3`、`direct_s3`）三后端实例化；验证：`test-env.sh run -- cargo test --test storage_contract_test` 三后端全绿
 - [ ] 2.2 实现 `ObjectKey::{package, user_file, export}` 构造器（显式租户参数），替换代码中手拼对象键；验证：L0 键格式用例与 `grep -rn '"packages/' crates/` 只出现在构造器内
-- [ ] 2.3 将存储不可达纳入就绪检查 `.probe`；验证：L2 MinIO 停机时 `/ready` 503 且 `checks.storage` 失败
+- [x] 2.3 将存储不可达纳入就绪检查 `.probe`；验证：L2 MinIO 停机时 `/ready` 503 且 `checks.storage` 失败
+  - 本机隔离 MinIO 通过受控连接供 proxy 和 direct S3 使用。缺少探针对象时为 200，断开 MinIO 连接后为 503 且 `checks.storage.status=down`。
 
 ## 3. CDN 签名 URL（第 11 周，BE2）
 - [ ] 3.1 实现 `CdnSigner::sign`（`exp` 60s 向上取整、HMAC 规范串、未配置 CDN 时回落存储预签名）与 `verify`；验证：L0 `exp` 取整（1000s + 600 → 1620）、同分钟同 URL、回落分支 600s 后被拒（MF-17）通过

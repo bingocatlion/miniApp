@@ -38,3 +38,4 @@
 | 2026-11-25 | BF-20261125-04 | 搜索适配器未确认物理索引删除结果 | mp-server 搜索适配器 | Typesense 将集合缺失映射成 500，Meilisearch 在异步删除完成前返回成功 | 双引擎物理索引删除契约 | [详情](docs/bugfix/BugFix-20261125-search-index-deletion-receipt.md) |
 | 2026-11-25 | BF-20261125-05 | 重建别名回执丢失后的发布恢复 | mp-server 搜索 worker | 切换响应错误不能证明远端有没有执行切换 | 原生 Typesense 切换和回滚回执丢失契约 | [详情](docs/bugfix/BugFix-20261125-search-alias-uncertain-receipt.md) |
 | 2026-11-25 | BF-20261125-06 | 存储选择缺少对应 Cargo feature 时没有在启动阶段被拒绝 | mp-server 配置与启动 | 启动校验只覆盖搜索和分析，存储工厂对缺少 S3 支持的构建有本地降级分支 | `should_fail_startup_when_backend_feature_missing` | [详情](docs/bugfix/BugFix-20261125-storage-startup-feature-gate.md) |
+| 2026-11-25 | BF-20261125-07 | 对象存储断开时仍报告 ready | mp-server S3 存储与就绪检查 | 两种 S3 实现用 `is_ok()` 把连接及授权错误合并成对象缺失 | `should_return_503_when_minio_is_unreachable` | [详情](docs/bugfix/BugFix-20261125-minio-readiness-not-found.md) |

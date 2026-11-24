@@ -270,16 +270,7 @@ impl StorageBackend for DirectS3StorageBackend {
 
     async fn exists(&self, bucket: &str, file_id: &str) -> Result<bool, StorageError> {
         self.validate_bucket(bucket)?;
-
-        let result = self
-            .client
-            .head_object()
-            .bucket(bucket)
-            .key(file_id)
-            .send()
-            .await;
-
-        Ok(result.is_ok())
+        super::utils::s3_object_exists(&self.client, bucket, file_id).await
     }
 
     async fn get_size(&self, bucket: &str, file_id: &str) -> Result<u64, StorageError> {

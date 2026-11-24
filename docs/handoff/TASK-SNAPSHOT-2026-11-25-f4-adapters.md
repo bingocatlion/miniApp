@@ -3,3 +3,5 @@
 2026-11-25 完成 1.1。RED 中环境变量未进入统一选择器，高层旧配置也未覆盖低层新配置。GREEN 验证六类环境变量、默认和环境文件、本地覆盖、扁平环境变量与 `APP__*` 的优先级，以及现有存储、搜索、分析和审计调用方读取到同一个选择。默认构建的库测试和配置、搜索及分析启动契约共 362 项通过。存储、缓存、消息总线和审计的 feature 校验继续在 1.2 跟踪。
 
 2026-11-25 完成 1.2。RED 中 `--no-default-features` 进程接收 `direct_s3` 后直到 i18n 初始化才失败。GREEN 验证 `direct_s3` 与 `proxy_s3` 在依赖初始化前以 2 退出并指明 `s3-storage`。未知配置值、Redis 与 NATS feature 缺失也按相同方式报告。默认构建 365 项、无默认 feature 构建 5 项和启用 Redis 与 NATS feature 的配置契约 4 项通过。 [BF-20261125-06](../bugfix/BugFix-20261125-storage-startup-feature-gate.md)
+
+2026-11-25 完成 2.3。RED 中真实 MinIO 的连接关闭后，`exists` 仍返回 `Ok(false)`。GREEN 用隔离 MinIO 验证 proxy S3 和 direct S3 在 `.probe` 不存在时返回 200，断线后返回 503 且存储检查为 `down`。默认库测试、就绪和存储共 373 项通过。该证据计入 1.3 的存储部分。 [BF-20261125-07](../bugfix/BugFix-20261125-minio-readiness-not-found.md)
