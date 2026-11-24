@@ -64,6 +64,8 @@ mod tenant_app_mapping;
 #[cfg(feature = "diesel-backend")]
 pub mod tenant_tx;
 #[cfg(feature = "diesel-backend")]
+pub mod upload_session;
+#[cfg(feature = "diesel-backend")]
 mod user;
 
 #[cfg(all(feature = "diesel-backend", feature = "im"))]

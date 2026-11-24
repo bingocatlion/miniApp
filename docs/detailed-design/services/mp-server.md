@@ -303,6 +303,8 @@ Source 映射：search 的完成标记为 `processed_at`，analytics 为 `flushe
 
 `upload_session` 过期由 `upload_session_reaper` 处理（state-machines §9）。
 
+业务代码通过 `repository::diesel_impl::upload_session::UploadSessionRepository` 操作该表。例如 `UploadSessionRepository::create(conn, tenant_id, &draft)?` 返回带 UUIDv7 的 `open` 会话，`UploadSessionRepository::find(conn, tenant_id, session.id)?` 按相同租户读回。完成业务校验后，调用 `UploadSessionRepository::transition_open(conn, tenant_id, session.id, UploadSessionState::Completed)?`。返回 `None` 表示当前租户中没有这条开放会话。调用方可再读当前状态以处理重试。
+
 `StorageBackend::generate_presigned_{upload,download,part}_url` 返回客户端直接请求的 HTTP 方法、URL 与过期时间。直连 S3 返回原生 URL。配置应用签名的本地与代理 S3 将 URL 发往 `/api/v1/storage/transfer`，读取用 GET，写对象或分片用 PUT，分片响应返回 `ETag`。入口先校验签名和作用域，再访问存储。上传体受文件大小配置限制。部署参数见 `ops/deployment.md` §7。
 
 ### 14.2 KV 同步 `store`（`open.store.sync.push/pull`，可选能力，P5）

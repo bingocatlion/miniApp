@@ -40,6 +40,8 @@
 
 `UploadSessionService{create, complete, abort}` 只依赖 `StorageBackend` 与 `upload_session` 仓储，用途（`package` / `user_file` / `sticker` / `export`）决定上限与对象键模板；业务侧（MVP1 包上传、MVP3 `open.files.*`）在完成回调内写 `files` 行与配额。完成接口对已 `completed` 会话幂等返回首次结果（便于客户端重试）。`upload_session_reaper` 用 f2 的 worker 框架。
 
+仓储使用现有 `mp_file.upload_session`，与其他 PostgreSQL 仓储放在 `mp-server` 的 Diesel 实现中。创建、读取与终态迁移接收显式租户，通过 `TenantTx` 设置事务内租户并在 SQL 中绑定租户字段。终态迁移以单条 SQL 从 `open` 原子更新，便于上层处理重试和竞争。分片与内容校验由存储服务完成。
+
 ### D-4 CDN 签名密钥环与可共享的校验向量
 
 `CdnSigner` 持有 `KeyRing{current, previous: Option<(key, retire_at)>}`，签名只用 `current`，`verify` 两把都试（供测试与边缘函数参考实现）。仓库提交 `docs/contracts/fixtures/cdn-sign-vectors.json`，边缘函数（运维）按同一向量自测。`exp` 向上取整到 60s 边界以提升 CDN 命中（`mp-dist.md` §6）。

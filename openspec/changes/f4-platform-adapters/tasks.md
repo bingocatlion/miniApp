@@ -31,7 +31,8 @@
 - [ ] 3.5 把 f3 清单的 `packageUrl` 与 Web `webBaseUrl` 从存储预签名切换到 `CdnSigner`；依赖：f3 任务 11.5、本组 3.1–3.3；验证：MF-12、MF-17 在 CDN 模式下通过，未配置 CDN 时仍回落预签名
 
 ## 4. 分片上传会话与配额计量（第 11–12 周，BE2）
-- [ ] 4.1 实现 `UploadSessionRepository`；依赖：f2 任务 6.6；验证：CT-34 `upload_session_repository_postgres_contract_test` 含 RLS 共有用例与状态迁移通过
+- [x] 4.1 实现 `UploadSessionRepository`；依赖：f2 任务 6.6；验证：CT-34 `upload_session_repository_postgres_contract_test` 含 RLS 共有用例与状态迁移通过
+  - 在 PostgreSQL 的 `mp_file_app` 角色下验证创建、读取、无租户读写限制、跨租户隔离、三种终态和并发竞争。SQL 捕获确认每个仓储方法显式绑定租户。缺片完成请求的 1603 验收在 4.3 跟踪。
 - [ ] 4.2 实现 `UploadSessionService::create`（分片 5–64 MiB 默认 8 MiB、按用途上限、24h、每分片 1h 预签名 URL）；验证：L1 分片过小 1001、包 101 MB 1601、20 MiB 得 3 个 URL 三个用例通过
 - [ ] 4.3 实现 `complete`（分片齐全、大小一致、sha256 校验、已 completed 幂等、非 open 1001 `session_not_open`）与 `abort`；验证：L2 缺分片 1603 且仍 open、sha256 不符删除对象、重复完成不重复累加三个用例通过
 - [ ] 4.4 实现 `upload_session_reaper` worker（过期 → expired + 中止底层分片，每批 ≤ 1000）；依赖：f2 任务 10.1–10.4；验证：L2 可推进时钟 24h+1min 后会话 expired 且 MinIO 无未完成分片上传
