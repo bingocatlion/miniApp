@@ -123,23 +123,36 @@ PARTITION BY (toYYYYMM(ts))
 ORDER BY (tenant_id, app_id, event, ts)
 TTL toDateTime(ts) + toIntervalDay(retention_days);
 
-CREATE MATERIALIZED VIEW mp_dau_mv ENGINE = ReplicatedAggregatingMergeTree
+CREATE MATERIALIZED VIEW mp_dau_mv ON CLUSTER '{cluster}' ENGINE = ReplicatedAggregatingMergeTree
 PARTITION BY toYYYYMM(day) ORDER BY (tenant_id, app_id, host_app_id, day) AS
-SELECT tenant_id, app_id, host_app_id, toDate(ts) AS day, uniqState(device_hash) AS devices
+SELECT tenant_id, app_id, host_app_id, toDate(ts) AS day, uniqExactState(device_hash) AS devices
 FROM mp_events WHERE event = 'MiniAppLaunch' GROUP BY tenant_id, app_id, host_app_id, day;
 
-CREATE MATERIALIZED VIEW mp_launch_mv ENGINE = ReplicatedSummingMergeTree
+CREATE MATERIALIZED VIEW mp_launch_mv ON CLUSTER '{cluster}' ENGINE = ReplicatedSummingMergeTree
 PARTITION BY toYYYYMM(day) ORDER BY (tenant_id, app_id, host_app_id, version_code, day) AS
 SELECT tenant_id, app_id, host_app_id, version_code, toDate(ts) AS day, count() AS launches
 FROM mp_events WHERE event = 'MiniAppLaunch' GROUP BY tenant_id, app_id, host_app_id, version_code, day;
 
-CREATE TABLE mp_flush_log (flushed_at DateTime, last_id UInt64) ENGINE = ReplicatedReplacingMergeTree ORDER BY tuple();
+CREATE TABLE mp_flush_log ON CLUSTER '{cluster}' (flushed_at DateTime, last_id UInt64)
+ENGINE = ReplicatedReplacingMergeTree ORDER BY tuple();
 ```
 
+- `ClickHouseAnalyticsStore::open(client, cluster)` 在已建数据库中初始化四个对象。单节点与集群共用列定义、分区和排序。DAU 物化视图使用精确去重，与 DuckDB 的 distinct 计数对齐。
+- 当前 Rust 驱动使用 LZ4 压缩块。`ClickHouseAnalyticsStore` 显式请求 LZ4，`health()` 读取实际响应。
 - 分区决策：架构 §Q 草图为 `PARTITION BY (tenant_id, toYYYYMM(ts))`；本设计改为仅按月分区、`tenant_id` 进排序键首位，避免租户数 × 月数导致分区爆炸（ClickHouse 建议分区数 < 1000）。租户删除用 `ALTER TABLE … DELETE WHERE tenant_id=`（轻量删除）。
 - TTL 按套餐：分区只按月（R25），写入时携带 `retention_days = plan.analytics_retention_days`（列级 TTL 表达式引用该列），套餐变更只影响新数据。
 - 只读导出用户（企业版）：`CREATE ROW POLICY tenant_rp ON mp_events FOR SELECT USING tenant_id = {tenant} TO ro_{tenant}`。
 - 写入：`clickhouse` crate `insert` 批量；`insert_deduplication_token = "{first_id}-{last_id}"` 提供服务端幂等，再辅以 `mp_flush_log`。
+
+```rust
+use mp_server::analytics::ClickHouseAnalyticsStore;
+
+let client = clickhouse::Client::default()
+    .with_url("http://127.0.0.1:28123")
+    .with_database("mp_analytics");
+let store = ClickHouseAnalyticsStore::open(client, None).await?;
+store.health().await?;
+```
 
 ## 8. 查询 API
 

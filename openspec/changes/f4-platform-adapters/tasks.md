@@ -63,6 +63,7 @@
 
 ## 10. 分析：outbox 与 flusher（第 11 周，BE1）
 - [ ] 10.1 第 11 周前 2 天尝试取回 UakWeb `duckdb_impl.rs` / `clickhouse_impl.rs`，在 PR 中记录取回结果与取舍（取回 / 重写）；验证：PR 描述含来源说明，`docs/adr/` 新增或更新 D4 落地记录
+  - 2026-11-24 本机上游目录不可用，仓库各引用的历史无原实现。暂按 D-7 重写，记录见 ADR-0009，PR 来源说明待补。
 - [ ] 10.2 先写 `analytics_backend_parity_contract_test`（SA-05）与 fixture 事件集（跨日、跨宿主、跨版本、重复设备、7 天保留边界），此时为红；验证：测试编译通过且因实现缺失而失败（`todo!()` 桩）
 - [ ] 10.3 扩展 `AnalyticsWriter`（`write_batch_idempotent`、`health`）与 `AnalyticsReader`（五个新查询）、`AnalyticsEvent` 新变体，`noop` 实现；验证：`cargo check -p mp-server` 默认 feature 通过
 - [ ] 10.4 实现 `AnalyticsOutboxWriter`（同事务、`dedup_key` `ON CONFLICT DO NOTHING`）；依赖：f2 任务 6.6；验证：CT-24 `analytics_outbox_postgres_contract_test` 含重复 `dedup_key` 一行用例
@@ -78,6 +79,7 @@
 
 ## 12. 分析：ClickHouse 实现（第 12–13 周，BE1）
 - [ ] 12.1 实现 ClickHouse DDL 双模板（单节点 `MergeTree` / 集群 `ReplicatedMergeTree ON CLUSTER`，按月分区、`tenant_id` 首排序键、`retention_days` 列级 TTL、两个物化视图、`mp_flush_log`）；验证：L1 两模板渲染结果列定义一致、单节点容器建表成功
+  - 2026-11-24 两模板渲染通过，本机隔离 ClickHouse 26.12.1.363 两次建表成功，实测 TTL 定义和两张物化视图。单节点容器验收待补。
 - [ ] 12.2 实现 `write_batch_idempotent`（`insert_deduplication_token`、`mp_flush_log` 区间跳过）；验证：L2 同一区间写两次结果不变
 - [ ] 12.3 实现六个查询（读物化视图与明细）与租户过滤；验证：SA-05 中 ClickHouse 部分对 fixture 期望值通过
 - [ ] 12.4 本地 compose 增加 `analytics` profile（ClickHouse 28123 / 29009）并更新部署文档；验证：`docker compose --profile analytics up -d` 后契约测试连接成功

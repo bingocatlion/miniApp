@@ -11,11 +11,15 @@
 //! - 月活跃用户 (MAU)
 //! - 注册统计
 
+#[cfg(feature = "analytics-clickhouse")]
+mod clickhouse_impl;
 #[cfg(feature = "analytics-duckdb")]
 mod duckdb_impl;
 mod models;
 mod traits;
 
+#[cfg(feature = "analytics-clickhouse")]
+pub use clickhouse_impl::ClickHouseAnalyticsStore;
 #[cfg(feature = "analytics-duckdb")]
 pub use duckdb_impl::DuckDbAnalyticsStore;
 pub use models::*;

@@ -6,4 +6,8 @@
 
 RED 在真实构建中触发初始化未实现桩。运行测试覆盖重开后保留数据、拒绝读取路径的写入、建索引失败回滚和非法目录。
 
-DuckDB 的 Appender、持久化水位、Active Devices 等查询和 ClickHouse 双后端对照仍待验收。f2 14.2 仍跟踪完整 G4。
+12.1 提供 `ClickHouseAnalyticsStore`。单实例和集群模板共用列定义与键。实库证明两次建表结果一致，并用两条同设备启动事件得到 DAU 1、启动次数 2。Rust 驱动使用显式 LZ4 兼容较新服务端。
+
+两个分析 feature 同开，本机单元测试 15 例及 ClickHouse 实库合同 1 例通过。ClickHouse 单节点容器验收和 SA-05 双后端读写对照待补。来源与实现取舍见 [ADR-0009](../adr/0009-analytics-backends-reimplementation.md)。
+
+DuckDB 的 Appender、双方持久化水位、六项指标查询和 ClickHouse 双后端对照仍待验收。f2 14.2 仍跟踪完整 G4。
