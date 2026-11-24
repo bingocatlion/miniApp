@@ -9,6 +9,8 @@ use uuid::Uuid;
 
 use super::{events::outbox_batch_bounds, AnalyticsError, AnalyticsOutboxEvent};
 
+mod metrics;
+
 const DEDUP_BLOCKS: &str = "1024";
 
 /// Schema and connectivity of a ClickHouse analytics database.

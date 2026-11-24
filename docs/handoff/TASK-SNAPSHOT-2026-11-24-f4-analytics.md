@@ -18,4 +18,6 @@ RED 在真实构建中触发初始化未实现桩。运行测试覆盖重开后�
 
 11.3 已在 DuckDB 2.0.0 验证。SA-05 fixture 覆盖重复设备、跨日、跨宿主、跨版本、跨租户、保留期 7 天边界与第 1001 个分组。RED 在 `query DuckDB active devices` 桩失败。GREEN 中 DuckDB SA-05 两项合同通过，带 PG17 的 `mp-server --lib` 345 项通过。聚合条件按授权范围构造，值通过参数绑定，结果按固定顺序返回。
 
-下一阶段将同一套数据和断言接入 ClickHouse，并完成保留策略验收。PostgreSQL flusher 还需按实际处理 ID 标记，联动清理孤立的去重键。f2 14.2 继续跟踪完整 G4。
+10.2 和 12.3 的 ClickHouse RED 在 `query ClickHouse active devices` 桩失败。GREEN 中相同事件集的六项指标与 DuckDB 逐项一致，覆盖 UTC 当天的物化视图和可见历史明细、跨租户同散列、D30 已观察结果及 8 天事件的 ClickHouse 读可见性。双分析 feature 同开通过 347 项库测试、3 项 SA-05 合同和 2 项 ClickHouse schema/批写合同。集群和 ClickHouse 24.x 容器仍待实测。
+
+下一阶段完成 DuckDB 保留策略以及两端保留后对照。PostgreSQL flusher 还需按实际处理 ID 标记，联动清理孤立的去重键。f2 14.2 继续跟踪完整 G4。

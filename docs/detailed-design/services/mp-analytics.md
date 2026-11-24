@@ -206,6 +206,8 @@ store.write_batch_idempotent(&events).await?;
 - 留存队列按过滤后可见历史的首次启动日计算，日内重复访问只算一次。队列首日需落在请求窗口内。未观察到对应日期或未请求该天数时返回 `null`。观察到日期且无回访时返回 `0`。
 - 存储层返回内部宿主 UUID 与版本号。HTTP 端点负责取元数据并解析对外引用与展示名。
 
+ClickHouse 启动次数和活跃设备查询合并当天的物化视图与符合保留期的历史明细。旧的视图行可能在明细过期后继续存在。查询通过数据库 UTC 日期分界排除这些视图行，对历史数据按事件的 `retention_days` 判断读可见性。运营面每个租户先合并设备去重状态，再合计结果。按版本分组的活跃设备、更新漏斗、最后启动版本与留存均读取明细。见 [ClickHouse 聚合物化视图](https://clickhouse.com/blog/using-materialized-views-in-clickhouse)。
+
 ```rust
 use mp_server::analytics::{Grain, GroupBy, MetricQuery, MetricScope};
 

@@ -8,6 +8,10 @@ use mp_server::analytics::{
 };
 use uuid::Uuid;
 
+#[cfg(feature = "analytics-clickhouse")]
+#[path = "support/analytics_clickhouse.rs"]
+mod analytics_clickhouse;
+
 const TENANT: Uuid = Uuid::from_u128(1);
 const OTHER_TENANT: Uuid = Uuid::from_u128(2);
 const HOST: Uuid = Uuid::from_u128(3);
@@ -367,4 +371,162 @@ fn duckdb_rejects_the_1001st_result_group() {
         store.query_launches(&query),
         Err(AnalyticsError::InvalidParams(_))
     ));
+}
+
+/// Both stores independently aggregate the same normalized events with the same query contract.
+#[cfg(feature = "analytics-clickhouse")]
+#[tokio::test]
+async fn clickhouse_matches_duckdb_for_the_same_events() {
+    use mp_server::analytics::ClickHouseAnalyticsStore;
+
+    let (admin, client, database) = analytics_clickhouse::fixture().await;
+    let directory = tempfile::tempdir().unwrap();
+    let duck = DuckDbAnalyticsStore::open(directory.path()).unwrap();
+    let ch = ClickHouseAnalyticsStore::open(client.clone(), None)
+        .await
+        .unwrap();
+    let Fixture {
+        events,
+        query,
+        today,
+    } = fixture();
+    duck.write_batch_idempotent(&events).unwrap();
+    ch.write_batch_idempotent(&events).await.unwrap();
+    ch.write_batch_idempotent(&events).await.unwrap();
+
+    for group_by in [GroupBy::Day, GroupBy::HostApp, GroupBy::Version] {
+        let grouped = MetricQuery {
+            group_by,
+            ..query.clone()
+        };
+        for grain in [Grain::Day, Grain::Month] {
+            assert_eq!(
+                ch.query_active_devices(&grouped, grain).await.unwrap(),
+                duck.query_active_devices(&grouped, grain).unwrap()
+            );
+        }
+        assert_eq!(
+            ch.query_launches(&grouped).await.unwrap(),
+            duck.query_launches(&grouped).unwrap()
+        );
+    }
+    assert_eq!(
+        ch.query_update_funnel(&query).await.unwrap(),
+        duck.query_update_funnel(&query).unwrap()
+    );
+    assert_eq!(
+        ch.query_version_distribution(&query).await.unwrap(),
+        duck.query_version_distribution(&query).unwrap()
+    );
+    assert_eq!(
+        ch.query_retention(&query, &[1, 7, 30]).await.unwrap(),
+        duck.query_retention(&query, &[1, 7, 30]).unwrap()
+    );
+
+    let host_query = MetricQuery {
+        host_app_id: Some(OTHER_HOST),
+        ..query.clone()
+    };
+    assert_eq!(
+        ch.query_launches(&host_query).await.unwrap(),
+        duck.query_launches(&host_query).unwrap()
+    );
+    let all_tenants = MetricQuery {
+        scope: MetricScope::Operations { tenant_id: None },
+        ..query.clone()
+    };
+    assert_eq!(
+        ch.query_active_devices(&all_tenants, Grain::Day)
+            .await
+            .unwrap(),
+        duck.query_active_devices(&all_tenants, Grain::Day).unwrap()
+    );
+    let no_apps = MetricQuery {
+        app_ids: Some(vec![]),
+        ..query.clone()
+    };
+    assert!(ch.query_launches(&no_apps).await.unwrap().is_empty());
+
+    let expired = MetricQuery {
+        app_ids: Some(vec![EXPIRING_APP.to_string()]),
+        from: today - Days::new(8),
+        to: today - Days::new(8),
+        ..query.clone()
+    };
+    assert_eq!(
+        duck.query_launches(&expired).unwrap(),
+        [point(expired.from, 1)]
+    );
+    assert!(ch.query_launches(&expired).await.unwrap().is_empty());
+    assert!(ch
+        .query_active_devices(&expired, Grain::Day)
+        .await
+        .unwrap()
+        .is_empty());
+
+    let d30 = query.from + Days::new(30);
+    let observed = MetricQuery {
+        to: d30,
+        ..query.clone()
+    };
+    let returning_device = [event(19, d30, 2)];
+    duck.write_batch_idempotent(&returning_device).unwrap();
+    ch.write_batch_idempotent(&returning_device).await.unwrap();
+    let cohorts = duck.query_retention(&observed, &[30]).unwrap();
+    assert_eq!(cohorts[0].d30, Some(0.5));
+    assert_eq!(ch.query_retention(&observed, &[30]).await.unwrap(), cohorts);
+
+    let active_today = MetricQuery {
+        from: today,
+        to: today,
+        ..all_tenants
+    };
+    let launch_today = [
+        event(20, today - Days::new(1), 1),
+        event(21, today, 1),
+        AnalyticsOutboxEvent {
+            tenant_id: OTHER_TENANT,
+            ..event(22, today, 1)
+        },
+    ];
+    duck.write_batch_idempotent(&launch_today).unwrap();
+    ch.write_batch_idempotent(&launch_today).await.unwrap();
+    assert_eq!(
+        ch.query_active_devices(&active_today, Grain::Day)
+            .await
+            .unwrap(),
+        duck.query_active_devices(&active_today, Grain::Day)
+            .unwrap()
+    );
+    assert_eq!(
+        ch.query_launches(&active_today).await.unwrap(),
+        duck.query_launches(&active_today).unwrap()
+    );
+    // Merge today's states with prior-day details without counting a repeat device twice.
+    let merged = MetricQuery {
+        from: today - Days::new(1),
+        group_by: GroupBy::HostApp,
+        ..active_today
+    };
+    assert_eq!(
+        ch.query_active_devices(&merged, Grain::Month)
+            .await
+            .unwrap(),
+        duck.query_active_devices(&merged, Grain::Month).unwrap()
+    );
+    assert_eq!(
+        ch.query_launches(&merged).await.unwrap(),
+        duck.query_launches(&merged).unwrap()
+    );
+
+    let invalid = MetricQuery {
+        from: today,
+        to: today - Days::new(1),
+        ..query
+    };
+    assert!(matches!(
+        ch.query_launches(&invalid).await,
+        Err(AnalyticsError::InvalidParams(_))
+    ));
+    analytics_clickhouse::cleanup(admin, &database).await;
 }

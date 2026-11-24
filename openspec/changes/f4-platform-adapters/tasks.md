@@ -64,8 +64,8 @@
 ## 10. 分析：outbox 与 flusher（第 11 周，BE1）
 - [ ] 10.1 第 11 周前 2 天尝试取回 UakWeb `duckdb_impl.rs` / `clickhouse_impl.rs`，在 PR 中记录取回结果与取舍（取回 / 重写）；验证：PR 描述含来源说明，`docs/adr/` 新增或更新 D4 落地记录
   - 2026-11-24 本机上游目录不可用，仓库各引用的历史无原实现。暂按 D-7 重写，记录见 ADR-0009，PR 来源说明待补。
-- [ ] 10.2 先写 `analytics_backend_parity_contract_test`（SA-05）与 fixture 事件集（跨日、跨宿主、跨版本、重复设备、7 天保留边界），此时为红；验证：测试编译通过且因实现缺失而失败（`todo!()` 桩）
-  - DuckDB 夹具已编译并在 `query DuckDB active devices` 桩运行失败。夹具包含 7 天和 8 天两条事件，ClickHouse 共用及执行保留策略后的验收待补。
+- [x] 10.2 先写 `analytics_backend_parity_contract_test`（SA-05）与 fixture 事件集（跨日、跨宿主、跨版本、重复设备、7 天保留边界），此时为红；验证：测试编译通过且因实现缺失而失败（`todo!()` 桩）
+  - 同一测试目标先后在 `query DuckDB active devices` 和 `query ClickHouse active devices` 桩运行失败。两后端分别执行同一份 fixture，包含 7 天和 8 天边界事件。
 - [ ] 10.3 扩展 `AnalyticsWriter`（`write_batch_idempotent`、`health`）与 `AnalyticsReader`（五个新查询）、`AnalyticsEvent` 新变体，`noop` 实现；验证：`cargo check -p mp-server` 默认 feature 通过
 - [x] 10.4 实现 `AnalyticsOutboxWriter`（同事务、`dedup_key` `ON CONFLICT DO NOTHING`）；依赖：f2 任务 6.6；验证：CT-24 `analytics_outbox_postgres_contract_test` 含重复 `dedup_key` 一行用例
   - 复用 `PostgresOutboxWriter` 入口。PG17 验证跨事务与并发去重、回滚释放键、跨租户独立、空键和历史行前滚。0021 迁移合同检查 RLS 与可逆性。
@@ -87,11 +87,13 @@
   - 2026-11-24 两模板渲染通过，本机隔离 ClickHouse 26.12.1.363 两次建表成功，实测 TTL 定义和两张物化视图。单节点容器验收待补。
 - [x] 12.2 实现 `write_batch_idempotent`（`insert_deduplication_token`、`mp_flush_log` 区间跳过）；验证：L2 同一区间写两次结果不变
   - 单节点实库验证同批重放、迟到 ID、水位写失败后重开并重放不同范围；明细和两类物化视图计数均符合预期。
-- [ ] 12.3 实现六个查询（读物化视图与明细）与租户过滤；验证：SA-05 中 ClickHouse 部分对 fixture 期望值通过
+- [x] 12.3 实现六个查询（读物化视图与明细）与租户过滤；验证：SA-05 中 ClickHouse 部分对 fixture 期望值通过
+  - 本机 ClickHouse 26.12.1.363 与 DuckDB 2.0.0 六项逐项相等，验证同设备跨日期和租户、当前视图与历史明细合并，以及历史过期事件不可见。
 - [ ] 12.4 本地 compose 增加 `analytics` profile（ClickHouse 28123 / 29009）并更新部署文档；验证：`docker compose --profile analytics up -d` 后契约测试连接成功
 
 ## 13. 分析：双后端契约与隐私验收（第 13 周，BE1）
 - [ ] 13.1 运行 SA-05：同一 fixture 在 DuckDB 与 ClickHouse 六指标逐行相等、`dedup_key` 去重一致；验证：CI job `analytics-parity` 绿
+  - 本机完成六指标读写对照与 CT-24 PostgreSQL 去重。留存策略联测及 `analytics-parity` CI 运行仍待验收。
 - [ ] 13.2 哨兵隐私测试：以 `MP_SENTINEL_` 宿主用户 id 与设备 id 走完 outbox → flusher → 两后端，全表扫描无哨兵；验证：L2 `should_not_store_identifiers_in_analytics` 通过
 - [ ] 13.3 `--all-features` 编译与 clippy 通过，移除 `testing/strategy.md` 中"analytics-* 允许失败"的 CI 豁免；依赖：f1 任务 2.6（CI 编译矩阵）；验证：CI `cargo check -p mp-server --all-features` 与 `clippy -D warnings` 绿
 
