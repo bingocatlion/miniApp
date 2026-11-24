@@ -310,6 +310,7 @@ feature `animation`（P7）。feature 关闭时返回 `{items: [], next_cursor: 
 ### 14.4 审计（`tenant.audit.*`、`admin.audit.*`，表 `mp_audit.audit_log`）
 
 - 业务仓储在 `TenantTx::run_outbox` 内调用 `AuditWriter.write_in(tx, entry)`。writer 从事务读取租户并在同一连接追加 `mp_audit.audit_log`。调用方用 `?` 将字段校验和 SQL 错误返回给事务。动作分类与必填字段见 `security/authn-authz.md` §8。
+- `AuditWriter.write_in_with_mirror(tx, entry, target)` 同时提交审计行和 `mp_platform.async_job` 中的 `audit.mirror` 任务。任务保存镜像目标、租户、审计 ID 和创建时间。数据库入队函数以事务租户校验源行，业务角色通过该函数入队。
 - `AUDIT_BACKEND=file|quickwit` 的目标接线为异步镜像，DB 行权威。
 - `tenant.audit.list`（TenantAuditor+）：过滤 `actor`、`action` 前缀、`resource_ref`、`from/to`（≤ 90 天），走只读副本池；`admin.audit.list` 跨租户 `run_system(OpsReadonly)`，可带 `tenant`。
 - `*.audit.export`：建 `async_job(kind='audit_export')`（§14.5），CSV 写 `mp-exports/tmp/…`，完成后站内信 + 24h 签名 URL。

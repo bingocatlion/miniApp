@@ -23,6 +23,27 @@ fn contract(seq: usize, present: &[&str], gone: &[&str]) {
     runner::check(&service_url()).expect("ready after up → down → up");
 }
 
+/// The queue function can be upgraded and reverted without changing either source table.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0026_audit_mirror_queue_contract_test() {
+    let function = "mp_audit.enqueue_mirror(uuid,bigint,timestamptz,text)";
+    contract(
+        26,
+        &[
+            &format!("(SELECT prosecdef FROM pg_proc WHERE oid = '{function}'::regprocedure)"),
+            &format!("has_function_privilege('mp_identity_app', '{function}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_identity_readonly', '{function}', 'EXECUTE')"),
+            "NOT has_table_privilege('mp_identity_app', 'mp_platform.async_job', 'INSERT')",
+        ],
+        &[
+            &format!("to_regprocedure('{function}') IS NULL"),
+            &exists("mp_audit.audit_log"),
+            &exists("mp_platform.async_job"),
+        ],
+    );
+}
+
 #[test]
 #[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
 fn migration_0000_contract_test() {

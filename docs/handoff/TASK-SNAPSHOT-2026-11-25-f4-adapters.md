@@ -13,3 +13,5 @@
 2026-11-25 完成 7.2。RED 分别触发事务写入桩与 STATE 必填字段桩。GREEN 用 PG17 受限角色验证 AUTH、ADMIN、STATE、SECRET 的列映射，业务冲突回滚审计，校验失败或追加被拒回滚业务。`mp-server` 默认套件 1,060 项通过，两项按现有定义忽略。库与两个审计测试目标通过严格 Clippy。
 
 2026-11-25 完成 7.3。CT-27 的 RED 确认文件保存了虚构令牌，扩展用例还发现令牌可以出现在字段名内。GREEN 验证文件单条和批量、两条 PostgreSQL 写入路径及 Quickwit 的 NDJSON 编码。默认 `mp-server` 与 `mp-observability` 套件共 1,086 项通过，两项按现有定义忽略。清理关停测试的重复 lint 注解后，两个 crate 的 `--all-targets` 严格 Clippy 通过。 [BF-20261125-10](../bugfix/BugFix-20261125-audit-credential-redaction.md)
+
+2026-11-25 完成 7.5 的事务入队阶段。RED 触发入队未实现桩，并复现普通任务 runner 领取镜像任务。GREEN 验证 PG17 同事务提交及回滚、源行租户边界、普通任务与镜像任务分开消费，以及迁移 0026 升级、回退、再升级。默认 `mp-server` 套件 1,067 项通过，两项按现有定义忽略。严格 Clippy、迁移哈希锁及 expand-only 校验通过。运行时镜像投递、失败计数与断线恢复仍在 7.5 跟踪。

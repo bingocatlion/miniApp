@@ -66,6 +66,8 @@
 
 `mp_audit_app` 角色对 `audit_log` 只授 `INSERT, SELECT`（在 f2 的 `roles.sql` 中落实），不加触发器（不改冻结 schema）；CT-20 契约测试断言 UPDATE / DELETE 权限错误。`AuditWriter::write_in` 复用 `TenantTxConn`，从业务事务取得连接和租户，并在追加前校验按类必填字段。脱敏层复用 f2 搬入的 `crates/infra/observability` scrubber 并补充令牌前缀规则。分区预建、drop 前导出 Parquet 与导出失败不删除由 f2 `partition_maintainer`（f2 任务 11.4）实现，本 change 只在 CT-20 中补审计侧断言。
 
+镜像队列复用 `mp_platform.async_job`。迁移 0026 提供受限入队函数，校验调用事务的租户与已追加的审计行，任务只记录目标和源行坐标。业务角色保留现有异步任务表权限，审计回滚会同时撤销镜像任务。通用 runner 跳过 `audit.mirror`，由审计镜像 worker 消费。
+
 ## Risks / Trade-offs
 
 - [UakWeb 分析实现取不回或不兼容] → 第 11 周第 2 天为取舍点，直接重写；SA-05 契约测试先写（红），两实现都以它为准。

@@ -1,10 +1,11 @@
 //! Audit writes bound to the transaction that performs the audited operation.
 
+use super::mirror::{self, AuditMirrorTarget};
 use crate::{outbox::TenantTxConn, repository::RepositoryError};
 use chrono::{DateTime, Utc};
 use diesel::{
     sql_query,
-    sql_types::{Jsonb, Nullable, Text, Timestamptz, Uuid as SqlUuid},
+    sql_types::{BigInt, Jsonb, Nullable, Text, Timestamptz, Uuid as SqlUuid},
     RunQueryDsl,
 };
 use mp_observability::scrub::{redact_audit_json, redact_audit_text, REDACTED};
@@ -112,12 +113,32 @@ impl AuditDetails {
 pub struct AuditWriter;
 
 impl AuditWriter {
+    /// Writes an authoritative audit row and queues its selected mirror in the same transaction.
+    pub fn write_in_with_mirror(
+        &self,
+        tx: &mut TenantTxConn<'_>,
+        entry: AuditEntry,
+        target: AuditMirrorTarget,
+    ) -> Result<(), RepositoryError> {
+        self.append(tx, entry, Some(target))
+    }
+
     /// Writes the audit row using the tenant and connection bound to `tx`.
     /// Propagate any error to abort the enclosing business transaction.
     pub fn write_in(
         &self,
         tx: &mut TenantTxConn<'_>,
+        entry: AuditEntry,
+    ) -> Result<(), RepositoryError> {
+        self.append(tx, entry, None)
+    }
+
+    /// Writes one audit row and optionally enqueues its source coordinates.
+    fn append(
+        &self,
+        tx: &mut TenantTxConn<'_>,
         mut entry: AuditEntry,
+        mirror: Option<AuditMirrorTarget>,
     ) -> Result<(), RepositoryError> {
         for (field, value) in [
             ("surface", &mut entry.surface),
@@ -140,13 +161,18 @@ impl AuditWriter {
             redact_audit_text(user_agent);
         }
         let tenant_id = tx.tenant_id();
+        let audit_id = mirror
+            .map(|_| mirror::reserve_id(tx.connection()))
+            .transpose()?;
         tracing::debug!(target: "audit.writer", %tenant_id, "append transactional audit row");
         let inserted = sql_query(
             "INSERT INTO mp_audit.audit_log
-                (tenant_id, surface, actor_kind, actor_id, action, resource_ref,
+                (id, tenant_id, surface, actor_kind, actor_id, action, resource_ref,
                  request_id, before, after, ip, ua, created_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::inet, $11, $12)",
+             VALUES (COALESCE($1, nextval('mp_audit.audit_log_id_seq')),
+                     $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::inet, $12, $13)",
         )
+        .bind::<Nullable<BigInt>, _>(audit_id)
         .bind::<SqlUuid, _>(tenant_id)
         .bind::<Text, _>(entry.surface)
         .bind::<Text, _>(entry.actor_kind)
@@ -160,6 +186,9 @@ impl AuditWriter {
         .bind::<Nullable<Text>, _>(columns.user_agent)
         .bind::<Timestamptz, _>(entry.created_at)
         .execute(tx.connection())?;
+        if let Some((target, id)) = mirror.zip(audit_id) {
+            mirror::enqueue(tx.connection(), tenant_id, id, entry.created_at, target)?;
+        }
         tracing::debug!(target: "audit.writer", %tenant_id, inserted, "transactional audit row appended");
         Ok(())
     }

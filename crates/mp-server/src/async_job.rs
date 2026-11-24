@@ -104,11 +104,14 @@ impl AsyncJobRunner {
         let limit = i64::try_from(self.batch_limit).unwrap_or(i64::MAX);
         ctx.tx_blocking(move |connection| {
             // The worker lease makes any remaining running row abandoned by the previous holder.
-            sql_query("UPDATE mp_platform.async_job SET state='pending' WHERE state='running'")
-                .execute(connection)?;
+            sql_query(
+                "UPDATE mp_platform.async_job SET state='pending'
+                 WHERE state='running' AND kind <> 'audit.mirror'",
+            )
+            .execute(connection)?;
             let rows = sql_query(
                 "WITH picked AS (\
-                   SELECT id FROM mp_platform.async_job WHERE state='pending' \
+                   SELECT id FROM mp_platform.async_job WHERE state='pending' AND kind <> 'audit.mirror' \
                    ORDER BY created_at, id FOR UPDATE SKIP LOCKED LIMIT $1\
                  ) \
                  UPDATE mp_platform.async_job AS job \

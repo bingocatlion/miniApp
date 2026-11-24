@@ -12,6 +12,8 @@
 #[cfg(feature = "diesel-backend")]
 mod db_audit;
 mod file_audit;
+#[cfg(feature = "diesel-backend")]
+mod mirror;
 mod models;
 mod quickwit;
 mod traits;
@@ -21,6 +23,8 @@ mod transactional;
 #[cfg(feature = "diesel-backend")]
 pub use db_audit::DatabaseAuditLogger;
 pub use file_audit::FileAuditLogger;
+#[cfg(feature = "diesel-backend")]
+pub use mirror::AuditMirrorTarget;
 pub use models::*;
 pub use quickwit::QuickwitAuditLogger;
 pub use traits::*;

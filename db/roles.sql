@@ -82,6 +82,7 @@ BEGIN
     EXECUTE format('GRANT USAGE ON SEQUENCE mp_search.search_outbox_id_seq, mp_search.generation_seq, '
                    'mp_analytics.analytics_outbox_id_seq, mp_audit.audit_log_id_seq, mp_notify.webhook_delivery_id_seq, '
                    'mp_notify.inbox_item_id_seq, mp_notify.mail_queue_id_seq TO %I', 'mp_' || d || '_app');
+    EXECUTE format('GRANT EXECUTE ON FUNCTION mp_audit.enqueue_mirror(uuid, bigint, timestamptz, text) TO %I', 'mp_' || d || '_app');
   END LOOP;
 
   -- kept public tables: single writers and operator reads
