@@ -34,6 +34,8 @@
 
 每个 trait 一个 `tests/contract/<adapter>.rs` 测试体，函数签名 `async fn run_<adapter>_contract(factory: impl AdapterFactory)`，由 `rstest` `#[case]` 为每个已编译后端各实例化一次；外部依赖（MinIO、Redis 三模式、NATS、Typesense、Meilisearch、ClickHouse）用 f2 的 `test-env.sh run --` 随机端口容器。复用上游 `storage_parity_contract_test` 的模式。备选"每后端各写一套测试"正是上游漂移的来源，放弃。
 
+预签名契约直接请求返回的 URL，并比对对象、分片和合并结果。直连 S3 由对象存储校验。配置公开来源和独立签名密钥后，本地与代理 S3 通过 `api` / `all` 进程的 `/api/v1/storage/transfer` 传输。应用签名绑定 HTTP 方法、文件桶、对象键、分片会话、有效期和签发来源。代理 S3 的存储流量仍由 mp-server 发起。
+
 ### D-3 分片上传会话放在 `mp-infra`，按用途参数化
 
 `UploadSessionService{create, complete, abort}` 只依赖 `StorageBackend` 与 `upload_session` 仓储，用途（`package` / `user_file` / `sticker` / `export`）决定上限与对象键模板；业务侧（MVP1 包上传、MVP3 `open.files.*`）在完成回调内写 `files` 行与配额。完成接口对已 `completed` 会话幂等返回首次结果（便于客户端重试）。`upload_session_reaper` 用 f2 的 worker 框架。

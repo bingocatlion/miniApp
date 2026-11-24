@@ -9,9 +9,11 @@ use aws_sdk_s3::{
     types::{CompletedMultipartUpload, CompletedPart},
     Client,
 };
+use std::sync::Arc;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
 use super::error::StorageError;
+use super::signing::TransferSigner;
 use super::traits::StorageBackend;
 use super::types::*;
 use super::utils::{
@@ -23,6 +25,7 @@ use crate::config::S3StorageConfig;
 ///
 /// 代理模式：客户端 -> 后端服务 -> S3
 pub struct ProxyS3StorageBackend {
+    transfer_signer: Option<Arc<TransferSigner>>,
     client: Client,
     config: S3StorageConfig,
 }
@@ -48,7 +51,17 @@ impl ProxyS3StorageBackend {
 
         let client = Client::from_conf(s3_config);
 
-        Self { client, config }
+        Self {
+            client,
+            config,
+            transfer_signer: None,
+        }
+    }
+
+    /// Attaches the signer for HTTP transfers handled by mp-server.
+    pub(super) fn with_transfer_signer(mut self, signer: Option<Arc<TransferSigner>>) -> Self {
+        self.transfer_signer = signer;
+        self
     }
 
     /// 验证桶是否存在
@@ -67,6 +80,11 @@ impl ProxyS3StorageBackend {
 
 #[async_trait]
 impl StorageBackend for ProxyS3StorageBackend {
+    /// Returns the signer configured for this file backend.
+    fn transfer_signer(&self) -> Option<&TransferSigner> {
+        self.transfer_signer.as_deref()
+    }
+
     async fn init(&self) -> Result<(), StorageError> {
         // 确保所有配置的桶存在
         for bucket_config in &self.config.buckets {

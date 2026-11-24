@@ -56,6 +56,8 @@ pub struct AppConfig {
     pub websocket: WebSocketConfig,
     /// 文件系统配置
     pub filesystem: FileSystemConfig,
+    /// Public origin and credential for MP-served signed file transfers.
+    pub storage_transfer: StorageTransferConfig,
     /// 进程角色与实例数（`MP_ROLE`、`MP_INSTANCE_COUNT`，services/mp-server.md §4）
     pub runtime: RuntimeConfig,
     /// 搜索引擎选择（`SEARCH_ENGINE`，ids-time-config.md §3）
@@ -840,6 +842,16 @@ impl Default for UploadLimitsConfig {
             upload_timeout: 1800,
         }
     }
+}
+
+/// Settings for signed HTTP transfers served by the application.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct StorageTransferConfig {
+    /// Public mp-server origin passed to clients in signed links.
+    pub base_url: Option<String>,
+    /// Shared signing secret for replicas serving this origin.
+    pub signing_key: Option<Secret<String>>,
 }
 
 /// 文件系统配置

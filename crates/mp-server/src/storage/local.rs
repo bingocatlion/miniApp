@@ -12,6 +12,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWriteExt, BufReader}
 use uuid::Uuid;
 
 use super::error::StorageError;
+use super::signing::TransferSigner;
 use super::traits::StorageBackend;
 use super::types::*;
 use super::utils::{calculate_md5, generate_hash_path};
@@ -19,6 +20,7 @@ use crate::config::LocalStorageConfig;
 
 /// 本地存储后端
 pub struct LocalStorageBackend {
+    transfer_signer: Option<Arc<TransferSigner>>,
     /// 存储基础路径
     base_path: PathBuf,
     /// 配置
@@ -47,10 +49,17 @@ impl LocalStorageBackend {
             .build();
 
         Self {
+            transfer_signer: None,
             base_path: PathBuf::from(&config.base_path),
             config,
             multipart_uploads: Arc::new(cache),
         }
+    }
+
+    /// Attaches the signer for HTTP transfers handled by mp-server.
+    pub(super) fn with_transfer_signer(mut self, signer: Option<Arc<TransferSigner>>) -> Self {
+        self.transfer_signer = signer;
+        self
     }
 
     /// 获取桶的路径
@@ -93,6 +102,11 @@ impl LocalStorageBackend {
 
 #[async_trait]
 impl StorageBackend for LocalStorageBackend {
+    /// Returns the signer configured for this file backend.
+    fn transfer_signer(&self) -> Option<&TransferSigner> {
+        self.transfer_signer.as_deref()
+    }
+
     async fn init(&self) -> Result<(), StorageError> {
         // 创建基础目录
         fs::create_dir_all(&self.base_path).await?;

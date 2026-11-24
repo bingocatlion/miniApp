@@ -185,7 +185,7 @@ pub struct SurfaceCorsService<S> {
 }
 
 /// 给允许的来源回写 CORS 头。
-fn allow_origin(headers: &mut HeaderMap, config: &CorsConfig, origin: &str) {
+fn allow_origin(headers: &mut HeaderMap, config: &CorsConfig, origin: &str, signed_transfer: bool) {
     if let Ok(v) = HeaderValue::from_str(origin) {
         headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, v);
     }
@@ -197,7 +197,11 @@ fn allow_origin(headers: &mut HeaderMap, config: &CorsConfig, origin: &str) {
     }
     headers.insert(
         header::ACCESS_CONTROL_EXPOSE_HEADERS,
-        HeaderValue::from_static("x-request-id, content-language, retry-after"),
+        if signed_transfer {
+            HeaderValue::from_static("x-request-id, content-language, retry-after, etag")
+        } else {
+            HeaderValue::from_static("x-request-id, content-language, retry-after")
+        },
     );
     headers.append(header::VARY, HeaderValue::from_static("Origin"));
 }
@@ -220,6 +224,7 @@ where
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned);
         let applies = cors_applies(req.path());
+        let signed_transfer = req.path() == crate::storage::TRANSFER_PATH;
         let config = self.config.clone();
         let allowed = applies && origin.as_deref().is_some_and(|o| config.allows(o));
         let preflight = applies
@@ -233,7 +238,7 @@ where
             let mut resp = HttpResponse::NoContent().finish();
             if let (true, Some(o)) = (allowed, origin.as_deref()) {
                 let h = resp.headers_mut();
-                allow_origin(h, &config, o);
+                allow_origin(h, &config, o, signed_transfer);
                 if let Ok(v) = HeaderValue::from_str(&config.allowed_methods) {
                     h.insert(header::ACCESS_CONTROL_ALLOW_METHODS, v);
                 }
@@ -251,7 +256,7 @@ where
         Box::pin(async move {
             let mut res = service.call(req).await?.map_into_left_body();
             if let (true, Some(o)) = (allowed, origin.as_deref()) {
-                allow_origin(res.headers_mut(), &config, o);
+                allow_origin(res.headers_mut(), &config, o, signed_transfer);
             }
             Ok(res)
         })

@@ -660,7 +660,7 @@ async fn main() -> std::io::Result<()> {
         .unwrap_or_else(|_| app_config.monitoring.metrics_path.clone());
 
     // 初始化文件服务（按 DatabaseManager 激活后端统一选路）
-    let file_service = {
+    let (file_service, file_storage) = {
         use services::FileService;
 
         let mut file_config = app_config.filesystem.clone();
@@ -672,14 +672,15 @@ async fn main() -> std::io::Result<()> {
             .s3
             .buckets
             .retain(|bucket| bucket.name != storage::PLATFORM_EXPORTS_BUCKET);
-        let storage_backend = storage::create_storage_backend(&file_config);
+        let file_storage = storage::FileStorage::new(&file_config, &app_config.storage_transfer)
+            .map_err(|error| std::io::Error::new(ErrorKind::InvalidInput, error))?;
 
         // 创建文件仓储
         let file_repository = db_manager.file_repository();
 
         // 创建文件服务
         let file_svc = FileService::new(
-            storage_backend,
+            file_storage.backend(),
             file_config,
             file_repository,
             audit_manager.as_ref().map(|am| am.clone()),
@@ -688,7 +689,7 @@ async fn main() -> std::io::Result<()> {
         startup::required_dependency("storage", file_svc.init().await)?;
 
         log::info!("File service initialized");
-        Arc::new(RwLock::new(file_svc))
+        (Arc::new(RwLock::new(file_svc)), file_storage)
     };
 
     // IM runtime（backend-copy-plan §4 / §9）：默认构建不启动、不注册任何 IM app_data；
@@ -1008,6 +1009,8 @@ async fn main() -> std::io::Result<()> {
             // API 路由（console 面，api / all 角色）
             .configure(|cfg| {
                 if business_routes_enabled {
+                    // Register this exact route before the legacy /api/v1 scope.
+                    file_storage.configure_transfer(cfg);
                     api::configure(cfg);
                 }
             })

@@ -193,7 +193,6 @@ pub async fn multipart_lifecycle(backend: &dyn StorageBackend, bucket: &str, key
 }
 
 /// Uses signed URLs over HTTP to upload, download and complete one signed part.
-#[cfg(feature = "s3-storage")]
 pub async fn presigned_transfers(backend: &dyn StorageBackend, bucket: &str, key: &str) {
     // given
     backend.init().await.unwrap();

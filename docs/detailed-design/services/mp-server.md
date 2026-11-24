@@ -300,6 +300,8 @@ Source 映射：search 的完成标记为 `processed_at`，analytics 为 `flushe
 
 `upload_session` 过期由 `upload_session_reaper` 处理（state-machines §9）。
 
+`StorageBackend::generate_presigned_{upload,download,part}_url` 返回客户端直接请求的 HTTP 方法、URL 与过期时间。直连 S3 返回原生 URL。配置应用签名的本地与代理 S3 将 URL 发往 `/api/v1/storage/transfer`，读取用 GET，写对象或分片用 PUT，分片响应返回 `ETag`。入口先校验签名和作用域，再访问存储。上传体受文件大小配置限制。部署参数见 `ops/deployment.md` §7。
+
 ### 14.2 KV 同步 `store`（`open.store.sync.push/pull`，可选能力，P5）
 
 表 `mp_file.store_kv`（`db/schema.md` §11）。算法：`push{items[{key, value|null, base_version}]}`：逐键 `UPDATE … SET value, version = nextval, deleted = (value IS NULL) WHERE key AND version = base_version`，不匹配的键放入 `conflicts[{key, server_value, server_version}]` 不写入（客户端以服务端值合并后重推）；单次 ≤ 100 键、单值 ≤ 64 KiB。`pull?since=<version>` 返回 `version > since` 的键（含 `deleted`），按 `version` 升序游标分页。

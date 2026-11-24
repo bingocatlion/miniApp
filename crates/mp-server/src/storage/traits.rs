@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use tokio::io::AsyncRead;
 
 use super::error::StorageError;
+use super::signing::{required_signer, TransferOperation, TransferSigner};
 use super::types::*;
 
 /// 存储后端特征
@@ -128,47 +129,59 @@ pub trait StorageBackend: Send + Sync {
         upload_id: &str,
     ) -> Result<Vec<PartInfo>, StorageError>;
 
-    // ========================================================================
-    // 预签名URL方法 (主要用于 DirectS3 模式)
-    // ========================================================================
+    /// Application signer used by local and proxy backends when configured.
+    #[doc(hidden)]
+    fn transfer_signer(&self) -> Option<&TransferSigner> {
+        None
+    }
 
-    /// 生成上传预签名URL
-    ///
-    /// 默认返回错误，只有支持预签名URL的后端才需要实现
+    /// Generates a PUT URL for one object.
     async fn generate_presigned_upload_url(
         &self,
-        _bucket: &str,
-        _file_id: &str,
-        _expires_in: u64,
+        bucket: &str,
+        file_id: &str,
+        expires_in: u64,
     ) -> Result<PresignedUrl, StorageError> {
-        Err(StorageError::PresignedUrlError(
-            "Presigned URLs are not supported by this storage backend".to_string(),
-        ))
+        required_signer(self.transfer_signer())?.sign(
+            bucket,
+            file_id,
+            TransferOperation::Upload,
+            expires_in,
+        )
     }
 
-    /// 生成下载预签名URL
+    /// Generates a GET URL for one object.
     async fn generate_presigned_download_url(
         &self,
-        _bucket: &str,
-        _file_id: &str,
-        _expires_in: u64,
+        bucket: &str,
+        file_id: &str,
+        expires_in: u64,
     ) -> Result<PresignedUrl, StorageError> {
-        Err(StorageError::PresignedUrlError(
-            "Presigned URLs are not supported by this storage backend".to_string(),
-        ))
+        required_signer(self.transfer_signer())?.sign(
+            bucket,
+            file_id,
+            TransferOperation::Download,
+            expires_in,
+        )
     }
 
-    /// 生成分片上传预签名URL
+    /// Generates a PUT URL for one part of a specific multipart upload.
     async fn generate_presigned_part_url(
         &self,
-        _bucket: &str,
-        _file_id: &str,
-        _upload_id: &str,
-        _part_number: i32,
-        _expires_in: u64,
+        bucket: &str,
+        file_id: &str,
+        upload_id: &str,
+        part_number: i32,
+        expires_in: u64,
     ) -> Result<PresignedUrl, StorageError> {
-        Err(StorageError::PresignedUrlError(
-            "Presigned URLs are not supported by this storage backend".to_string(),
-        ))
+        required_signer(self.transfer_signer())?.sign(
+            bucket,
+            file_id,
+            TransferOperation::Part {
+                upload_id: upload_id.into(),
+                number: part_number,
+            },
+            expires_in,
+        )
     }
 }

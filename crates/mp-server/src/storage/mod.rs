@@ -4,7 +4,13 @@
 
 pub mod error;
 pub mod local;
+mod signing;
 pub mod traits;
+mod transfer;
+#[doc(hidden)]
+pub use signing::TransferSigner;
+pub(crate) use signing::TRANSFER_PATH;
+pub use transfer::FileStorage;
 pub mod types;
 pub mod utils;
 
@@ -32,15 +38,23 @@ pub const PLATFORM_EXPORTS_BUCKET: &str = "mp-exports";
 
 /// 根据配置创建存储后端
 pub fn create_storage_backend(config: &FileSystemConfig) -> Arc<dyn StorageBackend> {
+    create_storage_backend_with_signer(config, None)
+}
+
+/// Builds the same backend with an application signer when its transport uses mp-server.
+fn create_storage_backend_with_signer(
+    config: &FileSystemConfig,
+    signer: Option<Arc<TransferSigner>>,
+) -> Arc<dyn StorageBackend> {
     match config.storage_mode {
         StorageModeConfig::Local => {
             log::warn!("✅ S3 storage is not enabled, local storage");
-            Arc::new(LocalStorageBackend::new(config.local.clone()))
+            Arc::new(LocalStorageBackend::new(config.local.clone()).with_transfer_signer(signer))
         }
         #[cfg(feature = "s3-storage")]
         StorageModeConfig::ProxyS3 => {
             log::warn!("✅ S3 storage is enabled, ProxyS3 storage");
-            Arc::new(ProxyS3StorageBackend::new(config.s3.clone()))
+            Arc::new(ProxyS3StorageBackend::new(config.s3.clone()).with_transfer_signer(signer))
         }
         #[cfg(feature = "s3-storage")]
         StorageModeConfig::DirectS3 => {
@@ -50,7 +64,7 @@ pub fn create_storage_backend(config: &FileSystemConfig) -> Arc<dyn StorageBacke
         #[cfg(not(feature = "s3-storage"))]
         StorageModeConfig::ProxyS3 | StorageModeConfig::DirectS3 => {
             log::warn!("⚠️ S3 storage is not enabled, falling back to local storage");
-            Arc::new(LocalStorageBackend::new(config.local.clone()))
+            Arc::new(LocalStorageBackend::new(config.local.clone()).with_transfer_signer(signer))
         }
     }
 }
