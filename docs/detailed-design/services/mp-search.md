@@ -24,7 +24,7 @@ mp-search/src/
   api/{dist,dev,tenant,admin}.rs
 ```
 
-`SearchEngineAdapter` [搬: `search/traits.rs:17`] 原样复用：`create_index/update_index/delete_index/list_indexes`、`add_documents/delete_documents`、`search/hybrid_search`、`backend_name`、`supports_hybrid_search`。
+`SearchEngineAdapter` 保留索引、文档和查询接口，并提供 `get_alias` 与 `swap_alias`。
 
 ## 3. 索引命名
 
@@ -37,6 +37,15 @@ mp-search/src/
 - `prefix` = `SEARCH_INDEX_PREFIX`（默认 `mp_{env}_`），隔离多环境共用集群。
 - 读写一律通过**别名** `{prefix}miniapps_{tenant}`（Typesense collection alias；Meilisearch 用 `swapIndexes`）指向当前 generation；重建时切别名（§6）。
 - 平台跨租户检索（运营面）：逐租户并发查询（上限 16 并发）并合并（按 `_text_match` 降序），不建全局索引；租户 > 200 时运营搜索退化为 PG 兜底。
+
+Typesense 使用原生 collection alias。新物理索引确认存在后，`swap_alias` 发布目标，后续经稳定别名的读写由 Typesense 路由。`get_alias` 返回目标物理名，别名不存在时返回 `None`。相同目标可以重复发布，缺失的目标返回错误。 [Typesense Collection Alias](https://typesense.org/docs/27.1/api/collection-alias.html)
+
+```rust
+let alias = kind.alias(prefix, tenant_id);
+let target = kind.physical_name(prefix, tenant_id, generation);
+engine.swap_alias(&alias, &target).await?;
+let published = engine.get_alias(&alias).await?;
+```
 
 ## 4. 文档模型
 

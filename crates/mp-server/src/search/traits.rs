@@ -6,7 +6,7 @@
  * @LastEditors: Lion
  * @LastEditTime: 2026-01-06 22:04:43
  */
-use crate::search::error::SearchResult;
+use crate::search::error::{SearchError, SearchResult};
 use crate::search::models::{
     HealthStatus, IndexInfo, IndexSchema, SearchRequest, SearchResponse, VectorQuery,
 };
@@ -25,6 +25,22 @@ pub trait SearchEngineAdapter: Send + Sync {
     async fn delete_index(&self, name: &str) -> SearchResult<()>;
     async fn get_index_info(&self, name: &str) -> SearchResult<IndexInfo>;
     async fn list_indexes(&self) -> SearchResult<Vec<IndexInfo>>;
+
+    /// Points the stable alias to an existing physical index.
+    async fn swap_alias(&self, _alias: &str, _target: &str) -> SearchResult<()> {
+        Err(SearchError::UnsupportedFeature {
+            feature: "swap_alias".into(),
+            engine: self.backend_name().into(),
+        })
+    }
+
+    /// Looks up the index behind an alias, returning `None` when it is absent.
+    async fn get_alias(&self, _alias: &str) -> SearchResult<Option<String>> {
+        Err(SearchError::UnsupportedFeature {
+            feature: "get_alias".into(),
+            engine: self.backend_name().into(),
+        })
+    }
 
     // Document Operations
     async fn add_document(&self, index: &str, doc: Value) -> SearchResult<String>;

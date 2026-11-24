@@ -23,3 +23,5 @@ RED 在 PG17 中运行到 worker 读实现桩。GREEN 以实际 worker 角色读
 任务 8.1 的引擎选择和就绪检查阶段已实现。启动按 `SEARCH_ENGINE` 校验编译 feature，使用现有引擎配置，允许以 `SEARCH_URL`、`SEARCH_API_KEY` 覆盖。未知选择原先继续读取 i18n 并以 101 退出，现在在依赖初始化前以 2 拒绝。关闭显示 `disabled`，引擎断线返回 HTTP 200 并标记搜索为 `degraded`。真实 Typesense 27.1 与 Meilisearch 1.12.8 分别报告 `ok`。
 
 双搜索 feature 的 367 项库测试、17 项启动、就绪及原生引擎契约通过。默认构建的 6 项启动测试、无默认 feature 的库编译和双搜索 feature 严格 Clippy 通过。8.1 的别名切换继续跟踪。 [BF-20261124-15](../bugfix/BugFix-20261124-search-startup-selection.md)
+
+任务 8.1 的 Typesense 别名阶段已完成。RED 触发别名查询实现桩。GREEN 在真实 Typesense 27.1 上以稳定别名读写旧代，切换新代后校验新文档和旧物理索引，重复切换保持当前目标，缺失的目标被拒绝。双搜索 feature 的 367 项库测试、6 项原生引擎契约和严格 Clippy 通过。Meilisearch 的别名切换继续跟踪。

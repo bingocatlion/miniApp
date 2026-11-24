@@ -14,6 +14,7 @@ use typesense_rs::{
     apis::{
         collections_api::{
             CollectionsApi, CollectionsApiClient, CreateCollectionParams, DeleteCollectionParams,
+            GetAliasParams, GetCollectionParams, UpsertAliasParams,
         },
         configuration::{ApiKey as TsApiKey, Configuration},
         documents_api::{
@@ -21,8 +22,9 @@ use typesense_rs::{
             IndexDocumentParams, SearchCollectionParams,
         },
         health_api::{HealthApi, HealthApiClient},
+        Error as TypesenseError,
     },
-    models::{CollectionSchema, Field as TsField},
+    models::{CollectionAliasSchema, CollectionSchema, Field as TsField},
 };
 
 pub struct TypesenseAdapter {
@@ -93,6 +95,27 @@ fn ensure_typesense_identifier(value: &str) -> SearchResult<()> {
 
 fn ensure_typesense_vector_filter(value: &str) -> SearchResult<()> {
     validate_search_filter(value)
+}
+
+/// Preserves API status without putting engine responses or connection details into logs.
+fn map_alias_error<T>(error: TypesenseError<T>) -> SearchError {
+    match error {
+        TypesenseError::ResponseError(response)
+            if matches!(response.status.as_u16(), 401 | 403) =>
+        {
+            SearchError::AuthenticationError("Typesense rejected the search API key".into())
+        }
+        TypesenseError::ResponseError(response) => SearchError::EngineApiError {
+            code: response.status.as_u16(),
+            message: "Typesense alias request failed".into(),
+        },
+        TypesenseError::Reqwest(_) | TypesenseError::Io(_) => {
+            SearchError::ConnectionError("Typesense alias endpoint unavailable".into())
+        }
+        TypesenseError::Serde(_) => {
+            SearchError::SerializationError("invalid Typesense alias response".into())
+        }
+    }
 }
 
 fn build_typesense_vector_query(query: &VectorQuery) -> SearchResult<String> {
@@ -310,6 +333,53 @@ impl SearchEngineAdapter for TypesenseAdapter {
             feature: "list_indexes".into(),
             engine: "typesense".into(),
         })
+    }
+
+    /// Atomically repoints a native collection alias to an existing physical collection.
+    async fn swap_alias(&self, alias: &str, target: &str) -> SearchResult<()> {
+        let api = CollectionsApiClient::new(self.client.clone());
+        let collection = api
+            .get_collection(GetCollectionParams {
+                collection_name: target.into(),
+            })
+            .await;
+        match collection {
+            Ok(collection) if collection.name == target => {}
+            Ok(_) => return Err(SearchError::IndexNotFoundError(target.into())),
+            Err(TypesenseError::ResponseError(response)) if response.status.as_u16() == 404 => {
+                return Err(SearchError::IndexNotFoundError(target.into()));
+            }
+            Err(error) => return Err(map_alias_error(error)),
+        }
+        api.upsert_alias(UpsertAliasParams {
+            alias_name: alias.into(),
+            collection_alias_schema: Some(CollectionAliasSchema::new(target.into())),
+        })
+        .await
+        .map_err(map_alias_error)?;
+        tracing::debug!(engine = "typesense", "search alias target published");
+        Ok(())
+    }
+
+    /// Reads the physical name stored in a native Typesense alias.
+    async fn get_alias(&self, alias: &str) -> SearchResult<Option<String>> {
+        let api = CollectionsApiClient::new(self.client.clone());
+        let target = match api
+            .get_alias(GetAliasParams {
+                alias_name: alias.into(),
+            })
+            .await
+        {
+            Ok(alias) => Some(alias.collection_name),
+            Err(TypesenseError::ResponseError(response)) if response.status.as_u16() == 404 => None,
+            Err(error) => return Err(map_alias_error(error)),
+        };
+        tracing::debug!(
+            engine = "typesense",
+            found = target.is_some(),
+            "search alias target read"
+        );
+        Ok(target)
     }
 
     #[cfg(feature = "search-typesense")]

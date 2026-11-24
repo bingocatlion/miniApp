@@ -5,6 +5,7 @@ use std::time::Duration;
 use mp_server::search::{
     config::{MeilisearchConfig, MultilingualConfig, TypesenseConfig, VectorConfig},
     meilisearch_impl::MeilisearchAdapter,
+    models::{FieldDefinition, FieldType, IndexSchema},
     schema::projection_schema,
     traits::SearchEngineAdapter,
     typesense_impl::TypesenseAdapter,
@@ -34,6 +35,76 @@ fn fixture(engine: &str) -> (String, String) {
     assert_eq!(endpoint.host_str(), Some("127.0.0.1"), "loopback only");
     let key = std::env::var(format!("MP_TEST_{engine}_API_KEY")).expect("missing fixture key");
     (url, key)
+}
+
+/// Ensures reads and writes through a stable alias follow an atomic generation change.
+async fn assert_alias_follows_generation(adapter: &dyn SearchEngineAdapter) {
+    let kind = IndexKind::MiniApps;
+    let tenant = Uuid::new_v4();
+    let alias = kind.alias("mp_test_", tenant);
+    let previous = kind.physical_name("mp_test_", tenant, 0);
+    let next = kind.physical_name("mp_test_", tenant, 1);
+    assert_eq!(adapter.get_alias(&alias).await.unwrap(), None);
+
+    for name in [&previous, &next] {
+        let schema = IndexSchema {
+            name: name.clone(),
+            fields: vec![FieldDefinition {
+                name: "title".into(),
+                field_type: FieldType::String,
+                searchable: true,
+                filterable: false,
+                sortable: false,
+                optional: false,
+                vector_config: None,
+                multilingual_config: None,
+            }],
+            default_sorting_field: None,
+        };
+        adapter.create_index(&schema).await.unwrap();
+    }
+
+    adapter.swap_alias(&alias, &previous).await.unwrap();
+    assert_eq!(
+        adapter.get_alias(&alias).await.unwrap(),
+        Some(previous.clone())
+    );
+    adapter
+        .add_document(&alias, json!({"id": "test_doc", "title": "before"}))
+        .await
+        .unwrap();
+    adapter
+        .add_document(&next, json!({"id": "test_doc", "title": "after"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        adapter.get_document(&alias, "test_doc").await.unwrap()["title"],
+        "before"
+    );
+
+    adapter.swap_alias(&alias, &next).await.unwrap();
+    adapter.swap_alias(&alias, &next).await.unwrap();
+    assert_eq!(adapter.get_alias(&alias).await.unwrap(), Some(next.clone()));
+    assert_eq!(
+        adapter.get_document(&alias, "test_doc").await.unwrap()["title"],
+        "after"
+    );
+    assert_eq!(
+        adapter.get_document(&previous, "test_doc").await.unwrap()["title"],
+        "before"
+    );
+
+    let missing = kind.physical_name("mp_test_", tenant, 2);
+    assert!(adapter.swap_alias(&alias, &missing).await.is_err());
+    assert_eq!(adapter.get_alias(&alias).await.unwrap(), Some(next));
+}
+
+/// Verifies that native Typesense collection aliases point to the requested generation.
+#[tokio::test]
+async fn should_swap_the_typesense_alias_to_a_new_generation() {
+    let (url, api_key) = fixture("TYPESENSE");
+    let adapter = typesense_adapter(&url, &api_key);
+    assert_alias_follows_generation(&adapter).await;
 }
 
 /// The configured readiness probe reaches each selected native engine.
@@ -66,13 +137,11 @@ async fn should_report_the_configured_native_search_engine_healthy() {
     }
 }
 
-/// Verifies the collection schema the Typesense server actually registered.
-#[tokio::test]
-async fn should_create_three_projection_schemas_in_typesense() {
-    let (url, api_key) = fixture("TYPESENSE");
-    let adapter = TypesenseAdapter::new(TypesenseConfig {
-        nodes: vec![url.clone()],
-        api_key: api_key.clone(),
+/// Builds the native Typesense adapter used by projection contracts.
+fn typesense_adapter(url: &str, api_key: &str) -> TypesenseAdapter {
+    TypesenseAdapter::new(TypesenseConfig {
+        nodes: vec![url.to_owned()],
+        api_key: api_key.to_owned(),
         connection_timeout_ms: 2000,
         vector: VectorConfig {
             enabled: false,
@@ -84,7 +153,14 @@ async fn should_create_three_projection_schemas_in_typesense() {
             supported_languages: Vec::new(),
         },
     })
-    .unwrap();
+    .unwrap()
+}
+
+/// Verifies the collection schema the Typesense server actually registered.
+#[tokio::test]
+async fn should_create_three_projection_schemas_in_typesense() {
+    let (url, api_key) = fixture("TYPESENSE");
+    let adapter = typesense_adapter(&url, &api_key);
     let locales = LOCALES.map(str::to_owned);
     let tenant_id = Uuid::new_v4();
     let http = Client::new();

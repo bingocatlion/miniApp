@@ -235,6 +235,16 @@ impl SearchClient {
         self.adapter.list_indexes().await
     }
 
+    /// Publishes the given physical index under a stable alias.
+    pub async fn swap_alias(&self, alias: &str, target: &str) -> SearchResult<()> {
+        self.adapter.swap_alias(alias, target).await
+    }
+
+    /// Returns the physical target of an alias when it exists.
+    pub async fn get_alias(&self, alias: &str) -> SearchResult<Option<String>> {
+        self.adapter.get_alias(alias).await
+    }
+
     pub async fn add_document(&self, index: &str, doc: Value) -> SearchResult<String> {
         self.adapter.add_document(index, doc).await
     }
