@@ -28,21 +28,25 @@ impl QuickwitAuditLogger {
 
     /// 使用指定配置创建 Quickwit 日志记录器
     pub async fn with_config(config: &QuickwitConfig) -> Result<Self, AuditLogError> {
+        let logger = Self::configured(config)?;
+        if logger.ensure_index().await.is_err() {
+            log::warn!("Quickwit audit index initialization unavailable");
+        }
+        Ok(logger)
+    }
+
+    /// Builds the client without reaching the remote destination.
+    pub(super) fn configured(config: &QuickwitConfig) -> Result<Self, AuditLogError> {
         let client = Client::builder()
             .timeout(std::time::Duration::from_secs(30))
             .build()
             .map_err(|e| AuditLogError::Connection(e.to_string()))?;
 
-        let logger = Self {
+        Ok(Self {
             client,
             endpoint: config.url.clone(),
             index: config.index.clone(),
-        };
-
-        // 确保索引存在
-        logger.ensure_index().await?;
-
-        Ok(logger)
+        })
     }
 
     /// 确保索引存在
@@ -134,30 +138,96 @@ impl QuickwitAuditLogger {
 
         let url = format!("{}/api/v1/indexes", self.endpoint);
 
-        // 尝试创建索引，如果已存在则忽略错误
-        let response = self.client.post(&url).json(&index_config).send().await;
-
-        match response {
-            Ok(resp) => {
-                if resp.status().is_success() || resp.status().as_u16() == 409 {
-                    // 成功创建或已存在
-                    Ok(())
-                } else {
-                    let error_text = resp.text().await.unwrap_or_default();
-                    // 如果是索引已存在的错误，忽略
-                    if error_text.contains("already exists") {
-                        Ok(())
-                    } else {
-                        log::warn!("Failed to create Quickwit index: {}", error_text);
-                        Ok(()) // 不阻止启动
-                    }
-                }
-            }
-            Err(e) => {
-                log::warn!("Failed to connect to Quickwit: {}", e);
-                Ok(()) // 不阻止启动，但记录警告
-            }
+        let response = self
+            .client
+            .post(&url)
+            .json(&index_config)
+            .send()
+            .await
+            .map_err(|_| {
+                AuditLogError::Connection("Quickwit index creation request failed".into())
+            })?;
+        let status = response.status();
+        if status.is_success() || status == reqwest::StatusCode::CONFLICT {
+            return Ok(());
         }
+        if status == reqwest::StatusCode::BAD_REQUEST
+            && response
+                .text()
+                .await
+                .is_ok_and(|body| body.contains("already exists"))
+        {
+            return Ok(());
+        }
+        Err(AuditLogError::Write(format!(
+            "Quickwit index creation returned {status}"
+        )))
+    }
+
+    /// Projects searchable fields and includes the full canonical row in the document details.
+    #[cfg(feature = "diesel-backend")]
+    pub(super) async fn write_mirror_record(
+        &self,
+        record: &serde_json::Value,
+    ) -> Result<(), AuditLogError> {
+        let reference = record["resource_ref"].as_str().unwrap_or_default();
+        let resource_type = reference
+            .split_once(':')
+            .map_or(reference, |(kind, _)| kind);
+        let document = json!({
+            "id": record["id"].to_string(),
+            "tenant_id": record["tenant_id"],
+            "user_id": record["actor_id"],
+            "action": record["action"],
+            "resource_type": resource_type,
+            "created_at": record["created_at"],
+            "details": record,
+        })
+        .to_string();
+        let mut response = self.post_mirror_document(&document).await?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            self.ensure_index().await?;
+            response = self.post_mirror_document(&document).await?;
+        }
+        if !response.status().is_success() {
+            return Err(AuditLogError::Write(format!(
+                "Quickwit mirror ingest returned {}",
+                response.status()
+            )));
+        }
+        let receipt: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|_| AuditLogError::Write("invalid Quickwit mirror receipt".into()))?;
+        // 0.8 reports the queue receipt. Newer versions report accepted and rejected documents.
+        let accepted = receipt
+            .get("num_ingested_docs")
+            .unwrap_or(&receipt["num_docs_for_processing"]);
+        if accepted.as_u64() != Some(1)
+            || receipt
+                .get("num_rejected_docs")
+                .is_some_and(|count| count.as_u64() != Some(0))
+        {
+            return Err(AuditLogError::Write(
+                "Quickwit did not accept the audit mirror".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Sends one NDJSON document over the ingest API.
+    #[cfg(feature = "diesel-backend")]
+    async fn post_mirror_document(
+        &self,
+        document: &str,
+    ) -> Result<reqwest::Response, AuditLogError> {
+        self.client
+            .post(format!("{}/api/v1/{}/ingest", self.endpoint, self.index))
+            .header("Content-Type", "application/x-ndjson")
+            .body(document.to_owned())
+            .send()
+            .await
+            .map_err(|_| AuditLogError::Connection("Quickwit mirror ingest request failed".into()))
     }
 
     /// 构建 NDJSON 格式的文档

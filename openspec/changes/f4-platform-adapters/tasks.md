@@ -52,7 +52,8 @@
 - [x] 7.4 在 `roles.sql` 中把 `mp_audit_app` 对 `audit_log` 限定为 `INSERT, SELECT`；依赖：f2 任务 6.9；验证：CT-20 `audit_repository_postgres_contract_test` 断言 UPDATE / DELETE 权限错误、未设租户 0 行
   - PG17 验证父表追加、租户隔离、未设租户零行、更新删除被拒。现有和 worker 新建的子分区均撤销直接应用与只读授权，既有默认授权可随迁移清理。
 - [ ] 7.5 `AUDIT_BACKEND=file|quickwit` 异步镜像与失败计数 `mp_audit_mirror_failures_total{backend}`；验证：L2 Quickwit 不可达时业务成功、DB 有行、计数增加
-  - 迁移 0026 与同事务入口已实现持久化入队。PG17 验证提交和回滚、租户隔离、队列只保存源行坐标，以及普通任务 runner 跳过镜像队列。运行时投递、失败计数及断线恢复仍在本项验收范围内。
+  - 迁移 0026 与同事务入口已实现持久化入队。PG17 验证提交和回滚、租户隔离、队列只保存源行坐标，以及普通任务 runner 跳过镜像队列。
+  - 后台 worker 已接入角色调度。PG17 与 HTTP 契约验证 Quickwit 503 或拒收后计数增加、保存退避并恢复投递，文件 JSONL 与源行一致。服务审计管理器切换为 PostgreSQL 权威写入的接线继续在本项跟踪。
 - [ ] 7.6 为 CT-20 补充分区与归档用例：预建未来 3 个月分区、超保留期整月导出 Parquet 到 `mp-exports/archive/audit/`、对象存储不可用时不 drop；依赖：f2 任务 11.4（`partition_maintainer` 实现导出与 drop）；验证：CT-20 新增两例通过
 
 ## 8. 搜索：引擎、outbox 与索引 worker（第 11 周，BE1）

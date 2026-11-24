@@ -13,6 +13,24 @@ pub struct FileAuditLogger {
 }
 
 impl FileAuditLogger {
+    /// Persists one committed source record as a JSONL line before acknowledging delivery.
+    #[cfg(feature = "diesel-backend")]
+    pub(super) async fn write_mirror_record(
+        &self,
+        record: &serde_json::Value,
+    ) -> Result<(), AuditLogError> {
+        let mut line =
+            serde_json::to_vec(record).map_err(|e| AuditLogError::Serialization(e.to_string()))?;
+        line.push(b'\n');
+        let mut file = self.file.lock().await;
+        file.write_all(&line)
+            .await
+            .map_err(|e| AuditLogError::Write(e.to_string()))?;
+        file.sync_data()
+            .await
+            .map_err(|e| AuditLogError::Write(e.to_string()))
+    }
+
     /// 创建新的文件审计日志记录器
     pub async fn new(config: &FileLogConfig) -> Result<Self, AuditLogError> {
         // 确保目录存在

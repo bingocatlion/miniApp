@@ -10,7 +10,9 @@ use diesel::{
 };
 use mp_server::{
     async_job::{AsyncJob, AsyncJobHandler, AsyncJobRunner},
-    audit::{AuditDetails, AuditEntry, AuditMirrorTarget, AuditWriter},
+    audit::{AuditDetails, AuditEntry, AuditMirrorTarget, AuditMirrorWorker, AuditWriter},
+    config::AuditConfig,
+    monitoring::SystemMetrics,
     repository::{diesel_impl::TenantTx, RepositoryError},
     worker::{lease, Worker, WorkerCtx},
 };
@@ -34,6 +36,238 @@ fn audit_entry() -> AuditEntry {
             after: json!({"role": "editor", "access_token": "fixture-sensitive"}),
         },
     }
+}
+
+/// Acquires the same leased context the application uses for an audit mirror worker.
+fn mirror_context(pool: mp_server::db::DbPool, worker: &impl Worker) -> WorkerCtx {
+    let holder = "audit-mirror-fixture";
+    let fencing = lease::acquire(
+        &mut pool.get().unwrap(),
+        worker.name(),
+        holder,
+        Duration::from_secs(30),
+    )
+    .unwrap()
+    .unwrap();
+    WorkerCtx {
+        pool,
+        name: worker.name(),
+        domain: worker.domain(),
+        holder: holder.into(),
+        fencing,
+        cancel: CancellationToken::new(),
+    }
+}
+
+/// Reads the externally exposed Quickwit mirror failure counter.
+async fn quickwit_failures() -> u64 {
+    let metrics = SystemMetrics::default().metrics_endpoint().await;
+    let bytes = actix_web::body::to_bytes(metrics.into_body())
+        .await
+        .unwrap();
+    String::from_utf8_lossy(&bytes)
+        .lines()
+        .find_map(|line| line.strip_prefix("mp_audit_mirror_failures_total{backend=\"quickwit\"} "))
+        .map_or(0, |value| value.parse().unwrap())
+}
+
+/// An out-of-service or rejecting Quickwit instance does not undo business writes.
+#[actix_web::test]
+async fn should_retry_the_same_committed_audit_when_quickwit_recovers() {
+    use actix_web::{web, App, HttpResponse, HttpServer};
+    use std::{
+        net::TcpListener,
+        sync::{
+            atomic::{AtomicUsize, Ordering},
+            Mutex,
+        },
+    };
+
+    // given
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let address = listener.local_addr().unwrap();
+    let state = web::Data::new((AtomicUsize::new(0), Mutex::new(Vec::<Value>::new())));
+    let handler_state = state.clone();
+    let server = HttpServer::new(move || {
+        App::new().app_data(handler_state.clone()).route(
+            "/api/v1/audit-logs/ingest",
+            web::post().to(|state: web::Data<(AtomicUsize, Mutex<Vec<Value>>)>, body: String| async move {
+                let mode = state.get_ref().0.load(Ordering::Relaxed);
+                if mode == 0 {
+                    return HttpResponse::ServiceUnavailable().finish();
+                }
+                if mode == 1 {
+                    return HttpResponse::Ok().json(json!({"num_docs_for_processing": 1, "num_ingested_docs": 0, "num_rejected_docs": 1}));
+                }
+                state.get_ref().1.lock().unwrap().push(serde_json::from_str(&body).unwrap());
+                HttpResponse::Ok().json(json!({"num_docs_for_processing": 1, "num_ingested_docs": 1, "num_rejected_docs": 0}))
+            }),
+        )
+    })
+    .workers(1)
+    .listen(listener).unwrap().run();
+    let handle = server.handle();
+    let task = actix_web::rt::spawn(server);
+    let mut config = AuditConfig {
+        enabled: true,
+        backend: "quickwit".into(),
+        ..Default::default()
+    };
+    config.quickwit.url = format!("http://{address}");
+    config.quickwit.index = "audit-logs".into();
+    let worker = AuditMirrorWorker::from_config(&config).unwrap().unwrap();
+    let pool = pg_test_db::fresh_pool("audit_mirror_quickwit", 2);
+    let tenant = Uuid::from_u128(29);
+    let mut conn = pool.get().unwrap();
+    conn.batch_execute("SET ROLE mp_identity_app").unwrap();
+    TenantTx::run_outbox(&mut conn, tenant, |tx| {
+        AuditWriter.write_in_with_mirror(tx, audit_entry(), AuditMirrorTarget::Quickwit)
+    })
+    .unwrap();
+    conn.batch_execute("RESET ROLE").unwrap();
+    drop(conn);
+    let ctx = mirror_context(pool.clone(), &worker);
+    let initial = quickwit_failures().await;
+
+    // when
+    for mode in [0, 1] {
+        state.get_ref().0.store(mode, Ordering::Relaxed);
+        worker.tick(&ctx).await.unwrap();
+        let job: JsonRow = diesel::sql_query(
+            "SELECT to_jsonb(j) AS value FROM mp_platform.async_job j WHERE kind='audit.mirror'",
+        )
+        .get_result(&mut pool.get().unwrap())
+        .unwrap();
+        assert_eq!(job.value["state"], "pending");
+        assert_eq!(job.value["attempts"], mode + 1);
+        assert!(job.value["params"]["next_attempt_at"].is_string());
+        assert_eq!(quickwit_failures().await, initial + mode as u64 + 1);
+        assert_eq!(worker.tick(&ctx).await.unwrap(), 0);
+        // Move just this isolated fixture's retry timestamp into the past.
+        diesel::sql_query("UPDATE mp_platform.async_job SET params=params-'next_attempt_at' WHERE kind='audit.mirror'")
+            .execute(&mut pool.get().unwrap()).unwrap();
+    }
+    state.get_ref().0.store(2, Ordering::Relaxed);
+    assert_eq!(worker.tick(&ctx).await.unwrap(), 1);
+
+    // then
+    handle.stop(false).await;
+    task.await.unwrap().unwrap();
+    let source: JsonRow =
+        diesel::sql_query("SELECT to_jsonb(a) AS value FROM mp_audit.audit_log a")
+            .get_result(&mut pool.get().unwrap())
+            .unwrap();
+    let rows = state.get_ref().1.lock().unwrap();
+    let [mirrored] = rows.as_slice() else {
+        panic!("expected one acknowledged mirror")
+    };
+    assert_eq!(mirrored["tenant_id"], json!(tenant));
+    assert_eq!(mirrored["details"], source.value);
+    let queue = diesel::sql_query(
+        "SELECT to_jsonb(j) AS value FROM mp_platform.async_job j WHERE kind='audit.mirror'",
+    )
+    .load::<JsonRow>(&mut pool.get().unwrap())
+    .unwrap();
+    assert!(queue.is_empty());
+}
+
+/// Persists the canonical PostgreSQL row to JSONL before clearing the file job.
+#[tokio::test]
+async fn should_write_the_canonical_row_when_a_file_mirror_is_configured() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("audit.jsonl");
+    let mut config = AuditConfig {
+        enabled: true,
+        backend: "file".into(),
+        ..Default::default()
+    };
+    config.file.path = path.to_str().unwrap().into();
+    let worker = AuditMirrorWorker::from_config(&config).unwrap().unwrap();
+    let pool = pg_test_db::fresh_pool("audit_file_mirror", 1);
+    let mut conn = pool.get().unwrap();
+    TenantTx::run_outbox(&mut conn, Uuid::from_u128(30), |tx| {
+        AuditWriter.write_in_with_mirror(tx, audit_entry(), AuditMirrorTarget::File)
+    })
+    .unwrap();
+    drop(conn);
+
+    let ctx = mirror_context(pool.clone(), &worker);
+    assert_eq!(worker.tick(&ctx).await.unwrap(), 1);
+    assert_eq!(worker.tick(&ctx).await.unwrap(), 0);
+    let source: JsonRow =
+        diesel::sql_query("SELECT to_jsonb(a) AS value FROM mp_audit.audit_log a")
+            .get_result(&mut pool.get().unwrap())
+            .unwrap();
+    let line: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert_eq!(line, source.value);
+}
+
+/// Exercises index creation, NDJSON ingestion and search on a disposable Quickwit node.
+#[tokio::test]
+#[ignore = "requires a disposable Quickwit node at MP_TEST_QUICKWIT_URL"]
+async fn should_find_the_canonical_row_in_the_native_quickwit_index() {
+    let endpoint = std::env::var("MP_TEST_QUICKWIT_URL").expect("isolated Quickwit fixture");
+    let url = reqwest::Url::parse(&endpoint).unwrap();
+    assert!(matches!(
+        url.host_str(),
+        Some("127.0.0.1" | "[::1]" | "localhost")
+    ));
+    let tenant = Uuid::from_u128(31);
+    let pool = pg_test_db::fresh_pool("audit_native_quickwit", 1);
+    TenantTx::run_outbox(&mut pool.get().unwrap(), tenant, |tx| {
+        AuditWriter.write_in_with_mirror(tx, audit_entry(), AuditMirrorTarget::Quickwit)
+    })
+    .unwrap();
+    let mut config = AuditConfig {
+        enabled: true,
+        backend: "quickwit".into(),
+        ..Default::default()
+    };
+    config.quickwit.url = endpoint.clone();
+    config.quickwit.index = format!("audit-{}", std::process::id());
+    let worker = AuditMirrorWorker::from_config(&config).unwrap().unwrap();
+    let ctx = mirror_context(pool.clone(), &worker);
+    let client = reqwest::Client::new();
+    let search = format!("{endpoint}/api/v1/{}/search", config.quickwit.index);
+    let result = tokio::time::timeout(Duration::from_secs(25), async {
+        let mut interval = tokio::time::interval(Duration::from_millis(400));
+        loop {
+            interval.tick().await;
+            worker.tick(&ctx).await.unwrap();
+            let result = client
+                .get(&search)
+                .query(&[("query", "*")])
+                .send()
+                .await
+                .unwrap();
+            if result.status().is_success() {
+                let result: Value = result.json().await.unwrap();
+                if let Some(row) = result["hits"].as_array().and_then(|hits| hits.first()) {
+                    break row.clone();
+                }
+            }
+        }
+    })
+    .await
+    .expect("native Quickwit indexed the committed audit mirror");
+    let source: JsonRow =
+        diesel::sql_query("SELECT to_jsonb(a) AS value FROM mp_audit.audit_log a")
+            .get_result(&mut pool.get().unwrap())
+            .unwrap();
+    let mut mirrored = result["details"].clone();
+    let mut canonical = source.value;
+    // Quickwit renders UTC offsets as Z, so compare the instant and the remaining fields separately.
+    let timestamp = |record: &mut Value| {
+        let value = record
+            .as_object_mut()
+            .unwrap()
+            .remove("created_at")
+            .unwrap();
+        serde_json::from_value::<chrono::DateTime<chrono::Utc>>(value).unwrap()
+    };
+    assert_eq!(timestamp(&mut mirrored), timestamp(&mut canonical));
+    assert_eq!(mirrored, canonical);
+    assert_eq!(result["tenant_id"], json!(tenant));
 }
 
 #[derive(QueryableByName)]

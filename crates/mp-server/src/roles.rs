@@ -80,6 +80,7 @@ pub const BACKGROUND_WORKERS: &[&str] = &[
     "tenant_retention",
     "upload_session_reaper",
     "async_job_runner",
+    "audit_mirror",
     "partition_maintainer",
     "ttl_cleaner",
 ];

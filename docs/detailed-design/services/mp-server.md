@@ -212,6 +212,7 @@ Source 映射：search 的完成标记为 `processed_at`，analytics 为 `flushe
 | `tenant_retention` | 租户 tombstone 90 天后全域删除 | `mp-saas.md` §9 |
 | `upload_session_reaper` | 过期分片会话 abort、孤儿包对象清理 | `mp-miniapp.md` §6.1 |
 | `async_job_runner` | 导出、`privacy.delete_user` 等异步任务（§14.5） | 本文 |
+| `audit_mirror` | 消费已提交的审计镜像任务，按后端投递与重试 | 本文 §14.4 |
 | `partition_maintainer` | 每日预建 `access_token` / `device_session` 未来 7 天日分区并 drop 超 8 天分区；每月预建 `audit_log` / `analytics_outbox` / `webhook_delivery` / `release_event` 未来 3 个月分区；前三者按 NFR 保留期删除（`audit_log` 先导出归档），`release_event` 永久保留 | 本文 |
 | `ttl_cleaner` | 有界批次清理；当前已接入 `mp_platform.idempotency_key`（每批 1000、每小时）；其他 TTL 表由属主模块注册并使用其领域 worker 权限 | 本文 §8.3、各域文档 |
 | `im_push` | IM 推送（feature `im`，`im` 角色） | `mp-im.md` |
@@ -311,6 +312,8 @@ feature `animation`（P7）。feature 关闭时返回 `{items: [], next_cursor: 
 
 - 业务仓储在 `TenantTx::run_outbox` 内调用 `AuditWriter.write_in(tx, entry)`。writer 从事务读取租户并在同一连接追加 `mp_audit.audit_log`。调用方用 `?` 将字段校验和 SQL 错误返回给事务。动作分类与必填字段见 `security/authn-authz.md` §8。
 - `AuditWriter.write_in_with_mirror(tx, entry, target)` 同时提交审计行和 `mp_platform.async_job` 中的 `audit.mirror` 任务。任务保存镜像目标、租户、审计 ID 和创建时间。数据库入队函数以事务租户校验源行，业务角色通过该函数入队。
+- `audit_mirror` 在 `worker` 或 `all` 角色运行。服务登录需能切换到 `mp_platform_worker` 消费队列，以及 `mp_audit_worker` 读取源行。投递在数据库事务外执行，每批最多八条。失败后以 5 秒起步、最多 5 分钟的退避重新调度，并增加 `mp_audit_mirror_failures_total{backend}`。
+- 文件后端同步写入原始审计 JSONL。Quickwit 后端把完整审计行置于 `details`，按接收回执清理队列。Quickwit 0.8.1 的回执表示接收排队，新版的明确拒收会保留任务。外部回执丢失时同一审计 ID 可能再次投递。 [Quickwit 0.8.1 接口](https://quickwit.io/docs/0.8.1/reference/rest-api#ingest-data-into-an-index) [Quickwit 接收回执](https://quickwit.io/docs/reference/rest-api#ingest-data-into-an-index)
 - `AUDIT_BACKEND=file|quickwit` 的目标接线为异步镜像，DB 行权威。
 - `tenant.audit.list`（TenantAuditor+）：过滤 `actor`、`action` 前缀、`resource_ref`、`from/to`（≤ 90 天），走只读副本池；`admin.audit.list` 跨租户 `run_system(OpsReadonly)`，可带 `tenant`。
 - `*.audit.export`：建 `async_job(kind='audit_export')`（§14.5），CSV 写 `mp-exports/tmp/…`，完成后站内信 + 24h 签名 URL。

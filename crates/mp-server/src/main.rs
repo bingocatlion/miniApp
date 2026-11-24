@@ -711,12 +711,22 @@ async fn main() -> std::io::Result<()> {
     let worker_shutdown = tokio_util::sync::CancellationToken::new();
     #[cfg(feature = "diesel-backend")]
     let worker_handles = {
-        let available: Vec<Arc<dyn worker::Worker>> = vec![
+        let mut available: Vec<Arc<dyn worker::Worker>> = vec![
             Arc::new(ttl_cleaner::IdempotencyKeyCleaner),
             Arc::new(analytics::flusher::AnalyticsFlusher::configured(
                 analytics_runtime.clone(),
             )),
         ];
+        if let Some(mirror) =
+            audit::AuditMirrorWorker::from_config(&app_config.audit).map_err(|_| {
+                std::io::Error::new(
+                    ErrorKind::InvalidInput,
+                    "invalid audit mirror configuration",
+                )
+            })?
+        {
+            available.push(Arc::new(mirror));
+        }
         #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
         let available = {
             let mut available = available;

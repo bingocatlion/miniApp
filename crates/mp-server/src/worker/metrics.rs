@@ -8,6 +8,8 @@ use std::sync::LazyLock;
 
 static LEASE_HELD: LazyLock<Mutex<BTreeMap<String, i64>>> = LazyLock::new(Default::default);
 static TICK_ERRORS: LazyLock<Mutex<BTreeMap<String, u64>>> = LazyLock::new(Default::default);
+static AUDIT_MIRROR_FAILURES: LazyLock<Mutex<BTreeMap<&'static str, u64>>> =
+    LazyLock::new(Default::default);
 static OUTBOX: LazyLock<Mutex<BTreeMap<String, OutboxStats>>> = LazyLock::new(Default::default);
 static SEARCH_DEAD: AtomicU64 = AtomicU64::new(0);
 
@@ -68,6 +70,11 @@ pub fn inc_tick_errors(name: &str) {
     *TICK_ERRORS.lock().entry(name.to_string()).or_default() += 1;
 }
 
+/// Counts a failed attempt to deliver one committed audit row to a secondary sink.
+pub(crate) fn inc_audit_mirror_failure(backend: &'static str) {
+    *AUDIT_MIRROR_FAILURES.lock().entry(backend).or_default() += 1;
+}
+
 /// Current `mp_worker_tick_errors_total{name}`.
 pub fn tick_errors_total(name: &str) -> u64 {
     TICK_ERRORS.lock().get(name).copied().unwrap_or(0)
@@ -82,6 +89,18 @@ pub fn snapshot() -> (BTreeMap<String, i64>, BTreeMap<String, u64>) {
 pub(crate) fn append_prometheus_metrics(output: &mut String) {
     use crate::observability::metrics::escape_label_value;
     use std::fmt::Write;
+
+    let _ = writeln!(
+        output,
+        "# HELP mp_audit_mirror_failures_total Failed audit mirror delivery attempts"
+    );
+    let _ = writeln!(output, "# TYPE mp_audit_mirror_failures_total counter");
+    for (backend, count) in AUDIT_MIRROR_FAILURES.lock().iter() {
+        let _ = writeln!(
+            output,
+            "mp_audit_mirror_failures_total{{backend=\"{backend}\"}} {count}"
+        );
+    }
 
     let _ = writeln!(
         output,
