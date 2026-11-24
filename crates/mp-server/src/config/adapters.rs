@@ -47,7 +47,7 @@ impl Default for AdaptersConfig {
                 backend: "none".into(),
             },
             audit: BackendSelector {
-                backend: "none".into(),
+                backend: super::default_audit_backend(),
             },
         }
     }

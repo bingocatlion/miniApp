@@ -231,7 +231,7 @@ Source 映射：search 的完成标记为 `processed_at`，analytics 为 `flushe
 - `GET /api/v1/health/ready`：全部通过才 200，否则 503 并返回 `{checks:{db, migrations, audit, storage, redis, search, analytics, im}}`：
   - `db`：`SELECT 1` 任一域池；`migrations`：无待执行；`audit`：`AuditLogger::health_check` [搬: `audit/traits.rs:25`]；`storage`：`exists(bucket, ".probe")`。
   - S3 探针对象缺失时仍报告存储可达。连接与授权错误会使 `checks.storage` 为 `down`，就绪端点返回 503。响应使用固定错误摘要。
-  - 数据库审计检查表读取、`INSERT`、ID 序列权限和连接事务的读写状态。文件审计检查目标为可追加打开的普通文件。Quickwit 审计检查 `GET /api/v1/cluster`。探针不追加审计事件。已启用的审计后端初始化失败时服务退出，运行中失败时就绪端点返回 503。
+  - 就绪探针检查权威数据库审计的表读取、`INSERT`、ID 序列权限和连接事务的读写状态。探针不追加审计事件。数据库审计初始化失败时服务退出，运行中失败时就绪端点返回 503。文件和 Quickwit 镜像的故障由投递 worker 记录并重试。
   - `redis`、`search`、`analytics`：**不阻塞就绪**（状态 `degraded`，告警）。`im`：feature 开且角色含 `im` 时协议服务已监听。
 - `GET /metrics`：Prometheus [搬: `SystemMetrics`]；指标名以 `ops/observability.md` §3 目录为准（`mp_outbox_pending{domain}`、`mp_manifest_requests_total{outcome}`、`mp_oauth_tokens_issued_total`、`mp_http_requests_total{surface,code}` 等），本模块新增 `mp_worker_lease_held{name}`、`mp_worker_tick_errors_total{name}`。
 - `GET /api/v1/version`：`{build, contract_release_id, min_sdk_version}`。
@@ -310,11 +310,11 @@ feature `animation`（P7）。feature 关闭时返回 `{items: [], next_cursor: 
 
 ### 14.4 审计（`tenant.audit.*`、`admin.audit.*`，表 `mp_audit.audit_log`）
 
-- 业务仓储在 `TenantTx::run_outbox` 内调用 `AuditWriter.write_in(tx, entry)`。writer 从事务读取租户并在同一连接追加 `mp_audit.audit_log`。调用方用 `?` 将字段校验和 SQL 错误返回给事务。动作分类与必填字段见 `security/authn-authz.md` §8。
+- 业务仓储在 `TenantTx::run_outbox` 内调用 `AuditLogManager::write_in(tx, entry)`。writer 从事务读取租户并在同一连接追加 `mp_audit.audit_log`，同时按当前配置入队。调用方用 `?` 将字段校验和 SQL 错误返回给事务。动作分类与必填字段见 `security/authn-authz.md` §8。
 - `AuditWriter.write_in_with_mirror(tx, entry, target)` 同时提交审计行和 `mp_platform.async_job` 中的 `audit.mirror` 任务。任务保存镜像目标、租户、审计 ID 和创建时间。数据库入队函数以事务租户校验源行，业务角色通过该函数入队。
 - `audit_mirror` 在 `worker` 或 `all` 角色运行。服务登录需能切换到 `mp_platform_worker` 消费队列，以及 `mp_audit_worker` 读取源行。投递在数据库事务外执行，每批最多八条。失败后以 5 秒起步、最多 5 分钟的退避重新调度，并增加 `mp_audit_mirror_failures_total{backend}`。
 - 文件后端同步写入原始审计 JSONL。Quickwit 后端把完整审计行置于 `details`，按接收回执清理队列。Quickwit 0.8.1 的回执表示接收排队，新版的明确拒收会保留任务。外部回执丢失时同一审计 ID 可能再次投递。 [Quickwit 0.8.1 接口](https://quickwit.io/docs/0.8.1/reference/rest-api#ingest-data-into-an-index) [Quickwit 接收回执](https://quickwit.io/docs/reference/rest-api#ingest-data-into-an-index)
-- `AUDIT_BACKEND=file|quickwit` 的目标接线为异步镜像，DB 行权威。
+- PostgreSQL 构建默认启用 `AUDIT_BACKEND=db`。`AUDIT_BACKEND=file|quickwit` 为已提交的数据库审计行启用异步镜像。服务启动和就绪均检查数据库，现有 `AuditLogManager::log` 调用经租户事务追加数据库行与镜像任务。
 - `tenant.audit.list`（TenantAuditor+）：过滤 `actor`、`action` 前缀、`resource_ref`、`from/to`（≤ 90 天），走只读副本池；`admin.audit.list` 跨租户 `run_system(OpsReadonly)`，可带 `tenant`。
 - `*.audit.export`：建 `async_job(kind='audit_export')`（§14.5），CSV 写 `mp-exports/tmp/…`，完成后站内信 + 24h 签名 URL。
 - 保留：`partition_maintainer` 在 drop 月分区前把整月导出 Parquet 到 `mp-exports/archive/audit/…`（归档保留 13 个月，`ops/deployment.md` §7）。
@@ -322,7 +322,7 @@ feature `animation`（P7）。feature 关闭时返回 `{items: [], next_cursor: 
 
 ```rust,ignore
 TenantTx::run_outbox(&mut conn, tenant_id, |tx| {
-    AuditWriter.write_in(tx, AuditEntry {
+    audit.write_in(tx, AuditEntry {
         surface: "console".into(),
         actor_kind: "user".into(),
         actor_id: actor_id.to_string(),

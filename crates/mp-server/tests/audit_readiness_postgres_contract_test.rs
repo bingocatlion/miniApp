@@ -129,6 +129,44 @@ async fn should_fail_readiness_when_audit_can_read_but_cannot_append() {
     }
 }
 
+/// Prepares an isolated process directory and the real server command.
+fn server_command(dir: &Path, url: &str, backend: &str, port: u16) -> tokio::process::Command {
+    let locale_dir = dir.join("locales");
+    fs::create_dir(&locale_dir).unwrap();
+    for name in ["zh-CN.toml", "en-US.toml", "ja-JP.toml"] {
+        fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("locales")
+                .join(name),
+            locale_dir.join(name),
+        )
+        .unwrap();
+    }
+    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_mp-server"));
+    command
+        .env_clear()
+        .current_dir(dir)
+        .env("DATABASE_URL", url)
+        .env(
+            "CASBIN_MODEL_PATH",
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("casbin/model.conf"),
+        )
+        .env("MP_ROLE", "api")
+        .env("AUDIT_BACKEND", backend)
+        .args(["serve", "--host", "127.0.0.1", "--port", &port.to_string()])
+        .kill_on_drop(true);
+    for name in [
+        "DYLD_LIBRARY_PATH",
+        "DYLD_FALLBACK_LIBRARY_PATH",
+        "LD_LIBRARY_PATH",
+    ] {
+        if let Some(value) = std::env::var_os(name) {
+            command.env(name, value);
+        }
+    }
+    command
+}
+
 /// The real server process exits at audit initialization when the write grant is absent.
 #[tokio::test]
 async fn should_exit_before_serving_without_audit_append_permission() {
@@ -146,40 +184,7 @@ async fn should_exit_before_serving_without_audit_append_permission() {
     .unwrap();
 
     let dir = tempfile::tempdir().unwrap();
-    let locale_dir = dir.path().join("locales");
-    fs::create_dir(&locale_dir).unwrap();
-    for name in ["zh-CN.toml", "en-US.toml", "ja-JP.toml"] {
-        fs::copy(
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("locales")
-                .join(name),
-            locale_dir.join(name),
-        )
-        .unwrap();
-    }
-    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_mp-server"));
-    command
-        .env_clear()
-        .current_dir(dir.path())
-        .env("DATABASE_URL", url)
-        .env(
-            "CASBIN_MODEL_PATH",
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("casbin/model.conf"),
-        )
-        .env("MP_ROLE", "api")
-        .env("AUDIT_BACKEND", "db")
-        .env("APP__AUDIT__ENABLED", "true")
-        .args(["serve", "--host", "127.0.0.1", "--port", "0"])
-        .kill_on_drop(true);
-    for name in [
-        "DYLD_LIBRARY_PATH",
-        "DYLD_FALLBACK_LIBRARY_PATH",
-        "LD_LIBRARY_PATH",
-    ] {
-        if let Some(value) = std::env::var_os(name) {
-            command.env(name, value);
-        }
-    }
+    let mut command = server_command(dir.path(), &url, "db", 0);
     let result = tokio::time::timeout(Duration::from_secs(8), command.output())
         .await
         .expect("audit startup gate stopped the process")
@@ -187,4 +192,47 @@ async fn should_exit_before_serving_without_audit_append_permission() {
     let error = String::from_utf8_lossy(&result.stderr);
     assert!(!result.status.success());
     assert!(error.contains("audit initialization failed"), "{error}");
+}
+
+/// A refused Quickwit connection leaves the real PostgreSQL-backed HTTP server ready.
+#[tokio::test]
+async fn should_serve_ready_when_the_optional_quickwit_mirror_is_unreachable() {
+    let (mut admin, url, _) = fixture();
+    record_fixture_migrations(&mut admin);
+    let dir = tempfile::tempdir().unwrap();
+    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let stderr_path = dir.path().join("stderr.log");
+    let mut server = server_command(dir.path(), &url, "quickwit", port)
+        .env("APP__AUDIT__QUICKWIT__URL", "http://127.0.0.1:1")
+        .stdout(std::process::Stdio::null())
+        .stderr(fs::File::create(&stderr_path).unwrap())
+        .spawn()
+        .unwrap();
+    let endpoint = format!("http://127.0.0.1:{port}/api/v1/health/ready");
+    let client = reqwest::Client::new();
+    let response = tokio::time::timeout(Duration::from_secs(8), async {
+        let mut timer = tokio::time::interval(Duration::from_millis(100));
+        loop {
+            timer.tick().await;
+            assert!(
+                server.try_wait().unwrap().is_none(),
+                "{}",
+                fs::read_to_string(&stderr_path).unwrap()
+            );
+            if let Ok(response) = client.get(&endpoint).send().await {
+                break response;
+            }
+        }
+    })
+    .await
+    .expect("HTTP server started while mirror remains offline");
+    let status = response.status();
+    let ready: serde_json::Value = response.json().await.unwrap();
+    assert_eq!(status, 200, "{ready}");
+    assert_eq!(ready["checks"]["audit"]["status"], "ok");
+    server.kill().await.unwrap();
 }

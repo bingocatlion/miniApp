@@ -5,11 +5,6 @@
 host = "127.0.0.1"
 port = 8080
 
-# 开发环境禁用审计日志
-[audit]
-enabled = false
-backend = "none"
-
 # 开发环境禁用分析
 [analytics]
 enabled = false

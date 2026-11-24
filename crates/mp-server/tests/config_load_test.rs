@@ -44,6 +44,29 @@ fn should_parse_all_backend_values_from_env() {
     assert_eq!(config.audit.backend, "quickwit");
 }
 
+/// The environment selector enables audit, and an explicit later switch can still disable it.
+#[test]
+fn should_enable_the_selected_audit_backend_unless_explicitly_disabled() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("default.toml"),
+        "[audit]\nenabled = false\nbackend = 'none'",
+    )
+    .unwrap();
+    let enabled = load(dir.path(), &[("AUDIT_BACKEND", "file")]);
+    assert!(enabled.audit.is_enabled());
+    assert_eq!(enabled.audit.backend, "file");
+    let disabled = load(
+        dir.path(),
+        &[
+            ("AUDIT_BACKEND", "quickwit"),
+            ("APP__AUDIT__ENABLED", "false"),
+        ],
+    );
+    assert!(!disabled.audit.is_enabled());
+    assert_eq!(disabled.audit.backend, "quickwit");
+}
+
 /// A higher layer wins regardless of whether it uses the legacy or canonical key.
 #[test]
 fn should_apply_normal_precedence_to_legacy_and_new_selector_paths() {

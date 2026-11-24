@@ -119,10 +119,14 @@ impl AppConfig {
                 .required(false)
         };
 
-        let aliases: config::Map<String, String> = ENV_ALIASES
+        let mut aliases: config::Map<String, String> = ENV_ALIASES
             .iter()
             .filter_map(|(var, key)| env.get(*var).map(|v| (key.replace('.', "__"), v.clone())))
             .collect();
+        if env.contains_key("AUDIT_BACKEND") {
+            // A flat backend selection enables audit at the same precedence as the selection.
+            aliases.insert("audit__enabled".into(), "true".into());
+        }
         let app_env: config::Map<String, String> = env
             .iter()
             .filter(|(k, _)| k.starts_with("APP__"))
@@ -430,9 +434,9 @@ pub struct AuditConfig {
 
 impl Default for AuditConfig {
     fn default() -> Self {
-        let backend = std::env::var("AUDIT_LOG_BACKEND").unwrap_or_else(|_| "none".into());
+        let backend = default_audit_backend();
         Self {
-            enabled: backend != "none" && backend != "disabled",
+            enabled: !audit_backend_disabled(&backend),
             backend,
             quickwit: QuickwitConfig::default(),
             file: FileLogConfig::default(),
@@ -440,11 +444,30 @@ impl Default for AuditConfig {
     }
 }
 
+/// PostgreSQL builds audit to the database unless a deployment explicitly selects another mode.
+fn default_audit_backend() -> String {
+    std::env::var("AUDIT_LOG_BACKEND").unwrap_or_else(|_| {
+        if cfg!(feature = "diesel-backend") {
+            "db"
+        } else {
+            "none"
+        }
+        .into()
+    })
+}
+
 impl AuditConfig {
     /// 检查是否启用
     pub fn is_enabled(&self) -> bool {
-        self.enabled && self.backend != "none" && self.backend != "disabled"
+        self.enabled && !audit_backend_disabled(&self.backend)
     }
+}
+
+/// Recognizes the legacy spellings that deliberately disable auditing.
+fn audit_backend_disabled(backend: &str) -> bool {
+    backend.is_empty()
+        || backend.eq_ignore_ascii_case("none")
+        || backend.eq_ignore_ascii_case("disabled")
 }
 
 /// Quickwit 配置
@@ -901,7 +924,14 @@ mod tests {
     fn test_default_config() {
         let config = AppConfig::default();
         assert_eq!(config.server.port, 8080);
-        assert!(!config.audit.is_enabled());
+        let default_backend = if cfg!(feature = "diesel-backend") {
+            "db"
+        } else {
+            "none"
+        };
+        assert_eq!(config.audit.backend, default_backend);
+        assert_eq!(config.adapters.audit.backend, default_backend);
+        assert_eq!(config.audit.is_enabled(), cfg!(feature = "diesel-backend"));
         assert!(!config.analytics.is_enabled());
     }
 

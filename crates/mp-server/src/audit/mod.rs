@@ -70,6 +70,8 @@ pub struct AuditLogManager {
     sender: mpsc::Sender<AuditLog>,
     enabled: bool,
     logger: Option<Arc<dyn AuditLogger>>,
+    #[cfg(feature = "diesel-backend")]
+    mirror_target: Option<AuditMirrorTarget>,
 }
 
 impl AuditLogManager {
@@ -78,6 +80,15 @@ impl AuditLogManager {
         #[cfg(feature = "diesel-backend")] pool: Option<DbPool>,
     ) -> Result<Self, AuditLogError> {
         let config = get_config();
+        #[cfg(feature = "diesel-backend")]
+        let database_available = pool.is_some();
+        #[cfg(not(feature = "diesel-backend"))]
+        let database_available = false;
+        if config.audit.is_enabled() && !database_available {
+            return Err(AuditLogError::Configuration(
+                "PostgreSQL required for enabled audit logging".into(),
+            ));
+        }
         Self::with_config(
             &config.audit,
             #[cfg(feature = "diesel-backend")]
@@ -91,98 +102,101 @@ impl AuditLogManager {
         config: &AuditConfig,
         #[cfg(feature = "diesel-backend")] pool: Option<DbPool>,
     ) -> Result<Self, AuditLogError> {
-        // 检查是否启用
         if !config.is_enabled() {
             log::info!("Audit logging is disabled by configuration");
-            let (sender, receiver) = mpsc::channel(1);
-            tokio::spawn(Self::discard_logs(receiver));
-            return Ok(Self {
-                sender,
-                enabled: false,
-                logger: None,
-            });
+            return Ok(Self::disabled());
         }
 
         let backend = AuditLogBackend::from_str(&config.backend).ok_or_else(|| {
             AuditLogError::Configuration(format!("Unknown audit log backend: {}", config.backend))
         })?;
 
-        let (sender, receiver) = mpsc::channel(1000);
+        #[cfg(feature = "diesel-backend")]
+        if let Some(pool) = pool {
+            let target = match backend {
+                AuditLogBackend::File => Some(AuditMirrorTarget::File),
+                AuditLogBackend::Quickwit => Some(AuditMirrorTarget::Quickwit),
+                _ => None,
+            };
+            let logger = Arc::new(DatabaseAuditLogger::with_mirror(pool, target));
+            logger.health_check().await?;
+            let (batch_size, flush_interval) = if backend == AuditLogBackend::Quickwit {
+                (config.quickwit.batch_size, config.quickwit.flush_interval)
+            } else {
+                (100, 5)
+            };
+            let mut manager = Self::running(logger, batch_size, flush_interval);
+            manager.mirror_target = target;
+            return Ok(manager);
+        }
 
+        // Standalone adapter callers can supply no pool. The server entry point requires PostgreSQL.
         match backend {
             AuditLogBackend::Quickwit => {
                 log::info!("Initializing Quickwit audit logger");
                 let logger: Arc<dyn AuditLogger> =
                     Arc::new(QuickwitAuditLogger::with_config(&config.quickwit).await?);
                 logger.health_check().await?;
-                let batch_size = config.quickwit.batch_size;
-                let flush_interval = config.quickwit.flush_interval;
-                tokio::spawn(Self::process_logs_with_config(
-                    receiver,
-                    logger.clone(),
-                    batch_size,
-                    flush_interval,
-                ));
-                Ok(Self {
-                    sender,
-                    enabled: true,
-                    logger: Some(logger),
-                })
+                Ok(Self::running(
+                    logger,
+                    config.quickwit.batch_size,
+                    config.quickwit.flush_interval,
+                ))
             }
             AuditLogBackend::File => {
                 log::info!("Initializing file audit logger at {}", config.file.path);
                 let logger: Arc<dyn AuditLogger> =
                     Arc::new(FileAuditLogger::new(&config.file).await?);
-                tokio::spawn(Self::process_logs_with_config(
-                    receiver,
-                    logger.clone(),
-                    100,
-                    5,
-                ));
-                Ok(Self {
-                    sender,
-                    enabled: true,
-                    logger: Some(logger),
-                })
+                Ok(Self::running(logger, 100, 5))
             }
-            AuditLogBackend::Database => {
-                #[cfg(feature = "diesel-backend")]
-                {
-                    if let Some(p) = pool {
-                        log::info!("Initializing database audit logger");
-                        let logger: Arc<dyn AuditLogger> = Arc::new(DatabaseAuditLogger::new(p));
-                        logger.health_check().await?;
-                        tokio::spawn(Self::process_logs_with_config(
-                            receiver,
-                            logger.clone(),
-                            100, // Batch size
-                            5,   // Flush interval
-                        ));
-                        Ok(Self {
-                            sender,
-                            enabled: true,
-                            logger: Some(logger),
-                        })
-                    } else {
-                        Err(AuditLogError::Configuration(
-                            "Database pool required for database audit backend".to_string(),
-                        ))
-                    }
-                }
-                #[cfg(not(feature = "diesel-backend"))]
-                return Err(AuditLogError::Configuration(
-                    "Database backend not compiled (SQL backend feature missing)".to_string(),
-                ));
-            }
-            AuditLogBackend::None => {
-                log::info!("Audit logging disabled");
-                tokio::spawn(Self::discard_logs(receiver));
-                Ok(Self {
-                    sender,
-                    enabled: false,
-                    logger: None,
-                })
-            }
+            AuditLogBackend::Database => Err(AuditLogError::Configuration(
+                "PostgreSQL pool required for database audit backend".into(),
+            )),
+            AuditLogBackend::None => Ok(Self::disabled()),
+        }
+    }
+
+    /// Starts the legacy event queue with one authoritative logger.
+    fn running(logger: Arc<dyn AuditLogger>, batch_size: usize, flush_interval: u64) -> Self {
+        let (sender, receiver) = mpsc::channel(1000);
+        tokio::spawn(Self::process_logs_with_config(
+            receiver,
+            logger.clone(),
+            batch_size.max(1),
+            flush_interval.max(1),
+        ));
+        Self {
+            sender,
+            enabled: true,
+            logger: Some(logger),
+            #[cfg(feature = "diesel-backend")]
+            mirror_target: None,
+        }
+    }
+
+    /// Builds a disabled manager with no audit sink.
+    fn disabled() -> Self {
+        let (sender, receiver) = mpsc::channel(1);
+        tokio::spawn(Self::discard_logs(receiver));
+        Self {
+            sender,
+            enabled: false,
+            logger: None,
+            #[cfg(feature = "diesel-backend")]
+            mirror_target: None,
+        }
+    }
+
+    /// Records an audit action on the business transaction with the configured mirror.
+    #[cfg(feature = "diesel-backend")]
+    pub fn write_in(
+        &self,
+        tx: &mut crate::outbox::TenantTxConn<'_>,
+        entry: AuditEntry,
+    ) -> Result<(), crate::repository::RepositoryError> {
+        match self.mirror_target {
+            Some(target) => AuditWriter.write_in_with_mirror(tx, entry, target),
+            None => AuditWriter.write_in(tx, entry),
         }
     }
 
@@ -424,6 +438,8 @@ impl Clone for AuditLogManager {
             sender: self.sender.clone(),
             enabled: self.enabled,
             logger: self.logger.clone(),
+            #[cfg(feature = "diesel-backend")]
+            mirror_target: self.mirror_target,
         }
     }
 }

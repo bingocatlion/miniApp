@@ -91,10 +91,7 @@ max_age = 3600
 # 审计日志配置
 # ============================================================================
 [audit]
-# 是否启用审计日志
-enabled = false
-# 后端类型: quickwit, file, database, none
-backend = "none"
+# PostgreSQL 构建默认启用数据库审计。file 和 quickwit 可作为附加镜像。
 
 # Quickwit 配置（当 backend = "quickwit" 时生效）
 [audit.quickwit]

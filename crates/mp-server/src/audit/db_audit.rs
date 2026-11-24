@@ -14,8 +14,10 @@
 //! | `id`, `platform_id`, `resource_type`, `resource_id`, `success`, `details`, `error_message` | `after` (jsonb) |
 //! | `created_at` | `created_at` (partition key) |
 
+use super::mirror::{self, AuditMirrorTarget};
 use crate::audit::{AuditAction, AuditLog, AuditLogError, AuditLogQuery, AuditLogger};
 use crate::db::DbPool;
+use crate::repository::{diesel_impl::TenantTx, RepositoryError};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use diesel::pg::Pg;
@@ -29,8 +31,8 @@ const LEGACY_SURFACE: &str = "console";
 const LEGACY_ACTOR_KIND: &str = "user";
 
 const INSERT_SQL: &str = "INSERT INTO mp_audit.audit_log \
-    (tenant_id, surface, actor_kind, actor_id, action, resource_ref, after, ip, ua, created_at) \
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8::inet, $9, $10)";
+    (id, tenant_id, surface, actor_kind, actor_id, action, resource_ref, after, ip, ua, created_at) \
+    VALUES (COALESCE($1, nextval('mp_audit.audit_log_id_seq')), $2, $3, $4, $5, $6, $7, $8, $9::inet, $10, $11)";
 
 /// `resource_ref` of a legacy log.
 fn resource_ref(log: &AuditLog) -> String {
@@ -78,21 +80,46 @@ fn action_from_str(s: &str) -> AuditAction {
     }
 }
 
-fn insert_one(conn: &mut PgConnection, log: &AuditLog) -> QueryResult<usize> {
-    diesel::sql_query(INSERT_SQL)
-        .bind::<SqlUuid, _>(log.tenant_id)
-        .bind::<Text, _>(LEGACY_SURFACE)
-        .bind::<Text, _>(LEGACY_ACTOR_KIND)
-        .bind::<Text, _>(log.user_id.to_string())
-        .bind::<Text, _>(log.action.as_str())
-        .bind::<Text, _>(resource_ref(log))
-        .bind::<Jsonb, _>(legacy_after(log))
-        .bind::<Nullable<Text>, _>(inet_text(log.ip_address.as_deref()))
-        .bind::<Nullable<Text>, _>(log.user_agent.as_deref())
-        .bind::<Timestamptz, _>(log.created_at)
-        .execute(conn)
+/// Appends a legacy event and its optional durable job within a tenant-scoped transaction.
+fn insert_one(
+    conn: &mut PgConnection,
+    log: &AuditLog,
+    target: Option<AuditMirrorTarget>,
+) -> Result<(), RepositoryError> {
+    TenantTx::run(conn, log.tenant_id, |conn| {
+        let audit_id = target.map(|_| mirror::reserve_id(conn)).transpose()?;
+        diesel::sql_query(INSERT_SQL)
+            .bind::<Nullable<BigInt>, _>(audit_id)
+            .bind::<SqlUuid, _>(log.tenant_id)
+            .bind::<Text, _>(LEGACY_SURFACE)
+            .bind::<Text, _>(LEGACY_ACTOR_KIND)
+            .bind::<Text, _>(log.user_id.to_string())
+            .bind::<Text, _>(log.action.as_str())
+            .bind::<Text, _>(resource_ref(log))
+            .bind::<Jsonb, _>(legacy_after(log))
+            .bind::<Nullable<Text>, _>(inet_text(log.ip_address.as_deref()))
+            .bind::<Nullable<Text>, _>(log.user_agent.as_deref())
+            .bind::<Timestamptz, _>(log.created_at)
+            .execute(conn)?;
+        if let Some((target, id)) = target.zip(audit_id) {
+            mirror::enqueue(conn, log.tenant_id, id, log.created_at, target)?;
+        }
+        Ok(())
+    })
 }
 
+/// Applies the requested tenant context on a pooled reader and resets it at transaction end.
+fn scoped_read<T>(
+    conn: &mut PgConnection,
+    tenant: Option<uuid::Uuid>,
+    fetch: impl FnOnce(&mut PgConnection) -> QueryResult<T>,
+) -> Result<T, AuditLogError> {
+    let result = match tenant {
+        Some(tenant) => TenantTx::run_with(conn, tenant, fetch),
+        None => fetch(conn),
+    };
+    result.map_err(|e| AuditLogError::Query(e.to_string()))
+}
 /// One bind value of the dynamic WHERE clause.
 enum Bind {
     Uuid(uuid::Uuid),
@@ -226,11 +253,17 @@ struct AuditWritable {
 
 pub struct DatabaseAuditLogger {
     pool: DbPool,
+    mirror: Option<AuditMirrorTarget>,
 }
 
 impl DatabaseAuditLogger {
     pub fn new(pool: DbPool) -> Self {
-        Self { pool }
+        Self { pool, mirror: None }
+    }
+
+    /// Uses PostgreSQL as the authority and queues an optional secondary projection.
+    pub(super) fn with_mirror(pool: DbPool, mirror: Option<AuditMirrorTarget>) -> Self {
+        Self { pool, mirror }
     }
 
     /// Runs `f` on a pooled connection off the async runtime.
@@ -281,21 +314,21 @@ impl AuditLogger for DatabaseAuditLogger {
 
     async fn write(&self, log: &AuditLog) -> Result<(), AuditLogError> {
         let log = log.redacted();
+        let target = self.mirror;
         tracing::debug!(tenant_id = %log.tenant_id, action = log.action.as_str(), "audit write");
         self.blocking(move |conn| {
-            insert_one(conn, &log)
-                .map(|_| ())
-                .map_err(|e| AuditLogError::Write(e.to_string()))
+            insert_one(conn, &log, target).map_err(|e| AuditLogError::Write(e.to_string()))
         })
         .await
     }
 
     async fn write_batch(&self, logs: &[AuditLog]) -> Result<(), AuditLogError> {
         let logs: Vec<_> = logs.iter().map(AuditLog::redacted).collect();
+        let target = self.mirror;
         self.blocking(move |conn| {
-            conn.transaction::<_, diesel::result::Error, _>(|conn| {
+            conn.transaction::<_, RepositoryError, _>(|conn| {
                 for log in &logs {
-                    insert_one(conn, log)?;
+                    insert_one(conn, log, target)?;
                 }
                 Ok(())
             })
@@ -320,9 +353,9 @@ impl AuditLogger for DatabaseAuditLogger {
                     i64::from(page - 1) * limit
                 ));
             }
-            let rows: Vec<AuditLogRow> = bind_all(diesel::sql_query(sql).into_boxed(), binds)
-                .load(conn)
-                .map_err(|e| AuditLogError::Query(e.to_string()))?;
+            let rows: Vec<AuditLogRow> = scoped_read(conn, q.tenant_id, |conn| {
+                bind_all(diesel::sql_query(sql).into_boxed(), binds).load(conn)
+            })?;
             Ok(rows.into_iter().map(AuditLogRow::into_log).collect())
         })
         .await
@@ -333,9 +366,9 @@ impl AuditLogger for DatabaseAuditLogger {
         self.blocking(move |conn| {
             let (where_sql, binds) = where_clause(&q);
             let sql = format!("SELECT count(*) AS n FROM mp_audit.audit_log{where_sql}");
-            let row: CountRow = bind_all(diesel::sql_query(sql).into_boxed(), binds)
-                .get_result(conn)
-                .map_err(|e| AuditLogError::Query(e.to_string()))?;
+            let row: CountRow = scoped_read(conn, q.tenant_id, |conn| {
+                bind_all(diesel::sql_query(sql).into_boxed(), binds).get_result(conn)
+            })?;
             Ok(row.n.max(0) as u64)
         })
         .await
