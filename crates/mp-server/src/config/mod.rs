@@ -97,6 +97,8 @@ pub const ENV_ALIASES: &[(&str, &str)] = &[
     ("CLICKHOUSE_PASSWORD", "analytics.clickhouse.password"),
     ("CLICKHOUSE_CLUSTER", "analytics.clickhouse.cluster"),
     ("HOST_SIGN_WINDOW_SECS", "dist.host_sign_window_secs"),
+    ("MANIFEST_CDN_BASE", "dist.manifest_cdn_base"),
+    ("CDN_SIGN_KEY_REF", "dist.cdn_sign_key_ref"),
     ("WORKER_LEASE_TTL_SECS", "worker.lease_ttl_secs"),
     ("WORKER_BATCH_LIMIT", "worker.batch_limit"),
     ("SHUTDOWN_DRAIN_SECS", "shutdown.drain_secs"),
@@ -278,12 +280,18 @@ impl SearchSelectConfig {
 pub struct DistConfig {
     /// `HOST_SIGN_WINDOW_SECS`：宿主签名时间窗（秒）
     pub host_sign_window_secs: u64,
+    /// `MANIFEST_CDN_BASE`：清单下载使用的 CDN 基础目录。
+    pub manifest_cdn_base: Option<String>,
+    /// `CDN_SIGN_KEY_REF`：交给 KMS 的签名密钥引用。
+    pub cdn_sign_key_ref: Option<String>,
 }
 
 impl Default for DistConfig {
     fn default() -> Self {
         Self {
             host_sign_window_secs: 300,
+            manifest_cdn_base: None,
+            cdn_sign_key_ref: None,
         }
     }
 }

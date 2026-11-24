@@ -123,7 +123,7 @@ pub struct SlotRef { pub version_code: i64, pub version_name: String, pub storag
 
 ## 6. CDN 签名 URL
 
-`storage::CdnSigner::sign` 异步接收 `ObjectKey` 和整秒 `Duration`，返回 GET URL 和过期时间。CDN 路径用 `CdnSigner::new(cdn_base, key)` 创建，存储回落用 `CdnSigner::from_storage(backend, bucket)` 创建。
+`storage::CdnSigner::sign` 异步接收 `ObjectKey` 和整秒 `Duration`，返回 GET URL 和过期时间。CDN 路径用 `CdnSigner::from_kms(cdn_base, kms, key_ref, envelope).await` 创建，存储回落用 `CdnSigner::from_storage(backend, bucket)` 创建。
 
 - `MANIFEST_CDN_BASE` 配置时：`url = {base}/{storage_key}?exp={unix}&sig={base64url(HMAC-SHA256(cdn_key, "/"+storage_key+"\n"+exp))}`（CDN 边缘函数按同算法校验；`CDN_SIGN_KEY_REF` 由 KMS 解出）。
 - 未配置 CDN 时将原始有效期传给 `StorageBackend::generate_presigned_download_url`。清单回落链接精确使用 600 秒，由实际存储入口判定过期。
@@ -131,6 +131,8 @@ pub struct SlotRef { pub version_code: i64, pub version_name: String, pub storag
 - 前缀签名（Web `webBaseUrl`，R30）：`sign_prefix(prefix, ttl) = {base}/_s/{exp}/{sig}/{prefix}`，`sig = base64url(HMAC-SHA256(cdn_key, "/" + prefix + "\n" + exp))`；dimina Web 在其后拼接文件相对路径，CDN 边缘函数剥离 `/_s/{exp}/{sig}` 段后校验请求路径以 `prefix` 开头。Web 静态文件由 `package_validator` 在校验通过时把包解压到 `{storage_key 去掉 .zip}/web/`（`mp-miniapp.md` §7 第 10 步）。未配置 CDN 时 Web 宿主不支持（`webBaseUrl` 需要前缀签名，对象存储预签名只能签单对象）。
 
 `CdnSigner::verify_prefix` 使用对象路径的目录边界核对授权，边界包含末尾的 `/`。静态资源查询参数独立于路径签名。浏览器编码的资源名逐段解码一次，校验 UTF-8、段边界和对象键长度。源站模式调用 `sign_prefix` 返回 `PrefixUnsupported`。
+
+`rotate_key(kms, key_ref, envelope, rotated_at)` 在解封成功后用新密钥签发链接，并在 `rotated_at + 600` 前保留上一把验签密钥。单对象和 Web 前缀都要同时满足链接的 `exp` 和验签密钥的期限。同一密钥重复安装时保留原截止时间。若已有上一把仍处于宽限期，新一轮轮换返回 `RotationInProgress`。
 
 ## 7. 已上架列表 `GET /v1/dist/apps`
 

@@ -147,6 +147,8 @@ flowchart TB
 
 CDN：源站 `mp-packages`；签名算法以 `services/mp-dist.md` §6 为准：单对象 `?exp=&sig=`，`sig = base64url(HMAC-SHA256(cdn_key, "/" + storage_key + "\n" + exp))`，TTL 10 分钟；Web `webBaseUrl` 前缀签名 `/_s/{exp}/{sig}/{prefix}`，TTL 24h，边缘函数剥离并校验前缀；缓存键不含签名参数；清单永不经 CDN。CORS：`mp-files` 对控制台域名允许 `PUT`（分片上传）；`mp-packages` 不开 CORS（dimina 原生下载）；`/v1/dist/search` 与清单允许 `Origin: null`（API §9）。`STORAGE_BACKEND=direct_s3` 为生产默认值。
 
+使用 `MANIFEST_CDN_BASE=https://cdn.example.com/packages` 配置 CDN 路径，以 `CDN_SIGN_KEY_REF` 提供密钥引用。装配时将引用和相应的密文交给 `CdnSigner::from_kms`。也可通过 `[dist]` 的 `manifest_cdn_base` 与 `cdn_sign_key_ref` 配置，`APP__DIST__*` 优先级最高。
+
 ### CDN 边缘签名验收
 
 发布边缘规则前用 [CDN 签名向量](../../contracts/fixtures/cdn-sign-vectors.json) 逐项对照签发 URL、`expires_at` 和每条 `verification` 的结果。向量使用固定的测试密钥。每条校验记录提供请求 URL、Unix 秒和预期是否放行。
@@ -155,6 +157,7 @@ CDN：源站 `mp-packages`；签名算法以 `services/mp-dist.md` §6 为准：
 2. 单对象 MAC 使用 `"/" + storage_key + "\n" + exp`。前缀 MAC 使用含末尾斜杠的目录键，在真实目录边界比对。有向量所示的资源查询参数时，签名仍绑定目录和对象路径。资源路径逐段解码一次，以校验后的对象键访问源站。
 3. 使用 HMAC-SHA256 和无填充 Base64URL，以恒定时间比对签名。只有校验通过的请求进入缓存和源站，缓存键使用已校验的资源键。过期或目录不匹配时按向量拒绝。
 
+轮换时为签发服务与边缘校验器分发同一组当前密钥、上一把密钥和 Unix 激活时间。用新密钥签发，边缘仅在激活后 600 秒内接受上一把密钥的签名。Web 前缀链接即使还有剩余有效期，也须在旧密钥退役后刷新。轮换验收需核对第 5 分钟仍可用、第 10 分钟边界拒绝和第 11 分钟仍拒绝，并确认同一时点的新链接通过。
 
 ## 8. Typesense / ClickHouse / NATS
 

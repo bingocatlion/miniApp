@@ -95,11 +95,15 @@
 - **THEN** 在 `exp` 前校验通过；路径改为 `packages/T/A/OTHER/web/x.js` 时校验失败
 
 ### Requirement: CDN 签名密钥轮换
-CDN 签名密钥 SHALL 由 `CDN_SIGN_KEY_REF` 经 KMS 解出，支持新旧两把并存：签名只用最新密钥，校验函数接受两把密钥中任一签名，旧密钥在轮换后 10 分钟（等于 URL 最大 TTL）移除。
+CDN 签名密钥 SHALL 由 `CDN_SIGN_KEY_REF` 经 KMS 解出，支持新旧两把并存。签名只用最新密钥。校验函数在轮换后 10 分钟内接受两把密钥中任一签名，并且每个链接仍须满足自己的 `exp`。轮换满 10 分钟时从验签集合移除旧密钥。
 
 #### Scenario: 轮换窗口内旧 URL
 - **WHEN** 轮换后 5 分钟校验轮换前签发且未过期的 URL
 - **THEN** 校验通过；轮换 11 分钟后旧密钥签名的 URL 校验失败
+
+#### Scenario: 前缀链接的到期时间晚于旧密钥退役
+- **WHEN** 轮换满 10 分钟时校验一条仍未到 `exp` 的旧密钥 Web 前缀链接
+- **THEN** 校验失败
 
 ### Requirement: 存储配额原子计量
 小程序文件配额 SHALL 以 `UPDATE mp_file.file_quota_usage SET used_bytes = used_bytes + n, file_count = file_count + 1 WHERE … AND used_bytes + n <= quota` 原子累加，0 行更新时返回 `FileQuotaExceeded`（3700）并删除已上传对象；删除文件时同步扣减；并发累加 MUST 不超过配额。

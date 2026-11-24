@@ -6,6 +6,8 @@ use std::fs;
 use mp_server::{
     config::{adapters, AppConfig, StorageModeConfig},
     roles::RoleSet,
+    security::kms::KmsEnvelope,
+    storage::{CdnSignError, CdnSigner, ObjectKey},
 };
 
 /// Loads configuration from the explicit environment of a fixture.
@@ -15,6 +17,61 @@ fn load(dir: &std::path::Path, pairs: &[(&str, &str)]) -> AppConfig {
         .map(|(key, value)| (key.to_string(), value.to_string()))
         .collect();
     AppConfig::load_from(dir, &env).unwrap()
+}
+
+/// The configured CDN reference binds both startup configuration and KMS decryption.
+#[tokio::test]
+async fn should_open_cdn_key_using_the_configured_kms_reference() {
+    // given
+    let directory = tempfile::tempdir().unwrap();
+    let local_key = directory.path().join("kms.key");
+    fs::write(&local_key, [0x33_u8; 32]).unwrap();
+    let expected_base = "https://cdn.example.test/packages";
+    let expected_ref = "local:manifest-sign";
+    let settings = [
+        ("RUN_MODE", "development"),
+        ("KMS_BACKEND", "local"),
+        ("KMS_LOCAL_KEY_FILE", local_key.to_str().unwrap()),
+        ("MANIFEST_CDN_BASE", expected_base),
+        ("CDN_SIGN_KEY_REF", expected_ref),
+    ];
+    let config = load(directory.path(), &settings);
+    assert_eq!(
+        config.dist.manifest_cdn_base.as_deref(),
+        Some(expected_base)
+    );
+    assert_eq!(config.dist.cdn_sign_key_ref.as_deref(), Some(expected_ref));
+    let kms = config.kms.open("development").unwrap().unwrap();
+    let envelope = kms.wrap(expected_ref, &[0x81_u8; 32]).await.unwrap();
+    let base = config.dist.manifest_cdn_base.as_deref().unwrap();
+    let key_ref = config.dist.cdn_sign_key_ref.as_deref().unwrap();
+
+    // when
+    let signer = CdnSigner::from_kms(base, &kms, key_ref, &envelope)
+        .await
+        .unwrap();
+
+    // then
+    let key = ObjectKey::package(uuid::Uuid::nil(), uuid::Uuid::nil(), uuid::Uuid::nil());
+    let url = signer
+        .sign(&key, std::time::Duration::from_secs(600))
+        .await
+        .unwrap();
+    assert!(signer.verify(&url.url));
+
+    let mut overridden = settings.to_vec();
+    overridden.push(("APP__DIST__CDN_SIGN_KEY_REF", "local:different-reference"));
+    let overridden = load(directory.path(), &overridden);
+    assert!(matches!(
+        CdnSigner::from_kms(
+            base,
+            &kms,
+            overridden.dist.cdn_sign_key_ref.as_deref().unwrap(),
+            &envelope,
+        )
+        .await,
+        Err(CdnSignError::Kms(_))
+    ));
 }
 
 /// Flat backend values are visible in one place and in the existing runtime consumers.

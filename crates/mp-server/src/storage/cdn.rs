@@ -1,4 +1,4 @@
-//! Single-object CDN signing and verification.
+//! CDN signing and verification for single objects and web directories.
 
 use std::{sync::Arc, time::Duration};
 
@@ -7,12 +7,15 @@ use hmac::{Hmac, Mac};
 use percent_encoding::percent_decode_str;
 use sha2::Sha256;
 
+use crate::security::kms::{KmsEnvelope, KmsEnvelopeError};
+
 use super::{
     object_key::{is_portable_object_key, MAX_OBJECT_KEY_BYTES},
     ObjectKey, PresignedUrl, StorageBackend, StorageError,
 };
 
 const SECONDS_PER_MINUTE: i64 = 60;
+const ROTATION_GRACE_SECS: i64 = 10 * SECONDS_PER_MINUTE;
 const ENCODED_MAC_LEN: usize = 43;
 type SigningMac = Hmac<Sha256>;
 
@@ -31,6 +34,12 @@ pub enum CdnSignError {
     /// Origin storage only provides signatures for individual objects.
     #[error("CDN prefix signing is unavailable without a CDN")]
     PrefixUnsupported,
+    /// A third key would remove the preceding key before its grace period ends.
+    #[error("a CDN key rotation is already in its grace period")]
+    RotationInProgress,
+    /// The KMS could not authenticate or decrypt the signing key.
+    #[error(transparent)]
+    Kms(#[from] KmsEnvelopeError),
     /// The fallback origin could not issue a download URL.
     #[error(transparent)]
     Storage(#[from] StorageError),
@@ -55,6 +64,32 @@ impl CdnSigner {
         Ok(Self {
             target: SigningTarget::Cdn(Box::new(CdnEndpoint::new(base, key)?)),
         })
+    }
+
+    /// Loads the active signing key from a KMS envelope.
+    pub async fn from_kms(
+        base: &str,
+        kms: &dyn KmsEnvelope,
+        key_ref: &str,
+        envelope: &[u8],
+    ) -> Result<Self, CdnSignError> {
+        let key = kms.unwrap(key_ref, envelope).await?;
+        Self::new(base, &key)
+    }
+
+    /// Installs a new signing key at the specified Unix rotation time.
+    pub async fn rotate_key(
+        &mut self,
+        kms: &dyn KmsEnvelope,
+        key_ref: &str,
+        envelope: &[u8],
+        rotated_at: i64,
+    ) -> Result<(), CdnSignError> {
+        let SigningTarget::Cdn(cdn) = &mut self.target else {
+            return Err(CdnSignError::InvalidConfig);
+        };
+        let next = kms.unwrap(key_ref, envelope).await?;
+        cdn.keys.rotate(&next, rotated_at)
     }
 
     /// Delegates to the origin's download signer when no CDN is configured.
@@ -147,7 +182,82 @@ impl CdnSigner {
 
 struct CdnEndpoint {
     base_directory: String,
+    keys: KeyRing,
+}
+
+/// The current signing MAC and the previous MAC's verification deadline.
+struct KeyRing {
+    current: SigningMac,
+    previous: Option<PreviousKey>,
+}
+
+struct PreviousKey {
     mac: SigningMac,
+    verify_until: i64,
+}
+
+impl KeyRing {
+    /// Initializes signing and verification from a single key.
+    fn new(key: &[u8]) -> Result<Self, CdnSignError> {
+        Ok(Self {
+            current: Self::signing_mac(key)?,
+            previous: None,
+        })
+    }
+
+    /// Builds the reusable HMAC state after validating the key.
+    fn signing_mac(key: &[u8]) -> Result<SigningMac, CdnSignError> {
+        if key.len() < 32 {
+            return Err(CdnSignError::InvalidConfig);
+        }
+        SigningMac::new_from_slice(key).map_err(|_| CdnSignError::InvalidConfig)
+    }
+
+    /// Atomically installs the key, preserving the preceding key's full grace period.
+    fn rotate(&mut self, key: &[u8], rotated_at: i64) -> Result<(), CdnSignError> {
+        let next = Self::signing_mac(key)?;
+        let check_context = b"mp-cdn-rotation-key-match-v1";
+        let check = next
+            .clone()
+            .chain_update(check_context)
+            .finalize()
+            .into_bytes();
+        if self
+            .current
+            .clone()
+            .chain_update(check_context)
+            .verify(&check)
+            .is_ok()
+        {
+            return Ok(());
+        }
+        if self
+            .previous
+            .as_ref()
+            .is_some_and(|key| rotated_at < key.verify_until)
+        {
+            return Err(CdnSignError::RotationInProgress);
+        }
+        let verify_until = rotated_at
+            .checked_add(ROTATION_GRACE_SECS)
+            .ok_or(CdnSignError::InvalidLifetime)?;
+        self.previous = Some(PreviousKey {
+            mac: std::mem::replace(&mut self.current, next),
+            verify_until,
+        });
+        tracing::debug!(target: "storage.cdn", verify_until, "rotated CDN signing key");
+        Ok(())
+    }
+
+    /// Returns the active key and the previous key if its verification grace remains.
+    fn verification_keys(&self, now: i64) -> impl Iterator<Item = &SigningMac> {
+        std::iter::once(&self.current).chain(
+            self.previous
+                .as_ref()
+                .filter(|key| now < key.verify_until)
+                .map(|key| &key.mac),
+        )
+    }
 }
 
 impl CdnEndpoint {
@@ -160,13 +270,12 @@ impl CdnEndpoint {
             || base.password().is_some()
             || base.query().is_some()
             || base.fragment().is_some()
-            || key.len() < 32
         {
             return Err(CdnSignError::InvalidConfig);
         }
         Ok(Self {
             base_directory: format!("{}/", base.as_str().trim_end_matches('/')),
-            mac: SigningMac::new_from_slice(key).map_err(|_| CdnSignError::InvalidConfig)?,
+            keys: KeyRing::new(key)?,
         })
     }
 
@@ -226,7 +335,10 @@ impl CdnEndpoint {
         };
         valid_expiry(expiry, now)
             && is_portable_object_key(key)
-            && self.path_mac(key, expiry).verify_slice(&tag).is_ok()
+            && self
+                .keys
+                .verification_keys(now)
+                .any(|mac| Self::path_mac(mac, key, expiry).verify_slice(&tag).is_ok())
     }
 
     /// Verifies one directory grant against the concrete asset path.
@@ -249,12 +361,15 @@ impl CdnEndpoint {
         let path = asset.split_once('?').map_or(asset, |(path, _)| path);
         valid_expiry(expiry, now)
             && valid_asset_path(path)
-            && self.matches_directory(path, expiry, &tag)
+            && self
+                .keys
+                .verification_keys(now)
+                .any(|mac| Self::matches_directory(mac, path, expiry, &tag))
     }
 
     /// Authenticates directory boundaries while hashing the path a single time.
-    fn matches_directory(&self, path: &str, expiry: &str, tag: &[u8]) -> bool {
-        let mut mac = self.mac.clone();
+    fn matches_directory(mac: &SigningMac, path: &str, expiry: &str, tag: &[u8]) -> bool {
+        let mut mac = mac.clone();
         mac.update(b"/");
         let mut start = 0;
         for (slash, _) in path.match_indices('/') {
@@ -271,15 +386,15 @@ impl CdnEndpoint {
     /// Encodes a canonical object or complete directory signature.
     fn encoded_tag(&self, path: &str, expires_at: i64) -> String {
         URL_SAFE_NO_PAD.encode(
-            self.path_mac(path, &expires_at.to_string())
+            Self::path_mac(&self.keys.current, path, &expires_at.to_string())
                 .finalize()
                 .into_bytes(),
         )
     }
 
     /// Builds the canonical HMAC over the exact path and timestamp.
-    fn path_mac(&self, path: &str, expiry: &str) -> SigningMac {
-        let mut mac = self.mac.clone();
+    fn path_mac(mac: &SigningMac, path: &str, expiry: &str) -> SigningMac {
+        let mut mac = mac.clone();
         mac.update(b"/");
         mac.update(path.as_bytes());
         with_expiry(mac, expiry)
@@ -612,5 +727,94 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// KMS-backed rotation signs with the new key and limits the old key independently of expiry.
+    #[tokio::test]
+    async fn should_verify_previous_cdn_signatures_only_during_rotation_grace() {
+        use crate::security::kms::LocalKmsEnvelope;
+
+        // given
+        let directory = tempfile::tempdir().unwrap();
+        let key_file = directory.path().join("key");
+        std::fs::write(&key_file, [0x32_u8; 32]).unwrap();
+        let kms = LocalKmsEnvelope::from_file("development", &key_file).unwrap();
+        let base = "https://cdn.example.test/cache";
+        let key_ref = "local:cdn-signing";
+        let previous_key = [0x45_u8; 32];
+        let active_key = [0x69_u8; 32];
+        let previous = kms.wrap(key_ref, &previous_key).await.unwrap();
+        let next = kms.wrap(key_ref, &active_key).await.unwrap();
+        let mut signer = CdnSigner::from_kms(base, &kms, key_ref, &previous)
+            .await
+            .unwrap();
+        let rotated_at = 1_002;
+        let key = ObjectKey::package(
+            Uuid::from_u128(11),
+            Uuid::from_u128(12),
+            Uuid::from_u128(13),
+        );
+        let object_ttl = Duration::from_secs(600);
+        let old_url = signer
+            .sign_at(&key, object_ttl, rotated_at - 1)
+            .await
+            .unwrap();
+        let prefix = format!("{}/web/", key.as_str().strip_suffix(".zip").unwrap());
+        let web_ttl = Duration::from_secs(24 * 60 * 60);
+        let old_prefix = signer
+            .sign_prefix_at(&prefix, web_ttl, rotated_at - 1)
+            .unwrap();
+        let old_asset = format!("{}pages/index.js", old_prefix.url);
+
+        // when
+        signer
+            .rotate_key(&kms, key_ref, &next, rotated_at)
+            .await
+            .unwrap();
+
+        // then
+        assert!(signer.verify_at(&old_url.url, rotated_at + 300));
+        assert!(old_url.expires_at > rotated_at + 600);
+        assert!(signer.verify_at(&old_url.url, rotated_at + 599));
+        assert!(!signer.verify_at(&old_url.url, rotated_at + 600));
+        assert!(signer.verify_prefix_at(&old_asset, rotated_at + 300));
+        assert!(old_prefix.expires_at > rotated_at + 660);
+        assert!(signer.verify_prefix_at(&old_asset, rotated_at + 599));
+        assert!(!signer.verify_prefix_at(&old_asset, rotated_at + 600));
+        assert!(!signer.verify_prefix_at(&old_asset, rotated_at + 660));
+
+        let new_url = signer.sign_at(&key, object_ttl, rotated_at).await.unwrap();
+        let new_prefix = signer.sign_prefix_at(&prefix, web_ttl, rotated_at).unwrap();
+        let new_asset = format!("{}pages/index.js", new_prefix.url);
+        let active = CdnSigner::new(base, &active_key).unwrap();
+        assert!(active.verify_at(&new_url.url, rotated_at));
+        assert!(active.verify_prefix_at(&new_asset, rotated_at));
+        assert!(signer.verify_prefix_at(&new_asset, rotated_at + 660));
+        assert_ne!(old_url.url, new_url.url);
+        assert_ne!(old_prefix.url, new_prefix.url);
+    }
+
+    /// Retrying the current key preserves its predecessor's original retirement time.
+    #[test]
+    fn should_preserve_both_keys_when_rotation_is_retried_or_overlaps() {
+        // given
+        let mut keys = KeyRing::new(&[1_u8; 32]).unwrap();
+        let active = [2_u8; 32];
+        let third = [3_u8; 32];
+        keys.rotate(&active, 1_000).unwrap();
+
+        // when
+        keys.rotate(&active, 1_100).unwrap();
+
+        // then
+        assert!(matches!(
+            keys.rotate(&third, 1_599),
+            Err(CdnSignError::RotationInProgress)
+        ));
+        assert_eq!(keys.verification_keys(1_599).count(), 2);
+        assert_eq!(keys.verification_keys(1_600).count(), 1);
+        keys.rotate(&third, 1_600).unwrap();
+        assert_eq!(keys.verification_keys(1_600).count(), 2);
+        assert_eq!(keys.verification_keys(2_200).count(), 1);
     }
 }
