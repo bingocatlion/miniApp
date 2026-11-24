@@ -2,6 +2,7 @@
 //!
 //! 支持从配置文件和环境变量加载配置
 
+pub mod adapters;
 pub mod production;
 
 use mp_observability::types::Secret;

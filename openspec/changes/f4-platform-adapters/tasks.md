@@ -71,7 +71,8 @@
   - 复用 `PostgresOutboxWriter` 入口。PG17 验证跨事务与并发去重、回滚释放键、跨租户独立、空键和历史行前滚。0021 迁移合同检查 RLS 与可逆性。
 - [ ] 10.5 实现 `analytics_flusher` worker（全局租约、批 1000、毒消息计数、`none` 直接标记、失败退避 1–60s、flush 后 7 天保留清理）；依赖：f2 任务 10.1–10.4；验证：L2 毒消息与后端停机积压追平两用例通过（以 noop / 故障注入后端）
   - 与 outbox 清理联动，有界删除过期且无对应 outbox 行的 `analytics_outbox_key`。仍有待 flush 或 retained outbox 行时保留键。
-- [ ] 10.6 `ANALYTICS_BACKEND` 接入 `adapters::validate`，DuckDB 在 `MP_ROLE ≠ all` 时启动失败；验证：L2 `MP_ROLE=api` + duckdb 启动失败
+- [x] 10.6 `ANALYTICS_BACKEND` 接入 `adapters::validate`，DuckDB 在 `MP_ROLE ≠ all` 时启动失败；验证：L2 `MP_ROLE=api` + duckdb 启动失败
+  - 编译两个分析 feature 时启动 `mp-server serve`，`api` 加 DuckDB 退出 2 并报告 `MP_ROLE=all` 约束。默认构建另验证缺少所选 feature 的报错。
 
 ## 11. 分析：DuckDB 实现（第 12 周，BE1）
 - [x] 11.1 实现 DuckDB DDL（`events`、`_meta`、`ix_events_tenant_ts`）与写连接 / 只读连接分离；验证：L1 建表幂等与只读连接写入被拒用例通过

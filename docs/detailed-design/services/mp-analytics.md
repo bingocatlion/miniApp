@@ -254,6 +254,8 @@ worker（每日 01:00 UTC，租约）：对每个租户、每个 (miniapp, host_
 
 `ANALYTICS_BACKEND`、`ANALYTICS_DUCKDB_DIR`（`data/analytics`）、`CLICKHOUSE_URL/USER/PASSWORD/DATABASE/CLUSTER`、`ANALYTICS_FLUSH_BATCH`（1000）、`ANALYTICS_OUTBOX_RETENTION_DAYS`（7）、`ANALYTICS_QUERY_CACHE_SECS`（300）、`ANALYTICS_PARQUET_EXPORT`（true）。
 
+`mp-server serve` 加载分层配置后，通过 `config::adapters::validate` 检查分析后端选择。非法值、缺少 Cargo feature 或 DuckDB 角色约束不满足均在连接数据库或绑定监听端口前退出，退出码为 2。None 和已有的 `disabled` 别名可在所有角色使用。CLI 离线命令保留原行为。
+
 ## 13. 指标
 
 `mp_analytics_outbox_pending`、`mp_analytics_flush_lag_seconds`、`mp_analytics_flush_batch_size`、`mp_analytics_flush_errors_total{backend}`、`mp_analytics_query_latency_seconds{metric,backend}`、`mp_analytics_degraded_total`。

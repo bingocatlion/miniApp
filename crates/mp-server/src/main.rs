@@ -414,6 +414,11 @@ async fn main() -> std::io::Result<()> {
     // 以下是原有的服务器启动逻辑
     // ====================================================================
 
+    if let Err(error) = config::adapters::validate(&app_config.analytics, &role_set) {
+        eprintln!("startup failed: {error}");
+        std::process::exit(2);
+    }
+
     // 从命令行参数获取服务器配置
     let (host, port) = match &cli.command {
         Some(Commands::Serve { host, port, .. }) => (host.clone(), *port),

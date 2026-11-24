@@ -22,4 +22,6 @@ RED 在真实构建中触发初始化未实现桩。运行测试覆盖重开后�
 
 11.4 的 RED 在 `apply daily DuckDB retention and weekly checkpoint` 桩失败。DuckDB 2.0.0 通过每租户日频、精确保留界线、检查点周频以及重开和套餐升级后重放。SA-05 对 ClickHouse 明细执行实际 TTL 合并，并对照两端均看不到 8 天前的事件。双 feature 通过 348 项库测试和 5 项实库契约。
 
-下一阶段接入启动校验和 PostgreSQL flusher。flusher 需要逐条标记实际处理 ID、定期调用 DuckDB 保留清理并联动清理孤立去重键。f2 14.2 继续跟踪完整 G4。
+10.6 已接入 `mp-server serve` 的配置校验。RED 中 `api` 加 DuckDB 进入后续初始化并退出 101。GREEN 中实际进程在初始化依赖前退出 2。默认 feature 通过 340 项库测试和 4 项启动合同，双分析 feature 通过 350 项库测试和 2 项启动合同。
+
+下一阶段接入 PostgreSQL flusher。flusher 需要逐条标记实际处理 ID、定期调用 DuckDB 保留清理并联动清理孤立去重键。f2 14.2 继续跟踪完整 G4。
