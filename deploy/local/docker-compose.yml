@@ -3,6 +3,7 @@
 #   docker compose -f deploy/local/docker-compose.yml up -d                          # PG17 + Redis + MinIO (+ buckets)
 #   docker compose -f deploy/local/docker-compose.yml --profile redis-cluster up -d  # + 3-node Redis Cluster
 #   docker compose -f deploy/local/docker-compose.yml --profile scylla up -d         # + optional ScyllaDB (ADR-0022)
+#   docker compose -f deploy/local/docker-compose.yml --profile search up -d         # + Typesense search
 #   docker compose -f deploy/local/docker-compose.yml --profile analytics up -d     # + ClickHouse analytics
 #   docker compose -f deploy/local/docker-compose.yml down        # keep volumes;  add -v to wipe data
 #
@@ -164,6 +165,16 @@ services:
         condition: service_healthy
     restart: "no"
 
+  typesense:
+    image: ${TYPESENSE_IMAGE:-typesense/typesense:27.1}
+    profiles: [search]
+    command: ["--data-dir", "/data", "--api-key", "${TYPESENSE_API_KEY:-mp_local_only_typesense}"]
+    ports:
+      - "127.0.0.1:${TYPESENSE_PORT:-28108}:8108"
+    volumes:
+      - typesense_data:/data
+    restart: unless-stopped
+
   clickhouse:
     image: clickhouse/clickhouse-server:${CLICKHOUSE_TAG:-24}
     profiles: [analytics]
@@ -232,4 +243,5 @@ volumes:
   redis_data:
   minio_data:
   scylla_data:
+  typesense_data:
   clickhouse_data:

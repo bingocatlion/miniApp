@@ -34,13 +34,15 @@ scripts/local/mp-db.sh status | reset | down
 | postgres | `pgvector/pgvector:pg17` | 25432 | 默认 |
 | redis | `redis:7`（appendonly） | 26379 | 默认 |
 | minio / console | `minio/minio` | 29000 / 29001 | 默认 |
-| typesense | `typesense/typesense:27` | 28108 | search |
+| typesense | `typesense/typesense:27.1` | 28108 | search |
 | clickhouse http / native | `clickhouse/clickhouse-server:24` | 28123 / **29009** 默认值（P28 写 29000，与 MinIO 冲突，本文改） | analytics |
 | nats | `nats:2` | 24222 | im |
 | scylla | `scylladb/scylla:5.4` | 29042 | scylla |
 | 观测栈 | `deploy/observability/docker-compose.yml` [搬] | OTel 4317/4318、Prometheus 29090、Grafana 23000、Tempo 23200、Loki 23100 | 单独 compose |
 
 本机 mp-server：`DATABASE_URL=postgres://mp_service_local:local_dev_only@127.0.0.1:25432/mp_platform`（`mp-migrate bootstrap-local` 创建的服务登录角色；以超级用户或属主 `mp_migrate_local` 启动会被拒绝，f2 任务 7.6），`REDIS_URL=redis://127.0.0.1:26379`，`S3_ENDPOINT=http://127.0.0.1:29000`，`MP_ROLE=all`，`RUN_MODE=development`。
+
+`search` profile 默认仅在 `127.0.0.1:28108` 发布 Typesense。用 `TYPESENSE_PORT` 和 `TYPESENSE_API_KEY` 覆盖本地端口与密钥。启动与契约命令见 [本地 Typesense 指南](../../../deploy/README.md#typesense-search-profile)。
 
 `analytics` profile 初始数据库和本地用户为 `mp_analytics`，本地占位口令为 `local_dev_only`。使用 `CLICKHOUSE_TAG` 覆盖镜像标签，使用 `CLICKHOUSE_HTTP_PORT` 和 `CLICKHOUSE_NATIVE_PORT` 覆盖端口。启动和契约测试命令见 [本地 ClickHouse 指南](../../../deploy/README.md#clickhouse-analytics-profile)。镜像参数见 [ClickHouse 官方镜像](https://hub.docker.com/r/clickhouse/clickhouse-server/)。
 

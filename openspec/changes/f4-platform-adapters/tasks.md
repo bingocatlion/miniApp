@@ -61,6 +61,7 @@
   - 两种原生引擎已支持幂等文档批写与删除。Typesense 检查逐项导入回执，Meilisearch 等待任务落地。读取失败区分连接断开和文档缺失。
   - worker 已注册到服务的后台角色。PG17、Redis 7.4、Typesense 27.1、Meilisearch 1.12.8 端到端验证同批只删一次、旧代不覆盖、24 小时墓碑防回灌、100 条断线积压 attempts 保持 0 并恢复、死信指标及成功水位。
 - [ ] 8.6 本地 compose 增加 `search` profile（Typesense），并在 `docs/` 开发手册写明启动命令；验证：`docker compose --profile search up -d` 后 `search_engine_contract_test` 连接成功
+  - profile、默认和自定义端口、持久卷及开发命令已落地，Typesense 27.1 原生单引擎 6 项契约通过。Docker Desktop 返回 `unable to start`，容器启动验收待补。
 
 ## 9. 搜索：重建、过滤安全、多语言与兜底（第 11–12 周，BE1）
 - [ ] 9.1 实现 `search_rebuild` worker 与 CLI `mp-server index rebuild --tenant --index`（递增 `rebuild_generation`、水位 W、全量扫描、墓碑跳过、追平、原子切别名、二次追平、旧索引 24h、失败回滚、Redis 不可用拒绝重建）；验证：SA-04 与 L2 重建中持续写入（新增 50、删除 10）用例通过
@@ -68,6 +69,7 @@
 - [ ] 9.3 接入多语言检测（`whatlang`）与 locale 后缀映射；验证：L1 日文检索命中 `name_ja` 用例通过
 - [ ] 9.4 实现 `pg_trgm` 兜底查询（租户内 ILIKE + similarity、转义 `%` `_` `\`、`limit ≤ 20`、`fallback=true`），分发面调用返回 3500 / 3501 不回落；依赖：f2 任务 6.4；验证：SA-03 与通配符转义用例通过
 - [ ] 9.5 两引擎共用契约测试 `tests/contract/search_engine.rs`（建索引、别名、upsert、delete、过滤、语言字段、generation、健康）；验证：`--features search-typesense,search-meilisearch` 两引擎容器全绿
+  - 已有共享 Cargo 目标 `search_engine_contract_test`，双引擎原生建索引、别名、幂等写删及健康契约 8 项通过。过滤、语言检索和容器矩阵继续跟踪。
 
 ## 10. 分析：outbox 与 flusher（第 11 周，BE1）
 - [ ] 10.1 第 11 周前 2 天尝试取回 UakWeb `duckdb_impl.rs` / `clickhouse_impl.rs`，在 PR 中记录取回结果与取舍（取回 / 重写）；验证：PR 描述含来源说明，`docs/adr/` 新增或更新 D4 落地记录

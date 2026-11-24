@@ -98,7 +98,7 @@ Typesense 的字段索引覆盖全文搜索、过滤和排序，语言使用字�
 ```bash
 scripts/test/run-cargo-test-strict.sh --label search-projection -- \
   cargo test --locked -p mp-server --features search-typesense,search-meilisearch \
-  --test search_projection_schema_contract_test
+  --test search_engine_contract_test
 ```
 
 `DocBuilder` 将 `MiniAppRow`、`VersionRow` 和 `OrgRow` 变成可写入适配器的 `DocumentChange`。读取方提供带租户范围的行以及稳定版、已批准宿主和近 30 天启动数等查询结果。时间字段以 Unix 秒输出，generation 取当前 outbox。小程序或组织的 tombstone 生成删除意图，父小程序的 tombstone 也使版本投影生成删除意图。

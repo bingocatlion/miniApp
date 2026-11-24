@@ -53,11 +53,27 @@ or a `deploy/local/.env` file (not committed):
 | `REDIS_PORT` | 26379 | Redis 7 |
 | `REDIS_CLUSTER_PORT_1..3` | 27001..27003 | Redis Cluster nodes (host port = container port, required for cluster redirects) |
 | `MINIO_PORT` / `MINIO_CONSOLE_PORT` | 29000 / 29001 | MinIO API / console |
+| `TYPESENSE_PORT` | 28108 | Typesense `search` profile |
 | `CLICKHOUSE_HTTP_PORT` / `CLICKHOUSE_NATIVE_PORT` | 28123 / 29009 | ClickHouse `analytics` profile |
 | `AB_LOCAL_PROJECT` | ab-local | compose project name (use another value for a second, parallel stack) |
 
 Other variables: `POSTGRES_DB/USER/PASSWORD`, `MINIO_ROOT_USER/PASSWORD`, `MINIO_TAG`, `MINIO_MC_TAG`, `MINIO_BUCKETS`.
 All defaults are local-development placeholders, never real credentials.
+
+### Typesense search profile
+
+Start the optional search engine and run the single-engine contract.
+
+```sh
+docker compose -f deploy/local/docker-compose.yml --profile search up -d typesense
+typesense_url="http://127.0.0.1:${TYPESENSE_PORT:-28108}"
+typesense_api_key="${TYPESENSE_API_KEY:-mp_local_only_typesense}"
+curl -fsS --max-time 2 --retry 30 --retry-delay 1 --retry-connrefused "$typesense_url/health"
+MP_TEST_TYPESENSE_URL="$typesense_url" MP_TEST_TYPESENSE_API_KEY="$typesense_api_key" \
+  cargo test --locked -p mp-server --features search-typesense --test search_engine_contract_test
+```
+
+To point `mp-server` at this instance, use `SEARCH_ENGINE=typesense` and pass the same endpoint and key as `SEARCH_URL` and `SEARCH_API_KEY`. With a worker role, use the local Redis at `REDIS_URL=redis://127.0.0.1:26379` for tombstones. The profile pins Typesense 27.1 and keeps the index files in the `typesense_data` volume. Set `TYPESENSE_IMAGE` to use a different local image.
 
 ### ClickHouse analytics profile
 

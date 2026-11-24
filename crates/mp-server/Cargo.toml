@@ -229,8 +229,8 @@ name = "updates_ws_send_message_client"
 required-features = ["im"]
 
 [[test]]
-name = "search_projection_schema_contract_test"
-required-features = ["search-typesense", "search-meilisearch"]
+name = "search_engine_contract_test"
+required-features = ["search-typesense"]
 
 [[test]]
 name = "search_document_postgres_contract_test"

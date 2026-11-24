@@ -1,11 +1,13 @@
-//! Live index-creation contracts for both search engines.
+//! Live search-engine contracts. Meilisearch uses the same checks when enabled.
 
+#[cfg(feature = "search-meilisearch")]
 use std::time::Duration;
 
+#[cfg(feature = "search-meilisearch")]
+use mp_server::search::{config::MeilisearchConfig, meilisearch_impl::MeilisearchAdapter};
 use mp_server::search::{
-    config::{MeilisearchConfig, MultilingualConfig, TypesenseConfig, VectorConfig},
+    config::{MultilingualConfig, TypesenseConfig, VectorConfig},
     error::SearchError,
-    meilisearch_impl::MeilisearchAdapter,
     models::{FieldDefinition, FieldType, IndexSchema, SearchRequest},
     schema::projection_schema,
     traits::SearchEngineAdapter,
@@ -124,12 +126,18 @@ async fn assert_alias_follows_generation(adapter: &dyn SearchEngineAdapter) {
 #[tokio::test]
 async fn should_commit_idempotent_document_batches_for_projection() {
     let (typesense_url, typesense_key) = fixture("TYPESENSE");
+    #[cfg(feature = "search-meilisearch")]
     let (meili_url, meili_key) = fixture("MEILISEARCH");
     let typesense = typesense_adapter(&typesense_url, &typesense_key);
+    #[cfg(feature = "search-meilisearch")]
     let meilisearch = meilisearch_adapter(&meili_url, &meili_key);
-    let adapters: [&dyn SearchEngineAdapter; 2] = [&typesense, &meilisearch];
+    let adapters: &[&dyn SearchEngineAdapter] = &[
+        &typesense,
+        #[cfg(feature = "search-meilisearch")]
+        &meilisearch,
+    ];
     let ids = vec!["first".to_owned(), "second".to_owned()];
-    for adapter in adapters {
+    for &adapter in adapters {
         let name = format!("projection_{}", Uuid::new_v4().simple());
         create_title_index(adapter, &name).await;
         for title in ["old", "current"] {
@@ -202,9 +210,14 @@ async fn should_report_typesense_row_errors_even_with_a_successful_http_status()
 async fn should_report_engine_outage_when_reading_a_document() {
     let endpoint = "http://127.0.0.1:1";
     let typesense = typesense_adapter(endpoint, "fixture-key");
+    #[cfg(feature = "search-meilisearch")]
     let meilisearch = meilisearch_adapter(endpoint, "fixture-key");
-    let adapters: [&dyn SearchEngineAdapter; 2] = [&typesense, &meilisearch];
-    for adapter in adapters {
+    let adapters: &[&dyn SearchEngineAdapter] = &[
+        &typesense,
+        #[cfg(feature = "search-meilisearch")]
+        &meilisearch,
+    ];
+    for &adapter in adapters {
         assert!(
             matches!(
                 adapter.get_document("documents", "first").await,
@@ -225,6 +238,7 @@ async fn should_swap_the_typesense_alias_to_a_new_generation() {
 }
 
 /// Runs the same generation-switch contract against the native Meilisearch server.
+#[cfg(feature = "search-meilisearch")]
 #[tokio::test]
 async fn should_swap_the_meilisearch_alias_to_a_new_generation() {
     let (url, api_key) = fixture("MEILISEARCH");
@@ -243,7 +257,11 @@ async fn should_report_the_configured_native_search_engine_healthy() {
 
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("config");
     let role = RoleSet::parse("api").unwrap();
-    for engine in ["TYPESENSE", "MEILISEARCH"] {
+    for engine in [
+        "TYPESENSE",
+        #[cfg(feature = "search-meilisearch")]
+        "MEILISEARCH",
+    ] {
         let (url, key) = fixture(engine);
         let env = [
             ("SEARCH_ENGINE".into(), engine.to_lowercase()),
@@ -334,6 +352,7 @@ async fn should_create_three_projection_schemas_in_typesense() {
 }
 
 /// Builds the native Meilisearch adapter used by projection contracts.
+#[cfg(feature = "search-meilisearch")]
 fn meilisearch_adapter(url: &str, api_key: &str) -> MeilisearchAdapter {
     MeilisearchAdapter::new(MeilisearchConfig {
         url: url.to_owned(),
@@ -353,6 +372,7 @@ fn meilisearch_adapter(url: &str, api_key: &str) -> MeilisearchAdapter {
 }
 
 /// Verifies that creating an index applies settings on the Meilisearch server.
+#[cfg(feature = "search-meilisearch")]
 #[tokio::test]
 async fn should_create_three_projection_schemas_in_meilisearch() {
     let (url, api_key) = fixture("MEILISEARCH");

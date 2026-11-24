@@ -10,4 +10,4 @@ Typesense 字段按全文搜索、过滤、排序或向量用途开启索引，�
 
 ## 防回归
 
-`search_projection_schema_contract_test` 分别通过实际引擎建三类租户索引并读回设置。校验租户过滤、generation、三类排序字段与小程序语言字段，确保重复地区语言只生成一组字段。
+`search_engine_contract_test` 分别通过实际引擎建三类租户索引并读回设置。校验租户过滤、generation、三类排序字段与小程序语言字段，确保重复地区语言只生成一组字段。
