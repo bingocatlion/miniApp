@@ -1040,6 +1040,7 @@ impl SystemMetrics {
         self.file.append_prometheus_metrics(output);
         self.mq.append_prometheus_metrics(output);
         self.redis.append_prometheus_metrics(output);
+        #[cfg(feature = "diesel-backend")]
         crate::worker::metrics::append_prometheus_metrics(output);
         let readiness = self.readiness_state.load(Ordering::Relaxed);
         if readiness != 0 {

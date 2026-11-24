@@ -134,3 +134,5 @@
 
 - 2026-11-24：3.5 五种本地编译组合通过。4.6 本地默认严格脚本 966 通过、0 失败、2 个既有 ignored。8.2 当前空库 21 条迁移已应用、0 条待执行，见 G2。
 - 14.1 本地复测：mp-server 改动行覆盖率 93.3%（1589/1704），覆盖率跑测 976 例通过。保留 workspace coverage 作业的 90% 门槛，仍待远端运行。
+- 8.1 复测：mp-server 的纯 `--no-default-features` 已通过。Workspace 同命令仍依赖 f6 的 FFI / WASM 无 IM 构建。仓库级 `ignore-check` 报告主干 SDK 的 81 项存量忽略，mp-server 无违规。推送 CI 验收分支后确认 Rust workflow 为 `disabled_manually`，尚无当次作业结果。
+- 4.6 接入 RLS 告警后用本地独立 PG17、MinIO 和 Redis 复跑默认严格套件，982 例通过、0 例失败、2 个既有 ignored，未出现 `Skipping`。
