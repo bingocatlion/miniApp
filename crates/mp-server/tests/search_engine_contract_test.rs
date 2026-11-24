@@ -8,7 +8,8 @@ use mp_server::search::{config::MeilisearchConfig, meilisearch_impl::Meilisearch
 use mp_server::search::{
     config::{MultilingualConfig, TypesenseConfig, VectorConfig},
     error::SearchError,
-    models::{FieldDefinition, FieldType, IndexSchema, SearchRequest},
+    filter_builder::{AllowedField, FilterBuilder},
+    models::{FieldDefinition, FieldType, IndexSchema, SearchRequest, VectorQuery},
     schema::projection_schema,
     traits::SearchEngineAdapter,
     typesense_impl::TypesenseAdapter,
@@ -59,6 +60,92 @@ async fn create_title_index(adapter: &dyn SearchEngineAdapter, name: &str) {
     adapter.create_index(&schema).await.unwrap();
 }
 
+/// Queries intentionally mixed fixture rows and verifies the engine applies both clauses.
+async fn assert_native_tenant_filter(adapter: &dyn SearchEngineAdapter) {
+    let tenant = Uuid::new_v4();
+    let other = Uuid::new_v4();
+    let name = format!("mp_filter_contract_{}", tenant.simple());
+    let schema = IndexSchema {
+        name: name.clone(),
+        fields: [
+            ("title", true, false),
+            ("tenant_id", false, true),
+            ("category", false, true),
+        ]
+        .map(|(field, searchable, filterable)| FieldDefinition {
+            name: field.into(),
+            field_type: FieldType::String,
+            searchable,
+            filterable,
+            sortable: false,
+            optional: false,
+            vector_config: None,
+            multilingual_config: None,
+        })
+        .to_vec(),
+        default_sorting_field: None,
+    };
+    adapter.create_index(&schema).await.unwrap();
+    adapter.add_documents(&name, vec![
+        json!({"id": "selected", "tenant_id": tenant, "category": "dev-tools", "title": "Shared title"}),
+        json!({"id": "other_tenant", "tenant_id": other, "category": "dev-tools", "title": "Shared title"}),
+        json!({"id": "other_category", "tenant_id": tenant, "category": "docs", "title": "Shared title"}),
+    ]).await.unwrap();
+
+    let attempt =
+        FilterBuilder::new(tenant).and_eq(AllowedField::Category, "x && tenant_id:=other");
+    assert_eq!(attempt.unwrap_err().code(), 1001);
+
+    let filter = FilterBuilder::new(tenant)
+        .and_eq(AllowedField::Category, "dev-tools")
+        .unwrap();
+    let mut request = SearchRequest::new(&name, "Shared").with_filter(filter);
+    let result = adapter.search(&request).await.unwrap();
+    assert_eq!(
+        result
+            .hits
+            .iter()
+            .map(|hit| hit["id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["selected"]
+    );
+
+    let members = FilterBuilder::new(tenant)
+        .and_any_of(AllowedField::Category, &["dev-tools", "docs"])
+        .unwrap();
+    let membership = SearchRequest::new(&name, "Shared").with_filter(members);
+    let found = adapter.search(&membership).await.unwrap();
+    let mut ids: Vec<_> = found
+        .hits
+        .iter()
+        .map(|hit| hit["id"].as_str().unwrap())
+        .collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["other_category", "selected"]);
+
+    request.vector_query =
+        Some(VectorQuery::new("embedding", vec![0.1], 1).with_filter(FilterBuilder::new(other)));
+    let error = adapter
+        .hybrid_search(&request)
+        .await
+        .expect_err("conflicting scopes must fail before querying");
+    assert!(matches!(error, SearchError::InvalidFilter));
+    assert_eq!(mp_server::errors::ErrorCode::from(&error).code(), 1001);
+    adapter.delete_index(&name).await.unwrap();
+}
+
+/// Uses the same tenant and category isolation assertions against each real engine.
+#[tokio::test]
+async fn should_scope_native_search_to_the_selected_tenant_and_category() {
+    let (url, key) = fixture("TYPESENSE");
+    assert_native_tenant_filter(&typesense_adapter(&url, &key)).await;
+    #[cfg(feature = "search-meilisearch")]
+    {
+        let (url, key) = fixture("MEILISEARCH");
+        assert_native_tenant_filter(&meilisearch_adapter(&url, &key)).await;
+    }
+}
+
 /// Ensures reads and writes through a stable alias follow an atomic generation change.
 async fn assert_alias_follows_generation(adapter: &dyn SearchEngineAdapter) {
     let kind = IndexKind::MiniApps;
@@ -101,19 +188,7 @@ async fn assert_alias_follows_generation(adapter: &dyn SearchEngineAdapter) {
         adapter.get_document(&previous, "test_doc").await.unwrap()["title"],
         "before"
     );
-    let request = SearchRequest {
-        index_name: alias.clone(),
-        query: "after".into(),
-        vector_query: None,
-        hybrid_search: false,
-        hybrid_alpha: None,
-        filters: None,
-        sort_by: None,
-        page: 1,
-        per_page: 10,
-        highlight_fields: None,
-        language: None,
-    };
+    let request = SearchRequest::new(alias.clone(), "after");
     let response = adapter.search(&request).await.unwrap();
     assert_eq!(response.hits[0]["title"], "after");
 

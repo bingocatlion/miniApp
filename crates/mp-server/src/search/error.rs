@@ -11,6 +11,9 @@ pub enum SearchError {
     #[error("Invalid schema: {0}")]
     InvalidSchemaError(String),
 
+    #[error("invalid search filter")]
+    InvalidFilter,
+
     #[error("Index not found: {0}")]
     IndexNotFoundError(String),
 
@@ -55,3 +58,13 @@ pub enum SearchError {
 }
 
 pub type SearchResult<T> = Result<T, SearchError>;
+
+impl From<&SearchError> for crate::errors::ErrorCode {
+    /// Maps search failures at the API boundary while preserving invalid input.
+    fn from(error: &SearchError) -> Self {
+        match error {
+            SearchError::InvalidFilter => Self::InvalidParams,
+            _ => Self::SearchUnavailable,
+        }
+    }
+}

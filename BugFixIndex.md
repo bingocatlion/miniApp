@@ -32,3 +32,4 @@
 | 2026-11-24 | BF-20261124-15 | 搜索配置无效时仍初始化服务依赖 | mp-server 启动 | 适配器校验仅处理分析后端，搜索就绪检查固定显示 disabled | `startup_search_backend_test`、`health_ready_test` | [详情](docs/bugfix/BugFix-20261124-search-startup-selection.md) |
 | 2026-11-24 | BF-20261124-16 | 搜索投影重放及引擎断线误判 | mp-server 搜索适配器 | Typesense 批写复用 create 语义，Meilisearch 批任务缺少落地确认，读取统一映射为文档缺失 | `search_engine_contract_test` | [详情](docs/bugfix/BugFix-20261124-search-document-batches.md) |
 | 2026-11-24 | BF-20261124-17 | Typesense 建索引重放阻塞别名发布 | mp-server 搜索适配器 | 已存在的集合返回 409，旧适配器将其映射成服务端错误 | worker 断线恢复及物理索引已存在契约 | [详情](docs/bugfix/BugFix-20261124-typesense-index-replay.md) |
+| 2026-11-25 | BF-20261125-01 | 混合搜索分支未共享租户条件 | mp-server 搜索适配器 | 关键词与向量请求各自携带字符串过滤条件，适配器合并结果前未统一范围 | SA-02、混合查询范围单测 | [详情](docs/bugfix/BugFix-20261125-search-tenant-filter.md) |

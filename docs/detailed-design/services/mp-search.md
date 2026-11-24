@@ -200,19 +200,22 @@ let report = process_due(ctx, Utc::now, move |conn, rows| {
 ### 7.2 过滤注入（`FilterBuilder`）
 
 ```rust
-pub struct FilterBuilder { clauses: Vec<String> }
-impl FilterBuilder {
-    pub fn server(tenant_id: Uuid) -> Self;                         // 永远首条：tenant_id:={tenant}
-    pub fn eq(mut self, field: AllowedField, value: &str) -> Self;   // value 只允许 [A-Za-z0-9_-]，否则 InvalidParams
-    pub fn any_of(mut self, field: AllowedField, values: &[&str]) -> Self;
-    pub fn build(self) -> SearchResult<String>;                      // 末尾经 filter_safety::validate 检查
-}
-pub enum AllowedField { HostAppIds, Listing, Category, State, OrgId }
+use mp_server::search::{
+    filter_builder::{AllowedField, FilterBuilder},
+    models::SearchRequest,
+};
+
+let filter = FilterBuilder::new(tenant_id_from_context)
+    .and_eq(AllowedField::Listing, "listed")?
+    .and_eq(AllowedField::HostAppIds, host_id)?;
+let request = SearchRequest::new(tenant_index_alias, query).with_filter(filter);
 ```
 
-- 用户输入**永远不**拼接为过滤表达式：控制台的 `category`、`state` 等参数先映射到 `AllowedField` 枚举，值走白名单正则；最终字符串再交 [搬: `filter_safety.rs`]（字符白名单、`MAX_FILTER_LEN=2048`、拒绝语句串联与向量子句注入）校验。
-- 终端：`tenant_id:={t} && listing:=listed && host_app_ids:=[{host}] && state:=active`。
-- 开发者控制台：`tenant_id && org_id:=[成员组织集合]`。租户控制台：`tenant_id`。运营：逐租户 `tenant_id`。
+调用方从已验证的上下文取得 tenant ID。构造器接受 `HostAppIds`、`Listing`、`Category`、`State`、`OrgId`，值只允许 ASCII 字母、数字、下划线和连字符。可用 `and_any_of(AllowedField::OrgId, member_org_ids)` 匹配成员组织集合，前面的租户条件始终生效。
+
+Typesense 渲染 `tenant_id:=… && …`，Meilisearch 渲染 `tenant_id = "…" AND …`。两种表达式都经过 `filter_safety`，按完整表达式执行 2,048 字节上限和语法检查。非法输入返回 `InvalidParams`（1001）。[Typesense filter_by](https://typesense.org/docs/27.1/api/search.html#filter-parameters) · [Meilisearch 过滤语法](https://www.meilisearch.com/docs/capabilities/filtering_sorting_faceting/advanced/filter_expression_syntax)
+
+关键词和向量请求的过滤字段均为 crate 内可见，经进程内构造器绑定。请求反序列化时拒绝任何非空过滤字段。混合查询会为两个分支合并同一租户的条件，租户冲突在访问引擎前返回 1001。
 
 ### 7.3 排序
 

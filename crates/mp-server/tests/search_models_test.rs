@@ -4,10 +4,12 @@
 ))]
 mod tests {
     use mp_server::search::error::SearchError;
+    use mp_server::search::filter_builder::{AllowedField, FilterBuilder};
     use mp_server::search::models::{
         FieldDefinition, FieldType, IndexSchema, SearchRequest, VectorAlgorithm, VectorFieldConfig,
         VectorMetric, VectorQuery,
     };
+    use uuid::Uuid;
 
     // ============================================================================
     // Error Type Tests
@@ -128,34 +130,26 @@ mod tests {
 
     #[test]
     fn test_vector_query_creation() {
-        let query = VectorQuery {
-            field_name: "embedding".to_string(),
-            vector: vec![0.1, 0.2, 0.3],
-            k: 5,
-            filter: Some("category:electronics".to_string()),
-            threshold: Some(0.8),
-        };
+        let filter = FilterBuilder::new(Uuid::from_u128(1))
+            .and_eq(AllowedField::Category, "electronics")
+            .unwrap();
+        let mut query = VectorQuery::new("embedding", vec![0.1, 0.2, 0.3], 5).with_filter(filter);
+        query.threshold = Some(0.8);
 
         assert_eq!(query.field_name, "embedding");
         assert_eq!(query.vector.len(), 3);
         assert_eq!(query.k, 5);
-        assert!(query.filter.is_some());
+        assert!(query.filter().is_some());
         assert!(query.threshold.is_some());
     }
 
     #[test]
     fn test_vector_query_without_filter() {
-        let query = VectorQuery {
-            field_name: "vector".to_string(),
-            vector: vec![0.5; 768],
-            k: 10,
-            filter: None,
-            threshold: None,
-        };
+        let query = VectorQuery::new("vector", vec![0.5; 768], 10);
 
         assert_eq!(query.vector.len(), 768);
         assert_eq!(query.k, 10);
-        assert!(query.filter.is_none());
+        assert!(query.filter().is_none());
         assert!(query.threshold.is_none());
     }
 
@@ -165,19 +159,7 @@ mod tests {
 
     #[test]
     fn test_search_request_keyword() {
-        let req = SearchRequest {
-            index_name: "books".to_string(),
-            query: "rust programming".to_string(),
-            vector_query: None,
-            hybrid_search: false,
-            hybrid_alpha: None,
-            filters: None,
-            sort_by: None,
-            page: 1,
-            per_page: 10,
-            highlight_fields: None,
-            language: None,
-        };
+        let req = SearchRequest::new("books", "rust programming");
 
         assert_eq!(req.index_name, "books");
         assert_eq!(req.query, "rust programming");
@@ -186,30 +168,23 @@ mod tests {
 
     #[test]
     fn test_search_request_with_vector_query() {
-        let req = SearchRequest {
-            index_name: "products".to_string(),
-            query: "laptop".to_string(),
-            vector_query: Some(VectorQuery {
-                field_name: "embedding".to_string(),
-                vector: vec![0.1; 768],
-                k: 20,
-                filter: None,
-                threshold: Some(0.7),
-            }),
-            hybrid_search: true,
-            hybrid_alpha: Some(0.6),
-            filters: Some("price > 1000".to_string()),
-            sort_by: None,
-            page: 1,
-            per_page: 20,
-            highlight_fields: Some(vec!["description".to_string()]),
-            language: Some("en".to_string()),
-        };
+        let filter = FilterBuilder::new(Uuid::from_u128(1))
+            .and_eq(AllowedField::Category, "electronics")
+            .unwrap();
+        let mut req = SearchRequest::new("products", "laptop").with_filter(filter);
+        let mut vector = VectorQuery::new("embedding", vec![0.1; 768], 20);
+        vector.threshold = Some(0.7);
+        req.vector_query = Some(vector);
+        req.hybrid_search = true;
+        req.hybrid_alpha = Some(0.6);
+        req.per_page = 20;
+        req.highlight_fields = Some(vec!["description".into()]);
+        req.language = Some("en".into());
 
         assert!(req.vector_query.is_some());
         assert!(req.hybrid_search);
         assert_eq!(req.hybrid_alpha, Some(0.6));
-        assert!(req.filters.is_some());
+        assert!(req.filter().is_some());
     }
 
     // ============================================================================
@@ -232,19 +207,7 @@ mod tests {
 
     #[test]
     fn test_search_request_serialization() {
-        let req = SearchRequest {
-            index_name: "test".to_string(),
-            query: "test query".to_string(),
-            vector_query: None,
-            hybrid_search: false,
-            hybrid_alpha: None,
-            filters: None,
-            sort_by: None,
-            page: 1,
-            per_page: 10,
-            highlight_fields: None,
-            language: None,
-        };
+        let req = SearchRequest::new("test", "test query");
 
         let json = serde_json::to_value(&req).unwrap();
         assert_eq!(json["index_name"], "test");
@@ -254,30 +217,33 @@ mod tests {
 
     #[test]
     fn test_search_request_with_vector_query_serialization() {
-        let req = SearchRequest {
-            index_name: "vec_test".to_string(),
-            query: "query".to_string(),
-            vector_query: Some(VectorQuery {
-                field_name: "emb".to_string(),
-                vector: vec![0.1, 0.2],
-                k: 5,
-                filter: None,
-                threshold: Some(0.5),
-            }),
-            hybrid_search: true,
-            hybrid_alpha: Some(0.5),
-            filters: None,
-            sort_by: None,
-            page: 1,
-            per_page: 10,
-            highlight_fields: None,
-            language: None,
-        };
+        let mut req = SearchRequest::new("vec_test", "query");
+        let mut vector = VectorQuery::new("emb", vec![0.1, 0.2], 5);
+        vector.threshold = Some(0.5);
+        req.vector_query = Some(vector);
+        req.hybrid_search = true;
+        req.hybrid_alpha = Some(0.5);
 
         let json = serde_json::to_value(&req).unwrap();
         assert!(json["vector_query"].is_object());
         assert_eq!(json["vector_query"]["k"], 5);
         assert_eq!(json["vector_query"]["threshold"], 0.5);
+    }
+
+    /// Raw and structured wire data cannot establish a trusted tenant binding.
+    #[test]
+    fn rejects_wire_supplied_search_filters() {
+        let clean = serde_json::to_value(SearchRequest::new("test", "query")).unwrap();
+        let round_trip = serde_json::from_value::<SearchRequest>(clean.clone()).unwrap();
+        assert!(round_trip.filter().is_none());
+        let mut raw = clean;
+        raw["filters"] = serde_json::json!("tenant_id:=other");
+        assert!(serde_json::from_value::<SearchRequest>(raw).is_err());
+
+        let scoped =
+            SearchRequest::new("test", "query").with_filter(FilterBuilder::new(Uuid::from_u128(1)));
+        let encoded = serde_json::to_value(scoped).unwrap();
+        assert!(serde_json::from_value::<SearchRequest>(encoded).is_err());
     }
 
     // ============================================================================

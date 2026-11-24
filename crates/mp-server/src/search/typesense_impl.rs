@@ -1,6 +1,6 @@
-use crate::search::config::TypesenseConfig;
+use crate::search::config::{SearchBackend, TypesenseConfig};
 use crate::search::error::{SearchError, SearchResult};
-use crate::search::filter_safety::{safe_search_filter, validate_search_filter};
+use crate::search::filter_builder::render_filter;
 use crate::search::models::*;
 use crate::search::traits::SearchEngineAdapter;
 use async_trait::async_trait;
@@ -91,10 +91,6 @@ fn ensure_typesense_identifier(value: &str) -> SearchResult<()> {
     }
 
     Ok(())
-}
-
-fn ensure_typesense_vector_filter(value: &str) -> SearchResult<()> {
-    validate_search_filter(value)
 }
 
 /// Preserves API status without putting engine responses or connection details into logs.
@@ -190,21 +186,12 @@ fn build_typesense_vector_query(query: &VectorQuery) -> SearchResult<String> {
             params = format!("{params}, distance_threshold:{threshold}");
         }
     }
-    // The filter is not part of `vector_query`; validate it here so no query is built around an unsafe filter.
-    build_typesense_vector_filter(query)?;
-
     Ok(format!("{}:({}, {})", query.field_name, vec_str, params))
 }
 
 /// `filter_by` of a vector search (Typesense applies it to the nearest-neighbour candidates).
 fn build_typesense_vector_filter(query: &VectorQuery) -> SearchResult<Option<String>> {
-    match query.filter.as_deref().map(str::trim) {
-        Some(filter) if !filter.is_empty() => {
-            ensure_typesense_vector_filter(filter)?;
-            Ok(Some(filter.to_string()))
-        }
-        _ => Ok(None),
-    }
+    render_filter(query.filter.as_ref(), SearchBackend::Typesense)
 }
 
 #[async_trait]
@@ -614,7 +601,7 @@ impl SearchEngineAdapter for TypesenseAdapter {
     #[cfg(feature = "search-typesense")]
     async fn search(&self, request: &SearchRequest) -> SearchResult<SearchResponse> {
         let api = DocumentsApiClient::new(self.client.clone());
-        let filter_by = safe_search_filter(&request.filters)?;
+        let filter_by = render_filter(request.filters.as_ref(), SearchBackend::Typesense)?;
 
         let params = SearchCollectionParams {
             collection_name: request.index_name.clone(),
@@ -865,19 +852,21 @@ impl SearchEngineAdapter for TypesenseAdapter {
     async fn hybrid_search(&self, _request: &SearchRequest) -> SearchResult<SearchResponse> {
         #[cfg(feature = "search-typesense")]
         {
+            let request = _request.scoped_hybrid()?;
+            render_filter(request.filters.as_ref(), SearchBackend::Typesense)?;
             // Basic hybrid: merge keyword and vector results, giving priority to vector results
             let mut combined: Vec<Value> = Vec::new();
             let mut seen = std::collections::HashSet::new();
 
             // Only do keyword search if query is not empty
-            let kw = if !_request.query.is_empty() {
-                self.search(_request).await.ok()
+            let kw = if !request.query.is_empty() {
+                self.search(&request).await.ok()
             } else {
                 None
             };
 
-            let vs = if let Some(vq) = &_request.vector_query {
-                self.vector_search(&_request.index_name, vq).await.ok()
+            let vs = if let Some(vq) = &request.vector_query {
+                self.vector_search(&request.index_name, vq).await.ok()
             } else {
                 None
             };
@@ -939,38 +928,38 @@ impl SearchEngineAdapter for TypesenseAdapter {
 #[cfg(test)]
 mod tests {
     use super::{build_typesense_vector_filter, build_typesense_vector_query};
+    use crate::search::filter_builder::{AllowedField, FilterBuilder};
     use crate::search::models::VectorQuery;
+    use uuid::Uuid;
 
-    fn query(field_name: &str, filter: Option<&str>) -> VectorQuery {
-        VectorQuery {
-            field_name: field_name.to_string(),
-            vector: vec![0.25, -0.5, 0.00000001],
-            k: 3,
-            filter: filter.map(str::to_string),
-            threshold: Some(0.8),
-        }
+    /// Supplies the vector parameters shared by syntax tests.
+    fn query(field_name: &str) -> VectorQuery {
+        let mut query = VectorQuery::new(field_name, vec![0.25, -0.5, 0.00000001], 3);
+        query.threshold = Some(0.8);
+        query
     }
 
     #[test]
     fn typesense_vector_query_accepts_safe_field_and_filter() {
-        let built =
-            build_typesense_vector_query(&query("embedding.v1", Some("category:=electronics")))
-                .expect("safe query should build");
+        let filter = FilterBuilder::new(Uuid::from_u128(1))
+            .and_eq(AllowedField::Category, "electronics")
+            .unwrap();
+        let query = query("embedding.v1").with_filter(filter);
+        let built = build_typesense_vector_query(&query).expect("safe query should build");
 
         assert_eq!(
             built,
             "embedding.v1:([0.250000,-0.500000,1e-8], k:3, distance_threshold:0.8)"
         );
         assert_eq!(
-            build_typesense_vector_filter(&query("embedding.v1", Some("category:=electronics")))
-                .expect("safe filter"),
-            Some("category:=electronics".to_string())
+            build_typesense_vector_filter(&query).expect("safe filter"),
+            Some("tenant_id:=00000000-0000-0000-0000-000000000001 && category:=electronics".into())
         );
     }
 
     #[test]
     fn typesense_vector_query_rejects_field_syntax_injection() {
-        let err = build_typesense_vector_query(&query("embedding:k=100", None))
+        let err = build_typesense_vector_query(&query("embedding:k=100"))
             .expect_err("field syntax injection must be rejected");
 
         assert!(err
@@ -980,20 +969,16 @@ mod tests {
 
     #[test]
     fn typesense_vector_query_rejects_filter_clause_injection() {
-        let err = build_typesense_vector_query(&query(
-            "embedding",
-            Some("category:=electronics:filter=tenant_id:=other"),
-        ))
-        .expect_err("filter clause injection must be rejected");
-
-        assert!(err
-            .to_string()
-            .contains("search filter contains unsafe syntax"));
+        let mut encoded = serde_json::to_value(query("embedding")).unwrap();
+        encoded["filter"] = serde_json::json!("category:=electronics:filter=tenant_id:=other");
+        let err = serde_json::from_value::<VectorQuery>(encoded)
+            .expect_err("filter clause injection must be rejected");
+        assert!(err.to_string().contains("verified tenant"));
     }
 
     #[test]
     fn typesense_vector_query_rejects_non_finite_values() {
-        let mut vector_query = query("embedding", None);
+        let mut vector_query = query("embedding");
         vector_query.vector = vec![0.1, f32::NAN];
 
         let err = build_typesense_vector_query(&vector_query)
@@ -1006,7 +991,7 @@ mod tests {
 
     #[test]
     fn typesense_vector_query_rejects_zero_k() {
-        let mut vector_query = query("embedding", None);
+        let mut vector_query = query("embedding");
         vector_query.k = 0;
 
         let err = build_typesense_vector_query(&vector_query)
@@ -1019,7 +1004,7 @@ mod tests {
 
     #[test]
     fn typesense_vector_query_rejects_truncating_k() {
-        let mut vector_query = query("embedding", None);
+        let mut vector_query = query("embedding");
         vector_query.k = u32::MAX as usize + 1;
 
         let err = build_typesense_vector_query(&vector_query)

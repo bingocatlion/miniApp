@@ -1,6 +1,6 @@
 use crate::search::error::{SearchError, SearchResult};
 
-const MAX_FILTER_LEN: usize = 2048;
+pub(crate) const MAX_FILTER_LEN: usize = 2048;
 
 fn invalid_filter(message: &str) -> SearchError {
     SearchError::InvalidSchemaError(message.to_string())
@@ -43,6 +43,16 @@ fn starts_like_identifier(value: &str) -> bool {
 /// Typesense and Meilisearch do not expose SQL-style parameter binding for filter
 /// strings, so the backend only forwards a conservative expression subset.
 pub fn validate_search_filter(filter: &str) -> SearchResult<()> {
+    validate_filter(filter, false)
+}
+
+/// Validates a complete builder expression, allowing its Typesense conjunction separators.
+pub(crate) fn validate_generated_filter(filter: &str) -> SearchResult<()> {
+    validate_filter(filter, true)
+}
+
+/// Applies the shared length, character and forbidden-fragment checks.
+fn validate_filter(filter: &str, generated: bool) -> SearchResult<()> {
     let trimmed = filter.trim();
     if trimmed.is_empty() {
         return Ok(());
@@ -56,7 +66,11 @@ pub fn validate_search_filter(filter: &str) -> SearchResult<()> {
         return Err(invalid_filter("search filter must be ASCII"));
     }
 
-    if trimmed.chars().any(|ch| !is_safe_filter_char(ch)) {
+    let allow_and = generated && trimmed.split(" && ").all(|clause| !clause.contains('&'));
+    if trimmed
+        .chars()
+        .any(|ch| !(is_safe_filter_char(ch) || (allow_and && ch == '&')))
+    {
         return Err(invalid_filter(
             "search filter contains unsupported characters",
         ));

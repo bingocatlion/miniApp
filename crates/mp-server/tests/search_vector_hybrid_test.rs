@@ -169,13 +169,7 @@ mod tests {
         sleep(Duration::from_millis(500)).await;
 
         // Vector search
-        let query = VectorQuery {
-            field_name: "embedding".to_string(),
-            vector: vec![0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8],
-            k: 5,
-            filter: None,
-            threshold: None,
-        };
+        let query = VectorQuery::new("embedding", vec![0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8], 5);
 
         let res = client.vector_search("products_vec", &query).await;
         assert!(
@@ -280,13 +274,8 @@ mod tests {
         sleep(Duration::from_millis(1000)).await;
 
         // Vector search
-        let query = VectorQuery {
-            field_name: "vector".to_string(),
-            vector: vec![0.5; 768],
-            k: 10,
-            filter: None,
-            threshold: Some(0.5),
-        };
+        let mut query = VectorQuery::new("vector", vec![0.5; 768], 10);
+        query.threshold = Some(0.5);
 
         let res = client.vector_search("articles_vec", &query).await;
         // Meilisearch may or may not have v1.5+ with vector search support
@@ -400,19 +389,7 @@ mod tests {
         sleep(Duration::from_millis(500)).await;
 
         // Test keyword search only first
-        let kw_req = SearchRequest {
-            index_name: "hybrid_test".to_string(),
-            query: "learning".to_string(),
-            vector_query: None,
-            hybrid_search: false,
-            hybrid_alpha: None,
-            filters: None,
-            sort_by: None,
-            page: 1,
-            per_page: 10,
-            highlight_fields: None,
-            language: None,
-        };
+        let kw_req = SearchRequest::new("hybrid_test", "learning");
 
         println!("DEBUG: Testing keyword search...");
         let kw_res = tokio::time::timeout(Duration::from_secs(5), client.search(&kw_req)).await;
@@ -421,13 +398,7 @@ mod tests {
 
         // Test vector search only
         println!("DEBUG: Testing vector search...");
-        let vec_query = VectorQuery {
-            field_name: "embedding".to_string(),
-            vector: vec![0.1; 768],
-            k: 5,
-            filter: None,
-            threshold: None,
-        };
+        let vec_query = VectorQuery::new("embedding", vec![0.1; 768], 5);
 
         let vec_res = tokio::time::timeout(
             Duration::from_secs(5),
@@ -439,25 +410,10 @@ mod tests {
 
         // Now test hybrid search
         println!("DEBUG: Testing hybrid search...");
-        let req = SearchRequest {
-            index_name: "hybrid_test".to_string(),
-            query: "learning".to_string(),
-            vector_query: Some(VectorQuery {
-                field_name: "embedding".to_string(),
-                vector: vec![0.1; 768],
-                k: 5,
-                filter: None,
-                threshold: None,
-            }),
-            hybrid_search: true,
-            hybrid_alpha: Some(0.5),
-            filters: None,
-            sort_by: None,
-            page: 1,
-            per_page: 10,
-            highlight_fields: None,
-            language: None,
-        };
+        let mut req = SearchRequest::new("hybrid_test", "learning");
+        req.vector_query = Some(VectorQuery::new("embedding", vec![0.1; 768], 5));
+        req.hybrid_search = true;
+        req.hybrid_alpha = Some(0.5);
 
         let res = tokio::time::timeout(Duration::from_secs(10), client.hybrid_search(&req)).await;
         assert!(res.is_ok(), "Hybrid search should not timeout");

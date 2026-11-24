@@ -6,9 +6,9 @@
  * @LastEditors: Lion
  * @LastEditTime: 2026-01-06 22:04:43
  */
-use crate::search::config::MeilisearchConfig;
+use crate::search::config::{MeilisearchConfig, SearchBackend};
 use crate::search::error::{SearchError, SearchResult};
-use crate::search::filter_safety::safe_search_filter;
+use crate::search::filter_builder::render_filter;
 use crate::search::models::*;
 use crate::search::traits::SearchEngineAdapter;
 use async_trait::async_trait;
@@ -408,7 +408,7 @@ impl SearchEngineAdapter for MeilisearchAdapter {
 
     #[cfg(feature = "search-meilisearch")]
     async fn search(&self, request: &SearchRequest) -> SearchResult<SearchResponse> {
-        let filters = safe_search_filter(&request.filters)?;
+        let filters = render_filter(request.filters.as_ref(), SearchBackend::Meilisearch)?;
         let index = self.resolve_index(&request.index_name).await?;
         let mut query = index.search();
 
@@ -468,7 +468,8 @@ impl SearchEngineAdapter for MeilisearchAdapter {
             }
 
             // Add filter if provided (must be valid Meilisearch filter syntax)
-            if let Some(filter) = safe_search_filter(&_query.filter)? {
+            if let Some(filter) = render_filter(_query.filter.as_ref(), SearchBackend::Meilisearch)?
+            {
                 body["filter"] = json!(filter);
             }
 
@@ -558,18 +559,20 @@ impl SearchEngineAdapter for MeilisearchAdapter {
     async fn hybrid_search(&self, _request: &SearchRequest) -> SearchResult<SearchResponse> {
         #[cfg(feature = "search-meilisearch")]
         {
+            let request = _request.scoped_hybrid()?;
+            render_filter(request.filters.as_ref(), SearchBackend::Meilisearch)?;
             let mut combined: Vec<Value> = Vec::new();
             let mut seen = std::collections::HashSet::new();
 
             // Only do keyword search if query is not empty
-            let kw = if !_request.query.is_empty() {
-                self.search(_request).await.ok()
+            let kw = if !request.query.is_empty() {
+                self.search(&request).await.ok()
             } else {
                 None
             };
 
-            let vs = if let Some(vq) = &_request.vector_query {
-                self.vector_search(&_request.index_name, vq).await.ok()
+            let vs = if let Some(vq) = &request.vector_query {
+                self.vector_search(&request.index_name, vq).await.ok()
             } else {
                 None
             };

@@ -125,19 +125,7 @@ mod tests {
         sleep(Duration::from_millis(1000)).await;
 
         // Search
-        let req = SearchRequest {
-            index_name: "books".to_string(),
-            query: "Rust".to_string(),
-            vector_query: None,
-            hybrid_search: false,
-            hybrid_alpha: None,
-            filters: None,
-            sort_by: None,
-            page: 1,
-            per_page: 10,
-            highlight_fields: None,
-            language: None,
-        };
+        let req = SearchRequest::new("books", "Rust");
 
         // Retry search a few times as indexing might not be instantaneous
         let mut found = false;
@@ -222,19 +210,7 @@ mod tests {
         sleep(Duration::from_millis(100)).await;
 
         // Search
-        let req = SearchRequest {
-            index_name: "movies".to_string(),
-            query: "Inception".to_string(),
-            vector_query: None,
-            hybrid_search: false,
-            hybrid_alpha: None,
-            filters: None,
-            sort_by: None,
-            page: 1,
-            per_page: 10,
-            highlight_fields: None,
-            language: None,
-        };
+        let req = SearchRequest::new("movies", "Inception");
 
         let res = client.search(&req).await.expect("Search failed");
         assert!(res.total_hits > 0);

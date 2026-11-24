@@ -162,7 +162,7 @@ fixture 由 `scripts/fixtures/gen-packages.mjs` 生成并提交；`cargo fuzz` �
 | 编号 | 测试 | 内容 |
 |---|---|---|
 | SA-01 | `search_outbox_flow_test` | 发布 → outbox upsert → 引擎可见 ≤ 60s；下架 → delete；查询时二次校验 `listing`（下架后旧文档不返回） |
-| SA-02 | `search_tenant_isolation_test` | 租户 A 查询永不返回 B；`filter_safety` 拒绝用户拼接过滤 [搬: `search_filter_safety_contract_test.rs`] |
+| SA-02 | `search_engine_contract_test::should_scope_native_search_to_the_selected_tenant_and_category`、`search_filter_safety_contract_test` | 两种原生引擎查询混合租户的夹具时只返回指定租户和类别；无效值及冲突的混合查询租户返回 1001 |
 | SA-03 | `search_fallback_test` | 引擎停止 → `ILIKE` 回退，`fallback=true` |
 | SA-04 | `search_rebuild_test` | `rebuild_generation` 递增后旧 generation 丢弃 |
 | SA-05 | `analytics_backend_parity_contract_test` | 同一事件集写入 DuckDB 与 ClickHouse（容器），六个 metric（dau, mau, launches, update_funnel, version_distribution, retention）结果逐行相等；`dedup_key` 去重一致 |

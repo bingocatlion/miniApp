@@ -9,8 +9,8 @@ fn read_source(relative_path: &str) -> String {
 fn search_adapters_validate_filters_before_forwarding_to_engines() {
     let typesense = read_source("src/search/typesense_impl.rs");
     assert!(
-        typesense.contains("let filter_by = safe_search_filter(&request.filters)?;"),
-        "Typesense keyword search must validate request.filters before forwarding filter_by"
+        typesense.contains("render_filter(request.filters.as_ref(), SearchBackend::Typesense)?"),
+        "Typesense keyword search must compile the typed filter before forwarding filter_by"
     );
     assert!(
         typesense.contains("filter_by,"),
@@ -21,14 +21,15 @@ fn search_adapters_validate_filters_before_forwarding_to_engines() {
         "Typesense keyword search must not forward raw request.filters"
     );
     assert!(
-        typesense.contains("validate_search_filter(value)"),
-        "Typesense vector filter validation must reuse the shared search filter gate"
+        typesense.contains("render_filter(query.filter.as_ref(), SearchBackend::Typesense)"),
+        "Typesense vector filter validation must use the same typed filter gate"
     );
 
     let meilisearch = read_source("src/search/meilisearch_impl.rs");
     assert!(
-        meilisearch.contains("let filters = safe_search_filter(&request.filters)?;"),
-        "Meilisearch keyword search must validate request.filters before with_filter"
+        meilisearch
+            .contains("render_filter(request.filters.as_ref(), SearchBackend::Meilisearch)?"),
+        "Meilisearch keyword search must compile the typed filter before with_filter"
     );
     assert!(
         meilisearch.contains("if let Some(filters) = filters.as_deref()"),
@@ -39,8 +40,8 @@ fn search_adapters_validate_filters_before_forwarding_to_engines() {
         "Meilisearch keyword search must not pass raw request.filters to with_filter"
     );
     assert!(
-        meilisearch.contains("safe_search_filter(&_query.filter)?"),
-        "Meilisearch vector search must validate vector filters before JSON forwarding"
+        meilisearch.contains("render_filter(_query.filter.as_ref(), SearchBackend::Meilisearch)?"),
+        "Meilisearch vector search must compile the typed filter before JSON forwarding"
     );
 }
 
@@ -62,4 +63,10 @@ fn shared_search_filter_gate_rejects_query_language_escape_hatches() {
             "shared search filter gate must contain `{required}`"
         );
     }
+    let builder = read_source("src/search/filter_builder.rs");
+    assert!(builder.contains("validate_generated_filter(&filter)"));
+    let models = read_source("src/search/models.rs");
+    assert!(models.contains("pub(crate) filters: Option<FilterBuilder>"));
+    assert!(models.contains("pub(crate) filter: Option<FilterBuilder>"));
+    assert!(models.contains("deserialize_with = \"reject_wire_filter\""));
 }
