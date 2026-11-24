@@ -575,3 +575,196 @@ async fn configured_clickhouse_flushes_through_one_shared_runtime() {
     assert_eq!(readiness.body["checks"]["analytics"]["status"], "ok");
     analytics_clickhouse::cleanup(admin, &database).await;
 }
+
+#[cfg(all(feature = "analytics-duckdb", feature = "analytics-clickhouse"))]
+mod privacy {
+    use super::*;
+    use hmac::{Hmac, Mac};
+    use mp_server::analytics::{ClickHouseAnalyticsStore, DuckDbAnalyticsStore};
+    use sha2::Sha256;
+
+    const HOST_USER: &str = "MP_SENTINEL_HOST_USER";
+    const DEVICE: &str = "MP_SENTINEL_DEVICE";
+
+    struct BothStores(DuckDbAnalyticsStore, ClickHouseAnalyticsStore);
+
+    #[async_trait]
+    impl AnalyticsWriter for BothStores {
+        /// Sends the same leased outbox batch to both production writers.
+        async fn write_batch_idempotent(
+            &self,
+            events: &[NormalizedAnalyticsEvent],
+        ) -> Result<(), AnalyticsError> {
+            AnalyticsWriter::write_batch_idempotent(&self.0, events).await?;
+            AnalyticsWriter::write_batch_idempotent(&self.1, events).await
+        }
+    }
+
+    /// Hashes synthetic identifiers as a producer would before writing an analytics event.
+    fn fixture_hash(identifier: &str) -> String {
+        let mut mac = Hmac::<Sha256>::new_from_slice(b"analytics-privacy-fixture").unwrap();
+        mac.update(identifier.as_bytes());
+        hex::encode(mac.finalize().into_bytes())
+    }
+
+    /// Proves both raw identifiers reach the outbox without reaching either analytics database.
+    #[tokio::test]
+    async fn should_not_store_identifiers_in_analytics() {
+        #[derive(QueryableByName)]
+        struct Payload {
+            #[diesel(sql_type = Jsonb)]
+            payload: Value,
+        }
+
+        let ctx = fixture("analytics_privacy");
+        let mut conn = ctx.pool.get().unwrap();
+        let tenant = Uuid::new_v4();
+        assign_retention(&mut conn, tenant, 7);
+        let now = Utc::now();
+        let device_hash = fixture_hash(DEVICE);
+        let user_hash = fixture_hash(HOST_USER);
+        let batch = [
+            (
+                "MiniAppLaunch",
+                json!({
+                    "host_app_id": Uuid::new_v4(), "app_id": Uuid::new_v4(),
+                    "version_code": 1, "device_hash": device_hash, "device_id": DEVICE,
+                    "host_user_id": HOST_USER, "locale": DEVICE, "sdk": format!("1.2.3+{HOST_USER}")
+                }),
+            ),
+            (
+                "ConsoleLogin",
+                json!({"aud": "mp-ops", "uid_hash": user_hash, "uid": HOST_USER}),
+            ),
+        ];
+        conn.batch_execute("SET ROLE mp_dist_app").unwrap();
+        for _ in 0..2 {
+            TenantTx::run_outbox(&mut conn, tenant, |tx| {
+                for (event, payload) in &batch {
+                    PostgresOutboxWriter.write_analytics(
+                        tx,
+                        NewAnalyticsOutbox {
+                            event: (*event).into(),
+                            ts: now,
+                            payload: payload.clone(),
+                            dedup_key: Some(format!("privacy-{event}")),
+                        },
+                    )?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        }
+        conn.batch_execute("RESET ROLE").unwrap();
+        let pending = sql_query("SELECT payload FROM mp_analytics.analytics_outbox ORDER BY event")
+            .load::<Payload>(&mut conn)
+            .unwrap();
+        assert_eq!(pending.len(), batch.len());
+        assert_eq!(pending[0].payload["uid"], HOST_USER);
+        assert_eq!(pending[1].payload["device_id"], DEVICE);
+        assert_eq!(pending[1].payload["host_user_id"], HOST_USER);
+
+        let directory = tempfile::tempdir().unwrap();
+        let (admin, client, database) = analytics_clickhouse::fixture().await;
+        let stores = BothStores(
+            DuckDbAnalyticsStore::open(directory.path()).unwrap(),
+            ClickHouseAnalyticsStore::open(client.clone(), None)
+                .await
+                .unwrap(),
+        );
+        let due = Utc::now();
+        let worker = AnalyticsFlusher::new(Some(Arc::new(stores))).with_clock(move || due);
+        assert_eq!(worker.tick(&ctx).await.unwrap(), 2);
+        assert_eq!(counter(&mut conn, "poison_count"), 0);
+        assert_eq!(
+            PostgresOutboxSource::analytics()
+                .pending_count(&mut conn)
+                .unwrap(),
+            0
+        );
+        drop(worker);
+
+        scan_stores(directory.path(), &client, &device_hash, &user_hash).await;
+        analytics_clickhouse::cleanup(admin, &database).await;
+    }
+
+    /// Scans stored columns and verifies the expected hashed events are visible.
+    async fn scan_stores(
+        directory: &std::path::Path,
+        client: &clickhouse::Client,
+        device_hash: &str,
+        user_hash: &str,
+    ) {
+        let config = duckdb::Config::default()
+            .access_mode(duckdb::AccessMode::ReadOnly)
+            .unwrap();
+        let duckdb =
+            duckdb::Connection::open_with_flags(directory.join("events.duckdb"), config).unwrap();
+        let duck_tables: Vec<String> = duckdb
+            .prepare(
+                "SELECT table_name FROM information_schema.tables
+                 WHERE table_catalog = current_database() AND table_schema = 'main'",
+            )
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(duck_tables.iter().any(|name| name == "events"));
+        for table in duck_tables {
+            let identifier = table.replace('"', "\"\"");
+            let rows: Vec<String> = duckdb
+                .prepare(&format!(
+                    "SELECT to_json(row)::VARCHAR FROM \"{identifier}\" row"
+                ))
+                .unwrap()
+                .query_map([], |row| row.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            let serialized = rows.join("\n");
+            assert_no_sentinel("DuckDB", &table, serialized.as_bytes());
+            if table == "events" {
+                assert_eq!(rows.len(), 2);
+                assert!(serialized.contains(device_hash));
+                assert!(serialized.contains(user_hash));
+            }
+        }
+
+        let click_tables = client
+            .query("SELECT name FROM system.tables WHERE database = currentDatabase()")
+            .fetch_all::<String>()
+            .await
+            .unwrap();
+        for required in ["mp_events", "mp_dau_mv", "mp_launch_mv", "mp_flush_log"] {
+            assert!(click_tables.iter().any(|name| name == required));
+        }
+        for table in click_tables {
+            let mut cursor = client
+                .query("SELECT * FROM ?")
+                .bind(clickhouse::sql::Identifier(&table))
+                .fetch_bytes("JSONEachRow")
+                .unwrap();
+            let mut serialized = Vec::new();
+            while let Some(bytes) = cursor.next().await.unwrap() {
+                serialized.extend_from_slice(&bytes);
+            }
+            assert_no_sentinel("ClickHouse", &table, &serialized);
+            if table == "mp_events" {
+                let rows = std::str::from_utf8(&serialized).unwrap();
+                assert_eq!(rows.lines().count(), 2);
+                assert!(rows.contains(device_hash));
+                assert!(rows.contains(user_hash));
+            }
+        }
+    }
+
+    /// Searches serialized table data, including values that span transport chunks.
+    fn assert_no_sentinel(backend: &str, table: &str, data: &[u8]) {
+        const PREFIX: &[u8] = b"MP_SENTINEL_";
+        assert!(
+            !data.windows(PREFIX.len()).any(|window| window == PREFIX),
+            "found a raw identifier in {backend}.{table}"
+        );
+    }
+}
