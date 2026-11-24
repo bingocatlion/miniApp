@@ -243,3 +243,108 @@ async fn outbox_relay_retries_failed_delivery_and_marks_success() {
     assert_eq!(sink.calls.load(Ordering::SeqCst), 2);
     assert_eq!(mp_server::worker::metrics::outbox_pending("search"), 0);
 }
+
+/// The release app role can write each shared outbox via its tenant transaction.
+#[test]
+fn domain_outbox_intents_commit_and_roll_back_as_a_single_app_transaction() {
+    use diesel::connection::SimpleConnection;
+    use mp_server::outbox::{NewAnalyticsOutbox, NewMailOutbox, NewWebhookOutbox, TenantTxConn};
+    use mp_server::repository::RepositoryError;
+    use serde_json::json;
+
+    fn write(tx: &mut TenantTxConn<'_>) -> Result<(), RepositoryError> {
+        let writer = PostgresOutboxWriter;
+        writer.write_analytics(
+            tx,
+            NewAnalyticsOutbox {
+                event: "release.published".into(),
+                ts: Utc::now(),
+                payload: json!({"version": 12}),
+                dedup_key: Some("release-v12".into()),
+            },
+        )?;
+        writer.write_webhook(
+            tx,
+            NewWebhookOutbox {
+                client_id: "test-client".into(),
+                event: "release.published".into(),
+                event_id: Uuid::new_v4(),
+                payload: json!({"version": 12}),
+            },
+        )?;
+        writer.write_mail(
+            tx,
+            NewMailOutbox {
+                to_addr: "operator@example.invalid".into(),
+                template: "release_summary".into(),
+                locale: "en-US".into(),
+                params: json!({"version": 12}),
+            },
+        )
+    }
+
+    let pool = pg_test_db::fresh_pool("outbox_app_writer", 1);
+    let mut conn = pool.get().expect("contract connection");
+    let tenant = Uuid::now_v7();
+    conn.batch_execute("SET ROLE mp_release_app").unwrap();
+    let result = TenantTx::run_outbox(&mut conn, tenant, |tx| {
+        write(tx)?;
+        Err::<(), _>(RepositoryError::Validation("roll back every outbox".into()))
+    });
+    assert!(matches!(result, Err(RepositoryError::Validation(_))));
+    conn.batch_execute("RESET ROLE").unwrap();
+
+    let sources = [
+        (PostgresOutboxSource::analytics(), "release.published"),
+        (PostgresOutboxSource::webhook(), "release.published"),
+        (PostgresOutboxSource::mail(), "release_summary"),
+    ];
+    for (source, _) in &sources {
+        assert_eq!(source.pending_count(&mut conn).unwrap(), 0);
+    }
+
+    conn.batch_execute("SET ROLE mp_release_app").unwrap();
+    TenantTx::run_outbox(&mut conn, tenant, write).expect("release app outbox insert");
+    conn.batch_execute("RESET ROLE").unwrap();
+
+    for (source, expected_kind) in sources {
+        let due = source.fetch_due(&mut conn, Utc::now(), 10).unwrap();
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].tenant_id, Some(tenant));
+        assert_eq!(due[0].kind, expected_kind);
+    }
+}
+
+/// Worker registration uses the source's database role and stable lease name.
+#[test]
+fn each_relay_declares_its_lease_and_domain_roles() {
+    use std::time::Duration;
+    for (source, lease, domain) in [
+        (
+            PostgresOutboxSource::search(),
+            "outbox_relay_search",
+            "search",
+        ),
+        (
+            PostgresOutboxSource::analytics(),
+            "outbox_relay_analytics",
+            "analytics",
+        ),
+        (
+            PostgresOutboxSource::webhook(),
+            "outbox_relay_webhook",
+            "notify",
+        ),
+        (PostgresOutboxSource::mail(), "outbox_relay_mail", "notify"),
+    ] {
+        let relay = OutboxRelayWorker::new(
+            Arc::new(source),
+            Arc::new(FailOnceSink {
+                calls: AtomicUsize::new(0),
+            }),
+        );
+        assert_eq!(relay.name(), lease);
+        assert_eq!(relay.domain(), domain);
+        assert_eq!(relay.interval(), Duration::from_secs(1));
+    }
+}

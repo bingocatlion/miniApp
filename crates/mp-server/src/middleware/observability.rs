@@ -427,28 +427,28 @@ fn content_length(value: Option<&actix_web::http::header::HeaderValue>) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use actix_web::{test, web, App, HttpResponse};
+    use actix_web::{test as atest, web, App, HttpResponse};
 
     #[actix_web::test]
     async fn http_observability_records_success_and_404_without_query_labels() {
         let metrics = Arc::new(SystemMetrics::default());
-        let app = test::init_service(
+        let app = atest::init_service(
             App::new()
                 .wrap(HttpObservabilityMiddleware::new(Arc::clone(&metrics)))
                 .route("/api/v1/users/{id}", web::get().to(HttpResponse::Ok)),
         )
         .await;
 
-        let ok_request = test::TestRequest::get()
+        let ok_request = atest::TestRequest::get()
             .uri("/api/v1/users/12345678?token=secret")
             .to_request();
-        let ok_response = test::call_service(&app, ok_request).await;
+        let ok_response = atest::call_service(&app, ok_request).await;
         assert!(ok_response.status().is_success());
 
-        let missing_request = test::TestRequest::get()
+        let missing_request = atest::TestRequest::get()
             .uri("/api/v1/missing?token=secret")
             .to_request();
-        let missing_response = test::call_service(&app, missing_request).await;
+        let missing_response = atest::call_service(&app, missing_request).await;
         assert_eq!(
             missing_response.status(),
             actix_web::http::StatusCode::NOT_FOUND
@@ -465,5 +465,79 @@ mod tests {
         ));
         assert!(!output.contains("secret"));
         assert!(!output.contains("12345678"));
+    }
+
+    /// The access log classifies verified user and credential identities by surface.
+    #[test]
+    fn selects_verified_identity_and_preserves_system_tenant_label() {
+        let mut extensions = actix_web::dev::Extensions::new();
+        extensions.insert(AuthenticatedUser {
+            user_id: 19,
+            tenant_id: uuid::Uuid::nil(),
+        });
+        for (surface, kind) in [
+            ("admin", "operator"),
+            ("tenant", "tenant_staff"),
+            ("dev", "developer"),
+            ("internal", "end_user"),
+        ] {
+            assert_eq!(
+                request_identity(&extensions, surface),
+                ("system".into(), kind, "19".into())
+            );
+        }
+
+        let tenant_id = uuid::Uuid::now_v7();
+        extensions.insert(TenantContext {
+            tenant_id,
+            tenant_domain: "demo".into(),
+            tenant_status: "active".into(),
+            is_system_admin: false,
+        });
+        for (kind, stable_ref, want) in [
+            (CredentialKind::HostSignature, "host-demo", "host_app"),
+            (CredentialKind::DeviceSession, "session-demo", "end_user"),
+            (CredentialKind::OAuthBearer, "u:19", "end_user"),
+            (CredentialKind::OAuthBearer, "client-demo", "client"),
+            (CredentialKind::OAuthClientAuth, "client-demo", "client"),
+        ] {
+            extensions.insert(Credential {
+                kind,
+                tenant_id: None,
+                subject: stable_ref.into(),
+                scopes: Default::default(),
+            });
+            assert_eq!(
+                request_identity(&extensions, "oauth"),
+                (tenant_id.to_string(), want, stable_ref.into())
+            );
+        }
+    }
+
+    /// Unsupported routes and HTTP responses get bounded fallback operation and error values.
+    #[test]
+    fn access_log_uses_fallback_codes_and_operations() {
+        for (status, code) in [
+            (204, 0),
+            (401, 1102),
+            (403, 1103),
+            (404, 1002),
+            (422, 1001),
+            (429, 1005),
+            (500, 1000),
+            (503, 1003),
+        ] {
+            assert_eq!(fallback_code(status), code);
+        }
+        let route =
+            |path| RequestAccess::new(&atest::TestRequest::get().uri(path).to_http_request()).op;
+        assert_eq!(route("/api/v1/health/live"), "health.live");
+        assert_eq!(route("/api/v1/health/ready"), "health.ready");
+        assert_eq!(route("/api/v1/version"), "platform.version");
+        assert_eq!(route("/does/not/exist"), "http.unmatched");
+        assert_eq!(
+            route("/v1/dist/apps/mp_app_A/manifest"),
+            "dist.manifest.get"
+        );
     }
 }

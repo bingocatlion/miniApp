@@ -255,3 +255,46 @@ async fn manifest_log_hmacs_verified_identity_and_preserves_app_ref_and_trace() 
     assert_eq!(access["trace_id"], TRACE);
     assert_eq!(access["app_id"], APP);
 }
+
+#[actix_web::test]
+async fn framework_error_logs_catalog_operation_before_the_handler_runs() {
+    use actix_web::{dev::ServiceResponse, error::ErrorServiceUnavailable};
+    use futures_util::future::ready;
+
+    let (bytes, subscriber) = capture_logs();
+    async {
+        let app = test::init_service(
+            App::new()
+                .wrap_fn(|_, _| {
+                    ready(Err::<ServiceResponse, _>(ErrorServiceUnavailable(
+                        "MP_SENTINEL_UNAVAILABLE",
+                    )))
+                })
+                .wrap(HttpObservabilityMiddleware::new(Arc::new(
+                    SystemMetrics::default(),
+                )))
+                .wrap(RequestIdMiddleware),
+        )
+        .await;
+        let req = test::TestRequest::get()
+            .uri("/v1/dist/apps/mp_app_01ABC/manifest")
+            .to_request();
+        let error = test::try_call_service(&app, req)
+            .await
+            .expect_err("service error");
+        assert_eq!(error.as_response_error().status_code(), 503);
+    }
+    .with_subscriber(subscriber)
+    .await;
+
+    let output = String::from_utf8(bytes.lock().unwrap().clone()).unwrap();
+    assert!(!output.contains("MP_SENTINEL_"));
+    let access = output
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find(|line| line["op"] == "dist.manifest.get")
+        .expect("catalog operation resolved even when matching short-circuits");
+    assert_eq!(access["outcome"], "error");
+    assert_eq!(access["surface"], "dist");
+    assert_eq!(access["code"], ErrorCode::ServiceUnavailable.code());
+}

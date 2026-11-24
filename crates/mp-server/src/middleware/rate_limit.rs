@@ -1069,4 +1069,81 @@ mod tests {
         assert_eq!(config.window, Duration::from_secs(60));
         assert_eq!(config.max_requests, 120);
     }
+
+    /// A healthy primary provides the configured budget, independent of local fallback sizing.
+    #[test]
+    fn healthy_primary_keeps_the_full_quota() {
+        let local = Arc::new(InMemoryHttpRateLimitBackend::new());
+        let config = HttpRateLimitConfig {
+            window: Duration::from_secs(60),
+            max_requests: 2,
+        };
+        let limiter = HttpRateLimiter::with_backend(config, local);
+        assert_eq!(limiter.check("client").result.unwrap(), 1);
+        assert_eq!(limiter.check("client").result.unwrap(), 0);
+        assert!(limiter.check("client").result.is_err());
+        assert_eq!(limiter.active_window_count(), 0, "no fallback bucket");
+    }
+
+    /// Cleanup expires fallback windows without requiring another request.
+    #[test]
+    fn fallback_expired_entries_are_removed() {
+        let empty = InMemoryFixedWindowHttpRateLimitBackend::default();
+        assert_eq!(empty.active_window_count(), 0);
+        let backend =
+            InMemoryFallbackHttpRateLimitBackend::new(Arc::new(UnavailableHttpRateLimitBackend), 3);
+        let config = HttpRateLimitConfig {
+            window: Duration::from_secs(60),
+            max_requests: 120,
+        };
+        assert!(matches!(
+            backend.check("dist-ip", &config),
+            RateLimitBackendResult::Allowed {
+                remaining: 39,
+                limit: 40
+            }
+        ));
+        assert_eq!(backend.active_window_count(), 1);
+        backend.cleanup_expired(Duration::ZERO);
+        assert_eq!(backend.active_window_count(), 0);
+        assert_eq!(UnavailableHttpRateLimitBackend.active_window_count(), 0);
+    }
+
+    /// A tenant key is selected only after trusted tenant context exists.
+    #[test]
+    fn tenant_strategy_uses_verified_tenant_and_falls_back_without_context() {
+        let limiter = HttpRateLimiter::new(HttpRateLimitConfig::default())
+            .with_key_strategy(KeyStrategy::Tenant);
+        let request = actix_web::test::TestRequest::default()
+            .peer_addr("127.0.0.7:4321".parse().unwrap())
+            .to_srv_request();
+        assert_eq!(limiter.extract_key(&request), "ip:127.0.0.7");
+
+        let tenant_id = uuid::Uuid::now_v7();
+        request
+            .extensions_mut()
+            .insert(crate::middleware::tenant::TenantContext {
+                tenant_id,
+                tenant_domain: "test".into(),
+                tenant_status: "active".into(),
+                is_system_admin: false,
+            });
+        assert_eq!(limiter.extract_key(&request), format!("tenant:{tenant_id}"));
+    }
+
+    /// Routes with no tenant quota remain accessible through the tenant middleware.
+    #[actix_web::test]
+    async fn tenant_limiter_passes_through_requests_without_a_quota() {
+        use actix_web::{test, web, App};
+        let app = test::init_service(
+            App::new()
+                .wrap(TenantRateLimiter::default())
+                .route("/probe", web::get().to(HttpResponse::Ok)),
+        )
+        .await;
+        let response =
+            test::call_service(&app, test::TestRequest::get().uri("/probe").to_request()).await;
+        assert_eq!(response.status(), 200);
+        assert!(!response.headers().contains_key("ratelimit-limit"));
+    }
 }
