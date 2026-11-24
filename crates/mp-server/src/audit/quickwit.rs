@@ -163,7 +163,7 @@ impl QuickwitAuditLogger {
     /// 构建 NDJSON 格式的文档
     fn to_ndjson(logs: &[AuditLog]) -> String {
         logs.iter()
-            .filter_map(|log| serde_json::to_string(log).ok())
+            .filter_map(|log| serde_json::to_string(&log.redacted()).ok())
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -378,7 +378,7 @@ impl AuditLogger for QuickwitAuditLogger {
 #[cfg(test)]
 mod tests {
     use super::QuickwitAuditLogger;
-    use crate::audit::models::{AuditAction, AuditLogQuery};
+    use crate::audit::models::{AuditAction, AuditLog, AuditLogQuery};
     use chrono::{DateTime, Utc};
     use uuid::Uuid;
 
@@ -417,5 +417,24 @@ mod tests {
         let query = AuditLogQuery::default();
 
         assert_eq!(QuickwitAuditLogger::build_query_string(&query), "*");
+    }
+
+    /// The actual ingestion body contains masks even when a caller uses the logger directly.
+    #[test]
+    fn should_redact_credentials_when_serializing_quickwit_ingestion() {
+        let entry = AuditLog::new(
+            Uuid::from_u128(7),
+            42,
+            AuditAction::Update,
+            "app".into(),
+            None,
+        )
+        .with_details(serde_json::json!({"secret": "fixture-opaque", "note": "got mphu_fixture"}));
+
+        let ndjson = QuickwitAuditLogger::to_ndjson(&[entry]);
+
+        let row: serde_json::Value = serde_json::from_str(&ndjson).unwrap();
+        assert_eq!(row["details"]["secret"], "[REDACTED]");
+        assert_eq!(row["details"]["note"], "got [REDACTED]");
     }
 }

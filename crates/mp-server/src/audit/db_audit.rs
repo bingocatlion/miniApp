@@ -280,7 +280,7 @@ impl AuditLogger for DatabaseAuditLogger {
     }
 
     async fn write(&self, log: &AuditLog) -> Result<(), AuditLogError> {
-        let log = log.clone();
+        let log = log.redacted();
         tracing::debug!(tenant_id = %log.tenant_id, action = log.action.as_str(), "audit write");
         self.blocking(move |conn| {
             insert_one(conn, &log)
@@ -291,7 +291,7 @@ impl AuditLogger for DatabaseAuditLogger {
     }
 
     async fn write_batch(&self, logs: &[AuditLog]) -> Result<(), AuditLogError> {
-        let logs = logs.to_vec();
+        let logs: Vec<_> = logs.iter().map(AuditLog::redacted).collect();
         self.blocking(move |conn| {
             conn.transaction::<_, diesel::result::Error, _>(|conn| {
                 for log in &logs {

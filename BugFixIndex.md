@@ -41,3 +41,4 @@
 | 2026-11-25 | BF-20261125-07 | 对象存储断开时仍报告 ready | mp-server S3 存储与就绪检查 | 两种 S3 实现用 `is_ok()` 把连接及授权错误合并成对象缺失 | `should_return_503_when_minio_is_unreachable` | [详情](docs/bugfix/BugFix-20261125-minio-readiness-not-found.md) |
 | 2026-11-25 | BF-20261125-08 | 审计不可追加时仍报告 ready | mp-server 审计初始化与就绪检查 | 数据库只查读取，文件只查元数据，Quickwit 初始化不检查集群健康 | `audit_readiness_postgres_contract_test`、`health_ready_test` | [详情](docs/bugfix/BugFix-20261125-audit-readiness-append-permission.md) |
 | 2026-11-25 | BF-20261125-09 | 新审计分区继承直接读写授权 | PostgreSQL 审计权限 | schema 的表默认授权让运行时新增的审计分区绕开父表的权限和 RLS | `audit_repository_postgres_contract_test` | [详情](docs/bugfix/BugFix-20261125-audit-partition-access.md) |
+| 2026-11-25 | BF-20261125-10 | 审计持久化包含凭据明文 | mp-server 审计写入 | 审计写入器直接持久化或序列化详情，没有走日志脱敏规则 | CT-27 哨兵、数据库读回、Quickwit NDJSON 契约 | [详情](docs/bugfix/BugFix-20261125-audit-credential-redaction.md) |

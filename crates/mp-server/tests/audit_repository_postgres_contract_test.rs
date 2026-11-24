@@ -12,7 +12,10 @@ use diesel::{
 };
 use mp_server::{
     async_job::{AsyncJobWriter, NewAsyncJob},
-    audit::{AuditDetails, AuditEntry, AuditWriter},
+    audit::{
+        AuditAction, AuditDetails, AuditEntry, AuditLog, AuditLogger, AuditWriter,
+        DatabaseAuditLogger,
+    },
     outbox::TenantTxConn,
     repository::{diesel_impl::TenantTx, RepositoryError},
 };
@@ -26,6 +29,19 @@ const TENANT_B: &str = "ad170000-0000-0000-0000-000000000002";
 struct Count {
     #[diesel(sql_type = BigInt)]
     n: i64,
+}
+
+#[derive(QueryableByName)]
+struct Stored {
+    #[diesel(sql_type = Jsonb)]
+    value: Value,
+}
+
+/// Read full audit rows in insertion order for verification as the fixture administrator.
+fn audit_rows(conn: &mut PgConnection) -> Vec<Stored> {
+    sql_query("SELECT to_jsonb(a) AS value FROM mp_audit.audit_log a ORDER BY id")
+        .load(conn)
+        .unwrap()
 }
 
 /// Select the tenant context on the same session as the application role.
@@ -231,14 +247,7 @@ fn should_store_required_data_when_audit_class_is_valid() {
 
     // then
     conn.batch_execute("RESET ROLE").unwrap();
-    #[derive(QueryableByName)]
-    struct Stored {
-        #[diesel(sql_type = Jsonb)]
-        value: Value,
-    }
-    let rows = sql_query("SELECT to_jsonb(a) AS value FROM mp_audit.audit_log a ORDER BY id")
-        .load::<Stored>(&mut conn)
-        .unwrap();
+    let rows = audit_rows(&mut conn);
     let [admin, state, auth, secret] = rows.as_slice() else {
         panic!("expected four committed audit rows");
     };
@@ -266,6 +275,56 @@ fn should_store_required_data_when_audit_class_is_valid() {
         secret.value["after"],
         json!({"key_id": "signing-key-42", "mask": "[REDACTED]"})
     );
+}
+
+/// Both PostgreSQL writers persist only redacted payloads before any backend can read them.
+#[tokio::test]
+async fn should_store_redacted_payloads_when_audit_events_contain_credentials() {
+    // given
+    let pool = pg_test_db::fresh_pool("audit_db_redaction", 1);
+    let mut conn = pool.get().unwrap();
+    let clock = database_time(&mut conn);
+    let tenant_id: Uuid = TENANT_A.parse().unwrap();
+    let before = json!({"jwtSecret": "fixture-opaque-token", "setting": "draft"});
+    let after =
+        json!({"accessToken": "fixture-opaque-access", "note": "changed from mplt_fixture-ticket"});
+    let legacy = AuditLog::new(tenant_id, 42, AuditAction::Update, "settings".into(), None)
+        .with_details(json!({"before": before, "after": after}));
+
+    // when
+    conn.batch_execute("SET ROLE mp_platform_app").unwrap();
+    TenantTx::run_outbox(&mut conn, tenant_id, |tx| {
+        AuditWriter.write_in(
+            tx,
+            entry(
+                clock,
+                AuditDetails::Admin {
+                    request_id: Uuid::from_u128(42),
+                    before,
+                    after,
+                },
+            ),
+        )
+    })
+    .unwrap();
+    conn.batch_execute("RESET ROLE").unwrap();
+    drop(conn);
+    DatabaseAuditLogger::new(pool.clone())
+        .write(&legacy)
+        .await
+        .unwrap();
+
+    // then
+    let rows = audit_rows(&mut pool.get().unwrap());
+    let [transactional, legacy] = rows.as_slice() else {
+        panic!("expected both audit writers to persist one row");
+    };
+    let masked_before = json!({"jwtSecret": "[REDACTED]", "setting": "draft"});
+    let masked_after = json!({"accessToken": "[REDACTED]", "note": "changed from [REDACTED]"});
+    assert_eq!(transactional.value["before"], masked_before);
+    assert_eq!(transactional.value["after"], masked_after);
+    assert_eq!(legacy.value["after"]["details"]["before"], masked_before);
+    assert_eq!(legacy.value["after"]["details"]["after"], masked_after);
 }
 
 /// An ordinary application session can append, read its own rows, and cannot mutate them.

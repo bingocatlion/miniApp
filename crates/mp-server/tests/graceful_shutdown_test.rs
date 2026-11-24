@@ -2,7 +2,6 @@
 #![cfg(feature = "diesel-backend")]
 
 #[path = "support/pg_test_db.rs"]
-#[allow(dead_code)]
 mod pg_test_db;
 
 use actix_web::{web, App, HttpResponse, HttpServer};

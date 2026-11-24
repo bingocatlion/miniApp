@@ -108,6 +108,30 @@ pub struct AuditLog {
 }
 
 impl AuditLog {
+    /// Prepares a copy safe to serialize or persist in an audit backend.
+    pub(super) fn redacted(&self) -> Self {
+        use mp_observability::scrub::{redact_audit_json, redact_audit_text};
+
+        let mut log = self.clone();
+        redact_audit_text(&mut log.resource_type);
+        for text in [
+            &mut log.platform_id,
+            &mut log.resource_id,
+            &mut log.ip_address,
+            &mut log.user_agent,
+            &mut log.error_message,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            redact_audit_text(text);
+        }
+        if let Some(details) = &mut log.details {
+            redact_audit_json(details);
+        }
+        log
+    }
+
     pub fn new(
         tenant_id: Uuid,
         user_id: i64,

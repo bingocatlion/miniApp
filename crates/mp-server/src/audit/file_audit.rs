@@ -136,25 +136,13 @@ impl AuditLogger for FileAuditLogger {
     }
 
     async fn write(&self, log: &AuditLog) -> Result<(), AuditLogError> {
-        let mut line =
-            serde_json::to_string(log).map_err(|e| AuditLogError::Serialization(e.to_string()))?;
-        line.push('\n');
-
-        let mut file = self.file.lock().await;
-        file.write_all(line.as_bytes())
-            .await
-            .map_err(|e| AuditLogError::Write(e.to_string()))?;
-        file.flush()
-            .await
-            .map_err(|e| AuditLogError::Write(e.to_string()))?;
-
-        Ok(())
+        self.write_batch(std::slice::from_ref(log)).await
     }
 
     async fn write_batch(&self, logs: &[AuditLog]) -> Result<(), AuditLogError> {
         let mut buffer = String::new();
         for log in logs {
-            let line = serde_json::to_string(log)
+            let line = serde_json::to_string(&log.redacted())
                 .map_err(|e| AuditLogError::Serialization(e.to_string()))?;
             buffer.push_str(&line);
             buffer.push('\n');

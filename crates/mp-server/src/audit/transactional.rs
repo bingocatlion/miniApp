@@ -7,7 +7,7 @@ use diesel::{
     sql_types::{Jsonb, Nullable, Text, Timestamptz, Uuid as SqlUuid},
     RunQueryDsl,
 };
-use mp_observability::scrub::REDACTED;
+use mp_observability::scrub::{redact_audit_json, redact_audit_text, REDACTED};
 use serde_json::{json, Value};
 use std::net::IpAddr;
 use uuid::Uuid;
@@ -117,18 +117,28 @@ impl AuditWriter {
     pub fn write_in(
         &self,
         tx: &mut TenantTxConn<'_>,
-        entry: AuditEntry,
+        mut entry: AuditEntry,
     ) -> Result<(), RepositoryError> {
         for (field, value) in [
-            ("surface", entry.surface.as_str()),
-            ("actor_kind", entry.actor_kind.as_str()),
-            ("actor_id", entry.actor_id.as_str()),
-            ("action", entry.action.as_str()),
-            ("resource_ref", entry.resource_ref.as_str()),
+            ("surface", &mut entry.surface),
+            ("actor_kind", &mut entry.actor_kind),
+            ("actor_id", &mut entry.actor_id),
+            ("action", &mut entry.action),
+            ("resource_ref", &mut entry.resource_ref),
         ] {
             require_text(field, value)?;
+            redact_audit_text(value);
         }
-        let columns = entry.details.into_columns()?;
+        let mut columns = entry.details.into_columns()?;
+        for payload in [&mut columns.before, &mut columns.after]
+            .into_iter()
+            .flatten()
+        {
+            redact_audit_json(payload);
+        }
+        if let Some(user_agent) = &mut columns.user_agent {
+            redact_audit_text(user_agent);
+        }
         let tenant_id = tx.tenant_id();
         tracing::debug!(target: "audit.writer", %tenant_id, "append transactional audit row");
         let inserted = sql_query(

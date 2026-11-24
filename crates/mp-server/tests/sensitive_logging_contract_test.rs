@@ -115,3 +115,88 @@ fn credential_config_deserializes_values_without_printing_them() {
     );
     assert!(log.matches("[REDACTED]").count() >= credentials.len());
 }
+
+/// Persisted audit entries mask credential fields and all documented token prefixes.
+#[tokio::test]
+async fn should_redact_credentials_when_writing_audit_records() {
+    use mp_server::{
+        audit::{AuditAction, AuditLog, AuditLogger, FileAuditLogger},
+        config::FileLogConfig,
+    };
+    use serde_json::{json, Value};
+    use uuid::Uuid;
+
+    // given
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("audit.jsonl");
+    let logger = FileAuditLogger::new(&FileLogConfig {
+        path: path.to_str().unwrap().into(),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    let prefixes = [
+        "mpat_", "mprt_", "mpdv_", "mpcr_", "mpmt_", "mplt_", "mphu_", "mps_", "whsec_",
+    ];
+    let tokens = prefixes.map(|prefix| format!("{prefix}fixture-sentinel"));
+    let entry = AuditLog::new(
+        Uuid::from_u128(7),
+        42,
+        AuditAction::Update,
+        "settings".into(),
+        Some("fixture-key".into()),
+    )
+    .with_details(json!({
+        "before": {
+            "Password": "fixture-password",
+            "privateKey": {"data": "fixture-key-bytes"},
+            "secret_ref": "kms://keys/42"
+        },
+        "after": [
+            {"tokens_seen": tokens, "note": "received mprt_fixture-sentinel from provider"},
+            {"setting": "enabled", "pem": "-----BEGIN PRIVATE KEY-----\nfixture-key-material\n-----END PRIVATE KEY-----", "mpcr_fixture-sentinel": "provider label"}
+        ]
+    }))
+    .with_error("provider rejected whsec_fixture-sentinel".into());
+
+    // when
+    logger.write(&entry).await.unwrap();
+    logger.write_batch(&[entry]).await.unwrap();
+
+    // then
+    let audit_content = fs::read_to_string(&path).unwrap();
+    assert!(!audit_content.contains("fixture-sentinel"));
+    for secret in [
+        "fixture-password",
+        "fixture-key-bytes",
+        "fixture-key-material",
+    ] {
+        assert!(
+            !audit_content.contains(secret),
+            "credential leaked to audit file"
+        );
+    }
+    let rows: Vec<Value> = audit_content
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(rows.len(), 2);
+    for row in rows {
+        assert_eq!(row["resource_id"], "fixture-key");
+        assert_eq!(row["error_message"], "provider rejected [REDACTED]");
+        assert_eq!(
+            row["details"],
+            json!({
+                "before": {
+                    "Password": "[REDACTED]",
+                    "privateKey": "[REDACTED]",
+                    "secret_ref": "kms://keys/42"
+                },
+                "after": [
+                    {"tokens_seen": vec!["[REDACTED]"; 9], "note": "received [REDACTED] from provider"},
+                    {"setting": "enabled", "pem": "[REDACTED]", "[REDACTED]": "provider label"}
+                ]
+            })
+        );
+    }
+}

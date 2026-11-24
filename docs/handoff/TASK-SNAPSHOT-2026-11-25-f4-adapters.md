@@ -10,4 +10,6 @@
 
 2026-11-25 完成 7.4。RED 查到四个审计子分区有直接授权。GREEN 撤销现有分区及未来分区的直接访问路径，保留父表的租户内追加和读取。CT-20 审计访问、启动、分区维护、系统租户事务、迁移锁及 PG17 迁移 RLS 契约共 13 项通过。 [BF-20261125-09](../bugfix/BugFix-20261125-audit-partition-access.md)
 
-2026-11-25 完成 7.2。RED 分别触发交易写入桩与 STATE 必填字段桩。GREEN 用 PG17 受限角色验证 AUTH、ADMIN、STATE、SECRET 的列映射，业务冲突回滚审计，校验失败或追加被拒回滚业务。`mp-server` 默认套件 1,060 项通过，两项按现有定义忽略。库与两个审计测试目标通过严格 Clippy。
+2026-11-25 完成 7.2。RED 分别触发事务写入桩与 STATE 必填字段桩。GREEN 用 PG17 受限角色验证 AUTH、ADMIN、STATE、SECRET 的列映射，业务冲突回滚审计，校验失败或追加被拒回滚业务。`mp-server` 默认套件 1,060 项通过，两项按现有定义忽略。库与两个审计测试目标通过严格 Clippy。
+
+2026-11-25 完成 7.3。CT-27 的 RED 确认文件保存了虚构令牌，扩展用例还发现令牌可以出现在字段名内。GREEN 验证文件单条和批量、两条 PostgreSQL 写入路径及 Quickwit 的 NDJSON 编码。默认 `mp-server` 与 `mp-observability` 套件共 1,086 项通过，两项按现有定义忽略。清理关停测试的重复 lint 注解后，两个 crate 的 `--all-targets` 严格 Clippy 通过。 [BF-20261125-10](../bugfix/BugFix-20261125-audit-credential-redaction.md)

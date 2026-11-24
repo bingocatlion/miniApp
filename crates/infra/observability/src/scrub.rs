@@ -7,7 +7,7 @@ use regex::Regex;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use crate::class::LogClass;
+use crate::class::{class_of, LogClass};
 
 static HITS: AtomicU64 = AtomicU64::new(0);
 
@@ -40,6 +40,90 @@ static PATTERNS: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
 pub const REDACTED: &str = "[REDACTED]";
 /// Placeholder for pattern hits inside raw strings.
 pub const PATTERN: &str = "[PATTERN]";
+
+static AUDIT_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?:mpat_|mprt_|mpdv_|mpcr_|mpmt_|mplt_|mphu_|mps_|whsec_|mpac_|hk_)[A-Za-z0-9_-]+",
+        r"|eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*",
+        r"|(?i:bearer\s+[A-Za-z0-9._~+/=-]{8,})",
+    ))
+    .expect("valid audit token pattern")
+});
+
+static PRIVATE_KEY_HEADER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----")
+        .expect("valid private key header pattern")
+});
+
+/// Redacts recognizable credential values while preserving surrounding audit text.
+pub fn redact_audit_text(text: &mut String) {
+    if let Some(masked) = masked_audit_text(text) {
+        *text = masked;
+    }
+}
+
+/// Returns a replacement only when the text contains recognizable credentials.
+fn masked_audit_text(text: &str) -> Option<String> {
+    if PRIVATE_KEY_HEADER.is_match(text) {
+        return Some(REDACTED.into());
+    }
+    match AUDIT_TOKEN.replace_all(text, REDACTED) {
+        std::borrow::Cow::Borrowed(_) => None,
+        std::borrow::Cow::Owned(masked) => Some(masked),
+    }
+}
+
+/// Normalizes audit field names to the naming used by the observability field catalog.
+fn audit_field_name(name: &str) -> String {
+    let mut normalized = String::with_capacity(name.len());
+    let mut chars = name.chars().peekable();
+    let mut previous = '\0';
+    while let Some(ch) = chars.next() {
+        if ch.is_ascii_uppercase()
+            && (previous.is_ascii_lowercase()
+                || previous.is_ascii_digit()
+                || (previous.is_ascii_uppercase()
+                    && chars.peek().is_some_and(char::is_ascii_lowercase)))
+        {
+            normalized.push('_');
+        }
+        normalized.push(if ch.is_ascii_alphanumeric() {
+            ch.to_ascii_lowercase()
+        } else {
+            '_'
+        });
+        previous = ch;
+    }
+    normalized
+}
+
+/// Masks classified credential fields and recognized tokens in nested audit objects and arrays.
+pub fn redact_audit_json(value: &mut Value) {
+    match value {
+        Value::Object(fields) => {
+            let mut renamed = Vec::new();
+            for (name, value) in fields.iter_mut() {
+                if class_of(&audit_field_name(name)) == LogClass::D {
+                    *value = Value::String(REDACTED.into());
+                } else {
+                    redact_audit_json(value);
+                }
+                if let Some(masked) = masked_audit_text(name) {
+                    renamed.push((name.clone(), masked));
+                }
+            }
+            for (name, masked) in renamed {
+                if let Some(value) = fields.remove(&name) {
+                    // Keep the existing value if multiple keys map to the same redacted name.
+                    fields.entry(masked).or_insert(value);
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(redact_audit_json),
+        Value::String(text) => redact_audit_text(text),
+        _ => {}
+    }
+}
 
 /// Number of pattern hits since start (metric `ab_obs_scrubber_pattern_hits_total`).
 pub fn pattern_hits() -> u64 {

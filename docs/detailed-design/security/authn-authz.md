@@ -154,3 +154,5 @@ MFA step-up（5 分钟内需重新 TOTP，`MfaRequired` 1104 带 `challenge_id`�
 | OAUTH | code 重放、refresh 重用、consent 撤销 | `client_id`、`family_id` | 365d |
 
 审计写入与业务同事务（`mp_audit.audit_log`，worker 角色跨租户可读）；`AUDIT_BACKEND=file|quickwit` 时异步镜像但 DB 行仍为权威。
+
+写入审计前递归检查快照与详情中的字段名和字符串。敏感字段值、九类平台令牌和 PEM 私钥会替换为 `[REDACTED]`。对标识符、状态和密钥引用保留可追溯信息。数据库的 `AuditWriter`、兼容数据库写入器、文件 JSONL 与 Quickwit NDJSON 共享同一脱敏规则。
