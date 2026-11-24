@@ -1,0 +1,577 @@
+{
+  "schema_version": 1,
+  "base_url": "https://cdn.example.test/platform-cache",
+  "test_key_hex": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+  "cases": [
+    {
+      "name": "object-01",
+      "kind": "object",
+      "package_ids": [
+        "00000000-0000-0000-0000-000000000001",
+        "00000000-0000-0000-0000-000000000002",
+        "00000000-0000-0000-0000-000000000003"
+      ],
+      "signed_path": "packages/00000000-0000-0000-0000-000000000001/00000000-0000-0000-0000-000000000002/00000000-0000-0000-0000-000000000003.zip",
+      "issued_at": 0,
+      "lifetime_seconds": 1,
+      "expires_at": 60,
+      "signed_url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000001/00000000-0000-0000-0000-000000000002/00000000-0000-0000-0000-000000000003.zip?exp=60&sig=GZrjjn3xuqz-kcJFWjT7u3OeKVtPoeJuTW-RxfWjEws",
+      "verification": [
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000001/00000000-0000-0000-0000-000000000002/00000000-0000-0000-0000-000000000003.zip?exp=60&sig=GZrjjn3xuqz-kcJFWjT7u3OeKVtPoeJuTW-RxfWjEws",
+          "now": 59,
+          "accepted": true
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000001/00000000-0000-0000-0000-000000000002/00000000-0000-0000-0000-000000000003.zip?exp=60&sig=GZrjjn3xuqz-kcJFWjT7u3OeKVtPoeJuTW-RxfWjEws",
+          "now": 60,
+          "accepted": false
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000001/00000000-0000-0000-0000-000000000002/00000000-0000-0000-0000-000000000003-other.zip?exp=60&sig=GZrjjn3xuqz-kcJFWjT7u3OeKVtPoeJuTW-RxfWjEws",
+          "now": 59,
+          "accepted": false
+        }
+      ]
+    },
+    {
+      "name": "prefix-01",
+      "kind": "prefix",
+      "signed_path": "packages/00000000-0000-0000-0000-000000000001/00000000-0000-0000-0000-000000000002/00000000-0000-0000-0000-000000000003/web/",
+      "issued_at": 0,
+      "lifetime_seconds": 86400,
+      "expires_at": 86460,
+      "signed_url": "https://cdn.example.test/platform-cache/_s/86460/OX6uUeCVFtX0yEjJSWGSgxmeUxOhIK0XSqeLmvV76Ic/packages/00000000-0000-0000-0000-000000000001/00000000-0000-0000-0000-000000000002/00000000-0000-0000-0000-000000000003/web/",
+      "verification": [
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/86460/OX6uUeCVFtX0yEjJSWGSgxmeUxOhIK0XSqeLmvV76Ic/packages/00000000-0000-0000-0000-000000000001/00000000-0000-0000-0000-000000000002/00000000-0000-0000-0000-000000000003/web/index.html",
+          "now": 86459,
+          "accepted": true
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/86460/OX6uUeCVFtX0yEjJSWGSgxmeUxOhIK0XSqeLmvV76Ic/packages/00000000-0000-0000-0000-000000000001/00000000-0000-0000-0000-000000000002/00000000-0000-0000-0000-000000000003/web/index.html",
+          "now": 86460,
+          "accepted": false
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/86460/OX6uUeCVFtX0yEjJSWGSgxmeUxOhIK0XSqeLmvV76Ic/packages/00000000-0000-0000-0000-000000000001/00000000-0000-0000-0000-000000000002/00000000-0000-0000-0000-000000000003/web-preview/index.html",
+          "now": 86459,
+          "accepted": false
+        }
+      ]
+    },
+    {
+      "name": "object-02",
+      "kind": "object",
+      "package_ids": [
+        "00000000-0000-0000-0000-000000000004",
+        "00000000-0000-0000-0000-000000000005",
+        "00000000-0000-0000-0000-000000000006"
+      ],
+      "signed_path": "packages/00000000-0000-0000-0000-000000000004/00000000-0000-0000-0000-000000000005/00000000-0000-0000-0000-000000000006.zip",
+      "issued_at": 59,
+      "lifetime_seconds": 1,
+      "expires_at": 60,
+      "signed_url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000004/00000000-0000-0000-0000-000000000005/00000000-0000-0000-0000-000000000006.zip?exp=60&sig=y43fbwijK88pLLSWw4v4IFyoH67oYQ8Qhk-yk5zwGqo",
+      "verification": [
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000004/00000000-0000-0000-0000-000000000005/00000000-0000-0000-0000-000000000006.zip?exp=60&sig=y43fbwijK88pLLSWw4v4IFyoH67oYQ8Qhk-yk5zwGqo",
+          "now": 59,
+          "accepted": true
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000004/00000000-0000-0000-0000-000000000005/00000000-0000-0000-0000-000000000006.zip?exp=60&sig=y43fbwijK88pLLSWw4v4IFyoH67oYQ8Qhk-yk5zwGqo",
+          "now": 60,
+          "accepted": false
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000004/00000000-0000-0000-0000-000000000005/00000000-0000-0000-0000-000000000006-other.zip?exp=60&sig=y43fbwijK88pLLSWw4v4IFyoH67oYQ8Qhk-yk5zwGqo",
+          "now": 59,
+          "accepted": false
+        }
+      ]
+    },
+    {
+      "name": "prefix-02",
+      "kind": "prefix",
+      "signed_path": "packages/00000000-0000-0000-0000-000000000004/00000000-0000-0000-0000-000000000005/00000000-0000-0000-0000-000000000006/web/",
+      "issued_at": 59,
+      "lifetime_seconds": 86400,
+      "expires_at": 86460,
+      "signed_url": "https://cdn.example.test/platform-cache/_s/86460/1d4J7IbdxUpXYZXV7Q82XXqJHd0QXyvp3jEjqx96o8Y/packages/00000000-0000-0000-0000-000000000004/00000000-0000-0000-0000-000000000005/00000000-0000-0000-0000-000000000006/web/",
+      "verification": [
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/86460/1d4J7IbdxUpXYZXV7Q82XXqJHd0QXyvp3jEjqx96o8Y/packages/00000000-0000-0000-0000-000000000004/00000000-0000-0000-0000-000000000005/00000000-0000-0000-0000-000000000006/web/pages/index.js",
+          "now": 86459,
+          "accepted": true
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/86460/1d4J7IbdxUpXYZXV7Q82XXqJHd0QXyvp3jEjqx96o8Y/packages/00000000-0000-0000-0000-000000000004/00000000-0000-0000-0000-000000000005/00000000-0000-0000-0000-000000000006/web/pages/index.js",
+          "now": 86460,
+          "accepted": false
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/86460/1d4J7IbdxUpXYZXV7Q82XXqJHd0QXyvp3jEjqx96o8Y/packages/00000000-0000-0000-0000-000000000004/00000000-0000-0000-0000-000000000005/00000000-0000-0000-0000-000000000006/web-preview/pages/index.js",
+          "now": 86459,
+          "accepted": false
+        }
+      ]
+    },
+    {
+      "name": "object-03",
+      "kind": "object",
+      "package_ids": [
+        "00000000-0000-0000-0000-000000000007",
+        "00000000-0000-0000-0000-000000000008",
+        "00000000-0000-0000-0000-000000000009"
+      ],
+      "signed_path": "packages/00000000-0000-0000-0000-000000000007/00000000-0000-0000-0000-000000000008/00000000-0000-0000-0000-000000000009.zip",
+      "issued_at": 60,
+      "lifetime_seconds": 60,
+      "expires_at": 180,
+      "signed_url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000007/00000000-0000-0000-0000-000000000008/00000000-0000-0000-0000-000000000009.zip?exp=180&sig=ivF96ftXE2X2usvKBxclDpbzNQAQUtyKyIIDb1rB0N8",
+      "verification": [
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000007/00000000-0000-0000-0000-000000000008/00000000-0000-0000-0000-000000000009.zip?exp=180&sig=ivF96ftXE2X2usvKBxclDpbzNQAQUtyKyIIDb1rB0N8",
+          "now": 179,
+          "accepted": true
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000007/00000000-0000-0000-0000-000000000008/00000000-0000-0000-0000-000000000009.zip?exp=180&sig=ivF96ftXE2X2usvKBxclDpbzNQAQUtyKyIIDb1rB0N8",
+          "now": 180,
+          "accepted": false
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000007/00000000-0000-0000-0000-000000000008/00000000-0000-0000-0000-000000000009-other.zip?exp=180&sig=ivF96ftXE2X2usvKBxclDpbzNQAQUtyKyIIDb1rB0N8",
+          "now": 179,
+          "accepted": false
+        }
+      ]
+    },
+    {
+      "name": "prefix-03",
+      "kind": "prefix",
+      "signed_path": "packages/00000000-0000-0000-0000-000000000007/00000000-0000-0000-0000-000000000008/00000000-0000-0000-0000-000000000009/web/",
+      "issued_at": 60,
+      "lifetime_seconds": 86400,
+      "expires_at": 86520,
+      "signed_url": "https://cdn.example.test/platform-cache/_s/86520/7A8nIdITqdReCeFQK6txAJztQgsu33u-cKRxKH3KUQg/packages/00000000-0000-0000-0000-000000000007/00000000-0000-0000-0000-000000000008/00000000-0000-0000-0000-000000000009/web/",
+      "verification": [
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/86520/7A8nIdITqdReCeFQK6txAJztQgsu33u-cKRxKH3KUQg/packages/00000000-0000-0000-0000-000000000007/00000000-0000-0000-0000-000000000008/00000000-0000-0000-0000-000000000009/web/images/icon@2x.png",
+          "now": 86519,
+          "accepted": true
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/86520/7A8nIdITqdReCeFQK6txAJztQgsu33u-cKRxKH3KUQg/packages/00000000-0000-0000-0000-000000000007/00000000-0000-0000-0000-000000000008/00000000-0000-0000-0000-000000000009/web/images/icon@2x.png",
+          "now": 86520,
+          "accepted": false
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/86520/7A8nIdITqdReCeFQK6txAJztQgsu33u-cKRxKH3KUQg/packages/00000000-0000-0000-0000-000000000007/00000000-0000-0000-0000-000000000008/00000000-0000-0000-0000-000000000009/web-preview/images/icon@2x.png",
+          "now": 86519,
+          "accepted": false
+        }
+      ]
+    },
+    {
+      "name": "object-04",
+      "kind": "object",
+      "package_ids": [
+        "00000000-0000-0000-0000-00000000000a",
+        "00000000-0000-0000-0000-00000000000b",
+        "00000000-0000-0000-0000-00000000000c"
+      ],
+      "signed_path": "packages/00000000-0000-0000-0000-00000000000a/00000000-0000-0000-0000-00000000000b/00000000-0000-0000-0000-00000000000c.zip",
+      "issued_at": 960,
+      "lifetime_seconds": 600,
+      "expires_at": 1620,
+      "signed_url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-00000000000a/00000000-0000-0000-0000-00000000000b/00000000-0000-0000-0000-00000000000c.zip?exp=1620&sig=5XYfn3P7NZC9YyCHDKU2CZklddZ3rTAr-LosJuFabpA",
+      "verification": [
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-00000000000a/00000000-0000-0000-0000-00000000000b/00000000-0000-0000-0000-00000000000c.zip?exp=1620&sig=5XYfn3P7NZC9YyCHDKU2CZklddZ3rTAr-LosJuFabpA",
+          "now": 1619,
+          "accepted": true
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-00000000000a/00000000-0000-0000-0000-00000000000b/00000000-0000-0000-0000-00000000000c.zip?exp=1620&sig=5XYfn3P7NZC9YyCHDKU2CZklddZ3rTAr-LosJuFabpA",
+          "now": 1620,
+          "accepted": false
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-00000000000a/00000000-0000-0000-0000-00000000000b/00000000-0000-0000-0000-00000000000c-other.zip?exp=1620&sig=5XYfn3P7NZC9YyCHDKU2CZklddZ3rTAr-LosJuFabpA",
+          "now": 1619,
+          "accepted": false
+        }
+      ]
+    },
+    {
+      "name": "prefix-04",
+      "kind": "prefix",
+      "signed_path": "packages/00000000-0000-0000-0000-00000000000a/00000000-0000-0000-0000-00000000000b/00000000-0000-0000-0000-00000000000c/web/",
+      "issued_at": 960,
+      "lifetime_seconds": 86400,
+      "expires_at": 87420,
+      "signed_url": "https://cdn.example.test/platform-cache/_s/87420/i68xdMjyuAqHYeMKg6rqHUu7bCSsofu4RLNpBj1Wh-I/packages/00000000-0000-0000-0000-00000000000a/00000000-0000-0000-0000-00000000000b/00000000-0000-0000-0000-00000000000c/web/",
+      "verification": [
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/87420/i68xdMjyuAqHYeMKg6rqHUu7bCSsofu4RLNpBj1Wh-I/packages/00000000-0000-0000-0000-00000000000a/00000000-0000-0000-0000-00000000000b/00000000-0000-0000-0000-00000000000c/web/media/%E5%B0%81%E9%9D%A2%20%E5%9B%BE%E7%89%87.png",
+          "now": 87419,
+          "accepted": true
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/87420/i68xdMjyuAqHYeMKg6rqHUu7bCSsofu4RLNpBj1Wh-I/packages/00000000-0000-0000-0000-00000000000a/00000000-0000-0000-0000-00000000000b/00000000-0000-0000-0000-00000000000c/web/media/%E5%B0%81%E9%9D%A2%20%E5%9B%BE%E7%89%87.png",
+          "now": 87420,
+          "accepted": false
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/87420/i68xdMjyuAqHYeMKg6rqHUu7bCSsofu4RLNpBj1Wh-I/packages/00000000-0000-0000-0000-00000000000a/00000000-0000-0000-0000-00000000000b/00000000-0000-0000-0000-00000000000c/web-preview/media/%E5%B0%81%E9%9D%A2%20%E5%9B%BE%E7%89%87.png",
+          "now": 87419,
+          "accepted": false
+        }
+      ]
+    },
+    {
+      "name": "object-05",
+      "kind": "object",
+      "package_ids": [
+        "00000000-0000-0000-0000-00000000000d",
+        "00000000-0000-0000-0000-00000000000e",
+        "00000000-0000-0000-0000-00000000000f"
+      ],
+      "signed_path": "packages/00000000-0000-0000-0000-00000000000d/00000000-0000-0000-0000-00000000000e/00000000-0000-0000-0000-00000000000f.zip",
+      "issued_at": 1000,
+      "lifetime_seconds": 600,
+      "expires_at": 1620,
+      "signed_url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-00000000000d/00000000-0000-0000-0000-00000000000e/00000000-0000-0000-0000-00000000000f.zip?exp=1620&sig=yyfZNMsJRU0p2jkn79dD39QOAVTLhrhW7gymtLnN61w",
+      "verification": [
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-00000000000d/00000000-0000-0000-0000-00000000000e/00000000-0000-0000-0000-00000000000f.zip?exp=1620&sig=yyfZNMsJRU0p2jkn79dD39QOAVTLhrhW7gymtLnN61w",
+          "now": 1619,
+          "accepted": true
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-00000000000d/00000000-0000-0000-0000-00000000000e/00000000-0000-0000-0000-00000000000f.zip?exp=1620&sig=yyfZNMsJRU0p2jkn79dD39QOAVTLhrhW7gymtLnN61w",
+          "now": 1620,
+          "accepted": false
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-00000000000d/00000000-0000-0000-0000-00000000000e/00000000-0000-0000-0000-00000000000f-other.zip?exp=1620&sig=yyfZNMsJRU0p2jkn79dD39QOAVTLhrhW7gymtLnN61w",
+          "now": 1619,
+          "accepted": false
+        }
+      ]
+    },
+    {
+      "name": "prefix-05",
+      "kind": "prefix",
+      "signed_path": "packages/00000000-0000-0000-0000-00000000000d/00000000-0000-0000-0000-00000000000e/00000000-0000-0000-0000-00000000000f/web/",
+      "issued_at": 1000,
+      "lifetime_seconds": 86400,
+      "expires_at": 87420,
+      "signed_url": "https://cdn.example.test/platform-cache/_s/87420/S1eKWJoi_863n0OOynmntB4KfnYKYDgfBKi68_E7WjI/packages/00000000-0000-0000-0000-00000000000d/00000000-0000-0000-0000-00000000000e/00000000-0000-0000-0000-00000000000f/web/",
+      "verification": [
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/87420/S1eKWJoi_863n0OOynmntB4KfnYKYDgfBKi68_E7WjI/packages/00000000-0000-0000-0000-00000000000d/00000000-0000-0000-0000-00000000000e/00000000-0000-0000-0000-00000000000f/web/assets/bundle.js?build=42",
+          "now": 87419,
+          "accepted": true
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/87420/S1eKWJoi_863n0OOynmntB4KfnYKYDgfBKi68_E7WjI/packages/00000000-0000-0000-0000-00000000000d/00000000-0000-0000-0000-00000000000e/00000000-0000-0000-0000-00000000000f/web/assets/bundle.js?build=42",
+          "now": 87420,
+          "accepted": false
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/87420/S1eKWJoi_863n0OOynmntB4KfnYKYDgfBKi68_E7WjI/packages/00000000-0000-0000-0000-00000000000d/00000000-0000-0000-0000-00000000000e/00000000-0000-0000-0000-00000000000f/web-preview/assets/bundle.js?build=42",
+          "now": 87419,
+          "accepted": false
+        }
+      ]
+    },
+    {
+      "name": "object-06",
+      "kind": "object",
+      "package_ids": [
+        "00000000-0000-0000-0000-000000000010",
+        "00000000-0000-0000-0000-000000000011",
+        "00000000-0000-0000-0000-000000000012"
+      ],
+      "signed_path": "packages/00000000-0000-0000-0000-000000000010/00000000-0000-0000-0000-000000000011/00000000-0000-0000-0000-000000000012.zip",
+      "issued_at": 1019,
+      "lifetime_seconds": 600,
+      "expires_at": 1620,
+      "signed_url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000010/00000000-0000-0000-0000-000000000011/00000000-0000-0000-0000-000000000012.zip?exp=1620&sig=YmgWqq3F0sYNS3lu-ln_VUJkHM6CA9f_6xupI_l2FlY",
+      "verification": [
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000010/00000000-0000-0000-0000-000000000011/00000000-0000-0000-0000-000000000012.zip?exp=1620&sig=YmgWqq3F0sYNS3lu-ln_VUJkHM6CA9f_6xupI_l2FlY",
+          "now": 1619,
+          "accepted": true
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000010/00000000-0000-0000-0000-000000000011/00000000-0000-0000-0000-000000000012.zip?exp=1620&sig=YmgWqq3F0sYNS3lu-ln_VUJkHM6CA9f_6xupI_l2FlY",
+          "now": 1620,
+          "accepted": false
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000010/00000000-0000-0000-0000-000000000011/00000000-0000-0000-0000-000000000012-other.zip?exp=1620&sig=YmgWqq3F0sYNS3lu-ln_VUJkHM6CA9f_6xupI_l2FlY",
+          "now": 1619,
+          "accepted": false
+        }
+      ]
+    },
+    {
+      "name": "prefix-06",
+      "kind": "prefix",
+      "signed_path": "packages/00000000-0000-0000-0000-000000000010/00000000-0000-0000-0000-000000000011/00000000-0000-0000-0000-000000000012/web/",
+      "issued_at": 1019,
+      "lifetime_seconds": 86400,
+      "expires_at": 87420,
+      "signed_url": "https://cdn.example.test/platform-cache/_s/87420/J1gh3vRpQPzFt66ZDXsG1tLJU5PfGxwbOFPuQxdZfL0/packages/00000000-0000-0000-0000-000000000010/00000000-0000-0000-0000-000000000011/00000000-0000-0000-0000-000000000012/web/",
+      "verification": [
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/87420/J1gh3vRpQPzFt66ZDXsG1tLJU5PfGxwbOFPuQxdZfL0/packages/00000000-0000-0000-0000-000000000010/00000000-0000-0000-0000-000000000011/00000000-0000-0000-0000-000000000012/web/styles/main.css",
+          "now": 87419,
+          "accepted": true
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/87420/J1gh3vRpQPzFt66ZDXsG1tLJU5PfGxwbOFPuQxdZfL0/packages/00000000-0000-0000-0000-000000000010/00000000-0000-0000-0000-000000000011/00000000-0000-0000-0000-000000000012/web/styles/main.css",
+          "now": 87420,
+          "accepted": false
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/87420/J1gh3vRpQPzFt66ZDXsG1tLJU5PfGxwbOFPuQxdZfL0/packages/00000000-0000-0000-0000-000000000010/00000000-0000-0000-0000-000000000011/00000000-0000-0000-0000-000000000012/web-preview/styles/main.css",
+          "now": 87419,
+          "accepted": false
+        }
+      ]
+    },
+    {
+      "name": "object-07",
+      "kind": "object",
+      "package_ids": [
+        "00000000-0000-0000-0000-000000000013",
+        "00000000-0000-0000-0000-000000000014",
+        "00000000-0000-0000-0000-000000000015"
+      ],
+      "signed_path": "packages/00000000-0000-0000-0000-000000000013/00000000-0000-0000-0000-000000000014/00000000-0000-0000-0000-000000000015.zip",
+      "issued_at": 1020,
+      "lifetime_seconds": 600,
+      "expires_at": 1680,
+      "signed_url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000013/00000000-0000-0000-0000-000000000014/00000000-0000-0000-0000-000000000015.zip?exp=1680&sig=QqYUf5_6iIN9Wejp434lv_RfdWTKZtiLdcbWk854pQw",
+      "verification": [
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000013/00000000-0000-0000-0000-000000000014/00000000-0000-0000-0000-000000000015.zip?exp=1680&sig=QqYUf5_6iIN9Wejp434lv_RfdWTKZtiLdcbWk854pQw",
+          "now": 1679,
+          "accepted": true
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000013/00000000-0000-0000-0000-000000000014/00000000-0000-0000-0000-000000000015.zip?exp=1680&sig=QqYUf5_6iIN9Wejp434lv_RfdWTKZtiLdcbWk854pQw",
+          "now": 1680,
+          "accepted": false
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000013/00000000-0000-0000-0000-000000000014/00000000-0000-0000-0000-000000000015-other.zip?exp=1680&sig=QqYUf5_6iIN9Wejp434lv_RfdWTKZtiLdcbWk854pQw",
+          "now": 1679,
+          "accepted": false
+        }
+      ]
+    },
+    {
+      "name": "prefix-07",
+      "kind": "prefix",
+      "signed_path": "packages/00000000-0000-0000-0000-000000000013/00000000-0000-0000-0000-000000000014/00000000-0000-0000-0000-000000000015/web/",
+      "issued_at": 1020,
+      "lifetime_seconds": 86400,
+      "expires_at": 87480,
+      "signed_url": "https://cdn.example.test/platform-cache/_s/87480/2aaV54NRDha3sYDkp0LQwjjJWd2fOASHB99UZqME-MI/packages/00000000-0000-0000-0000-000000000013/00000000-0000-0000-0000-000000000014/00000000-0000-0000-0000-000000000015/web/",
+      "verification": [
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/87480/2aaV54NRDha3sYDkp0LQwjjJWd2fOASHB99UZqME-MI/packages/00000000-0000-0000-0000-000000000013/00000000-0000-0000-0000-000000000014/00000000-0000-0000-0000-000000000015/web/icons/round.png",
+          "now": 87479,
+          "accepted": true
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/87480/2aaV54NRDha3sYDkp0LQwjjJWd2fOASHB99UZqME-MI/packages/00000000-0000-0000-0000-000000000013/00000000-0000-0000-0000-000000000014/00000000-0000-0000-0000-000000000015/web/icons/round.png",
+          "now": 87480,
+          "accepted": false
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/87480/2aaV54NRDha3sYDkp0LQwjjJWd2fOASHB99UZqME-MI/packages/00000000-0000-0000-0000-000000000013/00000000-0000-0000-0000-000000000014/00000000-0000-0000-0000-000000000015/web-preview/icons/round.png",
+          "now": 87479,
+          "accepted": false
+        }
+      ]
+    },
+    {
+      "name": "object-08",
+      "kind": "object",
+      "package_ids": [
+        "00000000-0000-0000-0000-000000000016",
+        "00000000-0000-0000-0000-000000000017",
+        "00000000-0000-0000-0000-000000000018"
+      ],
+      "signed_path": "packages/00000000-0000-0000-0000-000000000016/00000000-0000-0000-0000-000000000017/00000000-0000-0000-0000-000000000018.zip",
+      "issued_at": 1700000000,
+      "lifetime_seconds": 90,
+      "expires_at": 1700000160,
+      "signed_url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000016/00000000-0000-0000-0000-000000000017/00000000-0000-0000-0000-000000000018.zip?exp=1700000160&sig=sEsRLGlPs0pF6en5pK4RpvHsqKbtvULEQ-CIZ3S0Im4",
+      "verification": [
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000016/00000000-0000-0000-0000-000000000017/00000000-0000-0000-0000-000000000018.zip?exp=1700000160&sig=sEsRLGlPs0pF6en5pK4RpvHsqKbtvULEQ-CIZ3S0Im4",
+          "now": 1700000159,
+          "accepted": true
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000016/00000000-0000-0000-0000-000000000017/00000000-0000-0000-0000-000000000018.zip?exp=1700000160&sig=sEsRLGlPs0pF6en5pK4RpvHsqKbtvULEQ-CIZ3S0Im4",
+          "now": 1700000160,
+          "accepted": false
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000016/00000000-0000-0000-0000-000000000017/00000000-0000-0000-0000-000000000018-other.zip?exp=1700000160&sig=sEsRLGlPs0pF6en5pK4RpvHsqKbtvULEQ-CIZ3S0Im4",
+          "now": 1700000159,
+          "accepted": false
+        }
+      ]
+    },
+    {
+      "name": "prefix-08",
+      "kind": "prefix",
+      "signed_path": "packages/00000000-0000-0000-0000-000000000016/00000000-0000-0000-0000-000000000017/00000000-0000-0000-0000-000000000018/web/",
+      "issued_at": 1700000000,
+      "lifetime_seconds": 86400,
+      "expires_at": 1700086440,
+      "signed_url": "https://cdn.example.test/platform-cache/_s/1700086440/mnI8ZeZIYDi51fJNead0J_ZKtp3EORWlv8XP5aMPrMo/packages/00000000-0000-0000-0000-000000000016/00000000-0000-0000-0000-000000000017/00000000-0000-0000-0000-000000000018/web/",
+      "verification": [
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/1700086440/mnI8ZeZIYDi51fJNead0J_ZKtp3EORWlv8XP5aMPrMo/packages/00000000-0000-0000-0000-000000000016/00000000-0000-0000-0000-000000000017/00000000-0000-0000-0000-000000000018/web/assets/fonts/Title%20%E5%AD%97%E4%BD%93.woff2",
+          "now": 1700086439,
+          "accepted": true
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/1700086440/mnI8ZeZIYDi51fJNead0J_ZKtp3EORWlv8XP5aMPrMo/packages/00000000-0000-0000-0000-000000000016/00000000-0000-0000-0000-000000000017/00000000-0000-0000-0000-000000000018/web/assets/fonts/Title%20%E5%AD%97%E4%BD%93.woff2",
+          "now": 1700086440,
+          "accepted": false
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/1700086440/mnI8ZeZIYDi51fJNead0J_ZKtp3EORWlv8XP5aMPrMo/packages/00000000-0000-0000-0000-000000000016/00000000-0000-0000-0000-000000000017/00000000-0000-0000-0000-000000000018/web-preview/assets/fonts/Title%20%E5%AD%97%E4%BD%93.woff2",
+          "now": 1700086439,
+          "accepted": false
+        }
+      ]
+    },
+    {
+      "name": "object-09",
+      "kind": "object",
+      "package_ids": [
+        "00000000-0000-0000-0000-000000000019",
+        "00000000-0000-0000-0000-00000000001a",
+        "00000000-0000-0000-0000-00000000001b"
+      ],
+      "signed_path": "packages/00000000-0000-0000-0000-000000000019/00000000-0000-0000-0000-00000000001a/00000000-0000-0000-0000-00000000001b.zip",
+      "issued_at": 1700000059,
+      "lifetime_seconds": 601,
+      "expires_at": 1700000700,
+      "signed_url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000019/00000000-0000-0000-0000-00000000001a/00000000-0000-0000-0000-00000000001b.zip?exp=1700000700&sig=otGoOmVSxIARgHxRtHxNusO_i-MGG1rwr8KTytVqSSU",
+      "verification": [
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000019/00000000-0000-0000-0000-00000000001a/00000000-0000-0000-0000-00000000001b.zip?exp=1700000700&sig=otGoOmVSxIARgHxRtHxNusO_i-MGG1rwr8KTytVqSSU",
+          "now": 1700000699,
+          "accepted": true
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000019/00000000-0000-0000-0000-00000000001a/00000000-0000-0000-0000-00000000001b.zip?exp=1700000700&sig=otGoOmVSxIARgHxRtHxNusO_i-MGG1rwr8KTytVqSSU",
+          "now": 1700000700,
+          "accepted": false
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-000000000019/00000000-0000-0000-0000-00000000001a/00000000-0000-0000-0000-00000000001b-other.zip?exp=1700000700&sig=otGoOmVSxIARgHxRtHxNusO_i-MGG1rwr8KTytVqSSU",
+          "now": 1700000699,
+          "accepted": false
+        }
+      ]
+    },
+    {
+      "name": "prefix-09",
+      "kind": "prefix",
+      "signed_path": "packages/00000000-0000-0000-0000-000000000019/00000000-0000-0000-0000-00000000001a/00000000-0000-0000-0000-00000000001b/web/",
+      "issued_at": 1700000059,
+      "lifetime_seconds": 86400,
+      "expires_at": 1700086500,
+      "signed_url": "https://cdn.example.test/platform-cache/_s/1700086500/B-QXcMdLn98C03dxmbiM4jHagBWz96lA1L8wk54EnX0/packages/00000000-0000-0000-0000-000000000019/00000000-0000-0000-0000-00000000001a/00000000-0000-0000-0000-00000000001b/web/",
+      "verification": [
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/1700086500/B-QXcMdLn98C03dxmbiM4jHagBWz96lA1L8wk54EnX0/packages/00000000-0000-0000-0000-000000000019/00000000-0000-0000-0000-00000000001a/00000000-0000-0000-0000-00000000001b/web/worker/script.js",
+          "now": 1700086499,
+          "accepted": true
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/1700086500/B-QXcMdLn98C03dxmbiM4jHagBWz96lA1L8wk54EnX0/packages/00000000-0000-0000-0000-000000000019/00000000-0000-0000-0000-00000000001a/00000000-0000-0000-0000-00000000001b/web/worker/script.js",
+          "now": 1700086500,
+          "accepted": false
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/1700086500/B-QXcMdLn98C03dxmbiM4jHagBWz96lA1L8wk54EnX0/packages/00000000-0000-0000-0000-000000000019/00000000-0000-0000-0000-00000000001a/00000000-0000-0000-0000-00000000001b/web-preview/worker/script.js",
+          "now": 1700086499,
+          "accepted": false
+        }
+      ]
+    },
+    {
+      "name": "object-10",
+      "kind": "object",
+      "package_ids": [
+        "00000000-0000-0000-0000-00000000001c",
+        "00000000-0000-0000-0000-00000000001d",
+        "00000000-0000-0000-0000-00000000001e"
+      ],
+      "signed_path": "packages/00000000-0000-0000-0000-00000000001c/00000000-0000-0000-0000-00000000001d/00000000-0000-0000-0000-00000000001e.zip",
+      "issued_at": 1900000001,
+      "lifetime_seconds": 3600,
+      "expires_at": 1900003620,
+      "signed_url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-00000000001c/00000000-0000-0000-0000-00000000001d/00000000-0000-0000-0000-00000000001e.zip?exp=1900003620&sig=fxkpXPcRC71ATC-wBP1WKfSyb2t7pjVhP1az6E72Bjs",
+      "verification": [
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-00000000001c/00000000-0000-0000-0000-00000000001d/00000000-0000-0000-0000-00000000001e.zip?exp=1900003620&sig=fxkpXPcRC71ATC-wBP1WKfSyb2t7pjVhP1az6E72Bjs",
+          "now": 1900003619,
+          "accepted": true
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-00000000001c/00000000-0000-0000-0000-00000000001d/00000000-0000-0000-0000-00000000001e.zip?exp=1900003620&sig=fxkpXPcRC71ATC-wBP1WKfSyb2t7pjVhP1az6E72Bjs",
+          "now": 1900003620,
+          "accepted": false
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/packages/00000000-0000-0000-0000-00000000001c/00000000-0000-0000-0000-00000000001d/00000000-0000-0000-0000-00000000001e-other.zip?exp=1900003620&sig=fxkpXPcRC71ATC-wBP1WKfSyb2t7pjVhP1az6E72Bjs",
+          "now": 1900003619,
+          "accepted": false
+        }
+      ]
+    },
+    {
+      "name": "prefix-10",
+      "kind": "prefix",
+      "signed_path": "packages/00000000-0000-0000-0000-00000000001c/00000000-0000-0000-0000-00000000001d/00000000-0000-0000-0000-00000000001e/web/",
+      "issued_at": 1900000001,
+      "lifetime_seconds": 86400,
+      "expires_at": 1900086420,
+      "signed_url": "https://cdn.example.test/platform-cache/_s/1900086420/urY5uxk_K8lwlhKkxqtKJDTFmvMb6Nf_nzs2l66ZF8w/packages/00000000-0000-0000-0000-00000000001c/00000000-0000-0000-0000-00000000001d/00000000-0000-0000-0000-00000000001e/web/",
+      "verification": [
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/1900086420/urY5uxk_K8lwlhKkxqtKJDTFmvMb6Nf_nzs2l66ZF8w/packages/00000000-0000-0000-0000-00000000001c/00000000-0000-0000-0000-00000000001d/00000000-0000-0000-0000-00000000001e/web/assets/literal%25name.svg",
+          "now": 1900086419,
+          "accepted": true
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/1900086420/urY5uxk_K8lwlhKkxqtKJDTFmvMb6Nf_nzs2l66ZF8w/packages/00000000-0000-0000-0000-00000000001c/00000000-0000-0000-0000-00000000001d/00000000-0000-0000-0000-00000000001e/web/assets/literal%25name.svg",
+          "now": 1900086420,
+          "accepted": false
+        },
+        {
+          "url": "https://cdn.example.test/platform-cache/_s/1900086420/urY5uxk_K8lwlhKkxqtKJDTFmvMb6Nf_nzs2l66ZF8w/packages/00000000-0000-0000-0000-00000000001c/00000000-0000-0000-0000-00000000001d/00000000-0000-0000-0000-00000000001e/web-preview/assets/literal%25name.svg",
+          "now": 1900086419,
+          "accepted": false
+        }
+      ]
+    }
+  ]
+}

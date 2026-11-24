@@ -519,4 +519,98 @@ mod tests {
         let malformed = format!("{}images/icon%XZ.png", signed.url);
         assert!(!signer.verify_prefix_at(&malformed, signed.expires_at - 1));
     }
+
+    /// Runs the shared contract with vectors computed independently from the Rust signer.
+    #[tokio::test]
+    async fn should_match_all_shared_cdn_edge_vectors() {
+        use serde::Deserialize;
+
+        #[derive(Deserialize)]
+        struct Fixture {
+            schema_version: u8,
+            base_url: String,
+            test_key_hex: String,
+            cases: Vec<Vector>,
+        }
+
+        #[derive(Clone, Copy, Deserialize)]
+        #[serde(tag = "kind", rename_all = "snake_case")]
+        enum Mode {
+            Object { package_ids: [Uuid; 3] },
+            Prefix,
+        }
+
+        #[derive(Deserialize)]
+        struct Vector {
+            name: String,
+            #[serde(flatten)]
+            mode: Mode,
+            signed_path: String,
+            issued_at: i64,
+            lifetime_seconds: u64,
+            expires_at: i64,
+            signed_url: String,
+            verification: Vec<Verification>,
+        }
+
+        #[derive(Deserialize)]
+        struct Verification {
+            url: String,
+            now: i64,
+            accepted: bool,
+        }
+
+        let fixture: Fixture = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../docs/contracts/fixtures/cdn-sign-vectors.json"
+        )))
+        .unwrap();
+        assert_eq!(fixture.schema_version, 1);
+        let object_count = fixture
+            .cases
+            .iter()
+            .filter(|vector| matches!(vector.mode, Mode::Object { .. }))
+            .count();
+        assert!(object_count >= 10, "object vector coverage");
+        assert!(
+            fixture.cases.len() - object_count >= 10,
+            "prefix vector coverage"
+        );
+
+        let secret = hex::decode(&fixture.test_key_hex).unwrap();
+        let signer = CdnSigner::new(&fixture.base_url, &secret).unwrap();
+        for vector in fixture.cases {
+            let lifetime = Duration::from_secs(vector.lifetime_seconds);
+            let signed = match vector.mode {
+                Mode::Object {
+                    package_ids: [tenant, app, version],
+                } => {
+                    let object = ObjectKey::package(tenant, app, version);
+                    assert_eq!(object.as_str(), vector.signed_path, "{}", vector.name);
+                    signer
+                        .sign_at(&object, lifetime, vector.issued_at)
+                        .await
+                        .unwrap()
+                }
+                Mode::Prefix => signer
+                    .sign_prefix_at(&vector.signed_path, lifetime, vector.issued_at)
+                    .unwrap(),
+            };
+            assert_eq!(signed.url, vector.signed_url, "{}", vector.name);
+            assert_eq!(signed.expires_at, vector.expires_at, "{}", vector.name);
+            for (i, step) in vector.verification.into_iter().enumerate() {
+                let accepted = match vector.mode {
+                    Mode::Object { .. } => signer.verify_at(&step.url, step.now),
+                    Mode::Prefix => signer.verify_prefix_at(&step.url, step.now),
+                };
+                assert_eq!(
+                    accepted,
+                    step.accepted,
+                    "{} validation {}",
+                    vector.name,
+                    i + 1
+                );
+            }
+        }
+    }
 }

@@ -147,6 +147,15 @@ flowchart TB
 
 CDN：源站 `mp-packages`；签名算法以 `services/mp-dist.md` §6 为准：单对象 `?exp=&sig=`，`sig = base64url(HMAC-SHA256(cdn_key, "/" + storage_key + "\n" + exp))`，TTL 10 分钟；Web `webBaseUrl` 前缀签名 `/_s/{exp}/{sig}/{prefix}`，TTL 24h，边缘函数剥离并校验前缀；缓存键不含签名参数；清单永不经 CDN。CORS：`mp-files` 对控制台域名允许 `PUT`（分片上传）；`mp-packages` 不开 CORS（dimina 原生下载）；`/v1/dist/search` 与清单允许 `Origin: null`（API §9）。`STORAGE_BACKEND=direct_s3` 为生产默认值。
 
+### CDN 边缘签名验收
+
+发布边缘规则前用 [CDN 签名向量](../../contracts/fixtures/cdn-sign-vectors.json) 逐项对照签发 URL、`expires_at` 和每条 `verification` 的结果。向量使用固定的测试密钥。每条校验记录提供请求 URL、Unix 秒和预期是否放行。
+
+1. 校验请求来自已配置的 CDN 来源和路径范围。单对象链接读取查询参数 `exp` 和 `sig`，前缀链接从 `/_s/{exp}/{sig}/` 读取这两段，并取得拼接后的完整资源路径。当前时间达到 `exp` 时返回 403。
+2. 单对象 MAC 使用 `"/" + storage_key + "\n" + exp`。前缀 MAC 使用含末尾斜杠的目录键，在真实目录边界比对。有向量所示的资源查询参数时，签名仍绑定目录和对象路径。资源路径逐段解码一次，以校验后的对象键访问源站。
+3. 使用 HMAC-SHA256 和无填充 Base64URL，以恒定时间比对签名。只有校验通过的请求进入缓存和源站，缓存键使用已校验的资源键。过期或目录不匹配时按向量拒绝。
+
+
 ## 8. Typesense / ClickHouse / NATS
 
 | 组件 | 生产默认值 | 说明 |

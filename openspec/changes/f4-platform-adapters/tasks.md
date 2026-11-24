@@ -25,7 +25,8 @@
 - [x] 3.2 实现 `sign_prefix`（`/_s/{exp}/{sig}/{prefix}`、未配置 CDN 返回 unsupported）与前缀校验函数；验证：L0 前缀内路径通过、前缀外路径失败用例通过；f3 任务 11.5 接入后 MF-12 通过
   - L0 独立 HMAC 向量和目录边界已通过，覆盖到期、相邻目录、UTF-8 编码资源、查询参数和无 CDN 错误。MF-12 在 f3 清单接线后验收。
 - [ ] 3.3 实现 `KeyRing`（`CDN_SIGN_KEY_REF` 经 KMS 解出、新旧并存 10 分钟）；依赖：f3 任务 1.3（`KmsEnvelope`）；验证：L0 轮换后 5 分钟旧 URL 通过、11 分钟失败
-- [ ] 3.4 提交 `docs/contracts/fixtures/cdn-sign-vectors.json`（≥ 10 组单对象与前缀向量）并在 `docs/` 运维手册说明边缘函数校验算法；验证：L0 测试读取向量文件全部匹配
+- [x] 3.4 提交 `docs/contracts/fixtures/cdn-sign-vectors.json`（≥ 10 组单对象与前缀向量）并在 `docs/` 运维手册说明边缘函数校验算法；验证：L0 测试读取向量文件全部匹配
+  - 独立生成 10 组单对象和 10 组前缀向量，Rust 签发结果和全部 60 条校验记录匹配。部署文档记录边缘校验顺序。
 - [ ] 3.5 把 f3 清单的 `packageUrl` 与 Web `webBaseUrl` 从存储预签名切换到 `CdnSigner`；依赖：f3 任务 11.5、本组 3.1–3.3；验证：MF-12、MF-17 在 CDN 模式下通过，未配置 CDN 时仍回落预签名
 
 ## 4. 分片上传会话与配额计量（第 11–12 周，BE2）
