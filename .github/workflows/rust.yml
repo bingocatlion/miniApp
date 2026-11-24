@@ -192,7 +192,9 @@ jobs:
         with:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@1.96.0
-      - run: |
+      - env:
+          MP_PREV_RELEASE_REF: ${{ vars.MP_PREV_RELEASE_REF }}
+        run: |
           node scripts/migrate/lock.mjs check
           node scripts/migrate/expand-only.mjs --base "origin/${GITHUB_BASE_REF:-master}"
           # empty-database up + check as the service login (f2 6.14), roles.sql / rls.sql twice + up → down → up (6.13),

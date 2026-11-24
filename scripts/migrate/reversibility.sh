@@ -29,6 +29,20 @@ admin() { psql "${DATABASE_URL}" -qAt -v ON_ERROR_STOP=1 -c "$1"; }
 cleanup() { admin "DROP DATABASE IF EXISTS ${DB} WITH (FORCE)" >/dev/null 2>&1 || true; rm -rf "${WORK}"; }
 trap cleanup EXIT
 
+SNAPSHOT_COMMIT=""
+if [[ -n "${MP_PREV_RELEASE_REF:-}" ]]; then
+  if ! SNAPSHOT_COMMIT="$(git -C "${ROOT}" rev-parse --verify --quiet --end-of-options "${MP_PREV_RELEASE_REF}^{commit}")"; then
+    log "previous release ref not found: ${MP_PREV_RELEASE_REF}"
+    exit 2
+  fi
+  mkdir -p "${WORK}/prev"
+  if ! git -C "${ROOT}" archive "${SNAPSHOT_COMMIT}" db/migrations 2>/dev/null \
+    | tar -x -C "${WORK}/prev" 2>/dev/null || [[ ! -d "${WORK}/prev/db/migrations/core" ]]; then
+    log "previous release ${MP_PREV_RELEASE_REF} has no db/migrations/core"
+    exit 2
+  fi
+fi
+
 admin "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mp_migrator') THEN CREATE ROLE mp_migrator NOLOGIN CREATEROLE; END IF; END \$\$" >/dev/null
 admin "CREATE DATABASE ${DB} OWNER mp_migrator" >/dev/null
 
@@ -80,14 +94,8 @@ up_tree() { # up_tree <migrations dir> <label>
   log "up ($2): ${n} migrations"
 }
 
-if [[ -n "${MP_PREV_RELEASE_REF:-}" ]]; then
-  mkdir -p "${WORK}/prev"
-  if git -C "${ROOT}" archive "${MP_PREV_RELEASE_REF}" db/migrations 2>/dev/null | tar -x -C "${WORK}/prev" 2>/dev/null \
-      && [[ -d "${WORK}/prev/db/migrations/core" ]]; then
-    up_tree "${WORK}/prev/db/migrations" "snapshot ${MP_PREV_RELEASE_REF}"
-  else
-    log "previous release ${MP_PREV_RELEASE_REF} has no db/migrations/core: snapshot step skipped"
-  fi
+if [[ -n "${SNAPSHOT_COMMIT}" ]]; then
+  up_tree "${WORK}/prev/db/migrations" "snapshot ${MP_PREV_RELEASE_REF} (${SNAPSHOT_COMMIT:0:12})"
 else
   log "MP_PREV_RELEASE_REF unset: previous-release snapshot step skipped"
 fi

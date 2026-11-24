@@ -16,3 +16,4 @@
 | 2026-11-05 | BF-20261105-01 | Redis 限流故障时 fail-open 且不拆分实例额度 | crates/mp-server/src/middleware/rate_limit.rs | Redis 请求期错误被当成允许，启动降级也沿用全局额度 | `redis_rate_limit_fallback_test` | [详情](docs/bugfix/BugFix-20261105-rate-limit-redis-fallback.md) |
 | 2026-11-05 | BF-20261105-02 | 审计后端初始化失败仍继续启动 | crates/mp-server/src/main.rs | 审计初始化错误被吞成 None，后续请求在无审计能力的实例继续服务 | `startup_sequence_test` | [详情](docs/bugfix/BugFix-20261105-startup-required-dependencies.md) |
 | 2026-11-24 | BF-20261124-01 | Scylla 独立构建误选 IM 租户映射合同 | mp-server / Rust CI | 仓储仅在 IM 编译，测试目标只声明 Scylla，CI glob 也未检查 Cargo 要求的 feature | `contract-targets.test.mjs` 与 Scylla adapter 组合编译 | [详情](docs/bugfix/BugFix-20261124-scylla-im-test-feature-gate.md) |
+| 2026-11-24 | BF-20261124-02 | 迁移验收忽略错误的已配置发布引用 | scripts/migrate/reversibility.sh / Rust CI | Git 归档失败和未配置发布引用都走跳过分支，使升级验收可能假绿 | 原生 PG17 无效引用退出码 2，历史引用升级后 2095 行指纹一致 | [详情](docs/bugfix/BugFix-20261124-migration-snapshot-ref.md) |
