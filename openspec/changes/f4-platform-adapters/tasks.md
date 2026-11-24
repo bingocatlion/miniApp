@@ -21,6 +21,7 @@
 
 ## 3. CDN 签名 URL（第 11 周，BE2）
 - [ ] 3.1 实现 `CdnSigner::sign`（`exp` 60s 向上取整、HMAC 规范串、未配置 CDN 时回落存储预签名）与 `verify`；验证：L0 `exp` 取整（1000s + 600 → 1620）、同分钟同 URL、回落分支 600s 后被拒（MF-17）通过
+  - 单对象 CDN 签名已覆盖 HMAC 规范串、分钟首尾一致、下一分钟换期、有效及到期边界。源站回落继续在 3.1 跟踪。
 - [ ] 3.2 实现 `sign_prefix`（`/_s/{exp}/{sig}/{prefix}`、未配置 CDN 返回 unsupported）与前缀校验函数；验证：L0 前缀内路径通过、前缀外路径失败用例通过；f3 任务 11.5 接入后 MF-12 通过
 - [ ] 3.3 实现 `KeyRing`（`CDN_SIGN_KEY_REF` 经 KMS 解出、新旧并存 10 分钟）；依赖：f3 任务 1.3（`KmsEnvelope`）；验证：L0 轮换后 5 分钟旧 URL 通过、11 分钟失败
 - [ ] 3.4 提交 `docs/contracts/fixtures/cdn-sign-vectors.json`（≥ 10 组单对象与前缀向量）并在 `docs/` 运维手册说明边缘函数校验算法；验证：L0 测试读取向量文件全部匹配

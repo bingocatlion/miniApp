@@ -2,6 +2,8 @@
 //!
 //! 提供文件存储的抽象层，支持本地存储、代理S3和直接S3三种模式。
 
+mod cdn;
+pub use cdn::{CdnSignError, CdnSigner};
 pub mod error;
 pub mod local;
 mod object_key;

@@ -129,7 +129,7 @@ pub trait CdnSigner: Send + Sync { fn sign(&self, storage_key: &str, ttl: Durati
 
 - `MANIFEST_CDN_BASE` 配置时：`url = {base}/{storage_key}?exp={unix}&sig={base64url(HMAC-SHA256(cdn_key, "/"+storage_key+"\n"+exp))}`（CDN 边缘函数按同算法校验；`CDN_SIGN_KEY_REF` 由 KMS 解出）。
 - 未配置 CDN：回落 `StorageBackend::generate_presigned_download_url(bucket, key, 600)` [搬: `storage/traits.rs:150`]。
-- `exp` 向上取整到 60s 边界，提升 CDN 命中（同一分钟内签名相同）。
+- `exp` 取签发所在 UTC 分钟的最后一秒，加上请求有效期，再向上取整到 60 秒边界。同一对象、同一有效期在同一分钟得到相同链接。例如 Unix 1000 秒签发 600 秒链接，`exp=1620`。
 - 前缀签名（Web `webBaseUrl`，R30）：`sign_prefix(prefix, ttl) = {base}/_s/{exp}/{sig}/{prefix}`，`sig = base64url(HMAC-SHA256(cdn_key, "/" + prefix + "\n" + exp))`；dimina Web 在其后拼接文件相对路径，CDN 边缘函数剥离 `/_s/{exp}/{sig}` 段后校验请求路径以 `prefix` 开头。Web 静态文件由 `package_validator` 在校验通过时把包解压到 `{storage_key 去掉 .zip}/web/`（`mp-miniapp.md` §7 第 10 步）。未配置 CDN 时 Web 宿主不支持（`webBaseUrl` 需要前缀签名，对象存储预签名只能签单对象）。
 
 ## 7. 已上架列表 `GET /v1/dist/apps`
