@@ -107,3 +107,9 @@ RED 分别复现访问日志缺失和配置 Debug 输出明文模拟凭据。GRE
 `/metrics` 导出 `mp_http_requests_total`，与访问日志共用信封错误码。路由标签取 Actix 注册模板，未匹配请求归入 `/other`。worker 租约、tick 错误和 outbox 积压沿用各组件采集的实际数据。
 
 RED 缺少 `mp_http_requests_total`。GREEN 指标合同验证四个家族及其实时样本。已有监控端点 4 例和访问日志 1 例均通过。
+
+### 2026-11-24 · 13.4 优雅停机
+
+Actix 自动信号处理关闭，由进程统一处理 SIGINT/SIGTERM。就绪 handler 与停机协调器共享状态，停机信号可打断正在等待的探测。摘流窗口后同时取消所有 worker，30 秒总预算中预留 5 秒清理句柄和租约。最后调用 Actix 的 graceful stop，最多等待 15 秒。
+
+RED 停机协调桩无法撤销就绪。GREEN 使用真实 HTTP 监听和 PG17，验证停机时 readiness 503、三秒在途请求正常完成、租约实际删除。健康检查、租约、worker 调度共 19 例回归通过。

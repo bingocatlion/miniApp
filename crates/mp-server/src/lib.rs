@@ -38,6 +38,7 @@ pub mod pagination;
 pub mod revision;
 // 七个 API 面与 AppState（mp-server.md §5–6）
 pub mod services;
+pub mod shutdown;
 /// Startup dependency policy (f2 task 13.1).
 pub mod startup;
 pub mod surfaces;

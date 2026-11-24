@@ -27,6 +27,7 @@ mod partition_maintainer;
 mod request_context;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod revision;
+mod shutdown;
 #[allow(dead_code, unused_imports)]
 mod startup;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
@@ -803,7 +804,10 @@ async fn main() -> std::io::Result<()> {
         idempotency: idempotency_deps,
     };
 
-    let shutdown_timeout = app_config.shutdown.timeout_secs;
+    let shutdown_timeout = app_config.shutdown.timeout_secs.min(15);
+    let shutdown_drain = std::time::Duration::from_secs(app_config.shutdown.drain_secs);
+    let shutdown_state = shutdown::ShutdownState::default();
+    let http_shutdown_state = shutdown_state.clone();
     let server = HttpServer::new(move || {
         let mut app = App::new()
             .app_data(web::Data::from(app_state.clone()))
@@ -821,6 +825,7 @@ async fn main() -> std::io::Result<()> {
         // 健康面：live / ready 所有角色都挂；metrics 受 MONITORING_ENABLED 控制
         app = app
             .app_data(web::Data::new(health_probes.clone()))
+            .app_data(web::Data::new(http_shutdown_state.clone()))
             .configure(health::configure);
 
         if monitoring_enabled_data {
@@ -915,7 +920,9 @@ async fn main() -> std::io::Result<()> {
             // 健康面：GET /api/v1/version（所有角色）
             .configure(|cfg| version::configure(cfg, min_sdk_version))
             .default_service(web::to(surfaces::not_mounted))
-    });
+    })
+    .disable_signals()
+    .shutdown_timeout(shutdown_timeout);
 
     let tls_enabled = env::var("APP_TLS_ENABLED")
         .ok()
@@ -961,8 +968,9 @@ async fn main() -> std::io::Result<()> {
     };
 
     // G-05: Graceful shutdown with signal handling
-    let server_handle = server.run();
-    let server_task = tokio::spawn(server_handle);
+    let http = server.run();
+    let server_handle = http.handle();
+    let server_task = tokio::spawn(http);
 
     // Wait for shutdown signals
     let shutdown_signal = async {
@@ -990,36 +998,26 @@ async fn main() -> std::io::Result<()> {
 
     shutdown_signal.await;
 
-    // 停止 worker：取消后等待当前 tick 结束并删除租约（每个 worker 内部最多等 30 s）
-    worker_shutdown.cancel();
-    #[cfg(feature = "diesel-backend")]
-    for handle in worker_handles {
-        if let Err(e) = handle.await {
-            log::error!("worker task panicked: {}", e);
-        }
-    }
-
-    // Graceful shutdown sequence
-    #[cfg(feature = "im")]
-    if let Some(im) = &im_runtime {
-        im.shutdown().await;
-    }
-
-    log::info!("Shutting down HTTP server...");
-    // The server will stop accepting new connections
-    // Give it a few seconds to finish in-flight requests
-    match tokio::time::timeout(
-        std::time::Duration::from_secs(shutdown_timeout),
-        server_task,
+    #[cfg(not(feature = "diesel-backend"))]
+    let worker_handles = Vec::new();
+    shutdown::graceful_shutdown(
+        shutdown_state,
+        shutdown_drain,
+        worker_shutdown,
+        worker_handles,
+        async {
+            #[cfg(feature = "im")]
+            if let Some(im) = &im_runtime {
+                im.shutdown().await;
+            }
+        },
+        server_handle,
     )
-    .await
-    {
-        Ok(Ok(Ok(()))) => log::info!("HTTP server shut down cleanly"),
-        Ok(Ok(Err(e))) => log::error!("HTTP server error during shutdown: {}", e),
-        Ok(Err(e)) => log::error!("Server task panicked: {}", e),
-        Err(_) => log::warn!("HTTP server shutdown timed out after {}s", shutdown_timeout),
-    }
+    .await;
+    server_task.await.map_err(std::io::Error::other)??;
 
+    #[cfg(feature = "otel")]
+    tracing_setup::shutdown_otel();
     log::info!("Server shutdown complete");
     Ok(())
 }

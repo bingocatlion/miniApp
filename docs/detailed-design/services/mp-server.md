@@ -233,10 +233,10 @@ Source 映射：search 的完成标记为 `processed_at`，analytics 为 `flushe
 
 ## 10. 优雅关停
 
-[参: main.rs:831-884]：
+实现入口为 `main.rs` 的信号处理和 `shutdown::graceful_shutdown`。
 
 1. SIGINT / SIGTERM → `ready=false`（`/ready` 立即 503，LB 摘流）；等待 `SHUTDOWN_DRAIN_SECS`（默认 5s）。
-2. `cancel` 所有 worker（§8 第 5 步），上限 30s。
+2. `cancel` 所有 worker（§8 第 5 步）。运行中的 tick 最多等待 25 秒，剩余时间释放租约。整个 worker 阶段最多 30 秒。数据库无法在期限内删除租约时，由租约 TTL 兜底。
 3. feature `im`：`integrated_messaging.stop()` [搬]。
 4. `server.stop(graceful=true)` 等待在途请求，上限 15s [搬]。
 5. 释放 Redis 连接、flush tracing；退出码 0。

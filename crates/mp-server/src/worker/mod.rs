@@ -39,8 +39,8 @@ use tokio_util::sync::CancellationToken;
 pub const DEFAULT_LEASE_TTL: Duration = Duration::from_secs(30);
 /// Default bounded batch.
 pub const DEFAULT_BATCH_LIMIT: usize = 1000;
-/// Longest wait for a running tick after cancel.
-pub const DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
+/// Tick drain budget, leaving up to five seconds to end the heartbeat and release the lease.
+pub const DRAIN_TIMEOUT: Duration = Duration::from_secs(25);
 /// First and largest error back-off.
 pub const BACKOFF_START: Duration = Duration::from_secs(1);
 pub const BACKOFF_MAX: Duration = Duration::from_secs(30);
