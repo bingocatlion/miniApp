@@ -5,10 +5,11 @@ use std::collections::BTreeSet;
 use uuid::Uuid;
 
 use super::{
-    error::{SearchError, SearchResult},
+    error::SearchResult,
     models::{
         FieldDefinition, FieldMultilingualConfig, FieldType, IndexSchema, MultilingualTokenizer,
     },
+    multilingual::locale_language,
 };
 use crate::search_index::IndexKind;
 
@@ -99,21 +100,6 @@ pub fn projection_schema(
         fields,
         default_sorting_field: None,
     })
-}
-
-/// Derives a safe, shared field suffix from the locale's primary language subtag.
-pub(super) fn locale_language(locale: &str) -> SearchResult<String> {
-    let language = locale
-        .split_once('-')
-        .map_or(locale, |(language, _)| language);
-    if !(2..=8).contains(&language.len())
-        || !language.bytes().all(|byte| byte.is_ascii_alphabetic())
-    {
-        return Err(SearchError::InvalidSchemaError(
-            "invalid projection locale language".into(),
-        ));
-    }
-    Ok(language.to_ascii_lowercase())
 }
 
 /// Describes a projection property and its role in the engine's indexes.

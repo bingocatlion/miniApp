@@ -416,6 +416,13 @@ impl SearchEngineAdapter for MeilisearchAdapter {
         query.with_limit(request.per_page);
         query.with_offset((request.page - 1) * request.per_page);
 
+        let fields = request.search_fields();
+        let attributes: Option<Vec<&str>> = fields
+            .as_ref()
+            .map(|fields| fields.iter().map(String::as_str).collect());
+        if let Some(attributes) = attributes.as_deref() {
+            query.with_attributes_to_search_on(attributes);
+        }
         if let Some(filters) = filters.as_deref() {
             query.with_filter(filters);
         }

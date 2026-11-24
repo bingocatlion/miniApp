@@ -602,11 +602,14 @@ impl SearchEngineAdapter for TypesenseAdapter {
     async fn search(&self, request: &SearchRequest) -> SearchResult<SearchResponse> {
         let api = DocumentsApiClient::new(self.client.clone());
         let filter_by = render_filter(request.filters.as_ref(), SearchBackend::Typesense)?;
+        let query_by = request
+            .search_fields()
+            .map_or_else(|| "*".into(), |fields| fields.join(","));
 
         let params = SearchCollectionParams {
             collection_name: request.index_name.clone(),
             q: request.query.clone(),
-            query_by: String::from("*"),
+            query_by,
             filter_by,
             query_by_weights: None,
             text_match_type: None,

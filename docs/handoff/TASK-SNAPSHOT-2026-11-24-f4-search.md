@@ -37,3 +37,5 @@ RED 在 PG17 中运行到 worker 读实现桩。GREEN 以实际 worker 角色读
 任务 8.6 的配置阶段已完成。Compose RED 找不到 Typesense 服务。GREEN 验证默认配置排除 Typesense，启用 `search` 后使用 27.1 镜像、仅绑定 `127.0.0.1:28108` 并挂载数据卷，端口覆盖有效。共享 Cargo 契约在只编译 Typesense 时通过 6 项，在原生双引擎上通过 8 项。隔离 Compose 项目的实际启动返回 `Docker Desktop is unable to start`，8.6 保留容器验收项。
 
 2026-11-25 完成任务 9.2。两次 RED 分别触发单值和集合过滤的实现桩。GREEN 验证过滤条件只能由已验证租户构造，完整表达式限 2,048 字节。SA-02 在原生 Typesense 27.1 和 Meilisearch 1.12.8 上验证同类文档的租户隔离、指定集合和 1001。混合查询的两条分支共享范围，冲突范围在查询前拒绝。373 项库测试、36 项搜索契约与严格 Clippy 通过。[BF-20261125-01](../bugfix/BugFix-20261125-search-tenant-filter.md)
+
+2026-11-25 完成任务 9.3。RED 确认锁定的 whatlang 将“天気”识别成 `cmn`。GREEN 确认两种原生引擎在省略语言时只命中 `name_ja`，显式中文命中 `name_zh`，纯数字回退租户默认字段。查询与建索引复用同一 locale 后缀。376 项库测试、31 项搜索与 PG17 投影契约及双引擎严格 Clippy 通过。[BF-20261125-02](../bugfix/BugFix-20261125-search-japanese-field-selection.md)

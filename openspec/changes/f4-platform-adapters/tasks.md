@@ -67,10 +67,11 @@
 - [ ] 9.1 实现 `search_rebuild` worker 与 CLI `mp-server index rebuild --tenant --index`（递增 `rebuild_generation`、水位 W、全量扫描、墓碑跳过、追平、原子切别名、二次追平、旧索引 24h、失败回滚、Redis 不可用拒绝重建）；验证：SA-04 与 L2 重建中持续写入（新增 50、删除 10）用例通过
 - [x] 9.2 实现 `FilterBuilder`（租户首条、`AllowedField` 枚举、值正则）包裹上游 `filter_safety`，`SearchRequest.filters` 收为 crate 内可见；验证：SA-02 与 L0 注入值被拒用例通过
   - Typesense 和 Meilisearch 的共享契约验证租户首条、单值与集合过滤、跨租户隔离以及 1001。关键词和向量边界只接受类型化过滤，混合查询合并两分支的租户范围。
-- [ ] 9.3 接入多语言检测（`whatlang`）与 locale 后缀映射；验证：L1 日文检索命中 `name_ja` 用例通过
+- [x] 9.3 接入多语言检测（`whatlang`）与 locale 后缀映射；验证：L1 日文检索命中 `name_ja` 用例通过
+  - 两个原生引擎验证省略语言时“天気”只命中 `name_ja` 的文档，显式中文使用 `name_zh`，纯数字使用租户默认字段。与投影 schema 共享 locale 后缀。
 - [ ] 9.4 实现 `pg_trgm` 兜底查询（租户内 ILIKE + similarity、转义 `%` `_` `\`、`limit ≤ 20`、`fallback=true`），分发面调用返回 3500 / 3501 不回落；依赖：f2 任务 6.4；验证：SA-03 与通配符转义用例通过
 - [ ] 9.5 两引擎共用契约测试 `tests/contract/search_engine.rs`（建索引、别名、upsert、delete、过滤、语言字段、generation、健康）；验证：`--features search-typesense,search-meilisearch` 两引擎容器全绿
-  - 已有共享 Cargo 目标 `search_engine_contract_test`，双引擎原生建索引、别名、幂等写删、租户过滤及健康契约 9 项通过。语言检索和容器矩阵继续跟踪。
+  - 已有共享 Cargo 目标 `search_engine_contract_test`，双引擎原生建索引、别名、幂等写删、租户过滤、语言检索及健康契约 10 项通过。旧代保护由共享 worker 契约覆盖。两引擎容器矩阵继续跟踪。
 
 ## 10. 分析：outbox 与 flusher（第 11 周，BE1）
 - [ ] 10.1 第 11 周前 2 天尝试取回 UakWeb `duckdb_impl.rs` / `clickhouse_impl.rs`，在 PR 中记录取回结果与取舍（取回 / 重写）；验证：PR 描述含来源说明，`docs/adr/` 新增或更新 D4 落地记录

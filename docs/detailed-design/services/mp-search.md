@@ -197,6 +197,18 @@ let report = process_due(ctx, Utc::now, move |conn, rows| {
 4. **二次校验**：结果 id 集合回查发布快照（`mp-dist` §5 缓存），剔除 `listing ≠ listed` 或未绑定本宿主的（防止索引滞后泄露下架应用，架构 §P31 风险缓解）。
 5. 返回 `items[{appId, name, icon_url, category, versionCode, highlight}]`、`next_cursor`。
 
+小程序投影查询使用与建索引相同的 locale 列表。通过 `with_localized_fields(default_locale, indexed_locales)` 绑定租户默认语言和已索引语言。显式 `language` 优先，其次是检测结果。检测无可靠结果或语言尚未建立字段时，使用租户默认语言。字段依次包括选中和默认语言的名称、描述，以及基础字段 `name`、`description`。Typesense 用 `query_by`，Meilisearch 用 `attributesToSearchOn`。只开放默认语言的调用可传入单项 locale 列表。 [Typesense 搜索参数](https://typesense.org/docs/27.1/api/search.html#search-parameters) · [Meilisearch 查询字段](https://www.meilisearch.com/blog/v1-3-release#new-feature-searchable-attributes-at-query-time)
+
+```rust
+let mut request = SearchRequest::new(tenant_index_alias, query)
+    .with_localized_fields(tenant_default_locale, indexed_locales)?
+    .with_filter(filter);
+request.language = requested_locale;
+let matches = engine.search(&request).await?;
+```
+
+当前检测把中文、英语、日语结果映射为 `zh`、`en`、`ja`。无假名的汉字短词可能在 whatlang 中被归为中文，常见日文用字会辅助选出日文，例如“天気”中的“気”。
+
 ### 7.2 过滤注入（`FilterBuilder`）
 
 ```rust

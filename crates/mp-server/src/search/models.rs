@@ -11,7 +11,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 
-use super::{error::SearchResult, filter_builder::FilterBuilder};
+use super::{
+    error::SearchResult, filter_builder::FilterBuilder, multilingual::query::LocalizedQuery,
+};
 
 // Index Schema
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -99,6 +101,8 @@ pub struct SearchRequest {
     pub per_page: usize,
     pub highlight_fields: Option<Vec<String>>,
     pub language: Option<String>,
+    #[serde(skip)]
+    localized: Option<LocalizedQuery>,
 }
 
 impl SearchRequest {
@@ -116,6 +120,7 @@ impl SearchRequest {
             per_page: 10,
             highlight_fields: None,
             language: None,
+            localized: None,
         }
     }
 
@@ -128,6 +133,23 @@ impl SearchRequest {
     /// Returns the bound filter for inspection.
     pub fn filter(&self) -> Option<&FilterBuilder> {
         self.filters.as_ref()
+    }
+
+    /// Restricts a mini-app projection query to its indexed language fields.
+    pub fn with_localized_fields(
+        mut self,
+        default_locale: &str,
+        indexed_locales: &[String],
+    ) -> SearchResult<Self> {
+        self.localized = Some(LocalizedQuery::new(default_locale, indexed_locales)?);
+        Ok(self)
+    }
+
+    /// Selects the backend-neutral keyword fields when projection locales are bound.
+    pub(crate) fn search_fields(&self) -> Option<Vec<String>> {
+        self.localized
+            .as_ref()
+            .map(|locales| locales.fields(&self.query, self.language.as_deref()))
     }
 
     /// Applies the same tenant and optional conditions to both hybrid branches.

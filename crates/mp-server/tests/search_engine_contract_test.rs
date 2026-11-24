@@ -146,6 +146,74 @@ async fn should_scope_native_search_to_the_selected_tenant_and_category() {
     }
 }
 
+/// Distinguishes localized fields by putting the same Japanese term in two different fields.
+async fn assert_native_language_fields(adapter: &dyn SearchEngineAdapter) {
+    let tenant = Uuid::new_v4();
+    let locales = ["en-US", "ja-JP", "zh-CN"].map(str::to_owned);
+    let schema = projection_schema(
+        IndexKind::MiniApps,
+        "mp_language_contract_",
+        tenant,
+        0,
+        &locales,
+    )
+    .unwrap();
+    adapter.create_index(&schema).await.unwrap();
+    let documents = [
+        ("japanese", "name_ja", "天気予報"),
+        ("other_locale", "name_zh", "天気予報"),
+        ("default_locale", "name_en", "Reference 123"),
+    ]
+    .into_iter()
+    .map(|(id, field, text)| {
+        let mut document = json!({
+            "id": id, "tenant_id": tenant, "app_id": id, "org_id": "org_fixture",
+            "state": "active", "listing": "listed", "name": "Weather overview",
+            "tags": [], "host_app_ids": [], "updated_at": 1, "generation": 1, "launch_30d": 0,
+        });
+        document[field] = json!(text);
+        document
+    })
+    .collect();
+    adapter
+        .add_documents(&schema.name, documents)
+        .await
+        .unwrap();
+    let mut request = SearchRequest::new(&schema.name, "天気")
+        .with_filter(FilterBuilder::new(tenant))
+        .with_localized_fields("en-US", &locales)
+        .unwrap();
+
+    for (query, language, expected) in [
+        ("天気", None, "japanese"),
+        ("天気", Some("zh-CN"), "other_locale"),
+        ("123", None, "default_locale"),
+    ] {
+        request.query = query.into();
+        request.language = language.map(str::to_owned);
+        let result = adapter.search(&request).await.unwrap();
+        let ids = result
+            .hits
+            .iter()
+            .map(|hit| hit["id"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(ids, [expected], "{} for {query}", adapter.backend_name());
+    }
+    adapter.delete_index(&schema.name).await.unwrap();
+}
+
+/// Verifies detection, explicit preference and tenant default on both actual engines.
+#[tokio::test]
+async fn should_select_japanese_search_field_when_language_is_omitted() {
+    let (url, key) = fixture("TYPESENSE");
+    assert_native_language_fields(&typesense_adapter(&url, &key)).await;
+    #[cfg(feature = "search-meilisearch")]
+    {
+        let (url, key) = fixture("MEILISEARCH");
+        assert_native_language_fields(&meilisearch_adapter(&url, &key)).await;
+    }
+}
+
 /// Ensures reads and writes through a stable alias follow an atomic generation change.
 async fn assert_alias_follows_generation(adapter: &dyn SearchEngineAdapter) {
     let kind = IndexKind::MiniApps;

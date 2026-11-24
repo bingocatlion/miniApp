@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::{
     error::{SearchError, SearchResult},
-    schema::locale_language,
+    multilingual::locale_language,
 };
 
 const MAX_DESCRIPTION_CHARS: usize = 2000;
