@@ -34,6 +34,7 @@ COMMANDS="
 mc alias set $MINIO_ALIAS $MINIO_URL $MINIO_USER $MINIO_PASS;
 mc mb --ignore-existing $MINIO_ALIAS/public;
 mc mb --ignore-existing $MINIO_ALIAS/private;
+mc mb --ignore-existing "$MINIO_ALIAS/mp-exports";
 mc anonymous set download $MINIO_ALIAS/public;
 mc anonymous set none $MINIO_ALIAS/private;
 "

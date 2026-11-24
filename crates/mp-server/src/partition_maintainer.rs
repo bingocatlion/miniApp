@@ -3,8 +3,9 @@
 use crate::worker::{Worker, WorkerCtx, WorkerError};
 use async_trait::async_trait;
 use chrono::{DateTime, Datelike, Duration, Months, NaiveDate, Utc};
-use diesel::sql_types::{BigInt, Bool, Date, Integer, Text, Timestamptz};
+use diesel::sql_types::{BigInt, Bool, Date, Integer, Nullable, Text, Timestamptz};
 use diesel::{sql_query, QueryableByName, RunQueryDsl};
+use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
 use std::time::Duration as StdDuration;
@@ -81,23 +82,42 @@ pub struct PartitionRef {
     pub end: NaiveDate,
 }
 
-/// Audit archive request. The archive key is stable so an interrupted export can be retried.
+/// Audit archive request for one independent export attempt.
 #[derive(Debug, Clone)]
 pub struct AuditArchiveRequest {
     /// Partition metadata to export.
     pub partition: PartitionRef,
-    /// Stable object key for idempotent retries.
+    /// Unique object key that another export attempt cannot overwrite.
     pub archive_key: String,
+}
+
+/// Cursor matching both columns of the audit ledger primary key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct AuditArchiveCursor {
+    /// Audit ledger identifier.
+    pub id: i64,
+    /// UTC timestamp distinguishing rows that share an ID.
+    pub created_at: DateTime<Utc>,
+}
+
+impl AuditArchiveCursor {
+    /// Reads the primary key from the database row's JSON representation.
+    pub fn from_row(row: &Value) -> Result<Self, String> {
+        let id = row["id"].as_i64().ok_or("invalid audit row id")?;
+        let created_at =
+            DateTime::<Utc>::deserialize(&row["created_at"]).map_err(|error| error.to_string())?;
+        Ok(Self { id, created_at })
+    }
 }
 
 /// Reads an audit partition in bounded pages for an archive encoder.
 #[async_trait]
 pub trait AuditPartitionReader: Send + Sync {
-    /// Returns at most `limit` rows whose ID is greater than `after_id`.
+    /// Returns at most `limit` rows in primary key order after the exclusive cursor.
     async fn read_page(
         &self,
         partition: &str,
-        after_id: i64,
+        after: Option<AuditArchiveCursor>,
         limit: i32,
     ) -> Result<Vec<Value>, WorkerError>;
 }
@@ -105,12 +125,12 @@ pub trait AuditPartitionReader: Send + Sync {
 /// Encodes and uploads one partition. Implementations must finish the object before returning success.
 #[async_trait]
 pub trait AuditPartitionArchiver: Send + Sync {
-    /// Writes the complete partition archive and returns only after durable upload succeeds.
+    /// Returns the number of exported rows after durable upload succeeds.
     async fn archive(
         &self,
         request: AuditArchiveRequest,
         reader: Arc<dyn AuditPartitionReader>,
-    ) -> Result<(), String>;
+    ) -> Result<u64, String>;
 }
 
 /// Bounded page reader that uses a fenced platform-worker transaction and a SECURITY DEFINER SQL function.
@@ -136,19 +156,20 @@ impl AuditPartitionReader for FencedAuditPartitionReader {
     async fn read_page(
         &self,
         partition: &str,
-        after_id: i64,
+        after: Option<AuditArchiveCursor>,
         limit: i32,
     ) -> Result<Vec<Value>, WorkerError> {
-        tracing::debug!(target: "partition_maintainer.archive", %partition, after_id, limit, "read audit archive page");
+        tracing::debug!(target: "partition_maintainer.archive", %partition, ?after, limit, "read audit archive page");
         let partition = partition.to_owned();
         let rows: Vec<Value> = self
             .ctx
             .tx_blocking(move |connection| {
                 let rows = sql_query(
-                    "SELECT row FROM mp_platform.read_audit_partition_page($1::regclass, $2, $3) AS page(row)",
+                    "SELECT row FROM mp_platform.read_audit_partition_page($1::regclass, $2, $3, $4) AS page(row)",
                 )
                 .bind::<Text, _>(partition)
-                .bind::<BigInt, _>(after_id)
+                .bind::<Nullable<BigInt>, _>(after.map(|cursor| cursor.id))
+                .bind::<Nullable<Timestamptz>, _>(after.map(|cursor| cursor.created_at))
                 .bind::<Integer, _>(limit)
                 .load::<JsonRow>(connection)?;
                 Ok(rows.into_iter().map(|item| item.row).collect())
@@ -189,7 +210,7 @@ const MONTHLY_TABLES: [ManagedTable; 4] = [
     ManagedTable {
         parent: "mp_audit.audit_log",
         cadence: PartitionCadence::Monthly,
-        create_count: 3,
+        create_count: 4,
         retention_days: 365,
         archive_audit: true,
     },
@@ -351,23 +372,16 @@ impl PartitionMaintainer {
         Ok(expired)
     }
 
-    /// Records a successful archive receipt and drops the child atomically behind the DDL allow-list.
+    /// Drops a non-audit child through the managed DDL allow-list.
     async fn drop_partition(
         &self,
         ctx: &WorkerCtx,
         parent: &'static str,
         partition: &PartitionRef,
-        archive_key: Option<String>,
     ) -> Result<(), WorkerError> {
         let parent = parent.to_owned();
         let child = partition.qualified_name.clone();
         ctx.tx_blocking(move |connection| {
-            if let Some(key) = archive_key {
-                sql_query("SELECT mp_platform.record_audit_partition_archive($1::regclass, $2)")
-                    .bind::<Text, _>(child.clone())
-                    .bind::<Text, _>(key)
-                    .execute(connection)?;
-            }
             sql_query("SELECT mp_platform.drop_managed_partition($1::regclass, $2::regclass)")
                 .bind::<Text, _>(parent)
                 .bind::<Text, _>(child)
@@ -375,6 +389,47 @@ impl PartitionMaintainer {
             Ok(())
         })
         .await
+    }
+
+    /// Uploads the month and atomically validates the row count, records its receipt and drops it.
+    async fn archive_and_drop(
+        &self,
+        ctx: &WorkerCtx,
+        partition: PartitionRef,
+    ) -> Result<(), WorkerError> {
+        // Unique keys keep overlapping attempts safe even if a worker loses its lease during upload.
+        let key = format!(
+            "archive/audit/{}-{}.parquet",
+            partition.name(),
+            uuid::Uuid::new_v4().simple()
+        );
+        let child = partition.qualified_name.clone();
+        tracing::debug!(target: "partition_maintainer.archive", partition = %child, archive_key = %key, "archive expired audit partition");
+        let reader = Arc::new(FencedAuditPartitionReader::new(ctx.clone()));
+        let exported_rows = self
+            .archiver
+            .archive(
+                AuditArchiveRequest {
+                    partition,
+                    archive_key: key.clone(),
+                },
+                reader,
+            )
+            .await
+            .map_err(WorkerError::Other)?;
+        let exported_rows = i64::try_from(exported_rows)
+            .map_err(|_| WorkerError::Other("audit archive count exceeds bigint".into()))?;
+        ctx.tx_blocking(move |connection| {
+            sql_query("SELECT mp_platform.complete_audit_partition_archive($1::regclass, $2, $3)")
+                .bind::<Text, _>(child)
+                .bind::<Text, _>(key)
+                .bind::<BigInt, _>(exported_rows)
+                .execute(connection)?;
+            Ok(())
+        })
+        .await?;
+        tracing::info!(target: "partition_maintainer.archive", exported_rows, "audit partition archived");
+        Ok(())
     }
 
     /// Applies retention to eligible children and fails closed when audit export fails.
@@ -411,33 +466,16 @@ impl PartitionMaintainer {
                 continue;
             }
 
-            let archive_key = if table.archive_audit {
-                let key = format!("archive/audit/{}.parquet", partition.name());
-                tracing::debug!(target: "partition_maintainer.archive", partition = %partition.qualified_name, archive_key = %key, "archive expired audit partition");
-                let reader: Arc<dyn AuditPartitionReader> =
-                    Arc::new(FencedAuditPartitionReader::new(ctx.clone()));
-                if self
-                    .archiver
-                    .archive(
-                        AuditArchiveRequest {
-                            partition: partition.clone(),
-                            archive_key: key.clone(),
-                        },
-                        reader,
-                    )
-                    .await
-                    .is_err()
-                {
-                    tracing::error!(partition = %partition.qualified_name, "audit partition archive failed; partition retained");
-                    return Err(WorkerError::Other("audit partition archive failed".into()));
+            if table.archive_audit {
+                let child = partition.qualified_name.clone();
+                if let Err(error) = self.archive_and_drop(ctx, partition).await {
+                    crate::worker::metrics::inc_audit_archive_failure();
+                    tracing::error!(partition = %child, "audit partition archive failed; partition retained");
+                    return Err(error);
                 }
-                tracing::debug!(target: "partition_maintainer.archive", partition = %partition.qualified_name, "audit partition archive completed");
-                Some(key)
             } else {
-                None
-            };
-            self.drop_partition(ctx, table.parent, &partition, archive_key)
-                .await?;
+                self.drop_partition(ctx, table.parent, &partition).await?;
+            }
             dropped += 1;
         }
         Ok(dropped)

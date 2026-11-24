@@ -52,6 +52,8 @@ pub mod health;
 /// Durable tenant-scoped async jobs (f2 task 11.3).
 #[cfg(feature = "diesel-backend")]
 pub mod async_job;
+#[cfg(feature = "diesel-backend")]
+pub mod audit_archive;
 pub mod idempotency;
 /// Tenant-scoped transactional outbox writing (f2 task 11.1).
 #[cfg(feature = "diesel-backend")]

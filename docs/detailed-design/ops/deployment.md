@@ -139,6 +139,8 @@ flowchart TB
 | `mp-backup` | PG 快照 + WAL | 独立账号；对象锁 35 天 | 35 天 |
 | 企业版租户自有桶（D11） | 同 `mp-packages`/`mp-files` 前缀 | 租户提供凭据 → KMS 封装 | 租户策略 |
 
+审计归档使用与文件服务相同的存储模式，独立访问私有 `mp-exports`。生产运维预建此桶并配置 `archive/` 对象锁和生命周期，归档 worker 仅上传和确认对象。审计分区通过迁移属主创建，使用默认的 PostgreSQL READ COMMITTED 隔离级别完成归档。归档回执记录具体对象键，重试使用新键，未被回执引用的对象也按该前缀的生命周期到期。
+
 CDN：源站 `mp-packages`；签名算法以 `services/mp-dist.md` §6 为准：单对象 `?exp=&sig=`，`sig = base64url(HMAC-SHA256(cdn_key, "/" + storage_key + "\n" + exp))`，TTL 10 分钟；Web `webBaseUrl` 前缀签名 `/_s/{exp}/{sig}/{prefix}`，TTL 24h，边缘函数剥离并校验前缀；缓存键不含签名参数；清单永不经 CDN。CORS：`mp-files` 对控制台域名允许 `PUT`（分片上传）；`mp-packages` 不开 CORS（dimina 原生下载）；`/v1/dist/search` 与清单允许 `Origin: null`（API §9）。`STORAGE_BACKEND=direct_s3` 为生产默认值。
 
 ## 8. Typesense / ClickHouse / NATS
@@ -214,7 +216,7 @@ CDN：源站 `mp-packages`；签名算法以 `services/mp-dist.md` §6 为准：
 |---|---|---|
 | RB-01 SLO 快速燃烧 | A-SLO-BURN-FAST | 关联最近发布 BOM → 回滚优先 |
 | RB-02 清单 / 启动检查失败激增 | A-MANIFEST-5XX、A-HOST-SIG、A-MANIFEST-TOKEN | 区分清单令牌（批量过期未轮换、误吊销）、Host 签名（key 轮换未同步 / 时钟）、PG、Redis；清单可降级读 PG |
-| RB-03 outbox 积压 | A-OUTBOX-LAG | 按域看 `mp_outbox_lag_seconds{domain}`；死信规则按域（搜索 attempts ≥ 10、webhook 6 次后 `failed`、分析反序列化失败直接标 flushed），不手删 |
+| RB-03 outbox 与审计归档 | A-OUTBOX-LAG、A-AUDIT-ARCHIVE | 按域看 `mp_outbox_lag_seconds{domain}`；死信规则按域（搜索 attempts ≥ 10、webhook 6 次后 `failed`、分析反序列化失败直接标 flushed），不手删。审计归档失败时检查 `mp-exports` 的写入、读取元数据权限和 worker 日志，恢复后由 worker 重试。 |
 | RB-04 PG 复制 / 切换 | A-PG-REPL | 同步副本断开降级为异步需 IC 批准；切换后跑校验 |
 | RB-05 OAuth 签发失败 | A-OAUTH-FAIL | KMS 解封、JWKS `current` 存在、时钟；紧急轮换走审批 |
 | RB-06 Webhook 大量失败 | A-WEBHOOK-FAIL | 单客户端 → disabled 并通知；全局 → 出口网络 |

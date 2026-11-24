@@ -11,6 +11,7 @@ static TICK_ERRORS: LazyLock<Mutex<BTreeMap<String, u64>>> = LazyLock::new(Defau
 static AUDIT_MIRROR_FAILURES: LazyLock<Mutex<BTreeMap<&'static str, u64>>> =
     LazyLock::new(Default::default);
 static OUTBOX: LazyLock<Mutex<BTreeMap<String, OutboxStats>>> = LazyLock::new(Default::default);
+static AUDIT_ARCHIVE_FAILURES: AtomicU64 = AtomicU64::new(0);
 static SEARCH_DEAD: AtomicU64 = AtomicU64::new(0);
 
 /// Counts search dead letters only after their database transaction commits.
@@ -75,6 +76,12 @@ pub(crate) fn inc_audit_mirror_failure(backend: &'static str) {
     *AUDIT_MIRROR_FAILURES.lock().entry(backend).or_default() += 1;
 }
 
+/// Counts failures that prevent an audit month from being archived and removed.
+#[cfg(feature = "diesel-backend")]
+pub(crate) fn inc_audit_archive_failure() {
+    AUDIT_ARCHIVE_FAILURES.fetch_add(1, Ordering::Relaxed);
+}
+
 /// Current `mp_worker_tick_errors_total{name}`.
 pub fn tick_errors_total(name: &str) -> u64 {
     TICK_ERRORS.lock().get(name).copied().unwrap_or(0)
@@ -111,6 +118,17 @@ pub(crate) fn append_prometheus_metrics(output: &mut String) {
         output,
         "mp_search_dead_total {}",
         SEARCH_DEAD.load(Ordering::Relaxed)
+    );
+
+    let _ = writeln!(
+        output,
+        "# HELP mp_audit_archive_failures_total Audit archive attempts that retained their partition"
+    );
+    let _ = writeln!(output, "# TYPE mp_audit_archive_failures_total counter");
+    let _ = writeln!(
+        output,
+        "mp_audit_archive_failures_total {}",
+        AUDIT_ARCHIVE_FAILURES.load(Ordering::Relaxed)
     );
 
     let (leases, errors) = snapshot();

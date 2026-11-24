@@ -2,8 +2,8 @@ use chrono::{NaiveDate, TimeZone, Utc};
 use diesel::sql_types::{BigInt, Text};
 use diesel::{sql_query, QueryableByName, RunQueryDsl};
 use mp_server::partition_maintainer::{
-    plan_partition_window, AuditArchiveRequest, AuditPartitionArchiver, AuditPartitionReader,
-    Clock, PartitionCadence, PartitionMaintainer,
+    plan_partition_window, AuditArchiveCursor, AuditArchiveRequest, AuditPartitionArchiver,
+    AuditPartitionReader, Clock, PartitionCadence, PartitionMaintainer,
 };
 use mp_server::worker::{lease, Worker, WorkerCtx};
 use std::sync::{Arc, Mutex};
@@ -30,7 +30,7 @@ impl AuditPartitionArchiver for FailingArchive {
         &self,
         request: AuditArchiveRequest,
         _reader: Arc<dyn AuditPartitionReader>,
-    ) -> Result<(), String> {
+    ) -> Result<u64, String> {
         self.0
             .lock()
             .unwrap()
@@ -47,25 +47,22 @@ impl AuditPartitionArchiver for SuccessfulArchive {
         &self,
         request: AuditArchiveRequest,
         reader: Arc<dyn AuditPartitionReader>,
-    ) -> Result<(), String> {
-        let mut after_id = 0;
+    ) -> Result<u64, String> {
+        let mut after = None;
         let mut total = 0;
         loop {
             let page = reader
-                .read_page(&request.partition.qualified_name, after_id, 100)
+                .read_page(&request.partition.qualified_name, after, 100)
                 .await
                 .map_err(|error| error.to_string())?;
             if page.is_empty() {
                 break;
             }
-            after_id = page
-                .last()
-                .and_then(|row| row["id"].as_i64())
-                .ok_or_else(|| "audit row has no numeric id".to_owned())?;
+            after = page.last().map(AuditArchiveCursor::from_row).transpose()?;
             total += page.len();
         }
         *self.0.lock().unwrap() += total;
-        Ok(())
+        Ok(total as u64)
     }
 }
 

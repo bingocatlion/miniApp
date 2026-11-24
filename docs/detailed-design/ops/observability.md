@@ -90,6 +90,7 @@
 | `mp_worker_lease_held` | gauge | `name` | 租约持有 |
 | `mp_worker_tick_errors_total` | counter | `name` | |
 | `mp_audit_mirror_failures_total` | counter | `backend` | 每条审计记录的失败投递次数 |
+| `mp_audit_archive_failures_total` | counter | | 审计月分区归档失败并保留分区的尝试次数 |
 | `mp_package_validation_oldest_seconds` | gauge | — | 最早仍处于 validating 的包年龄 |
 | `mp_readiness_degraded` | gauge | — | 最近一次就绪探测返回 degraded 时为 1 |
 | `mp_package_validation_duration_seconds` | histogram | `result(pass\|warn\|fail)` | |
@@ -155,6 +156,7 @@
 | A-MANIFEST-TOKEN | `mp_manifest_token_failures_total` 速率 > 基线 ×5 且 > 10/s | 10m | SEV3 | RB-02 |
 | A-HOST-SIG | `mp_host_signature_failures_total` 速率 > 基线 ×5 且 > 10/s | 10m | SEV3 | RB-02 |
 | A-OUTBOX-LAG | `mp_outbox_lag_seconds{domain="notify"}` > 300 或 search > 120 或 analytics > 900 | 10m | SEV3 | RB-03 |
+| A-AUDIT-ARCHIVE | `mp_audit_archive_failures_total` 在 10 分钟内增长 | 0 | SEV3 | RB-03 |
 | A-PG-REPL | 复制延迟 > 10s 或同步副本断开 | 2m | SEV2 | RB-04 |
 | A-PG-POOL | `mp_db_pool_wait_seconds` p95 > 100ms | 10m | SEV3 | RB-04 |
 | A-OAUTH-FAIL | token 失败率（排除 invalid_grant 正常过期）> 5% | 10m | SEV2 | RB-05 |

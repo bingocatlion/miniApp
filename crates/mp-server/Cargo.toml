@@ -14,7 +14,7 @@ publish = false
 default = ["diesel-backend", "protocol-storage-postgres", "s3-storage"]
 # 通用数据库 feature，启用任何数据库后端时自动启用
 database = []
-diesel-backend = ["diesel", "database"]
+diesel-backend = ["diesel", "database", "dep:parquet", "dep:tempfile"]
 # Optional ScyllaDB repository backend (ADR-0022, user decision 2026-10-27). OFF by default;
 # PostgreSQL stays the authoritative store. Select at runtime with DATABASE_BACKEND=scylla.
 scylla-backend = ["scylla", "database"]
@@ -76,6 +76,8 @@ async-nats = { version = "0.33", optional = true }
 
 # Database: PostgreSQL via diesel only (ADR-0020)
 diesel = { version = "2.3.5", features = ["postgres", "r2d2", "uuid", "chrono", "serde_json", "64-column-tables"], optional = true }
+parquet = { version = "60.1.0", default-features = false, features = ["snap"], optional = true }
+tempfile = { version = "3.24.0", optional = true }
 r2d2 = "0.8.10"
 # ScyllaDB driver (optional, feature scylla-backend; ADR-0022)
 scylla = { version = "1.4.1", features = ["chrono-04"], optional = true }
@@ -251,6 +253,10 @@ required-features = ["diesel-backend"]
 [[test]]
 name = "audit_runtime_postgres_contract_test"
 required-features = ["diesel-backend"]
+
+[[test]]
+name = "audit_archive_postgres_contract_test"
+required-features = ["diesel-backend", "s3-storage"]
 
 [[test]]
 name = "search_rebuild_request_test"

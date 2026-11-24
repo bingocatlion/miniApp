@@ -3,6 +3,8 @@ mod api;
 #[cfg(feature = "diesel-backend")]
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod async_job;
+#[cfg(feature = "diesel-backend")]
+mod audit_archive;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod config;
 #[allow(unused_imports)]
@@ -660,10 +662,17 @@ async fn main() -> std::io::Result<()> {
     // 初始化文件服务（按 DatabaseManager 激活后端统一选路）
     let file_service = {
         use services::FileService;
-        use storage::create_storage_backend;
 
-        // 创建存储后端
-        let storage_backend = create_storage_backend(&app_config.filesystem);
+        let mut file_config = app_config.filesystem.clone();
+        file_config
+            .local
+            .buckets
+            .retain(|bucket| bucket.name != storage::PLATFORM_EXPORTS_BUCKET);
+        file_config
+            .s3
+            .buckets
+            .retain(|bucket| bucket.name != storage::PLATFORM_EXPORTS_BUCKET);
+        let storage_backend = storage::create_storage_backend(&file_config);
 
         // 创建文件仓储
         let file_repository = db_manager.file_repository();
@@ -671,7 +680,7 @@ async fn main() -> std::io::Result<()> {
         // 创建文件服务
         let file_svc = FileService::new(
             storage_backend,
-            app_config.filesystem.clone(),
+            file_config,
             file_repository,
             audit_manager.as_ref().map(|am| am.clone()),
         );
@@ -716,6 +725,9 @@ async fn main() -> std::io::Result<()> {
             Arc::new(analytics::flusher::AnalyticsFlusher::configured(
                 analytics_runtime.clone(),
             )),
+            Arc::new(partition_maintainer::PartitionMaintainer::new(Arc::new(
+                audit_archive::ParquetAuditArchiver::from_config(&app_config.filesystem),
+            ))),
         ];
         if let Some(mirror) =
             audit::AuditMirrorWorker::from_config(&app_config.audit).map_err(|_| {

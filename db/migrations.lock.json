@@ -56,6 +56,8 @@
     "core/2026-11-25-000025_0025_search_rebuild_publication/up.sql": "1d1a13844877fefa431c518e6354ab9d081d7c937c558572a25c045c191f448d",
     "core/2026-11-25-000026_0026_audit_mirror_queue/down.sql": "6c105554f124e5ffc8bd7ec2e1aa235e5c64f72ad5b21f37bdf8380a98d1e4cb",
     "core/2026-11-25-000026_0026_audit_mirror_queue/up.sql": "3adc39d4df019dcb0f7c30db9d8a40fdefba48f30f775f2be65b2ed062c1603a",
+    "core/2026-11-25-000027_0027_audit_archive_integrity/down.sql": "0ac4d6007cbee47fd9844d28070dac1a7e3eb7304dabefd66afe2a0684b2ff2e",
+    "core/2026-11-25-000027_0027_audit_archive_integrity/up.sql": "ebfa3f22ea5b2363c99c837cb7f6c1879bf1ec566633aff89050663676b8025c",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b"
   }

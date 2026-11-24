@@ -387,7 +387,7 @@ CREATE TABLE mp_file.upload_session (id uuid PRIMARY KEY DEFAULT mp_platform.uui
 - 分区表的主键与唯一约束都包含 `created_at`（PostgreSQL 硬性要求，见 ADR-0002）；跨分区唯一由业务层或分析后端保证。
 - `access_token`、`device_session`：按日 `PARTITION BY RANGE (created_at)`，保留 8 天后 drop；默认负载下约 2e8 行 / 周。P5 压测后决定是否把有效性判定挪到 Redis（撤销仍查 PG，永不缓存撤销结果）。
 - `audit_log`、`analytics_outbox`、`webhook_delivery`、`release_event`：按月 `PARTITION BY RANGE (created_at)`；前三者按 `nfr/` 保留，`release_event` 永久保留；分区不影响幂等（幂等在 `idempotency_key`）。
-- `partition_maintainer` 只通过 `mp_platform` 内受限 `SECURITY DEFINER` 白名单函数创建和删除分区；平台 worker 不拥有表，也没有直接 DDL 权限。审计删除要求同事务写入归档回执。
+- `partition_maintainer` 只通过 `mp_platform` 内受限 `SECURITY DEFINER` 白名单函数创建和删除分区；平台 worker 不拥有表，也没有直接 DDL 权限。审计由 `complete_audit_partition_archive` 在同一事务核对已上传行数、写入归档回执、删除原月分区。归档读取按复合主键 `(id, created_at)` 分页。
 - `ttl_cleaner` 以每批最多 1000 条、每 tick 独立 fenced 事务清理 `idempotency_key`；仅 `mp_platform_worker` 具有该表 DELETE 权限，其它 TTL 表由属主 worker 清理。
 - `files` 已有索引沿用；新增 `(tenant_id, app_id, owner_user_id)`。
 

@@ -122,14 +122,19 @@ REVOKE EXECUTE ON FUNCTION mp_platform.ensure_managed_partition(regclass, date, 
   mp_platform.analytics_partition_is_expired(regclass, timestamptz),
   mp_platform.record_audit_partition_archive(regclass, text),
   mp_platform.read_audit_partition_page(regclass, bigint, integer),
+  mp_platform.read_audit_partition_page(regclass, bigint, timestamptz, integer),
+  mp_platform.complete_audit_partition_archive(regclass, text, bigint),
   mp_platform.drop_managed_partition(regclass, regclass)
  FROM PUBLIC, mp_platform_app, mp_saas_app, mp_identity_app, mp_developer_app, mp_miniapp_app, mp_review_app, mp_release_app,
   mp_dist_app, mp_auth_app, mp_search_app, mp_analytics_app, mp_audit_app, mp_notify_app, mp_file_app;
+REVOKE EXECUTE ON FUNCTION mp_platform.record_audit_partition_archive(regclass, text)
+FROM mp_platform_worker;
 GRANT EXECUTE ON FUNCTION mp_platform.ensure_managed_partition(regclass, date, text),
   mp_platform.audit_retention_days(),
   mp_platform.analytics_partition_is_expired(regclass, timestamptz),
-  mp_platform.record_audit_partition_archive(regclass, text),
   mp_platform.read_audit_partition_page(regclass, bigint, integer),
+  mp_platform.read_audit_partition_page(regclass, bigint, timestamptz, integer),
+  mp_platform.complete_audit_partition_archive(regclass, text, bigint),
   mp_platform.drop_managed_partition(regclass, regclass)
 TO mp_platform_worker;
 -- Name resolution for the allow-listed SECURITY DEFINER partition routines; no table DML is granted here.

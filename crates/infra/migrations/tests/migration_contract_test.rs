@@ -23,6 +23,35 @@ fn contract(seq: usize, present: &[&str], gone: &[&str]) {
     runner::check(&service_url()).expect("ready after up → down → up");
 }
 
+/// Archive completion and the composite reader are scoped to the platform worker.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0027_audit_archive_integrity_contract_test() {
+    let complete = "mp_platform.complete_audit_partition_archive(regclass,text,bigint)";
+    let read = "mp_platform.read_audit_partition_page(regclass,bigint,timestamptz,integer)";
+    contract(
+        27,
+        &[
+            &format!("(SELECT prosecdef FROM pg_proc WHERE oid = '{complete}'::regprocedure)"),
+            &format!("(SELECT prosecdef FROM pg_proc WHERE oid = '{read}'::regprocedure)"),
+            &format!("has_function_privilege('mp_platform_worker', '{complete}', 'EXECUTE')"),
+            &format!("has_function_privilege('mp_platform_worker', '{read}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_platform_app', '{complete}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_audit_app', '{read}', 'EXECUTE')"),
+            "NOT has_function_privilege('mp_platform_worker',
+             'mp_platform.record_audit_partition_archive(regclass,text)', 'EXECUTE')",
+        ],
+        &[
+            &format!("to_regprocedure('{complete}') IS NULL"),
+            &format!("to_regprocedure('{read}') IS NULL"),
+            "has_function_privilege('mp_platform_worker',
+             'mp_platform.record_audit_partition_archive(regclass,text)', 'EXECUTE')",
+            &exists("mp_platform.audit_partition_archive"),
+            &exists("mp_audit.audit_log"),
+        ],
+    );
+}
+
 /// The queue function can be upgraded and reverted without changing either source table.
 #[test]
 #[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]

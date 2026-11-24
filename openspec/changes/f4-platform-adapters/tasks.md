@@ -55,7 +55,8 @@
   - 迁移 0026 与同事务入口已实现持久化入队。PG17 验证提交和回滚、租户隔离、队列只保存源行坐标，以及普通任务 runner 跳过镜像队列。
   - 后台 worker 已接入角色调度。PG17 与 HTTP 契约验证 Quickwit 503 或拒收后计数增加、保存退避并恢复投递，文件 JSONL 与源行一致。原生 Quickwit 0.8.1 验证建索引和检索读回。
   - 服务默认以 PostgreSQL 为权威。真实服务进程在 Quickwit 连接被拒时仍返回 `/ready` 200。受限 API 和 worker 登录验证两种写入入口各提交一行，失败计数增加两次，镜像任务保留且可重试。
-- [ ] 7.6 为 CT-20 补充分区与归档用例：预建未来 3 个月分区、超保留期整月导出 Parquet 到 `mp-exports/archive/audit/`、对象存储不可用时不 drop；依赖：f2 任务 11.4（`partition_maintainer` 实现导出与 drop）；验证：CT-20 新增两例通过
+- [x] 7.6 为 CT-20 补充分区与归档用例：预建未来 3 个月分区、超保留期整月导出 Parquet 到 `mp-exports/archive/audit/`、对象存储不可用时不 drop；依赖：f2 任务 11.4（`partition_maintainer` 实现导出与 drop）；验证：CT-20 新增两例通过
+  - PG17 与原生 MinIO 验证 1,002 行跨页全量读回、当月及未来三个月分区、断线告警与恢复、导出后迟到追加保护。真实 worker 进程领取租约并完成归档；迁移 0027 升级、回退和再升级通过。
 
 ## 8. 搜索：引擎、outbox 与索引 worker（第 11 周，BE1）
 - [x] 8.1 `SEARCH_ENGINE` 选择接入 `adapters::validate`，`SearchEngineAdapter` 增补 `swap_alias` / `get_alias`（Typesense alias、Meilisearch `swapIndexes`）；验证：L1 两引擎别名切换用例通过

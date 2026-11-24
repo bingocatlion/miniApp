@@ -54,7 +54,7 @@
 | CT-17 | `consent_repository_postgres_contract_test.rs` | 撤销级联 token；`(user, miniapp)` 唯一 |
 | CT-18 | `device_key_repository_postgres_contract_test.rs` | `(host_app_id, device_hash)` 唯一；吊销级联族 |
 | CT-19 | `signing_key_repository_postgres_contract_test.rs` | next→current→retired；JWKS 同时含 next+current |
-| CT-20 | `audit_repository_postgres_contract_test.rs` | 分区写入；只追加（UPDATE 拒绝） |
+| CT-20 | `audit_repository_postgres_contract_test.rs`、`audit_archive_postgres_contract_test.rs` | 只追加权限、当月及未来三个月分区、MinIO Parquet 全量读回、断线保留及恢复、迟到追加保护 |
 | CT-21 | `approval_repository_postgres_contract_test.rs` | `ck_two_person`；24h 过期；执行幂等 |
 | CT-22 | `webhook_delivery_repository_postgres_contract_test.rs` | `event_id` 唯一；退避计划；50 次 disabled |
 | CT-23 | `search_outbox_postgres_contract_test.rs` | generation 递增；旧 generation 丢弃；delete 覆盖 upsert |

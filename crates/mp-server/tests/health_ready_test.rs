@@ -11,57 +11,11 @@ use std::time::Duration;
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
 
-/// A loopback proxy whose shutdown ends every connection to a disposable fixture.
 #[cfg(all(feature = "diesel-backend", feature = "s3-storage"))]
-struct FixtureProxy {
-    address: std::net::SocketAddr,
-    task: tokio::task::JoinHandle<()>,
-}
-
+#[path = "support/fixture_proxy.rs"]
+mod fixture_proxy;
 #[cfg(all(feature = "diesel-backend", feature = "s3-storage"))]
-impl FixtureProxy {
-    /// Opens a dedicated address so the test can disconnect one dependency independently.
-    async fn start(upstream: std::net::SocketAddr) -> Self {
-        use tokio::{
-            io::copy_bidirectional,
-            net::{TcpListener, TcpStream},
-            task::JoinSet,
-        };
-        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let task = tokio::spawn(async move {
-            let mut connections = JoinSet::new();
-            loop {
-                tokio::select! {
-                    accepted = listener.accept() => {
-                        let Ok((mut client, _)) = accepted else { break };
-                        connections.spawn(async move {
-                            if let Ok(mut server) = TcpStream::connect(upstream).await {
-                                let _ = copy_bidirectional(&mut client, &mut server).await;
-                            }
-                        });
-                    }
-                    _ = connections.join_next(), if !connections.is_empty() => {}
-                }
-            }
-        });
-        Self { address, task }
-    }
-
-    /// Closes the listener and stops all accepted connections.
-    async fn stop(mut self) {
-        self.task.abort();
-        assert!((&mut self.task).await.unwrap_err().is_cancelled());
-    }
-}
-
-#[cfg(all(feature = "diesel-backend", feature = "s3-storage"))]
-impl Drop for FixtureProxy {
-    /// Cleans up the fixture even if an assertion panics.
-    fn drop(&mut self) {
-        self.task.abort();
-    }
-}
+use fixture_proxy::FixtureProxy;
 
 fn fixed(name: &'static str, state: ProbeState) -> Arc<dyn ReadinessProbe> {
     Arc::new(FnProbe::new(

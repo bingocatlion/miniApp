@@ -213,7 +213,7 @@ Source 映射：search 的完成标记为 `processed_at`，analytics 为 `flushe
 | `upload_session_reaper` | 过期分片会话 abort、孤儿包对象清理 | `mp-miniapp.md` §6.1 |
 | `async_job_runner` | 导出、`privacy.delete_user` 等异步任务（§14.5） | 本文 |
 | `audit_mirror` | 消费已提交的审计镜像任务，按后端投递与重试 | 本文 §14.4 |
-| `partition_maintainer` | 每日预建 `access_token` / `device_session` 未来 7 天日分区并 drop 超 8 天分区；每月预建 `audit_log` / `analytics_outbox` / `webhook_delivery` / `release_event` 未来 3 个月分区；前三者按 NFR 保留期删除（`audit_log` 先导出归档），`release_event` 永久保留 | 本文 |
+| `partition_maintainer` | 每日预建 `access_token` / `device_session` 未来 7 天日分区并 drop 超 8 天分区；每月确保 `audit_log` 当月及未来 3 个月分区，滚动创建 `analytics_outbox` / `webhook_delivery` / `release_event` 分区；前三者按 NFR 保留期删除（`audit_log` 先导出归档），`release_event` 永久保留 | 本文 |
 | `ttl_cleaner` | 有界批次清理；当前已接入 `mp_platform.idempotency_key`（每批 1000、每小时）；其他 TTL 表由属主模块注册并使用其领域 worker 权限 | 本文 §8.3、各域文档 |
 | `im_push` | IM 推送（feature `im`，`im` 角色） | `mp-im.md` |
 
@@ -317,7 +317,8 @@ feature `animation`（P7）。feature 关闭时返回 `{items: [], next_cursor: 
 - PostgreSQL 构建默认启用 `AUDIT_BACKEND=db`。`AUDIT_BACKEND=file|quickwit` 为已提交的数据库审计行启用异步镜像。服务启动和就绪均检查数据库，现有 `AuditLogManager::log` 调用经租户事务追加数据库行与镜像任务。
 - `tenant.audit.list`（TenantAuditor+）：过滤 `actor`、`action` 前缀、`resource_ref`、`from/to`（≤ 90 天），走只读副本池；`admin.audit.list` 跨租户 `run_system(OpsReadonly)`，可带 `tenant`。
 - `*.audit.export`：建 `async_job(kind='audit_export')`（§14.5），CSV 写 `mp-exports/tmp/…`，完成后站内信 + 24h 签名 URL。
-- 保留：`partition_maintainer` 在 drop 月分区前把整月导出 Parquet 到 `mp-exports/archive/audit/…`（归档保留 13 个月，`ops/deployment.md` §7）。
+- `partition_maintainer` 按 `(id, created_at)` 分页，将过期整月写入 Snappy 压缩的 Parquet。列包括 `id`、`tenant_id`、`created_at`（UTC 微秒）和原行 JSON `record`。
+- 每次尝试分片上传至私有的 `mp-exports/archive/audit/audit_log_pYYYYMM-<uuid>.parquet`。确认对象长度后，带租约的 PostgreSQL 事务锁住该月写入、复核行数、登记 `mp_platform.audit_partition_archive.archive_key` 并删除分区。失败保留原分区并增加 `mp_audit_archive_failures_total`。归档生命周期见 `ops/deployment.md` §7。
 - `AuditPartitionArchiver` 通过 `AuditPartitionReader` 按页读出审计分区；单页最多 5000 行。注入的 adapter 必须完成 Parquet 编码与对象持久化后才返回成功。成功后 worker 在同一个 fenced 事务中写归档回执并 drop；失败时保留原分区。
 
 ```rust,ignore

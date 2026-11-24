@@ -64,7 +64,7 @@
 
 ### D-10 审计不可变由数据库权限保证
 
-`mp_audit_app` 角色对 `audit_log` 只授 `INSERT, SELECT`（在 f2 的 `roles.sql` 中落实），不加触发器（不改冻结 schema）；CT-20 契约测试断言 UPDATE / DELETE 权限错误。`AuditWriter::write_in` 复用 `TenantTxConn`，从业务事务取得连接和租户，并在追加前校验按类必填字段。脱敏层复用 f2 搬入的 `crates/infra/observability` scrubber 并补充令牌前缀规则。分区预建、drop 前导出 Parquet 与导出失败不删除由 f2 `partition_maintainer`（f2 任务 11.4）实现，本 change 只在 CT-20 中补审计侧断言。
+`mp_audit_app` 角色对 `audit_log` 只授 `INSERT, SELECT`（在 f2 的 `roles.sql` 中落实），不加触发器（不改冻结 schema）；CT-20 契约测试断言 UPDATE / DELETE 权限错误。`AuditWriter::write_in` 复用 `TenantTxConn`，从业务事务取得连接和租户，并在追加前校验按类必填字段。脱敏层复用 f2 搬入的 `crates/infra/observability` scrubber 并补充令牌前缀规则。审计复用 f2 任务 11.4 的 `partition_maintainer`，接入 Parquet 和私有归档存储。CT-20 验证当月及未来三个月分区、完整归档、存储断线与导出后的迟到写入。归档回执和分区删除在同一个受限事务中执行。
 
 镜像队列复用 `mp_platform.async_job`。迁移 0026 提供受限入队函数，校验调用事务的租户与已追加的审计行，任务只记录目标和源行坐标。业务角色保留现有异步任务表权限，审计回滚会同时撤销镜像任务。通用 runner 跳过 `audit.mirror`，由审计镜像 worker 消费。
 

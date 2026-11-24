@@ -254,6 +254,13 @@ groups:
           runbook: RB-03
         annotations:
           summary: Outbox processing is behind the domain threshold
+      - alert: A-AUDIT-ARCHIVE
+        expr: sum(increase(mp_audit_archive_failures_total[10m])) > 0
+        labels:
+          severity: sev3
+          runbook: RB-03
+        annotations:
+          summary: Audit archive failed and the PostgreSQL partition was retained
       - alert: A-PG-REPL
         expr: |
           (pg_replication_lag_seconds > 10)

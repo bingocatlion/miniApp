@@ -27,6 +27,9 @@ pub use proxy_s3::ProxyS3StorageBackend;
 use crate::config::{FileSystemConfig, StorageModeConfig};
 use std::sync::Arc;
 
+/// Reserved platform exports bucket, outside the legacy file service's bucket list.
+pub const PLATFORM_EXPORTS_BUCKET: &str = "mp-exports";
+
 /// 根据配置创建存储后端
 pub fn create_storage_backend(config: &FileSystemConfig) -> Arc<dyn StorageBackend> {
     match config.storage_mode {

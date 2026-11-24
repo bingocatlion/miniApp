@@ -65,3 +65,23 @@ tests:
               runbook: RB-03
             exp_annotations:
               summary: Outbox processing is behind the domain threshold
+
+  - interval: 30s
+    input_series:
+      - series: 'mp_audit_archive_failures_total{instance="worker-1"}'
+        values: '0x9 1x29'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: A-AUDIT-ARCHIVE
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: A-AUDIT-ARCHIVE
+        exp_alerts:
+          - exp_labels:
+              severity: sev3
+              runbook: RB-03
+            exp_annotations:
+              summary: Audit archive failed and the PostgreSQL partition was retained
+      - eval_time: 16m
+        alertname: A-AUDIT-ARCHIVE
+        exp_alerts: []
