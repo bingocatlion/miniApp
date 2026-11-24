@@ -622,7 +622,7 @@ impl SearchEngineAdapter for TypesenseAdapter {
             max_facet_values: None,
             facet_query: None,
             num_typos: None,
-            page: Some(1),
+            page: Some(request.page as i32),
             per_page: Some(request.per_page as i32),
             limit: None,
             offset: None,
@@ -699,14 +699,8 @@ impl SearchEngineAdapter for TypesenseAdapter {
                     vector_scores: None,
                 })
             }
-            Ok(Err(e)) => Err(SearchError::EngineApiError {
-                code: 500,
-                message: format!("{:?}", e),
-            }),
-            Err(_) => Err(SearchError::EngineApiError {
-                code: 500,
-                message: "Search request timed out after 10 seconds".to_string(),
-            }),
+            Ok(Err(error)) => Err(map_engine_error(error)),
+            Err(_) => Err(SearchError::TimeoutError { timeout_ms: 10_000 }),
         }
     }
 

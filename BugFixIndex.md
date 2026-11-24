@@ -34,3 +34,4 @@
 | 2026-11-24 | BF-20261124-17 | Typesense 建索引重放阻塞别名发布 | mp-server 搜索适配器 | 已存在的集合返回 409，旧适配器将其映射成服务端错误 | worker 断线恢复及物理索引已存在契约 | [详情](docs/bugfix/BugFix-20261124-typesense-index-replay.md) |
 | 2026-11-25 | BF-20261125-01 | 混合搜索分支未共享租户条件 | mp-server 搜索适配器 | 关键词与向量请求各自携带字符串过滤条件，适配器合并结果前未统一范围 | SA-02、混合查询范围单测 | [详情](docs/bugfix/BugFix-20261125-search-tenant-filter.md) |
 | 2026-11-25 | BF-20261125-02 | 日文短查询未选中已索引的日文字段 | mp-server 搜索语言检测 | whatlang 把无假名的“天気”识别为中文，适配器也未使用检测字段 | 双引擎本地化查询契约 | [详情](docs/bugfix/BugFix-20261125-search-japanese-field-selection.md) |
+| 2026-11-25 | BF-20261125-03 | Typesense 关键词查询的后续页重复第一页 | mp-server 搜索适配器 | 原生请求将页码固定为 1 | `should_page_distribution_search_on_the_verified_tenant_alias` | [详情](docs/bugfix/BugFix-20261125-typesense-keyword-pagination.md) |

@@ -437,10 +437,7 @@ impl SearchEngineAdapter for MeilisearchAdapter {
                 highlights: None,
                 vector_scores: None,
             }),
-            Err(e) => Err(SearchError::EngineApiError {
-                code: 500,
-                message: e.to_string(),
-            }),
+            Err(error) => Err(map_engine_error(error)),
         }
     }
 

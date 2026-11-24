@@ -5,9 +5,10 @@ use uuid::Uuid;
 
 use crate::errors::ErrorCode;
 
+#[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+use super::error::{SearchError, SearchResult};
 use super::{
     config::SearchBackend,
-    error::{SearchError, SearchResult},
     filter_safety::{validate_generated_filter, MAX_FILTER_LEN},
 };
 
@@ -55,6 +56,29 @@ impl FilterBuilder {
             tenant,
             predicates: Vec::new(),
         }
+    }
+
+    /// Returns the verified tenant used for index and transaction routing.
+    #[cfg(feature = "diesel-backend")]
+    pub(super) fn tenant_id(&self) -> Uuid {
+        self.tenant
+    }
+
+    /// Encodes conditions for the PostgreSQL query's bound predicate parameter.
+    #[cfg(feature = "diesel-backend")]
+    pub(super) fn postgres_conditions(&self) -> serde_json::Value {
+        serde_json::Value::Array(
+            self.predicates
+                .iter()
+                .map(|(field, values)| {
+                    let candidates = match values {
+                        Values::Equal(value) => std::slice::from_ref(value),
+                        Values::AnyOf(values) => values.as_slice(),
+                    };
+                    serde_json::json!({ "field": field.as_str(), "candidates": candidates })
+                })
+                .collect(),
+        )
     }
 
     /// Adds an equality condition on an allowed document field.
@@ -109,6 +133,7 @@ impl FilterBuilder {
     }
 
     /// Combines the filters for the two branches of a hybrid request.
+    #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
     pub(crate) fn intersect(mut self, other: Self) -> SearchResult<Self> {
         if self.tenant != other.tenant {
             return Err(SearchError::InvalidFilter);
@@ -166,6 +191,7 @@ fn append_alternatives(filter: &mut String, values: &[String], backend: SearchBa
 }
 
 /// Compiles an optional typed filter at the engine boundary.
+#[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
 pub(crate) fn render_filter(
     filter: Option<&FilterBuilder>,
     backend: SearchBackend,

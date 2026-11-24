@@ -146,6 +146,68 @@ async fn should_scope_native_search_to_the_selected_tenant_and_category() {
     }
 }
 
+/// Healthy distribution searches route via the verified tenant alias and advance pages.
+#[cfg(feature = "diesel-backend")]
+#[tokio::test]
+async fn should_page_distribution_search_on_the_verified_tenant_alias() {
+    use mp_server::search::{
+        client::SearchClient,
+        config::{SearchBackend, SearchConfig},
+        query::MiniAppSearch,
+    };
+    use std::sync::Arc;
+
+    for (name, backend) in [
+        ("TYPESENSE", SearchBackend::Typesense),
+        #[cfg(feature = "search-meilisearch")]
+        ("MEILISEARCH", SearchBackend::Meilisearch),
+    ] {
+        let (url, key) = fixture(name);
+        let client = Arc::new(
+            SearchClient::configured(SearchConfig::default(), backend, Some(&url), Some(&key))
+                .await
+                .unwrap(),
+        );
+        let tenant = Uuid::new_v4();
+        let prefix = "mp_surface_contract_";
+        let locales = ["en-US".into()];
+        let alias = IndexKind::MiniApps.alias(prefix, tenant);
+        let schema = projection_schema(IndexKind::MiniApps, prefix, tenant, 0, &locales).unwrap();
+        client.create_index(&schema).await.unwrap();
+        client
+            .add_documents(
+                &schema.name,
+                ["first", "second"]
+                    .map(|id| {
+                        json!({
+                            "id": id, "tenant_id": tenant, "app_id": id, "org_id": "org_fixture",
+                            "state": "active", "listing": "listed", "name": "Weather overview",
+                            "name_en": "Weather overview", "tags": [], "host_app_ids": [],
+                            "updated_at": 1, "generation": 1, "launch_30d": 0,
+                        })
+                    })
+                    .to_vec(),
+            )
+            .await
+            .unwrap();
+        client.swap_alias(&alias, &schema.name).await.unwrap();
+
+        let service = MiniAppSearch::with_engine(prefix, client);
+        let mut request = SearchRequest::new("untrusted-index", "  Weather  ")
+            .with_filter(FilterBuilder::new(tenant))
+            .with_localized_fields("en-US", &locales)
+            .unwrap();
+        request.per_page = 1;
+        let first = service.distribution(&request).await.unwrap();
+        request.page = 2;
+        let second = service.distribution(&request).await.unwrap();
+        assert_eq!(first.hits.len(), 1, "{backend:?}");
+        assert_eq!(second.hits.len(), 1, "{backend:?}");
+        assert_eq!(second.page, 2, "{backend:?}");
+        assert_ne!(first.hits[0]["id"], second.hits[0]["id"], "{backend:?}");
+    }
+}
+
 /// Distinguishes localized fields by putting the same Japanese term in two different fields.
 async fn assert_native_language_fields(adapter: &dyn SearchEngineAdapter) {
     let tenant = Uuid::new_v4();

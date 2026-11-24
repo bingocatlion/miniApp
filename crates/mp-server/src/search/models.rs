@@ -11,9 +11,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 
-use super::{
-    error::SearchResult, filter_builder::FilterBuilder, multilingual::query::LocalizedQuery,
-};
+use super::filter_builder::FilterBuilder;
+#[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+use super::{error::SearchResult, multilingual::query::LocalizedQuery};
 
 // Index Schema
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -101,6 +101,7 @@ pub struct SearchRequest {
     pub per_page: usize,
     pub highlight_fields: Option<Vec<String>>,
     pub language: Option<String>,
+    #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
     #[serde(skip)]
     localized: Option<LocalizedQuery>,
 }
@@ -120,6 +121,7 @@ impl SearchRequest {
             per_page: 10,
             highlight_fields: None,
             language: None,
+            #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
             localized: None,
         }
     }
@@ -136,6 +138,7 @@ impl SearchRequest {
     }
 
     /// Restricts a mini-app projection query to its indexed language fields.
+    #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
     pub fn with_localized_fields(
         mut self,
         default_locale: &str,
@@ -146,6 +149,7 @@ impl SearchRequest {
     }
 
     /// Selects the backend-neutral keyword fields when projection locales are bound.
+    #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
     pub(crate) fn search_fields(&self) -> Option<Vec<String>> {
         self.localized
             .as_ref()
@@ -153,6 +157,7 @@ impl SearchRequest {
     }
 
     /// Applies the same tenant and optional conditions to both hybrid branches.
+    #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
     pub(crate) fn scoped_hybrid(&self) -> SearchResult<Self> {
         let mut request = self.clone();
         if let Some(vector) = &mut request.vector_query {
@@ -213,7 +218,10 @@ fn reject_wire_filter<'de, D: serde::Deserializer<'de>>(
     Ok(None)
 }
 
-#[cfg(test)]
+#[cfg(all(
+    test,
+    any(feature = "search-typesense", feature = "search-meilisearch")
+))]
 mod filter_tests {
     use super::*;
     use crate::search::{config::SearchBackend, filter_builder::AllowedField};

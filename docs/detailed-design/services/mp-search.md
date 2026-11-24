@@ -235,16 +235,25 @@ Typesense 渲染 `tenant_id:=… && …`，Meilisearch 渲染 `tenant_id = "…"
 
 ## 8. PG 兜底
 
-`SEARCH_ENGINE=none` 或引擎不可用（控制台面）：`fallback.rs` 用 `pg_trgm`：
+控制台关键词查询调用 `MiniAppSearch::console`。配置引擎正常时，使用由租户范围推导的索引别名，响应标记 `fallback=false`。关闭引擎或引擎不可用时，`fallback.rs` 通过 `TenantTx` 绑定 `ab.tenant_id`，并在 SQL 中再次匹配同一租户。SQL 保留组织、分类、状态、上架及已批准宿主过滤，并排除已删除的小程序。
 
-```sql
-SELECT m.id, … FROM mp_miniapp.miniapp m LEFT JOIN mp_miniapp.miniapp_i18n i ON i.miniapp_id = m.id
-WHERE m.tenant_id = current_setting('ab.tenant_id')::uuid
-  AND (m.name ILIKE '%' || $1 || '%' OR i.name ILIKE '%' || $1 || '%' OR m.app_id = $1 OR m.app_alias = $1)
-ORDER BY similarity(m.name, $1) DESC, m.updated_at DESC LIMIT $2 OFFSET $3;
+基础名称、翻译名称和别名用 `ILIKE` 匹配，应用 ID 用精确匹配。子串模式中的 `%`、`_`、`\` 按字面值处理。按 `pg_trgm` 相似度排序，同分按更新时间降序和 ID 升序。每页最多 20 项，按实际每页大小计算偏移，响应标记 `fallback=true`。SQL 仅投影控制台搜索所用字段。
+
+```rust,ignore
+use mp_server::search::{
+    filter_builder::{AllowedField, FilterBuilder},
+    models::SearchRequest,
+    query::MiniAppSearch,
+};
+
+let scope = FilterBuilder::new(tenant_id_from_context)
+    .and_any_of(AllowedField::OrgId, member_org_ids)?;
+let request = SearchRequest::new("", keyword).with_filter(scope);
+let search = MiniAppSearch::disabled();
+let page = search.console(&pool, &request).await?;
 ```
 
-索引：`CREATE EXTENSION pg_trgm` + `CREATE INDEX ix_miniapp_name_trgm ON mp_miniapp.miniapp USING gin (name gin_trgm_ops)`（schema §6 已建 `ix_miniapp_name_trgm`）。`$1` 转义 `%`、`_`、`\`。终端搜索**不**走兜底（返回 `SearchDisabled` / `SearchUnavailable`），避免分发面压垮 PG。
+启用引擎时，调用方用 `MiniAppSearch::with_engine(index_prefix, client)` 构造查询服务。分发侧使用 `MiniAppSearch::distribution`，该入口只接收查询请求。引擎关闭返回 `SearchDisabled`（3500），引擎不可用返回 `SearchUnavailable`（3501）。F4 交付两个关键词查询入口，业务 HTTP 路由由 MVP2 接入。
 
 ## 9. 运维接口
 
