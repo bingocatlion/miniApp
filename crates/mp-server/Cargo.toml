@@ -294,7 +294,7 @@ required-features = ["scylla-backend", "im"]
 
 [[test]]
 name = "device_token_endpoint_outbox_postgres_nats_contract_test"
-required-features = ["im"]
+required-features = ["im", "mq-nats"]
 
 [[test]]
 name = "device_token_endpoint_repository_factory_contract_test"
@@ -471,7 +471,7 @@ required-features = ["im"]
 
 [[test]]
 name = "updates_redis_seq_queue_lifecycle_test"
-required-features = ["im"]
+required-features = ["im", "redis-cache"]
 
 [[test]]
 name = "updates_scylla_runtime_test"
@@ -479,7 +479,7 @@ required-features = ["scylla-backend", "im"]
 
 [[test]]
 name = "updates_shared_mq_two_node_test"
-required-features = ["im"]
+required-features = ["im", "mq-nats"]
 
 [[test]]
 name = "updates_store_parity_contract_test"

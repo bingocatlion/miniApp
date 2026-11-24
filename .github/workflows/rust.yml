@@ -160,6 +160,20 @@ jobs:
           targets=$(node scripts/test/contract-targets.mjs --contains _scylla_ "$TEST_FEATURES")
           scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label scylla -- cargo test -p mp-server --features "$TEST_FEATURES" $targets
 
+  im-runtime-contracts:
+    runs-on: ubuntu-24.04
+    env:
+      MP_TEST_ENV_NATS: '1'
+      MP_TEST_ENV_SCYLLA: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: Swatinem/rust-cache@v2
+      - run: scripts/migrate/test-env.sh run -- node scripts/test/run-im-contracts.mjs all
+
   migrations:
     runs-on: ubuntu-24.04
     steps:

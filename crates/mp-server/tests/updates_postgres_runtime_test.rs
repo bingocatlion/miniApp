@@ -39,23 +39,25 @@ use mp_server::updates::types::{PushType, UpdateMessage, UpdatePartitionKey};
 /// Protocol apps the cases below write under; IM rows need a tenant-bound app (S4-C02).
 const TEST_APPS: [i64; 5] = [90_000, 91_000, 92_000, 93_000, 94_000];
 
-/// One throwaway database per test process, migrated like the server (core + im) with [`TEST_APPS`] bound. The
-/// cases share it, and a case that reopens the backend ("across instances") sees the same rows.
+/// Provisions a throwaway core + IM database and binds the runtime fixture's app IDs.
+fn fresh_updates_postgres_url(label: &str) -> String {
+    let url = pg_test_db::fresh_database_url(label);
+    let manager = ConnectionManager::<mp_server::db::DbConnection>::new(url.clone());
+    let pool = Pool::builder()
+        .max_size(1)
+        .build(manager)
+        .expect("bind pool");
+    pg_test_db::bind_test_apps(&pool, &TEST_APPS);
+    url
+}
+
+/// Shared runtime fixture for operations that select data by their test ID.
 fn updates_postgres_url() -> Option<String> {
     static URL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     match std::env::var("UPDATES_POSTGRES_URL") {
         Ok(value) if !value.trim().is_empty() => Some(
-            URL.get_or_init(|| {
-                let url = pg_test_db::fresh_database_url("updates_runtime");
-                let manager = ConnectionManager::<mp_server::db::DbConnection>::new(url.clone());
-                let pool = Pool::builder()
-                    .max_size(1)
-                    .build(manager)
-                    .expect("bind pool");
-                pg_test_db::bind_test_apps(&pool, &TEST_APPS);
-                url
-            })
-            .clone(),
+            URL.get_or_init(|| fresh_updates_postgres_url("updates_runtime"))
+                .clone(),
         ),
         _ => {
             eprintln!("skip real postgres updates runtime test: UPDATES_POSTGRES_URL is not set");
@@ -72,20 +74,21 @@ fn unique_suffix(test_name: &str) -> String {
     format!("{test_name}_{nanos}")
 }
 
+/// Opens the shared backend for runtime cases enabled by the fixture environment.
 fn postgres_backend() -> Option<DieselUpdatesBackend> {
-    let url = updates_postgres_url()?;
+    updates_postgres_url().map(|url| open_postgres_backend(&url))
+}
+
+/// Opens a configurable connection pool on a previously provisioned fixture.
+fn open_postgres_backend(url: &str) -> DieselUpdatesBackend {
     let pool_config = UpdatesPoolConfig {
         max_size: 2,
         min_idle: None,
         connection_timeout_ms: 10_000,
         idle_timeout_secs: Some(1),
     };
-    match DieselUpdatesBackend::from_url_with_config(&url, Duration::from_secs(300), &pool_config) {
-        Ok(backend) => Some(backend),
-        Err(err) => {
-            panic!("UPDATES_POSTGRES_URL is set but PostgreSQL updates backend failed: {err}")
-        }
-    }
+    DieselUpdatesBackend::from_url_with_config(url, Duration::from_secs(300), &pool_config)
+        .expect("open PostgreSQL updates backend")
 }
 
 #[derive(Debug)]
@@ -422,7 +425,9 @@ fn postgres_external_push_failure_store_persists_across_instances_skips_without_
 #[ignore = "slow: requires the task-owned PostgreSQL runner; run with --ignored --exact"]
 async fn postgres_external_push_retry_worker_persists_success_after_backend_reopen() {
     // given
-    let backend = Arc::new(postgres_backend().expect("UPDATES_POSTGRES_URL is required"));
+    // The worker claims all due rows. Other tests intentionally leave pending failures.
+    let url = fresh_updates_postgres_url("updates_push_retry");
+    let backend = Arc::new(open_postgres_backend(&url));
     let suffix = unique_suffix("external_push_retry_worker");
     let record = external_push_failure_record(&suffix, 100);
     let failure_key = record.failure_key();
@@ -466,7 +471,7 @@ async fn postgres_external_push_retry_worker_persists_success_after_backend_reop
     drop(worker);
     drop(backend);
 
-    let reopened = postgres_backend().expect("reopen PostgreSQL updates backend");
+    let reopened = open_postgres_backend(&url);
     let stored = reopened
         .list_failures(20)
         .expect("list persisted retry result")

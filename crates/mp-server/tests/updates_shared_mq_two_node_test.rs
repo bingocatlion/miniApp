@@ -59,9 +59,7 @@ use mp_server::updates::backends::memory::{
 };
 use mp_server::updates::backends::{UpdatesEventBusRuntime, UpdatesTraitBundle};
 use mp_server::updates::backlog::MqBacklogSnapshot;
-use mp_server::updates::config::{
-    EventBusBackend, EventBusConfig, UpdatesConfig, UpdatesStorageBackend,
-};
+use mp_server::updates::config::{UpdatesConfig, UpdatesStorageBackend};
 use mp_server::updates::event_bus::consumer::WriteEventConsumer;
 use mp_server::updates::event_bus::mq_adapter::{MqEventConsumerAdapter, MqEventProducerAdapter};
 use mp_server::updates::manager::UpdatesManager;
@@ -80,8 +78,6 @@ use mp_server::updates::traits::push_progress::DevicePushProgress;
 use mp_server::updates::traits::seq_queue::SeqQueueStore;
 use mp_server::updates::types::{PushNotification, UpdatePartitionKey, UpdatesEvent};
 use prost::Message as ProstMessage;
-#[cfg(feature = "mq-nats")]
-use serde_json::json;
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -253,28 +249,6 @@ fn active_test_tenant(tenant_id: Uuid, domain: &str) -> TenantEntity {
     }
 }
 
-fn test_access_token_for_tenant(user_id: i64, tenant_id: Uuid) -> String {
-    let now = Utc::now().timestamp();
-    let claims = mp_server::services::auth::Claims {
-        sub: user_id.to_string(),
-        tenant_id: tenant_id.to_string(),
-        app_id: 1,
-        device_id: 1,
-        protocol_session_id: 1,
-        auth_session_id: Uuid::new_v4().to_string(),
-        exp: now + 3600,
-        iat: now,
-        token_type: "access".to_string(),
-    };
-
-    encode(
-        &Header::default(),
-        &claims,
-        &EncodingKey::from_secret(b"default-secret"),
-    )
-    .expect("failed to build test access token")
-}
-
 async fn allow_admin_updates_diagnostic_enforcer(
     user_id: i64,
     tenant_id: Uuid,
@@ -327,7 +301,20 @@ async fn admin_updates_route_accepts_jwt_through_auth_and_tenant_middleware() {
     let tenant_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123")
         .expect("test tenant id should be valid");
     let tenant_domain = "tenant-admin-updates-test";
-    let token = test_access_token_for_tenant(user_id, tenant_id);
+    let scope = AuthSessionScope {
+        tenant_id,
+        user_id,
+        app_id: 1,
+        device_id: 1,
+        protocol_session_id: 1,
+        auth_session_id: Uuid::new_v4(),
+    };
+    let auth_service = Arc::new(AuthService::new().with_refresh_session_repository(Arc::new(
+        ExactActiveRefreshSessionRepository {
+            active_scope: scope.clone(),
+        },
+    )));
+    let token = build_test_access_token(&scope);
     let tenant_service = Arc::new(TenantService::new(Arc::new(StaticTenantRepository {
         tenant: active_test_tenant(tenant_id, tenant_domain),
     })));
@@ -345,7 +332,7 @@ async fn admin_updates_route_accepts_jwt_through_auth_and_tenant_middleware() {
             .app_data(web::Data::new(tenant_service))
             .app_data(web::Data::new(updates_manager))
             .wrap(TenantIsolationMiddleware)
-            .wrap(AuthMiddleware::new(Arc::new(AuthService::new())))
+            .wrap(AuthMiddleware::new(auth_service))
             .service(mp_server::api::admin::get_admin_updates_diagnostic_state),
     )
     .await;
@@ -973,15 +960,16 @@ impl AuthRefreshSessionRepository for ExactActiveRefreshSessionRepository {
 }
 
 #[cfg(feature = "mq-nats")]
-fn build_test_access_token_for_fixture(fixture: &WsAuthFixture) -> String {
+/// Signs a token matching the active test session used by HTTP and wire2 authentication.
+fn build_test_access_token(scope: &AuthSessionScope) -> String {
     let now = Utc::now().timestamp();
     let claims = mp_server::services::auth::Claims {
-        sub: fixture.user_id.to_string(),
-        tenant_id: fixture.tenant_id.to_string(),
-        app_id: fixture.app_id,
-        device_id: fixture.device_id,
-        protocol_session_id: fixture.session_id,
-        auth_session_id: fixture.auth_session_id.to_string(),
+        sub: scope.user_id.to_string(),
+        tenant_id: scope.tenant_id.to_string(),
+        app_id: scope.app_id,
+        device_id: scope.device_id,
+        protocol_session_id: scope.protocol_session_id,
+        auth_session_id: scope.auth_session_id.to_string(),
         exp: now + 3600,
         iat: now,
         token_type: "access".to_string(),
@@ -2144,7 +2132,7 @@ async fn protocol_server_background_consumer_delivers_real_nats_push_to_actix_we
             rekey: Default::default(),
         };
         let auth = im_protocol::wire2::control::ClientAuth {
-            access_token: build_test_access_token_for_fixture(&auth_fixture),
+            access_token: build_test_access_token(&auth_fixture.scope()),
             ..Default::default()
         };
         let (mut endpoint, init) =
