@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, TimeDelta, Utc};
-use diesel::PgConnection;
+use diesel::{Connection, PgConnection};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncReadExt;
@@ -21,6 +21,7 @@ use crate::{
         diesel_impl::TenantTx,
         RepositoryError,
     },
+    services::file_quota::FileQuota,
     storage::{
         ObjectKey, PartInfo, PresignedUrl, StorageBackend, StorageError, MAX_MULTIPART_PARTS,
     },
@@ -94,6 +95,40 @@ impl UploadSessionService {
     /// Uses a shared storage backend and a database pool.
     pub fn new(pool: DbPool, storage: Arc<dyn StorageBackend>) -> Self {
         Self { pool, storage }
+    }
+
+    /// Completes a user file and meters the verified size against the caller's plan limit.
+    pub async fn complete_file<F>(
+        &self,
+        scope: UploadSessionScope,
+        id: Uuid,
+        etags: Vec<String>,
+        limit_bytes: u64,
+        publish: F,
+    ) -> Result<Value, JsonApiError>
+    where
+        F: FnOnce(
+                &mut PgConnection,
+                &UploadSession,
+                &CompletedUpload,
+            ) -> Result<Value, JsonApiError>
+            + Send
+            + 'static,
+    {
+        if scope.purpose != UploadPurpose::UserFile {
+            return Err(JsonApiError::new(ErrorCode::InvalidParams));
+        }
+        self.complete(scope, id, etags, move |conn, session, object| {
+            FileQuota::reserve(
+                conn,
+                scope.tenant_id,
+                scope.miniapp_id,
+                object.size,
+                limit_bytes,
+            )?;
+            publish(conn, session, object)
+        })
+        .await
     }
 
     /// Completes an upload and commits its business response with the terminal state.
@@ -265,7 +300,27 @@ impl UploadSessionService {
             }
             Err(error) => return Err(error.into()),
         };
-        let reply = publish(conn, &session, &object)?;
+        let publication = if session.data.purpose == UploadPurpose::UserFile {
+            // A quota rejection can commit cleanup only after undoing all publication writes.
+            conn.transaction(|conn| {
+                publish(conn, &session, &object).map_err(UploadOperationError::from)
+            })
+        } else {
+            Ok(publish(conn, &session, &object)?)
+        };
+        let reply = match publication {
+            Ok(reply) => reply,
+            Err(UploadOperationError::Client(error))
+                if error.code == ErrorCode::FileQuotaExceeded =>
+            {
+                runtime.block_on(discard_object(self.storage.as_ref(), &target))?;
+                clear_completion_intent(&mut session);
+                session.state = UploadSessionState::Aborted;
+                UploadSessionRepository::save_locked(conn, &session)?;
+                return Ok(Err(error));
+            }
+            Err(error) => return Err(error),
+        };
         clear_completion_intent(&mut session);
         session.data.meta[COMPLETION_REPLY] = reply.clone();
         session.parts_done = parts_done;

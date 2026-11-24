@@ -33,6 +33,8 @@ pub mod billing;
 #[cfg(feature = "im")]
 pub mod billing_checker;
 pub mod file;
+#[cfg(feature = "diesel-backend")]
+pub mod file_quota;
 pub mod menu;
 #[cfg(feature = "im")]
 pub mod message;

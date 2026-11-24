@@ -36,9 +36,9 @@
 
 预签名契约直接请求返回的 URL，并比对对象、分片和合并结果。直连 S3 由对象存储校验。配置公开来源和独立签名密钥后，本地与代理 S3 通过 `api` / `all` 进程的 `/api/v1/storage/transfer` 传输。应用签名绑定 HTTP 方法、文件桶、对象键、分片会话、有效期和签发来源。代理 S3 的存储流量仍由 mp-server 发起。
 
-### D-3 分片上传会话放在 `mp-infra`，按用途参数化
+### D-3 分片上传会话按用途参数化
 
-`UploadSessionService{create, complete, abort}` 只依赖 `StorageBackend` 与 `upload_session` 仓储，用途（`package` / `user_file` / `sticker` / `export`）决定上限与对象键模板；业务侧（MVP1 包上传、MVP3 `open.files.*`）在完成回调内写 `files` 行与配额。完成接口对已 `completed` 会话幂等返回首次结果（便于客户端重试）。`upload_session_reaper` 用 f2 的 worker 框架。
+`UploadSessionService` 通过 `StorageBackend` 管理对象，通过 `upload_session` 仓储管理会话。用途（`package` / `user_file` / `sticker` / `export`）决定上限与对象键模板。业务侧（MVP1 包上传、MVP3 `open.files.*`）在完成回调内写 `files` 行和事件。已完成会话重放首次结果。`upload_session_reaper` 复用 f2 的 worker 框架。
 
 仓储使用现有 `mp_file.upload_session`，与其他 PostgreSQL 仓储放在 `mp-server` 的 Diesel 实现中。创建、读取与终态迁移接收显式租户，通过 `TenantTx` 设置事务内租户并在 SQL 中绑定租户字段。终态迁移以单条 SQL 从 `open` 原子更新，便于上层处理重试和竞争。分片与内容校验由存储服务完成。
 
@@ -47,6 +47,8 @@
 完成先在租户事务中写入核对后的分片回执，并预留目的对象。分片编号使用 `parts_done`，回执和首次响应使用 `meta` 的保留键。存储合并开始前提交回执，以便数据库回滚后合法重试识别同一对象。完成和取消锁住同一会话行。最终大小和可选 SHA-256 校验成功后，在同一事务中执行业务回调、落库首次响应并设置 `completed`。取消已有合并回执的开放会话时，会清理该会话预留的对象。
 
 `upload_session_reaper` 以文件 worker 身份跨租户选择最多 1,000 条 `expires_at < cutoff` 的开放会话。逐条重新检查租约、状态和时间，并以跳过锁定行的方式与完成和取消协调。清理复用取消的存储逻辑。成功后提交 `expired`。失败行保留开放状态，当前批次继续处理其他候选，通用 worker 退避后重试。
+
+小程序文件通过 `UploadSessionService::complete_file` 完成。文件大小取自已校验的合并对象，配额上限来自调用方已授权的套餐。`FileQuota::reserve` 按租户和应用初始化计量行并原子更新计数。计量与文件发布在同一保存点中执行。收到 3700 后先回滚保存点，再删除合并对象并提交 `aborted`。清理失败时开放会话保留合并回执，供重试和回收器使用。删除方用同一事务中实际删除的文件大小调用 `FileQuota::release`，计数异常时回滚删除。
 
 ### D-4 CDN 签名密钥环与可共享的校验向量
 

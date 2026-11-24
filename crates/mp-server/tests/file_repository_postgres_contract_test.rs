@@ -219,3 +219,66 @@ tenant_rls_shared_cases! {
         7_600_000 + n
     ),
 }
+
+/// CT-25: the file row and its quota release commit in the same tenant transaction.
+#[test]
+fn should_release_bytes_and_count_when_a_metered_file_is_deleted() {
+    use diesel::{connection::SimpleConnection, prelude::*};
+    use mp_server::{
+        repository::{diesel_impl::TenantTx, RepositoryError},
+        schema::{files, mp_file::file_quota_usage as quota},
+        services::file_quota::FileQuota,
+    };
+
+    // given
+    let tenant = Uuid::parse_str(TENANT).unwrap();
+    let app = Uuid::from_u128(871);
+    let other_app = Uuid::from_u128(872);
+    let file = Uuid::from_u128(873);
+    let size = 4_000_000_i64;
+    let pool = pg_test_db::fresh_pool("file_quota_release", 1);
+    let mut conn = pool.get().unwrap();
+    conn.batch_execute(SETUP_SQL).unwrap();
+    conn.batch_execute(&format!(
+        "INSERT INTO public.users (id, tenant_id, username, email, password_hash)
+         VALUES (81, '{tenant}', 'quota_user', 'quota_user@files.test', 'fixture');
+         INSERT INTO public.files
+         (id, tenant_id, app_id, uploader_id, file_id, original_name, file_size, md5_hash, bucket, storage_path, scope)
+         VALUES ('{file}', '{tenant}', '{app}', 81, 'quota-file', 'f.bin', {size},
+                 '0123456789abcdef0123456789abcdef', 'quota', 'p', 'miniapp_user');
+         INSERT INTO mp_file.file_quota_usage (tenant_id, miniapp_id, used_bytes, file_count)
+         VALUES ('{tenant}', '{app}', 12000000, 3), ('{tenant}', '{other_app}', 9000000, 2);
+         SET ROLE mp_file_app;"
+    ))
+    .unwrap();
+
+    // when
+    TenantTx::run(&mut conn, tenant, |conn| {
+        let deleted_size = diesel::delete(
+            files::table
+                .find(file)
+                .filter(files::tenant_id.eq(tenant))
+                .filter(files::app_id.eq(app))
+                .filter(files::scope.eq("miniapp_user")),
+        )
+        .returning(files::file_size)
+        .get_result::<i64>(conn)?;
+        FileQuota::release(conn, tenant, app, deleted_size.try_into().unwrap())
+            .map_err(|error| RepositoryError::Internal(error.to_string()))
+    })
+    .unwrap();
+
+    // then
+    TenantTx::run(&mut conn, tenant, |conn| {
+        assert_eq!(files::table.find(file).count().get_result::<i64>(conn)?, 0);
+        for (app_id, expected) in [(app, (8_000_000, 2)), (other_app, (9_000_000, 2))] {
+            let counters: (i64, i64) = quota::table
+                .find((tenant, app_id))
+                .select((quota::used_bytes, quota::file_count))
+                .first(conn)?;
+            assert_eq!(counters, expected);
+        }
+        Ok(())
+    })
+    .unwrap();
+}

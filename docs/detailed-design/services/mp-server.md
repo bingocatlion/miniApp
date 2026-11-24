@@ -301,6 +301,8 @@ Source 映射：search 的完成标记为 `processed_at`，analytics 为 `flushe
 | `open.files.get / download / delete / list` | user token：只能访问 `owner_user_id = 本用户` 的文件；client token：本小程序全部文件。`download` 302 签名 URL 600s；`delete` 删对象 + 删行 + 两个配额 `release`；`list?owner=openid` 游标分页 |
 | `dev.files.list / delete`（组织 Admin+） | 仅元数据（`filename`、`size`、`content_type`、`owner_openid`、`created_at`），不提供内容下载；`delete` 同上并审计 `file.delete` |
 
+小程序文件完成使用 `UploadSessionService::complete_file(scope, session_id, etags, limit_bytes, publish)`。通过已有业务回调写文件行和事件。`FileQuota::reserve` 按核验后的对象大小计量，3700 会回滚回调写入、清理合并对象并将会话设为 `aborted`。删除事务用实际删除行的 `file_size` 调用 `FileQuota::release(conn, tenant_id, miniapp_id, size_bytes)`，并传播错误以同时回滚删除。并发或重复删除只有首次成功改变文件状态的事务释放配额。
+
 `upload_session` 过期由 `upload_session_reaper` 处理（state-machines §9）。
 
 回收器由 `MP_ROLE=worker` 或 `all` 启动，使用配置中的存储桶和 `mp_file_worker` 角色。未满批时每分钟轮询，满批后立即继续。单批选择最多 1,000 条开放会话，跳过正在完成或取消的行。在每条会话的受租约保护事务中取消底层上传，并清理该会话预留的未发布对象，成功后写入 `expired`。存储失败的会话留待退避重试。

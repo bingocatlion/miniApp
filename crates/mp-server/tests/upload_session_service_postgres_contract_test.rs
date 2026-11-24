@@ -15,7 +15,7 @@ use mp_server::{
     },
     schema::mp_file::upload_session,
     services::upload_session::{CreateUploadSession, UploadSessionScope, UploadSessionService},
-    storage::{FileStorage, ObjectKey},
+    storage::{FileStorage, ObjectKey, StorageBackend},
 };
 use tempfile::TempDir;
 use uuid::Uuid;
@@ -30,6 +30,10 @@ const PACKAGE_SCOPE: UploadSessionScope = UploadSessionScope {
     miniapp_id: APP,
     purpose: UploadPurpose::Package,
     user_id: None,
+};
+const FILE_SCOPE: UploadSessionScope = UploadSessionScope {
+    purpose: UploadPurpose::UserFile,
+    ..PACKAGE_SCOPE
 };
 
 /// Creates a private local bucket and a pool restricted to the file app role.
@@ -304,6 +308,141 @@ fn read_quota(pool: &DbPool) -> Option<(i64, i64)> {
             .optional()?)
     })
     .unwrap()
+}
+
+/// Uploads one part to the backing store for a scoped user file.
+async fn prepare_user_file(
+    pool: &DbPool,
+    service: &UploadSessionService,
+    backend: &dyn StorageBackend,
+    file_id: Uuid,
+    size: u64,
+) -> (Uuid, ObjectKey, String) {
+    let key = ObjectKey::user_file(TENANT, APP, "_app", &file_id.to_string()).unwrap();
+    let session = service
+        .create(
+            TENANT,
+            CreateUploadSession {
+                purpose: UploadPurpose::UserFile,
+                file_id: Some(file_id),
+                key: key.clone(),
+                total_size: size,
+                sha256: None,
+                ..package()
+            },
+        )
+        .await
+        .unwrap();
+    let native_id = read_session(pool, session.id)
+        .data
+        .storage_upload_id
+        .unwrap();
+    let part = backend
+        .upload_part(BUCKET, key.as_str(), &native_id, 1, vec![0; size as usize])
+        .await
+        .unwrap();
+    (session.id, key, part.etag)
+}
+
+/// CT-25: concurrent completion keeps the winning objects and removes each rejected merge.
+#[tokio::test]
+async fn should_complete_only_two_of_five_files_when_ten_megabytes_remain() {
+    // given
+    const FILE_SIZE: u64 = 4_000_000;
+    const USED: u64 = 12_000_000;
+    const LIMIT: u64 = USED + 10_000_000;
+    let (pool, _scratch, storage) = fixture_with_pool_size(true, 5);
+    let backend = storage.backend();
+    let service = UploadSessionService::new(pool.clone(), backend.clone());
+    mp_server::repository::diesel_impl::TenantTx::run_with(
+        &mut pool.get().unwrap(),
+        TENANT,
+        |conn| add_quota(conn, USED).map_err(|_| diesel::result::Error::RollbackTransaction),
+    )
+    .unwrap();
+    let mut uploads = Vec::new();
+    for n in 0..5 {
+        uploads.push(
+            prepare_user_file(
+                &pool,
+                &service,
+                backend.as_ref(),
+                Uuid::from_u128(300 + n),
+                FILE_SIZE,
+            )
+            .await,
+        );
+    }
+
+    // when
+    let barrier = std::sync::Arc::new(tokio::sync::Barrier::new(uploads.len()));
+    let mut completions = tokio::task::JoinSet::new();
+    for (id, key, etag) in uploads {
+        let service = service.clone();
+        let barrier = barrier.clone();
+        completions.spawn(async move {
+            barrier.wait().await;
+            let result = service
+                .complete_file(FILE_SCOPE, id, vec![etag], LIMIT, |_, session, object| {
+                    Ok(serde_json::json!({"session": session.id, "size": object.size}))
+                })
+                .await;
+            (id, key, result)
+        });
+    }
+
+    // then
+    let mut won = 0;
+    let mut rejected = 0;
+    while let Some(completion) = completions.join_next().await {
+        let (id, key, result) = completion.unwrap();
+        let row = read_session(&pool, id);
+        match result {
+            Ok(reply) => {
+                won += 1;
+                assert_eq!(reply["size"], FILE_SIZE);
+                assert_eq!(row.state, UploadSessionState::Completed);
+                assert!(backend.exists(BUCKET, key.as_str()).await.unwrap());
+            }
+            Err(error) => {
+                rejected += 1;
+                assert_eq!(error.code.code(), 3700);
+                assert_eq!(row.state, UploadSessionState::Aborted);
+                assert!(row.parts_done.is_empty());
+                assert!(!backend.exists(BUCKET, key.as_str()).await.unwrap());
+            }
+        }
+    }
+    assert_eq!((won, rejected), (2, 3));
+    assert_eq!(read_quota(&pool), Some(((USED + 2 * FILE_SIZE) as i64, 3)));
+}
+
+/// A tenant-wide quota rejection undoes the per-app reservation and the publication writes.
+#[tokio::test]
+async fn should_undo_publication_when_the_business_callback_returns_quota_exceeded() {
+    use mp_server::errors::{ErrorCode, JsonApiError};
+
+    // given
+    let (pool, _scratch, storage) = fixture(true);
+    let backend = storage.backend();
+    let service = UploadSessionService::new(pool.clone(), backend.clone());
+    let (id, key, etag) =
+        prepare_user_file(&pool, &service, backend.as_ref(), Uuid::from_u128(800), 4).await;
+
+    // when
+    let error = service
+        .complete_file(FILE_SCOPE, id, vec![etag], 10, |conn, _, object| {
+            add_quota(conn, object.size)?;
+            Err(JsonApiError::new(ErrorCode::FileQuotaExceeded))
+        })
+        .await
+        .unwrap_err();
+
+    // then
+    assert_eq!(error.code.code(), 3700);
+    assert_eq!(read_quota(&pool), None);
+    assert_eq!(read_session(&pool, id).state, UploadSessionState::Aborted);
+    assert!(!backend.exists(BUCKET, key.as_str()).await.unwrap());
 }
 
 /// A retry publishes an already merged object once, and completed calls replay the committed reply.

@@ -59,7 +59,7 @@
 | CT-22 | `webhook_delivery_repository_postgres_contract_test.rs` | `event_id` 唯一；退避计划；50 次 disabled |
 | CT-23 | `search_outbox_postgres_contract_test.rs` | generation 递增；旧 generation 丢弃；delete 覆盖 upsert |
 | CT-24 | `analytics_outbox_postgres_contract_test.rs` | `dedup_key` 唯一；flush 水位 |
-| CT-25 | `file_repository_postgres_contract_test.rs` [搬] | `scope` CHECK；配额累加；上传会话过期 |
+| CT-25 | `file_repository_postgres_contract_test.rs`、`upload_session_service_postgres_contract_test.rs`、`upload_session_reaper_postgres_contract_test.rs` | `scope` CHECK；5 个 4 MB 文件竞争剩余 10 MB，2 个成功，3 个返回 3700 并清理对象；回滚发布；同事务释放配额；上传会话过期 |
 | CT-26 | `storage_parity_contract_test.rs` [搬] | PG 与 Scylla 同 trait 结果一致（feature `scylla-backend`） |
 | CT-27 | `sensitive_logging_contract_test.rs` [搬] | D 类字段 `[REDACTED]`；`Secret<T>` 不泄露 |
 | CT-28 | `migration_lock_contract_test.rs` | lock 与嵌入文件一致；`check` 发现未 RLS 的新表 |

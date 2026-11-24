@@ -38,7 +38,8 @@
 - [x] 4.3 实现 `complete`（分片齐全、大小一致、sha256 校验、已 completed 幂等、非 open 1001 `session_not_open`）与 `abort`；验证：L2 缺分片 1603 且仍 open、sha256 不符删除对象、重复完成不重复累加三个用例通过
   - PG17 验证缺片或大小不符时保持开放、SHA-256 不符删除合并对象、业务回滚后可重试以及两条连接并发完成只计量一次。取消与完成共用行锁，已有对象和其他应用会话受保护。代理及直连 S3 两页协议契约与本地重传回执契约通过。
 - [x] 4.4 实现 `upload_session_reaper` worker（过期 → expired + 中止底层分片，每批 ≤ 1000）；依赖：f2 任务 10.1–10.4；验证：L2 可推进时钟 24h+1min 后会话 expired 且 MinIO 无未完成分片上传
-- [ ] 4.5 实现 `FileQuota::{reserve, release}` 原子计量（0 行 → 3700 并删对象）；验证：CT-25 新增并发用例（剩余 10 MB、5 × 4 MB 并发恰好 2 成功）通过
+- [x] 4.5 实现 `FileQuota::{reserve, release}` 原子计量（0 行 → 3700 并删对象）；验证：CT-25 新增并发用例（剩余 10 MB、5 × 4 MB 并发恰好 2 成功）通过
+  - PG17 受限角色验证两次完成、三次 3700 及对象清理。业务回调返回 3700 时回滚已执行的写入。文件删除和配额返还在同一租户事务提交，其他应用的计数保持原值。
 
 ## 5. 缓存（第 12 周，BE2）
 - [ ] 5.1 `REDIS_URL` 必填校验与 standalone / sentinel / cluster 模式选择沿用上游 `RedisMode`；验证：L2 缺 `REDIS_URL` 启动失败、启动时 Redis 不可达仍 ready（degraded）两用例通过
