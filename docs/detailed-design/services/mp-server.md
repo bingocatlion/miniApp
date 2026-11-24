@@ -46,7 +46,7 @@ crates/
 5. `DatabaseManager::from_env()` [搬: `repository/mod.rs`]；`SystemMetrics` 注入；`diesel_pool()`。
 6. **[新] 迁移版本断言** `mp_migrations::assert_no_pending(pool)`：待执行迁移 > 0 → 退出码 3，不启动（ops 文档的 `mp-migrate` Job 先跑）。
 7. `AuditLogManager::new(pool)` [搬: `audit/mod.rs:55`]；已启用的审计后端初始化失败 → **启动失败**。显式关闭审计仍遵循本地 / 测试配置，不将关闭状态误判为后端故障。
-8. [新] `RedisClient`（feature `redis-cache`，`RedisConfig::from_env()` [搬: `cache/config.rs:296`]）；不可达时按 §9 降级，不阻塞启动。
+8. `CACHE_BACKEND=redis` 时通过 `RedisConfig::from_platform_env()` 校验种子地址和模式，用 `UnifiedRedisClient::new_lazy()` 构造客户端。就绪探针建立连接并发送 PING。不可达时按 §9 降级。
 9. 存储 `create_storage_backend(&cfg.filesystem)` [搬: `storage/mod.rs`]，`FileService::init()` [搬: `services/file.rs:70`]；失败 → 启动失败。
 10. 搜索 `SearchClient::from_config(SearchConfig)` [搬: `search/client.rs`]；`SEARCH_ENGINE=none` 时为 `None`。
 11. 分析 `AnalyticsRuntime::from_env()` [参: `analytics/mod.rs:45`]：只构建 Writer / Reader，不再开 mpsc 通道（事件改走 outbox，见 `mp-analytics.md`）。

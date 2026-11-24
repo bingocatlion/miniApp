@@ -30,8 +30,9 @@
 | `SERVER_HOST` / `SERVER_PORT` | `0.0.0.0` / `8080` | [搬] |
 | `PROTOCOL_SERVER_PORT` | `8081` | feature `im` |
 | `DATABASE_URL`、`DATABASE_BACKEND` | — / `diesel` | [搬] |
-| `REDIS_URL` | — | feature `redis-cache` |
-| `CACHE_BACKEND` | `none` | `none \| redis`，Redis 连接模式通过 `REDIS_MODE` 配置 |
+| `REDIS_URL` | — | `CACHE_BACKEND=redis` 时必填，作为默认种子地址 |
+| `CACHE_BACKEND` | `none` | `none \| redis`，Redis 需要 feature `redis-cache` |
+| `REDIS_MODE` | `standalone` | `standalone \| sentinel \| cluster` |
 | `STORAGE_BACKEND` | `local` | `local \| proxy_s3 \| direct_s3` [搬: `config/{local_storage,proxy_s3,direct_s3}.toml`] |
 | `MQ_BACKEND` | `basu` | `basu \| nats` |
 | `SEARCH_ENGINE` | `none` | `none \| typesense \| meilisearch`，其余见 `SearchConfig` |

@@ -86,6 +86,55 @@ fn should_reject_unknown_backend_names_before_startup() {
     }
 }
 
+/// Selecting Redis cache requires an address before any service dependency is opened.
+#[cfg(feature = "redis-cache")]
+#[test]
+fn should_fail_startup_without_redis_url_when_redis_cache_is_selected() {
+    // given / when
+    let output = startup("CACHE_BACKEND", "redis");
+
+    // then
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("REDIS_URL is required"), "{stderr}");
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+}
+
+/// Invalid mode names stop startup before a client can fall back to standalone.
+#[cfg(feature = "redis-cache")]
+#[test]
+fn should_reject_an_unknown_redis_mode_before_startup() {
+    let output = serve(
+        &[
+            ("CACHE_BACKEND", "redis"),
+            ("REDIS_URL", "redis://127.0.0.1:1"),
+            ("REDIS_MODE", "replicated"),
+        ],
+        &[],
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains("REDIS_MODE must be standalone, sentinel, or cluster"),
+        "{stderr}"
+    );
+}
+
+/// A malformed seed is diagnosed by key without echoing credentials in process output.
+#[cfg(feature = "redis-cache")]
+#[test]
+fn should_report_an_invalid_redis_url_without_logging_its_credentials() {
+    let seed = "http://:redis-startup-redaction-fixture@127.0.0.1:1";
+    let output = serve(&[("CACHE_BACKEND", "redis"), ("REDIS_URL", seed)], &[]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains("REDIS_URL must be a valid Redis URL"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("redis-startup-redaction-fixture"));
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("redis-startup-redaction-fixture"));
+}
+
 /// Building without S3 prevents an explicit selection from falling back to local storage.
 #[cfg(not(feature = "s3-storage"))]
 #[test]
@@ -105,12 +154,7 @@ fn should_fail_startup_when_backend_feature_missing() {
 #[cfg(any(not(feature = "redis-cache"), not(feature = "mq-nats")))]
 #[test]
 fn should_name_missing_cache_and_bus_features() {
-    for (key, backend, feature) in [
-        #[cfg(not(feature = "redis-cache"))]
-        ("CACHE_BACKEND", "redis", "redis-cache"),
-        #[cfg(not(feature = "mq-nats"))]
-        ("MQ_BACKEND", "nats", "mq-nats"),
-    ] {
+    let assert_missing = |key, backend, feature| {
         let output = startup(key, backend);
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(2), "{stderr}");
@@ -118,5 +162,9 @@ fn should_name_missing_cache_and_bus_features() {
             stderr.contains(&format!("{key} requires the {feature} Cargo feature")),
             "{stderr}"
         );
-    }
+    };
+    #[cfg(not(feature = "redis-cache"))]
+    assert_missing("CACHE_BACKEND", "redis", "redis-cache");
+    #[cfg(not(feature = "mq-nats"))]
+    assert_missing("MQ_BACKEND", "nats", "mq-nats");
 }

@@ -347,10 +347,14 @@ impl std::ops::DerefMut for ConnectionWrapper {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{command_operation, Cmd};
 
+    /// Only the command name contributes to the metrics label.
     #[test]
-    fn test_connection_mode_name() {
-        // 这里只是类型检查，实际测试需要 Redis 连接
+    fn should_label_commands_without_their_arguments() {
+        let mut cmd = Cmd::new();
+        cmd.arg("GET").arg("fixture-key");
+        assert_eq!(command_operation(&cmd), "get");
+        assert_eq!(command_operation(&Cmd::new()), "unknown");
     }
 }

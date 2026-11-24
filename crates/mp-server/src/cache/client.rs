@@ -83,27 +83,23 @@ impl UnifiedRedisClient {
     ///
     /// 返回统一客户端或错误
     pub async fn new(config: RedisConfig) -> Result<Self, CacheError> {
+        let client = Self::new_lazy(config)?;
+        client.validate_connection().await?;
+        Ok(client)
+    }
+
+    /// Builds the selected topology without connecting to Redis.
+    pub fn new_lazy(config: RedisConfig) -> Result<Self, CacheError> {
         if !config.enabled {
             return Err(CacheError::NotEnabled);
         }
-
         let inner = Self::create_inner_client(&config)?;
-        let metrics = Arc::new(CacheMetrics::new());
-        let state = Arc::new(RwLock::new(ClientState::default()));
-
-        let client = Self {
+        Ok(Self {
             config,
             inner,
-            metrics,
-            state,
-        };
-
-        // 验证连接
-        if client.config.enabled {
-            client.validate_connection().await?;
-        }
-
-        Ok(client)
+            metrics: Arc::new(CacheMetrics::new()),
+            state: Arc::new(RwLock::new(ClientState::default())),
+        })
     }
 
     /// 创建内部客户端
@@ -117,7 +113,7 @@ impl UnifiedRedisClient {
                 let client = Client::open(url.as_str())
                     .map_err(|e| CacheError::Connection(e.to_string()))?;
 
-                info!("Redis 单节点客户端已创建: {}", url);
+                debug!("Redis standalone client configured");
                 Ok(InnerClient::Standalone(client))
             }
 
@@ -396,8 +392,7 @@ impl std::fmt::Debug for UnifiedRedisClient {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("UnifiedRedisClient")
             .field("mode", &self.mode_name())
-            .field("config", &self.config)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

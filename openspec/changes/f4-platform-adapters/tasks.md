@@ -42,7 +42,8 @@
   - PG17 受限角色验证两次完成、三次 3700 及对象清理。业务回调返回 3700 时回滚已执行的写入。文件删除和配额返还在同一租户事务提交，其他应用的计数保持原值。
 
 ## 5. 缓存（第 12 周，BE2）
-- [ ] 5.1 `REDIS_URL` 必填校验与 standalone / sentinel / cluster 模式选择沿用上游 `RedisMode`；验证：L2 缺 `REDIS_URL` 启动失败、启动时 Redis 不可达仍 ready（degraded）两用例通过
+- [x] 5.1 `REDIS_URL` 必填校验与 standalone / sentinel / cluster 模式选择沿用上游 `RedisMode`；验证：L2 缺 `REDIS_URL` 启动失败、启动时 Redis 不可达仍 ready（degraded）两用例通过
+  - 启用 Redis 时校验 URL 和模式。真实 API 进程与原生 Redis 的三种部署模式均通过断线和恢复验证，状态从 `degraded` 转为 `ok`，两次均返回 HTTP 200。
 - [ ] 5.2 包装层实现逻辑键 `mp:` → `REDIS_KEY_PREFIX` 替换、非 `mp:` 键拒绝、无 TTL 写入拒绝，并把上游直接 `redis::cmd` 调用点迁到包装层；验证：L0 前缀与拒绝用例通过，`cargo deny`/自定义 lint 断言 `mp-infra` 外无 `redis` 依赖
 - [ ] 5.3 实现租户作用域访问器 `TenantCache::for_tenant(ctx)`（键 `mp:{tenant}:{domain}:…`）；验证：L0 租户 A 无法构造 `mp:B:` 键的用例通过
 - [ ] 5.4 读写失败回落与 `mp_cache_errors_total{op}` 指标；验证：L2 Redis 断开时读取发布快照类数据成功且计数增加

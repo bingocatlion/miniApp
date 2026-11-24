@@ -30,6 +30,8 @@
 
 `AppConfig` 下新增 `adapters.{storage,cache,mq,search,analytics,audit}` 段，每段 `backend` 字段从 `*_BACKEND` 读取。启动序列在构建 `AppState` 前调用 `adapters::validate(&cfg)`：值非法或 `cfg!(feature = …)` 不满足时返回包含配置键与缺失 feature 名的错误并退出（`mp-server.md` §3 第 9–11 步）。备选"运行期懒加载并在首次使用时报错"会让配置错误在流量到来时才暴露，放弃。
 
+选择 Redis 缓存时复用 `RedisMode` 解析部署模式，`REDIS_URL` 为必填种子地址。客户端在启动阶段校验静态配置。就绪探针按选定模式连接并 PING，断线报告 `degraded`，其他必需检查通过时维持 HTTP 200。`CACHE_BACKEND=none` 的探针报告 `disabled`。
+
 ### D-2 契约测试：按 trait 写一次、按后端工厂实例化
 
 每个 trait 一个 `tests/contract/<adapter>.rs` 测试体，函数签名 `async fn run_<adapter>_contract(factory: impl AdapterFactory)`，由 `rstest` `#[case]` 为每个已编译后端各实例化一次；外部依赖（MinIO、Redis 三模式、NATS、Typesense、Meilisearch、ClickHouse）用 f2 的 `test-env.sh run --` 随机端口容器。复用上游 `storage_parity_contract_test` 的模式。备选"每后端各写一套测试"正是上游漂移的来源，放弃。

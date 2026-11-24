@@ -234,6 +234,13 @@ fn default_circuit_probe_interval_ms() -> u64 {
     5000
 }
 
+/// Splits an explicit list while preserving the configured default as one URL.
+fn env_seed_list(setting: &str, default_seed: &str) -> Vec<String> {
+    std::env::var(setting)
+        .map(|list| list.split(',').map(|seed| seed.trim().to_owned()).collect())
+        .unwrap_or_else(|_| vec![default_seed.to_owned()])
+}
+
 impl Default for RedisConfig {
     fn default() -> Self {
         Self {
@@ -289,33 +296,49 @@ impl RedisConfig {
 
     /// 从环境变量加载配置
     pub fn from_env() -> Result<Self, crate::cache::CacheError> {
-        use std::env;
-
-        let enabled = env::var("REDIS_ENABLED")
+        let enabled = std::env::var("REDIS_ENABLED")
             .map(|v| v.parse().unwrap_or(false))
             .unwrap_or(false);
 
         if !enabled {
             return Ok(Self::default());
         }
+        Self::from_enabled_env("redis://127.0.0.1:6379", "redis://127.0.0.1:26379")
+    }
 
-        let mode_str = env::var("REDIS_MODE").unwrap_or_else(|_| "standalone".to_string());
-        let nodes: Vec<String> = env::var("REDIS_NODES")
-            .unwrap_or_else(|_| "redis://127.0.0.1:6379".to_string())
-            .split(',')
-            .map(|s| s.trim().to_string())
-            .collect();
+    /// Resolves the selected platform cache and requires an explicit Redis seed URL.
+    pub fn from_platform_env() -> Result<Self, crate::cache::CacheError> {
+        use crate::cache::CacheError;
 
-        let mode = match mode_str.to_lowercase().as_str() {
+        let value = std::env::var("REDIS_URL")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| CacheError::Configuration("REDIS_URL is required".into()))?;
+        let url = value.trim();
+        redis::Client::open(url)
+            .map_err(|_| CacheError::Configuration("REDIS_URL must be a valid Redis URL".into()))?;
+        Self::from_enabled_env(url, url)
+    }
+
+    /// Uses the same topology and connection settings across the existing Redis clients.
+    fn from_enabled_env(seed: &str, sentinel_seed: &str) -> Result<Self, crate::cache::CacheError> {
+        use std::env;
+
+        let mode = env::var_os("REDIS_MODE").unwrap_or_else(|| "standalone".into());
+        let nodes = env_seed_list("REDIS_NODES", seed);
+
+        let mode = match mode
+            .to_str()
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase()
+            .as_str()
+        {
             "standalone" => RedisMode::Standalone,
             "sentinel" => {
                 let master_name =
                     env::var("REDIS_SENTINEL_MASTER").unwrap_or_else(|_| "mymaster".to_string());
-                let sentinel_nodes: Vec<String> = env::var("REDIS_SENTINEL_NODES")
-                    .unwrap_or_else(|_| "127.0.0.1:26379".to_string())
-                    .split(',')
-                    .map(|s| s.trim().to_string())
-                    .collect();
+                let sentinel_nodes = env_seed_list("REDIS_SENTINEL_NODES", sentinel_seed);
                 let read_from_replicas = env::var("REDIS_READ_FROM_REPLICAS")
                     .map(|v| v.parse().unwrap_or(false))
                     .unwrap_or(false);
@@ -327,7 +350,11 @@ impl RedisConfig {
                 })
             }
             "cluster" => RedisMode::Cluster,
-            _ => RedisMode::Standalone,
+            _ => {
+                return Err(crate::cache::CacheError::Configuration(
+                    "REDIS_MODE must be standalone, sentinel, or cluster".into(),
+                ));
+            }
         };
 
         let password = env::var("REDIS_PASSWORD").ok();
@@ -339,8 +366,8 @@ impl RedisConfig {
             .unwrap_or(5);
         let key_prefix = env::var("REDIS_KEY_PREFIX").ok();
 
-        Ok(Self {
-            enabled,
+        let config = Self {
+            enabled: true,
             mode,
             nodes,
             password,
@@ -348,7 +375,9 @@ impl RedisConfig {
             connection_timeout_secs: connection_timeout,
             key_prefix,
             ..Default::default()
-        })
+        };
+        config.validate()?;
+        Ok(config)
     }
 
     /// 获取连接超时时间
@@ -452,8 +481,10 @@ mod tests {
 
     #[test]
     fn test_prefixed_key() {
-        let mut config = RedisConfig::default();
-        config.key_prefix = Some("myapp".to_string());
+        let config = RedisConfig {
+            key_prefix: Some("myapp".to_string()),
+            ..Default::default()
+        };
 
         assert_eq!(config.prefixed_key("user:1"), "myapp:user:1");
     }

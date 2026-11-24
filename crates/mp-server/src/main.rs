@@ -448,6 +448,16 @@ async fn main() -> std::io::Result<()> {
             std::process::exit(2);
         }
     };
+    #[cfg(feature = "redis-cache")]
+    let redis_probe = match startup::redis_readiness_probe(&app_config.adapters.cache.backend) {
+        Ok(probe) => probe,
+        Err(error) => {
+            eprintln!("startup failed: {error}");
+            std::process::exit(2);
+        }
+    };
+    #[cfg(not(feature = "redis-cache"))]
+    let redis_probe = health::disabled_probe("redis");
     let analytics_runtime = Arc::new(
         analytics::AnalyticsRuntime::new(adapters.analytics, &app_config.analytics)
             .map_err(|error| std::io::Error::new(ErrorKind::InvalidInput, error))?,
@@ -867,7 +877,7 @@ async fn main() -> std::io::Result<()> {
         }
         probes.push(health::audit_probe(audit_manager.clone()));
         probes.push(health::storage_probe(file_service.clone()));
-        probes.push(health::disabled_probe("redis"));
+        probes.push(redis_probe);
         #[cfg(not(any(feature = "search-typesense", feature = "search-meilisearch")))]
         probes.push(health::disabled_probe("search"));
         #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]

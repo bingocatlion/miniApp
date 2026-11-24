@@ -467,16 +467,10 @@ mod tests {
         #[tokio::test]
         #[ignore = "slow: needs a Redis Sentinel topology (127.0.0.1:26379, master mymaster) that scripts/migrate/test-env.sh does not start; run with --ignored against one"]
         async fn test_sentinel_connection() {
-            use mp_server::cache::{RedisConfig, RedisMode, SentinelConfig, UnifiedRedisClient};
+            use mp_server::cache::{RedisConfig, UnifiedRedisClient};
 
             // 哨兵 master 不需要密码
-            let mut config = RedisConfig::default();
-            config.enabled = true;
-            config.mode = RedisMode::Sentinel(SentinelConfig {
-                master_name: SENTINEL_MASTER_NAME.to_string(),
-                sentinel_nodes: sentinel_nodes(),
-                read_from_replicas: false,
-            });
+            let config = RedisConfig::sentinel(SENTINEL_MASTER_NAME, sentinel_nodes());
 
             let client = UnifiedRedisClient::new(config)
                 .await
@@ -488,18 +482,10 @@ mod tests {
         #[tokio::test]
         #[ignore = "slow: needs a Redis Sentinel topology (127.0.0.1:26379, master mymaster) that scripts/migrate/test-env.sh does not start; run with --ignored against one"]
         async fn test_sentinel_basic_operations() {
-            use mp_server::cache::{
-                CommandBuilder, RedisConfig, RedisMode, SentinelConfig, UnifiedRedisClient,
-            };
+            use mp_server::cache::{CommandBuilder, RedisConfig, UnifiedRedisClient};
 
             // 哨兵 master 不需要密码
-            let mut config = RedisConfig::default();
-            config.enabled = true;
-            config.mode = RedisMode::Sentinel(SentinelConfig {
-                master_name: SENTINEL_MASTER_NAME.to_string(),
-                sentinel_nodes: sentinel_nodes(),
-                read_from_replicas: false,
-            });
+            let config = RedisConfig::sentinel(SENTINEL_MASTER_NAME, sentinel_nodes());
 
             let client = UnifiedRedisClient::new(config).await.expect("哨兵连接失败");
 
@@ -525,18 +511,10 @@ mod tests {
         #[tokio::test]
         #[ignore = "slow: needs a Redis Sentinel topology (127.0.0.1:26379, master mymaster) that scripts/migrate/test-env.sh does not start; run with --ignored against one"]
         async fn test_sentinel_hash_operations() {
-            use mp_server::cache::{
-                CommandBuilder, RedisConfig, RedisMode, SentinelConfig, UnifiedRedisClient,
-            };
+            use mp_server::cache::{CommandBuilder, RedisConfig, UnifiedRedisClient};
 
             // 哨兵 master 不需要密码
-            let mut config = RedisConfig::default();
-            config.enabled = true;
-            config.mode = RedisMode::Sentinel(SentinelConfig {
-                master_name: SENTINEL_MASTER_NAME.to_string(),
-                sentinel_nodes: sentinel_nodes(),
-                read_from_replicas: false,
-            });
+            let config = RedisConfig::sentinel(SENTINEL_MASTER_NAME, sentinel_nodes());
 
             let client = UnifiedRedisClient::new(config).await.expect("哨兵连接失败");
 
@@ -567,18 +545,10 @@ mod tests {
         #[tokio::test]
         #[ignore = "slow: needs a Redis Sentinel topology (127.0.0.1:26379, master mymaster) that scripts/migrate/test-env.sh does not start; run with --ignored against one"]
         async fn test_sentinel_list_operations() {
-            use mp_server::cache::{
-                CommandBuilder, RedisConfig, RedisMode, SentinelConfig, UnifiedRedisClient,
-            };
+            use mp_server::cache::{CommandBuilder, RedisConfig, UnifiedRedisClient};
 
             // 哨兵 master 不需要密码
-            let mut config = RedisConfig::default();
-            config.enabled = true;
-            config.mode = RedisMode::Sentinel(SentinelConfig {
-                master_name: SENTINEL_MASTER_NAME.to_string(),
-                sentinel_nodes: sentinel_nodes(),
-                read_from_replicas: false,
-            });
+            let config = RedisConfig::sentinel(SENTINEL_MASTER_NAME, sentinel_nodes());
 
             let client = UnifiedRedisClient::new(config).await.expect("哨兵连接失败");
 
@@ -621,18 +591,10 @@ mod tests {
         #[tokio::test]
         #[ignore = "slow: needs a Redis Sentinel topology (127.0.0.1:26379, master mymaster) that scripts/migrate/test-env.sh does not start; run with --ignored against one"]
         async fn test_sentinel_counter() {
-            use mp_server::cache::{
-                CommandBuilder, RedisConfig, RedisMode, SentinelConfig, UnifiedRedisClient,
-            };
+            use mp_server::cache::{CommandBuilder, RedisConfig, UnifiedRedisClient};
 
             // 哨兵 master 不需要密码
-            let mut config = RedisConfig::default();
-            config.enabled = true;
-            config.mode = RedisMode::Sentinel(SentinelConfig {
-                master_name: SENTINEL_MASTER_NAME.to_string(),
-                sentinel_nodes: sentinel_nodes(),
-                read_from_replicas: false,
-            });
+            let config = RedisConfig::sentinel(SENTINEL_MASTER_NAME, sentinel_nodes());
 
             let client = UnifiedRedisClient::new(config).await.expect("哨兵连接失败");
 
@@ -667,18 +629,10 @@ mod tests {
         #[tokio::test]
         #[ignore = "slow: needs a Redis Sentinel topology (127.0.0.1:26379, master mymaster) that scripts/migrate/test-env.sh does not start; run with --ignored against one"]
         async fn test_sentinel_expire() {
-            use mp_server::cache::{
-                CommandBuilder, RedisConfig, RedisMode, SentinelConfig, UnifiedRedisClient,
-            };
+            use mp_server::cache::{CommandBuilder, RedisConfig, UnifiedRedisClient};
 
             // 哨兵 master 不需要密码
-            let mut config = RedisConfig::default();
-            config.enabled = true;
-            config.mode = RedisMode::Sentinel(SentinelConfig {
-                master_name: SENTINEL_MASTER_NAME.to_string(),
-                sentinel_nodes: sentinel_nodes(),
-                read_from_replicas: false,
-            });
+            let config = RedisConfig::sentinel(SENTINEL_MASTER_NAME, sentinel_nodes());
 
             let client = UnifiedRedisClient::new(config).await.expect("哨兵连接失败");
 

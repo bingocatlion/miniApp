@@ -786,19 +786,27 @@ impl Default for PipelineBuilder {
 mod tests {
     use super::*;
 
+    /// Encodes the plain SET command with its key and value.
     #[test]
     fn test_command_builder_set() {
         let cmd = CommandBuilder::set("key", "value").build();
-        // 命令已构建成功
-        assert!(true);
+        assert_eq!(
+            cmd.get_packed_command(),
+            b"*3\r\n$3\r\nSET\r\n$3\r\nkey\r\n$5\r\nvalue\r\n"
+        );
     }
 
+    /// Retains both the expiry and conditional creation flags on SET.
     #[test]
     fn test_set_with_options() {
         let cmd = CommandBuilder::set("key", "value").ex(3600).nx().build();
-        assert!(true);
+        assert_eq!(
+            cmd.get_packed_command(),
+            b"*6\r\n$3\r\nSET\r\n$3\r\nkey\r\n$5\r\nvalue\r\n$2\r\nEX\r\n$4\r\n3600\r\n$2\r\nNX\r\n"
+        );
     }
 
+    /// Packs pipeline commands in the caller's order.
     #[test]
     fn test_pipeline_builder() {
         let pipeline = CommandBuilder::pipeline()
@@ -806,6 +814,14 @@ mod tests {
             .set("key2", "value2")
             .get("key1")
             .build();
-        assert!(true);
+        assert_eq!(
+            pipeline.get_packed_pipeline(),
+            concat!(
+                "*3\r\n$3\r\nSET\r\n$4\r\nkey1\r\n$6\r\nvalue1\r\n",
+                "*3\r\n$3\r\nSET\r\n$4\r\nkey2\r\n$6\r\nvalue2\r\n",
+                "*2\r\n$3\r\nGET\r\n$4\r\nkey1\r\n",
+            )
+            .as_bytes()
+        );
     }
 }

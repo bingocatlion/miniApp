@@ -2,6 +2,39 @@
 
 use std::io;
 
+/// Validates the Redis topology up front and checks reachability only through readiness.
+#[cfg(feature = "redis-cache")]
+pub fn redis_readiness_probe(
+    backend: &str,
+) -> Result<std::sync::Arc<dyn crate::health::ReadinessProbe>, crate::cache::CacheError> {
+    use crate::cache::{CacheError, RedisConfig, UnifiedRedisClient};
+    use crate::health::{self, FnProbe, ProbeState};
+    use std::sync::Arc;
+
+    if !backend.eq_ignore_ascii_case("redis") {
+        return Ok(health::disabled_probe("redis"));
+    }
+    let client = Arc::new(
+        UnifiedRedisClient::new_lazy(RedisConfig::from_platform_env()?).map_err(|_| {
+            CacheError::Configuration("invalid Redis topology seed configuration".into())
+        })?,
+    );
+    tracing::debug!(
+        "configured platform Redis cache in {} mode",
+        client.mode_name()
+    );
+    Ok(Arc::new(FnProbe::new("redis", move || {
+        let client = client.clone();
+        Box::pin(async move {
+            if client.is_healthy().await {
+                ProbeState::Ok
+            } else {
+                ProbeState::Down("Redis unavailable".into())
+            }
+        })
+    })))
+}
+
 /// Reports disabled, healthy or degraded without exposing the endpoint or credentials.
 #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
 pub fn search_readiness_probe(
