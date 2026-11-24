@@ -9,8 +9,10 @@ use diesel::sql_types::{BigInt, Integer, Nullable, Text, Timestamptz, Uuid as Sq
 use diesel::{sql_query, QueryableByName, RunQueryDsl};
 use mp_server::db::DbConnection;
 use mp_server::search::queue::{
-    process_due, BatchDisposition, RowDisposition, MAX_SEARCH_BATCH, SEARCH_MAX_ATTEMPTS,
+    process_due, rebuild_changes, rebuild_checkpoint, BatchDisposition, RowDisposition,
+    MAX_SEARCH_BATCH, SEARCH_MAX_ATTEMPTS,
 };
+use mp_server::search_index::IndexKind;
 use mp_server::worker::{WorkerCtx, WorkerError};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -85,6 +87,80 @@ fn watermark(conn: &mut DbConnection, tenant: Uuid) -> Option<i64> {
     .unwrap()
     .first()
     .map(|state| state.watermark)
+}
+
+/// The worker fences late commits below a checkpoint and replays processed and pending rows in order.
+#[test]
+fn should_replay_a_committed_watermark_across_concurrent_outbox_writes() {
+    let pool = pg_test_db::fresh_pool("rebuild_replay", 3);
+    let mut older = pool.get().unwrap();
+    let mut writer = pool.get().unwrap();
+    let mut reader = pool.get().unwrap();
+    reader.batch_execute("SET ROLE mp_search_worker").unwrap();
+    assert_eq!(rebuild_checkpoint(&mut reader).unwrap(), 0);
+    reader
+        .build_transaction()
+        .repeatable_read()
+        .run::<_, diesel::result::Error, _>(|conn| {
+            assert!(rebuild_checkpoint(conn).is_err());
+            Ok(())
+        })
+        .unwrap();
+
+    let now = Utc::now();
+    let tenant = Uuid::from_u128(91);
+    let other = Uuid::from_u128(92);
+    older.batch_execute("BEGIN").unwrap();
+    enqueue(&mut older, tenant, now);
+    enqueue(&mut writer, tenant, now);
+    enqueue(&mut writer, tenant, now);
+    enqueue(&mut writer, other, now);
+    writer
+        .batch_execute(
+            "UPDATE mp_search.search_outbox SET processed_at = now() WHERE id = 2;
+             UPDATE mp_search.search_outbox SET index = 'orgs' WHERE id = 3;",
+        )
+        .unwrap();
+
+    assert!(rebuild_checkpoint(&mut reader).is_err());
+    older.batch_execute("COMMIT").unwrap();
+    let before = rebuild_checkpoint(&mut reader).unwrap();
+    assert_eq!(before, 4);
+
+    sql_query(
+        "INSERT INTO mp_search.search_outbox (tenant_id, index, doc_id, op, generation)
+         SELECT $1, 'miniapps', $2, 'delete', nextval('mp_search.generation_seq')
+         FROM generate_series(1, $3)",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<Text, _>(Uuid::from_u128(93).to_string())
+    .bind::<Integer, _>(MAX_SEARCH_BATCH as i32 + 1)
+    .execute(&mut writer)
+    .unwrap();
+
+    let earlier = rebuild_changes(&mut reader, tenant, IndexKind::MiniApps, 0, before).unwrap();
+    assert_eq!(earlier.iter().map(|row| row.id).collect::<Vec<_>>(), [1, 2]);
+    let after = rebuild_checkpoint(&mut reader).unwrap();
+    assert_eq!(after, before + MAX_SEARCH_BATCH as i64 + 1);
+    let first = rebuild_changes(&mut reader, tenant, IndexKind::MiniApps, before, after).unwrap();
+    assert_eq!(first.len(), MAX_SEARCH_BATCH);
+    assert_eq!(first[0].id, before + 1);
+    assert!(first.iter().all(|row| row.op == "delete"));
+    let next = rebuild_changes(
+        &mut reader,
+        tenant,
+        IndexKind::MiniApps,
+        first.last().unwrap().id,
+        after,
+    )
+    .unwrap();
+    assert_eq!(next.len(), 1);
+    assert_eq!(next[0].id, after);
+    assert!(
+        rebuild_changes(&mut reader, tenant, IndexKind::MiniApps, after, after)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 /// The entire due batch is rescheduled without attempts, then delivered when due again.

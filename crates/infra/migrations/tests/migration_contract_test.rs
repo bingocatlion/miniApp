@@ -408,3 +408,31 @@ fn migration_0023_contract_test() {
         "to_regprocedure('mp_search.projection_keys(uuid[],uuid[])') IS NULL",
     ]);
 }
+
+/// The rebuild scan only exposes bounded document keys to the search worker.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0024_contract_test() {
+    contract(24, &[
+        "(SELECT prosecdef AND provolatile = 's' AND proconfig @> ARRAY['search_path=pg_catalog']
+          FROM pg_proc WHERE oid = to_regprocedure('mp_search.scan_rebuild_keys(uuid,text,uuid,integer)'))",
+        "has_function_privilege('mp_search_worker', 'mp_search.scan_rebuild_keys(uuid,text,uuid,integer)', 'EXECUTE')",
+        "NOT has_function_privilege('mp_search_app', 'mp_search.scan_rebuild_keys(uuid,text,uuid,integer)', 'EXECUTE')",
+        "NOT has_function_privilege('mp_search_readonly', 'mp_search.scan_rebuild_keys(uuid,text,uuid,integer)', 'EXECUTE')",
+        "NOT has_function_privilege('mp_dist_worker', 'mp_search.scan_rebuild_keys(uuid,text,uuid,integer)', 'EXECUTE')",
+        "NOT has_table_privilege('mp_search_worker', 'mp_miniapp.miniapp', 'SELECT')",
+        "NOT has_table_privilege('mp_search_worker', 'mp_miniapp.miniapp_version', 'SELECT')",
+        "NOT has_table_privilege('mp_search_worker', 'mp_developer.developer_org', 'SELECT')",
+    ], &[
+        "to_regprocedure('mp_search.scan_rebuild_keys(uuid,text,uuid,integer)') IS NULL",
+        "to_regprocedure('mp_search.read_miniapps(uuid[],uuid[])') IS NOT NULL",
+    ]);
+    let unsupported = rejected(
+        "SELECT * FROM mp_search.scan_rebuild_keys(
+          '10000000-0000-0000-0000-000000000001', 'outbox', NULL, 500)",
+    );
+    assert!(
+        unsupported.contains("unsupported search rebuild index"),
+        "{unsupported}"
+    );
+}

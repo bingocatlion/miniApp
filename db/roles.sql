@@ -132,10 +132,12 @@ GRANT EXECUTE ON FUNCTION mp_analytics.retention_plans(uuid[]) TO mp_analytics_w
 -- Search workers read scoped projection columns without cross-domain table grants.
 REVOKE EXECUTE ON FUNCTION mp_search.projection_keys(uuid[], uuid[]),
   mp_search.read_miniapps(uuid[], uuid[]),
-  mp_search.read_versions(uuid[], uuid[]), mp_search.read_orgs(uuid[], uuid[])
+  mp_search.read_versions(uuid[], uuid[]), mp_search.read_orgs(uuid[], uuid[]),
+  mp_search.scan_rebuild_keys(uuid, text, uuid, integer)
 FROM PUBLIC, mp_search_app, mp_search_readonly;
 GRANT EXECUTE ON FUNCTION mp_search.read_miniapps(uuid[], uuid[]),
-  mp_search.read_versions(uuid[], uuid[]), mp_search.read_orgs(uuid[], uuid[])
+  mp_search.read_versions(uuid[], uuid[]), mp_search.read_orgs(uuid[], uuid[]),
+  mp_search.scan_rebuild_keys(uuid, text, uuid, integer)
 TO mp_search_worker;
 
 -- IM set (feature `im`, db/migrations/im 0100_ab_im_baseline, ADR-0007): only when schema ab_im exists. Roles follow the

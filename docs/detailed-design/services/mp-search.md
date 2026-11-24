@@ -188,14 +188,25 @@ let generation = request_rebuild(&mut connection, tenant_id, IndexKind::MiniApps
 `search_rebuild` worker 读取 `rebuild_generation` 大于当前别名指向代号的记录，按以下流程处理。
 
 1. 新物理索引名 `…_g{rebuild_generation}`；`create_index(schema)`。
-2. 记录水位 `W = max(search_outbox.id)`（重建开始时刻）。
-3. 全量扫描 PG（按 `id` 分页 1000，`run_system(Worker)`），构造文档写入新索引；跳过 Redis 墓碑中 generation 晚于扫描读取时刻的 doc。
-4. 追平：处理 `search_outbox WHERE id > W AND tenant/index 匹配` 的记录写入**新**索引（包括已被常规 worker 处理过的；幂等）。常规 worker 在重建期间同时写旧索引（别名仍指向旧）。
+2. 在短 `READ COMMITTED` 事务调用 `rebuild_checkpoint` 记录水位 `W = max(search_outbox.id)`。水位读取先尝试取表级共享锁，遇到仍持有写锁的事务立即重试。PostgreSQL 的序列分配顺序可能早于提交顺序，取锁确保先分配的小 ID 对水位查询可见。
+3. 用 `rebuild_keys` 按租户、索引和 UUID 游标扫描源键，每页最多 500 个。迁移 0024 限制扫描入口只能由 `mp_search_worker` 执行。每个键附最近已提交的 outbox generation，同代优先采用删除，历史为空时从 0 开始。随后复用常规投影读与构建器写入新索引，并检查 Redis 墓碑。
+4. 使用 `rebuild_changes` 按 ID 升序读取 `(W, checkpoint]` 内同租户同索引的所有意图，每页最多 500 条。正常投递已经处理的记录也进入重放。别名切换前，常规 worker 仍写入旧索引。
 5. 切别名到新索引（原子）；`index_state.watermark = 当前 max id`；再追平一次 `id > 切换前水位` 的记录（双写窗口收尾）。
 6. 旧索引保留 24h 后删除（`admin.search.indexes.list` 可见）。
 7. 失败任一步：删除新索引，别名不动，`index_state` 记录错误。
 
 重建期间查询不中断（别名指向旧索引）。
+
+重建输入的读取顺序如下。单次水位事务在扫描和引擎调用前结束。
+
+```rust,ignore
+use mp_server::search::{projection::rebuild_keys, queue::{rebuild_changes, rebuild_checkpoint}};
+
+let start = rebuild_checkpoint(&mut connection)?;
+let first_page = rebuild_keys(&mut connection, tenant_id, index, None, 500)?;
+let high = rebuild_checkpoint(&mut connection)?;
+let replay = rebuild_changes(&mut connection, tenant_id, index, start, high)?;
+```
 
 ## 7. 查询
 

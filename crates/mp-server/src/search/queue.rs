@@ -3,10 +3,11 @@
 use chrono::{DateTime, TimeDelta, Utc};
 use diesel::pg::PgConnection;
 use diesel::sql_types::{Array, BigInt, Integer, Text, Timestamptz, Uuid as SqlUuid};
-use diesel::{sql_query, QueryableByName, RunQueryDsl};
+use diesel::{sql_query, Connection, OptionalExtension, QueryableByName, RunQueryDsl};
 use uuid::Uuid;
 
 use crate::repository::RepositoryError;
+use crate::search_index::IndexKind;
 use crate::worker::{WorkerCtx, WorkerError};
 
 /// Maximum number of rows a search tick may lock.
@@ -15,7 +16,7 @@ pub const MAX_SEARCH_BATCH: usize = 500;
 pub const SEARCH_MAX_ATTEMPTS: i32 = 10;
 const OUTAGE_DELAY: TimeDelta = TimeDelta::seconds(30);
 
-/// A selected outbox record held by the worker's transaction.
+/// A durable outbox intent selected for delivery or reconstruction.
 #[derive(QueryableByName)]
 pub struct PendingProjection {
     #[diesel(sql_type = BigInt)]
@@ -30,6 +31,67 @@ pub struct PendingProjection {
     pub op: String,
     #[diesel(sql_type = BigInt)]
     pub generation: i64,
+}
+
+/// Captures a committed outbox checkpoint for a rebuild.
+///
+/// Use a short READ COMMITTED transaction. The lock is released at the end of the
+/// outer transaction. An in-flight writer causes immediate failure so the caller
+/// can retry without keeping the outbox locked.
+pub fn rebuild_checkpoint(conn: &mut PgConnection) -> Result<i64, RepositoryError> {
+    #[derive(QueryableByName)]
+    struct Checkpoint {
+        #[diesel(sql_type = BigInt)]
+        id: i64,
+    }
+
+    let checkpoint = conn.transaction::<_, RepositoryError, _>(|db| {
+        // Sequence IDs can be allocated in one order and committed in another.
+        sql_query("LOCK TABLE mp_search.search_outbox IN SHARE MODE NOWAIT").execute(db)?;
+        let checkpoint = sql_query(
+            "SELECT COALESCE((SELECT max(id) FROM mp_search.search_outbox), 0) AS id
+             WHERE current_setting('transaction_isolation') = 'read committed'",
+        )
+        .get_result::<Checkpoint>(db)
+        .optional()?
+        .ok_or_else(|| {
+            RepositoryError::Validation("search checkpoint requires READ COMMITTED".into())
+        })?;
+        Ok(checkpoint.id)
+    })?;
+    tracing::debug!(checkpoint, "captured committed search outbox checkpoint");
+    Ok(checkpoint)
+}
+
+/// Reads one ordered page in the exclusive-lower, inclusive-upper replay range.
+pub fn rebuild_changes(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    kind: IndexKind,
+    after: i64,
+    through: i64,
+) -> Result<Vec<PendingProjection>, RepositoryError> {
+    let rows = sql_query(
+        "SELECT id, tenant_id, index, doc_id, op, generation
+         FROM mp_search.search_outbox
+         WHERE tenant_id = $1 AND index = $2 AND id > $3 AND id <= $4
+         ORDER BY id LIMIT $5",
+    )
+    .bind::<SqlUuid, _>(tenant_id)
+    .bind::<Text, _>(kind.as_str())
+    .bind::<BigInt, _>(after)
+    .bind::<BigInt, _>(through)
+    .bind::<BigInt, _>(MAX_SEARCH_BATCH as i64)
+    .load::<PendingProjection>(conn)?;
+    tracing::debug!(
+        %tenant_id,
+        index = kind.as_str(),
+        after,
+        through,
+        returned = rows.len(),
+        "loaded search rebuild replay page"
+    );
+    Ok(rows)
 }
 
 /// Delivery result of an individual outbox row.

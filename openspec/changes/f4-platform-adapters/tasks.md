@@ -66,6 +66,7 @@
 ## 9. 搜索：重建、过滤安全、多语言与兜底（第 11–12 周，BE1）
 - [ ] 9.1 实现 `search_rebuild` worker 与 CLI `mp-server index rebuild --tenant --index`（递增 `rebuild_generation`、水位 W、全量扫描、墓碑跳过、追平、原子切别名、二次追平、旧索引 24h、失败回滚、Redis 不可用拒绝重建）；验证：SA-04 与 L2 重建中持续写入（新增 50、删除 10）用例通过
   - 已实现 PostgreSQL 重建请求。SA-04 的请求契约验证受限角色并发提交产生连续四代，索引和租户各自计数，现有水位与最近成功时间保留。CLI、worker 及持续写入验收待完成。
+  - PostgreSQL 重建输入已通过验收。迁移 0024 提供仅对 search worker 开放的源键扫描。水位与回放契约包含序列低 ID 晚提交、已投递记录、租户与索引隔离以及分页边界。
 - [x] 9.2 实现 `FilterBuilder`（租户首条、`AllowedField` 枚举、值正则）包裹上游 `filter_safety`，`SearchRequest.filters` 收为 crate 内可见；验证：SA-02 与 L0 注入值被拒用例通过
   - Typesense 和 Meilisearch 的共享契约验证租户首条、单值与集合过滤、跨租户隔离以及 1001。关键词和向量边界只接受类型化过滤，混合查询合并两分支的租户范围。
 - [x] 9.3 接入多语言检测（`whatlang`）与 locale 后缀映射；验证：L1 日文检索命中 `name_ja` 用例通过

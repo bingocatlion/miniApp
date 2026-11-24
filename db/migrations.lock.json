@@ -50,6 +50,8 @@
     "core/2026-11-24-000022_0022_analytics_retention_plans/up.sql": "b822a8353ad54058c58f391fa4f51d56988e6b591652153f617ba99b3f64b296",
     "core/2026-11-24-000023_0023_search_projection_reads/down.sql": "441fee34ec87debbccaef0d4989da8a1442443d7013009ae71a4c85abdaf8c7d",
     "core/2026-11-24-000023_0023_search_projection_reads/up.sql": "3d2dd597fc57f626a78424abc812fee97a9380705efadfa972a444669734aa98",
+    "core/2026-11-25-000024_0024_search_rebuild_scan/down.sql": "5a5628b829b2a55f1fe766d49e86eeb26a91446483c69891e9fcb1e0a14c37dd",
+    "core/2026-11-25-000024_0024_search_rebuild_scan/up.sql": "8863876eba58d5e000470cb37753bd8136402cb68553b353616d8d23cc770d87",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b"
   }

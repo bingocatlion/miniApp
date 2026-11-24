@@ -10,6 +10,7 @@ use mp_server::search::document::{
     DocBuilder, DocumentChange, MiniAppRow, MiniAppTranslationRow, OrgRow, VersionRow,
 };
 use mp_server::search::projection::{self, ProjectionKey};
+use mp_server::search_index::IndexKind;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -130,6 +131,94 @@ fn payload(change: DocumentChange) -> Value {
         panic!("fixture row must produce an upsert");
     };
     document
+}
+
+/// Rebuild scans stay inside the requested tenant and index with a bounded UUID cursor.
+#[test]
+fn should_scan_rebuild_source_keys_and_load_latest_intents() {
+    let pool = pg_test_db::fresh_pool("search_rebuild_keys", 1);
+    let mut conn = pool.get().unwrap();
+    conn.batch_execute(FIXTURE).unwrap();
+    conn.batch_execute(
+        "INSERT INTO public.tenants (id, name, domain)
+         VALUES ('b4000000-0000-0000-0000-000000000010', 'Other tenant', 'outside-projection.test');
+         INSERT INTO public.users (id, tenant_id, username, email, password_hash)
+         VALUES (840002, 'b4000000-0000-0000-0000-000000000010', 'outside-owner',
+                 'outside@projection.test', 'fixture-only');
+         INSERT INTO mp_developer.developer_org (id, tenant_id, org_ref, name, owner_user_id)
+         VALUES ('b4000000-0000-0000-0000-000000000011', 'b4000000-0000-0000-0000-000000000010',
+                 'org_projection_outside', 'Outside org', 840002);
+         INSERT INTO mp_miniapp.miniapp (id, tenant_id, org_id, app_id, name)
+         VALUES
+           ('b4000000-0000-0000-0000-000000000008', 'b4000000-0000-0000-0000-000000000001',
+            'b4000000-0000-0000-0000-000000000002', 'fixture_no_outbox', 'No outbox yet'),
+           ('b4000000-0000-0000-0000-000000000009', 'b4000000-0000-0000-0000-000000000010',
+            'b4000000-0000-0000-0000-000000000011', 'fixture_outside_tenant', 'Outside tenant');
+         INSERT INTO mp_search.search_outbox (tenant_id, index, doc_id, op, generation)
+         VALUES
+           ('b4000000-0000-0000-0000-000000000001', 'miniapps',
+            'B4000000-0000-0000-0000-000000000003', 'delete', 20),
+           ('b4000000-0000-0000-0000-000000000001', 'miniapps',
+            'b4000000-0000-0000-0000-000000000003', 'upsert', 20),
+           ('b4000000-0000-0000-0000-000000000001', 'miniapps',
+            'b4000000-0000-0000-0000-000000000003', 'upsert', 19),
+           ('b4000000-0000-0000-0000-000000000010', 'miniapps',
+            'b4000000-0000-0000-0000-000000000003', 'upsert', 100),
+           ('b4000000-0000-0000-0000-000000000001', 'miniapps', '*', 'upsert', 200),
+           ('b4000000-0000-0000-0000-000000000001', 'versions',
+            'b4000000-0000-0000-0000-000000000005', 'upsert', 50);
+         SET ROLE mp_search_worker;",
+    )
+    .unwrap();
+
+    let tenant = Uuid::from_u128(0xb4000000_0000_0000_0000_000000000001);
+    let app = Uuid::from_u128(0xb4000000_0000_0000_0000_000000000003);
+    let page = projection::rebuild_keys(&mut conn, tenant, IndexKind::MiniApps, None, 1).unwrap();
+    assert_eq!(page.len(), 1);
+    assert_eq!(page[0].doc_id, app);
+    assert_eq!(page[0].generation, 20);
+    assert!(page[0].deleted);
+    let page =
+        projection::rebuild_keys(&mut conn, tenant, IndexKind::MiniApps, Some(app), 500).unwrap();
+    assert_eq!(page.len(), 1);
+    assert_eq!(
+        page[0].doc_id,
+        Uuid::from_u128(0xb4000000_0000_0000_0000_000000000008)
+    );
+    assert_eq!(page[0].generation, 0);
+    assert!(!page[0].deleted);
+    assert!(projection::rebuild_keys(
+        &mut conn,
+        tenant,
+        IndexKind::MiniApps,
+        Some(page[0].doc_id),
+        500
+    )
+    .unwrap()
+    .is_empty());
+    for (kind, doc_id, generation) in [
+        (
+            IndexKind::Versions,
+            Uuid::from_u128(0xb4000000_0000_0000_0000_000000000005),
+            50,
+        ),
+        (
+            IndexKind::Orgs,
+            Uuid::from_u128(0xb4000000_0000_0000_0000_000000000002),
+            0,
+        ),
+    ] {
+        let page = projection::rebuild_keys(&mut conn, tenant, kind, None, 500).unwrap();
+        assert_eq!(page.len(), 1);
+        assert_eq!(page[0].doc_id, doc_id);
+        assert_eq!(page[0].generation, generation);
+        assert!(!page[0].deleted);
+    }
+    for size in [0, 501] {
+        assert!(
+            projection::rebuild_keys(&mut conn, tenant, IndexKind::MiniApps, None, size).is_err()
+        );
+    }
 }
 
 /// The worker reads its batch by tenant and document key without receiving source table grants.
