@@ -7,16 +7,80 @@ use diesel::{
     connection::SimpleConnection,
     sql_query,
     sql_types::{BigInt, Bool},
-    QueryableByName, RunQueryDsl,
+    Connection, PgConnection, QueryableByName, RunQueryDsl,
 };
 use mp_server::{
     repository::RepositoryError, search::rebuild::request_rebuild, search_index::IndexKind,
 };
-use std::sync::Barrier;
+use std::{
+    process::{Command, Output},
+    sync::Barrier,
+};
 use uuid::Uuid;
 
 const FIRST_TENANT: Uuid = Uuid::from_u128(701);
 const SECOND_TENANT: Uuid = Uuid::from_u128(702);
+
+/// Runs the supported operator command against the disposable database.
+fn rebuild_cli(database_url: &str, tenant: &str, index: &str) -> Output {
+    let working_dir = tempfile::tempdir().unwrap();
+    Command::new(env!("CARGO_BIN_EXE_mp-server"))
+        .current_dir(working_dir.path())
+        .env_clear()
+        .env("DATABASE_URL", database_url)
+        .env("RUN_MODE", "test")
+        .args(["index", "rebuild", "--tenant", tenant, "--index", index])
+        .output()
+        .unwrap()
+}
+
+/// Submits typed requests by tenant ref as a non-owner operator and prints the job ID.
+#[test]
+fn should_request_search_rebuilds_from_the_operator_cli() {
+    let admin_url = pg_test_db::fresh_database_url("search_rebuild_cli");
+    let mut conn = PgConnection::establish(&admin_url).unwrap();
+    conn.batch_execute(
+        "DO $$ BEGIN
+           CREATE ROLE mp_rebuild_cli_contract LOGIN;
+         EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+         GRANT mp_ops_readonly, mp_search_app TO mp_rebuild_cli_contract;
+         INSERT INTO public.tenants (id, name, domain, tenant_ref)
+         VALUES ('00000000-0000-0000-0000-0000000002bd', 'Rebuild CLI', 'rebuild-cli.test', 'tenant_rebuild_cli');",
+    ).unwrap();
+    let mut cli_url = reqwest::Url::parse(&admin_url).unwrap();
+    cli_url.set_username("mp_rebuild_cli_contract").unwrap();
+    cli_url.set_password(None).unwrap();
+
+    for (index, generation) in [("orgs", 1), ("orgs", 2), ("versions", 1)] {
+        let response = rebuild_cli(cli_url.as_str(), "tenant_rebuild_cli", index);
+        assert!(
+            response.status.success(),
+            "{}",
+            String::from_utf8_lossy(&response.stderr)
+        );
+        let expected = format!("tenant_rebuild_cli:{index}:{generation}");
+        assert!(String::from_utf8_lossy(&response.stdout)
+            .lines()
+            .any(|line| line == expected));
+    }
+    for (tenant, index) in [("tenant_missing", "orgs"), ("tenant_rebuild_cli", "outbox")] {
+        assert!(!rebuild_cli(cli_url.as_str(), tenant, index)
+            .status
+            .success());
+    }
+
+    let state = sql_query(
+        "SELECT rebuild_generation, watermark, (last_ok_at IS NOT NULL) AS original_last_ok
+         FROM mp_search.index_state ORDER BY index",
+    )
+    .load::<IndexState>(&mut conn)
+    .unwrap();
+    let generations = state
+        .into_iter()
+        .map(|row| (row.rebuild_generation, row.watermark))
+        .collect::<Vec<_>>();
+    assert_eq!(generations, [(2, 0), (1, 0)]);
+}
 
 #[derive(QueryableByName)]
 struct IndexState {

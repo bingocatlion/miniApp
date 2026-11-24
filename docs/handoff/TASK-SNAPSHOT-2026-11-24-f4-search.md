@@ -49,3 +49,5 @@ RED 在 PG17 中运行到 worker 读实现桩。GREEN 以实际 worker 角色读
 2026-11-25 完成任务 9.1 的未发布代构建阶段。RED 先触发构建实现桩，之后原生删除契约在 Typesense 的缺失索引断言处失败。GREEN 用 PG17、Redis 7.4 和 Typesense 27.1 暂停新索引导入，验证旧别名仍可查询，并通过常规索引 worker 写入 50 条新增和 10 条删除。恢复导入后，新索引追平这 60 条已投递记录和 Redis 墓碑。注入导入失败后新索引被清除。Meilisearch 1.12.8 验证删除确认、重试清除中断残留、保护已发布代和 Redis 断线时拒绝新建。404 项回归及双引擎严格 Clippy 通过。别名切换与二次追平的租约编排、失败状态持久化、旧代保留及 CLI 待完成。 [BF-20261125-04](../bugfix/BugFix-20261125-search-index-deletion-receipt.md)
 
 2026-11-25 完成任务 9.1 的切换与保留阶段。迁移 0025 引入切换和回滚记录及旧代保留表。原生 Typesense 验证切换后的别名查询包含同期新增的 50 条并排除删除的 10 条。在暂停切换期间提交的写入由第二次重放补齐。分别注入切换和回滚回执丢失，验证按已确认的远端别名续跑。Meilisearch 验证跨轮恢复和连续发布两代。测试核对 24 小时保留期限并模拟到期，worker 确认当前别名指向更新的代再删除旧代。核心迁移 20 项和原生 worker 11 项通过。 [BF-20261125-05](../bugfix/BugFix-20261125-search-alias-uncertain-receipt.md)
+
+2026-11-25 完成任务 9.1 的 CLI 阶段，任务 9.1 已验收。RED 的实际进程返回 `unrecognized subcommand 'index'`。GREEN 以非 owner 登录角色运行 `mp-server index rebuild --tenant --index`，核对指定租户和索引的 job ID、递增与未知输入拒绝。默认构建 357 项测试、双搜索 feature 409 项测试、20 项迁移契约、严格 Clippy、迁移锁和 OpenSpec 校验通过。

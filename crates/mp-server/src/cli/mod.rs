@@ -67,6 +67,13 @@ pub enum Commands {
         command: ConfigCommands,
     },
 
+    /// 搜索索引管理命令
+    #[cfg(feature = "diesel-backend")]
+    Index {
+        #[command(subcommand)]
+        command: IndexCommands,
+    },
+
     /// 生成密码哈希
     HashPassword {
         /// 要哈希的密码
@@ -79,6 +86,27 @@ pub enum Commands {
         #[arg(long)]
         json: bool,
     },
+}
+
+/// 搜索索引子命令
+#[cfg(feature = "diesel-backend")]
+#[derive(Subcommand, Clone)]
+pub enum IndexCommands {
+    /// 提交租户索引重建请求
+    Rebuild {
+        /// 租户公开引用
+        #[arg(long)]
+        tenant: String,
+        /// 索引类型（miniapps、versions、orgs）
+        #[arg(long, value_parser = parse_search_index)]
+        index: crate::search_index::IndexKind,
+    },
+}
+
+/// Parses the same index types accepted by the search worker.
+#[cfg(feature = "diesel-backend")]
+fn parse_search_index(value: &str) -> Result<crate::search_index::IndexKind, &'static str> {
+    crate::search_index::IndexKind::from_name(value).ok_or("expected miniapps, versions, or orgs")
 }
 
 /// 数据库子命令

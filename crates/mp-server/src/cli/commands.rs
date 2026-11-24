@@ -3,6 +3,8 @@
 //! 实现各种 CLI 命令的具体逻辑
 
 use super::db_init::{confirm, AuditBackend, DatabaseBackend, DbInitializer};
+#[cfg(feature = "diesel-backend")]
+use super::IndexCommands;
 use super::{Cli, Commands, ConfigCommands, DbCommands, UserCommands};
 use std::path::{Path, PathBuf};
 
@@ -70,6 +72,8 @@ impl CommandExecutor {
             Some(Commands::Db { command }) => self.handle_db_command(command).await,
             Some(Commands::User { command }) => self.handle_user_command(command).await,
             Some(Commands::Config { command }) => self.handle_config_command(command).await,
+            #[cfg(feature = "diesel-backend")]
+            Some(Commands::Index { command }) => self.handle_index_command(command).await,
             Some(Commands::HashPassword { password }) => self.hash_password(password),
             // 在 main 中于 tracing 初始化之前处理（stdout 只输出 JSON）
             Some(Commands::Routes { .. }) => Ok(()),
@@ -78,6 +82,56 @@ impl CommandExecutor {
                 self.run_server("127.0.0.1", 8080, None).await
             }
         }
+    }
+
+    /// Resolves one tenant reference and queues a rebuild using the operator database login.
+    #[cfg(feature = "diesel-backend")]
+    async fn handle_index_command(
+        &self,
+        command: &IndexCommands,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::{
+            repository::{
+                diesel_impl::{SystemScope, TenantTx},
+                RepositoryError,
+            },
+            search::rebuild::request_rebuild,
+        };
+        use diesel::{
+            sql_query,
+            sql_types::{Text, Uuid as SqlUuid},
+            Connection, PgConnection, QueryableByName, RunQueryDsl,
+        };
+        use uuid::Uuid;
+
+        #[derive(QueryableByName)]
+        struct Tenant {
+            #[diesel(sql_type = SqlUuid)]
+            id: Uuid,
+        }
+
+        let IndexCommands::Rebuild { tenant, index } = command;
+        let database_url = std::env::var("DATABASE_URL")
+            .map_err(|_| "DATABASE_URL is required for search rebuild requests")?;
+        let (tenant, index) = (tenant.clone(), *index);
+        let receipt = tokio::task::spawn_blocking(move || {
+            let mut conn = PgConnection::establish(&database_url).map_err(|_| {
+                RepositoryError::Connection(
+                    "could not connect to the search rebuild database".into(),
+                )
+            })?;
+            let id = TenantTx::run_system(&mut conn, SystemScope::OpsReadonly, |db| {
+                let row = sql_query("SELECT id FROM public.tenants WHERE tenant_ref = $1")
+                    .bind::<Text, _>(&tenant)
+                    .get_result::<Tenant>(db)?;
+                Ok(row.id)
+            })?;
+            let generation = request_rebuild(&mut conn, id, index)?;
+            Ok::<_, RepositoryError>(format!("{tenant}:{}:{generation}", index.as_str()))
+        })
+        .await??;
+        println!("{receipt}");
+        Ok(())
     }
 
     /// 启动 HTTP 服务器

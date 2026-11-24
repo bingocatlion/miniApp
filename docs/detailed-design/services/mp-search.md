@@ -177,6 +177,12 @@ let report = process_due(ctx, Utc::now, move |conn, rows| {
 
 CLI `mp-server index rebuild --tenant <ref> --index miniapps` 负责提出重建请求，运营 HTTP 入口由 MVP2 接入。请求使用 `index_state.rebuild_generation` 记录进度。首次为已有租户创建状态时返回第 1 代，之后原子递增并保留已有水位和最近成功时间。CLI 的 job ID 格式为 `{tenant_ref}:{index}:{rebuild_generation}`。
 
+从运营环境运行以下命令。`DATABASE_URL` 对应的登录角色需要 `mp_ops_readonly` 成员权限以解析租户引用，并需要搜索应用角色权限以提交请求。可选索引为 `miniapps`、`versions`、`orgs`。命令输出 job ID 后退出，worker 异步执行重建。
+
+```sh
+mp-server index rebuild --tenant tenant_example --index miniapps
+```
+
 已实现的请求库入口接受已解析的租户 ID 和类型化索引，执行短 PostgreSQL 事务。
 
 ```rust,ignore
