@@ -3,12 +3,13 @@
 #   docker compose -f deploy/local/docker-compose.yml up -d                          # PG17 + Redis + MinIO (+ buckets)
 #   docker compose -f deploy/local/docker-compose.yml --profile redis-cluster up -d  # + 3-node Redis Cluster
 #   docker compose -f deploy/local/docker-compose.yml --profile scylla up -d         # + optional ScyllaDB (ADR-0022)
+#   docker compose -f deploy/local/docker-compose.yml --profile analytics up -d     # + ClickHouse analytics
 #   docker compose -f deploy/local/docker-compose.yml down        # keep volumes;  add -v to wipe data
 #
 # Ports: every host port is bound to 127.0.0.1 and defaults to a 2xxxx port so it does not clash with services
 # already running on developer machines (5432/55432/15432/6379/6399/9000/9001/8848/9092 are taken there).
 # Override with the *_PORT variables (see deploy/README.md). Credentials are local-development placeholders only.
-# Tests do NOT use this file: they start throwaway containers on random ports via scripts/migrate/test-env.sh.
+# Automated fixtures start throwaway containers via scripts/migrate/test-env.sh.
 name: ${AB_LOCAL_PROJECT:-ab-local}
 
 services:
@@ -163,6 +164,26 @@ services:
         condition: service_healthy
     restart: "no"
 
+  clickhouse:
+    image: clickhouse/clickhouse-server:${CLICKHOUSE_TAG:-24}
+    profiles: [analytics]
+    environment:
+      CLICKHOUSE_DB: ${CLICKHOUSE_DATABASE:-mp_analytics}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-mp_analytics}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-local_dev_only}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    ports:
+      - "127.0.0.1:${CLICKHOUSE_HTTP_PORT:-28123}:8123"
+      - "127.0.0.1:${CLICKHOUSE_NATIVE_PORT:-29009}:9000"
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --user \"$${CLICKHOUSE_USER}\" --password \"$${CLICKHOUSE_PASSWORD}\" --query 'SELECT 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
   # Optional ScyllaDB (profile `scylla`) for the optional `scylla-backend` feature (ADR-0022; PostgreSQL stays the
   # default and authoritative store). The node listens on SCYLLA_PORT inside the container too and advertises
   # 127.0.0.1, so the driver's discovered address equals the published one:
@@ -211,3 +232,4 @@ volumes:
   redis_data:
   minio_data:
   scylla_data:
+  clickhouse_data:

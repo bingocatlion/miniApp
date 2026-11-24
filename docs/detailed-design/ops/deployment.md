@@ -42,6 +42,8 @@ scripts/local/mp-db.sh status | reset | down
 
 本机 mp-server：`DATABASE_URL=postgres://mp_service_local:local_dev_only@127.0.0.1:25432/mp_platform`（`mp-migrate bootstrap-local` 创建的服务登录角色；以超级用户或属主 `mp_migrate_local` 启动会被拒绝，f2 任务 7.6），`REDIS_URL=redis://127.0.0.1:26379`，`S3_ENDPOINT=http://127.0.0.1:29000`，`MP_ROLE=all`，`RUN_MODE=development`。
 
+`analytics` profile 初始数据库和本地用户为 `mp_analytics`，本地占位口令为 `local_dev_only`。使用 `CLICKHOUSE_TAG` 覆盖镜像标签，使用 `CLICKHOUSE_HTTP_PORT` 和 `CLICKHOUSE_NATIVE_PORT` 覆盖端口。启动和契约测试命令见 [本地 ClickHouse 指南](../../../deploy/README.md#clickhouse-analytics-profile)。镜像参数见 [ClickHouse 官方镜像](https://hub.docker.com/r/clickhouse/clickhouse-server/)。
+
 ## 3. 生产拓扑
 
 ```mermaid

@@ -25,3 +25,5 @@ RED 在真实构建中触发初始化未实现桩。运行测试覆盖重开后�
 10.6 已接入 `mp-server serve` 的配置校验。RED 中 `api` 加 DuckDB 进入后续初始化并退出 101。GREEN 中实际进程在初始化依赖前退出 2。默认 feature 通过 340 项库测试和 4 项启动合同，双分析 feature 通过 350 项库测试和 2 项启动合同。
 
 下一阶段接入 PostgreSQL flusher。flusher 需要逐条标记实际处理 ID、定期调用 DuckDB 保留清理并联动清理孤立去重键。f2 14.2 继续跟踪完整 G4。
+
+12.4 已添加 `analytics` profile，默认只在 loopback 发布 HTTP 28123 和 native 29009。Compose 配置检查通过，且默认无 profile 时没有 ClickHouse 服务。支持配置鉴权的 5 项 ClickHouse 和 SA-05 契约在原生 26.12.1.363 通过。当前 `docker info` 和 `docker version` 的服务端请求超时，实际 24 容器启动仍待验收。

@@ -2,11 +2,10 @@
 
 | Directory | What | Run |
 |---|---|---|
-| `local/` | PostgreSQL 17 + pgvector, Redis 7 (optional 3-node Redis Cluster), MinIO + buckets | `docker compose -f deploy/local/docker-compose.yml up -d` |
+| `local/` | PostgreSQL 17 + pgvector, Redis 7 (optional 3-node Redis Cluster), MinIO + buckets, optional ClickHouse | `docker compose -f deploy/local/docker-compose.yml up -d` |
 | `observability/` | OTel Collector, Prometheus, Grafana, Tempo, Loki, Promtail, exporters (optional Quickwit) | see [observability/README.md](observability/README.md) |
 
-Automated tests do not use these stacks: `scripts/migrate/test-env.sh run -- <cmd>` starts throwaway containers on
-random ports and always removes them.
+`scripts/migrate/test-env.sh run -- <cmd>` provides throwaway containers for automated tests. The ClickHouse contract can also run against an isolated local analytics instance.
 
 ## Local stack (`deploy/local`)
 
@@ -54,10 +53,24 @@ or a `deploy/local/.env` file (not committed):
 | `REDIS_PORT` | 26379 | Redis 7 |
 | `REDIS_CLUSTER_PORT_1..3` | 27001..27003 | Redis Cluster nodes (host port = container port, required for cluster redirects) |
 | `MINIO_PORT` / `MINIO_CONSOLE_PORT` | 29000 / 29001 | MinIO API / console |
+| `CLICKHOUSE_HTTP_PORT` / `CLICKHOUSE_NATIVE_PORT` | 28123 / 29009 | ClickHouse `analytics` profile |
 | `AB_LOCAL_PROJECT` | ab-local | compose project name (use another value for a second, parallel stack) |
 
 Other variables: `POSTGRES_DB/USER/PASSWORD`, `MINIO_ROOT_USER/PASSWORD`, `MINIO_TAG`, `MINIO_MC_TAG`, `MINIO_BUCKETS`.
 All defaults are local-development placeholders, never real credentials.
+
+### ClickHouse analytics profile
+
+Start the profile and wait for its SQL health check before running the standalone contract.
+
+```sh
+docker compose -f deploy/local/docker-compose.yml --profile analytics up -d --wait clickhouse
+MP_TEST_CLICKHOUSE_URL=http://127.0.0.1:28123 MP_TEST_CLICKHOUSE_USER=mp_analytics \
+  MP_TEST_CLICKHOUSE_PASSWORD=local_dev_only cargo test -p mp-server \
+  --features analytics-clickhouse --test analytics_clickhouse_schema_test
+```
+
+Use `CLICKHOUSE_TAG`, `CLICKHOUSE_DATABASE`, `CLICKHOUSE_USER` and `CLICKHOUSE_PASSWORD` to configure the local image and initial database. The contract creates a temporary database in this loopback test instance and removes it after successful assertions.
 
 ### Redis Cluster profile
 

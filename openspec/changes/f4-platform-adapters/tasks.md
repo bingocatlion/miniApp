@@ -92,6 +92,7 @@
 - [x] 12.3 实现六个查询（读物化视图与明细）与租户过滤；验证：SA-05 中 ClickHouse 部分对 fixture 期望值通过
   - 本机 ClickHouse 26.12.1.363 与 DuckDB 2.0.0 六项逐项相等，验证同设备跨日期和租户、当前视图与历史明细合并，以及历史过期事件不可见。
 - [ ] 12.4 本地 compose 增加 `analytics` profile（ClickHouse 28123 / 29009）并更新部署文档；验证：`docker compose --profile analytics up -d` 后契约测试连接成功
+  - profile、端口绑定、挂载和健康检查通过 `docker compose config` 检查。相同账号配置在本机独立 ClickHouse 启用鉴权并通过 5 项契约。Docker Engine 请求超时，待 24 容器连接验证。
 
 ## 13. 分析：双后端契约与隐私验收（第 13 周，BE1）
 - [ ] 13.1 运行 SA-05：同一 fixture 在 DuckDB 与 ClickHouse 六指标逐行相等、`dedup_key` 去重一致；验证：CI job `analytics-parity` 绿

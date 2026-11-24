@@ -1,6 +1,5 @@
 //! SA-05 schema prerequisite on a task-owned ClickHouse instance.
 
-use clickhouse::Client;
 use mp_server::analytics::{
     AnalyticsError, AnalyticsOutboxEvent, ClickHouseAnalyticsStore, MiniAppAnalyticsKind,
 };
@@ -17,9 +16,7 @@ async fn standalone_schema_is_idempotent() {
 
     for _ in 0..2 {
         ClickHouseAnalyticsStore::open(
-            Client::default()
-                .with_url(std::env::var("MP_TEST_CLICKHOUSE_URL").unwrap())
-                .with_database(&database),
+            analytics_clickhouse::client().with_database(&database),
             None,
         )
         .await
