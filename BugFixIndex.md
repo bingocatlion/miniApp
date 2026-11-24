@@ -18,3 +18,4 @@
 | 2026-11-24 | BF-20261124-01 | Scylla 独立构建误选 IM 租户映射合同 | mp-server / Rust CI | 仓储仅在 IM 编译，测试目标只声明 Scylla，CI glob 也未检查 Cargo 要求的 feature | `contract-targets.test.mjs` 与 Scylla adapter 组合编译 | [详情](docs/bugfix/BugFix-20261124-scylla-im-test-feature-gate.md) |
 | 2026-11-24 | BF-20261124-02 | 迁移验收忽略错误的已配置发布引用 | scripts/migrate/reversibility.sh / Rust CI | Git 归档失败和未配置发布引用都走跳过分支，使升级验收可能假绿 | 原生 PG17 无效引用退出码 2，历史引用升级后 2095 行指纹一致 | [详情](docs/bugfix/BugFix-20261124-migration-snapshot-ref.md) |
 | 2026-11-24 | BF-20261124-03 | 默认测试与覆盖率作业的服务夹具不一致 | Rust CI | 覆盖率作业缺少 PostgreSQL、Redis 和 MinIO，默认作业单独配置 MinIO 入口 | `rust-ci-fixtures.test.mjs`、`diff-coverage.test.mjs` | [详情](docs/bugfix/BugFix-20261124-rust-ci-test-fixtures.md) |
+| 2026-11-24 | BF-20261124-04 | 清单访问日志遗漏小程序引用 | mp-server 日志 | catalog 参数为 appId，日志只读取旧路由的 app_id | `manifest_log_hmacs_verified_identity_and_preserves_app_ref_and_trace` | [详情](docs/bugfix/BugFix-20261124-manifest-access-app-ref.md) |

@@ -228,7 +228,10 @@ impl RequestAccess {
             .map(|e| request_identity(e, self.surface))
             .unwrap_or_else(|| ("anonymous".into(), "anonymous", "anonymous".into()));
         let app_id = req
-            .and_then(|r| r.match_info().get("app_id"))
+            .and_then(|r| {
+                let params = r.match_info();
+                params.get("appId").or_else(|| params.get("app_id"))
+            })
             .filter(|id| {
                 id.len() <= 64
                     && id.strip_prefix("mp_app_").is_some_and(|suffix| {
