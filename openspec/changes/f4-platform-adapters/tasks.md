@@ -66,8 +66,10 @@
   - 2026-11-24 本机上游目录不可用，仓库各引用的历史无原实现。暂按 D-7 重写，记录见 ADR-0009，PR 来源说明待补。
 - [ ] 10.2 先写 `analytics_backend_parity_contract_test`（SA-05）与 fixture 事件集（跨日、跨宿主、跨版本、重复设备、7 天保留边界），此时为红；验证：测试编译通过且因实现缺失而失败（`todo!()` 桩）
 - [ ] 10.3 扩展 `AnalyticsWriter`（`write_batch_idempotent`、`health`）与 `AnalyticsReader`（五个新查询）、`AnalyticsEvent` 新变体，`noop` 实现；验证：`cargo check -p mp-server` 默认 feature 通过
-- [ ] 10.4 实现 `AnalyticsOutboxWriter`（同事务、`dedup_key` `ON CONFLICT DO NOTHING`）；依赖：f2 任务 6.6；验证：CT-24 `analytics_outbox_postgres_contract_test` 含重复 `dedup_key` 一行用例
+- [x] 10.4 实现 `AnalyticsOutboxWriter`（同事务、`dedup_key` `ON CONFLICT DO NOTHING`）；依赖：f2 任务 6.6；验证：CT-24 `analytics_outbox_postgres_contract_test` 含重复 `dedup_key` 一行用例
+  - 复用 `PostgresOutboxWriter` 入口。PG17 验证跨事务与并发去重、回滚释放键、跨租户独立、空键和历史行前滚。0021 迁移合同检查 RLS 与可逆性。
 - [ ] 10.5 实现 `analytics_flusher` worker（全局租约、批 1000、毒消息计数、`none` 直接标记、失败退避 1–60s、flush 后 7 天保留清理）；依赖：f2 任务 10.1–10.4；验证：L2 毒消息与后端停机积压追平两用例通过（以 noop / 故障注入后端）
+  - 与 outbox 清理联动，有界删除过期且无对应 outbox 行的 `analytics_outbox_key`。仍有待 flush 或 retained outbox 行时保留键。
 - [ ] 10.6 `ANALYTICS_BACKEND` 接入 `adapters::validate`，DuckDB 在 `MP_ROLE ≠ all` 时启动失败；验证：L2 `MP_ROLE=api` + duckdb 启动失败
 
 ## 11. 分析：DuckDB 实现（第 12 周，BE1）

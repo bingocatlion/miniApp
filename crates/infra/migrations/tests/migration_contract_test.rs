@@ -349,3 +349,25 @@ fn migration_0014_contract_test() {
         &["to_regnamespace('mp_file') IS NULL"],
     );
 }
+
+/// The dedup ledger follows tenant RLS and only the trigger claims keys for other app domains.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0021_contract_test() {
+    contract(
+        21,
+        &[
+            &exists("mp_analytics.analytics_outbox_key"),
+            &policy("mp_analytics.analytics_outbox_key", "p_tenant_isolation"),
+            &policy("mp_analytics.analytics_outbox_key", "p_worker_all"),
+            "EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'mp_analytics.analytics_outbox'::regclass AND tgname = 'claim_analytics_outbox_key')",
+            "NOT has_table_privilege('mp_dist_app', 'mp_analytics.analytics_outbox_key', 'SELECT,INSERT')",
+            "NOT has_function_privilege('mp_dist_app', 'mp_analytics.claim_analytics_outbox_key()', 'EXECUTE')",
+        ],
+        &[
+            "to_regclass('mp_analytics.analytics_outbox_key') IS NULL",
+            "to_regprocedure('mp_analytics.claim_analytics_outbox_key()') IS NULL",
+            &exists("mp_analytics.analytics_outbox"),
+        ],
+    );
+}

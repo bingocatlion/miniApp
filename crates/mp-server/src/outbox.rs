@@ -80,7 +80,7 @@ pub trait OutboxWriter {
         item: NewSearchOutbox,
     ) -> Result<(), RepositoryError>;
 
-    /// Writes an analytics event intent.
+    /// Writes an analytics event intent, treating an existing tenant dedup key as success.
     fn write_analytics(
         &self,
         tx: &mut TenantTxConn<'_>,
@@ -129,13 +129,14 @@ impl OutboxWriter for PostgresOutboxWriter {
         item: NewAnalyticsOutbox,
     ) -> Result<(), RepositoryError> {
         tracing::debug!(target: "outbox.writer", tenant_id = %tx.tenant_id(), event = %item.event, "write analytics outbox intent");
-        sql_query("INSERT INTO mp_analytics.analytics_outbox (tenant_id, event, ts, payload, dedup_key) VALUES ($1, $2, $3, $4, $5)")
+        let inserted = sql_query("INSERT INTO mp_analytics.analytics_outbox (tenant_id, event, ts, payload, dedup_key) VALUES ($1, $2, $3, $4, $5)")
             .bind::<SqlUuid, _>(tx.tenant_id())
             .bind::<Text, _>(item.event)
             .bind::<Timestamptz, _>(item.ts)
             .bind::<Jsonb, _>(item.payload)
             .bind::<diesel::sql_types::Nullable<Text>, _>(item.dedup_key)
             .execute(tx.connection())?;
+        tracing::debug!(target: "outbox.writer", tenant_id = %tx.tenant_id(), inserted, "recorded analytics outbox intent");
         Ok(())
     }
 

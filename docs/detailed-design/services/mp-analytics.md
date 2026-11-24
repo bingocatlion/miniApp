@@ -82,7 +82,26 @@ pub struct MetricQuery { pub tenant_id: Option<Uuid> /* None 仅运营 */, pub a
 7. `none` 后端：直接标 flushed（数据保留 7 天，可回填）。
 8. 清理：`flushed_at < now − 7d` 由按月分区 drop（schema §13）+ 当月分区内批删。
 
-`dedup_key` 唯一索引（schema §11）在写 outbox 时去重（`ON CONFLICT DO NOTHING`）；后端侧不再去重。
+`PostgresOutboxWriter::write_analytics` 在业务 `TenantTx` 内写 outbox。0021 的 `BEFORE INSERT` 触发器在 `(tenant_id, dedup_key)` 上执行 `ON CONFLICT DO NOTHING`，键为空的计数事件照常写入。触发器对已有 outbox 历史逐键补登记，无需迁移时扫描整表。业务回滚同时撤销事件与键登记。键清理由 10.5 跟随 outbox 保留期执行。
+
+```rust
+use mp_server::outbox::{NewAnalyticsOutbox, OutboxWriter, PostgresOutboxWriter};
+use mp_server::repository::diesel_impl::TenantTx;
+
+TenantTx::run_outbox(&mut connection, tenant_id, |tx| {
+    PostgresOutboxWriter.write_analytics(tx, NewAnalyticsOutbox {
+        event: "UpdateCheck".into(),
+        ts: chrono::Utc::now(),
+        payload: serde_json::json!({
+            "app_id": app_id,
+            "host_app_id": host_app_id,
+            "version_code": 7,
+            "device_hash": normalized_device_hash,
+        }),
+        dedup_key: Some(normalized_event_key),
+    })
+})?;
+```
 
 ## 6. DuckDB 后端
 

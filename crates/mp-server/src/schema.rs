@@ -270,6 +270,14 @@ pub mod mp_analytics {
     }
 
     diesel::table! {
+        mp_analytics.analytics_outbox_key (tenant_id, dedup_key) {
+            tenant_id -> Uuid,
+            dedup_key -> Text,
+            created_at -> Timestamptz,
+        }
+    }
+
+    diesel::table! {
         mp_analytics.backend_state (key) {
             key -> Text,
             value -> Jsonb,
@@ -289,7 +297,12 @@ pub mod mp_analytics {
         }
     }
 
-    diesel::allow_tables_to_appear_in_same_query!(analytics_outbox, backend_state, daily_snapshot,);
+    diesel::allow_tables_to_appear_in_same_query!(
+        analytics_outbox,
+        analytics_outbox_key,
+        backend_state,
+        daily_snapshot,
+    );
 }
 
 pub mod mp_audit {

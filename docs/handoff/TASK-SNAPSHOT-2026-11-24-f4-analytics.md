@@ -14,4 +14,6 @@ RED 在真实构建中触发初始化未实现桩。运行测试覆盖重开后�
 
 12.2 已用 ClickHouse 26.12.1.363 单节点实库验证。RED 在 `launch_replay_does_not_inflate_events_or_materialized_views` 命中 `todo!`。GREEN 中，模拟事件写成功而 `mp_flush_log` 约束拒绝水位推进；重开后用范围更大的批次重放，明细和启动视图均为 7 条贡献，DAU 为 1 个设备，最终水位 30。单节点启用服务端 dedup，ID 摘要区分边界相同的不同批次。两个分析 feature 同开，ClickHouse 实库合同 2 例通过，带独立 PG17 fixture 的 `mp-server --lib` 347 例通过。24.x 容器和副本切换未验收。
 
-下一阶段处理六项指标查询与 SA-05 双后端对照。PostgreSQL flusher 还需按实际处理 ID 标记，f2 14.2 继续跟踪完整 G4。
+10.4 的 CT-24 在 PG17 验证。RED 阶段跨事务重传得到 2 行，预期 1 行。0021 让触发器按租户原子占键，并逐键处理旧 outbox 记录。CT-24 3 项、outbox relay 5 项、分区维护 3 项、迁移合同 16 项已通过。0015 等历史迁移保持原哈希。
+
+下一阶段处理六项指标查询与 SA-05 双后端对照。PostgreSQL flusher 还需按实际处理 ID 标记，联动清理孤立的去重键。f2 14.2 继续跟踪完整 G4。

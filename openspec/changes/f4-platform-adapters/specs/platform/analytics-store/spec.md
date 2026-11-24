@@ -21,7 +21,7 @@
 - **THEN** 启动失败并说明 DuckDB 要求 `MP_ROLE=all`
 
 ### Requirement: 事件经 outbox 写入
-分析事件 SHALL 在业务事务内写 `mp_analytics.analytics_outbox(tenant_id, event, ts, payload, dedup_key)`；`dedup_key` 非空且已存在时 MUST 静默忽略（`ON CONFLICT DO NOTHING`），不报错；业务回滚时不留下事件。
+分析事件 SHALL 在业务事务内写 `mp_analytics.analytics_outbox(tenant_id, event, ts, payload, dedup_key)`；同一租户内 `dedup_key` 非空且已存在时 MUST 静默忽略（`ON CONFLICT DO NOTHING`），不报错；业务回滚时不留下事件和去重键。
 
 #### Scenario: 客户端重传
 - **WHEN** 同一 `dedup_key` 的事件被写入两次

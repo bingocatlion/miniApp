@@ -318,12 +318,15 @@ CREATE SEQUENCE mp_search.generation_seq AS bigint;
 CREATE TABLE mp_search.index_state (tenant_id uuid NOT NULL, index text NOT NULL, watermark bigint NOT NULL DEFAULT 0, rebuild_generation bigint NOT NULL DEFAULT 0,
   last_ok_at timestamptz, PRIMARY KEY (tenant_id, index));
 
-CREATE TABLE mp_analytics.analytics_outbox (id bigserial PRIMARY KEY, tenant_id uuid NOT NULL, event text NOT NULL, ts timestamptz NOT NULL,
+CREATE TABLE mp_analytics.analytics_outbox (id bigserial, tenant_id uuid NOT NULL, event text NOT NULL, ts timestamptz NOT NULL,
   payload jsonb NOT NULL, dedup_key text, created_at timestamptz NOT NULL DEFAULT now(), flushed_at timestamptz, attempts int NOT NULL DEFAULT 0,
-  next_attempt_at timestamptz NOT NULL DEFAULT now());
-CREATE UNIQUE INDEX ux_analytics_dedup ON mp_analytics.analytics_outbox(dedup_key) WHERE dedup_key IS NOT NULL;
+  next_attempt_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (id, created_at)) PARTITION BY RANGE (created_at);
+CREATE UNIQUE INDEX ux_analytics_dedup ON mp_analytics.analytics_outbox(dedup_key, created_at) WHERE dedup_key IS NOT NULL;
 CREATE INDEX ix_analytics_pending ON mp_analytics.analytics_outbox(flushed_at) WHERE flushed_at IS NULL;
 CREATE INDEX ix_analytics_outbox_due ON mp_analytics.analytics_outbox(next_attempt_at, id) WHERE flushed_at IS NULL;
+CREATE TABLE mp_analytics.analytics_outbox_key (tenant_id uuid NOT NULL, dedup_key text NOT NULL, created_at timestamptz NOT NULL,
+  PRIMARY KEY (tenant_id, dedup_key)); -- 0021，由 outbox INSERT 触发器在同一事务中登记
+CREATE INDEX ix_analytics_outbox_key_created_at ON mp_analytics.analytics_outbox_key(created_at);
 CREATE TABLE mp_analytics.backend_state (key text PRIMARY KEY, value jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now()); -- active_backend, dual_write_until, last_flush_id
 CREATE TABLE mp_analytics.daily_snapshot (tenant_id uuid NOT NULL, miniapp_id uuid, host_app_id uuid, day date NOT NULL, metrics jsonb NOT NULL,
   PRIMARY KEY (tenant_id, day, miniapp_id, host_app_id));  -- 看板缓存，分析库不可用时的降级源
