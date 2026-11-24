@@ -19,6 +19,29 @@ const SCOPE_CONCURRENCY: usize = 4;
 const DOCUMENT_CONCURRENCY: usize = 16;
 const TOMBSTONE_TTL_SECS: u32 = 24 * 60 * 60;
 
+#[derive(Clone, Copy)]
+enum Destination<'a> {
+    Published(&'a str),
+    Staged { alias: &'a str, physical: &'a str },
+}
+
+impl<'a> Destination<'a> {
+    /// Returns the live or staged index to mutate.
+    fn index(self) -> &'a str {
+        match self {
+            Self::Published(alias) => alias,
+            Self::Staged { physical, .. } => physical,
+        }
+    }
+
+    /// Selects the stable tombstone namespace shared by index generations.
+    fn alias(self) -> &'a str {
+        match self {
+            Self::Published(alias) | Self::Staged { alias, .. } => alias,
+        }
+    }
+}
+
 /// Sends tenant/index groups concurrently with bounded downstream traffic.
 pub(super) async fn deliver(
     engine: &SearchClient,
@@ -68,6 +91,41 @@ pub(super) fn unavailable(error: &SearchError) -> bool {
     )
 }
 
+/// Applies a complete replay batch to its unpublished physical index.
+pub(super) async fn deliver_staged(
+    engine: &SearchClient,
+    connection: MultiplexedConnection,
+    alias: &str,
+    physical: &str,
+    plan: Plan,
+) -> SearchResult<()> {
+    let Plan {
+        mut dispositions,
+        groups,
+    } = plan;
+    if groups.len() > 1 {
+        return Err(SearchError::InvalidSchemaError(
+            "rebuild batch contains more than one tenant index".into(),
+        ));
+    }
+    for jobs in groups.into_values() {
+        let destination = Destination::Staged { alias, physical };
+        for row in apply_jobs(engine, connection.clone(), destination, jobs).await? {
+            dispositions[row] = RowDisposition::Applied;
+        }
+    }
+    if dispositions
+        .iter()
+        .any(|outcome| matches!(outcome, RowDisposition::Retry))
+    {
+        return Err(SearchError::EngineApiError {
+            code: 422,
+            message: "replacement search index rejected a projection batch".into(),
+        });
+    }
+    Ok(())
+}
+
 /// Redacts Redis endpoint and credential information.
 fn redis_unavailable(_: redis::RedisError) -> SearchError {
     SearchError::ConnectionError("search tombstone storage unavailable".into())
@@ -83,15 +141,7 @@ async fn ensure_alias(
     tenant: Uuid,
 ) -> SearchResult<()> {
     if let Some(target) = engine.get_alias(alias).await? {
-        let suffix = target
-            .strip_prefix(alias)
-            .and_then(|value| value.strip_prefix("_g"));
-        if suffix.and_then(|value| value.parse::<u64>().ok()).is_some() {
-            return Ok(());
-        }
-        return Err(SearchError::InvalidSchemaError(
-            "search alias target disagrees with its tenant index".into(),
-        ));
+        return alias_generation(alias, &target).map(|_| ());
     }
 
     let schema = projection_schema(kind, prefix, tenant, 0, locales)?;
@@ -100,6 +150,19 @@ async fn ensure_alias(
         Err(error) => return Err(error),
     }
     engine.swap_alias(alias, &schema.name).await
+}
+
+/// Validates and reads the generation of a tenant alias target.
+pub(super) fn alias_generation(alias: &str, target: &str) -> SearchResult<u64> {
+    target
+        .strip_prefix(alias)
+        .and_then(|value| value.strip_prefix("_g"))
+        .and_then(|value| value.parse().ok())
+        .ok_or_else(|| {
+            SearchError::InvalidSchemaError(
+                "search alias target disagrees with its tenant index".into(),
+            )
+        })
 }
 
 /// Checks eligible operations, sends each operation class in bulk, and collects confirmed rows.
@@ -119,13 +182,22 @@ async fn apply_group(
         }
         return Ok(Vec::new());
     }
+    apply_jobs(engine, conn, Destination::Published(&alias), jobs).await
+}
+
+/// Sends a batch to either the current alias or a replacement physical index.
+async fn apply_jobs(
+    engine: &SearchClient,
+    conn: MultiplexedConnection,
+    destination: Destination<'_>,
+    jobs: Vec<Work>,
+) -> SearchResult<Vec<usize>> {
     let mut checked = stream::iter(jobs)
         .map(|work| {
-            let alias = &alias;
             let connection = conn.clone();
             async move {
                 let row = work.row;
-                (row, prepare(engine, connection, alias, work).await)
+                (row, prepare(engine, connection, destination, work).await)
             }
         })
         .buffer_unordered(DOCUMENT_CONCURRENCY);
@@ -141,8 +213,18 @@ async fn apply_group(
             Err(_) => {}
         }
     }
-    applied.extend(send_bulk(upserts, |docs| engine.add_documents(&alias, docs)).await?);
-    applied.extend(send_bulk(deletes, |ids| engine.delete_documents(&alias, ids)).await?);
+    applied.extend(
+        send_bulk(upserts, |docs| {
+            engine.add_documents(destination.index(), docs)
+        })
+        .await?,
+    );
+    applied.extend(
+        send_bulk(deletes, |ids| {
+            engine.delete_documents(destination.index(), ids)
+        })
+        .await?,
+    );
     Ok(applied)
 }
 
@@ -150,21 +232,22 @@ async fn apply_group(
 async fn prepare(
     engine: &SearchClient,
     mut conn: MultiplexedConnection,
-    alias: &str,
+    destination: Destination<'_>,
     work: Work,
 ) -> SearchResult<Option<DocumentChange>> {
     let doc_id = work.id.to_string();
-    let key = tombstone_key(alias, work.id);
+    let key = tombstone_key(destination.alias(), work.id);
+    let staged = matches!(destination, Destination::Staged { .. });
     let marker: Option<i64> = redis::cmd("GET")
         .arg(&key)
         .query_async(&mut conn)
         .await
         .map_err(redis_unavailable)?;
-    if marker.is_some_and(|generation| generation > work.generation) {
+    if !staged && marker.is_some_and(|generation| generation > work.generation) {
         return Ok(None);
     }
     let existing =
-        match engine.get_document(alias, &doc_id).await {
+        match engine.get_document(destination.index(), &doc_id).await {
             Ok(value) => Some(value.get("generation").and_then(Value::as_i64).ok_or_else(
                 || {
                     SearchError::SerializationError(
@@ -175,13 +258,21 @@ async fn prepare(
             Err(SearchError::DocumentNotFoundError { .. }) => None,
             Err(error) => return Err(error),
         };
-    if existing.is_some_and(|generation| generation >= work.generation) {
+    if let Some(marker) = marker.filter(|marker| staged && *marker >= work.generation) {
+        return Ok(existing
+            .is_some_and(|generation| generation <= marker)
+            .then_some(DocumentChange::Delete { id: work.id }));
+    }
+    let staged_delete = staged && matches!(&work.change, Ok(DocumentChange::Delete { .. }));
+    if existing.is_some_and(|generation| {
+        generation > work.generation || (generation == work.generation && !staged_delete)
+    }) {
         return Ok(None);
     }
     let change = work.change?;
     match change {
         DocumentChange::Upsert { .. } if marker == Some(work.generation) => return Ok(None),
-        DocumentChange::Delete { .. } => {
+        DocumentChange::Delete { .. } if !staged => {
             if existing.is_none() && marker == Some(work.generation) {
                 return Ok(None);
             }
@@ -189,7 +280,7 @@ async fn prepare(
                 return Ok(None);
             }
         }
-        DocumentChange::Upsert { .. } => {}
+        _ => {}
     }
     Ok(Some(change))
 }

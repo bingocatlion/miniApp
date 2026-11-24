@@ -87,6 +87,11 @@ impl MeilisearchAdapter {
             {
                 Err(SearchError::IndexAlreadyExistsError(index.into()))
             }
+            Ok(Task::Failed { content })
+                if content.error.error_code == ErrorCode::IndexNotFound =>
+            {
+                Err(SearchError::IndexNotFoundError(index.into()))
+            }
             Ok(Task::Failed { content }) => Err(map_error_response(content.error)),
             Err(error) => Err(map_engine_error(error)),
             Ok(_) => Err(SearchError::EngineApiError {
@@ -228,11 +233,13 @@ impl SearchEngineAdapter for MeilisearchAdapter {
     #[cfg(feature = "search-meilisearch")]
     async fn delete_index(&self, name: &str) -> SearchResult<()> {
         match self.client.delete_index(name).await {
-            Ok(_) => Ok(()),
-            Err(e) => Err(SearchError::EngineApiError {
-                code: 500,
-                message: e.to_string(),
-            }),
+            Ok(task) => self.wait_for_task(name, task).await,
+            Err(MeilisearchError::Meilisearch(error))
+                if error.error_code == ErrorCode::IndexNotFound =>
+            {
+                Err(SearchError::IndexNotFoundError(name.into()))
+            }
+            Err(error) => Err(map_engine_error(error)),
         }
     }
 

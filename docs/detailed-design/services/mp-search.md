@@ -208,6 +208,15 @@ let high = rebuild_checkpoint(&mut connection)?;
 let replay = rebuild_changes(&mut connection, tenant_id, index, start, high)?;
 ```
 
+`SearchRebuilder::prepare` 用重建 worker 的租约构建未发布的物理索引并返回已追平的水位。每批复用常规投影构建和引擎投递，分别按物理名写入新索引和按稳定别名读取 Redis 墓碑。Redis 检查通过后才开始建立物理索引。暂存数据投递失败时，由当前租约持有者检查别名并清理尚未发布的代。
+
+```rust,ignore
+use mp_server::search::rebuild::SearchRebuilder;
+
+let builder = SearchRebuilder::new(engine, redis, index_prefix, locales);
+let replayed_through = builder.prepare(&worker_context, tenant_id, index, generation).await?;
+```
+
 ## 7. 查询
 
 ### 7.1 终端 `DistSearch::search(host_ctx, q, lang, cursor, limit)`

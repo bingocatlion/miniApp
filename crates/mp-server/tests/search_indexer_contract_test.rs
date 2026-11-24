@@ -22,12 +22,13 @@ use mp_server::{
     monitoring::{self, SystemMetrics},
     search::{
         client::SearchClient, config::SearchBackend, error::SearchError, indexer::SearchIndexer,
-        schema::projection_schema,
+        rebuild::SearchRebuilder, schema::projection_schema,
     },
     search_index::IndexKind,
     worker::{Worker, WorkerCtx},
 };
 use serde_json::json;
+use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -162,8 +163,16 @@ async fn assert_generation_delivery(engine: Arc<SearchClient>, ctx: WorkerCtx) {
     assert!((86_390..=86_400).contains(&ttl), "{ttl}");
 }
 
-/// Proxies the disposable engine and counts only document delete requests.
-fn observed_typesense() -> (String, String, Arc<AtomicUsize>, Server) {
+struct ImportGate {
+    path: String,
+    reject: bool,
+    arrived: Notify,
+    release: Notify,
+    imports: AtomicUsize,
+}
+
+/// Proxies the disposable engine and optionally pauses the first import into the staged index.
+fn observed_typesense(gate: Option<Arc<ImportGate>>) -> (String, String, Arc<AtomicUsize>, Server) {
     let (upstream, key) = endpoint("TYPESENSE");
     let deletes = Arc::new(AtomicUsize::new(0));
     let recorded = deletes.clone();
@@ -174,13 +183,26 @@ fn observed_typesense() -> (String, String, Arc<AtomicUsize>, Server) {
         let upstream = upstream.clone();
         let recorded = recorded.clone();
         let client = client.clone();
+        let gate = gate.clone();
         App::new().default_service(web::to(move |req: HttpRequest, body: web::Bytes| {
             let recorded = recorded.clone();
             let upstream = upstream.clone();
             let client = client.clone();
+            let gate = gate.clone();
             async move {
                 if req.method() == "DELETE" && req.path().contains("/documents/") {
                     recorded.fetch_add(1, Ordering::Relaxed);
+                }
+                if let Some(gate) =
+                    gate.filter(|gate| req.method() == "POST" && req.path() == gate.path)
+                {
+                    if gate.imports.fetch_add(1, Ordering::Relaxed) == 0 {
+                        gate.arrived.notify_one();
+                        if gate.reject {
+                            return HttpResponse::ServiceUnavailable().finish();
+                        }
+                        gate.release.notified().await;
+                    }
                 }
                 let method = reqwest::Method::from_bytes(req.method().as_str().as_bytes()).unwrap();
                 let mut forwarded = client
@@ -207,7 +229,7 @@ fn observed_typesense() -> (String, String, Arc<AtomicUsize>, Server) {
 /// Confirms one native delete in the coalesced batch and preserves newer documents.
 #[actix_web::test]
 async fn should_coalesce_and_preserve_newer_typesense_generation() {
-    let (url, key, deletes, server) = observed_typesense();
+    let (url, key, deletes, server) = observed_typesense(None);
     let handle = server.handle();
     let server = actix_web::rt::spawn(server);
     assert_generation_delivery(
@@ -218,6 +240,290 @@ async fn should_coalesce_and_preserve_newer_typesense_generation() {
     assert_eq!(deletes.load(Ordering::Relaxed), 1);
     handle.stop(true).await;
     server.await.unwrap().unwrap();
+}
+
+/// Seeds a tenant, an owner and the rebuild lease next to the regular indexer lease.
+fn rebuild_fixture(tenant: Uuid) -> (WorkerCtx, WorkerCtx) {
+    let indexer = fixture("search_rebuild_native");
+    let mut rebuild = indexer.clone();
+    rebuild.name = "search_rebuild";
+    let mut conn = indexer.pool.get().unwrap();
+    sql_query(
+        "INSERT INTO mp_platform.worker_lease(name, holder, expires_at, fencing)
+         VALUES ('search_rebuild', 'contract', now() + interval '5 minutes', 1)",
+    )
+    .execute(&mut conn)
+    .unwrap();
+    sql_query(
+        "INSERT INTO public.tenants (id, name, domain) VALUES ($1, 'Rebuild', 'rebuild.test')",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .execute(&mut conn)
+    .unwrap();
+    sql_query(
+        "INSERT INTO public.users (id, tenant_id, username, email, password_hash)
+         VALUES (7, $1, 'owner', 'owner@rebuild.test', 'fixture-only')",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .execute(&mut conn)
+    .unwrap();
+    (indexer, rebuild)
+}
+
+/// Stores one organization as the source of a projected document.
+fn add_org(conn: &mut DbConnection, tenant: Uuid, n: u32) {
+    sql_query(
+        "INSERT INTO mp_developer.developer_org (id, tenant_id, org_ref, name, owner_user_id)
+         VALUES ($1, $2, $3, $4, 7)",
+    )
+    .bind::<SqlUuid, _>(Uuid::from_u128(u128::from(n)))
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<Text, _>(format!("org_rebuild_{n}"))
+    .bind::<Text, _>(format!("Org {n}"))
+    .execute(conn)
+    .unwrap();
+}
+
+/// Replays writes during a paused physical import while the current alias remains available.
+#[actix_web::test]
+async fn should_build_a_replacement_while_the_current_index_serves_writes() {
+    let tenant = Uuid::new_v4();
+    let kind = IndexKind::Orgs;
+    let (active_ctx, rebuild_ctx) = rebuild_fixture(tenant);
+    let alias = kind.alias(PREFIX, tenant);
+    let engine = engine("TYPESENSE", SearchBackend::Typesense).await;
+    let schema = projection_schema(kind, PREFIX, tenant, 0, &[]).unwrap();
+    engine.create_index(&schema).await.unwrap();
+    engine.swap_alias(&alias, &schema.name).await.unwrap();
+    {
+        let mut conn = active_ctx.pool.get().unwrap();
+        for n in 1..=16 {
+            add_org(&mut conn, tenant, n);
+            if n <= 15 {
+                enqueue(
+                    &mut conn,
+                    tenant,
+                    Uuid::from_u128(u128::from(n)),
+                    "upsert",
+                    i64::from(n),
+                );
+            }
+        }
+    }
+    let redis = redis_fixture();
+    let mut connection = redis.get_multiplexed_async_connection().await.unwrap();
+    let _: () = redis::cmd("SETEX")
+        .arg(format!("mp:search:tomb:{alias}:{}", Uuid::from_u128(16)))
+        .arg(86_400)
+        .arg(50)
+        .query_async(&mut connection)
+        .await
+        .unwrap();
+    let indexer = SearchIndexer::new(engine.clone(), redis.clone(), PREFIX.into(), Vec::new());
+    assert_eq!(indexer.tick(&active_ctx).await.unwrap(), 15);
+
+    let staged = kind.physical_name(PREFIX, tenant, 1);
+    let gate = Arc::new(ImportGate {
+        path: format!("/collections/{staged}/documents/import"),
+        reject: false,
+        arrived: Notify::new(),
+        release: Notify::new(),
+        imports: AtomicUsize::new(0),
+    });
+    let (url, key, _, server) = observed_typesense(Some(gate.clone()));
+    let handle = server.handle();
+    let server = actix_web::rt::spawn(server);
+    let rebuilding = SearchRebuilder::new(
+        engine_at(&url, &key, SearchBackend::Typesense).await,
+        redis,
+        PREFIX.into(),
+        Vec::new(),
+    );
+    let mut build =
+        tokio::spawn(async move { rebuilding.prepare(&rebuild_ctx, tenant, kind, 1).await });
+    tokio::select! {
+        result = &mut build => panic!("rebuild ended before the first import: {result:?}"),
+        result = tokio::time::timeout(std::time::Duration::from_secs(20), gate.arrived.notified()) => {
+            result.expect("staging import did not arrive");
+        }
+    }
+    assert_eq!(
+        engine.get_alias(&alias).await.unwrap().as_deref(),
+        Some(schema.name.as_str())
+    );
+    assert_eq!(
+        engine
+            .get_document(&alias, &Uuid::from_u128(1).to_string())
+            .await
+            .unwrap()["name"],
+        "Org 1"
+    );
+    {
+        let mut conn = active_ctx.pool.get().unwrap();
+        for n in 1..=10u32 {
+            let id = Uuid::from_u128(u128::from(n));
+            sql_query("UPDATE mp_developer.developer_org SET state = 'tombstoned' WHERE id = $1")
+                .bind::<SqlUuid, _>(id)
+                .execute(&mut conn)
+                .unwrap();
+            enqueue(&mut conn, tenant, id, "delete", 100 + i64::from(n));
+        }
+        for n in 21..=70u32 {
+            add_org(&mut conn, tenant, n);
+            enqueue(
+                &mut conn,
+                tenant,
+                Uuid::from_u128(u128::from(n)),
+                "upsert",
+                100 + i64::from(n),
+            );
+        }
+    }
+    assert_eq!(indexer.tick(&active_ctx).await.unwrap(), 60);
+    gate.release.notify_one();
+    assert_eq!(build.await.unwrap().unwrap(), 75);
+    assert_eq!(
+        engine.get_alias(&alias).await.unwrap().as_deref(),
+        Some(schema.name.as_str())
+    );
+    for n in (1..=10).chain([16]) {
+        assert!(matches!(
+            engine
+                .get_document(&staged, &Uuid::from_u128(n).to_string())
+                .await,
+            Err(SearchError::DocumentNotFoundError { .. })
+        ));
+    }
+    for n in (11..=15).chain(21..=70) {
+        let doc = engine
+            .get_document(&staged, &Uuid::from_u128(n).to_string())
+            .await
+            .unwrap();
+        assert_eq!(doc["name"], format!("Org {n}"));
+    }
+    handle.stop(true).await;
+    server.await.unwrap().unwrap();
+}
+
+/// A failed physical import removes its staging index and leaves the published alias intact.
+#[actix_web::test]
+async fn should_discard_staged_index_when_the_engine_rejects_an_import() {
+    let tenant = Uuid::new_v4();
+    let (_, ctx) = rebuild_fixture(tenant);
+    let kind = IndexKind::Orgs;
+    let alias = kind.alias(PREFIX, tenant);
+    let engine = engine("TYPESENSE", SearchBackend::Typesense).await;
+    let old = projection_schema(kind, PREFIX, tenant, 0, &[]).unwrap();
+    engine.create_index(&old).await.unwrap();
+    engine.swap_alias(&alias, &old.name).await.unwrap();
+    {
+        let mut conn = ctx.pool.get().unwrap();
+        for n in 1..=2 {
+            add_org(&mut conn, tenant, n);
+        }
+    }
+    let staged = kind.physical_name(PREFIX, tenant, 1);
+    let gate = Arc::new(ImportGate {
+        path: format!("/collections/{staged}/documents/import"),
+        reject: true,
+        arrived: Notify::new(),
+        release: Notify::new(),
+        imports: AtomicUsize::new(0),
+    });
+    let (url, key, _, server) = observed_typesense(Some(gate.clone()));
+    let handle = server.handle();
+    let server = actix_web::rt::spawn(server);
+    let rebuilding = SearchRebuilder::new(
+        engine_at(&url, &key, SearchBackend::Typesense).await,
+        redis_fixture(),
+        PREFIX.into(),
+        Vec::new(),
+    );
+    assert!(rebuilding.prepare(&ctx, tenant, kind, 1).await.is_err());
+    assert_eq!(gate.imports.load(Ordering::Relaxed), 1);
+    assert_eq!(
+        engine.get_alias(&alias).await.unwrap().as_deref(),
+        Some(old.name.as_str())
+    );
+    let response = reqwest::Client::new()
+        .get(format!("{url}/collections/{staged}"))
+        .header("X-TYPESENSE-API-KEY", key)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::NOT_FOUND);
+    handle.stop(true).await;
+    server.await.unwrap().unwrap();
+}
+
+/// Retries an interrupted replacement and rejects an attempt to replace a published generation.
+#[cfg(feature = "search-meilisearch")]
+#[tokio::test]
+async fn should_rebuild_stale_meilisearch_staging_without_mutating_the_active_index() {
+    let tenant = Uuid::new_v4();
+    let (_, ctx) = rebuild_fixture(tenant);
+    let kind = IndexKind::Orgs;
+    let alias = kind.alias(PREFIX, tenant);
+    let engine = engine("MEILISEARCH", SearchBackend::Meilisearch).await;
+    let old = projection_schema(kind, PREFIX, tenant, 0, &[]).unwrap();
+    engine.create_index(&old).await.unwrap();
+    engine.swap_alias(&alias, &old.name).await.unwrap();
+    let replacement = projection_schema(kind, PREFIX, tenant, 1, &[]).unwrap();
+    engine.create_index(&replacement).await.unwrap();
+    let orphan = Uuid::from_u128(99);
+    engine
+        .add_documents(
+            &replacement.name,
+            vec![json!({
+                "id": orphan, "name": "Partial rebuild data", "generation": 1,
+            })],
+        )
+        .await
+        .unwrap();
+    add_org(&mut ctx.pool.get().unwrap(), tenant, 1);
+    let rebuilding =
+        SearchRebuilder::new(engine.clone(), redis_fixture(), PREFIX.into(), Vec::new());
+    assert_eq!(rebuilding.prepare(&ctx, tenant, kind, 1).await.unwrap(), 0);
+    assert_eq!(
+        engine.get_alias(&alias).await.unwrap().as_deref(),
+        Some(old.name.as_str())
+    );
+    let doc_id = Uuid::from_u128(1).to_string();
+    assert_eq!(
+        engine
+            .get_document(&replacement.name, &doc_id)
+            .await
+            .unwrap()["name"],
+        "Org 1"
+    );
+    assert!(matches!(
+        engine
+            .get_document(&replacement.name, &orphan.to_string())
+            .await,
+        Err(SearchError::DocumentNotFoundError { .. })
+    ));
+    engine.swap_alias(&alias, &replacement.name).await.unwrap();
+    assert!(rebuilding.prepare(&ctx, tenant, kind, 1).await.is_err());
+    assert_eq!(
+        engine.get_document(&alias, &doc_id).await.unwrap()["name"],
+        "Org 1"
+    );
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let redis_url = format!("redis://{}", listener.local_addr().unwrap());
+    drop(listener);
+    let unavailable = SearchRebuilder::new(
+        engine.clone(),
+        redis::Client::open(redis_url).unwrap(),
+        PREFIX.into(),
+        Vec::new(),
+    );
+    assert!(unavailable.prepare(&ctx, tenant, kind, 2).await.is_err());
+    let next = kind.physical_name(PREFIX, tenant, 2);
+    assert!(matches!(
+        engine.get_document(&next, &doc_id).await,
+        Err(SearchError::IndexNotFoundError(_))
+    ));
 }
 
 /// Exercises the same worker behavior through native Meilisearch task acknowledgements.

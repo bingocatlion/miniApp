@@ -8,12 +8,10 @@ use tokio::runtime::Handle;
 
 use super::{
     client::SearchClient,
+    delivery, plan,
     queue::{self, BatchDisposition, MAX_SEARCH_BATCH},
 };
 use crate::worker::{Worker, WorkerCtx, WorkerError};
-
-mod delivery;
-mod plan;
 
 const DELIVERY_TIMEOUT: Duration = Duration::from_secs(18);
 

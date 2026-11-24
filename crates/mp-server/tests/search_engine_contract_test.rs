@@ -60,6 +60,43 @@ async fn create_title_index(adapter: &dyn SearchEngineAdapter, name: &str) {
     adapter.create_index(&schema).await.unwrap();
 }
 
+/// Confirms native deletion before a physical name can be reused.
+async fn assert_index_deletion_receipt(adapter: &dyn SearchEngineAdapter) {
+    let name = format!("mp_delete_receipt_{}", Uuid::new_v4().simple());
+    create_title_index(adapter, &name).await;
+    adapter
+        .add_documents(&name, vec![json!({"id": "receipt", "title": "staged"})])
+        .await
+        .unwrap();
+    adapter.delete_index(&name).await.unwrap();
+    assert!(matches!(
+        adapter.get_document(&name, "receipt").await,
+        Err(SearchError::DocumentNotFoundError { .. } | SearchError::IndexNotFoundError(_))
+    ));
+    assert!(
+        matches!(
+            adapter.delete_index(&name).await,
+            Err(SearchError::IndexNotFoundError(_))
+        ),
+        "{} must report an absent physical index",
+        adapter.backend_name()
+    );
+    create_title_index(adapter, &name).await;
+    adapter.delete_index(&name).await.unwrap();
+}
+
+/// Validates physical cleanup and repeatable index creation on each native adapter.
+#[tokio::test]
+async fn should_confirm_physical_index_deletion_and_report_missing_index() {
+    let (url, key) = fixture("TYPESENSE");
+    assert_index_deletion_receipt(&typesense_adapter(&url, &key)).await;
+    #[cfg(feature = "search-meilisearch")]
+    {
+        let (url, key) = fixture("MEILISEARCH");
+        assert_index_deletion_receipt(&meilisearch_adapter(&url, &key)).await;
+    }
+}
+
 /// Queries intentionally mixed fixture rows and verifies the engine applies both clauses.
 async fn assert_native_tenant_filter(adapter: &dyn SearchEngineAdapter) {
     let tenant = Uuid::new_v4();

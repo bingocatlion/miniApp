@@ -35,3 +35,4 @@
 | 2026-11-25 | BF-20261125-01 | 混合搜索分支未共享租户条件 | mp-server 搜索适配器 | 关键词与向量请求各自携带字符串过滤条件，适配器合并结果前未统一范围 | SA-02、混合查询范围单测 | [详情](docs/bugfix/BugFix-20261125-search-tenant-filter.md) |
 | 2026-11-25 | BF-20261125-02 | 日文短查询未选中已索引的日文字段 | mp-server 搜索语言检测 | whatlang 把无假名的“天気”识别为中文，适配器也未使用检测字段 | 双引擎本地化查询契约 | [详情](docs/bugfix/BugFix-20261125-search-japanese-field-selection.md) |
 | 2026-11-25 | BF-20261125-03 | Typesense 关键词查询的后续页重复第一页 | mp-server 搜索适配器 | 原生请求将页码固定为 1 | `should_page_distribution_search_on_the_verified_tenant_alias` | [详情](docs/bugfix/BugFix-20261125-typesense-keyword-pagination.md) |
+| 2026-11-25 | BF-20261125-04 | 搜索适配器未确认物理索引删除结果 | mp-server 搜索适配器 | Typesense 将集合缺失映射成 500，Meilisearch 在异步删除完成前返回成功 | 双引擎物理索引删除契约 | [详情](docs/bugfix/BugFix-20261125-search-index-deletion-receipt.md) |

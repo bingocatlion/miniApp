@@ -12,6 +12,11 @@ use crate::{
     search_index::IndexKind,
 };
 
+#[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+mod builder;
+#[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+pub use builder::SearchRebuilder;
+
 #[derive(QueryableByName)]
 struct RebuildGeneration {
     #[diesel(sql_type = BigInt)]

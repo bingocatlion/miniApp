@@ -317,10 +317,10 @@ impl SearchEngineAdapter for TypesenseAdapter {
         };
         match api.delete_collection(params).await {
             Ok(_) => Ok(()),
-            Err(e) => Err(SearchError::EngineApiError {
-                code: 500,
-                message: format!("{:?}", e),
-            }),
+            Err(TypesenseError::ResponseError(response)) if response.status.as_u16() == 404 => {
+                Err(SearchError::IndexNotFoundError(name.into()))
+            }
+            Err(error) => Err(map_engine_error(error)),
         }
     }
 

@@ -1,6 +1,11 @@
 #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
 pub mod client;
 pub mod config;
+#[cfg(all(
+    feature = "diesel-backend",
+    any(feature = "search-typesense", feature = "search-meilisearch")
+))]
+mod delivery;
 #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
 pub mod document;
 pub mod error;
@@ -14,6 +19,11 @@ pub mod filter_safety;
 ))]
 pub mod indexer;
 pub mod models;
+#[cfg(all(
+    feature = "diesel-backend",
+    any(feature = "search-typesense", feature = "search-meilisearch")
+))]
+mod plan;
 #[cfg(all(
     feature = "diesel-backend",
     any(feature = "search-typesense", feature = "search-meilisearch")
