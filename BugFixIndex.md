@@ -26,3 +26,4 @@
 | 2026-11-24 | BF-20261124-09 | IM 带适配器合同漏测及夹具串扰 | mp-server IM 测试与 Rust CI | Cargo 未声明适配器 feature，HTTP 夹具缺会话仓储，重试 worker 共用其他用例的待处理队列 | `run-im-contracts.mjs native`、目标门控与计数单测 | [详情](docs/bugfix/BugFix-20261124-im-runtime-contract-fixtures.md) |
 | 2026-11-24 | BF-20261124-10 | ClickHouse 默认压缩与 Rust 客户端不兼容 | mp-server ClickHouse 分析存储 | 服务端默认使用 ZSTD 压缩块，锁定客户端的响应解码器支持 LZ4 | `analytics_clickhouse_schema_test` | [详情](docs/bugfix/BugFix-20261124-clickhouse-http-compression.md) |
 | 2026-11-24 | BF-20261124-11 | 分析 outbox 跨事务重传重复入库 | PostgreSQL 分析 outbox | 原分区唯一索引含 `created_at`，跨事务的同一业务键可以同时存在 | CT-24、0021 迁移合同 | [详情](docs/bugfix/BugFix-20261124-analytics-outbox-dedup.md) |
+| 2026-11-24 | BF-20261124-12 | 全 feature 严格 Clippy 暴露适配器告警 | mp-server / Rust CI | CI 原先只对默认 feature 执行 Clippy，多个可选模块的告警未进入门禁 | `cargo clippy --locked -p mp-server --all-features -- -D warnings` | [详情](docs/bugfix/BugFix-20261124-all-features-clippy.md) |

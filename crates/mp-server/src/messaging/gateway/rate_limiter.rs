@@ -15,9 +15,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use log::warn;
 use parking_lot::Mutex;
 
-#[cfg(feature = "redis-cache")]
-use redis::Commands;
-
 /// 频控判定结果
 #[derive(Debug, Clone)]
 pub enum RateLimitResult {

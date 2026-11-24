@@ -9,7 +9,7 @@
 //! ScyllaDB Contact Repository 原生实现
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use scylla::client::session::Session;
 use std::sync::Arc;
 

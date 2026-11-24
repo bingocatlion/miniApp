@@ -66,7 +66,7 @@ fn report_row_to_entity(row: ReportRow) -> Result<ReportEntity, RepositoryError>
     let details = row
         .8
         .as_deref()
-        .map(|s| serde_json::from_str(s))
+        .map(serde_json::from_str)
         .transpose()
         .map_err(|e| RepositoryError::Serialization(e.to_string()))?;
     Ok(ReportEntity {

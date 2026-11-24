@@ -444,9 +444,9 @@ impl CasbinRepository for ScyllaCasbinRepository {
                 .into_rows_result()
                 .map_err(|e| RepositoryError::Query(e.to_string()))?;
 
-            for row in rows_result
+            if let Some(row) = rows_result
                 .rows::<(i64,)>()
-                .map_err(|e| RepositoryError::Query(e.to_string()))?
+                .map_err(|e| RepositoryError::Query(e.to_string()))?.next()
             {
                 let (count,) = row.map_err(|e| RepositoryError::Query(e.to_string()))?;
                 return Ok(count > 0);

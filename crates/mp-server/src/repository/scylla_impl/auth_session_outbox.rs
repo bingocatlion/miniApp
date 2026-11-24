@@ -238,8 +238,7 @@ impl ScyllaAuthSessionOutboxRepository {
         self.rows(result)
             .await?
             .into_iter()
-            .filter(|row| row.event_kind.is_some())
-            .next()
+            .find(|row| row.event_kind.is_some())
             .map(Self::event_from_row)
             .transpose()
     }

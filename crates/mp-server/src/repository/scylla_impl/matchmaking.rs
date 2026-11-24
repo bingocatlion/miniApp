@@ -116,7 +116,7 @@ fn row_to_entity(row: MatchmakingRow) -> Result<MatchmakingEntity, RepositoryErr
     let metadata = row
         .metadata
         .as_deref()
-        .map(|s| serde_json::from_str(s))
+        .map(serde_json::from_str)
         .transpose()
         .map_err(|e| RepositoryError::Serialization(e.to_string()))?;
     Ok(MatchmakingEntity {
@@ -145,7 +145,7 @@ fn template_row_to_entity(
     let metadata = row
         .metadata
         .as_deref()
-        .map(|s| serde_json::from_str(s))
+        .map(serde_json::from_str)
         .transpose()
         .map_err(|e| RepositoryError::Serialization(e.to_string()))?;
     Ok(MatchmakingTemplateEntity {
@@ -288,11 +288,11 @@ impl MatchmakingRepository for ScyllaMatchmakingRepository {
             .into_rows_result()
             .map_err(|e| RepositoryError::Query(e.to_string()))?;
 
-        let mut iter = rows
+        let iter = rows
             .rows::<MatchmakingRow>()
             .map_err(|e| RepositoryError::Query(e.to_string()))?;
 
-        while let Some(row) = iter.next() {
+        for row in iter {
             let row = row.map_err(|e| RepositoryError::Query(e.to_string()))?;
             if row.message_id == message_id {
                 return Ok(Some(row_to_entity(row)?));

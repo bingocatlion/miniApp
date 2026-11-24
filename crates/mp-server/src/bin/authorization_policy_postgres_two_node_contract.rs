@@ -89,7 +89,7 @@ mod enabled {
         println!("created pid={} policy_version=1", std::process::id());
     }
 
-    async fn node_a_claim(scope: AuthorizationPolicyScope) {
+    async fn node_a_claim(_scope: AuthorizationPolicyScope) {
         let repository = repository();
         let mut server = server_with_events(Arc::clone(&repository)).await;
         // Start the real lifecycle before the explicit lease probe. The probe

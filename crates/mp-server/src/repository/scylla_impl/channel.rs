@@ -923,7 +923,7 @@ impl ChannelRepository for ScyllaChannelRepository {
                 }
                 channel.title.to_ascii_lowercase().contains(&query_text)
             });
-            items.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+            items.sort_by_key(|item| std::cmp::Reverse(item.updated_at));
             let total = items.len() as i64;
             let page = pagination.page.max(1);
             let page_size = pagination.page_size.max(1);
@@ -1121,7 +1121,7 @@ impl ChannelParticipantRepository for ScyllaChannelParticipantRepository {
                     let row = row.map_err(|e| RepositoryError::Query(e.to_string()))?;
                     items.push(Self::row_to_entity(row)?);
                 }
-                items.sort_by(|a, b| a.joined_at.cmp(&b.joined_at));
+                items.sort_by_key(|a| a.joined_at);
                 let total = items.len() as i64;
                 let page = pagination.page.max(1);
                 let page_size = pagination.page_size.max(1);
@@ -1178,7 +1178,7 @@ impl ChannelParticipantRepository for ScyllaChannelParticipantRepository {
                             .and_then(Self::row_to_entity)
                     })
                     .collect::<Result<Vec<_>, _>>()?;
-                items.sort_by(|left, right| left.joined_at.cmp(&right.joined_at));
+                items.sort_by_key(|left| left.joined_at);
 
                 let total = items.len() as i64;
                 let page = pagination.page.max(1);
@@ -1227,7 +1227,7 @@ impl ChannelParticipantRepository for ScyllaChannelParticipantRepository {
                 {
                     ids.push(row.map_err(|e| RepositoryError::Query(e.to_string()))?);
                 }
-                ids.sort_by(|a, b| b.1.cmp(&a.1));
+                ids.sort_by_key(|item| std::cmp::Reverse(item.1));
                 let mut items = Vec::new();
                 for (channel_id, _) in ids {
                     if let Some(entity) = self.get(channel_id, user_id).await? {
@@ -1289,7 +1289,7 @@ impl ChannelParticipantRepository for ScyllaChannelParticipantRepository {
                     .map_err(|error| RepositoryError::Query(error.to_string()))?
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(|error| RepositoryError::Query(error.to_string()))?;
-                ids.sort_by(|left, right| right.1.cmp(&left.1));
+                ids.sort_by_key(|item| std::cmp::Reverse(item.1));
                 let mut items = Vec::new();
                 for (channel_id, _) in ids {
                     if let Some(entity) = self.get_for_app(app_id, channel_id, user_id).await? {

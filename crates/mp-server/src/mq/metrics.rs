@@ -54,7 +54,7 @@ impl MqOperationType {
 }
 
 /// 操作统计
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct OpStats {
     /// 成功次数
     success_count: AtomicU64,
@@ -137,11 +137,7 @@ impl OpStats {
             success_count: success,
             failure_count: failure,
             total_duration: Duration::from_nanos(total_nanos),
-            avg_duration: if total_count > 0 {
-                Duration::from_nanos(total_nanos / total_count)
-            } else {
-                Duration::ZERO
-            },
+            avg_duration: Duration::from_nanos(total_nanos.checked_div(total_count).unwrap_or(0)),
             min_duration: if min_nanos == u64::MAX {
                 Duration::ZERO
             } else {

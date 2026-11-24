@@ -180,7 +180,7 @@ impl RequestAccess {
             });
         let op = surface
             .and_then(|surface| catalog_operation(req, surface))
-            .unwrap_or_else(|| match path {
+            .unwrap_or(match path {
                 "/api/v1/health/ready" => "health.ready",
                 "/api/v1/health/live" => "health.live",
                 "/api/v1/version" => "platform.version",

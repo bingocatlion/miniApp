@@ -295,37 +295,6 @@ impl From<tokio::time::error::Elapsed> for MqError {
     }
 }
 
-// ==================== 错误扩展 trait ====================
-
-/// 错误扩展 trait，用于添加上下文信息
-pub trait MqErrorExt<T> {
-    /// 附加后端信息
-    fn with_backend(self, backend: impl Into<String>) -> MqResult<T>;
-
-    /// 附加主题信息
-    fn with_topic(self, topic: impl Into<String>) -> MqResult<T>;
-
-    /// 附加上下文信息
-    fn context(self, message: impl Into<String>) -> MqResult<T>;
-}
-
-impl<T> MqErrorExt<T> for MqResult<T> {
-    fn with_backend(self, backend: impl Into<String>) -> MqResult<T> {
-        self.map_err(|e| e.with_backend(backend))
-    }
-
-    fn with_topic(self, topic: impl Into<String>) -> MqResult<T> {
-        self.map_err(|e| e.with_topic(topic))
-    }
-
-    fn context(self, message: impl Into<String>) -> MqResult<T> {
-        self.map_err(|mut e| {
-            e.message = format!("{}: {}", message.into(), e.message);
-            e
-        })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

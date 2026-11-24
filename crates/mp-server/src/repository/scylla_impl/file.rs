@@ -657,7 +657,7 @@ impl FileRepository for ScyllaFileRepository {
                 }
             }
 
-            items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+            items.sort_by_key(|item| std::cmp::Reverse(item.created_at));
             let total = items.len() as i64;
             let offset = pagination.offset() as usize;
             let paged = if offset < items.len() {

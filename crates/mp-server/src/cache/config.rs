@@ -6,10 +6,11 @@ use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 /// Redis 部署模式
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum RedisMode {
     /// 单节点模式
+    #[default]
     Standalone,
 
     /// 哨兵模式
@@ -17,12 +18,6 @@ pub enum RedisMode {
 
     /// 集群模式
     Cluster,
-}
-
-impl Default for RedisMode {
-    fn default() -> Self {
-        Self::Standalone
-    }
 }
 
 /// 哨兵模式配置

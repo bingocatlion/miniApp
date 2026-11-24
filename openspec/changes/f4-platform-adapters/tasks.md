@@ -102,6 +102,7 @@
 - [x] 13.2 哨兵隐私测试：以 `MP_SENTINEL_` 宿主用户 id 与设备 id 走完 outbox → flusher → 两后端，全表扫描无哨兵；验证：L2 `should_not_store_identifiers_in_analytics` 通过
   - 跨事务重复投递只保留两条 outbox 事件。PG17 实测原始哨兵进入 outbox，lease worker 确认两条，DuckDB 2.0.0 和 ClickHouse 26.12.1.363 实库读回两条及预期哈希，逐表全列扫描无哨兵。
 - [ ] 13.3 `--all-features` 编译与 clippy 通过，移除 `testing/strategy.md` 中"analytics-* 允许失败"的 CI 豁免；依赖：f1 任务 2.6（CI 编译矩阵）；验证：CI `cargo check -p mp-server --all-features` 与 `clippy -D warnings` 绿
+  - Rust 1.96 本地全目标编译与全 feature 严格 Clippy 通过。`test-features (all)` 现执行两项检查，分析作业使用严格脚本。Rust workflow 当前被禁用，远端验收待完成。
 
 ## 14. G4 闸口：全部适配器过契约测试（第 14 周，BE1、BE2）
 - [ ] 14.1 汇总运行存储、缓存（三模式）、消息总线（两后端）、审计（CT-20）、搜索（两引擎、CT-23、SA-01 – SA-04）、分析（CT-24、SA-05）、上传会话（CT-34、CT-25）契约测试；验证：CI 任务 `g4-adapters` 全绿并归档报告

@@ -415,12 +415,8 @@ fn decode_queue_item(raw: &str) -> Result<UpdateMessage, UpdatesStorageError> {
         event_id: item.event_id,
         update,
 
-        pts_count: item
-            .pts_count
-            .unwrap_or_else(|| if item.pts > 0 { 1 } else { 0 }),
-        qts_count: item
-            .qts_count
-            .unwrap_or_else(|| if item.qts > 0 { 1 } else { 0 }),
+        pts_count: item.pts_count.unwrap_or(if item.pts > 0 { 1 } else { 0 }),
+        qts_count: item.qts_count.unwrap_or(if item.qts > 0 { 1 } else { 0 }),
         target_device_id: item.target_device_id,
         account_seq: item.account_seq,
         delivery_seq: item.delivery_seq,

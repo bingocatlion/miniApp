@@ -169,6 +169,8 @@ fixture 由 `scripts/fixtures/gen-packages.mjs` 生成并提交；`cargo fuzz` �
 | SA-06 | `analytics_fallback_test` | 后端停止 → 读 `daily_snapshot`，`details.partial=true` |
 | SA-07 | `events_batch_test` | 500 条通过、501 条 1001；签名校验；租户隔离 |
 
+Rust workflow 的 `analytics-parity` 使用 ClickHouse `analytics` compose profile 和一次性 PG17，执行 SA-05、CT-24、后端 schema、flusher 隐私哨兵和就绪探针契约。`test-features (all)` 对全部 `mp-server` 目标进行编译检查，并把全 feature 的 Clippy 告警作为错误处理。
+
 ## 9. SDK 测试目录（ID 定义在各 SDK 文档，本表只登记归属）
 
 | 范围 | ID | 定义处 |

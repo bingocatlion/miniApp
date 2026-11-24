@@ -233,7 +233,7 @@ impl SearchEngineAdapter for MeilisearchAdapter {
         let index = self.client.index(index_name);
         match index.get_document(id).await {
             Ok(doc) => Ok(doc),
-            Err(e) => Err(SearchError::DocumentNotFoundError {
+            Err(_) => Err(SearchError::DocumentNotFoundError {
                 index: index_name.to_string(),
                 id: id.to_string(),
             }),
@@ -285,7 +285,7 @@ impl SearchEngineAdapter for MeilisearchAdapter {
         match query.execute().await {
             Ok(res) => Ok(SearchResponse {
                 hits: res.hits.into_iter().map(|s| s.result).collect(),
-                total_hits: res.estimated_total_hits.unwrap_or(0) as usize,
+                total_hits: res.estimated_total_hits.unwrap_or(0),
                 page: request.page,
                 per_page: request.per_page,
                 took_ms: res.processing_time_ms as u64,
@@ -337,7 +337,7 @@ impl SearchEngineAdapter for MeilisearchAdapter {
 
             // Add threshold/similarity threshold if provided
             if let Some(th) = _query.threshold {
-                if th.is_finite() && th >= 0.0 && th <= 1.0 {
+                if th.is_finite() && (0.0..=1.0).contains(&th) {
                     body["attributesToRetrieve"] = json!(["*"]); // Ensure we get the score
                                                                  // Note: threshold filtering may need to be done client-side
                                                                  // as Meilisearch returns scores that can be filtered

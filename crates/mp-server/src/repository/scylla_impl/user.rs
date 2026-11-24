@@ -38,22 +38,8 @@ impl ScyllaUserRepository {
         result
     }
 
-    fn row_to_entity(
-        row: (
-            i64,
-            Uuid,
-            String,
-            String,
-            String,
-            Option<String>,
-            Option<String>,
-            Option<String>,
-            bool,
-            DateTime<Utc>,
-            DateTime<Utc>,
-            Option<DateTime<Utc>>,
-        ),
-    ) -> Option<UserEntity> {
+    /// 转换查询结果并过滤软删除行。
+    fn row_to_entity(row: UserRow) -> Option<UserEntity> {
         let (
             id,
             tenant_id,
@@ -215,6 +201,7 @@ impl ScyllaUserRepository {
     }
 }
 
+/// Scylla 用户查询返回的列顺序。
 type UserRow = (
     i64,
     Uuid,
@@ -484,7 +471,7 @@ impl UserRepository for ScyllaUserRepository {
                 }
             }
 
-            items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+            items.sort_by_key(|item| std::cmp::Reverse(item.created_at));
 
             let total = items.len() as i64;
             let offset = pagination.offset() as usize;

@@ -2,7 +2,7 @@
 //!
 //! 提供 Redis 缓存操作的可观测性指标
 
-use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
@@ -116,7 +116,7 @@ impl CacheMetrics {
     }
 
     /// 记录命令开始
-    pub fn start_command(&self) -> CommandTimer {
+    pub fn start_command(&self) -> CommandTimer<'_> {
         self.total_commands.fetch_add(1, Ordering::Relaxed);
         CommandTimer {
             start: Instant::now(),
@@ -339,92 +339,6 @@ impl<'a> CommandTimer<'a> {
     /// 获取已经过的时间
     pub fn elapsed(&self) -> Duration {
         self.start.elapsed()
-    }
-}
-
-/// Prometheus 格式导出器
-#[derive(Debug)]
-pub struct PrometheusExporter<'a> {
-    metrics: &'a CacheMetrics,
-    prefix: String,
-}
-
-impl<'a> PrometheusExporter<'a> {
-    /// 创建新的导出器
-    pub fn new(metrics: &'a CacheMetrics, prefix: &str) -> Self {
-        Self {
-            metrics,
-            prefix: prefix.to_string(),
-        }
-    }
-
-    /// 导出为 Prometheus 格式
-    pub async fn export(&self) -> String {
-        let latency = self.metrics.get_latency_summary().await;
-        let p = &self.prefix;
-
-        let mut output = String::new();
-
-        // 命令指标
-        output.push_str(&format!(
-            "# HELP {p}_commands_total Total number of Redis commands\n"
-        ));
-        output.push_str(&format!("# TYPE {p}_commands_total counter\n"));
-        output.push_str(&format!(
-            "{p}_commands_total {}\n",
-            self.metrics.get_total_commands()
-        ));
-
-        output.push_str(&format!(
-            "{p}_commands_successful_total {}\n",
-            self.metrics.get_successful_commands()
-        ));
-        output.push_str(&format!(
-            "{p}_commands_failed_total {}\n",
-            self.metrics.get_failed_commands()
-        ));
-
-        // 缓存命中率
-        output.push_str(&format!("# HELP {p}_cache_hits_total Total cache hits\n"));
-        output.push_str(&format!("# TYPE {p}_cache_hits_total counter\n"));
-        output.push_str(&format!(
-            "{p}_cache_hits_total {}\n",
-            self.metrics.cache_hits.load(Ordering::Relaxed)
-        ));
-        output.push_str(&format!(
-            "{p}_cache_misses_total {}\n",
-            self.metrics.cache_misses.load(Ordering::Relaxed)
-        ));
-
-        // 延迟指标
-        output.push_str(&format!(
-            "# HELP {p}_latency_ms Command latency in milliseconds\n"
-        ));
-        output.push_str(&format!("# TYPE {p}_latency_ms summary\n"));
-        output.push_str(&format!(
-            "{p}_latency_ms{{quantile=\"0.5\"}} {:.3}\n",
-            latency.p50_ms
-        ));
-        output.push_str(&format!(
-            "{p}_latency_ms{{quantile=\"0.95\"}} {:.3}\n",
-            latency.p95_ms
-        ));
-        output.push_str(&format!(
-            "{p}_latency_ms{{quantile=\"0.99\"}} {:.3}\n",
-            latency.p99_ms
-        ));
-
-        // 连接指标
-        output.push_str(&format!(
-            "{p}_connection_successes_total {}\n",
-            self.metrics.connection_successes.load(Ordering::Relaxed)
-        ));
-        output.push_str(&format!(
-            "{p}_connection_failures_total {}\n",
-            self.metrics.connection_failures.load(Ordering::Relaxed)
-        ));
-
-        output
     }
 }
 

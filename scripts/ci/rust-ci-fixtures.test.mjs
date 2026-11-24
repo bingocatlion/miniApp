@@ -21,3 +21,26 @@ test('the IM runtime gate uses real NATS and Scylla fixtures for the full invent
   assert.match(section, /MP_TEST_ENV_SCYLLA: ['"]1['"]/);
   assert.match(section, /scripts\/migrate\/test-env\.sh run -- node scripts\/test\/run-im-contracts\.mjs all/);
 });
+
+test('analytics parity provisions both stores and runs strict integration contracts', () => {
+  const section = job('analytics-parity');
+  assert.match(section, /docker compose --profile analytics up -d --wait .*clickhouse/);
+  assert.match(section, /scripts\/migrate\/test-env\.sh run -- scripts\/test\/run-cargo-test-strict\.sh/);
+  assert.match(section, /--features analytics-duckdb,analytics-clickhouse/);
+  for (const target of [
+    'analytics_backend_parity_contract_test',
+    'analytics_clickhouse_schema_test',
+    'analytics_flusher_contract_test',
+    'analytics_outbox_postgres_contract_test',
+    'analytics_runtime_contract_test',
+  ]) {
+    assert.ok(section.includes(`--test ${target}`), `missing ${target}`);
+  }
+  assert.match(section, /if: always\(\)\s+run: docker compose --profile analytics down --volumes/);
+});
+
+test('the full feature matrix denies Clippy warnings', () => {
+  const section = job('test-features');
+  assert.match(section, /name: all\s+args: --all-features/);
+  assert.match(section, /if: matrix\.name == 'all'\s+run: cargo clippy --locked -p mp-server --all-features -- -D warnings/);
+});

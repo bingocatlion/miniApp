@@ -25,11 +25,15 @@ enum AnalyticsStorage {
         last_maintenance: std::sync::atomic::AtomicI32,
     },
     #[cfg(feature = "analytics-clickhouse")]
-    ClickHouse {
-        client: clickhouse::Client,
-        cluster: Option<String>,
-        store: OnceCell<super::ClickHouseAnalyticsStore>,
-    },
+    ClickHouse(Box<ClickHouseStorage>),
+}
+
+/// Client settings and the ClickHouse store initialized on first use.
+#[cfg(feature = "analytics-clickhouse")]
+struct ClickHouseStorage {
+    client: clickhouse::Client,
+    cluster: Option<String>,
+    store: OnceCell<super::ClickHouseAnalyticsStore>,
 }
 
 impl AnalyticsRuntime {
@@ -54,11 +58,11 @@ impl AnalyticsRuntime {
                     .with_database(&options.database)
                     .with_user(&options.user)
                     .with_password(options.password.expose());
-                AnalyticsStorage::ClickHouse {
+                AnalyticsStorage::ClickHouse(Box::new(ClickHouseStorage {
                     client,
                     cluster: options.cluster.clone().filter(|name| !name.is_empty()),
                     store: OnceCell::new(),
-                }
+                }))
             }
             #[allow(unreachable_patterns)]
             _ => {
@@ -102,19 +106,19 @@ impl AnalyticsRuntime {
                 directory, store, ..
             } => Ok(open_duckdb(directory, store).await?),
             #[cfg(feature = "analytics-clickhouse")]
-            AnalyticsStorage::ClickHouse {
-                client,
-                cluster,
-                store,
-            } => Ok(store
+            AnalyticsStorage::ClickHouse(storage) => Ok(storage
+                .store
                 .get_or_try_init(|| async {
-                    super::ClickHouseAnalyticsStore::open(client.clone(), cluster.as_deref())
-                        .await
-                        .map_err(|_| {
-                            AnalyticsError::Connection(
-                                "ClickHouse analytics initialization failed".into(),
-                            )
-                        })
+                    super::ClickHouseAnalyticsStore::open(
+                        storage.client.clone(),
+                        storage.cluster.as_deref(),
+                    )
+                    .await
+                    .map_err(|_| {
+                        AnalyticsError::Connection(
+                            "ClickHouse analytics initialization failed".into(),
+                        )
+                    })
                 })
                 .await?),
         }

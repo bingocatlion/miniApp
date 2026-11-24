@@ -37,3 +37,5 @@ RED 在真实构建中触发初始化未实现桩。运行测试覆盖重开后�
 13.2 已完成。RED 在 PostgreSQL 事务写入和 flusher 确认之后触发双存储扫描桩。GREEN 从新建的 DuckDB 和 ClickHouse 数据库发现表并扫描所有列，核对 `MiniAppLaunch` 与 `ConsoleLogin` 的两条记录和预期 HMAC，未发现 `MP_SENTINEL_`。源 outbox 明确校验了两个原始标识，也验证跨事务重复投递去重。双分析 feature 的严格测试通过 20 项契约，下一步接入 `analytics-parity` CI 作业。
 
 13.1 已接入 Rust workflow。`analytics-parity` 使用项目的 `analytics` compose profile 启动 ClickHouse 24，复用 `test-env.sh` 的一次性 PG17，在严格模式运行 SA-05、CT-24、schema、flusher 及 readiness 合同。作业失败时输出 ClickHouse 日志并清理独立项目的容器与卷。配置和命令已本地核对。远端 GitHub Actions 的 Rust workflow 为 `disabled_manually`，因此 13.1 的 CI 验收仍待完成。
+
+13.3 的本地全 feature 编译和严格 Clippy 已通过。首轮检查在库阶段报告 69 条诊断，修复后保留排序方向、错误行为和公开默认值。消息总线投递保证枚举沿用公开 Rust 名称和序列化值，仅对此枚举保留命名 lint 例外。双后端与 PG17 的 20 项严格契约再次通过，消息队列指标 4 项与 CI 脚本回归 11 项通过。`test-features (all)` 已加入严格 Clippy，远端 CI 证据仍待补齐。排查记录见 [BF-20261124-12](../bugfix/BugFix-20261124-all-features-clippy.md)。

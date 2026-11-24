@@ -11,7 +11,7 @@ use super::{
     error::{MqError, MqResult},
     message::{Message, Offset, ReceivedMessage},
     metrics::{MetricsTimer, MqMetrics, MqOperationType},
-    retry::{ExponentialBackoff, RetryExecutor, RetryStrategy},
+    retry::{ExponentialBackoff, RetryExecutor},
     traits::{HealthCheck, HealthStatus, MessageQueueAdapter, MessageStream, TopicManager},
 };
 
@@ -30,16 +30,12 @@ pub struct MqClient {
 impl MqClient {
     /// 创建新的客户端
     pub async fn new(config: MqConfig) -> MqResult<Self> {
-        config.validate().map_err(|e| MqError::configuration(e))?;
+        config.validate().map_err(MqError::configuration)?;
 
         let mut adapter = create_adapter(&config).await?;
         adapter.connect().await?;
 
-        let metrics = if config.enable_metrics {
-            Arc::new(MqMetrics::new())
-        } else {
-            Arc::new(MqMetrics::new())
-        };
+        let metrics = Arc::new(MqMetrics::new());
 
         metrics.increment_active_connections();
 

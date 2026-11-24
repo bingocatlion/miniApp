@@ -252,35 +252,6 @@ impl<S: RetryStrategy> RetryExecutor<S> {
     }
 }
 
-/// 便捷函数：使用指数退避重试
-pub async fn retry_with_exponential_backoff<F, Fut, T>(
-    max_attempts: u32,
-    operation: F,
-) -> MqResult<T>
-where
-    F: FnMut() -> Fut,
-    Fut: std::future::Future<Output = MqResult<T>>,
-{
-    let strategy = ExponentialBackoff::default().with_jitter(0.1);
-    let executor = RetryExecutor::new(strategy);
-    executor.execute(operation).await
-}
-
-/// 便捷函数：使用固定延迟重试
-pub async fn retry_with_fixed_delay<F, Fut, T>(
-    delay: Duration,
-    max_attempts: u32,
-    operation: F,
-) -> MqResult<T>
-where
-    F: FnMut() -> Fut,
-    Fut: std::future::Future<Output = MqResult<T>>,
-{
-    let strategy = FixedDelay::new(delay, max_attempts);
-    let executor = RetryExecutor::new(strategy);
-    executor.execute(operation).await
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

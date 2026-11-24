@@ -1343,7 +1343,7 @@ impl ScyllaUpdatesBackend {
                 let row =
                     row.map_err(|err| format!("get seq_queue after row decode failed: {err}"))?;
                 let (_seq, _nonce, expires_at, message) = seq_queue_row_to_update_message(row);
-                if expires_at <= now || !message.delivery_seq.is_some_and(|seq| seq > after_seq) {
+                if expires_at <= now || message.delivery_seq.is_none_or(|seq| seq <= after_seq) {
                     continue;
                 }
                 out.push(message);
@@ -1420,7 +1420,7 @@ impl ScyllaUpdatesBackend {
             for row in iter {
                 let (seq, nonce, delivery_seq) =
                     row.map_err(|err| format!("decode seq_queue before row failed: {err}"))?;
-                if !delivery_seq.is_some_and(|seq| seq < before_seq) {
+                if delivery_seq.is_none_or(|seq| seq >= before_seq) {
                     continue;
                 }
                 session
@@ -3419,8 +3419,8 @@ fn seq_queue_row_to_update_message(row: SeqQueueRow) -> (i64, i64, DateTime<Utc>
             pts,
             qts,
             seq,
-            pts_count: pts_count.unwrap_or_else(|| if pts > 0 { 1 } else { 0 }),
-            qts_count: qts_count.unwrap_or_else(|| if qts > 0 { 1 } else { 0 }),
+            pts_count: pts_count.unwrap_or(if pts > 0 { 1 } else { 0 }),
+            qts_count: qts_count.unwrap_or(if qts > 0 { 1 } else { 0 }),
             target_device_id: target_device_id.or(Some(device_id)),
             account_seq,
             delivery_seq,

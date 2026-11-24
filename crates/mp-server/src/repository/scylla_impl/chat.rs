@@ -515,7 +515,7 @@ impl ChatRepository for ScyllaChatRepository {
                 }
             }
 
-            chats.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+            chats.sort_by_key(|item| std::cmp::Reverse(item.updated_at));
             Ok(chats)
         })
         .await
@@ -556,7 +556,7 @@ impl ChatRepository for ScyllaChatRepository {
                         }
                     }
                 }
-                chats.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+                chats.sort_by_key(|item| std::cmp::Reverse(item.updated_at));
                 Ok(chats)
             },
         )
@@ -621,7 +621,7 @@ impl ChatRepository for ScyllaChatRepository {
                 items.push(entity);
             }
 
-            items.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+            items.sort_by_key(|item| std::cmp::Reverse(item.updated_at));
 
             let total = items.len() as i64;
             let page = pagination.page.max(1);
@@ -1044,7 +1044,7 @@ impl ChatParticipantRepository for ScyllaChatParticipantRepository {
                     items.push(Self::row_to_entity(row)?);
                 }
 
-                items.sort_by(|a, b| a.joined_at.cmp(&b.joined_at));
+                items.sort_by_key(|a| a.joined_at);
 
                 let total = items.len() as i64;
                 let page = pagination.page.max(1);
@@ -1100,7 +1100,7 @@ impl ChatParticipantRepository for ScyllaChatParticipantRepository {
                     .map_err(|error| RepositoryError::Query(error.to_string()))?
                     .map(|row| row.map_err(|error| RepositoryError::Query(error.to_string())).and_then(Self::row_to_entity))
                     .collect::<Result<Vec<_>, _>>()?;
-                items.sort_by(|left, right| left.joined_at.cmp(&right.joined_at));
+                items.sort_by_key(|left| left.joined_at);
                 let total = items.len() as i64;
                 let page = pagination.page.max(1);
                 let page_size = pagination.page_size.max(1);

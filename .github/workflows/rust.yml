@@ -112,13 +112,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.96.0
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
       - name: Check mp-server feature combination
         env:
           CARGO_CHECK_ARGS: ${{ matrix.args }}
         run: |
           read -r -a args <<< "$CARGO_CHECK_ARGS"
-          cargo check -p mp-server --all-targets "${args[@]}"
+          cargo check --locked -p mp-server --all-targets "${args[@]}"
+      - name: Lint the full mp-server feature combination
+        if: matrix.name == 'all'
+        run: cargo clippy --locked -p mp-server --all-features -- -D warnings
 
   test-no-default:
     runs-on: ubuntu-24.04

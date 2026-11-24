@@ -28,7 +28,7 @@ fn row_to_entity(row: AdminLogRow) -> Result<AdminLogEventEntity, RepositoryErro
     let action_data = row
         .6
         .as_deref()
-        .map(|s| serde_json::from_str(s))
+        .map(serde_json::from_str)
         .transpose()
         .map_err(|e| RepositoryError::Serialization(e.to_string()))?;
     Ok(AdminLogEventEntity {
@@ -169,7 +169,7 @@ impl AdminLogRepository for ScyllaAdminLogRepository {
                 .collect();
 
             // Already ordered DESC by schema, but ensure consistent ordering.
-            all.sort_by(|a, b| b.id.cmp(&a.id));
+            all.sort_by_key(|item| std::cmp::Reverse(item.id));
 
             let total = all.len() as i64;
             let page = pagination.page.max(1);

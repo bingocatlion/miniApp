@@ -8,38 +8,32 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 /// 消息投递保证级别
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(
+    clippy::enum_variant_names,
+    reason = "Preserve the public delivery guarantee names"
+)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DeliveryGuarantee {
     /// 最多一次（可能丢失）
     AtMostOnce,
     /// 至少一次（可能重复）
+    #[default]
     AtLeastOnce,
     /// 恰好一次（精确一次）
     ExactlyOnce,
 }
 
-impl Default for DeliveryGuarantee {
-    fn default() -> Self {
-        DeliveryGuarantee::AtLeastOnce
-    }
-}
-
 /// 消息优先级
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum MessagePriority {
     /// 低优先级
     Low = 0,
     /// 普通优先级
+    #[default]
     Normal = 5,
     /// 高优先级
     High = 9,
-}
-
-impl Default for MessagePriority {
-    fn default() -> Self {
-        MessagePriority::Normal
-    }
 }
 
 /// 消息状态
@@ -372,6 +366,11 @@ impl Message {
     }
 }
 
+/// 接收后应用可调用一次的异步确认回调。
+type AckCallback = Box<
+    dyn FnOnce() -> futures_util::future::BoxFuture<'static, crate::mq::MqResult<()>> + Send + Sync,
+>;
+
 /// 接收到的消息
 pub struct ReceivedMessage {
     /// 原始消息
@@ -385,17 +384,7 @@ pub struct ReceivedMessage {
     /// 接收时间戳
     pub received_at: u64,
     /// 确认函数
-    ack_fn: Option<
-        Box<
-            dyn FnOnce() -> std::pin::Pin<
-                    Box<
-                        dyn std::future::Future<Output = Result<(), crate::mq::error::MqError>>
-                            + Send,
-                    >,
-                > + Send
-                + Sync,
-        >,
-    >,
+    ack_fn: Option<AckCallback>,
 }
 
 impl std::fmt::Debug for ReceivedMessage {

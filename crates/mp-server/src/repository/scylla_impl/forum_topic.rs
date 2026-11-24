@@ -314,7 +314,7 @@ impl ForumTopicRepository for ScyllaForumTopicRepository {
                     .into_iter()
                     .filter(|v| v.channel_id == channel_id)
                     .collect();
-                items.sort_by(|a, b| a.id.cmp(&b.id));
+                items.sort_by_key(|a| a.id);
 
                 let total = items.len() as i64;
                 let page = pagination.page.max(1);

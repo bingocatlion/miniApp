@@ -829,7 +829,7 @@ fn create_mq_event_bus_instance(
             }
         };
         if let Err(err) =
-            ensure_updates_mq_topic_blocking(&adapter, UPDATES_MQ_TOPIC, request_timeout)
+            ensure_updates_mq_topic_blocking(adapter.as_ref(), UPDATES_MQ_TOPIC, request_timeout)
         {
             log::error!("updates MQ topic init failed: topic={UPDATES_MQ_TOPIC}, error={err}");
             return None;
@@ -914,7 +914,7 @@ fn create_mq_adapter_blocking(
 
 #[cfg(feature = "mq-nats")]
 fn ensure_updates_mq_topic_blocking(
-    adapter: &Box<dyn crate::mq::MessageQueueAdapter>,
+    adapter: &dyn crate::mq::MessageQueueAdapter,
     topic: &str,
     timeout: std::time::Duration,
 ) -> Result<(), String> {

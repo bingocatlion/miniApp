@@ -659,7 +659,7 @@ impl SearchEngineAdapter for TypesenseAdapter {
                                 hits_vals.push(serde_json::to_value(&doc).unwrap_or(Value::Null));
                                 if let Some(dist) = h.vector_distance {
                                     if let Some(id) = doc.get("id").and_then(|v| v.as_str()) {
-                                        vec_scores.insert(id.to_string(), dist as f32);
+                                        vec_scores.insert(id.to_string(), dist);
                                     }
                                 }
                             } else {

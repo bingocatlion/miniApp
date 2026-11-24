@@ -1764,7 +1764,7 @@ impl ScyllaDeviceTokenEndpointRepository {
         if request.expected_version.is_some_and(|version| {
             current
                 .as_ref()
-                .map_or(true, |endpoint| endpoint.version != version)
+                .is_none_or(|endpoint| endpoint.version != version)
         }) {
             return Err(RepositoryError::Validation(
                 "endpoint version conflict".into(),
@@ -2233,7 +2233,7 @@ impl DeviceTokenEndpointRepository for ScyllaDeviceTokenEndpointRepository {
             .map_err(query)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(query)?;
-        for row in rows {
+        if let Some(row) = rows.into_iter().next() {
             if row.tenant_id != scope.tenant_id
                 || row.app_id != scope.app_id
                 || row.key_version != i64::from(scope.key_version)

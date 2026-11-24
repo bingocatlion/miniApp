@@ -335,7 +335,7 @@ impl MessageRepository for ScyllaMessageRepository {
             items.push(Self::row_to_entity(row)?);
         }
 
-        items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        items.sort_by_key(|item| std::cmp::Reverse(item.created_at));
         items.dedup_by(|a, b| a.id == b.id);
 
         let total = items.len() as i64;
@@ -396,7 +396,7 @@ impl MessageRepository for ScyllaMessageRepository {
             items.push(Self::row_to_entity(row)?);
         }
 
-        items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        items.sort_by_key(|item| std::cmp::Reverse(item.created_at));
         items.truncate(limit as usize);
         Ok(items)
         })
@@ -440,7 +440,7 @@ impl MessageRepository for ScyllaMessageRepository {
                     items.push(Self::row_to_entity(row)?);
                 }
 
-                items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+                items.sort_by_key(|item| std::cmp::Reverse(item.created_at));
                 items.truncate(limit as usize);
                 Ok(items)
             },
@@ -488,7 +488,7 @@ impl MessageRepository for ScyllaMessageRepository {
                 }
             }
         }
-        items.sort_by(|left, right| right.created_at.cmp(&left.created_at));
+        items.sort_by_key(|item| std::cmp::Reverse(item.created_at));
         Ok(items)
             },
         )
@@ -583,10 +583,10 @@ impl MessageRepository for ScyllaMessageRepository {
                     let Some(entity) = self.find_by_id(storage_id).await? else { continue; };
                     if entity.app_id != scope.app_id
                         || !Self::history_scope_matches(&entity, &scope)
-                        || !scope.sender_id.is_none_or(|sender_id| entity.sender_id == sender_id)
-                        || !entity.protocol_message_id.is_some_and(|id| id <= scope.max_protocol_message_id)
-                        || !scope.min_timestamp.is_none_or(|min| entity.created_at.timestamp() >= min)
-                        || !scope.max_timestamp.is_none_or(|max| entity.created_at.timestamp() <= max)
+                        || scope.sender_id.is_some_and(|sender_id| entity.sender_id != sender_id)
+                        || entity.protocol_message_id.is_none_or(|id| id > scope.max_protocol_message_id)
+                        || scope.min_timestamp.is_some_and(|min| entity.created_at.timestamp() < min)
+                        || scope.max_timestamp.is_some_and(|max| entity.created_at.timestamp() > max)
                     { continue; }
                 self.session
                     .query_unpaged("DELETE FROM protocol_messages WHERE id = ?", (entity.id,))

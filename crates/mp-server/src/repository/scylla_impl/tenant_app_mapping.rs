@@ -226,7 +226,7 @@ impl TenantAppMappingRepository for ScyllaTenantAppMappingRepository {
             }
             let mut items = hydrated_items;
             apply_filter(&mut items, filter);
-            items.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+            items.sort_by_key(|item| std::cmp::Reverse(item.updated_at));
 
             let total = items.len() as i64;
             let items = items
