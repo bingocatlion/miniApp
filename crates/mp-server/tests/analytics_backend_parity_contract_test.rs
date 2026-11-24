@@ -528,5 +528,33 @@ async fn clickhouse_matches_duckdb_for_the_same_events() {
         ch.query_launches(&invalid).await,
         Err(AnalyticsError::InvalidParams(_))
     ));
+
+    let plans = std::collections::BTreeMap::from([(TENANT, 7.try_into().unwrap())]);
+    let cleanup_at = today.and_hms_opt(0, 0, 0).unwrap().and_utc();
+    assert!(
+        duck.maintain_retention(cleanup_at, &plans)
+            .unwrap()
+            .events_deleted
+            > 0
+    );
+    duck.write_batch_idempotent(&events).unwrap();
+    client
+        .query("OPTIMIZE TABLE mp_events FINAL")
+        .execute()
+        .await
+        .unwrap();
+    assert_eq!(
+        client
+            .query("SELECT count() FROM mp_events WHERE outbox_id = 17")
+            .fetch_one::<u64>()
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        ch.query_launches(&expired).await.unwrap(),
+        duck.query_launches(&expired).unwrap()
+    );
+    assert!(duck.query_launches(&expired).unwrap().is_empty());
     analytics_clickhouse::cleanup(admin, &database).await;
 }

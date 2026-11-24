@@ -80,7 +80,8 @@
   - 本机 DuckDB 实库覆盖提交后重开、同批重放、区间重叠、较小 ID 迟到及水位写失败回滚。PostgreSQL flusher 联调跟踪 10.5。
 - [x] 11.3 实现六个查询（dau、mau、launches、update_funnel、version_distribution、retention）与租户过滤、窗口上限 1001；验证：SA-05 中 DuckDB 部分对 fixture 期望值通过
   - DuckDB 2.0.0 以相同 fixture 通过六项指标、跨租户/宿主/应用隔离、日期范围和第 1001 个分组拒绝。带 PG17 的 `mp-server --lib` 345 项通过。
-- [ ] 11.4 实现每日按租户保留期删除与每周 `CHECKPOINT`；验证：L1 7 天保留套餐事件 8 天后不可见
+- [x] 11.4 实现每日按租户保留期删除与每周 `CHECKPOINT`；验证：L1 7 天保留套餐事件 8 天后不可见
+  - DuckDB 实库验证 7 天界线、逐租户日频、跨重启周频检查点与过期重放。SA-05 对照 ClickHouse 实际 TTL 合并后的查询；定期调用接入 10.5。
 
 ## 12. 分析：ClickHouse 实现（第 12–13 周，BE1）
 - [ ] 12.1 实现 ClickHouse DDL 双模板（单节点 `MergeTree` / 集群 `ReplicatedMergeTree ON CLUSTER`，按月分区、`tenant_id` 首排序键、`retention_days` 列级 TTL、两个物化视图、`mp_flush_log`）；验证：L1 两模板渲染结果列定义一致、单节点容器建表成功
@@ -93,7 +94,7 @@
 
 ## 13. 分析：双后端契约与隐私验收（第 13 周，BE1）
 - [ ] 13.1 运行 SA-05：同一 fixture 在 DuckDB 与 ClickHouse 六指标逐行相等、`dedup_key` 去重一致；验证：CI job `analytics-parity` 绿
-  - 本机完成六指标读写对照与 CT-24 PostgreSQL 去重。留存策略联测及 `analytics-parity` CI 运行仍待验收。
+  - 本机完成六指标读写对照、两端保留清理对照与 CT-24 PostgreSQL 去重。`analytics-parity` CI 运行仍待验收。
 - [ ] 13.2 哨兵隐私测试：以 `MP_SENTINEL_` 宿主用户 id 与设备 id 走完 outbox → flusher → 两后端，全表扫描无哨兵；验证：L2 `should_not_store_identifiers_in_analytics` 通过
 - [ ] 13.3 `--all-features` 编译与 clippy 通过，移除 `testing/strategy.md` 中"analytics-* 允许失败"的 CI 豁免；依赖：f1 任务 2.6（CI 编译矩阵）；验证：CI `cargo check -p mp-server --all-features` 与 `clippy -D warnings` 绿
 

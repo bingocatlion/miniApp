@@ -23,7 +23,7 @@ mod traits;
 #[cfg(feature = "analytics-clickhouse")]
 pub use clickhouse_impl::ClickHouseAnalyticsStore;
 #[cfg(feature = "analytics-duckdb")]
-pub use duckdb_impl::DuckDbAnalyticsStore;
+pub use duckdb_impl::{DuckDbAnalyticsStore, DuckDbMaintenance};
 pub use events::*;
 pub use metrics::*;
 pub use models::*;

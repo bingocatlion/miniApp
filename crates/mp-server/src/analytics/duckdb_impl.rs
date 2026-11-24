@@ -1,4 +1,9 @@
-use std::{collections::HashSet, fs, path::Path, sync::Mutex};
+use std::{
+    collections::{BTreeSet, HashSet},
+    fs,
+    path::Path,
+    sync::Mutex,
+};
 
 use duckdb::{
     params, params_from_iter,
@@ -9,6 +14,8 @@ use duckdb::{
 use super::{events::outbox_batch_bounds, AnalyticsError, AnalyticsOutboxEvent};
 
 mod metrics;
+mod retention;
+pub use retention::DuckDbMaintenance;
 
 const SCHEMA: &str = "
     CREATE TABLE IF NOT EXISTS events (
@@ -27,6 +34,11 @@ const SCHEMA: &str = "
         outbox_id BIGINT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS _meta (k VARCHAR PRIMARY KEY, v VARCHAR);
+    CREATE TABLE IF NOT EXISTS _tenant_retention (
+        tenant_id UUID PRIMARY KEY,
+        cutoff_ms BIGINT NOT NULL,
+        last_run_day INTEGER NOT NULL
+    );
     CREATE INDEX IF NOT EXISTS ix_events_tenant_ts ON events(tenant_id, ts);
     CREATE UNIQUE INDEX IF NOT EXISTS ix_events_outbox_id ON events(outbox_id);
 ";
@@ -62,7 +74,7 @@ impl DuckDbAnalyticsStore {
     /// Probes the local analytics schema through a read-only transaction.
     pub fn health(&self) -> Result<(), AnalyticsError> {
         self.read(|conn| {
-            conn.execute_batch("SELECT 1 FROM events LIMIT 0; SELECT 1 FROM _meta LIMIT 0")
+            conn.execute_batch("SELECT 1 FROM events LIMIT 0; SELECT 1 FROM _meta LIMIT 0; SELECT 1 FROM _tenant_retention LIMIT 0")
         })
     }
 
@@ -105,19 +117,34 @@ impl DuckDbAnalyticsStore {
                     .collect::<duckdb::Result<_>>()?;
             }
 
+            let mut expired = 0;
             if saved_ids.len() < events.len() {
+                let tenants = events
+                    .iter()
+                    .map(|event| event.tenant_id.to_string())
+                    .collect::<BTreeSet<_>>();
+                let progress = retention::load_progress(
+                    &transaction,
+                    tenants.into_iter().collect::<Vec<_>>().join(",").as_str(),
+                )?;
                 let mut appender = transaction.appender("events")?;
                 for event in events
                     .iter()
                     .filter(|event| !saved_ids.contains(&event.outbox_id))
                 {
+                    let tenant_id = event.tenant_id.to_string();
+                    let timestamp_ms = event.timestamp.timestamp_millis();
+                    if progress
+                        .get(&tenant_id)
+                        .is_some_and(|state| timestamp_ms < state.cutoff_ms)
+                    {
+                        expired += 1;
+                        continue;
+                    }
                     let fields = event.kind.fields();
                     appender.append_row(params![
-                        event.tenant_id.to_string(),
-                        Value::Timestamp(
-                            TimeUnit::Microsecond,
-                            event.timestamp.timestamp_millis() * 1000
-                        ),
+                        tenant_id,
+                        Value::Timestamp(TimeUnit::Microsecond, timestamp_ms * 1000),
                         fields.name,
                         event.host_app_id.to_string(),
                         event.app_id.to_string(),
@@ -141,16 +168,17 @@ impl DuckDbAnalyticsStore {
                 )?;
             }
             transaction.commit()?;
-            Ok::<_, duckdb::Error>(saved_ids.len())
+            Ok::<_, duckdb::Error>((saved_ids.len(), expired))
         })();
-        let replayed = write_result.map_err(|_| {
+        let (replayed, expired) = write_result.map_err(|_| {
             AnalyticsError::Write("DuckDB analytics batch transaction failed".into())
         })?;
         tracing::debug!(
             first_id,
             last_id,
-            appended = events.len() - replayed,
+            appended = events.len() - replayed - expired,
             replayed,
+            expired,
             "committed DuckDB analytics batch"
         );
         Ok(())

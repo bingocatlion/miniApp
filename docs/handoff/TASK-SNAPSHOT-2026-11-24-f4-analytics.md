@@ -20,4 +20,6 @@ RED 在真实构建中触发初始化未实现桩。运行测试覆盖重开后�
 
 10.2 和 12.3 的 ClickHouse RED 在 `query ClickHouse active devices` 桩失败。GREEN 中相同事件集的六项指标与 DuckDB 逐项一致，覆盖 UTC 当天的物化视图和可见历史明细、跨租户同散列、D30 已观察结果及 8 天事件的 ClickHouse 读可见性。双分析 feature 同开通过 347 项库测试、3 项 SA-05 合同和 2 项 ClickHouse schema/批写合同。集群和 ClickHouse 24.x 容器仍待实测。
 
-下一阶段完成 DuckDB 保留策略以及两端保留后对照。PostgreSQL flusher 还需按实际处理 ID 标记，联动清理孤立的去重键。f2 14.2 继续跟踪完整 G4。
+11.4 的 RED 在 `apply daily DuckDB retention and weekly checkpoint` 桩失败。DuckDB 2.0.0 通过每租户日频、精确保留界线、检查点周频以及重开和套餐升级后重放。SA-05 对 ClickHouse 明细执行实际 TTL 合并，并对照两端均看不到 8 天前的事件。双 feature 通过 348 项库测试和 5 项实库契约。
+
+下一阶段接入启动校验和 PostgreSQL flusher。flusher 需要逐条标记实际处理 ID、定期调用 DuckDB 保留清理并联动清理孤立去重键。f2 14.2 继续跟踪完整 G4。

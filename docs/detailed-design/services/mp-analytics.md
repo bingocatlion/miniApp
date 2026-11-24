@@ -114,11 +114,14 @@ TenantTx::run_outbox(&mut connection, tenant_id, |tx| {
     version_code BIGINT, target_version_code BIGINT, device_hash VARCHAR, scene INTEGER, locale VARCHAR,
     reason VARCHAR, payload JSON, outbox_id BIGINT NOT NULL);
   CREATE TABLE IF NOT EXISTS _meta (k VARCHAR PRIMARY KEY, v VARCHAR);   -- last_flush_id
+  CREATE TABLE IF NOT EXISTS _tenant_retention (tenant_id UUID PRIMARY KEY, cutoff_ms BIGINT NOT NULL,
+    last_run_day INTEGER NOT NULL);
   CREATE INDEX IF NOT EXISTS ix_events_tenant_ts ON events(tenant_id, ts);
   CREATE UNIQUE INDEX IF NOT EXISTS ix_events_outbox_id ON events(outbox_id);
   ```
 - 写入：每批最多 1000 条按 outbox ID 严格升序排列的归一化事件，允许序号有间隔。Appender 批量追加记录，在同一事务中更新 `_meta.last_flush_id`。与水位交叠的批次通过唯一索引识别已写入 ID。
-- 保留：每日 `DELETE FROM events WHERE ts < now - INTERVAL (retention) DAY`，按租户套餐 `analytics_retention_days` 分组执行；每周 `CHECKPOINT`。
+- 保留：`maintain_retention(now, plans)` 按 UTC 日对传入租户分别执行过期删除，按套餐 `analytics_retention_days` 分组。删除与该租户的清理界线一起提交。恰好位于界线的事件保留。界线持续前移，已越过界线的数据在重放或套餐升级后仍会被丢弃。未传入套餐的租户本次不参与清理。
+- 检查点：首次维护和距上次成功满 7 个 UTC 日执行 `CHECKPOINT`。检查点失败时保留已提交的清理，下一次维护重试检查点。见 [DuckDB CHECKPOINT](https://duckdb.org/docs/2.0/sql/statements/checkpoint)。
 - Parquet 导出：每日 02:00 `COPY (SELECT * FROM events WHERE ts::DATE = yesterday) TO 's3://mp-exports/archive/analytics/date=YYYY-MM-DD/part.parquet' (FORMAT PARQUET)`（`archive/` 前缀保留 13 个月，`ops/deployment.md` §7）（httpfs 扩展，凭据来自存储配置）；用于备份与迁移 ClickHouse（§10）。
 
 `mp_server::analytics::DuckDbAnalyticsStore` 随 `analytics-duckdb` 编译。`open(directory)` 初始化 `events`、`_meta` 和索引，`health()` 通过只读事务检查两个表。初始化的 DDL 在同一事务中提交。
@@ -139,6 +142,8 @@ store.write_batch_idempotent(&[AnalyticsOutboxEvent {
     retention_days: 7.try_into()?,
     kind: MiniAppAnalyticsKind::Launch { scene: Some(1001) },
 }])?;
+let plans = std::collections::BTreeMap::from([(uuid::Uuid::from_u128(1), 7.try_into()?)]);
+store.maintain_retention(chrono::Utc::now(), &plans)?;
 ```
 
 ## 7. ClickHouse 后端
