@@ -62,6 +62,8 @@
 
 上游 `SearchEngineAdapter` 新增 `swap_alias(alias, target)` 和 `get_alias(alias)`。Typesense 使用原生 collection alias。Meilisearch 为每个别名保存指向当前代的元数据索引，使用 `swapIndexes` 原子发布指针，并保留两代文档索引的物理名。文档 `generation` 字段用于防旧覆盖，重建墓碑存 Redis `mp:search:tomb:{index}:{doc_id}`（24h）。Redis 不可用时重建拒绝启动并告警（墓碑不可靠会导致已删除文档回灌）。
 
+搜索两个 worker 始终使用同一个 `CacheKeyspace`，按运行环境转换 Redis 地址。最大代号按十进制字符串比较，读旧值和带 TTL 写新值在单条 Redis 脚本中完成。已有部署可通过显式设置 `REDIS_KEY_PREFIX=mp:` 保留升级期间的墓碑可见性。
+
 ### D-6 过滤构造器包裹上游 `filter_safety`
 
 `FilterBuilder::server(tenant)` 强制首条租户条件，字段为枚举、值正则校验，`build()` 最后再调用上游 `filter_safety::validate`（双重防线）。业务代码无法构造原始过滤字符串（`SearchRequest.filters` 字段改为 `pub(crate)`，只能经构造器设置）。

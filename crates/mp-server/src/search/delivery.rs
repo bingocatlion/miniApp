@@ -1,7 +1,7 @@
 //! Fenced delivery, engine generation checks, and durable delete tombstones.
 
 use futures_util::{stream, StreamExt, TryStreamExt};
-use redis::aio::MultiplexedConnection;
+use mp_infra::cache::{CacheClient, CacheConnection, CacheOperationError};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -17,7 +17,7 @@ use crate::search_index::IndexKind;
 
 const SCOPE_CONCURRENCY: usize = 4;
 const DOCUMENT_CONCURRENCY: usize = 16;
-const TOMBSTONE_TTL_SECS: u32 = 24 * 60 * 60;
+const TOMBSTONE_TTL_SECS: u64 = 24 * 60 * 60;
 
 #[derive(Clone, Copy)]
 enum Destination<'a> {
@@ -45,7 +45,7 @@ impl<'a> Destination<'a> {
 /// Sends tenant/index groups concurrently with bounded downstream traffic.
 pub(super) async fn deliver(
     engine: &SearchClient,
-    redis: &redis::Client,
+    redis: &CacheClient,
     prefix: &str,
     locales: &[String],
     plan: Plan,
@@ -60,10 +60,7 @@ pub(super) async fn deliver(
     if groups.is_empty() {
         return Ok(BatchDisposition::Resolved(dispositions));
     }
-    let conn = redis
-        .get_multiplexed_async_connection()
-        .await
-        .map_err(redis_unavailable)?;
+    let conn = redis.connect().await.map_err(redis_unavailable)?;
     let resolved: Vec<Vec<usize>> = stream::iter(groups)
         .map(|((kind, tenant), jobs)| {
             apply_group(engine, conn.clone(), prefix, locales, kind, tenant, jobs)
@@ -94,7 +91,7 @@ pub(super) fn unavailable(error: &SearchError) -> bool {
 /// Applies a complete replay batch to its unpublished physical index.
 pub(super) async fn deliver_staged(
     engine: &SearchClient,
-    connection: MultiplexedConnection,
+    connection: CacheConnection,
     alias: &str,
     physical: &str,
     plan: Plan,
@@ -127,7 +124,7 @@ pub(super) async fn deliver_staged(
 }
 
 /// Redacts Redis endpoint and credential information.
-fn redis_unavailable(_: redis::RedisError) -> SearchError {
+fn redis_unavailable(_: CacheOperationError) -> SearchError {
     SearchError::ConnectionError("search tombstone storage unavailable".into())
 }
 
@@ -168,7 +165,7 @@ pub(super) fn alias_generation(alias: &str, target: &str) -> SearchResult<u64> {
 /// Checks eligible operations, sends each operation class in bulk, and collects confirmed rows.
 async fn apply_group(
     engine: &SearchClient,
-    conn: MultiplexedConnection,
+    conn: CacheConnection,
     prefix: &str,
     locales: &[String],
     kind: IndexKind,
@@ -188,7 +185,7 @@ async fn apply_group(
 /// Sends a batch to either the current alias or a replacement physical index.
 async fn apply_jobs(
     engine: &SearchClient,
-    conn: MultiplexedConnection,
+    conn: CacheConnection,
     destination: Destination<'_>,
     jobs: Vec<Work>,
 ) -> SearchResult<Vec<usize>> {
@@ -231,18 +228,14 @@ async fn apply_jobs(
 /// Reads both generation guards before staging a native mutation.
 async fn prepare(
     engine: &SearchClient,
-    mut conn: MultiplexedConnection,
+    mut conn: CacheConnection,
     destination: Destination<'_>,
     work: Work,
 ) -> SearchResult<Option<DocumentChange>> {
     let doc_id = work.id.to_string();
     let key = tombstone_key(destination.alias(), work.id);
     let staged = matches!(destination, Destination::Staged { .. });
-    let marker: Option<i64> = redis::cmd("GET")
-        .arg(&key)
-        .query_async(&mut conn)
-        .await
-        .map_err(redis_unavailable)?;
+    let marker: Option<i64> = conn.get(&key).await.map_err(redis_unavailable)?;
     if !staged && marker.is_some_and(|generation| generation > work.generation) {
         return Ok(None);
     }
@@ -292,23 +285,14 @@ fn tombstone_key(alias: &str, id: Uuid) -> String {
 
 /// Stores a monotonic marker before deletion, comparing decimal strings at full i64 precision.
 async fn record_tombstone(
-    conn: &mut MultiplexedConnection,
+    conn: &mut CacheConnection,
     key: &str,
     generation: i64,
 ) -> SearchResult<bool> {
-    redis::cmd("EVAL")
-        .arg(
-            "local old = redis.call('GET', KEYS[1])
-         local new = ARGV[1]
-         if old and (#old > #new or (#old == #new and old > new)) then return 0 end
-         redis.call('SET', KEYS[1], new, 'EX', ARGV[2])
-         return 1",
-        )
-        .arg(1)
-        .arg(key)
-        .arg(generation)
-        .arg(TOMBSTONE_TTL_SECS)
-        .query_async(conn)
+    let generation = u64::try_from(generation).map_err(|_| {
+        SearchError::InvalidSchemaError("search generation must be nonnegative".into())
+    })?;
+    conn.store_maximum(key, generation, Some(TOMBSTONE_TTL_SECS))
         .await
         .map_err(redis_unavailable)
 }

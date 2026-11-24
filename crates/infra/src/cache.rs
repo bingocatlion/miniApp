@@ -5,7 +5,7 @@ use std::num::NonZeroU64;
 #[cfg(feature = "redis")]
 mod connection;
 #[cfg(feature = "redis")]
-pub use connection::{CacheConnection, CacheOperationError};
+pub use connection::{CacheClient, CacheConnection, CacheOperationError};
 
 /// The explicit expiration attached to a cache write.
 pub struct CacheTtl(NonZeroU64);

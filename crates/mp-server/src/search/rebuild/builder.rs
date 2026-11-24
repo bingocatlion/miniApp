@@ -2,7 +2,7 @@
 
 use std::{future::Future, sync::Arc, time::Duration};
 
-use redis::aio::MultiplexedConnection;
+use mp_infra::cache::{CacheClient, CacheConnection, CacheOperationError};
 use tokio::runtime::Handle;
 use uuid::Uuid;
 
@@ -35,7 +35,7 @@ struct Staging {
 /// Builds an unpublished generation from the PostgreSQL source and outbox.
 pub struct SearchRebuilder {
     pub(super) engine: Arc<SearchClient>,
-    redis: redis::Client,
+    redis: CacheClient,
     pub(super) prefix: String,
     pub(super) locales: Arc<[String]>,
 }
@@ -44,7 +44,7 @@ impl SearchRebuilder {
     /// Creates a builder for the selected engine and tenant index namespace.
     pub fn new(
         engine: Arc<SearchClient>,
-        redis: redis::Client,
+        redis: CacheClient,
         prefix: String,
         locales: Vec<String>,
     ) -> Self {
@@ -107,13 +107,11 @@ impl SearchRebuilder {
     }
 
     /// Checks Redis before creating or mutating a staged index.
-    pub(super) async fn ready_redis(&self) -> Result<MultiplexedConnection, WorkerError> {
+    pub(super) async fn ready_redis(&self) -> Result<CacheConnection, WorkerError> {
         let connection = tokio::time::timeout(ENGINE_TIMEOUT, async {
-            let mut connection = self.redis.get_multiplexed_async_connection().await?;
-            redis::cmd("PING")
-                .query_async::<String>(&mut connection)
-                .await?;
-            Ok::<_, redis::RedisError>(connection)
+            let mut connection = self.redis.connect().await?;
+            connection.ping().await?;
+            Ok::<_, CacheOperationError>(connection)
         })
         .await;
         match connection {
@@ -129,7 +127,7 @@ impl SearchRebuilder {
         &self,
         ctx: &WorkerCtx,
         target: &Staging,
-        redis: &MultiplexedConnection,
+        redis: &CacheConnection,
     ) -> Result<i64, WorkerError> {
         let schema = projection_schema(
             target.kind,
@@ -169,7 +167,7 @@ impl SearchRebuilder {
         &self,
         ctx: &WorkerCtx,
         target: &Staging,
-        redis: &MultiplexedConnection,
+        redis: &CacheConnection,
     ) -> Result<(), WorkerError> {
         let mut after = None;
         let (tenant, kind) = (target.tenant, target.kind);
@@ -214,7 +212,7 @@ impl SearchRebuilder {
         &self,
         ctx: &WorkerCtx,
         target: &Staging,
-        redis: &MultiplexedConnection,
+        redis: &CacheConnection,
         mut after: i64,
         through: i64,
     ) -> Result<(), WorkerError> {
@@ -243,7 +241,7 @@ impl SearchRebuilder {
         &self,
         ctx: &WorkerCtx,
         target: &Staging,
-        redis: &MultiplexedConnection,
+        redis: &CacheConnection,
         page: Plan,
     ) -> Result<(), WorkerError> {
         let engine = self.engine.clone();

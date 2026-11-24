@@ -171,6 +171,8 @@ let report = process_due(ctx, Utc::now, move |conn, rows| {
 
 `SEARCH_ENGINE` 选中引擎且 `MP_ROLE` 含 `worker` 或 `all` 时，服务会注册 `search_indexer`。worker 经 `REDIS_URL` 连接墓碑存储，默认 `redis://127.0.0.1:6379`。单轮引擎与 Redis 调用限时 18 秒。Redis 或搜索引擎不可用时，整批按同一方式延迟。事务提交后将新增死信计入 `mp_search_dead_total`。
 
+投递与重建使用 `mp-infra` 的同一缓存连接。逻辑墓碑键 `mp:search:tomb:{alias}:{doc_id}` 按 `REDIS_KEY_PREFIX` 转换，默认以 `mp:{RUN_MODE}:` 开头。墓碑原子保留最大代号并带 24 小时 TTL。已有 worker 在使用旧物理键 `mp:search:tomb:…` 的环境升级时，可将 `REDIS_KEY_PREFIX` 设为 `mp:` 继续读取原有墓碑。更换前缀时，先将仍有效的墓碑及剩余 TTL 迁到新前缀，再切换该环境的投递与重建进程。
+
 `launch_30d` 日更：`daily_snapshot` worker 结束后为每租户写一条 `op=Upsert, doc_id=*` 的批量刷新任务（worker 识别 `*` 为"刷新该租户全部 listed 文档的 launch_30d 字段"，用 Typesense `update` partial）。
 
 ## 6. 重建（带水位）

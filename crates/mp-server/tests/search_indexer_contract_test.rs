@@ -17,6 +17,7 @@ use diesel::{
     sql_types::{BigInt, Bool, Nullable, Text, Uuid as SqlUuid},
     QueryableByName, RunQueryDsl,
 };
+use mp_infra::cache::{CacheClient, CacheKeyspace};
 use mp_server::{
     db::DbConnection,
     monitoring::{self, SystemMetrics},
@@ -83,14 +84,24 @@ async fn engine_at(url: &str, key: &str, backend: SearchBackend) -> Arc<SearchCl
     )
 }
 
-/// Opens the explicitly supplied loopback Redis fixture.
-fn redis_fixture() -> redis::Client {
+/// Resolves the explicitly supplied loopback Redis fixture.
+fn redis_fixture_url() -> String {
     let url = std::env::var("MP_TEST_REDIS_URL").expect("redis fixture URL");
     assert_eq!(
         reqwest::Url::parse(&url).unwrap().host_str(),
         Some("127.0.0.1")
     );
-    redis::Client::open(url).unwrap()
+    url
+}
+
+/// Opens a cache client in the test deployment's keyspace.
+fn cache_at(url: &str) -> CacheClient {
+    CacheClient::open(url, CacheKeyspace::new("staging", None).unwrap()).unwrap()
+}
+
+/// Uses the namespaced cache connection shared by both search workers.
+fn redis_fixture() -> CacheClient {
+    cache_at(&redis_fixture_url())
 }
 
 /// Seeds a due outbox message with a controlled generation.
@@ -151,9 +162,13 @@ async fn assert_generation_delivery(engine: Arc<SearchClient>, ctx: WorkerCtx) {
         .await
         .unwrap();
     assert_eq!(doc["generation"], 9);
-    let mut conn = redis.get_multiplexed_async_connection().await.unwrap();
-    let key = format!("mp:search:tomb:{alias}:{removed}");
-    let generation: i64 = redis::cmd("GET")
+    let mut conn = redis::Client::open(redis_fixture_url())
+        .unwrap()
+        .get_multiplexed_async_connection()
+        .await
+        .unwrap();
+    let key = format!("mp:staging:search:tomb:{alias}:{removed}");
+    let generation: Option<i64> = redis::cmd("GET")
         .arg(&key)
         .query_async(&mut conn)
         .await
@@ -163,8 +178,18 @@ async fn assert_generation_delivery(engine: Arc<SearchClient>, ctx: WorkerCtx) {
         .query_async(&mut conn)
         .await
         .unwrap();
-    assert_eq!(generation, 7);
+    assert_eq!(
+        generation,
+        Some(7),
+        "the worker must use the configured cache keyspace"
+    );
     assert!((86_390..=86_400).contains(&ttl), "{ttl}");
+    let unscoped: bool = redis::cmd("EXISTS")
+        .arg(format!("mp:search:tomb:{alias}:{removed}"))
+        .query_async(&mut conn)
+        .await
+        .unwrap();
+    assert!(!unscoped);
 }
 
 struct ImportGate {
@@ -325,12 +350,13 @@ async fn should_publish_a_rebuild_during_fifty_adds_and_ten_deletes() {
         }
     }
     let redis = redis_fixture();
-    let mut connection = redis.get_multiplexed_async_connection().await.unwrap();
-    let _: () = redis::cmd("SETEX")
-        .arg(format!("mp:search:tomb:{alias}:{}", Uuid::from_u128(16)))
-        .arg(86_400)
-        .arg(50)
-        .query_async(&mut connection)
+    let mut connection = redis.connect().await.unwrap();
+    connection
+        .set(
+            &format!("mp:search:tomb:{alias}:{}", Uuid::from_u128(16)),
+            b"50",
+            Some(86_400),
+        )
         .await
         .unwrap();
     let indexer = SearchIndexer::new(engine.clone(), redis.clone(), PREFIX.into(), Vec::new());
@@ -920,7 +946,7 @@ async fn should_rebuild_stale_meilisearch_staging_without_mutating_the_active_in
     drop(listener);
     let unavailable = SearchRebuilder::new(
         engine.clone(),
-        redis::Client::open(redis_url).unwrap(),
+        cache_at(&redis_url),
         PREFIX.into(),
         Vec::new(),
     );

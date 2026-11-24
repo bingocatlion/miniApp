@@ -3,7 +3,7 @@
 use std::{sync::Arc, time::Duration};
 
 use diesel::PgConnection;
-use redis::aio::MultiplexedConnection;
+use mp_infra::cache::CacheConnection;
 use tokio::runtime::Handle;
 
 use crate::{
@@ -283,7 +283,7 @@ impl Publication {
         &self,
         conn: &mut PgConnection,
         target: &Generation,
-        redis: &MultiplexedConnection,
+        redis: &CacheConnection,
         mut cursor: i64,
         confirmed: &mut bool,
     ) -> Result<i64, RepositoryError> {

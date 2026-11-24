@@ -5419,6 +5419,7 @@ dependencies = [
  "moka",
  "mp-contract",
  "mp-im-protocol",
+ "mp-infra",
  "mp-migrations",
  "mp-observability",
  "mp-server",

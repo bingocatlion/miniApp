@@ -57,3 +57,5 @@
 2026-11-25 完成 5.1。RED 在真实进程确认缺失 `REDIS_URL` 时仍继续初始化，配置有效但连接断开时就绪返回 200 且将 Redis 标成 `disabled`。GREEN 验证启用 Redis 时缺失、非法 URL 或未知模式以 2 退出，错误输出不包含 URL 凭据。受限 PG17 登录的真实 API 进程与原生 Redis 8.12 的 standalone、sentinel、cluster 均验证断线 HTTP 200 和 `degraded`，连接恢复后同一进程报告 `ok`。默认 `mp-server` 套件 1,141 项通过，三项沿用既有忽略配置。Redis 特性回归 817 项通过，13 项旧 Sentinel/Cluster 命令测试按既有拓扑配置忽略。调整后的缓存单测和两种启动配置套件复测通过。Redis 特性全目标严格 Clippy 和 OpenSpec 校验通过。F4 进度 42/63。 [BF-20261125-20](../bugfix/BugFix-20261125-redis-readiness-wiring.md)
 
 2026-11-25 完成 5.2 的缓存策略与写入入口。RED 依次触发前缀、TTL 和发送校验桩。`mp-infra` 套件四项通过，验证默认和显式前缀、拒绝非法逻辑键、拒绝缺失或零 TTL，以及有效写入以同一条 Redis 命令设置物理键和值的过期时间。严格 Clippy 和 OpenSpec 校验通过。搜索与 IM 调用迁移及依赖门禁继续在 5.2 跟踪。
+
+2026-11-25 完成 5.2 的搜索接入。编译曾因磁盘不足中断，清理本任务已通过的旧可再生测试可执行文件后重跑，真正的 RED 在 Typesense 契约读到无前缀迁移结果 `None`。GREEN 的 11 项真实 PG17、Redis、Typesense 和 Meilisearch 契约验证新物理键、24 小时 TTL、重建重放、故障重试及别名恢复。`mp-infra` 四项与严格 Clippy、双搜索引擎相关目标严格 Clippy、默认编译及 OpenSpec 严格校验通过。现有部署可用 `REDIS_KEY_PREFIX=mp:` 核对并保留原物理键。IM 投递和序号需保留当前持久化契约，迁移方式与依赖门禁继续在 5.2 跟踪。F4 进度 42/63。 [BF-20261125-21](../bugfix/BugFix-20261125-search-cache-keyspace.md)

@@ -52,3 +52,4 @@
 | 2026-11-25 | BF-20261125-18 | 本地后端重启后无法续传分片 | mp-server 文件存储 | 上传状态只存在有 30 分钟 TTL 的进程内缓存，磁盘分片缺少会话归属 | `should_resume_a_multipart_upload_after_reopening_local_storage` | [详情](docs/bugfix/BugFix-20261125-local-multipart-recovery.md) |
 | 2026-11-25 | BF-20261125-19 | 分片列表被截断或合并采用过期回执 | mp-server 文件存储 | 两种 S3 模式只读首页，本地合并使用当前分片但未复核 ETag | 两页 S3 协议契约、本地重传契约 | [详情](docs/bugfix/BugFix-20261125-multipart-completion-receipts.md) |
 | 2026-11-25 | BF-20261125-20 | 已选 Redis 缓存在就绪接口仍显示禁用 | mp-server 启动与就绪 | 启动只验证 feature，未使用 Redis 连接配置，也未注册探针 | Redis 启动配置与真实进程就绪契约 | [详情](docs/bugfix/BugFix-20261125-redis-readiness-wiring.md) |
+| 2026-11-25 | BF-20261125-21 | 搜索墓碑未使用部署配置的 Redis 前缀 | 搜索投递与重建 | 两个 worker 直接将逻辑键发送给 Redis | 双引擎真实搜索投递及重建契约 | [详情](docs/bugfix/BugFix-20261125-search-cache-keyspace.md) |

@@ -4,6 +4,7 @@ use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use chrono::Utc;
+use mp_infra::cache::CacheClient;
 use tokio::runtime::Handle;
 
 use super::{
@@ -19,7 +20,7 @@ const DELIVERY_TIMEOUT: Duration = Duration::from_secs(18);
 #[derive(Clone)]
 pub struct SearchIndexer {
     engine: Arc<SearchClient>,
-    redis: redis::Client,
+    redis: CacheClient,
     prefix: String,
     locales: Vec<String>,
 }
@@ -28,7 +29,7 @@ impl SearchIndexer {
     /// Configures a search worker for a tenant index namespace.
     pub fn new(
         engine: Arc<SearchClient>,
-        redis: redis::Client,
+        redis: CacheClient,
         prefix: String,
         locales: Vec<String>,
     ) -> Self {

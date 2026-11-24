@@ -1,12 +1,38 @@
 //! Sends only cache operations that have passed the cache key and expiry policies.
 
-use redis::aio::ConnectionLike;
+use redis::{
+    aio::{ConnectionLike, MultiplexedConnection},
+    FromRedisValue,
+};
 
 use super::{CacheKeyspace, CachePolicyError, CacheTtl};
 
+/// Connects to a Redis endpoint and gives callers only scoped cache connections.
+#[derive(Clone)]
+pub struct CacheClient {
+    client: redis::Client,
+    keys: CacheKeyspace,
+}
+
+impl CacheClient {
+    /// Validates a standalone endpoint and holds the namespace for each connection it opens.
+    pub fn open(url: &str, keys: CacheKeyspace) -> Result<Self, CacheOperationError> {
+        Ok(Self {
+            client: redis::Client::open(url)?,
+            keys,
+        })
+    }
+
+    /// Connects to Redis for a batch of cache operations in the configured keyspace.
+    pub async fn connect(&self) -> Result<CacheConnection, CacheOperationError> {
+        let connection = self.client.get_multiplexed_async_connection().await?;
+        Ok(CacheConnection::new(connection, self.keys.clone()))
+    }
+}
+
 /// An established Redis connection with an environment-scoped cache API.
 #[derive(Clone)]
-pub struct CacheConnection<C> {
+pub struct CacheConnection<C = MultiplexedConnection> {
     transport: C,
     keys: CacheKeyspace,
 }
@@ -26,6 +52,26 @@ impl<C: ConnectionLike> CacheConnection<C> {
         Self { transport, keys }
     }
 
+    /// Checks the established connection before a caller relies on cache state.
+    pub async fn ping(&mut self) -> Result<(), CacheOperationError> {
+        redis::cmd("PING")
+            .query_async::<String>(&mut self.transport)
+            .await?;
+        Ok(())
+    }
+
+    /// Gets a single value using its logical name.
+    pub async fn get<T: FromRedisValue>(
+        &mut self,
+        logical: &str,
+    ) -> Result<T, CacheOperationError> {
+        let key = self.keys.key(logical)?;
+        Ok(redis::cmd("GET")
+            .arg(key.as_str())
+            .query_async(&mut self.transport)
+            .await?)
+    }
+
     /// Stores one value with an explicit expiration.
     pub async fn set(
         &mut self,
@@ -43,6 +89,32 @@ impl<C: ConnectionLike> CacheConnection<C> {
             .query_async::<()>(&mut self.transport)
             .await?;
         Ok(())
+    }
+
+    /// Advances a nonnegative marker atomically and expires the resulting key.
+    pub async fn store_maximum(
+        &mut self,
+        logical: &str,
+        value: u64,
+        ttl_seconds: Option<u64>,
+    ) -> Result<bool, CacheOperationError> {
+        let key = self.keys.key(logical)?;
+        let ttl = CacheTtl::from_seconds(ttl_seconds)?;
+        // Compare decimal strings so Lua never rounds a generation to floating point.
+        Ok(redis::cmd("EVAL")
+            .arg(
+                "local old = redis.call('GET', KEYS[1])
+                  local new = ARGV[1]
+                  if old and (#old > #new or (#old == #new and old > new)) then return 0 end
+                  redis.call('SET', KEYS[1], new, 'EX', ARGV[2])
+                  return 1",
+            )
+            .arg(1)
+            .arg(key.as_str())
+            .arg(value)
+            .arg(ttl.seconds())
+            .query_async(&mut self.transport)
+            .await?)
     }
 }
 
@@ -96,6 +168,16 @@ mod tests {
         ));
         assert!(matches!(
             cache.set("other:hostkey:a", b"value", Some(10)).await,
+            Err(CacheOperationError::Policy(CachePolicyError::InvalidKey))
+        ));
+        assert!(matches!(
+            cache
+                .store_maximum("mp:search:tomb:index:a", 17, None)
+                .await,
+            Err(CacheOperationError::Policy(CachePolicyError::MissingTtl))
+        ));
+        assert!(matches!(
+            cache.get::<Option<String>>("other:hostkey:a").await,
             Err(CacheOperationError::Policy(CachePolicyError::InvalidKey))
         ));
         assert!(cache.transport.sent.is_empty());
