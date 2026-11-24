@@ -1,0 +1,121 @@
+//! Canonical names for tenant-owned storage objects.
+
+use super::StorageError;
+use uuid::Uuid;
+
+/// A tenant-scoped object key for platform storage.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObjectKey(String);
+
+impl ObjectKey {
+    /// Builds the storage key of a package version.
+    pub fn package(tenant_id: Uuid, miniapp_id: Uuid, version_id: Uuid) -> Self {
+        Self(format!(
+            "packages/{tenant_id}/{miniapp_id}/{version_id}.zip"
+        ))
+    }
+
+    /// Builds a key for one app-owned or user-owned file.
+    pub fn user_file(
+        tenant_id: Uuid,
+        miniapp_id: Uuid,
+        owner: &str,
+        file_id: &str,
+    ) -> Result<Self, StorageError> {
+        if !valid_segment(owner) || !valid_segment(file_id) {
+            return Err(StorageError::ValidationError(
+                "invalid owner or file identifier".into(),
+            ));
+        }
+        Self::from_portable(format!("files/{tenant_id}/{miniapp_id}/{owner}/{file_id}"))
+    }
+
+    /// Builds a key for a temporary export under a tenant's directory.
+    pub fn export(tenant_id: Uuid, relative_name: &str) -> Result<Self, StorageError> {
+        Self::from_portable(format!("tmp/{tenant_id}/{relative_name}"))
+    }
+
+    /// Validates the assembled key before it reaches any backend.
+    fn from_portable(key: String) -> Result<Self, StorageError> {
+        if !is_portable_object_key(&key) {
+            return Err(StorageError::ValidationError(
+                "invalid tenant object key".into(),
+            ));
+        }
+        Ok(Self(key))
+    }
+
+    /// Returns the exact object-store key.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Checks the object-store byte limit and portable relative path segments.
+pub(super) fn is_portable_object_key(key: &str) -> bool {
+    key.len() <= 1_024 && key.split('/').all(valid_segment)
+}
+
+/// Recognizes a portable object-key segment used by platform storage paths.
+pub(super) fn valid_segment(segment: &str) -> bool {
+    !segment.is_empty()
+        && segment != "."
+        && segment != ".."
+        && segment
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Verifies tenant placement and scope in all canonical object layouts.
+    #[test]
+    fn should_construct_keys_with_explicit_tenant_and_relative_names() {
+        let tenant = Uuid::from_u128(1);
+        let other = Uuid::from_u128(2);
+        let miniapp = Uuid::from_u128(3);
+        let version = Uuid::from_u128(4);
+        let tenant_text = tenant.to_string();
+        let miniapp_text = miniapp.to_string();
+        let version_file = format!("{version}.zip");
+
+        let package = ObjectKey::package(tenant, miniapp, version);
+        assert_eq!(
+            package.as_str(),
+            ["packages", &tenant_text, &miniapp_text, &version_file].join("/")
+        );
+        assert_ne!(package, ObjectKey::package(other, miniapp, version));
+        for owner in ["_app", "openid_file_owner"] {
+            let key = ObjectKey::user_file(tenant, miniapp, owner, "file-47.png").unwrap();
+            assert_eq!(
+                key.as_str(),
+                ["files", &tenant_text, &miniapp_text, owner, "file-47.png"].join("/")
+            );
+            assert_ne!(
+                key,
+                ObjectKey::user_file(other, miniapp, owner, "file-47.png").unwrap()
+            );
+        }
+        let export = ObjectKey::export(tenant, "audit/daily.csv").unwrap();
+        assert_eq!(
+            export.as_str(),
+            ["tmp", &tenant_text, "audit", "daily.csv"].join("/")
+        );
+        assert_ne!(export, ObjectKey::export(other, "audit/daily.csv").unwrap());
+
+        assert!(matches!(
+            ObjectKey::user_file(tenant, miniapp, "", "file-47.png"),
+            Err(StorageError::ValidationError(_))
+        ));
+        assert!(matches!(
+            ObjectKey::user_file(tenant, miniapp, "_app", "group/file-47.png"),
+            Err(StorageError::ValidationError(_))
+        ));
+        assert!(matches!(
+            ObjectKey::export(tenant, "audit//daily.csv"),
+            Err(StorageError::ValidationError(_))
+        ));
+    }
+}

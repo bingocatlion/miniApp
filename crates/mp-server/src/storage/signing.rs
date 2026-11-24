@@ -6,7 +6,10 @@ use chrono::Utc;
 use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use serde::{Deserialize, Serialize};
 
-use super::{PresignedUrl, StorageError, PLATFORM_EXPORTS_BUCKET};
+use super::{
+    object_key::{is_portable_object_key, valid_segment},
+    PresignedUrl, StorageError, PLATFORM_EXPORTS_BUCKET,
+};
 use crate::config::{FileSystemConfig, StorageModeConfig, StorageTransferConfig};
 
 /// The data-plane endpoint for a signed storage transfer.
@@ -177,8 +180,7 @@ impl TransferSigner {
         {
             return Err(StorageError::BucketNotFound(bucket.into()));
         }
-        if key.len() > 1_024
-            || !key.split('/').all(valid_segment)
+        if !is_portable_object_key(key)
             || (self.local
                 && !super::utils::generate_hash_path(key)
                     .components()
@@ -201,16 +203,6 @@ impl TransferSigner {
         }
         Ok(())
     }
-}
-
-/// Recognizes a portable object-key segment used by platform storage paths.
-fn valid_segment(segment: &str) -> bool {
-    !segment.is_empty()
-        && segment != "."
-        && segment != ".."
-        && segment
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
 }
 
 /// Resolves a signer for backends serving transfers through mp-server.

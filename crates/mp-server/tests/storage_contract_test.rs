@@ -7,7 +7,7 @@ use actix_web::{dev::ServerHandle, App, HttpServer};
 use mp_server::{
     config::{AppConfig, BucketConfig, BucketPolicy, FileSystemConfig, StorageModeConfig},
     middleware::{CorsConfig, SurfaceCors},
-    storage::{create_storage_backend, FileStorage, StorageBackend},
+    storage::{create_storage_backend, FileStorage, ObjectKey, StorageBackend},
 };
 use rstest::rstest;
 use std::sync::Arc;
@@ -155,8 +155,14 @@ fn transfer_server(
 #[actix_web::test]
 async fn should_transfer_objects_with_presigned_urls(#[case] mode: StorageModeConfig) {
     let (backend, server, _scratch) = transfer_server(mode, None);
-    let key = format!("signed/object-{}.bin", uuid::Uuid::new_v4().simple());
-    storage_contract::presigned_transfers(backend.as_ref(), BUCKET, &key).await;
+    let key = ObjectKey::user_file(
+        uuid::Uuid::new_v4(),
+        uuid::Uuid::new_v4(),
+        "_app",
+        &format!("{}.bin", uuid::Uuid::new_v4().simple()),
+    )
+    .unwrap();
+    storage_contract::presigned_transfers(backend.as_ref(), BUCKET, key.as_str()).await;
     server.stop(false).await;
 }
 

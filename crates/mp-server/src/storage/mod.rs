@@ -4,6 +4,8 @@
 
 pub mod error;
 pub mod local;
+mod object_key;
+pub use object_key::ObjectKey;
 mod signing;
 pub mod traits;
 mod transfer;

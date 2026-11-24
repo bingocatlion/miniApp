@@ -139,6 +139,8 @@ flowchart TB
 | `mp-backup` | PG 快照 + WAL | 独立账号；对象锁 35 天 | 35 天 |
 | 企业版租户自有桶（D11） | 同 `mp-packages`/`mp-files` 前缀 | 租户提供凭据 → KMS 封装 | 租户策略 |
 
+平台对象键由 `storage::ObjectKey` 生成。调用 `package(tenant_id, miniapp_id, version_id)` 取得版本包键，`user_file(tenant_id, miniapp_id, owner, file_id)` 取得文件键，`export(tenant_id, relative_name)` 取得临时导出键。例如 `export(tenant_id, "audit/daily.csv")` 生成 `tmp/{tenant_id}/audit/daily.csv`。
+
 审计归档使用与文件服务相同的存储模式，独立访问私有 `mp-exports`。生产运维预建此桶并配置 `archive/` 对象锁和生命周期，归档 worker 仅上传和确认对象。审计分区通过迁移属主创建，使用默认的 PostgreSQL READ COMMITTED 隔离级别完成归档。归档回执记录具体对象键，重试使用新键，未被回执引用的对象也按该前缀的生命周期到期。
 
 本地或代理 S3 需要向客户端签发存储 URL 时，为 API 设置 `APP__STORAGE_TRANSFER__BASE_URL=https://files.example.com`。通过 Secret 注入配套的 `APP__STORAGE_TRANSFER__SIGNING_KEY`，密钥至少 32 字节，同一公开来源的服务副本使用相同密钥。将 `/api/v1/storage/transfer` 交给 API 进程处理。入口访问日志使用路径字段，签名查询参数属于访问凭据。代理 S3 从 API 访问内网对象存储。本地分片状态存于处理上传的同一进程。
