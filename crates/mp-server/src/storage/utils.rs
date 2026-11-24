@@ -71,6 +71,24 @@ pub(super) async fn s3_object_exists(
     }
 }
 
+/// Maps a retired S3 upload to the same error returned by local multipart operations.
+#[cfg(feature = "s3-storage")]
+pub(super) fn s3_multipart_error(
+    error: aws_sdk_s3::error::SdkError<impl aws_sdk_s3::error::ProvideErrorMetadata>,
+    upload_id: &str,
+) -> super::StorageError {
+    use aws_sdk_s3::error::ProvideErrorMetadata;
+    if error
+        .as_service_error()
+        .and_then(ProvideErrorMetadata::code)
+        == Some("NoSuchUpload")
+    {
+        super::StorageError::MultipartError(format!("Upload {upload_id} not found"))
+    } else {
+        super::StorageError::S3Error(error.to_string())
+    }
+}
+
 /// Resolves a requested end into the last byte returned by a satisfiable range.
 pub(super) fn inclusive_range_end(
     total_size: u64,

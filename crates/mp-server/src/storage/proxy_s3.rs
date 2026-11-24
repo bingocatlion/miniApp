@@ -14,7 +14,9 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use super::error::StorageError;
 use super::traits::StorageBackend;
 use super::types::*;
-use super::utils::{inclusive_range_end, s3_get_object, s3_head_object, s3_object_exists};
+use super::utils::{
+    inclusive_range_end, s3_get_object, s3_head_object, s3_multipart_error, s3_object_exists,
+};
 use crate::config::S3StorageConfig;
 
 /// Proxy S3 存储后端
@@ -316,7 +318,7 @@ impl StorageBackend for ProxyS3StorageBackend {
             .body(ByteStream::from(data))
             .send()
             .await
-            .map_err(|e| StorageError::S3Error(e.to_string()))?;
+            .map_err(|error| s3_multipart_error(error, upload_id))?;
 
         Ok(PartInfo {
             part_number,
@@ -360,7 +362,7 @@ impl StorageBackend for ProxyS3StorageBackend {
             .multipart_upload(completed_upload)
             .send()
             .await
-            .map_err(|e| StorageError::S3Error(e.to_string()))?;
+            .map_err(|error| s3_multipart_error(error, upload_id))?;
 
         // 获取完成后的文件信息
         let total_size: u64 = parts.iter().map(|p| p.size).sum();
@@ -381,16 +383,25 @@ impl StorageBackend for ProxyS3StorageBackend {
     ) -> Result<(), StorageError> {
         self.validate_bucket(bucket)?;
 
-        self.client
+        match self
+            .client
             .abort_multipart_upload()
             .bucket(bucket)
             .key(file_id)
             .upload_id(upload_id)
             .send()
             .await
-            .map_err(|e| StorageError::S3Error(e.to_string()))?;
-
-        Ok(())
+        {
+            Ok(_) => Ok(()),
+            Err(error)
+                if error
+                    .as_service_error()
+                    .is_some_and(|error| error.is_no_such_upload()) =>
+            {
+                Ok(())
+            }
+            Err(error) => Err(StorageError::S3Error(error.to_string())),
+        }
     }
 
     async fn list_parts(
@@ -409,7 +420,7 @@ impl StorageBackend for ProxyS3StorageBackend {
             .upload_id(upload_id)
             .send()
             .await
-            .map_err(|e| StorageError::S3Error(e.to_string()))?;
+            .map_err(|error| s3_multipart_error(error, upload_id))?;
 
         let parts = result
             .parts()

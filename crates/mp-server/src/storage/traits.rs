@@ -112,7 +112,7 @@ pub trait StorageBackend: Send + Sync {
         parts: Vec<PartInfo>,
     ) -> Result<StorageResult, StorageError>;
 
-    /// 取消分片上传
+    /// 取消分片上传。已经不存在的上传可重复取消。
     async fn abort_multipart(
         &self,
         bucket: &str,

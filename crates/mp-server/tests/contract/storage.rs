@@ -114,3 +114,80 @@ pub async fn streaming_and_ranges(backend: &dyn StorageBackend, bucket: &str, ke
     backend.delete(bucket, &empty_key).await.unwrap();
     backend.delete(bucket, key).await.unwrap();
 }
+
+/// Validates multipart completion, part listing and cleanup against the same contract.
+pub async fn multipart_lifecycle(backend: &dyn StorageBackend, bucket: &str, key: &str) {
+    // given
+    backend.init().await.unwrap();
+    let upload = backend
+        .init_multipart(bucket, key, Some("application/octet-stream"))
+        .await
+        .unwrap();
+    assert!(backend
+        .list_parts(bucket, key, &upload)
+        .await
+        .unwrap()
+        .is_empty());
+    let prefix = vec![0xa5; 5 * 1024 * 1024];
+    let suffix = vec![0x5a; 128 * 1024];
+
+    // when
+    let last = backend
+        .upload_part(bucket, key, &upload, 2, suffix.clone())
+        .await
+        .unwrap();
+    let first = backend
+        .upload_part(bucket, key, &upload, 1, prefix.clone())
+        .await
+        .unwrap();
+
+    // then
+    let parts = backend.list_parts(bucket, key, &upload).await.unwrap();
+    assert_eq!(parts.len(), 2);
+    for (listed, uploaded) in parts.iter().zip([&first, &last]) {
+        assert_eq!(listed.part_number, uploaded.part_number);
+        assert_eq!(listed.etag, uploaded.etag);
+        assert_eq!(listed.size, uploaded.size);
+    }
+    let receipt = backend
+        .complete_multipart(bucket, key, &upload, parts)
+        .await
+        .unwrap();
+    assert_eq!(receipt.size as usize, prefix.len() + suffix.len());
+    let contents = backend.download(bucket, key).await.unwrap();
+    assert_eq!(contents, [prefix.as_slice(), suffix.as_slice()].concat());
+    assert!(matches!(
+        backend.list_parts(bucket, key, &upload).await,
+        Err(StorageError::MultipartError(_))
+    ));
+    backend.delete(bucket, key).await.unwrap();
+
+    let aborted = backend.init_multipart(bucket, key, None).await.unwrap();
+    backend
+        .upload_part(bucket, key, &aborted, 1, suffix)
+        .await
+        .unwrap();
+    backend
+        .abort_multipart(bucket, key, &aborted)
+        .await
+        .unwrap();
+    backend
+        .abort_multipart(bucket, key, &aborted)
+        .await
+        .unwrap();
+    assert!(!backend.exists(bucket, key).await.unwrap());
+    assert!(matches!(
+        backend.list_parts(bucket, key, &aborted).await,
+        Err(StorageError::MultipartError(_))
+    ));
+    assert!(matches!(
+        backend.upload_part(bucket, key, &aborted, 1, vec![1]).await,
+        Err(StorageError::MultipartError(_))
+    ));
+    assert!(matches!(
+        backend
+            .complete_multipart(bucket, key, &aborted, vec![first])
+            .await,
+        Err(StorageError::MultipartError(_))
+    ));
+}

@@ -71,3 +71,15 @@ async fn should_read_the_same_bytes_and_validate_ranges(#[case] mode: StorageMod
     let key = format!("contract-{}.bin", uuid::Uuid::new_v4().simple());
     storage_contract::streaming_and_ranges(backend.as_ref(), BUCKET, &key).await;
 }
+
+/// Exercises the same multipart lifecycle in every storage mode.
+#[rstest]
+#[case::local(StorageModeConfig::Local)]
+#[cfg_attr(feature = "s3-storage", case::proxy_s3(StorageModeConfig::ProxyS3))]
+#[cfg_attr(feature = "s3-storage", case::direct_s3(StorageModeConfig::DirectS3))]
+#[tokio::test]
+async fn should_complete_and_abort_multipart_uploads(#[case] mode: StorageModeConfig) {
+    let (backend, _scratch) = fixture(mode);
+    let key = format!("contract-{}.bin", uuid::Uuid::new_v4().simple());
+    storage_contract::multipart_lifecycle(backend.as_ref(), BUCKET, &key).await;
+}
