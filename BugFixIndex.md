@@ -19,3 +19,4 @@
 | 2026-11-24 | BF-20261124-02 | 迁移验收忽略错误的已配置发布引用 | scripts/migrate/reversibility.sh / Rust CI | Git 归档失败和未配置发布引用都走跳过分支，使升级验收可能假绿 | 原生 PG17 无效引用退出码 2，历史引用升级后 2095 行指纹一致 | [详情](docs/bugfix/BugFix-20261124-migration-snapshot-ref.md) |
 | 2026-11-24 | BF-20261124-03 | 默认测试与覆盖率作业的服务夹具不一致 | Rust CI | 覆盖率作业缺少 PostgreSQL、Redis 和 MinIO，默认作业单独配置 MinIO 入口 | `rust-ci-fixtures.test.mjs`、`diff-coverage.test.mjs` | [详情](docs/bugfix/BugFix-20261124-rust-ci-test-fixtures.md) |
 | 2026-11-24 | BF-20261124-04 | 清单访问日志遗漏小程序引用 | mp-server 日志 | catalog 参数为 appId，日志只读取旧路由的 app_id | `manifest_log_hmacs_verified_identity_and_preserves_app_ref_and_trace` | [详情](docs/bugfix/BugFix-20261124-manifest-access-app-ref.md) |
+| 2026-11-24 | BF-20261124-05 | 迁移测试夹具固定在初始 15 条核心迁移 | mp-migrations 合同测试 | 可靠处理和限流追加迁移后仍用固定总数，单条待迁移夹具也回退到旧版本 | PG17 核心和 IM 迁移合同，核对锁清单中的完整版本顺序 | [详情](docs/bugfix/BugFix-20261124-migration-contract-inventory.md) |

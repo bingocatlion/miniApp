@@ -18,12 +18,13 @@ fn should_bootstrap_migrate_check_and_reset_without_touching_the_neighbour_datab
     runner::bootstrap_local(&admin_url(), PASSWORD).expect("bootstrap is idempotent");
 
     let first = runner::up(&migrator_url(), MigrationSet::Core).expect("up");
-    assert_eq!(first.applied.len(), 15, "0000..0014 applied");
+    let expected = migration_versions("core");
+    assert_eq!(first.applied, expected, "whole locked core chain applied");
     let again = runner::up(&migrator_url(), MigrationSet::Core).expect("second up");
     assert!(again.applied.is_empty(), "second up applies nothing");
 
     let s = runner::check(&service_url()).expect("ready");
-    assert_eq!((s.applied, s.pending.len()), (15, 0));
+    assert_eq!((s.applied, s.pending.len()), (expected.len(), 0));
     assert!(
         s.foreign_owned_schemas.is_empty(),
         "{:?}",

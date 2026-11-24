@@ -18,7 +18,7 @@ fn contract(seq: usize, present: &[&str], gone: &[&str]) {
     revert_to(seq);
     assert_all(gone);
     let r = runner::up(&migrator_url(), MigrationSet::Core).expect("up after down");
-    assert_eq!(r.applied.len(), 15 - seq);
+    assert_eq!(r.applied, migration_versions("core")[seq..]);
     assert_all(present);
     runner::check(&service_url()).expect("ready after up → down → up");
 }

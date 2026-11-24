@@ -8,7 +8,7 @@ use diesel::sql_types::Bool;
 use diesel::{QueryableByName, RunQueryDsl};
 use diesel_migrations::MigrationHarness;
 use mp_migrations::runner::{self, Conn, MigrationSet};
-use mp_migrations::{guard, LOCAL_DATABASE};
+use mp_migrations::{embedded, guard, LOCAL_DATABASE};
 
 pub const PASSWORD: &str = "test_only";
 
@@ -48,11 +48,35 @@ pub fn fresh() {
     runner::bootstrap_local(&admin_url(), PASSWORD).expect("bootstrap");
 }
 
+/// Stable migration names from the independently embedded lock-checked file inventory.
+pub fn migration_names(set: &str) -> Vec<&'static str> {
+    let prefix = format!("{set}/");
+    let mut names: Vec<_> = embedded::EMBEDDED_FILES
+        .iter()
+        .filter_map(|(path, _)| path.strip_prefix(&prefix)?.strip_suffix("/up.sql"))
+        .collect();
+    names.sort_unstable();
+    names
+}
+
+/// Numeric migration versions as recorded by Diesel in PostgreSQL.
+pub fn migration_versions(set: &str) -> Vec<String> {
+    migration_names(set)
+        .iter()
+        .map(|name| {
+            name.split_once('_')
+                .expect("migration name contains sequence")
+                .0
+                .replace('-', "")
+        })
+        .collect()
+}
+
 /// Fresh database with every core migration, roles.sql and rls.sql.
 pub fn fresh_up() {
     fresh();
     let r = runner::up(&migrator_url(), MigrationSet::Core).expect("up");
-    assert_eq!(r.applied.len(), 15);
+    assert_eq!(r.applied, migration_versions("core"));
 }
 
 /// Connection of the migrator login acting as `mp_migrator`.

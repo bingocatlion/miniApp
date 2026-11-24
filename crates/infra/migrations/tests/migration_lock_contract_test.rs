@@ -13,11 +13,15 @@ fn migration_lock_contract_test() {
         .iter()
         .filter_map(|(f, _)| f.strip_suffix("/up.sql"))
         .collect();
-    assert_eq!(
-        ups.iter().filter(|d| d.starts_with("core/")).count(),
-        15,
-        "core 0000..0014"
-    );
+    // The original f2 migrations are individually required even as the core set grows.
+    for seq in 0..=14 {
+        let prefix = format!("core/2026-10-30-{seq:06}_{seq:04}_");
+        assert_eq!(
+            ups.iter().filter(|name| name.starts_with(&prefix)).count(),
+            1,
+            "missing or duplicate original f2 migration {seq:04}"
+        );
+    }
     assert!(
         ups.iter().filter(|d| d.starts_with("im/")).count() >= 1,
         "im 0100+ (0100_ab_im_baseline, ADR-0007)"

@@ -15,19 +15,27 @@ use mp_migrations::runner::{self, MigrationSet};
 fn should_run_core_then_im_and_keep_core_tables_out_of_ab_im() {
     fresh();
     let core = runner::up(&migrator_url(), MigrationSet::Core).expect("up core");
-    assert_eq!(core.applied.len(), 15);
+    let core_versions = migration_versions("core");
+    assert_eq!(core.applied, core_versions);
     assert_all(&["to_regnamespace('ab_im') IS NULL"]);
     let e = runner::assert_no_pending(&service_url()).expect_err("im build: baseline pending");
     assert_eq!(e.exit_code(), 3);
 
     let im = runner::up(&migrator_url(), MigrationSet::CoreIm).expect("up core,im");
-    assert_eq!(im.applied.len(), 1, "0100_ab_im_baseline");
+    let im_versions = migration_versions("im");
+    assert_eq!(
+        im.applied, im_versions,
+        "only IM migrations should be added"
+    );
     assert!(runner::up(&migrator_url(), MigrationSet::CoreIm)
         .expect("second up")
         .applied
         .is_empty());
     let s = runner::check(&service_url()).expect("ready with ab_im");
-    assert_eq!((s.applied, s.pending.len()), (16, 0));
+    assert_eq!(
+        (s.applied, s.pending.len()),
+        (core_versions.len() + im_versions.len(), 0)
+    );
     runner::assert_no_pending(&service_url()).expect("startup assertion passes");
 
     assert_all(&[

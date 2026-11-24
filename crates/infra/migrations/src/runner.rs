@@ -40,7 +40,7 @@ impl diesel_async::async_connection_wrapper::BlockOn for TimedRuntime {
     }
 }
 
-/// `db/migrations/core` (0000–0014), always compiled in.
+/// `db/migrations/core` (0000+), always compiled in.
 pub static CORE: EmbeddedMigrations = embed_migrations!("../../../db/migrations/core");
 /// `db/migrations/im` (0100+ `ab_im`), only with the `im` feature.
 #[cfg(feature = "im")]
@@ -530,7 +530,20 @@ mod tests {
             .expect("core")
             .names()
             .expect("names");
-        assert_eq!(core.len(), 15, "0000..0014");
+        let embedded = |prefix: &str| {
+            let mut names: Vec<_> = crate::embedded::EMBEDDED_FILES
+                .iter()
+                .filter_map(|(path, _)| path.strip_prefix(prefix)?.strip_suffix("/up.sql"))
+                .collect();
+            names.sort_unstable();
+            names
+        };
+        let ordered_names = |migrations: &[(String, String)]| {
+            let mut names: Vec<_> = migrations.iter().map(|(_, name)| name.clone()).collect();
+            names.sort_unstable();
+            names
+        };
+        assert_eq!(ordered_names(&core), embedded("core/"));
         assert!(core.iter().all(|(_, n)| !n.contains("ab_im")));
         if cfg!(feature = "im") {
             assert_eq!(MigrationSet::compiled(), MigrationSet::CoreIm);
@@ -539,7 +552,10 @@ mod tests {
                 .expect("im")
                 .names()
                 .expect("names");
-            assert_eq!(all.len(), 16, "0000..0014 + 0100_ab_im_baseline");
+            let mut expected = embedded("core/");
+            expected.extend(embedded("im/"));
+            expected.sort_unstable();
+            assert_eq!(ordered_names(&all), expected);
         } else {
             assert_eq!(MigrationSet::compiled(), MigrationSet::Core);
             assert!(

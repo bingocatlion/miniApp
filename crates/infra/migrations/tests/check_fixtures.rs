@@ -42,11 +42,13 @@ fn check_should_pass_then_fail_on_each_fixture_with_a_reason() {
     runner::check(&service_url()).expect("ready again");
 
     // fixture 2: one locked migration not applied
-    revert_to(14);
+    let expected = migration_names("core");
+    let latest = expected.last().expect("core migrations");
+    revert_to(expected.len() - 1);
     let (pending, why, code) = reasons(runner::check(&service_url()));
     assert_eq!((pending, code), (1, 3), "{why:?}");
     assert!(
-        why[0].starts_with("pending=1: 2026-10-30-000014_0014_mp_file"),
+        why[0].starts_with(&format!("pending=1: {latest}")),
         "{why:?}"
     );
     let e = runner::assert_no_pending(&service_url()).expect_err("startup refuses");

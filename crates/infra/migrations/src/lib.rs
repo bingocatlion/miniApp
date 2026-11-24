@@ -1,6 +1,6 @@
 //! mp-platform database migrations (f2 tasks 6.2–6.14; db/schema.md, ops/cicd-and-migrations.md §6).
 //!
-//! Two migration sets live under `db/migrations`: `core` (0000–0014, always) and `im` (0100+ `ab_im`, only with the
+//! Two migration sets live under `db/migrations`: `core` (0000+, always) and `im` (0100+ `ab_im`, only with the
 //! cargo feature `im`, f2 design Decision 2). Every file of both sets is also embedded byte-for-byte for the
 //! `migrations.lock.json` hash gate, which must pass before anything runs. Migrations always run as `mp_migrator`;
 //! `roles.sql` and `rls.sql` follow. Services never migrate: they only call [`runner::assert_no_pending`].
