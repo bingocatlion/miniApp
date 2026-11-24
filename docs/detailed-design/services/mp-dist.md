@@ -130,6 +130,8 @@ pub struct SlotRef { pub version_code: i64, pub version_name: String, pub storag
 - `exp` 取签发所在 UTC 分钟的最后一秒，加上请求有效期，再向上取整到 60 秒边界。同一对象、同一有效期在同一分钟得到相同链接。例如 Unix 1000 秒签发 600 秒链接，`exp=1620`。
 - 前缀签名（Web `webBaseUrl`，R30）：`sign_prefix(prefix, ttl) = {base}/_s/{exp}/{sig}/{prefix}`，`sig = base64url(HMAC-SHA256(cdn_key, "/" + prefix + "\n" + exp))`；dimina Web 在其后拼接文件相对路径，CDN 边缘函数剥离 `/_s/{exp}/{sig}` 段后校验请求路径以 `prefix` 开头。Web 静态文件由 `package_validator` 在校验通过时把包解压到 `{storage_key 去掉 .zip}/web/`（`mp-miniapp.md` §7 第 10 步）。未配置 CDN 时 Web 宿主不支持（`webBaseUrl` 需要前缀签名，对象存储预签名只能签单对象）。
 
+`CdnSigner::verify_prefix` 使用对象路径的目录边界核对授权，边界包含末尾的 `/`。静态资源查询参数独立于路径签名。浏览器编码的资源名逐段解码一次，校验 UTF-8、段边界和对象键长度。源站模式调用 `sign_prefix` 返回 `PrefixUnsupported`。
+
 ## 7. 已上架列表 `GET /v1/dist/apps`
 
 `host, category?, featured?, cursor, limit(1–100,20)`（`featured=slot` 时按 `mp_saas.featured_slot.items[].order` 返回该推荐位中仍满足下列条件的小程序，`mp-saas.md` §8a）：SQL（或快照不适用，直接 PG）：`miniapp JOIN miniapp_host_binding(approved, host_app_id) WHERE listing='listed' AND state='active' AND EXISTS active stable release`，排序 `(updated_at DESC, id DESC)`，游标编码 `(updated_at, id)` base64url，24h 过期 → `CursorExpired`。返回 `items[{appId, name(按语言), icon_url(签名 1h), category, versionCode(stable)}]`。Redis 缓存整页 60s（键含 host/category/cursor/lang）。

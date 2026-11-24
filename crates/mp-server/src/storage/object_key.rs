@@ -3,6 +3,9 @@
 use super::StorageError;
 use uuid::Uuid;
 
+/// Maximum byte length of a storage object key.
+pub(super) const MAX_OBJECT_KEY_BYTES: usize = 1_024;
+
 /// A tenant-scoped object key for platform storage.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ObjectKey(String);
@@ -53,7 +56,7 @@ impl ObjectKey {
 
 /// Checks the object-store byte limit and portable relative path segments.
 pub(super) fn is_portable_object_key(key: &str) -> bool {
-    key.len() <= 1_024 && key.split('/').all(valid_segment)
+    key.len() <= MAX_OBJECT_KEY_BYTES && key.split('/').all(valid_segment)
 }
 
 /// Recognizes a portable object-key segment used by platform storage paths.

@@ -22,7 +22,8 @@
 ## 3. CDN 签名 URL（第 11 周，BE2）
 - [x] 3.1 实现 `CdnSigner::sign`（`exp` 60s 向上取整、HMAC 规范串、未配置 CDN 时回落存储预签名）与 `verify`；验证：L0 `exp` 取整（1000s + 600 → 1620）、同分钟同 URL、回落分支 600s 后被拒（MF-17）通过
   - 单对象 CDN 签名已覆盖 HMAC 规范串、分钟首尾一致、下一分钟换期、有效及到期边界。无 CDN 时按原样把 600 秒交给存储。推进校验时钟验证 MF-17 到期拒绝，原生 MinIO 与本地三后端均通过实际 HTTP 回落读回。
-- [ ] 3.2 实现 `sign_prefix`（`/_s/{exp}/{sig}/{prefix}`、未配置 CDN 返回 unsupported）与前缀校验函数；验证：L0 前缀内路径通过、前缀外路径失败用例通过；f3 任务 11.5 接入后 MF-12 通过
+- [x] 3.2 实现 `sign_prefix`（`/_s/{exp}/{sig}/{prefix}`、未配置 CDN 返回 unsupported）与前缀校验函数；验证：L0 前缀内路径通过、前缀外路径失败用例通过；f3 任务 11.5 接入后 MF-12 通过
+  - L0 独立 HMAC 向量和目录边界已通过，覆盖到期、相邻目录、UTF-8 编码资源、查询参数和无 CDN 错误。MF-12 在 f3 清单接线后验收。
 - [ ] 3.3 实现 `KeyRing`（`CDN_SIGN_KEY_REF` 经 KMS 解出、新旧并存 10 分钟）；依赖：f3 任务 1.3（`KmsEnvelope`）；验证：L0 轮换后 5 分钟旧 URL 通过、11 分钟失败
 - [ ] 3.4 提交 `docs/contracts/fixtures/cdn-sign-vectors.json`（≥ 10 组单对象与前缀向量）并在 `docs/` 运维手册说明边缘函数校验算法；验证：L0 测试读取向量文件全部匹配
 - [ ] 3.5 把 f3 清单的 `packageUrl` 与 Web `webBaseUrl` 从存储预签名切换到 `CdnSigner`；依赖：f3 任务 11.5、本组 3.1–3.3；验证：MF-12、MF-17 在 CDN 模式下通过，未配置 CDN 时仍回落预签名
