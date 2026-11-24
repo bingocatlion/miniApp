@@ -77,37 +77,12 @@ jobs:
 
   test-default:
     runs-on: ubuntu-24.04
-    services:
-      postgres:
-        image: pgvector/pgvector:pg17
-        env:
-          POSTGRES_PASSWORD: mp_test_only
-          POSTGRES_DB: mp_test
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
-      redis:
-        image: redis:7
-        ports: ['6379:6379']
-      minio:
-        image: chainguard/minio:latest   # minio/minio left Docker Hub
-        env:
-          MINIO_ROOT_USER: mp_test_only
-          MINIO_ROOT_PASSWORD: mp_test_only_password
-        ports: ['9000:9000']
-        options: --entrypoint "minio server /data"
-    env:
-      TEST_DATABASE_URL: postgres://postgres:mp_test_only@127.0.0.1:5432/mp_test?sslmode=disable
-      DATABASE_URL: postgres://postgres:mp_test_only@127.0.0.1:5432/mp_test?sslmode=disable
-      REDIS_URL: redis://127.0.0.1:6379
-      MP_TEST_S3_ENDPOINT: http://127.0.0.1:9000
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.96.0
       - uses: Swatinem/rust-cache@v2
       # f2 4.6: default features under the strict script; --all-features combinations run in test-features.
-      - run: scripts/test/run-cargo-test-strict.sh --label workspace -- cargo test --workspace --no-fail-fast
+      - run: scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label workspace -- cargo test --workspace --no-fail-fast
 
   test-features:
     runs-on: ubuntu-24.04
@@ -228,9 +203,9 @@ jobs:
         with:
           components: llvm-tools-preview
       - uses: taiki-e/install-action@cargo-llvm-cov
-      - run: cargo llvm-cov --workspace --lcov --output-path lcov.info
-      - run: node scripts/ci/diff-coverage.mjs --lcov lcov.info --base origin/${{ github.base_ref }} --min 90
+      - run: scripts/migrate/test-env.sh run -- cargo llvm-cov --workspace --lcov --output-path lcov.info
       - uses: actions/upload-artifact@v4
         with:
           name: lcov
           path: lcov.info
+      - run: node scripts/ci/diff-coverage.mjs --lcov lcov.info --base "origin/$GITHUB_BASE_REF" --min 90
