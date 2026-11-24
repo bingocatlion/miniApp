@@ -59,6 +59,7 @@
 - [ ] 8.5 实现 `search_indexer` worker（租约、批 500、同批归并、防旧覆盖、墓碑写 Redis、attempts ≥ 10 死信、引擎不可达整批退避、推进 watermark）；依赖：f2 任务 10.1–10.4；验证：L2 同批归并只删一次、旧代不覆盖、引擎停机 attempts 仍 0 三用例通过
   - 迁移 0023 已实现按租户和文档键读取三类投影。PG17 以 `mp_search_worker` 验证 500 键上限、租户隔离及源表读取权限。后续接入持租约的批处理和投递。
   - 两种原生引擎已支持幂等文档批写与删除。Typesense 检查逐项导入回执，Meilisearch 等待任务落地。读取失败区分连接断开和文档缺失。
+  - PostgreSQL 队列已实现租约事务内选取、成功确认、单条退避和死信、引擎不可用整批延迟以及水位推进。索引归并、代保护、墓碑和启动接线继续跟踪。
 - [ ] 8.6 本地 compose 增加 `search` profile（Typesense），并在 `docs/` 开发手册写明启动命令；验证：`docker compose --profile search up -d` 后 `search_engine_contract_test` 连接成功
 
 ## 9. 搜索：重建、过滤安全、多语言与兜底（第 11–12 周，BE1）

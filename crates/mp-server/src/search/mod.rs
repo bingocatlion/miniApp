@@ -13,6 +13,11 @@ pub mod models;
     any(feature = "search-typesense", feature = "search-meilisearch")
 ))]
 pub mod projection;
+#[cfg(all(
+    feature = "diesel-backend",
+    any(feature = "search-typesense", feature = "search-meilisearch")
+))]
+pub mod queue;
 #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
 pub mod schema;
 #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]

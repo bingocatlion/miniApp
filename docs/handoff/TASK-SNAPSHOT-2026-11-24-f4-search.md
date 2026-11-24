@@ -29,3 +29,5 @@ RED 在 PG17 中运行到 worker 读实现桩。GREEN 以实际 worker 角色读
 任务 8.1 已完成。Meilisearch 的 RED 返回 `UnsupportedFeature`。GREEN 以真实 Meilisearch 1.12.8 验证指针交换、稳定名读写和查询、旧物理索引保留、重复切换和缺失目标保护。两个引擎共用这套契约。双搜索 feature 的 367 项库测试、7 项原生引擎契约、2 项过滤安全契约及严格 Clippy 通过。
 
 任务 8.5 的引擎投递阶段已完成。RED 在原生 Typesense 27.1 上重放批次时收到 409。GREEN 在两个引擎上确认批量 upsert 和重复删除。Typesense 的部分导入失败保留错误语义且不回传文档字段。两种适配器的断线读取均返回连接错误。367 项库测试、10 项搜索引擎契约、2 项过滤安全契约和严格 Clippy 通过。租约调度、墓碑、死信和水位接入继续跟踪。 [BF-20261124-16](../bugfix/BugFix-20261124-search-document-batches.md)
+
+任务 8.5 的 PostgreSQL 队列阶段已完成。RED 触发租约批处理桩。GREEN 以实际 `mp_search_worker` 运行三项队列契约，验证失效租约拒绝投递、跳过被锁行、单批最多 500 行、断线批次延迟且 attempts 保持 0、重试到期后确认、单行指数退避、第 10 次死信与按成功行推进水位。367 项库测试、6 项 PostgreSQL 搜索契约及严格 Clippy 通过。还需将文档归并、generation 防旧覆盖、Redis 墓碑和死信指标接入索引 worker。
