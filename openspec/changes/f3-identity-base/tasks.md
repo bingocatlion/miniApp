@@ -57,8 +57,8 @@
 ## 7. 设备注册与设备会话（第 7–8 周，BE2）
 
 - [ ] 7.1 实现 `DeviceKeyRepository` 与 `DeviceSessionRepository`（日分区写入）；依赖：f2 任务 6.5、11.4；验证：CT-18、CT-33 契约测试通过
-- [ ] 7.2 实现 `ManifestTokenRepository`（只存 hash、按设备索引）与签发函数；验证：CT-31 `manifest_token_repository_postgres_contract_test` 通过
-  - 已实现首签与摘要持久化。迁移 0028 校验活动宿主及设备，并使用共享行锁与状态变更串行。CT-31 的轮换、过期和撤销用例仍在本项跟踪。
+- [x] 7.2 实现 `ManifestTokenRepository`（只存 hash、按设备索引）与签发函数；验证：CT-31 `manifest_token_repository_postgres_contract_test` 通过
+  - 受限 PG17 登录的七项 CT-31 契约通过。覆盖只存摘要、首签和轮换随调用事务回滚、最多七天并存、同时间签发顺序、并发轮换、精确到期以及宿主和设备撤销。点查按单一摘要解析状态，HTTP 鉴权与签名接线在 11.1 和 11.7 跟踪。
 - [ ] 7.3 实现 `dist.device.register`（公钥与 platform 校验、三分支 upsert、同事务签发首个清单令牌）；验证：L2 `should_be_idempotent_when_same_public_key` 与 1001 用例通过
 - [ ] 7.4 实现换公钥分支：原地更新、`user_id=NULL`、R4 令牌动作；验证：L2 `should_revoke_tokens_when_public_key_changes` 断言旧设备会话 3414、旧清单令牌 3404 `revoked`
 - [ ] 7.5 实现 `oauth.device.challenge`（Redis `mp:devch:{challenge}` 60s、`device_unknown` 3400）；验证：L2 跨宿主设备用例返回 3400

@@ -23,6 +23,32 @@ fn contract(seq: usize, present: &[&str], gone: &[&str]) {
     runner::check(&service_url()).expect("ready after up → down → up");
 }
 
+/// Rotation and digest lookup preserve the restricted distribution role and roll back cleanly.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0029_manifest_token_lifecycle_contract_test() {
+    let rotate = "mp_dist.rotate_manifest_token(uuid,uuid,uuid,bytea,timestamptz)";
+    let lookup = "mp_dist.lookup_manifest_token(bytea,timestamptz)";
+    contract(
+        29,
+        &[
+            &format!("has_function_privilege('mp_dist_app', '{rotate}', 'EXECUTE')"),
+            &format!("has_function_privilege('mp_dist_app', '{lookup}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_dist_readonly', '{lookup}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_auth_app', '{rotate}', 'EXECUTE')"),
+            &exists("mp_dist.ix_manifest_token_device"),
+            &exists("mp_dist.manifest_token_issue_order"),
+        ],
+        &[
+            &format!("to_regprocedure('{rotate}') IS NULL"),
+            &format!("to_regprocedure('{lookup}') IS NULL"),
+            "to_regclass('mp_dist.manifest_token_issue_order') IS NULL",
+            &exists("mp_dist.manifest_token"),
+            &exists("mp_dist.ix_manifest_token_device"),
+        ],
+    );
+}
+
 /// Issuance is reversible and does not grant access to device or host writes.
 #[test]
 #[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]

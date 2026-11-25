@@ -715,6 +715,7 @@ pub mod mp_dist {
             revoked_at -> Nullable<Timestamptz>,
             last_used_at -> Nullable<Timestamptz>,
             created_at -> Timestamptz,
+            issue_order -> Nullable<Int8>,
         }
     }
 

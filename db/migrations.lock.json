@@ -60,6 +60,8 @@
     "core/2026-11-25-000027_0027_audit_archive_integrity/up.sql": "ebfa3f22ea5b2363c99c837cb7f6c1879bf1ec566633aff89050663676b8025c",
     "core/2026-11-25-000028_0028_manifest_token_issuance/down.sql": "d43786ac52312d446824e77b29980687b4f2a7839f0a902d241d6f03e423ab51",
     "core/2026-11-25-000028_0028_manifest_token_issuance/up.sql": "29afc8593c82d03bc17abda6fde0919b21978797456048251cdef83dab9c620e",
+    "core/2026-11-25-000029_0029_manifest_token_lifecycle/down.sql": "7e1bc3b8af1f50c3bc3628f61ce0683f30945ab6e04b5c54393951d8f490330e",
+    "core/2026-11-25-000029_0029_manifest_token_lifecycle/up.sql": "70ad78ce5c797a1563d2137d618808b94dac39965a94296e0e969387ad51cccf",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b"
   }
