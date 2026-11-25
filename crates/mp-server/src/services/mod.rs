@@ -34,6 +34,8 @@ pub mod billing;
 pub mod billing_checker;
 #[cfg(feature = "diesel-backend")]
 pub mod device_certificate;
+#[cfg(feature = "redis-cache")]
+pub mod dimina_version;
 pub mod file;
 #[cfg(feature = "diesel-backend")]
 pub mod file_quota;

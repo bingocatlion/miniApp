@@ -149,6 +149,7 @@
 - [ ] 12.2 实现 `dist.launch.check` 判定表与 `X-Dimina-Version` 记录（`mp:dimina:{device_key_id}` 30 天）、设备约束 3400；验证：MF-13、MF-14 及判定表每行一条 L2 用例通过
   - 2026-11-26 决策函数通过 14 个有名场景，包括实时租户暂停优先级、两种下架动作、宿主绑定及稳定版回落。设备绑定、版本记录及 HTTP 入口继续跟踪。
   - 受限分发角色通过 0051 读取认证租户和宿主下的活跃设备摘要。PG17 验证未设租户、错宿主、吊销设备及暂停宿主均读不到摘要。租户暂停可继续完成受限查询，以便返回暂停判定。
+  - Redis 设备版本组件使用部署前缀及 30 天 TTL。清单已复用组件读取。实库验证另一设备、另一部署与无效缓存返回空，启动检查请求头的写入随 HTTP 入口接入。
 - [ ] 12.3 `allowed=true` 时签发 `mplt_` 24h 并返回规范 `app_id`、`path`、`capabilities`、`scopes`、`allowed_domains`（按 Host Key 环境取 `oauth_client`）；验证：L2 别名启动归一与运行期配置用例通过
 - [ ] 12.4 每设备 30 rpm 限流（依赖：f2 任务 12.4）与 `mp_launch_check_total{allowed,reason}` 指标；验证：L2 第 31 次 1005，`/metrics` 计数正确；MF-15（±300s 外 3401）通过
 - [ ] 12.5 为 f6 / f7 导出 `launch.check` 与清单的契约 fixture（请求、响应、错误信封）到 `docs/contracts/fixtures/dist/`；验证：f7 任务 6.2 的 mock-dist 测试读取该 fixture 通过

@@ -603,3 +603,7 @@ required-features = ["redis-cache"]
 [[test]]
 name = "cluster_redis_runtime_contract_test"
 required-features = ["im", "redis-cache"]
+
+[[test]]
+name = "dimina_version_cache_contract_test"
+required-features = ["redis-cache"]

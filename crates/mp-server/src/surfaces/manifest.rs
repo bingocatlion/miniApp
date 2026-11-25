@@ -47,7 +47,7 @@ pub struct ManifestRuntime {
     signer: CdnSigner,
     metrics: Arc<SystemMetrics>,
     #[cfg(feature = "redis-cache")]
-    redis: Option<mp_infra::cache::CacheClient>,
+    redis: Option<crate::services::dimina_version::DiminaVersionCache>,
 }
 
 impl ManifestRuntime {
@@ -71,7 +71,9 @@ impl ManifestRuntime {
     /// Enable lookup for the device's last reported runtime version.
     #[cfg(feature = "redis-cache")]
     pub fn with_redis(mut self, client: mp_infra::cache::CacheClient) -> Self {
-        self.redis = Some(client);
+        self.redis = Some(crate::services::dimina_version::DiminaVersionCache::new(
+            client,
+        ));
         self
     }
 
@@ -79,18 +81,8 @@ impl ManifestRuntime {
     async fn reported_dimina(&self, device_key_id: Uuid) -> Option<DiminaVersion> {
         #[cfg(feature = "redis-cache")]
         if let Some(redis) = &self.redis {
-            let read = async {
-                let mut connection = redis.connect().await?;
-                connection
-                    .get::<Option<String>>(&format!("mp:dimina:{device_key_id}"))
-                    .await
-            };
-            if let Ok(Ok(Some(value))) =
-                tokio::time::timeout(Duration::from_millis(500), read).await
-            {
-                if let Ok(version) = value.parse() {
-                    return Some(version);
-                }
+            if let Ok(Some(version)) = redis.read(device_key_id).await {
+                return Some(version);
             }
         }
         #[cfg(not(feature = "redis-cache"))]
