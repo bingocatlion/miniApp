@@ -5943,6 +5943,8 @@ message UpdatesGetStateRequest {
 // 中文说明：UpdatesGetStateResponse消息。
 message UpdatesGetStateResponse {
   UpdatesState result = 1; // 中文说明：字段 result。
+  // Full-width positions for connections that negotiated message envelope v2.
+  SyncState sync_state = 2;
 }
 
 // UK: updates.getDifference#19c2f763 = updates.Difference

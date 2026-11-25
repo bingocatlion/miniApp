@@ -72,6 +72,7 @@ impl RpcHandler for UpdatesGetStateHandler {
 
         let response = UpdatesGetStateResponse {
             result: Some(state),
+            sync_state: None,
         };
         Ok(response.encode_to_vec())
     }

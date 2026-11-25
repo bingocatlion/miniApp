@@ -1,11 +1,19 @@
 use mp_im_protocol::protocol::{
-    message_content, message_envelope, MessagesSendRequest, UpdatesStateCtor,
+    message_content, message_envelope, MessagesSendRequest, SyncState, UpdatesGetStateResponse,
+    UpdatesState, UpdatesStateCtor,
 };
 use prost::Message;
 use prost_types::field_descriptor_proto::{Label, Type};
 use prost_types::{DescriptorProto, EnumDescriptorProto, FieldDescriptorProto, FileDescriptorSet};
 
 const SCHEMA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/im-protocol-descriptor.bin"));
+
+/// The response shape understood by clients before the v2 position field was added.
+#[derive(Clone, PartialEq, Message)]
+struct LegacyGetStateResponse {
+    #[prost(message, optional, tag = "1")]
+    result: Option<UpdatesState>,
+}
 
 /// Finds a top-level message in the schema used to generate the production Rust types.
 fn message<'a>(schema: &'a FileDescriptorSet, name: &str) -> &'a DescriptorProto {
@@ -149,6 +157,37 @@ fn upstream_envelope_and_legacy_state_bytes_round_trip() {
         (123, 4, 1_730_000_000, 7)
     );
     assert_eq!(state.encode_to_vec(), state_bytes);
+}
+
+/// A v2 response carries wide positions while a legacy decoder still sees its original body.
+#[test]
+fn envelope_v2_initial_state_preserves_legacy_body_and_wide_positions() {
+    let schema = FileDescriptorSet::decode(SCHEMA).unwrap();
+    let response = message(&schema, "UpdatesGetStateResponse");
+    let legacy_field = field(response, "result", 1, Type::Message);
+    assert_eq!(legacy_field.type_name(), ".im.protocol.UpdatesState");
+    let extension = field(response, "sync_state", 2, Type::Message);
+    assert_eq!(extension.type_name(), ".im.protocol.SyncState");
+    assert_eq!(extension.label(), Label::Optional);
+
+    let legacy = hex::decode("0a100a0e087b10041880e9f6b80620072803").unwrap();
+    let parsed_legacy = UpdatesGetStateResponse::decode(legacy.as_slice()).unwrap();
+    assert_eq!(parsed_legacy.encode_to_vec(), legacy);
+
+    let high = 1_i64 << 32;
+    let positions = SyncState {
+        pts: high + 3,
+        seq: high + 28,
+        qts: high + 17,
+        date: 1_730_000_000,
+    };
+    let mut both = legacy.clone();
+    both.push(0x12);
+    positions.encode_length_delimited(&mut both).unwrap();
+    let decoded = UpdatesGetStateResponse::decode(both.as_slice()).unwrap();
+    assert_eq!(decoded.encode_to_vec(), both);
+    let legacy_client = LegacyGetStateResponse::decode(both.as_slice()).unwrap();
+    assert_eq!(legacy_client.encode_to_vec(), legacy);
 }
 
 /// Verifies the source schema's additive fields for getting a sync difference.
