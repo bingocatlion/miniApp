@@ -2,13 +2,13 @@
 
 use chrono::{DateTime, Utc};
 use diesel::{
-    sql_types::{Binary, Text, Timestamptz, Uuid as SqlUuid},
+    sql_types::{Binary, Bool, Text, Timestamptz, Uuid as SqlUuid},
     PgConnection, QueryableByName, RunQueryDsl,
 };
 use uuid::Uuid;
 
 use super::{device_key::DeviceScope, host_app::RedactedBind, tenant_tx::TenantTx};
-use crate::repository::RepositoryError;
+use crate::{db::DbPool, repository::RepositoryError};
 
 /// The binding verified from a live device session or a signed certificate.
 pub(crate) struct CertificateSubject {
@@ -30,6 +30,60 @@ pub(crate) enum CertificateAuthorityState {
 struct StatusRow {
     #[diesel(sql_type = Text)]
     status: String,
+}
+
+#[derive(QueryableByName)]
+struct WalPosition {
+    #[diesel(sql_type = Text)]
+    lsn: String,
+}
+
+#[derive(QueryableByName)]
+struct ReplicaReplay {
+    #[diesel(sql_type = Bool)]
+    current: bool,
+}
+
+/// Prefers a standby that has replayed the primary position sampled for this lookup.
+pub(crate) fn read_with_replica(
+    primary: &DbPool,
+    replica: Option<&DbPool>,
+    subject: &CertificateSubject,
+    not_before: DateTime<Utc>,
+    now: DateTime<Utc>,
+) -> Result<CertificateAuthorityState, RepositoryError> {
+    let mut primary = primary.get()?;
+    if let Some(mut replica) = replica.and_then(DbPool::try_get) {
+        let required = diesel::sql_query("SELECT pg_current_wal_insert_lsn()::text AS lsn")
+            .get_result::<WalPosition>(&mut primary)?;
+        if let Ok(Some(state)) =
+            read_current_replica(&mut replica, &required, subject, not_before, now)
+        {
+            tracing::debug!("device certificate status read from current replica");
+            return Ok(state);
+        }
+        tracing::debug!("device certificate replica unavailable or behind, reading primary");
+    }
+    read(&mut primary, subject, not_before, now)
+}
+
+/// Checks replay before opening the replica's tenant transaction.
+fn read_current_replica(
+    connection: &mut PgConnection,
+    required: &WalPosition,
+    subject: &CertificateSubject,
+    not_before: DateTime<Utc>,
+    now: DateTime<Utc>,
+) -> Result<Option<CertificateAuthorityState>, RepositoryError> {
+    let replay = diesel::sql_query(
+        "SELECT coalesce(pg_is_in_recovery() AND pg_last_wal_replay_lsn() >= $1::pg_lsn, false) AS current",
+    )
+    .bind::<Text, _>(&required.lsn)
+    .get_result::<ReplicaReplay>(connection)?;
+    if !replay.current {
+        return Ok(None);
+    }
+    read(connection, subject, not_before, now).map(Some)
 }
 
 /// Checks one subject and its revocation cutoff in a tenant transaction.

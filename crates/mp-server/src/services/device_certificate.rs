@@ -176,6 +176,7 @@ pub enum DeviceCertificateStatus {
 /// Reads current certificate authority without access to signing material.
 pub struct DeviceCertificateStatusService {
     pool: DbPool,
+    replica: Option<DbPool>,
     clock: Arc<dyn Clock>,
     cache: Cache<DeviceCertificateClaims, CachedCertificateStatus>,
 }
@@ -204,12 +205,19 @@ impl DeviceCertificateStatusService {
     pub fn new(pool: DbPool, clock: Arc<dyn Clock>) -> Self {
         Self {
             pool,
+            replica: None,
             clock,
             cache: Cache::builder()
                 .max_capacity(16_384)
                 .time_to_live(STATUS_TTL)
                 .build(),
         }
+    }
+
+    /// Selects a standby of the same primary for online verification reads.
+    pub fn with_read_replica(mut self, replica: DbPool) -> Self {
+        self.replica = Some(replica);
+        self
     }
 
     /// Resolves online status for a certificate with an already authenticated signature.
@@ -241,9 +249,15 @@ impl DeviceCertificateStatusService {
         let not_before = DateTime::from_timestamp(claims.not_before, 0)
             .ok_or_else(|| unavailable("certificate time"))?;
         let pool = self.pool.clone();
+        let replica = self.replica.clone();
         let state = tokio::task::spawn_blocking(move || {
-            let mut connection = pool.get()?;
-            device_certificate_status::read(&mut connection, &subject, not_before, now)
+            device_certificate_status::read_with_replica(
+                &pool,
+                replica.as_ref(),
+                &subject,
+                not_before,
+                now,
+            )
         })
         .await
         .map_err(|_| unavailable("status task"))?

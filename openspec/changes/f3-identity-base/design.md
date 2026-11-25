@@ -188,6 +188,8 @@ R8 在宿主状态变更事务中以 `host_app_suspended` 写入任务，范围�
 
 进程按完整已验签载荷缓存状态。结果从开始读取起最多可复用 5 秒，证书先到期时立即拒绝。读取超时或数据库错误返回可重试失败。
 
+部署可为状态服务注入同源物理只读副本。缓存刷新时先从主库获取 WAL 位置。副本已回放到该位置时在副本查询，否则回主库，避免把落后副本的旧状态缓存 5 秒。签发仍使用主库授权。 [PostgreSQL 17 WAL 与恢复函数](https://www.postgresql.org/docs/17/functions-admin.html#FUNCTIONS-RECOVERY-CONTROL)
+
 ## Risks / Trade-offs
 
 - [Casbin 域迁移遗漏旧行导致权限丢失] → 无法映射即迁移失败（失败关闭）；CT-04 用旧格式 fixture 跑迁移后断言无非 UUID、非 `*` 域值。

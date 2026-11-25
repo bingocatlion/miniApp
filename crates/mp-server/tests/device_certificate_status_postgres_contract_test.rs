@@ -8,18 +8,21 @@ use std::sync::{
     atomic::{AtomicI64, Ordering},
     Arc,
 };
+use std::time::Duration as StdDuration;
 
 use actix_web::{test, web, App};
 use chrono::{DateTime, Duration, Utc};
 use diesel::{
     connection::SimpleConnection,
     r2d2::{ConnectionManager, Pool},
-    Connection, PgConnection,
+    sql_types::{Bool, Text},
+    Connection, PgConnection, QueryableByName, RunQueryDsl,
 };
 use ed25519_dalek::SigningKey;
 use mp_kernel::device_certificate::SignedDeviceCertificate;
 use mp_server::{
     config::AppConfig,
+    db::DbPool,
     errors::ErrorCode,
     monitoring::{self, SystemMetrics},
     repository::diesel_impl::{
@@ -36,6 +39,91 @@ use mp_server::{
 use uuid::Uuid;
 
 struct TestClock(AtomicI64);
+
+#[derive(QueryableByName)]
+struct SqlCheck {
+    #[diesel(sql_type = Bool)]
+    ok: bool,
+}
+
+#[derive(QueryableByName)]
+struct SqlDetails {
+    #[diesel(sql_type = Text)]
+    details: String,
+}
+
+/// Reads one assertion from the physical standby test connection.
+fn sql_check(connection: &mut PgConnection, statement: &str) -> bool {
+    diesel::sql_query(statement)
+        .get_result::<SqlCheck>(connection)
+        .unwrap()
+        .ok
+}
+
+/// Reads fixture WAL and query details for a failed standby assertion.
+fn sql_details(connection: &mut PgConnection, statement: &str) -> String {
+    diesel::sql_query(statement)
+        .get_result::<SqlDetails>(connection)
+        .unwrap()
+        .details
+}
+
+/// Opens an optional physical standby fixture and tags the restricted service connections.
+fn standby_fixture(database: &str, role: &str) -> Option<(PgConnection, DbPool)> {
+    let configured = std::env::var("MP_TEST_CERT_STANDBY_URL").ok()?;
+    let mut url = reqwest::Url::parse(&configured).unwrap();
+    url.set_path(reqwest::Url::parse(database).unwrap().path());
+    let mut admin = PgConnection::establish(url.as_str()).unwrap();
+    assert!(sql_check(&mut admin, "SELECT pg_is_in_recovery() AS ok"));
+    url.set_username(role).unwrap();
+    url.set_password(None).unwrap();
+    url.query_pairs_mut()
+        .append_pair("application_name", "mp-cert-status-test-standby");
+    let pool = Pool::builder()
+        .max_size(2)
+        .build(ConnectionManager::new(url.as_str()))
+        .unwrap();
+    Some((admin, pool))
+}
+
+/// Pauses the physical fixture and waits until PostgreSQL confirms recovery is paused.
+async fn pause_replay(connection: &mut PgConnection) {
+    connection
+        .batch_execute("SELECT pg_wal_replay_pause()")
+        .unwrap();
+    tokio::time::timeout(StdDuration::from_secs(3), async {
+        while !sql_check(
+            connection,
+            "SELECT pg_get_wal_replay_pause_state() = 'paused' AS ok",
+        ) {
+            tokio::time::sleep(StdDuration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("physical standby pauses replay");
+}
+
+/// Waits until replay includes the primary WAL position before testing the healthy route.
+async fn wait_for_replay(primary: &mut PgConnection, replica: &mut PgConnection) {
+    let required = sql_details(
+        primary,
+        "SELECT pg_current_wal_insert_lsn()::text AS details",
+    );
+    tokio::time::timeout(StdDuration::from_secs(3), async {
+        loop {
+            let ready = diesel::sql_query("SELECT pg_last_wal_replay_lsn() >= $1::pg_lsn AS ok")
+                .bind::<Text, _>(&required)
+                .get_result::<SqlCheck>(replica)
+                .unwrap();
+            if ready.ok {
+                break;
+            }
+            tokio::time::sleep(StdDuration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("physical standby catches up to the fixture WAL position");
+}
 
 impl TestClock {
     /// Advances the fixture without waiting on the wall clock.
@@ -118,7 +206,11 @@ async fn should_revoke_certificates_after_host_and_device_revocation() {
         .unwrap();
     let public = signer.public_key();
     let issuer = DeviceCertificateService::new(pool, Arc::new(signer), clock.clone());
-    let status = DeviceCertificateStatusService::new(reader, clock.clone());
+    let mut standby = standby_fixture(&url, &format!("{role}_reader"));
+    let mut status = DeviceCertificateStatusService::new(reader, clock.clone());
+    if let Some((_, replica)) = &standby {
+        status = status.with_read_replica(replica.clone());
+    }
     let host_user = "host-account";
     let bind = |conn: &mut PgConnection, now| {
         let host_session = HostSessionRepository::issue(
@@ -154,10 +246,37 @@ async fn should_revoke_certificates_after_host_and_device_revocation() {
             started.timestamp(),
         )
         .unwrap();
+    if let Some((monitor, _)) = &mut standby {
+        wait_for_replay(&mut owner, monitor).await;
+    }
     assert_eq!(
         status.status(&verified_before).await.unwrap(),
         DeviceCertificateStatus::Valid
     );
+    if let Some((monitor, _)) = &mut standby {
+        assert!(
+            sql_check(
+                monitor,
+                "SELECT EXISTS (
+                SELECT FROM pg_stat_activity
+                WHERE application_name = 'mp-cert-status-test-standby'
+                  AND state = 'idle' AND query = 'COMMIT'
+             ) AS ok",
+            ),
+            "the caught-up standby served a tenant status transaction, primary {}, standby {}",
+            sql_details(
+                &mut owner,
+                "SELECT concat(pg_current_wal_insert_lsn(), '/', pg_current_wal_flush_lsn()) AS details",
+            ),
+            sql_details(
+                monitor,
+                "SELECT concat(pg_last_wal_replay_lsn(), ' ', (
+                    SELECT string_agg(concat(state, ': ', query), ' | ')
+                    FROM pg_stat_activity WHERE application_name = 'mp-cert-status-test-standby'
+                )) AS details",
+            ),
+        );
+    }
 
     let logged_out = started + Duration::seconds(10);
     clock.set(logged_out);
@@ -195,6 +314,11 @@ async fn should_revoke_certificates_after_host_and_device_revocation() {
         status.status(&fresh_verified).await.unwrap(),
         DeviceCertificateStatus::Valid
     );
+    if let Some((monitor, _)) = &mut standby {
+        pause_replay(monitor).await;
+        conn.batch_execute("SET synchronous_commit TO local")
+            .unwrap();
+    }
     assert!(DeviceKeyRepository::revoke(&mut conn, scope, device, clock.now()).unwrap());
     clock.set(logged_out + Duration::seconds(9));
     assert_eq!(
@@ -203,10 +327,23 @@ async fn should_revoke_certificates_after_host_and_device_revocation() {
         "the cached result remains usable until the five-second boundary",
     );
     clock.set(logged_out + Duration::seconds(10));
+    if let Some((_, replica)) = &standby {
+        let stale = DeviceCertificateStatusService::new(replica.clone(), clock.clone());
+        assert_eq!(
+            stale.status(&fresh_verified).await.unwrap(),
+            DeviceCertificateStatus::Valid,
+            "the paused standby still has the old status",
+        );
+    }
     assert_eq!(
         status.status(&fresh_verified).await.unwrap(),
         DeviceCertificateStatus::Revoked
     );
+    if let Some((monitor, _)) = &mut standby {
+        monitor
+            .batch_execute("SELECT pg_wal_replay_resume()")
+            .unwrap();
+    }
     assert_eq!(
         status.status(&fresh_verified).await.unwrap(),
         DeviceCertificateStatus::Revoked
