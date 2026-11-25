@@ -14,8 +14,8 @@ use diesel::{
 use ed25519_dalek::{Signer, SigningKey};
 use im_protocol::{
     protocol::{
-        ApiMethodId, P2pDevicePeer, P2pEndpointInfo, P2pPeerListRequest, P2pPeerListResponse,
-        P2pPeerRegisterRequest, P2pPeerRegisterResponse,
+        ApiMethodId, P2pDevicePeer, P2pEndpointInfo, P2pPeerGetEndpointRequest, P2pPeerListRequest,
+        P2pPeerListResponse, P2pPeerRegisterRequest, P2pPeerRegisterResponse,
     },
     rpc_context::RpcContext,
     wire2::control::error_code,
@@ -264,7 +264,7 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
         .handle_request(
             &context(register_method, tenant),
             register_method,
-            &request(certificate, &signature, 401),
+            &request(certificate.clone(), &signature, 401),
         )
         .unwrap();
     let response = P2pPeerRegisterResponse::decode(result.as_slice()).unwrap();
@@ -275,6 +275,52 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
         registered[0].endpoint.as_ref().unwrap().endpoint_id,
         endpoint
     );
+    owner
+        .batch_execute(&format!(
+            "INSERT INTO mp_saas.tenant_settings(tenant_id,auth_policy)
+         VALUES ('{tenant}','{{\"disabled_scopes\":[\"p2p\"]}}');",
+        ))
+        .unwrap();
+    let get_endpoint_method = ApiMethodId::ApiP2pPeergetendpoint as i32;
+    for (method, payload) in [
+        (register_method, request(certificate, &signature, 401)),
+        (
+            list_method,
+            P2pPeerListRequest {
+                app_id: 401,
+                account_id: 501,
+                online_only: true,
+            }
+            .encode_to_vec(),
+        ),
+        (
+            get_endpoint_method,
+            P2pPeerGetEndpointRequest {
+                app_id: 401,
+                account_id: 501,
+                device_id: 601,
+            }
+            .encode_to_vec(),
+        ),
+    ] {
+        let declined = registry.handle_request(&context(method, tenant), method, &payload);
+        assert!(
+            matches!(
+                declined,
+                Err(ProtocolError::RpcError {
+                    code: error_code::PERMISSION_DENIED,
+                    ..
+                })
+            ),
+            "{declined:?}"
+        );
+    }
+    owner
+        .batch_execute(&format!(
+            "DELETE FROM mp_saas.tenant_settings WHERE tenant_id='{tenant}'"
+        ))
+        .unwrap();
+    assert_eq!(list().len(), 1);
     assert!(DeviceKeyRepository::revoke(
         &mut owner,
         DeviceScope {

@@ -173,6 +173,13 @@ where
         }
     }
 
+    /// Resolves the configured policy and certificate authority for peer requests.
+    fn authority(&self) -> ProtocolResult<&dyn PeerRegistrationAuthority> {
+        self.registration_authority
+            .as_deref()
+            .ok_or_else(|| peer_certificate::unavailable("peer runtime"))
+    }
+
     /// Validates connection scope and both certificate proofs before persisting a peer.
     fn handle_register(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let request = decode_request::<P2pPeerRegisterRequest>(params)?;
@@ -191,10 +198,7 @@ where
         if request.device_cert.is_empty() {
             return Err(peer_certificate::denied());
         }
-        let authority = self
-            .registration_authority
-            .as_ref()
-            .ok_or_else(|| peer_certificate::unavailable("registration runtime"))?;
+        let authority = self.authority()?;
 
         let record = proto_to_record(peer, app_id)?;
         let registered = block_on_peer(async {
@@ -224,11 +228,14 @@ where
         let request = decode_request::<P2pPeerListRequest>(params)?;
         let app_id = context_app_id(context, request.app_id)?;
         authorize_peer_device(context, request.account_id, None)?;
-        let peers = block_on_peer(self.service.list_online_peers(
-            app_id,
-            request.account_id,
-            now_ms(),
-        ))?;
+        let authority = self.authority()?;
+        let peers = block_on_peer(async {
+            authority.authorize_discovery(context, app_id).await?;
+            self.service
+                .list_online_peers(app_id, request.account_id, now_ms())
+                .await
+                .map_err(ProtocolError::from)
+        })?;
         Ok(P2pPeerListResponse {
             peers: peers.into_iter().map(record_to_peer).collect(),
         }
@@ -239,12 +246,14 @@ where
         let request = decode_request::<P2pPeerGetEndpointRequest>(params)?;
         let app_id = context_app_id(context, request.app_id)?;
         authorize_peer_device(context, request.account_id, None)?;
-        let peer = block_on_peer(self.service.get_online_peer(
-            app_id,
-            request.account_id,
-            request.device_id,
-            now_ms(),
-        ))?;
+        let authority = self.authority()?;
+        let peer = block_on_peer(async {
+            authority.authorize_discovery(context, app_id).await?;
+            self.service
+                .get_online_peer(app_id, request.account_id, request.device_id, now_ms())
+                .await
+                .map_err(ProtocolError::from)
+        })?;
         let Some(peer) = peer else {
             return Ok(P2pPeerGetEndpointResponse {
                 endpoint: None,

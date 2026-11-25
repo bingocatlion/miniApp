@@ -115,6 +115,8 @@
     "im/2026-11-25-000105_0105_ab_im_p2p/down.sql": "4e420c75b7f1ed0d91de2da40d9f0c85b4ff94d3e0c25304a18b94b141e763ff",
     "im/2026-11-25-000105_0105_ab_im_p2p/up.sql": "1dc55e444cc55556ce10bef91566d404553b3cd4d33dcf0f9ef36dcce0eac2f0",
     "im/2026-11-26-000106_0106_peer_certificate_binding/down.sql": "d38b97a0af7a349d51b6b5b06caf3585a4aa99111ef3508bb1fb544c5a526c8c",
-    "im/2026-11-26-000106_0106_peer_certificate_binding/up.sql": "a3646ec8941c75de10190a2b0b6156b8b114e4ac0944c1f1d277ea3a0367df6d"
+    "im/2026-11-26-000106_0106_peer_certificate_binding/up.sql": "a3646ec8941c75de10190a2b0b6156b8b114e4ac0944c1f1d277ea3a0367df6d",
+    "im/2026-11-26-000107_0107_peer_scope_policy/down.sql": "f106695490a9ee96a33df328027d5499c07ef71c10ed2c1958bc4d2c1ef39078",
+    "im/2026-11-26-000107_0107_peer_scope_policy/up.sql": "09b93819ff7e3db27c8127449d35737e1a5d53f4ba62a974805abe57d7c3c958"
   }
 }

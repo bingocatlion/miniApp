@@ -30,6 +30,11 @@ impl PeerRegistrationAuthority for FixtureAuthority {
     ) -> ProtocolResult<()> {
         Ok(())
     }
+
+    /// Allows peer discovery in the isolated memory fixture.
+    async fn authorize_discovery(&self, _context: &RpcContext, _app_id: i64) -> ProtocolResult<()> {
+        Ok(())
+    }
 }
 
 fn context(account_id: i64, device_id: i64, method_id: i32) -> RpcContext {

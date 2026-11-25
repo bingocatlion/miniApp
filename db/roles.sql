@@ -274,4 +274,7 @@ BEGIN
       mp_auth.read_device_certificate_status(uuid,uuid,uuid,uuid,bytea,timestamptz,timestamptz)
       TO ab_im_app;
   END IF;
+  IF to_regprocedure('mp_im.peer_scope_is_enabled(uuid,bigint)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION mp_im.peer_scope_is_enabled(uuid,bigint) TO ab_im_app;
+  END IF;
 END $$;

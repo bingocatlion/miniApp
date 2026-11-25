@@ -7,7 +7,7 @@ use im_protocol::{
 
 use super::peer::P2pPeerRecord;
 
-/// Verifies a peer against the gateway context before the registry may write it.
+/// Authorizes access to peer registration and discovery in the gateway scope.
 #[async_trait]
 pub trait PeerRegistrationAuthority: Send + Sync {
     /// Checks the platform certificate and the signature bound to the endpoint ID.
@@ -18,6 +18,9 @@ pub trait PeerRegistrationAuthority: Send + Sync {
         certificate: &str,
         endpoint_signature: &[u8; 64],
     ) -> ProtocolResult<()>;
+
+    /// Checks the current tenant policy before revealing peers in this app.
+    async fn authorize_discovery(&self, context: &RpcContext, app_id: i64) -> ProtocolResult<()>;
 }
 
 /// Reports any absent or invalid proof without echoing identity or endpoint data.
@@ -88,16 +91,10 @@ mod postgres {
             certificate: &str,
             endpoint_signature: &[u8; 64],
         ) -> ProtocolResult<()> {
-            if context.app_id() != Some(peer.app_id)
-                || context.user_id() != Some(peer.account_id)
-                || context.device_id() != peer.device_id
-            {
+            if context.user_id() != Some(peer.account_id) || context.device_id() != peer.device_id {
                 return Err(denied());
             }
-            let tenant = context
-                .tenant_id()
-                .and_then(|tenant| Uuid::parse_str(tenant).ok())
-                .ok_or_else(denied)?;
+            let tenant = tenant_for_app(context, peer.app_id)?;
             let certificate = SignedDeviceCertificate::decode(certificate).map_err(|_| denied())?;
             let kid = certificate.payload.claims().kid.clone();
             let (app, account, device) = (peer.app_id, peer.account_id, peer.device_id);
@@ -146,5 +143,38 @@ mod postgres {
             tracing::debug!("peer registration certificate verified");
             Ok(())
         }
+
+        /// Uses current database policy before any peer record is read.
+        async fn authorize_discovery(
+            &self,
+            context: &RpcContext,
+            app_id: i64,
+        ) -> ProtocolResult<()> {
+            let tenant = tenant_for_app(context, app_id)?;
+            let pool = self.pool.clone();
+            let allowed = tokio::task::spawn_blocking(move || {
+                let mut connection = pool.get()?;
+                peer_certificate_binding::scope_is_enabled(&mut connection, tenant, app_id)
+            })
+            .await
+            .map_err(|_| unavailable("discovery task"))?
+            .map_err(|_: RepositoryError| unavailable("discovery policy"))?;
+            tracing::debug!(allowed, "peer discovery policy checked");
+            if !allowed {
+                return Err(denied());
+            }
+            Ok(())
+        }
+    }
+
+    /// Uses the app and tenant already authenticated by the IM gateway.
+    fn tenant_for_app(context: &RpcContext, app_id: i64) -> ProtocolResult<Uuid> {
+        if context.app_id() != Some(app_id) {
+            return Err(denied());
+        }
+        context
+            .tenant_id()
+            .and_then(|tenant| Uuid::parse_str(tenant).ok())
+            .ok_or_else(denied)
     }
 }
