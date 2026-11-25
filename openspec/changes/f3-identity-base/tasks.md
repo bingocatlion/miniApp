@@ -64,8 +64,8 @@
 
 ## 7. 设备注册与设备会话（第 7–8 周，BE2）
 
-- [ ] 7.1 实现 `DeviceKeyRepository` 与 `DeviceSessionRepository`（日分区写入）；依赖：f2 任务 6.5、11.4；验证：CT-18、CT-33 契约测试通过
-  - PG17 已验证设备密钥登记、同公钥重试、过时元数据保护和宿主隔离。CT-33 已验证 `mpdv_` 摘要、UTC 日分区、到期以及设备与宿主会话失效。CT-18 撤销级联继续跟踪。
+- [x] 7.1 实现 `DeviceKeyRepository` 与 `DeviceSessionRepository`（日分区写入）；依赖：f2 任务 6.5、11.4；验证：CT-18、CT-33 契约测试通过
+  - PG17 的 CT-18 覆盖并发登记、过时元数据保护、宿主隔离和 R4 级联回滚与幂等。CT-33 覆盖 `mpdv_` 摘要、UTC 日分区、到期以及设备与宿主会话失效。
 - [x] 7.2 实现 `ManifestTokenRepository`（只存 hash、按设备索引）与签发函数；验证：CT-31 `manifest_token_repository_postgres_contract_test` 通过
   - 受限 PG17 登录的七项 CT-31 契约通过。覆盖只存摘要、首签和轮换随调用事务回滚、最多七天并存、同时间签发顺序、并发轮换、精确到期以及宿主和设备撤销。点查按单一摘要解析状态，HTTP 鉴权与签名接线在 11.1 和 11.7 跟踪。
 - [ ] 7.3 实现 `dist.device.register`（公钥与 platform 校验、三分支 upsert、同事务签发首个清单令牌）；验证：L2 `should_be_idempotent_when_same_public_key` 与 1001 用例通过
@@ -85,6 +85,7 @@
 ## 9. 撤销链基础（第 8–9 周，BE2）
 
 - [ ] 9.1 实现 `RevocationChain`：在调用方事务内写 `revocation_job`，R2/R4/R5 同步执行并置 `done`；验证：L1 `revocation_job` 用例断言同事务回滚时无任务行
+  - R4 的设备、refresh 族、访问令牌、设备会话、清单令牌和完成任务行已在 PG17 验证同事务提交及回滚。R2 和 R5 继续跟踪。
 - [ ] 9.2 实现 `oauth_revocation` worker 处理 R7/R8（每批 1000 族、`done_at`），并吊销相关清单令牌与设备会话；依赖：f2 任务 10.1–10.4；验证：L2 2500 族宿主封禁分 3 批完成
 - [ ] 9.3 撤销时同步删除 `mp:mt:*`、`mp:at:*`、设备会话正缓存，任务完成后 `PUBLISH mp:revocation` 通知（供 f5 IM 断连，消息体只含 `job_id` 与原因）；验证：L2 `should_not_serve_cached_session_after_revocation` 通过，订阅端收到消息
 - [ ] 9.4 在 `docs/` 运行手册补充撤销原因 → 动作对照（R2/R4/R5/R7/R8，R1/R3/R6 标注 MVP）；验证：文档链接被 `dd` 链接检查脚本通过

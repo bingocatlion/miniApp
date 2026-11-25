@@ -37,6 +37,58 @@ struct RegistrationResult {
 }
 
 impl DeviceKeyRepository {
+    /// Revokes the scoped device and its credential family in one transaction.
+    pub fn revoke(
+        conn: &mut PgConnection,
+        scope: DeviceScope,
+        device_key_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<bool, RepositoryError> {
+        let revoked = TenantTx::run(conn, scope.tenant_id, |conn| {
+            // Lock the authority row before taking a fresh snapshot of its credentials.
+            let changed = diesel::sql_query(
+                "UPDATE mp_auth.device_key SET state = 'revoked'
+                 WHERE tenant_id = $1 AND host_app_id = $2 AND id = $3 AND state = 'active'",
+            )
+            .bind::<SqlUuid, _>(scope.tenant_id)
+            .bind::<SqlUuid, _>(scope.host_app_id)
+            .bind::<SqlUuid, _>(device_key_id)
+            .execute(conn)?;
+            if changed == 0 {
+                return Ok(false);
+            }
+            diesel::sql_query("SELECT mp_auth.revoke_device_manifest_credentials($1, $2, $3, $4)")
+                .bind::<SqlUuid, _>(scope.tenant_id)
+                .bind::<SqlUuid, _>(scope.host_app_id)
+                .bind::<SqlUuid, _>(device_key_id)
+                .bind::<Timestamptz, _>(now)
+                .execute(conn)?;
+            diesel::sql_query(
+                "WITH families AS MATERIALIZED (
+                    SELECT id FROM mp_auth.refresh_family WHERE tenant_id = $1 AND device_key_id = $2
+                 ), revoked_families AS (
+                    UPDATE mp_auth.refresh_family SET state = 'revoked', revoked_reason = 'device_revoked'
+                    WHERE tenant_id = $1 AND id IN (SELECT id FROM families) AND state = 'active'
+                 ), revoked_access AS (
+                    UPDATE mp_auth.access_token SET revoked_at = $3
+                    WHERE tenant_id = $1 AND refresh_family_id IN (SELECT id FROM families) AND revoked_at IS NULL
+                 ), revoked_sessions AS (
+                    UPDATE mp_auth.device_session SET revoked_at = $3
+                    WHERE tenant_id = $1 AND device_key_id = $2 AND revoked_at IS NULL
+                 ) INSERT INTO mp_auth.revocation_job (tenant_id, reason, scope, state, created_at, done_at)
+                   VALUES ($1, 'device_revoked', jsonb_build_object('device_key_id', $2::uuid), 'done', $3, $3)",
+            )
+            .bind::<SqlUuid, _>(scope.tenant_id)
+            .bind::<SqlUuid, _>(device_key_id)
+            .bind::<Timestamptz, _>(now)
+            .execute(conn)?;
+            Ok(true)
+        })?;
+        tracing::debug!(tenant_id = %scope.tenant_id, host_app_id = %scope.host_app_id,
+            %device_key_id, revoked, "platform device revocation resolved");
+        Ok(revoked)
+    }
+
     /// Creates a device or refreshes metadata for the same active public key.
     pub fn register(
         conn: &mut PgConnection,

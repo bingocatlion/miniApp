@@ -93,3 +93,9 @@ PG17 与 Redis 定向 31 项通过。默认服务全量回归 1,313 项通过，
 - `DeviceSessionRepository` 按已经验签的设备公钥和宿主范围签发 `mpdv_`，仅持久化 SHA-256 摘要并写入现有 UTC 日分区。`0033_device_session_lookup` 提供单摘要查询并同时校验设备、用户和宿主会话的实时状态。
 - RED 在 `issue a scoped partitioned device session` 未实现断言失败。GREEN 的 CT-33 覆盖正确分区、24 小时到期、宿主错配、公钥变化、关联宿主会话过期与删除、设备吊销以及未设租户时表级不可见。PG17 迁移 32 项通过，锁清单覆盖 80 个 SQL 文件。
 - CT-18 撤销族仍留在 7.1。HTTP challenge、会话签发路由和授权中间件依次由 7.5 至 7.7 跟踪。
+
+## 2026-11-25 · 7.1 设备级联撤销验收
+
+- `DeviceKeyRepository::revoke` 在设备锁下将 refresh 族、访问令牌、设备会话和清单令牌一起失效。`0034_device_manifest_revocation` 只允许在对应租户与宿主范围内撤销目标设备的清单令牌。完成任务记录随调用方事务提交。
+- RED 在 `revoke the scoped device and its credential family atomically` 未实现断言失败。GREEN 验证了错宿主、未设置租户、并存设备、外层回滚、重复调用只写一条任务，以及全量凭据状态。PG17 的 CT-18、CT-33 和租户密钥合同共 4 项、迁移 32 项、默认服务库 432 项通过。
+- 7.1 完成，F3 进度 17/78。HTTP 注册和会话鉴权、R2/R5 及撤销通知继续按各任务跟踪。

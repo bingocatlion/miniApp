@@ -70,6 +70,8 @@
     "core/2026-11-25-000032_0032_tenant_derivation_key/up.sql": "676bfbf95871010478484fde32e9c7d9d94b9d7b58ab040a30152f9489e4a750",
     "core/2026-11-25-000033_0033_device_session_lookup/down.sql": "3e9d07eddec80415fea33c2f69f7fc2a6c2ffb57cc6562195f680e7852882f79",
     "core/2026-11-25-000033_0033_device_session_lookup/up.sql": "43229ecb974789811c3c5464a1758e2a3bb4d6ac3cf5bbc15f12070f701e3d09",
+    "core/2026-11-25-000034_0034_device_manifest_revocation/down.sql": "f9ae1d62bfa8f9c8b4d394830d22a82cd8289d8a90ae49b468649ec07d68ea87",
+    "core/2026-11-25-000034_0034_device_manifest_revocation/up.sql": "a778462f1aee6318d3c40f4b742ed0ec23c533a4a2653b920adaf5b92b53cee3",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b",
     "im/2026-11-25-000101_0101_im_envelope_sync/down.sql": "f267bef9552cbde76070ca0f0591d06fc94a425cc06313eccf13adb01ccbbdf6",

@@ -43,6 +43,12 @@ SDK 首次启动 `dist.device:register`（`mp-dist.md` §10）登记 Ed25519 公
 
 `DeviceSessionRepository::issue` 在设备行锁下复核已验签的公钥和宿主范围。24 小时会话按 `created_at` 进入 UTC 日分区，写入 `mpdv_` 的 SHA-256 摘要。外层事务提交后才把原令牌交给客户端。`lookup` 由 `mp_auth.resolve_device_session` 按单一摘要查找当前身份，检查设备、用户及绑定宿主会话的有效状态。
 
+`DeviceKeyRepository::revoke` 将设备与其 R4 凭据在同一事务中失效，并写入一条已完成的撤销任务。返回值表示本次是否将目标设备置为已吊销。调用方可用下列方式在已认证的宿主范围内执行。
+
+```rust,ignore
+let revoked = DeviceKeyRepository::revoke(conn, verified_device_scope, device_key_id, now)?;
+```
+
 ### 租户派生密钥
 
 在设备注册、用户映射和 IM 凭据流程中，调用 `TenantKeyService::get_or_init` 取得已认证租户的 32 字节派生密钥。服务使用配置中的 KMS 引用，把信封保存到 `public.tenants` 的 `tenant_key_enc` 列。迁移 `0032_tenant_derivation_key` 为 `mp_auth_app` 提供限定租户范围的一次性写入，并保护已有密钥。跨进程首次请求读取同一个持久化结果。
