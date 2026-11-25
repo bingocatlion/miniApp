@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use diesel::{OptionalExtension, PgConnection, QueryableByName, RunQueryDsl};
-use semver::Version;
+pub use mp_dist::ReleaseSlot;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -40,18 +40,6 @@ pub enum ListingState {
     Delisted,
     TenantOffline,
     PlatformOffline,
-}
-
-/// Distribution metadata for one active release slot.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct ReleaseSlot {
-    pub version_code: i64,
-    pub version_name: String,
-    pub storage_key: String,
-    pub sha256: String,
-    pub size: i64,
-    pub ratio: i32,
-    pub min_dimina: Option<Version>,
 }
 
 /// All fields needed to evaluate a miniapp's manifest and launch state.

@@ -108,6 +108,47 @@ fn distribution_url(url: &str, db: &mut PgConnection) -> reqwest::Url {
     url
 }
 
+/// MF-06 uses the distribution read model and the standard HTTP error envelope.
+#[actix_web::test]
+async fn should_return_not_in_rollout_when_no_stable_and_not_bucketed() {
+    use actix_web::{body::to_bytes, http::StatusCode, ResponseError};
+    use mp_server::services::manifest_release::select_manifest_slot;
+
+    let url = pg_test_db::fresh_database_url("manifest_slot");
+    let mut admin = PgConnection::establish(&url).unwrap();
+    let app = seed_app(&mut admin, "rollout", 73201);
+    seed_release(&mut admin, &app, "candidate", "active", 2101, 20, "{}");
+    let mut reader = PgConnection::establish(distribution_url(&url, &mut admin).as_str()).unwrap();
+    let snapshot = load_release_snapshot(&mut reader, app.tenant, app.app)
+        .unwrap()
+        .unwrap();
+    assert!(snapshot.stable.is_none());
+
+    let find_device = |bucket_number| {
+        (0..=u16::MAX)
+            .map(|index| {
+                let mut hash = [0xa5; 32];
+                hash[..2].copy_from_slice(&index.to_le_bytes());
+                hash
+            })
+            .find(|hash| mp_dist::bucketing::bucket(hash, app.app) == bucket_number)
+            .expect("a device at the rollout threshold")
+    };
+    assert_eq!(
+        select_manifest_slot(&snapshot, &find_device(19))
+            .unwrap()
+            .version_code,
+        2101
+    );
+    let excluded = select_manifest_slot(&snapshot, &find_device(20)).unwrap_err();
+    let response = excluded.error_response();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let body: serde_json::Value =
+        serde_json::from_slice(&to_bytes(response.into_body()).await.unwrap()).unwrap();
+    assert_eq!(body["code"], 3302);
+    assert_eq!(body["details"]["reason"], "not_in_bucket");
+}
+
 /// Read actual projections with the deployment's distribution privileges and tenant RLS.
 #[test]
 fn should_return_only_own_tenant_rows_under_rls() {

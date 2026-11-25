@@ -1,0 +1,106 @@
+{
+  "algorithm": "XXH64",
+  "seed": 0,
+  "vectors": [
+    {
+      "device_hash_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+      "miniapp_id": "00000000-0000-0000-0000-000000000000",
+      "bucket": 92
+    },
+    {
+      "device_hash_hex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "miniapp_id": "ffffffff-ffff-ffff-ffff-ffffffffffff",
+      "bucket": 16
+    },
+    {
+      "device_hash_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "miniapp_id": "00112233-4455-4677-8899-aabbccddeeff",
+      "bucket": 59
+    },
+    {
+      "device_hash_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "miniapp_id": "ffeeddcc-bbaa-4988-8766-554433221100",
+      "bucket": 70
+    },
+    {
+      "device_hash_hex": "1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100",
+      "miniapp_id": "00112233-4455-4677-8899-aabbccddeeff",
+      "bucket": 72
+    },
+    {
+      "device_hash_hex": "1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100",
+      "miniapp_id": "ffeeddcc-bbaa-4988-8766-554433221100",
+      "bucket": 30
+    },
+    {
+      "device_hash_hex": "979435c6746af261fd40a73e017d37ec20c525c41db8935602f9576bc9b9e25b",
+      "miniapp_id": "00112233-4455-4677-8899-aabbccddeeff",
+      "bucket": 1
+    },
+    {
+      "device_hash_hex": "33186a6fbad0849aa090c2bc9833cff19d5a09c221accb701ea0b5023f0fd1c9",
+      "miniapp_id": "00112233-4455-4677-8899-aabbccddeeff",
+      "bucket": 0
+    },
+    {
+      "device_hash_hex": "7453d58b66b631523a65ec2c6538cc62765cb1dc0e6b5af26178fd1a4da66b4d",
+      "miniapp_id": "00112233-4455-4677-8899-aabbccddeeff",
+      "bucket": 99
+    },
+    {
+      "device_hash_hex": "b9679845f654c257f8e6bf9ee197cc51c96d9833e7e4131fe3b4cc7d7c50604f",
+      "miniapp_id": "00112233-4455-4677-8899-aabbccddeeff",
+      "bucket": 49
+    },
+    {
+      "device_hash_hex": "2aeb1714da90f824a0197c421cd4633253a007ff0285876bc8be60d3f05da7d7",
+      "miniapp_id": "00112233-4455-4677-8899-aabbccddeeff",
+      "bucket": 98
+    },
+    {
+      "device_hash_hex": "e349068daf593e131696a30e4dfdff2e27b1110b671ef8b6d9e8e7f229ca9d5f",
+      "miniapp_id": "00112233-4455-4677-8899-aabbccddeeff",
+      "bucket": 20
+    },
+    {
+      "device_hash_hex": "887cc8b60b42b99a64727cfd75cd33405456e1751893e5dd52821287107400c9",
+      "miniapp_id": "00112233-4455-4677-8899-aabbccddeeff",
+      "bucket": 4
+    },
+    {
+      "device_hash_hex": "05e40a9852280a2c36c1c801d0475325a4866127ab076785f516e885949c934d",
+      "miniapp_id": "00112233-4455-4677-8899-aabbccddeeff",
+      "bucket": 5
+    },
+    {
+      "device_hash_hex": "ba8e81442f7abab50c571ff10f70e943659ea3678cfd9098c80de1e74bcfe14b",
+      "miniapp_id": "00112233-4455-4677-8899-aabbccddeeff",
+      "bucket": 50
+    },
+    {
+      "device_hash_hex": "f879c317e7249e31b9d51d9ab71984939637ed412efead3cfc1e4070276f2fb8",
+      "miniapp_id": "00112233-4455-4677-8899-aabbccddeeff",
+      "bucket": 19
+    },
+    {
+      "device_hash_hex": "f84edd2e7b909cd35056927334161d2d2e8beef840eefd381f03f394d206e82b",
+      "miniapp_id": "00112233-4455-4677-8899-aabbccddeeff",
+      "bucket": 13
+    },
+    {
+      "device_hash_hex": "f84edd2e7b909cd35056927334161d2d2e8beef840eefd381f03f394d206e82b",
+      "miniapp_id": "ffeeddcc-bbaa-4988-8766-554433221100",
+      "bucket": 98
+    },
+    {
+      "device_hash_hex": "ca2cca42cc1a5c27bd1adeca2791e0e01db4c7057df28718e356233a9547d42b",
+      "miniapp_id": "00112233-4455-4677-8899-aabbccddeeff",
+      "bucket": 57
+    },
+    {
+      "device_hash_hex": "ca2cca42cc1a5c27bd1adeca2791e0e01db4c7057df28718e356233a9547d42b",
+      "miniapp_id": "ffeeddcc-bbaa-4988-8766-554433221100",
+      "bucket": 18
+    }
+  ]
+}

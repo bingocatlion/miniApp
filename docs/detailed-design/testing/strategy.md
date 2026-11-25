@@ -118,7 +118,7 @@
 | MF-02 | `should_distribute_within_1pp_when_ratio_r` | 10 万合成 `device_hash`，`ratio ∈ {1,5,20,50,99}`，偏差 ≤ 1 个百分点 |
 | MF-03 | `should_keep_device_in_candidate_when_ratio_increases` | r1 < r2 时 r1 命中集 ⊆ r2 |
 | MF-04 | `should_bucket_independently_across_apps` | 同设备不同 app 相关性 < 0.05 |
-| MF-05 | golden vector | `xxh64(device_hash ‖ miniapp_id)` 固定 20 组，Rust / Kotlin / Swift / TS 一致 |
+| MF-05 | [`manifest-bucketing-vectors.json`](../../contracts/fixtures/manifest-bucketing-vectors.json) | 同一组 20 个输入在 Rust、Kotlin、Swift 和 TypeScript 中计算结果一致，预期值由 [C 版 XXH64](https://github.com/Cyan4973/xxHash/blob/v0.8.3/xxhash.h) 生成 |
 | MF-06 | `should_return_not_in_rollout_when_no_stable_and_not_bucketed` | 3302 |
 | MF-07 | `should_return_delisted_when_platform_offline` | 3301（非 2xx + 信封） |
 | MF-08 | `should_accept_manifest_with_mt_only_and_ignore_ts_sign` | 只带 `mt`、`lang` 成功；附错误 `ts/sign` 仍成功（R26） |

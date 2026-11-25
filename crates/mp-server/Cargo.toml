@@ -14,7 +14,7 @@ publish = false
 default = ["diesel-backend", "protocol-storage-postgres", "s3-storage"]
 # 通用数据库 feature，启用任何数据库后端时自动启用
 database = []
-diesel-backend = ["diesel", "database", "dep:parquet", "dep:semver", "dep:tempfile", "moka/future"]
+diesel-backend = ["diesel", "database", "dep:mp-dist", "dep:parquet", "dep:tempfile", "moka/future"]
 # Optional ScyllaDB repository backend (ADR-0022, user decision 2026-10-27). OFF by default;
 # PostgreSQL stays the authoritative store. Select at runtime with DATABASE_BACKEND=scylla.
 scylla-backend = ["scylla", "database"]
@@ -63,6 +63,7 @@ protocol-storage-postgres = ["diesel"]
 actix = { version = "0.13", optional = true }
 actix-web = { version = "4.0", features = ["rustls-0_23"] }
 mp-contract = { path = "../mp-contract", features = ["server"] }
+mp-dist = { path = "../mp-dist", optional = true }
 mp-infra = { path = "../infra", features = ["redis"], optional = true }
 mp-observability = { path = "../infra/observability" }
 pg_query = { version = "18.1", optional = true }
@@ -153,7 +154,6 @@ rmp-serde = { version = "1.3", optional = true }
 md5 = "0.8.0"
 actix-multipart = "0.7.2"
 moka = { version = "0.12", features = ["sync"] }
-semver = { version = "1", features = ["serde"], optional = true }
 base64 = "0.22.1"
 percent-encoding = "2.3"
 hex = "0.4.3"

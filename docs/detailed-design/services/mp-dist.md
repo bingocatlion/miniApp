@@ -47,22 +47,14 @@ query：`mt`（必填）、`lang`（可选）；`ts`、`sign` 可选，Android /
    b. `miniapp.state = suspended` → `MiniAppSuspended`（3001）；`tombstoned` → `MiniAppNotFound`。
    c. `listing ∈ {delisted, tenant_offline, platform_offline}` → `MiniAppDelisted`（3301）；`unlisted`（未发布）→ `NotInRollout{reason:"not_released"}`。
    d. 宿主绑定：`host_app_id ∉ snapshot.host_ids` → `NotInRollout{reason:"host_not_bound"}`（不泄露其他宿主信息）。
-4. 选槽（`bucketing.rs`）：
+4. 选槽使用 `mp_dist::bucketing`。`bucket` 以 seed 0 对 32 字节设备摘要和 16 字节 UUID 原始字节做 XXH64，再将无符号结果对 100 取余。候选放量比例严格大于桶号时选候选，否则回落 stable。
    ```rust
-   pub fn bucket(device_hash: &[u8;32], miniapp_id: Uuid) -> u8 {
-       let mut buf = [0u8; 48]; buf[..32].copy_from_slice(device_hash); buf[32..].copy_from_slice(miniapp_id.as_bytes());
-       (xxhash_rust::xxh64::xxh64(&buf, 0) % 100) as u8
-   }
-   pub fn select_slot(snap: &Snapshot, b: u8) -> Option<&SlotRef> {
-       match (&snap.candidate, &snap.stable) {
-           (Some(c), _) if b < c.ratio as u8 => Some(c),
-           (_, Some(s)) => Some(s),
-           (Some(c), None) if b < c.ratio as u8 => Some(c),
-           _ => None,
-       }
-   }
+   use mp_dist::bucketing::{bucket, select_slot};
+
+   let bucket = bucket(&device_hash, snapshot.miniapp_id);
+   let release = select_slot(snapshot.stable.as_ref(), snapshot.candidate.as_ref(), bucket);
    ```
-   无结果 → `NotInRollout{reason:"not_in_bucket"}`（仅有 candidate 且未命中时）。
+   `select_manifest_slot` 在上一步状态与宿主均通过后选择槽位。仅有 candidate 且未命中时，该函数返回 `NotInRollout`（HTTP 404、3302、`reason=not_in_bucket`）。20 组向量的 `device_hash_hex` 解码为 32 字节，`miniapp_id` 解码为 UUID 的标准字节序。 [分桶代码](../../../crates/mp-dist/src/bucketing.rs) [固定向量](../../contracts/fixtures/manifest-bucketing-vectors.json)
 5. dimina 版本过滤：所选版本的 `min_dimina`（快照内按 release 记录）存在且 `client.dimina < min_dimina` → 若所选是 candidate 且 stable 满足 → 回落 stable；否则 `NotInRollout{reason:"dimina_too_old", details.min_dimina}`。`dimina` 缺省视为满足（向后兼容，记指标）。
 6. 本地化名称：`lang` → 用户偏好不可得 → `Accept-Language` → 租户 `default_locale`；从 `snapshot.i18n_names` 取，缺失回落 `miniapp.name`。
 7. 生成 `packageUrl = CdnSigner::sign(storage_key, ttl=600s)`（§6）；设备 `platform = web` 时另生成 `webBaseUrl = CdnSigner::sign_prefix("{storage_key 去掉 .zip}/web/", ttl=24h)`（R30，§6）。

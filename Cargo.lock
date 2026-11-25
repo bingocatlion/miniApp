@@ -5115,6 +5115,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "mp-dist"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "semver",
+ "serde",
+ "serde_json",
+ "uuid",
+ "xxhash-rust",
+]
+
+[[package]]
 name = "mp-im-protocol"
 version = "0.1.0"
 dependencies = [
@@ -5424,6 +5436,7 @@ dependencies = [
  "meilisearch-sdk",
  "moka",
  "mp-contract",
+ "mp-dist",
  "mp-im-protocol",
  "mp-infra",
  "mp-migrations",
@@ -5449,7 +5462,6 @@ dependencies = [
  "rustls 0.23.46",
  "rustls-pemfile 2.2.0",
  "scylla",
- "semver",
  "serde",
  "serde_json",
  "serde_urlencoded",

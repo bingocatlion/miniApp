@@ -35,6 +35,8 @@ pub mod billing_checker;
 pub mod file;
 #[cfg(feature = "diesel-backend")]
 pub mod file_quota;
+#[cfg(feature = "diesel-backend")]
+pub mod manifest_release;
 pub mod menu;
 #[cfg(feature = "im")]
 pub mod message;
