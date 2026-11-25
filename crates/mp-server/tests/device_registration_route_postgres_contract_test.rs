@@ -33,6 +33,7 @@ use uuid::Uuid;
 const PATH: &str = "/v1/dist/device:register";
 const HOST_WRAP_REF: &str = "local:device-registration-host";
 const TENANT_WRAP_REF: &str = "local:device-registration-tenant";
+const HOST_SESSION: &str = "/v1/dist/host-sessions:issue";
 
 #[derive(QueryableByName)]
 struct Check {
@@ -162,6 +163,88 @@ async fn start_server(
     (server, origin)
 }
 
+/// Issues a signed host token and verifies the public error for an invalid user identifier.
+async fn check_host_session_endpoint(
+    client: &reqwest::Client,
+    origin: &str,
+    host_key: &str,
+    signing_key: &[u8; 32],
+    owner: &mut PgConnection,
+    scope: DeviceScope,
+) {
+    let send = |body: &Value| signed(client, origin, HOST_SESSION, host_key, signing_key, body);
+    let invalid = send(&json!({"host_user_id": "界".repeat(129)}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(invalid.status().as_u16(), 400);
+    let invalid: Value = invalid.json().await.unwrap();
+    assert_eq!(invalid["code"], 1001);
+    assert!(invalid["details"]["fields"]
+        .to_string()
+        .contains("host_user_id"));
+    let issued = send(&json!({
+        "host_user_id": "external-host-user",
+        "profile": {"nickname": "Fixture User", "avatar_url": "https://avatar.example.test/image.png",
+                    "phone": "+8619900000001"},
+    })).send().await.unwrap();
+    assert_eq!(issued.status().as_u16(), 200);
+    assert_eq!(issued.headers()["Cache-Control"], "no-store");
+    let issued: Value = issued.json().await.unwrap();
+    assert_eq!(issued["code"], 0);
+    assert!(issued["data"]["host_user_token"]
+        .as_str()
+        .unwrap()
+        .starts_with("mphu_"));
+    let expiry =
+        chrono::DateTime::parse_from_rfc3339(issued["data"]["expires_at"].as_str().unwrap())
+            .unwrap();
+    assert!((604_795..=604_800).contains(&(expiry.with_timezone(&Utc) - Utc::now()).num_seconds()));
+
+    let updated = send(&json!({
+        "host_user_id": "external-host-user",
+        "profile": {"nickname": "Updated User", "avatar_url": "https://avatar.example.test/image.png"},
+        "ttl": 60 * 86_400,
+    }))
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(updated.status().as_u16(), 200);
+    let updated: Value = updated.json().await.unwrap();
+    let expiry =
+        chrono::DateTime::parse_from_rfc3339(updated["data"]["expires_at"].as_str().unwrap())
+            .unwrap();
+    assert!(
+        (2_591_995..=2_592_000).contains(&(expiry.with_timezone(&Utc) - Utc::now()).num_seconds())
+    );
+    let durable = diesel::sql_query(
+        "SELECT count(DISTINCT u.id) = 1 AND count(s.id) = 2
+              AND bool_and(u.nickname = 'Updated User' AND u.phone_e164 IS NULL) AS ok
+         FROM mp_auth.mp_user u JOIN mp_dist.host_session s ON s.user_id = u.id
+         WHERE u.tenant_id = $1 AND u.host_app_id = $2 AND u.host_user_id = 'external-host-user'",
+    )
+    .bind::<SqlUuid, _>(scope.tenant_id)
+    .bind::<SqlUuid, _>(scope.host_app_id)
+    .get_result::<Check>(owner)
+    .unwrap();
+    assert!(durable.ok);
+    diesel::sql_query(
+        "UPDATE mp_auth.mp_user SET state = 'banned'
+         WHERE tenant_id = $1 AND host_app_id = $2 AND host_user_id = 'external-host-user'",
+    )
+    .bind::<SqlUuid, _>(scope.tenant_id)
+    .bind::<SqlUuid, _>(scope.host_app_id)
+    .execute(owner)
+    .unwrap();
+    let banned = send(&json!({"host_user_id": "external-host-user"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(banned.status().as_u16(), 403);
+    let banned: Value = banned.json().await.unwrap();
+    assert_eq!(banned["code"], 1200);
+}
+
 /// The served route validates raw signatures and input, then persists the tenant-keyed device.
 #[tokio::test]
 async fn should_be_idempotent_when_same_public_key() {
@@ -198,8 +281,8 @@ async fn should_be_idempotent_when_same_public_key() {
         let other_host = Uuid::now_v7();
         owner
             .batch_execute(&format!(
-                "INSERT INTO mp_identity.host_app (id,tenant_id,host_ref,name,platforms)
-                   VALUES ('{other_host}','{tenant}','other-register-host','Other',ARRAY['web']);"
+                "INSERT INTO mp_identity.host_app (id,tenant_id,host_ref,name,platforms,user_source)
+                   VALUES ('{other_host}','{tenant}','other-register-host','Other',ARRAY['web'],'native');"
             ))
             .unwrap();
         seed_host_key(&mut owner, &kms, other_host).await
@@ -232,6 +315,37 @@ async fn should_be_idempotent_when_same_public_key() {
         .unwrap();
     let (_server, origin) =
         start_server(&client, directory.path(), database.as_str(), &settings).await;
+
+    check_host_session_endpoint(
+        &client,
+        &origin,
+        &credential.host_key,
+        &signing_key,
+        &mut owner,
+        DeviceScope {
+            tenant_id: tenant,
+            host_app_id: host,
+        },
+    )
+    .await;
+    #[cfg(feature = "redis-cache")]
+    {
+        let native = signed(
+            &client,
+            &origin,
+            HOST_SESSION,
+            &other_credential.host_key,
+            &other_signing_key,
+            &json!({"host_user_id": "source-native"}),
+        )
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(native.status().as_u16(), 403);
+        let native: Value = native.json().await.unwrap();
+        assert_eq!(native["code"], 1103);
+        assert_eq!(native["details"]["reason"], "user_source_native");
+    }
 
     let send = |body: &Value| {
         signed(

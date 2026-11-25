@@ -85,8 +85,9 @@
 
 ## 8. 宿主会话与终端用户映射（第 8 周，BE2）
 
-- [ ] 8.1 实现 `dist.host_sessions.issue`（`user_source` 检查 1103、`host_user_id` 1–128、`mp_user` upsert、banned/deleted 1200、`auth_tier` 决定手机号存储、`mphu_` 7d 默认 / 30d 上限）；验证：L2 `it_host_session_issue` 覆盖 spec 全部场景
+- [x] 8.1 实现 `dist.host_sessions.issue`（`user_source` 检查 1103、`host_user_id` 1–128、`mp_user` upsert、banned/deleted 1200、`auth_tier` 决定手机号存储、`mphu_` 7d 默认 / 30d 上限）；验证：L2 `it_host_session_issue` 覆盖 spec 全部场景
   - 2026-11-25 PG17 仓储阶段通过。同宿主并发首签只创建一个用户，资料更新、会话摘要和同意范围 webhook 同事务提交与回滚。
+  - 正式 API 进程验证错误标识 1001、原生宿主 1103、封禁用户 1200、同用户资料修改、基础套餐手机号省略、默认 7 天和 30 天上限。
 - [ ] 8.2 设备会话携带 `host_user_token` 时校验宿主会话并绑定用户、记录 `host_session_id`，无效 3414；验证：L2 SEQ-09 全流程测试 `it_seq09_device_and_host_session` 通过
 - [ ] 8.3 实现 `dist.host_sessions.revoke`（删宿主会话、清设备绑定、R5、保留 consent）；验证：L2 吊销后设备会话 3414 且 consent `revoked_at` 为空
 - [ ] 8.4 实现终端用户 ban / delete 状态转换的服务函数并联动 R2（解封不恢复令牌）；验证：L2 `should_revoke_all_sessions_within_5s_when_user_banned` 通过
