@@ -61,6 +61,7 @@
 - [x] 6.3 发送重试按配置指数退避并计数 `mp_mq_send_failures_total{backend}`；验证：L1 NATS 停机、`max_retries=3` 共尝试 4 次并计数 1
   - 实际 NATS 连接断开后验证三次附加尝试、15/30/40 ms 配置间隔和一次最终失败计数。批量发送独立计数一次，同一客户端重连成功后计数保持不变。
 - [ ] 6.4 在 `docs/` 架构说明中写明"总线只承载可丢失通知，业务事件走 outbox"并列出当前总线主题；验证：L2 `should_project_search_after_crash_before_bus_delivery` 通过且文档链接检查通过
+  - 架构文档已记录持久队列边界、平台当前无已注册主题，以及 IM 的 `updates.events` 路由。发布创建目前只有契约目录定义，`mp-server` 尚无业务处理器，发布崩溃后的真实 L2 投影验收待接通该入口。
 
 ## 7. 审计（第 12–13 周，BE2）
 - [x] 7.1 为 db / file / quickwit 三实现补全 `AuditLogger::health_check` 并接入 `checks.audit`；依赖：f2 任务 13.1（审计不可用启动失败）；验证：L2 撤销审计写权限后启动非零退出、运行中审计库不可写时 `/ready` 503

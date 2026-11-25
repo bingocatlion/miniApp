@@ -170,7 +170,7 @@ CDN：源站 `mp-packages`；签名算法以 `services/mp-dist.md` §6 为准：
 | Typesense 27 | 3 节点 Raft，2 vCPU / 4 GiB 各 | 别名 `{prefix}miniapps_{tenant}` → 物理索引 `…_g{n}`（`services/mp-search.md` §3）；mp-server 持服务端 key，租户过滤由 `FilterBuilder` 注入，不下发 scoped key；不备份，可重建 `admin.search.indexes.rebuild` |
 | ClickHouse 24 | 托管或 2 分片 × 2 副本（P4 决定） | 仅按 `toYYYYMM(ts)` 分区，`tenant_id` 为排序键首列（R25）；行级 TTL 取写入时的套餐 `analytics_retention_days` |
 | DuckDB | 仅单机 / 租户自托管 | `data/analytics/events.duckdb` 单文件，只允许 `MP_ROLE=all` 单实例 |
-| NATS 2 | 可选 3 节点 JetStream | `MQ_BACKEND=nats`；多实例 Casbin 失效、IM 跨节点；默认 `basu` + PG outbox 已满足 |
+| NATS 2 | 可选 3 节点 | 平台 `MQ_BACKEND=nats` 使用 Core NATS。IM updates 通过自己的配置选择 NATS 和可选 JetStream。主题及业务队列边界见 [通知订阅接口](../services/mp-server.md#84-通知订阅接口)。 |
 
 ## 9. 入口、WAF、TLS、租户自定义域名
 

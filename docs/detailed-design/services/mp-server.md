@@ -230,6 +230,15 @@ Source 映射：search 的完成标记为 `processed_at`，analytics 为 `flushe
 
 ### 8.4 通知订阅接口
 
+平台总线只承载允许丢失的通知，例如缓存失效或策略刷新提示。搜索投影、分析事件和 Webhook 在业务事务内写入 PostgreSQL 的持久队列。审计在同一事务内追加 PostgreSQL 权威记录，所选镜像的投递意图也在同一事务入队。提交后即使进程在发送通知前退出，worker 仍通过租约轮询已提交的待处理行。发布流程要求在同一事务写入发布状态和搜索投影意图。审计接入见本文件 §14.4。业务写入和投影接入见 [搜索投影](mp-search.md)与[发布流程](mp-release.md)。
+
+| 使用方 | 当前主题 | 路由 |
+|---|---|---|
+| 平台 `PlatformBus` | 生产代码尚未注册主题 | `MQ_BACKEND` 选择 Basu 或 Core NATS。现有入口装配共享客户端和就绪探针。 |
+| IM updates 的 MQ 适配器 | `updates.events`，配置 `EVENT_BUS_NATS_SUBJECT_PREFIX` 后为 `<prefix>.updates.events` | `UPDATES_EVENT_BUS_BACKEND=nats` 选择 IM 传输。IM 的进程内路径使用独立的 Basu 事件总线。 |
+
+IM updates 的配置和消费约定见 [IM 服务](mp-im.md)。
+
 `MqClient::subscribe_with_group(topic, Some(group))` 为同组成员共享每条消息。独立消费组各自收到完整副本。传入 `None` 或调用 `subscribe(topic)` 建立普通订阅。Basu 的主题、消息和游标都属于当前进程。Core NATS 按 subject 路由在线订阅，JetStream 的持久主题由流配置管理。
 
 ```rust
@@ -260,11 +269,11 @@ async fn receive_hint(bus: &MqClient, apply: impl FnOnce(&[u8]) -> bool) -> MqRe
 [搬: `monitoring/mod.rs`、`configure_with_path`]。
 
 - `GET /api/v1/health/live`：进程存活，始终 200。
-- `GET /api/v1/health/ready`：全部通过才 200，否则 503 并返回 `{checks:{db, migrations, audit, storage, redis, search, analytics, im}}`：
+- `GET /api/v1/health/ready`：必需检查通过返回 200，否则 503。响应包括 `{checks:{db, migrations, audit, storage, redis, mq, search, analytics, im}}`。
   - `db`：`SELECT 1` 任一域池；`migrations`：无待执行；`audit`：`AuditLogger::health_check` [搬: `audit/traits.rs:25`]；`storage`：`exists(bucket, ".probe")`。
   - S3 探针对象缺失时仍报告存储可达。连接与授权错误会使 `checks.storage` 为 `down`，就绪端点返回 503。响应使用固定错误摘要。
   - 就绪探针检查权威数据库审计的表读取、`INSERT`、ID 序列权限和连接事务的读写状态。探针不追加审计事件。数据库审计初始化失败时服务退出，运行中失败时就绪端点返回 503。文件和 Quickwit 镜像的故障由投递 worker 记录并重试。
-  - `redis`、`search`、`analytics`：**不阻塞就绪**（状态 `degraded`，告警）。`im`：feature 开且角色含 `im` 时协议服务已监听。
+  - `redis`、`mq`、`search`、`analytics` 不可达时报告 `degraded`，其他必需检查通过时仍返回 200。`im` 在编译并启用该角色时检查协议服务是否监听。
 - `GET /metrics`：Prometheus [搬: `SystemMetrics`]；指标名以 `ops/observability.md` §3 目录为准（`mp_outbox_pending{domain}`、`mp_manifest_requests_total{outcome}`、`mp_oauth_tokens_issued_total`、`mp_http_requests_total{surface,code}` 等），本模块新增 `mp_worker_lease_held{name}`、`mp_worker_tick_errors_total{name}`。
 - `GET /api/v1/version`：`{build, contract_release_id, min_sdk_version}`。
 
