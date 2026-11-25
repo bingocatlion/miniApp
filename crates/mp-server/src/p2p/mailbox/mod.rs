@@ -13,6 +13,7 @@ pub use cleanup::P2pMailboxCleanupService;
 #[cfg(feature = "diesel-backend")]
 pub use diesel::DieselP2pMailboxStore;
 pub use memory::MemoryP2pMailboxStore;
+pub(crate) use quota::DEFAULT_MAILBOX_QUOTA_BYTES;
 pub use quota::{P2pMailboxQuotaPolicy, P2pMailboxQuotaService};
 pub use service::P2pMailboxService;
 pub use traits::{P2pMailboxError, P2pMailboxStore};

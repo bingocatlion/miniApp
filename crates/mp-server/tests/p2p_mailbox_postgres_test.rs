@@ -7,7 +7,7 @@ use diesel::sql_types::Bool;
 use diesel::{Connection, PgConnection, QueryableByName, RunQueryDsl};
 use mp_server::db::DbConnection;
 use mp_server::p2p::mailbox::{
-    DieselP2pMailboxStore, P2pMailboxItem, P2pMailboxPullQuery, P2pMailboxStore,
+    DieselP2pMailboxStore, P2pMailboxError, P2pMailboxItem, P2pMailboxPullQuery, P2pMailboxStore,
 };
 use mp_server::p2p::peer::{DieselP2pPeerStore, P2pPeerRecord, P2pPeerStore};
 use uuid::Uuid;
@@ -74,6 +74,44 @@ fn mailbox_item(
         created_at,
         expires_at: created_at + 1_000,
     }
+}
+
+/// Serializes concurrent writes under the same account quota and rolls an over-limit batch back.
+#[tokio::test]
+async fn p2p_mailbox_postgres_rejects_concurrent_quota_overage_atomically() {
+    let (pool, _, _) = postgres_pool();
+    let store = DieselP2pMailboxStore::new(pool).unwrap();
+    let mut existing = mailbox_item(711, "account-usage", 1000, 10);
+    existing.size_bytes = 100 * 1024 * 1024 - 20;
+    store.put_batch(vec![existing]).await.unwrap();
+    let incoming = |item_id, device| {
+        let mut item = mailbox_item(711, item_id, device, 11);
+        item.encrypted_payload = vec![1; 20];
+        item.size_bytes = 0;
+        item
+    };
+    let first = incoming("race-one", 1001);
+    let second = incoming("race-two", 1002);
+    let (first_result, second_result) = tokio::join!(
+        store.put_batch(vec![first.clone()]),
+        store.put_batch(vec![second.clone()]),
+    );
+    let accepted = match (first_result, second_result) {
+        (Ok(()), Err(P2pMailboxError::QuotaExceeded(_))) => first,
+        (Err(P2pMailboxError::QuotaExceeded(_)), Ok(())) => second,
+        outcomes => panic!("exactly one device should fit the account quota: {outcomes:?}"),
+    };
+    store.put_batch(vec![accepted]).await.unwrap();
+    let result = store
+        .put_batch(vec![
+            mailbox_item(710, "valid-first-app", 1001, 11),
+            incoming("over-quota-last-app", 1003),
+        ])
+        .await;
+    assert!(matches!(result, Err(P2pMailboxError::QuotaExceeded(_))));
+    assert_eq!(store.get_state(710, 42, 1001).await.unwrap().item_count, 0);
+    assert_eq!(store.get_state(711, 42, 1003).await.unwrap().item_count, 0);
+    assert_eq!(store.count_size(711, 42, None).await.unwrap().0, 2);
 }
 
 #[tokio::test]

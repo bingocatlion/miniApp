@@ -1,6 +1,6 @@
 use mp_server::p2p::mailbox::{
-    MemoryP2pMailboxStore, P2pMailboxCleanupService, P2pMailboxItem, P2pMailboxQuotaPolicy,
-    P2pMailboxQuotaService, P2pMailboxStore,
+    MemoryP2pMailboxStore, P2pMailboxCleanupService, P2pMailboxError, P2pMailboxItem,
+    P2pMailboxQuotaPolicy, P2pMailboxQuotaService, P2pMailboxStore,
 };
 
 fn mailbox_item(item_id: &str, target_device_id: i64, size_bytes: u64) -> P2pMailboxItem {
@@ -72,6 +72,23 @@ async fn p2p_mailbox_quota_rejects_device_and_account_overage() {
         .await
         .expect_err("account over quota should fail");
     assert!(account_err.to_string().contains("account quota"));
+}
+
+/// Rejects a complete in-memory batch when one device would exceed the shared account quota.
+#[tokio::test]
+async fn p2p_mailbox_memory_rejects_over_quota_batch_atomically() {
+    let store = MemoryP2pMailboxStore::default();
+    let mut existing = mailbox_item("existing", 1001, 1);
+    existing.size_bytes = 100 * 1024 * 1024 - 10;
+    store.put_batch(vec![existing]).await.unwrap();
+    let mut other_app = mailbox_item("other-app", 1001, 2);
+    other_app.app_id = 8;
+    let result = store
+        .put_batch(vec![other_app, mailbox_item("excess", 1002, 11)])
+        .await;
+    assert!(matches!(result, Err(P2pMailboxError::QuotaExceeded(_))));
+    assert_eq!(store.get_state(8, 42, 1001).await.unwrap().item_count, 0);
+    assert_eq!(store.get_state(7, 42, 1002).await.unwrap().item_count, 0);
 }
 
 #[tokio::test]

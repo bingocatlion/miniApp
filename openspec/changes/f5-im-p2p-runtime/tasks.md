@@ -86,7 +86,7 @@
 - [x] 7.5 `p2p.callGetIceServers` 读取 `P2P_CALL_*` 配置，未配 TURN 时清空凭据；验证 sanitized 用例通过
   - 2026-11-25 以认证 RPC 验证空地址及空白分隔符会清空 TURN 凭据，异常 TTL 回退到 600 秒。调用合同 18 项通过。
 - [ ] 7.6 邮箱：`mailboxPutBatch` 配额（每账号默认 100 MiB）、`mailboxPull` 默认 100 上限 500、`mailboxAckDelete` 至少一次语义、只能拉本设备、过期清理；验证 5 个用例通过
-  - 2026-11-26 邮箱 RPC 验证默认 100、上限 500、确认后的重投及设备权限码。平台写入核对发送设备与 app。原子配额继续跟踪。
+  - 2026-11-26 邮箱 RPC 验证默认 100、上限 500、确认后的重投及设备权限码。平台写入核对发送设备与 app。受限 PG17 应用角色的并发写入证明账号按 100 MiB 原子计费，超额回滚整批，重复写入按替换后大小计费。运行时定期清理继续跟踪。
 - [ ] 7.7 证书 / 设备吊销 60s 内删除对等端并向同宿主在线设备推送失效事件，之后注册与邮箱写入被拒；验证 `should_remove_peer_within_60s_when_cert_revoked` 通过。依赖：f3 任务 10.3（证书状态查询）
 - [x] 7.8 移植上游 8 个 P2P 测试（`p2p_call_handler_test`、`p2p_mailbox_{handler,memory,postgres,quota_cleanup,schema_contract}_test`、`p2p_peer_{handler,memory}_test`），由 `im` 门控；验证全绿
   - 2026-11-25 真实 PG17 上严格执行全部 8 个目标，32 项通过，失败和跳过均为 0。PostgreSQL 仓储目标同时声明 `diesel-backend`。

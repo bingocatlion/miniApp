@@ -1,3 +1,4 @@
+use super::quota::{charged_payload_bytes, P2pMailboxQuotaPolicy};
 use super::traits::{P2pMailboxError, P2pMailboxResult, P2pMailboxStore};
 use super::{P2pMailboxItem, P2pMailboxPullQuery, P2pMailboxState};
 use async_trait::async_trait;
@@ -40,12 +41,38 @@ impl MemoryP2pMailboxStore {
 
 #[async_trait]
 impl P2pMailboxStore for MemoryP2pMailboxStore {
+    /// Checks the final usage under the same lock as the batch write.
     async fn put_batch(&self, items: Vec<P2pMailboxItem>) -> P2pMailboxResult<()> {
-        let mut guard = self.items.lock();
+        let policy = P2pMailboxQuotaPolicy::default();
+        let mut replacements = HashMap::with_capacity(items.len());
         for item in items {
             Self::validate_item(&item)?;
-            guard.insert(Self::key(&item), item);
+            policy.check_item(&item)?;
+            replacements.insert(Self::key(&item), item);
         }
+        if replacements.is_empty() {
+            return Ok(());
+        }
+        let mut usage: HashMap<(i64, i64), HashMap<i64, u64>> = HashMap::new();
+        for item in replacements.values() {
+            let devices = usage
+                .entry((item.app_id, item.target_account_id))
+                .or_default();
+            add_payload_usage(devices, item);
+        }
+        let mut guard = self.items.lock();
+        for (key, item) in guard
+            .iter()
+            .filter(|(key, _)| !replacements.contains_key(*key))
+        {
+            if let Some(devices) = usage.get_mut(&(key.0, key.1)) {
+                add_payload_usage(devices, item);
+            }
+        }
+        for devices in usage.into_values() {
+            policy.check_usage(devices.into_values())?;
+        }
+        guard.extend(replacements);
         Ok(())
     }
 
@@ -160,4 +187,10 @@ impl P2pMailboxStore for MemoryP2pMailboxStore {
             })
             .collect())
     }
+}
+
+/// Adds the current encrypted payload footprint to a device's projected usage.
+fn add_payload_usage(devices: &mut HashMap<i64, u64>, item: &P2pMailboxItem) {
+    let used = devices.entry(item.target_device_id).or_default();
+    *used = used.saturating_add(charged_payload_bytes(item));
 }

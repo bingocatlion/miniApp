@@ -24,12 +24,11 @@ use tracing::{debug, info};
 use crate::messaging::gateway::method_registry::{MethodMeta, MethodRegistry};
 use crate::p2p::mailbox::{
     P2pMailboxError, P2pMailboxItem, P2pMailboxPullQuery, P2pMailboxService, P2pMailboxState,
-    P2pMailboxStore,
+    P2pMailboxStore, DEFAULT_MAILBOX_QUOTA_BYTES,
 };
 
 const DEFAULT_MAILBOX_PULL_LIMIT: usize = 100;
 const MAX_MAILBOX_PULL_LIMIT: usize = 500;
-const DEFAULT_MAILBOX_QUOTA_BYTES: i64 = 100 * 1024 * 1024;
 
 fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
@@ -112,11 +111,15 @@ fn authorize_mailbox_device(
     Ok(())
 }
 
+/// Measures ciphertext on the server before the mailbox quota check.
 fn proto_to_domain(item: ProtoP2pMailboxItem) -> ProtocolResult<P2pMailboxItem> {
-    let size_bytes = u64::try_from(item.size_bytes).map_err(|_| ProtocolError::RpcError {
-        code: 400,
-        message: "size_bytes must be non-negative".to_string(),
-    })?;
+    if item.size_bytes < 0 {
+        return Err(ProtocolError::RpcError {
+            code: 400,
+            message: "size_bytes must be non-negative".to_string(),
+        });
+    }
+    let size_bytes = item.encrypted_payload.len() as u64;
     Ok(P2pMailboxItem {
         app_id: item.app_id,
         item_id: item.item_id,
@@ -163,7 +166,7 @@ fn state_to_proto(state: P2pMailboxState) -> ProtoP2pMailboxState {
         device_id: state.target_device_id,
         pending_count: state.item_count as i64,
         total_size_bytes: state.total_size_bytes.min(i64::MAX as u64) as i64,
-        quota_bytes: DEFAULT_MAILBOX_QUOTA_BYTES,
+        quota_bytes: DEFAULT_MAILBOX_QUOTA_BYTES as i64,
         oldest_created_at: 0,
     }
 }

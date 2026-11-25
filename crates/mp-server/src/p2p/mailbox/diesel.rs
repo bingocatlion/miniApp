@@ -4,6 +4,7 @@
 //! `(app_id, target_account_id, target_device_id, item_id)` so one account with
 //! multiple devices can keep independent offline queues.
 
+use super::quota::P2pMailboxQuotaPolicy;
 use super::traits::{P2pMailboxError, P2pMailboxResult, P2pMailboxStore};
 use super::{P2pMailboxItem, P2pMailboxPullQuery, P2pMailboxState};
 use async_trait::async_trait;
@@ -13,7 +14,10 @@ use diesel::sql_types::{BigInt, Integer, Text};
 use diesel::{sql_query, QueryableByName, RunQueryDsl};
 
 use crate::db::{DbConnection, DbPool};
-use crate::repository::{diesel_impl::TenantTx, RepositoryError};
+use crate::repository::{
+    diesel_impl::{tenant_tx::resolve_app_tenant, TenantTx},
+    RepositoryError,
+};
 
 type PooledConn = PooledConnection<ConnectionManager<DbConnection>>;
 
@@ -66,6 +70,19 @@ struct CountSizeRow {
 struct ItemIdRow {
     #[diesel(sql_type = Text)]
     item_id: String,
+}
+
+#[derive(QueryableByName)]
+struct DeviceUsage {
+    #[diesel(sql_type = BigInt)]
+    bytes: i64,
+}
+
+impl From<diesel::result::Error> for P2pMailboxError {
+    /// Keeps PostgreSQL transaction failures distinct from a quota decision.
+    fn from(error: diesel::result::Error) -> Self {
+        Self::Storage(format!("mailbox write transaction: {error}"))
+    }
 }
 
 /// SQL-backed P2P mailbox store.
@@ -138,27 +155,32 @@ impl DieselP2pMailboxStore {
 
 #[async_trait]
 impl P2pMailboxStore for DieselP2pMailboxStore {
-    async fn put_batch(&self, items: Vec<P2pMailboxItem>) -> P2pMailboxResult<()> {
+    /// Checks committed usage under an account lock and rolls back the whole batch on overage.
+    async fn put_batch(&self, mut items: Vec<P2pMailboxItem>) -> P2pMailboxResult<()> {
+        let policy = P2pMailboxQuotaPolicy::default();
         for item in &items {
             Self::validate_item(item)?;
+            policy.check_item(item)?;
         }
+        items.sort_by_key(|item| (item.app_id, item.target_account_id));
         self.run_blocking("p2p mailbox put_batch", move |store| {
             let mut conn = store.connection()?;
-            conn.transaction::<_, RepositoryError, _>(|conn| {
-                for group in items.chunk_by(|left, right| left.app_id == right.app_id) {
-                    TenantTx::run_for_app(conn, group[0].app_id, |conn, _| {
-                        for item in group {
-                            let encrypted_file_refs =
-                                serde_json::to_string(&item.encrypted_file_refs)
-                                    .map_err(to_diesel_error)?;
-                            execute_upsert_item(conn, item, &encrypted_file_refs)?;
-                        }
-                        Ok(())
+            conn.build_transaction().read_committed().run(|conn| {
+                for group in items.chunk_by(|left, right| {
+                    (left.app_id, left.target_account_id) == (right.app_id, right.target_account_id)
+                }) {
+                    let (app_id, account_id) = (group[0].app_id, group[0].target_account_id);
+                    let tenant = resolve_app_tenant(conn, app_id)
+                        .map_err(|error| P2pMailboxError::Storage(error.to_string()))?
+                        .ok_or_else(|| {
+                            P2pMailboxError::Storage("mailbox app is not bound to a tenant".into())
+                        })?;
+                    TenantTx::run_with(conn, tenant, |conn| {
+                        write_account_batch(conn, app_id, account_id, group, policy)
                     })?;
                 }
                 Ok(())
             })
-            .map_err(|err| P2pMailboxError::Storage(format!("put_batch: {err}")))
         })
         .await
     }
@@ -299,6 +321,36 @@ impl P2pMailboxStore for DieselP2pMailboxStore {
         })
         .await
     }
+}
+
+/// Serializes writes for one account, then checks the resulting usage before releasing its lock.
+fn write_account_batch(
+    conn: &mut DbConnection,
+    app: i64,
+    account: i64,
+    items: &[P2pMailboxItem],
+    policy: P2pMailboxQuotaPolicy,
+) -> P2pMailboxResult<()> {
+    sql_query(
+        "SELECT pg_advisory_xact_lock(hashtextextended(
+            'mp_im.p2p_mailbox:' || $1::bigint::text || ':' || $2::bigint::text, 0))",
+    )
+    .bind::<BigInt, _>(app)
+    .bind::<BigInt, _>(account)
+    .execute(conn)?;
+    for item in items {
+        let refs = serde_json::to_string(&item.encrypted_file_refs).map_err(to_diesel_error)?;
+        execute_upsert_item(conn, item, &refs)?;
+    }
+    let usage = sql_query(
+        "SELECT sum(greatest(size_bytes, octet_length(encrypted_payload)::bigint))::bigint AS bytes
+         FROM ab_im.p2p_mailbox_items
+         WHERE app_id = $1 AND target_account_id = $2 GROUP BY target_device_id",
+    )
+    .bind::<BigInt, _>(app)
+    .bind::<BigInt, _>(account)
+    .load::<DeviceUsage>(conn)?;
+    policy.check_usage(usage.into_iter().map(|device| device.bytes as u64))
 }
 
 fn row_to_item(row: MailboxItemRow) -> P2pMailboxItem {

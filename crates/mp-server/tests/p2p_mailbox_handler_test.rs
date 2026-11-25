@@ -199,6 +199,7 @@ fn p2p_mailbox_platform_rpc_rejects_foreign_app_and_sender() {
         &encode(item.clone()),
     ));
     item.app_id = 0;
+    item.size_bytes = 0;
     let response = registry
         .handle_request(&platform_context(10, 1001, put), put, &encode(item))
         .unwrap();
@@ -226,6 +227,10 @@ fn p2p_mailbox_platform_rpc_rejects_foreign_app_and_sender() {
         .items;
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].app_id, 600);
+    assert_eq!(
+        items[0].size_bytes as usize,
+        items[0].encrypted_payload.len()
+    );
 }
 
 /// Checks the pull limits and the at-least-once boundary through the mailbox RPC.
