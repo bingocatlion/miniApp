@@ -134,6 +134,8 @@ pub use moderation_report_outbox::DieselModerationReportOutboxRepository;
 pub use report::DieselReportRepository;
 #[cfg(feature = "diesel-backend")]
 pub use tenant::DieselTenantRepository;
+#[cfg(all(feature = "diesel-backend", feature = "im"))]
+pub use tenant_app_mapping::enable_host_im;
 #[cfg(feature = "diesel-backend")]
 #[cfg(feature = "im")] // ab_im table (ADR-0007), f2 task 6.15
 pub use tenant_app_mapping::{legacy_ab_app_id, DieselTenantAppMappingRepository};

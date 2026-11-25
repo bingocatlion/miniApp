@@ -74,6 +74,13 @@ pub enum Commands {
         command: IndexCommands,
     },
 
+    /// 管理宿主的 IM 协议接入
+    #[cfg(all(feature = "im", feature = "diesel-backend"))]
+    Im {
+        #[command(subcommand)]
+        command: ImCommands,
+    },
+
     /// 生成密码哈希
     HashPassword {
         /// 要哈希的密码
@@ -85,6 +92,20 @@ pub enum Commands {
         /// 以 JSON 数组输出 `[{"surface","id"}]`
         #[arg(long)]
         json: bool,
+    },
+}
+
+/// IM 运维子命令
+#[cfg(all(feature = "im", feature = "diesel-backend"))]
+#[derive(Subcommand, Clone)]
+pub enum ImCommands {
+    /// 为宿主与环境启用稳定的 IM app ID
+    EnableHost {
+        /// 宿主公开引用
+        host_ref: String,
+        /// 宿主凭据环境
+        #[arg(long = "env", value_parser = ["sandbox", "production"])]
+        environment: String,
     },
 }
 

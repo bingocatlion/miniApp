@@ -2,15 +2,95 @@
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use diesel::connection::SimpleConnection;
 use diesel::prelude::*;
+use diesel::sql_types::{BigInt, Text, Uuid as SqlUuid};
 use uuid::Uuid;
 
+use super::TenantTx;
 use crate::db::DbPool;
 use crate::repository::{
     log_tenant_app_mapping_repository_slow_operation,
     tenant_app_mapping_repository_slow_query_threshold, PagedResult, Pagination, RepositoryError,
     TenantAppMappingEntity, TenantAppMappingFilter, TenantAppMappingRepository,
 };
+
+#[derive(QueryableByName)]
+struct HostForIm {
+    #[diesel(sql_type = SqlUuid)]
+    id: Uuid,
+    #[diesel(sql_type = SqlUuid)]
+    tenant_id: Uuid,
+}
+
+#[derive(QueryableByName)]
+struct HostProtocolApp {
+    #[diesel(sql_type = BigInt)]
+    app_id: i64,
+}
+
+/// Returns or creates the active host's protocol app binding for this environment.
+pub fn enable_host_im(
+    conn: &mut PgConnection,
+    host_ref: &str,
+    environment: &str,
+) -> Result<i64, RepositoryError> {
+    if !matches!(environment, "sandbox" | "production") {
+        return Err(RepositoryError::Validation(
+            "invalid host environment".into(),
+        ));
+    }
+    tracing::debug!(host_ref, environment, "enabling host IM");
+    conn.transaction(|tx| {
+        TenantTx::enter_worker_role(tx, "identity")?;
+        // Serialize CLI and seed enrollment for this host, and hold the active row until commit.
+        let host = diesel::sql_query(
+            "SELECT id, tenant_id FROM mp_identity.host_app
+             WHERE host_ref = $1 AND state = 'active' FOR NO KEY UPDATE",
+        )
+        .bind::<Text, _>(host_ref)
+        .get_result::<HostForIm>(tx)
+        .optional()?
+        .ok_or_else(|| RepositoryError::NotFound("active host app was not found".into()))?;
+        tx.batch_execute("SET LOCAL ROLE ab_im_app")?;
+        TenantTx::run(tx, host.tenant_id, |db| {
+            let existing = diesel::sql_query(
+                "SELECT app_id FROM ab_im.tenant_app_id_mappings
+                 WHERE tenant_id = $1 AND ab_app_id = $2 AND environment = $3::mp_platform.environment",
+            )
+            .bind::<SqlUuid, _>(host.tenant_id)
+            .bind::<SqlUuid, _>(host.id)
+            .bind::<Text, _>(environment)
+            .get_result::<HostProtocolApp>(db)
+            .optional()?;
+            if let Some(existing) = existing {
+                if existing.app_id <= 0 {
+                    return Err(RepositoryError::Validation("invalid existing IM app ID".into()));
+                }
+                tracing::debug!(host_ref, environment, app_id = existing.app_id, "reused host IM binding");
+                return Ok(existing.app_id);
+            }
+
+            loop {
+                let allocated = diesel::sql_query(
+                    "INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
+                     VALUES ($1, nextval('ab_im.host_app_protocol_id_seq'), $2, $3::mp_platform.environment)
+                     ON CONFLICT (app_id) DO NOTHING
+                     RETURNING app_id",
+                )
+                .bind::<SqlUuid, _>(host.tenant_id)
+                .bind::<SqlUuid, _>(host.id)
+                .bind::<Text, _>(environment)
+                .get_result::<HostProtocolApp>(db)
+                .optional()?;
+                if let Some(allocated) = allocated {
+                    tracing::info!(host_ref, environment, app_id = allocated.app_id, "enabled host IM");
+                    return Ok(allocated.app_id);
+                }
+            }
+        })
+    })
+}
 
 #[derive(Debug, diesel::QueryableByName)]
 struct TenantAppMappingSqlRow {

@@ -72,6 +72,8 @@ IM 协议世界的主键是 `(app_id: i64, user_id: i64, device_id: i64)`。映�
 
 会话：客服会话 = (`miniapp_bot`, `im_user`) 的单聊 chat；通知会话 = 同一对的只读频道语义（服务端设置 chat 属性 `kind=notify`，用户端发送被拒）。会话键 `session_ref = mp_ses_` + base32(`mp_im.session.id`)（`mp_ses_` 前缀待登记到 `ids-time-config.md` §1）。
 
+操作账号使用 `DATABASE_URL`，需要 `mp_identity_worker` 与 `ab_im_app` 两个角色。启用沙箱宿主时运行 `mp-server im enable-host host_example --env sandbox`，成功回执类似 `host_example:sandbox:42`。重复执行会得到已有映射及同一个 ID。`production` 独立分配。
+
 ## 4. 授权与配额
 
 - 用户侧：SDK 进入小程序客服页前，小程序必须已获 `im.session` scope（consent）；无 → `ImSessionNotAllowed`（3801）。用户撤销 consent → 撤销链 R1 附加动作：关闭该会话（不删历史，用户端隐藏）。

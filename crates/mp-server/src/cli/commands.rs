@@ -3,6 +3,8 @@
 //! 实现各种 CLI 命令的具体逻辑
 
 use super::db_init::{confirm, AuditBackend, DatabaseBackend, DbInitializer};
+#[cfg(all(feature = "im", feature = "diesel-backend"))]
+use super::ImCommands;
 #[cfg(feature = "diesel-backend")]
 use super::IndexCommands;
 use super::{Cli, Commands, ConfigCommands, DbCommands, UserCommands};
@@ -74,6 +76,8 @@ impl CommandExecutor {
             Some(Commands::Config { command }) => self.handle_config_command(command).await,
             #[cfg(feature = "diesel-backend")]
             Some(Commands::Index { command }) => self.handle_index_command(command).await,
+            #[cfg(all(feature = "im", feature = "diesel-backend"))]
+            Some(Commands::Im { command }) => self.handle_im_command(command).await,
             Some(Commands::HashPassword { password }) => self.hash_password(password),
             // 在 main 中于 tracing 初始化之前处理（stdout 只输出 JSON）
             Some(Commands::Routes { .. }) => Ok(()),
@@ -82,6 +86,33 @@ impl CommandExecutor {
                 self.run_server("127.0.0.1", 8080, None).await
             }
         }
+    }
+
+    /// Enrolls an active host using the operator's PostgreSQL login and prints its binding.
+    #[cfg(all(feature = "im", feature = "diesel-backend"))]
+    async fn handle_im_command(
+        &self,
+        command: &ImCommands,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::repository::{diesel_impl::enable_host_im, RepositoryError};
+        use diesel::{Connection, PgConnection};
+
+        let ImCommands::EnableHost {
+            host_ref,
+            environment,
+        } = command;
+        let database_url = std::env::var("DATABASE_URL")
+            .map_err(|_| "DATABASE_URL is required to enable host IM")?;
+        let (lookup, target) = (host_ref.clone(), environment.clone());
+        let app_id = tokio::task::spawn_blocking(move || {
+            let mut conn = PgConnection::establish(&database_url).map_err(|_| {
+                RepositoryError::Connection("could not connect to the IM database".into())
+            })?;
+            enable_host_im(&mut conn, &lookup, &target)
+        })
+        .await??;
+        println!("{host_ref}:{environment}:{app_id}");
+        Ok(())
     }
 
     /// Resolves one tenant reference and queues a rebuild using the operator database login.

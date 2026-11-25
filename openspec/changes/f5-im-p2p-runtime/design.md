@@ -54,6 +54,7 @@
 
 ### D6. 宿主 App 启用 IM 走显式开通
 - `ab_im.tenant_app_id_mappings(tenant_id, app_id, ab_app_id = host_app.id, environment)` 只由 `mp-server im enable-host <host_ref> --env <environment>` 子命令与 `mp-server seed sample-app --with-im` 写入；`oauth.im.credentials` 遇到未映射宿主返回 3800 `host_not_enabled`（`mp-im.md` §11）。
+- 操作命令按 `host_ref` 锁定有效宿主，再以 `ab_im_app` 角色和对应租户范围写映射。同一宿主及环境复用已分配的 ID。新 ID 来自 IM 专用序列，并跳过已被旧映射占用的号码。`sandbox` 和 `production` 独立开通。
 - 备选：首次换凭据时自动开通——拒绝，会绕过 MVP5 的套餐 `im_tier` 门控。控制台开通入口在 MVP5 随 catalog 增补。
 
 ### D7. 集群与节点总线以 Redis 为默认

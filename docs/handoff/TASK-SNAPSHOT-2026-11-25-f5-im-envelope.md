@@ -69,3 +69,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - IM 迁移 `0102_mp_im_identity` 建立 `mp_im.user_map`、`mp_im.miniapp_bot`、`mp_im.session`。既有角色脚本仅在 schema 存在时配置 IM 域权限，复用统一 `ab.tenant_id` RLS。
 - RED 在 `mp_im.user_map` 缺失检查失败。PG17 全量迁移用例 31 项通过，包含 core-only 无 IM schema、迁移就绪、三表无租户与跨租户隔离、写入角色和只读权限。哈希锁检查 70 个 SQL 文件。
 - F5 完成 4/58。优先接入宿主启用和平台授权，随后可将已验证的收件箱及同步存储接入正式 v2 RPC。
+
+## 2026-11-25 · 3.2 宿主启用
+
+- `mp-server im enable-host <host_ref> --env <environment>` 按有效宿主和环境幂等地写入租户映射。迁移 `0103_im_host_app_sequence` 分配正数 ID，跳过旧映射已使用的编号。
+- RED 由真实二进制报告 `unrecognized subcommand 'im'`。GREEN 在 PG17 以非属主账号验证两次并发开通得到同一个 ID、重复执行幂等、沙箱与正式环境隔离，以及未知、暂停的宿主和无效环境被拒绝。全量迁移 31 项通过，哈希锁 72 个文件。
+- F5 完成 5/58。3.3 的旧设计要求写入 `ab_im.users`，当前 ADR-0007 与 schema 将控制台用户和终端用户分别放在 `public.users` 与 `mp_auth.mp_user`，现库没有该 IM 用户表。已提出平台映射查询和专用 IM 资料投影两种方式，等待用户选择。

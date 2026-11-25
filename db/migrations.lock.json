@@ -71,6 +71,8 @@
     "im/2026-11-25-000101_0101_im_envelope_sync/down.sql": "f267bef9552cbde76070ca0f0591d06fc94a425cc06313eccf13adb01ccbbdf6",
     "im/2026-11-25-000101_0101_im_envelope_sync/up.sql": "3fcef372bb3aa0a820199ea37002b643ab091c6d1bb04895781007cdfd1c43d0",
     "im/2026-11-25-000102_0102_mp_im_identity/down.sql": "462e04676c7d7459767895e217534393bc3d7386ea5cfd176b783d4aac4425ad",
-    "im/2026-11-25-000102_0102_mp_im_identity/up.sql": "753aa9aeb1046ec6d2c3d38bcfc57eab29b146c31f86b7c59aea007e74efebc0"
+    "im/2026-11-25-000102_0102_mp_im_identity/up.sql": "753aa9aeb1046ec6d2c3d38bcfc57eab29b146c31f86b7c59aea007e74efebc0",
+    "im/2026-11-25-000103_0103_im_host_app_sequence/down.sql": "bd2d095c122546c60ee0f903cd6ca49ee96c89a34ee7381f7e2a9fdc4daa124a",
+    "im/2026-11-25-000103_0103_im_host_app_sequence/up.sql": "9d2aa3bfb05c282fa0e9d2e6b88b5b82a2964f43365e718225b788a6124388f0"
   }
 }
