@@ -3,3 +3,4 @@
 pub mod ids;
 
 pub mod host_key;
+pub mod identity_derivation;
