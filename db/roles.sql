@@ -163,19 +163,20 @@ TO mp_search_worker;
 
 -- Distribution snapshots join only the columns used by manifest and launch decisions.
 -- These column grants leave the joined rows subject to RLS and preserve ownership of writes.
-GRANT USAGE ON SCHEMA mp_miniapp, mp_release, mp_identity TO mp_dist_app;
+GRANT USAGE ON SCHEMA mp_miniapp, mp_release, mp_identity, mp_auth TO mp_dist_app;
 GRANT SELECT (id, tenant_id, app_id, app_alias, state, listing, name, capabilities, approved_scopes)
   ON mp_miniapp.miniapp TO mp_dist_app;
 GRANT SELECT (miniapp_id, locale, name) ON mp_miniapp.miniapp_i18n TO mp_dist_app;
 GRANT SELECT (id, tenant_id, miniapp_id, package_id, version_name)
   ON mp_miniapp.miniapp_version TO mp_dist_app;
-GRANT SELECT (id, tenant_id, miniapp_id, storage_key, sha256, size_bytes, app_config)
+GRANT SELECT (id, tenant_id, miniapp_id, storage_key, sha256, size_bytes, app_config, pages)
   ON mp_miniapp.package_artifact TO mp_dist_app;
 GRANT SELECT (tenant_id, miniapp_id, version_id, version_code, slot, ratio, state)
   ON mp_release.release TO mp_dist_app;
 GRANT SELECT (tenant_id, miniapp_id, host_app_id, state)
   ON mp_release.miniapp_host_binding TO mp_dist_app;
 GRANT SELECT (id, tenant_id) ON mp_identity.host_app TO mp_dist_app;
+GRANT SELECT (tenant_id, miniapp_id, environment, allowed_domains) ON mp_auth.oauth_client TO mp_dist_app;
 DO $$
 BEGIN
   IF to_regprocedure('mp_dist.read_launch_device_hash(uuid,uuid,uuid)') IS NOT NULL THEN

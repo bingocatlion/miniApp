@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use diesel::sql_types::{BigInt, Jsonb, Nullable, Text, Uuid as SqlUuid};
 use diesel::{OptionalExtension, PgConnection, QueryableByName, RunQueryDsl};
 pub use mp_dist::ReleaseSlot;
 use serde::{Deserialize, Serialize};
@@ -59,6 +60,89 @@ pub struct ReleaseSnapshot {
     pub capabilities: Vec<String>,
     pub approved_scopes: Vec<String>,
 }
+
+/// Network domains allowed for each SDK capability in the host key's environment.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default)]
+pub struct LaunchAllowedDomains {
+    pub request: Vec<String>,
+    pub upload: Vec<String>,
+    pub download: Vec<String>,
+    pub socket: Vec<String>,
+}
+
+/// Runtime identity, package entry and network policy for one authorized launch.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LaunchRuntimeSettings {
+    pub app_id: String,
+    pub entry_path: Option<String>,
+    pub allowed_domains: LaunchAllowedDomains,
+}
+
+#[derive(QueryableByName)]
+struct LaunchRuntimeSettingsRow {
+    #[diesel(sql_type = Text)]
+    app_id: String,
+    #[diesel(sql_type = Nullable<Text>)]
+    entry_path: Option<String>,
+    #[diesel(sql_type = Jsonb)]
+    allowed_domains: serde_json::Value,
+}
+
+/// Reads launch runtime settings after the service has authorized the miniapp and host.
+pub fn load_launch_runtime_settings(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    miniapp_id: Uuid,
+    version_code: Option<i64>,
+    environment: &str,
+) -> Result<Option<LaunchRuntimeSettings>, RepositoryError> {
+    let settings = TenantTx::run(conn, tenant_id, |conn| {
+        let row = diesel::sql_query(LAUNCH_SETTINGS_QUERY)
+            .bind::<SqlUuid, _>(tenant_id)
+            .bind::<SqlUuid, _>(miniapp_id)
+            .bind::<Nullable<BigInt>, _>(version_code)
+            .bind::<Text, _>(environment)
+            .get_result::<LaunchRuntimeSettingsRow>(conn)
+            .optional()?;
+        row.map(|row| {
+            Ok(LaunchRuntimeSettings {
+                app_id: row.app_id,
+                entry_path: row.entry_path,
+                allowed_domains: serde_json::from_value(row.allowed_domains)?,
+            })
+        })
+        .transpose()
+    })?;
+    tracing::debug!(
+        found = settings.is_some(),
+        has_entry = settings
+            .as_ref()
+            .is_some_and(|data| data.entry_path.is_some()),
+        "launch runtime settings read"
+    );
+    Ok(settings)
+}
+
+const LAUNCH_SETTINGS_QUERY: &str = r#"
+SELECT app.app_id,
+       COALESCE(NULLIF(artifact.app_config #>> '{app,entryPagePath}', ''), artifact.pages[1]) AS entry_path,
+       COALESCE(client.allowed_domains, '{}'::jsonb) AS allowed_domains
+FROM mp_miniapp.miniapp AS app
+LEFT JOIN mp_release.release AS release
+  ON release.tenant_id = app.tenant_id AND release.miniapp_id = app.id
+ AND release.version_code = $3
+LEFT JOIN mp_miniapp.miniapp_version AS version
+  ON version.tenant_id = app.tenant_id AND version.miniapp_id = app.id
+ AND version.id = release.version_id
+LEFT JOIN mp_miniapp.package_artifact AS artifact
+  ON artifact.tenant_id = app.tenant_id AND artifact.miniapp_id = app.id
+ AND artifact.id = version.package_id
+LEFT JOIN mp_auth.oauth_client AS client
+  ON client.tenant_id = app.tenant_id AND client.miniapp_id = app.id
+ AND client.environment = $4::mp_platform.environment
+WHERE app.tenant_id = $1 AND app.id = $2
+"#;
 
 #[derive(QueryableByName)]
 struct SnapshotRow {

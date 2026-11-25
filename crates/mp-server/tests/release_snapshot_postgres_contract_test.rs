@@ -19,7 +19,8 @@ use std::{sync::Arc, time::Duration};
 
 use diesel::{connection::SimpleConnection, Connection, PgConnection, RunQueryDsl};
 use mp_server::repository::diesel_impl::release_snapshot::{
-    load_release_snapshot, ListingState, MiniAppState, TenantState,
+    load_launch_runtime_settings, load_release_snapshot, LaunchAllowedDomains, ListingState,
+    MiniAppState, TenantState,
 };
 use uuid::Uuid;
 
@@ -106,6 +107,91 @@ fn distribution_url(url: &str, db: &mut PgConnection) -> reqwest::Url {
     url.set_username(&role).unwrap();
     url.set_password(None).unwrap();
     url
+}
+
+/// Checks canonical app identity, package entry precedence and OAuth environment isolation.
+#[test]
+fn should_read_launch_runtime_settings_for_the_scoped_version_and_environment() {
+    // given
+    let database_url = pg_test_db::fresh_database_url("launch_runtime_settings");
+    let mut admin = PgConnection::establish(&database_url).unwrap();
+    let app = seed_app(&mut admin, "launchconfig", 73411);
+    let other = seed_app(&mut admin, "otherlaunch", 73412);
+    let selected_version = seed_release(
+        &mut admin,
+        &app,
+        "candidate",
+        "active",
+        7_101,
+        100,
+        r#"{"app":{"entryPagePath":"pages/welcome"}}"#,
+    );
+    seed_release(&mut admin, &app, "stable", "active", 7_102, 100, "{}");
+    seed_release(&mut admin, &other, "stable", "active", 7_103, 100, "{}");
+    let App {
+        tenant,
+        app: miniapp,
+        ..
+    } = app;
+    admin
+        .batch_execute(&format!(
+            "UPDATE mp_miniapp.package_artifact
+                SET pages = ARRAY['pages/index', 'pages/welcome']
+              WHERE id = (SELECT package_id FROM mp_miniapp.miniapp_version
+                          WHERE id = '{selected_version}');
+             INSERT INTO mp_auth.oauth_client
+                 (tenant_id, miniapp_id, environment, client_id, allowed_domains)
+             VALUES ('{tenant}', '{miniapp}', 'production', 'launch-prod',
+                     '{{\"request\":[\"api.example.test\"]}}'),
+                    ('{tenant}', '{miniapp}', 'sandbox', 'launch-sandbox',
+                     '{{\"socket\":[\"ws.example.test\"]}}');"
+        ))
+        .unwrap();
+    let restricted_url = distribution_url(&database_url, &mut admin);
+    let mut reader = PgConnection::establish(restricted_url.as_str()).unwrap();
+
+    // when
+    let production =
+        load_launch_runtime_settings(&mut reader, tenant, miniapp, Some(7_101), "production")
+            .unwrap()
+            .unwrap();
+
+    // then
+    assert_eq!(production.app_id, "mp_app_launchconfig");
+    assert_eq!(production.entry_path.as_deref(), Some("pages/welcome"));
+    assert_eq!(
+        production.allowed_domains,
+        LaunchAllowedDomains {
+            request: vec!["api.example.test".into()],
+            ..Default::default()
+        }
+    );
+    let sandbox =
+        load_launch_runtime_settings(&mut reader, tenant, miniapp, Some(7_102), "sandbox")
+            .unwrap()
+            .unwrap();
+    assert_eq!(sandbox.entry_path.as_deref(), Some("pages/index"));
+    assert_eq!(
+        sandbox.allowed_domains,
+        LaunchAllowedDomains {
+            socket: vec!["ws.example.test".into()],
+            ..Default::default()
+        }
+    );
+    let wrong_release =
+        load_launch_runtime_settings(&mut reader, tenant, miniapp, Some(7_103), "production")
+            .unwrap()
+            .unwrap();
+    assert_eq!(wrong_release.entry_path, None);
+    assert!(load_launch_runtime_settings(
+        &mut reader,
+        other.tenant,
+        miniapp,
+        Some(7_101),
+        "production"
+    )
+    .unwrap()
+    .is_none());
 }
 
 /// MF-06 uses the distribution read model and the standard HTTP error envelope.

@@ -128,6 +128,8 @@ let manifest = WithCredential::new(handler, verifier);
 
 Dimina 版本缓存以设备 UUID 写入逻辑键 `mp:dimina:{device_key_id}`，并通过部署 Redis 前缀映射。有效版本保留 30 天。清单读取同一逻辑键用于选槽和稳定版回落。
 
+启动运行配置读取规范 app ID、授权环境下的域名白名单与指定版本的包入口。已校验的包优先使用 `app.entryPagePath`，缺省时取页面列表首项。版本和包关联同时核对租户及小程序。
+
 3. `allowed=true`：签发启动票据 `launch_ticket = "mplt_" + base64url(32B)`，`mp_dist.launch_ticket(ticket_hash, tenant_id, miniapp_id, device_key_id, expires_at = now + 24h)`；返回 `{allowed:true, launch_ticket, ticket_expires_at, app_id, path, capabilities[], scopes[], allowed_domains{request[],upload[],download[],socket[]}}`（catalog §6、R43；SDK 运行期能力集与域名白名单的唯一来源）。`allowed=false` 时 `launch_ticket = null`。
 4. 票据用途（R28）：宿主把票据放进启动 query `__mpt`，JS 壳在每次桥调用 `data` 中带上，SDK 原生端用本地票据表反查 appId（`sdk/ext-bridge-protocol.md`）；服务端行用于审计与多进程宿主的反查校验，`ttl_cleaner` 在过期后 1 天删除。
 5. 离线：SDK 缓存最近一次结果 24h；`allowed=false` 的结果不过期（catalog §6）。
