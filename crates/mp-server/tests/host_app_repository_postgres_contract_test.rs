@@ -290,7 +290,23 @@ async fn should_verify_active_and_rotating_host_keys_and_reject_revoked_keys() {
     assert!(dist
         .batch_execute("UPDATE mp_identity.host_app SET state = 'suspended'")
         .is_err());
-    for role in ["mp_identity_app", "mp_dist_readonly", "mp_auth_app"] {
+    let auth_lookup = owner
+        .transaction::<_, RepositoryError, _>(|conn| {
+            conn.batch_execute("SET LOCAL ROLE mp_auth_app")?;
+            repo.find_signing_key(conn, "fixture-active", now)
+        })
+        .unwrap()
+        .unwrap();
+    assert_eq!(auth_lookup.tenant_id, TENANT_A);
+    assert_eq!(auth_lookup.key.host_app_id, host.id);
+    assert!(owner
+        .transaction::<_, RepositoryError, _>(|conn| {
+            conn.batch_execute("SET LOCAL ROLE mp_auth_app")?;
+            conn.batch_execute("SELECT sign_key_enc, secret_hash FROM mp_identity.host_app_key")?;
+            Ok(())
+        })
+        .is_err());
+    for role in ["mp_identity_app", "mp_dist_readonly", "mp_auth_readonly"] {
         assert!(
             owner
                 .transaction::<_, RepositoryError, _>(|conn| {

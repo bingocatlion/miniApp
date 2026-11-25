@@ -72,3 +72,4 @@
 | 2026-11-25 | BF-20261125-38 | IM 新设备号派生偏离 ADR-0001 | mp-server IM 设备登记 | D5 沿用无密钥 SHA-256，ADR-0001 指定使用租户密钥 HMAC | `should_derive_same_device_id_when_same_device_key` 的 HMAC 向量、旧绑定和并发登记 | [详情](docs/bugfix/BugFix-20261125-im-device-tenant-hmac.md) |
 | 2026-11-25 | BF-20261125-39 | 并发派生 OpenID 偶发返回唯一冲突 | mp-server 终端用户映射 | 插入只处理用户与目标的组合索引冲突，同一值的并发写入也会触发全局唯一索引 | PG17 并发首次映射及预置标识冲突契约 | [详情](docs/bugfix/BugFix-20261125-subject-mapping-concurrency.md) |
 | 2026-11-25 | BF-20261125-40 | 宿主映射用户的历史设备会话缺少宿主关联仍能查询 | mp-auth 设备会话 | 缺少宿主会话引用时按原生设备规则处理 | PG17 历史记录拒绝与签发契约 | [详情](docs/bugfix/BugFix-20261125-device-session-host-link.md) |
+| 2026-11-25 | BF-20261125-41 | 宿主验签仓储契约沿用旧角色范围 | mp-auth 设备挑战 | 设备挑战已有受限点查授权，CT-07 仍断言认证角色不能点查 | 受限 PG17 验证认证点查与密钥表直读拒绝 | [详情](docs/bugfix/BugFix-20261125-host-signing-role-contract.md) |
