@@ -44,6 +44,15 @@ pub enum ManifestTokenStatus {
     HostSuspended,
 }
 
+/// Trusted request data obtained from the token, device, and tenant in one database snapshot.
+pub struct ManifestAuthContext {
+    pub binding: ManifestTokenBinding,
+    pub tenant_domain: String,
+    pub tenant_state: String,
+    pub device_hash: [u8; 32],
+    pub platform: Option<String>,
+}
+
 /// PostgreSQL persistence for manifest credentials.
 pub struct ManifestTokenRepository;
 
@@ -61,6 +70,39 @@ struct Lookup {
     status: String,
 }
 
+impl Lookup {
+    /// Decode only the closed set of status values defined by the PostgreSQL lookup.
+    fn status(&self) -> Result<ManifestTokenStatus, RepositoryError> {
+        Ok(match self.status.as_str() {
+            "revoked" => ManifestTokenStatus::Revoked,
+            "expired" => ManifestTokenStatus::Expired,
+            "device_revoked" => ManifestTokenStatus::DeviceRevoked,
+            "host_suspended" => ManifestTokenStatus::HostSuspended,
+            "host_mismatch" => ManifestTokenStatus::HostMismatch,
+            "active" => ManifestTokenStatus::Active(self.binding),
+            _ => {
+                return Err(RepositoryError::Internal(
+                    "unexpected manifest token status".into(),
+                ))
+            }
+        })
+    }
+}
+
+#[derive(QueryableByName)]
+struct ContextLookup {
+    #[diesel(embed)]
+    lookup: Lookup,
+    #[diesel(sql_type = Nullable<Text>)]
+    tenant_domain: Option<String>,
+    #[diesel(sql_type = Nullable<Text>)]
+    tenant_state: Option<String>,
+    #[diesel(sql_type = Nullable<Binary>)]
+    device_hash: Option<Vec<u8>>,
+    #[diesel(sql_type = Nullable<Text>)]
+    platform: Option<String>,
+}
+
 impl ManifestTokenRepository {
     /// Resolve a single credential by digest before opening a tenant transaction.
     pub fn lookup(
@@ -75,19 +117,7 @@ impl ManifestTokenRepository {
             .optional()?;
         let status = match row {
             None => ManifestTokenStatus::Missing,
-            Some(row) => match row.status.as_str() {
-                "revoked" => ManifestTokenStatus::Revoked,
-                "expired" => ManifestTokenStatus::Expired,
-                "device_revoked" => ManifestTokenStatus::DeviceRevoked,
-                "host_suspended" => ManifestTokenStatus::HostSuspended,
-                "host_mismatch" => ManifestTokenStatus::HostMismatch,
-                "active" => ManifestTokenStatus::Active(row.binding),
-                _ => {
-                    return Err(RepositoryError::Internal(
-                        "unexpected manifest token status".into(),
-                    ))
-                }
-            },
+            Some(row) => row.status()?,
         };
         tracing::debug!(
             found = !matches!(status, ManifestTokenStatus::Missing),
@@ -95,6 +125,62 @@ impl ManifestTokenRepository {
             "manifest token lookup"
         );
         Ok(status)
+    }
+
+    /// Resolve an authenticated request context without granting table access before RLS is known.
+    pub fn lookup_context(
+        conn: &mut PgConnection,
+        digest: &[u8; 32],
+        now: DateTime<Utc>,
+    ) -> Result<Result<ManifestAuthContext, ManifestTokenStatus>, RepositoryError> {
+        let row = diesel::sql_query("SELECT * FROM mp_dist.lookup_manifest_context($1, $2)")
+            .bind::<Binary, _>(digest.as_slice())
+            .bind::<Timestamptz, _>(now)
+            .get_result::<ContextLookup>(conn)
+            .optional()?;
+        let Some(row) = row else {
+            return Ok(Err(ManifestTokenStatus::Missing));
+        };
+        let status = row.lookup.status()?;
+        let ManifestTokenStatus::Active(binding) = status else {
+            return Ok(Err(status));
+        };
+        let (Some(tenant_domain), Some(tenant_state), Some(device_hash)) =
+            (row.tenant_domain, row.tenant_state, row.device_hash)
+        else {
+            return Ok(Err(ManifestTokenStatus::HostMismatch));
+        };
+        let device_hash = device_hash
+            .try_into()
+            .map_err(|_| RepositoryError::Internal("invalid manifest device hash length".into()))?;
+        Ok(Ok(ManifestAuthContext {
+            binding,
+            tenant_domain,
+            tenant_state,
+            device_hash,
+            platform: row.platform,
+        }))
+    }
+
+    /// Mark an active token as used at most once per minute across serving processes.
+    pub fn mark_used(
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        digest: &[u8; 32],
+        now: DateTime<Utc>,
+    ) -> Result<(), RepositoryError> {
+        TenantTx::run(conn, tenant_id, |conn| {
+            diesel::sql_query(
+                "UPDATE mp_dist.manifest_token SET last_used_at = $3
+                  WHERE tenant_id = $1 AND token_hash = $2 AND revoked_at IS NULL AND expires_at > $3
+                    AND (last_used_at IS NULL OR last_used_at <= $3 - interval '60 seconds')",
+            )
+            .bind::<SqlUuid, _>(tenant_id)
+            .bind::<Binary, _>(digest.as_slice())
+            .bind::<Timestamptz, _>(now)
+            .execute(conn)?;
+            Ok(())
+        })
     }
 
     /// Revoke existing manifest credentials of the scoped host for revocation chain R8.

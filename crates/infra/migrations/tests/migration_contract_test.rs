@@ -23,6 +23,28 @@ fn contract(seq: usize, present: &[&str], gone: &[&str]) {
     runner::check(&service_url()).expect("ready after up → down → up");
 }
 
+/// Manifest context is available to the distribution application role through its exact lookup.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0030_manifest_token_context_contract_test() {
+    let context = "mp_dist.lookup_manifest_context(bytea,timestamptz)";
+    let lookup = "mp_dist.lookup_manifest_token(bytea,timestamptz)";
+    contract(
+        30,
+        &[
+            &format!("has_function_privilege('mp_dist_app', '{context}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_dist_readonly', '{context}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_auth_app', '{context}', 'EXECUTE')"),
+            "NOT has_column_privilege('mp_dist_app', 'mp_auth.device_key', 'device_hash', 'SELECT')",
+        ],
+        &[
+            &format!("to_regprocedure('{context}') IS NULL"),
+            &format!("to_regprocedure('{lookup}') IS NOT NULL"),
+            &exists("mp_dist.manifest_token"),
+        ],
+    );
+}
+
 /// Rotation and digest lookup preserve the restricted distribution role and roll back cleanly.
 #[test]
 #[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]

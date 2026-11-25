@@ -59,7 +59,10 @@ impl CredentialKind {
                     .all(|h| req.headers().contains_key(*h))
                     || ["host", "ts", "sign"].iter().all(|k| query.contains(*k))
             }
-            CredentialKind::ManifestToken => query.contains("mt"),
+            CredentialKind::ManifestToken => {
+                url::form_urlencoded::parse(req.query_string().as_bytes())
+                    .any(|(name, _)| name == "mt")
+            }
             CredentialKind::OAuthClientAuth => {
                 auth.starts_with("Basic ")
                     || req
@@ -113,6 +116,15 @@ pub trait CredentialVerifier: Send + Sync + 'static {
     fn kind(&self) -> CredentialKind;
     /// `Err` carries the code to return (for example 3400 unknown host key, 3414 revoked).
     fn verify(&self, req: &HttpRequest) -> LocalBoxFuture<'static, Result<Credential, ErrorCode>>;
+
+    /// Preserve an authentication error's contract details when the verifier supplies them.
+    fn verify_detailed(
+        &self,
+        req: &HttpRequest,
+    ) -> LocalBoxFuture<'static, Result<Credential, JsonApiError>> {
+        let result = self.verify(req);
+        Box::pin(async move { result.await.map_err(JsonApiError::new) })
+    }
 }
 
 /// Handler decorator: credential presence check, verification, then the inner handler.
@@ -144,20 +156,33 @@ where
         let kind = self.verifier.kind();
         if !kind.is_present(&req) {
             tracing::debug!(?kind, method = M::ID, "credential missing");
+            if kind == CredentialKind::ManifestToken {
+                return Err(JsonApiError::manifest_token_invalid("invalid"));
+            }
             return Err(JsonApiError::new(kind.missing_code()));
         }
-        let credential = self.verifier.verify(&req).await.map_err(|code| {
-            tracing::debug!(
-                ?kind,
-                method = M::ID,
-                code = code.code(),
-                "credential rejected"
-            );
-            JsonApiError::new(code)
-        })?;
+        let credential = self
+            .verifier
+            .verify_detailed(&req)
+            .await
+            .inspect_err(|error| {
+                tracing::debug!(
+                    ?kind,
+                    method = M::ID,
+                    code = error.code.code(),
+                    "credential rejected"
+                );
+            })?;
         tracing::debug!(?kind, method = M::ID, subject = %credential.subject, "credential accepted");
         if let Some(rate_limit_credential) = rate_limit_credential(&credential) {
-            req.extensions_mut().insert(rate_limit_credential);
+            let mut extensions = req.extensions_mut();
+            if kind != CredentialKind::ManifestToken
+                || !extensions
+                    .get::<RateLimitCredential>()
+                    .is_some_and(|installed| installed.kind == rate_limit_credential.kind)
+            {
+                extensions.insert(rate_limit_credential);
+            }
         }
         req.extensions_mut().insert(credential);
         self.inner.handle(req, path, body).await

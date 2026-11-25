@@ -247,6 +247,8 @@ CREATE TABLE mp_dist.sdk_event_inbox (id bigserial PRIMARY KEY, tenant_id uuid N
 
 迁移 0029 增加可空的 `issue_order`。新令牌用序列记录签发顺序，已有令牌继续按 `created_at` 排序。轮换按设备索引查询，以 `FOR NO KEY UPDATE` 锁定设备，在同一事务内签发、缩短旧令牌期限并撤销最旧令牌。租户未知时，`mp_dist_app` 可由点查函数按单个令牌摘要解析状态。 [迁移 0029](../../../db/migrations/core/2026-11-25-000029_0029_manifest_token_lifecycle/up.sql)
 
+迁移 0030 在同一个摘要点查中补齐有效令牌的租户状态、域名、设备摘要与平台。`mp_dist_app` 通过该函数读取请求上下文。令牌用量写入受租户和摘要条件约束，数据库保证跨进程每分钟最多写入一次。 [迁移 0030](../../../db/migrations/core/2026-11-25-000030_0030_manifest_token_context/up.sql)
+
 ## 10. mp_auth
 
 ```sql

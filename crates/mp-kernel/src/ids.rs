@@ -78,6 +78,19 @@ impl OpaqueToken {
     pub fn hash(&self) -> [u8; 32] {
         Sha256::digest(self.expose().as_bytes()).into()
     }
+
+    /// Hash a presented wire credential only when it has the canonical encoding for its family.
+    pub fn presented_hash(prefix: TokenPrefix, presented: &str) -> Option<[u8; 32]> {
+        let payload = presented.strip_prefix(prefix.as_str())?;
+        if payload.len() != 43 {
+            return None;
+        }
+        let mut decoded = Zeroizing::new([0_u8; 32]);
+        let len = URL_SAFE_NO_PAD
+            .decode_slice(payload, decoded.as_mut_slice())
+            .ok()?;
+        (len == decoded.len()).then(|| Sha256::digest(presented.as_bytes()).into())
+    }
 }
 
 #[cfg(test)]

@@ -25,6 +25,264 @@ struct Device {
     id: Uuid,
 }
 
+/// MF-08 exercises the real credential decorator on the generated manifest route.
+#[actix_web::test]
+async fn should_accept_manifest_with_mt_only_and_ignore_ts_sign() {
+    use actix_web::{test, App, HttpMessage, HttpRequest};
+    use mp_contract::{
+        server::{mount, Handle},
+        DistManifestGet, DistManifestGetRequest,
+    };
+    use mp_server::{
+        db::DbPool,
+        errors::JsonApiError,
+        middleware::{rate_limit::RateLimitCredential, TenantContext},
+        surfaces::{
+            credentials::{Credential, WithCredential},
+            manifest_token::{ManifestDeviceContext, ManifestTokenVerifier},
+            Envelope,
+        },
+        worker::SystemClock,
+    };
+    use std::sync::Arc;
+
+    #[derive(Clone, Copy)]
+    struct Probe {
+        tenant: Uuid,
+        host: Uuid,
+        device: Uuid,
+        digest: [u8; 32],
+    }
+    impl Handle<DistManifestGet> for Probe {
+        type Error = JsonApiError;
+
+        /// Check the trusted credential and tenant context passed to a manifest handler.
+        async fn handle(
+            &self,
+            req: HttpRequest,
+            _: Vec<String>,
+            _: DistManifestGetRequest,
+        ) -> Result<serde_json::Value, Self::Error> {
+            let headers = req.extensions();
+            let credential = headers.get::<Credential>().unwrap();
+            assert_eq!(credential.tenant_id, Some(self.tenant));
+            let tenant = headers.get::<TenantContext>().unwrap();
+            assert_eq!(tenant.tenant_id, self.tenant);
+            assert_eq!(tenant.tenant_domain, "manifest-http.example");
+            assert!(!tenant.is_system_admin);
+            let device = headers.get::<ManifestDeviceContext>().unwrap();
+            assert_eq!(device.host_app_id, self.host);
+            assert_eq!(device.device_key_id, self.device);
+            assert_eq!(device.device_hash, [0xaa; 32]);
+            assert_eq!(device.platform.as_deref(), Some("ios"));
+            let rate = headers.get::<RateLimitCredential>().unwrap();
+            assert!(rate.identifier == hex::encode(self.digest));
+            Ok(serde_json::json!({"verified": true}))
+        }
+    }
+
+    let (mut admin, url) = fixture_url("manifest_http");
+    let device = seed_device(&mut admin, "manifest-http");
+    let mut conn = PgConnection::establish(url.as_str()).unwrap();
+    let issued = ManifestTokenRepository::issue(
+        &mut conn,
+        device.tenant,
+        device.host,
+        device.id,
+        Utc::now(),
+    )
+    .unwrap();
+    let pool = DbPool::builder()
+        .max_size(2)
+        .build(diesel::r2d2::ConnectionManager::new(url.as_str()))
+        .unwrap();
+    let verifier = Arc::new(ManifestTokenVerifier::new(pool, Arc::new(SystemClock)));
+    let probe = Probe {
+        tenant: device.tenant,
+        host: device.host,
+        device: device.id,
+        digest: issued.token.hash(),
+    };
+    let app = test::init_service(App::new().configure(|cfg| {
+        mount::<DistManifestGet, _, _>(cfg, WithCredential::new(probe, verifier.clone()), Envelope);
+    }))
+    .await;
+
+    for suffix in ["", "&ts=bad-time&sign=bad-signature"] {
+        let request = test::TestRequest::get()
+            .uri(&format!(
+                "/v1/dist/apps/test/manifest?mt={}{suffix}",
+                issued.token.expose()
+            ))
+            .to_request();
+        let response = test::call_service(&app, request).await;
+        assert_eq!(response.status().as_u16(), 200);
+        let body: serde_json::Value = test::read_body_json(response).await;
+        assert_eq!(body["data"]["verified"], true);
+    }
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        while last_used(&mut admin, issued.token.hash()).is_none() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("verified request records usage asynchronously");
+}
+
+/// MF-09 preserves the contract reasons through generated routing and the authentication decorator.
+#[actix_web::test]
+async fn should_reject_manifest_when_mt_revoked_or_expired() {
+    use actix_web::{test, App, HttpRequest};
+    use mp_contract::{
+        server::{mount, Handle},
+        DistManifestGet, DistManifestGetRequest,
+    };
+    use mp_kernel::ids::{OpaqueToken, TokenPrefix};
+    use mp_server::{
+        db::DbPool,
+        errors::JsonApiError,
+        surfaces::{credentials::WithCredential, manifest_token::ManifestTokenVerifier, Envelope},
+        worker::Clock,
+    };
+    use std::sync::Arc;
+
+    struct FixedClock(DateTime<Utc>);
+    impl Clock for FixedClock {
+        /// Return a fixed instant for exact expiration tests.
+        fn now(&self) -> DateTime<Utc> {
+            self.0
+        }
+    }
+    #[derive(Clone, Copy)]
+    struct Probe;
+    impl Handle<DistManifestGet> for Probe {
+        type Error = JsonApiError;
+
+        /// An invalid credential must never reach the manifest handler.
+        async fn handle(
+            &self,
+            _: HttpRequest,
+            _: Vec<String>,
+            _: DistManifestGetRequest,
+        ) -> Result<serde_json::Value, Self::Error> {
+            panic!("invalid credential reached the manifest handler")
+        }
+    }
+
+    let (mut admin, url) = fixture_url("manifest_http_errors");
+    let mut conn = PgConnection::establish(url.as_str()).unwrap();
+    let now = Utc.with_ymd_and_hms(2026, 11, 25, 12, 0, 0).unwrap();
+    let owner = seed_device(&mut admin, "manifest-owner");
+    let device_revoked = seed_device(&mut admin, "manifest-device-revoked");
+    let host_suspended = seed_device(&mut admin, "manifest-host-suspended");
+    let mismatched = seed_device(&mut admin, "manifest-host-mismatch");
+    let issue = |conn: &mut PgConnection, device: &Device, at| {
+        ManifestTokenRepository::issue(conn, device.tenant, device.host, device.id, at)
+            .unwrap()
+            .token
+    };
+    let expired = issue(&mut conn, &owner, now - Duration::days(30));
+    let revoked = issue(&mut conn, &owner, now);
+    let device_token = issue(&mut conn, &device_revoked, now);
+    let host_token = issue(&mut conn, &host_suspended, now);
+    let mismatch_token = issue(&mut conn, &mismatched, now);
+    let unknown = OpaqueToken::generate(TokenPrefix::Manifest).unwrap();
+    let wrong_family = OpaqueToken::generate(TokenPrefix::LaunchTicket).unwrap();
+
+    diesel::sql_query("UPDATE mp_dist.manifest_token SET revoked_at = $1 WHERE token_hash = $2")
+        .bind::<Timestamptz, _>(now)
+        .bind::<Binary, _>(revoked.hash().as_slice())
+        .execute(&mut admin)
+        .unwrap();
+    admin
+        .batch_execute(&format!(
+            "UPDATE mp_auth.device_key SET state='revoked' WHERE id='{}';
+         UPDATE mp_identity.host_app SET state='suspended' WHERE id='{}';",
+            device_revoked.id, host_suspended.host
+        ))
+        .unwrap();
+    diesel::sql_query("UPDATE mp_dist.manifest_token SET host_app_id = $1 WHERE token_hash = $2")
+        .bind::<SqlUuid, _>(owner.host)
+        .bind::<Binary, _>(mismatch_token.hash().as_slice())
+        .execute(&mut admin)
+        .unwrap();
+
+    let pool = DbPool::builder()
+        .max_size(2)
+        .build(diesel::r2d2::ConnectionManager::new(url.as_str()))
+        .unwrap();
+    let verifier = Arc::new(ManifestTokenVerifier::new(pool, Arc::new(FixedClock(now))));
+    let app = test::init_service(App::new().configure(|cfg| {
+        mount::<DistManifestGet, _, _>(cfg, WithCredential::new(Probe, verifier.clone()), Envelope);
+    }))
+    .await;
+    for (query, status, code, reason) in [
+        (String::new(), 401, 3404, Some("invalid")),
+        ("?mt=".into(), 401, 3404, Some("invalid")),
+        (
+            "?mt=mpmt_invalid&ts=123&sign=x".into(),
+            401,
+            3404,
+            Some("invalid"),
+        ),
+        (
+            format!("?mt={}&%6Dt={}", unknown.expose(), revoked.expose()),
+            401,
+            3404,
+            Some("invalid"),
+        ),
+        (
+            format!("?mt={}", wrong_family.expose()),
+            401,
+            3404,
+            Some("invalid"),
+        ),
+        (
+            format!("?mt={}", unknown.expose()),
+            401,
+            3404,
+            Some("invalid"),
+        ),
+        (
+            format!("?mt={}", expired.expose()),
+            401,
+            3404,
+            Some("expired"),
+        ),
+        (
+            format!("?mt={}", revoked.expose()),
+            401,
+            3404,
+            Some("revoked"),
+        ),
+        (
+            format!("?mt={}", device_token.expose()),
+            401,
+            3404,
+            Some("device_revoked"),
+        ),
+        (
+            format!("?mt={}", mismatch_token.expose()),
+            401,
+            3404,
+            Some("host_mismatch"),
+        ),
+        (format!("?mt={}", host_token.expose()), 403, 3403, None),
+    ] {
+        let request = test::TestRequest::get()
+            .uri(&format!("/v1/dist/apps/test/manifest{query}"))
+            .to_request();
+        let response = test::call_service(&app, request).await;
+        assert_eq!(response.status().as_u16(), status);
+        let body: serde_json::Value = test::read_body_json(response).await;
+        assert_eq!(body["code"], code);
+        assert_eq!(body["details"]["reason"].as_str(), reason);
+    }
+    for token in [expired, revoked, device_token, mismatch_token, host_token] {
+        assert_eq!(last_used(&mut admin, token.hash()), None);
+    }
+}
+
 /// Prepare a real login that inherits only the distribution application role.
 fn fixture(label: &str) -> (PgConnection, PgConnection) {
     let (admin, app_url) = fixture_url(label);
@@ -102,6 +360,50 @@ struct TokenTimes {
     expires_at: DateTime<Utc>,
     #[diesel(sql_type = Nullable<Timestamptz>)]
     revoked_at: Option<DateTime<Utc>>,
+}
+
+/// Read the exact stored usage timestamp without going through the write guarded by the test.
+fn last_used(conn: &mut PgConnection, digest: [u8; 32]) -> Option<DateTime<Utc>> {
+    #[derive(QueryableByName)]
+    struct Usage {
+        #[diesel(sql_type = Nullable<Timestamptz>)]
+        last_used_at: Option<DateTime<Utc>>,
+    }
+    diesel::sql_query("SELECT last_used_at FROM mp_dist.manifest_token WHERE token_hash = $1")
+        .bind::<Binary, _>(digest.as_slice())
+        .get_result::<Usage>(conn)
+        .unwrap()
+        .last_used_at
+}
+
+/// Separate serving connections share the same one-minute usage floor and respect expiry.
+#[test]
+fn should_write_manifest_usage_at_most_once_per_minute() {
+    let (mut admin, url) = fixture_url("manifest_usage");
+    let mut first = PgConnection::establish(url.as_str()).unwrap();
+    let mut second = PgConnection::establish(url.as_str()).unwrap();
+    let device = seed_device(&mut admin, "usage-token");
+    let now = Utc.with_ymd_and_hms(2026, 11, 25, 12, 0, 0).unwrap();
+    let issued =
+        ManifestTokenRepository::issue(&mut first, device.tenant, device.host, device.id, now)
+            .unwrap();
+    let digest = issued.token.hash();
+    ManifestTokenRepository::mark_used(&mut second, Uuid::new_v4(), &digest, now).unwrap();
+    assert_eq!(last_used(&mut admin, digest), None);
+    ManifestTokenRepository::mark_used(&mut first, device.tenant, &digest, now).unwrap();
+    ManifestTokenRepository::mark_used(
+        &mut second,
+        device.tenant,
+        &digest,
+        now + Duration::seconds(59),
+    )
+    .unwrap();
+    assert_eq!(last_used(&mut admin, digest), Some(now));
+    let second_write = now + Duration::seconds(60);
+    ManifestTokenRepository::mark_used(&mut second, device.tenant, &digest, second_write).unwrap();
+    ManifestTokenRepository::mark_used(&mut first, device.tenant, &digest, issued.expires_at)
+        .unwrap();
+    assert_eq!(last_used(&mut admin, digest), Some(second_write));
 }
 
 /// Read persisted timestamps independently of the token repository.

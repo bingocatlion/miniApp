@@ -487,6 +487,12 @@ impl JsonApiError {
         }
     }
 
+    /// Build the manifest credential error with its contract reason.
+    pub fn manifest_token_invalid(reason: &'static str) -> Self {
+        Self::new(ErrorCode::ManifestTokenInvalid)
+            .with_details(serde_json::json!({"reason": reason}))
+    }
+
     /// 创建权限拒绝错误
     pub fn forbidden(message: impl Into<String>) -> Self {
         Self {

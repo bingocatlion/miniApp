@@ -9,6 +9,8 @@ pub mod console;
 pub mod credentials;
 pub mod disabled;
 pub mod idempotent;
+#[cfg(feature = "diesel-backend")]
+pub mod manifest_token;
 pub mod oauth;
 pub mod state;
 pub mod tenancy;

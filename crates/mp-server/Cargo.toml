@@ -159,6 +159,7 @@ base64 = "0.22.1"
 percent-encoding = "2.3"
 hex = "0.4.3"
 serde_urlencoded = "0.7"
+url.workspace = true
 hmac = "0.12"
 sha2 = "0.10"
 # wire2 signed key-set (dev-only signing with MP_WIRE2_DEV_KEYSET_ROOT_SEED; production documents are signed offline)
