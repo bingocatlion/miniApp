@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::AnalyticsError;
 
 /// Maximum number of events selected by the analytics outbox flusher.
-pub(super) const MAX_OUTBOX_BATCH: usize = 1000;
+pub(super) const MAX_OUTBOX_BATCH: usize = crate::config::ANALYTICS_OUTBOX_MAX_BATCH;
 
 /// A normalized mini-app event selected from the analytics outbox.
 #[derive(Clone)]

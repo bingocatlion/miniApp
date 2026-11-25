@@ -53,6 +53,7 @@ impl BatchKeys {
 pub(super) fn select_due(
     conn: &mut PgConnection,
     now: DateTime<Utc>,
+    limit: usize,
 ) -> Result<Vec<OutboxRow>, RepositoryError> {
     Ok(sql_query(
         "SELECT id, created_at, tenant_id, ts, event, payload
@@ -60,7 +61,7 @@ pub(super) fn select_due(
         ORDER BY id, created_at LIMIT $2 FOR UPDATE SKIP LOCKED",
     )
     .bind::<Timestamptz, _>(now)
-    .bind::<BigInt, _>(MAX_OUTBOX_BATCH as i64)
+    .bind::<BigInt, _>(limit as i64)
     .load(conn)?)
 }
 

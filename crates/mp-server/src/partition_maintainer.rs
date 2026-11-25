@@ -1,5 +1,6 @@
 //! Whitelisted PostgreSQL partition rolling and retention (f2 task 11.4).
 
+use crate::config::{AnalyticsOutboxConfig, ANALYTICS_OUTBOX_MIN_RETENTION_DAYS};
 use crate::worker::{Worker, WorkerCtx, WorkerError};
 use async_trait::async_trait;
 use chrono::{DateTime, Datelike, Duration, Months, NaiveDate, Utc};
@@ -193,6 +194,8 @@ const DAILY_TABLES: [ManagedTable; 2] = [
     },
 ];
 
+const ANALYTICS_OUTBOX_PARENT: &str = "mp_analytics.analytics_outbox";
+
 const MONTHLY_TABLES: [ManagedTable; 4] = [
     ManagedTable {
         parent: "mp_audit.audit_log",
@@ -202,10 +205,10 @@ const MONTHLY_TABLES: [ManagedTable; 4] = [
         archive_audit: true,
     },
     ManagedTable {
-        parent: "mp_analytics.analytics_outbox",
+        parent: ANALYTICS_OUTBOX_PARENT,
         cadence: PartitionCadence::Monthly,
         create_count: 3,
-        retention_days: 7,
+        retention_days: ANALYTICS_OUTBOX_MIN_RETENTION_DAYS as i64,
         archive_audit: false,
     },
     ManagedTable {
@@ -255,9 +258,16 @@ struct BoolRow {
 pub struct PartitionMaintainer {
     archiver: Arc<dyn AuditPartitionArchiver>,
     clock: Arc<dyn Clock>,
+    analytics_retention_days: u16,
 }
 
 impl PartitionMaintainer {
+    /// Applies the same retention policy as the analytics outbox flusher.
+    pub fn with_analytics_outbox_policy(mut self, policy: AnalyticsOutboxConfig) -> Self {
+        self.analytics_retention_days = policy.retention_days();
+        self
+    }
+
     /// Creates a partition maintainer using the system UTC clock.
     pub fn new(archiver: Arc<dyn AuditPartitionArchiver>) -> Self {
         Self::with_clock(archiver, Arc::new(SystemClock))
@@ -265,7 +275,11 @@ impl PartitionMaintainer {
 
     /// Creates a partition maintainer with an injected clock.
     pub fn with_clock(archiver: Arc<dyn AuditPartitionArchiver>, clock: Arc<dyn Clock>) -> Self {
-        Self { archiver, clock }
+        Self {
+            archiver,
+            clock,
+            analytics_retention_days: ANALYTICS_OUTBOX_MIN_RETENTION_DAYS,
+        }
     }
 
     /// Creates each partition start in a separate fenced DDL transaction.
@@ -351,7 +365,9 @@ impl PartitionMaintainer {
                     "SELECT mp_platform.analytics_partition_is_expired($1::regclass, $2) AS value",
                 )
                 .bind::<Text, _>(name)
-                .bind::<Timestamptz, _>(cutoff)
+                // The SQL helper accepts equality. Keep the flusher's strict cutoff at
+                // PostgreSQL timestamp precision when considering a whole partition.
+                .bind::<Timestamptz, _>(cutoff - Duration::microseconds(1))
                 .get_result::<BoolRow>(connection)?;
                 Ok(row.value)
             })
@@ -429,8 +445,11 @@ impl PartitionMaintainer {
         if table.retention_days <= 0 && !table.archive_audit {
             return Ok(0);
         }
+        let is_analytics = table.parent == ANALYTICS_OUTBOX_PARENT;
         let retention_days = if table.archive_audit {
             self.audit_retention_days(ctx).await?
+        } else if is_analytics {
+            i64::from(self.analytics_retention_days)
         } else {
             table.retention_days
         };
@@ -445,7 +464,7 @@ impl PartitionMaintainer {
             if partition.end > cutoff_date {
                 continue;
             }
-            if table.parent == "mp_analytics.analytics_outbox"
+            if is_analytics
                 && !self
                     .can_drop_analytics(ctx, &partition, exact_cutoff)
                     .await?

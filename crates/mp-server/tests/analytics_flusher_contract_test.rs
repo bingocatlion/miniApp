@@ -343,6 +343,71 @@ async fn disabled_flushing_cleans_expired_rows_and_only_orphan_keys() {
     );
 }
 
+/// The configured batch and retention apply to real outbox rows and their dedup keys.
+#[tokio::test]
+async fn should_apply_configured_outbox_batch_and_retention() {
+    #[derive(QueryableByName)]
+    struct Count {
+        #[diesel(sql_type = BigInt)]
+        value: i64,
+    }
+
+    let directory = tempfile::tempdir().unwrap();
+    let settings = [
+        ("ANALYTICS_FLUSH_BATCH".into(), "1".into()),
+        ("ANALYTICS_OUTBOX_RETENTION_DAYS".into(), "14".into()),
+    ]
+    .into_iter()
+    .collect();
+    let config = mp_server::config::AppConfig::load_from(directory.path(), &settings).unwrap();
+    let flusher = AnalyticsFlusher::new(None).with_outbox_policy(config.analytics.outbox);
+    let ctx = fixture("analytics_configured_outbox");
+    let tenant = Uuid::new_v4();
+    let mut conn = ctx.pool.get().unwrap();
+    let now = Utc::now() + TimeDelta::seconds(2);
+    TenantTx::run_outbox(&mut conn, tenant, |tx| {
+        for key in ["policy_a", "policy_b"] {
+            PostgresOutboxWriter.write_analytics(
+                tx,
+                NewAnalyticsOutbox {
+                    event: "not_in_catalog".into(),
+                    ts: now,
+                    payload: json!({}),
+                    dedup_key: Some(key.into()),
+                },
+            )?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    let count = |conn: &mut DbConnection| {
+        [
+            PostgresOutboxSource::analytics()
+                .pending_count(conn)
+                .unwrap(),
+            sql_query("SELECT count(*)::bigint AS value FROM mp_analytics.analytics_outbox")
+                .get_result::<Count>(conn)
+                .unwrap()
+                .value,
+            sql_query("SELECT count(*)::bigint AS value FROM mp_analytics.analytics_outbox_key")
+                .get_result::<Count>(conn)
+                .unwrap()
+                .value,
+        ]
+    };
+    assert_eq!(flusher.batch_limit(), 1);
+    let flusher = flusher.with_clock(move || now);
+    assert_eq!(flusher.tick(&ctx).await.unwrap(), 1);
+    assert_eq!(count(&mut conn), [1, 2, 2]);
+    assert_eq!(flusher.tick(&ctx).await.unwrap(), 1);
+    let flusher = flusher.with_clock(move || now + TimeDelta::days(14));
+    assert_eq!(flusher.tick(&ctx).await.unwrap(), 0);
+    assert_eq!(count(&mut conn), [0, 2, 2]);
+    let flusher = flusher.with_clock(move || now + TimeDelta::days(14) + TimeDelta::seconds(1));
+    assert_eq!(flusher.tick(&ctx).await.unwrap(), 0);
+    assert_eq!(count(&mut conn), [0, 0, 0]);
+}
+
 /// Rows locked elsewhere remain pending, and a stale fence never calls the sink.
 #[tokio::test]
 async fn skips_locked_keys_and_rejects_a_stale_holder() {

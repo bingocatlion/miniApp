@@ -122,15 +122,23 @@ retention_days = 90
 enabled = false
 # 后端类型: duckdb, clickhouse, none（ANALYTICS_BACKEND 覆盖）
 backend = "none"
+# ANALYTICS_FLUSH_BATCH、ANALYTICS_OUTBOX_RETENTION_DAYS
+flush_batch = 1000
+outbox_retention_days = 7
 
 # DuckDB 配置（当 backend = "duckdb" 时生效）
 [analytics.duckdb]
+directory = "data/analytics"
 path = "./data/analytics.duckdb"
 
 # ClickHouse 配置（当 backend = "clickhouse" 时生效）
 [analytics.clickhouse]
 url = "http://localhost:8123"
 database = "analytics"
+user = "default"
+password = ""
+# 配置 CLICKHOUSE_CLUSTER 时启用集群 DDL。
+# cluster = "analytics_cluster"
 
 # ============================================================================
 # 监控配置

@@ -97,6 +97,11 @@ pub const ENV_ALIASES: &[(&str, &str)] = &[
     ("ANALYTICS_BACKEND", "adapters.analytics.backend"),
     ("AUDIT_BACKEND", "adapters.audit.backend"),
     ("ANALYTICS_DUCKDB_DIR", "analytics.duckdb.directory"),
+    ("ANALYTICS_FLUSH_BATCH", "analytics.flush_batch"),
+    (
+        "ANALYTICS_OUTBOX_RETENTION_DAYS",
+        "analytics.outbox_retention_days",
+    ),
     ("CLICKHOUSE_URL", "analytics.clickhouse.url"),
     ("CLICKHOUSE_DATABASE", "analytics.clickhouse.database"),
     ("CLICKHOUSE_USER", "analytics.clickhouse.user"),
@@ -173,6 +178,7 @@ impl AppConfig {
         let mut app: Self = config.clone().try_deserialize()?;
         adapters::apply_selectors(&config, &mut app);
         app.search.validate_worker_settings()?;
+        app.analytics.outbox.validate()?;
         Ok(app)
     }
 }
@@ -625,6 +631,9 @@ pub struct AnalyticsConfig {
     pub duckdb: DuckDbConfig,
     /// ClickHouse 配置
     pub clickhouse: ClickHouseConfig,
+    /// Batch and retention policy shared by both PostgreSQL outbox workers.
+    #[serde(flatten)]
+    pub outbox: AnalyticsOutboxConfig,
 }
 
 impl Default for AnalyticsConfig {
@@ -635,6 +644,7 @@ impl Default for AnalyticsConfig {
             backend,
             duckdb: DuckDbConfig::default(),
             clickhouse: ClickHouseConfig::default(),
+            outbox: AnalyticsOutboxConfig::default(),
         }
     }
 }
@@ -644,6 +654,69 @@ impl AnalyticsConfig {
     #[allow(dead_code)]
     pub fn is_enabled(&self) -> bool {
         self.enabled && self.backend != "none" && self.backend != "disabled"
+    }
+}
+
+/// Upper bound on the number of analytics events selected in one worker tick.
+pub(crate) const ANALYTICS_OUTBOX_MAX_BATCH: usize = 1_000;
+/// Minimum number of days acknowledged analytics events must remain recoverable.
+pub(crate) const ANALYTICS_OUTBOX_MIN_RETENTION_DAYS: u16 = 7;
+
+/// Policy for cleaning the durable PostgreSQL queue after successful analytics delivery.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(default)]
+pub struct AnalyticsOutboxConfig {
+    #[serde(deserialize_with = "deserialize_config_number")]
+    flush_batch: usize,
+    #[serde(deserialize_with = "deserialize_config_number")]
+    outbox_retention_days: u16,
+}
+
+/// Preserves the configuration loader's numeric coercion inside flattened sections.
+fn deserialize_config_number<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    config::Value::deserialize(deserializer)?
+        .try_deserialize()
+        .map_err(serde::de::Error::custom)
+}
+
+impl Default for AnalyticsOutboxConfig {
+    /// Keeps the existing batch maximum and seven-day retention defaults.
+    fn default() -> Self {
+        Self {
+            flush_batch: ANALYTICS_OUTBOX_MAX_BATCH,
+            outbox_retention_days: ANALYTICS_OUTBOX_MIN_RETENTION_DAYS,
+        }
+    }
+}
+
+impl AnalyticsOutboxConfig {
+    /// Returns the number of due rows the flusher can select per tick.
+    pub fn flush_batch(&self) -> usize {
+        self.flush_batch
+    }
+
+    /// Returns the minimum age for deleting flushed rows or their partitions.
+    pub fn retention_days(&self) -> u16 {
+        self.outbox_retention_days
+    }
+
+    /// Rejects batch sizes and retention windows outside the outbox contract.
+    fn validate(&self) -> Result<(), config::ConfigError> {
+        if !(1..=ANALYTICS_OUTBOX_MAX_BATCH).contains(&self.flush_batch) {
+            return Err(config::ConfigError::Message(format!(
+                "ANALYTICS_FLUSH_BATCH must be between 1 and {ANALYTICS_OUTBOX_MAX_BATCH}"
+            )));
+        }
+        if self.outbox_retention_days < ANALYTICS_OUTBOX_MIN_RETENTION_DAYS {
+            return Err(config::ConfigError::Message(format!(
+                "ANALYTICS_OUTBOX_RETENTION_DAYS must be at least {ANALYTICS_OUTBOX_MIN_RETENTION_DAYS}"
+            )));
+        }
+        Ok(())
     }
 }
 

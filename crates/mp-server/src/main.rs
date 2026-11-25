@@ -754,17 +754,22 @@ async fn main() -> std::io::Result<()> {
     let worker_shutdown = tokio_util::sync::CancellationToken::new();
     #[cfg(feature = "diesel-backend")]
     let worker_handles = {
+        let analytics_outbox = app_config.analytics.outbox;
         let mut available: Vec<Arc<dyn worker::Worker>> = vec![
             Arc::new(ttl_cleaner::IdempotencyKeyCleaner),
             Arc::new(upload_session_reaper::UploadSessionReaper::new(
                 storage::create_storage_backend(&app_config.filesystem),
             )),
-            Arc::new(analytics::flusher::AnalyticsFlusher::configured(
-                analytics_runtime.clone(),
-            )),
-            Arc::new(partition_maintainer::PartitionMaintainer::new(Arc::new(
-                audit_archive::ParquetAuditArchiver::from_config(&app_config.filesystem),
-            ))),
+            Arc::new(
+                analytics::flusher::AnalyticsFlusher::configured(analytics_runtime.clone())
+                    .with_outbox_policy(analytics_outbox),
+            ),
+            Arc::new(
+                partition_maintainer::PartitionMaintainer::new(Arc::new(
+                    audit_archive::ParquetAuditArchiver::from_config(&app_config.filesystem),
+                ))
+                .with_analytics_outbox_policy(analytics_outbox),
+            ),
         ];
         if let Some(mirror) =
             audit::AuditMirrorWorker::from_config(&app_config.audit).map_err(|_| {

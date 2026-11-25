@@ -61,3 +61,4 @@
 | 2026-11-25 | BF-20261125-27 | 测试夹具按名字清理时可能误删同名容器 | `scripts/migrate/test-env.sh` | 清理命令没有落实文档约定的所有权标签检查 | 双引擎夹具命令契约验证同名无标签容器被保留和子命令退出码 | [详情](docs/bugfix/BugFix-20261125-search-fixture-cleanup.md) |
 | 2026-11-25 | BF-20261125-28 | 精简构建的搜索就绪契约继承了 S3 选择 | `search_engine_contract_test` | 夹具沿用了仓库默认存储，导致缺少 S3 特性时先被存储校验拦截 | 两种真实搜索引擎的就绪契约，含精简构建 | [详情](docs/bugfix/BugFix-20261125-search-contract-readiness.md) |
 | 2026-11-25 | BF-20261125-29 | 搜索 worker 启动配置未影响队列或旧索引退役 | 搜索配置、索引投递及重建 | 样例与环境变量缺少映射，批量、阈值与退役时间在运行路径中写死 | `config_load_test`、真实 PG17 索引投递和别名切换契约 | [详情](docs/bugfix/BugFix-20261125-search-worker-settings.md) |
+| 2026-11-25 | BF-20261125-30 | 分析 outbox 的批大小与保留期未进入运行时 | 分析配置、flusher 与分区维护 | 装配与 SQL 使用固定值，整月回收允许删除截止边界上的记录 | `config_load_test`、PG17 分析投递与分区契约 | [详情](docs/bugfix/BugFix-20261125-analytics-outbox-policy.md) |

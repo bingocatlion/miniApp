@@ -278,3 +278,76 @@ fn should_reject_search_worker_settings_that_violate_limits() {
         assert!(error.to_string().contains(key), "{error}");
     }
 }
+
+/// Both shipped profiles declare the durable analytics outbox policy.
+#[test]
+fn should_ship_analytics_outbox_settings_in_both_profiles() {
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("config");
+    for profile in ["default", "development"] {
+        let file = directory.join(format!("{profile}.toml"));
+        let raw: toml::Value = toml::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+        for (key, expected) in [("flush_batch", 1_000), ("outbox_retention_days", 7)] {
+            assert_eq!(
+                raw.get("analytics")
+                    .and_then(|section| section.get(key))
+                    .and_then(toml::Value::as_integer),
+                Some(expected),
+                "{profile}.toml must declare analytics.{key}"
+            );
+        }
+    }
+    let config = load(&directory, &[]);
+    assert_eq!(config.analytics.outbox.flush_batch(), 1_000);
+    assert_eq!(config.analytics.outbox.retention_days(), 7);
+    assert_eq!(config.analytics.duckdb.directory, "data/analytics");
+    assert_eq!(config.analytics.clickhouse.user, "default");
+    assert!(config.analytics.clickhouse.cluster.is_none());
+}
+
+/// Both outbox inputs follow the standard layer order and remain bounded.
+#[test]
+fn should_resolve_and_validate_analytics_outbox_settings() {
+    let directory = tempfile::tempdir().unwrap();
+    fs::write(
+        directory.path().join("default.toml"),
+        "[analytics]\nflush_batch = 100\noutbox_retention_days = 21",
+    )
+    .unwrap();
+    let config = load(
+        directory.path(),
+        &[
+            ("ANALYTICS_FLUSH_BATCH", "10"),
+            ("APP__ANALYTICS__FLUSH_BATCH", "1"),
+            ("ANALYTICS_OUTBOX_RETENTION_DAYS", "14"),
+            ("ANALYTICS_DUCKDB_DIR", "isolated-analytics"),
+            ("CLICKHOUSE_URL", "http://127.0.0.1:28123"),
+            ("CLICKHOUSE_DATABASE", "analytics_test"),
+            ("CLICKHOUSE_USER", "test_role"),
+            ("CLICKHOUSE_PASSWORD", "fixture-only"),
+            ("CLICKHOUSE_CLUSTER", "test_cluster"),
+        ],
+    );
+    assert_eq!(config.analytics.outbox.flush_batch(), 1);
+    assert_eq!(config.analytics.outbox.retention_days(), 14);
+    assert_eq!(config.analytics.duckdb.directory, "isolated-analytics");
+    assert_eq!(config.analytics.clickhouse.url, "http://127.0.0.1:28123");
+    assert_eq!(config.analytics.clickhouse.database, "analytics_test");
+    assert_eq!(config.analytics.clickhouse.user, "test_role");
+    assert_eq!(
+        config.analytics.clickhouse.password.expose(),
+        "fixture-only"
+    );
+    assert_eq!(
+        config.analytics.clickhouse.cluster.as_deref(),
+        Some("test_cluster")
+    );
+    for (key, value) in [
+        ("ANALYTICS_FLUSH_BATCH", "0"),
+        ("ANALYTICS_FLUSH_BATCH", "1001"),
+        ("ANALYTICS_OUTBOX_RETENTION_DAYS", "6"),
+    ] {
+        let variables = HashMap::from([(key.to_owned(), value.to_owned())]);
+        let error = AppConfig::load_from(directory.path(), &variables).unwrap_err();
+        assert!(error.to_string().contains(key), "{error}");
+    }
+}

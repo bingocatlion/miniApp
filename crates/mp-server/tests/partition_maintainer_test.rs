@@ -332,3 +332,63 @@ async fn should_archive_audit_partition_before_dropping_it() {
         "daily partition older than retention is dropped"
     );
 }
+
+/// A whole partition remains present through the configured flush-retention window.
+#[tokio::test]
+async fn should_retain_analytics_partition_until_configured_outbox_expiry() {
+    let pool = pg_test_db::fresh_pool_with_setup("partition_analytics_policy", 1, "");
+    let mut conn = pool.get().unwrap();
+    let fencing = lease::acquire(
+        &mut conn,
+        "partition_maintainer",
+        "partition-policy-holder",
+        Duration::from_secs(30),
+    )
+    .unwrap()
+    .unwrap();
+    sql_query("CREATE TABLE mp_analytics.analytics_outbox_p202401 PARTITION OF mp_analytics.analytics_outbox FOR VALUES FROM ('2024-01-01 00:00:00+00') TO ('2024-02-01 00:00:00+00')")
+        .execute(&mut conn)
+        .unwrap();
+    sql_query(
+        "INSERT INTO mp_analytics.analytics_outbox(tenant_id,event,ts,payload,created_at,flushed_at)
+         VALUES ($1,'retained.old','2024-01-15 12:00:00+00','{}','2024-01-15 12:00:00+00','2026-10-25 12:00:00+00')",
+    )
+    .bind::<diesel::sql_types::Uuid, _>(Uuid::new_v4())
+    .execute(&mut conn)
+    .unwrap();
+    drop(conn);
+
+    let ctx = WorkerCtx {
+        pool,
+        name: "partition_maintainer",
+        domain: "platform",
+        holder: "partition-policy-holder".into(),
+        fencing,
+        cancel: CancellationToken::new(),
+    };
+    let config_dir = tempfile::tempdir().unwrap();
+    let settings = [("ANALYTICS_OUTBOX_RETENTION_DAYS".into(), "14".into())]
+        .into_iter()
+        .collect();
+    let config = mp_server::config::AppConfig::load_from(config_dir.path(), &settings).unwrap();
+    let exists = || {
+        sql_query("SELECT to_regclass('mp_analytics.analytics_outbox_p202401')::text AS value")
+            .get_result::<TextResult>(&mut ctx.pool.get().unwrap())
+            .unwrap()
+            .value
+            .is_some()
+    };
+
+    for (day, retained) in [(4, true), (8, true), (9, false)] {
+        let clock = Arc::new(FixedClock(
+            Utc.with_ymd_and_hms(2026, 11, day, 12, 0, 0).unwrap(),
+        ));
+        let archiver = Arc::new(SuccessfulArchive(Mutex::new(0)));
+        PartitionMaintainer::with_clock(archiver, clock)
+            .with_analytics_outbox_policy(config.analytics.outbox)
+            .tick(&ctx)
+            .await
+            .unwrap();
+        assert_eq!(exists(), retained, "analytics partition on November {day}");
+    }
+}

@@ -9,6 +9,18 @@ port = 8080
 [analytics]
 enabled = false
 backend = "none"
+flush_batch = 1000
+outbox_retention_days = 7
+
+[analytics.duckdb]
+directory = "data/analytics"
+
+[analytics.clickhouse]
+# 本地 analytics Compose profile 的连接示例。
+# url = "http://127.0.0.1:28123"
+# database = "mp_analytics"
+# user = "mp_analytics"
+# 密码通过 CLICKHOUSE_PASSWORD 提供。集群名配置为 CLICKHOUSE_CLUSTER。
 
 [search]
 # 未设置索引前缀时，本地使用 mp_dev_。

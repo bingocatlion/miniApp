@@ -7,9 +7,8 @@ use chrono::{DateTime, TimeDelta, Utc};
 use diesel::pg::PgConnection;
 use tokio::runtime::Handle;
 
-use super::{
-    events::MAX_OUTBOX_BATCH, AnalyticsRuntime, AnalyticsWriter, NormalizedAnalyticsEvent,
-};
+use super::{AnalyticsRuntime, AnalyticsWriter, NormalizedAnalyticsEvent};
+use crate::config::AnalyticsOutboxConfig;
 use crate::outbox::relay::{OutboxSource, PostgresOutboxSource};
 use crate::repository::RepositoryError;
 use crate::worker::{Worker, WorkerCtx, WorkerError};
@@ -17,7 +16,6 @@ use crate::worker::{Worker, WorkerCtx, WorkerError};
 mod postgres;
 
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
-const OUTBOX_RETENTION: TimeDelta = TimeDelta::days(7);
 
 type Clock = dyn Fn() -> DateTime<Utc> + Send + Sync;
 
@@ -25,16 +23,24 @@ type Clock = dyn Fn() -> DateTime<Utc> + Send + Sync;
 pub struct AnalyticsFlusher {
     writer: Option<Arc<dyn AnalyticsWriter>>,
     clock: Arc<Clock>,
+    policy: AnalyticsOutboxConfig,
     #[cfg(feature = "analytics-duckdb")]
     runtime: Option<Arc<AnalyticsRuntime>>,
 }
 
 impl AnalyticsFlusher {
+    /// Applies the validated process-wide delivery and outbox retention policy.
+    pub fn with_outbox_policy(mut self, policy: AnalyticsOutboxConfig) -> Self {
+        self.policy = policy;
+        self
+    }
+
     /// Uses the configured sink, or acknowledges directly when analytics is disabled.
     pub fn new(writer: Option<Arc<dyn AnalyticsWriter>>) -> Self {
         Self {
             writer,
             clock: Arc::new(Utc::now),
+            policy: AnalyticsOutboxConfig::default(),
             #[cfg(feature = "analytics-duckdb")]
             runtime: None,
         }
@@ -47,6 +53,7 @@ impl AnalyticsFlusher {
                 .enabled()
                 .then(|| runtime.clone() as Arc<dyn AnalyticsWriter>),
             clock: Arc::new(Utc::now),
+            policy: AnalyticsOutboxConfig::default(),
             #[cfg(feature = "analytics-duckdb")]
             runtime: Some(runtime),
         }
@@ -121,7 +128,7 @@ impl Worker for AnalyticsFlusher {
 
     /// Caps each select at the supported analytics batch size.
     fn batch_limit(&self) -> usize {
-        MAX_OUTBOX_BATCH
+        self.policy.flush_batch()
     }
 
     /// Flushes one bounded batch and records the disposition of each row.
@@ -129,8 +136,11 @@ impl Worker for AnalyticsFlusher {
         let writer = self.writer.clone();
         let clock = self.clock.clone();
         let runtime = Handle::current();
+        let policy = self.policy;
         let outcome = ctx
-            .tx_blocking(move |conn| flush(conn, writer.as_deref(), clock.as_ref(), &runtime))
+            .tx_blocking(move |conn| {
+                flush(conn, writer.as_deref(), clock.as_ref(), &runtime, policy)
+            })
             .await?;
         crate::worker::metrics::record_outbox_backlog("analytics", outcome.pending, outcome.lag);
         if outcome.retried > 0 {
@@ -171,8 +181,9 @@ fn flush(
     writer: Option<&dyn AnalyticsWriter>,
     clock: &Clock,
     runtime: &Handle,
+    policy: AnalyticsOutboxConfig,
 ) -> Result<FlushOutcome, RepositoryError> {
-    let rows = postgres::select_due(conn, clock())?;
+    let rows = postgres::select_due(conn, clock(), policy.flush_batch())?;
     let mut outcome = FlushOutcome {
         selected: rows.len(),
         ..FlushOutcome::default()
@@ -239,9 +250,9 @@ fn flush(
         outcome.poisoned = postgres::acknowledge(conn, &poison, completed_at)?;
         postgres::count_poison(conn, outcome.poisoned as i64)?;
     }
-    if outcome.selected < MAX_OUTBOX_BATCH {
-        (outcome.expired, outcome.orphan_keys) =
-            postgres::cleanup(conn, completed_at - OUTBOX_RETENTION)?;
+    if outcome.selected < policy.flush_batch() {
+        let cutoff = completed_at - TimeDelta::days(i64::from(policy.retention_days()));
+        (outcome.expired, outcome.orphan_keys) = postgres::cleanup(conn, cutoff)?;
     }
     let backlog = PostgresOutboxSource::analytics().backlog(conn)?;
     outcome.pending = backlog.pending;

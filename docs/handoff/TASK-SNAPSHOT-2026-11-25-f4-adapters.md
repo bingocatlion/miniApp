@@ -85,3 +85,5 @@
 2026-11-25 完成 6.4 的架构与主题盘点。部署文档按实际启动代码区分平台 Core NATS 与 IM updates 的配置。平台 `PlatformBus` 已注册就绪探针，当前无生产主题。IM 的 MQ 适配器使用 `updates.events`，配置前缀时实际主题为 `<prefix>.updates.events`。业务服务文档明确搜索、分析、Webhook 和审计提交后的持久化路径，新增四条文档链接均校验通过。对照发布设计和服务代码，`dev.releases.create` 只有生成契约，尚无发布业务处理器。留待该入口接通后运行发布提交后、通知前终止进程的 L2 投影验收。OpenSpec 校验通过，F4 已验收 48/63。
 
 2026-11-25 完成 1.4 的搜索配置阶段。RED 在默认 TOML 找不到 `search.indexer_batch`，真实 worker 到达配置注入桩。GREEN 使用 PG17、Redis、Typesense 27.1 和 Meilisearch 1.12.8 验证单行批、两次死信阈值以及 24/48 小时退役回执。默认值、TOML、扁平变量、APP 覆盖及非法边界全部检查。服务库 445 项、配置八项、双引擎十二项、过滤两项、索引 worker 十二项、出站队列四项和启动两项通过。分析与 Redis 配置仍在 1.4 跟踪。F4 已验收 48/63。 [BF-20261125-29](../bugfix/BugFix-20261125-search-worker-settings.md)
+
+2026-11-25 完成 1.4 的分析配置阶段。RED 先复现默认 TOML 缺少 `analytics.flush_batch`，随后暴露扁平段无法读取数字环境变量，修正后两个运行时契约分别触发 flusher 与分区维护配置注入桩。GREEN 在 PG17 验证每轮领取 1 行、保留期 14 天、截止时间相等时保留、超过后清理，以及去重键随逐行清理释放。相同配置验证整月分区 10 天及 14 天时仍在、15 天后可回收。配置十项、flusher 七项、outbox 三项、分析运行时两项、分区四项、启动四项及服务库 423 项通过。首次绿色编译磁盘不足，清理已验证的旧测试产物及一个未使用的 mp-server 增量缓存目录后复测通过。Redis 配置仍在 1.4 跟踪。F4 已验收 48/63。 [BF-20261125-30](../bugfix/BugFix-20261125-analytics-outbox-policy.md)

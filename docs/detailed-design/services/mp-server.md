@@ -200,6 +200,8 @@ Source 映射：search 的完成标记为 `processed_at`，analytics 为 `flushe
 
 进程中的分析源由 `analytics_flusher` 消费，通用 analytics source 继续供 backlog 和旧契约工具使用。`analytics_flusher` 的批次事务、重试上限和后端配置见 [mp-analytics.md](mp-analytics.md#5-outbox-worker-analytics_flusher)。
 
+分析 flusher 的逐行清理与 partition maintainer 的整月清理共用 `ANALYTICS_OUTBOX_RETENTION_DAYS`。部署值和默认行为见 [分析配置](mp-analytics.md#12-配置)。
+
 ### 8.1 worker 清单（租约名 = worker 名，全部在 `worker` 或 `all` 角色启动，`signing_key_rotation` 另可在 `auth` 角色启动）
 
 | worker | 职责 | 文档 |

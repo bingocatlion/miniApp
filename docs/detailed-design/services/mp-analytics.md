@@ -4,7 +4,7 @@
 
 ## 1. 原则
 
-分析库不是业务真相；事件先在业务事务内写 PG `analytics_outbox`，再由单租约 worker 批量 flush 到后端；后端可替换、可重放（保留 7 天 outbox）。原 `AnalyticsManager` 的 `mpsc` 通道（`mod.rs:45-75`，进程崩溃即丢事件）废弃。
+事件在业务事务内写入 PostgreSQL `analytics_outbox`，再由单租约 worker 批量投递到分析库。后端可以替换，已投递的 outbox 默认保留七天供重放。
 
 ## 2. 模块树
 
@@ -93,7 +93,7 @@ writer.write_batch_idempotent(&[event]).await?; // writer 是 &dyn AnalyticsWrit
 4. 本阶段由进程配置选择 `none`、`duckdb` 或 `clickhouse`。运行期热切换和双写由 §10 的后端切换流程接入。
 5. 幂等批写由后端记录 `last_flush_id`（DuckDB 表 `_meta`、ClickHouse 表 `mp_flush_log`）。对于低于或等于水位的部分，按已写入的 outbox ID 跳过重放。PostgreSQL 事务可能在较大的 ID 已处理后才提交较小的 ID，后续批次仍需写入这些迟到事件。
 6. 成功 → 按本次实际写入后端的 outbox ID 标记 `flushed_at=now` 并推进 `backend_state['last_flush_id']`。失败 → 不标记、退避（1s→60s），`AnalyticsUnavailable` 仅影响查询，不影响写入路径（业务写 outbox 照常）。
-7. `none` 后端：直接标 flushed（数据保留 7 天，可回填）。
+7. `none` 后端直接标记 flushed。已投递行按配置保留，供回填使用，默认七天。
 8. 清理：`flushed_at < now − 7d` 的已处理行可按月分区移除（schema §13）。flusher 在批次未满时执行有界行级清理，并移除超过保留窗口且已无关联记录的去重键。
 
 flusher 在带租约栅栏的 PostgreSQL 事务内锁定行，并对外部批写设置 10 秒限时。后端失败时，有效行按各自 `attempts` 安排 1 秒至 60 秒退避，同批坏消息仍可被确认。用 `(id, created_at)` 精确更新主键，允许跳过其他事务锁定的行。套餐通过仅授权给 `mp_analytics_worker` 的 `retention_plans(uuid[])` 获取，适配器使用 `NonZeroU16` 表示保留天数。
@@ -271,6 +271,8 @@ worker（每日 01:00 UTC，租约）：对每个租户、每个 (miniapp, host_
 ## 12. 配置
 
 `ANALYTICS_BACKEND`、`ANALYTICS_DUCKDB_DIR`（`data/analytics`）、`CLICKHOUSE_URL/USER/PASSWORD/DATABASE/CLUSTER`、`ANALYTICS_FLUSH_BATCH`（1000）、`ANALYTICS_OUTBOX_RETENTION_DAYS`（7）、`ANALYTICS_QUERY_CACHE_SECS`（300）、`ANALYTICS_PARQUET_EXPORT`（true）。
+
+`ANALYTICS_FLUSH_BATCH` 对应 `[analytics].flush_batch`，控制每次领取的行数，范围为 1 到 1,000。`ANALYTICS_OUTBOX_RETENTION_DAYS` 对应 `[analytics].outbox_retention_days`。逐行清理和整月分区清理从同一配置计算截止时间，保留未投递、迟到投递和正处于截止边界的记录。已投递的 outbox 至少保留 7 天。DuckDB 与 ClickHouse 事件的租户保留策略仍由套餐决定。
 
 `mp-server serve` 加载分层配置后，通过 `config::adapters::validate` 检查分析后端选择。非法值、缺少 Cargo feature 或 DuckDB 角色约束不满足均在连接数据库或绑定监听端口前退出，退出码为 2。None 和已有的 `disabled` 别名可在所有角色使用。CLI 离线命令保留原行为。
 
