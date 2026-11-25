@@ -100,6 +100,8 @@
     "core/2026-11-25-000047_0047_oauth_issuer_resolution/up.sql": "ffbe13fc592c60465d926ba52fa8321882a32996a95be69745f3b80cc5553465",
     "core/2026-11-26-000048_0048_device_certificate_status/down.sql": "a0706cb7114fe39ccf5019796c5e47f7b1867e52cc0ba6f26b90769223a1fe66",
     "core/2026-11-26-000048_0048_device_certificate_status/up.sql": "c1d7d46bca17bfd67dba7d11d552eb9bb5f36ebbca4a8b1814e1920ed3bc3c07",
+    "core/2026-11-26-000049_0049_device_certificate_public_keys/down.sql": "7c75a5fab77db7663ee0b4cd654bb80f9749217f57207e664965d9d52a260577",
+    "core/2026-11-26-000049_0049_device_certificate_public_keys/up.sql": "9b2afec298011417878fb1e7831ef8f18a8c319e1ec16122cc041fced381c112",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b",
     "im/2026-11-25-000101_0101_im_envelope_sync/down.sql": "f267bef9552cbde76070ca0f0591d06fc94a425cc06313eccf13adb01ccbbdf6",
@@ -111,6 +113,8 @@
     "im/2026-11-25-000104_0104_im_device_key_binding/down.sql": "fa9c7cccd5377a8d6d086f1051d10c871bde720e1580a4c77b9edd7a6ffc4e8b",
     "im/2026-11-25-000104_0104_im_device_key_binding/up.sql": "b1b73c73c39533e3df404b6d64fbb08251a6c20f9b302df6e4d01630505defe9",
     "im/2026-11-25-000105_0105_ab_im_p2p/down.sql": "4e420c75b7f1ed0d91de2da40d9f0c85b4ff94d3e0c25304a18b94b141e763ff",
-    "im/2026-11-25-000105_0105_ab_im_p2p/up.sql": "1dc55e444cc55556ce10bef91566d404553b3cd4d33dcf0f9ef36dcce0eac2f0"
+    "im/2026-11-25-000105_0105_ab_im_p2p/up.sql": "1dc55e444cc55556ce10bef91566d404553b3cd4d33dcf0f9ef36dcce0eac2f0",
+    "im/2026-11-26-000106_0106_peer_certificate_binding/down.sql": "d38b97a0af7a349d51b6b5b06caf3585a4aa99111ef3508bb1fb544c5a526c8c",
+    "im/2026-11-26-000106_0106_peer_certificate_binding/up.sql": "a3646ec8941c75de10190a2b0b6156b8b114e4ac0944c1f1d277ea3a0367df6d"
   }
 }

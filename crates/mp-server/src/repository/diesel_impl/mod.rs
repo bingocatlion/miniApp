@@ -74,6 +74,8 @@ mod moderation_keyword;
 mod moderation_report_outbox;
 #[cfg(feature = "diesel-backend")]
 pub(crate) mod oauth_jwks;
+#[cfg(all(feature = "diesel-backend", feature = "im"))]
+pub(crate) mod peer_certificate_binding;
 #[cfg(feature = "diesel-backend")]
 pub mod release_snapshot;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]

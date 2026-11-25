@@ -183,6 +183,17 @@ pub enum ModerationVerdict { Allow, Block { reason: String }, Review }
 
 服务端 `p2p/**`、`messaging/p2p_*` 处理器由 feature `im` 管理。`0105_ab_im_p2p` 迁移为 `ab_im.p2p_peers`、`ab_im.p2p_mailbox_items` 建立租户绑定与 RLS。PostgreSQL 仓储根据请求的协议 app 解析租户。全局邮箱过期清理由 `ab_im_worker` 执行。设备证书校验见 OpenSpec `f3-identity-base` 的 `identity/device-certificate`。行为规格见 `f5-im-p2p-runtime` 的 `p2p/peer-connectivity`。
 
+`p2p.peerRegister` 在持久化前核对连接对应的平台租户、宿主、用户和设备，验证平台证书签名、设备端点签名及在线状态。无效证明返回 `PERMISSION_DENIED`（2）。授权依赖不可用时返回 `UNAVAILABLE`（8）。使用证书原文和设备签名构造请求。
+
+```rust
+let request = P2pPeerRegisterRequest {
+    peer: Some(peer),
+    ttl_seconds: 60,
+    device_cert,
+    endpoint_sig: device_signer.sign(endpoint_id.as_bytes()).to_bytes().to_vec(),
+};
+```
+
 如果旧节点在 `public` 留下两张 P2P 表，迁移只导入已有宿主映射的数据，保留原表和原记录。启用新仓储前，对存在旧表的环境停掉旧节点的 P2P 写入，由旧表属主向 `mp_migrator` 授予 `SELECT`。该权限用于迁移读取旧记录。新仓储只访问 `ab_im`。
 
 ```sh

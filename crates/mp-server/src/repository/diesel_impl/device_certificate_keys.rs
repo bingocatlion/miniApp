@@ -3,7 +3,7 @@
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use chrono::{DateTime, Utc};
 use diesel::{
-    sql_types::{Jsonb, Text, Timestamptz},
+    sql_types::{Jsonb, Nullable, Text, Timestamptz},
     Connection, PgConnection, QueryableByName, RunQueryDsl,
 };
 use ed25519_dalek::VerifyingKey;
@@ -121,15 +121,7 @@ impl DeviceCertificateKeyRepository {
         conn: &mut PgConnection,
         now: DateTime<Utc>,
     ) -> Result<Vec<DeviceCertificateKey>, RepositoryError> {
-        let rows = diesel::sql_query(
-            "SELECT kid, public_jwk ->> 'x' AS x
-             FROM mp_auth.signing_key
-             WHERE tenant_id IS NULL AND alg = 'Ed25519'
-               AND (state = 'current' OR (state = 'retired' AND retired_at >= $1 - interval '24 hours'))
-             ORDER BY (state = 'current') DESC, kid /* system */",
-        )
-        .bind::<Timestamptz, _>(now)
-        .load::<VerificationKeyRow>(conn)?;
+        let rows = Self::eligible_keys(conn, now, None)?;
         tracing::debug!(
             keys = rows.len(),
             "platform certificate verification keys loaded"
@@ -137,6 +129,33 @@ impl DeviceCertificateKeyRepository {
         rows.into_iter()
             .map(DeviceCertificateKey::try_from)
             .collect()
+    }
+
+    /// Loads one currently published platform verification key.
+    #[cfg(feature = "im")]
+    pub(crate) fn verification_key(
+        conn: &mut PgConnection,
+        now: DateTime<Utc>,
+        kid: &str,
+    ) -> Result<Option<DeviceCertificateKey>, RepositoryError> {
+        Self::eligible_keys(conn, now, Some(kid))?
+            .pop()
+            .map(DeviceCertificateKey::try_from)
+            .transpose()
+    }
+
+    /// Loads public coordinates through the same database capability for JWKS and IM.
+    fn eligible_keys(
+        conn: &mut PgConnection,
+        now: DateTime<Utc>,
+        kid: Option<&str>,
+    ) -> Result<Vec<VerificationKeyRow>, RepositoryError> {
+        Ok(diesel::sql_query(
+            "SELECT kid, x FROM mp_auth.device_certificate_public_keys($1, $2) /* system */",
+        )
+        .bind::<Timestamptz, _>(now)
+        .bind::<Nullable<Text>, _>(kid)
+        .load(conn)?)
     }
 }
 

@@ -56,6 +56,11 @@ fn should_run_core_then_im_and_keep_core_tables_out_of_ab_im() {
         &policy("ab_im.p2p_peers", "p_tenant_isolation"),
         &policy("ab_im.p2p_mailbox_items", "p_tenant_isolation"),
         &exists("ab_im.p2p_call_states"),
+        "has_function_privilege('ab_im_app', 'mp_im.peer_certificate_binding(uuid,bigint,bigint,bigint)', 'EXECUTE')",
+        "has_function_privilege('ab_im_app', 'mp_auth.device_certificate_public_keys(timestamptz,text)', 'EXECUTE')",
+        "has_function_privilege('ab_im_app', 'mp_auth.read_device_certificate_status(uuid,uuid,uuid,uuid,bytea,timestamptz,timestamptz)', 'EXECUTE')",
+        "NOT has_table_privilege('ab_im_app', 'mp_auth.signing_key', 'SELECT')",
+        "NOT has_table_privilege('ab_im_app', 'mp_im.user_map', 'SELECT')",
         // ADR-0002 im group and the IM tables upstream left in public
         &exists("ab_im.admin_logs"),
         &exists("ab_im.documents"),
@@ -113,6 +118,8 @@ fn should_run_core_then_im_and_keep_core_tables_out_of_ab_im() {
     drop(m);
     assert_all(&[
         "to_regnamespace('ab_im') IS NULL",
+        "NOT has_schema_privilege('ab_im_app', 'mp_auth', 'USAGE')",
+        "NOT has_function_privilege('ab_im_app', 'mp_auth.device_certificate_public_keys(timestamptz,text)', 'EXECUTE')",
         &exists("public.users"),
         "(SELECT count(*) FROM public.tenants) = 1",
     ]);

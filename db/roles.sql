@@ -267,4 +267,11 @@ BEGIN
   GRANT SELECT ON ALL TABLES IN SCHEMA ab_im TO ab_im_readonly, mp_ops_readonly;
   -- Append-only: the send dedup registry is never updated or deleted by the writer.
   REVOKE UPDATE, DELETE ON ab_im.im_send_dedup FROM ab_im_app;
+  IF to_regprocedure('mp_im.peer_certificate_binding(uuid,bigint,bigint,bigint)') IS NOT NULL THEN
+    GRANT USAGE ON SCHEMA mp_im, mp_auth TO ab_im_app;
+    GRANT EXECUTE ON FUNCTION mp_im.peer_certificate_binding(uuid,bigint,bigint,bigint),
+      mp_auth.device_certificate_public_keys(timestamptz,text),
+      mp_auth.read_device_certificate_status(uuid,uuid,uuid,uuid,bytea,timestamptz,timestamptz)
+      TO ab_im_app;
+  END IF;
 END $$;

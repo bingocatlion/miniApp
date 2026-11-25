@@ -17,15 +17,17 @@ use tracing::debug;
 
 use crate::messaging::gateway::method_registry::{MethodMeta, MethodRegistry};
 use crate::p2p::peer::{P2pPeerError, P2pPeerRecord, P2pPeerService, P2pPeerStore};
+use crate::p2p::peer_certificate::{self, PeerRegistrationAuthority};
 
 fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
-fn block_on_peer<F, T>(future: F) -> ProtocolResult<T>
+fn block_on_peer<F, T, E>(future: F) -> ProtocolResult<T>
 where
-    F: Future<Output = Result<T, P2pPeerError>> + Send,
+    F: Future<Output = Result<T, E>> + Send,
     T: Send,
+    E: Into<ProtocolError>,
 {
     let run = || {
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -33,7 +35,7 @@ where
             .build()
             .map_err(|e| ProtocolError::InternalError(format!("runtime build failed: {}", e)))?;
 
-        runtime.block_on(future).map_err(map_peer_error)
+        runtime.block_on(future).map_err(Into::into)
     };
 
     if tokio::runtime::Handle::try_current().is_ok() {
@@ -49,10 +51,13 @@ where
     }
 }
 
-fn map_peer_error(error: P2pPeerError) -> ProtocolError {
-    match error {
-        P2pPeerError::InvalidPeer(message) => ProtocolError::RpcError { code: 400, message },
-        P2pPeerError::Storage(message) => ProtocolError::InternalError(message),
+impl From<P2pPeerError> for ProtocolError {
+    /// Preserves the peer registry's client errors and storage diagnostics.
+    fn from(error: P2pPeerError) -> Self {
+        match error {
+            P2pPeerError::InvalidPeer(message) => Self::RpcError { code: 400, message },
+            P2pPeerError::Storage(message) => Self::InternalError(message),
+        }
     }
 }
 
@@ -108,6 +113,7 @@ fn proto_to_record(peer: P2pDevicePeer, app_id: i64) -> ProtocolResult<P2pPeerRe
         code: 400,
         message: "peer endpoint is required".to_string(),
     })?;
+    let updated_at = now_ms();
     Ok(P2pPeerRecord {
         app_id,
         account_id: peer.account_id,
@@ -118,8 +124,8 @@ fn proto_to_record(peer: P2pDevicePeer, app_id: i64) -> ProtocolResult<P2pPeerRe
         direct_addrs: endpoint.direct_addrs,
         device_name: peer.device_name,
         platform: peer.platform,
-        updated_at: endpoint.updated_at,
-        expires_at: endpoint.updated_at + 1,
+        updated_at,
+        expires_at: updated_at + 1,
         web_relay_only: endpoint.web_relay_only,
     })
 }
@@ -153,16 +159,27 @@ where
 {
     method_id: i32,
     service: Arc<P2pPeerService<S>>,
+    registration_authority: Option<Arc<dyn PeerRegistrationAuthority>>,
 }
 
 impl<S> P2pPeerMethodHandler<S>
 where
     S: P2pPeerStore,
 {
-    pub fn new(method_id: i32, service: Arc<P2pPeerService<S>>) -> Self {
-        Self { method_id, service }
+    /// Binds the existing registry and the authority required by registrations.
+    pub fn new(
+        method_id: i32,
+        service: Arc<P2pPeerService<S>>,
+        registration_authority: Option<Arc<dyn PeerRegistrationAuthority>>,
+    ) -> Self {
+        Self {
+            method_id,
+            service,
+            registration_authority,
+        }
     }
 
+    /// Validates connection scope and both certificate proofs before persisting a peer.
     fn handle_register(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let request = decode_request::<P2pPeerRegisterRequest>(params)?;
         let peer = request.peer.ok_or_else(|| ProtocolError::RpcError {
@@ -170,14 +187,31 @@ where
             message: "peer is required".to_string(),
         })?;
         let app_id = context_app_id(context, peer.app_id)?;
-        authorize_peer_device(context, peer.account_id, Some(peer.device_id))?;
+        authorize_peer_device(context, peer.account_id, Some(peer.device_id))
+            .map_err(|_| peer_certificate::denied())?;
+        let signature: &[u8; 64] = request
+            .endpoint_sig
+            .as_slice()
+            .try_into()
+            .map_err(|_| peer_certificate::denied())?;
+        if request.device_cert.is_empty() {
+            return Err(peer_certificate::denied());
+        }
+        let authority = self
+            .registration_authority
+            .as_ref()
+            .ok_or_else(|| peer_certificate::unavailable("registration runtime"))?;
 
-        let mut record = proto_to_record(peer, app_id)?;
-        record.updated_at = now_ms();
-        let registered = block_on_peer(
+        let record = proto_to_record(peer, app_id)?;
+        let registered = block_on_peer(async {
+            authority
+                .authorize(context, &record, &request.device_cert, signature)
+                .await?;
             self.service
-                .register_peer(record, request.ttl_seconds.max(0)),
-        )?;
+                .register_peer(record, request.ttl_seconds.max(0))
+                .await
+                .map_err(ProtocolError::from)
+        })?;
         debug!(
             app_id = registered.app_id,
             account_id = registered.account_id,
@@ -277,8 +311,11 @@ where
 }
 
 /// Register P2P peer handlers into the gateway registry.
-pub fn register_p2p_peer_handlers<S>(registry: &mut MethodRegistry, service: Arc<P2pPeerService<S>>)
-where
+pub fn register_p2p_peer_handlers<S>(
+    registry: &mut MethodRegistry,
+    service: Arc<P2pPeerService<S>>,
+    registration_authority: Option<Arc<dyn PeerRegistrationAuthority>>,
+) where
     S: P2pPeerStore,
 {
     let methods = [
@@ -309,7 +346,11 @@ where
                 requires_auth: true,
                 revoke_time_limit: None,
             },
-            Box::new(P2pPeerMethodHandler::new(method_id, Arc::clone(&service))),
+            Box::new(P2pPeerMethodHandler::new(
+                method_id,
+                Arc::clone(&service),
+                registration_authority.clone(),
+            )),
         );
     }
 }

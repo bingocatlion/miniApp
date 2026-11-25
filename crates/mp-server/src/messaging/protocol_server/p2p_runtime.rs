@@ -27,6 +27,8 @@ use crate::p2p::mailbox::{MemoryP2pMailboxStore, P2pMailboxService};
 #[cfg(feature = "diesel-backend")]
 use crate::p2p::peer::DieselP2pPeerStore;
 use crate::p2p::peer::{MemoryP2pPeerStore, P2pPeerService};
+#[cfg(feature = "diesel-backend")]
+use crate::p2p::peer_certificate::PostgresPeerRegistrationAuthority;
 use crate::repository::traits::TenantAppMappingRepository;
 use crate::repository::{DatabaseBackend, DatabaseManager};
 
@@ -150,14 +152,23 @@ impl ProtocolServer {
             #[cfg(feature = "diesel-backend")]
             DatabaseBackend::Diesel | DatabaseBackend::MySql | DatabaseBackend::Sqlite => {
                 if let Some(pool) = db_manager.diesel_pool().cloned() {
+                    let authority = PostgresPeerRegistrationAuthority::new(
+                        pool.clone(),
+                        Arc::new(crate::worker::SystemClock),
+                    );
                     let store = DieselP2pPeerStore::new(pool)
                         .map_err(|e| ProtocolError::InternalError(e.to_string()))?;
-                    register_p2p_peer_handlers(registry, Arc::new(P2pPeerService::new(store)));
+                    register_p2p_peer_handlers(
+                        registry,
+                        Arc::new(P2pPeerService::new(store)),
+                        Some(Arc::new(authority)),
+                    );
                 } else {
                     warn!("P2P peer SQL pool unavailable; using non-persistent memory store");
                     register_p2p_peer_handlers(
                         registry,
                         Arc::new(P2pPeerService::new(MemoryP2pPeerStore::default())),
+                        None,
                     );
                 }
             }
@@ -169,6 +180,7 @@ impl ProtocolServer {
                 register_p2p_peer_handlers(
                     registry,
                     Arc::new(P2pPeerService::new(MemoryP2pPeerStore::default())),
+                    None,
                 );
             }
         }

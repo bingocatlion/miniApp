@@ -23,6 +23,22 @@ fn contract(seq: usize, present: &[&str], gone: &[&str]) {
     runner::check(&service_url()).expect("ready after up → down → up");
 }
 
+/// Publishes only eligible device certificate public keys and reverts the capability cleanly.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0049_device_certificate_public_key_contract_test() {
+    let keys = "mp_auth.device_certificate_public_keys(timestamptz,text)";
+    contract(
+        49,
+        &[
+            &format!("(SELECT prosecdef AND proconfig @> ARRAY['search_path=pg_catalog'] FROM pg_proc WHERE oid = '{keys}'::regprocedure)"),
+            &format!("has_function_privilege('mp_auth_app', '{keys}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_dist_app', '{keys}', 'EXECUTE')"),
+        ],
+        &[&format!("to_regprocedure('{keys}') IS NULL")],
+    );
+}
+
 /// Limits device certificate status to auth roles and restores its lookup index on reapply.
 #[test]
 #[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
