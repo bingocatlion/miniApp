@@ -1,5 +1,7 @@
 //! PostgreSQL contract for transactional audit mirroring.
 
+#[path = "support/fixture_proxy.rs"]
+mod fixture_proxy;
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
 
@@ -202,33 +204,71 @@ async fn should_write_the_canonical_row_when_a_file_mirror_is_configured() {
     assert_eq!(line, source.value);
 }
 
-/// Exercises index creation, NDJSON ingestion and search on a disposable Quickwit node.
+/// Confirms a committed audit survives a real Quickwit transport outage and is indexed after repair.
 #[tokio::test]
 #[ignore = "requires a disposable Quickwit node at MP_TEST_QUICKWIT_URL"]
 async fn should_find_the_canonical_row_in_the_native_quickwit_index() {
     let endpoint = std::env::var("MP_TEST_QUICKWIT_URL").expect("isolated Quickwit fixture");
     let url = reqwest::Url::parse(&endpoint).unwrap();
-    assert!(matches!(
-        url.host_str(),
-        Some("127.0.0.1" | "[::1]" | "localhost")
-    ));
+    let upstream = url.socket_addrs(|| None).unwrap()[0];
+    assert!(upstream.ip().is_loopback());
+    let proxy = fixture_proxy::FixtureProxy::start(upstream).await;
+    let address = proxy.address;
+    let mirror_url = format!("http://{address}");
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(3))
+        .build()
+        .unwrap();
+    client
+        .get(format!("{mirror_url}/health/readyz"))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    proxy.stop().await;
+
     let tenant = Uuid::from_u128(31);
     let pool = pg_test_db::fresh_pool("audit_native_quickwit", 1);
-    TenantTx::run_outbox(&mut pool.get().unwrap(), tenant, |tx| {
+    let mut connection = pool.get().unwrap();
+    connection
+        .batch_execute("SET ROLE mp_identity_app")
+        .unwrap();
+    TenantTx::run_outbox(&mut connection, tenant, |tx| {
         AuditWriter.write_in_with_mirror(tx, audit_entry(), AuditMirrorTarget::Quickwit)
     })
     .unwrap();
+    connection.batch_execute("RESET ROLE").unwrap();
+    drop(connection);
     let mut config = AuditConfig {
         enabled: true,
         backend: "quickwit".into(),
         ..Default::default()
     };
-    config.quickwit.url = endpoint.clone();
+    config.quickwit.url = mirror_url;
     config.quickwit.index = format!("audit-{}", std::process::id());
     let worker = AuditMirrorWorker::from_config(&config).unwrap().unwrap();
     let ctx = mirror_context(pool.clone(), &worker);
-    let client = reqwest::Client::new();
-    let search = format!("{endpoint}/api/v1/{}/search", config.quickwit.index);
+    let before = quickwit_failures().await;
+    assert_eq!(worker.tick(&ctx).await.unwrap(), 1);
+    let after = quickwit_failures().await;
+    assert!(after > before);
+    let retry: JsonRow = diesel::sql_query(
+        "SELECT to_jsonb(j) AS value FROM mp_platform.async_job j WHERE kind='audit.mirror'",
+    )
+    .get_result(&mut pool.get().unwrap())
+    .unwrap();
+    assert_eq!(retry.value["state"], "pending");
+    assert_eq!(retry.value["attempts"], 1);
+    assert!(retry.value["params"]["next_attempt_at"].is_string());
+    assert_eq!(worker.tick(&ctx).await.unwrap(), 0);
+    eprintln!("mp_audit_mirror_failures_total{{backend=\"quickwit\"}}: {before} -> {after}");
+
+    let proxy = fixture_proxy::FixtureProxy::start_at(address, upstream).await;
+    let search = format!(
+        "{}/api/v1/{}/search",
+        config.quickwit.url, config.quickwit.index
+    );
     let result = tokio::time::timeout(Duration::from_secs(25), async {
         let mut interval = tokio::time::interval(Duration::from_millis(400));
         loop {
@@ -268,6 +308,13 @@ async fn should_find_the_canonical_row_in_the_native_quickwit_index() {
     assert_eq!(timestamp(&mut mirrored), timestamp(&mut canonical));
     assert_eq!(mirrored, canonical);
     assert_eq!(result["tenant_id"], json!(tenant));
+    let queue = diesel::sql_query(
+        "SELECT to_jsonb(j) AS value FROM mp_platform.async_job j WHERE kind='audit.mirror'",
+    )
+    .load::<JsonRow>(&mut pool.get().unwrap())
+    .unwrap();
+    assert!(queue.is_empty());
+    proxy.stop().await;
 }
 
 #[derive(QueryableByName)]

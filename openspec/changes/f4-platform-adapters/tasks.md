@@ -163,3 +163,4 @@
   - `g4-adapters` 已汇总五个契约作业，在作业摘要和构建产物记录提交与各组状态。搜索新增 CT-23、SA-02 至 SA-04 目标，存储、审计和上传会话共用 PG17 与 MinIO 夹具。SA-01 发布与下架全链路及远端报告回执仍待验收。
 - [ ] 14.2 F 退出标准第 1 条验收：默认、`im`、`scylla-backend,redis-cache,mq-nats,search-typesense,otel`、`search-*`、`analytics-*`、`--all-features` 六种组合编译通过；依赖：f2 任务 14.2、f5 任务 1.5（`im` 组合）；验证：CI 编译矩阵全绿
 - [ ] 14.3 降级演练：依次停 Redis、搜索引擎、ClickHouse、Quickwit，核对 `nfr/slo-capacity-limits.md` §5 对应行为与 `/ready` 输出；验证：演练记录附在 PR，含各依赖停机时的指标截图与响应样例
+  - 1.3 已验证 Redis、双搜索引擎和 ClickHouse 的真实进程就绪响应。Quickwit 0.8.1 真实传输故障下 PostgreSQL 审计提交成功，失败计数增加 1，持久化任务按退避重试。恢复后 Quickwit 查到同一条审计记录且队列清空。分析查询的历史快照降级与 PR 中的截图和响应样例仍待验收。
