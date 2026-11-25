@@ -23,6 +23,51 @@ fn contract(seq: usize, present: &[&str], gone: &[&str]) {
     runner::check(&service_url()).expect("ready after up → down → up");
 }
 
+/// Restores a verifiable association from an existing device session and keeps row locks scoped.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0039_device_host_binding_contract_test() {
+    let lookup = "mp_auth.lock_host_user_session(uuid,uuid,bytea,uuid,timestamptz)";
+    let binding = "EXISTS (SELECT FROM pg_attribute WHERE attrelid = 'mp_auth.device_key'::regclass
+                           AND attname = 'bound_host_session_id' AND NOT attisdropped)";
+    contract(
+        39,
+        &[
+            binding,
+            &format!("(SELECT prosecdef FROM pg_proc WHERE oid = '{lookup}'::regprocedure)"),
+            &format!("has_function_privilege('mp_auth_app', '{lookup}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_dist_app', '{lookup}', 'EXECUTE')"),
+        ],
+        &[
+            &format!("NOT {binding}"),
+            &format!("to_regprocedure('{lookup}') IS NULL"),
+        ],
+    );
+    revert_to(39);
+    let tenant = "21000000-0000-0000-0000-000000000001";
+    let host = "21000000-0000-0000-0000-000000000002";
+    let user = "21000000-0000-0000-0000-000000000003";
+    let legacy_device = "21000000-0000-0000-0000-000000000004";
+    let session = "21000000-0000-0000-0000-000000000005";
+    exec(&format!(
+        "INSERT INTO public.tenants(id,name,domain) VALUES ('{tenant}','Legacy','legacy-binding.example');
+         INSERT INTO mp_identity.host_app (id,tenant_id,host_ref,name,platforms)
+           VALUES ('{host}','{tenant}','legacy-binding-host','Legacy',ARRAY['web']);
+         INSERT INTO mp_auth.mp_user (id,tenant_id,user_ref,source,host_app_id,host_user_id)
+           VALUES ('{user}','{tenant}','legacy-binding-user','host','{host}','fixture');
+         INSERT INTO mp_dist.host_session(id,tenant_id,host_app_id,host_user_id,token_hash,expires_at,user_id)
+           VALUES ('{session}','{tenant}','{host}','fixture',decode(repeat('11',32),'hex'),now()+interval '2 hours','{user}');
+         INSERT INTO mp_auth.device_key(id,tenant_id,host_app_id,device_hash,public_key,user_id)
+           VALUES ('{legacy_device}','{tenant}','{host}',decode(repeat('22',32),'hex'),decode(repeat('33',32),'hex'),'{user}');
+         INSERT INTO mp_auth.device_session(token_hash,tenant_id,device_key_id,user_id,host_session_id,expires_at)
+           VALUES (decode(repeat('44',32),'hex'),'{tenant}','{legacy_device}','{user}','{session}',now()+interval '1 hour');"
+    ));
+    runner::up(&migrator_url(), MigrationSet::Core).expect("recover legacy binding");
+    assert_all(&[&format!(
+        "(SELECT bound_host_session_id = '{session}' FROM mp_auth.device_key WHERE id = '{legacy_device}')"
+    )]);
+}
+
 /// Hosts can persist avatars and issue scoped credentials through a narrow auth routine.
 #[test]
 #[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]

@@ -280,7 +280,8 @@ CREATE TABLE mp_auth.consent (
 CREATE TABLE mp_auth.device_key (   -- [搬: 0017]
   id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), tenant_id uuid NOT NULL, host_app_id uuid NOT NULL, device_hash mp_platform.sha256 NOT NULL,
   public_key bytea NOT NULL, user_id uuid, platform text, sdk_version text, state text NOT NULL DEFAULT 'active' CHECK (state IN ('active','revoked')),
-  last_seen_at timestamptz, UNIQUE (host_app_id, device_hash));
+  last_seen_at timestamptz, bound_host_session_id uuid REFERENCES mp_dist.host_session(id) ON DELETE SET NULL,
+  UNIQUE (host_app_id, device_hash));
 CREATE TABLE mp_auth.device_session (   -- SDK 设备会话：`Authorization: Device mpdv_…` 的权威存储
   token_hash mp_platform.sha256 PRIMARY KEY, tenant_id uuid NOT NULL, device_key_id uuid NOT NULL REFERENCES mp_auth.device_key(id),
   user_id uuid, host_session_id uuid,      -- source=host 时指向 mp_dist.host_session；source=native 时为空

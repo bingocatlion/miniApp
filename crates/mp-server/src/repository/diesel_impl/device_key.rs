@@ -220,7 +220,7 @@ impl DeviceKeyRepository {
     ) -> Result<Uuid, RepositoryError> {
         let changed = diesel::sql_query(
             "UPDATE mp_auth.device_key
-             SET public_key = $4, state = 'active', user_id = NULL,
+             SET public_key = $4, state = 'active', user_id = NULL, bound_host_session_id = NULL,
                  platform = CASE WHEN greatest(last_seen_at, $7) = $7 THEN $5 ELSE platform END,
                  sdk_version = CASE WHEN greatest(last_seen_at, $7) = $7 THEN $6 ELSE sdk_version END,
                  last_seen_at = greatest(last_seen_at, $7)

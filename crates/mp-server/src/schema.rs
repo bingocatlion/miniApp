@@ -412,6 +412,7 @@ pub mod mp_auth {
             last_seen_at -> Nullable<Timestamptz>,
             created_at -> Timestamptz,
             updated_at -> Timestamptz,
+            bound_host_session_id -> Nullable<Uuid>,
         }
     }
 

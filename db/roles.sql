@@ -193,7 +193,7 @@ GRANT EXECUTE ON FUNCTION mp_dist.lookup_host_signing_key(text, timestamptz),
   mp_dist.mark_host_signing_key_used(uuid, uuid, uuid, timestamptz) TO mp_auth_app;
 GRANT USAGE ON SCHEMA mp_saas TO mp_auth_app;
 GRANT SELECT (tenant_id, kind, domain, state) ON mp_saas.tenant_domain TO mp_auth_app;
-GRANT SELECT (id, is_default, auth_tier) ON mp_saas.tenant_plan TO mp_auth_app;
+GRANT SELECT (id, is_default, auth_tier, max_devices_per_user) ON mp_saas.tenant_plan TO mp_auth_app;
 
 -- Pairwise subject mappings verify that each target belongs to the authenticated tenant.
 GRANT USAGE ON SCHEMA mp_miniapp, mp_developer TO mp_auth_app;
