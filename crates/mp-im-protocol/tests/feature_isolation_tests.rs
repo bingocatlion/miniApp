@@ -9,8 +9,8 @@
 //! - 共享模块始终可用
 //! - 编译时特性隔离正确工作
 
-use im_protocol::protocol;
-use im_protocol::{MessageCodec, ProtocolError, ProtocolResult};
+use mp_im_protocol::protocol;
+use mp_im_protocol::{MessageCodec, ProtocolError, ProtocolResult};
 
 // ============================================================================
 // 共享模块测试 - 这些应该始终可用
@@ -50,7 +50,7 @@ fn test_shared_modules_always_available() {
 #[cfg(feature = "client")]
 mod client_feature_tests {
     use super::*;
-    use im_protocol::client::{
+    use mp_im_protocol::client::{
         ClientStorage, InMemoryClientStorage, RpcClient, UpdateProcessor, WireClientConfig,
     };
 
@@ -58,7 +58,7 @@ mod client_feature_tests {
     fn test_client_modules_available_with_client_feature() {
         // wire2 client configuration (pinned server key) should be available
         let _wire = WireClientConfig::new(
-            im_protocol::wire2::PinnedServerKey::from_public([9u8; 32]),
+            mp_im_protocol::wire2::PinnedServerKey::from_public([9u8; 32]),
             "app_test",
         );
 
@@ -99,7 +99,7 @@ mod client_feature_tests {
     #[test]
     fn test_server_modules_not_available_with_only_client_feature() {
         // 以下代码在仅启用client特性时应该无法编译：
-        // use im_protocol::server::ServerKeyManager;
+        // use mp_im_protocol::server::ServerKeyManager;
         // let _keys = ServerKeyManager::ephemeral_for_development();
 
         // 如果这个测试能编译通过，说明我们没有尝试访问服务器模块
@@ -114,7 +114,7 @@ mod client_feature_tests {
 #[cfg(feature = "server")]
 mod server_feature_tests {
     use super::*;
-    use im_protocol::server::{MessageContainerManager, RpcServer, ServerKeyManager};
+    use mp_im_protocol::server::{MessageContainerManager, RpcServer, ServerKeyManager};
 
     #[test]
     fn test_server_modules_available_with_server_feature() {
@@ -159,7 +159,7 @@ mod server_feature_tests {
     #[test]
     fn test_client_modules_not_available_with_only_server_feature() {
         // 以下代码在仅启用server特性时应该无法编译：
-        // use im_protocol::client::MessageClient;
+        // use mp_im_protocol::client::MessageClient;
 
         // 如果这个测试能编译通过，说明我们没有尝试访问客户端模块
         assert!(true);
@@ -173,8 +173,8 @@ mod server_feature_tests {
 #[cfg(all(feature = "client", feature = "server"))]
 mod full_feature_tests {
     use super::*;
-    use im_protocol::client::WireClientConfig;
-    use im_protocol::server::ServerKeyManager;
+    use mp_im_protocol::client::WireClientConfig;
+    use mp_im_protocol::server::ServerKeyManager;
 
     #[test]
     fn test_both_modules_available_with_full_feature() {
@@ -234,7 +234,7 @@ mod property_tests {
         fn prop_client_modules_work_with_client_feature(
             timeout_secs in 1u64..3600,
         ) {
-            use im_protocol::client::RpcClient;
+            use mp_im_protocol::client::RpcClient;
             use std::time::Duration;
 
             // 创建客户端组件
@@ -253,7 +253,7 @@ mod property_tests {
             batch_size in 1usize..1000,
             delay_ms in 1u64..10000,
         ) {
-            use im_protocol::server::MessageContainerManager;
+            use mp_im_protocol::server::MessageContainerManager;
 
             // 创建服务器组件
             let _mgr = MessageContainerManager::new(batch_size, delay_ms);

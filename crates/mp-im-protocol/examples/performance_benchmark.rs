@@ -8,9 +8,9 @@
 //! - Broadcast performance
 //! - Memory usage per device
 
-use im_protocol::error::ProtocolResult;
-use im_protocol::performance::benchmarks::benchmarks_impl::BroadcastBenchmarkResult;
-use im_protocol::performance::{global_metrics, global_profiler, PerformanceBenchmarks};
+use mp_im_protocol::error::ProtocolResult;
+use mp_im_protocol::performance::benchmarks::benchmarks_impl::BroadcastBenchmarkResult;
+use mp_im_protocol::performance::{global_metrics, global_profiler, PerformanceBenchmarks};
 use std::time::Duration;
 use tokio;
 
@@ -188,7 +188,7 @@ async fn demonstrate_metrics() -> ProtocolResult<()> {
     Ok(())
 }
 
-fn print_handshake_results(result: &im_protocol::performance::HandshakeBenchmarkResult) {
+fn print_handshake_results(result: &mp_im_protocol::performance::HandshakeBenchmarkResult) {
     println!("  Iterations: {}", result.iterations);
     println!("  Total Duration: {:?}", result.total_duration);
     println!("  Average Latency: {:?}", result.average_latency);
@@ -209,7 +209,7 @@ fn print_handshake_results(result: &im_protocol::performance::HandshakeBenchmark
     );
 }
 
-fn print_encryption_results(result: &im_protocol::performance::EncryptionBenchmarkResult) {
+fn print_encryption_results(result: &mp_im_protocol::performance::EncryptionBenchmarkResult) {
     println!("  Iterations: {}", result.iterations);
     println!("  Total Bytes: {} MB", result.total_bytes / 1_000_000);
     println!("  Total Duration: {:?}", result.total_duration);
@@ -239,7 +239,7 @@ fn print_encryption_results(result: &im_protocol::performance::EncryptionBenchma
     );
 }
 
-fn print_registry_results(result: &im_protocol::performance::RegistryBenchmarkResult) {
+fn print_registry_results(result: &mp_im_protocol::performance::RegistryBenchmarkResult) {
     println!("  Device Count: {}", result.device_count);
     println!("  User Count: {}", result.user_count);
     println!("  Lookup Iterations: {}", result.lookup_iterations);
@@ -281,7 +281,7 @@ fn print_broadcast_results(result: &BroadcastBenchmarkResult) {
     );
 }
 
-fn print_memory_results(result: &im_protocol::performance::MemoryBenchmarkResult) {
+fn print_memory_results(result: &mp_im_protocol::performance::MemoryBenchmarkResult) {
     println!("  Device Count: {}", result.device_count);
     println!(
         "  Memory/Device: {} bytes ({:.1} KB)",
@@ -318,7 +318,7 @@ fn print_memory_results(result: &im_protocol::performance::MemoryBenchmarkResult
     );
 }
 
-fn print_metrics_snapshot(snapshot: &im_protocol::performance::MetricsSnapshot) {
+fn print_metrics_snapshot(snapshot: &mp_im_protocol::performance::MetricsSnapshot) {
     println!("  Uptime: {:?}", snapshot.uptime);
     println!(
         "  Handshakes: {} (success rate: {:.1}%)",

@@ -14,7 +14,7 @@
 //! - Broadcasting to 100 devices
 
 use async_trait::async_trait;
-use im_protocol::{
+use mp_im_protocol::{
     client::{ClientConfig, InMemoryClientStorage, InMemoryStateManager, MessageClient},
     error::{ProtocolError, ProtocolResult},
     message::UpdateBuilder,
@@ -101,7 +101,7 @@ impl MockConnection {
 }
 
 /// Test capture sink.
-impl im_protocol::server::SecureSink for MockConnection {}
+impl mp_im_protocol::server::SecureSink for MockConnection {}
 
 #[async_trait]
 impl Connection for MockConnection {
@@ -268,7 +268,7 @@ async fn setup_device_in_server(
     let symmetric_key = vec![0u8; 32];
 
     // Create device record in storage
-    let device_record = im_protocol::server::DeviceRecord {
+    let device_record = mp_im_protocol::server::DeviceRecord {
         device_id,
         symmetric_key: symmetric_key.clone(),
         device_info: Some(format!("Test Device {}", device_id)),

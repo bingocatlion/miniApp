@@ -13,7 +13,7 @@
 //! Validates: Requirements 13.3, 14.1, 14.2
 
 use async_trait::async_trait;
-use im_protocol::{
+use mp_im_protocol::{
     error::ProtocolResult,
     protocol::ApiRequest,
     rpc_context::RpcContext,
@@ -40,7 +40,7 @@ impl MockConnection {
 }
 
 /// Test capture sink (records serialized wire2 messages).
-impl im_protocol::server::SecureSink for MockConnection {}
+impl mp_im_protocol::server::SecureSink for MockConnection {}
 
 #[async_trait]
 impl Connection for MockConnection {
@@ -134,7 +134,7 @@ async fn test_complete_user_login_flow() -> ProtocolResult<()> {
             .as_secs() as i64,
         timeout: 10,
         app_id: 0,
-        invoke_mode: im_protocol::protocol::ApiInvokeModeValue::ApiInvokeModeDefault as i32,
+        invoke_mode: mp_im_protocol::protocol::ApiInvokeModeValue::ApiInvokeModeDefault as i32,
         invoke_layer: 0,
         invoke_scope: None,
     };
@@ -144,7 +144,7 @@ async fn test_complete_user_login_flow() -> ProtocolResult<()> {
 
     // Verify login response
     assert!(response.success);
-    if let Some(im_protocol::protocol::api_response::Result::Data(data)) = response.result {
+    if let Some(mp_im_protocol::protocol::api_response::Result::Data(data)) = response.result {
         let response_user_id = i64::from_be_bytes([
             data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7],
         ]);
@@ -267,7 +267,7 @@ async fn test_login_handler_invalid_params() -> ProtocolResult<()> {
         request_time: 0,
         timeout: 10,
         app_id: 0,
-        invoke_mode: im_protocol::protocol::ApiInvokeModeValue::ApiInvokeModeDefault as i32,
+        invoke_mode: mp_im_protocol::protocol::ApiInvokeModeValue::ApiInvokeModeDefault as i32,
         invoke_layer: 0,
         invoke_scope: None,
     };
@@ -276,7 +276,7 @@ async fn test_login_handler_invalid_params() -> ProtocolResult<()> {
 
     // Should return error response
     assert!(!response.success);
-    if let Some(im_protocol::protocol::api_response::Result::Error(error)) = response.result {
+    if let Some(mp_im_protocol::protocol::api_response::Result::Error(error)) = response.result {
         assert!(error.code > 0); // Some error code
     } else {
         panic!("Expected error response");
@@ -313,7 +313,7 @@ async fn test_login_handler_invalid_user_id() -> ProtocolResult<()> {
         request_time: 0,
         timeout: 10,
         app_id: 0,
-        invoke_mode: im_protocol::protocol::ApiInvokeModeValue::ApiInvokeModeDefault as i32,
+        invoke_mode: mp_im_protocol::protocol::ApiInvokeModeValue::ApiInvokeModeDefault as i32,
         invoke_layer: 0,
         invoke_scope: None,
     };
@@ -322,7 +322,7 @@ async fn test_login_handler_invalid_user_id() -> ProtocolResult<()> {
 
     // Should return error response
     assert!(!response.success);
-    if let Some(im_protocol::protocol::api_response::Result::Error(error)) = response.result {
+    if let Some(mp_im_protocol::protocol::api_response::Result::Error(error)) = response.result {
         assert!(error.code > 0); // Some error code
     } else {
         panic!("Expected error response");

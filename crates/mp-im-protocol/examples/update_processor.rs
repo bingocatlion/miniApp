@@ -16,7 +16,7 @@ fn main() {
 }
 
 #[cfg(feature = "client")]
-use im_protocol::{
+use mp_im_protocol::{
     // 客户端模块
     client::{handlers, InMemoryStateManager, StateManager, UpdateProcessor},
     // 共享模块

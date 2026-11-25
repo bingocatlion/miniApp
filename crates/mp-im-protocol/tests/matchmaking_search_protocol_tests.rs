@@ -1,4 +1,4 @@
-use im_protocol::protocol::{
+use mp_im_protocol::protocol::{
     ApiInvokeModeValue, ApiMethodId, ApiRequest, MatchmakingSearchRequest, MatchmakingSortValue,
     MatchmakingStatusValue,
 };

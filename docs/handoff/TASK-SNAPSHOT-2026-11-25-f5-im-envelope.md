@@ -75,3 +75,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `mp-server im enable-host <host_ref> --env <environment>` 按有效宿主和环境幂等地写入租户映射。迁移 `0103_im_host_app_sequence` 分配正数 ID，跳过旧映射已使用的编号。
 - RED 由真实二进制报告 `unrecognized subcommand 'im'`。GREEN 在 PG17 以非属主账号验证两次并发开通得到同一个 ID、重复执行幂等、沙箱与正式环境隔离，以及未知、暂停的宿主和无效环境被拒绝。全量迁移 31 项通过，哈希锁 72 个文件。
 - F5 完成 5/58。3.3 的旧设计要求写入 `ab_im.users`，当前 ADR-0007 与 schema 将控制台用户和终端用户分别放在 `public.users` 与 `mp_auth.mp_user`，现库没有该 IM 用户表。已提出平台映射查询和专用 IM 资料投影两种方式，等待用户选择。
+
+## 2026-11-25 · IM 协议包回归
+
+- 已修正 32 个集成测试和示例文件中的旧 crate 引用、平台示例的异步入口和 manifest guard 的消费者路径。
+- `mp-im-protocol` 的库、集成和示例测试在 38 个目标上共通过 520 项，失败和跳过均为 0。问题与复跑方式见 [BF-20261125-36](../bugfix/BugFix-20261125-im-protocol-test-migration.md)。

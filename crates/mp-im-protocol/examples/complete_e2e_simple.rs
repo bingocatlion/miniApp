@@ -9,17 +9,19 @@
 //! Run: `cargo run -p im-protocol --features client,server --example complete_e2e_simple`
 
 use async_trait::async_trait;
-use im_protocol::client::{
+use mp_im_protocol::client::{
     ClientConfig, InMemoryClientStorage, InMemoryStateManager, MessageClient, ResponseCallback,
     WireClientConfig,
 };
-use im_protocol::error::{ProtocolError, ProtocolResult};
-use im_protocol::protocol::{api_response, ApiError, ApiResponse};
-use im_protocol::rpc_context::RpcContext;
-use im_protocol::server::rpc::RpcHandler;
-use im_protocol::server::{InMemoryServerStorage, MessageServer, ServerConfig, ServerKeyManager};
-use im_protocol::transport::Connection;
-use im_protocol::wire2::keys::ServerKeySet;
+use mp_im_protocol::error::{ProtocolError, ProtocolResult};
+use mp_im_protocol::protocol::{api_response, ApiError, ApiResponse};
+use mp_im_protocol::rpc_context::RpcContext;
+use mp_im_protocol::server::rpc::RpcHandler;
+use mp_im_protocol::server::{
+    InMemoryServerStorage, MessageServer, ServerConfig, ServerKeyManager,
+};
+use mp_im_protocol::transport::Connection;
+use mp_im_protocol::wire2::keys::ServerKeySet;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -77,7 +79,7 @@ impl RpcHandler for Echo {
 
 /// Push sink registered for the device (pushes would be sealed by a `SealingConnection` in a real gateway).
 struct DemoSink;
-impl im_protocol::server::SecureSink for DemoSink {}
+impl mp_im_protocol::server::SecureSink for DemoSink {}
 #[async_trait]
 impl Connection for DemoSink {
     async fn send(&mut self, data: &[u8]) -> ProtocolResult<()> {
@@ -123,7 +125,7 @@ async fn main() -> ProtocolResult<()> {
 
     let keys = ServerKeyManager::new(ServerKeySet::single_active(
         [5u8; 32],
-        im_protocol::wire2::channel::now_us() - 1,
+        mp_im_protocol::wire2::channel::now_us() - 1,
     ));
     let pinned = keys.pinned_key().expect("active key");
     let mut server = MessageServer::with_key_manager(
@@ -131,14 +133,15 @@ async fn main() -> ProtocolResult<()> {
         ServerConfig::default(),
         keys,
     );
-    let mut checker = im_protocol::server::DefaultAuthChecker::new();
+    let mut checker = mp_im_protocol::server::DefaultAuthChecker::new();
     checker.add_public_method(42);
-    *server.rpc_server_mut() = im_protocol::server::RpcServer::with_auth_checker(Arc::new(checker));
+    *server.rpc_server_mut() =
+        mp_im_protocol::server::RpcServer::with_auth_checker(Arc::new(checker));
     server.rpc_server_mut().register_handler(Box::new(Echo));
     // the device identity is bound to the device Noise static key
     let device_key = [6u8; 32];
-    let device_id = im_protocol::wire2::device_id_for_static_key(
-        &im_protocol::wire2::keys::x25519_public(&device_key),
+    let device_id = mp_im_protocol::wire2::device_id_for_static_key(
+        &mp_im_protocol::wire2::keys::x25519_public(&device_key),
     );
     server
         .register_device_connection(device_id, DemoSink)

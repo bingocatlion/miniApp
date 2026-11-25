@@ -67,3 +67,4 @@
 | 2026-11-25 | BF-20261125-33 | 重放健康用例意外走 Redis 断连分支 | 分发验签测试夹具 | 解构临时夹具时丢弃代理，代理析构关闭监听 | 真实 Redis 并发重放、标记 TTL 与显式断连契约 | [详情](docs/bugfix/BugFix-20261125-host-replay-fixture-lifetime.md) |
 | 2026-11-25 | BF-20261125-34 | 连接池并发事件发布了旧指标快照 | PG17 连接池可观测性 | 释放生命周期锁后再发布，三个计数分别更新 | 并发事件单测与真实 PG17 生命周期契约 | [详情](docs/bugfix/BugFix-20261125-db-pool-snapshot-order.md) |
 | 2026-11-25 | BF-20261125-35 | wire2 协议测试缺少同源测试夹具 | mp-im-protocol | 迁入 crate 时测试继续读取上游文档目录，夹具未迁入 | wire2 方法、字段与报文向量契约 | [详情](docs/bugfix/BugFix-20261125-wire2-test-fixtures.md) |
+| 2026-11-25 | BF-20261125-36 | IM 协议包的历史测试和示例无法完整运行 | mp-im-protocol | crate 名和 manifest 路径仍指向迁移前位置，示例测试调用了被 Tokio 宏包装的入口 | 协议包库、集成和示例测试共 520 项 | [详情](docs/bugfix/BugFix-20261125-im-protocol-test-migration.md) |

@@ -9,13 +9,18 @@
 //! - Platform-specific initialization
 //! - Platform-specific functionality checks
 
-use im_protocol::{
+use mp_im_protocol::{
     get_platform_info, get_recommended_connection_type, initialize_platform, supports_server,
     supports_tcp, PlatformType,
 };
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    run_demo().await
+}
+
+/// Demonstrates the platform capabilities on the caller's async runtime.
+async fn run_demo() -> Result<(), Box<dyn std::error::Error>> {
     println!("🚀 Platform-Specific Conditional Compilation Demo");
     println!("═══════════════════════════════════════════════════");
 
@@ -95,17 +100,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // Generate some platform-specific random data
-    let random_data = im_protocol::platform::generate_platform_random(16);
+    let random_data = mp_im_protocol::platform::generate_platform_random(16);
     println!("\n🎲 Platform Random Data (16 bytes): {:?}", random_data);
 
     // Get platform timestamp
-    let timestamp = im_protocol::platform::get_platform_timestamp();
+    let timestamp = mp_im_protocol::platform::get_platform_timestamp();
     println!("⏰ Platform Timestamp: {}", timestamp);
 
     // Test platform sleep
     println!("\n💤 Testing platform sleep (100ms)...");
     let start = std::time::Instant::now();
-    im_protocol::platform::platform_sleep(100).await;
+    mp_im_protocol::platform::platform_sleep(100).await;
     let elapsed = start.elapsed();
     println!("   Slept for: {:?}", elapsed);
 
@@ -146,7 +151,7 @@ async fn demo_native_features() -> Result<(), Box<dyn std::error::Error>> {
     println!("   • Can access file system and network directly");
 
     // Demonstrate that we can create server components on native
-    use im_protocol::server::{InMemoryServerStorage, MessageServer, ServerConfig};
+    use mp_im_protocol::server::{InMemoryServerStorage, MessageServer, ServerConfig};
     use std::sync::Arc;
 
     let storage = Arc::new(InMemoryServerStorage::new());
@@ -171,7 +176,7 @@ mod tests {
     #[tokio::test]
     async fn test_platform_demo() {
         // Test that the demo runs without panicking
-        let result = main().await;
+        let result = run_demo().await;
         assert!(result.is_ok(), "Platform demo should run successfully");
     }
 

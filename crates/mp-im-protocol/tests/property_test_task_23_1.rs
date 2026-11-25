@@ -13,7 +13,7 @@ mod support;
 #[cfg(feature = "server")]
 mod tests {
     use super::support;
-    use im_protocol::wire2::{Fields, WireMessage};
+    use mp_im_protocol::wire2::{Fields, WireMessage};
     use proptest::prelude::*;
 
     proptest! {

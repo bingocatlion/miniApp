@@ -13,22 +13,22 @@ mod support;
 #[cfg(feature = "server")]
 mod tests {
     use super::support;
-    use im_protocol::error::ProtocolResult;
-    use im_protocol::protocol::ApiRequest;
-    use im_protocol::rpc_context::RpcContext;
-    use im_protocol::server::rpc::RpcHandler;
-    use im_protocol::server::{
+    use mp_im_protocol::error::ProtocolResult;
+    use mp_im_protocol::protocol::ApiRequest;
+    use mp_im_protocol::rpc_context::RpcContext;
+    use mp_im_protocol::server::rpc::RpcHandler;
+    use mp_im_protocol::server::{
         DeviceContext, InMemoryServerStorage, MessageServer, ServerConfig, WIRE2_SESSION_ID,
     };
-    use im_protocol::wire2::{uk, Fields};
+    use mp_im_protocol::wire2::{uk, Fields};
     use proptest::prelude::*;
     use std::sync::Arc;
     use std::time::Duration;
 
     struct NoopSink;
-    impl im_protocol::server::SecureSink for NoopSink {}
+    impl mp_im_protocol::server::SecureSink for NoopSink {}
     #[async_trait::async_trait]
-    impl im_protocol::transport::connection::Connection for NoopSink {
+    impl mp_im_protocol::transport::connection::Connection for NoopSink {
         async fn send(&mut self, _data: &[u8]) -> ProtocolResult<()> {
             Ok(())
         }
@@ -101,7 +101,7 @@ mod tests {
                 let decoded = uk::decode_response(&answers[0]).unwrap();
                 prop_assert_eq!(decoded.request_id, request_id);
                 prop_assert!(decoded.success);
-                prop_assert_eq!(decoded.result, Some(im_protocol::protocol::api_response::Result::Data(params)));
+                prop_assert_eq!(decoded.result, Some(mp_im_protocol::protocol::api_response::Result::Data(params)));
                 Ok(())
             })?;
         }

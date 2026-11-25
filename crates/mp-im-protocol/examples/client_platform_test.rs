@@ -3,7 +3,7 @@
 //! 验证IM-protocol客户端功能在WASM和Native平台上的兼容性
 
 use async_trait::async_trait;
-use im_protocol::{
+use mp_im_protocol::{
     client::{
         ClientConfig, ClientStorage, InMemoryClientStorage, InMemoryStateManager, MessageClient,
     },
@@ -39,7 +39,7 @@ impl MockConnection {
 impl Connection for MockConnection {
     async fn send(&mut self, _data: &[u8]) -> ProtocolResult<()> {
         if !self.connected {
-            return Err(im_protocol::ProtocolError::InternalError(
+            return Err(mp_im_protocol::ProtocolError::InternalError(
                 "Connection closed".to_string(),
             ));
         }
@@ -48,7 +48,7 @@ impl Connection for MockConnection {
 
     async fn receive(&mut self) -> ProtocolResult<Vec<u8>> {
         if !self.connected {
-            return Err(im_protocol::ProtocolError::InternalError(
+            return Err(mp_im_protocol::ProtocolError::InternalError(
                 "Connection closed".to_string(),
             ));
         }
@@ -77,7 +77,7 @@ impl Connection for MockConnection {
 async fn test_wire2_session() -> ProtocolResult<()> {
     println!("🔐 Testing wire2 (Noise_XK_25519_ChaChaPoly_SHA256)...");
     let server_key = [7u8; 32];
-    let now = im_protocol::wire2::channel::now_us();
+    let now = mp_im_protocol::wire2::channel::now_us();
     let keys = Arc::new(ServerKeySet::single_active(server_key, now - 1));
     let mut server = ServerEndpoint::new(
         keys,
@@ -97,16 +97,16 @@ async fn test_wire2_session() -> ProtocolResult<()> {
     let (mut client, init) = ClientEndpoint::connect(config, ClientAuth::default())?;
     let (_, resp) = server
         .on_frame(&init, now)
-        .map_err(im_protocol::ProtocolError::from)?;
+        .map_err(mp_im_protocol::ProtocolError::from)?;
     let (_, finish) = client.on_frame(&resp[0])?;
     let (event, _) = server
         .on_frame(&finish[0], now)
-        .map_err(im_protocol::ProtocolError::from)?;
+        .map_err(mp_im_protocol::ProtocolError::from)?;
     let ServerEvent::Established {
         session, device_id, ..
     } = event
     else {
-        return Err(im_protocol::ProtocolError::HandshakeFailed(
+        return Err(mp_im_protocol::ProtocolError::HandshakeFailed(
             "not established".to_string(),
         ));
     };
@@ -134,7 +134,7 @@ async fn test_client_storage() -> ProtocolResult<()> {
     let storage = Arc::new(InMemoryClientStorage::new());
 
     // 测试会话密钥存储 (storage API; wire2 never persists traffic keys)
-    let session_key = im_protocol::client::SessionKey::new([42u8; 32], i64::MAX);
+    let session_key = mp_im_protocol::client::SessionKey::new([42u8; 32], i64::MAX);
     storage.store_session_key(1, session_key.clone()).await?;
     println!("  ✅ Session key stored successfully");
 
@@ -144,12 +144,12 @@ async fn test_client_storage() -> ProtocolResult<()> {
         if key.symmetric_key == session_key.symmetric_key {
             println!("  ✅ Session key retrieved successfully");
         } else {
-            return Err(im_protocol::ProtocolError::InternalError(
+            return Err(mp_im_protocol::ProtocolError::InternalError(
                 "Session key mismatch".to_string(),
             ));
         }
     } else {
-        return Err(im_protocol::ProtocolError::InternalError(
+        return Err(mp_im_protocol::ProtocolError::InternalError(
             "Session key not found".to_string(),
         ));
     }

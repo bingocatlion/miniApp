@@ -14,13 +14,13 @@ mod support;
 #[cfg(feature = "server")]
 mod tests {
     use super::support;
-    use im_protocol::server::{
+    use mp_im_protocol::server::{
         InMemoryServerStorage, MessageServer, ServerConfig, ServerKeyManager,
     };
-    use im_protocol::wire2::control::ClientAuth;
-    use im_protocol::wire2::frame::{decode_frame, FrameType};
-    use im_protocol::wire2::keys::ServerKeySet;
-    use im_protocol::wire2::{ClientEndpoint, ServerEvent, TransportKind};
+    use mp_im_protocol::wire2::control::ClientAuth;
+    use mp_im_protocol::wire2::frame::{decode_frame, FrameType};
+    use mp_im_protocol::wire2::keys::ServerKeySet;
+    use mp_im_protocol::wire2::{ClientEndpoint, ServerEvent, TransportKind};
     use proptest::prelude::*;
     use std::sync::Arc;
 
@@ -54,7 +54,7 @@ mod tests {
             match event {
                 ServerEvent::Established { auth, device_id, .. } => {
                     prop_assert_eq!(auth.access_token, "secret-token");
-                    prop_assert_eq!(device_id, im_protocol::wire2::device_id_for_static_key(&im_protocol::wire2::keys::x25519_public(&client_static)));
+                    prop_assert_eq!(device_id, mp_im_protocol::wire2::device_id_for_static_key(&mp_im_protocol::wire2::keys::x25519_public(&client_static)));
                 }
                 other => prop_assert!(false, "expected Established, got {:?}", other),
             }

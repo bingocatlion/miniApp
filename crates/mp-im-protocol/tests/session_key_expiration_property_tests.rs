@@ -7,15 +7,15 @@
 //! properties defined in the design document for Requirements 15.1-15.5.
 
 use async_trait::async_trait;
-use im_protocol::client::storage::ClientStorage;
-use im_protocol::client::{
+use mp_im_protocol::client::storage::ClientStorage;
+use mp_im_protocol::client::{
     ClientConfig, ConnectionState, ConnectionStateHandler, InMemoryClientStorage,
     InMemoryStateManager, MessageClient,
 };
-use im_protocol::error::ProtocolResult;
-use im_protocol::server::storage::{DeviceRecord, ServerStorage};
-use im_protocol::server::{InMemoryServerStorage, MessageServer, ServerConfig};
-use im_protocol::transport::connection::Connection;
+use mp_im_protocol::error::ProtocolResult;
+use mp_im_protocol::server::storage::{DeviceRecord, ServerStorage};
+use mp_im_protocol::server::{InMemoryServerStorage, MessageServer, ServerConfig};
+use mp_im_protocol::transport::connection::Connection;
 use parking_lot::Mutex;
 use proptest::prelude::*;
 
@@ -43,7 +43,7 @@ impl MockConnection {
 impl Connection for MockConnection {
     async fn send(&mut self, _data: &[u8]) -> ProtocolResult<()> {
         if !*self.is_connected.lock() {
-            return Err(im_protocol::error::ProtocolError::InternalError(
+            return Err(mp_im_protocol::error::ProtocolError::InternalError(
                 "Connection closed".to_string(),
             ));
         }
@@ -73,7 +73,7 @@ impl Connection for MockConnection {
 }
 
 /// Test capture sink.
-impl im_protocol::server::SecureSink for MockConnection {}
+impl mp_im_protocol::server::SecureSink for MockConnection {}
 
 /// Records serialized messages written by the server.
 struct RecordingSink {
@@ -81,7 +81,7 @@ struct RecordingSink {
     sent: Arc<Mutex<Vec<Vec<u8>>>>,
 }
 
-impl im_protocol::server::SecureSink for RecordingSink {}
+impl mp_im_protocol::server::SecureSink for RecordingSink {}
 
 #[async_trait]
 impl Connection for RecordingSink {
@@ -119,9 +119,9 @@ proptest! {
     #[test]
     fn prop_revoked_session_is_announced(device_id in 1i64..1_000_000i64, reason in "[a-z_]{3,30}") {
         tokio::runtime::Runtime::new().unwrap().block_on(async {
-            use im_protocol::wire2::control::{error_code, session_state, SessionState};
-            use im_protocol::wire2::message::MessageLimits;
-            use im_protocol::wire2::{Fields, WireMessage};
+            use mp_im_protocol::wire2::control::{error_code, session_state, SessionState};
+            use mp_im_protocol::wire2::message::MessageLimits;
+            use mp_im_protocol::wire2::{Fields, WireMessage};
             use prost::Message as _;
             let server = MessageServer::new(Arc::new(InMemoryServerStorage::new()), ServerConfig::default());
             let sent = Arc::new(Mutex::new(Vec::new()));
@@ -198,7 +198,7 @@ proptest! {
             let storage = Arc::new(InMemoryClientStorage::new());
 
             // Simulate having an old device record
-            let old_record = im_protocol::client::storage::DeviceRecord {
+            let old_record = mp_im_protocol::client::storage::DeviceRecord {
                 device_id: old_device_id,
                 symmetric_key: vec![1u8; 32],
                 device_info: None,
@@ -208,7 +208,7 @@ proptest! {
             storage.store_device_record(old_record).await?;
 
             // Simulate new handshake completing with new device_id
-            let new_record = im_protocol::client::storage::DeviceRecord {
+            let new_record = mp_im_protocol::client::storage::DeviceRecord {
                 device_id: new_device_id,
                 symmetric_key: vec![2u8; 32],
                 device_info: None,

@@ -1,11 +1,11 @@
 //! Shared wire2 test support: an established client/server session pair over the public sans-IO endpoints.
 #![allow(dead_code)]
 
-use im_protocol::wire2::control::{ClientAuth, ClientOffer};
-use im_protocol::wire2::keys::{x25519_public, PinnedServerKey, ServerKeySet};
-use im_protocol::wire2::noise::RekeyPolicy;
-use im_protocol::wire2::session::DefaultAcceptPolicy;
-use im_protocol::wire2::{
+use mp_im_protocol::wire2::control::{ClientAuth, ClientOffer};
+use mp_im_protocol::wire2::keys::{x25519_public, PinnedServerKey, ServerKeySet};
+use mp_im_protocol::wire2::noise::RekeyPolicy;
+use mp_im_protocol::wire2::session::DefaultAcceptPolicy;
+use mp_im_protocol::wire2::{
     ClientEndpoint, ClientHandshakeConfig, ServerEndpoint, ServerEvent, SessionHandle,
     TransportKind,
 };
@@ -16,7 +16,7 @@ pub const SERVER_KEY: [u8; 32] = [0x21; 32];
 
 /// Current UTC µs.
 pub fn now_us() -> i64 {
-    im_protocol::wire2::channel::now_us()
+    mp_im_protocol::wire2::channel::now_us()
 }
 
 /// Client handshake config pinned to [`SERVER_KEY`].

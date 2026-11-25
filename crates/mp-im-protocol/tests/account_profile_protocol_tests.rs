@@ -1,4 +1,4 @@
-use im_protocol::protocol::{
+use mp_im_protocol::protocol::{
     peer_notify_settings, peer_settings, user_full, AccountUpdateProfileRequest,
     ApiInvokeModeValue, ApiMethodId, ApiRequest, PeerNotifySettings, PeerNotifySettingsCtor,
     PeerSettings, PeerSettingsCtor, UserFull, UserFullCtor,

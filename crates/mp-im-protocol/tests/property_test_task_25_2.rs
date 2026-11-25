@@ -7,10 +7,10 @@
 //!
 //! After login, verify user_id is retrievable from storage
 
-use im_protocol::server::{
+use mp_im_protocol::server::{
     DeviceContext, DeviceRecord, InMemoryServerStorage, MessageServer, ServerConfig, ServerStorage,
 };
-use im_protocol::transport::Connection;
+use mp_im_protocol::transport::Connection;
 use proptest::prelude::*;
 use std::sync::Arc;
 
@@ -18,19 +18,19 @@ use std::sync::Arc;
 struct MockConnection;
 
 /// Test capture sink (records serialized wire2 messages).
-impl im_protocol::server::SecureSink for MockConnection {}
+impl mp_im_protocol::server::SecureSink for MockConnection {}
 
 #[async_trait::async_trait]
 impl Connection for MockConnection {
-    async fn send(&mut self, _data: &[u8]) -> im_protocol::error::ProtocolResult<()> {
+    async fn send(&mut self, _data: &[u8]) -> mp_im_protocol::error::ProtocolResult<()> {
         Ok(())
     }
 
-    async fn receive(&mut self) -> im_protocol::error::ProtocolResult<Vec<u8>> {
+    async fn receive(&mut self) -> mp_im_protocol::error::ProtocolResult<Vec<u8>> {
         Ok(vec![])
     }
 
-    async fn close(&mut self) -> im_protocol::error::ProtocolResult<()> {
+    async fn close(&mut self) -> mp_im_protocol::error::ProtocolResult<()> {
         Ok(())
     }
 

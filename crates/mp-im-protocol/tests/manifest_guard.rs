@@ -1,8 +1,9 @@
 //! Manifest guards (P2-WIRE item 8): the retired AES-IGE layer left an `aes` feature/dependency behind; wire2
-//! never uses AES, so neither im-protocol nor its SDK consumers may enable or depend on it.
+//! never uses AES, so neither mp-im-protocol nor its consumers may enable or depend on it.
 
 use std::path::PathBuf;
 
+/// Loads a manifest relative to the current workspace.
 fn repo_file(rel: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
@@ -20,7 +21,7 @@ fn lines(text: &str) -> Vec<String> {
 
 #[test]
 fn im_protocol_has_no_aes_feature_or_dependency() {
-    for line in lines(&repo_file("crates/im-protocol/Cargo.toml")) {
+    for line in lines(include_str!("../Cargo.toml")) {
         assert!(
             !line.starts_with("aes ") && !line.starts_with("aes="),
             "im-protocol still declares `{line}`"
@@ -33,15 +34,15 @@ fn im_protocol_has_no_aes_feature_or_dependency() {
 }
 
 #[test]
-fn sdk_consumers_do_not_enable_the_removed_aes_feature() {
+fn protocol_consumers_do_not_enable_the_removed_aes_feature() {
     for manifest in [
-        "crates/mp-sdk-core/Cargo.toml",
+        "crates/mp-server/Cargo.toml",
+        "sdk/core/Cargo.toml",
         "sdk/bindings-ffi/Cargo.toml",
         "sdk/bindings-wasm/Cargo.toml",
-        "sdk/tests/comprehensive/Cargo.toml",
     ] {
         for line in lines(&repo_file(manifest)) {
-            if line.starts_with("im-protocol") {
+            if line.starts_with("im-protocol") || line.starts_with("mp-im-protocol") {
                 assert!(
                     !line.contains("\"aes\""),
                     "{manifest} enables im-protocol/aes: `{line}`"

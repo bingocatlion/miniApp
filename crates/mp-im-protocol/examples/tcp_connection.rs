@@ -17,7 +17,7 @@
 //! - 11.4: Example implementations for TCP connections
 
 use async_trait::async_trait;
-use im_protocol::{
+use mp_im_protocol::{
     error::{ProtocolError, ProtocolResult},
     transport::Connection,
 };

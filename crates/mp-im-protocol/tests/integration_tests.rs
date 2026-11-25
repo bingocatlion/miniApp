@@ -6,7 +6,7 @@
 //! 2. API协议 (api.proto) - ApiRequest/ApiResponse, 方法ID路由
 //! 3. 类型协议 (types.proto) - 数据模型，User, Message, Chat, Update
 
-use im_protocol::protocol::{
+use mp_im_protocol::protocol::{
     api_request, api_response, device_info, encryption_key, message, message_container,
     new_message_update, ping, pong, user, Api, CompressionType, EncryptionKey, Message,
     MessageContainer, Ping, Pong, User,
@@ -160,7 +160,7 @@ mod base_protocol_tests {
 
     #[test]
     fn test_device_info_creation() {
-        let device = im_protocol::protocol::DeviceInfo {
+        let device = mp_im_protocol::protocol::DeviceInfo {
             device_id: "device-12345".to_string(),
             device_model: "iPhone 14 Pro".to_string(),
             os_version: "17.2".to_string(),
@@ -180,7 +180,7 @@ mod base_protocol_tests {
 
 mod api_protocol_tests {
     use super::*;
-    use im_protocol::protocol::{api_method_id, Api, ApiError, ApiRequest, ApiResponse};
+    use mp_im_protocol::protocol::{api_method_id, Api, ApiError, ApiRequest, ApiResponse};
 
     #[test]
     fn test_api_request_creation() {
@@ -192,7 +192,7 @@ mod api_protocol_tests {
             request_time: 1000,
             timeout: 30,
             app_id: 0,
-            invoke_mode: im_protocol::protocol::ApiInvokeModeValue::ApiInvokeModeDefault as i32,
+            invoke_mode: mp_im_protocol::protocol::ApiInvokeModeValue::ApiInvokeModeDefault as i32,
             invoke_layer: 0,
             invoke_scope: None,
         };
@@ -250,7 +250,7 @@ mod api_protocol_tests {
             request_time: 2000,
             timeout: 60,
             app_id: 0,
-            invoke_mode: im_protocol::protocol::ApiInvokeModeValue::ApiInvokeModeDefault as i32,
+            invoke_mode: mp_im_protocol::protocol::ApiInvokeModeValue::ApiInvokeModeDefault as i32,
             invoke_layer: 0,
             invoke_scope: None,
         };
@@ -295,7 +295,7 @@ mod api_protocol_tests {
             request_time: 3000,
             timeout: 30,
             app_id: 0,
-            invoke_mode: im_protocol::protocol::ApiInvokeModeValue::ApiInvokeModeDefault as i32,
+            invoke_mode: mp_im_protocol::protocol::ApiInvokeModeValue::ApiInvokeModeDefault as i32,
             invoke_layer: 0,
             invoke_scope: None,
         };
@@ -323,7 +323,7 @@ mod api_protocol_tests {
 
 mod type_protocol_tests {
     use super::*;
-    use im_protocol::protocol::{
+    use mp_im_protocol::protocol::{
         presence_status, Chat, MessageContent, RegisterRequest, User, UserStatusUpdate,
     };
 
@@ -489,7 +489,7 @@ mod type_protocol_tests {
 
 mod integration_tests {
     use super::*;
-    use im_protocol::protocol::{api_method_id, ApiRequest, Update, UpdateList};
+    use mp_im_protocol::protocol::{api_method_id, ApiRequest, Update, UpdateList};
 
     #[test]
     fn test_complete_message_flow() {
@@ -535,7 +535,7 @@ mod integration_tests {
             pts_count: 1,
             constructor_id: 0x10000001, // NEW_MESSAGE_UPDATE
             timestamp: 2000,
-            payload: Some(im_protocol::protocol::update::Payload::NewMessageUpdate(
+            payload: Some(mp_im_protocol::protocol::update::Payload::NewMessageUpdate(
                 new_msg_update,
             )),
         };
@@ -602,7 +602,7 @@ mod integration_tests {
             request_time: 3000,
             timeout: 60,
             app_id: 0,
-            invoke_mode: im_protocol::protocol::ApiInvokeModeValue::ApiInvokeModeDefault as i32,
+            invoke_mode: mp_im_protocol::protocol::ApiInvokeModeValue::ApiInvokeModeDefault as i32,
             invoke_layer: 0,
             invoke_scope: None,
         };
@@ -695,7 +695,7 @@ mod integration_tests {
             request_time: 4000,
             timeout: 30,
             app_id: 0,
-            invoke_mode: im_protocol::protocol::ApiInvokeModeValue::ApiInvokeModeDefault as i32,
+            invoke_mode: mp_im_protocol::protocol::ApiInvokeModeValue::ApiInvokeModeDefault as i32,
             invoke_layer: 0,
             invoke_scope: None,
         };

@@ -1,4 +1,4 @@
-use im_protocol::protocol::{
+use mp_im_protocol::protocol::{
     uk_update, P2pDevicePeer, P2pDiscoveryAdvertisement, P2pDiscoveryCapability, P2pEndpointInfo,
     UkUpdate, UpdateP2pEndpointChangedCtor, UpdateP2pPeerCapabilityChangedCtor,
     UpdateP2pPeerDiscoveredCtor, UpdateP2pPeerExpiredCtor,

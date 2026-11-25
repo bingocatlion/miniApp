@@ -11,7 +11,7 @@
 //! Validates: Requirements 13.3, 14.1, 14.2
 
 use async_trait::async_trait;
-use im_protocol::{
+use mp_im_protocol::{
     error::ProtocolResult,
     protocol::{ApiRequest, ApiResponse},
     rpc_context::RpcContext,
@@ -36,7 +36,7 @@ impl MockConnection {
 }
 
 /// Example capture sink (stands in for a wire2 SealingConnection).
-impl im_protocol::server::SecureSink for MockConnection {}
+impl mp_im_protocol::server::SecureSink for MockConnection {}
 
 #[async_trait]
 impl Connection for MockConnection {
@@ -171,7 +171,7 @@ async fn main() -> ProtocolResult<()> {
             .as_secs() as i64,
         timeout: 10,
         app_id: 0,
-        invoke_mode: im_protocol::protocol::ApiInvokeModeValue::ApiInvokeModeDefault as i32,
+        invoke_mode: mp_im_protocol::protocol::ApiInvokeModeValue::ApiInvokeModeDefault as i32,
         invoke_layer: 0,
         invoke_scope: None,
     };
@@ -188,7 +188,7 @@ async fn main() -> ProtocolResult<()> {
         println!("   ✅ Login successful!");
 
         // Extract response data
-        if let Some(im_protocol::protocol::api_response::Result::Data(data)) = response.result {
+        if let Some(mp_im_protocol::protocol::api_response::Result::Data(data)) = response.result {
             let response_user_id = i64::from_be_bytes([
                 data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7],
             ]);
@@ -197,7 +197,8 @@ async fn main() -> ProtocolResult<()> {
         }
     } else {
         println!("   ❌ Login failed!");
-        if let Some(im_protocol::protocol::api_response::Result::Error(error)) = response.result {
+        if let Some(mp_im_protocol::protocol::api_response::Result::Error(error)) = response.result
+        {
             println!("   Error: {} - {}", error.code, error.message);
         }
         return Ok(());

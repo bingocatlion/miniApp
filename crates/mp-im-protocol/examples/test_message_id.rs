@@ -1,7 +1,7 @@
 //! 测试消息ID生成器
 
-use im_protocol::client::ClientMessageIdGenerator;
-use im_protocol::server::ServerMessageIdGenerator;
+use mp_im_protocol::client::ClientMessageIdGenerator;
+use mp_im_protocol::server::ServerMessageIdGenerator;
 
 #[tokio::main]
 async fn main() {

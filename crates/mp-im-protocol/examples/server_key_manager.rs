@@ -4,9 +4,9 @@
 //!
 //! Run: `cargo run -p im-protocol --features server --example server_key_manager`
 
-use im_protocol::server::ServerKeyManager;
-use im_protocol::wire2::channel::now_us;
-use im_protocol::wire2::keys::{
+use mp_im_protocol::server::ServerKeyManager;
+use mp_im_protocol::wire2::channel::now_us;
+use mp_im_protocol::wire2::keys::{
     KeyState, ServerKeySet, ServerStaticKey, DAY_US, OVERLAP_DAYS, ROTATION_PERIOD_DAYS,
 };
 

@@ -6,11 +6,11 @@
 //! These tests validate the correctness properties defined in the design document.
 
 use async_trait::async_trait;
-use im_protocol::error::ProtocolResult;
-use im_protocol::message::UpdateBuilder;
-use im_protocol::server::storage::{DeviceRecord, ServerStorage};
-use im_protocol::server::{DeviceContext, InMemoryServerStorage, MessageServer, ServerConfig};
-use im_protocol::transport::connection::Connection;
+use mp_im_protocol::error::ProtocolResult;
+use mp_im_protocol::message::UpdateBuilder;
+use mp_im_protocol::server::storage::{DeviceRecord, ServerStorage};
+use mp_im_protocol::server::{DeviceContext, InMemoryServerStorage, MessageServer, ServerConfig};
+use mp_im_protocol::transport::connection::Connection;
 use proptest::prelude::*;
 
 mod support;
@@ -34,13 +34,13 @@ impl MockConnection {
 }
 
 /// Test capture sink (records serialized wire2 messages).
-impl im_protocol::server::SecureSink for MockConnection {}
+impl mp_im_protocol::server::SecureSink for MockConnection {}
 
 #[async_trait]
 impl Connection for MockConnection {
     async fn send(&mut self, _data: &[u8]) -> ProtocolResult<()> {
         if !self.is_connected {
-            return Err(im_protocol::error::ProtocolError::InternalError(
+            return Err(mp_im_protocol::error::ProtocolError::InternalError(
                 "Connection closed".to_string(),
             ));
         }
@@ -113,7 +113,7 @@ async fn setup_server_with_devices(
             .online_registry()
             .mark_connection_role(
                 &format!("conn-{}", device_id),
-                im_protocol::server::ConnectionRole::Normal,
+                mp_im_protocol::server::ConnectionRole::Normal,
             )
             .expect("promote test connection to Normal");
     }
@@ -247,7 +247,7 @@ proptest! {
 
             // Verify error indicates device is offline
             match result {
-                Err(im_protocol::error::ProtocolError::InternalError(msg)) => {
+                Err(mp_im_protocol::error::ProtocolError::InternalError(msg)) => {
                     prop_assert!(
                         msg.contains("offline") || msg.contains("not found"),
                         "Error should indicate device is offline: {}",
@@ -278,7 +278,7 @@ proptest! {
         pts in 1i64..1_000_000i64,
         device_key in prop::array::uniform32(1u8..255u8),
     ) {
-        use im_protocol::wire2::{uk, Fields};
+        use mp_im_protocol::wire2::{uk, Fields};
         let update = UpdateBuilder::new(1, pts, 1)
             .build_new_message(1001, user_id, 201, message_text.clone())
             .expect("should build update");
@@ -349,7 +349,7 @@ mod integration_tests {
         // Broadcast empty update list
         // Empty updates are represented by kind=None in UkUpdates.
         let result = server
-            .broadcast_update_to_user(user_id, im_protocol::protocol::UkUpdates { kind: None })
+            .broadcast_update_to_user(user_id, mp_im_protocol::protocol::UkUpdates { kind: None })
             .await;
         assert!(result.is_ok());
         assert_eq!(result.unwrap(), device_ids.len()); // Should still "reach" devices
@@ -376,7 +376,7 @@ mod integration_tests {
 
         // Error should indicate device doesn't belong to user
         match result {
-            Err(im_protocol::error::ProtocolError::InternalError(msg)) => {
+            Err(mp_im_protocol::error::ProtocolError::InternalError(msg)) => {
                 assert!(msg.contains("does not belong to user"));
             }
             _ => panic!("Expected InternalError for wrong user"),

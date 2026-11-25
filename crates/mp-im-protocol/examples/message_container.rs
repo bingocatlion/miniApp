@@ -16,7 +16,7 @@ fn main() {
 }
 
 #[cfg(feature = "server")]
-use im_protocol::{
+use mp_im_protocol::{
     // 共享模块
     codec::MessageCodec,
     message::UpdateBuilder,

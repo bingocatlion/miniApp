@@ -9,8 +9,8 @@
 
 #![allow(deprecated)] // 允许使用废弃的API进行测试
 
-use im_protocol::protocol;
-use im_protocol::{MessageCodec, ProtocolError, ProtocolResult};
+use mp_im_protocol::protocol;
+use mp_im_protocol::{MessageCodec, ProtocolError, ProtocolResult};
 
 // ============================================================================
 // 测试旧模块仍然可以导入（虽然已废弃）
@@ -20,8 +20,8 @@ use im_protocol::{MessageCodec, ProtocolError, ProtocolResult};
 #[allow(unused_imports)]
 fn test_old_modules_still_importable() {
     // 旧模块应该仍然可以导入
-    use im_protocol::container;
-    use im_protocol::update;
+    use mp_im_protocol::container;
+    use mp_im_protocol::update;
 
     // 如果能编译通过，说明旧模块仍然可用
     assert!(true);
@@ -39,8 +39,8 @@ mod client_backward_compatibility {
     fn test_old_update_processor_alias() {
         // Note: UpdateProcessor requires a StateManager implementation
         // This test just verifies the type alias exists
-        use im_protocol::OldStateManager;
-        use im_protocol::OldUpdateProcessor;
+        use mp_im_protocol::OldStateManager;
+        use mp_im_protocol::OldUpdateProcessor;
 
         // Type alias should exist
         assert!(true);
@@ -48,7 +48,7 @@ mod client_backward_compatibility {
 
     #[test]
     fn test_old_rpc_client_alias() {
-        use im_protocol::OldRpcClient;
+        use mp_im_protocol::OldRpcClient;
         use std::time::Duration;
 
         let _rpc = OldRpcClient::new(Duration::from_secs(30));
@@ -57,8 +57,8 @@ mod client_backward_compatibility {
 
     #[test]
     fn test_old_device_storage_trait() {
-        use im_protocol::device_storage::InMemoryDeviceStorage;
-        use im_protocol::DeviceStorage;
+        use mp_im_protocol::device_storage::InMemoryDeviceStorage;
+        use mp_im_protocol::DeviceStorage;
 
         // 旧的DeviceStorage trait应该仍然可用
         let _storage: Box<dyn DeviceStorage> = Box::new(InMemoryDeviceStorage::new());
@@ -77,7 +77,7 @@ mod server_backward_compatibility {
 
     #[test]
     fn test_old_container_manager_alias() {
-        use im_protocol::OldMessageContainerManager;
+        use mp_im_protocol::OldMessageContainerManager;
 
         let _mgr = OldMessageContainerManager::new(10, 1000);
         assert!(true);
@@ -85,7 +85,7 @@ mod server_backward_compatibility {
 
     #[test]
     fn test_old_container_stats_alias() {
-        use im_protocol::OldContainerStats;
+        use mp_im_protocol::OldContainerStats;
 
         let stats = OldContainerStats {
             pending_updates_count: 0,
@@ -98,7 +98,7 @@ mod server_backward_compatibility {
 
     #[test]
     fn test_old_device_record_alias() {
-        use im_protocol::OldDeviceRecord;
+        use mp_im_protocol::OldDeviceRecord;
 
         let record = OldDeviceRecord {
             device_id: 12345,
@@ -114,7 +114,7 @@ mod server_backward_compatibility {
 
     #[test]
     fn test_old_random_record_alias() {
-        use im_protocol::OldRandomRecord;
+        use mp_im_protocol::OldRandomRecord;
 
         let record = OldRandomRecord {
             value: vec![1, 2, 3, 4],
@@ -172,8 +172,8 @@ mod migration_path_tests {
     /// removed with the insecure layer, not deprecated: the migration path is wire2.
     #[test]
     fn test_migration_from_ecdh_authenticators_to_wire2() {
-        use im_protocol::client::WireClientConfig;
-        use im_protocol::server::ServerKeyManager;
+        use mp_im_protocol::client::WireClientConfig;
+        use mp_im_protocol::server::ServerKeyManager;
         let keys = ServerKeyManager::ephemeral_for_development();
         let wire = WireClientConfig::new(keys.pinned_key().expect("active key"), "app_test");
         assert_eq!(wire.server_key, keys.pinned_key().unwrap());
@@ -181,14 +181,14 @@ mod migration_path_tests {
 
     #[test]
     fn test_migration_storage_traits() {
-        use im_protocol::device_storage::InMemoryDeviceStorage;
+        use mp_im_protocol::device_storage::InMemoryDeviceStorage;
 
         // 旧方式（已废弃）
-        use im_protocol::DeviceStorage;
+        use mp_im_protocol::DeviceStorage;
         let _old_storage: Box<dyn DeviceStorage> = Box::new(InMemoryDeviceStorage::new());
 
         // 新方式（推荐）
-        use im_protocol::server::{InMemoryServerStorage, ServerStorage};
+        use mp_im_protocol::server::{InMemoryServerStorage, ServerStorage};
         let _new_storage: Box<dyn ServerStorage> = Box::new(InMemoryServerStorage::new());
 
         // 两种方式都应该工作
@@ -203,8 +203,8 @@ mod migration_path_tests {
 #[cfg(feature = "server")]
 #[test]
 fn test_old_api_functional_server() {
-    use im_protocol::message::UpdateBuilder;
-    use im_protocol::OldMessageContainerManager;
+    use mp_im_protocol::message::UpdateBuilder;
+    use mp_im_protocol::OldMessageContainerManager;
 
     let mut mgr = OldMessageContainerManager::new(10, 1000);
 

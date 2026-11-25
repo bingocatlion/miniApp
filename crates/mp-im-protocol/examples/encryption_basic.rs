@@ -5,11 +5,11 @@
 //!
 //! Run: `cargo run -p im-protocol --features client --example encryption_basic`
 
-use im_protocol::wire2::control::{ClientAuth, ClientOffer};
-use im_protocol::wire2::keys::{x25519_public, PinnedServerKey, ServerKeySet};
-use im_protocol::wire2::noise::RekeyPolicy;
-use im_protocol::wire2::session::DefaultAcceptPolicy;
-use im_protocol::wire2::{
+use mp_im_protocol::wire2::control::{ClientAuth, ClientOffer};
+use mp_im_protocol::wire2::keys::{x25519_public, PinnedServerKey, ServerKeySet};
+use mp_im_protocol::wire2::noise::RekeyPolicy;
+use mp_im_protocol::wire2::session::DefaultAcceptPolicy;
+use mp_im_protocol::wire2::{
     ClientEndpoint, ClientHandshakeConfig, Fields, ServerEndpoint, ServerEvent, TransportKind,
     WireMessage,
 };
@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let server_private = [0x11u8; 32];
-    let now = im_protocol::wire2::channel::now_us();
+    let now = mp_im_protocol::wire2::channel::now_us();
     let keys = Arc::new(ServerKeySet::single_active(server_private, now - 1));
     let pinned = PinnedServerKey::from_public(x25519_public(&server_private));
     println!("server key_id = {}", hex::encode(pinned.key_id));

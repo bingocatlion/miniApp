@@ -14,8 +14,8 @@ mod support;
 #[cfg(feature = "server")]
 mod tests {
     use super::support;
-    use im_protocol::wire2::device_id_for_static_key;
-    use im_protocol::wire2::keys::x25519_public;
+    use mp_im_protocol::wire2::device_id_for_static_key;
+    use mp_im_protocol::wire2::keys::x25519_public;
     use proptest::prelude::*;
 
     proptest! {
