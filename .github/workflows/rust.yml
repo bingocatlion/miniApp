@@ -179,7 +179,19 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.96.0
       - uses: Swatinem/rust-cache@v2
-      - run: scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label search-engine-contract -- cargo test --locked -p mp-server --features redis-cache,search-typesense,search-meilisearch --test search_engine_contract_test --test search_indexer_contract_test --test adapter_process_readiness_test
+      - name: Run search engine, outbox and rebuild contracts
+        run: |
+          scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label search-engine-contract -- \
+            cargo test --locked -p mp-server --features redis-cache,search-typesense,search-meilisearch \
+              --test adapter_process_readiness_test \
+              --test search_engine_contract_test \
+              --test search_fallback_test \
+              --test search_filter_safety_contract_test \
+              --test search_indexer_contract_test \
+              --test search_outbox_postgres_contract_test \
+              --test search_rebuild_request_test \
+              --test search_document_postgres_contract_test \
+              --test search_queue_postgres_contract_test
 
   scylla:
     runs-on: ubuntu-24.04
@@ -245,6 +257,50 @@ jobs:
       - name: Remove the ClickHouse fixture
         if: always()
         run: docker compose --profile analytics down --volumes
+
+  storage-audit-upload-contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Run storage, audit and upload session contracts against PG17 and MinIO
+        run: |
+          scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label storage-audit-upload -- \
+            cargo test --locked -p mp-server \
+              --test storage_contract_test \
+              --test health_ready_test \
+              --test audit_repository_postgres_contract_test \
+              --test audit_archive_postgres_contract_test \
+              --test audit_readiness_postgres_contract_test \
+              --test file_repository_postgres_contract_test \
+              --test upload_session_repository_postgres_contract_test \
+              --test upload_session_service_postgres_contract_test \
+              --test upload_session_reaper_postgres_contract_test
+
+  g4-adapters:
+    runs-on: ubuntu-24.04
+    needs: [cache-topology-contract, mq-contract, search-engine-contract, analytics-parity, storage-audit-upload-contract]
+    if: ${{ always() }}
+    steps:
+      - name: Report adapter contract results
+        shell: bash
+        env:
+          CONTRACT_RESULTS: ${{ toJSON(needs) }}
+        run: |
+          {
+            printf '# G4 adapter contracts\n\nCommit %s\n\n' "$GITHUB_SHA"
+            printf '| Job | Result |\n| --- | --- |\n'
+            jq -r 'to_entries[] | "| `\(.key)` | \(.value.result) |"' <<< "$CONTRACT_RESULTS"
+          } | tee "$RUNNER_TEMP/g4-adapters.md" >> "$GITHUB_STEP_SUMMARY"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$CONTRACT_RESULTS" > /dev/null
+      - name: Archive adapter contract results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: g4-adapters-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/g4-adapters.md
+          if-no-files-found: error
 
   migrations:
     runs-on: ubuntu-24.04

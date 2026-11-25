@@ -160,5 +160,6 @@
 
 ## 14. G4 闸口：全部适配器过契约测试（第 14 周，BE1、BE2）
 - [ ] 14.1 汇总运行存储、缓存（三模式）、消息总线（两后端）、审计（CT-20）、搜索（两引擎、CT-23、SA-01 – SA-04）、分析（CT-24、SA-05）、上传会话（CT-34、CT-25）契约测试；验证：CI 任务 `g4-adapters` 全绿并归档报告
+  - `g4-adapters` 已汇总五个契约作业，在作业摘要和构建产物记录提交与各组状态。搜索新增 CT-23、SA-02 至 SA-04 目标，存储、审计和上传会话共用 PG17 与 MinIO 夹具。SA-01 发布与下架全链路及远端报告回执仍待验收。
 - [ ] 14.2 F 退出标准第 1 条验收：默认、`im`、`scylla-backend,redis-cache,mq-nats,search-typesense,otel`、`search-*`、`analytics-*`、`--all-features` 六种组合编译通过；依赖：f2 任务 14.2、f5 任务 1.5（`im` 组合）；验证：CI 编译矩阵全绿
 - [ ] 14.3 降级演练：依次停 Redis、搜索引擎、ClickHouse、Quickwit，核对 `nfr/slo-capacity-limits.md` §5 对应行为与 `/ready` 输出；验证：演练记录附在 PR，含各依赖停机时的指标截图与响应样例

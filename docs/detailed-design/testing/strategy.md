@@ -171,6 +171,8 @@ fixture 由 `scripts/fixtures/gen-packages.mjs` 生成并提交；`cargo fuzz` �
 
 Rust workflow 的 `analytics-parity` 使用 ClickHouse `analytics` compose profile 和一次性 PG17，执行 SA-05、CT-24、后端 schema、flusher 隐私哨兵和就绪探针契约。`test-features (all)` 对全部 `mp-server` 目标进行编译检查，并把全 feature 的 Clippy 告警作为错误处理。
 
+`g4-adapters` 汇总 Redis 三种拓扑、Basu 与 NATS、双搜索引擎、双分析后端，以及 PG17 和 MinIO 上的存储、审计与上传会话契约。作业摘要和 `g4-adapters-<run_attempt>` 构建产物保存提交 SHA 与五个作业的结果。任一作业失败、取消或跳过时，汇总作业返回失败。SA-01 的发布与下架全链路待接通发布服务后加入搜索作业，验收状态见 F4 14.1。 [CI 工作流](../../../.github/workflows/rust.yml) [F4 任务](../../../openspec/changes/f4-platform-adapters/tasks.md)
+
 ## 9. SDK 测试目录（ID 定义在各 SDK 文档，本表只登记归属）
 
 | 范围 | ID | 定义处 |
