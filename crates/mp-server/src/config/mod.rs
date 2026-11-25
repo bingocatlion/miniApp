@@ -91,6 +91,8 @@ pub struct AppConfig {
     pub search: SearchSelectConfig,
     /// 分发面（`HOST_SIGN_WINDOW_SECS`）
     pub dist: DistConfig,
+    /// OAuth authority and issuer configuration.
+    pub oauth: OauthConfig,
     /// 后台 worker 框架（`WORKER_*`，services/mp-server.md §8 / §11）
     pub worker: WorkerConfig,
     /// 优雅关停（`SHUTDOWN_*`，services/mp-server.md §10）
@@ -106,6 +108,10 @@ pub const ENV_ALIASES: &[(&str, &str)] = &[
     ("KMS_LOCAL_KEY_FILE", "kms.local_key_file"),
     ("KMS_HOST_KEY_WRAP_REF", "kms.host_key_wrap_ref"),
     ("KMS_TENANT_KEY_WRAP_REF", "kms.tenant_key_wrap_ref"),
+    (
+        "PLATFORM_AUTH_BASE_DOMAIN",
+        "oauth.platform_auth_base_domain",
+    ),
     ("STORAGE_BACKEND", "adapters.storage.backend"),
     ("CACHE_BACKEND", "adapters.cache.backend"),
     ("REDIS_KEY_PREFIX", "redis.key_prefix"),
@@ -249,6 +255,14 @@ pub struct KmsConfig {
     pub host_key_wrap_ref: Option<String>,
     /// KMS reference used to protect stable tenant derivation keys.
     pub tenant_key_wrap_ref: Option<String>,
+}
+
+/// Platform defaults used to resolve the tenant's OAuth issuer.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct OauthConfig {
+    /// Base DNS domain for tenants without an active custom issuer domain.
+    pub platform_auth_base_domain: Option<String>,
 }
 
 impl KmsConfig {

@@ -2,8 +2,8 @@
 
 use chrono::{DateTime, Duration, Utc};
 use diesel::{
-    sql_types::{Binary, Nullable, Timestamptz, Uuid as SqlUuid},
-    PgConnection, QueryableByName, RunQueryDsl,
+    sql_types::{Binary, Bool, Nullable, Text, Timestamptz, Uuid as SqlUuid},
+    OptionalExtension, PgConnection, QueryableByName, RunQueryDsl,
 };
 use mp_kernel::ids::{OpaqueToken, TokenPrefix};
 use uuid::Uuid;
@@ -23,6 +23,7 @@ pub struct DeviceSessionProof<'a> {
 pub struct IssuedDeviceSession {
     pub token: OpaqueToken,
     pub expires_at: DateTime<Utc>,
+    pub user_id: Option<Uuid>,
 }
 
 /// Authenticated session context read from authoritative state.
@@ -44,10 +45,58 @@ pub struct DeviceSessionBinding {
     pub expires_at: DateTime<Utc>,
 }
 
+/// Current device proof key and the tenant's authority for a requested issuer hostname.
+#[derive(QueryableByName)]
+pub struct DeviceProofAuthority {
+    #[diesel(sql_type = Binary)]
+    pub public_key: Vec<u8>,
+    #[diesel(sql_type = Nullable<Text>)]
+    pub tenant_ref: Option<String>,
+    #[diesel(sql_type = Bool)]
+    pub has_custom_domain: bool,
+    #[diesel(sql_type = Bool)]
+    pub custom_match: bool,
+}
+
 /// PostgreSQL repository for partitioned device sessions.
 pub struct DeviceSessionRepository;
 
+#[derive(QueryableByName)]
+struct IssuedBinding {
+    #[diesel(sql_type = Nullable<SqlUuid>)]
+    user_id: Option<Uuid>,
+}
+
 impl DeviceSessionRepository {
+    /// Reads the proof key and active issuer domains inside the authenticated tenant and host.
+    pub fn proof_authority(
+        conn: &mut PgConnection,
+        scope: DeviceScope,
+        device_id: Uuid,
+        request_host: &str,
+    ) -> Result<Option<DeviceProofAuthority>, RepositoryError> {
+        TenantTx::run(conn, scope.tenant_id, |conn| {
+            Ok(diesel::sql_query(
+                "WITH custom AS MATERIALIZED (
+                    SELECT domain FROM mp_saas.tenant_domain
+                    WHERE tenant_id = $1 AND kind = 'auth_issuer' AND state = 'active'
+                 )
+                 SELECT d.public_key, t.tenant_ref,
+                    EXISTS (SELECT 1 FROM custom) AS has_custom_domain,
+                    EXISTS (SELECT 1 FROM custom WHERE lower(domain) = $4) AS custom_match
+                 FROM mp_auth.device_key d
+                 JOIN public.tenants t ON t.id = d.tenant_id AND t.state = 'active'
+                 WHERE d.tenant_id = $1 AND d.host_app_id = $2 AND d.id = $3 AND d.state = 'active'",
+            )
+            .bind::<SqlUuid, _>(scope.tenant_id)
+            .bind::<SqlUuid, _>(scope.host_app_id)
+            .bind::<SqlUuid, _>(device_id)
+            .bind::<Text, _>(request_host)
+            .get_result::<DeviceProofAuthority>(conn)
+            .optional()?)
+        })
+    }
+
     /// Issues a 24-hour session for a device whose proof is still current.
     /// An enclosing transaction must commit before the caller exposes the credential.
     pub fn issue(
@@ -63,7 +112,7 @@ impl DeviceSessionRepository {
             .map_err(|error| RepositoryError::Internal(error.to_string()))?;
         let digest = token.hash();
         let inserted = TenantTx::run(conn, scope.tenant_id, |conn| {
-            let rows = diesel::sql_query(
+            let inserted = diesel::sql_query(
                 "WITH eligible AS (
                     SELECT d.id, d.user_id
                     FROM mp_auth.device_key d
@@ -73,6 +122,7 @@ impl DeviceSessionRepository {
                     WHERE d.tenant_id = $1 AND d.host_app_id = $2 AND d.id = $3 AND d.public_key = $4
                       AND d.state = 'active' AND h.state = 'active' AND t.state = 'active'
                       AND (d.user_id IS NULL OR (u.state = 'active' AND (u.source = 'native' OR u.host_app_id = h.id)))
+                      AND (u.source IS DISTINCT FROM 'host' OR $5::uuid IS NOT NULL)
                       AND ($5::uuid IS NULL OR (u.source = 'host' AND EXISTS (
                            SELECT 1 FROM mp_dist.host_session hs
                            WHERE hs.id = $5 AND hs.tenant_id = d.tenant_id AND hs.host_app_id = h.id
@@ -80,7 +130,8 @@ impl DeviceSessionRepository {
                     FOR SHARE OF d
                  ) INSERT INTO mp_auth.device_session
                      (token_hash, tenant_id, device_key_id, user_id, host_session_id, expires_at, created_at)
-                 SELECT $6, $1, id, user_id, $5, $8, $7 FROM eligible",
+                 SELECT $6, $1, id, user_id, $5, $8, $7 FROM eligible
+                 RETURNING user_id",
             )
             .bind::<SqlUuid, _>(scope.tenant_id)
             .bind::<SqlUuid, _>(scope.host_app_id)
@@ -90,16 +141,22 @@ impl DeviceSessionRepository {
             .bind::<Binary, _>(digest.as_slice())
             .bind::<Timestamptz, _>(now)
             .bind::<Timestamptz, _>(expires_at)
-            .execute(conn)?;
-            Ok(rows == 1)
+            .get_result::<IssuedBinding>(conn)
+            .optional()?;
+            Ok(inserted)
         })?;
-        tracing::debug!(tenant_id = %scope.tenant_id, host_app_id = %scope.host_app_id, inserted, "platform device session issuance resolved");
-        if !inserted {
+        tracing::debug!(tenant_id = %scope.tenant_id, host_app_id = %scope.host_app_id,
+            inserted = inserted.is_some(), "platform device session issuance resolved");
+        let Some(binding) = inserted else {
             return Err(RepositoryError::NotFound(
                 "eligible device session binding".into(),
             ));
-        }
-        Ok(IssuedDeviceSession { token, expires_at })
+        };
+        Ok(IssuedDeviceSession {
+            token,
+            expires_at,
+            user_id: binding.user_id,
+        })
     }
 
     /// Looks up a presented credential before tenant scope is known.

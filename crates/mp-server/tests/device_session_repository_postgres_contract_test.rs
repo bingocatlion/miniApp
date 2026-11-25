@@ -7,9 +7,10 @@ mod pg_test_db;
 use chrono::{Duration, TimeZone, Utc};
 use diesel::{
     connection::SimpleConnection,
-    sql_types::{Binary, Bool},
+    sql_types::{Binary, Bool, Timestamptz, Uuid as SqlUuid},
     Connection, PgConnection, QueryableByName, RunQueryDsl,
 };
+use mp_kernel::ids::{OpaqueToken, TokenPrefix};
 use mp_server::repository::{
     diesel_impl::{
         device_key::DeviceScope,
@@ -248,6 +249,29 @@ fn should_issue_hash_only_daily_device_sessions_and_reject_revoked_devices() {
              '{now}'::timestamptz + interval '2 hours');
          UPDATE mp_auth.device_key SET user_id = '{user}' WHERE id = '{device_key_id}';"
     )).unwrap();
+    let orphan = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    diesel::sql_query(
+        "INSERT INTO mp_auth.device_session
+             (token_hash, tenant_id, device_key_id, user_id, created_at, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $5 + interval '24 hours')",
+    )
+    .bind::<Binary, _>(orphan.hash().as_slice())
+    .bind::<SqlUuid, _>(tenant_id)
+    .bind::<SqlUuid, _>(device_key_id)
+    .bind::<SqlUuid, _>(user)
+    .bind::<Timestamptz, _>(now)
+    .execute(&mut owner)
+    .unwrap();
+    assert!(
+        DeviceSessionRepository::lookup(&mut conn, orphan.expose(), now)
+            .unwrap()
+            .is_none(),
+        "a host-mapped user must have a linked current host session"
+    );
+    assert!(matches!(
+        DeviceSessionRepository::issue(&mut conn, scope, proof(&[2; 32]), now),
+        Err(RepositoryError::NotFound(_))
+    ));
     let host_proof = || DeviceSessionProof {
         device_key_id,
         public_key: &[2; 32],

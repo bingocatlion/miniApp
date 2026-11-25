@@ -41,6 +41,10 @@ SDK 首次启动 `dist.device:register`（`mp-dist.md` §10）登记 Ed25519 公
 
 设备挑战使用已验签的租户和宿主向 PostgreSQL 确认设备仍处于 active，再以 Redis `SET NX EX` 写入 60 秒挑战。无效引用、其他宿主的设备及已吊销设备均返回 3400 `device_unknown`。认证进程选用 `redis-cache` 构建，并配置 `CACHE_BACKEND=redis`、`REDIS_URL` 及宿主签名密钥引用。Redis 写入失败时返回 1003。
 
+会话签名输入是 challenge 解码后的 32 字节与 HTTPS issuer UTF-8 字节的直接拼接。例如，平台域为 `example.test` 且租户引用为 `mp_tnt_example` 时，请求 Host 为 auth.mp_tnt_example.example.test，设备私钥签名的后缀为 `https://auth.mp_tnt_example.example.test`。平台域可通过 `PLATFORM_AUTH_BASE_DOMAIN` 或 `APP__OAUTH__PLATFORM_AUTH_BASE_DOMAIN` 配置。激活自定义授权域的租户使用其匹配的域名。
+
+签名验证成功后用 Redis GETDEL 消费原挑战，并在设备锁下签发。已消费和过期挑战返回 3411 `challenge_invalid`，签名不匹配返回 3411 `signature_invalid`。当前已接通未绑定设备及原生用户会话，宿主用户令牌绑定由 F3 8.2 跟踪。
+
 `DeviceKeyRepository::register` 接收已认证的 `DeviceScope`、设备摘要、公钥和已校验的元数据。它在租户事务内确认宿主有效，并按 `(host_app_id, device_hash)` 原子登记。同公钥登记复用设备 ID，元数据按观察时间更新。不同公钥进入独立的替换及撤销流程。
 
 `DeviceSessionRepository::issue` 在设备行锁下复核已验签的公钥和宿主范围。24 小时会话按 `created_at` 进入 UTC 日分区，写入 `mpdv_` 的 SHA-256 摘要。外层事务提交后才把原令牌交给客户端。`lookup` 由 `mp_auth.resolve_device_session` 按单一摘要查找当前身份，检查设备、用户及绑定宿主会话的有效状态。

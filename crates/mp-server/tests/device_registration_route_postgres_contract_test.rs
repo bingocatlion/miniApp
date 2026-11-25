@@ -55,8 +55,29 @@ fn signed(
     signing_key: &[u8; 32],
     body: &Value,
 ) -> reqwest::RequestBuilder {
+    signed_at(
+        client,
+        origin,
+        path,
+        host_key,
+        signing_key,
+        body,
+        Utc::now().timestamp(),
+    )
+}
+
+/// Selects a distinct valid host timestamp for retries that target the same challenge.
+fn signed_at(
+    client: &reqwest::Client,
+    origin: &str,
+    path: &str,
+    host_key: &str,
+    signing_key: &[u8; 32],
+    body: &Value,
+    at: i64,
+) -> reqwest::RequestBuilder {
     let body = serde_json::to_vec_pretty(body).unwrap();
-    let ts = Utc::now().timestamp().to_string();
+    let ts = at.to_string();
     let mac = sign(
         signing_key,
         &HostSignatureRequest {
@@ -158,8 +179,8 @@ async fn should_be_idempotent_when_same_public_key() {
             "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
              GRANT mp_auth_app, mp_dist_app, mp_identity_readonly TO {role};
              GRANT SELECT ON public.__diesel_schema_migrations TO {role};
-             INSERT INTO public.tenants (id,name,domain)
-               VALUES ('{tenant}','Register','signed-device-registration.example');
+             INSERT INTO public.tenants (id,name,domain,tenant_ref)
+               VALUES ('{tenant}','Register','signed-device-registration.example','mp_tnt_devicefixture');
              INSERT INTO mp_identity.host_app (id,tenant_id,host_ref,name,platforms)
                VALUES ('{host}','{tenant}','signed-register-host','Register',ARRAY['web']);"
         ))
@@ -189,6 +210,7 @@ async fn should_be_idempotent_when_same_public_key() {
         ("KMS_LOCAL_KEY_FILE", kms_key.to_str().unwrap()),
         ("KMS_HOST_KEY_WRAP_REF", HOST_WRAP_REF),
         ("KMS_TENANT_KEY_WRAP_REF", TENANT_WRAP_REF),
+        ("PLATFORM_AUTH_BASE_DOMAIN", "example.test"),
     ];
     #[cfg(feature = "redis-cache")]
     let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
@@ -253,9 +275,9 @@ async fn should_be_idempotent_when_same_public_key() {
     let tampered: Value = tampered.json().await.unwrap();
     assert_eq!(tampered["code"], 3401);
 
-    let public_key =
-        hex::decode("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a").unwrap();
-    body["public_key"] = json!(URL_SAFE_NO_PAD.encode(&public_key));
+    let device_signer = ed25519_dalek::SigningKey::from_bytes(&[0x46; 32]);
+    let public_key = device_signer.verifying_key().to_bytes();
+    body["public_key"] = json!(URL_SAFE_NO_PAD.encode(public_key));
     body["platform"] = json!("unknown");
     let bad_platform = send(&body).send().await.unwrap();
     assert_eq!(bad_platform.status().as_u16(), 400);
@@ -373,6 +395,95 @@ async fn should_be_idempotent_when_same_public_key() {
         .unwrap();
         let stored: String = cache.get(&format!("mp:devch:{value}")).await.unwrap();
         assert_eq!(stored, device.to_string());
+
+        use ed25519_dalek::Signer;
+
+        const SESSION: &str = "/oauth2/device:session";
+        const ISSUER_HOST: &str = "auth.mp_tnt_devicefixture.example.test";
+        let request_ts = Utc::now().timestamp();
+        let issuer = format!("https://{ISSUER_HOST}");
+        let sign_proof = |challenge: &str| {
+            let mut proof = URL_SAFE_NO_PAD.decode(challenge).unwrap();
+            proof.extend_from_slice(issuer.as_bytes());
+            URL_SAFE_NO_PAD.encode(device_signer.sign(&proof).to_bytes())
+        };
+        let session = |challenge, signature: &str, offset| {
+            signed_at(
+                &client,
+                &auth_origin,
+                SESSION,
+                &credential.host_key,
+                &signing_key,
+                &json!({"device_key_ref": id, "challenge": challenge, "signature": signature}),
+                request_ts + offset,
+            )
+            .header("Host", ISSUER_HOST)
+        };
+        let invalid = session(value, &URL_SAFE_NO_PAD.encode([0_u8; 64]), 1)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(invalid.status().as_u16(), 400);
+        let invalid: Value = invalid.json().await.unwrap();
+        assert_eq!(invalid["code"], 3411);
+        assert_eq!(invalid["details"]["reason"], "signature_invalid");
+        let signature = sign_proof(value);
+        let (left, right) = tokio::join!(
+            session(value, &signature, 2).send(),
+            session(value, &signature, 3).send()
+        );
+        let (left, right) = (left.unwrap(), right.unwrap());
+        let (valid, duplicate) = if left.status().is_success() {
+            (left, right)
+        } else {
+            (right, left)
+        };
+        assert_eq!(duplicate.status().as_u16(), 400);
+        let duplicate: Value = duplicate.json().await.unwrap();
+        assert_eq!(duplicate["code"], 3411);
+        assert_eq!(duplicate["details"]["reason"], "challenge_invalid");
+        assert_eq!(valid.status().as_u16(), 200);
+        let valid: Value = valid.json().await.unwrap();
+        assert_eq!(valid["data"]["expires_in"], 86_400);
+        assert!(valid["data"]["device_session"]
+            .as_str()
+            .unwrap()
+            .starts_with("mpdv_"));
+        assert!(valid["data"].get("user_ref").is_none());
+        assert_eq!(raw.ttl(&format!("{namespace}devch:{value}")).unwrap(), -2);
+        let reuse = session(value, &signature, 6).send().await.unwrap();
+        assert_eq!(reuse.status().as_u16(), 400);
+        let reuse: Value = reuse.json().await.unwrap();
+        assert_eq!(reuse["code"], 3411);
+        assert_eq!(reuse["details"]["reason"], "challenge_invalid");
+
+        let expired: Value = signed_at(
+            &client,
+            &auth_origin,
+            CHALLENGE,
+            &credential.host_key,
+            &signing_key,
+            &input,
+            request_ts + 4,
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let expired = expired["data"]["challenge"].as_str().unwrap();
+        assert!(raw
+            .set_expiry(&format!("{namespace}devch:{expired}"), 0)
+            .unwrap());
+        let expired = session(expired, &sign_proof(expired), 5)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(expired.status().as_u16(), 400);
+        let expired: Value = expired.json().await.unwrap();
+        assert_eq!(expired["code"], 3411);
+        assert_eq!(expired["details"]["reason"], "challenge_invalid");
     }
     let user = Uuid::now_v7();
     let user_ref = PublicIdKind::EndUser.encode(user.as_u128());
@@ -435,7 +546,7 @@ async fn should_be_idempotent_when_same_public_key() {
     .bind::<SqlUuid, _>(tenant)
     .bind::<SqlUuid, _>(host)
     .bind::<Binary, _>(digest.as_slice())
-    .bind::<Binary, _>(public_key)
+    .bind::<Binary, _>(public_key.as_slice())
     .get_result::<Check>(&mut owner)
     .unwrap();
     assert!(stored.ok);

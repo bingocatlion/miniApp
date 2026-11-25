@@ -215,6 +215,18 @@ impl<C: ConnectionLike> CacheConnection<C> {
             .await?)
     }
 
+    /// Reads and removes a value atomically using its logical name.
+    pub async fn get_delete<T: FromRedisValue>(
+        &mut self,
+        logical: &str,
+    ) -> Result<T, CacheOperationError> {
+        let key = self.keys.key(logical)?;
+        Ok(redis::cmd("GETDEL")
+            .arg(key.as_str())
+            .query_async(&mut self.transport)
+            .await?)
+    }
+
     /// Remove an entry using its logical name.
     pub async fn delete(&mut self, logical: &str) -> Result<(), CacheOperationError> {
         let key = self.keys.key(logical)?;

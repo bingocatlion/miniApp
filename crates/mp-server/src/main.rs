@@ -1101,7 +1101,10 @@ async fn main() -> std::io::Result<()> {
         .zip(surface_cache.clone())
         .map(|(pool, cache)| {
             web::Data::new(surfaces::device_challenge::DeviceChallengeRuntime::new(
-                pool, cache,
+                pool,
+                cache,
+                app_config.oauth.platform_auth_base_domain.clone(),
+                Arc::new(worker::SystemClock),
             ))
         });
     #[cfg(feature = "diesel-backend")]
