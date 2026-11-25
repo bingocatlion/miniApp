@@ -44,6 +44,8 @@ scripts/local/mp-db.sh status | reset | down
 
 使用带 `redis-cache` 特性的二进制时，可用 `CACHE_BACKEND=redis REDIS_MODE=standalone REDIS_URL=redis://127.0.0.1:26379 mp-server serve` 启用缓存。集群可用 `REDIS_NODES` 指定逗号分隔的种子地址。哨兵使用 `REDIS_SENTINEL_MASTER` 指定主节点名称，默认 `mymaster`，并可用 `REDIS_SENTINEL_NODES` 指定多个哨兵地址。配置错误时进程退出。Redis 断线时就绪检查报告 `checks.redis.status=degraded`，其他必需依赖正常时返回 HTTP 200。恢复连接后的下一次检查报告 `ok`。
 
+平台通知总线默认是进程内的 `MQ_BACKEND=basu`。启用 Core NATS 时使用带 `mq-nats` 特性的二进制，并配置 `MQ_BACKEND=nats NATS_URL=nats://127.0.0.1:4222`。NATS 不可达时 `checks.mq.status=degraded`，其他必需依赖正常时 API 仍返回 HTTP 200。恢复连接后返回 `ok`。
+
 `search` profile 默认仅在 `127.0.0.1:28108` 发布 Typesense。用 `TYPESENSE_PORT` 和 `TYPESENSE_API_KEY` 覆盖本地端口与密钥。启动与契约命令见 [本地 Typesense 指南](../../../deploy/README.md#typesense-search-profile)。
 
 `analytics` profile 初始数据库和本地用户为 `mp_analytics`，本地占位口令为 `local_dev_only`。使用 `CLICKHOUSE_TAG` 覆盖镜像标签，使用 `CLICKHOUSE_HTTP_PORT` 和 `CLICKHOUSE_NATIVE_PORT` 覆盖端口。启动和契约测试命令见 [本地 ClickHouse 指南](../../../deploy/README.md#clickhouse-analytics-profile)。镜像参数见 [ClickHouse 官方镜像](https://hub.docker.com/r/clickhouse/clickhouse-server/)。

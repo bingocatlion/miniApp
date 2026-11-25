@@ -113,7 +113,6 @@ mod repository;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod cache;
 
-#[cfg(feature = "mq-nats")]
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod mq;
 
@@ -443,6 +442,13 @@ async fn main() -> std::io::Result<()> {
 
     let adapters = match config::adapters::validate(&app_config, &role_set) {
         Ok(backend) => backend,
+        Err(error) => {
+            eprintln!("startup failed: {error}");
+            std::process::exit(2);
+        }
+    };
+    let platform_bus = match mq::PlatformBus::from_env(adapters.mq) {
+        Ok(bus) => Arc::new(bus),
         Err(error) => {
             eprintln!("startup failed: {error}");
             std::process::exit(2);
@@ -903,6 +909,7 @@ async fn main() -> std::io::Result<()> {
         probes.push(health::audit_probe(audit_manager.clone()));
         probes.push(health::storage_probe(file_service.clone()));
         probes.push(redis_probe);
+        probes.push(startup::mq_readiness_probe(platform_bus.clone()));
         #[cfg(not(any(feature = "search-typesense", feature = "search-meilisearch")))]
         probes.push(health::disabled_probe("search"));
         #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
@@ -988,6 +995,7 @@ async fn main() -> std::io::Result<()> {
         // 健康面：live / ready 所有角色都挂；metrics 受 MONITORING_ENABLED 控制
         app = app
             .app_data(web::Data::new(health_probes.clone()))
+            .app_data(web::Data::from(platform_bus.clone()))
             .app_data(web::Data::new(http_shutdown_state.clone()))
             .configure(health::configure);
 

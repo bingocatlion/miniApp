@@ -3,7 +3,7 @@
 //! Migration S2 removed the Kafka / Redpanda / Fluvio / Iggy / RobustMQ backends; the node bus is NATS only
 //! (feature `mq-nats`, backend-copy-plan §2.6). The test runs against the throwaway NATS (JetStream) server of
 //! `MP_TEST_ENV_NATS=1 scripts/migrate/test-env.sh run -- ...`; a missing `MP_TEST_NATS_URL` fails it instead of
-//! skipping it (AI-TDD strict mode). Without `mq-nats` this target has no tests (the `mq` module is not compiled).
+//! skipping it (AI-TDD strict mode). Without `mq-nats` this target has no tests because the NATS adapter is unavailable.
 
 #![cfg(feature = "mq-nats")]
 

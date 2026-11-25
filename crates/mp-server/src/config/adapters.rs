@@ -155,6 +155,7 @@ pub(super) fn apply_selectors(source: &Config, app: &mut AppConfig) {
 pub struct ValidatedAdapters {
     pub analytics: AnalyticsBackend,
     pub search: Option<SearchBackend>,
+    pub mq: crate::mq::MqBackend,
 }
 
 /// A configuration error reported before server dependencies are initialized.
@@ -181,15 +182,22 @@ pub fn validate(
     config: &AppConfig,
     roles: &RoleSet,
 ) -> Result<ValidatedAdapters, AdapterConfigError> {
-    validate_platform_adapters(&config.adapters)?;
+    let mq = validate_platform_adapters(&config.adapters)?;
     let search = validate_search(&config.adapters.search.backend)?;
     let analytics = validate_analytics(&config.adapters.analytics.backend, roles)?;
-    tracing::debug!(?search, ?analytics, "validated adapter selectors");
-    Ok(ValidatedAdapters { analytics, search })
+    tracing::debug!(?search, ?analytics, %mq, "validated adapter selectors");
+    Ok(ValidatedAdapters {
+        analytics,
+        search,
+        mq,
+    })
 }
 
 /// Checks the storage, cache, bus and audit selectors without starting their clients.
-fn validate_platform_adapters(config: &AdaptersConfig) -> Result<(), AdapterConfigError> {
+fn validate_platform_adapters(
+    config: &AdaptersConfig,
+) -> Result<crate::mq::MqBackend, AdapterConfigError> {
+    use crate::mq::MqBackend;
     let storage = StorageModeConfig::from_backend(&config.storage.backend).ok_or(
         AdapterConfigError::InvalidSelector {
             key: "STORAGE_BACKEND",
@@ -217,16 +225,19 @@ fn validate_platform_adapters(config: &AdaptersConfig) -> Result<(), AdapterConf
             })
         }
     }
-    match config.mq.backend.to_ascii_lowercase().as_str() {
-        "basu" => {}
-        "nats" => require_feature("MQ_BACKEND", "mq-nats", cfg!(feature = "mq-nats"))?,
+    let mq = match config.mq.backend.to_ascii_lowercase().as_str() {
+        "basu" => MqBackend::Basu,
+        "nats" => {
+            require_feature("MQ_BACKEND", "mq-nats", cfg!(feature = "mq-nats"))?;
+            MqBackend::Nats
+        }
         _ => {
             return Err(AdapterConfigError::InvalidSelector {
                 key: "MQ_BACKEND",
                 allowed: "basu or nats",
             })
         }
-    }
+    };
     let audit = AuditLogBackend::from_str(&config.audit.backend).ok_or(
         AdapterConfigError::InvalidSelector {
             key: "AUDIT_BACKEND",
@@ -240,7 +251,7 @@ fn validate_platform_adapters(config: &AdaptersConfig) -> Result<(), AdapterConf
             cfg!(feature = "diesel-backend"),
         )?;
     }
-    Ok(())
+    Ok(mq)
 }
 
 /// Names the required Cargo feature when the selected platform adapter is unavailable.

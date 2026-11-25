@@ -54,7 +54,8 @@
   - `test-env.sh run` 的原生 Redis 7.4、8.12 两轮各通过三拓扑契约，覆盖全部 cluster 主节点和跨节点发布订阅。容器执行已接入 CI，当前 Docker daemon 无响应且远端 Rust 工作流处于手动禁用状态，容器执行仍待实跑。
 
 ## 6. 消息总线（第 12 周，BE2）
-- [ ] 6.1 `MQ_BACKEND` 选择与 `mq-nats` 校验接入 `adapters::validate`，NATS 不可达就绪 degraded；验证：L2 未编译 `mq-nats` 配置 nats 启动失败
+- [x] 6.1 `MQ_BACKEND` 选择与 `mq-nats` 校验接入 `adapters::validate`，NATS 不可达就绪 degraded；验证：L2 未编译 `mq-nats` 配置 nats 启动失败
+  - 真实 API 在未编译 `mq-nats` 时以 2 退出并指明缺失特性，默认 Basu 报告 `ok`。启用 NATS 后，同一 API 进程在离线、恢复、断连和重连时通过 `checks.mq` 报告对应状态，HTTP 始终为 200。
 - [ ] 6.2 依赖 f2 任务 4.3，把上游 `mq/tests.rs`、`mq_integration_test` 改写为工厂化 `tests/contract/mq.rs`（主题、单发 / 批量、订阅顺序、消费组单消费者、ack / nack、健康检查、basu 跨进程不可见）；验证：`--features mq-nats` 下 basu 与 nats 容器全绿
 - [ ] 6.3 发送重试按配置指数退避并计数 `mp_mq_send_failures_total{backend}`；验证：L1 NATS 停机、`max_retries=3` 共尝试 4 次并计数 1
 - [ ] 6.4 在 `docs/` 架构说明中写明"总线只承载可丢失通知，业务事件走 outbox"并列出当前总线主题；验证：L2 `should_project_search_after_crash_before_bus_delivery` 通过且文档链接检查通过

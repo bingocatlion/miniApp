@@ -118,8 +118,7 @@ pub mod cache;
 pub mod search;
 pub mod search_index;
 
-// 消息队列模块 (可选)
-#[cfg(feature = "mq-nats")]
+// Basu is built into every server. NATS is selected by the mq-nats feature.
 pub mod mq;
 
 // 存储模块

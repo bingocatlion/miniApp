@@ -27,12 +27,14 @@ impl NatsAdapter {
     pub async fn new(config: &MqConfig) -> MqResult<Self> {
         let nats_config = &config.nats;
 
-        let mut options = ConnectOptions::new().name(
-            config
-                .client_id
-                .clone()
-                .unwrap_or_else(|| "uak-backend".to_string()),
-        );
+        let mut options = ConnectOptions::new()
+            .connection_timeout(config.connect_timeout())
+            .name(
+                config
+                    .client_id
+                    .clone()
+                    .unwrap_or_else(|| "uak-backend".to_string()),
+            );
 
         if let Some(user) = &config.username {
             if let Some(pass) = &config.password {

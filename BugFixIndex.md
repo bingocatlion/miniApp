@@ -54,3 +54,4 @@
 | 2026-11-25 | BF-20261125-20 | 已选 Redis 缓存在就绪接口仍显示禁用 | mp-server 启动与就绪 | 启动只验证 feature，未使用 Redis 连接配置，也未注册探针 | Redis 启动配置与真实进程就绪契约 | [详情](docs/bugfix/BugFix-20261125-redis-readiness-wiring.md) |
 | 2026-11-25 | BF-20261125-21 | 搜索墓碑未使用部署配置的 Redis 前缀 | 搜索投递与重建 | 两个 worker 直接将逻辑键发送给 Redis | 双引擎真实搜索投递及重建契约 | [详情](docs/bugfix/BugFix-20261125-search-cache-keyspace.md) |
 | 2026-11-25 | BF-20261125-22 | Redis 限流窗口耗尽时回落到进程内限流 | HTTP 与协议网关 | Redis 脚本将有序集合成员误当作时间戳 | `redis_rate_limit_contract_test` | [详情](docs/bugfix/BugFix-20261125-redis-rate-window-score.md) |
+| 2026-11-25 | BF-20261125-23 | 平台总线选择后缺少就绪状态 | mp-server 启动与就绪 | 只校验选择与 feature，未将总线接入服务和探针 | NATS 与 Basu 真实进程启动、断连和恢复契约 | [详情](docs/bugfix/BugFix-20261125-mq-readiness-wiring.md) |

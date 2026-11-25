@@ -6,7 +6,6 @@ mod pg_test_db;
 
 use std::{
     fs,
-    path::Path,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
@@ -14,94 +13,17 @@ use std::{
     time::Duration,
 };
 
-use diesel::{
-    connection::SimpleConnection, sql_query, sql_types::Text, Connection, PgConnection, RunQueryDsl,
-};
+#[path = "support/adapter_startup.rs"]
+mod adapter_startup;
+
+use adapter_startup::{serving_database, spawn_server};
 use tokio::net::{TcpListener, TcpStream};
-
-/// Opens a restricted serving database whose schema and migration receipts agree.
-fn serving_database() -> String {
-    let url = pg_test_db::fresh_database_url("redis_startup_runtime");
-    let mut admin = PgConnection::establish(&url).unwrap();
-    admin
-        .batch_execute(concat!(
-            "DO $$ BEGIN CREATE ROLE mp_redis_probe_contract LOGIN; ",
-            "EXCEPTION WHEN duplicate_object THEN NULL; END $$; ",
-            "GRANT mp_identity_readonly TO mp_redis_probe_contract; ",
-            "CREATE TABLE public.__diesel_schema_migrations (",
-            "version varchar(50) PRIMARY KEY, run_on timestamp NOT NULL DEFAULT now()); ",
-            "GRANT SELECT ON public.__diesel_schema_migrations TO mp_redis_probe_contract;"
-        ))
-        .unwrap();
-    for (path, _) in mp_migrations::embedded::EMBEDDED_FILES {
-        let Some((set, name)) = path
-            .strip_suffix("/up.sql")
-            .and_then(|name| name.split_once('/'))
-        else {
-            continue;
-        };
-        if set == "im" && !cfg!(feature = "im") {
-            continue;
-        }
-        sql_query("INSERT INTO public.__diesel_schema_migrations(version) VALUES ($1)")
-            .bind::<Text, _>(name.split_once('_').unwrap().0.replace('-', ""))
-            .execute(&mut admin)
-            .unwrap();
-    }
-    let mut runtime = reqwest::Url::parse(&url).unwrap();
-    runtime.set_username("mp_redis_probe_contract").unwrap();
-    runtime.set_password(None).unwrap();
-    runtime.to_string()
-}
-
-/// Boots the isolated API process with the selected Redis endpoint.
-fn spawn_server(
-    directory: &Path,
-    database_url: &str,
-    redis_url: &str,
-    redis_mode: &str,
-    port: u16,
-) -> tokio::process::Child {
-    let project = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let locales = directory.join("locales");
-    fs::create_dir(&locales).unwrap();
-    for name in ["zh-CN.toml", "en-US.toml", "ja-JP.toml"] {
-        fs::copy(project.join("locales").join(name), locales.join(name)).unwrap();
-    }
-    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_mp-server"));
-    command
-        .env_clear()
-        .current_dir(directory)
-        .env("DATABASE_URL", database_url)
-        .env("CASBIN_MODEL_PATH", project.join("casbin/model.conf"))
-        .env("MP_ROLE", "api")
-        .env("AUDIT_BACKEND", "none")
-        .env("STORAGE_BACKEND", "local")
-        .env("CACHE_BACKEND", "redis")
-        .env("REDIS_URL", redis_url)
-        .env("REDIS_MODE", redis_mode)
-        .args(["--log-level", "debug"])
-        .args(["serve", "--host", "127.0.0.1", "--port", &port.to_string()])
-        .stdout(fs::File::create(directory.join("stdout.log")).unwrap())
-        .stderr(fs::File::create(directory.join("stderr.log")).unwrap())
-        .kill_on_drop(true);
-    for name in [
-        "DYLD_LIBRARY_PATH",
-        "DYLD_FALLBACK_LIBRARY_PATH",
-        "LD_LIBRARY_PATH",
-    ] {
-        if let Some(value) = std::env::var_os(name) {
-            command.env(name, value);
-        }
-    }
-    command.spawn().unwrap()
-}
 
 /// A real server stays ready when Redis starts offline, then sees a real Redis PING recover.
 #[tokio::test]
 async fn should_serve_degraded_and_recover_when_redis_becomes_reachable() {
     // given
-    let database_url = serving_database();
+    let database_url = serving_database("redis_startup_runtime");
     let fixture = std::env::var("MP_TEST_REDIS_URL")
         .or_else(|_| std::env::var("REDIS_URL"))
         .expect("isolated Redis fixture");
@@ -135,7 +57,16 @@ async fn should_serve_degraded_and_recover_when_redis_becomes_reachable() {
         .local_addr()
         .unwrap()
         .port();
-    let mut server = spawn_server(dir.path(), &database_url, redis_url.as_str(), &mode, port);
+    let mut server = spawn_server(
+        dir.path(),
+        &database_url,
+        port,
+        &[
+            ("CACHE_BACKEND", "redis"),
+            ("REDIS_URL", redis_url.as_str()),
+            ("REDIS_MODE", &mode),
+        ],
+    );
     let endpoint = format!("http://127.0.0.1:{port}/api/v1/health/ready");
     let client = reqwest::Client::new();
 

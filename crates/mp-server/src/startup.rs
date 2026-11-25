@@ -2,6 +2,24 @@
 
 use std::io;
 
+/// A missing broker degrades readiness without blocking HTTP traffic.
+pub fn mq_readiness_probe(
+    bus: std::sync::Arc<crate::mq::PlatformBus>,
+) -> std::sync::Arc<dyn crate::health::ReadinessProbe> {
+    use crate::health::{FnProbe, ProbeState};
+    use std::sync::Arc;
+
+    Arc::new(FnProbe::new("mq", move || {
+        let bus = bus.clone();
+        Box::pin(async move {
+            match bus.health_check().await {
+                Ok(status) if status.healthy => ProbeState::Ok,
+                _ => ProbeState::Down("message bus unavailable".into()),
+            }
+        })
+    }))
+}
+
 /// Validates the Redis topology up front and checks reachability only through readiness.
 #[cfg(feature = "redis-cache")]
 pub fn redis_readiness_probe(

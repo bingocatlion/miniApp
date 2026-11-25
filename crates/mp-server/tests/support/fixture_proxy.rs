@@ -7,12 +7,17 @@ pub struct FixtureProxy {
 impl FixtureProxy {
     /// Opens a dedicated address so the test can disconnect one dependency independently.
     pub async fn start(upstream: std::net::SocketAddr) -> Self {
+        Self::start_at(([127, 0, 0, 1], 0).into(), upstream).await
+    }
+
+    /// Open a chosen address so the test can restore a disconnected endpoint.
+    pub async fn start_at(address: std::net::SocketAddr, upstream: std::net::SocketAddr) -> Self {
         use tokio::{
             io::copy_bidirectional,
             net::{TcpListener, TcpStream},
             task::JoinSet,
         };
-        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let listener = TcpListener::bind(address).await.unwrap();
         let address = listener.local_addr().unwrap();
         let task = tokio::spawn(async move {
             let mut connections = JoinSet::new();

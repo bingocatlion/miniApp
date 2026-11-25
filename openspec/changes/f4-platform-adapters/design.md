@@ -32,6 +32,8 @@
 
 选择 Redis 缓存时复用 `RedisMode` 解析部署模式，`REDIS_URL` 为必填种子地址。客户端在启动阶段校验静态配置。就绪探针按选定模式连接并 PING，断线报告 `degraded`，其他必需检查通过时维持 HTTP 200。`CACHE_BACKEND=none` 的探针报告 `disabled`。
 
+`adapters::validate` 返回已校验的总线配置，进程用它创建共享的 `PlatformBus`。默认 Basu 编译进所有服务，`MQ_BACKEND=nats` 需要 `mq-nats`，并从 `NATS_URL` 读取地址。NATS 实例使用 Core NATS。连接在首次需要总线时建立，连接失败可以重试，当前进程不因此退出。`checks.mq` 报告连接状态，NATS 不可达时返回 `degraded` 并维持 HTTP 200。
+
 `mp-infra` 的缓存入口用 `CacheKeyspace` 将逻辑键的第一个 `mp:` 替换为部署前缀。`CacheConnection` 检验键和 TTL 后才发送缓存写入。写入使用同一条 Redis 命令携带值和过期时间，避免分两条命令时留下永久键。
 
 HTTP 与协议网关的 Redis 限流共享 `RedisSlidingWindow`。它按部署前缀解析逻辑键，在一个 Redis 脚本里校验窗口、记录准入与设置过期时间。超额时根据最早请求的分数返回重试间隔。

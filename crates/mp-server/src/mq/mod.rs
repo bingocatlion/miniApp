@@ -1,6 +1,6 @@
 //! 通用消息队列服务抽象层
 //!
-//! 支持 Fluvio、Iggy、RobustMQ、Kafka、Redpanda 和 NATS 作为可插拔后端，提供统一的 API 接口。
+//! 当前平台可选进程内 Basu 与启用 `mq-nats` 时的 NATS，共用消息 API。
 //!
 //! # 特性
 //!
@@ -39,7 +39,7 @@
 //!
 //! // 创建配置
 //! let config = MqConfig::builder()
-//!     .backend(MqBackend::Kafka)
+//!     .backend(MqBackend::Basu)
 //!     .endpoint("localhost:9092")
 //!     .build()?;
 //!
@@ -80,6 +80,7 @@ mod config;
 mod error;
 mod message;
 mod metrics;
+mod platform;
 mod retry;
 mod traits;
 
@@ -108,6 +109,7 @@ pub use message::{
 };
 
 pub use client::{MqClient, MqClientBuilder, SubscriptionHandle};
+pub use platform::PlatformBus;
 
 pub use retry::{ExponentialBackoff, FixedDelay, NoRetry, RetryExecutor, RetryStrategy};
 
