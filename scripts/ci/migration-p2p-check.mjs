@@ -6,7 +6,16 @@ import { join, posix } from 'node:path';
 
 export const FORBIDDEN = /(^|_)create_p2p_(mailbox_items|peers)$/;
 export const MIGRATION_DIRS = ['db/migrations', 'crates/mp-server/migrations', 'crates/mp-server/migrations-im'];
-const P2P_SQL = /\bp2p_[a-z0-9_]+\b/i;
+const P2P_SQL = /\bp2p_[a-z0-9_]+\b/gi;
+const DEVICE_AUTHORITY_MIGRATION = 'db/migrations/core/2026-11-25-000046_0046_device_certificate_authority/up.sql';
+
+/** The locked device authority returns one policy flag. Keep scanning its remaining identifiers. */
+function hasP2pStorageSql(path, sql) {
+  for (const [identifier] of sql.matchAll(P2P_SQL)) {
+    if (path !== DEVICE_AUTHORITY_MIGRATION || identifier.toLowerCase() !== 'p2p_disabled') return true;
+  }
+  return false;
+}
 
 /** Checks both historical migration names and SQL outside the canonical IM set. */
 function scan(root, directory, hits) {
@@ -18,7 +27,7 @@ function scan(root, directory, hits) {
       if (FORBIDDEN.test(entry.name)) hits.add(path);
       scan(root, path, hits);
     } else if (entry.isFile() && entry.name.endsWith('.sql') && !path.startsWith('db/migrations/im/')) {
-      if (P2P_SQL.test(readFileSync(join(root, path), 'utf8'))) hits.add(path);
+      if (hasP2pStorageSql(path, readFileSync(join(root, path), 'utf8'))) hits.add(path);
     }
   }
 }
