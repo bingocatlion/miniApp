@@ -93,3 +93,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 复用 zymi-windows 的 `P2P_CALL_*` 解析与缺少 TURN URL 时的清空规则。ICE RPC 将 TTL 转成现有 wire 字段 `expires_at`，换算或计算过期时间溢出时使用 600 秒。
 - RED 用 `i64::MAX` 触发 `attempt to multiply with overflow`。GREEN 为 P2P 调用目标 18 项通过，涵盖有或无 TURN、账号校验和异常 TTL。记录见 [BF-20261125-37](../bugfix/BugFix-20261125-p2p-ice-expiry-overflow.md)。
 - F5 完成 6/58。设备证书校验、邮箱租户隔离与真实客户端联调继续按各自任务跟踪。
+
+## 2026-11-25 · 1.3 IM 凭据与 P2P 契约
+
+- `node scripts/gen-sdk.mjs --check` 验证生成物与源契约一致。`oauth.im.credentials` 的路由、设备会话认证声明和完整 9 字段响应已核对。F5 需求及设计同步列出 `device_certificate`。
+- Cargo metadata 确认服务端现有 8 个 P2P 测试目标均由 `im` 管理。`ab_im_p2p` 已列入数据库设计；迁移与仓储接入仍归 7.1。F5 完成 7/58。
+- 复核 ADR-0001 时发现 IM 设备号派生规则冲突。ADR 指定租户密钥 HMAC，D5 和当前未启用的登记实现使用 SHA-256。已将选择提交确认，凭据签发依赖最终规则。
