@@ -40,7 +40,11 @@ fn first_sync_fixture(label: &str, device_id: i64) -> (String, Uuid, Uuid) {
          VALUES ('{tenant}', 7, 10, {device_id}, {high} + 24, {high} + 17),
                 ('{tenant}', 7, 20, {device_id}, 3, 2),
                 ('{tenant}', 9, 10, {device_id}, 5, 4),
-                ('{foreign}', 8, 10, {device_id}, 7, 6);"
+                ('{foreign}', 8, 10, {device_id}, 7, 6);
+         INSERT INTO ab_im.im_qts_entries
+             (tenant_id, app_id, user_id, device_id, qts, kind, gap, date_ms, expires_at)
+         VALUES ('{tenant}', 7, 10, {device_id}, {high} + 18, 3, decode('0801', 'hex'), 101, now() + interval '1 day'),
+                ('{tenant}', 7, 10, {device_id}, {high} + 20, 3, decode('0802', 'hex'), 102, now() + interval '1 day');"
     ))
     .unwrap();
     (url, tenant, foreign)
@@ -129,7 +133,8 @@ fn first_sync_returns_wide_positions_in_scope() {
 async fn negotiated_get_state_reads_postgres_positions_and_records_the_baseline() {
     use diesel::r2d2::{ConnectionManager, Pool};
     use im_protocol::protocol::{
-        api_response, updates_state, ApiMethodId, ApiRequest, UpdatesGetStateResponse,
+        api_response, updates_state, ApiMethodId, ApiRequest, MessagesGetInboxRequest,
+        MessagesGetInboxResponse, UpdatesGetStateResponse,
     };
     use im_protocol::server::{
         InMemoryServerStorage, MessageServer, ServerConfig, ServerKeyManager,
@@ -140,7 +145,14 @@ async fn negotiated_get_state_reads_postgres_positions_and_records_the_baseline(
         ClientEndpoint, ClientHandshakeConfig, SealingConnection, ServerKeySet, TransportKind,
     };
     use mp_server::messaging::{
-        update_state::UpdateStateManager, updates_handlers::UpdatesGetStateHandler,
+        gateway::{
+            audit::GatewayAuditLogger,
+            method_registry::MethodRegistry,
+            rate_limiter::{RateLimitConfig, RateLimiter},
+        },
+        messages_stub_handlers::register_messages_with_envelope_inbox,
+        update_state::UpdateStateManager,
+        updates_handlers::UpdatesGetStateHandler,
     };
     use mp_server::updates::{config::UpdatesConfig, manager::UpdatesManager};
     use prost::Message;
@@ -175,11 +187,37 @@ async fn negotiated_get_state_reads_postgres_positions_and_records_the_baseline(
     server.rpc_server_mut().register_handler(Box::new(
         UpdatesGetStateHandler::new(Arc::clone(&manager)).with_envelope_pool(pool.clone()),
     ));
+    let mut registry = MethodRegistry::new(
+        Arc::new(RateLimiter::new(RateLimitConfig::default())),
+        Arc::new(GatewayAuditLogger::new()),
+    );
+    register_messages_with_envelope_inbox(&mut registry, pool.clone());
+    let inbox_method = ApiMethodId::ApiMessagesGetInbox as i32;
+    let meta = registry.get_meta(inbox_method).unwrap();
+    assert!(meta.requires_auth);
+    assert!(!meta.mutating);
+    let inbox_handler = registry
+        .take_handlers()
+        .into_iter()
+        .find(|handler| handler.method_id() == inbox_method)
+        .unwrap();
+    server.rpc_server_mut().register_handler(inbox_handler);
     let request = ApiRequest {
         request_id: 1,
         method_id: ApiMethodId::ApiUpdatesGetstate as i32,
         app_id: 7,
         ..Default::default()
+    };
+    let high = 1_i64 << 32;
+    let inbox = ApiRequest {
+        request_id: 2,
+        method_id: inbox_method,
+        params: MessagesGetInboxRequest {
+            after_qts: high + 17,
+            limit: 1,
+        }
+        .encode_to_vec(),
+        ..request.clone()
     };
 
     for (connection_id, protocol_session_id, v2) in
@@ -238,6 +276,18 @@ async fn negotiated_get_state_reads_postgres_positions_and_records_the_baseline(
                 tenant.to_string(),
             )
             .unwrap();
+        let prior = server
+            .dispatch_connection_request(
+                connection_id,
+                device_id,
+                protocol_session_id,
+                inbox.clone(),
+            )
+            .await;
+        let Some(api_response::Result::Error(error)) = prior.result else {
+            panic!("inbox page returned before the connection synchronized");
+        };
+        assert_eq!(error.code, if v2 { 428 } else { 501 });
         let response = server
             .dispatch_connection_request(
                 connection_id,
@@ -247,6 +297,57 @@ async fn negotiated_get_state_reads_postgres_positions_and_records_the_baseline(
             )
             .await;
         assert!(response.success, "{response:?}");
+        if v2 {
+            let connection = server
+                .online_registry()
+                .get_connection_context(connection_id)
+                .unwrap();
+            assert!(connection.record_enqueued_inbox_response(&request, &response));
+            let page = server
+                .dispatch_connection_request(
+                    connection_id,
+                    device_id,
+                    protocol_session_id,
+                    inbox.clone(),
+                )
+                .await;
+            assert!(page.success, "{page:?}");
+            assert!(connection.record_enqueued_inbox_response(&inbox, &page));
+            let Some(api_response::Result::Data(bytes)) = page.result else {
+                panic!("missing inbox data");
+            };
+            let page = MessagesGetInboxResponse::decode(bytes.as_slice()).unwrap();
+            assert_eq!(
+                (page.covered_qts, page.head_qts, page.has_more),
+                (high + 18, high + 24, true)
+            );
+            assert_eq!(page.entries.len(), 1);
+            assert_eq!(page.entries[0].qts, high + 18);
+            assert_eq!(connection.delivered_inbox_qts(), Some(high + 18));
+
+            let ahead = server
+                .dispatch_connection_request(
+                    connection_id,
+                    device_id,
+                    protocol_session_id,
+                    ApiRequest {
+                        request_id: 3,
+                        params: MessagesGetInboxRequest {
+                            after_qts: high + 25,
+                            limit: 1,
+                        }
+                        .encode_to_vec(),
+                        ..inbox.clone()
+                    },
+                )
+                .await;
+            let Some(api_response::Result::Error(error)) = ahead.result else {
+                panic!("inbox accepted a position beyond the head");
+            };
+            assert_eq!(error.code, 400);
+            assert!(error.message.ends_with("SYNC_POSITION_AHEAD"));
+            assert_eq!(connection.delivered_inbox_qts(), Some(high + 18));
+        }
         let Some(api_response::Result::Data(bytes)) = response.result else {
             panic!("missing getState data");
         };
@@ -261,7 +362,6 @@ async fn negotiated_get_state_reads_postgres_positions_and_records_the_baseline(
         assert_eq!(legacy.has_im_state, v2);
         if v2 {
             let positions = state.sync_state.expect("negotiated v2 sync state");
-            let high = 1_i64 << 32;
             assert_eq!(
                 (positions.pts, positions.seq, positions.qts),
                 (high + 33, high + 28, high + 17)

@@ -999,6 +999,17 @@ impl ProtocolServer {
             &mut registry,
             db_manager.tenant_app_mapping_repository(),
         );
+        #[cfg(feature = "diesel-backend")]
+        match db_manager.diesel_pool() {
+            Some(pool) => {
+                crate::messaging::messages_stub_handlers::register_messages_with_envelope_inbox(
+                    &mut registry,
+                    pool.clone(),
+                )
+            }
+            None => register_messages_unsupported_handlers(&mut registry),
+        }
+        #[cfg(not(feature = "diesel-backend"))]
         register_messages_unsupported_handlers(&mut registry);
         register_misc_unsupported_handlers_except(&mut registry, &[]);
 

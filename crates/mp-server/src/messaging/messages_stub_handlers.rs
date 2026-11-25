@@ -39,8 +39,26 @@ impl RpcHandler for MessagesNotImplementedHandler {
     }
 }
 
+/// Registers the messages family with the PostgreSQL envelope inbox runtime.
+#[cfg(feature = "diesel-backend")]
+pub fn register_messages_with_envelope_inbox(
+    registry: &mut MethodRegistry,
+    pool: crate::db::DbPool,
+) {
+    let inbox = super::envelope_inbox_handlers::MessagesGetInboxHandler::new(pool);
+    register_messages_handlers(registry, Some(Box::new(inbox)));
+}
+
 /// Registers explicit unavailable responses for message methods that lack business handlers.
 pub fn register_messages_unsupported_handlers(registry: &mut MethodRegistry) {
+    register_messages_handlers(registry, None);
+}
+
+/// Registers each catalog method once, using the inbox implementation when supplied.
+fn register_messages_handlers(
+    registry: &mut MethodRegistry,
+    mut inbox: Option<Box<dyn RpcHandler>>,
+) {
     let methods: Vec<(i32, &'static str)> = vec![
         (
             ApiMethodId::ApiMessagesAccepturlauth as i32,
@@ -620,6 +638,12 @@ pub fn register_messages_unsupported_handlers(registry: &mut MethodRegistry) {
     for (method_id, method_name) in methods {
         let descriptor = find_method_descriptor(method_id)
             .expect("Messages stub method must have a gateway descriptor");
+        let handler = if method_id == ApiMethodId::ApiMessagesGetInbox as i32 {
+            inbox.take()
+        } else {
+            None
+        }
+        .unwrap_or_else(|| Box::new(MessagesNotImplementedHandler::new(method_id, method_name)));
         registry.register(
             MethodMeta {
                 method_id,
@@ -628,7 +652,7 @@ pub fn register_messages_unsupported_handlers(registry: &mut MethodRegistry) {
                 requires_auth: descriptor.requires_auth(),
                 revoke_time_limit: None,
             },
-            Box::new(MessagesNotImplementedHandler::new(method_id, method_name)),
+            handler,
         );
     }
 }
