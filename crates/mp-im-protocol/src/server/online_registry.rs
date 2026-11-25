@@ -146,17 +146,18 @@ impl ConnectionContext {
             && self.delivered_inbox_qts.fetch_max(qts, Ordering::AcqRel) < qts
     }
 
-    /// Records the covered position of a successful inbox response after wire2 enqueue.
+    /// Initializes or advances the inbox position after a successful wire2 response is enqueued.
     pub fn record_enqueued_inbox_response(
         &self,
         request: &crate::protocol::ApiRequest,
         response: &crate::protocol::ApiResponse,
     ) -> bool {
-        use crate::protocol::{api_response, ApiMethodId, MessagesGetInboxResponse};
+        use crate::protocol::{
+            api_response, ApiMethodId, MessagesGetInboxResponse, UpdatesGetStateResponse,
+        };
         use prost::Message;
 
-        if request.method_id != ApiMethodId::ApiMessagesGetInbox as i32
-            || !response.success
+        if !response.success
             || response.request_id != request.request_id
             || self.app_id != Some(response.app_id)
             || (request.app_id != 0 && request.app_id != response.app_id)
@@ -167,13 +168,20 @@ impl ConnectionContext {
         let Some(api_response::Result::Data(data)) = &response.result else {
             return false;
         };
-        let Ok(page) = MessagesGetInboxResponse::decode(data.as_slice()) else {
-            return false;
-        };
-        if page.covered_qts > page.head_qts {
-            return false;
+        match ApiMethodId::try_from(request.method_id) {
+            Ok(ApiMethodId::ApiUpdatesGetstate) => UpdatesGetStateResponse::decode(data.as_slice())
+                .ok()
+                .filter(|state| state.result.is_some())
+                .and_then(|state| state.sync_state)
+                .is_some_and(|state| self.initialize_inbox_delivery(state.qts)),
+            Ok(ApiMethodId::ApiMessagesGetInbox) => {
+                MessagesGetInboxResponse::decode(data.as_slice())
+                    .ok()
+                    .filter(|page| page.covered_qts <= page.head_qts)
+                    .is_some_and(|page| self.advance_inbox_delivery(page.covered_qts))
+            }
+            _ => false,
         }
-        self.advance_inbox_delivery(page.covered_qts)
     }
 
     /// Only authenticated main connections participate in device inbox delivery.
@@ -1551,6 +1559,71 @@ mod tests {
         assert!(context.record_enqueued_inbox_response(&request, &good));
         assert!(!context.record_enqueued_inbox_response(&request, &good));
         assert_eq!(context.delivered_inbox_qts(), Some(page.covered_qts));
+    }
+
+    /// Initialize a new connection from a successfully enqueued v2 state exactly once.
+    #[test]
+    fn only_the_first_enqueued_v2_state_initializes_inbox_delivery() {
+        use crate::protocol::{
+            api_response, ApiMethodId, ApiRequest, ApiResponse, SyncState, UpdatesGetStateResponse,
+            UpdatesState,
+        };
+        use prost::Message;
+
+        let registry = OnlineDeviceRegistry::new(OnlineRegistryConfig::default());
+        registry.register_device(create_test_context(42));
+        registry
+            .bind_authenticated_connection(
+                "conn-42",
+                42,
+                1,
+                700,
+                900,
+                "auth-session-a".to_string(),
+                "tenant-a".to_string(),
+            )
+            .unwrap();
+        registry
+            .mark_connection_role("conn-42", ConnectionRole::Normal)
+            .unwrap();
+        let context = registry.get_connection_context("conn-42").unwrap();
+        let request = ApiRequest {
+            request_id: 3,
+            method_id: ApiMethodId::ApiUpdatesGetstate as i32,
+            app_id: 900,
+            ..Default::default()
+        };
+        let response = |qts: Option<i64>| ApiResponse {
+            success: true,
+            request_id: request.request_id,
+            app_id: 900,
+            result: Some(api_response::Result::Data(
+                UpdatesGetStateResponse {
+                    result: Some(UpdatesState::default()),
+                    sync_state: qts.map(|qts| SyncState {
+                        qts,
+                        ..Default::default()
+                    }),
+                }
+                .encode_to_vec(),
+            )),
+            ..Default::default()
+        };
+
+        assert!(!context.record_enqueued_inbox_response(&request, &response(None)));
+        assert!(!context.record_enqueued_inbox_response(&request, &response(Some(-1))));
+        let qts = (1_i64 << 32) + 17;
+        let mut foreign = response(Some(qts));
+        foreign.app_id = 901;
+        assert!(!context.record_enqueued_inbox_response(&request, &foreign));
+        assert_eq!(context.delivered_inbox_qts(), None);
+
+        assert!(context.record_enqueued_inbox_response(&request, &response(Some(qts))));
+        assert_eq!(context.delivered_inbox_qts(), Some(qts));
+        assert!(context.advance_inbox_delivery(qts + 3));
+        assert!(!context.record_enqueued_inbox_response(&request, &response(Some(qts))));
+        assert!(!context.record_enqueued_inbox_response(&request, &response(Some(qts + 6))));
+        assert_eq!(context.delivered_inbox_qts(), Some(qts + 3));
     }
 
     #[test]

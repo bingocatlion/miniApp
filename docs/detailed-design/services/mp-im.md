@@ -152,6 +152,8 @@ InitConnection 从已认证的 RPC 上下文取得租户、app、用户与设备
 
 `UpdatesGetStateResponse` 的 `result` 保持字段 1。字段 2 `sync_state` 为协商信封 v2 后的 64 位位置预留。它可以表达例如 `seq=4294967324` 的账号位置。现有处理器继续只发送字段 1，v2 读数随能力协商接入。
 
+具备授权范围的主连接在成功入队含 `sync_state` 的 `updates.getState` 响应后，用其中的 `qts` 初始化本连接的已投递位置。后续收件箱页只推进该位置。重试 `getState` 沿用当前连接的已投递位置。
+
 ## 7a. 会话生命周期
 
 | from | 动作 | to | 副作用 |
