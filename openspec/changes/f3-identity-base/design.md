@@ -70,6 +70,8 @@ DD 只给出约束（`security/threat-model.md` TP-1：授权中心签发、可�
 
 PostgreSQL 查询由 `load_release_snapshot` 在 `TenantTx` 中执行。分发角色对跨域表只有快照字段的读权限，沿用表上的租户 RLS。查询关联同租户同小程序的活动发布、版本和包，仅返回同租户的已批准宿主绑定。每个槽位从所属包的 `app.ext.minDiminaVersion` 读取版本要求，允许 stable 和 candidate 具有不同的最低版本。
 
+快照缓存同时使用租户和小程序 ID 作为本地键，并核对 Redis 值中的两个 ID。moka 的按键计算串行化填充与本地失效。Redis 查询失败、超时或数据不匹配时读 PostgreSQL。显式失效删除共享键，再通过部署前缀下的 `mp:manifest:inval` 通知同行实例清除对应的本地条目。
+
 ### D-9 `packageUrl` 签名依赖 f4 的 `CdnSigner`
 
 `CdnSigner` trait 与 HMAC 实现由 f4 交付（f4 第 9–10 周先做）。f3 第 8–9 周先用 `StorageBackend::generate_presigned_download_url(…, 600)` 回落实现（`mp-dist.md` §6 的未配置 CDN 分支）跑通清单；`webBaseUrl` 前缀签名在 f4 的 `sign_prefix` 就绪后接入。

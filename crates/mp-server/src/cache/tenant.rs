@@ -29,6 +29,17 @@ impl TenantCache {
         connection.get(&key).await
     }
 
+    /// Remove an entry by domain and resource ID within this tenant.
+    pub async fn delete(
+        &self,
+        connection: &mut CacheConnection,
+        domain: &str,
+        resource_id: &str,
+    ) -> Result<(), CacheOperationError> {
+        let key = self.logical_key(domain, resource_id)?;
+        connection.delete(&key).await
+    }
+
     /// Store an entry by domain and resource ID with a positive TTL in seconds.
     pub async fn set(
         &self,

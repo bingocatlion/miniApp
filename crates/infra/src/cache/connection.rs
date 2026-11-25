@@ -1,5 +1,6 @@
 //! Sends only cache operations that have passed the cache key and expiry policies.
 
+use futures_util::StreamExt;
 use redis::{
     aio::{ConnectionLike, MultiplexedConnection},
     FromRedisValue,
@@ -27,6 +28,33 @@ impl CacheClient {
     pub async fn connect(&self) -> Result<CacheConnection, CacheOperationError> {
         let connection = self.client.get_multiplexed_async_connection().await?;
         Ok(CacheConnection::new(connection, self.keys.clone()))
+    }
+
+    /// Subscribe to an environment-scoped cache notification channel.
+    pub async fn subscribe(&self, logical: &str) -> Result<CacheSubscription, CacheOperationError> {
+        let channel = self.keys.key(logical)?;
+        let mut pubsub = self.client.get_async_pubsub().await?;
+        pubsub.subscribe(channel.as_str()).await?;
+        Ok(CacheSubscription(pubsub))
+    }
+}
+
+/// A received cache notification stream with scoped subscription.
+pub struct CacheSubscription(redis::aio::PubSub);
+
+impl CacheSubscription {
+    /// Receive the next binary payload, or `None` when the connection closes.
+    pub async fn next_payload(&mut self) -> Result<Option<Vec<u8>>, CacheOperationError> {
+        self.0
+            .on_message()
+            .next()
+            .await
+            .map(|message| {
+                message
+                    .get_payload::<Vec<u8>>()
+                    .map_err(CacheOperationError::from)
+            })
+            .transpose()
     }
 }
 
@@ -70,6 +98,31 @@ impl<C: ConnectionLike> CacheConnection<C> {
             .arg(key.as_str())
             .query_async(&mut self.transport)
             .await?)
+    }
+
+    /// Remove an entry using its logical name.
+    pub async fn delete(&mut self, logical: &str) -> Result<(), CacheOperationError> {
+        let key = self.keys.key(logical)?;
+        redis::cmd("DEL")
+            .arg(key.as_str())
+            .query_async::<i64>(&mut self.transport)
+            .await?;
+        Ok(())
+    }
+
+    /// Publish a notification to an environment-scoped channel.
+    pub async fn publish(
+        &mut self,
+        logical: &str,
+        payload: &[u8],
+    ) -> Result<(), CacheOperationError> {
+        let channel = self.keys.key(logical)?;
+        redis::cmd("PUBLISH")
+            .arg(channel.as_str())
+            .arg(payload)
+            .query_async::<i64>(&mut self.transport)
+            .await?;
+        Ok(())
     }
 
     /// Stores one value with an explicit expiration.

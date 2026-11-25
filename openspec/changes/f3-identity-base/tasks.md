@@ -88,8 +88,8 @@
 
 ## 11. 清单令牌与清单（第 9 周，BE2）
 - [ ] 11.1 实现 `ManifestToken` 中间件（`mp:mt:{hash}` 60s 正缓存、3404 五种 reason、3403、`last_used_at` 每分钟一次、忽略 `ts&sign`）；验证：MF-08 通过，MF-09 按 3404 断言（见 design.md 冲突说明）
-- [ ] 11.2 实现发布快照 `SnapshotReader`（moka 10s → Redis 300s → PG 单次 JOIN、单飞、`invalidate`）；验证：L1 `should_return_only_own_tenant_rows_under_rls` 与击穿单飞用例通过
-  - PostgreSQL 仓储已通过受限分发角色的租户隔离和活动槽位契约。进程内及 Redis 缓存、单飞与失效仍在本项跟踪。
+- [x] 11.2 实现发布快照 `SnapshotReader`（moka 10s → Redis 300s → PG 单次 JOIN、单飞、`invalidate`）；验证：L1 `should_return_only_own_tenant_rows_under_rls` 与击穿单飞用例通过
+  - 真实 PG17 和 Redis 验证了租户隔离、两级缓存的读取顺序、共享键 TTL、错租户数据回退与双读取器失效。并发测试验证同键冷读只加载一次，以及本地失效等待已开始的填充。
 - [ ] 11.3 实现 `bucket()` 与 `select_slot()` 并生成 20 组 golden 向量文件供 f6 跨语言比对；验证：MF-01 – MF-06 通过，`cargo mutants -p mp-dist -- bucket` 存活率 ≤ 10%
 - [ ] 11.4 实现清单状态判定顺序、dimina 过滤与回落、本地化名称、响应体与 `Cache-Control: no-store`；验证：MF-07、MF-10、MF-11 与 spec 别名回显用例通过
 - [ ] 11.5 `packageUrl` 与 Web `webBaseUrl` 先用存储预签名 600s 实现（CDN 签名切换由 f4 任务 3.5 完成）；验证：MF-12、MF-17 在预签名模式下通过

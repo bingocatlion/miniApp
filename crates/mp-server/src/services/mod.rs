@@ -42,6 +42,8 @@ pub mod message;
 pub mod moderation_report_outbox_dispatcher;
 #[cfg(all(feature = "scylla-backend", feature = "im"))]
 pub mod scylla_authorization_policy_repair_dispatcher;
+#[cfg(feature = "diesel-backend")]
+pub mod snapshot_reader;
 pub mod tenant;
 #[cfg(feature = "diesel-backend")]
 pub mod upload_session;

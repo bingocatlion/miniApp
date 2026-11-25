@@ -119,9 +119,11 @@ pub struct SlotRef { pub version_code: i64, pub version_name: String, pub storag
     pub size: i64, pub ratio: i32, pub min_dimina: Option<semver::Version> }
 ```
 
-读取：moka（10s，容量 100k）→ Redis `mp:{tenant}:manifest:{miniapp_id}`（300s）→ PG（`TenantTx::run`，一次 JOIN 查询 miniapp + active releases + versions + package_artifact + approved bindings + i18n）。失效见 `mp-release.md` §11。缓存击穿：同 key 单飞（moka `get_with`）。
+读取：moka（10s，容量 100k）→ Redis `mp:{tenant}:manifest:{miniapp_id}`（300s）→ PG（`TenantTx::run`，一次 JOIN 查询 miniapp + active releases + versions + package_artifact + approved bindings + i18n）。moka 的同键计算协调冷读和本进程失效。查无记录只在进程内保留 10 秒，数据库错误可由后续请求重试。失效见 `mp-release.md` §11。
 
 PG 入口 `load_release_snapshot(&mut conn, tenant_id, miniapp_id)?` 使用分发角色执行，返回 `Option<ReleaseSnapshot>`。快照含租户默认语言和两个活动槽位。槽位的 `min_dimina` 来自该槽位的包配置，缺少版本要求时为空。读取不存在或属于其他租户的小程序时返回 `None`。
+
+`SnapshotReader::new(pool)` 接收分发角色的 PostgreSQL 连接池。启用 Redis 时用 `with_redis(cache_client)` 绑定同一部署的缓存地址。调用 `reader.read(&context, miniapp_id).await?` 从请求租户读取发布快照。事务提交后调用 `reader.invalidate(&context, miniapp_id).await` 清除当前进程缓存，并删除共享键和发布通知。其他实例在 `subscribe_invalidations().await?` 完成订阅后，通过 `apply_next().await?` 处理通知和清除对应的本地条目。
 
 ## 6. CDN 签名 URL
 

@@ -5,7 +5,7 @@ use std::num::NonZeroU64;
 #[cfg(feature = "redis")]
 mod connection;
 #[cfg(feature = "redis")]
-pub use connection::{CacheClient, CacheConnection, CacheOperationError};
+pub use connection::{CacheClient, CacheConnection, CacheOperationError, CacheSubscription};
 #[cfg(feature = "redis")]
 mod sliding_window;
 #[cfg(feature = "redis")]

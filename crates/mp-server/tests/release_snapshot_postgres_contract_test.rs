@@ -85,7 +85,7 @@ fn seed_release(
 }
 
 /// Use a real login inheriting solely the distribution application role.
-fn distribution_login(url: &str, db: &mut PgConnection) -> PgConnection {
+fn distribution_url(url: &str, db: &mut PgConnection) -> reqwest::Url {
     let role = format!("dist_snapshot_{}", Uuid::new_v4().simple());
     db.batch_execute(&format!(
         "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS; GRANT mp_dist_app TO {role}"
@@ -94,7 +94,7 @@ fn distribution_login(url: &str, db: &mut PgConnection) -> PgConnection {
     let mut url = reqwest::Url::parse(url).unwrap();
     url.set_username(&role).unwrap();
     url.set_password(None).unwrap();
-    PgConnection::establish(url.as_str()).expect("connect as restricted distribution login")
+    url
 }
 
 /// Read actual projections with the deployment's distribution privileges and tenant RLS.
@@ -124,7 +124,7 @@ fn should_return_only_own_tenant_rows_under_rls() {
         ))
         .unwrap();
 
-    let mut reader = distribution_login(&url, &mut admin);
+    let mut reader = PgConnection::establish(distribution_url(&url, &mut admin).as_str()).unwrap();
     let own = load_release_snapshot(&mut reader, a.tenant, a.app)
         .expect("read under distribution role")
         .expect("own app");
@@ -182,7 +182,7 @@ fn should_keep_unreleased_apps_and_reject_invalid_slot_metadata() {
     let url = pg_test_db::fresh_database_url("snapshot_slots");
     let mut admin = PgConnection::establish(&url).unwrap();
     let app = seed_app(&mut admin, "fixture", 73001);
-    let mut reader = distribution_login(&url, &mut admin);
+    let mut reader = PgConnection::establish(distribution_url(&url, &mut admin).as_str()).unwrap();
     let snapshot = load_release_snapshot(&mut reader, app.tenant, app.app)
         .unwrap()
         .unwrap();
@@ -213,4 +213,109 @@ fn should_keep_unreleased_apps_and_reject_invalid_slot_metadata() {
         r#"{"app":{"ext":{"minDiminaVersion":"bad"}}}"#,
     );
     assert!(load_release_snapshot(&mut reader, app.tenant, app.app).is_err());
+}
+
+/// Check PG authority, Redis TTL and invalidation of another reader's process cache.
+#[cfg(feature = "redis-cache")]
+#[tokio::test]
+async fn should_read_both_cache_levels_and_evict_peer_after_invalidation() {
+    use diesel::r2d2::{ConnectionManager, Pool};
+    use mp_infra::{
+        cache::{CacheClient, CacheKeyspace},
+        redis_state::RedisStateClient,
+    };
+    use mp_server::{middleware::TenantContext, services::snapshot_reader::SnapshotReader};
+    use std::time::Duration;
+
+    let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+    let url = pg_test_db::fresh_database_url("release_snapshot_cache");
+    let mut admin = PgConnection::establish(&url).unwrap();
+    let a = seed_app(&mut admin, "a", 73001);
+    let b = seed_app(&mut admin, "b", 73002);
+    let pool = Pool::builder()
+        .max_size(2)
+        .build(ConnectionManager::new(
+            distribution_url(&url, &mut admin).as_str(),
+        ))
+        .unwrap();
+    let prefix = format!("mp:test:snapshots:{}:", Uuid::new_v4());
+    let keys = CacheKeyspace::new("test", Some(&prefix)).unwrap();
+    let redis = CacheClient::open(&redis_url, keys).unwrap();
+    let reader = SnapshotReader::new(pool.clone()).with_redis(redis.clone());
+    let peer = SnapshotReader::new(pool).with_redis(redis.clone());
+    let mut subscription = peer.subscribe_invalidations().await.unwrap().unwrap();
+    let context = |tenant_id| TenantContext {
+        tenant_id,
+        tenant_domain: "example.test".into(),
+        tenant_status: "active".into(),
+        is_system_admin: false,
+    };
+    let a_context = context(a.tenant);
+    let b_context = context(b.tenant);
+    let mut inspect = RedisStateClient::open(&redis_url)
+        .unwrap()
+        .connect()
+        .unwrap();
+    let key = format!("{prefix}{}:manifest:{}", a.tenant, a.app);
+    let foreign_key = format!("{prefix}{}:manifest:{}", b.tenant, a.app);
+
+    let initial = reader.read(&a_context, a.app).await.unwrap().unwrap();
+    assert_eq!(initial.default_name, "Default name");
+    assert!((290..=300).contains(&inspect.ttl(&key).unwrap()));
+    assert!(reader.read(&b_context, a.app).await.unwrap().is_none());
+    assert!(!inspect.exists(&foreign_key).unwrap());
+    // A valid serialized value cached under the wrong tenant is discarded.
+    let encoded = serde_json::to_vec(initial.as_ref()).unwrap();
+    let mut connection = redis.connect().await.unwrap();
+    connection
+        .set(
+            &format!("mp:{}:manifest:{}", b.tenant, a.app),
+            &encoded,
+            Some(300),
+        )
+        .await
+        .unwrap();
+    let cold_peer = SnapshotReader::new(
+        Pool::builder()
+            .max_size(1)
+            .build(ConnectionManager::new(
+                distribution_url(&url, &mut admin).as_str(),
+            ))
+            .unwrap(),
+    )
+    .with_redis(redis);
+    assert!(cold_peer.read(&b_context, a.app).await.unwrap().is_none());
+
+    admin
+        .batch_execute(&format!(
+            "UPDATE mp_miniapp.miniapp SET name = 'Published name' WHERE id = '{}'",
+            a.app,
+        ))
+        .unwrap();
+
+    assert_eq!(
+        peer.read(&a_context, a.app)
+            .await
+            .unwrap()
+            .unwrap()
+            .default_name,
+        "Default name"
+    );
+    inspect.delete(&key).unwrap();
+    let local = reader.read(&a_context, a.app).await.unwrap().unwrap();
+    assert!(std::sync::Arc::ptr_eq(&local, &initial));
+    inspect.set_bytes(&key, &encoded).unwrap();
+    inspect.set_expiry(&key, 300).unwrap();
+
+    reader.invalidate(&a_context, a.app).await;
+    assert!(!inspect.exists(&key).unwrap());
+    assert!(
+        tokio::time::timeout(Duration::from_secs(2), subscription.apply_next())
+            .await
+            .unwrap()
+            .unwrap()
+    );
+    let updated = peer.read(&a_context, a.app).await.unwrap().unwrap();
+    assert_eq!(updated.default_name, "Published name");
+    assert!((290..=300).contains(&inspect.ttl(&key).unwrap()));
 }
