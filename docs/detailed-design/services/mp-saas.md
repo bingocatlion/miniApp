@@ -71,6 +71,8 @@ pub enum Quota { HostApps, Orgs, Seats, MiniApps, StorageBytes, FileBytesPerApp(
 | `search_tier` / `analytics_retention_days` / `auth_tier` / `im_tier` | 等级门 | — | `dist.search`（`SearchDisabled`）、分析查询窗口、scope `min_auth_tier`、`ImDisabled` |
 | `max_messages_month` / `max_media_jobs_month` | `quota_usage(period = 月首日)` | `reserve` 同事务 | `open.im.messages.send`（`ImQuotaExceeded` 3802）、媒体任务创建 |
 | `max_devices_per_user` | 单终端用户 `device_key.state=active AND user_id` 数 | 实时 COUNT | 设备会话绑定用户（`DeviceLimitExceeded` 1206，`mp-dist.md` §10） |
+
+F3 的宿主配额读取已分配套餐。未分配时使用数据库默认套餐，尚未预置默认套餐时按基础版允许 1 个宿主。已分配的套餐缺失时返回服务不可用。套餐记录中 `max_host_apps` 为 NULL 表示不限。宿主登记在一个事务内锁定租户配额，再按 `active` 和 `suspended` 状态实时计数。
 | `audit_retention_days` | 非配额，审计分区保留期 | — | `mp-audit` 分区清理 |
 | `rate_limit_rpm` | 每租户每分钟 | Redis 固定窗口 `mp:rl:tenant:{id}:{minute}` [参: `middleware/rate_limit.rs` Redis 后端] | `TenantRateLimit` 中间件（`RateLimited` 1005） |
 

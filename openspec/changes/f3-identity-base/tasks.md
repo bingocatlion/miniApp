@@ -35,7 +35,8 @@
 
 - [x] 4.1 实现 `HostAppRepository` 与 diesel 实现（`host_app`、`host_app_key`、`host_app_admin`）；验证：CT-07 `host_app_repository_postgres_contract_test` 含 RLS 三个共有用例与 rotating 期双 key 可查通过
   - PG17 使用实际应用角色验证三张表的九项 RLS 共有用例、管理员租户绑定及外层回滚。分发角色通过 0031 精确查找一个 KMS 信封，轮换期内两把密钥均能验签，过期或吊销后查不到。分发角色直接读取密钥表被拒，SQL 探针确认绑定参数脱敏。
-- [ ] 4.2 实现 `HostAppService::create`（`QuotaGuard` `max_host_apps`）与 `create_key`（`hk_` + 24 base32、secret 一次性返回、argon2id、HKDF `mp-host-sign-v1` 派生并 KMS 包装）；`max_host_apps` 按 `mp-saas.md` §4 以实时 COUNT 校验（`QuotaGuard` 由 MVP2 接管）；验证：L0 HKDF 固定向量与 L1 `should_return_1304_when_active_key_exists` 通过
+- [x] 4.2 实现 `HostAppService::create`（`QuotaGuard` `max_host_apps`）与 `create_key`（`hk_` + 24 base32、secret 一次性返回、argon2id、HKDF `mp-host-sign-v1` 派生并 KMS 包装）；`max_host_apps` 按 `mp-saas.md` §4 以实时 COUNT 校验（`QuotaGuard` 由 MVP2 接管）；验证：L0 HKDF 固定向量与 L1 `should_return_1304_when_active_key_exists` 通过
+  - PG17 验证租户锁内实时计数、同环境并发签发仅成功一次、套餐选择、Argon2id 与 KMS 解封及失败无残留。重复签发返回 1304。HKDF 固定向量与独立参考实现一致。
 - [ ] 4.3 实现 `rotate_key`（旧 active → rotating +7d、旧 rotating 立即 revoked）与 `revoke_key`（删 `mp:hostkey:*`、广播 `mp:hostkey:evict`）；验证：L1 `should_revoke_previous_rotating_when_rotating_again` 通过
 - [ ] 4.4 实现 `host_key_expirer` worker（租约，`rotating AND expires_at < now` → revoked + 审计）；依赖：f2 任务 10.1–10.4；验证：可推进时钟 L2 用例 7 天后旧 key 请求返回 3400
 - [ ] 4.5 实现 `suspend/unsuspend` 并在封禁事务内写 `reason='host_app_suspended'` 的 `revocation_job` 行（执行见任务 9.2）；验证：L1 断言封禁后存在 pending 任务、事务回滚时无任务行；端到端 3403 / 3404 由任务 11.1 覆盖

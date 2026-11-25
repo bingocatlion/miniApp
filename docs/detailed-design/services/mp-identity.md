@@ -153,7 +153,15 @@ impl HostAppService {
 }
 ```
 
-密钥生成：`host_key = "hk_" + base32(15 随机字节)`（`hk_` + 24 字符）；`secret = base64url(32 随机字节)`，返回明文一次；存 `secret_hash = argon2id(secret)`。**签名密钥派生**：`sign_key = HKDF-SHA256(ikm = secret, salt = host_key, info = "mp-host-sign-v1")`，服务端存 `sign_key_enc`（KMS 信封加密，schema §4）。`secret_hash` 只用于运营人工校验与轮换确认（schema §4 注释），**所有**分发面服务端到服务端接口（含 `host_sessions:issue`）一律用 §9 的 HMAC 头签名。宿主与 SDK 只持有 `host_key` 与 `secret`，本地同样派生 `sign_key`。
+密钥生成：`host_key = "hk_" + base32(15 随机字节)`（`hk_` + 24 字符）；`secret = base64url(32 随机字节)`，返回明文一次；存 `secret_hash = argon2id(secret)`。**签名密钥派生**：`sign_key = HKDF-SHA256(ikm = secret, salt = host_key, info = "mp-host-sign-v1")`。IKM 和 salt 均使用交付字符串的 UTF-8 字节。服务端存储 KMS 包装后的 `sign_key_enc`。宿主与 SDK 持有 `host_key` 与 `secret`，按同一算法派生签名密钥。 [派生固定向量](../../contracts/fixtures/host-key-kdf.json)
+
+当前 F3 服务用可信租户 ID 调用 `create(tenant_id, profile)` 和 `create_key(tenant_id, host_id, environment)`。登记时，同一数据库事务中的租户级锁覆盖实时计数与写入。签发时先检查槽位，再准备 Argon2id 摘要和 KMS 信封，最后在宿主行锁下重查槽位并写入。只有提交成功才返回明文。管理列表继续从仓储读取元数据。
+
+```rust
+let host = service.create(tenant_id, profile).await?;
+let issued = service.create_key(tenant_id, host.id, HostKeyEnvironment::Production).await?;
+let secret_for_one_time_response = issued.secret.expose().as_str();
+```
 
 数量限制：每 (host_app, environment) 至多 1 把 `active` + 1 把 `rotating`。`create_key` 在已有 `active` 时返回 `TenantQuotaExceeded`（1304，`details.quota.name='host_keys'`，应改用 rotate）；`rotate_key` 时若已有 `rotating` 键，该旧 `rotating` 键立即 `revoked`。`tenant.host_apps.keys.revoke` 立即 `revoked` 并删缓存。宿主级管理员范围表 `host_app_admin` 见 schema §4。
 

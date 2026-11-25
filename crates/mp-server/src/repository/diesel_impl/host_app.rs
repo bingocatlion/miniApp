@@ -12,7 +12,8 @@ use diesel::{
 use uuid::Uuid;
 
 use crate::repository::{
-    HostApp, HostAppRepository, HostKey, HostSigningKey, NewHostApp, NewHostKey, RepositoryError,
+    HostApp, HostAppRepository, HostKey, HostKeySlot, HostSigningKey, NewHostApp, NewHostKey,
+    RepositoryError,
 };
 
 use super::TenantTx;
@@ -46,6 +47,31 @@ impl<Sql, T: ToSql<Sql, Pg> + ?Sized> ToSql<Sql, Pg> for RedactedBind<'_, T> {
 /// PostgreSQL implementation of the host app repository.
 pub struct DieselHostAppRepository;
 
+/// Insert a host, using PostgreSQL's UUID generator for callers that only supply a public ref.
+fn persist_host(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    id: Option<Uuid>,
+    data: &NewHostApp,
+) -> Result<HostApp, RepositoryError> {
+    let host = TenantTx::run(conn, tenant_id, |conn| {
+        Ok(diesel::sql_query(format!(
+                "INSERT INTO mp_identity.host_app (id, tenant_id, host_ref, name, platforms, bundle_ids, user_source)
+                 VALUES (COALESCE($7, mp_platform.uuid_v7()), $1, $2, $3, $4, $5, $6) RETURNING {HOST_COLUMNS}"
+            ))
+            .bind::<SqlUuid, _>(tenant_id)
+            .bind::<Text, _>(&data.host_ref)
+            .bind::<Text, _>(&data.name)
+            .bind::<Array<Text>, _>(&data.platforms)
+            .bind::<Jsonb, _>(&data.bundle_ids)
+            .bind::<Text, _>(&data.user_source)
+            .bind::<Nullable<SqlUuid>, _>(id)
+            .get_result::<HostApp>(conn)?)
+    })?;
+    tracing::debug!(%tenant_id, host_app_id = %host.id, "host app created");
+    Ok(host)
+}
+
 impl HostAppRepository for DieselHostAppRepository {
     /// Persist a new host app under its authenticated tenant.
     fn create_host(
@@ -54,21 +80,18 @@ impl HostAppRepository for DieselHostAppRepository {
         tenant_id: Uuid,
         data: &NewHostApp,
     ) -> Result<HostApp, RepositoryError> {
-        let host = TenantTx::run(conn, tenant_id, |conn| {
-            Ok(diesel::sql_query(format!(
-                "INSERT INTO mp_identity.host_app (tenant_id, host_ref, name, platforms, bundle_ids, user_source)
-                 VALUES ($1, $2, $3, $4, $5, $6) RETURNING {HOST_COLUMNS}"
-            ))
-            .bind::<SqlUuid, _>(tenant_id)
-            .bind::<Text, _>(&data.host_ref)
-            .bind::<Text, _>(&data.name)
-            .bind::<Array<Text>, _>(&data.platforms)
-            .bind::<Jsonb, _>(&data.bundle_ids)
-            .bind::<Text, _>(&data.user_source)
-            .get_result::<HostApp>(conn)?)
-        })?;
-        tracing::debug!(%tenant_id, host_app_id = %host.id, "host app created");
-        Ok(host)
+        persist_host(conn, tenant_id, None, data)
+    }
+
+    /// Persist a host whose public reference was derived from its generated UUID.
+    fn create_host_with_id(
+        &self,
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        id: Uuid,
+        data: &NewHostApp,
+    ) -> Result<HostApp, RepositoryError> {
+        persist_host(conn, tenant_id, Some(id), data)
     }
 
     /// Look up a host by its external reference under the authenticated tenant.
@@ -119,6 +142,46 @@ impl HostAppRepository for DieselHostAppRepository {
         })?;
         tracing::debug!(%tenant_id, %host_app_id, key_id = %key.id, "host key stored");
         Ok(key)
+    }
+
+    /// Serialize changes to this host's keys through the existing host row.
+    fn lock_host(
+        &self,
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        host_app_id: Uuid,
+    ) -> Result<(), RepositoryError> {
+        diesel::sql_query(
+            "SELECT id FROM mp_identity.host_app WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind::<SqlUuid, _>(tenant_id)
+        .bind::<SqlUuid, _>(host_app_id)
+        .execute(conn)?;
+        Ok(())
+    }
+
+    /// Read the active-key slot after the host lock when called from a write operation.
+    fn key_slot(
+        &self,
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        host_app_id: Uuid,
+        environment: &str,
+    ) -> Result<Option<HostKeySlot>, RepositoryError> {
+        Ok(diesel::sql_query(
+            "SELECT t.state AS tenant_state, h.state AS host_state,
+                    EXISTS (SELECT 1 FROM mp_identity.host_app_key AS k
+                             WHERE k.host_app_id = h.id AND k.environment = $3::mp_platform.environment
+                               AND k.state = 'active') AS has_active_key
+              FROM mp_identity.host_app AS h
+              JOIN public.tenants AS t ON t.id = h.tenant_id
+             WHERE h.tenant_id = $1 AND h.id = $2",
+        )
+        .bind::<SqlUuid, _>(tenant_id)
+        .bind::<SqlUuid, _>(host_app_id)
+        .bind::<Text, _>(environment)
+        .get_result::<HostKeySlot>(conn)
+        .optional()?)
     }
 
     /// List metadata for a host's keys.

@@ -173,6 +173,10 @@ GRANT SELECT (tenant_id, miniapp_id, host_app_id, state)
   ON mp_release.miniapp_host_binding TO mp_dist_app;
 GRANT SELECT (id, tenant_id) ON mp_identity.host_app TO mp_dist_app;
 
+-- Identity registration reads only the plan fields required to enforce its host allowance.
+GRANT USAGE ON SCHEMA mp_saas TO mp_identity_app;
+GRANT SELECT (id, is_default, max_host_apps) ON mp_saas.tenant_plan TO mp_identity_app;
+
 -- IM set (feature `im`, db/migrations/im 0100_ab_im_baseline, ADR-0007): only when schema ab_im exists. Roles follow the
 -- upstream ab_im_rls template: ab_im_app single writer (DML), ab_im_worker cross-tenant jobs (member of ab_im_app,
 -- RLS p_worker_all), ab_im_readonly reader; operators read through mp_ops_readonly (p_ops_read). IM code resolves its

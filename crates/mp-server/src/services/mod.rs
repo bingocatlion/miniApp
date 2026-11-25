@@ -36,6 +36,8 @@ pub mod file;
 #[cfg(feature = "diesel-backend")]
 pub mod file_quota;
 #[cfg(feature = "diesel-backend")]
+pub mod host_app;
+#[cfg(feature = "diesel-backend")]
 pub mod manifest_release;
 pub mod menu;
 #[cfg(feature = "im")]

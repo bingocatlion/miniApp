@@ -18,7 +18,7 @@
 - **THEN** 各列中均不出现 `secret` 明文或 `sign_key` 明文
 
 ### Requirement: 签名密钥派生
-签名密钥 SHALL 为 `sign_key = HKDF-SHA256(ikm = secret, salt = host_key, info = "mp-host-sign-v1")`，输出 32 字节；宿主与 SDK 只持有 `host_key` 与 `secret` 并以同一算法本地派生，服务端与客户端派生结果 MUST 一致。
+签名密钥 SHALL 为 `sign_key = HKDF-SHA256(ikm = secret, salt = host_key, info = "mp-host-sign-v1")`，输出 32 字节。IKM 和 salt 使用交付字符串的 UTF-8 字节。宿主与 SDK 以同一算法派生，服务端与客户端派生结果 MUST 一致。
 
 #### Scenario: 固定向量
 - **WHEN** 以仓库 fixture 中固定的 `host_key`、`secret` 派生 `sign_key`

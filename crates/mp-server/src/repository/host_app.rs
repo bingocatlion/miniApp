@@ -2,7 +2,7 @@
 
 use chrono::{DateTime, Utc};
 use diesel::{
-    sql_types::{Array, BigInt, Binary, Jsonb, Nullable, Text, Timestamptz, Uuid as SqlUuid},
+    sql_types::{Array, BigInt, Binary, Bool, Jsonb, Nullable, Text, Timestamptz, Uuid as SqlUuid},
     PgConnection, QueryableByName,
 };
 use mp_observability::types::Secret;
@@ -88,6 +88,17 @@ pub struct HostSigningKey {
     pub sign_key_enc: Secret<Vec<u8>>,
 }
 
+/// Current host and tenant state plus active-key occupancy for one environment.
+#[derive(QueryableByName)]
+pub struct HostKeySlot {
+    #[diesel(sql_type = Text)]
+    pub tenant_state: String,
+    #[diesel(sql_type = Text)]
+    pub host_state: String,
+    #[diesel(sql_type = Bool)]
+    pub has_active_key: bool,
+}
+
 /// Host identity stores on caller-owned database connections.
 pub trait HostAppRepository: Send + Sync {
     /// Persist a new host app under its authenticated tenant.
@@ -95,6 +106,15 @@ pub trait HostAppRepository: Send + Sync {
         &self,
         conn: &mut PgConnection,
         tenant_id: Uuid,
+        data: &NewHostApp,
+    ) -> Result<HostApp, RepositoryError>;
+
+    /// Persist a host whose UUIDv7 already supplied its public reference.
+    fn create_host_with_id(
+        &self,
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        id: Uuid,
         data: &NewHostApp,
     ) -> Result<HostApp, RepositoryError>;
 
@@ -114,6 +134,23 @@ pub trait HostAppRepository: Send + Sync {
         host_app_id: Uuid,
         data: &NewHostKey,
     ) -> Result<HostKey, RepositoryError>;
+
+    /// Hold the scoped host row lock in the caller's transaction before changing its key slots.
+    fn lock_host(
+        &self,
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        host_app_id: Uuid,
+    ) -> Result<(), RepositoryError>;
+
+    /// Read whether this tenant-owned host already has an active key in the environment.
+    fn key_slot(
+        &self,
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        host_app_id: Uuid,
+        environment: &str,
+    ) -> Result<Option<HostKeySlot>, RepositoryError>;
 
     /// List metadata for a host's keys, including revoked keys.
     fn list_keys(
