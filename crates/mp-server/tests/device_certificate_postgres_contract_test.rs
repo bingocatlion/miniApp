@@ -9,18 +9,21 @@ use std::sync::{
     Arc,
 };
 
+use actix_web::{test, web, App};
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use diesel::{
     connection::SimpleConnection,
     r2d2::{ConnectionManager, Pool},
-    Connection, PgConnection,
+    sql_types::{BigInt, Uuid as SqlUuid},
+    Connection, PgConnection, QueryableByName, RunQueryDsl,
 };
 use ed25519_dalek::{Signature, SigningKey, VerifyingKey};
 use mp_kernel::{device_certificate::SignedDeviceCertificate, ids::PublicIdKind};
 use mp_server::{
     config::AppConfig,
     errors::ErrorCode,
+    monitoring::{self, SystemMetrics},
     repository::diesel_impl::{
         device_binding::DeviceBindingRepository,
         device_key::{DeviceKeyRepository, DeviceScope},
@@ -32,6 +35,34 @@ use mp_server::{
     worker::Clock,
 };
 use uuid::Uuid;
+
+#[derive(QueryableByName)]
+struct AuditCount {
+    #[diesel(sql_type = BigInt)]
+    count: i64,
+}
+
+/// Counts audit records for the fixture tenant around high-frequency certificate operations.
+fn audit_count(conn: &mut PgConnection, tenant: Uuid) -> i64 {
+    diesel::sql_query("SELECT count(*) AS count FROM mp_audit.audit_log WHERE tenant_id = $1")
+        .bind::<SqlUuid, _>(tenant)
+        .get_result::<AuditCount>(conn)
+        .unwrap()
+        .count
+}
+
+/// Reads the Prometheus exposition through the actual metrics handler.
+async fn prometheus_metrics() -> String {
+    let metrics = test::init_service(
+        App::new()
+            .app_data(web::Data::new(SystemMetrics::default()))
+            .configure(|cfg| monitoring::configure_with_path(cfg, "/metrics")),
+    )
+    .await;
+    let request = test::TestRequest::get().uri("/metrics").to_request();
+    let body = test::call_and_read_body(&metrics, request).await;
+    String::from_utf8(body.to_vec()).unwrap()
+}
 
 struct FixedClock(DateTime<Utc>);
 
@@ -148,9 +179,6 @@ async fn should_issue_only_for_a_live_bound_p2p_device() {
     });
     let clock = Arc::new(FixedClock(now));
     let service = DeviceCertificateService::new(pool.clone(), signer.clone(), clock.clone());
-    let denied = service.issue(guest.token.expose()).await.unwrap_err();
-    assert_eq!(denied.code, ErrorCode::PermissionDenied);
-    assert_eq!(signer.calls.load(Ordering::Relaxed), 0);
     let host_token = HostSessionRepository::issue(
         &mut conn,
         scope,
@@ -178,6 +206,10 @@ async fn should_issue_only_for_a_live_bound_p2p_device() {
          WHERE tenant_id='{tenant}' AND id='{user}';",
         ))
         .unwrap();
+    let audit_before = audit_count(&mut owner, tenant);
+    let denied = service.issue(guest.token.expose()).await.unwrap_err();
+    assert_eq!(denied.code, ErrorCode::PermissionDenied);
+    assert_eq!(signer.calls.load(Ordering::Relaxed), 0);
     let wire = service.issue(session.token.expose()).await.unwrap();
     let certificate = SignedDeviceCertificate::decode(&wire).unwrap();
     let claims = certificate.payload.claims();
@@ -220,6 +252,11 @@ async fn should_issue_only_for_a_live_bound_p2p_device() {
             .unwrap();
     assert_ne!(another.payload.claims().serial, claims.serial);
     assert_eq!(another.payload.claims().not_after, host_expires.timestamp());
+    service.issue(session.token.expose()).await.unwrap();
+    assert_eq!(audit_count(&mut owner, tenant), audit_before);
+    let metrics = prometheus_metrics().await;
+    assert!(metrics.contains("mp_device_cert_issued_total{result=\"ok\"} 3\n"));
+    assert!(metrics.contains("mp_device_cert_issued_total{result=\"denied\"} 1\n"));
     let wrong_key = Arc::new(FixtureSigningKey {
         signer: local_signing_key(keys.path(), "unexpected.key", [0x44; 32]),
         calls: AtomicUsize::new(0),
@@ -248,5 +285,9 @@ async fn should_issue_only_for_a_live_bound_p2p_device() {
     assert!(DeviceKeyRepository::revoke(&mut conn, scope, device, now).unwrap());
     let revoked = service.issue(session.token.expose()).await.unwrap_err();
     assert_eq!(revoked.code, ErrorCode::OAuthTokenRevoked);
-    assert_eq!(signer.calls.load(Ordering::Relaxed), 2);
+    assert_eq!(signer.calls.load(Ordering::Relaxed), 3);
+    let metrics = prometheus_metrics().await;
+    assert!(metrics.contains("mp_device_cert_issued_total{result=\"ok\"} 3\n"));
+    assert!(metrics.contains("mp_device_cert_issued_total{result=\"denied\"} 3\n"));
+    assert!(metrics.contains("mp_device_cert_issued_total{result=\"error\"} 1\n"));
 }

@@ -80,6 +80,8 @@ let derivation_key: &[u8; 32] = tenant_key.expose();
 
 设备证书用 CBOR map 承载公开引用、16 字节序列号、设备公钥、UTC 秒级有效期和签发密钥 ID。外层 CBOR 封装原载荷和 Ed25519 签名，以无填充 base64url 传输。验签使用带用途前缀的原载荷字节。 [设备证书 ADR](../../adr/0003-device-certificate-suspended-policy.md)
 
+每次签发通过现有 Prometheus 指标入口增加一次 `mp_device_cert_issued_total`。`result` 可取 `ok`、`denied` 或 `error`，依次对应成功、权限或凭据拒绝、依赖不可用。签发过程只记录指标，无逐证书审计行。
+
 ```rust,ignore
 let certificate = SignedDeviceCertificate::decode(wire)?;
 let kid = &certificate.payload.claims().kid;

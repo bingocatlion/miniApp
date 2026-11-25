@@ -16,6 +16,7 @@ use serde_json::json;
 use crate::{
     db::DbPool,
     errors::{ErrorCode, JsonApiError},
+    monitoring::device_certificate_metrics,
     repository::{diesel_impl::device_session::DeviceSessionRepository, RepositoryError},
     security::kms::DeviceCertificateSigningKey,
     worker::Clock,
@@ -44,6 +45,13 @@ impl DeviceCertificateService {
 
     /// Resolves the presented SDK token and signs a public device certificate.
     pub async fn issue(&self, presented: &str) -> Result<String, JsonApiError> {
+        let result = self.issue_for_session(presented).await;
+        device_certificate_metrics::record_issue(&result);
+        result
+    }
+
+    /// Checks current binding authority before obtaining the platform signature.
+    async fn issue_for_session(&self, presented: &str) -> Result<String, JsonApiError> {
         let digest = OpaqueToken::presented_hash(TokenPrefix::DeviceSession, presented)
             .ok_or_else(|| JsonApiError::new(ErrorCode::OAuthTokenRevoked))?;
         let now = self.clock.now();

@@ -2,6 +2,8 @@
 
 pub mod alert_rules;
 pub mod db_metrics;
+#[cfg(feature = "diesel-backend")]
+pub(crate) mod device_certificate_metrics;
 #[cfg(feature = "im")]
 pub mod e2ee_metrics;
 pub mod file_metrics;
@@ -1096,6 +1098,8 @@ impl SystemMetrics {
         self.mq.append_prometheus_metrics(output);
         crate::mq::append_send_failure_metrics(output);
         self.redis.append_prometheus_metrics(output);
+        #[cfg(feature = "diesel-backend")]
+        device_certificate_metrics::append_prometheus_metrics(output);
         #[cfg(feature = "diesel-backend")]
         crate::worker::metrics::append_prometheus_metrics(output);
         let readiness = self.readiness_state.load(Ordering::Relaxed);
