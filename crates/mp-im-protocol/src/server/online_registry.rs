@@ -17,7 +17,10 @@ use crate::server::{
 };
 use crate::time::Instant;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
+
+const INBOX_UNDELIVERED: i64 = -1;
 
 /// Configuration for OnlineDeviceRegistry.
 #[derive(Debug, Clone, Default)]
@@ -76,6 +79,7 @@ pub struct ConnectionContext {
     pub connection: SharedConnection,
     pub connected_at: Instant,
     pub last_activity: Instant,
+    delivered_inbox_qts: Arc<AtomicI64>,
 }
 
 /// Copyable connection metadata for local routing and future cluster indexes.
@@ -112,7 +116,39 @@ impl ConnectionContext {
             connection: Arc::clone(&context.connection),
             connected_at: context.connected_at,
             last_activity: context.last_activity,
+            delivered_inbox_qts: Arc::new(AtomicI64::new(INBOX_UNDELIVERED)),
         }
+    }
+
+    /// Returns the highest device inbox position delivered on this connection.
+    pub fn delivered_inbox_qts(&self) -> Option<i64> {
+        if !self.tracks_inbox_delivery() {
+            return None;
+        }
+        let delivered = self.delivered_inbox_qts.load(Ordering::Acquire);
+        (delivered >= 0).then_some(delivered)
+    }
+
+    /// Sets the initial inbox position from first sync if the connection has no position yet.
+    pub fn initialize_inbox_delivery(&self, qts: i64) -> bool {
+        qts >= 0
+            && self.tracks_inbox_delivery()
+            && self
+                .delivered_inbox_qts
+                .compare_exchange(INBOX_UNDELIVERED, qts, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+    }
+
+    /// Advances the position when an inbox or difference response reaches this connection.
+    pub fn advance_inbox_delivery(&self, qts: i64) -> bool {
+        qts >= 0
+            && self.tracks_inbox_delivery()
+            && self.delivered_inbox_qts.fetch_max(qts, Ordering::AcqRel) < qts
+    }
+
+    /// Only authenticated main connections participate in device inbox delivery.
+    fn tracks_inbox_delivery(&self) -> bool {
+        self.role.accepts_updates() && self.auth_session_id.is_some() && self.tenant_id.is_some()
     }
 }
 
@@ -1315,6 +1351,90 @@ mod tests {
                 "Final device count should equal max_devices"
             );
         }
+    }
+
+    #[test]
+    fn inbox_delivery_is_monotonic_and_scoped_to_an_authenticated_connection() {
+        let registry = OnlineDeviceRegistry::new(OnlineRegistryConfig::default());
+        let device = create_test_context(42);
+        registry.register_device(device.clone());
+        let pending = registry.get_connection_context("conn-42").unwrap();
+        assert!(!pending.initialize_inbox_delivery(1));
+        assert!(!pending.advance_inbox_delivery(7));
+        assert_eq!(pending.delivered_inbox_qts(), None);
+
+        registry
+            .mark_connection_role("conn-42", ConnectionRole::Normal)
+            .unwrap();
+        let unauthenticated = registry.get_connection_context("conn-42").unwrap();
+        assert!(!unauthenticated.advance_inbox_delivery(7));
+        assert_eq!(unauthenticated.delivered_inbox_qts(), None);
+        registry
+            .bind_authenticated_connection(
+                "conn-42",
+                42,
+                1,
+                700,
+                900,
+                "auth-session-a".to_string(),
+                "tenant-a".to_string(),
+            )
+            .unwrap();
+        let current = registry.get_connection_context("conn-42").unwrap();
+        let observer = registry.get_connection_context("conn-42").unwrap();
+        let wide_qts = 1_i64 << 32;
+        assert!(!current.initialize_inbox_delivery(-1));
+        assert!(current.initialize_inbox_delivery(0));
+        assert_eq!(observer.delivered_inbox_qts(), Some(0));
+        assert!(current.advance_inbox_delivery(wide_qts));
+        assert!(!observer.initialize_inbox_delivery(wide_qts + 1));
+        assert!(!observer.advance_inbox_delivery(1));
+        assert_eq!(observer.delivered_inbox_qts(), Some(wide_qts));
+
+        let peer = DeviceContext::new(42, MockConnection::new("conn-42-peer".to_string()));
+        registry.register_connection_context(ConnectionContext::from_device_context(
+            "conn-42-peer".to_string(),
+            2,
+            ConnectionRole::FileTransferOnly,
+            &peer,
+        ));
+        registry
+            .bind_authenticated_connection(
+                "conn-42-peer",
+                42,
+                2,
+                700,
+                900,
+                "auth-session-a".to_string(),
+                "tenant-a".to_string(),
+            )
+            .unwrap();
+        let file_only = registry.get_connection_context("conn-42-peer").unwrap();
+        assert!(!file_only.advance_inbox_delivery(wide_qts + 2));
+        assert_eq!(file_only.delivered_inbox_qts(), None);
+
+        registry.unregister_connection("conn-42").unwrap();
+        registry.register_connection_context(ConnectionContext::from_device_context(
+            "conn-42".to_string(),
+            3,
+            ConnectionRole::Normal,
+            &device,
+        ));
+        registry
+            .bind_authenticated_connection(
+                "conn-42",
+                42,
+                3,
+                700,
+                900,
+                "auth-session-a".to_string(),
+                "tenant-a".to_string(),
+            )
+            .unwrap();
+        let resumed = registry.get_connection_context("conn-42").unwrap();
+        assert_eq!(resumed.delivered_inbox_qts(), None);
+        assert!(resumed.advance_inbox_delivery(3));
+        assert_eq!(resumed.delivered_inbox_qts(), Some(3));
     }
 
     #[test]
