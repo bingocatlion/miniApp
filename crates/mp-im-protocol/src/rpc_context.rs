@@ -68,6 +68,9 @@ pub struct RpcContext {
     /// Message envelope v2 selected for the authenticated transport connection.
     message_envelope_v2: bool,
 
+    /// Current connection's highest delivered device inbox position.
+    delivered_inbox_qts: Option<i64>,
+
     /// Request identifier
     request_id: i64,
 
@@ -82,6 +85,11 @@ impl RpcContext {
     /// Whether this authenticated connection negotiated message envelope v2.
     pub fn message_envelope_v2(&self) -> bool {
         self.message_envelope_v2
+    }
+
+    /// Highest inbox position delivered on this authenticated main connection.
+    pub fn delivered_inbox_qts(&self) -> Option<i64> {
+        self.delivered_inbox_qts
     }
 
     /// Creates a new RpcContextBuilder for constructing an RpcContext.
@@ -188,6 +196,7 @@ pub struct RpcContextBuilder {
     auth_session_id: Option<String>,
     tenant_id: Option<String>,
     message_envelope_v2: bool,
+    delivered_inbox_qts: Option<i64>,
     request_id: Option<i64>,
     method_id: Option<i32>,
     timestamp: Option<i64>,
@@ -203,6 +212,13 @@ impl RpcContextBuilder {
     #[cfg(feature = "server")]
     pub(crate) fn message_envelope_v2(mut self, negotiated: bool) -> Self {
         self.message_envelope_v2 = negotiated;
+        self
+    }
+
+    /// Copies the delivery position from the current bound connection.
+    #[cfg(feature = "server")]
+    pub(crate) fn delivered_inbox_qts(mut self, qts: Option<i64>) -> Self {
+        self.delivered_inbox_qts = qts;
         self
     }
 
@@ -296,6 +312,7 @@ impl RpcContextBuilder {
             auth_session_id: self.auth_session_id,
             tenant_id: self.tenant_id,
             message_envelope_v2: self.message_envelope_v2,
+            delivered_inbox_qts: self.delivered_inbox_qts,
             request_id: self.request_id.expect("request_id is required"),
             method_id: self.method_id.expect("method_id is required"),
             timestamp,

@@ -609,6 +609,7 @@ impl<S: ServerStorage> MessageServer<S> {
         let user_id = connection_context.user_id;
         let session_app_id = connection_context.app_id;
         let message_envelope_v2 = connection_context.message_envelope_v2();
+        let delivered_inbox_qts = connection_context.delivered_inbox_qts();
         let auth_session_id = connection_context.auth_session_id;
         let tenant_id = connection_context.tenant_id;
         let request_app_id = (api_request.app_id > 0).then_some(api_request.app_id);
@@ -693,6 +694,7 @@ impl<S: ServerStorage> MessageServer<S> {
             .auth_session_id(auth_session_id)
             .tenant_id(tenant_id)
             .message_envelope_v2(message_envelope_v2)
+            .delivered_inbox_qts(delivered_inbox_qts)
             .request_id(api_request.request_id)
             .method_id(api_request.method_id)
             .timestamp(api_request.request_time)
@@ -906,6 +908,11 @@ impl<S: ServerStorage> MessageServer<S> {
                 connection_context
                     .as_ref()
                     .is_some_and(|context| context.message_envelope_v2()),
+            )
+            .delivered_inbox_qts(
+                connection_context
+                    .as_ref()
+                    .and_then(|context| context.delivered_inbox_qts()),
             )
             .request_id(api_request.request_id)
             .method_id(api_request.method_id)
@@ -1812,9 +1819,20 @@ mod tests {
                 server.connection_rpc_context(connection_id, device_id, session_id, None, &request);
             assert!(refusal.is_none());
             assert_eq!(authenticated.message_envelope_v2(), offered);
+            assert_eq!(authenticated.delivered_inbox_qts(), None);
+
+            if offered {
+                let registry = server.online_registry();
+                registry
+                    .mark_connection_role(connection_id, ConnectionRole::Normal)
+                    .unwrap();
+                let connection = registry.get_connection_context(connection_id).unwrap();
+                assert!(connection.initialize_inbox_delivery((1_i64 << 32) + 17));
+            }
         }
         let (first, _) = server.connection_rpc_context("v2-link", device_id, 1, None, &request);
         assert!(first.message_envelope_v2());
+        assert_eq!(first.delivered_inbox_qts(), Some((1_i64 << 32) + 17));
     }
 
     /// A request queued on a [`MockConnection`]; [`drive`] sends it inside a wire2 REQUEST record.
