@@ -83,6 +83,8 @@ pub const BACKGROUND_WORKERS: &[&str] = &[
     "audit_mirror",
     "partition_maintainer",
     "ttl_cleaner",
+    #[cfg(all(feature = "im", feature = "diesel-backend"))]
+    "p2p_mailbox_cleanup",
 ];
 
 /// Worker that the `auth` role may also run (§8.1 heading).

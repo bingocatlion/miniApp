@@ -67,6 +67,8 @@ impl SystemScope {
     pub fn role(self) -> Result<String, RepositoryError> {
         match self {
             SystemScope::OpsReadonly => Ok("mp_ops_readonly".to_string()),
+            #[cfg(feature = "im")]
+            SystemScope::Worker("ab_im") => Ok("ab_im_worker".to_string()),
             SystemScope::Worker(d) if WORKER_DOMAINS.contains(&d) => Ok(format!("mp_{d}_worker")),
             SystemScope::Worker(d) => Err(RepositoryError::Configuration(format!(
                 "unknown worker domain {d:?}"

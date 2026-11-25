@@ -80,3 +80,4 @@
 | 2026-11-26 | BF-20261126-04 | 平台通话 RPC 能指定其他 app | IM 通话信令 | 请求 app 覆盖网关确认的连接 app | 通话 RPC 证明跨 app 请求不写入目标邮箱 | [详情](docs/bugfix/BugFix-20261126-p2p-call-app-scope.md) |
 | 2026-11-26 | BF-20261126-05 | 平台邮箱写入使用请求身份 | IM 邮箱 RPC | app 和发送设备未与网关上下文比对 | RPC 验证跨 app 与发送设备不匹配拒绝 | [详情](docs/bugfix/BugFix-20261126-p2p-mailbox-context.md) |
 | 2026-11-26 | BF-20261126-06 | 邮箱写入可绕过账号配额 | IM 邮箱仓储 | 配额未进入批量写事务，客户端可低报密文字节 | 受限 PG17 并发写入、内存整批回滚和 RPC 实际字节回归 | [详情](docs/bugfix/BugFix-20261126-p2p-mailbox-quota.md) |
+| 2026-11-26 | BF-20261126-07 | 邮箱过期清理缺少后台任务且 RPC 可提前删除 | IM 邮箱清理 | worker 清单缺少清理任务，平台调用可传未来时间 | worker 角色、PG17 跨租户分批清理与 RPC 到期边界回归 | [详情](docs/bugfix/BugFix-20261126-p2p-mailbox-cleanup.md) |

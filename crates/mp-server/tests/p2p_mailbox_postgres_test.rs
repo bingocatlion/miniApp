@@ -1,15 +1,22 @@
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
 
+use chrono::{DateTime, Utc};
 use diesel::connection::SimpleConnection;
 use diesel::r2d2::{ConnectionManager, Pool};
 use diesel::sql_types::Bool;
 use diesel::{Connection, PgConnection, QueryableByName, RunQueryDsl};
 use mp_server::db::DbConnection;
 use mp_server::p2p::mailbox::{
-    DieselP2pMailboxStore, P2pMailboxError, P2pMailboxItem, P2pMailboxPullQuery, P2pMailboxStore,
+    DieselP2pMailboxStore, P2pMailboxCleaner, P2pMailboxError, P2pMailboxItem, P2pMailboxPullQuery,
+    P2pMailboxStore,
 };
 use mp_server::p2p::peer::{DieselP2pPeerStore, P2pPeerRecord, P2pPeerStore};
+use mp_server::roles::RoleSet;
+use mp_server::worker::{start_for_roles, Clock, Worker, DEFAULT_BATCH_LIMIT};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 #[derive(QueryableByName)]
@@ -26,9 +33,9 @@ fn assert_sql(conn: &mut PgConnection, predicate: &str) {
     assert!(check.passed, "{predicate}");
 }
 
-/// Creates an isolated Postgres fixture with two tenants and a non-owner pool.
-fn postgres_pool() -> (mp_server::db::DbPool, Uuid, Uuid) {
-    let database_url = pg_test_db::fresh_database_url("p2p_postgres");
+/// Creates an isolated Postgres fixture with two tenants.
+fn postgres_fixture(label: &str) -> (String, Uuid, Uuid) {
+    let database_url = pg_test_db::fresh_database_url(label);
     let mut conn = PgConnection::establish(&database_url).expect("fixture connection");
     let first_tenant = Uuid::now_v7();
     let second_tenant = Uuid::now_v7();
@@ -41,6 +48,11 @@ fn postgres_pool() -> (mp_server::db::DbPool, Uuid, Uuid) {
                 ('{second_tenant}', 711, mp_platform.uuid_v7(), 'sandbox');"
     ))
     .expect("bind the app IDs to different tenants");
+    (database_url, first_tenant, second_tenant)
+}
+
+/// Opens a non-owner pool with the IM app role.
+fn app_pool(database_url: &str) -> mp_server::db::DbPool {
     let separator = if database_url.contains('?') { '&' } else { '?' };
     let url = format!("{database_url}{separator}options=-c%20role%3Dab_im_app");
     let pool = Pool::builder()
@@ -48,7 +60,13 @@ fn postgres_pool() -> (mp_server::db::DbPool, Uuid, Uuid) {
         .build(ConnectionManager::<DbConnection>::new(url))
         .expect("build non-owner pool");
     assert_sql(&mut pool.get().unwrap(), "current_user = 'ab_im_app'");
-    (pool, first_tenant, second_tenant)
+    pool
+}
+
+/// Creates an isolated two-tenant fixture and its IM app pool.
+fn postgres_pool() -> (mp_server::db::DbPool, Uuid, Uuid) {
+    let (database_url, first_tenant, second_tenant) = postgres_fixture("p2p_postgres");
+    (app_pool(&database_url), first_tenant, second_tenant)
 }
 
 fn mailbox_item(
@@ -73,6 +91,102 @@ fn mailbox_item(
         trace_id: format!("postgres-trace-{item_id}"),
         created_at,
         expires_at: created_at + 1_000,
+    }
+}
+
+/// Activates the mailbox cleaner only on a worker-capable process.
+#[test]
+fn p2p_mailbox_cleanup_is_scheduled_for_worker_role() {
+    let worker = RoleSet::parse("worker").unwrap();
+    let api = RoleSet::parse("api").unwrap();
+    assert!(worker.workers().contains("p2p_mailbox_cleanup"));
+    assert!(!api.workers().contains("p2p_mailbox_cleanup"));
+}
+
+struct CleanupClock(DateTime<Utc>);
+
+impl Clock for CleanupClock {
+    /// Returns the exact test expiry boundary.
+    fn now(&self) -> DateTime<Utc> {
+        self.0
+    }
+}
+
+/// Drives the scheduled worker through more than one expiry batch on two tenants.
+#[tokio::test]
+async fn p2p_mailbox_worker_deletes_expired_items_across_tenants() {
+    let (database_url, _, _) = postgres_fixture("p2p_mailbox_cleanup");
+    let store = DieselP2pMailboxStore::new(app_pool(&database_url)).unwrap();
+    let mut entries = (0..DEFAULT_BATCH_LIMIT)
+        .map(|id| mailbox_item(710, &format!("expired-{id}"), 1001, 10))
+        .collect::<Vec<_>>();
+    entries.push(mailbox_item(711, "expires-now", 1001, 10));
+    entries.push(mailbox_item(710, "live", 1001, 11));
+    entries.push(mailbox_item(711, "live", 1001, 11));
+    store.put_batch(entries).await.unwrap();
+
+    let login = format!("p2p_worker_{}", Uuid::now_v7().simple());
+    PgConnection::establish(&database_url)
+        .unwrap()
+        .batch_execute(&format!(
+            "CREATE ROLE {login} LOGIN NOSUPERUSER NOBYPASSRLS;
+             GRANT mp_platform_app, ab_im_app TO {login};
+             GRANT ab_im_worker TO {login} WITH INHERIT FALSE, SET TRUE;"
+        ))
+        .unwrap();
+    let mut worker_url = url::Url::parse(&database_url).unwrap();
+    worker_url.set_username(&login).unwrap();
+    worker_url.set_password(None).unwrap();
+    let pool = Pool::builder()
+        .max_size(2)
+        .build(ConnectionManager::<DbConnection>::new(
+            worker_url.to_string(),
+        ))
+        .unwrap();
+    assert_sql(
+        &mut pool.get().unwrap(),
+        "NOT EXISTS (SELECT 1 FROM ab_im.p2p_mailbox_items)",
+    );
+
+    let clock = CleanupClock(DateTime::from_timestamp_millis(1010).unwrap());
+    let cleaner: Arc<dyn Worker> = Arc::new(P2pMailboxCleaner::new(Arc::new(clock)));
+    let shutdown = CancellationToken::new();
+    let tasks = start_for_roles(
+        &RoleSet::parse("worker").unwrap(),
+        &[cleaner],
+        pool,
+        shutdown.clone(),
+    );
+    assert_eq!(tasks.len(), 1);
+    let cleared = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let first = store.get_state(710, 42, 1001).await.unwrap();
+            let second = store.get_state(711, 42, 1001).await.unwrap();
+            if first.item_count == 1 && second.item_count == 1 {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    shutdown.cancel();
+    for task in tasks {
+        task.await.unwrap();
+    }
+    cleared.expect("both expiry batches were scheduled");
+    for app_id in [710, 711] {
+        let remaining = store
+            .pull(P2pMailboxPullQuery {
+                app_id,
+                target_account_id: 42,
+                target_device_id: 1001,
+                limit: 10,
+                now_ms: 0,
+            })
+            .await
+            .unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].item_id, "live");
     }
 }
 

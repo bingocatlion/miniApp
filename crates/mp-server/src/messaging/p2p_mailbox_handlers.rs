@@ -305,10 +305,15 @@ where
     fn handle_clear_expired(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let request = decode_request::<P2pMailboxClearExpiredRequest>(params)?;
         let app_id = context_app_id(context, request.app_id)?;
+        let server_now = now_ms();
         let before_time = if request.before_time > 0 {
-            request.before_time
+            if context.tenant_id().is_some() {
+                request.before_time.min(server_now)
+            } else {
+                request.before_time
+            }
         } else {
-            now_ms()
+            server_now
         };
         let deleted = block_on_mailbox(self.service.clear_expired_for_app(app_id, before_time))?;
         info!(

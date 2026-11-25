@@ -208,6 +208,15 @@ let request = P2pPeerRegisterRequest {
 
 每个 app 下的接收账号共享 100 MiB 邮箱密文配额。单设备、单条密文及单条文件引用各采用同一上限。RPC 使用实际密文字节计费，仓储兼容旧数据并采用历史记账和实际大小中的较大值。PostgreSQL 按 app 与账号稳定排序并取得事务级锁，在同一读已提交事务中写入并检查替换后的配额，任一超额回滚整批。内存仓储在同一互斥区检查并提交整个批次。
 
+启用 `im` 时，`MP_ROLE=worker` 或 `all` 的进程运行 `p2p_mailbox_cleanup`。数据库登录角色需继承 `mp_platform_app` 以访问租约，并能切换到 `ab_im_worker` 以执行清理。任务用 PostgreSQL 租约和 fencing 保证同一时刻由一个实例执行，每事务最多删除 1,000 条，批次达到上限时立即处理下一批，其余情况每 60 秒轮询。`0108_p2p_mailbox_expiry` 提供跨 app 的到期索引。平台连接调用 `p2p.mailboxClearExpired` 时，截止时间最多取到服务器当前时间。
+
+以下 PostgreSQL 17 授权示例中的 `platform_worker_login` 是实际运行 worker 的数据库登录角色。
+
+```sql
+GRANT mp_platform_app TO platform_worker_login;
+GRANT ab_im_worker TO platform_worker_login WITH INHERIT FALSE, SET TRUE;
+```
+
 如果旧节点在 `public` 留下两张 P2P 表，迁移只导入已有宿主映射的数据，保留原表和原记录。启用新仓储前，对存在旧表的环境停掉旧节点的 P2P 写入，由旧表属主向 `mp_migrator` 授予 `SELECT`。该权限用于迁移读取旧记录。新仓储只访问 `ab_im`。
 
 ```sh

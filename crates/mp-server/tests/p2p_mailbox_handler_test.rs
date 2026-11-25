@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use im_protocol::protocol::{
     ApiMethodId, P2pMailboxAckDeleteRequest, P2pMailboxAckDeleteResponse,
+    P2pMailboxClearExpiredRequest, P2pMailboxClearExpiredResponse,
     P2pMailboxItem as ProtoP2pMailboxItem, P2pMailboxPullRequest, P2pMailboxPullResponse,
     P2pMailboxPutBatchRequest, P2pMailboxPutBatchResponse,
 };
@@ -231,6 +232,43 @@ fn p2p_mailbox_platform_rpc_rejects_foreign_app_and_sender() {
         items[0].size_bytes as usize,
         items[0].encrypted_payload.len()
     );
+}
+
+/// A platform client cannot erase a live entry by advancing the cleanup cutoff.
+#[test]
+fn p2p_mailbox_platform_cleanup_preserves_live_items() {
+    let registry = registry();
+    let put = ApiMethodId::ApiP2pMailboxputbatch as i32;
+    let clear = ApiMethodId::ApiP2pMailboxclearexpired as i32;
+    let live = mailbox_item("live", 2001);
+    let mut expired = mailbox_item("expired", 2001);
+    expired.created_at -= 120_000;
+    expired.expires_at -= 120_000;
+    let cutoff = live.expires_at + 1;
+    registry
+        .handle_request(
+            &platform_context(10, 1001, put),
+            put,
+            &P2pMailboxPutBatchRequest {
+                items: vec![live, expired],
+            }
+            .encode_to_vec(),
+        )
+        .expect("seed live and expired items");
+    let response = registry
+        .handle_request(
+            &platform_context(10, 1001, clear),
+            clear,
+            &P2pMailboxClearExpiredRequest {
+                app_id: 600,
+                before_time: cutoff,
+                limit: 100,
+            }
+            .encode_to_vec(),
+        )
+        .expect("run app-scoped cleanup");
+    let response = P2pMailboxClearExpiredResponse::decode(response.as_slice()).unwrap();
+    assert_eq!(response.deleted_count, 1);
 }
 
 /// Checks the pull limits and the at-least-once boundary through the mailbox RPC.

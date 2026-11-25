@@ -802,6 +802,10 @@ async fn main() -> std::io::Result<()> {
                 .with_analytics_outbox_policy(analytics_outbox),
             ),
         ];
+        #[cfg(feature = "im")]
+        available.push(Arc::new(p2p::mailbox::P2pMailboxCleaner::new(Arc::new(
+            worker::SystemClock,
+        ))));
         if let Some(mirror) =
             audit::AuditMirrorWorker::from_config(&app_config.audit).map_err(|_| {
                 std::io::Error::new(
