@@ -152,6 +152,7 @@
   - Redis 设备版本组件使用部署前缀及 30 天 TTL。清单已复用组件读取。实库验证另一设备、另一部署与无效缓存返回空，启动检查请求头的写入随 HTTP 入口接入。
 - [ ] 12.3 `allowed=true` 时签发 `mplt_` 24h 并返回规范 `app_id`、`path`、`capabilities`、`scopes`、`allowed_domains`（按 Host Key 环境取 `oauth_client`）；验证：L2 别名启动归一与运行期配置用例通过
   - 2026-11-26 受限 PG17 分发角色读回规范 app ID、指定版本的包入口和按签名环境选择的域名白名单。旧包用页面列表首项，外部租户和外部版本读不到入口。正式 HTTP 装配继续跟踪。
+  - 0052 在同一租户事务内锁定并复核租户、宿主和设备后签发。真实 PG17 双连接验证签发等待设备吊销提交，随后拒绝创建票据。暂停租户得到独立拒绝结果。
 - [ ] 12.4 每设备 30 rpm 限流（依赖：f2 任务 12.4）与 `mp_launch_check_total{allowed,reason}` 指标；验证：L2 第 31 次 1005，`/metrics` 计数正确；MF-15（±300s 外 3401）通过
 - [ ] 12.5 为 f6 / f7 导出 `launch.check` 与清单的契约 fixture（请求、响应、错误信封）到 `docs/contracts/fixtures/dist/`；验证：f7 任务 6.2 的 mock-dist 测试读取该 fixture 通过
 

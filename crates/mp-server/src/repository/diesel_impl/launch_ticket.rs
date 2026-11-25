@@ -3,7 +3,7 @@
 use chrono::{DateTime, TimeDelta, Utc};
 use diesel::{
     sql_query,
-    sql_types::{Binary, Timestamptz, Uuid as SqlUuid},
+    sql_types::{Binary, Nullable, Text, Timestamptz, Uuid as SqlUuid},
     OptionalExtension, PgConnection, QueryableByName, RunQueryDsl,
 };
 use mp_kernel::ids::{OpaqueToken, TokenPrefix};
@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::repository::RepositoryError;
 
-use super::TenantTx;
+use super::{device_key::DeviceScope, TenantTx};
 
 /// A ticket's binding to an authenticated device and miniapp.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, QueryableByName)]
@@ -33,10 +33,51 @@ pub struct IssuedLaunchTicket {
     pub binding: LaunchTicketBinding,
 }
 
+/// Result of trying to issue a ticket while rechecking the authenticated authority.
+#[derive(Debug)]
+pub enum LaunchTicketIssuance {
+    Issued(IssuedLaunchTicket),
+    TenantSuspended,
+    DeviceUnknown,
+}
+
+#[derive(QueryableByName)]
+struct LaunchAuthority {
+    #[diesel(sql_type = Nullable<Text>)]
+    tenant_state: Option<String>,
+}
+
 /// Stores and validates launch tickets using a tenant-scoped PostgreSQL connection.
 pub struct LaunchTicketRepository;
 
 impl LaunchTicketRepository {
+    /// Issues only while the tenant, host and device still permit a launch.
+    pub fn issue_for_device(
+        conn: &mut PgConnection,
+        scope: DeviceScope,
+        miniapp_id: Uuid,
+        device_key_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<LaunchTicketIssuance, RepositoryError> {
+        TenantTx::run(conn, scope.tenant_id, |conn| {
+            let authority =
+                sql_query("SELECT mp_dist.lock_launch_device($1, $2, $3) AS tenant_state")
+                    .bind::<SqlUuid, _>(scope.tenant_id)
+                    .bind::<SqlUuid, _>(scope.host_app_id)
+                    .bind::<SqlUuid, _>(device_key_id)
+                    .get_result::<LaunchAuthority>(conn)?;
+            tracing::debug!(tenant_state = ?authority.tenant_state, "launch ticket authority locked");
+            match authority.tenant_state.as_deref() {
+                Some("active") => {
+                    Self::issue(conn, scope.tenant_id, miniapp_id, device_key_id, now)
+                        .map(LaunchTicketIssuance::Issued)
+                }
+                Some("suspended") => Ok(LaunchTicketIssuance::TenantSuspended),
+                _ => Ok(LaunchTicketIssuance::DeviceUnknown),
+            }
+        })
+    }
+
     /// Issues a ticket for a launch the service has already authorized.
     pub fn issue(
         conn: &mut PgConnection,

@@ -3,13 +3,18 @@
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
 
+use chrono::{DateTime, Utc};
 use diesel::{
     connection::SimpleConnection,
     sql_query,
     sql_types::{Bool, Text, Uuid as SqlUuid},
     Connection, PgConnection, QueryableByName, RunQueryDsl,
 };
-use mp_server::repository::diesel_impl::device_key::{DeviceKeyRepository, DeviceScope};
+use mp_server::repository::diesel_impl::{
+    device_key::{DeviceKeyRepository, DeviceScope},
+    launch_ticket::{LaunchTicketIssuance, LaunchTicketRepository},
+};
+use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 #[derive(QueryableByName)]
@@ -18,10 +23,8 @@ struct PermissionCheck {
     allowed: bool,
 }
 
-/// Allows distribution to resolve one verified device without granting key-table reads.
-#[test]
-fn should_read_launch_device_hash_only_for_the_authenticated_tenant_and_host() {
-    // given
+/// Seeds an active host and device alongside a restricted distribution connection URL.
+fn launch_device_fixture() -> (String, PgConnection, url::Url, DeviceScope, Uuid) {
     let database_url = pg_test_db::fresh_database_url("launch_device");
     let mut admin = PgConnection::establish(&database_url).unwrap();
     let login = format!("launch_device_{}", Uuid::now_v7().simple());
@@ -44,11 +47,23 @@ fn should_read_launch_device_hash_only_for_the_authenticated_tenant_and_host() {
     let mut dist_url = url::Url::parse(&database_url).unwrap();
     dist_url.set_username(&login).unwrap();
     dist_url.set_password(None).unwrap();
-    let mut dist = PgConnection::establish(dist_url.as_str()).unwrap();
     let scope = DeviceScope {
         tenant_id,
         host_app_id,
     };
+    (database_url, admin, dist_url, scope, device_key_id)
+}
+
+/// Allows distribution to resolve one verified device without granting key-table reads.
+#[test]
+fn should_read_launch_device_hash_only_for_the_authenticated_tenant_and_host() {
+    // given
+    let (_, mut admin, dist_url, scope, device_key_id) = launch_device_fixture();
+    let DeviceScope {
+        tenant_id,
+        host_app_id,
+    } = scope;
+    let mut dist = PgConnection::establish(dist_url.as_str()).unwrap();
 
     // when / then
     assert_eq!(
@@ -57,7 +72,7 @@ fn should_read_launch_device_hash_only_for_the_authenticated_tenant_and_host() {
     );
     let table_access =
         sql_query("SELECT has_any_column_privilege($1, 'mp_auth.device_key', 'SELECT') AS allowed")
-            .bind::<Text, _>(&login)
+            .bind::<Text, _>(dist_url.username())
             .get_result::<PermissionCheck>(&mut admin)
             .unwrap();
     assert!(!table_access.allowed);
@@ -112,4 +127,73 @@ fn should_read_launch_device_hash_only_for_the_authenticated_tenant_and_host() {
         DeviceKeyRepository::launch_device_hash(&mut dist, scope, device_key_id).unwrap(),
         None
     );
+}
+
+/// Observes the actual issuance query waiting on the row locked by device revocation.
+fn launch_waits_for_revocation(monitor: &mut PgConnection) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        let observation = sql_query(
+            "SELECT EXISTS (
+                SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
+                AND wait_event_type = 'Lock' AND query LIKE '%mp_dist.lock_launch_device%'
+              ) AS allowed",
+        )
+        .get_result::<PermissionCheck>(monitor)
+        .unwrap();
+        if observation.allowed {
+            return true;
+        }
+        std::thread::yield_now();
+    }
+    false
+}
+
+/// An already verified device may lose authority before the ticket write.
+#[test]
+fn should_recheck_tenant_and_device_authority_when_issuing_a_launch_ticket() {
+    // given
+    let (database_url, mut admin, dist_url, scope, device_key_id) = launch_device_fixture();
+    let tenant_id = scope.tenant_id;
+    let miniapp = Uuid::now_v7();
+    let now = DateTime::<Utc>::from_timestamp(1_800_000_000, 0).unwrap();
+    let issue = || {
+        let mut conn = PgConnection::establish(dist_url.as_str()).unwrap();
+        LaunchTicketRepository::issue_for_device(&mut conn, scope, miniapp, device_key_id, now)
+            .unwrap()
+    };
+
+    // when / then
+    assert!(matches!(issue(), LaunchTicketIssuance::Issued(_)));
+    admin
+        .batch_execute(&format!(
+            "UPDATE public.tenants SET state='suspended' WHERE id='{tenant_id}'"
+        ))
+        .unwrap();
+    assert!(matches!(issue(), LaunchTicketIssuance::TenantSuspended));
+    admin
+        .batch_execute(&format!(
+            "UPDATE public.tenants SET state='active' WHERE id='{tenant_id}'"
+        ))
+        .unwrap();
+
+    let mut monitor = PgConnection::establish(&database_url).unwrap();
+    let raced = std::thread::scope(|threads| {
+        let (worker, blocked) = admin
+            .transaction::<_, diesel::result::Error, _>(|conn| {
+                conn.batch_execute(&format!(
+                    "UPDATE mp_auth.device_key SET state='revoked' WHERE id='{device_key_id}'"
+                ))?;
+                let worker = threads.spawn(issue);
+                Ok((worker, launch_waits_for_revocation(&mut monitor)))
+            })
+            .unwrap();
+        assert!(blocked, "issuance must wait for the device state");
+        worker.join().unwrap()
+    });
+    assert!(matches!(raced, LaunchTicketIssuance::DeviceUnknown));
+    let rows = sql_query("SELECT count(*) = 1 AS allowed FROM mp_dist.launch_ticket")
+        .get_result::<PermissionCheck>(&mut admin)
+        .unwrap();
+    assert!(rows.allowed);
 }
