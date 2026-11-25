@@ -31,9 +31,11 @@ instance_count = 1
 # ============================================================================
 [dist]
 host_sign_window_secs = 300
-# 配置 CDN 时通过 MANIFEST_CDN_BASE 和 CDN_SIGN_KEY_REF 提供端点和 KMS 密钥引用。
-# manifest_cdn_base = "https://cdn.example.test/packages"
+# 配置 CDN 时提供端点、KMS 引用和二进制密文文件。
+# manifest_cdn_base = "https://cdn.example.test/dist"
 # cdn_sign_key_ref = "local:manifest-sign"
+# cdn_sign_key_envelope_file = "/path/to/manifest-key.envelope"
+# package_bucket = "mp-packages"
 
 # 开发环境可通过 KMS_BACKEND=local 和 KMS_LOCAL_KEY_FILE 启用文件 KMS。
 [kms]

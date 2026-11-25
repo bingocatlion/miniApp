@@ -66,6 +66,32 @@ struct SnapshotRow {
     snapshot: serde_json::Value,
 }
 
+#[derive(QueryableByName)]
+struct MiniappId {
+    #[diesel(sql_type = diesel::sql_types::Uuid)]
+    id: Uuid,
+}
+
+/// Resolve a public ID or alias in the active tenant, preferring an exact public ID.
+pub fn resolve_manifest_app(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    app_id: &str,
+) -> Result<Option<Uuid>, RepositoryError> {
+    TenantTx::run(conn, tenant_id, |conn| {
+        let row = diesel::sql_query(
+            "SELECT id FROM mp_miniapp.miniapp
+             WHERE tenant_id = $1 AND (app_id = $2 OR app_alias = $2)
+             ORDER BY (app_id = $2) DESC LIMIT 1",
+        )
+        .bind::<diesel::sql_types::Uuid, _>(tenant_id)
+        .bind::<diesel::sql_types::Text, _>(app_id)
+        .get_result::<MiniappId>(conn)
+        .optional()?;
+        Ok(row.map(|row| row.id))
+    })
+}
+
 /// Read the miniapp and its dependent data in one statement under the tenant's RLS scope.
 pub fn load_release_snapshot(
     conn: &mut PgConnection,

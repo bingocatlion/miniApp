@@ -160,7 +160,7 @@ TO mp_search_worker;
 -- Distribution snapshots join only the columns used by manifest and launch decisions.
 -- These column grants leave the joined rows subject to RLS and preserve ownership of writes.
 GRANT USAGE ON SCHEMA mp_miniapp, mp_release, mp_identity TO mp_dist_app;
-GRANT SELECT (id, tenant_id, state, listing, name, capabilities, approved_scopes)
+GRANT SELECT (id, tenant_id, app_id, app_alias, state, listing, name, capabilities, approved_scopes)
   ON mp_miniapp.miniapp TO mp_dist_app;
 GRANT SELECT (miniapp_id, locale, name) ON mp_miniapp.miniapp_i18n TO mp_dist_app;
 GRANT SELECT (id, tenant_id, miniapp_id, package_id, version_name)

@@ -983,6 +983,56 @@ async fn main() -> std::io::Result<()> {
         features: surfaces::disabled::FeatureSwitches::from_config(&app_config),
         idempotency: idempotency_deps,
     };
+    #[cfg(feature = "diesel-backend")]
+    let manifest_runtime = if served_surfaces.contains(&roles::Surface::Dist) {
+        if let Some(pool) = db_pool.clone() {
+            let signer = surfaces::manifest::delivery_signer(
+                &app_config.dist,
+                file_storage.backend(),
+                _kms_envelope
+                    .as_ref()
+                    .map(|kms| kms as &dyn security::kms::KmsEnvelope),
+            )
+            .await?;
+            let runtime = surfaces::manifest::ManifestRuntime::new(
+                surfaces::manifest_token::ManifestTokenVerifier::new(
+                    pool.clone(),
+                    Arc::new(worker::SystemClock),
+                ),
+                services::snapshot_reader::SnapshotReader::new(pool),
+                signer,
+                system_metrics.clone(),
+            );
+            #[cfg(feature = "redis-cache")]
+            let runtime = if app_config
+                .adapters
+                .cache
+                .backend
+                .eq_ignore_ascii_case("redis")
+            {
+                let invalid_cache = || {
+                    std::io::Error::new(
+                        ErrorKind::InvalidInput,
+                        "invalid manifest Redis configuration",
+                    )
+                };
+                let keys = config::redis_cache_keyspace()
+                    .map_err(|error| std::io::Error::new(ErrorKind::InvalidInput, error))?;
+                let topology = mp_infra::redis_runtime::RedisConfig::from_platform_env()
+                    .map_err(|_| invalid_cache())?;
+                let cache = mp_infra::cache::CacheClient::from_topology(topology, keys)
+                    .map_err(|_| invalid_cache())?;
+                runtime.with_redis(cache)
+            } else {
+                runtime
+            };
+            Some(web::Data::new(runtime))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
 
     let shutdown_timeout = app_config.shutdown.timeout_secs.min(15);
     let shutdown_drain = std::time::Duration::from_secs(app_config.shutdown.drain_secs);
@@ -1001,6 +1051,11 @@ async fn main() -> std::io::Result<()> {
             .app_data(web::Data::new(tenant_service_data.clone()))
             .app_data(web::Data::new(menu_service_data.clone()))
             .app_data(web::Data::new(user_service_data.clone()));
+
+        #[cfg(feature = "diesel-backend")]
+        if let Some(runtime) = &manifest_runtime {
+            app = app.app_data(runtime.clone());
+        }
 
         // 健康面：live / ready 所有角色都挂；metrics 受 MONITORING_ENABLED 控制
         app = app

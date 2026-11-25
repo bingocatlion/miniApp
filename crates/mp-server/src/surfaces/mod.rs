@@ -10,6 +10,8 @@ pub mod credentials;
 pub mod disabled;
 pub mod idempotent;
 #[cfg(feature = "diesel-backend")]
+pub mod manifest;
+#[cfg(feature = "diesel-backend")]
 pub mod manifest_token;
 pub mod oauth;
 pub mod state;
@@ -158,7 +160,16 @@ pub fn configure(
 /// Mounts every catalog method this build implements (the domain modules add theirs here from
 /// f3 on); `surface` / `scope_prefix` select the scope being built.
 pub fn mount_all(surface: Surface, scope_prefix: &str, _cfg: &mut web::ServiceConfig) {
-    tracing::debug!(?surface, scope_prefix, "no domain methods mounted yet");
+    #[cfg(feature = "diesel-backend")]
+    if surface == Surface::Dist {
+        manifest::mount(_cfg, scope_prefix);
+        return;
+    }
+    tracing::debug!(
+        ?surface,
+        scope_prefix,
+        "no domain methods mounted for scope"
+    );
 }
 
 /// Catalog surface name used by `docs/contracts/catalog.json` and the coverage report.

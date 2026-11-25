@@ -1,6 +1,9 @@
 //! PostgreSQL contracts for manifest credentials (CT-31).
 #![cfg(feature = "diesel-backend")]
 
+#[path = "support/adapter_startup.rs"]
+mod adapter_startup;
+
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
 
@@ -23,6 +26,572 @@ struct Device {
     tenant: Uuid,
     host: Uuid,
     id: Uuid,
+}
+
+/// The served distribution scope claims the manifest route and rejects requests without a token.
+#[actix_web::test]
+async fn should_require_manifest_token_on_the_served_distribution_route() {
+    use actix_web::{http::header::CACHE_CONTROL, test, App};
+    use mp_server::{roles::Surface, surfaces};
+    use std::collections::BTreeSet;
+
+    let app = test::init_service(App::new().configure(|cfg| {
+        surfaces::configure(
+            cfg,
+            &BTreeSet::from([Surface::Dist]),
+            &surfaces::SurfaceChains::offline(),
+            surfaces::mount_all,
+        );
+    }))
+    .await;
+    let request = test::TestRequest::get()
+        .uri("/v1/dist/apps/fixture/manifest")
+        .to_request();
+    let response = test::call_service(&app, request).await;
+    assert_eq!(response.status().as_u16(), 401);
+    assert_eq!(response.headers().get(CACHE_CONTROL).unwrap(), "no-store");
+    let body: serde_json::Value = test::read_body_json(response).await;
+    assert_eq!(body["code"], 3404);
+}
+
+/// Seed a real miniapp and canonical artifact for the production manifest route.
+fn seed_manifest_release(
+    admin: &mut PgConnection,
+    device: &Device,
+    app: Uuid,
+    slot: &str,
+    code: i64,
+    minimum: &str,
+) -> mp_server::storage::ObjectKey {
+    use mp_server::storage::ObjectKey;
+
+    let org = Uuid::new_v4();
+    let owner = 100_000 + code;
+    let artifact = Uuid::new_v4();
+    let version = Uuid::new_v4();
+    let tenant = device.tenant;
+    let host = device.host;
+    let key = ObjectKey::package(tenant, app, version);
+    if slot == "stable" {
+        admin
+            .batch_execute(&format!(
+                "INSERT INTO public.users(id, tenant_id, username, email, password_hash)
+                 VALUES ({owner}, '{tenant}', '{app}', '{app}@example.test', 'fixture');
+                 INSERT INTO mp_developer.developer_org(id, tenant_id, org_ref, name, owner_user_id)
+                 SELECT '{org}', '{tenant}', 'org-{app}', 'Org {code}', id FROM public.users
+                   WHERE tenant_id = '{tenant}' AND username = '{app}';
+                 INSERT INTO mp_miniapp.miniapp
+                   (id, tenant_id, org_id, app_id, app_alias, name, state, listing, capabilities, approved_scopes)
+                 VALUES ('{app}', '{tenant}', '{org}', 'mp_app_{code}', 'alias_{code}',
+                         'Default name {code}', 'active', 'listed', '[\"file\"]', ARRAY['openid']);
+                 INSERT INTO mp_miniapp.miniapp_i18n(miniapp_id, locale, name)
+                 VALUES ('{app}', 'en-US', 'English name'), ('{app}', 'zh-CN', '中文名称');
+                 INSERT INTO mp_release.miniapp_host_binding(tenant_id, miniapp_id, host_app_id, state)
+                 VALUES ('{tenant}', '{app}', '{host}', 'approved');"
+            ))
+            .unwrap();
+    }
+    admin
+        .batch_execute(&format!(
+            "INSERT INTO mp_miniapp.package_artifact
+               (id, tenant_id, miniapp_id, storage_key, sha256, size_bytes, main_size_bytes,
+                file_count, app_config, pages, uploaded_by)
+             VALUES ('{artifact}', '{tenant}', '{app}', '{}', decode(repeat('a',64),'hex'),
+                     8, 8, 1, '{{\"app\":{{\"ext\":{{\"minDiminaVersion\":\"{minimum}\"}}}}}}',
+                     ARRAY['pages/index'], 1);
+             INSERT INTO mp_miniapp.miniapp_version
+               (id, tenant_id, miniapp_id, version_name, package_id, state, submitted_by)
+             VALUES ('{version}', '{tenant}', '{app}', 'v{code}', '{artifact}', 'online', 1);
+             INSERT INTO mp_release.release
+               (tenant_id, miniapp_id, version_id, version_code, slot, state, ratio, created_by)
+             VALUES ('{tenant}', '{app}', '{version}', {code}, '{slot}', 'active', 100, 1);",
+            key.as_str()
+        ))
+        .unwrap();
+    key
+}
+
+/// Build the runtime used by the serving binary, with a restricted PostgreSQL login.
+fn manifest_runtime(
+    pool: mp_server::db::DbPool,
+    signer: mp_server::storage::CdnSigner,
+    metrics: std::sync::Arc<mp_server::monitoring::SystemMetrics>,
+) -> mp_server::surfaces::manifest::ManifestRuntime {
+    use mp_server::{
+        services::snapshot_reader::SnapshotReader,
+        surfaces::{manifest::ManifestRuntime, manifest_token::ManifestTokenVerifier},
+        worker::SystemClock,
+    };
+
+    ManifestRuntime::new(
+        ManifestTokenVerifier::new(pool.clone(), std::sync::Arc::new(SystemClock)),
+        SnapshotReader::new(pool),
+        signer,
+        metrics,
+    )
+}
+
+/// Mount only the production distribution surface.
+fn mount_distribution(cfg: &mut actix_web::web::ServiceConfig) {
+    use mp_server::{roles::Surface, surfaces};
+    surfaces::configure(
+        cfg,
+        &std::collections::BTreeSet::from([Surface::Dist]),
+        &surfaces::SurfaceChains::offline(),
+        surfaces::mount_all,
+    );
+}
+
+/// MF-07 and MF-17 exercise real tenant scoping and a signed package served by the origin.
+#[actix_web::test]
+async fn should_serve_scoped_manifest_and_download_its_package() {
+    use actix_web::{http::header, test, web, App};
+    use mp_server::{
+        config::{AppConfig, BucketConfig, BucketPolicy, FileSystemConfig},
+        db::DbPool,
+        monitoring::SystemMetrics,
+        storage::FileStorage,
+        surfaces::manifest::delivery_signer,
+    };
+    use std::sync::Arc;
+
+    let (mut admin, url) = fixture_url("manifest_origin");
+    let device = seed_device(&mut admin, "manifest-origin");
+    let other = seed_device(&mut admin, "manifest-foreign");
+    let miniapp = Uuid::new_v4();
+    let key = seed_manifest_release(&mut admin, &device, miniapp, "stable", 2100, "1.8.0");
+    seed_manifest_release(&mut admin, &other, Uuid::new_v4(), "stable", 2300, "1.8.0");
+    let suspended = Uuid::new_v4();
+    let unbound = Uuid::new_v4();
+    let unlisted = Uuid::new_v4();
+    let tombstoned = Uuid::new_v4();
+    let delisted = Uuid::new_v4();
+    for (id, code) in [
+        (suspended, 2400),
+        (unbound, 2500),
+        (unlisted, 2600),
+        (tombstoned, 2700),
+        (delisted, 2800),
+    ] {
+        seed_manifest_release(&mut admin, &device, id, "stable", code, "1.8.0");
+    }
+    admin.batch_execute(&format!(
+        "UPDATE mp_miniapp.miniapp SET state = 'suspended', listing = 'delisted' WHERE id = '{suspended}';
+         UPDATE mp_miniapp.miniapp SET state = 'tombstoned' WHERE id = '{tombstoned}';
+         UPDATE mp_miniapp.miniapp SET listing = 'unlisted' WHERE id = '{unlisted}';
+         UPDATE mp_miniapp.miniapp SET listing = 'platform_offline' WHERE id = '{delisted}';
+         DELETE FROM mp_release.miniapp_host_binding WHERE miniapp_id IN ('{unbound}', '{unlisted}');
+         UPDATE public.tenants SET default_locale = 'en-US' WHERE id = '{}';",
+        device.tenant
+    )).unwrap();
+    let pool = DbPool::builder()
+        .max_size(4)
+        .build(diesel::r2d2::ConnectionManager::new(url.as_str()))
+        .unwrap();
+    let issued = ManifestTokenRepository::issue(
+        &mut pool.get().unwrap(),
+        device.tenant,
+        device.host,
+        device.id,
+        Utc::now(),
+    )
+    .unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let settings = AppConfig::load_from(
+        scratch.path(),
+        &[
+            (
+                "APP__STORAGE_TRANSFER__BASE_URL".into(),
+                "https://origin.example.test".into(),
+            ),
+            ("APP__STORAGE_TRANSFER__SIGNING_KEY".into(), "s".repeat(64)),
+        ]
+        .into_iter()
+        .collect(),
+    )
+    .unwrap();
+    let mut filesystem = FileSystemConfig::default();
+    filesystem.local.base_path = scratch.path().join("storage").display().to_string();
+    filesystem.local.buckets.push(BucketConfig {
+        name: settings.dist.package_bucket.clone(),
+        policy: BucketPolicy::Private,
+    });
+    let storage = FileStorage::new(&filesystem, &settings.storage_transfer).unwrap();
+    let backend = storage.backend();
+    backend.init().await.unwrap();
+    backend
+        .upload(
+            &settings.dist.package_bucket,
+            key.as_str(),
+            b"zip-data".to_vec(),
+            None,
+        )
+        .await
+        .unwrap();
+    let signer = delivery_signer(&settings.dist, backend, None)
+        .await
+        .unwrap();
+    let metrics = Arc::new(SystemMetrics::default());
+    let runtime = web::Data::new(manifest_runtime(pool, signer, metrics.clone()));
+    let app = test::init_service(
+        App::new()
+            .app_data(runtime)
+            .configure(mount_distribution)
+            .configure(|cfg| storage.configure_transfer(cfg)),
+    )
+    .await;
+    let token = issued.token.expose();
+    for (id, query, expected_name) in [
+        ("alias_2100", "&lang=zh-CN&ts=bad&sign=bad", "中文名称"),
+        ("mp_app_2100", "&lang=unsupported", "English name"),
+    ] {
+        let request = test::TestRequest::get()
+            .uri(&format!("/v1/dist/apps/{id}/manifest?mt={token}{query}"))
+            .insert_header((header::ACCEPT_LANGUAGE, "en-US"))
+            .insert_header(("X-Dimina-Version", "0.1.0"))
+            .to_request();
+        let response = test::call_service(&app, request).await;
+        assert_eq!(response.status().as_u16(), 200);
+        assert_eq!(
+            response.headers().get(header::CACHE_CONTROL).unwrap(),
+            "no-store"
+        );
+        assert!(!response.headers().contains_key(header::VARY));
+        let body: serde_json::Value = test::read_body_json(response).await;
+        assert_eq!(body["code"], 0);
+        let data = &body["data"];
+        assert_eq!(data["schema_version"], 1);
+        assert_eq!(data["appId"], id);
+        assert_eq!(data["name"], expected_name);
+        assert_eq!(data["path"], "");
+        assert_eq!(data["versionCode"], 2100);
+        assert_eq!(data["versionName"], "v2100");
+        assert_eq!(data["minDimina"], "1.8.0");
+        assert_eq!(data["size"], 8);
+        assert_eq!(data["sha256"], "a".repeat(64));
+        assert_eq!(data["capabilities"], serde_json::json!(["file"]));
+        assert_eq!(data["scopes"], serde_json::json!(["openid"]));
+        assert!(data.get("webBaseUrl").is_none());
+        let download = reqwest::Url::parse(data["packageUrl"].as_str().unwrap()).unwrap();
+        assert_eq!(download.host_str(), Some("origin.example.test"));
+        let request = test::TestRequest::get()
+            .uri(&format!(
+                "{}?{}",
+                download.path(),
+                download.query().unwrap()
+            ))
+            .to_request();
+        let response = test::call_service(&app, request).await;
+        assert_eq!(response.status().as_u16(), 200);
+        assert_eq!(test::read_body(response).await.as_ref(), b"zip-data");
+    }
+    let metrics = actix_web::body::to_bytes(metrics.metrics_endpoint().await.into_body())
+        .await
+        .unwrap();
+    assert!(std::str::from_utf8(&metrics)
+        .unwrap()
+        .contains("mp_dimina_version_missing_total 2\n"));
+
+    for (id, code, reason) in [
+        ("alias_2300", 3000, None),
+        ("alias_2400", 3001, None),
+        ("alias_2500", 3302, Some("host_not_bound")),
+        ("alias_2600", 3302, Some("not_released")),
+        ("alias_2700", 3000, None),
+        ("alias_2800", 3301, None),
+    ] {
+        let request = test::TestRequest::get()
+            .uri(&format!("/v1/dist/apps/{id}/manifest?mt={token}"))
+            .to_request();
+        let response = test::call_service(&app, request).await;
+        assert!(!response.status().is_success());
+        assert_eq!(
+            response.headers().get(header::CACHE_CONTROL).unwrap(),
+            "no-store"
+        );
+        let body: serde_json::Value = test::read_body_json(response).await;
+        assert_eq!(body["code"], code, "{id}");
+        assert_eq!(body["details"]["reason"].as_str(), reason);
+    }
+    admin
+        .batch_execute(&format!(
+            "UPDATE public.tenants SET state = 'suspended' WHERE id = '{}'",
+            device.tenant
+        ))
+        .unwrap();
+    let request = test::TestRequest::get()
+        .uri(&format!("/v1/dist/apps/alias_2400/manifest?mt={token}"))
+        .to_request();
+    let response = test::call_service(&app, request).await;
+    assert!(!response.status().is_success());
+    let body: serde_json::Value = test::read_body_json(response).await;
+    assert_eq!(body["code"], 3301);
+}
+
+/// MF-10 through MF-12 exercise Web paths and trusted Redis versions through the served route.
+#[cfg(feature = "redis-cache")]
+#[actix_web::test]
+async fn should_apply_reported_dimina_and_sign_web_assets_through_cdn() {
+    use actix_web::{http::header::CACHE_CONTROL, test, web, App};
+    use mp_infra::cache::{CacheClient, CacheKeyspace};
+    use mp_server::{
+        config::{DistConfig, FileSystemConfig},
+        db::DbPool,
+        monitoring::SystemMetrics,
+        security::kms::{KmsEnvelope, LocalKmsEnvelope},
+        storage::{create_storage_backend, CdnSigner},
+        surfaces::manifest::delivery_signer,
+    };
+    use std::sync::Arc;
+
+    let (mut admin, url) = fixture_url("manifest_web");
+    let device = seed_device(&mut admin, "manifest-web");
+    admin
+        .batch_execute(&format!(
+            "UPDATE mp_identity.host_app SET platforms = ARRAY['web'] WHERE id = '{}';
+         UPDATE mp_auth.device_key SET platform = 'web' WHERE id = '{}';",
+            device.host, device.id
+        ))
+        .unwrap();
+    let miniapp = Uuid::new_v4();
+    let stable = seed_manifest_release(&mut admin, &device, miniapp, "stable", 3100, "1.8.0");
+    let candidate = seed_manifest_release(&mut admin, &device, miniapp, "candidate", 3101, "2.0.0");
+    let pool = DbPool::builder()
+        .max_size(4)
+        .build(diesel::r2d2::ConnectionManager::new(url.as_str()))
+        .unwrap();
+    let issued = ManifestTokenRepository::issue(
+        &mut pool.get().unwrap(),
+        device.tenant,
+        device.host,
+        device.id,
+        Utc::now(),
+    )
+    .unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let kms_key = scratch.path().join("kms.key");
+    std::fs::write(&kms_key, [0x61; 32]).unwrap();
+    let kms = LocalKmsEnvelope::from_file("development", &kms_key).unwrap();
+    let envelope_path = scratch.path().join("cdn.envelope");
+    let key_ref = "local:manifest-test";
+    let key_bytes = [0x95; 32];
+    std::fs::write(&envelope_path, kms.wrap(key_ref, &key_bytes).await.unwrap()).unwrap();
+    let base = "https://cdn.example.test/dist";
+    let config = DistConfig {
+        manifest_cdn_base: Some(base.into()),
+        cdn_sign_key_ref: Some(key_ref.into()),
+        cdn_sign_key_envelope_file: Some(envelope_path),
+        ..DistConfig::default()
+    };
+    let backend = create_storage_backend(&FileSystemConfig::default());
+    assert!(delivery_signer(&config, backend.clone(), None)
+        .await
+        .is_err());
+    let signer = delivery_signer(&config, backend.clone(), Some(&kms))
+        .await
+        .unwrap();
+    let verifier = CdnSigner::new(base, &key_bytes).unwrap();
+    let redis = CacheClient::open(
+        &std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture"),
+        CacheKeyspace::new(
+            "test",
+            Some(&format!("mp:manifest-route:{}:", Uuid::new_v4())),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let runtime = manifest_runtime(pool.clone(), signer, Arc::new(SystemMetrics::default()))
+        .with_redis(redis.clone());
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(runtime))
+            .configure(mount_distribution),
+    )
+    .await;
+    let token = issued.token.expose();
+    let mut connection = redis.connect().await.unwrap();
+    let version_key = format!("mp:dimina:{}", device.id);
+    let request = || {
+        test::TestRequest::get()
+            .uri(&format!(
+                "/v1/dist/apps/alias_3100/manifest?mt={token}&dimina=9.9.9"
+            ))
+            .insert_header(("X-Dimina-Version", "9.9.9"))
+            .to_request()
+    };
+    for (reported, code, key) in [
+        (None, 3101, &candidate),
+        (Some("1.8.0"), 3100, &stable),
+        (Some("2.0.0"), 3101, &candidate),
+    ] {
+        if let Some(reported) = reported {
+            connection
+                .set(&version_key, reported.as_bytes(), Some(30))
+                .await
+                .unwrap();
+        }
+        let response = test::call_service(&app, request()).await;
+        assert_eq!(response.status().as_u16(), 200);
+        assert_eq!(response.headers().get(CACHE_CONTROL).unwrap(), "no-store");
+        let body: serde_json::Value = test::read_body_json(response).await;
+        assert_eq!(body["data"]["versionCode"], code);
+        let package_url = body["data"]["packageUrl"].as_str().unwrap();
+        assert!(verifier.verify(package_url));
+        let url = reqwest::Url::parse(package_url).unwrap();
+        assert!(url.path().ends_with(key.as_str()));
+        let web_url = body["data"]["webBaseUrl"].as_str().unwrap();
+        assert!(web_url.ends_with(&format!(
+            "{}/web/",
+            key.as_str().strip_suffix(".zip").unwrap()
+        )));
+        assert!(verifier.verify_prefix(&format!("{web_url}pages/index.html")));
+        let package_exp = url
+            .query_pairs()
+            .find(|(name, _)| name == "exp")
+            .unwrap()
+            .1
+            .parse::<i64>()
+            .unwrap();
+        let now = Utc::now().timestamp();
+        assert!((599..=660).contains(&(package_exp - now)));
+        let web_exp = reqwest::Url::parse(web_url)
+            .unwrap()
+            .path_segments()
+            .unwrap()
+            .skip_while(|part| *part != "_s")
+            .nth(1)
+            .unwrap()
+            .parse::<i64>()
+            .unwrap();
+        assert!((86399..=86460).contains(&(web_exp - now)));
+    }
+    connection
+        .set(&version_key, b"1.7.9", Some(30))
+        .await
+        .unwrap();
+    let response = test::call_service(&app, request()).await;
+    assert_eq!(response.status().as_u16(), 404);
+    assert_eq!(response.headers().get(CACHE_CONTROL).unwrap(), "no-store");
+    let body: serde_json::Value = test::read_body_json(response).await;
+    assert_eq!(body["code"], 3302);
+    assert_eq!(body["details"]["reason"], "dimina_too_old");
+    assert_eq!(body["details"]["min_dimina"], "2.0.0");
+
+    let signer = delivery_signer(&DistConfig::default(), backend, None)
+        .await
+        .unwrap();
+    let origin = manifest_runtime(pool, signer, Arc::new(SystemMetrics::default()));
+    let origin = test::init_service(
+        App::new()
+            .app_data(web::Data::new(origin))
+            .configure(mount_distribution),
+    )
+    .await;
+    let response = test::call_service(&origin, request()).await;
+    assert_eq!(response.status().as_u16(), 503);
+    assert_eq!(response.headers().get(CACHE_CONTROL).unwrap(), "no-store");
+    let body: serde_json::Value = test::read_body_json(response).await;
+    assert!(body.get("data").is_none());
+}
+
+/// Exercise the shipping API process and its configured signing dependencies over HTTP.
+#[actix_web::test]
+async fn should_serve_manifest_with_configured_signer_in_api_process() {
+    use mp_server::{
+        security::kms::{KmsEnvelope, LocalKmsEnvelope},
+        storage::CdnSigner,
+    };
+    use std::time::Duration;
+
+    let initialized = adapter_startup::serving_database("manifest_process");
+    let mut database = reqwest::Url::parse(&initialized).unwrap();
+    let admin_url = reqwest::Url::parse(&pg_test_db::server_url()).unwrap();
+    database.set_username(admin_url.username()).unwrap();
+    database.set_password(admin_url.password()).unwrap();
+    let mut admin = PgConnection::establish(database.as_str()).unwrap();
+    let role = format!("manifest_process_{}", Uuid::new_v4().simple());
+    admin
+        .batch_execute(&format!(
+            "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
+         GRANT mp_dist_app, mp_identity_readonly TO {role};
+         GRANT SELECT ON public.__diesel_schema_migrations TO {role};"
+        ))
+        .unwrap();
+    database.set_username(&role).unwrap();
+    database.set_password(None).unwrap();
+    let device = seed_device(&mut admin, "manifest-process");
+    let key = seed_manifest_release(&mut admin, &device, Uuid::new_v4(), "stable", 4100, "1.8.0");
+    let mut serving = PgConnection::establish(database.as_str()).unwrap();
+    let issued = ManifestTokenRepository::issue(
+        &mut serving,
+        device.tenant,
+        device.host,
+        device.id,
+        Utc::now(),
+    )
+    .unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let kms_key = directory.path().join("kms.key");
+    let envelope = directory.path().join("cdn.envelope");
+    std::fs::write(&kms_key, [0x53; 32]).unwrap();
+    let kms = LocalKmsEnvelope::from_file("development", &kms_key).unwrap();
+    let base = "https://cdn.example.test/dist";
+    let key_ref = "local:manifest-process";
+    let signing_key = [0x72; 32];
+    std::fs::write(&envelope, kms.wrap(key_ref, &signing_key).await.unwrap()).unwrap();
+    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let mut server = adapter_startup::spawn_server(
+        directory.path(),
+        database.as_str(),
+        port,
+        &[
+            ("KMS_BACKEND", "local"),
+            ("KMS_LOCAL_KEY_FILE", kms_key.to_str().unwrap()),
+            ("MANIFEST_CDN_BASE", base),
+            ("CDN_SIGN_KEY_REF", key_ref),
+            ("CDN_SIGN_KEY_ENVELOPE_FILE", envelope.to_str().unwrap()),
+        ],
+    );
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(3))
+        .build()
+        .unwrap();
+    let endpoint = format!("http://127.0.0.1:{port}/v1/dist/apps/alias_4100/manifest");
+    let response = tokio::time::timeout(Duration::from_secs(12), async {
+        loop {
+            assert!(
+                server.try_wait().unwrap().is_none(),
+                "API exited during startup: {}",
+                std::fs::read_to_string(directory.path().join("stderr.log")).unwrap()
+            );
+            if let Ok(response) = client
+                .get(&endpoint)
+                .query(&[("mt", issued.token.expose())])
+                .send()
+                .await
+            {
+                return response;
+            }
+            tokio::time::sleep(Duration::from_millis(75)).await;
+        }
+    })
+    .await
+    .expect("API process did not answer");
+    assert_eq!(response.status().as_u16(), 200);
+    assert_eq!(response.headers().get("cache-control").unwrap(), "no-store");
+    let body: serde_json::Value = response.json().await.unwrap();
+    assert_eq!(body["data"]["appId"], "alias_4100");
+    let url = body["data"]["packageUrl"].as_str().unwrap();
+    assert!(CdnSigner::new(base, &signing_key).unwrap().verify(url));
+    assert!(reqwest::Url::parse(url)
+        .unwrap()
+        .path()
+        .ends_with(key.as_str()));
+    server.kill().await.unwrap();
 }
 
 /// MF-08 exercises the real credential decorator on the generated manifest route.

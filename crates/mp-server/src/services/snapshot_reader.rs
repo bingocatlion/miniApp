@@ -23,7 +23,9 @@ use crate::{
     db::DbPool,
     middleware::TenantContext,
     repository::{
-        diesel_impl::release_snapshot::{load_release_snapshot, ReleaseSnapshot},
+        diesel_impl::release_snapshot::{
+            load_release_snapshot, resolve_manifest_app, ReleaseSnapshot,
+        },
         RepositoryError,
     },
 };
@@ -130,6 +132,28 @@ impl SnapshotReader {
     ) -> Result<Snapshot, RepositoryError> {
         let key = (context.tenant_id, miniapp_id);
         self.read_with(key, self.load(context, miniapp_id)).await
+    }
+
+    /// Resolve the external identifier, then load the canonical snapshot in the same tenant.
+    pub async fn read_manifest(
+        &self,
+        context: &TenantContext,
+        app_id: String,
+    ) -> Result<Snapshot, RepositoryError> {
+        let tenant_id = context.tenant_id;
+        let pool = self.pool.clone();
+        let miniapp_id = tokio::task::spawn_blocking(move || {
+            let mut connection = pool.get()?;
+            resolve_manifest_app(&mut connection, tenant_id, &app_id)
+        })
+        .await
+        .map_err(|error| {
+            RepositoryError::Internal(format!("manifest ID query task failed: {error}"))
+        })??;
+        match miniapp_id {
+            Some(id) => self.read(context, id).await,
+            None => Ok(None),
+        }
     }
 
     /// Invalidate the snapshot after the source transaction commits.

@@ -47,7 +47,8 @@
 | `DEVICE_CERT_SIGNING_KEY_REF` | 必填（feature `im`） | 设备证书 Ed25519 签名密钥的 KMS 引用（ADR-0003） |
 | `OAUTH_SIGNING_KEY_REF` | 必填 | KMS 引用，JWKS 轮换见 `services/mp-auth.md` |
 | `HOST_SIGN_WINDOW_SECS` | `300` | 分发签名时间窗 |
-| `MANIFEST_CDN_BASE`、`CDN_SIGN_KEY_REF` | — | 签名 URL |
+| `MANIFEST_CDN_BASE`、`CDN_SIGN_KEY_REF`、`CDN_SIGN_KEY_ENVELOPE_FILE` | — | CDN 端点、KMS 密钥引用与二进制密文文件 |
+| `PACKAGE_BUCKET` | `mp-packages` | 清单源站预签名使用的私有包桶 |
 | `CRON_AUTH_TOKEN` | — | [搬] worker 内部身份 |
 | `HTTP_RATE_LIMIT_WINDOW_SECS` / `_MAX_REQUESTS` | `60` / `120` | [搬] |
 | `MP_INSTANCE_COUNT` | `1` | Redis 限流降级时全局额度拆分到各实例 |

@@ -134,6 +134,11 @@ pub const ENV_ALIASES: &[(&str, &str)] = &[
     ("HOST_SIGN_WINDOW_SECS", "dist.host_sign_window_secs"),
     ("MANIFEST_CDN_BASE", "dist.manifest_cdn_base"),
     ("CDN_SIGN_KEY_REF", "dist.cdn_sign_key_ref"),
+    (
+        "CDN_SIGN_KEY_ENVELOPE_FILE",
+        "dist.cdn_sign_key_envelope_file",
+    ),
+    ("PACKAGE_BUCKET", "dist.package_bucket"),
     ("WORKER_LEASE_TTL_SECS", "worker.lease_ttl_secs"),
     ("WORKER_BATCH_LIMIT", "worker.batch_limit"),
     ("SHUTDOWN_DRAIN_SECS", "shutdown.drain_secs"),
@@ -387,6 +392,10 @@ pub struct DistConfig {
     pub manifest_cdn_base: Option<String>,
     /// `CDN_SIGN_KEY_REF`：交给 KMS 的签名密钥引用。
     pub cdn_sign_key_ref: Option<String>,
+    /// `CDN_SIGN_KEY_ENVELOPE_FILE`：KMS 封装后的签名密钥文件。
+    pub cdn_sign_key_envelope_file: Option<PathBuf>,
+    /// `PACKAGE_BUCKET`：存储回退时签发安装包链接的桶。
+    pub package_bucket: String,
 }
 
 impl Default for DistConfig {
@@ -395,6 +404,8 @@ impl Default for DistConfig {
             host_sign_window_secs: 300,
             manifest_cdn_base: None,
             cdn_sign_key_ref: None,
+            cdn_sign_key_envelope_file: None,
+            package_bucket: "mp-packages".into(),
         }
     }
 }

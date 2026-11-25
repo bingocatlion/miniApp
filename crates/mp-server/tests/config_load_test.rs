@@ -28,12 +28,18 @@ async fn should_open_cdn_key_using_the_configured_kms_reference() {
     fs::write(&local_key, [0x33_u8; 32]).unwrap();
     let expected_base = "https://cdn.example.test/packages";
     let expected_ref = "local:manifest-sign";
+    let envelope_file = directory.path().join("manifest-key.envelope");
     let settings = [
         ("RUN_MODE", "development"),
         ("KMS_BACKEND", "local"),
         ("KMS_LOCAL_KEY_FILE", local_key.to_str().unwrap()),
         ("MANIFEST_CDN_BASE", expected_base),
         ("CDN_SIGN_KEY_REF", expected_ref),
+        (
+            "CDN_SIGN_KEY_ENVELOPE_FILE",
+            envelope_file.to_str().unwrap(),
+        ),
+        ("PACKAGE_BUCKET", "test-private-packages"),
     ];
     let config = load(directory.path(), &settings);
     assert_eq!(
@@ -41,6 +47,11 @@ async fn should_open_cdn_key_using_the_configured_kms_reference() {
         Some(expected_base)
     );
     assert_eq!(config.dist.cdn_sign_key_ref.as_deref(), Some(expected_ref));
+    assert_eq!(
+        config.dist.cdn_sign_key_envelope_file.as_deref(),
+        Some(envelope_file.as_path())
+    );
+    assert_eq!(config.dist.package_bucket, "test-private-packages");
     let kms = config.kms.open("development").unwrap().unwrap();
     let envelope = kms.wrap(expected_ref, &[0x81_u8; 32]).await.unwrap();
     let base = config.dist.manifest_cdn_base.as_deref().unwrap();

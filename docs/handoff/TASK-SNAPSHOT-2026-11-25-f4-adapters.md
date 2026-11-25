@@ -97,3 +97,5 @@
 2026-11-25 完成 14.3 的 Quickwit 演练阶段。Quickwit 0.8.1 的连接经独立 TCP 转发切断后，以 PostgreSQL 17 的 `mp_identity_app` 角色提交审计。投递失败时任务仍为 `pending`，尝试数为 1，保存重试时间，`mp_audit_mirror_failures_total{backend="quickwit"}` 从 0 增至 1。恢复同一地址后按已保存的时间重试，从实际索引查到与 PostgreSQL 一致的审计行且待投递队列清空。常规审计镜像契约五项及原生 Quickwit 契约一项通过。分析查询降级和 PR 的截图与响应证据仍在 14.3 跟踪，F4 已验收 50/63。
 
 2026-11-25 完成 14.2 本机编译阶段。按 Rust workflow 的参数检查默认、`im`、Scylla/Redis/NATS/Typesense/OTel 组合、双搜索、双分析和全 feature。Rust 1.96 锁定依赖的全目标编译六组通过，`cargo clippy --locked -p mp-server --all-features -- -D warnings` 通过，亦计入 13.3 本地证据。全目标编译仍报告既有搜索与组合适配器测试告警。磁盘空间不足时，核对后清理两个未被进程占用的旧 `mp-server` 增量缓存目录。含 DuckDB 的组合用 `CXXFLAGS=-g0` 关闭原生 C++ 调试符号。F4 已验收 50/63，远端六组 CI 运行仍待验收。
+
+2026-11-25 完成 3.5，F4 进度 51/63。正式清单路由签发原生单对象链接和 Web 目录链接。真实 API 进程读取文件 KMS 密文并签发 CDN 链接。验收验证包链接分钟对齐、Web 前缀与相对路径、原生本地源站 HTTP 读回和无 CDN 的 Web 503。按 F3 设计，源站 600 秒预签名适用于单对象。CDN 验签与到期边界使用本地签名校验器及签名向量验证。 [部署配置](../detailed-design/ops/deployment.md#7-对象存储与-cdn)

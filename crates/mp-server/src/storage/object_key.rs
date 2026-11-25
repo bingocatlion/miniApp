@@ -18,6 +18,21 @@ impl ObjectKey {
         ))
     }
 
+    /// Parse a stored package key only when it belongs to the resolved tenant and miniapp.
+    #[cfg(feature = "diesel-backend")]
+    pub(crate) fn stored_package(key: &str, tenant_id: Uuid, miniapp_id: Uuid) -> Option<Self> {
+        let (_, filename) = key.rsplit_once('/')?;
+        let id = filename.strip_suffix(".zip")?;
+        let canonical = Self::package(tenant_id, miniapp_id, Uuid::parse_str(id).ok()?);
+        (canonical.as_str() == key).then_some(canonical)
+    }
+
+    /// Derive the web directory for an already validated package key.
+    #[cfg(feature = "diesel-backend")]
+    pub(crate) fn web_prefix(&self) -> Option<String> {
+        self.0.strip_suffix(".zip").map(|key| format!("{key}/web/"))
+    }
+
     /// Builds a key for one app-owned or user-owned file.
     pub fn user_file(
         tenant_id: Uuid,
@@ -90,6 +105,22 @@ mod tests {
             ["packages", &tenant_text, &miniapp_text, &version_file].join("/")
         );
         assert_ne!(package, ObjectKey::package(other, miniapp, version));
+        #[cfg(feature = "diesel-backend")]
+        {
+            assert_eq!(
+                ObjectKey::stored_package(package.as_str(), tenant, miniapp),
+                Some(package.clone())
+            );
+            assert!(ObjectKey::stored_package(package.as_str(), other, miniapp).is_none());
+            assert!(ObjectKey::stored_package(package.as_str(), tenant, other).is_none());
+            assert!(ObjectKey::stored_package(
+                &format!("arbitrary/{}", package.as_str()),
+                tenant,
+                miniapp
+            )
+            .is_none());
+            assert!(package.web_prefix().unwrap().ends_with("/web/"));
+        }
         for owner in ["_app", "openid_file_owner"] {
             let key = ObjectKey::user_file(tenant, miniapp, owner, "file-47.png").unwrap();
             assert_eq!(

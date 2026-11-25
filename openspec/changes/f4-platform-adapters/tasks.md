@@ -31,7 +31,8 @@
   - KMS 配置契约验证解封及错误引用拒绝。单对象与 Web 前缀在轮换后 5 分钟接受旧签名，满 10 分钟拒绝。旧 Web 链接在 11 分钟时仍未到自身 `exp`，验签继续拒绝。新链接始终用当前密钥，重试不会延长宽限期。
 - [x] 3.4 提交 `docs/contracts/fixtures/cdn-sign-vectors.json`（≥ 10 组单对象与前缀向量）并在 `docs/` 运维手册说明边缘函数校验算法；验证：L0 测试读取向量文件全部匹配
   - 独立生成 10 组单对象和 10 组前缀向量，Rust 签发结果和全部 60 条校验记录匹配。部署文档记录边缘校验顺序。
-- [ ] 3.5 把 f3 清单的 `packageUrl` 与 Web `webBaseUrl` 从存储预签名切换到 `CdnSigner`；依赖：f3 任务 11.5、本组 3.1–3.3；验证：MF-12、MF-17 在 CDN 模式下通过，未配置 CDN 时仍回落预签名
+- [x] 3.5 把 f3 清单的 `packageUrl` 与 Web `webBaseUrl` 接入 `CdnSigner`；依赖：f3 任务 11.5、本组 3.1–3.3；验证：MF-12、MF-17 在 CDN 模式下通过，未配置 CDN 时原生包链接回落预签名
+  - 真实 API 进程用文件 KMS 解封配置的密文并签发可验证的包链接。合同测试验证 Web 前缀及相对资源路径验签、24 小时签名期限、原生清单省略 Web 字段。包链接经过分钟对齐及到期校验。源站回落实测读包通过。部署边缘按已交付签名向量独立验收。
 
 ## 4. 分片上传会话与配额计量（第 11–12 周，BE2）
 - [x] 4.1 实现 `UploadSessionRepository`；依赖：f2 任务 6.6；验证：CT-34 `upload_session_repository_postgres_contract_test` 含 RLS 共有用例与状态迁移通过

@@ -2,7 +2,7 @@
 
 pub mod bucketing;
 
-use semver::Version;
+pub use semver::Version as DiminaVersion;
 use serde::{Deserialize, Serialize};
 
 /// Distribution metadata for one active release slot.
@@ -14,5 +14,5 @@ pub struct ReleaseSlot {
     pub sha256: String,
     pub size: i64,
     pub ratio: i32,
-    pub min_dimina: Option<Version>,
+    pub min_dimina: Option<DiminaVersion>,
 }

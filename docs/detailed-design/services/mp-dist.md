@@ -67,6 +67,15 @@ query：`mt`（必填）、`lang`（可选）；`ts`、`sign` 可选，Android /
    Web 宿主另含 `"webBaseUrl":"https://cdn…/_s/{exp}/{sig}/packages/…/{version_id}/web/"`。`path` 为空串（dimina 用 `appId` 目录；保留字段，对齐 `RemoteUpdateManager.kt:469-497`）。`capabilities[]` / `scopes[]` = `miniapp.capabilities` 与 `approved_scopes`（catalog §6：SDK 运行期据此对未批准能力返回 `CapabilityNotDeclared` 3004；dimina 忽略未知字段）。`appId` 原样返回请求中使用的标识（别名请求返回别名，避免 dimina 本地目录与请求不一致）。
 9. analytics outbox **不**在清单路径写（高 QPS）；改为进程内计数，`UpdateCheck` 由 SDK 事件上报（§8）。
 
+原生宿主可用设备注册或轮换获得的 `MANIFEST_TOKEN` 请求清单。
+
+```sh
+curl --get 'https://api.example.test/v1/dist/apps/my_alias/manifest' \
+  --data-urlencode "mt=$MANIFEST_TOKEN" --data-urlencode 'lang=zh-CN'
+```
+
+运行路径由分发面 catalog 装饰器鉴权，再按已验证的租户解析应用 ID 或当前别名。发布快照按内部应用 UUID 共享，清单回显外部路径标识。当前 API 进程使用 10 秒本地快照缓存。发布写路径接入提交后失效前，共享快照缓存保留在仓储层。启用 Redis 后，清单从同一环境命名空间的 `mp:dimina:{device_key_id}` 读取最近上报版本，写入由启动检查负责。
+
 ## 4.1 清单令牌 `mpmt_`（R26）
 
 - 格式：`mpmt_` + base64url(32 字节 CSPRNG)，无填充（只含 `[A-Za-z0-9_-]`，Android 不解码 query 也安全）；库内只存 `sha256`（`mp_dist.manifest_token`，schema §9）。绑定 `host_app_id` + `device_key_id`；允许的 appId 集合 = 该宿主 `miniapp_host_binding.state=approved` 的小程序（不存于令牌，按快照 `host_ids` 判定）。

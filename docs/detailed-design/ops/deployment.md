@@ -151,7 +151,9 @@ flowchart TB
 
 CDN：源站 `mp-packages`；签名算法以 `services/mp-dist.md` §6 为准：单对象 `?exp=&sig=`，`sig = base64url(HMAC-SHA256(cdn_key, "/" + storage_key + "\n" + exp))`，TTL 10 分钟；Web `webBaseUrl` 前缀签名 `/_s/{exp}/{sig}/{prefix}`，TTL 24h，边缘函数剥离并校验前缀；缓存键不含签名参数；清单永不经 CDN。CORS：`mp-files` 对控制台域名允许 `PUT`（分片上传）；`mp-packages` 不开 CORS（dimina 原生下载）；`/v1/dist/search` 与清单允许 `Origin: null`（API §9）。`STORAGE_BACKEND=direct_s3` 为生产默认值。
 
-使用 `MANIFEST_CDN_BASE=https://cdn.example.com/packages` 配置 CDN 路径，以 `CDN_SIGN_KEY_REF` 提供密钥引用。装配时将引用和相应的密文交给 `CdnSigner::from_kms`。也可通过 `[dist]` 的 `manifest_cdn_base` 与 `cdn_sign_key_ref` 配置，`APP__DIST__*` 优先级最高。
+同时设置 `MANIFEST_CDN_BASE=https://cdn.example.com/dist`、`CDN_SIGN_KEY_REF` 和 `CDN_SIGN_KEY_ENVELOPE_FILE`。API 启动时读取挂载的二进制密文，以所配 KMS 解封签名密钥。配置文件使用 `[dist]` 的 `manifest_cdn_base`、`cdn_sign_key_ref` 与 `cdn_sign_key_envelope_file`，`APP__DIST__*` 优先级最高。当前本地文件 KMS 用于开发环境。
+
+三项 CDN 配置均留空时，原生清单从 `PACKAGE_BUCKET`（默认 `mp-packages`）签发 600 秒的单对象存储链接。将该私有桶配入当前存储后端的桶列表，并为本地或代理 S3 配置上文的签名传输入口。Web 清单需要 CDN 前缀签名，缺少 CDN 时返回 503。升级已有数据库时，部署前执行 `db/roles.sql`，为 `mp_dist_app` 更新发布快照及两个外部应用标识列的读取授权。
 
 ### CDN 边缘签名验收
 

@@ -95,8 +95,10 @@
   - 真实 PG17 和 Redis 验证了租户隔离、两级缓存的读取顺序、共享键 TTL、错租户数据回退与双读取器失效。并发测试验证同键冷读只加载一次，以及本地失效等待已开始的填充。
 - [x] 11.3 实现 `bucket()` 与 `select_slot()` 并生成 20 组 golden 向量文件供 f6 跨语言比对；验证：MF-01 – MF-06 通过，`cargo mutants -p mp-dist -- bucket` 存活率 ≤ 10%
   - Rust、Kotlin、Swift 和 TypeScript 的独立对照通过全部 20 组。10 万设备样本通过命中率、放量单调和跨应用相关性要求。受限 PG17 登录的候选槽位用例验证阈值下返回候选，阈值处返回 HTTP 404、3302 和 `not_in_bucket`。分桶与选槽的 8 个可编译变异均被检测到。
-- [ ] 11.4 实现清单状态判定顺序、dimina 过滤与回落、本地化名称、响应体与 `Cache-Control: no-store`；验证：MF-07、MF-10、MF-11 与 spec 别名回显用例通过
-- [ ] 11.5 `packageUrl` 与 Web `webBaseUrl` 先用存储预签名 600s 实现（CDN 签名切换由 f4 任务 3.5 完成）；验证：MF-12、MF-17 在预签名模式下通过
+- [x] 11.4 实现清单状态判定顺序、dimina 过滤与回落、本地化名称、响应体与 `Cache-Control: no-store`；验证：MF-07、MF-10、MF-11 与 spec 别名回显用例通过
+  - 正式 catalog 路由按租户解析 ID 或别名。真实 PG17 验证别名回显、跨租户 3000、平台下架和停用判定顺序。Redis 合同验证按已鉴权设备读版本、候选回落稳定版及版本过低理由。成功及业务错误均验证 `no-store`。启动检查写入继续由 12.2 跟踪。
+- [x] 11.5 原生 `packageUrl` 在无 CDN 时采用存储单对象预签名 600 秒；Web `webBaseUrl` 由 f4 任务 3.5 提供 CDN 前缀签名（按 design.md 与 mp-dist.md §6）；验证：MF-17 源站到期契约通过，MF-12 由 f4 3.5 验证
+  - 正式清单签发的下载链接从本地存储真实读回包内容。已有可推进时钟的存储契约验证满 600 秒拒绝。无 CDN 的 Web 请求返回 503 与 `no-store`。
 - [ ] 11.6 实现 `DistRateLimit` 清单三级限流（令牌 60 / IP 1200 / 宿主 20000 rpm）与 `Retry-After`；依赖：f2 任务 12.4；验证：L2 第 61 次请求 1005 用例通过
 - [ ] 11.7 实现 `dist.manifest_token.rotate`（Host 签名 + `X-Device-Sign` ±300s、新旧并存 7 天、>2 个吊销最旧）；验证：MF-16 与第三令牌吊销最旧用例通过
 

@@ -105,6 +105,7 @@ pub struct SystemMetrics {
     pub file: FileMetrics,
     pub mq: MqObservabilityMetrics,
     pub redis: RedisMetrics,
+    dimina_version_missing_total: AtomicU64,
     #[cfg(feature = "im")]
     pub rpc: RpcMetrics,
     #[cfg(feature = "im")]
@@ -177,6 +178,7 @@ impl Default for SystemMetrics {
             file: FileMetrics::default(),
             mq: MqObservabilityMetrics::default(),
             redis: RedisMetrics::default(),
+            dimina_version_missing_total: AtomicU64::new(0),
             #[cfg(feature = "im")]
             rpc: RpcMetrics::default(),
             #[cfg(feature = "im")]
@@ -269,6 +271,12 @@ impl SystemMetrics {
     pub fn record_rate_limit_check_duration_us(&self, us: u64) {
         self.rate_limit_check_duration_us
             .fetch_add(us, Ordering::Relaxed);
+    }
+
+    /// Count a manifest request that has no usable device runtime version.
+    pub fn record_dimina_version_missing(&self) {
+        self.dimina_version_missing_total
+            .fetch_add(1, Ordering::Relaxed);
     }
 
     /// Records metrics scrape.
@@ -963,6 +971,13 @@ impl SystemMetrics {
     }
 
     fn append_prometheus_metrics(&self, output: &mut String) {
+        write_prometheus_metric(
+            output,
+            "mp_dimina_version_missing_total",
+            "Manifest requests without a known device runtime version",
+            "counter",
+            self.dimina_version_missing_total.load(Ordering::Relaxed),
+        );
         write_prometheus_metric(
             output,
             "monitoring_metrics_scrapes_total",
