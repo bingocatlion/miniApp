@@ -140,6 +140,8 @@ pub enum ModerationVerdict { Allow, Block { reason: String }, Review }
 
 集群节点默认每 30 秒更新心跳。连续缺少心跳满 90 秒时进入 `Suspect`，原有分片归属在观察期保留。满 150 秒时进入 `Dead` 并按现有最少负载策略将分片交给活跃节点。测试以可推进的单调时钟验证心跳和状态转换。
 
+InitConnection 从已认证的 RPC 上下文取得租户、app、用户与设备标识。PostgreSQL 设备资料读写在租户事务内访问 `ab_im.device_profile_records`。更新元数据后在同一事务读取版本和回执。
+
 ## 7a. 会话生命周期
 
 | from | 动作 | to | 副作用 |

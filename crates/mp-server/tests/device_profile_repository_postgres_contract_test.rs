@@ -1,5 +1,16 @@
 #![cfg(feature = "diesel-backend")]
 
+#[path = "support/pg_test_db.rs"]
+mod pg_test_db;
+
+use diesel::{
+    connection::SimpleConnection,
+    r2d2::{ConnectionManager, Pool},
+    sql_query,
+    sql_types::Bool,
+    Connection, PgConnection, QueryableByName, RunQueryDsl,
+};
+use mp_server::db::DbConnection;
 use mp_server::repository::{DatabaseManager, DeviceProfileScope, NewDeviceProfileEntity};
 use std::process::Command;
 use std::sync::Arc;
@@ -17,6 +28,80 @@ fn profile(scope: DeviceProfileScope, model: &str) -> NewDeviceProfileEntity {
         locale: "en-US".to_string(),
         capabilities: vec!["calls".to_string(), "push".to_string()],
     }
+}
+
+#[derive(QueryableByName)]
+struct ProfileVisibility {
+    #[diesel(sql_type = Bool)]
+    isolated: bool,
+}
+
+/// Exercises normal profile reads and writes through a non-owner IM login subject to RLS.
+#[tokio::test]
+async fn should_persist_device_profile_when_im_login_is_subject_to_rls() {
+    // given
+    let database_url = pg_test_db::fresh_database_url("device_profile_rls");
+    let login = format!("im_profile_{}", Uuid::now_v7().simple());
+    PgConnection::establish(&database_url)
+        .unwrap()
+        .batch_execute(&format!(
+            "CREATE ROLE {login} LOGIN NOSUPERUSER NOBYPASSRLS;
+             GRANT ab_im_app TO {login};"
+        ))
+        .unwrap();
+    let mut app_url = url::Url::parse(&database_url).unwrap();
+    app_url.set_username(&login).unwrap();
+    app_url.set_password(None).unwrap();
+    let pool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::<DbConnection>::new(app_url.to_string()))
+        .unwrap();
+    let repository = DatabaseManager::with_diesel_pool(pool.clone())
+        .device_profile_repository()
+        .unwrap();
+    let scope = DeviceProfileScope {
+        tenant_id: Uuid::now_v7(),
+        app_id: 17,
+        user_id: 23,
+        device_id: 29,
+    };
+    let other = DeviceProfileScope {
+        tenant_id: Uuid::now_v7(),
+        ..scope.clone()
+    };
+
+    // when
+    let receipt = repository
+        .upsert(profile(scope.clone(), "scoped-device"))
+        .await
+        .expect("complete server-issued scope must pass RLS");
+
+    // then
+    assert_eq!(receipt.scope, scope);
+    assert_eq!(receipt.version, 1);
+    assert!(repository.find_exact(&other).await.unwrap().is_none());
+    let mut connection = pool.get().unwrap();
+    let check = sql_query(
+        "SELECT current_user = $1
+            AND NOT EXISTS(SELECT 1 FROM ab_im.device_profile_records) AS isolated",
+    )
+    .bind::<diesel::sql_types::Text, _>(&login)
+    .get_result::<ProfileVisibility>(&mut connection)
+    .unwrap();
+    assert!(check.isolated, "tenant scope must end with the transaction");
+    connection
+        .batch_execute("SET search_path TO public")
+        .unwrap();
+    drop(connection);
+    assert_eq!(
+        repository
+            .find_exact(&scope)
+            .await
+            .unwrap()
+            .unwrap()
+            .device_model,
+        "scoped-device"
+    );
 }
 
 #[tokio::test]
@@ -125,11 +210,16 @@ async fn postgres_device_profile_repository_serializes_concurrent_same_scope_ver
                 .await
         }));
     }
+    let mut versions = Vec::new();
     for task in tasks {
-        task.await
+        let receipt = task
+            .await
             .expect("concurrent PostgreSQL upsert task")
             .expect("concurrent PostgreSQL upsert");
+        versions.push(receipt.version);
     }
+    versions.sort_unstable();
+    assert_eq!(versions, (1..=8).collect::<Vec<_>>());
     assert_eq!(
         repository
             .find_exact(&scope)

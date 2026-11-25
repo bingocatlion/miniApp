@@ -92,3 +92,4 @@
 | 2026-11-26 | BF-20261126-16 | 多设备邀请遇到邮箱满时只写入部分目标 | IM 离线通话邀请 | 每个目标独立提交邮箱写入 | 同账号配额满、首个目标回滚与成功批次回归 | [详情](docs/bugfix/BugFix-20261126-p2p-call-offer-batch.md) |
 | 2026-11-26 | BF-20261126-17 | 正数宿主 app 的过期通话状态缺少默认清理 | IM 通话状态 | IM 节点默认只查看本地和负数 app，平台 worker 未登记任务 | 受限角色通过 PG17 租约删除两个正数 app 的 1,001 条过期记录 | [详情](docs/bugfix/BugFix-20261126-p2p-call-state-expiry.md) |
 | 2026-11-26 | BF-20261126-18 | 心跳调度与节点健康检查的时钟不一致 | IM 集群 | 心跳计时器与注册表读不同的时钟，健康检查使用严格大于 | 虚拟时钟断言 30 秒心跳、90 秒可疑及 150 秒接管 | [详情](docs/bugfix/BugFix-20261126-cluster-heartbeat-boundaries.md) |
+| 2026-11-26 | BF-20261126-19 | InitConnection 设备资料写入被 RLS 拒绝 | IM 设备资料 | PostgreSQL 仓储未打开租户事务，SQL 依赖隐式 search_path | 受限 PG17、跨租户查询、并发版本回执 | [详情](docs/bugfix/BugFix-20261126-im-device-profile-rls.md) |

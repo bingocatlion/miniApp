@@ -6,7 +6,8 @@ use diesel::prelude::*;
 use diesel::sql_types::{BigInt, Text};
 use uuid::Uuid;
 
-use crate::db::DbPool;
+use super::TenantTx;
+use crate::db::{DbConnection, DbPool};
 use crate::repository::{
     DeviceProfileEntity, DeviceProfileRepository, DeviceProfileScope, NewDeviceProfileEntity,
     RepositoryError,
@@ -49,6 +50,7 @@ impl DieselDeviceProfileRepository {
 
 #[async_trait]
 impl DeviceProfileRepository for DieselDeviceProfileRepository {
+    /// Writes and reads back one version within the caller's server-issued scope.
     async fn upsert(
         &self,
         profile: NewDeviceProfileEntity,
@@ -60,26 +62,37 @@ impl DeviceProfileRepository for DieselDeviceProfileRepository {
         let dialect = self.dialect;
         tokio::task::spawn_blocking(move || {
             let mut connection = pool.get()?;
-            diesel::sql_query(upsert_sql(dialect))
-                .bind::<Text, _>(scope.tenant_id.to_string())
-                .bind::<BigInt, _>(scope.app_id)
-                .bind::<BigInt, _>(scope.user_id)
-                .bind::<BigInt, _>(scope.device_id)
-                .bind::<Text, _>(profile.platform)
-                .bind::<Text, _>(profile.device_model)
-                .bind::<Text, _>(profile.system_version)
-                .bind::<Text, _>(profile.app_version)
-                .bind::<Text, _>(profile.locale)
-                .bind::<Text, _>(capabilities)
-                .execute(&mut connection)?;
-            load_exact(&mut connection, dialect, &scope)?.ok_or_else(|| {
-                RepositoryError::NotFound("device profile was not found after upsert".into())
+            tracing::debug!(app_id = scope.app_id, "writing scoped device profile");
+            with_profile_scope(&mut connection, dialect, scope.tenant_id, |connection| {
+                diesel::sql_query(upsert_sql(dialect))
+                    .bind::<Text, _>(scope.tenant_id.to_string())
+                    .bind::<BigInt, _>(scope.app_id)
+                    .bind::<BigInt, _>(scope.user_id)
+                    .bind::<BigInt, _>(scope.device_id)
+                    .bind::<Text, _>(profile.platform)
+                    .bind::<Text, _>(profile.device_model)
+                    .bind::<Text, _>(profile.system_version)
+                    .bind::<Text, _>(profile.app_version)
+                    .bind::<Text, _>(profile.locale)
+                    .bind::<Text, _>(capabilities)
+                    .execute(connection)?;
+                load_exact(connection, dialect, &scope)?.ok_or_else(|| {
+                    RepositoryError::NotFound("device profile was not found after upsert".into())
+                })
+            })
+            .inspect(|record| {
+                tracing::debug!(
+                    app_id = scope.app_id,
+                    version = record.version,
+                    "device profile written"
+                );
             })
         })
         .await
         .map_err(join_error)?
     }
 
+    /// Reads one device profile inside its server-issued scope.
     async fn find_exact(
         &self,
         scope: &DeviceProfileScope,
@@ -90,10 +103,32 @@ impl DeviceProfileRepository for DieselDeviceProfileRepository {
         let dialect = self.dialect;
         tokio::task::spawn_blocking(move || {
             let mut connection = pool.get()?;
-            load_exact(&mut connection, dialect, &scope)
+            with_profile_scope(&mut connection, dialect, scope.tenant_id, |connection| {
+                load_exact(connection, dialect, &scope)
+            })
+            .inspect(|record| {
+                tracing::debug!(
+                    app_id = scope.app_id,
+                    found = record.is_some(),
+                    "scoped device profile lookup"
+                );
+            })
         })
         .await
         .map_err(join_error)?
+    }
+}
+
+/// Keeps PostgreSQL RLS pinned for the whole operation and other dialects on one transaction.
+fn with_profile_scope<T>(
+    connection: &mut DbConnection,
+    dialect: DeviceProfileSqlDialect,
+    tenant_id: Uuid,
+    operation: impl FnOnce(&mut DbConnection) -> Result<T, RepositoryError>,
+) -> Result<T, RepositoryError> {
+    match dialect {
+        DeviceProfileSqlDialect::Postgres => TenantTx::run(connection, tenant_id, operation),
+        _ => connection.transaction(operation),
     }
 }
 
@@ -127,10 +162,19 @@ struct DeviceProfileRow {
     version: i64,
 }
 
+/// Returns the native upsert for the selected SQL dialect.
 fn upsert_sql(dialect: DeviceProfileSqlDialect) -> &'static str {
     match dialect {
         DeviceProfileSqlDialect::Postgres => {
-            "INSERT INTO device_profile_records (tenant_id, app_id, user_id, device_id, platform, device_model, system_version, app_version, locale, capabilities) VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (tenant_id, app_id, user_id, device_id) DO UPDATE SET platform = EXCLUDED.platform, device_model = EXCLUDED.device_model, system_version = EXCLUDED.system_version, app_version = EXCLUDED.app_version, locale = EXCLUDED.locale, capabilities = EXCLUDED.capabilities, last_seen_at = CURRENT_TIMESTAMP, version = device_profile_records.version + 1"
+            "INSERT INTO ab_im.device_profile_records AS existing
+                 (tenant_id, app_id, user_id, device_id, platform, device_model, system_version,
+                  app_version, locale, capabilities)
+             VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+             ON CONFLICT (tenant_id, app_id, user_id, device_id) DO UPDATE
+               SET platform = EXCLUDED.platform, device_model = EXCLUDED.device_model,
+                   system_version = EXCLUDED.system_version, app_version = EXCLUDED.app_version,
+                   locale = EXCLUDED.locale, capabilities = EXCLUDED.capabilities,
+                   last_seen_at = CURRENT_TIMESTAMP, version = existing.version + 1"
         }
         DeviceProfileSqlDialect::MySql => {
             "INSERT INTO device_profile_records (tenant_id, app_id, user_id, device_id, platform, device_model, system_version, app_version, locale, capabilities) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE platform = VALUES(platform), device_model = VALUES(device_model), system_version = VALUES(system_version), app_version = VALUES(app_version), locale = VALUES(locale), capabilities = VALUES(capabilities), last_seen_at = CURRENT_TIMESTAMP(6), version = version + 1"
@@ -165,9 +209,10 @@ fn load_exact(
         .transpose()
 }
 
+/// Projects profile fields in the same format across SQL dialects.
 fn select_sql(dialect: DeviceProfileSqlDialect) -> &'static str {
     match dialect {
-        DeviceProfileSqlDialect::Postgres => "SELECT tenant_id::text AS tenant_id, app_id, user_id, device_id, platform, device_model, system_version, app_version, locale, capabilities, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS created_at, to_char(last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS last_seen_at, version FROM device_profile_records",
+        DeviceProfileSqlDialect::Postgres => "SELECT tenant_id::text AS tenant_id, app_id, user_id, device_id, platform, device_model, system_version, app_version, locale, capabilities, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS created_at, to_char(last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS last_seen_at, version FROM ab_im.device_profile_records",
         DeviceProfileSqlDialect::MySql => "SELECT tenant_id, app_id, user_id, device_id, platform, device_model, system_version, app_version, locale, capabilities, CAST(created_at AS CHAR) AS created_at, CAST(last_seen_at AS CHAR) AS last_seen_at, version FROM device_profile_records",
         DeviceProfileSqlDialect::Sqlite => "SELECT tenant_id, app_id, user_id, device_id, platform, device_model, system_version, app_version, locale, capabilities, created_at, last_seen_at, version FROM device_profile_records",
     }
