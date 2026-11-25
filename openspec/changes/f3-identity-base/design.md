@@ -174,6 +174,10 @@ R8 在宿主状态变更事务中以 `host_app_suspended` 写入任务，范围�
 
 本地联调使用 `KMS_BACKEND=local` 和 `DEVICE_CERT_SIGNING_KEY_REF=local:<path>`。引用指向包含 32 字节 Ed25519 种子的专用文件。加载器仅在 development 打开文件。环境变量经过通用配置层，`APP__KMS__DEVICE_CERT_SIGNING_KEY_REF` 可以覆盖。部署用托管密钥继续通过签名接口接入。
 
+### D-27 设备证书验证公钥持久化
+
+平台设备证书公钥沿用 `mp_auth.signing_key` 的平台级 `Ed25519` 行。显式激活新密钥时，仓储在同一事务内把旧 current 转为 retired 并记录 UTC 轮换时刻。并发操作通过数据库事务锁排序，同一当前密钥的重试保留原有激活时间。公钥输出采用 OKP JWK，`alg` 按 RFC 9864 使用 `Ed25519`，包含当前公钥和退役后 24 小时内的公钥。签发密钥引用只保留在受限仓储中。 [RFC 9864](https://www.rfc-editor.org/rfc/rfc9864.html#section-2.2)
+
 ## Risks / Trade-offs
 
 - [Casbin 域迁移遗漏旧行导致权限丢失] → 无法映射即迁移失败（失败关闭）；CT-04 用旧格式 fixture 跑迁移后断言无非 UUID、非 `*` 域值。

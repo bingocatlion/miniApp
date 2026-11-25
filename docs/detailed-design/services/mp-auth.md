@@ -103,6 +103,8 @@ let checked = certificate.verify(&trusted_issuer_key, tenant_ref, host_ref, now_
 checked.verify_possession(challenge, &device_signature)?;
 ```
 
+显式轮换通过 `DeviceCertificateKeyRepository::activate` 保存当前验证公钥，旧公钥记录退役时间。`verification_keys` 提供当前公钥和退役后 24 小时内的旧公钥。每个公钥可通过 `public_jwk` 转成适合发布的 OKP JWK，包含 `kid`、`crv`、`x` 和签名用途。`alg` 使用 `Ed25519`。 [RFC 9864](https://www.rfc-editor.org/rfc/rfc9864.html#section-2.2)
+
 ## 5. Authorize（`POST /oauth2/authorize`）
 
 请求 `{client_id, scope, code_challenge, code_challenge_method:'S256', nonce?, state?, prompt?:'none', redirect_uri?}`。
