@@ -176,6 +176,12 @@ GRANT SELECT (tenant_id, miniapp_id, version_id, version_code, slot, ratio, stat
 GRANT SELECT (tenant_id, miniapp_id, host_app_id, state)
   ON mp_release.miniapp_host_binding TO mp_dist_app;
 GRANT SELECT (id, tenant_id) ON mp_identity.host_app TO mp_dist_app;
+DO $$
+BEGIN
+  IF to_regprocedure('mp_dist.read_launch_device_hash(uuid,uuid,uuid)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION mp_dist.read_launch_device_hash(uuid, uuid, uuid) TO mp_dist_app;
+  END IF;
+END $$;
 
 -- Identity registration reads only the plan fields required to enforce its host allowance.
 GRANT USAGE ON SCHEMA mp_saas TO mp_identity_app;

@@ -54,6 +54,12 @@ struct HostAuthority {
 }
 
 #[derive(QueryableByName)]
+struct LaunchDeviceHash {
+    #[diesel(sql_type = Nullable<Binary>)]
+    device_hash: Option<Vec<u8>>,
+}
+
+#[derive(QueryableByName)]
 struct UpdatedDevice {
     #[diesel(sql_type = SqlUuid)]
     id: Uuid,
@@ -73,6 +79,34 @@ pub(super) fn lock_active_host(
 }
 
 impl DeviceKeyRepository {
+    /// Reads the rollout hash for an active device and host under distribution authority.
+    pub fn launch_device_hash(
+        conn: &mut PgConnection,
+        scope: DeviceScope,
+        device_key_id: Uuid,
+    ) -> Result<Option<[u8; 32]>, RepositoryError> {
+        let row = TenantTx::run(conn, scope.tenant_id, |conn| {
+            Ok(diesel::sql_query(
+                "SELECT mp_dist.read_launch_device_hash($1, $2, $3) AS device_hash",
+            )
+            .bind::<SqlUuid, _>(scope.tenant_id)
+            .bind::<SqlUuid, _>(scope.host_app_id)
+            .bind::<SqlUuid, _>(device_key_id)
+            .get_result::<LaunchDeviceHash>(conn)?)
+        })?;
+        tracing::debug!(
+            found = row.device_hash.is_some(),
+            "launch device scope resolved"
+        );
+        row.device_hash
+            .map(|hash| {
+                hash.try_into().map_err(|_| {
+                    RepositoryError::Internal("invalid launch device hash length".into())
+                })
+            })
+            .transpose()
+    }
+
     /// Checks for an active device inside the authenticated tenant and host.
     pub fn is_active(
         conn: &mut PgConnection,
