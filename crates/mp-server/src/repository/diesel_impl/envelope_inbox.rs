@@ -1,6 +1,6 @@
 //! PostgreSQL read side of the device inbox for message envelope v2.
 
-use diesel::sql_types::{BigInt, Binary, Nullable, SmallInt, Text, Uuid};
+use diesel::sql_types::{Array, BigInt, Binary, Integer, Nullable, SmallInt, Text, Uuid};
 use diesel::{OptionalExtension, PgConnection, QueryableByName, RunQueryDsl};
 use im_protocol::protocol::{
     qts_entry, DeviceUpdate, MessageEnvelope, MessageKey, QtsEntry, QtsGap, StoredMessage,
@@ -35,12 +35,6 @@ pub fn read_device_inbox(
     after_qts: i64,
     limit: i32,
 ) -> Result<DeviceInboxPage, RepositoryError> {
-    scope.validate().map_err(RepositoryError::Validation)?;
-    if scope.tenant_id.is_nil() {
-        return Err(RepositoryError::Validation(
-            "tenant_id must not be nil".into(),
-        ));
-    }
     if after_qts < 0 {
         return Err(RepositoryError::Validation(
             "PERSISTENT_TIMESTAMP_INVALID".into(),
@@ -61,15 +55,12 @@ pub fn read_device_inbox(
         "reading IM device inbox"
     );
 
-    TenantTx::run_for_app(conn, scope.app_id, |tx, tenant_id| {
-        if tenant_id != scope.tenant_id {
-            return Err(RepositoryError::Validation("IM app scope mismatch".into()));
-        }
+    with_inbox_scope(conn, scope, |tx| {
         let head_qts = diesel::sql_query(
             "SELECT last_qts FROM ab_im.im_device_qts
              WHERE tenant_id = $1 AND app_id = $2 AND user_id = $3 AND device_id = $4",
         )
-        .bind::<Uuid, _>(tenant_id)
+        .bind::<Uuid, _>(scope.tenant_id)
         .bind::<BigInt, _>(scope.app_id)
         .bind::<BigInt, _>(scope.user_id)
         .bind::<BigInt, _>(scope.device_id)
@@ -90,7 +81,7 @@ pub fn read_device_inbox(
                AND e.qts > $5 AND e.qts <= $6
              ORDER BY e.qts LIMIT $7",
         )
-        .bind::<Uuid, _>(tenant_id)
+        .bind::<Uuid, _>(scope.tenant_id)
         .bind::<BigInt, _>(scope.app_id)
         .bind::<BigInt, _>(scope.user_id)
         .bind::<BigInt, _>(scope.device_id)
@@ -127,10 +118,138 @@ pub fn read_device_inbox(
     })
 }
 
+/// Confirms device inbox entries through a cursor already delivered on this connection.
+pub fn ack_device_inbox(
+    conn: &mut PgConnection,
+    scope: &AuthSessionScope,
+    max_qts: i64,
+    delivered_qts: Option<i64>,
+) -> Result<i32, RepositoryError> {
+    tracing::debug!(
+        app_id = scope.app_id,
+        max_qts,
+        ?delivered_qts,
+        "confirming IM device inbox"
+    );
+    with_inbox_scope(conn, scope, |tx| {
+        if max_qts <= 0 {
+            return Ok(0);
+        }
+        let cursor = diesel::sql_query(
+            "SELECT last_qts, acked_qts FROM ab_im.im_device_qts
+             WHERE tenant_id = $1 AND app_id = $2 AND user_id = $3 AND device_id = $4
+             FOR UPDATE",
+        )
+        .bind::<Uuid, _>(scope.tenant_id)
+        .bind::<BigInt, _>(scope.app_id)
+        .bind::<BigInt, _>(scope.user_id)
+        .bind::<BigInt, _>(scope.device_id)
+        .get_result::<InboxCursor>(tx)
+        .optional()?;
+        let Some(cursor) = cursor else {
+            return Ok(0);
+        };
+        if max_qts <= cursor.acked_qts {
+            return Ok(0);
+        }
+        if max_qts > cursor.last_qts || delivered_qts.is_none_or(|delivered| max_qts > delivered) {
+            return Err(RepositoryError::Validation(
+                "QTS_ACK_BEYOND_DELIVERED".into(),
+            ));
+        }
+
+        let removed = diesel::sql_query(
+            "WITH removed AS (
+                 DELETE FROM ab_im.im_qts_entries
+                 WHERE tenant_id = $1 AND app_id = $2 AND user_id = $3 AND device_id = $4 AND qts <= $5
+                 RETURNING payload_id
+             )
+             SELECT count(*)::integer AS acked,
+                    coalesce(array_agg(DISTINCT payload_id) FILTER (WHERE payload_id IS NOT NULL),
+                             ARRAY[]::bigint[]) AS payload_ids
+             FROM removed",
+        )
+        .bind::<Uuid, _>(scope.tenant_id)
+        .bind::<BigInt, _>(scope.app_id)
+        .bind::<BigInt, _>(scope.user_id)
+        .bind::<BigInt, _>(scope.device_id)
+        .bind::<BigInt, _>(max_qts)
+        .get_result::<RemovedEntries>(tx)?;
+
+        diesel::sql_query(
+            "UPDATE ab_im.im_device_qts
+             SET acked_qts = $5, updated_at = greatest(updated_at, now())
+             WHERE tenant_id = $1 AND app_id = $2 AND user_id = $3 AND device_id = $4",
+        )
+        .bind::<Uuid, _>(scope.tenant_id)
+        .bind::<BigInt, _>(scope.app_id)
+        .bind::<BigInt, _>(scope.user_id)
+        .bind::<BigInt, _>(scope.device_id)
+        .bind::<BigInt, _>(max_qts)
+        .execute(tx)?;
+
+        diesel::sql_query(
+            "DELETE FROM ab_im.im_qts_payloads p
+             WHERE p.tenant_id = $1 AND p.app_id = $2 AND p.payload_id = ANY($3)
+               AND NOT EXISTS (
+                   SELECT 1 FROM ab_im.im_qts_entries e
+                   WHERE (e.tenant_id, e.app_id, e.payload_id) = (p.tenant_id, p.app_id, p.payload_id)
+               )",
+        )
+        .bind::<Uuid, _>(scope.tenant_id)
+        .bind::<BigInt, _>(scope.app_id)
+        .bind::<Array<BigInt>, _>(removed.payload_ids)
+        .execute(tx)?;
+        tracing::debug!(
+            app_id = scope.app_id,
+            acked_qts = max_qts,
+            acked = removed.acked,
+            "confirmed IM device inbox"
+        );
+        Ok(removed.acked)
+    })
+}
+
+/// Executes inbox queries with the tenant bound to the verified app and device identity.
+fn with_inbox_scope<T>(
+    conn: &mut PgConnection,
+    scope: &AuthSessionScope,
+    operation: impl FnOnce(&mut PgConnection) -> Result<T, RepositoryError>,
+) -> Result<T, RepositoryError> {
+    scope.validate().map_err(RepositoryError::Validation)?;
+    if scope.tenant_id.is_nil() {
+        return Err(RepositoryError::Validation(
+            "tenant_id must not be nil".into(),
+        ));
+    }
+    TenantTx::run_for_app(conn, scope.app_id, |tx, tenant_id| {
+        if tenant_id != scope.tenant_id {
+            return Err(RepositoryError::Validation("IM app scope mismatch".into()));
+        }
+        operation(tx)
+    })
+}
+
 #[derive(QueryableByName)]
 struct InboxHead {
     #[diesel(sql_type = BigInt)]
     last_qts: i64,
+}
+
+#[derive(QueryableByName)]
+struct InboxCursor {
+    #[diesel(sql_type = BigInt)]
+    last_qts: i64,
+    #[diesel(sql_type = BigInt)]
+    acked_qts: i64,
+}
+
+#[derive(QueryableByName)]
+struct RemovedEntries {
+    #[diesel(sql_type = Integer)]
+    acked: i32,
+    #[diesel(sql_type = Array<BigInt>)]
+    payload_ids: Vec<i64>,
 }
 
 #[derive(QueryableByName)]

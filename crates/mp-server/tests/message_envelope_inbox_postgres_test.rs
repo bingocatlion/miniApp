@@ -1,10 +1,13 @@
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
 
+use std::sync::Barrier;
+
 use diesel::connection::SimpleConnection;
-use diesel::{Connection, PgConnection};
+use diesel::sql_types::BigInt;
+use diesel::{Connection, PgConnection, QueryableByName, RunQueryDsl};
 use im_protocol::protocol::{message_envelope, qts_entry, MessageEnvelope, SealedPayload};
-use mp_server::repository::diesel_impl::envelope_inbox::read_device_inbox;
+use mp_server::repository::diesel_impl::envelope_inbox::{ack_device_inbox, read_device_inbox};
 use mp_server::repository::{AuthSessionScope, RepositoryError};
 use prost::Message;
 use uuid::Uuid;
@@ -167,4 +170,166 @@ fn inbox_page_is_scoped_and_advances_to_the_captured_head() {
         read_device_inbox(&mut conn, &full_device, capped.covered_qts, 1),
         Err(RepositoryError::Serialization(_))
     ));
+}
+
+#[derive(QueryableByName)]
+struct ValueRow {
+    #[diesel(sql_type = BigInt)]
+    value: i64,
+}
+
+/// Reads one scalar from the fixture database.
+fn value(conn: &mut PgConnection, sql: &str) -> i64 {
+    diesel::sql_query(sql)
+        .get_result::<ValueRow>(conn)
+        .unwrap()
+        .value
+}
+
+/// Checks delivery bounds, idempotent confirmations and rollback after a database write failure.
+#[test]
+fn inbox_ack_trims_only_delivered_entries_and_keeps_shared_payloads() {
+    let url = pg_test_db::fresh_database_url("envelope_qts_ack");
+    let mut conn = PgConnection::establish(&url).expect("connect to throwaway PostgreSQL");
+    let tenant = Uuid::now_v7();
+    let qts = (1_i64 << 32) + 1;
+    let app = AuthSessionScope {
+        tenant_id: tenant,
+        app_id: 7,
+        user_id: 10,
+        device_id: 11,
+        protocol_session_id: 21,
+        auth_session_id: Uuid::now_v7(),
+    };
+    let second_device = AuthSessionScope {
+        device_id: 12,
+        ..app.clone()
+    };
+    conn.batch_execute(&format!(
+        "INSERT INTO public.tenants (id, name, domain) VALUES ('{tenant}', 'Inbox', 'inbox.example');
+         INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
+         VALUES ('{tenant}', 7, mp_platform.uuid_v7(), 'sandbox');
+         INSERT INTO ab_im.im_device_qts (tenant_id, app_id, user_id, device_id, last_qts)
+         VALUES ('{tenant}', 7, 10, 11, {qts} + 2), ('{tenant}', 7, 10, 12, {qts});
+         WITH payloads AS (
+             INSERT INTO ab_im.im_qts_payloads
+               (tenant_id, app_id, kind, sender_user_id, txn_id, event_type, body, date_ms, expires_at)
+             VALUES ('{tenant}', 7, 2, 13, 'shared', 'opaque', decode('01', 'hex'), 101, now() + interval '1 day'),
+                    ('{tenant}', 7, 2, 13, 'single', 'opaque', decode('02', 'hex'), 102, now() + interval '1 day')
+             RETURNING payload_id, date_ms
+         )
+         INSERT INTO ab_im.im_qts_entries
+           (tenant_id, app_id, user_id, device_id, qts, kind, payload_id, date_ms, expires_at)
+         SELECT '{tenant}', 7, 10, device, {qts} + date_ms - 101, 2, payload_id, date_ms, now() + interval '1 day'
+           FROM payloads CROSS JOIN (VALUES (11), (12)) AS devices(device)
+          WHERE date_ms = 101 OR device = 11;
+         INSERT INTO ab_im.im_qts_entries
+           (tenant_id, app_id, user_id, device_id, qts, kind, gap, date_ms, expires_at)
+         VALUES ('{tenant}', 7, 10, 11, {qts} + 2, 3, decode('0801', 'hex'), 103, now() + interval '1 day');
+         SET ROLE ab_im_app;"
+    ))
+    .expect("seed a shared and a private payload");
+
+    for (max, delivered) in [(qts, None), (qts + 2, Some(qts)), (qts + 3, Some(qts + 4))] {
+        assert!(matches!(
+            ack_device_inbox(&mut conn, &app, max, delivered),
+            Err(RepositoryError::Validation(error)) if error == "QTS_ACK_BEYOND_DELIVERED"
+        ));
+    }
+    assert_eq!(
+        read_device_inbox(&mut conn, &app, 0, 0)
+            .unwrap()
+            .entries
+            .len(),
+        3
+    );
+    assert_eq!(ack_device_inbox(&mut conn, &app, 0, None).unwrap(), 0);
+    assert_eq!(
+        ack_device_inbox(&mut conn, &app, qts + 1, Some(qts + 1)).unwrap(),
+        2
+    );
+    assert_eq!(ack_device_inbox(&mut conn, &app, qts + 1, None).unwrap(), 0);
+    assert_eq!(
+        read_device_inbox(&mut conn, &app, 0, 0)
+            .unwrap()
+            .entries
+            .len(),
+        1
+    );
+    assert_eq!(
+        read_device_inbox(&mut conn, &second_device, 0, 0)
+            .unwrap()
+            .entries
+            .len(),
+        1
+    );
+
+    conn.batch_execute("RESET ROLE").unwrap();
+    assert_eq!(
+        value(
+            &mut conn,
+            "SELECT count(*) AS value FROM ab_im.im_qts_payloads"
+        ),
+        1
+    );
+    assert_eq!(
+        value(
+            &mut conn,
+            "SELECT acked_qts AS value FROM ab_im.im_device_qts WHERE device_id = 11"
+        ),
+        qts + 1
+    );
+    conn.batch_execute(
+        "CREATE FUNCTION ab_im.test_fail_device_ack() RETURNS trigger LANGUAGE plpgsql AS $$
+           BEGIN RAISE EXCEPTION 'injected acknowledgement write failure'; END
+         $$;
+         CREATE TRIGGER test_fail_device_ack BEFORE UPDATE OF acked_qts ON ab_im.im_device_qts
+           FOR EACH ROW EXECUTE FUNCTION ab_im.test_fail_device_ack();
+         SET ROLE ab_im_app;",
+    )
+    .unwrap();
+    assert!(ack_device_inbox(&mut conn, &app, qts + 2, Some(qts + 2)).is_err());
+    assert_eq!(
+        read_device_inbox(&mut conn, &app, 0, 0)
+            .unwrap()
+            .entries
+            .len(),
+        1
+    );
+
+    conn.batch_execute(
+        "RESET ROLE; DROP TRIGGER test_fail_device_ack ON ab_im.im_device_qts; SET ROLE ab_im_app;",
+    )
+    .unwrap();
+    assert_eq!(
+        ack_device_inbox(&mut conn, &second_device, qts, Some(qts)).unwrap(),
+        1
+    );
+    conn.batch_execute("RESET ROLE").unwrap();
+    assert_eq!(
+        value(
+            &mut conn,
+            "SELECT count(*) AS value FROM ab_im.im_qts_payloads"
+        ),
+        0
+    );
+    let cursor_sql = "SELECT acked_qts AS value FROM ab_im.im_device_qts WHERE device_id = 11";
+    assert_eq!(value(&mut conn, cursor_sql), qts + 1);
+
+    let [mut first, mut second] = [(); 2].map(|()| {
+        let mut peer = PgConnection::establish(&url).unwrap();
+        peer.batch_execute("SET ROLE ab_im_app").unwrap();
+        peer
+    });
+    let barrier = Barrier::new(2);
+    let confirm = |peer: &mut PgConnection| {
+        barrier.wait();
+        ack_device_inbox(peer, &app, qts + 2, Some(qts + 2)).unwrap()
+    };
+    std::thread::scope(|scope| {
+        let a = scope.spawn(|| confirm(&mut first));
+        let b = scope.spawn(|| confirm(&mut second));
+        assert_eq!(a.join().unwrap() + b.join().unwrap(), 1);
+    });
+    assert_eq!(value(&mut conn, cursor_sql), qts + 2);
 }
