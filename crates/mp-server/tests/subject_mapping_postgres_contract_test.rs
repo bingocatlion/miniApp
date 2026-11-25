@@ -62,19 +62,22 @@ fn should_persist_and_reverse_resolve_each_subject_in_its_tenant_scope() {
     let (tenant, user, org, app) = seed_scope(&mut owner, 100_101);
     let (other_tenant, other_user, other_org, other_app) = seed_scope(&mut owner, 100_102);
     let sibling_app = Uuid::now_v7();
-    let historical = "o_AAAAAAAAAAAAAAAAAAAAAAAAAA";
+    let conflicting_app = Uuid::now_v7();
+    let key = [0x31; 32];
+    let historical = openid(&key, user.as_bytes(), conflicting_app.as_bytes());
     owner
         .batch_execute(&format!(
             "INSERT INTO mp_miniapp.miniapp (id,tenant_id,org_id,app_id,name)
-           VALUES ('{sibling_app}','{tenant}','{org}','mp_app_fixture_sibling','Sibling App');
+           VALUES ('{sibling_app}','{tenant}','{org}','mp_app_fixture_sibling','Sibling App'),
+                  ('{conflicting_app}','{tenant}','{org}','mp_app_fixture_conflict','Conflicting App');
          INSERT INTO mp_auth.openid_mapping (user_id,miniapp_id,openid)
            VALUES ('{user}','{sibling_app}','{historical}');",
         ))
         .unwrap();
 
-    let key = [0x31; 32];
     let target = SubjectTarget::Miniapp(app);
     let sibling = SubjectTarget::Miniapp(sibling_app);
+    let conflicting = SubjectTarget::Miniapp(conflicting_app);
     let organization = SubjectTarget::Organization(org);
     let expected_openid = openid(&key, user.as_bytes(), app.as_bytes());
     let expected_unionid = unionid(&key, user.as_bytes(), org.as_bytes());
@@ -82,6 +85,14 @@ fn should_persist_and_reverse_resolve_each_subject_in_its_tenant_scope() {
     assert_eq!(
         SubjectMappingRepository::get_or_create(&mut conn, tenant, user, sibling, &key).unwrap(),
         historical
+    );
+    assert!(matches!(
+        SubjectMappingRepository::get_or_create(&mut conn, tenant, user, conflicting, &key),
+        Err(RepositoryError::NotFound(_))
+    ));
+    assert_eq!(
+        SubjectMappingRepository::lookup_user(&mut conn, tenant, conflicting, &historical).unwrap(),
+        None
     );
     let barrier = Barrier::new(4);
     thread::scope(|scope| {
@@ -107,7 +118,7 @@ fn should_persist_and_reverse_resolve_each_subject_in_its_tenant_scope() {
     }
     for (scope, subject) in [
         (target, expected_openid.as_str()),
-        (sibling, historical),
+        (sibling, historical.as_str()),
         (organization, expected_unionid.as_str()),
     ] {
         assert_eq!(

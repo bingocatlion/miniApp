@@ -110,7 +110,7 @@ impl SubjectMappingRepository {
                  FROM mp_auth.mp_user u
                  JOIN {target_table} t ON t.id = $2 AND t.tenant_id = u.tenant_id
                  WHERE u.tenant_id = $1 AND u.id = $3 AND u.state = 'active'
-                 ON CONFLICT (user_id, {target_column}) DO NOTHING
+                 ON CONFLICT DO NOTHING
                  RETURNING {subject_column} AS subject"
             ))
             .bind::<SqlUuid, _>(tenant_id)
@@ -123,7 +123,8 @@ impl SubjectMappingRepository {
                 return Ok(row.subject);
             }
 
-            // A separate statement can see a concurrent winner after INSERT waits on the unique key.
+            // Either unique index can see a concurrent insert first. A fresh statement only accepts
+            // the committed value for this exact user and target.
             let stored = diesel::sql_query(format!(
                 "SELECT m.{subject_column} AS subject {} AND u.id = $3",
                 scope.scoped_mappings()
