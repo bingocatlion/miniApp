@@ -1015,8 +1015,12 @@ async fn main() -> std::io::Result<()> {
         features: surfaces::disabled::FeatureSwitches::from_config(&app_config),
         idempotency: idempotency_deps,
     };
+    #[cfg(feature = "diesel-backend")]
+    let serves_dist = served_surfaces.contains(&roles::Surface::Dist);
+    #[cfg(feature = "diesel-backend")]
+    let serves_oauth = served_surfaces.contains(&roles::Surface::OAuth);
     #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
-    let dist_cache = if served_surfaces.contains(&roles::Surface::Dist)
+    let surface_cache = if (serves_dist || serves_oauth)
         && db_pool.is_some()
         && app_config
             .adapters
@@ -1024,12 +1028,8 @@ async fn main() -> std::io::Result<()> {
             .backend
             .eq_ignore_ascii_case("redis")
     {
-        let invalid_cache = || {
-            std::io::Error::new(
-                ErrorKind::InvalidInput,
-                "invalid distribution Redis configuration",
-            )
-        };
+        let invalid_cache =
+            || std::io::Error::new(ErrorKind::InvalidInput, "invalid API Redis configuration");
         let keys = config::redis_cache_keyspace()
             .map_err(|error| std::io::Error::new(ErrorKind::InvalidInput, error))?;
         let topology = mp_infra::redis_runtime::RedisConfig::from_platform_env()
@@ -1042,24 +1042,22 @@ async fn main() -> std::io::Result<()> {
         None
     };
     #[cfg(feature = "diesel-backend")]
-    let registration_runtime = if served_surfaces.contains(&roles::Surface::Dist) {
+    let host_signature_verifier = if serves_dist || serves_oauth {
         match (
             db_pool.clone(),
             _kms_envelope.clone(),
             app_config.kms.host_key_wrap_ref.as_deref(),
-            app_config.kms.tenant_key_wrap_ref.as_deref(),
         ) {
-            (Some(pool), Some(kms), Some(host_key_ref), Some(tenant_key_ref)) => {
-                let clock = Arc::new(worker::SystemClock);
+            (Some(pool), Some(kms), Some(host_key_ref)) => {
                 let host_verifier = surfaces::host_signature::HostSignatureMiddleware::new(
-                    pool.clone(),
-                    kms.clone(),
+                    pool,
+                    kms,
                     host_key_ref,
-                    clock.clone(),
+                    Arc::new(worker::SystemClock),
                     app_config.dist.host_sign_window_secs,
                 );
                 #[cfg(feature = "redis-cache")]
-                let host_verifier = if let Some(cache) = dist_cache.clone() {
+                let host_verifier = if let Some(cache) = surface_cache.clone() {
                     host_verifier
                         .with_redis(cache, system_metrics.clone())
                         .with_replay_ttl_secs(app_config.dist.host_sig_replay_ttl_secs)
@@ -1067,14 +1065,7 @@ async fn main() -> std::io::Result<()> {
                 } else {
                     host_verifier
                 };
-                let tenant_keys =
-                    services::tenant_key::TenantKeyService::new(pool.clone(), kms, tenant_key_ref);
-                let registration = surfaces::device_registration::DeviceRegistrationRuntime::new(
-                    pool,
-                    tenant_keys,
-                    clock,
-                );
-                Some((web::Data::new(host_verifier), web::Data::new(registration)))
+                Some(web::Data::new(host_verifier))
             }
             _ => None,
         }
@@ -1082,7 +1073,39 @@ async fn main() -> std::io::Result<()> {
         None
     };
     #[cfg(feature = "diesel-backend")]
-    let manifest_runtime = if served_surfaces.contains(&roles::Surface::Dist) {
+    let registration_runtime = if serves_dist && host_signature_verifier.is_some() {
+        match (
+            db_pool.clone(),
+            _kms_envelope.clone(),
+            app_config.kms.tenant_key_wrap_ref.as_deref(),
+        ) {
+            (Some(pool), Some(kms), Some(tenant_key_ref)) => {
+                let tenant_keys =
+                    services::tenant_key::TenantKeyService::new(pool.clone(), kms, tenant_key_ref);
+                let registration = surfaces::device_registration::DeviceRegistrationRuntime::new(
+                    pool,
+                    tenant_keys,
+                    Arc::new(worker::SystemClock),
+                );
+                Some(web::Data::new(registration))
+            }
+            _ => None,
+        }
+    } else {
+        None
+    };
+    #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+    let device_challenge_runtime = db_pool
+        .clone()
+        .filter(|_| serves_oauth)
+        .zip(surface_cache.clone())
+        .map(|(pool, cache)| {
+            web::Data::new(surfaces::device_challenge::DeviceChallengeRuntime::new(
+                pool, cache,
+            ))
+        });
+    #[cfg(feature = "diesel-backend")]
+    let manifest_runtime = if serves_dist {
         if let Some(pool) = db_pool.clone() {
             let signer = surfaces::manifest::delivery_signer(
                 &app_config.dist,
@@ -1102,7 +1125,7 @@ async fn main() -> std::io::Result<()> {
                 system_metrics.clone(),
             );
             #[cfg(feature = "redis-cache")]
-            let runtime = if let Some(cache) = dist_cache.clone() {
+            let runtime = if let Some(cache) = surface_cache.clone() {
                 runtime.with_redis(cache)
             } else {
                 runtime
@@ -1126,15 +1149,12 @@ async fn main() -> std::io::Result<()> {
         })
         .transpose()?;
     #[cfg(feature = "diesel-backend")]
-    let device_session_verifier = db_pool
-        .clone()
-        .filter(|_| served_surfaces.contains(&roles::Surface::OAuth))
-        .map(|pool| {
-            web::Data::new(surfaces::device_session::DeviceSessionVerifier::new(
-                pool,
-                Arc::new(worker::SystemClock),
-            ))
-        });
+    let device_session_verifier = db_pool.clone().filter(|_| serves_oauth).map(|pool| {
+        web::Data::new(surfaces::device_session::DeviceSessionVerifier::new(
+            pool,
+            Arc::new(worker::SystemClock),
+        ))
+    });
 
     let shutdown_timeout = app_config.shutdown.timeout_secs.min(15);
     let shutdown_drain = std::time::Duration::from_secs(app_config.shutdown.drain_secs);
@@ -1155,10 +1175,16 @@ async fn main() -> std::io::Result<()> {
             .app_data(web::Data::new(user_service_data.clone()));
 
         #[cfg(feature = "diesel-backend")]
-        if let Some((host_verifier, registration)) = &registration_runtime {
-            app = app
-                .app_data(host_verifier.clone())
-                .app_data(registration.clone());
+        if let Some(verifier) = &host_signature_verifier {
+            app = app.app_data(verifier.clone());
+        }
+        #[cfg(feature = "diesel-backend")]
+        if let Some(registration) = &registration_runtime {
+            app = app.app_data(registration.clone());
+        }
+        #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+        if let Some(challenge) = &device_challenge_runtime {
+            app = app.app_data(challenge.clone());
         }
         #[cfg(feature = "diesel-backend")]
         if let Some(verifier) = &device_session_verifier {

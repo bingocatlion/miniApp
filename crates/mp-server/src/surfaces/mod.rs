@@ -7,6 +7,8 @@
 
 pub mod console;
 pub mod credentials;
+#[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+pub mod device_challenge;
 #[cfg(feature = "diesel-backend")]
 pub mod device_registration;
 #[cfg(feature = "diesel-backend")]
@@ -175,6 +177,8 @@ pub fn mount_all(surface: Surface, scope_prefix: &str, _cfg: &mut web::ServiceCo
     #[cfg(feature = "diesel-backend")]
     if surface == Surface::Oauth && scope_prefix == "/oauth2" {
         device_session::mount(_cfg, scope_prefix);
+        #[cfg(feature = "redis-cache")]
+        device_challenge::mount(_cfg, scope_prefix);
         return;
     }
     tracing::debug!(

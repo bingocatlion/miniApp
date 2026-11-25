@@ -6,6 +6,7 @@ mod adapter_startup;
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
 
+use std::path::Path;
 use std::time::Duration;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
@@ -49,6 +50,7 @@ struct TenantEnvelope {
 fn signed(
     client: &reqwest::Client,
     origin: &str,
+    path: &str,
     host_key: &str,
     signing_key: &[u8; 32],
     body: &Value,
@@ -59,7 +61,7 @@ fn signed(
         signing_key,
         &HostSignatureRequest {
             method: "POST",
-            path: PATH,
+            path,
             query: "",
             timestamp: &ts,
             body: &body,
@@ -67,13 +69,76 @@ fn signed(
     )
     .unwrap();
     client
-        .post(format!("{origin}{PATH}"))
+        .post(format!("{origin}{path}"))
         .header("X-Host-Key", host_key)
         .header("X-Host-Ts", ts)
         .header("X-Host-Sign", mac)
         .header("X-Tenant-Id", Uuid::nil().to_string())
         .header("Content-Type", "application/json")
         .body(body)
+}
+
+/// Creates an isolated signing credential under the configured envelope reference.
+async fn seed_host_key(
+    owner: &mut PgConnection,
+    kms: &LocalKmsEnvelope,
+    host: Uuid,
+) -> (GeneratedHostKey, zeroize::Zeroizing<[u8; 32]>) {
+    let credential = GeneratedHostKey::generate().unwrap();
+    let signing_key =
+        mp_kernel::host_key::derive_sign_key(&credential.host_key, &credential.secret);
+    let wrapped = kms
+        .wrap(HOST_WRAP_REF, signing_key.as_slice())
+        .await
+        .unwrap();
+    diesel::sql_query(
+        "INSERT INTO mp_identity.host_app_key (host_app_id,host_key,secret_hash,sign_key_enc)
+           VALUES ($1,$2,'fixture',$3)",
+    )
+    .bind::<SqlUuid, _>(host)
+    .bind::<Text, _>(&credential.host_key)
+    .bind::<Binary, _>(&wrapped)
+    .execute(owner)
+    .unwrap();
+    (credential, signing_key)
+}
+
+/// Starts a restricted server process and waits until its HTTP listener is ready.
+async fn start_server(
+    client: &reqwest::Client,
+    directory: &Path,
+    database: &str,
+    settings: &[(&str, &str)],
+) -> (tokio::process::Child, String) {
+    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let mut server = adapter_startup::spawn_server(directory, database, port, settings);
+    let origin = format!("http://127.0.0.1:{port}");
+    let live = format!("{origin}/api/v1/health/live");
+    tokio::time::timeout(Duration::from_secs(12), async {
+        loop {
+            assert!(
+                server.try_wait().unwrap().is_none(),
+                "server exited during startup: {}",
+                std::fs::read_to_string(directory.join("stderr.log")).unwrap()
+            );
+            if client
+                .get(&live)
+                .send()
+                .await
+                .is_ok_and(|response| response.status().is_success())
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("start the real serving process");
+    (server, origin)
 }
 
 /// The served route validates raw signatures and input, then persists the tenant-keyed device.
@@ -106,22 +171,18 @@ async fn should_be_idempotent_when_same_public_key() {
     let kms_key = directory.path().join("kms.key");
     std::fs::write(&kms_key, [0x53; 32]).unwrap();
     let kms = LocalKmsEnvelope::from_file("development", &kms_key).unwrap();
-    let credential = GeneratedHostKey::generate().unwrap();
-    let signing_key =
-        mp_kernel::host_key::derive_sign_key(&credential.host_key, &credential.secret);
-    let wrapped = kms
-        .wrap(HOST_WRAP_REF, signing_key.as_slice())
-        .await
-        .unwrap();
-    diesel::sql_query(
-        "INSERT INTO mp_identity.host_app_key (host_app_id,host_key,secret_hash,sign_key_enc)
-           VALUES ($1,$2,'fixture',$3)",
-    )
-    .bind::<SqlUuid, _>(host)
-    .bind::<Text, _>(&credential.host_key)
-    .bind::<Binary, _>(&wrapped)
-    .execute(&mut owner)
-    .unwrap();
+    let (credential, signing_key) = seed_host_key(&mut owner, &kms, host).await;
+    #[cfg(feature = "redis-cache")]
+    let (other_credential, other_signing_key) = {
+        let other_host = Uuid::now_v7();
+        owner
+            .batch_execute(&format!(
+                "INSERT INTO mp_identity.host_app (id,tenant_id,host_ref,name,platforms)
+                   VALUES ('{other_host}','{tenant}','other-register-host','Other',ARRAY['web']);"
+            ))
+            .unwrap();
+        seed_host_key(&mut owner, &kms, other_host).await
+    };
     let settings = [
         ("MP_ROLE", "api,auth"),
         ("KMS_BACKEND", "local"),
@@ -143,40 +204,23 @@ async fn should_be_idempotent_when_same_public_key() {
         ]);
         settings
     };
-    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    let mut server =
-        adapter_startup::spawn_server(directory.path(), database.as_str(), port, &settings);
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(3))
         .build()
         .unwrap();
-    let origin = format!("http://127.0.0.1:{port}");
-    tokio::time::timeout(Duration::from_secs(12), async {
-        loop {
-            assert!(
-                server.try_wait().unwrap().is_none(),
-                "API exited during startup: {}",
-                std::fs::read_to_string(directory.path().join("stderr.log")).unwrap()
-            );
-            if client
-                .get(format!("{origin}/api/v1/health/live"))
-                .send()
-                .await
-                .is_ok_and(|response| response.status().is_success())
-            {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .expect("start the real distribution API");
+    let (_server, origin) =
+        start_server(&client, directory.path(), database.as_str(), &settings).await;
 
-    let send = |body: &Value| signed(&client, &origin, &credential.host_key, &signing_key, body);
+    let send = |body: &Value| {
+        signed(
+            &client,
+            &origin,
+            PATH,
+            &credential.host_key,
+            &signing_key,
+            body,
+        )
+    };
     let mut body = json!({
         "device": "fixture-native-device",
         "platform": "web",
@@ -246,6 +290,90 @@ async fn should_be_idempotent_when_same_public_key() {
     )
     .is_ok());
     let device = Uuid::from_u128(PublicIdKind::DeviceKey.decode(id).unwrap());
+    #[cfg(feature = "redis-cache")]
+    {
+        use mp_infra::{
+            cache::{CacheClient, CacheKeyspace},
+            redis_state::RedisStateClient,
+        };
+
+        const CHALLENGE: &str = "/oauth2/device:challenge";
+        let auth_role = format!("device_challenge_{}", Uuid::new_v4().simple());
+        owner.batch_execute(&format!(
+            "CREATE ROLE {auth_role} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD 'local_challenge_fixture';
+             GRANT mp_auth_app, mp_identity_readonly TO {auth_role};
+             GRANT SELECT ON public.__diesel_schema_migrations TO {auth_role};"
+        )).unwrap();
+        let mut auth_url = database.clone();
+        auth_url.set_username(&auth_role).unwrap();
+        auth_url
+            .set_password(Some("local_challenge_fixture"))
+            .unwrap();
+        let auth_directory = tempfile::tempdir().unwrap();
+        let mut auth_settings: Vec<_> = settings
+            .iter()
+            .copied()
+            .filter(|(name, _)| !matches!(*name, "MP_ROLE" | "KMS_TENANT_KEY_WRAP_REF"))
+            .collect();
+        auth_settings.push(("MP_ROLE", "auth"));
+        let (_auth, auth_origin) = start_server(
+            &client,
+            auth_directory.path(),
+            auth_url.as_str(),
+            &auth_settings,
+        )
+        .await;
+        let input = json!({"device_key_ref": id});
+        let other = signed(
+            &client,
+            &auth_origin,
+            CHALLENGE,
+            &other_credential.host_key,
+            &other_signing_key,
+            &input,
+        )
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(other.status().as_u16(), 401);
+        let other: Value = other.json().await.unwrap();
+        assert_eq!(other["code"], 3400);
+        assert_eq!(other["details"]["reason"], "device_unknown");
+
+        let challenge = signed(
+            &client,
+            &auth_origin,
+            CHALLENGE,
+            &credential.host_key,
+            &signing_key,
+            &input,
+        )
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(challenge.status().as_u16(), 200);
+        assert_eq!(challenge.headers()["Cache-Control"], "no-store");
+        let challenge: Value = challenge.json().await.unwrap();
+        assert_eq!(challenge["data"]["expires_in"], 60);
+        let value = challenge["data"]["challenge"].as_str().unwrap();
+        assert_eq!(URL_SAFE_NO_PAD.decode(value).unwrap().len(), 32);
+        let mut raw = RedisStateClient::open(&redis_url)
+            .unwrap()
+            .connect()
+            .unwrap();
+        let ttl = raw.ttl(&format!("{namespace}devch:{value}")).unwrap();
+        assert!((55..=60).contains(&ttl));
+        let mut cache = CacheClient::open(
+            &redis_url,
+            CacheKeyspace::new("test", Some(&namespace)).unwrap(),
+        )
+        .unwrap()
+        .connect()
+        .await
+        .unwrap();
+        let stored: String = cache.get(&format!("mp:devch:{value}")).await.unwrap();
+        assert_eq!(stored, device.to_string());
+    }
     let user = Uuid::now_v7();
     let user_ref = PublicIdKind::EndUser.encode(user.as_u128());
     owner

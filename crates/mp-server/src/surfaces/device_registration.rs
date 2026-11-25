@@ -80,19 +80,7 @@ impl Handle<DistDeviceRegister> for RegisterDevice {
         _path: Vec<String>,
         body: DistDeviceRegisterRequest,
     ) -> Result<DistDeviceRegisterResponse, Self::Error> {
-        let scope = {
-            let extensions = request.extensions();
-            let host = extensions
-                .get::<HostContext>()
-                .ok_or_else(|| JsonApiError::new(ErrorCode::HostKeyInvalid))?;
-            let tenant = extensions
-                .get::<TenantContext>()
-                .ok_or_else(|| JsonApiError::new(ErrorCode::HostKeyInvalid))?;
-            DeviceScope {
-                tenant_id: tenant.tenant_id,
-                host_app_id: host.host_app_id,
-            }
-        };
+        let scope = verified_device_scope(&request)?;
         let public_key = validate_device(&body)?;
         let runtime = request
             .app_data::<web::Data<DeviceRegistrationRuntime>>()
@@ -135,6 +123,21 @@ impl Handle<DistDeviceRegister> for RegisterDevice {
                 .to_rfc3339_opts(SecondsFormat::Millis, true),
         })
     }
+}
+
+/// Retrieves device authority installed by host signature verification.
+pub(super) fn verified_device_scope(request: &HttpRequest) -> Result<DeviceScope, JsonApiError> {
+    let extensions = request.extensions();
+    let host = extensions
+        .get::<HostContext>()
+        .ok_or_else(|| JsonApiError::new(ErrorCode::HostKeyInvalid))?;
+    let tenant = extensions
+        .get::<TenantContext>()
+        .ok_or_else(|| JsonApiError::new(ErrorCode::HostKeyInvalid))?;
+    Ok(DeviceScope {
+        tenant_id: tenant.tenant_id,
+        host_app_id: host.host_app_id,
+    })
 }
 
 /// Parses a canonical Ed25519 public key and checks the supported platform names.

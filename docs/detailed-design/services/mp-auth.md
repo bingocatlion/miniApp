@@ -39,6 +39,8 @@ SDK 首次启动 `dist.device:register`（`mp-dist.md` §10）登记 Ed25519 公
 2. `oauth.device.session`：`POST /oauth2/device:session{device_key_ref, challenge, signature=base64url(Ed25519(priv, challenge ‖ issuer)), host_user_token?}`（Host 头签名） → 校验签名、nonce 一次性；若带 `host_user_token`（宿主映射）→ 查 `host_session` 有效 → `device_key.user_id = host_session.user_id`；未带 `host_user_token` 时 `user_id` 取 `device_key.user_id`（原生账号登录后已绑定）；签发 `device_session = "mpdv_" + base64url(32B)`，存 `mp_auth.device_session(token_hash, device_key_id, user_id, host_session_id, expires_at=now+24h)`（schema §10）；返回 `{device_session, expires_in, user_ref?}`。24h 到期后 SDK 用设备私钥静默重新 challenge，无需用户参与。
 3. 之后 `/oauth2/authorize`、`:consent`、`native:*`、`session.*` 带 `Authorization: Device mpdv_…`；`DeviceSession` 中间件解析出 `{tenant_id, device_key_id, user_id?}`；`device_session.revoked_at` 非空或 `device_key.state=revoked` → `OAuthTokenRevoked`；宿主映射用户的会话还要求 `host_session` 未过期（`host_session_id` 关联）。
 
+设备挑战使用已验签的租户和宿主向 PostgreSQL 确认设备仍处于 active，再以 Redis `SET NX EX` 写入 60 秒挑战。无效引用、其他宿主的设备及已吊销设备均返回 3400 `device_unknown`。认证进程选用 `redis-cache` 构建，并配置 `CACHE_BACKEND=redis`、`REDIS_URL` 及宿主签名密钥引用。Redis 写入失败时返回 1003。
+
 `DeviceKeyRepository::register` 接收已认证的 `DeviceScope`、设备摘要、公钥和已校验的元数据。它在租户事务内确认宿主有效，并按 `(host_app_id, device_hash)` 原子登记。同公钥登记复用设备 ID，元数据按观察时间更新。不同公钥进入独立的替换及撤销流程。
 
 `DeviceSessionRepository::issue` 在设备行锁下复核已验签的公钥和宿主范围。24 小时会话按 `created_at` 进入 UTC 日分区，写入 `mpdv_` 的 SHA-256 摘要。外层事务提交后才把原令牌交给客户端。`lookup` 由 `mp_auth.resolve_device_session` 按单一摘要查找当前身份，检查设备、用户及绑定宿主会话的有效状态。

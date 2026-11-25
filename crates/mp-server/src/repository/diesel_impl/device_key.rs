@@ -59,6 +59,30 @@ struct UpdatedDevice {
 }
 
 impl DeviceKeyRepository {
+    /// Checks for an active device inside the authenticated tenant and host.
+    pub fn is_active(
+        conn: &mut PgConnection,
+        scope: DeviceScope,
+        device_key_id: Uuid,
+    ) -> Result<bool, RepositoryError> {
+        let active = TenantTx::run(conn, scope.tenant_id, |conn| {
+            let row = diesel::sql_query(
+                "SELECT EXISTS (
+                   SELECT 1 FROM mp_auth.device_key
+                   WHERE tenant_id = $1 AND host_app_id = $2 AND id = $3 AND state = 'active'
+                 ) AS active",
+            )
+            .bind::<SqlUuid, _>(scope.tenant_id)
+            .bind::<SqlUuid, _>(scope.host_app_id)
+            .bind::<SqlUuid, _>(device_key_id)
+            .get_result::<HostAuthority>(conn)?;
+            Ok(row.active)
+        })?;
+        tracing::debug!(tenant_id = %scope.tenant_id, host_app_id = %scope.host_app_id,
+            %device_key_id, active, "platform device authority resolved");
+        Ok(active)
+    }
+
     /// Registers a device and issues its manifest token as one database operation.
     pub fn register_and_issue(
         conn: &mut PgConnection,

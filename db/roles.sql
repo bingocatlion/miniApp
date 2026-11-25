@@ -188,6 +188,9 @@ GRANT USAGE ON SCHEMA mp_dist TO mp_auth_app;
 GRANT SELECT (id, tenant_id, host_app_id, user_id, expires_at) ON mp_dist.host_session TO mp_auth_app;
 GRANT EXECUTE ON FUNCTION mp_dist.issue_manifest_token(uuid, uuid, uuid, bytea, timestamptz)
   TO mp_auth_app;
+-- Authentication also verifies host-signed device challenges through these scoped functions.
+GRANT EXECUTE ON FUNCTION mp_dist.lookup_host_signing_key(text, timestamptz),
+  mp_dist.mark_host_signing_key_used(uuid, uuid, uuid, timestamptz) TO mp_auth_app;
 
 -- Pairwise subject mappings verify that each target belongs to the authenticated tenant.
 GRANT USAGE ON SCHEMA mp_miniapp, mp_developer TO mp_auth_app;
