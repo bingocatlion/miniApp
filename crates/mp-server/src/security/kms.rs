@@ -3,6 +3,8 @@
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
 use async_trait::async_trait;
+#[cfg(feature = "diesel-backend")]
+use ed25519_dalek::{Signer, SigningKey};
 use rand::{rngs::OsRng, RngCore};
 use std::fs::File;
 use std::io::Read;
@@ -43,6 +45,45 @@ pub trait DeviceCertificateSigningKey: Send + Sync {
 #[error("device certificate signing unavailable")]
 pub struct DeviceCertificateSigningError;
 
+/// Development implementation of the device signing capability.
+#[cfg(feature = "diesel-backend")]
+pub struct LocalDeviceCertificateSigningKey {
+    signing_key: SigningKey,
+}
+
+#[cfg(feature = "diesel-backend")]
+impl LocalDeviceCertificateSigningKey {
+    /// Opens a separate seed file for the local development signer.
+    pub(crate) fn from_file(run_mode: &str, path: &Path) -> Result<Self, KmsEnvelopeError> {
+        if run_mode != "development" {
+            return Err(KmsEnvelopeError::LocalForbidden);
+        }
+        let seed =
+            read_local_key_file(path).ok_or(KmsEnvelopeError::InvalidLocalCertificateKeyFile)?;
+        let seed = seed
+            .as_slice()
+            .try_into()
+            .map_err(|_| KmsEnvelopeError::InvalidLocalCertificateKeyFile)?;
+        let signing_key = SigningKey::from_bytes(seed);
+        tracing::debug!("loaded development device certificate signing key");
+        Ok(Self { signing_key })
+    }
+}
+
+#[cfg(feature = "diesel-backend")]
+#[async_trait]
+impl DeviceCertificateSigningKey for LocalDeviceCertificateSigningKey {
+    /// Returns the verification key selected by the local configuration.
+    fn public_key(&self) -> [u8; 32] {
+        self.signing_key.verifying_key().to_bytes()
+    }
+
+    /// Signs bytes inside the local signing provider.
+    async fn sign(&self, payload: &[u8]) -> Result<[u8; 64], DeviceCertificateSigningError> {
+        Ok(self.signing_key.sign(payload).to_bytes())
+    }
+}
+
 /// A failure that can be reported without exposing key material or its location.
 #[derive(Debug, thiserror::Error)]
 pub enum KmsEnvelopeError {
@@ -50,6 +91,10 @@ pub enum KmsEnvelopeError {
     LocalForbidden,
     #[error("KMS_LOCAL_KEY_FILE must be a readable file containing exactly 32 bytes")]
     InvalidLocalKeyFile,
+    #[error(
+        "DEVICE_CERT_SIGNING_KEY_REF must name a readable local file containing exactly 32 bytes"
+    )]
+    InvalidLocalCertificateKeyFile,
     #[error("configured KMS backend is unavailable in this build")]
     BackendUnavailable,
     #[error("KMS encryption unavailable")]
@@ -70,23 +115,8 @@ impl LocalKmsEnvelope {
             return Err(KmsEnvelopeError::LocalForbidden);
         }
 
-        let metadata = path
-            .metadata()
-            .map_err(|_| KmsEnvelopeError::InvalidLocalKeyFile)?;
-        if !metadata.is_file() || metadata.len() != KEY_BYTES as u64 {
-            return Err(KmsEnvelopeError::InvalidLocalKeyFile);
-        }
-
-        let mut wrapping_key = Zeroizing::new(Vec::with_capacity(KEY_BYTES + 1));
-        File::open(path)
-            .and_then(|file| {
-                file.take((KEY_BYTES + 1) as u64)
-                    .read_to_end(&mut wrapping_key)
-            })
-            .map_err(|_| KmsEnvelopeError::InvalidLocalKeyFile)?;
-        if wrapping_key.len() != KEY_BYTES {
-            return Err(KmsEnvelopeError::InvalidLocalKeyFile);
-        }
+        let wrapping_key =
+            read_local_key_file(path).ok_or(KmsEnvelopeError::InvalidLocalKeyFile)?;
         tracing::debug!("loaded development KMS key");
         Ok(Self { wrapping_key })
     }
@@ -95,6 +125,19 @@ impl LocalKmsEnvelope {
     fn cipher(&self) -> Aes256Gcm {
         Aes256Gcm::new_from_slice(&self.wrapping_key).expect("validated AES-256 key length")
     }
+}
+
+/// Reads one bounded, zeroizing binary key without exposing its path in errors.
+fn read_local_key_file(path: &Path) -> Option<Zeroizing<Vec<u8>>> {
+    let metadata = path.metadata().ok()?;
+    if !metadata.is_file() || metadata.len() != KEY_BYTES as u64 {
+        return None;
+    }
+    let mut key = Zeroizing::new(Vec::with_capacity(KEY_BYTES + 1));
+    File::open(path)
+        .and_then(|file| file.take((KEY_BYTES + 1) as u64).read_to_end(&mut key))
+        .ok()?;
+    (key.len() == KEY_BYTES).then_some(key)
 }
 
 #[async_trait]

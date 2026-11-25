@@ -47,6 +47,7 @@ manifest_rpm_per_host = 20000
 [kms]
 # backend = "local"
 # local_key_file = "/path/to/development-kms.key"
+# device_cert_signing_key_ref = "local:/path/to/development-device-certificate.key"
 
 # ============================================================================
 # 后台 worker 框架（WORKER_LEASE_TTL_SECS / WORKER_BATCH_LIMIT，mp-server.md §8）

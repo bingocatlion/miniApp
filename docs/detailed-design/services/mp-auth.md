@@ -94,6 +94,8 @@ let certificate = issuer.issue(device_session_token).await?;
 
 签名提供者持有专用 Ed25519 密钥。服务用对应公钥生成 `kid`，并在返回证书前复核签名与公钥是否匹配。签发实现只读取公开引用所需的授权记录。
 
+本地签发通过配置加载。将 `KMS_BACKEND` 设为 `local`，给 `DEVICE_CERT_SIGNING_KEY_REF` 传入 `local:/secure/development-device-certificate.key`，再以 `config.kms.open_device_certificate_key("development")` 打开签名能力。单独的签名文件包含恰好 32 字节种子。`APP__KMS__DEVICE_CERT_SIGNING_KEY_REF` 可覆盖该引用。
+
 ## 5. Authorize（`POST /oauth2/authorize`）
 
 请求 `{client_id, scope, code_challenge, code_challenge_method:'S256', nonce?, state?, prompt?:'none', redirect_uri?}`。

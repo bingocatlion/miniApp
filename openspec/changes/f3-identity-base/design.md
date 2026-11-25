@@ -170,6 +170,8 @@ R8 在宿主状态变更事务中以 `host_app_suspended` 写入任务，范围�
 
 签发服务接收绑定到明确密钥的 Ed25519 签名能力。签发密钥 ID 从该密钥的验证公钥派生。认证服务将待签名字节交给签名提供者，保留公钥和签名输出。
 
+本地联调使用 `KMS_BACKEND=local` 和 `DEVICE_CERT_SIGNING_KEY_REF=local:<path>`。引用指向包含 32 字节 Ed25519 种子的专用文件。加载器仅在 development 打开文件。环境变量经过通用配置层，`APP__KMS__DEVICE_CERT_SIGNING_KEY_REF` 可以覆盖。部署用托管密钥继续通过签名接口接入。
+
 ## Risks / Trade-offs
 
 - [Casbin 域迁移遗漏旧行导致权限丢失] → 无法映射即迁移失败（失败关闭）；CT-04 用旧格式 fixture 跑迁移后断言无非 UUID、非 `*` 域值。

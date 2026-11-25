@@ -85,6 +85,73 @@ async fn should_open_cdn_key_using_the_configured_kms_reference() {
     ));
 }
 
+/// Keeps each development signing reference independent of the envelope file and rejects release modes.
+#[cfg(feature = "diesel-backend")]
+#[tokio::test]
+async fn should_open_the_configured_local_device_certificate_signing_key() {
+    use ed25519_dalek::{Signature, SigningKey};
+    use mp_server::security::kms::{DeviceCertificateSigningKey, KmsEnvelopeError};
+
+    let directory = tempfile::tempdir().unwrap();
+    let wrapping_path = directory.path().join("wrapping.key");
+    let signing_path = directory.path().join("certificate.key");
+    let override_path = directory.path().join("next-certificate.key");
+    fs::write(&wrapping_path, [0x11; 32]).unwrap();
+    fs::write(&signing_path, [0x41; 32]).unwrap();
+    fs::write(&override_path, [0x44; 32]).unwrap();
+    let reference = format!("local:{}", signing_path.display());
+    let overriding = format!("local:{}", override_path.display());
+    let settings = [
+        ("KMS_BACKEND", "local"),
+        ("KMS_LOCAL_KEY_FILE", wrapping_path.to_str().unwrap()),
+        ("DEVICE_CERT_SIGNING_KEY_REF", reference.as_str()),
+    ];
+    let configured = load(directory.path(), &settings);
+    let signing = configured
+        .kms
+        .open_device_certificate_key("development")
+        .unwrap()
+        .unwrap();
+    let expected = SigningKey::from_bytes(&[0x41; 32]).verifying_key();
+    assert_eq!(signing.public_key(), expected.to_bytes());
+    let input = b"device certificate fixture";
+    expected
+        .verify_strict(
+            input,
+            &Signature::from_bytes(&signing.sign(input).await.unwrap()),
+        )
+        .unwrap();
+    assert!(matches!(
+        configured.kms.open_device_certificate_key("production"),
+        Err(KmsEnvelopeError::LocalForbidden)
+    ));
+    assert!(load(directory.path(), &[])
+        .kms
+        .open_device_certificate_key("development")
+        .unwrap()
+        .is_none());
+
+    let mut explicit = settings.to_vec();
+    explicit.push(("APP__KMS__DEVICE_CERT_SIGNING_KEY_REF", &overriding));
+    let overridden = load(directory.path(), &explicit);
+    let replacement = overridden
+        .kms
+        .open_device_certificate_key("development")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        replacement.public_key(),
+        SigningKey::from_bytes(&[0x44; 32])
+            .verifying_key()
+            .to_bytes()
+    );
+    fs::write(&override_path, [0x44; 31]).unwrap();
+    assert!(overridden
+        .kms
+        .open_device_certificate_key("development")
+        .is_err());
+}
+
 /// Flat quota settings and app overrides use the same configuration as the API process.
 #[test]
 fn should_load_manifest_quota_settings_and_proxy_addresses() {

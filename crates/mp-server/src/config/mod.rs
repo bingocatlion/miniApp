@@ -106,6 +106,10 @@ pub const ENV_ALIASES: &[(&str, &str)] = &[
     ("MP_INSTANCE_COUNT", "runtime.instance_count"),
     ("KMS_BACKEND", "kms.backend"),
     ("KMS_LOCAL_KEY_FILE", "kms.local_key_file"),
+    (
+        "DEVICE_CERT_SIGNING_KEY_REF",
+        "kms.device_cert_signing_key_ref",
+    ),
     ("KMS_HOST_KEY_WRAP_REF", "kms.host_key_wrap_ref"),
     ("KMS_TENANT_KEY_WRAP_REF", "kms.tenant_key_wrap_ref"),
     (
@@ -255,6 +259,8 @@ pub struct KmsConfig {
     pub host_key_wrap_ref: Option<String>,
     /// KMS reference used to protect stable tenant derivation keys.
     pub tenant_key_wrap_ref: Option<String>,
+    /// Reference of the key used to sign platform device certificates.
+    pub device_cert_signing_key_ref: Option<String>,
 }
 
 /// Platform defaults used to resolve the tenant's OAuth issuer.
@@ -266,6 +272,27 @@ pub struct OauthConfig {
 }
 
 impl KmsConfig {
+    /// Opens an explicitly configured certificate key for local verification and issue.
+    #[cfg(feature = "diesel-backend")]
+    pub fn open_device_certificate_key(
+        &self,
+        run_mode: &str,
+    ) -> Result<Option<crate::security::kms::LocalDeviceCertificateSigningKey>, KmsEnvelopeError>
+    {
+        let Some(reference) = self.device_cert_signing_key_ref.as_deref() else {
+            return Ok(None);
+        };
+        if self.backend.as_deref() != Some("local") {
+            return Err(KmsEnvelopeError::BackendUnavailable);
+        }
+        let path = reference
+            .strip_prefix("local:")
+            .filter(|path| !path.is_empty())
+            .ok_or(KmsEnvelopeError::InvalidLocalCertificateKeyFile)?;
+        crate::security::kms::LocalDeviceCertificateSigningKey::from_file(run_mode, Path::new(path))
+            .map(Some)
+    }
+
     /// Loads a selected KMS and rejects unsupported configurations at startup.
     pub fn open(&self, run_mode: &str) -> Result<Option<LocalKmsEnvelope>, KmsEnvelopeError> {
         match self.backend.as_deref() {

@@ -16,9 +16,10 @@ use diesel::{
     r2d2::{ConnectionManager, Pool},
     Connection, PgConnection,
 };
-use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+use ed25519_dalek::{Signature, SigningKey, VerifyingKey};
 use mp_kernel::{device_certificate::SignedDeviceCertificate, ids::PublicIdKind};
 use mp_server::{
+    config::AppConfig,
     errors::ErrorCode,
     repository::diesel_impl::{
         device_binding::DeviceBindingRepository,
@@ -42,7 +43,7 @@ impl Clock for FixedClock {
 }
 
 struct FixtureSigningKey {
-    signer: SigningKey,
+    signer: Arc<dyn DeviceCertificateSigningKey>,
     calls: AtomicUsize,
     advertised_key: Option<[u8; 32]>,
 }
@@ -52,14 +53,44 @@ impl DeviceCertificateSigningKey for FixtureSigningKey {
     /// Exposes the public half of the fixture's Ed25519 signing key.
     fn public_key(&self) -> [u8; 32] {
         self.advertised_key
-            .unwrap_or_else(|| self.signer.verifying_key().to_bytes())
+            .unwrap_or_else(|| self.signer.public_key())
     }
 
     /// Exercises the signing boundary with a real Ed25519 signature.
     async fn sign(&self, payload: &[u8]) -> Result<[u8; 64], DeviceCertificateSigningError> {
         self.calls.fetch_add(1, Ordering::Relaxed);
-        Ok(self.signer.sign(payload).to_bytes())
+        self.signer.sign(payload).await
     }
+}
+
+/// Builds the development signing capability from the same configuration used by a caller.
+fn local_signing_key(
+    directory: &std::path::Path,
+    name: &str,
+    seed: [u8; 32],
+) -> Arc<dyn DeviceCertificateSigningKey> {
+    let file = directory.join(name);
+    std::fs::write(&file, seed).unwrap();
+    let config = AppConfig::load_from(
+        directory,
+        &[
+            ("KMS_BACKEND".into(), "local".into()),
+            (
+                "DEVICE_CERT_SIGNING_KEY_REF".into(),
+                format!("local:{}", file.display()),
+            ),
+        ]
+        .into_iter()
+        .collect(),
+    )
+    .unwrap();
+    Arc::new(
+        config
+            .kms
+            .open_device_certificate_key("development")
+            .unwrap()
+            .unwrap(),
+    )
 }
 
 /// Checks the authoritative device session and tenant policy before any attempt to sign.
@@ -109,8 +140,9 @@ async fn should_issue_only_for_a_live_bound_p2p_device() {
         started,
     )
     .unwrap();
+    let keys = tempfile::tempdir().unwrap();
     let signer = Arc::new(FixtureSigningKey {
-        signer: SigningKey::from_bytes(&[0x41; 32]),
+        signer: local_signing_key(keys.path(), "issuer.key", [0x41; 32]),
         calls: AtomicUsize::new(0),
         advertised_key: None,
     });
@@ -189,7 +221,7 @@ async fn should_issue_only_for_a_live_bound_p2p_device() {
     assert_ne!(another.payload.claims().serial, claims.serial);
     assert_eq!(another.payload.claims().not_after, host_expires.timestamp());
     let wrong_key = Arc::new(FixtureSigningKey {
-        signer: SigningKey::from_bytes(&[0x44; 32]),
+        signer: local_signing_key(keys.path(), "unexpected.key", [0x44; 32]),
         calls: AtomicUsize::new(0),
         advertised_key: Some(signer.public_key()),
     });
