@@ -16,9 +16,13 @@ use actix_web::{
 use chrono::{DateTime, Utc};
 use futures_util::{future::LocalBoxFuture, StreamExt};
 use moka::future::Cache;
+use mp_observability::types::Secret;
 use serde_json::json;
 use uuid::Uuid;
 use zeroize::Zeroizing;
+
+#[cfg(feature = "redis-cache")]
+use mp_infra::cache::{CacheClient, CacheOperationError, CacheSubscription};
 
 use crate::{
     db::DbPool,
@@ -33,6 +37,12 @@ use crate::{
     worker::Clock,
 };
 
+#[cfg(feature = "redis-cache")]
+use crate::{
+    monitoring::SystemMetrics, repository::diesel_impl::host_app::confirm_signing_metadata,
+    services::host_key_cache::HostKeyCache,
+};
+
 const MAX_BODY_BYTES: usize = 1024 * 1024;
 const SIGNING_KEY_TTL: Duration = Duration::from_secs(300);
 const SIGNING_KEY_CAPACITY: u64 = 100_000;
@@ -44,6 +54,28 @@ pub struct HostSignatureMiddleware {
     verifier: Arc<Verifier>,
 }
 
+/// A peer subscriber for changes to cached signing material.
+#[cfg(feature = "redis-cache")]
+pub struct HostSignatureInvalidations {
+    subscription: CacheSubscription,
+    signing_keys: Cache<Uuid, SigningKey>,
+}
+
+#[cfg(feature = "redis-cache")]
+impl HostSignatureInvalidations {
+    /// Consume one peer invalidation, or report a closed subscription.
+    pub async fn apply_next(&mut self) -> Result<bool, CacheOperationError> {
+        let Some(payload) = self.subscription.next_payload().await? else {
+            return Ok(false);
+        };
+        if let Ok(key_id) = Uuid::try_parse_ascii(&payload) {
+            self.signing_keys.invalidate(&key_id).await;
+        }
+        Ok(true)
+    }
+}
+
+#[derive(Clone)]
 struct Verifier {
     pool: DbPool,
     kms: Arc<dyn KmsEnvelope>,
@@ -51,6 +83,17 @@ struct Verifier {
     clock: Arc<dyn Clock>,
     window_secs: u64,
     signing_keys: Cache<Uuid, SigningKey>,
+    #[cfg(feature = "redis-cache")]
+    shared: Option<HostKeyCache>,
+}
+
+enum KeyMaterial {
+    Wrapped {
+        id: Uuid,
+        envelope: Secret<Vec<u8>>,
+    },
+    #[cfg(feature = "redis-cache")]
+    Cached(SigningKey),
 }
 
 struct PresentedSignature {
@@ -79,8 +122,31 @@ impl HostSignatureMiddleware {
                     .max_capacity(SIGNING_KEY_CAPACITY)
                     .time_to_live(SIGNING_KEY_TTL)
                     .build(),
+                #[cfg(feature = "redis-cache")]
+                shared: None,
             }),
         }
+    }
+
+    /// Read host key metadata using the configured Redis namespace.
+    #[cfg(feature = "redis-cache")]
+    pub fn with_redis(mut self, client: CacheClient, metrics: Arc<SystemMetrics>) -> Self {
+        Arc::make_mut(&mut self.verifier).shared = Some(HostKeyCache::new(client, metrics));
+        self
+    }
+
+    /// Subscribe to eviction of this verifier's process-local signing material.
+    #[cfg(feature = "redis-cache")]
+    pub async fn subscribe_invalidations(
+        &self,
+    ) -> Result<Option<HostSignatureInvalidations>, CacheOperationError> {
+        let Some(cache) = &self.verifier.shared else {
+            return Ok(None);
+        };
+        Ok(Some(HostSignatureInvalidations {
+            subscription: cache.subscribe().await?,
+            signing_keys: self.verifier.signing_keys.clone(),
+        }))
     }
 }
 
@@ -144,10 +210,14 @@ impl Verifier {
     async fn authenticate(&self, request: &mut ServiceRequest) -> Result<Bytes, JsonApiError> {
         let presented = presented_signature(request.request())?;
         let now = self.clock.now();
-        let state = self.load_live_key(presented.host_key, now).await?;
+        let material = self.load_material(presented.host_key, now).await?;
         validate_timestamp(&presented.timestamp, now.timestamp(), self.window_secs)?;
         let body = read_body(request).await?;
-        let key = self.open_key(state).await?;
+        let key = match material {
+            KeyMaterial::Wrapped { id, envelope } => self.open_key(id, envelope).await?,
+            #[cfg(feature = "redis-cache")]
+            KeyMaterial::Cached(key) => key,
+        };
         let signed = HostSignatureRequest {
             method: request.method().as_str(),
             path: request.uri().path(),
@@ -160,6 +230,55 @@ impl Verifier {
         } else {
             Err(invalid_signature())
         }
+    }
+
+    /// Resolve live authority before releasing cached or wrapped material to the verifier.
+    async fn load_material(
+        &self,
+        host_key: String,
+        now: DateTime<Utc>,
+    ) -> Result<KeyMaterial, JsonApiError> {
+        #[cfg(feature = "redis-cache")]
+        if let Some(key) = self.try_cached_key(&host_key, now).await? {
+            return Ok(KeyMaterial::Cached(key));
+        }
+        let live = self.load_live_key(host_key, now).await?;
+        #[cfg(feature = "redis-cache")]
+        if let Some(cache) = &self.shared {
+            cache.remember(&live).await;
+        }
+        Ok(KeyMaterial::Wrapped {
+            id: live.key.id,
+            envelope: live.sign_key_enc,
+        })
+    }
+
+    /// Serve a local signing key only after PostgreSQL confirms an exact Redis metadata match.
+    #[cfg(feature = "redis-cache")]
+    async fn try_cached_key(
+        &self,
+        host_key: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Option<SigningKey>, JsonApiError> {
+        let Some(cache) = &self.shared else {
+            return Ok(None);
+        };
+        let Some(hint) = cache.lookup(host_key).await else {
+            return Ok(None);
+        };
+        let Some(key) = self.signing_keys.get(&hint.key_id).await else {
+            return Ok(None);
+        };
+        let pool = self.pool.clone();
+        let host_key = host_key.to_owned();
+        let matches = tokio::task::spawn_blocking(move || {
+            let mut conn = pool.get().map_err(|_| unavailable("database checkout"))?;
+            confirm_signing_metadata(&mut conn, &host_key, now, &hint)
+                .map_err(|_| unavailable("database status check"))
+        })
+        .await
+        .map_err(|_| unavailable("database task"))??;
+        Ok(matches.then_some(key))
     }
 
     /// Resolve one currently valid key under the serving role, without exposing SQL inputs.
@@ -181,12 +300,16 @@ impl Verifier {
     }
 
     /// Cache plaintext key bytes only in this process, keyed by the immutable database UUID.
-    async fn open_key(&self, live: HostSigningKey) -> Result<SigningKey, JsonApiError> {
+    async fn open_key(
+        &self,
+        id: Uuid,
+        envelope: Secret<Vec<u8>>,
+    ) -> Result<SigningKey, JsonApiError> {
         self.signing_keys
-            .try_get_with(live.key.id, async {
+            .try_get_with(id, async {
                 let opened = self
                     .kms
-                    .unwrap(&self.key_ref, live.sign_key_enc.expose())
+                    .unwrap(&self.key_ref, envelope.expose())
                     .await
                     .map_err(|_| ())?;
                 let bytes = <[u8; 32]>::try_from(opened.as_slice()).map_err(|_| ())?;

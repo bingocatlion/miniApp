@@ -48,8 +48,8 @@
 
 - [x] 5.1 搬入 `hostim-conformance/src/signature.rs` 的 `sign/verify/constant_time_eq`，改为本平台规范串（query 排序、RFC 3986、排除 `sign`、空 body）；验证：L0 固定向量与 `openssl dgst -sha256 -hmac` 对照脚本 `scripts/dd/host-sign-vector.sh` 输出一致
   - 本机缺少参考源文件，按平台规范实现规范串并直接复用现有 HMAC 库的常量时间验签。三个共享向量由 Rust 与 OpenSSL 独立对照通过，覆盖 GET 查询、POST 头签名输入与空 body。另验证请求字段修改、密钥错误、查询乱码及 MAC 编码错误。
-- [ ] 5.2 实现 `HostSignatureMiddleware` 步骤 1–4（key 查找与 60s 元数据缓存、进程内 5 分钟 `sign_key` 缓存、±300s 窗口、1 MiB body 上限）；验证：L0 `should_accept_ts_exactly_300s_old` 与 `should_reject_301s_with_reason_stale` 通过
-  - 真实签名 HTTP 请求已验证 PostgreSQL 查找、KMS 解封、原始正文验签与 1 MiB 边界。±300 秒通过，±301 秒与非整数字符串返回 3401 `stale`。Redis 元数据缓存和同行失效订阅继续在本项跟踪。
+- [x] 5.2 实现 `HostSignatureMiddleware` 步骤 1–4（key 查找与 60s 元数据缓存、进程内 5 分钟 `sign_key` 缓存、±300s 窗口、1 MiB body 上限）；验证：L0 `should_accept_ts_exactly_300s_old` 与 `should_reject_301s_with_reason_stale` 通过
+  - 实际 HTTP 资源验证 PostgreSQL 查找、KMS 解封、原始正文验签与 1 MiB 边界。±300 秒通过，±301 秒与非整数字符串返回 3401 `stale`。Redis 验证 60 秒 TTL、同行清除本地材料及漏收通知后照常拒绝已吊销密钥。
 - [ ] 5.3 实现重放缓存 `mp:hostsig:{sign}` NX EX 600 与 Redis 不可用时跳过计数；验证：L2 `should_reject_replay_with_reason_replay` 与 `should_skip_replay_check_and_count_when_redis_down` 通过
 - [ ] 5.4 注入 `HostContext` 与租户上下文，按路由属性处理租户 suspended（`launch.check` 透传，其余 1301），宿主 suspended 3403，`last_used_at` 每分钟最多一次；依赖：f2 任务 5.10；验证：L2 中间件用例覆盖 3400 / 3401 / 3403 / 1301 与 RLS 租户来源
 - [ ] 5.5 输出 `mp_host_signature_failures_total` 指标与失败 100% / 成功 1% 采样日志；验证：`/metrics` 抓取断言计数增加且 `audit_log` 无新增

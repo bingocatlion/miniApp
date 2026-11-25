@@ -88,6 +88,31 @@ pub struct HostSigningKey {
     pub sign_key_enc: Secret<Vec<u8>>,
 }
 
+/// Redis lookup hint with no secret, envelope or tenant-domain text.
+#[cfg(feature = "redis-cache")]
+#[derive(serde::Deserialize, serde::Serialize)]
+pub(crate) struct HostSigningMetadata {
+    pub key_id: Uuid,
+    pub tenant_id: Uuid,
+    pub host_app_id: Uuid,
+    pub state: String,
+    pub environment: String,
+}
+
+#[cfg(feature = "redis-cache")]
+impl From<&HostSigningKey> for HostSigningMetadata {
+    /// Project only the metadata assigned to the Redis lookup cache.
+    fn from(live: &HostSigningKey) -> Self {
+        Self {
+            key_id: live.key.id,
+            tenant_id: live.tenant_id,
+            host_app_id: live.key.host_app_id,
+            state: live.key.state.clone(),
+            environment: live.key.environment.clone(),
+        }
+    }
+}
+
 /// Current host and tenant state plus active-key occupancy for one environment.
 #[derive(QueryableByName)]
 pub struct HostKeySlot {

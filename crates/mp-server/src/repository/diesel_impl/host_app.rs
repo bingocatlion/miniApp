@@ -18,6 +18,9 @@ use crate::repository::{
 
 use super::TenantTx;
 
+#[cfg(feature = "redis-cache")]
+use crate::repository::HostSigningMetadata;
+
 const HOST_COLUMNS: &str =
     "id, tenant_id, host_ref, name, platforms, bundle_ids, user_source, state, revision";
 const SCOPED_KEY_COLUMNS: &str =
@@ -105,6 +108,38 @@ fn persist_host(
     })?;
     tracing::debug!(%tenant_id, host_app_id = %host.id, "host app created");
     Ok(host)
+}
+
+/// Check a cached identity against the current key row without transferring its KMS envelope.
+#[cfg(feature = "redis-cache")]
+pub(crate) fn confirm_signing_metadata(
+    conn: &mut PgConnection,
+    host_key: &str,
+    now: DateTime<Utc>,
+    hint: &HostSigningMetadata,
+) -> Result<bool, RepositoryError> {
+    #[derive(QueryableByName)]
+    struct MetadataMatch {
+        #[diesel(sql_type = diesel::sql_types::Bool)]
+        matched: bool,
+    }
+
+    let row = diesel::sql_query(
+        "SELECT EXISTS (
+            SELECT 1 FROM mp_dist.lookup_host_signing_key($1, $2) AS live
+             WHERE live.id = $3 AND live.tenant_id = $4 AND live.host_app_id = $5
+               AND live.state = $6 AND live.environment = $7
+         ) AS matched",
+    )
+    .bind::<Text, _>(RedactedBind(host_key))
+    .bind::<Timestamptz, _>(now)
+    .bind::<SqlUuid, _>(hint.key_id)
+    .bind::<SqlUuid, _>(hint.tenant_id)
+    .bind::<SqlUuid, _>(hint.host_app_id)
+    .bind::<Text, _>(&hint.state)
+    .bind::<Text, _>(&hint.environment)
+    .get_result::<MetadataMatch>(conn)?;
+    Ok(row.matched)
 }
 
 impl HostAppRepository for DieselHostAppRepository {

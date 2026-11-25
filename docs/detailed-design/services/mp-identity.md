@@ -194,8 +194,12 @@ sign = lowercase_hex(HMAC-SHA256(sign_key, canonical))
 
 ```rust
 let guard = HostSignatureMiddleware::new(dist_pool, kms, key_ref, clock, 300);
-let signed_route = web::resource("/v1/dist/launch:check").wrap(guard);
+let signed_route = web::resource("/v1/dist/launch:check")
+    .app_data(web::PayloadConfig::new(1024 * 1024))
+    .wrap(guard);
 ```
+
+用 `with_redis(client, metrics)` 启用共享元数据。Redis 条目仅包含密钥 UUID、租户 UUID、宿主 UUID、密钥状态和环境，60 秒后过期。命中共享元数据及进程材料时，PostgreSQL 仍核对这些字段与有效期，响应只带核对结果。Redis 缺失、不可用或条目不匹配时回查完整记录。同行可通过 `subscribe_invalidations()` 订阅变更，用 `apply_next()` 清除本地签名材料。遗漏失效通知时，当前数据库状态仍会拒绝旧密钥。
 
 校验步骤（`HostSignatureMiddleware`）：
 

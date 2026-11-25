@@ -29,28 +29,43 @@ fn fixture(label: &str) -> (PgConnection, DbPool, Arc<LocalKmsEnvelope>) {
 /// Prepare a restricted service login on the supplied isolated database.
 fn fixture_in(database: &str) -> (PgConnection, DbPool, Arc<LocalKmsEnvelope>) {
     let mut admin = PgConnection::establish(database).unwrap();
-    let role = format!("host_service_{}", Uuid::new_v4().simple());
     admin
         .batch_execute(&format!(
-            "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
-         GRANT mp_identity_app TO {role};
-         INSERT INTO public.tenants(id, name, domain, state) VALUES
+            "INSERT INTO public.tenants(id, name, domain, state) VALUES
            ('{TENANT}', 'Fixture A', 'service-a.test', 'active'),
            ('{OTHER}', 'Fixture B', 'service-b.test', 'active');"
         ))
         .unwrap();
-    let mut url = reqwest::Url::parse(database).unwrap();
-    url.set_username(&role).unwrap();
-    url.set_password(None).unwrap();
-    let pool = DbPool::builder()
-        .max_size(4)
-        .build(diesel::r2d2::ConnectionManager::new(url.as_str()))
-        .unwrap();
+    let pool = scoped_pool(&mut admin, database, "host_service", "mp_identity_app", 4);
     let key_dir = tempfile::tempdir().unwrap();
     let path = key_dir.path().join("kms.key");
     std::fs::write(&path, [0x53; 32]).unwrap();
     let kms = Arc::new(LocalKmsEnvelope::from_file("development", &path).unwrap());
     (admin, pool, kms)
+}
+
+/// Open a restricted login with exactly the roles exercised by a fixture.
+fn scoped_pool(
+    admin: &mut PgConnection,
+    database: &str,
+    prefix: &str,
+    fixture_roles: &str,
+    max_size: u32,
+) -> DbPool {
+    let role = format!("{prefix}_{}", Uuid::new_v4().simple());
+    admin
+        .batch_execute(&format!(
+            "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
+             GRANT {fixture_roles} TO {role};"
+        ))
+        .unwrap();
+    let mut url = reqwest::Url::parse(database).unwrap();
+    url.set_username(&role).unwrap();
+    url.set_password(None).unwrap();
+    DbPool::builder()
+        .max_size(max_size)
+        .build(diesel::r2d2::ConnectionManager::new(url.as_str()))
+        .unwrap()
 }
 
 /// Valid host registration input with no caller-supplied identity.
@@ -781,20 +796,13 @@ fn expiry_context(admin: &mut PgConnection, database: &str) -> mp_server::worker
     use std::time::Duration;
     use tokio_util::sync::CancellationToken;
 
-    let role = format!("host_expirer_{}", Uuid::new_v4().simple());
-    admin
-        .batch_execute(&format!(
-            "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
-             GRANT mp_platform_worker, mp_identity_worker TO {role};"
-        ))
-        .unwrap();
-    let mut url = reqwest::Url::parse(database).unwrap();
-    url.set_username(&role).unwrap();
-    url.set_password(None).unwrap();
-    let pool = DbPool::builder()
-        .max_size(2)
-        .build(diesel::r2d2::ConnectionManager::new(url.as_str()))
-        .unwrap();
+    let pool = scoped_pool(
+        admin,
+        database,
+        "host_expirer",
+        "mp_platform_worker, mp_identity_worker",
+        2,
+    );
     let holder = "host-expiry-contract";
     let fencing = lease::acquire(
         &mut pool.get().unwrap(),
@@ -1030,20 +1038,7 @@ async fn should_reject_a_host_signed_request_after_its_grace_period() {
     let after = deadline + TimeDelta::seconds(1);
     let clock = Arc::new(ExpiryClock(std::sync::Mutex::new(before)));
 
-    let role = format!("host_signed_{}", Uuid::new_v4().simple());
-    admin
-        .batch_execute(&format!(
-            "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
-             GRANT mp_dist_app TO {role};"
-        ))
-        .unwrap();
-    let mut url = reqwest::Url::parse(&database).unwrap();
-    url.set_username(&role).unwrap();
-    url.set_password(None).unwrap();
-    let dist = DbPool::builder()
-        .max_size(2)
-        .build(diesel::r2d2::ConnectionManager::new(url.as_str()))
-        .unwrap();
+    let dist = scoped_pool(&mut admin, &database, "host_signed", "mp_dist_app", 2);
     let app = test::init_service(
         App::new().service(
             web::resource(PATH)
@@ -1121,4 +1116,181 @@ async fn should_reject_a_host_signed_request_after_its_grace_period() {
     let response = test::call_service(&app, request(&active, after, &oversized, &oversized)).await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(test::read_body(response).await.len(), MAX_BODY);
+}
+
+/// Redis stores only metadata and a peer consumes eviction notices for its local plaintext cache.
+#[cfg(feature = "redis-cache")]
+#[actix_web::test]
+async fn should_only_use_cached_signing_material_when_postgres_confirms_the_key() {
+    use actix_web::{http::StatusCode, test, web, App, HttpResponse};
+    use chrono::Utc;
+    use mp_infra::{
+        cache::{CacheClient, CacheKeyspace},
+        redis_state::RedisStateClient,
+    };
+    use mp_kernel::host_key::derive_sign_key;
+    use mp_server::{
+        monitoring::SystemMetrics,
+        security::{
+            host_signature::{sign, HostSignatureRequest},
+            kms::{KmsEnvelope, KmsEnvelopeError},
+        },
+        services::host_app::HostKeyEnvironment::Production,
+        surfaces::host_signature::HostSignatureMiddleware,
+    };
+    use serde_json::Value;
+    use std::{
+        sync::atomic::{AtomicUsize, Ordering},
+        time::Duration,
+    };
+    use zeroize::Zeroizing;
+
+    struct CountedKms {
+        real: Arc<LocalKmsEnvelope>,
+        opens: AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl KmsEnvelope for CountedKms {
+        /// Use the real envelope backend for creation.
+        async fn wrap(&self, key_ref: &str, plaintext: &[u8]) -> Result<Vec<u8>, KmsEnvelopeError> {
+            self.real.wrap(key_ref, plaintext).await
+        }
+
+        /// Count decryptions without observing key bytes.
+        async fn unwrap(
+            &self,
+            key_ref: &str,
+            envelope: &[u8],
+        ) -> Result<Zeroizing<Vec<u8>>, KmsEnvelopeError> {
+            self.opens.fetch_add(1, Ordering::Relaxed);
+            self.real.unwrap(key_ref, envelope).await
+        }
+    }
+
+    const PATH: &str = "/v1/dist/search";
+    let database = pg_test_db::fresh_database_url("host_signed_redis");
+    let (mut admin, pool, kms) = fixture_in(&database);
+    let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+    let prefix = format!("mp:test:host-signed:{}:", Uuid::new_v4());
+    let redis = CacheClient::open(
+        &redis_url,
+        CacheKeyspace::new("test", Some(&prefix)).unwrap(),
+    )
+    .unwrap();
+    let metrics = Arc::new(SystemMetrics::default());
+    let identity = HostAppService::new(
+        pool,
+        Arc::new(DieselHostAppRepository),
+        kms.clone(),
+        KEY_REF,
+    )
+    .with_redis(redis.clone(), metrics.clone());
+    let host = identity.create(TENANT, profile("host")).await.unwrap();
+    let issued = identity
+        .create_key(TENANT, host.id, Production)
+        .await
+        .unwrap();
+    let counted = Arc::new(CountedKms {
+        real: kms,
+        opens: AtomicUsize::new(0),
+    });
+    let now = Utc::now();
+    let clock = Arc::new(ExpiryClock(std::sync::Mutex::new(now)));
+    let dist = scoped_pool(&mut admin, &database, "host_signed", "mp_dist_app", 2);
+    let signed = HostSignatureMiddleware::new(dist, counted.clone(), KEY_REF, clock, 300)
+        .with_redis(redis.clone(), metrics);
+    let mut peer = signed.subscribe_invalidations().await.unwrap().unwrap();
+    let app = test::init_service(
+        App::new().service(
+            web::resource(PATH)
+                .wrap(signed)
+                .route(web::get().to(|| async { HttpResponse::Ok().finish() })),
+        ),
+    )
+    .await;
+
+    let signed_request = |sequence| {
+        let timestamp = now.timestamp().to_string();
+        let query = format!(
+            "q=an+example&n={sequence}&%68ost={}&ts={timestamp}",
+            issued.key.host_key
+        );
+        let key = derive_sign_key(&issued.key.host_key, issued.secret.expose().as_str());
+        let signature = sign(
+            &key,
+            &HostSignatureRequest {
+                method: "GET",
+                path: PATH,
+                query: &query,
+                timestamp: &timestamp,
+                body: b"",
+            },
+        )
+        .unwrap();
+        test::TestRequest::get()
+            .uri(&format!("{PATH}?{query}&sign={signature}"))
+            .to_request()
+    };
+
+    let response = test::call_service(&app, signed_request(1)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut cache = redis.connect().await.unwrap();
+    let address = format!("mp:hostkey:{}", issued.key.host_key);
+    let wire = cache.get::<Vec<u8>>(&address).await.unwrap();
+    let metadata: Value = serde_json::from_slice(&wire).unwrap();
+    assert_eq!(
+        metadata,
+        json!({
+            "key_id": issued.key.id,
+            "tenant_id": TENANT,
+            "host_app_id": host.id,
+            "state": "active",
+            "environment": "production",
+        })
+    );
+    let physical_address = format!("{prefix}hostkey:{}", issued.key.host_key);
+    let mut inspect = RedisStateClient::open(&redis_url)
+        .unwrap()
+        .connect()
+        .unwrap();
+    let ttl = inspect.ttl(&physical_address).unwrap();
+    assert!((55..=60).contains(&ttl));
+
+    assert!(cache.expire(&address, Some(15)).await.unwrap());
+    let response = test::call_service(&app, signed_request(2)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(counted.opens.load(Ordering::Relaxed), 1);
+    let ttl = inspect.ttl(&physical_address).unwrap();
+    assert!((10..=15).contains(&ttl));
+
+    let replacement = identity.rotate_key(TENANT, issued.key.id).await.unwrap();
+    assert_eq!(cache.get::<Option<Vec<u8>>>(&address).await.unwrap(), None);
+    assert!(
+        tokio::time::timeout(Duration::from_secs(5), peer.apply_next())
+            .await
+            .unwrap()
+            .unwrap()
+    );
+    let response = test::call_service(&app, signed_request(3)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(counted.opens.load(Ordering::Relaxed), 2);
+
+    // Simulate a committed revocation while the notifier is disconnected.
+    admin
+        .batch_execute(&format!(
+            "UPDATE mp_identity.host_app_key SET state = 'revoked' WHERE id = '{}'",
+            issued.key.id
+        ))
+        .unwrap();
+    assert!(cache
+        .get::<Option<Vec<u8>>>(&address)
+        .await
+        .unwrap()
+        .is_some());
+    let response = test::call_service(&app, signed_request(4)).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let error: Value = test::read_body_json(response).await;
+    assert_eq!(error["code"], 3400);
+    assert_ne!(replacement.key.id, issued.key.id);
 }

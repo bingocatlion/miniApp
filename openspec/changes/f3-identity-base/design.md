@@ -46,6 +46,8 @@
 
 `mp:hostkey:{host_key}` 只缓存 `key_id/tenant_id/host_app_id/state/environment`（60s），`sign_key` 由 `sign_key_enc` 经 KMS 解密后只放进程内 moka 缓存（5 分钟，按 `key_id`）。吊销 / 轮换同步删 Redis 键并广播 `mp:hostkey:evict` 让各实例清进程内缓存。重放缓存 Redis 不可用时放行并计数（可用性优先，时间窗仍限重放范围）。规范串与常量时间比较搬自 `hostim-conformance/src/signature.rs`，只改规范串格式。
 
+共享元数据与本地材料同时命中时，复用分发角色的点查函数，由 PostgreSQL 确认身份字段和当前有效期，省去返回 KMS 信封。Redis 失效通知用于回收缓存，数据库负责判定吊销与到期。缓存不可用、元数据不匹配或进程材料缺失时，读取完整签名记录。PostgreSQL 无法确认当前状态时返回 1003。
+
 ### D-5 租户挂起时 `launch.check` 不在中间件拦截
 
 `services/mp-identity.md` §9 第 2 步让签名中间件在租户 suspended 时拒绝，但 catalog §6 与 SEQ-11 要求 `launch.check` 返回 200 `allowed=false, reason=suspended`。实现为：中间件把租户状态写入 `HostContext` 而不拒绝，由路由属性 `tenant_suspended_policy ∈ {Reject1301, PassThrough}` 决定；`launch.check` 标为 `PassThrough`，清单路径不经签名中间件（走令牌中间件并在服务内返回 3301）。
