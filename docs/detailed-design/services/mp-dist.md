@@ -77,6 +77,12 @@ query：`mt`（必填）、`lang`（可选）；`ts`、`sign` 可选，Android /
 - 限流（`DistRateLimit`）：每令牌 60 rpm、每来源 IP 1200 rpm（容纳 NAT）、每宿主 App 清单总量 `DIST_MANIFEST_RPM_PER_HOST`（默认 20000，容量模型头部宿主约 18.7k rpm）；搜索每宿主 3000 rpm，`launch.check` 每设备 30 rpm；超限 `RateLimited`（1005）。路由在认证后选择对应凭据限流策略，见 `mp-server.md` §5。
 - 清理：`ttl_cleaner` 删除 `expires_at < now − 1d` 的行。
 
+首签由 `ManifestTokenRepository::issue` 执行。调用方传入已验证的宿主、设备和签发时间。仓储再次校验租户及活动绑定，在当前事务写入摘要。宿主和设备的共享行锁持续到最外层事务结束。设备注册在提交后向调用方交付令牌。 [仓储代码](../../../crates/mp-server/src/repository/diesel_impl/manifest_token.rs)
+
+```rust
+let issued = ManifestTokenRepository::issue(conn, tenant_id, host_app_id, device_key_id, now)?;
+```
+
 ## 4.2 启动检查 `POST /v1/dist/launch:check`（R27、R28）
 
 宿主**每次启动小程序前必调**（Host 头签名）。body `{app_id, device_key_ref, installed_version_code?}`，头 `X-Dimina-Version`、`X-SDK-Version`。

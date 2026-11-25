@@ -38,6 +38,8 @@ pub(crate) mod group_membership;
 mod join_request;
 #[cfg(feature = "diesel-backend")]
 mod like_utils;
+#[cfg(feature = "diesel-backend")]
+pub mod manifest_token;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod matchmaking;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]

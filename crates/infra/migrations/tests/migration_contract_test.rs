@@ -23,6 +23,28 @@ fn contract(seq: usize, present: &[&str], gone: &[&str]) {
     runner::check(&service_url()).expect("ready after up → down → up");
 }
 
+/// Issuance is reversible and does not grant access to device or host writes.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0028_manifest_token_issuance_contract_test() {
+    let function = "mp_dist.issue_manifest_token(uuid,uuid,uuid,bytea,timestamptz)";
+    contract(
+        28,
+        &[
+            &format!("(SELECT prosecdef FROM pg_proc WHERE oid = '{function}'::regprocedure)"),
+            &format!("has_function_privilege('mp_dist_app', '{function}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_dist_readonly', '{function}', 'EXECUTE')"),
+            "NOT has_table_privilege('mp_dist_app', 'mp_auth.device_key', 'UPDATE')",
+            "NOT has_table_privilege('mp_dist_app', 'mp_identity.host_app', 'UPDATE')",
+        ],
+        &[
+            &format!("to_regprocedure('{function}') IS NULL"),
+            &exists("mp_dist.manifest_token"),
+            &exists("mp_dist.ix_manifest_token_device"),
+        ],
+    );
+}
+
 /// Archive completion and the composite reader are scoped to the platform worker.
 #[test]
 #[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]

@@ -243,6 +243,8 @@ CREATE TABLE mp_dist.sdk_event_inbox (id bigserial PRIMARY KEY, tenant_id uuid N
   batch jsonb NOT NULL, processed_at timestamptz);
 ```
 
+迁移 0028 为清单令牌提供窄权限签发函数。函数校验事务租户，按宿主再设备的顺序锁定活动行，并写入绑定标识、SHA-256 摘要和相隔 720 小时的签发与过期时间。`mp_dist_app` 可执行该函数，身份与设备表仍由各自域写入。 [迁移 0028](../../../db/migrations/core/2026-11-25-000028_0028_manifest_token_issuance/up.sql)
+
 ## 10. mp_auth
 
 ```sql

@@ -5452,6 +5452,7 @@ dependencies = [
  "mp-dist",
  "mp-im-protocol",
  "mp-infra",
+ "mp-kernel",
  "mp-migrations",
  "mp-observability",
  "mp-server",
