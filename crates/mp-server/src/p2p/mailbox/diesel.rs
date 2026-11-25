@@ -7,64 +7,18 @@
 use super::traits::{P2pMailboxError, P2pMailboxResult, P2pMailboxStore};
 use super::{P2pMailboxItem, P2pMailboxPullQuery, P2pMailboxState};
 use async_trait::async_trait;
-use diesel::connection::SimpleConnection;
+use diesel::connection::{Connection, SimpleConnection};
 use diesel::r2d2::{ConnectionManager, PooledConnection};
 use diesel::sql_types::{BigInt, Integer, Text};
 use diesel::{sql_query, QueryableByName, RunQueryDsl};
 
 use crate::db::{DbConnection, DbPool};
+use crate::repository::{diesel_impl::TenantTx, RepositoryError};
 
 type PooledConn = PooledConnection<ConnectionManager<DbConnection>>;
 
 #[cfg(feature = "diesel-backend")]
 type PayloadSqlType = diesel::sql_types::Bytea;
-
-/// Canonical SQL DDL for the `p2p_mailbox_items` table.
-pub const P2P_MAILBOX_ITEMS_SCHEMA_SQL: &str = r#"
-CREATE TABLE IF NOT EXISTS p2p_mailbox_items (
-    app_id BIGINT NOT NULL,
-    item_id VARCHAR(128) NOT NULL,
-    sender_account_id BIGINT NOT NULL,
-    sender_device_id BIGINT NOT NULL,
-    target_account_id BIGINT NOT NULL,
-    target_device_id BIGINT NOT NULL,
-    payload_type INTEGER NOT NULL,
-    encrypted_payload BLOB NOT NULL,
-    encrypted_file_refs TEXT NOT NULL DEFAULT '[]',
-    size_bytes BIGINT NOT NULL,
-    route INTEGER NOT NULL,
-    delivery_state INTEGER NOT NULL,
-    trace_id VARCHAR(128) NOT NULL,
-    created_at BIGINT NOT NULL,
-    expires_at BIGINT NOT NULL,
-    PRIMARY KEY (app_id, target_account_id, target_device_id, item_id)
-);
-CREATE INDEX IF NOT EXISTS idx_p2p_mailbox_target
-    ON p2p_mailbox_items(app_id, target_account_id, target_device_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_p2p_mailbox_expiry
-    ON p2p_mailbox_items(app_id, expires_at);
-CREATE INDEX IF NOT EXISTS idx_p2p_mailbox_sender
-    ON p2p_mailbox_items(app_id, sender_account_id, sender_device_id);
-"#;
-
-/// Field list that every SQL backend must expose.
-pub const P2P_MAILBOX_ITEMS_COLUMNS: &[&str] = &[
-    "app_id",
-    "item_id",
-    "sender_account_id",
-    "sender_device_id",
-    "target_account_id",
-    "target_device_id",
-    "payload_type",
-    "encrypted_payload",
-    "encrypted_file_refs",
-    "size_bytes",
-    "route",
-    "delivery_state",
-    "trace_id",
-    "created_at",
-    "expires_at",
-];
 
 #[derive(Debug, QueryableByName)]
 struct MailboxItemRow {
@@ -121,38 +75,20 @@ pub struct DieselP2pMailboxStore {
 }
 
 impl DieselP2pMailboxStore {
-    /// Create a Diesel mailbox store and ensure the mailbox table exists.
+    /// Connect a mailbox store to the migrated IM schema without running DDL.
     pub fn new(pool: DbPool) -> P2pMailboxResult<Self> {
         let store = Self { pool };
-        store.ensure_schema()?;
+        sql_query("SELECT 1 FROM ab_im.p2p_mailbox_items LIMIT 0")
+            .execute(&mut store.connection()?)
+            .map_err(|err| P2pMailboxError::Storage(format!("check mailbox migration: {err}")))?;
         Ok(store)
     }
 
-    fn ensure_schema(&self) -> P2pMailboxResult<()> {
-        let mut conn = self.connection()?;
-
-        {
-            for ddl in [
-                create_table_sql(),
-                create_target_index_sql(),
-                create_expiry_index_sql(),
-                create_sender_index_sql(),
-            ] {
-                conn.batch_execute(ddl).map_err(|err| {
-                    P2pMailboxError::Storage(format!("ensure p2p mailbox schema: {err}"))
-                })?;
-            }
-            Ok(())
-        }
-    }
-
+    /// Borrows one PostgreSQL connection from the mailbox pool.
     fn connection(&self) -> P2pMailboxResult<PooledConn> {
-        let mut conn = self
-            .pool
+        self.pool
             .get()
-            .map_err(|err| P2pMailboxError::Storage(format!("mailbox pool: {err}")))?;
-        let _ = &mut conn;
-        Ok(conn)
+            .map_err(|err| P2pMailboxError::Storage(format!("mailbox pool: {err}")))
     }
 
     async fn run_blocking<T, F>(&self, op: &'static str, f: F) -> P2pMailboxResult<T>
@@ -166,14 +102,18 @@ impl DieselP2pMailboxStore {
             .map_err(|err| P2pMailboxError::Storage(format!("{op} join failed: {err}")))?
     }
 
-    fn with_conn<T, F>(&self, op: &str, mut f: F) -> P2pMailboxResult<T>
-    where
-        F: FnMut(&mut DbConnection) -> Result<T, diesel::result::Error>,
-    {
-        {
-            let mut conn = self.connection()?;
-            f(&mut conn).map_err(|err| P2pMailboxError::Storage(format!("{op}: {err}")))
-        }
+    /// Runs an app-scoped mailbox query under the IM tenant policy.
+    fn run_for_app<T>(
+        &self,
+        app_id: i64,
+        operation: &'static str,
+        query: impl FnOnce(&mut DbConnection) -> Result<T, diesel::result::Error>,
+    ) -> P2pMailboxResult<T> {
+        let mut conn = self.connection()?;
+        TenantTx::run_for_app(&mut conn, app_id, |conn, _| {
+            query(conn).map_err(RepositoryError::from)
+        })
+        .map_err(|err| P2pMailboxError::Storage(format!("{operation}: {err}")))
     }
 
     fn validate_item(item: &P2pMailboxItem) -> P2pMailboxResult<()> {
@@ -203,14 +143,22 @@ impl P2pMailboxStore for DieselP2pMailboxStore {
             Self::validate_item(item)?;
         }
         self.run_blocking("p2p mailbox put_batch", move |store| {
-            store.with_conn("put_batch", |conn| {
-                for item in &items {
-                    let encrypted_file_refs = serde_json::to_string(&item.encrypted_file_refs)
-                        .map_err(to_diesel_error)?;
-                    execute_upsert_item(conn, item, &encrypted_file_refs)?;
+            let mut conn = store.connection()?;
+            conn.transaction::<_, RepositoryError, _>(|conn| {
+                for group in items.chunk_by(|left, right| left.app_id == right.app_id) {
+                    TenantTx::run_for_app(conn, group[0].app_id, |conn, _| {
+                        for item in group {
+                            let encrypted_file_refs =
+                                serde_json::to_string(&item.encrypted_file_refs)
+                                    .map_err(to_diesel_error)?;
+                            execute_upsert_item(conn, item, &encrypted_file_refs)?;
+                        }
+                        Ok(())
+                    })?;
                 }
                 Ok(())
             })
+            .map_err(|err| P2pMailboxError::Storage(format!("put_batch: {err}")))
         })
         .await
     }
@@ -235,7 +183,7 @@ impl P2pMailboxStore for DieselP2pMailboxStore {
 
     async fn pull(&self, query: P2pMailboxPullQuery) -> P2pMailboxResult<Vec<P2pMailboxItem>> {
         self.run_blocking("p2p mailbox pull", move |store| {
-            store.with_conn("pull", |conn| {
+            store.run_for_app(query.app_id, "pull", |conn| {
                 select_pull_sql(query.limit)
                     .bind::<BigInt, _>(query.app_id)
                     .bind::<BigInt, _>(query.target_account_id)
@@ -256,7 +204,7 @@ impl P2pMailboxStore for DieselP2pMailboxStore {
         item_ids: Vec<String>,
     ) -> P2pMailboxResult<usize> {
         self.run_blocking("p2p mailbox ack_delete", move |store| {
-            store.with_conn("ack_delete", |conn| {
+            store.run_for_app(app_id, "ack_delete", |conn| {
                 let mut deleted = 0;
                 for item_id in &item_ids {
                     deleted += sql_query(delete_item_sql())
@@ -274,18 +222,21 @@ impl P2pMailboxStore for DieselP2pMailboxStore {
 
     async fn clear_expired(&self, now_ms: i64) -> P2pMailboxResult<usize> {
         self.run_blocking("p2p mailbox clear_expired", move |store| {
-            store.with_conn("clear_expired", |conn| {
+            let mut conn = store.connection()?;
+            conn.transaction::<_, diesel::result::Error, _>(|conn| {
+                conn.batch_execute("SET LOCAL ROLE ab_im_worker")?;
                 sql_query(clear_expired_sql())
                     .bind::<BigInt, _>(now_ms)
                     .execute(conn)
             })
+            .map_err(|err| P2pMailboxError::Storage(format!("clear_expired: {err}")))
         })
         .await
     }
 
     async fn clear_expired_for_app(&self, app_id: i64, now_ms: i64) -> P2pMailboxResult<usize> {
         self.run_blocking("p2p mailbox clear_expired_for_app", move |store| {
-            store.with_conn("clear_expired_for_app", |conn| {
+            store.run_for_app(app_id, "clear_expired_for_app", |conn| {
                 sql_query(clear_expired_for_app_sql())
                     .bind::<BigInt, _>(app_id)
                     .bind::<BigInt, _>(now_ms)
@@ -302,7 +253,7 @@ impl P2pMailboxStore for DieselP2pMailboxStore {
         target_device_id: Option<i64>,
     ) -> P2pMailboxResult<(usize, u64)> {
         self.run_blocking("p2p mailbox count_size", move |store| {
-            store.with_conn("count_size", |conn| {
+            store.run_for_app(app_id, "count_size", |conn| {
                 let row = if let Some(device_id) = target_device_id {
                     sql_query(count_size_for_device_sql())
                         .bind::<BigInt, _>(app_id)
@@ -332,7 +283,7 @@ impl P2pMailboxStore for DieselP2pMailboxStore {
         item_ids: Vec<String>,
     ) -> P2pMailboxResult<Vec<String>> {
         self.run_blocking("p2p mailbox existing_item_ids", move |store| {
-            store.with_conn("existing_item_ids", |conn| {
+            store.run_for_app(app_id, "existing_item_ids", |conn| {
                 let mut existing = Vec::new();
                 for item_id in &item_ids {
                     let rows = sql_query(select_item_id_sql())
@@ -375,51 +326,6 @@ fn to_diesel_error(error: serde_json::Error) -> diesel::result::Error {
     diesel::result::Error::SerializationError(Box::new(error))
 }
 
-fn create_table_sql() -> &'static str {
-    #[cfg(feature = "diesel-backend")]
-    {
-        "CREATE TABLE IF NOT EXISTS p2p_mailbox_items (\
-            app_id BIGINT NOT NULL,\
-            item_id VARCHAR(128) NOT NULL,\
-            sender_account_id BIGINT NOT NULL,\
-            sender_device_id BIGINT NOT NULL,\
-            target_account_id BIGINT NOT NULL,\
-            target_device_id BIGINT NOT NULL,\
-            payload_type INTEGER NOT NULL,\
-            encrypted_payload BYTEA NOT NULL,\
-            encrypted_file_refs TEXT NOT NULL DEFAULT '[]',\
-            size_bytes BIGINT NOT NULL,\
-            route INTEGER NOT NULL,\
-            delivery_state INTEGER NOT NULL,\
-            trace_id VARCHAR(128) NOT NULL,\
-            created_at BIGINT NOT NULL,\
-            expires_at BIGINT NOT NULL,\
-            PRIMARY KEY (app_id, target_account_id, target_device_id, item_id)\
-        )"
-    }
-}
-
-fn create_target_index_sql() -> &'static str {
-    {
-        "CREATE INDEX IF NOT EXISTS idx_p2p_mailbox_target \
-            ON p2p_mailbox_items(app_id, target_account_id, target_device_id, created_at)"
-    }
-}
-
-fn create_expiry_index_sql() -> &'static str {
-    {
-        "CREATE INDEX IF NOT EXISTS idx_p2p_mailbox_expiry \
-            ON p2p_mailbox_items(app_id, expires_at)"
-    }
-}
-
-fn create_sender_index_sql() -> &'static str {
-    {
-        "CREATE INDEX IF NOT EXISTS idx_p2p_mailbox_sender \
-            ON p2p_mailbox_items(app_id, sender_account_id, sender_device_id)"
-    }
-}
-
 fn execute_upsert_item(
     conn: &mut DbConnection,
     item: &P2pMailboxItem,
@@ -428,7 +334,7 @@ fn execute_upsert_item(
     #[cfg(feature = "diesel-backend")]
     {
         sql_query(
-            "INSERT INTO p2p_mailbox_items (\
+            "INSERT INTO ab_im.p2p_mailbox_items (\
                 app_id, item_id, sender_account_id, sender_device_id,\
                 target_account_id, target_device_id, payload_type, encrypted_payload,\
                 encrypted_file_refs, size_bytes, route, delivery_state, trace_id,\
@@ -473,7 +379,7 @@ fn select_pull_sql(limit: usize) -> diesel::query_builder::SqlQuery {
             target_account_id, target_device_id, payload_type, encrypted_payload, \
             encrypted_file_refs, size_bytes, route, delivery_state, trace_id, \
             created_at, expires_at \
-         FROM p2p_mailbox_items \
+         FROM ab_im.p2p_mailbox_items \
          WHERE app_id = $1 AND target_account_id = $2 AND target_device_id = $3 AND expires_at > $4 \
          ORDER BY created_at ASC, item_id ASC LIMIT {}",
         limit.max(1)
@@ -484,7 +390,7 @@ fn select_pull_sql(limit: usize) -> diesel::query_builder::SqlQuery {
 fn delete_item_sql() -> &'static str {
     #[cfg(feature = "diesel-backend")]
     {
-        "DELETE FROM p2p_mailbox_items \
+        "DELETE FROM ab_im.p2p_mailbox_items \
             WHERE app_id = $1 AND target_account_id = $2 AND target_device_id = $3 AND item_id = $4"
     }
 }
@@ -492,14 +398,14 @@ fn delete_item_sql() -> &'static str {
 fn clear_expired_sql() -> &'static str {
     #[cfg(feature = "diesel-backend")]
     {
-        "DELETE FROM p2p_mailbox_items WHERE expires_at <= $1"
+        "DELETE FROM ab_im.p2p_mailbox_items WHERE expires_at <= $1"
     }
 }
 
 fn clear_expired_for_app_sql() -> &'static str {
     #[cfg(feature = "diesel-backend")]
     {
-        "DELETE FROM p2p_mailbox_items WHERE app_id = $1 AND expires_at <= $2"
+        "DELETE FROM ab_im.p2p_mailbox_items WHERE app_id = $1 AND expires_at <= $2"
     }
 }
 
@@ -507,7 +413,7 @@ fn count_size_for_device_sql() -> &'static str {
     #[cfg(feature = "diesel-backend")]
     {
         "SELECT COUNT(*)::BIGINT AS item_count, COALESCE(SUM(size_bytes), 0)::BIGINT AS total_size_bytes \
-            FROM p2p_mailbox_items WHERE app_id = $1 AND target_account_id = $2 AND target_device_id = $3"
+            FROM ab_im.p2p_mailbox_items WHERE app_id = $1 AND target_account_id = $2 AND target_device_id = $3"
     }
 }
 
@@ -515,14 +421,14 @@ fn count_size_for_account_sql() -> &'static str {
     #[cfg(feature = "diesel-backend")]
     {
         "SELECT COUNT(*)::BIGINT AS item_count, COALESCE(SUM(size_bytes), 0)::BIGINT AS total_size_bytes \
-            FROM p2p_mailbox_items WHERE app_id = $1 AND target_account_id = $2"
+            FROM ab_im.p2p_mailbox_items WHERE app_id = $1 AND target_account_id = $2"
     }
 }
 
 fn select_item_id_sql() -> &'static str {
     #[cfg(feature = "diesel-backend")]
     {
-        "SELECT item_id FROM p2p_mailbox_items \
+        "SELECT item_id FROM ab_im.p2p_mailbox_items \
             WHERE app_id = $1 AND target_account_id = $2 AND target_device_id = $3 AND item_id = $4"
     }
 }

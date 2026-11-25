@@ -181,7 +181,14 @@ pub enum ModerationVerdict { Allow, Block { reason: String }, Review }
 
 ## P2P（ADR-0001）
 
-P2P 在基座版 F 运行态可用：服务端 `p2p/**`、`messaging/p2p_*` 处理器保留在 feature `im` 下；`p2p_peers`、`p2p_mailbox_items` 由 0100+ `ab_im_p2p` 迁移在 `ab_im` 重建并加租户隔离；设备证书校验见 OpenSpec `f3-identity-base` 的 `identity/device-certificate`。行为规格以 OpenSpec `f5-im-p2p-runtime` 的 `p2p/peer-connectivity` 为准。
+服务端 `p2p/**`、`messaging/p2p_*` 处理器由 feature `im` 管理。`0105_ab_im_p2p` 迁移为 `ab_im.p2p_peers`、`ab_im.p2p_mailbox_items` 建立租户绑定与 RLS。PostgreSQL 仓储根据请求的协议 app 解析租户。全局邮箱过期清理由 `ab_im_worker` 执行。设备证书校验见 OpenSpec `f3-identity-base` 的 `identity/device-certificate`。行为规格见 `f5-im-p2p-runtime` 的 `p2p/peer-connectivity`。
+
+如果旧节点在 `public` 留下两张 P2P 表，迁移只导入已有宿主映射的数据，保留原表和原记录。启用新仓储前，对存在旧表的环境停掉旧节点的 P2P 写入，由旧表属主向 `mp_migrator` 授予 `SELECT`。该权限用于迁移读取旧记录。新仓储只访问 `ab_im`。
+
+```sh
+scripts/migrate/test-env.sh run -- cargo test --locked -p mp-server --features im \
+  --test p2p_mailbox_schema_contract_test --test p2p_mailbox_postgres_test
+```
 
 ### ICE 配置
 

@@ -75,6 +75,8 @@
     "im/2026-11-25-000103_0103_im_host_app_sequence/down.sql": "bd2d095c122546c60ee0f903cd6ca49ee96c89a34ee7381f7e2a9fdc4daa124a",
     "im/2026-11-25-000103_0103_im_host_app_sequence/up.sql": "9d2aa3bfb05c282fa0e9d2e6b88b5b82a2964f43365e718225b788a6124388f0",
     "im/2026-11-25-000104_0104_im_device_key_binding/down.sql": "fa9c7cccd5377a8d6d086f1051d10c871bde720e1580a4c77b9edd7a6ffc4e8b",
-    "im/2026-11-25-000104_0104_im_device_key_binding/up.sql": "b1b73c73c39533e3df404b6d64fbb08251a6c20f9b302df6e4d01630505defe9"
+    "im/2026-11-25-000104_0104_im_device_key_binding/up.sql": "b1b73c73c39533e3df404b6d64fbb08251a6c20f9b302df6e4d01630505defe9",
+    "im/2026-11-25-000105_0105_ab_im_p2p/down.sql": "4e420c75b7f1ed0d91de2da40d9f0c85b4ff94d3e0c25304a18b94b141e763ff",
+    "im/2026-11-25-000105_0105_ab_im_p2p/up.sql": "1dc55e444cc55556ce10bef91566d404553b3cd4d33dcf0f9ef36dcce0eac2f0"
   }
 }

@@ -23,6 +23,5 @@ f5 任务 1.4 删除 messaging 社交 handler 时，同步删除本清单全部�
 
 ## 迁移收尾增补（2026-11-02）
 
-- `cfg(any())` 屏蔽 `p2p_mailbox_schema_contract_test::p2p_mailbox_schema_is_consistent_across_sql_backends`：ADR-0001 不迁移 public 下的 `p2p_mailbox_items`，由 f5 任务 7.1 以 `ab_im_p2p` 重建，届时按新迁移改写本用例并解除屏蔽。
 - im 测试的验收命令必须让共享测试库带上 im 迁移：`MP_TEST_ENV_MIGRATE=1 MP_TEST_ENV_MIGRATE_IM=1 scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label mp-server-im -- cargo test -p mp-server --features im --no-fail-fast`。`db_connection_test` 的社交仓储用例（chats、channels、forum topics、contacts、join requests）与 `device_profile_repository_postgres_contract_test` 直接使用 `DATABASE_URL` 的共享库。
 

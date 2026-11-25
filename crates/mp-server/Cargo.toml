@@ -452,7 +452,7 @@ required-features = ["im"]
 
 [[test]]
 name = "p2p_mailbox_postgres_test"
-required-features = ["im"]
+required-features = ["im", "diesel-backend"]
 
 [[test]]
 name = "p2p_mailbox_quota_cleanup_test"

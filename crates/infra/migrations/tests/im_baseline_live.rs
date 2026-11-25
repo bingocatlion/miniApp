@@ -1,5 +1,5 @@
 //! f2 task 6.7 / ADR-0007: the im set (0100_ab_im_baseline) runs after the core set on an empty database, keeps the
-//! core tables in public, leaves out the P2P tables of ADR-0001, isolates ab_im by tenant and reverts cleanly.
+//! core tables in public, isolates IM and P2P rows by tenant, and reverts cleanly.
 //!   scripts/migrate/test-env.sh run -- cargo test -p mp-migrations --features im --test im_baseline_live -- --ignored --test-threads=1
 #![cfg(feature = "im")]
 
@@ -49,9 +49,12 @@ fn should_run_core_then_im_and_keep_core_tables_out_of_ab_im() {
         "to_regclass('ab_im.auth_session_outbox') IS NULL",
         "NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.auth_refresh_sessions'::regclass AND NOT tgisinternal \
            AND tgname = 'authorization_policy_expiry_after_session_write')",
-        // ADR-0001: the P2P tables come with ab_im_p2p (f5), the call state table is part of the baseline
-        "to_regclass('ab_im.p2p_peers') IS NULL",
-        "to_regclass('ab_im.p2p_mailbox_items') IS NULL",
+        // ADR-0001: peer and mailbox tables use ab_im roles and tenant policies.
+        &exists("ab_im.p2p_peers"),
+        &exists("ab_im.p2p_mailbox_items"),
+        "to_regclass('public.p2p_peers') IS NULL AND to_regclass('public.p2p_mailbox_items') IS NULL",
+        &policy("ab_im.p2p_peers", "p_tenant_isolation"),
+        &policy("ab_im.p2p_mailbox_items", "p_tenant_isolation"),
         &exists("ab_im.p2p_call_states"),
         // ADR-0002 im group and the IM tables upstream left in public
         &exists("ab_im.admin_logs"),
@@ -115,4 +118,52 @@ fn should_run_core_then_im_and_keep_core_tables_out_of_ab_im() {
     ]);
     runner::up(&migrator_url(), MigrationSet::CoreIm).expect("re-apply");
     runner::check(&service_url()).expect("ready again");
+}
+
+/// Checks that legacy rows can move only through an existing app-to-tenant mapping.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn p2p_upgrade_imports_legacy_rows_only_for_bound_apps() {
+    fresh_up();
+    runner::up(&migrator_url(), MigrationSet::CoreIm).expect("prepare the IM schema");
+    exec(
+        "INSERT INTO public.tenants (id, name, domain)
+           VALUES ('11111111-1111-1111-1111-111111111111', 'Legacy', 'legacy-p2p.example');
+         INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
+           VALUES ('11111111-1111-1111-1111-111111111111', 71, mp_platform.uuid_v7(), 'sandbox');
+         CREATE TABLE public.p2p_peers (LIKE ab_im.p2p_peers INCLUDING DEFAULTS);
+         ALTER TABLE public.p2p_peers DROP COLUMN tenant_id;
+         CREATE TABLE public.p2p_mailbox_items (LIKE ab_im.p2p_mailbox_items INCLUDING DEFAULTS);
+         ALTER TABLE public.p2p_mailbox_items DROP COLUMN tenant_id;
+         INSERT INTO public.p2p_peers (app_id, account_id, device_id, endpoint_id, endpoint_ticket,
+                   relay_url, device_name, platform, updated_at, expires_at)
+           VALUES (71, 10, 99, 'bound', 'fixture-ticket', '', 'dev', 'test', 100, 300),
+                  (72, 10, 99, 'unbound', 'fixture-ticket', '', 'dev', 'test', 100, 300);
+         INSERT INTO public.p2p_mailbox_items (app_id, item_id, sender_account_id, sender_device_id,
+                   target_account_id, target_device_id, payload_type, encrypted_payload,
+                   size_bytes, route, delivery_state, trace_id, created_at, expires_at)
+           VALUES (71, 'bound', 9, 8, 10, 99, 1, decode('abcd', 'hex'), 2, 3, 1, 't', 100, 300),
+                  (72, 'unbound', 9, 8, 10, 99, 1, decode('abcd', 'hex'), 2, 3, 1, 't', 100, 300);
+         GRANT SELECT ON public.p2p_peers, public.p2p_mailbox_items TO mp_migrator;",
+    );
+    let im = MigrationSource::<Pg>::migrations(&runner::IM).expect("IM migrations");
+    let p2p = im
+        .iter()
+        .find(|migration| migration.name().version().to_string() == "20261125000105")
+        .expect("P2P migration");
+    as_migrator()
+        .revert_migration(p2p.as_ref())
+        .expect("reset the replacement tables");
+    runner::up(&migrator_url(), MigrationSet::CoreIm).expect("import legacy P2P data");
+
+    assert_all(&[
+        "(SELECT count(*) FROM public.p2p_peers) = 2",
+        "(SELECT count(*) FROM public.p2p_mailbox_items) = 2",
+        "(SELECT count(*) FROM ab_im.p2p_peers) = 1",
+        "(SELECT count(*) FROM ab_im.p2p_mailbox_items) = 1",
+        "EXISTS (SELECT 1 FROM ab_im.p2p_peers WHERE app_id = 71 AND endpoint_id = 'bound'
+           AND tenant_id = '11111111-1111-1111-1111-111111111111')",
+        "EXISTS (SELECT 1 FROM ab_im.p2p_mailbox_items WHERE app_id = 71 AND item_id = 'bound'
+           AND encrypted_payload = decode('abcd', 'hex') AND tenant_id = '11111111-1111-1111-1111-111111111111')",
+    ]);
 }

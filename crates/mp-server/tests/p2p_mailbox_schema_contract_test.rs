@@ -1,9 +1,7 @@
-//! Migration S2: PostgreSQL-only — SQLite/MySQL schema files removed; upstream `full_schema.sql` dump was not
-//! migrated (diesel migrations are the schema source of truth).
-// The contract is compiled out until f5 task 7.1 rebuilds the mailbox (see below); its helpers stay for that rewrite.
-#![allow(dead_code)]
-use std::fs;
-use std::path::PathBuf;
+//! Contract for the IM-only PostgreSQL mailbox migration (ADR-0001).
+
+const MIGRATION: &str =
+    include_str!("../../../db/migrations/im/2026-11-25-000105_0105_ab_im_p2p/up.sql");
 
 const REQUIRED_COLUMNS: &[&str] = &[
     "app_id",
@@ -21,39 +19,28 @@ const REQUIRED_COLUMNS: &[&str] = &[
     "trace_id",
     "created_at",
     "expires_at",
+    "tenant_id",
 ];
 
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-}
-
-fn assert_schema_file_contains_contract(relative_path: &str) {
-    let content = fs::read_to_string(repo_root().join(relative_path)).expect("read schema file");
-    assert!(
-        content.contains("p2p_mailbox_items"),
-        "{relative_path} must define p2p_mailbox_items"
-    );
+/// Verifies that the scoped table retains the upstream key and encrypted payload layout.
+#[test]
+fn p2p_mailbox_schema_preserves_the_device_key_and_binds_the_app_to_its_tenant() {
+    let body = MIGRATION
+        .split_once("CREATE TABLE ab_im.p2p_mailbox_items (")
+        .expect("the IM migration defines the mailbox")
+        .1
+        .split_once("\n);")
+        .expect("mailbox table block")
+        .0;
     for column in REQUIRED_COLUMNS {
         assert!(
-            content.contains(column),
-            "{relative_path} missing p2p mailbox column {column}"
+            body.lines()
+                .any(|line| line.split_whitespace().next() == Some(column)),
+            "missing p2p mailbox column {column}"
         );
     }
+    assert!(body.contains("PRIMARY KEY (app_id, target_account_id, target_device_id, item_id)"));
     assert!(
-        content.contains("app_id, target_account_id, target_device_id, item_id"),
-        "{relative_path} must keep app/account/device/item primary key ordering"
+        body.contains("FOREIGN KEY (tenant_id, app_id) REFERENCES ab_im.tenant_app_id_mappings")
     );
-}
-
-// ADR-0001: the public-schema p2p_mailbox_items chain is not migrated; the mailbox is rebuilt as ab_im_p2p by f5
-// task 7.1, which rewrites this contract against that migration (docs/migration/im-legacy-keep.md).
-#[cfg(any())]
-#[test]
-fn p2p_mailbox_schema_is_consistent_across_sql_backends() {
-    for relative_path in [
-        "src/schema.rs",
-        "migrations/2026-05-23-000001_create_p2p_mailbox_items/up.sql",
-    ] {
-        assert_schema_file_contains_contract(relative_path);
-    }
 }

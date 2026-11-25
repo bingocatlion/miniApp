@@ -38,6 +38,7 @@
 
 ### D3. P2P 表迁入 `ab_im` 并补租户列
 - 做法：新迁移（0100+ 段，`ab_im_p2p`）在 `ab_im` 下建 `p2p_peers`、`p2p_mailbox_items`（结构取自上游 `2026-05-23-000001`、`2026-05-25-000001`），加 `tenant_id uuid NOT NULL`、`BEFORE INSERT` 触发器 `ab_im.derive_tenant_id()`、RLS 策略沿用 `ab_im_rls` 模板；`DieselP2pPeerStore` / 邮箱 diesel 实现改表名并在 `TenantTx::run_for_app` 内执行。
+- `0105_ab_im_p2p` 为 `(tenant_id, app_id)` 添加宿主映射外键。已有旧表时，只迁入能匹配宿主映射的数据。邮箱批量写入在一个事务中完成，每组按 app 设置租户；全局过期清理使用现有 `ab_im_worker`。
 - 备选：恢复 public schema 原表并登记 `rls-exempt.json`——拒绝，P2P 数据是租户数据，豁免会违反 `db/schema.md` §12；放 `mp_im`——拒绝，上游 SQL 全部按 `ab_im` 写，换 schema 改动面大。
 - 属于 schema 契约增量，随 D2 同一份 ADR。
 

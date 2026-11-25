@@ -1,36 +1,54 @@
-#![cfg(feature = "diesel-backend")]
+#[path = "support/pg_test_db.rs"]
+mod pg_test_db;
 
+use diesel::connection::SimpleConnection;
 use diesel::r2d2::{ConnectionManager, Pool};
+use diesel::sql_types::Bool;
+use diesel::{Connection, PgConnection, QueryableByName, RunQueryDsl};
 use mp_server::db::DbConnection;
 use mp_server::p2p::mailbox::{
     DieselP2pMailboxStore, P2pMailboxItem, P2pMailboxPullQuery, P2pMailboxStore,
 };
-use std::env;
-use std::time::{SystemTime, UNIX_EPOCH};
+use mp_server::p2p::peer::{DieselP2pPeerStore, P2pPeerRecord, P2pPeerStore};
+use uuid::Uuid;
 
-fn postgres_pool() -> Option<mp_server::db::DbPool> {
-    let database_url = match env::var("DATABASE_URL") {
-        Ok(value) => value,
-        Err(_) if env::var("P2P_MAILBOX_POSTGRES_REQUIRED").as_deref() == Ok("1") => {
-            panic!("DATABASE_URL must be set when P2P_MAILBOX_POSTGRES_REQUIRED=1")
-        }
-        Err(_) => return None,
-    };
-    let manager = ConnectionManager::<DbConnection>::new(database_url);
-    Some(
-        Pool::builder()
-            .max_size(2)
-            .build(manager)
-            .expect("build postgres pool"),
-    )
+#[derive(QueryableByName)]
+struct SqlCheck {
+    #[diesel(sql_type = Bool)]
+    passed: bool,
 }
 
-fn unique_app_id() -> i64 {
-    let millis = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("system time before unix epoch")
-        .as_millis() as i64;
-    710_000_000 + (millis % 10_000_000) + i64::from(std::process::id() % 10_000)
+/// Asserts an isolation predicate against the active connection's role and tenant.
+fn assert_sql(conn: &mut PgConnection, predicate: &str) {
+    let check = diesel::sql_query(format!("SELECT {predicate} AS passed"))
+        .get_result::<SqlCheck>(conn)
+        .expect("execute isolation predicate");
+    assert!(check.passed, "{predicate}");
+}
+
+/// Creates an isolated Postgres fixture with two tenants and a non-owner pool.
+fn postgres_pool() -> (mp_server::db::DbPool, Uuid, Uuid) {
+    let database_url = pg_test_db::fresh_database_url("p2p_postgres");
+    let mut conn = PgConnection::establish(&database_url).expect("fixture connection");
+    let first_tenant = Uuid::now_v7();
+    let second_tenant = Uuid::now_v7();
+    conn.batch_execute(&format!(
+        "INSERT INTO public.tenants (id, name, domain) VALUES
+            ('{first_tenant}', 'First', 'p2p-first.example'),
+            ('{second_tenant}', 'Second', 'p2p-second.example');
+         INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
+         VALUES ('{first_tenant}', 710, mp_platform.uuid_v7(), 'sandbox'),
+                ('{second_tenant}', 711, mp_platform.uuid_v7(), 'sandbox');"
+    ))
+    .expect("bind the app IDs to different tenants");
+    let separator = if database_url.contains('?') { '&' } else { '?' };
+    let url = format!("{database_url}{separator}options=-c%20role%3Dab_im_app");
+    let pool = Pool::builder()
+        .max_size(2)
+        .build(ConnectionManager::<DbConnection>::new(url))
+        .expect("build non-owner pool");
+    assert_sql(&mut pool.get().unwrap(), "current_user = 'ab_im_app'");
+    (pool, first_tenant, second_tenant)
 }
 
 fn mailbox_item(
@@ -60,12 +78,9 @@ fn mailbox_item(
 
 #[tokio::test]
 async fn p2p_mailbox_postgres_persists_upserts_and_deletes_by_device() {
-    let Some(pool) = postgres_pool() else {
-        eprintln!("skipping postgres mailbox test: DATABASE_URL not set");
-        return;
-    };
+    let (pool, _, _) = postgres_pool();
     let store = DieselP2pMailboxStore::new(pool).expect("create postgres mailbox store");
-    let app_id = unique_app_id();
+    let app_id = 710;
 
     let first = mailbox_item(app_id, "postgres-item-1", 1001, 10);
     let second = mailbox_item(app_id, "postgres-item-2", 1002, 11);
@@ -174,4 +189,93 @@ async fn p2p_mailbox_postgres_persists_upserts_and_deletes_by_device() {
         store.get_state(app_id, 42, 1002).await.unwrap().item_count,
         0
     );
+}
+
+/// Exercises real mailbox and peer repositories under RLS with equal device IDs in two apps.
+#[tokio::test]
+async fn p2p_postgres_scopes_peers_and_mailboxes_to_the_mapped_tenant() {
+    let (pool, first_tenant, second_tenant) = postgres_pool();
+    let mailbox = DieselP2pMailboxStore::new(pool.clone()).expect("migrated mailbox");
+    let peers = DieselP2pPeerStore::new(pool.clone()).expect("migrated peer registry");
+    for app_id in [710, 711] {
+        peers
+            .upsert_peer(P2pPeerRecord {
+                app_id,
+                account_id: 42,
+                device_id: 1001,
+                endpoint_id: format!("endpoint-{app_id}"),
+                endpoint_ticket: format!("test-endpoint-ticket-{app_id}"),
+                relay_url: String::new(),
+                direct_addrs: Vec::new(),
+                device_name: "test-device".into(),
+                platform: "test".into(),
+                updated_at: 10,
+                expires_at: 100,
+                web_relay_only: false,
+            })
+            .await
+            .expect("register peer within its app");
+    }
+    mailbox
+        .put_batch(vec![
+            mailbox_item(710, "first", 1001, 10),
+            mailbox_item(711, "second", 1001, 11),
+        ])
+        .await
+        .expect("persist the mixed-app store batch with separate tenant scopes");
+    let error = mailbox
+        .put_batch(vec![
+            mailbox_item(710, "rollback", 1001, 12),
+            mailbox_item(799, "unmapped", 1001, 13),
+        ])
+        .await
+        .expect_err("unmapped app rejected");
+    assert!(error.to_string().contains("not bound to a tenant"));
+    assert_eq!(
+        mailbox.get_state(710, 42, 1001).await.unwrap().item_count,
+        1
+    );
+    assert_eq!(
+        mailbox.get_state(711, 42, 1001).await.unwrap().item_count,
+        1
+    );
+    assert_eq!(
+        peers
+            .get_peer(710, 42, 1001, 20)
+            .await
+            .unwrap()
+            .unwrap()
+            .endpoint_id,
+        "endpoint-710"
+    );
+    assert_eq!(
+        peers.list_peers(711, 42, 20).await.unwrap()[0].endpoint_id,
+        "endpoint-711"
+    );
+
+    let mut conn = pool.get().expect("non-owner connection");
+    for table in ["ab_im.p2p_peers", "ab_im.p2p_mailbox_items"] {
+        assert_sql(&mut conn, &format!("(SELECT count(*) FROM {table}) = 0"));
+        for (tenant, own, foreign) in [(first_tenant, 710, 711), (second_tenant, 711, 710)] {
+            conn.batch_execute(&format!(
+                "BEGIN; SELECT set_config('ab.tenant_id', '{tenant}', true)"
+            ))
+            .unwrap();
+            assert_sql(
+                &mut conn,
+                &format!("(SELECT count(*) FROM {table} WHERE app_id = {own}) = 1"),
+            );
+            assert_sql(
+                &mut conn,
+                &format!("(SELECT count(*) FROM {table} WHERE app_id = {foreign}) = 0"),
+            );
+            conn.batch_execute("ROLLBACK").unwrap();
+        }
+    }
+    assert!(peers
+        .unregister_peer(710, 42, 1001, "endpoint-710")
+        .await
+        .unwrap());
+    assert!(peers.get_peer(710, 42, 1001, 20).await.unwrap().is_none());
+    assert_eq!(peers.list_peers(711, 42, 20).await.unwrap().len(), 1);
 }

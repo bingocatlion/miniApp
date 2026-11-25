@@ -7,7 +7,7 @@ use std::sync::Arc;
 #[cfg(feature = "diesel-backend")]
 use crate::db::{DbConnection, DbPool};
 #[cfg(feature = "diesel-backend")]
-use diesel::connection::SimpleConnection;
+use crate::repository::{diesel_impl::TenantTx, RepositoryError};
 #[cfg(feature = "diesel-backend")]
 use diesel::r2d2::{ConnectionManager, PooledConnection};
 #[cfg(feature = "diesel-backend")]
@@ -261,30 +261,6 @@ impl P2pPeerStore for MemoryP2pPeerStore {
 }
 
 #[cfg(feature = "diesel-backend")]
-/// Canonical SQL DDL for the `p2p_peers` table.
-pub const P2P_PEERS_SCHEMA_SQL: &str = r#"
-CREATE TABLE IF NOT EXISTS p2p_peers (
-    app_id BIGINT NOT NULL,
-    account_id BIGINT NOT NULL,
-    device_id BIGINT NOT NULL,
-    endpoint_id VARCHAR(128) NOT NULL,
-    endpoint_ticket TEXT NOT NULL,
-    relay_url TEXT NOT NULL,
-    direct_addrs_json TEXT NOT NULL DEFAULT '[]',
-    device_name VARCHAR(255) NOT NULL,
-    platform VARCHAR(64) NOT NULL,
-    updated_at BIGINT NOT NULL,
-    expires_at BIGINT NOT NULL,
-    web_relay_only BOOLEAN NOT NULL DEFAULT FALSE,
-    PRIMARY KEY (app_id, account_id, device_id)
-);
-CREATE INDEX IF NOT EXISTS idx_p2p_peers_account
-    ON p2p_peers(app_id, account_id, expires_at);
-CREATE INDEX IF NOT EXISTS idx_p2p_peers_endpoint
-    ON p2p_peers(app_id, account_id, device_id, endpoint_id);
-"#;
-
-#[cfg(feature = "diesel-backend")]
 #[derive(Debug, QueryableByName)]
 struct PeerRow {
     #[diesel(sql_type = BigInt)]
@@ -344,27 +320,29 @@ pub struct DieselP2pPeerStore {
 
 #[cfg(feature = "diesel-backend")]
 impl DieselP2pPeerStore {
-    /// Create a Diesel peer registry store and ensure the peer table exists.
+    /// Connect a peer store to the migrated IM schema without running DDL.
     pub fn new(pool: DbPool) -> P2pPeerResult<Self> {
-        let store = Self { pool };
-        store.ensure_schema()?;
-        Ok(store)
+        let mut conn = pool
+            .get()
+            .map_err(|err| P2pPeerError::Storage(format!("peer pool: {err}")))?;
+        sql_query("SELECT 1 FROM ab_im.p2p_peers LIMIT 0")
+            .execute(&mut conn)
+            .map_err(|err| P2pPeerError::Storage(format!("check peer migration: {err}")))?;
+        Ok(Self { pool })
     }
 
-    fn ensure_schema(&self) -> P2pPeerResult<()> {
+    /// Runs an app-scoped peer query under the IM tenant policy.
+    fn run_for_app<T>(
+        &self,
+        app_id: i64,
+        operation: &'static str,
+        query: impl FnOnce(&mut DbConnection) -> Result<T, diesel::result::Error>,
+    ) -> P2pPeerResult<T> {
         let mut conn = self.connection()?;
-        {
-            for ddl in [
-                create_peer_table_sql(),
-                create_peer_account_index_sql(),
-                create_peer_endpoint_index_sql(),
-            ] {
-                conn.batch_execute(ddl).map_err(|err| {
-                    P2pPeerError::Storage(format!("ensure p2p peer schema: {err}"))
-                })?;
-            }
-            Ok(())
-        }
+        TenantTx::run_for_app(&mut conn, app_id, |conn, _| {
+            query(conn).map_err(RepositoryError::from)
+        })
+        .map_err(|err| P2pPeerError::Storage(format!("{operation}: {err}")))
     }
 
     fn connection(&self) -> P2pPeerResult<PooledConn> {
@@ -396,10 +374,9 @@ impl P2pPeerStore for DieselP2pPeerStore {
         self.run_blocking("upsert p2p peer", move |store| {
             let direct_addrs_json = serde_json::to_string(&peer.direct_addrs)
                 .map_err(|err| P2pPeerError::Storage(format!("encode peer direct_addrs: {err}")))?;
-            let mut conn = store.connection()?;
-            execute_peer_upsert(&mut conn, &peer, &direct_addrs_json)
-                .map(|_| ())
-                .map_err(|err| P2pPeerError::Storage(format!("upsert p2p peer: {err}")))
+            store.run_for_app(peer.app_id, "upsert p2p peer", |conn| {
+                execute_peer_upsert(conn, &peer, &direct_addrs_json).map(|_| ())
+            })
         })
         .await
     }
@@ -413,15 +390,15 @@ impl P2pPeerStore for DieselP2pPeerStore {
     ) -> P2pPeerResult<bool> {
         let endpoint_id = endpoint_id.to_string();
         self.run_blocking("unregister p2p peer", move |store| {
-            let mut conn = store.connection()?;
-            sql_query(delete_peer_sql())
-                .bind::<BigInt, _>(app_id)
-                .bind::<BigInt, _>(account_id)
-                .bind::<BigInt, _>(device_id)
-                .bind::<Text, _>(&endpoint_id)
-                .execute(&mut conn)
-                .map(|removed| removed > 0)
-                .map_err(|err| P2pPeerError::Storage(format!("unregister p2p peer: {err}")))
+            store.run_for_app(app_id, "unregister p2p peer", |conn| {
+                sql_query(delete_peer_sql())
+                    .bind::<BigInt, _>(app_id)
+                    .bind::<BigInt, _>(account_id)
+                    .bind::<BigInt, _>(device_id)
+                    .bind::<Text, _>(&endpoint_id)
+                    .execute(conn)
+                    .map(|removed| removed > 0)
+            })
         })
         .await
     }
@@ -434,14 +411,14 @@ impl P2pPeerStore for DieselP2pPeerStore {
         now_ms: i64,
     ) -> P2pPeerResult<Option<P2pPeerRecord>> {
         self.run_blocking("get p2p peer", move |store| {
-            let mut conn = store.connection()?;
-            let rows = sql_query(select_peer_sql())
-                .bind::<BigInt, _>(app_id)
-                .bind::<BigInt, _>(account_id)
-                .bind::<BigInt, _>(device_id)
-                .bind::<BigInt, _>(now_ms)
-                .load::<PeerRow>(&mut conn)
-                .map_err(|err| P2pPeerError::Storage(format!("get p2p peer: {err}")))?;
+            let rows = store.run_for_app(app_id, "get p2p peer", |conn| {
+                sql_query(select_peer_sql())
+                    .bind::<BigInt, _>(app_id)
+                    .bind::<BigInt, _>(account_id)
+                    .bind::<BigInt, _>(device_id)
+                    .bind::<BigInt, _>(now_ms)
+                    .load::<PeerRow>(conn)
+            })?;
             let Some(row) = rows.into_iter().next() else {
                 return Ok(None);
             };
@@ -457,55 +434,19 @@ impl P2pPeerStore for DieselP2pPeerStore {
         now_ms: i64,
     ) -> P2pPeerResult<Vec<P2pPeerRecord>> {
         self.run_blocking("list p2p peers", move |store| {
-            let mut conn = store.connection()?;
-            sql_query(select_peers_sql())
-                .bind::<BigInt, _>(app_id)
-                .bind::<BigInt, _>(account_id)
-                .bind::<BigInt, _>(now_ms)
-                .load::<PeerRow>(&mut conn)
-                .map_err(|err| P2pPeerError::Storage(format!("list p2p peers: {err}")))?
+            store
+                .run_for_app(app_id, "list p2p peers", |conn| {
+                    sql_query(select_peers_sql())
+                        .bind::<BigInt, _>(app_id)
+                        .bind::<BigInt, _>(account_id)
+                        .bind::<BigInt, _>(now_ms)
+                        .load::<PeerRow>(conn)
+                })?
                 .into_iter()
                 .map(PeerRow::into_record)
                 .collect()
         })
         .await
-    }
-}
-
-#[cfg(feature = "diesel-backend")]
-fn create_peer_table_sql() -> &'static str {
-    {
-        "CREATE TABLE IF NOT EXISTS p2p_peers (\
-            app_id BIGINT NOT NULL,\
-            account_id BIGINT NOT NULL,\
-            device_id BIGINT NOT NULL,\
-            endpoint_id VARCHAR(128) NOT NULL,\
-            endpoint_ticket TEXT NOT NULL,\
-            relay_url TEXT NOT NULL,\
-            direct_addrs_json TEXT NOT NULL DEFAULT '[]',\
-            device_name VARCHAR(255) NOT NULL,\
-            platform VARCHAR(64) NOT NULL,\
-            updated_at BIGINT NOT NULL,\
-            expires_at BIGINT NOT NULL,\
-            web_relay_only BOOLEAN NOT NULL DEFAULT FALSE,\
-            PRIMARY KEY (app_id, account_id, device_id)\
-        )"
-    }
-}
-
-#[cfg(feature = "diesel-backend")]
-fn create_peer_account_index_sql() -> &'static str {
-    {
-        "CREATE INDEX IF NOT EXISTS idx_p2p_peers_account \
-            ON p2p_peers(app_id, account_id, expires_at)"
-    }
-}
-
-#[cfg(feature = "diesel-backend")]
-fn create_peer_endpoint_index_sql() -> &'static str {
-    {
-        "CREATE INDEX IF NOT EXISTS idx_p2p_peers_endpoint \
-            ON p2p_peers(app_id, account_id, device_id, endpoint_id)"
     }
 }
 
@@ -518,7 +459,7 @@ fn execute_peer_upsert(
     #[cfg(feature = "diesel-backend")]
     {
         sql_query(
-            "INSERT INTO p2p_peers (\
+            "INSERT INTO ab_im.p2p_peers (\
                 app_id, account_id, device_id, endpoint_id, endpoint_ticket,\
                 relay_url, direct_addrs_json, device_name, platform, updated_at,\
                 expires_at, web_relay_only\
@@ -560,7 +501,7 @@ fn select_columns_sql() -> &'static str {
 fn select_peer_sql() -> String {
     #[cfg(feature = "diesel-backend")]
     return format!(
-        "SELECT {} FROM p2p_peers \
+        "SELECT {} FROM ab_im.p2p_peers \
          WHERE app_id = $1 AND account_id = $2 AND device_id = $3 AND expires_at > $4",
         select_columns_sql()
     );
@@ -570,7 +511,7 @@ fn select_peer_sql() -> String {
 fn select_peers_sql() -> String {
     #[cfg(feature = "diesel-backend")]
     return format!(
-        "SELECT {} FROM p2p_peers \
+        "SELECT {} FROM ab_im.p2p_peers \
          WHERE app_id = $1 AND account_id = $2 AND expires_at > $3 \
          ORDER BY device_id ASC, endpoint_id ASC",
         select_columns_sql()
@@ -581,7 +522,7 @@ fn select_peers_sql() -> String {
 fn delete_peer_sql() -> &'static str {
     #[cfg(feature = "diesel-backend")]
     {
-        "DELETE FROM p2p_peers \
+        "DELETE FROM ab_im.p2p_peers \
             WHERE app_id = $1 AND account_id = $2 AND device_id = $3 AND endpoint_id = $4"
     }
 }
