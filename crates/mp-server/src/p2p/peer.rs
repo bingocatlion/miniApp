@@ -11,7 +11,7 @@ use crate::repository::{diesel_impl::TenantTx, RepositoryError};
 #[cfg(feature = "diesel-backend")]
 use diesel::r2d2::{ConnectionManager, PooledConnection};
 #[cfg(feature = "diesel-backend")]
-use diesel::sql_types::{BigInt, Bool, Text};
+use diesel::sql_types::{BigInt, Bool, Text, Uuid as SqlUuid};
 #[cfg(feature = "diesel-backend")]
 use diesel::{sql_query, QueryableByName, RunQueryDsl};
 
@@ -338,11 +338,11 @@ impl DieselP2pPeerStore {
         &self,
         app_id: i64,
         operation: &'static str,
-        query: impl FnOnce(&mut DbConnection) -> Result<T, diesel::result::Error>,
+        query: impl FnOnce(&mut DbConnection, uuid::Uuid) -> Result<T, diesel::result::Error>,
     ) -> P2pPeerResult<T> {
         let mut conn = self.connection()?;
-        TenantTx::run_for_app(&mut conn, app_id, |conn, _| {
-            query(conn).map_err(RepositoryError::from)
+        TenantTx::run_for_app(&mut conn, app_id, |conn, tenant_id| {
+            query(conn, tenant_id).map_err(RepositoryError::from)
         })
         .map_err(|err| P2pPeerError::Storage(format!("{operation}: {err}")))
     }
@@ -376,7 +376,7 @@ impl P2pPeerStore for DieselP2pPeerStore {
         self.run_blocking("upsert p2p peer", move |store| {
             let direct_addrs_json = serde_json::to_string(&peer.direct_addrs)
                 .map_err(|err| P2pPeerError::Storage(format!("encode peer direct_addrs: {err}")))?;
-            store.run_for_app(peer.app_id, "upsert p2p peer", |conn| {
+            store.run_for_app(peer.app_id, "upsert p2p peer", |conn, _| {
                 execute_peer_upsert(conn, &peer, &direct_addrs_json).map(|_| ())
             })
         })
@@ -392,12 +392,13 @@ impl P2pPeerStore for DieselP2pPeerStore {
     ) -> P2pPeerResult<bool> {
         let endpoint_id = endpoint_id.to_string();
         self.run_blocking("unregister p2p peer", move |store| {
-            store.run_for_app(app_id, "unregister p2p peer", |conn| {
+            store.run_for_app(app_id, "unregister p2p peer", |conn, tenant_id| {
                 sql_query(delete_peer_sql())
                     .bind::<BigInt, _>(app_id)
                     .bind::<BigInt, _>(account_id)
                     .bind::<BigInt, _>(device_id)
                     .bind::<Text, _>(&endpoint_id)
+                    .bind::<SqlUuid, _>(tenant_id)
                     .execute(conn)
                     .map(|removed| removed > 0)
             })
@@ -413,12 +414,13 @@ impl P2pPeerStore for DieselP2pPeerStore {
         now_ms: i64,
     ) -> P2pPeerResult<Option<P2pPeerRecord>> {
         self.run_blocking("get p2p peer", move |store| {
-            let rows = store.run_for_app(app_id, "get p2p peer", |conn| {
+            let rows = store.run_for_app(app_id, "get p2p peer", |conn, tenant_id| {
                 sql_query(select_peer_sql())
                     .bind::<BigInt, _>(app_id)
                     .bind::<BigInt, _>(account_id)
                     .bind::<BigInt, _>(device_id)
                     .bind::<BigInt, _>(now_ms)
+                    .bind::<SqlUuid, _>(tenant_id)
                     .load::<PeerRow>(conn)
             })?;
             let Some(row) = rows.into_iter().next() else {
@@ -437,11 +439,12 @@ impl P2pPeerStore for DieselP2pPeerStore {
     ) -> P2pPeerResult<Vec<P2pPeerRecord>> {
         self.run_blocking("list p2p peers", move |store| {
             store
-                .run_for_app(app_id, "list p2p peers", |conn| {
+                .run_for_app(app_id, "list p2p peers", |conn, tenant_id| {
                     sql_query(select_peers_sql())
                         .bind::<BigInt, _>(app_id)
                         .bind::<BigInt, _>(account_id)
                         .bind::<BigInt, _>(now_ms)
+                        .bind::<SqlUuid, _>(tenant_id)
                         .load::<PeerRow>(conn)
                 })?
                 .into_iter()
@@ -504,7 +507,7 @@ fn select_peer_sql() -> String {
     #[cfg(feature = "diesel-backend")]
     return format!(
         "SELECT {} FROM ab_im.p2p_peers \
-         WHERE app_id = $1 AND account_id = $2 AND device_id = $3 AND expires_at > $4",
+         WHERE app_id = $1 AND account_id = $2 AND device_id = $3 AND expires_at > $4 AND tenant_id = $5",
         select_columns_sql()
     );
 }
@@ -514,7 +517,7 @@ fn select_peers_sql() -> String {
     #[cfg(feature = "diesel-backend")]
     return format!(
         "SELECT {} FROM ab_im.p2p_peers \
-         WHERE app_id = $1 AND ($2 = 0 OR account_id = $2) AND expires_at > $3 \
+         WHERE app_id = $1 AND ($2 = 0 OR account_id = $2) AND expires_at > $3 AND tenant_id = $4 \
          ORDER BY device_id ASC, endpoint_id ASC",
         select_columns_sql()
     );
@@ -525,6 +528,6 @@ fn delete_peer_sql() -> &'static str {
     #[cfg(feature = "diesel-backend")]
     {
         "DELETE FROM ab_im.p2p_peers \
-            WHERE app_id = $1 AND account_id = $2 AND device_id = $3 AND endpoint_id = $4"
+            WHERE app_id = $1 AND account_id = $2 AND device_id = $3 AND endpoint_id = $4 AND tenant_id = $5"
     }
 }

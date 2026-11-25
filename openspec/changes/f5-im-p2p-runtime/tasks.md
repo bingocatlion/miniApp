@@ -52,6 +52,7 @@
 - [ ] 4.6 Redis 不可达降级：就绪检查 `redis=degraded` 不阻塞，跨实例消息靠补差送达；验证故障注入用例通过
 - [ ] 4.7 撤销联动（design D8）：消费 f3 撤销 outbox 事件 → `PUBLISH mp:im:revoke` → 发送 `REVOKED` 关闭连接，另加 30s 兜底扫描；验证 `should_close_connection_within_60s_when_host_session_revoked` 通过。依赖：f3 任务 8.3、9.1、9.3（`revocation_job` 与 `dist.host_sessions.revoke`）
 - [ ] 4.8 `ab_im` 租户隔离：未映射 `app_id` 写入拒绝、未设租户 0 行、跨租户 0 行，并为 IM 仓储启用 diesel `Instrumentation` 租户谓词断言；验证 `im_tenant_scope_postgres_contract_test` 扩展用例通过
+  - 2026-11-26 对等端和邮箱查询以 `TenantTx` 解析出的同一租户 UUID 补显式谓词。真实受限 PG17 查询由共享 Diesel Instrumentation 契约覆盖。其他 IM 仓储继续跟踪。
 
 ## 5. 离线推送（第 7–11 周，BE3）
 

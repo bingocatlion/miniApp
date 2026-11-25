@@ -131,11 +131,11 @@ impl DieselP2pMailboxStore {
         &self,
         app_id: i64,
         operation: &'static str,
-        query: impl FnOnce(&mut DbConnection) -> Result<T, diesel::result::Error>,
+        query: impl FnOnce(&mut DbConnection, Uuid) -> Result<T, diesel::result::Error>,
     ) -> P2pMailboxResult<T> {
         let mut conn = self.connection()?;
-        TenantTx::run_for_app(&mut conn, app_id, |conn, _| {
-            query(conn).map_err(RepositoryError::from)
+        TenantTx::run_for_app(&mut conn, app_id, |conn, tenant_id| {
+            query(conn, tenant_id).map_err(RepositoryError::from)
         })
         .map_err(|err| P2pMailboxError::Storage(format!("{operation}: {err}")))
     }
@@ -189,7 +189,7 @@ impl P2pMailboxStore for DieselP2pMailboxStore {
                             P2pMailboxError::Storage("mailbox app is not bound to a tenant".into())
                         })?;
                     TenantTx::run_with(conn, tenant, |conn| {
-                        write_account_batch(conn, app_id, account_id, group, policy)
+                        write_account_batch(conn, tenant, app_id, account_id, group, policy)
                     })?;
                 }
                 Ok(())
@@ -229,6 +229,7 @@ impl P2pMailboxStore for DieselP2pMailboxStore {
                     {
                         write_account_batch(
                             conn,
+                            tenant_id,
                             app_id,
                             group[0].target_account_id,
                             group,
@@ -262,12 +263,13 @@ impl P2pMailboxStore for DieselP2pMailboxStore {
 
     async fn pull(&self, query: P2pMailboxPullQuery) -> P2pMailboxResult<Vec<P2pMailboxItem>> {
         self.run_blocking("p2p mailbox pull", move |store| {
-            store.run_for_app(query.app_id, "pull", |conn| {
+            store.run_for_app(query.app_id, "pull", |conn, tenant_id| {
                 select_pull_sql(query.limit)
                     .bind::<BigInt, _>(query.app_id)
                     .bind::<BigInt, _>(query.target_account_id)
                     .bind::<BigInt, _>(query.target_device_id)
                     .bind::<BigInt, _>(query.now_ms)
+                    .bind::<SqlUuid, _>(tenant_id)
                     .load::<MailboxItemRow>(conn)
                     .map(|rows| rows.into_iter().map(row_to_item).collect())
             })
@@ -283,7 +285,7 @@ impl P2pMailboxStore for DieselP2pMailboxStore {
         item_ids: Vec<String>,
     ) -> P2pMailboxResult<usize> {
         self.run_blocking("p2p mailbox ack_delete", move |store| {
-            store.run_for_app(app_id, "ack_delete", |conn| {
+            store.run_for_app(app_id, "ack_delete", |conn, tenant_id| {
                 let mut deleted = 0;
                 for item_id in &item_ids {
                     deleted += sql_query(delete_item_sql())
@@ -291,6 +293,7 @@ impl P2pMailboxStore for DieselP2pMailboxStore {
                         .bind::<BigInt, _>(target_account_id)
                         .bind::<BigInt, _>(target_device_id)
                         .bind::<Text, _>(item_id)
+                        .bind::<SqlUuid, _>(tenant_id)
                         .execute(conn)?;
                 }
                 Ok(deleted)
@@ -315,10 +318,11 @@ impl P2pMailboxStore for DieselP2pMailboxStore {
 
     async fn clear_expired_for_app(&self, app_id: i64, now_ms: i64) -> P2pMailboxResult<usize> {
         self.run_blocking("p2p mailbox clear_expired_for_app", move |store| {
-            store.run_for_app(app_id, "clear_expired_for_app", |conn| {
+            store.run_for_app(app_id, "clear_expired_for_app", |conn, tenant_id| {
                 sql_query(clear_expired_for_app_sql())
                     .bind::<BigInt, _>(app_id)
                     .bind::<BigInt, _>(now_ms)
+                    .bind::<SqlUuid, _>(tenant_id)
                     .execute(conn)
             })
         })
@@ -332,17 +336,19 @@ impl P2pMailboxStore for DieselP2pMailboxStore {
         target_device_id: Option<i64>,
     ) -> P2pMailboxResult<(usize, u64)> {
         self.run_blocking("p2p mailbox count_size", move |store| {
-            store.run_for_app(app_id, "count_size", |conn| {
+            store.run_for_app(app_id, "count_size", |conn, tenant_id| {
                 let row = if let Some(device_id) = target_device_id {
                     sql_query(count_size_for_device_sql())
                         .bind::<BigInt, _>(app_id)
                         .bind::<BigInt, _>(target_account_id)
                         .bind::<BigInt, _>(device_id)
+                        .bind::<SqlUuid, _>(tenant_id)
                         .get_result::<CountSizeRow>(conn)?
                 } else {
                     sql_query(count_size_for_account_sql())
                         .bind::<BigInt, _>(app_id)
                         .bind::<BigInt, _>(target_account_id)
+                        .bind::<SqlUuid, _>(tenant_id)
                         .get_result::<CountSizeRow>(conn)?
                 };
                 Ok((
@@ -362,7 +368,7 @@ impl P2pMailboxStore for DieselP2pMailboxStore {
         item_ids: Vec<String>,
     ) -> P2pMailboxResult<Vec<String>> {
         self.run_blocking("p2p mailbox existing_item_ids", move |store| {
-            store.run_for_app(app_id, "existing_item_ids", |conn| {
+            store.run_for_app(app_id, "existing_item_ids", |conn, tenant_id| {
                 let mut existing = Vec::new();
                 for item_id in &item_ids {
                     let rows = sql_query(select_item_id_sql())
@@ -370,6 +376,7 @@ impl P2pMailboxStore for DieselP2pMailboxStore {
                         .bind::<BigInt, _>(target_account_id)
                         .bind::<BigInt, _>(target_device_id)
                         .bind::<Text, _>(item_id)
+                        .bind::<SqlUuid, _>(tenant_id)
                         .load::<ItemIdRow>(conn)?;
                     existing.extend(rows.into_iter().map(|row| row.item_id));
                 }
@@ -411,6 +418,7 @@ fn authorize_platform_sender(
 /// Serializes writes for one account, then checks the resulting usage before releasing its lock.
 fn write_account_batch(
     conn: &mut DbConnection,
+    tenant: Uuid,
     app: i64,
     account: i64,
     items: &[P2pMailboxItem],
@@ -430,10 +438,11 @@ fn write_account_batch(
     let usage = sql_query(
         "SELECT sum(greatest(size_bytes, octet_length(encrypted_payload)::bigint))::bigint AS bytes
          FROM ab_im.p2p_mailbox_items
-         WHERE app_id = $1 AND target_account_id = $2 GROUP BY target_device_id",
+         WHERE app_id = $1 AND target_account_id = $2 AND tenant_id = $3 GROUP BY target_device_id",
     )
     .bind::<BigInt, _>(app)
     .bind::<BigInt, _>(account)
+    .bind::<SqlUuid, _>(tenant)
     .load::<DeviceUsage>(conn)?;
     policy.check_usage(usage.into_iter().map(|device| device.bytes as u64))
 }
@@ -517,7 +526,7 @@ fn select_pull_sql(limit: usize) -> diesel::query_builder::SqlQuery {
             encrypted_file_refs, size_bytes, route, delivery_state, trace_id, \
             created_at, expires_at \
          FROM ab_im.p2p_mailbox_items \
-         WHERE app_id = $1 AND target_account_id = $2 AND target_device_id = $3 AND expires_at > $4 \
+         WHERE app_id = $1 AND target_account_id = $2 AND target_device_id = $3 AND expires_at > $4 AND tenant_id = $5 \
          ORDER BY created_at ASC, item_id ASC LIMIT {}",
         limit.max(1)
     );
@@ -528,7 +537,7 @@ fn delete_item_sql() -> &'static str {
     #[cfg(feature = "diesel-backend")]
     {
         "DELETE FROM ab_im.p2p_mailbox_items \
-            WHERE app_id = $1 AND target_account_id = $2 AND target_device_id = $3 AND item_id = $4"
+            WHERE app_id = $1 AND target_account_id = $2 AND target_device_id = $3 AND item_id = $4 AND tenant_id = $5"
     }
 }
 
@@ -542,7 +551,7 @@ fn clear_expired_sql() -> &'static str {
 fn clear_expired_for_app_sql() -> &'static str {
     #[cfg(feature = "diesel-backend")]
     {
-        "DELETE FROM ab_im.p2p_mailbox_items WHERE app_id = $1 AND expires_at <= $2"
+        "DELETE FROM ab_im.p2p_mailbox_items WHERE app_id = $1 AND expires_at <= $2 AND tenant_id = $3"
     }
 }
 
@@ -550,7 +559,7 @@ fn count_size_for_device_sql() -> &'static str {
     #[cfg(feature = "diesel-backend")]
     {
         "SELECT COUNT(*)::BIGINT AS item_count, COALESCE(SUM(size_bytes), 0)::BIGINT AS total_size_bytes \
-            FROM ab_im.p2p_mailbox_items WHERE app_id = $1 AND target_account_id = $2 AND target_device_id = $3"
+            FROM ab_im.p2p_mailbox_items WHERE app_id = $1 AND target_account_id = $2 AND target_device_id = $3 AND tenant_id = $4"
     }
 }
 
@@ -558,7 +567,7 @@ fn count_size_for_account_sql() -> &'static str {
     #[cfg(feature = "diesel-backend")]
     {
         "SELECT COUNT(*)::BIGINT AS item_count, COALESCE(SUM(size_bytes), 0)::BIGINT AS total_size_bytes \
-            FROM ab_im.p2p_mailbox_items WHERE app_id = $1 AND target_account_id = $2"
+            FROM ab_im.p2p_mailbox_items WHERE app_id = $1 AND target_account_id = $2 AND tenant_id = $3"
     }
 }
 
@@ -566,6 +575,6 @@ fn select_item_id_sql() -> &'static str {
     #[cfg(feature = "diesel-backend")]
     {
         "SELECT item_id FROM ab_im.p2p_mailbox_items \
-            WHERE app_id = $1 AND target_account_id = $2 AND target_device_id = $3 AND item_id = $4"
+            WHERE app_id = $1 AND target_account_id = $2 AND target_device_id = $3 AND item_id = $4 AND tenant_id = $5"
     }
 }

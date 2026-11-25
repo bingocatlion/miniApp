@@ -6,6 +6,7 @@ use diesel::connection::SimpleConnection;
 use diesel::r2d2::{ConnectionManager, Pool};
 use diesel::sql_types::Bool;
 use diesel::{Connection, PgConnection, QueryableByName, RunQueryDsl};
+use mp_server::assert_tenant_predicate;
 use mp_server::db::DbConnection;
 use mp_server::p2p::mailbox::{
     DieselP2pMailboxStore, P2pMailboxCleaner, P2pMailboxError, P2pMailboxItem, P2pMailboxPullQuery,
@@ -52,11 +53,11 @@ fn postgres_fixture(label: &str) -> (String, Uuid, Uuid) {
 }
 
 /// Opens a non-owner pool with the IM app role.
-fn app_pool(database_url: &str) -> mp_server::db::DbPool {
+fn app_pool(database_url: &str, max_size: u32) -> mp_server::db::DbPool {
     let separator = if database_url.contains('?') { '&' } else { '?' };
     let url = format!("{database_url}{separator}options=-c%20role%3Dab_im_app");
     let pool = Pool::builder()
-        .max_size(2)
+        .max_size(max_size)
         .build(ConnectionManager::<DbConnection>::new(url))
         .expect("build non-owner pool");
     assert_sql(&mut pool.get().unwrap(), "current_user = 'ab_im_app'");
@@ -66,7 +67,7 @@ fn app_pool(database_url: &str) -> mp_server::db::DbPool {
 /// Creates an isolated two-tenant fixture and its IM app pool.
 fn postgres_pool() -> (mp_server::db::DbPool, Uuid, Uuid) {
     let (database_url, first_tenant, second_tenant) = postgres_fixture("p2p_postgres");
-    (app_pool(&database_url), first_tenant, second_tenant)
+    (app_pool(&database_url, 2), first_tenant, second_tenant)
 }
 
 fn mailbox_item(
@@ -94,6 +95,82 @@ fn mailbox_item(
     }
 }
 
+/// Builds a peer that is independent of the tenant mapping fixture.
+fn peer_record(app_id: i64) -> P2pPeerRecord {
+    P2pPeerRecord {
+        app_id,
+        account_id: 42,
+        device_id: 1001,
+        endpoint_id: format!("endpoint-{app_id}"),
+        endpoint_ticket: format!("test-endpoint-ticket-{app_id}"),
+        relay_url: String::new(),
+        direct_addrs: Vec::new(),
+        device_name: "test-device".into(),
+        platform: "test".into(),
+        updated_at: 10,
+        expires_at: 100,
+        web_relay_only: false,
+    }
+}
+
+/// Captures the SQL issued by real P2P repositories on the one checked-out IM app connection.
+#[tokio::test]
+async fn p2p_repositories_emit_tenant_predicates_for_app_scoped_operations() {
+    let (database_url, _, _) = postgres_fixture("p2p_sql_scope");
+    let pool = app_pool(&database_url, 1);
+    let mailbox = DieselP2pMailboxStore::new(pool.clone()).unwrap();
+    let peers = DieselP2pPeerStore::new(pool.clone()).unwrap();
+    assert_tenant_predicate!(pool, {
+        let item = mailbox_item(710, "audit", 1001, 10);
+        mailbox.put_batch(vec![item]).await.unwrap();
+        assert_eq!(
+            mailbox.get_state(710, 42, 1001).await.unwrap().item_count,
+            1
+        );
+        assert_eq!(mailbox.count_size(710, 42, None).await.unwrap().0, 1);
+        let pulled = mailbox
+            .pull(P2pMailboxPullQuery {
+                app_id: 710,
+                target_account_id: 42,
+                target_device_id: 1001,
+                limit: 10,
+                now_ms: 12,
+            })
+            .await
+            .unwrap();
+        assert_eq!(pulled[0].item_id, "audit");
+        assert_eq!(
+            mailbox
+                .existing_item_ids(710, 42, 1001, vec!["audit".into()])
+                .await
+                .unwrap(),
+            vec!["audit"]
+        );
+        assert_eq!(
+            mailbox
+                .ack_delete(710, 42, 1001, vec!["audit".into()])
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(mailbox.clear_expired_for_app(710, 1010).await.unwrap(), 0);
+        let peer = peer_record(710);
+        peers.upsert_peer(peer.clone()).await.unwrap();
+        assert_eq!(
+            peers.list_peers(710, 0, 12).await.unwrap(),
+            vec![peer.clone()]
+        );
+        assert_eq!(
+            peers.get_peer(710, 42, 1001, 12).await.unwrap(),
+            Some(peer.clone())
+        );
+        assert!(peers
+            .unregister_peer(710, 42, 1001, &peer.endpoint_id)
+            .await
+            .unwrap());
+    });
+}
+
 /// Activates the mailbox cleaner only on a worker-capable process.
 #[test]
 fn p2p_mailbox_cleanup_is_scheduled_for_worker_role() {
@@ -116,7 +193,7 @@ impl Clock for CleanupClock {
 #[tokio::test]
 async fn p2p_mailbox_worker_deletes_expired_items_across_tenants() {
     let (database_url, _, _) = postgres_fixture("p2p_mailbox_cleanup");
-    let store = DieselP2pMailboxStore::new(app_pool(&database_url)).unwrap();
+    let store = DieselP2pMailboxStore::new(app_pool(&database_url, 2)).unwrap();
     let mut entries = (0..DEFAULT_BATCH_LIMIT)
         .map(|id| mailbox_item(710, &format!("expired-{id}"), 1001, 10))
         .collect::<Vec<_>>();
@@ -351,20 +428,7 @@ async fn p2p_postgres_scopes_peers_and_mailboxes_to_the_mapped_tenant() {
     let peers = DieselP2pPeerStore::new(pool.clone()).expect("migrated peer registry");
     for app_id in [710, 711] {
         peers
-            .upsert_peer(P2pPeerRecord {
-                app_id,
-                account_id: 42,
-                device_id: 1001,
-                endpoint_id: format!("endpoint-{app_id}"),
-                endpoint_ticket: format!("test-endpoint-ticket-{app_id}"),
-                relay_url: String::new(),
-                direct_addrs: Vec::new(),
-                device_name: "test-device".into(),
-                platform: "test".into(),
-                updated_at: 10,
-                expires_at: 100,
-                web_relay_only: false,
-            })
+            .upsert_peer(peer_record(app_id))
             .await
             .expect("register peer within its app");
     }

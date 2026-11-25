@@ -183,6 +183,8 @@ pub enum ModerationVerdict { Allow, Block { reason: String }, Review }
 
 服务端 `p2p/**`、`messaging/p2p_*` 处理器由 feature `im` 管理。`0105_ab_im_p2p` 迁移为 `ab_im.p2p_peers`、`ab_im.p2p_mailbox_items` 建立租户绑定与 RLS。PostgreSQL 仓储根据请求的协议 app 解析租户。全局邮箱过期清理由 `ab_im_worker` 执行。设备证书校验见 OpenSpec `f3-identity-base` 的 `identity/device-certificate`。行为规格见 `f5-im-p2p-runtime` 的 `p2p/peer-connectivity`。
 
+对等端和邮箱按 app 读取、计算配额或删除时，查询同时绑定同一 `TenantTx` 解析出的 `tenant_id`。插入由映射触发器设置租户并通过 RLS 写检查。受限 PG17 契约以 Diesel Instrumentation 检查实际发出的 SQL。
+
 `p2p.peerRegister` 在持久化前核对连接对应的平台租户、宿主、用户和设备，验证平台证书签名、设备端点签名及在线状态。无效证明返回 `PERMISSION_DENIED`（2）。授权依赖不可用时返回 `UNAVAILABLE`（8）。使用证书原文和设备签名构造请求。
 
 `0112_peer_active_device_binding` 在读取证书状态缓存前从 PostgreSQL 检查当前设备密钥。R4 提交后，即使同一证书已有缓存的有效状态，新注册仍返回 `PERMISSION_DENIED`（2）。
