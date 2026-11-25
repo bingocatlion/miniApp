@@ -569,3 +569,7 @@ required-features = ["im"]
 [[bin]]
 name = "moderation_report_outbox_postgres_process_contract"
 required-features = ["im"]
+
+[[test]]
+name = "cache_contract_test"
+required-features = ["redis-cache"]

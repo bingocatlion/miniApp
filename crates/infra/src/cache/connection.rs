@@ -5,8 +5,27 @@ use redis::{
     aio::{ConnectionLike, MultiplexedConnection},
     FromRedisValue,
 };
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::{CacheKeyspace, CachePolicyError, CacheTtl};
+
+// Redis performs exact 64-bit increment arithmetic. Read the decimal representation for
+// the reply so Lua never rounds a counter larger than its exactly representable integer range.
+const INCREMENT_EXPIRING: &str = r#"
+local key = KEYS[1]
+local deadline = ARGV[1]
+if not redis.call('GET', key) then
+    redis.call('SET', key, '1', 'PXAT', deadline)
+    return '1'
+end
+if not redis.acl_check_cmd('PEXPIREAT', key, deadline) then
+    return redis.error_reply('NOPERM cache increment requires PEXPIREAT')
+end
+redis.call('INCR', key)
+local value = redis.call('GET', key)
+redis.call('PEXPIREAT', key, deadline)
+return value
+"#;
 
 /// Connects to a Redis endpoint and gives callers only scoped cache connections.
 #[derive(Clone)]
@@ -142,6 +161,69 @@ impl<C: ConnectionLike> CacheConnection<C> {
             .query_async::<()>(&mut self.transport)
             .await?;
         Ok(())
+    }
+
+    /// Store an entry only while its key is absent, with an explicit expiration.
+    pub async fn set_if_absent(
+        &mut self,
+        logical: &str,
+        value: &[u8],
+        ttl_seconds: Option<u64>,
+    ) -> Result<bool, CacheOperationError> {
+        let key = self.keys.key(logical)?;
+        let ttl = CacheTtl::from_seconds(ttl_seconds)?;
+        let response: Option<String> = redis::cmd("SET")
+            .arg(key.as_str())
+            .arg(value)
+            .arg("NX")
+            .arg("EX")
+            .arg(ttl.seconds())
+            .query_async(&mut self.transport)
+            .await?;
+        Ok(response.is_some())
+    }
+
+    /// Update the expiration of an existing cache entry.
+    pub async fn expire(
+        &mut self,
+        logical: &str,
+        ttl_seconds: Option<u64>,
+    ) -> Result<bool, CacheOperationError> {
+        let key = self.keys.key(logical)?;
+        let ttl = CacheTtl::from_seconds(ttl_seconds)?;
+        Ok(redis::cmd("EXPIRE")
+            .arg(key.as_str())
+            .arg(ttl.seconds())
+            .query_async(&mut self.transport)
+            .await?)
+    }
+
+    /// Increment a cache integer and reset its expiration atomically.
+    pub async fn increment(
+        &mut self,
+        logical: &str,
+        ttl_seconds: Option<u64>,
+    ) -> Result<i64, CacheOperationError> {
+        let key = self.keys.key(logical)?;
+        let ttl = CacheTtl::from_seconds(ttl_seconds)?;
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .and_then(|elapsed| i64::try_from(elapsed.as_millis()).ok())
+            .ok_or(CachePolicyError::InvalidExpiry)?;
+        let deadline = ttl
+            .seconds()
+            .checked_mul(1_000)
+            .and_then(|millis| i64::try_from(millis).ok())
+            .and_then(|millis| now_ms.checked_add(millis))
+            .ok_or(CachePolicyError::InvalidExpiry)?;
+        Ok(redis::cmd("EVAL")
+            .arg(INCREMENT_EXPIRING)
+            .arg(1)
+            .arg(key.as_str())
+            .arg(deadline)
+            .query_async(&mut self.transport)
+            .await?)
     }
 
     /// Advances a nonnegative marker atomically and expires the resulting key.
