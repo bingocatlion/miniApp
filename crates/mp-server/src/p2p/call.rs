@@ -606,6 +606,11 @@ where
     ) -> P2pCallResult<P2pDeliveryAck> {
         signal.app_id = app_id;
         validate_call_signal(&signal)?;
+        let expires_at = now_ms
+            .checked_add(self.signal_ttl_seconds * 1_000)
+            .ok_or_else(|| {
+                P2pCallError::InvalidRequest("call signal expiration overflow".into())
+            })?;
         let trace_id = call_signal_trace_id(&signal);
         let item = P2pMailboxItem {
             app_id: signal.app_id,
@@ -621,12 +626,8 @@ where
             route: P2pRouteValue::P2pRouteMailbox as i32,
             delivery_state: P2pMailboxItemStateValue::P2pMailboxItemPending as i32,
             trace_id: trace_id.clone(),
-            created_at: if signal.created_at > 0 {
-                signal.created_at
-            } else {
-                now_ms
-            },
-            expires_at: now_ms + self.signal_ttl_seconds * 1_000,
+            created_at: now_ms,
+            expires_at,
         };
         self.mailbox
             .put_batch(vec![item])

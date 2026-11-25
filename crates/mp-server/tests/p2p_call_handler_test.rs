@@ -1185,7 +1185,7 @@ async fn p2p_call_rpc_sends_encrypted_signal_to_target_mailbox() {
     let method = ApiMethodId::ApiP2pCallsendsignal as i32;
     let mailbox_store = MemoryP2pMailboxStore::default();
     let registry = registry(mailbox_store.clone(), ice_config());
-    let created_at = chrono::Utc::now().timestamp_millis();
+    let created_at = 1;
 
     let raw = registry
         .handle_request(
@@ -1216,14 +1216,15 @@ async fn p2p_call_rpc_sends_encrypted_signal_to_target_mailbox() {
     assert_eq!(ack.target_account_id, 30);
     assert_eq!(ack.route, P2pRouteValue::P2pRouteMailbox as i32);
 
+    let query = P2pMailboxPullQuery {
+        app_id: 600,
+        target_account_id: 30,
+        target_device_id: 3001,
+        limit: 10,
+        now_ms: ack.acked_at + 59_999,
+    };
     let items = mailbox_store
-        .pull(P2pMailboxPullQuery {
-            app_id: 600,
-            target_account_id: 30,
-            target_device_id: 3001,
-            limit: 10,
-            now_ms: created_at,
-        })
+        .pull(query)
         .await
         .expect("mailbox pull should succeed");
     assert_eq!(items.len(), 1);
@@ -1234,6 +1235,16 @@ async fn p2p_call_rpc_sends_encrypted_signal_to_target_mailbox() {
     );
     assert_eq!(items[0].route, P2pRouteValue::P2pRouteMailbox as i32);
     assert_eq!(items[0].encrypted_payload, b"encrypted-offer");
+    assert_eq!(items[0].created_at, ack.acked_at);
+    assert_eq!(items[0].expires_at, ack.acked_at + 60_000);
+    assert!(mailbox_store
+        .pull(P2pMailboxPullQuery {
+            now_ms: ack.acked_at + 60_000,
+            ..query
+        })
+        .await
+        .unwrap()
+        .is_empty());
 
     let unauthorized = registry.handle_request(
         &context(20, 2002, method),
@@ -1254,6 +1265,45 @@ async fn p2p_call_rpc_sends_encrypted_signal_to_target_mailbox() {
         .encode_to_vec(),
     );
     assert!(unauthorized.is_err());
+}
+
+/// Rejects an unrepresentable signal expiration before writing to the mailbox.
+#[tokio::test]
+async fn p2p_call_signal_rejects_expiration_overflow() {
+    let mailbox = MemoryP2pMailboxStore::default();
+    let service = P2pCallService::new(
+        Arc::new(P2pMailboxService::new(mailbox.clone())),
+        ice_config(),
+    );
+    let outcome = service
+        .send_signal(
+            P2pCallSignal {
+                call_id: "signal-time-boundary".into(),
+                app_id: 600,
+                sender_account_id: 20,
+                sender_device_id: 2001,
+                target_account_id: 30,
+                target_device_id: 3001,
+                signal_type: P2pCallSignalTypeValue::P2pCallSignalOffer as i32,
+                encrypted_signal: b"encrypted-offer".to_vec(),
+                created_at: 1,
+            },
+            600,
+            i64::MAX,
+        )
+        .await;
+    assert!(matches!(outcome, Err(P2pCallError::InvalidRequest(_))));
+    let items = mailbox
+        .pull(P2pMailboxPullQuery {
+            app_id: 600,
+            target_account_id: 30,
+            target_device_id: 3001,
+            limit: 10,
+            now_ms: 1,
+        })
+        .await
+        .unwrap();
+    assert!(items.is_empty());
 }
 
 #[tokio::test]
