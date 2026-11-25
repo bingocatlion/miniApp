@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
 use im_protocol::protocol::UkUpdate;
+use mp_infra::redis_state::{RedisStateClient, RedisStateConnection};
 use prost::Message;
 use serde::{Deserialize, Serialize};
 
@@ -19,7 +20,7 @@ use crate::updates::types::{UpdateMessage, UpdatePartitionKey, UpdatesStorageErr
 /// Redis seq queue 存储。
 #[derive(Debug)]
 pub struct RedisSeqQueueStore {
-    client: redis::Client,
+    client: RedisStateClient,
     key_prefix: String,
     ttl_seconds: i64,
     nonce: AtomicU64,
@@ -57,14 +58,14 @@ impl RedisSeqQueueStore {
         key_prefix: impl Into<String>,
         ttl: Duration,
     ) -> Result<Self, String> {
-        let client = redis::Client::open(redis_url)
+        let client = RedisStateClient::open(redis_url)
             .map_err(|err| format!("create redis client failed: {err}"))?;
         Ok(Self::with_client(client, key_prefix, ttl))
     }
 
     /// 使用已有 redis client 构建 seq queue。
     pub fn with_client(
-        client: redis::Client,
+        client: RedisStateClient,
         key_prefix: impl Into<String>,
         ttl: Duration,
     ) -> Self {
@@ -84,8 +85,8 @@ impl RedisSeqQueueStore {
         format!("{}:{}:seq_queue", self.key_prefix, partition.to_db_key())
     }
 
-    fn redis_connection(&self) -> Result<redis::Connection, UpdatesStorageError> {
-        self.client.get_connection().map_err(|err| {
+    fn redis_connection(&self) -> Result<RedisStateConnection, UpdatesStorageError> {
+        self.client.connect().map_err(|err| {
             UpdatesStorageError::ConnectionPool(format!("redis get_connection failed: {err}"))
         })
     }
@@ -103,18 +104,11 @@ impl RedisSeqQueueStore {
         })?;
         let member = encode_queue_item(&message, self.next_nonce())?;
         let mut conn = self.redis_connection()?;
-        redis::cmd("ZADD")
-            .arg(&redis_key)
-            .arg(delivery_seq)
-            .arg(member)
-            .query::<i64>(&mut conn)
+        conn.queue_add(&redis_key, delivery_seq, &member)
             .map_err(|err| {
                 UpdatesStorageError::QueryFailed(format!("redis ZADD seq_queue failed: {err}"))
             })?;
-        redis::cmd("EXPIRE")
-            .arg(&redis_key)
-            .arg(self.ttl_seconds)
-            .query::<bool>(&mut conn)
+        conn.set_expiry(&redis_key, self.ttl_seconds)
             .map_err(|err| {
                 UpdatesStorageError::QueryFailed(format!("redis EXPIRE seq_queue failed: {err}"))
             })?;
@@ -133,19 +127,9 @@ impl RedisSeqQueueStore {
         let redis_key = self.queue_key(partition);
         let mut conn = self.redis_connection()?;
 
-        let rows = redis::cmd("ZRANGEBYSCORE")
-            .arg(&redis_key)
-            .arg("-inf")
-            .arg("+inf")
-            .arg("LIMIT")
-            .arg(0)
-            .arg(limit)
-            .query::<Vec<String>>(&mut conn)
-            .map_err(|err| {
-                UpdatesStorageError::QueryFailed(format!(
-                    "redis ZRANGEBYSCORE seq_queue failed: {err}"
-                ))
-            })?;
+        let rows = conn.queue_range(&redis_key, None, limit).map_err(|err| {
+            UpdatesStorageError::QueryFailed(format!("redis ZRANGEBYSCORE seq_queue failed: {err}"))
+        })?;
 
         if rows.is_empty() {
             return Ok(Vec::new());
@@ -156,30 +140,17 @@ impl RedisSeqQueueStore {
             result.push(decode_queue_item(row)?);
         }
 
-        let mut remove_cmd = redis::cmd("ZREM");
-        remove_cmd.arg(&redis_key);
-        for row in &rows {
-            remove_cmd.arg(row);
-        }
-        remove_cmd.query::<i64>(&mut conn).map_err(|err| {
+        conn.queue_remove(&redis_key, &rows).map_err(|err| {
             UpdatesStorageError::QueryFailed(format!("redis ZREM seq_queue failed: {err}"))
         })?;
 
-        let remain = redis::cmd("ZCARD")
-            .arg(&redis_key)
-            .query::<i64>(&mut conn)
-            .map_err(|err| {
-                UpdatesStorageError::QueryFailed(format!("redis ZCARD seq_queue failed: {err}"))
-            })?;
+        let remain = conn.queue_count(&redis_key).map_err(|err| {
+            UpdatesStorageError::QueryFailed(format!("redis ZCARD seq_queue failed: {err}"))
+        })?;
         if remain == 0 {
-            redis::cmd("PERSIST")
-                .arg(&redis_key)
-                .query::<bool>(&mut conn)
-                .map_err(|err| {
-                    UpdatesStorageError::QueryFailed(format!(
-                        "redis PERSIST seq_queue failed: {err}"
-                    ))
-                })?;
+            conn.persist(&redis_key).map_err(|err| {
+                UpdatesStorageError::QueryFailed(format!("redis PERSIST seq_queue failed: {err}"))
+            })?;
         }
 
         Ok(result)
@@ -197,14 +168,8 @@ impl RedisSeqQueueStore {
 
         let redis_key = self.queue_key(partition);
         let mut conn = self.redis_connection()?;
-        let rows = redis::cmd("ZRANGEBYSCORE")
-            .arg(&redis_key)
-            .arg(format!("({after_seq}"))
-            .arg("+inf")
-            .arg("LIMIT")
-            .arg(0)
-            .arg(limit)
-            .query::<Vec<String>>(&mut conn)
+        let rows = conn
+            .queue_range(&redis_key, Some(after_seq), limit)
             .map_err(|err| {
                 UpdatesStorageError::QueryFailed(format!(
                     "redis ZRANGEBYSCORE get_after failed: {err}"
@@ -217,12 +182,9 @@ impl RedisSeqQueueStore {
     fn count_internal(&self, partition: UpdatePartitionKey) -> Result<u64, UpdatesStorageError> {
         let redis_key = self.queue_key(partition);
         let mut conn = self.redis_connection()?;
-        let count = redis::cmd("ZCARD")
-            .arg(&redis_key)
-            .query::<i64>(&mut conn)
-            .map_err(|err| {
-                UpdatesStorageError::QueryFailed(format!("redis ZCARD seq_queue failed: {err}"))
-            })?;
+        let count = conn.queue_count(&redis_key).map_err(|err| {
+            UpdatesStorageError::QueryFailed(format!("redis ZCARD seq_queue failed: {err}"))
+        })?;
         Ok(count.max(0) as u64)
     }
 
@@ -233,11 +195,8 @@ impl RedisSeqQueueStore {
     ) -> Result<u64, UpdatesStorageError> {
         let redis_key = self.queue_key(partition);
         let mut conn = self.redis_connection()?;
-        let removed = redis::cmd("ZREMRANGEBYSCORE")
-            .arg(&redis_key)
-            .arg("-inf")
-            .arg(format!("({before_seq}"))
-            .query::<i64>(&mut conn)
+        let removed = conn
+            .queue_trim_before(&redis_key, before_seq)
             .map_err(|err| {
                 UpdatesStorageError::QueryFailed(format!("redis ZREMRANGEBYSCORE failed: {err}"))
             })?;
@@ -250,12 +209,9 @@ impl RedisSeqQueueStore {
     ) -> Result<u64, UpdatesStorageError> {
         let redis_key = self.queue_key(partition);
         let mut conn = self.redis_connection()?;
-        let removed = redis::cmd("DEL")
-            .arg(&redis_key)
-            .query::<i64>(&mut conn)
-            .map_err(|err| {
-                UpdatesStorageError::QueryFailed(format!("redis DEL seq_queue failed: {err}"))
-            })?;
+        let removed = conn.delete(&redis_key).map_err(|err| {
+            UpdatesStorageError::QueryFailed(format!("redis DEL seq_queue failed: {err}"))
+        })?;
         Ok(removed.max(0) as u64)
     }
 
@@ -266,38 +222,31 @@ impl RedisSeqQueueStore {
     ) -> Result<(), UpdatesStorageError> {
         let redis_key = self.queue_key(partition);
         let mut conn = self.redis_connection()?;
-        redis::cmd("EXPIRE")
-            .arg(redis_key)
-            .arg(ttl_seconds.max(1))
-            .query::<bool>(&mut conn)
-            .map_err(|err| {
-                UpdatesStorageError::QueryFailed(format!("redis EXPIRE seq_queue failed: {err}"))
-            })?;
+        let ttl_seconds = i64::try_from(ttl_seconds.max(1)).map_err(|err| {
+            UpdatesStorageError::QueryFailed(format!("redis EXPIRE seq_queue failed: {err}"))
+        })?;
+        conn.set_expiry(&redis_key, ttl_seconds).map_err(|err| {
+            UpdatesStorageError::QueryFailed(format!("redis EXPIRE seq_queue failed: {err}"))
+        })?;
         Ok(())
     }
 
     fn persist_internal(&self, partition: UpdatePartitionKey) -> Result<(), UpdatesStorageError> {
         let redis_key = self.queue_key(partition);
         let mut conn = self.redis_connection()?;
-        redis::cmd("PERSIST")
-            .arg(redis_key)
-            .query::<bool>(&mut conn)
-            .map_err(|err| {
-                UpdatesStorageError::QueryFailed(format!("redis PERSIST seq_queue failed: {err}"))
-            })?;
+        conn.persist(&redis_key).map_err(|err| {
+            UpdatesStorageError::QueryFailed(format!("redis PERSIST seq_queue failed: {err}"))
+        })?;
         Ok(())
     }
 
     fn exists_internal(&self, partition: UpdatePartitionKey) -> Result<bool, UpdatesStorageError> {
         let redis_key = self.queue_key(partition);
         let mut conn = self.redis_connection()?;
-        let exists = redis::cmd("EXISTS")
-            .arg(redis_key)
-            .query::<i64>(&mut conn)
-            .map_err(|err| {
-                UpdatesStorageError::QueryFailed(format!("redis EXISTS seq_queue failed: {err}"))
-            })?;
-        Ok(exists > 0)
+        let exists = conn.exists(&redis_key).map_err(|err| {
+            UpdatesStorageError::QueryFailed(format!("redis EXISTS seq_queue failed: {err}"))
+        })?;
+        Ok(exists)
     }
 }
 
@@ -609,7 +558,7 @@ mod tests {
 
     #[test]
     fn redis_seq_queue_key_format_for_user_partition() {
-        let client = redis::Client::open("redis://127.0.0.1/")
+        let client = RedisStateClient::open("redis://127.0.0.1/")
             .expect("redis client url parse should succeed");
         let store = RedisSeqQueueStore::with_client(client, "updates", Duration::from_secs(30));
         let partition = UpdatePartitionKey::User {
@@ -622,7 +571,7 @@ mod tests {
 
     #[test]
     fn redis_seq_queue_key_format_for_channel_partition() {
-        let client = redis::Client::open("redis://127.0.0.1/")
+        let client = RedisStateClient::open("redis://127.0.0.1/")
             .expect("redis client url parse should succeed");
         let store = RedisSeqQueueStore::with_client(client, "updates", Duration::from_secs(30));
         let partition = UpdatePartitionKey::Channel {
@@ -675,7 +624,7 @@ mod tests {
 
     #[test]
     fn redis_seq_queue_ttl_is_normalized_to_at_least_one_second() {
-        let client = redis::Client::open("redis://127.0.0.1/")
+        let client = RedisStateClient::open("redis://127.0.0.1/")
             .expect("redis client url parse should succeed");
         let store = RedisSeqQueueStore::with_client(client, "updates", Duration::from_secs(0));
         assert_eq!(store.ttl_seconds, 1);

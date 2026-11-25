@@ -8,6 +8,8 @@
 use std::sync::Arc;
 
 use dashmap::DashMap;
+#[cfg(feature = "redis-cache")]
+use mp_infra::redis_state::RedisStateClient;
 
 use crate::updates::traits::counters::{
     AccountSeqCounter, DeliverySeqCounter, PtsCounter, QtsCounter, SeqCounter,
@@ -277,7 +279,7 @@ impl CounterCache for InMemoryCounterCache {
 #[cfg(feature = "redis-cache")]
 #[derive(Debug, Clone)]
 pub struct RedisCounterCache {
-    client: redis::Client,
+    client: RedisStateClient,
     key_prefix: String,
 }
 
@@ -285,13 +287,13 @@ pub struct RedisCounterCache {
 impl RedisCounterCache {
     /// 使用 Redis URL 和 key 前缀构建缓存。
     pub fn new(redis_url: &str, key_prefix: impl Into<String>) -> Result<Self, String> {
-        let client = redis::Client::open(redis_url)
+        let client = RedisStateClient::open(redis_url)
             .map_err(|err| format!("create redis client failed: {err}"))?;
         Ok(Self::with_client(client, key_prefix))
     }
 
     /// 使用已有 Redis client 构建缓存。
-    pub fn with_client(client: redis::Client, key_prefix: impl Into<String>) -> Self {
+    pub fn with_client(client: RedisStateClient, key_prefix: impl Into<String>) -> Self {
         Self {
             client,
             key_prefix: key_prefix.into(),
@@ -316,75 +318,48 @@ impl CounterCache for RedisCounterCache {
             )));
         }
         let redis_key = self.prefixed_key(key);
-        let mut conn = self.client.get_connection().map_err(|error| {
+        let mut conn = self.client.connect().map_err(|error| {
             UpdatesStorageError::ConnectionPool(format!("redis get_connection failed: {error}"))
         })?;
-        redis::cmd("INCRBY")
-            .arg(redis_key)
-            .arg(count)
-            .query::<i64>(&mut conn)
-            .map_err(|error| {
-                UpdatesStorageError::QueryFailed(format!("redis INCRBY failed: {error}"))
-            })
+        conn.increment(&redis_key, count).map_err(|error| {
+            UpdatesStorageError::QueryFailed(format!("redis INCRBY failed: {error}"))
+        })
     }
 
     fn get(&self, key: &str) -> Result<Option<i64>, UpdatesStorageError> {
         let redis_key = self.prefixed_key(key);
-        let mut conn = self.client.get_connection().map_err(|error| {
+        let mut conn = self.client.connect().map_err(|error| {
             UpdatesStorageError::ConnectionPool(format!("redis get_connection failed: {error}"))
         })?;
-        redis::cmd("GET")
-            .arg(redis_key)
-            .query::<Option<i64>>(&mut conn)
+        conn.get_integer(&redis_key)
             .map_err(|error| UpdatesStorageError::QueryFailed(format!("redis GET failed: {error}")))
     }
 
     fn init_if_absent(&self, key: &str, initial: i64) -> Result<i64, UpdatesStorageError> {
         let redis_key = self.prefixed_key(key);
-        let mut conn = self.client.get_connection().map_err(|error| {
+        let mut conn = self.client.connect().map_err(|error| {
             UpdatesStorageError::ConnectionPool(format!("redis get_connection failed: {error}"))
         })?;
-        let inserted = redis::cmd("SETNX")
-            .arg(&redis_key)
-            .arg(initial)
-            .query::<bool>(&mut conn)
-            .map_err(|error| {
-                UpdatesStorageError::QueryFailed(format!("redis SETNX failed: {error}"))
-            })?;
+        let inserted = conn.init_integer(&redis_key, initial).map_err(|error| {
+            UpdatesStorageError::QueryFailed(format!("redis SETNX failed: {error}"))
+        })?;
         if inserted {
             return Ok(initial);
         }
-        let current = redis::cmd("GET")
-            .arg(redis_key)
-            .query::<Option<i64>>(&mut conn)
-            .map_err(|error| {
-                UpdatesStorageError::QueryFailed(format!("redis GET failed after SETNX: {error}"))
-            })?;
+        let current = conn.get_integer(&redis_key).map_err(|error| {
+            UpdatesStorageError::QueryFailed(format!("redis GET failed after SETNX: {error}"))
+        })?;
         Ok(current.unwrap_or(initial))
     }
 
     fn advance_to(&self, key: &str, target: i64) -> Result<i64, UpdatesStorageError> {
         let redis_key = self.prefixed_key(key);
-        let mut conn = self.client.get_connection().map_err(|error| {
+        let mut conn = self.client.connect().map_err(|error| {
             UpdatesStorageError::ConnectionPool(format!("redis get_connection failed: {error}"))
         })?;
-        let script = redis::Script::new(
-            r#"
-            local current = redis.call("GET", KEYS[1])
-            if current == false or tonumber(current) < tonumber(ARGV[1]) then
-                redis.call("SET", KEYS[1], ARGV[1])
-                return tonumber(ARGV[1])
-            end
-            return tonumber(current)
-            "#,
-        );
-        script
-            .key(redis_key)
-            .arg(target)
-            .invoke::<i64>(&mut conn)
-            .map_err(|error| {
-                UpdatesStorageError::QueryFailed(format!("redis advance_to failed: {error}"))
-            })
+        conn.advance_integer(&redis_key, target).map_err(|error| {
+            UpdatesStorageError::QueryFailed(format!("redis advance_to failed: {error}"))
+        })
     }
 }
 
@@ -1577,8 +1552,8 @@ mod tests {
     #[cfg(feature = "redis-cache")]
     #[test]
     fn redis_counter_cache_prefix_key_format() {
-        let client =
-            redis::Client::open("redis://127.0.0.1/").expect("redis client url parse should pass");
+        let client = RedisStateClient::open("redis://127.0.0.1/")
+            .expect("redis client url parse should pass");
         let cache = RedisCounterCache::with_client(client, "updates:counter_cache");
         assert_eq!(
             cache.prefixed_key("u:9:42:pts"),

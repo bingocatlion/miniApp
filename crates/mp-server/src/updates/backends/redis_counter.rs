@@ -4,6 +4,7 @@ use crate::updates::traits::counters::{
     AccountSeqCounter, DeliverySeqCounter, PtsCounter, QtsCounter, SeqCounter,
 };
 use crate::updates::types::{UpdatePartitionKey, UpdatesStorageError};
+use mp_infra::redis_state::{RedisStateClient, RedisStateConnection};
 
 /// Redis 独立计数器存储。
 ///
@@ -12,20 +13,20 @@ use crate::updates::types::{UpdatePartitionKey, UpdatesStorageError};
 /// 例如：`updates:u:9:42:pts`
 #[derive(Debug, Clone)]
 pub struct RedisCounterStore {
-    client: redis::Client,
+    client: RedisStateClient,
     key_prefix: String,
 }
 
 impl RedisCounterStore {
     /// 使用 Redis URL 与键前缀构建计数器。
     pub fn new(redis_url: &str, key_prefix: impl Into<String>) -> Result<Self, String> {
-        let client = redis::Client::open(redis_url)
+        let client = RedisStateClient::open(redis_url)
             .map_err(|err| format!("create redis client failed: {err}"))?;
         Ok(Self::with_client(client, key_prefix))
     }
 
     /// 使用已有 Redis client 构建计数器。
-    pub fn with_client(client: redis::Client, key_prefix: impl Into<String>) -> Self {
+    pub fn with_client(client: RedisStateClient, key_prefix: impl Into<String>) -> Self {
         Self {
             client,
             key_prefix: key_prefix.into(),
@@ -41,8 +42,8 @@ impl RedisCounterStore {
         )
     }
 
-    fn redis_connection(&self) -> Result<redis::Connection, UpdatesStorageError> {
-        self.client.get_connection().map_err(|err| {
+    fn redis_connection(&self) -> Result<RedisStateConnection, UpdatesStorageError> {
+        self.client.connect().map_err(|err| {
             UpdatesStorageError::ConnectionPool(format!("redis get_connection failed: {err}"))
         })
     }
@@ -68,10 +69,7 @@ impl RedisCounterStore {
         }
         let redis_key = self.key_for(partition, counter_name);
         let mut conn = self.redis_connection()?;
-        redis::cmd("INCRBY")
-            .arg(redis_key)
-            .arg(count)
-            .query::<i64>(&mut conn)
+        conn.increment(&redis_key, count)
             .map_err(|err| UpdatesStorageError::QueryFailed(format!("redis INCR failed: {err}")))
     }
 
@@ -82,9 +80,8 @@ impl RedisCounterStore {
     ) -> Result<i64, UpdatesStorageError> {
         let redis_key = self.key_for(partition, counter_name);
         let mut conn = self.redis_connection()?;
-        let value = redis::cmd("GET")
-            .arg(redis_key)
-            .query::<Option<i64>>(&mut conn)
+        let value = conn
+            .get_integer(&redis_key)
             .map_err(|err| UpdatesStorageError::QueryFailed(format!("redis GET failed: {err}")))?;
         Ok(value.unwrap_or(0))
     }
@@ -97,10 +94,7 @@ impl RedisCounterStore {
     ) -> Result<(), UpdatesStorageError> {
         let redis_key = self.key_for(partition, counter_name);
         let mut conn = self.redis_connection()?;
-        redis::cmd("SET")
-            .arg(redis_key)
-            .arg(value)
-            .query::<()>(&mut conn)
+        conn.set_integer(&redis_key, value)
             .map_err(|err| UpdatesStorageError::QueryFailed(format!("redis SET failed: {err}")))
     }
 
@@ -111,9 +105,7 @@ impl RedisCounterStore {
     ) -> Result<(), UpdatesStorageError> {
         let redis_key = self.key_for(partition, counter_name);
         let mut conn = self.redis_connection()?;
-        redis::cmd("DEL")
-            .arg(redis_key)
-            .query::<i64>(&mut conn)
+        conn.delete(&redis_key)
             .map_err(|err| UpdatesStorageError::QueryFailed(format!("redis DEL failed: {err}")))?;
         Ok(())
     }
@@ -273,7 +265,7 @@ mod tests {
 
     #[test]
     fn redis_counter_key_format_for_user_partition() {
-        let client = redis::Client::open("redis://127.0.0.1/")
+        let client = RedisStateClient::open("redis://127.0.0.1/")
             .expect("redis client url parse should succeed");
         let store = RedisCounterStore::with_client(client, "updates");
         let key = store.key_for(
@@ -292,7 +284,7 @@ mod tests {
 
     #[test]
     fn redis_counter_key_format_for_channel_partition() {
-        let client = redis::Client::open("redis://127.0.0.1/")
+        let client = RedisStateClient::open("redis://127.0.0.1/")
             .expect("redis client url parse should succeed");
         let store = RedisCounterStore::with_client(client, "updates");
         let key = store.key_for(

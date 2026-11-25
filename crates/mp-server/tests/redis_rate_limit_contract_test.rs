@@ -24,8 +24,11 @@ fn fixture_url() -> String {
 
 /// Reads a physical key's TTL directly so the test observes the actual namespace.
 fn redis_ttl(url: &str, key: &str) -> i64 {
-    let mut connection = redis::Client::open(url).unwrap().get_connection().unwrap();
-    redis::cmd("TTL").arg(key).query(&mut connection).unwrap()
+    let mut connection = mp_infra::redis_state::RedisStateClient::open(url)
+        .unwrap()
+        .connect()
+        .unwrap();
+    connection.ttl(key).unwrap()
 }
 
 /// The over-limit shared request receives the window's remaining time.

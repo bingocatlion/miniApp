@@ -1,5 +1,7 @@
 use async_trait::async_trait;
 use dashmap::DashMap;
+#[cfg(feature = "redis-cache")]
+use mp_infra::redis_state::{RedisStateClient, RedisStateError};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -222,7 +224,7 @@ impl RedisConfigChangeEnvelope {
 
 #[cfg(feature = "redis-cache")]
 pub struct RedisUpdatesConfigCenter {
-    client: redis::Client,
+    client: RedisStateClient,
     value_key_prefix: String,
     version_key: String,
     pubsub_channel: String,
@@ -522,14 +524,14 @@ impl RedisUpdatesConfigCenter {
         redis_url: &str,
         key_prefix: impl Into<String>,
     ) -> Result<Self, UpdatesConfigCenterError> {
-        let client = redis::Client::open(redis_url)
+        let client = RedisStateClient::open(redis_url)
             .map_err(|err| UpdatesConfigCenterError::BackendUnavailable(err.to_string()))?;
         Self::with_client(client, key_prefix)
     }
 
     /// 使用已有 Redis client 创建配置中心。
     pub fn with_client(
-        client: redis::Client,
+        client: RedisStateClient,
         key_prefix: impl Into<String>,
     ) -> Result<Self, UpdatesConfigCenterError> {
         let key_prefix = key_prefix.into();
@@ -632,11 +634,10 @@ impl UpdatesConfigCenter for RedisUpdatesConfigCenter {
         let redis_key = self.value_key_for(key);
         let mut conn = self
             .client
-            .get_connection()
+            .connect()
             .map_err(map_redis_error_to_config_center)?;
-        let raw = redis::cmd("GET")
-            .arg(redis_key)
-            .query::<Option<Vec<u8>>>(&mut conn)
+        let raw = conn
+            .get_bytes(&redis_key)
             .map_err(map_redis_error_to_config_center)?;
         match raw {
             Some(value) => decode_config_value(&value).map(Some),
@@ -652,17 +653,15 @@ impl UpdatesConfigCenter for RedisUpdatesConfigCenter {
         let redis_key = self.value_key_for(&key);
         let mut conn = self
             .client
-            .get_connection()
+            .connect()
             .map_err(map_redis_error_to_config_center)?;
-        let old_value = redis::cmd("GET")
-            .arg(&redis_key)
-            .query::<Option<Vec<u8>>>(&mut conn)
+        let old_value = conn
+            .get_bytes(&redis_key)
             .map_err(map_redis_error_to_config_center)?
             .map(|raw| decode_config_value(&raw))
             .transpose()?;
-        let next_version_raw = redis::cmd("INCR")
-            .arg(&self.version_key)
-            .query::<i64>(&mut conn)
+        let next_version_raw = conn
+            .next_version(&self.version_key)
             .map_err(map_redis_error_to_config_center)?;
         if next_version_raw < 0 {
             return Err(UpdatesConfigCenterError::Validation(
@@ -671,10 +670,7 @@ impl UpdatesConfigCenter for RedisUpdatesConfigCenter {
         }
         let next_version = next_version_raw as u64;
         let encoded_value = encode_config_value(&value)?;
-        redis::cmd("SET")
-            .arg(&redis_key)
-            .arg(encoded_value)
-            .query::<()>(&mut conn)
+        conn.set_bytes(&redis_key, &encoded_value)
             .map_err(map_redis_error_to_config_center)?;
 
         self.version.store(next_version, Ordering::SeqCst);
@@ -690,10 +686,7 @@ impl UpdatesConfigCenter for RedisUpdatesConfigCenter {
             RedisConfigChangeEnvelope::from_change(self.instance_id.clone(), change.clone());
         let payload = serde_json::to_vec(&envelope)
             .map_err(|err| UpdatesConfigCenterError::Serialization(err.to_string()))?;
-        redis::cmd("PUBLISH")
-            .arg(&self.pubsub_channel)
-            .arg(payload)
-            .query::<i64>(&mut conn)
+        conn.publish(&self.pubsub_channel, &payload)
             .map_err(map_redis_error_to_config_center)?;
 
         let _ = self.watch_sender.send(change.clone());
@@ -706,21 +699,18 @@ impl UpdatesConfigCenter for RedisUpdatesConfigCenter {
 }
 
 #[cfg(feature = "redis-cache")]
-fn map_redis_error_to_config_center(error: redis::RedisError) -> UpdatesConfigCenterError {
+fn map_redis_error_to_config_center(error: RedisStateError) -> UpdatesConfigCenterError {
     UpdatesConfigCenterError::BackendUnavailable(error.to_string())
 }
 
 #[cfg(feature = "redis-cache")]
 fn load_redis_version(
-    client: &redis::Client,
+    client: &RedisStateClient,
     version_key: &str,
 ) -> Result<u64, UpdatesConfigCenterError> {
-    let mut conn = client
-        .get_connection()
-        .map_err(map_redis_error_to_config_center)?;
-    let raw = redis::cmd("GET")
-        .arg(version_key)
-        .query::<Option<i64>>(&mut conn)
+    let mut conn = client.connect().map_err(map_redis_error_to_config_center)?;
+    let raw = conn
+        .get_integer(version_key)
         .map_err(map_redis_error_to_config_center)?;
     match raw {
         Some(value) if value >= 0 => Ok(value as u64),
@@ -733,7 +723,7 @@ fn load_redis_version(
 
 #[cfg(feature = "redis-cache")]
 fn spawn_redis_config_listener(
-    client: redis::Client,
+    client: RedisStateClient,
     channel: String,
     local_instance_id: String,
     version: Arc<AtomicU64>,
@@ -742,27 +732,21 @@ fn spawn_redis_config_listener(
     let _ = std::thread::Builder::new()
         .name("updates-config-redis-listener".to_string())
         .spawn(move || loop {
-            let mut connection = match client.get_connection() {
+            let mut connection = match client.connect() {
                 Ok(conn) => conn,
                 Err(_) => {
                     std::thread::sleep(std::time::Duration::from_millis(200));
                     continue;
                 }
             };
-            let mut pubsub = connection.as_pubsub();
-            if pubsub.subscribe(&channel).is_err() {
+            let Ok(mut pubsub) = connection.subscribe(&channel) else {
                 std::thread::sleep(std::time::Duration::from_millis(200));
                 continue;
-            }
+            };
 
-            loop {
-                let message = match pubsub.get_message() {
-                    Ok(msg) => msg,
-                    Err(_) => break,
-                };
-                let payload = match message.get_payload::<Vec<u8>>() {
-                    Ok(bytes) => bytes,
-                    Err(_) => continue,
+            while let Ok(payload) = pubsub.next_payload() {
+                let Some(payload) = payload else {
+                    continue;
                 };
                 let envelope: RedisConfigChangeEnvelope = match serde_json::from_slice(&payload) {
                     Ok(value) => value,

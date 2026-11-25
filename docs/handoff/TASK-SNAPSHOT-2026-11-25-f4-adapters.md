@@ -63,3 +63,5 @@
 2026-11-25 完成 5.2 的 Redis 限流接入。真实 Redis 的 RED 在共享窗口耗尽时得到 `Unavailable`。HTTP 与协议网关现共用 `mp-infra` 滑动窗口，从有序集合分数计算重试时间，准入与过期时间一起写入，并按部署配置转换物理键。带 IM 特性的两条 Redis 实测和两条故障回退用例全部通过。IM 构建因磁盘不足首次中断，回收本任务旧验证产物后重跑通过。`mp-infra` 四项、相关 IM 与 Redis 目标严格 Clippy、格式和 OpenSpec 校验通过。Cargo 元数据仍显示 `mp-server` 依赖 Redis，其他调用迁移和依赖门禁仍在 5.2 跟踪。F4 进度 42/63。 [BF-20261125-22](../bugfix/BugFix-20261125-redis-rate-window-score.md)
 
 2026-11-25 完成 5.2 的通用 Redis 运行时迁移。RED 触发 `mp-infra` 内独立构造客户端的未实现桩。25 项基础设施单测及一项独立拓扑构造契约通过。实际服务复测 standalone、sentinel 和 cluster 的三条就绪契约。原有读写及连接池指标用例通过，另用真实 Redis 代理切换连接，确认失败计数为 5、恢复后成功计数为 1 且断路器从打开转为关闭。基础设施与相关服务目标的严格 Clippy、最小特性编译和 OpenSpec 校验通过。IM 状态访问与 Cargo 依赖门禁继续在 5.2 跟踪。F4 进度 42/63。
+
+2026-11-25 完成 5.2。RED 的 Cargo 依赖检查报告 `mp-server directly depends on redis (normal)`。GREEN 将 IM 计数器、投递队列、配置中心和集群注册的 Redis 操作收归 `mp-infra`，保留物理键、数据格式和原有生命周期。CI 检查 Cargo 元数据中的常规、可选、测试、构建和按平台依赖，也检查别名。基础设施 30 项及真实 PG17、Redis、Typesense、Meilisearch 索引契约 11 项通过。IM 库套件首轮受原生 PG 初始化影响，按仓库迁移准备独立 PG17 后 2,621 项通过、一项沿用既有忽略配置。队列、限流、指标和就绪回归通过，真实就绪恢复通过代理断连验证，Docker 专用停启场景沿用容器环境条件。链接因磁盘不足中断一次，回收本任务可重建的旧产物后重跑。基础设施和相关服务目标的严格 Clippy、格式、CI 门禁自测和 OpenSpec 校验通过。F4 进度 43/63。

@@ -275,6 +275,8 @@ Rust 缓存入口位于 `mp_infra::cache`。用 `CacheKeyspace::new("staging", N
 
 连接拓扑、连接池和断路器由 `mp_infra::redis_runtime` 提供。原 `mp_server::cache` 路径继续导出这些类型。用 `client.get_connection_with_system_metrics(Arc::clone(&metrics)).await?` 将连接和命令指标写入服务的 `SystemMetrics` 注册表。
 
+已有 IM 状态使用 `mp_infra::redis_state`。例如，`RedisStateClient::open(url)?.connect()?.get_integer(counter_key)?` 可读取现有序列号。序列号、投递队列、配置中心和集群注册沿用各自的数据地址和生命周期。运行 `node --test scripts/test/redis-dependency-boundary.test.mjs` 可以检查工作区内 Redis SDK 的直接依赖归属。
+
 ## 12. 指标与日志
 
 - 每个面一个 `surface` 标签；每个 worker `name` 标签；租约抢占 / 失主事件以 `warn` 记录，含 `holder`、`epoch`。

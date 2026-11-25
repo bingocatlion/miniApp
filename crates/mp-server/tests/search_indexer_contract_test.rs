@@ -162,32 +162,21 @@ async fn assert_generation_delivery(engine: Arc<SearchClient>, ctx: WorkerCtx) {
         .await
         .unwrap();
     assert_eq!(doc["generation"], 9);
-    let mut conn = redis::Client::open(redis_fixture_url())
+    let mut conn = mp_infra::redis_state::RedisStateClient::open(&redis_fixture_url())
         .unwrap()
-        .get_multiplexed_async_connection()
-        .await
+        .connect()
         .unwrap();
     let key = format!("mp:staging:search:tomb:{alias}:{removed}");
-    let generation: Option<i64> = redis::cmd("GET")
-        .arg(&key)
-        .query_async(&mut conn)
-        .await
-        .unwrap();
-    let ttl: i64 = redis::cmd("TTL")
-        .arg(&key)
-        .query_async(&mut conn)
-        .await
-        .unwrap();
+    let generation = conn.get_integer(&key).unwrap();
+    let ttl = conn.ttl(&key).unwrap();
     assert_eq!(
         generation,
         Some(7),
         "the worker must use the configured cache keyspace"
     );
     assert!((86_390..=86_400).contains(&ttl), "{ttl}");
-    let unscoped: bool = redis::cmd("EXISTS")
-        .arg(format!("mp:search:tomb:{alias}:{removed}"))
-        .query_async(&mut conn)
-        .await
+    let unscoped = conn
+        .exists(&format!("mp:search:tomb:{alias}:{removed}"))
         .unwrap();
     assert!(!unscoped);
 }

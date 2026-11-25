@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use log::{debug, info, warn};
-use redis::Commands;
+use mp_infra::redis_state::{RedisStateClient, RedisStateConnection};
 use serde::{Deserialize, Serialize};
 
 use super::registry::{ClusterNodeInfo, ClusterRegistry, NodeStatus, ShardAssignment};
@@ -71,7 +71,7 @@ impl RedisNodeRecord {
 }
 
 pub struct RedisClusterRegistry {
-    conn: Mutex<redis::Connection>,
+    conn: Mutex<RedisStateConnection>,
     local_node_id: u64,
     total_shards: u32,
     nodes_key: String,
@@ -97,8 +97,8 @@ impl RedisClusterRegistry {
         local_address: String,
         total_shards: u32,
     ) -> Result<Self, String> {
-        let client = redis::Client::open(redis_url).map_err(|e| e.to_string())?;
-        let conn = client.get_connection().map_err(|e| e.to_string())?;
+        let client = RedisStateClient::open(redis_url).map_err(|e| e.to_string())?;
+        let conn = client.connect().map_err(|e| e.to_string())?;
 
         let registry = Self {
             conn: Mutex::new(conn),
@@ -156,7 +156,7 @@ impl RedisClusterRegistry {
         let record = RedisNodeRecord::from_node(node.clone());
         if let Ok(payload) = serde_json::to_string(&record) {
             if let Ok(mut conn) = self.conn.lock() {
-                let result: redis::RedisResult<usize> = conn.hset(&self.nodes_key, field, payload);
+                let result = conn.hash_set(&self.nodes_key, &field, &payload);
                 if let Err(e) = result {
                     warn!("RedisClusterRegistry save_node failed: {}", e);
                 }
@@ -167,7 +167,7 @@ impl RedisClusterRegistry {
     fn load_node(&self, node_id: u64) -> Option<ClusterNodeInfo> {
         let field = node_id.to_string();
         let mut conn = self.conn.lock().ok()?;
-        let payload: Option<String> = conn.hget(&self.nodes_key, field).ok()?;
+        let payload: Option<String> = conn.hash_get(&self.nodes_key, &field).ok()?;
         let payload = payload?;
         serde_json::from_str::<RedisNodeRecord>(&payload)
             .ok()
@@ -180,7 +180,7 @@ impl RedisClusterRegistry {
             Err(_) => return Vec::new(),
         };
 
-        let entries: HashMap<String, String> = match conn.hgetall(&self.nodes_key) {
+        let entries: HashMap<String, String> = match conn.hash_entries(&self.nodes_key) {
             Ok(v) => v,
             Err(e) => {
                 warn!("RedisClusterRegistry load_all_nodes failed: {}", e);
@@ -197,13 +197,13 @@ impl RedisClusterRegistry {
 
     fn replace_all_nodes(&self, nodes: &[ClusterNodeInfo]) {
         if let Ok(mut conn) = self.conn.lock() {
-            let _: redis::RedisResult<usize> = conn.del(&self.nodes_key);
+            let _ = conn.delete(&self.nodes_key);
             for node in nodes {
                 let field = node.node_id.to_string();
                 if let Ok(payload) =
                     serde_json::to_string(&RedisNodeRecord::from_node(node.clone()))
                 {
-                    let _: redis::RedisResult<usize> = conn.hset(&self.nodes_key, field, payload);
+                    let _ = conn.hash_set(&self.nodes_key, &field, &payload);
                 }
             }
         }
@@ -251,10 +251,10 @@ impl ClusterRegistry for RedisClusterRegistry {
 
     fn unregister_node(&self, node_id: u64) {
         if let Ok(mut conn) = self.conn.lock() {
-            let _: redis::RedisResult<usize> = conn.hdel(&self.nodes_key, node_id.to_string());
+            let _ = conn.hash_delete(&self.nodes_key, &node_id.to_string());
 
             let shard_map: HashMap<String, String> =
-                conn.hgetall(&self.shards_key).unwrap_or_default();
+                conn.hash_entries(&self.shards_key).unwrap_or_default();
             let owned_fields: Vec<String> = shard_map
                 .iter()
                 .filter_map(|(shard, owner)| {
@@ -266,7 +266,7 @@ impl ClusterRegistry for RedisClusterRegistry {
                 })
                 .collect();
             for shard in owned_fields {
-                let _: redis::RedisResult<usize> = conn.hdel(&self.shards_key, shard);
+                let _ = conn.hash_delete(&self.shards_key, &shard);
             }
         }
 
@@ -307,7 +307,9 @@ impl ClusterRegistry for RedisClusterRegistry {
 
     fn get_node_for_shard(&self, shard_id: u32) -> Option<u64> {
         let mut conn = self.conn.lock().ok()?;
-        let owner: Option<String> = conn.hget(&self.shards_key, shard_id.to_string()).ok()?;
+        let owner: Option<String> = conn
+            .hash_get(&self.shards_key, &shard_id.to_string())
+            .ok()?;
         owner.and_then(|s| s.parse::<u64>().ok())
     }
 
@@ -315,10 +317,10 @@ impl ClusterRegistry for RedisClusterRegistry {
         if let Ok(mut conn) = self.conn.lock() {
             for assignment in assignments {
                 if assignment.is_primary {
-                    let _: redis::RedisResult<usize> = conn.hset(
+                    let _ = conn.hash_set(
                         &self.shards_key,
-                        assignment.shard_id.to_string(),
-                        assignment.node_id.to_string(),
+                        &assignment.shard_id.to_string(),
+                        &assignment.node_id.to_string(),
                     );
                 }
             }
@@ -334,7 +336,7 @@ impl ClusterRegistry for RedisClusterRegistry {
             Err(_) => return Vec::new(),
         };
 
-        let map: HashMap<String, String> = conn.hgetall(&self.shards_key).unwrap_or_default();
+        let map: HashMap<String, String> = conn.hash_entries(&self.shards_key).unwrap_or_default();
         map.into_iter()
             .filter_map(|(shard, owner)| {
                 let shard_id = shard.parse::<u32>().ok()?;

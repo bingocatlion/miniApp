@@ -60,12 +60,10 @@ fn store_for(test_name: &str) -> Option<(RedisSeqQueueStore, UpdatePartitionKey)
 }
 
 fn redis_ttl(redis_url: &str, key: &str) -> i64 {
-    let client = redis::Client::open(redis_url).expect("create redis client");
-    let mut conn = client.get_connection().expect("connect redis");
-    redis::cmd("TTL")
-        .arg(key)
-        .query::<i64>(&mut conn)
-        .expect("read redis ttl")
+    let client =
+        mp_infra::redis_state::RedisStateClient::open(redis_url).expect("create redis client");
+    let mut conn = client.connect().expect("connect redis");
+    conn.ttl(key).expect("read redis ttl")
 }
 
 fn queue_key(prefix: &str, key: UpdatePartitionKey) -> String {
