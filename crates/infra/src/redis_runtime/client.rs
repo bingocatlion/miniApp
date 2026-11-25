@@ -12,11 +12,11 @@ use redis::cluster::ClusterClient;
 use redis::sentinel::{SentinelClient, SentinelNodeConnectionInfo, SentinelServerType};
 use redis::Client;
 
-use crate::cache::config::{RedisConfig, RedisMode};
-use crate::cache::connection::UnifiedRedisConnection;
-use crate::cache::error::CacheError;
-use crate::cache::metrics::CacheMetrics;
-use crate::monitoring::SystemMetrics;
+use super::RedisMetricSink;
+use crate::redis_runtime::config::{RedisConfig, RedisMode};
+use crate::redis_runtime::connection::UnifiedRedisConnection;
+use crate::redis_runtime::error::CacheError;
+use crate::redis_runtime::metrics::CacheMetrics;
 
 /// 统一 Redis 客户端
 ///
@@ -25,7 +25,7 @@ use crate::monitoring::SystemMetrics;
 /// # 示例
 ///
 /// ```rust,ignore
-/// use crate::cache::{UnifiedRedisClient, RedisConfig};
+/// use crate::redis_runtime::{UnifiedRedisClient, RedisConfig};
 ///
 /// // 单节点模式
 /// let config = RedisConfig::standalone("redis://localhost:6379");
@@ -257,15 +257,15 @@ impl UnifiedRedisClient {
     /// 获取带 SystemMetrics 自动上报的 Redis 连接。
     pub async fn get_connection_with_system_metrics(
         &self,
-        system_metrics: Arc<SystemMetrics>,
+        system_metrics: Arc<impl RedisMetricSink + 'static>,
     ) -> Result<UnifiedRedisConnection, CacheError> {
         self.get_connection_with_optional_system_metrics(Some(system_metrics))
             .await
     }
 
-    async fn get_connection_with_optional_system_metrics(
+    pub(super) async fn get_connection_with_optional_system_metrics(
         &self,
-        system_metrics: Option<Arc<SystemMetrics>>,
+        system_metrics: Option<Arc<dyn RedisMetricSink>>,
     ) -> Result<UnifiedRedisConnection, CacheError> {
         // 检查断路器状态
         {
@@ -433,7 +433,32 @@ impl RedisClientFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cache::config::RetryConfig;
+    use crate::redis_runtime::config::RetryConfig;
+    use std::sync::Mutex as RecordingMutex;
+
+    #[derive(Default)]
+    struct RecordedMetrics {
+        attempts: RecordingMutex<Vec<(String, String)>>,
+        circuit: RecordingMutex<Vec<(String, bool)>>,
+    }
+
+    impl RedisMetricSink for RecordedMetrics {
+        /// These cases exercise connection state without sending Redis commands.
+        fn record_redis_operation(&self, _: &str, _: &str, _: &str, _: u64) {}
+
+        /// Captures the labels emitted for a connection attempt.
+        fn record_redis_connection_attempt(&self, status: &str, mode: &str) {
+            self.attempts
+                .lock()
+                .unwrap()
+                .push((status.into(), mode.into()));
+        }
+
+        /// Captures the reported state transition for this mode.
+        fn set_redis_circuit_open(&self, mode: &str, open: bool) {
+            self.circuit.lock().unwrap().push((mode.into(), open));
+        }
+    }
 
     fn fast_unreachable_config() -> RedisConfig {
         let mut config = RedisConfig::standalone("redis://127.0.0.1:1");
@@ -450,8 +475,9 @@ mod tests {
 
     #[test]
     fn test_client_mode_name() {
-        // 类型测试
-        assert_eq!("standalone", "standalone");
+        let config = RedisConfig::standalone("redis://127.0.0.1:1");
+        let client = UnifiedRedisClient::new_lazy(config).unwrap();
+        assert_eq!(client.mode_name(), "standalone");
     }
 
     #[tokio::test]
@@ -477,7 +503,7 @@ mod tests {
             metrics: Arc::new(CacheMetrics::new()),
             state: Arc::new(RwLock::new(ClientState::default())),
         };
-        let system_metrics = Arc::new(SystemMetrics::default());
+        let system_metrics = Arc::new(RecordedMetrics::default());
 
         for _ in 0..5 {
             let result = client
@@ -497,18 +523,10 @@ mod tests {
             "open circuit should reject Redis connection before dialing"
         );
 
-        let mut metrics = String::new();
-        system_metrics.redis.append_prometheus_metrics(&mut metrics);
-        assert!(
-            metrics.contains(
-                "backend_redis_connection_attempts_total{status=\"error\",redis_mode=\"standalone\"} 6"
-            ),
-            "Redis connection failures should be exported as backend metrics:\n{metrics}"
-        );
-        assert!(
-            metrics.contains("backend_redis_circuit_open{redis_mode=\"standalone\"} 1"),
-            "Redis circuit open state should be exported:\n{metrics}"
-        );
+        let attempts = system_metrics.attempts.lock().unwrap();
+        assert_eq!(*attempts, vec![("error".into(), "standalone".into()); 6]);
+        let circuit = system_metrics.circuit.lock().unwrap();
+        assert_eq!(circuit.last(), Some(&("standalone".into(), true)));
     }
 
     #[tokio::test]
@@ -539,7 +557,7 @@ mod tests {
                 return;
             }
         };
-        let system_metrics = Arc::new(SystemMetrics::default());
+        let system_metrics = Arc::new(RecordedMetrics::default());
 
         {
             let mut state = client.state.write().await;
@@ -555,17 +573,9 @@ mod tests {
             .expect("half-open probe should reconnect when Redis has recovered");
         drop(conn);
 
-        let mut metrics = String::new();
-        system_metrics.redis.append_prometheus_metrics(&mut metrics);
-        assert!(
-            metrics.contains("backend_redis_circuit_open{redis_mode=\"standalone\"} 0"),
-            "successful half-open Redis probe should export closed circuit:\n{metrics}"
-        );
-        assert!(
-            metrics.contains(
-                "backend_redis_connection_attempts_total{status=\"ok\",redis_mode=\"standalone\"} 1"
-            ),
-            "successful half-open Redis probe should record ok connection:\n{metrics}"
-        );
+        let attempts = system_metrics.attempts.lock().unwrap();
+        assert_eq!(*attempts, [("ok".into(), "standalone".into())]);
+        let circuit = system_metrics.circuit.lock().unwrap();
+        assert_eq!(circuit.last(), Some(&("standalone".into(), false)));
     }
 }

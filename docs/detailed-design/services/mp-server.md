@@ -273,6 +273,8 @@ Source 映射：search 的完成标记为 `processed_at`，analytics 为 `flushe
 
 Rust 缓存入口位于 `mp_infra::cache`。用 `CacheKeyspace::new("staging", None)?` 构造前缀后，将其交给 `CacheConnection::new(connection, keys)`。调用 `cache.set("mp:hostkey:hk_ABC", bytes, Some(600)).await?` 会写入 `mp:staging:hostkey:hk_ABC` 并设置 600 秒过期时间。非法键或缺少过期时间时调用返回配置或参数错误，Redis 无需接收命令。
 
+连接拓扑、连接池和断路器由 `mp_infra::redis_runtime` 提供。原 `mp_server::cache` 路径继续导出这些类型。用 `client.get_connection_with_system_metrics(Arc::clone(&metrics)).await?` 将连接和命令指标写入服务的 `SystemMetrics` 注册表。
+
 ## 12. 指标与日志
 
 - 每个面一个 `surface` 标签；每个 worker `name` 标签；租约抢占 / 失主事件以 `warn` 记录，含 `holder`、`epoch`。

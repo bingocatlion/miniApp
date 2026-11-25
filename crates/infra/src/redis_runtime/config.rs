@@ -295,7 +295,7 @@ impl RedisConfig {
     }
 
     /// 从环境变量加载配置
-    pub fn from_env() -> Result<Self, crate::cache::CacheError> {
+    pub fn from_env() -> Result<Self, crate::redis_runtime::CacheError> {
         let enabled = std::env::var("REDIS_ENABLED")
             .map(|v| v.parse().unwrap_or(false))
             .unwrap_or(false);
@@ -307,8 +307,8 @@ impl RedisConfig {
     }
 
     /// Resolves the selected platform cache and requires an explicit Redis seed URL.
-    pub fn from_platform_env() -> Result<Self, crate::cache::CacheError> {
-        use crate::cache::CacheError;
+    pub fn from_platform_env() -> Result<Self, crate::redis_runtime::CacheError> {
+        use crate::redis_runtime::CacheError;
 
         let value = std::env::var("REDIS_URL")
             .ok()
@@ -321,7 +321,10 @@ impl RedisConfig {
     }
 
     /// Uses the same topology and connection settings across the existing Redis clients.
-    fn from_enabled_env(seed: &str, sentinel_seed: &str) -> Result<Self, crate::cache::CacheError> {
+    fn from_enabled_env(
+        seed: &str,
+        sentinel_seed: &str,
+    ) -> Result<Self, crate::redis_runtime::CacheError> {
         use std::env;
 
         let mode = env::var_os("REDIS_MODE").unwrap_or_else(|| "standalone".into());
@@ -351,7 +354,7 @@ impl RedisConfig {
             }
             "cluster" => RedisMode::Cluster,
             _ => {
-                return Err(crate::cache::CacheError::Configuration(
+                return Err(crate::redis_runtime::CacheError::Configuration(
                     "REDIS_MODE must be standalone, sentinel, or cluster".into(),
                 ));
             }
@@ -399,13 +402,13 @@ impl RedisConfig {
     }
 
     /// 检查配置是否有效
-    pub fn validate(&self) -> Result<(), crate::cache::CacheError> {
+    pub fn validate(&self) -> Result<(), crate::redis_runtime::CacheError> {
         if !self.enabled {
             return Ok(());
         }
 
         if self.nodes.is_empty() {
-            return Err(crate::cache::CacheError::Configuration(
+            return Err(crate::redis_runtime::CacheError::Configuration(
                 "At least one Redis node must be configured".to_string(),
             ));
         }
@@ -413,12 +416,12 @@ impl RedisConfig {
         match &self.mode {
             RedisMode::Sentinel(sentinel_config) => {
                 if sentinel_config.sentinel_nodes.is_empty() {
-                    return Err(crate::cache::CacheError::Configuration(
+                    return Err(crate::redis_runtime::CacheError::Configuration(
                         "At least one sentinel node must be configured".to_string(),
                     ));
                 }
                 if sentinel_config.master_name.is_empty() {
-                    return Err(crate::cache::CacheError::Configuration(
+                    return Err(crate::redis_runtime::CacheError::Configuration(
                         "Sentinel master name must be specified".to_string(),
                     ));
                 }

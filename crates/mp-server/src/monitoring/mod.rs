@@ -36,6 +36,30 @@ use crate::monitoring::http_metrics::HttpMetrics;
 use crate::monitoring::im_metrics::ImMetrics;
 use crate::monitoring::mq_metrics::MqObservabilityMetrics;
 use crate::monitoring::redis_metrics::RedisMetrics;
+
+#[cfg(feature = "redis-cache")]
+impl mp_infra::redis_runtime::RedisMetricSink for SystemMetrics {
+    /// Exposes Redis command observations through the server's metrics endpoint.
+    fn record_redis_operation(
+        &self,
+        operation: &str,
+        status: &str,
+        redis_mode: &str,
+        duration_us: u64,
+    ) {
+        Self::record_redis_operation(self, operation, status, redis_mode, duration_us);
+    }
+
+    /// Exposes Redis connection attempts through the server's metrics endpoint.
+    fn record_redis_connection_attempt(&self, status: &str, redis_mode: &str) {
+        Self::record_redis_connection_attempt(self, status, redis_mode);
+    }
+
+    /// Exposes the Redis circuit breaker's current state.
+    fn set_redis_circuit_open(&self, redis_mode: &str, open: bool) {
+        Self::set_redis_circuit_open(self, redis_mode, open);
+    }
+}
 #[cfg(feature = "im")]
 use crate::monitoring::rpc_metrics::RpcMetrics;
 #[cfg(feature = "im")]

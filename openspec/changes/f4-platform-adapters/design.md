@@ -36,6 +36,8 @@
 
 HTTP 与协议网关的 Redis 限流共享 `RedisSlidingWindow`。它按部署前缀解析逻辑键，在一个 Redis 脚本里校验窗口、记录准入与设置过期时间。超额时根据最早请求的分数返回重试间隔。
 
+通用 Redis 客户端、拓扑选择、连接池和断路器位于 `mp_infra::redis_runtime`。服务通过 `RedisMetricSink` 将命令结果、连接尝试和断路器状态汇入现有指标注册表。缓存键和 TTL 由 `mp_infra::cache` 的业务入口校验。
+
 ### D-2 契约测试：按 trait 写一次、按后端工厂实例化
 
 每个 trait 一个 `tests/contract/<adapter>.rs` 测试体，函数签名 `async fn run_<adapter>_contract(factory: impl AdapterFactory)`，由 `rstest` `#[case]` 为每个已编译后端各实例化一次；外部依赖（MinIO、Redis 三模式、NATS、Typesense、Meilisearch、ClickHouse）用 f2 的 `test-env.sh run --` 随机端口容器。复用上游 `storage_parity_contract_test` 的模式。备选"每后端各写一套测试"正是上游漂移的来源，放弃。

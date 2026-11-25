@@ -7,11 +7,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, RwLock, Semaphore};
 
-use crate::cache::client::UnifiedRedisClient;
-use crate::cache::config::{PoolConfig, RedisConfig};
-use crate::cache::connection::UnifiedRedisConnection;
-use crate::cache::error::CacheError;
-use crate::monitoring::SystemMetrics;
+use super::RedisMetricSink;
+use crate::redis_runtime::client::UnifiedRedisClient;
+use crate::redis_runtime::config::{PoolConfig, RedisConfig};
+use crate::redis_runtime::connection::UnifiedRedisConnection;
+use crate::redis_runtime::error::CacheError;
 
 /// 连接池
 ///
@@ -30,7 +30,7 @@ pub struct ConnectionPool {
     /// 指标
     metrics: Arc<PoolMetrics>,
     /// Backend 统一可观测指标
-    system_metrics: Option<Arc<SystemMetrics>>,
+    system_metrics: Option<Arc<dyn RedisMetricSink>>,
 }
 
 impl std::fmt::Debug for ConnectionPool {
@@ -95,7 +95,7 @@ impl ConnectionPool {
     async fn new_with_optional_system_metrics(
         client: UnifiedRedisClient,
         config: PoolConfig,
-        system_metrics: Option<Arc<SystemMetrics>>,
+        system_metrics: Option<Arc<dyn RedisMetricSink>>,
     ) -> Result<Self, CacheError> {
         let max_size = config.max_size;
         let min_idle = config.min_idle;
@@ -129,7 +129,7 @@ impl ConnectionPool {
     /// 从配置创建带 Backend `SystemMetrics` 自动上报的连接池。
     pub async fn from_config_with_system_metrics(
         config: RedisConfig,
-        system_metrics: Arc<SystemMetrics>,
+        system_metrics: Arc<impl RedisMetricSink + 'static>,
     ) -> Result<Self, CacheError> {
         let pool_config = config.pool.clone();
         let client = UnifiedRedisClient::new(config).await?;
@@ -163,14 +163,10 @@ impl ConnectionPool {
 
         self.metrics.create_count.fetch_add(1, Ordering::Relaxed);
 
-        let connection = match &self.system_metrics {
-            Some(metrics) => {
-                self.client
-                    .get_connection_with_system_metrics(Arc::clone(metrics))
-                    .await?
-            }
-            None => self.client.get_connection().await?,
-        };
+        let connection = self
+            .client
+            .get_connection_with_optional_system_metrics(self.system_metrics.clone())
+            .await?;
         let now = Instant::now();
 
         Ok(PooledConnection {

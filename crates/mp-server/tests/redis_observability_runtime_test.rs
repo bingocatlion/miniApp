@@ -55,6 +55,76 @@ async fn redis_manual_backend_metrics_export_expected_series() {
     assert!(text.contains("backend_redis_circuit_open{redis_mode=\"standalone\"} 1"));
 }
 
+/// Drives the shared client through a real connection failure and recovery in the server's metrics registry.
+#[cfg(feature = "redis-cache")]
+#[actix_web::test]
+async fn should_export_circuit_recovery_after_the_redis_connection_resumes() {
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
+
+    use mp_server::cache::{RedisConfig, RetryConfig, UnifiedRedisClient};
+    use tokio::net::{TcpListener, TcpStream};
+
+    let fixture = redis_url_from_env().expect("isolated Redis fixture");
+    let mut redis_url = reqwest::Url::parse(&fixture).unwrap();
+    let upstream = redis_url.socket_addrs(|| Some(6379)).unwrap()[0];
+    assert!(upstream.ip().is_loopback());
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    redis_url.set_host(Some("127.0.0.1")).unwrap();
+    redis_url
+        .set_port(Some(listener.local_addr().unwrap().port()))
+        .unwrap();
+    let connected = Arc::new(AtomicBool::new(false));
+    let proxy = tokio::spawn({
+        let connected = connected.clone();
+        async move {
+            while let Ok((mut client, _)) = listener.accept().await {
+                if connected.load(Ordering::Acquire) {
+                    tokio::spawn(async move {
+                        if let Ok(mut redis) = TcpStream::connect(upstream).await {
+                            let _ = tokio::io::copy_bidirectional(&mut client, &mut redis).await;
+                        }
+                    });
+                }
+            }
+        }
+    });
+    let mut config = RedisConfig::standalone(redis_url.to_string());
+    config.circuit_probe_interval_ms = 0;
+    config.retry = RetryConfig {
+        max_retries: 0,
+        ..RetryConfig::default()
+    };
+    let client = UnifiedRedisClient::new_lazy(config).unwrap();
+    let metrics = Arc::new(SystemMetrics::default());
+    for _ in 0..5 {
+        assert!(client
+            .get_connection_with_system_metrics(Arc::clone(&metrics))
+            .await
+            .is_err());
+    }
+    let down = scrape_metrics_arc(Arc::clone(&metrics)).await;
+    assert!(down.contains("backend_redis_circuit_open{redis_mode=\"standalone\"} 1"));
+    assert!(down.contains(
+        "backend_redis_connection_attempts_total{status=\"error\",redis_mode=\"standalone\"} 5"
+    ));
+
+    connected.store(true, Ordering::Release);
+    let mut connection = client
+        .get_connection_with_system_metrics(Arc::clone(&metrics))
+        .await
+        .unwrap();
+    assert!(connection.ping().await.unwrap());
+    let recovered = scrape_metrics_arc(metrics).await;
+    assert!(recovered.contains("backend_redis_circuit_open{redis_mode=\"standalone\"} 0"));
+    assert!(recovered.contains(
+        "backend_redis_connection_attempts_total{status=\"ok\",redis_mode=\"standalone\"} 1"
+    ));
+    proxy.abort();
+}
+
 #[cfg(feature = "redis-cache")]
 #[actix_web::test]
 async fn redis_set_get_runtime_auto_populates_backend_metrics() {

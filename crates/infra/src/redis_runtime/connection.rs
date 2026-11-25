@@ -9,9 +9,9 @@ use std::time::Duration;
 use std::time::Instant;
 use tokio::time::timeout;
 
-use crate::cache::config::RedisConfig;
-use crate::cache::error::CacheError;
-use crate::monitoring::SystemMetrics;
+use super::RedisMetricSink;
+use crate::redis_runtime::config::RedisConfig;
+use crate::redis_runtime::error::CacheError;
 
 /// 统一的 Redis 连接抽象
 ///
@@ -21,13 +21,13 @@ pub enum UnifiedRedisConnection {
     /// 单节点/哨兵模式连接
     Standalone {
         connection: MultiplexedConnection,
-        system_metrics: Option<Arc<SystemMetrics>>,
+        system_metrics: Option<Arc<dyn RedisMetricSink>>,
         redis_mode: &'static str,
     },
     /// 集群模式连接
     Cluster {
         connection: ClusterConnection,
-        system_metrics: Option<Arc<SystemMetrics>>,
+        system_metrics: Option<Arc<dyn RedisMetricSink>>,
     },
 }
 
@@ -67,7 +67,7 @@ impl UnifiedRedisConnection {
     }
 
     /// 为连接附加 SystemMetrics，用于生产 Redis 命令自动可观测性。
-    pub fn with_system_metrics(mut self, system_metrics: Arc<SystemMetrics>) -> Self {
+    pub fn with_system_metrics(mut self, system_metrics: Arc<dyn RedisMetricSink>) -> Self {
         match &mut self {
             Self::Standalone {
                 system_metrics: metrics,
@@ -102,7 +102,7 @@ impl UnifiedRedisConnection {
     /// # 示例
     ///
     /// ```rust,ignore
-    /// use crate::cache::{UnifiedRedisConnection, CommandBuilder};
+    /// use crate::redis_runtime::{UnifiedRedisConnection, CommandBuilder};
     ///
     /// let cmd = CommandBuilder::get("key").build();
     /// let value = conn.execute(&cmd).await?;
@@ -157,7 +157,7 @@ impl UnifiedRedisConnection {
     /// # 示例
     ///
     /// ```rust,ignore
-    /// use crate::cache::{UnifiedRedisConnection, CommandBuilder};
+    /// use crate::redis_runtime::{UnifiedRedisConnection, CommandBuilder};
     ///
     /// let pipeline = CommandBuilder::pipeline()
     ///     .set("key1", "value1")
@@ -272,7 +272,7 @@ impl UnifiedRedisConnection {
         metrics.record_redis_operation(operation, status, self.mode_name(), duration_us);
     }
 
-    fn system_metrics(&self) -> Option<&Arc<SystemMetrics>> {
+    fn system_metrics(&self) -> Option<&Arc<dyn RedisMetricSink>> {
         match self {
             Self::Standalone { system_metrics, .. } => system_metrics.as_ref(),
             Self::Cluster { system_metrics, .. } => system_metrics.as_ref(),

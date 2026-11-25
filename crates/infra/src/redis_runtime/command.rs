@@ -11,7 +11,7 @@ use redis::{Cmd, Pipeline, ToRedisArgs};
 /// # 示例
 ///
 /// ```rust,ignore
-/// use crate::cache::CommandBuilder;
+/// use crate::redis_runtime::CommandBuilder;
 ///
 /// // SET 命令
 /// let cmd = CommandBuilder::set("key", "value").ex(3600).build();
