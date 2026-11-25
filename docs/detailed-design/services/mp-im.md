@@ -110,7 +110,7 @@ Rust 服务端和 SDK 使用 `mp-im-protocol` 生成的共享类型。信封、�
 
 设备收件箱的 PostgreSQL 读取入口是 `repository::diesel_impl::envelope_inbox::read_device_inbox`。调用方传入服务端验证的 `AuthSessionScope`；仓储核对 app 与租户绑定，按设备读取 `after_qts < qts <= head_qts`。默认每页 100 条，最大 500 条。如果当前页后还有条目，`covered_qts` 指向本页末尾，否则等于查询捕获的 `head_qts`。例如上界为 20，队列仅有 15 和 17，按每页 1 条从 14 开始查询，前两页的 `covered_qts` 依次为 15 和 20。
 
-`ack_device_inbox` 接收可信连接记录的已交付上界。确认 17 时，若当前连接只交付到 15，仓储返回 `QTS_ACK_BEYOND_DELIVERED`。合法确认在同一事务中锁定设备、清理条目并更新游标。重试已确认的位置返回 0，其他设备仍引用的载荷继续保留。连接侧上界记录和首次同步门控由 9.3 后续接入。
+`ack_device_inbox` 接收可信连接记录的已交付上界。确认 17 时，若当前连接只交付到 15，仓储返回 `QTS_ACK_BEYOND_DELIVERED`。合法确认在同一事务中锁定设备、清理条目并更新游标。重试已确认的位置返回 0，其他设备仍引用的载荷继续保留。wire2 在收件箱响应成功入队后记录该连接的交付位置，首次同步和增量响应的联接由 9.3 后续完成。
 
 `repository::diesel_impl::envelope_sync` 提供 `has_sync_baseline` 和 `record_sync_baseline`。同一授权 UUID 重连后可以读取已有基线。设备登录获得新授权 UUID 时建立独立基线。并发调用首次同步时只有一次会返回“新建基线”，供后续连接生命周期发布一次设备就绪事件。
 

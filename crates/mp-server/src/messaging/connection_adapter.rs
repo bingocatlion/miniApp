@@ -1296,15 +1296,14 @@ async fn handle_wire2_message(message: WireMessage, session: &SessionHandle, cx:
             .dispatch_connection_request(connection_id, device_id, session_id, api_request.clone())
             .await
     };
-    let protocol_role = {
+    let protocol_context = {
         let server = cx.protocol_server.message_server().read().await;
         server
             .online_registry()
             .get_connection_context(connection_id)
-            .map(|context| context.role)
     };
-    if let Some(protocol_role) = protocol_role {
-        sync_connection_role_from_protocol(cx.connection_manager, protocol_role, connection_id);
+    if let Some(context) = &protocol_context {
+        sync_connection_role_from_protocol(cx.connection_manager, context.role, connection_id);
     }
     let reply = uk::response_message(wire_request_id, api_request.method_id, &response);
     if let Err(error) = seal_and_enqueue(
@@ -1320,6 +1319,11 @@ async fn handle_wire2_message(message: WireMessage, session: &SessionHandle, cx:
             connection_id, error
         );
         return;
+    }
+    if let Some(context) = protocol_context
+        .filter(|context| context.device_id == device_id && context.session_id == session_id)
+    {
+        context.record_enqueued_inbox_response(&api_request, &response);
     }
     if logout_request_id
         .is_some_and(|request_id| is_successful_logout_api_response(&response, request_id))

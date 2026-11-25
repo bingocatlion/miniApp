@@ -146,6 +146,36 @@ impl ConnectionContext {
             && self.delivered_inbox_qts.fetch_max(qts, Ordering::AcqRel) < qts
     }
 
+    /// Records the covered position of a successful inbox response after wire2 enqueue.
+    pub fn record_enqueued_inbox_response(
+        &self,
+        request: &crate::protocol::ApiRequest,
+        response: &crate::protocol::ApiResponse,
+    ) -> bool {
+        use crate::protocol::{api_response, ApiMethodId, MessagesGetInboxResponse};
+        use prost::Message;
+
+        if request.method_id != ApiMethodId::ApiMessagesGetInbox as i32
+            || !response.success
+            || response.request_id != request.request_id
+            || self.app_id != Some(response.app_id)
+            || (request.app_id != 0 && request.app_id != response.app_id)
+            || !self.tracks_inbox_delivery()
+        {
+            return false;
+        }
+        let Some(api_response::Result::Data(data)) = &response.result else {
+            return false;
+        };
+        let Ok(page) = MessagesGetInboxResponse::decode(data.as_slice()) else {
+            return false;
+        };
+        if page.covered_qts > page.head_qts {
+            return false;
+        }
+        self.advance_inbox_delivery(page.covered_qts)
+    }
+
     /// Only authenticated main connections participate in device inbox delivery.
     fn tracks_inbox_delivery(&self) -> bool {
         self.role.accepts_updates() && self.auth_session_id.is_some() && self.tenant_id.is_some()
@@ -1435,6 +1465,92 @@ mod tests {
         assert_eq!(resumed.delivered_inbox_qts(), None);
         assert!(resumed.advance_inbox_delivery(3));
         assert_eq!(resumed.delivered_inbox_qts(), Some(3));
+    }
+
+    #[test]
+    fn only_a_matching_successful_inbox_response_advances_delivery() {
+        use crate::protocol::{
+            api_response, ApiMethodId, ApiRequest, ApiResponse, MessagesGetInboxResponse,
+        };
+        use prost::Message;
+
+        let registry = OnlineDeviceRegistry::new(OnlineRegistryConfig::default());
+        registry.register_device(create_test_context(42));
+        registry
+            .bind_authenticated_connection(
+                "conn-42",
+                42,
+                1,
+                700,
+                900,
+                "auth-session-a".to_string(),
+                "tenant-a".to_string(),
+            )
+            .unwrap();
+        registry
+            .mark_connection_role("conn-42", ConnectionRole::Normal)
+            .unwrap();
+        let context = registry.get_connection_context("conn-42").unwrap();
+        let request = ApiRequest {
+            request_id: 3,
+            method_id: ApiMethodId::ApiMessagesGetInbox as i32,
+            app_id: 900,
+            ..Default::default()
+        };
+        let page = MessagesGetInboxResponse {
+            covered_qts: (1_i64 << 32) + 1,
+            head_qts: (1_i64 << 32) + 2,
+            has_more: true,
+            ..Default::default()
+        };
+        let good = ApiResponse {
+            success: true,
+            request_id: request.request_id,
+            app_id: 900,
+            result: Some(api_response::Result::Data(page.encode_to_vec())),
+            ..Default::default()
+        };
+
+        for rejected in [
+            ApiResponse {
+                success: false,
+                ..good.clone()
+            },
+            ApiResponse {
+                request_id: 4,
+                ..good.clone()
+            },
+            ApiResponse {
+                app_id: 901,
+                ..good.clone()
+            },
+            ApiResponse {
+                result: Some(api_response::Result::Data(vec![0xff])),
+                ..good.clone()
+            },
+            ApiResponse {
+                result: Some(api_response::Result::Data(
+                    MessagesGetInboxResponse {
+                        covered_qts: page.head_qts + 1,
+                        ..page.clone()
+                    }
+                    .encode_to_vec(),
+                )),
+                ..good.clone()
+            },
+        ] {
+            assert!(!context.record_enqueued_inbox_response(&request, &rejected));
+        }
+        let legacy = ApiRequest {
+            method_id: ApiMethodId::ApiUpdatesGetstate as i32,
+            ..request.clone()
+        };
+        assert!(!context.record_enqueued_inbox_response(&legacy, &good));
+        assert_eq!(context.delivered_inbox_qts(), None);
+
+        assert!(context.record_enqueued_inbox_response(&request, &good));
+        assert!(!context.record_enqueued_inbox_response(&request, &good));
+        assert_eq!(context.delivered_inbox_qts(), Some(page.covered_qts));
     }
 
     #[test]
