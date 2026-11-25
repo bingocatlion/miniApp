@@ -5,12 +5,15 @@ use std::sync::{Arc, Barrier};
 
 use diesel::connection::SimpleConnection;
 use diesel::{Connection, PgConnection};
+use im_protocol::protocol::{uk_update, UkUpdate, UpdateNewMessageCtor};
 use mp_server::repository::diesel_impl::envelope_sync::{
-    begin_envelope_sync, has_sync_baseline, read_account_state, record_sync_baseline,
-    AccountStateDifference, InitialSyncPositions,
+    begin_envelope_sync, has_sync_baseline, read_account_pts, read_account_state,
+    record_sync_baseline, AccountPtsDifference, AccountStateDifference, InitialSyncPositions,
 };
 use mp_server::repository::{AuthSessionScope, RepositoryError};
+use mp_server::updates::config::UpdatesConfig;
 use mp_server::updates::types::UpdatePartitionKey;
+use prost::Message;
 use uuid::Uuid;
 
 /// Seeds the same account and device positions through separate tenant and host partitions.
@@ -48,6 +51,152 @@ fn first_sync_fixture(label: &str, device_id: i64) -> (String, Uuid, Uuid) {
     ))
     .unwrap();
     (url, tenant, foreign)
+}
+
+/// Exercises PTS bounds, interval continuity and authorization under the real IM database role.
+#[test]
+fn account_pts_difference_pages_wide_positions_and_detects_missing_history() {
+    use diesel::sql_types::{BigInt, Binary, Integer, Nullable, Text, Uuid as SqlUuid};
+    use diesel::RunQueryDsl;
+
+    let (url, tenant_id, foreign_tenant) = first_sync_fixture("envelope_account_pts", 11);
+    let mut conn = PgConnection::establish(&url).unwrap();
+    let scope = AuthSessionScope {
+        tenant_id,
+        app_id: 7,
+        user_id: 10,
+        device_id: 11,
+        protocol_session_id: 20,
+        auth_session_id: Uuid::now_v7(),
+    };
+    let high = 1_i64 << 32;
+    let partition = UpdatePartitionKey::User {
+        app_id: scope.app_id,
+        user_id: scope.user_id,
+    }
+    .to_db_key();
+    let update = UkUpdate {
+        kind: Some(uk_update::Kind::UpdateNewMessage(UpdateNewMessageCtor {
+            pts_count: 2,
+            ..Default::default()
+        })),
+    };
+    let bytes = update.encode_to_vec();
+    for (app_id, user_id, pts, width) in [
+        (7_i64, 10_i64, high + 31, Some(2)),
+        (7, 10, high + 32, None),
+        (7, 10, high + 33, Some(1)),
+        (7, 10, high + 34, Some(1)),
+        (7, 20, high + 29, Some(1)),
+        (9, 10, high + 30, Some(1)),
+    ] {
+        diesel::sql_query(
+            "INSERT INTO ab_im.pts_messages
+                (partition_key, app_id, user_id, tenant_id, pts, pts_count, message_data, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, 1)",
+        )
+        .bind::<Text, _>(&partition)
+        .bind::<BigInt, _>(app_id)
+        .bind::<BigInt, _>(user_id)
+        .bind::<SqlUuid, _>(tenant_id)
+        .bind::<BigInt, _>(pts)
+        .bind::<Nullable<Integer>, _>(width)
+        .bind::<Binary, _>(&bytes)
+        .execute(&mut conn)
+        .unwrap();
+    }
+    conn.batch_execute("SET ROLE ab_im_app").unwrap();
+    let config = UpdatesConfig {
+        get_difference_page_size: 1,
+        ..Default::default()
+    };
+    let head_pts = high + 33;
+    assert_eq!(
+        read_account_pts(&mut conn, &scope, high + 30, None, &config).unwrap(),
+        AccountPtsDifference::Page {
+            updates: vec![update.clone()],
+            covered_pts: high + 31,
+            head_pts,
+            has_more: true,
+        }
+    );
+    assert_eq!(
+        read_account_pts(&mut conn, &scope, high + 31, Some(2), &config).unwrap(),
+        AccountPtsDifference::Page {
+            updates: vec![update.clone(), update],
+            covered_pts: head_pts,
+            head_pts,
+            has_more: false,
+        }
+    );
+    assert_eq!(
+        read_account_pts(&mut conn, &scope, head_pts, Some(0), &config).unwrap(),
+        AccountPtsDifference::Page {
+            updates: vec![],
+            covered_pts: head_pts,
+            head_pts,
+            has_more: false,
+        }
+    );
+    for (after_pts, limit, expected) in [
+        (head_pts + 1, None, "SYNC_POSITION_AHEAD"),
+        (-1, None, "PERSISTENT_TIMESTAMP_INVALID"),
+        (head_pts, Some(-1), "LIMIT_INVALID"),
+    ] {
+        assert!(matches!(
+            read_account_pts(&mut conn, &scope, after_pts, limit, &config),
+            Err(RepositoryError::Validation(reason)) if reason == expected
+        ));
+    }
+    assert!(matches!(
+        read_account_pts(
+            &mut conn,
+            &AuthSessionScope { tenant_id: foreign_tenant, ..scope.clone() },
+            high + 29,
+            None,
+            &config,
+        ),
+        Err(RepositoryError::Validation(reason)) if reason == "IM app scope mismatch"
+    ));
+    assert_eq!(
+        read_account_pts(
+            &mut conn,
+            &scope,
+            head_pts - config.max_pts_gap - 1,
+            None,
+            &config
+        )
+        .unwrap(),
+        AccountPtsDifference::TooLong { head_pts }
+    );
+    assert_eq!(
+        read_account_pts(&mut conn, &scope, high + 28, Some(3), &config).unwrap(),
+        AccountPtsDifference::TooLong { head_pts }
+    );
+    conn.batch_execute("RESET ROLE").unwrap();
+    diesel::sql_query("DELETE FROM ab_im.pts_messages WHERE partition_key = $1 AND pts = $2")
+        .bind::<Text, _>(&partition)
+        .bind::<BigInt, _>(high + 32)
+        .execute(&mut conn)
+        .unwrap();
+    conn.batch_execute("SET ROLE ab_im_app").unwrap();
+    assert_eq!(
+        read_account_pts(&mut conn, &scope, high + 29, Some(1), &config).unwrap(),
+        AccountPtsDifference::TooLong { head_pts }
+    );
+    conn.batch_execute("RESET ROLE").unwrap();
+    diesel::sql_query("DELETE FROM ab_im.pts_messages WHERE partition_key = $1 AND pts = $2")
+        .bind::<Text, _>(&partition)
+        .bind::<BigInt, _>(head_pts)
+        .execute(&mut conn)
+        .unwrap();
+    conn.batch_execute("SET ROLE ab_im_app").unwrap();
+    for after_pts in [high + 29, high + 31] {
+        assert_eq!(
+            read_account_pts(&mut conn, &scope, after_pts, Some(2), &config).unwrap(),
+            AccountPtsDifference::TooLong { head_pts }
+        );
+    }
 }
 
 /// First sync reports the full-width device and account cursors in their authorized scopes.

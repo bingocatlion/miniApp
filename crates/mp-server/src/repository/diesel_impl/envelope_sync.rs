@@ -1,15 +1,177 @@
 //! PostgreSQL synchronization state for message envelope v2.
 
-use diesel::sql_types::{BigInt, Binary, Bool, Nullable, Text, Uuid};
+use diesel::sql_types::{BigInt, Binary, Bool, Integer, Nullable, Text, Uuid};
 use diesel::{PgConnection, QueryableByName, RunQueryDsl};
-use im_protocol::protocol::StateEntry;
+use im_protocol::protocol::{StateEntry, UkUpdate};
+use prost::Message;
 
 use super::TenantTx;
 use crate::repository::{AuthSessionScope, RepositoryError};
+use crate::updates::config::UpdatesConfig;
 use crate::updates::types::UpdatePartitionKey;
 
 const DEFAULT_SEQ_PAGE_SIZE: i32 = 500;
 const MAX_SEQ_PAGE_SIZE: i32 = 1000;
+const MAX_PTS_PAGE_SIZE: i32 = 1000;
+
+/// The next account PTS page or the head at which a fresh snapshot is required.
+#[derive(Debug, PartialEq)]
+pub enum AccountPtsDifference {
+    Page {
+        updates: Vec<UkUpdate>,
+        covered_pts: i64,
+        head_pts: i64,
+        has_more: bool,
+    },
+    TooLong {
+        head_pts: i64,
+    },
+}
+
+/// Reads a bounded page of persistent account updates for a verified authorization.
+pub fn read_account_pts(
+    conn: &mut PgConnection,
+    scope: &AuthSessionScope,
+    after_pts: i64,
+    limit: Option<i32>,
+    config: &UpdatesConfig,
+) -> Result<AccountPtsDifference, RepositoryError> {
+    if after_pts < 0 {
+        return Err(RepositoryError::Validation(
+            "PERSISTENT_TIMESTAMP_INVALID".into(),
+        ));
+    }
+    let limit = match limit.unwrap_or(0) {
+        0 => config.get_difference_page_size.clamp(1, MAX_PTS_PAGE_SIZE),
+        value if value < 0 => return Err(RepositoryError::Validation("LIMIT_INVALID".into())),
+        value => value.min(MAX_PTS_PAGE_SIZE),
+    };
+    let max_gap = config.max_pts_gap.max(0);
+    let partition_key = UpdatePartitionKey::User {
+        app_id: scope.app_id,
+        user_id: scope.user_id,
+    }
+    .to_db_key();
+    tracing::debug!(
+        app_id = scope.app_id,
+        after_pts,
+        limit,
+        "reading IM account PTS"
+    );
+
+    with_envelope_scope(conn, scope, |tx| {
+        // The head and bounded rows share the same PostgreSQL statement snapshot.
+        let rows = diesel::sql_query(
+            "WITH position AS (
+                 SELECT coalesce((
+                     SELECT counter_value FROM ab_im.pts_counters WHERE partition_key = $4
+                 ), 0) AS head_pts
+             )
+             SELECT p.head_pts, entry.pts, coalesce(entry.pts_count, 1) AS pts_count,
+                    coalesce(entry.message_data, ''::bytea) AS message_data
+             FROM position p
+             LEFT JOIN LATERAL (
+                 SELECT e.pts, e.pts_count, e.message_data
+                 FROM ab_im.pts_messages e
+                 WHERE e.tenant_id = $1 AND e.app_id = $2 AND e.user_id = $3
+                   AND e.partition_key = $4 AND e.pts > $5 AND e.pts <= p.head_pts
+                   AND p.head_pts <= $5::numeric + $6
+                 ORDER BY e.pts LIMIT $7
+             ) AS entry ON true
+             ORDER BY entry.pts",
+        )
+        .bind::<Uuid, _>(scope.tenant_id)
+        .bind::<BigInt, _>(scope.app_id)
+        .bind::<BigInt, _>(scope.user_id)
+        .bind::<Text, _>(partition_key)
+        .bind::<BigInt, _>(after_pts)
+        .bind::<BigInt, _>(max_gap)
+        .bind::<BigInt, _>(i64::from(limit) + 1)
+        .load::<AccountPtsRow>(tx)?;
+        let head_pts = rows
+            .first()
+            .map(|row| row.head_pts)
+            .ok_or_else(|| RepositoryError::Internal("missing IM account PTS head".into()))?;
+        if after_pts > head_pts {
+            return Err(RepositoryError::Validation("SYNC_POSITION_AHEAD".into()));
+        }
+        let needs_snapshot = || {
+            tracing::debug!(
+                app_id = scope.app_id,
+                after_pts,
+                head_pts,
+                "IM account PTS needs a snapshot"
+            );
+            AccountPtsDifference::TooLong { head_pts }
+        };
+        if head_pts - after_pts > max_gap {
+            return Ok(needs_snapshot());
+        }
+
+        let limit = limit as usize;
+        let has_more = rows.len() > limit;
+        let mut previous_end = None;
+        for (pts, width) in rows
+            .iter()
+            .filter_map(|row| row.pts.map(|pts| (pts, i64::from(row.pts_count))))
+        {
+            if !(1..=pts).contains(&width) {
+                return Ok(needs_snapshot());
+            }
+            let start = pts - width;
+            let connected = match previous_end {
+                Some(end) => start == end,
+                None => start <= after_pts,
+            };
+            if !connected {
+                return Ok(needs_snapshot());
+            }
+            previous_end = Some(pts);
+        }
+        if !has_more && previous_end.unwrap_or(after_pts) != head_pts {
+            return Ok(needs_snapshot());
+        }
+
+        let mut updates = Vec::with_capacity(rows.len().min(limit));
+        let mut covered_pts = after_pts;
+        for row in rows.into_iter().take(limit) {
+            if let Some(pts) = row.pts {
+                let update = UkUpdate::decode(row.message_data.as_slice()).map_err(|error| {
+                    tracing::debug!(app_id = scope.app_id, pts, %error, "invalid IM account PTS payload");
+                    RepositoryError::Internal("invalid IM account PTS payload".into())
+                })?;
+                updates.push(update);
+                covered_pts = pts;
+            }
+        }
+        tracing::debug!(
+            app_id = scope.app_id,
+            head_pts,
+            covered_pts,
+            has_more,
+            updates = updates.len(),
+            "read IM account PTS"
+        );
+        Ok(AccountPtsDifference::Page {
+            updates,
+            covered_pts,
+            head_pts,
+            has_more,
+        })
+    })
+}
+
+#[derive(QueryableByName)]
+struct AccountPtsRow {
+    #[diesel(sql_type = BigInt)]
+    head_pts: i64,
+    #[diesel(sql_type = Nullable<BigInt>)]
+    pts: Option<i64>,
+    #[diesel(sql_type = Integer)]
+    pts_count: i32,
+    #[diesel(sql_type = Binary)]
+    message_data: Vec<u8>,
+}
 
 /// The account's next state page or the head at which a new snapshot is required.
 pub enum AccountStateDifference {
