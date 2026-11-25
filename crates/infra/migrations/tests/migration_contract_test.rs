@@ -23,6 +23,31 @@ fn contract(seq: usize, present: &[&str], gone: &[&str]) {
     runner::check(&service_url()).expect("ready after up → down → up");
 }
 
+/// Device registration can lock live authority and issue tokens without cross-domain writes.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0036_device_registration_authority_contract_test() {
+    let lock = "mp_auth.lock_device_registration_host(uuid,uuid)";
+    let issue = "mp_dist.issue_manifest_token(uuid,uuid,uuid,bytea,timestamptz)";
+    contract(
+        36,
+        &[
+            &format!("(SELECT prosecdef AND proconfig @> ARRAY['search_path=pg_catalog'] FROM pg_proc WHERE oid = '{lock}'::regprocedure)"),
+            &format!("has_function_privilege('mp_auth_app', '{lock}', 'EXECUTE')"),
+            &format!("has_function_privilege('mp_auth_app', '{issue}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_dist_app', '{lock}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_auth_readonly', '{lock}', 'EXECUTE')"),
+            "NOT has_table_privilege('mp_auth_app', 'mp_dist.manifest_token', 'SELECT,INSERT,UPDATE')",
+            "NOT has_column_privilege('mp_auth_app', 'mp_identity.host_app', 'state', 'UPDATE')",
+        ],
+        &[
+            &format!("to_regprocedure('{lock}') IS NULL"),
+            &format!("NOT has_function_privilege('mp_auth_app', '{issue}', 'EXECUTE')"),
+            "to_regprocedure('mp_auth.revoke_device_manifest_credentials(uuid,uuid,uuid,timestamptz)') IS NOT NULL",
+        ],
+    );
+}
+
 /// Pre-authentication can read one wrapped host key without granting base-table access.
 #[test]
 #[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]

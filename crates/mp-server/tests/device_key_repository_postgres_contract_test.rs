@@ -13,7 +13,11 @@ use diesel::{
     Connection, PgConnection, QueryableByName, RunQueryDsl,
 };
 use mp_server::repository::{
-    diesel_impl::device_key::{DeviceKeyRepository, DeviceRegistration, DeviceScope},
+    diesel_impl::{
+        device_key::{DeviceKeyRepository, DeviceRegistration, DeviceScope},
+        device_session::{DeviceSessionProof, DeviceSessionRepository},
+        manifest_token::{ManifestTokenRepository, ManifestTokenStatus},
+    },
     RepositoryError,
 };
 use uuid::Uuid;
@@ -220,4 +224,122 @@ fn should_register_one_active_device_per_host_and_preserve_its_public_key() {
          ) AS ok"
     )).get_result::<Check>(&mut owner).unwrap();
     assert!(row_check.ok);
+}
+
+/// The first token, same-key registration and replacement are all scoped to the signed host.
+#[test]
+fn should_register_issue_and_replace_a_device_key_atomically() {
+    let url = pg_test_db::fresh_database_url("platform_device_registration");
+    let mut owner = PgConnection::establish(&url).unwrap();
+    let tenant_id = Uuid::now_v7();
+    let host_app_id = Uuid::now_v7();
+    let user_id = Uuid::now_v7();
+    owner
+        .batch_execute(&format!(
+            "INSERT INTO public.tenants (id,name,domain)
+               VALUES ('{tenant_id}','Register','device-registration.example');
+             INSERT INTO mp_identity.host_app (id,tenant_id,host_ref,name,platforms)
+               VALUES ('{host_app_id}','{tenant_id}','register-device-host','Register',ARRAY['web']);
+             INSERT INTO mp_auth.mp_user (id,tenant_id,user_ref,source)
+               VALUES ('{user_id}','{tenant_id}','device-registration-user','native');"
+        ))
+        .unwrap();
+    let mut conn = PgConnection::establish(&url).unwrap();
+    conn.batch_execute("SET ROLE mp_auth_app").unwrap();
+    let scope = DeviceScope {
+        tenant_id,
+        host_app_id,
+    };
+    let now = Utc.timestamp_micros(Utc::now().timestamp_micros()).unwrap();
+    let original_key = [0xa1; 32];
+    let replacement_key = [0xa2; 32];
+    let register = |conn: &mut PgConnection, public_key, now| {
+        DeviceKeyRepository::register_and_issue(
+            conn,
+            scope,
+            DeviceRegistration {
+                device_hash: &[0x34; 32],
+                public_key,
+                platform: "web",
+                sdk_version: "1.2",
+            },
+            now,
+        )
+    };
+    let first = register(&mut conn, &original_key, now).unwrap();
+    let id = first.device_key_id;
+    assert_eq!(first.manifest.expires_at, now + Duration::days(30));
+    assert!(first.manifest.token.expose().starts_with("mpmt_"));
+    owner
+        .batch_execute(&format!(
+            "UPDATE mp_auth.device_key SET user_id = '{user_id}' WHERE id = '{id}'"
+        ))
+        .unwrap();
+    let old_session = DeviceSessionRepository::issue(
+        &mut conn,
+        scope,
+        DeviceSessionProof {
+            device_key_id: id,
+            public_key: &original_key,
+            host_session_id: None,
+        },
+        now,
+    )
+    .unwrap();
+    let later = now + Duration::seconds(2);
+    let same = register(&mut conn, &original_key, later).unwrap();
+    assert_eq!(same.device_key_id, id);
+    assert_eq!(
+        DeviceSessionRepository::lookup(&mut conn, old_session.token.expose(), later)
+            .unwrap()
+            .unwrap()
+            .user_id,
+        Some(user_id)
+    );
+    let rollback = conn.transaction::<(), RepositoryError, _>(|conn| {
+        let changed = register(conn, &replacement_key, later)?;
+        assert_eq!(changed.device_key_id, id);
+        Err(RepositoryError::Validation("fixture outer rollback".into()))
+    });
+    assert!(matches!(rollback, Err(RepositoryError::Validation(_))));
+    assert!(
+        DeviceSessionRepository::lookup(&mut conn, old_session.token.expose(), later)
+            .unwrap()
+            .is_some()
+    );
+    let first_digest = first.manifest.token.hash();
+    let same_digest = same.manifest.token.hash();
+    assert!(matches!(
+        ManifestTokenRepository::lookup(&mut owner, &first_digest, later).unwrap(),
+        ManifestTokenStatus::Active(_)
+    ));
+
+    let changed = register(&mut conn, &replacement_key, later).unwrap();
+    assert_eq!(changed.device_key_id, id);
+    assert_eq!(changed.manifest.expires_at, later + Duration::days(30));
+    assert!(
+        DeviceSessionRepository::lookup(&mut conn, old_session.token.expose(), later)
+            .unwrap()
+            .is_none()
+    );
+    for digest in [first_digest, same_digest] {
+        assert_eq!(
+            ManifestTokenRepository::lookup(&mut owner, &digest, later).unwrap(),
+            ManifestTokenStatus::Revoked
+        );
+    }
+    assert!(matches!(
+        ManifestTokenRepository::lookup(&mut owner, &changed.manifest.token.hash(), later).unwrap(),
+        ManifestTokenStatus::Active(binding) if binding.device_key_id == id
+    ));
+    let state = diesel::sql_query(format!(
+        "SELECT (SELECT count(*) FROM mp_auth.device_key) = 1
+           AND (SELECT count(*) FROM mp_dist.manifest_token) = 3
+           AND (SELECT count(*) FROM mp_auth.revocation_job) = 1
+           AND EXISTS (SELECT 1 FROM mp_auth.device_key WHERE id = '{id}' AND user_id IS NULL
+                       AND state = 'active' AND public_key = decode(repeat('a2',32),'hex')) AS ok",
+    ))
+    .get_result::<Check>(&mut owner)
+    .unwrap();
+    assert!(state.ok);
 }

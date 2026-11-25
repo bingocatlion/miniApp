@@ -71,7 +71,9 @@
 - [x] 7.2 实现 `ManifestTokenRepository`（只存 hash、按设备索引）与签发函数；验证：CT-31 `manifest_token_repository_postgres_contract_test` 通过
   - 受限 PG17 登录的七项 CT-31 契约通过。覆盖只存摘要、首签和轮换随调用事务回滚、最多七天并存、同时间签发顺序、并发轮换、精确到期以及宿主和设备撤销。点查按单一摘要解析状态，HTTP 鉴权与签名接线在 11.1 和 11.7 跟踪。
 - [ ] 7.3 实现 `dist.device.register`（公钥与 platform 校验、三分支 upsert、同事务签发首个清单令牌）；验证：L2 `should_be_idempotent_when_same_public_key` 与 1001 用例通过
+  - 2026-11-25 仓储事务支持首签、同公钥和公钥替换。PG17 确认替换、级联撤销和新令牌可一起回滚，正式路由与参数校验继续跟踪。
 - [ ] 7.4 实现换公钥分支：原地更新、`user_id=NULL`、R4 令牌动作；验证：L2 `should_revoke_tokens_when_public_key_changes` 断言旧设备会话 3414、旧清单令牌 3404 `revoked`
+  - PG17 已验证旧设备会话不可解析、两枚旧清单令牌均为 revoked，以及新令牌仍绑定同一设备。HTTP 错误信封继续跟踪。
 - [ ] 7.5 实现 `oauth.device.challenge`（Redis `mp:devch:{challenge}` 60s、`device_unknown` 3400）；验证：L2 跨宿主设备用例返回 3400
 - [ ] 7.6 实现 `oauth.device.session`（Ed25519 校验 `challenge ‖ issuer`、GETDEL 一次性、3411 reason、`mpdv_` 24h）；验证：L2 挑战重用、61 秒超时、签名错误三个用例通过
 - [ ] 7.7 实现 `DeviceSession` 中间件（3414：吊销 / 过期 / 设备吊销 / 宿主会话失效）与 `oauth.session.me`；验证：L2 `should_return_3414_when_session_expired_by_1s` 通过

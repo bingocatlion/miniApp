@@ -197,6 +197,8 @@ body：`{device, sdk, dimina, os, events[{type, app_id, version_code, scene, ts,
 
 同事务签发清单令牌（§4.1）；返回 `{device_key_ref, manifest_token, manifest_token_expires_at}`。绑定用户时（`device:session` 带宿主 token 或原生登录成功）：统计该用户其他 `active` 且 `user_id = 该用户` 的设备数（不含本设备），≥ `tenant_plan.max_devices_per_user` → `DeviceLimitExceeded`（1206），用户需在"我的授权 / 设备"中移除旧设备。设备会话 token 由 `mp-auth` 签发（设备用私钥签 challenge，`mp-auth.md` §4）。
 
+`DeviceKeyRepository::register_and_issue` 使用当前租户和宿主的有效状态锁。设备写入、换公钥时的撤销和清单签发随事务一起提交。认证域可以调用清单签发函数，清单表由分发域管理。
+
 ## 11. `code2session` 兼容路径
 
 `POST /v1/dist/auth/code2session{app_id, app_secret, code}`：注意此接口由**开发者服务器**调用而非宿主，因此不走 HostSignature，改为 AppSecret 认证 + `oauth_client.ip_allowlist`（非空时校验来源 IP）。

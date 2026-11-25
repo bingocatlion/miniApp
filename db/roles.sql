@@ -186,6 +186,8 @@ GRANT USAGE ON SCHEMA mp_identity TO mp_auth_app;
 GRANT SELECT (id, tenant_id, state) ON mp_identity.host_app TO mp_auth_app;
 GRANT USAGE ON SCHEMA mp_dist TO mp_auth_app;
 GRANT SELECT (id, tenant_id, host_app_id, user_id, expires_at) ON mp_dist.host_session TO mp_auth_app;
+GRANT EXECUTE ON FUNCTION mp_dist.issue_manifest_token(uuid, uuid, uuid, bytea, timestamptz)
+  TO mp_auth_app;
 
 -- Pairwise subject mappings verify that each target belongs to the authenticated tenant.
 GRANT USAGE ON SCHEMA mp_miniapp, mp_developer TO mp_auth_app;
