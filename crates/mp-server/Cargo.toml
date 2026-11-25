@@ -19,7 +19,7 @@ diesel-backend = ["diesel", "database", "dep:parquet", "dep:tempfile"]
 # PostgreSQL stays the authoritative store. Select at runtime with DATABASE_BACKEND=scylla.
 scylla-backend = ["scylla", "database"]
 # Redis shared state: cache + cluster registry (multi-instance monolith).
-redis-cache = ["redis"]
+redis-cache = ["redis", "dep:mp-infra"]
 # Storage backends
 s3-storage = ["aws-sdk-s3", "aws-config"]
 # Node bus (optional): NATS only; in-memory/PG outbox otherwise.

@@ -16,9 +16,11 @@ use dashmap::DashMap;
 use futures_util::future::{ok, LocalBoxFuture, Ready};
 
 #[cfg(feature = "redis-cache")]
-use parking_lot::Mutex;
+use mp_infra::cache::{
+    CacheKeyspace, CacheOperationError, RedisSlidingWindow, SlidingWindowDecision,
+};
 #[cfg(feature = "redis-cache")]
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
 /// HTTP 限流配置。
 #[derive(Debug, Clone)]
@@ -382,20 +384,12 @@ impl HttpRateLimitBackend for UnavailableHttpRateLimitBackend {
 /// Redis 分布式限流后端（滑动窗口，Sorted Set）。
 #[cfg(feature = "redis-cache")]
 pub struct RedisHttpRateLimitBackend {
-    conn: Arc<Mutex<redis::Connection>>,
+    window: RedisSlidingWindow,
     key_prefix: String,
 }
 
 #[cfg(feature = "redis-cache")]
 impl RedisHttpRateLimitBackend {
-    /// 从 Redis 连接创建后端。
-    pub fn new(conn: redis::Connection, key_prefix: String) -> Self {
-        Self {
-            conn: Arc::new(Mutex::new(conn)),
-            key_prefix,
-        }
-    }
-
     /// 从环境变量创建：HTTP_RATE_LIMIT_REDIS_URL / REDIS_URL。
     pub fn from_env() -> Option<Self> {
         let redis_url = std::env::var("HTTP_RATE_LIMIT_REDIS_URL")
@@ -405,8 +399,14 @@ impl RedisHttpRateLimitBackend {
         let prefix = std::env::var("HTTP_RATE_LIMIT_REDIS_PREFIX")
             .unwrap_or_else(|_| "mp:http:ratelimit".to_string());
 
-        match redis::Client::open(redis_url).and_then(|c| c.get_connection()) {
-            Ok(conn) => Some(Self::new(conn, prefix)),
+        let window = CacheKeyspace::from_env()
+            .map_err(CacheOperationError::from)
+            .and_then(|keys| RedisSlidingWindow::connect(&redis_url, keys));
+        match window {
+            Ok(window) => Some(Self {
+                window,
+                key_prefix: format!("mp:{}", prefix.strip_prefix("mp:").unwrap_or(&prefix)),
+            }),
             Err(_) => {
                 tracing::warn!("Redis HTTP rate limiter connection unavailable");
                 None
@@ -418,57 +418,19 @@ impl RedisHttpRateLimitBackend {
 #[cfg(feature = "redis-cache")]
 impl HttpRateLimitBackend for RedisHttpRateLimitBackend {
     fn check(&self, key: &str, config: &HttpRateLimitConfig) -> RateLimitBackendResult {
-        let window_ms = (config.window.as_millis() as i64).max(1);
-        let now_ms = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis() as i64;
         let redis_key = format!("{}:{}", self.key_prefix, key);
-
-        let lua_script = r#"
-            local key = KEYS[1]
-            local now_ms = tonumber(ARGV[1])
-            local window_ms = tonumber(ARGV[2])
-            local max_req = tonumber(ARGV[3])
-            local ttl_s = tonumber(ARGV[4])
-
-            local cutoff = now_ms - window_ms
-            redis.call('ZREMRANGEBYSCORE', key, '-inf', cutoff)
-
-            local current = redis.call('ZCARD', key)
-            if current >= max_req then
-                local oldest = redis.call('ZRANGEBYSCORE', key, '-inf', '+inf', 'LIMIT', 0, 1)
-                local retry_ms = 0
-                if #oldest > 0 then
-                    retry_ms = tonumber(oldest[1]) + window_ms - now_ms
-                    if retry_ms < 0 then retry_ms = 0 end
-                end
-                return {1, retry_ms}
-            end
-
-            redis.call('ZADD', key, now_ms, now_ms .. ':' .. math.random(100000))
-            redis.call('EXPIRE', key, ttl_s)
-            return {0, max_req - current - 1}
-        "#;
-
-        let ttl_secs = (config.window.as_secs() + 1).max(1) as i64;
-        let mut conn = self.conn.lock();
-
-        let result: Result<(i64, i64), _> = redis::Script::new(lua_script)
-            .key(&redis_key)
-            .arg(now_ms)
-            .arg(window_ms)
-            .arg(config.max_requests as i64)
-            .arg(ttl_secs)
-            .invoke(&mut *conn);
-
-        match result {
-            Ok((0, remaining)) => RateLimitBackendResult::Allowed {
-                remaining: remaining.max(0) as u32,
+        match self.window.check(
+            &redis_key,
+            SystemTime::now(),
+            config.window,
+            config.max_requests,
+        ) {
+            Ok(SlidingWindowDecision::Allowed { remaining }) => RateLimitBackendResult::Allowed {
+                remaining,
                 limit: config.max_requests,
             },
-            Ok((_, retry_ms)) => RateLimitBackendResult::Limited {
-                retry_after: Duration::from_millis(retry_ms.max(1) as u64),
+            Ok(SlidingWindowDecision::Limited { retry_after }) => RateLimitBackendResult::Limited {
+                retry_after,
                 limit: config.max_requests,
             },
             Err(e) => {

@@ -5168,9 +5168,11 @@ dependencies = [
 name = "mp-infra"
 version = "0.1.0"
 dependencies = [
+ "parking_lot 0.12.5",
  "redis",
  "thiserror 1.0.69",
  "tokio",
+ "uuid",
 ]
 
 [[package]]

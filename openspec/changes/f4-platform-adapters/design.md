@@ -34,6 +34,8 @@
 
 `mp-infra` 的缓存入口用 `CacheKeyspace` 将逻辑键的第一个 `mp:` 替换为部署前缀。`CacheConnection` 检验键和 TTL 后才发送缓存写入。写入使用同一条 Redis 命令携带值和过期时间，避免分两条命令时留下永久键。
 
+HTTP 与协议网关的 Redis 限流共享 `RedisSlidingWindow`。它按部署前缀解析逻辑键，在一个 Redis 脚本里校验窗口、记录准入与设置过期时间。超额时根据最早请求的分数返回重试间隔。
+
 ### D-2 契约测试：按 trait 写一次、按后端工厂实例化
 
 每个 trait 一个 `tests/contract/<adapter>.rs` 测试体，函数签名 `async fn run_<adapter>_contract(factory: impl AdapterFactory)`，由 `rstest` `#[case]` 为每个已编译后端各实例化一次；外部依赖（MinIO、Redis 三模式、NATS、Typesense、Meilisearch、ClickHouse）用 f2 的 `test-env.sh run --` 随机端口容器。复用上游 `storage_parity_contract_test` 的模式。备选"每后端各写一套测试"正是上游漂移的来源，放弃。

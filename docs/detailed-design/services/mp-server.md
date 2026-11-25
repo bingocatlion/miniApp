@@ -96,6 +96,8 @@ actix `wrap` 逆序执行；下表按**执行顺序**（外 → 内）列出，�
 
 配置 Redis 限流但连接失败，或 Redis 在请求期报错时，limiter 使用进程内固定窗口；本机额度按 `floor(全局额度 / MP_INSTANCE_COUNT)` 计算。`MP_INSTANCE_COUNT` 是同一限流面的实例总数，默认为 1。恢复 Redis 后下一次请求自动回到共享后端。
 
+HTTP 和协议网关共用 `mp_infra::cache::RedisSlidingWindow`。脚本按有序集合分数清理旧请求并计算剩余重试时间，准入后在同一次执行中设置过期时间。`HTTP_RATE_LIMIT_REDIS_PREFIX` 和 `RATE_LIMIT_REDIS_PREFIX` 是逻辑前缀，会按 `REDIS_KEY_PREFIX` 映射到部署的 Redis 命名空间。升级时可设 `REDIS_KEY_PREFIX=mp:` 保持默认限流键的可见性。
+
 `RequestId`：读 `X-Request-Id`（必须 UUID v7，否则忽略并生成）→ 写入 `req.extensions()` 与响应头；错误响应由 `ErrorResponse.request_id` 带出 [参: `errors/mod.rs:272`]。
 
 ## 6. `AppState` 与 `app_data` 注入

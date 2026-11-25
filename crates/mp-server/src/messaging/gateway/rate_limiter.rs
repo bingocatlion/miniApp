@@ -10,7 +10,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 #[cfg(feature = "redis-cache")]
-use std::time::{SystemTime, UNIX_EPOCH};
+use mp_infra::cache::{
+    CacheKeyspace, CacheOperationError, RedisSlidingWindow, SlidingWindowDecision,
+};
+#[cfg(feature = "redis-cache")]
+use std::time::SystemTime;
 
 use log::warn;
 use parking_lot::Mutex;
@@ -95,7 +99,7 @@ pub struct RateLimiter {
     windows: Arc<Mutex<HashMap<RateLimitKey, WindowEntry>>>,
     /// Redis 连接（启用 redis-cache 且配置为 redis 时生效）
     #[cfg(feature = "redis-cache")]
-    redis_conn: Option<Arc<Mutex<redis::Connection>>>,
+    redis_window: Option<RedisSlidingWindow>,
     #[cfg(feature = "redis-cache")]
     redis_key_prefix: String,
 }
@@ -107,7 +111,7 @@ impl RateLimiter {
             method_overrides: HashMap::new(),
             windows: Arc::new(Mutex::new(HashMap::new())),
             #[cfg(feature = "redis-cache")]
-            redis_conn: None,
+            redis_window: None,
             #[cfg(feature = "redis-cache")]
             redis_key_prefix: "mp:gateway:ratelimit".to_string(),
         }
@@ -149,11 +153,16 @@ impl RateLimiter {
             .or_else(|_| std::env::var("REDIS_URL"))
             .unwrap_or_else(|_| "redis://127.0.0.1:6379".to_string());
 
-        match redis::Client::open(redis_url.clone()).and_then(|c| c.get_connection()) {
-            Ok(conn) => {
-                self.redis_conn = Some(Arc::new(Mutex::new(conn)));
-                self.redis_key_prefix = std::env::var("RATE_LIMIT_REDIS_PREFIX")
+        let window = CacheKeyspace::from_env()
+            .map_err(CacheOperationError::from)
+            .and_then(|keys| RedisSlidingWindow::connect(&redis_url, keys));
+        match window {
+            Ok(window) => {
+                self.redis_window = Some(window);
+                let prefix = std::env::var("RATE_LIMIT_REDIS_PREFIX")
                     .unwrap_or_else(|_| "mp:gateway:ratelimit".to_string());
+                self.redis_key_prefix =
+                    format!("mp:{}", prefix.strip_prefix("mp:").unwrap_or(&prefix));
             }
             Err(e) => {
                 warn!(
@@ -188,76 +197,18 @@ impl RateLimiter {
 
     #[cfg(feature = "redis-cache")]
     fn check_redis(&self, user_id: i64, method_id: i32) -> Option<RateLimitResult> {
-        let conn = self.redis_conn.as_ref()?;
+        let redis = self.redis_window.as_ref()?;
         let (window, max) = self.get_limits(method_id);
-        let window_ms = (window.as_millis() as i64).max(1);
-
-        let now_ms = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .ok()?
-            .as_millis() as i64;
-
-        // Single key per user+method, no bucket suffix (true sliding window)
         let key = format!("{}:{}:{}", self.redis_key_prefix, user_id, method_id);
-
-        let mut conn_guard = conn.lock();
-
-        // Lua sliding window: ZREMRANGEBYSCORE cleanup → ZCARD count → conditional ZADD
-        // Sorted set members are unique timestamps (with microsecond suffix to avoid collision)
-        let lua_script = r#"
-            local key = KEYS[1]
-            local now_ms = tonumber(ARGV[1])
-            local window_ms = tonumber(ARGV[2])
-            local max_req = tonumber(ARGV[3])
-            local ttl_s = tonumber(ARGV[4])
-
-            local cutoff = now_ms - window_ms
-            redis.call('ZREMRANGEBYSCORE', key, '-inf', cutoff)
-
-            local current = redis.call('ZCARD', key)
-            if current >= max_req then
-                local oldest = redis.call('ZRANGEBYSCORE', key, '-inf', '+inf', 'LIMIT', 0, 1)
-                local retry_ms = 0
-                if #oldest > 0 then
-                    retry_ms = tonumber(oldest[1]) + window_ms - now_ms
-                    if retry_ms < 0 then retry_ms = 0 end
-                end
-                return {1, retry_ms}
-            end
-
-            redis.call('ZADD', key, now_ms, now_ms .. ':' .. math.random(100000))
-            redis.call('EXPIRE', key, ttl_s)
-            return {0, max_req - current - 1}
-        "#;
-
-        let ttl_secs = (window.as_secs() + 1).max(1) as i64;
-
-        let result: Result<(i64, i64), _> = redis::Script::new(lua_script)
-            .key(&key)
-            .arg(now_ms)
-            .arg(window_ms)
-            .arg(max as i64)
-            .arg(ttl_secs)
-            .invoke(&mut *conn_guard);
-
-        let (status, value) = match result {
-            Ok(v) => v,
-            Err(e) => {
-                warn!(
-                    "Redis rate limiter script failed, fallback to memory: {}",
-                    e
-                );
-                return None;
+        match redis.check(&key, SystemTime::now(), window, max) {
+            Ok(SlidingWindowDecision::Allowed { .. }) => Some(RateLimitResult::Allowed),
+            Ok(SlidingWindowDecision::Limited { retry_after }) => {
+                Some(RateLimitResult::Limited { retry_after })
             }
-        };
-
-        if status == 0 {
-            Some(RateLimitResult::Allowed)
-        } else {
-            let retry_after_ms = value.max(1);
-            Some(RateLimitResult::Limited {
-                retry_after: Duration::from_millis(retry_after_ms as u64),
-            })
+            Err(error) => {
+                warn!("Redis rate limiter failed, fallback to memory: {error}");
+                None
+            }
         }
     }
 

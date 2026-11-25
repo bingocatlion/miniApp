@@ -45,7 +45,7 @@
 - [x] 5.1 `REDIS_URL` 必填校验与 standalone / sentinel / cluster 模式选择沿用上游 `RedisMode`；验证：L2 缺 `REDIS_URL` 启动失败、启动时 Redis 不可达仍 ready（degraded）两用例通过
   - 启用 Redis 时校验 URL 和模式。真实 API 进程与原生 Redis 的三种部署模式均通过断线和恢复验证，状态从 `degraded` 转为 `ok`，两次均返回 HTTP 200。
 - [ ] 5.2 包装层实现逻辑键 `mp:` → `REDIS_KEY_PREFIX` 替换、非 `mp:` 键拒绝、无 TTL 写入拒绝，并把上游直接 `redis::cmd` 调用点迁到包装层；验证：L0 前缀与拒绝用例通过，`cargo deny`/自定义 lint 断言 `mp-infra` 外无 `redis` 依赖
-  - 缓存键与 TTL 校验已接入 `mp-infra`，搜索投递和重建已改用同一个缓存入口。兼容 IM、其余直接调用和依赖门禁继续在本项跟踪。
+  - 缓存键与 TTL 校验已接入 `mp-infra`，搜索投递和重建已改用同一个缓存入口。HTTP 和协议网关已共用带过期时间的 Redis 滑动窗口。IM 持久化、其余直接调用和依赖门禁继续在本项跟踪。
 - [ ] 5.3 实现租户作用域访问器 `TenantCache::for_tenant(ctx)`（键 `mp:{tenant}:{domain}:…`）；验证：L0 租户 A 无法构造 `mp:B:` 键的用例通过
 - [ ] 5.4 读写失败回落与 `mp_cache_errors_total{op}` 指标；验证：L2 Redis 断开时读取发布快照类数据成功且计数增加
 - [ ] 5.5 三模式契约测试 `tests/contract/cache.rs`（依赖：f2 任务 4.3）（GET / SET EX / SET NX EX / DEL / EXPIRE / INCR / PUBLISH-SUBSCRIBE / 无永久键巡检）；验证：`test-env.sh run -- cargo test --features redis-cache --test cache_contract_test` 三模式全绿

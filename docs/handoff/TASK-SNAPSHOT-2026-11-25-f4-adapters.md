@@ -59,3 +59,5 @@
 2026-11-25 完成 5.2 的缓存策略与写入入口。RED 依次触发前缀、TTL 和发送校验桩。`mp-infra` 套件四项通过，验证默认和显式前缀、拒绝非法逻辑键、拒绝缺失或零 TTL，以及有效写入以同一条 Redis 命令设置物理键和值的过期时间。严格 Clippy 和 OpenSpec 校验通过。搜索与 IM 调用迁移及依赖门禁继续在 5.2 跟踪。
 
 2026-11-25 完成 5.2 的搜索接入。编译曾因磁盘不足中断，清理本任务已通过的旧可再生测试可执行文件后重跑，真正的 RED 在 Typesense 契约读到无前缀迁移结果 `None`。GREEN 的 11 项真实 PG17、Redis、Typesense 和 Meilisearch 契约验证新物理键、24 小时 TTL、重建重放、故障重试及别名恢复。`mp-infra` 四项与严格 Clippy、双搜索引擎相关目标严格 Clippy、默认编译及 OpenSpec 严格校验通过。现有部署可用 `REDIS_KEY_PREFIX=mp:` 核对并保留原物理键。IM 投递和序号需保留当前持久化契约，迁移方式与依赖门禁继续在 5.2 跟踪。F4 进度 42/63。 [BF-20261125-21](../bugfix/BugFix-20261125-search-cache-keyspace.md)
+
+2026-11-25 完成 5.2 的 Redis 限流接入。真实 Redis 的 RED 在共享窗口耗尽时得到 `Unavailable`。HTTP 与协议网关现共用 `mp-infra` 滑动窗口，从有序集合分数计算重试时间，准入与过期时间一起写入，并按部署配置转换物理键。带 IM 特性的两条 Redis 实测和两条故障回退用例全部通过。IM 构建因磁盘不足首次中断，回收本任务旧验证产物后重跑通过。`mp-infra` 四项、相关 IM 与 Redis 目标严格 Clippy、格式和 OpenSpec 校验通过。Cargo 元数据仍显示 `mp-server` 依赖 Redis，其他调用迁移和依赖门禁仍在 5.2 跟踪。F4 进度 42/63。 [BF-20261125-22](../bugfix/BugFix-20261125-redis-rate-window-score.md)

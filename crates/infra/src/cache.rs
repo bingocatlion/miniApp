@@ -6,6 +6,10 @@ use std::num::NonZeroU64;
 mod connection;
 #[cfg(feature = "redis")]
 pub use connection::{CacheClient, CacheConnection, CacheOperationError};
+#[cfg(feature = "redis")]
+mod sliding_window;
+#[cfg(feature = "redis")]
+pub use sliding_window::{RedisSlidingWindow, SlidingWindowDecision};
 
 /// The explicit expiration attached to a cache write.
 pub struct CacheTtl(NonZeroU64);
@@ -31,6 +35,22 @@ pub struct CacheKeyspace {
 }
 
 impl CacheKeyspace {
+    /// Resolves the deployment prefix from the server's environment settings.
+    pub fn from_env() -> Result<Self, CachePolicyError> {
+        use std::env::{var, VarError};
+
+        let mode = var("RUN_MODE").or_else(|error| match error {
+            VarError::NotPresent => Ok("development".into()),
+            _ => Err(CachePolicyError::InvalidPrefix),
+        })?;
+        let prefix = match var("REDIS_KEY_PREFIX") {
+            Ok(prefix) => Some(prefix),
+            Err(VarError::NotPresent) => None,
+            Err(_) => return Err(CachePolicyError::InvalidPrefix),
+        };
+        Self::new(&mode, prefix.as_deref())
+    }
+
     /// Resolves a cache keyspace from the run mode and optional configured prefix.
     pub fn new(run_mode: &str, prefix: Option<&str>) -> Result<Self, CachePolicyError> {
         let prefix = match prefix {
@@ -72,6 +92,8 @@ pub enum CachePolicyError {
     MissingTtl,
     #[error("cache TTL must be positive")]
     InvalidTtl,
+    #[error("cache expiration cannot be represented as a Redis timestamp")]
+    InvalidExpiry,
 }
 
 #[cfg(test)]
