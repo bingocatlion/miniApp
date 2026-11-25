@@ -122,6 +122,8 @@ let manifest = WithCredential::new(handler, verifier);
 | 本设备将命中的版本（§4 分桶）`min_dimina` 高于上报版本，且无可回落 stable | false | `dimina_too_old` | `keep` |
 | 其他 | true | — | — |
 
+判定函数 `services::launch_check::decide_launch` 接收实时鉴权得到的租户状态及租户范围内的发布快照。暂停租户先判定。比对 dimina 版本时，启动检查与清单服务共用同一套选槽和稳定版回落规则。
+
 3. `allowed=true`：签发启动票据 `launch_ticket = "mplt_" + base64url(32B)`，`mp_dist.launch_ticket(ticket_hash, tenant_id, miniapp_id, device_key_id, expires_at = now + 24h)`；返回 `{allowed:true, launch_ticket, ticket_expires_at, app_id, path, capabilities[], scopes[], allowed_domains{request[],upload[],download[],socket[]}}`（catalog §6、R43；SDK 运行期能力集与域名白名单的唯一来源）。`allowed=false` 时 `launch_ticket = null`。
 4. 票据用途（R28）：宿主把票据放进启动 query `__mpt`，JS 壳在每次桥调用 `data` 中带上，SDK 原生端用本地票据表反查 appId（`sdk/ext-bridge-protocol.md`）；服务端行用于审计与多进程宿主的反查校验，`ttl_cleaner` 在过期后 1 天删除。
 5. 离线：SDK 缓存最近一次结果 24h；`allowed=false` 的结果不过期（catalog §6）。
