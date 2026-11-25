@@ -31,6 +31,8 @@ mp-auth/src/
 - `GET /.well-known/openid-configuration`（`Cache-Control: max-age=300`）：`issuer`、`authorization_endpoint`（`{issuer}/oauth2/authorize`，注：非浏览器端点，SDK 原生调用）、`token_endpoint`、`introspection_endpoint`、`revocation_endpoint`、`userinfo_endpoint`、`jwks_uri`、`scopes_supported`（scope_catalog 减去租户 `disabled_scopes`）、`response_types_supported:["code"]`、`grant_types_supported:["authorization_code","refresh_token","client_credentials"]`、`code_challenge_methods_supported:["S256"]`、`token_endpoint_auth_methods_supported`（`auth_tier=enterprise` 时含 `private_key_jwt`）、`id_token_signing_alg_values_supported:["RS256"]`、`subject_types_supported:["pairwise"]`。
 - `GET /.well-known/jwks.json`：本租户 `signing_key` 中 `state ∈ {next, current}` 及 7 天内 `retired` 的 `public_jwk`。租户无专属密钥时使用平台共享密钥（`signing_key.tenant_id IS NULL`），`auth_tier=enterprise` 租户可生成专属密钥。
 
+SDK 和 IM 服务按 `kid` 从上述 JWKS 的 `keys` 数组读取平台设备证书公钥，设备证书旧公钥在轮换后保留满 24 小时。每个 issuer 使用自身可用的 OAuth RSA 公钥，并加入同一组平台设备证书公钥。可用 `curl -fsS https://auth.example.com/.well-known/jwks.json` 查询已激活 issuer。
+
 ## 4. 设备会话
 
 SDK 首次启动 `dist.device:register`（`mp-dist.md` §10）登记 Ed25519 公钥。获取设备会话：

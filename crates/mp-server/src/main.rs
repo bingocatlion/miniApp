@@ -1187,6 +1187,17 @@ async fn main() -> std::io::Result<()> {
             Arc::new(worker::SystemClock),
         ))
     });
+    #[cfg(feature = "diesel-backend")]
+    let jwks_runtime = db_pool
+        .clone()
+        .filter(|_| served_surfaces.contains(&roles::Surface::WellKnown))
+        .map(|pool| {
+            web::Data::new(surfaces::oauth_jwks::JwksRuntime::new(
+                pool,
+                Arc::new(worker::SystemClock),
+                app_config.oauth.platform_auth_base_domain.clone(),
+            ))
+        });
 
     let shutdown_timeout = app_config.shutdown.timeout_secs.min(15);
     let shutdown_drain = std::time::Duration::from_secs(app_config.shutdown.drain_secs);
@@ -1221,6 +1232,10 @@ async fn main() -> std::io::Result<()> {
         #[cfg(feature = "diesel-backend")]
         if let Some(verifier) = &device_session_verifier {
             app = app.app_data(verifier.clone());
+        }
+        #[cfg(feature = "diesel-backend")]
+        if let Some(runtime) = &jwks_runtime {
+            app = app.app_data(runtime.clone());
         }
         #[cfg(feature = "diesel-backend")]
         if let Some(runtime) = &manifest_runtime {

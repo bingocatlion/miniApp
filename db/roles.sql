@@ -195,6 +195,14 @@ GRANT USAGE ON SCHEMA mp_saas TO mp_auth_app;
 GRANT SELECT (tenant_id, kind, domain, state) ON mp_saas.tenant_domain TO mp_auth_app;
 GRANT SELECT (id, is_default, auth_tier, max_devices_per_user) ON mp_saas.tenant_plan TO mp_auth_app;
 
+-- Public key discovery can identify one exact issuer without a tenant GUC.
+DO $$
+BEGIN
+  IF to_regprocedure('mp_auth.resolve_oauth_issuer(text,text)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION mp_auth.resolve_oauth_issuer(text,text) TO mp_auth_app;
+  END IF;
+END $$;
+
 -- The async auth worker may revoke manifests only for an existing pending host job.
 DO $$
 BEGIN

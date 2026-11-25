@@ -23,6 +23,23 @@ fn contract(seq: usize, present: &[&str], gone: &[&str]) {
     runner::check(&service_url()).expect("ready after up → down → up");
 }
 
+/// Restricts anonymous issuer lookup to the auth application role.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0047_oauth_issuer_resolution_contract_test() {
+    let resolver = "mp_auth.resolve_oauth_issuer(text,text)";
+    contract(
+        47,
+        &[
+            &format!("(SELECT prosecdef AND proconfig @> ARRAY['search_path=pg_catalog'] FROM pg_proc WHERE oid = '{resolver}'::regprocedure)"),
+            &format!("has_function_privilege('mp_auth_app', '{resolver}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_auth_readonly', '{resolver}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_dist_app', '{resolver}', 'EXECUTE')"),
+        ],
+        &[&format!("to_regprocedure('{resolver}') IS NULL")],
+    );
+}
+
 /// Restricts device certificate authority resolution to the auth application role.
 #[test]
 #[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]

@@ -20,10 +20,14 @@ pub mod host_session;
 pub mod host_signature;
 pub mod idempotent;
 #[cfg(feature = "diesel-backend")]
+mod issuer_host;
+#[cfg(feature = "diesel-backend")]
 pub mod manifest;
 #[cfg(feature = "diesel-backend")]
 pub mod manifest_token;
 pub mod oauth;
+#[cfg(feature = "diesel-backend")]
+pub mod oauth_jwks;
 pub mod state;
 pub mod tenancy;
 
@@ -182,6 +186,11 @@ pub fn mount_all(surface: Surface, scope_prefix: &str, _cfg: &mut web::ServiceCo
         device_session::mount(_cfg, scope_prefix);
         #[cfg(feature = "redis-cache")]
         device_challenge::mount(_cfg, scope_prefix);
+        return;
+    }
+    #[cfg(feature = "diesel-backend")]
+    if surface == Surface::Oauth && scope_prefix == "/.well-known" {
+        oauth_jwks::mount(_cfg, scope_prefix);
         return;
     }
     tracing::debug!(

@@ -178,6 +178,8 @@ R8 在宿主状态变更事务中以 `host_app_suspended` 写入任务，范围�
 
 平台设备证书公钥沿用 `mp_auth.signing_key` 的平台级 `Ed25519` 行。显式激活新密钥时，仓储在同一事务内把旧 current 转为 retired 并记录 UTC 轮换时刻。并发操作通过数据库事务锁排序，同一当前密钥的重试保留原有激活时间。公钥输出采用 OKP JWK，`alg` 按 RFC 9864 使用 `Ed25519`，包含当前公钥和退役后 24 小时内的公钥。签发密钥引用只保留在受限仓储中。 [RFC 9864](https://www.rfc-editor.org/rfc/rfc9864.html#section-2.2)
 
+公钥通过已有匿名 `oauth.jwks` 方法发布。授权域沿用有效自定义域优先的规则。响应提供该 issuer 可用的 OAuth RSA 公钥和平台设备证书公钥。JWT 专属密钥存在时读取本租户范围，其他路径使用共享公钥。输出按 key 类型明确投影公开字段。
+
 ## Risks / Trade-offs
 
 - [Casbin 域迁移遗漏旧行导致权限丢失] → 无法映射即迁移失败（失败关闭）；CT-04 用旧格式 fixture 跑迁移后断言无非 UUID、非 `*` 域值。
