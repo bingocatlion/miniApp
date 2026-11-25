@@ -70,6 +70,7 @@ fn p2p_peer_rpc_register_list_get_and_unregister_are_auth_scoped() {
             &P2pPeerRegisterRequest {
                 peer: Some(peer(20, 2001, "endpoint-a")),
                 ttl_seconds: 60,
+                ..Default::default()
             }
             .encode_to_vec(),
         )

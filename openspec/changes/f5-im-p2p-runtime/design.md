@@ -80,6 +80,7 @@
 
 ### D11. P2P 证书认证接入
 - 注册：`p2p.peerRegister` 请求增加 `device_cert` 与 `endpoint_sig`（设备私钥对 `endpoint_id` 的签名），服务端调用 f3 的证书状态查询；信令转发前对双方证书查询状态（f3 契约要求）。
+- 沿用协议方法号 800001 及原字段编号 1、2。`device_cert` 使用 f3 的 base64url 证书原文并占用字段 3。`endpoint_sig` 是设备私钥对请求中 `endpoint_id` 的原始 UTF-8 字节生成的 64 字节 Ed25519 签名，占用字段 4。
 - 直连：SDK 侧在 iroh 连接建立后先交换证书与挑战签名（ALPN `mp-p2p/1` 首帧），校验通过才进入业务流；服务端不参与直连数据面。
 - 中继：默认使用 iroh 公共中继，F 结束前评估自建（`01-review-and-readiness.md` §5“iroh 中继是否自建”）。
 

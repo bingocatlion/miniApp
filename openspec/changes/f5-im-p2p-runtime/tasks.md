@@ -74,6 +74,7 @@
 - [x] 7.1 新增 `ab_im_p2p` 迁移（design D3）：`ab_im.p2p_peers`、`ab_im.p2p_mailbox_items` 带 `tenant_id`、`derive_tenant_id` 触发器与 RLS；P2P SQL 门禁只允许 `db/migrations/im/`；验证 `p2p_mailbox_schema_contract_test` 与 RLS 共有用例通过。依赖：任务 1.3
   - 2026-11-25 PG17 通过仓储、RLS 与旧数据升级合同，迁移锁覆盖 76 个 SQL 文件。应用角色在未设置租户、查询其他租户时均看不到对等端和邮箱数据。
 - [ ] 7.2 `p2p.peerRegister` 校验设备证书（签名、有效期、在线状态 `valid`、主体与连接一致）及 `endpoint_sig`；验证有效注册、签名无效、冒用证书三用例通过。依赖：f3 任务 10.1、10.2（设备证书签发与校验）
+  - 2026-11-26 协议请求已追加 `device_cert` 与 `endpoint_sig`。方法号、原字段编号和旧请求的解码兼容均通过 wire 契约。服务端验证与连接身份绑定继续跟踪。
 - [ ] 7.3 发现范围：只返回同租户同 `im_app_id` 对等端并标注 `same_user`，过期记录不可见，租户禁用 `p2p` 拒绝；验证对应 4 个用例通过
 - [ ] 7.4 信令经协议服务转发并在转发前查询双方证书状态，信令 TTL 60s、状态保留 24h，离线目标入邮箱；验证 `p2p_call_handler_test` 扩展的 ringing / rejected / revoked / 过期用例通过
 - [x] 7.5 `p2p.callGetIceServers` 读取 `P2P_CALL_*` 配置，未配 TURN 时清空凭据；验证 sanitized 用例通过

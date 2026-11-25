@@ -1,5 +1,29 @@
 use std::fs;
 
+use mp_im_protocol::protocol::P2pPeerRegisterRequest;
+use prost::Message;
+
+/// Proves the original peer and TTL tags and both proof fields survive a wire round trip.
+#[test]
+fn p2p_peer_registration_carries_device_certificate_and_endpoint_signature() {
+    let certificate = b"Y2Jvcg";
+    let signature = [0x42; 64];
+    let mut wire = vec![0x0a, 0, 0x10, 30, 0x1a, certificate.len() as u8];
+    wire.extend_from_slice(certificate);
+    wire.extend_from_slice(&[0x22, signature.len() as u8]);
+    wire.extend_from_slice(&signature);
+
+    let request = P2pPeerRegisterRequest::decode(wire.as_slice()).unwrap();
+    assert!(request.peer.is_some());
+    assert_eq!(request.ttl_seconds, 30);
+    assert_eq!(request.device_cert.as_bytes(), certificate);
+    assert_eq!(request.endpoint_sig, signature);
+    assert_eq!(request.encode_to_vec(), wire);
+    let legacy = P2pPeerRegisterRequest::decode(&wire[..4]).unwrap();
+    assert!(legacy.device_cert.is_empty());
+    assert!(legacy.endpoint_sig.is_empty());
+}
+
 fn extract_message_name(line: &str) -> Option<&str> {
     let trimmed = line.trim();
     if !trimmed.starts_with("message ") {

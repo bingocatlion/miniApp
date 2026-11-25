@@ -1327,6 +1327,8 @@ message E2eeGetDevicesResponse {
 message P2pPeerRegisterRequest {
   P2pDevicePeer peer = 1;
   int64 ttl_seconds = 2;
+  string device_cert = 3; // Platform certificate in its base64url wire representation.
+  bytes endpoint_sig = 4; // Raw Ed25519 signature of the UTF-8 endpoint_id.
 }
 message P2pPeerRegisterResponse {
   bool success = 1;
