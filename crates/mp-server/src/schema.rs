@@ -464,6 +464,7 @@ pub mod mp_auth {
             revision -> Int8,
             created_at -> Timestamptz,
             updated_at -> Timestamptz,
+            avatar_url -> Nullable<Text>,
         }
     }
 

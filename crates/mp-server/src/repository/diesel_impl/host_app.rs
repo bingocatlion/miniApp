@@ -66,7 +66,7 @@ struct AdminId {
 }
 
 /// Bind a credential as its real SQL value while masking it in query instrumentation.
-struct RedactedBind<'a, T: ?Sized>(&'a T);
+pub(super) struct RedactedBind<'a, T: ?Sized>(pub(super) &'a T);
 
 impl<T: ?Sized> fmt::Debug for RedactedBind<'_, T> {
     /// Printed by Diesel's query formatter when instrumentation is enabled.

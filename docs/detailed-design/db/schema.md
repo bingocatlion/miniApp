@@ -257,7 +257,7 @@ CREATE TABLE mp_auth.mp_user (
   user_ref text NOT NULL UNIQUE, source text NOT NULL CHECK (source IN ('host','native')),
   host_app_id uuid, host_user_id text,       -- source=host 时必填
   login_id text, login_id_kind text CHECK (login_id_kind IN ('phone','email')), password_hash text,  -- source=native
-  nickname text, avatar_file_id uuid, locale text, phone_e164 text, email text,
+  nickname text, avatar_file_id uuid, avatar_url text, locale text, phone_e164 text, email text,
   state text NOT NULL DEFAULT 'active' CHECK (state IN ('active','banned','deleted')), deleted_at timestamptz, revision bigint NOT NULL DEFAULT 1,
   UNIQUE (tenant_id, host_app_id, host_user_id), UNIQUE (tenant_id, login_id_kind, login_id));
 CREATE TABLE mp_auth.openid_mapping (user_id uuid NOT NULL REFERENCES mp_auth.mp_user(id), miniapp_id uuid NOT NULL, openid text NOT NULL UNIQUE, PRIMARY KEY (user_id, miniapp_id));

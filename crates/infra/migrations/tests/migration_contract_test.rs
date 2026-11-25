@@ -23,6 +23,29 @@ fn contract(seq: usize, present: &[&str], gone: &[&str]) {
     runner::check(&service_url()).expect("ready after up → down → up");
 }
 
+/// Hosts can persist avatars and issue scoped credentials through a narrow auth routine.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0038_host_user_session_contract_test() {
+    let issue = "mp_auth.issue_host_user_session(uuid,uuid,uuid,bytea,timestamptz,timestamptz)";
+    let avatar = "EXISTS (SELECT FROM pg_attribute WHERE attrelid = 'mp_auth.mp_user'::regclass
+                          AND attname = 'avatar_url' AND atttypid = 'text'::regtype AND NOT attisdropped)";
+    contract(
+        38,
+        &[
+            avatar,
+            &format!("(SELECT prosecdef AND proconfig @> ARRAY['search_path=pg_catalog'] FROM pg_proc WHERE oid = '{issue}'::regprocedure)"),
+            &format!("has_function_privilege('mp_auth_app', '{issue}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_dist_app', '{issue}', 'EXECUTE')"),
+            "NOT has_table_privilege('mp_auth_app', 'mp_dist.host_session', 'INSERT,UPDATE,DELETE')",
+        ],
+        &[
+            &format!("NOT {avatar}"),
+            &format!("to_regprocedure('{issue}') IS NULL"),
+        ],
+    );
+}
+
 /// Device registration can lock live authority and issue tokens without cross-domain writes.
 #[test]
 #[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]

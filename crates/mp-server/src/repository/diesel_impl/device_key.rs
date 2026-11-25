@@ -58,6 +58,19 @@ struct UpdatedDevice {
     id: Uuid,
 }
 
+/// Locks the active tenant and host while a scoped identity write is in progress.
+pub(super) fn lock_active_host(
+    conn: &mut PgConnection,
+    scope: DeviceScope,
+) -> Result<bool, RepositoryError> {
+    let authority =
+        diesel::sql_query("SELECT mp_auth.lock_device_registration_host($1, $2) AS active")
+            .bind::<SqlUuid, _>(scope.tenant_id)
+            .bind::<SqlUuid, _>(scope.host_app_id)
+            .get_result::<HostAuthority>(conn)?;
+    Ok(authority.active)
+}
+
 impl DeviceKeyRepository {
     /// Checks for an active device inside the authenticated tenant and host.
     pub fn is_active(
@@ -92,12 +105,7 @@ impl DeviceKeyRepository {
     ) -> Result<RegisteredDevice, RepositoryError> {
         TenantTx::run(conn, scope.tenant_id, |conn| {
             // Lock host before device, matching manifest issuance and rotation.
-            let authority =
-                diesel::sql_query("SELECT mp_auth.lock_device_registration_host($1, $2) AS active")
-                    .bind::<SqlUuid, _>(scope.tenant_id)
-                    .bind::<SqlUuid, _>(scope.host_app_id)
-                    .get_result::<HostAuthority>(conn)?;
-            if !authority.active {
+            if !lock_active_host(conn, scope)? {
                 return Err(RepositoryError::NotFound(
                     "active host in tenant scope".into(),
                 ));
