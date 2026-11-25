@@ -143,22 +143,26 @@ impl HostAppService {
 
 ## 9. HMAC 签名校验算法（分发面）
 
-[参: `hostim-conformance/src/signature.rs` `sign`/`verify`/`constant_time_eq`]，规范串改为本平台定义：
+宿主请求签名使用以下规范串。
 
 ```text
 canonical = METHOD ‖ "\n" ‖ path ‖ "\n" ‖ canonical_query ‖ "\n" ‖ ts ‖ "\n" ‖ hex(sha256(body))
-canonical_query = 按 key 字节序排序的 "k=v" 以 "&" 连接，v 为 RFC 3986 编码，排除 sign 参数；GET 的 body 为空串
-sign = hex(HMAC-SHA256(sign_key, canonical))
+canonical_query = 按解码后的 key 字节序稳定排序，再用 RFC 3986 编码 key 和 value，以 "&" 连接 "k=v"
+sign = lowercase_hex(HMAC-SHA256(sign_key, canonical))
 ```
 
-参数位置：终端 GET（清单、列表、搜索）用 query `host`、`ts`、`sign`（dimina 不能自定义 header）；服务端到服务端 POST 用头 `X-Host-Key`、`X-Host-Ts`、`X-Host-Sign`（api-conventions §6）。两种位置同一算法。
+签名保留路径的转义拼写和时间戳原文。GET 使用空 body 摘要，POST 使用原始 body 字节。查询解码将 `+` 视为空格，字面加号使用 `%2B`。规范串排除名为 `sign` 的参数。同名参数维持原有值顺序。参与签名的查询字段出现畸形转义或无效 UTF-8 时拒绝。
+
+列表和搜索 GET 使用查询参数 `host`、`ts`、`sign`。服务端 POST 使用 `X-Host-Key`、`X-Host-Ts`、`X-Host-Sign` 请求头。两者采用同一算法。清单 GET 使用 R26 的设备清单令牌。
+
+例如 `tag=b&q=a+b&sign=example&tag=a` 规范化为 `q=a%20b&tag=b&tag=a`。从仓库根目录运行 `scripts/dd/host-sign-vector.sh` 可用 OpenSSL 核对三个固定向量。 [签名向量](../../contracts/fixtures/host-sign-vectors.json)
 
 校验步骤（`HostSignatureMiddleware`）：
 
 1. 取 `host`/`X-Host-Key`；缺失 → `HostKeyInvalid`（3400）。
 2. `host_app_key` 查找（Redis 缓存 `mp:hostkey:{host_key}` 60s，只含 `key_id`、`tenant_id`、`host_app_id`、`state`、`environment`，**不含密钥**；吊销 / 轮换时主动删缓存；`sign_key` 由 `sign_key_enc` 经 KMS 解密后只放进程内缓存 5 分钟，按 `key_id` 索引，schema §4）：不存在或 `revoked` → `HostKeyInvalid`；`host_app.state=suspended` → `HostAppSuspended`（3403）；租户 `suspended` 时中间件只把状态写入 `HostContext`、不拒绝，由路由策略决定（ADR-0003）：`dist.launch.check` 返回 200 `allowed=false, reason=suspended`；清单返回 3301；其余路径 1301。
 3. 本中间件只用于 POST 接口与 `dist.apps.list` / `dist.search`；清单 GET 用 `mp-dist.md` §4.1 的清单令牌，可选 `ts&sign` 不强制校验。`ts` 必须是整数秒；`|now − ts| > HOST_SIGN_WINDOW_SECS(300)` → `SignatureInvalid`（3401，`details.reason=stale`）。
-4. 读 body（≤ 1 MiB，事件批次上限）计算 sha256；拼 canonical；HMAC 常量时间比较 [搬: `constant_time_eq`]；不符 → `SignatureInvalid`。
+4. 读 body（≤ 1 MiB，事件批次上限）计算 SHA-256，将请求变成规范串后用 HMAC 的常量时间校验比较签名。签名只接受 64 个小写十六进制字符，保证重放检查只有一种文本表示。校验失败返回 `SignatureInvalid`。
 5. 重放缓存：`SET mp:hostsig:{sign} 1 NX EX 600`；已存在 → `SignatureInvalid`（`details.reason=replay`）。Redis 不可用时**跳过重放检查并计数** `mp_host_sig_replay_check_skipped_total`（可用性优先，时间窗仍限制重放范围）。
 6. 注入 `HostContext`，更新 `last_used_at`（异步、每 key 每分钟最多一次）。
 

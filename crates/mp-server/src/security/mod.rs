@@ -2,6 +2,7 @@
 
 use uuid::Uuid;
 
+pub mod host_signature;
 pub mod isolation;
 pub mod kms;
 

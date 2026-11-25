@@ -54,7 +54,7 @@
 - **THEN** 响应 `code=3400`
 
 ### Requirement: 规范串与 HMAC 算法
-签名 SHALL 为 `hex(HMAC-SHA256(sign_key, METHOD + "\n" + path + "\n" + canonical_query + "\n" + ts + "\n" + hex(sha256(body))))`；`canonical_query` 为排除 `sign` 后按 key 字节序排序、值 RFC 3986 编码的 `k=v` 以 `&` 连接；GET 的 body 为空串。query 位置（`host`、`ts`、`sign`）与头位置（`X-Host-Key`、`X-Host-Ts`、`X-Host-Sign`）MUST 使用同一算法。
+签名 SHALL 为 `lowercase_hex(HMAC-SHA256(sign_key, METHOD + "\n" + path + "\n" + canonical_query + "\n" + ts + "\n" + lowercase_hex(sha256(body))))`。规范化查询时先按表单语义解码，排除 `sign`，按 key 的 UTF-8 字节序稳定排序，再对 key 和 value 进行 RFC 3986 编码。相同 key 的值 MUST 保持原序。路径和时间戳保留原文，GET 使用空 body。query 位置（`host`、`ts`、`sign`）与头位置（`X-Host-Key`、`X-Host-Ts`、`X-Host-Sign`）MUST 使用同一算法。
 
 #### Scenario: 与 openssl 对照
 - **WHEN** 以固定 method、path、query、ts、body 计算签名

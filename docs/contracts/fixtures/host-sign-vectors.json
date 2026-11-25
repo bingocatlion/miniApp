@@ -1,0 +1,35 @@
+[
+  {
+    "name": "get_query",
+    "key_bytes": [48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102],
+    "method": "GET",
+    "path": "/v1/dist/search",
+    "query": "tag=two&sign=discard&q=%E9%9B%AA+%2b%2F&tag=one&ts=1795587000&host=hk_fixture&empty",
+    "timestamp": "1795587000",
+    "body": "ignored GET body",
+    "canonical": "GET\n/v1/dist/search\nempty=&host=hk_fixture&q=%E9%9B%AA%20%2B%2F&tag=two&tag=one&ts=1795587000\n1795587000\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "signature": "0fbaf1bb77cd4edfa241f803627a4e17d7fd90cc2f2ffb33141ed6b786c767cd"
+  },
+  {
+    "name": "post_headers",
+    "key_bytes": [48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102],
+    "method": "POST",
+    "path": "/v1/dist/events:batch",
+    "query": "tag=b&sort=updated&cursor=a%2bb&tag=a&empty&n%26m=x%3Dy",
+    "timestamp": "1795587100",
+    "body": "{\"events\":[{\"type\":\"launch\"}]}",
+    "canonical": "POST\n/v1/dist/events:batch\ncursor=a%2Bb&empty=&n%26m=x%3Dy&sort=updated&tag=b&tag=a\n1795587100\ndb5427f76d9dd58a2c09e70f8d93bb2c3d8babebc86a098ac0b3609bfc254088",
+    "signature": "166f41668e2cd65feebb981136a05adbcc87dc4a9364f9c1025f88d5e15afaf3"
+  },
+  {
+    "name": "post_empty",
+    "key_bytes": [48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102],
+    "method": "POST",
+    "path": "/v1/dist/test%2Fpath",
+    "query": "%73ign=discard&sign=also-discard",
+    "timestamp": "1795587200",
+    "body": "",
+    "canonical": "POST\n/v1/dist/test%2Fpath\n\n1795587200\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "signature": "425495f102d55b10826b34cd0a356f7900c57b748a34d469f78eb9e987f6a2f7"
+  }
+]
