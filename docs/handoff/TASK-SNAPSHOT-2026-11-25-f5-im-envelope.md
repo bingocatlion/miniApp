@@ -63,3 +63,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `handle_wire2_message` 在加密响应成功入队后尝试记录收件箱覆盖位置。只有同连接的会话和设备、匹配请求与宿主、成功解码并且覆盖位置合法时才推进。
 - RED 在 `observe the enqueued inbox response` 断言失败。协议库 429 项和信封合同 3 项通过。测试覆盖失败响应、错请求、错宿主、错误编码、超上界和旧版同步响应。
 - 当前启用门控继续由网关处理。9.3 仍需联接首次同步、增量 RPC 和可用身份下的收件箱方法。
+
+## 2026-11-25 · 3.1 平台 IM 身份表
+
+- IM 迁移 `0102_mp_im_identity` 建立 `mp_im.user_map`、`mp_im.miniapp_bot`、`mp_im.session`。既有角色脚本仅在 schema 存在时配置 IM 域权限，复用统一 `ab.tenant_id` RLS。
+- RED 在 `mp_im.user_map` 缺失检查失败。PG17 全量迁移用例 31 项通过，包含 core-only 无 IM schema、迁移就绪、三表无租户与跨租户隔离、写入角色和只读权限。哈希锁检查 70 个 SQL 文件。
+- F5 完成 4/58。优先接入宿主启用和平台授权，随后可将已验证的收件箱及同步存储接入正式 v2 RPC。

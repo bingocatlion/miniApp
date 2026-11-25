@@ -45,7 +45,7 @@ mp-im/                      # crate 整体 optional：mp-server 的 feature im =
 
 P0 搬迁第一刀：原 `crates/backend` 中 IM 代码只加 `#[cfg(feature = "im")]`，不删除（架构 §R），P7 前再移动到 `mp-im` crate。
 
-## 2b. 新增表（迁移 0100+，仅 feature im）
+## 2b. 平台 IM 表（迁移 0102，仅 feature im）
 
 ```sql
 CREATE SCHEMA IF NOT EXISTS mp_im;
@@ -57,7 +57,7 @@ CREATE TABLE mp_im.session (id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), t
   last_message_at timestamptz, UNIQUE (miniapp_id, user_id, kind));
 ```
 
-全部带 `tenant_id NOT NULL`，自动纳入 `rls.sql`。推送凭据不在本 schema：使用 `mp_identity.push_credential`（schema §4，属主 `mp-identity`，本模块只读）。
+三表通过 `tenant_id` 自动纳入 `rls.sql`。IM 迁移启用时由统一角色脚本授予 `mp_im_app` 写权限、`mp_im_readonly` 读权限与 `mp_im_worker` 的 worker 权限。推送凭据由 `mp_identity.push_credential` 持有，IM 模块只读。
 
 ## 3. 身份映射
 

@@ -16,13 +16,17 @@ DO $$
 DECLARE
   d text;
   r text;
-  domains constant text[] := ARRAY['platform', 'saas', 'identity', 'developer', 'miniapp', 'review', 'release', 'dist',
-                                   'auth', 'search', 'analytics', 'audit', 'notify', 'file'];
+  domains text[] := ARRAY['platform', 'saas', 'identity', 'developer', 'miniapp', 'review', 'release', 'dist',
+                          'auth', 'search', 'analytics', 'audit', 'notify', 'file'];
   kept constant text[] := ARRAY['tenants', 'users', 'routers', 'casbin_rule', 'files', 'auth_refresh_sessions', 'auth_session_outbox'];
   kept_writer constant text[] := ARRAY['mp_saas_app', 'mp_identity_app', 'mp_identity_app', 'mp_identity_app', 'mp_file_app',
                                        'mp_identity_app', 'mp_identity_app'];
   i int;
 BEGIN
+  IF to_regnamespace('mp_im') IS NOT NULL THEN
+    domains := array_append(domains, 'im');
+  END IF;
+
   FOREACH r IN ARRAY ARRAY['mp_migrator', 'mp_ops_readonly'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
       BEGIN
