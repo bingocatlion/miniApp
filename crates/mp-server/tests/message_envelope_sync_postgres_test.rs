@@ -1,7 +1,7 @@
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
 
-use std::sync::Barrier;
+use std::sync::{Arc, Barrier};
 
 use diesel::connection::SimpleConnection;
 use diesel::{Connection, PgConnection};
@@ -13,10 +13,9 @@ use mp_server::repository::{AuthSessionScope, RepositoryError};
 use mp_server::updates::types::UpdatePartitionKey;
 use uuid::Uuid;
 
-/// First sync reports the full-width device and account cursors in their authorized scopes.
-#[test]
-fn first_sync_returns_wide_positions_in_scope() {
-    let url = pg_test_db::fresh_database_url("envelope_initial_positions");
+/// Seeds the same account and device positions through separate tenant and host partitions.
+fn first_sync_fixture(label: &str, device_id: i64) -> (String, Uuid, Uuid) {
+    let url = pg_test_db::fresh_database_url(label);
     let mut conn = PgConnection::establish(&url).unwrap();
     let tenant = Uuid::now_v7();
     let foreign = Uuid::now_v7();
@@ -38,13 +37,22 @@ fn first_sync_returns_wide_positions_in_scope() {
          VALUES ('{pts_key}', {high} + 33), ('{other_user_pts}', 3),
                 ('{other_host_pts}', 5), ('{foreign_pts}', 7);
          INSERT INTO ab_im.im_device_qts (tenant_id, app_id, user_id, device_id, last_qts, acked_qts)
-         VALUES ('{tenant}', 7, 10, 11, {high} + 24, {high} + 17),
-                ('{tenant}', 7, 20, 11, 3, 2),
-                ('{tenant}', 9, 10, 11, 5, 4),
-                ('{foreign}', 8, 10, 11, 7, 6);
-         SET ROLE ab_im_app;"
+         VALUES ('{tenant}', 7, 10, {device_id}, {high} + 24, {high} + 17),
+                ('{tenant}', 7, 20, {device_id}, 3, 2),
+                ('{tenant}', 9, 10, {device_id}, 5, 4),
+                ('{foreign}', 8, 10, {device_id}, 7, 6);"
     ))
     .unwrap();
+    (url, tenant, foreign)
+}
+
+/// First sync reports the full-width device and account cursors in their authorized scopes.
+#[test]
+fn first_sync_returns_wide_positions_in_scope() {
+    let (url, tenant, foreign) = first_sync_fixture("envelope_initial_positions", 11);
+    let mut conn = PgConnection::establish(&url).unwrap();
+    conn.batch_execute("SET ROLE ab_im_app").unwrap();
+    let high = 1_i64 << 32;
     let identity = AuthSessionScope {
         tenant_id: tenant,
         app_id: 7,
@@ -114,6 +122,205 @@ fn first_sync_returns_wide_positions_in_scope() {
         begin_envelope_sync(&mut conn, &wrong_tenant),
         Err(RepositoryError::Validation(_))
     ));
+}
+
+/// Dispatches getState through the authenticated wire2 registry with and without v2 negotiation.
+#[tokio::test]
+async fn negotiated_get_state_reads_postgres_positions_and_records_the_baseline() {
+    use diesel::r2d2::{ConnectionManager, Pool};
+    use im_protocol::protocol::{
+        api_response, updates_state, ApiMethodId, ApiRequest, UpdatesGetStateResponse,
+    };
+    use im_protocol::server::{
+        InMemoryServerStorage, MessageServer, ServerConfig, ServerKeyManager,
+    };
+    use im_protocol::wire2::control::{ClientAuth, ClientOffer, MESSAGE_ENVELOPE_V2};
+    use im_protocol::wire2::session::DefaultAcceptPolicy;
+    use im_protocol::wire2::{
+        ClientEndpoint, ClientHandshakeConfig, SealingConnection, ServerKeySet, TransportKind,
+    };
+    use mp_server::messaging::{
+        update_state::UpdateStateManager, updates_handlers::UpdatesGetStateHandler,
+    };
+    use mp_server::updates::{config::UpdatesConfig, manager::UpdatesManager};
+    use prost::Message;
+
+    let client_key = [0x52; 32];
+    let device_id = im_protocol::wire2::device_id_for_static_key(
+        &im_protocol::wire2::keys::x25519_public(&client_key),
+    );
+    let (url, tenant, _) = first_sync_fixture("envelope_get_state_rpc", device_id);
+    let separator = if url.contains('?') { '&' } else { '?' };
+    let app_url = format!("{url}{separator}options=-c%20role%3Dab_im_app");
+    let pool = Pool::builder()
+        .max_size(2)
+        .connection_timeout(std::time::Duration::from_secs(3))
+        .build(ConnectionManager::<PgConnection>::new(app_url))
+        .unwrap();
+    let manager = Arc::new(UpdatesManager::with_config(
+        Arc::new(UpdateStateManager::new()),
+        UpdatesConfig::default(),
+    ));
+    let now = im_protocol::wire2::channel::now_us();
+    let keys = ServerKeyManager::new(ServerKeySet::single_active([0x21; 32], now - 1));
+    keys.set_accept_policy(Arc::new(DefaultAcceptPolicy {
+        capabilities: vec![MESSAGE_ENVELOPE_V2.to_owned()],
+        ..Default::default()
+    }));
+    let mut server = MessageServer::with_key_manager(
+        Arc::new(InMemoryServerStorage::new()),
+        ServerConfig::default(),
+        keys,
+    );
+    server.rpc_server_mut().register_handler(Box::new(
+        UpdatesGetStateHandler::new(Arc::clone(&manager)).with_envelope_pool(pool.clone()),
+    ));
+    let request = ApiRequest {
+        request_id: 1,
+        method_id: ApiMethodId::ApiUpdatesGetstate as i32,
+        app_id: 7,
+        ..Default::default()
+    };
+
+    for (connection_id, protocol_session_id, v2) in
+        [("envelope-legacy", 20, false), ("envelope-v2", 21, true)]
+    {
+        let key_manager = server.key_manager();
+        let (mut client, init) = ClientEndpoint::connect(
+            ClientHandshakeConfig {
+                server_key: key_manager.pinned_key().unwrap(),
+                app_ref: "app_test".into(),
+                client_build: "envelope-postgres-test".into(),
+                transport: TransportKind::Wss,
+                client_static_private: client_key,
+                offer: ClientOffer {
+                    capabilities: if v2 {
+                        vec![MESSAGE_ENVELOPE_V2.to_owned()]
+                    } else {
+                        vec![]
+                    },
+                    ..Default::default()
+                },
+                rekey: Default::default(),
+            },
+            ClientAuth::default(),
+        )
+        .unwrap();
+        let mut endpoint = key_manager.endpoint(TransportKind::Wss);
+        let (_, response) = endpoint.on_frame(&init, now).unwrap();
+        let (_, finish) = client.on_frame(&response[0]).unwrap();
+        endpoint.on_frame(&finish[0], now).unwrap();
+        let sink = SealingConnection::new(
+            GetStateTestConnection(connection_id),
+            endpoint.session().unwrap(),
+        );
+        server
+            .register_device_connection(device_id, sink)
+            .await
+            .unwrap();
+
+        let scope = AuthSessionScope {
+            tenant_id: tenant,
+            app_id: 7,
+            user_id: 10,
+            device_id,
+            protocol_session_id,
+            auth_session_id: Uuid::now_v7(),
+        };
+        server
+            .bind_authenticated_connection(
+                connection_id,
+                device_id,
+                protocol_session_id,
+                scope.user_id,
+                scope.app_id,
+                scope.auth_session_id.to_string(),
+                tenant.to_string(),
+            )
+            .unwrap();
+        let response = server
+            .dispatch_connection_request(
+                connection_id,
+                device_id,
+                protocol_session_id,
+                request.clone(),
+            )
+            .await;
+        assert!(response.success, "{response:?}");
+        let Some(api_response::Result::Data(bytes)) = response.result else {
+            panic!("missing getState data");
+        };
+        let state = UpdatesGetStateResponse::decode(bytes.as_slice()).unwrap();
+        let Some(updates_state::Kind::UpdatesState(legacy)) = state.result.unwrap().kind else {
+            panic!("missing legacy getState result");
+        };
+        assert_eq!(
+            has_sync_baseline(&mut pool.get().unwrap(), &scope).unwrap(),
+            v2
+        );
+        assert_eq!(legacy.has_im_state, v2);
+        if v2 {
+            let positions = state.sync_state.expect("negotiated v2 sync state");
+            let high = 1_i64 << 32;
+            assert_eq!(
+                (positions.pts, positions.seq, positions.qts),
+                (high + 33, high + 28, high + 17)
+            );
+        } else {
+            assert!(state.sync_state.is_none());
+        }
+    }
+
+    server
+        .rpc_server_mut()
+        .register_handler(Box::new(UpdatesGetStateHandler::new(manager)));
+    let unavailable = server
+        .dispatch_connection_request(
+            "envelope-v2",
+            device_id,
+            21,
+            ApiRequest {
+                request_id: 2,
+                ..request
+            },
+        )
+        .await;
+    assert!(!unavailable.success);
+    let Some(api_response::Result::Error(error)) = unavailable.result else {
+        panic!("missing getState storage error");
+    };
+    assert_eq!(error.code, 503);
+    assert!(error.message.ends_with("IM_ENVELOPE_SYNC_UNAVAILABLE"));
+}
+
+/// Bearer used by the test's actual Noise session and authenticated request dispatcher.
+struct GetStateTestConnection(&'static str);
+
+#[async_trait::async_trait]
+impl im_protocol::transport::Connection for GetStateTestConnection {
+    async fn send(&mut self, _data: &[u8]) -> im_protocol::error::ProtocolResult<()> {
+        unreachable!("getState has no unsolicited pushes in this fixture")
+    }
+
+    async fn receive(&mut self) -> im_protocol::error::ProtocolResult<Vec<u8>> {
+        unreachable!("the fixture drives handshake and RPC frames directly")
+    }
+
+    async fn close(&mut self) -> im_protocol::error::ProtocolResult<()> {
+        Ok(())
+    }
+
+    fn is_connected(&self) -> bool {
+        true
+    }
+
+    fn connection_id(&self) -> String {
+        self.0.to_owned()
+    }
+
+    fn remote_addr(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Verifies one persisted baseline per authorization, including concurrent first sync and resume.

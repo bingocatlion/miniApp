@@ -5,7 +5,7 @@ use prost::Message;
 
 use im_protocol::error::{ProtocolError, ProtocolResult};
 use im_protocol::protocol::{
-    input_channel, ApiMethodId, InputChannel, InputExtendedChannelCtor,
+    input_channel, updates_state, ApiMethodId, InputChannel, InputExtendedChannelCtor, SyncState,
     UpdatesGetChannelDifferenceRequest, UpdatesGetChannelDifferenceResponse,
     UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse, UpdatesGetStateResponse,
 };
@@ -31,8 +31,6 @@ fn record_updates_request_observability(started_at: Instant, slow_request_ms: u6
 }
 
 #[cfg(test)]
-use im_protocol::protocol::updates_state;
-#[cfg(test)]
 use im_protocol::protocol::{dialog, UpdatesChannelDifference, UpdatesDifference, UpdatesState};
 
 fn normalized_context_app_id(context: &RpcContext) -> i64 {
@@ -44,11 +42,70 @@ fn normalized_context_app_id(context: &RpcContext) -> i64 {
 
 pub struct UpdatesGetStateHandler {
     updates_manager: Arc<UpdatesManager>,
+    #[cfg(feature = "diesel-backend")]
+    envelope_pool: Option<crate::db::DbPool>,
 }
 
 impl UpdatesGetStateHandler {
+    /// Builds the legacy state handler, with v2 storage supplied by the IM runtime.
     pub fn new(updates_manager: Arc<UpdatesManager>) -> Self {
-        Self { updates_manager }
+        Self {
+            updates_manager,
+            #[cfg(feature = "diesel-backend")]
+            envelope_pool: None,
+        }
+    }
+
+    /// Adds the PostgreSQL pool used to establish the v2 synchronization baseline.
+    #[cfg(feature = "diesel-backend")]
+    pub fn with_envelope_pool(mut self, pool: crate::db::DbPool) -> Self {
+        self.envelope_pool = Some(pool);
+        self
+    }
+
+    /// Reads the three positions in the authenticated tenant scope and records its baseline.
+    #[cfg(feature = "diesel-backend")]
+    fn envelope_state(&self, context: &RpcContext) -> ProtocolResult<SyncState> {
+        use crate::messaging::auth_handlers::auth_session_scope_from_context;
+        use crate::repository::diesel_impl::envelope_sync::begin_envelope_sync;
+        use crate::repository::RepositoryError;
+
+        let scope = auth_session_scope_from_context(context)?;
+        let pool = self
+            .envelope_pool
+            .as_ref()
+            .ok_or_else(envelope_unavailable)?;
+        let mut conn = pool.get().map_err(|_| envelope_unavailable())?;
+        let positions = begin_envelope_sync(&mut conn, &scope).map_err(|error| match error {
+            RepositoryError::Validation(_) | RepositoryError::NotFound(_) => {
+                ProtocolError::RpcError {
+                    code: 401,
+                    message: "IM_ENVELOPE_SYNC_SCOPE_INVALID".to_owned(),
+                }
+            }
+            _ => envelope_unavailable(),
+        })?;
+        Ok(SyncState {
+            pts: positions.pts,
+            seq: positions.seq,
+            qts: positions.acked_qts,
+            date: chrono::Utc::now().timestamp(),
+        })
+    }
+
+    /// Reports unavailable v2 storage on builds without the PostgreSQL backend.
+    #[cfg(not(feature = "diesel-backend"))]
+    fn envelope_state(&self, _context: &RpcContext) -> ProtocolResult<SyncState> {
+        Err(envelope_unavailable())
+    }
+}
+
+/// Report a storage failure without exposing database details in the RPC response.
+fn envelope_unavailable() -> ProtocolError {
+    tracing::debug!("IM envelope sync storage unavailable");
+    ProtocolError::RpcError {
+        code: 503,
+        message: "IM_ENVELOPE_SYNC_UNAVAILABLE".to_owned(),
     }
 }
 
@@ -66,13 +123,22 @@ impl RpcHandler for UpdatesGetStateHandler {
 
         tracing::info!(method = "updates.getState", "updates audit");
 
-        let state = self
+        let mut state = self
             .updates_manager
             .compute_get_state_protocol(app_id, user_id, device_id);
+        let sync_state = if context.message_envelope_v2() {
+            let positions = self.envelope_state(context)?;
+            if let Some(updates_state::Kind::UpdatesState(legacy)) = &mut state.kind {
+                legacy.has_im_state = true;
+            }
+            Some(positions)
+        } else {
+            None
+        };
 
         let response = UpdatesGetStateResponse {
             result: Some(state),
-            sync_state: None,
+            sync_state,
         };
         Ok(response.encode_to_vec())
     }

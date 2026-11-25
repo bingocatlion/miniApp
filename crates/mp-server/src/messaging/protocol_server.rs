@@ -762,9 +762,13 @@ impl ProtocolServer {
             let rpc_server = server.rpc_server_mut();
 
             // ── Updates handlers (直接注册到 RpcServer) ──
-            rpc_server.register_handler(Box::new(UpdatesGetStateHandler::new(
-                self.updates_manager.clone(),
-            )));
+            let get_state = UpdatesGetStateHandler::new(self.updates_manager.clone());
+            #[cfg(feature = "diesel-backend")]
+            let get_state = match self.device_profile_pool.clone() {
+                Some(pool) => get_state.with_envelope_pool(pool),
+                None => get_state,
+            };
+            rpc_server.register_handler(Box::new(get_state));
             rpc_server.register_handler(Box::new(UpdatesGetDifferenceHandler::new(
                 self.updates_manager.clone(),
             )));

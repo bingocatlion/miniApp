@@ -150,13 +150,13 @@ InitConnection 从已认证的 RPC 上下文取得租户、app、用户与设备
 
 消息信封 v2 的 `begin_envelope_sync` 使用已认证授权范围读取账号 `pts`、`seq` 和设备 `acked_qts`，并在同一租户事务建立首次同步基线。`pts` 按现有宿主与账号分区从 `pts_counters` 读取。设备已确认 `qts=17`，队列最新位置是 `qts=24` 时，首次同步给出 17，客户端从该位置继续补齐。新设备的确认位置为 0，账号的 `pts` 和 `seq` 按同一宿主和用户共享。相同授权会话换连接后沿用既有基线。
 
-`UpdatesGetStateResponse` 的 `result` 保持字段 1。字段 2 `sync_state` 为协商信封 v2 后的 64 位位置预留。它可以表达例如 `seq=4294967324` 的账号位置。现有处理器继续只发送字段 1，v2 读数随能力协商接入。
+`UpdatesGetStateResponse` 的 `result` 使用字段 1。已认证且协商信封 v2 的连接还会收到字段 2 `sync_state`，其中 `seq` 可以表达 `4294967324` 等 64 位账号位置。处理器在发送前通过 IM PostgreSQL 池读取这三个位置并建立授权基线，存储不可用时返回 `503 IM_ENVELOPE_SYNC_UNAVAILABLE`。
 
 具备授权范围的主连接在成功入队含 `sync_state` 的 `updates.getState` 响应后，用其中的 `qts` 初始化本连接的已投递位置。后续收件箱页只推进该位置。重试 `getState` 沿用当前连接的已投递位置。
 
 客户端和服务端通过当前连接的 `SessionHandle::has_capability` 查询 wire2 握手选中的能力。默认策略取客户端提出的能力和服务端支持能力的交集。重新建立连接时，以本次握手的选择为准。
 
-信封 v2 的 wire2 能力名为 `im.envelope.v2`。服务端从实际加密连接登记这一选择，绑定认证会话后通过 `RpcContext::message_envelope_v2` 提供给处理器。同一设备的其他连接各自读取本次握手结果。宿主能力投放和处理器后续接线按 F5 9.3、9.5 继续实现。
+信封 v2 的 wire2 能力名为 `im.envelope.v2`。服务端从实际加密连接登记这一选择，绑定认证会话后通过 `RpcContext::message_envelope_v2` 提供给处理器。同一设备的其他连接各自读取本次握手结果。宿主能力投放和续拉确认按 F5 9.3、9.5 继续实现。
 
 ## 7a. 会话生命周期
 
