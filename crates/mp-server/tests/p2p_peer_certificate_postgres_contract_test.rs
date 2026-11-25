@@ -9,14 +9,16 @@ use chrono::{DateTime, Utc};
 use diesel::{
     connection::SimpleConnection,
     r2d2::{ConnectionManager, Pool},
-    Connection, PgConnection,
+    sql_types::Bool,
+    Connection, PgConnection, QueryableByName, RunQueryDsl,
 };
 use ed25519_dalek::{Signer, SigningKey};
 use im_protocol::{
     protocol::{
-        ApiMethodId, P2pDevicePeer, P2pEndpointInfo, P2pPeerGetEndpointRequest,
-        P2pPeerGetEndpointResponse, P2pPeerListRequest, P2pPeerListResponse,
-        P2pPeerRegisterRequest, P2pPeerRegisterResponse,
+        ApiMethodId, P2pDevicePeer, P2pEndpointInfo, P2pMailboxGetStateRequest,
+        P2pMailboxGetStateResponse, P2pMailboxItem, P2pMailboxPutBatchRequest,
+        P2pMailboxPutBatchResponse, P2pPeerGetEndpointRequest, P2pPeerGetEndpointResponse,
+        P2pPeerListRequest, P2pPeerListResponse, P2pPeerRegisterRequest, P2pPeerRegisterResponse,
     },
     rpc_context::RpcContext,
     wire2::control::error_code,
@@ -36,9 +38,11 @@ use mp_server::{
             method_registry::MethodRegistry,
             rate_limiter::{RateLimitConfig, RateLimiter},
         },
+        p2p_mailbox_handlers::register_p2p_mailbox_handlers,
         p2p_peer_handlers::register_p2p_peer_handlers,
     },
     p2p::{
+        mailbox::{DieselP2pMailboxStore, P2pMailboxService},
         peer::{DieselP2pPeerStore, P2pPeerService},
         peer_certificate::PostgresPeerRegistrationAuthority,
     },
@@ -50,6 +54,7 @@ use mp_server::{
 };
 use prost::Message;
 use serde::Deserialize;
+use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 struct FixedClock(DateTime<Utc>);
@@ -59,6 +64,28 @@ impl Clock for FixedClock {
     fn now(&self) -> DateTime<Utc> {
         self.0
     }
+}
+
+#[derive(QueryableByName)]
+struct SenderLockProbe {
+    #[diesel(sql_type = Bool)]
+    waiting: bool,
+}
+
+/// Waits for the in-flight mailbox authorization to reach the device row lock.
+fn waiting_for_revocation(conn: &mut PgConnection) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        let query = diesel::sql_query(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
+               AND wait_event_type = 'Lock' AND query LIKE 'SELECT mp_im.authorize_mailbox_sender%') AS waiting",
+        );
+        if query.get_result::<SenderLockProbe>(conn).unwrap().waiting {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    false
 }
 
 #[derive(Deserialize)]
@@ -213,6 +240,12 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
         Arc::new(RateLimiter::new(RateLimitConfig::default())),
         Arc::new(GatewayAuditLogger::new()),
     );
+    register_p2p_mailbox_handlers(
+        &mut registry,
+        Arc::new(P2pMailboxService::new(
+            DieselP2pMailboxStore::new(pool.clone()).unwrap(),
+        )),
+    );
     register_p2p_peer_handlers(
         &mut registry,
         store,
@@ -235,6 +268,28 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
             .request_id(1)
             .method_id(method_id)
             .build()
+    };
+    let put_method = ApiMethodId::ApiP2pMailboxputbatch as i32;
+    let mailbox_put = |item_id: &str, sender_tenant| {
+        registry.handle_request(
+            &context(put_method, sender_tenant),
+            put_method,
+            &P2pMailboxPutBatchRequest {
+                items: vec![P2pMailboxItem {
+                    item_id: item_id.into(),
+                    app_id: 401,
+                    sender_account_id: 501,
+                    sender_device_id: 601,
+                    target_account_id: 501,
+                    target_device_id: 601,
+                    created_at: 10,
+                    expires_at: 2_000_000_000_000,
+                    encrypted_payload: vec![1],
+                    ..Default::default()
+                }],
+            }
+            .encode_to_vec(),
+        )
     };
     let endpoint = vectors.endpoint_id.as_str();
     let signature = hex::decode(vectors.endpoint_signature_hex).unwrap();
@@ -403,22 +458,88 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
             "{declined:?}"
         );
     }
+    for denied in [
+        mailbox_put("disabled-p2p", tenant),
+        mailbox_put("wrong-tenant", Uuid::new_v4()),
+    ] {
+        assert!(
+            matches!(
+                denied,
+                Err(ProtocolError::RpcError {
+                    code: error_code::PERMISSION_DENIED,
+                    ..
+                })
+            ),
+            "{denied:?}"
+        );
+    }
     owner
         .batch_execute(&format!(
             "DELETE FROM mp_saas.tenant_settings WHERE tenant_id='{tenant}'"
         ))
         .unwrap();
     assert_eq!(list().len(), 1);
-    assert!(DeviceKeyRepository::revoke(
-        &mut owner,
-        DeviceScope {
-            tenant_id: tenant,
-            host_app_id: host
-        },
-        device,
-        now,
-    )
-    .unwrap());
+    let delivered = mailbox_put("active-device", tenant).unwrap();
+    assert!(
+        P2pMailboxPutBatchResponse::decode(delivered.as_slice())
+            .unwrap()
+            .success
+    );
+    let mut observer = PgConnection::establish(&url).unwrap();
+    let concurrent = std::thread::scope(|scope| {
+        let (attempt, blocked) = owner
+            .transaction::<_, diesel::result::Error, _>(|conn| {
+                assert!(DeviceKeyRepository::revoke(
+                    conn,
+                    DeviceScope {
+                        tenant_id: tenant,
+                        host_app_id: host
+                    },
+                    device,
+                    now,
+                )
+                .unwrap());
+                let attempt = scope.spawn(|| mailbox_put("concurrent-revocation", tenant));
+                Ok((attempt, waiting_for_revocation(&mut observer)))
+            })
+            .unwrap();
+        let outcome = attempt.join().unwrap();
+        assert!(
+            blocked,
+            "mailbox authorization should wait on the device revoke: {outcome:?}"
+        );
+        outcome
+    });
+    for denied in [concurrent, mailbox_put("revoked-device", tenant)] {
+        assert!(
+            matches!(
+                denied,
+                Err(ProtocolError::RpcError {
+                    code: error_code::PERMISSION_DENIED,
+                    ..
+                })
+            ),
+            "{denied:?}"
+        );
+    }
+    let state_method = ApiMethodId::ApiP2pMailboxgetstate as i32;
+    let state_bytes = registry
+        .handle_request(
+            &context(state_method, tenant),
+            state_method,
+            &P2pMailboxGetStateRequest {
+                app_id: 401,
+                account_id: 501,
+                device_id: 601,
+            }
+            .encode_to_vec(),
+        )
+        .unwrap();
+    let state = P2pMailboxGetStateResponse::decode(state_bytes.as_slice())
+        .unwrap()
+        .state
+        .unwrap();
+    assert_eq!(state.pending_count, 1);
     let revoked = sign_certificate(
         &signer,
         DeviceCertificateClaims {

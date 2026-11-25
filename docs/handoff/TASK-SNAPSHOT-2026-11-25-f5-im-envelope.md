@@ -176,4 +176,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 ## 2026-11-26 · F3 共享证书契约接入
 
 - P2P 注册以 F3 提供的四份公开证书样本验收，保留篡改设备与用户映射、错误端点证明、策略变更及吊销覆盖。证书与邮箱 PostgreSQL 契约本地严格命令 7 项通过，Rust CI 的 IM feature job 已配置这两个目标。远端 Rust workflow 当前停用。F5 保持 12/58。 [证书样本](../contracts/fixtures/device-certificate-vectors.json)
+
+## 2026-11-26 · 7.7 邮箱写入的实时设备状态
+
+- 受限 PostgreSQL 写入在同一事务确认当前发送方绑定和 P2P 策略。`pg_stat_activity` 观察到并发发送等待设备行锁，R4 提交后并发及后续写入均返回码 2，任务保留吊销前的唯一记录。外部租户及禁用 P2P 时也拒绝批次。 [BF-20261126-09](../bugfix/BugFix-20261126-p2p-mailbox-sender-revocation.md)
+- 对等端自动清理、在线失效通知及证书失效继续跟踪。F5 保持 12/58。
 - f3 7.1 已交付设备密钥、日分区会话仓储和 R4 撤销事务。正式凭据签发的设备会话 HTTP 流程仍由 f3 7.5 至 7.7 跟踪。

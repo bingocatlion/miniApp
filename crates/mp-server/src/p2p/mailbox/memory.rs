@@ -41,6 +41,15 @@ impl MemoryP2pMailboxStore {
 
 #[async_trait]
 impl P2pMailboxStore for MemoryP2pMailboxStore {
+    /// Uses the authenticated request identity in the non-persistent development store.
+    async fn put_platform_batch(
+        &self,
+        _tenant_id: uuid::Uuid,
+        items: Vec<P2pMailboxItem>,
+    ) -> P2pMailboxResult<()> {
+        self.put_batch(items).await
+    }
+
     /// Checks the final usage under the same lock as the batch write.
     async fn put_batch(&self, items: Vec<P2pMailboxItem>) -> P2pMailboxResult<()> {
         let policy = P2pMailboxQuotaPolicy::default();

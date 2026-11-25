@@ -10,8 +10,9 @@ use super::{P2pMailboxItem, P2pMailboxPullQuery, P2pMailboxState};
 use async_trait::async_trait;
 use diesel::connection::{Connection, SimpleConnection};
 use diesel::r2d2::{ConnectionManager, PooledConnection};
-use diesel::sql_types::{BigInt, Integer, Text};
+use diesel::sql_types::{BigInt, Bool, Integer, Text, Uuid as SqlUuid};
 use diesel::{sql_query, QueryableByName, RunQueryDsl};
+use uuid::Uuid;
 
 use crate::db::{DbConnection, DbPool};
 use crate::repository::{
@@ -76,6 +77,12 @@ struct ItemIdRow {
 struct DeviceUsage {
     #[diesel(sql_type = BigInt)]
     bytes: i64,
+}
+
+#[derive(QueryableByName)]
+struct SenderAuthority {
+    #[diesel(sql_type = Bool)]
+    allowed: bool,
 }
 
 impl From<diesel::result::Error> for P2pMailboxError {
@@ -151,18 +158,24 @@ impl DieselP2pMailboxStore {
         }
         Ok(())
     }
+
+    /// Validates and sorts items ahead of the write transaction and its account locks.
+    fn prepare_batch(items: &mut [P2pMailboxItem]) -> P2pMailboxResult<P2pMailboxQuotaPolicy> {
+        let policy = P2pMailboxQuotaPolicy::default();
+        for item in items.iter() {
+            Self::validate_item(item)?;
+            policy.check_item(item)?;
+        }
+        items.sort_by_key(|item| (item.app_id, item.target_account_id));
+        Ok(policy)
+    }
 }
 
 #[async_trait]
 impl P2pMailboxStore for DieselP2pMailboxStore {
     /// Checks committed usage under an account lock and rolls back the whole batch on overage.
     async fn put_batch(&self, mut items: Vec<P2pMailboxItem>) -> P2pMailboxResult<()> {
-        let policy = P2pMailboxQuotaPolicy::default();
-        for item in &items {
-            Self::validate_item(item)?;
-            policy.check_item(item)?;
-        }
-        items.sort_by_key(|item| (item.app_id, item.target_account_id));
+        let policy = Self::prepare_batch(&mut items)?;
         self.run_blocking("p2p mailbox put_batch", move |store| {
             let mut conn = store.connection()?;
             conn.build_transaction().read_committed().run(|conn| {
@@ -180,6 +193,50 @@ impl P2pMailboxStore for DieselP2pMailboxStore {
                     })?;
                 }
                 Ok(())
+            })
+        })
+        .await
+    }
+
+    /// Locks the current device binding before any platform mailbox write in the same transaction.
+    async fn put_platform_batch(
+        &self,
+        tenant_id: Uuid,
+        mut items: Vec<P2pMailboxItem>,
+    ) -> P2pMailboxResult<()> {
+        let policy = Self::prepare_batch(&mut items)?;
+        let Some(first) = items.first() else {
+            return Ok(());
+        };
+        let (app_id, account_id, device_id) = (
+            first.app_id,
+            first.sender_account_id,
+            first.sender_device_id,
+        );
+        if items.iter().any(|item| {
+            (item.app_id, item.sender_account_id, item.sender_device_id)
+                != (app_id, account_id, device_id)
+        }) {
+            return Err(P2pMailboxError::SenderDenied);
+        }
+        self.run_blocking("p2p platform mailbox put_batch", move |store| {
+            let mut conn = store.connection()?;
+            conn.build_transaction().read_committed().run(|conn| {
+                TenantTx::run_with(conn, tenant_id, |conn| {
+                    authorize_platform_sender(conn, tenant_id, app_id, account_id, device_id)?;
+                    for group in items
+                        .chunk_by(|left, right| left.target_account_id == right.target_account_id)
+                    {
+                        write_account_batch(
+                            conn,
+                            app_id,
+                            group[0].target_account_id,
+                            group,
+                            policy,
+                        )?;
+                    }
+                    Ok(())
+                })
             })
         })
         .await
@@ -321,6 +378,34 @@ impl P2pMailboxStore for DieselP2pMailboxStore {
         })
         .await
     }
+}
+
+/// Checks the current tenant binding and takes a shared lock against a concurrent device revoke.
+fn authorize_platform_sender(
+    conn: &mut DbConnection,
+    tenant: Uuid,
+    app: i64,
+    account: i64,
+    device: i64,
+) -> P2pMailboxResult<()> {
+    let authority = sql_query("SELECT mp_im.authorize_mailbox_sender($1,$2,$3,$4) AS allowed")
+        .bind::<SqlUuid, _>(tenant)
+        .bind::<BigInt, _>(app)
+        .bind::<BigInt, _>(account)
+        .bind::<BigInt, _>(device)
+        .get_result::<SenderAuthority>(conn)
+        .map_err(|_| {
+            tracing::warn!("platform mailbox sender lookup failed");
+            P2pMailboxError::SenderAuthorityUnavailable
+        })?;
+    tracing::debug!(
+        allowed = authority.allowed,
+        "platform mailbox sender checked"
+    );
+    authority
+        .allowed
+        .then_some(())
+        .ok_or(P2pMailboxError::SenderDenied)
 }
 
 /// Serializes writes for one account, then checks the resulting usage before releasing its lock.

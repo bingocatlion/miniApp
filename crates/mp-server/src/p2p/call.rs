@@ -1442,6 +1442,8 @@ fn map_mailbox_error(error: P2pMailboxError) -> P2pCallError {
         P2pMailboxError::InvalidItem(message) | P2pMailboxError::QuotaExceeded(message) => {
             P2pCallError::InvalidRequest(message)
         }
+        P2pMailboxError::SenderDenied => P2pCallError::Forbidden(error.to_string()),
+        P2pMailboxError::SenderAuthorityUnavailable => P2pCallError::Storage(error.to_string()),
         P2pMailboxError::Storage(message) => P2pCallError::Storage(message),
     }
 }

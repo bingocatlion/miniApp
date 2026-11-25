@@ -24,6 +24,15 @@ where
         self.store.put_batch(items).await
     }
 
+    /// Stores a platform batch under the sender's current binding and tenant policy.
+    pub async fn put_platform_batch(
+        &self,
+        tenant_id: uuid::Uuid,
+        items: Vec<P2pMailboxItem>,
+    ) -> P2pMailboxResult<()> {
+        self.store.put_platform_batch(tenant_id, items).await
+    }
+
     /// Return mailbox state for one target device.
     pub async fn get_state(
         &self,

@@ -11,6 +11,10 @@ pub enum P2pMailboxError {
     InvalidItem(String),
     #[error("mailbox quota exceeded: {0}")]
     QuotaExceeded(String),
+    #[error("platform mailbox sender is not active in this app")]
+    SenderDenied,
+    #[error("platform mailbox sender authority is unavailable")]
+    SenderAuthorityUnavailable,
     #[error("mailbox storage error: {0}")]
     Storage(String),
 }
@@ -19,6 +23,15 @@ pub enum P2pMailboxError {
 #[async_trait]
 pub trait P2pMailboxStore: Clone + Send + Sync + 'static {
     async fn put_batch(&self, items: Vec<P2pMailboxItem>) -> P2pMailboxResult<()>;
+
+    /// Writes a batch from one platform connection after checking its live sender binding.
+    async fn put_platform_batch(
+        &self,
+        _tenant_id: uuid::Uuid,
+        _items: Vec<P2pMailboxItem>,
+    ) -> P2pMailboxResult<()> {
+        Err(P2pMailboxError::SenderAuthorityUnavailable)
+    }
 
     async fn get_state(
         &self,

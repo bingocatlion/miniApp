@@ -65,6 +65,14 @@ fn map_mailbox_error(error: P2pMailboxError) -> ProtocolError {
     match error {
         P2pMailboxError::InvalidItem(message) => ProtocolError::RpcError { code: 400, message },
         P2pMailboxError::QuotaExceeded(message) => ProtocolError::RpcError { code: 429, message },
+        P2pMailboxError::SenderDenied => ProtocolError::RpcError {
+            code: error_code::PERMISSION_DENIED,
+            message: error.to_string(),
+        },
+        P2pMailboxError::SenderAuthorityUnavailable => ProtocolError::RpcError {
+            code: error_code::UNAVAILABLE,
+            message: error.to_string(),
+        },
         P2pMailboxError::Storage(message) => ProtocolError::InternalError(message),
     }
 }
@@ -190,13 +198,18 @@ where
 
     fn handle_put_batch(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let request = decode_request::<P2pMailboxPutBatchRequest>(params)?;
+        let tenant = context
+            .tenant_id()
+            .map(uuid::Uuid::parse_str)
+            .transpose()
+            .map_err(|_| map_mailbox_error(P2pMailboxError::SenderDenied))?;
         let mut items = Vec::with_capacity(request.items.len());
         let mut accepted_item_ids = Vec::with_capacity(request.items.len());
 
         for proto_item in request.items {
             let mut item = proto_to_domain(proto_item)?;
             item.app_id = context_app_id(context, item.app_id)?;
-            if context.tenant_id().is_some() {
+            if tenant.is_some() {
                 authorize_mailbox_device(context, item.sender_account_id, item.sender_device_id)?;
             }
             if item.item_id.trim().is_empty() {
@@ -214,7 +227,11 @@ where
             request_id = context.request_id(),
             "p2p mailbox put batch"
         );
-        block_on_mailbox(self.service.put_batch(items))?;
+        if let Some(tenant) = tenant {
+            block_on_mailbox(self.service.put_platform_batch(tenant, items))?;
+        } else {
+            block_on_mailbox(self.service.put_batch(items))?;
+        }
         Ok(P2pMailboxPutBatchResponse {
             success: true,
             accepted_item_ids,
