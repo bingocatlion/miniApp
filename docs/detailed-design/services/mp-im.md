@@ -154,6 +154,8 @@ InitConnection 从已认证的 RPC 上下文取得租户、app、用户与设备
 
 具备授权范围的主连接在成功入队含 `sync_state` 的 `updates.getState` 响应后，用其中的 `qts` 初始化本连接的已投递位置。后续收件箱页只推进该位置。重试 `getState` 沿用当前连接的已投递位置。
 
+客户端和服务端通过当前连接的 `SessionHandle::has_capability` 查询 wire2 握手选中的能力。默认策略取客户端提出的能力和服务端支持能力的交集。重新建立连接时，以本次握手的选择为准。
+
 ## 7a. 会话生命周期
 
 | from | 动作 | to | 副作用 |

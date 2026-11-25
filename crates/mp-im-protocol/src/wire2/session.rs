@@ -108,6 +108,7 @@ pub struct EstablishedSession {
     reassembler: Reassembler,
     authenticated: bool,
     compression: bool,
+    capabilities: Vec<String>,
     max_concurrent: u32,
     pending_max_concurrent: u32,
     closed: Option<WireError>,
@@ -148,6 +149,7 @@ impl EstablishedSession {
         compression: bool,
         push_window: u32,
         max_concurrent: u32,
+        capabilities: Vec<String>,
         now: Instant,
     ) -> Self {
         Self {
@@ -156,6 +158,7 @@ impl EstablishedSession {
             reassembler: Reassembler::new(),
             authenticated: false,
             compression,
+            capabilities,
             max_concurrent,
             pending_max_concurrent: defaults::PENDING_MAX_CONCURRENT_REQUESTS,
             closed: None,
@@ -195,6 +198,13 @@ impl EstablishedSession {
     /// Whether zstd was negotiated.
     pub fn compression_negotiated(&self) -> bool {
         self.compression
+    }
+
+    /// Return whether this connection's handshake selected the capability.
+    pub(super) fn has_capability(&self, name: &str) -> bool {
+        self.capabilities
+            .iter()
+            .any(|capability| capability == name)
     }
 
     /// Current inbound message limits.
@@ -824,6 +834,7 @@ impl ClientHandshake {
             zstd,
             defaults::PUSH_WINDOW,
             defaults::MAX_CONCURRENT_REQUESTS,
+            accept.capabilities.clone(),
             Instant::now(),
         );
         tracing::info!(target: "im_protocol::wire2", server_key_id = %hex::encode(self.config.server_key.key_id), compression = zstd, "wire2 client handshake complete");
@@ -1049,6 +1060,7 @@ impl ServerHandshake {
             accept.compression == Compression::Zstd as i32,
             push_window,
             max_concurrent,
+            accept.capabilities,
             Instant::now(),
         );
         tracing::info!(target: "im_protocol::wire2", app_ref = %init.prologue.app_ref, push_window, "wire2 server handshake complete");

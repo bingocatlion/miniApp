@@ -96,6 +96,11 @@ impl SessionHandle {
         self.session.lock().set_authenticated(authenticated);
     }
 
+    /// Whether the capability was selected for this connection's wire2 handshake.
+    pub fn has_capability(&self, name: &str) -> bool {
+        self.session.lock().has_capability(name)
+    }
+
     /// Fatal error that closed the session, if any.
     pub fn closed(&self) -> Option<WireError> {
         self.session.lock().closed().cloned()

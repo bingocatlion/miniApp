@@ -3,6 +3,7 @@
 use super::control::{
     session_state, wakeup_reason, ClientAuth, ClientOffer, Compression, ServerAccept, Status,
 };
+use super::endpoint::SessionHandle;
 use super::frame::{self, FrameType};
 use super::keys::{x25519_public, PinnedServerKey, ServerKeySet};
 use super::message::{Fields, MessageKind, WireMessage};
@@ -94,6 +95,29 @@ fn pair() -> Pair {
         RekeyPolicy::default(),
         ClientAuth::default(),
     )
+}
+
+/// Both session handles retain only the capabilities selected in their own handshake.
+#[test]
+fn established_handles_retain_only_negotiated_capabilities() {
+    let selected = pair();
+    for session in [selected.client, selected.server] {
+        let handle = SessionHandle::new(session);
+        assert!(handle.has_capability("im.core"));
+        assert!(handle.has_capability("push.resume"));
+        assert!(!handle.has_capability("media.inband"));
+    }
+
+    let legacy = handshake(
+        client_config(ClientOffer::default(), RekeyPolicy::default()),
+        RekeyPolicy::default(),
+        ClientAuth::default(),
+    );
+    for session in [legacy.client, legacy.server] {
+        let handle = SessionHandle::new(session);
+        assert!(!handle.has_capability("im.core"));
+        assert!(!handle.has_capability("push.resume"));
+    }
 }
 
 fn deliver(frames: Vec<Vec<u8>>, to: &mut EstablishedSession) -> Opened {
