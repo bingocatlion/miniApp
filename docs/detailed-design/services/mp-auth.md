@@ -74,6 +74,18 @@ let derivation_key: &[u8; 32] = tenant_key.expose();
 
 `expose` 在计算派生值时读取密钥。调试和显示输出使用脱敏占位符。进程内缓存合并同租户的并发请求。
 
+### 设备证书编码
+
+设备证书用 CBOR map 承载公开引用、16 字节序列号、设备公钥、UTC 秒级有效期和签发密钥 ID。外层 CBOR 封装原载荷和 Ed25519 签名，以无填充 base64url 传输。验签使用带用途前缀的原载荷字节。 [设备证书 ADR](../../adr/0003-device-certificate-suspended-policy.md)
+
+```rust,ignore
+let certificate = SignedDeviceCertificate::decode(wire)?;
+let kid = &certificate.payload.claims().kid;
+let signed_bytes = certificate.payload.signing_input();
+```
+
+校验方按 `kid` 选择验证公钥，成功验签后才使用证书中的设备和用户声明。
+
 ## 5. Authorize（`POST /oauth2/authorize`）
 
 请求 `{client_id, scope, code_challenge, code_challenge_method:'S256', nonce?, state?, prompt?:'none', redirect_uri?}`。

@@ -12,6 +12,7 @@ const PUBLIC_ID_DIGITS: usize = 26;
 /// The entity family addressed by a prefixed UUID reference.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PublicIdKind {
+    Tenant,
     EndUser,
     Host,
     DeviceKey,
@@ -21,6 +22,7 @@ impl PublicIdKind {
     /// Returns the wire prefix reserved for the entity family.
     const fn prefix(self) -> &'static str {
         match self {
+            Self::Tenant => "mp_tnt_",
             Self::EndUser => "mp_usr_",
             Self::Host => "mp_host_",
             Self::DeviceKey => "mp_dk_",
@@ -172,6 +174,7 @@ mod tests {
         ];
         for (uuid, encoded) in fixtures {
             for (kind, prefix) in [
+                (PublicIdKind::Tenant, "mp_tnt_"),
                 (PublicIdKind::EndUser, "mp_usr_"),
                 (PublicIdKind::Host, "mp_host_"),
                 (PublicIdKind::DeviceKey, "mp_dk_"),

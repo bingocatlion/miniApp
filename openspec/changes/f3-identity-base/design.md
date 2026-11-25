@@ -68,6 +68,8 @@ DD 只给出约束（`security/threat-model.md` TP-1：授权中心签发、可�
 
 备选 A"新增 `mp_auth.device_cert` 表 + `oauth.device.cert` 方法"更直观，但需要走 ADR 修改 schema 与 catalog，已被 ADR-0003 否决：采用本节的无状态证书 + 在线校验，`DEVICE_CERT_SIGNING_KEY_REF` 已登记到 `ids-time-config.md`；将来需要审计时可追加表，不改校验语义。
 
+v1 证书载荷使用 CBOR map。序列号与设备公钥使用 byte string。原载荷前拼接 `mp-device-cert-v1\0` 作为 Ed25519 签名输入。外层 CBOR 包含原载荷与 64 字节签名，以无填充 base64url 传输。租户、宿主、设备和终端用户字段使用平台公开引用。有效期使用 UTC Unix 秒，签发方按设备会话到期时刻和 24 小时上限取较早者。
+
 ### D-8 清单与启动检查共用发布快照读取
 
 按 `mp-dist.md` §5 实现 `SnapshotReader`：moka 10s → Redis `mp:{tenant}:manifest:{miniapp_id}` 300s → PG 一次 JOIN（单飞）。F 内无发布写入流程，快照失效只由种子工具与测试夹具显式调用 `invalidate`；MVP1 的 `mp-release` 复用同一失效函数。`allowed_domains` 取 Host Key 环境对应的 `oauth_client`（production → `app_id`，sandbox → `app_id.sandbox`），无行时四个数组为空。
