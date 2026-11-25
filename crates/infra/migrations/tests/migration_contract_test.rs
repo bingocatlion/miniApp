@@ -23,6 +23,24 @@ fn contract(seq: usize, present: &[&str], gone: &[&str]) {
     runner::check(&service_url()).expect("ready after up → down → up");
 }
 
+/// Lets the scoped identity transaction enqueue R8 without general auth writes.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0043_host_suspension_enqueue_contract_test() {
+    let enqueue = "mp_identity.enqueue_host_suspension(uuid,uuid)";
+    contract(
+        43,
+        &[
+            &format!("(SELECT prosecdef AND proconfig @> ARRAY['search_path=pg_catalog'] FROM pg_proc WHERE oid = '{enqueue}'::regprocedure)"),
+            &format!("has_function_privilege('mp_identity_app', '{enqueue}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_identity_readonly', '{enqueue}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_auth_app', '{enqueue}', 'EXECUTE')"),
+            "NOT has_table_privilege('mp_identity_app', 'mp_auth.revocation_job', 'INSERT')",
+        ],
+        &[&format!("to_regprocedure('{enqueue}') IS NULL")],
+    );
+}
+
 /// Restricts pending-job manifest revocation to the fenced auth worker role.
 #[test]
 #[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]

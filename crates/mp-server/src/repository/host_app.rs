@@ -162,6 +162,15 @@ pub trait HostAppRepository: Send + Sync {
         host_ref: &str,
     ) -> Result<Option<HostApp>, RepositoryError>;
 
+    /// Changes the scoped host state and queues R8 on suspension.
+    fn set_suspended(
+        &self,
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        host_app_id: Uuid,
+        suspended: bool,
+    ) -> Result<bool, RepositoryError>;
+
     /// Insert prepared key material for a host owned by the tenant.
     fn insert_key(
         &self,

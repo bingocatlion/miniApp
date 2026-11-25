@@ -65,6 +65,12 @@ struct AdminId {
     user_id: i64,
 }
 
+#[derive(QueryableByName)]
+struct CurrentHostState {
+    #[diesel(sql_type = Text)]
+    state: String,
+}
+
 /// Bind a credential as its real SQL value while masking it in query instrumentation.
 pub(super) struct RedactedBind<'a, T: ?Sized>(pub(super) &'a T);
 
@@ -232,6 +238,49 @@ impl HostAppRepository for DieselHostAppRepository {
         })?;
         tracing::debug!(%tenant_id, found = host.is_some(), "host app lookup finished");
         Ok(host)
+    }
+
+    /// Changes the scoped host state and queues R8 on suspension.
+    fn set_suspended(
+        &self,
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        host_app_id: Uuid,
+        suspended: bool,
+    ) -> Result<bool, RepositoryError> {
+        let state = if suspended { "suspended" } else { "active" };
+        let changed = TenantTx::run(conn, tenant_id, |conn| {
+            let current = diesel::sql_query(
+                "SELECT state FROM mp_identity.host_app
+                 WHERE tenant_id = $1 AND id = $2 AND state IN ('active', 'suspended')
+                 FOR UPDATE",
+            )
+            .bind::<SqlUuid, _>(tenant_id)
+            .bind::<SqlUuid, _>(host_app_id)
+            .get_result::<CurrentHostState>(conn)
+            .optional()?
+            .ok_or_else(|| RepositoryError::NotFound("host app in tenant scope".into()))?;
+            if current.state == state {
+                return Ok(false);
+            }
+            diesel::sql_query(
+                "UPDATE mp_identity.host_app SET state = $3, revision = revision + 1
+                 WHERE tenant_id = $1 AND id = $2",
+            )
+            .bind::<SqlUuid, _>(tenant_id)
+            .bind::<SqlUuid, _>(host_app_id)
+            .bind::<Text, _>(state)
+            .execute(conn)?;
+            if suspended {
+                diesel::sql_query("SELECT mp_identity.enqueue_host_suspension($1, $2)")
+                    .bind::<SqlUuid, _>(tenant_id)
+                    .bind::<SqlUuid, _>(host_app_id)
+                    .execute(conn)?;
+            }
+            Ok(true)
+        })?;
+        tracing::debug!(%tenant_id, %host_app_id, state, changed, "host suspension resolved");
+        Ok(changed)
     }
 
     /// Insert prepared key material for a host owned by the tenant.

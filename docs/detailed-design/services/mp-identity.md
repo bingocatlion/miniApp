@@ -174,6 +174,8 @@ service.revoke_key(tenant_id, replacement.key.id).await?;
 
 `host_key_expirer` 由 worker 角色启动，每分钟检查宽限期。每个持有有效租约的批次最多处理 16 把 `expires_at < now` 的 `rotating` 密钥。它在同一个事务中将密钥置为 `revoked` 并写 `host_key.revoke` 状态审计，原因记录为 `grace_expired`。审计写失败时回滚该批次。Redis 配置启用时，提交后沿用显式吊销的缓存失效通知。
 
+`HostAppService::suspend(tenant_id, host_app_id)` 将宿主状态变更与 R8 入队放在同一事务。并发或重复封禁仅提交一条待处理任务。分发鉴权立即看到暂停状态。worker 完成后，`unsuspend(tenant_id, host_app_id)` 恢复宿主访问，原清单令牌仍返回撤销状态。两个方法通过布尔值报告状态是否发生变化。
+
 ## 9. HMAC 签名校验算法（分发面）
 
 宿主请求签名使用以下规范串。

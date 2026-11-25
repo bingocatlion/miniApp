@@ -127,6 +127,39 @@ impl HostAppService {
         .await
     }
 
+    /// Suspends a tenant-owned host, preventing signed access and queuing R8.
+    pub async fn suspend(&self, tenant_id: Uuid, host_app_id: Uuid) -> Result<bool, JsonApiError> {
+        self.set_suspended(tenant_id, host_app_id, true).await
+    }
+
+    /// Re-enables a tenant-owned host without restoring its revoked credentials.
+    pub async fn unsuspend(
+        &self,
+        tenant_id: Uuid,
+        host_app_id: Uuid,
+    ) -> Result<bool, JsonApiError> {
+        self.set_suspended(tenant_id, host_app_id, false).await
+    }
+
+    /// Runs a host state transition in the caller's authenticated tenant.
+    async fn set_suspended(
+        &self,
+        tenant_id: Uuid,
+        host_app_id: Uuid,
+        suspended: bool,
+    ) -> Result<bool, JsonApiError> {
+        self.in_tenant_transaction(tenant_id, move |conn, repo| {
+            match repo.set_suspended(conn, tenant_id, host_app_id, suspended) {
+                Ok(changed) => Ok(changed),
+                Err(RepositoryError::NotFound(_)) => {
+                    Err(JsonApiError::new(ErrorCode::ResourceNotFound).into())
+                }
+                Err(error) => Err(error.into()),
+            }
+        })
+        .await
+    }
+
     /// Issue the active key for a tenant-owned host and one environment.
     pub async fn create_key(
         &self,

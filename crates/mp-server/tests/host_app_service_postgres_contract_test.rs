@@ -7,11 +7,16 @@ mod fixture_proxy;
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
 
-use diesel::{connection::SimpleConnection, Connection, PgConnection};
+use diesel::{
+    connection::SimpleConnection, sql_types::Bool, Connection, PgConnection, QueryableByName,
+    RunQueryDsl,
+};
 use mp_server::{
     db::DbPool,
     errors::ErrorCode,
-    repository::diesel_impl::host_app::DieselHostAppRepository,
+    repository::{
+        diesel_impl::host_app::DieselHostAppRepository, HostAppRepository, RepositoryError,
+    },
     security::kms::LocalKmsEnvelope,
     services::host_app::{CreateHostApp, HostAppService},
 };
@@ -79,6 +84,139 @@ fn profile(name: &str) -> CreateHostApp {
         bundle_ids: json!({"ios": "test.fixture"}),
         user_source: "host".into(),
     }
+}
+
+#[derive(QueryableByName)]
+struct StateCheck {
+    #[diesel(sql_type = Bool)]
+    ok: bool,
+}
+
+/// Rolls back a host transition, then races two suspends and confirms one R8 job.
+#[actix_web::test]
+async fn should_queue_one_revocation_with_the_host_suspension() {
+    use mp_server::{
+        oauth_revocation::OAuthRevocationWorker,
+        repository::diesel_impl::manifest_token::{ManifestTokenRepository, ManifestTokenStatus},
+        services::host_app::HostKeyEnvironment::Production,
+        worker::{lease, SystemClock, Worker, WorkerCtx},
+    };
+
+    let database = pg_test_db::fresh_database_url("host_service_suspend");
+    let (mut admin, pool, kms) = fixture_in(&database);
+    let service = HostAppService::new(
+        pool.clone(),
+        Arc::new(DieselHostAppRepository),
+        kms,
+        KEY_REF,
+    );
+    let host = service.create(TENANT, profile("to suspend")).await.unwrap();
+    let scoped_host = host.id;
+    let device = Uuid::now_v7();
+    admin.batch_execute(&format!(
+        "INSERT INTO mp_auth.device_key(id,tenant_id,host_app_id,device_hash,public_key)
+           VALUES ('{device}','{TENANT}','{scoped_host}',decode(repeat('40',32),'hex'),decode(repeat('41',32),'hex'));
+         INSERT INTO mp_dist.manifest_token(token_hash,tenant_id,host_app_id,device_key_id,expires_at)
+           VALUES (decode(repeat('42',32),'hex'),'{TENANT}','{scoped_host}','{device}',now()+interval '1 day');"
+    )).unwrap();
+    let dist_pool = scoped_pool(
+        &mut admin,
+        &database,
+        "host_suspension_distribution",
+        "mp_dist_app",
+        2,
+    );
+    let manifest = || {
+        ManifestTokenRepository::lookup(
+            &mut dist_pool.get().unwrap(),
+            &[0x42; 32],
+            chrono::Utc::now(),
+        )
+        .unwrap()
+    };
+    assert!(matches!(manifest(), ManifestTokenStatus::Active(_)));
+    assert_eq!(
+        service.suspend(OTHER, scoped_host).await.unwrap_err().code,
+        ErrorCode::ResourceNotFound
+    );
+    let mut conn = pool.get().unwrap();
+    let rollback = conn.transaction::<(), RepositoryError, _>(|conn| {
+        assert!(DieselHostAppRepository.set_suspended(conn, TENANT, scoped_host, true)?);
+        Err(RepositoryError::Internal("fixture rollback".into()))
+    });
+    assert!(
+        matches!(rollback, Err(RepositoryError::Internal(message)) if message == "fixture rollback")
+    );
+    drop(conn);
+    let state = |conn: &mut PgConnection, expected_state: &str, revision, jobs| {
+        diesel::sql_query(format!(
+            "SELECT (SELECT state='{expected_state}' AND revision={revision}
+                     FROM mp_identity.host_app WHERE tenant_id='{TENANT}' AND id='{scoped_host}')
+                    AND (SELECT count(*) FROM mp_auth.revocation_job
+                     WHERE tenant_id='{TENANT}' AND reason='host_app_suspended' AND state='pending'
+                       AND done_at IS NULL AND scope=jsonb_build_object('host_app_id','{scoped_host}'::uuid))={jobs} AS ok"
+        )).get_result::<StateCheck>(conn).unwrap().ok
+    };
+    assert!(state(&mut admin, "active", 1, 0));
+
+    let (first, second) = tokio::join!(
+        service.suspend(TENANT, scoped_host),
+        service.suspend(TENANT, scoped_host),
+    );
+    assert_ne!(first.unwrap(), second.unwrap());
+    assert!(state(&mut admin, "suspended", 2, 1));
+    assert!(matches!(manifest(), ManifestTokenStatus::HostSuspended));
+    let denied = service
+        .create_key(TENANT, scoped_host, Production)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(denied.code, ErrorCode::HostAppSuspended);
+    let worker = OAuthRevocationWorker::new(Arc::new(SystemClock));
+    let worker_pool = scoped_pool(
+        &mut admin,
+        &database,
+        "host_suspend_worker",
+        "mp_platform_app, mp_auth_worker",
+        2,
+    );
+    let holder = "host-suspension-fixture";
+    let fencing = lease::acquire(
+        &mut worker_pool.get().unwrap(),
+        worker.name(),
+        holder,
+        std::time::Duration::from_secs(30),
+    )
+    .unwrap()
+    .unwrap();
+    let context = WorkerCtx {
+        pool: worker_pool,
+        name: worker.name(),
+        domain: worker.domain(),
+        holder: holder.into(),
+        fencing,
+        cancel: tokio_util::sync::CancellationToken::new(),
+    };
+    assert_eq!(worker.tick(&context).await.unwrap(), 1);
+    assert!(service.unsuspend(TENANT, scoped_host).await.unwrap());
+    assert!(!service.unsuspend(TENANT, scoped_host).await.unwrap());
+    assert!(state(&mut admin, "active", 3, 0));
+    assert!(matches!(manifest(), ManifestTokenStatus::Revoked));
+
+    admin
+        .batch_execute(&format!(
+            "UPDATE mp_identity.host_app SET state='tombstoned' WHERE id='{scoped_host}'",
+        ))
+        .unwrap();
+    assert_eq!(
+        service
+            .unsuspend(TENANT, scoped_host)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::ResourceNotFound
+    );
+    assert!(state(&mut admin, "tombstoned", 3, 0));
 }
 
 /// Independent requests for the same tenant share the one-slot basic allowance.

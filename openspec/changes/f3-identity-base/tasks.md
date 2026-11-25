@@ -41,7 +41,8 @@
   - PG17 验证 168 小时宽限、连续轮换、撤销重试、另一环境隔离和插入失败回滚。Redis 验证共享缓存删除及 UUID 通知。Redis 不响应时保留 PostgreSQL 已提交结果并计量。
 - [x] 4.4 实现 `host_key_expirer` worker（租约，`rotating AND expires_at < now` → revoked + 审计）；依赖：f2 任务 10.1–10.4；验证：可推进时钟 L2 用例 7 天后旧 key 请求返回 3400
   - PG17 和 Redis 验证审计回滚、租约栅栏和提交后失效。Actix 测试资源使用实际签名中间件和受限分发登录，七天后旧密钥返回 HTTP 401 和 3400，新密钥继续通过。
-- [ ] 4.5 实现 `suspend/unsuspend` 并在封禁事务内写 `reason='host_app_suspended'` 的 `revocation_job` 行（执行见任务 9.2）；验证：L1 断言封禁后存在 pending 任务、事务回滚时无任务行；端到端 3403 / 3404 由任务 11.1 覆盖
+- [x] 4.5 实现 `suspend/unsuspend` 并在封禁事务内写 `reason='host_app_suspended'` 的 `revocation_job` 行（执行见任务 9.2）；验证：L1 断言封禁后存在 pending 任务、事务回滚时无任务行；端到端 3403 / 3404 由任务 11.1 覆盖
+  - 受限 PG17 验证跨租户拒绝、并发仅入队一次及状态与任务同事务回滚。实际 worker 消费后恢复宿主，原清单令牌保持撤销。
 - [ ] 4.6 宿主与 key 操作写 SECRET / STATE 类审计且只含 key id 与掩码；验证：CT-27 `sensitive_logging_contract_test` 新增 Host Key secret 哨兵串不出现在审计与日志中
 
 ## 5. 分发面 HMAC 签名中间件（第 6–7 周，BE2）
