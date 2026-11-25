@@ -1,4 +1,13 @@
-//! Live search-engine contracts. Meilisearch uses the same checks when enabled.
+//! Run the shared search contracts with either live backend.
+
+#[path = "contract/search_engine.rs"]
+mod contract;
+#[cfg(all(feature = "diesel-backend", feature = "search-meilisearch"))]
+#[path = "support/pg_test_db.rs"]
+mod pg_test_db;
+#[cfg(all(feature = "diesel-backend", feature = "search-meilisearch"))]
+#[path = "contract/search_generation.rs"]
+mod search_generation;
 
 #[cfg(feature = "search-meilisearch")]
 use std::time::Duration;
@@ -6,18 +15,19 @@ use std::time::Duration;
 #[cfg(feature = "search-meilisearch")]
 use mp_server::search::{config::MeilisearchConfig, meilisearch_impl::MeilisearchAdapter};
 use mp_server::search::{
-    config::{MultilingualConfig, TypesenseConfig, VectorConfig},
+    config::{MultilingualConfig, SearchBackend, TypesenseConfig, VectorConfig},
     error::SearchError,
-    filter_builder::{AllowedField, FilterBuilder},
-    models::{FieldDefinition, FieldType, IndexSchema, SearchRequest, VectorQuery},
     schema::projection_schema,
     traits::SearchEngineAdapter,
     typesense_impl::TypesenseAdapter,
 };
 use mp_server::search_index::IndexKind;
 use reqwest::{Client, Url};
+use rstest::rstest;
 use serde_json::{json, Value};
 use uuid::Uuid;
+
+use contract::create_title_index;
 
 const LOCALES: [&str; 4] = ["zh-CN", "en-US", "ja-JP", "en-GB"];
 
@@ -41,157 +51,66 @@ fn fixture(engine: &str) -> (String, String) {
     (url, key)
 }
 
-/// Creates a document index for the shared adapter behavior contracts.
-async fn create_title_index(adapter: &dyn SearchEngineAdapter, name: &str) {
-    let schema = IndexSchema {
-        name: name.into(),
-        fields: vec![FieldDefinition {
-            name: "title".into(),
-            field_type: FieldType::String,
-            searchable: true,
-            filterable: false,
-            sortable: false,
-            optional: false,
-            vector_config: None,
-            multilingual_config: None,
-        }],
-        default_sorting_field: None,
-    };
-    adapter.create_index(&schema).await.unwrap();
-}
-
-/// Confirms native deletion before a physical name can be reused.
-async fn assert_index_deletion_receipt(adapter: &dyn SearchEngineAdapter) {
-    let name = format!("mp_delete_receipt_{}", Uuid::new_v4().simple());
-    create_title_index(adapter, &name).await;
-    adapter
-        .add_documents(&name, vec![json!({"id": "receipt", "title": "staged"})])
-        .await
-        .unwrap();
-    adapter.delete_index(&name).await.unwrap();
-    assert!(matches!(
-        adapter.get_document(&name, "receipt").await,
-        Err(SearchError::DocumentNotFoundError { .. } | SearchError::IndexNotFoundError(_))
-    ));
-    assert!(
-        matches!(
-            adapter.delete_index(&name).await,
-            Err(SearchError::IndexNotFoundError(_))
-        ),
-        "{} must report an absent physical index",
-        adapter.backend_name()
-    );
-    create_title_index(adapter, &name).await;
-    adapter.delete_index(&name).await.unwrap();
-}
-
-/// Validates physical cleanup and repeatable index creation on each native adapter.
-#[tokio::test]
-async fn should_confirm_physical_index_deletion_and_report_missing_index() {
-    let (url, key) = fixture("TYPESENSE");
-    assert_index_deletion_receipt(&typesense_adapter(&url, &key)).await;
-    #[cfg(feature = "search-meilisearch")]
-    {
-        let (url, key) = fixture("MEILISEARCH");
-        assert_index_deletion_receipt(&meilisearch_adapter(&url, &key)).await;
+/// Create the selected adapter against an explicit URL and key.
+fn adapter(backend: SearchBackend, url: &str, key: &str) -> Box<dyn SearchEngineAdapter> {
+    match backend {
+        SearchBackend::Typesense => Box::new(typesense_adapter(url, key)),
+        #[cfg(feature = "search-meilisearch")]
+        SearchBackend::Meilisearch => Box::new(meilisearch_adapter(url, key)),
+        #[cfg(not(feature = "search-meilisearch"))]
+        SearchBackend::Meilisearch => panic!("Meilisearch is not enabled"),
     }
 }
 
-/// Queries intentionally mixed fixture rows and verifies the engine applies both clauses.
-async fn assert_native_tenant_filter(adapter: &dyn SearchEngineAdapter) {
-    let tenant = Uuid::new_v4();
-    let other = Uuid::new_v4();
-    let name = format!("mp_filter_contract_{}", tenant.simple());
-    let schema = IndexSchema {
-        name: name.clone(),
-        fields: [
-            ("title", true, false),
-            ("tenant_id", false, true),
-            ("category", false, true),
-        ]
-        .map(|(field, searchable, filterable)| FieldDefinition {
-            name: field.into(),
-            field_type: FieldType::String,
-            searchable,
-            filterable,
-            sortable: false,
-            optional: false,
-            vector_config: None,
-            multilingual_config: None,
-        })
-        .to_vec(),
-        default_sorting_field: None,
-    };
-    adapter.create_index(&schema).await.unwrap();
-    adapter.add_documents(&name, vec![
-        json!({"id": "selected", "tenant_id": tenant, "category": "dev-tools", "title": "Shared title"}),
-        json!({"id": "other_tenant", "tenant_id": other, "category": "dev-tools", "title": "Shared title"}),
-        json!({"id": "other_category", "tenant_id": tenant, "category": "docs", "title": "Shared title"}),
-    ]).await.unwrap();
-
-    let attempt =
-        FilterBuilder::new(tenant).and_eq(AllowedField::Category, "x && tenant_id:=other");
-    assert_eq!(attempt.unwrap_err().code(), 1001);
-
-    let filter = FilterBuilder::new(tenant)
-        .and_eq(AllowedField::Category, "dev-tools")
-        .unwrap();
-    let mut request = SearchRequest::new(&name, "Shared").with_filter(filter);
-    let result = adapter.search(&request).await.unwrap();
-    assert_eq!(
-        result
-            .hits
-            .iter()
-            .map(|hit| hit["id"].as_str().unwrap())
-            .collect::<Vec<_>>(),
-        ["selected"]
-    );
-
-    let members = FilterBuilder::new(tenant)
-        .and_any_of(AllowedField::Category, &["dev-tools", "docs"])
-        .unwrap();
-    let membership = SearchRequest::new(&name, "Shared").with_filter(members);
-    let found = adapter.search(&membership).await.unwrap();
-    let mut ids: Vec<_> = found
-        .hits
-        .iter()
-        .map(|hit| hit["id"].as_str().unwrap())
-        .collect();
-    ids.sort_unstable();
-    assert_eq!(ids, ["other_category", "selected"]);
-
-    request.vector_query =
-        Some(VectorQuery::new("embedding", vec![0.1], 1).with_filter(FilterBuilder::new(other)));
-    let error = adapter
-        .hybrid_search(&request)
-        .await
-        .expect_err("conflicting scopes must fail before querying");
-    assert!(matches!(error, SearchError::InvalidFilter));
-    assert_eq!(mp_server::errors::ErrorCode::from(&error).code(), 1001);
-    adapter.delete_index(&name).await.unwrap();
+/// Return the fixture environment prefix and backend label from a single selection.
+fn engine_names(backend: SearchBackend) -> (&'static str, &'static str) {
+    match backend {
+        SearchBackend::Typesense => ("TYPESENSE", "typesense"),
+        SearchBackend::Meilisearch => ("MEILISEARCH", "meilisearch"),
+    }
 }
 
-/// Uses the same tenant and category isolation assertions against each real engine.
+/// Both fixtures run exactly the same trait operations.
+#[rstest]
+#[case::typesense(SearchBackend::Typesense)]
+#[cfg_attr(
+    feature = "search-meilisearch",
+    case::meilisearch(SearchBackend::Meilisearch)
+)]
 #[tokio::test]
-async fn should_scope_native_search_to_the_selected_tenant_and_category() {
-    let (url, key) = fixture("TYPESENSE");
-    assert_native_tenant_filter(&typesense_adapter(&url, &key)).await;
-    #[cfg(feature = "search-meilisearch")]
-    {
-        let (url, key) = fixture("MEILISEARCH");
-        assert_native_tenant_filter(&meilisearch_adapter(&url, &key)).await;
-    }
+async fn should_pass_the_shared_search_engine_contract(#[case] backend: SearchBackend) {
+    let (env, name) = engine_names(backend);
+    let (url, key) = fixture(env);
+    contract::run_search_engine_contract(|| adapter(backend, &url, &key), name).await;
+}
+
+/// The dual-engine fixture also provisions the worker's PostgreSQL and Redis dependencies.
+#[cfg(all(feature = "diesel-backend", feature = "search-meilisearch"))]
+#[rstest]
+#[case::typesense(SearchBackend::Typesense)]
+#[case::meilisearch(SearchBackend::Meilisearch)]
+#[tokio::test]
+async fn should_reject_stale_generations_and_preserve_deletions(#[case] backend: SearchBackend) {
+    use mp_server::search::{client::SearchClient, config::SearchConfig};
+    use std::sync::Arc;
+
+    let (env, name) = engine_names(backend);
+    let (url, key) = fixture(env);
+    let client = Arc::new(
+        SearchClient::configured(SearchConfig::default(), backend, Some(&url), Some(&key))
+            .await
+            .unwrap(),
+    );
+    let context = search_generation::generation_context(&format!("search_matrix_{name}"));
+    search_generation::assert_generation_delivery(client, context, "mp_search_matrix_").await;
 }
 
 /// Healthy distribution searches route via the verified tenant alias and advance pages.
 #[cfg(feature = "diesel-backend")]
 #[tokio::test]
 async fn should_page_distribution_search_on_the_verified_tenant_alias() {
-    use mp_server::search::{
-        client::SearchClient,
-        config::{SearchBackend, SearchConfig},
-        query::MiniAppSearch,
-    };
+    use mp_server::search::{client::SearchClient, config::SearchConfig, query::MiniAppSearch};
+    use mp_server::search::{filter_builder::FilterBuilder, models::SearchRequest};
     use std::sync::Arc;
 
     for (name, backend) in [
@@ -229,7 +148,7 @@ async fn should_page_distribution_search_on_the_verified_tenant_alias() {
             .unwrap();
         client.swap_alias(&alias, &schema.name).await.unwrap();
 
-        let service = MiniAppSearch::with_engine(prefix, client);
+        let service = MiniAppSearch::with_engine(prefix, client.clone());
         let mut request = SearchRequest::new("untrusted-index", "  Weather  ")
             .with_filter(FilterBuilder::new(tenant))
             .with_localized_fields("en-US", &locales)
@@ -242,174 +161,7 @@ async fn should_page_distribution_search_on_the_verified_tenant_alias() {
         assert_eq!(second.hits.len(), 1, "{backend:?}");
         assert_eq!(second.page, 2, "{backend:?}");
         assert_ne!(first.hits[0]["id"], second.hits[0]["id"], "{backend:?}");
-    }
-}
-
-/// Distinguishes localized fields by putting the same Japanese term in two different fields.
-async fn assert_native_language_fields(adapter: &dyn SearchEngineAdapter) {
-    let tenant = Uuid::new_v4();
-    let locales = ["en-US", "ja-JP", "zh-CN"].map(str::to_owned);
-    let schema = projection_schema(
-        IndexKind::MiniApps,
-        "mp_language_contract_",
-        tenant,
-        0,
-        &locales,
-    )
-    .unwrap();
-    adapter.create_index(&schema).await.unwrap();
-    let documents = [
-        ("japanese", "name_ja", "天気予報"),
-        ("other_locale", "name_zh", "天気予報"),
-        ("default_locale", "name_en", "Reference 123"),
-    ]
-    .into_iter()
-    .map(|(id, field, text)| {
-        let mut document = json!({
-            "id": id, "tenant_id": tenant, "app_id": id, "org_id": "org_fixture",
-            "state": "active", "listing": "listed", "name": "Weather overview",
-            "tags": [], "host_app_ids": [], "updated_at": 1, "generation": 1, "launch_30d": 0,
-        });
-        document[field] = json!(text);
-        document
-    })
-    .collect();
-    adapter
-        .add_documents(&schema.name, documents)
-        .await
-        .unwrap();
-    let mut request = SearchRequest::new(&schema.name, "天気")
-        .with_filter(FilterBuilder::new(tenant))
-        .with_localized_fields("en-US", &locales)
-        .unwrap();
-
-    for (query, language, expected) in [
-        ("天気", None, "japanese"),
-        ("天気", Some("zh-CN"), "other_locale"),
-        ("123", None, "default_locale"),
-    ] {
-        request.query = query.into();
-        request.language = language.map(str::to_owned);
-        let result = adapter.search(&request).await.unwrap();
-        let ids = result
-            .hits
-            .iter()
-            .map(|hit| hit["id"].as_str().unwrap())
-            .collect::<Vec<_>>();
-        assert_eq!(ids, [expected], "{} for {query}", adapter.backend_name());
-    }
-    adapter.delete_index(&schema.name).await.unwrap();
-}
-
-/// Verifies detection, explicit preference and tenant default on both actual engines.
-#[tokio::test]
-async fn should_select_japanese_search_field_when_language_is_omitted() {
-    let (url, key) = fixture("TYPESENSE");
-    assert_native_language_fields(&typesense_adapter(&url, &key)).await;
-    #[cfg(feature = "search-meilisearch")]
-    {
-        let (url, key) = fixture("MEILISEARCH");
-        assert_native_language_fields(&meilisearch_adapter(&url, &key)).await;
-    }
-}
-
-/// Ensures reads and writes through a stable alias follow an atomic generation change.
-async fn assert_alias_follows_generation(adapter: &dyn SearchEngineAdapter) {
-    let kind = IndexKind::MiniApps;
-    let tenant = Uuid::new_v4();
-    let alias = kind.alias("mp_test_", tenant);
-    let previous = kind.physical_name("mp_test_", tenant, 0);
-    let next = kind.physical_name("mp_test_", tenant, 1);
-    assert_eq!(adapter.get_alias(&alias).await.unwrap(), None);
-
-    for name in [&previous, &next] {
-        create_title_index(adapter, name).await;
-    }
-
-    adapter.swap_alias(&alias, &previous).await.unwrap();
-    assert_eq!(
-        adapter.get_alias(&alias).await.unwrap(),
-        Some(previous.clone())
-    );
-    adapter
-        .add_document(&alias, json!({"id": "test_doc", "title": "before"}))
-        .await
-        .unwrap();
-    adapter
-        .add_document(&next, json!({"id": "test_doc", "title": "after"}))
-        .await
-        .unwrap();
-    assert_eq!(
-        adapter.get_document(&alias, "test_doc").await.unwrap()["title"],
-        "before"
-    );
-
-    adapter.swap_alias(&alias, &next).await.unwrap();
-    adapter.swap_alias(&alias, &next).await.unwrap();
-    assert_eq!(adapter.get_alias(&alias).await.unwrap(), Some(next.clone()));
-    assert_eq!(
-        adapter.get_document(&alias, "test_doc").await.unwrap()["title"],
-        "after"
-    );
-    assert_eq!(
-        adapter.get_document(&previous, "test_doc").await.unwrap()["title"],
-        "before"
-    );
-    let request = SearchRequest::new(alias.clone(), "after");
-    let response = adapter.search(&request).await.unwrap();
-    assert_eq!(response.hits[0]["title"], "after");
-
-    let missing = kind.physical_name("mp_test_", tenant, 2);
-    assert!(adapter.swap_alias(&alias, &missing).await.is_err());
-    assert_eq!(adapter.get_alias(&alias).await.unwrap(), Some(next));
-}
-
-/// Verifies that replaying a projection replaces documents and repeated deletes succeed.
-#[tokio::test]
-async fn should_commit_idempotent_document_batches_for_projection() {
-    let (typesense_url, typesense_key) = fixture("TYPESENSE");
-    #[cfg(feature = "search-meilisearch")]
-    let (meili_url, meili_key) = fixture("MEILISEARCH");
-    let typesense = typesense_adapter(&typesense_url, &typesense_key);
-    #[cfg(feature = "search-meilisearch")]
-    let meilisearch = meilisearch_adapter(&meili_url, &meili_key);
-    let adapters: &[&dyn SearchEngineAdapter] = &[
-        &typesense,
-        #[cfg(feature = "search-meilisearch")]
-        &meilisearch,
-    ];
-    let ids = vec!["first".to_owned(), "second".to_owned()];
-    for &adapter in adapters {
-        let name = format!("projection_{}", Uuid::new_v4().simple());
-        create_title_index(adapter, &name).await;
-        for title in ["old", "current"] {
-            let docs = ids
-                .iter()
-                .map(|id| json!({"id": id, "title": title}))
-                .collect();
-            assert_eq!(
-                adapter.add_documents(&name, docs).await.unwrap(),
-                ids,
-                "{}",
-                adapter.backend_name()
-            );
-        }
-        for id in &ids {
-            assert_eq!(
-                adapter.get_document(&name, id).await.unwrap()["title"],
-                "current"
-            );
-        }
-        for _ in 0..2 {
-            adapter.delete_documents(&name, ids.clone()).await.unwrap();
-            for id in &ids {
-                assert!(matches!(
-                    adapter.get_document(&name, id).await,
-                    Err(SearchError::DocumentNotFoundError { .. })
-                ));
-            }
-        }
-        adapter.delete_index(&name).await.unwrap();
+        client.delete_index(&schema.name).await.unwrap();
     }
 }
 
@@ -448,49 +200,34 @@ async fn should_report_typesense_row_errors_even_with_a_successful_http_status()
 }
 
 /// A failed connection stays distinct from a genuinely missing document.
+#[rstest]
+#[case::typesense(SearchBackend::Typesense)]
+#[cfg_attr(
+    feature = "search-meilisearch",
+    case::meilisearch(SearchBackend::Meilisearch)
+)]
 #[tokio::test]
-async fn should_report_engine_outage_when_reading_a_document() {
-    let endpoint = "http://127.0.0.1:1";
-    let typesense = typesense_adapter(endpoint, "fixture-key");
-    #[cfg(feature = "search-meilisearch")]
-    let meilisearch = meilisearch_adapter(endpoint, "fixture-key");
-    let adapters: &[&dyn SearchEngineAdapter] = &[
-        &typesense,
-        #[cfg(feature = "search-meilisearch")]
-        &meilisearch,
-    ];
-    for &adapter in adapters {
-        assert!(
-            matches!(
-                adapter.get_document("documents", "first").await,
-                Err(SearchError::ConnectionError(_))
-            ),
-            "{}",
-            adapter.backend_name()
-        );
-    }
-}
-
-/// Verifies that native Typesense collection aliases point to the requested generation.
-#[tokio::test]
-async fn should_swap_the_typesense_alias_to_a_new_generation() {
-    let (url, api_key) = fixture("TYPESENSE");
-    let adapter = typesense_adapter(&url, &api_key);
-    assert_alias_follows_generation(&adapter).await;
-}
-
-/// Runs the same generation-switch contract against the native Meilisearch server.
-#[cfg(feature = "search-meilisearch")]
-#[tokio::test]
-async fn should_swap_the_meilisearch_alias_to_a_new_generation() {
-    let (url, api_key) = fixture("MEILISEARCH");
-    let adapter = meilisearch_adapter(&url, &api_key);
-    assert_alias_follows_generation(&adapter).await;
+async fn should_report_engine_outage_when_reading_a_document(#[case] backend: SearchBackend) {
+    let adapter = adapter(backend, "http://127.0.0.1:1", "fixture-key");
+    assert!(
+        matches!(
+            adapter.get_document("documents", "first").await,
+            Err(SearchError::ConnectionError(_))
+        ),
+        "{}",
+        adapter.backend_name()
+    );
 }
 
 /// The configured readiness probe reaches each selected native engine.
+#[rstest]
+#[case::typesense(SearchBackend::Typesense)]
+#[cfg_attr(
+    feature = "search-meilisearch",
+    case::meilisearch(SearchBackend::Meilisearch)
+)]
 #[tokio::test]
-async fn should_report_the_configured_native_search_engine_healthy() {
+async fn should_report_the_configured_native_search_engine_healthy(#[case] backend: SearchBackend) {
     use mp_server::config::{adapters, AppConfig};
     use mp_server::health::{self, HealthProbes};
     use mp_server::roles::RoleSet;
@@ -499,27 +236,24 @@ async fn should_report_the_configured_native_search_engine_healthy() {
 
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("config");
     let role = RoleSet::parse("api").unwrap();
-    for engine in [
-        "TYPESENSE",
-        #[cfg(feature = "search-meilisearch")]
-        "MEILISEARCH",
-    ] {
-        let (url, key) = fixture(engine);
-        let env = [
-            ("SEARCH_ENGINE".into(), engine.to_lowercase()),
-            ("SEARCH_URL".into(), url),
-            ("SEARCH_API_KEY".into(), key),
-        ]
-        .into_iter()
-        .collect();
-        let config = AppConfig::load_from(&directory, &env).unwrap();
-        let backend = adapters::validate(&config, &role).unwrap().search.unwrap();
-        let client = config.search.client(backend).await.unwrap();
-        let probe = search_readiness_probe(Some(Arc::new(client)));
-        let ready = health::evaluate(&HealthProbes(vec![probe])).await;
-        assert!(ready.ready, "{engine}");
-        assert_eq!(ready.body["checks"]["search"]["status"], "ok", "{engine}");
-    }
+    let (env, name) = engine_names(backend);
+    let (url, key) = fixture(env);
+    let vars = [
+        ("STORAGE_BACKEND".into(), "local".into()),
+        ("SEARCH_ENGINE".into(), name.into()),
+        ("SEARCH_URL".into(), url),
+        ("SEARCH_API_KEY".into(), key),
+    ]
+    .into_iter()
+    .collect();
+    let config = AppConfig::load_from(&directory, &vars).unwrap();
+    let selected = adapters::validate(&config, &role).unwrap().search.unwrap();
+    assert_eq!(selected, backend);
+    let client = config.search.client(selected).await.unwrap();
+    let probe = search_readiness_probe(Some(Arc::new(client)));
+    let ready = health::evaluate(&HealthProbes(vec![probe])).await;
+    assert!(ready.ready, "{name}");
+    assert_eq!(ready.body["checks"]["search"]["status"], "ok", "{name}");
 }
 
 /// Builds the native Typesense adapter used by projection contracts.

@@ -2,6 +2,12 @@
 
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
+#[path = "contract/search_generation.rs"]
+mod search_generation;
+
+use search_generation::{
+    assert_generation_delivery, cache_at, enqueue, generation_context as fixture, redis_fixture,
+};
 
 use std::{
     net::TcpListener,
@@ -17,7 +23,6 @@ use diesel::{
     sql_types::{BigInt, Bool, Nullable, Text, Uuid as SqlUuid},
     QueryableByName, RunQueryDsl,
 };
-use mp_infra::cache::{CacheClient, CacheKeyspace};
 use mp_server::{
     db::DbConnection,
     monitoring::{self, SystemMetrics},
@@ -34,29 +39,9 @@ use mp_server::{
 };
 use serde_json::json;
 use tokio::sync::Notify;
-use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 const PREFIX: &str = "mp_indexer_contract_";
-
-/// Creates a separate queue and lease for each scenario.
-fn fixture(name: &str) -> WorkerCtx {
-    let pool = pg_test_db::fresh_pool(name, 3);
-    sql_query(
-        "INSERT INTO mp_platform.worker_lease(name, holder, expires_at, fencing)
-       VALUES ('search_indexer', 'contract', now() + interval '5 minutes', 1)",
-    )
-    .execute(&mut pool.get().unwrap())
-    .unwrap();
-    WorkerCtx {
-        pool,
-        name: "search_indexer",
-        domain: "search",
-        holder: "contract".into(),
-        fencing: 1,
-        cancel: CancellationToken::new(),
-    }
-}
 
 /// Opens the explicitly supplied loopback Typesense or Meilisearch fixture.
 async fn engine(name: &str, backend: SearchBackend) -> Arc<SearchClient> {
@@ -82,103 +67,6 @@ async fn engine_at(url: &str, key: &str, backend: SearchBackend) -> Arc<SearchCl
             .await
             .unwrap(),
     )
-}
-
-/// Resolves the explicitly supplied loopback Redis fixture.
-fn redis_fixture_url() -> String {
-    let url = std::env::var("MP_TEST_REDIS_URL").expect("redis fixture URL");
-    assert_eq!(
-        reqwest::Url::parse(&url).unwrap().host_str(),
-        Some("127.0.0.1")
-    );
-    url
-}
-
-/// Opens a cache client in the test deployment's keyspace.
-fn cache_at(url: &str) -> CacheClient {
-    CacheClient::open(url, CacheKeyspace::new("staging", None).unwrap()).unwrap()
-}
-
-/// Uses the namespaced cache connection shared by both search workers.
-fn redis_fixture() -> CacheClient {
-    cache_at(&redis_fixture_url())
-}
-
-/// Seeds a due outbox message with a controlled generation.
-fn enqueue(conn: &mut DbConnection, tenant: Uuid, doc: Uuid, op: &str, generation: i64) {
-    sql_query(
-        "INSERT INTO mp_search.search_outbox(tenant_id,index,doc_id,op,generation)
-               VALUES ($1,'orgs',$2,$3,$4)",
-    )
-    .bind::<SqlUuid, _>(tenant)
-    .bind::<Text, _>(doc.to_string())
-    .bind::<Text, _>(op)
-    .bind::<BigInt, _>(generation)
-    .execute(conn)
-    .unwrap();
-}
-
-/// Seeds two versioned documents and applies a delete plus an older update.
-async fn assert_generation_delivery(engine: Arc<SearchClient>, ctx: WorkerCtx) {
-    let redis = redis_fixture();
-    let tenant = Uuid::new_v4();
-    let removed = Uuid::new_v4();
-    let newer = Uuid::new_v4();
-    let kind = IndexKind::Orgs;
-    let alias = kind.alias(PREFIX, tenant);
-    let schema = projection_schema(kind, PREFIX, tenant, 0, &[]).unwrap();
-    engine.create_index(&schema).await.unwrap();
-    engine.swap_alias(&alias, &schema.name).await.unwrap();
-    let documents = [(removed, 4), (newer, 9)]
-        .into_iter()
-        .map(|(id, generation)| {
-            json!({
-                "id": id, "tenant_id": tenant, "org_ref": "org_test", "name": "Keep current data",
-                "owner_name": "Owner", "state": "active", "updated_at": 1, "generation": generation,
-            })
-        })
-        .collect();
-    engine.add_documents(&alias, documents).await.unwrap();
-    {
-        let mut conn = ctx.pool.get().unwrap();
-        for (doc, op, generation) in [
-            (removed, "upsert", 5),
-            (removed, "delete", 7),
-            (removed, "upsert", 6),
-            (newer, "upsert", 8),
-        ] {
-            enqueue(&mut conn, tenant, doc, op, generation);
-        }
-    }
-    let worker = SearchIndexer::new(engine.clone(), redis.clone(), PREFIX.into(), Vec::new());
-    assert_eq!(worker.tick(&ctx).await.unwrap(), 4);
-    assert_eq!(worker.tick(&ctx).await.unwrap(), 0);
-    assert!(matches!(
-        engine.get_document(&alias, &removed.to_string()).await,
-        Err(SearchError::DocumentNotFoundError { .. })
-    ));
-    let doc = engine
-        .get_document(&alias, &newer.to_string())
-        .await
-        .unwrap();
-    assert_eq!(doc["generation"], 9);
-    let mut conn = mp_infra::redis_state::RedisStateClient::open(&redis_fixture_url())
-        .unwrap()
-        .connect()
-        .unwrap();
-    let key = format!("mp:staging:search:tomb:{alias}:{removed}");
-    let generation = conn.get_integer(&key).unwrap();
-    let ttl = conn.ttl(&key).unwrap();
-    assert_eq!(
-        generation,
-        Some(7),
-        "the worker must use the configured cache keyspace"
-    );
-    assert!((86_390..=86_400).contains(&ttl), "{ttl}");
-    let unscoped = conn
-        .exists(&format!("mp:search:tomb:{alias}:{removed}"))
-        .unwrap();
-    assert!(!unscoped);
 }
 
 struct ImportGate {
@@ -262,6 +150,7 @@ async fn should_coalesce_and_preserve_newer_typesense_generation() {
     assert_generation_delivery(
         engine_at(&url, &key, SearchBackend::Typesense).await,
         fixture("search_indexer_typesense"),
+        PREFIX,
     )
     .await;
     assert_eq!(deletes.load(Ordering::Relaxed), 1);
@@ -954,6 +843,7 @@ async fn should_coalesce_and_preserve_newer_meilisearch_generation() {
     assert_generation_delivery(
         engine("MEILISEARCH", SearchBackend::Meilisearch).await,
         fixture("search_indexer_meilisearch"),
+        PREFIX,
     )
     .await;
 }

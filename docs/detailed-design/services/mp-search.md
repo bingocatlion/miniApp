@@ -324,7 +324,10 @@ worker 从 `SEARCH_INDEX_PREFIX` 读取索引前缀。未设置时使用 `mp_{RU
 |---|---|
 | L0 | `FilterBuilder`：恶意值 `x && tenant_id:=other` 被拒；输出必经 `filter_safety`；tenant 条件总在首位 |
 | L0 | 同批归并取最大 generation；Delete 覆盖 Upsert |
-| L1 | 两引擎共用契约测试（Typesense、Meilisearch 容器）：建索引、upsert、delete、过滤、语言字段命中 |
+| L1 | 两引擎工厂共用建索引、别名、幂等写删、过滤、语言字段与健康契约 |
+| L2 | 两引擎都经 PostgreSQL outbox、索引 worker 和 Redis 验证旧代保护及删除墓碑 |
 | L2 | 下架后终端搜索立即不可见（二次校验），索引追平后文档 listing 更新 |
 | L2 | 重建中持续写入：切换后无丢失、无已删除文档回灌（墓碑） |
 | L2 | 引擎停机：终端 3501、控制台走 PG 兜底并返回结果 |
+
+双引擎矩阵运行 `search_engine_contract_test` 与 `search_indexer_contract_test`。本地 Compose 的 Typesense 开发入口可单独运行前者。命令和测试夹具见 [本地 Typesense 与双引擎测试](../../../deploy/README.md#typesense-search-profile)。
