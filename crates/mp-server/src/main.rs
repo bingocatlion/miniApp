@@ -788,13 +788,12 @@ async fn main() -> std::io::Result<()> {
                 .as_ref()
                 .filter(|_| role_set.workers().contains("search_indexer"))
             {
-                use mp_infra::cache::{CacheClient, CacheKeyspace};
+                use mp_infra::cache::CacheClient;
 
                 let redis_url =
                     env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".into());
                 let mode = env::var("RUN_MODE").unwrap_or_else(|_| "development".into());
-                let redis_prefix = env::var("REDIS_KEY_PREFIX").ok();
-                let keys = CacheKeyspace::new(&mode, redis_prefix.as_deref())
+                let keys = config::redis_cache_keyspace()
                     .map_err(|error| std::io::Error::new(ErrorKind::InvalidInput, error))?;
                 #[cfg(feature = "redis-cache")]
                 let redis = if app_config

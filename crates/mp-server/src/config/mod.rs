@@ -31,6 +31,27 @@ pub fn init_config(config: AppConfig) -> bool {
     CONFIG.set(config).is_ok()
 }
 
+/// Resolves the shared cache keyspace from the loaded configuration and effective run mode.
+#[cfg(any(
+    feature = "redis-cache",
+    feature = "search-typesense",
+    feature = "search-meilisearch"
+))]
+pub fn redis_cache_keyspace(
+) -> Result<mp_infra::cache::CacheKeyspace, mp_infra::cache::CachePolicyError> {
+    use mp_infra::cache::{CacheKeyspace, CachePolicyError};
+    use std::env::{var, VarError};
+
+    let Some(config) = CONFIG.get() else {
+        return CacheKeyspace::from_env();
+    };
+    let mode = var("RUN_MODE").or_else(|error| match error {
+        VarError::NotPresent => Ok("development".into()),
+        _ => Err(CachePolicyError::InvalidPrefix),
+    })?;
+    CacheKeyspace::new(&mode, config.redis.key_prefix.as_deref())
+}
+
 /// 应用配置
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
@@ -38,6 +59,8 @@ pub fn init_config(config: AppConfig) -> bool {
 pub struct AppConfig {
     /// Selection of each platform adapter.
     pub adapters: adapters::AdaptersConfig,
+    /// Physical namespace of the platform cache.
+    pub redis: RedisNamespaceConfig,
     /// 服务器配置
     pub server: ServerConfig,
     /// 数据库配置
@@ -83,6 +106,7 @@ pub const ENV_ALIASES: &[(&str, &str)] = &[
     ("KMS_LOCAL_KEY_FILE", "kms.local_key_file"),
     ("STORAGE_BACKEND", "adapters.storage.backend"),
     ("CACHE_BACKEND", "adapters.cache.backend"),
+    ("REDIS_KEY_PREFIX", "redis.key_prefix"),
     ("MQ_BACKEND", "adapters.mq.backend"),
     ("SEARCH_ENGINE", "adapters.search.backend"),
     ("SEARCH_URL", "search.url"),
@@ -179,8 +203,26 @@ impl AppConfig {
         adapters::apply_selectors(&config, &mut app);
         app.search.validate_worker_settings()?;
         app.analytics.outbox.validate()?;
+        if app
+            .redis
+            .key_prefix
+            .as_deref()
+            .is_some_and(|prefix| prefix.trim().is_empty())
+        {
+            return Err(config::ConfigError::Message(
+                "REDIS_KEY_PREFIX must not be empty".into(),
+            ));
+        }
         Ok(app)
     }
+}
+
+/// Optional override for the platform's environment-scoped Redis namespace.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct RedisNamespaceConfig {
+    /// Prefix replacing `mp:` on logical cache keys and channels.
+    pub key_prefix: Option<String>,
 }
 
 /// Configuration for the secret envelope provider.

@@ -5,6 +5,15 @@
 host = "127.0.0.1"
 port = 8080
 
+[redis]
+# 开发环境默认为 mp:development:。可用 REDIS_KEY_PREFIX 覆盖。
+# key_prefix = "mp:development:"
+
+[dist]
+# 本地可选 CDN。密钥引用应指向已配置的 KMS。
+# manifest_cdn_base = "https://cdn.example.test/packages"
+# cdn_sign_key_ref = "local:manifest-sign"
+
 # 开发环境禁用分析
 [analytics]
 enabled = false

@@ -201,6 +201,8 @@ CDN：源站 `mp-packages`；签名算法以 `services/mp-dist.md` §6 为准：
 
 搜索 worker 的样例以 `SEARCH_INDEXER_BATCH=500`、`SEARCH_MAX_ATTEMPTS=10` 和 `SEARCH_OLD_INDEX_RETENTION_HOURS=24` 运行。可以降低领取批量并调整每行死信阈值。旧索引至少保留 24 小时，调整窗口会作用于后续退役。索引前缀未设置时按环境生成，需沿用既有命名空间时设置 `SEARCH_INDEX_PREFIX`。相同配置也可写到 TOML 的 `[search]`，以 `APP__SEARCH__*` 覆盖扁平变量。
 
+缓存的 Redis 物理前缀默认为 `mp:{RUN_MODE}:`。例如 `REDIS_KEY_PREFIX=mp:staging:` 让搜索和 HTTP、协议限流使用同一部署命名空间。也可在 TOML 的 `[redis]` 中设置 `key_prefix`，扁平环境变量优先于文件，`APP__REDIS__KEY_PREFIX` 优先于扁平变量。需要沿用历史物理键时使用 `REDIS_KEY_PREFIX=mp:`。
+
 分析 worker 默认每轮领取 1,000 行，已投递的 outbox 至少保留 7 天。单实例 DuckDB 开发环境可使用 `ANALYTICS_BACKEND=duckdb ANALYTICS_DUCKDB_DIR=data/analytics`。本地 ClickHouse Compose 可使用 `ANALYTICS_BACKEND=clickhouse CLICKHOUSE_URL=http://127.0.0.1:28123 CLICKHOUSE_DATABASE=mp_analytics CLICKHOUSE_USER=mp_analytics`，并从本地服务配置注入 `CLICKHOUSE_PASSWORD`。生产集群另设置 `CLICKHOUSE_CLUSTER`。
 
 部署可通过 `ANALYTICS_FLUSH_BATCH=500 ANALYTICS_OUTBOX_RETENTION_DAYS=14` 降低单批量并延长已投递记录保留期。所有运行分析和分区 worker 的实例使用同一保留值。TOML 键 `[analytics].flush_batch` 和 `[analytics].outbox_retention_days` 也接受优先级更高的 `APP__ANALYTICS__*` 覆盖。

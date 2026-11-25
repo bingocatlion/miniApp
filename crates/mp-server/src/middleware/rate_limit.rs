@@ -16,9 +16,7 @@ use dashmap::DashMap;
 use futures_util::future::{ok, LocalBoxFuture, Ready};
 
 #[cfg(feature = "redis-cache")]
-use mp_infra::cache::{
-    CacheKeyspace, CacheOperationError, RedisSlidingWindow, SlidingWindowDecision,
-};
+use mp_infra::cache::{CacheOperationError, RedisSlidingWindow, SlidingWindowDecision};
 #[cfg(feature = "redis-cache")]
 use std::time::SystemTime;
 
@@ -399,7 +397,7 @@ impl RedisHttpRateLimitBackend {
         let prefix = std::env::var("HTTP_RATE_LIMIT_REDIS_PREFIX")
             .unwrap_or_else(|_| "mp:http:ratelimit".to_string());
 
-        let window = CacheKeyspace::from_env()
+        let window = crate::config::redis_cache_keyspace()
             .map_err(CacheOperationError::from)
             .and_then(|keys| RedisSlidingWindow::connect(&redis_url, keys));
         match window {

@@ -351,3 +351,60 @@ fn should_resolve_and_validate_analytics_outbox_settings() {
         assert!(error.to_string().contains(key), "{error}");
     }
 }
+
+/// The Redis namespace uses the same precedence as the other adapter settings.
+#[test]
+fn should_resolve_the_configured_redis_key_prefix() {
+    let directory = tempfile::tempdir().unwrap();
+    fs::write(
+        directory.path().join("default.toml"),
+        "[redis]\nkey_prefix = 'mp:file:'",
+    )
+    .unwrap();
+    fs::write(
+        directory.path().join("development.toml"),
+        "[redis]\nkey_prefix = 'mp:dev-file:'",
+    )
+    .unwrap();
+    assert_eq!(
+        load(directory.path(), &[]).redis.key_prefix.as_deref(),
+        Some("mp:dev-file:")
+    );
+    let flat = load(directory.path(), &[("REDIS_KEY_PREFIX", "mp:flat:")]);
+    assert_eq!(flat.redis.key_prefix.as_deref(), Some("mp:flat:"));
+    let explicit = load(
+        directory.path(),
+        &[
+            ("REDIS_KEY_PREFIX", "mp:flat:"),
+            ("APP__REDIS__KEY_PREFIX", "mp:app:"),
+        ],
+    );
+    assert_eq!(explicit.redis.key_prefix.as_deref(), Some("mp:app:"));
+
+    let env = HashMap::from([("REDIS_KEY_PREFIX".to_owned(), "   ".to_owned())]);
+    let error = AppConfig::load_from(directory.path(), &env).unwrap_err();
+    assert!(error.to_string().contains("REDIS_KEY_PREFIX"), "{error}");
+}
+
+/// Both shipped profiles document optional namespace and CDN settings with safe defaults.
+#[test]
+fn should_ship_optional_redis_and_cdn_settings_in_both_profiles() {
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("config");
+    for profile in ["default", "development"] {
+        let text = fs::read_to_string(directory.join(format!("{profile}.toml"))).unwrap();
+        for example in [
+            "# key_prefix =",
+            "# manifest_cdn_base =",
+            "# cdn_sign_key_ref =",
+        ] {
+            assert!(
+                text.lines().any(|line| line.starts_with(example)),
+                "{profile}: {example}"
+            );
+        }
+    }
+    let config = load(&directory, &[]);
+    assert!(config.redis.key_prefix.is_none());
+    assert!(config.dist.manifest_cdn_base.is_none());
+    assert!(config.dist.cdn_sign_key_ref.is_none());
+}

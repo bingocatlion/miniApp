@@ -302,7 +302,7 @@ async fn receive_hint(bus: &MqClient, apply: impl FnOnce(&[u8]) -> bool) -> MqRe
 | `CORS_ALLOWED_ORIGINS` 等 5 项 | [搬: main.rs:689-703] | 控制台域名白名单 |
 | `APP_TLS_ENABLED`、`TLS_CERT_PATH`、`TLS_KEY_PATH` | false | [搬] |
 | `MONITORING_ENABLED`、`MONITORING_METRICS_PATH` | true / `/metrics` | [搬] |
-| `REDIS_KEY_PREFIX` | `mp:{RUN_MODE}:` | Redis 客户端包装层把逻辑键开头的 `mp:` 替换为本前缀（对应 `ops/deployment.md` §6 ACL `mp:{env}:*`）；各服务文档中写的 `mp:…` 键均为逻辑键 |
+| `REDIS_KEY_PREFIX` | `mp:{RUN_MODE}:` | 对应 `[redis].key_prefix`，支持 `APP__REDIS__KEY_PREFIX` 覆盖。搜索和 HTTP、协议限流共用启动配置，Redis 包装层将逻辑键开头的 `mp:` 替换为物理前缀。 |
 | `MIN_SDK_VERSION` | `0.1.0` | 运行时读取；`X-SDK-Version` 低于它返回 426 / 1006（`version::SdkVersionGate`），并由 `GET /api/v1/version` 报告 |
 | `MP_CONTRACT_RELEASE_ID`、`MP_BUILD`（构建时） | `dev-<contract_hash>`、crate 版本 | `build.rs` 嵌入；发布构建由 `node scripts/contract/release-id.mjs` 生成前者（`<git sha12>-<contract_hash>`，后缀必须等于 `catalog.json` 的 `contract_hash`，否则构建失败），后者为 CalVer |
 | `PLATFORM_SETTINGS_REFRESH_SECS` | 30 | §14.7 |

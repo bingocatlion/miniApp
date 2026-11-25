@@ -10,9 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 #[cfg(feature = "redis-cache")]
-use mp_infra::cache::{
-    CacheKeyspace, CacheOperationError, RedisSlidingWindow, SlidingWindowDecision,
-};
+use mp_infra::cache::{CacheOperationError, RedisSlidingWindow, SlidingWindowDecision};
 #[cfg(feature = "redis-cache")]
 use std::time::SystemTime;
 
@@ -153,7 +151,7 @@ impl RateLimiter {
             .or_else(|_| std::env::var("REDIS_URL"))
             .unwrap_or_else(|_| "redis://127.0.0.1:6379".to_string());
 
-        let window = CacheKeyspace::from_env()
+        let window = crate::config::redis_cache_keyspace()
             .map_err(CacheOperationError::from)
             .and_then(|keys| RedisSlidingWindow::connect(&redis_url, keys));
         match window {
