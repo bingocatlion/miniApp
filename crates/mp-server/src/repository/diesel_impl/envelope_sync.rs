@@ -145,6 +145,59 @@ struct AccountStateRow {
     rev: i64,
 }
 
+/// Durable positions and the first-sync outcome for a verified authorization.
+#[derive(Debug, Eq, PartialEq)]
+pub struct InitialSyncPositions {
+    pub seq: i64,
+    pub acked_qts: i64,
+    pub established_baseline: bool,
+}
+
+/// Establishes the authorization baseline and reads its device and account positions.
+pub fn begin_envelope_sync(
+    conn: &mut PgConnection,
+    scope: &AuthSessionScope,
+) -> Result<InitialSyncPositions, RepositoryError> {
+    with_envelope_scope(conn, scope, |tx| {
+        let positions = diesel::sql_query(
+            "SELECT coalesce((
+                 SELECT seq FROM ab_im.im_state_counters
+                 WHERE tenant_id = $1 AND app_id = $2 AND user_id = $3
+             ), 0) AS seq,
+             coalesce((
+                 SELECT acked_qts FROM ab_im.im_device_qts
+                 WHERE tenant_id = $1 AND app_id = $2 AND user_id = $3 AND device_id = $4
+             ), 0) AS acked_qts",
+        )
+        .bind::<Uuid, _>(scope.tenant_id)
+        .bind::<BigInt, _>(scope.app_id)
+        .bind::<BigInt, _>(scope.user_id)
+        .bind::<BigInt, _>(scope.device_id)
+        .get_result::<StoredSyncPositions>(tx)?;
+        let established_baseline = record_sync_baseline_in_scope(tx, scope)?;
+        tracing::debug!(
+            app_id = scope.app_id,
+            seq = positions.seq,
+            acked_qts = positions.acked_qts,
+            established_baseline,
+            "began IM envelope sync"
+        );
+        Ok(InitialSyncPositions {
+            seq: positions.seq,
+            acked_qts: positions.acked_qts,
+            established_baseline,
+        })
+    })
+}
+
+#[derive(QueryableByName)]
+struct StoredSyncPositions {
+    #[diesel(sql_type = BigInt)]
+    seq: i64,
+    #[diesel(sql_type = BigInt)]
+    acked_qts: i64,
+}
+
 /// Reports whether the verified authorization has completed its first sync.
 pub fn has_sync_baseline(
     conn: &mut PgConnection,
@@ -178,30 +231,36 @@ pub fn record_sync_baseline(
     conn: &mut PgConnection,
     scope: &AuthSessionScope,
 ) -> Result<bool, RepositoryError> {
-    with_envelope_scope(conn, scope, |tx| {
-        let changed = diesel::sql_query(
-            "INSERT INTO ab_im.im_sync_sessions AS session
-                 (tenant_id, app_id, user_id, device_id, auth_session_id, first_state_at)
-             VALUES ($1, $2, $3, $4, $5, now())
-             ON CONFLICT (tenant_id, app_id, user_id, device_id, auth_session_id) DO UPDATE
-             SET first_state_at = greatest(session.created_at, excluded.first_state_at),
-                 last_seen_at = greatest(session.last_seen_at, excluded.last_seen_at)
-             WHERE session.first_state_at IS NULL",
-        )
-        .bind::<Uuid, _>(scope.tenant_id)
-        .bind::<BigInt, _>(scope.app_id)
-        .bind::<BigInt, _>(scope.user_id)
-        .bind::<BigInt, _>(scope.device_id)
-        .bind::<Uuid, _>(scope.auth_session_id)
-        .execute(tx)?;
-        let established = changed == 1;
-        tracing::debug!(
-            app_id = scope.app_id,
-            established,
-            "recorded IM sync baseline"
-        );
-        Ok(established)
-    })
+    with_envelope_scope(conn, scope, |tx| record_sync_baseline_in_scope(tx, scope))
+}
+
+/// Records the baseline once within an open tenant and application scope.
+fn record_sync_baseline_in_scope(
+    tx: &mut PgConnection,
+    scope: &AuthSessionScope,
+) -> Result<bool, RepositoryError> {
+    let changed = diesel::sql_query(
+        "INSERT INTO ab_im.im_sync_sessions AS session
+             (tenant_id, app_id, user_id, device_id, auth_session_id, first_state_at)
+         VALUES ($1, $2, $3, $4, $5, now())
+         ON CONFLICT (tenant_id, app_id, user_id, device_id, auth_session_id) DO UPDATE
+         SET first_state_at = greatest(session.created_at, excluded.first_state_at),
+             last_seen_at = greatest(session.last_seen_at, excluded.last_seen_at)
+         WHERE session.first_state_at IS NULL",
+    )
+    .bind::<Uuid, _>(scope.tenant_id)
+    .bind::<BigInt, _>(scope.app_id)
+    .bind::<BigInt, _>(scope.user_id)
+    .bind::<BigInt, _>(scope.device_id)
+    .bind::<Uuid, _>(scope.auth_session_id)
+    .execute(tx)?;
+    let established = changed == 1;
+    tracing::debug!(
+        app_id = scope.app_id,
+        established,
+        "recorded IM sync baseline"
+    );
+    Ok(established)
 }
 
 #[derive(QueryableByName)]

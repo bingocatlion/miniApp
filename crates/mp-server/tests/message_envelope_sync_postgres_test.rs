@@ -6,10 +6,91 @@ use std::sync::Barrier;
 use diesel::connection::SimpleConnection;
 use diesel::{Connection, PgConnection};
 use mp_server::repository::diesel_impl::envelope_sync::{
-    has_sync_baseline, read_account_state, record_sync_baseline, AccountStateDifference,
+    begin_envelope_sync, has_sync_baseline, read_account_state, record_sync_baseline,
+    AccountStateDifference, InitialSyncPositions,
 };
 use mp_server::repository::{AuthSessionScope, RepositoryError};
 use uuid::Uuid;
+
+/// First sync reports the acknowledged device cursor and the current account cursor at full width.
+#[test]
+fn first_sync_returns_acknowledged_qts_and_account_seq_in_scope() {
+    let url = pg_test_db::fresh_database_url("envelope_initial_positions");
+    let mut conn = PgConnection::establish(&url).unwrap();
+    let tenant = Uuid::now_v7();
+    let foreign = Uuid::now_v7();
+    let high = 1_i64 << 32;
+    conn.batch_execute(&format!(
+        "INSERT INTO public.tenants (id, name, domain) VALUES
+          ('{tenant}', 'Inbox', 'inbox.example'), ('{foreign}', 'Other', 'other.example');
+         INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
+         VALUES ('{tenant}', 7, mp_platform.uuid_v7(), 'sandbox'),
+                ('{tenant}', 9, mp_platform.uuid_v7(), 'sandbox'),
+                ('{foreign}', 8, mp_platform.uuid_v7(), 'sandbox');
+         INSERT INTO ab_im.im_state_counters (tenant_id, app_id, user_id, seq)
+         VALUES ('{tenant}', 7, 10, {high} + 28), ('{tenant}', 7, 20, 3),
+                ('{tenant}', 9, 10, 5), ('{foreign}', 8, 10, 7);
+         INSERT INTO ab_im.im_device_qts (tenant_id, app_id, user_id, device_id, last_qts, acked_qts)
+         VALUES ('{tenant}', 7, 10, 11, {high} + 24, {high} + 17),
+                ('{tenant}', 7, 20, 11, 3, 2),
+                ('{tenant}', 9, 10, 11, 5, 4),
+                ('{foreign}', 8, 10, 11, 7, 6);
+         SET ROLE ab_im_app;"
+    ))
+    .unwrap();
+    let identity = AuthSessionScope {
+        tenant_id: tenant,
+        app_id: 7,
+        user_id: 10,
+        device_id: 11,
+        protocol_session_id: 20,
+        auth_session_id: Uuid::now_v7(),
+    };
+    assert_eq!(
+        begin_envelope_sync(&mut conn, &identity).unwrap(),
+        InitialSyncPositions {
+            seq: high + 28,
+            acked_qts: high + 17,
+            established_baseline: true,
+        },
+    );
+
+    let resumed = AuthSessionScope {
+        protocol_session_id: 21,
+        ..identity.clone()
+    };
+    assert!(has_sync_baseline(&mut conn, &resumed).unwrap());
+    assert_eq!(
+        begin_envelope_sync(&mut conn, &resumed).unwrap(),
+        InitialSyncPositions {
+            seq: high + 28,
+            acked_qts: high + 17,
+            established_baseline: false,
+        },
+    );
+
+    let new_device = AuthSessionScope {
+        device_id: 12,
+        auth_session_id: Uuid::now_v7(),
+        ..identity.clone()
+    };
+    assert_eq!(
+        begin_envelope_sync(&mut conn, &new_device).unwrap(),
+        InitialSyncPositions {
+            seq: high + 28,
+            acked_qts: 0,
+            established_baseline: true,
+        },
+    );
+    let wrong_tenant = AuthSessionScope {
+        tenant_id: foreign,
+        ..identity
+    };
+    assert!(matches!(
+        begin_envelope_sync(&mut conn, &wrong_tenant),
+        Err(RepositoryError::Validation(_))
+    ));
+}
 
 /// Verifies one persisted baseline per authorization, including concurrent first sync and resume.
 #[test]

@@ -148,6 +148,8 @@ pub enum ModerationVerdict { Allow, Block { reason: String }, Review }
 
 InitConnection 从已认证的 RPC 上下文取得租户、app、用户与设备标识。PostgreSQL 设备资料读写在租户事务内访问 `ab_im.device_profile_records`。更新元数据后在同一事务读取版本和回执。
 
+消息信封 v2 的 `begin_envelope_sync` 使用已认证授权范围读取账号 `seq`、设备 `acked_qts`，并在同一租户事务建立首次同步基线。设备已确认 `qts=17`，队列最新位置是 `qts=24` 时，首次同步给出 17，客户端从该位置继续补齐。新设备的确认位置为 0，账号 `seq` 按同一宿主和用户共享。相同授权会话换连接后沿用既有基线。
+
 ## 7a. 会话生命周期
 
 | from | 动作 | to | 副作用 |
