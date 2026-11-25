@@ -6,6 +6,7 @@ use im_protocol::protocol::{
     P2pMailboxPutBatchRequest, P2pMailboxPutBatchResponse,
 };
 use im_protocol::rpc_context::RpcContext;
+use im_protocol::{wire2::control::error_code, ProtocolError};
 use mp_server::messaging::gateway::audit::GatewayAuditLogger;
 use mp_server::messaging::gateway::method_registry::MethodRegistry;
 use mp_server::messaging::gateway::rate_limiter::{RateLimitConfig, RateLimiter};
@@ -20,6 +21,20 @@ fn context(account_id: i64, device_id: i64, method_id: i32) -> RpcContext {
         .device_id(device_id)
         .user_id(Some(account_id))
         .app_id(Some(600))
+        .request_id(1)
+        .method_id(method_id)
+        .build()
+}
+
+/// Creates the tenant and app metadata supplied by the platform gateway.
+fn platform_context(account_id: i64, device_id: i64, method_id: i32) -> RpcContext {
+    RpcContext::builder()
+        .connection_id("platform-mailbox-fixture".into())
+        .tenant_id(Some("00000000-0000-4000-8000-000000000001".into()))
+        .app_id(Some(600))
+        .user_id(Some(account_id))
+        .device_id(device_id)
+        .session_id(1)
         .request_id(1)
         .method_id(method_id)
         .build()
@@ -111,7 +126,13 @@ fn p2p_mailbox_rpc_put_pull_and_ack_are_scoped_to_authenticated_device() {
         }
         .encode_to_vec(),
     );
-    assert!(unauthorized_pull.is_err());
+    assert!(matches!(
+        unauthorized_pull,
+        Err(ProtocolError::RpcError {
+            code: error_code::PERMISSION_DENIED,
+            ..
+        })
+    ));
 
     let ack_raw = registry
         .handle_request(
@@ -146,4 +167,127 @@ fn p2p_mailbox_rpc_put_pull_and_ack_are_scoped_to_authenticated_device() {
     let second_ack = P2pMailboxAckDeleteResponse::decode(second_ack_raw.as_slice()).unwrap();
     assert!(second_ack.deleted_item_ids.is_empty());
     assert_eq!(second_ack.missing_item_ids, vec!["a"]);
+}
+
+/// Enforces the platform app and makes the sender match the authenticated device.
+#[test]
+fn p2p_mailbox_platform_rpc_rejects_foreign_app_and_sender() {
+    let registry = registry();
+    let put = ApiMethodId::ApiP2pMailboxputbatch as i32;
+    let pull = ApiMethodId::ApiP2pMailboxpull as i32;
+    let mut item = mailbox_item("platform-item", 2001);
+    item.app_id = 601;
+    let encode = |item| P2pMailboxPutBatchRequest { items: vec![item] }.encode_to_vec();
+    let assert_denied = |outcome| {
+        assert!(matches!(
+            outcome,
+            Err(ProtocolError::RpcError {
+                code: error_code::PERMISSION_DENIED,
+                ..
+            })
+        ));
+    };
+    assert_denied(registry.handle_request(
+        &platform_context(10, 1001, put),
+        put,
+        &encode(item.clone()),
+    ));
+    item.app_id = 600;
+    assert_denied(registry.handle_request(
+        &platform_context(10, 1002, put),
+        put,
+        &encode(item.clone()),
+    ));
+    item.app_id = 0;
+    let response = registry
+        .handle_request(&platform_context(10, 1001, put), put, &encode(item))
+        .unwrap();
+    assert!(
+        P2pMailboxPutBatchResponse::decode(response.as_slice())
+            .unwrap()
+            .success
+    );
+    let query = |app_id| {
+        P2pMailboxPullRequest {
+            app_id,
+            account_id: 20,
+            device_id: 2001,
+            cursor: String::new(),
+            limit: 10,
+        }
+        .encode_to_vec()
+    };
+    assert_denied(registry.handle_request(&platform_context(20, 2001, pull), pull, &query(601)));
+    let response = registry
+        .handle_request(&platform_context(20, 2001, pull), pull, &query(0))
+        .unwrap();
+    let items = P2pMailboxPullResponse::decode(response.as_slice())
+        .unwrap()
+        .items;
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].app_id, 600);
+}
+
+/// Checks the pull limits and the at-least-once boundary through the mailbox RPC.
+#[test]
+fn p2p_mailbox_rpc_applies_limits_and_redelivers_unacknowledged_items() {
+    let registry = registry();
+    let put = ApiMethodId::ApiP2pMailboxputbatch as i32;
+    let pull = ApiMethodId::ApiP2pMailboxpull as i32;
+    let ack = ApiMethodId::ApiP2pMailboxackdelete as i32;
+    let items = (0..501)
+        .map(|number| mailbox_item(&format!("{number:03}"), 2001))
+        .collect();
+    registry
+        .handle_request(
+            &platform_context(10, 1001, put),
+            put,
+            &P2pMailboxPutBatchRequest { items }.encode_to_vec(),
+        )
+        .unwrap();
+    let fetch = |limit| {
+        let response = registry
+            .handle_request(
+                &platform_context(20, 2001, pull),
+                pull,
+                &P2pMailboxPullRequest {
+                    app_id: 600,
+                    account_id: 20,
+                    device_id: 2001,
+                    cursor: String::new(),
+                    limit,
+                }
+                .encode_to_vec(),
+            )
+            .unwrap();
+        P2pMailboxPullResponse::decode(response.as_slice())
+            .unwrap()
+            .items
+    };
+    assert_eq!(fetch(0).len(), 100);
+    let first = fetch(1000);
+    assert_eq!(first.len(), 500);
+    let item_ids = first[..2]
+        .iter()
+        .map(|item| item.item_id.clone())
+        .collect::<Vec<_>>();
+    let response = registry
+        .handle_request(
+            &platform_context(20, 2001, ack),
+            ack,
+            &P2pMailboxAckDeleteRequest {
+                app_id: 600,
+                account_id: 20,
+                device_id: 2001,
+                item_ids: item_ids.clone(),
+            }
+            .encode_to_vec(),
+        )
+        .unwrap();
+    let acked = P2pMailboxAckDeleteResponse::decode(response.as_slice()).unwrap();
+    assert_eq!(acked.deleted_item_ids, item_ids);
+    let next = fetch(1000);
+    assert_eq!(next.len(), 499);
+    assert!(next.iter().all(|item| !item_ids.contains(&item.item_id)));
+    assert!(next.iter().any(|item| item.item_id == first[2].item_id));
 }

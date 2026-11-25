@@ -4,11 +4,23 @@ use std::future::Future;
 
 use im_protocol::error::{ProtocolError, ProtocolResult};
 use im_protocol::rpc_context::RpcContext;
+use im_protocol::wire2::control::error_code;
 use uuid::Uuid;
 
 use crate::repository::{
     Pagination, RepositoryError, TenantAppMappingFilter, TenantAppMappingRepository,
 };
+
+/// Enforces the app already assigned to a platform-authenticated connection.
+pub(crate) fn enforce_platform_app(context: &RpcContext, app_id: i64) -> ProtocolResult<()> {
+    if context.tenant_id().is_some() && context.app_id() != Some(app_id) {
+        return Err(ProtocolError::RpcError {
+            code: error_code::PERMISSION_DENIED,
+            message: "TENANT_APP_SCOPE_MISMATCH".to_string(),
+        });
+    }
+    Ok(())
+}
 
 /// Requires an authenticated user and an app owned by the context tenant before payload decoding.
 pub fn require_tenant_app_scope(

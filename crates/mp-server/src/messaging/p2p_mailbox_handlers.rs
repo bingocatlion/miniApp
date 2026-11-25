@@ -17,6 +17,7 @@ use im_protocol::protocol::{
 };
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
+use im_protocol::wire2::control::error_code;
 use prost::Message;
 use tracing::{debug, info};
 
@@ -76,6 +77,7 @@ where
     T::decode(params).map_err(|e| ProtocolError::DecodingError(e.to_string()))
 }
 
+/// Resolves the mailbox app within the authenticated platform scope.
 fn context_app_id(context: &RpcContext, requested_app_id: i64) -> ProtocolResult<i64> {
     let app_id = if requested_app_id > 0 {
         requested_app_id
@@ -85,6 +87,7 @@ fn context_app_id(context: &RpcContext, requested_app_id: i64) -> ProtocolResult
             .filter(|value| *value > 0)
             .unwrap_or_else(crate::config::get_default_app_id)
     };
+    crate::messaging::tenant_app_scope::enforce_platform_app(context, app_id)?;
     if app_id <= 0 {
         return Err(ProtocolError::RpcError {
             code: 400,
@@ -94,15 +97,16 @@ fn context_app_id(context: &RpcContext, requested_app_id: i64) -> ProtocolResult
     Ok(app_id)
 }
 
-fn authorize_target_device(
+/// Requires the supplied mailbox identity to match the authenticated device.
+fn authorize_mailbox_device(
     context: &RpcContext,
     account_id: i64,
     device_id: i64,
 ) -> ProtocolResult<()> {
     if context.user_id() != Some(account_id) || context.device_id() != device_id {
         return Err(ProtocolError::RpcError {
-            code: 403,
-            message: "mailbox target device does not match authenticated context".to_string(),
+            code: error_code::PERMISSION_DENIED,
+            message: "mailbox device does not match authenticated context".to_string(),
         });
     }
     Ok(())
@@ -189,6 +193,9 @@ where
         for proto_item in request.items {
             let mut item = proto_to_domain(proto_item)?;
             item.app_id = context_app_id(context, item.app_id)?;
+            if context.tenant_id().is_some() {
+                authorize_mailbox_device(context, item.sender_account_id, item.sender_device_id)?;
+            }
             if item.item_id.trim().is_empty() {
                 return Err(ProtocolError::RpcError {
                     code: 400,
@@ -217,7 +224,7 @@ where
     fn handle_get_state(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let request = decode_request::<P2pMailboxGetStateRequest>(params)?;
         let app_id = context_app_id(context, request.app_id)?;
-        authorize_target_device(context, request.account_id, request.device_id)?;
+        authorize_mailbox_device(context, request.account_id, request.device_id)?;
         let state = block_on_mailbox(self.service.get_state(
             app_id,
             request.account_id,
@@ -232,7 +239,7 @@ where
     fn handle_pull(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let request = decode_request::<P2pMailboxPullRequest>(params)?;
         let app_id = context_app_id(context, request.app_id)?;
-        authorize_target_device(context, request.account_id, request.device_id)?;
+        authorize_mailbox_device(context, request.account_id, request.device_id)?;
         let limit = if request.limit <= 0 {
             DEFAULT_MAILBOX_PULL_LIMIT
         } else {
@@ -262,7 +269,7 @@ where
     fn handle_ack_delete(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let request = decode_request::<P2pMailboxAckDeleteRequest>(params)?;
         let app_id = context_app_id(context, request.app_id)?;
-        authorize_target_device(context, request.account_id, request.device_id)?;
+        authorize_mailbox_device(context, request.account_id, request.device_id)?;
         let requested_ids = request.item_ids;
         let existing = block_on_mailbox(self.service.existing_item_ids(
             app_id,
