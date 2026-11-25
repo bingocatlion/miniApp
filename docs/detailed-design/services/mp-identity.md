@@ -172,7 +172,7 @@ service.revoke_key(tenant_id, replacement.key.id).await?;
 
 配置 Redis 后，服务在 PostgreSQL 提交后删除每把变更密钥的 `mp:hostkey:{host_key}`。随后在当前部署命名空间发布 `mp:hostkey:evict`，载荷为密钥 UUID 文本。Redis 超时会计量并记录脱敏日志，调用者仍收到已提交的结果。分发面接入进程缓存时必须以当前的数据库状态为准，防止遗漏通知后继续接受已吊销的密钥。
 
-`host_key_expirer` worker：`rotating AND expires_at < now` → `revoked`；审计。
+`host_key_expirer` 由 worker 角色启动，每分钟检查宽限期。每个持有有效租约的批次最多处理 16 把 `expires_at < now` 的 `rotating` 密钥。它在同一个事务中将密钥置为 `revoked` 并写 `host_key.revoke` 状态审计，原因记录为 `grace_expired`。审计写失败时回滚该批次。Redis 配置启用时，提交后沿用显式吊销的缓存失效通知。
 
 ## 9. HMAC 签名校验算法（分发面）
 

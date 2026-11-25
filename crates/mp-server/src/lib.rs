@@ -54,6 +54,8 @@ pub mod health;
 pub mod async_job;
 #[cfg(feature = "diesel-backend")]
 pub mod audit_archive;
+#[cfg(feature = "diesel-backend")]
+pub mod host_key_expirer;
 pub mod idempotency;
 /// Tenant-scoped transactional outbox writing (f2 task 11.1).
 #[cfg(feature = "diesel-backend")]

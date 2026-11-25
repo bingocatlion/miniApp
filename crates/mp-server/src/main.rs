@@ -12,6 +12,8 @@ mod config;
 mod errors;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod health;
+#[cfg(feature = "diesel-backend")]
+mod host_key_expirer;
 #[allow(unused_imports)]
 // shared with the library (dead_code already allowed inside); the binary uses a subset
 mod i18n;
@@ -780,6 +782,36 @@ async fn main() -> std::io::Result<()> {
             })?
         {
             available.push(Arc::new(mirror));
+        }
+        if let Some(audit) = audit_manager
+            .as_ref()
+            .filter(|_| role_set.workers().contains(host_key_expirer::LEASE_NAME))
+        {
+            let expirer =
+                host_key_expirer::HostKeyExpirer::new(Arc::new(worker::SystemClock), audit.clone());
+            #[cfg(feature = "redis-cache")]
+            let expirer = if app_config
+                .adapters
+                .cache
+                .backend
+                .eq_ignore_ascii_case("redis")
+            {
+                let invalid_cache = || {
+                    std::io::Error::new(
+                        ErrorKind::InvalidInput,
+                        "invalid host key expiry Redis configuration",
+                    )
+                };
+                let keys = config::redis_cache_keyspace().map_err(|_| invalid_cache())?;
+                let topology = mp_infra::redis_runtime::RedisConfig::from_platform_env()
+                    .map_err(|_| invalid_cache())?;
+                let cache = mp_infra::cache::CacheClient::from_topology(topology, keys)
+                    .map_err(|_| invalid_cache())?;
+                expirer.with_redis(cache, system_metrics.clone())
+            } else {
+                expirer
+            };
+            available.push(Arc::new(expirer));
         }
         #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
         let available = {

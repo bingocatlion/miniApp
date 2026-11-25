@@ -40,6 +40,7 @@
 - [x] 4.3 实现 `rotate_key`（旧 active → rotating +7d、旧 rotating 立即 revoked）与 `revoke_key`（删 `mp:hostkey:*`、广播 `mp:hostkey:evict`）；验证：L1 `should_revoke_previous_rotating_when_rotating_again` 通过
   - PG17 验证 168 小时宽限、连续轮换、撤销重试、另一环境隔离和插入失败回滚。Redis 验证共享缓存删除及 UUID 通知。Redis 不响应时保留 PostgreSQL 已提交结果并计量。
 - [ ] 4.4 实现 `host_key_expirer` worker（租约，`rotating AND expires_at < now` → revoked + 审计）；依赖：f2 任务 10.1–10.4；验证：可推进时钟 L2 用例 7 天后旧 key 请求返回 3400
+  - PostgreSQL 和 Redis 阶段已验证。可推进时钟越过 168 小时后吊销旧密钥，保留新密钥。租约失效或审计写入失败时保持原状态。签名 HTTP 请求的 3400 验收随 5.2 接入后复跑。
 - [ ] 4.5 实现 `suspend/unsuspend` 并在封禁事务内写 `reason='host_app_suspended'` 的 `revocation_job` 行（执行见任务 9.2）；验证：L1 断言封禁后存在 pending 任务、事务回滚时无任务行；端到端 3403 / 3404 由任务 11.1 覆盖
 - [ ] 4.6 宿主与 key 操作写 SECRET / STATE 类审计且只含 key id 与掩码；验证：CT-27 `sensitive_logging_contract_test` 新增 Host Key secret 哨兵串不出现在审计与日志中
 

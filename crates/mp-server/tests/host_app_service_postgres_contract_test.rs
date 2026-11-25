@@ -23,7 +23,12 @@ const KEY_REF: &str = "local:host-service-fixture";
 /// Seed two tenants and use a non-owner application login for the service pool.
 fn fixture(label: &str) -> (PgConnection, DbPool, Arc<LocalKmsEnvelope>) {
     let database = pg_test_db::fresh_database_url(label);
-    let mut admin = PgConnection::establish(&database).unwrap();
+    fixture_in(&database)
+}
+
+/// Prepare a restricted service login on the supplied isolated database.
+fn fixture_in(database: &str) -> (PgConnection, DbPool, Arc<LocalKmsEnvelope>) {
+    let mut admin = PgConnection::establish(database).unwrap();
     let role = format!("host_service_{}", Uuid::new_v4().simple());
     admin
         .batch_execute(&format!(
@@ -34,7 +39,7 @@ fn fixture(label: &str) -> (PgConnection, DbPool, Arc<LocalKmsEnvelope>) {
            ('{OTHER}', 'Fixture B', 'service-b.test', 'active');"
         ))
         .unwrap();
-    let mut url = reqwest::Url::parse(&database).unwrap();
+    let mut url = reqwest::Url::parse(database).unwrap();
     url.set_username(&role).unwrap();
     url.set_password(None).unwrap();
     let pool = DbPool::builder()
@@ -758,4 +763,221 @@ async fn should_return_the_committed_credential_when_redis_is_unreachable() {
     assert!(exported
         .lines()
         .any(|line| line == "mp_cache_errors_total{op=\"delete\"} 1"));
+}
+
+/// Move a worker's logical wall clock without waiting for the seven-day grace period.
+struct ExpiryClock(std::sync::Mutex<chrono::DateTime<chrono::Utc>>);
+
+impl mp_server::worker::Clock for ExpiryClock {
+    /// Return the instant assigned by the test.
+    fn now(&self) -> chrono::DateTime<chrono::Utc> {
+        *self.0.lock().unwrap()
+    }
+}
+
+/// Run the expiry worker under a separate login with only its runtime roles.
+fn expiry_context(admin: &mut PgConnection, database: &str) -> mp_server::worker::WorkerCtx {
+    use mp_server::worker::{lease, WorkerCtx};
+    use std::time::Duration;
+    use tokio_util::sync::CancellationToken;
+
+    let role = format!("host_expirer_{}", Uuid::new_v4().simple());
+    admin
+        .batch_execute(&format!(
+            "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
+             GRANT mp_platform_worker, mp_identity_worker TO {role};"
+        ))
+        .unwrap();
+    let mut url = reqwest::Url::parse(database).unwrap();
+    url.set_username(&role).unwrap();
+    url.set_password(None).unwrap();
+    let pool = DbPool::builder()
+        .max_size(2)
+        .build(diesel::r2d2::ConnectionManager::new(url.as_str()))
+        .unwrap();
+    let holder = "host-expiry-contract";
+    let fencing = lease::acquire(
+        &mut pool.get().unwrap(),
+        "host_key_expirer",
+        holder,
+        Duration::from_secs(30),
+    )
+    .unwrap()
+    .unwrap();
+    WorkerCtx {
+        pool,
+        name: "host_key_expirer",
+        domain: "identity",
+        holder: holder.into(),
+        fencing,
+        cancel: CancellationToken::new(),
+    }
+}
+
+/// Expiry after the grace cutoff writes one transactional audit row.
+#[actix_web::test]
+async fn should_expire_a_rotating_key_once_the_worker_clock_passes_its_deadline() {
+    use chrono::TimeDelta;
+    use diesel::{
+        sql_types::{Jsonb, Text, Uuid as SqlUuid},
+        QueryableByName, RunQueryDsl,
+    };
+    use mp_server::{
+        audit::AuditLogManager,
+        config::AuditConfig,
+        host_key_expirer::HostKeyExpirer,
+        repository::HostAppRepository,
+        services::host_app::HostKeyEnvironment::Production,
+        worker::{Worker, WorkerError},
+    };
+    use serde_json::Value;
+
+    #[derive(QueryableByName)]
+    struct ExpiryAudit {
+        #[diesel(sql_type = SqlUuid)]
+        tenant_id: Uuid,
+        #[diesel(sql_type = Text)]
+        resource_ref: String,
+        #[diesel(sql_type = Jsonb)]
+        before: Value,
+        #[diesel(sql_type = Jsonb)]
+        after: Value,
+    }
+
+    let database = pg_test_db::fresh_database_url("host_service_key_expiry");
+    let (mut admin, pool, kms) = fixture_in(&database);
+    let service = HostAppService::new(
+        pool.clone(),
+        Arc::new(DieselHostAppRepository),
+        kms,
+        KEY_REF,
+    );
+    let host = service.create(TENANT, profile("host")).await.unwrap();
+    let old = service
+        .create_key(TENANT, host.id, Production)
+        .await
+        .unwrap();
+    let active = service.rotate_key(TENANT, old.key.id).await.unwrap();
+    let repo = DieselHostAppRepository;
+    let deadline = repo
+        .list_keys(&mut pool.get().unwrap(), TENANT, host.id)
+        .unwrap()
+        .into_iter()
+        .find(|key| key.id == old.key.id)
+        .unwrap()
+        .expires_at
+        .unwrap();
+    let clock = Arc::new(ExpiryClock(std::sync::Mutex::new(deadline)));
+    let ctx = expiry_context(&mut admin, &database);
+    let audit = Arc::new(
+        AuditLogManager::with_config(
+            &AuditConfig {
+                enabled: false,
+                ..AuditConfig::default()
+            },
+            None,
+        )
+        .await
+        .unwrap(),
+    );
+    let worker = HostKeyExpirer::new(clock.clone(), audit);
+    #[cfg(feature = "redis-cache")]
+    let (worker, mut redis_check, mut peer, cache_key) = {
+        use mp_infra::cache::{CacheClient, CacheKeyspace};
+        use mp_server::monitoring::SystemMetrics;
+
+        let url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+        let prefix = format!("mp:test:hostkey-expiry:{}:", Uuid::new_v4());
+        let keys = CacheKeyspace::new("test", Some(&prefix)).unwrap();
+        let redis = CacheClient::open(&url, keys).unwrap();
+        let mut check = redis.connect().await.unwrap();
+        let cache_key = format!("mp:hostkey:{}", old.key.host_key);
+        check.set(&cache_key, b"rotating", Some(60)).await.unwrap();
+        let peer = redis.subscribe("mp:hostkey:evict").await.unwrap();
+        (
+            worker.with_redis(redis, Arc::new(SystemMetrics::default())),
+            check,
+            peer,
+            cache_key,
+        )
+    };
+
+    assert_eq!(worker.tick(&ctx).await.unwrap(), 0);
+    let before_deadline = deadline - TimeDelta::microseconds(1);
+    assert!(repo
+        .find_signing_key(&mut admin, &old.key.host_key, before_deadline)
+        .unwrap()
+        .is_some());
+    *clock.0.lock().unwrap() += TimeDelta::microseconds(1);
+
+    let mut stale = ctx.clone();
+    stale.fencing += 1;
+    stale.cancel = tokio_util::sync::CancellationToken::new();
+    assert!(matches!(
+        worker.tick(&stale).await,
+        Err(WorkerError::LeaseLost)
+    ));
+    assert!(stale.cancel.is_cancelled());
+
+    // A transaction denied its audit append must preserve the original grace period.
+    admin
+        .batch_execute(
+            "ALTER TABLE mp_audit.audit_log ADD CONSTRAINT fixture_deny_expiry
+                       CHECK (action <> 'host_key.revoke')",
+        )
+        .unwrap();
+    assert!(worker.tick(&ctx).await.is_err());
+    assert!(repo
+        .find_signing_key(&mut admin, &old.key.host_key, before_deadline)
+        .unwrap()
+        .is_some());
+    #[cfg(feature = "redis-cache")]
+    assert_eq!(
+        redis_check
+            .get::<Option<Vec<u8>>>(&cache_key)
+            .await
+            .unwrap(),
+        Some(b"rotating".to_vec())
+    );
+    admin
+        .batch_execute("ALTER TABLE mp_audit.audit_log DROP CONSTRAINT fixture_deny_expiry")
+        .unwrap();
+
+    assert_eq!(worker.tick(&ctx).await.unwrap(), 1);
+    assert_eq!(worker.tick(&ctx).await.unwrap(), 0);
+    #[cfg(feature = "redis-cache")]
+    {
+        assert_eq!(
+            redis_check
+                .get::<Option<Vec<u8>>>(&cache_key)
+                .await
+                .unwrap(),
+            None
+        );
+        let payload = tokio::time::timeout(std::time::Duration::from_secs(5), peer.next_payload())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(payload, old.key.id.to_string().as_bytes());
+    }
+    assert!(repo
+        .find_signing_key(&mut admin, &old.key.host_key, before_deadline)
+        .unwrap()
+        .is_none());
+    assert!(repo
+        .find_signing_key(&mut admin, &active.key.host_key, deadline)
+        .unwrap()
+        .is_some());
+    let rows = diesel::sql_query(
+        "SELECT tenant_id, resource_ref, before, after FROM mp_audit.audit_log WHERE action = 'host_key.revoke'"
+    )
+    .load::<ExpiryAudit>(&mut admin)
+    .unwrap();
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    assert_eq!(row.tenant_id, TENANT);
+    assert_eq!(row.resource_ref, format!("host_key:{}", old.key.id));
+    assert_eq!(row.before, json!({"from":"rotating"}));
+    assert_eq!(row.after, json!({"to":"revoked","reason":"grace_expired"}));
 }

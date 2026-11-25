@@ -23,6 +23,39 @@ const HOST_COLUMNS: &str =
 const SCOPED_KEY_COLUMNS: &str =
     "k.id, k.host_app_id, k.host_key, k.environment::text, k.state, k.expires_at, k.last_used_at";
 
+/// A credential expired by the identity worker and its authoritative tenant.
+#[derive(QueryableByName)]
+pub(crate) struct ExpiredHostKey {
+    #[diesel(sql_type = SqlUuid)]
+    pub tenant_id: Uuid,
+    #[diesel(embed)]
+    pub key: HostKey,
+}
+
+/// In a fenced identity worker transaction, revoke a bounded batch past its grace period.
+pub(crate) fn expire_rotating_keys(
+    conn: &mut PgConnection,
+    now: DateTime<Utc>,
+    limit: i64,
+) -> Result<Vec<ExpiredHostKey>, RepositoryError> {
+    Ok(diesel::sql_query(format!(
+        "WITH due AS (
+             SELECT k.id, h.tenant_id
+               FROM mp_identity.host_app_key AS k
+               JOIN mp_identity.host_app AS h ON h.id = k.host_app_id
+              WHERE k.state = 'rotating' AND k.expires_at < $1
+              ORDER BY k.expires_at, k.id
+              LIMIT $2 FOR UPDATE OF k SKIP LOCKED
+         )
+         UPDATE mp_identity.host_app_key AS k SET state = 'revoked'
+           FROM due WHERE due.id = k.id
+         RETURNING due.tenant_id, {SCOPED_KEY_COLUMNS}"
+    ))
+    .bind::<Timestamptz, _>(now)
+    .bind::<BigInt, _>(limit)
+    .load(conn)?)
+}
+
 #[derive(QueryableByName)]
 struct AdminId {
     #[diesel(sql_type = BigInt)]
