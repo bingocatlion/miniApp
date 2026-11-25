@@ -123,7 +123,9 @@ pub struct SlotRef { pub version_code: i64, pub version_name: String, pub storag
 
 PG 入口 `load_release_snapshot(&mut conn, tenant_id, miniapp_id)?` 使用分发角色执行，返回 `Option<ReleaseSnapshot>`。快照含租户默认语言和两个活动槽位。槽位的 `min_dimina` 来自该槽位的包配置，缺少版本要求时为空。读取不存在或属于其他租户的小程序时返回 `None`。
 
-`SnapshotReader::new(pool)` 接收分发角色的 PostgreSQL 连接池。启用 Redis 时用 `with_redis(cache_client)` 绑定同一部署的缓存地址。调用 `reader.read(&context, miniapp_id).await?` 从请求租户读取发布快照。事务提交后调用 `reader.invalidate(&context, miniapp_id).await` 清除当前进程缓存，并删除共享键和发布通知。其他实例在 `subscribe_invalidations().await?` 完成订阅后，通过 `apply_next().await?` 处理通知和清除对应的本地条目。
+`SnapshotReader::new(pool)` 接收分发角色的 PostgreSQL 连接池。启用 Redis 时用 `with_redis(cache_client, metrics)` 绑定部署缓存和进程指标注册表。调用 `reader.read(&context, miniapp_id).await?` 从请求租户读取发布快照。Redis 读失败时读取 PostgreSQL，写失败时继续返回已读到的快照。`mp_cache_errors_total{op}` 在服务指标端点暴露计数。
+
+事务提交后调用 `reader.invalidate(&context, miniapp_id).await` 清除当前进程缓存，并删除共享键和发布通知。其他实例在 `subscribe_invalidations().await?` 完成订阅后，通过 `apply_next().await?` 处理通知和清除对应的本地条目。
 
 ## 6. CDN 签名 URL
 

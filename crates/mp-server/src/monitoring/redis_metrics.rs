@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::RwLock;
 
 use crate::observability::metrics::escape_label_value;
@@ -12,6 +13,30 @@ pub struct RedisMetrics {
     circuit_open: RwLock<BTreeMap<CircuitKey, u64>>,
     cache_hits: RwLock<BTreeMap<CacheKey, u64>>,
     cache_misses: RwLock<BTreeMap<CacheKey, u64>>,
+    cache_errors: [AtomicU64; CacheOperation::ALL.len()],
+}
+
+/// Bounded operation labels for platform cache failures.
+#[derive(Clone, Copy)]
+pub(crate) enum CacheOperation {
+    Get,
+    Set,
+    Delete,
+    Publish,
+}
+
+impl CacheOperation {
+    const ALL: [Self; 4] = [Self::Get, Self::Set, Self::Delete, Self::Publish];
+
+    /// Name exposed in the `op` metric label.
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Get => "get",
+            Self::Set => "set",
+            Self::Delete => "delete",
+            Self::Publish => "publish",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -49,6 +74,11 @@ struct CacheKey {
 }
 
 impl RedisMetrics {
+    /// Count a cache operation that could not supply or store a usable value.
+    pub(crate) fn record_cache_error(&self, operation: CacheOperation) {
+        self.cache_errors[operation as usize].fetch_add(1, Ordering::Relaxed);
+    }
+
     pub fn record_operation(
         &self,
         operation: &str,
@@ -127,6 +157,21 @@ impl RedisMetrics {
     }
 
     pub fn append_prometheus_metrics(&self, output: &mut String) {
+        write_help_type(
+            output,
+            "mp_cache_errors_total",
+            "Platform cache failures by operation",
+            "counter",
+        );
+        for operation in CacheOperation::ALL {
+            let count = self.cache_errors[operation as usize].load(Ordering::Relaxed);
+            let _ = writeln!(
+                output,
+                "mp_cache_errors_total{{op=\"{}\"}} {count}",
+                operation.label()
+            );
+        }
+
         let operations = self.operations.read().expect("redis metrics lock poisoned");
         let attempts = self
             .connection_attempts

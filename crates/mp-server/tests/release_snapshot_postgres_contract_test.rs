@@ -6,6 +6,17 @@ mod pg_test_db;
 
 use std::collections::HashSet;
 
+#[cfg(feature = "redis-cache")]
+#[path = "support/fixture_proxy.rs"]
+mod fixture_proxy;
+#[cfg(feature = "redis-cache")]
+use mp_server::{
+    db::DbPool, middleware::TenantContext, monitoring::SystemMetrics,
+    services::snapshot_reader::SnapshotReader,
+};
+#[cfg(feature = "redis-cache")]
+use std::{sync::Arc, time::Duration};
+
 use diesel::{connection::SimpleConnection, Connection, PgConnection, RunQueryDsl};
 use mp_server::repository::diesel_impl::release_snapshot::{
     load_release_snapshot, ListingState, MiniAppState, TenantState,
@@ -224,8 +235,6 @@ async fn should_read_both_cache_levels_and_evict_peer_after_invalidation() {
         cache::{CacheClient, CacheKeyspace},
         redis_state::RedisStateClient,
     };
-    use mp_server::{middleware::TenantContext, services::snapshot_reader::SnapshotReader};
-    use std::time::Duration;
 
     let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
     let url = pg_test_db::fresh_database_url("release_snapshot_cache");
@@ -241,17 +250,12 @@ async fn should_read_both_cache_levels_and_evict_peer_after_invalidation() {
     let prefix = format!("mp:test:snapshots:{}:", Uuid::new_v4());
     let keys = CacheKeyspace::new("test", Some(&prefix)).unwrap();
     let redis = CacheClient::open(&redis_url, keys).unwrap();
-    let reader = SnapshotReader::new(pool.clone()).with_redis(redis.clone());
-    let peer = SnapshotReader::new(pool).with_redis(redis.clone());
+    let metrics = Arc::new(SystemMetrics::default());
+    let reader = SnapshotReader::new(pool.clone()).with_redis(redis.clone(), metrics.clone());
+    let peer = SnapshotReader::new(pool.clone()).with_redis(redis.clone(), metrics.clone());
     let mut subscription = peer.subscribe_invalidations().await.unwrap().unwrap();
-    let context = |tenant_id| TenantContext {
-        tenant_id,
-        tenant_domain: "example.test".into(),
-        tenant_status: "active".into(),
-        is_system_admin: false,
-    };
-    let a_context = context(a.tenant);
-    let b_context = context(b.tenant);
+    let a_context = request_context(a.tenant);
+    let b_context = request_context(b.tenant);
     let mut inspect = RedisStateClient::open(&redis_url)
         .unwrap()
         .connect()
@@ -275,15 +279,7 @@ async fn should_read_both_cache_levels_and_evict_peer_after_invalidation() {
         )
         .await
         .unwrap();
-    let cold_peer = SnapshotReader::new(
-        Pool::builder()
-            .max_size(1)
-            .build(ConnectionManager::new(
-                distribution_url(&url, &mut admin).as_str(),
-            ))
-            .unwrap(),
-    )
-    .with_redis(redis);
+    let cold_peer = SnapshotReader::new(pool).with_redis(redis, metrics.clone());
     assert!(cold_peer.read(&b_context, a.app).await.unwrap().is_none());
 
     admin
@@ -318,4 +314,182 @@ async fn should_read_both_cache_levels_and_evict_peer_after_invalidation() {
     let updated = peer.read(&a_context, a.app).await.unwrap().unwrap();
     assert_eq!(updated.default_name, "Published name");
     assert!((290..=300).contains(&inspect.ttl(&key).unwrap()));
+}
+
+/// A restricted database pool and a disposable connection to real Redis.
+#[cfg(feature = "redis-cache")]
+async fn cache_failure_fixture(
+    label: &str,
+) -> (
+    PgConnection,
+    String,
+    DbPool,
+    App,
+    fixture_proxy::FixtureProxy,
+) {
+    use diesel::r2d2::{ConnectionManager, Pool};
+
+    let url = pg_test_db::fresh_database_url(label);
+    let mut admin = PgConnection::establish(&url).unwrap();
+    let app = seed_app(&mut admin, "a", 73001);
+    let pool = Pool::builder()
+        .max_size(2)
+        .build(ConnectionManager::new(
+            distribution_url(&url, &mut admin).as_str(),
+        ))
+        .unwrap();
+    let redis_url =
+        reqwest::Url::parse(&std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture"))
+            .unwrap();
+    let upstream = (
+        redis_url.host_str().unwrap(),
+        redis_url.port().unwrap_or(6379),
+    );
+    let mut addresses = tokio::net::lookup_host(upstream).await.unwrap();
+    let proxy = fixture_proxy::FixtureProxy::start(addresses.next().unwrap()).await;
+    (admin, url, pool, app, proxy)
+}
+
+/// Open a cache client through the isolated fixture proxy.
+#[cfg(feature = "redis-cache")]
+fn proxied_cache(proxy: &fixture_proxy::FixtureProxy) -> mp_infra::cache::CacheClient {
+    use mp_infra::cache::{CacheClient, CacheKeyspace};
+    let prefix = format!("mp:test:snapshot-failure:{}:", Uuid::new_v4());
+    CacheClient::open(
+        &format!("redis://{}", proxy.address),
+        CacheKeyspace::new("test", Some(&prefix)).unwrap(),
+    )
+    .unwrap()
+}
+
+/// Use the request tenant consistently across cache and database reads.
+#[cfg(feature = "redis-cache")]
+fn request_context(tenant_id: Uuid) -> TenantContext {
+    TenantContext {
+        tenant_id,
+        tenant_domain: "example.test".into(),
+        tenant_status: "active".into(),
+        is_system_admin: false,
+    }
+}
+
+/// Read the public Prometheus response from the shared process registry.
+#[cfg(feature = "redis-cache")]
+async fn metrics_text(metrics: &SystemMetrics) -> String {
+    let response = metrics.metrics_endpoint().await;
+    String::from_utf8(
+        actix_web::body::to_bytes(response.into_body())
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap()
+}
+
+/// After losing Redis, a cold reader returns the latest committed row and counts one GET error.
+#[cfg(feature = "redis-cache")]
+#[tokio::test]
+async fn should_read_latest_snapshot_and_count_get_when_redis_disconnects() {
+    let (mut admin, _url, pool, app, proxy) =
+        cache_failure_fixture("snapshot_get_disconnect").await;
+    let client = proxied_cache(&proxy);
+    let context = request_context(app.tenant);
+    let metrics = Arc::new(SystemMetrics::default());
+    let warm = SnapshotReader::new(pool.clone()).with_redis(client.clone(), metrics.clone());
+    assert_eq!(
+        warm.read(&context, app.app)
+            .await
+            .unwrap()
+            .unwrap()
+            .default_name,
+        "Default name"
+    );
+    admin
+        .batch_execute(&format!(
+            "UPDATE mp_miniapp.miniapp SET name = 'Authoritative name' WHERE id = '{}'",
+            app.app,
+        ))
+        .unwrap();
+
+    proxy.stop().await;
+    let cold = SnapshotReader::new(pool).with_redis(client, metrics.clone());
+    assert_eq!(
+        cold.read(&context, app.app)
+            .await
+            .unwrap()
+            .unwrap()
+            .default_name,
+        "Authoritative name"
+    );
+    cold.read(&context, app.app).await.unwrap().unwrap();
+    let text = metrics_text(&metrics).await;
+    assert!(
+        text.lines()
+            .any(|line| line == r#"mp_cache_errors_total{op="get"} 1"#),
+        "{text}"
+    );
+    assert!(
+        text.lines()
+            .any(|line| line == r#"mp_cache_errors_total{op="set"} 0"#),
+        "{text}"
+    );
+}
+
+/// Redis may also disconnect after a cache miss while PostgreSQL is still reading.
+#[cfg(feature = "redis-cache")]
+#[tokio::test]
+async fn should_return_postgres_snapshot_and_count_set_when_redis_disconnects_during_load() {
+    use diesel::{sql_types::Bool, QueryableByName};
+    #[derive(QueryableByName)]
+    struct Ready {
+        #[diesel(sql_type = Bool)]
+        ready: bool,
+    }
+
+    let (mut admin, url, pool, app, proxy) = cache_failure_fixture("snapshot_set_disconnect").await;
+    let client = proxied_cache(&proxy);
+    let context = request_context(app.tenant);
+    let metrics = Arc::new(SystemMetrics::default());
+    let reader = SnapshotReader::new(pool).with_redis(client, metrics.clone());
+    admin
+        .batch_execute("BEGIN; LOCK TABLE mp_miniapp.miniapp IN ACCESS EXCLUSIVE MODE")
+        .unwrap();
+
+    let read = tokio::spawn(async move { reader.read(&context, app.app).await.unwrap().unwrap() });
+    let mut monitor = PgConnection::establish(&url).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let blocked = diesel::sql_query(
+                "SELECT EXISTS (
+                   SELECT FROM pg_stat_activity WHERE datname = current_database()
+                    AND usename LIKE 'dist_snapshot_%' AND wait_event_type = 'Lock'
+                    AND query LIKE '%jsonb_build_object%'
+                 ) AS ready",
+            )
+            .get_result::<Ready>(&mut monitor)
+            .unwrap();
+            if blocked.ready {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("PG read blocked after a Redis miss");
+    proxy.stop().await;
+    admin.batch_execute("COMMIT").unwrap();
+
+    let snapshot = read.await.unwrap();
+    assert_eq!(snapshot.default_name, "Default name");
+    let text = metrics_text(&metrics).await;
+    assert!(
+        text.lines()
+            .any(|line| line == r#"mp_cache_errors_total{op="set"} 1"#),
+        "{text}"
+    );
+    assert!(
+        text.lines()
+            .any(|line| line == r#"mp_cache_errors_total{op="get"} 0"#),
+        "{text}"
+    );
 }

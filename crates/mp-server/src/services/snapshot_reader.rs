@@ -14,7 +14,10 @@ use mp_infra::cache::{CacheClient, CacheOperationError, CacheSubscription};
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "redis-cache")]
-use crate::cache::TenantCache;
+use crate::{
+    cache::TenantCache,
+    monitoring::{redis_metrics::CacheOperation, SystemMetrics},
+};
 
 use crate::{
     db::DbPool,
@@ -43,7 +46,13 @@ pub struct SnapshotReader {
     pool: DbPool,
     local: LocalSnapshots,
     #[cfg(feature = "redis-cache")]
-    redis: Option<CacheClient>,
+    redis: Option<SharedCache>,
+}
+
+#[cfg(feature = "redis-cache")]
+struct SharedCache {
+    client: CacheClient,
+    metrics: Arc<SystemMetrics>,
 }
 
 /// Receives shared invalidations and applies them to one reader's local cache.
@@ -92,10 +101,10 @@ impl SnapshotReader {
         }
     }
 
-    /// Enable the shared cache in the client's configured namespace.
+    /// Enable the shared cache in the client's namespace and account for errors in process metrics.
     #[cfg(feature = "redis-cache")]
-    pub fn with_redis(mut self, client: CacheClient) -> Self {
-        self.redis = Some(client);
+    pub fn with_redis(mut self, client: CacheClient, metrics: Arc<SystemMetrics>) -> Self {
+        self.redis = Some(SharedCache { client, metrics });
         self
     }
 
@@ -108,7 +117,7 @@ impl SnapshotReader {
             return Ok(None);
         };
         Ok(Some(SnapshotInvalidations {
-            subscription: redis.subscribe(INVALIDATION_CHANNEL).await?,
+            subscription: redis.client.subscribe(INVALIDATION_CHANNEL).await?,
             local: self.local.clone(),
         }))
     }
@@ -172,15 +181,22 @@ impl SnapshotReader {
     ) -> Result<Snapshot, RepositoryError> {
         #[cfg(feature = "redis-cache")]
         let shared = match &self.redis {
-            Some(redis) => cache_attempt("connect", redis.connect()).await,
+            Some(redis) => redis
+                .attempt(CacheOperation::Get, redis.client.connect())
+                .await
+                .map(|connection| (redis, connection)),
             None => None,
         };
         #[cfg(feature = "redis-cache")]
-        if let Some(mut connection) = shared {
+        if let Some((redis, mut connection)) = shared {
             let cache = TenantCache::for_tenant(context);
             let resource = miniapp_id.to_string();
-            if let Some(Some(payload)) =
-                cache_attempt("get", cache.get(&mut connection, "manifest", &resource)).await
+            if let Some(Some(payload)) = redis
+                .attempt(
+                    CacheOperation::Get,
+                    cache.get(&mut connection, "manifest", &resource),
+                )
+                .await
             {
                 match serde_json::from_slice::<ReleaseSnapshot>(&payload) {
                     Ok(snapshot)
@@ -189,26 +205,33 @@ impl SnapshotReader {
                     {
                         return Ok(Some(Arc::new(snapshot)));
                     }
-                    _ => tracing::debug!("ignoring invalid release snapshot cache data"),
+                    _ => {
+                        redis.metrics.redis.record_cache_error(CacheOperation::Get);
+                        tracing::debug!("ignoring invalid release snapshot cache data");
+                    }
                 }
             }
             let snapshot = self.load_postgres(context.tenant_id, miniapp_id).await?;
             if let Some(value) = snapshot.as_deref() {
                 match serde_json::to_vec(value) {
                     Ok(payload) => {
-                        cache_attempt(
-                            "set",
-                            cache.set(
-                                &mut connection,
-                                "manifest",
-                                &resource,
-                                &payload,
-                                REDIS_TTL_SECONDS,
-                            ),
-                        )
-                        .await;
+                        redis
+                            .attempt(
+                                CacheOperation::Set,
+                                cache.set(
+                                    &mut connection,
+                                    "manifest",
+                                    &resource,
+                                    &payload,
+                                    REDIS_TTL_SECONDS,
+                                ),
+                            )
+                            .await;
                     }
-                    Err(_) => tracing::debug!("release snapshot cache serialization failed"),
+                    Err(_) => {
+                        redis.metrics.redis.record_cache_error(CacheOperation::Set);
+                        tracing::debug!("release snapshot cache serialization failed");
+                    }
                 }
             }
             return Ok(snapshot);
@@ -238,17 +261,21 @@ impl SnapshotReader {
         let Some(redis) = &self.redis else {
             return;
         };
-        let Some(mut connection) = cache_attempt("connect", redis.connect()).await else {
+        let Some(mut connection) = redis
+            .attempt(CacheOperation::Delete, redis.client.connect())
+            .await
+        else {
             return;
         };
         let cache = TenantCache::for_tenant(context);
         let resource = miniapp_id.to_string();
-        if cache_attempt(
-            "delete",
-            cache.delete(&mut connection, "manifest", &resource),
-        )
-        .await
-        .is_none()
+        if redis
+            .attempt(
+                CacheOperation::Delete,
+                cache.delete(&mut connection, "manifest", &resource),
+            )
+            .await
+            .is_none()
         {
             return;
         }
@@ -257,31 +284,38 @@ impl SnapshotReader {
             miniapp_id,
         };
         if let Ok(payload) = serde_json::to_vec(&event) {
-            cache_attempt(
-                "publish",
-                connection.publish(INVALIDATION_CHANNEL, &payload),
-            )
-            .await;
+            redis
+                .attempt(
+                    CacheOperation::Publish,
+                    connection.publish(INVALIDATION_CHANNEL, &payload),
+                )
+                .await;
         }
     }
 }
 
-/// Bound Redis latency and leave PostgreSQL authoritative on cache errors.
 #[cfg(feature = "redis-cache")]
-async fn cache_attempt<T>(
-    operation: &'static str,
-    future: impl Future<Output = Result<T, CacheOperationError>>,
-) -> Option<T> {
-    match tokio::time::timeout(REDIS_TIMEOUT, future).await {
-        Ok(Ok(value)) => Some(value),
-        Ok(Err(error)) => {
-            tracing::debug!(operation, %error, "release snapshot cache operation failed");
-            None
+impl SharedCache {
+    /// Bound and count a Redis attempt without changing the caller's database result.
+    async fn attempt<T>(
+        &self,
+        operation: CacheOperation,
+        future: impl Future<Output = Result<T, CacheOperationError>>,
+    ) -> Option<T> {
+        match tokio::time::timeout(REDIS_TIMEOUT, future).await {
+            Ok(Ok(value)) => return Some(value),
+            Ok(Err(error)) => {
+                tracing::debug!(operation = operation.label(), %error, "release snapshot cache operation failed");
+            }
+            Err(_) => {
+                tracing::debug!(
+                    operation = operation.label(),
+                    "release snapshot cache operation timed out"
+                );
+            }
         }
-        Err(_) => {
-            tracing::debug!(operation, "release snapshot cache operation timed out");
-            None
-        }
+        self.metrics.redis.record_cache_error(operation);
+        None
     }
 }
 

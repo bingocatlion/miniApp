@@ -42,6 +42,8 @@ HTTP 与协议网关的 Redis 限流共享 `RedisSlidingWindow`。它按部署�
 
 租户数据通过 `TenantCache::for_tenant(&context)` 访问。访问器从中间件已解析的上下文取得租户 UUID，并以独立的业务域和资源 ID 构造 `mp:{tenant}:{domain}:{resource_id}`。两个参数各占一段，完整键在发送命令前被拒绝。实际前缀与写入过期时间继续由 `CacheConnection` 管理。
 
+发布快照读取在 Redis 读失败时回落 PostgreSQL。Redis 写失败时返回已读到的 PostgreSQL 快照。连接失败按正在执行的操作计入 `mp_cache_errors_total{op}`，标签固定为 `get`、`set`、`delete` 和 `publish`。缓存未命中及关闭 Redis 时不增加错误计数。
+
 ### D-2 契约测试：按 trait 写一次、按后端工厂实例化
 
 每个 trait 一个 `tests/contract/<adapter>.rs` 测试体，函数签名 `async fn run_<adapter>_contract(factory: impl AdapterFactory)`，由 `rstest` `#[case]` 为每个已编译后端各实例化一次；外部依赖（MinIO、Redis 三模式、NATS、Typesense、Meilisearch、ClickHouse）用 f2 的 `test-env.sh run --` 随机端口容器。复用上游 `storage_parity_contract_test` 的模式。备选"每后端各写一套测试"正是上游漂移的来源，放弃。

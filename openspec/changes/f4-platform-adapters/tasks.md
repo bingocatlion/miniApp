@@ -48,7 +48,8 @@
   - 搜索与限流使用缓存接口。已有 IM 状态通过基础设施接口保留旧地址与生命周期。工作区 Redis SDK 直接依赖由 CI 通过 Cargo 元数据检查。
 - [x] 5.3 实现租户作用域访问器 `TenantCache::for_tenant(ctx)`（键 `mp:{tenant}:{domain}:…`）；验证：L0 租户 A 无法构造 `mp:B:` 键的用例通过
   - 租户 UUID 取自请求上下文，完整键和空段在发送命令前被拒绝。真实 Redis 验证同一资源 ID 的两个租户各自读写，并检查实际键前缀与过期时间。
-- [ ] 5.4 读写失败回落与 `mp_cache_errors_total{op}` 指标；验证：L2 Redis 断开时读取发布快照类数据成功且计数增加
+- [x] 5.4 读写失败回落与 `mp_cache_errors_total{op}` 指标；验证：L2 Redis 断开时读取发布快照类数据成功且计数增加
+  - 真实 Redis 断连时，冷读返回 PostgreSQL 的最新值并记录一次 `op="get"`。Redis 在已确认未命中、PostgreSQL 查询仍进行时断开，也能返回数据库快照并记录一次 `op="set"`。
 - [ ] 5.5 三模式契约测试 `tests/contract/cache.rs`（依赖：f2 任务 4.3）（GET / SET EX / SET NX EX / DEL / EXPIRE / INCR / PUBLISH-SUBSCRIBE / 无永久键巡检）；验证：`test-env.sh run -- cargo test --features redis-cache --test cache_contract_test` 三模式全绿
 
 ## 6. 消息总线（第 12 周，BE2）
