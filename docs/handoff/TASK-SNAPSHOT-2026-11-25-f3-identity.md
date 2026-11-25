@@ -99,3 +99,9 @@ PG17 与 Redis 定向 31 项通过。默认服务全量回归 1,313 项通过，
 - `DeviceKeyRepository::revoke` 在设备锁下将 refresh 族、访问令牌、设备会话和清单令牌一起失效。`0034_device_manifest_revocation` 只允许在对应租户与宿主范围内撤销目标设备的清单令牌。完成任务记录随调用方事务提交。
 - RED 在 `revoke the scoped device and its credential family atomically` 未实现断言失败。GREEN 验证了错宿主、未设置租户、并存设备、外层回滚、重复调用只写一条任务，以及全量凭据状态。PG17 的 CT-18、CT-33 和租户密钥合同共 4 项、迁移 32 项、默认服务库 432 项通过。
 - 7.1 完成，F3 进度 17/78。HTTP 注册和会话鉴权、R2/R5 及撤销通知继续按各任务跟踪。
+
+## 2026-11-25 · 5.4 宿主签名上下文
+
+- 验签后从 PostgreSQL 当前授权记录注入 `HostContext` 与 `TenantContext`，由资源选择普通拒绝或挂起透传。用户请求头中的租户不参与授权。`0035_host_signing_key_usage` 限定异步使用时间更新的范围，以条件写入控制跨进程的更新频率。
+- RED 中实际签名请求的处理器收到 `null` 上下文。GREEN 验证 3400、3401、3403、1301，真实 RLS 只看到签名宿主的租户，并通过 59/60 秒边界。Redis 命中时模拟宿主及租户挂起仍即时拒绝。
+- 带 `redis-cache` 的服务库 435 项、宿主服务 13 项、宿主仓储 17 项及迁移 32 项通过。F3 完成 18/78。

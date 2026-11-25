@@ -110,26 +110,57 @@ fn persist_host(
     Ok(host)
 }
 
-/// Check a cached identity against the current key row without transferring its KMS envelope.
+/// Current authority and usage metadata for a verified signing key.
+#[derive(QueryableByName)]
+pub(crate) struct HostSigningAuthority {
+    #[diesel(sql_type = SqlUuid)]
+    pub key_id: Uuid,
+    #[diesel(sql_type = SqlUuid)]
+    pub host_app_id: Uuid,
+    #[diesel(sql_type = SqlUuid)]
+    pub tenant_id: Uuid,
+    #[diesel(sql_type = Text)]
+    pub tenant_domain: String,
+    #[diesel(sql_type = Text)]
+    pub tenant_state: String,
+    #[diesel(sql_type = Text)]
+    pub host_state: String,
+    #[diesel(sql_type = Text)]
+    pub environment: String,
+    #[diesel(sql_type = Nullable<Timestamptz>)]
+    pub last_used_at: Option<DateTime<Utc>>,
+}
+
+impl From<&HostSigningKey> for HostSigningAuthority {
+    /// Projects authority while the caller retains the wrapped signing material.
+    fn from(live: &HostSigningKey) -> Self {
+        Self {
+            key_id: live.key.id,
+            host_app_id: live.key.host_app_id,
+            tenant_id: live.tenant_id,
+            tenant_domain: live.tenant_domain.clone(),
+            tenant_state: live.tenant_state.clone(),
+            host_state: live.host_state.clone(),
+            environment: live.key.environment.clone(),
+            last_used_at: live.key.last_used_at,
+        }
+    }
+}
+
+/// Check a cached identity and return current authority without transferring its KMS envelope.
 #[cfg(feature = "redis-cache")]
 pub(crate) fn confirm_signing_metadata(
     conn: &mut PgConnection,
     host_key: &str,
     now: DateTime<Utc>,
     hint: &HostSigningMetadata,
-) -> Result<bool, RepositoryError> {
-    #[derive(QueryableByName)]
-    struct MetadataMatch {
-        #[diesel(sql_type = diesel::sql_types::Bool)]
-        matched: bool,
-    }
-
-    let row = diesel::sql_query(
-        "SELECT EXISTS (
-            SELECT 1 FROM mp_dist.lookup_host_signing_key($1, $2) AS live
+) -> Result<Option<HostSigningAuthority>, RepositoryError> {
+    Ok(diesel::sql_query(
+        "SELECT live.id AS key_id, live.host_app_id, live.tenant_id, live.tenant_domain,
+                live.tenant_state, live.host_state, live.environment, live.last_used_at
+            FROM mp_dist.lookup_host_signing_key($1, $2) AS live
              WHERE live.id = $3 AND live.tenant_id = $4 AND live.host_app_id = $5
-               AND live.state = $6 AND live.environment = $7
-         ) AS matched",
+               AND live.state = $6 AND live.environment = $7",
     )
     .bind::<Text, _>(RedactedBind(host_key))
     .bind::<Timestamptz, _>(now)
@@ -138,8 +169,27 @@ pub(crate) fn confirm_signing_metadata(
     .bind::<SqlUuid, _>(hint.host_app_id)
     .bind::<Text, _>(&hint.state)
     .bind::<Text, _>(&hint.environment)
-    .get_result::<MetadataMatch>(conn)?;
-    Ok(row.matched)
+    .get_result::<HostSigningAuthority>(conn)
+    .optional()?)
+}
+
+/// Record key usage through the narrow tenant-scoped function used by distribution.
+pub(crate) fn mark_host_signing_key_used(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    host_app_id: Uuid,
+    key_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<(), RepositoryError> {
+    TenantTx::run(conn, tenant_id, |conn| {
+        diesel::sql_query("SELECT mp_dist.mark_host_signing_key_used($1, $2, $3, $4)")
+            .bind::<SqlUuid, _>(tenant_id)
+            .bind::<SqlUuid, _>(host_app_id)
+            .bind::<SqlUuid, _>(key_id)
+            .bind::<Timestamptz, _>(now)
+            .execute(conn)?;
+        Ok(())
+    })
 }
 
 impl HostAppRepository for DieselHostAppRepository {

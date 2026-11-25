@@ -52,6 +52,8 @@
 
 `services/mp-identity.md` §9 第 2 步让签名中间件在租户 suspended 时拒绝，但 catalog §6 与 SEQ-11 要求 `launch.check` 返回 200 `allowed=false, reason=suspended`。实现为：中间件把租户状态写入 `HostContext` 而不拒绝，由路由属性 `tenant_suspended_policy ∈ {Reject1301, PassThrough}` 决定；`launch.check` 标为 `PassThrough`，清单路径不经签名中间件（走令牌中间件并在服务内返回 3301）。
 
+验签成功后把 PostgreSQL 已确认的宿主、密钥环境和租户状态附到请求上。拒绝挂起租户为默认策略，启动检查资源显式配置透传。使用时间异步写入，经数据库条件更新保证跨实例 60 秒内同一密钥只写一次。
+
 ### D-6 设备挑战与签名失败的错误码
 
 `mp-auth.md` §4 未指定挑战过期 / 重用 / 签名不符的错误码。选 `OAuthInvalidGrant`（3411）并以 `details.reason ∈ {challenge_invalid, signature_invalid}` 区分：端点位于 `/oauth2`，3411 已映射 OAuth `invalid_grant`，不新增错误码（错误码词典冻结）。设备不存在用 3400 `device_unknown`，与 `launch.check` 一致；宿主令牌无效用 3414。

@@ -212,6 +212,15 @@ let signed_route = web::resource("/v1/dist/launch:check")
 5. 重放缓存：`SET mp:hostsig:{sign} 1 NX EX 600`；已存在 → `SignatureInvalid`（`details.reason=replay`）。Redis 不可用时**跳过重放检查并计数** `mp_host_sig_replay_check_skipped_total`（可用性优先，时间窗仍限制重放范围）。
 6. 注入 `HostContext`，更新 `last_used_at`（异步、每 key 每分钟最多一次）。
 
+`HostSignatureMiddleware` 同时注入 `TenantContext`。两个上下文都来自 PostgreSQL 核实过的宿主密钥记录。Redis 命中时也读取当前状态。普通资源拒绝挂起租户，启动检查资源可以显式选择 `TenantSuspendedPolicy::PassThrough` 并按业务契约返回结果。
+
+```rust,ignore
+web::resource("/launch:check")
+    .wrap(host_signature.with_tenant_suspended_policy(TenantSuspendedPolicy::PassThrough))
+```
+
+`0035_host_signing_key_usage` 在数据库中合并 60 秒内同一密钥的使用时间写入。分发角色通过限定租户、宿主和密钥的函数更新 `last_used_at`。
+
 ## 10. 控制台账号生命周期
 
 - Dev 注册 `auth.register`：邮箱验证 token（Redis 24h）；`account_kind=developer`，`tenant_id` 由 `tenant_invite` 或注册页选择的租户决定（开发者属于一个租户，架构 §F）。

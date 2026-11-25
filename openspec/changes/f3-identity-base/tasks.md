@@ -52,7 +52,8 @@
   - 实际 HTTP 资源验证 PostgreSQL 查找、KMS 解封、原始正文验签与 1 MiB 边界。±300 秒通过，±301 秒与非整数字符串返回 3401 `stale`。Redis 验证 60 秒 TTL、同行清除本地材料及漏收通知后照常拒绝已吊销密钥。
 - [x] 5.3 实现重放缓存 `mp:hostsig:{sign}` NX EX 600 与 Redis 不可用时跳过计数；验证：L2 `should_reject_replay_with_reason_replay` 与 `should_skip_replay_check_and_count_when_redis_down` 通过
   - 真实 Redis 验证篡改正文不写标记、相同签名并发仅一次成功和 600 秒 TTL。主动断连后请求仍通过 HMAC 校验，跳过计数增一。
-- [ ] 5.4 注入 `HostContext` 与租户上下文，按路由属性处理租户 suspended（`launch.check` 透传，其余 1301），宿主 suspended 3403，`last_used_at` 每分钟最多一次；依赖：f2 任务 5.10；验证：L2 中间件用例覆盖 3400 / 3401 / 3403 / 1301 与 RLS 租户来源
+- [x] 5.4 注入 `HostContext` 与租户上下文，按路由属性处理租户 suspended（`launch.check` 透传，其余 1301），宿主 suspended 3403，`last_used_at` 每分钟最多一次；依赖：f2 任务 5.10；验证：L2 中间件用例覆盖 3400 / 3401 / 3403 / 1301 与 RLS 租户来源
+  - 2026-11-25 实际签名资源和受限 PostgreSQL 角色验证可信上下文与 RLS。Redis 签名材料缓存命中时，当前宿主与租户状态仍由 PG 判定。使用时间在精确 60 秒恢复更新。正式 `launch.check` 业务接线在 12.2 跟踪。
 - [ ] 5.5 输出 `mp_host_signature_failures_total` 指标与失败 100% / 成功 1% 采样日志；验证：`/metrics` 抓取断言计数增加且 `audit_log` 无新增
 
 ## 6. tenant_key 与稳定派生（第 7 周，BE2）

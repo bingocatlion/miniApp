@@ -13,7 +13,7 @@ use actix_web::{
     web::{Bytes, BytesMut},
     Error, HttpMessage, HttpRequest, ResponseError,
 };
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use futures_util::{future::LocalBoxFuture, StreamExt};
 use moka::future::Cache;
 use mp_observability::types::Secret;
@@ -29,8 +29,12 @@ use mp_infra::cache::{
 use crate::{
     db::DbPool,
     errors::{ErrorCode, JsonApiError},
+    middleware::{tenant::tenant_status, TenantContext},
     repository::{
-        diesel_impl::host_app::DieselHostAppRepository, HostAppRepository, HostSigningKey,
+        diesel_impl::host_app::{
+            mark_host_signing_key_used, DieselHostAppRepository, HostSigningAuthority,
+        },
+        HostAppRepository, HostSigningKey,
     },
     security::{
         host_signature::{decode_query_component, verify, HostSignatureRequest},
@@ -51,6 +55,23 @@ const SIGNING_KEY_TTL: Duration = Duration::from_secs(300);
 const SIGNING_KEY_CAPACITY: u64 = 100_000;
 
 type SigningKey = Arc<Zeroizing<[u8; 32]>>;
+
+/// Verified host identity attached to a signed request.
+#[derive(Clone, Debug)]
+pub struct HostContext {
+    pub host_app_id: Uuid,
+    pub host_key_id: Uuid,
+    pub environment: String,
+    pub tenant_state: String,
+}
+
+/// Policy selected by each host-signed resource for suspended tenants.
+#[derive(Clone, Copy, Debug, Default)]
+pub enum TenantSuspendedPolicy {
+    #[default]
+    Reject,
+    PassThrough,
+}
 
 /// Authenticates the raw HTTP request on a host-signed resource.
 pub struct HostSignatureMiddleware {
@@ -86,6 +107,8 @@ struct Verifier {
     clock: Arc<dyn Clock>,
     window_secs: u64,
     signing_keys: Cache<Uuid, SigningKey>,
+    tenant_policy: TenantSuspendedPolicy,
+    usage: moka::sync::Cache<(Uuid, Option<DateTime<Utc>>), ()>,
     #[cfg(feature = "redis-cache")]
     shared: Option<HostKeyCache>,
     #[cfg(feature = "redis-cache")]
@@ -93,10 +116,7 @@ struct Verifier {
 }
 
 enum KeyMaterial {
-    Wrapped {
-        id: Uuid,
-        envelope: Secret<Vec<u8>>,
-    },
+    Wrapped(Secret<Vec<u8>>),
     #[cfg(feature = "redis-cache")]
     Cached(SigningKey),
 }
@@ -108,6 +128,12 @@ struct PresentedSignature {
 }
 
 impl HostSignatureMiddleware {
+    /// Select how the resource handles a suspended tenant.
+    pub fn with_tenant_suspended_policy(mut self, policy: TenantSuspendedPolicy) -> Self {
+        Arc::make_mut(&mut self.verifier).tenant_policy = policy;
+        self
+    }
+
     /// Bind the serving pool, credential envelope provider, and request clock.
     pub fn new(
         pool: DbPool,
@@ -126,6 +152,11 @@ impl HostSignatureMiddleware {
                 signing_keys: Cache::builder()
                     .max_capacity(SIGNING_KEY_CAPACITY)
                     .time_to_live(SIGNING_KEY_TTL)
+                    .build(),
+                tenant_policy: TenantSuspendedPolicy::default(),
+                usage: moka::sync::Cache::builder()
+                    .max_capacity(SIGNING_KEY_CAPACITY)
+                    .time_to_live(Duration::from_secs(60))
                     .build(),
                 #[cfg(feature = "redis-cache")]
                 shared: None,
@@ -225,11 +256,11 @@ impl Verifier {
     async fn authenticate(&self, request: &mut ServiceRequest) -> Result<Bytes, JsonApiError> {
         let presented = presented_signature(request.request())?;
         let now = self.clock.now();
-        let material = self.load_material(presented.host_key, now).await?;
+        let (authority, material) = self.load_material(presented.host_key, now).await?;
         validate_timestamp(&presented.timestamp, now.timestamp(), self.window_secs)?;
         let body = read_body(request).await?;
         let key = match material {
-            KeyMaterial::Wrapped { id, envelope } => self.open_key(id, envelope).await?,
+            KeyMaterial::Wrapped(envelope) => self.open_key(authority.key_id, envelope).await?,
             #[cfg(feature = "redis-cache")]
             KeyMaterial::Cached(key) => key,
         };
@@ -252,7 +283,68 @@ impl Verifier {
                 return Err(invalid_signature().with_details(json!({"reason": "replay"})));
             }
         }
+        self.authorize_state(&authority)?;
+        self.record_usage(&authority, now);
+        let mut extensions = request.extensions_mut();
+        extensions.insert(HostContext {
+            host_app_id: authority.host_app_id,
+            host_key_id: authority.key_id,
+            environment: authority.environment,
+            tenant_state: authority.tenant_state.clone(),
+        });
+        extensions.insert(TenantContext {
+            tenant_id: authority.tenant_id,
+            tenant_domain: authority.tenant_domain,
+            tenant_status: authority.tenant_state,
+            is_system_admin: false,
+        });
         Ok(body)
+    }
+
+    /// Apply the host and resource's tenant policy after successful proof verification.
+    fn authorize_state(&self, authority: &HostSigningAuthority) -> Result<(), JsonApiError> {
+        if authority.host_state != "active" {
+            return Err(JsonApiError::new(ErrorCode::HostAppSuspended));
+        }
+        match authority.tenant_state.as_str() {
+            tenant_status::ACTIVE => Ok(()),
+            tenant_status::SUSPENDED
+                if matches!(self.tenant_policy, TenantSuspendedPolicy::PassThrough) =>
+            {
+                Ok(())
+            }
+            tenant_status::SUSPENDED => Err(JsonApiError::new(ErrorCode::TenantSuspended)),
+            _ => Err(JsonApiError::new(ErrorCode::TenantInactive)),
+        }
+    }
+
+    /// Schedule one best-effort usage write per observed timestamp without waiting for a checkout.
+    fn record_usage(&self, authority: &HostSigningAuthority, now: DateTime<Utc>) {
+        if authority
+            .last_used_at
+            .is_some_and(|last| now.signed_duration_since(last) < TimeDelta::minutes(1))
+        {
+            return;
+        }
+        let HostSigningAuthority {
+            tenant_id,
+            host_app_id,
+            key_id,
+            last_used_at,
+            ..
+        } = *authority;
+        self.usage.get_with((key_id, last_used_at), || {
+            let pool = self.pool.clone();
+            drop(tokio::task::spawn_blocking(move || {
+                if let Some(mut conn) = pool.try_get() {
+                    if mark_host_signing_key_used(&mut conn, tenant_id, host_app_id, key_id, now)
+                        .is_err()
+                    {
+                        tracing::debug!(%tenant_id, "host signing key usage write unavailable");
+                    }
+                }
+            }));
+        });
     }
 
     /// Resolve live authority before releasing cached or wrapped material to the verifier.
@@ -260,20 +352,20 @@ impl Verifier {
         &self,
         host_key: String,
         now: DateTime<Utc>,
-    ) -> Result<KeyMaterial, JsonApiError> {
+    ) -> Result<(HostSigningAuthority, KeyMaterial), JsonApiError> {
         #[cfg(feature = "redis-cache")]
-        if let Some(key) = self.try_cached_key(&host_key, now).await? {
-            return Ok(KeyMaterial::Cached(key));
+        if let Some((authority, key)) = self.try_cached_key(&host_key, now).await? {
+            return Ok((authority, KeyMaterial::Cached(key)));
         }
         let live = self.load_live_key(host_key, now).await?;
         #[cfg(feature = "redis-cache")]
         if let Some(cache) = &self.shared {
             cache.remember(&live).await;
         }
-        Ok(KeyMaterial::Wrapped {
-            id: live.key.id,
-            envelope: live.sign_key_enc,
-        })
+        Ok((
+            HostSigningAuthority::from(&live),
+            KeyMaterial::Wrapped(live.sign_key_enc),
+        ))
     }
 
     /// Serve a local signing key only after PostgreSQL confirms an exact Redis metadata match.
@@ -282,7 +374,7 @@ impl Verifier {
         &self,
         host_key: &str,
         now: DateTime<Utc>,
-    ) -> Result<Option<SigningKey>, JsonApiError> {
+    ) -> Result<Option<(HostSigningAuthority, SigningKey)>, JsonApiError> {
         let Some(cache) = &self.shared else {
             return Ok(None);
         };
@@ -294,14 +386,14 @@ impl Verifier {
         };
         let pool = self.pool.clone();
         let host_key = host_key.to_owned();
-        let matches = tokio::task::spawn_blocking(move || {
+        let authority = tokio::task::spawn_blocking(move || {
             let mut conn = pool.get().map_err(|_| unavailable("database checkout"))?;
             confirm_signing_metadata(&mut conn, &host_key, now, &hint)
                 .map_err(|_| unavailable("database status check"))
         })
         .await
         .map_err(|_| unavailable("database task"))??;
-        Ok(matches.then_some(key))
+        Ok(authority.map(|authority| (authority, key)))
     }
 
     /// Resolve one currently valid key under the serving role, without exposing SQL inputs.

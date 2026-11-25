@@ -1121,6 +1121,199 @@ async fn should_reject_a_host_signed_request_after_its_grace_period() {
     assert_eq!(test::read_body(response).await.len(), MAX_BODY);
 }
 
+/// A restricted login installs verified host authority and applies each resource's state policy.
+#[actix_web::test]
+async fn should_apply_signed_host_context_tenant_policy_and_usage_window() {
+    use actix_web::{test, web, App, HttpMessage, HttpRequest, HttpResponse};
+    use chrono::{TimeDelta, TimeZone, Utc};
+    use diesel::{
+        sql_types::{Bool, Nullable, Timestamptz},
+        QueryableByName, RunQueryDsl,
+    };
+    use mp_kernel::host_key::derive_sign_key;
+    use mp_server::{
+        middleware::TenantContext,
+        repository::diesel_impl::TenantTx,
+        security::host_signature::{sign, HostSignatureRequest},
+        services::host_app::HostKeyEnvironment::Production,
+        surfaces::host_signature::{HostContext, HostSignatureMiddleware, TenantSuspendedPolicy},
+    };
+    use serde_json::Value;
+
+    const INDEX: &str = "/v1/dist/devices:register";
+    const LAUNCH: &str = "/v1/dist/launch:check";
+    let database = pg_test_db::fresh_database_url("host_scope_usage_http");
+    let (mut admin, pool, kms) = fixture_in(&database);
+    let identity = HostAppService::new(
+        pool,
+        Arc::new(DieselHostAppRepository),
+        kms.clone(),
+        KEY_REF,
+    );
+    let host = identity
+        .create(TENANT, profile("scope fixture"))
+        .await
+        .unwrap();
+    let issued = identity
+        .create_key(TENANT, host.id, Production)
+        .await
+        .unwrap();
+    let now = Utc.timestamp_opt(Utc::now().timestamp(), 0).unwrap();
+    let clock = Arc::new(ExpiryClock(std::sync::Mutex::new(now)));
+    let dist = scoped_pool(&mut admin, &database, "host_scope_dist", "mp_dist_app", 2);
+    #[derive(QueryableByName)]
+    struct Visibility {
+        #[diesel(sql_type = Bool)]
+        own_visible: bool,
+    }
+    let context = |req: HttpRequest| async move {
+        let ext = req.extensions();
+        let scoped = ext.get::<HostContext>().zip(ext.get::<TenantContext>());
+        HttpResponse::Ok().json(scoped.map(|(host, tenant)| {
+            let mut conn = req.app_data::<web::Data<DbPool>>().unwrap().get().unwrap();
+            let visibility = TenantTx::run(&mut conn, tenant.tenant_id, |conn| {
+                Ok(diesel::sql_query(format!(
+                    "SELECT count(*) = 1 AND bool_and(id = '{TENANT}') AS own_visible
+                    FROM public.tenants WHERE id IN ('{TENANT}', '{OTHER}')"
+                ))
+                .get_result::<Visibility>(conn)?)
+            })
+            .unwrap();
+            json!({
+                "host_app_id": host.host_app_id,
+                "key_id": host.host_key_id,
+                "environment": host.environment,
+                "tenant_id": tenant.tenant_id,
+                "domain": tenant.tenant_domain,
+                "state": tenant.tenant_status,
+                "system_admin": tenant.is_system_admin,
+                "own_tenant_only": visibility.own_visible,
+            })
+        }))
+    };
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(dist.clone()))
+            .service(
+                web::resource(INDEX)
+                    .wrap(HostSignatureMiddleware::new(
+                        dist.clone(),
+                        kms.clone(),
+                        KEY_REF,
+                        clock.clone(),
+                        300,
+                    ))
+                    .route(web::post().to(context)),
+            )
+            .service(
+                web::resource(LAUNCH)
+                    .wrap(
+                        HostSignatureMiddleware::new(dist, kms, KEY_REF, clock.clone(), 300)
+                            .with_tenant_suspended_policy(TenantSuspendedPolicy::PassThrough),
+                    )
+                    .route(web::post().to(context)),
+            ),
+    )
+    .await;
+    let request = |path, key: &str| {
+        let timestamp = clock.0.lock().unwrap().timestamp().to_string();
+        let signing_key = derive_sign_key(&issued.key.host_key, issued.secret.expose().as_str());
+        let signature = sign(
+            &signing_key,
+            &HostSignatureRequest {
+                method: "POST",
+                path,
+                query: "",
+                timestamp: &timestamp,
+                body: b"{}",
+            },
+        )
+        .unwrap();
+        test::TestRequest::post()
+            .uri(path)
+            .insert_header(("x-host-key", key))
+            .insert_header(("x-host-ts", timestamp))
+            .insert_header(("x-host-sign", signature))
+            .insert_header(("x-tenant-id", OTHER.to_string()))
+            .set_payload("{}")
+            .to_request()
+    };
+    let missing = test::call_service(&app, request(INDEX, "hk_not_present")).await;
+    assert_eq!(
+        test::read_body_json::<Value, _>(missing).await["code"],
+        3400
+    );
+    let actual: Value =
+        test::call_and_read_body_json(&app, request(INDEX, &issued.key.host_key)).await;
+    assert_eq!(
+        actual,
+        json!({
+            "host_app_id": host.id, "key_id": issued.key.id, "environment": "production",
+            "tenant_id": TENANT, "domain": "service-a.test", "state": "active", "system_admin": false,
+            "own_tenant_only": true,
+        })
+    );
+
+    #[derive(QueryableByName)]
+    struct Usage {
+        #[diesel(sql_type = Nullable<Timestamptz>)]
+        last_used_at: Option<chrono::DateTime<Utc>>,
+    }
+    let used = |conn: &mut PgConnection| {
+        diesel::sql_query(format!(
+            "SELECT last_used_at FROM mp_identity.host_app_key WHERE id = '{}'",
+            issued.key.id,
+        ))
+        .get_result::<Usage>(conn)
+        .unwrap()
+        .last_used_at
+    };
+    for (offset, expected) in [(0, 0), (59, 0), (60, 60)] {
+        if offset != 0 {
+            *clock.0.lock().unwrap() = now + TimeDelta::seconds(offset);
+            assert!(
+                test::call_service(&app, request(INDEX, &issued.key.host_key))
+                    .await
+                    .status()
+                    .is_success()
+            );
+        }
+        let expected = Some(now + TimeDelta::seconds(expected));
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while used(&mut admin) != expected {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("best-effort usage reaches the expected timestamp");
+    }
+
+    admin
+        .batch_execute(&format!(
+            "UPDATE public.tenants SET state = 'suspended' WHERE id = '{TENANT}'"
+        ))
+        .unwrap();
+    let rejected = test::call_service(&app, request(INDEX, &issued.key.host_key)).await;
+    assert_eq!(
+        test::read_body_json::<Value, _>(rejected).await["code"],
+        1301
+    );
+    let allowed: Value =
+        test::call_and_read_body_json(&app, request(LAUNCH, &issued.key.host_key)).await;
+    assert_eq!(allowed["state"], "suspended");
+    admin
+        .batch_execute(&format!(
+            "UPDATE mp_identity.host_app SET state = 'suspended' WHERE id = '{}'",
+            host.id
+        ))
+        .unwrap();
+    let rejected = test::call_service(&app, request(LAUNCH, &issued.key.host_key)).await;
+    assert_eq!(
+        test::read_body_json::<Value, _>(rejected).await["code"],
+        3403
+    );
+}
+
 /// Redis stores only metadata and a peer consumes eviction notices for its local plaintext cache.
 #[cfg(feature = "redis-cache")]
 #[actix_web::test]
@@ -1266,6 +1459,32 @@ async fn should_only_use_cached_signing_material_when_postgres_confirms_the_key(
     assert_eq!(counted.opens.load(Ordering::Relaxed), 1);
     let ttl = inspect.ttl(&physical_address).unwrap();
     assert!((10..=15).contains(&ttl));
+
+    admin
+        .batch_execute(&format!(
+            "UPDATE public.tenants SET state = 'suspended' WHERE id = '{TENANT}'"
+        ))
+        .unwrap();
+    let response = test::call_service(&app, signed_request(5)).await;
+    let error: Value = test::read_body_json(response).await;
+    assert_eq!(error["code"], 1301);
+    admin
+        .batch_execute(&format!(
+            "UPDATE public.tenants SET state = 'active' WHERE id = '{TENANT}';
+        UPDATE mp_identity.host_app SET state = 'suspended' WHERE id = '{}'",
+            host.id
+        ))
+        .unwrap();
+    let response = test::call_service(&app, signed_request(6)).await;
+    let error: Value = test::read_body_json(response).await;
+    assert_eq!(error["code"], 3403);
+    assert_eq!(counted.opens.load(Ordering::Relaxed), 1);
+    admin
+        .batch_execute(&format!(
+            "UPDATE mp_identity.host_app SET state = 'active' WHERE id = '{}'",
+            host.id
+        ))
+        .unwrap();
 
     let replacement = identity.rotate_key(TENANT, issued.key.id).await.unwrap();
     assert_eq!(cache.get::<Option<Vec<u8>>>(&address).await.unwrap(), None);
