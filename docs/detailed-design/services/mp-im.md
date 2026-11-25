@@ -142,6 +142,8 @@ pub enum ModerationVerdict { Allow, Block { reason: String }, Review }
 
 集群节点默认每 30 秒更新心跳。连续缺少心跳满 90 秒时进入 `Suspect`，原有分片归属在观察期保留。满 150 秒时进入 `Dead` 并按现有最少负载策略将分片交给活跃节点。测试以可推进的单调时钟验证心跳和状态转换。
 
+启用 Redis 注册表时，节点和分片分别使用逻辑键 `mp:im:cluster:nodes` 和 `mp:im:cluster:shards`，由平台 `REDIS_KEY_PREFIX` 映射到部署空间。例如 `REDIS_KEY_PREFIX=mp:staging:` 映射为 `mp:staging:im:cluster:nodes` 和 `mp:staging:im:cluster:shards`。显式设置 `CLUSTER_REDIS_PREFIX` 的部署继续用该物理前缀。
+
 InitConnection 从已认证的 RPC 上下文取得租户、app、用户与设备标识。PostgreSQL 设备资料读写在租户事务内访问 `ab_im.device_profile_records`。更新元数据后在同一事务读取版本和回执。
 
 ## 7a. 会话生命周期

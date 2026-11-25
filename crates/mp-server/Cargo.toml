@@ -599,3 +599,7 @@ required-features = ["im"]
 [[test]]
 name = "cache_contract_test"
 required-features = ["redis-cache"]
+
+[[test]]
+name = "cluster_redis_runtime_contract_test"
+required-features = ["im", "redis-cache"]

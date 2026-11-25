@@ -48,6 +48,7 @@
 - [ ] 4.2 补 `client_message_id` 幂等、跨 `im_app_id` 发送拒绝、`encryption_mode≠0` 拒绝三条用例；验证全绿
 - [ ] 4.3 离线消息与 `pts` 差量：离线 5 条重连补齐、实时推送丢失后缺口补差；验证 `should_catch_up_all_messages_when_reconnect_with_old_pts` 等 2 个用例通过
 - [ ] 4.4 `ClusterRuntime` 接 `RedisClusterRegistry` 与 Redis pub/sub 节点总线（design D7），键经 `REDIS_KEY_PREFIX` 改写；验证双实例测试 `should_route_message_when_recipient_on_other_node` 通过
+  - 2026-11-26 本机 Redis 上独立进程验证同前缀节点共享、不同前缀隔离及显式旧前缀对应的物理键。Redis 发布订阅消息投递仍待实现。
 - [x] 4.5 用可推进时钟验证心跳 30s / 可疑 90s / 死亡 150s 与故障转移；验证 `cluster/tests.rs` 迁移用例与新增 failover 用例通过（禁止 `sleep`）
   - 2026-11-26 37 项集群用例通过。虚拟时间每 30 秒观察到本地心跳，远端连续缺失 90 秒后进入可疑，150 秒时确认离线并触发分片接管。原状态、回调和停止用例全部使用可推进时钟。
 - [ ] 4.6 Redis 不可达降级：就绪检查 `redis=degraded` 不阻塞，跨实例消息靠补差送达；验证故障注入用例通过

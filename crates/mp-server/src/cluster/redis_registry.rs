@@ -138,6 +138,7 @@ impl RedisClusterRegistry {
         Ok(registry)
     }
 
+    /// Opens the deployment's IM cluster namespace or an explicit physical prefix.
     pub fn from_env(
         local_node_id: u64,
         local_address: String,
@@ -146,8 +147,14 @@ impl RedisClusterRegistry {
         let redis_url = std::env::var("REDIS_URL")
             .or_else(|_| std::env::var("CLUSTER_REDIS_URL"))
             .unwrap_or_else(|_| "redis://127.0.0.1:6379".to_string());
-        let prefix =
-            std::env::var("CLUSTER_REDIS_PREFIX").unwrap_or_else(|_| "mp:cluster".to_string());
+        let prefix = match std::env::var("CLUSTER_REDIS_PREFIX") {
+            Ok(prefix) => prefix,
+            Err(_) => crate::config::redis_cache_keyspace()
+                .and_then(|keyspace| keyspace.key("mp:im:cluster"))
+                .map_err(|error| error.to_string())?
+                .as_str()
+                .to_owned(),
+        };
         Self::new(
             &redis_url,
             &prefix,
