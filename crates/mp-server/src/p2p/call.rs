@@ -600,10 +600,25 @@ where
     /// Store one encrypted call signal in the target device mailbox.
     pub async fn send_signal(
         &self,
-        mut signal: P2pCallSignal,
+        signal: P2pCallSignal,
         app_id: i64,
         now_ms: i64,
     ) -> P2pCallResult<P2pDeliveryAck> {
+        let (item, ack) = self.prepare_mailbox_signal(signal, app_id, now_ms)?;
+        self.mailbox
+            .put_batch(vec![item])
+            .await
+            .map_err(map_mailbox_error)?;
+        Ok(ack)
+    }
+
+    /// Builds an encrypted mailbox item and its prospective receipt with one server expiry.
+    fn prepare_mailbox_signal(
+        &self,
+        mut signal: P2pCallSignal,
+        app_id: i64,
+        now_ms: i64,
+    ) -> P2pCallResult<(P2pMailboxItem, P2pDeliveryAck)> {
         signal.app_id = app_id;
         validate_call_signal(&signal)?;
         let expires_at = now_ms
@@ -612,6 +627,7 @@ where
                 P2pCallError::InvalidRequest("call signal expiration overflow".into())
             })?;
         let trace_id = call_signal_trace_id(&signal);
+        let size_bytes = signal.encrypted_signal.len() as u64;
         let item = P2pMailboxItem {
             app_id: signal.app_id,
             item_id: call_signal_item_id(&signal),
@@ -620,20 +636,16 @@ where
             target_account_id: signal.target_account_id,
             target_device_id: signal.target_device_id,
             payload_type: P2pPayloadTypeValue::P2pPayloadCallSignal as i32,
-            encrypted_payload: signal.encrypted_signal.clone(),
+            encrypted_payload: signal.encrypted_signal,
             encrypted_file_refs: Vec::new(),
-            size_bytes: signal.encrypted_signal.len() as u64,
+            size_bytes,
             route: P2pRouteValue::P2pRouteMailbox as i32,
             delivery_state: P2pMailboxItemStateValue::P2pMailboxItemPending as i32,
             trace_id: trace_id.clone(),
             created_at: now_ms,
             expires_at,
         };
-        self.mailbox
-            .put_batch(vec![item])
-            .await
-            .map_err(map_mailbox_error)?;
-        Ok(P2pDeliveryAck {
+        let ack = P2pDeliveryAck {
             trace_id,
             app_id: signal.app_id,
             sender_account_id: signal.sender_account_id,
@@ -644,7 +656,8 @@ where
             success: true,
             error_code: String::new(),
             acked_at: now_ms,
-        })
+        };
+        Ok((item, ack))
     }
 
     /// Create a call lifecycle record and deliver the encrypted offer to targets.
@@ -673,6 +686,7 @@ where
         }
 
         let targets = normalize_targets(&call_id, app_id, targets)?;
+        let mut offers = Vec::with_capacity(targets.len());
         let mut delivery_acks = Vec::with_capacity(targets.len());
         for target in &targets {
             let (target_account_id, target_device_id) = target_identity(target)?;
@@ -687,8 +701,14 @@ where
                 encrypted_signal: encrypted_offer.clone(),
                 created_at: now_ms,
             };
-            delivery_acks.push(self.send_signal(signal, app_id, now_ms).await?);
+            let (offer, ack) = self.prepare_mailbox_signal(signal, app_id, now_ms)?;
+            offers.push(offer);
+            delivery_acks.push(ack);
         }
+        self.mailbox
+            .put_batch(offers)
+            .await
+            .map_err(map_mailbox_error)?;
 
         let record = P2pCallStateRecord {
             call_id,

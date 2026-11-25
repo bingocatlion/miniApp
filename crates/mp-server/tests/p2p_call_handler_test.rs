@@ -1307,6 +1307,96 @@ async fn p2p_call_signal_rejects_expiration_overflow() {
     assert!(items.is_empty());
 }
 
+/// An offline offer fan-out should leave every mailbox untouched when one destination is full.
+#[tokio::test]
+async fn p2p_call_request_rolls_back_all_offers_when_one_target_is_over_quota() {
+    let mailbox = MemoryP2pMailboxStore::default();
+    let calls = MemoryP2pCallStateStore::default();
+    mailbox
+        .put_batch(vec![P2pMailboxItem {
+            app_id: 600,
+            item_id: "full-mailbox".into(),
+            sender_account_id: 20,
+            sender_device_id: 2001,
+            target_account_id: 40,
+            target_device_id: 4001,
+            payload_type: 1,
+            encrypted_payload: vec![1],
+            encrypted_file_refs: Vec::new(),
+            size_bytes: 100 * 1024 * 1024,
+            route: P2pRouteValue::P2pRouteMailbox as i32,
+            delivery_state: 1,
+            trace_id: "quota-fixture".into(),
+            created_at: 1,
+            expires_at: 120_000,
+        }])
+        .await
+        .unwrap();
+    let service = P2pCallService::with_state_store(
+        Arc::new(P2pMailboxService::new(mailbox.clone())),
+        ice_config(),
+        calls.clone(),
+    );
+    let result = service
+        .request_call(
+            "call-lifecycle-1".into(),
+            600,
+            20,
+            2001,
+            vec![target(30, 3001), target(40, 4002)],
+            b"ciphertext".to_vec(),
+            100,
+        )
+        .await;
+    assert!(matches!(result, Err(P2pCallError::InvalidRequest(_))));
+    assert_eq!(
+        mailbox.get_state(600, 30, 3001).await.unwrap().item_count,
+        0
+    );
+    assert_eq!(
+        mailbox.get_state(600, 40, 4001).await.unwrap().item_count,
+        1
+    );
+    assert_eq!(
+        mailbox.get_state(600, 40, 4002).await.unwrap().item_count,
+        0
+    );
+    assert!(calls
+        .get_call_state(600, "call-lifecycle-1")
+        .await
+        .unwrap()
+        .is_none());
+
+    let (call, receipts) = service
+        .request_call(
+            "call-lifecycle-1".into(),
+            600,
+            20,
+            2001,
+            vec![target(30, 3001), target(50, 5001)],
+            b"ciphertext".to_vec(),
+            200,
+        )
+        .await
+        .unwrap();
+    assert_eq!(call.state, "ringing");
+    assert_eq!(
+        receipts
+            .iter()
+            .map(|receipt| receipt.target_device_id)
+            .collect::<Vec<_>>(),
+        vec![3001, 5001]
+    );
+    assert_eq!(
+        mailbox.get_state(600, 30, 3001).await.unwrap().item_count,
+        1
+    );
+    assert_eq!(
+        mailbox.get_state(600, 50, 5001).await.unwrap().item_count,
+        1
+    );
+}
+
 /// Refuses a platform-authenticated caller that places a signal in another app.
 #[tokio::test]
 async fn p2p_platform_call_declines_a_foreign_app_before_delivery() {

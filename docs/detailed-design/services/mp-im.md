@@ -210,6 +210,8 @@ let request = P2pPeerRegisterRequest {
 
 进入离线邮箱的通话信令使用服务端接收时间，60 秒后查询即隐藏该条信令。下发确认的 `acked_at` 与该记录的创建时间一致。
 
+`p2p.callRequest` 先生成所有目标设备的离线邀请，再以一次邮箱批量写入提交。任一目标触发配额失败时，整个邀请批次回滚。回执按请求目标顺序返回。
+
 通话状态由迁移创建的 `ab_im.p2p_call_states` 持久化。仓储在 `TenantTx` 内同时绑定 app 与租户。状态变更比较原状态，并由同一条 `UPDATE … RETURNING` 返回写入版本。过期清理以 app、租户和更新时间限定范围。
 
 已获平台租户身份的连接使用认证 app 处理通话 RPC。请求省略 app 时沿用连接 app，显式指定其他 app 时返回 `PERMISSION_DENIED`（2）。
