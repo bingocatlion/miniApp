@@ -5,7 +5,7 @@ use std::{sync::Arc, time::Duration};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use diesel::{
-    sql_types::{BigInt, Jsonb, Text, Timestamptz, Uuid as SqlUuid},
+    sql_types::{BigInt, Jsonb, Nullable, Text, Timestamptz, Uuid as SqlUuid},
     OptionalExtension, PgConnection, QueryableByName, RunQueryDsl,
 };
 use serde::Deserialize;
@@ -20,6 +20,7 @@ use crate::{
 const WORKER_NAME: &str = "oauth_revocation";
 const FAMILY_BATCH: i64 = 1_000;
 const HOST_SUSPENDED: &str = "host_app_suspended";
+const TENANT_SUSPENDED: &str = "tenant_suspended";
 
 /// Executes a batch of pending platform revocations.
 pub struct OAuthRevocationWorker {
@@ -39,6 +40,8 @@ struct PendingJob {
     id: i64,
     #[diesel(sql_type = SqlUuid)]
     tenant_id: Uuid,
+    #[diesel(sql_type = Text)]
+    reason: String,
     #[diesel(sql_type = Jsonb)]
     scope: Value,
     #[diesel(sql_type = Timestamptz)]
@@ -48,6 +51,33 @@ struct PendingJob {
 #[derive(Deserialize)]
 struct HostScope {
     host_app_id: Uuid,
+}
+
+#[derive(Deserialize)]
+struct TenantScope {
+    tenant_id: Uuid,
+}
+
+impl PendingJob {
+    /// Returns a specific host for R8 or no host filter for a verified tenant-wide R7 job.
+    fn host_scope(&self) -> Result<Option<Uuid>, RepositoryError> {
+        let invalid_scope =
+            || RepositoryError::Validation(format!("revocation job {} scope", self.id));
+        match self.reason.as_str() {
+            HOST_SUSPENDED => {
+                let scope = HostScope::deserialize(&self.scope).map_err(|_| invalid_scope())?;
+                Ok(Some(scope.host_app_id))
+            }
+            TENANT_SUSPENDED => {
+                let scope = TenantScope::deserialize(&self.scope).map_err(|_| invalid_scope())?;
+                if scope.tenant_id != self.tenant_id {
+                    return Err(invalid_scope());
+                }
+                Ok(None)
+            }
+            _ => Err(invalid_scope()),
+        }
+    }
 }
 
 #[derive(QueryableByName)]
@@ -85,11 +115,11 @@ impl Worker for OAuthRevocationWorker {
     }
 }
 
-/// Locks the next host job and processes one batch under the worker lease.
+/// Locks the oldest supported job and processes one batch under the worker lease.
 fn process_batch(conn: &mut PgConnection, now: DateTime<Utc>) -> Result<usize, RepositoryError> {
     let job = diesel::sql_query(
-        "SELECT id, tenant_id, scope, created_at FROM mp_auth.revocation_job
-         WHERE state = 'pending' AND reason = 'host_app_suspended'
+        "SELECT id, tenant_id, reason, scope, created_at FROM mp_auth.revocation_job
+         WHERE state = 'pending' AND reason IN ('tenant_suspended', 'host_app_suspended')
          ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED /* system */",
     )
     .get_result::<PendingJob>(conn)
@@ -97,32 +127,32 @@ fn process_batch(conn: &mut PgConnection, now: DateTime<Utc>) -> Result<usize, R
     let Some(job) = job else {
         return Ok(0);
     };
-    let scope: HostScope = serde_json::from_value(job.scope.clone()).map_err(|_| {
-        RepositoryError::Validation(format!("revocation job {} host scope", job.id))
-    })?;
-    let candidates = revoke_host_families(conn, &job, scope.host_app_id, now)?;
+    let host = job.host_scope()?;
+    let candidates = revoke_families(conn, &job, host, now)?;
     let complete = candidates <= FAMILY_BATCH;
     if complete {
-        finish_host_job(conn, &job, scope.host_app_id, now)?;
+        finish_job(conn, &job, host, now)?;
     }
     let families = candidates.min(FAMILY_BATCH) as usize;
-    tracing::debug!(job_id = job.id, tenant_id = %job.tenant_id, families, complete,
-        "OAuth host revocation batch applied");
+    tracing::debug!(job_id = job.id, tenant_id = %job.tenant_id, reason = %job.reason,
+        families, complete, "OAuth revocation batch applied");
     Ok(families.max(1))
 }
 
 /// Revokes a bounded set of families and their access tokens, with one extra candidate for completion.
-fn revoke_host_families(
+fn revoke_families(
     conn: &mut PgConnection,
     job: &PendingJob,
-    host_app_id: Uuid,
+    host_app_id: Option<Uuid>,
     now: DateTime<Utc>,
 ) -> Result<i64, RepositoryError> {
     let row = diesel::sql_query(
         "WITH candidates AS MATERIALIZED (
             SELECT f.id FROM mp_auth.refresh_family f
-            JOIN mp_auth.device_key d ON d.id = f.device_key_id AND d.tenant_id = f.tenant_id
-            WHERE f.tenant_id = $1 AND d.host_app_id = $2 AND f.created_at <= $3 AND f.state = 'active'
+            WHERE f.tenant_id = $1 AND f.created_at <= $3 AND f.state = 'active'
+              AND ($2::uuid IS NULL OR EXISTS (
+                 SELECT 1 FROM mp_auth.device_key d
+                 WHERE d.tenant_id = $1 AND d.id = f.device_key_id AND d.host_app_id = $2))
             ORDER BY f.id LIMIT $6 + 1
          ), batch AS MATERIALIZED (
             SELECT id FROM candidates ORDER BY id LIMIT $6
@@ -136,42 +166,45 @@ fn revoke_host_families(
          SELECT count(*) AS candidates FROM candidates",
     )
     .bind::<SqlUuid, _>(job.tenant_id)
-    .bind::<SqlUuid, _>(host_app_id)
+    .bind::<Nullable<SqlUuid>, _>(host_app_id)
     .bind::<Timestamptz, _>(job.created_at)
-    .bind::<Text, _>(HOST_SUSPENDED)
+    .bind::<Text, _>(&job.reason)
     .bind::<Timestamptz, _>(now)
     .bind::<BigInt, _>(FAMILY_BATCH)
     .get_result::<FamilyCount>(conn)?;
     Ok(row.candidates)
 }
 
-/// Revokes remaining credentials of the affected host and finishes the locked job.
-fn finish_host_job(
+/// Revokes remaining credentials of the affected tenant or host and finishes the locked job.
+fn finish_job(
     conn: &mut PgConnection,
     job: &PendingJob,
-    host_app_id: Uuid,
+    host_app_id: Option<Uuid>,
     now: DateTime<Utc>,
 ) -> Result<(), RepositoryError> {
-    diesel::sql_query("SELECT mp_dist.revoke_host_manifest_for_job($1, $2)")
-        .bind::<BigInt, _>(job.id)
-        .bind::<Timestamptz, _>(now)
-        .execute(conn)?;
+    if host_app_id.is_some() {
+        diesel::sql_query("SELECT mp_dist.revoke_host_manifest_for_job($1, $2)")
+            .bind::<BigInt, _>(job.id)
+            .bind::<Timestamptz, _>(now)
+            .execute(conn)?;
+    }
     diesel::sql_query(
         "WITH devices AS MATERIALIZED (
             SELECT id FROM mp_auth.device_key WHERE tenant_id = $1 AND host_app_id = $2
          ), revoked_access AS (
             UPDATE mp_auth.access_token SET revoked_at = $4
-            WHERE tenant_id = $1 AND revoked_at IS NULL AND refresh_family_id IN (
+            WHERE tenant_id = $1 AND revoked_at IS NULL
+              AND (($2::uuid IS NULL AND created_at <= $3) OR refresh_family_id IN (
                 SELECT id FROM mp_auth.refresh_family
-                WHERE tenant_id = $1 AND device_key_id IN (SELECT id FROM devices) AND created_at <= $3
-            )
+                WHERE tenant_id = $1 AND created_at <= $3
+                  AND ($2 IS NULL OR device_key_id IN (SELECT id FROM devices))))
          )
          UPDATE mp_auth.device_session SET revoked_at = $4
-         WHERE tenant_id = $1 AND device_key_id IN (SELECT id FROM devices)
-           AND created_at <= $3 AND revoked_at IS NULL",
+         WHERE tenant_id = $1 AND created_at <= $3 AND revoked_at IS NULL
+           AND ($2 IS NULL OR device_key_id IN (SELECT id FROM devices))",
     )
     .bind::<SqlUuid, _>(job.tenant_id)
-    .bind::<SqlUuid, _>(host_app_id)
+    .bind::<Nullable<SqlUuid>, _>(host_app_id)
     .bind::<Timestamptz, _>(job.created_at)
     .bind::<Timestamptz, _>(now)
     .execute(conn)?;

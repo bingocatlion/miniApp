@@ -160,6 +160,8 @@ async fn should_serve_scoped_manifest_and_download_its_package() {
     let other = seed_device(&mut admin, "manifest-foreign");
     let miniapp = Uuid::new_v4();
     let key = seed_manifest_release(&mut admin, &device, miniapp, "stable", 2100, "1.8.0");
+    let cold_key =
+        seed_manifest_release(&mut admin, &device, Uuid::new_v4(), "stable", 2200, "1.8.0");
     seed_manifest_release(&mut admin, &other, Uuid::new_v4(), "stable", 2300, "1.8.0");
     let suspended = Uuid::new_v4();
     let unbound = Uuid::new_v4();
@@ -219,15 +221,17 @@ async fn should_serve_scoped_manifest_and_download_its_package() {
     let storage = FileStorage::new(&filesystem, &settings.storage_transfer).unwrap();
     let backend = storage.backend();
     backend.init().await.unwrap();
-    backend
-        .upload(
-            &settings.dist.package_bucket,
-            key.as_str(),
-            b"zip-data".to_vec(),
-            None,
-        )
-        .await
-        .unwrap();
+    for key in [key, cold_key] {
+        backend
+            .upload(
+                &settings.dist.package_bucket,
+                key.as_str(),
+                b"zip-data".to_vec(),
+                None,
+            )
+            .await
+            .unwrap();
+    }
     let signer = delivery_signer(&settings.dist, backend, None)
         .await
         .unwrap();
@@ -326,6 +330,25 @@ async fn should_serve_scoped_manifest_and_download_its_package() {
     assert!(!response.status().is_success());
     let body: serde_json::Value = test::read_body_json(response).await;
     assert_eq!(body["code"], 3301);
+    let cold_manifest = || {
+        test::TestRequest::get()
+            .uri(&format!("/v1/dist/apps/alias_2200/manifest?mt={token}"))
+            .to_request()
+    };
+    let response = test::call_service(&app, cold_manifest()).await;
+    let body: serde_json::Value = test::read_body_json(response).await;
+    assert_eq!(body["code"], 3301);
+    admin
+        .batch_execute(&format!(
+            "UPDATE public.tenants SET state = 'active' WHERE id = '{}'",
+            device.tenant
+        ))
+        .unwrap();
+    let resumed = test::call_service(&app, cold_manifest()).await;
+    let status = resumed.status().as_u16();
+    let body: serde_json::Value = test::read_body_json(resumed).await;
+    assert_eq!(status, 200, "resumed manifest response: {body}");
+    assert_eq!(body["data"]["versionCode"], 2200);
 }
 
 /// MF-10 through MF-12 exercise Web paths and trusted Redis versions through the served route.

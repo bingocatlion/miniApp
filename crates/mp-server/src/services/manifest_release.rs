@@ -7,19 +7,15 @@ use uuid::Uuid;
 use crate::{
     errors::{ErrorCode, JsonApiError},
     repository::diesel_impl::release_snapshot::{
-        ListingState, MiniAppState, ReleaseSlot, ReleaseSnapshot, TenantState,
+        ListingState, MiniAppState, ReleaseSlot, ReleaseSnapshot,
     },
 };
 
-/// Apply the catalog's denial order before inspecting releases or signing links.
+/// Applies app visibility and host binding checks after live tenant authorization.
 pub fn check_manifest_visibility(
     snapshot: &ReleaseSnapshot,
-    tenant_status: &str,
     host_app_id: Uuid,
 ) -> Result<(), JsonApiError> {
-    if tenant_status == "suspended" || snapshot.tenant_state == TenantState::Suspended {
-        return Err(JsonApiError::new(ErrorCode::MiniAppDelisted));
-    }
     match snapshot.state {
         MiniAppState::Suspended => return Err(JsonApiError::new(ErrorCode::MiniAppSuspended)),
         MiniAppState::Tombstoned => return Err(JsonApiError::new(ErrorCode::MiniAppNotFound)),

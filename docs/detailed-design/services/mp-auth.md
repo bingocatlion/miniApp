@@ -194,7 +194,7 @@ pub enum RevocationCause {
 | R4 | 不动 | `device_key_id` 全部 | 同族 + 该设备 device token | 逐小程序 `authorization.revoked{reason:"device_revoked"}` |
 | R5 | 不动 | (host_app 设备, user) 全部 | 同族 | 同 R4，reason `host_session_revoked` |
 | R6 | consent.scopes 去掉该 scope；空则 revoked | 含该 scope 的族 | 含该 scope 的 token | `authorization.revoked{reason:"scope_disabled", scope}` |
-| R7 | 不动 | 租户全部 | 租户全部 | 不发（租户级事件由 `mp-saas` 发 `app.listing_changed`） |
+| R7 | 不动 | 租户全部 | 租户全部 + device token | 不发（租户级事件由 `mp-saas` 发 `app.listing_changed`） |
 | R8 | 不动 | 该宿主全部设备的族 | 同族 + 该宿主全部 device_session、`manifest_token` | 不发（宿主级事件） |
 
 R4 与 R8 同时吊销相关设备的 `mp_dist.manifest_token`（`mp-dist.md` §4.1）。
@@ -202,6 +202,8 @@ R4 与 R8 同时吊销相关设备的 `mp_dist.manifest_token`（`mp-dist.md` §
 R2、R4、R5 的调用方在已加锁的租户事务内调用 `RevocationChain::execute`。撤销链按原因执行表中的动作，写入统一的完成记录。调用方事务失败时，令牌动作和任务记录一起回滚。
 
 R8 任务由 `MP_ROLE=worker` 进程中的 `oauth_revocation` 执行。任务原因是 `host_app_suspended`，范围包含 `host_app_id`。例如，宿主有 2,500 个待处理 refresh 族时，worker 提交三批，分别处理 1,000、1,000、500 个族并吊销关联访问令牌。最后一批还撤销任务创建前的设备会话和清单令牌，并写入完成时间。重启后从尚未撤销的族继续。
+
+R7 由同一 worker 执行。任务原因是 `tenant_suspended`，范围包含 `tenant_id`。租户封禁前的 refresh 族、用户与客户端访问令牌及设备会话会被撤销，清单令牌保留原有到期时间和撤销状态。租户暂停期间，分发面按实时租户状态返回 3301。租户恢复后，仍有效的清单令牌可以继续使用。
 
 用户自助撤销：`open.authorizations.revoke`（用户 token，"我的授权"）与 `tenant.users.authorizations.revoke` → R1。用户删除 `privacy.delete_user` 任务：R2 + 清 PII（schema §14）。
 

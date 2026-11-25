@@ -23,6 +23,28 @@ fn contract(seq: usize, present: &[&str], gone: &[&str]) {
     runner::check(&service_url()).expect("ready after up → down → up");
 }
 
+/// Replaces the R8-only pending-job index with an index covering both async causes.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0044_tenant_revocation_worker_contract_test() {
+    let host_pending = "mp_auth.ix_revocation_job_pending_host";
+    let oauth_pending = "mp_auth.ix_revocation_job_pending_oauth";
+    let active_families = "mp_auth.ix_refresh_family_active_tenant";
+    contract(
+        44,
+        &[
+            &format!("to_regclass('{host_pending}') IS NULL"),
+            &exists(oauth_pending),
+            &exists(active_families),
+        ],
+        &[
+            &exists(host_pending),
+            &format!("to_regclass('{oauth_pending}') IS NULL"),
+            &format!("to_regclass('{active_families}') IS NULL"),
+        ],
+    );
+}
+
 /// Lets the scoped identity transaction enqueue R8 without general auth writes.
 #[test]
 #[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
@@ -47,6 +69,7 @@ fn migration_0043_host_suspension_enqueue_contract_test() {
 fn migration_0042_host_revocation_worker_contract_test() {
     let revoke = "mp_dist.revoke_host_manifest_for_job(bigint,timestamptz)";
     let pending = "mp_auth.ix_revocation_job_pending_host";
+    let shared_pending = "mp_auth.ix_revocation_job_pending_oauth";
     let manifests = "mp_dist.ix_manifest_token_live_host";
     contract(
         42,
@@ -55,12 +78,13 @@ fn migration_0042_host_revocation_worker_contract_test() {
             &format!("has_function_privilege('mp_auth_worker', '{revoke}', 'EXECUTE')"),
             &format!("NOT has_function_privilege('mp_auth_app', '{revoke}', 'EXECUTE')"),
             &format!("NOT has_function_privilege('mp_dist_app', '{revoke}', 'EXECUTE')"),
-            &exists(pending),
+            &format!("({} OR {})", exists(pending), exists(shared_pending)),
             &exists(manifests),
         ],
         &[
             &format!("to_regprocedure('{revoke}') IS NULL"),
             &format!("to_regclass('{pending}') IS NULL"),
+            &format!("to_regclass('{shared_pending}') IS NULL"),
             &format!("to_regclass('{manifests}') IS NULL"),
         ],
     );

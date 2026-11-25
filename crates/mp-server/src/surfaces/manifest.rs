@@ -212,6 +212,9 @@ impl Handle<DistManifestGet> for AuthenticatedManifest {
         if let Some(limiter) = req.app_data::<web::Data<DistRateLimit>>().cloned() {
             DistRateLimit::check_credentials(limiter, &req, host).await?;
         }
+        if tenant.tenant_status == "suspended" {
+            return Err(JsonApiError::new(ErrorCode::MiniAppDelisted));
+        }
         let snapshot = self
             .0
             .snapshots
@@ -219,7 +222,7 @@ impl Handle<DistManifestGet> for AuthenticatedManifest {
             .await
             .map_err(|_| unavailable("snapshot"))?
             .ok_or_else(|| JsonApiError::new(ErrorCode::MiniAppNotFound))?;
-        check_manifest_visibility(&snapshot, &tenant.tenant_status, host)?;
+        check_manifest_visibility(&snapshot, host)?;
         let selected = select_manifest_slot(&snapshot, &device_hash)?;
         let reported = self.0.reported_dimina(device_id).await;
         let slot = compatible_manifest_slot(&snapshot, selected, reported.as_ref())?;

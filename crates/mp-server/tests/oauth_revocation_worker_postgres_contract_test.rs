@@ -14,6 +14,7 @@ use diesel::{
     Connection, PgConnection, QueryableByName, RunQueryDsl,
 };
 use mp_server::{
+    db::DbPool,
     oauth_revocation::OAuthRevocationWorker,
     worker::{lease, Clock, Worker, WorkerCtx, WorkerError},
 };
@@ -45,6 +46,44 @@ struct Check {
     ok: bool,
 }
 
+/// Creates a login that can take leases and enter the auth worker role.
+fn worker_pool(owner: &mut PgConnection, url: &str) -> DbPool {
+    let role = format!("oauth_revocation_{}", Uuid::new_v4().simple());
+    owner
+        .batch_execute(&format!(
+            "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
+             GRANT mp_platform_app, mp_auth_worker TO {role};",
+        ))
+        .unwrap();
+    let mut restricted = reqwest::Url::parse(url).unwrap();
+    restricted.set_username(&role).unwrap();
+    restricted.set_password(None).unwrap();
+    Pool::builder()
+        .max_size(2)
+        .build(ConnectionManager::new(restricted.as_str()))
+        .unwrap()
+}
+
+/// Acquires a real PostgreSQL lease for one holder of the revocation worker.
+fn take_lease(worker: &OAuthRevocationWorker, pool: &DbPool, holder: &str) -> WorkerCtx {
+    let fencing = lease::acquire(
+        &mut pool.get().unwrap(),
+        worker.name(),
+        holder,
+        Duration::from_secs(30),
+    )
+    .unwrap()
+    .unwrap();
+    WorkerCtx {
+        pool: pool.clone(),
+        name: worker.name(),
+        domain: worker.domain(),
+        holder: holder.to_owned(),
+        fencing,
+        cancel: CancellationToken::new(),
+    }
+}
+
 /// Restarts the worker after the first batch and verifies exact host and creation-time boundaries.
 #[tokio::test]
 async fn should_revoke_2500_host_families_in_three_fenced_batches() {
@@ -55,12 +94,9 @@ async fn should_revoke_2500_host_families_in_three_fenced_batches() {
     let sibling = Uuid::now_v7();
     let device = Uuid::now_v7();
     let sibling_device = Uuid::now_v7();
-    let role = format!("oauth_revocation_{}", Uuid::new_v4().simple());
     let end = DateTime::from_timestamp_micros(Utc::now().timestamp_micros() + 30_000_000).unwrap();
     owner.batch_execute(&format!(
-        "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD 'local_revocation_fixture';
-         GRANT mp_platform_app, mp_auth_worker TO {role};
-         INSERT INTO public.tenants(id,name,domain) VALUES ('{tenant}','R8','revocation.example');
+        "INSERT INTO public.tenants(id,name,domain) VALUES ('{tenant}','R8','revocation.example');
          INSERT INTO mp_identity.host_app(id,tenant_id,host_ref,name,platforms,state) VALUES
            ('{suspended}','{tenant}','revoked-host','Suspended',ARRAY['web'],'suspended'),
            ('{sibling}','{tenant}','sibling-host','Sibling',ARRAY['web'],'active');
@@ -89,34 +125,9 @@ async fn should_revoke_2500_host_families_in_three_fenced_batches() {
            ('{tenant}','miniapp_suspended','{{}}'),
            ('{tenant}','host_app_suspended',jsonb_build_object('host_app_id','{suspended}'::uuid));"
     )).unwrap();
-    let mut restricted = reqwest::Url::parse(&url).unwrap();
-    restricted.set_username(&role).unwrap();
-    restricted
-        .set_password(Some("local_revocation_fixture"))
-        .unwrap();
-    let pool = Pool::builder()
-        .max_size(2)
-        .build(ConnectionManager::new(restricted.as_str()))
-        .unwrap();
+    let pool = worker_pool(&mut owner, &url);
     let worker = OAuthRevocationWorker::new(Arc::new(FixedClock(end)));
-    let acquire = |holder: &str| {
-        let fencing = lease::acquire(
-            &mut pool.get().unwrap(),
-            worker.name(),
-            holder,
-            Duration::from_secs(30),
-        )
-        .unwrap()
-        .unwrap();
-        WorkerCtx {
-            pool: pool.clone(),
-            name: worker.name(),
-            domain: worker.domain(),
-            holder: holder.to_owned(),
-            fencing,
-            cancel: CancellationToken::new(),
-        }
-    };
+    let acquire = |holder| take_lease(&worker, &pool, holder);
     let mut context = acquire("revocation-worker-first");
     let mut stale = context.clone();
     stale.fencing += 1;
@@ -198,4 +209,79 @@ async fn should_revoke_2500_host_families_in_three_fenced_batches() {
     .get_result::<Check>(&mut owner)
     .unwrap();
     assert!(empty_completed.ok);
+}
+
+/// Applies R7 across hosts and standalone access tokens while preserving manifest credentials.
+#[tokio::test]
+async fn should_revoke_tenant_credentials_without_revoking_manifest_tokens() {
+    let url = pg_test_db::fresh_database_url("oauth_tenant_revocation");
+    let mut owner = PgConnection::establish(&url).unwrap();
+    let tenant = Uuid::now_v7();
+    let other = Uuid::now_v7();
+    let host = Uuid::now_v7();
+    let second_host = Uuid::now_v7();
+    let device = Uuid::now_v7();
+    let second_device = Uuid::now_v7();
+    let end = Utc::now() + chrono::Duration::seconds(30);
+    owner.batch_execute(&format!(
+        "INSERT INTO public.tenants(id,name,domain,state) VALUES
+           ('{tenant}','R7','tenant-revocation.example','suspended'),
+           ('{other}','Other','other-revocation.example','active');
+         INSERT INTO mp_identity.host_app(id,tenant_id,host_ref,name,platforms) VALUES
+           ('{host}','{tenant}','r7-first','First',ARRAY['web']),
+           ('{second_host}','{tenant}','r7-second','Second',ARRAY['web']);
+         INSERT INTO mp_auth.device_key(id,tenant_id,host_app_id,device_hash,public_key) VALUES
+           ('{device}','{tenant}','{host}',decode(repeat('21',32),'hex'),decode(repeat('22',32),'hex')),
+           ('{second_device}','{tenant}','{second_host}',decode(repeat('23',32),'hex'),decode(repeat('24',32),'hex'));
+         INSERT INTO mp_auth.refresh_family(tenant_id,client_id,device_key_id,created_at,absolute_expires_at)
+           SELECT '{tenant}', 'older', '{device}', now()-interval '10 seconds', now()+interval '90 days'
+           FROM generate_series(1,1000);
+         INSERT INTO mp_auth.refresh_family(tenant_id,client_id,created_at,absolute_expires_at) VALUES
+           ('{tenant}','no-device',now()-interval '10 seconds',now()+interval '90 days'),
+           ('{tenant}','renewed',now()+interval '20 seconds',now()+interval '90 days'),
+           ('{other}','other',now()-interval '10 seconds',now()+interval '90 days');
+         INSERT INTO mp_auth.access_token(token_hash,tenant_id,kind,client_id,scopes,refresh_family_id,created_at,expires_at)
+           SELECT decode(md5(id::text)||md5(id::text),'hex'), tenant_id, 'user', client_id, ARRAY['profile'],
+                  id, created_at, now()+interval '15 minutes'
+           FROM mp_auth.refresh_family;
+         INSERT INTO mp_auth.access_token(token_hash,tenant_id,kind,client_id,scopes,created_at,expires_at) VALUES
+           (decode(repeat('21',32),'hex'),'{tenant}','user','standalone',ARRAY['profile'],
+             now()-interval '10 seconds',now()+interval '15 minutes'),
+           (decode(repeat('22',32),'hex'),'{tenant}','client','standalone',ARRAY['profile'],
+             now()-interval '10 seconds',now()+interval '15 minutes');
+         INSERT INTO mp_auth.device_session(token_hash,tenant_id,device_key_id,created_at,expires_at) VALUES
+           (decode(repeat('21',32),'hex'),'{tenant}','{device}',now()-interval '10 seconds',now()+interval '1 day'),
+           (decode(repeat('22',32),'hex'),'{tenant}','{second_device}',now()-interval '10 seconds',now()+interval '1 day'),
+           (decode(repeat('23',32),'hex'),'{tenant}','{device}',now()+interval '20 seconds',now()+interval '1 day');
+         INSERT INTO mp_dist.manifest_token(token_hash,tenant_id,host_app_id,device_key_id,created_at,expires_at) VALUES
+           (decode(repeat('21',32),'hex'),'{tenant}','{host}','{device}',now()-interval '10 seconds',now()+interval '30 days'),
+           (decode(repeat('22',32),'hex'),'{tenant}','{second_host}','{second_device}',now()-interval '10 seconds',now()+interval '30 days');
+         INSERT INTO mp_auth.revocation_job(tenant_id,reason,scope) VALUES
+           ('{tenant}','tenant_suspended',jsonb_build_object('tenant_id','{tenant}'::uuid));"
+    )).unwrap();
+    let pool = worker_pool(&mut owner, &url);
+    let worker = OAuthRevocationWorker::new(Arc::new(FixedClock(end)));
+    let context = take_lease(&worker, &pool, "tenant-revocation-worker");
+    assert_eq!(worker.tick(&context).await.unwrap(), 1000);
+    owner
+        .batch_execute(&format!(
+            "UPDATE public.tenants SET state='active' WHERE id='{tenant}';"
+        ))
+        .unwrap();
+    assert_eq!(worker.tick(&context).await.unwrap(), 1);
+    assert_eq!(worker.tick(&context).await.unwrap(), 0);
+    let scope = diesel::sql_query(format!(
+        "SELECT (SELECT count(*) FROM mp_auth.refresh_family WHERE tenant_id='{tenant}'
+                   AND state='revoked' AND revoked_reason='tenant_suspended') = 1001
+             AND (SELECT count(*) FROM mp_auth.refresh_family WHERE state='active') = 2
+             AND (SELECT count(*) FROM mp_auth.access_token WHERE revoked_at IS NOT NULL) = 1003
+             AND (SELECT count(*) FROM mp_auth.access_token WHERE revoked_at IS NULL) = 2
+             AND (SELECT count(*) FROM mp_auth.device_session WHERE revoked_at IS NOT NULL) = 2
+             AND (SELECT count(*) FROM mp_auth.device_session WHERE revoked_at IS NULL) = 1
+             AND (SELECT count(*) FROM mp_dist.manifest_token
+                   WHERE revoked_at IS NULL AND expires_at - created_at = interval '30 days 10 seconds') = 2
+             AND (SELECT count(*) FROM mp_auth.revocation_job WHERE tenant_id='{tenant}'
+                   AND reason='tenant_suspended' AND state='done' AND done_at IS NOT NULL) = 1 AS ok"
+    )).get_result::<Check>(&mut owner).unwrap();
+    assert!(scope.ok);
 }

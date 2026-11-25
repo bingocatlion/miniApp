@@ -83,6 +83,7 @@ curl --get 'https://api.example.test/v1/dist/apps/my_alias/manifest' \
 - 校验（`ManifestToken` 中间件）：`sha256(mt)` → Redis 正缓存 `mp:mt:{hash}` 60s（内容 `{tenant_id, host_app_id, device_key_id, expires_at}`；吊销时同步 `DEL`）→ miss 查 PG。不存在 / `revoked_at` 非空 / 过期 → `ManifestTokenInvalid`（3404，`details.reason ∈ {invalid, expired, revoked, device_revoked, host_mismatch}`）；`device_key.state=revoked` → 3404 `device_revoked`；`host_app.state=suspended` → `HostAppSuspended`（3403）。`last_used_at` 异步更新，每令牌每分钟最多一次。
 - 轮换 `POST /v1/dist/manifest-token:rotate{device_key_ref}`：Host 头签名 + 设备签名（头 `X-Device-Ts`、`X-Device-Sign = base64url(Ed25519(device_priv, "mp-mt-rotate\n" ‖ device_key_ref ‖ "\n" ‖ ts))`，`|now − ts| ≤ 300s`）。成功：新令牌 `expires_at = now + 30d`；该设备其余未吊销令牌 `expires_at = min(原值, now + 7d)`（新旧并存 7 天）；同一设备未吊销令牌 > 2 个时吊销最旧的。SDK 在到期前 7 天内调用。
 - 吊销：设备重注册换公钥（§10）、撤销链 R4（设备吊销）、R8（宿主 App 封禁）时，该设备 / 宿主的令牌全部 `revoked_at = now` 并删缓存。
+- 租户封禁的 R7 保留清单令牌。清单在加载发布快照前检查实时租户状态，暂停时返回 3301。恢复后，仍有效的令牌按原到期时间使用。
 - 限流（`DistRateLimit`）：每令牌 60 rpm、每来源 IP 1200 rpm（容纳 NAT）、每宿主 App 清单总量 `DIST_MANIFEST_RPM_PER_HOST`（默认 20000，容量模型头部宿主约 18.7k rpm）；搜索每宿主 3000 rpm，`launch.check` 每设备 30 rpm；超限 `RateLimited`（1005）。路由在认证后选择对应凭据限流策略，见 `mp-server.md` §5。
 
 清单的来源配额在令牌校验前执行，用专用配额接管根级 IP 检查。令牌与宿主配额在认证后、发布快照查询前执行。宿主窗口合并同一宿主的多个令牌和来源。超限响应使用触发限制的窗口和 `Retry-After`。允许响应的限流头报告剩余请求数最少的窗口。 [部署配置](../ops/deployment.md#9-入口waftls租户自定义域名)
