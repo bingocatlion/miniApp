@@ -69,3 +69,4 @@
 | 2026-11-25 | BF-20261125-35 | wire2 协议测试缺少同源测试夹具 | mp-im-protocol | 迁入 crate 时测试继续读取上游文档目录，夹具未迁入 | wire2 方法、字段与报文向量契约 | [详情](docs/bugfix/BugFix-20261125-wire2-test-fixtures.md) |
 | 2026-11-25 | BF-20261125-36 | IM 协议包的历史测试和示例无法完整运行 | mp-im-protocol | crate 名和 manifest 路径仍指向迁移前位置，示例测试调用了被 Tokio 宏包装的入口 | 协议包库、集成和示例测试共 520 项 | [详情](docs/bugfix/BugFix-20261125-im-protocol-test-migration.md) |
 | 2026-11-25 | BF-20261125-37 | P2P ICE 配置有效期溢出 | mp-server P2P call | 环境变量接受正整数秒数，转换毫秒及计算时间戳时未检查溢出 | `p2p_call_rpc_suppresses_turn_credentials_and_falls_back_on_expiry_overflow` | [详情](docs/bugfix/BugFix-20261125-p2p-ice-expiry-overflow.md) |
+| 2026-11-25 | BF-20261125-38 | IM 新设备号派生偏离 ADR-0001 | mp-server IM 设备登记 | D5 沿用无密钥 SHA-256，ADR-0001 指定使用租户密钥 HMAC | `should_derive_same_device_id_when_same_device_key` 的 HMAC 向量、旧绑定和并发登记 | [详情](docs/bugfix/BugFix-20261125-im-device-tenant-hmac.md) |

@@ -34,7 +34,8 @@
 - [x] 3.1 增加 `mp_im` 迁移（`user_map`、`miniapp_bot`、`session`，DDL 按 `services/mp-im.md` §2b），仅 `mp-migrate up --features im` 执行并纳入 `rls.sql`；验证 `mp-migrate check` 通过且三表 RLS 共有用例（未设租户 0 行）通过。依赖：f2 任务 6.7、6.10、6.11（im 迁移集、RLS 与 `mp-migrate check`）
 - [x] 3.2 实现 `mp-server im enable-host <host_ref> --env <environment>`，写 `ab_im.tenant_app_id_mappings`（`ab_app_id = host_app.id`，序列分配正数 `app_id`）；验证重复执行幂等、`app_id` 不变。依赖：f3 任务 4.1（`host_app`）
 - [ ] 3.3 实现 IM 标识派生（design D5）：`user_map` 并发安全分配 + `ab_im.users(subject_id)`，`im_device_id` 由 `device_key.id` 派生并登记 `ab_im.device_ids`；验证 `should_allocate_single_im_user_when_concurrent_first_requests`（10 并发）与 `should_derive_same_device_id_when_same_device_key` 通过
-- [ ] 3.4 实现 `oauth.im.credentials` 设备会话路径：校验 `mpdv_` 已绑定 `mp_user`，签发 `aud=mp-im`、TTL 900s 的 `protocol_token`，返回 spec 所列字段；验证 L2 `should_issue_im_credentials_when_device_session_bound` 通过。依赖：f3 任务 7.6、7.7（设备会话）、8.1、8.2（终端用户映射）；任务 1.3
+  - 2026-11-25 已按用户确认的 ADR-0001 改用租户 HMAC。PG17 通过固定向量、旧 ID 复用及并发登记。用户资料来源仍待确认。
+- [ ] 3.4 实现 `oauth.im.credentials` 设备会话路径：校验 `mpdv_` 已绑定 `mp_user`，签发 `aud=mp-im`、TTL 900s 的 `protocol_token`，返回 spec 所列字段；验证 L2 `should_issue_im_credentials_when_device_session_bound` 通过。依赖：f3 任务 6.1（租户密钥）、7.6、7.7（设备会话）、8.1、8.2（终端用户映射）；任务 1.3、3.3
 - [ ] 3.5 实现用户 token 路径（`mpat_` 且 scope 含 `im.session`，缺 scope 返回 3801）；验证 L2 两个用例通过（测试用 token 由 `test_support` 直接写 `mp_auth.access_token`）
 - [ ] 3.6 实现失败关闭条件：未绑定用户 3801 `account_not_bound`、设备 / 会话吊销 3414、宿主未开通 3800 `host_not_enabled`、租户禁用 `im.session` 3801 `tenant_disabled`、租户封禁 1301；验证 `rstest` 表驱动 5 个 case 全绿且失败时 `user_map` 无新行
 - [ ] 3.7 以 `PlatformSessionAuthenticator` 替换 `BackendSessionAuthenticator`（design D4）：认证与 resume 均检查 `device_session` / `access_token` 未吊销未过期，存储故障返回 `UNAVAILABLE` 1000ms；验证 `wire2_auth` 单测与握手集成测试（Noise_XK、过期 token 被拒）通过

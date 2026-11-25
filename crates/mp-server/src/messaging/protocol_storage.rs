@@ -18,15 +18,17 @@ use im_protocol::server::{
 
 const DEFAULT_PROTOCOL_STORAGE_SLOW_QUERY_MS: u64 = 100;
 
-/// Reserves the deterministic protocol ID for a platform-verified device key.
+/// Reserves the protocol ID using the verified device's tenant key, preserving prior bindings.
 #[cfg(all(feature = "protocol-storage-postgres", feature = "diesel-backend"))]
 pub fn register_platform_device_id(
     conn: &mut PgConnection,
     device_key_id: uuid::Uuid,
+    tenant_key: &[u8; 32],
 ) -> Result<i64, crate::repository::RepositoryError> {
     use crate::repository::RepositoryError;
     use diesel::sql_types::{BigInt, Uuid as SqlUuid};
-    use sha2::{Digest, Sha256};
+    use hmac::{Hmac, Mac};
+    use sha2::Sha256;
 
     #[derive(QueryableByName)]
     struct ReservedDeviceId {
@@ -39,26 +41,39 @@ pub fn register_platform_device_id(
             "invalid platform device key".into(),
         ));
     }
-    let mut hasher = Sha256::new_with_prefix(b"imdev\0");
-    hasher.update(device_key_id.as_bytes());
+    let mut mac = Hmac::<Sha256>::new_from_slice(tenant_key).expect("HMAC accepts a 32-byte key");
+    mac.update(b"imdev\0");
+    mac.update(device_key_id.as_bytes());
     let mut prefix = [0_u8; 8];
-    prefix.copy_from_slice(&hasher.finalize()[..8]);
+    prefix.copy_from_slice(&mac.finalize().into_bytes()[..8]);
     let device_id = (i64::from_be_bytes(prefix) & i64::MAX).max(1);
     tracing::debug!(device_id, "reserving platform IM device ID");
 
+    let now = PostgresServerStorageAdapter::now_ts();
     let reserved = diesel::sql_query(
-        "INSERT INTO ab_im.device_ids AS reservation (device_id, created_at, updated_at, device_key_id)
-         VALUES ($1, $2, $2, $3)
-         ON CONFLICT (device_id) DO UPDATE
-         SET updated_at = greatest(reservation.updated_at, excluded.updated_at)
-         WHERE reservation.device_key_id = excluded.device_key_id
+        "INSERT INTO ab_im.device_ids (device_id, created_at, updated_at, device_key_id)
+         SELECT $1, $2, $2, $3
+         WHERE NOT EXISTS (SELECT 1 FROM ab_im.device_ids WHERE device_key_id = $3)
+         ON CONFLICT DO NOTHING
          RETURNING device_id",
     )
     .bind::<BigInt, _>(device_id)
-    .bind::<BigInt, _>(PostgresServerStorageAdapter::now_ts())
+    .bind::<BigInt, _>(now)
     .bind::<SqlUuid, _>(device_key_id)
     .get_result::<ReservedDeviceId>(conn)
     .optional()?;
+    let reserved = match reserved {
+        Some(reserved) => Some(reserved),
+        // A new statement can also see the binding won by a concurrent insert.
+        None => diesel::sql_query(
+            "UPDATE ab_im.device_ids SET updated_at = greatest(updated_at, $2)
+             WHERE device_key_id = $1 RETURNING device_id",
+        )
+        .bind::<SqlUuid, _>(device_key_id)
+        .bind::<BigInt, _>(now)
+        .get_result::<ReservedDeviceId>(conn)
+        .optional()?,
+    };
     if let Some(reserved) = reserved {
         tracing::debug!(
             device_id = reserved.device_id,

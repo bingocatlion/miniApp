@@ -68,13 +68,13 @@ IM 协议世界的主键是 `(app_id: i64, user_id: i64, device_id: i64)`。映�
 | 宿主 App `host_app` | 协议 `app_id`（i64） | `ab_im.tenant_app_id_mappings(tenant_id, app_id, ab_app_id = host_app.id, environment)`：每个启用 IM 的宿主 App（按环境）分配一个协议 app_id（序列分配，正数）；`TenantTx::run_for_app` 据此解析租户 |
 | 终端用户 `mp_user` | 协议 user_id | `mp_im.user_map(mp_user_id uuid PK, im_user_id bigint UNIQUE, tenant_id)`（新表，0100+）；首次建会话时分配（`ProtocolIdAllocator` [搬: `messaging/protocol_id_allocator.rs`]） |
 | 小程序 `miniapp`（客服 / 通知身份） | 协议"机器人用户" | 每个启用 `im.session` 的小程序在每个宿主协议 app 下有一个 bot user：`mp_im.miniapp_bot(miniapp_id, im_app_id, im_user_id)` |
-| 设备 `device_key` | 协议 device_id | SDK 建立 IM 连接时换 IM 凭据：`oauth.im.credentials` `POST /oauth2/im:credentials`（本模块属主；认证为 SDK 用户 token `mpat_`（`oauth.token.device` 签发，`aud=<app_id>.sdk`）且 scope 含 `im.session`，catalog §7）→ 调用 `AuthService::login_with_context(AuthLoginContext::server_issued(app_id))` [参: `services/auth.rs:81,255`] 签发协议 token |
+| 设备 `device_key` | 协议 `device_id` | SDK 建连前通过 `POST /oauth2/im:credentials` 换取协议凭据。认证接受已绑定用户的设备会话 `Device mpdv_…`，或包含 `im.session` scope 的用户 token `mpat_`。 |
 
 会话：客服会话 = (`miniapp_bot`, `im_user`) 的单聊 chat；通知会话 = 同一对的只读频道语义（服务端设置 chat 属性 `kind=notify`，用户端发送被拒）。会话键 `session_ref = mp_ses_` + base32(`mp_im.session.id`)（`mp_ses_` 前缀待登记到 `ids-time-config.md` §1）。
 
 操作账号使用 `DATABASE_URL`，需要 `mp_identity_worker` 与 `ab_im_app` 两个角色。启用沙箱宿主时运行 `mp-server im enable-host host_example --env sandbox`，成功回执类似 `host_example:sandbox:42`。重复执行会得到已有映射及同一个 ID。`production` 独立分配。
 
-设备协议 ID 由 `register_platform_device_id` 根据已验证的设备键 UUID 分配。例如测试键 `00000000-0000-0000-0000-000000000001` 派生出 `1217413624639483776`。重复登记返回同一 ID，已占用的 ID 继续保留。
+`register_platform_device_id` 接受已验证的设备键 UUID 和对应租户的 32 字节密钥，按 ADR-0001 对 `"imdev\0"` 与 UUID 网络序字节做 HMAC-SHA256。MAC 前 8 字节按大端解释并清最高位，0 映射为 1。测试密钥由 32 个 `0x31` 字节组成，设备键 `00000000-0000-0000-0000-000000000001` 派生出 `2331334919312116945`。已登记设备继续使用原绑定，并发首次登记使用同一个 ID。
 
 ## 4. 授权与配额
 
