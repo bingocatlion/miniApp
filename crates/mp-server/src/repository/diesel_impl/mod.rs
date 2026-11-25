@@ -55,6 +55,8 @@ pub mod host_session;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod join_request;
 #[cfg(feature = "diesel-backend")]
+pub mod launch_ticket;
+#[cfg(feature = "diesel-backend")]
 mod like_utils;
 #[cfg(feature = "diesel-backend")]
 pub mod manifest_token;

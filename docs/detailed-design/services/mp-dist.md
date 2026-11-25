@@ -127,6 +127,8 @@ let manifest = WithCredential::new(handler, verifier);
 5. 离线：SDK 缓存最近一次结果 24h；`allowed=false` 的结果不过期（catalog §6）。
 6. 限流：每设备 30 rpm（`api-conventions.md` §5）；结果不写审计（高频），计数 `mp_launch_check_total{allowed,reason}`。
 
+启动票据仓储复用 `OpaqueToken` 生成 `mplt_` 凭据，只保存 SHA-256 摘要、租户、小程序、设备与有效期。仓储按服务端认证的租户和设备查找，票据满 24 小时即失效。启动检查服务负责在确认允许启动后调用签发。
+
 ## 5. 发布快照缓存
 
 ```rust

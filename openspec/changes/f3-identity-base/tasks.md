@@ -144,6 +144,7 @@
 
 ## 12. 启动检查与启动票据（第 9–10 周，BE2）
 - [ ] 12.1 实现 `LaunchTicketRepository` 与 `ttl_cleaner` 登记（`manifest_token`、`launch_ticket` 过期 1 天后删除）；依赖：f2 任务 11.5；验证：CT-32 通过
+  - 2026-11-26 PG17 非超级用户完成启动票据签发、摘要存储和范围查询。错租户、错设备、无效格式及到期时均无有效票据。两类凭据的过期清理继续跟踪。
 - [ ] 12.2 实现 `dist.launch.check` 判定表与 `X-Dimina-Version` 记录（`mp:dimina:{device_key_id}` 30 天）、设备约束 3400；验证：MF-13、MF-14 及判定表每行一条 L2 用例通过
 - [ ] 12.3 `allowed=true` 时签发 `mplt_` 24h 并返回规范 `app_id`、`path`、`capabilities`、`scopes`、`allowed_domains`（按 Host Key 环境取 `oauth_client`）；验证：L2 别名启动归一与运行期配置用例通过
 - [ ] 12.4 每设备 30 rpm 限流（依赖：f2 任务 12.4）与 `mp_launch_check_total{allowed,reason}` 指标；验证：L2 第 31 次 1005，`/metrics` 计数正确；MF-15（±300s 外 3401）通过
