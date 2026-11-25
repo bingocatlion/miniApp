@@ -539,9 +539,9 @@ pub struct ProtocolServer {
     /// Shared system metrics handle for runtime update instrumentation injection
     system_metrics: SharedSystemMetrics,
 
-    /// P2P call lifecycle cleanup workers registered by active storage backend (feature `p2p`).
+    /// P2P call cleanup and node-local revocation delivery tasks (feature `im`).
     #[cfg(feature = "im")]
-    p2p_call_cleanup_tasks: Arc<parking_lot::Mutex<Vec<tokio::task::JoinHandle<()>>>>,
+    p2p_runtime_tasks: Arc<parking_lot::Mutex<Vec<tokio::task::JoinHandle<()>>>>,
     #[cfg(feature = "im")]
     p2p_call_cleanup_stats: Arc<parking_lot::RwLock<P2pCallCleanupStats>>,
     /// 外部 push retry worker 句柄；必须持有到服务关闭，避免后台任务失控。
@@ -698,7 +698,7 @@ impl ProtocolServer {
             default_handlers_registered: false,
             system_metrics: Arc::new(parking_lot::RwLock::new(None)),
             #[cfg(feature = "im")]
-            p2p_call_cleanup_tasks: Arc::new(parking_lot::Mutex::new(Vec::new())),
+            p2p_runtime_tasks: Arc::new(parking_lot::Mutex::new(Vec::new())),
             #[cfg(feature = "im")]
             p2p_call_cleanup_stats: Arc::new(parking_lot::RwLock::new(
                 P2pCallCleanupStats::default(),
@@ -1005,10 +1005,15 @@ impl ProtocolServer {
             Arc::clone(&user_repo),
             Arc::clone(&self.billing_checker),
         );
-        register_upload_compat_handlers(&mut registry, file_service, connection_manager, user_repo);
+        register_upload_compat_handlers(
+            &mut registry,
+            file_service,
+            Arc::clone(&connection_manager),
+            user_repo,
+        );
 
         #[cfg(feature = "im")]
-        self.register_p2p_handlers(&mut registry, &db_manager)?;
+        self.register_p2p_handlers(&mut registry, &db_manager, connection_manager)?;
 
         let init_connection_repository = db_manager
             .device_profile_repository()
@@ -1969,7 +1974,7 @@ impl ProtocolServer {
             let _ = shutdown.send(());
         }
         #[cfg(feature = "im")]
-        self.drain_p2p_call_cleanup_tasks().await;
+        self.drain_p2p_runtime_tasks().await;
 
         // Mark as stopped
         {
@@ -3175,7 +3180,7 @@ mod tests {
 
     #[cfg(feature = "im")]
     #[tokio::test]
-    async fn test_protocol_server_shutdown_drains_p2p_call_cleanup_tasks() {
+    async fn test_protocol_server_shutdown_drains_p2p_runtime_tasks() {
         let _guard = protocol_server_test_lock();
         let _storage_backend = EnvVarGuard::set("PROTOCOL_STORAGE_BACKEND", Some("memory"));
         let config = ProtocolServerConfig::default();
@@ -3186,12 +3191,12 @@ mod tests {
         let cleanup_task = tokio::spawn(async move {
             let _ = shutdown_rx.recv().await;
         });
-        server.p2p_call_cleanup_tasks.lock().push(cleanup_task);
+        server.p2p_runtime_tasks.lock().push(cleanup_task);
 
         server.request_shutdown().await.unwrap();
 
         assert!(!server.is_running().await);
-        assert!(server.p2p_call_cleanup_tasks.lock().is_empty());
+        assert!(server.p2p_runtime_tasks.lock().is_empty());
     }
 
     #[tokio::test]
@@ -3372,7 +3377,7 @@ mod tests {
 
         server.register_p2p_call_cleanup_worker(MemoryP2pCallStateStore::default(), local_app_id);
 
-        assert!(server.p2p_call_cleanup_tasks.lock().is_empty());
+        assert!(server.p2p_runtime_tasks.lock().is_empty());
     }
 
     #[cfg(feature = "im")]
@@ -3392,7 +3397,7 @@ mod tests {
 
         server.register_p2p_call_cleanup_worker(MemoryP2pCallStateStore::default(), local_app_id);
 
-        assert!(server.p2p_call_cleanup_tasks.lock().is_empty());
+        assert!(server.p2p_runtime_tasks.lock().is_empty());
     }
 
     #[cfg(feature = "im")]
@@ -3460,7 +3465,7 @@ mod tests {
             .await
             .unwrap()
             .is_none());
-        assert!(server.p2p_call_cleanup_tasks.lock().is_empty());
+        assert!(server.p2p_runtime_tasks.lock().is_empty());
     }
 
     #[cfg(feature = "im")]

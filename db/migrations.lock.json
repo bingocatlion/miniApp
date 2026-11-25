@@ -123,6 +123,8 @@
     "im/2026-11-26-000109_0109_p2p_mailbox_sender/down.sql": "4e64b50d69b9d49158241faab6388802477bb67d82cc8a43ee6a5f34289aa77e",
     "im/2026-11-26-000109_0109_p2p_mailbox_sender/up.sql": "984cd8f7b84abd0fa36a6d05d376ce1c32b27d60c81a0195368af4e160c1f9e1",
     "im/2026-11-26-000110_0110_p2p_peer_revocation/down.sql": "c4b57d0c5911661bdfacc0de2d1db7a3567a40fa2e6c2e29e8a03d5c2bb05f12",
-    "im/2026-11-26-000110_0110_p2p_peer_revocation/up.sql": "ab9b82e1423aa88b97085ffe07f2fa9dbdc4f6a60b71770a7e221a16eb0f8297"
+    "im/2026-11-26-000110_0110_p2p_peer_revocation/up.sql": "ab9b82e1423aa88b97085ffe07f2fa9dbdc4f6a60b71770a7e221a16eb0f8297",
+    "im/2026-11-26-000111_0111_p2p_peer_revocation_delivery/down.sql": "8dc9f2c07888c85aab87f5b060b68f99d09bfbcecfe3c625202a586dffe979ea",
+    "im/2026-11-26-000111_0111_p2p_peer_revocation_delivery/up.sql": "a452d1670dc2b8abd4ad1489d09a057372cbf883524588d169ac858370929eb6"
   }
 }

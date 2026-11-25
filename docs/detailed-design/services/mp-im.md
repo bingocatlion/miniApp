@@ -202,6 +202,8 @@ let request = P2pPeerRegisterRequest {
 
 启用 `im` 后，`worker` 和 `all` 角色通过 `p2p_peer_revocation` 每 30 秒清理已吊销设备的对等端。任务按同一租户和宿主关联设备记录，使用已有 PostgreSQL 租约，每事务最多删除 1,000 条。跨租户清理函数随 `0110_p2p_peer_revocation` 安装，仅 IM worker 角色获执行权限。
 
+`0111_p2p_peer_revocation_delivery` 在删除事务内记录无端点凭据的失效事件，保留 5 分钟供各节点读取。IM 节点只读取当前有认证业务连接的 app，常规每秒拉取一次，单 app 每批 256 条。收到满批后立即轮询。节点以连接的 app 身份发送 Wire2 `UpdateP2pPeerExpired`，其中 `reason=device_revoked`。其他 app 与文件传输连接不接收该事件。节点短时失去数据库连接时可续读尚在保留期内的记录。
+
 进入离线邮箱的通话信令使用服务端接收时间，60 秒后查询即隐藏该条信令。下发确认的 `acked_at` 与该记录的创建时间一致。
 
 已获平台租户身份的连接使用认证 app 处理通话 RPC。请求省略 app 时沿用连接 app，显式指定其他 app 时返回 `PERMISSION_DENIED`（2）。

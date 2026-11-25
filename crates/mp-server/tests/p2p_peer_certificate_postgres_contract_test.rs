@@ -15,13 +15,14 @@ use diesel::{
 use ed25519_dalek::{Signer, SigningKey};
 use im_protocol::{
     protocol::{
-        ApiMethodId, P2pDevicePeer, P2pEndpointInfo, P2pMailboxGetStateRequest,
-        P2pMailboxGetStateResponse, P2pMailboxItem, P2pMailboxPutBatchRequest,
-        P2pMailboxPutBatchResponse, P2pPeerGetEndpointRequest, P2pPeerGetEndpointResponse,
-        P2pPeerListRequest, P2pPeerListResponse, P2pPeerRegisterRequest, P2pPeerRegisterResponse,
+        uk_update, uk_updates, ApiMethodId, P2pDevicePeer, P2pEndpointInfo,
+        P2pMailboxGetStateRequest, P2pMailboxGetStateResponse, P2pMailboxItem,
+        P2pMailboxPutBatchRequest, P2pMailboxPutBatchResponse, P2pPeerGetEndpointRequest,
+        P2pPeerGetEndpointResponse, P2pPeerListRequest, P2pPeerListResponse,
+        P2pPeerRegisterRequest, P2pPeerRegisterResponse,
     },
     rpc_context::RpcContext,
-    wire2::control::error_code,
+    wire2::{control::error_code, uk},
     ProtocolError,
 };
 use mp_kernel::{
@@ -41,11 +42,11 @@ use mp_server::{
         p2p_mailbox_handlers::register_p2p_mailbox_handlers,
         p2p_peer_handlers::register_p2p_peer_handlers,
     },
-    p2p::peer_revocation::P2pPeerRevocationWorker,
     p2p::{
         mailbox::{DieselP2pMailboxStore, P2pMailboxService},
         peer::{DieselP2pPeerStore, P2pPeerService},
         peer_certificate::PostgresPeerRegistrationAuthority,
+        peer_revocation::{recent_revocations_for_app, P2pPeerRevocationWorker},
     },
     repository::diesel_impl::{
         device_certificate_keys::DeviceCertificateKeyRepository,
@@ -83,6 +84,12 @@ struct PeerCleanupState {
     active_present: bool,
     #[diesel(sql_type = Bool)]
     other_host_present: bool,
+}
+
+#[derive(QueryableByName)]
+struct PeerExpiryEventProbe {
+    #[diesel(sql_type = Bool)]
+    recorded: bool,
 }
 
 /// Reads the precise physical peer rows after the worker's transaction commits.
@@ -274,6 +281,7 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
     let store = Arc::new(P2pPeerService::new(
         DieselP2pPeerStore::new(pool.clone()).unwrap(),
     ));
+    let app_pool = pool.clone();
     let mut registry = MethodRegistry::new(
         Arc::new(RateLimiter::new(RateLimitConfig::default())),
         Arc::new(GatewayAuditLogger::new()),
@@ -619,6 +627,8 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
             device_name,platform,updated_at,expires_at)
            VALUES (401,501,603,'other-device','fixture-ticket','','','',0,9223372036854775807),
                   (402,501,601,'other-host','fixture-ticket','','','',0,9223372036854775807);
+         INSERT INTO ab_im.p2p_peer_revocation_events (tenant_id,app_id,account_id,device_id,created_at)
+           VALUES ('{tenant}',401,501,999, now() - interval '10 minutes');
          CREATE ROLE {worker_login} LOGIN NOSUPERUSER NOBYPASSRLS;
          GRANT mp_platform_app TO {worker_login};
          GRANT ab_im_worker TO {worker_login} WITH INHERIT FALSE, SET TRUE;"
@@ -663,6 +673,53 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
         result.expect("the scheduled worker removed the revoked peer")
     });
     assert!(cleaned.active_present && cleaned.other_host_present);
+    let event = diesel::sql_query(
+        "SELECT EXISTS(SELECT 1 FROM ab_im.p2p_peer_revocation_events
+                      WHERE app_id=401 AND account_id=501 AND device_id=601)
+               AND NOT EXISTS(SELECT 1 FROM ab_im.p2p_peer_revocation_events WHERE device_id=999) AS recorded",
+    )
+    .get_result::<PeerExpiryEventProbe>(&mut owner)
+    .expect("worker must persist the scoped invalidation when it deletes the peer");
+    assert!(event.recorded);
+    let isolated = diesel::sql_query(
+        "SELECT NOT EXISTS(SELECT 1 FROM ab_im.p2p_peer_revocation_events)
+            AND NOT has_table_privilege('ab_im.p2p_peer_revocation_events','INSERT, UPDATE, DELETE') AS recorded",
+    )
+    .get_result::<PeerExpiryEventProbe>(&mut app_pool.get().unwrap())
+    .unwrap();
+    assert!(isolated.recorded);
+    runtime.block_on(async {
+        let events = recent_revocations_for_app(&app_pool, 401, 0).await.unwrap();
+        assert_eq!(events.len(), 1);
+        let event = &events[0];
+        let replay = recent_revocations_for_app(&app_pool, 401, 0).await.unwrap();
+        assert_eq!(replay[0].id, event.id);
+        assert!(recent_revocations_for_app(&app_pool, 401, event.id)
+            .await
+            .unwrap()
+            .is_empty());
+        assert!(recent_revocations_for_app(&app_pool, 402, 0)
+            .await
+            .unwrap()
+            .is_empty());
+        let wire = uk::push_bytes(&event.update_for(502)).unwrap();
+        let message = uk::decode_serialized_push(&wire).unwrap();
+        let decoded = uk::decode_push(&message).unwrap();
+        let Some(uk_updates::Kind::UpdateShort(update)) = decoded.kind else {
+            panic!("expected a short P2P update");
+        };
+        let Some(uk_update::Kind::UpdateP2pPeerExpired(expired)) = update.update.unwrap().kind
+        else {
+            panic!("expected a P2P expiration update");
+        };
+        let peer = expired.peer.unwrap();
+        assert_eq!(expired.reason, "device_revoked");
+        assert_eq!(
+            (peer.app_id, peer.account_id, peer.device_id),
+            (401, 501, 601)
+        );
+        assert!(peer.endpoint.is_none() && !peer.same_user);
+    });
     assert_eq!(
         list().iter().map(|peer| peer.device_id).collect::<Vec<_>>(),
         vec![603]

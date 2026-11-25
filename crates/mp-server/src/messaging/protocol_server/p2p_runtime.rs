@@ -7,14 +7,18 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+#[cfg(feature = "diesel-backend")]
+use im_protocol::server::{MessageServer, ServerStorage};
 use im_protocol::{ProtocolError, ProtocolResult};
 use tracing::{debug, info, warn};
 
 use super::ProtocolServer;
-use crate::messaging::gateway::method_registry::MethodRegistry;
 use crate::messaging::p2p_call_handlers::register_p2p_call_handlers;
 use crate::messaging::p2p_mailbox_handlers::register_p2p_mailbox_handlers;
 use crate::messaging::p2p_peer_handlers::register_p2p_peer_handlers;
+use crate::messaging::{
+    connection_manager::ConnectionManager, gateway::method_registry::MethodRegistry,
+};
 #[cfg(feature = "diesel-backend")]
 use crate::p2p::call::DieselP2pCallStateStore;
 use crate::p2p::call::{
@@ -29,8 +33,35 @@ use crate::p2p::peer::DieselP2pPeerStore;
 use crate::p2p::peer::{MemoryP2pPeerStore, P2pPeerService};
 #[cfg(feature = "diesel-backend")]
 use crate::p2p::peer_certificate::PostgresPeerRegistrationAuthority;
+#[cfg(feature = "diesel-backend")]
+use crate::p2p::peer_revocation::{
+    recent_revocations_for_app, P2pPeerRevocationEvent, DELIVERY_BATCH_LIMIT,
+};
 use crate::repository::traits::TenantAppMappingRepository;
 use crate::repository::{DatabaseBackend, DatabaseManager};
+
+/// Delivers a peer revocation using connection-level app isolation.
+#[cfg(feature = "diesel-backend")]
+async fn deliver_peer_revocation<S: ServerStorage>(
+    server: &MessageServer<S>,
+    recipients: Vec<i64>,
+    event: &P2pPeerRevocationEvent,
+) -> usize {
+    let mut delivered = 0;
+    for user in recipients {
+        match server
+            .broadcast_update_to_user_for_app(user, event.app_id, event.update_for(user))
+            .await
+        {
+            Ok(count) => delivered += count,
+            Err(_) => debug!(
+                app_id = event.app_id,
+                "peer revocation recipient could not be reached"
+            ),
+        }
+    }
+    delivered
+}
 
 /// Positive local app scope swept by the P2P call cleanup worker (empty when unset).
 pub(super) fn p2p_call_cleanup_local_app_ids(local_app_id: i64) -> Vec<i64> {
@@ -146,6 +177,7 @@ impl ProtocolServer {
         &self,
         registry: &mut MethodRegistry,
         db_manager: &DatabaseManager,
+        _connection_manager: Arc<ConnectionManager>,
     ) -> ProtocolResult<()> {
         debug!(backend = ?db_manager.backend(), "registering optional P2P handlers");
         match db_manager.backend() {
@@ -200,6 +232,7 @@ impl ProtocolServer {
                             db_manager.tenant_app_mapping_repository(),
                         ),
                     );
+                    self.register_p2p_peer_revocation_delivery(pool, _connection_manager);
                     let service = Arc::new(P2pMailboxService::new(store));
                     register_p2p_mailbox_handlers(registry, Arc::clone(&service));
                     register_p2p_call_handlers(
@@ -243,6 +276,74 @@ impl ProtocolServer {
             }
         }
         Ok(())
+    }
+
+    /// Polls committed peer revocations for apps connected on this protocol node.
+    #[cfg(feature = "diesel-backend")]
+    fn register_p2p_peer_revocation_delivery(
+        &self,
+        pool: crate::db::DbPool,
+        connections: Arc<ConnectionManager>,
+    ) {
+        use std::collections::HashMap;
+
+        let Some(mut shutdown) = self.shutdown_tx.as_ref().map(|tx| tx.subscribe()) else {
+            return;
+        };
+        let server = Arc::clone(&self.message_server);
+        let task = tokio::spawn(async move {
+            let mut interval = tokio::time::interval(Duration::from_secs(1));
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            let mut cursors = HashMap::<i64, i64>::new();
+            loop {
+                tokio::select! {
+                    _ = shutdown.recv() => break,
+                    _ = interval.tick() => {}
+                }
+                let apps = connections.connected_app_ids();
+                cursors.retain(|app_id, _| apps.contains(app_id));
+                let mut pending = false;
+                for app_id in apps {
+                    let cursor = cursors.entry(app_id).or_default();
+                    let result = tokio::select! {
+                        _ = shutdown.recv() => return,
+                        result = recent_revocations_for_app(&pool, app_id, *cursor) => result,
+                    };
+                    let events = match result {
+                        Ok(events) => events,
+                        Err(_) => {
+                            warn!(
+                                app_id,
+                                "peer revocation delivery could not read the app stream"
+                            );
+                            continue;
+                        }
+                    };
+                    pending |= events.len() == DELIVERY_BATCH_LIMIT;
+                    for event in events {
+                        let recipients = connections.get_connected_user_ids_for_app(app_id);
+                        let delivered = tokio::select! {
+                            _ = shutdown.recv() => return,
+                            delivered = async {
+                                let server = server.read().await;
+                                deliver_peer_revocation(&server, recipients, &event).await
+                            } => delivered,
+                        };
+                        *cursor = event.id;
+                        debug!(
+                            app_id,
+                            event_id = event.id,
+                            delivered,
+                            "peer revocation delivered to local connections"
+                        );
+                    }
+                }
+                if pending {
+                    interval.reset_immediately();
+                }
+            }
+        });
+        self.p2p_runtime_tasks.lock().push(task);
     }
 
     pub(super) fn register_p2p_call_cleanup_worker<C>(&self, store: C, local_app_id: i64)
@@ -323,7 +424,7 @@ impl ProtocolServer {
                 warn!("P2P call cleanup worker stopped with error: {}", err);
             }
         });
-        self.p2p_call_cleanup_tasks.lock().push(handle);
+        self.p2p_runtime_tasks.lock().push(handle);
         info!(
             app_ids = ?config.app_ids,
             retention_ms = config.retention_ms,
@@ -332,17 +433,139 @@ impl ProtocolServer {
         );
     }
 
-    pub(super) async fn drain_p2p_call_cleanup_tasks(&self) {
+    pub(super) async fn drain_p2p_runtime_tasks(&self) {
         let handles = {
-            let mut tasks = self.p2p_call_cleanup_tasks.lock();
+            let mut tasks = self.p2p_runtime_tasks.lock();
             std::mem::take(&mut *tasks)
         };
         for handle in handles {
             match tokio::time::timeout(Duration::from_secs(5), handle).await {
                 Ok(Ok(())) => {}
-                Ok(Err(err)) => warn!("P2P call cleanup worker join failed: {}", err),
-                Err(_) => warn!("P2P call cleanup worker did not stop before timeout"),
+                Ok(Err(err)) => warn!("P2P runtime task join failed: {}", err),
+                Err(_) => warn!("P2P runtime task did not stop before timeout"),
             }
         }
+    }
+}
+
+#[cfg(all(test, feature = "diesel-backend"))]
+mod tests {
+    use super::*;
+    use im_protocol::{
+        protocol::{uk_update, uk_updates},
+        server::{
+            ConnectionContext, ConnectionRole, DeviceContext, InMemoryServerStorage, ServerConfig,
+        },
+        transport::Connection,
+        wire2::{channel::SecureSink, uk},
+    };
+    use tokio::sync::mpsc;
+
+    struct CapturedPush {
+        id: String,
+        frames: mpsc::UnboundedSender<Vec<u8>>,
+    }
+
+    #[async_trait::async_trait]
+    impl Connection for CapturedPush {
+        /// Records the outbound production Wire2 frame.
+        async fn send(&mut self, data: &[u8]) -> ProtocolResult<()> {
+            self.frames
+                .send(data.to_vec())
+                .map_err(|_| ProtocolError::InternalError("fixture receiver closed".into()))
+        }
+
+        /// The capture sink is used only for server output.
+        async fn receive(&mut self) -> ProtocolResult<Vec<u8>> {
+            Err(ProtocolError::InternalError(
+                "fixture has no incoming frames".into(),
+            ))
+        }
+
+        /// Releases the test transport.
+        async fn close(&mut self) -> ProtocolResult<()> {
+            Ok(())
+        }
+
+        /// Indicates whether the test receiver is available.
+        fn is_connected(&self) -> bool {
+            !self.frames.is_closed()
+        }
+
+        /// Identifies the precise socket bound to one app.
+        fn connection_id(&self) -> String {
+            self.id.clone()
+        }
+
+        /// The fixture has no network address.
+        fn remote_addr(&self) -> Option<String> {
+            None
+        }
+    }
+
+    impl SecureSink for CapturedPush {}
+
+    /// Registers one authenticated connection in the runtime's real wire registry.
+    fn connect(
+        server: &MessageServer<InMemoryServerStorage>,
+        id: &str,
+        app_id: i64,
+        role: ConnectionRole,
+    ) -> mpsc::UnboundedReceiver<Vec<u8>> {
+        let (frames, receiver) = mpsc::unbounded_channel();
+        let device = DeviceContext::new(
+            800,
+            CapturedPush {
+                id: id.into(),
+                frames,
+            },
+        );
+        server.online_registry().register_connection_context(
+            ConnectionContext::from_device_context(id.into(), 1, role, &device),
+        );
+        server
+            .bind_authenticated_connection(
+                id,
+                800,
+                1,
+                502,
+                app_id,
+                "fixture-auth".into(),
+                "fixture-tenant".into(),
+            )
+            .unwrap();
+        receiver
+    }
+
+    /// Sends one real PUSH and avoids crossing apps even for the same user and device.
+    #[tokio::test]
+    async fn p2p_peer_revocation_reaches_only_matching_app_connections() {
+        let server = MessageServer::new(
+            Arc::new(InMemoryServerStorage::new()),
+            ServerConfig::default(),
+        );
+        let mut same_app = connect(&server, "same-app", 401, ConnectionRole::Normal);
+        let mut other_app = connect(&server, "other-app", 402, ConnectionRole::Normal);
+        let mut file_only = connect(&server, "file-only", 401, ConnectionRole::FileTransferOnly);
+        let event = P2pPeerRevocationEvent {
+            id: 10,
+            app_id: 401,
+            account_id: 501,
+            device_id: 601,
+            date: 1800000000,
+        };
+        assert_eq!(deliver_peer_revocation(&server, vec![502], &event).await, 1);
+        let frame = same_app.try_recv().unwrap();
+        assert!(other_app.try_recv().is_err());
+        assert!(file_only.try_recv().is_err());
+        let updates = uk::decode_push(&uk::decode_serialized_push(&frame).unwrap()).unwrap();
+        let Some(uk_updates::Kind::UpdateShort(update)) = updates.kind else {
+            panic!("expected a short peer update");
+        };
+        let Some(uk_update::Kind::UpdateP2pPeerExpired(upd)) = update.update.unwrap().kind else {
+            panic!("expected a peer expiry frame");
+        };
+        assert_eq!(upd.peer.unwrap().device_id, 601);
+        assert_eq!(upd.reason, "device_revoked");
     }
 }

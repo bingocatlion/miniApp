@@ -96,6 +96,16 @@ pub struct ConnectionMetadata {
 }
 
 impl Connection {
+    /// Returns the trusted app for normal online delivery.
+    fn online_app(&self) -> Option<i64> {
+        if !self.role.accepts_updates()
+            || self.auth_session_id.is_none_or(|session| session.is_nil())
+        {
+            return None;
+        }
+        self.app_id.filter(|app_id| *app_id > 0)
+    }
+
     /// Creates a normal business connection for legacy call sites.
     ///
     /// New websocket/RPC paths should prefer `new_with_metadata` so
@@ -829,16 +839,19 @@ impl ConnectionManager {
                 entry
                     .value()
                     .iter()
-                    .any(|connection| {
-                        connection.role.accepts_updates()
-                            && connection.app_id == Some(app_id)
-                            && connection
-                                .auth_session_id
-                                .is_some_and(|session_id| !session_id.is_nil())
-                    })
+                    .any(|connection| connection.online_app() == Some(app_id))
                     .then_some(*entry.key())
             })
             .collect()
+    }
+
+    /// Returns every app with an authenticated business connection on this node.
+    pub fn connected_app_ids(&self) -> BTreeSet<i64> {
+        let mut apps = BTreeSet::new();
+        for entry in self.user_connections.iter() {
+            apps.extend(entry.value().iter().filter_map(Connection::online_app));
+        }
+        apps
     }
 }
 
@@ -1080,6 +1093,7 @@ mod tests {
         assert_eq!(manager.get_connected_user_ids_for_app(7), vec![42]);
         assert_eq!(manager.get_connected_user_ids_for_app(8), vec![43]);
         assert!(manager.get_connected_user_ids_for_app(0).is_empty());
+        assert_eq!(manager.connected_app_ids(), BTreeSet::from([7, 8]));
     }
 
     #[actix_rt::test]
