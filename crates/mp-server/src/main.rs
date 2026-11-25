@@ -20,6 +20,8 @@ mod i18n;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod idempotency;
 #[cfg(feature = "diesel-backend")]
+mod oauth_revocation;
+#[cfg(feature = "diesel-backend")]
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod outbox;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
@@ -759,6 +761,9 @@ async fn main() -> std::io::Result<()> {
         let analytics_outbox = app_config.analytics.outbox;
         let mut available: Vec<Arc<dyn worker::Worker>> = vec![
             Arc::new(ttl_cleaner::IdempotencyKeyCleaner),
+            Arc::new(oauth_revocation::OAuthRevocationWorker::new(Arc::new(
+                worker::SystemClock,
+            ))),
             Arc::new(upload_session_reaper::UploadSessionReaper::new(
                 storage::create_storage_backend(&app_config.filesystem),
             )),

@@ -195,6 +195,15 @@ GRANT USAGE ON SCHEMA mp_saas TO mp_auth_app;
 GRANT SELECT (tenant_id, kind, domain, state) ON mp_saas.tenant_domain TO mp_auth_app;
 GRANT SELECT (id, is_default, auth_tier, max_devices_per_user) ON mp_saas.tenant_plan TO mp_auth_app;
 
+-- The async auth worker may revoke manifests only for an existing pending host job.
+DO $$
+BEGIN
+  IF to_regprocedure('mp_dist.revoke_host_manifest_for_job(bigint,timestamptz)') IS NOT NULL THEN
+    REVOKE EXECUTE ON FUNCTION mp_dist.revoke_host_manifest_for_job(bigint,timestamptz) FROM mp_dist_app;
+    GRANT EXECUTE ON FUNCTION mp_dist.revoke_host_manifest_for_job(bigint,timestamptz) TO mp_auth_worker;
+  END IF;
+END $$;
+
 -- Pairwise subject mappings verify that each target belongs to the authenticated tenant.
 GRANT USAGE ON SCHEMA mp_miniapp, mp_developer TO mp_auth_app;
 GRANT SELECT (id, tenant_id) ON mp_miniapp.miniapp, mp_developer.developer_org TO mp_auth_app;

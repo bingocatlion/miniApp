@@ -201,6 +201,8 @@ R4 与 R8 同时吊销相关设备的 `mp_dist.manifest_token`（`mp-dist.md` §
 
 R2、R4、R5 的调用方在已加锁的租户事务内调用 `RevocationChain::execute`。撤销链按原因执行表中的动作，写入统一的完成记录。调用方事务失败时，令牌动作和任务记录一起回滚。
 
+R8 任务由 `MP_ROLE=worker` 进程中的 `oauth_revocation` 执行。任务原因是 `host_app_suspended`，范围包含 `host_app_id`。例如，宿主有 2,500 个待处理 refresh 族时，worker 提交三批，分别处理 1,000、1,000、500 个族并吊销关联访问令牌。最后一批还撤销任务创建前的设备会话和清单令牌，并写入完成时间。重启后从尚未撤销的族继续。
+
 用户自助撤销：`open.authorizations.revoke`（用户 token，"我的授权"）与 `tenant.users.authorizations.revoke` → R1。用户删除 `privacy.delete_user` 任务：R2 + 清 PII（schema §14）。
 
 `TerminalUserRepository::transition(conn, tenant_id, user_id, TerminalUserState::Banned, now)` 为已授权调用方提供 R2 状态转换。在同一租户事务内撤销用户凭据及同意记录，清空设备关联并写完成任务。返回 `true` 表示发生状态转换，重复设置同一状态返回 `false`。例如，将已封禁用户改回 `TerminalUserState::Active` 后，宿主可签发新会话，原有设备会话仍返回 3414。删除状态不可逆。

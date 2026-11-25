@@ -103,6 +103,7 @@
 - [x] 9.1 实现 `RevocationChain`：在调用方事务内写 `revocation_job`，R2/R4/R5 同步执行并置 `done`；验证：L1 `revocation_job` 用例断言同事务回滚时无任务行
   - 三类撤销通过统一入口及完成记录。受限 PG17 契约验证任务与凭据同事务提交或回滚，实际分发、认证与 Redis 复跑通过。
 - [ ] 9.2 实现 `oauth_revocation` worker 处理 R7/R8（每批 1000 族、`done_at`），并吊销相关清单令牌与设备会话；依赖：f2 任务 10.1–10.4；验证：L2 2500 族宿主封禁分 3 批完成
+  - R8 已通过受限 PG17 的 2,500 族三批撤销、旧租约拒绝、重启接续及新旧凭据隔离。R7 与租户封禁的清单令牌规则继续跟踪。
 - [ ] 9.3 撤销时同步删除 `mp:mt:*`、`mp:at:*`、设备会话正缓存，任务完成后 `PUBLISH mp:revocation` 通知（供 f5 IM 断连，消息体只含 `job_id` 与原因）；验证：L2 `should_not_serve_cached_session_after_revocation` 通过，订阅端收到消息
 - [ ] 9.4 在 `docs/` 运行手册补充撤销原因 → 动作对照（R2/R4/R5/R7/R8，R1/R3/R6 标注 MVP）；验证：文档链接被 `dd` 链接检查脚本通过
 - [ ] 9.5 控制台登录事件写分析 outbox `ConsoleLogin`（从任务 2.9 拆出，等 outbox 就绪）；依赖：f2 任务 11.1；验证：L2 断言登录后 `analytics_outbox` 有一行 `ConsoleLogin` 且不含口令与 token

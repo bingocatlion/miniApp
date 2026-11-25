@@ -23,6 +23,31 @@ fn contract(seq: usize, present: &[&str], gone: &[&str]) {
     runner::check(&service_url()).expect("ready after up → down → up");
 }
 
+/// Restricts pending-job manifest revocation to the fenced auth worker role.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0042_host_revocation_worker_contract_test() {
+    let revoke = "mp_dist.revoke_host_manifest_for_job(bigint,timestamptz)";
+    let pending = "mp_auth.ix_revocation_job_pending_host";
+    let manifests = "mp_dist.ix_manifest_token_live_host";
+    contract(
+        42,
+        &[
+            &format!("(SELECT prosecdef AND proconfig @> ARRAY['search_path=pg_catalog'] FROM pg_proc WHERE oid = '{revoke}'::regprocedure)"),
+            &format!("has_function_privilege('mp_auth_worker', '{revoke}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_auth_app', '{revoke}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_dist_app', '{revoke}', 'EXECUTE')"),
+            &exists(pending),
+            &exists(manifests),
+        ],
+        &[
+            &format!("to_regprocedure('{revoke}') IS NULL"),
+            &format!("to_regclass('{pending}') IS NULL"),
+            &format!("to_regclass('{manifests}') IS NULL"),
+        ],
+    );
+}
+
 /// Keeps the R2 cross-domain delete scoped to the auth role and indexes live user credentials.
 #[test]
 #[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
