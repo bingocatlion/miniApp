@@ -133,8 +133,9 @@ fn first_sync_returns_wide_positions_in_scope() {
 async fn negotiated_get_state_reads_postgres_positions_and_records_the_baseline() {
     use diesel::r2d2::{ConnectionManager, Pool};
     use im_protocol::protocol::{
-        api_response, updates_state, ApiMethodId, ApiRequest, MessagesGetInboxRequest,
-        MessagesGetInboxResponse, UpdatesGetStateResponse,
+        api_response, updates_state, ApiMethodId, ApiRequest, MessagesAckInboxRequest,
+        MessagesAckInboxResponse, MessagesGetInboxRequest, MessagesGetInboxResponse,
+        UpdatesGetStateResponse,
     };
     use im_protocol::server::{
         InMemoryServerStorage, MessageServer, ServerConfig, ServerKeyManager,
@@ -196,12 +197,15 @@ async fn negotiated_get_state_reads_postgres_positions_and_records_the_baseline(
     let meta = registry.get_meta(inbox_method).unwrap();
     assert!(meta.requires_auth);
     assert!(!meta.mutating);
-    let inbox_handler = registry
-        .take_handlers()
-        .into_iter()
-        .find(|handler| handler.method_id() == inbox_method)
-        .unwrap();
-    server.rpc_server_mut().register_handler(inbox_handler);
+    let ack_method = ApiMethodId::ApiMessagesAckInbox as i32;
+    let ack_meta = registry.get_meta(ack_method).unwrap();
+    assert!(ack_meta.requires_auth);
+    assert!(ack_meta.mutating);
+    for handler in registry.take_handlers() {
+        if [inbox_method, ack_method].contains(&handler.method_id()) {
+            server.rpc_server_mut().register_handler(handler);
+        }
+    }
     let request = ApiRequest {
         request_id: 1,
         method_id: ApiMethodId::ApiUpdatesGetstate as i32,
@@ -217,6 +221,12 @@ async fn negotiated_get_state_reads_postgres_positions_and_records_the_baseline(
             limit: 1,
         }
         .encode_to_vec(),
+        ..request.clone()
+    };
+    let ack = ApiRequest {
+        request_id: 4,
+        method_id: ack_method,
+        params: MessagesAckInboxRequest { max_qts: high + 18 }.encode_to_vec(),
         ..request.clone()
     };
 
@@ -303,6 +313,19 @@ async fn negotiated_get_state_reads_postgres_positions_and_records_the_baseline(
                 .get_connection_context(connection_id)
                 .unwrap();
             assert!(connection.record_enqueued_inbox_response(&request, &response));
+            let premature = server
+                .dispatch_connection_request(
+                    connection_id,
+                    device_id,
+                    protocol_session_id,
+                    ack.clone(),
+                )
+                .await;
+            let Some(api_response::Result::Error(error)) = premature.result else {
+                panic!("inbox confirmed an undelivered position");
+            };
+            assert_eq!(error.code, 400);
+            assert!(error.message.ends_with("QTS_ACK_BEYOND_DELIVERED"));
             let page = server
                 .dispatch_connection_request(
                     connection_id,
@@ -347,6 +370,34 @@ async fn negotiated_get_state_reads_postgres_positions_and_records_the_baseline(
             assert_eq!(error.code, 400);
             assert!(error.message.ends_with("SYNC_POSITION_AHEAD"));
             assert_eq!(connection.delivered_inbox_qts(), Some(high + 18));
+
+            for (request_id, expected) in [(5, 1), (6, 0)] {
+                let confirmation = server
+                    .dispatch_connection_request(
+                        connection_id,
+                        device_id,
+                        protocol_session_id,
+                        ApiRequest {
+                            request_id,
+                            ..ack.clone()
+                        },
+                    )
+                    .await;
+                let Some(api_response::Result::Data(bytes)) = confirmation.result else {
+                    panic!("missing inbox confirmation data");
+                };
+                let acked = MessagesAckInboxResponse::decode(bytes.as_slice()).unwrap();
+                assert_eq!(acked.acked, expected);
+            }
+            let remaining = mp_server::repository::diesel_impl::envelope_inbox::read_device_inbox(
+                &mut pool.get().unwrap(),
+                &scope,
+                high + 17,
+                0,
+            )
+            .unwrap();
+            assert_eq!(remaining.entries.len(), 1);
+            assert_eq!(remaining.entries[0].qts, high + 20);
         }
         let Some(api_response::Result::Data(bytes)) = response.result else {
             panic!("missing getState data");

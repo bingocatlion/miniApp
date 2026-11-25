@@ -45,19 +45,27 @@ pub fn register_messages_with_envelope_inbox(
     registry: &mut MethodRegistry,
     pool: crate::db::DbPool,
 ) {
-    let inbox = super::envelope_inbox_handlers::MessagesGetInboxHandler::new(pool);
-    register_messages_handlers(registry, Some(Box::new(inbox)));
+    use super::envelope_inbox_handlers::{MessagesAckInboxHandler, MessagesGetInboxHandler};
+
+    let get_inbox = MessagesGetInboxHandler::new(pool.clone());
+    let ack_inbox = MessagesAckInboxHandler::new(pool);
+    register_messages_handlers(
+        registry,
+        Some(Box::new(get_inbox)),
+        Some(Box::new(ack_inbox)),
+    );
 }
 
 /// Registers explicit unavailable responses for message methods that lack business handlers.
 pub fn register_messages_unsupported_handlers(registry: &mut MethodRegistry) {
-    register_messages_handlers(registry, None);
+    register_messages_handlers(registry, None, None);
 }
 
 /// Registers each catalog method once, using the inbox implementation when supplied.
 fn register_messages_handlers(
     registry: &mut MethodRegistry,
-    mut inbox: Option<Box<dyn RpcHandler>>,
+    mut get_inbox: Option<Box<dyn RpcHandler>>,
+    mut ack_inbox: Option<Box<dyn RpcHandler>>,
 ) {
     let methods: Vec<(i32, &'static str)> = vec![
         (
@@ -638,10 +646,10 @@ fn register_messages_handlers(
     for (method_id, method_name) in methods {
         let descriptor = find_method_descriptor(method_id)
             .expect("Messages stub method must have a gateway descriptor");
-        let handler = if method_id == ApiMethodId::ApiMessagesGetInbox as i32 {
-            inbox.take()
-        } else {
-            None
+        let handler = match ApiMethodId::try_from(method_id) {
+            Ok(ApiMethodId::ApiMessagesGetInbox) => get_inbox.take(),
+            Ok(ApiMethodId::ApiMessagesAckInbox) => ack_inbox.take(),
+            _ => None,
         }
         .unwrap_or_else(|| Box::new(MessagesNotImplementedHandler::new(method_id, method_name)));
         registry.register(
