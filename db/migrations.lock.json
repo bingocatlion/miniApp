@@ -84,6 +84,8 @@
     "core/2026-11-25-000039_0039_device_host_binding/up.sql": "c4471c9a64233e0de970dd764a58f16f8cacbcaa22a6c7f75aa4e9a1173f3c1d",
     "core/2026-11-25-000040_0040_host_session_revocation/down.sql": "93c81aa522d86f5a2620f495b3bf6e58027a7801c0f1998d9d9d47892779894f",
     "core/2026-11-25-000040_0040_host_session_revocation/up.sql": "fc0070d2cf5e4486f9ac15d3806d571a2f8ac0bc8d2d025a348a0abdea33f33b",
+    "core/2026-11-25-000041_0041_terminal_user_revocation/down.sql": "05413b4003bdd044230521bac000b133d139da3f0884b0ad4a1d0043a8277ee8",
+    "core/2026-11-25-000041_0041_terminal_user_revocation/up.sql": "db108fb54ae7da689750472541955cb46f28acf5e2f371d4a384966bfdb9d890",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b",
     "im/2026-11-25-000101_0101_im_envelope_sync/down.sql": "f267bef9552cbde76070ca0f0591d06fc94a425cc06313eccf13adb01ccbbdf6",

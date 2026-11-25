@@ -23,6 +23,31 @@ fn contract(seq: usize, present: &[&str], gone: &[&str]) {
     runner::check(&service_url()).expect("ready after up → down → up");
 }
 
+/// Keeps the R2 cross-domain delete scoped to the auth role and indexes live user credentials.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0041_terminal_user_revocation_contract_test() {
+    let revoke = "mp_auth.delete_disabled_user_host_sessions(uuid,uuid)";
+    let user_tokens = "mp_auth.ix_access_token_live_tenant_user";
+    let user_sessions = "mp_auth.ix_device_session_live_tenant_user";
+    contract(
+        41,
+        &[
+            &format!("(SELECT prosecdef AND proconfig @> ARRAY['search_path=pg_catalog'] FROM pg_proc WHERE oid = '{revoke}'::regprocedure)"),
+            &format!("has_function_privilege('mp_auth_app', '{revoke}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_auth_readonly', '{revoke}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_dist_app', '{revoke}', 'EXECUTE')"),
+            &exists(user_tokens),
+            &exists(user_sessions),
+        ],
+        &[
+            &format!("to_regprocedure('{revoke}') IS NULL"),
+            &format!("to_regclass('{user_tokens}') IS NULL"),
+            &format!("to_regclass('{user_sessions}') IS NULL"),
+        ],
+    );
+}
+
 /// Keeps R5 session deletion behind the auth role's scoped routine.
 #[test]
 #[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]

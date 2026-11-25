@@ -201,6 +201,8 @@ R4 与 R8 同时吊销相关设备的 `mp_dist.manifest_token`（`mp-dist.md` §
 
 用户自助撤销：`open.authorizations.revoke`（用户 token，"我的授权"）与 `tenant.users.authorizations.revoke` → R1。用户删除 `privacy.delete_user` 任务：R2 + 清 PII（schema §14）。
 
+`TerminalUserRepository::transition(conn, tenant_id, user_id, TerminalUserState::Banned, now)` 为已授权调用方提供 R2 状态转换。在同一租户事务内撤销用户凭据及同意记录，清空设备关联并写完成任务。返回 `true` 表示发生状态转换，重复设置同一状态返回 `false`。例如，将已封禁用户改回 `TerminalUserState::Active` 后，宿主可签发新会话，原有设备会话仍返回 3414。删除状态不可逆。
+
 ## 11. 平台原生账号（`source=native`）
 
 宿主 `user_source=native` 时：
