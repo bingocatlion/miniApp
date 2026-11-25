@@ -185,6 +185,8 @@ pub enum ModerationVerdict { Allow, Block { reason: String }, Review }
 
 `p2p.peerRegister` 在持久化前核对连接对应的平台租户、宿主、用户和设备，验证平台证书签名、设备端点签名及在线状态。无效证明返回 `PERMISSION_DENIED`（2）。授权依赖不可用时返回 `UNAVAILABLE`（8）。使用证书原文和设备签名构造请求。
 
+`0112_peer_active_device_binding` 在读取证书状态缓存前从 PostgreSQL 检查当前设备密钥。R4 提交后，即使同一证书已有缓存的有效状态，新注册仍返回 `PERMISSION_DENIED`（2）。
+
 ```rust
 let request = P2pPeerRegisterRequest {
     peer: Some(peer),

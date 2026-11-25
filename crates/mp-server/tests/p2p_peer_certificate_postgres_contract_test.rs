@@ -472,7 +472,10 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
         ))
         .unwrap();
     for (method, payload) in [
-        (register_method, request(certificate, &signature, 401)),
+        (
+            register_method,
+            request(certificate.clone(), &signature, 401),
+        ),
         (
             list_method,
             P2pPeerListRequest {
@@ -595,21 +598,26 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
     )
     .encode()
     .unwrap();
-    let result = registry.handle_request(
-        &context(register_method, tenant),
-        register_method,
-        &request(revoked, &signature, 401),
-    );
-    assert!(
-        matches!(
-            result,
-            Err(ProtocolError::RpcError {
-                code: error_code::PERMISSION_DENIED,
-                ..
-            })
-        ),
-        "{result:?}"
-    );
+    for (proof_case, encoded) in [
+        ("cached valid proof", certificate),
+        ("fresh proof", revoked),
+    ] {
+        let result = registry.handle_request(
+            &context(register_method, tenant),
+            register_method,
+            &request(encoded, &signature, 401),
+        );
+        assert!(
+            matches!(
+                result,
+                Err(ProtocolError::RpcError {
+                    code: error_code::PERMISSION_DENIED,
+                    ..
+                })
+            ),
+            "{proof_case}: {result:?}"
+        );
+    }
     assert_eq!(list().len(), 1);
 
     let active_device = Uuid::new_v4();

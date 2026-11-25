@@ -92,6 +92,7 @@
   - 2026-11-26 PG17 平台邮箱写入在事务内校验当前发送方设备、租户绑定及 P2P 策略。R4 吊销与邮箱写入竞争真实数据库行锁，吊销提交后写入拒绝。对等端定时删除、失效推送及证书失效继续跟踪。
   - `p2p_peer_revocation` 以 30 秒空闲间隔运行。受限 PG17 worker 通过租约删除了 R4 已吊销设备的记录，保留活跃设备及不同宿主的记录，`peerList` 同步收敛。在线失效推送和证书级撤销继续跟踪。
   - R4 清理事务同时生成短期失效事件。PG17 验证同 app 可按游标读取，其他 app 无事件。协议层使用现有 `UpdateP2pPeerExpired`，同设备、同账号的另一个 app 连接及文件传输连接均不收到。证书级撤销继续跟踪。
+  - 复用已缓存有效状态的原证书时，R4 之后的新注册由实时设备绑定直接拒绝。受限 PG17 回归同时检查原证明及新序列号证明。
 - [x] 7.8 移植上游 8 个 P2P 测试（`p2p_call_handler_test`、`p2p_mailbox_{handler,memory,postgres,quota_cleanup,schema_contract}_test`、`p2p_peer_{handler,memory}_test`），由 `im` 门控；验证全绿
   - 2026-11-25 真实 PG17 上严格执行全部 8 个目标，32 项通过，失败和跳过均为 0。PostgreSQL 仓储目标同时声明 `diesel-backend`。
 

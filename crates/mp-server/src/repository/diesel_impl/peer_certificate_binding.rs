@@ -41,7 +41,7 @@ pub(crate) fn scope_is_enabled(
     })
 }
 
-/// Maps only the exact tenant, app, account, and device authenticated by the gateway.
+/// Maps the authenticated tenant, app, account, and an active device key.
 pub(crate) fn read(
     connection: &mut PgConnection,
     tenant: Uuid,

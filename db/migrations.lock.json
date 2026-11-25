@@ -125,6 +125,8 @@
     "im/2026-11-26-000110_0110_p2p_peer_revocation/down.sql": "c4b57d0c5911661bdfacc0de2d1db7a3567a40fa2e6c2e29e8a03d5c2bb05f12",
     "im/2026-11-26-000110_0110_p2p_peer_revocation/up.sql": "ab9b82e1423aa88b97085ffe07f2fa9dbdc4f6a60b71770a7e221a16eb0f8297",
     "im/2026-11-26-000111_0111_p2p_peer_revocation_delivery/down.sql": "8dc9f2c07888c85aab87f5b060b68f99d09bfbcecfe3c625202a586dffe979ea",
-    "im/2026-11-26-000111_0111_p2p_peer_revocation_delivery/up.sql": "a452d1670dc2b8abd4ad1489d09a057372cbf883524588d169ac858370929eb6"
+    "im/2026-11-26-000111_0111_p2p_peer_revocation_delivery/up.sql": "a452d1670dc2b8abd4ad1489d09a057372cbf883524588d169ac858370929eb6",
+    "im/2026-11-26-000112_0112_peer_active_device_binding/down.sql": "c06247479eea746838906cc45c77ce9dd5e8f6209972777a14232ee69ae51dd4",
+    "im/2026-11-26-000112_0112_peer_active_device_binding/up.sql": "712aa43ce1052c9b5b3929472cf9bb79d525165d01afec85b206ca7ba2aabf56"
   }
 }
