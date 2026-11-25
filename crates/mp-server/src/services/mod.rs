@@ -52,6 +52,8 @@ pub mod scylla_authorization_policy_repair_dispatcher;
 pub mod snapshot_reader;
 pub mod tenant;
 #[cfg(feature = "diesel-backend")]
+pub mod tenant_key;
+#[cfg(feature = "diesel-backend")]
 pub mod upload_session;
 pub mod user;
 

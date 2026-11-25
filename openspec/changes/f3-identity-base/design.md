@@ -94,6 +94,12 @@ f5 需要在设备 / 宿主会话 / 用户撤销后断开 IM 连接。`revocatio
 
 `testing/strategy.md` MF-09 写清单令牌无效返回 3400，但契约修订 R38 与 `error-codes.md` 已改为 3404 `ManifestTokenInvalid`；`mp-dist.md` §14 的 L2 描述同样残留 3400。实现与测试一律按 3404 断言（错误码词典为第 1 级契约），差异已在最终报告列出，待测试文档勘误。
 
+### D-14 租户派生密钥的一次性初始化
+
+`TenantKeyService` 从已认证的租户 UUID 读取 `public.tenants.tenant_key_enc`。首次需要时以现有 `KmsEnvelope` 包装 32 字节随机值，通过 `mp_auth.initialize_tenant_key` 在同一租户事务范围内做条件写入。并发未写入的一方重读已保存的信封。数据库触发器拒绝覆盖或清空已有密钥。
+
+进程内按租户合并同时的读取和初始化请求。在有界缓存中保留可清零且调试输出脱敏的密钥类型。KMS 或数据库操作失败时返回不可用。服务调用方提供已配置的 KMS key reference。
+
 ## Risks / Trade-offs
 
 - [Casbin 域迁移遗漏旧行导致权限丢失] → 无法映射即迁移失败（失败关闭）；CT-04 用旧格式 fixture 跑迁移后断言无非 UUID、非 `*` 域值。

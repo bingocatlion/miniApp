@@ -66,6 +66,8 @@
     "core/2026-11-25-000030_0030_manifest_token_context/up.sql": "438554aed75e0aa9642bdef8f4f7a55495fda9969cc5dbc49bb11886f6b6986b",
     "core/2026-11-25-000031_0031_host_signing_key_lookup/down.sql": "68270ec982c218d0f625b2a8f24b57e2efb8d0e7ab1569bfc4c58045e4db22b2",
     "core/2026-11-25-000031_0031_host_signing_key_lookup/up.sql": "5189f650d9b05a21a26737c0c86583da82b236a35e571d83b57ae00f108f6337",
+    "core/2026-11-25-000032_0032_tenant_derivation_key/down.sql": "62f0a6bf97194fe61accc3e04304d096c2d2ffaff1e78aa5def55395a75c734e",
+    "core/2026-11-25-000032_0032_tenant_derivation_key/up.sql": "676bfbf95871010478484fde32e9c7d9d94b9d7b58ab040a30152f9489e4a750",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b",
     "im/2026-11-25-000101_0101_im_envelope_sync/down.sql": "f267bef9552cbde76070ca0f0591d06fc94a425cc06313eccf13adb01ccbbdf6",

@@ -39,6 +39,17 @@ SDK 首次启动 `dist.device:register`（`mp-dist.md` §10）登记 Ed25519 公
 2. `oauth.device.session`：`POST /oauth2/device:session{device_key_ref, challenge, signature=base64url(Ed25519(priv, challenge ‖ issuer)), host_user_token?}`（Host 头签名） → 校验签名、nonce 一次性；若带 `host_user_token`（宿主映射）→ 查 `host_session` 有效 → `device_key.user_id = host_session.user_id`；未带 `host_user_token` 时 `user_id` 取 `device_key.user_id`（原生账号登录后已绑定）；签发 `device_session = "mpdv_" + base64url(32B)`，存 `mp_auth.device_session(token_hash, device_key_id, user_id, host_session_id, expires_at=now+24h)`（schema §10）；返回 `{device_session, expires_in, user_ref?}`。24h 到期后 SDK 用设备私钥静默重新 challenge，无需用户参与。
 3. 之后 `/oauth2/authorize`、`:consent`、`native:*`、`session.*` 带 `Authorization: Device mpdv_…`；`DeviceSession` 中间件解析出 `{tenant_id, device_key_id, user_id?}`；`device_session.revoked_at` 非空或 `device_key.state=revoked` → `OAuthTokenRevoked`；宿主映射用户的会话还要求 `host_session` 未过期（`host_session_id` 关联）。
 
+### 租户派生密钥
+
+在设备注册、用户映射和 IM 凭据流程中，调用 `TenantKeyService::get_or_init` 取得已认证租户的 32 字节派生密钥。服务使用配置中的 KMS 引用，把信封保存到 `public.tenants` 的 `tenant_key_enc` 列。迁移 `0032_tenant_derivation_key` 为 `mp_auth_app` 提供限定租户范围的一次性写入，并保护已有密钥。跨进程首次请求读取同一个持久化结果。
+
+```rust,ignore
+let tenant_key = tenant_keys.get_or_init(verified_tenant_id).await?;
+let derivation_key: &[u8; 32] = tenant_key.expose();
+```
+
+`expose` 在计算派生值时读取密钥。调试和显示输出使用脱敏占位符。进程内缓存合并同租户的并发请求。
+
 ## 5. Authorize（`POST /oauth2/authorize`）
 
 请求 `{client_id, scope, code_challenge, code_challenge_method:'S256', nonce?, state?, prompt?:'none', redirect_uri?}`。
