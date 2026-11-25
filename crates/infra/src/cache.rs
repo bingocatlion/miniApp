@@ -88,6 +88,8 @@ pub enum CachePolicyError {
     InvalidPrefix,
     #[error("logical cache keys must start with mp: and include a suffix")]
     InvalidKey,
+    #[error("tenant cache domain and resource ID must each be a nonempty key segment")]
+    InvalidKeySegment,
     #[error("cache writes require a TTL")]
     MissingTtl,
     #[error("cache TTL must be positive")]

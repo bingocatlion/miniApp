@@ -277,6 +277,8 @@ Rust 缓存入口位于 `mp_infra::cache`。用 `CacheKeyspace::new("staging", N
 
 已有 IM 状态使用 `mp_infra::redis_state`。例如，`RedisStateClient::open(url)?.connect()?.get_integer(counter_key)?` 可读取现有序列号。序列号、投递队列、配置中心和集群注册沿用各自的数据地址和生命周期。运行 `node --test scripts/test/redis-dependency-boundary.test.mjs` 可以检查工作区内 Redis SDK 的直接依赖归属。
 
+使用 `mp_server::cache::TenantCache::for_tenant(&context)` 绑定当前请求的租户。调用 `tenant_cache.get(&mut cache, "manifest", &miniapp_id.to_string()).await?` 会读取该租户的发布快照键。业务域和资源 ID 各为一段，写入还需要传入以秒为单位的正数 TTL。
+
 ## 12. 指标与日志
 
 - 每个面一个 `surface` 标签；每个 worker `name` 标签；租约抢占 / 失主事件以 `warn` 记录，含 `holder`、`epoch`。

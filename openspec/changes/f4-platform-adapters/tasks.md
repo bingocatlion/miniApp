@@ -46,7 +46,8 @@
   - 启用 Redis 时校验 URL 和模式。真实 API 进程与原生 Redis 的三种部署模式均通过断线和恢复验证，状态从 `degraded` 转为 `ok`，两次均返回 HTTP 200。
 - [x] 5.2 包装层实现逻辑键 `mp:` → `REDIS_KEY_PREFIX` 替换、非 `mp:` 键拒绝、无 TTL 写入拒绝，并把上游直接 `redis::cmd` 调用点迁到包装层；验证：L0 前缀与拒绝用例通过，`cargo deny`/自定义 lint 断言 `mp-infra` 外无 `redis` 依赖
   - 搜索与限流使用缓存接口。已有 IM 状态通过基础设施接口保留旧地址与生命周期。工作区 Redis SDK 直接依赖由 CI 通过 Cargo 元数据检查。
-- [ ] 5.3 实现租户作用域访问器 `TenantCache::for_tenant(ctx)`（键 `mp:{tenant}:{domain}:…`）；验证：L0 租户 A 无法构造 `mp:B:` 键的用例通过
+- [x] 5.3 实现租户作用域访问器 `TenantCache::for_tenant(ctx)`（键 `mp:{tenant}:{domain}:…`）；验证：L0 租户 A 无法构造 `mp:B:` 键的用例通过
+  - 租户 UUID 取自请求上下文，完整键和空段在发送命令前被拒绝。真实 Redis 验证同一资源 ID 的两个租户各自读写，并检查实际键前缀与过期时间。
 - [ ] 5.4 读写失败回落与 `mp_cache_errors_total{op}` 指标；验证：L2 Redis 断开时读取发布快照类数据成功且计数增加
 - [ ] 5.5 三模式契约测试 `tests/contract/cache.rs`（依赖：f2 任务 4.3）（GET / SET EX / SET NX EX / DEL / EXPIRE / INCR / PUBLISH-SUBSCRIBE / 无永久键巡检）；验证：`test-env.sh run -- cargo test --features redis-cache --test cache_contract_test` 三模式全绿
 

@@ -40,6 +40,8 @@ HTTP 与协议网关的 Redis 限流共享 `RedisSlidingWindow`。它按部署�
 
 已有 IM 序列号、投递队列、配置与集群注册的数据访问通过 `mp_infra::redis_state` 的具名操作发送。它们继续读取原地址和数据格式。序号与配置版本支持持久保存，投递队列保留显式续期和持久化操作。缓存新增数据仍通过缓存入口的前缀和 TTL 校验。CI 从 Cargo 元数据检查常规、可选、测试和构建依赖，包括按平台声明及重命名的依赖，确保 Redis SDK 由 `mp-infra` 单独声明。
 
+租户数据通过 `TenantCache::for_tenant(&context)` 访问。访问器从中间件已解析的上下文取得租户 UUID，并以独立的业务域和资源 ID 构造 `mp:{tenant}:{domain}:{resource_id}`。两个参数各占一段，完整键在发送命令前被拒绝。实际前缀与写入过期时间继续由 `CacheConnection` 管理。
+
 ### D-2 契约测试：按 trait 写一次、按后端工厂实例化
 
 每个 trait 一个 `tests/contract/<adapter>.rs` 测试体，函数签名 `async fn run_<adapter>_contract(factory: impl AdapterFactory)`，由 `rstest` `#[case]` 为每个已编译后端各实例化一次；外部依赖（MinIO、Redis 三模式、NATS、Typesense、Meilisearch、ClickHouse）用 f2 的 `test-env.sh run --` 随机端口容器。复用上游 `storage_parity_contract_test` 的模式。备选"每后端各写一套测试"正是上游漂移的来源，放弃。
