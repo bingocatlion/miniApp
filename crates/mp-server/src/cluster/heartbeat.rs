@@ -25,9 +25,9 @@ pub struct NodeStatusChange {
 pub struct HeartbeatConfig {
     /// 心跳发送间隔。
     pub interval: Duration,
-    /// 心跳超时（超过此时间标记为 Suspect）。
+    /// 心跳超时（达到此时间标记为 Suspect）。
     pub suspect_timeout: Duration,
-    /// 死亡超时（超过此时间标记为 Dead）。
+    /// 死亡超时（达到此时间标记为 Dead）。
     pub dead_timeout: Duration,
 }
 

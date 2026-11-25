@@ -48,7 +48,8 @@
 - [ ] 4.2 补 `client_message_id` 幂等、跨 `im_app_id` 发送拒绝、`encryption_mode≠0` 拒绝三条用例；验证全绿
 - [ ] 4.3 离线消息与 `pts` 差量：离线 5 条重连补齐、实时推送丢失后缺口补差；验证 `should_catch_up_all_messages_when_reconnect_with_old_pts` 等 2 个用例通过
 - [ ] 4.4 `ClusterRuntime` 接 `RedisClusterRegistry` 与 Redis pub/sub 节点总线（design D7），键经 `REDIS_KEY_PREFIX` 改写；验证双实例测试 `should_route_message_when_recipient_on_other_node` 通过
-- [ ] 4.5 用可推进时钟验证心跳 30s / 可疑 90s / 死亡 150s 与故障转移；验证 `cluster/tests.rs` 迁移用例与新增 failover 用例通过（禁止 `sleep`）
+- [x] 4.5 用可推进时钟验证心跳 30s / 可疑 90s / 死亡 150s 与故障转移；验证 `cluster/tests.rs` 迁移用例与新增 failover 用例通过（禁止 `sleep`）
+  - 2026-11-26 37 项集群用例通过。虚拟时间每 30 秒观察到本地心跳，远端连续缺失 90 秒后进入可疑，150 秒时确认离线并触发分片接管。原状态、回调和停止用例全部使用可推进时钟。
 - [ ] 4.6 Redis 不可达降级：就绪检查 `redis=degraded` 不阻塞，跨实例消息靠补差送达；验证故障注入用例通过
 - [ ] 4.7 撤销联动（design D8）：消费 f3 撤销 outbox 事件 → `PUBLISH mp:im:revoke` → 发送 `REVOKED` 关闭连接，另加 30s 兜底扫描；验证 `should_close_connection_within_60s_when_host_session_revoked` 通过。依赖：f3 任务 8.3、9.1、9.3（`revocation_job` 与 `dist.host_sessions.revoke`）
 - [ ] 4.8 `ab_im` 租户隔离：未映射 `app_id` 写入拒绝、未设租户 0 行、跨租户 0 行，并为 IM 仓储启用 diesel `Instrumentation` 租户谓词断言；验证 `im_tenant_scope_postgres_contract_test` 扩展用例通过

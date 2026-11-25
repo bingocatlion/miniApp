@@ -6,13 +6,15 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use log::{debug, info, warn};
 use mp_infra::redis_state::{RedisStateClient, RedisStateConnection};
 use serde::{Deserialize, Serialize};
 
-use super::registry::{ClusterNodeInfo, ClusterRegistry, NodeStatus, ShardAssignment};
+use super::registry::{
+    monotonic_now, ClusterNodeInfo, ClusterRegistry, NodeStatus, ShardAssignment,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct RedisNodeRecord {
@@ -35,8 +37,11 @@ impl RedisNodeRecord {
 
     fn from_node(info: ClusterNodeInfo) -> Self {
         let now_ms = Self::now_ms();
-        let elapsed_hb = info.last_heartbeat.elapsed().as_millis() as i64;
-        let elapsed_started = info.started_at.elapsed().as_millis() as i64;
+        let now = monotonic_now();
+        let elapsed_hb = now
+            .saturating_duration_since(info.last_heartbeat)
+            .as_millis() as i64;
+        let elapsed_started = now.saturating_duration_since(info.started_at).as_millis() as i64;
 
         Self {
             node_id: info.node_id,
@@ -51,6 +56,7 @@ impl RedisNodeRecord {
 
     fn to_node(&self) -> ClusterNodeInfo {
         let now_ms = Self::now_ms();
+        let now = monotonic_now();
         let hb_elapsed_ms = now_ms.saturating_sub(self.last_heartbeat_ms).max(0) as u64;
         let started_elapsed_ms = now_ms.saturating_sub(self.started_at_ms).max(0) as u64;
 
@@ -59,12 +65,12 @@ impl RedisNodeRecord {
             address: self.address.clone(),
             status: NodeStatus::from_str_name(&self.status).unwrap_or(NodeStatus::Suspect),
             owned_shards: self.owned_shards.clone(),
-            last_heartbeat: Instant::now()
+            last_heartbeat: now
                 .checked_sub(Duration::from_millis(hb_elapsed_ms))
-                .unwrap_or_else(Instant::now),
-            started_at: Instant::now()
+                .unwrap_or(now),
+            started_at: now
                 .checked_sub(Duration::from_millis(started_elapsed_ms))
-                .unwrap_or_else(Instant::now),
+                .unwrap_or(now),
             metadata: self.metadata.clone(),
         }
     }
@@ -241,7 +247,7 @@ impl RedisClusterRegistry {
 
 impl ClusterRegistry for RedisClusterRegistry {
     fn register_node(&self, mut info: ClusterNodeInfo) {
-        info.last_heartbeat = Instant::now();
+        info.last_heartbeat = monotonic_now();
         if matches!(info.status, NodeStatus::Joining) {
             info.status = NodeStatus::Alive;
         }
@@ -280,7 +286,7 @@ impl ClusterRegistry for RedisClusterRegistry {
         };
 
         let old = node.status;
-        node.last_heartbeat = Instant::now();
+        node.last_heartbeat = monotonic_now();
         if matches!(old, NodeStatus::Suspect | NodeStatus::Dead) {
             node.status = NodeStatus::Alive;
         }
@@ -357,19 +363,16 @@ impl ClusterRegistry for RedisClusterRegistry {
     ) -> Vec<(u64, NodeStatus)> {
         let mut changes = Vec::new();
         let mut nodes = self.load_all_nodes();
+        let now = monotonic_now();
 
         for node in &mut nodes {
-            if matches!(node.status, NodeStatus::Dead | NodeStatus::Leaving) {
-                continue;
-            }
-
-            let elapsed = node.last_heartbeat.elapsed();
-            if elapsed > dead_timeout && node.status != NodeStatus::Dead {
-                node.status = NodeStatus::Dead;
-                changes.push((node.node_id, NodeStatus::Dead));
-            } else if elapsed > heartbeat_timeout && node.status == NodeStatus::Alive {
-                node.status = NodeStatus::Suspect;
-                changes.push((node.node_id, NodeStatus::Suspect));
+            let elapsed = now.saturating_duration_since(node.last_heartbeat);
+            if let Some(status) =
+                node.status
+                    .after_missing_heartbeat(elapsed, heartbeat_timeout, dead_timeout)
+            {
+                node.status = status;
+                changes.push((node.node_id, status));
             }
         }
 

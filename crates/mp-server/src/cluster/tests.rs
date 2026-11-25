@@ -2,7 +2,6 @@
 
 #[cfg(test)]
 mod registry_tests {
-    use std::thread;
     use std::time::Duration;
 
     use crate::cluster::{
@@ -101,28 +100,28 @@ mod registry_tests {
         assert!(n1.owned_shards.contains(&3));
     }
 
-    #[test]
-    fn check_health_marks_suspect_then_dead() {
+    /// Checks both deadlines while another node stays alive.
+    #[tokio::test(start_paused = true)]
+    async fn check_health_marks_suspect_then_dead() {
         let reg = make_registry();
         let mut node1 = ClusterNodeInfo::new(1, "http://node1:8080".to_string());
         node1.status = NodeStatus::Alive;
         reg.register_node(node1);
 
-        // 等待一小段时间让心跳过期
-        thread::sleep(Duration::from_millis(50));
-
-        // 使用极短的超时来触发
-        let changes = reg.check_health(
-            Duration::from_millis(10), // suspect timeout
-            Duration::from_millis(40), // dead timeout
+        let suspect = Duration::from_secs(90);
+        let dead = Duration::from_secs(150);
+        tokio::time::advance(suspect).await;
+        assert!(reg.heartbeat(0));
+        assert!(reg.get_node(1).unwrap().is_heartbeat_expired(suspect));
+        assert_eq!(
+            reg.check_health(suspect, dead),
+            vec![(1, NodeStatus::Suspect)]
         );
 
-        // 节点 1 应变为 Suspect 或 Dead（取决于 sleep 精度）
-        assert!(!changes.is_empty());
-        let n1_change = changes.iter().find(|(id, _)| *id == 1);
-        assert!(n1_change.is_some());
-
-        // 节点 0 也可能被标记（因为也没有更新心跳）
+        tokio::time::advance(dead - suspect).await;
+        assert!(reg.heartbeat(0));
+        assert_eq!(reg.check_health(suspect, dead), vec![(1, NodeStatus::Dead)]);
+        assert!(reg.check_health(suspect, dead).is_empty());
     }
 
     #[test]
@@ -184,14 +183,71 @@ mod registry_tests {
 
 #[cfg(test)]
 mod heartbeat_tests {
-    use std::sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc,
-    };
+    use std::sync::Arc;
     use std::time::Duration;
+    use tokio::sync::mpsc;
 
     use crate::cluster::heartbeat::{HeartbeatConfig, HeartbeatTask, NodeStatusChange};
-    use crate::cluster::{ClusterNodeInfo, ClusterRegistry, InMemoryClusterRegistry, NodeStatus};
+    use crate::cluster::{
+        ClusterNodeInfo, ClusterRegistry, FailoverCoordinator, FailoverStrategy,
+        InMemoryClusterRegistry, NodeStatus, ShardAssignment,
+    };
+
+    /// Exercises heartbeat, suspicion and shard failover on an exact virtual timeline.
+    #[tokio::test(start_paused = true)]
+    async fn should_reassign_shard_only_after_peer_reaches_the_death_timeout() {
+        // given
+        let registry = Arc::new(InMemoryClusterRegistry::new(
+            0,
+            "http://node0:8080".into(),
+            2,
+        ));
+        let mut peer = ClusterNodeInfo::new(1, "http://node1:8080".into());
+        peer.status = NodeStatus::Alive;
+        registry.register_node(peer);
+        registry.assign_shards(&[ShardAssignment {
+            shard_id: 1,
+            node_id: 1,
+            is_primary: true,
+        }]);
+        let failover = FailoverCoordinator::new(registry.clone(), FailoverStrategy::LeastLoaded, 0);
+        let heartbeat = HeartbeatTask::new(HeartbeatConfig::default(), registry.clone(), 0)
+            .with_on_status_change(move |change| {
+                if change.new_status == NodeStatus::Dead {
+                    failover.handle_node_failure(change.node_id);
+                }
+            });
+        let start = tokio::time::Instant::now().into_std();
+        let shutdown = heartbeat.spawn();
+        tokio::task::yield_now().await;
+
+        // when / then
+        for (seconds, status, owner) in [
+            (30, NodeStatus::Alive, 1),
+            (60, NodeStatus::Alive, 1),
+            (90, NodeStatus::Suspect, 1),
+            (120, NodeStatus::Suspect, 1),
+            (150, NodeStatus::Dead, 0),
+            (180, NodeStatus::Dead, 0),
+        ] {
+            tokio::time::advance(Duration::from_secs(30)).await;
+            tokio::task::yield_now().await;
+            let local = registry.get_node(0).unwrap();
+            assert_eq!(
+                local.last_heartbeat,
+                start + Duration::from_secs(seconds),
+                "local heartbeat at {seconds}s",
+            );
+            assert_eq!(local.status, NodeStatus::Alive);
+            assert_eq!(
+                registry.get_node(1).unwrap().status,
+                status,
+                "at {seconds}s"
+            );
+            assert_eq!(registry.get_node_for_shard(1), Some(owner), "at {seconds}s");
+        }
+        shutdown.send(()).unwrap();
+    }
 
     #[tokio::test]
     async fn heartbeat_config_from_updates_config() {
@@ -209,7 +265,8 @@ mod heartbeat_tests {
         assert_eq!(config.dead_timeout, Duration::from_secs(4));
     }
 
-    #[tokio::test]
+    /// Confirms dropping the shutdown sender stops the heartbeat loop.
+    #[tokio::test(start_paused = true)]
     async fn heartbeat_task_spawn_and_shutdown() {
         let registry = Arc::new(InMemoryClusterRegistry::new(
             0,
@@ -224,21 +281,24 @@ mod heartbeat_tests {
         };
 
         let task = HeartbeatTask::new(config, registry.clone(), 0);
+        let before = registry.get_node(0).unwrap().last_heartbeat;
         let shutdown = task.spawn();
+        tokio::task::yield_now().await;
+        tokio::time::advance(Duration::from_millis(20)).await;
+        tokio::task::yield_now().await;
+        let after_tick = registry.get_node(0).unwrap().last_heartbeat;
+        assert_eq!(after_tick - before, Duration::from_millis(20));
 
-        // 让它运行几个 tick
-        tokio::time::sleep(Duration::from_millis(80)).await;
-
-        // 优雅关闭
         drop(shutdown);
-        tokio::time::sleep(Duration::from_millis(30)).await;
-
-        // 节点应该仍然 alive
+        tokio::task::yield_now().await;
+        tokio::time::advance(Duration::from_millis(100)).await;
         let node = registry.get_node(0).unwrap();
+        assert_eq!(node.last_heartbeat, after_tick);
         assert_eq!(node.status, NodeStatus::Alive);
     }
 
-    #[tokio::test]
+    /// Emits the suspect and death callbacks once each in chronological order.
+    #[tokio::test(start_paused = true)]
     async fn heartbeat_detects_dead_node_callback() {
         let registry = Arc::new(InMemoryClusterRegistry::new(
             0,
@@ -251,8 +311,7 @@ mod heartbeat_tests {
         remote.status = NodeStatus::Alive;
         registry.register_node(remote);
 
-        let changes_count = Arc::new(AtomicUsize::new(0));
-        let cc = Arc::clone(&changes_count);
+        let (change_tx, mut changes) = mpsc::unbounded_channel();
 
         let config = HeartbeatConfig {
             interval: Duration::from_millis(20),
@@ -260,36 +319,27 @@ mod heartbeat_tests {
             dead_timeout: Duration::from_millis(60),
         };
 
-        let task = HeartbeatTask::new(config, registry.clone(), 0).with_on_status_change(
-            move |change: NodeStatusChange| {
-                if change.node_id == 1 {
-                    cc.fetch_add(1, Ordering::SeqCst);
-                }
-            },
-        );
-
+        let task = HeartbeatTask::new(config, registry.clone(), 0)
+            .with_on_status_change(move |change: NodeStatusChange| change_tx.send(change).unwrap());
         let shutdown = task.spawn();
-
-        // 等足够的时间让节点 1 被标记
-        tokio::time::sleep(Duration::from_millis(120)).await;
-
-        drop(shutdown);
-        tokio::time::sleep(Duration::from_millis(30)).await;
-
-        // 节点 1 应该至少被标记为 suspect 或 dead
-        let count = changes_count.load(Ordering::SeqCst);
-        assert!(
-            count >= 1,
-            "Expected at least 1 status change, got {}",
-            count
-        );
-
-        let node1 = registry.get_node(1).unwrap();
-        assert!(
-            matches!(node1.status, NodeStatus::Suspect | NodeStatus::Dead),
-            "Expected suspect or dead, got {:?}",
-            node1.status
-        );
+        tokio::task::yield_now().await;
+        for expected in [
+            None,
+            Some(NodeStatus::Suspect),
+            Some(NodeStatus::Dead),
+            None,
+        ] {
+            tokio::time::advance(Duration::from_millis(20)).await;
+            tokio::task::yield_now().await;
+            let actual = changes
+                .try_recv()
+                .ok()
+                .map(|change| (change.node_id, change.new_status));
+            assert_eq!(actual, expected.map(|status| (1, status)));
+        }
+        assert!(changes.try_recv().is_err());
+        assert_eq!(registry.get_node(1).unwrap().status, NodeStatus::Dead);
+        shutdown.send(()).unwrap();
     }
 }
 

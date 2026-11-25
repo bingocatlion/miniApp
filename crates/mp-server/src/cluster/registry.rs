@@ -10,6 +10,11 @@ use std::time::{Duration, Instant};
 use dashmap::DashMap;
 use log::{debug, info, warn};
 
+/// Uses the same monotonic clock as the heartbeat scheduler.
+pub(super) fn monotonic_now() -> Instant {
+    tokio::time::Instant::now().into_std()
+}
+
 // ---------------------------------------------------------------------------
 // 核心类型
 // ---------------------------------------------------------------------------
@@ -30,6 +35,21 @@ pub enum NodeStatus {
 }
 
 impl NodeStatus {
+    /// Applies the configured deadlines to a missing heartbeat.
+    pub(super) fn after_missing_heartbeat(
+        self,
+        elapsed: Duration,
+        suspect_timeout: Duration,
+        dead_timeout: Duration,
+    ) -> Option<Self> {
+        match self {
+            Self::Dead | Self::Leaving => None,
+            _ if elapsed >= dead_timeout => Some(Self::Dead),
+            Self::Alive if elapsed >= suspect_timeout => Some(Self::Suspect),
+            _ => None,
+        }
+    }
+
     /// 转为可序列化字符串。
     pub fn as_str(&self) -> &'static str {
         match self {
@@ -87,7 +107,7 @@ pub struct ClusterNodeInfo {
 impl ClusterNodeInfo {
     /// 创建新的节点信息。
     pub fn new(node_id: u64, address: String) -> Self {
-        let now = Instant::now();
+        let now = monotonic_now();
         Self {
             node_id,
             address,
@@ -106,7 +126,7 @@ impl ClusterNodeInfo {
 
     /// 心跳距今是否已超时。
     pub fn is_heartbeat_expired(&self, timeout: Duration) -> bool {
-        self.last_heartbeat.elapsed() > timeout
+        monotonic_now().saturating_duration_since(self.last_heartbeat) >= timeout
     }
 }
 
@@ -268,7 +288,7 @@ impl ClusterRegistry for InMemoryClusterRegistry {
 
     fn heartbeat(&self, node_id: u64) -> bool {
         if let Some(mut entry) = self.nodes.get_mut(&node_id) {
-            entry.last_heartbeat = Instant::now();
+            entry.last_heartbeat = monotonic_now();
             if entry.status == NodeStatus::Suspect {
                 info!("Node {} recovered from suspect to alive", node_id);
                 entry.status = NodeStatus::Alive;
@@ -352,34 +372,25 @@ impl ClusterRegistry for InMemoryClusterRegistry {
         heartbeat_timeout: Duration,
         dead_timeout: Duration,
     ) -> Vec<(u64, NodeStatus)> {
+        let now = monotonic_now();
         let mut changes = Vec::new();
 
         for mut entry in self.nodes.iter_mut() {
             let node = entry.value_mut();
-            // 跳过已经 Dead 或 Leaving 的节点
-            if matches!(node.status, NodeStatus::Dead | NodeStatus::Leaving) {
-                continue;
-            }
-
-            let elapsed = node.last_heartbeat.elapsed();
-
-            if elapsed > dead_timeout && node.status != NodeStatus::Dead {
-                let old = node.status;
-                node.status = NodeStatus::Dead;
+            let elapsed = now.saturating_duration_since(node.last_heartbeat);
+            if let Some(status) =
+                node.status
+                    .after_missing_heartbeat(elapsed, heartbeat_timeout, dead_timeout)
+            {
                 warn!(
-                    "Node {} marked Dead (no heartbeat for {:?}, was {})",
+                    "Node {} changed from {} to {} after {:?} without a heartbeat",
                     node.node_id,
-                    elapsed,
-                    old.as_str()
+                    node.status.as_str(),
+                    status.as_str(),
+                    elapsed
                 );
-                changes.push((node.node_id, NodeStatus::Dead));
-            } else if elapsed > heartbeat_timeout && node.status == NodeStatus::Alive {
-                node.status = NodeStatus::Suspect;
-                warn!(
-                    "Node {} marked Suspect (no heartbeat for {:?})",
-                    node.node_id, elapsed
-                );
-                changes.push((node.node_id, NodeStatus::Suspect));
+                node.status = status;
+                changes.push((node.node_id, status));
             }
         }
 

@@ -138,6 +138,8 @@ pub enum ModerationVerdict { Allow, Block { reason: String }, Review }
 - 推送凭据（APNs key、FCM service account、Harmony）按宿主 App 配置：`mp_identity.push_credential(host_app_id, provider, credential_enc)`，经 `tenant.host_apps.push_credentials.put/delete` 配置（属主 `mp-identity.md` §11）。
 - wire2 版本：`wire_major` 当前与上一主版并存 18 个月（api-conventions §8）。
 
+集群节点默认每 30 秒更新心跳。连续缺少心跳满 90 秒时进入 `Suspect`，原有分片归属在观察期保留。满 150 秒时进入 `Dead` 并按现有最少负载策略将分片交给活跃节点。测试以可推进的单调时钟验证心跳和状态转换。
+
 ## 7a. 会话生命周期
 
 | from | 动作 | to | 副作用 |
