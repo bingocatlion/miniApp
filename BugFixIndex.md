@@ -95,3 +95,4 @@
 | 2026-11-26 | BF-20261126-19 | InitConnection 设备资料写入被 RLS 拒绝 | IM 设备资料 | PostgreSQL 仓储未打开租户事务，SQL 依赖隐式 search_path | 受限 PG17、跨租户查询、并发版本回执 | [详情](docs/bugfix/BugFix-20261126-im-device-profile-rls.md) |
 | 2026-11-26 | BF-20261126-20 | 信封 v2 三个方法缺少网关目录条目 | IM RPC 目录 | 新方法在注册器手写了策略，构建只读取历史清单 | 820001–820003 的编译目录、认证、写操作标记、501 响应 | [详情](docs/bugfix/BugFix-20261126-im-envelope-gateway-catalog.md) |
 | 2026-11-26 | BF-20261126-21 | 同一 Redis 上不同部署串读 IM 节点与分片 | IM 集群 | 集群注册表默认使用全局物理键 `mp:cluster` | 独立进程验证共享、隔离及显式旧前缀 | [详情](docs/bugfix/BugFix-20261126-im-redis-cluster-namespace.md) |
+| 2026-11-26 | BF-20261126-22 | IM 集群旧快照覆盖心跳、入群和退群 | IM 集群 | 健康检查和分片分配按快照删除并重建共享节点哈希 | Redis 双连接按指定顺序交错执行并校验节点及分片 | [详情](docs/bugfix/BugFix-20261126-im-redis-cluster-concurrency.md) |

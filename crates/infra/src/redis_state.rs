@@ -185,6 +185,31 @@ impl RedisStateConnection {
             .query(&mut self.0)?)
     }
 
+    /// Replace a hash field only if its stored value still matches an earlier read.
+    pub fn hash_replace_if_current(
+        &mut self,
+        key: &str,
+        field: &str,
+        expected: &str,
+        value: &str,
+    ) -> Result<bool, RedisStateError> {
+        let script = redis::Script::new(
+            r#"
+            if redis.call("HGET", KEYS[1], ARGV[1]) ~= ARGV[2] then
+                return 0
+            end
+            redis.call("HSET", KEYS[1], ARGV[1], ARGV[3])
+            return 1
+            "#,
+        );
+        Ok(script
+            .key(key)
+            .arg(field)
+            .arg(expected)
+            .arg(value)
+            .invoke(&mut self.0)?)
+    }
+
     /// Read a field in a cluster registry hash.
     pub fn hash_get(&mut self, key: &str, field: &str) -> Result<Option<String>, RedisStateError> {
         Ok(redis::cmd("HGET").arg(key).arg(field).query(&mut self.0)?)

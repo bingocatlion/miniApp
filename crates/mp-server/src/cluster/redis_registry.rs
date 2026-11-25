@@ -54,7 +54,7 @@ impl RedisNodeRecord {
         }
     }
 
-    fn to_node(&self) -> ClusterNodeInfo {
+    fn to_node(&self, owned_shards: Vec<u32>) -> ClusterNodeInfo {
         let now_ms = Self::now_ms();
         let now = monotonic_now();
         let hb_elapsed_ms = now_ms.saturating_sub(self.last_heartbeat_ms).max(0) as u64;
@@ -63,8 +63,8 @@ impl RedisNodeRecord {
         ClusterNodeInfo {
             node_id: self.node_id,
             address: self.address.clone(),
-            status: NodeStatus::from_str_name(&self.status).unwrap_or(NodeStatus::Suspect),
-            owned_shards: self.owned_shards.clone(),
+            status: self.status(),
+            owned_shards,
             last_heartbeat: now
                 .checked_sub(Duration::from_millis(hb_elapsed_ms))
                 .unwrap_or(now),
@@ -73,6 +73,11 @@ impl RedisNodeRecord {
                 .unwrap_or(now),
             metadata: self.metadata.clone(),
         }
+    }
+
+    /// Decodes the status, treating an unknown persisted value as suspect.
+    fn status(&self) -> NodeStatus {
+        NodeStatus::from_str_name(&self.status).unwrap_or(NodeStatus::Suspect)
     }
 }
 
@@ -177,17 +182,18 @@ impl RedisClusterRegistry {
         }
     }
 
-    fn load_node(&self, node_id: u64) -> Option<ClusterNodeInfo> {
+    /// Read one node together with the exact Redis value used to fence updates.
+    fn load_node_record(&self, node_id: u64) -> Option<(String, RedisNodeRecord)> {
         let field = node_id.to_string();
         let mut conn = self.conn.lock().ok()?;
         let payload: Option<String> = conn.hash_get(&self.nodes_key, &field).ok()?;
         let payload = payload?;
-        serde_json::from_str::<RedisNodeRecord>(&payload)
-            .ok()
-            .map(|rec| rec.to_node())
+        let record = serde_json::from_str(&payload).ok()?;
+        Some((payload, record))
     }
 
-    fn load_all_nodes(&self) -> Vec<ClusterNodeInfo> {
+    /// Read the shared node records and their stored values.
+    fn load_node_records(&self) -> Vec<(String, RedisNodeRecord)> {
         let mut conn = match self.conn.lock() {
             Ok(c) => c,
             Err(_) => return Vec::new(),
@@ -202,45 +208,66 @@ impl RedisClusterRegistry {
         };
 
         entries
-            .values()
-            .filter_map(|payload| serde_json::from_str::<RedisNodeRecord>(payload).ok())
-            .map(|rec| rec.to_node())
+            .into_values()
+            .filter_map(|payload| {
+                let record = serde_json::from_str(&payload).ok()?;
+                Some((payload, record))
+            })
             .collect()
     }
 
-    fn replace_all_nodes(&self, nodes: &[ClusterNodeInfo]) {
-        if let Ok(mut conn) = self.conn.lock() {
-            let _ = conn.delete(&self.nodes_key);
-            for node in nodes {
-                let field = node.node_id.to_string();
-                if let Ok(payload) =
-                    serde_json::to_string(&RedisNodeRecord::from_node(node.clone()))
-                {
-                    let _ = conn.hash_set(&self.nodes_key, &field, &payload);
-                }
+    /// Write the node if another instance has neither changed nor removed it.
+    fn replace_node_if_current(&self, expected: &str, record: &RedisNodeRecord) -> bool {
+        let Ok(payload) = serde_json::to_string(record) else {
+            return false;
+        };
+        let Ok(mut conn) = self.conn.lock() else {
+            return false;
+        };
+        match conn.hash_replace_if_current(
+            &self.nodes_key,
+            &record.node_id.to_string(),
+            expected,
+            &payload,
+        ) {
+            Ok(updated) => updated,
+            Err(error) => {
+                warn!("RedisClusterRegistry node update failed: {}", error);
+                false
             }
         }
     }
 
-    fn sync_owned_shards_from_map(&self) {
-        let shard_map = self.shard_map();
-        let mut nodes = self.load_all_nodes();
-
-        let mut owned: HashMap<u64, Vec<u32>> = HashMap::new();
-        for assignment in shard_map {
-            if assignment.is_primary {
-                owned
-                    .entry(assignment.node_id)
-                    .or_default()
-                    .push(assignment.shard_id);
+    /// Retry a short node update against fresh state when another writer wins.
+    fn update_existing_node(
+        &self,
+        node_id: u64,
+        update: impl Fn(&mut RedisNodeRecord) -> bool,
+    ) -> bool {
+        for _ in 0..3 {
+            let Some((expected, mut record)) = self.load_node_record(node_id) else {
+                return false;
+            };
+            if !update(&mut record) || self.replace_node_if_current(&expected, &record) {
+                return true;
             }
         }
+        false
+    }
 
-        for node in &mut nodes {
-            node.owned_shards = owned.remove(&node.node_id).unwrap_or_default();
+    /// Derive node ownership from the authoritative shard mapping.
+    fn owned_shards_by_node(&self) -> HashMap<u64, Vec<u32>> {
+        let mut owned: HashMap<u64, Vec<u32>> = HashMap::new();
+        for assignment in self.shard_map() {
+            owned
+                .entry(assignment.node_id)
+                .or_default()
+                .push(assignment.shard_id);
         }
-
-        self.replace_all_nodes(&nodes);
+        for shards in owned.values_mut() {
+            shards.sort_unstable();
+        }
+        owned
     }
 
     pub fn local_node_id(&self) -> u64 {
@@ -249,6 +276,38 @@ impl RedisClusterRegistry {
 
     pub fn total_shards(&self) -> u32 {
         self.total_shards
+    }
+
+    /// Report health transitions only when the polled record is still current.
+    fn apply_health_changes(
+        &self,
+        records: Vec<(String, RedisNodeRecord)>,
+        heartbeat_timeout: Duration,
+        dead_timeout: Duration,
+    ) -> Vec<(u64, NodeStatus)> {
+        let mut changes = Vec::new();
+        let now_ms = RedisNodeRecord::now_ms();
+
+        for (expected, mut record) in records {
+            let elapsed_ms = now_ms.saturating_sub(record.last_heartbeat_ms).max(0) as u64;
+            let Some(status) = record.status().after_missing_heartbeat(
+                Duration::from_millis(elapsed_ms),
+                heartbeat_timeout,
+                dead_timeout,
+            ) else {
+                continue;
+            };
+            record.status = status.as_str().to_owned();
+            if self.replace_node_if_current(&expected, &record) {
+                debug!(
+                    "RedisClusterRegistry health: {} -> {}",
+                    record.node_id,
+                    status.as_str()
+                );
+                changes.push((record.node_id, status));
+            }
+        }
+        changes
     }
 }
 
@@ -287,35 +346,44 @@ impl ClusterRegistry for RedisClusterRegistry {
     }
 
     fn heartbeat(&self, node_id: u64) -> bool {
-        let mut node = match self.load_node(node_id) {
-            Some(n) => n,
-            None => return false,
-        };
-
-        let old = node.status;
-        node.last_heartbeat = monotonic_now();
-        if matches!(old, NodeStatus::Suspect | NodeStatus::Dead) {
-            node.status = NodeStatus::Alive;
-        }
-        self.save_node(&node);
-        true
+        self.update_existing_node(node_id, |record| {
+            record.last_heartbeat_ms = record.last_heartbeat_ms.max(RedisNodeRecord::now_ms());
+            if matches!(record.status(), NodeStatus::Suspect | NodeStatus::Dead) {
+                record.status = NodeStatus::Alive.as_str().to_owned();
+            }
+            true
+        })
     }
 
     fn set_node_status(&self, node_id: u64, status: NodeStatus) {
-        if let Some(mut node) = self.load_node(node_id) {
-            if node.status != status {
-                node.status = status;
-                self.save_node(&node);
+        self.update_existing_node(node_id, |record| {
+            if record.status() == status {
+                return false;
             }
-        }
+            record.status = status.as_str().to_owned();
+            true
+        });
     }
 
     fn get_node(&self, node_id: u64) -> Option<ClusterNodeInfo> {
-        self.load_node(node_id)
+        let (_, record) = self.load_node_record(node_id)?;
+        let shards = self
+            .owned_shards_by_node()
+            .remove(&node_id)
+            .unwrap_or_default();
+        Some(record.to_node(shards))
     }
 
     fn list_nodes(&self) -> Vec<ClusterNodeInfo> {
-        self.load_all_nodes()
+        let records = self.load_node_records();
+        let mut owned = self.owned_shards_by_node();
+        records
+            .into_iter()
+            .map(|(_, record)| {
+                let shards = owned.remove(&record.node_id).unwrap_or_default();
+                record.to_node(shards)
+            })
+            .collect()
     }
 
     fn get_node_for_shard(&self, shard_id: u32) -> Option<u64> {
@@ -339,7 +407,6 @@ impl ClusterRegistry for RedisClusterRegistry {
             }
         }
 
-        self.sync_owned_shards_from_map();
         debug!("RedisClusterRegistry assign_shards: {}", assignments.len());
     }
 
@@ -368,25 +435,59 @@ impl ClusterRegistry for RedisClusterRegistry {
         heartbeat_timeout: Duration,
         dead_timeout: Duration,
     ) -> Vec<(u64, NodeStatus)> {
-        let mut changes = Vec::new();
-        let mut nodes = self.load_all_nodes();
-        let now = monotonic_now();
+        self.apply_health_changes(self.load_node_records(), heartbeat_timeout, dead_timeout)
+    }
+}
 
-        for node in &mut nodes {
-            let elapsed = now.saturating_duration_since(node.last_heartbeat);
-            if let Some(status) =
-                node.status
-                    .after_missing_heartbeat(elapsed, heartbeat_timeout, dead_timeout)
-            {
-                node.status = status;
-                changes.push((node.node_id, status));
-            }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A delayed observer cannot undo heartbeats, joins or departures on another instance.
+    #[test]
+    #[ignore = "requires isolated Redis at MP_TEST_REDIS_URL"]
+    fn should_preserve_concurrent_node_changes_when_health_snapshot_is_stale() {
+        let url = std::env::var("MP_TEST_REDIS_URL").expect("Redis fixture URL");
+        let prefix = format!("mp:im:cluster:{}", uuid::Uuid::new_v4());
+        let observer = RedisClusterRegistry::new(&url, &prefix, 10, "observer".into(), 4)
+            .expect("observer Redis connection");
+        let peer = RedisClusterRegistry::new(&url, &prefix, 20, "peer".into(), 4)
+            .expect("peer Redis connection");
+        for node_id in [20, 30, 40] {
+            let mut node = ClusterNodeInfo::new(node_id, "stale".into());
+            node.status = NodeStatus::Alive;
+            node.last_heartbeat = monotonic_now() - Duration::from_secs(180);
+            peer.save_node(&node);
         }
 
-        if !changes.is_empty() {
-            self.replace_all_nodes(&nodes);
-        }
+        let stale = observer.load_node_records();
+        assert!(peer.heartbeat(20));
+        peer.unregister_node(30);
+        peer.register_node(ClusterNodeInfo::new(50, "joined".into()));
+        peer.assign_shards(&[ShardAssignment {
+            shard_id: 2,
+            node_id: 20,
+            is_primary: true,
+        }]);
+        let changes =
+            observer.apply_health_changes(stale, Duration::from_secs(90), Duration::from_secs(150));
 
-        changes
+        assert_eq!(peer.get_node(20).unwrap().status, NodeStatus::Alive);
+        assert!(peer.get_node(30).is_none());
+        assert_eq!(peer.get_node(50).unwrap().status, NodeStatus::Alive);
+        assert_eq!(changes, vec![(40, NodeStatus::Dead)]);
+        assert_eq!(peer.get_node(40).unwrap().status, NodeStatus::Dead);
+        assert_eq!(observer.get_node_for_shard(2), Some(20));
+        assert_eq!(observer.get_node(20).unwrap().owned_shards, vec![2]);
+        assert_eq!(observer.get_node(10).unwrap().owned_shards, vec![0, 1, 3]);
+        assert_eq!(
+            observer
+                .list_nodes()
+                .into_iter()
+                .find(|node| node.node_id == 20)
+                .unwrap()
+                .owned_shards,
+            vec![2],
+        );
     }
 }

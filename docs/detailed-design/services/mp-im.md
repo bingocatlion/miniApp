@@ -144,6 +144,8 @@ pub enum ModerationVerdict { Allow, Block { reason: String }, Review }
 
 启用 Redis 注册表时，节点和分片分别使用逻辑键 `mp:im:cluster:nodes` 和 `mp:im:cluster:shards`，由平台 `REDIS_KEY_PREFIX` 映射到部署空间。例如 `REDIS_KEY_PREFIX=mp:staging:` 映射为 `mp:staging:im:cluster:nodes` 和 `mp:staging:im:cluster:shards`。显式设置 `CLUSTER_REDIS_PREFIX` 的部署继续用该物理前缀。
 
+健康检查只有在对应节点记录仍与读取时一致的情况下才更新状态和报告变更。心跳和显式状态更新也按单节点比较后写入，冲突时重新读取。查询节点所持分片时从共享分片映射生成结果，分片变更只更新分片键。例如分片 2 从节点 10 转给节点 20 后，两个实例的节点查询均按新映射返回分片 2 的归属。
+
 InitConnection 从已认证的 RPC 上下文取得租户、app、用户与设备标识。PostgreSQL 设备资料读写在租户事务内访问 `ab_im.device_profile_records`。更新元数据后在同一事务读取版本和回执。
 
 ## 7a. 会话生命周期
