@@ -7,6 +7,7 @@ use tokio::runtime::Handle;
 use uuid::Uuid;
 
 use crate::{
+    config::{SearchSelectConfig, SEARCH_MIN_RETIRED_INDEX_HOURS},
     repository::RepositoryError,
     search::{
         client::SearchClient,
@@ -38,6 +39,7 @@ pub struct SearchRebuilder {
     redis: CacheClient,
     pub(super) prefix: String,
     pub(super) locales: Arc<[String]>,
+    pub(super) retirement_hours: i32,
 }
 
 impl SearchRebuilder {
@@ -53,7 +55,14 @@ impl SearchRebuilder {
             redis,
             prefix,
             locales: locales.into(),
+            retirement_hours: SEARCH_MIN_RETIRED_INDEX_HOURS,
         }
+    }
+
+    /// Applies the configured rollback window to subsequent alias cutovers.
+    pub fn with_config(mut self, config: &SearchSelectConfig) -> Self {
+        self.retirement_hours = config.old_index_retention_hours();
+        self
     }
 
     /// Builds a generation and returns the last complete outbox checkpoint it contains.

@@ -60,3 +60,4 @@
 | 2026-11-25 | BF-20261125-26 | Core NATS 断线发送返回成功且失败未导出 | mp-server 消息总线 | SDK 可在重连时接受本地命令，统一入口缺少最终失败计数，抖动可越过退避上限 | `mq_retry_contract_test` 与 jitter 边界单测 | [详情](docs/bugfix/BugFix-20261125-mq-retry-exhaustion.md) |
 | 2026-11-25 | BF-20261125-27 | 测试夹具按名字清理时可能误删同名容器 | `scripts/migrate/test-env.sh` | 清理命令没有落实文档约定的所有权标签检查 | 双引擎夹具命令契约验证同名无标签容器被保留和子命令退出码 | [详情](docs/bugfix/BugFix-20261125-search-fixture-cleanup.md) |
 | 2026-11-25 | BF-20261125-28 | 精简构建的搜索就绪契约继承了 S3 选择 | `search_engine_contract_test` | 夹具沿用了仓库默认存储，导致缺少 S3 特性时先被存储校验拦截 | 两种真实搜索引擎的就绪契约，含精简构建 | [详情](docs/bugfix/BugFix-20261125-search-contract-readiness.md) |
+| 2026-11-25 | BF-20261125-29 | 搜索 worker 启动配置未影响队列或旧索引退役 | 搜索配置、索引投递及重建 | 样例与环境变量缺少映射，批量、阈值与退役时间在运行路径中写死 | `config_load_test`、真实 PG17 索引投递和别名切换契约 | [详情](docs/bugfix/BugFix-20261125-search-worker-settings.md) |

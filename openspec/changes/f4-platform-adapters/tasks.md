@@ -8,6 +8,7 @@
 - [ ] 1.3 就绪检查接入 `storage`、`audit`（阻塞）与 `redis`、`search`、`analytics`（`degraded` 不阻塞）的各适配器健康探针；依赖：f2 任务 5.14；验证：L2 依赖逐个停机时 `/ready` 状态码与 `checks` 字段符合 spec
   - 真实 MinIO 断开与 PG17 审计追加权限撤销均返回 503；审计授权恢复后返回 200。Redis 的运行时探针及完整降级矩阵继续跟踪。
 - [ ] 1.4 写入 design.md「Migration Plan」第 2 步配置键到 `config/default.toml`、`config/development.toml` 与部署文档样例；验证：`config_load_test` 读取默认配置文件无缺键
+  - 搜索索引前缀、领取批次、死信阈值和旧索引保留期已补入配置样例。PG17 验证批大小 1、死信阈值 2，并使用真实引擎验证 24/48 小时退役记录。分析和 Redis 样例及运行接线继续跟踪。
 
 ## 2. 对象存储：后端一致性与对象键（第 11 周，BE2）
 - [x] 2.1 把上游 `storage_integration_test` / `storage_parity_contract_test` 改写为 `tests/contract/storage.rs` 的工厂化契约测试（依赖：f2 任务 4.3），覆盖 spec 所列全部操作，`local` 与 MinIO（`proxy_s3`、`direct_s3`）三后端实例化；验证：`test-env.sh run -- cargo test --test storage_contract_test` 三后端全绿

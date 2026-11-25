@@ -312,7 +312,15 @@ cargo run --locked -p mp-server --features search-typesense -- serve
 
 在部署环境中注入 `SEARCH_API_KEY`，本地可沿用与引擎一致的配置文件值。非法选择、未编译的引擎和无效连接配置以退出码 2 拒绝启动。启用的搜索引擎断线时，`/api/v1/health/ready` 的 `checks.search.status` 为 `degraded`，其他必需依赖健康时返回 HTTP 200。选择 `none` 时不构造客户端，就绪检查显示 `disabled`。
 
-worker 从 `SEARCH_INDEX_PREFIX` 读取索引前缀。未设置时使用 `mp_{RUN_MODE}_`，其中默认开发环境为 `mp_dev_`，生产环境为 `mp_prod_`。当前索引 worker 的批次上限为 500，死信阈值为 10。重建旧索引保留期为 24 小时，运营查询最大并发为 16。
+worker 从 `SEARCH_INDEX_PREFIX` 读取索引前缀。未设置时使用 `mp_{RUN_MODE}_`，其中默认开发环境为 `mp_dev_`，生产环境为 `mp_prod_`。运营查询最大并发为 16。
+
+| 环境变量 | `[search]` 键 | 默认值与作用 |
+|---|---|---|
+| `SEARCH_INDEXER_BATCH` | `indexer_batch` | 500。每轮领取 1 至 500 行，满批立即继续轮询。 |
+| `SEARCH_MAX_ATTEMPTS` | `max_attempts` | 10。单行失败达到这个正数阈值后进入死信。 |
+| `SEARCH_OLD_INDEX_RETENTION_HOURS` | `old_index_retention_hours` | 24。重建退役的物理索引至少保留 24 小时。 |
+
+例如将批次调为 100 并延长旧索引回滚窗口，可以设置 `SEARCH_INDEXER_BATCH=100 SEARCH_OLD_INDEX_RETENTION_HOURS=48` 后启动 worker。现有退役记录可按已保存的截止时间继续清理。
 
 ## 11. 指标
 

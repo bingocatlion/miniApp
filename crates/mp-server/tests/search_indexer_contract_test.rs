@@ -20,7 +20,7 @@ use std::{
 use actix_web::{dev::Server, http::StatusCode, web, App, HttpRequest, HttpResponse, HttpServer};
 use diesel::{
     sql_query,
-    sql_types::{BigInt, Bool, Nullable, Text, Uuid as SqlUuid},
+    sql_types::{BigInt, Bool, Integer, Nullable, Text, Uuid as SqlUuid},
     QueryableByName, RunQueryDsl,
 };
 use mp_server::{
@@ -37,6 +37,7 @@ use mp_server::{
     search_index::IndexKind,
     worker::{Worker, WorkerCtx},
 };
+use rstest::rstest;
 use serde_json::json;
 use tokio::sync::Notify;
 use uuid::Uuid;
@@ -389,12 +390,15 @@ struct RebuildReceipt {
     #[diesel(sql_type = BigInt)]
     watermark: i64,
     #[diesel(sql_type = Bool)]
-    retired_for_one_day: bool,
+    retained_for_configured_window: bool,
 }
 
 /// The leased worker excludes normal delivery during cutover, replays again, and retires safely.
+#[rstest]
+#[case::one_day(24)]
+#[case::two_days(48)]
 #[actix_web::test]
-async fn should_publish_replay_and_retain_the_previous_generation() {
+async fn should_publish_replay_and_retain_the_previous_generation(#[case] hours: i32) {
     let tenant = Uuid::new_v4();
     let (active, rebuild) = rebuild_fixture(tenant);
     let kind = IndexKind::Orgs;
@@ -424,12 +428,16 @@ async fn should_publish_replay_and_retain_the_previous_generation() {
     let (url, key, _, server) = observed_typesense(vec![gate.clone()]);
     let handle = server.handle();
     let server = actix_web::rt::spawn(server);
-    let worker = Arc::new(SearchRebuilder::new(
-        engine_at(&url, &key, SearchBackend::Typesense).await,
-        redis_fixture(),
-        PREFIX.into(),
-        Vec::new(),
-    ));
+    let config = search_worker_config(&[("SEARCH_OLD_INDEX_RETENTION_HOURS", &hours.to_string())]);
+    let worker = Arc::new(
+        SearchRebuilder::new(
+            engine_at(&url, &key, SearchBackend::Typesense).await,
+            redis_fixture(),
+            PREFIX.into(),
+            Vec::new(),
+        )
+        .with_config(&config.search),
+    );
     let (worker_task, ctx) = (worker.clone(), rebuild.clone());
     let mut tick = tokio::spawn(async move { worker_task.tick(&ctx).await });
     tokio::select! {
@@ -470,16 +478,18 @@ async fn should_publish_replay_and_retain_the_previous_generation() {
     );
     let receipt = sql_query(
         "SELECT s.applied_generation, s.watermark,
-                r.delete_after BETWEEN now() + interval '23 hours 59 minutes' AND now() + interval '24 hours'
-                  AS retired_for_one_day
+                r.delete_after BETWEEN now() + make_interval(hours => $2) - interval '1 minute'
+                                        AND now() + make_interval(hours => $2)
+                  AS retained_for_configured_window
          FROM mp_search.index_state s
          JOIN mp_search.retired_index r USING (tenant_id, index) WHERE s.tenant_id = $1 AND r.generation = 0",
     )
     .bind::<SqlUuid, _>(tenant)
+    .bind::<Integer, _>(hours)
     .get_result::<RebuildReceipt>(&mut active.pool.get().unwrap())
     .unwrap();
     assert_eq!((receipt.applied_generation, receipt.watermark), (1, 2));
-    assert!(receipt.retired_for_one_day);
+    assert!(receipt.retained_for_configured_window);
     assert_eq!(worker.tick(&rebuild).await.unwrap(), 0);
     assert!(engine
         .get_document(&old.name, &Uuid::from_u128(1).to_string())
@@ -986,19 +996,26 @@ async fn should_count_committed_dead_letters() {
     let ctx = fixture("search_indexer_dead");
     sql_query(
         "INSERT INTO mp_search.search_outbox(tenant_id,index,doc_id,op,generation,attempts)
-               VALUES (gen_random_uuid(),'orgs','invalid-document-id','upsert',1,9)",
+               VALUES (gen_random_uuid(),'orgs','invalid-document-id','upsert',1,1),
+                      (gen_random_uuid(),'orgs','another-invalid-id','upsert',1,0)",
     )
     .execute(&mut ctx.pool.get().unwrap())
     .unwrap();
     let engine = engine("TYPESENSE", SearchBackend::Typesense).await;
-    let worker = SearchIndexer::new(engine, redis_fixture(), PREFIX.into(), Vec::new());
+    let config =
+        search_worker_config(&[("SEARCH_INDEXER_BATCH", "1"), ("SEARCH_MAX_ATTEMPTS", "2")]);
+    let worker = SearchIndexer::new(engine, redis_fixture(), PREFIX.into(), Vec::new())
+        .with_config(&config.search);
+    assert_eq!(worker.batch_limit(), 1);
     assert_eq!(worker.tick(&ctx).await.unwrap(), 1);
-    assert_eq!(worker.tick(&ctx).await.unwrap(), 0);
     let after = state(&mut ctx.pool.get().unwrap());
     assert_eq!(
         (after.pending, after.attempted, after.watermark),
-        (0, 1, None)
+        (1, 1, None)
     );
+    assert_eq!(worker.tick(&ctx).await.unwrap(), 1);
+    let later = state(&mut ctx.pool.get().unwrap());
+    assert_eq!((later.pending, later.attempted), (1, 2));
 
     let app = actix_web::test::init_service(
         App::new()
@@ -1017,4 +1034,14 @@ async fn should_count_committed_dead_letters() {
         .unwrap()
         .lines()
         .any(|line| line == "mp_search_dead_total 1"));
+}
+
+/// Builds a worker configuration without reading the caller's shell.
+fn search_worker_config(settings: &[(&str, &str)]) -> mp_server::config::AppConfig {
+    let directory = tempfile::tempdir().unwrap();
+    let env = settings
+        .iter()
+        .map(|&(key, value)| (key.to_owned(), value.to_owned()))
+        .collect();
+    mp_server::config::AppConfig::load_from(directory.path(), &env).unwrap()
 }

@@ -11,9 +11,9 @@ use crate::search_index::IndexKind;
 use crate::worker::{WorkerCtx, WorkerError};
 
 /// Maximum number of rows a search tick may lock.
-pub const MAX_SEARCH_BATCH: usize = 500;
+pub const MAX_SEARCH_BATCH: usize = crate::config::SEARCH_INDEXER_MAX_BATCH;
 /// Attempts after which a row is marked processed and treated as a dead letter.
-pub const SEARCH_MAX_ATTEMPTS: i32 = 10;
+pub const SEARCH_MAX_ATTEMPTS: i32 = crate::config::SEARCH_INDEXER_DEFAULT_ATTEMPTS;
 const OUTAGE_DELAY: TimeDelta = TimeDelta::seconds(30);
 
 /// Holds a tenant/index lock until the surrounding fenced transaction finishes.
@@ -177,9 +177,25 @@ where
         + Send
         + 'static,
 {
+    process_due_with_limits(ctx, clock, MAX_SEARCH_BATCH, SEARCH_MAX_ATTEMPTS, dispatch).await
+}
+
+/// Applies the process-configured limit to both selection and committed failed attempts.
+pub(super) async fn process_due_with_limits<F>(
+    ctx: &WorkerCtx,
+    clock: impl Fn() -> DateTime<Utc> + Send + 'static,
+    batch_limit: usize,
+    max_attempts: i32,
+    dispatch: F,
+) -> Result<BatchReport, WorkerError>
+where
+    F: FnOnce(&mut PgConnection, &[PendingProjection]) -> Result<BatchDisposition, RepositoryError>
+        + Send
+        + 'static,
+{
     let report = ctx
         .tx_blocking(move |conn| {
-            let rows = lock_due(conn, clock())?;
+            let rows = lock_due(conn, clock(), batch_limit)?;
             let mut report = BatchReport {
                 selected: rows.len(),
                 ..BatchReport::default()
@@ -212,7 +228,8 @@ where
                         report.applied = acknowledge(conn, &applied, finished)?;
                     }
                     if !failed.is_empty() {
-                        (report.retried, report.dead_lettered) = retry(conn, &failed, finished)?;
+                        (report.retried, report.dead_lettered) =
+                            retry(conn, &failed, finished, max_attempts)?;
                     }
                 }
             }
@@ -234,6 +251,7 @@ where
 fn lock_due(
     conn: &mut PgConnection,
     now: DateTime<Utc>,
+    limit: usize,
 ) -> Result<Vec<PendingProjection>, RepositoryError> {
     Ok(sql_query(
         "SELECT id, tenant_id, index, doc_id, op, generation
@@ -242,7 +260,7 @@ fn lock_due(
          ORDER BY id LIMIT $2 FOR UPDATE SKIP LOCKED",
     )
     .bind::<Timestamptz, _>(now)
-    .bind::<BigInt, _>(MAX_SEARCH_BATCH as i64)
+    .bind::<BigInt, _>(limit as i64)
     .load(conn)?)
 }
 
@@ -293,6 +311,7 @@ fn retry(
     conn: &mut PgConnection,
     ids: &[i64],
     now: DateTime<Utc>,
+    max_attempts: i32,
 ) -> Result<(usize, usize), RepositoryError> {
     #[derive(QueryableByName)]
     struct Counts {
@@ -317,7 +336,7 @@ fn retry(
     )
     .bind::<Array<BigInt>, _>(ids)
     .bind::<Timestamptz, _>(now)
-    .bind::<Integer, _>(SEARCH_MAX_ATTEMPTS)
+    .bind::<Integer, _>(max_attempts)
     .get_result::<Counts>(conn)?;
     Ok((counts.retry_count as usize, counts.dead_count as usize))
 }

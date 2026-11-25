@@ -121,6 +121,7 @@ impl SearchRebuilder {
         let target = job.target.clone();
         let restoring = publication.clone();
         let runtime = Handle::current();
+        let retirement_hours = self.retirement_hours;
         let outcome = ctx
             .tx_blocking(move |conn| {
                 if !queue::try_scope(conn, target.tenant_id, kind)? {
@@ -137,7 +138,7 @@ impl SearchRebuilder {
                 });
                 match result {
                     Ok(watermark) => {
-                        state::finish(conn, &target, previous, watermark)?;
+                        state::finish(conn, &target, previous, watermark, retirement_hours)?;
                         Ok(Outcome::Published)
                     }
                     Err(error) if confirmed => {

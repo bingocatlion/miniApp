@@ -83,3 +83,5 @@
 2026-11-25 完成 6.3。RED 先复现断线返回 `Offset(0)`，修正后到达最终指标缺失的断言。另有 59 ms 实际退避超出 40 ms 抖动上限的红灯。GREEN 在真实 NATS 2.10 上切断独立 TCP 路径，验证首发加 3 次重试及 15/30/40 ms 配置退避，单条和批量各只使 Prometheus 计数增加 1，同一客户端重连恢复后计数不变。PG17 服务库 427 项，10 项共享契约、一项旧 JetStream 回归、一项重试契约、两项就绪和四项启动配置通过。严格 Clippy、CI 配置静态校验和 OpenSpec 校验通过。F4 已验收 48/63。 [BF-20261125-26](../bugfix/BugFix-20261125-mq-retry-exhaustion.md)
 
 2026-11-25 完成 6.4 的架构与主题盘点。部署文档按实际启动代码区分平台 Core NATS 与 IM updates 的配置。平台 `PlatformBus` 已注册就绪探针，当前无生产主题。IM 的 MQ 适配器使用 `updates.events`，配置前缀时实际主题为 `<prefix>.updates.events`。业务服务文档明确搜索、分析、Webhook 和审计提交后的持久化路径，新增四条文档链接均校验通过。对照发布设计和服务代码，`dev.releases.create` 只有生成契约，尚无发布业务处理器。留待该入口接通后运行发布提交后、通知前终止进程的 L2 投影验收。OpenSpec 校验通过，F4 已验收 48/63。
+
+2026-11-25 完成 1.4 的搜索配置阶段。RED 在默认 TOML 找不到 `search.indexer_batch`，真实 worker 到达配置注入桩。GREEN 使用 PG17、Redis、Typesense 27.1 和 Meilisearch 1.12.8 验证单行批、两次死信阈值以及 24/48 小时退役回执。默认值、TOML、扁平变量、APP 覆盖及非法边界全部检查。服务库 445 项、配置八项、双引擎十二项、过滤两项、索引 worker 十二项、出站队列四项和启动两项通过。分析与 Redis 配置仍在 1.4 跟踪。F4 已验收 48/63。 [BF-20261125-29](../bugfix/BugFix-20261125-search-worker-settings.md)

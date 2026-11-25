@@ -88,6 +88,12 @@ pub const ENV_ALIASES: &[(&str, &str)] = &[
     ("SEARCH_URL", "search.url"),
     ("SEARCH_API_KEY", "search.api_key"),
     ("SEARCH_INDEX_PREFIX", "search.index_prefix"),
+    ("SEARCH_INDEXER_BATCH", "search.indexer_batch"),
+    ("SEARCH_MAX_ATTEMPTS", "search.max_attempts"),
+    (
+        "SEARCH_OLD_INDEX_RETENTION_HOURS",
+        "search.old_index_retention_hours",
+    ),
     ("ANALYTICS_BACKEND", "adapters.analytics.backend"),
     ("AUDIT_BACKEND", "adapters.audit.backend"),
     ("ANALYTICS_DUCKDB_DIR", "analytics.duckdb.directory"),
@@ -166,6 +172,7 @@ impl AppConfig {
 
         let mut app: Self = config.clone().try_deserialize()?;
         adapters::apply_selectors(&config, &mut app);
+        app.search.validate_worker_settings()?;
         Ok(app)
     }
 }
@@ -217,6 +224,13 @@ impl Default for RuntimeConfig {
     }
 }
 
+/// Maximum rows the search worker may lock and deliver in one tick.
+pub const SEARCH_INDEXER_MAX_BATCH: usize = 500;
+/// Default number of failed projection attempts before dead-lettering.
+pub const SEARCH_INDEXER_DEFAULT_ATTEMPTS: i32 = 10;
+/// Minimum rollback window for a replaced physical search index.
+pub const SEARCH_MIN_RETIRED_INDEX_HOURS: i32 = 24;
+
 /// 搜索引擎选择及进程使用的引擎连接配置。
 #[derive(Clone, Deserialize)]
 #[serde(default)]
@@ -229,6 +243,9 @@ pub struct SearchSelectConfig {
     pub api_key: Option<Secret<String>>,
     /// `SEARCH_INDEX_PREFIX` overrides the environment-scoped namespace.
     pub index_prefix: Option<String>,
+    indexer_batch: usize,
+    max_attempts: i32,
+    old_index_retention_hours: i32,
     #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
     #[serde(flatten)]
     options: crate::search::config::SearchConfig,
@@ -251,6 +268,9 @@ impl Default for SearchSelectConfig {
             url: None,
             api_key: None,
             index_prefix: None,
+            indexer_batch: SEARCH_INDEXER_MAX_BATCH,
+            max_attempts: SEARCH_INDEXER_DEFAULT_ATTEMPTS,
+            old_index_retention_hours: SEARCH_MIN_RETIRED_INDEX_HOURS,
             #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
             options: Default::default(),
         }
@@ -258,6 +278,41 @@ impl Default for SearchSelectConfig {
 }
 
 impl SearchSelectConfig {
+    /// Returns the bounded number of outbox rows selected per tick.
+    pub fn indexer_batch(&self) -> usize {
+        self.indexer_batch
+    }
+
+    /// Returns the attempt count at which a failed projection is dead-lettered.
+    pub fn indexer_max_attempts(&self) -> i32 {
+        self.max_attempts
+    }
+
+    /// Returns the rollback window of an index retired by a successful rebuild.
+    pub fn old_index_retention_hours(&self) -> i32 {
+        self.old_index_retention_hours
+    }
+
+    /// Rejects settings that violate the search worker limits before opening any dependencies.
+    fn validate_worker_settings(&self) -> Result<(), config::ConfigError> {
+        if !(1..=SEARCH_INDEXER_MAX_BATCH).contains(&self.indexer_batch) {
+            return Err(config::ConfigError::Message(format!(
+                "SEARCH_INDEXER_BATCH must be between 1 and {SEARCH_INDEXER_MAX_BATCH}"
+            )));
+        }
+        if self.max_attempts < 1 {
+            return Err(config::ConfigError::Message(
+                "SEARCH_MAX_ATTEMPTS must be positive".into(),
+            ));
+        }
+        if self.old_index_retention_hours < SEARCH_MIN_RETIRED_INDEX_HOURS {
+            return Err(config::ConfigError::Message(format!(
+                "SEARCH_OLD_INDEX_RETENTION_HOURS must be at least {SEARCH_MIN_RETIRED_INDEX_HOURS}"
+            )));
+        }
+        Ok(())
+    }
+
     /// Resolves the selected adapter's settings, with explicit runtime overrides applied last.
     #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
     pub async fn client(

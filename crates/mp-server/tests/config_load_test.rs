@@ -212,3 +212,69 @@ fn should_accept_compiled_adapter_selectors() {
     );
     adapters::validate(&config, &RoleSet::parse("all").unwrap()).unwrap();
 }
+
+/// Both shipped profiles document the search worker controls with safe defaults.
+#[test]
+fn should_ship_search_worker_settings_in_both_profiles() {
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("config");
+    for profile in ["default", "development"] {
+        let text = fs::read_to_string(directory.join(format!("{profile}.toml"))).unwrap();
+        let settings: toml::Value = toml::from_str(&text).unwrap();
+        for (key, expected) in [
+            ("indexer_batch", 500),
+            ("max_attempts", 10),
+            ("old_index_retention_hours", 24),
+        ] {
+            assert_eq!(
+                settings
+                    .get("search")
+                    .and_then(|section| section.get(key))
+                    .and_then(toml::Value::as_integer),
+                Some(expected),
+                "{profile}.toml must declare search.{key}"
+            );
+        }
+    }
+    let config = load(&directory, &[]);
+    assert_eq!(config.search.indexer_batch(), 500);
+    assert_eq!(config.search.indexer_max_attempts(), 10);
+    assert_eq!(config.search.old_index_retention_hours(), 24);
+}
+
+/// Search tuning follows TOML, flat overrides, then explicit APP overrides.
+#[test]
+fn should_apply_search_worker_setting_overrides() {
+    let directory = tempfile::tempdir().unwrap();
+    fs::write(
+        directory.path().join("default.toml"),
+        "[search]\nindexer_batch = 16\nmax_attempts = 4\nold_index_retention_hours = 48",
+    )
+    .unwrap();
+    let config = load(
+        directory.path(),
+        &[
+            ("SEARCH_INDEXER_BATCH", "8"),
+            ("APP__SEARCH__INDEXER_BATCH", "2"),
+            ("SEARCH_MAX_ATTEMPTS", "3"),
+        ],
+    );
+    assert_eq!(config.search.indexer_batch(), 2);
+    assert_eq!(config.search.indexer_max_attempts(), 3);
+    assert_eq!(config.search.old_index_retention_hours(), 48);
+}
+
+/// An invalid setting identifies the failed startup input.
+#[test]
+fn should_reject_search_worker_settings_that_violate_limits() {
+    let directory = tempfile::tempdir().unwrap();
+    for (key, value) in [
+        ("SEARCH_INDEXER_BATCH", "0"),
+        ("SEARCH_INDEXER_BATCH", "501"),
+        ("SEARCH_MAX_ATTEMPTS", "0"),
+        ("SEARCH_OLD_INDEX_RETENTION_HOURS", "23"),
+    ] {
+        let env = HashMap::from([(key.to_owned(), value.to_owned())]);
+        let error = AppConfig::load_from(directory.path(), &env).unwrap_err();
+        assert!(error.to_string().contains(key), "{error}");
+    }
+}

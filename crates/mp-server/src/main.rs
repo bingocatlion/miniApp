@@ -835,18 +835,24 @@ async fn main() -> std::io::Result<()> {
                         "invalid SEARCH_INDEX_PREFIX",
                     ));
                 }
-                available.push(Arc::new(search::indexer::SearchIndexer::new(
-                    engine.clone(),
-                    redis.clone(),
-                    prefix.clone(),
-                    app_config.i18n.supported_locales.clone(),
-                )));
-                available.push(Arc::new(search::rebuild::SearchRebuilder::new(
-                    engine.clone(),
-                    redis,
-                    prefix,
-                    app_config.i18n.supported_locales.clone(),
-                )));
+                available.push(Arc::new(
+                    search::indexer::SearchIndexer::new(
+                        engine.clone(),
+                        redis.clone(),
+                        prefix.clone(),
+                        app_config.i18n.supported_locales.clone(),
+                    )
+                    .with_config(&app_config.search),
+                ));
+                available.push(Arc::new(
+                    search::rebuild::SearchRebuilder::new(
+                        engine.clone(),
+                        redis,
+                        prefix,
+                        app_config.i18n.supported_locales.clone(),
+                    )
+                    .with_config(&app_config.search),
+                ));
             }
             available
         };

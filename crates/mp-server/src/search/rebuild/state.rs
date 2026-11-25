@@ -2,7 +2,7 @@
 
 use diesel::{
     sql_query,
-    sql_types::{BigInt, Bool, Nullable, Text, Uuid as SqlUuid},
+    sql_types::{BigInt, Bool, Integer, Nullable, Text, Uuid as SqlUuid},
     OptionalExtension, PgConnection, QueryableByName, RunQueryDsl,
 };
 use uuid::Uuid;
@@ -83,6 +83,7 @@ pub(super) fn finish(
     target: &Generation,
     previous: i64,
     watermark: i64,
+    retirement_hours: i32,
 ) -> Result<(), RepositoryError> {
     require_one(sql_query(
         "UPDATE mp_search.index_state
@@ -98,13 +99,14 @@ pub(super) fn finish(
     .execute(conn)?)?;
     sql_query(
         "INSERT INTO mp_search.retired_index(tenant_id, index, generation, delete_after)
-         VALUES ($1, $2, $3, clock_timestamp() + interval '24 hours')
+         VALUES ($1, $2, $3, clock_timestamp() + make_interval(hours => $4))
          ON CONFLICT (tenant_id, index, generation) DO UPDATE
          SET delete_after = GREATEST(retired_index.delete_after, EXCLUDED.delete_after)",
     )
     .bind::<SqlUuid, _>(target.tenant_id)
     .bind::<Text, _>(&target.index)
     .bind::<BigInt, _>(previous)
+    .bind::<Integer, _>(retirement_hours)
     .execute(conn)?;
     Ok(())
 }

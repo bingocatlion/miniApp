@@ -152,6 +152,12 @@ default_locale = "zh-CN"
 # SEARCH_ENGINE 覆盖：none | typesense | meilisearch（ids-time-config.md §3，默认 none）
 engine = "none"
 default_engine = "meilisearch"
+# 未设置时使用 mp_{RUN_MODE}_ 命名空间（SEARCH_INDEX_PREFIX）。
+# index_prefix = "mp_prod_"
+# SEARCH_INDEXER_BATCH、SEARCH_MAX_ATTEMPTS、SEARCH_OLD_INDEX_RETENTION_HOURS
+indexer_batch = 500
+max_attempts = 10
+old_index_retention_hours = 24
 
 [search.retry]
 max_attempts = 3

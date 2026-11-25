@@ -199,6 +199,8 @@ CDN：源站 `mp-packages`；签名算法以 `services/mp-dist.md` §6 为准：
 | `MIN_SDK_VERSION` | 0.1.0 | 发布列车值 | 发布列车值 |
 | `OTEL` feature | 关 | 开 | 开，采样 10% |
 
+搜索 worker 的样例以 `SEARCH_INDEXER_BATCH=500`、`SEARCH_MAX_ATTEMPTS=10` 和 `SEARCH_OLD_INDEX_RETENTION_HOURS=24` 运行。可以降低领取批量并调整每行死信阈值。旧索引至少保留 24 小时，调整窗口会作用于后续退役。索引前缀未设置时按环境生成，需沿用既有命名空间时设置 `SEARCH_INDEX_PREFIX`。相同配置也可写到 TOML 的 `[search]`，以 `APP__SEARCH__*` 覆盖扁平变量。
+
 密钥：引导凭据（`DATABASE_URL`、`REDIS_URL`、S3、`JWT_SECRET_*`、`CRON_AUTH_TOKEN`、日志 HMAC key）由 external-secrets 同步为 K8s Secret 挂环境变量；业务密钥（`OAUTH_SIGNING_KEY_REF`、`CDN_SIGN_KEY_REF`、`tenant_key`、TOTP DEK）只存 KMS 引用，进程运行时经 `SecretPort` 解封；镜像与 values 文件中禁止明文（CI gitleaks）。启动时校验所有必填键，缺失即退出（fail-fast）。
 
 本地开发可用 `KMS_BACKEND=local` 和 `KMS_LOCAL_KEY_FILE=/secure/path/development-kms.key` 启用文件 KMS。密钥是恰好 32 字节的原始二进制文件，可用 `umask 077` 和 `openssl rand -out development-kms.key 32` 在仓库外的私有目录生成。保留同一文件以便重启后解开已有密文。配置也接受 `[kms]` 下的 `backend` 与 `local_key_file`，以及优先级更高的 `APP__KMS__BACKEND` 与 `APP__KMS__LOCAL_KEY_FILE`。显式设置的 `RUN_MODE` 和 `--env` 均须为 `development`，否则服务在读取密钥文件和连接依赖前退出。当前构建实现了 `local`，选择尚未接入的后端会导致启动失败。

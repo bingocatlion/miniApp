@@ -10,6 +10,13 @@ port = 8080
 enabled = false
 backend = "none"
 
+[search]
+# 未设置索引前缀时，本地使用 mp_dev_。
+# index_prefix = "mp_dev_"
+indexer_batch = 500
+max_attempts = 10
+old_index_retention_hours = 24
+
 [monitoring]
 enabled = true
 metrics_path = "/metrics"
