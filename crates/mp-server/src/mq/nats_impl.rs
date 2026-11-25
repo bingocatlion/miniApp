@@ -365,11 +365,15 @@ impl MessageQueueAdapter for NatsAdapter {
                 Ok(Box::pin(output))
             }
         } else {
-            let mut sub = self
-                .client
-                .subscribe(subject)
+            let mut sub = match group_id.map(str::trim).filter(|group| !group.is_empty()) {
+                Some(group) => self.client.queue_subscribe(subject, group.to_owned()).await,
+                None => self.client.subscribe(subject).await,
+            }
+            .map_err(|e| MqError::subscribe(e.to_string()))?;
+            self.client
+                .flush()
                 .await
-                .map_err(|e| MqError::subscribe(e.to_string()))?;
+                .map_err(|e| MqError::subscribe(format!("NATS subscription flush: {e}")))?;
 
             let output = stream! {
                 while let Some(msg) = sub.next().await {

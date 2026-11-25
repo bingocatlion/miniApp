@@ -12,7 +12,7 @@ use super::{
     message::{Message, Offset, ReceivedMessage},
     metrics::{MetricsTimer, MqMetrics, MqOperationType},
     retry::{ExponentialBackoff, RetryExecutor},
-    traits::{HealthCheck, HealthStatus, MessageQueueAdapter, MessageStream, TopicManager},
+    traits::{HealthStatus, MessageQueueAdapter, MessageStream},
 };
 
 /// 消息队列客户端
@@ -173,9 +173,18 @@ impl MqClient {
     /// # Returns
     /// 返回订阅句柄
     pub async fn subscribe(&self, topic: &str) -> MqResult<SubscriptionHandle> {
+        self.subscribe_with_group(topic, None).await
+    }
+
+    /// Subscribe with an optional consumer group that shares delivery across its members.
+    pub async fn subscribe_with_group(
+        &self,
+        topic: &str,
+        group_id: Option<&str>,
+    ) -> MqResult<SubscriptionHandle> {
         let timer = MetricsTimer::new(self.metrics.clone(), MqOperationType::Subscribe);
 
-        let stream = self.adapter.subscribe(topic).await;
+        let stream = self.adapter.subscribe_with_group(topic, group_id).await;
 
         match &stream {
             Ok(_) => timer.success(),
@@ -252,72 +261,38 @@ impl MqClient {
         partitions: u32,
         replication_factor: u32,
     ) -> MqResult<()> {
-        if let Some(manager) = self.adapter_as_topic_manager() {
-            manager
-                .create_topic(topic, partitions, replication_factor)
-                .await
-        } else {
-            Err(MqError::topic_error(
-                "Topic management not supported by this backend",
-            ))
-        }
+        self.adapter
+            .create_topic(topic, partitions, replication_factor)
+            .await
     }
 
     /// 删除主题（如果适配器支持）
     pub async fn delete_topic(&self, topic: &str) -> MqResult<()> {
-        if let Some(manager) = self.adapter_as_topic_manager() {
-            manager.delete_topic(topic).await
-        } else {
-            Err(MqError::topic_error(
-                "Topic management not supported by this backend",
-            ))
-        }
+        self.adapter.delete_topic(topic).await
     }
 
     /// 列出所有主题（如果适配器支持）
     pub async fn list_topics(&self) -> MqResult<Vec<String>> {
-        if let Some(manager) = self.adapter_as_topic_manager() {
-            manager.list_topics().await
-        } else {
-            Err(MqError::topic_error(
-                "Topic management not supported by this backend",
-            ))
-        }
+        self.adapter.list_topics().await
     }
 
     /// 检查主题是否存在（如果适配器支持）
     pub async fn topic_exists(&self, topic: &str) -> MqResult<bool> {
-        if let Some(manager) = self.adapter_as_topic_manager() {
-            manager.topic_exists(topic).await
-        } else {
-            Err(MqError::topic_error(
-                "Topic management not supported by this backend",
-            ))
-        }
+        self.adapter.topic_exists(topic).await
     }
 
     // ==================== 健康检查 ====================
 
     /// 执行健康检查
     pub async fn health_check(&self) -> MqResult<HealthStatus> {
-        if let Some(health) = self.adapter_as_health_check() {
-            let timer = MetricsTimer::new(self.metrics.clone(), MqOperationType::HealthCheck);
-            let result = health.check_health().await;
-
-            match &result {
-                Ok(_) => timer.success(),
-                Err(_) => timer.failure(),
-            }
-
-            result
+        let timer = MetricsTimer::new(self.metrics.clone(), MqOperationType::HealthCheck);
+        let result = self.adapter.check_health().await;
+        if result.as_ref().is_ok_and(|health| health.healthy) {
+            timer.success();
         } else {
-            // 默认健康检查：测试连接
-            if self.adapter.is_connected().await {
-                Ok(HealthStatus::healthy())
-            } else {
-                Ok(HealthStatus::unhealthy("Not connected"))
-            }
+            timer.failure();
         }
+        result
     }
 
     // ==================== 工具方法 ====================
@@ -349,19 +324,6 @@ impl MqClient {
             .ok_or_else(|| MqError::connection("Cannot get mutable reference to adapter"))?
             .disconnect()
             .await
-    }
-
-    // ==================== 内部方法 ====================
-
-    fn adapter_as_topic_manager(&self) -> Option<&dyn TopicManager> {
-        // 尝试将适配器转换为 TopicManager
-        // 注意：这需要适配器同时实现 TopicManager trait
-        None // 默认不支持
-    }
-
-    fn adapter_as_health_check(&self) -> Option<&dyn HealthCheck> {
-        // 尝试将适配器转换为 HealthCheck
-        None // 默认不支持
     }
 }
 

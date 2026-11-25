@@ -75,3 +75,5 @@
 2026-11-25 完成 5.5。三种原生 Redis 拓扑在 RED 均到达未实现的拓扑入口。GREEN 通过 `test-env.sh run` 在 Redis 7.4 和 8.12 各通过三项共享契约，验证同一脚本的 TTL、三主节点路由、跨主节点发布订阅与无永久键巡检。夹具保留子命令退出码 27，并在退出后关闭五个对外数据端点。服务库 377 项、快照契约五项、基础设施 30 项通过。相关严格 Clippy、无运行时 Redis 特性编译、两种搜索适配器与 Redis 组合检查、CI 静态检查和 OpenSpec 校验通过。容器路径已接入共享测试环境和 CI，本机 Docker daemon 无响应，远端 Rust 工作流处于手动禁用状态，容器路径尚无实跑证据。F4 进度 46/63。
 
 2026-11-25 完成 6.1。RED 中 Basu 和 NATS 的真实进程都返回 HTTP 200，但缺少 `checks.mq`。GREEN 的同一 API 进程在原生 NATS 2.10 与受限 PG17 上依次报告离线 `degraded`、恢复 `ok`、断连 `degraded`、重连 `ok`，HTTP 均为 200。无 `mq-nats` 构建拒绝 NATS 并指出缺失特性，默认 Basu 仍就绪。NATS 特性下服务库 426 项，JetStream 回归一项、就绪两项、配置四项通过。无 NATS 就绪和配置五项、共享夹具的 Redis 实进程回归一项通过。两组严格 Clippy、OpenSpec 和 CI 夹具静态检查通过。F4 进度 47/63。 [BF-20261125-23](../bugfix/BugFix-20261125-mq-readiness-wiring.md)
+
+2026-11-25 完成 6.2 的消费组和客户入口阶段。原生 NATS 2.10 上的 RED 复现 Basu、Core NATS 在同组重复发放，以及 Basu 和 JetStream 的统一客户端错误拒绝主题管理。GREEN 的五条共享契约验证 Basu、Core NATS 与 JetStream 每组各收十条且组内无重复，Basu 和 JetStream 另通过主题、单条、批量、顺序、确认、健康以及后端标识检查。PG17 上服务库 426 项、JetStream 旧回归一项、运行态就绪两项、启动配置四项均通过。拒绝确认、Basu 跨进程隔离和容器接线继续在 6.2 跟踪。F4 进度 47/63。 [BF-20261125-24](../bugfix/BugFix-20261125-mq-consumer-groups.md)

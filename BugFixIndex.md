@@ -55,3 +55,4 @@
 | 2026-11-25 | BF-20261125-21 | 搜索墓碑未使用部署配置的 Redis 前缀 | 搜索投递与重建 | 两个 worker 直接将逻辑键发送给 Redis | 双引擎真实搜索投递及重建契约 | [详情](docs/bugfix/BugFix-20261125-search-cache-keyspace.md) |
 | 2026-11-25 | BF-20261125-22 | Redis 限流窗口耗尽时回落到进程内限流 | HTTP 与协议网关 | Redis 脚本将有序集合成员误当作时间戳 | `redis_rate_limit_contract_test` | [详情](docs/bugfix/BugFix-20261125-redis-rate-window-score.md) |
 | 2026-11-25 | BF-20261125-23 | 平台总线选择后缺少就绪状态 | mp-server 启动与就绪 | 只校验选择与 feature，未将总线接入服务和探针 | NATS 与 Basu 真实进程启动、断连和恢复契约 | [详情](docs/bugfix/BugFix-20261125-mq-readiness-wiring.md) |
+| 2026-11-25 | BF-20261125-24 | 总线同组重复投递且统一客户端无法管理主题 | mp-server 消息总线 | Basu 与 Core NATS 将有组订阅当作普通订阅，统一客户端通过固定返回空值的辅助方法查找已有能力 | `mq_contract_test` 的 Basu、Core NATS 和 JetStream 组契约及主题往返 | [详情](docs/bugfix/BugFix-20261125-mq-consumer-groups.md) |

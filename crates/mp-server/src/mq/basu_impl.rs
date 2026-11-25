@@ -19,6 +19,18 @@ use super::traits::{
 #[derive(Debug, Default)]
 struct BasuTopicState {
     messages: Vec<Message>,
+    group_offsets: HashMap<Arc<str>, usize>,
+}
+
+impl BasuTopicState {
+    /// Claim one available message for the group while the topic is write-locked.
+    fn next_for_group(&mut self, group: &Arc<str>) -> Option<(Offset, Message)> {
+        let next = self.group_offsets.entry(Arc::clone(group)).or_default();
+        let message = self.messages.get(*next)?.clone();
+        let offset = Offset::new(*next as u64);
+        *next += 1;
+        Some((offset, message))
+    }
 }
 
 #[derive(Debug, Default)]
@@ -134,6 +146,42 @@ impl MessageQueueAdapter for BasuMqAdapter {
                         Some(0),
                         offset,
                     ));
+                }
+            }
+        };
+        Ok(Box::pin(output))
+    }
+
+    /// Share a topic cursor across subscribers with the same nonempty group.
+    async fn subscribe_with_group(
+        &self,
+        topic: &str,
+        group_id: Option<&str>,
+    ) -> MqResult<MessageStream> {
+        let Some(group) = group_id.map(str::trim).filter(|group| !group.is_empty()) else {
+            return self.subscribe(topic).await;
+        };
+        self.ensure_topic_exists(topic).await?;
+        let topic_name = topic.to_owned();
+        let group = Arc::<str>::from(group);
+        let state = Arc::clone(&self.state);
+        let output = stream! {
+            loop {
+                let delivery = state
+                    .write()
+                    .await
+                    .topics
+                    .get_mut(&topic_name)
+                    .map(|topic| topic.next_for_group(&group));
+                match delivery {
+                    Some(Some((offset, message))) => {
+                        yield Ok(ReceivedMessage::new(message, topic_name.clone(), Some(0), offset));
+                    }
+                    Some(None) => tokio::time::sleep(Duration::from_millis(50)).await,
+                    None => {
+                        yield Err(MqError::subscribe(format!("topic removed: {topic_name}")));
+                        break;
+                    }
                 }
             }
         };
