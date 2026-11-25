@@ -24,6 +24,8 @@ pub mod device_binding;
 #[cfg(feature = "diesel-backend")]
 pub mod device_certificate_keys;
 #[cfg(feature = "diesel-backend")]
+pub(crate) mod device_certificate_status;
+#[cfg(feature = "diesel-backend")]
 pub mod device_key;
 #[cfg(feature = "im")]
 mod device_profile;

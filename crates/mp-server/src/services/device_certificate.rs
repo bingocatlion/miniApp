@@ -2,22 +2,31 @@
 
 use std::sync::Arc;
 
+use chrono::DateTime;
 use ed25519_dalek::{Signature, VerifyingKey};
 use mp_kernel::{
     device_certificate::{
         signing_key_id, DeviceCertificateClaims, DeviceCertificatePayload, SignedDeviceCertificate,
-        DEVICE_CERTIFICATE_VERSION, MAX_LIFETIME_SECONDS,
+        VerifiedDeviceCertificate, DEVICE_CERTIFICATE_VERSION, MAX_LIFETIME_SECONDS,
     },
     ids::{OpaqueToken, PublicIdKind, TokenPrefix},
 };
 use rand::{rngs::OsRng, RngCore};
 use serde_json::json;
+use uuid::Uuid;
 
 use crate::{
     db::DbPool,
     errors::{ErrorCode, JsonApiError},
     monitoring::device_certificate_metrics,
-    repository::{diesel_impl::device_session::DeviceSessionRepository, RepositoryError},
+    repository::{
+        diesel_impl::{
+            device_certificate_status::{self, CertificateAuthorityState, CertificateSubject},
+            device_key::DeviceScope,
+            device_session::DeviceSessionRepository,
+        },
+        RepositoryError,
+    },
     security::kms::DeviceCertificateSigningKey,
     worker::Clock,
 };
@@ -56,13 +65,38 @@ impl DeviceCertificateService {
             .ok_or_else(|| JsonApiError::new(ErrorCode::OAuthTokenRevoked))?;
         let now = self.clock.now();
         let pool = self.pool.clone();
-        let authority = tokio::task::spawn_blocking(move || {
-            let mut conn = pool.get().map_err(RepositoryError::from)?;
-            DeviceSessionRepository::certificate_authority(&mut conn, &digest, now)
+        let (authority, current) = tokio::task::spawn_blocking(move || {
+            let mut conn = pool.get()?;
+            let Some(authority) =
+                DeviceSessionRepository::certificate_authority(&mut conn, &digest, now)?
+            else {
+                return Ok(None);
+            };
+            let binding = authority.binding;
+            let current = if let Some(user_id) = binding.user_id.filter(|_| !authority.p2p_disabled)
+            {
+                let subject = CertificateSubject {
+                    scope: DeviceScope {
+                        tenant_id: binding.tenant_id,
+                        host_app_id: binding.host_app_id,
+                    },
+                    device_key_id: binding.device_key_id,
+                    user_id,
+                    public_key: authority.public_key.as_slice().try_into().map_err(|_| {
+                        RepositoryError::Validation("device certificate public key".into())
+                    })?,
+                };
+                let not_before = DateTime::from_timestamp(now.timestamp(), 0)
+                    .ok_or_else(|| RepositoryError::Internal("invalid issuance time".into()))?;
+                device_certificate_status::read(&mut conn, &subject, not_before, now)?
+            } else {
+                CertificateAuthorityState::Inactive
+            };
+            Ok(Some((authority, current)))
         })
         .await
         .map_err(|_| unavailable("database task"))?
-        .map_err(|_| unavailable("certificate authority"))?
+        .map_err(|_: RepositoryError| unavailable("certificate authority"))?
         .ok_or_else(|| JsonApiError::new(ErrorCode::OAuthTokenRevoked))?;
         let binding = authority.binding;
         let user_id = binding
@@ -71,6 +105,15 @@ impl DeviceCertificateService {
         if authority.p2p_disabled {
             return Err(JsonApiError::new(ErrorCode::PermissionDenied)
                 .with_details(json!({ "reason": "p2p_disabled" })));
+        }
+        match current {
+            CertificateAuthorityState::Active => {}
+            CertificateAuthorityState::Inactive => {
+                return Err(JsonApiError::new(ErrorCode::OAuthTokenRevoked));
+            }
+            CertificateAuthorityState::Superseded => {
+                return Err(unavailable("recent binding change"));
+            }
         }
         let not_before = now.timestamp();
         let not_after = (not_before + MAX_LIFETIME_SECONDS).min(binding.expires_at.timestamp());
@@ -119,8 +162,74 @@ impl DeviceCertificateService {
     }
 }
 
+/// Current authorization for a verified device certificate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeviceCertificateStatus {
+    Valid,
+    Revoked,
+}
+
+/// Reads current certificate authority without access to signing material.
+pub struct DeviceCertificateStatusService {
+    pool: DbPool,
+    clock: Arc<dyn Clock>,
+}
+
+impl DeviceCertificateStatusService {
+    /// Selects the authority database and the clock used for live status.
+    pub fn new(pool: DbPool, clock: Arc<dyn Clock>) -> Self {
+        Self { pool, clock }
+    }
+
+    /// Resolves online status for a certificate with an already authenticated signature.
+    pub async fn status(
+        &self,
+        certificate: &VerifiedDeviceCertificate<'_>,
+    ) -> Result<DeviceCertificateStatus, JsonApiError> {
+        let now = self.clock.now();
+        let claims = certificate.claims();
+        if now.timestamp() > claims.not_after {
+            device_certificate_metrics::record_revoked_hit();
+            return Ok(DeviceCertificateStatus::Revoked);
+        }
+        let subject = certificate_subject(claims).ok_or_else(|| unavailable("subject"))?;
+        let not_before = DateTime::from_timestamp(claims.not_before, 0)
+            .ok_or_else(|| unavailable("certificate time"))?;
+        let pool = self.pool.clone();
+        let state = tokio::task::spawn_blocking(move || {
+            let mut connection = pool.get()?;
+            device_certificate_status::read(&mut connection, &subject, not_before, now)
+        })
+        .await
+        .map_err(|_| unavailable("status task"))?
+        .map_err(|_: RepositoryError| unavailable("status lookup"))?;
+        if state == CertificateAuthorityState::Active {
+            return Ok(DeviceCertificateStatus::Valid);
+        }
+        device_certificate_metrics::record_revoked_hit();
+        Ok(DeviceCertificateStatus::Revoked)
+    }
+}
+
+/// Decodes the canonical public identifiers authenticated by the certificate signature.
+fn certificate_subject(claims: &DeviceCertificateClaims) -> Option<CertificateSubject> {
+    let tenant = PublicIdKind::Tenant.decode(&claims.tenant_ref)?;
+    let host = PublicIdKind::Host.decode(&claims.host_ref)?;
+    let device = PublicIdKind::DeviceKey.decode(&claims.device_key_ref)?;
+    let user = PublicIdKind::EndUser.decode(&claims.user_ref)?;
+    Some(CertificateSubject {
+        scope: DeviceScope {
+            tenant_id: Uuid::from_u128(tenant),
+            host_app_id: Uuid::from_u128(host),
+        },
+        device_key_id: Uuid::from_u128(device),
+        user_id: Uuid::from_u128(user),
+        public_key: claims.public_key,
+    })
+}
+
 /// Reports an unavailable dependency without credentials or provider details.
 fn unavailable(stage: &'static str) -> JsonApiError {
-    tracing::warn!(stage, "device certificate issuance unavailable");
+    tracing::warn!(stage, "device certificate dependency unavailable");
     JsonApiError::new(ErrorCode::ServiceUnavailable)
 }

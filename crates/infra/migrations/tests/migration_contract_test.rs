@@ -23,6 +23,29 @@ fn contract(seq: usize, present: &[&str], gone: &[&str]) {
     runner::check(&service_url()).expect("ready after up → down → up");
 }
 
+/// Limits device certificate status to auth roles and restores its lookup index on reapply.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0048_device_certificate_status_contract_test() {
+    let status =
+        "mp_auth.read_device_certificate_status(uuid,uuid,uuid,uuid,bytea,timestamptz,timestamptz)";
+    let index = "mp_auth.ix_revocation_job_device_certificate";
+    contract(
+        48,
+        &[
+            &format!("(SELECT prosecdef AND proconfig @> ARRAY['search_path=pg_catalog'] FROM pg_proc WHERE oid = '{status}'::regprocedure)"),
+            &format!("has_function_privilege('mp_auth_app', '{status}', 'EXECUTE')"),
+            &format!("has_function_privilege('mp_auth_readonly', '{status}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_dist_app', '{status}', 'EXECUTE')"),
+            &exists(index),
+        ],
+        &[
+            &format!("to_regprocedure('{status}') IS NULL"),
+            &format!("to_regclass('{index}') IS NULL"),
+        ],
+    );
+}
+
 /// Restricts anonymous issuer lookup to the auth application role.
 #[test]
 #[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]

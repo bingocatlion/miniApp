@@ -82,6 +82,8 @@ let derivation_key: &[u8; 32] = tenant_key.expose();
 
 每次签发通过现有 Prometheus 指标入口增加一次 `mp_device_cert_issued_total`。`result` 可取 `ok`、`denied` 或 `error`，依次对应成功、权限或凭据拒绝、依赖不可用。签发过程只记录指标，无逐证书审计行。
 
+服务端可将已验签的证书交给 `DeviceCertificateStatusService::status`。它在租户范围内查询签名绑定、当前状态与相关撤销记录。查询到 `revoked` 时增加 `mp_device_cert_revoked_hits_total`。R5 后同一用户重新绑定也只能使用新证书。若撤销与重新申请发生在同一个 UTC 秒，签发返回可重试的 1003，客户端可在下一秒重试。
+
 ```rust,ignore
 let certificate = SignedDeviceCertificate::decode(wire)?;
 let kid = &certificate.payload.claims().kid;

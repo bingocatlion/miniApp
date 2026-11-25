@@ -203,6 +203,15 @@ BEGIN
   END IF;
 END $$;
 
+-- The auth readonly role can resolve a certificate status within its tenant.
+DO $$
+BEGIN
+  IF to_regprocedure('mp_auth.read_device_certificate_status(uuid,uuid,uuid,uuid,bytea,timestamptz,timestamptz)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION mp_auth.read_device_certificate_status(
+      uuid, uuid, uuid, uuid, bytea, timestamptz, timestamptz) TO mp_auth_readonly;
+  END IF;
+END $$;
+
 -- The async auth worker may revoke manifests only for an existing pending host job.
 DO $$
 BEGIN
