@@ -40,7 +40,7 @@ pub struct ClientInfo {   // 清单 GET：由清单令牌绑定的 device_key �
 
 query：`mt`（必填）、`lang`（可选）；`ts`、`sign` 可选，Android / Harmony 宿主可能附带，服务端**不校验**（R26）。dimina 原样 GET 这个 URL（无 header 钩子，iOS / Web 会复用旧 URL）。`sdk`、`dimina` 版本取自清单令牌所绑定设备最近一次上报（`device_key.sdk_version`、`launch.check` 时的 `X-Dimina-Version` 缓存），不依赖 query。算法：
 
-1. 中间件：`ManifestToken`（§4.1）→ 解析出 `{tenant_id, host_app_id, device_key_id, device_hash, platform}`、限流、`TenantContext`。
+1. 先检查来源 IP 配额。随后用 `ManifestToken`（§4.1）解析 `{tenant_id, host_app_id, device_key_id, device_hash, platform}` 和 `TenantContext`，再检查令牌及宿主配额。
 2. `resolve_app(tenant, appId)`（`mp_app_` 或别名）→ 读发布快照（§5）。不存在 → `MiniAppNotFound`（3000）。
 3. 状态判定（顺序固定；所有失败一律非 2xx + 信封，dimina 原生端遇非 2xx 保持本地包或中止启动，catalog §6）：
    a. 租户 `suspended` → `MiniAppDelisted`（state-machines §5：避免宿主报错刷屏）。
@@ -84,6 +84,8 @@ curl --get 'https://api.example.test/v1/dist/apps/my_alias/manifest' \
 - 轮换 `POST /v1/dist/manifest-token:rotate{device_key_ref}`：Host 头签名 + 设备签名（头 `X-Device-Ts`、`X-Device-Sign = base64url(Ed25519(device_priv, "mp-mt-rotate\n" ‖ device_key_ref ‖ "\n" ‖ ts))`，`|now − ts| ≤ 300s`）。成功：新令牌 `expires_at = now + 30d`；该设备其余未吊销令牌 `expires_at = min(原值, now + 7d)`（新旧并存 7 天）；同一设备未吊销令牌 > 2 个时吊销最旧的。SDK 在到期前 7 天内调用。
 - 吊销：设备重注册换公钥（§10）、撤销链 R4（设备吊销）、R8（宿主 App 封禁）时，该设备 / 宿主的令牌全部 `revoked_at = now` 并删缓存。
 - 限流（`DistRateLimit`）：每令牌 60 rpm、每来源 IP 1200 rpm（容纳 NAT）、每宿主 App 清单总量 `DIST_MANIFEST_RPM_PER_HOST`（默认 20000，容量模型头部宿主约 18.7k rpm）；搜索每宿主 3000 rpm，`launch.check` 每设备 30 rpm；超限 `RateLimited`（1005）。路由在认证后选择对应凭据限流策略，见 `mp-server.md` §5。
+
+清单的来源配额在令牌校验前执行，用专用配额接管根级 IP 检查。令牌与宿主配额在认证后、发布快照查询前执行。宿主窗口合并同一宿主的多个令牌和来源。超限响应使用触发限制的窗口和 `Retry-After`。允许响应的限流头报告剩余请求数最少的窗口。 [部署配置](../ops/deployment.md#9-入口waftls租户自定义域名)
 - 清理：`ttl_cleaner` 删除 `expires_at < now − 1d` 的行。
 
 首签由 `ManifestTokenRepository::issue` 执行。调用方传入已验证的宿主、设备和签发时间。仓储再次校验租户及活动绑定，在当前事务写入摘要。宿主和设备的共享行锁持续到最外层事务结束。设备注册在提交后向调用方交付令牌。 [仓储代码](../../../crates/mp-server/src/repository/diesel_impl/manifest_token.rs)

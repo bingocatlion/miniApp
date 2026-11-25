@@ -15,6 +15,12 @@ use actix_web::{
 use dashmap::DashMap;
 use futures_util::future::{ok, LocalBoxFuture, Ready};
 
+use crate::config::DistConfig;
+
+#[cfg(feature = "diesel-backend")]
+#[path = "dist_rate_limit.rs"]
+pub mod dist_rate_limit;
+
 #[cfg(feature = "redis-cache")]
 use mp_infra::cache::{CacheOperationError, RedisSlidingWindow, SlidingWindowDecision};
 #[cfg(feature = "redis-cache")]
@@ -105,11 +111,15 @@ pub struct CredentialRateLimitPolicy {
 /// Returns the configured default for a named credential-related route rule.
 pub fn credential_rate_limit_policy(rule: CredentialRateLimitRule) -> CredentialRateLimitPolicy {
     let (key_strategy, max_requests) = match rule {
-        CredentialRateLimitRule::ManifestToken => {
-            (KeyStrategy::Credential(CredentialKind::ManifestToken), 60)
-        }
-        CredentialRateLimitRule::ManifestIp => (KeyStrategy::Ip, 1_200),
-        CredentialRateLimitRule::Host => (KeyStrategy::Credential(CredentialKind::Host), 20_000),
+        CredentialRateLimitRule::ManifestToken => (
+            KeyStrategy::Credential(CredentialKind::ManifestToken),
+            DistConfig::MANIFEST_TOKEN_RPM,
+        ),
+        CredentialRateLimitRule::ManifestIp => (KeyStrategy::Ip, DistConfig::MANIFEST_IP_RPM),
+        CredentialRateLimitRule::Host => (
+            KeyStrategy::Credential(CredentialKind::Host),
+            DistConfig::MANIFEST_HOST_RPM,
+        ),
         CredentialRateLimitRule::SearchHost => {
             (KeyStrategy::Credential(CredentialKind::Host), 3_000)
         }
@@ -825,6 +835,15 @@ where
             let fut = self.service.call(req);
             return Box::pin(async move { Ok(fut.await?.map_into_left_body()) });
         }
+        #[cfg(feature = "diesel-backend")]
+        if dist_rate_limit::has_manifest_quota(req.request()) {
+            let fut = self.service.call(req);
+            return Box::pin(async move {
+                let mut response = fut.await?;
+                dist_rate_limit::apply_manifest_headers(&mut response);
+                Ok(response.map_into_left_body())
+            });
+        }
         let key = self.limiter.extract_key(&req);
         let system_metrics = req
             .app_data::<web::Data<Arc<crate::monitoring::SystemMetrics>>>()
@@ -902,13 +921,18 @@ fn rate_limit_error_response(path: &str, limit: u32, reset: u64, retry_secs: u64
     } else {
         error.to_response(actix_web::http::StatusCode::TOO_MANY_REQUESTS)
     };
-    response.headers_mut().insert(
+    add_retry_after_header(response.headers_mut(), retry_secs);
+    add_rate_limit_headers(response.headers_mut(), limit, 0, reset);
+    response
+}
+
+/// Write the shared Retry-After format.
+fn add_retry_after_header(headers: &mut header::HeaderMap, retry_secs: u64) {
+    headers.insert(
         header::RETRY_AFTER,
         header::HeaderValue::from_str(&retry_secs.to_string())
             .unwrap_or_else(|_| header::HeaderValue::from_static("1")),
     );
-    add_rate_limit_headers(response.headers_mut(), limit, 0, reset);
-    response
 }
 
 /// Returns whether a path belongs to an OAuth authorization-center scope.

@@ -75,6 +75,16 @@ fn actix_method(m: HttpMethod) -> actix_web::Route {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MountedMethod(pub &'static str);
 
+/// Match a catalog route template where a parameter consumes one nonempty path segment.
+pub fn path_matches(template: &str, path: &str) -> bool {
+    let mut segments = path.split('/');
+    template.split('/').all(|part| {
+        segments.next().is_some_and(|segment| {
+            part == segment || (!segment.is_empty() && part.starts_with('{') && part.ends_with('}'))
+        })
+    }) && segments.next().is_none()
+}
+
 /// Mounts method `M` at `{surface prefix}{M::PATH}` and records it in the registry.
 pub fn mount<M, H, W>(cfg: &mut web::ServiceConfig, handler: H, wrap: W)
 where

@@ -19,7 +19,7 @@ use crate::surfaces::{
     console::ConsolePrincipal,
     credentials::{Credential, CredentialKind},
 };
-use mp_contract::server::MountedMethod;
+use mp_contract::server::{path_matches, MountedMethod};
 use tracing::Instrument;
 
 #[derive(Clone)]
@@ -294,16 +294,6 @@ fn catalog_operation(req: &HttpRequest, surface: mp_contract::Surface) -> Option
                 .find(|m| path_matches(m.path, path))
         })
         .map(|m| m.id)
-}
-
-/// Matches a catalog template where a parameter consumes one nonempty path segment.
-fn path_matches(template: &str, path: &str) -> bool {
-    let mut segments = path.split('/');
-    template.split('/').all(|part| {
-        segments.next().is_some_and(|segment| {
-            part == segment || (!segment.is_empty() && part.starts_with('{') && part.ends_with('}'))
-        })
-    }) && segments.next().is_none()
 }
 
 /// Reads only identity values produced by credential and tenancy middleware.

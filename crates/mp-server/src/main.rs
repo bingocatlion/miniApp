@@ -1033,6 +1033,17 @@ async fn main() -> std::io::Result<()> {
     } else {
         None
     };
+    #[cfg(feature = "diesel-backend")]
+    let manifest_quota = manifest_runtime
+        .as_ref()
+        .map(|_| {
+            middleware::rate_limit::dist_rate_limit::DistRateLimit::from_env(
+                &app_config.dist,
+                system_metrics.clone(),
+            )
+            .map(web::Data::new)
+        })
+        .transpose()?;
 
     let shutdown_timeout = app_config.shutdown.timeout_secs.min(15);
     let shutdown_drain = std::time::Duration::from_secs(app_config.shutdown.drain_secs);
@@ -1055,6 +1066,10 @@ async fn main() -> std::io::Result<()> {
         #[cfg(feature = "diesel-backend")]
         if let Some(runtime) = &manifest_runtime {
             app = app.app_data(runtime.clone());
+        }
+        #[cfg(feature = "diesel-backend")]
+        if let Some(quota) = &manifest_quota {
+            app = app.app_data(quota.clone());
         }
 
         // 健康面：live / ready 所有角色都挂；metrics 受 MONITORING_ENABLED 控制

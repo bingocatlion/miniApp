@@ -179,10 +179,14 @@ CDN：源站 `mp-packages`；签名算法以 `services/mp-dist.md` §6 为准：
 | 项 | 默认值 |
 |---|---|
 | TLS | 1.3 优先、1.2 兼容；HSTS 1 年；证书 cert-manager + ACME（平台域名通配） |
-| WAF | 规则：SQLi/XSS 基线、请求体 ≤ 16 MB（包上传路由 ≤ `max_total_pkg_mb`+10%，其余 ≤ 2 MB）、每 IP 120/60s 边缘限速（与应用层 `HttpRateLimiter` 叠加） |
+| WAF | SQLi/XSS 基线及请求体限制。包上传路由 ≤ `max_total_pkg_mb`+10%，其余 ≤ 2 MB。通用路由每 IP 120/60s，清单路径的独立额度与 `DIST_MANIFEST_RPM_PER_IP` 对齐。 |
 | 安全头 | 前端 Nginx 加 CSP（`default-src 'self'`，连接 `api.<domain>`）、`X-Content-Type-Options`、`Referrer-Policy` |
 | 租户自定义域名（`tenant_domain`） | 流程：`tenant.domains.create` → DNS TXT `_mp-verify.<domain>=<verify_token>` → `:verify`（`verified`，通知 PlatformOps `domain.issue_cert`）→ 运维用 cert-manager 为该域名建 `Certificate`（ACME HTTP-01，经平台 ingress）→ 证书就绪后 `admin.domains.activate` 写 `cert_ref`（K8s Secret 名）→ `state=active`。v1 证书签发与续期（T-30d）由 cert-manager 负责，mp-server 不运行 ACME worker；失败告警 `A-ACME-FAIL`。`kind=console` 指向租户控制台，`kind=auth_issuer` 作为 OIDC issuer（企业版） |
 | ICP | 境内对外域名备案后解析 |
+
+清单入口可通过 `DIST_MANIFEST_RPM_PER_TOKEN`、`DIST_MANIFEST_RPM_PER_IP` 和 `DIST_MANIFEST_RPM_PER_HOST` 设置每分钟的正整数额度。默认分别为 60、1200 和 20000。多实例使用 `HTTP_RATE_LIMIT_BACKEND=redis` 和相同的 Redis 地址、环境命名空间。Redis 不可用时沿用按实例数拆分全局额度的进程内限流。
+
+代理部署时，用 `TRUSTED_PROXIES` 列出可转发来源的代理 IP，使用逗号分隔。入口代理需从实际连接来源构造或追加单一 `X-Forwarded-For` 头。API 从连接对端沿地址链向外解析，在第一个未受信的地址处停止。直连请求使用连接对端地址。
 
 ## 10. 配置与密钥注入
 

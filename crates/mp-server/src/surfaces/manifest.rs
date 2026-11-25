@@ -18,7 +18,7 @@ use crate::{
     config::DistConfig,
     errors::{ErrorCode, JsonApiError},
     i18n::negotiation::{match_accept_language, match_tag},
-    middleware::TenantContext,
+    middleware::{rate_limit::dist_rate_limit::DistRateLimit, TenantContext},
     monitoring::SystemMetrics,
     repository::diesel_impl::release_snapshot::ReleaseSnapshot,
     security::kms::KmsEnvelope,
@@ -164,6 +164,11 @@ impl Handle<DistManifestGet> for ManifestEndpoint {
             return Err(ManifestError(error));
         };
         let verifier = runtime.verifier.clone();
+        if let Some(limiter) = req.app_data::<web::Data<DistRateLimit>>().cloned() {
+            DistRateLimit::check_ip(limiter, &req)
+                .await
+                .map_err(ManifestError)?;
+        }
         WithCredential::new(AuthenticatedManifest(runtime), verifier)
             .handle(req, path, body)
             .await
@@ -204,6 +209,9 @@ impl Handle<DistManifestGet> for AuthenticatedManifest {
                 device.platform.as_deref() == Some("web"),
             )
         };
+        if let Some(limiter) = req.app_data::<web::Data<DistRateLimit>>().cloned() {
+            DistRateLimit::check_credentials(limiter, &req, host).await?;
+        }
         let snapshot = self
             .0
             .snapshots

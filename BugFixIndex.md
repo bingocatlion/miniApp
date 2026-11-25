@@ -63,3 +63,4 @@
 | 2026-11-25 | BF-20261125-29 | 搜索 worker 启动配置未影响队列或旧索引退役 | 搜索配置、索引投递及重建 | 样例与环境变量缺少映射，批量、阈值与退役时间在运行路径中写死 | `config_load_test`、真实 PG17 索引投递和别名切换契约 | [详情](docs/bugfix/BugFix-20261125-search-worker-settings.md) |
 | 2026-11-25 | BF-20261125-30 | 分析 outbox 的批大小与保留期未进入运行时 | 分析配置、flusher 与分区维护 | 装配与 SQL 使用固定值，整月回收允许删除截止边界上的记录 | `config_load_test`、PG17 分析投递与分区契约 | [详情](docs/bugfix/BugFix-20261125-analytics-outbox-policy.md) |
 | 2026-11-25 | BF-20261125-31 | Redis 命名空间忽略 TOML 和 APP 覆盖 | Redis 配置、搜索和限流 | 各调用方直接读取进程环境，绕过启动配置层 | `config_load_test`、真实 API 与 Redis 物理键契约 | [详情](docs/bugfix/BugFix-20261125-redis-namespace-configuration.md) |
+| 2026-11-25 | BF-20261125-32 | 清单路由使用通用 IP 配额且缺少凭据限流 | mp-server 分发 API | 根级中间件先按通用 IP 窗口计数，正式清单未挂接令牌及宿主窗口 | 真实 API 第 61 次清单请求、双实例 Redis 计数、来源与宿主聚合契约 | [详情](docs/bugfix/BugFix-20261125-manifest-rate-limit-routing.md) |

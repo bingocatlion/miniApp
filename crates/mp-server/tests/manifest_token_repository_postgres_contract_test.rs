@@ -539,48 +539,74 @@ async fn should_serve_manifest_with_configured_signer_in_api_process() {
     let key_ref = "local:manifest-process";
     let signing_key = [0x72; 32];
     std::fs::write(&envelope, kms.wrap(key_ref, &signing_key).await.unwrap()).unwrap();
-    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    let mut server = adapter_startup::spawn_server(
-        directory.path(),
-        database.as_str(),
-        port,
-        &[
-            ("KMS_BACKEND", "local"),
-            ("KMS_LOCAL_KEY_FILE", kms_key.to_str().unwrap()),
-            ("MANIFEST_CDN_BASE", base),
-            ("CDN_SIGN_KEY_REF", key_ref),
-            ("CDN_SIGN_KEY_ENVELOPE_FILE", envelope.to_str().unwrap()),
-        ],
-    );
+    let settings = vec![
+        ("KMS_BACKEND", "local"),
+        ("KMS_LOCAL_KEY_FILE", kms_key.to_str().unwrap()),
+        ("MANIFEST_CDN_BASE", base),
+        ("CDN_SIGN_KEY_REF", key_ref),
+        ("CDN_SIGN_KEY_ENVELOPE_FILE", envelope.to_str().unwrap()),
+        ("HTTP_RATE_LIMIT_MAX_REQUESTS", "1"),
+    ];
+    #[cfg(feature = "redis-cache")]
+    let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+    #[cfg(feature = "redis-cache")]
+    let namespace = format!("mp:manifest-quota:{}:", Uuid::new_v4());
+    #[cfg(feature = "redis-cache")]
+    let settings = {
+        let mut settings = settings;
+        settings.extend([
+            ("HTTP_RATE_LIMIT_BACKEND", "redis"),
+            ("HTTP_RATE_LIMIT_REDIS_URL", redis_url.as_str()),
+            ("REDIS_KEY_PREFIX", namespace.as_str()),
+        ]);
+        settings
+    };
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(3))
         .build()
         .unwrap();
-    let endpoint = format!("http://127.0.0.1:{port}/v1/dist/apps/alias_4100/manifest");
-    let response = tokio::time::timeout(Duration::from_secs(12), async {
-        loop {
-            assert!(
-                server.try_wait().unwrap().is_none(),
-                "API exited during startup: {}",
-                std::fs::read_to_string(directory.path().join("stderr.log")).unwrap()
-            );
-            if let Ok(response) = client
-                .get(&endpoint)
-                .query(&[("mt", issued.token.expose())])
-                .send()
-                .await
-            {
-                return response;
+    let node_count = if cfg!(feature = "redis-cache") { 2 } else { 1 };
+    let mut nodes = Vec::with_capacity(node_count);
+    for index in 0..node_count {
+        let node_dir = directory.path().join(format!("node-{index}"));
+        std::fs::create_dir(&node_dir).unwrap();
+        let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let mut server =
+            adapter_startup::spawn_server(&node_dir, database.as_str(), port, &settings);
+        let origin = format!("http://127.0.0.1:{port}");
+        let live = format!("{origin}/api/v1/health/live");
+        tokio::time::timeout(Duration::from_secs(12), async {
+            loop {
+                assert!(
+                    server.try_wait().unwrap().is_none(),
+                    "API exited during startup: {}",
+                    std::fs::read_to_string(node_dir.join("stderr.log")).unwrap()
+                );
+                if client
+                    .get(&live)
+                    .send()
+                    .await
+                    .is_ok_and(|response| response.status().is_success())
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(75)).await;
             }
-            tokio::time::sleep(Duration::from_millis(75)).await;
-        }
-    })
-    .await
-    .expect("API process did not answer");
+        })
+        .await
+        .expect("API process did not answer");
+        nodes.push((server, format!("{origin}/v1/dist/apps/alias_4100/manifest")));
+    }
+    let response = client
+        .get(&nodes[0].1)
+        .query(&[("mt", issued.token.expose())])
+        .send()
+        .await
+        .unwrap();
     assert_eq!(response.status().as_u16(), 200);
     assert_eq!(response.headers().get("cache-control").unwrap(), "no-store");
     let body: serde_json::Value = response.json().await.unwrap();
@@ -591,7 +617,226 @@ async fn should_serve_manifest_with_configured_signer_in_api_process() {
         .unwrap()
         .path()
         .ends_with(key.as_str()));
-    server.kill().await.unwrap();
+
+    for request_index in 1..60 {
+        let response = client
+            .get(&nodes[request_index % node_count].1)
+            .query(&[("mt", issued.token.expose())])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 200);
+    }
+    let response = client
+        .get(&nodes[node_count - 1].1)
+        .query(&[("mt", issued.token.expose())])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        response.status().as_u16(),
+        429,
+        "the 61st request must be limited"
+    );
+    assert_eq!(response.headers().get("cache-control").unwrap(), "no-store");
+    assert_eq!(response.headers().get("ratelimit-limit").unwrap(), "60");
+    assert_eq!(response.headers().get("ratelimit-remaining").unwrap(), "0");
+    let retry = response
+        .headers()
+        .get("retry-after")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .parse::<u64>()
+        .unwrap();
+    assert!((1..=60).contains(&retry));
+    let error: serde_json::Value = response.json().await.unwrap();
+    assert_eq!(error["code"], 1005);
+    assert_eq!(error["error_key"], "error.rate_limited");
+    assert!(mp_server::errors::ErrorCode::RateLimited.retryable());
+    for (mut server, _) in nodes {
+        server.kill().await.unwrap();
+    }
+}
+
+/// Verify aggregate quotas across real credentials and source addresses on the catalog route.
+#[actix_web::test]
+async fn should_limit_manifest_by_source_and_verified_host() {
+    use actix_web::{http::header, test, web, App};
+    use mp_server::{
+        config::DistConfig,
+        db::DbPool,
+        middleware::{
+            rate_limit::dist_rate_limit::DistRateLimit, HttpRateLimitConfig, HttpRateLimiter,
+        },
+        monitoring::SystemMetrics,
+        storage::CdnSigner,
+    };
+    use std::sync::Arc;
+
+    let (mut admin, url) = fixture_url("manifest_quota");
+    let first = seed_device(&mut admin, "manifest-quota-one");
+    let second = seed_device(&mut admin, "manifest-quota-two");
+    let peer_device = seed_peer(&mut admin, &first);
+    seed_manifest_release(&mut admin, &first, Uuid::new_v4(), "stable", 5100, "1.8.0");
+    seed_manifest_release(&mut admin, &second, Uuid::new_v4(), "stable", 5200, "1.8.0");
+    let pool = DbPool::builder()
+        .max_size(4)
+        .build(diesel::r2d2::ConnectionManager::new(url.as_str()))
+        .unwrap();
+    let issue = |tenant, host, device| {
+        ManifestTokenRepository::issue(&mut pool.get().unwrap(), tenant, host, device, Utc::now())
+            .unwrap()
+    };
+    let first_token = issue(first.tenant, first.host, first.id);
+    let peer_token = issue(first.tenant, first.host, peer_device);
+    let other_host_token = issue(second.tenant, second.host, second.id);
+    let signer = CdnSigner::new("https://cdn.example.test/dist", &[0x61; 32]).unwrap();
+    let metrics = Arc::new(SystemMetrics::default());
+    let runtime = manifest_runtime(pool, signer, metrics.clone());
+    let quota = DistRateLimit::from_env(
+        &DistConfig {
+            manifest_rpm_per_ip: 2,
+            manifest_rpm_per_host: 3,
+            trusted_proxies: "10.0.0.1, 10.0.0.2".into(),
+            ..DistConfig::default()
+        },
+        metrics.clone(),
+    )
+    .unwrap();
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(runtime))
+            .app_data(web::Data::new(quota))
+            .wrap(HttpRateLimiter::new(HttpRateLimitConfig {
+                max_requests: 1,
+                ..HttpRateLimitConfig::default()
+            }))
+            .configure(mount_distribution),
+    )
+    .await;
+
+    let a = first_token.token.expose();
+    let b = peer_token.token.expose();
+    let c = other_host_token.token.expose();
+    for (peer, forwarded, token, alias, status, limit, remaining) in [
+        // An IP can spend its budget across hosts. Client-supplied forwarding cannot change it.
+        (
+            "198.51.100.7:5678",
+            "192.0.2.1",
+            a,
+            "alias_5100",
+            200,
+            "2",
+            "1",
+        ),
+        (
+            "198.51.100.7:6789",
+            "192.0.2.2",
+            c,
+            "alias_5200",
+            200,
+            "2",
+            "0",
+        ),
+        (
+            "198.51.100.7:7890",
+            "192.0.2.3",
+            "invalid",
+            "alias_5100",
+            429,
+            "2",
+            "0",
+        ),
+        // Trusted hops preserve that source even with a forged leftmost address.
+        (
+            "10.0.0.1:5678",
+            "192.0.2.4, 198.51.100.7, 10.0.0.2",
+            a,
+            "alias_5100",
+            429,
+            "2",
+            "0",
+        ),
+        // Different sources can independently reach the host. Both tokens share its quota.
+        (
+            "10.0.0.1:5678",
+            "192.0.2.5, 198.51.100.8",
+            b,
+            "alias_5100",
+            200,
+            "2",
+            "1",
+        ),
+        (
+            "10.0.0.1:5678",
+            "192.0.2.6, 198.51.100.9",
+            b,
+            "alias_5100",
+            200,
+            "3",
+            "0",
+        ),
+        (
+            "10.0.0.1:5678",
+            "192.0.2.7, 198.51.100.10",
+            a,
+            "alias_5100",
+            429,
+            "3",
+            "0",
+        ),
+        (
+            "10.0.0.1:5678",
+            "192.0.2.8, 198.51.100.10",
+            c,
+            "alias_5200",
+            200,
+            "2",
+            "0",
+        ),
+    ] {
+        let request = test::TestRequest::get()
+            .uri(&format!("/v1/dist/apps/{alias}/manifest?mt={token}"))
+            .peer_addr(peer.parse().unwrap())
+            .insert_header(("x-forwarded-for", forwarded))
+            .to_request();
+        let response = test::call_service(&app, request).await;
+        assert_eq!(
+            response.status().as_u16(),
+            status,
+            "{peer} {forwarded} {alias}"
+        );
+        assert_eq!(
+            response.headers().get(header::CACHE_CONTROL).unwrap(),
+            "no-store"
+        );
+        assert_eq!(response.headers().get("ratelimit-limit").unwrap(), limit);
+        assert_eq!(
+            response.headers().get("ratelimit-remaining").unwrap(),
+            remaining
+        );
+        assert_eq!(response.headers().get("ratelimit-reset").unwrap(), "60");
+        assert_eq!(
+            response.headers().contains_key(header::RETRY_AFTER),
+            status == 429
+        );
+        let body: serde_json::Value = test::read_body_json(response).await;
+        assert_eq!(body["code"], if status == 429 { 1005 } else { 0 });
+    }
+
+    for status in [404, 429] {
+        let request = test::TestRequest::get()
+            .uri("/v1/dist/apps/alias_5100/unknown")
+            .peer_addr("198.51.100.10:5678".parse().unwrap())
+            .to_request();
+        let response = test::call_service(&app, request).await;
+        assert_eq!(response.status().as_u16(), status);
+        assert_eq!(response.headers().get("ratelimit-limit").unwrap(), "1");
+    }
+    use std::sync::atomic::Ordering;
+    assert_eq!(metrics.rate_limit_hits.load(Ordering::Relaxed), 20);
+    assert_eq!(metrics.rate_limit_blocked.load(Ordering::Relaxed), 3);
 }
 
 /// MF-08 exercises the real credential decorator on the generated manifest route.

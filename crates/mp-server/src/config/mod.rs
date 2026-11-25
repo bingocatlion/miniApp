@@ -132,6 +132,10 @@ pub const ENV_ALIASES: &[(&str, &str)] = &[
     ("CLICKHOUSE_PASSWORD", "analytics.clickhouse.password"),
     ("CLICKHOUSE_CLUSTER", "analytics.clickhouse.cluster"),
     ("HOST_SIGN_WINDOW_SECS", "dist.host_sign_window_secs"),
+    ("DIST_MANIFEST_RPM_PER_TOKEN", "dist.manifest_rpm_per_token"),
+    ("DIST_MANIFEST_RPM_PER_IP", "dist.manifest_rpm_per_ip"),
+    ("DIST_MANIFEST_RPM_PER_HOST", "dist.manifest_rpm_per_host"),
+    ("TRUSTED_PROXIES", "dist.trusted_proxies"),
     ("MANIFEST_CDN_BASE", "dist.manifest_cdn_base"),
     ("CDN_SIGN_KEY_REF", "dist.cdn_sign_key_ref"),
     (
@@ -388,6 +392,14 @@ impl SearchSelectConfig {
 pub struct DistConfig {
     /// `HOST_SIGN_WINDOW_SECS`：宿主签名时间窗（秒）
     pub host_sign_window_secs: u64,
+    /// Requests per minute for each verified manifest token.
+    pub manifest_rpm_per_token: u32,
+    /// Requests per minute for each source address on the manifest route.
+    pub manifest_rpm_per_ip: u32,
+    /// Aggregate manifest requests per minute for each verified host.
+    pub manifest_rpm_per_host: u32,
+    /// Comma-separated IP addresses of proxies allowed to forward client addresses.
+    pub trusted_proxies: String,
     /// `MANIFEST_CDN_BASE`：清单下载使用的 CDN 基础目录。
     pub manifest_cdn_base: Option<String>,
     /// `CDN_SIGN_KEY_REF`：交给 KMS 的签名密钥引用。
@@ -402,12 +414,25 @@ impl Default for DistConfig {
     fn default() -> Self {
         Self {
             host_sign_window_secs: 300,
+            manifest_rpm_per_token: Self::MANIFEST_TOKEN_RPM,
+            manifest_rpm_per_ip: Self::MANIFEST_IP_RPM,
+            manifest_rpm_per_host: Self::MANIFEST_HOST_RPM,
+            trusted_proxies: String::new(),
             manifest_cdn_base: None,
             cdn_sign_key_ref: None,
             cdn_sign_key_envelope_file: None,
             package_bucket: "mp-packages".into(),
         }
     }
+}
+
+impl DistConfig {
+    /// Default per-token manifest allowance in a rolling minute.
+    pub const MANIFEST_TOKEN_RPM: u32 = 60;
+    /// Default per-IP manifest allowance in a rolling minute.
+    pub const MANIFEST_IP_RPM: u32 = 1_200;
+    /// Default per-host manifest allowance in a rolling minute.
+    pub const MANIFEST_HOST_RPM: u32 = 20_000;
 }
 
 /// 后台 worker 框架配置

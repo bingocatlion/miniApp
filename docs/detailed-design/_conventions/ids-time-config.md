@@ -47,6 +47,8 @@
 | `DEVICE_CERT_SIGNING_KEY_REF` | 必填（feature `im`） | 设备证书 Ed25519 签名密钥的 KMS 引用（ADR-0003） |
 | `OAUTH_SIGNING_KEY_REF` | 必填 | KMS 引用，JWKS 轮换见 `services/mp-auth.md` |
 | `HOST_SIGN_WINDOW_SECS` | `300` | 分发签名时间窗 |
+| `DIST_MANIFEST_RPM_PER_TOKEN`、`DIST_MANIFEST_RPM_PER_IP`、`DIST_MANIFEST_RPM_PER_HOST` | `60`、`1200`、`20000` | 清单的令牌、来源 IP、宿主每分钟额度 |
+| `TRUSTED_PROXIES` | 空 | 清单来源计算允许的代理 IP 列表，逗号分隔 |
 | `MANIFEST_CDN_BASE`、`CDN_SIGN_KEY_REF`、`CDN_SIGN_KEY_ENVELOPE_FILE` | — | CDN 端点、KMS 密钥引用与二进制密文文件 |
 | `PACKAGE_BUCKET` | `mp-packages` | 清单源站预签名使用的私有包桶 |
 | `CRON_AUTH_TOKEN` | — | [搬] worker 内部身份 |

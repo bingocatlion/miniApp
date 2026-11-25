@@ -85,6 +85,49 @@ async fn should_open_cdn_key_using_the_configured_kms_reference() {
     ));
 }
 
+/// Flat quota settings and app overrides use the same configuration as the API process.
+#[test]
+fn should_load_manifest_quota_settings_and_proxy_addresses() {
+    let directory = tempfile::tempdir().unwrap();
+    let defaults = load(directory.path(), &[]).dist;
+    assert_eq!(defaults.manifest_rpm_per_token, 60);
+    assert_eq!(defaults.manifest_rpm_per_ip, 1200);
+    assert_eq!(defaults.manifest_rpm_per_host, 20000);
+    assert!(defaults.trusted_proxies.is_empty());
+
+    let selected = load(
+        directory.path(),
+        &[
+            ("DIST_MANIFEST_RPM_PER_TOKEN", "42"),
+            ("DIST_MANIFEST_RPM_PER_IP", "300"),
+            ("DIST_MANIFEST_RPM_PER_HOST", "1400"),
+            ("APP__DIST__MANIFEST_RPM_PER_HOST", "1500"),
+            ("TRUSTED_PROXIES", "10.0.0.3,10.0.0.4"),
+        ],
+    )
+    .dist;
+    assert_eq!(selected.manifest_rpm_per_token, 42);
+    assert_eq!(selected.manifest_rpm_per_ip, 300);
+    assert_eq!(selected.manifest_rpm_per_host, 1500);
+    assert_eq!(selected.trusted_proxies, "10.0.0.3,10.0.0.4");
+
+    #[cfg(feature = "diesel-backend")]
+    for invalid in [
+        ("DIST_MANIFEST_RPM_PER_HOST", "0"),
+        ("TRUSTED_PROXIES", "unlisted.example.test"),
+    ] {
+        use mp_server::{
+            middleware::rate_limit::dist_rate_limit::DistRateLimit, monitoring::SystemMetrics,
+        };
+        let config = load(directory.path(), &[invalid]);
+        assert!(DistRateLimit::from_env(
+            &config.dist,
+            std::sync::Arc::new(SystemMetrics::default())
+        )
+        .is_err());
+    }
+}
+
 /// Flat backend values are visible in one place and in the existing runtime consumers.
 #[test]
 fn should_parse_all_backend_values_from_env() {
