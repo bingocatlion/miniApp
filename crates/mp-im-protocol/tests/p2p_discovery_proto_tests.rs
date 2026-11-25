@@ -55,6 +55,7 @@ fn peer(ticket: &str) -> P2pDevicePeer {
         endpoint: Some(endpoint(ticket)),
         device_name: "alice-phone".to_string(),
         platform: "ios".to_string(),
+        same_user: false,
     }
 }
 

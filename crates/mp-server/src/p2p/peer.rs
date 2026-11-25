@@ -171,7 +171,7 @@ where
             .await
     }
 
-    /// Return non-expired online peers for one app/account scope.
+    /// Returns online peers in one app, optionally filtered by a nonzero account ID.
     pub async fn list_online_peers(
         &self,
         app_id: i64,
@@ -247,7 +247,9 @@ impl P2pPeerStore for MemoryP2pPeerStore {
             .lock()
             .values()
             .filter(|peer| {
-                peer.app_id == app_id && peer.account_id == account_id && peer.expires_at > now_ms
+                peer.app_id == app_id
+                    && (account_id == 0 || peer.account_id == account_id)
+                    && peer.expires_at > now_ms
             })
             .cloned()
             .collect();
@@ -512,7 +514,7 @@ fn select_peers_sql() -> String {
     #[cfg(feature = "diesel-backend")]
     return format!(
         "SELECT {} FROM ab_im.p2p_peers \
-         WHERE app_id = $1 AND account_id = $2 AND expires_at > $3 \
+         WHERE app_id = $1 AND ($2 = 0 OR account_id = $2) AND expires_at > $3 \
          ORDER BY device_id ASC, endpoint_id ASC",
         select_columns_sql()
     );

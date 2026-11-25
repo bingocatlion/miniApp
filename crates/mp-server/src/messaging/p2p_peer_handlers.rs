@@ -12,6 +12,7 @@ use im_protocol::protocol::{
 };
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
+use im_protocol::wire2::control::error_code;
 use prost::Message;
 use tracing::debug;
 
@@ -55,7 +56,10 @@ impl From<P2pPeerError> for ProtocolError {
     /// Preserves the peer registry's client errors and storage diagnostics.
     fn from(error: P2pPeerError) -> Self {
         match error {
-            P2pPeerError::InvalidPeer(message) => Self::RpcError { code: 400, message },
+            P2pPeerError::InvalidPeer(message) => Self::RpcError {
+                code: error_code::VALIDATION_FAILED,
+                message,
+            },
             P2pPeerError::Storage(message) => Self::InternalError(message),
         }
     }
@@ -135,7 +139,8 @@ fn record_to_endpoint(record: &P2pPeerRecord) -> P2pEndpointInfo {
     }
 }
 
-fn record_to_peer(record: P2pPeerRecord) -> P2pDevicePeer {
+/// Marks whether a discovered record belongs to the caller.
+fn record_to_peer(record: P2pPeerRecord, requester_account: i64) -> P2pDevicePeer {
     P2pDevicePeer {
         app_id: record.app_id,
         account_id: record.account_id,
@@ -143,6 +148,7 @@ fn record_to_peer(record: P2pPeerRecord) -> P2pDevicePeer {
         endpoint: Some(record_to_endpoint(&record)),
         device_name: record.device_name,
         platform: record.platform,
+        same_user: record.account_id == requester_account,
     }
 }
 
@@ -227,7 +233,13 @@ where
     fn handle_list(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let request = decode_request::<P2pPeerListRequest>(params)?;
         let app_id = context_app_id(context, request.app_id)?;
-        authorize_peer_device(context, request.account_id, None)?;
+        let requester = authenticated_account_id(context)?;
+        if request.account_id < 0 {
+            return Err(ProtocolError::RpcError {
+                code: error_code::VALIDATION_FAILED,
+                message: "account filter must be nonnegative".into(),
+            });
+        }
         let authority = self.authority()?;
         let peers = block_on_peer(async {
             authority.authorize_discovery(context, app_id).await?;
@@ -237,7 +249,10 @@ where
                 .map_err(ProtocolError::from)
         })?;
         Ok(P2pPeerListResponse {
-            peers: peers.into_iter().map(record_to_peer).collect(),
+            peers: peers
+                .into_iter()
+                .map(|peer| record_to_peer(peer, requester))
+                .collect(),
         }
         .encode_to_vec())
     }
@@ -245,7 +260,13 @@ where
     fn handle_get_endpoint(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let request = decode_request::<P2pPeerGetEndpointRequest>(params)?;
         let app_id = context_app_id(context, request.app_id)?;
-        authorize_peer_device(context, request.account_id, None)?;
+        let requester = authenticated_account_id(context)?;
+        if request.account_id <= 0 {
+            return Err(ProtocolError::RpcError {
+                code: error_code::VALIDATION_FAILED,
+                message: "account_id must be positive".into(),
+            });
+        }
         let authority = self.authority()?;
         let peer = block_on_peer(async {
             authority.authorize_discovery(context, app_id).await?;
@@ -259,6 +280,7 @@ where
                 endpoint: None,
                 online: false,
                 last_seen_at: 0,
+                same_user: false,
             }
             .encode_to_vec());
         };
@@ -266,6 +288,7 @@ where
             endpoint: Some(record_to_endpoint(&peer)),
             online: true,
             last_seen_at: peer.updated_at,
+            same_user: peer.account_id == requester,
         }
         .encode_to_vec())
     }
@@ -282,6 +305,14 @@ where
         ))?;
         Ok(P2pPeerUnregisterResponse { success: removed }.encode_to_vec())
     }
+}
+
+/// Uses the authenticated caller rather than the requested target for discovery labels.
+fn authenticated_account_id(context: &RpcContext) -> ProtocolResult<i64> {
+    context
+        .user_id()
+        .filter(|account| *account > 0)
+        .ok_or_else(peer_certificate::denied)
 }
 
 impl<S> RpcHandler for P2pPeerMethodHandler<S>

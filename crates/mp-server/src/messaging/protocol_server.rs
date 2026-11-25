@@ -3019,6 +3019,7 @@ mod tests {
                 }),
                 device_name: format!("device-{device_id}"),
                 platform: "ios".to_string(),
+                same_user: false,
             }),
             route: P2pRouteValue::P2pRouteMailbox as i32,
         }

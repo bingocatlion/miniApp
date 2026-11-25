@@ -1349,7 +1349,7 @@ message P2pPeerUnregisterResponse {
 // API_P2P_PEERLIST (800003)
 message P2pPeerListRequest {
   int64 app_id = 1;
-  int64 account_id = 2;
+  int64 account_id = 2; // Optional account filter. Zero lists the authenticated app.
   bool online_only = 3;
 }
 message P2pPeerListResponse {
@@ -1366,6 +1366,7 @@ message P2pPeerGetEndpointResponse {
   P2pEndpointInfo endpoint = 1;
   bool online = 2;
   int64 last_seen_at = 3;
+  bool same_user = 4; // Whether this online peer belongs to the authenticated account.
 }
 
 // API_P2P_PEERGETPROFILE (800005)

@@ -14,8 +14,9 @@ use diesel::{
 use ed25519_dalek::{Signer, SigningKey};
 use im_protocol::{
     protocol::{
-        ApiMethodId, P2pDevicePeer, P2pEndpointInfo, P2pPeerGetEndpointRequest, P2pPeerListRequest,
-        P2pPeerListResponse, P2pPeerRegisterRequest, P2pPeerRegisterResponse,
+        ApiMethodId, P2pDevicePeer, P2pEndpointInfo, P2pPeerGetEndpointRequest,
+        P2pPeerGetEndpointResponse, P2pPeerListRequest, P2pPeerListResponse,
+        P2pPeerRegisterRequest, P2pPeerRegisterResponse,
     },
     rpc_context::RpcContext,
     wire2::control::error_code,
@@ -148,6 +149,7 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
     );
     let register_method = ApiMethodId::ApiP2pPeerregister as i32;
     let list_method = ApiMethodId::ApiP2pPeerlist as i32;
+    let get_endpoint_method = ApiMethodId::ApiP2pPeergetendpoint as i32;
     let context = |method_id, tenant: Uuid| {
         RpcContext::builder()
             .connection_id("platform-peer-fixture".into())
@@ -250,7 +252,7 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
     let list = || {
         let request = P2pPeerListRequest {
             app_id: 401,
-            account_id: 501,
+            account_id: 0,
             online_only: true,
         }
         .encode_to_vec();
@@ -259,7 +261,30 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
             .unwrap();
         P2pPeerListResponse::decode(bytes.as_slice()).unwrap().peers
     };
+    owner
+        .batch_execute(
+            "INSERT INTO ab_im.p2p_peers (
+           app_id, account_id, device_id, endpoint_id, endpoint_ticket, relay_url,
+           device_name, platform, updated_at, expires_at
+         ) VALUES (401,502,602,'expired-fixture','fixture-ticket','','','',0,1)",
+        )
+        .unwrap();
     assert!(list().is_empty());
+    let response = registry
+        .handle_request(
+            &context(get_endpoint_method, tenant),
+            get_endpoint_method,
+            &P2pPeerGetEndpointRequest {
+                app_id: 401,
+                account_id: 502,
+                device_id: 602,
+            }
+            .encode_to_vec(),
+        )
+        .unwrap();
+    let expired_peer = P2pPeerGetEndpointResponse::decode(response.as_slice()).unwrap();
+    assert!(!expired_peer.online);
+    assert!(expired_peer.endpoint.is_none());
     let result = registry
         .handle_request(
             &context(register_method, tenant),
@@ -271,6 +296,7 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
     assert!(response.success);
     let registered = list();
     assert_eq!(registered.len(), 1);
+    assert!(registered[0].same_user);
     assert_eq!(
         registered[0].endpoint.as_ref().unwrap().endpoint_id,
         endpoint
@@ -281,7 +307,6 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
          VALUES ('{tenant}','{{\"disabled_scopes\":[\"p2p\"]}}');",
         ))
         .unwrap();
-    let get_endpoint_method = ApiMethodId::ApiP2pPeergetendpoint as i32;
     for (method, payload) in [
         (register_method, request(certificate, &signature, 401)),
         (

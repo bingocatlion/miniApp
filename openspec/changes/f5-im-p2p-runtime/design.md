@@ -83,6 +83,7 @@
 - 沿用协议方法号 800001 及原字段编号 1、2。`device_cert` 使用 f3 的 base64url 证书原文并占用字段 3。`endpoint_sig` 是设备私钥对请求中 `endpoint_id` 的原始 UTF-8 字节生成的 64 字节 Ed25519 签名，占用字段 4。
 - PostgreSQL 注册使用网关认证后的租户、app、账号和设备号，解析现有 `tenant_app_id_mappings`、`user_map` 与 `device_ids` 绑定。随后以现行公钥检查证书、设备端点签名及 f3 在线状态，验证全部通过才写入。同一个公钥查询同时供 JWKS 使用。IM 角色通过限定函数获取绑定、公钥与状态。
 - 注册、列表和端点查询先读取当前租户与宿主的 P2P 策略。策略拒绝直接返回 `PERMISSION_DENIED`，该判断每次请求读取，包括证书状态仍在缓存的情况。
+- 列表支持省略已有账号筛选字段，由当前连接的 app 确定查找范围。列表项的 `same_user` 使用 `P2pDevicePeer` 字段 7。端点查询结果的对应标记使用 `P2pPeerGetEndpointResponse` 字段 4。两处均根据已认证账号计算。
 - 直连：SDK 侧在 iroh 连接建立后先交换证书与挑战签名（ALPN `mp-p2p/1` 首帧），校验通过才进入业务流；服务端不参与直连数据面。
 - 中继：默认使用 iroh 公共中继，F 结束前评估自建（`01-review-and-readiness.md` §5“iroh 中继是否自建”）。
 

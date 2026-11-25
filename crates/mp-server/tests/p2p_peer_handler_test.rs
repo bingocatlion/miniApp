@@ -38,12 +38,17 @@ impl PeerRegistrationAuthority for FixtureAuthority {
 }
 
 fn context(account_id: i64, device_id: i64, method_id: i32) -> RpcContext {
+    context_in_app(600, account_id, device_id, method_id)
+}
+
+/// Builds a request context rooted in one authenticated app.
+fn context_in_app(app_id: i64, account_id: i64, device_id: i64, method_id: i32) -> RpcContext {
     RpcContext::builder()
         .connection_id("test-conn".to_string())
         .session_id(1)
         .device_id(device_id)
         .user_id(Some(account_id))
-        .app_id(Some(600))
+        .app_id(Some(app_id))
         .request_id(1)
         .method_id(method_id)
         .build()
@@ -77,6 +82,7 @@ fn peer(account_id: i64, device_id: i64, endpoint_id: &str) -> P2pDevicePeer {
         }),
         device_name: format!("device-{device_id}"),
         platform: "ios".to_string(),
+        same_user: false,
     }
 }
 
@@ -123,6 +129,7 @@ fn p2p_peer_rpc_register_list_get_and_unregister_are_auth_scoped() {
     let list_response = P2pPeerListResponse::decode(list_raw.as_slice()).unwrap();
     assert_eq!(list_response.peers.len(), 1);
     assert_eq!(list_response.peers[0].device_id, 2001);
+    assert!(list_response.peers[0].same_user);
 
     let get_raw = registry
         .handle_request(
@@ -138,19 +145,25 @@ fn p2p_peer_rpc_register_list_get_and_unregister_are_auth_scoped() {
         .expect("get endpoint should succeed");
     let get_response = P2pPeerGetEndpointResponse::decode(get_raw.as_slice()).unwrap();
     assert!(get_response.online);
+    assert!(get_response.same_user);
     assert_eq!(get_response.endpoint.unwrap().endpoint_id, "endpoint-a");
 
-    let unauthorized_get = registry.handle_request(
-        &context(21, 2001, get_method),
-        get_method,
-        &P2pPeerGetEndpointRequest {
-            app_id: 600,
-            account_id: 20,
-            device_id: 2001,
-        }
-        .encode_to_vec(),
-    );
-    assert!(unauthorized_get.is_err());
+    let other_account_get = registry
+        .handle_request(
+            &context(21, 2101, get_method),
+            get_method,
+            &P2pPeerGetEndpointRequest {
+                app_id: 600,
+                account_id: 20,
+                device_id: 2001,
+            }
+            .encode_to_vec(),
+        )
+        .unwrap();
+    let other_account_get =
+        P2pPeerGetEndpointResponse::decode(other_account_get.as_slice()).unwrap();
+    assert!(other_account_get.online);
+    assert!(!other_account_get.same_user);
 
     let stale_unregister_raw = registry
         .handle_request(
@@ -273,4 +286,94 @@ fn p2p_peer_discovery_rejects_a_different_authenticated_app() {
             })
         ));
     }
+}
+
+/// Lists online peers across accounts in the current app and resolves another account's endpoint.
+#[test]
+fn p2p_peer_discovery_lists_the_current_app_while_hiding_other_apps() {
+    let registry = registry();
+    let register = ApiMethodId::ApiP2pPeerregister as i32;
+    let list = ApiMethodId::ApiP2pPeerlist as i32;
+    let endpoint = ApiMethodId::ApiP2pPeergetendpoint as i32;
+    let invalid_ttl = registry.handle_request(
+        &context(30, 3001, register),
+        register,
+        &P2pPeerRegisterRequest {
+            peer: Some(peer(30, 3001, "expired-registration")),
+            ttl_seconds: 0,
+            device_cert: "fixture-certificate".into(),
+            endpoint_sig: vec![0x05; 64],
+        }
+        .encode_to_vec(),
+    );
+    assert!(matches!(
+        invalid_ttl,
+        Err(ProtocolError::RpcError {
+            code: error_code::VALIDATION_FAILED,
+            ..
+        })
+    ));
+    for (app, account, device, name) in [
+        (600, 30, 3001, "own-device"),
+        (600, 40, 4001, "same-app-device"),
+        (601, 30, 3002, "other-app-device"),
+    ] {
+        let mut device_peer = peer(account, device, name);
+        device_peer.app_id = app;
+        let response = registry
+            .handle_request(
+                &context_in_app(app, account, device, register),
+                register,
+                &P2pPeerRegisterRequest {
+                    peer: Some(device_peer),
+                    ttl_seconds: 60,
+                    device_cert: "fixture-certificate".into(),
+                    endpoint_sig: vec![0x05; 64],
+                }
+                .encode_to_vec(),
+            )
+            .unwrap();
+        assert!(
+            P2pPeerRegisterResponse::decode(response.as_slice())
+                .unwrap()
+                .success
+        );
+    }
+    let response = registry
+        .handle_request(
+            &context(30, 3001, list),
+            list,
+            &P2pPeerListRequest {
+                app_id: 0,
+                account_id: 0,
+                online_only: true,
+            }
+            .encode_to_vec(),
+        )
+        .unwrap();
+    let peers = P2pPeerListResponse::decode(response.as_slice())
+        .unwrap()
+        .peers;
+    assert_eq!(
+        peers.iter().map(|peer| peer.account_id).collect::<Vec<_>>(),
+        [30, 40]
+    );
+    assert!(peers[0].same_user);
+    assert!(!peers[1].same_user);
+    let response = registry
+        .handle_request(
+            &context(30, 3001, endpoint),
+            endpoint,
+            &P2pPeerGetEndpointRequest {
+                app_id: 600,
+                account_id: 40,
+                device_id: 4001,
+            }
+            .encode_to_vec(),
+        )
+        .unwrap();
+    let found = P2pPeerGetEndpointResponse::decode(response.as_slice()).unwrap();
+    assert!(found.online);
+    assert!(!found.same_user);
+    assert_eq!(found.endpoint.unwrap().endpoint_id, "same-app-device");
 }

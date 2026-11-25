@@ -121,6 +121,7 @@ fn target_for_app(app_id: i64, account_id: i64, device_id: i64) -> P2pCallDevice
             }),
             device_name: format!("device-{device_id}"),
             platform: "ios".to_string(),
+            same_user: false,
         }),
         route: P2pRouteValue::P2pRouteMailbox as i32,
     }

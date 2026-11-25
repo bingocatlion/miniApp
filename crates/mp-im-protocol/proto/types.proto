@@ -17118,6 +17118,7 @@ message P2pDevicePeer {
   P2pEndpointInfo endpoint = 4;
   string device_name = 5;
   string platform = 6;
+  bool same_user = 7; // Set by peer discovery for the authenticated account.
 }
 
 // P2P LAN discovery 能力声明。
