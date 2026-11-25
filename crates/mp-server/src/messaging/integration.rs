@@ -4332,6 +4332,7 @@ mod tests {
                     date: updates_after.date as i32,
                     qts: updates_after.qts as i32,
                     qts_limit: Some(100),
+                    ..Default::default()
                 },
             )
             .expect("moderation review difference lookup should succeed");
@@ -4674,6 +4675,7 @@ mod tests {
                     date: updates_after.date as i32,
                     qts: updates_after.qts as i32,
                     qts_limit: Some(100),
+                    ..Default::default()
                 },
             )
             .expect("PostgreSQL moderation review difference lookup should succeed");

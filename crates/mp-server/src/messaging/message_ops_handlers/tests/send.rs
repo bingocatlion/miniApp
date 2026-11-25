@@ -489,6 +489,7 @@ fn messages_send_message_user_peer_non_default_app_is_visible_to_difference() {
                 date: 0,
                 qts: 0,
                 qts_limit: None,
+                ..Default::default()
             },
         )
         .expect("recipient getDifference should succeed");
@@ -693,6 +694,7 @@ fn messages_send_screenshot_notification_writes_service_updates_and_dialogs() {
                 date: 0,
                 qts: 0,
                 qts_limit: None,
+                ..Default::default()
             },
         )
         .expect("recipient getDifference should succeed");
@@ -868,6 +870,7 @@ fn messages_send_message_chat_peer_delivers_to_other_members() {
                 date: 0,
                 qts: 0,
                 qts_limit: None,
+                ..Default::default()
             },
         )
         .expect("recipient getDifference should succeed");

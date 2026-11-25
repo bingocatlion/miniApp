@@ -6869,6 +6869,7 @@ async fn apply_difference_data_upserts_users_and_chats() {
                 ],
                 users: vec![make_uk_user(9402, "Bob", "bob_active")],
                 state: None,
+                ..Default::default()
             },
         )),
     };
@@ -6900,6 +6901,7 @@ async fn apply_difference_data_maps_new_messages() {
                 chats: vec![],
                 users: vec![],
                 state: None,
+                ..Default::default()
             },
         )),
     };
@@ -6930,6 +6932,7 @@ async fn apply_difference_data_closes_message_holes_for_new_messages() {
                 chats: vec![],
                 users: vec![],
                 state: None,
+                ..Default::default()
             },
         )),
     };
@@ -6975,6 +6978,7 @@ async fn apply_difference_data_closes_message_holes_for_zymix_new_messages() {
                 chats: vec![],
                 users: vec![],
                 state: None,
+                ..Default::default()
             },
         )),
     };
@@ -7034,6 +7038,7 @@ async fn apply_difference_data_reports_hole_close_for_zymix_other_update() {
                 chats: vec![],
                 users: vec![],
                 state: None,
+                ..Default::default()
             },
         )),
     };
@@ -7087,6 +7092,7 @@ async fn apply_difference_data_context_maps_incoming_private_zymix_to_sender_dia
                 chats: vec![],
                 users: vec![],
                 state: None,
+                ..Default::default()
             },
         )),
     };
@@ -7153,6 +7159,7 @@ async fn apply_difference_data_maps_new_encrypted_messages_without_creating_hole
                 chats: vec![],
                 users: vec![],
                 state: None,
+                ..Default::default()
             },
         )),
     };
@@ -7267,6 +7274,7 @@ async fn apply_difference_data_reconciles_outgoing_message_with_pending_local_me
                 chats: vec![],
                 users: vec![],
                 state: None,
+                ..Default::default()
             },
         )),
     };
@@ -7317,6 +7325,7 @@ async fn apply_difference_data_maps_other_updates_and_messages_together() {
                 chats: vec![],
                 users: vec![],
                 state: None,
+                ..Default::default()
             },
         )),
     };
@@ -7444,6 +7453,7 @@ async fn apply_difference_data_recovers_delete_read_and_final_dialog_state() {
                 chats: vec![],
                 users: vec![],
                 state: None,
+                ..Default::default()
             },
         )),
     };

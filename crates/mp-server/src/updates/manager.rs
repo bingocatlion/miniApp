@@ -3460,6 +3460,7 @@ mod tests {
                     date: 0,
                     qts: 0,
                     qts_limit: None,
+                    ..Default::default()
                 },
             )
             .expect("new message should be visible to getDifference immediately");
@@ -3579,6 +3580,7 @@ mod tests {
                     date: 0,
                     qts: 0,
                     qts_limit: None,
+                    ..Default::default()
                 },
             )
             .expect("empty difference should still be valid");
@@ -4661,6 +4663,7 @@ mod tests {
                     date: 0,
                     qts: 0,
                     qts_limit: None,
+                    ..Default::default()
                 },
             )
             .expect("difference should succeed");
@@ -4700,6 +4703,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
 
         let before = reader_manager
@@ -5818,6 +5822,7 @@ mod tests {
                     date: 0,
                     qts: 0,
                     qts_limit: None,
+                    ..Default::default()
                 },
             )
             .expect("difference should succeed");
@@ -5889,6 +5894,7 @@ mod tests {
                     date: 0,
                     qts: 0,
                     qts_limit: None,
+                    ..Default::default()
                 },
             )
             .expect("difference should succeed");
@@ -6045,6 +6051,7 @@ mod tests {
                     date: 0,
                     qts: 0,
                     qts_limit: None,
+                    ..Default::default()
                 },
             )
             .expect("difference should succeed");
@@ -6161,6 +6168,7 @@ mod tests {
                     date: 0,
                     qts: 0,
                     qts_limit: None,
+                    ..Default::default()
                 },
             )
             .expect("difference should succeed");
@@ -6303,6 +6311,7 @@ mod tests {
                     date: 0,
                     qts: 0,
                     qts_limit: None,
+                    ..Default::default()
                 },
             )
             .expect("difference should skip confirmed qts and return later qts");
@@ -6571,6 +6580,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         let difference = manager
             .compute_get_difference(0, 88, 0, &request)
@@ -6613,6 +6623,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         let difference = manager
             .compute_get_difference(app_id, user_id, -7, &request)
@@ -6653,6 +6664,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         let difference = manager
             .compute_get_difference(0, user_id, -7, &request)
@@ -6724,6 +6736,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         let difference = manager
             .compute_get_difference(app_id, user_id, device_id, &request)
@@ -6749,6 +6762,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         let result = manager.compute_get_difference(1, 42, 0, &request);
         assert_rpc_error(result, 400, "PERSISTENT_TIMESTAMP_INVALID");
@@ -6779,6 +6793,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         let result = manager.compute_get_difference(1, 42, 0, &request);
         assert_rpc_error(result, 400, "LIMIT_INVALID");
@@ -6794,6 +6809,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         let result = manager.compute_get_difference(1, 42, 0, &request);
         assert_rpc_error(result, 400, "PERSISTENT_TIMESTAMP_INVALID");
@@ -6810,6 +6826,7 @@ mod tests {
             date: seeded.date as i32,
             qts: seeded.qts as i32,
             qts_limit: None,
+            ..Default::default()
         };
         let difference = manager
             .compute_get_difference(1, 123, 0, &request)
@@ -6935,6 +6952,7 @@ mod tests {
                     date: 0,
                     qts: 0,
                     qts_limit: None,
+                    ..Default::default()
                 },
             )
             .expect("difference should succeed");
@@ -6970,6 +6988,7 @@ mod tests {
                     date: resync_state.date as i32,
                     qts: resync_state.qts as i32,
                     qts_limit: None,
+                    ..Default::default()
                 },
             )
             .expect("resync difference should succeed");
@@ -7097,6 +7116,7 @@ mod tests {
             date: seeded.date as i32,
             qts: seeded.qts as i32,
             qts_limit: None,
+            ..Default::default()
         };
         let _ = manager
             .compute_get_difference(1, 123, 0, &request)
@@ -7520,6 +7540,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         let difference = manager
             .compute_get_difference(app_id, user_id, device_id, &request)
@@ -7692,6 +7713,7 @@ mod tests {
                     date: 0,
                     qts: 0,
                     qts_limit: None,
+                    ..Default::default()
                 },
             )
             .expect("device qts difference should succeed");
@@ -7716,6 +7738,7 @@ mod tests {
                     date: 0,
                     qts: 0,
                     qts_limit: None,
+                    ..Default::default()
                 },
             )
             .expect("other device qts difference should succeed");
@@ -7847,6 +7870,7 @@ mod tests {
                     date: 0,
                     qts: 0,
                     qts_limit: None,
+                    ..Default::default()
                 },
             )
             .expect("empty difference should succeed");
@@ -7899,6 +7923,7 @@ mod tests {
                     date: 0,
                     qts: 0,
                     qts_limit: None,
+                    ..Default::default()
                 },
             )
             .expect("full difference should succeed");
@@ -7927,6 +7952,7 @@ mod tests {
                     date: 0,
                     qts: 0,
                     qts_limit: None,
+                    ..Default::default()
                 },
             )
             .expect("slice difference should succeed");
@@ -8190,6 +8216,7 @@ mod tests {
                     date: 0,
                     qts: 0,
                     qts_limit: None,
+                    ..Default::default()
                 },
             )
             .expect("difference should succeed");
@@ -8325,6 +8352,7 @@ mod tests {
                     date: 0,
                     qts: 0,
                     qts_limit: None,
+                    ..Default::default()
                 },
             )
             .expect("difference should succeed");
@@ -8400,6 +8428,7 @@ mod tests {
                     date: 0,
                     qts: 0,
                     qts_limit: None,
+                    ..Default::default()
                 },
             )
             .expect("difference should succeed");
@@ -8462,6 +8491,7 @@ mod tests {
                     date: 0,
                     qts: 0,
                     qts_limit: None,
+                    ..Default::default()
                 },
             )
             .expect("multi-step pts difference should succeed");
@@ -8529,6 +8559,7 @@ mod tests {
                     date: 0,
                     qts: 0,
                     qts_limit: None,
+                    ..Default::default()
                 },
             )
             .expect("difference should not fail when only l1 queue has updates");
@@ -8628,6 +8659,7 @@ mod tests {
                     date: 0,
                     qts: 1,
                     qts_limit: Some(3),
+                    ..Default::default()
                 },
             )
             .expect("difference should succeed");

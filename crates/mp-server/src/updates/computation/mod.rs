@@ -746,6 +746,7 @@ pub fn build_updates_state(pts: i64, qts: i64, date: i64, seq: i64) -> UpdatesSt
             date: clamp_i64_to_i32(date),
             seq: clamp_i64_to_i32(seq),
             unread_count: 0,
+            ..Default::default()
         })),
     }
 }
@@ -768,6 +769,7 @@ pub fn build_updates_difference_too_long(current_pts: i64) -> UpdatesDifference 
         kind: Some(updates_difference::Kind::UpdatesDifferenceTooLong(
             UpdatesDifferenceTooLongCtor {
                 pts: clamp_i64_to_i32(current_pts),
+                ..Default::default()
             },
         )),
     }
@@ -789,6 +791,7 @@ pub fn build_updates_difference_with_updates(
                     chats: Vec::new(),
                     users: Vec::new(),
                     intermediate_state: Some(state),
+                    ..Default::default()
                 },
             )),
         }
@@ -802,6 +805,7 @@ pub fn build_updates_difference_with_updates(
                     chats: Vec::new(),
                     users: Vec::new(),
                     state: Some(state),
+                    ..Default::default()
                 },
             )),
         }
@@ -1389,6 +1393,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         assert_rpc_error(
             validate_get_difference_request(&request),
@@ -1406,6 +1411,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         assert_rpc_error(
             validate_get_difference_request(&request),
@@ -1423,6 +1429,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         assert_rpc_error(
             validate_get_difference_bounds(&request, 1, 1, 0),
@@ -2364,6 +2371,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         assert_rpc_error(
             decide_get_difference_path_checked(&request, 0, 0, 0).map(|_| ()),
@@ -2381,6 +2389,7 @@ mod tests {
             date: 1,
             qts: 6,
             qts_limit: Some(1),
+            ..Default::default()
         };
         let checked = decide_get_difference_path_checked(&request, 10, 7, 1)
             .expect("checked path should succeed");
@@ -2398,6 +2407,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         assert_rpc_error(
             decide_get_difference_path_checked_with_context(
@@ -2419,6 +2429,7 @@ mod tests {
             date: 1,
             qts: 6,
             qts_limit: Some(1),
+            ..Default::default()
         };
         let checked = decide_get_difference_path_checked_with_context(
             &request,
@@ -2439,6 +2450,7 @@ mod tests {
             date: 1,
             qts: 6,
             qts_limit: Some(1),
+            ..Default::default()
         };
         let direct = decide_get_difference_path_checked(&request, 10, 7, 1)
             .expect("direct checked path should succeed");
@@ -2616,6 +2628,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         assert_rpc_error(
             decide_difference_plan_checked(&request, 0, 0, 0).map(|_| ()),
@@ -2633,6 +2646,7 @@ mod tests {
             date: 1,
             qts: 6,
             qts_limit: Some(1),
+            ..Default::default()
         };
         let plan = decide_difference_plan_checked(&request, 10, 7, 1)
             .expect("checked plan should succeed");
@@ -2661,6 +2675,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         assert_rpc_error(
             decide_difference_plan_checked_with_check_context(
@@ -2682,6 +2697,7 @@ mod tests {
             date: 1,
             qts: 6,
             qts_limit: Some(1),
+            ..Default::default()
         };
         let plan = decide_difference_plan_checked_with_check_context(
             &request,
@@ -2713,6 +2729,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         assert_rpc_error(
             decide_difference_plan_checked_with_context(
@@ -2739,6 +2756,7 @@ mod tests {
             date: 1,
             qts: 6,
             qts_limit: Some(1),
+            ..Default::default()
         };
         let plan = decide_difference_plan_checked_with_context(
             &request,
@@ -2775,6 +2793,7 @@ mod tests {
             date: 1,
             qts: 6,
             qts_limit: Some(1),
+            ..Default::default()
         };
         let direct = decide_difference_plan_checked(&request, 10, 7, 1)
             .expect("direct checked plan should succeed");
@@ -2800,6 +2819,7 @@ mod tests {
             date: 1,
             qts: 6,
             qts_limit: Some(1),
+            ..Default::default()
         };
         let direct = decide_difference_plan_checked(&request, 10, 7, 1)
             .expect("direct checked plan should succeed");
@@ -2940,6 +2960,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         assert_rpc_error(
             execute_difference_plan_checked(
@@ -2968,6 +2989,7 @@ mod tests {
             date: 1,
             qts: 5,
             qts_limit: Some(10),
+            ..Default::default()
         };
         let response = execute_difference_plan_checked(
             &request,

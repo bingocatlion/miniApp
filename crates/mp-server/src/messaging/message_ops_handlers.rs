@@ -2173,6 +2173,7 @@ fn get_peer_dialogs_response(
                             date: chrono::Utc::now().timestamp() as i32,
                             seq: 0,
                             unread_count: 0,
+                            ..Default::default()
                         })),
                     }),
                 },

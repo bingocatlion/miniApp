@@ -1103,6 +1103,7 @@ fn messages_set_typing_user_non_default_app_emits_realtime_without_difference_vi
                 date: 0,
                 qts: 0,
                 qts_limit: None,
+                ..Default::default()
             },
         )
         .expect("difference should contain typing update");

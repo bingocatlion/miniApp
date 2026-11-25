@@ -251,6 +251,7 @@ fn encrypted_get_difference_payload(
         date: 0,
         qts: 0,
         qts_limit: None,
+        ..Default::default()
     };
     encrypted_api_request_payload(
         app_id,

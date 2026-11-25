@@ -39,6 +39,7 @@ impl RpcHandler for MessagesNotImplementedHandler {
     }
 }
 
+/// Registers explicit unavailable responses for message methods that lack business handlers.
 pub fn register_messages_unsupported_handlers(registry: &mut MethodRegistry) {
     let methods: Vec<(i32, &'static str)> = vec![
         (
@@ -625,6 +626,25 @@ pub fn register_messages_unsupported_handlers(registry: &mut MethodRegistry) {
                 revoke_time_limit: None,
             },
             Box::new(MessagesNotImplementedHandler::new(method_id, method_name)),
+        );
+    }
+
+    // Envelope methods use the gateway's normal auth and audit before runtime is enabled.
+    for (method, name, mutating) in [
+        (ApiMethodId::ApiMessagesSend, "messages.send", true),
+        (ApiMethodId::ApiMessagesGetInbox, "messages.getInbox", false),
+        (ApiMethodId::ApiMessagesAckInbox, "messages.ackInbox", true),
+    ] {
+        let method_id = method as i32;
+        registry.register(
+            MethodMeta {
+                method_id,
+                name: name.into(),
+                mutating,
+                requires_auth: true,
+                revoke_time_limit: None,
+            },
+            Box::new(MessagesNotImplementedHandler::new(method_id, name)),
         );
     }
 }

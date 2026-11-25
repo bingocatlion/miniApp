@@ -1871,6 +1871,7 @@ mod tests {
                                         date: 0,
                                         seq: 0,
                                         unread_count: 0,
+                                        ..Default::default()
                                     },
                                 )),
                             }),
@@ -2000,6 +2001,7 @@ mod tests {
                                         date: 0,
                                         seq: 0,
                                         unread_count: 0,
+                                        ..Default::default()
                                     },
                                 )),
                             }),

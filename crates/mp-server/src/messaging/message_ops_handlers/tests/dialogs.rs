@@ -2554,6 +2554,7 @@ fn messages_toggle_dialog_pin_writes_difference_update() {
                 date: 0,
                 qts: 0,
                 qts_limit: None,
+                ..Default::default()
             },
         )
         .expect("getDifference should recover pin update");
@@ -2824,6 +2825,7 @@ fn messages_reorder_pinned_dialogs_writes_difference_update() {
                 date: 0,
                 qts: 0,
                 qts_limit: None,
+                ..Default::default()
             },
         )
         .expect("getDifference should recover pinned dialogs update");
@@ -3196,6 +3198,7 @@ fn folders_edit_peer_folders_writes_update_and_updates_dialog_folder() {
                 date: 0,
                 qts: 0,
                 qts_limit: None,
+                ..Default::default()
             },
         )
         .expect("getDifference should recover folder peers update");
@@ -3446,6 +3449,7 @@ fn messages_mark_dialog_unread_writes_difference_update() {
                 date: 0,
                 qts: 0,
                 qts_limit: None,
+                ..Default::default()
             },
         )
         .expect("getDifference should recover unread mark update");
@@ -3499,6 +3503,7 @@ fn messages_mark_dialog_unread_writes_difference_update() {
                 date: 0,
                 qts: 0,
                 qts_limit: None,
+                ..Default::default()
             },
         )
         .expect("getDifference should recover clear unread mark update");

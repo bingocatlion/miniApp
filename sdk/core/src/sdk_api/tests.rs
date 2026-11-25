@@ -454,6 +454,7 @@ fn enqueue_updates_initialize_responses(rpc_impl: &Arc<MockRpcTransport>) {
                     date: 1_700_200_001,
                     seq: 3,
                     unread_count: 0,
+                    ..Default::default()
                 },
             )),
         }),
@@ -499,6 +500,7 @@ fn difference_state(pts: i32, qts: i32, date: i32, seq: i32) -> UpdatesState {
                 date,
                 seq,
                 unread_count: 0,
+                ..Default::default()
             },
         )),
     }
@@ -535,6 +537,7 @@ fn encode_difference_response_with_user_message(
                         chats: Vec::new(),
                         users: Vec::new(),
                         state: Some(difference_state(pts, qts, date, seq)),
+                        ..Default::default()
                     },
                 ),
             ),

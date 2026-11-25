@@ -185,6 +185,7 @@ async fn indexeddb_difference_new_messages_close_message_holes() {
                     chats: vec![],
                     users: vec![],
                     state: None,
+                    ..Default::default()
                 },
             ),
         ),

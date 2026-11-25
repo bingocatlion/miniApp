@@ -98,6 +98,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         }
     }
 

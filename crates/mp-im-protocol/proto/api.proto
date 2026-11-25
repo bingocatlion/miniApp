@@ -5951,6 +5951,9 @@ message UpdatesGetDifferenceRequest {
   int32 date = 4; // 中文说明：字段 date。
   int32 qts = 5; // 中文说明：字段 qts。
   optional int32 qts_limit = 6; // optional (flags.2)
+  // v2 account state position and page limit.
+  int64 seq = 7;
+  optional int32 seq_limit = 8;
 }
 
 // 中文说明：UpdatesGetDifferenceResponse消息。

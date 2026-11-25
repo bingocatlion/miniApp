@@ -27,6 +27,7 @@ fn difference_request_from_zero() -> UpdatesGetDifferenceRequest {
         date: 0,
         qts: 0,
         qts_limit: None,
+        ..Default::default()
     }
 }
 

@@ -599,6 +599,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         let response = handler
             .handle(&context_for_user(user_id), &request.encode_to_vec())
@@ -628,6 +629,7 @@ mod tests {
             date: snapshot.date as i32,
             qts: snapshot.qts as i32,
             qts_limit: None,
+            ..Default::default()
         };
         let response = handler
             .handle(&context_for_user(user_id), &request.encode_to_vec())
@@ -666,6 +668,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         let response = handler
             .handle(&context_for_user(user_id), &request.encode_to_vec())
@@ -701,6 +704,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         let response = handler
             .handle(&context_for_user(user_id), &request.encode_to_vec())
@@ -725,6 +729,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         let err = handler
             .handle(&context_for_user(42), &bad_timestamp.encode_to_vec())
@@ -744,6 +749,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         let err = handler
             .handle(&context_for_user(42), &bad_limit.encode_to_vec())
@@ -771,6 +777,7 @@ mod tests {
             date: i32::MAX,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         let err = handler
             .handle(&context_for_user(user_id), &request.encode_to_vec())
@@ -808,6 +815,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         let response = handler
             .handle(&context_for_user(user_id), &request.encode_to_vec())
@@ -851,6 +859,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         let response = handler
             .handle(&context_for_user(user_id), &request.encode_to_vec())
@@ -888,6 +897,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         let response = handler
             .handle(&context_for_user(user_id), &request.encode_to_vec())
@@ -923,6 +933,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: Some(10),
+            ..Default::default()
         };
         let response = handler
             .handle(&context_for_user(user_id), &request.encode_to_vec())
@@ -965,6 +976,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: Some(10),
+            ..Default::default()
         };
         let response = handler
             .handle(&context_for_user(user_id), &request.encode_to_vec())
@@ -1014,6 +1026,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: Some(10),
+            ..Default::default()
         };
         let response = handler
             .handle(
@@ -1062,6 +1075,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: Some(10),
+            ..Default::default()
         };
         let response_d1 = handler
             .handle(
@@ -1128,6 +1142,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: Some(10),
+            ..Default::default()
         };
         let response = handler
             .handle(
@@ -1191,6 +1206,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: Some(10),
+            ..Default::default()
         };
         let response = handler
             .handle(
@@ -1254,6 +1270,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: Some(10),
+            ..Default::default()
         };
         let response = handler
             .handle(
@@ -1334,6 +1351,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: Some(10),
+            ..Default::default()
         };
         let response = handler
             .handle(
@@ -1375,6 +1393,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: Some(3),
+            ..Default::default()
         };
         let response = handler
             .handle(
@@ -1416,6 +1435,7 @@ mod tests {
             date: 0,
             qts: snapshot.qts as i32 + 1,
             qts_limit: None,
+            ..Default::default()
         };
         let err = handler
             .handle(&context_for_user(user_id), &request.encode_to_vec())
@@ -1444,6 +1464,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         let err = handler
             .handle(&context_for_user(user_id), &request.encode_to_vec())
@@ -1479,6 +1500,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: None,
+            ..Default::default()
         };
         let response = handler
             .handle(&context_for_user(user_id), &request.encode_to_vec())

@@ -1178,6 +1178,7 @@ fn run_updates_slow_difference_request() {
         date: 0,
         qts: 0,
         qts_limit: None,
+        ..Default::default()
     };
 
     handler

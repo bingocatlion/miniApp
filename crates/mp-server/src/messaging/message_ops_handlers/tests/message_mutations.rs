@@ -592,6 +592,7 @@ fn messages_delete_messages_writes_update_delete_messages_to_difference() {
                 date: 0,
                 qts: 0,
                 qts_limit: None,
+                ..Default::default()
             },
         )
         .expect("getDifference should include delete update");
@@ -722,6 +723,7 @@ fn messages_delete_messages_revoke_fanouts_private_peer_delete_update() {
                 date: 0,
                 qts: 0,
                 qts_limit: None,
+                ..Default::default()
             },
         )
         .expect("peer getDifference should include revoke delete update");
@@ -860,6 +862,7 @@ fn messages_delete_messages_revoke_fanouts_chat_member_delete_update() {
                 date: 0,
                 qts: 0,
                 qts_limit: None,
+                ..Default::default()
             },
         )
         .expect("chat peer getDifference should include revoke delete update");
@@ -986,6 +989,7 @@ fn messages_delete_messages_rejects_non_chat_participant() {
                 date: 0,
                 qts: 0,
                 qts_limit: None,
+                ..Default::default()
             },
         )
         .expect("getDifference should remain empty for rejected delete");
@@ -1077,6 +1081,7 @@ fn messages_delete_messages_rejects_unrelated_private_message_without_dialog() {
                 date: 0,
                 qts: 0,
                 qts_limit: None,
+                ..Default::default()
             },
         )
         .expect("getDifference should remain empty for rejected delete");
@@ -1187,6 +1192,7 @@ fn messages_delete_messages_is_idempotent_for_repeated_ids() {
                 date: 0,
                 qts: 0,
                 qts_limit: None,
+                ..Default::default()
             },
         )
         .expect("getDifference should include only one delete update");
@@ -1487,6 +1493,7 @@ fn channels_delete_messages_writes_l3_and_recovers_via_get_channel_difference() 
                 date: 0,
                 qts: 0,
                 qts_limit: None,
+                ..Default::default()
             },
         )
         .expect("getDifference should include account dialog state only");
@@ -1658,6 +1665,7 @@ fn channels_delete_messages_does_not_fanout_channel_delete_update_to_user_pts() 
                 date: 0,
                 qts: 0,
                 qts_limit: None,
+                ..Default::default()
             },
         )
         .expect("channel peer getDifference should not include channel delete update");

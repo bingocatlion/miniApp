@@ -287,6 +287,7 @@ mod tests {
                     date: 0,
                     qts: 0,
                     qts_limit: Some(pts_limit),
+                    ..Default::default()
                 },
             }
         }

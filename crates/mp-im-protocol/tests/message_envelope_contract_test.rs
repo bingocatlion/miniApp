@@ -150,3 +150,40 @@ fn upstream_envelope_and_legacy_state_bytes_round_trip() {
     );
     assert_eq!(state.encode_to_vec(), state_bytes);
 }
+
+/// Verifies the source schema's additive fields for getting a sync difference.
+#[test]
+fn envelope_v2_sync_fields_extend_the_legacy_difference() {
+    let schema = FileDescriptorSet::decode(SCHEMA).unwrap();
+    let request = message(&schema, "UpdatesGetDifferenceRequest");
+    field(request, "seq", 7, Type::Int64);
+    assert!(field(request, "seq_limit", 8, Type::Int32).proto3_optional());
+    field(request, "pts", 1, Type::Int32);
+    field(request, "qts", 5, Type::Int32);
+
+    for name in ["UpdatesDifferenceCtor", "UpdatesDifferenceSliceCtor"] {
+        let payload = message(&schema, name);
+        for (field_name, tag, proto_type) in [
+            ("state_entries", 10, "StateEntry"),
+            ("qts_entries", 11, "QtsEntry"),
+            ("channel_hints", 13, "UpdateChannelTooLongCtor"),
+        ] {
+            let entry = field(payload, field_name, tag, Type::Message);
+            assert_eq!(entry.label(), Label::Repeated);
+            assert_eq!(entry.type_name(), format!(".im.protocol.{proto_type}"));
+        }
+        field(payload, "key_counts", 12, Type::Message);
+        field(payload, "channel_hints_truncated", 14, Type::Bool);
+    }
+    let too_long = message(&schema, "UpdatesDifferenceTooLongCtor");
+    field(too_long, "pts", 1, Type::Int32);
+    field(too_long, "pts_too_long", 10, Type::Bool);
+    field(too_long, "seq_too_long", 11, Type::Bool);
+    field(too_long, "state", 12, Type::Message);
+    field(
+        message(&schema, "UpdatesStateCtor"),
+        "has_im_state",
+        6,
+        Type::Bool,
+    );
+}

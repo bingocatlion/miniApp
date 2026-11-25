@@ -716,6 +716,7 @@ mod tests {
                 date,
                 seq,
                 unread_count: 0,
+                ..Default::default()
             })),
         }
     }
@@ -733,6 +734,7 @@ mod tests {
                     chats: vec![],
                     users: vec![],
                     state: Some(state_with_qts(11, 4, 3, 30)),
+                    ..Default::default()
                 },
             )),
         };
@@ -759,6 +761,7 @@ mod tests {
                     chats: vec![],
                     users: vec![],
                     intermediate_state: Some(state(6, 2, 40)),
+                    ..Default::default()
                 },
             )),
         };
@@ -776,7 +779,10 @@ mod tests {
         let mut machine = UpdateStateMachine::new();
         let diff = UpdatesDifference {
             kind: Some(updates_difference::Kind::UpdatesDifferenceTooLong(
-                UpdatesDifferenceTooLongCtor { pts: 77 },
+                UpdatesDifferenceTooLongCtor {
+                    pts: 77,
+                    ..Default::default()
+                },
             )),
         };
 
@@ -799,6 +805,7 @@ mod tests {
                         chats: vec![],
                         users: vec![],
                         state: Some(state(5, 2, 50)),
+                        ..Default::default()
                     },
                 )),
             }),
@@ -920,6 +927,7 @@ mod tests {
                         chats: vec![],
                         users: vec![],
                         intermediate_state: Some(state(1, 1, 20)),
+                        ..Default::default()
                     },
                 )),
             }),
@@ -945,6 +953,7 @@ mod tests {
                         chats: vec![],
                         users: vec![],
                         state: Some(state(2, 2, 30)),
+                        ..Default::default()
                     },
                 )),
             }),

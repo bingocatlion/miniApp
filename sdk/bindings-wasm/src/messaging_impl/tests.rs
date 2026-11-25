@@ -206,8 +206,10 @@ mod tests {
                                 date: 1_700_100_200,
                                 seq: 1,
                                 unread_count: 0,
+                                ..Default::default()
                             })),
                         }),
+                        ..Default::default()
                     },
                 )),
             }),
@@ -232,8 +234,10 @@ mod tests {
                                 date: 1_700_100_000,
                                 seq: 0,
                                 unread_count: 0,
+                                ..Default::default()
                             })),
                         }),
+                        ..Default::default()
                     },
                 )),
             }),
@@ -1219,6 +1223,7 @@ mod tests {
                     chats: vec![],
                     users: vec![],
                     state: None,
+                    ..Default::default()
                 },
             )),
         };

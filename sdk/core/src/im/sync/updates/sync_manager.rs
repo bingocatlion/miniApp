@@ -431,6 +431,7 @@ impl UpdatesSyncManager {
                     date: snapshot.date,
                     qts: snapshot.qts,
                     qts_limit: None,
+                    ..Default::default()
                 };
 
                 let payload = request.encode_to_vec();
@@ -996,6 +997,7 @@ fn local_state_to_proto(local: LocalUpdatesState) -> UpdatesState {
             date: local.date,
             seq: local.seq,
             unread_count: 0,
+            ..Default::default()
         })),
     }
 }
@@ -1714,7 +1716,10 @@ mod tests {
         UpdatesGetDifferenceResponse {
             result: Some(UpdatesDifference {
                 kind: Some(updates_difference::Kind::UpdatesDifferenceTooLong(
-                    UpdatesDifferenceTooLongCtor { pts },
+                    UpdatesDifferenceTooLongCtor {
+                        pts,
+                        ..Default::default()
+                    },
                 )),
             }),
         }
@@ -1792,6 +1797,7 @@ mod tests {
                 date,
                 seq,
                 unread_count: 0,
+                ..Default::default()
             })),
         }
     }
@@ -1895,6 +1901,7 @@ mod tests {
                         chats: vec![],
                         users: vec![],
                         state: Some(difference_state(pts, qts, date, seq)),
+                        ..Default::default()
                     },
                 )),
             }),
@@ -1924,6 +1931,7 @@ mod tests {
                         chats: vec![],
                         users: vec![],
                         state: Some(difference_state(pts, qts, date, seq)),
+                        ..Default::default()
                     },
                 )),
             }),
@@ -1957,6 +1965,7 @@ mod tests {
                         chats: vec![],
                         users: vec![],
                         state: Some(difference_state(pts, qts, date, seq)),
+                        ..Default::default()
                     },
                 )),
             }),
@@ -1997,6 +2006,7 @@ mod tests {
                         chats: vec![],
                         users: vec![],
                         state: Some(difference_state(pts, qts, date, seq)),
+                        ..Default::default()
                     },
                 )),
             }),
@@ -2015,6 +2025,7 @@ mod tests {
                         chats: vec![],
                         users: vec![],
                         intermediate_state: Some(difference_state(pts, qts, date, seq)),
+                        ..Default::default()
                     },
                 )),
             }),
@@ -2440,6 +2451,7 @@ mod tests {
                             chats: vec![],
                             users: vec![],
                             state: Some(difference_state(11, 5, 123, 9)),
+                            ..Default::default()
                         },
                     )),
                 }),
@@ -2510,6 +2522,7 @@ mod tests {
                             chats: vec![],
                             users: vec![],
                             intermediate_state: Some(difference_state(11, 8, 124, 10)),
+                            ..Default::default()
                         },
                     )),
                 }),
@@ -2525,6 +2538,7 @@ mod tests {
                             chats: vec![],
                             users: vec![],
                             state: Some(difference_state(11, 8, 124, 10)),
+                            ..Default::default()
                         },
                     )),
                 }),
@@ -2723,6 +2737,7 @@ mod tests {
                             chats: vec![],
                             users: vec![],
                             state: Some(difference_state(0, 9, 1_700_000_669, 1)),
+                            ..Default::default()
                         },
                     )),
                 }),

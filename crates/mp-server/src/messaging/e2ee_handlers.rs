@@ -2210,6 +2210,7 @@ mod tests {
                     date: 0,
                     qts: 0,
                     qts_limit: Some(10),
+                    ..Default::default()
                 }
                 .encode_to_vec(),
             )

@@ -97,6 +97,7 @@ pub async fn get_admin_updates_diagnostic_state(
                 date: query.date.unwrap_or(0),
                 qts: query.qts.unwrap_or(0),
                 qts_limit: query.qts_limit,
+                ..Default::default()
             };
             match updates_manager.compute_get_difference(
                 state.app_id,

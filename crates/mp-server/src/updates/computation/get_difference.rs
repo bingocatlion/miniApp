@@ -48,6 +48,7 @@ mod tests {
             qts_limit: Some(100),
             date: 100,
             pts_limit: Some(100),
+            ..Default::default()
         }
     }
 

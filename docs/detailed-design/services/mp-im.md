@@ -104,7 +104,7 @@ Rust 服务端和 SDK 使用 `mp-im-protocol` 生成的共享类型。信封、�
 | `messages.getInbox` | 820002 | `MessagesGetInboxRequest` → `MessagesGetInboxResponse` |
 | `messages.ackInbox` | 820003 | `MessagesAckInboxRequest` → `MessagesAckInboxResponse` |
 
-`UkUpdate.kind` 的 860–864 分别携带消息、频道消息、设备收件箱、账号状态与清除对话更新。v2 的 `pts`、`seq`、`qts`、`conv_seq` 为 64 位。F5 9.1 交付编码契约。方法启用取决于宿主身份接入、同步存储、收发事务和客户端联调。
+`UkUpdate.kind` 的 860–864 分别携带消息、频道消息、设备收件箱、账号状态与清除对话更新。v2 的 `pts`、`seq`、`qts`、`conv_seq` 为 64 位。`updates.getDifference` 已追加账号位点和设备收件箱响应字段，V1 请求仍走既有同步路径。三条 v2 方法在启用前经网关认证，已认证请求返回 501。宿主能力协商随同步存储、收发事务与客户端联调完成后启用。
 
 运行 `cargo run -p mp-im-protocol --example message_envelope` 可编码并读回一个明文 DM 批次，输出方法号 820001。
 

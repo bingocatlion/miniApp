@@ -496,6 +496,7 @@ mod tests {
             date: 0,
             qts: 0,
             qts_limit: Some(100),
+            ..Default::default()
         };
         let difference = compute_get_difference_with_fetchers(
             &request,

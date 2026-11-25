@@ -1055,6 +1055,7 @@ fn apply_persisted_state_to_runtime(
                 date: persisted.date.max(0),
                 seq: persisted.seq.max(0),
                 unread_count: 0,
+                ..Default::default()
             },
         )),
     };
@@ -2504,6 +2505,7 @@ async fn sync_runtime_updates_difference(
             date: snapshot.date.max(0),
             qts: snapshot.qts.max(0),
             qts_limit: None,
+            ..Default::default()
         };
         let response = match session.updates_get_difference(request).await {
             Ok(value) => value,
@@ -2567,6 +2569,7 @@ async fn preflight_wasm_private_e2ee_runtime_difference(
         date: snapshot.date.max(0),
         qts: snapshot.qts.max(0),
         qts_limit: None,
+        ..Default::default()
     };
     let response = session
         .updates_get_difference(request)

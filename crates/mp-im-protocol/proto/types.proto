@@ -16081,6 +16081,12 @@ message UpdatesDifferenceCtor {
   repeated Chat chats = 4; // 中文说明：字段 chats。
   repeated User users = 5; // 中文说明：字段 users。
   UpdatesState state = 6; // 中文说明：字段 state。
+  // v2 state and device queues accompany the pts updates.
+  repeated StateEntry state_entries = 10;
+  repeated QtsEntry qts_entries = 11;
+  E2eeKeyCounts key_counts = 12;
+  repeated UpdateChannelTooLongCtor channel_hints = 13;
+  bool channel_hints_truncated = 14;
 }
 
 // UK: updates.differenceSlice#a8fb1981 = updates.Difference
@@ -16092,12 +16098,22 @@ message UpdatesDifferenceSliceCtor {
   repeated Chat chats = 4; // 中文说明：字段 chats。
   repeated User users = 5; // 中文说明：字段 users。
   UpdatesState intermediate_state = 6; // 中文说明：字段 intermediate_state。
+  // v2 state and device queues through the intermediate position.
+  repeated StateEntry state_entries = 10;
+  repeated QtsEntry qts_entries = 11;
+  E2eeKeyCounts key_counts = 12;
+  repeated UpdateChannelTooLongCtor channel_hints = 13;
+  bool channel_hints_truncated = 14;
 }
 
 // UK: updates.differenceTooLong#4afe8f6d = updates.Difference
 // 中文说明：UpdatesDifferenceTooLongCtor消息。
 message UpdatesDifferenceTooLongCtor {
   int32 pts = 1; // 中文说明：字段 pts。
+  // v2 identifies the expired queues and positions to restart from.
+  bool pts_too_long = 10;
+  bool seq_too_long = 11;
+  SyncState state = 12;
 }
 
 // UK type: updates.Difference
@@ -16120,6 +16136,7 @@ message UpdatesStateCtor {
   int32 date = 3; // 中文说明：字段 date。
   int32 seq = 4; // 中文说明：字段 seq。
   int32 unread_count = 5; // 中文说明：字段 unread_count。
+  bool has_im_state = 6;
 }
 
 // UK type: updates.State

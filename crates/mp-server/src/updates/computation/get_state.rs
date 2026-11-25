@@ -58,6 +58,7 @@ pub fn build_updates_state_from_computed(computed: ComputedGetState) -> UpdatesS
             date: computed.state.date,
             seq: clamp_i64_to_i32(computed.state.seq),
             unread_count: computed.unread_count,
+            ..Default::default()
         })),
     }
 }

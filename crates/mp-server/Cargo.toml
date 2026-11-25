@@ -519,6 +519,10 @@ name = "updates_async_difference_test"
 required-features = ["im"]
 
 [[test]]
+name = "message_envelope_runtime_contract_test"
+required-features = ["im"]
+
+[[test]]
 name = "updates_postgres_migration_contract_test"
 required-features = ["im"]
 
