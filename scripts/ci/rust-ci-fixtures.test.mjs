@@ -35,6 +35,13 @@ test('the IM feature combinations run RPC contracts and the default server exclu
   assert.match(section, /if: matrix\.name == 'default'\s+run: \|\s+deps=\$\(cargo tree --locked -p mp-server .*\)\s+if grep -q '\^mp-im-protocol '/);
 });
 
+test('the IM feature gate runs peer certificate fixtures and mailbox cleanup on PostgreSQL', () => {
+  const section = job('test-features');
+  assert.match(section, /name: Run IM P2P PostgreSQL contracts\s+if: matrix\.name == 'im'/);
+  assert.match(section, /scripts\/migrate\/test-env\.sh run -- scripts\/test\/run-cargo-test-strict\.sh --label im-p2p-postgres/);
+  assert.match(section, /--test p2p_peer_certificate_postgres_contract_test --test p2p_mailbox_postgres_test/);
+});
+
 test('analytics parity provisions both stores and runs strict integration contracts', () => {
   const section = job('analytics-parity');
   assert.match(section, /docker compose --profile analytics up -d --wait .*clickhouse/);

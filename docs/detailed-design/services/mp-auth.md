@@ -111,6 +111,8 @@ let checked = certificate.verify(&trusted_issuer_key, tenant_ref, host_ref, now_
 checked.verify_possession(challenge, &device_signature)?;
 ```
 
+`mp_kernel::device_certificate` 暴露公共验签接口。Rust 调用方用 `SignedDeviceCertificate::decode` 解析传输格式，以 `payload.claims().kid` 从平台 JWKS 选择可信公钥，再用 `verify` 校验签名、时间窗、租户和宿主。`VerifiedDeviceCertificate::verify_possession` 校验设备持钥证明，`DeviceCertificateStatusService::status` 从服务端返回最新在线状态。共享样本给出校验时钟、平台公钥、目标租户与宿主、端点签名，以及有效、过期、跨宿主、签名被篡改四份证书。样本来自固定测试材料。 [证书契约样本](../../contracts/fixtures/device-certificate-vectors.json)
+
 显式轮换通过 `DeviceCertificateKeyRepository::activate` 保存当前验证公钥，旧公钥记录退役时间。`verification_keys` 提供当前公钥和退役后 24 小时内的旧公钥。每个公钥可通过 `public_jwk` 转成适合发布的 OKP JWK，包含 `kid`、`crv`、`x` 和签名用途。`alg` 使用 `Ed25519`。 [RFC 9864](https://www.rfc-editor.org/rfc/rfc9864.html#section-2.2)
 
 ## 5. Authorize（`POST /oauth2/authorize`）

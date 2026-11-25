@@ -172,4 +172,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 ## 2026-11-26 · P2P 迁移门禁复核
 
 - 真实迁移树上的门禁误报 core 0046 的 `p2p_disabled`。缩小规则后，策略字段通过，同一文件出现 P2P 建表语句仍会失败。11 项 Node 契约、118 个迁移文件的锁和仓库扫描通过。 [BF-20261126-08](../bugfix/BugFix-20261126-p2p-migration-policy-flag.md)
+
+## 2026-11-26 · F3 共享证书契约接入
+
+- P2P 注册以 F3 提供的四份公开证书样本验收，保留篡改设备与用户映射、错误端点证明、策略变更及吊销覆盖。证书与邮箱 PostgreSQL 契约本地严格命令 7 项通过，Rust CI 的 IM feature job 已配置这两个目标。远端 Rust workflow 当前停用。F5 保持 12/58。 [证书样本](../contracts/fixtures/device-certificate-vectors.json)
 - f3 7.1 已交付设备密钥、日分区会话仓储和 R4 撤销事务。正式凭据签发的设备会话 HTTP 流程仍由 f3 7.5 至 7.7 跟踪。

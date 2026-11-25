@@ -125,7 +125,7 @@
   - PG17 只读连接验收 R4、R5、同一用户重绑与吊销命中计数。已验证缓存在撤销后第 4 秒仍可复用，到第 5 秒重查并拒绝。
   - 物理 PG17 副本回放追平时从副本读取。暂停回放后，缓存到期的 R4 查询回主库并返回 `revoked`。
 - [ ] 10.4 向 f5 交付证书 fixture（有效 / 过期 / 跨宿主 / 篡改四类）与 `mp-identity` 的公开接口文档；依赖：f5 任务 7.2（P2P 对等端注册的证书校验实现）；验证：f5 对 fixture 的校验测试在 CI 通过
-  - 2026-11-26 F5 的 PG17 注册契约用实际平台密钥覆盖四类证书。接口示例见 mp-im 服务设计。CI 验收继续跟踪。
+  - 2026-11-26 F5 的 PG17 注册契约与公共验签接口均读取 `docs/contracts/fixtures/device-certificate-vectors.json` 的有效、过期、跨宿主、篡改样本。公开接口说明见 mp-auth 服务设计。已接入 `test-features (im)`，本地严格命令 7 项通过，远端 Rust workflow 当前为 `disabled_manually`，CI 验收继续跟踪。
 
 ## 11. 清单令牌与清单（第 9 周，BE2）
 - [ ] 11.1 实现 `ManifestToken` 中间件（`mp:mt:{hash}` 60s 正缓存、3404 五种 reason、3403、`last_used_at` 每分钟一次、忽略 `ts&sign`）；验证：MF-08 通过，MF-09 按 3404 断言（见 design.md 冲突说明）

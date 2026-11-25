@@ -5,7 +5,7 @@ mod pg_test_db;
 
 use std::sync::Arc;
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Utc};
 use diesel::{
     connection::SimpleConnection,
     r2d2::{ConnectionManager, Pool},
@@ -24,8 +24,8 @@ use im_protocol::{
 };
 use mp_kernel::{
     device_certificate::{
-        DeviceCertificateClaims, DeviceCertificatePayload, SignedDeviceCertificate,
-        DEVICE_CERTIFICATE_VERSION,
+        DeviceCertificateClaims, DeviceCertificatePayload, DeviceCertificateVerificationError,
+        SignedDeviceCertificate,
     },
     ids::PublicIdKind,
 };
@@ -49,6 +49,7 @@ use mp_server::{
     worker::Clock,
 };
 use prost::Message;
+use serde::Deserialize;
 use uuid::Uuid;
 
 struct FixedClock(DateTime<Utc>);
@@ -57,6 +58,80 @@ impl Clock for FixedClock {
     /// Keeps signed and online status checks in the same deterministic window.
     fn now(&self) -> DateTime<Utc> {
         self.0
+    }
+}
+
+#[derive(Deserialize)]
+struct CertificateVectors {
+    verify_at: i64,
+    issuer_public_key_hex: String,
+    tenant_ref: String,
+    host_ref: String,
+    endpoint_id: String,
+    endpoint_signature_hex: String,
+    certificates: CertificateCases,
+}
+
+#[derive(Deserialize)]
+struct CertificateCases {
+    valid: String,
+    expired: String,
+    cross_host: String,
+    tampered: String,
+}
+
+/// Loads the four public certificates shared by F3 and P2P consumers.
+fn shared_certificate_vectors() -> CertificateVectors {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/contracts/fixtures/device-certificate-vectors.json");
+    let body = std::fs::read_to_string(path).expect("shared device certificate fixture");
+    serde_json::from_str(&body).expect("parse device certificate fixture")
+}
+
+/// Confirms the fixture's signature, time, host scope and key possession through the public API.
+#[test]
+fn should_verify_the_shared_device_certificate_vectors() {
+    use DeviceCertificateVerificationError::{Scope, Signature, Time};
+
+    let vectors = shared_certificate_vectors();
+    let public_key = hex::decode(vectors.issuer_public_key_hex)
+        .unwrap()
+        .try_into()
+        .unwrap();
+    let endpoint_signature = hex::decode(vectors.endpoint_signature_hex)
+        .unwrap()
+        .try_into()
+        .unwrap();
+    let valid = SignedDeviceCertificate::decode(&vectors.certificates.valid).unwrap();
+    let verified = valid
+        .verify(
+            &public_key,
+            &vectors.tenant_ref,
+            &vectors.host_ref,
+            vectors.verify_at,
+        )
+        .unwrap();
+    verified
+        .verify_possession(vectors.endpoint_id.as_bytes(), &endpoint_signature)
+        .unwrap();
+
+    for (encoded, expected) in [
+        (vectors.certificates.expired, Time),
+        (vectors.certificates.cross_host, Scope),
+        (vectors.certificates.tampered, Signature),
+    ] {
+        let certificate = SignedDeviceCertificate::decode(&encoded).unwrap();
+        assert_eq!(
+            certificate
+                .verify(
+                    &public_key,
+                    &vectors.tenant_ref,
+                    &vectors.host_ref,
+                    vectors.verify_at
+                )
+                .err(),
+            Some(expected),
+        );
     }
 }
 
@@ -75,15 +150,22 @@ fn sign_certificate(
 fn should_require_live_platform_proof_before_writing_the_peer() {
     let url = pg_test_db::fresh_database_url("certified_im_peer");
     let mut owner = PgConnection::establish(&url).unwrap();
-    let tenant = Uuid::now_v7();
-    let host = Uuid::now_v7();
-    let user = Uuid::now_v7();
-    let device = Uuid::now_v7();
-    let now = DateTime::from_timestamp(Utc::now().timestamp(), 0).unwrap();
+    let vectors = shared_certificate_vectors();
+    let certificate = vectors.certificates.valid;
+    let decoded = SignedDeviceCertificate::decode(&certificate).unwrap();
+    let claims = decoded.payload.claims().clone();
+    let tenant = Uuid::from_u128(PublicIdKind::Tenant.decode(&vectors.tenant_ref).unwrap());
+    let host = Uuid::from_u128(PublicIdKind::Host.decode(&vectors.host_ref).unwrap());
+    let user = Uuid::from_u128(PublicIdKind::EndUser.decode(&claims.user_ref).unwrap());
+    let device = Uuid::from_u128(
+        PublicIdKind::DeviceKey
+            .decode(&claims.device_key_ref)
+            .unwrap(),
+    );
+    let now = DateTime::from_timestamp(vectors.verify_at, 0).unwrap();
     let role = format!("p2p_cert_{}", Uuid::new_v4().simple());
-    let user_ref = PublicIdKind::EndUser.encode(user.as_u128());
-    let device_signer = SigningKey::from_bytes(&[0x51; 32]);
-    let device_public = hex::encode(device_signer.verifying_key().as_bytes());
+    let user_ref = &claims.user_ref;
+    let device_public = hex::encode(claims.public_key);
     owner.batch_execute(&format!(
         "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
          GRANT ab_im_app TO {role};
@@ -107,19 +189,11 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
         now,
     )
     .unwrap();
-    let claims = DeviceCertificateClaims {
-        version: DEVICE_CERTIFICATE_VERSION,
-        serial: [0x48; 16],
-        tenant_ref: PublicIdKind::Tenant.encode(tenant.as_u128()),
-        host_ref: PublicIdKind::Host.encode(host.as_u128()),
-        device_key_ref: PublicIdKind::DeviceKey.encode(device.as_u128()),
-        user_ref,
-        public_key: device_signer.verifying_key().to_bytes(),
-        not_before: (now - Duration::seconds(5)).timestamp(),
-        not_after: (now + Duration::minutes(5)).timestamp(),
-        kid,
-    };
-    let certificate = sign_certificate(&signer, claims.clone()).encode().unwrap();
+    assert_eq!(kid, claims.kid);
+    assert_eq!(
+        hex::encode(signer.verifying_key().as_bytes()),
+        vectors.issuer_public_key_hex
+    );
     let mut restricted = reqwest::Url::parse(&url).unwrap();
     restricted.set_username(&role).unwrap();
     restricted.set_password(None).unwrap();
@@ -162,8 +236,8 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
             .method_id(method_id)
             .build()
     };
-    let endpoint = "bound-endpoint";
-    let signature = device_signer.sign(endpoint.as_bytes()).to_bytes();
+    let endpoint = vectors.endpoint_id.as_str();
+    let signature = hex::decode(vectors.endpoint_signature_hex).unwrap();
     let request = |device_cert, endpoint_sig: &[u8], app_id| {
         P2pPeerRegisterRequest {
             peer: Some(P2pDevicePeer {
@@ -193,15 +267,6 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
     )
     .encode()
     .unwrap();
-    let other_host = sign_certificate(
-        &signer,
-        DeviceCertificateClaims {
-            host_ref: PublicIdKind::Host.encode(Uuid::new_v4().as_u128()),
-            ..claims.clone()
-        },
-    )
-    .encode()
-    .unwrap();
     let other_user = sign_certificate(
         &signer,
         DeviceCertificateClaims {
@@ -211,23 +276,21 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
     )
     .encode()
     .unwrap();
-    let expired = sign_certificate(
-        &signer,
-        DeviceCertificateClaims {
-            not_after: (now - Duration::seconds(1)).timestamp(),
-            ..claims.clone()
-        },
-    )
-    .encode()
-    .unwrap();
-    let mut tampered = sign_certificate(&signer, claims.clone());
-    tampered.signature[0] ^= 1;
     let denied = [
         (tenant, request(other_device, &signature, 401)),
-        (tenant, request(other_host, &signature, 401)),
+        (
+            tenant,
+            request(vectors.certificates.cross_host, &signature, 401),
+        ),
         (tenant, request(other_user, &signature, 401)),
-        (tenant, request(expired, &signature, 401)),
-        (tenant, request(tampered.encode().unwrap(), &signature, 401)),
+        (
+            tenant,
+            request(vectors.certificates.expired, &signature, 401),
+        ),
+        (
+            tenant,
+            request(vectors.certificates.tampered, &signature, 401),
+        ),
         (tenant, request(certificate.clone(), &[0x11; 64], 401)),
         (tenant, request(certificate.clone(), &signature, 402)),
         (

@@ -152,6 +152,12 @@ jobs:
             echo 'mp-im-protocol is present in the default mp-server dependency graph' >&2
             exit 1
           fi
+      - name: Run IM P2P PostgreSQL contracts
+        if: matrix.name == 'im'
+        run: |
+          scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label im-p2p-postgres -- \
+            cargo test --locked -p mp-server --features im \
+            --test p2p_peer_certificate_postgres_contract_test --test p2p_mailbox_postgres_test -- --nocapture --test-threads=1
       - name: Lint the full mp-server feature combination
         if: matrix.name == 'all'
         run: cargo clippy --locked -p mp-server --all-features -- -D warnings
