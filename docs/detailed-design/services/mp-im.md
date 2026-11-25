@@ -183,4 +183,16 @@ pub enum ModerationVerdict { Allow, Block { reason: String }, Review }
 
 P2P 在基座版 F 运行态可用：服务端 `p2p/**`、`messaging/p2p_*` 处理器保留在 feature `im` 下；`p2p_peers`、`p2p_mailbox_items` 由 0100+ `ab_im_p2p` 迁移在 `ab_im` 重建并加租户隔离；设备证书校验见 OpenSpec `f3-identity-base` 的 `identity/device-certificate`。行为规格以 OpenSpec `f5-im-p2p-runtime` 的 `p2p/peer-connectivity` 为准。
 
+### ICE 配置
+
+`p2p.callGetIceServers` 校验请求的宿主与账号是否匹配当前认证连接，返回 STUN 和 TURN 地址及 Unix 毫秒时间戳 `expires_at`。`P2P_CALL_ICE_TTL_SECONDS` 缺失、无效或使过期时间溢出时使用 600 秒。
+
+```env
+P2P_CALL_STUN_URLS=stun:stun.example.com:3478
+P2P_CALL_TURN_URLS=
+P2P_CALL_ICE_TTL_SECONDS=600
+```
+
+`P2P_CALL_TURN_URLS` 为空或只含逗号与空白时，响应的 TURN 地址、用户名和凭据均为空。配置有效 TURN 地址后，认证账号可取得 `P2P_CALL_TURN_USERNAME` 和 `P2P_CALL_TURN_CREDENTIAL` 对应的值。
+
 推送凭据接口 `tenant.host_apps.push_credentials.*` 由本模块实现（ADR-0001）。

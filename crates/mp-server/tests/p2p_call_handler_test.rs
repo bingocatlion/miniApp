@@ -1118,6 +1118,37 @@ fn p2p_call_rpc_returns_ice_servers_for_authenticated_account() {
 }
 
 #[test]
+fn p2p_call_rpc_suppresses_turn_credentials_and_falls_back_on_expiry_overflow() {
+    let _stun = EnvVarGuard::set("P2P_CALL_STUN_URLS", Some("stun:stun.example.com:3478"));
+    let _turn = EnvVarGuard::set("P2P_CALL_TURN_URLS", Some(" , "));
+    let _username = EnvVarGuard::set("P2P_CALL_TURN_USERNAME", Some("unused-user"));
+    let _credential = EnvVarGuard::set("P2P_CALL_TURN_CREDENTIAL", Some("unused-secret"));
+    let _ttl = EnvVarGuard::set("P2P_CALL_ICE_TTL_SECONDS", Some(&i64::MAX.to_string()));
+    let method = ApiMethodId::ApiP2pCallgeticeservers as i32;
+    let registry = registry(
+        MemoryP2pMailboxStore::default(),
+        P2pCallIceServerConfig::from_env(),
+    );
+    let request = P2pCallGetIceServersRequest {
+        app_id: 600,
+        account_id: 20,
+    };
+
+    let before = chrono::Utc::now().timestamp_millis();
+    let raw = registry
+        .handle_request(&context(20, 2001, method), method, &request.encode_to_vec())
+        .expect("ICE config with an unrepresentable TTL should use the default");
+    let after = chrono::Utc::now().timestamp_millis();
+    let response = P2pCallGetIceServersResponse::decode(raw.as_slice()).unwrap();
+
+    assert_eq!(response.stun_urls, vec!["stun:stun.example.com:3478"]);
+    assert!(response.turn_urls.is_empty());
+    assert!(response.turn_username.is_empty());
+    assert!(response.turn_credential.is_empty());
+    assert!((before + 600_000..=after + 600_000).contains(&response.expires_at));
+}
+
+#[test]
 fn p2p_call_rpc_allows_negative_tenant_app_request() {
     let method = ApiMethodId::ApiP2pCallrequest as i32;
     let registry = registry(MemoryP2pMailboxStore::default(), ice_config());

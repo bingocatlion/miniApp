@@ -72,7 +72,8 @@
 - [ ] 7.2 `p2p.peerRegister` 校验设备证书（签名、有效期、在线状态 `valid`、主体与连接一致）及 `endpoint_sig`；验证有效注册、签名无效、冒用证书三用例通过。依赖：f3 任务 10.1、10.2（设备证书签发与校验）
 - [ ] 7.3 发现范围：只返回同租户同 `im_app_id` 对等端并标注 `same_user`，过期记录不可见，租户禁用 `p2p` 拒绝；验证对应 4 个用例通过
 - [ ] 7.4 信令经协议服务转发并在转发前查询双方证书状态，信令 TTL 60s、状态保留 24h，离线目标入邮箱；验证 `p2p_call_handler_test` 扩展的 ringing / rejected / revoked / 过期用例通过
-- [ ] 7.5 `p2p.callGetIceServers` 读取 `P2P_CALL_*` 配置，未配 TURN 时清空凭据；验证 sanitized 用例通过
+- [x] 7.5 `p2p.callGetIceServers` 读取 `P2P_CALL_*` 配置，未配 TURN 时清空凭据；验证 sanitized 用例通过
+  - 2026-11-25 以认证 RPC 验证空地址及空白分隔符会清空 TURN 凭据，异常 TTL 回退到 600 秒。调用合同 18 项通过。
 - [ ] 7.6 邮箱：`mailboxPutBatch` 配额（每账号默认 100 MiB）、`mailboxPull` 默认 100 上限 500、`mailboxAckDelete` 至少一次语义、只能拉本设备、过期清理；验证 5 个用例通过
 - [ ] 7.7 证书 / 设备吊销 60s 内删除对等端并向同宿主在线设备推送失效事件，之后注册与邮箱写入被拒；验证 `should_remove_peer_within_60s_when_cert_revoked` 通过。依赖：f3 任务 10.3（证书状态查询）
 - [ ] 7.8 移植上游 8 个 P2P 测试（`p2p_call_handler_test`、`p2p_mailbox_{handler,memory,postgres,quota_cleanup,schema_contract}_test`、`p2p_peer_{handler,memory}_test`），`required-features=["im"]`；验证全绿

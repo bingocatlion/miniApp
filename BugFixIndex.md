@@ -68,3 +68,4 @@
 | 2026-11-25 | BF-20261125-34 | 连接池并发事件发布了旧指标快照 | PG17 连接池可观测性 | 释放生命周期锁后再发布，三个计数分别更新 | 并发事件单测与真实 PG17 生命周期契约 | [详情](docs/bugfix/BugFix-20261125-db-pool-snapshot-order.md) |
 | 2026-11-25 | BF-20261125-35 | wire2 协议测试缺少同源测试夹具 | mp-im-protocol | 迁入 crate 时测试继续读取上游文档目录，夹具未迁入 | wire2 方法、字段与报文向量契约 | [详情](docs/bugfix/BugFix-20261125-wire2-test-fixtures.md) |
 | 2026-11-25 | BF-20261125-36 | IM 协议包的历史测试和示例无法完整运行 | mp-im-protocol | crate 名和 manifest 路径仍指向迁移前位置，示例测试调用了被 Tokio 宏包装的入口 | 协议包库、集成和示例测试共 520 项 | [详情](docs/bugfix/BugFix-20261125-im-protocol-test-migration.md) |
+| 2026-11-25 | BF-20261125-37 | P2P ICE 配置有效期溢出 | mp-server P2P call | 环境变量接受正整数秒数，转换毫秒及计算时间戳时未检查溢出 | `p2p_call_rpc_suppresses_turn_credentials_and_falls_back_on_expiry_overflow` | [详情](docs/bugfix/BugFix-20261125-p2p-ice-expiry-overflow.md) |

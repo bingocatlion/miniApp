@@ -564,7 +564,7 @@ where
         }
     }
 
-    /// Return ICE server config for the requested app/account scope.
+    /// Return ICE servers for the requested app/account with a representable expiration.
     pub async fn get_ice_servers(
         &self,
         app_id: i64,
@@ -582,12 +582,18 @@ where
             ));
         }
         let config = self.ice_config.sanitized();
+        let expires_at = config
+            .ttl_seconds
+            .checked_mul(1_000)
+            .and_then(|ttl_ms| now_ms.checked_add(ttl_ms))
+            .filter(|expires_at| *expires_at > now_ms)
+            .unwrap_or_else(|| now_ms.saturating_add(DEFAULT_ICE_TTL_SECONDS * 1_000));
         Ok(IssuedP2pCallIceServers {
             stun_urls: config.stun_urls,
             turn_urls: config.turn_urls,
             turn_username: config.turn_username,
             turn_credential: config.turn_credential,
-            expires_at: now_ms + config.ttl_seconds * 1_000,
+            expires_at,
         })
     }
 

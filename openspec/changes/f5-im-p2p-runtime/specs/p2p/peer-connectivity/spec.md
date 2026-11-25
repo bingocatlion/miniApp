@@ -67,7 +67,7 @@
 - **THEN** 该信令不再投递
 
 ### Requirement: ICE 服务器配置下发不泄漏 TURN 凭据
-`p2p.callGetIceServers` SHALL 返回配置的 STUN / TURN 地址与 `ttl_seconds`（默认 600）；未配置 TURN 地址时 MUST 返回空的 TURN 用户名与凭据。
+`p2p.callGetIceServers` SHALL 返回配置的 STUN / TURN 地址，以及由 TTL（默认 600 秒）算出的 Unix 毫秒时间戳 `expires_at`。未配置 TURN 地址时 MUST 返回空的 TURN 用户名与凭据。
 
 #### Scenario: 未配置 TURN
 - **WHEN** `P2P_CALL_TURN_URLS` 为空而 `P2P_CALL_TURN_CREDENTIAL` 有值
