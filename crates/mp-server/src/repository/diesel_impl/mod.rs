@@ -19,6 +19,8 @@ mod chat_channel;
 mod contact;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod contact_request;
+#[cfg(feature = "diesel-backend")]
+pub mod device_key;
 #[cfg(feature = "im")]
 mod device_profile;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]

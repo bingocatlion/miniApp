@@ -65,6 +65,7 @@
 ## 7. 设备注册与设备会话（第 7–8 周，BE2）
 
 - [ ] 7.1 实现 `DeviceKeyRepository` 与 `DeviceSessionRepository`（日分区写入）；依赖：f2 任务 6.5、11.4；验证：CT-18、CT-33 契约测试通过
+  - PG17 已验证设备密钥登记、同公钥重试、过时元数据保护和宿主隔离。会话分区、令牌失效和 CT-18 撤销级联继续跟踪。
 - [x] 7.2 实现 `ManifestTokenRepository`（只存 hash、按设备索引）与签发函数；验证：CT-31 `manifest_token_repository_postgres_contract_test` 通过
   - 受限 PG17 登录的七项 CT-31 契约通过。覆盖只存摘要、首签和轮换随调用事务回滚、最多七天并存、同时间签发顺序、并发轮换、精确到期以及宿主和设备撤销。点查按单一摘要解析状态，HTTP 鉴权与签名接线在 11.1 和 11.7 跟踪。
 - [ ] 7.3 实现 `dist.device.register`（公钥与 platform 校验、三分支 upsert、同事务签发首个清单令牌）；验证：L2 `should_be_idempotent_when_same_public_key` 与 1001 用例通过

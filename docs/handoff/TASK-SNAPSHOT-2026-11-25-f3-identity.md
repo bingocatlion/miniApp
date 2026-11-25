@@ -81,3 +81,9 @@ PG17 与 Redis 定向 31 项通过。默认服务全量回归 1,313 项通过，
 - `TenantKeyService` 使用现有 KMS 信封和 `TenantTx`。迁移 `0032_tenant_derivation_key` 允许认证应用角色在自己的租户范围内条件写入，并拒绝改变已有密钥。
 - RED 在 `initialize the tenant derivation key` 未实现断言失败。GREEN 在 PG17 强制两个冷启动实例同时包装候选密钥，10 个请求返回同一已保存密钥。测试覆盖重启、不同租户、错误 KMS 引用、脱敏、无租户及跨租户拒绝和原信封保留。
 - 默认服务库 432 项、租户密钥合同 1 项、PG17 迁移套件 32 项通过。严格 Clippy、格式、契约漂移、设计文档和 OpenSpec 校验通过。迁移锁覆盖 78 个文件。F3 完成 16/78。
+
+## 2026-11-25 · 7.1 设备密钥登记仓储
+
+- `DeviceKeyRepository::register` 在租户事务内检查宿主，按 `(host_app_id, device_hash)` 原子登记。同公钥重试复用设备编号并按观察时间更新元数据。公钥变化由后续替换和撤销事务处理。
+- RED 在 `persist the scoped active device key` 未实现断言失败。GREEN 在真实 PG17 的 `mp_auth_app` 角色下通过 CT-18 登记契约，覆盖四个并发首次请求、不同宿主、错租户及过时请求。默认服务库 432 项与租户密钥合同通过。
+- 7.1 保持进行中，设备会话和 CT-18 撤销族留在该任务验收。
