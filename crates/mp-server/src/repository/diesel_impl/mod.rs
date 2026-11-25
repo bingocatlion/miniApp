@@ -34,6 +34,8 @@ mod feed_interaction;
 mod file;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 pub(crate) mod group_membership;
+#[cfg(feature = "diesel-backend")]
+pub mod host_app;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod join_request;
 #[cfg(feature = "diesel-backend")]

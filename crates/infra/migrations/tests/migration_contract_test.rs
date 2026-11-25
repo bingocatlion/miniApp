@@ -23,6 +23,29 @@ fn contract(seq: usize, present: &[&str], gone: &[&str]) {
     runner::check(&service_url()).expect("ready after up → down → up");
 }
 
+/// Pre-authentication can read one wrapped host key without granting base-table access.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0031_host_signing_key_lookup_contract_test() {
+    let lookup = "mp_dist.lookup_host_signing_key(text,timestamptz)";
+    contract(
+        31,
+        &[
+            &format!("(SELECT prosecdef AND proconfig @> ARRAY['search_path=pg_catalog'] FROM pg_proc WHERE oid = '{lookup}'::regprocedure)"),
+            &format!("has_function_privilege('mp_dist_app', '{lookup}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_dist_readonly', '{lookup}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_identity_app', '{lookup}', 'EXECUTE')"),
+            "NOT has_column_privilege('mp_dist_app', 'mp_identity.host_app_key', 'sign_key_enc', 'SELECT')",
+            "NOT has_column_privilege('mp_dist_app', 'mp_identity.host_app_key', 'secret_hash', 'SELECT')",
+        ],
+        &[
+            &format!("to_regprocedure('{lookup}') IS NULL"),
+            &exists("mp_identity.host_app_key"),
+            "to_regprocedure('mp_dist.lookup_manifest_context(bytea,timestamptz)') IS NOT NULL",
+        ],
+    );
+}
+
 /// Manifest context is available to the distribution application role through its exact lookup.
 #[test]
 #[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]

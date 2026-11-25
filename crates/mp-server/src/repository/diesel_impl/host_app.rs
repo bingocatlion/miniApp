@@ -1,0 +1,237 @@
+//! Tenant-scoped PostgreSQL host identity persistence.
+
+use std::fmt;
+
+use chrono::{DateTime, Utc};
+use diesel::{
+    pg::Pg,
+    serialize::{self, Output, ToSql},
+    sql_types::{Array, BigInt, Binary, Jsonb, Nullable, Text, Timestamptz, Uuid as SqlUuid},
+    OptionalExtension, PgConnection, QueryableByName, RunQueryDsl,
+};
+use uuid::Uuid;
+
+use crate::repository::{
+    HostApp, HostAppRepository, HostKey, HostSigningKey, NewHostApp, NewHostKey, RepositoryError,
+};
+
+use super::TenantTx;
+
+const HOST_COLUMNS: &str =
+    "id, tenant_id, host_ref, name, platforms, bundle_ids, user_source, state, revision";
+
+#[derive(QueryableByName)]
+struct AdminId {
+    #[diesel(sql_type = BigInt)]
+    user_id: i64,
+}
+
+/// Bind a credential as its real SQL value while masking it in query instrumentation.
+struct RedactedBind<'a, T: ?Sized>(&'a T);
+
+impl<T: ?Sized> fmt::Debug for RedactedBind<'_, T> {
+    /// Printed by Diesel's query formatter when instrumentation is enabled.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("[REDACTED]")
+    }
+}
+
+impl<Sql, T: ToSql<Sql, Pg> + ?Sized> ToSql<Sql, Pg> for RedactedBind<'_, T> {
+    /// Preserve the original parameter bytes on the PostgreSQL wire.
+    fn to_sql<'b>(&'b self, output: &mut Output<'b, '_, Pg>) -> serialize::Result {
+        self.0.to_sql(output)
+    }
+}
+
+/// PostgreSQL implementation of the host app repository.
+pub struct DieselHostAppRepository;
+
+impl HostAppRepository for DieselHostAppRepository {
+    /// Persist a new host app under its authenticated tenant.
+    fn create_host(
+        &self,
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        data: &NewHostApp,
+    ) -> Result<HostApp, RepositoryError> {
+        let host = TenantTx::run(conn, tenant_id, |conn| {
+            Ok(diesel::sql_query(format!(
+                "INSERT INTO mp_identity.host_app (tenant_id, host_ref, name, platforms, bundle_ids, user_source)
+                 VALUES ($1, $2, $3, $4, $5, $6) RETURNING {HOST_COLUMNS}"
+            ))
+            .bind::<SqlUuid, _>(tenant_id)
+            .bind::<Text, _>(&data.host_ref)
+            .bind::<Text, _>(&data.name)
+            .bind::<Array<Text>, _>(&data.platforms)
+            .bind::<Jsonb, _>(&data.bundle_ids)
+            .bind::<Text, _>(&data.user_source)
+            .get_result::<HostApp>(conn)?)
+        })?;
+        tracing::debug!(%tenant_id, host_app_id = %host.id, "host app created");
+        Ok(host)
+    }
+
+    /// Look up a host by its external reference under the authenticated tenant.
+    fn find_host(
+        &self,
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        host_ref: &str,
+    ) -> Result<Option<HostApp>, RepositoryError> {
+        let host = TenantTx::run(conn, tenant_id, |conn| {
+            Ok(diesel::sql_query(format!(
+                "SELECT {HOST_COLUMNS} FROM mp_identity.host_app WHERE tenant_id = $1 AND host_ref = $2"
+            ))
+            .bind::<SqlUuid, _>(tenant_id)
+            .bind::<Text, _>(host_ref)
+            .get_result::<HostApp>(conn)
+            .optional()?)
+        })?;
+        tracing::debug!(%tenant_id, found = host.is_some(), "host app lookup finished");
+        Ok(host)
+    }
+
+    /// Insert prepared key material for a host owned by the tenant.
+    fn insert_key(
+        &self,
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        host_app_id: Uuid,
+        data: &NewHostKey,
+    ) -> Result<HostKey, RepositoryError> {
+        let key = TenantTx::run(conn, tenant_id, |conn| {
+            diesel::sql_query(
+                "INSERT INTO mp_identity.host_app_key (host_app_id, host_key, secret_hash, sign_key_enc, environment, expires_at)
+                 SELECT h.id, $3, $4, $5, $6::mp_platform.environment, $7
+                   FROM mp_identity.host_app AS h WHERE h.tenant_id = $1 AND h.id = $2
+                 RETURNING id, host_app_id, host_key, environment::text, state, expires_at, last_used_at",
+            )
+            .bind::<SqlUuid, _>(tenant_id)
+            .bind::<SqlUuid, _>(host_app_id)
+            .bind::<Text, _>(RedactedBind(&data.host_key))
+            .bind::<Text, _>(RedactedBind(data.secret_hash.expose()))
+            .bind::<Binary, _>(RedactedBind(data.sign_key_enc.expose()))
+            .bind::<Text, _>(&data.environment)
+            .bind::<Nullable<Timestamptz>, _>(data.expires_at)
+            .get_result::<HostKey>(conn)
+            .optional()?
+            .ok_or_else(|| RepositoryError::NotFound("host app".into()))
+        })?;
+        tracing::debug!(%tenant_id, %host_app_id, key_id = %key.id, "host key stored");
+        Ok(key)
+    }
+
+    /// List metadata for a host's keys.
+    fn list_keys(
+        &self,
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        host_app_id: Uuid,
+    ) -> Result<Vec<HostKey>, RepositoryError> {
+        let keys = TenantTx::run(conn, tenant_id, |conn| {
+            Ok(diesel::sql_query(
+                "SELECT k.id, k.host_app_id, k.host_key, k.environment::text, k.state, k.expires_at, k.last_used_at
+                   FROM mp_identity.host_app_key AS k
+                   JOIN mp_identity.host_app AS h ON h.id = k.host_app_id
+                  WHERE h.tenant_id = $1 AND h.id = $2
+                  ORDER BY k.created_at DESC, k.id DESC",
+            )
+            .bind::<SqlUuid, _>(tenant_id)
+            .bind::<SqlUuid, _>(host_app_id)
+            .load::<HostKey>(conn)?)
+        })?;
+        tracing::debug!(%tenant_id, %host_app_id, count = keys.len(), "host keys listed");
+        Ok(keys)
+    }
+
+    /// Grant an administrator assignment to a tenant member.
+    fn grant_admin(
+        &self,
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        host_app_id: Uuid,
+        user_id: i64,
+    ) -> Result<bool, RepositoryError> {
+        let added = TenantTx::run(conn, tenant_id, |conn| {
+            Ok(diesel::sql_query(
+                "INSERT INTO mp_identity.host_app_admin (host_app_id, user_id)
+                 SELECT h.id, u.id
+                   FROM mp_identity.host_app AS h
+                   JOIN public.users AS u ON u.id = $3 AND u.tenant_id = h.tenant_id
+                  WHERE h.tenant_id = $1 AND h.id = $2
+                 ON CONFLICT (host_app_id, user_id) DO NOTHING",
+            )
+            .bind::<SqlUuid, _>(tenant_id)
+            .bind::<SqlUuid, _>(host_app_id)
+            .bind::<BigInt, _>(user_id)
+            .execute(conn)?
+                == 1)
+        })?;
+        tracing::debug!(%tenant_id, %host_app_id, added, "host admin grant finished");
+        Ok(added)
+    }
+
+    /// Return the host's tenant-owned administrators.
+    fn admin_ids(
+        &self,
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        host_app_id: Uuid,
+    ) -> Result<Vec<i64>, RepositoryError> {
+        let admins = TenantTx::run(conn, tenant_id, |conn| {
+            let rows = diesel::sql_query(
+                "SELECT a.user_id
+                   FROM mp_identity.host_app_admin AS a
+                   JOIN mp_identity.host_app AS h ON h.id = a.host_app_id
+                   JOIN public.users AS u ON u.id = a.user_id AND u.tenant_id = h.tenant_id
+                  WHERE h.tenant_id = $1 AND h.id = $2 ORDER BY a.user_id",
+            )
+            .bind::<SqlUuid, _>(tenant_id)
+            .bind::<SqlUuid, _>(host_app_id)
+            .load::<AdminId>(conn)?;
+            Ok(rows.into_iter().map(|row| row.user_id).collect::<Vec<_>>())
+        })?;
+        tracing::debug!(%tenant_id, %host_app_id, count = admins.len(), "host admins listed");
+        Ok(admins)
+    }
+
+    /// Remove a tenant-scoped administrator assignment.
+    fn revoke_admin(
+        &self,
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        host_app_id: Uuid,
+        user_id: i64,
+    ) -> Result<bool, RepositoryError> {
+        let removed = TenantTx::run(conn, tenant_id, |conn| {
+            Ok(diesel::sql_query(
+                "DELETE FROM mp_identity.host_app_admin AS a
+                  USING mp_identity.host_app AS h
+                  WHERE a.host_app_id = h.id AND h.tenant_id = $1 AND h.id = $2 AND a.user_id = $3",
+            )
+            .bind::<SqlUuid, _>(tenant_id)
+            .bind::<SqlUuid, _>(host_app_id)
+            .bind::<BigInt, _>(user_id)
+            .execute(conn)?
+                == 1)
+        })?;
+        tracing::debug!(%tenant_id, %host_app_id, removed, "host admin revoke finished");
+        Ok(removed)
+    }
+
+    /// Resolve one eligible signing key with the distribution role.
+    fn find_signing_key(
+        &self,
+        conn: &mut PgConnection,
+        host_key: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Option<HostSigningKey>, RepositoryError> {
+        let key = diesel::sql_query("SELECT * FROM mp_dist.lookup_host_signing_key($1, $2)")
+            .bind::<Text, _>(RedactedBind(host_key))
+            .bind::<Timestamptz, _>(now)
+            .get_result::<HostSigningKey>(conn)
+            .optional()?;
+        tracing::debug!(found = key.is_some(), "host signing key lookup finished");
+        Ok(key)
+    }
+}

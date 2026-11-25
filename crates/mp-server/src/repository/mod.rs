@@ -25,6 +25,8 @@ pub mod device_token_endpoint;
 pub mod dialog_repository;
 pub mod entities;
 mod error;
+#[cfg(feature = "diesel-backend")]
+mod host_app;
 #[cfg(feature = "im")]
 pub mod im_extension_traits;
 #[cfg(feature = "im")]
@@ -65,6 +67,8 @@ pub use device_token_endpoint::*;
 pub use dialog_repository::*;
 pub use entities::*;
 pub use error::*;
+#[cfg(feature = "diesel-backend")]
+pub use host_app::*;
 #[cfg(feature = "im")]
 pub use im_extension_traits::*;
 #[cfg(feature = "im")]

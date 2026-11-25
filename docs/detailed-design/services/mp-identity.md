@@ -121,6 +121,24 @@ impl Audience {
 
 ## 8. 宿主 App 与 Host Key
 
+### 宿主仓储
+
+`HostAppRepository` 接收调用方的数据库连接，创建、查找与子表写操作都用 `TenantTx` 固定租户。外层事务回滚会一起撤销宿主和密钥写入。管理员授权同时核对宿主和用户的租户。读取管理员时按同一规则忽略历史错配记录。管理侧的密钥列表只返回元数据，例如环境、状态和到期时间。
+
+```rust
+use mp_server::repository::{diesel_impl::host_app::DieselHostAppRepository, HostAppRepository};
+
+let repo = DieselHostAppRepository;
+if let Some(host) = repo.find_host(connection, tenant_id, host_ref)? {
+    let administrators = repo.admin_ids(connection, tenant_id, host.id)?;
+    let keys = repo.list_keys(connection, tenant_id, host.id)?;
+}
+```
+
+分发鉴权前还没有可信租户。`mp_dist.lookup_host_signing_key` 以一个 `host_key` 精确查找，用于返回真实租户、宿主状态和 KMS 信封。分发角色通过此函数查找签名材料，宿主密钥表的直接读取授权继续遵守域边界。轮换密钥只在到期时刻之前可读，吊销、过期及无到期时间的轮换密钥均返回空。宿主密钥编号、摘要和信封参数在 Diesel SQL 探针中脱敏。
+
+### 宿主服务
+
 `HostAppService`（[新]，表 `mp_identity.host_app`、`host_app_key`）：
 
 ```rust

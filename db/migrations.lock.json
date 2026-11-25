@@ -64,6 +64,8 @@
     "core/2026-11-25-000029_0029_manifest_token_lifecycle/up.sql": "70ad78ce5c797a1563d2137d618808b94dac39965a94296e0e969387ad51cccf",
     "core/2026-11-25-000030_0030_manifest_token_context/down.sql": "ff9cd3ca06dd7237f08b977eb58d37becb0dd39517c4f967eaeb59ee5756f90b",
     "core/2026-11-25-000030_0030_manifest_token_context/up.sql": "438554aed75e0aa9642bdef8f4f7a55495fda9969cc5dbc49bb11886f6b6986b",
+    "core/2026-11-25-000031_0031_host_signing_key_lookup/down.sql": "68270ec982c218d0f625b2a8f24b57e2efb8d0e7ab1569bfc4c58045e4db22b2",
+    "core/2026-11-25-000031_0031_host_signing_key_lookup/up.sql": "5189f650d9b05a21a26737c0c86583da82b236a35e571d83b57ae00f108f6337",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b"
   }
