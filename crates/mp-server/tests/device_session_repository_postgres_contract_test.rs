@@ -1,0 +1,193 @@
+//! PostgreSQL contracts for platform device sessions (CT-33).
+#![cfg(feature = "diesel-backend")]
+
+#[path = "support/pg_test_db.rs"]
+mod pg_test_db;
+
+use chrono::{Duration, TimeZone, Utc};
+use diesel::{
+    connection::SimpleConnection,
+    sql_types::{Binary, Bool},
+    Connection, PgConnection, QueryableByName, RunQueryDsl,
+};
+use mp_server::repository::{
+    diesel_impl::{
+        device_key::DeviceScope,
+        device_session::{DeviceSessionProof, DeviceSessionRepository},
+    },
+    RepositoryError,
+};
+use uuid::Uuid;
+
+#[derive(QueryableByName)]
+struct Check {
+    #[diesel(sql_type = Bool)]
+    ok: bool,
+}
+
+/// Verifies hash-only storage, host isolation, expiry and live device revocation.
+#[test]
+fn should_issue_hash_only_daily_device_sessions_and_reject_revoked_devices() {
+    let url = pg_test_db::fresh_database_url("platform_device_session");
+    let mut owner = PgConnection::establish(&url).unwrap();
+    let tenant_id = Uuid::now_v7();
+    let host_app_id = Uuid::now_v7();
+    let other_host = Uuid::now_v7();
+    let device_key_id = Uuid::now_v7();
+    owner.batch_execute(&format!(
+        "INSERT INTO public.tenants (id,name,domain) VALUES ('{tenant_id}','First','device-session.example');
+         INSERT INTO mp_identity.host_app (id,tenant_id,host_ref,name,platforms) VALUES
+           ('{host_app_id}','{tenant_id}','session-host','First',ARRAY['web']),
+           ('{other_host}','{tenant_id}','other-session-host','Other',ARRAY['web']);
+         INSERT INTO mp_auth.device_key (id,tenant_id,host_app_id,device_hash,public_key) VALUES
+           ('{device_key_id}','{tenant_id}','{host_app_id}',decode(repeat('01',32),'hex'),decode(repeat('02',32),'hex'));"
+    )).unwrap();
+    let mut conn = PgConnection::establish(&url).unwrap();
+    conn.batch_execute("SET ROLE mp_auth_app").unwrap();
+    let now = Utc.timestamp_micros(Utc::now().timestamp_micros()).unwrap();
+    let scope = DeviceScope {
+        tenant_id,
+        host_app_id,
+    };
+    let proof = |key| DeviceSessionProof {
+        device_key_id,
+        public_key: key,
+        host_session_id: None,
+    };
+    let issued = DeviceSessionRepository::issue(&mut conn, scope, proof(&[2; 32]), now).unwrap();
+    assert!(issued.token.expose().starts_with("mpdv_"));
+    assert!(!format!("{issued:?}").contains(issued.token.expose()));
+    assert_eq!(issued.expires_at, now + Duration::hours(24));
+    let binding = DeviceSessionRepository::lookup(&mut conn, issued.token.expose(), now)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (
+            binding.tenant_id,
+            binding.host_app_id,
+            binding.device_key_id
+        ),
+        (tenant_id, host_app_id, device_key_id)
+    );
+    assert_eq!(
+        (binding.created_at, binding.expires_at),
+        (now, issued.expires_at)
+    );
+    assert!(binding.user_id.is_none() && binding.host_session_id.is_none());
+    let stored = diesel::sql_query(
+        "SELECT octet_length(token_hash) = 32 AND right(tableoid::regclass::text, 8) =
+                   to_char(created_at AT TIME ZONE 'UTC', 'YYYYMMDD') AS ok
+           FROM mp_auth.device_session WHERE token_hash = $1",
+    )
+    .bind::<Binary, _>(issued.token.hash().as_slice())
+    .get_result::<Check>(&mut owner)
+    .unwrap();
+    assert!(stored.ok);
+    assert!(
+        diesel::sql_query("SELECT count(*) = 0 AS ok FROM mp_auth.device_session")
+            .get_result::<Check>(&mut conn)
+            .unwrap()
+            .ok
+    );
+    assert!(
+        DeviceSessionRepository::lookup(&mut conn, issued.token.expose(), issued.expires_at)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        DeviceSessionRepository::lookup(&mut conn, "mpmt_invalid", now)
+            .unwrap()
+            .is_none()
+    );
+    for (scope, key) in [
+        (
+            DeviceScope {
+                tenant_id,
+                host_app_id: other_host,
+            },
+            [2; 32],
+        ),
+        (scope, [3; 32]),
+    ] {
+        assert!(matches!(
+            DeviceSessionRepository::issue(
+                &mut conn,
+                scope,
+                DeviceSessionProof {
+                    device_key_id,
+                    public_key: &key,
+                    host_session_id: None
+                },
+                now,
+            ),
+            Err(RepositoryError::NotFound(_))
+        ));
+    }
+
+    let user = Uuid::now_v7();
+    let host_session = Uuid::now_v7();
+    owner.batch_execute(&format!(
+        "INSERT INTO mp_auth.mp_user (id,tenant_id,user_ref,source,host_app_id,host_user_id)
+           VALUES ('{user}','{tenant_id}','fixture-device-user','host','{host_app_id}','device-user');
+         INSERT INTO mp_dist.host_session (id,tenant_id,host_app_id,host_user_id,token_hash,user_id,expires_at)
+           VALUES ('{host_session}','{tenant_id}','{host_app_id}','device-user',decode(repeat('05',32),'hex'),'{user}',
+             '{now}'::timestamptz + interval '2 hours');
+         UPDATE mp_auth.device_key SET user_id = '{user}' WHERE id = '{device_key_id}';"
+    )).unwrap();
+    let host_proof = || DeviceSessionProof {
+        device_key_id,
+        public_key: &[2; 32],
+        host_session_id: Some(host_session),
+    };
+    let host_issued = DeviceSessionRepository::issue(&mut conn, scope, host_proof(), now).unwrap();
+    let host_binding = DeviceSessionRepository::lookup(&mut conn, host_issued.token.expose(), now)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (host_binding.user_id, host_binding.host_session_id),
+        (Some(user), Some(host_session))
+    );
+    assert!(DeviceSessionRepository::lookup(
+        &mut conn,
+        host_issued.token.expose(),
+        now + Duration::hours(2)
+    )
+    .unwrap()
+    .is_none());
+    owner
+        .batch_execute(&format!(
+            "DELETE FROM mp_dist.host_session WHERE id = '{host_session}'"
+        ))
+        .unwrap();
+    assert!(
+        DeviceSessionRepository::lookup(&mut conn, host_issued.token.expose(), now)
+            .unwrap()
+            .is_none()
+    );
+    assert!(matches!(
+        DeviceSessionRepository::issue(&mut conn, scope, host_proof(), now),
+        Err(RepositoryError::NotFound(_))
+    ));
+    assert!(
+        DeviceSessionRepository::lookup(&mut conn, issued.token.expose(), now)
+            .unwrap()
+            .unwrap()
+            .user_id
+            .is_none()
+    );
+
+    owner
+        .batch_execute(&format!(
+            "UPDATE mp_auth.device_key SET state = 'revoked' WHERE id = '{device_key_id}'"
+        ))
+        .unwrap();
+    assert!(
+        DeviceSessionRepository::lookup(&mut conn, issued.token.expose(), now)
+            .unwrap()
+            .is_none()
+    );
+    assert!(matches!(
+        DeviceSessionRepository::issue(&mut conn, scope, proof(&[2; 32]), now),
+        Err(RepositoryError::NotFound(_))
+    ));
+}

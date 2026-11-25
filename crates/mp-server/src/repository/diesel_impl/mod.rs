@@ -23,6 +23,8 @@ mod contact_request;
 pub mod device_key;
 #[cfg(feature = "im")]
 mod device_profile;
+#[cfg(feature = "diesel-backend")]
+pub mod device_session;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod device_token_endpoint;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]

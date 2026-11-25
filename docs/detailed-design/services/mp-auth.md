@@ -41,6 +41,8 @@ SDK 首次启动 `dist.device:register`（`mp-dist.md` §10）登记 Ed25519 公
 
 `DeviceKeyRepository::register` 接收已认证的 `DeviceScope`、设备摘要、公钥和已校验的元数据。它在租户事务内确认宿主有效，并按 `(host_app_id, device_hash)` 原子登记。同公钥登记复用设备 ID，元数据按观察时间更新。不同公钥进入独立的替换及撤销流程。
 
+`DeviceSessionRepository::issue` 在设备行锁下复核已验签的公钥和宿主范围。24 小时会话按 `created_at` 进入 UTC 日分区，写入 `mpdv_` 的 SHA-256 摘要。外层事务提交后才把原令牌交给客户端。`lookup` 由 `mp_auth.resolve_device_session` 按单一摘要查找当前身份，检查设备、用户及绑定宿主会话的有效状态。
+
 ### 租户派生密钥
 
 在设备注册、用户映射和 IM 凭据流程中，调用 `TenantKeyService::get_or_init` 取得已认证租户的 32 字节派生密钥。服务使用配置中的 KMS 引用，把信封保存到 `public.tenants` 的 `tenant_key_enc` 列。迁移 `0032_tenant_derivation_key` 为 `mp_auth_app` 提供限定租户范围的一次性写入，并保护已有密钥。跨进程首次请求读取同一个持久化结果。

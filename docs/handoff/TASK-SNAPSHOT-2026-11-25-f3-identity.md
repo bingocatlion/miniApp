@@ -87,3 +87,9 @@ PG17 与 Redis 定向 31 项通过。默认服务全量回归 1,313 项通过，
 - `DeviceKeyRepository::register` 在租户事务内检查宿主，按 `(host_app_id, device_hash)` 原子登记。同公钥重试复用设备编号并按观察时间更新元数据。公钥变化由后续替换和撤销事务处理。
 - RED 在 `persist the scoped active device key` 未实现断言失败。GREEN 在真实 PG17 的 `mp_auth_app` 角色下通过 CT-18 登记契约，覆盖四个并发首次请求、不同宿主、错租户及过时请求。默认服务库 432 项与租户密钥合同通过。
 - 7.1 保持进行中，设备会话和 CT-18 撤销族留在该任务验收。
+
+## 2026-11-25 · 7.1 设备会话仓储
+
+- `DeviceSessionRepository` 按已经验签的设备公钥和宿主范围签发 `mpdv_`，仅持久化 SHA-256 摘要并写入现有 UTC 日分区。`0033_device_session_lookup` 提供单摘要查询并同时校验设备、用户和宿主会话的实时状态。
+- RED 在 `issue a scoped partitioned device session` 未实现断言失败。GREEN 的 CT-33 覆盖正确分区、24 小时到期、宿主错配、公钥变化、关联宿主会话过期与删除、设备吊销以及未设租户时表级不可见。PG17 迁移 32 项通过，锁清单覆盖 80 个 SQL 文件。
+- CT-18 撤销族仍留在 7.1。HTTP challenge、会话签发路由和授权中间件依次由 7.5 至 7.7 跟踪。
