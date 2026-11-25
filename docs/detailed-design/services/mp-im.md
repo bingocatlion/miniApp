@@ -194,6 +194,8 @@ let request = P2pPeerRegisterRequest {
 };
 ```
 
+对等端 RPC 使用网关认证连接的 app。请求可省略 app 字段，显式提供时须匹配当前连接。
+
 如果旧节点在 `public` 留下两张 P2P 表，迁移只导入已有宿主映射的数据，保留原表和原记录。启用新仓储前，对存在旧表的环境停掉旧节点的 P2P 写入，由旧表属主向 `mp_migrator` 授予 `SELECT`。该权限用于迁移读取旧记录。新仓储只访问 `ab_im`。
 
 ```sh

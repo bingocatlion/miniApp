@@ -68,20 +68,14 @@ where
     T::decode(params).map_err(|e| ProtocolError::DecodingError(e.to_string()))
 }
 
+/// Resolves a peer method to the app bound by the authenticated connection.
 fn context_app_id(context: &RpcContext, requested_app_id: i64) -> ProtocolResult<i64> {
-    let app_id = if requested_app_id > 0 {
-        requested_app_id
-    } else {
-        context
-            .app_id()
-            .filter(|value| *value > 0)
-            .unwrap_or_else(crate::config::get_default_app_id)
-    };
-    if app_id <= 0 {
-        return Err(ProtocolError::RpcError {
-            code: 400,
-            message: "app_id must be positive".to_string(),
-        });
+    let app_id = context
+        .app_id()
+        .filter(|value| *value > 0)
+        .ok_or_else(peer_certificate::denied)?;
+    if requested_app_id > 0 && requested_app_id != app_id {
+        return Err(peer_certificate::denied());
     }
     Ok(app_id)
 }

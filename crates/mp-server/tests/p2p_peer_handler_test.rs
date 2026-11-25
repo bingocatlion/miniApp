@@ -221,3 +221,51 @@ fn p2p_peer_registration_requires_a_certificate_before_writing() {
         .peers
         .is_empty());
 }
+
+/// Refuses discovery and removal in an app different from the gateway context.
+#[test]
+fn p2p_peer_discovery_rejects_a_different_authenticated_app() {
+    let registry = registry();
+    let list = ApiMethodId::ApiP2pPeerlist as i32;
+    let endpoint = ApiMethodId::ApiP2pPeergetendpoint as i32;
+    let unregister = ApiMethodId::ApiP2pPeerunregister as i32;
+    for (method, request) in [
+        (
+            list,
+            P2pPeerListRequest {
+                app_id: 601,
+                account_id: 30,
+                online_only: true,
+            }
+            .encode_to_vec(),
+        ),
+        (
+            endpoint,
+            P2pPeerGetEndpointRequest {
+                app_id: 601,
+                account_id: 30,
+                device_id: 3001,
+            }
+            .encode_to_vec(),
+        ),
+        (
+            unregister,
+            P2pPeerUnregisterRequest {
+                app_id: 601,
+                account_id: 30,
+                device_id: 3001,
+                endpoint_id: "foreign-app".into(),
+            }
+            .encode_to_vec(),
+        ),
+    ] {
+        let response = registry.handle_request(&context(30, 3001, method), method, &request);
+        assert!(matches!(
+            response,
+            Err(ProtocolError::RpcError {
+                code: error_code::PERMISSION_DENIED,
+                ..
+            })
+        ));
+    }
+}
