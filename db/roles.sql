@@ -187,6 +187,10 @@ GRANT SELECT (id, tenant_id, state) ON mp_identity.host_app TO mp_auth_app;
 GRANT USAGE ON SCHEMA mp_dist TO mp_auth_app;
 GRANT SELECT (id, tenant_id, host_app_id, user_id, expires_at) ON mp_dist.host_session TO mp_auth_app;
 
+-- Pairwise subject mappings verify that each target belongs to the authenticated tenant.
+GRANT USAGE ON SCHEMA mp_miniapp, mp_developer TO mp_auth_app;
+GRANT SELECT (id, tenant_id) ON mp_miniapp.miniapp, mp_developer.developer_org TO mp_auth_app;
+
 -- IM set (feature `im`, db/migrations/im 0100_ab_im_baseline, ADR-0007): only when schema ab_im exists. Roles follow the
 -- upstream ab_im_rls template: ab_im_app single writer (DML), ab_im_worker cross-tenant jobs (member of ab_im_app,
 -- RLS p_worker_all), ab_im_readonly reader; operators read through mp_ops_readonly (p_ops_read). IM code resolves its

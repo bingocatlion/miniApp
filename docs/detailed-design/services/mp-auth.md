@@ -149,6 +149,10 @@ id_token claims：`iss`、`sub`（= openid，pairwise per miniapp）、`aud`（=
 
 openid / unionid 派生（`ids-time-config.md` §1）：`openid = "o_" + base32(HMAC-SHA256(tenant_key, "oid\0" ‖ user_id ‖ miniapp_id))[..26]`，首次使用时写 `openid_mapping`（反查用）；`unionid` 同理以 `org_id`。
 
+`SubjectMappingRepository::get_or_create` 在租户事务内校验终端用户与目标小程序或组织的归属。首次写入后，并发调用和后续重试都读取已保存的值。`lookup_user` 需要同一租户、目标和已保存的标识，才能返回仍处于 active 状态的用户。
+
+例如，用户 U 在同一组织的应用 A 和 B 授权，两次调用 A 得到相同的 OpenID。B 得到自己的 OpenID，两个应用在拥有 `unionid` scope 时可读取同一个 UnionID。把 A 的 OpenID 用在 B 的反查中会返回空结果。
+
 验证（`OAuthBearer` 中间件与 introspect）：`sha256(token)` 查 `access_token`（Redis 缓存正结果至 `min(exp, 60s)`，键 `mp:at:{hash}`）；`revoked_at IS NOT NULL` 或过期 → 3414 / 1101。**撤销永不缓存**：撤销操作同步 `DEL mp:at:{hash}`（族撤销时逐个删除该族 hash，族规模小）。
 
 ## 10. 撤销链

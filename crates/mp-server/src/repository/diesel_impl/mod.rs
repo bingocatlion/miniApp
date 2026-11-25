@@ -71,6 +71,8 @@ mod report;
 #[cfg(feature = "tenant-audit")]
 pub mod sql_audit;
 #[cfg(feature = "diesel-backend")]
+pub mod subject_mapping;
+#[cfg(feature = "diesel-backend")]
 mod tenant;
 #[cfg(feature = "diesel-backend")]
 #[cfg(feature = "im")] // ab_im table (ADR-0007), f2 task 6.15

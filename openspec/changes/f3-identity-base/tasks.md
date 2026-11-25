@@ -60,7 +60,8 @@
 
 - [x] 6.1 实现 `TenantKeyService::get_or_init`（KMS 信封、`WHERE tenant_key_enc IS NULL` 条件写、进程内缓存）；验证：L1 `should_generate_tenant_key_once_under_10_concurrent_callers` 通过
   - 2026-11-25 两实例在真实 PG17 与开发 KMS 上并发初始化，10 个请求返回同一密钥。测试覆盖重启重读、不同租户、解封失败、调试输出脱敏以及跨租户、直接修改和覆盖拒绝。
-- [ ] 6.2 实现 `device_hash`、`openid`、`unionid` 派生（`dev\0`/`oid\0`/`uid\0` 域分隔、`o_`/`u_` + 26 base32）与 `openid_mapping`、`unionid_mapping` 首次写入；验证：L0 golden 向量与 `should_differ_across_domain_prefixes`、L1 反查表幂等用例通过
+- [x] 6.2 实现 `device_hash`、`openid`、`unionid` 派生（`dev\0`/`oid\0`/`uid\0` 域分隔、`o_`/`u_` + 26 base32）与 `openid_mapping`、`unionid_mapping` 首次写入；验证：L0 golden 向量与 `should_differ_across_domain_prefixes`、L1 反查表幂等用例通过
+  - 2026-11-25 HMAC golden 向量经独立计算核对。受限 PG17 的四路并发仅保存一行，反查受租户、目标和用户状态约束，历史标识继续有效。
 - [ ] 6.3 实现 `mp_usr_` `user_ref` 编解码并在所有对外 DTO 中替换内部 uuid；验证：L0 往返测试与 L2 响应体断言不含 uuid 原文
 
 ## 7. 设备注册与设备会话（第 7–8 周，BE2）
