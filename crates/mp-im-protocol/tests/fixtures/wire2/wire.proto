@@ -1,0 +1,94 @@
+// Hand-written design IDL for wire2 control payloads (AB-P0-03 / AB-DD-18). Field numbers are frozen in
+// ../../../../fields.lock.json; never renumber, only append (reserve removed numbers). Not a deployed service.
+// Time rule: wire-control messages carry UTC microseconds as int64 `*_us`; domain payloads follow
+// _conventions/time.md (google.protobuf.Timestamp, microsecond precision).
+syntax = "proto3";
+
+package agentbase.wire.v2;
+
+import "agentbase/common/v1/common.proto";
+import "agentbase/im/v1/types.proto";
+import "google/protobuf/timestamp.proto";
+
+// Compression algorithms a peer can decode. Dictionaries are not negotiated in wire 2.0.
+enum Compression {
+  COMPRESSION_NONE = 0;
+  COMPRESSION_ZSTD = 1;
+}
+
+// Noise XK msg1 payload (HS_INIT). Encrypted to the server static key but NOT forward secret and replayable:
+// it must never carry credentials, resume tokens or anything with side effects (no 0-RTT).
+message ClientOffer {
+  string contract_release_id = 1;
+  string sdk_version = 2;
+  repeated string capabilities = 3; // advertised = implemented; reserved != supported (29 §14)
+  uint32 max_message_bytes = 4;     // receive limit, <= 1048576
+  uint32 push_window = 5;           // initial unacked PUSH credit, 1..1024 (default 256)
+  repeated Compression compression = 6 [packed = false]; // decided unpacked (wire2-spec §4.4); decoders accept both
+  string platform = 7;              // web | ios | android | macos | windows | linux | ohos
+}
+
+// Noise XK msg2 payload (HS_RESP). Forward secret (ee); server-authenticated (es).
+message ServerAccept {
+  string connection_id = 1;                     // opaque per-connection token for support/logs; not a resource ref
+  repeated string capabilities = 2;             // selected = offer ∩ server-supported
+  string min_compatible_contract_release_id = 3;
+  uint32 max_message_bytes = 4;
+  uint32 max_concurrent_requests = 5;
+  uint32 ping_interval_ms = 6;
+  uint32 idle_timeout_ms = 7;
+  int64 server_time_us = 8;
+  Compression compression = 9;
+  uint32 pending_auth_timeout_ms = 10;
+}
+
+// Noise XK msg3 payload (HS_FINISH). Forward secret and bound to the client static key.
+message ClientAuth {
+  bytes resume_token = 1;           // optional; single use (see SessionState)
+  uint64 last_acked_push_seq = 2;   // resume point for PUSH replay
+  string access_token = 3;          // optional opaque user access token (ADR-0003); never logged
+  string device_ref = 4;            // optional claimed device; must match the Noise static key binding
+}
+
+// Body of a SESSION frame; the state code travels in the SESSION fixed header (wire2-spec §11).
+message SessionState {
+  string account_ref = 1;
+  string device_ref = 2;
+  bytes resume_token = 3;               // fresh single-use token, rotated on every AUTHENTICATED/RESUMED
+  uint32 resume_ttl_ms = 4;
+  int64 session_expires_at_us = 5;
+  uint64 replay_from_push_seq = 6;      // RESUMED: first replayed push_seq
+  agentbase.common.v1.Status reason = 7; // RESUME_REJECTED / REVOKED
+}
+
+// wire.Authenticate (method 0x00010001): bind a (refreshed) access token to a pending or authenticated channel.
+message AuthenticateRequest {
+  string access_token = 1;
+  string device_ref = 2;
+}
+message AuthenticateResponse {
+  string account_ref = 1;
+  int64 session_expires_at_us = 2;
+}
+
+// Body of every PUSH message. Stream-bearing updates (im.*) carry their stream position and are applied with the
+// same pts rule as GetDifference (wire2-spec §15); other updates leave the stream fields empty.
+message PushEnvelope {
+  string stream_ref = 1;
+  int64 stream_epoch = 2;
+  int64 pts = 3;
+  int64 pts_count = 4;
+  bytes payload = 5; // encoded methods.json updates[].payloadMessage (client projection, never the outbox envelope)
+}
+
+// Body of a WAKEUP frame: content-free hint that a persistent stream advanced; the client pulls via im.GetDifference.
+message WakeupHint {
+  string stream_ref = 1;
+  int64 stream_epoch = 2;
+  int64 head_pts = 3;
+}
+
+// IM message objects live in agentbase.im.v1 (api/proto/agentbase/im/v1/types.proto, generated from api/shared-types.json):
+// MessageObject (same field numbers as the former wire2 definition, F2-A baseline.8), SenderKind, EncryptionMode,
+// DialogObject, HoleRange and UpdateEvent. im.* stream PUSH payloads are agentbase.im.v1.UpdateEvent; wire.v2 keeps only
+// connection-control messages.

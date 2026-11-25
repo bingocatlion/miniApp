@@ -181,12 +181,9 @@ mod tests {
     use crate::wire2::keys::x25519_public;
     use crate::wire2::message::MessageLimits;
 
+    /// Loads the upstream method catalog used to verify pending-auth control methods.
     fn methods_json() -> serde_json::Value {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../docs/detailed-design/wire/methods.json"
-        );
-        serde_json::from_str(&std::fs::read_to_string(path).expect("read methods.json"))
+        serde_json::from_str(include_str!("../../tests/fixtures/wire2/methods.json"))
             .expect("methods json")
     }
 

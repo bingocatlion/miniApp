@@ -1,6 +1,6 @@
 //! wire2 control payloads (`agentbase.wire.v2`, wire.proto) and the wire `Status` body.
 //!
-//! Field numbers are frozen in `docs/detailed-design/wire/fields.lock.json`; the unit test
+//! Field numbers are frozen in the upstream `fields.lock.json` test fixture. The unit test
 //! `control_field_numbers_match_wire_lock` reads that file and fails on any drift. `ClientOffer.compression` is
 //! encoded unpacked to stay byte-identical with the golden vectors (proto3 decoders accept both encodings).
 
@@ -297,12 +297,9 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
+    /// Loads upstream field and error-number assignments for the wire2 contract tests.
     fn lock() -> serde_json::Value {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../docs/detailed-design/wire/fields.lock.json"
-        );
-        serde_json::from_str(&std::fs::read_to_string(path).expect("read fields.lock.json"))
+        serde_json::from_str(include_str!("../../tests/fixtures/wire2/fields.lock.json"))
             .expect("lock json")
     }
 
@@ -417,11 +414,7 @@ mod tests {
     #[test]
     fn client_offer_compression_packing_follows_the_wire_proto_decision() {
         // P2-WIRE item 6: decided unpacked; wire.proto must declare it so every generated SDK matches the vectors.
-        let proto = std::fs::read_to_string(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../docs/detailed-design/wire/proto/agentbase/wire/v2/wire.proto"
-        ))
-        .expect("read wire.proto");
+        let proto = include_str!("../../tests/fixtures/wire2/wire.proto");
         let line = proto
             .lines()
             .find(|l| l.contains("Compression compression = 6"))
