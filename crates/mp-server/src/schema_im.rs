@@ -304,6 +304,7 @@ diesel::table! {
         device_id -> Int8,
         created_at -> Int8,
         updated_at -> Int8,
+        device_key_id -> Nullable<Uuid>,
     }
 }
 

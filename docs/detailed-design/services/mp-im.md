@@ -74,6 +74,8 @@ IM 协议世界的主键是 `(app_id: i64, user_id: i64, device_id: i64)`。映�
 
 操作账号使用 `DATABASE_URL`，需要 `mp_identity_worker` 与 `ab_im_app` 两个角色。启用沙箱宿主时运行 `mp-server im enable-host host_example --env sandbox`，成功回执类似 `host_example:sandbox:42`。重复执行会得到已有映射及同一个 ID。`production` 独立分配。
 
+设备协议 ID 由 `register_platform_device_id` 根据已验证的设备键 UUID 分配。例如测试键 `00000000-0000-0000-0000-000000000001` 派生出 `1217413624639483776`。重复登记返回同一 ID，已占用的 ID 继续保留。
+
 ## 4. 授权与配额
 
 - 用户侧：SDK 进入小程序客服页前，小程序必须已获 `im.session` scope（consent）；无 → `ImSessionNotAllowed`（3801）。用户撤销 consent → 撤销链 R1 附加动作：关闭该会话（不删历史，用户端隐藏）。

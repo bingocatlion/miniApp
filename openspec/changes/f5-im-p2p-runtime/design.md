@@ -50,6 +50,7 @@
 ### D5. IM 标识派生
 - `im_user_id`：`ProtocolIdAllocator`（[搬: `messaging/protocol_id_allocator.rs`]）分配，`INSERT … ON CONFLICT (mp_user_id) DO NOTHING RETURNING` 后回读，保证并发只有一行 `mp_im.user_map`；同事务创建 `ab_im.users(subject_id = mp_user.id)`。
 - `im_device_id`：`sha256("imdev\0" ‖ device_key.id)` 取前 8 字节、清最高位、为 0 时取 1，登记到 `ab_im.device_ids`。确定性派生无需新表，设备重装后 `device_key` 变化即得到新 `device_id`，符合设备语义。
+- UUID 使用 16 字节网络序，摘要前 8 字节按大端解释。现有设备表的可空 `device_key_id` 标记平台来源。同一 UUID 重复登记复用 ID。旧占位或其他来源冲突时拒绝写入。删除平台设备密钥会清除来源字段，保留协议 ID 占位。
 - 备选：新增 `mp_im.device_map` 表——拒绝，增加 schema 契约改动；碰撞概率在单 app 内可忽略，且 `ab_im.device_ids` 主键冲突时启用失败关闭并告警。
 
 ### D6. 宿主 App 启用 IM 走显式开通

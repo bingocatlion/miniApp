@@ -18,6 +18,61 @@ use im_protocol::server::{
 
 const DEFAULT_PROTOCOL_STORAGE_SLOW_QUERY_MS: u64 = 100;
 
+/// Reserves the deterministic protocol ID for a platform-verified device key.
+#[cfg(all(feature = "protocol-storage-postgres", feature = "diesel-backend"))]
+pub fn register_platform_device_id(
+    conn: &mut PgConnection,
+    device_key_id: uuid::Uuid,
+) -> Result<i64, crate::repository::RepositoryError> {
+    use crate::repository::RepositoryError;
+    use diesel::sql_types::{BigInt, Uuid as SqlUuid};
+    use sha2::{Digest, Sha256};
+
+    #[derive(QueryableByName)]
+    struct ReservedDeviceId {
+        #[diesel(sql_type = BigInt)]
+        device_id: i64,
+    }
+
+    if device_key_id.is_nil() {
+        return Err(RepositoryError::Validation(
+            "invalid platform device key".into(),
+        ));
+    }
+    let mut hasher = Sha256::new_with_prefix(b"imdev\0");
+    hasher.update(device_key_id.as_bytes());
+    let mut prefix = [0_u8; 8];
+    prefix.copy_from_slice(&hasher.finalize()[..8]);
+    let device_id = (i64::from_be_bytes(prefix) & i64::MAX).max(1);
+    tracing::debug!(device_id, "reserving platform IM device ID");
+
+    let reserved = diesel::sql_query(
+        "INSERT INTO ab_im.device_ids AS reservation (device_id, created_at, updated_at, device_key_id)
+         VALUES ($1, $2, $2, $3)
+         ON CONFLICT (device_id) DO UPDATE
+         SET updated_at = greatest(reservation.updated_at, excluded.updated_at)
+         WHERE reservation.device_key_id = excluded.device_key_id
+         RETURNING device_id",
+    )
+    .bind::<BigInt, _>(device_id)
+    .bind::<BigInt, _>(PostgresServerStorageAdapter::now_ts())
+    .bind::<SqlUuid, _>(device_key_id)
+    .get_result::<ReservedDeviceId>(conn)
+    .optional()?;
+    if let Some(reserved) = reserved {
+        tracing::debug!(
+            device_id = reserved.device_id,
+            "reserved platform IM device ID"
+        );
+        Ok(reserved.device_id)
+    } else {
+        tracing::warn!(device_id, "platform IM device ID collision");
+        Err(RepositoryError::AlreadyExists(
+            "IM device ID is already reserved".into(),
+        ))
+    }
+}
+
 /// Protocol (device/handshake) storage backend.
 ///
 /// Migration S2 (Q8): the embedded redb server storage was removed; PostgreSQL is the only
