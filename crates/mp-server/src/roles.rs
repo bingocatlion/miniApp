@@ -85,6 +85,8 @@ pub const BACKGROUND_WORKERS: &[&str] = &[
     "ttl_cleaner",
     #[cfg(all(feature = "im", feature = "diesel-backend"))]
     "p2p_mailbox_cleanup",
+    #[cfg(all(feature = "im", feature = "diesel-backend"))]
+    "p2p_peer_revocation",
 ];
 
 /// Worker that the `auth` role may also run (§8.1 heading).

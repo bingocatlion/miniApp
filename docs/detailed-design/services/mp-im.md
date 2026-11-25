@@ -200,6 +200,8 @@ let request = P2pPeerRegisterRequest {
 
 `p2p.peerList` 的 `account_id` 省略或为 0 时返回当前 app 的在线对等端。正数可限定到该 app 内的一个账号。`p2p.peerList` 和 `p2p.peerGetEndpoint` 均由服务端比较调用账号与目标账号后返回 `same_user`。已到期的记录从列表移除，端点查询返回 `online=false`。注册给出非正数或溢出的 TTL 时返回 `VALIDATION_FAILED`（4）。
 
+启用 `im` 后，`worker` 和 `all` 角色通过 `p2p_peer_revocation` 每 30 秒清理已吊销设备的对等端。任务按同一租户和宿主关联设备记录，使用已有 PostgreSQL 租约，每事务最多删除 1,000 条。跨租户清理函数随 `0110_p2p_peer_revocation` 安装，仅 IM worker 角色获执行权限。
+
 进入离线邮箱的通话信令使用服务端接收时间，60 秒后查询即隐藏该条信令。下发确认的 `acked_at` 与该记录的创建时间一致。
 
 已获平台租户身份的连接使用认证 app 处理通话 RPC。请求省略 app 时沿用连接 app，显式指定其他 app 时返回 `PERMISSION_DENIED`（2）。

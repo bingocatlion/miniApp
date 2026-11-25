@@ -83,3 +83,4 @@
 | 2026-11-26 | BF-20261126-07 | 邮箱过期清理缺少后台任务且 RPC 可提前删除 | IM 邮箱清理 | worker 清单缺少清理任务，平台调用可传未来时间 | worker 角色、PG17 跨租户分批清理与 RPC 到期边界回归 | [详情](docs/bugfix/BugFix-20261126-p2p-mailbox-cleanup.md) |
 | 2026-11-26 | BF-20261126-08 | P2P 迁移门禁误判证书签发策略标志 | Rust CI | 按 `p2p_` 前缀扫描时将 `p2p_disabled` 识别为存储对象 | 真实迁移树与含同文件建表的门禁夹具 | [详情](docs/bugfix/BugFix-20261126-p2p-migration-policy-flag.md) |
 | 2026-11-26 | BF-20261126-09 | 已吊销设备仍能经邮箱 RPC 写入 | IM 邮箱授权 | 写入只核对连接标识，未读取当前设备状态 | 受限 PG17 活跃、并发吊销、吊销后和跨租户写入 | [详情](docs/bugfix/BugFix-20261126-p2p-mailbox-sender-revocation.md) |
+| 2026-11-26 | BF-20261126-10 | 吊销设备的旧对等端在到期前仍可发现 | IM 对等端撤销 | 注册校验当前密钥，已存记录缺少吊销清理任务 | 受限 PG17 worker 实际租约与宿主隔离 | [详情](docs/bugfix/BugFix-20261126-p2p-revoked-peer-cleanup.md) |

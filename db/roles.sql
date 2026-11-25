@@ -280,4 +280,7 @@ BEGIN
   IF to_regprocedure('mp_im.authorize_mailbox_sender(uuid,bigint,bigint,bigint)') IS NOT NULL THEN
     GRANT EXECUTE ON FUNCTION mp_im.authorize_mailbox_sender(uuid,bigint,bigint,bigint) TO ab_im_app;
   END IF;
+  IF to_regprocedure('mp_im.purge_revoked_p2p_peers(bigint)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION mp_im.purge_revoked_p2p_peers(bigint) TO ab_im_worker;
+  END IF;
 END $$;

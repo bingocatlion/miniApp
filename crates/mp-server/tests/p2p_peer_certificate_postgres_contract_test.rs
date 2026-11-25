@@ -41,6 +41,7 @@ use mp_server::{
         p2p_mailbox_handlers::register_p2p_mailbox_handlers,
         p2p_peer_handlers::register_p2p_peer_handlers,
     },
+    p2p::peer_revocation::P2pPeerRevocationWorker,
     p2p::{
         mailbox::{DieselP2pMailboxStore, P2pMailboxService},
         peer::{DieselP2pPeerStore, P2pPeerService},
@@ -50,11 +51,13 @@ use mp_server::{
         device_certificate_keys::DeviceCertificateKeyRepository,
         device_key::{DeviceKeyRepository, DeviceScope},
     },
-    worker::Clock,
+    roles::RoleSet,
+    worker::{start_for_roles, Clock, Worker},
 };
 use prost::Message;
 use serde::Deserialize;
 use std::time::{Duration, Instant};
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 struct FixedClock(DateTime<Utc>);
@@ -70,6 +73,27 @@ impl Clock for FixedClock {
 struct SenderLockProbe {
     #[diesel(sql_type = Bool)]
     waiting: bool,
+}
+
+#[derive(QueryableByName)]
+struct PeerCleanupState {
+    #[diesel(sql_type = Bool)]
+    revoked_present: bool,
+    #[diesel(sql_type = Bool)]
+    active_present: bool,
+    #[diesel(sql_type = Bool)]
+    other_host_present: bool,
+}
+
+/// Reads the precise physical peer rows after the worker's transaction commits.
+fn peer_cleanup_state(conn: &mut PgConnection) -> PeerCleanupState {
+    diesel::sql_query(
+        "SELECT EXISTS(SELECT 1 FROM ab_im.p2p_peers WHERE app_id=401 AND device_id=601) AS revoked_present,
+                EXISTS(SELECT 1 FROM ab_im.p2p_peers WHERE app_id=401 AND device_id=603) AS active_present,
+                EXISTS(SELECT 1 FROM ab_im.p2p_peers WHERE app_id=402 AND device_id=601) AS other_host_present",
+    )
+    .get_result(conn)
+    .unwrap()
 }
 
 /// Waits for the in-flight mailbox authorization to reach the device row lock.
@@ -113,6 +137,15 @@ fn shared_certificate_vectors() -> CertificateVectors {
         .join("../../docs/contracts/fixtures/device-certificate-vectors.json");
     let body = std::fs::read_to_string(path).expect("shared device certificate fixture");
     serde_json::from_str(&body).expect("parse device certificate fixture")
+}
+
+/// Schedules revoked peer cleanup on worker processes only.
+#[test]
+fn should_schedule_revoked_peer_cleanup() {
+    let worker = RoleSet::parse("worker").unwrap();
+    let api = RoleSet::parse("api").unwrap();
+    assert!(worker.workers().contains("p2p_peer_revocation"));
+    assert!(!api.workers().contains("p2p_peer_revocation"));
 }
 
 /// Confirms the fixture's signature, time, host scope and key possession through the public API.
@@ -232,6 +265,11 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
         .get()
         .unwrap()
         .batch_execute("SELECT kms_ref FROM mp_auth.signing_key")
+        .is_err());
+    assert!(pool
+        .get()
+        .unwrap()
+        .batch_execute("SELECT mp_im.purge_revoked_p2p_peers(1)")
         .is_err());
     let store = Arc::new(P2pPeerService::new(
         DieselP2pPeerStore::new(pool.clone()).unwrap(),
@@ -565,4 +603,68 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
         "{result:?}"
     );
     assert_eq!(list().len(), 1);
+
+    let active_device = Uuid::new_v4();
+    let other_host = Uuid::new_v4();
+    let worker_login = format!("p2p_cleanup_{}", Uuid::now_v7().simple());
+    owner.batch_execute(&format!(
+        "INSERT INTO mp_auth.device_key (id,tenant_id,host_app_id,device_hash,public_key,user_id)
+           VALUES ('{active_device}','{tenant}','{host}',decode(repeat('03',32),'hex'),decode('{device_public}','hex'),'{user}');
+         INSERT INTO ab_im.device_ids (device_id,created_at,updated_at,device_key_id) VALUES (603,0,0,'{active_device}');
+         INSERT INTO mp_identity.host_app(id,tenant_id,host_ref,name,platforms,user_source)
+           VALUES ('{other_host}','{tenant}','other-peer-host','Other host',ARRAY['web'],'native');
+         INSERT INTO ab_im.tenant_app_id_mappings(tenant_id,app_id,ab_app_id,environment)
+           VALUES ('{tenant}',402,'{other_host}','production');
+         INSERT INTO ab_im.p2p_peers (app_id,account_id,device_id,endpoint_id,endpoint_ticket,relay_url,
+            device_name,platform,updated_at,expires_at)
+           VALUES (401,501,603,'other-device','fixture-ticket','','','',0,9223372036854775807),
+                  (402,501,601,'other-host','fixture-ticket','','','',0,9223372036854775807);
+         CREATE ROLE {worker_login} LOGIN NOSUPERUSER NOBYPASSRLS;
+         GRANT mp_platform_app TO {worker_login};
+         GRANT ab_im_worker TO {worker_login} WITH INHERIT FALSE, SET TRUE;"
+    )).unwrap();
+    assert!(peer_cleanup_state(&mut owner).revoked_present);
+    let mut worker_url = url::Url::parse(&url).unwrap();
+    worker_url.set_username(&worker_login).unwrap();
+    worker_url.set_password(None).unwrap();
+    let worker_pool = Pool::builder()
+        .max_size(2)
+        .build(ConnectionManager::<PgConnection>::new(worker_url.as_str()))
+        .unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let cleaned = runtime.block_on(async {
+        let worker: Arc<dyn Worker> = Arc::new(P2pPeerRevocationWorker);
+        assert_eq!(worker.interval(), Duration::from_secs(30));
+        let shutdown = CancellationToken::new();
+        let tasks = start_for_roles(
+            &RoleSet::parse("worker").unwrap(),
+            &[worker],
+            worker_pool,
+            shutdown.clone(),
+        );
+        assert_eq!(tasks.len(), 1);
+        let result = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let state = peer_cleanup_state(&mut owner);
+                if !state.revoked_present {
+                    return state;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+        shutdown.cancel();
+        for task in tasks {
+            task.await.unwrap();
+        }
+        result.expect("the scheduled worker removed the revoked peer")
+    });
+    assert!(cleaned.active_present && cleaned.other_host_present);
+    assert_eq!(
+        list().iter().map(|peer| peer.device_id).collect::<Vec<_>>(),
+        vec![603]
+    );
 }

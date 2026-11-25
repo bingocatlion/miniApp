@@ -806,6 +806,8 @@ async fn main() -> std::io::Result<()> {
         available.push(Arc::new(p2p::mailbox::P2pMailboxCleaner::new(Arc::new(
             worker::SystemClock,
         ))));
+        #[cfg(feature = "im")]
+        available.push(Arc::new(p2p::peer_revocation::P2pPeerRevocationWorker));
         if let Some(mirror) =
             audit::AuditMirrorWorker::from_config(&app_config.audit).map_err(|_| {
                 std::io::Error::new(
