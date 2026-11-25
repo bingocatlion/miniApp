@@ -129,6 +129,8 @@ let manifest = WithCredential::new(handler, verifier);
 
 启动票据仓储复用 `OpaqueToken` 生成 `mplt_` 凭据，只保存 SHA-256 摘要、租户、小程序、设备与有效期。仓储按服务端认证的租户和设备查找，票据满 24 小时即失效。启动检查服务负责在确认允许启动后调用签发。
 
+`dist_credential_cleanup` 按 `expires_at` 较早者优先清理清单令牌和启动票据。两个表共用 1,000 条批次限额，满批后继续下一批，空闲间隔一小时。清理只处理已经过期满 24 小时的记录，写事务使用分发领域 worker 权限与 PostgreSQL 租约。
+
 ## 5. 发布快照缓存
 
 ```rust

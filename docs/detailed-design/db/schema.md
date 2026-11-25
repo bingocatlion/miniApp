@@ -237,8 +237,10 @@ CREATE TABLE mp_dist.login_code (   -- 保留：v1 的 code2session 直接复用
 CREATE TABLE mp_dist.manifest_token (token_hash mp_platform.sha256 PRIMARY KEY, tenant_id uuid NOT NULL, host_app_id uuid NOT NULL, device_key_id uuid NOT NULL,
   expires_at timestamptz NOT NULL, revoked_at timestamptz, last_used_at timestamptz, created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX ix_manifest_token_device ON mp_dist.manifest_token(device_key_id);
+CREATE INDEX ix_manifest_token_expiry ON mp_dist.manifest_token(expires_at, token_hash);
 CREATE TABLE mp_dist.launch_ticket (ticket_hash mp_platform.sha256 PRIMARY KEY, tenant_id uuid NOT NULL, miniapp_id uuid NOT NULL, device_key_id uuid NOT NULL,
   expires_at timestamptz NOT NULL, created_at timestamptz NOT NULL DEFAULT now());   -- 也可只放 SDK 本地；服务端存用于审计与跨进程校验
+CREATE INDEX ix_launch_ticket_expiry ON mp_dist.launch_ticket(expires_at, ticket_hash);
 CREATE TABLE mp_dist.sdk_event_inbox (id bigserial PRIMARY KEY, tenant_id uuid NOT NULL, host_app_id uuid NOT NULL, received_at timestamptz NOT NULL DEFAULT now(),
   batch jsonb NOT NULL, processed_at timestamptz);
 ```

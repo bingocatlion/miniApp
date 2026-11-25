@@ -102,6 +102,8 @@
     "core/2026-11-26-000048_0048_device_certificate_status/up.sql": "c1d7d46bca17bfd67dba7d11d552eb9bb5f36ebbca4a8b1814e1920ed3bc3c07",
     "core/2026-11-26-000049_0049_device_certificate_public_keys/down.sql": "7c75a5fab77db7663ee0b4cd654bb80f9749217f57207e664965d9d52a260577",
     "core/2026-11-26-000049_0049_device_certificate_public_keys/up.sql": "9b2afec298011417878fb1e7831ef8f18a8c319e1ec16122cc041fced381c112",
+    "core/2026-11-26-000050_0050_dist_credential_expiry/down.sql": "41b2773310eaefe26b1ea8fd7eb03fbb20efa36cbfbf237915dc66a4cd399342",
+    "core/2026-11-26-000050_0050_dist_credential_expiry/up.sql": "7e84c4ab28f900cea60764ec8535cc86066fadd1951b58e11f2dfee39f6633e2",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b",
     "im/2026-11-25-000101_0101_im_envelope_sync/down.sql": "f267bef9552cbde76070ca0f0591d06fc94a425cc06313eccf13adb01ccbbdf6",

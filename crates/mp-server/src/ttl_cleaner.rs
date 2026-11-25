@@ -1,12 +1,96 @@
 //! Bounded TTL cleanup workers (f2 task 11.5).
 
-use crate::worker::{Worker, WorkerCtx, WorkerError};
+use crate::worker::{Clock, Worker, WorkerCtx, WorkerError};
 use async_trait::async_trait;
-use diesel::sql_types::BigInt;
+use chrono::TimeDelta;
+use diesel::sql_types::{BigInt, Timestamptz};
 use diesel::{sql_query, QueryableByName, RunQueryDsl};
+use std::sync::Arc;
 use std::time::Duration;
 
 const BATCH_LIMIT: usize = 1000;
+
+/// Cleans distribution credentials after their retention period.
+pub struct DistributionCredentialCleaner {
+    clock: Arc<dyn Clock>,
+}
+
+impl DistributionCredentialCleaner {
+    /// Creates a cleaner with an injectable UTC clock.
+    pub fn new(clock: Arc<dyn Clock>) -> Self {
+        Self { clock }
+    }
+}
+
+#[async_trait]
+impl Worker for DistributionCredentialCleaner {
+    /// Identifies the distribution TTL lease.
+    fn name(&self) -> &'static str {
+        "dist_credential_cleanup"
+    }
+
+    /// Uses distribution worker permissions for credential retention.
+    fn domain(&self) -> &'static str {
+        "dist"
+    }
+
+    /// Sweeps credentials hourly when the remaining batch is empty or partial.
+    fn interval(&self) -> Duration {
+        Duration::from_secs(3600)
+    }
+
+    /// Removes a bounded batch of credentials under its live lease.
+    async fn tick(&self, ctx: &WorkerCtx) -> Result<usize, WorkerError> {
+        let cutoff = self
+            .clock
+            .now()
+            .checked_sub_signed(TimeDelta::hours(24))
+            .ok_or_else(|| WorkerError::Other("distribution credential cutoff underflow".into()))?;
+        let limit = self.batch_limit() as i64;
+        tracing::debug!(worker = ctx.name, %cutoff, limit, "starting distribution credential cleanup");
+        ctx.tx_blocking(move |conn| {
+            // Read at most one batch from either index, then apply one aggregate delete limit.
+            let result = sql_query(
+                "WITH manifest_due AS (
+                     SELECT tenant_id, token_hash AS digest, expires_at
+                       FROM mp_dist.manifest_token
+                      WHERE expires_at <= $1
+                      ORDER BY expires_at, token_hash
+                      LIMIT $2 FOR UPDATE SKIP LOCKED
+                 ), launch_due AS (
+                     SELECT tenant_id, ticket_hash AS digest, expires_at
+                       FROM mp_dist.launch_ticket
+                      WHERE expires_at <= $1
+                      ORDER BY expires_at, ticket_hash
+                      LIMIT $2 FOR UPDATE SKIP LOCKED
+                 ), due AS (
+                     SELECT tenant_id, digest, expires_at, false AS is_launch FROM manifest_due
+                     UNION ALL
+                     SELECT tenant_id, digest, expires_at, true AS is_launch FROM launch_due
+                     ORDER BY expires_at, is_launch, digest
+                     LIMIT $2
+                 ), removed_manifest AS (
+                     DELETE FROM mp_dist.manifest_token AS token USING due
+                      WHERE NOT due.is_launch AND token.tenant_id = due.tenant_id
+                        AND token.token_hash = due.digest
+                     RETURNING 1
+                 ), removed_launch AS (
+                     DELETE FROM mp_dist.launch_ticket AS ticket USING due
+                      WHERE due.is_launch AND ticket.tenant_id = due.tenant_id
+                        AND ticket.ticket_hash = due.digest
+                     RETURNING 1
+                 )
+                 SELECT (SELECT count(*) FROM removed_manifest)
+                      + (SELECT count(*) FROM removed_launch) AS count",
+            )
+            .bind::<Timestamptz, _>(cutoff)
+            .bind::<BigInt, _>(limit)
+            .get_result::<DeletedCount>(conn)?;
+            Ok(result.count as usize)
+        })
+        .await
+    }
+}
 
 #[derive(QueryableByName)]
 struct DeletedCount {
