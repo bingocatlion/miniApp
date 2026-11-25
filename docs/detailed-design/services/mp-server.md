@@ -276,6 +276,7 @@ async fn receive_hint(bus: &MqClient, apply: impl FnOnce(&[u8]) -> bool) -> MqRe
   - S3 探针对象缺失时仍报告存储可达。连接与授权错误会使 `checks.storage` 为 `down`，就绪端点返回 503。响应使用固定错误摘要。
   - 就绪探针检查权威数据库审计的表读取、`INSERT`、ID 序列权限和连接事务的读写状态。探针不追加审计事件。数据库审计初始化失败时服务退出，运行中失败时就绪端点返回 503。文件和 Quickwit 镜像的故障由投递 worker 记录并重试。
   - `redis`、`mq`、`search`、`analytics` 不可达时报告 `degraded`，其他必需检查通过时仍返回 200。`im` 在编译并启用该角色时检查协议服务是否监听。
+  - Redis、Typesense、Meilisearch 和 ClickHouse 的进程契约依次验证离线启动、连接恢复、已建立连接中断和再次恢复。MinIO 契约验证两种 S3 模式的 503 到 200 恢复，PG17 审计契约逐项撤销并恢复追加所需权限。 [进程契约](../../../crates/mp-server/tests/adapter_process_readiness_test.rs) [存储契约](../../../crates/mp-server/tests/health_ready_test.rs) [审计契约](../../../crates/mp-server/tests/audit_readiness_postgres_contract_test.rs)
 - `GET /metrics`：Prometheus [搬: `SystemMetrics`]；指标名以 `ops/observability.md` §3 目录为准（`mp_outbox_pending{domain}`、`mp_manifest_requests_total{outcome}`、`mp_oauth_tokens_issued_total`、`mp_http_requests_total{surface,code}` 等），本模块新增 `mp_worker_lease_held{name}`、`mp_worker_tick_errors_total{name}`。
 - `GET /api/v1/version`：`{build, contract_release_id, min_sdk_version}`。
 

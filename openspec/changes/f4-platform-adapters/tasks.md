@@ -5,8 +5,8 @@
   - 六类环境变量进入统一配置。旧存储、搜索、分析和审计字段沿用各层的覆盖顺序，并同步给现有运行时调用方。
 - [x] 1.2 实现 `adapters::validate`：值非法或所需 feature 未编译时返回含配置键与 feature 名的错误并在 `main.rs` 启动序列中调用；验证：L2 `should_fail_startup_when_backend_feature_missing`（以 `--no-default-features` 构建配置 `direct_s3`）通过
   - 启动进程验证缺少 S3 feature 的 direct 和 proxy 模式、未知配置、Redis 与 NATS 的缺失 feature。另验证编译进当前进程的选择通过校验。
-- [ ] 1.3 就绪检查接入 `storage`、`audit`（阻塞）与 `redis`、`search`、`analytics`（`degraded` 不阻塞）的各适配器健康探针；依赖：f2 任务 5.14；验证：L2 依赖逐个停机时 `/ready` 状态码与 `checks` 字段符合 spec
-  - 真实 MinIO 断开与 PG17 审计追加权限撤销均返回 503；审计授权恢复后返回 200。Redis 的运行时探针及完整降级矩阵继续跟踪。
+- [x] 1.3 就绪检查接入 `storage`、`audit`（阻塞）与 `redis`、`search`、`analytics`（`degraded` 不阻塞）的各适配器健康探针；依赖：f2 任务 5.14；验证：L2 依赖逐个停机时 `/ready` 状态码与 `checks` 字段符合 spec
+  - 两种 S3 模式通过真实 MinIO 验证断线返回 503、恢复返回 200。PG17 审计表的追加权限和序列权限逐项撤销时返回 503，重新授权后返回 200。Redis、Typesense、Meilisearch 和 ClickHouse 的真实 API 进程已验证离线启动及运行中断线均返回 200 和 `degraded`，连接恢复后相应检查变回 `ok`。
 - [x] 1.4 写入 design.md「Migration Plan」第 2 步配置键到 `config/default.toml`、`config/development.toml` 与部署文档样例；验证：`config_load_test` 读取默认配置文件无缺键
   - 搜索索引前缀、领取批次、死信阈值和旧索引保留期已补入配置样例。PG17 验证批大小 1、死信阈值 2，并使用真实引擎验证 24/48 小时退役记录。
   - 分析配置样例及运行接线已补齐，出站投递和整月清理共用保留值。

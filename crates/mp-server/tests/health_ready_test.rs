@@ -287,6 +287,7 @@ async fn should_return_503_when_minio_is_unreachable() {
     let pool = pg_test_db::fresh_pool("storage_ready", 1);
     for mode in [StorageModeConfig::ProxyS3, StorageModeConfig::DirectS3] {
         let proxy = FixtureProxy::start(upstream).await;
+        let address = proxy.address;
         let bucket = format!("readiness-{}", uuid::Uuid::new_v4().simple());
         let secret = std::env::var("MP_TEST_S3_SECRET_KEY")
             .unwrap_or_else(|_| "mp_test_only_password".into());
@@ -322,10 +323,16 @@ async fn should_return_503_when_minio_is_unreachable() {
 
         proxy.stop().await;
         assert!(backend.exists(&bucket, ".probe").await.is_err());
-        let (status, body) = get_ready(healthy_except("storage", probe)).await;
+        let (status, body) = get_ready(healthy_except("storage", probe.clone())).await;
         assert_eq!(status, 503, "{body}");
         assert_eq!(body["checks"]["storage"]["status"], "down");
         assert!(!body.to_string().contains(&secret));
+
+        let proxy = FixtureProxy::start_at(address, upstream).await;
+        let (status, body) = get_ready(healthy_except("storage", probe)).await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["checks"]["storage"]["status"], "ok");
+        proxy.stop().await;
     }
 }
 

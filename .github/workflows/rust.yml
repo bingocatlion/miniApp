@@ -179,7 +179,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.96.0
       - uses: Swatinem/rust-cache@v2
-      - run: scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label search-engine-contract -- cargo test --locked -p mp-server --features search-typesense,search-meilisearch --test search_engine_contract_test --test search_indexer_contract_test
+      - run: scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label search-engine-contract -- cargo test --locked -p mp-server --features redis-cache,search-typesense,search-meilisearch --test search_engine_contract_test --test search_indexer_contract_test --test adapter_process_readiness_test
 
   scylla:
     runs-on: ubuntu-24.04
@@ -237,7 +237,8 @@ jobs:
               --test analytics_clickhouse_schema_test \
               --test analytics_flusher_contract_test \
               --test analytics_outbox_postgres_contract_test \
-              --test analytics_runtime_contract_test
+              --test analytics_runtime_contract_test \
+              --test adapter_process_readiness_test
       - name: Show ClickHouse logs on failure
         if: failure()
         run: docker compose --profile analytics logs --tail 100 clickhouse
