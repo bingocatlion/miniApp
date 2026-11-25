@@ -1722,6 +1722,7 @@ mod tests {
                     },
                 )),
             }),
+            ..Default::default()
         }
         .encode_to_vec()
     }
@@ -1805,6 +1806,7 @@ mod tests {
     fn encode_get_state_response(pts: i32, qts: i32, date: i32, seq: i32) -> Vec<u8> {
         UpdatesGetStateResponse {
             result: Some(difference_state(pts, qts, date, seq)),
+            ..Default::default()
         }
         .encode_to_vec()
     }
@@ -1905,6 +1907,7 @@ mod tests {
                     },
                 )),
             }),
+            ..Default::default()
         }
         .encode_to_vec()
     }
@@ -1935,6 +1938,7 @@ mod tests {
                     },
                 )),
             }),
+            ..Default::default()
         }
         .encode_to_vec()
     }
@@ -1969,6 +1973,7 @@ mod tests {
                     },
                 )),
             }),
+            ..Default::default()
         }
         .encode_to_vec()
     }
@@ -2010,6 +2015,7 @@ mod tests {
                     },
                 )),
             }),
+            ..Default::default()
         }
         .encode_to_vec()
     }
@@ -2029,6 +2035,7 @@ mod tests {
                     },
                 )),
             }),
+            ..Default::default()
         }
         .encode_to_vec()
     }
@@ -2455,6 +2462,7 @@ mod tests {
                         },
                     )),
                 }),
+                ..Default::default()
             }
             .encode_to_vec(),
         ));
@@ -2526,6 +2534,7 @@ mod tests {
                         },
                     )),
                 }),
+                ..Default::default()
             }
             .encode_to_vec(),
             UpdatesGetDifferenceResponse {
@@ -2542,6 +2551,7 @@ mod tests {
                         },
                     )),
                 }),
+                ..Default::default()
             }
             .encode_to_vec(),
         ]));
@@ -2741,6 +2751,7 @@ mod tests {
                         },
                     )),
                 }),
+                ..Default::default()
             }
             .encode_to_vec(),
             Vec::new(),

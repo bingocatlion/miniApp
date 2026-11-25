@@ -458,6 +458,7 @@ fn enqueue_updates_initialize_responses(rpc_impl: &Arc<MockRpcTransport>) {
                 },
             )),
         }),
+        ..Default::default()
     };
     rpc_impl.enqueue_response(
         ApiMethodId::ApiUpdatesGetstate as i32,
@@ -475,6 +476,7 @@ fn enqueue_updates_initialize_responses(rpc_impl: &Arc<MockRpcTransport>) {
                 ),
             ),
         }),
+        ..Default::default()
     };
     rpc_impl.enqueue_response(
         ApiMethodId::ApiUpdatesGetdifference as i32,
@@ -542,6 +544,7 @@ fn encode_difference_response_with_user_message(
                 ),
             ),
         }),
+        ..Default::default()
     }
     .encode_to_vec()
 }

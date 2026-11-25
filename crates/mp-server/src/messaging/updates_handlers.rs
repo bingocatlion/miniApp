@@ -199,6 +199,12 @@ impl RpcHandler for UpdatesGetDifferenceHandler {
 
         let request = UpdatesGetDifferenceRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
+        if request.from_state.is_some() {
+            return Err(ProtocolError::RpcError {
+                code: 501,
+                message: "IM_ENVELOPE_DIFFERENCE_V2_NOT_IMPLEMENTED".to_owned(),
+            });
+        }
 
         tracing::info!(method = "updates.getDifference", "updates audit");
 
@@ -209,6 +215,7 @@ impl RpcHandler for UpdatesGetDifferenceHandler {
         let difference = difference?;
         let response = UpdatesGetDifferenceResponse {
             result: Some(difference),
+            sync_state: None,
         };
         Ok(response.encode_to_vec())
     }
@@ -395,6 +402,24 @@ mod tests {
         UpdatesGetDifferenceHandler::new(Arc::new(UpdatesManager::with_legacy_backend_forced(
             manager,
         )))
+    }
+
+    /// An explicit v2 cursor cannot be handled by the legacy difference computation.
+    #[test]
+    fn difference_rejects_explicit_v2_positions_until_the_runtime_is_available() {
+        let handler = difference_handler(Arc::new(UpdateStateManager::new()));
+        let request = UpdatesGetDifferenceRequest {
+            from_state: Some(SyncState {
+                pts: 1_i64 << 32,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let result = handler.handle(&context_for_user(42), &request.encode_to_vec());
+        assert!(
+            matches!(result, Err(ProtocolError::RpcError { code: 501, message })
+            if message == "IM_ENVELOPE_DIFFERENCE_V2_NOT_IMPLEMENTED")
+        );
     }
 
     fn channel_difference_handler(

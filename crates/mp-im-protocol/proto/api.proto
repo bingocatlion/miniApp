@@ -5959,11 +5959,15 @@ message UpdatesGetDifferenceRequest {
   // v2 account state position and page limit.
   int64 seq = 7;
   optional int32 seq_limit = 8;
+  // Full-width positions for negotiated message envelope v2.
+  SyncState from_state = 9;
 }
 
 // 中文说明：UpdatesGetDifferenceResponse消息。
 message UpdatesGetDifferenceResponse {
   UpdatesDifference result = 1; // 中文说明：字段 result。
+  // Full-width positions covered by the v2 difference response.
+  SyncState sync_state = 2;
 }
 
 // UK: updates.getChannelDifference#3173d78 = updates.ChannelDifference

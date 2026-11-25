@@ -809,6 +809,7 @@ mod tests {
                     },
                 )),
             }),
+            ..Default::default()
         }
         .encode_to_vec();
 
@@ -833,6 +834,7 @@ mod tests {
                     UpdatesDifferenceEmptyCtor { date: 88, seq: 9 },
                 )),
             }),
+            ..Default::default()
         }
         .encode_to_vec();
 
@@ -931,6 +933,7 @@ mod tests {
                     },
                 )),
             }),
+            ..Default::default()
         }
         .encode_to_vec();
         let slice_decoded =
@@ -957,6 +960,7 @@ mod tests {
                     },
                 )),
             }),
+            ..Default::default()
         }
         .encode_to_vec();
         let final_decoded =

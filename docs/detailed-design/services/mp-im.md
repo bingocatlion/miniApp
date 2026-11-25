@@ -160,6 +160,8 @@ RPC 处理器通过 `RpcContext::delivered_inbox_qts` 读取当前主连接的�
 
 `messages.ackInbox` 在同一设备事务内确认 `max_qts`。连接只收到 `qts=17` 时，确认 18 返回 400 `QTS_ACK_BEYOND_DELIVERED`。收件箱页把本连接的位置推进到 18 后，同一确认可以删除已处理的条目。重复确认返回 `acked=0`。
 
+`updates.getDifference` 使用请求字段 9 `from_state` 和响应字段 2 `sync_state` 容纳 64 位位置，可从 `qts=4294967313` 等设备位置继续同步。带 `from_state` 的请求在 v2 差量执行接入前返回 501。现有差量请求和响应使用原有字段。
+
 客户端和服务端通过当前连接的 `SessionHandle::has_capability` 查询 wire2 握手选中的能力。默认策略取客户端提出的能力和服务端支持能力的交集。重新建立连接时，以本次握手的选择为准。
 
 信封 v2 的 wire2 能力名为 `im.envelope.v2`。服务端从实际加密连接登记这一选择，绑定认证会话后通过 `RpcContext::message_envelope_v2` 提供给处理器。同一设备的其他连接各自读取本次握手结果。宿主能力投放和续拉确认按 F5 9.3、9.5 继续实现。

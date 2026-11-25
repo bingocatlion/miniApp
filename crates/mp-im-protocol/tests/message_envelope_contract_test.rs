@@ -1,5 +1,6 @@
 use mp_im_protocol::protocol::{
-    message_content, message_envelope, MessagesSendRequest, SyncState, UpdatesGetStateResponse,
+    message_content, message_envelope, MessagesSendRequest, SyncState, UpdatesDifference,
+    UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse, UpdatesGetStateResponse,
     UpdatesState, UpdatesStateCtor,
 };
 use prost::Message;
@@ -188,6 +189,61 @@ fn envelope_v2_initial_state_preserves_legacy_body_and_wide_positions() {
     assert_eq!(decoded.encode_to_vec(), both);
     let legacy_client = LegacyGetStateResponse::decode(both.as_slice()).unwrap();
     assert_eq!(legacy_client.encode_to_vec(), legacy);
+}
+
+/// V2 difference cursors use an additive field in both directions.
+#[test]
+fn envelope_v2_difference_preserves_legacy_frames_and_wide_positions() {
+    #[derive(Clone, PartialEq, Message)]
+    struct LegacyDifferenceResponse {
+        #[prost(message, optional, tag = "1")]
+        result: Option<UpdatesDifference>,
+    }
+
+    let schema = FileDescriptorSet::decode(SCHEMA).unwrap();
+    let request = message(&schema, "UpdatesGetDifferenceRequest");
+    assert_eq!(
+        field(request, "from_state", 9, Type::Message).type_name(),
+        ".im.protocol.SyncState"
+    );
+    let response = message(&schema, "UpdatesGetDifferenceResponse");
+    assert_eq!(
+        field(response, "sync_state", 2, Type::Message).type_name(),
+        ".im.protocol.SyncState"
+    );
+
+    let legacy_request = hex::decode("0807200128093805").unwrap();
+    let request = UpdatesGetDifferenceRequest::decode(legacy_request.as_slice()).unwrap();
+    assert_eq!((request.pts, request.qts, request.seq), (7, 9, 5));
+    assert_eq!(request.encode_to_vec(), legacy_request);
+
+    let high = 1_i64 << 32;
+    let positions = SyncState {
+        pts: high + 3,
+        seq: high + 28,
+        qts: high + 17,
+        date: 1_730_000_000,
+    };
+    let mut full_request = legacy_request;
+    full_request.push(0x4a);
+    positions
+        .encode_length_delimited(&mut full_request)
+        .unwrap();
+    let request = UpdatesGetDifferenceRequest::decode(full_request.as_slice()).unwrap();
+    assert_eq!(request.encode_to_vec(), full_request);
+
+    let legacy_response = vec![0x0a, 0x00];
+    let response = UpdatesGetDifferenceResponse::decode(legacy_response.as_slice()).unwrap();
+    assert_eq!(response.encode_to_vec(), legacy_response);
+    let mut full_response = legacy_response.clone();
+    full_response.push(0x12);
+    positions
+        .encode_length_delimited(&mut full_response)
+        .unwrap();
+    let response = UpdatesGetDifferenceResponse::decode(full_response.as_slice()).unwrap();
+    assert_eq!(response.encode_to_vec(), full_response);
+    let legacy_client = LegacyDifferenceResponse::decode(full_response.as_slice()).unwrap();
+    assert_eq!(legacy_client.encode_to_vec(), legacy_response);
 }
 
 /// Verifies the source schema's additive fields for getting a sync difference.
