@@ -1,5 +1,8 @@
 //! Fenced PostgreSQL worker for platform credential revocation.
 
+#[cfg(feature = "redis-cache")]
+mod notifications;
+
 use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
@@ -25,12 +28,32 @@ const TENANT_SUSPENDED: &str = "tenant_suspended";
 /// Executes a batch of pending platform revocations.
 pub struct OAuthRevocationWorker {
     clock: Arc<dyn Clock>,
+    #[cfg(feature = "redis-cache")]
+    notifications: Option<Arc<notifications::RevocationNotifications>>,
 }
 
 impl OAuthRevocationWorker {
     /// Constructs the worker with the clock used for completed tasks.
     pub fn new(clock: Arc<dyn Clock>) -> Self {
-        Self { clock }
+        Self {
+            clock,
+            #[cfg(feature = "redis-cache")]
+            notifications: None,
+        }
+    }
+
+    /// Configures delivery of completed revocations to the platform cache channel.
+    #[cfg(feature = "redis-cache")]
+    pub fn with_notifications(
+        mut self,
+        database_url: String,
+        cache: mp_infra::cache::CacheClient,
+    ) -> Self {
+        self.notifications = Some(Arc::new(notifications::RevocationNotifications::new(
+            database_url,
+            cache,
+        )));
+        self
     }
 }
 
@@ -110,8 +133,20 @@ impl Worker for OAuthRevocationWorker {
 
     /// Applies one batch in a fenced database transaction.
     async fn tick(&self, ctx: &WorkerCtx) -> Result<usize, WorkerError> {
+        #[cfg(feature = "redis-cache")]
+        let receipts = match &self.notifications {
+            Some(notifications) => notifications.collect_pending().await,
+            None => Vec::new(),
+        };
         let now = self.clock.now();
-        ctx.tx_blocking(move |conn| process_batch(conn, now)).await
+        let processed = ctx
+            .tx_blocking(move |conn| process_batch(conn, now))
+            .await?;
+        #[cfg(feature = "redis-cache")]
+        if let Some(notifications) = &self.notifications {
+            notifications.forward(receipts).await;
+        }
+        Ok(processed)
     }
 }
 

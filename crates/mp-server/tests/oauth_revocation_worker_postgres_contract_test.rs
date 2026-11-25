@@ -47,7 +47,7 @@ struct Check {
 }
 
 /// Creates a login that can take leases and enter the auth worker role.
-fn worker_pool(owner: &mut PgConnection, url: &str) -> DbPool {
+fn worker_pool(owner: &mut PgConnection, url: &str) -> (DbPool, String) {
     let role = format!("oauth_revocation_{}", Uuid::new_v4().simple());
     owner
         .batch_execute(&format!(
@@ -58,10 +58,11 @@ fn worker_pool(owner: &mut PgConnection, url: &str) -> DbPool {
     let mut restricted = reqwest::Url::parse(url).unwrap();
     restricted.set_username(&role).unwrap();
     restricted.set_password(None).unwrap();
-    Pool::builder()
+    let pool = Pool::builder()
         .max_size(2)
         .build(ConnectionManager::new(restricted.as_str()))
-        .unwrap()
+        .unwrap();
+    (pool, restricted.to_string())
 }
 
 /// Acquires a real PostgreSQL lease for one holder of the revocation worker.
@@ -125,7 +126,7 @@ async fn should_revoke_2500_host_families_in_three_fenced_batches() {
            ('{tenant}','miniapp_suspended','{{}}'),
            ('{tenant}','host_app_suspended',jsonb_build_object('host_app_id','{suspended}'::uuid));"
     )).unwrap();
-    let pool = worker_pool(&mut owner, &url);
+    let (pool, _) = worker_pool(&mut owner, &url);
     let worker = OAuthRevocationWorker::new(Arc::new(FixedClock(end)));
     let acquire = |holder| take_lease(&worker, &pool, holder);
     let mut context = acquire("revocation-worker-first");
@@ -259,7 +260,7 @@ async fn should_revoke_tenant_credentials_without_revoking_manifest_tokens() {
          INSERT INTO mp_auth.revocation_job(tenant_id,reason,scope) VALUES
            ('{tenant}','tenant_suspended',jsonb_build_object('tenant_id','{tenant}'::uuid));"
     )).unwrap();
-    let pool = worker_pool(&mut owner, &url);
+    let (pool, _) = worker_pool(&mut owner, &url);
     let worker = OAuthRevocationWorker::new(Arc::new(FixedClock(end)));
     let context = take_lease(&worker, &pool, "tenant-revocation-worker");
     assert_eq!(worker.tick(&context).await.unwrap(), 1000);
@@ -284,4 +285,77 @@ async fn should_revoke_tenant_credentials_without_revoking_manifest_tokens() {
                    AND reason='tenant_suspended' AND state='done' AND done_at IS NOT NULL) = 1 AS ok"
     )).get_result::<Check>(&mut owner).unwrap();
     assert!(scope.ok);
+}
+
+/// Receives notifications for committed sync and worker completions, and none for rollback.
+#[cfg(feature = "redis-cache")]
+#[tokio::test]
+async fn should_publish_only_committed_revocation_receipts() {
+    use mp_infra::cache::{CacheClient, CacheKeyspace};
+    use serde_json::{json, Value};
+
+    let database = pg_test_db::fresh_database_url("oauth_revocation_notifications");
+    let mut owner = PgConnection::establish(&database).unwrap();
+    let (pool, worker_url) = worker_pool(&mut owner, &database);
+    let redis_url =
+        std::env::var("MP_TEST_REDIS_URL").expect("MP_TEST_REDIS_URL points to an isolated Redis");
+    let keys = CacheKeyspace::new(
+        "test",
+        Some(&format!("revocation_{}", Uuid::new_v4().simple())),
+    )
+    .unwrap();
+    let cache = CacheClient::open(&redis_url, keys).unwrap();
+    let mut subscriber = cache.subscribe("mp:revocation").await.unwrap();
+    let worker = OAuthRevocationWorker::new(Arc::new(FixedClock(Utc::now())))
+        .with_notifications(worker_url, cache);
+    let context = take_lease(&worker, &pool, "revocation-notification-fixture");
+    assert_eq!(worker.tick(&context).await.unwrap(), 0);
+    let tenant_id = Uuid::new_v4();
+    let host_id = Uuid::new_v4();
+    owner
+        .batch_execute(&format!(
+            "INSERT INTO public.tenants(id,name,domain) VALUES
+           ('{tenant_id}','Notifications','oauth-notifications.example');
+         INSERT INTO mp_identity.host_app(id,tenant_id,host_ref,name,platforms,state) VALUES
+           ('{host_id}','{tenant_id}','notification-host','Host',ARRAY['web'],'suspended');"
+        ))
+        .unwrap();
+    let rolled_back = owner.transaction::<(), diesel::result::Error, _>(|conn| {
+        conn.batch_execute(&format!(
+            "INSERT INTO mp_auth.revocation_job(id,tenant_id,reason,scope,state,done_at)
+             VALUES (901,'{tenant_id}','device_revoked','{{}}','done',now());",
+        ))?;
+        Err(diesel::result::Error::RollbackTransaction)
+    });
+    assert!(matches!(
+        rolled_back,
+        Err(diesel::result::Error::RollbackTransaction)
+    ));
+    owner
+        .batch_execute(&format!(
+            "INSERT INTO mp_auth.revocation_job(id,tenant_id,reason,scope,state,done_at) VALUES
+         (902,'{tenant_id}','host_session_revoked','{{}}','done',now()),
+         (903,'{tenant_id}','host_app_suspended',
+           jsonb_build_object('host_app_id','{host_id}'::uuid),'pending',NULL);",
+        ))
+        .unwrap();
+    assert_eq!(worker.tick(&context).await.unwrap(), 1);
+    owner
+        .batch_execute("UPDATE mp_auth.revocation_job SET state='done' WHERE id=903")
+        .unwrap();
+    assert_eq!(worker.tick(&context).await.unwrap(), 0);
+    for (job_id, reason) in [(902, "host_session_revoked"), (903, "host_app_suspended")] {
+        let payload = tokio::time::timeout(Duration::from_secs(2), subscriber.next_payload())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let data: Value = serde_json::from_slice(&payload).unwrap();
+        assert_eq!(data, json!({ "job_id": job_id, "reason": reason }));
+    }
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), subscriber.next_payload())
+            .await
+            .is_err()
+    );
 }

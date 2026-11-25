@@ -205,6 +205,8 @@ R8 任务由 `MP_ROLE=worker` 进程中的 `oauth_revocation` 执行。任务原
 
 R7 由同一 worker 执行。任务原因是 `tenant_suspended`，范围包含 `tenant_id`。租户封禁前的 refresh 族、用户与客户端访问令牌及设备会话会被撤销，清单令牌保留原有到期时间和撤销状态。租户暂停期间，分发面按实时租户状态返回 3301。租户恢复后，仍有效的清单令牌可以继续使用。
 
+Redis 缓存后端启用时，`oauth_revocation` 转发已提交的撤销完成通知到本环境的 `mp:revocation`。例如，订阅端收到 `{"job_id":42,"reason":"host_session_revoked"}`，再用任务 ID 回查影响范围。回滚和对完成任务的重复写入均无通知。Redis 抖动时数据库撤销结果保持生效。
+
 用户自助撤销：`open.authorizations.revoke`（用户 token，"我的授权"）与 `tenant.users.authorizations.revoke` → R1。用户删除 `privacy.delete_user` 任务：R2 + 清 PII（schema §14）。
 
 `TerminalUserRepository::transition(conn, tenant_id, user_id, TerminalUserState::Banned, now)` 为已授权调用方提供 R2 状态转换。在同一租户事务内撤销用户凭据及同意记录，清空设备关联并写完成任务。返回 `true` 表示发生状态转换，重复设置同一状态返回 `false`。例如，将已封禁用户改回 `TerminalUserState::Active` 后，宿主可签发新会话，原有设备会话仍返回 3414。删除状态不可逆。

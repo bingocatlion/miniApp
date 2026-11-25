@@ -92,6 +92,8 @@
     "core/2026-11-25-000043_0043_host_suspension_enqueue/up.sql": "e54164e99da1ebe6a62755cfbabac8f92e0a9093d3ed1600ba5732c72afc16aa",
     "core/2026-11-25-000044_0044_tenant_revocation_worker/down.sql": "cbbc225d4e7752e00bc957485f91789b2db8b8b1cf0ac97ce77d1e0ddfe26604",
     "core/2026-11-25-000044_0044_tenant_revocation_worker/up.sql": "56a36f05dae5a28b0bc2198e61401378592189dc687a3cc2d312bb1a071bf24b",
+    "core/2026-11-25-000045_0045_revocation_completion_notification/down.sql": "683404e6ffa636050de1da3b1a1d0b437ce653231081418bc94dec1407dbbf74",
+    "core/2026-11-25-000045_0045_revocation_completion_notification/up.sql": "a17b5126fbd9f0c66acd88667df18d29eeb8dadc4c283ad190328000d27e0a93",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b",
     "im/2026-11-25-000101_0101_im_envelope_sync/down.sql": "f267bef9552cbde76070ca0f0591d06fc94a425cc06313eccf13adb01ccbbdf6",

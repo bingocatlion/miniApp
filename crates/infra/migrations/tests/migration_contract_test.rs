@@ -23,6 +23,28 @@ fn contract(seq: usize, present: &[&str], gone: &[&str]) {
     runner::check(&service_url()).expect("ready after up → down → up");
 }
 
+/// Recognizes the completion trigger on the revocation queue and reverts it cleanly.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0045_revocation_completion_notification_contract_test() {
+    let function = "mp_auth.notify_revocation_done()";
+    let trigger =
+        "EXISTS (SELECT FROM pg_trigger WHERE tgrelid = 'mp_auth.revocation_job'::regclass
+                            AND tgname = 'revocation_job_notify_done' AND NOT tgisinternal)";
+    contract(
+        45,
+        &[
+            trigger,
+            &format!("to_regprocedure('{function}') IS NOT NULL"),
+            &format!("NOT has_function_privilege('mp_auth_readonly', '{function}', 'EXECUTE')"),
+        ],
+        &[
+            &format!("NOT {trigger}"),
+            &format!("to_regprocedure('{function}') IS NULL"),
+        ],
+    );
+}
+
 /// Replaces the R8-only pending-job index with an index covering both async causes.
 #[test]
 #[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]

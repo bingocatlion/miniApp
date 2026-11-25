@@ -759,11 +759,35 @@ async fn main() -> std::io::Result<()> {
     #[cfg(feature = "diesel-backend")]
     let worker_handles = {
         let analytics_outbox = app_config.analytics.outbox;
+        let revocation =
+            oauth_revocation::OAuthRevocationWorker::new(Arc::new(worker::SystemClock));
+        #[cfg(feature = "redis-cache")]
+        let revocation = if role_set.workers().contains("oauth_revocation")
+            && app_config
+                .adapters
+                .cache
+                .backend
+                .eq_ignore_ascii_case("redis")
+        {
+            let invalid = || {
+                std::io::Error::new(
+                    ErrorKind::InvalidInput,
+                    "invalid revocation notification configuration",
+                )
+            };
+            let database_url = env::var("DATABASE_URL").map_err(|_| invalid())?;
+            let keys = config::redis_cache_keyspace().map_err(|_| invalid())?;
+            let topology =
+                mp_infra::redis_runtime::RedisConfig::from_platform_env().map_err(|_| invalid())?;
+            let cache = mp_infra::cache::CacheClient::from_topology(topology, keys)
+                .map_err(|_| invalid())?;
+            revocation.with_notifications(database_url, cache)
+        } else {
+            revocation
+        };
         let mut available: Vec<Arc<dyn worker::Worker>> = vec![
             Arc::new(ttl_cleaner::IdempotencyKeyCleaner),
-            Arc::new(oauth_revocation::OAuthRevocationWorker::new(Arc::new(
-                worker::SystemClock,
-            ))),
+            Arc::new(revocation),
             Arc::new(upload_session_reaper::UploadSessionReaper::new(
                 storage::create_storage_backend(&app_config.filesystem),
             )),
