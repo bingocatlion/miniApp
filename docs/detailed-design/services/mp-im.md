@@ -114,6 +114,8 @@ Rust 服务端和 SDK 使用 `mp-im-protocol` 生成的共享类型。信封、�
 
 `repository::diesel_impl::envelope_sync` 提供 `has_sync_baseline` 和 `record_sync_baseline`。同一授权 UUID 重连后可以读取已有基线。设备登录获得新授权 UUID 时建立独立基线。并发调用首次同步时只有一次会返回“新建基线”，供后续连接生命周期发布一次设备就绪事件。
 
+`read_account_state` 在同一个 PostgreSQL 查询快照中读取账号的 `seq`、保留位置和最新状态条目。同一账号的已认证设备读取同一序列。客户端位置低于保留位置时，返回需要重新获取快照的结果。默认每页 500 条，最大 1,000 条，状态墓碑携带删除标记和修订号。
+
 ## 6. 内容审核钩子
 
 ```rust

@@ -5,7 +5,9 @@ use std::sync::Barrier;
 
 use diesel::connection::SimpleConnection;
 use diesel::{Connection, PgConnection};
-use mp_server::repository::diesel_impl::envelope_sync::{has_sync_baseline, record_sync_baseline};
+use mp_server::repository::diesel_impl::envelope_sync::{
+    has_sync_baseline, read_account_state, record_sync_baseline, AccountStateDifference,
+};
 use mp_server::repository::{AuthSessionScope, RepositoryError};
 use uuid::Uuid;
 
@@ -110,4 +112,132 @@ fn first_sync_is_atomic_and_isolated_by_authorization() {
     });
     assert!(has_sync_baseline(&mut conn, &fresh_login).unwrap());
     assert!(has_sync_baseline(&mut conn, &first).unwrap());
+}
+
+/// Checks the retained floor, account/device boundaries and covered position of each page.
+#[test]
+fn account_state_difference_checks_floor_and_positions() {
+    let url = pg_test_db::fresh_database_url("envelope_seq_page");
+    let mut conn = PgConnection::establish(&url).unwrap();
+    let tenant = Uuid::now_v7();
+    let foreign_tenant = Uuid::now_v7();
+    let high = 1_i64 << 32;
+    conn.batch_execute(&format!(
+        "INSERT INTO public.tenants (id, name, domain) VALUES
+          ('{tenant}', 'State', 'state.example'), ('{foreign_tenant}', 'Other', 'other.example');
+         INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
+         VALUES ('{tenant}', 7, mp_platform.uuid_v7(), 'sandbox'),
+                ('{tenant}', 9, mp_platform.uuid_v7(), 'sandbox'),
+                ('{foreign_tenant}', 8, mp_platform.uuid_v7(), 'sandbox');
+         INSERT INTO ab_im.im_state_counters (tenant_id, app_id, user_id, seq, seq_floor, entries)
+         VALUES ('{tenant}', 7, 10, {high} + 9, {high} + 1, 2),
+                ('{tenant}', 7, 20, {high} + 9, {high} + 1, 1),
+                ('{tenant}', 9, 10, {high} + 9, {high} + 1, 1),
+                ('{foreign_tenant}', 8, 10, {high} + 9, {high} + 1, 1);
+         INSERT INTO ab_im.im_state_entries (tenant_id, app_id, user_id, entity_key, seq, removed, data, rev)
+         VALUES ('{tenant}', 7, 10, 'dialog:pinned', {high} + 3, false, decode('1234', 'hex'), 2),
+                ('{tenant}', 7, 10, 'dialog:unread', {high} + 6, true, NULL, 3),
+                ('{tenant}', 7, 20, 'other-user', {high} + 5, false, NULL, 1),
+                ('{tenant}', 9, 10, 'other-host', {high} + 7, false, NULL, 1),
+                ('{foreign_tenant}', 8, 10, 'other-tenant', {high} + 8, false, NULL, 1);
+         SET ROLE ab_im_app;"
+    ))
+    .unwrap();
+    let account = AuthSessionScope {
+        tenant_id: tenant,
+        app_id: 7,
+        user_id: 10,
+        device_id: 11,
+        protocol_session_id: 20,
+        auth_session_id: Uuid::now_v7(),
+    };
+    assert!(matches!(
+        read_account_state(&mut conn, &account, high, None),
+        Ok(AccountStateDifference::TooLong { head_seq }) if head_seq == high + 9
+    ));
+    let AccountStateDifference::Page {
+        entries,
+        covered_seq,
+        head_seq,
+        has_more,
+    } = read_account_state(&mut conn, &account, high + 1, Some(1)).unwrap()
+    else {
+        panic!("expected first state page");
+    };
+    assert_eq!(
+        (covered_seq, head_seq, has_more),
+        (high + 3, high + 9, true)
+    );
+    assert_eq!(entries.len(), 1);
+    assert_eq!(
+        (
+            &*entries[0].entity_key,
+            entries[0].seq,
+            entries[0].data.as_deref(),
+            entries[0].rev
+        ),
+        ("dialog:pinned", high + 3, Some([0x12, 0x34].as_slice()), 2)
+    );
+
+    let other_device = AuthSessionScope {
+        device_id: 12,
+        auth_session_id: Uuid::now_v7(),
+        ..account.clone()
+    };
+    let AccountStateDifference::Page {
+        entries,
+        covered_seq,
+        head_seq,
+        has_more,
+    } = read_account_state(&mut conn, &other_device, covered_seq, Some(0)).unwrap()
+    else {
+        panic!("expected the last account state page on another device");
+    };
+    assert_eq!(
+        (covered_seq, head_seq, has_more),
+        (high + 9, high + 9, false)
+    );
+    assert_eq!(entries.len(), 1);
+    assert_eq!(
+        (&*entries[0].entity_key, entries[0].seq, entries[0].rev),
+        ("dialog:unread", high + 6, 3)
+    );
+    assert!(entries[0].removed && entries[0].data.is_none());
+
+    for (after, limit, error) in [
+        (-1, None, "PERSISTENT_TIMESTAMP_INVALID"),
+        (high, Some(-1), "LIMIT_INVALID"),
+        (high + 10, Some(1), "SYNC_POSITION_AHEAD"),
+    ] {
+        assert!(matches!(
+            read_account_state(&mut conn, &account, after, limit),
+            Err(RepositoryError::Validation(message)) if message == error
+        ));
+    }
+    let empty = AuthSessionScope {
+        user_id: 77,
+        ..account
+    };
+    assert!(matches!(
+        read_account_state(&mut conn, &empty, 0, None),
+        Ok(AccountStateDifference::Page { entries, covered_seq: 0, head_seq: 0, has_more: false })
+            if entries.is_empty()
+    ));
+
+    conn.batch_execute(&format!(
+        "RESET ROLE;
+         INSERT INTO ab_im.im_state_counters (tenant_id, app_id, user_id, seq, entries)
+         VALUES ('{tenant}', 7, 77, 1001, 1001);
+         INSERT INTO ab_im.im_state_entries (tenant_id, app_id, user_id, entity_key, seq, rev)
+         SELECT '{tenant}', 7, 77, 'page:' || seq, seq, 1 FROM generate_series(1, 1001) AS seq;
+         SET ROLE ab_im_app;"
+    ))
+    .unwrap();
+    for (limit, bound) in [(None, 500), (Some(i32::MAX), 1000)] {
+        assert!(matches!(
+            read_account_state(&mut conn, &empty, 0, limit),
+            Ok(AccountStateDifference::Page { entries, covered_seq, head_seq: 1001, has_more: true })
+                if covered_seq == bound && entries.len() == bound as usize
+        ));
+    }
 }

@@ -1,10 +1,149 @@
-//! Durable first-sync state for message envelope sessions.
+//! PostgreSQL synchronization state for message envelope v2.
 
-use diesel::sql_types::{BigInt, Bool, Uuid};
+use diesel::sql_types::{BigInt, Binary, Bool, Nullable, Text, Uuid};
 use diesel::{PgConnection, QueryableByName, RunQueryDsl};
+use im_protocol::protocol::StateEntry;
 
 use super::TenantTx;
 use crate::repository::{AuthSessionScope, RepositoryError};
+
+const DEFAULT_SEQ_PAGE_SIZE: i32 = 500;
+const MAX_SEQ_PAGE_SIZE: i32 = 1000;
+
+/// The account's next state page or the head at which a new snapshot is required.
+pub enum AccountStateDifference {
+    Page {
+        entries: Vec<StateEntry>,
+        covered_seq: i64,
+        head_seq: i64,
+        has_more: bool,
+    },
+    TooLong {
+        head_seq: i64,
+    },
+}
+
+/// Reads account-scoped state changes through one captured sequence head.
+pub fn read_account_state(
+    conn: &mut PgConnection,
+    scope: &AuthSessionScope,
+    after_seq: i64,
+    limit: Option<i32>,
+) -> Result<AccountStateDifference, RepositoryError> {
+    if after_seq < 0 {
+        return Err(RepositoryError::Validation(
+            "PERSISTENT_TIMESTAMP_INVALID".into(),
+        ));
+    }
+    let limit = match limit.unwrap_or(0) {
+        0 => DEFAULT_SEQ_PAGE_SIZE,
+        value if value < 0 => return Err(RepositoryError::Validation("LIMIT_INVALID".into())),
+        value => value.min(MAX_SEQ_PAGE_SIZE),
+    };
+    tracing::debug!(
+        app_id = scope.app_id,
+        after_seq,
+        limit,
+        "reading IM account state"
+    );
+
+    with_envelope_scope(conn, scope, |tx| {
+        // Read the floor, head and entries in one statement so pruning cannot split the snapshot.
+        let rows = diesel::sql_query(
+            "WITH positions AS (
+                 SELECT coalesce(c.seq, 0) AS head_seq, coalesce(c.seq_floor, 0) AS seq_floor
+                 FROM (VALUES (1)) AS anchor(n)
+                 LEFT JOIN ab_im.im_state_counters c
+                   ON c.tenant_id = $1 AND c.app_id = $2 AND c.user_id = $3
+             )
+             SELECT p.head_seq, p.seq_floor, entry.seq, coalesce(entry.entity_key, '') AS entity_key,
+                    coalesce(entry.removed, false) AS removed, entry.data, coalesce(entry.rev, 0) AS rev
+             FROM positions p
+             LEFT JOIN LATERAL (
+                 SELECT e.seq, e.entity_key, e.removed, e.data, e.rev
+                 FROM ab_im.im_state_entries e
+                 WHERE e.tenant_id = $1 AND e.app_id = $2 AND e.user_id = $3
+                   AND $4 >= p.seq_floor AND e.seq > $4 AND e.seq <= p.head_seq
+                 ORDER BY e.seq LIMIT $5
+             ) AS entry ON true
+             ORDER BY entry.seq",
+        )
+        .bind::<Uuid, _>(scope.tenant_id)
+        .bind::<BigInt, _>(scope.app_id)
+        .bind::<BigInt, _>(scope.user_id)
+        .bind::<BigInt, _>(after_seq)
+        .bind::<BigInt, _>(i64::from(limit) + 1)
+        .load::<AccountStateRow>(tx)?;
+        let positions = rows.first().ok_or_else(|| {
+            RepositoryError::Internal("missing IM account state positions".into())
+        })?;
+        let head_seq = positions.head_seq;
+        if after_seq > head_seq {
+            return Err(RepositoryError::Validation("SYNC_POSITION_AHEAD".into()));
+        }
+        if after_seq < positions.seq_floor {
+            tracing::debug!(
+                app_id = scope.app_id,
+                after_seq,
+                head_seq,
+                "IM account state needs a snapshot"
+            );
+            return Ok(AccountStateDifference::TooLong { head_seq });
+        }
+
+        let has_more = rows.len() > limit as usize;
+        let entries: Vec<_> = rows
+            .into_iter()
+            .take(limit as usize)
+            .filter_map(|row| {
+                row.seq.map(|seq| StateEntry {
+                    seq,
+                    entity_key: row.entity_key,
+                    removed: row.removed,
+                    data: row.data,
+                    rev: row.rev,
+                })
+            })
+            .collect();
+        let covered_seq = if has_more {
+            entries.last().map_or(head_seq, |entry| entry.seq)
+        } else {
+            head_seq
+        };
+        tracing::debug!(
+            app_id = scope.app_id,
+            head_seq,
+            covered_seq,
+            has_more,
+            entries = entries.len(),
+            "read IM account state"
+        );
+        Ok(AccountStateDifference::Page {
+            entries,
+            covered_seq,
+            head_seq,
+            has_more,
+        })
+    })
+}
+
+#[derive(QueryableByName)]
+struct AccountStateRow {
+    #[diesel(sql_type = BigInt)]
+    head_seq: i64,
+    #[diesel(sql_type = BigInt)]
+    seq_floor: i64,
+    #[diesel(sql_type = Nullable<BigInt>)]
+    seq: Option<i64>,
+    #[diesel(sql_type = Text)]
+    entity_key: String,
+    #[diesel(sql_type = Bool)]
+    removed: bool,
+    #[diesel(sql_type = Nullable<Binary>)]
+    data: Option<Vec<u8>>,
+    #[diesel(sql_type = BigInt)]
+    rev: i64,
+}
 
 /// Reports whether the verified authorization has completed its first sync.
 pub fn has_sync_baseline(
