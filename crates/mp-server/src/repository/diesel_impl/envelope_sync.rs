@@ -6,6 +6,7 @@ use im_protocol::protocol::StateEntry;
 
 use super::TenantTx;
 use crate::repository::{AuthSessionScope, RepositoryError};
+use crate::updates::types::UpdatePartitionKey;
 
 const DEFAULT_SEQ_PAGE_SIZE: i32 = 500;
 const MAX_SEQ_PAGE_SIZE: i32 = 1000;
@@ -148,6 +149,7 @@ struct AccountStateRow {
 /// Durable positions and the first-sync outcome for a verified authorization.
 #[derive(Debug, Eq, PartialEq)]
 pub struct InitialSyncPositions {
+    pub pts: i64,
     pub seq: i64,
     pub acked_qts: i64,
     pub established_baseline: bool,
@@ -159,6 +161,10 @@ pub fn begin_envelope_sync(
     scope: &AuthSessionScope,
 ) -> Result<InitialSyncPositions, RepositoryError> {
     with_envelope_scope(conn, scope, |tx| {
+        let account_partition = UpdatePartitionKey::User {
+            app_id: scope.app_id,
+            user_id: scope.user_id,
+        };
         let positions = diesel::sql_query(
             "SELECT coalesce((
                  SELECT seq FROM ab_im.im_state_counters
@@ -167,22 +173,28 @@ pub fn begin_envelope_sync(
              coalesce((
                  SELECT acked_qts FROM ab_im.im_device_qts
                  WHERE tenant_id = $1 AND app_id = $2 AND user_id = $3 AND device_id = $4
-             ), 0) AS acked_qts",
+             ), 0) AS acked_qts,
+             coalesce((
+                 SELECT counter_value FROM ab_im.pts_counters WHERE partition_key = $5
+             ), 0) AS pts",
         )
         .bind::<Uuid, _>(scope.tenant_id)
         .bind::<BigInt, _>(scope.app_id)
         .bind::<BigInt, _>(scope.user_id)
         .bind::<BigInt, _>(scope.device_id)
+        .bind::<Text, _>(account_partition.to_db_key())
         .get_result::<StoredSyncPositions>(tx)?;
         let established_baseline = record_sync_baseline_in_scope(tx, scope)?;
         tracing::debug!(
             app_id = scope.app_id,
+            pts = positions.pts,
             seq = positions.seq,
             acked_qts = positions.acked_qts,
             established_baseline,
             "began IM envelope sync"
         );
         Ok(InitialSyncPositions {
+            pts: positions.pts,
             seq: positions.seq,
             acked_qts: positions.acked_qts,
             established_baseline,
@@ -192,6 +204,8 @@ pub fn begin_envelope_sync(
 
 #[derive(QueryableByName)]
 struct StoredSyncPositions {
+    #[diesel(sql_type = BigInt)]
+    pts: i64,
     #[diesel(sql_type = BigInt)]
     seq: i64,
     #[diesel(sql_type = BigInt)]

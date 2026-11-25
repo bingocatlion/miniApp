@@ -10,16 +10,20 @@ use mp_server::repository::diesel_impl::envelope_sync::{
     AccountStateDifference, InitialSyncPositions,
 };
 use mp_server::repository::{AuthSessionScope, RepositoryError};
+use mp_server::updates::types::UpdatePartitionKey;
 use uuid::Uuid;
 
-/// First sync reports the acknowledged device cursor and the current account cursor at full width.
+/// First sync reports the full-width device and account cursors in their authorized scopes.
 #[test]
-fn first_sync_returns_acknowledged_qts_and_account_seq_in_scope() {
+fn first_sync_returns_wide_positions_in_scope() {
     let url = pg_test_db::fresh_database_url("envelope_initial_positions");
     let mut conn = PgConnection::establish(&url).unwrap();
     let tenant = Uuid::now_v7();
     let foreign = Uuid::now_v7();
     let high = 1_i64 << 32;
+    let [pts_key, other_user_pts, other_host_pts, foreign_pts] =
+        [(7, 10), (7, 20), (9, 10), (8, 10)]
+            .map(|(app_id, user_id)| UpdatePartitionKey::User { app_id, user_id }.to_db_key());
     conn.batch_execute(&format!(
         "INSERT INTO public.tenants (id, name, domain) VALUES
           ('{tenant}', 'Inbox', 'inbox.example'), ('{foreign}', 'Other', 'other.example');
@@ -30,6 +34,9 @@ fn first_sync_returns_acknowledged_qts_and_account_seq_in_scope() {
          INSERT INTO ab_im.im_state_counters (tenant_id, app_id, user_id, seq)
          VALUES ('{tenant}', 7, 10, {high} + 28), ('{tenant}', 7, 20, 3),
                 ('{tenant}', 9, 10, 5), ('{foreign}', 8, 10, 7);
+         INSERT INTO ab_im.pts_counters (partition_key, counter_value)
+         VALUES ('{pts_key}', {high} + 33), ('{other_user_pts}', 3),
+                ('{other_host_pts}', 5), ('{foreign_pts}', 7);
          INSERT INTO ab_im.im_device_qts (tenant_id, app_id, user_id, device_id, last_qts, acked_qts)
          VALUES ('{tenant}', 7, 10, 11, {high} + 24, {high} + 17),
                 ('{tenant}', 7, 20, 11, 3, 2),
@@ -49,6 +56,7 @@ fn first_sync_returns_acknowledged_qts_and_account_seq_in_scope() {
     assert_eq!(
         begin_envelope_sync(&mut conn, &identity).unwrap(),
         InitialSyncPositions {
+            pts: high + 33,
             seq: high + 28,
             acked_qts: high + 17,
             established_baseline: true,
@@ -63,6 +71,7 @@ fn first_sync_returns_acknowledged_qts_and_account_seq_in_scope() {
     assert_eq!(
         begin_envelope_sync(&mut conn, &resumed).unwrap(),
         InitialSyncPositions {
+            pts: high + 33,
             seq: high + 28,
             acked_qts: high + 17,
             established_baseline: false,
@@ -77,7 +86,22 @@ fn first_sync_returns_acknowledged_qts_and_account_seq_in_scope() {
     assert_eq!(
         begin_envelope_sync(&mut conn, &new_device).unwrap(),
         InitialSyncPositions {
+            pts: high + 33,
             seq: high + 28,
+            acked_qts: 0,
+            established_baseline: true,
+        },
+    );
+    let new_user = AuthSessionScope {
+        user_id: 21,
+        auth_session_id: Uuid::now_v7(),
+        ..identity.clone()
+    };
+    assert_eq!(
+        begin_envelope_sync(&mut conn, &new_user).unwrap(),
+        InitialSyncPositions {
+            pts: 0,
+            seq: 0,
             acked_qts: 0,
             established_baseline: true,
         },
