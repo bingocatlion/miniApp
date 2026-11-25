@@ -18,7 +18,7 @@ use mp_contract::{
     OauthDeviceSession, OauthDeviceSessionRequest, OauthDeviceSessionResponse,
 };
 use mp_infra::cache::CacheClient;
-use mp_kernel::ids::PublicIdKind;
+use mp_kernel::ids::{OpaqueToken, PublicIdKind, TokenPrefix};
 use rand::{rngs::OsRng, RngCore};
 use serde_json::json;
 use uuid::Uuid;
@@ -31,8 +31,9 @@ use crate::{
     errors::{ErrorCode, JsonApiError},
     repository::{
         diesel_impl::{
+            device_binding::{DeviceBindingError, DeviceBindingRepository},
             device_key::DeviceKeyRepository,
-            device_session::{DeviceProofAuthority, DeviceSessionProof, DeviceSessionRepository},
+            device_session::{DeviceProofAuthority, DeviceSessionRepository},
         },
         RepositoryError,
     },
@@ -182,9 +183,14 @@ impl Handle<OauthDeviceSession> for IssueSession {
         let runtime = request
             .app_data::<web::Data<DeviceChallengeRuntime>>()
             .ok_or_else(|| unavailable("runtime"))?;
-        if body.host_user_token.is_some() {
-            return Err(JsonApiError::new(ErrorCode::OAuthTokenRevoked));
-        }
+        let host_token_hash = body
+            .host_user_token
+            .as_deref()
+            .map(|token| {
+                OpaqueToken::presented_hash(TokenPrefix::HostUser, token)
+                    .ok_or_else(|| JsonApiError::new(ErrorCode::OAuthTokenRevoked))
+            })
+            .transpose()?;
 
         let pool = runtime.pool.clone();
         let lookup_host = host.clone();
@@ -231,23 +237,22 @@ impl Handle<OauthDeviceSession> for IssueSession {
         let now = runtime.clock.now();
         let pool = runtime.pool.clone();
         let issued = web::block(move || {
-            let mut connection = pool.get()?;
-            DeviceSessionRepository::issue(
+            let mut connection = pool.get().map_err(RepositoryError::from)?;
+            DeviceBindingRepository::issue(
                 &mut connection,
                 scope,
-                DeviceSessionProof {
-                    device_key_id,
-                    public_key: &public_key,
-                    host_session_id: None,
-                },
+                device_key_id,
+                &public_key,
+                host_token_hash.as_ref(),
                 now,
             )
         })
         .await
         .map_err(|_| unavailable("issuance task"))?
         .map_err(|error| match error {
-            RepositoryError::NotFound(_) => JsonApiError::new(ErrorCode::OAuthTokenRevoked),
-            _ => unavailable("issuance"),
+            DeviceBindingError::InvalidBinding => JsonApiError::new(ErrorCode::OAuthTokenRevoked),
+            DeviceBindingError::DeviceLimit => JsonApiError::new(ErrorCode::DeviceLimitExceeded),
+            DeviceBindingError::Repository(_) => unavailable("issuance"),
         })?;
         Ok(OauthDeviceSessionResponse {
             device_session: issued.token.expose().to_owned(),

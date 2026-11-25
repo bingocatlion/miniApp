@@ -62,8 +62,8 @@
   - 2026-11-25 两实例在真实 PG17 与开发 KMS 上并发初始化，10 个请求返回同一密钥。测试覆盖重启重读、不同租户、解封失败、调试输出脱敏以及跨租户、直接修改和覆盖拒绝。
 - [x] 6.2 实现 `device_hash`、`openid`、`unionid` 派生（`dev\0`/`oid\0`/`uid\0` 域分隔、`o_`/`u_` + 26 base32）与 `openid_mapping`、`unionid_mapping` 首次写入；验证：L0 golden 向量与 `should_differ_across_domain_prefixes`、L1 反查表幂等用例通过
   - 2026-11-25 HMAC golden 向量经独立计算核对。受限 PG17 的四路并发仅保存一行，反查受租户、目标和用户状态约束，历史标识继续有效。
-- [ ] 6.3 实现 `mp_usr_` `user_ref` 编解码并在所有对外 DTO 中替换内部 uuid；验证：L0 往返测试与 L2 响应体断言不含 uuid 原文
-  - 2026-11-25 编解码和会话查询响应通过固定向量及实际 API 契约。会话签发和其他公开 DTO 随对应路由继续验收。
+- [x] 6.3 实现 `mp_usr_` `user_ref` 编解码并在所有对外 DTO 中替换内部 uuid；验证：L0 往返测试与 L2 响应体断言不含 uuid 原文
+  - 2026-11-25 编解码通过固定向量。会话签发和查询使用同一公开用户引用，SEQ-09 的响应断言排除内部 UUID 原文。
 
 ## 7. 设备注册与设备会话（第 7–8 周，BE2）
 
@@ -81,16 +81,18 @@
   - 2026-11-25 实际认证进程验证错误签名、并发消费只成功一次、重用和 Redis 到期后的 3411，以及 24 小时签发。宿主令牌换用户绑定在 8.2 跟踪。
 - [x] 7.7 实现 `DeviceSession` 中间件（3414：吊销 / 过期 / 设备吊销 / 宿主会话失效）与 `oauth.session.me`；验证：L2 `should_return_3414_when_session_expired_by_1s` 通过
   - 认证面以请求摘要查询 PostgreSQL 当前状态并注入已验证上下文。定时钟 HTTP 用例验证到期前一秒成功、到期后一秒返回 3414。换钥、设备和已关联宿主会话吊销通过实际接口及 PG17 契约。
-- [ ] 7.8 绑定用户时检查 `max_devices_per_user`（不计本设备）→ 1206；验证：L2 第 11 台设备 1206 与已绑定设备续期成功两个用例通过
+- [x] 7.8 绑定用户时检查 `max_devices_per_user`（不计本设备）→ 1206；验证：L2 第 11 台设备 1206 与已绑定设备续期成功两个用例通过
   - 2026-11-25 PG17 两个并发请求争用第十个名额，只有一个绑定成功。已绑定的设备续期成功，正式 HTTP 信封继续验收。
+  - 实际认证进程验证第 11 台设备返回 1206 且保持未绑定。已绑定设备带宿主令牌及沿用有效关联的续期均通过。
 
 ## 8. 宿主会话与终端用户映射（第 8 周，BE2）
 
 - [x] 8.1 实现 `dist.host_sessions.issue`（`user_source` 检查 1103、`host_user_id` 1–128、`mp_user` upsert、banned/deleted 1200、`auth_tier` 决定手机号存储、`mphu_` 7d 默认 / 30d 上限）；验证：L2 `it_host_session_issue` 覆盖 spec 全部场景
   - 2026-11-25 PG17 仓储阶段通过。同宿主并发首签只创建一个用户，资料更新、会话摘要和同意范围 webhook 同事务提交与回滚。
   - 正式 API 进程验证错误标识 1001、原生宿主 1103、封禁用户 1200、同用户资料修改、基础套餐手机号省略、默认 7 天和 30 天上限。
-- [ ] 8.2 设备会话携带 `host_user_token` 时校验宿主会话并绑定用户、记录 `host_session_id`，无效 3414；验证：L2 SEQ-09 全流程测试 `it_seq09_device_and_host_session` 通过
+- [x] 8.2 设备会话携带 `host_user_token` 时校验宿主会话并绑定用户、记录 `host_session_id`，无效 3414；验证：L2 SEQ-09 全流程测试 `it_seq09_device_and_host_session` 通过
   - PG17 仓储验证宿主令牌所属范围、到期、设备续期以及宿主会话删除后关联清空和旧令牌失效。正式 SEQ-09 接线继续验收。
+  - SEQ-09 通过实际分发、认证进程和 Redis，验证 `mphu_` 绑定、`mpdv_` 查询、错误令牌 3414 与两类续期。
 - [ ] 8.3 实现 `dist.host_sessions.revoke`（删宿主会话、清设备绑定、R5、保留 consent）；验证：L2 吊销后设备会话 3414 且 consent `revoked_at` 为空
 - [ ] 8.4 实现终端用户 ban / delete 状态转换的服务函数并联动 R2（解封不恢复令牌）；验证：L2 `should_revoke_all_sessions_within_5s_when_user_banned` 通过
 

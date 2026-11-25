@@ -43,7 +43,9 @@ SDK 首次启动 `dist.device:register`（`mp-dist.md` §10）登记 Ed25519 公
 
 会话签名输入是 challenge 解码后的 32 字节与 HTTPS issuer UTF-8 字节的直接拼接。例如，平台域为 `example.test` 且租户引用为 `mp_tnt_example` 时，请求 Host 为 auth.mp_tnt_example.example.test，设备私钥签名的后缀为 `https://auth.mp_tnt_example.example.test`。平台域可通过 `PLATFORM_AUTH_BASE_DOMAIN` 或 `APP__OAUTH__PLATFORM_AUTH_BASE_DOMAIN` 配置。激活自定义授权域的租户使用其匹配的域名。
 
-签名验证成功后用 Redis GETDEL 消费原挑战，并在设备锁下签发。已消费和过期挑战返回 3411 `challenge_invalid`，签名不匹配返回 3411 `signature_invalid`。当前已接通未绑定设备及原生用户会话，宿主用户令牌绑定由 F3 8.2 跟踪。
+签名验证成功后用 Redis GETDEL 消费原挑战，并在设备锁下签发。已消费和过期挑战返回 3411 `challenge_invalid`，签名不匹配返回 3411 `signature_invalid`。
+
+携带 `mphu_` 时，在同一租户事务内校验已签名的当前宿主、宿主会话的到期时间和对应用户，验证设备数限制后提交新绑定和会话。无效宿主令牌返回 3414，第 11 台设备触及默认上限时返回 1206。已绑定设备可以用有效的当前关联不带宿主令牌续期。
 
 `DeviceKeyRepository::register` 接收已认证的 `DeviceScope`、设备摘要、公钥和已校验的元数据。它在租户事务内确认宿主有效，并按 `(host_app_id, device_hash)` 原子登记。同公钥登记复用设备 ID，元数据按观察时间更新。不同公钥进入独立的替换及撤销流程。
 

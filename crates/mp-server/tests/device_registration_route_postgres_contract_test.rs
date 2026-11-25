@@ -598,6 +598,167 @@ async fn should_be_idempotent_when_same_public_key() {
         let expired: Value = expired.json().await.unwrap();
         assert_eq!(expired["code"], 3411);
         assert_eq!(expired["details"]["reason"], "challenge_invalid");
+
+        let host_token: Value = signed(
+            &client,
+            &origin,
+            HOST_SESSION,
+            &credential.host_key,
+            &signing_key,
+            &json!({"host_user_id": "device-binding-user"}),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let host_token = host_token["data"]["host_user_token"].as_str().unwrap();
+        let challenge_for = |device_ref: &str, offset| {
+            signed_at(
+                &client,
+                &auth_origin,
+                CHALLENGE,
+                &credential.host_key,
+                &signing_key,
+                &json!({"device_key_ref": device_ref}),
+                request_ts + offset,
+            )
+        };
+        let redeem = |device_ref: &str, challenge: &str, host_token: Option<&str>, offset| {
+            signed_at(
+                &client,
+                &auth_origin,
+                SESSION,
+                &credential.host_key,
+                &signing_key,
+                &json!({"device_key_ref": device_ref, "challenge": challenge,
+                    "signature": sign_proof(challenge), "host_user_token": host_token}),
+                request_ts + offset,
+            )
+            .header("Host", ISSUER_HOST)
+        };
+        let first_binding: Value = challenge_for(id, 10)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let first_binding = first_binding["data"]["challenge"].as_str().unwrap();
+        let bound = redeem(id, first_binding, Some(host_token), 11)
+            .send()
+            .await
+            .unwrap();
+        let bound_status = bound.status().as_u16();
+        let bound: Value = bound.json().await.unwrap();
+        assert_eq!(bound_status, 200, "{bound}");
+        let bound_user_ref = bound["data"]["user_ref"].as_str().unwrap();
+        let mapped_user = Uuid::from_u128(PublicIdKind::EndUser.decode(bound_user_ref).unwrap());
+        assert!(!bound.to_string().contains(&mapped_user.to_string()));
+        let bound_session = bound["data"]["device_session"].as_str().unwrap();
+        let checked: Value = client
+            .get(format!("{auth_origin}/oauth2/session"))
+            .header("Authorization", format!("Device {bound_session}"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(checked["data"]["user_ref"], bound_user_ref);
+        let current_binding = diesel::sql_query(
+            "SELECT count(*) = 1 AS ok FROM mp_auth.device_key d
+             JOIN mp_dist.host_session h ON h.id = d.bound_host_session_id AND h.user_id = d.user_id
+             JOIN mp_auth.device_session s ON s.device_key_id = d.id AND s.host_session_id = h.id
+             WHERE d.tenant_id = $1 AND d.host_app_id = $2 AND d.id = $3 AND d.user_id = $4",
+        )
+        .bind::<SqlUuid, _>(tenant)
+        .bind::<SqlUuid, _>(host)
+        .bind::<SqlUuid, _>(device)
+        .bind::<SqlUuid, _>(mapped_user)
+        .get_result::<Check>(&mut owner)
+        .unwrap();
+        assert!(current_binding.ok);
+
+        let bad_binding: Value = challenge_for(id, 12)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let bad_binding = bad_binding["data"]["challenge"].as_str().unwrap();
+        let bad_host_token = format!("mphu_{}", URL_SAFE_NO_PAD.encode([0x18; 32]));
+        let rejected = redeem(id, bad_binding, Some(&bad_host_token), 13)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(rejected.status().as_u16(), 401);
+        let rejected: Value = rejected.json().await.unwrap();
+        assert_eq!(rejected["code"], 3414);
+
+        owner.batch_execute(&format!(
+            "INSERT INTO mp_auth.device_key(tenant_id,host_app_id,user_id,device_hash,public_key)
+             SELECT '{tenant}', '{host}', '{mapped_user}', decode(repeat(lpad(to_hex(n),2,'0'),32),'hex'),
+                    decode(repeat('12',32),'hex') FROM generate_series(1,9) AS n;"
+        )).unwrap();
+        let quota_candidate: Value = send(&json!({
+            "device": "quota-candidate", "platform": "web", "sdk": "1.0",
+            "public_key": URL_SAFE_NO_PAD.encode(public_key),
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let quota_candidate = quota_candidate["data"]["device_key_ref"].as_str().unwrap();
+        let quota_proof: Value = challenge_for(quota_candidate, 14)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let quota_proof = quota_proof["data"]["challenge"].as_str().unwrap();
+        let quota: Value = redeem(quota_candidate, quota_proof, Some(host_token), 15)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(quota["code"], 1206);
+        let unbound = diesel::sql_query(
+            "SELECT user_id IS NULL AND bound_host_session_id IS NULL AS ok
+                                        FROM mp_auth.device_key WHERE id = $1",
+        )
+        .bind::<SqlUuid, _>(Uuid::from_u128(
+            PublicIdKind::DeviceKey.decode(quota_candidate).unwrap(),
+        ))
+        .get_result::<Check>(&mut owner)
+        .unwrap();
+        assert!(unbound.ok);
+
+        for (offset, token) in [(16, Some(host_token)), (18, None)] {
+            let renewed: Value = challenge_for(id, offset)
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            let renewed = renewed["data"]["challenge"].as_str().unwrap();
+            let renewed: Value = redeem(id, renewed, token, offset + 1)
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            assert_eq!(renewed["data"]["user_ref"], bound_user_ref);
+        }
     }
     let user = Uuid::now_v7();
     let user_ref = PublicIdKind::EndUser.encode(user.as_u128());
@@ -605,7 +766,7 @@ async fn should_be_idempotent_when_same_public_key() {
         .batch_execute(&format!(
             "INSERT INTO mp_auth.mp_user (id,tenant_id,user_ref,source)
                VALUES ('{user}','{tenant}','{user_ref}','native');
-             UPDATE mp_auth.device_key SET user_id = '{user}' WHERE id = '{device}';"
+             UPDATE mp_auth.device_key SET user_id = '{user}', bound_host_session_id = NULL WHERE id = '{device}';"
         ))
         .unwrap();
     let session = DeviceSessionRepository::issue(
@@ -651,7 +812,8 @@ async fn should_be_idempotent_when_same_public_key() {
     let key: &[u8; 32] = key.as_slice().try_into().unwrap();
     let digest = device_hash(key, "fixture-native-device");
     let stored = diesel::sql_query(
-        "SELECT (SELECT count(*) FROM mp_auth.device_key) = 1 AND EXISTS (
+        "SELECT (SELECT count(*) FROM mp_auth.device_key
+                 WHERE tenant_id = $1 AND host_app_id = $2 AND device_hash = $3) = 1 AND EXISTS (
            SELECT 1 FROM mp_auth.device_key
            WHERE tenant_id = $1 AND host_app_id = $2 AND device_hash = $3 AND public_key = $4
              AND platform = 'web' AND sdk_version = '1.1'
