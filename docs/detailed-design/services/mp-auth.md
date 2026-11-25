@@ -96,6 +96,13 @@ let certificate = issuer.issue(device_session_token).await?;
 
 本地签发通过配置加载。将 `KMS_BACKEND` 设为 `local`，给 `DEVICE_CERT_SIGNING_KEY_REF` 传入 `local:/secure/development-device-certificate.key`，再以 `config.kms.open_device_certificate_key("development")` 打开签名能力。单独的签名文件包含恰好 32 字节种子。`APP__KMS__DEVICE_CERT_SIGNING_KEY_REF` 可覆盖该引用。
 
+离线验证用受信任的签发公钥检查 `kid`、签名、有效期及双方租户和宿主。握手可用验证后的设备公钥核对挑战签名。
+
+```rust,ignore
+let checked = certificate.verify(&trusted_issuer_key, tenant_ref, host_ref, now_unix_s)?;
+checked.verify_possession(challenge, &device_signature)?;
+```
+
 ## 5. Authorize（`POST /oauth2/authorize`）
 
 请求 `{client_id, scope, code_challenge, code_challenge_method:'S256', nonce?, state?, prompt?:'none', redirect_uri?}`。

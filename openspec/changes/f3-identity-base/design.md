@@ -70,6 +70,8 @@ DD 只给出约束（`security/threat-model.md` TP-1：授权中心签发、可�
 
 v1 证书载荷使用 CBOR map。序列号与设备公钥使用 byte string。原载荷前拼接 `mp-device-cert-v1\0` 作为 Ed25519 签名输入。外层 CBOR 包含原载荷与 64 字节签名，以无填充 base64url 传输。租户、宿主、设备和终端用户字段使用平台公开引用。有效期使用 UTC Unix 秒，签发方按设备会话到期时刻和 24 小时上限取较早者。
 
+离线校验用受信任平台公钥复核 `kid` 和原载荷签名，然后验证 `[not_before − 60s, not_after]` 及租户、宿主范围。通过这些检查后，握手或信令调用方用证书中的设备公钥校验相应挑战签名。P2P 注册按 F5 契约传入原始 `endpoint_id` 字节。
+
 ### D-8 清单与启动检查共用发布快照读取
 
 按 `mp-dist.md` §5 实现 `SnapshotReader`：moka 10s → Redis `mp:{tenant}:manifest:{miniapp_id}` 300s → PG 一次 JOIN（单飞）。F 内无发布写入流程，快照失效只由种子工具与测试夹具显式调用 `invalidate`；MVP1 的 `mp-release` 复用同一失效函数。`allowed_domains` 取 Host Key 环境对应的 `oauth_client`（production → `app_id`，sandbox → `app_id.sandbox`），无行时四个数组为空。

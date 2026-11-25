@@ -2,6 +2,7 @@
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use data_encoding::BASE32_NOPAD;
+use ring::signature::{UnparsedPublicKey, ED25519};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -14,6 +15,7 @@ pub const MAX_LIFETIME_SECONDS: i64 = 86_400;
 const SIGNING_DOMAIN: &[u8] = b"mp-device-cert-v1\0";
 const MAX_WIRE_LENGTH: usize = 2048;
 const KEY_ID_LENGTH: usize = 16;
+const MAX_ISSUE_CLOCK_SKEW_SECONDS: i64 = 60;
 
 /// Identifies the Ed25519 signing key by the leading base32 characters of its SHA-256 digest.
 pub fn signing_key_id(public_key: &[u8; 32]) -> String {
@@ -75,6 +77,26 @@ pub struct DeviceCertificatePayload {
 pub struct SignedDeviceCertificate {
     pub payload: DeviceCertificatePayload,
     pub signature: [u8; 64],
+}
+
+/// Public claims verified against a trusted issuer, current time and peer scope.
+pub struct VerifiedDeviceCertificate<'a> {
+    claims: &'a DeviceCertificateClaims,
+}
+
+/// The first trust check that rejected the certificate or its device proof.
+#[derive(Debug, Eq, PartialEq, thiserror::Error)]
+pub enum DeviceCertificateVerificationError {
+    #[error("platform signing key does not match certificate key ID")]
+    Key,
+    #[error("invalid platform certificate signature")]
+    Signature,
+    #[error("device certificate outside its validity window")]
+    Time,
+    #[error("device certificate outside the expected tenant or host")]
+    Scope,
+    #[error("invalid certificate holder proof")]
+    Proof,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -149,12 +171,59 @@ impl SignedDeviceCertificate {
             signature: envelope.signature,
         })
     }
+
+    /// Verifies the issued bytes with a trusted platform key before returning typed claims.
+    pub fn verify(
+        &self,
+        public_key: &[u8; 32],
+        tenant_ref: &str,
+        host_ref: &str,
+        now: i64,
+    ) -> Result<VerifiedDeviceCertificate<'_>, DeviceCertificateVerificationError> {
+        use DeviceCertificateVerificationError::{Key, Scope, Signature, Time};
+
+        let claims = self.payload.claims();
+        if signing_key_id(public_key) != claims.kid {
+            return Err(Key);
+        }
+        UnparsedPublicKey::new(&ED25519, public_key)
+            .verify(&self.payload.signing_input(), &self.signature)
+            .map_err(|_| Signature)?;
+        let earliest = claims
+            .not_before
+            .saturating_sub(MAX_ISSUE_CLOCK_SKEW_SECONDS);
+        if !(earliest..=claims.not_after).contains(&now) {
+            return Err(Time);
+        }
+        if tenant_ref != claims.tenant_ref || host_ref != claims.host_ref {
+            return Err(Scope);
+        }
+        Ok(VerifiedDeviceCertificate { claims })
+    }
+}
+
+impl VerifiedDeviceCertificate<'_> {
+    /// Returns the public claims authenticated by the issuing platform key.
+    pub fn claims(&self) -> &DeviceCertificateClaims {
+        self.claims
+    }
+
+    /// Verifies the holder's signature over the message selected by the handshake or signaling protocol.
+    pub fn verify_possession(
+        &self,
+        message: &[u8],
+        signature: &[u8; 64],
+    ) -> Result<(), DeviceCertificateVerificationError> {
+        UnparsedPublicKey::new(&ED25519, self.claims.public_key)
+            .verify(message, signature)
+            .map_err(|_| DeviceCertificateVerificationError::Proof)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ring::signature::{Ed25519KeyPair, KeyPair, UnparsedPublicKey, ED25519};
+    use ring::signature::{Ed25519KeyPair, KeyPair};
     use serde_cbor::Value;
 
     /// Provides public references independently of host account profile data.
@@ -281,5 +350,84 @@ mod tests {
                 Err(DeviceCertificateError::Encoding)
             ));
         }
+    }
+
+    /// Requires a valid issuer signature, overlapping time, matching scope and a device signature.
+    #[test]
+    fn should_verify_scope_time_and_device_possession_for_a_platform_certificate() {
+        use DeviceCertificateVerificationError::{Key, Proof, Scope, Signature, Time};
+
+        let issuer = Ed25519KeyPair::from_seed_unchecked(&[0x40; 32]).unwrap();
+        let device = Ed25519KeyPair::from_seed_unchecked(&[0x41; 32]).unwrap();
+        let issuer_key: [u8; 32] = issuer.public_key().as_ref().try_into().unwrap();
+        let claims = DeviceCertificateClaims {
+            kid: signing_key_id(&issuer_key),
+            public_key: device.public_key().as_ref().try_into().unwrap(),
+            ..claims()
+        };
+        let payload = DeviceCertificatePayload::from_claims(claims.clone()).unwrap();
+        let signature = issuer
+            .sign(&payload.signing_input())
+            .as_ref()
+            .try_into()
+            .unwrap();
+        let mut certificate = SignedDeviceCertificate { payload, signature };
+        for now in [claims.not_before - 60, claims.not_after] {
+            let verified = certificate
+                .verify(&issuer_key, &claims.tenant_ref, &claims.host_ref, now)
+                .unwrap();
+            assert_eq!(verified.claims(), &claims);
+            let proof = device.sign(b"handshake-challenge");
+            let proof: &[u8; 64] = proof.as_ref().try_into().unwrap();
+            assert!(verified
+                .verify_possession(b"handshake-challenge", proof)
+                .is_ok());
+            assert_eq!(
+                verified.verify_possession(b"another-challenge", proof),
+                Err(Proof)
+            );
+            let wrong_key_proof = issuer.sign(b"handshake-challenge");
+            assert_eq!(
+                verified.verify_possession(
+                    b"handshake-challenge",
+                    wrong_key_proof.as_ref().try_into().unwrap()
+                ),
+                Err(Proof),
+            );
+        }
+        let valid_time = claims.not_before;
+        assert!(matches!(
+            certificate.verify(&[0; 32], &claims.tenant_ref, &claims.host_ref, valid_time),
+            Err(Key)
+        ));
+        for now in [claims.not_before - 61, claims.not_after + 1] {
+            assert!(matches!(
+                certificate.verify(&issuer_key, &claims.tenant_ref, &claims.host_ref, now),
+                Err(Time)
+            ));
+        }
+        for (tenant, host) in [
+            (PublicIdKind::Tenant.encode(5), claims.host_ref.clone()),
+            (claims.tenant_ref.clone(), PublicIdKind::Host.encode(6)),
+        ] {
+            assert!(matches!(
+                certificate.verify(&issuer_key, &tenant, &host, valid_time),
+                Err(Scope)
+            ));
+        }
+        let altered_claims = DeviceCertificateClaims {
+            user_ref: PublicIdKind::EndUser.encode(7),
+            ..claims.clone()
+        };
+        certificate.payload = DeviceCertificatePayload::from_claims(altered_claims).unwrap();
+        assert!(matches!(
+            certificate.verify(
+                &issuer_key,
+                &claims.tenant_ref,
+                &claims.host_ref,
+                valid_time
+            ),
+            Err(Signature)
+        ));
     }
 }
