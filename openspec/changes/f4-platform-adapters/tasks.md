@@ -58,7 +58,8 @@
   - 真实 API 在未编译 `mq-nats` 时以 2 退出并指明缺失特性，默认 Basu 报告 `ok`。启用 NATS 后，同一 API 进程在离线、恢复、断连和重连时通过 `checks.mq` 报告对应状态，HTTP 始终为 200。
 - [ ] 6.2 依赖 f2 任务 4.3，把上游 `mq/tests.rs`、`mq_integration_test` 改写为工厂化 `tests/contract/mq.rs`（主题、单发 / 批量、订阅顺序、消费组单消费者、ack / nack、健康检查、basu 跨进程不可见）；验证：`--features mq-nats` 下 basu 与 nats 容器全绿
   - 工厂化契约覆盖主题管理、健康、标识、单条与批量顺序、消费组、确认及拒绝。原生 NATS 2.10 上通过 10 项，含 JetStream 两种订阅的拒绝重投递和 Basu 双进程隔离。容器作业已接入 Rust CI，Docker Desktop 报告无法启动，远端工作流处于手动禁用状态，容器验收待实跑。
-- [ ] 6.3 发送重试按配置指数退避并计数 `mp_mq_send_failures_total{backend}`；验证：L1 NATS 停机、`max_retries=3` 共尝试 4 次并计数 1
+- [x] 6.3 发送重试按配置指数退避并计数 `mp_mq_send_failures_total{backend}`；验证：L1 NATS 停机、`max_retries=3` 共尝试 4 次并计数 1
+  - 实际 NATS 连接断开后验证三次附加尝试、15/30/40 ms 配置间隔和一次最终失败计数。批量发送独立计数一次，同一客户端重连成功后计数保持不变。
 - [ ] 6.4 在 `docs/` 架构说明中写明"总线只承载可丢失通知，业务事件走 outbox"并列出当前总线主题；验证：L2 `should_project_search_after_crash_before_bus_delivery` 通过且文档链接检查通过
 
 ## 7. 审计（第 12–13 周，BE2）

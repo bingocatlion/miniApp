@@ -103,7 +103,7 @@ impl RetryStrategy for ExponentialBackoff {
             let jitter_range = delay.as_millis() as f64 * self.jitter;
             let jitter_ms = rng.gen_range(-jitter_range..=jitter_range);
             let final_delay_ms = (delay.as_millis() as f64 + jitter_ms).max(0.0);
-            Some(Duration::from_millis(final_delay_ms as u64))
+            Some(Duration::from_millis(final_delay_ms as u64).min(self.max_delay))
         } else {
             Some(delay)
         }
@@ -283,6 +283,20 @@ mod tests {
         assert_eq!(strategy.next_delay(2).unwrap().as_secs(), 1);
         assert_eq!(strategy.next_delay(3).unwrap().as_secs(), 1);
         assert!(strategy.next_delay(4).is_none());
+    }
+
+    /// Positive jitter is still constrained by the configured maximum.
+    #[test]
+    fn should_cap_jittered_backoff_at_the_configured_maximum() {
+        let cap = Duration::from_millis(40);
+        let strategy = ExponentialBackoff::new(cap, cap, 2.0, 3).with_jitter(1.0);
+        for _ in 0..64 {
+            let delay = strategy.next_delay(3).unwrap();
+            assert!(
+                delay <= cap,
+                "retry delay {delay:?} exceeded maximum {cap:?}"
+            );
+        }
     }
 
     #[test]

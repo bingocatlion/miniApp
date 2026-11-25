@@ -253,6 +253,8 @@ async fn receive_hint(bus: &MqClient, apply: impl FnOnce(&[u8]) -> bool) -> MqRe
 
 两种确认都结束对当前投递的处理。JetStream 收到 `nack` 后由 broker 重投。Basu 和 Core NATS 的确认在本地完成，两者都按可丢失通知的语义运行。
 
+发布端通过 `MqConfig::builder().retry(RetryConfig { .. })` 设置退避。`max_attempts` 表示首次发送以外的重试次数，默认 3。可重试错误使用配置的初始间隔、倍数、抖动和最大间隔。单条或批量发送最终返回错误时，`mp_mq_send_failures_total{backend}` 为这次调用增加一次。调用方应在业务事务结束后发通知，避免让退避延长事务。
+
 ## 9. 健康与就绪
 
 [搬: `monitoring/mod.rs`、`configure_with_path`]。

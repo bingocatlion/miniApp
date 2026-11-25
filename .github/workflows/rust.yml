@@ -168,7 +168,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.96.0
       - uses: Swatinem/rust-cache@v2
-      - run: scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label mq-contract -- cargo test --locked -p mp-server --features mq-nats --test mq_contract_test
+      - run: scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label mq-contract -- cargo test --locked -p mp-server --features mq-nats --test mq_contract_test --test mq_retry_contract_test
 
   scylla:
     runs-on: ubuntu-24.04

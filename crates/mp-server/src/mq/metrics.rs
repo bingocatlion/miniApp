@@ -4,8 +4,35 @@
 
 use parking_lot::RwLock;
 use std::collections::HashMap;
+use std::fmt::Write;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
+
+static SEND_FAILURES: [(&str, AtomicU64); 2] =
+    [("basu", AtomicU64::new(0)), ("nats", AtomicU64::new(0))];
+
+/// Count the final failure of a send operation for a supported backend.
+pub(super) fn record_send_failure(backend: &str) {
+    if let Some((_, count)) = SEND_FAILURES.iter().find(|(label, _)| *label == backend) {
+        count.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Export final failures across all clients in this process.
+pub(crate) fn append_send_failure_metrics(output: &mut String) {
+    output.push_str(
+        "# HELP mp_mq_send_failures_total Message bus send operations that returned a final error\n\
+         # TYPE mp_mq_send_failures_total counter\n",
+    );
+    for (backend, count) in &SEND_FAILURES {
+        let count = count.load(Ordering::Relaxed);
+        writeln!(
+            output,
+            "mp_mq_send_failures_total{{backend=\"{backend}\"}} {count}"
+        )
+        .expect("writing to String succeeds");
+    }
+}
 
 /// 操作类型
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

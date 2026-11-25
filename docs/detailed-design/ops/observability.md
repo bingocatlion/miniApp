@@ -91,6 +91,7 @@
 | `mp_worker_tick_errors_total` | counter | `name` | |
 | `mp_audit_mirror_failures_total` | counter | `backend` | 每条审计记录的失败投递次数 |
 | `mp_audit_archive_failures_total` | counter | | 审计月分区归档失败并保留分区的尝试次数 |
+| `mp_mq_send_failures_total` | counter | `backend(basu\|nats)` | 单条或批量发送最终失败的次数，每次调用最多计一次 |
 | `mp_package_validation_oldest_seconds` | gauge | — | 最早仍处于 validating 的包年龄 |
 | `mp_readiness_degraded` | gauge | — | 最近一次就绪探测返回 degraded 时为 1 |
 | `mp_package_validation_duration_seconds` | histogram | `result(pass\|warn\|fail)` | |

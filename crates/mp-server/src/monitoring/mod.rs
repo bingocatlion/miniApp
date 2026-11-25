@@ -1063,6 +1063,7 @@ impl SystemMetrics {
         self.e2ee.append_prometheus_metrics(output);
         self.file.append_prometheus_metrics(output);
         self.mq.append_prometheus_metrics(output);
+        crate::mq::append_send_failure_metrics(output);
         self.redis.append_prometheus_metrics(output);
         #[cfg(feature = "diesel-backend")]
         crate::worker::metrics::append_prometheus_metrics(output);

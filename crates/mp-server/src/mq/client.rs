@@ -10,7 +10,7 @@ use super::{
     create_adapter,
     error::{MqError, MqResult},
     message::{Message, Offset, ReceivedMessage},
-    metrics::{MetricsTimer, MqMetrics, MqOperationType},
+    metrics::{record_send_failure, MetricsTimer, MqMetrics, MqOperationType},
     retry::{ExponentialBackoff, RetryExecutor},
     traits::{HealthStatus, MessageQueueAdapter, MessageStream},
 };
@@ -101,7 +101,10 @@ impl MqClient {
                 timer.success();
                 self.metrics.record_bytes_sent(message.size() as u64);
             }
-            Err(_) => timer.failure(),
+            Err(_) => {
+                timer.failure();
+                record_send_failure(self.backend_name());
+            }
         }
 
         result.map_err(|e| e.with_topic(topic))
@@ -157,7 +160,10 @@ impl MqClient {
                 timer.success();
                 self.metrics.record_bytes_sent(total_bytes as u64);
             }
-            Err(_) => timer.failure(),
+            Err(_) => {
+                timer.failure();
+                record_send_failure(self.backend_name());
+            }
         }
 
         result.map_err(|e| e.with_topic(topic))

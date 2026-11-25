@@ -210,6 +210,12 @@ impl MessageQueueAdapter for NatsAdapter {
     }
 
     async fn send_message(&self, topic: &str, message: Message) -> MqResult<Offset> {
+        let state = self.client.connection_state();
+        if state != async_nats::connection::State::Connected {
+            return Err(MqError::connection(format!(
+                "NATS client is not connected: {state:?}"
+            )));
+        }
         let subject = self.resolve_subject(topic);
         let payload = Bytes::copy_from_slice(&message.payload);
         let headers = Self::headers_from_message(&message);

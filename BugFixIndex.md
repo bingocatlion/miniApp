@@ -57,3 +57,4 @@
 | 2026-11-25 | BF-20261125-23 | 平台总线选择后缺少就绪状态 | mp-server 启动与就绪 | 只校验选择与 feature，未将总线接入服务和探针 | NATS 与 Basu 真实进程启动、断连和恢复契约 | [详情](docs/bugfix/BugFix-20261125-mq-readiness-wiring.md) |
 | 2026-11-25 | BF-20261125-24 | 总线同组重复投递且统一客户端无法管理主题 | mp-server 消息总线 | Basu 与 Core NATS 将有组订阅当作普通订阅，统一客户端通过固定返回空值的辅助方法查找已有能力 | `mq_contract_test` 的 Basu、Core NATS 和 JetStream 组契约及主题往返 | [详情](docs/bugfix/BugFix-20261125-mq-consumer-groups.md) |
 | 2026-11-25 | BF-20261125-25 | JetStream 收到拒绝后没有重投递 | mp-server 消息总线 | 接收句柄只有确认回调，拒绝无法到达 broker | `mq_contract_test` 的 JetStream pull 与 push 重投递检查 | [详情](docs/bugfix/BugFix-20261125-jetstream-negative-ack.md) |
+| 2026-11-25 | BF-20261125-26 | Core NATS 断线发送返回成功且失败未导出 | mp-server 消息总线 | SDK 可在重连时接受本地命令，统一入口缺少最终失败计数，抖动可越过退避上限 | `mq_retry_contract_test` 与 jitter 边界单测 | [详情](docs/bugfix/BugFix-20261125-mq-retry-exhaustion.md) |

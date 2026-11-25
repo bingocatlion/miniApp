@@ -109,6 +109,7 @@ pub use message::{
 };
 
 pub use client::{MqClient, MqClientBuilder, SubscriptionHandle};
+pub(crate) use metrics::append_send_failure_metrics;
 pub use platform::PlatformBus;
 
 pub use retry::{ExponentialBackoff, FixedDelay, NoRetry, RetryExecutor, RetryStrategy};
