@@ -608,6 +608,7 @@ impl<S: ServerStorage> MessageServer<S> {
             })?;
         let user_id = connection_context.user_id;
         let session_app_id = connection_context.app_id;
+        let message_envelope_v2 = connection_context.message_envelope_v2();
         let auth_session_id = connection_context.auth_session_id;
         let tenant_id = connection_context.tenant_id;
         let request_app_id = (api_request.app_id > 0).then_some(api_request.app_id);
@@ -691,6 +692,7 @@ impl<S: ServerStorage> MessageServer<S> {
             .app_id(app_id)
             .auth_session_id(auth_session_id)
             .tenant_id(tenant_id)
+            .message_envelope_v2(message_envelope_v2)
             .request_id(api_request.request_id)
             .method_id(api_request.method_id)
             .timestamp(api_request.request_time)
@@ -900,6 +902,11 @@ impl<S: ServerStorage> MessageServer<S> {
             .app_id(app_id)
             .auth_session_id(auth_session_id)
             .tenant_id(tenant_id)
+            .message_envelope_v2(
+                connection_context
+                    .as_ref()
+                    .is_some_and(|context| context.message_envelope_v2()),
+            )
             .request_id(api_request.request_id)
             .method_id(api_request.method_id)
             .timestamp(api_request.request_time)
@@ -941,13 +948,16 @@ impl<S: ServerStorage> MessageServer<S> {
                 "device_id must be positive".to_string(),
             ));
         }
+        let message_envelope_v2 =
+            connection.has_capability(crate::wire2::control::MESSAGE_ENVELOPE_V2);
         let context = crate::server::DeviceContext::new(device_id, connection);
         tracing::info!(
             "register_device_connection: device_id={} connection_id={}",
             device_id,
             context.connection_id
         );
-        self.online_registry.register_device(context);
+        self.online_registry
+            .register_device_with_envelope_negotiation(context, message_envelope_v2);
         Ok(())
     }
 
@@ -1724,6 +1734,87 @@ mod tests {
             ServerConfig::default(),
             crate::server::ServerKeyManager::new(keys),
         )
+    }
+
+    /// RPC capability follows the authenticated wire2 connection, including same-device links.
+    #[tokio::test]
+    async fn rpc_context_uses_only_the_authenticated_connection_envelope_negotiation() {
+        use crate::wire2::control::{ClientAuth, ClientOffer, MESSAGE_ENVELOPE_V2};
+        use crate::wire2::session::DefaultAcceptPolicy;
+        use crate::wire2::{
+            ClientEndpoint, ClientHandshakeConfig, SealingConnection, TransportKind,
+        };
+
+        let server = harness_server();
+        let key_manager = server.key_manager();
+        key_manager.set_accept_policy(Arc::new(DefaultAcceptPolicy {
+            capabilities: vec![MESSAGE_ENVELOPE_V2.to_owned()],
+            ..Default::default()
+        }));
+        let device_id = harness_device_id();
+        let request = crate::protocol::ApiRequest {
+            request_id: 11,
+            method_id: crate::protocol::ApiMethodId::ApiUpdatesGetstate as i32,
+            app_id: 900,
+            ..Default::default()
+        };
+
+        for (connection_id, session_id, offered) in
+            [("v2-link", 1, true), ("legacy-link", 2, false)]
+        {
+            let config = ClientHandshakeConfig {
+                server_key: key_manager.pinned_key().unwrap(),
+                app_ref: "app_test".to_owned(),
+                client_build: "envelope-negotiation-test".to_owned(),
+                transport: TransportKind::Wss,
+                client_static_private: HARNESS_CLIENT_KEY,
+                offer: ClientOffer {
+                    capabilities: if offered {
+                        vec![MESSAGE_ENVELOPE_V2.to_owned()]
+                    } else {
+                        vec![]
+                    },
+                    ..Default::default()
+                },
+                rekey: Default::default(),
+            };
+            let (mut client, init) =
+                ClientEndpoint::connect(config, ClientAuth::default()).unwrap();
+            let mut endpoint = key_manager.endpoint(TransportKind::Wss);
+            let now = crate::wire2::channel::now_us();
+            let (_, response) = endpoint.on_frame(&init, now).unwrap();
+            let (_, finish) = client.on_frame(&response[0]).unwrap();
+            endpoint.on_frame(&finish[0], now).unwrap();
+            let sink = SealingConnection::new(
+                MockConnection::with_id(connection_id, Vec::new()),
+                endpoint.session().unwrap(),
+            );
+            server
+                .register_device_connection(device_id, sink)
+                .await
+                .unwrap();
+
+            let (pending, _) =
+                server.connection_rpc_context(connection_id, device_id, session_id, None, &request);
+            assert!(!pending.message_envelope_v2());
+            server
+                .bind_authenticated_connection(
+                    connection_id,
+                    device_id,
+                    session_id,
+                    700,
+                    900,
+                    "auth-test".to_owned(),
+                    "tenant-test".to_owned(),
+                )
+                .unwrap();
+            let (authenticated, refusal) =
+                server.connection_rpc_context(connection_id, device_id, session_id, None, &request);
+            assert!(refusal.is_none());
+            assert_eq!(authenticated.message_envelope_v2(), offered);
+        }
+        let (first, _) = server.connection_rpc_context("v2-link", device_id, 1, None, &request);
+        assert!(first.message_envelope_v2());
     }
 
     /// A request queued on a [`MockConnection`]; [`drive`] sends it inside a wire2 REQUEST record.

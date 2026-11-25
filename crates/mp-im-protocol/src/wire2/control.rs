@@ -4,6 +4,9 @@
 //! `control_field_numbers_match_wire_lock` reads that file and fails on any drift. `ClientOffer.compression` is
 //! encoded unpacked to stay byte-identical with the golden vectors (proto3 decoders accept both encodings).
 
+/// Handshake capability name for the message envelope v2 profile.
+pub const MESSAGE_ENVELOPE_V2: &str = "im.envelope.v2";
+
 /// Compression algorithms (`agentbase.wire.v2.Compression`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, prost::Enumeration)]
 #[repr(i32)]

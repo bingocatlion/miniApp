@@ -136,9 +136,19 @@ pub fn reject_text_control(bytes: &[u8]) -> WireResult<()> {
 
 /// Marker for outbound sinks that seal everything they are given (registry type guard). Implemented by
 /// [`SealingConnection`]; test capture sinks may opt in explicitly to observe the serialized messages.
-pub trait SecureSink: Connection {}
+pub trait SecureSink: Connection {
+    /// Return whether the outbound sink's own wire2 session selected the capability.
+    fn has_capability(&self, _name: &str) -> bool {
+        false
+    }
+}
 
-impl<C: Connection> SecureSink for SealingConnection<C> {}
+impl<C: Connection> SecureSink for SealingConnection<C> {
+    /// Read the capability selected for this sink's session.
+    fn has_capability(&self, name: &str) -> bool {
+        self.handle.has_capability(name)
+    }
+}
 
 /// Registry sink: serialized wire2 messages written to it are sealed with the connection's session (under the
 /// send lock) and forwarded as RECORD frames to the bearer. Nothing is ever written unsealed.

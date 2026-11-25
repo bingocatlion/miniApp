@@ -79,6 +79,7 @@ pub struct ConnectionContext {
     pub connection: SharedConnection,
     pub connected_at: Instant,
     pub last_activity: Instant,
+    negotiated_message_envelope_v2: bool,
     delivered_inbox_qts: Arc<AtomicI64>,
 }
 
@@ -116,8 +117,16 @@ impl ConnectionContext {
             connection: Arc::clone(&context.connection),
             connected_at: context.connected_at,
             last_activity: context.last_activity,
+            negotiated_message_envelope_v2: false,
             delivered_inbox_qts: Arc::new(AtomicI64::new(INBOX_UNDELIVERED)),
         }
+    }
+
+    /// Exposes the handshake capability after this connection has a verified binding.
+    pub(super) fn message_envelope_v2(&self) -> bool {
+        self.negotiated_message_envelope_v2
+            && self.auth_session_id.is_some()
+            && self.tenant_id.is_some()
     }
 
     /// Returns the highest device inbox position delivered on this connection.
@@ -244,12 +253,23 @@ impl OnlineDeviceRegistry {
     /// // Note: In real usage, you would provide an actual Connection implementation
     /// ```
     pub fn register_device(&self, context: DeviceContext) {
-        self.register_connection_context(ConnectionContext::from_device_context(
+        self.register_device_with_envelope_negotiation(context, false);
+    }
+
+    /// Registers a concrete transport together with the capability selected by its handshake.
+    pub(super) fn register_device_with_envelope_negotiation(
+        &self,
+        context: DeviceContext,
+        message_envelope_v2: bool,
+    ) {
+        let mut connection = ConnectionContext::from_device_context(
             context.connection_id.clone(),
             0,
             ConnectionRole::Pending,
             &context,
-        ));
+        );
+        connection.negotiated_message_envelope_v2 = message_envelope_v2;
+        self.register_connection_context(connection);
         self.device_registry.register_device(context);
     }
 
