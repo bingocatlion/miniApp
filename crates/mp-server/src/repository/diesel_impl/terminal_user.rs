@@ -7,7 +7,10 @@ use diesel::{
 };
 use uuid::Uuid;
 
-use super::TenantTx;
+use super::{
+    revocation::{RevocationCause, RevocationChain},
+    TenantTx,
+};
 use crate::repository::RepositoryError;
 
 /// Target state of an authenticated terminal-user administration request.
@@ -29,11 +32,11 @@ impl TerminalUserState {
     }
 
     /// Supplies the R2 reason for states that remove account access.
-    fn revocation_reason(self) -> Option<&'static str> {
+    fn revocation_cause(self, user_id: Uuid) -> Option<RevocationCause> {
         match self {
             Self::Active => None,
-            Self::Banned => Some("user_banned"),
-            Self::Deleted => Some("user_deleted"),
+            Self::Banned => Some(RevocationCause::UserBanned { user_id }),
+            Self::Deleted => Some(RevocationCause::UserDeleted { user_id }),
         }
     }
 }
@@ -84,8 +87,8 @@ impl TerminalUserRepository {
             .bind::<Text, _>(target.as_str())
             .bind::<Timestamptz, _>(now)
             .execute(conn)?;
-            if let Some(reason) = target.revocation_reason() {
-                revoke_user_credentials(conn, tenant_id, user_id, reason, now)?;
+            if let Some(cause) = target.revocation_cause(user_id) {
+                RevocationChain::execute(conn, tenant_id, cause, now)?;
             }
             Ok(true)
         });
@@ -93,63 +96,4 @@ impl TerminalUserRepository {
             changed = matches!(result, Ok(true)), "terminal user state transition resolved");
         result
     }
-}
-
-/// Invalidates existing user authority and records the completed revocation in the caller's transaction.
-fn revoke_user_credentials(
-    conn: &mut PgConnection,
-    tenant_id: Uuid,
-    user_id: Uuid,
-    reason: &'static str,
-    now: DateTime<Utc>,
-) -> Result<(), RepositoryError> {
-    // Take device locks in the same order across users, including devices with still-live
-    // credentials for a previous binding. R4 takes a device lock before invalidating its tokens.
-    diesel::sql_query(
-        "SELECT d.id FROM mp_auth.device_key d
-         WHERE d.tenant_id = $1 AND (d.user_id = $2 OR d.id IN (
-             SELECT device_key_id FROM mp_auth.device_session
-             WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL
-             UNION
-             SELECT device_key_id FROM mp_auth.refresh_family
-             WHERE tenant_id = $1 AND user_id = $2
-         )) ORDER BY d.id FOR UPDATE",
-    )
-    .bind::<SqlUuid, _>(tenant_id)
-    .bind::<SqlUuid, _>(user_id)
-    .execute(conn)?;
-    diesel::sql_query(
-        "UPDATE mp_auth.device_key SET user_id = NULL, bound_host_session_id = NULL
-         WHERE tenant_id = $1 AND user_id = $2",
-    )
-    .bind::<SqlUuid, _>(tenant_id)
-    .bind::<SqlUuid, _>(user_id)
-    .execute(conn)?;
-    diesel::sql_query("SELECT mp_auth.delete_disabled_user_host_sessions($1, $2)")
-        .bind::<SqlUuid, _>(tenant_id)
-        .bind::<SqlUuid, _>(user_id)
-        .execute(conn)?;
-    diesel::sql_query(
-        "WITH revoked_consents AS (
-            UPDATE mp_auth.consent SET revoked_at = $4, revoked_by = $3
-             WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL
-         ), revoked_families AS (
-            UPDATE mp_auth.refresh_family SET state = 'revoked', revoked_reason = $3
-             WHERE tenant_id = $1 AND user_id = $2 AND state = 'active'
-         ), revoked_access AS (
-            UPDATE mp_auth.access_token SET revoked_at = $4
-             WHERE tenant_id = $1 AND user_id = $2 AND kind = 'user' AND revoked_at IS NULL
-         ), revoked_devices AS (
-            UPDATE mp_auth.device_session SET revoked_at = $4
-             WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL
-         )
-         INSERT INTO mp_auth.revocation_job (tenant_id, reason, scope, state, created_at, done_at)
-         VALUES ($1, $3, jsonb_build_object('user_id', $2::uuid), 'done', $4, $4)",
-    )
-    .bind::<SqlUuid, _>(tenant_id)
-    .bind::<SqlUuid, _>(user_id)
-    .bind::<Text, _>(reason)
-    .bind::<Timestamptz, _>(now)
-    .execute(conn)?;
-    Ok(())
 }

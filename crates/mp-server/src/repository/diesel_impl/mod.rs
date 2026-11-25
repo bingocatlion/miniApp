@@ -72,6 +72,8 @@ mod moderation_report_outbox;
 pub mod release_snapshot;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod report;
+#[cfg(feature = "diesel-backend")]
+mod revocation;
 #[cfg(feature = "tenant-audit")]
 pub mod sql_audit;
 #[cfg(feature = "diesel-backend")]

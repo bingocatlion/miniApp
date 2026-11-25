@@ -1,0 +1,246 @@
+//! Synchronous platform credential revocation in a caller-owned tenant transaction.
+
+use chrono::{DateTime, Utc};
+use diesel::{
+    sql_types::{BigInt, Bool, Jsonb, Text, Timestamptz, Uuid as SqlUuid},
+    PgConnection, QueryableByName, RunQueryDsl,
+};
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+use crate::repository::RepositoryError;
+
+/// Reasons supported by the synchronous revocation chain.
+#[derive(Clone, Copy)]
+pub(super) enum RevocationCause {
+    UserBanned {
+        user_id: Uuid,
+    },
+    UserDeleted {
+        user_id: Uuid,
+    },
+    DeviceRevoked {
+        host_app_id: Uuid,
+        device_key_id: Uuid,
+    },
+    HostSessionRevoked {
+        host_app_id: Uuid,
+        user_id: Uuid,
+    },
+}
+
+impl RevocationCause {
+    /// Returns the persisted reason name and the minimal scope required by downstream consumers.
+    fn job(self) -> (&'static str, Value) {
+        match self {
+            Self::UserBanned { user_id } => ("user_banned", json!({ "user_id": user_id })),
+            Self::UserDeleted { user_id } => ("user_deleted", json!({ "user_id": user_id })),
+            Self::DeviceRevoked { device_key_id, .. } => {
+                ("device_revoked", json!({ "device_key_id": device_key_id }))
+            }
+            Self::HostSessionRevoked {
+                host_app_id,
+                user_id,
+            } => (
+                "host_session_revoked",
+                json!({ "host_app_id": host_app_id, "user_id": user_id }),
+            ),
+        }
+    }
+}
+
+/// Shared transaction entry point for R2, R4 and R5.
+pub(super) struct RevocationChain;
+
+#[derive(QueryableByName)]
+struct DeletedHostSessions {
+    #[diesel(sql_type = BigInt)]
+    deleted: i64,
+}
+
+#[derive(QueryableByName)]
+struct ChangedCredentials {
+    #[diesel(sql_type = Bool)]
+    changed: bool,
+}
+
+impl RevocationChain {
+    /// Applies credential changes and writes their completion record under the caller's authority lock.
+    pub(super) fn execute(
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        cause: RevocationCause,
+        now: DateTime<Utc>,
+    ) -> Result<bool, RepositoryError> {
+        let (reason, scope) = cause.job();
+        let changed = match cause {
+            RevocationCause::UserBanned { user_id } | RevocationCause::UserDeleted { user_id } => {
+                revoke_user(conn, tenant_id, user_id, reason, now)?;
+                true
+            }
+            RevocationCause::DeviceRevoked {
+                host_app_id,
+                device_key_id,
+            } => {
+                revoke_device(conn, tenant_id, host_app_id, device_key_id, reason, now)?;
+                true
+            }
+            RevocationCause::HostSessionRevoked {
+                host_app_id,
+                user_id,
+            } => revoke_host(conn, tenant_id, host_app_id, user_id, reason, now)?,
+        };
+        if changed {
+            diesel::sql_query(
+                "INSERT INTO mp_auth.revocation_job (tenant_id, reason, scope, state, created_at, done_at)
+                 VALUES ($1, $2, $3, 'done', $4, $4)",
+            )
+            .bind::<SqlUuid, _>(tenant_id)
+            .bind::<Text, _>(reason)
+            .bind::<Jsonb, _>(scope)
+            .bind::<Timestamptz, _>(now)
+            .execute(conn)?;
+        }
+        tracing::debug!(%tenant_id, reason, changed, "synchronous revocation applied");
+        Ok(changed)
+    }
+}
+
+/// Invalidates terminal-user credentials and consent across the tenant (R2).
+fn revoke_user(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    user_id: Uuid,
+    reason: &'static str,
+    now: DateTime<Utc>,
+) -> Result<(), RepositoryError> {
+    // Match the device-before-credentials order of R4, including previous user bindings.
+    diesel::sql_query(
+        "SELECT d.id FROM mp_auth.device_key d
+         WHERE d.tenant_id = $1 AND (d.user_id = $2 OR d.id IN (
+             SELECT device_key_id FROM mp_auth.device_session
+             WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL
+             UNION
+             SELECT device_key_id FROM mp_auth.refresh_family
+             WHERE tenant_id = $1 AND user_id = $2
+         )) ORDER BY d.id FOR UPDATE",
+    )
+    .bind::<SqlUuid, _>(tenant_id)
+    .bind::<SqlUuid, _>(user_id)
+    .execute(conn)?;
+    diesel::sql_query(
+        "UPDATE mp_auth.device_key SET user_id = NULL, bound_host_session_id = NULL
+         WHERE tenant_id = $1 AND user_id = $2",
+    )
+    .bind::<SqlUuid, _>(tenant_id)
+    .bind::<SqlUuid, _>(user_id)
+    .execute(conn)?;
+    diesel::sql_query("SELECT mp_auth.delete_disabled_user_host_sessions($1, $2)")
+        .bind::<SqlUuid, _>(tenant_id)
+        .bind::<SqlUuid, _>(user_id)
+        .execute(conn)?;
+    diesel::sql_query(
+        "WITH revoked_consents AS (
+            UPDATE mp_auth.consent SET revoked_at = $4, revoked_by = $3
+             WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL
+         ), revoked_families AS (
+            UPDATE mp_auth.refresh_family SET state = 'revoked', revoked_reason = $3
+             WHERE tenant_id = $1 AND user_id = $2 AND state = 'active'
+         ), revoked_access AS (
+            UPDATE mp_auth.access_token SET revoked_at = $4
+             WHERE tenant_id = $1 AND user_id = $2 AND kind = 'user' AND revoked_at IS NULL
+         )
+         UPDATE mp_auth.device_session SET revoked_at = $4
+         WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL",
+    )
+    .bind::<SqlUuid, _>(tenant_id)
+    .bind::<SqlUuid, _>(user_id)
+    .bind::<Text, _>(reason)
+    .bind::<Timestamptz, _>(now)
+    .execute(conn)?;
+    Ok(())
+}
+
+/// Invalidates credentials of one device after revocation or key replacement (R4).
+fn revoke_device(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    host_app_id: Uuid,
+    device_key_id: Uuid,
+    reason: &'static str,
+    now: DateTime<Utc>,
+) -> Result<(), RepositoryError> {
+    diesel::sql_query("SELECT mp_auth.revoke_device_manifest_credentials($1, $2, $3, $4)")
+        .bind::<SqlUuid, _>(tenant_id)
+        .bind::<SqlUuid, _>(host_app_id)
+        .bind::<SqlUuid, _>(device_key_id)
+        .bind::<Timestamptz, _>(now)
+        .execute(conn)?;
+    diesel::sql_query(
+        "WITH families AS MATERIALIZED (
+            SELECT id FROM mp_auth.refresh_family WHERE tenant_id = $1 AND device_key_id = $2
+         ), revoked_families AS (
+            UPDATE mp_auth.refresh_family SET state = 'revoked', revoked_reason = $3
+            WHERE tenant_id = $1 AND id IN (SELECT id FROM families) AND state = 'active'
+         ), revoked_access AS (
+            UPDATE mp_auth.access_token SET revoked_at = $4
+            WHERE tenant_id = $1 AND refresh_family_id IN (SELECT id FROM families) AND revoked_at IS NULL
+         )
+         UPDATE mp_auth.device_session SET revoked_at = $4
+         WHERE tenant_id = $1 AND device_key_id = $2 AND revoked_at IS NULL",
+    )
+    .bind::<SqlUuid, _>(tenant_id)
+    .bind::<SqlUuid, _>(device_key_id)
+    .bind::<Text, _>(reason)
+    .bind::<Timestamptz, _>(now)
+    .execute(conn)?;
+    Ok(())
+}
+
+/// Removes one user's host sessions, platform bindings and scoped credentials (R5).
+fn revoke_host(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    host_app_id: Uuid,
+    user_id: Uuid,
+    reason: &'static str,
+    now: DateTime<Utc>,
+) -> Result<bool, RepositoryError> {
+    let host_sessions =
+        diesel::sql_query("SELECT mp_auth.delete_host_user_sessions($1, $2, $3) AS deleted")
+            .bind::<SqlUuid, _>(tenant_id)
+            .bind::<SqlUuid, _>(host_app_id)
+            .bind::<SqlUuid, _>(user_id)
+            .get_result::<DeletedHostSessions>(conn)?;
+    let credentials = diesel::sql_query(
+        "WITH devices AS MATERIALIZED (
+            SELECT id FROM mp_auth.device_key WHERE tenant_id = $1 AND host_app_id = $2
+         ), families AS MATERIALIZED (
+            SELECT id FROM mp_auth.refresh_family
+             WHERE tenant_id = $1 AND user_id = $3 AND device_key_id IN (SELECT id FROM devices)
+         ), revoked_families AS (
+            UPDATE mp_auth.refresh_family SET state = 'revoked', revoked_reason = $4
+             WHERE tenant_id = $1 AND id IN (SELECT id FROM families) AND state = 'active' RETURNING 1
+         ), revoked_access AS (
+            UPDATE mp_auth.access_token SET revoked_at = $5
+             WHERE tenant_id = $1 AND refresh_family_id IN (SELECT id FROM families)
+               AND revoked_at IS NULL RETURNING 1
+         ), revoked_devices AS (
+            UPDATE mp_auth.device_session SET revoked_at = $5
+             WHERE tenant_id = $1 AND user_id = $3 AND device_key_id IN (SELECT id FROM devices)
+               AND revoked_at IS NULL RETURNING 1
+         ), unbound AS (
+            UPDATE mp_auth.device_key SET user_id = NULL, bound_host_session_id = NULL
+             WHERE tenant_id = $1 AND host_app_id = $2 AND user_id = $3 RETURNING 1
+         )
+         SELECT EXISTS (SELECT 1 FROM revoked_families) OR EXISTS (SELECT 1 FROM revoked_access)
+             OR EXISTS (SELECT 1 FROM revoked_devices) OR EXISTS (SELECT 1 FROM unbound) AS changed",
+    )
+    .bind::<SqlUuid, _>(tenant_id)
+    .bind::<SqlUuid, _>(host_app_id)
+    .bind::<SqlUuid, _>(user_id)
+    .bind::<Text, _>(reason)
+    .bind::<Timestamptz, _>(now)
+    .get_result::<ChangedCredentials>(conn)?;
+    Ok(host_sessions.deleted != 0 || credentials.changed)
+}

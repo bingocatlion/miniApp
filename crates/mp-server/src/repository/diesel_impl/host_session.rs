@@ -2,7 +2,7 @@
 
 use chrono::{DateTime, Duration, Utc};
 use diesel::{
-    sql_types::{BigInt, Binary, Bool, Nullable, Text, Timestamptz, Uuid as SqlUuid},
+    sql_types::{Binary, Bool, Nullable, Text, Timestamptz, Uuid as SqlUuid},
     OptionalExtension, PgConnection, QueryableByName, RunQueryDsl,
 };
 use mp_kernel::ids::{OpaqueToken, PublicIdKind, TokenPrefix};
@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::{
     device_key::{lock_active_host, DeviceScope},
     host_app::RedactedBind,
+    revocation::{RevocationCause, RevocationChain},
     TenantTx,
 };
 use crate::{
@@ -107,12 +108,6 @@ struct HostSessionWrite {
 }
 
 #[derive(QueryableByName)]
-struct HostSessionDeletes {
-    #[diesel(sql_type = BigInt)]
-    deleted: i64,
-}
-
-#[derive(QueryableByName)]
 struct WebhookRecipient {
     #[diesel(sql_type = Text)]
     client_id: String,
@@ -192,7 +187,15 @@ impl HostSessionRepository {
             let Some(user) = user else {
                 return Ok(false);
             };
-            Ok(revoke_host_credentials(conn, scope, user.id, now)?)
+            Ok(RevocationChain::execute(
+                conn,
+                scope.tenant_id,
+                RevocationCause::HostSessionRevoked {
+                    host_app_id: scope.host_app_id,
+                    user_id: user.id,
+                },
+                now,
+            )?)
         });
         tracing::debug!(tenant_id = %scope.tenant_id, host_app_id = %scope.host_app_id,
             revoked = matches!(result, Ok(true)), "host user session revocation resolved");
@@ -248,57 +251,6 @@ fn host_auth_tier(conn: &mut PgConnection, tenant_id: Uuid) -> Result<String, Ho
     .ok_or(HostSessionError::HostUnavailable)?;
     plan.auth_tier
         .ok_or_else(|| RepositoryError::Configuration("host auth plan unavailable".into()).into())
-}
-
-/// Revokes credentials under the caller's user lock and records a completed R5 job if anything changed.
-fn revoke_host_credentials(
-    conn: &mut PgConnection,
-    scope: DeviceScope,
-    user_id: Uuid,
-    now: DateTime<Utc>,
-) -> Result<bool, RepositoryError> {
-    let deleted =
-        diesel::sql_query("SELECT mp_auth.delete_host_user_sessions($1, $2, $3) AS deleted")
-            .bind::<SqlUuid, _>(scope.tenant_id)
-            .bind::<SqlUuid, _>(scope.host_app_id)
-            .bind::<SqlUuid, _>(user_id)
-            .get_result::<HostSessionDeletes>(conn)?
-            .deleted;
-    let jobs = diesel::sql_query(
-        "WITH devices AS MATERIALIZED (
-            SELECT id FROM mp_auth.device_key WHERE tenant_id = $1 AND host_app_id = $2
-         ), families AS MATERIALIZED (
-            SELECT id FROM mp_auth.refresh_family
-             WHERE tenant_id = $1 AND user_id = $3 AND device_key_id IN (SELECT id FROM devices)
-         ), revoked_families AS (
-            UPDATE mp_auth.refresh_family SET state = 'revoked', revoked_reason = 'host_session_revoked'
-             WHERE tenant_id = $1 AND id IN (SELECT id FROM families) AND state = 'active' RETURNING 1
-         ), revoked_access AS (
-            UPDATE mp_auth.access_token SET revoked_at = $4
-             WHERE tenant_id = $1 AND refresh_family_id IN (SELECT id FROM families)
-               AND revoked_at IS NULL RETURNING 1
-         ), revoked_devices AS (
-            UPDATE mp_auth.device_session SET revoked_at = $4
-             WHERE tenant_id = $1 AND user_id = $3 AND device_key_id IN (SELECT id FROM devices)
-               AND revoked_at IS NULL RETURNING 1
-         ), unbound AS (
-            UPDATE mp_auth.device_key SET user_id = NULL, bound_host_session_id = NULL
-             WHERE tenant_id = $1 AND host_app_id = $2 AND user_id = $3 RETURNING 1
-         )
-         INSERT INTO mp_auth.revocation_job (tenant_id, reason, scope, state, created_at, done_at)
-         SELECT $1, 'host_session_revoked',
-                jsonb_build_object('host_app_id', $2::uuid, 'user_id', $3::uuid), 'done', $4, $4
-          WHERE $5 > 0 OR EXISTS (SELECT 1 FROM revoked_families)
-             OR EXISTS (SELECT 1 FROM revoked_access) OR EXISTS (SELECT 1 FROM revoked_devices)
-             OR EXISTS (SELECT 1 FROM unbound)",
-    )
-    .bind::<SqlUuid, _>(scope.tenant_id)
-    .bind::<SqlUuid, _>(scope.host_app_id)
-    .bind::<SqlUuid, _>(user_id)
-    .bind::<Timestamptz, _>(now)
-    .bind::<BigInt, _>(deleted)
-    .execute(conn)?;
-    Ok(jobs != 0)
 }
 
 /// Returns only the phone number the tenant plan allows the host to supply.
