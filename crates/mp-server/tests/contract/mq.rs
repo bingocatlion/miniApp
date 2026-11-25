@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use mp_server::mq::{Message, MqClient, MqConfig};
+use mp_server::mq::{Message, MqClient, MqConfig, ReceivedMessage, SubscriptionHandle};
 
 const DEADLINE: Duration = Duration::from_secs(5);
 const QUIET: Duration = Duration::from_millis(200);
@@ -26,20 +26,23 @@ pub async fn client_round_trip(config: MqConfig, backend: &str) {
         .iter()
         .any(|name| name == listed_name));
 
+    let first_offset = client.send(topic, b"first").await.unwrap();
     let mut subscriber = client.subscribe(topic).await.unwrap();
-    client.send(topic, b"first").await.unwrap();
-    client
+    let batch_offsets = client
         .send_batch(topic, &[b"second", b"third"])
         .await
         .unwrap();
+    assert_eq!(batch_offsets.len(), 2);
+    assert!(first_offset < batch_offsets[0] && batch_offsets[0] < batch_offsets[1]);
 
-    for expected in [b"first".as_slice(), b"second", b"third"] {
-        let message = tokio::time::timeout(DEADLINE, subscriber.next())
-            .await
-            .expect("message within deadline")
-            .expect("subscription open")
-            .unwrap();
+    let offsets = std::iter::once(first_offset).chain(batch_offsets);
+    for (expected, offset) in [b"first".as_slice(), b"second", b"third"]
+        .into_iter()
+        .zip(offsets)
+    {
+        let message = receive(&mut subscriber).await;
         assert_eq!(message.payload(), expected);
+        assert_eq!(message.offset, offset);
         message.ack().await.unwrap();
     }
     drop(subscriber);
@@ -93,11 +96,7 @@ pub async fn consumer_groups(config: MqConfig, backend: &str) {
     );
 
     for expected in 0..10 {
-        let message = tokio::time::timeout(DEADLINE, other.next())
-            .await
-            .expect("other group receives the message")
-            .expect("subscription open")
-            .unwrap();
+        let message = receive(&mut other).await;
         assert_eq!(message.payload(), [expected]);
         message.ack().await.unwrap();
     }
@@ -116,4 +115,43 @@ pub async fn consumer_groups(config: MqConfig, backend: &str) {
     );
     drop((first, second, other));
     client.delete_topic(topic).await.unwrap();
+}
+
+/// Only JetStream supports a broker redelivery after rejecting a notification.
+pub async fn acknowledgements(config: MqConfig, group: Option<&str>, redelivers: bool) {
+    let client = MqClient::new(config).await.unwrap();
+    let topic = "acknowledgements";
+    client.create_topic(topic, 1, 1).await.unwrap();
+    let mut subscriber = client.subscribe_with_group(topic, group).await.unwrap();
+
+    client.send(topic, b"rejected").await.unwrap();
+    let rejected = receive(&mut subscriber).await;
+    assert_eq!(rejected.payload(), b"rejected");
+    let offset = rejected.offset;
+    rejected.nack().await.unwrap();
+
+    if redelivers {
+        let retry = receive(&mut subscriber).await;
+        assert_eq!(retry.payload(), b"rejected");
+        assert_eq!(retry.offset, offset);
+        retry.ack().await.unwrap();
+    }
+    client.send(topic, b"next").await.unwrap();
+    let next = receive(&mut subscriber).await;
+    assert_eq!(next.payload(), b"next");
+    next.ack().await.unwrap();
+    assert!(tokio::time::timeout(QUIET, subscriber.next())
+        .await
+        .is_err());
+    drop(subscriber);
+    client.delete_topic(topic).await.unwrap();
+}
+
+/// Wait for a message with a finite deadline and surface broker errors.
+pub async fn receive(subscriber: &mut SubscriptionHandle) -> ReceivedMessage {
+    tokio::time::timeout(DEADLINE, subscriber.next())
+        .await
+        .expect("message within deadline")
+        .expect("subscription open")
+        .unwrap()
 }

@@ -228,6 +228,31 @@ Source 映射：search 的完成标记为 `processed_at`，analytics 为 `flushe
 
 新增其他 TTL 表时，由属主模块定义自己的清理 worker、保留条件与角色授权，并将实现注册到 `main.rs` worker 清单；不得让平台 worker 获得跨域表 DELETE 权限。
 
+### 8.4 通知订阅接口
+
+`MqClient::subscribe_with_group(topic, Some(group))` 为同组成员共享每条消息。独立消费组各自收到完整副本。传入 `None` 或调用 `subscribe(topic)` 建立普通订阅。Basu 的主题、消息和游标都属于当前进程。Core NATS 按 subject 路由在线订阅，JetStream 的持久主题由流配置管理。
+
+```rust
+use mp_server::mq::{MqClient, MqResult};
+
+async fn receive_hint(bus: &MqClient, apply: impl FnOnce(&[u8]) -> bool) -> MqResult<()> {
+    let mut subscription = bus
+        .subscribe_with_group("example.refresh_hint", Some("refresh-workers"))
+        .await?;
+    if let Some(delivery) = subscription.next().await {
+        let message = delivery?;
+        if apply(message.payload()) {
+            message.ack().await?;
+        } else {
+            message.nack().await?;
+        }
+    }
+    Ok(())
+}
+```
+
+两种确认都结束对当前投递的处理。JetStream 收到 `nack` 后由 broker 重投。Basu 和 Core NATS 的确认在本地完成，两者都按可丢失通知的语义运行。
+
 ## 9. 健康与就绪
 
 [搬: `monitoring/mod.rs`、`configure_with_path`]。

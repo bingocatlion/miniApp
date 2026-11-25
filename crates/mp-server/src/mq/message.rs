@@ -385,6 +385,8 @@ pub struct ReceivedMessage {
     pub received_at: u64,
     /// 确认函数
     ack_fn: Option<AckCallback>,
+    /// 拒绝确认函数
+    nack_fn: Option<AckCallback>,
 }
 
 impl std::fmt::Debug for ReceivedMessage {
@@ -396,6 +398,7 @@ impl std::fmt::Debug for ReceivedMessage {
             .field("offset", &self.offset)
             .field("received_at", &self.received_at)
             .field("ack_fn", &self.ack_fn.is_some())
+            .field("nack_fn", &self.nack_fn.is_some())
             .finish()
     }
 }
@@ -413,6 +416,7 @@ impl ReceivedMessage {
                 .unwrap()
                 .as_millis() as u64,
             ack_fn: None,
+            nack_fn: None,
         }
     }
 
@@ -430,6 +434,25 @@ impl ReceivedMessage {
     pub async fn ack(self) -> Result<(), crate::mq::error::MqError> {
         if let Some(ack_fn) = self.ack_fn {
             ack_fn().await
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Set the adapter callback that rejects this delivery.
+    pub fn with_nack<F, Fut>(mut self, nack_fn: F) -> Self
+    where
+        F: FnOnce() -> Fut + Send + Sync + 'static,
+        Fut: std::future::Future<Output = crate::mq::MqResult<()>> + Send + 'static,
+    {
+        self.nack_fn = Some(Box::new(move || Box::pin(nack_fn())));
+        self
+    }
+
+    /// Reject this delivery. Durable adapters may schedule redelivery.
+    pub async fn nack(self) -> crate::mq::MqResult<()> {
+        if let Some(nack_fn) = self.nack_fn {
+            nack_fn().await
         } else {
             Ok(())
         }

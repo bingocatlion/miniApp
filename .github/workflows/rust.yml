@@ -160,6 +160,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: scripts/migrate/test-env.sh run -- cargo test --locked -p mp-server --features redis-cache --test cache_contract_test
 
+  mq-contract:
+    runs-on: ubuntu-24.04
+    env:
+      MP_TEST_ENV_NATS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: Swatinem/rust-cache@v2
+      - run: scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label mq-contract -- cargo test --locked -p mp-server --features mq-nats --test mq_contract_test
+
   scylla:
     runs-on: ubuntu-24.04
     strategy:

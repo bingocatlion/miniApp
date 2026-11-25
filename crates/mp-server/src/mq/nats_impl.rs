@@ -1,5 +1,7 @@
 //! NATS 消息队列适配器实现。
 
+use std::sync::Arc;
+
 use async_nats::jetstream::{self, Context as JetStreamContext};
 use async_nats::{Client, ConnectOptions};
 use async_stream::stream;
@@ -114,6 +116,31 @@ impl NatsAdapter {
             }
         }
         builder.build()
+    }
+
+    /// Attach the same acknowledgement behavior to pull and push deliveries.
+    fn receive_jetstream(delivery: jetstream::Message) -> ReceivedMessage {
+        let offset = delivery
+            .info()
+            .map(|info| Offset::new(info.stream_sequence))
+            .unwrap_or_else(|_| Offset::new(0));
+        let (raw, acker) = delivery.split();
+        let message = Self::message_from_nats(raw.payload.to_vec(), raw.headers);
+        let acker = Arc::new(acker);
+        let rejecter = Arc::clone(&acker);
+        ReceivedMessage::new(message, raw.subject.to_string(), Some(0), offset)
+            .with_ack(move || async move {
+                acker
+                    .ack()
+                    .await
+                    .map_err(|error| MqError::receive(error.to_string()))
+            })
+            .with_nack(move || async move {
+                rejecter
+                    .ack_with(jetstream::AckKind::Nak(None))
+                    .await
+                    .map_err(|error| MqError::receive(error.to_string()))
+            })
     }
 }
 
@@ -278,29 +305,7 @@ impl MessageQueueAdapter for NatsAdapter {
                 let output = stream! {
                     while let Some(item) = messages.next().await {
                         match item {
-                            Ok(msg) => {
-                                let offset = msg
-                                    .info()
-                                    .map(|info| Offset::new(info.stream_sequence))
-                                    .unwrap_or_else(|_| Offset::new(0));
-                                let message = Self::message_from_nats(
-                                    msg.payload.to_vec(),
-                                    msg.headers.clone(),
-                                );
-                                let ack_message = msg.clone();
-                                yield Ok(ReceivedMessage::new(
-                                    message,
-                                    msg.subject.to_string(),
-                                    Some(0),
-                                    offset,
-                                )
-                                .with_ack(move || async move {
-                                    ack_message
-                                        .ack()
-                                        .await
-                                        .map_err(|e| MqError::new(ErrorKind::Receive, e.to_string()))
-                                }));
-                            }
+                            Ok(msg) => yield Ok(Self::receive_jetstream(msg)),
                             Err(error) => yield Err(MqError::receive(error.to_string())),
                         }
                     }
@@ -335,29 +340,7 @@ impl MessageQueueAdapter for NatsAdapter {
                 let output = stream! {
                     while let Some(item) = messages.next().await {
                         match item {
-                            Ok(msg) => {
-                                let offset = msg
-                                    .info()
-                                    .map(|info| Offset::new(info.stream_sequence))
-                                    .unwrap_or_else(|_| Offset::new(0));
-                                let message = Self::message_from_nats(
-                                    msg.payload.to_vec(),
-                                    msg.headers.clone(),
-                                );
-                                let ack_message = msg.clone();
-                                yield Ok(ReceivedMessage::new(
-                                    message,
-                                    msg.subject.to_string(),
-                                    Some(0),
-                                    offset,
-                                )
-                                .with_ack(move || async move {
-                                    ack_message
-                                        .ack()
-                                        .await
-                                        .map_err(|e| MqError::new(ErrorKind::Receive, e.to_string()))
-                                }));
-                            }
+                            Ok(msg) => yield Ok(Self::receive_jetstream(msg)),
                             Err(error) => yield Err(MqError::receive(error.to_string())),
                         }
                     }
