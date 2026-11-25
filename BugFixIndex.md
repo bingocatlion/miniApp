@@ -93,3 +93,4 @@
 | 2026-11-26 | BF-20261126-17 | 正数宿主 app 的过期通话状态缺少默认清理 | IM 通话状态 | IM 节点默认只查看本地和负数 app，平台 worker 未登记任务 | 受限角色通过 PG17 租约删除两个正数 app 的 1,001 条过期记录 | [详情](docs/bugfix/BugFix-20261126-p2p-call-state-expiry.md) |
 | 2026-11-26 | BF-20261126-18 | 心跳调度与节点健康检查的时钟不一致 | IM 集群 | 心跳计时器与注册表读不同的时钟，健康检查使用严格大于 | 虚拟时钟断言 30 秒心跳、90 秒可疑及 150 秒接管 | [详情](docs/bugfix/BugFix-20261126-cluster-heartbeat-boundaries.md) |
 | 2026-11-26 | BF-20261126-19 | InitConnection 设备资料写入被 RLS 拒绝 | IM 设备资料 | PostgreSQL 仓储未打开租户事务，SQL 依赖隐式 search_path | 受限 PG17、跨租户查询、并发版本回执 | [详情](docs/bugfix/BugFix-20261126-im-device-profile-rls.md) |
+| 2026-11-26 | BF-20261126-20 | 信封 v2 三个方法缺少网关目录条目 | IM RPC 目录 | 新方法在注册器手写了策略，构建只读取历史清单 | 820001–820003 的编译目录、认证、写操作标记、501 响应 | [详情](docs/bugfix/BugFix-20261126-im-envelope-gateway-catalog.md) |

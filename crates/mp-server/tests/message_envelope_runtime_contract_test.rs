@@ -4,7 +4,9 @@ use im_protocol::error::ProtocolError;
 use im_protocol::protocol::ApiMethodId;
 use im_protocol::rpc_context::RpcContext;
 use mp_server::messaging::gateway::{
-    rate_limiter::RateLimitConfig, GatewayAuditLogger, MethodRegistry, RateLimiter,
+    method_descriptor::{find_method_descriptor, ImplementationStatus},
+    rate_limiter::RateLimitConfig,
+    GatewayAuditLogger, MethodRegistry, RateLimiter,
 };
 use mp_server::messaging::messages_stub_handlers::register_messages_unsupported_handlers;
 
@@ -23,6 +25,12 @@ fn disabled_envelope_methods_require_auth_and_answer_not_implemented() {
         (ApiMethodId::ApiMessagesAckInbox, "messages.ackInbox", true),
     ] {
         let id = method as i32;
+        let descriptor = find_method_descriptor(id)
+            .unwrap_or_else(|| panic!("gateway catalog is missing {name}"));
+        assert_eq!(descriptor.wire_name, name);
+        assert_eq!(descriptor.status, ImplementationStatus::Unsupported);
+        assert!(descriptor.requires_auth());
+        assert_eq!(descriptor.mutating, mutating);
         let meta = registry
             .get_meta(id)
             .unwrap_or_else(|| panic!("missing {name}"));

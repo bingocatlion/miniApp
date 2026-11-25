@@ -1,6 +1,6 @@
-//! Build-time generated metadata for the static RPC stub catalog.
+//! Build-time generated metadata for the RPC catalog.
 //!
-//! The descriptor table is derived from the checked-in manifest. It describes
+//! The descriptor table is derived from the checked-in manifests. It describes
 //! routing policy only; `ApiMethodId` remains a fixed wire discriminator and
 //! is never persisted as business or authentication state.
 

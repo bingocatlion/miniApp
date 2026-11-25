@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "methods": [
+    {
+      "name": "API_MESSAGES_SEND",
+      "method_id": 820001,
+      "wire_name": "messages.send",
+      "request_type": "MessagesSendRequest",
+      "response_type": "MessagesSendResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_GET_INBOX",
+      "method_id": 820002,
+      "wire_name": "messages.getInbox",
+      "request_type": "MessagesGetInboxRequest",
+      "response_type": "MessagesGetInboxResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": false,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    },
+    {
+      "name": "API_MESSAGES_ACK_INBOX",
+      "method_id": 820003,
+      "wire_name": "messages.ackInbox",
+      "request_type": "MessagesAckInboxRequest",
+      "response_type": "MessagesAckInboxResponse",
+      "method_descriptor": {
+        "owner": "unsupported_rpc_handler",
+        "auth_policy": "authenticated",
+        "mutating": true,
+        "tenant_scoped": true,
+        "implementation_status": "unsupported"
+      }
+    }
+  ]
+}

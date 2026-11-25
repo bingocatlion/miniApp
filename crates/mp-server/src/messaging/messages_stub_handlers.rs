@@ -612,11 +612,14 @@ pub fn register_messages_unsupported_handlers(registry: &mut MethodRegistry) {
             ApiMethodId::ApiMessagesGetmessagesreactions as i32,
             "ApiMessagesGetmessagesreactions",
         ),
+        (ApiMethodId::ApiMessagesSend as i32, "messages.send"),
+        (ApiMethodId::ApiMessagesGetInbox as i32, "messages.getInbox"),
+        (ApiMethodId::ApiMessagesAckInbox as i32, "messages.ackInbox"),
     ];
 
     for (method_id, method_name) in methods {
         let descriptor = find_method_descriptor(method_id)
-            .expect("Messages stub method must remain in the remediation manifest");
+            .expect("Messages stub method must have a gateway descriptor");
         registry.register(
             MethodMeta {
                 method_id,
@@ -626,25 +629,6 @@ pub fn register_messages_unsupported_handlers(registry: &mut MethodRegistry) {
                 revoke_time_limit: None,
             },
             Box::new(MessagesNotImplementedHandler::new(method_id, method_name)),
-        );
-    }
-
-    // Envelope methods use the gateway's normal auth and audit before runtime is enabled.
-    for (method, name, mutating) in [
-        (ApiMethodId::ApiMessagesSend, "messages.send", true),
-        (ApiMethodId::ApiMessagesGetInbox, "messages.getInbox", false),
-        (ApiMethodId::ApiMessagesAckInbox, "messages.ackInbox", true),
-    ] {
-        let method_id = method as i32;
-        registry.register(
-            MethodMeta {
-                method_id,
-                name: name.into(),
-                mutating,
-                requires_auth: true,
-                revoke_time_limit: None,
-            },
-            Box::new(MessagesNotImplementedHandler::new(method_id, name)),
         );
     }
 }

@@ -110,6 +110,8 @@ Rust 服务端和 SDK 使用 `mp-im-protocol` 生成的共享类型。信封、�
 
 `UkUpdate.kind` 的 860–864 分别携带消息、频道消息、设备收件箱、账号状态与清除对话更新。v2 的 `pts`、`seq`、`qts`、`conv_seq` 为 64 位。`updates.getDifference` 已追加账号位点和设备收件箱响应字段，V1 请求仍走既有同步路径。三条 v2 方法在启用前经网关认证，已认证请求返回 501。宿主能力协商随同步存储、收发事务与客户端联调完成后启用。
 
+网关构建读取历史 RPC 清单和信封 v2 清单。三条信封方法由生成目录提供名称、认证和写操作标记，协议启用前的占位处理沿用同一目录。
+
 运行 `cargo run -p mp-im-protocol --example message_envelope` 可编码并读回一个明文 DM 批次，输出方法号 820001。
 
 设备收件箱的 PostgreSQL 读取入口是 `repository::diesel_impl::envelope_inbox::read_device_inbox`。调用方传入服务端验证的 `AuthSessionScope`；仓储核对 app 与租户绑定，按设备读取 `after_qts < qts <= head_qts`。默认每页 100 条，最大 500 条。如果当前页后还有条目，`covered_qts` 指向本页末尾，否则等于查询捕获的 `head_qts`。例如上界为 20，队列仅有 15 和 17，按每页 1 条从 14 开始查询，前两页的 `covered_qts` 依次为 15 和 20。
