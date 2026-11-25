@@ -3,7 +3,7 @@
 use diesel::r2d2::{ConnectionManager, HandleEvent, Pool};
 use std::collections::BTreeMap;
 use std::env;
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
 
 use crate::monitoring::SystemMetrics;
 
@@ -68,6 +68,7 @@ impl SqlPoolMetricsBridge {
         }
     }
 
+    /// Attach the sink and publish the latest state ordered with concurrent pool events.
     fn attach_system_metrics(&self, system_metrics: Arc<SystemMetrics>) {
         {
             let mut sink = self
@@ -76,30 +77,20 @@ impl SqlPoolMetricsBridge {
                 .expect("sql pool metrics sink lock poisoned");
             *sink = Some(system_metrics);
         }
-        self.publish_snapshot(self.snapshot());
+        self.publish_snapshot(&self.lock_lifecycle());
     }
 
+    /// Publish newly acquired idle connections while the lifecycle lock is held.
     fn handle_acquire(&self, connection_id: u64) {
-        let snapshot = {
-            let mut lifecycle = self
-                .lifecycle
-                .lock()
-                .expect("sql pool lifecycle lock poisoned");
-            lifecycle.connections.insert(connection_id, false);
-            lifecycle.snapshot()
-        };
-        self.publish_snapshot(snapshot);
+        let mut lifecycle = self.lock_lifecycle();
+        lifecycle.connections.insert(connection_id, false);
+        self.publish_snapshot(&lifecycle);
     }
 
+    /// Record the checkout wait before publishing the connection as active.
     fn handle_checkout(&self, connection_id: u64, duration: std::time::Duration) {
-        let snapshot = {
-            let mut lifecycle = self
-                .lifecycle
-                .lock()
-                .expect("sql pool lifecycle lock poisoned");
-            lifecycle.connections.insert(connection_id, true);
-            lifecycle.snapshot()
-        };
+        let mut lifecycle = self.lock_lifecycle();
+        lifecycle.connections.insert(connection_id, true);
         let sink = self
             .sink
             .read()
@@ -108,33 +99,24 @@ impl SqlPoolMetricsBridge {
         if let Some(metrics) = sink {
             metrics.db.record_pool_wait(duration);
         }
-        self.publish_snapshot(snapshot);
+        self.publish_snapshot(&lifecycle);
     }
 
+    /// Publish the return of an active connection to the idle pool.
     fn handle_checkin(&self, connection_id: u64) {
-        let snapshot = {
-            let mut lifecycle = self
-                .lifecycle
-                .lock()
-                .expect("sql pool lifecycle lock poisoned");
-            lifecycle.connections.insert(connection_id, false);
-            lifecycle.snapshot()
-        };
-        self.publish_snapshot(snapshot);
+        let mut lifecycle = self.lock_lifecycle();
+        lifecycle.connections.insert(connection_id, false);
+        self.publish_snapshot(&lifecycle);
     }
 
+    /// Remove a closed connection and publish the resulting counts.
     fn handle_release(&self, connection_id: u64) {
-        let snapshot = {
-            let mut lifecycle = self
-                .lifecycle
-                .lock()
-                .expect("sql pool lifecycle lock poisoned");
-            lifecycle.connections.remove(&connection_id);
-            lifecycle.snapshot()
-        };
-        self.publish_snapshot(snapshot);
+        let mut lifecycle = self.lock_lifecycle();
+        lifecycle.connections.remove(&connection_id);
+        self.publish_snapshot(&lifecycle);
     }
 
+    /// Record the timeout and refresh the gauge from the current lifecycle.
     fn handle_timeout(&self) {
         let sink = self
             .sink
@@ -144,26 +126,31 @@ impl SqlPoolMetricsBridge {
         if let Some(system_metrics) = sink {
             system_metrics.record_db_error(self.db_backend, "timeout");
         }
-        self.publish_snapshot(self.snapshot());
+        self.publish_snapshot(&self.lock_lifecycle());
     }
 
-    fn snapshot(&self) -> SqlPoolGaugeSnapshot {
+    /// Serialize a lifecycle change through publication.
+    fn lock_lifecycle(&self) -> MutexGuard<'_, SqlPoolLifecycleState> {
         self.lifecycle
             .lock()
             .expect("sql pool lifecycle lock poisoned")
-            .snapshot()
     }
 
-    fn publish_snapshot(&self, snapshot: SqlPoolGaugeSnapshot) {
+    /// Publish one coherent gauge while the caller still holds the lifecycle lock.
+    fn publish_snapshot(&self, lifecycle: &MutexGuard<'_, SqlPoolLifecycleState>) {
         let sink = self
             .sink
             .read()
             .expect("sql pool metrics sink lock poisoned")
             .clone();
         if let Some(system_metrics) = sink {
-            system_metrics.set_db_pool_connections(self.db_backend, "open", snapshot.open);
-            system_metrics.set_db_pool_connections(self.db_backend, "idle", snapshot.idle);
-            system_metrics.set_db_pool_connections(self.db_backend, "active", snapshot.active);
+            let snapshot = lifecycle.snapshot();
+            system_metrics.db.set_pool_lifecycle(
+                self.db_backend,
+                snapshot.open,
+                snapshot.idle,
+                snapshot.active,
+            );
         }
     }
 }
@@ -309,4 +296,55 @@ pub fn establish_connection() -> DbConnection {
 
     DbConnection::establish(&database_url)
         .unwrap_or_else(|_| panic!("Error connecting to {}", database_url))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{sync::Barrier, thread};
+
+    /// A completed pair of concurrent connection events must publish the newest complete gauge.
+    #[test]
+    fn should_publish_the_latest_complete_pool_snapshot_after_concurrent_events() {
+        const ROUNDS: u64 = 512;
+
+        let metrics = Arc::new(SystemMetrics::default());
+        let bridge = SqlPoolMetricsBridge::new("postgres");
+        bridge.attach_system_metrics(metrics.clone());
+        let sync = Barrier::new(3);
+
+        let mismatch = thread::scope(|scope| {
+            for worker in 0..2 {
+                let bridge = &bridge;
+                let sync = &sync;
+                scope.spawn(move || {
+                    for round in 0..ROUNDS {
+                        sync.wait();
+                        bridge.handle_acquire(round * 2 + worker);
+                        sync.wait();
+                    }
+                });
+            }
+
+            let mut mismatch = None;
+            for round in 0..ROUNDS {
+                sync.wait();
+                sync.wait();
+                let count = (round + 1) * 2;
+                let mut rendered = String::new();
+                metrics.db.append_prometheus_metrics(&mut rendered);
+                for (state, value) in [("open", count), ("idle", count), ("active", 0)] {
+                    let expected = format!(
+                        "backend_db_pool_connections{{db_backend=\"postgres\",state=\"{state}\"}} {value}"
+                    );
+                    if !rendered.lines().any(|line| line == expected) && mismatch.is_none() {
+                        mismatch = Some((round, expected));
+                    }
+                }
+            }
+            mismatch
+        });
+
+        assert_eq!(mismatch, None);
+    }
 }

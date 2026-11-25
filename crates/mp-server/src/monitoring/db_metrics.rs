@@ -161,6 +161,25 @@ impl DbMetrics {
         pool_connections.insert(key, value);
     }
 
+    /// Publish the three counts under one write lock so scrapes see a complete lifecycle snapshot.
+    #[cfg(feature = "diesel-backend")]
+    pub(crate) fn set_pool_lifecycle(&self, db_backend: &str, open: u64, idle: u64, active: u64) {
+        let db_backend = normalize_db_backend(db_backend);
+        let mut connections = self
+            .pool_connections
+            .write()
+            .expect("db metrics lock poisoned");
+        for (state, value) in [("open", open), ("idle", idle), ("active", active)] {
+            connections.insert(
+                PoolKey {
+                    db_backend: db_backend.clone(),
+                    state: state.to_owned(),
+                },
+                value,
+            );
+        }
+    }
+
     /// Records a measured wait for a checkout from the platform PostgreSQL pool.
     #[cfg(feature = "diesel-backend")]
     pub(crate) fn record_pool_wait(&self, duration: std::time::Duration) {
