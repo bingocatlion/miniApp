@@ -5192,6 +5192,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mp-kernel"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "hex",
+ "regex",
+ "ring",
+ "sha2 0.10.9",
+ "thiserror 1.0.69",
+ "zeroize",
+]
+
+[[package]]
 name = "mp-migrate"
 version = "0.1.0"
 dependencies = [

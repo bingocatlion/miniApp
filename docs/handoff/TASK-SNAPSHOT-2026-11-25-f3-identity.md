@@ -11,3 +11,5 @@
 2026-11-25 完成 11.3。RED 先后触发哈希、选槽和 HTTP 错误映射三个桩。GREEN 的 20 组固定输入由 C 版 XXH64 生成，Rust、Kotlin、Swift 和 TypeScript 对照全部一致。10 万合成设备覆盖五档放量比例，验证命中率偏差、放量单调性与跨应用相关性。真实 PG17 的受限分发登录读回仅有候选的发布快照。桶号 19 命中 20% 候选，桶号 20 返回 HTTP 404、3302 和 `not_in_bucket`。服务库 426 项、分桶契约六项、PG17 与 Redis 快照契约六项通过。`cargo-mutants` 检出 8 个可编译变异，1 个变异无法编译。macOS 验证为 x86_64 工具显式指定原生 Clang 路径。正式清单 HTTP 路由继续在 11.4 跟踪。F3 进度 3/78。 [固定向量](../contracts/fixtures/manifest-bucketing-vectors.json)
 
 本阶段相关目标的严格 Clippy、格式和 OpenSpec 校验通过。`mp-server` 无默认 feature 的库构建通过，报告既有条件编译告警。
+
+2026-11-25 完成 1.2。RED 依次触发生成、完整令牌摘要和 Debug 脱敏桩。GREEN 覆盖五种前缀、43 字符无填充 base64url、32 字节解码、同族连续签发及固定 SHA-256 向量。随机字节和持有的明文使用可清零缓冲区，Debug 输出固定标记。三项单测、一项 Rust 文档示例、全目标严格 Clippy、格式与 OpenSpec 校验通过。F3 进度 4/78。
