@@ -190,6 +190,8 @@ body：`{device, sdk, dimina, os, events[{type, app_id, version_code, scene, ts,
 
 `POST /v1/dist/host-sessions:revoke{host_user_id}`：删除该用户在本宿主的全部 `host_session`；对 `device_key.user_id = 该用户 AND host_app_id` 的设备：`user_id = NULL`，并执行撤销链 R5（设备上全部 refresh family 吊销，`mp-auth.md` §10）；不撤销 consent（用户再次登录无需重新同意）。
 
+撤销、绑定与签发按同一用户行串行。撤销请求在处理完成后返回成功，重复请求保持幂等。设备会话查询读取数据库当前状态，已撤销的旧会话立即返回 3414，用户重新签发后继续使用同一公开用户引用。
+
 `ttl_cleaner`：`host_session.expires_at < now − 1d` 批删。
 
 ## 10. 设备注册 `POST /v1/dist/device:register`

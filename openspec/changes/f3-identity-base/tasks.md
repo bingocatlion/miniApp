@@ -93,13 +93,14 @@
 - [x] 8.2 设备会话携带 `host_user_token` 时校验宿主会话并绑定用户、记录 `host_session_id`，无效 3414；验证：L2 SEQ-09 全流程测试 `it_seq09_device_and_host_session` 通过
   - PG17 仓储验证宿主令牌所属范围、到期、设备续期以及宿主会话删除后关联清空和旧令牌失效。正式 SEQ-09 接线继续验收。
   - SEQ-09 通过实际分发、认证进程和 Redis，验证 `mphu_` 绑定、`mpdv_` 查询、错误令牌 3414 与两类续期。
-- [ ] 8.3 实现 `dist.host_sessions.revoke`（删宿主会话、清设备绑定、R5、保留 consent）；验证：L2 吊销后设备会话 3414 且 consent `revoked_at` 为空
+- [x] 8.3 实现 `dist.host_sessions.revoke`（删宿主会话、清设备绑定、R5、保留 consent）；验证：L2 吊销后设备会话 3414 且 consent `revoked_at` 为空
+  - 实际签名路由验证重复撤销、旧凭据失效和授权保留。重新登录得到相同用户引用。PG17 验证范围隔离、同事务回滚及绑定与撤销并发。
 - [ ] 8.4 实现终端用户 ban / delete 状态转换的服务函数并联动 R2（解封不恢复令牌）；验证：L2 `should_revoke_all_sessions_within_5s_when_user_banned` 通过
 
 ## 9. 撤销链基础（第 8–9 周，BE2）
 
 - [ ] 9.1 实现 `RevocationChain`：在调用方事务内写 `revocation_job`，R2/R4/R5 同步执行并置 `done`；验证：L1 `revocation_job` 用例断言同事务回滚时无任务行
-  - R4 的设备、refresh 族、访问令牌、设备会话、清单令牌和完成任务行已在 PG17 验证同事务提交及回滚。R2 和 R5 继续跟踪。
+  - R4 和 R5 已在 PG17 验证同事务提交及回滚。R2 与统一调用入口继续跟踪。
 - [ ] 9.2 实现 `oauth_revocation` worker 处理 R7/R8（每批 1000 族、`done_at`），并吊销相关清单令牌与设备会话；依赖：f2 任务 10.1–10.4；验证：L2 2500 族宿主封禁分 3 批完成
 - [ ] 9.3 撤销时同步删除 `mp:mt:*`、`mp:at:*`、设备会话正缓存，任务完成后 `PUBLISH mp:revocation` 通知（供 f5 IM 断连，消息体只含 `job_id` 与原因）；验证：L2 `should_not_serve_cached_session_after_revocation` 通过，订阅端收到消息
 - [ ] 9.4 在 `docs/` 运行手册补充撤销原因 → 动作对照（R2/R4/R5/R7/R8，R1/R3/R6 标注 MVP）；验证：文档链接被 `dd` 链接检查脚本通过

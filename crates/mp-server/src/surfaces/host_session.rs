@@ -9,6 +9,7 @@ use chrono::{SecondsFormat, Utc};
 use mp_contract::{
     server::{mount_scoped_resource, Handle},
     DistHostSessionsIssue, DistHostSessionsIssueRequest, DistHostSessionsIssueResponse,
+    DistHostSessionsRevoke, DistHostSessionsRevokeRequest, DistHostSessionsRevokeResponse,
 };
 use serde_json::json;
 
@@ -26,12 +27,23 @@ use crate::{
     },
 };
 
-/// Mounts the generated host session issuance method under original-body signature verification.
+/// Mounts the generated host session methods under original-body signature verification.
 pub fn mount(cfg: &mut web::ServiceConfig, prefix: &str) {
     mount_scoped_resource::<DistHostSessionsIssue, _, _, _>(
         cfg,
         prefix,
         IssueHostSession,
+        Envelope,
+        |resource| {
+            resource
+                .wrap(from_fn(verify_configured))
+                .wrap(DefaultHeaders::new().add((CACHE_CONTROL, "no-store")))
+        },
+    );
+    mount_scoped_resource::<DistHostSessionsRevoke, _, _, _>(
+        cfg,
+        prefix,
+        RevokeHostSession,
         Envelope,
         |resource| {
             resource
@@ -55,10 +67,7 @@ impl Handle<DistHostSessionsIssue> for IssueHostSession {
         body: DistHostSessionsIssueRequest,
     ) -> Result<DistHostSessionsIssueResponse, Self::Error> {
         let scope = verified_device_scope(&request)?;
-        let pool = request
-            .app_data::<web::Data<DbPool>>()
-            .map(|pool| pool.get_ref().clone())
-            .ok_or_else(|| unavailable("runtime"))?;
+        let pool = serving_pool(&request)?;
         let issued = web::block(move || {
             let mut connection = pool.get().map_err(RepositoryError::from)?;
             let profile = body.profile.as_ref().map(|profile| HostUserProfile {
@@ -87,6 +96,40 @@ impl Handle<DistHostSessionsIssue> for IssueHostSession {
                 .to_rfc3339_opts(SecondsFormat::Millis, true),
         })
     }
+}
+
+#[derive(Clone, Copy)]
+struct RevokeHostSession;
+
+impl Handle<DistHostSessionsRevoke> for RevokeHostSession {
+    type Error = JsonApiError;
+
+    /// Revokes only the selected user's credentials for the authenticated host.
+    async fn handle(
+        &self,
+        request: HttpRequest,
+        _path: Vec<String>,
+        body: DistHostSessionsRevokeRequest,
+    ) -> Result<DistHostSessionsRevokeResponse, Self::Error> {
+        let scope = verified_device_scope(&request)?;
+        let pool = serving_pool(&request)?;
+        web::block(move || {
+            let mut connection = pool.get().map_err(RepositoryError::from)?;
+            HostSessionRepository::revoke(&mut connection, scope, &body.host_user_id, Utc::now())
+        })
+        .await
+        .map_err(|_| unavailable("database task"))?
+        .map_err(issue_error)?;
+        Ok(json!({}))
+    }
+}
+
+/// Uses the configured service role's PostgreSQL pool.
+fn serving_pool(request: &HttpRequest) -> Result<DbPool, JsonApiError> {
+    request
+        .app_data::<web::Data<DbPool>>()
+        .map(|pool| pool.get_ref().clone())
+        .ok_or_else(|| unavailable("runtime"))
 }
 
 /// Maps repository outcomes without exposing host identifiers or credential material.

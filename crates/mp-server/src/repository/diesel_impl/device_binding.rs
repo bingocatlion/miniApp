@@ -44,7 +44,7 @@ struct DeviceBinding {
     bound_host_session_id: Option<Uuid>,
 }
 
-#[derive(QueryableByName)]
+#[derive(QueryableByName, Eq, PartialEq)]
 struct HostSession {
     #[diesel(sql_type = SqlUuid)]
     id: Uuid,
@@ -83,9 +83,20 @@ impl DeviceBindingRepository {
                 .bound_host_session_id
                 .filter(|_| host_token_hash.is_none());
             let session = if host_token_hash.is_some() || host_session_id.is_some() {
+                let hint = resolve_host_session(
+                    conn,
+                    scope,
+                    host_token_hash,
+                    host_session_id,
+                    now,
+                    false,
+                )?;
+                let quota = lock_user_quota(conn, scope, hint.user_id)?;
                 let session =
-                    lock_host_session(conn, scope, host_token_hash, host_session_id, now)?;
-                let quota = lock_user_quota(conn, scope, session.user_id)?;
+                    resolve_host_session(conn, scope, host_token_hash, host_session_id, now, true)?;
+                if session != hint {
+                    return Err(DeviceBindingError::InvalidBinding);
+                }
                 Some((session, quota))
             } else {
                 None
@@ -146,15 +157,21 @@ fn load_device(
     .ok_or(DeviceBindingError::InvalidBinding)
 }
 
-/// Locks the one currently authorized host session represented by a token or stored binding.
-fn lock_host_session(
+/// Resolves one valid host session and optionally locks it after the owning user's row is locked.
+fn resolve_host_session(
     conn: &mut PgConnection,
     scope: DeviceScope,
     token_hash: Option<&[u8; 32]>,
     session_id: Option<Uuid>,
     now: DateTime<Utc>,
+    lock: bool,
 ) -> Result<HostSession, DeviceBindingError> {
-    diesel::sql_query("SELECT * FROM mp_auth.lock_host_user_session($1, $2, $3, $4, $5)")
+    let query = if lock {
+        "SELECT * FROM mp_auth.lock_host_user_session($1, $2, $3, $4, $5)"
+    } else {
+        "SELECT * FROM mp_auth.find_host_user_session($1, $2, $3, $4, $5)"
+    };
+    diesel::sql_query(query)
         .bind::<SqlUuid, _>(scope.tenant_id)
         .bind::<SqlUuid, _>(scope.host_app_id)
         .bind::<Nullable<Binary>, _>(token_hash.map(|digest| RedactedBind(digest.as_slice())))

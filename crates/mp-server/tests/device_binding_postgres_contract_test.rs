@@ -16,7 +16,7 @@ use mp_server::repository::diesel_impl::{
     device_binding::{DeviceBindingError, DeviceBindingRepository},
     device_key::DeviceScope,
     device_session::DeviceSessionRepository,
-    host_session::{HostSessionRepository, HostSessionRequest},
+    host_session::{HostSessionError, HostSessionRepository, HostSessionRequest},
 };
 use uuid::Uuid;
 
@@ -171,13 +171,94 @@ fn should_bind_only_one_last_device_slot_and_renew_a_bound_host_session() {
         Err(DeviceBindingError::InvalidBinding)
     ));
 
-    diesel::sql_query("DELETE FROM mp_dist.host_session WHERE tenant_id = $1 AND user_id = $2")
-        .bind::<SqlUuid, _>(tenant)
-        .bind::<SqlUuid, _>(user)
-        .execute(&mut owner)
-        .unwrap();
+    let revoke_at = now + Duration::hours(25);
+    let rolled_back = conn.transaction::<(), HostSessionError, _>(|conn| {
+        assert!(HostSessionRepository::revoke(
+            conn,
+            scope,
+            "binding-user",
+            revoke_at
+        )?);
+        Err(HostSessionError::Invalid("fixture rollback"))
+    });
+    assert!(matches!(
+        rolled_back,
+        Err(HostSessionError::Invalid("fixture rollback"))
+    ));
+    assert!(
+        DeviceSessionRepository::lookup(&mut conn, renewal.token.expose(), revoke_at)
+            .unwrap()
+            .is_some()
+    );
+
+    let sibling_scope = DeviceScope {
+        host_app_id: sibling_host,
+        ..scope
+    };
+    let sibling = HostSessionRepository::issue(
+        &mut conn,
+        sibling_scope,
+        HostSessionRequest {
+            host_user_id: "binding-user",
+            profile: None,
+            ttl_secs: None,
+        },
+        revoke_at,
+    )
+    .unwrap();
+    let sibling_device_session = DeviceBindingRepository::issue(
+        &mut conn,
+        sibling_scope,
+        sibling_device,
+        &[2; 32],
+        Some(&sibling.token.hash()),
+        revoke_at,
+    )
+    .unwrap();
+    let mut revoke_connection = auth_connection();
+    let mut bind_connection = auth_connection();
+    let barrier = Barrier::new(2);
+    let (revoked, raced_binding) = std::thread::scope(|threads| {
+        let revoke = threads.spawn(|| {
+            barrier.wait();
+            HostSessionRepository::revoke(&mut revoke_connection, scope, "binding-user", revoke_at)
+        });
+        let bind = threads.spawn(|| {
+            barrier.wait();
+            DeviceBindingRepository::issue(
+                &mut bind_connection,
+                scope,
+                winner,
+                &[2; 32],
+                Some(&hash),
+                revoke_at,
+            )
+        });
+        (revoke.join().unwrap(), bind.join().unwrap())
+    });
+    assert!(revoked.unwrap());
+    if let Ok(issued) = raced_binding {
+        assert!(
+            DeviceSessionRepository::lookup(&mut conn, issued.token.expose(), revoke_at)
+                .unwrap()
+                .is_none()
+        );
+    } else {
+        assert!(matches!(
+            raced_binding,
+            Err(DeviceBindingError::InvalidBinding)
+        ));
+    }
+    assert!(DeviceSessionRepository::lookup(
+        &mut conn,
+        sibling_device_session.token.expose(),
+        revoke_at
+    )
+    .unwrap()
+    .is_some());
+    assert!(!HostSessionRepository::revoke(&mut conn, scope, "binding-user", revoke_at).unwrap());
     let detached = diesel::sql_query(
-        "SELECT bound_host_session_id IS NULL AS ok FROM mp_auth.device_key WHERE id = $1",
+        "SELECT user_id IS NULL AND bound_host_session_id IS NULL AS ok FROM mp_auth.device_key WHERE id = $1",
     )
     .bind::<SqlUuid, _>(winner)
     .get_result::<Check>(&mut owner)
@@ -190,8 +271,7 @@ fn should_bind_only_one_last_device_slot_and_renew_a_bound_host_session() {
     )
     .unwrap()
     .is_none());
-    assert!(matches!(
-        DeviceBindingRepository::issue(&mut conn, scope, winner, &[2; 32], None, now),
-        Err(DeviceBindingError::InvalidBinding)
-    ));
+    let guest = DeviceBindingRepository::issue(&mut conn, scope, winner, &[2; 32], None, revoke_at)
+        .unwrap();
+    assert!(guest.user_id.is_none());
 }

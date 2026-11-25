@@ -759,6 +759,101 @@ async fn should_be_idempotent_when_same_public_key() {
                 .unwrap();
             assert_eq!(renewed["data"]["user_ref"], bound_user_ref);
         }
+
+        let family = Uuid::now_v7();
+        let consent_target = Uuid::now_v7();
+        owner.batch_execute(&format!(
+            "INSERT INTO mp_auth.consent (tenant_id,user_id,miniapp_id,scopes)
+               VALUES ('{tenant}','{mapped_user}','{consent_target}',ARRAY['openid']);
+             INSERT INTO mp_auth.refresh_family
+                 (id,tenant_id,user_id,client_id,device_key_id,absolute_expires_at)
+               VALUES ('{family}','{tenant}','{mapped_user}','client','{device}',now()+interval '1 day');
+             INSERT INTO mp_auth.access_token
+                 (token_hash,tenant_id,kind,user_id,client_id,scopes,refresh_family_id,expires_at)
+               VALUES (decode(repeat('86',32),'hex'),'{tenant}','user','{mapped_user}',
+                       'client',ARRAY['im.session'],'{family}',now()+interval '15 minutes');"
+        )).unwrap();
+        let revoke = |offset| {
+            signed_at(
+                &client,
+                &origin,
+                "/v1/dist/host-sessions:revoke",
+                &credential.host_key,
+                &signing_key,
+                &json!({"host_user_id": "device-binding-user"}),
+                request_ts + offset,
+            )
+        };
+        for offset in [20, 21] {
+            let revoked = revoke(offset).send().await.unwrap();
+            assert_eq!(revoked.status().as_u16(), 200);
+            let revoked: Value = revoked.json().await.unwrap();
+            assert_eq!(revoked["code"], 0);
+        }
+        let invalidated = client
+            .get(format!("{auth_origin}/oauth2/session"))
+            .header("Authorization", format!("Device {bound_session}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(invalidated.status().as_u16(), 401);
+        let invalidated: Value = invalidated.json().await.unwrap();
+        assert_eq!(invalidated["code"], 3414);
+        let revoked = diesel::sql_query(
+            "SELECT NOT EXISTS (SELECT 1 FROM mp_dist.host_session WHERE tenant_id = $1 AND host_app_id = $2 AND user_id = $3)
+                AND NOT EXISTS (SELECT 1 FROM mp_auth.device_key WHERE tenant_id = $1 AND host_app_id = $2 AND user_id = $3)
+                AND EXISTS (SELECT 1 FROM mp_auth.consent WHERE tenant_id = $1 AND user_id = $3 AND revoked_at IS NULL)
+                AND EXISTS (SELECT 1 FROM mp_auth.refresh_family WHERE id = $4 AND state = 'revoked' AND revoked_reason = 'host_session_revoked')
+                AND EXISTS (SELECT 1 FROM mp_auth.access_token WHERE refresh_family_id = $4 AND revoked_at IS NOT NULL)
+                AND (SELECT count(*) FROM mp_auth.revocation_job
+                      WHERE tenant_id = $1 AND reason = 'host_session_revoked' AND state = 'done') = 1 AS ok",
+        )
+        .bind::<SqlUuid,_>(tenant).bind::<SqlUuid,_>(host).bind::<SqlUuid,_>(mapped_user)
+        .bind::<SqlUuid,_>(family).get_result::<Check>(&mut owner).unwrap();
+        assert!(revoked.ok);
+
+        let next_host: Value = signed_at(
+            &client,
+            &origin,
+            HOST_SESSION,
+            &credential.host_key,
+            &signing_key,
+            &json!({"host_user_id": "device-binding-user"}),
+            request_ts + 22,
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let next_host = next_host["data"]["host_user_token"].as_str().unwrap();
+        let again: Value = challenge_for(id, 23)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let again = again["data"]["challenge"].as_str().unwrap();
+        let rebound: Value = redeem(id, again, Some(next_host), 24)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(rebound["data"]["user_ref"], bound_user_ref);
+        let consent = diesel::sql_query(
+            "SELECT revoked_at IS NULL AS ok FROM mp_auth.consent
+                                        WHERE tenant_id = $1 AND user_id = $2 AND miniapp_id = $3",
+        )
+        .bind::<SqlUuid, _>(tenant)
+        .bind::<SqlUuid, _>(mapped_user)
+        .bind::<SqlUuid, _>(consent_target)
+        .get_result::<Check>(&mut owner)
+        .unwrap();
+        assert!(consent.ok);
     }
     let user = Uuid::now_v7();
     let user_ref = PublicIdKind::EndUser.encode(user.as_u128());

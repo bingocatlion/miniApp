@@ -23,6 +23,28 @@ fn contract(seq: usize, present: &[&str], gone: &[&str]) {
     runner::check(&service_url()).expect("ready after up → down → up");
 }
 
+/// Keeps R5 session deletion behind the auth role's scoped routine.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0040_host_session_revocation_contract_test() {
+    let revoke = "mp_auth.delete_host_user_sessions(uuid,uuid,uuid)";
+    let lookup = "mp_auth.find_host_user_session(uuid,uuid,bytea,uuid,timestamptz)";
+    contract(
+        40,
+        &[
+            &format!("(SELECT prosecdef AND proconfig @> ARRAY['search_path=pg_catalog'] FROM pg_proc WHERE oid = '{revoke}'::regprocedure)"),
+            &format!("has_function_privilege('mp_auth_app', '{revoke}', 'EXECUTE')"),
+            &format!("has_function_privilege('mp_auth_app', '{lookup}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_auth_readonly', '{revoke}', 'EXECUTE')"),
+            "NOT has_table_privilege('mp_auth_app', 'mp_dist.host_session', 'DELETE')",
+        ],
+        &[
+            &format!("to_regprocedure('{revoke}') IS NULL"),
+            &format!("to_regprocedure('{lookup}') IS NULL"),
+        ],
+    );
+}
+
 /// Restores a verifiable association from an existing device session and keeps row locks scoped.
 #[test]
 #[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
