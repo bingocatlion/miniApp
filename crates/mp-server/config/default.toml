@@ -31,6 +31,7 @@ instance_count = 1
 # ============================================================================
 [dist]
 host_sign_window_secs = 300
+host_sig_replay_ttl_secs = 600
 manifest_rpm_per_token = 60
 manifest_rpm_per_ip = 1200
 manifest_rpm_per_host = 20000

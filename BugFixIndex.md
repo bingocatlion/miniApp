@@ -64,3 +64,4 @@
 | 2026-11-25 | BF-20261125-30 | 分析 outbox 的批大小与保留期未进入运行时 | 分析配置、flusher 与分区维护 | 装配与 SQL 使用固定值，整月回收允许删除截止边界上的记录 | `config_load_test`、PG17 分析投递与分区契约 | [详情](docs/bugfix/BugFix-20261125-analytics-outbox-policy.md) |
 | 2026-11-25 | BF-20261125-31 | Redis 命名空间忽略 TOML 和 APP 覆盖 | Redis 配置、搜索和限流 | 各调用方直接读取进程环境，绕过启动配置层 | `config_load_test`、真实 API 与 Redis 物理键契约 | [详情](docs/bugfix/BugFix-20261125-redis-namespace-configuration.md) |
 | 2026-11-25 | BF-20261125-32 | 清单路由使用通用 IP 配额且缺少凭据限流 | mp-server 分发 API | 根级中间件先按通用 IP 窗口计数，正式清单未挂接令牌及宿主窗口 | 真实 API 第 61 次清单请求、双实例 Redis 计数、来源与宿主聚合契约 | [详情](docs/bugfix/BugFix-20261125-manifest-rate-limit-routing.md) |
+| 2026-11-25 | BF-20261125-33 | 重放健康用例意外走 Redis 断连分支 | 分发验签测试夹具 | 解构临时夹具时丢弃代理，代理析构关闭监听 | 真实 Redis 并发重放、标记 TTL 与显式断连契约 | [详情](docs/bugfix/BugFix-20261125-host-replay-fixture-lifetime.md) |

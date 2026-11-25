@@ -106,6 +106,7 @@ pub struct SystemMetrics {
     pub mq: MqObservabilityMetrics,
     pub redis: RedisMetrics,
     dimina_version_missing_total: AtomicU64,
+    host_sig_replay_skipped_total: AtomicU64,
     #[cfg(feature = "im")]
     pub rpc: RpcMetrics,
     #[cfg(feature = "im")]
@@ -179,6 +180,7 @@ impl Default for SystemMetrics {
             mq: MqObservabilityMetrics::default(),
             redis: RedisMetrics::default(),
             dimina_version_missing_total: AtomicU64::new(0),
+            host_sig_replay_skipped_total: AtomicU64::new(0),
             #[cfg(feature = "im")]
             rpc: RpcMetrics::default(),
             #[cfg(feature = "im")]
@@ -276,6 +278,13 @@ impl SystemMetrics {
     /// Count a manifest request that has no usable device runtime version.
     pub fn record_dimina_version_missing(&self) {
         self.dimina_version_missing_total
+            .fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Count verified host requests whose Redis replay reservation could not be confirmed.
+    #[cfg(feature = "redis-cache")]
+    pub(crate) fn record_host_sig_replay_skipped(&self) {
+        self.host_sig_replay_skipped_total
             .fetch_add(1, Ordering::Relaxed);
     }
 
@@ -971,6 +980,13 @@ impl SystemMetrics {
     }
 
     fn append_prometheus_metrics(&self, output: &mut String) {
+        write_prometheus_metric(
+            output,
+            "mp_host_sig_replay_check_skipped_total",
+            "Verified host signatures served without a Redis replay check",
+            "counter",
+            self.host_sig_replay_skipped_total.load(Ordering::Relaxed),
+        );
         write_prometheus_metric(
             output,
             "mp_dimina_version_missing_total",

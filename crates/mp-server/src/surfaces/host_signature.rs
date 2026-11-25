@@ -22,7 +22,9 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 #[cfg(feature = "redis-cache")]
-use mp_infra::cache::{CacheClient, CacheOperationError, CacheSubscription};
+use mp_infra::cache::{
+    CacheClient, CacheOperationError, CachePolicyError, CacheSubscription, CacheTtl,
+};
 
 use crate::{
     db::DbPool,
@@ -39,7 +41,8 @@ use crate::{
 
 #[cfg(feature = "redis-cache")]
 use crate::{
-    monitoring::SystemMetrics, repository::diesel_impl::host_app::confirm_signing_metadata,
+    config::DistConfig, monitoring::SystemMetrics,
+    repository::diesel_impl::host_app::confirm_signing_metadata,
     services::host_key_cache::HostKeyCache,
 };
 
@@ -85,6 +88,8 @@ struct Verifier {
     signing_keys: Cache<Uuid, SigningKey>,
     #[cfg(feature = "redis-cache")]
     shared: Option<HostKeyCache>,
+    #[cfg(feature = "redis-cache")]
+    replay_ttl_secs: u64,
 }
 
 enum KeyMaterial {
@@ -124,6 +129,8 @@ impl HostSignatureMiddleware {
                     .build(),
                 #[cfg(feature = "redis-cache")]
                 shared: None,
+                #[cfg(feature = "redis-cache")]
+                replay_ttl_secs: DistConfig::HOST_SIG_REPLAY_TTL_SECS,
             }),
         }
     }
@@ -133,6 +140,14 @@ impl HostSignatureMiddleware {
     pub fn with_redis(mut self, client: CacheClient, metrics: Arc<SystemMetrics>) -> Self {
         Arc::make_mut(&mut self.verifier).shared = Some(HostKeyCache::new(client, metrics));
         self
+    }
+
+    /// Configure the Redis replay reservation lifetime from the distribution configuration.
+    #[cfg(feature = "redis-cache")]
+    pub fn with_replay_ttl_secs(mut self, seconds: u64) -> Result<Self, CachePolicyError> {
+        let ttl = CacheTtl::from_seconds(Some(seconds))?;
+        Arc::make_mut(&mut self.verifier).replay_ttl_secs = ttl.seconds();
+        Ok(self)
     }
 
     /// Subscribe to eviction of this verifier's process-local signing material.
@@ -225,11 +240,19 @@ impl Verifier {
             timestamp: &presented.timestamp,
             body: &body,
         };
-        if verify(&key, &signed, &presented.value).map_err(|_| invalid_signature())? {
-            Ok(body)
-        } else {
-            Err(invalid_signature())
+        if !verify(&key, &signed, &presented.value).map_err(|_| invalid_signature())? {
+            return Err(invalid_signature());
         }
+        #[cfg(feature = "redis-cache")]
+        if let Some(cache) = &self.shared {
+            if cache
+                .is_replay(&presented.value, self.replay_ttl_secs)
+                .await
+            {
+                return Err(invalid_signature().with_details(json!({"reason": "replay"})));
+            }
+        }
+        Ok(body)
     }
 
     /// Resolve live authority before releasing cached or wrapped material to the verifier.

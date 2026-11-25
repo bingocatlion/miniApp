@@ -132,6 +132,7 @@ pub const ENV_ALIASES: &[(&str, &str)] = &[
     ("CLICKHOUSE_PASSWORD", "analytics.clickhouse.password"),
     ("CLICKHOUSE_CLUSTER", "analytics.clickhouse.cluster"),
     ("HOST_SIGN_WINDOW_SECS", "dist.host_sign_window_secs"),
+    ("HOST_SIG_REPLAY_TTL_SECS", "dist.host_sig_replay_ttl_secs"),
     ("DIST_MANIFEST_RPM_PER_TOKEN", "dist.manifest_rpm_per_token"),
     ("DIST_MANIFEST_RPM_PER_IP", "dist.manifest_rpm_per_ip"),
     ("DIST_MANIFEST_RPM_PER_HOST", "dist.manifest_rpm_per_host"),
@@ -392,6 +393,8 @@ impl SearchSelectConfig {
 pub struct DistConfig {
     /// `HOST_SIGN_WINDOW_SECS`：宿主签名时间窗（秒）
     pub host_sign_window_secs: u64,
+    /// Time to retain an accepted request signature for duplicate detection.
+    pub host_sig_replay_ttl_secs: u64,
     /// Requests per minute for each verified manifest token.
     pub manifest_rpm_per_token: u32,
     /// Requests per minute for each source address on the manifest route.
@@ -414,6 +417,7 @@ impl Default for DistConfig {
     fn default() -> Self {
         Self {
             host_sign_window_secs: 300,
+            host_sig_replay_ttl_secs: Self::HOST_SIG_REPLAY_TTL_SECS,
             manifest_rpm_per_token: Self::MANIFEST_TOKEN_RPM,
             manifest_rpm_per_ip: Self::MANIFEST_IP_RPM,
             manifest_rpm_per_host: Self::MANIFEST_HOST_RPM,
@@ -427,6 +431,8 @@ impl Default for DistConfig {
 }
 
 impl DistConfig {
+    /// Default replay marker lifetime for a 300-second window on either side of now.
+    pub const HOST_SIG_REPLAY_TTL_SECS: u64 = 600;
     /// Default per-token manifest allowance in a rolling minute.
     pub const MANIFEST_TOKEN_RPM: u32 = 60;
     /// Default per-IP manifest allowance in a rolling minute.
@@ -1256,6 +1262,7 @@ mod tests {
             "local.toml over RUN_MODE file"
         );
         assert_eq!(files_only.dist.host_sign_window_secs, 300, "struct default");
+        assert_eq!(files_only.dist.host_sig_replay_ttl_secs, 600);
 
         // Env on top: flat alias over local.toml, APP__ over the flat alias.
         let layered = AppConfig::load_from(
@@ -1267,6 +1274,7 @@ mod tests {
                 ("APP__SHUTDOWN__DRAIN_SECS", "5"),
                 ("APP__WORKER__BATCH_LIMIT", "104"),
                 ("HOST_SIGN_WINDOW_SECS", "120"),
+                ("HOST_SIG_REPLAY_TTL_SECS", "620"),
             ]),
         )
         .expect("load layered");
@@ -1281,6 +1289,7 @@ mod tests {
             layered.dist.host_sign_window_secs, 120,
             "flat alias over default"
         );
+        assert_eq!(layered.dist.host_sig_replay_ttl_secs, 620);
 
         // RUN_MODE defaults to development.
         let dev = AppConfig::load_from(dir.path(), &env(&[])).expect("load development");

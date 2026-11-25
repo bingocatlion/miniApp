@@ -1,6 +1,9 @@
 //! Real PostgreSQL contracts for transactional host registration and credential creation.
 #![cfg(feature = "diesel-backend")]
 
+#[cfg(feature = "redis-cache")]
+#[path = "support/fixture_proxy.rs"]
+mod fixture_proxy;
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
 
@@ -1293,4 +1296,208 @@ async fn should_only_use_cached_signing_material_when_postgres_confirms_the_key(
     let error: Value = test::read_body_json(response).await;
     assert_eq!(error["code"], 3400);
     assert_ne!(replacement.key.id, issued.key.id);
+}
+
+#[cfg(feature = "redis-cache")]
+mod replay_contract {
+    use super::*;
+    use actix_web::{http::StatusCode, test, web, App, HttpResponse};
+    use chrono::Utc;
+    use mp_infra::{
+        cache::{CacheClient, CacheKeyspace},
+        redis_state::RedisStateClient,
+    };
+    use mp_kernel::host_key::derive_sign_key;
+    use mp_server::{
+        monitoring::SystemMetrics,
+        security::host_signature::{sign, HostSignatureRequest},
+        services::host_app::HostKeyEnvironment::Production,
+        surfaces::host_signature::HostSignatureMiddleware,
+    };
+    use serde_json::Value;
+
+    const PATH: &str = "/v1/dist/events:batch";
+    const PAYLOAD: &[u8] = br#"{ "events": [] }"#;
+
+    struct SignedRequest {
+        host_key: String,
+        timestamp: String,
+        value: String,
+    }
+
+    impl SignedRequest {
+        /// Build another request with exactly the same signed fields and bytes.
+        fn request(&self) -> actix_http::Request {
+            self.with_payload(PAYLOAD)
+        }
+
+        /// Send the same signature with a controlled body for rejection tests.
+        fn with_payload(&self, payload: &'static [u8]) -> actix_http::Request {
+            test::TestRequest::post()
+                .uri(PATH)
+                .insert_header(("x-host-key", self.host_key.as_str()))
+                .insert_header(("x-host-ts", self.timestamp.as_str()))
+                .insert_header(("x-host-sign", self.value.as_str()))
+                .set_payload(payload)
+                .to_request()
+        }
+    }
+
+    struct ReplayFixture {
+        verifier: HostSignatureMiddleware,
+        signed: SignedRequest,
+        signals: Arc<SystemMetrics>,
+        proxy: fixture_proxy::FixtureProxy,
+        inspect: RedisStateClient,
+        prefix: String,
+    }
+
+    /// Open a real Redis connection through a proxy that can be disconnected independently.
+    async fn replay_fixture(label: &str) -> ReplayFixture {
+        let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+        let upstream = reqwest::Url::parse(&redis_url).unwrap();
+        let mut addresses = tokio::net::lookup_host((
+            upstream.host_str().unwrap(),
+            upstream.port().unwrap_or(6379),
+        ))
+        .await
+        .unwrap();
+        let proxy = fixture_proxy::FixtureProxy::start(addresses.next().unwrap()).await;
+        let prefix = format!("mp:test:host-replay:{}:", Uuid::new_v4());
+        let redis = CacheClient::open(
+            &format!("redis://{}", proxy.address),
+            CacheKeyspace::new("test", Some(&prefix)).unwrap(),
+        )
+        .unwrap();
+        let database = pg_test_db::fresh_database_url(label);
+        let (mut admin, pool, kms) = fixture_in(&database);
+        let identity = HostAppService::new(
+            pool,
+            Arc::new(DieselHostAppRepository),
+            kms.clone(),
+            KEY_REF,
+        );
+        let host = identity
+            .create(TENANT, profile("replay host"))
+            .await
+            .unwrap();
+        let issued = identity
+            .create_key(TENANT, host.id, Production)
+            .await
+            .unwrap();
+        let now = Utc::now();
+        let timestamp = now.timestamp().to_string();
+        let key = derive_sign_key(&issued.key.host_key, issued.secret.expose().as_str());
+        let value = sign(
+            &key,
+            &HostSignatureRequest {
+                method: "POST",
+                path: PATH,
+                query: "",
+                timestamp: &timestamp,
+                body: PAYLOAD,
+            },
+        )
+        .unwrap();
+        let dist = scoped_pool(&mut admin, &database, "host_replay", "mp_dist_app", 2);
+        let signals = Arc::new(SystemMetrics::default());
+        let verifier = HostSignatureMiddleware::new(
+            dist,
+            kms,
+            KEY_REF,
+            Arc::new(ExpiryClock(std::sync::Mutex::new(now))),
+            300,
+        )
+        .with_redis(redis, signals.clone());
+        ReplayFixture {
+            verifier,
+            signed: SignedRequest {
+                host_key: issued.key.host_key,
+                timestamp,
+                value,
+            },
+            signals,
+            proxy,
+            inspect: RedisStateClient::open(&redis_url).unwrap(),
+            prefix,
+        }
+    }
+
+    /// Concurrent copies share one Redis reservation with the required 600-second expiry.
+    #[actix_web::test]
+    async fn should_reject_replay_with_reason_replay() {
+        let ReplayFixture {
+            verifier,
+            signed,
+            inspect,
+            prefix,
+            proxy,
+            ..
+        } = replay_fixture("host_signature_replay").await;
+        let app = test::init_service(
+            App::new().service(
+                web::resource(PATH)
+                    .wrap(verifier)
+                    .route(web::post().to(|| async { HttpResponse::Ok().finish() })),
+            ),
+        )
+        .await;
+        let marker = format!("{prefix}hostsig:{}", signed.value);
+        let mut redis = inspect.connect().unwrap();
+        let tampered = test::call_service(&app, signed.with_payload(b"{}")).await;
+        assert_eq!(tampered.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(redis.ttl(&marker).unwrap(), -2);
+
+        let (first, second) = tokio::join!(
+            test::call_service(&app, signed.request()),
+            test::call_service(&app, signed.request()),
+        );
+
+        let rejected = match (first.status(), second.status()) {
+            (StatusCode::OK, StatusCode::UNAUTHORIZED) => second,
+            (StatusCode::UNAUTHORIZED, StatusCode::OK) => first,
+            statuses => panic!("expected one accepted request, received {statuses:?}"),
+        };
+        let error: Value = test::read_body_json(rejected).await;
+        assert_eq!(error["code"], 3401);
+        assert_eq!(error["details"]["reason"], "replay");
+        let ttl = redis.ttl(&marker).unwrap();
+        assert!((595..=600).contains(&ttl));
+        proxy.stop().await;
+    }
+
+    /// Failure of replay storage preserves verified requests and increments the public counter.
+    #[actix_web::test]
+    async fn should_skip_replay_check_and_count_when_redis_down() {
+        let ReplayFixture {
+            verifier,
+            signed,
+            signals,
+            proxy,
+            ..
+        } = replay_fixture("host_signature_replay_fallback").await;
+        let app = test::init_service(
+            App::new().service(
+                web::resource(PATH)
+                    .wrap(verifier)
+                    .route(web::post().to(|| async { HttpResponse::Ok().finish() })),
+            ),
+        )
+        .await;
+
+        let first = test::call_service(&app, signed.request()).await;
+        assert_eq!(first.status(), StatusCode::OK);
+        proxy.stop().await;
+        let repeated = test::call_service(&app, signed.request()).await;
+        assert_eq!(repeated.status(), StatusCode::OK);
+
+        let metrics = signals.metrics_endpoint().await;
+        let body = actix_web::body::to_bytes(metrics.into_body())
+            .await
+            .unwrap();
+        let text = std::str::from_utf8(&body).unwrap();
+        assert!(text
+            .lines()
+            .any(|line| line == "mp_host_sig_replay_check_skipped_total 1"));
+    }
 }

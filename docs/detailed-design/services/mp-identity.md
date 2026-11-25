@@ -201,6 +201,8 @@ let signed_route = web::resource("/v1/dist/launch:check")
 
 用 `with_redis(client, metrics)` 启用共享元数据。Redis 条目仅包含密钥 UUID、租户 UUID、宿主 UUID、密钥状态和环境，60 秒后过期。命中共享元数据及进程材料时，PostgreSQL 仍核对这些字段与有效期，响应只带核对结果。Redis 缺失、不可用或条目不匹配时回查完整记录。同行可通过 `subscribe_invalidations()` 订阅变更，用 `apply_next()` 清除本地签名材料。遗漏失效通知时，当前数据库状态仍会拒绝旧密钥。
 
+配置 Redis 时，验签通过的请求用 `SET NX EX` 原子登记重放标记。并发提交同一签名时只有首次登记成功，重复请求返回 3401 `replay`。验签失败的请求不登记。Redis 无法确认登记结果时允许已验签的请求继续，并递增 `mp_host_sig_replay_check_skipped_total`。构造中间件时可用 `with_replay_ttl_secs(config.dist.host_sig_replay_ttl_secs)` 读取配置，默认 600 秒。
+
 校验步骤（`HostSignatureMiddleware`）：
 
 1. 取 `host`/`X-Host-Key`；缺失 → `HostKeyInvalid`（3400）。

@@ -76,6 +76,30 @@ impl HostKeyCache {
         self.client.subscribe(HOST_KEY_EVICTION_CHANNEL).await
     }
 
+    /// Reserve a verified signature once. A Redis failure preserves the verified request.
+    pub(crate) async fn is_replay(&self, signature: &str, ttl_secs: u64) -> bool {
+        let reserved = if let Some(mut connection) = self
+            .attempt(CacheOperation::Set, self.client.connect())
+            .await
+        {
+            let address = format!("mp:hostsig:{signature}");
+            self.attempt(
+                CacheOperation::Set,
+                connection.set_if_absent(&address, b"1", Some(ttl_secs)),
+            )
+            .await
+        } else {
+            None
+        };
+        match reserved {
+            Some(first) => !first,
+            None => {
+                self.metrics.record_host_sig_replay_skipped();
+                false
+            }
+        }
+    }
+
     /// Delete shared metadata and publish only the key UUID after a committed change.
     pub(crate) async fn evict(&self, keys: &[HostKey]) {
         if keys.is_empty() {
