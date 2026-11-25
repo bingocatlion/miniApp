@@ -10,6 +10,7 @@
   - 2026-11-25 生成器无漂移。catalog 与 Rust DTO 的 9 个响应字段吻合，路由注明设备会话认证。Cargo metadata 验证 8 个 P2P 目标均要求 `im`。`ab_im_p2p` 迁移定义已收录在 schema 设计，迁移与仓储实现见 7.1。
 - [ ] 1.4 按 design D10 删除或 `cfg(any())` 屏蔽 `channel_*`、`matchmaking_*`、`feed_handlers`、`bot_assistant_handlers`、`contacts_users_handlers`、`*stickers_handlers`、`saved_gifs_handlers`、`legacy_secret_chat_handlers`、`e2ee_handlers`，并删除 `docs/migration/im-legacy-keep.md` 所列 f2 暂留文件（billing、assistant、社交仓储）及该清单，重建 IM 验收证据后恢复或删除 `rpc_stub_inventory_contract_test` 中 `#[cfg(any())]` 屏蔽的用例；同时处理 f2 任务 6.15 以 `cfg(any())` 屏蔽的用例（`db_connection_test` 的两个 matchmaking 用例、`im_alignment_repository_postgres_contract_test` 的 c04）与 `schema_im.rs` 中 `matchmaking` / `matchmaking_templates` 的编译占位表；验证 `cargo check -p mp-server --features im` 无告警，`rg -i 'billing|matchmaking' crates/mp-server/src crates/mp-im/src` 输出为空
 - [ ] 1.5 CI 增加 `im`、`im,scylla-backend`、`im,mq-nats` 编译与测试组合，以及 `cargo tree -p mp-server -i mp-im-protocol` 默认 feature 为空的断言；验证 CI 对应 job 绿。依赖：f1 任务 2.6（CI 编译矩阵）
+  - 2026-11-25 已加入三种 feature 的编译与 RPC 合同矩阵和默认依赖树断言。三个组合在本机各通过 19 项。GitHub Rust workflow 处于手动禁用状态，等待远端验收。
 
 ## 2. 上游测试移植（第 2–6 周，BE3）
 

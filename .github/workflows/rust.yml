@@ -26,6 +26,8 @@ jobs:
           node-version: 22
       - name: Check Redis dependency ownership
         run: node --test scripts/test/redis-dependency-boundary.test.mjs
+      - name: Check Rust CI contract fixtures
+        run: node --test scripts/ci/rust-ci-fixtures.test.mjs
 
   clippy:
     runs-on: ubuntu-24.04
@@ -101,6 +103,13 @@ jobs:
             args: --no-default-features --features diesel-backend
           - name: im
             args: --features im
+            im_tests: true
+          - name: im-scylla
+            args: --features im,scylla-backend
+            im_tests: true
+          - name: im-nats
+            args: --features im,mq-nats
+            im_tests: true
           - name: scylla
             args: --no-default-features --features diesel-backend,scylla-backend
           - name: search
@@ -126,6 +135,23 @@ jobs:
         run: |
           read -r -a args <<< "$CARGO_CHECK_ARGS"
           cargo check --locked -p mp-server --all-targets "${args[@]}"
+      - name: Run IM RPC contracts
+        if: matrix.im_tests
+        env:
+          CARGO_CHECK_ARGS: ${{ matrix.args }}
+        run: |
+          read -r -a args <<< "$CARGO_CHECK_ARGS"
+          scripts/test/run-cargo-test-strict.sh --label im-rpc -- \
+            cargo test --locked -p mp-server "${args[@]}" \
+            --test message_envelope_runtime_contract_test --test p2p_call_handler_test -- --nocapture --test-threads=1
+      - name: Assert the default server excludes the IM protocol
+        if: matrix.name == 'default'
+        run: |
+          deps=$(cargo tree --locked -p mp-server --prefix none --edges normal,build --format '{p}')
+          if grep -q '^mp-im-protocol ' <<< "$deps"; then
+            echo 'mp-im-protocol is present in the default mp-server dependency graph' >&2
+            exit 1
+          fi
       - name: Lint the full mp-server feature combination
         if: matrix.name == 'all'
         run: cargo clippy --locked -p mp-server --all-features -- -D warnings

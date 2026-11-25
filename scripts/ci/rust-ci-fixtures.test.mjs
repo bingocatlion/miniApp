@@ -22,6 +22,19 @@ test('the IM runtime gate uses real NATS and Scylla fixtures for the full invent
   assert.match(section, /scripts\/migrate\/test-env\.sh run -- node scripts\/test\/run-im-contracts\.mjs all/);
 });
 
+test('the IM feature combinations run RPC contracts and the default server excludes the protocol', () => {
+  const section = job('test-features');
+  for (const [name, features] of [
+    ['im', 'im'],
+    ['im-scylla', 'im,scylla-backend'],
+    ['im-nats', 'im,mq-nats'],
+  ]) {
+    assert.match(section, new RegExp(`name: ${name}\\s+args: --features ${features}\\s+im_tests: true`));
+  }
+  assert.match(section, /if: matrix\.im_tests\s+env:[\s\S]*--test message_envelope_runtime_contract_test --test p2p_call_handler_test/);
+  assert.match(section, /if: matrix\.name == 'default'\s+run: \|\s+deps=\$\(cargo tree --locked -p mp-server .*\)\s+if grep -q '\^mp-im-protocol '/);
+});
+
 test('analytics parity provisions both stores and runs strict integration contracts', () => {
   const section = job('analytics-parity');
   assert.match(section, /docker compose --profile analytics up -d --wait .*clickhouse/);

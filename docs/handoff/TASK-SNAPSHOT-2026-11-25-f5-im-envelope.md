@@ -105,3 +105,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `0105_ab_im_p2p` 在 IM 迁移集建立对等端与邮箱表。仓储使用 `TenantTx::run_for_app`，通过已有宿主映射定位租户。多 app 邮箱批量写入在一个事务中完成，任一 app 缺少映射时整批回滚。
 - RED 在 PG17 报 `to_regclass('ab_im.p2p_peers') IS NOT NULL` 失败。退出历史表 DDL 路径后，PG17 迁移套件 32 项通过，覆盖已有映射的旧记录导入、原表保留及回退。P2P 8 个目标共 32 项通过，覆盖非属主应用角色、跨租户不可见、未映射 app 失败和批次回滚。
 - P2P 迁移门禁测试在发现旧扫描遗漏 SQL 时先报期望路径缺失。修复后通过，迁移锁校验 76 个文件。F5 完成 9/58。
+
+## 2026-11-25 · 1.5 IM feature 矩阵
+
+- `rust.yml` 分别编译 `im`、`im,scylla-backend`、`im,mq-nats` 并运行信封与 P2P RPC 合同。三个组合在本机各通过 19 项。默认依赖图没有 `mp-im-protocol`，显式启用 `im` 后可解析该依赖。
+- RED 的工作流合同报告缺少 IM 矩阵测试标记。修复后 CI、目标选择、计数和 P2P 迁移脚本测试共 12 项通过。GitHub Rust workflow 仍处于 `disabled_manually`，1.5 保持待远端验收。Scylla 实库继续按 2.1、2.2、2.4 和 2.5 跟踪。
