@@ -981,3 +981,144 @@ async fn should_expire_a_rotating_key_once_the_worker_clock_passes_its_deadline(
     assert_eq!(row.before, json!({"from":"rotating"}));
     assert_eq!(row.after, json!({"to":"revoked","reason":"grace_expired"}));
 }
+
+/// The real HTTP verifier stops accepting a rotating key after the worker expires it.
+#[actix_web::test]
+async fn should_reject_a_host_signed_request_after_its_grace_period() {
+    use actix_web::{http::StatusCode, test, web, App, HttpResponse};
+    use chrono::{DateTime, TimeDelta, Utc};
+    use mp_kernel::host_key::derive_sign_key;
+    use mp_server::{
+        audit::AuditLogManager,
+        config::AuditConfig,
+        host_key_expirer::HostKeyExpirer,
+        repository::HostAppRepository,
+        security::host_signature::{sign, HostSignatureRequest},
+        services::host_app::{HostKeyEnvironment::Production, IssuedHostKey},
+        surfaces::host_signature::HostSignatureMiddleware,
+        worker::Worker,
+    };
+    use serde_json::Value;
+
+    const PATH: &str = "/v1/dist/launch:check";
+    const BODY: &[u8] = br#"{  "app_id":"fixture-app" }"#;
+    const MAX_BODY: usize = 1024 * 1024;
+
+    let database = pg_test_db::fresh_database_url("host_signed_grace_http");
+    let (mut admin, pool, kms) = fixture_in(&database);
+    let identity = HostAppService::new(
+        pool.clone(),
+        Arc::new(DieselHostAppRepository),
+        kms.clone(),
+        KEY_REF,
+    );
+    let host = identity.create(TENANT, profile("host")).await.unwrap();
+    let old = identity
+        .create_key(TENANT, host.id, Production)
+        .await
+        .unwrap();
+    let active = identity.rotate_key(TENANT, old.key.id).await.unwrap();
+    let deadline = DieselHostAppRepository
+        .list_keys(&mut pool.get().unwrap(), TENANT, host.id)
+        .unwrap()
+        .into_iter()
+        .find(|key| key.id == old.key.id)
+        .unwrap()
+        .expires_at
+        .unwrap();
+    let before = deadline - TimeDelta::seconds(1);
+    let after = deadline + TimeDelta::seconds(1);
+    let clock = Arc::new(ExpiryClock(std::sync::Mutex::new(before)));
+
+    let role = format!("host_signed_{}", Uuid::new_v4().simple());
+    admin
+        .batch_execute(&format!(
+            "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
+             GRANT mp_dist_app TO {role};"
+        ))
+        .unwrap();
+    let mut url = reqwest::Url::parse(&database).unwrap();
+    url.set_username(&role).unwrap();
+    url.set_password(None).unwrap();
+    let dist = DbPool::builder()
+        .max_size(2)
+        .build(diesel::r2d2::ConnectionManager::new(url.as_str()))
+        .unwrap();
+    let app = test::init_service(
+        App::new().service(
+            web::resource(PATH)
+                .app_data(web::PayloadConfig::new(MAX_BODY))
+                .wrap(HostSignatureMiddleware::new(
+                    dist,
+                    kms,
+                    KEY_REF,
+                    clock.clone(),
+                    300,
+                ))
+                .route(
+                    web::post().to(|body: web::Bytes| async move { HttpResponse::Ok().body(body) }),
+                ),
+        ),
+    )
+    .await;
+
+    let request = |issued: &IssuedHostKey, now: DateTime<Utc>, signed: &[u8], sent: &[u8]| {
+        let timestamp = now.timestamp().to_string();
+        let signing_key = derive_sign_key(&issued.key.host_key, issued.secret.expose().as_str());
+        let signature = sign(
+            &signing_key,
+            &HostSignatureRequest {
+                method: "POST",
+                path: PATH,
+                query: "",
+                timestamp: &timestamp,
+                body: signed,
+            },
+        )
+        .unwrap();
+        test::TestRequest::post()
+            .uri(PATH)
+            .insert_header(("x-host-key", issued.key.host_key.as_str()))
+            .insert_header(("x-host-ts", timestamp))
+            .insert_header(("x-host-sign", signature))
+            .set_payload(sent.to_vec())
+            .to_request()
+    };
+
+    let response = test::call_service(&app, request(&old, before, BODY, BODY)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(test::read_body(response).await.as_ref(), BODY);
+    let response = test::call_service(&app, request(&old, before, BODY, b"{}")).await;
+    let error: Value = test::read_body_json(response).await;
+    assert_eq!(error["code"], 3401);
+
+    *clock.0.lock().unwrap() = after;
+    let ctx = expiry_context(&mut admin, &database);
+    let audit = AuditLogManager::with_config(
+        &AuditConfig {
+            enabled: false,
+            ..Default::default()
+        },
+        None,
+    )
+    .await
+    .unwrap();
+    let worker = HostKeyExpirer::new(clock, Arc::new(audit));
+    assert_eq!(worker.tick(&ctx).await.unwrap(), 1);
+
+    let response = test::call_service(&app, request(&old, after, BODY, BODY)).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let error: Value = test::read_body_json(response).await;
+    assert_eq!(error["code"], 3400);
+    let response = test::call_service(&app, request(&active, after, BODY, BODY)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let mut oversized = vec![b'x'; MAX_BODY + 1];
+    let response = test::call_service(&app, request(&active, after, &oversized, &oversized)).await;
+    let error: Value = test::read_body_json(response).await;
+    assert_eq!(error["code"], 1001);
+    oversized.pop();
+    let response = test::call_service(&app, request(&active, after, &oversized, &oversized)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(test::read_body(response).await.len(), MAX_BODY);
+}

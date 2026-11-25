@@ -39,8 +39,8 @@
   - PG17 验证租户锁内实时计数、同环境并发签发仅成功一次、套餐选择、Argon2id 与 KMS 解封及失败无残留。重复签发返回 1304。HKDF 固定向量与独立参考实现一致。
 - [x] 4.3 实现 `rotate_key`（旧 active → rotating +7d、旧 rotating 立即 revoked）与 `revoke_key`（删 `mp:hostkey:*`、广播 `mp:hostkey:evict`）；验证：L1 `should_revoke_previous_rotating_when_rotating_again` 通过
   - PG17 验证 168 小时宽限、连续轮换、撤销重试、另一环境隔离和插入失败回滚。Redis 验证共享缓存删除及 UUID 通知。Redis 不响应时保留 PostgreSQL 已提交结果并计量。
-- [ ] 4.4 实现 `host_key_expirer` worker（租约，`rotating AND expires_at < now` → revoked + 审计）；依赖：f2 任务 10.1–10.4；验证：可推进时钟 L2 用例 7 天后旧 key 请求返回 3400
-  - PostgreSQL 和 Redis 阶段已验证。可推进时钟越过 168 小时后吊销旧密钥，保留新密钥。租约失效或审计写入失败时保持原状态。签名 HTTP 请求的 3400 验收随 5.2 接入后复跑。
+- [x] 4.4 实现 `host_key_expirer` worker（租约，`rotating AND expires_at < now` → revoked + 审计）；依赖：f2 任务 10.1–10.4；验证：可推进时钟 L2 用例 7 天后旧 key 请求返回 3400
+  - PG17 和 Redis 验证审计回滚、租约栅栏和提交后失效。Actix 测试资源使用实际签名中间件和受限分发登录，七天后旧密钥返回 HTTP 401 和 3400，新密钥继续通过。
 - [ ] 4.5 实现 `suspend/unsuspend` 并在封禁事务内写 `reason='host_app_suspended'` 的 `revocation_job` 行（执行见任务 9.2）；验证：L1 断言封禁后存在 pending 任务、事务回滚时无任务行；端到端 3403 / 3404 由任务 11.1 覆盖
 - [ ] 4.6 宿主与 key 操作写 SECRET / STATE 类审计且只含 key id 与掩码；验证：CT-27 `sensitive_logging_contract_test` 新增 Host Key secret 哨兵串不出现在审计与日志中
 
@@ -49,6 +49,7 @@
 - [x] 5.1 搬入 `hostim-conformance/src/signature.rs` 的 `sign/verify/constant_time_eq`，改为本平台规范串（query 排序、RFC 3986、排除 `sign`、空 body）；验证：L0 固定向量与 `openssl dgst -sha256 -hmac` 对照脚本 `scripts/dd/host-sign-vector.sh` 输出一致
   - 本机缺少参考源文件，按平台规范实现规范串并直接复用现有 HMAC 库的常量时间验签。三个共享向量由 Rust 与 OpenSSL 独立对照通过，覆盖 GET 查询、POST 头签名输入与空 body。另验证请求字段修改、密钥错误、查询乱码及 MAC 编码错误。
 - [ ] 5.2 实现 `HostSignatureMiddleware` 步骤 1–4（key 查找与 60s 元数据缓存、进程内 5 分钟 `sign_key` 缓存、±300s 窗口、1 MiB body 上限）；验证：L0 `should_accept_ts_exactly_300s_old` 与 `should_reject_301s_with_reason_stale` 通过
+  - 真实签名 HTTP 请求已验证 PostgreSQL 查找、KMS 解封、原始正文验签与 1 MiB 边界。±300 秒通过，±301 秒与非整数字符串返回 3401 `stale`。Redis 元数据缓存和同行失效订阅继续在本项跟踪。
 - [ ] 5.3 实现重放缓存 `mp:hostsig:{sign}` NX EX 600 与 Redis 不可用时跳过计数；验证：L2 `should_reject_replay_with_reason_replay` 与 `should_skip_replay_check_and_count_when_redis_down` 通过
 - [ ] 5.4 注入 `HostContext` 与租户上下文，按路由属性处理租户 suspended（`launch.check` 透传，其余 1301），宿主 suspended 3403，`last_used_at` 每分钟最多一次；依赖：f2 任务 5.10；验证：L2 中间件用例覆盖 3400 / 3401 / 3403 / 1301 与 RLS 租户来源
 - [ ] 5.5 输出 `mp_host_signature_failures_total` 指标与失败 100% / 成功 1% 采样日志；验证：`/metrics` 抓取断言计数增加且 `audit_log` 无新增

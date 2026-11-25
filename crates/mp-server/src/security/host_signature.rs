@@ -148,7 +148,7 @@ fn canonical_query(raw: &str) -> Result<String, InvalidHostSignatureInput> {
 }
 
 /// Decode form query syntax without repairing malformed escapes or invalid UTF-8.
-fn decode_query_component(raw: &str) -> Result<String, InvalidHostSignatureInput> {
+pub(crate) fn decode_query_component(raw: &str) -> Result<String, InvalidHostSignatureInput> {
     let mut input = raw.bytes();
     let mut decoded = Vec::with_capacity(raw.len());
     while let Some(byte) = input.next() {

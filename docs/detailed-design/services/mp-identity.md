@@ -190,6 +190,13 @@ sign = lowercase_hex(HMAC-SHA256(sign_key, canonical))
 
 例如 `tag=b&q=a+b&sign=example&tag=a` 规范化为 `q=a%20b&tag=b&tag=a`。从仓库根目录运行 `scripts/dd/host-sign-vector.sh` 可用 OpenSSL 核对三个固定向量。 [签名向量](../../contracts/fixtures/host-sign-vectors.json)
 
+宿主签名资源在解析正文前运行 `HostSignatureMiddleware`。中间件在 PostgreSQL 确认密钥有效，核对含边界的时间窗，并读取至多 1 MiB 的原始正文。验签通过后把同一份字节交给资源。解封后的 32 字节签名材料按密钥 UUID 缓存 5 分钟，仅保存在进程中。每次请求仍以数据库的当前密钥状态为准。
+
+```rust
+let guard = HostSignatureMiddleware::new(dist_pool, kms, key_ref, clock, 300);
+let signed_route = web::resource("/v1/dist/launch:check").wrap(guard);
+```
+
 校验步骤（`HostSignatureMiddleware`）：
 
 1. 取 `host`/`X-Host-Key`；缺失 → `HostKeyInvalid`（3400）。

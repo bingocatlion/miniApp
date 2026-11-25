@@ -8,6 +8,8 @@
 pub mod console;
 pub mod credentials;
 pub mod disabled;
+#[cfg(feature = "diesel-backend")]
+pub mod host_signature;
 pub mod idempotent;
 #[cfg(feature = "diesel-backend")]
 pub mod manifest;
