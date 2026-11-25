@@ -527,6 +527,10 @@ name = "message_envelope_inbox_postgres_test"
 required-features = ["im", "diesel-backend"]
 
 [[test]]
+name = "message_envelope_sync_postgres_test"
+required-features = ["im", "diesel-backend"]
+
+[[test]]
 name = "updates_postgres_migration_contract_test"
 required-features = ["im"]
 

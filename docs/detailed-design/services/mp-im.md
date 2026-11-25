@@ -112,6 +112,8 @@ Rust 服务端和 SDK 使用 `mp-im-protocol` 生成的共享类型。信封、�
 
 `ack_device_inbox` 接收可信连接记录的已交付上界。确认 17 时，若当前连接只交付到 15，仓储返回 `QTS_ACK_BEYOND_DELIVERED`。合法确认在同一事务中锁定设备、清理条目并更新游标。重试已确认的位置返回 0，其他设备仍引用的载荷继续保留。连接侧上界记录和首次同步门控由 9.3 后续接入。
 
+`repository::diesel_impl::envelope_sync` 提供 `has_sync_baseline` 和 `record_sync_baseline`。同一授权 UUID 重连后可以读取已有基线。设备登录获得新授权 UUID 时建立独立基线。并发调用首次同步时只有一次会返回“新建基线”，供后续连接生命周期发布一次设备就绪事件。
+
 ## 6. 内容审核钩子
 
 ```rust

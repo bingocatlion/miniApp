@@ -8,7 +8,7 @@ use im_protocol::protocol::{
 };
 use prost::Message;
 
-use super::TenantTx;
+use super::envelope_sync::with_envelope_scope;
 use crate::repository::{AuthSessionScope, RepositoryError};
 
 const DEFAULT_PAGE_SIZE: i32 = 100;
@@ -55,7 +55,7 @@ pub fn read_device_inbox(
         "reading IM device inbox"
     );
 
-    with_inbox_scope(conn, scope, |tx| {
+    with_envelope_scope(conn, scope, |tx| {
         let head_qts = diesel::sql_query(
             "SELECT last_qts FROM ab_im.im_device_qts
              WHERE tenant_id = $1 AND app_id = $2 AND user_id = $3 AND device_id = $4",
@@ -131,7 +131,7 @@ pub fn ack_device_inbox(
         ?delivered_qts,
         "confirming IM device inbox"
     );
-    with_inbox_scope(conn, scope, |tx| {
+    with_envelope_scope(conn, scope, |tx| {
         if max_qts <= 0 {
             return Ok(0);
         }
@@ -207,26 +207,6 @@ pub fn ack_device_inbox(
             "confirmed IM device inbox"
         );
         Ok(removed.acked)
-    })
-}
-
-/// Executes inbox queries with the tenant bound to the verified app and device identity.
-fn with_inbox_scope<T>(
-    conn: &mut PgConnection,
-    scope: &AuthSessionScope,
-    operation: impl FnOnce(&mut PgConnection) -> Result<T, RepositoryError>,
-) -> Result<T, RepositoryError> {
-    scope.validate().map_err(RepositoryError::Validation)?;
-    if scope.tenant_id.is_nil() {
-        return Err(RepositoryError::Validation(
-            "tenant_id must not be nil".into(),
-        ));
-    }
-    TenantTx::run_for_app(conn, scope.app_id, |tx, tenant_id| {
-        if tenant_id != scope.tenant_id {
-            return Err(RepositoryError::Validation("IM app scope mismatch".into()));
-        }
-        operation(tx)
     })
 }
 

@@ -31,6 +31,8 @@ mod document;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 pub mod envelope_inbox;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
+pub mod envelope_sync;
+#[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod feed_interaction;
 #[cfg(feature = "diesel-backend")]
 mod file;
