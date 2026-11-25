@@ -18,6 +18,8 @@
 
 `mp_kernel::identity_derivation` 使用设备 ID 的 UTF-8 字节与 UUID 的 16 字节网络序表示。`openid` 和 `unionid` 的 MAC 使用 RFC 4648 大写 Base32，取前 26 个字符后加 `o_` 或 `u_`。固定测试向量见 [Rust 实现](../../../crates/mp-kernel/src/identity_derivation.rs)。
 
+`mp_kernel::ids::PublicIdKind` 为终端用户和宿主生成前缀加 26 位大写 Crockford Base32 的引用。解码要求前缀、长度与字符集匹配，并拒绝超出 128 位的值。对外 JSON 中的 `user_ref` 使用此格式，解码结果还须进入原有租户授权检查。 [Rust 示例](../../../crates/mp-kernel/src/ids.rs)
+
 ## 2. 时间
 
 - 存储 `timestamptz`，API RFC 3339 UTC，毫秒精度。

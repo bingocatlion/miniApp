@@ -1,10 +1,66 @@
-//! Opaque bearer token generation and storage digests.
+//! Public entity references and opaque bearer credentials.
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use ring::rand::{SecureRandom, SystemRandom};
 use sha2::{Digest, Sha256};
 use std::fmt;
 use zeroize::Zeroizing;
+
+const CROCKFORD: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+const PUBLIC_ID_DIGITS: usize = 26;
+
+/// The entity family addressed by a prefixed UUID reference.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PublicIdKind {
+    EndUser,
+    Host,
+}
+
+impl PublicIdKind {
+    /// Returns the wire prefix reserved for the entity family.
+    const fn prefix(self) -> &'static str {
+        match self {
+            Self::EndUser => "mp_usr_",
+            Self::Host => "mp_host_",
+        }
+    }
+
+    /// Encodes a UUID's unsigned 128-bit value as a canonical public reference.
+    ///
+    /// ```
+    /// use mp_kernel::ids::PublicIdKind;
+    ///
+    /// let uuid = 0x019a53e9_f7db_78dd_8032_e2dd899883ff;
+    /// let user_ref = PublicIdKind::EndUser.encode(uuid);
+    /// assert_eq!(user_ref, "mp_usr_01K99YKXYVF3ER0CQ2VP4SH0ZZ");
+    /// assert_eq!(PublicIdKind::EndUser.decode(&user_ref), Some(uuid));
+    /// ```
+    pub fn encode(self, mut uuid: u128) -> String {
+        let mut encoded = [b'0'; PUBLIC_ID_DIGITS];
+        for digit in encoded.iter_mut().rev() {
+            *digit = CROCKFORD[(uuid & 31) as usize];
+            uuid >>= 5;
+        }
+        let mut reference = String::with_capacity(self.prefix().len() + PUBLIC_ID_DIGITS);
+        reference.push_str(self.prefix());
+        reference.push_str(std::str::from_utf8(&encoded).expect("Crockford alphabet is ASCII"));
+        reference
+    }
+
+    /// Decodes a canonical public reference of this family into its UUID bits.
+    pub fn decode(self, reference: &str) -> Option<u128> {
+        let encoded = reference.strip_prefix(self.prefix())?;
+        if encoded.len() != PUBLIC_ID_DIGITS {
+            return None;
+        }
+        let mut uuid = 0_u128;
+        for digit in encoded.bytes() {
+            let value = CROCKFORD.iter().position(|&ch| ch == digit)?;
+            uuid = uuid.checked_mul(32)?.checked_add(value as u128)?;
+        }
+        Some(uuid)
+    }
+}
 
 /// Credential families that use the platform's opaque token format.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -98,7 +154,52 @@ mod tests {
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
     use zeroize::Zeroizing;
 
-    use super::{OpaqueToken, TokenPrefix};
+    use super::{OpaqueToken, PublicIdKind, TokenPrefix};
+
+    /// Golden vectors preserve UUID order, zero padding and the existing host encoding.
+    #[test]
+    fn should_round_trip_public_ids_with_exact_crockford_encoding() {
+        let fixtures = [
+            (0, "00000000000000000000000000"),
+            (1, "00000000000000000000000001"),
+            (
+                0x019a53e9_f7db_78dd_8032_e2dd899883ff,
+                "01K99YKXYVF3ER0CQ2VP4SH0ZZ",
+            ),
+            (u128::MAX, "7ZZZZZZZZZZZZZZZZZZZZZZZZZ"),
+        ];
+        for (uuid, encoded) in fixtures {
+            for (kind, prefix) in [
+                (PublicIdKind::EndUser, "mp_usr_"),
+                (PublicIdKind::Host, "mp_host_"),
+            ] {
+                let reference = kind.encode(uuid);
+                assert_eq!(reference, format!("{prefix}{encoded}"));
+                assert_eq!(kind.decode(&reference), Some(uuid));
+            }
+        }
+    }
+
+    /// Each public reference has a single spelling and stays within the given entity family.
+    #[test]
+    fn should_reject_noncanonical_and_cross_family_public_ids() {
+        for invalid in [
+            "mp_host_01K99YKXYVF3ER0CQ2VP4SH0ZZ",
+            "019a53e9-f7db-78dd-8032-e2dd899883ff",
+            "mp_usr_01k99ykxyvf3er0cq2vp4sh0zz",
+            "mp_usr_O1K99YKXYVF3ER0CQ2VP4SH0ZZ",
+            "mp_usr_01K99YKXYVF3ER0CQ2VP4SH0ZI",
+            "mp_usr_01K99YKXYVF3ER0CQ2VP4SH0ZL",
+            "mp_usr_01K99YKXYVF3ER0CQ2VP4SH0ZU",
+            "mp_usr_80000000000000000000000000",
+            "mp_usr_1",
+            "mp_usr_001K99YKXYVF3ER0CQ2VP4SH0ZZ",
+            "mp_usr_01K99YKXYVF3ER0CQ2VP4SH0ZZ ",
+            "mp_usr_01K99YKXYVF3ER0CQ2VP4SH0Zé",
+        ] {
+            assert_eq!(PublicIdKind::EndUser.decode(invalid), None, "{invalid}");
+        }
+    }
 
     /// Every family uses a distinct prefix and 32 bytes of unpadded base64url data.
     #[test]

@@ -8,7 +8,10 @@ use diesel::{
     sql_types::{BigInt, Bool, Integer, Nullable, Text, Uuid as SqlUuid},
     OptionalExtension, QueryableByName, RunQueryDsl,
 };
-use mp_kernel::host_key::{derive_sign_key, GeneratedHostKey};
+use mp_kernel::{
+    host_key::{derive_sign_key, GeneratedHostKey},
+    ids::PublicIdKind,
+};
 use mp_observability::types::Secret;
 use rand::{rngs::OsRng, RngCore};
 use serde_json::{json, Value};
@@ -111,7 +114,7 @@ impl HostAppService {
                 tenant_id,
                 id,
                 &NewHostApp {
-                    host_ref: host_ref(id),
+                    host_ref: PublicIdKind::Host.encode(id.as_u128()),
                     name: data.name,
                     platforms: data.platforms,
                     bundle_ids: data.bundle_ids,
@@ -427,21 +430,6 @@ fn require_active_host(tenant_state: &str, host_state: &str) -> Result<(), JsonA
         "suspended" => Err(JsonApiError::new(ErrorCode::HostAppSuspended)),
         _ => Err(JsonApiError::new(ErrorCode::ResourceNotFound)),
     }
-}
-
-/// Encode the stored UUIDv7 as a Crockford base32 host reference.
-fn host_ref(id: Uuid) -> String {
-    const DIGITS: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-    let mut value = id.as_u128();
-    let mut encoded = [0; 26];
-    for digit in encoded.iter_mut().rev() {
-        *digit = DIGITS[(value & 31) as usize];
-        value >>= 5;
-    }
-    format!(
-        "mp_host_{}",
-        std::str::from_utf8(&encoded).expect("Crockford digits are ASCII")
-    )
 }
 
 /// Report an unavailable operation without exposing its credentials or SQL values.
