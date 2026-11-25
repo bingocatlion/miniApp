@@ -88,3 +88,4 @@
 | 2026-11-26 | BF-20261126-12 | 吊销后旧证书可命中有效状态缓存并注册 | IM 对等端注册 | 初始设备绑定查询接受已吊销密钥 | 受限 PG17 同一证书先成功后吊销，缓存窗口内再注册被拒 | [详情](docs/bugfix/BugFix-20261126-p2p-revoked-cached-proof.md) |
 | 2026-11-26 | BF-20261126-13 | P2P 仓储 SQL 缺少显式租户谓词 | IM 对等端和邮箱 | 查询只绑定 app，租户边界由事务范围与 RLS 实施 | 受限 PG17 捕获并审计实际查询 | [详情](docs/bugfix/BugFix-20261126-p2p-tenant-predicates.md) |
 | 2026-11-26 | BF-20261126-14 | 受限 IM 登录无法启动通话状态仓储 | IM 通话状态 | 仓储初始化运行 DDL，读写未建立租户事务 | 受限 PG17 仓储 CRUD、SQL 审计及清理边界 | [详情](docs/bugfix/BugFix-20261126-p2p-call-state-schema.md) |
+| 2026-11-26 | BF-20261126-15 | 并发邮箱确认重复报告已删除 | IM 邮箱确认 | RPC 先查询再删除，响应使用查询快照 | PG17 行锁同步两条真实确认 RPC | [详情](docs/bugfix/BugFix-20261126-p2p-mailbox-ack-receipts.md) |

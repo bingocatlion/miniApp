@@ -3,6 +3,7 @@
 //! Handlers keep protocol DTO conversion separate from mailbox storage so the
 //! same API surface can use memory, SQL, Mongo, Scylla, or FoundationDB stores.
 
+use std::collections::HashSet;
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
@@ -290,30 +291,22 @@ where
         let request = decode_request::<P2pMailboxAckDeleteRequest>(params)?;
         let app_id = context_app_id(context, request.app_id)?;
         authorize_mailbox_device(context, request.account_id, request.device_id)?;
-        let requested_ids = request.item_ids;
-        let existing = block_on_mailbox(self.service.existing_item_ids(
+        let mut requested_ids = request.item_ids;
+        let mut seen = HashSet::with_capacity(requested_ids.len());
+        requested_ids.retain(|id| seen.insert(id.clone()));
+        let deleted_item_ids = block_on_mailbox(self.service.ack_delete_items(
             app_id,
             request.account_id,
             request.device_id,
             requested_ids.clone(),
         ))?;
-        let existing_set = existing
-            .iter()
-            .cloned()
-            .collect::<std::collections::HashSet<_>>();
+        let deleted = deleted_item_ids.iter().collect::<HashSet<_>>();
         let missing_item_ids = requested_ids
-            .iter()
-            .filter(|item_id| !existing_set.contains(*item_id))
-            .cloned()
+            .into_iter()
+            .filter(|item_id| !deleted.contains(item_id))
             .collect();
-        block_on_mailbox(self.service.ack_delete(
-            app_id,
-            request.account_id,
-            request.device_id,
-            requested_ids,
-        ))?;
         Ok(P2pMailboxAckDeleteResponse {
-            deleted_item_ids: existing,
+            deleted_item_ids,
             missing_item_ids,
         }
         .encode_to_vec())

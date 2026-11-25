@@ -125,19 +125,20 @@ impl P2pMailboxStore for MemoryP2pMailboxStore {
         Ok(items)
     }
 
-    async fn ack_delete(
+    /// Removes each requested item under one lock and reports the actual removals.
+    async fn ack_delete_items(
         &self,
         app_id: i64,
         target_account_id: i64,
         target_device_id: i64,
         item_ids: Vec<String>,
-    ) -> P2pMailboxResult<usize> {
-        let mut removed = 0;
+    ) -> P2pMailboxResult<Vec<String>> {
+        let mut removed = Vec::new();
         let mut guard = self.items.lock();
         for item_id in item_ids {
-            let key = (app_id, target_account_id, target_device_id, item_id);
+            let key = (app_id, target_account_id, target_device_id, item_id.clone());
             if guard.remove(&key).is_some() {
-                removed += 1;
+                removed.push(item_id);
             }
         }
         Ok(removed)

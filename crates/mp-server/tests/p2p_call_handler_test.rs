@@ -243,15 +243,15 @@ impl P2pMailboxStore for RejectDuringPutMailboxStore {
         self.inner.pull(query).await
     }
 
-    async fn ack_delete(
+    async fn ack_delete_items(
         &self,
         app_id: i64,
         target_account_id: i64,
         target_device_id: i64,
         item_ids: Vec<String>,
-    ) -> mp_server::p2p::mailbox::traits::P2pMailboxResult<usize> {
+    ) -> mp_server::p2p::mailbox::traits::P2pMailboxResult<Vec<String>> {
         self.inner
-            .ack_delete(app_id, target_account_id, target_device_id, item_ids)
+            .ack_delete_items(app_id, target_account_id, target_device_id, item_ids)
             .await
     }
 

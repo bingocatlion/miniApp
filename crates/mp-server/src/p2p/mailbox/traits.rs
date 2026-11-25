@@ -42,13 +42,28 @@ pub trait P2pMailboxStore: Clone + Send + Sync + 'static {
 
     async fn pull(&self, query: P2pMailboxPullQuery) -> P2pMailboxResult<Vec<P2pMailboxItem>>;
 
+    /// Returns the number of items actually deleted by this acknowledgement.
     async fn ack_delete(
         &self,
         app_id: i64,
         target_account_id: i64,
         target_device_id: i64,
         item_ids: Vec<String>,
-    ) -> P2pMailboxResult<usize>;
+    ) -> P2pMailboxResult<usize> {
+        Ok(self
+            .ack_delete_items(app_id, target_account_id, target_device_id, item_ids)
+            .await?
+            .len())
+    }
+
+    /// Atomically removes the identified items and returns only the IDs removed by this call.
+    async fn ack_delete_items(
+        &self,
+        app_id: i64,
+        target_account_id: i64,
+        target_device_id: i64,
+        item_ids: Vec<String>,
+    ) -> P2pMailboxResult<Vec<String>>;
 
     async fn clear_expired(&self, now_ms: i64) -> P2pMailboxResult<usize>;
 

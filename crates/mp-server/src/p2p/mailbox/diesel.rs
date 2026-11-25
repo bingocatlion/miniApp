@@ -10,8 +10,9 @@ use super::{P2pMailboxItem, P2pMailboxPullQuery, P2pMailboxState};
 use async_trait::async_trait;
 use diesel::connection::{Connection, SimpleConnection};
 use diesel::r2d2::{ConnectionManager, PooledConnection};
-use diesel::sql_types::{BigInt, Bool, Integer, Text, Uuid as SqlUuid};
+use diesel::sql_types::{Array, BigInt, Bool, Integer, Text, Uuid as SqlUuid};
 use diesel::{sql_query, QueryableByName, RunQueryDsl};
+use std::collections::HashSet;
 use uuid::Uuid;
 
 use crate::db::{DbConnection, DbPool};
@@ -277,26 +278,28 @@ impl P2pMailboxStore for DieselP2pMailboxStore {
         .await
     }
 
-    async fn ack_delete(
+    /// Reports only the rows deleted by this transaction, even when a retry is concurrent.
+    async fn ack_delete_items(
         &self,
         app_id: i64,
         target_account_id: i64,
         target_device_id: i64,
         item_ids: Vec<String>,
-    ) -> P2pMailboxResult<usize> {
+    ) -> P2pMailboxResult<Vec<String>> {
         self.run_blocking("p2p mailbox ack_delete", move |store| {
             store.run_for_app(app_id, "ack_delete", |conn, tenant_id| {
-                let mut deleted = 0;
-                for item_id in &item_ids {
-                    deleted += sql_query(delete_item_sql())
-                        .bind::<BigInt, _>(app_id)
-                        .bind::<BigInt, _>(target_account_id)
-                        .bind::<BigInt, _>(target_device_id)
-                        .bind::<Text, _>(item_id)
-                        .bind::<SqlUuid, _>(tenant_id)
-                        .execute(conn)?;
-                }
-                Ok(deleted)
+                let rows = sql_query(delete_item_sql())
+                    .bind::<BigInt, _>(app_id)
+                    .bind::<BigInt, _>(target_account_id)
+                    .bind::<BigInt, _>(target_device_id)
+                    .bind::<Array<Text>, _>(&item_ids)
+                    .bind::<SqlUuid, _>(tenant_id)
+                    .load::<ItemIdRow>(conn)?;
+                let mut deleted: HashSet<_> = rows.into_iter().map(|row| row.item_id).collect();
+                Ok(item_ids
+                    .into_iter()
+                    .filter(|item_id| deleted.remove(item_id))
+                    .collect())
             })
         })
         .await
@@ -537,7 +540,8 @@ fn delete_item_sql() -> &'static str {
     #[cfg(feature = "diesel-backend")]
     {
         "DELETE FROM ab_im.p2p_mailbox_items \
-            WHERE app_id = $1 AND target_account_id = $2 AND target_device_id = $3 AND item_id = $4 AND tenant_id = $5"
+            WHERE app_id = $1 AND target_account_id = $2 AND target_device_id = $3 AND item_id = ANY($4) AND tenant_id = $5 \
+            RETURNING item_id"
     }
 }
 

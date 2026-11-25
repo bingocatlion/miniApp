@@ -63,6 +63,19 @@ where
             .await
     }
 
+    /// Returns the IDs actually removed in one acknowledgement.
+    pub async fn ack_delete_items(
+        &self,
+        app_id: i64,
+        target_account_id: i64,
+        target_device_id: i64,
+        item_ids: Vec<String>,
+    ) -> P2pMailboxResult<Vec<String>> {
+        self.store
+            .ack_delete_items(app_id, target_account_id, target_device_id, item_ids)
+            .await
+    }
+
     /// Delete expired mailbox items in one app scope.
     pub async fn clear_expired_for_app(&self, app_id: i64, now_ms: i64) -> P2pMailboxResult<usize> {
         self.store.clear_expired_for_app(app_id, now_ms).await

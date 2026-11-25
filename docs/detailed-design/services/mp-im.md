@@ -216,6 +216,8 @@ let request = P2pPeerRegisterRequest {
 
 邮箱写入按平台连接的 app、发送账号和设备核对整批数据。拉取、查询状态和确认删除使用接收设备身份。拉取默认 100 条，上限 500 条。未确认的条目继续出现在后续拉取中。
 
+`p2p.mailboxAckDelete` 按首次出现的次序处理请求 ID。`deleted_item_ids` 来自当次删除结果，其余请求 ID 进入 `missing_item_ids`。PostgreSQL 使用一条 `DELETE … RETURNING`，内存用同一互斥区删除并收集结果。
+
 PostgreSQL 的 `p2p.mailboxPutBatch` 在写事务内调用 `0109_p2p_mailbox_sender` 提供的租户范围检查。发送方需绑定活跃设备和活跃账号，宿主和租户均须活跃且允许 `p2p`。设备行共享锁覆盖整批写入，与吊销同一设备的更新互斥。失效身份返回 `PERMISSION_DENIED`（2），授权查询故障返回 `UNAVAILABLE`（8）。
 
 每个 app 下的接收账号共享 100 MiB 邮箱密文配额。单设备、单条密文及单条文件引用各采用同一上限。RPC 使用实际密文字节计费，仓储兼容旧数据并采用历史记账和实际大小中的较大值。PostgreSQL 按 app 与账号稳定排序并取得事务级锁，在同一读已提交事务中写入并检查替换后的配额，任一超额回滚整批。内存仓储在同一互斥区检查并提交整个批次。

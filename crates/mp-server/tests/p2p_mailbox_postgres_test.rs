@@ -6,21 +6,32 @@ use diesel::connection::SimpleConnection;
 use diesel::r2d2::{ConnectionManager, Pool};
 use diesel::sql_types::Bool;
 use diesel::{Connection, PgConnection, QueryableByName, RunQueryDsl};
-use im_protocol::protocol::{P2pCallDeviceTarget, P2pDevicePeer};
+use im_protocol::protocol::{
+    ApiMethodId, P2pCallDeviceTarget, P2pDevicePeer, P2pMailboxAckDeleteRequest,
+    P2pMailboxAckDeleteResponse,
+};
+use im_protocol::rpc_context::RpcContext;
 use mp_server::assert_tenant_predicate;
 use mp_server::db::DbConnection;
+use mp_server::messaging::gateway::{
+    audit::GatewayAuditLogger,
+    method_registry::MethodRegistry,
+    rate_limiter::{RateLimitConfig, RateLimiter},
+};
+use mp_server::messaging::p2p_mailbox_handlers::register_p2p_mailbox_handlers;
 use mp_server::p2p::call::{
     DieselP2pCallStateStore, P2pCallError, P2pCallStateRecord, P2pCallStateStore,
 };
 use mp_server::p2p::mailbox::{
     DieselP2pMailboxStore, P2pMailboxCleaner, P2pMailboxError, P2pMailboxItem, P2pMailboxPullQuery,
-    P2pMailboxStore,
+    P2pMailboxService, P2pMailboxStore,
 };
 use mp_server::p2p::peer::{DieselP2pPeerStore, P2pPeerRecord, P2pPeerStore};
 use mp_server::roles::RoleSet;
 use mp_server::worker::{start_for_roles, Clock, Worker, DEFAULT_BATCH_LIMIT};
+use prost::Message;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -28,6 +39,24 @@ use uuid::Uuid;
 struct SqlCheck {
     #[diesel(sql_type = Bool)]
     passed: bool,
+}
+
+/// Detects both acknowledge requests waiting at PostgreSQL's real mailbox delete.
+fn both_acknowledgements_waiting(conn: &mut PgConnection) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        let state = diesel::sql_query(
+            "SELECT count(*) = 2 AS passed FROM pg_stat_activity WHERE datname = current_database()
+               AND wait_event_type = 'Lock' AND query LIKE '%DELETE FROM ab_im.p2p_mailbox_items%'",
+        )
+        .get_result::<SqlCheck>(conn)
+        .unwrap();
+        if state.passed {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    false
 }
 
 /// Asserts an isolation predicate against the active connection's role and tenant.
@@ -254,6 +283,79 @@ async fn p2p_postgres_call_state_is_persistent_and_tenant_scoped() {
         &mut pool.get().unwrap(),
         "NOT EXISTS (SELECT 1 FROM ab_im.p2p_call_states)",
     );
+}
+
+/// Returns exactly one deletion receipt when two RPCs acknowledge the same mailbox item.
+#[test]
+fn p2p_postgres_concurrent_acknowledgements_report_exact_deletions() {
+    let (url, tenant, _) = postgres_fixture("p2p_ack_race");
+    let store = DieselP2pMailboxStore::new(app_pool(&url, 2)).unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime
+        .block_on(store.put_batch(vec![mailbox_item(710, "one-item", 1001, 10)]))
+        .unwrap();
+    let mut registry = MethodRegistry::new(
+        Arc::new(RateLimiter::new(RateLimitConfig::default())),
+        Arc::new(GatewayAuditLogger::new()),
+    );
+    register_p2p_mailbox_handlers(&mut registry, Arc::new(P2pMailboxService::new(store)));
+    let method_id = ApiMethodId::ApiP2pMailboxackdelete as i32;
+    let ack = |request_id| {
+        let context = RpcContext::builder()
+            .connection_id("mailbox-ack-fixture".into())
+            .session_id(1)
+            .device_id(1001)
+            .user_id(Some(42))
+            .tenant_id(Some(tenant.to_string()))
+            .app_id(Some(710))
+            .request_id(request_id)
+            .method_id(method_id)
+            .build();
+        let response = registry
+            .handle_request(
+                &context,
+                method_id,
+                &P2pMailboxAckDeleteRequest {
+                    app_id: 710,
+                    account_id: 42,
+                    device_id: 1001,
+                    item_ids: vec!["one-item".into(), "one-item".into()],
+                }
+                .encode_to_vec(),
+            )
+            .unwrap();
+        P2pMailboxAckDeleteResponse::decode(response.as_slice()).unwrap()
+    };
+    let mut owner = PgConnection::establish(&url).unwrap();
+    let mut monitor = PgConnection::establish(&url).unwrap();
+    let responses = std::thread::scope(|scope| {
+        let (first, second, blocked) = owner
+            .transaction::<_, diesel::result::Error, _>(|conn| {
+                conn.batch_execute(
+                    "SELECT 1 FROM ab_im.p2p_mailbox_items WHERE item_id='one-item' FOR UPDATE",
+                )?;
+                let first = scope.spawn(|| ack(1));
+                let second = scope.spawn(|| ack(2));
+                Ok((first, second, both_acknowledgements_waiting(&mut monitor)))
+            })
+            .unwrap();
+        let responses = [first.join().unwrap(), second.join().unwrap()];
+        assert!(blocked, "both RPCs must be waiting to delete the same row");
+        responses
+    });
+    let deleted = responses
+        .iter()
+        .flat_map(|receipt| receipt.deleted_item_ids.iter())
+        .collect::<Vec<_>>();
+    let missing = responses
+        .iter()
+        .flat_map(|receipt| receipt.missing_item_ids.iter())
+        .collect::<Vec<_>>();
+    assert_eq!(deleted, vec!["one-item"]);
+    assert_eq!(missing, vec!["one-item"]);
 }
 
 /// Activates the mailbox cleaner only on a worker-capable process.
