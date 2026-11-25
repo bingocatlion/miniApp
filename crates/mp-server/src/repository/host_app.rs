@@ -99,6 +99,17 @@ pub struct HostKeySlot {
     pub has_active_key: bool,
 }
 
+/// Tenant-scoped key metadata and the live states needed for key management.
+#[derive(QueryableByName)]
+pub struct HostKeyTarget {
+    #[diesel(embed)]
+    pub key: HostKey,
+    #[diesel(sql_type = Text)]
+    pub tenant_state: String,
+    #[diesel(sql_type = Text)]
+    pub host_state: String,
+}
+
 /// Host identity stores on caller-owned database connections.
 pub trait HostAppRepository: Send + Sync {
     /// Persist a new host app under its authenticated tenant.
@@ -151,6 +162,39 @@ pub trait HostAppRepository: Send + Sync {
         host_app_id: Uuid,
         environment: &str,
     ) -> Result<Option<HostKeySlot>, RepositoryError>;
+
+    /// Resolve a key and its host under the caller's authenticated tenant.
+    fn key_target(
+        &self,
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        key_id: Uuid,
+    ) -> Result<Option<HostKeyTarget>, RepositoryError>;
+
+    /// Revoke prior rotating keys in a row-locked host's environment.
+    fn retire_rotating_keys(
+        &self,
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        host_app_id: Uuid,
+        environment: &str,
+    ) -> Result<Vec<HostKey>, RepositoryError>;
+
+    /// Give the locked host's active key a 168-hour rotation grace period.
+    fn start_key_rotation(
+        &self,
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        key_id: Uuid,
+    ) -> Result<bool, RepositoryError>;
+
+    /// Revoke a key while the caller holds its host lock.
+    fn revoke_key(
+        &self,
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        key_id: Uuid,
+    ) -> Result<(), RepositoryError>;
 
     /// List metadata for a host's keys, including revoked keys.
     fn list_keys(

@@ -426,3 +426,336 @@ async fn should_leave_the_slot_unchanged_when_wrapping_fails() {
     );
     assert_eq!(kms.0.load(Ordering::Relaxed), 1);
 }
+
+/// A second rotation advances the active key and ends the oldest key's grace period immediately.
+#[actix_web::test]
+async fn should_revoke_previous_rotating_when_rotating_again() {
+    use chrono::{TimeDelta, Utc};
+    use mp_server::{
+        repository::HostAppRepository,
+        services::host_app::HostKeyEnvironment::{Production, Sandbox},
+    };
+
+    let (_admin, pool, kms) = fixture("host_service_repeat_rotation");
+    let service = HostAppService::new(
+        pool.clone(),
+        Arc::new(DieselHostAppRepository),
+        kms,
+        KEY_REF,
+    );
+    let host = service.create(TENANT, profile("host")).await.unwrap();
+    let first = service
+        .create_key(TENANT, host.id, Production)
+        .await
+        .unwrap();
+    let sandbox = service.create_key(TENANT, host.id, Sandbox).await.unwrap();
+    assert_eq!(
+        service
+            .rotate_key(OTHER, first.key.id)
+            .await
+            .err()
+            .unwrap()
+            .code,
+        ErrorCode::ResourceNotFound
+    );
+    let second = service.rotate_key(TENANT, first.key.id).await.unwrap();
+    assert_eq!(
+        service
+            .rotate_key(TENANT, first.key.id)
+            .await
+            .err()
+            .unwrap()
+            .code,
+        ErrorCode::HostKeyInvalid
+    );
+    let before = Utc::now();
+    let third = service.rotate_key(TENANT, second.key.id).await.unwrap();
+    let after = Utc::now();
+
+    let keys = DieselHostAppRepository
+        .list_keys(&mut pool.get().unwrap(), TENANT, host.id)
+        .unwrap();
+    assert_eq!(keys.len(), 4);
+    let key = |id| keys.iter().find(|key| key.id == id).unwrap();
+    assert_eq!(key(first.key.id).state, "revoked");
+    let rotating = key(second.key.id);
+    assert_eq!(rotating.state, "rotating");
+    let expires_at = rotating.expires_at.unwrap();
+    assert!(expires_at >= before + TimeDelta::days(7));
+    assert!(expires_at <= after + TimeDelta::days(7));
+    assert_eq!(key(third.key.id).state, "active");
+    assert_eq!(key(third.key.id).expires_at, None);
+    assert_eq!(key(sandbox.key.id).state, "active");
+    assert_eq!(third.secret.expose().len(), 43);
+    assert!(third.secret.expose() != second.secret.expose());
+}
+
+/// Revocation is durable, scoped to the tenant, and safe to retry for the same key.
+#[actix_web::test]
+async fn should_revoke_only_the_owned_key_and_allow_retries() {
+    use mp_server::{
+        repository::HostAppRepository,
+        services::host_app::HostKeyEnvironment::{Production, Sandbox},
+    };
+
+    let (_admin, pool, kms) = fixture("host_service_revoke_key");
+    let service = HostAppService::new(
+        pool.clone(),
+        Arc::new(DieselHostAppRepository),
+        kms,
+        KEY_REF,
+    );
+    let host = service.create(TENANT, profile("host")).await.unwrap();
+    let active = service
+        .create_key(TENANT, host.id, Production)
+        .await
+        .unwrap();
+    let sandbox = service.create_key(TENANT, host.id, Sandbox).await.unwrap();
+    assert_eq!(
+        service
+            .revoke_key(OTHER, active.key.id)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::ResourceNotFound
+    );
+
+    service.revoke_key(TENANT, active.key.id).await.unwrap();
+    service.revoke_key(TENANT, active.key.id).await.unwrap();
+
+    let keys = DieselHostAppRepository
+        .list_keys(&mut pool.get().unwrap(), TENANT, host.id)
+        .unwrap();
+    assert_eq!(keys.len(), 2);
+    assert_eq!(
+        keys.iter()
+            .find(|key| key.id == active.key.id)
+            .unwrap()
+            .state,
+        "revoked"
+    );
+    assert_eq!(
+        keys.iter()
+            .find(|key| key.id == sandbox.key.id)
+            .unwrap()
+            .state,
+        "active"
+    );
+    assert!(service
+        .create_key(TENANT, host.id, Production)
+        .await
+        .is_ok());
+}
+
+/// An insertion error rolls back both of the older keys' state changes.
+#[actix_web::test]
+async fn should_rollback_a_rotation_when_the_replacement_cannot_be_inserted() {
+    use mp_server::{
+        repository::HostAppRepository, services::host_app::HostKeyEnvironment::Production,
+    };
+
+    let (mut admin, pool, kms) = fixture("host_service_rotation_rollback");
+    let service = HostAppService::new(
+        pool.clone(),
+        Arc::new(DieselHostAppRepository),
+        kms,
+        KEY_REF,
+    );
+    let host = service.create(TENANT, profile("host")).await.unwrap();
+    let first = service
+        .create_key(TENANT, host.id, Production)
+        .await
+        .unwrap();
+    let second = service.rotate_key(TENANT, first.key.id).await.unwrap();
+    admin
+        .batch_execute(&format!(
+            "ALTER TABLE mp_identity.host_app_key ADD CONSTRAINT fixture_no_new_active
+             CHECK (state <> 'active' OR id = '{}')",
+            second.key.id
+        ))
+        .unwrap();
+
+    let error = service
+        .rotate_key(TENANT, second.key.id)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.code, ErrorCode::ServiceUnavailable);
+
+    let keys = DieselHostAppRepository
+        .list_keys(&mut pool.get().unwrap(), TENANT, host.id)
+        .unwrap();
+    assert_eq!(keys.len(), 2);
+    assert_eq!(
+        keys.iter()
+            .find(|key| key.id == first.key.id)
+            .unwrap()
+            .state,
+        "rotating"
+    );
+    assert_eq!(
+        keys.iter()
+            .find(|key| key.id == second.key.id)
+            .unwrap()
+            .state,
+        "active"
+    );
+}
+
+/// A peer receives only key IDs after the state commits, and affected Redis keys are removed.
+#[cfg(feature = "redis-cache")]
+#[actix_web::test]
+async fn should_evict_changed_key_metadata_and_publish_committed_ids() {
+    use mp_infra::cache::{CacheClient, CacheKeyspace};
+    use mp_server::{
+        monitoring::SystemMetrics, services::host_app::HostKeyEnvironment::Production,
+    };
+    use std::time::Duration;
+
+    let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+    let prefix = format!("mp:test:hostkeys:{}:", Uuid::new_v4());
+    let redis = CacheClient::open(
+        &redis_url,
+        CacheKeyspace::new("test", Some(&prefix)).unwrap(),
+    )
+    .unwrap();
+    let (mut admin, pool, kms) = fixture("host_service_cache_eviction");
+    let service = HostAppService::new(pool, Arc::new(DieselHostAppRepository), kms, KEY_REF)
+        .with_redis(redis.clone(), Arc::new(SystemMetrics::default()));
+    let host = service.create(TENANT, profile("host")).await.unwrap();
+    let first = service
+        .create_key(TENANT, host.id, Production)
+        .await
+        .unwrap();
+    let second = service.rotate_key(TENANT, first.key.id).await.unwrap();
+
+    let first_cache = format!("mp:hostkey:{}", first.key.host_key);
+    let second_cache = format!("mp:hostkey:{}", second.key.host_key);
+    let unrelated_cache = "mp:hostkey:unrelated";
+    let mut connection = redis.connect().await.unwrap();
+    for name in [&*first_cache, &*second_cache, unrelated_cache] {
+        connection
+            .set(name, b"placeholder", Some(60))
+            .await
+            .unwrap();
+    }
+    let mut peer = redis.subscribe("mp:hostkey:evict").await.unwrap();
+
+    // A second rotation affects both the former active and the former rotating key.
+    let third = service.rotate_key(TENANT, second.key.id).await.unwrap();
+    let mut evicted = Vec::new();
+    for _ in 0..2 {
+        let payload = tokio::time::timeout(Duration::from_secs(5), peer.next_payload())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        evicted.push(Uuid::parse_str(std::str::from_utf8(&payload).unwrap()).unwrap());
+    }
+    evicted.sort_unstable();
+    let mut changed = [first.key.id, second.key.id];
+    changed.sort_unstable();
+    assert_eq!(evicted, changed);
+    assert_eq!(
+        connection
+            .get::<Option<Vec<u8>>>(&first_cache)
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        connection
+            .get::<Option<Vec<u8>>>(&second_cache)
+            .await
+            .unwrap(),
+        None
+    );
+    assert!(connection
+        .get::<Option<Vec<u8>>>(unrelated_cache)
+        .await
+        .unwrap()
+        .is_some());
+
+    let third_cache = format!("mp:hostkey:{}", third.key.host_key);
+    connection
+        .set(&third_cache, b"active", Some(60))
+        .await
+        .unwrap();
+    service.revoke_key(TENANT, third.key.id).await.unwrap();
+    let payload = tokio::time::timeout(Duration::from_secs(5), peer.next_payload())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(payload, third.key.id.to_string().as_bytes());
+    assert_eq!(
+        connection
+            .get::<Option<Vec<u8>>>(&third_cache)
+            .await
+            .unwrap(),
+        None
+    );
+
+    #[derive(diesel::QueryableByName)]
+    struct SavedState {
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        state: String,
+    }
+    use diesel::RunQueryDsl;
+    let state = diesel::sql_query("SELECT state FROM mp_identity.host_app_key WHERE id = $1")
+        .bind::<diesel::sql_types::Uuid, _>(third.key.id)
+        .get_result::<SavedState>(&mut admin)
+        .unwrap();
+    assert_eq!(state.state, "revoked");
+}
+
+/// Redis failure preserves the committed rotation and its only credential response.
+#[cfg(feature = "redis-cache")]
+#[actix_web::test]
+async fn should_return_the_committed_credential_when_redis_is_unreachable() {
+    use mp_infra::cache::{CacheClient, CacheKeyspace};
+    use mp_server::{
+        monitoring::SystemMetrics, repository::HostAppRepository,
+        services::host_app::HostKeyEnvironment::Production,
+    };
+
+    // Reserve a loopback port without accepting Redis commands on it.
+    let unavailable = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let redis = CacheClient::open(
+        &format!("redis://{}", unavailable.local_addr().unwrap()),
+        CacheKeyspace::new("test", None).unwrap(),
+    )
+    .unwrap();
+    let metrics = Arc::new(SystemMetrics::default());
+    let (_admin, pool, kms) = fixture("host_service_cache_failure");
+    let service = HostAppService::new(
+        pool.clone(),
+        Arc::new(DieselHostAppRepository),
+        kms,
+        KEY_REF,
+    )
+    .with_redis(redis, metrics.clone());
+    let host = service.create(TENANT, profile("host")).await.unwrap();
+    let old = service
+        .create_key(TENANT, host.id, Production)
+        .await
+        .unwrap();
+
+    let next = service.rotate_key(TENANT, old.key.id).await.unwrap();
+
+    assert_eq!(next.secret.expose().len(), 43);
+    let keys = DieselHostAppRepository
+        .list_keys(&mut pool.get().unwrap(), TENANT, host.id)
+        .unwrap();
+    assert!(keys
+        .iter()
+        .any(|key| key.id == next.key.id && key.state == "active"));
+    assert!(keys
+        .iter()
+        .any(|key| key.id == old.key.id && key.state == "rotating"));
+    let mut exported = String::new();
+    metrics.redis.append_prometheus_metrics(&mut exported);
+    assert!(exported
+        .lines()
+        .any(|line| line == "mp_cache_errors_total{op=\"delete\"} 1"));
+}

@@ -1,4 +1,4 @@
-//! Host registration and one-time credential issuance.
+//! Host registration and credential lifecycle.
 
 use std::sync::Arc;
 
@@ -15,15 +15,21 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+#[cfg(feature = "redis-cache")]
+use mp_infra::cache::CacheClient;
+
 use crate::{
     db::DbPool,
     errors::{ErrorCode, JsonApiError},
     repository::{
-        diesel_impl::TenantTx, HostApp, HostAppRepository, HostKey, NewHostApp, NewHostKey,
-        RepositoryError,
+        diesel_impl::TenantTx, HostApp, HostAppRepository, HostKey, HostKeyTarget, NewHostApp,
+        NewHostKey, RepositoryError,
     },
     security::kms::KmsEnvelope,
 };
+
+#[cfg(feature = "redis-cache")]
+use crate::{monitoring::SystemMetrics, services::host_key_cache::HostKeyCache};
 
 /// Host profile supplied by the tenant administration boundary.
 pub struct CreateHostApp {
@@ -62,6 +68,8 @@ pub struct HostAppService {
     repository: Arc<dyn HostAppRepository>,
     kms: Arc<dyn KmsEnvelope>,
     key_ref: String,
+    #[cfg(feature = "redis-cache")]
+    cache: Option<HostKeyCache>,
 }
 
 impl HostAppService {
@@ -77,7 +85,16 @@ impl HostAppService {
             repository,
             kms,
             key_ref: key_ref.into(),
+            #[cfg(feature = "redis-cache")]
+            cache: None,
         }
+    }
+
+    /// Send credential invalidations through the configured deployment cache namespace.
+    #[cfg(feature = "redis-cache")]
+    pub fn with_redis(mut self, client: CacheClient, metrics: Arc<SystemMetrics>) -> Self {
+        self.cache = Some(HostKeyCache::new(client, metrics));
+        self
     }
 
     /// Register a host within its tenant's transactional allowance.
@@ -129,6 +146,69 @@ impl HostAppService {
             Ok(key)
         }).await?;
         Ok(IssuedHostKey { key, secret })
+    }
+
+    /// Replace the specified active key while giving it one grace period.
+    pub async fn rotate_key(
+        &self,
+        tenant_id: Uuid,
+        key_id: Uuid,
+    ) -> Result<IssuedHostKey, JsonApiError> {
+        let target = self
+            .in_tenant_transaction(tenant_id, move |conn, repo| {
+                let target = find_key_target(conn, repo, tenant_id, key_id)?;
+                require_rotation_target(&target)?;
+                Ok(target.key)
+            })
+            .await?;
+        let (data, secret) = self.prepare_host_key(&target.environment).await?;
+
+        let host_app_id = target.host_app_id;
+        let (key, changed) = self
+            .in_tenant_transaction(tenant_id, move |conn, repo| {
+                repo.lock_host(conn, tenant_id, host_app_id)?;
+                let target = find_key_target(conn, repo, tenant_id, key_id)?;
+                require_rotation_target(&target)?;
+                let mut changed =
+                    repo.retire_rotating_keys(conn, tenant_id, host_app_id, &data.environment)?;
+                if !repo.start_key_rotation(conn, tenant_id, key_id)? {
+                    return Err(JsonApiError::new(ErrorCode::HostKeyInvalid).into());
+                }
+                changed.push(target.key);
+                let key = repo.insert_key(conn, tenant_id, host_app_id, &data)?;
+                Ok((key, changed))
+            })
+            .await?;
+
+        self.evict_keys(&changed).await;
+        tracing::debug!(%tenant_id, %host_app_id, %key_id, replacement_id = %key.id, "host key rotated");
+        Ok(IssuedHostKey { key, secret })
+    }
+
+    /// Revoke the specified key under its authenticated tenant.
+    pub async fn revoke_key(&self, tenant_id: Uuid, key_id: Uuid) -> Result<(), JsonApiError> {
+        let key = self
+            .in_tenant_transaction(tenant_id, move |conn, repo| {
+                let target = find_key_target(conn, repo, tenant_id, key_id)?;
+                repo.lock_host(conn, tenant_id, target.key.host_app_id)?;
+                let target = find_key_target(conn, repo, tenant_id, key_id)?;
+                repo.revoke_key(conn, tenant_id, key_id)?;
+                Ok(target.key)
+            })
+            .await?;
+        self.evict_keys(std::slice::from_ref(&key)).await;
+        tracing::debug!(%tenant_id, host_app_id = %key.host_app_id, %key_id, "host key revoked");
+        Ok(())
+    }
+
+    /// Announce state changes only after PostgreSQL commits them.
+    async fn evict_keys(&self, keys: &[HostKey]) {
+        #[cfg(feature = "redis-cache")]
+        if let Some(cache) = &self.cache {
+            cache.evict(keys).await;
+        }
+        #[cfg(not(feature = "redis-cache"))]
+        let _ = keys;
     }
 
     /// Prepare credential material before taking the host row lock.
@@ -296,14 +376,29 @@ fn require_open_key_slot(
     let slot = repo
         .key_slot(conn, tenant_id, host_app_id, environment)?
         .ok_or_else(|| JsonApiError::new(ErrorCode::ResourceNotFound))?;
-    require_active_tenant(&slot.tenant_state)?;
-    match slot.host_state.as_str() {
-        "active" => {}
-        "suspended" => return Err(JsonApiError::new(ErrorCode::HostAppSuspended).into()),
-        _ => return Err(JsonApiError::new(ErrorCode::ResourceNotFound).into()),
-    }
+    require_active_host(&slot.tenant_state, &slot.host_state)?;
     if slot.has_active_key {
         return Err(quota_exceeded("host_keys", 1, 1).into());
+    }
+    Ok(())
+}
+
+/// Read the tenant-owned key's metadata or report an inaccessible target.
+fn find_key_target(
+    conn: &mut PgConnection,
+    repo: &dyn HostAppRepository,
+    tenant_id: Uuid,
+    key_id: Uuid,
+) -> Result<HostKeyTarget, HostWriteError> {
+    repo.key_target(conn, tenant_id, key_id)?
+        .ok_or_else(|| JsonApiError::new(ErrorCode::ResourceNotFound).into())
+}
+
+/// Check that the tenant and host are active and the target is still the active key.
+fn require_rotation_target(target: &HostKeyTarget) -> Result<(), JsonApiError> {
+    require_active_host(&target.tenant_state, &target.host_state)?;
+    if target.key.state != "active" {
+        return Err(JsonApiError::new(ErrorCode::HostKeyInvalid));
     }
     Ok(())
 }
@@ -321,6 +416,16 @@ fn require_active_tenant(state: &str) -> Result<(), JsonApiError> {
         "suspended" => Err(JsonApiError::new(ErrorCode::TenantSuspended)),
         "tombstoned" => Err(JsonApiError::new(ErrorCode::TenantNotFound)),
         _ => Err(JsonApiError::new(ErrorCode::TenantInactive)),
+    }
+}
+
+/// Verify live tenant and host state before issuing fresh credentials.
+fn require_active_host(tenant_state: &str, host_state: &str) -> Result<(), JsonApiError> {
+    require_active_tenant(tenant_state)?;
+    match host_state {
+        "active" => Ok(()),
+        "suspended" => Err(JsonApiError::new(ErrorCode::HostAppSuspended)),
+        _ => Err(JsonApiError::new(ErrorCode::ResourceNotFound)),
     }
 }
 

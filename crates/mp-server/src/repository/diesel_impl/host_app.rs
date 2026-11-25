@@ -12,14 +12,16 @@ use diesel::{
 use uuid::Uuid;
 
 use crate::repository::{
-    HostApp, HostAppRepository, HostKey, HostKeySlot, HostSigningKey, NewHostApp, NewHostKey,
-    RepositoryError,
+    HostApp, HostAppRepository, HostKey, HostKeySlot, HostKeyTarget, HostSigningKey, NewHostApp,
+    NewHostKey, RepositoryError,
 };
 
 use super::TenantTx;
 
 const HOST_COLUMNS: &str =
     "id, tenant_id, host_ref, name, platforms, bundle_ids, user_source, state, revision";
+const SCOPED_KEY_COLUMNS: &str =
+    "k.id, k.host_app_id, k.host_key, k.environment::text, k.state, k.expires_at, k.last_used_at";
 
 #[derive(QueryableByName)]
 struct AdminId {
@@ -182,6 +184,86 @@ impl HostAppRepository for DieselHostAppRepository {
         .bind::<Text, _>(environment)
         .get_result::<HostKeySlot>(conn)
         .optional()?)
+    }
+
+    /// Read one tenant-owned key's states without returning KMS material or the password verifier.
+    fn key_target(
+        &self,
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        key_id: Uuid,
+    ) -> Result<Option<HostKeyTarget>, RepositoryError> {
+        Ok(diesel::sql_query(format!(
+            "SELECT {SCOPED_KEY_COLUMNS}, t.state AS tenant_state, h.state AS host_state
+               FROM mp_identity.host_app_key AS k
+               JOIN mp_identity.host_app AS h ON h.id = k.host_app_id
+               JOIN public.tenants AS t ON t.id = h.tenant_id
+              WHERE h.tenant_id = $1 AND k.id = $2"
+        ))
+        .bind::<SqlUuid, _>(tenant_id)
+        .bind::<SqlUuid, _>(key_id)
+        .get_result::<HostKeyTarget>(conn)
+        .optional()?)
+    }
+
+    /// Retire all former rotating keys in the specified environment and return their cache identities.
+    fn retire_rotating_keys(
+        &self,
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        host_app_id: Uuid,
+        environment: &str,
+    ) -> Result<Vec<HostKey>, RepositoryError> {
+        Ok(diesel::sql_query(format!(
+            "UPDATE mp_identity.host_app_key AS k SET state = 'revoked'
+               FROM mp_identity.host_app AS h
+              WHERE h.tenant_id = $1 AND h.id = $2 AND k.host_app_id = h.id
+                AND k.environment = $3::mp_platform.environment AND k.state = 'rotating'
+              RETURNING {SCOPED_KEY_COLUMNS}"
+        ))
+        .bind::<SqlUuid, _>(tenant_id)
+        .bind::<SqlUuid, _>(host_app_id)
+        .bind::<Text, _>(environment)
+        .load(conn)?)
+    }
+
+    /// Move a currently active key to its grace period using the database clock.
+    fn start_key_rotation(
+        &self,
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        key_id: Uuid,
+    ) -> Result<bool, RepositoryError> {
+        let changed = diesel::sql_query(
+            "UPDATE mp_identity.host_app_key AS k
+                SET state = 'rotating', expires_at = clock_timestamp() + interval '168 hours'
+               FROM mp_identity.host_app AS h
+              WHERE h.tenant_id = $1 AND k.host_app_id = h.id AND k.id = $2
+                AND k.state = 'active'",
+        )
+        .bind::<SqlUuid, _>(tenant_id)
+        .bind::<SqlUuid, _>(key_id)
+        .execute(conn)?;
+        Ok(changed == 1)
+    }
+
+    /// Idempotently revoke an owned key regardless of its prior grace deadline.
+    fn revoke_key(
+        &self,
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        key_id: Uuid,
+    ) -> Result<(), RepositoryError> {
+        diesel::sql_query(
+            "UPDATE mp_identity.host_app_key AS k SET state = 'revoked'
+               FROM mp_identity.host_app AS h
+              WHERE h.tenant_id = $1 AND k.host_app_id = h.id AND k.id = $2
+                AND k.state <> 'revoked'",
+        )
+        .bind::<SqlUuid, _>(tenant_id)
+        .bind::<SqlUuid, _>(key_id)
+        .execute(conn)?;
+        Ok(())
     }
 
     /// List metadata for a host's keys.

@@ -163,7 +163,14 @@ let issued = service.create_key(tenant_id, host.id, HostKeyEnvironment::Producti
 let secret_for_one_time_response = issued.secret.expose().as_str();
 ```
 
-数量限制：每 (host_app, environment) 至多 1 把 `active` + 1 把 `rotating`。`create_key` 在已有 `active` 时返回 `TenantQuotaExceeded`（1304，`details.quota.name='host_keys'`，应改用 rotate）；`rotate_key` 时若已有 `rotating` 键，该旧 `rotating` 键立即 `revoked`。`tenant.host_apps.keys.revoke` 立即 `revoked` 并删缓存。宿主级管理员范围表 `host_app_admin` 见 schema §4。
+每个宿主环境最多保留一把 `active` 密钥和一把 `rotating` 密钥。`create_key` 在已有 `active` 时返回 1304，`details.quota.name` 为 `host_keys`。轮换在宿主行锁下先吊销先前的 `rotating` 密钥，再把指定活动密钥设为 `rotating`，最后插入新密钥。数据库以 168 小时计算宽限期。旧目标已经轮换时返回 3400。显式吊销可重试，并保留原宽限期供审计。宿主级管理员范围表 `host_app_admin` 见 schema §4。
+
+```rust
+let replacement = service.rotate_key(tenant_id, issued.key.id).await?;
+service.revoke_key(tenant_id, replacement.key.id).await?;
+```
+
+配置 Redis 后，服务在 PostgreSQL 提交后删除每把变更密钥的 `mp:hostkey:{host_key}`。随后在当前部署命名空间发布 `mp:hostkey:evict`，载荷为密钥 UUID 文本。Redis 超时会计量并记录脱敏日志，调用者仍收到已提交的结果。分发面接入进程缓存时必须以当前的数据库状态为准，防止遗漏通知后继续接受已吊销的密钥。
 
 `host_key_expirer` worker：`rotating AND expires_at < now` → `revoked`；审计。
 

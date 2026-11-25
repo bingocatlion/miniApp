@@ -37,6 +37,8 @@ pub mod file;
 pub mod file_quota;
 #[cfg(feature = "diesel-backend")]
 pub mod host_app;
+#[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+pub(crate) mod host_key_cache;
 #[cfg(feature = "diesel-backend")]
 pub mod manifest_release;
 pub mod menu;
