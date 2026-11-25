@@ -44,7 +44,7 @@ pub struct OnlineRegistryConfig {
 ///
 /// # Example
 /// ```
-/// use im_protocol::server::{OnlineDeviceRegistry, OnlineRegistryConfig, DeviceContext};
+/// use mp_im_protocol::server::{OnlineDeviceRegistry, OnlineRegistryConfig, DeviceContext};
 /// use std::sync::Arc;
 ///
 /// let config = OnlineRegistryConfig::default();
@@ -197,7 +197,7 @@ impl OnlineDeviceRegistry {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::server::{OnlineDeviceRegistry, OnlineRegistryConfig};
+    /// use mp_im_protocol::server::{OnlineDeviceRegistry, OnlineRegistryConfig};
     ///
     /// let config = OnlineRegistryConfig {
     ///     max_devices_per_user: Some(5),
@@ -228,7 +228,7 @@ impl OnlineDeviceRegistry {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::server::{OnlineDeviceRegistry, OnlineRegistryConfig, DeviceContext};
+    /// use mp_im_protocol::server::{OnlineDeviceRegistry, OnlineRegistryConfig, DeviceContext};
     /// use std::sync::Arc;
     ///
     /// let registry = OnlineDeviceRegistry::new(OnlineRegistryConfig::default());
@@ -280,7 +280,7 @@ impl OnlineDeviceRegistry {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::server::{OnlineDeviceRegistry, OnlineRegistryConfig};
+    /// use mp_im_protocol::server::{OnlineDeviceRegistry, OnlineRegistryConfig};
     ///
     /// let registry = OnlineDeviceRegistry::new(OnlineRegistryConfig::default());
     ///
@@ -381,7 +381,7 @@ impl OnlineDeviceRegistry {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::server::{OnlineDeviceRegistry, OnlineRegistryConfig};
+    /// use mp_im_protocol::server::{OnlineDeviceRegistry, OnlineRegistryConfig};
     ///
     /// let registry = OnlineDeviceRegistry::new(OnlineRegistryConfig::default());
     ///
@@ -662,7 +662,7 @@ impl OnlineDeviceRegistry {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::server::{OnlineDeviceRegistry, OnlineRegistryConfig};
+    /// use mp_im_protocol::server::{OnlineDeviceRegistry, OnlineRegistryConfig};
     ///
     /// let registry = OnlineDeviceRegistry::new(OnlineRegistryConfig::default());
     ///
@@ -682,7 +682,7 @@ impl OnlineDeviceRegistry {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::server::{OnlineDeviceRegistry, OnlineRegistryConfig};
+    /// use mp_im_protocol::server::{OnlineDeviceRegistry, OnlineRegistryConfig};
     ///
     /// let registry = OnlineDeviceRegistry::new(OnlineRegistryConfig::default());
     ///
@@ -711,7 +711,7 @@ impl OnlineDeviceRegistry {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::server::{OnlineDeviceRegistry, OnlineRegistryConfig};
+    /// use mp_im_protocol::server::{OnlineDeviceRegistry, OnlineRegistryConfig};
     ///
     /// let registry = OnlineDeviceRegistry::new(OnlineRegistryConfig::default());
     /// assert_eq!(registry.device_count(), 0);
@@ -724,7 +724,7 @@ impl OnlineDeviceRegistry {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::server::{OnlineDeviceRegistry, OnlineRegistryConfig};
+    /// use mp_im_protocol::server::{OnlineDeviceRegistry, OnlineRegistryConfig};
     ///
     /// let registry = OnlineDeviceRegistry::new(OnlineRegistryConfig::default());
     /// assert_eq!(registry.user_count(), 0);

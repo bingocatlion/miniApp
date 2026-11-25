@@ -23,7 +23,7 @@ use std::collections::{HashMap, HashSet};
 ///
 /// # Example
 /// ```
-/// use im_protocol::server::UserRegistry;
+/// use mp_im_protocol::server::UserRegistry;
 ///
 /// let registry = UserRegistry::new();
 /// registry.add_user_device(12345, 100);
@@ -42,7 +42,7 @@ impl UserRegistry {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::server::UserRegistry;
+    /// use mp_im_protocol::server::UserRegistry;
     ///
     /// let registry = UserRegistry::new();
     /// ```
@@ -63,7 +63,7 @@ impl UserRegistry {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::server::UserRegistry;
+    /// use mp_im_protocol::server::UserRegistry;
     ///
     /// let registry = UserRegistry::new();
     /// registry.add_user_device(12345, 100);
@@ -88,7 +88,7 @@ impl UserRegistry {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::server::UserRegistry;
+    /// use mp_im_protocol::server::UserRegistry;
     ///
     /// let registry = UserRegistry::new();
     /// registry.add_user_device(12345, 100);
@@ -129,7 +129,7 @@ impl UserRegistry {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::server::UserRegistry;
+    /// use mp_im_protocol::server::UserRegistry;
     ///
     /// let registry = UserRegistry::new();
     /// registry.add_user_device(12345, 100);
@@ -147,7 +147,7 @@ impl UserRegistry {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::server::UserRegistry;
+    /// use mp_im_protocol::server::UserRegistry;
     ///
     /// let registry = UserRegistry::new();
     /// assert_eq!(registry.user_count(), 0);

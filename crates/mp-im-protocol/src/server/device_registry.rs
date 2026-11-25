@@ -26,8 +26,8 @@ use tokio::sync::Mutex;
 ///
 /// # Example
 /// ```
-/// use im_protocol::server::DeviceContext;
-/// use im_protocol::time::Instant;
+/// use mp_im_protocol::server::DeviceContext;
+/// use mp_im_protocol::time::Instant;
 ///
 /// // Note: In real usage, you would provide an actual Connection implementation
 /// // This example shows the structure
@@ -118,7 +118,7 @@ impl DeviceContext {
 ///
 /// # Example
 /// ```
-/// use im_protocol::server::{DeviceRegistry, DeviceContext};
+/// use mp_im_protocol::server::{DeviceRegistry, DeviceContext};
 /// use std::sync::Arc;
 ///
 /// let registry = DeviceRegistry::new();
@@ -136,7 +136,7 @@ impl DeviceRegistry {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::server::DeviceRegistry;
+    /// use mp_im_protocol::server::DeviceRegistry;
     ///
     /// let registry = DeviceRegistry::new();
     /// ```
@@ -155,7 +155,7 @@ impl DeviceRegistry {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::server::{DeviceRegistry, DeviceContext};
+    /// use mp_im_protocol::server::{DeviceRegistry, DeviceContext};
     /// use std::sync::Arc;
     ///
     /// let registry = DeviceRegistry::new();
@@ -177,7 +177,7 @@ impl DeviceRegistry {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::server::DeviceRegistry;
+    /// use mp_im_protocol::server::DeviceRegistry;
     ///
     /// let registry = DeviceRegistry::new();
     /// let removed = registry.remove_device(12345);
@@ -199,7 +199,7 @@ impl DeviceRegistry {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::server::DeviceRegistry;
+    /// use mp_im_protocol::server::DeviceRegistry;
     ///
     /// let registry = DeviceRegistry::new();
     /// let context = registry.get_device_context(12345);
@@ -222,7 +222,7 @@ impl DeviceRegistry {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::server::DeviceRegistry;
+    /// use mp_im_protocol::server::DeviceRegistry;
     ///
     /// let registry = DeviceRegistry::new();
     /// let updated = registry.update_user_id(12345, 67890);
@@ -279,7 +279,7 @@ impl DeviceRegistry {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::server::DeviceRegistry;
+    /// use mp_im_protocol::server::DeviceRegistry;
     ///
     /// let registry = DeviceRegistry::new();
     /// assert_eq!(registry.device_count(), 0);

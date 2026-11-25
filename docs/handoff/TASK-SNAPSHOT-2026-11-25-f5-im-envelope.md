@@ -80,3 +80,4 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - 已修正 32 个集成测试和示例文件中的旧 crate 引用、平台示例的异步入口和 manifest guard 的消费者路径。
 - `mp-im-protocol` 的库、集成和示例测试在 38 个目标上共通过 520 项，失败和跳过均为 0。问题与复跑方式见 [BF-20261125-36](../bugfix/BugFix-20261125-im-protocol-test-migration.md)。
+- Rustdoc 中的旧 crate 名也已修正。文档示例通过 57 项，4 项维持已有的忽略标记。

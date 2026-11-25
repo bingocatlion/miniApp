@@ -52,7 +52,7 @@ impl Default for ServerConfig {
 ///
 /// # Example
 /// ```
-/// use im_protocol::server::{MessageServer, ServerConfig, InMemoryServerStorage};
+/// use mp_im_protocol::server::{MessageServer, ServerConfig, InMemoryServerStorage};
 /// use std::sync::Arc;
 ///
 /// let storage = Arc::new(InMemoryServerStorage::new());
@@ -150,7 +150,7 @@ impl<S: ServerStorage> MessageServer<S> {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::server::{MessageServer, ServerConfig, InMemoryServerStorage};
+    /// use mp_im_protocol::server::{MessageServer, ServerConfig, InMemoryServerStorage};
     /// use std::sync::Arc;
     ///
     /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -204,7 +204,7 @@ impl<S: ServerStorage> MessageServer<S> {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::server::{MessageServer, ServerConfig, InMemoryServerStorage};
+    /// use mp_im_protocol::server::{MessageServer, ServerConfig, InMemoryServerStorage};
     /// use std::sync::Arc;
     ///
     /// let storage = Arc::new(InMemoryServerStorage::new());
@@ -227,7 +227,7 @@ impl<S: ServerStorage> MessageServer<S> {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::server::{MessageServer, ServerConfig, InMemoryServerStorage};
+    /// use mp_im_protocol::server::{MessageServer, ServerConfig, InMemoryServerStorage};
     /// use std::sync::Arc;
     ///
     /// let storage = Arc::new(InMemoryServerStorage::new());
@@ -258,7 +258,7 @@ impl<S: ServerStorage> MessageServer<S> {
     ///
     /// # Example
     /// ```ignore
-    /// use im_protocol::server::{MessageServer, ServerConfig, InMemoryServerStorage, GetUserInfoHandler};
+    /// use mp_im_protocol::server::{MessageServer, ServerConfig, InMemoryServerStorage, GetUserInfoHandler};
     /// use std::sync::Arc;
     ///
     /// let storage = Arc::new(InMemoryServerStorage::new());
@@ -292,7 +292,7 @@ impl<S: ServerStorage> MessageServer<S> {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::server::{MessageServer, ServerConfig, InMemoryServerStorage};
+    /// use mp_im_protocol::server::{MessageServer, ServerConfig, InMemoryServerStorage};
     /// use std::sync::Arc;
     ///
     /// let storage = Arc::new(InMemoryServerStorage::new());
@@ -308,7 +308,7 @@ impl<S: ServerStorage> MessageServer<S> {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::server::{MessageServer, ServerConfig, InMemoryServerStorage};
+    /// use mp_im_protocol::server::{MessageServer, ServerConfig, InMemoryServerStorage};
     /// use std::sync::Arc;
     ///
     /// let storage = Arc::new(InMemoryServerStorage::new());
@@ -972,7 +972,7 @@ impl<S: ServerStorage> MessageServer<S> {
     ///
     /// # Example
     /// ```no_run
-    /// use im_protocol::server::{MessageServer, ServerConfig, InMemoryServerStorage};
+    /// use mp_im_protocol::server::{MessageServer, ServerConfig, InMemoryServerStorage};
     /// use std::sync::Arc;
     ///
     /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {

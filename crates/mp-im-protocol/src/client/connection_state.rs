@@ -41,7 +41,7 @@
 /// # Usage Example
 ///
 /// ```rust
-/// use im_protocol::client::{ConnectionState, ConnectionStateHandler};
+/// use mp_im_protocol::client::{ConnectionState, ConnectionStateHandler};
 ///
 /// struct MyStateHandler;
 ///
@@ -191,7 +191,7 @@ impl std::fmt::Display for ConnectionState {
 /// ## Simple Logging Handler
 ///
 /// ```rust
-/// use im_protocol::client::{ConnectionState, ConnectionStateHandler};
+/// use mp_im_protocol::client::{ConnectionState, ConnectionStateHandler};
 ///
 /// struct LoggingHandler;
 ///
@@ -205,7 +205,7 @@ impl std::fmt::Display for ConnectionState {
 /// ## UI Update Handler
 ///
 /// ```rust
-/// use im_protocol::client::{ConnectionState, ConnectionStateHandler};
+/// use mp_im_protocol::client::{ConnectionState, ConnectionStateHandler};
 /// use std::sync::{Arc, Mutex};
 ///
 /// struct UiHandler {
@@ -241,9 +241,9 @@ impl std::fmt::Display for ConnectionState {
 /// ## Metrics Collection Handler
 ///
 /// ```rust
-/// use im_protocol::client::{ConnectionState, ConnectionStateHandler};
+/// use mp_im_protocol::client::{ConnectionState, ConnectionStateHandler};
 /// use std::sync::atomic::{AtomicUsize, Ordering};
-/// use im_protocol::time::Instant;
+/// use mp_im_protocol::time::Instant;
 ///
 /// struct MetricsHandler {
 ///     connection_attempts: AtomicUsize,
@@ -274,16 +274,16 @@ impl std::fmt::Display for ConnectionState {
 /// # Registration Example
 ///
 /// ```rust,no_run
-/// use im_protocol::client::{MessageClient, ClientConfig, InMemoryClientStorage, InMemoryStateManager};
+/// use mp_im_protocol::client::{MessageClient, ClientConfig, InMemoryClientStorage, InMemoryStateManager};
 /// use std::sync::Arc;
 ///
 /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
 /// # struct MockConnection;
 /// # #[async_trait::async_trait]
-/// # impl im_protocol::transport::Connection for MockConnection {
-/// #     async fn send(&mut self, _: &[u8]) -> im_protocol::ProtocolResult<()> { Ok(()) }
-/// #     async fn receive(&mut self) -> im_protocol::ProtocolResult<Vec<u8>> { Ok(vec![]) }
-/// #     async fn close(&mut self) -> im_protocol::ProtocolResult<()> { Ok(()) }
+/// # impl mp_im_protocol::transport::Connection for MockConnection {
+/// #     async fn send(&mut self, _: &[u8]) -> mp_im_protocol::ProtocolResult<()> { Ok(()) }
+/// #     async fn receive(&mut self) -> mp_im_protocol::ProtocolResult<Vec<u8>> { Ok(vec![]) }
+/// #     async fn close(&mut self) -> mp_im_protocol::ProtocolResult<()> { Ok(()) }
 /// #     fn is_connected(&self) -> bool { true }
 /// #     fn connection_id(&self) -> String { "test".to_string() }
 /// #     fn remote_addr(&self) -> Option<String> { None }
@@ -300,7 +300,7 @@ impl std::fmt::Display for ConnectionState {
 /// # Ok(())
 /// # }
 ///
-/// # use im_protocol::client::{ConnectionState, ConnectionStateHandler};
+/// # use mp_im_protocol::client::{ConnectionState, ConnectionStateHandler};
 /// # struct LoggingHandler;
 /// # impl ConnectionStateHandler for LoggingHandler {
 /// #     fn on_state_change(&self, old_state: ConnectionState, new_state: ConnectionState) {
@@ -345,7 +345,7 @@ pub trait ConnectionStateHandler: Send + Sync {
     /// # Example
     ///
     /// ```rust
-    /// use im_protocol::client::{ConnectionState, ConnectionStateHandler};
+    /// use mp_im_protocol::client::{ConnectionState, ConnectionStateHandler};
     ///
     /// struct DetailedHandler;
     ///

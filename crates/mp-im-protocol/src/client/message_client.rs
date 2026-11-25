@@ -338,8 +338,8 @@ where
     ///
     /// # 示例
     /// ```no_run
-    /// use im_protocol::client::{MessageClient, ClientConfig, InMemoryClientStorage, InMemoryStateManager};
-    /// use im_protocol::transport::Connection;
+    /// use mp_im_protocol::client::{MessageClient, ClientConfig, InMemoryClientStorage, InMemoryStateManager};
+    /// use mp_im_protocol::transport::Connection;
     /// use std::sync::Arc;
     ///
     /// # async fn example<C: Connection + 'static>(connection: C) {
@@ -597,8 +597,8 @@ where
     ///
     /// # 示例
     /// ```no_run
-    /// # use im_protocol::client::{MessageClient, ClientConfig, InMemoryClientStorage, InMemoryStateManager};
-    /// # use im_protocol::transport::Connection;
+    /// # use mp_im_protocol::client::{MessageClient, ClientConfig, InMemoryClientStorage, InMemoryStateManager};
+    /// # use mp_im_protocol::transport::Connection;
     /// # async fn example<C: Connection + 'static>(client: MessageClient<C, InMemoryClientStorage, InMemoryStateManager>) {
     /// match client.send_request(100, vec![1, 2, 3, 4], None).await {
     ///     Ok(request_id) => println!("Request sent with ID: {}", request_id),

@@ -23,8 +23,8 @@ use std::collections::HashSet;
 ///
 /// # Example
 /// ```
-/// use im_protocol::server::AuthChecker;
-/// use im_protocol::RpcContext;
+/// use mp_im_protocol::server::AuthChecker;
+/// use mp_im_protocol::RpcContext;
 ///
 /// struct CustomAuthChecker;
 ///
@@ -83,13 +83,13 @@ pub trait AuthChecker: Send + Sync {
 ///
 /// # Example
 /// ```
-/// use im_protocol::server::{AuthChecker, DefaultAuthChecker};
-/// use im_protocol::RpcContext;
+/// use mp_im_protocol::server::{AuthChecker, DefaultAuthChecker};
+/// use mp_im_protocol::RpcContext;
 ///
 /// let checker = DefaultAuthChecker::new();
 ///
 /// // Token import is the only public RPC; retired ECDH handshake ids are no longer public
-/// assert!(!checker.requires_auth(im_protocol::protocol::ApiMethodId::ApiAuthImportwebtokenauthorization as i32));
+/// assert!(!checker.requires_auth(mp_im_protocol::protocol::ApiMethodId::ApiAuthImportwebtokenauthorization as i32));
 /// assert!(checker.requires_auth(0x20000001)); // retired ECDH_CLIENT_HELLO
 ///
 /// // Other methods require auth
@@ -118,7 +118,7 @@ impl DefaultAuthChecker {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::server::{AuthChecker, DefaultAuthChecker};
+    /// use mp_im_protocol::server::{AuthChecker, DefaultAuthChecker};
     /// use std::collections::HashSet;
     ///
     /// let mut public_methods = HashSet::new();

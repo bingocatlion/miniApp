@@ -25,7 +25,7 @@ use crate::time::{SystemTime, UNIX_EPOCH};
 ///
 /// # Example
 /// ```
-/// use im_protocol::RpcContext;
+/// use mp_im_protocol::RpcContext;
 ///
 /// let context = RpcContext::builder()
 ///     .connection_id("conn-123".to_string())
@@ -80,7 +80,7 @@ impl RpcContext {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::RpcContext;
+    /// use mp_im_protocol::RpcContext;
     ///
     /// let context = RpcContext::builder()
     ///     .connection_id("conn-1".to_string())
@@ -157,7 +157,7 @@ impl RpcContext {
 ///
 /// # Example
 /// ```
-/// use im_protocol::RpcContext;
+/// use mp_im_protocol::RpcContext;
 ///
 /// let context = RpcContext::builder()
 ///     .connection_id("conn-abc".to_string())

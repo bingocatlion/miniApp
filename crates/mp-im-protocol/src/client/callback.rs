@@ -36,7 +36,7 @@ use crate::protocol::{ApiError, ApiResponse};
 /// # Example Implementation
 ///
 /// ```rust
-/// use im_protocol::{client::ResponseCallback, protocol::{ApiResponse, ApiError}};
+/// use mp_im_protocol::{client::ResponseCallback, protocol::{ApiResponse, ApiError}};
 /// use std::sync::{Arc, Mutex};
 ///
 /// struct MyCallback {
@@ -65,16 +65,16 @@ use crate::protocol::{ApiError, ApiResponse};
 ///
 /// // Usage with MessageClient
 /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-/// # use im_protocol::client::{MessageClient, ClientConfig, InMemoryClientStorage, InMemoryStateManager};
+/// # use mp_im_protocol::client::{MessageClient, ClientConfig, InMemoryClientStorage, InMemoryStateManager};
 /// # use std::sync::Arc;
 /// # let storage = Arc::new(InMemoryClientStorage::new());
 /// # let state_manager = Arc::new(InMemoryStateManager::new());
 /// # struct MockConnection;
 /// # #[async_trait::async_trait]
-/// # impl im_protocol::transport::Connection for MockConnection {
-/// #     async fn send(&mut self, _: &[u8]) -> im_protocol::ProtocolResult<()> { Ok(()) }
-/// #     async fn receive(&mut self) -> im_protocol::ProtocolResult<Vec<u8>> { Ok(vec![]) }
-/// #     async fn close(&mut self) -> im_protocol::ProtocolResult<()> { Ok(()) }
+/// # impl mp_im_protocol::transport::Connection for MockConnection {
+/// #     async fn send(&mut self, _: &[u8]) -> mp_im_protocol::ProtocolResult<()> { Ok(()) }
+/// #     async fn receive(&mut self) -> mp_im_protocol::ProtocolResult<Vec<u8>> { Ok(vec![]) }
+/// #     async fn close(&mut self) -> mp_im_protocol::ProtocolResult<()> { Ok(()) }
 /// #     fn is_connected(&self) -> bool { true }
 /// #     fn connection_id(&self) -> String { "test".to_string() }
 /// #     fn remote_addr(&self) -> Option<String> { None }
@@ -113,7 +113,7 @@ pub trait ResponseCallback: Send + Sync {
     /// # Example
     ///
     /// ```ignore
-    /// # use im_protocol::{client::ResponseCallback, protocol::{ApiResponse, ApiError}};
+    /// # use mp_im_protocol::{client::ResponseCallback, protocol::{ApiResponse, ApiError}};
     /// # struct MyCallback;
     /// impl ResponseCallback for MyCallback {
     ///     fn on_success(&self, response: &ApiResponse) {
@@ -123,10 +123,10 @@ pub trait ResponseCallback: Send + Sync {
     ///         // Handle different result types
     ///         if let Some(result) = &response.result {
     ///             match result {
-    ///                 im_protocol::protocol::api_response::Result::Data(data) => {
+    ///                 mp_im_protocol::protocol::api_response::Result::Data(data) => {
     ///                     println!("Received {} bytes of data", data.len());
     ///                 }
-    ///                 im_protocol::protocol::api_response::Result::Message(msg) => {
+    ///                 mp_im_protocol::protocol::api_response::Result::Message(msg) => {
     ///                     println!("Server message: {}", msg);
     ///                 }
     ///             }
@@ -166,7 +166,7 @@ pub trait ResponseCallback: Send + Sync {
     /// # Example
     ///
     /// ```rust
-    /// # use im_protocol::{client::ResponseCallback, protocol::{ApiResponse, ApiError}};
+    /// # use mp_im_protocol::{client::ResponseCallback, protocol::{ApiResponse, ApiError}};
     /// # struct MyCallback;
     /// impl ResponseCallback for MyCallback {
     ///     fn on_error(&self, error: &ApiError) {
@@ -223,7 +223,7 @@ pub trait ResponseCallback: Send + Sync {
     /// # Example
     ///
     /// ```rust
-    /// # use im_protocol::{client::ResponseCallback, protocol::{ApiResponse, ApiError}};
+    /// # use mp_im_protocol::{client::ResponseCallback, protocol::{ApiResponse, ApiError}};
     /// use std::sync::atomic::{AtomicUsize, Ordering};
     ///
     /// struct RetryCallback {

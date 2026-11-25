@@ -55,7 +55,7 @@ pub trait TransportConnection: Send + Sync {
 /// # Example Implementation
 ///
 /// ```rust,no_run
-/// use im_protocol::{transport::Connection, ProtocolResult, ProtocolError};
+/// use mp_im_protocol::{transport::Connection, ProtocolResult, ProtocolError};
 /// use async_trait::async_trait;
 ///
 /// struct TcpConnection {
@@ -139,7 +139,7 @@ pub trait Connection: Send + Sync {
     /// # Example
     ///
     /// ```rust,no_run
-    /// # use im_protocol::{transport::Connection, ProtocolResult};
+    /// # use mp_im_protocol::{transport::Connection, ProtocolResult};
     /// # async fn example(mut conn: impl Connection) -> ProtocolResult<()> {
     /// let message = b"Hello, server!";
     /// conn.send(message).await?;
@@ -168,7 +168,7 @@ pub trait Connection: Send + Sync {
     /// # Example
     ///
     /// ```rust,no_run
-    /// # use im_protocol::{transport::Connection, ProtocolResult};
+    /// # use mp_im_protocol::{transport::Connection, ProtocolResult};
     /// # async fn example(mut conn: impl Connection) -> ProtocolResult<()> {
     /// loop {
     ///     match conn.receive().await {
@@ -217,7 +217,7 @@ pub trait Connection: Send + Sync {
     /// # Example
     ///
     /// ```rust,no_run
-    /// # use im_protocol::{transport::Connection, ProtocolResult};
+    /// # use mp_im_protocol::{transport::Connection, ProtocolResult};
     /// # async fn example(mut conn: impl Connection) -> ProtocolResult<()> {
     /// // Gracefully close the connection
     /// conn.close().await?;
@@ -245,7 +245,7 @@ pub trait Connection: Send + Sync {
     /// # Example
     ///
     /// ```rust,no_run
-    /// # use im_protocol::transport::Connection;
+    /// # use mp_im_protocol::transport::Connection;
     /// # fn example(conn: &impl Connection) {
     /// if conn.is_connected() {
     ///     println!("Connection is active");
@@ -275,7 +275,7 @@ pub trait Connection: Send + Sync {
     /// # Example
     ///
     /// ```rust,no_run
-    /// # use im_protocol::transport::Connection;
+    /// # use mp_im_protocol::transport::Connection;
     /// # fn example(conn: &impl Connection) {
     /// let id = conn.connection_id();
     /// println!("Processing connection: {}", id);
@@ -296,7 +296,7 @@ pub trait Connection: Send + Sync {
     /// # Example
     ///
     /// ```rust,no_run
-    /// # use im_protocol::transport::Connection;
+    /// # use mp_im_protocol::transport::Connection;
     /// # fn example(conn: &impl Connection) {
     /// match conn.remote_addr() {
     ///     Some(addr) => println!("Connected to: {}", addr),

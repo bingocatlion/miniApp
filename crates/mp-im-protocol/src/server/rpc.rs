@@ -202,7 +202,7 @@ impl RpcServer {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::server::{RpcServer, DefaultAuthChecker};
+    /// use mp_im_protocol::server::{RpcServer, DefaultAuthChecker};
     /// use std::sync::Arc;
     ///
     /// let auth_checker = Arc::new(DefaultAuthChecker::new());
@@ -583,7 +583,7 @@ impl<S: crate::server::ServerStorage> LoginHandler<S> {
     ///
     /// # Example
     /// ```
-    /// use im_protocol::server::{LoginHandler, MessageServer, ServerConfig, InMemoryServerStorage};
+    /// use mp_im_protocol::server::{LoginHandler, MessageServer, ServerConfig, InMemoryServerStorage};
     /// use std::sync::Arc;
     ///
     /// let storage = Arc::new(InMemoryServerStorage::new());

@@ -26,7 +26,7 @@
     feature = "client",
     doc = r##"
 ```rust,no_run
-use im_protocol::{
+use mp_im_protocol::{
     client::{ClientConfig, InMemoryClientStorage, InMemoryStateManager, MessageClient, WireClientConfig},
     transport::Connection,
     wire2::PinnedServerKey,
@@ -39,9 +39,9 @@ let state_manager = Arc::new(InMemoryStateManager::new());
 # struct MyConnection;
 # #[async_trait::async_trait]
 # impl Connection for MyConnection {
-#     async fn send(&mut self, _data: &[u8]) -> im_protocol::ProtocolResult<()> { Ok(()) }
-#     async fn receive(&mut self) -> im_protocol::ProtocolResult<Vec<u8>> { Ok(vec![]) }
-#     async fn close(&mut self) -> im_protocol::ProtocolResult<()> { Ok(()) }
+#     async fn send(&mut self, _data: &[u8]) -> mp_im_protocol::ProtocolResult<()> { Ok(()) }
+#     async fn receive(&mut self) -> mp_im_protocol::ProtocolResult<Vec<u8>> { Ok(vec![]) }
+#     async fn close(&mut self) -> mp_im_protocol::ProtocolResult<()> { Ok(()) }
 #     fn is_connected(&self) -> bool { true }
 #     fn connection_id(&self) -> String { "test".to_string() }
 #     fn remote_addr(&self) -> Option<String> { None }
@@ -63,7 +63,7 @@ println!("Sent request with ID: {}", request_id);
 //! ### Server Example
 //!
 //! ```ignore
-//! use im_protocol::server::{MessageServer, ServerConfig, InMemoryServerStorage};
+//! use mp_im_protocol::server::{MessageServer, ServerConfig, InMemoryServerStorage};
 //! use std::sync::Arc;
 //!
 //! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -73,7 +73,7 @@ println!("Sent request with ID: {}", request_id);
 //! // Create and configure server
 //! let config = ServerConfig {
 //!     max_devices_per_user: Some(5),
-//!     session_key_ttl: im_protocol::time::Duration::from_secs(3600),
+//!     session_key_ttl: mp_im_protocol::time::Duration::from_secs(3600),
 //! };
 //! let mut server = MessageServer::new(storage, config);
 //!
@@ -326,10 +326,10 @@ pub const PROTOCOL_NAME: &str = "IM-Protocol";
 ///
 /// ```rust
 /// #[cfg(target_arch = "wasm32")]
-/// use im_protocol::DefaultClientStorage;
+/// use mp_im_protocol::DefaultClientStorage;
 ///
 /// #[cfg(not(target_arch = "wasm32"))]
-/// use im_protocol::DefaultClientStorage;
+/// use mp_im_protocol::DefaultClientStorage;
 ///
 /// // 在任何平台上都可以使用相同的代码
 /// let storage = DefaultClientStorage::new().await?;
@@ -354,7 +354,7 @@ pub type DefaultClientStorage = client::RedbClientStorage;
 /// ```ignore
 /// // 参考 examples/websocket_connection.rs (WASM)
 /// // 参考 examples/tcp_connection.rs (Native)
-/// use im_protocol::transport::Connection;
+/// use mp_im_protocol::transport::Connection;
 ///
 /// // 使用具体的连接实现
 /// #[cfg(target_arch = "wasm32")]
