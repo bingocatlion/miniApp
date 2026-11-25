@@ -435,7 +435,7 @@ async fn main() -> std::io::Result<()> {
         _ => &cli.env,
     };
     let _kms_envelope = match app_config.kms.open(kms_run_mode) {
-        Ok(provider) => provider,
+        Ok(provider) => provider.map(Arc::new),
         Err(error) => {
             eprintln!("startup failed: {error}");
             std::process::exit(2);
@@ -1015,6 +1015,72 @@ async fn main() -> std::io::Result<()> {
         features: surfaces::disabled::FeatureSwitches::from_config(&app_config),
         idempotency: idempotency_deps,
     };
+    #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+    let dist_cache = if served_surfaces.contains(&roles::Surface::Dist)
+        && db_pool.is_some()
+        && app_config
+            .adapters
+            .cache
+            .backend
+            .eq_ignore_ascii_case("redis")
+    {
+        let invalid_cache = || {
+            std::io::Error::new(
+                ErrorKind::InvalidInput,
+                "invalid distribution Redis configuration",
+            )
+        };
+        let keys = config::redis_cache_keyspace()
+            .map_err(|error| std::io::Error::new(ErrorKind::InvalidInput, error))?;
+        let topology = mp_infra::redis_runtime::RedisConfig::from_platform_env()
+            .map_err(|_| invalid_cache())?;
+        Some(
+            mp_infra::cache::CacheClient::from_topology(topology, keys)
+                .map_err(|_| invalid_cache())?,
+        )
+    } else {
+        None
+    };
+    #[cfg(feature = "diesel-backend")]
+    let registration_runtime = if served_surfaces.contains(&roles::Surface::Dist) {
+        match (
+            db_pool.clone(),
+            _kms_envelope.clone(),
+            app_config.kms.host_key_wrap_ref.as_deref(),
+            app_config.kms.tenant_key_wrap_ref.as_deref(),
+        ) {
+            (Some(pool), Some(kms), Some(host_key_ref), Some(tenant_key_ref)) => {
+                let clock = Arc::new(worker::SystemClock);
+                let host_verifier = surfaces::host_signature::HostSignatureMiddleware::new(
+                    pool.clone(),
+                    kms.clone(),
+                    host_key_ref,
+                    clock.clone(),
+                    app_config.dist.host_sign_window_secs,
+                );
+                #[cfg(feature = "redis-cache")]
+                let host_verifier = if let Some(cache) = dist_cache.clone() {
+                    host_verifier
+                        .with_redis(cache, system_metrics.clone())
+                        .with_replay_ttl_secs(app_config.dist.host_sig_replay_ttl_secs)
+                        .map_err(|error| std::io::Error::new(ErrorKind::InvalidInput, error))?
+                } else {
+                    host_verifier
+                };
+                let tenant_keys =
+                    services::tenant_key::TenantKeyService::new(pool.clone(), kms, tenant_key_ref);
+                let registration = surfaces::device_registration::DeviceRegistrationRuntime::new(
+                    pool,
+                    tenant_keys,
+                    clock,
+                );
+                Some((web::Data::new(host_verifier), web::Data::new(registration)))
+            }
+            _ => None,
+        }
+    } else {
+        None
+    };
     #[cfg(feature = "diesel-backend")]
     let manifest_runtime = if served_surfaces.contains(&roles::Surface::Dist) {
         if let Some(pool) = db_pool.clone() {
@@ -1022,7 +1088,7 @@ async fn main() -> std::io::Result<()> {
                 &app_config.dist,
                 file_storage.backend(),
                 _kms_envelope
-                    .as_ref()
+                    .as_deref()
                     .map(|kms| kms as &dyn security::kms::KmsEnvelope),
             )
             .await?;
@@ -1036,24 +1102,7 @@ async fn main() -> std::io::Result<()> {
                 system_metrics.clone(),
             );
             #[cfg(feature = "redis-cache")]
-            let runtime = if app_config
-                .adapters
-                .cache
-                .backend
-                .eq_ignore_ascii_case("redis")
-            {
-                let invalid_cache = || {
-                    std::io::Error::new(
-                        ErrorKind::InvalidInput,
-                        "invalid manifest Redis configuration",
-                    )
-                };
-                let keys = config::redis_cache_keyspace()
-                    .map_err(|error| std::io::Error::new(ErrorKind::InvalidInput, error))?;
-                let topology = mp_infra::redis_runtime::RedisConfig::from_platform_env()
-                    .map_err(|_| invalid_cache())?;
-                let cache = mp_infra::cache::CacheClient::from_topology(topology, keys)
-                    .map_err(|_| invalid_cache())?;
+            let runtime = if let Some(cache) = dist_cache.clone() {
                 runtime.with_redis(cache)
             } else {
                 runtime
@@ -1095,6 +1144,12 @@ async fn main() -> std::io::Result<()> {
             .app_data(web::Data::new(menu_service_data.clone()))
             .app_data(web::Data::new(user_service_data.clone()));
 
+        #[cfg(feature = "diesel-backend")]
+        if let Some((host_verifier, registration)) = &registration_runtime {
+            app = app
+                .app_data(host_verifier.clone())
+                .app_data(registration.clone());
+        }
         #[cfg(feature = "diesel-backend")]
         if let Some(runtime) = &manifest_runtime {
             app = app.app_data(runtime.clone());

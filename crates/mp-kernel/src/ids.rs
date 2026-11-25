@@ -14,6 +14,7 @@ const PUBLIC_ID_DIGITS: usize = 26;
 pub enum PublicIdKind {
     EndUser,
     Host,
+    DeviceKey,
 }
 
 impl PublicIdKind {
@@ -22,6 +23,7 @@ impl PublicIdKind {
         match self {
             Self::EndUser => "mp_usr_",
             Self::Host => "mp_host_",
+            Self::DeviceKey => "mp_dk_",
         }
     }
 
@@ -172,6 +174,7 @@ mod tests {
             for (kind, prefix) in [
                 (PublicIdKind::EndUser, "mp_usr_"),
                 (PublicIdKind::Host, "mp_host_"),
+                (PublicIdKind::DeviceKey, "mp_dk_"),
             ] {
                 let reference = kind.encode(uuid);
                 assert_eq!(reference, format!("{prefix}{encoded}"));

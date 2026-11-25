@@ -8,7 +8,10 @@ use std::collections::BTreeSet;
 use std::future::Future;
 use std::sync::{Mutex, OnceLock};
 
-use actix_web::{web, HttpMessage, HttpRequest, HttpResponse, Responder, ResponseError};
+use actix_web::{
+    dev::HttpServiceFactory, guard, http::Method, web, HttpMessage, HttpRequest, HttpResponse,
+    Responder, ResponseError,
+};
 
 use crate::{HttpMethod, MethodSpec, Surface};
 
@@ -60,13 +63,13 @@ pub fn mounted() -> Vec<(Surface, &'static str)> {
         .collect()
 }
 
-fn actix_method(m: HttpMethod) -> actix_web::Route {
+fn actix_method(m: HttpMethod) -> Method {
     match m {
-        HttpMethod::Get => web::get(),
-        HttpMethod::Post => web::post(),
-        HttpMethod::Put => web::put(),
-        HttpMethod::Patch => web::patch(),
-        HttpMethod::Delete => web::delete(),
+        HttpMethod::Get => Method::GET,
+        HttpMethod::Post => Method::POST,
+        HttpMethod::Put => Method::PUT,
+        HttpMethod::Patch => Method::PATCH,
+        HttpMethod::Delete => Method::DELETE,
     }
 }
 
@@ -108,6 +111,23 @@ where
     H: Handle<M>,
     W: Wrap,
 {
+    mount_scoped_resource::<M, _, _, _>(cfg, scope_prefix, handler, wrap, std::convert::identity);
+}
+
+/// Mounts a catalog resource with middleware that runs before the request is deserialized.
+pub fn mount_scoped_resource<M, H, W, R>(
+    cfg: &mut web::ServiceConfig,
+    scope_prefix: &str,
+    handler: H,
+    wrap: W,
+    configure: impl FnOnce(actix_web::Resource) -> R,
+) where
+    M: MethodSpec + 'static,
+    M::Req: 'static,
+    H: Handle<M>,
+    W: Wrap,
+    R: HttpServiceFactory + 'static,
+{
     let full = format!("{}{}", M::SURFACE.prefix(), M::PATH);
     let path = full
         .strip_prefix(scope_prefix)
@@ -118,9 +138,9 @@ where
         .expect("route registry poisoned")
         .insert((M::SURFACE, M::ID));
     let has_body = !matches!(M::METHOD, HttpMethod::Get | HttpMethod::Delete);
-    cfg.route(
-        &path,
-        actix_method(M::METHOD).to(move |req: HttpRequest, body: web::Bytes| {
+    let resource = web::resource(path)
+        .guard(guard::Method(actix_method(M::METHOD)))
+        .route(web::route().to(move |req: HttpRequest, body: web::Bytes| {
             let handler = handler.clone();
             let wrap = wrap.clone();
             async move {
@@ -155,6 +175,6 @@ where
                     Err(e) => e.error_response().respond_to(&req).map_into_boxed_body(),
                 }
             }
-        }),
-    );
+        }));
+    cfg.service(configure(resource));
 }

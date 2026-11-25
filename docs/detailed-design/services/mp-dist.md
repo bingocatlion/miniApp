@@ -199,6 +199,8 @@ body：`{device, sdk, dimina, os, events[{type, app_id, version_code, scene, ts,
 
 `DeviceKeyRepository::register_and_issue` 使用当前租户和宿主的有效状态锁。设备写入、换公钥时的撤销和清单签发随事务一起提交。认证域可以调用清单签发函数，清单表由分发域管理。
 
+正式路由在解析 JSON 前按原始字节验签。公钥用无填充 base64url 编码，校验长度及 Ed25519 公钥可用性。响应设置 `Cache-Control: no-store`。SDK 可将第一次注册返回的 `mp_dk_` 引用保存到本地，后续同公钥重注册及换公钥返回相同引用。
+
 ## 11. `code2session` 兼容路径
 
 `POST /v1/dist/auth/code2session{app_id, app_secret, code}`：注意此接口由**开发者服务器**调用而非宿主，因此不走 HostSignature，改为 AppSecret 认证 + `oauth_client.ip_allowlist`（非空时校验来源 IP）。

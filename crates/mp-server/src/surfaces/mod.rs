@@ -7,6 +7,8 @@
 
 pub mod console;
 pub mod credentials;
+#[cfg(feature = "diesel-backend")]
+pub mod device_registration;
 pub mod disabled;
 #[cfg(feature = "diesel-backend")]
 pub mod host_signature;
@@ -165,6 +167,7 @@ pub fn mount_all(surface: Surface, scope_prefix: &str, _cfg: &mut web::ServiceCo
     #[cfg(feature = "diesel-backend")]
     if surface == Surface::Dist {
         manifest::mount(_cfg, scope_prefix);
+        device_registration::mount(_cfg, scope_prefix);
         return;
     }
     tracing::debug!(

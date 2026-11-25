@@ -104,6 +104,8 @@ pub const ENV_ALIASES: &[(&str, &str)] = &[
     ("MP_INSTANCE_COUNT", "runtime.instance_count"),
     ("KMS_BACKEND", "kms.backend"),
     ("KMS_LOCAL_KEY_FILE", "kms.local_key_file"),
+    ("KMS_HOST_KEY_WRAP_REF", "kms.host_key_wrap_ref"),
+    ("KMS_TENANT_KEY_WRAP_REF", "kms.tenant_key_wrap_ref"),
     ("STORAGE_BACKEND", "adapters.storage.backend"),
     ("CACHE_BACKEND", "adapters.cache.backend"),
     ("REDIS_KEY_PREFIX", "redis.key_prefix"),
@@ -243,6 +245,10 @@ pub struct KmsConfig {
     pub backend: Option<String>,
     /// A binary 32-byte key file for the development backend.
     pub local_key_file: Option<PathBuf>,
+    /// KMS reference used to open host HMAC key envelopes.
+    pub host_key_wrap_ref: Option<String>,
+    /// KMS reference used to protect stable tenant derivation keys.
+    pub tenant_key_wrap_ref: Option<String>,
 }
 
 impl KmsConfig {

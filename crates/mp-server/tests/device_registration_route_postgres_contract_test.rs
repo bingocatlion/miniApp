@@ -1,0 +1,291 @@
+//! Device registration through the production API process.
+#![cfg(feature = "diesel-backend")]
+
+#[path = "support/adapter_startup.rs"]
+mod adapter_startup;
+#[path = "support/pg_test_db.rs"]
+mod pg_test_db;
+
+use std::time::Duration;
+
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use chrono::Utc;
+use diesel::{
+    connection::SimpleConnection,
+    sql_types::{Binary, Bool, Text, Uuid as SqlUuid},
+    Connection, PgConnection, QueryableByName, RunQueryDsl,
+};
+use mp_kernel::{host_key::GeneratedHostKey, identity_derivation::device_hash};
+use mp_server::security::{
+    host_signature::{sign, HostSignatureRequest},
+    kms::{KmsEnvelope, LocalKmsEnvelope},
+};
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+const PATH: &str = "/v1/dist/device:register";
+const HOST_WRAP_REF: &str = "local:device-registration-host";
+const TENANT_WRAP_REF: &str = "local:device-registration-tenant";
+
+#[derive(QueryableByName)]
+struct Check {
+    #[diesel(sql_type = Bool)]
+    ok: bool,
+}
+
+#[derive(QueryableByName)]
+struct TenantEnvelope {
+    #[diesel(sql_type = Binary)]
+    tenant_key_enc: Vec<u8>,
+}
+
+/// Constructs a signed request over the exact JSON bytes sent by the host.
+fn signed(
+    client: &reqwest::Client,
+    origin: &str,
+    host_key: &str,
+    signing_key: &[u8; 32],
+    body: &Value,
+) -> reqwest::RequestBuilder {
+    let body = serde_json::to_vec_pretty(body).unwrap();
+    let ts = Utc::now().timestamp().to_string();
+    let mac = sign(
+        signing_key,
+        &HostSignatureRequest {
+            method: "POST",
+            path: PATH,
+            query: "",
+            timestamp: &ts,
+            body: &body,
+        },
+    )
+    .unwrap();
+    client
+        .post(format!("{origin}{PATH}"))
+        .header("X-Host-Key", host_key)
+        .header("X-Host-Ts", ts)
+        .header("X-Host-Sign", mac)
+        .header("X-Tenant-Id", Uuid::nil().to_string())
+        .header("Content-Type", "application/json")
+        .body(body)
+}
+
+/// The served route validates raw signatures and input, then persists the tenant-keyed device.
+#[tokio::test]
+async fn should_be_idempotent_when_same_public_key() {
+    let initialized = adapter_startup::serving_database("device_registration_process");
+    let mut database = reqwest::Url::parse(&initialized).unwrap();
+    let admin_url = reqwest::Url::parse(&pg_test_db::server_url()).unwrap();
+    database.set_username(admin_url.username()).unwrap();
+    database.set_password(admin_url.password()).unwrap();
+    let mut owner = PgConnection::establish(database.as_str()).unwrap();
+    let role = format!("device_registration_{}", Uuid::new_v4().simple());
+    let tenant = Uuid::now_v7();
+    let host = Uuid::now_v7();
+    owner
+        .batch_execute(&format!(
+            "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
+             GRANT mp_auth_app, mp_dist_app, mp_identity_readonly TO {role};
+             GRANT SELECT ON public.__diesel_schema_migrations TO {role};
+             INSERT INTO public.tenants (id,name,domain)
+               VALUES ('{tenant}','Register','signed-device-registration.example');
+             INSERT INTO mp_identity.host_app (id,tenant_id,host_ref,name,platforms)
+               VALUES ('{host}','{tenant}','signed-register-host','Register',ARRAY['web']);"
+        ))
+        .unwrap();
+    database.set_username(&role).unwrap();
+    database.set_password(None).unwrap();
+
+    let directory = tempfile::tempdir().unwrap();
+    let kms_key = directory.path().join("kms.key");
+    std::fs::write(&kms_key, [0x53; 32]).unwrap();
+    let kms = LocalKmsEnvelope::from_file("development", &kms_key).unwrap();
+    let credential = GeneratedHostKey::generate().unwrap();
+    let signing_key =
+        mp_kernel::host_key::derive_sign_key(&credential.host_key, &credential.secret);
+    let wrapped = kms
+        .wrap(HOST_WRAP_REF, signing_key.as_slice())
+        .await
+        .unwrap();
+    diesel::sql_query(
+        "INSERT INTO mp_identity.host_app_key (host_app_id,host_key,secret_hash,sign_key_enc)
+           VALUES ($1,$2,'fixture',$3)",
+    )
+    .bind::<SqlUuid, _>(host)
+    .bind::<Text, _>(&credential.host_key)
+    .bind::<Binary, _>(&wrapped)
+    .execute(&mut owner)
+    .unwrap();
+    let settings = [
+        ("KMS_BACKEND", "local"),
+        ("KMS_LOCAL_KEY_FILE", kms_key.to_str().unwrap()),
+        ("KMS_HOST_KEY_WRAP_REF", HOST_WRAP_REF),
+        ("KMS_TENANT_KEY_WRAP_REF", TENANT_WRAP_REF),
+    ];
+    #[cfg(feature = "redis-cache")]
+    let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+    #[cfg(feature = "redis-cache")]
+    let namespace = format!("mp:register:{}:", Uuid::new_v4());
+    #[cfg(feature = "redis-cache")]
+    let settings = {
+        let mut settings = settings.to_vec();
+        settings.extend([
+            ("CACHE_BACKEND", "redis"),
+            ("REDIS_URL", redis_url.as_str()),
+            ("REDIS_KEY_PREFIX", namespace.as_str()),
+        ]);
+        settings
+    };
+    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let mut server =
+        adapter_startup::spawn_server(directory.path(), database.as_str(), port, &settings);
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(3))
+        .build()
+        .unwrap();
+    let origin = format!("http://127.0.0.1:{port}");
+    tokio::time::timeout(Duration::from_secs(12), async {
+        loop {
+            assert!(
+                server.try_wait().unwrap().is_none(),
+                "API exited during startup: {}",
+                std::fs::read_to_string(directory.path().join("stderr.log")).unwrap()
+            );
+            if client
+                .get(format!("{origin}/api/v1/health/live"))
+                .send()
+                .await
+                .is_ok_and(|response| response.status().is_success())
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("start the real distribution API");
+
+    let send = |body: &Value| signed(&client, &origin, &credential.host_key, &signing_key, body);
+    let mut body = json!({
+        "device": "fixture-native-device",
+        "platform": "web",
+        "public_key": URL_SAFE_NO_PAD.encode([0x41; 31]),
+        "sdk": "1.0"
+    });
+    let bad_request = send(&body);
+    #[cfg(feature = "redis-cache")]
+    let replay = bad_request.try_clone().unwrap();
+    let bad = bad_request.send().await.unwrap();
+    assert_eq!(bad.status().as_u16(), 400);
+    let bad: Value = bad.json().await.unwrap();
+    assert_eq!(bad["code"], 1001);
+    assert!(bad["details"]["fields"].to_string().contains("public_key"));
+    #[cfg(feature = "redis-cache")]
+    {
+        let replay = replay.send().await.unwrap();
+        assert_eq!(replay.status().as_u16(), 401);
+        let replay: Value = replay.json().await.unwrap();
+        assert_eq!(replay["code"], 3401);
+        assert_eq!(replay["details"]["reason"], "replay");
+    }
+
+    let tampered = send(&body)
+        .body("not the signed bytes")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(tampered.status().as_u16(), 401);
+    let tampered: Value = tampered.json().await.unwrap();
+    assert_eq!(tampered["code"], 3401);
+
+    let public_key =
+        hex::decode("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a").unwrap();
+    body["public_key"] = json!(URL_SAFE_NO_PAD.encode(&public_key));
+    body["platform"] = json!("unknown");
+    let bad_platform = send(&body).send().await.unwrap();
+    assert_eq!(bad_platform.status().as_u16(), 400);
+    let bad_platform: Value = bad_platform.json().await.unwrap();
+    assert_eq!(bad_platform["code"], 1001);
+    assert!(bad_platform["details"]["fields"]
+        .to_string()
+        .contains("platform"));
+
+    let before = diesel::sql_query(
+        "SELECT (SELECT count(*) FROM mp_auth.device_key) = 0
+          AND NOT EXISTS (SELECT 1 FROM public.tenants WHERE tenant_key_enc IS NOT NULL) AS ok",
+    )
+    .get_result::<Check>(&mut owner)
+    .unwrap();
+    assert!(before.ok);
+
+    body["platform"] = json!("web");
+    let first = send(&body).send().await.unwrap();
+    assert_eq!(first.status().as_u16(), 200);
+    assert_eq!(first.headers()["Cache-Control"], "no-store");
+    let first: Value = first.json().await.unwrap();
+    assert_eq!(first["code"], 0);
+    let id = first["data"]["device_key_ref"].as_str().unwrap();
+    assert!(id.starts_with("mp_dk_"));
+    assert!(first["data"]["manifest_token"]
+        .as_str()
+        .unwrap()
+        .starts_with("mpmt_"));
+    assert!(chrono::DateTime::parse_from_rfc3339(
+        first["data"]["manifest_token_expires_at"].as_str().unwrap()
+    )
+    .is_ok());
+
+    body["sdk"] = json!("1.1");
+    let again: Value = send(&body).send().await.unwrap().json().await.unwrap();
+    assert_eq!(again["code"], 0);
+    assert_eq!(again["data"]["device_key_ref"], id);
+    let tenant_envelope =
+        diesel::sql_query("SELECT tenant_key_enc FROM public.tenants WHERE id = $1")
+            .bind::<SqlUuid, _>(tenant)
+            .get_result::<TenantEnvelope>(&mut owner)
+            .unwrap();
+    let key = kms
+        .unwrap(TENANT_WRAP_REF, &tenant_envelope.tenant_key_enc)
+        .await
+        .unwrap();
+    let key: &[u8; 32] = key.as_slice().try_into().unwrap();
+    let digest = device_hash(key, "fixture-native-device");
+    let stored = diesel::sql_query(
+        "SELECT (SELECT count(*) FROM mp_auth.device_key) = 1 AND EXISTS (
+           SELECT 1 FROM mp_auth.device_key
+           WHERE tenant_id = $1 AND host_app_id = $2 AND device_hash = $3 AND public_key = $4
+             AND platform = 'web' AND sdk_version = '1.1'
+         ) AS ok",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<SqlUuid, _>(host)
+    .bind::<Binary, _>(digest.as_slice())
+    .bind::<Binary, _>(public_key)
+    .get_result::<Check>(&mut owner)
+    .unwrap();
+    assert!(stored.ok);
+
+    let replacement =
+        hex::decode("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c").unwrap();
+    body["public_key"] = json!(URL_SAFE_NO_PAD.encode(replacement));
+    let changed: Value = send(&body).send().await.unwrap().json().await.unwrap();
+    assert_eq!(changed["code"], 0);
+    assert_eq!(changed["data"]["device_key_ref"], id);
+    for registration in [first, again] {
+        let mt = registration["data"]["manifest_token"].as_str().unwrap();
+        let old_token = client
+            .get(format!("{origin}/v1/dist/apps/fixture/manifest"))
+            .query(&[("mt", mt)])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(old_token.status().as_u16(), 401);
+        let old_token: Value = old_token.json().await.unwrap();
+        assert_eq!(old_token["code"], 3404);
+        assert_eq!(old_token["details"]["reason"], "revoked");
+    }
+}

@@ -8,9 +8,10 @@ use std::{
 };
 
 use actix_web::{
-    body::EitherBody,
+    body::{EitherBody, MessageBody},
     dev::{Service, ServiceRequest, ServiceResponse, Transform},
-    web::{Bytes, BytesMut},
+    middleware::Next,
+    web::{Bytes, BytesMut, Data},
     Error, HttpMessage, HttpRequest, ResponseError,
 };
 use chrono::{DateTime, TimeDelta, Utc};
@@ -248,6 +249,29 @@ where
                     .map_into_right_body()),
             }
         })
+    }
+}
+
+/// Runs the application's host signature verifier before decoding a mounted catalog method.
+pub async fn verify_configured<B: MessageBody>(
+    mut request: ServiceRequest,
+    next: Next<B>,
+) -> Result<ServiceResponse<EitherBody<B>>, Error> {
+    let verifier = request
+        .app_data::<Data<HostSignatureMiddleware>>()
+        .map(|configured| configured.verifier.clone());
+    let authentication = match verifier {
+        Some(verifier) => verifier.authenticate(&mut request).await,
+        None => presented_signature(request.request()).and_then(|_| Err(unavailable("runtime"))),
+    };
+    match authentication {
+        Ok(body) => {
+            request.set_payload(body.into());
+            Ok(next.call(request).await?.map_into_left_body())
+        }
+        Err(error) => Ok(request
+            .into_response(error.error_response())
+            .map_into_right_body()),
     }
 }
 

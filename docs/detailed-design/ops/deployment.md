@@ -217,6 +217,8 @@ CDN：源站 `mp-packages`；签名算法以 `services/mp-dist.md` §6 为准：
 
 本地开发可用 `KMS_BACKEND=local` 和 `KMS_LOCAL_KEY_FILE=/secure/path/development-kms.key` 启用文件 KMS。密钥是恰好 32 字节的原始二进制文件，可用 `umask 077` 和 `openssl rand -out development-kms.key 32` 在仓库外的私有目录生成。保留同一文件以便重启后解开已有密文。配置也接受 `[kms]` 下的 `backend` 与 `local_key_file`，以及优先级更高的 `APP__KMS__BACKEND` 与 `APP__KMS__LOCAL_KEY_FILE`。显式设置的 `RUN_MODE` 和 `--env` 均须为 `development`，否则服务在读取密钥文件和连接依赖前退出。当前构建实现了 `local`，选择尚未接入的后端会导致启动失败。
 
+设备注册使用 `KMS_HOST_KEY_WRAP_REF` 解封宿主签名密钥，并用 `KMS_TENANT_KEY_WRAP_REF` 封装租户派生密钥。开发环境可分别用 `local:host-signing` 和 `local:tenant-derivation`，宿主签发方须用同一个宿主引用。两个字段也支持 `[kms]` 及 `APP__KMS__` 配置层。引用和相应密钥须保留，供服务重启后解封。
+
 服务通过 `security::kms::KmsEnvelope` 注入 KMS。调用 `kms.wrap("local:host-wrap", &secret).await?` 后持久化返回的密文，读取时调用 `kms.unwrap("local:host-wrap", &ciphertext).await?`。解封要求同一密钥引用，明文缓冲区在释放时清零。开发信封由版本、随机 nonce 和 AES-256-GCM 认证密文组成。
 
 ## 11. 升级与回滚

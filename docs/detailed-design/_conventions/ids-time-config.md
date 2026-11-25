@@ -13,12 +13,13 @@
 | `request_id` | UUID v7 | 原样 | 客户端生成 |
 | 不透明 token | 32 字节 CSPRNG base64url，库内只存 SHA-256 | 前缀：`mpat_` 用户 / 客户端 access、`mprt_` refresh、`mpdv_` SDK 设备会话、`mpac_` 授权码、`mpcr_` 控制台 refresh、`hk_` Host Key、`mpmt_` 清单令牌（base64url，不含需百分号编码的字符，Android 不解码 query）、`mplt_` 启动票据、`mps_` AppSecret、`mphu_` 宿主用户 token、`whsec_` webhook 密钥、`mp_ses_` IM 会话 ref | 前缀用于日志脱敏与泄露扫描（gitleaks 规则） |
 | 设备 id | 宿主生成稳定 id → 服务端只存 `device_hash = HMAC(tenant_key, "dev\0" ‖ device_id)` | — | 不存原值；`unionid` 用前缀 `"uid\0"`；IM 设备号 `im_device_id` 用前缀 `"imdev\0"`（ADR-0001） |
+| 设备密钥引用 | `device_key.id` | `mp_dk_` + 26 位大写 Crockford Base32 | 注册和设备密钥轮换返回同一引用 |
 
 `mp_kernel::ids::OpaqueToken` 负责控制台刷新、设备会话、清单、启动票据和宿主用户令牌。`generate` 使用系统随机源，`hash` 返回含前缀的完整字符串的 32 字节 SHA-256。签发方用 `hash` 生成持久化键，在授权响应边界用 `expose` 借用明文。验证方用 `presented_hash` 检查令牌族与规范编码并取得摘要。`Debug` 输出固定脱敏标记。 [Rust 示例](../../../crates/mp-kernel/src/ids.rs)
 
 `mp_kernel::identity_derivation` 使用设备 ID 的 UTF-8 字节与 UUID 的 16 字节网络序表示。`openid` 和 `unionid` 的 MAC 使用 RFC 4648 大写 Base32，取前 26 个字符后加 `o_` 或 `u_`。固定测试向量见 [Rust 实现](../../../crates/mp-kernel/src/identity_derivation.rs)。
 
-`mp_kernel::ids::PublicIdKind` 为终端用户和宿主生成前缀加 26 位大写 Crockford Base32 的引用。解码要求前缀、长度与字符集匹配，并拒绝超出 128 位的值。对外 JSON 中的 `user_ref` 使用此格式，解码结果还须进入原有租户授权检查。 [Rust 示例](../../../crates/mp-kernel/src/ids.rs)
+`mp_kernel::ids::PublicIdKind` 为终端用户、宿主和设备密钥生成前缀加 26 位大写 Crockford Base32 的引用。解码要求前缀、长度与字符集匹配，并拒绝超出 128 位的值。对外 JSON 中的 `user_ref` 使用此格式，解码结果还须进入原有租户授权检查。 [Rust 示例](../../../crates/mp-kernel/src/ids.rs)
 
 ## 2. 时间
 
