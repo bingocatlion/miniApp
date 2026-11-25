@@ -15,10 +15,16 @@ use diesel::{
     sql_types::{Binary, Bool, Text, Uuid as SqlUuid},
     Connection, PgConnection, QueryableByName, RunQueryDsl,
 };
-use mp_kernel::{host_key::GeneratedHostKey, identity_derivation::device_hash};
-use mp_server::security::{
-    host_signature::{sign, HostSignatureRequest},
-    kms::{KmsEnvelope, LocalKmsEnvelope},
+use mp_kernel::{host_key::GeneratedHostKey, identity_derivation::device_hash, ids::PublicIdKind};
+use mp_server::{
+    repository::diesel_impl::{
+        device_key::DeviceScope,
+        device_session::{DeviceSessionProof, DeviceSessionRepository},
+    },
+    security::{
+        host_signature::{sign, HostSignatureRequest},
+        kms::{KmsEnvelope, LocalKmsEnvelope},
+    },
 };
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -117,6 +123,7 @@ async fn should_be_idempotent_when_same_public_key() {
     .execute(&mut owner)
     .unwrap();
     let settings = [
+        ("MP_ROLE", "api,auth"),
         ("KMS_BACKEND", "local"),
         ("KMS_LOCAL_KEY_FILE", kms_key.to_str().unwrap()),
         ("KMS_HOST_KEY_WRAP_REF", HOST_WRAP_REF),
@@ -238,6 +245,42 @@ async fn should_be_idempotent_when_same_public_key() {
         first["data"]["manifest_token_expires_at"].as_str().unwrap()
     )
     .is_ok());
+    let device = Uuid::from_u128(PublicIdKind::DeviceKey.decode(id).unwrap());
+    let user = Uuid::now_v7();
+    let user_ref = PublicIdKind::EndUser.encode(user.as_u128());
+    owner
+        .batch_execute(&format!(
+            "INSERT INTO mp_auth.mp_user (id,tenant_id,user_ref,source)
+               VALUES ('{user}','{tenant}','{user_ref}','native');
+             UPDATE mp_auth.device_key SET user_id = '{user}' WHERE id = '{device}';"
+        ))
+        .unwrap();
+    let session = DeviceSessionRepository::issue(
+        &mut owner,
+        DeviceScope {
+            tenant_id: tenant,
+            host_app_id: host,
+        },
+        DeviceSessionProof {
+            device_key_id: device,
+            public_key: public_key.as_slice().try_into().unwrap(),
+            host_session_id: None,
+        },
+        Utc::now(),
+    )
+    .unwrap();
+    let current_session = || {
+        client.get(format!("{origin}/oauth2/session")).header(
+            "Authorization",
+            format!("Device {}", session.token.expose()),
+        )
+    };
+    let current = current_session().send().await.unwrap();
+    let current_status = current.status().as_u16();
+    let current: Value = current.json().await.unwrap();
+    assert_eq!(current_status, 200, "{current}");
+    assert_eq!(current["data"]["user_ref"], user_ref);
+    assert!(!current.to_string().contains(&user.to_string()));
 
     body["sdk"] = json!("1.1");
     let again: Value = send(&body).send().await.unwrap().json().await.unwrap();
@@ -275,6 +318,10 @@ async fn should_be_idempotent_when_same_public_key() {
     let changed: Value = send(&body).send().await.unwrap().json().await.unwrap();
     assert_eq!(changed["code"], 0);
     assert_eq!(changed["data"]["device_key_ref"], id);
+    let old_session = current_session().send().await.unwrap();
+    assert_eq!(old_session.status().as_u16(), 401);
+    let old_session: Value = old_session.json().await.unwrap();
+    assert_eq!(old_session["code"], 3414);
     for registration in [first, again] {
         let mt = registration["data"]["manifest_token"].as_str().unwrap();
         let old_token = client

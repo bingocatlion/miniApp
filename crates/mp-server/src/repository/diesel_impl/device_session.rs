@@ -112,6 +112,15 @@ impl DeviceSessionRepository {
         else {
             return Ok(None);
         };
+        Self::lookup_digest(conn, &digest, now)
+    }
+
+    /// Resolves a prevalidated bearer digest against current session authority.
+    pub fn lookup_digest(
+        conn: &mut PgConnection,
+        digest: &[u8; 32],
+        now: DateTime<Utc>,
+    ) -> Result<Option<DeviceSessionBinding>, RepositoryError> {
         let rows = diesel::sql_query("SELECT * FROM mp_auth.resolve_device_session($1, $2)")
             .bind::<Binary, _>(digest.as_slice())
             .bind::<Timestamptz, _>(now)

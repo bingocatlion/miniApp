@@ -63,6 +63,7 @@
 - [x] 6.2 实现 `device_hash`、`openid`、`unionid` 派生（`dev\0`/`oid\0`/`uid\0` 域分隔、`o_`/`u_` + 26 base32）与 `openid_mapping`、`unionid_mapping` 首次写入；验证：L0 golden 向量与 `should_differ_across_domain_prefixes`、L1 反查表幂等用例通过
   - 2026-11-25 HMAC golden 向量经独立计算核对。受限 PG17 的四路并发仅保存一行，反查受租户、目标和用户状态约束，历史标识继续有效。
 - [ ] 6.3 实现 `mp_usr_` `user_ref` 编解码并在所有对外 DTO 中替换内部 uuid；验证：L0 往返测试与 L2 响应体断言不含 uuid 原文
+  - 2026-11-25 编解码和会话查询响应通过固定向量及实际 API 契约。会话签发和其他公开 DTO 随对应路由继续验收。
 
 ## 7. 设备注册与设备会话（第 7–8 周，BE2）
 
@@ -72,11 +73,12 @@
   - 受限 PG17 登录的七项 CT-31 契约通过。覆盖只存摘要、首签和轮换随调用事务回滚、最多七天并存、同时间签发顺序、并发轮换、精确到期以及宿主和设备撤销。点查按单一摘要解析状态，HTTP 鉴权与签名接线在 11.1 和 11.7 跟踪。
 - [x] 7.3 实现 `dist.device.register`（公钥与 platform 校验、三分支 upsert、同事务签发首个清单令牌）；验证：L2 `should_be_idempotent_when_same_public_key` 与 1001 用例通过
   - 2026-11-25 正式 API 进程与受限 PG17 登录验证首签、同公钥重试、公钥替换、错误字段 1001、原始正文验签及设备 HMAC 持久化。真实 Redis 验证原请求重放返回 3401。
-- [ ] 7.4 实现换公钥分支：原地更新、`user_id=NULL`、R4 令牌动作；验证：L2 `should_revoke_tokens_when_public_key_changes` 断言旧设备会话 3414、旧清单令牌 3404 `revoked`
-  - PG17 已验证旧设备会话不可解析、新令牌绑定同一设备。正式清单 HTTP 对两枚旧令牌均返回 3404 `revoked`。设备会话 HTTP 的 3414 留待 7.7 验收。
+- [x] 7.4 实现换公钥分支：原地更新、`user_id=NULL`、R4 令牌动作；验证：L2 `should_revoke_tokens_when_public_key_changes` 断言旧设备会话 3414、旧清单令牌 3404 `revoked`
+  - 实际注册、清单及会话 HTTP 链路确认换钥原地更新，同一设备获得新清单令牌，旧设备会话返回 3414，两枚旧清单令牌均返回 3404 `revoked`。
 - [ ] 7.5 实现 `oauth.device.challenge`（Redis `mp:devch:{challenge}` 60s、`device_unknown` 3400）；验证：L2 跨宿主设备用例返回 3400
 - [ ] 7.6 实现 `oauth.device.session`（Ed25519 校验 `challenge ‖ issuer`、GETDEL 一次性、3411 reason、`mpdv_` 24h）；验证：L2 挑战重用、61 秒超时、签名错误三个用例通过
-- [ ] 7.7 实现 `DeviceSession` 中间件（3414：吊销 / 过期 / 设备吊销 / 宿主会话失效）与 `oauth.session.me`；验证：L2 `should_return_3414_when_session_expired_by_1s` 通过
+- [x] 7.7 实现 `DeviceSession` 中间件（3414：吊销 / 过期 / 设备吊销 / 宿主会话失效）与 `oauth.session.me`；验证：L2 `should_return_3414_when_session_expired_by_1s` 通过
+  - 认证面以请求摘要查询 PostgreSQL 当前状态并注入已验证上下文。定时钟 HTTP 用例验证到期前一秒成功、到期后一秒返回 3414。换钥、设备和已关联宿主会话吊销通过实际接口及 PG17 契约。
 - [ ] 7.8 绑定用户时检查 `max_devices_per_user`（不计本设备）→ 1206；验证：L2 第 11 台设备 1206 与已绑定设备续期成功两个用例通过
 
 ## 8. 宿主会话与终端用户映射（第 8 周，BE2）

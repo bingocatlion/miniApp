@@ -43,6 +43,12 @@ SDK 首次启动 `dist.device:register`（`mp-dist.md` §10）登记 Ed25519 公
 
 `DeviceSessionRepository::issue` 在设备行锁下复核已验签的公钥和宿主范围。24 小时会话按 `created_at` 进入 UTC 日分区，写入 `mpdv_` 的 SHA-256 摘要。外层事务提交后才把原令牌交给客户端。`lookup` 由 `mp_auth.resolve_device_session` 按单一摘要查找当前身份，检查设备、用户及绑定宿主会话的有效状态。
 
+`GET /oauth2/session` 由认证进程提供。设备会话鉴权检查唯一的 `Authorization: Device …` 请求头，并从 PostgreSQL 当前状态注入会话上下文。吊销或过期的会话返回 3414。成功响应包含 `device_key_ref` 和 UTC 的 `expires_at`，已绑定用户时还包含 `mp_usr_` 格式的 `user_ref`。响应设置 `Cache-Control: no-store`。
+
+```sh
+curl -H "Authorization: Device ${DEVICE_SESSION}" "${AUTH_ORIGIN}/oauth2/session"
+```
+
 `DeviceKeyRepository::revoke` 将设备与其 R4 凭据在同一事务中失效，并写入一条已完成的撤销任务。返回值表示本次是否将目标设备置为已吊销。调用方可用下列方式在已认证的宿主范围内执行。
 
 ```rust,ignore

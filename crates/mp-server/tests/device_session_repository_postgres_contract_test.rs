@@ -25,6 +25,120 @@ struct Check {
     ok: bool,
 }
 
+/// Rejects a previously accepted Device credential one second past its lifetime.
+#[actix_web::test]
+async fn should_return_3414_when_session_expired_by_1s() {
+    use std::{
+        collections::BTreeSet,
+        sync::{Arc, Mutex},
+    };
+
+    use actix_web::{test, web, App};
+    use chrono::DateTime;
+    use diesel::r2d2::{ConnectionManager, Pool};
+    use mp_server::{
+        roles::Surface, surfaces, surfaces::device_session::DeviceSessionVerifier, worker::Clock,
+    };
+    use serde_json::Value;
+
+    struct TestClock(Mutex<DateTime<Utc>>);
+
+    impl Clock for TestClock {
+        /// Returns the instant selected by the request fixture.
+        fn now(&self) -> DateTime<Utc> {
+            *self.0.lock().unwrap()
+        }
+    }
+
+    let url = pg_test_db::fresh_database_url("device_session_http_expiry");
+    let mut owner = PgConnection::establish(&url).unwrap();
+    let tenant_id = Uuid::now_v7();
+    let host_app_id = Uuid::now_v7();
+    let device_key_id = Uuid::now_v7();
+    let role = format!("device_session_expiry_{}", Uuid::new_v4().simple());
+    owner
+        .batch_execute(&format!(
+            "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD 'local_expiry_fixture';
+         GRANT mp_auth_app TO {role};
+         INSERT INTO public.tenants (id,name,domain)
+           VALUES ('{tenant_id}','Expiry','device-session-expiry.example');
+         INSERT INTO mp_identity.host_app (id,tenant_id,host_ref,name,platforms)
+           VALUES ('{host_app_id}','{tenant_id}','expiry-host','Expiry',ARRAY['web']);
+         INSERT INTO mp_auth.device_key (id,tenant_id,host_app_id,device_hash,public_key)
+           VALUES ('{device_key_id}','{tenant_id}','{host_app_id}',
+                   decode(repeat('01',32),'hex'),decode(repeat('02',32),'hex'));"
+        ))
+        .unwrap();
+    let issued = DeviceSessionRepository::issue(
+        &mut owner,
+        DeviceScope {
+            tenant_id,
+            host_app_id,
+        },
+        DeviceSessionProof {
+            device_key_id,
+            public_key: &[2; 32],
+            host_session_id: None,
+        },
+        Utc.timestamp_micros(Utc::now().timestamp_micros()).unwrap(),
+    )
+    .unwrap();
+    let mut restricted = reqwest::Url::parse(&url).unwrap();
+    restricted.set_username(&role).unwrap();
+    restricted
+        .set_password(Some("local_expiry_fixture"))
+        .unwrap();
+    let pool = Pool::builder()
+        .max_size(2)
+        .build(ConnectionManager::new(restricted.as_str()))
+        .unwrap();
+    let clock = Arc::new(TestClock(Mutex::new(
+        issued.expires_at - Duration::seconds(1),
+    )));
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(DeviceSessionVerifier::new(
+                pool,
+                clock.clone(),
+            )))
+            .configure(|cfg| {
+                surfaces::configure(
+                    cfg,
+                    &BTreeSet::from([Surface::OAuth]),
+                    &surfaces::SurfaceChains::offline(),
+                    surfaces::mount_all,
+                );
+            }),
+    )
+    .await;
+    let token = format!("Device {}", issued.token.expose());
+    let request = || {
+        test::TestRequest::get()
+            .uri("/oauth2/session")
+            .insert_header(("Authorization", token.as_str()))
+    };
+    let active = test::call_service(&app, request().to_request()).await;
+    assert_eq!(active.status().as_u16(), 200);
+    assert_eq!(active.headers().get("Cache-Control").unwrap(), "no-store");
+    let active: Value = test::read_body_json(active).await;
+    assert!(active["data"].get("user_ref").is_none());
+    assert!(!active.to_string().contains(&device_key_id.to_string()));
+
+    let duplicate = request()
+        .append_header(("Authorization", token.as_str()))
+        .to_request();
+    let duplicate = test::call_service(&app, duplicate).await;
+    assert_eq!(duplicate.status().as_u16(), 401);
+    let duplicate: Value = test::read_body_json(duplicate).await;
+    assert_eq!(duplicate["code"], 3414);
+
+    *clock.0.lock().unwrap() = issued.expires_at + Duration::seconds(1);
+    let expired = test::call_service(&app, request().to_request()).await;
+    assert_eq!(expired.status().as_u16(), 401);
+    let expired: Value = test::read_body_json(expired).await;
+    assert_eq!(expired["code"], 3414);
+}
+
 /// Verifies hash-only storage, host isolation, expiry and live device revocation.
 #[test]
 fn should_issue_hash_only_daily_device_sessions_and_reject_revoked_devices() {

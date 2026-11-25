@@ -1125,6 +1125,16 @@ async fn main() -> std::io::Result<()> {
             .map(web::Data::new)
         })
         .transpose()?;
+    #[cfg(feature = "diesel-backend")]
+    let device_session_verifier = db_pool
+        .clone()
+        .filter(|_| served_surfaces.contains(&roles::Surface::OAuth))
+        .map(|pool| {
+            web::Data::new(surfaces::device_session::DeviceSessionVerifier::new(
+                pool,
+                Arc::new(worker::SystemClock),
+            ))
+        });
 
     let shutdown_timeout = app_config.shutdown.timeout_secs.min(15);
     let shutdown_drain = std::time::Duration::from_secs(app_config.shutdown.drain_secs);
@@ -1149,6 +1159,10 @@ async fn main() -> std::io::Result<()> {
             app = app
                 .app_data(host_verifier.clone())
                 .app_data(registration.clone());
+        }
+        #[cfg(feature = "diesel-backend")]
+        if let Some(verifier) = &device_session_verifier {
+            app = app.app_data(verifier.clone());
         }
         #[cfg(feature = "diesel-backend")]
         if let Some(runtime) = &manifest_runtime {
