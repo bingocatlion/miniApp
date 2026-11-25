@@ -15913,6 +15913,11 @@ message UkUpdate {
     UpdateP2pEndpointChangedCtor update_p2p_endpoint_changed = 162;
     UpdateP2pPeerCapabilityChangedCtor update_p2p_peer_capability_changed = 163;
     UpdateDialogStateCtor update_dialog_state = 164; // 中文说明：服务端最终会话状态快照。
+    UpdateMessageCtor update_message = 860;
+    UpdateChannelMessageCtor update_channel_message = 861;
+    UpdateQtsCtor update_qts = 862;
+    UpdateStateCtor update_state = 863;
+    UpdateConversationClearedCtor update_conversation_cleared = 864;
   }
 }
 
@@ -17386,4 +17391,609 @@ message VectorT {
   oneof kind {
     VectorTCtor vector = 1; // 中文说明：字段 vector。
   }
+}
+
+// ============================================================================
+// Message envelope v2 wire model (zymi-windows a352bf1, message-envelope.html).
+// All v2 cursors are int64 and fields named *_ms use Unix milliseconds.
+// RPC request and response messages live in message_envelope.proto.
+// ============================================================================
+
+// --------- Identity (§5) ---------
+
+enum ConversationKind {
+  CONVERSATION_KIND_UNSPECIFIED = 0;
+  CONVERSATION_KIND_DM = 1;       // user_lo < user_hi; equal for the caller's own saved messages
+  CONVERSATION_KIND_CHAT = 2;     // basic group: id
+  CONVERSATION_KIND_CHANNEL = 3;  // channel or supergroup: id
+}
+
+// Canonical conversation reference: byte-identical for every member. Text form `dm:<lo>:<hi>` | `chat:<id>` |
+// `channel:<id>`. The server rejects non-canonical references (lo > hi, caller not a member, unused fields set).
+message ConversationRef {
+  ConversationKind kind = 1;
+  int64 id = 2;       // CHAT / CHANNEL
+  int64 user_lo = 3;  // DM
+  int64 user_hi = 4;  // DM
+}
+
+// conv_seq is authoritative in PLAIN conversations. In E2EE conversations the key is (author_user_id, random_id)
+// (§5.3, §7.4): a relation's target is matched by these two fields only, and conv_seq is 0 for a message that
+// has no server sequence number (delivered over P2P only).
+message MessageKey {
+  int64 conv_seq = 1;        // assigned by the server; 0 = none (not acknowledged yet, or never sent to the server)
+  int64 author_user_id = 2;
+  int64 random_id = 3;
+}
+
+enum RelationKind {
+  RELATION_KIND_NONE = 0;
+  RELATION_KIND_REPLY = 1;
+  RELATION_KIND_EDIT = 2;
+  RELATION_KIND_DELETE = 3;
+  RELATION_KIND_REACTION = 4;
+}
+
+message MessageRelation {
+  RelationKind kind = 1;
+  MessageKey target = 2;
+  reserved 3; // forum topic root
+}
+
+enum SenderKind {
+  SENDER_KIND_UNSPECIFIED = 0;
+  SENDER_KIND_HUMAN = 1;
+  SENDER_KIND_BOT = 2;
+  SENDER_KIND_SYSTEM = 3;
+}
+
+message SendOptions {
+  bool silent = 1; // no external push and no notification sound
+}
+
+// --------- Envelope and sealed payload (§6.1, §6.2) ---------
+
+message MessageEnvelope {
+  uint32 version = 1;                     // 1
+  ConversationRef conversation = 2;
+  int64 random_id = 3;                    // non-zero, unique per (conversation, sender)
+  int64 client_ts_ms = 4;                 // informational; the server does not trust it
+  optional MessageRelation relation = 5;  // visible to the server
+  SendOptions options = 6;
+  repeated int64 mentioned_user_ids = 7;  // mention hint (at most 50); PLAIN: recomputed by the server
+  oneof payload {
+    MessageContent plain = 10;
+    SealedPayload sealed = 11;
+  }
+  // Written by the server. A client sends 0 or its own session identity.
+  int64 sender_user_id = 20;
+  int64 sender_device_id = 21;            // 0 for HTTP requests and server-internal callers
+  SenderKind sender_kind = 22;
+}
+
+// Megolm ciphertext of a SealedPlaintext. Never decrypted by the server.
+message SealedPayload {
+  string algorithm = 1;   // "zymi.megolm.v1.aes-sha2"
+  string sender_key = 2;  // sending device's Curve25519 key (base64)
+  string session_id = 3;  // Megolm session id
+  bytes ciphertext = 4;
+}
+
+// --------- Content (§6.3) ---------
+
+message MessageContent {
+  oneof kind {
+    TextContent text = 1;
+    MediaContent media = 2;
+    AgentContent agent = 3;        // server-written only
+    EditContent edit = 4;          // relation.kind = EDIT
+    ReactionContent reaction = 5;  // relation.kind = REACTION
+    DeleteContent delete = 6;      // relation.kind = DELETE
+    ServiceContent service = 7;    // server-written only
+    ForwardContent forward = 8;    // input only, PLAIN only: the server replaces it with the source content + origin
+  }
+  optional ForwardOrigin origin = 20;
+  int64 group_id = 21;                           // album
+  bool noforwards = 22;                          // PLAIN only
+  repeated int64 mentioned_user_ids = 23;        // authenticated copy of the envelope hint
+  optional ReplyQuote reply_quote = 24;
+  optional ExternalAuthor external_author = 25;  // server-written only (message bridges)
+  reserved 26; // ReplyMarkup
+}
+
+message TextContent {
+  string text = 1;                      // at most 4096 characters
+  repeated MessageEntity entities = 2;
+  bool no_link_preview = 3;
+}
+
+enum MediaType {
+  MEDIA_TYPE_UNSPECIFIED = 0;
+  MEDIA_TYPE_PHOTO = 1;
+  MEDIA_TYPE_VIDEO = 2;
+  MEDIA_TYPE_AUDIO = 3;
+  MEDIA_TYPE_VOICE = 4;
+  MEDIA_TYPE_FILE = 5;
+  MEDIA_TYPE_STICKER = 6;
+  MEDIA_TYPE_ANIMATION = 7;
+  MEDIA_TYPE_LOCATION = 8;
+  MEDIA_TYPE_CONTACT = 9;
+  MEDIA_TYPE_CUSTOM = 10;
+}
+
+message MediaContent {
+  MediaType type = 1;
+  string caption = 2;                           // at most 1024 characters
+  repeated MessageEntity caption_entities = 3;
+  optional FileRef file = 4;
+  optional FileRef thumbnail = 5;
+  optional MediaAttributes attributes = 6;
+  optional GeoPoint geo = 7;                    // LOCATION
+  optional ContactCard contact = 8;             // CONTACT
+  optional CustomMedia custom = 9;              // CUSTOM
+}
+
+message FileRef {
+  string file_id = 1;        // as returned by upload.* / file.*
+  int64 size = 2;
+  string mime_type = 3;
+  optional FileKey key = 4;  // only inside a sealed payload: the attachment is encrypted by the client
+  int64 expires_at_ms = 5;   // when the server deletes an E2EE attachment (§15.9); 0 = it does not expire
+}
+
+// AES-256-CTR; sha256 is the hash of the ciphertext.
+message FileKey {
+  bytes key = 1;
+  bytes iv = 2;
+  bytes sha256 = 3;
+}
+
+message MediaAttributes {
+  int32 width = 1;
+  int32 height = 2;
+  int32 duration_ms = 3;
+  string file_name = 4;
+  bytes waveform = 5;
+}
+
+message ContactCard {
+  string phone = 1;
+  string first_name = 2;
+  string last_name = 3;
+  int64 user_id = 4;
+}
+
+// "zymi.todo" / "zymi.feed" / "zymi.video_stream"; data is at most 16 KiB.
+message CustomMedia {
+  string type = 1;
+  bytes data = 2;
+}
+
+enum AgentTurnState {
+  AGENT_TURN_STATE_UNSPECIFIED = 0;
+  AGENT_TURN_STATE_STREAMING = 1;
+  AGENT_TURN_STATE_WAITING = 2;
+  AGENT_TURN_STATE_FINAL = 3;
+  AGENT_TURN_STATE_FAILED = 4;
+  AGENT_TURN_STATE_CANCELLED = 5;
+}
+
+// One agent turn (conversation-model.html §5.1). Written only by the server-side executor.
+message AgentContent {
+  string run_id = 1;
+  int64 bot_user_id = 2;
+  AgentTurnState state = 3;
+  repeated AgentBlock blocks = 4;
+  string fallback_text = 5;             // search, push preview, external bridges
+  int32 revision = 6;
+  optional AgentRunError error = 7;     // state = FAILED
+  optional AgentUsageBrief usage = 8;   // trimmed per reader by the server
+  bool reply_optional = 9;
+}
+
+// One visible block of an agent turn. P1 defines the minimal set AgentContent needs: the block id and the text
+// block. The other block kinds of conversation-model.html §5.1 keep their oneof numbers and are added with the
+// agent runtime (Z1): reasoning = 11, steps = 12, ask = 13, choice = 14, card = 15, artifact = 16, page = 17,
+// chart = 18, subagent = 19, child_bot = 20, cloud_agent = 21, computer = 22, skill_draft = 23, connect = 24,
+// call = 25, meta = 26, bot_message = 27.
+message AgentBlock {
+  string block_id = 1; // stable within one turn
+  oneof kind {
+    AgentTextBlock text = 10;
+  }
+}
+
+// Markdown text with inline entities.
+message AgentTextBlock {
+  string text = 1;
+  repeated MessageEntity entities = 2;
+}
+
+// P1 choice (the design names the content, not the fields): kind is an open string (key / credit / rate / auth /
+// model / context / output …), message is the redacted text shown to the reader.
+message AgentRunError {
+  string kind = 1;
+  string message = 2;
+}
+
+// P1 choice (the design says "tokens / cost"): token counts and the cost in micro-units, like
+// ZymiCostRow.amount_micros.
+message AgentUsageBrief {
+  int64 input_tokens = 1;
+  int64 output_tokens = 2;
+  int64 cost_micros = 3;
+}
+
+// Whole-content replacement; content is text / media / agent only.
+message EditContent {
+  MessageContent content = 1;
+}
+
+message ReactionContent {
+  string emoji = 1;
+  bool remove = 2;
+}
+
+// Delete for everyone.
+message DeleteContent {
+}
+
+message ServiceContent {
+  oneof action {
+    ServiceConversationCreated created = 1;
+    ServiceMemberAdded member_added = 2;
+    ServiceMemberRemoved member_removed = 3;
+    ServiceTitleChanged title_changed = 4;
+    ServicePhotoChanged photo_changed = 5;
+    ServiceMessagePinned message_pinned = 6;
+    ServiceE2eeEnabled e2ee_enabled = 7;       // its conv_seq is the last plaintext sequence number
+    ServiceScreenshotTaken screenshot_taken = 8;
+    ServiceCallEnded call_ended = 9;
+    ServiceNotification notification = 10;
+    ServiceAgentHandoff agent_handoff = 20;
+    ServiceAgentTakeover agent_takeover = 21;
+    ServiceAgentRoutineFired agent_routine_fired = 22;
+    ServiceAgentSkillTeaching agent_skill_teaching = 23;
+    ServiceAgentContextReset agent_context_reset = 24;
+    ServiceAgentAlert agent_alert = 25;        // a run alert for the user; replaces UpdateAgentAlert
+  }
+}
+
+message ServiceConversationCreated {
+  string title = 1;
+  repeated int64 member_user_ids = 2;
+  int64 creator_user_id = 3;
+}
+
+message ServiceMemberAdded {
+  repeated int64 user_ids = 1;
+  int64 inviter_user_id = 2;
+}
+
+// actor_user_id == user_id: the member left.
+message ServiceMemberRemoved {
+  int64 user_id = 1;
+  int64 actor_user_id = 2;
+}
+
+message ServiceTitleChanged {
+  string title = 1;
+  int64 actor_user_id = 2;
+}
+
+// No photo: the photo was removed.
+message ServicePhotoChanged {
+  optional FileRef photo = 1;
+  int64 actor_user_id = 2;
+}
+
+message ServiceMessagePinned {
+  MessageKey target = 1;
+  bool pinned = 2;
+  int64 actor_user_id = 3;
+}
+
+message ServiceE2eeEnabled {
+  int64 enabled_by_user_id = 1;
+}
+
+message ServiceScreenshotTaken {
+  int64 user_id = 1;
+}
+
+message ServiceCallEnded {
+  string call_id = 1;
+  int32 duration_s = 2;
+  int32 reason = 3;
+}
+
+message ServiceNotification {
+  string type = 1;
+  string text = 2;
+  repeated MessageEntity entities = 3;
+}
+
+enum ServicePhase {
+  SERVICE_PHASE_UNSPECIFIED = 0;
+  SERVICE_PHASE_STARTED = 1;
+  SERVICE_PHASE_ENDED = 2;
+}
+
+message ServiceAgentHandoff {
+  int64 from_bot_user_id = 1;
+  int64 to_bot_user_id = 2;
+  string text = 3;
+  int32 hop = 4;
+  string run_id = 5;
+}
+
+message ServiceAgentTakeover {
+  string space_id = 1;
+  int64 user_id = 2;
+  ServicePhase phase = 3;
+  string reason = 4;
+}
+
+message ServiceAgentRoutineFired {
+  string routine_id = 1;
+  string name = 2;
+  string run_id = 3;
+}
+
+message ServiceAgentSkillTeaching {
+  string skill_id = 1;
+  ServicePhase phase = 2;
+}
+
+message ServiceAgentContextReset {
+  int64 bot_user_id = 1;
+}
+
+enum AgentAlertKind {
+  AGENT_ALERT_KIND_UNSPECIFIED = 0;
+  AGENT_ALERT_KIND_COMPLETION = 1;
+  AGENT_ALERT_KIND_FAILURE = 2;
+  AGENT_ALERT_KIND_HELP = 3;
+  AGENT_ALERT_KIND_TAKEOVER = 4;
+}
+
+// A run alert shown to the user (conversation-model.html §5.3).
+message ServiceAgentAlert {
+  AgentAlertKind kind = 1;
+  int64 bot_user_id = 2;
+  string run_id = 3;
+  MessageKey about = 4;
+  string text = 5;
+}
+
+// Input only.
+message ForwardContent {
+  ConversationRef from = 1;
+  MessageKey source = 2;
+  bool drop_author = 3;
+  bool drop_caption = 4;
+}
+
+message ForwardOrigin {
+  ConversationRef conversation = 1;  // empty when the author was dropped
+  MessageKey source = 2;
+  int64 author_user_id = 3;
+  string author_name = 4;
+  int64 date_ms = 5;
+  bool attested = 6;                 // only the server sets it: it checked the source message
+}
+
+message ReplyQuote {
+  string text = 1;
+  int32 offset = 2;
+  repeated MessageEntity entities = 3;
+}
+
+message ExternalAuthor {
+  string provider = 1;
+  string name = 2;
+  string external_id = 3;
+}
+
+// --------- Delivered form (§6.4) ---------
+
+message StoredMessage {
+  MessageKey key = 1;                           // conv_seq assigned
+  int64 date_ms = 2;                            // server time
+  MessageEnvelope envelope = 3;                 // sender fields written by the server
+  optional MessageAnnotations annotations = 4;  // PLAIN timeline messages only
+  bool out = 5;                                 // per reader
+  bool mentioned = 6;                           // per reader
+}
+
+// Maintained by the server, PLAIN only.
+message MessageAnnotations {
+  optional MessageContent edited_content = 1;
+  int64 edit_date_ms = 2;
+  int32 revision = 3;
+  repeated ReactionSummary reactions = 4;
+  optional LinkPreview link_preview = 5;
+  bool pinned = 6;
+  int32 views = 7;      // channels
+  int32 forwards = 8;   // channels
+  int32 reply_count = 9;
+  int64 as_of_conv_seq = 10; // last relation envelope merged into these annotations (§8.2)
+}
+
+message ReactionSummary {
+  string emoji = 1;
+  int32 count = 2;
+  bool chosen = 3;                     // per reader
+  repeated int64 recent_user_ids = 4;  // at most 3
+}
+
+message LinkPreview {
+  string url = 1;
+  string site_name = 2;
+  string title = 3;
+  string description = 4;
+  optional FileRef image = 5;
+}
+
+// --------- Dialog list item (appendix A.4) ---------
+// Here and not in zymi_message.proto because UpdatesChannelDifferenceTooLongCtor carries it.
+
+
+enum ConversationPolicy {
+  CONVERSATION_POLICY_UNSPECIFIED = 0;
+  CONVERSATION_POLICY_PLAIN = 1;
+  CONVERSATION_POLICY_E2EE = 2;
+}
+
+message DialogItem {
+  ConversationRef conversation = 1;
+  ConversationPolicy policy = 2;
+  int64 top_conv_seq = 3;
+  int64 top_date_ms = 4;
+  optional StoredMessage top_message = 5;  // PLAIN only
+  int64 read_inbox_max_conv_seq = 6;
+  int64 read_outbox_max_conv_seq = 7;
+  int32 unread_count = 8;
+  int32 unread_mentions_count = 9;
+  bool unread_mark = 10;
+  bool pinned = 11;
+  int32 pinned_order = 12;
+  int32 folder_id = 13;
+  int64 mute_until = 14;
+  int64 channel_pts = 15;                  // CHANNEL; read before the channel's messages (rule P)
+  int64 info_rev = 16;                     // CHAT / CHANNEL
+  int64 e2ee_from_conv_seq = 17;           // E2EE
+  int64 cleared_up_to_conv_seq = 18;
+  optional DraftState draft = 19;          // PLAIN only
+  // E2EE conversations (§7.4): positions as hybrid logical timestamps (SealedPlaintext.hlc).
+  int64 read_inbox_max_hlc = 20;
+  int64 read_outbox_max_hlc = 21;
+  int64 cleared_up_to_hlc = 22;
+}
+
+// State data of dialog:<conv>:draft (appendix A.6); the other state data messages are in zymi_message.proto.
+message DraftState {            // dialog:<conv>:draft
+  string text = 1;
+  repeated MessageEntity entities = 2;
+  optional MessageKey reply_to = 3;
+  int64 date_ms = 4;
+}
+
+// --------- qts queue entries (§9) ---------
+
+message QtsEntry {
+  int64 qts = 1;
+  int64 date_ms = 2;
+  oneof kind {
+    StoredMessage message = 10;       // envelope of an E2EE conversation: ciphertext, or a server-written plaintext service event
+    ToDevicePayload to_device = 11;   // Olm payload: room keys, SAS, withheld, dummy
+    QtsGap gap = 12;
+    DeviceUpdate device_update = 13;  // open kind
+  }
+}
+
+message ToDevicePayload {
+  int64 sender_user_id = 1;
+  int64 sender_device_id = 2;
+  string event_type = 3;
+  bytes content = 4;
+  // The sender's e2ee.sendToDevice txn_id (§7.4). A client de-duplicates by (sending device, txn_id), so a
+  // payload that arrives over P2P and then through qts is not decrypted twice.
+  string txn_id = 5;
+}
+
+// A client that does not know `type` acknowledges the entry and skips it.
+message DeviceUpdate {
+  string type = 1;
+  bytes data = 2;
+}
+
+enum QtsGapReason {
+  QTS_GAP_REASON_UNSPECIFIED = 0;
+  QTS_GAP_REASON_EXPIRED = 1;
+  QTS_GAP_REASON_OVERFLOW = 2;
+  QTS_GAP_REASON_DEVICE_RESET = 3;
+}
+
+message QtsGap {
+  QtsGapReason reason = 1;
+  repeated ConversationGap conversations = 2;  // at most 200
+  bool truncated = 3;                          // more than 200: mark every E2EE conversation
+  int32 lost_to_device = 4;
+  bool open = 5;                               // OVERFLOW: the gap continues until the conversation's next message
+  int64 sender_user_id = 6;                    // non-zero: only this sender's entries were blocked (sender quota)
+  bool to_device = 7;                          // OVERFLOW: the blocked class is to-device
+}
+
+message ConversationGap {
+  ConversationRef conversation = 1;
+  int64 from_conv_seq = 2;
+  int64 to_conv_seq = 3;
+  int32 count = 4;
+}
+
+// --------- seq queue entries (§10.3) ---------
+
+message StateEntry {
+  int64 seq = 1;
+  string entity_key = 2;
+  bool removed = 3;         // tombstone
+  optional bytes data = 4;  // final data: protobuf bytes for the entity key; absent = pointer
+  int64 rev = 5;
+}
+
+// --------- Sync positions and key counts (§10.4, §10.5) ---------
+
+// date has the unit of UpdatesStateCtor.date (Unix seconds).
+message SyncState {
+  int64 pts = 1;
+  int64 seq = 2;
+  int64 qts = 3;
+  int64 date = 4;
+}
+
+// One-time key inventory for one algorithm.
+message E2eeOneTimeKeyCount {
+  string algorithm = 1;
+  int32 count = 2;
+}
+
+message E2eeKeyCounts {
+  repeated E2eeOneTimeKeyCount one_time_key_counts = 1;
+  repeated string unused_fallback_key_algorithms = 2;
+}
+
+// --------- Updates (UkUpdate.kind 860–864, §7.2) ---------
+
+// Any accepted envelope of a PLAIN DM / CHAT conversation. Account pts +1.
+message UpdateMessageCtor {
+  StoredMessage message = 1;
+  int64 pts = 2;
+  int32 pts_count = 3;
+}
+
+// Any accepted envelope of a CHANNEL conversation. Channel pts +1.
+message UpdateChannelMessageCtor {
+  StoredMessage message = 1;
+  int64 pts = 2;
+  int32 pts_count = 3;
+}
+
+// One qts entry of one device.
+message UpdateQtsCtor {
+  QtsEntry entry = 1;
+}
+
+// One state entry. Account seq +1.
+message UpdateStateCtor {
+  StateEntry entry = 1;
+}
+
+// The caller cleared a conversation on another device. Account pts +1.
+message UpdateConversationClearedCtor {
+  ConversationRef conversation = 1;
+  int64 up_to_conv_seq = 2;
+  int64 pts = 3;
+  int32 pts_count = 4;
+  int64 up_to_hlc = 5; // E2EE conversations (§7.4); PLAIN conversations use up_to_conv_seq
 }

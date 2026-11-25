@@ -110,6 +110,7 @@ web-sys = { version = "0.3", features = [
 ] }
 
 [dev-dependencies]
+prost-types = "0.12"
 tokio-test = "0.4"
 proptest = "1.4"
 tempfile = "3.8"

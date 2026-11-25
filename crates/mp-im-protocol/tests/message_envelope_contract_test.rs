@@ -1,0 +1,152 @@
+use mp_im_protocol::protocol::{
+    message_content, message_envelope, MessagesSendRequest, UpdatesStateCtor,
+};
+use prost::Message;
+use prost_types::field_descriptor_proto::{Label, Type};
+use prost_types::{DescriptorProto, EnumDescriptorProto, FieldDescriptorProto, FileDescriptorSet};
+
+const SCHEMA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/im-protocol-descriptor.bin"));
+
+/// Finds a top-level message in the schema used to generate the production Rust types.
+fn message<'a>(schema: &'a FileDescriptorSet, name: &str) -> &'a DescriptorProto {
+    schema
+        .file
+        .iter()
+        .flat_map(|file| &file.message_type)
+        .find(|message| message.name() == name)
+        .unwrap_or_else(|| panic!("missing message {name}"))
+}
+
+/// Finds a top-level enum in the production schema.
+fn proto_enum<'a>(schema: &'a FileDescriptorSet, name: &str) -> &'a EnumDescriptorProto {
+    schema
+        .file
+        .iter()
+        .flat_map(|file| &file.enum_type)
+        .find(|proto_enum| proto_enum.name() == name)
+        .unwrap_or_else(|| panic!("missing enum {name}"))
+}
+
+/// Checks field presence, tag and descriptor type.
+fn field<'a>(
+    message: &'a DescriptorProto,
+    name: &str,
+    number: i32,
+    wire_type: Type,
+) -> &'a FieldDescriptorProto {
+    let field = message
+        .field
+        .iter()
+        .find(|field| field.name() == name)
+        .unwrap_or_else(|| panic!("missing field {}.{name}", message.name()));
+    assert_eq!(field.number(), number, "{}.{name}", message.name());
+    assert_eq!(field.r#type(), wire_type, "{}.{name}", message.name());
+    field
+}
+
+/// Verifies compatibility-critical numbers, discriminators and cursor widths.
+#[test]
+fn envelope_v2_adds_wire_contract_without_retyping_legacy_cursors() {
+    let schema = FileDescriptorSet::decode(SCHEMA).expect("valid production descriptor");
+    let methods = proto_enum(&schema, "ApiMethodId");
+    for (name, number) in [
+        ("API_MESSAGES_SENDMESSAGE", 1415369050),
+        ("API_UPDATES_GETSTATE", -304838614),
+        ("API_MESSAGES_SEND", 820001),
+        ("API_MESSAGES_GET_INBOX", 820002),
+        ("API_MESSAGES_ACK_INBOX", 820003),
+    ] {
+        let value = methods.value.iter().find(|value| value.name() == name);
+        assert_eq!(value.map(|value| value.number()), Some(number), "{name}");
+    }
+
+    let update = message(&schema, "UkUpdate");
+    for (name, tag, ctor) in [
+        ("update_message", 860, "UpdateMessageCtor"),
+        ("update_channel_message", 861, "UpdateChannelMessageCtor"),
+        ("update_qts", 862, "UpdateQtsCtor"),
+        ("update_state", 863, "UpdateStateCtor"),
+        (
+            "update_conversation_cleared",
+            864,
+            "UpdateConversationClearedCtor",
+        ),
+    ] {
+        let constructor = field(update, name, tag, Type::Message);
+        assert_eq!(constructor.type_name(), format!(".im.protocol.{ctor}"));
+        assert_eq!(constructor.oneof_index, Some(0));
+    }
+
+    let envelope = message(&schema, "MessageEnvelope");
+    for (tag, name) in [(10, "plain"), (11, "sealed")] {
+        let payload = field(envelope, name, tag, Type::Message);
+        let index = payload.oneof_index.expect("payload discriminator");
+        assert_eq!(envelope.oneof_decl[index as usize].name(), "payload");
+    }
+    let send = message(&schema, "MessagesSendRequest");
+    assert_eq!(
+        field(send, "envelopes", 1, Type::Message).label(),
+        Label::Repeated
+    );
+    assert_eq!(
+        field(send, "e2ee", 2, Type::Message).type_name(),
+        ".im.protocol.E2eeSendContext"
+    );
+
+    let state = message(&schema, "SyncState");
+    let old_state = message(&schema, "UpdatesStateCtor");
+    for (name, tag, old_tag) in [("pts", 1, 1), ("seq", 2, 4), ("qts", 3, 2)] {
+        field(state, name, tag, Type::Int64);
+        field(old_state, name, old_tag, Type::Int32);
+    }
+    field(message(&schema, "MessageKey"), "conv_seq", 1, Type::Int64);
+    field(
+        message(&schema, "MessagesGetInboxRequest"),
+        "after_qts",
+        1,
+        Type::Int64,
+    );
+    field(
+        message(&schema, "MessagesGetInboxResponse"),
+        "covered_qts",
+        2,
+        Type::Int64,
+    );
+    field(
+        message(&schema, "MessagesAckInboxRequest"),
+        "max_qts",
+        1,
+        Type::Int64,
+    );
+}
+
+/// Checks both decoding and encoding against bytes produced by the independent protoc compiler.
+#[test]
+fn upstream_envelope_and_legacy_state_bytes_round_trip() {
+    // a352bf1 `zymi_message.proto`: canonical DM 101–102, a random_id above u32 and text "hi".
+    let send_bytes = hex::decode("0a180801120608011865206618808080801052060a040a026869").unwrap();
+    let request = MessagesSendRequest::decode(send_bytes.as_slice()).unwrap();
+    let [envelope] = request.envelopes.as_slice() else {
+        panic!("expected a one-message batch");
+    };
+    let conversation = envelope.conversation.as_ref().unwrap();
+    assert_eq!((conversation.user_lo, conversation.user_hi), (101, 102));
+    assert_eq!(envelope.random_id, 1_i64 << 32);
+    let Some(message_envelope::Payload::Plain(content)) = &envelope.payload else {
+        panic!("expected a plaintext envelope");
+    };
+    let Some(message_content::Kind::Text(text)) = &content.kind else {
+        panic!("expected text content");
+    };
+    assert_eq!(text.text, "hi");
+    assert_eq!(request.encode_to_vec(), send_bytes);
+
+    // miniApp f51ae2a: the original UpdatesStateCtor remains a readable, identical wire body.
+    let state_bytes = hex::decode("087b10041880e9f6b80620072803").unwrap();
+    let state = UpdatesStateCtor::decode(state_bytes.as_slice()).unwrap();
+    assert_eq!(
+        (state.pts, state.qts, state.date, state.seq),
+        (123, 4, 1_730_000_000, 7)
+    );
+    assert_eq!(state.encode_to_vec(), state_bytes);
+}

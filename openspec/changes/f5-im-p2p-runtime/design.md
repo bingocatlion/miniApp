@@ -21,7 +21,7 @@
 **Non-Goals:**
 - 客服 / 通知会话、`/v1/open/im/messages:send`、`/v1/open/notify:send`、审核钩子、`im_tier` 与月配额（MVP5）；`mp_im.miniapp_bot` 与 `mp_im.session` 只建表不使用。
 - 群组、频道、媒体消息、已读回执（MVP5 / `im-group`）。
-- E2EE 实现：只保证 `encryption_mode ≠ 0` 被拒（TP-2 的字段显式化）。
+- E2EE 实现：首批信封携带兼容的 sealed 定义，启用前继续拒绝加密发送。
 - 运营后台实时窗（`admin.realtime.credentials.issue`，MVP5）。
 
 ## Decisions
@@ -87,6 +87,14 @@
 - 设备 token（7）：`admin_device_token_repository_contract_test`、`device_token_endpoint_{outbox_postgres_nats,repository_factory,repository_postgres,repository_scylla,sql_schema}_contract_test`、`device_token_repository_factory_contract_test`。
 - 其他（2）：`messages_received_queue_handler_test`、`dialog_repository_postgres_contract_test`。
 - 另外移植：P2P 8 个（`p2p_call_handler_test`、`p2p_mailbox_{handler,memory,postgres,quota_cleanup,schema_contract}_test`、`p2p_peer_{handler,memory}_test`），以及 `authorization_policy_*`、`protocol_*`、`rpc_stub_inventory_contract_test`、`file_v5_protocol_rpc_test`、`moderation_report_outbox_postgres_nats_two_node_contract_test`。`*_scylla_*` 在 `im,scylla-backend` 组合 job 跑；`*_nats_*` 加 `mq-nats`。
+
+### D13. 消息信封 v2 分阶段接入
+
+- 设计来源为 zymi-windows `6e3c868` 中的 `docs/zymi-web-cloud/message-envelope.html`、`envelope-server-design.html` 和 `envelope-client-design.html`。wire 字段取自 `a352bf1`，设备同步的参考实现始于 `8c416d5`。
+- 协议先追加 `820001`–`820003` 和 `UkUpdate.kind` 的 `860`–`864`。新信封中的 `pts`、`seq`、`qts`、`conv_seq` 为 64 位。旧方法号与旧更新字段在并行期保持原样。复用 wire2 Noise。
+- 先落设备 `qts`、账号 `seq` 和同步游标，再接 `getState` 首次同步与增量接续。同步读写使用当前 `ab_im` 和平台身份映射。宿主、用户和设备标识从认证会话派生，设备收件箱按租户与设备隔离。
+- 明文发送以单个对话批次作为事务边界。幂等校验、序列分配、消息和同步写入同事务完成。客户端本地原子应用消息与游标，再确认已处理的设备收件箱位置。
+- 先以宿主为单位接入明文 DM；E2EE、群组与信封 P2P 数据面随对应功能上线。数据库迁移追加列和表，保留已有租户数据。启用与回退依赖新旧客户端的真实兼容验证。
 
 ## Risks / Trade-offs
 

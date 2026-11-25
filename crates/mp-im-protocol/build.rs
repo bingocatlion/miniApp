@@ -1,4 +1,4 @@
-/// Compiles the three-layer protobuf schema (base.proto imports api.proto and types.proto).
+/// Compiles the legacy protobuf schema and the message envelope v2 RPC types.
 ///
 /// `protoc` resolution: an explicit `PROTOC` environment variable wins; otherwise the vendored
 /// binary from `protoc-bin-vendored` is used so builds do not depend on a host-installed protoc
@@ -11,6 +11,12 @@ fn main() {
         // Build scripts are single-threaded; the variable is only read by prost-build below.
         std::env::set_var("PROTOC", protoc);
     }
-    prost_build::compile_protos(&["proto/base.proto"], &["proto/"])
+    let out_dir = std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("Cargo OUT_DIR"));
+    prost_build::Config::new()
+        .file_descriptor_set_path(out_dir.join("im-protocol-descriptor.bin"))
+        .compile_protos(
+            &["proto/base.proto", "proto/message_envelope.proto"],
+            &["proto/"],
+        )
         .expect("Failed to compile protobuf files");
 }

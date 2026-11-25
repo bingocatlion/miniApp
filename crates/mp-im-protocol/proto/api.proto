@@ -427,6 +427,11 @@ enum ApiMethodId {
   API_P2P_CALLGETSTATE = 800020; // p2p.callGetState
   API_P2P_CALLGETICESERVERS = 800021; // p2p.callGetIceServers
 
+  // Message envelope v2 RPC shapes are defined in message_envelope.proto.
+  API_MESSAGES_SEND = 820001; // messages.send
+  API_MESSAGES_GET_INBOX = 820002; // messages.getInbox
+  API_MESSAGES_ACK_INBOX = 820003; // messages.ackInbox
+
   // 700001-700006 and 700101-700106: removed cross-server methods (user decision 2026-10-27); never reuse.
   reserved 700001 to 700006, 700101 to 700106;
 

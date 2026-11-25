@@ -94,6 +94,20 @@ IM 协议世界的主键是 `(app_id: i64, user_id: i64, device_id: i64)`。映�
 
 用户发来的消息（客服会话）→ webhook `im.message.received{openid, session_ref, message_ref, text}`（`mp-notify`）；开发者通过 `messages:send` 回复。
 
+## 5a. 消息信封 v2 协议
+
+Rust 服务端和 SDK 使用 `mp-im-protocol` 生成的共享类型。信封、设备收件箱条目和更新联合类型位于 `proto/types.proto`，请求与响应位于 `proto/message_envelope.proto`。字段取自 zymi-windows `a352bf1`，架构与同步设计见 `6e3c868` 的 `docs/zymi-web-cloud/`。
+
+| wire2 方法 | 方法号 | 请求 → 响应 |
+|---|---:|---|
+| `messages.send` | 820001 | `MessagesSendRequest` → `MessagesSendResponse` |
+| `messages.getInbox` | 820002 | `MessagesGetInboxRequest` → `MessagesGetInboxResponse` |
+| `messages.ackInbox` | 820003 | `MessagesAckInboxRequest` → `MessagesAckInboxResponse` |
+
+`UkUpdate.kind` 的 860–864 分别携带消息、频道消息、设备收件箱、账号状态与清除对话更新。v2 的 `pts`、`seq`、`qts`、`conv_seq` 为 64 位。F5 9.1 交付编码契约。方法启用取决于宿主身份接入、同步存储、收发事务和客户端联调。
+
+运行 `cargo run -p mp-im-protocol --example message_envelope` 可编码并读回一个明文 DM 批次，输出方法号 820001。
+
 ## 6. 内容审核钩子
 
 ```rust

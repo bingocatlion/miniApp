@@ -1,0 +1,70 @@
+syntax = "proto3";
+
+package im.protocol;
+
+import "types.proto";
+
+// Message envelope v2 RPC wire definitions (zymi-windows a352bf1).
+
+// One device of one user.
+message E2eeDeviceRef {
+  int64 user_id = 1;
+  int64 device_id = 2;
+}
+
+// ---------------------------------------------------------------------------
+// messages.send (820001)
+// ---------------------------------------------------------------------------
+
+// Filled only for sealed sends (§11).
+message E2eeSendContext {
+  int64 device_list_pos = 1;
+  int64 members_rev = 2;
+  // P2P transport (§7.4). Empty: fan out to every E2EE device of the conversation. Not empty: write delivery
+  // rows only for these devices; the sender reached the others over P2P. A repeated call with the same
+  // random_id may name other devices.
+  repeated E2eeDeviceRef only_devices = 3;
+}
+
+// The batch is atomic.
+message MessagesSendRequest {
+  repeated MessageEnvelope envelopes = 1;  // 1..30, one conversation
+  optional E2eeSendContext e2ee = 2;       // required for sealed sends
+}
+
+message SendResult {
+  MessageKey key = 1;
+  int64 date_ms = 2;
+  int64 pts = 3;
+  bool duplicate = 4;
+}
+
+message MessagesSendResponse {
+  repeated SendResult results = 1;
+}
+
+// ---------------------------------------------------------------------------
+// messages.getInbox (820002), messages.ackInbox (820003): the device's qts queue (§9.6)
+// ---------------------------------------------------------------------------
+
+message MessagesGetInboxRequest {
+  int64 after_qts = 1;
+  int32 limit = 2;      // default 100, at most 500
+}
+
+message MessagesGetInboxResponse {
+  repeated QtsEntry entries = 1;
+  int64 covered_qts = 2;
+  int64 head_qts = 3;
+  bool has_more = 4;
+  E2eeKeyCounts key_counts = 5;
+}
+
+message MessagesAckInboxRequest {
+  int64 max_qts = 1;
+}
+
+message MessagesAckInboxResponse {
+  int32 acked = 1;
+  E2eeKeyCounts key_counts = 2;
+}

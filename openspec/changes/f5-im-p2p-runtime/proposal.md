@@ -11,13 +11,13 @@
 - IM 身份：`tenant_app_id_mappings` 映射到 `host_app`，IM 账号由 `mp_user` 派生；`oauth.im.credentials` 用设备会话或用户 token 换取协议连接凭据。不保留上游独立注册登录入口。
 - 推送：APNs / FCM / Harmony Push 三通道，凭据存 `mp_identity.push_credential`，离线推送端到端送达。
 - P2P：信令经 IM 协议服务；设备证书（f3）双向认证；发现、直连、邮箱同步运行态可用。
-- 动画（服务端无对应模块）与 E2EE：E2EE 只预留协议字段 `encryption_mode`，不实现。
+- 接入 zymi-windows 消息信封 v2 补充设计。先追加兼容的 wire 定义，再接入设备同步与明文收发，完成客户端兼容验证后按宿主启用。E2EE 信封形状纳入协议，密钥管理和加密收发仍由后续能力交付。
 
 泳道与工期：BE3 第 1–14 周；第 11–14 周与 C1 联调。闸口 G3（IM 协议服务可连）、G4（两个宿主用户经平台身份完成 IM 收发、推送送达、P2P 直连）。
 
 前置条件：G3 前备齐 APNs、FCM、Harmony 推送开发者账号与测试设备。
 
-不在范围：客服会话产品、审核、租户 IM 配额、运营实时窗、群组（MVP5）；E2EE 实现（MVP5 新写）。
+不在范围：客服会话产品、审核、租户 IM 配额、运营实时窗、群组和 E2EE 运行态（MVP5）。
 
 ## Capabilities
 
@@ -32,6 +32,6 @@
 
 ## Impact
 
-- 代码：`crates/mp-im`、`crates/im-protocol`；`mp-server` 的 `im` 角色。
+- 代码：`crates/mp-im-protocol`、`mp-server` 的 `im` 角色和计划拆分的 `crates/mp-im`。
 - 依赖：Redis 必选；推送服务外部账号。
 - 依赖 f2（框架与迁移）、f3（设备会话、mp_user、设备证书）；与 f6 的 SDK im / p2p 模块联调。

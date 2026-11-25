@@ -6,6 +6,22 @@
 
 ## ADDED Requirements
 
+### Requirement: 消息信封 v2 可以与旧版协议共存
+
+服务 SHALL 保留现有方法号与字段，并追加消息信封、同步队列和三条 v2 方法的 wire 定义。新同步游标 SHALL 使用 64 位整数。客户端兼容验证通过后，服务才可向开启该能力的宿主协商 v2。
+
+#### Scenario: 新旧协议定义同时编译
+- **WHEN** SDK 与服务端以同一份描述符编译
+- **THEN** `messages.send`、`messages.getInbox` 和 `messages.ackInbox` 的方法号分别为 `820001`、`820002` 与 `820003`，旧客户端字段含义保持一致
+
+#### Scenario: 设备在断线后恢复同步
+- **WHEN** 经平台认证的设备以最近已持久化的位置恢复 v2 同步
+- **THEN** 设备仅收到其宿主与设备范围内的后续更新，并可确认已持久化的收件箱位置
+
+#### Scenario: 明文消息批次重发
+- **WHEN** 已启用 v2 的两个宿主用户之间发送明文 DM 批次并以相同 `random_id` 重试
+- **THEN** 服务返回已提交的位置，且重试不会重复生成消息或同步事件
+
 ### Requirement: IM 运行态受 feature 与角色双重门控
 `mp-server` 默认构建 MUST NOT 链接 `mp-im-protocol`；只有以 `--features im` 构建且 `MP_ROLE` 含 `im` 的实例 SHALL 在 `PROTOCOL_SERVER_PORT`（默认 8081）监听 wire2 协议服务。feature 关闭时所有 `/v1/open/im/*` 与 IM 相关路由 SHALL 统一返回 3800 `ImDisabled`。
 
