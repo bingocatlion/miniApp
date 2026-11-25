@@ -266,5 +266,33 @@ CDN：源站 `mp-packages`；签名算法以 `services/mp-dist.md` §6 为准：
 | RB-10 搜索 / 分析不可用 | A-SEARCH-DOWN、A-ANALYTICS-LAG | 降级 ILIKE / daily_snapshot；恢复后 rebuild / backfill |
 | RB-11 证书续签失败 | A-ACME-FAIL | DNS / 验证路径 / 速率限制 |
 | RB-12 时钟偏差 | A-CLOCK-SKEW | 签名窗口 ±300s 受影响；修 NTP，不回拨 |
+| RB-13 凭据撤销 | 设备会话仍有效、撤销任务积压或 IM 断连迟滞 | 按任务原因核对作用域、完成时间和通知。 [撤销手册](#rb-13-凭据撤销) |
 
 演练：PITR 每月（staging）/ 每季度（prod 隔离副本）；Redis 全失 + PG 切换 每大版本前；密钥轮换 每季度；SEV1 桌面推演 每半年。
+
+### RB-13 凭据撤销
+
+| 原因 | 生效点 | 凭据动作与恢复方式 |
+|---|---|---|
+| R2 用户封禁或删除 | 状态事务提交 | 撤销该用户的 refresh 族、访问令牌、设备会话、宿主会话和授权，清空设备绑定。解封后重新登录和授权。 |
+| R4 设备吊销或换钥 | 设备事务提交 | 撤销该设备的 refresh 族、对应访问令牌、设备会话和清单令牌。换钥时通过设备登记返回新清单令牌。 |
+| R5 宿主用户退出 | 宿主退出事务提交 | 撤销该用户在当前宿主的宿主会话及相关设备、refresh 族和访问令牌，清空绑定。已有小程序授权继续有效。 |
+| R7 租户封禁 | 暂停状态先拦截请求，worker 分批处理存量 | 撤销租户的 refresh 族、用户及客户端访问令牌、设备会话。暂停期间清单返回 3301。恢复后仍有效的原清单令牌沿用到期时间。 |
+| R8 宿主封禁 | 暂停状态先拦截请求，worker 分批处理存量 | 撤销该宿主的 refresh 族、对应访问令牌、设备会话和清单令牌。恢复宿主后原清单令牌返回撤销状态。 |
+| R1 单项授权撤销 | MVP3 | 撤销该用户对单个小程序的授权和对应凭据。 |
+| R3 小程序挂起 | MVP1 | 保留同意记录，撤销该小程序的 refresh 族及访问令牌。 |
+| R6 租户禁用 scope | MVP3 | 从同意记录中移除该 scope，撤销包含该 scope 的凭据。 |
+
+用授权只读账号在 `psql` 设置 `tenant_id` 后查看任务。以 PostgreSQL 的任务状态和凭据撤销时间判断是否生效。
+
+```sql
+SELECT id, reason, state, created_at, done_at
+FROM mp_auth.revocation_job
+WHERE tenant_id = :'tenant_id'::uuid
+ORDER BY id DESC
+LIMIT 20;
+```
+
+R7 与 R8 可在多个批次间保持 `pending`。每批最多处理 1,000 个 refresh 族，最后一批写入 `done_at`。任务长时间停在 `pending` 时检查 `oauth_revocation` 租约和 worker 日志。worker 重启后接着处理仍有效的存量族。
+
+Redis 已配置时，在部署命名空间的 `mp:revocation` 订阅可观察完成通知。通知只携带任务 ID 和原因。排查 IM 断连时以任务 ID 对照数据库。账号和令牌检查使用服务正常鉴权入口。 [认证撤销设计](../services/mp-auth.md#10-撤销链)
