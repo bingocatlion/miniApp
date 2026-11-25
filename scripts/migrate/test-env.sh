@@ -245,10 +245,38 @@ down_quiet() { docker rm -f -v "${PG_NAME}" "${REDIS_NAME}" "${NATS_NAME}" "${SC
 # down: remove this environment's containers and report.
 down() { down_quiet; log "removed ${ID}-* containers"; }
 
+# A targeted cache test does not need the PostgreSQL, object-store or MQ fixtures.
+cache_contract_only() {
+  [[ "${1:-}" == cargo && "${2:-}" == test ]] || return 1
+  shift 2
+  local arg expected_test=0 found=0
+  for arg in "$@"; do
+    if [[ "${expected_test}" == 1 ]]; then
+      [[ "${arg}" == cache_contract_test ]] || return 1
+      expected_test=0
+      found=1
+      continue
+    fi
+    case "${arg}" in
+      --test) expected_test=1 ;;
+      --test=cache_contract_test) found=1 ;;
+      --test=*|--tests|--lib|--workspace|--all-targets|--bins|--examples|--benches|--doc) return 1 ;;
+    esac
+  done
+  [[ "${found}" == 1 && "${expected_test}" == 0 ]]
+}
+
 # run -- cmd...: isolated environment for one command; exit status is the command's; teardown always runs.
 run() {
   [[ "${1:-}" == "--" ]] && shift
   [[ $# -gt 0 ]] || { echo "usage: $0 run -- <command> [args...]" >&2; exit 2; }
+  if cache_contract_only "$@"; then
+    local server="${MP_TEST_ENV_REDIS_SERVER:-redis-server}"
+    if [[ "${MP_TEST_ENV_REDIS_TOPOLOGY_DOCKER:-0}" != 1 ]] && command -v "${server}" >/dev/null && command -v redis-cli >/dev/null; then
+      exec python3 "${ROOT}/scripts/migrate/redis-topology-fixture.py" --server "${server}" -- "$@"
+    fi
+    exec python3 "${ROOT}/scripts/migrate/redis-topology-fixture.py" --docker-image "${REDIS_IMAGE}" -- "$@"
+  fi
   CHILD=""
   trap 'rc=$?; [[ -n "${CHILD}" ]] && kill "${CHILD}" 2>/dev/null; down_quiet; log "torn down ${ID}-*"; exit $rc' EXIT
   trap 'exit 130' INT
@@ -260,6 +288,16 @@ run() {
   export PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD="${PG_PASSWORD}" PGDATABASE="${PG_DB}"
   PGPORT="$(host_port "${PG_NAME}" 5432)"; export PGPORT
   export PATH="${ROOT}/scripts/migrate/test-env:${PATH}"
+  # The shared cache contract needs a real Sentinel and all cluster primaries.
+  local arg
+  for arg in "$@"; do
+    case "${arg}" in
+      cache_contract_test|--test=cache_contract_test)
+        set -- python3 "${ROOT}/scripts/migrate/redis-topology-fixture.py" --docker-image "${REDIS_IMAGE}" -- "$@"
+        break
+        ;;
+    esac
+  done
   log "running: $*"
   # Run in the background and wait, so INT/TERM reach the trap immediately (bash defers traps during a foreground
   # child); the EXIT trap then stops the child and removes the containers.

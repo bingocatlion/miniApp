@@ -3,11 +3,15 @@
 use futures_util::StreamExt;
 use redis::{
     aio::{ConnectionLike, MultiplexedConnection},
-    FromRedisValue,
+    Cmd, FromRedisValue, Pipeline, RedisFuture, Value,
 };
+#[cfg(feature = "redis-runtime")]
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::{CacheKeyspace, CachePolicyError, CacheTtl};
+#[cfg(feature = "redis-runtime")]
+use crate::redis_runtime::{CacheError, RedisConfig, UnifiedRedisClient, UnifiedRedisConnection};
 
 // Redis performs exact 64-bit increment arithmetic. Read the decimal representation for
 // the reply so Lua never rounds a counter larger than its exactly representable integer range.
@@ -30,30 +34,73 @@ return value
 /// Connects to a Redis endpoint and gives callers only scoped cache connections.
 #[derive(Clone)]
 pub struct CacheClient {
-    client: redis::Client,
+    backend: Backend,
     keys: CacheKeyspace,
 }
 
+#[derive(Clone)]
+enum Backend {
+    Standalone(redis::Client),
+    #[cfg(feature = "redis-runtime")]
+    Topology(Arc<UnifiedRedisClient>),
+}
+
 impl CacheClient {
+    /// Select the Redis topology before opening any connections.
+    #[cfg(feature = "redis-runtime")]
+    pub fn from_topology(
+        config: RedisConfig,
+        keys: CacheKeyspace,
+    ) -> Result<Self, CacheOperationError> {
+        config.validate()?;
+        Ok(Self {
+            backend: Backend::Topology(Arc::new(UnifiedRedisClient::new_lazy(config)?)),
+            keys,
+        })
+    }
+
     /// Validates a standalone endpoint and holds the namespace for each connection it opens.
     pub fn open(url: &str, keys: CacheKeyspace) -> Result<Self, CacheOperationError> {
         Ok(Self {
-            client: redis::Client::open(url)?,
+            backend: Backend::Standalone(redis::Client::open(url)?),
             keys,
         })
     }
 
     /// Connects to Redis for a batch of cache operations in the configured keyspace.
     pub async fn connect(&self) -> Result<CacheConnection, CacheOperationError> {
-        let connection = self.client.get_multiplexed_async_connection().await?;
-        Ok(CacheConnection::new(connection, self.keys.clone()))
+        let transport = match &self.backend {
+            Backend::Standalone(client) => {
+                Transport::Standalone(client.get_multiplexed_async_connection().await?)
+            }
+            #[cfg(feature = "redis-runtime")]
+            Backend::Topology(client) => match client.get_connection().await? {
+                UnifiedRedisConnection::Standalone { connection, .. } => {
+                    Transport::Standalone(connection)
+                }
+                UnifiedRedisConnection::Cluster { connection, .. } => {
+                    Transport::Cluster(connection)
+                }
+            },
+        };
+        Ok(CacheConnection::new(
+            CacheTransport(transport),
+            self.keys.clone(),
+        ))
     }
 
     /// Subscribe to an environment-scoped cache notification channel.
     pub async fn subscribe(&self, logical: &str) -> Result<CacheSubscription, CacheOperationError> {
         let channel = self.keys.key(logical)?;
-        let mut pubsub = self.client.get_async_pubsub().await?;
-        pubsub.subscribe(channel.as_str()).await?;
+        let pubsub = match &self.backend {
+            Backend::Standalone(client) => {
+                let mut pubsub = client.get_async_pubsub().await?;
+                pubsub.subscribe(channel.as_str()).await?;
+                pubsub
+            }
+            #[cfg(feature = "redis-runtime")]
+            Backend::Topology(client) => client.cache_subscription(channel.as_str()).await?,
+        };
         Ok(CacheSubscription(pubsub))
     }
 }
@@ -79,9 +126,55 @@ impl CacheSubscription {
 
 /// An established Redis connection with an environment-scoped cache API.
 #[derive(Clone)]
-pub struct CacheConnection<C = MultiplexedConnection> {
+pub struct CacheConnection<C = CacheTransport> {
     transport: C,
     keys: CacheKeyspace,
+}
+
+/// Redis transport selected by the cache client. Its underlying connection stays private.
+#[derive(Clone)]
+pub struct CacheTransport(Transport);
+
+#[derive(Clone)]
+enum Transport {
+    Standalone(MultiplexedConnection),
+    #[cfg(feature = "redis-runtime")]
+    Cluster(redis::cluster_async::ClusterConnection),
+}
+
+impl ConnectionLike for CacheTransport {
+    fn req_packed_command<'a>(&'a mut self, cmd: &'a Cmd) -> RedisFuture<'a, Value> {
+        match &mut self.0 {
+            Transport::Standalone(connection) => connection.req_packed_command(cmd),
+            #[cfg(feature = "redis-runtime")]
+            Transport::Cluster(connection) => connection.req_packed_command(cmd),
+        }
+    }
+
+    fn req_packed_commands<'a>(
+        &'a mut self,
+        pipeline: &'a Pipeline,
+        offset: usize,
+        count: usize,
+    ) -> RedisFuture<'a, Vec<Value>> {
+        match &mut self.0 {
+            Transport::Standalone(connection) => {
+                connection.req_packed_commands(pipeline, offset, count)
+            }
+            #[cfg(feature = "redis-runtime")]
+            Transport::Cluster(connection) => {
+                connection.req_packed_commands(pipeline, offset, count)
+            }
+        }
+    }
+
+    fn get_db(&self) -> i64 {
+        match &self.0 {
+            Transport::Standalone(connection) => connection.get_db(),
+            #[cfg(feature = "redis-runtime")]
+            Transport::Cluster(connection) => connection.get_db(),
+        }
+    }
 }
 
 /// Distinguishes rejected cache requests from failures to execute them.
@@ -91,6 +184,9 @@ pub enum CacheOperationError {
     Policy(#[from] CachePolicyError),
     #[error("Redis cache command failed")]
     Backend(#[from] redis::RedisError),
+    #[cfg(feature = "redis-runtime")]
+    #[error("Redis cache topology connection failed")]
+    Topology(#[from] CacheError),
 }
 
 impl<C: ConnectionLike> CacheConnection<C> {

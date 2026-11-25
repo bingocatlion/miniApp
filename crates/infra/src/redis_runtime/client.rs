@@ -10,7 +10,7 @@ use tokio::time::timeout;
 
 use redis::cluster::ClusterClient;
 use redis::sentinel::{SentinelClient, SentinelNodeConnectionInfo, SentinelServerType};
-use redis::Client;
+use redis::{Client, IntoConnectionInfo};
 
 use super::RedisMetricSink;
 use crate::redis_runtime::config::{RedisConfig, RedisMode};
@@ -254,6 +254,60 @@ impl UnifiedRedisClient {
         self.get_connection_with_optional_system_metrics(None).await
     }
 
+    /// Subscribe to regular Redis Pub/Sub after selecting a data node in the configured topology.
+    pub(crate) async fn cache_subscription(
+        &self,
+        channel: &str,
+    ) -> Result<redis::aio::PubSub, CacheError> {
+        match &self.inner {
+            InnerClient::Standalone(client) => {
+                subscribe_on(client, channel, self.config.connection_timeout()).await
+            }
+            InnerClient::Sentinel(sentinel) => {
+                let client = timeout(self.config.connection_timeout(), async {
+                    sentinel.lock().await.async_get_client().await
+                })
+                .await
+                .map_err(|_| CacheError::Timeout("Redis Sentinel discovery timed out".into()))?
+                .map_err(|error| CacheError::Sentinel(error.to_string()))?;
+                subscribe_on(&client, channel, self.config.connection_timeout()).await
+            }
+            InnerClient::Cluster(_) => {
+                // Regular Pub/Sub is broadcast by the cluster. Unlike key operations,
+                // a subscription can stay on any reachable seed without following slots.
+                let mut last_error = CacheError::Configuration("Redis cluster has no seeds".into());
+                for seed in &self.config.nodes {
+                    match self.subscribe_on_cluster_seed(seed, channel).await {
+                        Ok(subscription) => return Ok(subscription),
+                        Err(error) => last_error = error,
+                    }
+                }
+                Err(last_error)
+            }
+        }
+    }
+
+    /// Open a cluster seed for Pub/Sub using the same credentials as the cluster client.
+    async fn subscribe_on_cluster_seed(
+        &self,
+        seed: &str,
+        channel: &str,
+    ) -> Result<redis::aio::PubSub, CacheError> {
+        let mut info = seed
+            .into_connection_info()
+            .map_err(|_| CacheError::Configuration("invalid Redis cluster seed".into()))?;
+        if let Some(password) = &self.config.password {
+            let settings = info
+                .redis_settings()
+                .clone()
+                .set_password(password.as_str());
+            info = info.set_redis_settings(settings);
+        }
+        let client = Client::open(info)
+            .map_err(|_| CacheError::Configuration("invalid Redis cluster seed".into()))?;
+        subscribe_on(&client, channel, self.config.connection_timeout()).await
+    }
+
     /// 获取带 SystemMetrics 自动上报的 Redis 连接。
     pub async fn get_connection_with_system_metrics(
         &self,
@@ -386,6 +440,22 @@ impl UnifiedRedisClient {
             InnerClient::Cluster(_) => "cluster",
         }
     }
+}
+
+/// Complete the subscription handshake within the topology's connection timeout.
+async fn subscribe_on(
+    client: &Client,
+    channel: &str,
+    connect_timeout: Duration,
+) -> Result<redis::aio::PubSub, CacheError> {
+    timeout(connect_timeout, async {
+        let mut subscription = client.get_async_pubsub().await?;
+        subscription.subscribe(channel).await?;
+        Ok::<_, redis::RedisError>(subscription)
+    })
+    .await
+    .map_err(|_| CacheError::Timeout("Redis subscription timed out".into()))?
+    .map_err(|error| CacheError::Connection(error.to_string()))
 }
 
 impl std::fmt::Debug for UnifiedRedisClient {

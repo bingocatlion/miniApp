@@ -785,7 +785,27 @@ async fn main() -> std::io::Result<()> {
                 let redis_prefix = env::var("REDIS_KEY_PREFIX").ok();
                 let keys = CacheKeyspace::new(&mode, redis_prefix.as_deref())
                     .map_err(|error| std::io::Error::new(ErrorKind::InvalidInput, error))?;
-                let redis = CacheClient::open(&redis_url, keys).map_err(|_| {
+                #[cfg(feature = "redis-cache")]
+                let redis = if app_config
+                    .adapters
+                    .cache
+                    .backend
+                    .eq_ignore_ascii_case("redis")
+                {
+                    let config = mp_infra::redis_runtime::RedisConfig::from_platform_env()
+                        .map_err(|_| {
+                            std::io::Error::new(
+                                ErrorKind::InvalidInput,
+                                "invalid Redis cache topology for search indexer",
+                            )
+                        })?;
+                    CacheClient::from_topology(config, keys)
+                } else {
+                    CacheClient::open(&redis_url, keys)
+                };
+                #[cfg(not(feature = "redis-cache"))]
+                let redis = CacheClient::open(&redis_url, keys);
+                let redis = redis.map_err(|_| {
                     std::io::Error::new(
                         ErrorKind::InvalidInput,
                         "invalid REDIS_URL for search indexer",

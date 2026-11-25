@@ -150,6 +150,16 @@ jobs:
           targets=$(node scripts/test/contract-targets.mjs _postgres_contract_test)
           scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label contract-pg17 -- cargo test -p mp-server $targets
 
+  cache-topology-contract:
+    runs-on: ubuntu-24.04
+    env:
+      MP_TEST_ENV_REDIS_TOPOLOGY_DOCKER: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: Swatinem/rust-cache@v2
+      - run: scripts/migrate/test-env.sh run -- cargo test --locked -p mp-server --features redis-cache --test cache_contract_test
+
   scylla:
     runs-on: ubuntu-24.04
     strategy:

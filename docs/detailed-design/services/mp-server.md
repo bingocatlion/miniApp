@@ -275,6 +275,8 @@ Rust 缓存入口位于 `mp_infra::cache`。用 `CacheKeyspace::new("staging", N
 
 `cache.set_if_absent("mp:hostkey:hk_ABC", bytes, Some(600)).await?` 只在键不存在时写入，返回是否写入。用 `cache.expire(key, Some(90)).await?` 续期，用 `cache.increment(counter_key, Some(90)).await?` 原子递增整数并刷新过期时间。
 
+使用 `CacheClient::from_topology(RedisConfig::from_platform_env()?, keys)?` 应用平台拓扑。选用 `CACHE_BACKEND=redis` 时，搜索 worker 使用这一入口处理 Redis 墓碑。三拓扑契约可通过 `scripts/migrate/test-env.sh run -- cargo test -p mp-server --features redis-cache --test cache_contract_test` 运行。单独运行该目标时，测试环境只启动 Redis。已安装 Redis 工具时可使用本机进程，也可设置 `MP_TEST_ENV_REDIS_TOPOLOGY_DOCKER=1` 使用容器。
+
 连接拓扑、连接池和断路器由 `mp_infra::redis_runtime` 提供。原 `mp_server::cache` 路径继续导出这些类型。用 `client.get_connection_with_system_metrics(Arc::clone(&metrics)).await?` 将连接和命令指标写入服务的 `SystemMetrics` 注册表。
 
 已有 IM 状态使用 `mp_infra::redis_state`。例如，`RedisStateClient::open(url)?.connect()?.get_integer(counter_key)?` 可读取现有序列号。序列号、投递队列、配置中心和集群注册沿用各自的数据地址和生命周期。运行 `node --test scripts/test/redis-dependency-boundary.test.mjs` 可以检查工作区内 Redis SDK 的直接依赖归属。

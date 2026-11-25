@@ -2,7 +2,7 @@
 
 use std::{process::Command, time::Duration};
 
-use mp_infra::cache::{CacheClient, CacheOperationError, CachePolicyError};
+use mp_infra::cache::{CacheClient, CacheKeyspace, CacheOperationError, CachePolicyError};
 
 /// Run the workload through the cache API and inspect its physical namespace independently.
 pub async fn exercise(cache: CacheClient, prefix: &str, node_urls: &[&str]) {
@@ -120,6 +120,28 @@ pub async fn exercise(cache: CacheClient, prefix: &str, node_urls: &[&str]) {
         .unwrap();
     assert_eq!(payload, b"reload");
 
+    if node_urls.len() > 1 {
+        // The fixture's ranges send the hash tags 3, 1 and 4 to different primaries.
+        for key in ["mp:route:{3}", "mp:route:{1}", "mp:route:{4}"] {
+            connection.set(key, b"routed", Some(90)).await.unwrap();
+        }
+        // The original subscription is on the seed. Publish on another primary.
+        let keys = CacheKeyspace::new("test", Some(prefix)).unwrap();
+        let peer = CacheClient::open(node_urls[2], keys).unwrap();
+        peer.connect()
+            .await
+            .unwrap()
+            .publish(channel, b"peer")
+            .await
+            .unwrap();
+        let payload = tokio::time::timeout(Duration::from_secs(1), subscription.next_payload())
+            .await
+            .expect("cross-node notification deadline")
+            .unwrap()
+            .unwrap();
+        assert_eq!(payload, b"peer");
+    }
+
     connection.delete(plain).await.unwrap();
     connection.delete(plain).await.unwrap();
     assert_eq!(
@@ -131,7 +153,12 @@ pub async fn exercise(cache: CacheClient, prefix: &str, node_urls: &[&str]) {
     let pattern = format!("{prefix}*");
     let mut seen = 0;
     for url in node_urls {
-        for key in inspect(url, &["--scan", "--pattern", &pattern]).lines() {
+        let local = inspect(url, &["--scan", "--pattern", &pattern]);
+        assert!(
+            !local.trim().is_empty(),
+            "each fixture data node must be exercised"
+        );
+        for key in local.lines() {
             assert_ne!(ttl(url, key), -1, "cache key {key} has no expiry");
             seen += 1;
         }
@@ -144,7 +171,15 @@ pub async fn exercise(cache: CacheClient, prefix: &str, node_urls: &[&str]) {
 
 /// Inspect physical keys with the fixture CLI. Cluster redirection is enabled for keyed commands.
 fn inspect(url: &str, args: &[&str]) -> String {
-    let output = Command::new("redis-cli")
+    let mut command = match std::env::var("MP_TEST_REDIS_TOPOLOGY_CONTAINER") {
+        Ok(container) if !container.is_empty() => {
+            let mut command = Command::new("docker");
+            command.args(["exec", &container, "redis-cli"]);
+            command
+        }
+        _ => Command::new("redis-cli"),
+    };
+    let output = command
         .args(["-c", "--raw", "--no-auth-warning", "-u", url])
         .args(args)
         .output()

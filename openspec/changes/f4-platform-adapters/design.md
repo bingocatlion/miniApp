@@ -46,6 +46,8 @@ HTTP 与协议网关的 Redis 限流共享 `RedisSlidingWindow`。它按部署�
 
 条件写入与续期要求显式正数 TTL。缓存计数器每次成功递增都刷新 TTL，使用单键脚本完成。客户端在发送前把 TTL 转为可表示的毫秒截止时间。Redis 负责 64 位整数运算，从键读回的十进制值用于响应，避免 Lua 数值舍入。
 
+`CacheClient::from_topology(config, keys)` 复用统一 Redis 运行时选择 Standalone、Sentinel 主节点或 Cluster。Cluster 的键操作由驱动按槽位路由。普通发布订阅在可用种子建立订阅，由 Redis 转发到其他主节点。同一缓存契约使用三个真实拓扑，Cluster 覆盖三个主节点并校验全部测试键的 TTL。
+
 ### D-2 契约测试：按 trait 写一次、按后端工厂实例化
 
 每个 trait 一个 `tests/contract/<adapter>.rs` 测试体，函数签名 `async fn run_<adapter>_contract(factory: impl AdapterFactory)`，由 `rstest` `#[case]` 为每个已编译后端各实例化一次；外部依赖（MinIO、Redis 三模式、NATS、Typesense、Meilisearch、ClickHouse）用 f2 的 `test-env.sh run --` 随机端口容器。复用上游 `storage_parity_contract_test` 的模式。备选"每后端各写一套测试"正是上游漂移的来源，放弃。
