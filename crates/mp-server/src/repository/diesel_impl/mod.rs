@@ -29,6 +29,8 @@ mod dialog;
 #[cfg(feature = "im")] // ab_im table (ADR-0007), f2 task 6.15
 mod document;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
+pub mod envelope_inbox;
+#[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod feed_interaction;
 #[cfg(feature = "diesel-backend")]
 mod file;

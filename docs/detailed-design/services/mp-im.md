@@ -108,6 +108,8 @@ Rust 服务端和 SDK 使用 `mp-im-protocol` 生成的共享类型。信封、�
 
 运行 `cargo run -p mp-im-protocol --example message_envelope` 可编码并读回一个明文 DM 批次，输出方法号 820001。
 
+设备收件箱的 PostgreSQL 读取入口是 `repository::diesel_impl::envelope_inbox::read_device_inbox`。调用方传入服务端验证的 `AuthSessionScope`；仓储核对 app 与租户绑定，按设备读取 `after_qts < qts <= head_qts`。默认每页 100 条，最大 500 条。如果当前页后还有条目，`covered_qts` 指向本页末尾，否则等于查询捕获的 `head_qts`。例如上界为 20，队列仅有 15 和 17，按每页 1 条从 14 开始查询，前两页的 `covered_qts` 依次为 15 和 20。
+
 ## 6. 内容审核钩子
 
 ```rust
