@@ -77,3 +77,4 @@
 | 2026-11-26 | BF-20261126-01 | 对等端记录转换使用客户端时间导致溢出 | IM 对等端注册 | 转换时在客户端时间戳上递增，服务端稍后覆写 | 受限 PG17 对等端 RPC 契约使用极值客户端时间 | [详情](docs/bugfix/BugFix-20261126-p2p-peer-server-timestamp.md) |
 | 2026-11-26 | BF-20261126-02 | 对等端请求能选择连接以外的 app | IM 对等端发现 | 方法优先读取客户端指定 app | 方法注册回归覆盖跨 app 列表、查询与注销 | [详情](docs/bugfix/BugFix-20261126-p2p-peer-app-scope.md) |
 | 2026-11-26 | BF-20261126-03 | 信令存储的有效期受客户端时间影响 | IM 离线信令 | 使用客户端创建时间和服务端到期时间 | 通话信令 RPC 回归覆盖服务端时间与 60 秒边界 | [详情](docs/bugfix/BugFix-20261126-p2p-call-signal-time.md) |
+| 2026-11-26 | BF-20261126-04 | 平台通话 RPC 能指定其他 app | IM 通话信令 | 请求 app 覆盖网关确认的连接 app | 通话 RPC 证明跨 app 请求不写入目标邮箱 | [详情](docs/bugfix/BugFix-20261126-p2p-call-app-scope.md) |

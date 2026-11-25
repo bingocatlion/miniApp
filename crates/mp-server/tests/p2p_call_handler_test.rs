@@ -12,6 +12,7 @@ use im_protocol::protocol::{
     P2pEndpointInfo, P2pPayloadTypeValue, P2pRouteValue,
 };
 use im_protocol::rpc_context::RpcContext;
+use im_protocol::{wire2::control::error_code, ProtocolError};
 use mp_server::messaging::gateway::audit::GatewayAuditLogger;
 use mp_server::messaging::gateway::method_registry::MethodRegistry;
 use mp_server::messaging::gateway::rate_limiter::{RateLimitConfig, RateLimiter};
@@ -1304,6 +1305,64 @@ async fn p2p_call_signal_rejects_expiration_overflow() {
         .await
         .unwrap();
     assert!(items.is_empty());
+}
+
+/// Refuses a platform-authenticated caller that places a signal in another app.
+#[tokio::test]
+async fn p2p_platform_call_declines_a_foreign_app_before_delivery() {
+    let mailbox = MemoryP2pMailboxStore::default();
+    let registry = registry(mailbox.clone(), ice_config());
+    let method = ApiMethodId::ApiP2pCallsendsignal as i32;
+    let context = RpcContext::builder()
+        .connection_id("platform-signaling-fixture".into())
+        .session_id(1)
+        .request_id(1)
+        .tenant_id(Some("00000000-0000-4000-8000-000000000001".into()))
+        .app_id(Some(600))
+        .user_id(Some(20))
+        .device_id(2001)
+        .method_id(method)
+        .build();
+    let payload = |app_id| {
+        P2pCallSendSignalRequest {
+            signal: Some(P2pCallSignal {
+                call_id: "platform-call".into(),
+                app_id,
+                sender_account_id: 20,
+                sender_device_id: 2001,
+                target_account_id: 30,
+                target_device_id: 3001,
+                signal_type: P2pCallSignalTypeValue::P2pCallSignalOffer as i32,
+                encrypted_signal: b"encrypted-offer".to_vec(),
+                created_at: 0,
+            }),
+        }
+        .encode_to_vec()
+    };
+    let declined = registry.handle_request(&context, method, &payload(601));
+    assert!(
+        matches!(
+            declined,
+            Err(ProtocolError::RpcError {
+                code: error_code::PERMISSION_DENIED,
+                ..
+            })
+        ),
+        "{declined:?}"
+    );
+    let query = P2pMailboxPullQuery {
+        app_id: 601,
+        target_account_id: 30,
+        target_device_id: 3001,
+        limit: 10,
+        now_ms: chrono::Utc::now().timestamp_millis(),
+    };
+    assert!(mailbox.pull(query).await.unwrap().is_empty());
+    let bytes = registry
+        .handle_request(&context, method, &payload(0))
+        .unwrap();
+    let response = P2pCallSendSignalResponse::decode(bytes.as_slice()).unwrap();
+    assert_eq!(response.ack.unwrap().app_id, 600);
 }
 
 #[tokio::test]

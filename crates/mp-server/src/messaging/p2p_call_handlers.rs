@@ -17,6 +17,7 @@ use im_protocol::protocol::{
 };
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
+use im_protocol::wire2::control::error_code;
 use prost::Message;
 use tracing::debug;
 
@@ -71,6 +72,7 @@ where
     T::decode(params).map_err(|e| ProtocolError::DecodingError(e.to_string()))
 }
 
+/// Resolves the call app and enforces the app assigned to a platform-authenticated connection.
 fn context_app_id(context: &RpcContext, requested_app_id: i64) -> ProtocolResult<i64> {
     let app_id = if requested_app_id != 0 {
         requested_app_id
@@ -80,6 +82,12 @@ fn context_app_id(context: &RpcContext, requested_app_id: i64) -> ProtocolResult
             .filter(|value| *value != 0)
             .unwrap_or_else(crate::config::get_default_app_id)
     };
+    if context.tenant_id().is_some() && context.app_id() != Some(app_id) {
+        return Err(ProtocolError::RpcError {
+            code: error_code::PERMISSION_DENIED,
+            message: "CALL_APP_SCOPE_MISMATCH".to_string(),
+        });
+    }
     if app_id == 0 {
         return Err(ProtocolError::RpcError {
             code: 400,
