@@ -18,13 +18,13 @@ use super::mailbox::{P2pMailboxError, P2pMailboxItem, P2pMailboxService, P2pMail
 #[cfg(feature = "diesel-backend")]
 use crate::db::{DbConnection, DbPool};
 #[cfg(feature = "diesel-backend")]
-use diesel::connection::SimpleConnection;
+use crate::repository::{diesel_impl::TenantTx, RepositoryError};
 #[cfg(feature = "diesel-backend")]
 use diesel::r2d2::{ConnectionManager, PooledConnection};
 #[cfg(feature = "diesel-backend")]
-use diesel::sql_types::{BigInt, Text};
+use diesel::sql_types::{BigInt, Text, Uuid as SqlUuid};
 #[cfg(feature = "diesel-backend")]
-use diesel::{sql_query, QueryableByName, RunQueryDsl};
+use diesel::{sql_query, OptionalExtension, QueryableByName, RunQueryDsl};
 
 const DEFAULT_CALL_SIGNAL_TTL_SECONDS: i64 = 60;
 const DEFAULT_CALL_STATE_RETENTION_MS: i64 = 24 * 60 * 60 * 1_000;
@@ -868,23 +868,6 @@ pub struct IssuedP2pCallIceServers {
 }
 
 #[cfg(feature = "diesel-backend")]
-/// Canonical SQL DDL for the `p2p_call_states` table.
-pub const P2P_CALL_STATES_SCHEMA_SQL: &str = r#"
-CREATE TABLE IF NOT EXISTS p2p_call_states (
-    app_id BIGINT NOT NULL,
-    call_id VARCHAR(128) NOT NULL,
-    caller_account_id BIGINT NOT NULL,
-    caller_device_id BIGINT NOT NULL,
-    targets_proto BLOB NOT NULL,
-    state VARCHAR(32) NOT NULL,
-    updated_at BIGINT NOT NULL,
-    PRIMARY KEY (app_id, call_id)
-);
-CREATE INDEX IF NOT EXISTS idx_p2p_call_states_caller
-    ON p2p_call_states(app_id, caller_account_id, updated_at);
-"#;
-
-#[cfg(feature = "diesel-backend")]
 #[derive(Debug, QueryableByName)]
 struct CallStateRow {
     #[diesel(sql_type = BigInt)]
@@ -928,26 +911,27 @@ pub struct DieselP2pCallStateStore {
 
 #[cfg(feature = "diesel-backend")]
 impl DieselP2pCallStateStore {
-    /// Create a Diesel call state store and ensure its table exists.
+    /// Opens the call-state repository against the IM schema installed by migrations.
     pub fn new(pool: DbPool) -> P2pCallResult<Self> {
         let store = Self { pool };
-        store.ensure_schema()?;
+        sql_query("SELECT 1 FROM ab_im.p2p_call_states LIMIT 0")
+            .execute(&mut store.connection()?)
+            .map_err(|err| P2pCallError::Storage(format!("check call state migration: {err}")))?;
         Ok(store)
     }
 
-    fn ensure_schema(&self) -> P2pCallResult<()> {
+    /// Pins the app's mapped tenant for the entire call-state operation.
+    fn run_for_app<T>(
+        &self,
+        app_id: i64,
+        operation: &'static str,
+        query: impl FnOnce(&mut DbConnection, uuid::Uuid) -> Result<T, diesel::result::Error>,
+    ) -> P2pCallResult<T> {
         let mut conn = self.connection()?;
-        {
-            for ddl in [
-                create_call_state_table_sql(),
-                create_call_state_caller_index_sql(),
-            ] {
-                conn.batch_execute(ddl).map_err(|err| {
-                    P2pCallError::Storage(format!("ensure p2p call state schema: {err}"))
-                })?;
-            }
-            Ok(())
-        }
+        TenantTx::run_for_app(&mut conn, app_id, |conn, tenant_id| {
+            query(conn, tenant_id).map_err(RepositoryError::from)
+        })
+        .map_err(|err| P2pCallError::Storage(format!("{operation}: {err}")))
     }
 
     fn connection(&self) -> P2pCallResult<PooledConn> {
@@ -978,10 +962,9 @@ impl P2pCallStateStore for DieselP2pCallStateStore {
         validate_call_state_record(&record)?;
         self.run_blocking("upsert p2p call state", move |store| {
             let targets_proto = encode_call_targets(&record.targets);
-            let mut conn = store.connection()?;
-            execute_call_state_upsert(&mut conn, &record, &targets_proto)
-                .map(|_| ())
-                .map_err(|err| P2pCallError::Storage(format!("upsert p2p call state: {err}")))
+            store.run_for_app(record.app_id, "upsert p2p call state", |conn, _| {
+                execute_call_state_upsert(conn, &record, &targets_proto).map(|_| ())
+            })
         })
         .await
     }
@@ -993,16 +976,12 @@ impl P2pCallStateStore for DieselP2pCallStateStore {
     ) -> P2pCallResult<Option<P2pCallStateRecord>> {
         let call_id = call_id.to_string();
         self.run_blocking("get p2p call state", move |store| {
-            let mut conn = store.connection()?;
-            let rows = sql_query(select_call_state_sql())
-                .bind::<BigInt, _>(app_id)
-                .bind::<Text, _>(&call_id)
-                .load::<CallStateRow>(&mut conn)
-                .map_err(|err| P2pCallError::Storage(format!("get p2p call state: {err}")))?;
-            let Some(row) = rows.into_iter().next() else {
-                return Ok(None);
-            };
-            row.into_record().map(Some)
+            store
+                .run_for_app(app_id, "get p2p call state", |conn, tenant| {
+                    load_call_state_row(conn, app_id, &call_id, tenant)
+                })?
+                .map(CallStateRow::into_record)
+                .transpose()
         })
         .await
     }
@@ -1020,22 +999,27 @@ impl P2pCallStateStore for DieselP2pCallStateStore {
         let expected_state = expected_state.to_string();
         let next_state = next_state.to_string();
         self.run_blocking("transition p2p call state", move |store| {
-            let mut conn = store.connection()?;
-            let updated = execute_call_state_transition(
-                &mut conn,
-                app_id,
-                &call_id,
-                &expected_state,
-                &next_state,
-                now_ms,
-            )
-            .map_err(|err| P2pCallError::Storage(format!("transition p2p call state: {err}")))?;
-            let row = load_call_state_row(&mut conn, app_id, &call_id)?;
+            let (updated, row) =
+                store.run_for_app(app_id, "transition p2p call state", |conn, tenant| {
+                    if let Some(row) = execute_call_state_transition(
+                        conn,
+                        app_id,
+                        &call_id,
+                        &expected_state,
+                        &next_state,
+                        now_ms,
+                        tenant,
+                    )? {
+                        Ok((true, Some(row)))
+                    } else {
+                        Ok((false, load_call_state_row(conn, app_id, &call_id, tenant)?))
+                    }
+                })?;
             let Some(row) = row else {
                 return Err(P2pCallError::NotFound(call_id));
             };
             let record = row.into_record()?;
-            if updated == 0 {
+            if !updated {
                 return Err(P2pCallError::InvalidRequest(format!(
                     "call state changed from expected {expected_state} to {}",
                     record.state
@@ -1057,56 +1041,32 @@ impl P2pCallStateStore for DieselP2pCallStateStore {
             ));
         }
         self.run_blocking("clear expired p2p call states", move |store| {
-            let mut conn = store.connection()?;
-            sql_query(delete_expired_call_states_sql())
-                .bind::<BigInt, _>(app_id)
-                .bind::<BigInt, _>(updated_before_ms)
-                .execute(&mut conn)
-                .map_err(|err| {
-                    P2pCallError::Storage(format!("clear expired p2p call states: {err}"))
-                })
+            store.run_for_app(app_id, "clear expired p2p call states", |conn, tenant| {
+                sql_query(delete_expired_call_states_sql())
+                    .bind::<BigInt, _>(app_id)
+                    .bind::<BigInt, _>(updated_before_ms)
+                    .bind::<SqlUuid, _>(tenant)
+                    .execute(conn)
+            })
         })
         .await
     }
 }
 
 #[cfg(feature = "diesel-backend")]
+/// Finds one call in its mapped app and tenant.
 fn load_call_state_row(
     conn: &mut DbConnection,
     app_id: i64,
     call_id: &str,
-) -> P2pCallResult<Option<CallStateRow>> {
-    let rows = sql_query(select_call_state_sql())
+    tenant: uuid::Uuid,
+) -> Result<Option<CallStateRow>, diesel::result::Error> {
+    sql_query(select_call_state_sql())
         .bind::<BigInt, _>(app_id)
         .bind::<Text, _>(call_id)
-        .load::<CallStateRow>(conn)
-        .map_err(|err| P2pCallError::Storage(format!("get p2p call state: {err}")))?;
-    Ok(rows.into_iter().next())
-}
-
-#[cfg(feature = "diesel-backend")]
-fn create_call_state_table_sql() -> &'static str {
-    #[cfg(feature = "diesel-backend")]
-    {
-        "CREATE TABLE IF NOT EXISTS p2p_call_states (\
-            app_id BIGINT NOT NULL,\
-            call_id VARCHAR(128) NOT NULL,\
-            caller_account_id BIGINT NOT NULL,\
-            caller_device_id BIGINT NOT NULL,\
-            targets_proto BYTEA NOT NULL,\
-            state VARCHAR(32) NOT NULL,\
-            updated_at BIGINT NOT NULL,\
-            PRIMARY KEY (app_id, call_id)\
-        )"
-    }
-}
-
-#[cfg(feature = "diesel-backend")]
-fn create_call_state_caller_index_sql() -> &'static str {
-    {
-        "CREATE INDEX IF NOT EXISTS idx_p2p_call_states_caller \
-            ON p2p_call_states(app_id, caller_account_id, updated_at)"
-    }
+        .bind::<SqlUuid, _>(tenant)
+        .get_result::<CallStateRow>(conn)
+        .optional()
 }
 
 #[cfg(feature = "diesel-backend")]
@@ -1118,7 +1078,7 @@ fn execute_call_state_upsert(
     #[cfg(feature = "diesel-backend")]
     {
         sql_query(
-            "INSERT INTO p2p_call_states (\
+            "INSERT INTO ab_im.p2p_call_states (\
                 app_id, call_id, caller_account_id, caller_device_id,\
                 targets_proto, state, updated_at\
             ) VALUES ($1,$2,$3,$4,$5,$6,$7)\
@@ -1141,6 +1101,7 @@ fn execute_call_state_upsert(
 }
 
 #[cfg(feature = "diesel-backend")]
+/// Changes only the expected state and returns the exact row written by that statement.
 fn execute_call_state_transition(
     conn: &mut DbConnection,
     app_id: i64,
@@ -1148,19 +1109,23 @@ fn execute_call_state_transition(
     expected_state: &str,
     next_state: &str,
     now_ms: i64,
-) -> Result<usize, diesel::result::Error> {
+    tenant: uuid::Uuid,
+) -> Result<Option<CallStateRow>, diesel::result::Error> {
     #[cfg(feature = "diesel-backend")]
     {
         sql_query(
-            "UPDATE p2p_call_states SET state = $1, updated_at = $2 \
-            WHERE app_id = $3 AND call_id = $4 AND state = $5",
+            "UPDATE ab_im.p2p_call_states SET state = $1, updated_at = $2 \
+            WHERE app_id = $3 AND call_id = $4 AND state = $5 AND tenant_id = $6 \
+            RETURNING app_id, call_id, caller_account_id, caller_device_id, targets_proto, state, updated_at",
         )
         .bind::<Text, _>(next_state)
         .bind::<BigInt, _>(now_ms)
         .bind::<BigInt, _>(app_id)
         .bind::<Text, _>(call_id)
         .bind::<Text, _>(expected_state)
-        .execute(conn)
+        .bind::<SqlUuid, _>(tenant)
+        .get_result::<CallStateRow>(conn)
+        .optional()
     }
 }
 
@@ -1169,8 +1134,8 @@ fn select_call_state_sql() -> &'static str {
     #[cfg(feature = "diesel-backend")]
     {
         "SELECT app_id, call_id, caller_account_id, caller_device_id,\
-            targets_proto, state, updated_at FROM p2p_call_states \
-            WHERE app_id = $1 AND call_id = $2"
+            targets_proto, state, updated_at FROM ab_im.p2p_call_states \
+            WHERE app_id = $1 AND call_id = $2 AND tenant_id = $3"
     }
 }
 
@@ -1178,7 +1143,7 @@ fn select_call_state_sql() -> &'static str {
 fn delete_expired_call_states_sql() -> &'static str {
     #[cfg(feature = "diesel-backend")]
     {
-        "DELETE FROM p2p_call_states WHERE app_id = $1 AND updated_at < $2"
+        "DELETE FROM ab_im.p2p_call_states WHERE app_id = $1 AND updated_at < $2 AND tenant_id = $3"
     }
 }
 

@@ -6,8 +6,12 @@ use diesel::connection::SimpleConnection;
 use diesel::r2d2::{ConnectionManager, Pool};
 use diesel::sql_types::Bool;
 use diesel::{Connection, PgConnection, QueryableByName, RunQueryDsl};
+use im_protocol::protocol::{P2pCallDeviceTarget, P2pDevicePeer};
 use mp_server::assert_tenant_predicate;
 use mp_server::db::DbConnection;
+use mp_server::p2p::call::{
+    DieselP2pCallStateStore, P2pCallError, P2pCallStateRecord, P2pCallStateStore,
+};
 use mp_server::p2p::mailbox::{
     DieselP2pMailboxStore, P2pMailboxCleaner, P2pMailboxError, P2pMailboxItem, P2pMailboxPullQuery,
     P2pMailboxStore,
@@ -169,6 +173,87 @@ async fn p2p_repositories_emit_tenant_predicates_for_app_scoped_operations() {
             .await
             .unwrap());
     });
+}
+
+/// Exercises the migrated call state repository as a non-owner IM role with equal call IDs in different apps.
+#[tokio::test]
+async fn p2p_postgres_call_state_is_persistent_and_tenant_scoped() {
+    let (database_url, _, _) = postgres_fixture("p2p_call_state");
+    let pool = app_pool(&database_url, 1);
+    {
+        let mut connection = pool.get().unwrap();
+        assert_sql(
+            &mut connection,
+            "NOT has_schema_privilege('ab_im', 'CREATE')",
+        );
+        connection
+            .batch_execute("SET search_path TO public")
+            .unwrap();
+    }
+    let store = DieselP2pCallStateStore::new(pool.clone())
+        .expect("use the existing IM migration without DDL");
+    let record = |app_id, caller_account_id| P2pCallStateRecord {
+        call_id: "same-call".into(),
+        app_id,
+        caller_account_id,
+        caller_device_id: 1001,
+        targets: vec![P2pCallDeviceTarget {
+            call_id: "same-call".into(),
+            peer: Some(P2pDevicePeer {
+                app_id,
+                account_id: 99,
+                device_id: 1002,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }],
+        state: "ringing".into(),
+        updated_at: 100,
+    };
+    assert_tenant_predicate!(pool, {
+        store.upsert_call_state(record(710, 41)).await.unwrap();
+        store.upsert_call_state(record(711, 42)).await.unwrap();
+        assert!(store.upsert_call_state(record(999, 43)).await.is_err());
+        assert_eq!(
+            store.get_call_state(710, "same-call").await.unwrap(),
+            Some(record(710, 41))
+        );
+        let accepted = store
+            .transition_call_state(710, "same-call", "ringing", "connecting", 200)
+            .await
+            .unwrap();
+        assert_eq!(
+            (accepted.caller_account_id, accepted.state.as_str()),
+            (41, "connecting")
+        );
+        assert!(matches!(
+            store
+                .transition_call_state(710, "same-call", "ringing", "rejected", 201)
+                .await,
+            Err(P2pCallError::InvalidRequest(_))
+        ));
+        assert!(matches!(
+            store
+                .transition_call_state(710, "missing", "ringing", "rejected", 201)
+                .await,
+            Err(P2pCallError::NotFound(_))
+        ));
+        assert_eq!(store.clear_expired_call_states(710, 200).await.unwrap(), 0);
+        assert_eq!(store.clear_expired_call_states(710, 201).await.unwrap(), 1);
+        assert!(store
+            .get_call_state(710, "same-call")
+            .await
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            store.get_call_state(711, "same-call").await.unwrap(),
+            Some(record(711, 42))
+        );
+    });
+    assert_sql(
+        &mut pool.get().unwrap(),
+        "NOT EXISTS (SELECT 1 FROM ab_im.p2p_call_states)",
+    );
 }
 
 /// Activates the mailbox cleaner only on a worker-capable process.
