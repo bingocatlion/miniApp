@@ -170,6 +170,17 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label mq-contract -- cargo test --locked -p mp-server --features mq-nats --test mq_contract_test --test mq_retry_contract_test
 
+  search-engine-contract:
+    runs-on: ubuntu-24.04
+    env:
+      MP_TEST_ENV_TYPESENSE: '1'
+      MP_TEST_ENV_MEILISEARCH: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: Swatinem/rust-cache@v2
+      - run: scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label search-engine-contract -- cargo test --locked -p mp-server --features search-typesense,search-meilisearch --test search_engine_contract_test --test search_indexer_contract_test
+
   scylla:
     runs-on: ubuntu-24.04
     strategy:

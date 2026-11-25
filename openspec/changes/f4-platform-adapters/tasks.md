@@ -109,6 +109,7 @@
 - [x] 9.4 实现 `pg_trgm` 兜底查询（租户内 ILIKE + similarity、转义 `%` `_` `\`、`limit ≤ 20`、`fallback=true`），分发面调用返回 3500 / 3501 不回落；依赖：f2 任务 6.4；验证：SA-03 与通配符转义用例通过
   - 默认构建与双引擎构建的 SA-03 在 PG17 受限角色下通过。控制台保留已绑定的租户和过滤条件，分发查询在关闭、断线时分别返回 3500、3501；两个原生引擎验证健康分发查询通过租户别名翻页。
 - [ ] 9.5 两引擎共用契约测试 `tests/contract/search_engine.rs`（建索引、别名、upsert、delete、过滤、语言字段、generation、健康）；验证：`--features search-typesense,search-meilisearch` 两引擎容器全绿
+  - 双引擎容器夹具和 Rust CI 已接线。脚本行为与 Compose 配置已验证，Docker Desktop 当前无法启动。共享契约文件与完整矩阵继续跟踪。
   - 已有共享 Cargo 目标 `search_engine_contract_test`，双引擎原生建索引、别名、幂等写删、租户过滤、语言检索及健康契约 10 项通过。旧代保护由共享 worker 契约覆盖。两引擎容器矩阵继续跟踪。
 
 ## 10. 分析：outbox 与 flusher（第 11 周，BE1）

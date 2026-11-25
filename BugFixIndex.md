@@ -58,3 +58,4 @@
 | 2026-11-25 | BF-20261125-24 | 总线同组重复投递且统一客户端无法管理主题 | mp-server 消息总线 | Basu 与 Core NATS 将有组订阅当作普通订阅，统一客户端通过固定返回空值的辅助方法查找已有能力 | `mq_contract_test` 的 Basu、Core NATS 和 JetStream 组契约及主题往返 | [详情](docs/bugfix/BugFix-20261125-mq-consumer-groups.md) |
 | 2026-11-25 | BF-20261125-25 | JetStream 收到拒绝后没有重投递 | mp-server 消息总线 | 接收句柄只有确认回调，拒绝无法到达 broker | `mq_contract_test` 的 JetStream pull 与 push 重投递检查 | [详情](docs/bugfix/BugFix-20261125-jetstream-negative-ack.md) |
 | 2026-11-25 | BF-20261125-26 | Core NATS 断线发送返回成功且失败未导出 | mp-server 消息总线 | SDK 可在重连时接受本地命令，统一入口缺少最终失败计数，抖动可越过退避上限 | `mq_retry_contract_test` 与 jitter 边界单测 | [详情](docs/bugfix/BugFix-20261125-mq-retry-exhaustion.md) |
+| 2026-11-25 | BF-20261125-27 | 测试夹具按名字清理时可能误删同名容器 | `scripts/migrate/test-env.sh` | 清理命令没有落实文档约定的所有权标签检查 | 双引擎夹具命令契约验证同名无标签容器被保留和子命令退出码 | [详情](docs/bugfix/BugFix-20261125-search-fixture-cleanup.md) |

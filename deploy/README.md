@@ -75,6 +75,16 @@ MP_TEST_TYPESENSE_URL="$typesense_url" MP_TEST_TYPESENSE_API_KEY="$typesense_api
 
 To point `mp-server` at this instance, use `SEARCH_ENGINE=typesense` and pass the same endpoint and key as `SEARCH_URL` and `SEARCH_API_KEY`. With a worker role, use the local Redis at `REDIS_URL=redis://127.0.0.1:26379` for tombstones. The profile pins Typesense 27.1 and keeps the index files in the `typesense_data` volume. Set `TYPESENSE_IMAGE` to use a different local image.
 
+Run the dual-engine and projection-worker contracts with disposable Typesense and Meilisearch containers.
+
+```sh
+MP_TEST_ENV_TYPESENSE=1 MP_TEST_ENV_MEILISEARCH=1 scripts/migrate/test-env.sh run -- \
+  cargo test --locked -p mp-server --features search-typesense,search-meilisearch \
+  --test search_engine_contract_test --test search_indexer_contract_test
+```
+
+The fixture checks Meilisearch with its own test key and removes both engine containers when the command exits. `MEILISEARCH_IMAGE` overrides the default Meilisearch v1.12.8 image.
+
 ### ClickHouse analytics profile
 
 Start the profile and wait for its SQL health check before running the standalone contract.

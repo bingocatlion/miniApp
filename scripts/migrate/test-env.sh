@@ -12,7 +12,7 @@
 # Safety:
 #  * Containers bind 127.0.0.1 on Docker-assigned random ports (`-p 127.0.0.1::5432`), so they never take a port
 #    from developer services; the script additionally refuses ports reserved on this host for other local servers.
-#  * Only containers named "${MP_TEST_ENV_ID}-{pg,redis,minio,nats,scylla,typesense}" and labelled mp.test-env=1 are ever removed. The script
+#  * Only containers named "${MP_TEST_ENV_ID}-{pg,redis,minio,nats,scylla,typesense,meilisearch}" and labelled mp.test-env=1 are ever removed. The script
 #    never stops, restarts or connects to any other server.
 #  * `run` uses a unique id per invocation (mp-tenv-<pid>-<rand>) unless MP_TEST_ENV_ID is set, so concurrent runs and
 #    long-lived `up` environments (default id mp-mig) do not interfere. Teardown runs from an EXIT/INT/TERM trap.
@@ -30,6 +30,8 @@
 # (keyspace mp_test, SimpleStrategy RF=1) and MP_TEST_ENV_SCYLLA_CONTAINER.
 # MP_TEST_ENV_TYPESENSE=1 also starts a throwaway Typesense (optional `search-typesense` feature, f2 task 4.5;
 # TYPESENSE_IMAGE overrides the image) and exports MP_TEST_TYPESENSE_URL / MP_TEST_TYPESENSE_API_KEY.
+# MP_TEST_ENV_MEILISEARCH=1 starts a throwaway Meilisearch (optional `search-meilisearch` feature;
+# MEILISEARCH_IMAGE overrides the image) and exports MP_TEST_MEILISEARCH_URL / MP_TEST_MEILISEARCH_API_KEY.
 set -euo pipefail
 
 PG_IMAGE="${PG_IMAGE:-pgvector/pgvector:pg17}"
@@ -43,9 +45,12 @@ WITH_SCYLLA="${MP_TEST_ENV_SCYLLA:-0}"
 TYPESENSE_IMAGE="${TYPESENSE_IMAGE:-typesense/typesense:27.1}"
 WITH_TYPESENSE="${MP_TEST_ENV_TYPESENSE:-0}"   # opt-in: search engine for the search-typesense feature
 TYPESENSE_KEY="${TYPESENSE_KEY:-mp_test_only_typesense}"   # throwaway API key, not a secret
+MEILISEARCH_IMAGE="${MEILISEARCH_IMAGE:-getmeili/meilisearch:v1.12.8}"
+WITH_MEILISEARCH="${MP_TEST_ENV_MEILISEARCH:-0}"
+MEILISEARCH_KEY="mp_test_only_meilisearch"   # throwaway API key; at least 16 bytes in production mode
 PG_PASSWORD="${PG_PASSWORD:-mp_test_only}"   # throwaway container credential, not a secret
 PG_DB="${MP_TEST_PG_DB:-mp_platform}"   # database name used by the platform (f2 task 1.2)
-RESERVED_PORTS=" 5432 55432 15432 6379 6399 9000 9001 8848 9848 9092 9093 4222 9042 19042 29042 8108 "
+RESERVED_PORTS=" 5432 55432 15432 6379 6399 9000 9001 8848 9848 9092 9093 4222 9042 19042 29042 8108 7700 "
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 LABEL="mp.test-env=1"
 
@@ -54,7 +59,7 @@ log() { echo "[test-env] $*" >&2; }
 # set_names <id>: derive container names from the environment id.
 set_names() {
   ID="$1"; PG_NAME="${ID}-pg"; REDIS_NAME="${ID}-redis"; NATS_NAME="${ID}-nats"; SCYLLA_NAME="${ID}-scylla"; MINIO_NAME="${ID}-minio"
-  TYPESENSE_NAME="${ID}-typesense"
+  TYPESENSE_NAME="${ID}-typesense"; MEILISEARCH_NAME="${ID}-meilisearch"
 }
 
 # free_port: print a currently unused, non-reserved loopback TCP port chosen by the OS.
@@ -139,6 +144,11 @@ start_containers() {
     docker run -d --name "${TYPESENSE_NAME}" --label "${LABEL}" -p 127.0.0.1::8108 --tmpfs /data "${TYPESENSE_IMAGE}" \
       --data-dir /data --api-key "${TYPESENSE_KEY}" >/dev/null
   fi
+  if [[ "${WITH_MEILISEARCH}" == 1 ]]; then
+    docker run -d --name "${MEILISEARCH_NAME}" --label "${LABEL}" -p 127.0.0.1::7700 --tmpfs /data \
+      -e MEILI_ENV=production -e MEILI_MASTER_KEY="${MEILISEARCH_KEY}" -e MEILI_NO_ANALYTICS=true \
+      -e MEILI_DB_PATH=/data/db "${MEILISEARCH_IMAGE}" >/dev/null
+  fi
   # pg_isready over TCP inside the container: the entrypoint's temporary init server listens on the socket only,
   # so this waits for the final server.
   wait_ready postgres docker exec "${PG_NAME}" pg_isready -h 127.0.0.1 -U postgres -d "${PG_DB}"
@@ -151,6 +161,13 @@ start_containers() {
     local ts
     ts="$(host_port "${TYPESENSE_NAME}" 8108)"
     wait_ready typesense curl -sf "http://127.0.0.1:${ts}/health"
+  fi
+  if [[ "${WITH_MEILISEARCH}" == 1 ]]; then
+    local meili
+    meili="$(host_port "${MEILISEARCH_NAME}" 7700)"
+    check_port meilisearch "${meili}"
+    wait_ready meilisearch curl -sf --max-time 2 \
+      -H "Authorization: Bearer ${MEILISEARCH_KEY}" "http://127.0.0.1:${meili}/indexes"
   fi
   if [[ "${WITH_SCYLLA}" == 1 ]]; then start_scylla; fi
 }
@@ -186,6 +203,13 @@ EOF
     echo "export MP_TEST_TYPESENSE_URL='http://127.0.0.1:${ts}'"
     echo "export MP_TEST_TYPESENSE_API_KEY='${TYPESENSE_KEY}'"
     log "ready: typesense 127.0.0.1:${ts}"
+  fi
+  if [[ "${WITH_MEILISEARCH}" == 1 ]]; then
+    local meili
+    meili="$(host_port "${MEILISEARCH_NAME}" 7700)"; check_port meilisearch "${meili}"
+    echo "export MP_TEST_MEILISEARCH_URL='http://127.0.0.1:${meili}'"
+    echo "export MP_TEST_MEILISEARCH_API_KEY='${MEILISEARCH_KEY}'"
+    log "ready: meilisearch 127.0.0.1:${meili}"
   fi
   if [[ "${WITH_SCYLLA}" == 1 ]]; then
     local scylla
@@ -239,9 +263,19 @@ migrate() {
   log "migrations applied"
 }
 
-# down_quiet: remove this environment's containers (only names owned by the current ID).
+# down_quiet: remove only labelled containers from this environment, using their immutable IDs.
 # -v also removes the anonymous volumes the redis / scylla images declare (otherwise one leaks per run).
-down_quiet() { docker rm -f -v "${PG_NAME}" "${REDIS_NAME}" "${NATS_NAME}" "${SCYLLA_NAME}" "${MINIO_NAME}" "${TYPESENSE_NAME}" >/dev/null 2>&1 || true; }
+down_quiet() {
+  local inspected id
+  local owned=()
+  # Inspect can return existing IDs even when some optional containers are absent.
+  inspected="$(docker inspect --type container --format '{{if eq (index .Config.Labels "mp.test-env") "1"}}{{.Id}}{{end}}' \
+    "${PG_NAME}" "${REDIS_NAME}" "${NATS_NAME}" "${SCYLLA_NAME}" "${MINIO_NAME}" "${TYPESENSE_NAME}" "${MEILISEARCH_NAME}" 2>/dev/null)" || true
+  while IFS= read -r id; do
+    if [[ -n "${id}" ]]; then owned+=("${id}"); fi
+  done <<< "${inspected}"
+  if [[ "${#owned[@]}" -gt 0 ]]; then docker rm -f -v "${owned[@]}" >/dev/null 2>&1 || true; fi
+}
 # down: remove this environment's containers and report.
 down() { down_quiet; log "removed ${ID}-* containers"; }
 
