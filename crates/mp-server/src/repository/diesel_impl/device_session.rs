@@ -8,7 +8,7 @@ use diesel::{
 use mp_kernel::ids::{OpaqueToken, TokenPrefix};
 use uuid::Uuid;
 
-use super::{device_key::DeviceScope, TenantTx};
+use super::{device_key::DeviceScope, host_app::RedactedBind, TenantTx};
 use crate::repository::RepositoryError;
 
 /// Device and public key observed by the verified proof of possession.
@@ -43,6 +43,17 @@ pub struct DeviceSessionBinding {
     pub created_at: DateTime<Utc>,
     #[diesel(sql_type = Timestamptz)]
     pub expires_at: DateTime<Utc>,
+}
+
+/// Minimal certificate eligibility data derived in a single database snapshot.
+#[derive(QueryableByName)]
+pub(crate) struct DeviceCertificateAuthority {
+    #[diesel(embed)]
+    pub binding: DeviceSessionBinding,
+    #[diesel(sql_type = Binary)]
+    pub public_key: Vec<u8>,
+    #[diesel(sql_type = Bool)]
+    pub p2p_disabled: bool,
 }
 
 /// Current device proof key and the tenant's authority for a requested issuer hostname.
@@ -191,5 +202,21 @@ impl DeviceSessionRepository {
             "platform device session lookup resolved"
         );
         Ok(active)
+    }
+
+    /// Reuses live device authority and loads the public key and current P2P policy.
+    pub(crate) fn certificate_authority(
+        conn: &mut PgConnection,
+        digest: &[u8; 32],
+        now: DateTime<Utc>,
+    ) -> Result<Option<DeviceCertificateAuthority>, RepositoryError> {
+        let mut rows =
+            diesel::sql_query("SELECT * FROM mp_auth.read_device_certificate_authority($1, $2)")
+                .bind::<Binary, _>(RedactedBind(digest.as_slice()))
+                .bind::<Timestamptz, _>(now)
+                .load(conn)?;
+        let active = rows.len() == 1;
+        tracing::debug!(active, "device certificate authority resolved");
+        Ok(if active { rows.pop() } else { None })
     }
 }

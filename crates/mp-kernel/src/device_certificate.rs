@@ -1,7 +1,9 @@
 //! Wire representation of an ADR-0003 platform device certificate.
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use data_encoding::BASE32_NOPAD;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::ids::PublicIdKind;
 
@@ -11,6 +13,12 @@ pub const DEVICE_CERTIFICATE_VERSION: u8 = 1;
 pub const MAX_LIFETIME_SECONDS: i64 = 86_400;
 const SIGNING_DOMAIN: &[u8] = b"mp-device-cert-v1\0";
 const MAX_WIRE_LENGTH: usize = 2048;
+const KEY_ID_LENGTH: usize = 16;
+
+/// Identifies the Ed25519 signing key by the leading base32 characters of its SHA-256 digest.
+pub fn signing_key_id(public_key: &[u8; 32]) -> String {
+    BASE32_NOPAD.encode(&Sha256::digest(public_key))[..KEY_ID_LENGTH].to_owned()
+}
 
 /// Public claims attesting to one device and its terminal user binding.
 #[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize)]
@@ -45,7 +53,7 @@ impl DeviceCertificateClaims {
                 .into_iter()
                 .all(|(kind, value)| kind.decode(value).is_some())
             || !matches!(lifetime, Some(1..=MAX_LIFETIME_SECONDS))
-            || self.kid.len() != 16
+            || self.kid.len() != KEY_ID_LENGTH
             || !self
                 .kid
                 .bytes()

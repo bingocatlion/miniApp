@@ -32,6 +32,8 @@ pub mod authorization_policy_expiry_dispatcher;
 pub mod billing;
 #[cfg(feature = "im")]
 pub mod billing_checker;
+#[cfg(feature = "diesel-backend")]
+pub mod device_certificate;
 pub mod file;
 #[cfg(feature = "diesel-backend")]
 pub mod file_quota;

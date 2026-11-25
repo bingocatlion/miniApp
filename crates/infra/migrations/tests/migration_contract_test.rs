@@ -23,6 +23,24 @@ fn contract(seq: usize, present: &[&str], gone: &[&str]) {
     runner::check(&service_url()).expect("ready after up → down → up");
 }
 
+/// Restricts device certificate authority resolution to the auth application role.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0046_device_certificate_authority_contract_test() {
+    let authority = "mp_auth.read_device_certificate_authority(bytea,timestamptz)";
+    contract(
+        46,
+        &[
+            &format!("(SELECT prosecdef AND proconfig @> ARRAY['search_path=pg_catalog'] FROM pg_proc WHERE oid = '{authority}'::regprocedure)"),
+            &format!("has_function_privilege('mp_auth_app', '{authority}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_auth_readonly', '{authority}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_dist_app', '{authority}', 'EXECUTE')"),
+            "NOT has_table_privilege('mp_auth_app', 'mp_saas.tenant_settings', 'SELECT')",
+        ],
+        &[&format!("to_regprocedure('{authority}') IS NULL")],
+    );
+}
+
 /// Recognizes the completion trigger on the revocation queue and reverts it cleanly.
 #[test]
 #[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]

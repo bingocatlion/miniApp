@@ -86,6 +86,14 @@ let signed_bytes = certificate.payload.signing_input();
 
 校验方按 `kid` 选择验证公钥，成功验签后才使用证书中的设备和用户声明。
 
+`DeviceCertificateService::issue` 使用同一 PostgreSQL 快照验证设备会话、设备公钥和租户的 P2P 策略。未绑定用户返回 1103，禁用 `p2p` 时附 `reason=p2p_disabled`，失效设备会话返回 3414。证书有效期受设备会话、关联宿主会话和 24 小时三项上限约束。
+
+```rust,ignore
+let certificate = issuer.issue(device_session_token).await?;
+```
+
+签名提供者持有专用 Ed25519 密钥。服务用对应公钥生成 `kid`，并在返回证书前复核签名与公钥是否匹配。签发实现只读取公开引用所需的授权记录。
+
 ## 5. Authorize（`POST /oauth2/authorize`）
 
 请求 `{client_id, scope, code_challenge, code_challenge_method:'S256', nonce?, state?, prompt?:'none', redirect_uri?}`。

@@ -28,6 +28,21 @@ pub trait KmsEnvelope: Send + Sync {
     ) -> Result<Zeroizing<Vec<u8>>, KmsEnvelopeError>;
 }
 
+/// Ed25519 signing capability bound to a specific verification key.
+#[async_trait]
+pub trait DeviceCertificateSigningKey: Send + Sync {
+    /// Returns the public key for the configured KMS key.
+    fn public_key(&self) -> [u8; 32];
+
+    /// Signs the original, domain-separated certificate payload.
+    async fn sign(&self, payload: &[u8]) -> Result<[u8; 64], DeviceCertificateSigningError>;
+}
+
+/// An unavailable KMS signature without provider or key details.
+#[derive(Debug, thiserror::Error)]
+#[error("device certificate signing unavailable")]
+pub struct DeviceCertificateSigningError;
+
 /// A failure that can be reported without exposing key material or its location.
 #[derive(Debug, thiserror::Error)]
 pub enum KmsEnvelopeError {
