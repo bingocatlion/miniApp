@@ -605,6 +605,34 @@ fn p2p_call_cleanup_worker_config_reads_app_ids_and_retention_from_env() {
         P2pCallCleanupWorkerConfig::explicit_app_ids_from_env(),
         vec![-10, 603]
     );
+
+    #[cfg(feature = "diesel-backend")]
+    {
+        use mp_server::p2p::call_cleanup::P2pCallStateCleaner;
+        use mp_server::worker::{SystemClock, Worker};
+
+        let _enabled = EnvVarGuard::set("P2P_CALL_CLEANUP_ENABLED", Some("true"));
+        let _require = EnvVarGuard::set("P2P_CALL_CLEANUP_REQUIRE_EXPLICIT_APP_IDS", Some("false"));
+        let _interval = EnvVarGuard::set("P2P_CALL_CLEANUP_INTERVAL_MS", Some("100"));
+        let configure = || P2pCallStateCleaner::from_env(Arc::new(SystemClock));
+
+        assert!(configure().is_none(), "explicit scope stays app-scoped");
+        let _all = EnvVarGuard::set("P2P_CALL_CLEANUP_APP_IDS", None);
+        assert_eq!(configure().unwrap().interval(), Duration::from_millis(100));
+        {
+            let _require =
+                EnvVarGuard::set("P2P_CALL_CLEANUP_REQUIRE_EXPLICIT_APP_IDS", Some("true"));
+            assert!(
+                configure().is_none(),
+                "missing required scope blocks fleet cleanup"
+            );
+        }
+        let _disabled = EnvVarGuard::set("P2P_CALL_CLEANUP_ENABLED", Some("false"));
+        assert!(
+            configure().is_none(),
+            "disabled cleanup also stops fleet cleanup"
+        );
+    }
 }
 
 #[tokio::test]

@@ -90,3 +90,4 @@
 | 2026-11-26 | BF-20261126-14 | 受限 IM 登录无法启动通话状态仓储 | IM 通话状态 | 仓储初始化运行 DDL，读写未建立租户事务 | 受限 PG17 仓储 CRUD、SQL 审计及清理边界 | [详情](docs/bugfix/BugFix-20261126-p2p-call-state-schema.md) |
 | 2026-11-26 | BF-20261126-15 | 并发邮箱确认重复报告已删除 | IM 邮箱确认 | RPC 先查询再删除，响应使用查询快照 | PG17 行锁同步两条真实确认 RPC | [详情](docs/bugfix/BugFix-20261126-p2p-mailbox-ack-receipts.md) |
 | 2026-11-26 | BF-20261126-16 | 多设备邀请遇到邮箱满时只写入部分目标 | IM 离线通话邀请 | 每个目标独立提交邮箱写入 | 同账号配额满、首个目标回滚与成功批次回归 | [详情](docs/bugfix/BugFix-20261126-p2p-call-offer-batch.md) |
+| 2026-11-26 | BF-20261126-17 | 正数宿主 app 的过期通话状态缺少默认清理 | IM 通话状态 | IM 节点默认只查看本地和负数 app，平台 worker 未登记任务 | 受限角色通过 PG17 租约删除两个正数 app 的 1,001 条过期记录 | [详情](docs/bugfix/BugFix-20261126-p2p-call-state-expiry.md) |

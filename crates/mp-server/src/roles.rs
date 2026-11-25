@@ -86,6 +86,8 @@ pub const BACKGROUND_WORKERS: &[&str] = &[
     #[cfg(all(feature = "im", feature = "diesel-backend"))]
     "p2p_mailbox_cleanup",
     #[cfg(all(feature = "im", feature = "diesel-backend"))]
+    "p2p_call_state_cleanup",
+    #[cfg(all(feature = "im", feature = "diesel-backend"))]
     "p2p_peer_revocation",
 ];
 

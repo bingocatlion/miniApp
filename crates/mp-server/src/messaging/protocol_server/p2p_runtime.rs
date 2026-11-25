@@ -363,20 +363,14 @@ impl ProtocolServer {
     ) where
         C: P2pCallStateStore,
     {
-        let cleanup_enabled = std::env::var("P2P_CALL_CLEANUP_ENABLED")
-            .ok()
-            .and_then(|value| value.parse::<bool>().ok())
-            .unwrap_or(true);
-        if !cleanup_enabled {
+        if !P2pCallCleanupWorkerConfig::enabled_from_env() {
             debug!("P2P call cleanup worker disabled by P2P_CALL_CLEANUP_ENABLED=false");
             return;
         }
 
-        let require_explicit_app_ids = std::env::var("P2P_CALL_CLEANUP_REQUIRE_EXPLICIT_APP_IDS")
-            .ok()
-            .and_then(|value| value.parse::<bool>().ok())
-            .unwrap_or(false);
-        if require_explicit_app_ids && !P2pCallCleanupWorkerConfig::has_explicit_app_ids_env() {
+        if P2pCallCleanupWorkerConfig::requires_explicit_app_ids_from_env()
+            && !P2pCallCleanupWorkerConfig::has_explicit_app_ids_env()
+        {
             warn!(
                 "P2P call cleanup worker skipped: P2P_CALL_CLEANUP_REQUIRE_EXPLICIT_APP_IDS=true but P2P_CALL_CLEANUP_APP_IDS has no non-zero app_id"
             );
@@ -390,12 +384,7 @@ impl ProtocolServer {
             return;
         }
 
-        let interval_duration = std::env::var("P2P_CALL_CLEANUP_INTERVAL_MS")
-            .ok()
-            .and_then(|value| value.parse::<u64>().ok())
-            .filter(|value| *value > 0)
-            .map(Duration::from_millis)
-            .unwrap_or_else(|| Duration::from_secs(60));
+        let interval_duration = P2pCallCleanupWorkerConfig::interval_from_env();
         let worker = P2pCallCleanupWorker::new(P2pCallCleanupService::new(store), config.clone());
         let Some(shutdown_rx) = self.shutdown_tx.as_ref().map(|tx| tx.subscribe()) else {
             warn!("P2P call cleanup worker skipped: shutdown channel unavailable");

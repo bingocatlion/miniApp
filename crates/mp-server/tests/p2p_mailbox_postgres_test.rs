@@ -22,6 +22,7 @@ use mp_server::messaging::p2p_mailbox_handlers::register_p2p_mailbox_handlers;
 use mp_server::p2p::call::{
     DieselP2pCallStateStore, P2pCallError, P2pCallStateRecord, P2pCallStateStore,
 };
+use mp_server::p2p::call_cleanup::P2pCallStateCleaner;
 use mp_server::p2p::mailbox::{
     DieselP2pMailboxStore, P2pMailboxCleaner, P2pMailboxError, P2pMailboxItem, P2pMailboxPullQuery,
     P2pMailboxService, P2pMailboxStore,
@@ -374,6 +375,90 @@ impl Clock for CleanupClock {
     fn now(&self) -> DateTime<Utc> {
         self.0
     }
+}
+
+/// Sweeps expired state from both positive host app IDs through the production lease runner.
+#[tokio::test]
+async fn should_expire_call_state_across_positive_host_apps_when_worker_runs() {
+    // given
+    let (database_url, _, _) = postgres_fixture("p2p_call_state_cleanup");
+    let mut owner = PgConnection::establish(&database_url).unwrap();
+    owner
+        .batch_execute(
+            "INSERT INTO ab_im.p2p_call_states
+                (app_id, call_id, caller_account_id, caller_device_id, targets_proto, state, updated_at)
+             SELECT app_id, 'expired-' || record_id, 41, 1001, '\\x'::bytea, 'ended', 99
+             FROM generate_series(1, 1001) AS record_id
+             CROSS JOIN LATERAL (SELECT 710 + record_id % 2 AS app_id) AS host
+             UNION ALL
+             SELECT app_id, 'at-boundary', 41, 1001, '\\x'::bytea, 'ringing', 100
+             FROM (VALUES (710), (711)) AS host(app_id)",
+        )
+        .unwrap();
+    let login = format!("p2p_call_worker_{}", Uuid::now_v7().simple());
+    owner
+        .batch_execute(&format!(
+            "CREATE ROLE {login} LOGIN NOSUPERUSER NOBYPASSRLS;
+             GRANT mp_platform_app TO {login};
+             GRANT ab_im_worker TO {login} WITH INHERIT FALSE, SET TRUE;"
+        ))
+        .unwrap();
+    let mut worker_url = url::Url::parse(&database_url).unwrap();
+    worker_url.set_username(&login).unwrap();
+    worker_url.set_password(None).unwrap();
+    let pool = Pool::builder()
+        .max_size(2)
+        .build(ConnectionManager::<DbConnection>::new(
+            worker_url.to_string(),
+        ))
+        .unwrap();
+    let clock = CleanupClock(DateTime::from_timestamp_millis(86_400_100).unwrap());
+    let cleaner: Arc<dyn Worker> = Arc::new(P2pCallStateCleaner::new(
+        Arc::new(clock),
+        Duration::from_secs(24 * 60 * 60),
+        Duration::from_secs(60),
+    ));
+    let shutdown = CancellationToken::new();
+
+    // when
+    let tasks = start_for_roles(
+        &RoleSet::parse("worker").unwrap(),
+        &[cleaner],
+        pool,
+        shutdown.clone(),
+    );
+
+    // then
+    assert_eq!(
+        tasks.len(),
+        1,
+        "call expiry worker must hold a platform lease"
+    );
+    let outcome = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let check = diesel::sql_query(
+                "SELECT NOT EXISTS (SELECT 1 FROM ab_im.p2p_call_states
+                                    WHERE updated_at < 100) AS passed",
+            )
+            .get_result::<SqlCheck>(&mut owner)
+            .unwrap();
+            if check.passed {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+    shutdown.cancel();
+    for task in tasks {
+        task.await.unwrap();
+    }
+    outcome.expect("both batches must run without waiting for the idle interval");
+    assert_sql(
+        &mut owner,
+        "(SELECT count(DISTINCT app_id) = 2 FROM ab_im.p2p_call_states
+           WHERE call_id = 'at-boundary')",
+    );
 }
 
 /// Drives the scheduled worker through more than one expiry batch on two tenants.

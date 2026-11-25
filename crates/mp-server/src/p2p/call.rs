@@ -254,6 +254,32 @@ pub struct P2pCallCleanupWorkerConfig {
 }
 
 impl P2pCallCleanupWorkerConfig {
+    /// Reads the shared switch for the leased and app-scoped cleaners.
+    pub(crate) fn enabled_from_env() -> bool {
+        env::var("P2P_CALL_CLEANUP_ENABLED")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(true)
+    }
+
+    /// Returns whether cleanup must have an explicit app allowlist.
+    pub(crate) fn requires_explicit_app_ids_from_env() -> bool {
+        env::var("P2P_CALL_CLEANUP_REQUIRE_EXPLICIT_APP_IDS")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(false)
+    }
+
+    /// Returns the idle interval used by both call expiry schedulers.
+    pub(crate) fn interval_from_env() -> Duration {
+        env::var("P2P_CALL_CLEANUP_INTERVAL_MS")
+            .ok()
+            .and_then(|value| value.parse::<u64>().ok())
+            .filter(|value| *value > 0)
+            .map(Duration::from_millis)
+            .unwrap_or_else(|| Duration::from_secs(60))
+    }
+
     /// Build cleanup worker config from environment variables.
     ///
     /// `P2P_CALL_CLEANUP_APP_IDS` accepts a comma-separated non-zero i64 list.

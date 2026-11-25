@@ -127,6 +127,8 @@
     "im/2026-11-26-000111_0111_p2p_peer_revocation_delivery/down.sql": "8dc9f2c07888c85aab87f5b060b68f99d09bfbcecfe3c625202a586dffe979ea",
     "im/2026-11-26-000111_0111_p2p_peer_revocation_delivery/up.sql": "a452d1670dc2b8abd4ad1489d09a057372cbf883524588d169ac858370929eb6",
     "im/2026-11-26-000112_0112_peer_active_device_binding/down.sql": "c06247479eea746838906cc45c77ce9dd5e8f6209972777a14232ee69ae51dd4",
-    "im/2026-11-26-000112_0112_peer_active_device_binding/up.sql": "712aa43ce1052c9b5b3929472cf9bb79d525165d01afec85b206ca7ba2aabf56"
+    "im/2026-11-26-000112_0112_peer_active_device_binding/up.sql": "712aa43ce1052c9b5b3929472cf9bb79d525165d01afec85b206ca7ba2aabf56",
+    "im/2026-11-26-000113_0113_p2p_call_state_expiry/down.sql": "a2ee477290171fa4bbe6f46fb8a4dc678aa4d28a0865e8c9ba5d11eff53b04e5",
+    "im/2026-11-26-000113_0113_p2p_call_state_expiry/up.sql": "27efcec27161d67b60d372248e4181121a12f26dd4936f3e5ff6759e86f78994"
   }
 }

@@ -807,6 +807,12 @@ async fn main() -> std::io::Result<()> {
             worker::SystemClock,
         ))));
         #[cfg(feature = "im")]
+        if let Some(cleaner) =
+            p2p::call_cleanup::P2pCallStateCleaner::from_env(Arc::new(worker::SystemClock))
+        {
+            available.push(Arc::new(cleaner));
+        }
+        #[cfg(feature = "im")]
         available.push(Arc::new(p2p::peer_revocation::P2pPeerRevocationWorker));
         if let Some(mirror) =
             audit::AuditMirrorWorker::from_config(&app_config.audit).map_err(|_| {
