@@ -196,7 +196,17 @@ async fn should_revoke_certificates_after_host_and_device_revocation() {
         DeviceCertificateStatus::Valid
     );
     assert!(DeviceKeyRepository::revoke(&mut conn, scope, device, clock.now()).unwrap());
+    clock.set(logged_out + Duration::seconds(9));
+    assert_eq!(
+        status.status(&fresh_verified).await.unwrap(),
+        DeviceCertificateStatus::Valid,
+        "the cached result remains usable until the five-second boundary",
+    );
     clock.set(logged_out + Duration::seconds(10));
+    assert_eq!(
+        status.status(&fresh_verified).await.unwrap(),
+        DeviceCertificateStatus::Revoked
+    );
     assert_eq!(
         status.status(&fresh_verified).await.unwrap(),
         DeviceCertificateStatus::Revoked
@@ -211,5 +221,5 @@ async fn should_revoke_certificates_after_host_and_device_revocation() {
     let body = test::call_and_read_body(&metrics, request).await;
     assert!(std::str::from_utf8(&body)
         .unwrap()
-        .contains("mp_device_cert_revoked_hits_total 3\n"));
+        .contains("mp_device_cert_revoked_hits_total 4\n"));
 }

@@ -1,9 +1,13 @@
 //! Issues a device certificate from a live authenticated SDK session.
 
-use std::sync::Arc;
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
-use chrono::DateTime;
+use chrono::{DateTime, Utc};
 use ed25519_dalek::{Signature, VerifyingKey};
+use moka::sync::Cache;
 use mp_kernel::{
     device_certificate::{
         signing_key_id, DeviceCertificateClaims, DeviceCertificatePayload, SignedDeviceCertificate,
@@ -173,12 +177,39 @@ pub enum DeviceCertificateStatus {
 pub struct DeviceCertificateStatusService {
     pool: DbPool,
     clock: Arc<dyn Clock>,
+    cache: Cache<DeviceCertificateClaims, CachedCertificateStatus>,
+}
+
+const STATUS_TTL: Duration = Duration::from_secs(5);
+
+#[derive(Clone, Copy)]
+struct CachedCertificateStatus {
+    status: DeviceCertificateStatus,
+    checked_at: DateTime<Utc>,
+    started: Instant,
+}
+
+impl CachedCertificateStatus {
+    /// Bounds freshness from before lookup, including any time spent waiting on PostgreSQL.
+    fn is_fresh(self, now: DateTime<Utc>) -> bool {
+        self.started.elapsed() < STATUS_TTL
+            && (now - self.checked_at)
+                .to_std()
+                .is_ok_and(|age| age < STATUS_TTL)
+    }
 }
 
 impl DeviceCertificateStatusService {
     /// Selects the authority database and the clock used for live status.
     pub fn new(pool: DbPool, clock: Arc<dyn Clock>) -> Self {
-        Self { pool, clock }
+        Self {
+            pool,
+            clock,
+            cache: Cache::builder()
+                .max_capacity(16_384)
+                .time_to_live(STATUS_TTL)
+                .build(),
+        }
     }
 
     /// Resolves online status for a certificate with an already authenticated signature.
@@ -186,12 +217,26 @@ impl DeviceCertificateStatusService {
         &self,
         certificate: &VerifiedDeviceCertificate<'_>,
     ) -> Result<DeviceCertificateStatus, JsonApiError> {
-        let now = self.clock.now();
-        let claims = certificate.claims();
-        if now.timestamp() > claims.not_after {
+        let status = self.read_status(certificate.claims()).await?;
+        if status == DeviceCertificateStatus::Revoked {
             device_certificate_metrics::record_revoked_hit();
+        }
+        Ok(status)
+    }
+
+    /// Reuses a recent answer for these exact signed claims and refreshes older answers.
+    async fn read_status(
+        &self,
+        claims: &DeviceCertificateClaims,
+    ) -> Result<DeviceCertificateStatus, JsonApiError> {
+        let now = self.clock.now();
+        if now.timestamp() > claims.not_after {
             return Ok(DeviceCertificateStatus::Revoked);
         }
+        if let Some(hit) = self.cache.get(claims).filter(|hit| hit.is_fresh(now)) {
+            return Ok(hit.status);
+        }
+        let started = Instant::now();
         let subject = certificate_subject(claims).ok_or_else(|| unavailable("subject"))?;
         let not_before = DateTime::from_timestamp(claims.not_before, 0)
             .ok_or_else(|| unavailable("certificate time"))?;
@@ -203,11 +248,27 @@ impl DeviceCertificateStatusService {
         .await
         .map_err(|_| unavailable("status task"))?
         .map_err(|_: RepositoryError| unavailable("status lookup"))?;
-        if state == CertificateAuthorityState::Active {
-            return Ok(DeviceCertificateStatus::Valid);
+        let finished = self.clock.now();
+        if finished.timestamp() > claims.not_after {
+            return Ok(DeviceCertificateStatus::Revoked);
         }
-        device_certificate_metrics::record_revoked_hit();
-        Ok(DeviceCertificateStatus::Revoked)
+        let observation = CachedCertificateStatus {
+            status: if state == CertificateAuthorityState::Active {
+                DeviceCertificateStatus::Valid
+            } else {
+                DeviceCertificateStatus::Revoked
+            },
+            checked_at: now,
+            started,
+        };
+        if !observation.is_fresh(finished) {
+            return Err(unavailable("status freshness"));
+        }
+        let entry = self.cache.entry(claims.clone()).or_insert_with_if(
+            || observation,
+            |previous| previous.started < started || !previous.is_fresh(finished),
+        );
+        Ok(entry.into_value().status)
     }
 }
 

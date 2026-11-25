@@ -23,7 +23,7 @@ pub fn signing_key_id(public_key: &[u8; 32]) -> String {
 }
 
 /// Public claims attesting to one device and its terminal user binding.
-#[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Eq, PartialEq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeviceCertificateClaims {
     pub version: u8,
