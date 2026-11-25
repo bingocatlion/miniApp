@@ -157,6 +157,22 @@ GRANT EXECUTE ON FUNCTION mp_search.read_miniapps(uuid[], uuid[]),
   mp_search.scan_rebuild_keys(uuid, text, uuid, integer)
 TO mp_search_worker;
 
+-- Distribution snapshots join only the columns used by manifest and launch decisions.
+-- These column grants leave the joined rows subject to RLS and preserve ownership of writes.
+GRANT USAGE ON SCHEMA mp_miniapp, mp_release, mp_identity TO mp_dist_app;
+GRANT SELECT (id, tenant_id, state, listing, name, capabilities, approved_scopes)
+  ON mp_miniapp.miniapp TO mp_dist_app;
+GRANT SELECT (miniapp_id, locale, name) ON mp_miniapp.miniapp_i18n TO mp_dist_app;
+GRANT SELECT (id, tenant_id, miniapp_id, package_id, version_name)
+  ON mp_miniapp.miniapp_version TO mp_dist_app;
+GRANT SELECT (id, tenant_id, miniapp_id, storage_key, sha256, size_bytes, app_config)
+  ON mp_miniapp.package_artifact TO mp_dist_app;
+GRANT SELECT (tenant_id, miniapp_id, version_id, version_code, slot, ratio, state)
+  ON mp_release.release TO mp_dist_app;
+GRANT SELECT (tenant_id, miniapp_id, host_app_id, state)
+  ON mp_release.miniapp_host_binding TO mp_dist_app;
+GRANT SELECT (id, tenant_id) ON mp_identity.host_app TO mp_dist_app;
+
 -- IM set (feature `im`, db/migrations/im 0100_ab_im_baseline, ADR-0007): only when schema ab_im exists. Roles follow the
 -- upstream ab_im_rls template: ab_im_app single writer (DML), ab_im_worker cross-tenant jobs (member of ab_im_app,
 -- RLS p_worker_all), ab_im_readonly reader; operators read through mp_ops_readonly (p_ops_read). IM code resolves its

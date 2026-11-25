@@ -121,6 +121,8 @@ pub struct SlotRef { pub version_code: i64, pub version_name: String, pub storag
 
 读取：moka（10s，容量 100k）→ Redis `mp:{tenant}:manifest:{miniapp_id}`（300s）→ PG（`TenantTx::run`，一次 JOIN 查询 miniapp + active releases + versions + package_artifact + approved bindings + i18n）。失效见 `mp-release.md` §11。缓存击穿：同 key 单飞（moka `get_with`）。
 
+PG 入口 `load_release_snapshot(&mut conn, tenant_id, miniapp_id)?` 使用分发角色执行，返回 `Option<ReleaseSnapshot>`。快照含租户默认语言和两个活动槽位。槽位的 `min_dimina` 来自该槽位的包配置，缺少版本要求时为空。读取不存在或属于其他租户的小程序时返回 `None`。
+
 ## 6. CDN 签名 URL
 
 `storage::CdnSigner::sign` 异步接收 `ObjectKey` 和整秒 `Duration`，返回 GET URL 和过期时间。CDN 路径用 `CdnSigner::from_kms(cdn_base, kms, key_ref, envelope).await` 创建，存储回落用 `CdnSigner::from_storage(backend, bucket)` 创建。

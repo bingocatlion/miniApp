@@ -52,6 +52,8 @@ mod message_visibility;
 mod moderation_keyword;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod moderation_report_outbox;
+#[cfg(feature = "diesel-backend")]
+pub mod release_snapshot;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod report;
 #[cfg(feature = "tenant-audit")]

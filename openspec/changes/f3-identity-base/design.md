@@ -68,6 +68,8 @@ DD 只给出约束（`security/threat-model.md` TP-1：授权中心签发、可�
 
 按 `mp-dist.md` §5 实现 `SnapshotReader`：moka 10s → Redis `mp:{tenant}:manifest:{miniapp_id}` 300s → PG 一次 JOIN（单飞）。F 内无发布写入流程，快照失效只由种子工具与测试夹具显式调用 `invalidate`；MVP1 的 `mp-release` 复用同一失效函数。`allowed_domains` 取 Host Key 环境对应的 `oauth_client`（production → `app_id`，sandbox → `app_id.sandbox`），无行时四个数组为空。
 
+PostgreSQL 查询由 `load_release_snapshot` 在 `TenantTx` 中执行。分发角色对跨域表只有快照字段的读权限，沿用表上的租户 RLS。查询关联同租户同小程序的活动发布、版本和包，仅返回同租户的已批准宿主绑定。每个槽位从所属包的 `app.ext.minDiminaVersion` 读取版本要求，允许 stable 和 candidate 具有不同的最低版本。
+
 ### D-9 `packageUrl` 签名依赖 f4 的 `CdnSigner`
 
 `CdnSigner` trait 与 HMAC 实现由 f4 交付（f4 第 9–10 周先做）。f3 第 8–9 周先用 `StorageBackend::generate_presigned_download_url(…, 600)` 回落实现（`mp-dist.md` §6 的未配置 CDN 分支）跑通清单；`webBaseUrl` 前缀签名在 f4 的 `sign_prefix` 就绪后接入。
