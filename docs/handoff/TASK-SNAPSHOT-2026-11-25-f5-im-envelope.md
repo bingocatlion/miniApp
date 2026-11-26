@@ -901,3 +901,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 在隔离 PG17 和正式 Noise 网关独立复跑 `should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk`。同一已启用宿主接受 v2 和旧客户端，未启用宿主降级为旧版。以空能力配置启动新节点后，同宿主也返回旧版状态。SDK 在线收取、断线重开、历史和确认路径继续通过。 [PG17 联合用例](../../crates/mp-server/tests/support/envelope_sdk_acceptance.rs)
 - 基于同一实现的 57 项 Noise 回归覆盖已协商的 64 位游标、跨设备存储和故障注入回滚。Chrome 156 通过 91 项 SDK 库测试和 3 项 IndexedDB 合同。TypeScript 工程内回调合同和两份公开声明通过编译，覆盖 `sync_error` 的致命与非致命形状。
 - D13 明文阶段 9.1–9.5 验收完成，F5 进度 16/58。第 6、8 节继续跟踪 staging、真机和性能门禁。第 4.3 节继续跟踪离线五条及实时丢推送的专门回归。
+
+## 2026-11-27 · 4.3 离线补拉与推送缺口验收
+
+- 受限 PG17、真实 Noise 网关、发送 RPC、事件消费者及 SQLite SDK 共用隔离夹具。接收端离线时提交五条消息，重开设备库从原 PTS 补齐。重复差量保持五条未读，逐条核对完整会话编号和消息正文。
+- 实时阶段在测试投递桥仅省略一条已落库的接收端 PTS。确认该消息尚未进入本地库后投递下一条。SDK 自动补差，两个消息均只存一次，PTS 增加两格，SDK 公开会话视图显示七条未读。验收通过公开接口读取规范已读位置和未读数。 [联合用例](../../crates/mp-server/tests/support/envelope_sdk_acceptance.rs)
+- PG17 收发与同步回归 13 项全部通过。OpenSpec、详细设计引用、格式和 146 项迁移锁通过。F5 完成 17/58。

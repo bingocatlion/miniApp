@@ -52,9 +52,11 @@ use mp_server::repository::diesel_impl::{
 };
 use mp_server::repository::{AuthSessionScope, DatabaseManager};
 use mp_server::services::{auth::AuthService, billing_checker::NoOpBillingChecker};
-use mp_server::updates::types::UpdatePartitionKey;
+use mp_server::updates::traits::push_delivery::PushDeliveryBridge;
+use mp_server::updates::types::{PushNotification, UpdatePartitionKey};
 use prost::Message;
 use std::path::Path;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{Notify, RwLock};
@@ -69,6 +71,30 @@ struct ConnectedSdk {
     rpc: Arc<ProtocolClientRpcTransport>,
     api: SdkApi,
     store: Arc<RusqliteUpdatesStorage>,
+}
+
+/// Can omit one recipient PTS from WebSocket delivery after the event has been persisted.
+struct AcceptancePushDelivery {
+    bridge: ConnectionManagerPushBridge,
+    omit_recipient_pts: AtomicI64,
+}
+
+impl PushDeliveryBridge for AcceptancePushDelivery {
+    /// Skips the selected recipient update once and delegates every other notification.
+    fn deliver_push(&self, notification: &PushNotification) -> Result<(), String> {
+        if notification.user_id == RECIPIENT
+            && notification.update_message.as_ref().is_some_and(|message| {
+                message.pts > 0
+                    && self
+                        .omit_recipient_pts
+                        .compare_exchange(message.pts, 0, Ordering::AcqRel, Ordering::Acquire)
+                        .is_ok()
+            })
+        {
+            return Ok(());
+        }
+        self.bridge.deliver_push(notification)
+    }
 }
 
 /// Builds the Wire2 offer used by the SDK during enrollment and reconnection.
@@ -839,14 +865,15 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         pinned
     };
     let message_server = Arc::clone(protocol.message_server());
-    let bridge = Arc::new(ConnectionManagerPushBridge::new(Arc::clone(
-        &message_server,
-    )));
+    let bridge = Arc::new(AcceptancePushDelivery {
+        bridge: ConnectionManagerPushBridge::new(Arc::clone(&message_server)),
+        omit_recipient_pts: AtomicI64::new(0),
+    });
     let consumer = fixture
         .manager
         .build_event_consumer()
         .unwrap()
-        .with_push_delivery(bridge);
+        .with_push_delivery(bridge.clone());
     let server = start_socket_server(Arc::new(protocol)).await;
     let address = server.url("/ws").replacen("http://", "ws://", 1);
     let make_scope = |user_id, private_key| AuthSessionScope {
@@ -2138,9 +2165,63 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         .await
         .unwrap();
     expect_private_read(&resumed_sender, RECIPIENT, retried_seq, true).await;
-    resumed_sender.runtime.disconnect().await.unwrap();
     check_wire2_inbox_confirmation(&fixture, &reopened, &recipient_scope, &message_server).await;
+    let before_offline = reopened
+        .store
+        .get_envelope_sync_state(&scope)
+        .await
+        .unwrap()
+        .unwrap();
     reopened.runtime.disconnect().await.unwrap();
+    drop(reopened);
+    expect_device_presence(&fixture, &recipient_scope, "offline").await;
+    let mut offline_messages = Vec::new();
+    for index in 0..5 {
+        let text = format!("offline batch {index}");
+        let seq = send_text(&resumed_sender, 20_001 + index, &text, false).await;
+        offline_messages.push((seq, text));
+    }
+    assert!(consumer.consume_once_async(32).await > 0);
+    let caught_up = connect_sdk(
+        &address,
+        pinned,
+        &recipient_scope,
+        recipient_key,
+        issue_test_login(&refresh, &recipient_scope).await,
+        &recipient_path,
+    )
+    .await;
+    should_catch_up_all_messages_when_reconnect_with_old_pts(
+        &caught_up,
+        before_offline.pts,
+        &offline_messages,
+    )
+    .await;
+
+    let before_gap = before_offline.pts + 5;
+    bridge
+        .omit_recipient_pts
+        .store(before_gap + 1, Ordering::Release);
+    let missed = send_text(&resumed_sender, 20_006, "missing live push", false).await;
+    assert!(consumer.consume_once_async(32).await > 0);
+    assert_eq!(
+        bridge.omit_recipient_pts.load(Ordering::Acquire),
+        0,
+        "the first recipient PTS must be withheld"
+    );
+    assert!(!caught_up
+        .store
+        .message_exists(1, SENDER, missed)
+        .await
+        .unwrap());
+    let delivered = send_text(&resumed_sender, 20_007, "next live push", false).await;
+    assert!(consumer.consume_once_async(32).await > 0);
+    should_fill_the_message_gap_when_a_live_push_is_missing(
+        &caught_up, before_gap, missed, delivered,
+    )
+    .await;
+    caught_up.runtime.disconnect().await.unwrap();
+    resumed_sender.runtime.disconnect().await.unwrap();
 
     // Simulate restarting the node with the host removed from the startup allowlist.
     let storage = Arc::new(SharedServerStorage::new(Arc::new(
@@ -2170,4 +2251,106 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         wire_offer(disabled_key, ENVELOPE_APP_REF, recipient_key, token),
     )
     .await;
+}
+
+/// Checks that reconnect pulls each of the five missing messages exactly once from the old PTS.
+async fn should_catch_up_all_messages_when_reconnect_with_old_pts(
+    sdk: &ConnectedSdk,
+    old_pts: i64,
+    expected: &[(i64, String)],
+) {
+    let scope = sdk.rpc.envelope_sync_scope().unwrap();
+    let read_pts = || async {
+        sdk.store
+            .get_envelope_sync_state(&scope)
+            .await
+            .unwrap()
+            .unwrap()
+            .pts
+    };
+    assert_eq!(read_pts().await, old_pts);
+    assert_eq!(expected.len(), 5);
+    for (seq, _) in expected {
+        assert!(!sdk.store.message_exists(1, SENDER, *seq).await.unwrap());
+    }
+    sdk.api.trigger_updates_sync_once().await.unwrap();
+    sdk.api.trigger_updates_sync_once().await.unwrap();
+    let messages = sdk
+        .store
+        .get_messages_backward(1, SENDER, i64::MAX, 5)
+        .await
+        .unwrap();
+    assert_eq!(
+        messages
+            .iter()
+            .map(|message| (message.message_id, message.message_text.as_deref()))
+            .collect::<Vec<_>>(),
+        expected
+            .iter()
+            .rev()
+            .map(|(seq, text)| (*seq, Some(text.as_str())))
+            .collect::<Vec<_>>(),
+    );
+    assert_eq!(read_pts().await, old_pts + 5);
+    assert_eq!(
+        sdk.api
+            .get_dialog(1, SENDER)
+            .await
+            .unwrap()
+            .unwrap()
+            .unread_count,
+        5
+    );
+}
+
+/// Waits for live input to detect the gap and fetch the missed message without an app request.
+async fn should_fill_the_message_gap_when_a_live_push_is_missing(
+    sdk: &ConnectedSdk,
+    old_pts: i64,
+    missed: i64,
+    delivered: i64,
+) {
+    let scope = sdk.rpc.envelope_sync_scope().unwrap();
+    timeout(Duration::from_secs(5), async {
+        loop {
+            if sdk
+                .store
+                .get_envelope_sync_state(&scope)
+                .await
+                .unwrap()
+                .unwrap()
+                .pts
+                == old_pts + 2
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the later real-time update must trigger a difference from the original PTS");
+    let messages = sdk
+        .store
+        .get_messages_backward(1, SENDER, i64::MAX, 2)
+        .await
+        .unwrap();
+    assert_eq!(
+        messages
+            .iter()
+            .map(|message| (message.message_id, message.message_text.as_deref()))
+            .collect::<Vec<_>>(),
+        [
+            (delivered, Some("next live push")),
+            (missed, Some("missing live push"))
+        ],
+    );
+    assert_eq!(
+        sdk.api
+            .get_dialog(1, SENDER)
+            .await
+            .unwrap()
+            .unwrap()
+            .unread_count,
+        7
+    );
 }
