@@ -23,6 +23,7 @@ export interface Wire2HistoryMessage {
   content: Record<string, unknown>;
   edited: boolean;
   reactions: Array<{ emoji: string; count: number; mine: boolean; userIds: string[] }>;
+  replyCount?: number;
   replyTo?: Wire2MessageRef;
   replyQuote?: { text: string; offset: number };
   flags: Record<string, boolean>;

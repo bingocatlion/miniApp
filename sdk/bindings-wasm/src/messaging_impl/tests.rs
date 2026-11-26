@@ -677,7 +677,7 @@ mod tests {
     #[wasm_bindgen_test(async)]
     async fn get_history_preserves_wire2_positions_and_reuses_covered_cache() {
         use im_protocol::protocol::{
-            message_content, message_envelope, ConversationKind, ConversationRef, MessageContent,
+            message_content, message_envelope, ConversationKind, ConversationRef, MessageAnnotations, MessageContent,
             MessageEnvelope, MessageKey, MessagesGetDialogsResponse, SenderKind, StoredMessage,
             SyncState, TextContent, UpdatesDifferenceEmptyCtor, UpdatesGetStateResponse,
         };
@@ -772,6 +772,11 @@ mod tests {
                 })),
                 ..Default::default()
             }),
+            annotations: Some(MessageAnnotations {
+                reply_count: 2,
+                as_of_conv_seq: pos + 1,
+                ..Default::default()
+            }),
             ..Default::default()
         };
         rpc.enqueue_response(
@@ -818,6 +823,7 @@ mod tests {
         assert_eq!(first["sender"]["deviceId"], i64::MAX.to_string());
         assert_eq!(first["content"]["text"]["text"], "hello Wire2");
         assert_eq!(first["content"]["groupId"], i64::MAX.to_string());
+        assert_eq!(first["replyCount"], 2);
         let cached = JsFuture::from(client.get_envelope_history(conversation.clone(), input(1)))
             .await
             .unwrap();

@@ -243,6 +243,8 @@ let page = sdk.get_envelope_history(MessagesGetHistoryRequest {
 
 Web SDK 的 `MessagingClient.getHistory(conversation, query)` 在同一实例上接入规范历史。宿主在 `AUTH_JSON` 提供 `wire2_message_envelope_v2: true`，网关选中 `im.envelope.v2` 后，配置流程使用 Core 完成首轮账号同步。未选中能力的连接沿用已有初始化。`dm:11:30` 中的账号按数值升序，`before`、`after`、`around` 和返回的 `convSeq` 均为十进制字符串。消息内容按协议描述符生成 ProtoJSON，嵌套的 64 位 ID 也使用十进制字符串。当前历史记录没有单独的接收时间，`receivedAtMs` 取 `date_ms`。应用接入示例见 [WASM SDK](../../../sdk/bindings-wasm/README.md)。
 
+Web 规范历史使用可选 `replyCount` 返回已合并的正值回复数，应用可用 `message.replyCount ?? 0` 显示。网络结果、已覆盖的缓存查询和临时断线读取使用同一投影。
+
 Web 运行时在握手前绑定 RPC 使用的宿主 ID。已协商的 Wire2 连接从服务器认证帧获取账号和设备引用，并在内存中记录这一缓存授权。首次会话快照提交后，临时断线或重连期间可继续读取已确认的私聊历史。缺少覆盖时返回 `NotConnected`，连接恢复后可继续正常分页。显式关闭运行时、确认 IM 登出、授权撤销和宿主变化会结束旧缓存授权。新身份通过服务器认证后只使用自己的缓存范围。
 
 服务端确认 PTS 或 SEQ 已超出保留窗口，或者返回客户端位置高于服务端当前值（`SYNC_POSITION_AHEAD`）时，SDK 在同一事务中清除当前宿主、账号、设备的规范历史区间、会话快照和 SEQ 条目，保存重建代次及待取基线状态。随后执行 `getState`、`getDifference` 和首屏 `getDialogs`，完成首屏后允许读取历史。基线前断开或重启会重试 `getState`，基线保存后会继续补拉和首屏。旧代次的在途历史页无法写回。QTS 保留本地值，其他设备、频道和 E2EE 存储仍按原有范围管理。新授权触发 428 时，SDK 刷新握手基线后仍先尝试已保存位置，并以服务端返回的队列结果决定是否重建。

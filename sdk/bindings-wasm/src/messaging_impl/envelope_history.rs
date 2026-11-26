@@ -160,6 +160,13 @@ fn message_json(conversation: &str, message: &StoredMessage) -> Result<Value, St
         "reactions": reactions,
         "flags": {},
     });
+    if let Some(annotations) = message
+        .annotations
+        .as_ref()
+        .filter(|value| value.reply_count > 0)
+    {
+        projected["replyCount"] = json!(annotations.reply_count);
+    }
     if let Some(relation) = envelope
         .relation
         .as_ref()
