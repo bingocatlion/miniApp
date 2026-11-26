@@ -146,6 +146,13 @@ pub trait UpdatesStorage: Send + Sync {
         ))
     }
 
+    /// Clears canonical plain history, dialogs and SEQ entries in the active reset batch.
+    async fn invalidate_envelope_plain_cache(&self, _scope: &EnvelopeSyncScope) -> Result<()> {
+        Err(SdkError::Config(
+            "storage does not support Wire2 cache rebuild".into(),
+        ))
+    }
+
     /// Indicates that Wire2 history records can participate in an account batch.
     fn supports_envelope_history(&self) -> bool {
         false

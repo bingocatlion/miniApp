@@ -583,6 +583,25 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         Ok(())
     }
 
+    /// Deletes only the selected scope's canonical rows within the reset transaction.
+    async fn invalidate_envelope_plain_cache(&self, scope: &EnvelopeSyncScope) -> Result<()> {
+        scope.validate(self.app_id)?;
+        let conn = self.conn.lock();
+        if conn.is_autocommit() {
+            return Err(SdkError::Config(
+                "Wire2 cache rebuild requires a batch".into(),
+            ));
+        }
+        for sql in [
+            "DELETE FROM envelope_history_records WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3",
+            "DELETE FROM envelope_dialog_records WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3",
+            "DELETE FROM envelope_state_entries WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3",
+        ] {
+            conn.execute(sql, params![self.app_id, scope.account_ref, scope.device_ref]).map_err(sql_err)?;
+        }
+        Ok(())
+    }
+
     /// Uses the scoped primary key for ordered history range reads.
     fn supports_envelope_history(&self) -> bool {
         true

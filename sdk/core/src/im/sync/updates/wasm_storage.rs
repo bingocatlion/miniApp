@@ -816,6 +816,25 @@ impl UpdatesStorage for WasmUpdatesStorage {
         Ok(())
     }
 
+    /// Clears the canonical rows in the privately staged updates snapshot.
+    async fn invalidate_envelope_plain_cache(&self, scope: &EnvelopeSyncScope) -> Result<()> {
+        scope.validate(self.app_id)?;
+        #[cfg(feature = "sqlite")]
+        if self.db.is_some() {
+            return Err(SdkError::Config(
+                "Wire2 cache rebuild requires a batch".into(),
+            ));
+        }
+        let mut state = self.state.lock();
+        state.updates_state.dialog_records.remove(scope);
+        state.updates_state.state_entries.remove(scope);
+        state
+            .updates_state
+            .history_records
+            .retain(|(owner, _), _| owner != scope);
+        Ok(())
+    }
+
     /// Uses the same atomic snapshot for canonical messages and verified ranges.
     fn supports_envelope_history(&self) -> bool {
         true

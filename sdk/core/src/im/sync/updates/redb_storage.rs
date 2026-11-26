@@ -895,6 +895,57 @@ impl UpdatesStorage for RedbUpdatesStorageScope<'_, '_> {
         txn.commit().map_err(|err| redb_err(err.to_string()))
     }
 
+    /// Deletes the scope's key prefixes through the current reset transaction.
+    async fn invalidate_envelope_plain_cache(&self, scope: &EnvelopeSyncScope) -> Result<()> {
+        scope.validate(self.app_id)?;
+        if self.batch.is_none() {
+            return Err(crate::errors::SdkError::Config(
+                "Wire2 cache rebuild requires a batch".into(),
+            ));
+        }
+        let prefix = Self::encode(scope)?;
+        let txn = self
+            .db_ref()
+            .begin_write()
+            .map_err(|error| redb_err(error.to_string()))?;
+        for definition in [
+            REDB_ENVELOPE_HISTORY,
+            REDB_ENVELOPE_DIALOGS,
+            REDB_ENVELOPE_STATE_ENTRIES,
+        ] {
+            let keys = {
+                let read = self
+                    .db_ref()
+                    .begin_read()
+                    .map_err(|error| redb_err(error.to_string()))?;
+                let table = read
+                    .open_table(definition)
+                    .map_err(|error| redb_err(error.to_string()))?;
+                let mut keys = Vec::new();
+                for row in table
+                    .range(prefix.as_slice()..)
+                    .map_err(|error| redb_err(error.to_string()))?
+                {
+                    let (key, _) = row.map_err(|error| redb_err(error.to_string()))?;
+                    if !key.value().starts_with(&prefix) {
+                        break;
+                    }
+                    keys.push(key.value().to_vec());
+                }
+                keys
+            };
+            let mut table = txn
+                .open_table(definition)
+                .map_err(|error| redb_err(error.to_string()))?;
+            for key in keys {
+                table
+                    .remove(key.as_slice())
+                    .map_err(|error| redb_err(error.to_string()))?;
+            }
+        }
+        txn.commit().map_err(|error| redb_err(error.to_string()))
+    }
+
     /// Stores canonical history independently of legacy message rows.
     fn supports_envelope_history(&self) -> bool {
         true

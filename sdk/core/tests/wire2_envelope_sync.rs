@@ -64,11 +64,21 @@ enum FixturePage {
     DialogSnapshotResume,
     DialogSnapshotRace,
     CanonicalHistory,
+    CanonicalHistoryReset(HistoryResetMode),
+    CanonicalHistoryRebuilt,
     InvalidStateQueue,
     CoalescedStateQueue,
     MissingCursor,
     Resumed,
     Reauthorized,
+}
+
+/// Selects the wire response used to invalidate the prepared private history page.
+#[derive(Clone, Copy)]
+enum HistoryResetMode {
+    ExpiredPts,
+    AheadSeq,
+    InterruptedBaseline,
 }
 
 /// Builds the same canonical DM update for a live packet or a difference page.
@@ -237,7 +247,14 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
         .encode_to_vec();
     }
     if method == ApiMethodId::ApiMessagesGethistory as i32 {
-        assert!(negotiated && matches!(page, FixturePage::CanonicalHistory));
+        assert!(negotiated);
+        if matches!(page, FixturePage::CanonicalHistoryRebuilt) {
+            return MessagesGetHistoryResponse::default().encode_to_vec();
+        }
+        assert!(matches!(
+            page,
+            FixturePage::CanonicalHistory | FixturePage::CanonicalHistoryReset(_)
+        ));
         let Some(uk_update::Kind::UpdateMessage(update)) = plain_dm_update(baseline.pts).kind
         else {
             unreachable!();
@@ -347,6 +364,7 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
             | FixturePage::DialogSnapshotResume
             | FixturePage::DialogSnapshotRace
             | FixturePage::CanonicalHistory
+            | FixturePage::CanonicalHistoryReset(_)
     ) {
         return UpdatesGetDifferenceResponse {
             result: Some(UpdatesDifference {
@@ -508,6 +526,14 @@ async fn serve_ws_with_continuation(
     let mut sent_snapshot_race = false;
     let mut sent_continuation_error = false;
     let mut served_history = false;
+    let mut sent_expired_difference = false;
+    let mut refreshed_after_expiry = false;
+    let mut baseline_interrupted = false;
+    let rebuilt_state = SyncState {
+        pts: baseline.pts + 50,
+        seq: baseline.seq + 3,
+        ..baseline.clone()
+    };
     while let Some(Ok(WsMessage::Binary(frame))) = socket.next().await {
         let (event, frames) = endpoint
             .on_frame(&frame, im_protocol::wire2::channel::now_us())
@@ -578,6 +604,8 @@ async fn serve_ws_with_continuation(
                     let method_id = request.method_id;
                     let mut needs_baseline = false;
                     let mut continuation_error = false;
+                    let mut rejected_difference = None;
+                    let mut baseline_unavailable = false;
                     let mut response_page = page;
                     let mut response_cursor = baseline.clone();
                     if method_id == ApiMethodId::ApiUpdatesGetdifference as i32 {
@@ -596,6 +624,19 @@ async fn serve_ws_with_continuation(
                                     response_page = FixturePage::Resumed;
                                 }
                                 FixturePage::Reauthorized => {}
+                                FixturePage::CanonicalHistoryReset(mode)
+                                    if !sent_expired_difference =>
+                                {
+                                    rejected_difference = Some(mode);
+                                    sent_expired_difference = true;
+                                }
+                                FixturePage::CanonicalHistoryReset(_) => {
+                                    assert!(
+                                        refreshed_after_expiry,
+                                        "reset must establish a fresh baseline"
+                                    );
+                                    response_cursor = rebuilt_state.clone();
+                                }
                                 _ => panic!("unexpected second difference request"),
                             }
                             assert_eq!(difference.from_state.as_ref(), Some(&response_cursor));
@@ -606,14 +647,39 @@ async fn serve_ws_with_continuation(
                         needs_baseline =
                             matches!(page, FixturePage::Reauthorized) && !established_baseline;
                     } else if method_id == ApiMethodId::ApiMessagesGethistory as i32 {
-                        assert!(!served_history, "covered history must be read from storage");
+                        if served_history {
+                            assert!(
+                                refreshed_after_expiry,
+                                "covered history must be read from storage"
+                            );
+                            response_page = FixturePage::CanonicalHistoryRebuilt;
+                        }
                         served_history = true;
                         let history =
                             MessagesGetHistoryRequest::decode(request.params.as_slice()).unwrap();
                         assert_eq!(history.before_conv_seq, WIDE_CONVERSATION_SEQ + 1);
                     } else if method_id == ApiMethodId::ApiUpdatesGetstate as i32 {
-                        assert!(!established_baseline);
-                        established_baseline = true;
+                        if sent_expired_difference {
+                            assert!(!refreshed_after_expiry);
+                            if matches!(
+                                page,
+                                FixturePage::CanonicalHistoryReset(
+                                    HistoryResetMode::InterruptedBaseline
+                                )
+                            ) && !baseline_interrupted
+                            {
+                                baseline_interrupted = true;
+                                baseline_unavailable = true;
+                            } else {
+                                refreshed_after_expiry = true;
+                            }
+                            response_cursor = rebuilt_state.clone();
+                            // The device's local acknowledged position must survive the PLAIN rebuild.
+                            response_cursor.qts += 1;
+                        } else {
+                            assert!(!established_baseline);
+                            established_baseline = true;
+                        }
                     } else if method_id == ApiMethodId::ApiMessagesGetdialogs as i32 {
                         assert!(
                             observed.is_none(),
@@ -679,7 +745,40 @@ async fn serve_ws_with_continuation(
                             }
                         }
                     }
-                    let result = if needs_baseline {
+                    let result = if matches!(rejected_difference, Some(HistoryResetMode::AheadSeq))
+                    {
+                        api_response::Result::Error(ApiError {
+                            code: 400,
+                            message: "SYNC_POSITION_AHEAD".into(),
+                            details:
+                                r#"{"queue":"seq","client":"2147483688","server":"2147483687"}"#
+                                    .into(),
+                            ..Default::default()
+                        })
+                    } else if rejected_difference.is_some() {
+                        api_response::Result::Data(
+                            UpdatesGetDifferenceResponse {
+                                result: Some(UpdatesDifference {
+                                    kind: Some(updates_difference::Kind::UpdatesDifferenceTooLong(
+                                        im_protocol::protocol::UpdatesDifferenceTooLongCtor {
+                                            pts: i32::MAX,
+                                            pts_too_long: true,
+                                            state: Some(rebuilt_state.clone()),
+                                            ..Default::default()
+                                        },
+                                    )),
+                                }),
+                                sync_state: Some(rebuilt_state.clone()),
+                            }
+                            .encode_to_vec(),
+                        )
+                    } else if baseline_unavailable {
+                        api_response::Result::Error(ApiError {
+                            code: 503,
+                            message: "temporary baseline failure".into(),
+                            ..Default::default()
+                        })
+                    } else if needs_baseline {
                         api_response::Result::Error(ApiError {
                             code: 428,
                             message: "SYNC_BASELINE_REQUIRED".into(),
@@ -714,7 +813,7 @@ async fn serve_ws_with_continuation(
                         method_id,
                         &ApiResponse {
                             request_id: request.request_id,
-                            success: !needs_baseline && !continuation_error,
+                            success: !matches!(result, api_response::Result::Error(_)),
                             result: Some(result),
                             ..Default::default()
                         },
@@ -1534,7 +1633,23 @@ async fn should_reopen_redb_canonical_history_without_a_second_rpc() {
 }
 
 /// Prepares an authenticated socket and commits the initial dialog snapshot for history tests.
-async fn ready_history_fixture() -> (
+async fn ready_history_fixture(
+    page: FixturePage,
+) -> (
+    ProtocolClientRuntime,
+    SdkApi,
+    tokio::task::JoinHandle<()>,
+    MessagesGetHistoryRequest,
+) {
+    let storage = Arc::new(RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap());
+    ready_history_fixture_with_storage(page, storage).await
+}
+
+/// Attaches the requested durable backend to the same Wire2 history contract.
+async fn ready_history_fixture_with_storage(
+    page: FixturePage,
+    storage: Arc<dyn UpdatesStorage>,
+) -> (
     ProtocolClientRuntime,
     SdkApi,
     tokio::task::JoinHandle<()>,
@@ -1543,24 +1658,10 @@ async fn ready_history_fixture() -> (
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}", listener.local_addr().unwrap());
     let (observed, _difference) = oneshot::channel();
-    let server = tokio::spawn(serve_ws(
-        listener,
-        true,
-        FixturePage::CanonicalHistory,
-        wide_baseline(),
-        observed,
-    ));
+    let server = tokio::spawn(serve_ws(listener, true, page, wide_baseline(), observed));
     let runtime = connect_fixture_client(url, DEVICE_KEY).await;
     runtime.start_receive_loop();
-    let api = SdkApi::with_updates_runtime(
-        Arc::new(RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap()),
-        Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime)),
-        &UpdatesConfig {
-            current_user_id: Some(8801),
-            ..Default::default()
-        },
-    )
-    .with_app_id(91);
+    let api = history_fixture_api(&runtime, storage);
     api.trigger_updates_sync_once().await.unwrap();
     let request = MessagesGetHistoryRequest {
         conversation: Some(ConversationRef {
@@ -1576,10 +1677,27 @@ async fn ready_history_fixture() -> (
     (runtime, api, server, request)
 }
 
+/// Creates a fresh SDK synchronizer without changing the current Wire2 authorization.
+fn history_fixture_api(
+    runtime: &ProtocolClientRuntime,
+    storage: Arc<dyn UpdatesStorage>,
+) -> SdkApi {
+    SdkApi::with_updates_runtime(
+        storage,
+        Arc::new(ProtocolClientRpcTransport::from_runtime(runtime)),
+        &UpdatesConfig {
+            current_user_id: Some(8801),
+            ..Default::default()
+        },
+    )
+    .with_app_id(91)
+}
+
 /// Keeps only covered history readable after an unexpected socket loss until the client closes.
 #[tokio::test]
 async fn should_read_verified_wire2_history_during_connection_loss() {
-    let (runtime, api, server, request) = ready_history_fixture().await;
+    let (runtime, api, server, request) =
+        ready_history_fixture(FixturePage::CanonicalHistory).await;
     let fetched = api.get_envelope_history(request.clone()).await.unwrap();
     server.abort();
     assert!(server.await.unwrap_err().is_cancelled());
@@ -1613,7 +1731,8 @@ async fn should_read_verified_wire2_history_during_connection_loss() {
 /// Revokes the local grant as soon as the logout receipt arrives on a still-open socket.
 #[tokio::test]
 async fn should_deny_cached_wire2_history_after_confirmed_logout() {
-    let (runtime, api, server, request) = ready_history_fixture().await;
+    let (runtime, api, server, request) =
+        ready_history_fixture(FixturePage::CanonicalHistory).await;
     assert_eq!(
         api.get_envelope_history(request.clone())
             .await
@@ -1631,6 +1750,141 @@ async fn should_deny_cached_wire2_history_after_confirmed_logout() {
         api.get_envelope_history(request).await,
         Err(SdkError::Config(_))
     ));
+    runtime.disconnect().await.unwrap();
+    server.abort();
+}
+
+/// Drops a cached page when an expired PTS skips the server-side removal of that message.
+#[tokio::test]
+async fn should_rebuild_wire2_history_after_expired_pts_position() {
+    let (runtime, api, server, request) = ready_history_fixture(
+        FixturePage::CanonicalHistoryReset(HistoryResetMode::ExpiredPts),
+    )
+    .await;
+    assert_eq!(
+        api.get_envelope_history(request.clone())
+            .await
+            .unwrap()
+            .messages
+            .len(),
+        1
+    );
+    api.trigger_updates_sync_once()
+        .await
+        .expect("recover the expired Wire2 positions");
+    assert!(api
+        .get_envelope_history(request)
+        .await
+        .unwrap()
+        .messages
+        .is_empty());
+    runtime.disconnect().await.unwrap();
+    server.abort();
+}
+
+/// Clears the selected Redb scope when SEQ is ahead and leaves another device's data available.
+#[tokio::test]
+async fn should_rebuild_redb_history_after_server_seq_rewind() {
+    use mp_sdk_core::updates::redb_storage::RedbUpdatesStorage;
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("history.redb");
+    let storage =
+        Arc::new(RedbUpdatesStorage::open_with_app_id(path.to_str().unwrap(), 91).unwrap());
+    let (runtime, api, server, request) = ready_history_fixture_with_storage(
+        FixturePage::CanonicalHistoryReset(HistoryResetMode::AheadSeq),
+        storage.clone(),
+    )
+    .await;
+    let other = scope_for_key(&[0x61; 32]);
+    storage
+        .save_envelope_history_record(&other, 3301, 10, b"other device")
+        .await
+        .unwrap();
+    assert_eq!(
+        api.get_envelope_history(request.clone())
+            .await
+            .unwrap()
+            .messages
+            .len(),
+        1
+    );
+    api.trigger_updates_sync_once().await.unwrap();
+    assert!(api
+        .get_envelope_history(request)
+        .await
+        .unwrap()
+        .messages
+        .is_empty());
+    assert_eq!(
+        storage
+            .read_envelope_history_records(&other, 3301, 10..=10, 1, true)
+            .await
+            .unwrap(),
+        [b"other device"]
+    );
+    runtime.disconnect().await.unwrap();
+    server.abort();
+}
+
+/// A failed baseline call leaves a reset checkpoint that a reopened SDK can continue.
+#[tokio::test]
+async fn should_resume_history_rebuild_after_reopening_an_interrupted_baseline() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("history.sqlite");
+    let path = path.to_str().unwrap();
+    let storage = Arc::new(RusqliteUpdatesStorage::open_with_app_id(path, 91).unwrap());
+    let (runtime, api, server, request) = ready_history_fixture_with_storage(
+        FixturePage::CanonicalHistoryReset(HistoryResetMode::InterruptedBaseline),
+        storage.clone(),
+    )
+    .await;
+    assert_eq!(
+        api.get_envelope_history(request.clone())
+            .await
+            .unwrap()
+            .messages
+            .len(),
+        1
+    );
+    assert!(matches!(
+        api.trigger_updates_sync_once().await,
+        Err(SdkError::Api { code: 503, .. })
+    ));
+    drop(api);
+    drop(storage);
+    let storage = Arc::new(RusqliteUpdatesStorage::open_with_app_id(path, 91).unwrap());
+    let scope = scope_for_key(&DEVICE_KEY);
+    let pending = storage
+        .get_envelope_sync_state(&scope)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (pending.pts, pending.seq, pending.date, pending.qts),
+        (0, 0, 0, wide_baseline().qts)
+    );
+    let api = history_fixture_api(&runtime, storage.clone());
+    assert!(matches!(
+        api.get_envelope_history(request.clone()).await,
+        Err(SdkError::Config(_))
+    ));
+    api.trigger_updates_sync_once().await.unwrap();
+    assert!(api
+        .get_envelope_history(request)
+        .await
+        .unwrap()
+        .messages
+        .is_empty());
+    assert_eq!(
+        storage
+            .get_envelope_sync_state(&scope)
+            .await
+            .unwrap()
+            .unwrap()
+            .qts,
+        pending.qts
+    );
     runtime.disconnect().await.unwrap();
     server.abort();
 }

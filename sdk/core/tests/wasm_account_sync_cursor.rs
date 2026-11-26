@@ -99,6 +99,155 @@ fn seed_legacy_snapshot(name: &str) -> LegacyDb {
 /// Provides an identical plaintext page to the initial difference and its retry.
 struct PlainDifferenceRpc(Vec<u8>);
 
+/// Emits an expired SEQ position and models loss of the connection during recovery.
+struct InterruptedWire2ResetRpc {
+    scope: EnvelopeSyncScope,
+}
+
+#[async_trait::async_trait(?Send)]
+impl SessionRpcTransport for InterruptedWire2ResetRpc {
+    /// Exposes the negotiated capability for this scoped fixture.
+    fn has_negotiated_capability(&self, name: &str) -> bool {
+        name == im_protocol::wire2::control::MESSAGE_ENVELOPE_V2
+    }
+
+    /// Reuses the authenticated fixture identity throughout recovery.
+    fn envelope_sync_scope(&self) -> Option<EnvelopeSyncScope> {
+        Some(self.scope.clone())
+    }
+
+    /// The reset flow only uses request-response calls.
+    async fn call(&self, _method_id: i32, _payload: Vec<u8>) -> mp_sdk_core::errors::Result<i64> {
+        unreachable!("reset must await responses")
+    }
+
+    /// Returns a valid expiry envelope followed by a failed baseline request.
+    async fn call_with_response(
+        &self,
+        method_id: i32,
+        _payload: Vec<u8>,
+    ) -> mp_sdk_core::errors::Result<Vec<u8>> {
+        use im_protocol::protocol::{SyncState, UpdatesDifferenceTooLongCtor};
+
+        if method_id == ApiMethodId::ApiUpdatesGetstate as i32 {
+            return Err(mp_sdk_core::errors::SdkError::NotConnected(
+                "fixture disconnected before baseline".into(),
+            ));
+        }
+        assert_eq!(method_id, ApiMethodId::ApiUpdatesGetdifference as i32);
+        let state = SyncState {
+            pts: 25,
+            seq: 30,
+            qts: 18,
+            date: 100,
+            ..Default::default()
+        };
+        Ok(UpdatesGetDifferenceResponse {
+            result: Some(UpdatesDifference {
+                kind: Some(updates_difference::Kind::UpdatesDifferenceTooLong(
+                    UpdatesDifferenceTooLongCtor {
+                        pts: 25,
+                        seq_too_long: true,
+                        state: Some(state.clone()),
+                        ..Default::default()
+                    },
+                )),
+            }),
+            sync_state: Some(state),
+        }
+        .encode_to_vec())
+    }
+}
+
+/// A reset commits history deletion and its pending phase in the same WASM SQLite snapshot.
+#[wasm_bindgen_test]
+async fn should_persist_wasm_history_invalidation_across_baseline_failure() {
+    let name = "mp-wasm-history-reset.db";
+    let scope = EnvelopeSyncScope {
+        app_id: 91,
+        account_ref: "test-account".into(),
+        device_ref: "first".into(),
+    };
+    let other = EnvelopeSyncScope {
+        device_ref: "other".into(),
+        ..scope.clone()
+    };
+    let cursor = LocalUpdatesState {
+        app_id: 91,
+        pts: 2,
+        seq: 3,
+        qts: (1 << 53) + 1,
+        date: 90,
+    };
+    let store = Arc::new(WasmUpdatesStorage::open_sync_with_app_id(name, 91).unwrap());
+    store
+        .save_envelope_sync_state(&scope, &cursor)
+        .await
+        .unwrap();
+    store
+        .save_envelope_dialog_record(&scope, 0, &EnvelopeDialogRecord::default())
+        .await
+        .unwrap();
+    store
+        .save_envelope_history_record(&scope, 1001, 9, b"expired range")
+        .await
+        .unwrap();
+    store
+        .save_envelope_history_record(&other, 1001, 9, b"independent range")
+        .await
+        .unwrap();
+    store.save_channel_pts(2002, 18).await.unwrap();
+    let manager = UpdatesSyncManager::new(
+        store.clone(),
+        Arc::new(InterruptedWire2ResetRpc {
+            scope: scope.clone(),
+        }),
+        UpdatesConfig {
+            current_user_id: Some(8801),
+            ..Default::default()
+        },
+    );
+    assert!(matches!(
+        manager.trigger_get_difference().await,
+        Err(mp_sdk_core::errors::SdkError::NotConnected(_))
+    ));
+    drop(manager);
+    drop(store);
+
+    let reopened = WasmUpdatesStorage::open_sync_with_app_id(name, 91).unwrap();
+    assert_eq!(
+        reopened.get_envelope_sync_state(&scope).await.unwrap(),
+        Some(LocalUpdatesState {
+            app_id: 91,
+            qts: cursor.qts,
+            ..Default::default()
+        })
+    );
+    let pending = reopened
+        .get_envelope_dialog_record(&scope, 0)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        pending.phase,
+        mp_sdk_core::updates::EnvelopeSnapshotPhase::AwaitingBaseline as i32
+    );
+    assert_eq!(pending.generation, 1);
+    assert!(reopened
+        .read_envelope_history_records(&scope, 1001, 9..=9, 1, true)
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        reopened
+            .read_envelope_history_records(&other, 1001, 9..=9, 1, true)
+            .await
+            .unwrap(),
+        [b"independent range"]
+    );
+    assert_eq!(reopened.get_channel_pts(2002).await.unwrap(), 18);
+}
+
 #[async_trait::async_trait(?Send)]
 impl SessionRpcTransport for PlainDifferenceRpc {
     /// This test only uses the request-response difference method.

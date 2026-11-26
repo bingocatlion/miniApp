@@ -328,6 +328,30 @@ pub struct EnvelopeDialogRecord {
     pub seq: i64,
     #[prost(string, tag = "4")]
     pub next_cursor: String,
+    /// Generation of the canonical cache, stored on the progress record.
+    #[prost(uint64, tag = "5")]
+    pub generation: u64,
+    /// Durable checkpoint of a scoped cache rebuild, stored on the progress record.
+    #[prost(enumeration = "EnvelopeSnapshotPhase", tag = "6")]
+    pub phase: i32,
+}
+
+/// Bootstrap progress for one authenticated Wire2 account and device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, prost::Enumeration)]
+pub enum EnvelopeSnapshotPhase {
+    /// The first snapshot page is available, including when written by older SDKs.
+    Ready = 0,
+    /// The plain cache was invalidated and a fresh baseline is required.
+    AwaitingBaseline = 1,
+    /// The new positions are durable and the first snapshot page is still pending.
+    AwaitingSnapshot = 2,
+}
+
+impl EnvelopeDialogRecord {
+    /// Returns the cursor of an already published initial snapshot.
+    pub(super) fn ready_cursor(&self) -> Option<&str> {
+        (self.phase == EnvelopeSnapshotPhase::Ready as i32).then_some(self.next_cursor.as_str())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

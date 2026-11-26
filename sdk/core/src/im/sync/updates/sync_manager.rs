@@ -6,7 +6,8 @@
 use super::config::UpdatesConfig;
 use super::dialog_pin;
 use super::dialog_snapshot;
-use super::envelope_history::{HistoryBatch, HistoryQuery};
+use super::envelope_history::{require_ready_generation, HistoryBatch, HistoryQuery};
+use super::envelope_reset::{InvalidateCache, SaveBaseline};
 use super::envelope_sync;
 use super::pending_queue::PendingUpdateQueue;
 use super::storage::{UpdatesStorage, UpdatesWriteBatch};
@@ -471,15 +472,39 @@ impl UpdatesSyncManager {
 
     /// Loads the established baseline or last committed position for the authenticated device.
     async fn initialize_envelope_cursor(&self, scope: &EnvelopeSyncScope) -> Result<(), SdkError> {
-        let cursor = match self.storage.get_envelope_sync_state(scope).await? {
-            Some(state) => snapshot_from_local(state),
-            None => {
+        let saved = self.storage.get_envelope_sync_state(scope).await?;
+        let progress = self
+            .storage
+            .get_envelope_dialog_record(scope, dialog_snapshot::PROGRESS_KEY)
+            .await?;
+        let waiting = progress
+            .filter(|record| record.phase == EnvelopeSnapshotPhase::AwaitingBaseline as i32);
+        let cursor = match (saved, waiting) {
+            (Some(state), None) => snapshot_from_local(state),
+            (saved, waiting) => {
                 let baseline = envelope_sync::decode_baseline(self.request_updates_state().await?)?;
                 self.check_transport_scope(Some(scope))?;
-                self.storage
-                    .save_envelope_sync_state(scope, &self.account_state_for_storage(baseline))
-                    .await?;
-                baseline
+                let mut state = self.account_state_for_storage(baseline);
+                if let Some(waiting) = waiting {
+                    state.qts = saved
+                        .ok_or_else(|| {
+                            SdkError::StorageError("missing Wire2 rebuild cursor".into())
+                        })?
+                        .qts;
+                    let mut batch = SaveBaseline {
+                        scope,
+                        generation: waiting.generation,
+                        cursor: state,
+                    };
+                    if !self.storage.try_commit_batch(&mut batch).await? {
+                        return Err(SdkError::Config(
+                            "Wire2 cache recovery requires atomic storage".into(),
+                        ));
+                    }
+                } else {
+                    self.storage.save_envelope_sync_state(scope, &state).await?;
+                }
+                snapshot_from_local(state)
             }
         };
         self.check_transport_scope(Some(scope))?;
@@ -490,6 +515,43 @@ impl UpdatesSyncManager {
             "loaded negotiated account cursor"
         );
         Ok(())
+    }
+
+    /// Invalidates stale plain rows and reestablishes a baseline after a durable reset.
+    async fn restart_envelope_sync(
+        &self,
+        scope: &EnvelopeSyncScope,
+        requested: UpdatesStateSnapshot,
+    ) -> Result<bool, SdkError> {
+        {
+            let _commit = self.account_commit.lock().await;
+            if self.active_envelope_scope()?.as_ref() != Some(scope) {
+                return Err(SdkError::OperationCancelled);
+            }
+            if has_new_account_positions(requested, self.state_machine.lock().state()) {
+                return Ok(false);
+            }
+            if !self
+                .storage
+                .try_commit_batch(&mut InvalidateCache { scope })
+                .await?
+            {
+                return Err(SdkError::Config(
+                    "Wire2 cache recovery requires atomic storage".into(),
+                ));
+            }
+            *self.loaded_envelope_scope.lock() = None;
+        }
+        debug!(app_id = scope.app_id, "invalidated scoped Wire2 history");
+        self.emit_update(SdkUpdate::HistoryInvalidated {
+            peer_type: dialog_pin::USER_PEER_TYPE,
+            peer_id: 0,
+            min_id: 0,
+            max_id: i64::MAX,
+            reason: "wire2_plain_cache_reset".to_string(),
+        });
+        self.ensure_transport_cursor().await?;
+        Ok(true)
     }
 
     /// Restores the app's legacy position or aligns an empty local cursor with the server.
@@ -566,21 +628,21 @@ impl UpdatesSyncManager {
                 "storage does not support envelope history".into(),
             ));
         }
-        {
+        let generation = {
             let _commit = self.account_commit.lock().await;
             self.check_history_scope(&scope)?;
-            if self
+            let generation = self
                 .storage
                 .get_envelope_dialog_record(&scope, dialog_snapshot::PROGRESS_KEY)
                 .await?
-                .is_none()
-            {
-                return Err(SdkError::Config(
-                    "initialize Wire2 account sync before reading history".into(),
-                ));
-            }
+                .filter(|progress| progress.ready_cursor().is_some())
+                .ok_or_else(|| {
+                    SdkError::Config("initialize Wire2 account sync before reading history".into())
+                })?
+                .generation;
             let cached = query.read(self.storage.as_ref(), &scope).await?;
             self.check_history_scope(&scope)?;
+            require_ready_generation(self.storage.as_ref(), &scope, generation).await?;
             if let Some(page) = cached {
                 debug!(
                     app_id = scope.app_id,
@@ -595,7 +657,8 @@ impl UpdatesSyncManager {
                 ));
             }
             self.check_transport_scope(Some(&scope))?;
-        }
+            generation
+        };
 
         let bytes = self
             .rpc
@@ -606,7 +669,7 @@ impl UpdatesSyncManager {
             .await?;
         let page = MessagesGetHistoryResponse::decode(bytes.as_slice())
             .map_err(|error| SdkError::Serialization(error.to_string()))?;
-        let mut batch = HistoryBatch::new(&scope, &query, page)?;
+        let mut batch = HistoryBatch::new(&scope, &query, page, generation)?;
         let _commit = self.account_commit.lock().await;
         self.check_history_scope(&scope)?;
         self.check_transport_scope(Some(&scope))?;
@@ -617,6 +680,7 @@ impl UpdatesSyncManager {
         }
         self.check_transport_scope(Some(&scope))?;
         self.check_history_scope(&scope)?;
+        require_ready_generation(self.storage.as_ref(), &scope, generation).await?;
         debug!(
             app_id = scope.app_id,
             count = batch.page.messages.len(),
@@ -853,29 +917,33 @@ impl UpdatesSyncManager {
                 };
 
                 let payload = request.encode_to_vec();
-                let response_data = match self
+                let reply = self
                     .rpc
                     .call_with_response(ApiMethodId::ApiUpdatesGetdifference as i32, payload)
-                    .await
-                {
-                    Ok(response_data) => response_data,
-                    Err(SdkError::Api { code: 428, message })
-                        if !established_envelope_baseline
-                            && message == "SYNC_BASELINE_REQUIRED"
-                            && envelope_scope.is_some() =>
+                    .await;
+                let response_data = match (reply, envelope_scope.as_ref()) {
+                    (Ok(response_data), _) => response_data,
+                    (Err(err), Some(scope)) if !rebuilt_from_too_long && envelope_sync::plain_position_ahead(&err) =>
                     {
-                        self.check_transport_scope(envelope_scope.as_ref())?;
+                        rebuilt_from_too_long = self.restart_envelope_sync(scope, snapshot).await?;
+                        if rebuilt_from_too_long { iterations -= 1; }
+                        continue;
+                    }
+                    (Err(SdkError::Api { code: 428, message }), Some(scope))
+                        if !established_envelope_baseline
+                            && message == "SYNC_BASELINE_REQUIRED" =>
+                    {
+                        self.check_transport_scope(Some(scope))?;
                         envelope_sync::decode_baseline(self.request_updates_state().await?)?;
-                        self.check_transport_scope(envelope_scope.as_ref())?;
+                        self.check_transport_scope(Some(scope))?;
                         // The new authorization can now read from the locally committed position.
                         established_envelope_baseline = true;
                         iterations -= 1;
                         debug!("established envelope sync baseline for the current authorization");
                         continue;
                     }
-                    Err(err)
+                    (Err(err), None)
                         if !recovered_from_invalid_timestamp
-                            && request.from_state.is_none()
                             && is_persistent_timestamp_invalid(&err) =>
                     {
                         let _account_commit = self.account_commit.lock().await;
@@ -889,7 +957,7 @@ impl UpdatesSyncManager {
                         recovered_from_invalid_timestamp = true;
                         continue;
                     }
-                    Err(err) => return Err(err),
+                    (Err(err), _) => return Err(err),
                 };
                 let response = UpdatesGetDifferenceResponse::decode(response_data.as_slice())
                     .map_err(|err| {
@@ -901,6 +969,17 @@ impl UpdatesSyncManager {
                 let difference = response.result.ok_or_else(|| {
                     SdkError::Serialization("missing UpdatesDifference in response".into())
                 })?;
+                if let (Some(scope), Some(updates_difference::Kind::UpdatesDifferenceTooLong(reset))) =
+                    (envelope_scope.as_ref(), difference.kind.as_ref())
+                {
+                    envelope_sync::validate_plain_reset(reset, response.sync_state.as_ref())?;
+                    if rebuilt_from_too_long {
+                        return Err(SdkError::Config("Wire2 positions expired again after rebuilding".into()));
+                    }
+                    rebuilt_from_too_long = self.restart_envelope_sync(scope, snapshot).await?;
+                    if rebuilt_from_too_long { iterations -= 1; }
+                    continue;
+                }
                 let envelope_page = request.from_state.as_ref().map(|from| {
                     envelope_sync::decode_difference_page(
                         from, &difference, response.sync_state,
@@ -1108,7 +1187,7 @@ impl UpdatesSyncManager {
         owner_id: i64,
         mode: DialogPageMode<'_>,
     ) -> Result<DialogPageResult, SdkError> {
-        let (requested_cursor, baseline) = {
+        let (requested_cursor, generation, baseline) = {
             let _commit = self.account_commit.lock().await;
             if !self.dialog_page_is_current(mode) {
                 return Ok(DialogPageResult::Suspended);
@@ -1118,7 +1197,11 @@ impl UpdatesSyncManager {
                 .storage
                 .get_envelope_dialog_record(scope, dialog_snapshot::PROGRESS_KEY)
                 .await?;
-            let requested_cursor = progress.map(|progress| progress.next_cursor);
+            let generation = progress.as_ref().map_or(0, |progress| progress.generation);
+            let requested_cursor = progress
+                .as_ref()
+                .and_then(EnvelopeDialogRecord::ready_cursor)
+                .map(str::to_owned);
             match requested_cursor.as_deref() {
                 Some("") => return Ok(DialogPageResult::Complete),
                 Some(_) if matches!(mode, DialogPageMode::First) => {
@@ -1129,7 +1212,11 @@ impl UpdatesSyncManager {
                 }
                 _ => {}
             }
-            (requested_cursor, self.state_machine.lock().state())
+            (
+                requested_cursor,
+                generation,
+                self.state_machine.lock().state(),
+            )
         };
         let request = MessagesGetDialogsRequest {
             limit: dialog_snapshot::PAGE_SIZE,
@@ -1166,6 +1253,7 @@ impl UpdatesSyncManager {
             scope,
             owner_id,
             requested_cursor,
+            generation,
             page,
             events: Vec::new(),
             retry: false,

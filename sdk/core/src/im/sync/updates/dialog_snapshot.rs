@@ -107,6 +107,7 @@ pub(super) struct SnapshotBatch<'a> {
     pub scope: &'a EnvelopeSyncScope,
     pub owner_id: i64,
     pub requested_cursor: Option<String>,
+    pub generation: u64,
     pub page: MessagesGetDialogsResponse,
     pub events: Vec<SdkUpdate>,
     pub retry: bool,
@@ -120,7 +121,12 @@ impl UpdatesWriteBatch for SnapshotBatch<'_> {
         let progress = storage
             .get_envelope_dialog_record(self.scope, PROGRESS_KEY)
             .await?;
-        if progress.map(|record| record.next_cursor) != self.requested_cursor {
+        if progress.as_ref().map_or(0, |record| record.generation) != self.generation
+            || progress
+                .as_ref()
+                .and_then(EnvelopeDialogRecord::ready_cursor)
+                != self.requested_cursor.as_deref()
+        {
             return Ok(());
         }
         let state = self
@@ -186,6 +192,7 @@ impl UpdatesWriteBatch for SnapshotBatch<'_> {
                 PROGRESS_KEY,
                 &EnvelopeDialogRecord {
                     next_cursor: std::mem::take(&mut self.page.next_cursor),
+                    generation: self.generation,
                     ..Default::default()
                 },
             )

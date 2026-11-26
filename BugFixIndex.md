@@ -139,3 +139,4 @@
 | 2026-11-26 | BF-20261126-63 | Wire2 私聊历史无法复用已读区间 | SDK 历史缓存 | 规范历史只提供 RPC 返回，SDK 无已确认覆盖和持久化入口 | 真实 Wire2 翻页、SQLite 与 redb 重开、范围缺口和事务回滚、WASM 版本 5 升级 | [详情](docs/bugfix/BugFix-20261126-sdk-wire2-history-cache.md) |
 | 2026-11-26 | BF-20261126-64 | Web SDK 缺少 Wire2 规范历史接口 | WASM IM 绑定 | Web 启动缺少信封能力选项，旧历史入口使用旧消息位置 | Chrome 首次同步、缓存复用、宿主开关及完整 64 位字符串 | [详情](docs/bugfix/BugFix-20261126-wasm-wire2-history.md) |
 | 2026-11-26 | BF-20261126-65 | Wire2 临时断线后无法读取已覆盖历史 | IM SDK 与 Web 绑定 | 本地查询依赖在线握手状态，Web 启动缺少 RPC 宿主绑定 | 真实 WebSocket 断线、登出回执、重新认证及 Chrome 读缓存 | [详情](docs/bugfix/BugFix-20261126-sdk-wire2-offline-history.md) |
+| 2026-11-26 | BF-20261126-66 | Wire2 位置失效后仍保留旧历史范围 | IM SDK 规范私聊缓存 | 普通差量解析拒绝服务端的重建响应，缺少持久化恢复检查点 | Wire2 PTS 过期与 SEQ 回退、SQLite 和 redb 作用域、WASM 检查点、在途页代次 | [详情](docs/bugfix/BugFix-20261126-sdk-wire2-history-reset.md) |

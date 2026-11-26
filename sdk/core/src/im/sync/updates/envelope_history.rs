@@ -432,6 +432,7 @@ pub(super) struct HistoryBatch<'a> {
     peer_id: i64,
     spans: Vec<Coverage>,
     pub page: MessagesGetHistoryResponse,
+    generation: u64,
 }
 
 impl<'a> HistoryBatch<'a> {
@@ -440,6 +441,7 @@ impl<'a> HistoryBatch<'a> {
         scope: &'a EnvelopeSyncScope,
         query: &HistoryQuery<'_>,
         page: MessagesGetHistoryResponse,
+        generation: u64,
     ) -> Result<Self> {
         let spans = query.verified_ranges(&page)?;
         Ok(Self {
@@ -447,6 +449,7 @@ impl<'a> HistoryBatch<'a> {
             peer_id: query.peer_id,
             spans,
             page,
+            generation,
         })
     }
 }
@@ -456,6 +459,7 @@ impl<'a> HistoryBatch<'a> {
 impl UpdatesWriteBatch for HistoryBatch<'_> {
     /// Commits preserved message rows and coverage in one transaction without changing PTS or SEQ.
     async fn apply(&mut self, storage: &dyn UpdatesStorage) -> Result<()> {
+        require_ready_generation(storage, self.scope, self.generation).await?;
         let mut meta = load_meta(storage, self.scope, self.peer_id)
             .await?
             .unwrap_or_default();
@@ -476,6 +480,25 @@ impl UpdatesWriteBatch for HistoryBatch<'_> {
             .await?;
         self.page.messages = messages;
         Ok(())
+    }
+}
+
+/// Prevents an earlier in-flight page or a racing read from repopulating a reset cache.
+pub(super) async fn require_ready_generation(
+    storage: &dyn UpdatesStorage,
+    scope: &EnvelopeSyncScope,
+    generation: u64,
+) -> Result<()> {
+    let ready = storage
+        .get_envelope_dialog_record(scope, super::dialog_snapshot::PROGRESS_KEY)
+        .await?
+        .is_some_and(|progress| {
+            progress.generation == generation && progress.ready_cursor().is_some()
+        });
+    if ready {
+        Ok(())
+    } else {
+        Err(SdkError::OperationCancelled)
     }
 }
 
@@ -529,21 +552,24 @@ mod tests {
     }
 
     /// Creates an isolated SQLite cache and its authenticated scope.
-    fn cache() -> (RusqliteUpdatesStorage, EnvelopeSyncScope) {
-        (
-            RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap(),
-            EnvelopeSyncScope {
-                app_id: 91,
-                account_ref: "reader".into(),
-                device_ref: "device".into(),
-            },
-        )
+    async fn cache() -> (RusqliteUpdatesStorage, EnvelopeSyncScope) {
+        let storage = RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap();
+        let scope = EnvelopeSyncScope {
+            app_id: 91,
+            account_ref: "reader".into(),
+            device_ref: "device".into(),
+        };
+        storage
+            .save_envelope_dialog_record(&scope, 0, &Default::default())
+            .await
+            .unwrap();
+        (storage, scope)
     }
 
     /// An after page only verifies the gap through the furthest returned sequence.
     #[tokio::test]
     async fn should_reuse_a_sparse_forward_range_without_hiding_a_later_gap() {
-        let (store, scope) = cache();
+        let (store, scope) = cache().await;
         let request = MessagesGetHistoryRequest {
             after_conv_seq: HEAD - 8,
             ..request()
@@ -555,7 +581,7 @@ mod tests {
             top_conv_seq: HEAD,
             ..Default::default()
         };
-        let mut batch = HistoryBatch::new(&scope, &forward, page).unwrap();
+        let mut batch = HistoryBatch::new(&scope, &forward, page, 0).unwrap();
         assert!(store.try_commit_batch(&mut batch).await.unwrap());
         assert_eq!(
             forward
@@ -603,7 +629,7 @@ mod tests {
     /// Rejects foreign or unordered pages and rolls back a conflicting immutable message.
     #[tokio::test]
     async fn should_reject_invalid_pages_and_preserve_newer_annotations() {
-        let (store, scope) = cache();
+        let (store, scope) = cache().await;
         let request = request();
         let query = HistoryQuery::new(&request, 8).unwrap();
         let newest = message(HEAD - 1, HEAD + 10);
@@ -616,7 +642,7 @@ mod tests {
                 top_conv_seq: HEAD,
                 ..Default::default()
             };
-            assert!(HistoryBatch::new(&scope, &query, page).is_err());
+            assert!(HistoryBatch::new(&scope, &query, page, 0).is_err());
         }
         let mut changed = newest.clone();
         changed.date_ms += 1;
@@ -625,7 +651,7 @@ mod tests {
             top_conv_seq: HEAD,
             ..Default::default()
         };
-        let mut invalid = HistoryBatch::new(&scope, &query, page(changed)).unwrap();
+        let mut invalid = HistoryBatch::new(&scope, &query, page(changed), 0).unwrap();
         assert!(store.try_commit_batch(&mut invalid).await.is_err());
         assert!(store
             .read_envelope_history_records(&scope, 3, HEAD..=HEAD, 1, true)
@@ -638,7 +664,7 @@ mod tests {
         );
 
         let mut older_annotations =
-            HistoryBatch::new(&scope, &query, page(message(HEAD - 1, 0))).unwrap();
+            HistoryBatch::new(&scope, &query, page(message(HEAD - 1, 0)), 0).unwrap();
         assert!(store
             .try_commit_batch(&mut older_annotations)
             .await
@@ -648,5 +674,54 @@ mod tests {
             query.read(&store, &scope).await.unwrap().unwrap().messages[1],
             newest
         );
+    }
+
+    /// Rejects a page prepared before the reset even after the next snapshot is ready.
+    #[tokio::test]
+    async fn should_cancel_a_page_from_an_earlier_history_generation() {
+        use super::super::envelope_reset::InvalidateCache;
+        use super::super::types::{EnvelopeDialogRecord, LocalUpdatesState};
+
+        let (store, scope) = cache().await;
+        store
+            .save_envelope_sync_state(
+                &scope,
+                &LocalUpdatesState {
+                    app_id: scope.app_id,
+                    pts: 19,
+                    qts: 5,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let request = request();
+        let query = HistoryQuery::new(&request, 8).unwrap();
+        let page = MessagesGetHistoryResponse {
+            messages: vec![message(HEAD, 0)],
+            top_conv_seq: HEAD,
+            ..Default::default()
+        };
+        let mut in_flight = HistoryBatch::new(&scope, &query, page, 0).unwrap();
+        assert!(store
+            .try_commit_batch(&mut InvalidateCache { scope: &scope })
+            .await
+            .unwrap());
+        store
+            .save_envelope_dialog_record(
+                &scope,
+                0,
+                &EnvelopeDialogRecord {
+                    generation: 1,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            store.try_commit_batch(&mut in_flight).await,
+            Err(SdkError::OperationCancelled)
+        ));
+        assert!(load_meta(&store, &scope, 3).await.unwrap().is_none());
     }
 }

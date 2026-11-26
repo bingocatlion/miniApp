@@ -50,6 +50,28 @@ fn decode_cursor(value: Option<SyncState>) -> Result<UpdatesStateSnapshot, SdkEr
     })
 }
 
+/// Verifies the full-width position carried by both layers of a plain cache reset response.
+pub(super) fn validate_plain_reset(
+    reset: &im_protocol::protocol::UpdatesDifferenceTooLongCtor,
+    state: Option<&SyncState>,
+) -> Result<(), SdkError> {
+    if (!reset.pts_too_long && !reset.seq_too_long) || reset.state.as_ref() != state {
+        return Err(unsupported_page());
+    }
+    decode_cursor(state.cloned()).map(|_| ())
+}
+
+/// Identifies out-of-range PTS or SEQ reports without treating inbox recovery as a plain reset.
+pub(super) fn plain_position_ahead(error: &SdkError) -> bool {
+    let SdkError::Api { code: 400, message } = error else {
+        return false;
+    };
+    message
+        .strip_prefix("SYNC_POSITION_AHEAD: ")
+        .and_then(|details| serde_json::from_str::<serde_json::Value>(details).ok())
+        .is_some_and(|details| matches!(details["queue"].as_str(), Some("pts" | "seq")))
+}
+
 /// A validated v2 page for the account message and state queues.
 pub(super) struct EnvelopeDifferencePage<'a> {
     pub cursor: UpdatesStateSnapshot,
