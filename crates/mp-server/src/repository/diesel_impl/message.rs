@@ -795,12 +795,15 @@ impl MessageRepository for DieselMessageRepository {
                 let ids = protocol_message_ids.to_vec();
                 tokio::task::spawn_blocking(move || {
                     let mut conn = pool.get()?;
-                    let rows = protocol_messages::table
-                        .filter(protocol_messages::app_id.eq(app_id))
-                        .filter(protocol_messages::protocol_message_id.eq_any(ids))
-                        .order(protocol_messages::created_at.desc())
-                        .load::<ProtocolMessageRow>(&mut conn)?;
-                    Ok(rows.into_iter().map(Self::to_entity).collect::<Vec<_>>())
+                    TenantTx::run_for_app(&mut conn, app_id, |conn, tenant_id| {
+                        let rows = protocol_messages::table
+                            .filter(protocol_messages::tenant_id.eq(tenant_id))
+                            .filter(protocol_messages::app_id.eq(app_id))
+                            .filter(protocol_messages::protocol_message_id.eq_any(ids))
+                            .order(protocol_messages::created_at.desc())
+                            .load::<ProtocolMessageRow>(conn)?;
+                        Ok(rows.into_iter().map(Self::to_entity).collect())
+                    })
                 })
                 .await
                 .map_err(|e| RepositoryError::Internal(e.to_string()))?
@@ -824,13 +827,15 @@ impl MessageRepository for DieselMessageRepository {
                 let ids = protocol_message_ids.to_vec();
                 tokio::task::spawn_blocking(move || {
                     let mut conn = pool.get()?;
-                    let deleted = diesel::delete(
-                        protocol_messages::table
-                            .filter(protocol_messages::app_id.eq(app_id))
-                            .filter(protocol_messages::protocol_message_id.eq_any(ids)),
-                    )
-                    .execute(&mut conn)?;
-                    Ok(deleted)
+                    TenantTx::run_for_app(&mut conn, app_id, |conn, tenant_id| {
+                        Ok(diesel::delete(
+                            protocol_messages::table
+                                .filter(protocol_messages::tenant_id.eq(tenant_id))
+                                .filter(protocol_messages::app_id.eq(app_id))
+                                .filter(protocol_messages::protocol_message_id.eq_any(ids)),
+                        )
+                        .execute(conn)?)
+                    })
                 })
                 .await
                 .map_err(|e| RepositoryError::Internal(e.to_string()))?
@@ -868,7 +873,7 @@ impl MessageRepository for DieselMessageRepository {
                     })
                     .transpose()?;
                 let mut conn = pool.get()?;
-                conn.transaction::<_, RepositoryError, _>(|conn| {
+                TenantTx::run_for_app(&mut conn, scope.app_id, |conn, tenant_id| {
                     let private_peer_id = scope
                         .target_type
                         .eq_ignore_ascii_case("user")
@@ -880,6 +885,7 @@ impl MessageRepository for DieselMessageRepository {
                             )
                         })?;
                     let mut query = protocol_messages::table
+                        .filter(protocol_messages::tenant_id.eq(tenant_id))
                         .filter(protocol_messages::app_id.eq(scope.app_id))
                         .filter(protocol_messages::target_type.eq(&scope.target_type))
                         .filter(
@@ -930,7 +936,10 @@ impl MessageRepository for DieselMessageRepository {
                         .map(|row| crate::db_types::as_db_uuid(row.id))
                         .collect::<Vec<_>>();
                     diesel::delete(
-                        protocol_messages::table.filter(protocol_messages::id.eq_any(ids)),
+                        protocol_messages::table
+                            .filter(protocol_messages::tenant_id.eq(tenant_id))
+                            .filter(protocol_messages::app_id.eq(scope.app_id))
+                            .filter(protocol_messages::id.eq_any(ids)),
                     )
                     .execute(conn)?;
                     Ok(rows.into_iter().map(Self::to_entity).collect())
@@ -957,22 +966,28 @@ impl MessageRepository for DieselMessageRepository {
                 let pool = self.pool.clone();
                 tokio::task::spawn_blocking(move || {
                     let mut conn = pool.get()?;
-                    let rows = protocol_messages::table
-                        .filter(protocol_messages::app_id.eq(app_id))
-                        .filter(protocol_messages::protocol_message_id.eq(protocol_message_id))
-                        .load::<ProtocolMessageRow>(&mut conn)?;
-                    let mut updated = 0usize;
-                    for row in rows {
-                        let metadata = merge_message_metadata(row.metadata, metadata_patch.clone())
-                            .map_err(RepositoryError::Validation)?;
-                        diesel::update(
-                            protocol_messages::table.find(crate::db_types::as_db_uuid(row.id)),
-                        )
-                        .set(protocol_messages::metadata.eq(metadata))
-                        .execute(&mut conn)?;
-                        updated += 1;
-                    }
-                    Ok(updated)
+                    TenantTx::run_for_app(&mut conn, app_id, |conn, tenant_id| {
+                        let target = protocol_messages::table
+                            .filter(protocol_messages::tenant_id.eq(tenant_id))
+                            .filter(protocol_messages::app_id.eq(app_id));
+                        let rows = target
+                            .filter(protocol_messages::protocol_message_id.eq(protocol_message_id))
+                            .order(protocol_messages::id.asc())
+                            .for_update()
+                            .load::<ProtocolMessageRow>(conn)?;
+                        let mut updated = 0usize;
+                        for row in rows {
+                            let metadata =
+                                merge_message_metadata(row.metadata, metadata_patch.clone())
+                                    .map_err(RepositoryError::Validation)?;
+                            updated += diesel::update(target.filter(
+                                protocol_messages::id.eq(crate::db_types::as_db_uuid(row.id)),
+                            ))
+                            .set(protocol_messages::metadata.eq(metadata))
+                            .execute(conn)?;
+                        }
+                        Ok(updated)
+                    })
                 })
                 .await
                 .map_err(|e| RepositoryError::Internal(e.to_string()))?

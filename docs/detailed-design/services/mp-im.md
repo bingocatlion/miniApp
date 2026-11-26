@@ -479,6 +479,8 @@ export MP_WIRE2_ENVELOPE_V2_HOSTS='[{"app_ref":"app_demo_sandbox","app_id":91,"t
 
 PostgreSQL 的旧版会话接口按宿主映射进入 `TenantTx::run_for_app`。例如读取宿主 301 的会话 71 时，`ab_im_app` 在事务内使用宿主 301 对应的租户，查询同时限定该租户和宿主。会话列表、置顶、计数和软删除复用同一规则，受限 PG17 合同用 Diesel Instrumentation 检查实际发出的 SQL。
 
+协议消息 ID 的读取、删除、元数据更新及私聊历史删除复用该事务范围。例如宿主 401 和 402 均有协议消息 55 时，宿主 401 的更新只命中自身租户中的该条消息。历史用户参数继续限定双向参与者。元数据读写在同一事务持有行锁。
+
 ## P2P（ADR-0001）
 
 服务端 `p2p/**`、`messaging/p2p_*` 处理器由 feature `im` 管理。`0105_ab_im_p2p` 迁移为 `ab_im.p2p_peers`、`ab_im.p2p_mailbox_items` 建立租户绑定与 RLS。PostgreSQL 仓储根据请求的协议 app 解析租户。全局邮箱过期清理由 `ab_im_worker` 执行。设备证书校验见 OpenSpec `f3-identity-base` 的 `identity/device-certificate`。行为规格见 `f5-im-p2p-runtime` 的 `p2p/peer-connectivity`。

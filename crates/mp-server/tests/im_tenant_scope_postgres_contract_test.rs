@@ -18,8 +18,10 @@ use diesel::sql_types::{BigInt, Text};
 use diesel::{Connection, PgConnection, QueryableByName, RunQueryDsl};
 use mp_server::repository::dialog_repository::DialogRepository;
 use mp_server::repository::diesel_impl::tenant_tx::{current_tenant, resolve_app_tenant};
-use mp_server::repository::diesel_impl::{DieselDialogRepository, TenantTx};
-use mp_server::repository::RepositoryError;
+use mp_server::repository::diesel_impl::{
+    DieselDialogRepository, DieselMessageRepository, TenantTx,
+};
+use mp_server::repository::{HistoryDeleteScope, MessageRepository, RepositoryError};
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
@@ -343,5 +345,103 @@ fn should_scope_legacy_dialog_operations_to_the_apps_tenant() {
             .is_err());
         let other = repository.get_dialog(302, "user", 71).unwrap().unwrap();
         assert_eq!((other.unread_count, other.pinned_order), (9, Some(8)));
+    });
+}
+
+/// Captures app-scoped legacy message reads and mutations under the real IM service role.
+#[tokio::test]
+async fn should_scope_legacy_message_ids_and_history_mutations_to_the_apps_tenant() {
+    let url = pg_test_db::fresh_database_url("legacy_message_sql_scope");
+    let pool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::<PgConnection>::new(url))
+        .unwrap();
+    {
+        let mut connection = pool.get().unwrap();
+        bind_app(&mut connection, Uuid::now_v7(), 401);
+        bind_app(&mut connection, Uuid::now_v7(), 402);
+        connection.batch_execute(
+            "INSERT INTO ab_im.protocol_messages (id, app_id, sender_protocol_user_id, target_type,
+                  target_id, message_type, protocol_message_id, client_message_id, content, content_hash)
+             SELECT mp_platform.uuid_v7(), app, sender, 'user', target, 'text', message_id,
+                    message_id::text, body, sha256(body::bytea)
+             FROM (VALUES (401, 10, '20', 55, 'tenant A outgoing'),
+                          (401, 20, '10', 56, 'tenant A reply'),
+                          (401, 30, '20', 57, 'another conversation'),
+                          (402, 10, '20', 55, 'tenant B outgoing'),
+                          (402, 20, '10', 56, 'tenant B reply'))
+                  AS fixtures(app, sender, target, message_id, body);
+             SET ROLE ab_im_app;"
+        ).unwrap();
+        assert_eq!(
+            count(
+                &mut connection,
+                "SELECT count(*)::bigint AS n FROM ab_im.protocol_messages"
+            ),
+            0
+        );
+    }
+    let repository = DieselMessageRepository::new(pool.clone());
+    mp_server::assert_tenant_predicate!(pool, {
+        let messages = repository
+            .find_by_protocol_message_ids(401, &[55, 59])
+            .await
+            .unwrap();
+        assert_eq!(
+            messages.len(),
+            1,
+            "mapped messages must be visible to ab_im_app"
+        );
+        assert_eq!(messages[0].content, "tenant A outgoing");
+        assert_eq!(
+            repository
+                .merge_metadata_by_protocol_message_id(
+                    401,
+                    55,
+                    serde_json::json!({"read_state": "checked"})
+                )
+                .await
+                .unwrap(),
+            1
+        );
+        let updated = repository
+            .find_by_protocol_message_ids(401, &[55])
+            .await
+            .unwrap();
+        assert_eq!(
+            updated[0].metadata.as_ref().unwrap()["read_state"],
+            "checked"
+        );
+        assert_eq!(
+            repository
+                .delete_by_protocol_message_ids(401, &[55])
+                .await
+                .unwrap(),
+            1
+        );
+        let deleted = repository
+            .delete_history(
+                HistoryDeleteScope::new(401, "user", "20", 57).for_private_participant(10),
+            )
+            .await
+            .unwrap();
+        assert_eq!(deleted.len(), 1);
+        assert_eq!(deleted[0].content, "tenant A reply");
+        let remaining = repository
+            .find_by_protocol_message_ids(401, &[55, 56, 57])
+            .await
+            .unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].content, "another conversation");
+        let other = repository
+            .find_by_protocol_message_ids(402, &[55, 56])
+            .await
+            .unwrap();
+        assert_eq!(other.len(), 2);
+        assert!(other.iter().all(|row| row.metadata.is_none()));
+        assert!(repository
+            .delete_by_protocol_message_ids(499, &[55])
+            .await
+            .is_err());
     });
 }

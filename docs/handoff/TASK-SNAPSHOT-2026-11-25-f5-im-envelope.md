@@ -931,3 +931,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - PG17 RED 中 `ab_im_app` 对已映射宿主的会话读取为空。读取、置顶、计数、字段写入及软删除现使用同一 `TenantTx::run_for_app` 和显式租户谓词。 [BF-20261127-30](../bugfix/BugFix-20261127-im-dialog-tenant-scope.md)
 - 受限连接的 Diesel Instrumentation 覆盖旧版会话入口，验证无租户零行、未映射宿主写拒绝、共享会话删除回退和另一租户同对端记录。三套实际 PG17 回归共 21 项通过，包含 Redis 故障的跨节点补差。
 - OpenSpec、详细设计引用、格式和 146 项迁移锁通过。F5 保持 19/58，4.8 的其他 IM 仓储继续跟踪。
+
+## 2026-11-27 · 4.8 协议消息仓储租户范围
+
+- PG17 RED 中 `ab_im_app` 按宿主 401 的协议消息 ID 查询为零。旧版按 ID 读写、元数据合并和历史删除现复用 `TenantTx::run_for_app`。元数据更新在事务内锁定目标行。 [BF-20261127-31](../bugfix/BugFix-20261127-im-message-tenant-scope.md)
+- 真实 Diesel Instrumentation 验证同 ID 的不同租户、无事务租户为零、未映射宿主拒绝、同宿主独立私聊及双向记录删除。三套 PG17 回归共 31 项通过。
+- OpenSpec、详细设计引用、格式和 146 项迁移锁通过。F5 保持 19/58，继续补齐信封同步仓储的统一 SQL 审计。

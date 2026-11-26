@@ -177,3 +177,4 @@
 | 2026-11-27 | BF-20261127-28 | IM 节点配置了 Redis 仍默认使用进程内注册表 | IM 集群 | 后端默认值与 F5 D7 不一致 | Redis 7.4 双进程验证默认注册、部署前缀及显式内存模式 | [详情](docs/bugfix/BugFix-20261127-im-default-redis-registry.md) |
 | 2026-11-27 | BF-20261127-29 | IM 跨节点的已提交消息无法实时抵达 | IM 推送 | 协议节点的投递桥只接到进程内连接 | Redis 7.4 双节点验证正常事件入口、账号筛选、去重及退订 | [详情](docs/bugfix/BugFix-20261127-im-redis-peer-push.md) |
 | 2026-11-27 | BF-20261127-30 | 受限 IM 角色查不到已映射宿主的旧版会话 | IM 会话仓储 | 旧入口未设置事务租户 | PG17 与 Diesel Instrumentation 验证会话读取和写入谓词 | [详情](docs/bugfix/BugFix-20261127-im-dialog-tenant-scope.md) |
+| 2026-11-27 | BF-20261127-31 | 受限 IM 角色按协议消息 ID 查询为空 | IM 消息仓储 | 旧入口未设置事务租户 | PG17 合同覆盖 ID、元数据、双向历史与另一租户同 ID | [详情](docs/bugfix/BugFix-20261127-im-message-tenant-scope.md) |
