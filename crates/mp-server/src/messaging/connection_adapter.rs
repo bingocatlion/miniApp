@@ -215,6 +215,7 @@ async fn install_secure_binding(
     metadata: &Arc<TokioRwLock<ConnectionMetadata>>,
     protocol_server: &Arc<ProtocolServer>,
     ws_outbound_tx: mpsc::UnboundedSender<Vec<u8>>,
+    initial_role: ConnectionRole,
 ) -> Result<(), String> {
     if link.push_registered {
         return Ok(());
@@ -254,10 +255,11 @@ async fn install_secure_binding(
         .register_device_connection(device_id, sink)
         .await
         .map_err(|error| format!("failed to register wire2 push sink: {error}"))?;
-    if server
-        .online_registry()
-        .mark_connection_role(&connection_id, im_protocol::server::ConnectionRole::Normal)
-        .is_err()
+    if initial_role != ConnectionRole::Pending
+        && server
+            .online_registry()
+            .mark_connection_role(&connection_id, initial_role.into())
+            .is_err()
     {
         warn!(
             "wire2 push sink registered but connection role could not be set: connection_id={}",
@@ -955,7 +957,21 @@ async fn apply_wire2_identity(
         meta.auth_session_id = Some(identity.auth_session_id.clone());
         meta.tenant_id = Some(identity.tenant_id.clone());
     }
-    install_secure_binding(link, cx.metadata, cx.protocol_server, cx.tx.clone()).await?;
+    let initial_role = if link.session.as_ref().is_some_and(|session| {
+        session.has_capability(im_protocol::wire2::control::MESSAGE_ENVELOPE_V2)
+    }) {
+        ConnectionRole::Pending
+    } else {
+        ConnectionRole::Normal
+    };
+    install_secure_binding(
+        link,
+        cx.metadata,
+        cx.protocol_server,
+        cx.tx.clone(),
+        initial_role,
+    )
+    .await?;
     cx.connection_manager
         .set_protocol_user_id(identity.user_id, protocol_user_id);
     cx.connection_manager.register_connection_entry(
@@ -963,7 +979,7 @@ async fn apply_wire2_identity(
         ActixConnection::new_with_metadata(
             cx.connection_id.to_string(),
             identity.device_id,
-            ConnectionRole::Normal,
+            initial_role,
             cx.addr.clone().recipient(),
         )
         .with_authorization_session(identity.app_id, auth_session_uuid),
@@ -1344,10 +1360,24 @@ async fn serve_wire2_stream(
     cx: &Wire2Ctx<'_>,
 ) {
     use futures_util::StreamExt;
-    let opened = {
+    let (opened, role) = {
         let server = cx.protocol_server.message_server().read().await;
-        server.open_connection_stream(cx.connection_id, device_id, session_id, None, &api_request)
+        let opened = server.open_connection_stream(
+            cx.connection_id,
+            device_id,
+            session_id,
+            None,
+            &api_request,
+        );
+        let role = server
+            .online_registry()
+            .get_connection_context(cx.connection_id)
+            .map(|context| context.role);
+        (opened, role)
     };
+    if let Some(role) = role {
+        sync_connection_role_from_protocol(cx.connection_manager, role, cx.connection_id);
+    }
     let (mut stream, app_id) = match opened {
         Ok(opened) => opened,
         Err(refused) => {
@@ -2046,7 +2076,24 @@ mod tests {
         S::Error: std::fmt::Debug,
         StreamError: std::fmt::Debug,
     {
-        let (mut endpoint, init) = wire2_compat::connect(static_key, auth);
+        drive_wire2_handshake(framed, wire2_compat::connect(static_key, auth)).await
+    }
+
+    /// Exchanges handshake frames for the test's configured client offer.
+    async fn drive_wire2_handshake<S, StreamError>(
+        framed: &mut S,
+        (mut endpoint, init): (im_protocol::wire2::ClientEndpoint, Vec<u8>),
+    ) -> (
+        SessionHandle,
+        Vec<(u8, im_protocol::wire2::control::SessionState)>,
+    )
+    where
+        S: futures_util::Sink<WsMessage>
+            + futures_util::Stream<Item = Result<WsFrame, StreamError>>
+            + Unpin,
+        S::Error: std::fmt::Debug,
+        StreamError: std::fmt::Debug,
+    {
         framed
             .send(WsMessage::Binary(init.into()))
             .await
@@ -26618,6 +26665,197 @@ mod tests {
         );
         assert_eq!(protocol_server.wire2_session_auth().resume_store().len(), 1);
         let _ = framed.send(WsMessage::Close(None)).await;
+    }
+
+    /// Exercises first-RPC role selection through the real authenticated WebSocket adapter.
+    #[actix_rt::test]
+    async fn test_ws_v2_auth_defers_role_selection_until_the_first_rpc() {
+        use im_protocol::protocol::{api_response, ApiInvokeModeValue};
+        use im_protocol::wire2::{
+            control::MESSAGE_ENVELOPE_V2, session::DefaultAcceptPolicy, ClientEndpoint,
+        };
+
+        struct RoleProbe(ApiMethodId);
+
+        impl im_protocol::server::RpcHandler for RoleProbe {
+            /// Provides a successful business handler behind the tested connection role boundary.
+            fn handle(
+                &self,
+                _context: &im_protocol::RpcContext,
+                _params: &[u8],
+            ) -> im_protocol::ProtocolResult<Vec<u8>> {
+                Ok(vec![1])
+            }
+
+            /// Exposes the configured file or main-connection RPC method.
+            fn method_id(&self) -> i32 {
+                self.0 as i32
+            }
+
+            /// Uses the same deadline for both probe methods.
+            fn timeout(&self) -> Duration {
+                Duration::from_secs(3)
+            }
+        }
+
+        impl im_protocol::server::StreamRpcHandler for RoleProbe {
+            /// Exposes the main-connection stream used as the first RPC.
+            fn method_id(&self) -> i32 {
+                self.0 as i32
+            }
+
+            /// Emits one item after the stream passes role selection.
+            fn open(
+                &self,
+                _context: &im_protocol::RpcContext,
+                _params: &[u8],
+            ) -> im_protocol::ProtocolResult<im_protocol::server::RpcItemStream> {
+                Ok(Box::pin(futures_util::stream::iter([Ok(vec![1])])))
+            }
+        }
+
+        let _guard = connection_adapter_test_lock();
+        let _storage_backend = EnvVarGuard::set("PROTOCOL_STORAGE_BACKEND", Some("memory"));
+        let _jwt_secret = EnvVarGuard::set("JWT_SECRET", Some("default-secret"));
+        let (srv, manager, protocol_server) = start_test_ws_server_with_options_and_protocol(
+            build_test_message_auth_service_for_ws().await,
+            ConnectionAdapterConfig::default(),
+            false,
+        )
+        .await;
+        let file = ApiMethodId::ApiFileGetFsConfig;
+        let main = ApiMethodId::ApiHelpGetconfig;
+        {
+            let mut server = protocol_server.message_server().write().await;
+            server
+                .key_manager()
+                .set_accept_policy(Arc::new(DefaultAcceptPolicy {
+                    capabilities: vec![MESSAGE_ENVELOPE_V2.to_owned()],
+                    ..Default::default()
+                }));
+            server
+                .rpc_server_mut()
+                .register_handler(Box::new(RoleProbe(file)));
+            server
+                .rpc_server_mut()
+                .register_stream_handler(Arc::new(RoleProbe(main)));
+        }
+        for (user, v2, first, initial_role, selected_role, first_error, second_error) in [
+            (
+                9420,
+                true,
+                file,
+                ConnectionRole::Pending,
+                ConnectionRole::FileTransferOnly,
+                None,
+                "FILE_TRANSFER_CONNECTION_REJECTS_NON_FILE_RPC",
+            ),
+            (
+                9421,
+                true,
+                main,
+                ConnectionRole::Pending,
+                ConnectionRole::Normal,
+                None,
+                "NORMAL_CONNECTION_REJECTS_FILE_RPC",
+            ),
+            (
+                9422,
+                false,
+                file,
+                ConnectionRole::Normal,
+                ConnectionRole::Normal,
+                Some("NORMAL_CONNECTION_REJECTS_FILE_RPC"),
+                "NORMAL_CONNECTION_REJECTS_FILE_RPC",
+            ),
+        ] {
+            let (_resp, mut framed) = awc::Client::new()
+                .ws(srv.url("/ws"))
+                .connect()
+                .await
+                .unwrap();
+            let mut config = wire2_compat::client_config(TEST_CLIENT_STATIC_KEY);
+            if v2 {
+                config.offer.capabilities = vec![MESSAGE_ENVELOPE_V2.to_owned()];
+            }
+            let client =
+                ClientEndpoint::connect(config, token_auth(build_test_access_token_for_user(user)))
+                    .unwrap();
+            let (session, states) = drive_wire2_handshake(&mut framed, client).await;
+            assert_eq!(states.last().unwrap().0, session_state::AUTHENTICATED);
+            assert_eq!(session.has_capability(MESSAGE_ENVELOPE_V2), v2);
+            let connection_id = timeout(Duration::from_secs(3), async {
+                loop {
+                    if let Some(id) = manager
+                        .connection_ids_for_user_for_test(user)
+                        .into_iter()
+                        .next()
+                    {
+                        break id;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+            assert_eq!(manager.connection_role(&connection_id), Some(initial_role));
+            let registry_role = protocol_server
+                .message_server()
+                .read()
+                .await
+                .online_registry()
+                .get_connection_context(&connection_id)
+                .unwrap()
+                .role;
+            assert_eq!(registry_role, initial_role.into());
+
+            let second = if selected_role == ConnectionRole::FileTransferOnly {
+                main
+            } else {
+                file
+            };
+            for (id, method, expected_error) in
+                [(1, first, first_error), (2, second, Some(second_error))]
+            {
+                let request = ApiRequest {
+                    request_id: id as i64,
+                    app_id: 1,
+                    method_id: method as i32,
+                    invoke_mode: if method == file {
+                        ApiInvokeModeValue::ApiInvokeModeWithoutUpdates as i32
+                    } else {
+                        0
+                    },
+                    ..Default::default()
+                };
+                framed_send_binary(
+                    &mut framed,
+                    session
+                        .seal(&uk::request_message(id, &request, 10_000))
+                        .unwrap()
+                        .remove(0),
+                    "role selection RPC",
+                )
+                .await;
+                let messages = collect_wire2_until(&mut framed, &session, |messages| messages.iter().any(|msg| matches!(msg.fields, Fields::Response { request_id, .. } if request_id == id))).await;
+                let response = messages
+                    .iter()
+                    .filter(|msg| matches!(msg.fields, Fields::Response { request_id, .. } if request_id == id))
+                    .find_map(|msg| uk::decode_response(msg).ok())
+                    .unwrap();
+                if let Some(reason) = expected_error {
+                    assert!(
+                        matches!(response.result.as_ref(), Some(api_response::Result::Error(error))
+                        if error.code == 403 && error.message.ends_with(reason)),
+                        "expected role refusal {reason} for {user:?} {method:?}, got {response:?}"
+                    );
+                } else {
+                    assert!(response.success, "{response:?}");
+                }
+                assert_eq!(manager.connection_role(&connection_id), Some(selected_role));
+            }
+            let _ = framed.send(WsMessage::Close(None)).await;
+        }
     }
 
     #[actix_rt::test]

@@ -100,3 +100,4 @@
 | 2026-11-26 | BF-20261126-24 | 同连接的差量请求重叠进入存储 | IM 差量同步 | 两条分发路径缺少共享的连接状态 | PG17 持锁验证 409、同设备连接隔离及释放后重试 | [详情](docs/bugfix/BugFix-20261126-im-envelope-difference-overlap.md) |
 | 2026-11-26 | BF-20261126-25 | 已有基线的授权再次同步后仍记录旧活跃时间 | IM 同步会话 | 活跃时间只在建立基线时写入 | Noise 与 PG17 验证按授权刷新、每小时写入上限及失败分支 | [详情](docs/bugfix/BugFix-20261126-im-sync-activity.md) |
 | 2026-11-26 | BF-20261126-26 | v2 连接在首次同步前收到实时推送 | IM 同步与投递 | 出站推送仅检查角色 | Noise 推送及 PG17 锁交错验证闸门顺序 | [详情](docs/bugfix/BugFix-20261126-im-sync-push-gate.md) |
+| 2026-11-26 | BF-20261126-27 | v2 媒体连接在认证时被固定为主连接 | wire2 WebSocket RPC | 绑定提前选定角色，流式分发缺少角色检查 | 实际 WebSocket 验证媒体与主连接首次选择、流拒绝和旧连接兼容 | [详情](docs/bugfix/BugFix-20261126-im-wire2-role-selection.md) |

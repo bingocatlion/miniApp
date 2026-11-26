@@ -491,6 +491,21 @@ impl OnlineDeviceRegistry {
         Ok(context.role)
     }
 
+    /// Selects a pending connection's RPC role and returns its authoritative current role.
+    /// Passing `Pending` only observes the role, including for invalid first RPCs.
+    pub(super) fn select_connection_role(
+        &self,
+        connection_id: &str,
+        requested: ConnectionRole,
+    ) -> Option<ConnectionRole> {
+        let mut contexts = self.connection_contexts.write();
+        let context = contexts.get_mut(connection_id)?;
+        if context.role == ConnectionRole::Pending {
+            context.role = requested;
+        }
+        Some(context.role)
+    }
+
     /// Bind a connection to a verified authorization session without changing
     /// any sibling connections for the same device.
     // Public registry API returns Err(()) for "not found"; changing the error type is an API change.

@@ -174,6 +174,8 @@ RPC 处理器通过 `RpcContext::delivered_inbox_qts` 读取当前主连接的�
 
 协商 v2 的连接在首次读取同步位置前打开自己的实时推送闸门。`getState` 经身份验证后打开。`getDifference` 先查当前授权的基线，基线存在才打开闸门并开始新的差量快照。举例来说，客户端基线检查等待期间设备队列从 QTS 24 追加到 25。此时实时闸门仍关闭，打开后建立的差量快照可补到 QTS 25。旧客户端沿用现有推送行为。
 
+协商 v2 的 WebSocket 完成认证后以 `Pending` 登记。例如首个请求是 `invokeWithoutUpdates(file.getFsConfig)`，该连接成为 `FileTransferOnly`，后续非文件请求返回 403。首个合法非文件请求会选定 `Normal`，后续文件请求返回 403。流式入口也遵守同一角色规则和推送闸门。
+
 客户端和服务端通过当前连接的 `SessionHandle::has_capability` 查询 wire2 握手选中的能力。默认策略取客户端提出的能力和服务端支持能力的交集。重新建立连接时，以本次握手的选择为准。
 
 信封 v2 的 wire2 能力名为 `im.envelope.v2`。服务端从实际加密连接登记这一选择，绑定认证会话后通过 `RpcContext::message_envelope_v2` 提供给处理器。同一设备的其他连接各自读取本次握手结果。宿主能力投放和续拉确认按 F5 9.3、9.5 继续实现。

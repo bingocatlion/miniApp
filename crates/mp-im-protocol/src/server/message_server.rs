@@ -512,66 +512,49 @@ impl<S: ServerStorage> MessageServer<S> {
 
         let is_file_method =
             crate::file_transfer_methods::is_file_transfer_rpc_method_id(request.method_id);
-        let current_role = self
-            .online_registry
-            .get_connection_context(connection_id)
-            .map(|context| context.role)
-            .unwrap_or(ConnectionRole::Pending);
+        let without_updates =
+            invoke_mode == crate::protocol::ApiInvokeModeValue::ApiInvokeModeWithoutUpdates;
+        let forbidden = |reason: &str| crate::protocol::ApiError {
+            code: 403,
+            message: reason.to_owned(),
+            details: String::new(),
+        };
 
         if is_file_method {
-            if matches!(current_role, ConnectionRole::Normal) {
-                return Err(crate::protocol::ApiError {
-                    code: 403,
-                    message: "NORMAL_CONNECTION_REJECTS_FILE_RPC".to_string(),
-                    details: String::new(),
-                });
-            }
-            if !matches!(
-                invoke_mode,
-                crate::protocol::ApiInvokeModeValue::ApiInvokeModeWithoutUpdates
-            ) {
-                return Err(crate::protocol::ApiError {
-                    code: 403,
-                    message: "FILE_RPC_REQUIRES_WITHOUT_UPDATES_CONNECTION".to_string(),
-                    details: String::new(),
-                });
-            }
-            return self
+            let requested = if without_updates {
+                ConnectionRole::FileTransferOnly
+            } else {
+                ConnectionRole::Pending
+            };
+            return match self
                 .online_registry
-                .mark_connection_role(connection_id, ConnectionRole::FileTransferOnly)
-                .map_err(|_| crate::protocol::ApiError {
-                    code: 403,
-                    message: "UNKNOWN_CONNECTION_FOR_FILE_RPC".to_string(),
-                    details: String::new(),
-                });
+                .select_connection_role(connection_id, requested)
+            {
+                Some(ConnectionRole::Normal) => {
+                    Err(forbidden("NORMAL_CONNECTION_REJECTS_FILE_RPC"))
+                }
+                _ if !without_updates => {
+                    Err(forbidden("FILE_RPC_REQUIRES_WITHOUT_UPDATES_CONNECTION"))
+                }
+                Some(role) => Ok(role),
+                None => Err(forbidden("UNKNOWN_CONNECTION_FOR_FILE_RPC")),
+            };
         }
 
-        if matches!(
-            invoke_mode,
-            crate::protocol::ApiInvokeModeValue::ApiInvokeModeWithoutUpdates
-        ) {
-            return Err(crate::protocol::ApiError {
-                code: 403,
-                message: "WITHOUT_UPDATES_ONLY_ALLOWS_FILE_RPC".to_string(),
-                details: String::new(),
-            });
+        if without_updates {
+            return Err(forbidden("WITHOUT_UPDATES_ONLY_ALLOWS_FILE_RPC"));
         }
 
-        if !current_role.accepts_non_file_rpc() {
-            return Err(crate::protocol::ApiError {
-                code: 403,
-                message: "FILE_TRANSFER_CONNECTION_REJECTS_NON_FILE_RPC".to_string(),
-                details: String::new(),
-            });
+        match self
+            .online_registry
+            .select_connection_role(connection_id, ConnectionRole::Normal)
+        {
+            Some(ConnectionRole::FileTransferOnly) => {
+                Err(forbidden("FILE_TRANSFER_CONNECTION_REJECTS_NON_FILE_RPC"))
+            }
+            Some(role) => Ok(role),
+            None => Err(forbidden("UNKNOWN_CONNECTION_FOR_RPC")),
         }
-
-        self.online_registry
-            .mark_connection_role(connection_id, ConnectionRole::Normal)
-            .map_err(|_| crate::protocol::ApiError {
-                code: 403,
-                message: "UNKNOWN_CONNECTION_FOR_RPC".to_string(),
-                details: String::new(),
-            })
     }
 
     /// Dispatches one `ApiRequest` received on an established wire2 channel that is bound to a connection
@@ -758,17 +741,7 @@ impl<S: ServerStorage> MessageServer<S> {
             .unwrap_or_default()
             .as_secs() as i64;
         let response_app_id = rpc_context.app_id().unwrap_or(api_request.app_id);
-        // a wire2-authenticated channel of the self-contained loop has no registry entry to classify
-        let unregistered_identity = identity.is_some()
-            && self
-                .online_registry
-                .get_connection_context(connection_id)
-                .is_none();
-        let role = if unregistered_identity {
-            Ok(ConnectionRole::Normal)
-        } else {
-            self.classify_api_request_connection_role(connection_id, &api_request)
-        };
+        let role = self.classify_identified_rpc_role(connection_id, identity, &api_request);
         match role {
             Ok(role) => {
                 tracing::debug!(
@@ -842,9 +815,42 @@ impl<S: ServerStorage> MessageServer<S> {
             return Err(response);
         }
         let app_id = rpc_context.app_id().unwrap_or(api_request.app_id);
+        if let Err(error) = self.classify_identified_rpc_role(connection_id, identity, api_request)
+        {
+            let response_time = crate::time::SystemTime::now()
+                .duration_since(crate::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs() as i64;
+            return Err(Self::api_error_response(
+                api_request,
+                response_time,
+                app_id,
+                error.code,
+                error.message,
+            ));
+        }
         self.rpc_server
             .open_stream(api_request, &rpc_context)
             .map(|stream| (stream, app_id))
+    }
+
+    /// Applies the same connection role admission to unary and streaming dispatch.
+    fn classify_identified_rpc_role(
+        &self,
+        connection_id: &str,
+        identity: Option<&crate::server::session_auth::AuthenticatedIdentity>,
+        request: &crate::protocol::ApiRequest,
+    ) -> Result<ConnectionRole, crate::protocol::ApiError> {
+        // The self-contained authenticated wire2 loop has no online registry entry.
+        if identity.is_some()
+            && self
+                .online_registry
+                .get_connection_context(connection_id)
+                .is_none()
+        {
+            return Ok(ConnectionRole::Normal);
+        }
+        self.classify_api_request_connection_role(connection_id, request)
     }
 
     /// RPC context of a connection request plus an early refusal (binding / app mismatch).
