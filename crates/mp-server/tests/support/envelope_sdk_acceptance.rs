@@ -12,7 +12,7 @@ use im_protocol::protocol::{
     MediaContent, MediaType, MessageAnnotations, MessageContent, MessageEnvelope, MessageKey,
     MessageMedia, MessageRelation, MessagesAffectedMessagesCtor, MessagesGetDialogsRequest,
     MessagesGetHistoryRequest, MessagesGetHistoryResponse, MessagesGetPeerDialogsRequest,
-    MessagesReadHistoryRequest, MessagesReadHistoryResponse, MessagesReorderPinnedDialogsRequest,
+    MessagesReadHistoryRequest, MessagesReorderPinnedDialogsRequest,
     MessagesReorderPinnedDialogsResponse, MessagesSendRequest, MessagesToggleDialogPinRequest,
     MessagesToggleDialogPinResponse, PinnedOrderState, RelationKind, ReplyQuote, TextContent,
     UpdatesGetStateResponse,
@@ -160,6 +160,11 @@ async fn expect_legacy_state(address: &str, app_id: i64, wire: WireClientConfig)
         .await
         .unwrap_err();
     assert!(matches!(error, SdkError::Config(_)));
+    let error = AccountSession::from_runtime(RECIPIENT, &runtime)
+        .messages_read_history(private_read_request(1))
+        .await
+        .unwrap_err();
+    assert!(matches!(error, SdkError::Config(_)));
     runtime.disconnect().await.unwrap();
 }
 
@@ -225,12 +230,9 @@ async fn send_content(
     Ok(result.key.as_ref().unwrap().conv_seq)
 }
 
-/// Exercises the canonical read RPC through the same authenticated transport as send and history.
-async fn read_private_history(
-    sdk: &ConnectedSdk,
-    position: i64,
-) -> Result<MessagesAffectedMessagesCtor, SdkError> {
-    let request = MessagesReadHistoryRequest {
+/// Builds a PLAIN request on the fixture's canonical conversation.
+fn private_read_request(position: i64) -> MessagesReadHistoryRequest {
+    MessagesReadHistoryRequest {
         conversation: Some(ConversationRef {
             kind: ConversationKind::Dm as i32,
             user_lo: SENDER,
@@ -239,15 +241,17 @@ async fn read_private_history(
         }),
         max_conv_seq: position,
         ..Default::default()
-    };
-    let result = sdk
-        .rpc
-        .call_with_response(
-            ApiMethodId::ApiMessagesReadhistory as i32,
-            request.encode_to_vec(),
-        )
+    }
+}
+
+/// Exercises the canonical read RPC through the public account session.
+async fn read_private_history(
+    sdk: &ConnectedSdk,
+    position: i64,
+) -> Result<MessagesAffectedMessagesCtor, SdkError> {
+    let response = AccountSession::from_runtime(RECIPIENT, &sdk.runtime)
+        .messages_read_history(private_read_request(position))
         .await?;
-    let response = MessagesReadHistoryResponse::decode(result.as_slice()).unwrap();
     let Some(messages_affected_messages::Kind::MessagesAffectedMessages(receipt)) =
         response.result.and_then(|result| result.kind)
     else {
@@ -709,6 +713,8 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         .unwrap()
         .unwrap();
     assert_eq!(baseline.pts, initial_pts);
+    let invalid = read_private_history(&recipient, 0).await.unwrap_err();
+    assert!(matches!(invalid, SdkError::InvalidInput(_)), "{invalid:?}");
     let canonical_read = MessagesReadHistoryRequest {
         peer: Some(super::user_peer(SENDER)),
         max_id: 1,

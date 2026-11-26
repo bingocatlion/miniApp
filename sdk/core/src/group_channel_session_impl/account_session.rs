@@ -5248,6 +5248,40 @@ impl AccountSession {
         .await
     }
 
+    /// Marks canonical private history as read at a full-width position.
+    pub async fn messages_read_history(
+        &self,
+        request: protocol::MessagesReadHistoryRequest,
+    ) -> Result<protocol::MessagesReadHistoryResponse> {
+        if !self.rpc_transport.has_negotiated_capability(
+            im_protocol::wire2::control::MESSAGE_ENVELOPE_V2,
+        ) {
+            return Err(SdkError::Config("canonical read history requires Wire2 envelope v2".into()));
+        }
+        let conversation = request.conversation.as_ref().filter(|conversation| {
+            conversation.kind == protocol::ConversationKind::Dm as i32
+                && conversation.id == 0
+                && conversation.user_lo > 0
+                && conversation.user_lo <= conversation.user_hi
+                && [conversation.user_lo, conversation.user_hi].contains(&self.user_id)
+        });
+        if conversation.is_none()
+            || request.max_conv_seq <= 0
+            || request.max_hlc != 0
+            || request.still_unread.is_some()
+            || request.peer.is_some()
+            || request.max_id != 0
+        {
+            return Err(SdkError::invalid_input("canonical read history requires a PLAIN DM and a positive max_conv_seq"));
+        }
+        let max_conv_seq = request.max_conv_seq;
+        let response: protocol::MessagesReadHistoryResponse = self
+            .send_uk_request_with_response(ApiMethodId::ApiMessagesReadhistory as i32, request)
+            .await?;
+        tracing::debug!(max_conv_seq, receipt = response.result.is_some(), "received canonical read history response");
+        Ok(response)
+    }
+
     /// Sends a canonical batch after establishing the negotiated Wire2 account baseline.
     pub async fn messages_send(
         &self,

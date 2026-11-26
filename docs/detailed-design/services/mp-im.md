@@ -253,6 +253,16 @@ PLAIN 私聊在认证且完成首次同步的 Wire2 连接上使用规范 `conve
 
 网关在同一 PostgreSQL 事务按账号 ID 顺序锁定私聊的双方会话行，更新读方的收件位置并重算其剩余未读。对端的已发位置推进时为对端记一条 PTS，读方总在位置推进时记一条 PTS。事务提交后才投递实时消息，规范回执通过已协商的连接或规范差量恢复。迁移 0119 在会话行保存已发位置，并以既有快照可见值回填。会话列表和按对端查询使用同一个持久化值。
 
+Rust 调用方通过 `AccountSession::messages_read_history` 提交已读位置并读取完整回执。账号会话使用当前 Wire2 的认证传输。
+
+```rust
+let receipt = account.messages_read_history(MessagesReadHistoryRequest {
+    conversation: Some(conversation),
+    max_conv_seq: 9_007_199_254_741_003,
+    ..Default::default()
+}).await?;
+```
+
 SDK 从已协商的实时包和账号差量处理两种 PLAIN 私聊已读更新，按账号 PTS 与同批消息交错应用。已缓存会话的收件位置、已发位置、未读数与账号游标同批提交。比如消息 A、读取 A、消息 B 依次到达，提交后 A 已读、B 仍计入未读。应用监听 `DialogUpdated` 获得已提交会话。尚未缓存的会话随正常快照读取。
 
 服务端确认 PTS 或 SEQ 已超出保留窗口，或者返回客户端位置高于服务端当前值（`SYNC_POSITION_AHEAD`）时，SDK 在同一事务中清除当前宿主、账号、设备的规范历史区间、会话快照和 SEQ 条目，保存重建代次及待取基线状态。随后执行 `getState`、`getDifference` 和首屏 `getDialogs`，完成首屏后允许读取历史。基线前断开或重启会重试 `getState`，基线保存后会继续补拉和首屏。旧代次的在途历史页无法写回。QTS 保留本地值，其他设备、频道和 E2EE 存储仍按原有范围管理。新授权触发 428 时，SDK 刷新握手基线后仍先尝试已保存位置，并以服务端返回的队列结果决定是否重建。
