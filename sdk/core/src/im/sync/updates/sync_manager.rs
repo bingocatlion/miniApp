@@ -14,6 +14,7 @@ use crate::group_channel_session::SessionRpcTransport;
 use crate::lock::Mutex;
 use crate::messaging_client::ConnectionState;
 use crate::update_state::{UpdateApplyOutcome, UpdateStateMachine, UpdatesStateSnapshot};
+use crate::wire2_config::EnvelopeSyncScope;
 #[cfg(target_arch = "wasm32")]
 use im_protocol::protocol::encrypted_message;
 use im_protocol::protocol::{
@@ -95,6 +96,16 @@ impl E2eeMetrics {
     }
 }
 
+/// Restores the full-width account coordinates from the selected storage record.
+fn snapshot_from_local(state: LocalUpdatesState) -> UpdatesStateSnapshot {
+    UpdatesStateSnapshot {
+        pts: state.pts,
+        qts: state.qts,
+        date: state.date,
+        seq: state.seq,
+    }
+}
+
 /// Updates 同步管理器 — SDK Updates 系统核心
 #[allow(dead_code)]
 pub struct UpdatesSyncManager {
@@ -106,6 +117,9 @@ pub struct UpdatesSyncManager {
 
     /// Serializes account cursor validation and commit for push and difference application.
     account_commit: tokio::sync::Mutex<()>,
+
+    /// Scope of the account cursor currently loaded in the state machine.
+    loaded_envelope_scope: Mutex<Option<EnvelopeSyncScope>>,
 
     /// 复用现有 RPC 机制
     rpc: Arc<dyn SessionRpcTransport>,
@@ -155,6 +169,7 @@ impl UpdatesSyncManager {
             state_machine: Arc::new(Mutex::new(UpdateStateMachine::new())),
             storage,
             account_commit: tokio::sync::Mutex::new(()),
+            loaded_envelope_scope: Mutex::new(None),
             rpc,
             is_getting_difference: Arc::new(AtomicBool::new(false)),
             is_rebuilding: Arc::new(AtomicBool::new(false)),
@@ -319,26 +334,12 @@ impl UpdatesSyncManager {
         self.storage.migrate_to_latest().await?;
         self.start_timeout_checker();
 
-        let local_state = self.storage.get_updates_state().await?;
-        self.state_machine
-            .lock()
-            .restore_account_state(UpdatesStateSnapshot {
-                pts: local_state.pts,
-                qts: local_state.qts,
-                date: local_state.date,
-                seq: local_state.seq,
-            });
-
-        // 本地状态全零时先走 getState 做一次对齐，避免首次 getDifference 参数无效。
-        if local_state.pts == 0
-            && local_state.qts == 0
-            && local_state.date == 0
-            && local_state.seq == 0
         {
-            self.refresh_state_from_server().await?;
+            let _account_commit = self.account_commit.lock().await;
+            self.restore_transport_cursor(self.transport_envelope_scope()?)
+                .await?;
         }
 
-        self.persist_state().await?;
         if self.config.reconnect_get_difference {
             self.trigger_get_difference().await?;
         }
@@ -348,9 +349,112 @@ impl UpdatesSyncManager {
         Ok(())
     }
 
+    /// Loads the selected cursor and binds it to the state machine under the account commit lock.
+    async fn restore_transport_cursor(
+        &self,
+        scope: Option<EnvelopeSyncScope>,
+    ) -> Result<(), SdkError> {
+        if let Some(scope) = scope.as_ref() {
+            self.initialize_envelope_cursor(scope).await?;
+        } else {
+            self.initialize_legacy_cursor().await?;
+        }
+        *self.loaded_envelope_scope.lock() = scope;
+        Ok(())
+    }
+
+    /// Initializes the cursor for a preauthenticated transport before its first difference.
+    async fn ensure_transport_cursor(&self) -> Result<(), SdkError> {
+        let _account_commit = self.account_commit.lock().await;
+        let scope = self.transport_envelope_scope()?;
+        if *self.loaded_envelope_scope.lock() != scope {
+            self.storage.migrate_to_latest().await?;
+            self.restore_transport_cursor(scope).await?;
+        }
+        Ok(())
+    }
+
+    /// Loads the established baseline or last committed position for the authenticated device.
+    async fn initialize_envelope_cursor(&self, scope: &EnvelopeSyncScope) -> Result<(), SdkError> {
+        let cursor = match self.storage.get_envelope_sync_state(scope).await? {
+            Some(state) => snapshot_from_local(state),
+            None => {
+                let baseline = envelope_sync::decode_baseline(self.request_updates_state().await?)?;
+                self.check_transport_scope(Some(scope))?;
+                self.storage
+                    .save_envelope_sync_state(scope, &self.account_state_for_storage(baseline))
+                    .await?;
+                baseline
+            }
+        };
+        self.check_transport_scope(Some(scope))?;
+        self.state_machine.lock().restore_account_state(cursor);
+        debug!(
+            app_id = scope.app_id,
+            pts = cursor.pts,
+            "loaded negotiated account cursor"
+        );
+        Ok(())
+    }
+
+    /// Restores the app's legacy position or aligns an empty local cursor with the server.
+    async fn initialize_legacy_cursor(&self) -> Result<(), SdkError> {
+        let cursor = snapshot_from_local(self.storage.get_updates_state().await?);
+        let mut next_state = self.state_machine.lock().clone();
+        next_state.restore_account_state(cursor);
+        if cursor == UpdatesStateSnapshot::default() {
+            let response = self.request_updates_state().await?;
+            if let Some(state) = response.result {
+                next_state.apply_state(Some(&state));
+            }
+        }
+        self.check_transport_scope(None)?;
+        self.storage
+            .save_updates_state(&self.account_state_for_storage(next_state.state()))
+            .await?;
+        *self.state_machine.lock() = next_state;
+        Ok(())
+    }
+
+    /// Validates the negotiated session's storage identity.
+    fn transport_envelope_scope(&self) -> Result<Option<EnvelopeSyncScope>, SdkError> {
+        if !self.rpc.has_negotiated_capability(MESSAGE_ENVELOPE_V2) {
+            return Ok(None);
+        }
+        let scope = self.rpc.envelope_sync_scope().ok_or_else(|| {
+            SdkError::Config(
+                "envelope v2 session lacks authenticated account and device references".into(),
+            )
+        })?;
+        scope.validate(self.storage.app_id())?;
+        Ok(Some(scope))
+    }
+
+    /// Rejects network work whose connection identity changed while the request was outstanding.
+    fn check_transport_scope(&self, expected: Option<&EnvelopeSyncScope>) -> Result<(), SdkError> {
+        if self.transport_envelope_scope()?.as_ref() != expected {
+            return Err(SdkError::Config(
+                "account sync session scope changed".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Verifies the local state machine is loaded for the currently authenticated transport.
+    fn active_envelope_scope(&self) -> Result<Option<EnvelopeSyncScope>, SdkError> {
+        let scope = self.transport_envelope_scope()?;
+        if self.loaded_envelope_scope.lock().as_ref() != scope.as_ref() {
+            return Err(SdkError::Config(
+                "initialize account sync for the current session scope".into(),
+            ));
+        }
+        Ok(scope)
+    }
+
     /// 处理 im-protocol 推送的 UkUpdates（§2.2.8 processUpdates）
     pub async fn handle_updates(&self, updates: &UkUpdates) -> std::result::Result<(), SdkError> {
-        if self.rpc.has_negotiated_capability(MESSAGE_ENVELOPE_V2) {
+        let account_commit = self.account_commit.lock().await;
+        if self.active_envelope_scope()?.is_some() {
             return Err(SdkError::Serialization(
                 "envelope v2 push requires envelope-aware receive processing".into(),
             ));
@@ -359,10 +463,10 @@ impl UpdatesSyncManager {
             updates.kind.as_ref(),
             Some(uk_updates::Kind::UpdatesTooLong(_))
         ) {
+            drop(account_commit);
             return self.handle_too_long().await;
         }
 
-        let account_commit = self.account_commit.lock().await;
         let mut next_state_machine = self.state_machine.lock().clone();
         let Some(filtered) = discard_covered_message_updates(updates, next_state_machine.state())
         else {
@@ -429,8 +533,10 @@ impl UpdatesSyncManager {
         let mut summary = DifferenceSyncSummary::default();
         let max_iterations = self.config.max_difference_recursion.max(1) as u32;
         let mut recovered_from_invalid_timestamp = false;
+        let mut established_envelope_baseline = false;
         let mut rebuilt_from_too_long = false;
         let result = async {
+            self.ensure_transport_cursor().await?;
             loop {
                 if iterations >= max_iterations {
                     warn!(max_iterations, "getDifference reached recursion cap");
@@ -438,11 +544,13 @@ impl UpdatesSyncManager {
                 }
                 iterations += 1;
 
-                let snapshot = self.state_machine.lock().state();
+                let (envelope_scope, snapshot) = {
+                    let _account_commit = self.account_commit.lock().await;
+                    (self.active_envelope_scope()?, self.state_machine.lock().state())
+                };
                 let request = UpdatesGetDifferenceRequest {
                     pts_limit: Some(self.config.get_difference_pts_limit_wifi.max(1)),
-                    from_state: self.rpc.has_negotiated_capability(MESSAGE_ENVELOPE_V2)
-                        .then(|| envelope_sync::encode_cursor(snapshot)),
+                    from_state: envelope_scope.as_ref().map(|_| envelope_sync::encode_cursor(snapshot)),
                     ..snapshot.legacy_difference_request()
                 };
 
@@ -453,11 +561,27 @@ impl UpdatesSyncManager {
                     .await
                 {
                     Ok(response_data) => response_data,
+                    Err(SdkError::Api { code: 428, message })
+                        if !established_envelope_baseline
+                            && message == "SYNC_BASELINE_REQUIRED"
+                            && envelope_scope.is_some() =>
+                    {
+                        self.check_transport_scope(envelope_scope.as_ref())?;
+                        envelope_sync::decode_baseline(self.request_updates_state().await?)?;
+                        self.check_transport_scope(envelope_scope.as_ref())?;
+                        // The new authorization can now read from the locally committed position.
+                        established_envelope_baseline = true;
+                        iterations -= 1;
+                        debug!("established envelope sync baseline for the current authorization");
+                        continue;
+                    }
                     Err(err)
                         if !recovered_from_invalid_timestamp
                             && request.from_state.is_none()
                             && is_persistent_timestamp_invalid(&err) =>
                     {
+                        let _account_commit = self.account_commit.lock().await;
+                        self.check_transport_scope(None)?;
                         warn!(
                             error = %err,
                             "getDifference rejected by server with invalid timestamp, refreshing state and retrying once"
@@ -486,6 +610,9 @@ impl UpdatesSyncManager {
                 self.validate_wasm_new_e2ee_difference_before_commit(&difference)?;
 
                 let account_commit = self.account_commit.lock().await;
+                if self.active_envelope_scope()? != envelope_scope {
+                    return Err(SdkError::Config("account sync session scope changed".into()));
+                }
                 let difference_too_long = is_difference_too_long(&difference);
                 let mut next_state_machine = self.state_machine.lock().clone();
                 let current = next_state_machine.state();
@@ -521,6 +648,7 @@ impl UpdatesSyncManager {
                         &difference,
                         context,
                         &self.account_state_for_storage(next_state_machine.state()),
+                        envelope_scope.as_ref(),
                     ).await?
                 } else {
                     None
@@ -616,9 +744,8 @@ impl UpdatesSyncManager {
         result
     }
 
-    /// 使用服务端 getState 覆盖本地状态（用于初始化与时间戳失配恢复）。
-    async fn refresh_state_from_server(&self) -> std::result::Result<(), SdkError> {
-        let envelope_v2 = self.rpc.has_negotiated_capability(MESSAGE_ENVELOPE_V2);
+    /// Reads the baseline response on the current transport.
+    async fn request_updates_state(&self) -> Result<UpdatesGetStateResponse, SdkError> {
         let response_data = self
             .rpc
             .call_with_response(
@@ -626,15 +753,17 @@ impl UpdatesSyncManager {
                 UpdatesGetStateRequest {}.encode_to_vec(),
             )
             .await?;
-        let response =
-            UpdatesGetStateResponse::decode(response_data.as_slice()).map_err(|err| {
-                SdkError::Serialization(format!("decode UpdatesGetStateResponse failed: {}", err))
-            })?;
-        let mut state_machine = self.state_machine.lock();
-        if envelope_v2 {
-            state_machine.restore_account_state(envelope_sync::decode_baseline(response)?);
-        } else if let Some(state) = response.result {
-            state_machine.apply_state(Some(&state));
+        UpdatesGetStateResponse::decode(response_data.as_slice()).map_err(|err| {
+            SdkError::Serialization(format!("decode UpdatesGetStateResponse failed: {}", err))
+        })
+    }
+
+    /// Uses getState to reset the legacy cursor during initialization or timestamp recovery.
+    async fn refresh_state_from_server(&self) -> Result<(), SdkError> {
+        let response = self.request_updates_state().await?;
+        self.check_transport_scope(None)?;
+        if let Some(state) = response.result {
+            self.state_machine.lock().apply_state(Some(&state));
         }
         Ok(())
     }
@@ -755,6 +884,11 @@ impl UpdatesSyncManager {
         let result = async {
             {
                 let _account_commit = self.account_commit.lock().await;
+                if self.active_envelope_scope()?.is_some() {
+                    return Err(SdkError::Serialization(
+                        "envelope v2 history recovery requires envelope-aware processing".into(),
+                    ));
+                }
                 self.rebuild_local_history_for_too_long().await?;
             }
             self.trigger_get_difference().await?;
@@ -1580,6 +1714,7 @@ pub(super) mod tests {
         LocalDialog, LocalMessage, LocalUpdatesState, PendingUpdateType, SdkUpdate, UpdateListener,
     };
     use crate::updates::UpdatesConfig;
+    use crate::wire2_config::EnvelopeSyncScope;
     use async_trait::async_trait;
     use im_protocol::protocol::{
         dialog, encrypted_chat, encrypted_message, peer, uk_message, uk_update, uk_updates,
@@ -1667,6 +1802,15 @@ pub(super) mod tests {
         /// Reports the capability selected by the test connection.
         fn has_negotiated_capability(&self, name: &str) -> bool {
             self.envelope_v2 && name == im_protocol::wire2::control::MESSAGE_ENVELOPE_V2
+        }
+
+        /// Supplies the authenticated device identity used by the mock transport.
+        fn envelope_sync_scope(&self) -> Option<EnvelopeSyncScope> {
+            self.envelope_v2.then(|| EnvelopeSyncScope {
+                app_id: 91,
+                account_ref: "mock-account".into(),
+                device_ref: "mock-device".into(),
+            })
         }
 
         async fn call(&self, _method_id: i32, _payload: Vec<u8>) -> SdkResult<i64> {
@@ -2951,17 +3095,22 @@ pub(super) mod tests {
     /// A legacy push at the saturated wire PTS cannot be applied to a negotiated full-width cursor.
     #[tokio::test]
     async fn should_keep_the_full_width_cursor_when_a_v2_connection_delivers_a_legacy_push() {
-        let storage = Arc::new(RusqliteUpdatesStorage::open(":memory:").unwrap());
+        let storage = Arc::new(RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap());
         let pts = i64::from(i32::MAX) + 4;
-        storage
-            .save_updates_state(&LocalUpdatesState {
-                pts,
-                ..Default::default()
-            })
-            .await
-            .unwrap();
         let mut rpc = MockRpcTransport::with_responses(Vec::new());
         rpc.envelope_v2 = true;
+        let scope = rpc.envelope_sync_scope().unwrap();
+        storage
+            .save_envelope_sync_state(
+                &scope,
+                &LocalUpdatesState {
+                    app_id: 91,
+                    pts,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
         let manager = UpdatesSyncManager::new(
             storage.clone(),
             Arc::new(rpc),
@@ -2975,7 +3124,15 @@ pub(super) mod tests {
 
         let result = manager.handle_updates(&push).await;
 
-        assert_eq!(storage.get_updates_state().await.unwrap().pts, pts);
+        assert_eq!(
+            storage
+                .get_envelope_sync_state(&scope)
+                .await
+                .unwrap()
+                .unwrap()
+                .pts,
+            pts
+        );
         assert_eq!(manager.state_snapshot().pts, pts);
         assert!(!storage.message_exists(1, 8801, 601).await.unwrap());
         assert!(result.is_err());

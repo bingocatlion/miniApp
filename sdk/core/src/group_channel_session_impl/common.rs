@@ -842,6 +842,11 @@ pub trait SessionRpcTransport: Send + Sync {
         false
     }
 
+    /// Returns the authenticated storage identity for a negotiated v2 cursor.
+    fn envelope_sync_scope(&self) -> Option<crate::wire2_config::EnvelopeSyncScope> {
+        None
+    }
+
     async fn call(&self, method_id: i32, payload: Vec<u8>) -> Result<i64>;
 
     async fn call_with_response(&self, method_id: i32, payload: Vec<u8>) -> Result<Vec<u8>> {
@@ -951,6 +956,12 @@ impl SessionRpcTransport for ProtocolClientRpcTransport {
             let authenticated = handle.session.lock().is_authenticated();
             authenticated && handle.has_capability(name)
         })
+    }
+
+    /// Uses the app and references from the authenticated Wire2 session.
+    fn envelope_sync_scope(&self) -> Option<crate::wire2_config::EnvelopeSyncScope> {
+        let (account_ref, device_ref) = self.client.authenticated_account_device_refs()?;
+        Some(crate::wire2_config::EnvelopeSyncScope { app_id: self.client.app_id().ok()?, account_ref, device_ref })
     }
 
     async fn call(&self, method_id: i32, payload: Vec<u8>) -> Result<i64> {

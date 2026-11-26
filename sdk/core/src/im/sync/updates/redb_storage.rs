@@ -8,6 +8,7 @@
 
 use super::storage::{Result, UpdatesStorage, UpdatesWriteBatch};
 use super::types::*;
+use crate::wire2_config::EnvelopeSyncScope;
 use async_trait::async_trait;
 use futures::FutureExt;
 use redb::{Database, TableDefinition, WriteTransaction};
@@ -21,6 +22,8 @@ use transaction::DatabaseAccess;
 
 const REDB_UPDATES_STATE_TABLE: TableDefinition<i64, &[u8]> =
     TableDefinition::new("updates_state_v1");
+const REDB_ENVELOPE_SYNC_TABLE: TableDefinition<&[u8], &[u8]> =
+    TableDefinition::new("envelope_sync_state_v1");
 // The original bincode row held one i64 app id followed by four i32 positions.
 const REDB_LEGACY_CURSOR_BYTES: usize = size_of::<i64>() + 4 * size_of::<i32>();
 const REDB_CHANNEL_PTS_TABLE: TableDefinition<&str, i32> = TableDefinition::new("channel_pts_v1");
@@ -88,6 +91,9 @@ impl<'batch, 'db: 'batch> RedbUpdatesStorageScope<'batch, 'db> {
         write_txn
             .open_table(REDB_UPDATES_STATE_TABLE)
             .map_err(|err| redb_err(format!("failed to open updates state table: {err}")))?;
+        write_txn
+            .open_table(REDB_ENVELOPE_SYNC_TABLE)
+            .map_err(|err| redb_err(format!("failed to open envelope sync state table: {err}")))?;
         write_txn
             .open_table(REDB_CHANNEL_PTS_TABLE)
             .map_err(|err| redb_err(format!("failed to open channel pts table: {err}")))?;
@@ -649,6 +655,54 @@ impl UpdatesStorage for RedbUpdatesStorageScope<'_, '_> {
                 .map_err(|err| redb_err(format!("failed to commit updates state: {err}")))?;
             return Ok(());
         }
+    }
+
+    /// Reads a cursor in the app, account and device keyspace.
+    async fn get_envelope_sync_state(
+        &self,
+        scope: &EnvelopeSyncScope,
+    ) -> Result<Option<LocalUpdatesState>> {
+        scope.validate(self.app_id)?;
+        let key = Self::encode(scope)?;
+        let txn = self
+            .db_ref()
+            .begin_read()
+            .map_err(|err| redb_err(format!("failed to begin envelope sync read: {err}")))?;
+        let table = txn
+            .open_table(REDB_ENVELOPE_SYNC_TABLE)
+            .map_err(|err| redb_err(format!("failed to open envelope sync table: {err}")))?;
+        let cursor = table
+            .get(key.as_slice())
+            .map_err(|err| redb_err(format!("failed to read envelope sync cursor: {err}")))?;
+        cursor.map(|blob| Self::decode(blob.value())).transpose()
+    }
+
+    /// Saves a device cursor through the same writer as the associated page, if present.
+    async fn save_envelope_sync_state(
+        &self,
+        scope: &EnvelopeSyncScope,
+        state: &LocalUpdatesState,
+    ) -> Result<()> {
+        scope.validate(self.app_id)?;
+        let key = Self::encode(scope)?;
+        let payload = Self::encode(&LocalUpdatesState {
+            app_id: self.app_id,
+            ..*state
+        })?;
+        let txn = self
+            .db_ref()
+            .begin_write()
+            .map_err(|err| redb_err(format!("failed to begin envelope sync write: {err}")))?;
+        {
+            let mut table = txn
+                .open_table(REDB_ENVELOPE_SYNC_TABLE)
+                .map_err(|err| redb_err(format!("failed to open envelope sync table: {err}")))?;
+            table
+                .insert(key.as_slice(), payload.as_slice())
+                .map_err(|err| redb_err(format!("failed to write envelope sync cursor: {err}")))?;
+        }
+        txn.commit()
+            .map_err(|err| redb_err(format!("failed to commit envelope sync cursor: {err}")))
     }
 
     async fn get_channel_pts(&self, channel_id: i64) -> Result<i32> {
@@ -3051,6 +3105,75 @@ mod tests {
         LocalUser, PendingRequestStatus, PendingUpdate, PendingUpdateType, UserStatus,
     };
     use tempfile::tempdir;
+
+    /// Reopens independent account/device cursors in the default native storage backend.
+    #[tokio::test]
+    async fn should_reopen_separate_envelope_cursors_for_each_account_and_device() {
+        let dir = tempdir().unwrap();
+        let file = dir.path().join("scoped-updates.redb");
+        let path = file.to_str().unwrap();
+        let storage = RedbUpdatesStorage::open_with_app_id(path, 91).unwrap();
+        let first = EnvelopeSyncScope {
+            app_id: 91,
+            account_ref: "account-1".into(),
+            device_ref: "device-1".into(),
+        };
+        let second = EnvelopeSyncScope {
+            account_ref: "account-2".into(),
+            ..first.clone()
+        };
+        let another_device = EnvelopeSyncScope {
+            device_ref: "device-2".into(),
+            ..first.clone()
+        };
+        let legacy = LocalUpdatesState {
+            app_id: 91,
+            pts: 18,
+            ..Default::default()
+        };
+        let first_state = LocalUpdatesState {
+            app_id: 91,
+            qts: (1_i64 << 53) + 11,
+            ..Default::default()
+        };
+        let second_state = LocalUpdatesState {
+            qts: first_state.qts + 12,
+            ..first_state
+        };
+        storage.save_updates_state(&legacy).await.unwrap();
+        storage
+            .save_envelope_sync_state(&first, &first_state)
+            .await
+            .unwrap();
+        storage
+            .save_envelope_sync_state(&second, &second_state)
+            .await
+            .unwrap();
+        drop(storage);
+
+        let reopened = RedbUpdatesStorage::open_with_app_id(path, 91).unwrap();
+        assert_eq!(
+            reopened.get_envelope_sync_state(&first).await.unwrap(),
+            Some(first_state)
+        );
+        assert_eq!(
+            reopened.get_envelope_sync_state(&second).await.unwrap(),
+            Some(second_state)
+        );
+        assert_eq!(
+            reopened
+                .get_envelope_sync_state(&another_device)
+                .await
+                .unwrap(),
+            None
+        );
+        assert_eq!(reopened.get_updates_state().await.unwrap(), legacy);
+        let wrong_app = EnvelopeSyncScope {
+            app_id: 92,
+            ..first
+        };
+        assert!(reopened.get_envelope_sync_state(&wrong_app).await.is_err());
+    }
 
     /// Writes or removes the intentionally invalid dialog row used by rollback tests.
     fn set_invalid_dialog(storage: &RedbUpdatesStorage, key: &str, present: bool) {

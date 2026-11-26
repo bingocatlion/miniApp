@@ -19,6 +19,33 @@ pub use im_protocol::wire2::device_id_for_static_key;
 /// Path of the backend endpoint serving the signed key-set.
 pub const KEYSET_PATH: &str = "/v2/wire/keyset";
 
+/// Storage identity of a negotiated IM envelope cursor.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct EnvelopeSyncScope {
+    /// Application that owns the local updates database.
+    pub app_id: i64,
+    /// Opaque account reference confirmed during Wire2 authentication.
+    pub account_ref: String,
+    /// Opaque device reference confirmed during Wire2 authentication.
+    pub device_ref: String,
+}
+
+impl EnvelopeSyncScope {
+    /// Verifies that this cursor belongs to the active storage application.
+    pub(crate) fn validate(&self, app_id: i64) -> Result<(), SdkError> {
+        if app_id <= 0
+            || self.app_id != app_id
+            || self.account_ref.is_empty()
+            || self.device_ref.is_empty()
+        {
+            return Err(SdkError::Config(
+                "envelope sync identity does not match the scoped updates store".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// Where the pinned server key comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServerKeySource {

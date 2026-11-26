@@ -7,6 +7,7 @@ use super::storage::{Result, UpdatesStorage, UpdatesWriteBatch};
 use super::types::*;
 use crate::errors::SdkError;
 use crate::lock::Mutex;
+use crate::wire2_config::EnvelopeSyncScope;
 use async_trait::async_trait;
 use futures::FutureExt;
 use serde::{Deserialize, Serialize};
@@ -19,6 +20,8 @@ const SNAPSHOT_ROW_ID: i64 = 1;
 const SNAPSHOT_FORMAT_LEGACY: i64 = 1;
 #[cfg(feature = "sqlite")]
 const SNAPSHOT_FORMAT_I64: i64 = 2;
+#[cfg(feature = "sqlite")]
+const SNAPSHOT_FORMAT_SCOPED: i64 = 3;
 #[cfg(feature = "sqlite")]
 const DEFAULT_DB_NAME: &str = "mp_updates.db";
 const WASM_UPDATES_SCHEMA_V1: i32 = 1;
@@ -36,7 +39,7 @@ pub struct WasmUpdatesStorage {
 }
 
 #[derive(Default, Clone, Serialize, Deserialize)]
-struct WasmStorageState<AccountState = LocalUpdatesState> {
+struct WasmStorageState<AccountState = ScopedUpdatesState> {
     updates_state: AccountState,
     channel_pts: HashMap<i64, i32>,
     messages: HashMap<(i32, i64, i64), LocalMessage>,
@@ -53,12 +56,23 @@ struct WasmStorageState<AccountState = LocalUpdatesState> {
     last_vacuum_at: Option<i64>,
 }
 
+/// Keeps the existing app cursor and its negotiated device cursors in the same atomic snapshot.
+#[derive(Default, Clone, Serialize, Deserialize)]
+struct ScopedUpdatesState {
+    legacy: LocalUpdatesState,
+    envelope: HashMap<EnvelopeSyncScope, LocalUpdatesState>,
+}
+
 #[cfg(feature = "sqlite")]
-impl From<WasmStorageState<LegacyLocalUpdatesState>> for WasmStorageState {
-    /// Widens the cursor and carries over all cached data from a legacy snapshot.
-    fn from(old: WasmStorageState<LegacyLocalUpdatesState>) -> Self {
-        Self {
-            updates_state: old.updates_state.into(),
+impl<AccountState> WasmStorageState<AccountState> {
+    /// Upgrades the cursor data while carrying forward the surrounding snapshot.
+    fn map_account_state(
+        self,
+        convert: impl FnOnce(AccountState) -> ScopedUpdatesState,
+    ) -> WasmStorageState {
+        let old = self;
+        WasmStorageState {
+            updates_state: convert(old.updates_state),
             channel_pts: old.channel_pts,
             messages: old.messages,
             dialogs: old.dialogs,
@@ -179,7 +193,7 @@ impl WasmUpdatesStorage {
                     ..WasmStorageState::default()
                 });
             Self::migrate_state_to_latest(&mut restored_state);
-            restored_state.updates_state.app_id = app_id;
+            restored_state.updates_state.legacy.app_id = app_id;
 
             return Ok(Self {
                 _db_name: scoped_db_name,
@@ -195,9 +209,12 @@ impl WasmUpdatesStorage {
                 _db_name: scoped_db_name,
                 app_id,
                 state: Arc::new(Mutex::new(WasmStorageState {
-                    updates_state: LocalUpdatesState {
-                        app_id,
-                        ..LocalUpdatesState::default()
+                    updates_state: ScopedUpdatesState {
+                        legacy: LocalUpdatesState {
+                            app_id,
+                            ..LocalUpdatesState::default()
+                        },
+                        ..ScopedUpdatesState::default()
                     },
                     schema_version: WASM_UPDATES_SCHEMA_LATEST,
                     ..WasmStorageState::default()
@@ -406,11 +423,25 @@ impl WasmUpdatesStorage {
             let blob = Self::column_blob(stmt, 0)?;
             let format = unsafe { sqlite_wasm_rs::sqlite3_column_int64(stmt, 1) };
             let decoded = match format {
-                SNAPSHOT_FORMAT_LEGACY => {
-                    bincode::deserialize::<WasmStorageState<LegacyLocalUpdatesState>>(&blob)
-                        .map(WasmStorageState::from)
-                }
-                SNAPSHOT_FORMAT_I64 => bincode::deserialize::<WasmStorageState>(&blob),
+                SNAPSHOT_FORMAT_LEGACY => bincode::deserialize::<
+                    WasmStorageState<LegacyLocalUpdatesState>,
+                >(&blob)
+                .map(|state| {
+                    state.map_account_state(|legacy| ScopedUpdatesState {
+                        legacy: legacy.into(),
+                        ..ScopedUpdatesState::default()
+                    })
+                }),
+                SNAPSHOT_FORMAT_I64 => bincode::deserialize::<WasmStorageState<LocalUpdatesState>>(
+                    &blob,
+                )
+                .map(|state| {
+                    state.map_account_state(|legacy| ScopedUpdatesState {
+                        legacy,
+                        ..ScopedUpdatesState::default()
+                    })
+                }),
+                SNAPSHOT_FORMAT_SCOPED => bincode::deserialize::<WasmStorageState>(&blob),
                 _ => {
                     return Err(SdkError::InternalError(format!(
                         "unsupported wasm updates snapshot format {format}"
@@ -451,7 +482,7 @@ impl WasmUpdatesStorage {
             Self::bind_int64(stmt, 1, SNAPSHOT_ROW_ID)?;
             Self::bind_blob(stmt, 2, encoded.as_slice())?;
             Self::bind_int64(stmt, 3, now_seconds())?;
-            Self::bind_int64(stmt, 4, SNAPSHOT_FORMAT_I64)?;
+            Self::bind_int64(stmt, 4, SNAPSHOT_FORMAT_SCOPED)?;
             let _ = Self::step(db, stmt)?;
             Ok(())
         })();
@@ -512,7 +543,7 @@ impl UpdatesStorage for WasmUpdatesStorage {
 
     // 组1: 状态
     async fn get_updates_state(&self) -> Result<LocalUpdatesState> {
-        let mut updates_state = self.state.lock().updates_state;
+        let mut updates_state = self.state.lock().updates_state.legacy;
         updates_state.app_id = self.app_id;
         Ok(updates_state)
     }
@@ -521,8 +552,46 @@ impl UpdatesStorage for WasmUpdatesStorage {
         let mut state = self.state.lock();
         let mut scoped_state = *updates_state;
         scoped_state.app_id = self.app_id;
-        state.updates_state = scoped_state;
+        state.updates_state.legacy = scoped_state;
         self.persist_locked(&state)
+    }
+
+    /// Loads the negotiated position for this account and device.
+    async fn get_envelope_sync_state(
+        &self,
+        scope: &EnvelopeSyncScope,
+    ) -> Result<Option<LocalUpdatesState>> {
+        scope.validate(self.app_id)?;
+        Ok(self.state.lock().updates_state.envelope.get(scope).copied())
+    }
+
+    /// Updates the scope in the same snapshot that stores the committed messages.
+    async fn save_envelope_sync_state(
+        &self,
+        scope: &EnvelopeSyncScope,
+        cursor: &LocalUpdatesState,
+    ) -> Result<()> {
+        scope.validate(self.app_id)?;
+        let mut state = self.state.lock();
+        let previous = state.updates_state.envelope.insert(
+            scope.clone(),
+            LocalUpdatesState {
+                app_id: self.app_id,
+                ..*cursor
+            },
+        );
+        if let Err(error) = self.persist_locked(&state) {
+            match previous {
+                Some(previous) => {
+                    state.updates_state.envelope.insert(scope.clone(), previous);
+                }
+                None => {
+                    state.updates_state.envelope.remove(scope);
+                }
+            }
+            return Err(error);
+        }
+        Ok(())
     }
 
     async fn get_channel_pts(&self, channel_id: i64) -> Result<i32> {

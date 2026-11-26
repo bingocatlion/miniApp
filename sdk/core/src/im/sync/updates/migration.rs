@@ -45,6 +45,11 @@ impl MigrationManager {
             description: "Dialogs composite PK (app_id, peer_type, peer_id)",
             up_sql: include_str!("../migrations/v004_dialogs_composite_pk.sql"),
         });
+        self.migrations.push(Migration {
+            version: 5,
+            description: "Authenticated Wire2 device cursors",
+            up_sql: include_str!("../migrations/v005_envelope_sync_scope.sql"),
+        });
     }
 
     /// 执行所有待执行的迁移

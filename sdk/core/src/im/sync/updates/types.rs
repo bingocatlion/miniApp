@@ -653,7 +653,7 @@ impl LocalChannel {
 // Updates 状态（对应 updates_state 表, §2.1.1）
 // ---------------------------------------------------------------------------
 /// Stores full-width account synchronization positions for one application.
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LocalUpdatesState {
     pub app_id: i64,
     pub pts: i64,

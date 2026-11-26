@@ -8,6 +8,7 @@ use im_protocol::protocol::{
 use mp_sdk_core::group_channel_session::SessionRpcTransport;
 use mp_sdk_core::updates::wasm_storage::WasmUpdatesStorage;
 use mp_sdk_core::updates::{LocalUpdatesState, UpdatesConfig, UpdatesStorage, UpdatesSyncManager};
+use mp_sdk_core::wire2_config::EnvelopeSyncScope;
 use prost::Message;
 use sqlite_wasm_rs as sqlite;
 use std::ffi::CString;
@@ -304,4 +305,77 @@ async fn should_upgrade_a_wasm_sqlite_snapshot_when_saving_full_width_positions(
         (wide.pts, wide.qts, wide.date, wide.seq)
     );
     assert_eq!(reopened.get_channel_pts(301).await.unwrap(), 77);
+}
+
+/// Reopens the original wide-cursor encoding and preserves both device cursors in the new snapshot.
+#[wasm_bindgen_test]
+async fn should_reopen_a_wasm_snapshot_with_independent_device_cursors() {
+    let name = "mp-wasm-device-cursor-test.db";
+    let app_id = 91;
+    let scoped_name = "mp-wasm-device-cursor-test.db.app_91";
+    let control = open_fixture_db(scoped_name);
+    let legacy = LocalUpdatesState {
+        app_id,
+        pts: i64::from(i32::MAX) + 6,
+        qts: (1_i64 << 53) + 13,
+        seq: 7,
+        date: 8,
+    };
+    let bytes = bincode::serialize(&(
+        legacy,
+        [(301_i64, 42_i32)]
+            .into_iter()
+            .collect::<std::collections::HashMap<_, _>>(),
+        [0_u64; 9],
+        0_i64,
+        3_i32,
+        Option::<i64>::None,
+    ))
+    .unwrap();
+    execute_sql(&control, &format!(
+        "CREATE TABLE wasm_updates_snapshot (id INTEGER PRIMARY KEY, state_blob BLOB NOT NULL, updated_at INTEGER NOT NULL DEFAULT 0, state_format INTEGER NOT NULL DEFAULT 1);
+         INSERT INTO wasm_updates_snapshot (id, state_blob, state_format) VALUES (1, X'{}', 2);",
+        hex::encode(bytes),
+    ));
+    let first = EnvelopeSyncScope {
+        app_id,
+        account_ref: "account-1".into(),
+        device_ref: "device-1".into(),
+    };
+    let second = EnvelopeSyncScope {
+        device_ref: "device-2".into(),
+        ..first.clone()
+    };
+    let first_state = LocalUpdatesState {
+        qts: legacy.qts + 14,
+        ..legacy
+    };
+    let second_state = LocalUpdatesState {
+        qts: legacy.qts + 16,
+        ..legacy
+    };
+    let storage = WasmUpdatesStorage::open_sync_with_app_id(name, app_id).unwrap();
+    assert_eq!(storage.get_updates_state().await.unwrap(), legacy);
+    assert_eq!(storage.get_envelope_sync_state(&first).await.unwrap(), None);
+    storage
+        .save_envelope_sync_state(&first, &first_state)
+        .await
+        .unwrap();
+    storage
+        .save_envelope_sync_state(&second, &second_state)
+        .await
+        .unwrap();
+    drop(storage);
+
+    let reopened = WasmUpdatesStorage::open_sync_with_app_id(name, app_id).unwrap();
+    assert_eq!(
+        reopened.get_envelope_sync_state(&first).await.unwrap(),
+        Some(first_state)
+    );
+    assert_eq!(
+        reopened.get_envelope_sync_state(&second).await.unwrap(),
+        Some(second_state)
+    );
+    assert_eq!(reopened.get_updates_state().await.unwrap(), legacy);
+    assert_eq!(reopened.get_channel_pts(301).await.unwrap(), 42);
 }

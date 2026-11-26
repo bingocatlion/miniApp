@@ -8,6 +8,7 @@ use super::storage::{Result, UpdatesStorage, UpdatesWriteBatch};
 use super::types::*;
 use crate::errors::SdkError;
 use crate::lock::Mutex;
+use crate::wire2_config::EnvelopeSyncScope;
 use async_trait::async_trait;
 use futures::FutureExt;
 use parking_lot::{MappedMutexGuard, MutexGuard};
@@ -390,6 +391,49 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
             ],
         )
         .map_err(sql_err)?;
+        Ok(())
+    }
+
+    /// Reads the full-width cursor for this server-confirmed account and device.
+    async fn get_envelope_sync_state(
+        &self,
+        scope: &EnvelopeSyncScope,
+    ) -> Result<Option<LocalUpdatesState>> {
+        scope.validate(self.app_id)?;
+        self.conn
+            .lock()
+            .query_row(
+                "SELECT pts, qts, date, seq FROM envelope_sync_state
+             WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3",
+                params![self.app_id, scope.account_ref, scope.device_ref],
+                |row| {
+                    Ok(LocalUpdatesState {
+                        app_id: self.app_id,
+                        pts: row.get(0)?,
+                        qts: row.get(1)?,
+                        date: row.get(2)?,
+                        seq: row.get(3)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(sql_err)
+    }
+
+    /// Writes one device cursor, participating in the active page transaction when present.
+    async fn save_envelope_sync_state(
+        &self,
+        scope: &EnvelopeSyncScope,
+        state: &LocalUpdatesState,
+    ) -> Result<()> {
+        scope.validate(self.app_id)?;
+        self.conn.lock().execute(
+            "INSERT INTO envelope_sync_state (app_id, account_ref, device_ref, pts, qts, date, seq)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(app_id, account_ref, device_ref) DO UPDATE SET
+                 pts = excluded.pts, qts = excluded.qts, date = excluded.date, seq = excluded.seq",
+            params![self.app_id, scope.account_ref, scope.device_ref, state.pts, state.qts, state.date, state.seq],
+        ).map_err(sql_err)?;
         Ok(())
     }
 
@@ -2803,13 +2847,13 @@ mod tests {
             .get_schema_version()
             .await
             .expect("load schema version");
-        assert_eq!(version, 4);
+        assert_eq!(version, 5);
 
         let conn = rusqlite::Connection::open(db_path_str.as_str()).expect("reopen migrated db");
         let pragma_user_version: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("check pragma user_version");
-        assert_eq!(pragma_user_version, 4);
+        assert_eq!(pragma_user_version, 5);
         let has_messages_app_id: i32 = conn
             .query_row(
                 "SELECT COUNT(*) FROM pragma_table_info('messages') WHERE name = 'app_id'",

@@ -399,6 +399,24 @@ where
         self.session.lock().clone()
     }
 
+    /// Returns the server-confirmed account and device references without exposing resume credentials.
+    pub fn authenticated_account_device_refs(&self) -> Option<(String, String)> {
+        if self.get_connection_state() != ConnectionState::Authenticated {
+            return None;
+        }
+        let state = self.last_session.lock();
+        let (status, body) = state.as_ref()?;
+        if !matches!(
+            *status,
+            session_state::AUTHENTICATED | session_state::RESUMED
+        ) || body.account_ref.is_empty()
+            || body.device_ref.is_empty()
+        {
+            return None;
+        }
+        Some((body.account_ref.clone(), body.device_ref.clone()))
+    }
+
     /// Returns the identity of the current authenticated channel.
     pub async fn authenticated_session(&self) -> ProtocolResult<AuthenticatedSession> {
         let state = self.state.read();

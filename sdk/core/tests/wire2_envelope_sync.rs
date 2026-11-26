@@ -3,10 +3,11 @@
 use futures::{SinkExt, StreamExt};
 use im_protocol::client::{ClientConfig, WireClientConfig};
 use im_protocol::protocol::{
-    api_response, peer, uk_message, updates_difference, updates_state, ApiMethodId, ApiResponse,
-    MessageZymixCtor, Peer, PeerUserCtor, StateEntry, SyncState, UkMessage, UpdatesDifference,
-    UpdatesDifferenceCtor, UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
-    UpdatesGetStateResponse, UpdatesState, UpdatesStateCtor,
+    api_response, peer, uk_message, updates_difference, updates_state, ApiError, ApiMethodId,
+    ApiResponse, MessageZymixCtor, Peer, PeerUserCtor, StateEntry, SyncState, UkMessage,
+    UpdatesDifference, UpdatesDifferenceCtor, UpdatesDifferenceEmptyCtor,
+    UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse, UpdatesGetStateResponse,
+    UpdatesState, UpdatesStateCtor,
 };
 use im_protocol::wire2::auth::session_message;
 use im_protocol::wire2::control::{session_state, SessionState, MESSAGE_ENVELOPE_V2};
@@ -18,9 +19,11 @@ use mp_sdk_core::errors::SdkError;
 use mp_sdk_core::group_channel_session::ProtocolClientRpcTransport;
 use mp_sdk_core::im_protocol_adapter::ProtocolClientRuntime;
 use mp_sdk_core::platform_adapter::TransportType;
+use mp_sdk_core::sdk_api::SdkApi;
 use mp_sdk_core::transport_manager::TransportConfig;
 use mp_sdk_core::updates::native_storage::RusqliteUpdatesStorage;
-use mp_sdk_core::updates::{UpdatesConfig, UpdatesStorage, UpdatesSyncManager};
+use mp_sdk_core::updates::{LocalUpdatesState, UpdatesConfig, UpdatesStorage, UpdatesSyncManager};
+use mp_sdk_core::wire2_config::EnvelopeSyncScope;
 use prost::Message;
 use std::sync::Arc;
 use std::time::Duration;
@@ -35,8 +38,23 @@ const DEVICE_KEY: [u8; 32] = [0x52; 32];
 #[derive(Clone, Copy)]
 enum FixturePage {
     Plain,
+    LazyInitialization,
     StateQueue,
     MissingCursor,
+    Resumed,
+    Reauthorized,
+}
+
+/// Matches the server-confirmed identity for the fixture's Noise key.
+fn scope_for_key(key: &[u8; 32]) -> EnvelopeSyncScope {
+    EnvelopeSyncScope {
+        app_id: 91,
+        account_ref: "test-account".into(),
+        device_ref: format!(
+            "dev_{}",
+            im_protocol::wire2::device_id_for_static_key(&x25519_public(key))
+        ),
+    }
 }
 
 /// Returns a baseline with positions that cannot be represented by the legacy wire fields.
@@ -66,13 +84,40 @@ fn legacy_projection() -> UpdatesState {
 /// Encodes the fixture state and one ordinary message using the server's legacy projection and v2 fields.
 fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: FixturePage) -> Vec<u8> {
     if method == ApiMethodId::ApiUpdatesGetstate as i32 {
+        assert!(
+            !matches!(page, FixturePage::Resumed),
+            "cached scope should skip getState"
+        );
         return UpdatesGetStateResponse {
             result: Some(legacy_projection()),
-            sync_state: negotiated.then(|| baseline.clone()),
+            sync_state: negotiated.then(|| {
+                if matches!(page, FixturePage::Reauthorized) {
+                    SyncState {
+                        pts: baseline.pts + 20,
+                        ..baseline.clone()
+                    }
+                } else {
+                    baseline.clone()
+                }
+            }),
         }
         .encode_to_vec();
     }
     assert_eq!(method, ApiMethodId::ApiUpdatesGetdifference as i32);
+    if matches!(page, FixturePage::Resumed) {
+        return UpdatesGetDifferenceResponse {
+            result: Some(UpdatesDifference {
+                kind: Some(updates_difference::Kind::UpdatesDifferenceEmpty(
+                    UpdatesDifferenceEmptyCtor {
+                        date: i32::MAX,
+                        seq: i32::MAX,
+                    },
+                )),
+            }),
+            sync_state: Some(baseline.clone()),
+        }
+        .encode_to_vec();
+    }
     let peer = Peer {
         kind: Some(peer::Kind::PeerUser(PeerUserCtor {
             user_id: 8801,
@@ -128,6 +173,7 @@ async fn serve_ws(
     listener: TcpListener,
     select_envelope: bool,
     page: FixturePage,
+    baseline: SyncState,
     observed: oneshot::Sender<UpdatesGetDifferenceRequest>,
 ) {
     let (stream, _) = listener.accept().await.unwrap();
@@ -149,7 +195,7 @@ async fn serve_ws(
         RekeyPolicy::default(),
     );
     let mut observed = Some(observed);
-    let baseline = wide_baseline();
+    let mut established_baseline = false;
     while let Some(Ok(WsMessage::Binary(frame))) = socket.next().await {
         let (event, frames) = endpoint
             .on_frame(&frame, im_protocol::wire2::channel::now_us())
@@ -161,13 +207,22 @@ async fn serve_ws(
                 .unwrap();
         }
         match event {
-            ServerEvent::Established { session, auth, .. } => {
+            ServerEvent::Established {
+                session,
+                auth,
+                client_static,
+                ..
+            } => {
                 assert_eq!(auth.access_token, "test-token");
                 session.set_authenticated(true);
                 let ready = session_message(
                     session_state::AUTHENTICATED,
                     &SessionState {
                         account_ref: "test-account".into(),
+                        device_ref: format!(
+                            "dev_{}",
+                            im_protocol::wire2::device_id_for_static_key(&client_static)
+                        ),
                         ..Default::default()
                     },
                 );
@@ -187,29 +242,43 @@ async fn serve_ws(
                     let (_, request) = uk::decode_request(&message).unwrap();
                     assert_eq!(request.app_id, 91);
                     let method_id = request.method_id;
+                    let mut needs_baseline = false;
                     if method_id == ApiMethodId::ApiUpdatesGetdifference as i32 {
-                        observed
-                            .take()
-                            .unwrap()
-                            .send(
-                                UpdatesGetDifferenceRequest::decode(request.params.as_slice())
-                                    .unwrap(),
-                            )
-                            .unwrap();
+                        let difference =
+                            UpdatesGetDifferenceRequest::decode(request.params.as_slice()).unwrap();
+                        if let Some(observed) = observed.take() {
+                            observed.send(difference).unwrap();
+                        } else {
+                            assert!(matches!(page, FixturePage::Reauthorized));
+                            assert_eq!(difference.from_state.as_ref(), Some(&baseline));
+                        }
+                        needs_baseline =
+                            matches!(page, FixturePage::Reauthorized) && !established_baseline;
+                    } else if method_id == ApiMethodId::ApiUpdatesGetstate as i32 {
+                        assert!(!established_baseline);
+                        established_baseline = true;
                     }
-                    let body = response_for(
-                        method_id,
-                        &baseline,
-                        session.has_capability(MESSAGE_ENVELOPE_V2),
-                        page,
-                    );
+                    let result = if needs_baseline {
+                        api_response::Result::Error(ApiError {
+                            code: 428,
+                            message: "SYNC_BASELINE_REQUIRED".into(),
+                            ..Default::default()
+                        })
+                    } else {
+                        api_response::Result::Data(response_for(
+                            method_id,
+                            &baseline,
+                            session.has_capability(MESSAGE_ENVELOPE_V2),
+                            page,
+                        ))
+                    };
                     let response = uk::response_message(
                         request_id,
                         method_id,
                         &ApiResponse {
                             request_id: request.request_id,
-                            success: true,
-                            result: Some(api_response::Result::Data(body)),
+                            success: !needs_baseline,
+                            result: Some(result),
                             ..Default::default()
                         },
                     );
@@ -235,15 +304,35 @@ async fn synchronize_over_wire2(
     UpdatesGetDifferenceRequest,
     Arc<RusqliteUpdatesStorage>,
 ) {
+    let storage = Arc::new(RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap());
+    let (result, request) = sync_with_existing_store(
+        select_envelope,
+        page,
+        storage.clone(),
+        DEVICE_KEY,
+        wide_baseline(),
+    )
+    .await;
+    (result, request, storage)
+}
+
+/// Starts an SDK authorization with a chosen device on the same application database.
+async fn sync_with_existing_store(
+    select_envelope: bool,
+    page: FixturePage,
+    storage: Arc<RusqliteUpdatesStorage>,
+    device_key: [u8; 32],
+    baseline: SyncState,
+) -> (Result<(), SdkError>, UpdatesGetDifferenceRequest) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}", listener.local_addr().unwrap());
-    let (tx, rx) = oneshot::channel();
-    let server = tokio::spawn(serve_ws(listener, select_envelope, page, tx));
+    let (tx, mut rx) = oneshot::channel();
+    let server = tokio::spawn(serve_ws(listener, select_envelope, page, baseline, tx));
     let mut wire = WireClientConfig::new(
         PinnedServerKey::from_public(x25519_public(&SERVER_KEY)),
         "test-host",
     );
-    wire.static_private_key = Some(DEVICE_KEY);
+    wire.static_private_key = Some(device_key);
     wire.access_token = Some("test-token".into());
     wire.capabilities.push(MESSAGE_ENVELOPE_V2.into());
     let runtime = ProtocolClientRuntime::connect_with_client_config(
@@ -269,22 +358,175 @@ async fn synchronize_over_wire2(
             .has_capability(MESSAGE_ENVELOPE_V2),
         select_envelope
     );
-    let storage = Arc::new(RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap());
-    let manager = UpdatesSyncManager::new(
-        storage.clone(),
-        Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime)),
-        UpdatesConfig::default(),
-    );
+    let rpc = Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime));
+    let config = UpdatesConfig {
+        max_difference_recursion: 1,
+        ..Default::default()
+    };
+    let result = async {
+        if matches!(page, FixturePage::LazyInitialization) {
+            return SdkApi::with_updates_runtime(storage, rpc, &config)
+                .with_app_id(91)
+                .trigger_updates_sync_once()
+                .await;
+        }
+        UpdatesSyncManager::new(storage, rpc, config)
+            .initialize()
+            .await
+    };
     let result = tokio::time::timeout(Duration::from_secs(5), async {
         tokio::select! {
-            result = manager.initialize() => result,
+            result = result => result,
             result = client.receive_loop() => panic!("wire receive loop ended during sync: {result:?}"),
         }
     }).await.expect("SDK sync must finish on the authenticated wire2 connection");
 
-    let request = rx.await.unwrap();
+    let request = rx.try_recv().unwrap_or_else(|error| {
+        panic!(
+            "fixture did not receive getDifference: {error}, synchronization returned {result:?}"
+        )
+    });
     server.abort();
-    (result, request, storage)
+    (result, request)
+}
+
+/// The public manual-sync entrypoint restores the negotiated cursor after a preauthenticated login.
+#[tokio::test]
+async fn should_initialize_a_pre_authenticated_wire2_cursor_when_the_sdk_api_syncs() {
+    let (result, request, storage) =
+        synchronize_over_wire2(true, FixturePage::LazyInitialization).await;
+    result.unwrap();
+    assert_eq!(request.from_state, Some(wide_baseline()));
+    assert!(storage.message_exists(1, 8801, 601).await.unwrap());
+}
+
+/// A second authenticated device must start from its own server baseline in the shared local database.
+#[tokio::test]
+async fn should_read_its_own_baseline_when_a_second_device_uses_the_same_database() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("updates.sqlite");
+    let open_store =
+        || Arc::new(RusqliteUpdatesStorage::open_with_app_id(path.to_str().unwrap(), 91).unwrap());
+    let storage = open_store();
+    let legacy = LocalUpdatesState {
+        app_id: 91,
+        pts: 7,
+        qts: 9,
+        ..Default::default()
+    };
+    storage.save_updates_state(&legacy).await.unwrap();
+    let first = wide_baseline();
+    let (result, request) =
+        sync_with_existing_store(true, FixturePage::Plain, storage, DEVICE_KEY, first.clone())
+            .await;
+    result.unwrap();
+    assert_eq!(request.from_state, Some(first.clone()));
+
+    let second = SyncState {
+        qts: first.qts + 190,
+        ..first.clone()
+    };
+    let other_device = [0x55; 32];
+    let (result, request) = sync_with_existing_store(
+        true,
+        FixturePage::Plain,
+        open_store(),
+        other_device,
+        second.clone(),
+    )
+    .await;
+    assert_eq!(request.from_state, Some(second));
+    result.unwrap();
+
+    let resumed = SyncState {
+        pts: first.pts + 1,
+        date: first.date + 1,
+        ..first
+    };
+    let storage = open_store();
+    let (result, request) = sync_with_existing_store(
+        true,
+        FixturePage::Resumed,
+        storage.clone(),
+        DEVICE_KEY,
+        resumed.clone(),
+    )
+    .await;
+    assert_eq!(request.from_state, Some(resumed));
+    result.unwrap();
+    assert_eq!(storage.get_updates_state().await.unwrap(), legacy);
+}
+
+/// Getting a new server authorization for the same device preserves its last committed page.
+#[tokio::test]
+async fn should_retry_from_the_local_cursor_after_a_new_authorization_requires_a_baseline() {
+    let storage = Arc::new(RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap());
+    let scope = scope_for_key(&DEVICE_KEY);
+    let cached = wide_baseline();
+    let state = LocalUpdatesState {
+        app_id: 91,
+        pts: cached.pts,
+        qts: cached.qts,
+        seq: cached.seq,
+        date: cached.date,
+    };
+    storage
+        .save_envelope_sync_state(&scope, &state)
+        .await
+        .unwrap();
+
+    let (result, request) = sync_with_existing_store(
+        true,
+        FixturePage::Reauthorized,
+        storage.clone(),
+        DEVICE_KEY,
+        cached.clone(),
+    )
+    .await;
+
+    assert_eq!(request.from_state, Some(cached));
+    result.unwrap();
+    assert_eq!(
+        storage.get_envelope_sync_state(&scope).await.unwrap(),
+        Some(LocalUpdatesState {
+            pts: state.pts + 1,
+            date: state.date + 1,
+            ..state
+        })
+    );
+    assert!(storage.message_exists(1, 8801, 601).await.unwrap());
+}
+
+/// Rejecting a scoped cursor write must roll back the incoming message in the same batch.
+#[tokio::test]
+async fn should_rollback_the_wire2_message_when_the_scoped_cursor_write_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("updates.sqlite");
+    let storage =
+        Arc::new(RusqliteUpdatesStorage::open_with_app_id(path.to_str().unwrap(), 91).unwrap());
+    let database = rusqlite::Connection::open(&path).unwrap();
+    database
+        .execute_batch(
+            "CREATE TRIGGER reject_cursor_update BEFORE UPDATE ON envelope_sync_state
+         BEGIN SELECT RAISE(ABORT, 'fixture rejected scoped cursor'); END;",
+        )
+        .unwrap();
+
+    let (result, request) = sync_with_existing_store(
+        true,
+        FixturePage::Plain,
+        storage.clone(),
+        DEVICE_KEY,
+        wide_baseline(),
+    )
+    .await;
+
+    assert_eq!(request.from_state, Some(wide_baseline()));
+    assert!(result
+        .unwrap_err()
+        .to_string()
+        .contains("fixture rejected scoped cursor"));
+    assert_baseline_unchanged(storage.as_ref()).await;
 }
 
 /// Uses the negotiated mode on the real socket and atomically persists the server's full-width positions.
@@ -294,7 +536,11 @@ async fn should_send_and_commit_full_positions_when_wire2_selects_envelope_v2() 
     result.unwrap();
     let baseline = wide_baseline();
     assert_eq!(request.from_state, Some(baseline.clone()));
-    let cursor = storage.get_updates_state().await.unwrap();
+    let cursor = storage
+        .get_envelope_sync_state(&scope_for_key(&DEVICE_KEY))
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(
         (cursor.pts, cursor.qts, cursor.seq, cursor.date),
         (
@@ -345,7 +591,11 @@ async fn should_keep_the_baseline_when_the_negotiated_page_lacks_sync_state() {
 /// Verifies that rejection occurred before any page write.
 async fn assert_baseline_unchanged(storage: &dyn UpdatesStorage) {
     let baseline = wide_baseline();
-    let cursor = storage.get_updates_state().await.unwrap();
+    let cursor = storage
+        .get_envelope_sync_state(&scope_for_key(&DEVICE_KEY))
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(
         (cursor.pts, cursor.qts, cursor.seq, cursor.date),
         (baseline.pts, baseline.qts, baseline.seq, baseline.date)

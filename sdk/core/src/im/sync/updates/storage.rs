@@ -5,6 +5,7 @@
 
 use super::types::*;
 use crate::errors::SdkError;
+use crate::wire2_config::EnvelopeSyncScope;
 use async_trait::async_trait;
 
 pub type Result<T> = std::result::Result<T, SdkError>;
@@ -46,6 +47,27 @@ pub trait UpdatesStorage: Send + Sync {
 
     /// 保存 updates 状态（立即持久化）
     async fn save_updates_state(&self, state: &LocalUpdatesState) -> Result<()>;
+
+    /// Loads a baseline established for this authenticated v2 identity.
+    async fn get_envelope_sync_state(
+        &self,
+        _scope: &EnvelopeSyncScope,
+    ) -> Result<Option<LocalUpdatesState>> {
+        Err(SdkError::Config(
+            "storage does not support scoped envelope synchronization".into(),
+        ))
+    }
+
+    /// Persists a v2 cursor through the current transaction or storage backend.
+    async fn save_envelope_sync_state(
+        &self,
+        _scope: &EnvelopeSyncScope,
+        _state: &LocalUpdatesState,
+    ) -> Result<()> {
+        Err(SdkError::Config(
+            "storage does not support scoped envelope synchronization".into(),
+        ))
+    }
 
     /// 获取指定频道的本地 PTS
     async fn get_channel_pts(&self, channel_id: i64) -> Result<i32>;

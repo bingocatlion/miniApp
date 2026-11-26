@@ -158,6 +158,8 @@ SDK 的 `UpdatesStorage::get_updates_state` 与 `save_updates_state` 使用 `Loc
 
 Rust SDK 调用方可以在 `WireClientConfig.capabilities` 中提议 `MESSAGE_ENVELOPE_V2`。`ProtocolClientRpcTransport` 按当前已认证连接的协商结果选择同步格式。协商成功后，初始 `getState` 读取完整 `sync_state`，差量请求通过 `from_state` 恢复位置，普通明文页将消息和完整页尾游标原子应用。当前客户端校验普通页能覆盖的所有 PTS，并在遇到尚需队列应用器或快照恢复的结果时保留原游标。
 
+本地 v2 游标使用 `EnvelopeSyncScope`，包含宿主应用 ID、Wire2 SESSION 认证后的账号引用和设备引用。接入方在认证后用同一应用 ID 打开 Updates 存储并调用 `UpdatesSyncManager::initialize`。例如宿主 91 的同一账号有设备 A、B，A 已提交 QTS `9007199254740993`，B 首次打开相同数据库时会请求自己的基线。A 重开时从已提交位置续拉。若 A 换发授权并遇到 `428 SYNC_BASELINE_REQUIRED`，SDK 用 `getState` 建立服务端基线，再以本地位置重试一次。原生 SQLite、redb 和 WASM SQLite 都将 v2 游标按独立范围保存，旧版客户端游标继续使用应用级记录。
+
 WebSocket 推送桥使用 `PushNotification.app_id` 选择宿主，缺省值沿用 `server.default_app_id`。例如账号 42 在两个宿主使用同一设备时，宿主 9 的 `PtsUpdate` 只广播到宿主 9 的该账号连接。设备定向事件还匹配设备号。各连接通过自己的推送闸门接收帧，同一宿主同一设备的合格连接共享一个可由 `messages.msgsAck` 确认的投递 ID。
 
 ## 6. 内容审核钩子

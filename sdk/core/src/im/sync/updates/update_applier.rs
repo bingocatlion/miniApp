@@ -6,6 +6,7 @@
 use super::storage::{UpdatesStorage, UpdatesWriteBatch};
 use super::types::*;
 use crate::errors::SdkError;
+use crate::wire2_config::EnvelopeSyncScope;
 use im_protocol::protocol::{
     auth_sent_code, bot_business_connection, chat, chat_participants, data_json, dialog,
     dialog_peer, draft_message, encrypted_chat, encrypted_message, folder_peer, group_call_message,
@@ -3337,6 +3338,7 @@ struct DifferencePageBatch<'a> {
     difference: &'a UpdatesDifference,
     context: DifferenceApplyContext,
     cursor: &'a LocalUpdatesState,
+    scope: Option<&'a EnvelopeSyncScope>,
     report: Option<DifferenceApplyReport>,
 }
 
@@ -3348,7 +3350,11 @@ impl UpdatesWriteBatch for DifferencePageBatch<'_> {
         let report =
             apply_difference_data_with_context_and_report(storage, self.difference, self.context)
                 .await?;
-        storage.save_updates_state(self.cursor).await?;
+        if let Some(scope) = self.scope {
+            storage.save_envelope_sync_state(scope, self.cursor).await?;
+        } else {
+            storage.save_updates_state(self.cursor).await?;
+        }
         self.report = Some(report);
         Ok(())
     }
@@ -3360,11 +3366,13 @@ pub(super) async fn try_apply_difference_page_atomically(
     difference: &UpdatesDifference,
     context: DifferenceApplyContext,
     cursor: &LocalUpdatesState,
+    scope: Option<&EnvelopeSyncScope>,
 ) -> Result<Option<DifferenceApplyReport>, SdkError> {
     let mut batch = DifferencePageBatch {
         difference,
         context,
         cursor,
+        scope,
         report: None,
     };
     if !storage.try_commit_batch(&mut batch).await? {
