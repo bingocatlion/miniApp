@@ -12,6 +12,11 @@ message DialogPinnedState {
   int32 order = 2;  // zero when unpinned
 }
 
+// StateEntry.data for dialogs:<folder_id>:pinned_order (ARCH A.6).
+message PinnedOrderState {
+  repeated string conversation_ids = 1;  // canonical conversation IDs, first displayed first
+}
+
 // One device of one user.
 message E2eeDeviceRef {
   int64 user_id = 1;

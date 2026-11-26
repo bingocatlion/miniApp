@@ -202,6 +202,29 @@ impl DieselDialogRepository {
     }
 }
 
+/// Converts expected pin request failures without exposing database errors to the client.
+fn envelope_pin_error(scope: &AuthSessionScope, error: RepositoryError) -> ProtocolError {
+    if let RepositoryError::Validation(reason) = &error {
+        let code = match reason.as_str() {
+            "SYNC_BASELINE_REQUIRED" => Some(428),
+            "IM_DIALOG_FOLDER_UNAVAILABLE" | "IM_PIN_ORDER_MIXED_DIALOGS" => Some(409),
+            "IM_PIN_ORDER_TOO_LARGE" => Some(400),
+            _ => None,
+        };
+        if let Some(code) = code {
+            return ProtocolError::RpcError {
+                code,
+                message: reason.clone(),
+            };
+        }
+    }
+    tracing::warn!(app_id = scope.app_id, %error, "canonical dialog pin transaction failed");
+    ProtocolError::RpcError {
+        code: 503,
+        message: "IM_STATE_WRITE_UNAVAILABLE".into(),
+    }
+}
+
 impl DialogRepository for DieselDialogRepository {
     /// Commits the pin and its SEQ through the same tenant-scoped connection.
     fn set_envelope_dm_pinned(
@@ -210,37 +233,57 @@ impl DialogRepository for DieselDialogRepository {
         peer_id: i64,
         pinned: bool,
     ) -> ProtocolResult<Option<StateEntry>> {
-        let result = self
+        let entry = self
             .pool
             .get()
             .map_err(|error| RepositoryError::Connection(error.to_string()))
-            .and_then(|mut conn| envelope_state::set_dm_pinned(&mut conn, scope, peer_id, pinned));
-        match result {
-            Ok(entry) => {
-                tracing::debug!(
-                    app_id = scope.app_id,
-                    user_id = scope.user_id,
-                    peer_id,
-                    pinned,
-                    seq = entry.as_ref().map(|entry| entry.seq),
-                    "finished canonical dialog pin transaction"
-                );
-                Ok(entry)
-            }
-            Err(RepositoryError::Validation(reason)) if reason == "SYNC_BASELINE_REQUIRED" => {
-                Err(ProtocolError::RpcError {
-                    code: 428,
-                    message: reason,
-                })
-            }
-            Err(error) => {
-                tracing::warn!(app_id = scope.app_id, %error, "canonical dialog pin transaction failed");
-                Err(ProtocolError::RpcError {
-                    code: 503,
-                    message: "IM_STATE_WRITE_UNAVAILABLE".into(),
-                })
-            }
-        }
+            .and_then(|mut conn| envelope_state::set_dm_pinned(&mut conn, scope, peer_id, pinned))
+            .map_err(|error| envelope_pin_error(scope, error))?;
+        tracing::debug!(
+            app_id = scope.app_id,
+            user_id = scope.user_id,
+            peer_id,
+            pinned,
+            seq = entry.as_ref().map(|entry| entry.seq),
+            "finished canonical dialog pin transaction"
+        );
+        Ok(entry)
+    }
+
+    /// Commits the canonical folder order and all its changed ranks before returning their entries.
+    fn reorder_envelope_dm_pins(
+        &self,
+        scope: &AuthSessionScope,
+        folder_id: i32,
+        peer_ids: &[i64],
+        contains_other_peers: bool,
+        force: bool,
+    ) -> ProtocolResult<Option<Vec<StateEntry>>> {
+        let entries = self
+            .pool
+            .get()
+            .map_err(RepositoryError::from)
+            .and_then(|mut conn| {
+                envelope_state::reorder_dm_pins(
+                    &mut conn,
+                    scope,
+                    folder_id,
+                    peer_ids,
+                    contains_other_peers,
+                    force,
+                )
+            })
+            .map_err(|error| envelope_pin_error(scope, error))?;
+        tracing::debug!(
+            app_id = scope.app_id,
+            user_id = scope.user_id,
+            folder_id,
+            requested = peer_ids.len(),
+            force,
+            entries = entries.as_ref().map(Vec::len),
+            "finished canonical dialog reorder transaction"
+        );
+        Ok(entries)
     }
 
     fn upsert_dialog(&self, dialog: &DialogData) -> ProtocolResult<()> {

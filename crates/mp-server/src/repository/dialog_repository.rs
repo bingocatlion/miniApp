@@ -146,6 +146,18 @@ pub trait DialogRepository: Send + Sync {
         Ok(None)
     }
 
+    /// Reorders canonical DM pins and returns the committed SEQ entries when they own the request.
+    fn reorder_envelope_dm_pins(
+        &self,
+        _scope: &AuthSessionScope,
+        _folder_id: i32,
+        _peer_ids: &[i64],
+        _contains_other_peers: bool,
+        _force: bool,
+    ) -> ProtocolResult<Option<Vec<StateEntry>>> {
+        Ok(None)
+    }
+
     /// 创建或更新对话
     fn upsert_dialog(&self, dialog: &DialogData) -> ProtocolResult<()>;
 

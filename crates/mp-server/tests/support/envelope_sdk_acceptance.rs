@@ -1,16 +1,17 @@
 //! Acceptance through the production Wire2 gateway, PostgreSQL and the Rust SDK store.
 
 use super::welcome_acceptance::{issue_test_login, start_socket_server};
-use super::{pg_test_db, Base, RECIPIENT, SENDER};
+use super::{pg_test_db, Base, OTHER_SENDER, RECIPIENT, SENDER};
 use diesel::r2d2::{ConnectionManager, Pool};
 use diesel::PgConnection;
 use im_protocol::client::{ClientConfig, WireClientConfig};
 use im_protocol::protocol::{
     input_dialog_peer, input_peer, message_content, message_envelope, ApiMethodId,
     ConversationKind, ConversationRef, DialogPinnedState, InputDialogPeer, InputDialogPeerCtor,
-    InputPeer, InputPeerUserCtor, MessageContent, MessageEnvelope, MessagesSendRequest,
+    InputPeer, InputPeerUserCtor, MessageContent, MessageEnvelope,
+    MessagesReorderPinnedDialogsRequest, MessagesReorderPinnedDialogsResponse, MessagesSendRequest,
     MessagesSendResponse, MessagesToggleDialogPinRequest, MessagesToggleDialogPinResponse,
-    TextContent, UpdatesGetStateResponse,
+    PinnedOrderState, TextContent, UpdatesGetStateResponse,
 };
 use im_protocol::server::InMemoryServerStorage;
 use im_protocol::wire2::{self, control::MESSAGE_ENVELOPE_V2, PinnedServerKey};
@@ -24,7 +25,7 @@ use mp_sdk_core::updates::native_storage::RusqliteUpdatesStorage;
 use mp_sdk_core::updates::{SdkUpdate, UpdateListener, UpdatesConfig, UpdatesStorage};
 use mp_server::messaging::{
     gateway::{rate_limiter::RateLimitConfig, GatewayAuditLogger, MethodRegistry, RateLimiter},
-    message_ops_handlers::MessagesToggleDialogPinHandler,
+    message_ops_handlers::{MessagesReorderPinnedDialogsHandler, MessagesToggleDialogPinHandler},
     messages_stub_handlers::register_messages_with_envelope_runtime,
     protocol_server::{ProtocolServer, ProtocolServerConfig},
     protocol_storage::SharedServerStorage,
@@ -293,6 +294,13 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
             Arc::new(DieselContactRepository::new(im_pool.clone())),
             fixture.manager.clone(),
         )));
+        rpc.register_handler(Box::new(
+            MessagesReorderPinnedDialogsHandler::new_with_manager(
+                Arc::new(DieselDialogRepository::new(im_pool.clone())),
+                Arc::new(DieselContactRepository::new(im_pool.clone())),
+                fixture.manager.clone(),
+            ),
+        ));
         rpc.register_handler(Box::new(
             UpdatesGetDifferenceHandler::new(fixture.manager.clone()).with_envelope_pool(im_pool),
         ));
@@ -628,6 +636,250 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
     assert_eq!(
         (after_pins.pts, after_pins.seq, after_pins.qts),
         (after.pts, after.seq + 2, after.qts)
+    );
+    let second_conversation = format!("dm:{OTHER_SENDER}:{RECIPIENT}");
+    fixture.exec(&format!(
+        "INSERT INTO ab_im.im_conversations (tenant_id,app_id,conversation_id,kind,user_lo,user_hi)
+         VALUES ('{tenant_id}',{app_id},'{second_conversation}',1,{OTHER_SENDER},{RECIPIENT});
+         INSERT INTO ab_im.im_dialogs (tenant_id,app_id,user_id,conversation_id,sort_date)
+         VALUES ('{tenant_id}',{app_id},{RECIPIENT},'{second_conversation}',now());
+         UPDATE ab_im.im_dialogs SET pinned_order=17
+          WHERE tenant_id='{tenant_id}' AND app_id={app_id} AND user_id={SENDER}
+            AND conversation_id='{conversation}';"
+    ));
+    let mut second_local = reopened.store.get_dialog(1, SENDER).await.unwrap().unwrap();
+    second_local.peer_id = OTHER_SENDER;
+    second_local.top_message = 0;
+    second_local.unread_count = 0;
+    reopened.store.upsert_dialog(&second_local).await.unwrap();
+    let second_order = || {
+        fixture.count(&format!(
+            "SELECT coalesce(pinned_order, 0)::bigint AS n FROM ab_im.im_dialogs
+         WHERE {account} AND conversation_id='{second_conversation}'"
+        ))
+    };
+    let owner_order = || {
+        fixture.count(&format!(
+            "SELECT pinned_order::bigint AS n FROM ab_im.im_dialogs
+         WHERE tenant_id='{tenant_id}' AND app_id={app_id} AND user_id={SENDER}
+           AND conversation_id='{conversation}'"
+        ))
+    };
+    let reorder = MessagesReorderPinnedDialogsRequest {
+        force: Some(true),
+        folder_id: 0,
+        order: [SENDER, OTHER_SENDER]
+            .into_iter()
+            .map(|user_id| InputDialogPeer {
+                kind: Some(input_dialog_peer::Kind::InputDialogPeer(
+                    InputDialogPeerCtor {
+                        peer: Some(super::user_peer(user_id)),
+                    },
+                )),
+            })
+            .collect(),
+    };
+    let reorder_method = ApiMethodId::ApiMessagesReorderpinneddialogs as i32;
+    let result = reopened
+        .rpc
+        .call_with_response(reorder_method, reorder.encode_to_vec())
+        .await
+        .unwrap();
+    assert!(
+        MessagesReorderPinnedDialogsResponse::decode(result.as_slice())
+            .unwrap()
+            .result
+    );
+    assert_eq!(db_pin_order(), 2, "the first canonical DM must sort first");
+    assert_eq!(
+        (second_order(), owner_order(), db_head()),
+        (1, 17, after_pins.seq + 3)
+    );
+    let folder_key = "dialogs:0:pinned_order";
+    assert!(consumer.consume_once_async(32).await > 0);
+    let live_order = timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(entry) = reopened
+                .store
+                .get_envelope_state_entry(&scope, folder_key)
+                .await
+                .unwrap()
+            {
+                break entry;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("expected the live folder SEQ entry");
+    assert_eq!(live_order.seq, after_pins.seq + 3);
+    assert_eq!(
+        PinnedOrderState::decode(live_order.data.as_deref().unwrap())
+            .unwrap()
+            .conversation_ids,
+        [conversation.clone(), second_conversation.clone()]
+    );
+    let page = reopened.api.get_dialogs_page(0, 2, 0).await.unwrap();
+    assert_eq!(
+        page.dialogs
+            .iter()
+            .map(|dialog| (dialog.peer_id, dialog.pinned_order))
+            .collect::<Vec<_>>(),
+        [(SENDER, 2), (OTHER_SENDER, 1)]
+    );
+
+    let pending = fixture.published();
+    let unsupported_folder = MessagesReorderPinnedDialogsRequest {
+        folder_id: 1,
+        ..reorder.clone()
+    };
+    let error = reopened
+        .rpc
+        .call_with_response(reorder_method, unsupported_folder.encode_to_vec())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error, SdkError::Api {code: 409, ref message} if message.ends_with("IM_DIALOG_FOLDER_UNAVAILABLE")),
+        "{error:?}"
+    );
+    let mixed = MessagesReorderPinnedDialogsRequest {
+        order: vec![
+            reorder.order[0].clone(),
+            InputDialogPeer {
+                kind: Some(input_dialog_peer::Kind::InputDialogPeer(
+                    InputDialogPeerCtor {
+                        peer: Some(super::user_peer(999)),
+                    },
+                )),
+            },
+        ],
+        ..reorder.clone()
+    };
+    let error = reopened
+        .rpc
+        .call_with_response(reorder_method, mixed.encode_to_vec())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error, SdkError::Api {code: 409, ref message} if message.ends_with("IM_PIN_ORDER_MIXED_DIALOGS")),
+        "{error:?}"
+    );
+    assert_eq!(
+        (
+            db_pin_order(),
+            second_order(),
+            db_head(),
+            fixture.published()
+        ),
+        (2, 1, after_pins.seq + 3, pending)
+    );
+
+    let merge = MessagesReorderPinnedDialogsRequest {
+        force: Some(false),
+        order: vec![reorder.order[1].clone(), reorder.order[1].clone()],
+        ..reorder.clone()
+    };
+    reopened
+        .rpc
+        .call_with_response(reorder_method, merge.encode_to_vec())
+        .await
+        .unwrap();
+    assert_eq!(
+        (db_pin_order(), second_order(), db_head()),
+        (1, 2, after_pins.seq + 6)
+    );
+    reopened.api.trigger_updates_sync_once().await.unwrap();
+    let page = reopened.api.get_dialogs_page(0, 2, 0).await.unwrap();
+    assert_eq!(
+        page.dialogs
+            .iter()
+            .map(|dialog| dialog.peer_id)
+            .collect::<Vec<_>>(),
+        [OTHER_SENDER, SENDER]
+    );
+
+    let replace = MessagesReorderPinnedDialogsRequest {
+        order: vec![reorder.order[0].clone()],
+        ..reorder.clone()
+    };
+    fixture.exec(
+        "CREATE TRIGGER mp_test_reject_pin_order BEFORE INSERT OR UPDATE ON ab_im.im_state_entries
+         FOR EACH ROW WHEN (NEW.entity_key = 'dialogs:0:pinned_order')
+         EXECUTE FUNCTION mp_test_reject_pin_state();",
+    );
+    let pending = fixture.published();
+    let error = reopened
+        .rpc
+        .call_with_response(reorder_method, replace.encode_to_vec())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error, SdkError::Api {code: 503, ref message} if message.ends_with("IM_STATE_WRITE_UNAVAILABLE")),
+        "{error:?}"
+    );
+    assert_eq!(
+        (
+            db_pin_order(),
+            second_order(),
+            db_head(),
+            fixture.published()
+        ),
+        (1, 2, after_pins.seq + 6, pending)
+    );
+    fixture.exec("DROP TRIGGER mp_test_reject_pin_order ON ab_im.im_state_entries");
+    reopened
+        .rpc
+        .call_with_response(reorder_method, replace.encode_to_vec())
+        .await
+        .unwrap();
+    assert_eq!(
+        (db_pin_order(), second_order(), db_head()),
+        (1, 0, after_pins.seq + 8)
+    );
+    reopened.api.trigger_updates_sync_once().await.unwrap();
+    assert!(
+        !reopened
+            .api
+            .get_dialog(1, OTHER_SENDER)
+            .await
+            .unwrap()
+            .unwrap()
+            .is_pinned
+    );
+
+    let clear = MessagesReorderPinnedDialogsRequest {
+        order: Vec::new(),
+        ..reorder
+    };
+    reopened
+        .rpc
+        .call_with_response(reorder_method, clear.encode_to_vec())
+        .await
+        .unwrap();
+    assert_eq!(
+        (db_pin_order(), second_order(), owner_order(), db_head()),
+        (0, 0, 17, after_pins.seq + 10)
+    );
+    reopened.api.trigger_updates_sync_once().await.unwrap();
+    let cleared = reopened
+        .store
+        .get_envelope_state_entry(&scope, folder_key)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (cleared.seq, cleared.data),
+        (after_pins.seq + 10, Some(Vec::new()))
+    );
+    let after_reorders = reopened
+        .store
+        .get_envelope_sync_state(&scope)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (after_reorders.pts, after_reorders.qts),
+        (after_pins.pts, after_pins.qts)
     );
     reopened.runtime.disconnect().await.unwrap();
     sender.runtime.disconnect().await.unwrap();

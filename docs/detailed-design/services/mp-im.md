@@ -174,9 +174,13 @@ Rust SDK 调用方可以在 `WireClientConfig.capabilities` 中提议 `MESSAGE_E
 
 实时 `UpdateState` 通过已协商 v2 且同步闸门已打开的主连接投递。SDK 按条目内的 SEQ 校验位置，和同包的 PTS 各自从本地游标推进。例如本地 SEQ 为 100，收到位置 101 时条目可与 PTS 消息一起提交，收到位置 103 时整包转入差量，首个请求仍从 SEQ 100 开始。
 
-`messages.toggleDialogPin` 对已协商 v2、已完成首次同步且已有规范私聊行的账号写入 `dialog:<conversation_id>:pinned`。迁移 0117 为 `ab_im.im_dialogs` 增加账号内的置顶顺序。事务先锁定当前账号的会话行，再推进账号 SEQ，并在同一事务写入置顶顺序和状态条目。同一账号的不同会话共用 SEQ 锁分配置顶顺序。规范 ID 由双方 IM 用户 ID 按升序组成，请求中的显式对端应用 ID 必须匹配认证宿主。
+`messages.toggleDialogPin` 对已协商 v2、已完成首次同步且已有规范私聊行的账号写入 `dialog:<conversation_id>:pinned`。迁移 0117 为 `ab_im.im_dialogs` 增加账号内的置顶顺序。置顶和重排使用同一个账号事务锁，再依次锁定相关会话行和账号 SEQ。排序与状态条目一起提交。规范 ID 由双方 IM 用户 ID 按升序组成，请求中的显式对端应用 ID 必须匹配认证宿主。
 
 例如用户 30 将与用户 11 的私聊首次置顶，原 RPC 返回 `result=true`。提交后的推送携带键 `dialog:dm:11:30:pinned` 和 protobuf `DialogPinnedState { pinned: true, order: 1 }`，条目修订号等于本次 SEQ。SDK 可从 `get_envelope_state_entry` 读取并解码 `data`。取消置顶后该键合并为 `pinned=false, order=0` 的内联值。错过推送的设备可从 `updates.getDifference.state_entries` 读取最新值。旧客户端、群聊、频道及只有旧会话行的私聊使用原对话置顶路径。
+
+`messages.reorderPinnedDialogs` 支持默认文件夹中的规范私聊。请求顺序去重，第一项获得最高位置。假设当前顺序为 `[11, 12]`，请求 `order=[12], force=false` 会得到 `[12, 11]`。用 `force=true` 请求 `[12]` 会取消 11 的置顶。向 RPC 发出强制空顺序会清空该账号的规范置顶。在待排序范围内只有旧会话时，继续使用旧路径。混合规范与旧会话的排序、请求将规范会话放入非默认文件夹均返回 409。
+
+重排在同一事务保存受影响的会话行、各自的 `DialogPinnedState` 和最后一个 `dialogs:0:pinned_order` 条目。顺序条目使用 `PinnedOrderState`，记录本次显式重排的规范会话 ID 列表。后续单次置顶和取消置顶以对应会话键的新 SEQ 表达。服务端在提交后按条目发布在线通知，SDK 从各会话键计算显示顺序，也能从差量恢复。
 
 SDK 接入方在 `UpdatesConfig.current_user_id` 中传入当前账号的协议用户 ID。协商 Wire2 v2 后，`SdkApi::get_dialog`、`get_dialog_by_id` 和 `get_dialogs_page` 用当前账号和设备的已提交状态生成本地私聊置顶视图。分页先按投影后的置顶顺序排序，再取 offset 和 limit。例如会话 11 比会话 12 更早更新，但用户 30 的设备收到会话 11 的置顶状态，第一页会先返回 11。取消置顶后，两条会话继续按更新日期排序。
 

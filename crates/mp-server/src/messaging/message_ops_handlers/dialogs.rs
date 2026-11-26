@@ -2016,7 +2016,7 @@ impl MessagesReorderPinnedDialogsHandler {
     }
 
     /// Creates a `MessagesReorderPinnedDialogsHandler` wired with the given manager.
-    pub(super) fn new_with_manager(
+    pub fn new_with_manager(
         dialog_repo: Arc<dyn DialogRepository>,
         _contact_repo: Arc<dyn ContactRepository>,
         updates_manager: Arc<UpdatesManager>,
@@ -2029,26 +2029,63 @@ impl MessagesReorderPinnedDialogsHandler {
 }
 
 impl RpcHandler for MessagesReorderPinnedDialogsHandler {
+    /// Commits canonical Wire2 pins with SEQ and routes legacy dialog requests to their existing path.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let req = MessagesReorderPinnedDialogsRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
         let caller_id = require_user_id(context)?;
         let app_id = normalized_context_app_id(context);
         let effective_app_id = app_id.unwrap_or(caller_id);
+        let wire2 = context.message_envelope_v2();
+        let force = req.force.unwrap_or(false);
 
         // 解析请求中的 peer 顺序
         let mut requested_peers: Vec<(String, i64)> = Vec::new();
         let mut seen = HashSet::new();
+        let mut contains_other_peers = false;
         for peer in &req.order {
-            if let Some(key) = resolve_dialog_pin_key(peer, caller_id, app_id, false)? {
+            if let Some(key) = resolve_dialog_pin_key(peer, caller_id, app_id, wire2)? {
+                contains_other_peers |= !matches!(key, DialogPinKey::User(_));
                 if seen.insert(key) {
                     let (pt, pid) = dialog_pin_key_to_peer(&key);
                     requested_peers.push((pt, pid));
                 }
+            } else {
+                contains_other_peers = true;
             }
         }
 
-        let final_peers = if req.force.unwrap_or(false) {
+        if wire2 {
+            let scope = auth_session_scope_from_context(context)?;
+            if !context.envelope_sync_gate_open() {
+                return Err(ProtocolError::RpcError {
+                    code: 428,
+                    message: "SYNC_BASELINE_REQUIRED".into(),
+                });
+            }
+            let dm_peers = requested_peers
+                .iter()
+                .filter_map(|(peer_type, peer_id)| (peer_type == "user").then_some(*peer_id))
+                .collect::<Vec<_>>();
+            if let Some(entries) = self.dialog_repo.reorder_envelope_dm_pins(
+                &scope,
+                req.folder_id,
+                &dm_peers,
+                contains_other_peers,
+                force,
+            )? {
+                for entry in entries {
+                    self.updates_manager.publish_committed_state(
+                        scope.app_id,
+                        scope.user_id,
+                        entry,
+                    );
+                }
+                return Ok(MessagesReorderPinnedDialogsResponse { result: true }.encode_to_vec());
+            }
+        }
+
+        let final_peers = if force {
             requested_peers
         } else {
             // 合并模式：新请求的对话在前，原有固定对话中不在请求中的追加到末尾
