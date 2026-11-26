@@ -1519,9 +1519,18 @@ fn get_dialogs_promise(
     })
 }
 
-fn get_local_dialogs_page_promise(folder_id: i32, limit: u32, offset: u32) -> Promise {
+/// Requires the API configured on the requesting client.
+fn local_dialog_sdk_api(api: &Option<Rc<SdkApi>>) -> Result<&SdkApi, JsValue> {
+    api.as_deref().ok_or_else(|| {
+        to_js_sdk_error("NotReady", "configure this client's protocol runtime first")
+    })
+}
+
+/// Reads a local folder page while holding the client binding through the query.
+fn get_local_dialogs_page_promise(instance_api: ProtocolSdkApi, folder_id: i32, limit: u32, offset: u32) -> Promise {
     wasm_bindgen_futures::future_to_promise(async move {
-        let sdk_api = runtime_sdk_api()?;
+        let binding = instance_api.lock().await;
+        let sdk_api = local_dialog_sdk_api(&binding)?;
         let page = sdk_api
             .get_dialogs_page(folder_id, limit as usize, offset as usize)
             .await
@@ -1535,9 +1544,11 @@ fn get_local_dialogs_page_promise(folder_id: i32, limit: u32, offset: u32) -> Pr
     })
 }
 
-fn get_local_dialog_promise(peer: PeerId) -> Promise {
+/// Reads one cached dialog from the current client binding.
+fn get_local_dialog_promise(instance_api: ProtocolSdkApi, peer: PeerId) -> Promise {
     wasm_bindgen_futures::future_to_promise(async move {
-        let sdk_api = runtime_sdk_api()?;
+        let binding = instance_api.lock().await;
+        let sdk_api = local_dialog_sdk_api(&binding)?;
         let peer_type = match peer.peer_type {
             PeerType::User => CORE_PEER_TYPE_USER,
             PeerType::Chat => CORE_PEER_TYPE_CHAT,
@@ -1557,9 +1568,11 @@ fn get_local_dialog_promise(peer: PeerId) -> Promise {
     })
 }
 
-fn get_local_dialog_by_id_promise(dialog_id: DialogId) -> Promise {
+/// Reads a composite dialog identifier under the same runtime and app partition.
+fn get_local_dialog_by_id_promise(instance_api: ProtocolSdkApi, dialog_id: DialogId) -> Promise {
     wasm_bindgen_futures::future_to_promise(async move {
-        let sdk_api = runtime_sdk_api()?;
+        let binding = instance_api.lock().await;
+        let sdk_api = local_dialog_sdk_api(&binding)?;
         let dialog = sdk_api
             .get_dialog_by_id(dialog_id.to_core())
             .await

@@ -233,6 +233,9 @@ class MessagingClient {
   send_message(content: string, recipient: string): Promise<void>;
   get_message_history(limit: number, peer_user_id: string): Promise<Message[]>;
   getHistory(conversation: string, query: Wire2HistoryQuery): Promise<Wire2HistoryPage>;
+  get_local_dialogs_page(folder_id: number, limit: number, offset: number): Promise<SdkDialogPage>;
+  get_local_dialog(peer: PeerId): Promise<SdkDialogSummary | null>;
+  get_local_dialog_by_id(dialog_id: DialogId): Promise<SdkDialogSummary | null>;
   connect(): Promise<void>;
   disconnect(): Promise<void>;
 }
@@ -269,6 +272,15 @@ Content uses ProtoJSON, including decimal strings for nested 64-bit fields.
 Covered queries read the local cache. Missing coverage is fetched through the same authenticated session.
 
 After first sync, covered queries can still resolve when the current runtime temporarily loses its connection. An offline query that needs a missing page rejects with `kind: "NotConnected"`. An explicit `disconnect()` closes that runtime's cache access. A fresh connection must authenticate before it can use the corresponding history scope.
+
+Configure a `MessagingClient` before calling its local dialog methods. Each method uses that client's configured cache. Once the Wire2 snapshot commits, a temporary connection loss still allows reads of the saved dialogs.
+
+```typescript
+const page = await messaging.get_local_dialogs_page(0, 20, 0);
+const first = page.dialogs.at(0);
+```
+
+The local methods return `NotReady` before runtime configuration or after an explicit `disconnect()`.
 
 #### `StorageManager`
 

@@ -679,3 +679,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 原生 SDK 库 1,047 项通过，7 项忽略，真实 Wire2 集成 32 项通过。WASM SQLite 绑定编译通过，保留一项既有 JS API 弃用告警。首次构建空间不足，清理闲置可重建测试产物后复验通过。
 - OpenSpec、详细设计引用、格式和 142 项迁移锁核对通过。
 - F5 保持 13/58。Web 会话入口的实例隔离、应用页面消费和实际 Web 宿主网关联调继续跟踪。
+
+## 2026-11-26 · 9.5 Web 本地会话实例隔离
+
+- Chrome RED 复现配置第二个宿主后，第一个实例的本地列表返回第二个宿主的 `user` 会话，预期为原先的 `chat` 会话。 [BF-20261126-68](../bugfix/BugFix-20261126-wasm-dialog-instance-scope.md)
+- `get_local_dialogs_page`、`get_local_dialog` 和 `get_local_dialog_by_id` 从调用实例取得 SDK 绑定。配置切换或显式关闭时先清除旧绑定。未配置和已关闭实例返回 `NotReady`，另一实例可继续读取。现有输出对象、类型声明及高位 ID 保真方式沿用。
+- Chrome WASM 库测试 91 项通过，IndexedDB 合同 3 项通过。OpenSpec、详细设计引用、格式和 142 项迁移锁核对通过。
+- F5 保持 13/58。实际 Web 宿主间收发、应用页面消费、其他 SEQ 实体及 QTS 应用继续跟踪。

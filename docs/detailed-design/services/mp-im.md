@@ -234,7 +234,9 @@ Web 运行时在握手前绑定 RPC 使用的宿主 ID。已协商的 Wire2 连�
 
 实时和差量的规范私聊消息在原有 PTS 批次中合并会话记录。快照返回前本地 PTS 前进时，丢弃旧页并重新请求，避免用未读历史不完整的实时记录覆盖服务器快照。置顶按 SEQ 覆盖，晚到的旧置顶条目不覆盖更新的快照。规范顶层信封保留在会话记录中，旧历史入口仍使用自己的消息 ID。
 
-首次会话快照提交后，`SdkApi::get_dialogs_page` 和 `SdkApi::get_dialog` 可在临时断线时从同一缓存授权读取已提交的私聊摘要。例如，`sdk.get_dialogs_page(0, 20, 0).await?` 会沿用本地排序和置顶。未提交的续页仍需等网络恢复后补齐。首次同步前断线，或者 PTS/SEQ 重建尚未提交首屏时，规范会话查询返回未就绪。返回前再次校验缓存授权和代次，避免读取过程中切换认证或重建时返回旧数据。Web 现有 `get_local_dialogs_page` 和 `get_local_dialog` 使用这两个 Core 入口。
+首次会话快照提交后，`SdkApi::get_dialogs_page` 和 `SdkApi::get_dialog` 可在临时断线时从同一缓存授权读取已提交的私聊摘要。例如，`sdk.get_dialogs_page(0, 20, 0).await?` 会沿用本地排序和置顶。未提交的续页仍需等网络恢复后补齐。首次同步前断线，或者 PTS/SEQ 重建尚未提交首屏时，规范会话查询返回未就绪。返回前再次校验缓存授权和代次，避免读取过程中切换认证或重建时返回旧数据。
+
+Web 的 `get_local_dialogs_page`、`get_local_dialog` 和 `get_local_dialog_by_id` 使用调用方 `MessagingClient` 已配置的 SDK API。不同宿主实例可分别读取各自的缓存，从同一 `SdkClient` 取得的副本共享原运行时。调用前需完成该实例的运行时配置。显式 `disconnect()` 会关闭该实例的本地入口，返回 `NotReady` 直到重新配置。
 
 联合用例在本地启动实际 Wire2 WebSocket 网关，使用 PostgreSQL 中已登记的授权和两个 SDK 连接。发送方通过 SDK 的 RPC 传输调用 `messages.send`。收件方从 PTS `2147483657` 开始，在线消息由推送消费者交给 SDK，下一条在连接关闭后提交。SDK 用同一设备授权重开 SQLite，补拉后 PTS 为 `2147483659`，会话内保留两条消息和两条未读。重复补拉保持这个结果。此用例随严格 IM 合同套件运行。
 

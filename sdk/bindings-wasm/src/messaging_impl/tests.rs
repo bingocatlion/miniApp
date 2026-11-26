@@ -985,7 +985,12 @@ mod tests {
             .expect("seed pinned chat dialog");
 
         let auth = crate::auth::AuthManager::new("https://api.example.com".to_string());
-        let client = MessagingClient::new("https://api.example.com".to_string(), &auth);
+        let mut client = MessagingClient::new("https://api.example.com".to_string(), &auth);
+        bind_test_runtime_to_client(&client).await;
+        let second = MessagingClient::new("https://api.example.com".to_string(), &auth);
+        install_test_history_runtime_with_app_id(app_id + 1, current_user_id + 1, peer_user_id + 1)
+            .await;
+        bind_test_runtime_to_client(&second).await;
         let page_value = JsFuture::from(client.get_local_dialogs_page(0, 1, 0))
             .await
             .expect("local dialog page should resolve");
@@ -1057,6 +1062,18 @@ mod tests {
             ),
             Some(70)
         );
+        let other_dialog = JsFuture::from(second.get_local_dialog(PeerId::new(PeerType::Chat, 7701, 0)))
+            .await
+            .expect("second client must query its own cache");
+        assert!(other_dialog.is_null() || other_dialog.is_undefined());
+        let unconfigured = MessagingClient::new("https://api.example.com".to_string(), &auth);
+        expect_promise_error_kind(unconfigured.get_local_dialogs_page(0, 1, 0), "NotReady").await;
+        let shared = client.duplicate();
+        JsFuture::from(client.disconnect()).await.unwrap();
+        expect_promise_error_kind(shared.get_local_dialogs_page(0, 1, 0), "NotReady").await;
+        JsFuture::from(second.get_local_dialogs_page(0, 1, 0))
+            .await
+            .expect("closing the first client must leave the second cache available");
 
         clear_test_history_runtime();
     }

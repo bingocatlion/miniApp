@@ -1,3 +1,5 @@
+type ProtocolSdkApi = Arc<Mutex<Option<Rc<SdkApi>>>>;
+
 /// Messaging Client for WASM
 #[wasm_bindgen]
 pub struct MessagingClient {
@@ -9,7 +11,7 @@ pub struct MessagingClient {
     update_listener: Arc<SharedWasmUpdateListener>,
     get_difference_pts_total_limit_override: Arc<std::sync::Mutex<Option<i32>>>,
     protocol_runtime: Arc<Mutex<Option<ProtocolRuntimeState>>>,
-    protocol_sdk_api: Arc<Mutex<Option<Rc<mp_sdk_core::sdk_api::SdkApi>>>>,
+    protocol_sdk_api: ProtocolSdkApi,
 }
 
 #[wasm_bindgen]
@@ -122,14 +124,13 @@ impl MessagingClient {
                 }
             }
 
+            *instance_sdk_api.lock().await = None;
             if let Some(state) = instance_runtime_state.lock().await.take() {
                 log_messaging_step(
                     "configure_protocol_runtime: disconnect previous instance runtime",
                 );
                 let _ = state.runtime.disconnect().await;
             }
-            *instance_sdk_api.lock().await = None;
-
             let transport_config = TransportConfig {
                 server_url: resolved_url.clone(),
                 ..TransportConfig::default()
@@ -1468,19 +1469,19 @@ impl MessagingClient {
     /// Query local SDK dialog summaries through the high-level Core dialog API.
     #[wasm_bindgen]
     pub fn get_local_dialogs_page(&self, folder_id: i32, limit: u32, offset: u32) -> Promise {
-        get_local_dialogs_page_promise(folder_id, limit, offset)
+        get_local_dialogs_page_promise(self.protocol_sdk_api.clone(), folder_id, limit, offset)
     }
 
     /// Query one local SDK dialog summary by peer.
     #[wasm_bindgen]
     pub fn get_local_dialog(&self, peer: PeerId) -> Promise {
-        get_local_dialog_promise(peer)
+        get_local_dialog_promise(self.protocol_sdk_api.clone(), peer)
     }
 
     /// Query one local SDK dialog summary by composite dialog id.
     #[wasm_bindgen]
     pub fn get_local_dialog_by_id(&self, dialog_id: DialogId) -> Promise {
-        get_local_dialog_by_id_promise(dialog_id)
+        get_local_dialog_by_id_promise(self.protocol_sdk_api.clone(), dialog_id)
     }
 
     /// Raw query helper for `messages.getDialogs` with detailed payload.
@@ -2810,6 +2811,7 @@ impl MessagingClient {
         let configure_lock = protocol_runtime_configure_lock();
         wasm_bindgen_futures::future_to_promise(async move {
             let _configure_guard = configure_lock.lock().await;
+            *instance_sdk_api.lock().await = None;
             let previous = instance_runtime_state.lock().await.take();
             if let Some(state) = previous {
                 log_messaging_step("disconnect: closing instance protocol runtime");
@@ -2822,7 +2824,6 @@ impl MessagingClient {
                     guard.take();
                     set_protocol_runtime_sdk_api(None);
                 }
-                *instance_sdk_api.lock().await = None;
                 let _ = state.runtime.disconnect().await;
             } else {
                 log_messaging_step("disconnect: instance protocol runtime already empty");

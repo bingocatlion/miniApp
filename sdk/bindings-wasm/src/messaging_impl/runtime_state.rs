@@ -26,6 +26,7 @@ use tokio::sync::{Mutex, Notify};
 use mp_sdk_core::group_channel_session::ProtocolClientRpcTransport;
 use mp_sdk_core::group_channel_session::SessionRpcTransport;
 use mp_sdk_core::im_protocol_adapter::{AccountWakeupHandler, ProtocolClientRuntime};
+use mp_sdk_core::sdk_api::SdkApi;
 use mp_sdk_core::transport_manager::TransportConfig;
 use mp_sdk_core::updates::{
     LocalMessage, SdkUpdate, UpdateListener, UpdatesConfig, UpdatesStorageBackend,
