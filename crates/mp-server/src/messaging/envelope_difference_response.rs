@@ -30,21 +30,7 @@ pub(super) fn compose(
             client,
             server,
         } => {
-            let queue = match queue {
-                EnvelopeQueue::Pts => "pts",
-                EnvelopeQueue::Seq => "seq",
-                EnvelopeQueue::Qts => "qts",
-            };
-            return Err(ProtocolError::RpcErrorWithDetails {
-                code: 400,
-                message: "SYNC_POSITION_AHEAD".to_owned(),
-                details: serde_json::json!({
-                    "queue": queue,
-                    "client": client.to_string(),
-                    "server": server.to_string(),
-                })
-                .to_string(),
-            });
+            return Err(sync_position_ahead_error(queue, client, server));
         }
         EnvelopeDifferenceRead::TooLong { positions, queue } => {
             let state = sync_state(positions, date);
@@ -111,6 +97,29 @@ pub(super) fn compose(
         result: Some(result),
         sync_state: Some(state),
     })
+}
+
+/// Reports an authoritative queue head in the shared Wire2 position-error format.
+pub(super) fn sync_position_ahead_error(
+    queue: EnvelopeQueue,
+    client: i64,
+    server: i64,
+) -> ProtocolError {
+    let queue = match queue {
+        EnvelopeQueue::Pts => "pts",
+        EnvelopeQueue::Seq => "seq",
+        EnvelopeQueue::Qts => "qts",
+    };
+    ProtocolError::RpcErrorWithDetails {
+        code: 400,
+        message: "SYNC_POSITION_AHEAD".to_owned(),
+        details: serde_json::json!({
+            "queue": queue,
+            "client": client.to_string(),
+            "server": server.to_string(),
+        })
+        .to_string(),
+    }
 }
 
 /// Carries the captured positions at their full wire width.

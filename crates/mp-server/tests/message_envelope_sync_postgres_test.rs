@@ -664,6 +664,14 @@ async fn negotiated_get_state_reads_postgres_positions_and_records_the_baseline(
             };
             assert_eq!(error.code, 400);
             assert!(error.message.ends_with("SYNC_POSITION_AHEAD"));
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&error.details).ok(),
+                Some(serde_json::json!({
+                    "queue": "qts",
+                    "client": (high + 25).to_string(),
+                    "server": (high + 24).to_string(),
+                }))
+            );
             assert_eq!(connection.delivered_inbox_qts(), Some(high + 18));
 
             for (request_id, expected) in [(5, 1), (6, 0)] {

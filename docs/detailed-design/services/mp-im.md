@@ -347,7 +347,7 @@ RPC 处理器通过 `RpcContext::delivered_inbox_qts` 读取当前主连接的�
 
 `UpdateQts` 通过 `send_update_to_device_for_app_with_msg_id` 投递。服务端校验条目位置，选择与宿主、账号和目标设备匹配且已打开同步闸门的 v2 连接。比如设备 A 成功收到 QTS 18，A 的该连接可以确认 18。同账号设备 B 继续使用自己的队列和已投递位置。线路发送失败时保留该连接原位置。账号级广播拒绝设备 QTS 包。
 
-`messages.getInbox` 在已协商 v2 的主连接完成首次同步后分页读取当前设备队列。请求 `after_qts=17, limit=1` 时，若首条位置为 18、队列头为 24，响应会给出 `covered_qts=18`、`head_qts=24` 和 `has_more=true`。成功入队的页推进该连接的已投递位置。同步前返回 428，游标超过队列头返回 400。
+`messages.getInbox` 在已协商 v2 的主连接完成首次同步后分页读取当前设备队列。请求 `after_qts=17, limit=1` 时，若首条位置为 18、队列头为 24，响应会给出 `covered_qts=18`、`head_qts=24` 和 `has_more=true`。成功入队的页推进该连接的已投递位置。同步前返回 428。游标超过队列头返回 400 `SYNC_POSITION_AHEAD`，`details` 使用与差量相同的 `queue=qts` 和十进制字符串 `client`、`server`，位置取自认证设备的查询范围。
 
 `messages.ackInbox` 在同一设备事务内确认 `max_qts`。连接只收到 `qts=17` 时，确认 18 返回 400 `QTS_ACK_BEYOND_DELIVERED`。收件箱页把本连接的位置推进到 18 后，同一确认可以删除已处理的条目。重复确认返回 `acked=0`。
 

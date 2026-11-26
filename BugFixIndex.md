@@ -167,3 +167,4 @@
 | 2026-11-27 | BF-20261127-18 | 等待期内补齐 Wire2 前置条目后仍发起取件 | SDK 实时收件箱 | 等待器只记录待补最高位置 | Noise 乱序去重、取件取消和缓冲超限，真实网关 64 位回放 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-live-inbox-buffer.md) |
 | 2026-11-27 | BF-20261127-19 | Wire2 取件回包前实时 QTS 提前推进 | SDK 实时收件箱 | 取件期间仍走实时 QTS 应用 | Noise 挂起取件、持续应用 PTS、末页后回放和确认 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-inbox-inflight.md) |
 | 2026-11-27 | BF-20261127-20 | Wire2 取件 503 后设备缺口停止恢复 | SDK 实时收件箱 | 临时故障处理只记日志 | Noise 两次 503、退避、原位置重试和单次确认 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-inbox-read-retry.md) |
+| 2026-11-27 | BF-20261127-21 | Wire2 取件位置超前时缺少权威设备队列头 | Wire2 服务端同步 | 设备仓储将范围错误降为字符串 | PG17 请求与服务端十进制位置、认证设备投递上限 | [详情](docs/bugfix/BugFix-20261127-wire2-inbox-position-ahead.md) |

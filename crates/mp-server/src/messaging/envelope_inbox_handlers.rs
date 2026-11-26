@@ -12,10 +12,14 @@ use im_protocol::server::rpc::RpcHandler;
 use prost::Message;
 
 use crate::db::DbPool;
-use crate::repository::diesel_impl::envelope_inbox::{ack_device_inbox, read_device_inbox};
+use crate::repository::diesel_impl::envelope_difference::EnvelopeQueue;
+use crate::repository::diesel_impl::envelope_inbox::{
+    ack_device_inbox, read_device_inbox_for_sync, DeviceInboxRead,
+};
 use crate::repository::{AuthSessionScope, RepositoryError};
 
 use super::auth_handlers::auth_session_scope_from_context;
+use super::envelope_difference_response::sync_position_ahead_error;
 
 /// Serves an inbox page after the main connection has received its sync baseline.
 pub(super) struct MessagesGetInboxHandler {
@@ -36,8 +40,19 @@ impl RpcHandler for MessagesGetInboxHandler {
         let request = MessagesGetInboxRequest::decode(params)
             .map_err(|error| ProtocolError::DecodingError(error.to_string()))?;
         let mut conn = self.pool.get().map_err(|_| inbox_unavailable())?;
-        let page = read_device_inbox(&mut conn, &scope, request.after_qts, request.limit)
-            .map_err(inbox_repository_error)?;
+        let page =
+            match read_device_inbox_for_sync(&mut conn, &scope, request.after_qts, request.limit)
+                .map_err(inbox_repository_error)?
+            {
+                DeviceInboxRead::Page(page) => page,
+                DeviceInboxRead::Ahead { client, server } => {
+                    return Err(sync_position_ahead_error(
+                        EnvelopeQueue::Qts,
+                        client,
+                        server,
+                    ));
+                }
+            };
 
         Ok(MessagesGetInboxResponse {
             entries: page.entries,
@@ -120,10 +135,7 @@ fn inbox_repository_error(error: RepositoryError) -> ProtocolError {
         RepositoryError::Validation(reason)
             if matches!(
                 reason.as_str(),
-                "PERSISTENT_TIMESTAMP_INVALID"
-                    | "LIMIT_INVALID"
-                    | "SYNC_POSITION_AHEAD"
-                    | "QTS_ACK_BEYOND_DELIVERED"
+                "PERSISTENT_TIMESTAMP_INVALID" | "LIMIT_INVALID" | "QTS_ACK_BEYOND_DELIVERED"
             ) =>
         {
             rpc_error(400, reason)

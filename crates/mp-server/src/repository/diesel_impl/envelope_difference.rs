@@ -4,7 +4,7 @@ use diesel::sql_types::{BigInt, Text, Uuid};
 use diesel::{PgConnection, QueryableByName, RunQueryDsl};
 use im_protocol::protocol::{QtsEntry, StateEntry, SyncState, UkUpdate};
 
-use super::envelope_inbox::{inbox_page_size, read_device_inbox_in_scope};
+use super::envelope_inbox::{inbox_page_size, read_device_inbox_in_scope, DeviceInboxRead};
 use super::envelope_sync::{
     account_pts_page_size, account_state_page_size, has_sync_baseline_in_scope,
     read_account_pts_in_scope, read_account_state_in_scope, with_envelope_scope,
@@ -172,7 +172,16 @@ pub fn read_envelope_difference(
                 else {
                     return Ok(recover(EnvelopeQueue::Seq));
                 };
-                let inbox = read_device_inbox_in_scope(tx, scope, from.qts, qts_limit)?;
+                let inbox = match read_device_inbox_in_scope(tx, scope, from.qts, qts_limit)? {
+                    DeviceInboxRead::Page(page) => page,
+                    DeviceInboxRead::Ahead { client, server } => {
+                        return Ok(EnvelopeDifferenceRead::Ahead {
+                            queue: EnvelopeQueue::Qts,
+                            client,
+                            server,
+                        });
+                    }
+                };
                 Ok(EnvelopeDifferenceRead::Page {
                     positions: EnvelopePositions {
                         pts: covered_pts,

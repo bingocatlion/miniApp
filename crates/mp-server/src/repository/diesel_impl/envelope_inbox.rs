@@ -28,6 +28,12 @@ pub struct DeviceInboxPage {
     pub has_more: bool,
 }
 
+/// A scoped page or its authoritative head when the requested QTS is ahead.
+pub(crate) enum DeviceInboxRead {
+    Page(DeviceInboxPage),
+    Ahead { client: i64, server: i64 },
+}
+
 /// Reads a device inbox from the exact tenant, app, user and device scope.
 pub fn read_device_inbox(
     conn: &mut PgConnection,
@@ -35,6 +41,21 @@ pub fn read_device_inbox(
     after_qts: i64,
     limit: i32,
 ) -> Result<DeviceInboxPage, RepositoryError> {
+    match read_device_inbox_for_sync(conn, scope, after_qts, limit)? {
+        DeviceInboxRead::Page(page) => Ok(page),
+        DeviceInboxRead::Ahead { .. } => {
+            Err(RepositoryError::Validation("SYNC_POSITION_AHEAD".into()))
+        }
+    }
+}
+
+/// Reads the same page while preserving a QTS error's scoped head for the wire response.
+pub(crate) fn read_device_inbox_for_sync(
+    conn: &mut PgConnection,
+    scope: &AuthSessionScope,
+    after_qts: i64,
+    limit: i32,
+) -> Result<DeviceInboxRead, RepositoryError> {
     if after_qts < 0 {
         return Err(RepositoryError::Validation(
             "PERSISTENT_TIMESTAMP_INVALID".into(),
@@ -61,7 +82,7 @@ pub(super) fn read_device_inbox_in_scope(
     scope: &AuthSessionScope,
     after_qts: i64,
     limit: i32,
-) -> Result<DeviceInboxPage, RepositoryError> {
+) -> Result<DeviceInboxRead, RepositoryError> {
     tracing::debug!(
         app_id = scope.app_id,
         after_qts,
@@ -81,7 +102,10 @@ pub(super) fn read_device_inbox_in_scope(
     .optional()?
     .map_or(0, |head| head.last_qts);
     if after_qts > head_qts {
-        return Err(RepositoryError::Validation("SYNC_POSITION_AHEAD".into()));
+        return Ok(DeviceInboxRead::Ahead {
+            client: after_qts,
+            server: head_qts,
+        });
     }
     let mut rows = diesel::sql_query(
         "SELECT e.qts, e.date_ms, e.kind, e.gap, p.sender_user_id, p.sender_device_id,
@@ -122,12 +146,12 @@ pub(super) fn read_device_inbox_in_scope(
         entries = entries.len(),
         "read IM device inbox"
     );
-    Ok(DeviceInboxPage {
+    Ok(DeviceInboxRead::Page(DeviceInboxPage {
         entries,
         covered_qts,
         head_qts,
         has_more,
-    })
+    }))
 }
 
 /// Confirms device inbox entries through a cursor already delivered on this connection.
