@@ -60,6 +60,7 @@ fn messages_get_dialogs_returns_user_chats_with_limit() {
         }),
         limit: 1,
         hash: 0,
+        ..Default::default()
     };
 
     let response = handler
@@ -248,6 +249,7 @@ fn messages_get_dialogs_returns_repository_top_message() {
         }),
         limit: 20,
         hash: 0,
+        ..Default::default()
     };
 
     let response = handler
@@ -347,6 +349,7 @@ fn messages_get_dialogs_reads_dialog_repository_metadata() {
         }),
         limit: 20,
         hash: 0,
+        ..Default::default()
     };
 
     let response = handler
@@ -450,6 +453,7 @@ fn messages_get_dialogs_derives_read_outbox_max_from_caller_messages() {
         }),
         limit: 20,
         hash: 0,
+        ..Default::default()
     };
 
     let response = handler
@@ -573,6 +577,7 @@ fn messages_get_dialogs_derives_unread_mentions_without_changing_unread_count() 
         }),
         limit: 20,
         hash: 0,
+        ..Default::default()
     };
 
     let response = handler
@@ -701,6 +706,7 @@ fn messages_get_dialogs_uses_dialog_repository_as_list_source_and_sort_order() {
         }),
         limit: 20,
         hash: 0,
+        ..Default::default()
     };
 
     let response = handler
@@ -832,6 +838,7 @@ fn messages_get_dialogs_1000_dialog_homepage_p95_under_200ms_contract() {
         }),
         limit: 50,
         hash: 0,
+        ..Default::default()
     };
 
     let mut samples = Vec::with_capacity(48);
@@ -1021,6 +1028,7 @@ fn messages_get_dialogs_uses_stable_cursor_after_offset_peer() {
         offset_peer: Some(make_input_peer_chat(20)),
         limit: 10,
         hash: 0,
+        ..Default::default()
     };
 
     let response = handler
@@ -1245,6 +1253,7 @@ fn messages_get_dialogs_uses_full_sort_cursor_when_offset_peer_is_missing() {
         offset_peer: Some(make_input_peer_chat(20)),
         limit: 10,
         hash: 0,
+        ..Default::default()
     };
 
     let response = handler
@@ -1424,6 +1433,7 @@ fn messages_get_dialogs_uses_repository_pinned_cursor_when_offset_peer_is_missin
         offset_peer: Some(make_input_peer_chat(20)),
         limit: 10,
         hash: 0,
+        ..Default::default()
     };
 
     let response = handler
@@ -1570,6 +1580,7 @@ fn messages_get_dialogs_orders_repository_source_by_updated_at_before_top_messag
         }),
         limit: 10,
         hash: 0,
+        ..Default::default()
     };
 
     let response = handler
@@ -1651,6 +1662,7 @@ fn messages_get_dialogs_filters_repository_user_dialogs_by_caller_membership() {
         }),
         limit: 20,
         hash: 0,
+        ..Default::default()
     };
 
     let response = handler
@@ -1719,6 +1731,7 @@ fn messages_get_dialogs_filters_repository_user_dialogs_by_persisted_owner() {
         }),
         limit: 20,
         hash: 0,
+        ..Default::default()
     };
 
     let response = handler
@@ -2085,6 +2098,7 @@ fn messages_get_dialogs_includes_private_user_dialog_with_bidirectional_latest_m
         }),
         limit: 20,
         hash: 0,
+        ..Default::default()
     };
 
     let response = handler

@@ -1666,11 +1666,16 @@ message MessagesGetDialogsRequest {
   InputPeer offset_peer = 5; // 中文说明：字段 offset_peer。
   int32 limit = 6; // 中文说明：字段 limit。
   int64 hash = 7; // 中文说明：字段 hash。
+  string cursor = 10; // Message envelope v2 continuation; empty starts at the first page.
 }
 
 // 中文说明：MessagesGetDialogsResponse消息。
 message MessagesGetDialogsResponse {
   MessagesDialogs result = 1; // 中文说明：字段 result。
+  SyncState state = 10; // Account state read before the v2 dialog page.
+  repeated DialogItem items = 11;
+  bool has_more = 12;
+  string next_cursor = 13;
 }
 
 // UK: messages.getHistory#4423e6c5 = messages.Messages

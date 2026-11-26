@@ -1007,6 +1007,7 @@ mod tests {
         let transport = Arc::new(RecordingTransport::new(
             protocol::MessagesGetDialogsResponse {
                 result: Some(protocol::MessagesDialogs::default()),
+                ..Default::default()
             }
             .encode_to_vec(),
         ));

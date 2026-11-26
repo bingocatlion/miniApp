@@ -14,9 +14,12 @@ use crate::repository::dialog_repository::{
 };
 use crate::repository::{diesel_impl::TenantTx, RepositoryError};
 use crate::schema::dialogs;
-use im_protocol::{protocol::StateEntry, ProtocolError, ProtocolResult};
+use im_protocol::{
+    protocol::{MessagesGetDialogsRequest, MessagesGetDialogsResponse, StateEntry},
+    ProtocolError, ProtocolResult,
+};
 
-use super::envelope_state;
+use super::{envelope_dialogs, envelope_state};
 use crate::repository::AuthSessionScope;
 // ─── Row 定义 ──────────────────────────────────────────────────────────────
 
@@ -226,6 +229,27 @@ fn envelope_pin_error(scope: &AuthSessionScope, error: RepositoryError) -> Proto
 }
 
 impl DialogRepository for DieselDialogRepository {
+    /// Reads the negotiated Wire2 page through the authenticated account's IM connection.
+    fn read_envelope_dialog_page(
+        &self,
+        scope: &AuthSessionScope,
+        request: &MessagesGetDialogsRequest,
+    ) -> ProtocolResult<Option<MessagesGetDialogsResponse>> {
+        self.pool.get()
+            .map_err(RepositoryError::from)
+            .and_then(|mut conn| envelope_dialogs::read_dialog_page(&mut conn, scope, request))
+            .map(Some)
+            .map_err(|error| match error {
+                RepositoryError::Validation(message) if message == "LIMIT_INVALID" => {
+                    ProtocolError::RpcError { code: 400, message }
+                }
+                error => {
+                    tracing::warn!(app_id = scope.app_id, %error, "Wire2 dialog snapshot unavailable");
+                    ProtocolError::RpcError { code: 503, message: "IM_DIALOG_SNAPSHOT_UNAVAILABLE".into() }
+                }
+            })
+    }
+
     /// Commits the pin and its SEQ through the same tenant-scoped connection.
     fn set_envelope_dm_pinned(
         &self,

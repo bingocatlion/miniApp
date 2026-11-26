@@ -36,6 +36,7 @@ impl MessagesGetDialogsHandler {
 }
 
 impl RpcHandler for MessagesGetDialogsHandler {
+    /// Serves a scoped Wire2 snapshot and the legacy list for clients with transitional dialog data.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let caller_id = require_user_id(context)?;
         let app_id =
@@ -52,8 +53,30 @@ impl RpcHandler for MessagesGetDialogsHandler {
             .parse()
             .map_err(|_| ProtocolError::AuthenticationFailed("invalid tenant".to_string()))?;
         ensure_tenant_app_scope(&self.tenant_app_mappings, tenant_id, app_id)?;
+        let envelope_scope = if context.message_envelope_v2() {
+            let scope = auth_session_scope_from_context(context)?;
+            if !context.envelope_sync_gate_open() {
+                return Err(ProtocolError::RpcError {
+                    code: 428,
+                    message: "SYNC_BASELINE_REQUIRED".into(),
+                });
+            }
+            Some(scope)
+        } else {
+            None
+        };
         let req = MessagesGetDialogsRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
+        let envelope = if let Some(scope) = envelope_scope {
+            self.dialog_repo.read_envelope_dialog_page(&scope, &req)?
+        } else {
+            None
+        };
+        if !req.cursor.is_empty() {
+            if let Some(page) = &envelope {
+                return Ok(page.encode_to_vec());
+            }
+        }
         let limit = req.limit.clamp(1, 100) as usize;
 
         #[derive(Clone)]
@@ -735,13 +758,18 @@ impl RpcHandler for MessagesGetDialogsHandler {
             };
         }
 
-        Ok(dialogs_response(
-            dialogs,
-            messages,
-            result_chats,
-            users,
-            total_count,
-        ))
+        let mut response = envelope.unwrap_or_default();
+        // Legacy welcome messages and dialogs can coexist with canonical messages during rollout.
+        if response.state.is_none() || total_count > 0 || !dialogs.is_empty() {
+            response.result = Some(legacy_dialogs_result(
+                dialogs,
+                messages,
+                result_chats,
+                users,
+                total_count,
+            ));
+        }
+        Ok(response.encode_to_vec())
     }
 
     fn method_id(&self) -> i32 {

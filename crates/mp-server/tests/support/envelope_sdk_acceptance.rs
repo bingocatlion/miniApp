@@ -8,7 +8,7 @@ use im_protocol::client::{ClientConfig, WireClientConfig};
 use im_protocol::protocol::{
     input_dialog_peer, input_peer, message_content, message_envelope, ApiMethodId,
     ConversationKind, ConversationRef, DialogPinnedState, InputDialogPeer, InputDialogPeerCtor,
-    InputPeer, InputPeerUserCtor, MessageContent, MessageEnvelope,
+    InputPeer, InputPeerUserCtor, MessageContent, MessageEnvelope, MessagesGetDialogsRequest,
     MessagesReorderPinnedDialogsRequest, MessagesReorderPinnedDialogsResponse, MessagesSendRequest,
     MessagesSendResponse, MessagesToggleDialogPinRequest, MessagesToggleDialogPinResponse,
     PinnedOrderState, TextContent, UpdatesGetStateResponse,
@@ -27,7 +27,10 @@ use mp_sdk_core::updates::native_storage::RusqliteUpdatesStorage;
 use mp_sdk_core::updates::{SdkUpdate, UpdateListener, UpdatesConfig, UpdatesStorage};
 use mp_server::messaging::{
     gateway::{rate_limiter::RateLimitConfig, GatewayAuditLogger, MethodRegistry, RateLimiter},
-    message_ops_handlers::{MessagesReorderPinnedDialogsHandler, MessagesToggleDialogPinHandler},
+    message_ops_handlers::{
+        MessagesGetDialogsHandler, MessagesReorderPinnedDialogsHandler,
+        MessagesToggleDialogPinHandler,
+    },
     messages_stub_handlers::register_messages_with_envelope_runtime,
     protocol_server::{ProtocolServer, ProtocolServerConfig},
     protocol_storage::SharedServerStorage,
@@ -36,7 +39,9 @@ use mp_server::messaging::{
     wire2_auth::Wire2EnvelopeHost,
 };
 use mp_server::repository::diesel_impl::{
-    DieselAuthRefreshSessionRepository, DieselContactRepository, DieselDialogRepository,
+    DieselAuthRefreshSessionRepository, DieselChannelParticipantRepository,
+    DieselChannelRepository, DieselChatRepository, DieselContactRepository, DieselDialogRepository,
+    DieselMessageRepository, DieselTenantAppMappingRepository,
 };
 use mp_server::repository::AuthSessionScope;
 use mp_server::services::{auth::AuthService, billing_checker::NoOpBillingChecker};
@@ -221,6 +226,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
     let tenant_id: Uuid = pg_test_db::DEFAULT_TEST_TENANT.parse().unwrap();
     let app_id = fixture.app_id;
     let initial_pts = i64::from(i32::MAX) + 10;
+    let first_conv_seq = (1_i64 << 53) + 7;
     let recipient_partition = UpdatePartitionKey::User {
         app_id,
         user_id: RECIPIENT,
@@ -239,7 +245,11 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
          INSERT INTO mp_im.user_map(mp_user_id,tenant_id,im_user_id)
          SELECT id,tenant_id,host_user_id::bigint FROM participant;
          INSERT INTO ab_im.pts_counters (partition_key, counter_value)
-         VALUES ('{recipient_partition}', {initial_pts});"
+         VALUES ('{recipient_partition}', {initial_pts});
+         INSERT INTO ab_im.im_conversations
+             (tenant_id, app_id, conversation_id, kind, user_lo, user_hi, next_conv_seq)
+         VALUES ('{tenant_id}', {app_id}, 'dm:{SENDER}:{RECIPIENT}', 1,
+                 {SENDER}, {RECIPIENT}, {first_conv_seq});"
     ));
     let im_pool = Pool::builder()
         .max_size(4)
@@ -291,6 +301,14 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
             UpdatesGetStateHandler::new(fixture.manager.clone())
                 .with_envelope_pool(im_pool.clone()),
         ));
+        rpc.register_handler(Box::new(MessagesGetDialogsHandler::new(
+            Arc::new(DieselDialogRepository::new(im_pool.clone())),
+            Arc::new(DieselChatRepository::new(im_pool.clone())),
+            Arc::new(DieselChannelRepository::new(im_pool.clone())),
+            Arc::new(DieselChannelParticipantRepository::new(im_pool.clone())),
+            Arc::new(DieselMessageRepository::new(im_pool.clone())),
+            Arc::new(DieselTenantAppMappingRepository::new(im_pool.clone())),
+        )));
         rpc.register_handler(Box::new(MessagesToggleDialogPinHandler::new_with_manager(
             Arc::new(DieselDialogRepository::new(im_pool.clone())),
             Arc::new(DieselContactRepository::new(im_pool.clone())),
@@ -393,6 +411,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         .register_update_listener(event.clone())
         .unwrap();
     let online_seq = send_text(&sender, 1001, "while connected").await;
+    assert_eq!(online_seq, first_conv_seq);
     assert!(consumer.consume_once_async(32).await > 0);
     timeout(Duration::from_secs(5), event.0.notified())
         .await
@@ -729,6 +748,137 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
             .collect::<Vec<_>>(),
         [(SENDER, 2), (OTHER_SENDER, 1)]
     );
+
+    let fresh_key = [0x63; 32];
+    // The paging cursor must break equal millisecond sort keys without skipping an item.
+    fixture.exec(&format!(
+        "UPDATE ab_im.im_dialogs SET sort_date = statement_timestamp() + interval '1 second'
+         WHERE {account}"
+    ));
+    let fresh_scope = make_scope(RECIPIENT, fresh_key);
+    let token = issue_test_login(&refresh, &fresh_scope).await;
+    let fresh = connect_sdk(
+        &address,
+        pinned,
+        &fresh_scope,
+        fresh_key,
+        token,
+        &dir.path().join("fresh.sqlite"),
+    )
+    .await;
+    let fresh_account = AccountSession::from_runtime(RECIPIENT, &fresh.runtime);
+    let before_baseline = fresh_account
+        .messages_get_dialogs(MessagesGetDialogsRequest::default())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(before_baseline, SdkError::Api { code: 428, ref message } if message.ends_with("SYNC_BASELINE_REQUIRED"))
+    );
+    fresh.api.trigger_updates_sync_once().await.unwrap();
+    let snapshot = fresh_account
+        .messages_get_dialogs(MessagesGetDialogsRequest::default())
+        .await
+        .unwrap();
+    assert_eq!(
+        snapshot.items.len(),
+        2,
+        "a new Wire2 device must read its canonical private dialogs"
+    );
+    assert!(snapshot.result.is_none());
+    let state = snapshot.state.unwrap();
+    assert_eq!(
+        (state.pts, state.seq, state.qts),
+        (after_pins.pts, after_pins.seq + 3, 0)
+    );
+    let [empty, with_message] = snapshot.items.as_slice() else {
+        unreachable!()
+    };
+    assert_eq!(
+        (
+            empty.conversation.as_ref().unwrap().user_lo,
+            empty.pinned,
+            empty.pinned_order
+        ),
+        (OTHER_SENDER, true, 1)
+    );
+    assert!(empty.top_message.is_none());
+    assert_eq!(
+        (
+            with_message.conversation.as_ref().unwrap().user_lo,
+            with_message.pinned,
+            with_message.pinned_order
+        ),
+        (SENDER, true, 2)
+    );
+    assert_eq!(
+        (with_message.top_conv_seq, with_message.unread_count),
+        (offline_seq, 2)
+    );
+    let top = with_message.top_message.as_ref().unwrap();
+    assert_eq!(top.key.as_ref().unwrap().conv_seq, offline_seq);
+    assert!(!top.out);
+    assert!(matches!(
+        top.envelope.as_ref().unwrap().payload.as_ref(),
+        Some(message_envelope::Payload::Plain(body))
+            if matches!(body.kind.as_ref(), Some(message_content::Kind::Text(text)) if text.text == "while disconnected")
+    ));
+
+    let first = fresh_account
+        .messages_get_dialogs(MessagesGetDialogsRequest {
+            limit: 1,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(first.items, [empty.clone()]);
+    assert!(first.has_more);
+    assert!(!first.next_cursor.is_empty());
+    let last = fresh_account
+        .messages_get_dialogs(MessagesGetDialogsRequest {
+            limit: 1,
+            cursor: first.next_cursor,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(last.items, [with_message.clone()]);
+    assert!(!last.has_more && last.next_cursor.is_empty());
+    let filtered = fresh_account
+        .messages_get_dialogs(MessagesGetDialogsRequest {
+            exclude_pinned: Some(true),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(filtered.items.is_empty());
+    let other_folder = fresh_account
+        .messages_get_dialogs(MessagesGetDialogsRequest {
+            folder_id: Some(1),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(other_folder.items.is_empty());
+    let malformed = fresh_account
+        .messages_get_dialogs(MessagesGetDialogsRequest {
+            cursor: "invalid!?".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(malformed, SdkError::Api {code: 400, ref message} if message.ends_with("LIMIT_INVALID"))
+    );
+    let sender_snapshot = AccountSession::from_runtime(SENDER, &sender.runtime)
+        .messages_get_dialogs(MessagesGetDialogsRequest::default())
+        .await
+        .unwrap();
+    let [sender_item] = sender_snapshot.items.as_slice() else {
+        panic!("other account sees only its own dialog")
+    };
+    assert_eq!(sender_item.pinned_order, 17);
+    assert!(sender_item.top_message.as_ref().unwrap().out);
+    fresh.runtime.disconnect().await.unwrap();
 
     let pending = fixture.published();
     let unsupported_folder = MessagesReorderPinnedDialogsRequest {

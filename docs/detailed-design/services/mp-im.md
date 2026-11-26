@@ -188,6 +188,10 @@ SDK 接入方在 `UpdatesConfig.current_user_id` 中传入当前账号的协议�
 
 实时推送和差量都在存储批次中生成 `SdkUpdate::DialogUpdated`，成功提交后才通知监听器。同包也更新消息时，已有的会话事件携带此批最终置顶值。已有缓存会话可立即刷新，稍后出现的会话会从保留的状态条目取得置顶值。SQLite、redb 与 WASM 使用已有状态存储格式。后续同步阶段继续接入其他状态实体、指针拉取和 QTS 应用。
 
+新设备完成首次同步后，可通过 `AccountSession::messages_get_dialogs(MessagesGetDialogsRequest::default())` 获取认证账号的 PLAIN 私聊快照。同步闸门关闭时返回 428 `SYNC_BASELINE_REQUIRED`。v2 默认页为 20 条，最大 100 条。响应的 `state`、`items`、`has_more` 和 `next_cursor` 使用补充设计中的原始字段编号。分页按活动时间的毫秒值和规范会话 ID 降序，后续请求原样带上 `next_cursor`。默认文件夹可用 `exclude_pinned` 排除已置顶项。失败的游标解析返回 400 `LIMIT_INVALID`。
+
+服务端先读账号和设备位置，再从同一个只读 PostgreSQL 快照查询会话。会话项带有当前置顶顺序、未读数、已读位置和最新 PLAIN 信封。顶层消息位置保留 64 位。过渡期间首屏可同时携带已有旧会话的 `result`，供欢迎消息等旧发送入口读取。`state` 对应同页的规范会话 `items`。游标续页只读取规范会话。
+
 联合用例在本地启动实际 Wire2 WebSocket 网关，使用 PostgreSQL 中已登记的授权和两个 SDK 连接。发送方通过 SDK 的 RPC 传输调用 `messages.send`。收件方从 PTS `2147483657` 开始，在线消息由推送消费者交给 SDK，下一条在连接关闭后提交。SDK 用同一设备授权重开 SQLite，补拉后 PTS 为 `2147483659`，会话内保留两条消息和两条未读。重复补拉保持这个结果。此用例随严格 IM 合同套件运行。
 
 ```sh

@@ -155,6 +155,7 @@ fn messages_get_dialogs_derives_unread_reactions_without_changing_unread_count()
         }),
         limit: 20,
         hash: 0,
+        ..Default::default()
     };
 
     let response = handler

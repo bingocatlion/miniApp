@@ -159,6 +159,7 @@ fn messages_delete_messages_removes_top_message_from_dialogs() {
         }),
         limit: 20,
         hash: 0,
+        ..Default::default()
     };
 
     let response = get_dialogs_handler
@@ -495,6 +496,7 @@ fn messages_delete_messages_keeps_empty_dialog_after_last_message_deleted() {
         }),
         limit: 20,
         hash: 0,
+        ..Default::default()
     };
 
     let response = get_dialogs_handler

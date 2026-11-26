@@ -172,3 +172,4 @@
   - SDK 私聊详情和会话分页按已认证设备的 `DialogPinnedState` 生成置顶视图。实时推送和差量提交后派发 `DialogUpdated`。通过 Noise 验证 SQLite 与 redb 的分页顺序、隔离及取消置顶。其他状态实体继续跟踪。
   - 默认文件夹内的规范私聊重排在同一 PostgreSQL 事务提交会话排序、按键合并的 SEQ 和 `PinnedOrderState`。实际 Wire2 联合用例验证交换、合并、强制移除、故障回滚及 SDK 列表恢复。混合会话和规范文件夹继续跟踪。
   - SDK 放行认证 Wire2 v2 默认文件夹的强制空列表。Rust 契约覆盖旧连接、其他文件夹和非强制空列表的拒绝。实际 PG17 和 Wire2 通过 `AccountSession` 清空置顶并补拉状态。WASM 绑定接入同一能力检查。
+  - `messages.getDialogs` 的 v2 PLAIN 私聊快照使用 `DialogItem`、完整位置和键集游标。新设备完成首次同步后通过同一认证宿主读取已提交置顶，规范续页支持同毫秒顺序及 64 位顶层消息。旧欢迎消息仍可从首屏的旧投影读取。SDK 快照落库和 Web 投影继续跟踪。

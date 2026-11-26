@@ -329,6 +329,32 @@ async fn check_historical_welcome<S, E>(
         panic!("expected one complete history page");
     };
     assert_eq!(page.messages, std::slice::from_ref(top));
+
+    let (past_end, live): (MessagesGetDialogsResponse, _) = rpc(
+        socket,
+        channel,
+        ApiRequest {
+            request_id: 5,
+            app_id,
+            method_id: ApiMethodId::ApiMessagesGetdialogs as i32,
+            params: MessagesGetDialogsRequest {
+                offset_peer: Some(super::user_peer(SENDER)),
+                limit: 10,
+                ..Default::default()
+            }
+            .encode_to_vec(),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert!(live.is_empty());
+    let Some(messages_dialogs::Kind::MessagesDialogsSlice(past_end)) =
+        past_end.result.unwrap().kind
+    else {
+        panic!("expected a legacy tail page with its total");
+    };
+    assert_eq!(past_end.count, 1);
+    assert!(past_end.dialogs.is_empty());
 }
 
 /// An old message belongs to the baseline, while each login's welcome advances PTS exactly once.
@@ -535,7 +561,7 @@ async fn should_publish_the_same_welcome_through_push_and_difference_once_per_lo
         assert_eq!(runner.tick(&worker).await.unwrap(), 0);
         assert!(consumer.consume_once_async(32).await > 0);
         let (delta, live): (UpdatesGetDifferenceResponse, _) =
-            rpc(&mut socket, &channel, difference(5, baseline.clone())).await;
+            rpc(&mut socket, &channel, difference(6, baseline.clone())).await;
         assert_eq!(delta.sync_state.unwrap().pts, baseline.pts + 1);
         let Some(updates_difference::Kind::UpdatesDifference(page)) = delta.result.unwrap().kind
         else {

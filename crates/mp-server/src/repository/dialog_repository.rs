@@ -6,7 +6,10 @@
 //! - 按folder_id查询
 //! - 管理对话元数据（unread_count, pts, folder_id, etc.)
 
-use im_protocol::{protocol::StateEntry, ProtocolResult};
+use im_protocol::{
+    protocol::{MessagesGetDialogsRequest, MessagesGetDialogsResponse, StateEntry},
+    ProtocolResult,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cmp::Ordering;
@@ -136,6 +139,15 @@ pub fn paginate_dialog_list(
 
 /// Dialog Repository Trait - 对话数据CRUD操作
 pub trait DialogRepository: Send + Sync {
+    /// Reads a canonical dialog page and its account positions when this backend supports Wire2.
+    fn read_envelope_dialog_page(
+        &self,
+        _scope: &AuthSessionScope,
+        _request: &MessagesGetDialogsRequest,
+    ) -> ProtocolResult<Option<MessagesGetDialogsResponse>> {
+        Ok(None)
+    }
+
     /// Atomically persists a canonical DM pin and its account SEQ entry if the owner has that dialog.
     fn set_envelope_dm_pinned(
         &self,

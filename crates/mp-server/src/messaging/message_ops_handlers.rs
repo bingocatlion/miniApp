@@ -92,7 +92,7 @@ use im_protocol::protocol::{
     MessagesGetAttachedStickersRequest, MessagesGetChatsRequest, MessagesGetChatsResponse,
     MessagesGetCustomEmojiDocumentsRequest, MessagesGetDefaultTagReactionsRequest,
     MessagesGetDialogFiltersRequest, MessagesGetDialogUnreadMarksRequest,
-    MessagesGetDialogUnreadMarksResponse, MessagesGetDialogsRequest, MessagesGetDialogsResponse,
+    MessagesGetDialogUnreadMarksResponse, MessagesGetDialogsRequest,
     MessagesGetDiscussionMessageRequest, MessagesGetDiscussionMessageResponse,
     MessagesGetEmojiGroupsRequest, MessagesGetEmojiProfilePhotoGroupsRequest,
     MessagesGetEmojiStatusGroupsRequest, MessagesGetEmojiStickersRequest,
@@ -2073,13 +2073,14 @@ fn full_chat_for_chat(chat: &ChatEntity, participants: &[ChatParticipantEntity])
     }
 }
 
-fn dialogs_response(
+/// Builds the legacy portion of a dialog-list reply.
+fn legacy_dialogs_result(
     dialogs: Vec<Dialog>,
     messages: Vec<UkMessage>,
     chats: Vec<Chat>,
     users: Vec<User>,
     total_count: usize,
-) -> Vec<u8> {
+) -> MessagesDialogs {
     let kind = if total_count > dialogs.len() {
         messages_dialogs::Kind::MessagesDialogsSlice(MessagesDialogsSliceCtor {
             count: clamp_i64_to_i32(total_count as i64),
@@ -2096,10 +2097,7 @@ fn dialogs_response(
             users,
         })
     };
-    MessagesGetDialogsResponse {
-        result: Some(MessagesDialogs { kind: Some(kind) }),
-    }
-    .encode_to_vec()
+    MessagesDialogs { kind: Some(kind) }
 }
 
 fn history_response(messages: Vec<UkMessage>, chats: Vec<Chat>) -> Vec<u8> {

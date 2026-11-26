@@ -2010,16 +2010,19 @@ impl AccountSession {
             .await
     }
 
+    /// Reads a dialog list using legacy offsets or the negotiated Wire2 cursor and state.
     pub async fn messages_get_dialogs(
         &self,
         request: protocol::MessagesGetDialogsRequest,
     ) -> Result<protocol::MessagesGetDialogsResponse> {
-        if request.limit <= 0 {
+        let wire2 = self.rpc_transport
+            .has_negotiated_capability(im_protocol::wire2::control::MESSAGE_ENVELOPE_V2);
+        if request.limit < 0 || (!wire2 && request.limit == 0) {
             return Err(SdkError::InternalError(
                 "messages.getDialogs limit must be positive".into(),
             ));
         }
-        if request.offset_peer.is_none() {
+        if !wire2 && request.offset_peer.is_none() {
             return Err(SdkError::InternalError(
                 "messages.getDialogs offset_peer is required".into(),
             ));
@@ -5109,6 +5112,7 @@ impl AccountSession {
             offset_peer: Some(offset_peer.unwrap_or_else(input_peer_empty)),
             limit,
             hash: 0,
+            ..Default::default()
         })
         .await
     }

@@ -129,6 +129,35 @@ fn envelope_v2_adds_wire_contract_without_retyping_legacy_cursors() {
     );
 }
 
+/// Locks the additive v2 dialog-list tags and the old dialog-list result.
+#[test]
+fn envelope_v2_dialog_list_preserves_the_legacy_result_tag() {
+    let schema = FileDescriptorSet::decode(SCHEMA).unwrap();
+    let request = message(&schema, "MessagesGetDialogsRequest");
+    field(request, "limit", 6, Type::Int32);
+    field(request, "cursor", 10, Type::String);
+    let response = message(&schema, "MessagesGetDialogsResponse");
+    assert_eq!(
+        field(response, "result", 1, Type::Message).type_name(),
+        ".im.protocol.MessagesDialogs"
+    );
+    assert_eq!(
+        field(response, "state", 10, Type::Message).type_name(),
+        ".im.protocol.SyncState"
+    );
+    let items = field(response, "items", 11, Type::Message);
+    assert_eq!(items.type_name(), ".im.protocol.DialogItem");
+    assert_eq!(items.label(), Label::Repeated);
+    field(response, "has_more", 12, Type::Bool);
+    field(response, "next_cursor", 13, Type::String);
+    field(
+        message(&schema, "DialogItem"),
+        "top_conv_seq",
+        3,
+        Type::Int64,
+    );
+}
+
 /// Checks both decoding and encoding against bytes produced by the independent protoc compiler.
 #[test]
 fn upstream_envelope_and_legacy_state_bytes_round_trip() {

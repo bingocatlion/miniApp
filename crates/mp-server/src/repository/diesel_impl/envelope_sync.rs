@@ -359,29 +359,7 @@ pub fn begin_envelope_sync(
     scope: &AuthSessionScope,
 ) -> Result<InitialSyncPositions, RepositoryError> {
     with_envelope_scope(conn, scope, |tx| {
-        let account_partition = UpdatePartitionKey::User {
-            app_id: scope.app_id,
-            user_id: scope.user_id,
-        };
-        let positions = diesel::sql_query(
-            "SELECT coalesce((
-                 SELECT seq FROM ab_im.im_state_counters
-                 WHERE tenant_id = $1 AND app_id = $2 AND user_id = $3
-             ), 0) AS seq,
-             coalesce((
-                 SELECT acked_qts FROM ab_im.im_device_qts
-                 WHERE tenant_id = $1 AND app_id = $2 AND user_id = $3 AND device_id = $4
-             ), 0) AS acked_qts,
-             coalesce((
-                 SELECT counter_value FROM ab_im.pts_counters WHERE partition_key = $5
-             ), 0) AS pts",
-        )
-        .bind::<Uuid, _>(scope.tenant_id)
-        .bind::<BigInt, _>(scope.app_id)
-        .bind::<BigInt, _>(scope.user_id)
-        .bind::<BigInt, _>(scope.device_id)
-        .bind::<Text, _>(account_partition.to_db_key())
-        .get_result::<StoredSyncPositions>(tx)?;
+        let positions = read_sync_positions_in_scope(tx, scope)?;
         #[cfg(feature = "im")]
         let established_baseline = match tx.transaction(|write| {
             let established = record_sync_baseline_in_scope(write, scope)?;
@@ -453,13 +431,43 @@ pub(crate) fn release_device_ready(
 }
 
 #[derive(QueryableByName)]
-struct StoredSyncPositions {
+pub(super) struct StoredSyncPositions {
     #[diesel(sql_type = BigInt)]
-    pts: i64,
+    pub pts: i64,
     #[diesel(sql_type = BigInt)]
-    seq: i64,
+    pub seq: i64,
     #[diesel(sql_type = BigInt)]
-    acked_qts: i64,
+    pub acked_qts: i64,
+}
+
+/// Reads account and device positions without establishing a new sync session.
+pub(super) fn read_sync_positions_in_scope(
+    tx: &mut PgConnection,
+    scope: &AuthSessionScope,
+) -> diesel::QueryResult<StoredSyncPositions> {
+    let account_partition = UpdatePartitionKey::User {
+        app_id: scope.app_id,
+        user_id: scope.user_id,
+    };
+    diesel::sql_query(
+        "SELECT coalesce((
+             SELECT seq FROM ab_im.im_state_counters
+             WHERE tenant_id = $1 AND app_id = $2 AND user_id = $3
+         ), 0) AS seq,
+         coalesce((
+             SELECT acked_qts FROM ab_im.im_device_qts
+             WHERE tenant_id = $1 AND app_id = $2 AND user_id = $3 AND device_id = $4
+         ), 0) AS acked_qts,
+         coalesce((
+             SELECT counter_value FROM ab_im.pts_counters WHERE partition_key = $5
+         ), 0) AS pts",
+    )
+    .bind::<Uuid, _>(scope.tenant_id)
+    .bind::<BigInt, _>(scope.app_id)
+    .bind::<BigInt, _>(scope.user_id)
+    .bind::<BigInt, _>(scope.device_id)
+    .bind::<Text, _>(account_partition.to_db_key())
+    .get_result(tx)
 }
 
 /// Reports whether the verified authorization has completed its first sync.
