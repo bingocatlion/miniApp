@@ -102,6 +102,9 @@ pub struct UpdatesSyncManager {
     /// Updates 本地存储
     storage: Arc<dyn UpdatesStorage>,
 
+    /// Serializes account cursor validation and commit for push and difference application.
+    account_commit: tokio::sync::Mutex<()>,
+
     /// 复用现有 RPC 机制
     rpc: Arc<dyn SessionRpcTransport>,
 
@@ -149,6 +152,7 @@ impl UpdatesSyncManager {
         Self {
             state_machine: Arc::new(Mutex::new(UpdateStateMachine::new())),
             storage,
+            account_commit: tokio::sync::Mutex::new(()),
             rpc,
             is_getting_difference: Arc::new(AtomicBool::new(false)),
             is_rebuilding: Arc::new(AtomicBool::new(false)),
@@ -351,6 +355,7 @@ impl UpdatesSyncManager {
             return self.handle_too_long().await;
         }
 
+        let account_commit = self.account_commit.lock().await;
         let mut next_state_machine = self.state_machine.lock().clone();
         let Some(filtered) = discard_covered_message_updates(updates, next_state_machine.state())
         else {
@@ -367,9 +372,11 @@ impl UpdatesSyncManager {
             }
             UpdateApplyOutcome::NeedDifference | UpdateApplyOutcome::GapDetected => {
                 self.capture_pending_updates(updates);
+                drop(account_commit);
                 self.trigger_get_difference().await?;
             }
             UpdateApplyOutcome::NeedChannelDifference => {
+                drop(account_commit);
                 for channel_id in collect_channel_ids_from_uk_updates(updates) {
                     let _ = self.trigger_get_channel_difference(channel_id).await;
                 }
@@ -465,13 +472,23 @@ impl UpdatesSyncManager {
                 #[cfg(target_arch = "wasm32")]
                 self.validate_wasm_new_e2ee_difference_before_commit(&difference)?;
 
+                let account_commit = self.account_commit.lock().await;
                 let difference_too_long = is_difference_too_long(&difference);
-                let (outcome, next_state_machine) = {
-                    let current = self.state_machine.lock().clone();
-                    let mut next = current;
-                    let outcome = next.apply_difference(&difference);
-                    (outcome, next)
-                };
+                let mut next_state_machine = self.state_machine.lock().clone();
+                let current = next_state_machine.state();
+                let outcome = next_state_machine.apply_difference(&difference);
+                let covered = next_state_machine.state();
+                if has_new_account_positions(snapshot, current)
+                    && (difference_too_long || has_new_account_positions(covered, current))
+                {
+                    debug!(
+                        requested_pts = snapshot.pts,
+                        current_pts = current.pts,
+                        covered_pts = covered.pts,
+                        "retrying difference after a newer account cursor was committed"
+                    );
+                    continue;
+                }
 
                 if difference_too_long {
                     self.rebuild_local_history_for_too_long().await?;
@@ -530,6 +547,7 @@ impl UpdatesSyncManager {
                 if !cursor_saved {
                     self.persist_state().await?;
                 }
+                drop(account_commit);
                 debug!(
                     iterations,
                     emitted_events, "difference data applied to storage"
@@ -711,7 +729,10 @@ impl UpdatesSyncManager {
         }
 
         let result = async {
-            self.rebuild_local_history_for_too_long().await?;
+            {
+                let _account_commit = self.account_commit.lock().await;
+                self.rebuild_local_history_for_too_long().await?;
+            }
             self.trigger_get_difference().await?;
             self.emit_update(SdkUpdate::DatabaseRebuilt);
             Ok(())
@@ -1510,6 +1531,11 @@ fn collect_channel_ids_from_update(update: &UkUpdate, target: &mut HashSet<i64>)
     }
 }
 
+/// Compares queue positions independently of the legacy date watermark.
+fn has_new_account_positions(before: UpdatesStateSnapshot, after: UpdatesStateSnapshot) -> bool {
+    after.pts > before.pts || after.qts > before.qts || after.seq > before.seq
+}
+
 fn is_persistent_timestamp_invalid(err: &SdkError) -> bool {
     matches!(
         err,
@@ -1552,10 +1578,15 @@ pub(super) mod tests {
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
     use tempfile::tempdir;
+    use tokio::sync::oneshot;
 
     enum MockRpcResponse {
         Success(Vec<u8>),
         Error(SdkError),
+        Deferred {
+            started: oneshot::Sender<()>,
+            response: oneshot::Receiver<Vec<u8>>,
+        },
     }
 
     pub(in crate::im::sync::updates) struct MockRpcTransport {
@@ -1620,7 +1651,7 @@ pub(super) mod tests {
                 .lock()
                 .expect("rpc call payloads lock")
                 .push((method_id, payload));
-            match self
+            let response = self
                 .responses
                 .lock()
                 .expect("rpc responses lock")
@@ -1630,9 +1661,14 @@ pub(super) mod tests {
                         "mock call_with_response missing response for method {}",
                         method_id
                     ))
-                })? {
+                })?;
+            match response {
                 MockRpcResponse::Success(response) => Ok(response),
                 MockRpcResponse::Error(err) => Err(err),
+                MockRpcResponse::Deferred { started, response } => {
+                    started.send(()).expect("test must watch the request");
+                    Ok(response.await.expect("test must release the response"))
+                }
             }
         }
     }
@@ -2493,6 +2529,105 @@ pub(super) mod tests {
             rpc.method_call_count(ApiMethodId::ApiUpdatesGetdifference as i32),
             0
         );
+    }
+
+    /// A delayed server page must not replace a more recent cursor committed by live packets.
+    #[tokio::test]
+    async fn should_retry_a_late_difference_from_the_position_committed_by_pushes() {
+        assert_pushes_survive_an_obsolete_difference(encode_difference_response_with_message(
+            8801, 601, "welcome", 2, 0, 123, 6,
+        ))
+        .await;
+    }
+
+    /// Rechecks a delayed TooLong at the current cursor before rebuilding local history.
+    #[tokio::test]
+    async fn should_retry_a_late_too_long_when_live_pushes_have_advanced() {
+        assert_pushes_survive_an_obsolete_difference(encode_difference_too_long_response(3)).await;
+    }
+
+    /// Drives the same independent push commits while a test RPC delays its first response.
+    async fn assert_pushes_survive_an_obsolete_difference(first_response: Vec<u8>) {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("updates.db");
+        let storage = Arc::new(RusqliteUpdatesStorage::open(path.to_str().unwrap()).unwrap());
+        storage
+            .save_updates_state(&LocalUpdatesState {
+                pts: 1,
+                seq: 6,
+                date: 122,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let (started, requested) = oneshot::channel();
+        let (reply, response) = oneshot::channel();
+        let rpc = Arc::new(MockRpcTransport::with_mock_responses(vec![
+            MockRpcResponse::Deferred { started, response },
+            MockRpcResponse::Success(encode_difference_response_with_message(
+                8801, 602, "next", 3, 0, 125, 6,
+            )),
+        ]));
+        let manager = UpdatesSyncManager::new(
+            storage.clone(),
+            rpc.clone(),
+            UpdatesConfig {
+                reconnect_get_difference: false,
+                ..Default::default()
+            },
+        );
+        manager.initialize().await.unwrap();
+        let listener = Arc::new(RecordingListener::default());
+        manager.register_listener(listener.clone());
+
+        let pushes = async {
+            requested.await.unwrap();
+            manager
+                .handle_updates(&short_message_update(8801, 601, "welcome", 2, 1, 123))
+                .await
+                .unwrap();
+            manager
+                .handle_updates(&short_message_update(8801, 602, "next", 3, 1, 124))
+                .await
+                .unwrap();
+            assert_eq!(storage.get_updates_state().await.unwrap().pts, 3);
+            reply.send(first_response).unwrap();
+        };
+        let (result, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(manager.trigger_get_difference_with_summary(), pushes)
+        })
+        .await
+        .expect("pushes must finish while difference waits for an RPC response");
+
+        let summary = result.unwrap();
+        assert_eq!(storage.get_updates_state().await.unwrap().pts, 3);
+        assert_eq!(manager.state_snapshot().pts, 3);
+        assert!(storage.message_exists(1, 8801, 601).await.unwrap());
+        assert!(storage.message_exists(1, 8801, 602).await.unwrap());
+        assert_eq!(summary.new_messages_applied, 0);
+        assert!(!listener.has_database_rebuilt());
+        assert!(!listener.has_history_invalidated("updates_too_long_rebuild"));
+        let requested_pts = rpc
+            .method_payloads(ApiMethodId::ApiUpdatesGetdifference as i32)
+            .iter()
+            .map(|payload| {
+                UpdatesGetDifferenceRequest::decode(payload.as_slice())
+                    .unwrap()
+                    .pts
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(requested_pts, [1, 3]);
+        let announced = listener
+            .updates
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|event| match event {
+                SdkUpdate::NewMessage { message } => Some(message.message_id),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(announced, [601, 602]);
     }
 
     #[tokio::test]

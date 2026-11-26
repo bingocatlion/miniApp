@@ -115,3 +115,4 @@
 | 2026-11-26 | BF-20261126-39 | 游标写入失败后差量消息已入库 | SDK 差量同步 | 消息、会话和账号游标分开提交 | 原生与 WASM SQLite 故障注入，验证回滚、重开和同页重试 | [详情](docs/bugfix/BugFix-20261126-sdk-difference-atomic-commit.md) |
 | 2026-11-26 | BF-20261126-40 | redb 差量读取会话失败后残留新消息 | SDK 差量同步 | 默认存储的各操作使用独立事务 | 真实 redb 损坏会话读失败、回滚、同页重试及重开 | [详情](docs/bugfix/BugFix-20261126-sdk-redb-difference-atomic-commit.md) |
 | 2026-11-26 | BF-20261126-41 | 实时推送写游标失败后仍留下消息 | SDK 推送应用 | 推送消息与游标分开保存，且先发出通知 | SQLite、redb、WASM SQLite 的故障回滚与重试 | [详情](docs/bugfix/BugFix-20261126-sdk-live-update-atomic-commit.md) |
+| 2026-11-26 | BF-20261126-42 | 在途差量响应覆盖已提交的推送游标 | SDK 差量与实时推送 | 差量按发出时的游标查询，提交时没有检查同一账号的新位置 | 暂停测试 RPC 并用 SQLite 验证晚到数据页、TooLong 和新位置重试 | [详情](docs/bugfix/BugFix-20261126-sdk-late-difference-cursor.md) |
