@@ -8,8 +8,8 @@ use im_protocol::protocol::{
     ConversationRef, MessageContent, MessageEnvelope, MessageKey, MessageZymixCtor, Peer,
     PeerUserCtor, StateEntry, StoredMessage, SyncState, TextContent, UkMessage, UkUpdate,
     UkUpdates, UpdateMessageCtor, UpdatesCtor, UpdatesDifference, UpdatesDifferenceCtor,
-    UpdatesDifferenceEmptyCtor, UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
-    UpdatesGetStateResponse, UpdatesState, UpdatesStateCtor,
+    UpdatesDifferenceEmptyCtor, UpdatesDifferenceSliceCtor, UpdatesGetDifferenceRequest,
+    UpdatesGetDifferenceResponse, UpdatesGetStateResponse, UpdatesState, UpdatesStateCtor,
 };
 use im_protocol::wire2::auth::session_message;
 use im_protocol::wire2::control::{
@@ -47,6 +47,9 @@ enum FixturePage {
     Plain,
     Wakeup,
     PlainPush,
+    CanonicalDifference,
+    MixedSlice,
+    InvalidCanonicalDifference,
     LazyInitialization,
     StateQueue,
     MissingCursor,
@@ -54,8 +57,8 @@ enum FixturePage {
     Reauthorized,
 }
 
-/// Uses the v2 typed, full-width PLAIN DM update defined by the encoder contract.
-fn plain_dm_push(pts: i64) -> WireMessage {
+/// Builds the same canonical DM update for a live packet or a difference page.
+fn plain_dm_update(pts: i64) -> UkUpdate {
     let envelope = MessageEnvelope {
         version: 1,
         conversation: Some(ConversationRef {
@@ -75,24 +78,29 @@ fn plain_dm_push(pts: i64) -> WireMessage {
         })),
         ..Default::default()
     };
+    UkUpdate {
+        kind: Some(uk_update::Kind::UpdateMessage(UpdateMessageCtor {
+            message: Some(StoredMessage {
+                key: Some(MessageKey {
+                    conv_seq: WIDE_CONVERSATION_SEQ,
+                    author_user_id: 3301,
+                    random_id: 777,
+                }),
+                date_ms: 123_456,
+                envelope: Some(envelope),
+                ..Default::default()
+            }),
+            pts,
+            pts_count: 1,
+        })),
+    }
+}
+
+/// Encodes a live typed PLAIN DM on the negotiated transport.
+fn plain_dm_push(pts: i64) -> WireMessage {
     uk::push_message(&UkUpdates {
         kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
-            updates: vec![UkUpdate {
-                kind: Some(uk_update::Kind::UpdateMessage(UpdateMessageCtor {
-                    message: Some(StoredMessage {
-                        key: Some(MessageKey {
-                            conv_seq: WIDE_CONVERSATION_SEQ,
-                            author_user_id: 3301,
-                            random_id: 777,
-                        }),
-                        date_ms: 123_456,
-                        envelope: Some(envelope),
-                        ..Default::default()
-                    }),
-                    pts,
-                    pts_count: 1,
-                })),
-            }],
+            updates: vec![plain_dm_update(pts)],
             ..Default::default()
         })),
     })
@@ -190,28 +198,53 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
     } else {
         baseline.seq + 1
     };
-    UpdatesGetDifferenceResponse {
-        result: Some(UpdatesDifference {
-            kind: Some(updates_difference::Kind::UpdatesDifference(
-                UpdatesDifferenceCtor {
-                    new_messages: vec![UkMessage {
-                        kind: Some(uk_message::Kind::MessageZymix(MessageZymixCtor {
-                            id: 601,
-                            from_id: Some(peer.clone()),
-                            peer_id: Some(peer),
-                            date: 123,
-                            payload: "welcome".into(),
-                        })),
-                    }],
-                    state: Some(legacy_projection()),
-                    state_entries,
-                    ..Default::default()
-                },
-            )),
+    let legacy_message = UkMessage {
+        kind: Some(uk_message::Kind::MessageZymix(MessageZymixCtor {
+            id: 601,
+            from_id: Some(peer.clone()),
+            peer_id: Some(peer),
+            date: 123,
+            payload: "welcome".into(),
+        })),
+    };
+    let kind = match page {
+        FixturePage::MixedSlice => {
+            updates_difference::Kind::UpdatesDifferenceSlice(UpdatesDifferenceSliceCtor {
+                new_messages: vec![legacy_message],
+                other_updates: vec![plain_dm_update(baseline.pts + 2)],
+                intermediate_state: Some(legacy_projection()),
+                ..Default::default()
+            })
+        }
+        FixturePage::CanonicalDifference | FixturePage::InvalidCanonicalDifference => {
+            let position = if matches!(page, FixturePage::InvalidCanonicalDifference) {
+                baseline.pts + 2
+            } else {
+                baseline.pts + 1
+            };
+            updates_difference::Kind::UpdatesDifference(UpdatesDifferenceCtor {
+                other_updates: vec![plain_dm_update(position)],
+                state: Some(legacy_projection()),
+                ..Default::default()
+            })
+        }
+        _ => updates_difference::Kind::UpdatesDifference(UpdatesDifferenceCtor {
+            new_messages: vec![legacy_message],
+            state: Some(legacy_projection()),
+            state_entries,
+            ..Default::default()
         }),
+    };
+    UpdatesGetDifferenceResponse {
+        result: Some(UpdatesDifference { kind: Some(kind) }),
         sync_state: (negotiated && !matches!(page, FixturePage::MissingCursor)).then(|| {
             SyncState {
-                pts: baseline.pts + 1,
+                pts: baseline.pts
+                    + if matches!(page, FixturePage::MixedSlice) {
+                        2
+                    } else {
+                        1
+                    },
                 seq,
                 date: baseline.date + 1,
                 ..baseline.clone()
@@ -318,14 +351,27 @@ async fn serve_ws(
                     assert_eq!(request.app_id, 91);
                     let method_id = request.method_id;
                     let mut needs_baseline = false;
+                    let mut response_page = page;
+                    let mut response_cursor = baseline.clone();
                     if method_id == ApiMethodId::ApiUpdatesGetdifference as i32 {
                         let difference =
                             UpdatesGetDifferenceRequest::decode(request.params.as_slice()).unwrap();
                         if let Some(observed) = observed.take() {
                             observed.send(difference).unwrap();
                         } else {
-                            assert!(matches!(page, FixturePage::Reauthorized));
-                            assert_eq!(difference.from_state.as_ref(), Some(&baseline));
+                            match page {
+                                FixturePage::MixedSlice => {
+                                    response_cursor.pts += 2;
+                                    response_cursor.date += 1;
+                                    response_page = FixturePage::Resumed;
+                                }
+                                FixturePage::Reauthorized => {}
+                                _ => panic!("unexpected second difference request"),
+                            }
+                            assert_eq!(difference.from_state.as_ref(), Some(&response_cursor));
+                            if matches!(page, FixturePage::MixedSlice) {
+                                response_cursor.date += 1;
+                            }
                         }
                         needs_baseline =
                             matches!(page, FixturePage::Reauthorized) && !established_baseline;
@@ -342,9 +388,9 @@ async fn serve_ws(
                     } else {
                         api_response::Result::Data(response_for(
                             method_id,
-                            &baseline,
+                            &response_cursor,
                             session.has_capability(MESSAGE_ENVELOPE_V2),
-                            page,
+                            response_page,
                         ))
                     };
                     let response = uk::response_message(
@@ -414,7 +460,11 @@ async fn sync_with_existing_store(
     );
     let rpc = Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime));
     let config = UpdatesConfig {
-        max_difference_recursion: 1,
+        max_difference_recursion: if matches!(page, FixturePage::MixedSlice) {
+            2
+        } else {
+            1
+        },
         ..Default::default()
     };
     let result = async {
@@ -824,21 +874,22 @@ async fn should_rollback_the_wire2_message_when_the_scoped_cursor_write_fails() 
         )
         .unwrap();
 
-    let (result, request) = sync_with_existing_store(
-        true,
-        FixturePage::Plain,
-        storage.clone(),
-        DEVICE_KEY,
-        wide_baseline(),
-    )
-    .await;
-
-    assert_eq!(request.from_state, Some(wide_baseline()));
-    assert!(result
-        .unwrap_err()
-        .to_string()
-        .contains("fixture rejected scoped cursor"));
-    assert_baseline_unchanged(storage.as_ref()).await;
+    for page in [FixturePage::Plain, FixturePage::CanonicalDifference] {
+        let (result, request) =
+            sync_with_existing_store(true, page, storage.clone(), DEVICE_KEY, wide_baseline())
+                .await;
+        assert_eq!(request.from_state, Some(wide_baseline()));
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("fixture rejected scoped cursor"));
+        assert_baseline_unchanged(storage.as_ref()).await;
+        assert!(!storage
+            .message_exists(1, 3301, WIDE_CONVERSATION_SEQ)
+            .await
+            .unwrap());
+        assert!(storage.get_dialog(1, 3301).await.unwrap().is_none());
+    }
 }
 
 /// Uses the negotiated mode on the real socket and atomically persists the server's full-width positions.
@@ -863,6 +914,111 @@ async fn should_send_and_commit_full_positions_when_wire2_selects_envelope_v2() 
         )
     );
     assert!(storage.message_exists(1, 8801, 601).await.unwrap());
+}
+
+/// Recovers the server's canonical typed difference without narrowing its message or cursor IDs.
+#[tokio::test]
+async fn should_apply_full_width_canonical_dm_from_a_wire2_difference() {
+    let (result, request, storage) =
+        synchronize_over_wire2(true, FixturePage::CanonicalDifference).await;
+    result.unwrap();
+    let baseline = wide_baseline();
+    assert_eq!(request.from_state, Some(baseline.clone()));
+    let messages = storage
+        .get_messages_backward(1, 3301, i64::MAX, 1)
+        .await
+        .unwrap();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].message_id, WIDE_CONVERSATION_SEQ);
+    assert_eq!(messages[0].from_id, 3301);
+    assert_eq!(
+        messages[0].message_text.as_deref(),
+        Some("wide realtime message")
+    );
+    assert_eq!(
+        storage
+            .get_envelope_sync_state(&scope_for_key(&DEVICE_KEY))
+            .await
+            .unwrap(),
+        Some(LocalUpdatesState {
+            app_id: 91,
+            pts: baseline.pts + 1,
+            qts: baseline.qts,
+            seq: baseline.seq,
+            date: baseline.date + 1,
+        })
+    );
+}
+
+/// Continues a split legacy/canonical page using the negotiated cursor, then commits the final page.
+#[tokio::test]
+async fn should_continue_a_mixed_difference_slice_after_committing_both_messages() {
+    let (result, request, storage) = synchronize_over_wire2(true, FixturePage::MixedSlice).await;
+    result.unwrap();
+    let baseline = wide_baseline();
+    assert_eq!(request.from_state, Some(baseline.clone()));
+    assert!(storage.message_exists(1, 8801, 601).await.unwrap());
+    assert!(storage
+        .message_exists(1, 3301, WIDE_CONVERSATION_SEQ)
+        .await
+        .unwrap());
+    assert_eq!(
+        storage
+            .get_envelope_sync_state(&scope_for_key(&DEVICE_KEY))
+            .await
+            .unwrap(),
+        Some(LocalUpdatesState {
+            app_id: 91,
+            pts: baseline.pts + 2,
+            qts: baseline.qts,
+            seq: baseline.seq,
+            date: baseline.date + 2,
+        })
+    );
+}
+
+/// A second device can advance its own position without counting the same message twice locally.
+#[tokio::test]
+async fn should_deduplicate_a_canonical_difference_across_two_device_cursors() {
+    let (result, _, storage) = synchronize_over_wire2(true, FixturePage::CanonicalDifference).await;
+    result.unwrap();
+    let first = scope_for_key(&DEVICE_KEY);
+    let second_key = [0x53; 32];
+    let second = scope_for_key(&second_key);
+    let baseline = wide_baseline();
+    let (result, request) = sync_with_existing_store(
+        true,
+        FixturePage::CanonicalDifference,
+        storage.clone(),
+        second_key,
+        baseline.clone(),
+    )
+    .await;
+    result.unwrap();
+    assert_eq!(request.from_state, Some(baseline));
+    assert_eq!(
+        storage.get_envelope_sync_state(&first).await.unwrap(),
+        storage.get_envelope_sync_state(&second).await.unwrap(),
+    );
+    let dialog = storage.get_dialog(1, 3301).await.unwrap().unwrap();
+    assert_eq!(
+        (dialog.top_message, dialog.unread_count),
+        (WIDE_CONVERSATION_SEQ, 1)
+    );
+}
+
+/// An explicit canonical PTS outside the covered positions cannot claim an omitted update.
+#[tokio::test]
+async fn should_keep_the_baseline_when_a_canonical_update_exceeds_the_page_cursor() {
+    let (result, request, storage) =
+        synchronize_over_wire2(true, FixturePage::InvalidCanonicalDifference).await;
+    assert!(matches!(result, Err(SdkError::Serialization(_))));
+    assert_eq!(request.from_state, Some(wide_baseline()));
+    assert_baseline_unchanged(storage.as_ref()).await;
+    assert!(!storage
+        .message_exists(1, 3301, WIDE_CONVERSATION_SEQ)
+        .await
+        .unwrap());
 }
 
 /// An offered capability that the server declines leaves the connection on the legacy contract.

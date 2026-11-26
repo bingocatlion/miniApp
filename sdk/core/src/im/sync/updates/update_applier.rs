@@ -3,6 +3,7 @@
 //! 对应需求文档 §2.2.8.1 applySingleUpdate / §2.2.8.2 applyTypedUpdate /
 //! §2.2.8.3 applyRealtimeUpdate / §2.2.9 applyDifferenceData
 
+use super::envelope_sync::{PlainDifferenceMessage, PlainDifferencePage};
 use super::storage::{UpdatesStorage, UpdatesWriteBatch};
 use super::types::*;
 use crate::errors::SdkError;
@@ -3339,6 +3340,7 @@ struct DifferencePageBatch<'a> {
     context: DifferenceApplyContext,
     cursor: &'a LocalUpdatesState,
     scope: Option<&'a EnvelopeSyncScope>,
+    envelope_page: Option<(&'a PlainDifferencePage<'a>, i64)>,
     report: Option<DifferenceApplyReport>,
 }
 
@@ -3347,9 +3349,12 @@ struct DifferencePageBatch<'a> {
 impl UpdatesWriteBatch for DifferencePageBatch<'_> {
     /// Applies the page and saves its cursor in the transaction provided by the storage backend.
     async fn apply(&mut self, storage: &dyn UpdatesStorage) -> Result<(), SdkError> {
-        let report =
+        let report = if let Some((page, committed_pts)) = self.envelope_page {
+            apply_envelope_difference_page(storage, page, self.context, committed_pts).await?
+        } else {
             apply_difference_data_with_context_and_report(storage, self.difference, self.context)
-                .await?;
+                .await?
+        };
         if let Some(scope) = self.scope {
             storage.save_envelope_sync_state(scope, self.cursor).await?;
         } else {
@@ -3367,12 +3372,14 @@ pub(super) async fn try_apply_difference_page_atomically(
     context: DifferenceApplyContext,
     cursor: &LocalUpdatesState,
     scope: Option<&EnvelopeSyncScope>,
+    envelope_page: Option<(&PlainDifferencePage<'_>, i64)>,
 ) -> Result<Option<DifferenceApplyReport>, SdkError> {
     let mut batch = DifferencePageBatch {
         difference,
         context,
         cursor,
         scope,
+        envelope_page,
         report: None,
     };
     if !storage.try_commit_batch(&mut batch).await? {
@@ -3382,6 +3389,28 @@ pub(super) async fn try_apply_difference_page_atomically(
         SdkError::InternalError("storage committed a difference page without applying it".into())
     })?;
     Ok(Some(report))
+}
+
+/// Applies the unapplied suffix of a validated v2 page in account PTS order.
+async fn apply_envelope_difference_page(
+    storage: &dyn UpdatesStorage,
+    page: &PlainDifferencePage<'_>,
+    context: DifferenceApplyContext,
+    committed_pts: i64,
+) -> Result<DifferenceApplyReport, SdkError> {
+    apply_users_and_chats(storage, page.users, page.chats).await?;
+    let mut report = DifferenceApplyReport::default();
+    for message in page.messages_after(committed_pts) {
+        match message {
+            PlainDifferenceMessage::Legacy(message) => {
+                apply_legacy_difference_message(storage, message, context, &mut report).await?;
+            }
+            PlainDifferenceMessage::Canonical(message) => {
+                apply_difference_local_message(storage, message, &mut report).await?;
+            }
+        }
+    }
+    Ok(report)
 }
 
 /// 处理 getDifference 响应并按账号上下文归一化本地私聊会话。
@@ -3559,16 +3588,6 @@ async fn apply_users_and_chats(
     }
 
     Ok(())
-}
-
-fn extract_peer_coords(peer_value: Option<&im_protocol::protocol::Peer>) -> Option<(i32, i64)> {
-    let peer_value = peer_value?;
-    match peer_value.kind.as_ref() {
-        Some(peer::Kind::PeerUser(value)) => Some((1, value.user_id)),
-        Some(peer::Kind::PeerChat(value)) => Some((2, value.chat_id)),
-        Some(peer::Kind::PeerChannel(value)) => Some((3, value.channel_id)),
-        _ => None,
-    }
 }
 
 fn extract_input_group_call_peer_hint(
@@ -4317,35 +4336,49 @@ async fn apply_difference_messages_with_report(
 ) -> std::result::Result<DifferenceApplyReport, SdkError> {
     let mut report = DifferenceApplyReport::default();
     for message in new_messages {
-        let Some(local_message) = local_message_from_uk(Some(message)) else {
-            continue;
-        };
-        let local_message = context.normalize_private_message(local_message);
-
-        if let Some(reconciled_events) =
-            try_reconcile_difference_outgoing_message_with_pending_request(storage, &local_message)
-                .await?
-        {
-            report.events.extend(reconciled_events);
-            continue;
-        }
-
-        let was_covered_by_hole = storage
-            .get_holes(local_message.peer_type, local_message.peer_id)
-            .await?
-            .iter()
-            .any(|hole| {
-                hole.hole_start <= local_message.message_id
-                    && hole.hole_end >= local_message.message_id
-            });
-        report
-            .events
-            .extend(apply_single_update(storage, &local_message).await?);
-        if was_covered_by_hole {
-            report.closed_message_holes += 1;
-        }
+        apply_legacy_difference_message(storage, message, context, &mut report).await?;
     }
     Ok(report)
+}
+
+/// Preserves legacy peer normalization and pending-send reconciliation.
+async fn apply_legacy_difference_message(
+    storage: &dyn UpdatesStorage,
+    message: &UkMessage,
+    context: DifferenceApplyContext,
+    report: &mut DifferenceApplyReport,
+) -> Result<(), SdkError> {
+    let Some(local_message) = local_message_from_uk(Some(message)) else {
+        return Ok(());
+    };
+    let local_message = context.normalize_private_message(local_message);
+    if let Some(events) =
+        try_reconcile_difference_outgoing_message_with_pending_request(storage, &local_message)
+            .await?
+    {
+        report.events.extend(events);
+        return Ok(());
+    }
+    apply_difference_local_message(storage, &local_message, report).await
+}
+
+/// Stores a difference message and accounts for any known hole it covers.
+async fn apply_difference_local_message(
+    storage: &dyn UpdatesStorage,
+    message: &LocalMessage,
+    report: &mut DifferenceApplyReport,
+) -> Result<(), SdkError> {
+    let was_covered_by_hole = storage
+        .get_holes(message.peer_type, message.peer_id)
+        .await?
+        .iter()
+        .any(|hole| hole.hole_start <= message.message_id && hole.hole_end >= message.message_id);
+    let events = apply_single_update(storage, message).await?;
+    if was_covered_by_hole {
+        report.closed_message_holes += 1;
+    }
+    report.events.extend(events);
+    Ok(())
 }
 
 async fn apply_difference_encrypted_messages(
@@ -4640,16 +4673,6 @@ async fn apply_uk_message_as_edit(
     Ok(vec![SdkUpdate::MessageEdited {
         message: local_message,
     }])
-}
-
-/// Checks that a v2 plain message has coordinates understood by the local message applier.
-pub(super) fn is_valid_envelope_plain_message(message: &UkMessage) -> bool {
-    let (id, target) = match message.kind.as_ref() {
-        Some(uk_message::Kind::Message(inner)) => (inner.id, inner.peer_id.as_ref()),
-        Some(uk_message::Kind::MessageZymix(inner)) => (inner.id, inner.peer_id.as_ref()),
-        _ => return false,
-    };
-    id > 0 && extract_peer_coords(target).is_some_and(|(kind, id)| kind > 0 && id > 0)
 }
 
 fn local_message_from_uk(message: Option<&UkMessage>) -> Option<LocalMessage> {

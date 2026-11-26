@@ -630,8 +630,11 @@ impl UpdatesSyncManager {
                 let difference = response.result.ok_or_else(|| {
                     SdkError::Serialization("missing UpdatesDifference in response".into())
                 })?;
-                let envelope_cursor = request.from_state.as_ref().map(|from| {
-                    envelope_sync::decode_plain_page_cursor(from, &difference, response.sync_state)
+                let envelope_page = request.from_state.as_ref().map(|from| {
+                    envelope_sync::decode_plain_page(
+                        from, &difference, response.sync_state,
+                        self.storage.app_id(), self.config.current_user_id,
+                    )
                 }).transpose()?;
                 #[cfg(target_arch = "wasm32")]
                 self.validate_wasm_new_e2ee_difference_before_commit(&difference)?;
@@ -643,10 +646,16 @@ impl UpdatesSyncManager {
                 let difference_too_long = is_difference_too_long(&difference);
                 let mut next_state_machine = self.state_machine.lock().clone();
                 let current = next_state_machine.state();
-                let outcome = next_state_machine.apply_difference(&difference);
-                if let Some(cursor) = envelope_cursor {
-                    next_state_machine.restore_account_state(cursor);
-                }
+                let outcome = if let Some(page) = &envelope_page {
+                    next_state_machine.restore_account_state(page.cursor);
+                    if page.has_more {
+                        UpdateApplyOutcome::NeedDifference
+                    } else {
+                        UpdateApplyOutcome::Applied
+                    }
+                } else {
+                    next_state_machine.apply_difference(&difference)
+                };
                 let covered = next_state_machine.state();
                 if has_new_account_positions(snapshot, current)
                     && (difference_too_long || has_new_account_positions(covered, current))
@@ -676,12 +685,13 @@ impl UpdatesSyncManager {
                         context,
                         &self.account_state_for_storage(next_state_machine.state()),
                         envelope_scope.as_ref(),
+                        envelope_page.as_ref().map(|page| (page, current.pts)),
                     ).await?
                 } else {
                     None
                 };
                 let cursor_saved = committed.is_some();
-                if envelope_cursor.is_some() && !cursor_saved {
+                if envelope_page.is_some() && !cursor_saved {
                     return Err(SdkError::InternalError(
                         "envelope v2 difference requires atomic updates storage".into(),
                     ));
@@ -740,7 +750,7 @@ impl UpdatesSyncManager {
                     UpdateApplyOutcome::Applied => break,
                     UpdateApplyOutcome::NeedDifference | UpdateApplyOutcome::GapDetected => {
                         let snapshot = self.state_machine.lock().state();
-                        if !difference_too_long && snapshot.qts > 0 {
+                        if envelope_page.is_none() && !difference_too_long && snapshot.qts > 0 {
                             self.emit_update(SdkUpdate::EncryptedSessionGap {
                                 chat_id: 0,
                                 from_qts: i64::from(request.qts),

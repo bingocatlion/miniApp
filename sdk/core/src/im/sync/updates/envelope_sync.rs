@@ -1,13 +1,12 @@
 //! Full-width cursors for negotiated Wire2 account synchronization.
 
-use super::types::{extract_update_list, LocalMessage};
-use super::update_applier::is_valid_envelope_plain_message;
+use super::types::{extract_peer_coords, extract_update_list, LocalMessage};
 use crate::errors::SdkError;
 use crate::update_state::UpdatesStateSnapshot;
 use im_protocol::protocol::{
-    message_content, message_envelope, peer, uk_update, uk_updates, updates_difference,
-    updates_state, ConversationKind, MessageCtor, Peer, PeerUserCtor, StoredMessage, SyncState,
-    UkUpdates, UpdatesDifference, UpdatesGetStateResponse,
+    message_content, message_envelope, peer, uk_message, uk_update, uk_updates, updates_difference,
+    updates_state, Chat, ConversationKind, MessageCtor, Peer, PeerUserCtor, StoredMessage,
+    SyncState, UkMessage, UkUpdates, UpdatesDifference, UpdatesGetStateResponse, User,
 };
 
 /// Encodes all account positions for the current Wire2 difference request.
@@ -50,45 +49,137 @@ fn decode_cursor(value: Option<SyncState>) -> Result<UpdatesStateSnapshot, SdkEr
     })
 }
 
-/// Accepts a page only when each PTS position can be applied by the current plain-message pipeline.
-pub(super) fn decode_plain_page_cursor(
+/// A validated PLAIN page in account PTS order, including the peer data needed by legacy messages.
+pub(super) struct PlainDifferencePage<'a> {
+    pub cursor: UpdatesStateSnapshot,
+    pub has_more: bool,
+    pub users: &'a [User],
+    pub chats: &'a [Chat],
+    from_pts: i64,
+    messages: Vec<PlainDifferenceMessage<'a>>,
+}
+
+/// The server sends legacy messages separately from canonical envelope updates.
+pub(super) enum PlainDifferenceMessage<'a> {
+    Legacy(&'a UkMessage),
+    Canonical(Box<LocalMessage>),
+}
+
+impl<'a> PlainDifferencePage<'a> {
+    /// Skips the prefix covered by a live packet while the difference request was in flight.
+    pub fn messages_after(&self, committed_pts: i64) -> &[PlainDifferenceMessage<'a>] {
+        let covered = committed_pts.saturating_sub(self.from_pts).max(0);
+        let skip = usize::try_from(covered).unwrap_or(usize::MAX);
+        &self.messages[skip.min(self.messages.len())..]
+    }
+}
+
+/// Accepts a page only when every covered PTS can be applied by the PLAIN pipeline.
+pub(super) fn decode_plain_page<'a>(
     from: &SyncState,
-    difference: &UpdatesDifference,
+    difference: &'a UpdatesDifference,
     sync_state: Option<SyncState>,
-) -> Result<UpdatesStateSnapshot, SdkError> {
+    app_id: i64,
+    current_user: Option<i64>,
+) -> Result<PlainDifferencePage<'a>, SdkError> {
     let covered = decode_cursor(sync_state)?;
     if covered.qts != from.qts || covered.seq != from.seq {
         return Err(unsupported_page());
     }
-    let messages = match difference.kind.as_ref() {
+    let (legacy, canonical, users, chats, has_more) = match difference.kind.as_ref() {
         Some(updates_difference::Kind::UpdatesDifference(page))
             if page.new_encrypted_messages.is_empty()
-                && page.other_updates.is_empty()
                 && page.state_entries.is_empty()
                 && page.qts_entries.is_empty()
                 && page.channel_hints.is_empty() =>
         {
-            page.new_messages.as_slice()
+            (
+                page.new_messages.as_slice(),
+                page.other_updates.as_slice(),
+                page.users.as_slice(),
+                page.chats.as_slice(),
+                false,
+            )
         }
         Some(updates_difference::Kind::UpdatesDifferenceSlice(page))
             if page.new_encrypted_messages.is_empty()
-                && page.other_updates.is_empty()
                 && page.state_entries.is_empty()
                 && page.qts_entries.is_empty()
                 && page.channel_hints.is_empty() =>
         {
-            page.new_messages.as_slice()
+            (
+                page.new_messages.as_slice(),
+                page.other_updates.as_slice(),
+                page.users.as_slice(),
+                page.chats.as_slice(),
+                true,
+            )
         }
-        Some(updates_difference::Kind::UpdatesDifferenceEmpty(_)) => &[],
+        Some(updates_difference::Kind::UpdatesDifferenceEmpty(_)) => {
+            (&[][..], &[][..], &[][..], &[][..], false)
+        }
         _ => return Err(unsupported_page()),
     };
-    let count = i64::try_from(messages.len()).map_err(|_| unsupported_page())?;
-    if from.pts.checked_add(count) != Some(covered.pts)
-        || !messages.iter().all(is_valid_envelope_plain_message)
-    {
+    let count = i64::try_from(legacy.len() + canonical.len()).map_err(|_| unsupported_page())?;
+    if from.pts.checked_add(count) != Some(covered.pts) {
         return Err(unsupported_page());
     }
-    Ok(covered)
+
+    let mut messages = Vec::with_capacity(legacy.len() + canonical.len());
+    let mut legacy = legacy.iter();
+    let mut pts = from.pts;
+    for update in canonical {
+        let Some(uk_update::Kind::UpdateMessage(update)) = update.kind.as_ref() else {
+            return Err(unsupported_page());
+        };
+        if update.pts_count != 1 || update.pts <= pts || update.pts > covered.pts {
+            return Err(unsupported_page());
+        }
+        // Canonical entries identify their own PTS. Legacy messages occupy the intervening slots.
+        for _ in pts + 1..update.pts {
+            messages.push(next_legacy_message(&mut legacy)?);
+        }
+        let message = update
+            .message
+            .as_ref()
+            .and_then(|message| decode_dm_text(message, app_id, current_user))
+            .ok_or_else(unsupported_page)?;
+        messages.push(PlainDifferenceMessage::Canonical(Box::new(message)));
+        pts = update.pts;
+    }
+    for _ in pts..covered.pts {
+        messages.push(next_legacy_message(&mut legacy)?);
+    }
+
+    Ok(PlainDifferencePage {
+        cursor: covered,
+        has_more,
+        users,
+        chats,
+        from_pts: from.pts,
+        messages,
+    })
+}
+
+/// Validates the legacy message assigned to one position in a negotiated page.
+fn next_legacy_message<'a>(
+    messages: &mut impl Iterator<Item = &'a UkMessage>,
+) -> Result<PlainDifferenceMessage<'a>, SdkError> {
+    messages
+        .next()
+        .filter(|message| is_valid_envelope_plain_message(message))
+        .map(PlainDifferenceMessage::Legacy)
+        .ok_or_else(unsupported_page)
+}
+
+/// Checks that a v2 plain message has coordinates understood by the local message applier.
+fn is_valid_envelope_plain_message(message: &UkMessage) -> bool {
+    let (id, target) = match message.kind.as_ref() {
+        Some(uk_message::Kind::Message(inner)) => (inner.id, inner.peer_id.as_ref()),
+        Some(uk_message::Kind::MessageZymix(inner)) => (inner.id, inner.peer_id.as_ref()),
+        _ => return false,
+    };
+    id > 0 && extract_peer_coords(target).is_some_and(|(kind, id)| kind > 0 && id > 0)
 }
 
 /// Reports that the caller must keep the previous cursor because the page needs more sync handlers.

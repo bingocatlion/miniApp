@@ -121,3 +121,4 @@
 | 2026-11-26 | BF-20261126-45 | Wire2 唤醒未触发 SDK 账号补拉 | SDK Wire2 接收与差量 | 协议唤醒缺少 SDK 订阅，差量在途时抑制了后续唤醒 | 真实 WebSocket Noise 加密唤醒和 SQLite、暂停 RPC 后从提交游标续拉 | [详情](docs/bugfix/BugFix-20261126-sdk-wire2-wakeup-catch-up.md) |
 | 2026-11-26 | BF-20261126-46 | SDK 接收 Wire2 v2 私聊 PUSH 后未写入本地消息 | SDK Wire2 PUSH 和 SQLite | 账号信封进入旧消息分发，缺少 64 位应用器及设备游标事务 | 真实 Noise 收包、超过 2^53 的编号、游标故障回滚及补拉 | [详情](docs/bugfix/BugFix-20261126-sdk-wire2-plain-push.md) |
 | 2026-11-26 | BF-20261126-47 | Wire2 v2 明文私聊批量发送返回 501 | IM 网关、发送与 PTS | 网关目录有方法号，服务端缺少持久事务处理器 | Noise、受限 PG17、批次回放、宿主隔离、双方 PTS 及故障回滚 | [详情](docs/bugfix/BugFix-20261126-im-v2-plain-dm-send.md) |
+| 2026-11-26 | BF-20261126-48 | SDK 拒绝含 v2 文本私聊信封的差量页 | SDK Wire2 补拉 | 普通差量校验只接受 `new_messages` 投影 | Noise、SQLite、64 位信封位置、混合分片、重放及回滚 | [详情](docs/bugfix/BugFix-20261126-sdk-wire2-canonical-difference.md) |

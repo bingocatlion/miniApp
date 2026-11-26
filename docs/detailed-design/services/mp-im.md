@@ -168,6 +168,8 @@ Rust SDK 调用方可以在 `WireClientConfig.capabilities` 中提议 `MESSAGE_E
 
 同一接收循环可把 `UkUpdate.UpdateMessage(StoredMessage)` 交给 SDK 应用。例如账号的已提交 PTS 为 `2147483668`，文本私聊 PUSH 带 PTS `2147483669` 和会话消息编号 `9007199254740999`，则 SDK 在该设备范围内同时保存消息、会话、历史缺口及新 PTS。监听器在提交后收到消息事件。若写入新 PTS 失败，该消息和会话回滚，下一次补拉从 `2147483668` 开始。普通文本 PUSH 会推进 PTS，其他队列位置沿用当前记录。
 
+`updates.getDifference` 在 `other_updates` 返回同一种信封；旧消息投影位于 `new_messages`。SDK 以信封自带的 PTS 定位，按顺序把旧投影填到其余位置。例如从 PTS 100 请求，页尾 PTS 为 102，旧投影有一条且信封的 PTS 为 102，则按 101、102 应用两条消息。若该页在途期间实时 PUSH 已提交到 101，本次事务只应用 102，分片的下一次请求从 102 继续。消息和设备游标一起提交，同一会话消息编号的重放复用现有记录。超出页尾的 PTS、非连续位置、需要 SEQ 或 QTS 应用的页都保留原游标。
+
 WebSocket 推送桥使用 `PushNotification.app_id` 选择宿主，缺省值沿用 `server.default_app_id`。例如账号 42 在两个宿主使用同一设备时，宿主 9 的 `PtsUpdate` 只广播到宿主 9 的该账号连接。设备定向事件还匹配设备号。各连接通过自己的推送闸门接收帧，同一宿主同一设备的合格连接共享一个可由 `messages.msgsAck` 确认的投递 ID。
 
 ## 6. 内容审核钩子

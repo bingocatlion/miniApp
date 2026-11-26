@@ -17,6 +17,19 @@ pub(crate) fn extract_update_list(updates: &UkUpdates) -> &[UkUpdate] {
     }
 }
 
+/// Returns local coordinates for legacy numeric peers.
+pub(super) fn extract_peer_coords(
+    peer_value: Option<&im_protocol::protocol::Peer>,
+) -> Option<(i32, i64)> {
+    let peer_value = peer_value?;
+    match peer_value.kind.as_ref() {
+        Some(peer::Kind::PeerUser(value)) => Some((1, value.user_id)),
+        Some(peer::Kind::PeerChat(value)) => Some((2, value.chat_id)),
+        Some(peer::Kind::PeerChannel(value)) => Some((3, value.channel_id)),
+        _ => None,
+    }
+}
+
 pub const SYSTEM_SERVICE_STRUCTURED_ACTION_TYPE: i32 = 10_001;
 pub const SYSTEM_SERVICE_STRUCTURED_ACTION_SCHEMA_VERSION: u8 = 1;
 
