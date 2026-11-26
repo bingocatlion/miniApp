@@ -173,9 +173,7 @@ use crate::repository::chat_channel_traits::{
 use crate::repository::dialog_repository::{DialogData, DialogRepository};
 use crate::repository::traits::{MessageRepository, Pagination, TenantAppMappingRepository};
 use crate::repository::RepositoryError;
-use crate::repository::{
-    MessageEntity, NewMessageEntity, TenantAppMappingFilter, UpdateUserEntity, UserRepository,
-};
+use crate::repository::{MessageEntity, NewMessageEntity, UpdateUserEntity, UserRepository};
 use crate::services::billing_checker::{
     quota_error_to_protocol_error, BillingChecker, BillingResult, NoOpBillingChecker, QuotaError,
 };

@@ -42,7 +42,7 @@ use super::{
     AdminBotAccountEntity, AdminBotAccountFilter, AdminBotAccountRepository, AdminLogEventEntity,
     AdminLogRepository, HistoryDeleteScope, MatchmakingEntity, MatchmakingTemplateEntity,
     MessageEntity, MessageRepository, ModerationKeywordEntity, NewAdminLogEventEntity,
-    NewMessageEntity, ReportEntity,
+    NewMessageEntity, PrivateHistoryQuery, ReportEntity,
 };
 
 pub struct ObservedUserRepository {
@@ -264,6 +264,15 @@ impl MessageRepository for ObservedMessageRepository {
                 .find_latest_by_target_for_app(app_id, target_type, target_id, limit),
         )
         .await
+    }
+
+    /// Preserves the inner repository's native private-history capability.
+    async fn read_private_history(
+        &self,
+        query: PrivateHistoryQuery,
+    ) -> Result<Option<Vec<MessageEntity>>, RepositoryError> {
+        self.observe("read", self.inner.read_private_history(query))
+            .await
     }
 
     async fn find_by_protocol_message_ids(
@@ -608,6 +617,16 @@ impl TenantAppMappingRepository for ObservedTenantAppMappingRepository {
         pagination: Pagination,
     ) -> Result<PagedResult<TenantAppMappingEntity>, RepositoryError> {
         self.observe("read", self.inner.list(filter, pagination))
+            .await
+    }
+
+    /// Preserves the inner repository's ability to check the exact app binding.
+    async fn is_bound_to_tenant(
+        &self,
+        tenant_id: uuid::Uuid,
+        app_id: i64,
+    ) -> Result<bool, RepositoryError> {
+        self.observe("read", self.inner.is_bound_to_tenant(tenant_id, app_id))
             .await
     }
 

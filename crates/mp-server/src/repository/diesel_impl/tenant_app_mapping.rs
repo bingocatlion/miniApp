@@ -7,6 +7,7 @@ use diesel::prelude::*;
 use diesel::sql_types::{BigInt, Text, Uuid as SqlUuid};
 use uuid::Uuid;
 
+use super::tenant_tx::resolve_app_tenant;
 use super::TenantTx;
 use crate::db::DbPool;
 use crate::repository::{
@@ -181,6 +182,27 @@ impl TenantAppMappingRepository for DieselTenantAppMappingRepository {
             .await
             .map_err(|err| RepositoryError::Internal(err.to_string()))?
         })
+        .await
+    }
+
+    /// Resolves the app through the existing narrow lookup granted to the IM application role.
+    async fn is_bound_to_tenant(
+        &self,
+        tenant_id: Uuid,
+        app_id: i64,
+    ) -> Result<bool, RepositoryError> {
+        self.observe_slow_query(
+            "tenant_app_mapping_repository.diesel.is_bound_to_tenant",
+            async {
+                let pool = self.pool.clone();
+                tokio::task::spawn_blocking(move || {
+                    let mut conn = pool.get()?;
+                    Ok(resolve_app_tenant(&mut conn, app_id)? == Some(tenant_id))
+                })
+                .await
+                .map_err(|error| RepositoryError::Internal(error.to_string()))?
+            },
+        )
         .await
     }
 

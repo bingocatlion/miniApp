@@ -297,6 +297,25 @@ pub trait TenantAppMappingRepository: Send + Sync {
         pagination: Pagination,
     ) -> Result<PagedResult<TenantAppMappingEntity>, RepositoryError>;
 
+    /// Checks a verified tenant's exact protocol app binding.
+    async fn is_bound_to_tenant(
+        &self,
+        tenant_id: Uuid,
+        app_id: i64,
+    ) -> Result<bool, RepositoryError> {
+        let mappings = self
+            .list(
+                TenantAppMappingFilter {
+                    tenant_id: Some(tenant_id),
+                    app_id: Some(app_id),
+                    search: None,
+                },
+                Pagination::new(1, 1),
+            )
+            .await?;
+        Ok(!mappings.items.is_empty())
+    }
+
     /// 创建或更新租户 app 映射。
     async fn upsert(
         &self,
@@ -1910,6 +1929,15 @@ pub trait MessageRepository: Send + Sync {
         target_id: &str,
         limit: u32,
     ) -> Result<Vec<MessageEntity>, RepositoryError>;
+
+    /// Reads a page in descending protocol message ID order, scoped to both participants.
+    /// Returns `None` when the repository lacks a native, scoped private query.
+    async fn read_private_history(
+        &self,
+        _query: PrivateHistoryQuery,
+    ) -> Result<Option<Vec<MessageEntity>>, RepositoryError> {
+        Ok(None)
+    }
 
     /// 按协议消息 ID 查询普通消息（按 created_at DESC）
     async fn find_by_protocol_message_ids(

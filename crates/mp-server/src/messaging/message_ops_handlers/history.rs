@@ -3,6 +3,7 @@
 //! Split out of `message_ops_handlers.rs` (Phase 2 refactor, no behavior change).
 
 use super::*;
+use crate::repository::PrivateHistoryQuery;
 
 pub struct MessagesGetHistoryHandler {
     pub(super) chat_repo: Arc<dyn ChatRepository>,
@@ -50,21 +51,6 @@ impl RpcHandler for MessagesGetHistoryHandler {
         let (peer, _) = resolve_input_peer_with_default(peer_input, caller_id, Some(app_id))?;
 
         let limit = req.limit.clamp(1, 100) as usize;
-        if matches!(peer.kind, Some(peer::Kind::PeerUser(_))) {
-            resolve_messages_peer_scope_for_app(
-                app_id,
-                caller_id,
-                &peer,
-                &self.chat_repo,
-                &self.chat_participant_repo,
-                &self.channel_repo,
-                &self.channel_participant_repo,
-            )?;
-            return Err(ProtocolError::RpcError {
-                code: 501,
-                message: "messages.getHistory private dialog source is not implemented".to_string(),
-            });
-        }
         let (chats, target_type, target_id, peer_for_messages) =
             resolve_messages_peer_scope_for_app(
                 app_id,
@@ -75,6 +61,40 @@ impl RpcHandler for MessagesGetHistoryHandler {
                 &self.channel_repo,
                 &self.channel_participant_repo,
             )?;
+
+        if let Some(peer::Kind::PeerUser(user)) = peer.kind {
+            let messages = block_on_repo(
+                self.message_repo.read_private_history(PrivateHistoryQuery {
+                    tenant_id,
+                    app_id,
+                    caller_id,
+                    peer_id: user.user_id,
+                    before_id: [req.offset_id, req.max_id]
+                        .into_iter()
+                        .filter(|id| *id > 0)
+                        .min(),
+                    after_id: req.min_id,
+                    skip: req.add_offset.max(0) as u32,
+                    limit: limit as u32,
+                }),
+            )?
+            .ok_or_else(|| ProtocolError::RpcError {
+                code: 501,
+                message: "messages.getHistory private dialog source is not implemented".to_string(),
+            })?;
+            debug!(
+                app_id,
+                returned = messages.len(),
+                "read private message history"
+            );
+            let messages = messages
+                .into_iter()
+                .filter_map(|item| {
+                    uk_message_zymix_from_entity(&item, peer_for_messages.clone(), Some(app_id))
+                })
+                .collect();
+            return Ok(history_response(messages, chats));
+        }
 
         let fetch_limit = (limit.saturating_mul(4)).clamp(20, 400);
         let mut messages = load_target_messages(
@@ -479,15 +499,7 @@ pub(super) fn ensure_tenant_app_scope(
     tenant_id: uuid::Uuid,
     app_id: i64,
 ) -> ProtocolResult<()> {
-    let mappings = block_on_repo(tenant_app_mappings.list(
-        TenantAppMappingFilter {
-            tenant_id: Some(tenant_id),
-            app_id: Some(app_id),
-            search: None,
-        },
-        Pagination::new(1, 1),
-    ))?;
-    if mappings.items.is_empty() {
+    if !block_on_repo(tenant_app_mappings.is_bound_to_tenant(tenant_id, app_id))? {
         return Err(ProtocolError::AuthenticationFailed(
             "TENANT_APP_SCOPE_MISMATCH".to_string(),
         ));

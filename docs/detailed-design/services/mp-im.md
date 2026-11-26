@@ -126,6 +126,8 @@ Rust 服务端和 SDK 使用 `mp-im-protocol` 生成的共享类型。信封、�
 
 `read_envelope_difference(conn, scope, from, limits, config)` 使用只读的 `REPEATABLE READ` 事务检查授权基线、捕获三条队列的边界并分页。同一授权重连可续拉，新授权需要先完成 `getState`。超前游标按 PTS、SEQ、QTS 的顺序报告。SEQ 低于保留位置时直接要求快照。快照恢复位置包含账号最新 PTS、SEQ 和设备已确认 QTS。例如设备队列头为 24、已确认位置为 17，要求快照时返回 QTS 17，恢复后可继续读取待确认条目。
 
+`messages.getHistory` 支持 PostgreSQL 中已有的明文私聊。处理器验证认证租户的宿主绑定，查询同时限定租户、宿主、请求账号和对端账号，并按协议消息 ID 倒序分页。例如账号 30 读取与账号 11 的私聊，传 `offset_id=82, min_id=50, limit=20` 时，只返回这两个账号互发且 ID 在 51 到 81 之间的消息，每页最多 20 条。已删除的墓碑和其他对话的消息不进入结果。首次同步之前已写入的私聊可通过该 API 读取。
+
 ## 6. 内容审核钩子
 
 ```rust

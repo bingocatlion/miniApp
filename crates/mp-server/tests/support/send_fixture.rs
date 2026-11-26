@@ -83,6 +83,11 @@ pub struct Fixture {
 impl Fixture {
     /// Creates the database and the Diesel `UpdatesManager` on it.
     pub fn new(label: &str) -> Self {
+        Self::with_database_url(label).0
+    }
+
+    /// Also returns the URL for readers using a distinct database role.
+    pub fn with_database_url(label: &str) -> (Self, String) {
         let url = pg_test_db::fresh_database_url(label);
         let pool: DbPool = Pool::builder()
             .max_size(12)
@@ -100,11 +105,12 @@ impl Fixture {
                 },
             ))
         };
-        Self {
+        let fixture = Self {
             pool,
             manager,
             app_id: mp_server::config::get_default_app_id(),
-        }
+        };
+        (fixture, url)
     }
 
     fn admin_log(&self) -> Arc<dyn AdminLogRepository + Send + Sync> {

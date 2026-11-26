@@ -643,6 +643,19 @@ pub struct MessageEntity {
     pub created_at: DateTime<Utc>,
 }
 
+/// A page of visible protocol messages in one authorized private dialog.
+#[derive(Debug, Clone, Copy)]
+pub struct PrivateHistoryQuery {
+    pub tenant_id: Uuid,
+    pub app_id: i64,
+    pub caller_id: i64,
+    pub peer_id: i64,
+    pub before_id: Option<i32>,
+    pub after_id: i32,
+    pub skip: u32,
+    pub limit: u32,
+}
+
 /// Immutable native storage boundary for deleting one peer's message history.
 ///
 /// `ApiMethodId` deliberately does not appear here: it identifies a wire

@@ -91,6 +91,141 @@ fn send_with(
     Ok(id.expect("UpdateNewMessage with MessageZymix"))
 }
 
+/// A welcome sent before the device's first sync must be available through DM history.
+#[test]
+fn should_read_plain_history_only_for_the_authenticated_app_and_dm_pair() {
+    use diesel::r2d2::{ConnectionManager, Pool};
+    use diesel::PgConnection;
+    use im_protocol::protocol::{
+        messages_messages, MessagesGetHistoryRequest, MessagesGetHistoryResponse,
+    };
+    use mp_server::messaging::message_ops_handlers::MessagesGetHistoryHandler;
+    use mp_server::repository::diesel_impl::{
+        DieselChannelParticipantRepository, DieselChannelRepository,
+        DieselChatParticipantRepository, DieselChatRepository, DieselMessageRepository,
+        DieselTenantAppMappingRepository,
+    };
+
+    // given
+    let (base, url) = Base::with_database_url("welcome_history");
+    let fx = Fixture {
+        handler: Arc::new(base.send_message_handler()),
+        base,
+    };
+    let tenant = pg_test_db::DEFAULT_TEST_TENANT;
+    fx.exec(&format!(
+        "INSERT INTO public.tenants (id, name, domain) VALUES
+         ('{tenant}', 'Welcome', 'welcome.example') ON CONFLICT (id) DO NOTHING"
+    ));
+    let welcome = fx
+        .send(SENDER, user_peer(RECIPIENT), "welcome", 8001)
+        .unwrap();
+    let reply = fx
+        .send(RECIPIENT, user_peer(SENDER), "reply", 8002)
+        .unwrap();
+    fx.send(OTHER_SENDER, user_peer(RECIPIENT), "another DM", 8003)
+        .unwrap();
+    fx.send(SENDER, user_peer(RECIPIENT), "removed message", 8005)
+        .unwrap();
+    fx.exec(
+        "UPDATE ab_im.protocol_messages SET content_state = 'tombstoned', tombstoned_at = now()
+         WHERE content = 'removed message'",
+    );
+    let foreign_app_id = fx.app_id + 1;
+    let foreign_tenant = uuid::Uuid::new_v4();
+    fx.exec(&format!(
+        "INSERT INTO public.tenants (id, name, domain) VALUES
+             ('{foreign_tenant}', 'Foreign', 'foreign.example');
+         INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
+         VALUES ('{foreign_tenant}', {foreign_app_id}, mp_platform.uuid_v7(), 'sandbox');"
+    ));
+    let foreign = Base {
+        pool: fx.pool.clone(),
+        manager: fx.manager.clone(),
+        app_id: foreign_app_id,
+    };
+    send_with(
+        &fx.handler,
+        &foreign,
+        SENDER,
+        user_peer(RECIPIENT),
+        "foreign app",
+        8004,
+    )
+    .unwrap();
+    let separator = if url.contains('?') { '&' } else { '?' };
+    let app_url = format!("{url}{separator}options=-c%20role%3Dab_im_app");
+    let read_pool = Pool::builder()
+        .max_size(2)
+        .build(ConnectionManager::<PgConnection>::new(app_url))
+        .unwrap();
+    let history = MessagesGetHistoryHandler::new(
+        Arc::new(DieselChatRepository::new(read_pool.clone())),
+        Arc::new(DieselChatParticipantRepository::new(read_pool.clone())),
+        Arc::new(DieselChannelRepository::new(read_pool.clone())),
+        Arc::new(DieselChannelParticipantRepository::new(read_pool.clone())),
+        Arc::new(DieselMessageRepository::new(read_pool.clone())),
+        Arc::new(DieselTenantAppMappingRepository::new(read_pool)),
+    );
+    let history_context = |tenant: String| {
+        im_protocol::RpcContext::builder()
+            .connection_id("welcome-history".into())
+            .session_id(1)
+            .device_id(1)
+            .request_id(1)
+            .user_id(Some(RECIPIENT))
+            .app_id(Some(fx.app_id))
+            .tenant_id(Some(tenant))
+            .method_id(ApiMethodId::ApiMessagesGethistory as i32)
+            .build()
+    };
+    let context = history_context(tenant.into());
+    let read = |offset_id, min_id, max_id, add_offset| {
+        let request = MessagesGetHistoryRequest {
+            peer: Some(user_peer(SENDER)),
+            limit: 10,
+            offset_id,
+            min_id,
+            max_id,
+            add_offset,
+            ..Default::default()
+        };
+        let bytes = history.handle(&context, &request.encode_to_vec()).unwrap();
+        let result = MessagesGetHistoryResponse::decode(bytes.as_slice()).unwrap();
+        let Some(messages_messages::Kind::MessagesMessages(page)) =
+            result.result.and_then(|result| result.kind)
+        else {
+            panic!("expected private history page");
+        };
+        assert!(page.chats.is_empty());
+        page.messages
+            .into_iter()
+            .map(|message| match message.kind {
+                Some(uk_message::Kind::MessageZymix(message)) => (message.id, message.payload),
+                kind => panic!("unexpected history message {kind:?}"),
+            })
+            .collect::<Vec<_>>()
+    };
+
+    // when
+    let latest = read(0, 0, 0, 0);
+
+    // then
+    assert_eq!(
+        latest,
+        [(reply, "reply".into()), (welcome, "welcome".into())]
+    );
+    assert_eq!(read(reply, 0, 0, 0), [(welcome, "welcome".into())]);
+    assert_eq!(read(0, welcome, 0, 0), [(reply, "reply".into())]);
+    assert!(read(0, welcome, reply, 0).is_empty());
+    assert_eq!(read(0, 0, 0, 1), [(welcome, "welcome".into())]);
+    let denied = history.handle(&history_context(foreign_tenant.to_string()), &[]);
+    assert!(
+        matches!(denied, Err(ProtocolError::AuthenticationFailed(reason))
+        if reason == "TENANT_APP_SCOPE_MISMATCH")
+    );
+}
+
 // ---------------------------------------------------------------- AB-H-24: idempotency (R4–R7)
 
 #[test]

@@ -14,7 +14,7 @@ use crate::repository::{
     log_message_repository_slow_operation, merge_message_metadata,
     message_content_read_metadata_patch, message_repository_slow_query_threshold,
     HistoryDeleteScope, MessageEntity, MessageRepository, NewMessageEntity, PagedResult,
-    Pagination, RepositoryError,
+    Pagination, PrivateHistoryQuery, RepositoryError,
 };
 use crate::schema::{domain_outbox, im_send_dedup, protocol_messages, protocol_offline_messages};
 use sha2::{Digest, Sha256};
@@ -662,6 +662,54 @@ impl MessageRepository for DieselMessageRepository {
                 .map_err(|e| RepositoryError::Internal(e.to_string()))?
             },
         )
+        .await
+    }
+
+    /// Selects only the two DM directions and applies the page bounds before loading rows.
+    async fn read_private_history(
+        &self,
+        query: PrivateHistoryQuery,
+    ) -> Result<Option<Vec<MessageEntity>>, RepositoryError> {
+        self.observe_slow_query("message_repository.diesel.read_private_history", async {
+            let pool = self.pool.clone();
+            let rows = tokio::task::spawn_blocking(move || {
+                use protocol_messages::dsl as messages;
+
+                let mut conn = pool.get()?;
+                TenantTx::run(&mut conn, query.tenant_id, |tx| {
+                    let mut page = messages::protocol_messages
+                        .filter(messages::tenant_id.eq(query.tenant_id))
+                        .filter(messages::app_id.eq(query.app_id))
+                        .filter(messages::target_type.eq("user"))
+                        .filter(messages::content_state.eq("live"))
+                        .filter(
+                            messages::sender_protocol_user_id
+                                .eq(query.caller_id)
+                                .and(messages::target_id.eq(Some(query.peer_id.to_string())))
+                                .or(messages::sender_protocol_user_id.eq(query.peer_id).and(
+                                    messages::target_id.eq(Some(query.caller_id.to_string())),
+                                )),
+                        )
+                        .filter(messages::protocol_message_id.gt(query.after_id.max(0)))
+                        .into_boxed();
+                    if let Some(before_id) = query.before_id {
+                        page = page.filter(messages::protocol_message_id.lt(before_id));
+                    }
+                    Ok(page
+                        .order((
+                            messages::protocol_message_id.desc(),
+                            messages::created_at.desc(),
+                            messages::id.desc(),
+                        ))
+                        .offset(i64::from(query.skip))
+                        .limit(i64::from(query.limit.min(100)))
+                        .load::<ProtocolMessageRow>(tx)?)
+                })
+            })
+            .await
+            .map_err(|error| RepositoryError::Internal(error.to_string()))??;
+            Ok(Some(rows.into_iter().map(Self::to_entity).collect()))
+        })
         .await
     }
 
