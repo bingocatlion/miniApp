@@ -1,0 +1,652 @@
+//! Durable history and verified range coverage for canonical Wire2 private messages.
+
+use super::envelope_sync::private_peer;
+use super::storage::{Result, UpdatesStorage, UpdatesWriteBatch};
+use crate::errors::SdkError;
+use crate::wire2_config::EnvelopeSyncScope;
+use im_protocol::protocol::{
+    message_envelope, user, ConversationRef, MessagesGetHistoryRequest, MessagesGetHistoryResponse,
+    StoredMessage, User, UserEmptyCtor,
+};
+use prost::Message;
+use std::collections::BTreeSet;
+use std::ops::RangeInclusive;
+
+const META_POSITION: i64 = 0;
+
+#[derive(Clone, PartialEq, Message)]
+struct Coverage {
+    #[prost(int64, tag = "1")]
+    first: i64,
+    #[prost(int64, tag = "2")]
+    last: i64,
+}
+
+#[derive(Clone, PartialEq, Message)]
+struct HistoryMeta {
+    #[prost(int64, tag = "1")]
+    head: i64,
+    #[prost(message, repeated, tag = "2")]
+    covered: Vec<Coverage>,
+}
+
+impl HistoryMeta {
+    /// Combines adjacent or overlapping intervals without inferring any missing positions.
+    fn extend(&mut self, head: i64, spans: impl IntoIterator<Item = Coverage>) {
+        self.head = self.head.max(head);
+        self.covered.extend(spans);
+        self.covered.sort_unstable_by_key(|span| span.first);
+        let mut merged: Vec<Coverage> = Vec::with_capacity(self.covered.len());
+        for span in self.covered.drain(..) {
+            if let Some(last) = merged
+                .last_mut()
+                .filter(|last| span.first <= last.last.saturating_add(1))
+            {
+                last.last = last.last.max(span.last);
+            } else {
+                merged.push(span);
+            }
+        }
+        self.covered = merged;
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Position {
+    Latest,
+    Before(i64),
+    After(i64),
+    Around(i64),
+}
+
+struct Window {
+    positions: RangeInclusive<i64>,
+    limit: usize,
+    ascending: bool,
+}
+
+impl Window {
+    /// Creates the older half of a history query, starting from its upper edge.
+    fn older(through: i64, limit: usize) -> Option<Self> {
+        (through > 0 && limit > 0).then_some(Self {
+            positions: 1..=through,
+            limit,
+            ascending: false,
+        })
+    }
+
+    /// Creates the newer half of a query, starting just after its exclusive anchor.
+    fn newer(after: i64, head: i64, limit: usize) -> Option<Self> {
+        (head > after && limit > 0).then(|| Self {
+            positions: (after + 1)..=head,
+            limit,
+            ascending: true,
+        })
+    }
+
+    /// A full page verifies only the interval through its last scanned position.
+    fn covered_by(&self, positions: &[i64]) -> Coverage {
+        let mut span = Coverage {
+            first: *self.positions.start(),
+            last: *self.positions.end(),
+        };
+        if positions.len() == self.limit {
+            if self.ascending {
+                span.last = positions[0];
+            } else {
+                span.first = positions[positions.len() - 1];
+            }
+        }
+        span
+    }
+
+    /// Finds the interval that starts at the requested edge and records whether it reaches the end.
+    fn cached_range(&self, meta: &HistoryMeta) -> Option<(RangeInclusive<i64>, bool)> {
+        let edge = if self.ascending {
+            self.positions.start()
+        } else {
+            self.positions.end()
+        };
+        let spans = &meta.covered;
+        let index = spans.partition_point(|span| span.last < *edge);
+        let span = spans.get(index).filter(|span| span.first <= *edge)?;
+        let first = span.first.max(*self.positions.start());
+        let last = span.last.min(*self.positions.end());
+        Some((
+            first..=last,
+            first == *self.positions.start() && last == *self.positions.end(),
+        ))
+    }
+}
+
+pub(super) struct HistoryQuery<'a> {
+    owner_id: i64,
+    conversation: &'a ConversationRef,
+    pub peer_id: i64,
+    position: Position,
+    limit: usize,
+}
+
+impl<'a> HistoryQuery<'a> {
+    /// Uses the same exclusive anchors and limits as the server's PLAIN DM history query.
+    pub fn new(request: &'a MessagesGetHistoryRequest, owner_id: i64) -> Result<Self> {
+        let conversation = request
+            .conversation
+            .as_ref()
+            .ok_or_else(|| SdkError::invalid_input("canonical history requires a conversation"))?;
+        let peer_id = private_peer(conversation, owner_id).ok_or_else(|| {
+            SdkError::invalid_input(
+                "canonical history requires a private conversation owned by the current user",
+            )
+        })?;
+        if request.peer.is_some()
+            || request.offset_id != 0
+            || request.offset_date != 0
+            || request.add_offset != 0
+            || request.max_id != 0
+            || request.min_id != 0
+            || request.hash != 0
+        {
+            return Err(SdkError::invalid_input(
+                "canonical history uses Wire2 conversation positions",
+            ));
+        }
+        let position = match (
+            request.before_conv_seq,
+            request.after_conv_seq,
+            request.around_conv_seq,
+        ) {
+            (0, 0, 0) => Position::Latest,
+            (seq, 0, 0) if seq > 0 => Position::Before(seq),
+            (0, seq, 0) if seq > 0 => Position::After(seq),
+            (0, 0, seq) if seq > 0 => Position::Around(seq),
+            _ => {
+                return Err(SdkError::invalid_input(
+                    "provide a single positive Wire2 history position",
+                ))
+            }
+        };
+        let limit = match request.limit {
+            value if value < 0 => {
+                return Err(SdkError::invalid_input(
+                    "canonical history limit must be non-negative",
+                ))
+            }
+            0 => 50,
+            value => value.min(100) as usize,
+        };
+        Ok(Self {
+            owner_id,
+            conversation,
+            peer_id,
+            position,
+            limit,
+        })
+    }
+
+    /// Describes the two possible scans in their final descending response order.
+    fn windows(&self, head: i64) -> impl Iterator<Item = Window> {
+        use Position::{After, Around, Before, Latest};
+        let (newer, older) = match self.position {
+            Latest => (None, Window::older(head, self.limit)),
+            Before(seq) => (None, Window::older(head.min(seq - 1), self.limit)),
+            After(seq) => (Window::newer(seq, head, self.limit), None),
+            Around(seq) => (
+                Window::newer(seq, head, self.limit / 2),
+                Window::older(head.min(seq), self.limit.div_ceil(2)),
+            ),
+        };
+        newer.into_iter().chain(older)
+    }
+
+    /// Validates the ordered page and derives coverage separately for each half.
+    fn verified_ranges(&self, page: &MessagesGetHistoryResponse) -> Result<Vec<Coverage>> {
+        if page.result.is_some()
+            || page.e2ee_from_conv_seq != 0
+            || page.top_conv_seq < 0
+            || page.messages.len() > self.limit
+            || !page.chats.is_empty()
+        {
+            return Err(invalid_page());
+        }
+        let positions = page
+            .messages
+            .iter()
+            .map(|message| verified_position(message, self.conversation, self.owner_id))
+            .collect::<Result<Vec<_>>>()?;
+        if positions.windows(2).any(|pair| pair[0] <= pair[1]) {
+            return Err(invalid_page());
+        }
+        let mut consumed = 0;
+        let mut spans = Vec::new();
+        for window in self.windows(page.top_conv_seq) {
+            let length = positions[consumed..]
+                .iter()
+                .take_while(|seq| window.positions.contains(seq))
+                .count();
+            if length > window.limit {
+                return Err(invalid_page());
+            }
+            spans.push(window.covered_by(&positions[consumed..consumed + length]));
+            consumed += length;
+        }
+        if consumed != positions.len() {
+            return Err(invalid_page());
+        }
+        Ok(spans)
+    }
+
+    /// Returns a full cache hit only when every required scan has sufficient coverage.
+    pub async fn read(
+        &self,
+        storage: &dyn UpdatesStorage,
+        scope: &EnvelopeSyncScope,
+    ) -> Result<Option<MessagesGetHistoryResponse>> {
+        let Some(meta) = load_meta(storage, scope, self.peer_id).await? else {
+            return Ok(None);
+        };
+        let dialog_head = storage
+            .get_envelope_dialog_record(scope, self.peer_id)
+            .await?
+            .and_then(|record| record.item)
+            .map_or(0, |item| item.top_conv_seq);
+        let head = meta.head.max(dialog_head);
+        let mut messages = Vec::new();
+        for window in self.windows(head) {
+            let Some((positions, complete)) = window.cached_range(&meta) else {
+                return Ok(None);
+            };
+            let mut rows = storage
+                .read_envelope_history_records(
+                    scope,
+                    self.peer_id,
+                    positions,
+                    window.limit,
+                    window.ascending,
+                )
+                .await?
+                .iter()
+                .map(|row| decode(row))
+                .collect::<Result<Vec<_>>>()?;
+            if rows.len() < window.limit && !complete {
+                return Ok(None);
+            }
+            if window.ascending {
+                rows.reverse();
+            }
+            messages.extend(rows);
+        }
+        Ok(Some(response(messages, head)))
+    }
+}
+
+/// Reconstructs the author references emitted by the current PLAIN history endpoint.
+fn response(messages: Vec<StoredMessage>, head: i64) -> MessagesGetHistoryResponse {
+    let users = messages
+        .iter()
+        .filter_map(|message| message.key.as_ref().map(|key| key.author_user_id))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .map(|id| User {
+            kind: Some(user::Kind::UserEmpty(UserEmptyCtor { id })),
+        })
+        .collect();
+    MessagesGetHistoryResponse {
+        messages,
+        users,
+        top_conv_seq: head,
+        ..Default::default()
+    }
+}
+
+/// Creates a stable serialization error without including the received message body.
+fn invalid_page() -> SdkError {
+    SdkError::Serialization("invalid Wire2 private history page or message".into())
+}
+
+/// Checks that a message belongs to this PLAIN conversation and the active reader.
+fn verified_position(
+    message: &StoredMessage,
+    conversation: &ConversationRef,
+    reader: i64,
+) -> Result<i64> {
+    let key = message.key.as_ref().ok_or_else(invalid_page)?;
+    let envelope = message.envelope.as_ref().ok_or_else(invalid_page)?;
+    if key.conv_seq <= 0
+        || key.random_id == 0
+        || key.random_id != envelope.random_id
+        || message.date_ms <= 0
+        || envelope.version != 1
+        || key.author_user_id != envelope.sender_user_id
+        || private_peer(conversation, key.author_user_id).is_none()
+        || message.out != (reader == key.author_user_id)
+        || envelope.conversation.as_ref() != Some(conversation)
+        || !matches!(envelope.payload, Some(message_envelope::Payload::Plain(_)))
+        || message
+            .annotations
+            .as_ref()
+            .is_some_and(|annotations| annotations.as_of_conv_seq < 0)
+    {
+        return Err(invalid_page());
+    }
+    Ok(key.conv_seq)
+}
+
+/// Decodes a stored protobuf record shared across native and browser storage.
+fn decode<T: Message + Default>(bytes: &[u8]) -> Result<T> {
+    T::decode(bytes).map_err(|error| SdkError::Serialization(error.to_string()))
+}
+
+/// Opens the bounded metadata row, where sequence zero cannot collide with a message.
+async fn load_meta(
+    storage: &dyn UpdatesStorage,
+    scope: &EnvelopeSyncScope,
+    peer_id: i64,
+) -> Result<Option<HistoryMeta>> {
+    storage
+        .read_envelope_history_records(scope, peer_id, META_POSITION..=META_POSITION, 1, true)
+        .await?
+        .first()
+        .map(|row| decode(row))
+        .transpose()
+}
+
+/// Returns the annotation position used for monotonic merges.
+fn annotation_position(message: &StoredMessage) -> i64 {
+    message
+        .annotations
+        .as_ref()
+        .map_or(0, |annotations| annotations.as_of_conv_seq)
+}
+
+/// Preserves message identity and keeps the annotations with the newer conversation position.
+async fn upsert_message(
+    storage: &dyn UpdatesStorage,
+    scope: &EnvelopeSyncScope,
+    peer_id: i64,
+    position: i64,
+    mut message: StoredMessage,
+) -> Result<StoredMessage> {
+    let previous = storage
+        .read_envelope_history_records(scope, peer_id, position..=position, 1, true)
+        .await?;
+    if let Some(row) = previous.first() {
+        let saved: StoredMessage = decode(row)?;
+        if saved.key != message.key
+            || saved.envelope != message.envelope
+            || saved.date_ms != message.date_ms
+        {
+            return Err(invalid_page());
+        }
+        if annotation_position(&saved) > annotation_position(&message)
+            || (annotation_position(&saved) == annotation_position(&message)
+                && message.annotations.is_none())
+        {
+            message.annotations = saved.annotations;
+        }
+    }
+    storage
+        .save_envelope_history_record(scope, peer_id, position, &message.encode_to_vec())
+        .await?;
+    Ok(message)
+}
+
+/// Stages one verified push or bootstrap message without filling any intervening gap.
+pub(super) async fn apply_point(
+    storage: &dyn UpdatesStorage,
+    scope: &EnvelopeSyncScope,
+    peer_id: i64,
+    reader: i64,
+    message: &StoredMessage,
+) -> Result<()> {
+    if !storage.supports_envelope_history() {
+        return Ok(());
+    }
+    let conversation = message
+        .envelope
+        .as_ref()
+        .and_then(|envelope| envelope.conversation.as_ref())
+        .ok_or_else(invalid_page)?;
+    if private_peer(conversation, reader) != Some(peer_id) {
+        return Err(invalid_page());
+    }
+    let position = verified_position(message, conversation, reader)?;
+    let mut meta = load_meta(storage, scope, peer_id)
+        .await?
+        .unwrap_or_default();
+    upsert_message(storage, scope, peer_id, position, message.clone()).await?;
+    meta.extend(
+        position,
+        [Coverage {
+            first: position,
+            last: position,
+        }],
+    );
+    storage
+        .save_envelope_history_record(scope, peer_id, META_POSITION, &meta.encode_to_vec())
+        .await
+}
+
+pub(super) struct HistoryBatch<'a> {
+    scope: &'a EnvelopeSyncScope,
+    peer_id: i64,
+    spans: Vec<Coverage>,
+    pub page: MessagesGetHistoryResponse,
+}
+
+impl<'a> HistoryBatch<'a> {
+    /// Builds a batch only after the complete network page passes validation.
+    pub fn new(
+        scope: &'a EnvelopeSyncScope,
+        query: &HistoryQuery<'_>,
+        page: MessagesGetHistoryResponse,
+    ) -> Result<Self> {
+        let spans = query.verified_ranges(&page)?;
+        Ok(Self {
+            scope,
+            peer_id: query.peer_id,
+            spans,
+            page,
+        })
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
+#[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
+impl UpdatesWriteBatch for HistoryBatch<'_> {
+    /// Commits preserved message rows and coverage in one transaction without changing PTS or SEQ.
+    async fn apply(&mut self, storage: &dyn UpdatesStorage) -> Result<()> {
+        let mut meta = load_meta(storage, self.scope, self.peer_id)
+            .await?
+            .unwrap_or_default();
+        let mut messages = Vec::with_capacity(self.page.messages.len());
+        for message in std::mem::take(&mut self.page.messages) {
+            let position = message.key.as_ref().ok_or_else(invalid_page)?.conv_seq;
+            messages
+                .push(upsert_message(storage, self.scope, self.peer_id, position, message).await?);
+        }
+        meta.extend(self.page.top_conv_seq, std::mem::take(&mut self.spans));
+        storage
+            .save_envelope_history_record(
+                self.scope,
+                self.peer_id,
+                META_POSITION,
+                &meta.encode_to_vec(),
+            )
+            .await?;
+        self.page.messages = messages;
+        Ok(())
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+    use crate::updates::native_storage::RusqliteUpdatesStorage;
+    use im_protocol::protocol::{
+        ConversationKind, MessageAnnotations, MessageEnvelope, MessageKey,
+    };
+
+    const HEAD: i64 = (1 << 53) + 11;
+
+    /// Creates a typed fixture for the same authenticated reader and conversation.
+    fn message(position: i64, as_of: i64) -> StoredMessage {
+        StoredMessage {
+            key: Some(MessageKey {
+                conv_seq: position,
+                author_user_id: 3,
+                random_id: position,
+            }),
+            date_ms: 10,
+            envelope: Some(MessageEnvelope {
+                version: 1,
+                conversation: request().conversation,
+                random_id: position,
+                sender_user_id: 3,
+                payload: Some(message_envelope::Payload::Plain(Default::default())),
+                ..Default::default()
+            }),
+            annotations: Some(MessageAnnotations {
+                as_of_conv_seq: as_of,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+    }
+
+    /// Returns the default private history query for user 8.
+    fn request() -> MessagesGetHistoryRequest {
+        MessagesGetHistoryRequest {
+            conversation: Some(ConversationRef {
+                kind: ConversationKind::Dm as i32,
+                user_lo: 3,
+                user_hi: 8,
+                id: 0,
+            }),
+            limit: 2,
+            ..Default::default()
+        }
+    }
+
+    /// Creates an isolated SQLite cache and its authenticated scope.
+    fn cache() -> (RusqliteUpdatesStorage, EnvelopeSyncScope) {
+        (
+            RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap(),
+            EnvelopeSyncScope {
+                app_id: 91,
+                account_ref: "reader".into(),
+                device_ref: "device".into(),
+            },
+        )
+    }
+
+    /// An after page only verifies the gap through the furthest returned sequence.
+    #[tokio::test]
+    async fn should_reuse_a_sparse_forward_range_without_hiding_a_later_gap() {
+        let (store, scope) = cache();
+        let request = MessagesGetHistoryRequest {
+            after_conv_seq: HEAD - 8,
+            ..request()
+        };
+        let forward = HistoryQuery::new(&request, 8).unwrap();
+        let messages = vec![message(HEAD - 3, 0), message(HEAD - 5, 0)];
+        let page = MessagesGetHistoryResponse {
+            messages: messages.clone(),
+            top_conv_seq: HEAD,
+            ..Default::default()
+        };
+        let mut batch = HistoryBatch::new(&scope, &forward, page).unwrap();
+        assert!(store.try_commit_batch(&mut batch).await.unwrap());
+        assert_eq!(
+            forward
+                .read(&store, &scope)
+                .await
+                .unwrap()
+                .unwrap()
+                .messages,
+            messages
+        );
+        let around = MessagesGetHistoryRequest {
+            after_conv_seq: 0,
+            around_conv_seq: HEAD - 4,
+            ..request
+        };
+        let around = HistoryQuery::new(&around, 8).unwrap();
+        assert_eq!(
+            around.read(&store, &scope).await.unwrap().unwrap().messages,
+            messages
+        );
+        let latest = MessagesGetHistoryRequest {
+            limit: 1,
+            ..self::request()
+        };
+        assert!(HistoryQuery::new(&latest, 8)
+            .unwrap()
+            .read(&store, &scope)
+            .await
+            .unwrap()
+            .is_none());
+        let beyond = MessagesGetHistoryRequest {
+            after_conv_seq: i64::MAX,
+            ..latest
+        };
+        assert!(HistoryQuery::new(&beyond, 8)
+            .unwrap()
+            .read(&store, &scope)
+            .await
+            .unwrap()
+            .unwrap()
+            .messages
+            .is_empty());
+    }
+
+    /// Rejects foreign or unordered pages and rolls back a conflicting immutable message.
+    #[tokio::test]
+    async fn should_reject_invalid_pages_and_preserve_newer_annotations() {
+        let (store, scope) = cache();
+        let request = request();
+        let query = HistoryQuery::new(&request, 8).unwrap();
+        let newest = message(HEAD - 1, HEAD + 10);
+        apply_point(&store, &scope, 3, 8, &newest).await.unwrap();
+        let mut wrong = message(HEAD, 0);
+        wrong.out = true;
+        for messages in [vec![wrong], vec![newest.clone(), message(HEAD, 0)]] {
+            let page = MessagesGetHistoryResponse {
+                messages,
+                top_conv_seq: HEAD,
+                ..Default::default()
+            };
+            assert!(HistoryBatch::new(&scope, &query, page).is_err());
+        }
+        let mut changed = newest.clone();
+        changed.date_ms += 1;
+        let page = |older| MessagesGetHistoryResponse {
+            messages: vec![message(HEAD, 0), older],
+            top_conv_seq: HEAD,
+            ..Default::default()
+        };
+        let mut invalid = HistoryBatch::new(&scope, &query, page(changed)).unwrap();
+        assert!(store.try_commit_batch(&mut invalid).await.is_err());
+        assert!(store
+            .read_envelope_history_records(&scope, 3, HEAD..=HEAD, 1, true)
+            .await
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            load_meta(&store, &scope, 3).await.unwrap().unwrap().head,
+            HEAD - 1
+        );
+
+        let mut older_annotations =
+            HistoryBatch::new(&scope, &query, page(message(HEAD - 1, 0))).unwrap();
+        assert!(store
+            .try_commit_batch(&mut older_annotations)
+            .await
+            .unwrap());
+        assert_eq!(older_annotations.page.messages[1], newest);
+        assert_eq!(
+            query.read(&store, &scope).await.unwrap().unwrap().messages[1],
+            newest
+        );
+    }
+}

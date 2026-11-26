@@ -6,6 +6,7 @@
 use super::config::UpdatesConfig;
 use super::dialog_pin;
 use super::dialog_snapshot;
+use super::envelope_history::{HistoryBatch, HistoryQuery};
 use super::envelope_sync;
 use super::pending_queue::PendingUpdateQueue;
 use super::storage::{UpdatesStorage, UpdatesWriteBatch};
@@ -23,9 +24,10 @@ use im_protocol::protocol::encrypted_message;
 use im_protocol::protocol::{
     channel_messages_filter, input_channel, uk_update, uk_updates, updates_difference, ApiMethodId,
     ChannelMessagesFilter, ChannelMessagesFilterEmptyCtor, InputChannel, InputChannelCtor,
-    MessagesGetDialogsRequest, MessagesGetDialogsResponse, MessagesReceivedQueueRequest,
-    StateEntry, UkUpdate, UkUpdates, UpdateShortChatMessageCtor, UpdateShortMessageCtor,
-    UpdatesDifference, UpdatesGetChannelDifferenceRequest, UpdatesGetChannelDifferenceResponse,
+    MessagesGetDialogsRequest, MessagesGetDialogsResponse, MessagesGetHistoryRequest,
+    MessagesGetHistoryResponse, MessagesReceivedQueueRequest, StateEntry, UkUpdate, UkUpdates,
+    UpdateShortChatMessageCtor, UpdateShortMessageCtor, UpdatesDifference,
+    UpdatesGetChannelDifferenceRequest, UpdatesGetChannelDifferenceResponse,
     UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse, UpdatesGetStateRequest,
     UpdatesGetStateResponse,
 };
@@ -542,6 +544,73 @@ impl UpdatesSyncManager {
             ));
         }
         Ok(scope)
+    }
+
+    /// Reads verified canonical history and caches a network page when coverage is insufficient.
+    pub(crate) async fn read_envelope_history(
+        &self,
+        request: &MessagesGetHistoryRequest,
+    ) -> Result<MessagesGetHistoryResponse, SdkError> {
+        let Some((scope, owner_id)) = self.envelope_dialog_owner()? else {
+            return Err(SdkError::Config(
+                "canonical history requires an authenticated Wire2 account".into(),
+            ));
+        };
+        let query = HistoryQuery::new(request, owner_id)?;
+        if !self.storage.supports_envelope_history() {
+            return Err(SdkError::Config(
+                "storage does not support envelope history".into(),
+            ));
+        }
+        {
+            let _commit = self.account_commit.lock().await;
+            self.check_transport_scope(Some(&scope))?;
+            if self
+                .storage
+                .get_envelope_dialog_record(&scope, dialog_snapshot::PROGRESS_KEY)
+                .await?
+                .is_none()
+            {
+                return Err(SdkError::Config(
+                    "initialize Wire2 account sync before reading history".into(),
+                ));
+            }
+            let cached = query.read(self.storage.as_ref(), &scope).await?;
+            self.check_transport_scope(Some(&scope))?;
+            if let Some(page) = cached {
+                debug!(
+                    app_id = scope.app_id,
+                    count = page.messages.len(),
+                    "read cached Wire2 private history"
+                );
+                return Ok(page);
+            }
+        }
+
+        let bytes = self
+            .rpc
+            .call_with_response(
+                ApiMethodId::ApiMessagesGethistory as i32,
+                request.encode_to_vec(),
+            )
+            .await?;
+        let page = MessagesGetHistoryResponse::decode(bytes.as_slice())
+            .map_err(|error| SdkError::Serialization(error.to_string()))?;
+        let mut batch = HistoryBatch::new(&scope, &query, page)?;
+        let _commit = self.account_commit.lock().await;
+        self.check_transport_scope(Some(&scope))?;
+        if !self.storage.try_commit_batch(&mut batch).await? {
+            return Err(SdkError::InternalError(
+                "Wire2 history requires atomic updates storage".into(),
+            ));
+        }
+        self.check_transport_scope(Some(&scope))?;
+        debug!(
+            app_id = scope.app_id,
+            count = batch.page.messages.len(),
+            "committed Wire2 private history"
+        );
+        Ok(batch.page)
     }
 
     /// Projects the authenticated device's Wire2 state over its cached conversation.

@@ -384,6 +384,96 @@ async fn should_reopen_a_wasm_snapshot_with_independent_device_cursors() {
     assert_eq!(reopened.get_channel_pts(301).await.unwrap(), 42);
 }
 
+/// Reopens canonical history rows after upgrading a format-5 snapshot containing a dialog.
+#[wasm_bindgen_test]
+async fn should_reopen_wasm_history_after_format_five_upgrade() {
+    use std::collections::HashMap;
+
+    let name = "mp-wasm-history-v5.db";
+    let app_id = 91;
+    let control = open_fixture_db("mp-wasm-history-v5.db.app_91");
+    let scope = EnvelopeSyncScope {
+        app_id,
+        account_ref: "account-1".into(),
+        device_ref: "device-1".into(),
+    };
+    let position = (1_i64 << 53) + 7;
+    let cursor = LocalUpdatesState {
+        app_id,
+        pts: position - 1,
+        ..Default::default()
+    };
+    let dialog = EnvelopeDialogRecord {
+        pts: cursor.pts,
+        item: Some(DialogItem {
+            top_conv_seq: position,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let format_five = (
+        cursor,
+        HashMap::from([(scope.clone(), cursor)]),
+        HashMap::<EnvelopeSyncScope, HashMap<String, Vec<u8>>>::new(),
+        HashMap::from([(
+            scope.clone(),
+            HashMap::from([(2_i64, dialog.encode_to_vec())]),
+        )]),
+    );
+    let bytes =
+        bincode::serialize(&(format_five, [0_u64; 10], 0_i64, 3_i32, Option::<i64>::None)).unwrap();
+    execute_sql(&control, &format!(
+        "CREATE TABLE wasm_updates_snapshot (id INTEGER PRIMARY KEY, state_blob BLOB NOT NULL, updated_at INTEGER NOT NULL DEFAULT 0, state_format INTEGER NOT NULL DEFAULT 1);
+         INSERT INTO wasm_updates_snapshot (id, state_blob, state_format) VALUES (1, X'{}', 5);",
+        hex::encode(bytes),
+    ));
+    let storage = WasmUpdatesStorage::open_sync_with_app_id(name, app_id).unwrap();
+    for (seq, payload) in [
+        (0, b"coverage".as_slice()),
+        (position, b"older"),
+        (position + 1, b"newer"),
+    ] {
+        storage
+            .save_envelope_history_record(&scope, 2, seq, payload)
+            .await
+            .unwrap();
+    }
+    drop(storage);
+
+    let reopened = WasmUpdatesStorage::open_sync_with_app_id(name, app_id).unwrap();
+    assert_eq!(
+        reopened.get_envelope_sync_state(&scope).await.unwrap(),
+        Some(cursor)
+    );
+    assert_eq!(
+        reopened.list_envelope_dialog_records(&scope).await.unwrap(),
+        [dialog]
+    );
+    assert_eq!(
+        reopened
+            .read_envelope_history_records(&scope, 2, 0..=0, 1, true)
+            .await
+            .unwrap(),
+        [b"coverage"]
+    );
+    assert_eq!(
+        reopened
+            .read_envelope_history_records(&scope, 2, position..=i64::MAX, 2, false)
+            .await
+            .unwrap(),
+        [b"newer", b"older"]
+    );
+    let other = EnvelopeSyncScope {
+        device_ref: "device-2".into(),
+        ..scope
+    };
+    assert!(reopened
+        .read_envelope_history_records(&other, 2, 0..=i64::MAX, 3, true)
+        .await
+        .unwrap()
+        .is_empty());
+}
+
 /// Reopens a scoped dialog after upgrading a format-4 snapshot containing a state entry.
 #[wasm_bindgen_test]
 async fn should_reopen_a_wasm_dialog_record_after_format_four_upgrade() {

@@ -6,9 +6,10 @@ use im_protocol::protocol::{
     api_response, message_content, message_envelope, peer, uk_message, uk_update, uk_updates,
     updates_difference, updates_state, ApiError, ApiMethodId, ApiResponse, ConversationKind,
     ConversationPolicy, ConversationRef, DialogCtor, DialogItem, DialogPinnedState, MessageContent,
-    MessageEnvelope, MessageKey, MessageZymixCtor, MessagesGetDialogsResponse, Peer, PeerUserCtor,
-    StateEntry, StoredMessage, SyncState, TextContent, UkMessage, UkUpdate, UkUpdates,
-    UpdateMessageCtor, UpdateStateCtor, UpdatesCtor, UpdatesDifference, UpdatesDifferenceCtor,
+    MessageEnvelope, MessageKey, MessageZymixCtor, MessagesGetDialogsResponse,
+    MessagesGetHistoryRequest, MessagesGetHistoryResponse, Peer, PeerUserCtor, StateEntry,
+    StoredMessage, SyncState, TextContent, UkMessage, UkUpdate, UkUpdates, UpdateMessageCtor,
+    UpdateStateCtor, UpdatesCtor, UpdatesDifference, UpdatesDifferenceCtor,
     UpdatesDifferenceEmptyCtor, UpdatesDifferenceSliceCtor, UpdatesGetDifferenceRequest,
     UpdatesGetDifferenceResponse, UpdatesGetStateResponse, UpdatesState, UpdatesStateCtor,
 };
@@ -62,6 +63,7 @@ enum FixturePage {
     DialogSnapshotAuto,
     DialogSnapshotResume,
     DialogSnapshotRace,
+    CanonicalHistory,
     InvalidStateQueue,
     CoalescedStateQueue,
     MissingCursor,
@@ -227,6 +229,24 @@ fn legacy_projection() -> UpdatesState {
 
 /// Encodes the fixture state and one ordinary message using the server's legacy projection and v2 fields.
 fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: FixturePage) -> Vec<u8> {
+    if method == ApiMethodId::ApiMessagesGethistory as i32 {
+        assert!(negotiated && matches!(page, FixturePage::CanonicalHistory));
+        let Some(uk_update::Kind::UpdateMessage(update)) = plain_dm_update(baseline.pts).kind
+        else {
+            unreachable!();
+        };
+        return MessagesGetHistoryResponse {
+            messages: vec![update.message.unwrap()],
+            users: vec![im_protocol::protocol::User {
+                kind: Some(im_protocol::protocol::user::Kind::UserEmpty(
+                    im_protocol::protocol::UserEmptyCtor { id: 3301 },
+                )),
+            }],
+            top_conv_seq: WIDE_CONVERSATION_SEQ + 1,
+            ..Default::default()
+        }
+        .encode_to_vec();
+    }
     if method == ApiMethodId::ApiUpdatesGetstate as i32 {
         assert!(
             !matches!(page, FixturePage::Resumed),
@@ -319,6 +339,7 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
             | FixturePage::DialogSnapshotAuto
             | FixturePage::DialogSnapshotResume
             | FixturePage::DialogSnapshotRace
+            | FixturePage::CanonicalHistory
     ) {
         return UpdatesGetDifferenceResponse {
             result: Some(UpdatesDifference {
@@ -479,6 +500,7 @@ async fn serve_ws_with_continuation(
     let mut last_sync_state = baseline.clone();
     let mut sent_snapshot_race = false;
     let mut sent_continuation_error = false;
+    let mut served_history = false;
     while let Some(Ok(WsMessage::Binary(frame))) = socket.next().await {
         let (event, frames) = endpoint
             .on_frame(&frame, im_protocol::wire2::channel::now_us())
@@ -576,6 +598,12 @@ async fn serve_ws_with_continuation(
                         }
                         needs_baseline =
                             matches!(page, FixturePage::Reauthorized) && !established_baseline;
+                    } else if method_id == ApiMethodId::ApiMessagesGethistory as i32 {
+                        assert!(!served_history, "covered history must be read from storage");
+                        served_history = true;
+                        let history =
+                            MessagesGetHistoryRequest::decode(request.params.as_slice()).unwrap();
+                        assert_eq!(history.before_conv_seq, WIDE_CONVERSATION_SEQ + 1);
                     } else if method_id == ApiMethodId::ApiUpdatesGetstate as i32 {
                         assert!(!established_baseline);
                         established_baseline = true;
@@ -1390,6 +1418,112 @@ async fn should_initialize_a_pre_authenticated_wire2_cursor_when_the_sdk_api_syn
     result.unwrap();
     assert_eq!(request.from_state, Some(wide_baseline()));
     assert!(storage.message_exists(1, 8801, 601).await.unwrap());
+}
+
+/// Reopens a cache for a narrower Wire2 page while the server accepts only one history RPC.
+async fn check_persisted_canonical_history(open: impl Fn(&str) -> Arc<dyn UpdatesStorage>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (observed, _difference) = oneshot::channel();
+    let server = tokio::spawn(serve_ws(
+        listener,
+        true,
+        FixturePage::CanonicalHistory,
+        wide_baseline(),
+        observed,
+    ));
+    let runtime = connect_fixture_client(url, DEVICE_KEY).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("updates.db");
+    let path = path.to_str().unwrap();
+    let attach = |store: Arc<dyn UpdatesStorage>| {
+        SdkApi::with_updates_runtime(
+            store,
+            Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime)),
+            &UpdatesConfig {
+                current_user_id: Some(8801),
+                ..Default::default()
+            },
+        )
+        .with_app_id(91)
+    };
+    let storage = open(path);
+    let api = attach(storage.clone());
+    runtime.start_receive_loop();
+    api.trigger_updates_sync_once().await.unwrap();
+    let request = MessagesGetHistoryRequest {
+        conversation: Some(ConversationRef {
+            kind: ConversationKind::Dm as i32,
+            user_lo: 3301,
+            user_hi: 8801,
+            ..Default::default()
+        }),
+        before_conv_seq: WIDE_CONVERSATION_SEQ + 1,
+        limit: 2,
+        ..Default::default()
+    };
+    let scope = scope_for_key(&DEVICE_KEY);
+    let cursor = storage.get_envelope_sync_state(&scope).await.unwrap();
+    let page = api.get_envelope_history(request.clone()).await.unwrap();
+    assert_eq!(page.messages.len(), 1);
+    assert_eq!(
+        page.messages[0].key.as_ref().unwrap().conv_seq,
+        WIDE_CONVERSATION_SEQ
+    );
+    drop(api);
+    drop(storage);
+    let storage = open(path);
+    let covered = attach(storage.clone())
+        .get_envelope_history(MessagesGetHistoryRequest {
+            limit: 1,
+            ..request
+        })
+        .await
+        .unwrap();
+    assert_eq!(covered, page);
+    assert_eq!(
+        storage.get_envelope_sync_state(&scope).await.unwrap(),
+        cursor
+    );
+    for other in [
+        EnvelopeSyncScope {
+            account_ref: "other-account".into(),
+            ..scope.clone()
+        },
+        scope_for_key(&[0x61; 32]),
+    ] {
+        assert!(storage
+            .read_envelope_history_records(&other, 3301, 0..=i64::MAX, 10, false)
+            .await
+            .unwrap()
+            .is_empty());
+    }
+    assert!(!storage
+        .message_exists(1, 3301, WIDE_CONVERSATION_SEQ)
+        .await
+        .unwrap());
+    runtime.disconnect().await.unwrap();
+    server.abort();
+}
+
+/// SQLite retains verified Wire2 coverage after reopening its migrated database.
+#[tokio::test]
+async fn should_reuse_verified_canonical_history_without_a_second_rpc() {
+    check_persisted_canonical_history(|path| {
+        Arc::new(RusqliteUpdatesStorage::open_with_app_id(path, 91).unwrap())
+    })
+    .await;
+}
+
+/// The default native Redb backend persists the same scoped timeline and anchor.
+#[tokio::test]
+async fn should_reopen_redb_canonical_history_without_a_second_rpc() {
+    use mp_sdk_core::updates::redb_storage::RedbUpdatesStorage;
+
+    check_persisted_canonical_history(|path| {
+        Arc::new(RedbUpdatesStorage::open_with_app_id(path, 91).unwrap())
+    })
+    .await;
 }
 
 /// Publishes the first page before the automatic continuation becomes available.

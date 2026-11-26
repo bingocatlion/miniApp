@@ -60,6 +60,11 @@ impl MigrationManager {
             description: "Authenticated Wire2 dialog cache",
             up_sql: include_str!("../migrations/v007_envelope_dialog_records.sql"),
         });
+        self.migrations.push(Migration {
+            version: 8,
+            description: "Authenticated Wire2 canonical history cache",
+            up_sql: include_str!("../migrations/v008_envelope_history_records.sql"),
+        });
     }
 
     /// 执行所有待执行的迁移

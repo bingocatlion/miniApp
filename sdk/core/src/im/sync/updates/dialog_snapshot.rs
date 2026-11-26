@@ -1,33 +1,18 @@
 //! Scoped dialog bootstrap and merge with the live canonical account stream.
 
 use super::dialog_pin::{self, USER_PEER_TYPE};
+use super::envelope_history;
+use super::envelope_sync::private_peer;
 use super::storage::{Result, UpdatesStorage, UpdatesWriteBatch};
 use super::types::{EnvelopeDialogRecord, LocalDialog, LocalMessage, SdkUpdate};
 use crate::errors::SdkError;
 use crate::wire2_config::EnvelopeSyncScope;
 use im_protocol::protocol::{
-    ConversationKind, ConversationPolicy, ConversationRef, DialogItem, MessagesGetDialogsResponse,
-    StoredMessage,
+    ConversationPolicy, DialogItem, MessagesGetDialogsResponse, StoredMessage,
 };
 
 pub(super) const PROGRESS_KEY: i64 = 0;
 pub(super) const PAGE_SIZE: i32 = 20;
-
-/// Returns the other participant only for a canonical private dialog owned by this account.
-fn private_peer(conversation: &ConversationRef, owner_id: i64) -> Option<i64> {
-    if conversation.kind != ConversationKind::Dm as i32
-        || conversation.id != 0
-        || conversation.user_lo <= 0
-        || conversation.user_hi < conversation.user_lo
-    {
-        return None;
-    }
-    match owner_id {
-        id if id == conversation.user_lo => Some(conversation.user_hi),
-        id if id == conversation.user_hi => Some(conversation.user_lo),
-        _ => None,
-    }
-}
 
 /// Projects the canonical cache without copying its sequence into the legacy message keyspace.
 pub(super) fn local_dialog(
@@ -160,6 +145,10 @@ impl UpdatesWriteBatch for SnapshotBatch<'_> {
                     "duplicate Wire2 dialog in snapshot".into(),
                 ));
             }
+            if let Some(top) = item.top_message.as_ref() {
+                envelope_history::apply_point(storage, self.scope, peer_id, self.owner_id, top)
+                    .await?;
+            }
             let mut pts = state.pts;
             let mut seq = state.seq;
             if let Some(old) = storage
@@ -215,6 +204,17 @@ pub(super) async fn apply_message(
     if !storage.supports_envelope_dialogs() {
         return Ok(());
     }
+    let reader = if stored.out {
+        message.from_id
+    } else {
+        stored
+            .envelope
+            .as_ref()
+            .and_then(|envelope| envelope.conversation.as_ref())
+            .and_then(|conversation| private_peer(conversation, message.from_id))
+            .ok_or_else(|| SdkError::Serialization("invalid Wire2 private message reader".into()))?
+    };
+    envelope_history::apply_point(storage, scope, message.peer_id, reader, stored).await?;
     let mut record = storage
         .get_envelope_dialog_record(scope, message.peer_id)
         .await?

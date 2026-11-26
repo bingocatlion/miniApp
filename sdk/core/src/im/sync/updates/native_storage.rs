@@ -583,6 +583,64 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         Ok(())
     }
 
+    /// Uses the scoped primary key for ordered history range reads.
+    fn supports_envelope_history(&self) -> bool {
+        true
+    }
+
+    /// Reads a bounded canonical range from the current SQLite transaction view.
+    async fn read_envelope_history_records(
+        &self,
+        scope: &EnvelopeSyncScope,
+        peer_id: i64,
+        positions: std::ops::RangeInclusive<i64>,
+        limit: usize,
+        ascending: bool,
+    ) -> Result<Vec<Vec<u8>>> {
+        scope.validate(self.app_id)?;
+        let order = if ascending { "ASC" } else { "DESC" };
+        let sql = format!(
+            "SELECT payload FROM envelope_history_records
+            WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3 AND peer_id = ?4
+            AND conv_seq BETWEEN ?5 AND ?6 ORDER BY conv_seq {order} LIMIT ?7"
+        );
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare_cached(&sql).map_err(sql_err)?;
+        let rows = stmt
+            .query_map(
+                params![
+                    self.app_id,
+                    scope.account_ref,
+                    scope.device_ref,
+                    peer_id,
+                    positions.start(),
+                    positions.end(),
+                    i64::try_from(limit).unwrap_or(i64::MAX)
+                ],
+                |row| row.get(0),
+            )
+            .map_err(sql_err)?;
+        rows.map(|row| row.map_err(sql_err)).collect()
+    }
+
+    /// Writes a message or range metadata through the current SQLite batch.
+    async fn save_envelope_history_record(
+        &self,
+        scope: &EnvelopeSyncScope,
+        peer_id: i64,
+        position: i64,
+        payload: &[u8],
+    ) -> Result<()> {
+        scope.validate(self.app_id)?;
+        self.conn.lock().execute(
+            "INSERT INTO envelope_history_records (app_id, account_ref, device_ref, peer_id, conv_seq, payload)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(app_id, account_ref, device_ref, peer_id, conv_seq) DO UPDATE SET payload = excluded.payload",
+            params![self.app_id, scope.account_ref, scope.device_ref, peer_id, position, payload],
+        ).map_err(sql_err)?;
+        Ok(())
+    }
+
     async fn get_channel_pts(&self, channel_id: i64) -> Result<i32> {
         let conn = self.conn.lock();
         let pts = conn
@@ -2993,13 +3051,13 @@ mod tests {
             .get_schema_version()
             .await
             .expect("load schema version");
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
 
         let conn = rusqlite::Connection::open(db_path_str.as_str()).expect("reopen migrated db");
         let pragma_user_version: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("check pragma user_version");
-        assert_eq!(pragma_user_version, 7);
+        assert_eq!(pragma_user_version, 8);
         let has_messages_app_id: i32 = conn
             .query_row(
                 "SELECT COUNT(*) FROM pragma_table_info('messages') WHERE name = 'app_id'",

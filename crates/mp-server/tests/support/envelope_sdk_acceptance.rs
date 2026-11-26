@@ -268,6 +268,14 @@ async fn check_canonical_history(
     };
     assert_eq!(older.key.as_ref().unwrap().conv_seq, online_seq);
     assert!(!older.out);
+    assert_eq!(
+        fresh
+            .api
+            .get_envelope_history(history_request.clone())
+            .await
+            .unwrap(),
+        history
+    );
 
     let positions = |page: &MessagesGetHistoryResponse| {
         page.messages
@@ -282,8 +290,9 @@ async fn check_canonical_history(
         (online_seq, 0, 0, 1, vec![]),
         (0, i64::MAX, 0, 1, vec![]),
     ] {
-        let page = account
-            .messages_get_history(MessagesGetHistoryRequest {
+        let page = fresh
+            .api
+            .get_envelope_history(MessagesGetHistoryRequest {
                 conversation: conversation.clone(),
                 before_conv_seq: before,
                 after_conv_seq: after,

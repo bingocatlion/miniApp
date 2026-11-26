@@ -16,7 +16,7 @@ use futures::FutureExt;
 use im_protocol::protocol::StateEntry;
 use prost::Message;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 #[cfg(feature = "sqlite")]
@@ -31,6 +31,8 @@ const SNAPSHOT_FORMAT_SCOPED: i64 = 3;
 const SNAPSHOT_FORMAT_STATE_ENTRIES: i64 = 4;
 #[cfg(feature = "sqlite")]
 const SNAPSHOT_FORMAT_DIALOG_RECORDS: i64 = 5;
+#[cfg(feature = "sqlite")]
+const SNAPSHOT_FORMAT_HISTORY: i64 = 6;
 #[cfg(feature = "sqlite")]
 const DEFAULT_DB_NAME: &str = "mp_updates.db";
 const WASM_UPDATES_SCHEMA_V1: i32 = 1;
@@ -72,6 +74,7 @@ struct ScopedUpdatesState {
     envelope: HashMap<EnvelopeSyncScope, LocalUpdatesState>,
     state_entries: HashMap<EnvelopeSyncScope, HashMap<String, Vec<u8>>>,
     dialog_records: HashMap<EnvelopeSyncScope, HashMap<i64, Vec<u8>>>,
+    history_records: HashMap<(EnvelopeSyncScope, i64), BTreeMap<i64, Vec<u8>>>,
 }
 
 /// Account cursor representation written by snapshot format 3.
@@ -89,6 +92,16 @@ struct ScopedUpdatesStateV4 {
     legacy: LocalUpdatesState,
     envelope: HashMap<EnvelopeSyncScope, LocalUpdatesState>,
     state_entries: HashMap<EnvelopeSyncScope, HashMap<String, Vec<u8>>>,
+}
+
+/// Snapshot format 5 includes dialogs and progress but no history ranges.
+#[cfg(feature = "sqlite")]
+#[derive(Deserialize)]
+struct ScopedUpdatesStateV5 {
+    legacy: LocalUpdatesState,
+    envelope: HashMap<EnvelopeSyncScope, LocalUpdatesState>,
+    state_entries: HashMap<EnvelopeSyncScope, HashMap<String, Vec<u8>>>,
+    dialog_records: HashMap<EnvelopeSyncScope, HashMap<i64, Vec<u8>>>,
 }
 
 #[cfg(feature = "sqlite")]
@@ -490,7 +503,19 @@ impl WasmUpdatesStorage {
                         ..Default::default()
                     })
                 }),
-                SNAPSHOT_FORMAT_DIALOG_RECORDS => bincode::deserialize::<WasmStorageState>(&blob),
+                SNAPSHOT_FORMAT_DIALOG_RECORDS => bincode::deserialize::<
+                    WasmStorageState<ScopedUpdatesStateV5>,
+                >(&blob)
+                .map(|state| {
+                    state.map_account_state(|old| ScopedUpdatesState {
+                        legacy: old.legacy,
+                        envelope: old.envelope,
+                        state_entries: old.state_entries,
+                        dialog_records: old.dialog_records,
+                        ..Default::default()
+                    })
+                }),
+                SNAPSHOT_FORMAT_HISTORY => bincode::deserialize::<WasmStorageState>(&blob),
                 _ => {
                     return Err(SdkError::InternalError(format!(
                         "unsupported wasm updates snapshot format {format}"
@@ -531,7 +556,7 @@ impl WasmUpdatesStorage {
             Self::bind_int64(stmt, 1, SNAPSHOT_ROW_ID)?;
             Self::bind_blob(stmt, 2, encoded.as_slice())?;
             Self::bind_int64(stmt, 3, now_seconds())?;
-            Self::bind_int64(stmt, 4, SNAPSHOT_FORMAT_DIALOG_RECORDS)?;
+            Self::bind_int64(stmt, 4, SNAPSHOT_FORMAT_HISTORY)?;
             let _ = Self::step(db, stmt)?;
             Ok(())
         })();
@@ -784,6 +809,79 @@ impl UpdatesStorage for WasmUpdatesStorage {
                 records.remove(&peer_id);
                 if records.is_empty() {
                     state.updates_state.dialog_records.remove(scope);
+                }
+            }
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    /// Uses the same atomic snapshot for canonical messages and verified ranges.
+    fn supports_envelope_history(&self) -> bool {
+        true
+    }
+
+    /// Reads only the requested sequence interval from the ordered history map.
+    async fn read_envelope_history_records(
+        &self,
+        scope: &EnvelopeSyncScope,
+        peer_id: i64,
+        positions: std::ops::RangeInclusive<i64>,
+        limit: usize,
+        ascending: bool,
+    ) -> Result<Vec<Vec<u8>>> {
+        scope.validate(self.app_id)?;
+        if positions.is_empty() {
+            return Ok(Vec::new());
+        }
+        let state = self.state.lock();
+        let Some(records) = state
+            .updates_state
+            .history_records
+            .get(&(scope.clone(), peer_id))
+        else {
+            return Ok(Vec::new());
+        };
+        let rows = records.range(positions);
+        if ascending {
+            Ok(rows
+                .take(limit)
+                .map(|(_, payload)| payload.clone())
+                .collect())
+        } else {
+            Ok(rows
+                .rev()
+                .take(limit)
+                .map(|(_, payload)| payload.clone())
+                .collect())
+        }
+    }
+
+    /// Stages a canonical row and restores its previous state on persistence failure.
+    async fn save_envelope_history_record(
+        &self,
+        scope: &EnvelopeSyncScope,
+        peer_id: i64,
+        position: i64,
+        payload: &[u8],
+    ) -> Result<()> {
+        scope.validate(self.app_id)?;
+        let key = (scope.clone(), peer_id);
+        let mut state = self.state.lock();
+        let histories = &mut state.updates_state.history_records;
+        let previous = histories
+            .entry(key.clone())
+            .or_default()
+            .insert(position, payload.to_vec());
+        if let Err(error) = self.persist_locked(&state) {
+            let histories = &mut state.updates_state.history_records;
+            let records = histories.get_mut(&key).expect("history row was staged");
+            if let Some(previous) = previous {
+                records.insert(position, previous);
+            } else {
+                records.remove(&position);
+                if records.is_empty() {
+                    histories.remove(&key);
                 }
             }
             return Err(error);

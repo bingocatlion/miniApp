@@ -9,6 +9,7 @@ use crate::wire2_config::EnvelopeSyncScope;
 use async_trait::async_trait;
 use im_protocol::protocol::StateEntry;
 use prost::Message;
+use std::ops::RangeInclusive;
 
 pub type Result<T> = std::result::Result<T, SdkError>;
 
@@ -142,6 +143,38 @@ pub trait UpdatesStorage: Send + Sync {
     ) -> Result<()> {
         Err(SdkError::Config(
             "storage does not support envelope dialog records".into(),
+        ))
+    }
+
+    /// Indicates that Wire2 history records can participate in an account batch.
+    fn supports_envelope_history(&self) -> bool {
+        false
+    }
+
+    /// Reads bounded history rows in sequence order. Sequence zero holds coverage metadata.
+    async fn read_envelope_history_records(
+        &self,
+        _scope: &EnvelopeSyncScope,
+        _peer_id: i64,
+        _positions: RangeInclusive<i64>,
+        _limit: usize,
+        _ascending: bool,
+    ) -> Result<Vec<Vec<u8>>> {
+        Err(SdkError::Config(
+            "storage does not support envelope history".into(),
+        ))
+    }
+
+    /// Writes one canonical history record within an atomic updates batch.
+    async fn save_envelope_history_record(
+        &self,
+        _scope: &EnvelopeSyncScope,
+        _peer_id: i64,
+        _position: i64,
+        _payload: &[u8],
+    ) -> Result<()> {
+        Err(SdkError::Config(
+            "storage does not support envelope history".into(),
         ))
     }
 

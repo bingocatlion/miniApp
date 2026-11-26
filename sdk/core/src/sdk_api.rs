@@ -1370,6 +1370,18 @@ impl SdkApi {
             .await
     }
 
+    /// Reads canonical PLAIN private history after the account's first Wire2 sync.
+    /// Uses verified local coverage when available. Uncovered pages are fetched and committed.
+    pub async fn get_envelope_history(
+        &self,
+        request: MessagesGetHistoryRequest,
+    ) -> std::result::Result<MessagesGetHistoryResponse, SdkError> {
+        let manager = self.updates_sync_manager.as_ref().ok_or_else(|| {
+            SdkError::Config("canonical history requires the updates runtime".into())
+        })?;
+        manager.read_envelope_history(&request).await
+    }
+
     /// 向上加载会话历史（§2.3.5）
     pub async fn get_messages_backward(
         &self,

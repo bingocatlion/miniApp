@@ -5,9 +5,9 @@ use crate::errors::SdkError;
 use crate::update_state::UpdatesStateSnapshot;
 use im_protocol::protocol::{
     message_content, message_envelope, peer, uk_message, uk_update, uk_updates, updates_difference,
-    updates_state, Chat, ConversationKind, MessageCtor, Peer, PeerUserCtor, StateEntry,
-    StoredMessage, SyncState, UkMessage, UkUpdates, UpdatesDifference, UpdatesGetStateResponse,
-    User,
+    updates_state, Chat, ConversationKind, ConversationRef, MessageCtor, Peer, PeerUserCtor,
+    StateEntry, StoredMessage, SyncState, UkMessage, UkUpdates, UpdatesDifference,
+    UpdatesGetStateResponse, User,
 };
 
 /// Encodes all account positions for the current Wire2 difference request.
@@ -301,6 +301,22 @@ fn decode_canonical_message(
     })
 }
 
+/// Returns the other participant for a private conversation with a canonical identity.
+pub(super) fn private_peer(conversation: &ConversationRef, owner_id: i64) -> Option<i64> {
+    if conversation.kind != ConversationKind::Dm as i32
+        || conversation.id != 0
+        || conversation.user_lo <= 0
+        || conversation.user_hi < conversation.user_lo
+    {
+        return None;
+    }
+    match owner_id {
+        id if id == conversation.user_lo => Some(conversation.user_hi),
+        id if id == conversation.user_hi => Some(conversation.user_lo),
+        _ => None,
+    }
+}
+
 /// Maps the canonical DM's reader and author to the SDK's local dialog coordinates.
 fn decode_dm_text(
     stored: &StoredMessage,
@@ -312,10 +328,6 @@ fn decode_dm_text(
     let conversation = envelope.conversation.as_ref()?;
     let author = envelope.sender_user_id;
     if envelope.version != 1
-        || conversation.kind != ConversationKind::Dm as i32
-        || conversation.id != 0
-        || conversation.user_lo <= 0
-        || conversation.user_hi < conversation.user_lo
         || key.conv_seq <= 0
         || key.author_user_id != author
         || key.random_id == 0
@@ -332,11 +344,7 @@ fn decode_dm_text(
     {
         return None;
     }
-    let other = match author {
-        user if user == conversation.user_lo => conversation.user_hi,
-        user if user == conversation.user_hi => conversation.user_lo,
-        _ => return None,
-    };
+    let other = private_peer(conversation, author)?;
     let (reader, peer_id) = if stored.out {
         (author, other)
     } else {

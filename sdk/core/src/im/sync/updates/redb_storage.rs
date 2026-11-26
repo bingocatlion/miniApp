@@ -33,6 +33,8 @@ const REDB_ENVELOPE_STATE_ENTRIES: TableDefinition<&[u8], &[u8]> =
     TableDefinition::new("envelope_state_entries_v1");
 const REDB_ENVELOPE_DIALOGS: TableDefinition<&[u8], &[u8]> =
     TableDefinition::new("envelope_dialog_records_v1");
+const REDB_ENVELOPE_HISTORY: TableDefinition<&[u8], &[u8]> =
+    TableDefinition::new("envelope_history_records_v1");
 // The original bincode row held one i64 app id followed by four i32 positions.
 const REDB_LEGACY_CURSOR_BYTES: usize = size_of::<i64>() + 4 * size_of::<i32>();
 const REDB_CHANNEL_PTS_TABLE: TableDefinition<&str, i32> = TableDefinition::new("channel_pts_v1");
@@ -108,6 +110,9 @@ impl<'batch, 'db: 'batch> RedbUpdatesStorageScope<'batch, 'db> {
             .map_err(|err| redb_err(format!("failed to open envelope state entries: {err}")))?;
         write_txn
             .open_table(REDB_ENVELOPE_DIALOGS)
+            .map_err(|err| redb_err(err.to_string()))?;
+        write_txn
+            .open_table(REDB_ENVELOPE_HISTORY)
             .map_err(|err| redb_err(err.to_string()))?;
         write_txn
             .open_table(REDB_CHANNEL_PTS_TABLE)
@@ -885,6 +890,76 @@ impl UpdatesStorage for RedbUpdatesStorageScope<'_, '_> {
                 .map_err(|err| redb_err(err.to_string()))?;
             table
                 .insert(key.as_slice(), record.encode_to_vec().as_slice())
+                .map_err(|err| redb_err(err.to_string()))?;
+        }
+        txn.commit().map_err(|err| redb_err(err.to_string()))
+    }
+
+    /// Stores canonical history independently of legacy message rows.
+    fn supports_envelope_history(&self) -> bool {
+        true
+    }
+
+    /// Reads a bounded canonical range in numeric sequence order.
+    async fn read_envelope_history_records(
+        &self,
+        scope: &EnvelopeSyncScope,
+        peer_id: i64,
+        positions: std::ops::RangeInclusive<i64>,
+        limit: usize,
+        ascending: bool,
+    ) -> Result<Vec<Vec<u8>>> {
+        scope.validate(self.app_id)?;
+        if positions.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut first = Self::encode(&(scope, peer_id))?;
+        let mut last = first.clone();
+        first.extend_from_slice(&positions.start().to_be_bytes());
+        last.extend_from_slice(&positions.end().to_be_bytes());
+        let txn = self
+            .db_ref()
+            .begin_read()
+            .map_err(|err| redb_err(err.to_string()))?;
+        let table = txn
+            .open_table(REDB_ENVELOPE_HISTORY)
+            .map_err(|err| redb_err(err.to_string()))?;
+        let rows = table
+            .range(first.as_slice()..=last.as_slice())
+            .map_err(|err| redb_err(err.to_string()))?;
+        let decode =
+            |row: std::result::Result<(_, redb::AccessGuard<'_, &[u8]>), redb::StorageError>| {
+                row.map(|(_, value)| value.value().to_vec())
+                    .map_err(|err| redb_err(err.to_string()))
+            };
+        if ascending {
+            rows.take(limit).map(decode).collect()
+        } else {
+            rows.rev().take(limit).map(decode).collect()
+        }
+    }
+
+    /// Appends a big-endian sequence to the encoded identity prefix for ordered range scans.
+    async fn save_envelope_history_record(
+        &self,
+        scope: &EnvelopeSyncScope,
+        peer_id: i64,
+        position: i64,
+        payload: &[u8],
+    ) -> Result<()> {
+        scope.validate(self.app_id)?;
+        let mut key = Self::encode(&(scope, peer_id))?;
+        key.extend_from_slice(&position.to_be_bytes());
+        let txn = self
+            .db_ref()
+            .begin_write()
+            .map_err(|err| redb_err(err.to_string()))?;
+        {
+            let mut table = txn
+                .open_table(REDB_ENVELOPE_HISTORY)
+                .map_err(|err| redb_err(err.to_string()))?;
+            table
+                .insert(key.as_slice(), payload)
                 .map_err(|err| redb_err(err.to_string()))?;
         }
         txn.commit().map_err(|err| redb_err(err.to_string()))
