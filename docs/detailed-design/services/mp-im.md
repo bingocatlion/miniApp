@@ -172,11 +172,15 @@ Rust SDK 调用方可以在 `WireClientConfig.capabilities` 中提议 `MESSAGE_E
 
 服务端按实体键合并 SEQ 队列。若请求 SEQ 为 100，返回 `state_entries` 的位置为 103、104、106，则 SDK 按序保存最新条目并把设备 SEQ 提交到页尾 106。同页消息和状态条目一起提交。SDK 调用 `UpdatesStorage::get_envelope_state_entry(&scope, entity_key)` 可以读取原始内联数据、指针或墓碑。相同键的较旧版本不会覆盖更高 SEQ，其他认证设备有独立记录。
 
-实时 `UpdateState` 通过已协商 v2 且同步闸门已打开的主连接投递。SDK 按条目内的 SEQ 校验位置，和同包的 PTS 各自从本地游标推进。例如本地 SEQ 为 100，收到位置 101 时条目可与 PTS 消息一起提交，收到位置 103 时整包转入差量，首个请求仍从 SEQ 100 开始。指针拉取和从原始条目更新会话等实体由后续同步阶段接入。
+实时 `UpdateState` 通过已协商 v2 且同步闸门已打开的主连接投递。SDK 按条目内的 SEQ 校验位置，和同包的 PTS 各自从本地游标推进。例如本地 SEQ 为 100，收到位置 101 时条目可与 PTS 消息一起提交，收到位置 103 时整包转入差量，首个请求仍从 SEQ 100 开始。
 
 `messages.toggleDialogPin` 对已协商 v2、已完成首次同步且已有规范私聊行的账号写入 `dialog:<conversation_id>:pinned`。迁移 0117 为 `ab_im.im_dialogs` 增加账号内的置顶顺序。事务先锁定当前账号的会话行，再推进账号 SEQ，并在同一事务写入置顶顺序和状态条目。同一账号的不同会话共用 SEQ 锁分配置顶顺序。规范 ID 由双方 IM 用户 ID 按升序组成，请求中的显式对端应用 ID 必须匹配认证宿主。
 
 例如用户 30 将与用户 11 的私聊首次置顶，原 RPC 返回 `result=true`。提交后的推送携带键 `dialog:dm:11:30:pinned` 和 protobuf `DialogPinnedState { pinned: true, order: 1 }`，条目修订号等于本次 SEQ。SDK 可从 `get_envelope_state_entry` 读取并解码 `data`。取消置顶后该键合并为 `pinned=false, order=0` 的内联值。错过推送的设备可从 `updates.getDifference.state_entries` 读取最新值。旧客户端、群聊、频道及只有旧会话行的私聊使用原对话置顶路径。
+
+SDK 接入方在 `UpdatesConfig.current_user_id` 中传入当前账号的协议用户 ID。协商 Wire2 v2 后，`SdkApi::get_dialog`、`get_dialog_by_id` 和 `get_dialogs_page` 用当前账号和设备的已提交状态生成本地私聊置顶视图。分页先按投影后的置顶顺序排序，再取 offset 和 limit。例如会话 11 比会话 12 更早更新，但用户 30 的设备收到会话 11 的置顶状态，第一页会先返回 11。取消置顶后，两条会话继续按更新日期排序。
+
+实时推送和差量都在存储批次中生成 `SdkUpdate::DialogUpdated`，成功提交后才通知监听器。同包也更新消息时，已有的会话事件携带此批最终置顶值。已有缓存会话可立即刷新，稍后出现的会话会从保留的状态条目取得置顶值。SQLite、redb 与 WASM 使用已有状态存储格式。后续同步阶段继续接入其他状态实体、指针拉取和 QTS 应用。
 
 联合用例在本地启动实际 Wire2 WebSocket 网关，使用 PostgreSQL 中已登记的授权和两个 SDK 连接。发送方通过 SDK 的 RPC 传输调用 `messages.send`。收件方从 PTS `2147483657` 开始，在线消息由推送消费者交给 SDK，下一条在连接关闭后提交。SDK 用同一设备授权重开 SQLite，补拉后 PTS 为 `2147483659`，会话内保留两条消息和两条未读。重复补拉保持这个结果。此用例随严格 IM 合同套件运行。
 

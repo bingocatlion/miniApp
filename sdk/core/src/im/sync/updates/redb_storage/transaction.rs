@@ -7,6 +7,7 @@ use redb::{
 };
 use send_wrapper::SendWrapper;
 use std::borrow::Borrow;
+use std::ops::RangeBounds;
 
 /// A database handle, optionally bound to a write transaction on the calling thread.
 pub(super) struct DatabaseAccess<'store, 'db: 'store> {
@@ -90,6 +91,20 @@ impl<K: RedbKey + 'static, V: RedbValue + 'static> ReadTable<'_, '_, K, V> {
         match self {
             Self::Snapshot(table) => table.iter(),
             Self::Batch(table) => table.iter(),
+        }
+    }
+
+    /// Iterates an ordered key interval in the committed or current batch view.
+    pub fn range<'key, Bound>(
+        &self,
+        range: impl RangeBounds<Bound> + 'key,
+    ) -> Result<Range<'_, K, V>, StorageError>
+    where
+        Bound: Borrow<K::SelfType<'key>> + 'key,
+    {
+        match self {
+            Self::Snapshot(table) => table.range(range),
+            Self::Batch(table) => table.range(range),
         }
     }
 }

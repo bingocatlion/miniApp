@@ -634,6 +634,23 @@ impl UpdatesStorage for WasmUpdatesStorage {
             .transpose()
     }
 
+    /// Lists direct-dialog state from the authenticated device's snapshot.
+    async fn get_envelope_dm_pin_entries(
+        &self,
+        scope: &EnvelopeSyncScope,
+    ) -> Result<Vec<StateEntry>> {
+        scope.validate(self.app_id)?;
+        let state = self.state.lock();
+        let Some(entries) = state.updates_state.state_entries.get(scope) else {
+            return Ok(Vec::new());
+        };
+        entries
+            .iter()
+            .filter(|(key, _)| key.starts_with(super::dialog_pin::DM_STATE_PREFIX))
+            .map(|(_, data)| decode_envelope_state_entry(data))
+            .collect()
+    }
+
     /// Updates the canonical value alongside the cursor in the staged snapshot.
     async fn save_envelope_state_entry(
         &self,
@@ -980,15 +997,7 @@ impl UpdatesStorage for WasmUpdatesStorage {
             .filter(|dialog| dialog.app_id == app_id && dialog.folder_id == folder_id)
             .cloned()
             .collect();
-        dialogs.sort_by(|left, right| {
-            right
-                .pinned_order
-                .cmp(&left.pinned_order)
-                .then_with(|| right.updated_at.cmp(&left.updated_at))
-                .then_with(|| right.top_message.cmp(&left.top_message))
-                .then_with(|| left.peer_type.cmp(&right.peer_type))
-                .then_with(|| left.peer_id.cmp(&right.peer_id))
-        });
+        dialogs.sort_by(super::dialog_pin::compare_dialogs);
         Ok(dialogs.into_iter().skip(offset).take(limit).collect())
     }
 

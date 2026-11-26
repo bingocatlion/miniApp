@@ -87,6 +87,14 @@ pub trait UpdatesStorage: Send + Sync {
         ))
     }
 
+    /// Lists direct-dialog state owned by the authenticated device for the local conversation view.
+    async fn get_envelope_dm_pin_entries(
+        &self,
+        _scope: &EnvelopeSyncScope,
+    ) -> Result<Vec<StateEntry>> {
+        Ok(Vec::new())
+    }
+
     /// Saves an incoming entry when it is newer, in the current batch if one is open.
     async fn save_envelope_state_entry(
         &self,

@@ -5,12 +5,12 @@ use im_protocol::client::{ClientConfig, WireClientConfig};
 use im_protocol::protocol::{
     api_response, message_content, message_envelope, peer, uk_message, uk_update, uk_updates,
     updates_difference, updates_state, ApiError, ApiMethodId, ApiResponse, ConversationKind,
-    ConversationRef, MessageContent, MessageEnvelope, MessageKey, MessageZymixCtor, Peer,
-    PeerUserCtor, StateEntry, StoredMessage, SyncState, TextContent, UkMessage, UkUpdate,
-    UkUpdates, UpdateMessageCtor, UpdateStateCtor, UpdatesCtor, UpdatesDifference,
-    UpdatesDifferenceCtor, UpdatesDifferenceEmptyCtor, UpdatesDifferenceSliceCtor,
-    UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse, UpdatesGetStateResponse,
-    UpdatesState, UpdatesStateCtor,
+    ConversationRef, DialogCtor, DialogPinnedState, MessageContent, MessageEnvelope, MessageKey,
+    MessageZymixCtor, Peer, PeerUserCtor, StateEntry, StoredMessage, SyncState, TextContent,
+    UkMessage, UkUpdate, UkUpdates, UpdateMessageCtor, UpdateStateCtor, UpdatesCtor,
+    UpdatesDifference, UpdatesDifferenceCtor, UpdatesDifferenceEmptyCtor,
+    UpdatesDifferenceSliceCtor, UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
+    UpdatesGetStateResponse, UpdatesState, UpdatesStateCtor,
 };
 use im_protocol::wire2::auth::session_message;
 use im_protocol::wire2::control::{
@@ -28,7 +28,8 @@ use mp_sdk_core::sdk_api::SdkApi;
 use mp_sdk_core::transport_manager::TransportConfig;
 use mp_sdk_core::updates::native_storage::RusqliteUpdatesStorage;
 use mp_sdk_core::updates::{
-    LocalUpdatesState, SdkUpdate, UpdateListener, UpdatesConfig, UpdatesStorage, UpdatesSyncManager,
+    LocalDialog, LocalUpdatesState, SdkUpdate, UpdateListener, UpdatesConfig, UpdatesStorage,
+    UpdatesSyncManager,
 };
 use mp_sdk_core::wire2_config::EnvelopeSyncScope;
 use prost::Message;
@@ -41,6 +42,7 @@ use tokio_tungstenite::tungstenite::Message as WsMessage;
 const SERVER_KEY: [u8; 32] = [0x51; 32];
 const DEVICE_KEY: [u8; 32] = [0x52; 32];
 const WIDE_CONVERSATION_SEQ: i64 = (1 << 53) + 7;
+const PINNED_DM_KEY: &str = "dialog:dm:3301:8801:pinned";
 
 /// Selects the contents of the difference response after a successful baseline.
 #[derive(Clone, Copy)]
@@ -49,6 +51,7 @@ enum FixturePage {
     Wakeup,
     PlainPush,
     StatePush,
+    PinnedDialogPush,
     MixedAccountPush,
     StateGapPush,
     CanonicalDifference,
@@ -130,11 +133,33 @@ fn state_update(seq: i64) -> UkUpdate {
     }
 }
 
+/// Builds a complete pin value for a PUSH or a coalesced difference page.
+fn dialog_pin_entry(seq: i64, key: &str, order: i32) -> StateEntry {
+    StateEntry {
+        seq,
+        entity_key: key.into(),
+        rev: seq,
+        data: Some(
+            DialogPinnedState {
+                pinned: order > 0,
+                order,
+            }
+            .encode_to_vec(),
+        ),
+        ..Default::default()
+    }
+}
+
 /// Builds the typed packet the fixture sends immediately after authentication.
 fn initial_account_push(page: FixturePage, baseline: &SyncState) -> Option<WireMessage> {
     match page {
         FixturePage::PlainPush => Some(plain_dm_push(baseline.pts + 1)),
         FixturePage::StatePush => Some(account_push(vec![state_update(baseline.seq + 1)])),
+        FixturePage::PinnedDialogPush => Some(account_push(vec![UkUpdate {
+            kind: Some(uk_update::Kind::UpdateState(UpdateStateCtor {
+                entry: Some(dialog_pin_entry(baseline.seq + 1, PINNED_DM_KEY, 4)),
+            })),
+        }])),
         FixturePage::MixedAccountPush => Some(account_push(vec![
             state_update(baseline.seq),
             plain_dm_update(baseline.pts + 1),
@@ -228,6 +253,7 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
         })),
     };
     let state_entries = match page {
+        FixturePage::PinnedDialogPush => vec![dialog_pin_entry(baseline.seq + 1, PINNED_DM_KEY, 0)],
         FixturePage::InvalidStateQueue => vec![StateEntry {
             seq: baseline.seq + 1,
             removed: true,
@@ -270,6 +296,13 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
         })),
     };
     let kind = match page {
+        FixturePage::PinnedDialogPush => {
+            updates_difference::Kind::UpdatesDifference(UpdatesDifferenceCtor {
+                state: Some(legacy_projection()),
+                state_entries,
+                ..Default::default()
+            })
+        }
         FixturePage::MixedSlice => {
             updates_difference::Kind::UpdatesDifferenceSlice(UpdatesDifferenceSliceCtor {
                 new_messages: vec![legacy_message],
@@ -302,10 +335,10 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
         sync_state: (negotiated && !matches!(page, FixturePage::MissingCursor)).then(|| {
             SyncState {
                 pts: baseline.pts
-                    + if matches!(page, FixturePage::MixedSlice) {
-                        2
-                    } else {
-                        1
+                    + match page {
+                        FixturePage::PinnedDialogPush => 0,
+                        FixturePage::MixedSlice => 2,
+                        _ => 1,
                     },
                 seq,
                 date: baseline.date + 1,
@@ -416,6 +449,9 @@ async fn serve_ws(
                     let mut response_page = page;
                     let mut response_cursor = baseline.clone();
                     if method_id == ApiMethodId::ApiUpdatesGetdifference as i32 {
+                        if matches!(page, FixturePage::PinnedDialogPush) {
+                            response_cursor.seq += 1;
+                        }
                         let difference =
                             UpdatesGetDifferenceRequest::decode(request.params.as_slice()).unwrap();
                         if let Some(observed) = observed.take() {
@@ -595,6 +631,17 @@ impl UpdateListener for MessageCommitted {
     }
 }
 
+/// Retains dialog updates emitted by the SDK after a committed sync batch.
+struct DialogChanges(tokio::sync::mpsc::UnboundedSender<LocalDialog>);
+
+impl UpdateListener for DialogChanges {
+    fn on_update(&self, update: SdkUpdate) {
+        if let SdkUpdate::DialogUpdated { dialog } = update {
+            self.0.send(dialog).expect("dialog listener is active");
+        }
+    }
+}
+
 /// The real Wire2 receiver writes a contiguous PLAIN DM and its device cursor without polling.
 #[tokio::test]
 async fn should_atomically_commit_a_contiguous_full_width_plain_dm_push() {
@@ -690,6 +737,184 @@ async fn should_commit_a_contiguous_wire2_state_push_without_requesting_a_differ
     ] {
         assert_contiguous_state_push(page, adds_message).await;
     }
+}
+
+/// Dialog reads and listeners both reflect the same committed device pin.
+#[tokio::test]
+async fn should_project_and_notify_when_the_wire2_pin_is_committed() {
+    use mp_sdk_core::updates::redb_storage::RedbUpdatesStorage;
+    let dir = tempfile::tempdir().unwrap();
+    let redb = dir.path().join("dialog-pins.redb");
+    for storage in [
+        Arc::new(RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap())
+            as Arc<dyn UpdatesStorage>,
+        Arc::new(RedbUpdatesStorage::open_with_app_id(redb.to_str().unwrap(), 91).unwrap()),
+    ] {
+        assert_committed_dialog_pin_lifecycle(storage).await;
+    }
+}
+
+/// Checks sorting, scoped storage and notifications on one production backend.
+async fn assert_committed_dialog_pin_lifecycle(storage: Arc<dyn UpdatesStorage>) {
+    // given
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (observed, request) = oneshot::channel();
+    let baseline = wide_baseline();
+    let server = tokio::spawn(serve_ws(
+        listener,
+        true,
+        FixturePage::PinnedDialogPush,
+        baseline.clone(),
+        observed,
+    ));
+    let runtime = connect_fixture_client(url, DEVICE_KEY).await;
+    let scope = scope_for_key(&DEVICE_KEY);
+    storage
+        .save_envelope_sync_state(
+            &scope,
+            &LocalUpdatesState {
+                app_id: 91,
+                pts: baseline.pts,
+                qts: baseline.qts,
+                seq: baseline.seq,
+                date: baseline.date,
+            },
+        )
+        .await
+        .unwrap();
+    for (user_id, updated_at) in [(3301, 10), (4402, 40), (5503, 30), (6604, 20)] {
+        let mut dialog = LocalDialog::from_proto(&DialogCtor {
+            peer: Some(Peer {
+                kind: Some(peer::Kind::PeerUser(PeerUserCtor {
+                    user_id,
+                    app_id: Some(91),
+                })),
+            }),
+            ..Default::default()
+        });
+        dialog.updated_at = updated_at;
+        storage.upsert_dialog(&dialog).await.unwrap();
+    }
+    for other_scope in [
+        scope_for_key(&[0x66; 32]),
+        EnvelopeSyncScope {
+            account_ref: "another-account".into(),
+            ..scope.clone()
+        },
+    ] {
+        storage
+            .save_envelope_state_entry(
+                &other_scope,
+                &dialog_pin_entry(baseline.seq + 15, "dialog:dm:4402:8801:pinned", 9),
+            )
+            .await
+            .unwrap();
+    }
+    storage
+        .save_envelope_state_entry(
+            &scope,
+            &dialog_pin_entry(baseline.seq, "dialog:dm:4402:9910:pinned", 10),
+        )
+        .await
+        .unwrap();
+    let api = SdkApi::with_updates_runtime(
+        storage.clone(),
+        Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime)),
+        &UpdatesConfig {
+            current_user_id: Some(8801),
+            ..Default::default()
+        },
+    )
+    .with_app_id(91);
+    let (changes, mut changed_dialogs) = tokio::sync::mpsc::unbounded_channel();
+    api.register_update_listener(Arc::new(DialogChanges(changes)))
+        .unwrap();
+    runtime.start_receive_loop();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while storage
+            .get_envelope_state_entry(&scope, PINNED_DM_KEY)
+            .await
+            .unwrap()
+            .is_none()
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("expected the committed device state");
+
+    // when
+    let first = api.get_dialogs_page(0, 1, 0).await.unwrap();
+    let second = api.get_dialogs_page(0, 1, 1).await.unwrap();
+    let detail = api.get_dialog(1, 3301).await.unwrap().unwrap();
+    let event = tokio::time::timeout(Duration::from_secs(3), changed_dialogs.recv())
+        .await
+        .expect("expected a dialog update after the committed device pin")
+        .unwrap();
+    // then
+    assert_eq!(
+        (first.dialogs[0].peer_id, first.dialogs[0].pinned_order),
+        (3301, 4)
+    );
+    assert_eq!(
+        (second.dialogs[0].peer_id, second.dialogs[0].pinned_order),
+        (4402, 0)
+    );
+    assert!(detail.is_pinned);
+    assert_eq!(detail.pinned_order, 4);
+    assert_eq!(
+        (event.peer_id, event.is_pinned, event.pinned_order),
+        (3301, true, 4)
+    );
+    assert_eq!(
+        storage
+            .get_envelope_sync_state(&scope)
+            .await
+            .unwrap()
+            .unwrap()
+            .seq,
+        baseline.seq + 1
+    );
+    assert!(
+        !storage
+            .get_dialog(1, 3301)
+            .await
+            .unwrap()
+            .unwrap()
+            .is_pinned
+    );
+    api.trigger_updates_sync_once().await.unwrap();
+    let requested = request.await.unwrap().from_state.unwrap();
+    assert_eq!(
+        (requested.pts, requested.seq, requested.qts),
+        (baseline.pts, baseline.seq + 1, baseline.qts)
+    );
+    let event = tokio::time::timeout(Duration::from_secs(3), changed_dialogs.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (event.peer_id, event.is_pinned, event.pinned_order),
+        (3301, false, 0)
+    );
+    assert!(matches!(
+        changed_dialogs.try_recv(),
+        Err(tokio::sync::mpsc::error::TryRecvError::Empty)
+    ));
+    let first = api.get_dialogs_page(0, 1, 0).await.unwrap();
+    assert_eq!(first.dialogs[0].peer_id, 4402);
+    assert_eq!(
+        storage
+            .get_envelope_sync_state(&scope)
+            .await
+            .unwrap()
+            .unwrap()
+            .seq,
+        baseline.seq + 2
+    );
+    runtime.disconnect().await.unwrap();
+    server.abort();
 }
 
 /// Checks real socket delivery with and without an accompanying PTS update.

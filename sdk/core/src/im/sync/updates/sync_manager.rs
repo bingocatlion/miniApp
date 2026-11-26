@@ -4,6 +4,7 @@
 //! 处理 Updates 接收、getDifference、TooLong 重建、事件通知。
 
 use super::config::UpdatesConfig;
+use super::dialog_pin;
 use super::envelope_sync;
 use super::pending_queue::PendingUpdateQueue;
 use super::storage::{UpdatesStorage, UpdatesWriteBatch};
@@ -473,6 +474,88 @@ impl UpdatesSyncManager {
             ));
         }
         Ok(scope)
+    }
+
+    /// Projects the authenticated device's Wire2 state over its cached conversation.
+    pub(crate) async fn read_dialog(
+        &self,
+        peer_type: i32,
+        peer_id: i64,
+    ) -> Result<Option<LocalDialog>, SdkError> {
+        if peer_type != dialog_pin::USER_PEER_TYPE {
+            return self.storage.get_dialog(peer_type, peer_id).await;
+        }
+        let Some((scope, owner_id)) = self.envelope_dialog_owner()? else {
+            return self.storage.get_dialog(peer_type, peer_id).await;
+        };
+        let _account_commit = self.account_commit.lock().await;
+        self.check_transport_scope(Some(&scope))?;
+        let mut dialog = self.storage.get_dialog(peer_type, peer_id).await?;
+        if let Some(dialog) = dialog.as_mut() {
+            dialog_pin::project_dm_pin(self.storage.as_ref(), &scope, owner_id, dialog).await?;
+        }
+        self.check_transport_scope(Some(&scope))?;
+        Ok(dialog)
+    }
+
+    /// Applies the current device's pin order before computing the requested folder page.
+    pub(crate) async fn read_dialogs_page(
+        &self,
+        folder_id: i32,
+        limit: usize,
+        offset: usize,
+    ) -> Result<Vec<LocalDialog>, SdkError> {
+        let Some((scope, owner_id)) = self.envelope_dialog_owner()? else {
+            return self.storage.get_dialogs(folder_id, limit, offset).await;
+        };
+        let _account_commit = self.account_commit.lock().await;
+        self.check_transport_scope(Some(&scope))?;
+        let mut pins = self
+            .storage
+            .get_envelope_dm_pin_entries(&scope)
+            .await?
+            .iter()
+            .filter_map(|entry| dialog_pin::decode_dm_pin(owner_id, entry))
+            .collect::<HashMap<_, _>>();
+        if pins.is_empty() {
+            let dialogs = self.storage.get_dialogs(folder_id, limit, offset).await?;
+            self.check_transport_scope(Some(&scope))?;
+            return Ok(dialogs);
+        }
+        // Even if all projected rows drop in rank, this prefix still contains enough ordinary rows.
+        let prefix = offset.saturating_add(limit).saturating_add(pins.len());
+        let prefix = prefix.min(usize::try_from(i64::MAX).unwrap_or(usize::MAX));
+        let mut dialogs = self.storage.get_dialogs(folder_id, prefix, 0).await?;
+        for dialog in &mut dialogs {
+            if dialog.peer_type == dialog_pin::USER_PEER_TYPE {
+                if let Some(pin) = pins.remove(&dialog.peer_id) {
+                    dialog_pin::apply_dm_pin(dialog, &pin);
+                }
+            }
+        }
+        for (peer_id, pin) in pins {
+            let dialog = self
+                .storage
+                .get_dialog(dialog_pin::USER_PEER_TYPE, peer_id)
+                .await?;
+            if let Some(mut dialog) = dialog.filter(|dialog| dialog.folder_id == folder_id) {
+                dialog_pin::apply_dm_pin(&mut dialog, &pin);
+                dialogs.push(dialog);
+            }
+        }
+        dialogs.sort_by(dialog_pin::compare_dialogs);
+        self.check_transport_scope(Some(&scope))?;
+        Ok(dialogs.into_iter().skip(offset).take(limit).collect())
+    }
+
+    /// Uses the same protocol user ID as canonical DM message projection.
+    fn envelope_dialog_owner(&self) -> Result<Option<(EnvelopeSyncScope, i64)>, SdkError> {
+        let Some(owner_id) = self.config.current_user_id.filter(|&id| id > 0) else {
+            return Ok(None);
+        };
+        Ok(self
+            .transport_envelope_scope()?
+            .map(|scope| (scope, owner_id)))
     }
 
     /// 处理 im-protocol 推送的 UkUpdates（§2.2.8 processUpdates）
@@ -1015,6 +1098,7 @@ impl UpdatesSyncManager {
             messages: &push.messages,
             state_entries: &push.state_entries,
             scope,
+            owner_id: self.config.current_user_id,
             cursor: self.account_state_for_storage(push.cursor),
             events: None,
         };
@@ -1281,6 +1365,7 @@ struct EnvelopePushBatch<'a> {
     messages: &'a [LocalMessage],
     state_entries: &'a [&'a StateEntry],
     scope: &'a EnvelopeSyncScope,
+    owner_id: Option<i64>,
     cursor: LocalUpdatesState,
     events: Option<Vec<SdkUpdate>>,
 }
@@ -1294,9 +1379,14 @@ impl UpdatesWriteBatch for EnvelopePushBatch<'_> {
         for message in self.messages {
             events.extend(update_applier::apply_single_update(storage, message).await?);
         }
-        for entry in self.state_entries {
-            storage.save_envelope_state_entry(self.scope, entry).await?;
-        }
+        dialog_pin::save_entries_and_project_dialog_events(
+            storage,
+            self.scope,
+            self.owner_id,
+            self.state_entries.iter().copied(),
+            &mut events,
+        )
+        .await?;
         storage
             .save_envelope_sync_state(self.scope, &self.cursor)
             .await?;

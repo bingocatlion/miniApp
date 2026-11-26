@@ -3417,13 +3417,16 @@ async fn apply_envelope_difference_page(
             }
         }
     }
-    for entry in page
-        .state_entries
-        .iter()
-        .filter(|entry| entry.seq > committed.seq)
-    {
-        storage.save_envelope_state_entry(scope, entry).await?;
-    }
+    super::dialog_pin::save_entries_and_project_dialog_events(
+        storage,
+        scope,
+        context.current_user_id,
+        page.state_entries
+            .iter()
+            .filter(|entry| entry.seq > committed.seq),
+        &mut report.events,
+    )
+    .await?;
     Ok(report)
 }
 

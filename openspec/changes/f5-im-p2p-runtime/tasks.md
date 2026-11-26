@@ -169,3 +169,4 @@
   - SDK 已持久化 `getDifference.state_entries`。真实 Wire2 验证稀疏 64 位 SEQ、设备范围、值、指针和墓碑。状态条目、同页消息及设备游标同批提交，原生 SQLite、redb 与 WASM SQLite 支持。
   - 实时 `UpdateState` 已接入 SDK 和网关 v2 投递闸门。真实 Noise 验证纯状态包、消息与状态混合包、重复位置、缺口补拉和 SQLite 落盘失败回滚。协议回归验证同一设备的旧版连接不接收该更新。
   - 规范私聊的 `messages.toggleDialogPin` 在单个 PG17 事务写入会话置顶和账号 SEQ。实际 Wire2 联合用例覆盖宿主校验、失败回滚、实时状态和差量恢复。其他状态业务写入、状态裁剪、SDK 实体投影和 QTS 应用继续跟踪。
+  - SDK 私聊详情和会话分页按已认证设备的 `DialogPinnedState` 生成置顶视图。实时推送和差量提交后派发 `DialogUpdated`。通过 Noise 验证 SQLite 与 redb 的分页顺序、隔离及取消置顶。其他状态实体继续跟踪。

@@ -3,6 +3,7 @@
 //! 该实现直接落盘到 SQLite，覆盖 Updates 同步链路所需的状态、消息、会话、空洞、
 //! 待处理更新与持久化请求数据。所有写入操作均在本方法内立即提交，确保进程重启后可恢复。
 
+use super::dialog_pin::DM_STATE_PREFIX;
 use super::migration::MigrationManager;
 use super::storage::{decode_envelope_state_entry, Result, UpdatesStorage, UpdatesWriteBatch};
 use super::types::*;
@@ -461,6 +462,35 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
             .as_deref()
             .map(decode_envelope_state_entry)
             .transpose()
+    }
+
+    /// Reads direct-dialog state within the account and device index range.
+    async fn get_envelope_dm_pin_entries(
+        &self,
+        scope: &EnvelopeSyncScope,
+    ) -> Result<Vec<StateEntry>> {
+        scope.validate(self.app_id)?;
+        let conn = self.conn.lock();
+        let mut stmt = conn
+            .prepare_cached(
+                "SELECT payload FROM envelope_state_entries
+             WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3
+               AND entity_key >= ?4 AND entity_key < 'dialog:dm;'",
+            )
+            .map_err(sql_err)?;
+        let rows = stmt
+            .query_map(
+                params![
+                    self.app_id,
+                    scope.account_ref,
+                    scope.device_ref,
+                    DM_STATE_PREFIX
+                ],
+                |row| row.get::<_, Vec<u8>>(0),
+            )
+            .map_err(sql_err)?;
+        rows.map(|row| decode_envelope_state_entry(&row.map_err(sql_err)?))
+            .collect()
     }
 
     /// Preserves the newest entry for this device and participates in the cursor transaction.

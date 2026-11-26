@@ -1,10 +1,10 @@
 #![cfg(all(target_arch = "wasm32", feature = "im", feature = "sqlite"))]
 
 use im_protocol::protocol::{
-    peer, uk_message, uk_updates, updates_difference, updates_state, ApiMethodId, MessageCtor,
-    Peer, PeerUserCtor, StateEntry, UkMessage, UkUpdates, UpdateShortMessageCtor,
-    UpdatesDifference, UpdatesDifferenceCtor, UpdatesGetDifferenceResponse, UpdatesState,
-    UpdatesStateCtor,
+    peer, uk_message, uk_updates, updates_difference, updates_state, ApiMethodId,
+    DialogPinnedState, MessageCtor, Peer, PeerUserCtor, StateEntry, UkMessage, UkUpdates,
+    UpdateShortMessageCtor, UpdatesDifference, UpdatesDifferenceCtor, UpdatesGetDifferenceResponse,
+    UpdatesState, UpdatesStateCtor,
 };
 use mp_sdk_core::group_channel_session::SessionRpcTransport;
 use mp_sdk_core::updates::storage::UpdatesWriteBatch;
@@ -484,5 +484,69 @@ async fn should_commit_a_wasm_state_entry_and_its_scoped_seq_after_v3_upgrade() 
             .await
             .unwrap(),
         Some(batch.entry)
+    );
+}
+
+/// Reopens the WASM SQLite snapshot and reads the direct-dialog states of one device.
+#[wasm_bindgen_test]
+async fn should_list_dm_state_when_wasm_snapshot_has_multiple_device_scopes() {
+    let name = "mp-wasm-dialog-pin-views.db";
+    let scope = EnvelopeSyncScope {
+        app_id: 91,
+        account_ref: "pin-view-account".into(),
+        device_ref: "pin-view-device".into(),
+    };
+    let other = EnvelopeSyncScope {
+        device_ref: "other-device".into(),
+        ..scope.clone()
+    };
+    let storage = WasmUpdatesStorage::open_sync_with_app_id(name, scope.app_id).unwrap();
+    let pin = StateEntry {
+        seq: 3,
+        entity_key: "dialog:dm:17:33:pinned".into(),
+        data: Some(
+            DialogPinnedState {
+                pinned: true,
+                order: 4,
+            }
+            .encode_to_vec(),
+        ),
+        ..Default::default()
+    };
+    storage
+        .save_envelope_state_entry(&scope, &pin)
+        .await
+        .unwrap();
+    storage
+        .save_envelope_state_entry(
+            &other,
+            &StateEntry {
+                seq: 9,
+                ..pin.clone()
+            },
+        )
+        .await
+        .unwrap();
+    storage
+        .save_envelope_state_entry(
+            &scope,
+            &StateEntry {
+                seq: 4,
+                entity_key: "profile:33".into(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    drop(storage);
+
+    let reopened = WasmUpdatesStorage::open_sync_with_app_id(name, scope.app_id).unwrap();
+    assert_eq!(
+        reopened.get_envelope_dm_pin_entries(&scope).await.unwrap(),
+        vec![pin]
+    );
+    assert_eq!(
+        reopened.get_envelope_dm_pin_entries(&other).await.unwrap()[0].seq,
+        9
     );
 }

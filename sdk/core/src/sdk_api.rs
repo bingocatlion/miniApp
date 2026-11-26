@@ -577,10 +577,14 @@ impl SdkApi {
             return Err(SdkError::invalid_input("limit must be greater than zero"));
         }
 
-        let dialogs = self
-            .storage("get_dialogs_page")?
-            .get_dialogs(folder_id, limit, offset)
-            .await?
+        let dialogs = if let Some(manager) = &self.updates_sync_manager {
+            manager.read_dialogs_page(folder_id, limit, offset).await?
+        } else {
+            self.storage("get_dialogs_page")?
+                .get_dialogs(folder_id, limit, offset)
+                .await?
+        };
+        let dialogs = dialogs
             .into_iter()
             .map(SdkDialogSummary::from_local)
             .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -602,11 +606,14 @@ impl SdkApi {
         peer_id: i64,
     ) -> std::result::Result<Option<SdkDialogSummary>, SdkError> {
         validate_peer(peer_type, peer_id)?;
-        self.storage("get_dialog")?
-            .get_dialog(peer_type, peer_id)
-            .await?
-            .map(SdkDialogSummary::from_local)
-            .transpose()
+        let dialog = if let Some(manager) = &self.updates_sync_manager {
+            manager.read_dialog(peer_type, peer_id).await?
+        } else {
+            self.storage("get_dialog")?
+                .get_dialog(peer_type, peer_id)
+                .await?
+        };
+        dialog.map(SdkDialogSummary::from_local).transpose()
     }
 
     /// 按跨平台会话 ID 读取本地会话摘要。

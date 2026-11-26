@@ -735,6 +735,40 @@ impl UpdatesStorage for RedbUpdatesStorageScope<'_, '_> {
             .transpose()
     }
 
+    /// Scans the authenticated device's contiguous state key range.
+    async fn get_envelope_dm_pin_entries(
+        &self,
+        scope: &EnvelopeSyncScope,
+    ) -> Result<Vec<StateEntry>> {
+        scope.validate(self.app_id)?;
+        let prefix = Self::encode(scope)?;
+        let txn = self
+            .db_ref()
+            .begin_read()
+            .map_err(|err| redb_err(err.to_string()))?;
+        let table = txn
+            .open_table(REDB_ENVELOPE_STATE_ENTRIES)
+            .map_err(|err| redb_err(err.to_string()))?;
+        let mut entries = Vec::new();
+        for row in table
+            .range(prefix.as_slice()..)
+            .map_err(|err| redb_err(err.to_string()))?
+        {
+            let (key, value) = row.map_err(|err| redb_err(err.to_string()))?;
+            if !key.value().starts_with(&prefix) {
+                break;
+            }
+            let entry = decode_envelope_state_entry(value.value())?;
+            if entry
+                .entity_key
+                .starts_with(super::dialog_pin::DM_STATE_PREFIX)
+            {
+                entries.push(entry);
+            }
+        }
+        Ok(entries)
+    }
+
     /// Applies a newer state entry through the current write transaction.
     async fn save_envelope_state_entry(
         &self,
@@ -1603,14 +1637,7 @@ impl UpdatesStorage for RedbUpdatesStorageScope<'_, '_> {
                     dialogs.push(dialog);
                 }
             }
-            dialogs.sort_by(|a, b| {
-                b.pinned_order
-                    .cmp(&a.pinned_order)
-                    .then_with(|| b.updated_at.cmp(&a.updated_at))
-                    .then_with(|| b.top_message.cmp(&a.top_message))
-                    .then_with(|| a.peer_type.cmp(&b.peer_type))
-                    .then_with(|| a.peer_id.cmp(&b.peer_id))
-            });
+            dialogs.sort_by(super::dialog_pin::compare_dialogs);
             if offset >= dialogs.len() {
                 return Ok(Vec::new());
             }
