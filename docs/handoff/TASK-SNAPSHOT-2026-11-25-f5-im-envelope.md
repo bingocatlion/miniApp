@@ -925,3 +925,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 真实 HTTP 进程经故障代理连接 Redis。拒绝连接时 `/api/v1/health/ready` 返回 200，`checks.redis.status` 为 `degraded`。同一进程在代理恢复后返回 `ok`。Redis 7.4 启动合同 2 项通过。
 - 两个 Wire2 协议节点均启用 Redis 投递并连接故障端口。发送节点提交一条消息，将已落库的通知送入正常事件消费者。接收节点重开 SQLite，从原 PTS 通过共享的受限 PG17 差量补齐消息并推进一格。PG17 收发与同步回归 13 项通过。 [双节点验收](../../crates/mp-server/tests/support/envelope_sdk_acceptance.rs)
 - OpenSpec、详细设计引用、格式和 146 项迁移锁核对通过。F5 完成 19/58。
+
+## 2026-11-27 · 4.8 旧版会话仓储租户范围
+
+- PG17 RED 中 `ab_im_app` 对已映射宿主的会话读取为空。读取、置顶、计数、字段写入及软删除现使用同一 `TenantTx::run_for_app` 和显式租户谓词。 [BF-20261127-30](../bugfix/BugFix-20261127-im-dialog-tenant-scope.md)
+- 受限连接的 Diesel Instrumentation 覆盖旧版会话入口，验证无租户零行、未映射宿主写拒绝、共享会话删除回退和另一租户同对端记录。三套实际 PG17 回归共 21 项通过，包含 Redis 故障的跨节点补差。
+- OpenSpec、详细设计引用、格式和 146 项迁移锁通过。F5 保持 19/58，4.8 的其他 IM 仓储继续跟踪。

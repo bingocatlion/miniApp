@@ -477,6 +477,7 @@ export MP_WIRE2_ENVELOPE_V2_HOSTS='[{"app_ref":"app_demo_sandbox","app_id":91,"t
 | L2 | 开发者 send → 在线用户 WSS 收到；离线用户推送桩被调用；用户回复触发 `im.message.received` webhook |
 | L2 | 撤销 consent 后会话关闭、再次 send 3801；审核 Block 返回 `moderation_blocked` |
 
+PostgreSQL 的旧版会话接口按宿主映射进入 `TenantTx::run_for_app`。例如读取宿主 301 的会话 71 时，`ab_im_app` 在事务内使用宿主 301 对应的租户，查询同时限定该租户和宿主。会话列表、置顶、计数和软删除复用同一规则，受限 PG17 合同用 Diesel Instrumentation 检查实际发出的 SQL。
 
 ## P2P（ADR-0001）
 

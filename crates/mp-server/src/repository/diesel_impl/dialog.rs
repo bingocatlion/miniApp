@@ -156,10 +156,6 @@ impl From<&DialogData> for UpsertDialogRow {
 
 // ─── Repository 实现 ──────────────────────────────────────────────────────
 
-fn repo_err(e: diesel::result::Error) -> ProtocolError {
-    ProtocolError::InternalError(format!("dialog db: {}", e))
-}
-
 fn pool_err(e: RepositoryError) -> ProtocolError {
     ProtocolError::InternalError(format!("dialog pool: {}", e))
 }
@@ -418,20 +414,18 @@ impl DialogRepository for DieselDialogRepository {
         peer_id: i64,
     ) -> ProtocolResult<Option<DialogData>> {
         self.observe_slow_query("dialog_repository.diesel.get_dialog", || {
-            let mut conn = self
-                .pool
-                .get()
-                .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
-            let row: Option<DialogRow> = dialogs::table
-                .select(DIALOG_COLUMNS)
-                .filter(dialogs::app_id.eq(app_id))
-                .filter(dialogs::peer_type.eq(peer_type))
-                .filter(dialogs::peer_id.eq(peer_id))
-                .filter(dialogs::deleted_at.is_null())
-                .first(&mut conn)
-                .optional()
-                .map_err(repo_err)?;
-            Ok(row.map(Into::into))
+            self.with_app(app_id, |conn, tenant_id| {
+                let row: Option<DialogRow> = dialogs::table
+                    .select(DIALOG_COLUMNS)
+                    .filter(dialogs::tenant_id.eq(tenant_id))
+                    .filter(dialogs::app_id.eq(app_id))
+                    .filter(dialogs::peer_type.eq(peer_type))
+                    .filter(dialogs::peer_id.eq(peer_id))
+                    .filter(dialogs::deleted_at.is_null())
+                    .first(conn)
+                    .optional()?;
+                Ok(row.map(Into::into))
+            })
         })
     }
 
@@ -461,20 +455,18 @@ impl DialogRepository for DieselDialogRepository {
 
     fn get_pinned_dialogs(&self, app_id: i64, limit: i32) -> ProtocolResult<Vec<DialogData>> {
         self.observe_slow_query("dialog_repository.diesel.get_pinned_dialogs", || {
-            let mut conn = self
-                .pool
-                .get()
-                .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
-            let rows: Vec<DialogRow> = dialogs::table
-                .select(DIALOG_COLUMNS)
-                .filter(dialogs::app_id.eq(app_id))
-                .filter(dialogs::pinned_order.is_not_null())
-                .filter(dialogs::deleted_at.is_null())
-                .order(dialogs::pinned_order.asc())
-                .limit(limit as i64)
-                .load(&mut conn)
-                .map_err(repo_err)?;
-            Ok(rows.into_iter().map(Into::into).collect())
+            self.with_app(app_id, |conn, tenant_id| {
+                let rows: Vec<DialogRow> = dialogs::table
+                    .select(DIALOG_COLUMNS)
+                    .filter(dialogs::tenant_id.eq(tenant_id))
+                    .filter(dialogs::app_id.eq(app_id))
+                    .filter(dialogs::pinned_order.is_not_null())
+                    .filter(dialogs::deleted_at.is_null())
+                    .order(dialogs::pinned_order.asc())
+                    .limit(limit as i64)
+                    .load(conn)?;
+                Ok(rows.into_iter().map(Into::into).collect())
+            })
         })
     }
 
@@ -568,23 +560,21 @@ impl DialogRepository for DieselDialogRepository {
         pinned_order: Option<i32>,
     ) -> ProtocolResult<()> {
         self.observe_slow_query("dialog_repository.diesel.update_pinned_order", || {
-            let mut conn = self
-                .pool
-                .get()
-                .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
-            diesel::update(
-                dialogs::table
-                    .filter(dialogs::app_id.eq(app_id))
-                    .filter(dialogs::peer_type.eq(peer_type))
-                    .filter(dialogs::peer_id.eq(peer_id)),
-            )
-            .set((
-                dialogs::pinned_order.eq(pinned_order),
-                dialogs::updated_at.eq(crate::db_types::as_db_time(Utc::now())),
-            ))
-            .execute(&mut conn)
-            .map_err(repo_err)?;
-            Ok(())
+            self.with_app(app_id, |conn, tenant_id| {
+                diesel::update(
+                    dialogs::table
+                        .filter(dialogs::tenant_id.eq(tenant_id))
+                        .filter(dialogs::app_id.eq(app_id))
+                        .filter(dialogs::peer_type.eq(peer_type))
+                        .filter(dialogs::peer_id.eq(peer_id)),
+                )
+                .set((
+                    dialogs::pinned_order.eq(pinned_order),
+                    dialogs::updated_at.eq(crate::db_types::as_db_time(Utc::now())),
+                ))
+                .execute(conn)?;
+                Ok(())
+            })
         })
     }
 
@@ -594,15 +584,12 @@ impl DialogRepository for DieselDialogRepository {
         updates: Vec<(String, i64, i32)>,
     ) -> ProtocolResult<()> {
         self.observe_slow_query("dialog_repository.diesel.bulk_update_pinned_orders", || {
-            let mut conn = self
-                .pool
-                .get()
-                .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
-            conn.transaction(|tx| {
+            self.with_app(app_id, |conn, tenant_id| {
                 let now = crate::db_types::as_db_time(Utc::now());
                 for (peer_type, peer_id, pinned_order) in &updates {
                     diesel::update(
                         dialogs::table
+                            .filter(dialogs::tenant_id.eq(tenant_id))
                             .filter(dialogs::app_id.eq(app_id))
                             .filter(dialogs::peer_type.eq(peer_type))
                             .filter(dialogs::peer_id.eq(*peer_id)),
@@ -611,12 +598,10 @@ impl DialogRepository for DieselDialogRepository {
                         dialogs::pinned_order.eq(pinned_order),
                         dialogs::updated_at.eq(now),
                     ))
-                    .execute(tx)?;
+                    .execute(conn)?;
                 }
-                Ok::<_, diesel::result::Error>(())
+                Ok(())
             })
-            .map_err(repo_err)?;
-            Ok(())
         })
     }
 
@@ -631,64 +616,53 @@ impl DialogRepository for DieselDialogRepository {
         folder_id: Option<i32>,
     ) -> ProtocolResult<()> {
         self.observe_slow_query("dialog_repository.diesel.update_dialog_fields", || {
-            let mut conn = self
-                .pool
-                .get()
-                .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
-            let target = dialogs::table
-                .filter(dialogs::app_id.eq(app_id))
-                .filter(dialogs::peer_type.eq(peer_type))
-                .filter(dialogs::peer_id.eq(peer_id));
+            self.with_app(app_id, |conn, tenant_id| {
+                let target = dialogs::table
+                    .filter(dialogs::tenant_id.eq(tenant_id))
+                    .filter(dialogs::app_id.eq(app_id))
+                    .filter(dialogs::peer_type.eq(peer_type))
+                    .filter(dialogs::peer_id.eq(peer_id));
+                let now = crate::db_types::as_db_time(Utc::now());
 
-            // Build partial update (Diesel requires at least one field)
-            let now = crate::db_types::as_db_time(Utc::now());
-
-            // Use separate update calls for each optional field to avoid complex macros
-            if let Some(v) = unread_count {
-                diesel::update(target)
-                    .set((dialogs::unread_count.eq(v), dialogs::updated_at.eq(now)))
-                    .execute(&mut conn)
-                    .map_err(repo_err)?;
-            }
-            if let Some(v) = read_inbox_max {
-                diesel::update(target)
-                    .set((dialogs::read_inbox_max.eq(v), dialogs::updated_at.eq(now)))
-                    .execute(&mut conn)
-                    .map_err(repo_err)?;
-            }
-            if let Some(v) = pts {
-                diesel::update(target)
-                    .set((dialogs::pts.eq(v), dialogs::updated_at.eq(now)))
-                    .execute(&mut conn)
-                    .map_err(repo_err)?;
-            }
-            if let Some(v) = folder_id {
-                diesel::update(target)
-                    .set((dialogs::folder_id.eq(v), dialogs::updated_at.eq(now)))
-                    .execute(&mut conn)
-                    .map_err(repo_err)?;
-            }
-
-            Ok(())
+                if let Some(v) = unread_count {
+                    diesel::update(target)
+                        .set((dialogs::unread_count.eq(v), dialogs::updated_at.eq(now)))
+                        .execute(conn)?;
+                }
+                if let Some(v) = read_inbox_max {
+                    diesel::update(target)
+                        .set((dialogs::read_inbox_max.eq(v), dialogs::updated_at.eq(now)))
+                        .execute(conn)?;
+                }
+                if let Some(v) = pts {
+                    diesel::update(target)
+                        .set((dialogs::pts.eq(v), dialogs::updated_at.eq(now)))
+                        .execute(conn)?;
+                }
+                if let Some(v) = folder_id {
+                    diesel::update(target)
+                        .set((dialogs::folder_id.eq(v), dialogs::updated_at.eq(now)))
+                        .execute(conn)?;
+                }
+                Ok(())
+            })
         })
     }
 
     fn delete_dialog(&self, app_id: i64, peer_type: &str, peer_id: i64) -> ProtocolResult<()> {
         self.observe_slow_query("dialog_repository.diesel.delete_dialog", || {
-            let mut conn = self
-                .pool
-                .get()
-                .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
-            diesel::update(
-                dialogs::table
-                    .filter(dialogs::app_id.eq(app_id))
-                    .filter(dialogs::peer_type.eq(peer_type))
-                    .filter(dialogs::peer_id.eq(peer_id)),
-            )
-            .set(dialogs::deleted_at.eq(Some(crate::db_types::as_db_time(Utc::now()))))
-            .execute(&mut conn)
-            .map_err(repo_err)?;
-            Ok(())
+            self.with_app(app_id, |conn, tenant_id| {
+                diesel::update(
+                    dialogs::table
+                        .filter(dialogs::tenant_id.eq(tenant_id))
+                        .filter(dialogs::app_id.eq(app_id))
+                        .filter(dialogs::peer_type.eq(peer_type))
+                        .filter(dialogs::peer_id.eq(peer_id)),
+                )
+                .set(dialogs::deleted_at.eq(Some(crate::db_types::as_db_time(Utc::now()))))
+                .execute(conn)?;
+                Ok(())
+            })
         })
     }
 
@@ -704,68 +678,55 @@ impl DialogRepository for DieselDialogRepository {
                 return self.delete_dialog(app_id, peer_type, peer_id);
             }
 
-            let mut conn = self
-                .pool
-                .get()
-                .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
-            let now = Some(crate::db_types::as_db_time(Utc::now()));
-            let affected = diesel::update(
-                dialogs::table
+            self.with_app(app_id, |conn, tenant_id| {
+                let target = dialogs::table
+                    .filter(dialogs::tenant_id.eq(tenant_id))
                     .filter(dialogs::app_id.eq(app_id))
-                    .filter(dialogs::owner_user_id.eq(owner_to_db(owner_user_id)))
                     .filter(dialogs::peer_type.eq(peer_type))
-                    .filter(dialogs::peer_id.eq(peer_id)),
-            )
-            .set(dialogs::deleted_at.eq(now))
-            .execute(&mut conn)
-            .map_err(repo_err)?;
-
-            if affected == 0 && owner_user_id.is_some() {
-                diesel::update(
-                    dialogs::table
-                        .filter(dialogs::app_id.eq(app_id))
-                        .filter(dialogs::owner_user_id.eq(SHARED_DIALOG_OWNER))
-                        .filter(dialogs::peer_type.eq(peer_type))
-                        .filter(dialogs::peer_id.eq(peer_id)),
+                    .filter(dialogs::peer_id.eq(peer_id));
+                let now = Some(crate::db_types::as_db_time(Utc::now()));
+                let affected = diesel::update(
+                    target.filter(dialogs::owner_user_id.eq(owner_to_db(owner_user_id))),
                 )
                 .set(dialogs::deleted_at.eq(now))
-                .execute(&mut conn)
-                .map_err(repo_err)?;
-            }
-            Ok(())
+                .execute(conn)?;
+
+                if affected == 0 && owner_user_id.is_some() {
+                    diesel::update(target.filter(dialogs::owner_user_id.eq(SHARED_DIALOG_OWNER)))
+                        .set(dialogs::deleted_at.eq(now))
+                        .execute(conn)?;
+                }
+                Ok(())
+            })
         })
     }
 
     fn get_next_pinned_order(&self, app_id: i64) -> ProtocolResult<i32> {
         self.observe_slow_query("dialog_repository.diesel.get_next_pinned_order", || {
-            let mut conn = self
-                .pool
-                .get()
-                .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
-            let max: Option<i32> = dialogs::table
-                .filter(dialogs::app_id.eq(app_id))
-                .filter(dialogs::pinned_order.is_not_null())
-                .filter(dialogs::deleted_at.is_null())
-                .select(diesel::dsl::max(dialogs::pinned_order))
-                .first(&mut conn)
-                .map_err(repo_err)?;
-            Ok(max.unwrap_or(0) + 1)
+            self.with_app(app_id, |conn, tenant_id| {
+                let max: Option<i32> = dialogs::table
+                    .filter(dialogs::tenant_id.eq(tenant_id))
+                    .filter(dialogs::app_id.eq(app_id))
+                    .filter(dialogs::pinned_order.is_not_null())
+                    .filter(dialogs::deleted_at.is_null())
+                    .select(diesel::dsl::max(dialogs::pinned_order))
+                    .first(conn)?;
+                Ok(max.unwrap_or(0) + 1)
+            })
         })
     }
 
     fn count_dialogs(&self, app_id: i64) -> ProtocolResult<i64> {
         self.observe_slow_query("dialog_repository.diesel.count_dialogs", || {
-            let mut conn = self
-                .pool
-                .get()
-                .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
-            let count: i64 = dialogs::table
-                .filter(dialogs::app_id.eq(app_id))
-                .filter(dialogs::deleted_at.is_null())
-                .count()
-                .first(&mut conn)
-                .map_err(repo_err)?;
-            Ok(count)
+            self.with_app(app_id, |conn, tenant_id| {
+                let count: i64 = dialogs::table
+                    .filter(dialogs::tenant_id.eq(tenant_id))
+                    .filter(dialogs::app_id.eq(app_id))
+                    .filter(dialogs::deleted_at.is_null())
+                    .count()
+                    .first(conn)?;
+                Ok(count)
+            })
         })
     }
 }

@@ -13,10 +13,12 @@
 mod pg_test_db;
 
 use diesel::connection::{InstrumentationEvent, SimpleConnection};
+use diesel::r2d2::{ConnectionManager, Pool};
 use diesel::sql_types::{BigInt, Text};
 use diesel::{Connection, PgConnection, QueryableByName, RunQueryDsl};
+use mp_server::repository::dialog_repository::DialogRepository;
 use mp_server::repository::diesel_impl::tenant_tx::{current_tenant, resolve_app_tenant};
-use mp_server::repository::diesel_impl::TenantTx;
+use mp_server::repository::diesel_impl::{DieselDialogRepository, TenantTx};
 use mp_server::repository::RepositoryError;
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
@@ -270,4 +272,76 @@ fn rls_shows_only_the_transaction_tenant_to_ab_im_app_and_rejects_cross_tenant_w
         1,
         "nothing written"
     );
+}
+
+/// Exercises legacy dialog entry points on the same restricted connection captured by Diesel.
+#[test]
+fn should_scope_legacy_dialog_operations_to_the_apps_tenant() {
+    let url = pg_test_db::fresh_database_url("legacy_dialog_sql_scope");
+    let pool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::<PgConnection>::new(url))
+        .unwrap();
+    {
+        let mut connection = pool.get().unwrap();
+        bind_app(&mut connection, Uuid::now_v7(), 301);
+        bind_app(&mut connection, Uuid::now_v7(), 302);
+        connection.batch_execute(
+            "INSERT INTO ab_im.dialogs (app_id, owner_user_id, peer_type, peer_id, unread_count, pinned_order)
+             VALUES (301, 0, 'user', 71, 3, 1), (301, 0, 'chat', 72, 0, NULL),
+                    (302, 0, 'user', 71, 9, 8);
+             SET ROLE ab_im_app;"
+        ).unwrap();
+        assert_eq!(
+            count(
+                &mut connection,
+                "SELECT count(*)::bigint AS n FROM ab_im.dialogs"
+            ),
+            0
+        );
+    }
+    let repository = DieselDialogRepository::new(pool.clone());
+
+    mp_server::assert_tenant_predicate!(pool, {
+        let own = repository
+            .get_dialog(301, "user", 71)
+            .unwrap()
+            .expect("mapped app dialog must be visible to ab_im_app");
+        assert_eq!(own.unread_count, 3);
+        assert_eq!(repository.count_dialogs(301).unwrap(), 2);
+        assert_eq!(repository.get_pinned_dialogs(301, 10).unwrap().len(), 1);
+        assert_eq!(repository.get_next_pinned_order(301).unwrap(), 2);
+
+        repository
+            .update_pinned_order(301, "user", 71, Some(3))
+            .unwrap();
+        repository
+            .bulk_update_pinned_orders(301, vec![("user".into(), 71, 4)])
+            .unwrap();
+        assert_eq!(repository.get_next_pinned_order(301).unwrap(), 5);
+        repository
+            .update_dialog_fields(301, "user", 71, Some(2), Some(10), Some(11), Some(1))
+            .unwrap();
+        let changed = repository.get_dialog(301, "user", 71).unwrap().unwrap();
+        assert_eq!(
+            (
+                changed.unread_count,
+                changed.read_inbox_max,
+                changed.pts,
+                changed.folder_id
+            ),
+            (2, 10, 11, 1)
+        );
+
+        repository
+            .delete_dialog_for_owner(301, Some(44), "user", 71)
+            .unwrap();
+        repository.delete_dialog(301, "chat", 72).unwrap();
+        assert_eq!(repository.count_dialogs(301).unwrap(), 0);
+        assert!(repository
+            .update_pinned_order(399, "user", 71, Some(1))
+            .is_err());
+        let other = repository.get_dialog(302, "user", 71).unwrap().unwrap();
+        assert_eq!((other.unread_count, other.pinned_order), (9, Some(8)));
+    });
 }
