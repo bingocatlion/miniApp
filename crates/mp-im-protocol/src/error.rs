@@ -67,6 +67,14 @@ pub enum ProtocolError {
     #[error("RPC error: {code} - {message}")]
     RpcError { code: i32, message: String },
 
+    /// An RPC failure with public details carried separately on the wire.
+    #[error("RPC error: {code} - {message}")]
+    RpcErrorWithDetails {
+        code: i32,
+        message: String,
+        details: String,
+    },
+
     #[error("State manager error: {0}")]
     StateManagerError(String),
 
@@ -108,6 +116,14 @@ impl From<crate::wire2::WireError> for ProtocolError {
 pub type ProtocolResult<T> = Result<T, ProtocolError>;
 
 impl ProtocolError {
+    /// Returns the client-facing payload for the RPC error's details field.
+    pub fn rpc_details(&self) -> &str {
+        match self {
+            Self::RpcErrorWithDetails { details, .. } => details,
+            _ => "",
+        }
+    }
+
     pub fn is_recoverable(&self) -> bool {
         matches!(
             self,
@@ -131,7 +147,8 @@ impl ProtocolError {
             ProtocolError::AuthenticationFailed(_) => 3001,
             ProtocolError::SessionExpired => 3002,
             ProtocolError::RpcTimeout => 4001,
-            ProtocolError::RpcError { code, .. } => *code,
+            ProtocolError::RpcError { code, .. }
+            | ProtocolError::RpcErrorWithDetails { code, .. } => *code,
             ProtocolError::StateManagerError(_) => 5001,
             ProtocolError::MessageNotFound(_) => 5002,
             ProtocolError::InvalidMessageFormat => 5003,

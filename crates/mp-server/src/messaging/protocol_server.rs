@@ -769,9 +769,13 @@ impl ProtocolServer {
                 None => get_state,
             };
             rpc_server.register_handler(Box::new(get_state));
-            rpc_server.register_handler(Box::new(UpdatesGetDifferenceHandler::new(
-                self.updates_manager.clone(),
-            )));
+            let get_difference = UpdatesGetDifferenceHandler::new(self.updates_manager.clone());
+            #[cfg(feature = "diesel-backend")]
+            let get_difference = match self.device_profile_pool.clone() {
+                Some(pool) => get_difference.with_envelope_pool(pool),
+                None => get_difference,
+            };
+            rpc_server.register_handler(Box::new(get_difference));
             rpc_server.register_handler(Box::new(UpdatesGetChannelDifferenceHandler::new(
                 self.updates_manager.clone(),
             )));

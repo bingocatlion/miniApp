@@ -104,7 +104,7 @@
 - 首次同步仓储在同一租户事务读取账号 `pts`、`seq` 和设备 `acked_qts`，并幂等写入授权会话的基线。`pts` 复用 `pts_counters` 的账号分区键，包含经过租户映射验证的 app ID 和认证用户 ID。三个位置都保留 64 位精度。重连从设备已经确认的位置继续读取待确认条目。同账号的其他设备共享 `pts` 和 `seq`，按各自的 `acked_qts` 起步。
 - `UpdatesGetStateResponse` 的字段 2 `sync_state` 复用 64 位 `SyncState`。保留同一方法号和字段 1 `result`。未协商信封 v2 的连接省略字段 2，沿用现有响应字节。
 - `updates.getState` 根据已认证连接的 `im.envelope.v2` 协商结果读取首次同步仓储。读取成功后设置 `has_im_state` 并返回 `sync_state`。租户、宿主、账号、设备和授权会话全部来自服务器绑定的 RPC 上下文。
-- `updates.getDifference` 请求字段 9 `from_state` 携带 64 位起始位置，响应字段 2 `sync_state` 携带本页覆盖的位置。两处均复用 `SyncState`，既有差量字段保持原编号及类型。v2 差量执行接入前，带 `from_state` 的请求返回 501。
+- `updates.getDifference` 请求字段 9 `from_state` 携带 64 位起始位置，响应字段 2 `sync_state` 携带本页覆盖的位置。两处均复用 `SyncState`，既有差量字段保持原编号及类型。已协商的连接通过正式 RPC 使用三队列快照。未协商连接带 `from_state` 返回 501，未带 `from_state` 的请求继续走历史路径。
 - 账号 PTS 差量在同一 PostgreSQL 快照读取账号分区的队列头及边界内的 `limit + 1` 条记录，校验租户、宿主和账号。客户端位置领先返回 `SYNC_POSITION_AHEAD`。超过最大间隔或持久记录无法连续覆盖至下一页或队列头时要求快照。
 - 三条队列共用只读 `REPEATABLE READ` 快照和租户范围。先核对授权基线，再按 PTS、SEQ、QTS 顺序判定超前。SEQ 低于保留位置时直接要求快照。恢复位置使用设备的 `acked_qts`。正常页独立计算各队列覆盖位置，任一队列还有数据时继续分页。
 - 明文发送以单个对话批次作为事务边界。幂等校验、序列分配、消息和同步写入同事务完成。客户端本地原子应用消息与游标，再确认已处理的设备收件箱位置。

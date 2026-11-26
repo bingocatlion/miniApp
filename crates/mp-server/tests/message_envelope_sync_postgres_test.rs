@@ -495,19 +495,10 @@ fn first_sync_returns_wide_positions_in_scope() {
 /// Dispatches getState through the authenticated wire2 registry with and without v2 negotiation.
 #[tokio::test]
 async fn negotiated_get_state_reads_postgres_positions_and_records_the_baseline() {
-    use diesel::r2d2::{ConnectionManager, Pool};
     use im_protocol::protocol::{
         api_response, updates_state, ApiMethodId, ApiRequest, MessagesAckInboxRequest,
         MessagesAckInboxResponse, MessagesGetInboxRequest, MessagesGetInboxResponse,
         UpdatesGetStateResponse,
-    };
-    use im_protocol::server::{
-        InMemoryServerStorage, MessageServer, ServerConfig, ServerKeyManager,
-    };
-    use im_protocol::wire2::control::{ClientAuth, ClientOffer, MESSAGE_ENVELOPE_V2};
-    use im_protocol::wire2::session::DefaultAcceptPolicy;
-    use im_protocol::wire2::{
-        ClientEndpoint, ClientHandshakeConfig, SealingConnection, ServerKeySet, TransportKind,
     };
     use mp_server::messaging::{
         gateway::{
@@ -527,28 +518,12 @@ async fn negotiated_get_state_reads_postgres_positions_and_records_the_baseline(
         &im_protocol::wire2::keys::x25519_public(&client_key),
     );
     let (url, tenant, _) = first_sync_fixture("envelope_get_state_rpc", device_id);
-    let separator = if url.contains('?') { '&' } else { '?' };
-    let app_url = format!("{url}{separator}options=-c%20role%3Dab_im_app");
-    let pool = Pool::builder()
-        .max_size(2)
-        .connection_timeout(std::time::Duration::from_secs(3))
-        .build(ConnectionManager::<PgConnection>::new(app_url))
-        .unwrap();
+    let pool = envelope_test_pool(&url);
     let manager = Arc::new(UpdatesManager::with_config(
         Arc::new(UpdateStateManager::new()),
         UpdatesConfig::default(),
     ));
-    let now = im_protocol::wire2::channel::now_us();
-    let keys = ServerKeyManager::new(ServerKeySet::single_active([0x21; 32], now - 1));
-    keys.set_accept_policy(Arc::new(DefaultAcceptPolicy {
-        capabilities: vec![MESSAGE_ENVELOPE_V2.to_owned()],
-        ..Default::default()
-    }));
-    let mut server = MessageServer::with_key_manager(
-        Arc::new(InMemoryServerStorage::new()),
-        ServerConfig::default(),
-        keys,
-    );
+    let mut server = envelope_test_server();
     server.rpc_server_mut().register_handler(Box::new(
         UpdatesGetStateHandler::new(Arc::clone(&manager)).with_envelope_pool(pool.clone()),
     ));
@@ -597,40 +572,6 @@ async fn negotiated_get_state_reads_postgres_positions_and_records_the_baseline(
     for (connection_id, protocol_session_id, v2) in
         [("envelope-legacy", 20, false), ("envelope-v2", 21, true)]
     {
-        let key_manager = server.key_manager();
-        let (mut client, init) = ClientEndpoint::connect(
-            ClientHandshakeConfig {
-                server_key: key_manager.pinned_key().unwrap(),
-                app_ref: "app_test".into(),
-                client_build: "envelope-postgres-test".into(),
-                transport: TransportKind::Wss,
-                client_static_private: client_key,
-                offer: ClientOffer {
-                    capabilities: if v2 {
-                        vec![MESSAGE_ENVELOPE_V2.to_owned()]
-                    } else {
-                        vec![]
-                    },
-                    ..Default::default()
-                },
-                rekey: Default::default(),
-            },
-            ClientAuth::default(),
-        )
-        .unwrap();
-        let mut endpoint = key_manager.endpoint(TransportKind::Wss);
-        let (_, response) = endpoint.on_frame(&init, now).unwrap();
-        let (_, finish) = client.on_frame(&response[0]).unwrap();
-        endpoint.on_frame(&finish[0], now).unwrap();
-        let sink = SealingConnection::new(
-            GetStateTestConnection(connection_id),
-            endpoint.session().unwrap(),
-        );
-        server
-            .register_device_connection(device_id, sink)
-            .await
-            .unwrap();
-
         let scope = AuthSessionScope {
             tenant_id: tenant,
             app_id: 7,
@@ -639,17 +580,7 @@ async fn negotiated_get_state_reads_postgres_positions_and_records_the_baseline(
             protocol_session_id,
             auth_session_id: Uuid::now_v7(),
         };
-        server
-            .bind_authenticated_connection(
-                connection_id,
-                device_id,
-                protocol_session_id,
-                scope.user_id,
-                scope.app_id,
-                scope.auth_session_id.to_string(),
-                tenant.to_string(),
-            )
-            .unwrap();
+        bind_envelope_test_connection(&server, &scope, connection_id, client_key, v2).await;
         let prior = server
             .dispatch_connection_request(
                 connection_id,
@@ -806,6 +737,349 @@ async fn negotiated_get_state_reads_postgres_positions_and_records_the_baseline(
     };
     assert_eq!(error.code, 503);
     assert!(error.message.ends_with("IM_ENVELOPE_SYNC_UNAVAILABLE"));
+}
+
+/// Exercises full-width v2 differences through the authenticated RPC dispatcher.
+#[tokio::test]
+async fn negotiated_difference_serves_pages_and_recovery_without_changing_legacy() {
+    use im_protocol::protocol::{
+        api_response, updates_difference::Kind, updates_state, ApiMethodId, ApiRequest, UkMessage,
+        UpdateDeleteMessagesCtor, UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
+    };
+    use mp_server::messaging::{
+        update_state::UpdateStateManager, updates_handlers::UpdatesGetDifferenceHandler,
+    };
+    use mp_server::updates::manager::UpdatesManager;
+
+    let client_key = [0x53; 32];
+    let device_id = im_protocol::wire2::device_id_for_static_key(
+        &im_protocol::wire2::keys::x25519_public(&client_key),
+    );
+    let (url, tenant_id, _) = first_sync_fixture("envelope_difference_rpc", device_id);
+    let mut conn = PgConnection::establish(&url).unwrap();
+    let high = 1_i64 << 32;
+    let partition = UpdatePartitionKey::User {
+        app_id: 7,
+        user_id: 10,
+    }
+    .to_db_key();
+    let legacy_message = UkMessage::default();
+    let new_message = UkUpdate {
+        kind: Some(uk_update::Kind::UpdateNewMessage(UpdateNewMessageCtor {
+            message: Some(legacy_message.clone()),
+            pts_count: 1,
+            ..Default::default()
+        })),
+    };
+    let deletion = UkUpdate {
+        kind: Some(uk_update::Kind::UpdateDeleteMessages(
+            UpdateDeleteMessagesCtor {
+                messages: vec![11],
+                pts_count: 1,
+                ..Default::default()
+            },
+        )),
+    };
+    let new_message_hex = hex::encode(new_message.encode_to_vec());
+    let deletion_hex = hex::encode(deletion.encode_to_vec());
+    conn.batch_execute(&format!(
+        "INSERT INTO ab_im.pts_messages
+            (partition_key, tenant_id, app_id, user_id, pts, pts_count, message_data, created_at)
+         VALUES ('{partition}', '{tenant_id}', 7, 10, {high} + 32, 1, decode('{new_message_hex}', 'hex'), 1),
+                ('{partition}', '{tenant_id}', 7, 10, {high} + 33, 1, decode('{deletion_hex}', 'hex'), 1);
+         INSERT INTO ab_im.im_state_entries (tenant_id, app_id, user_id, entity_key, seq, removed, rev)
+         VALUES ('{tenant_id}', 7, 10, 'dialog:1', {high} + 27, false, 1),
+                ('{tenant_id}', 7, 10, 'dialog:2', {high} + 28, true, 2);"
+    )).unwrap();
+    let scope = AuthSessionScope {
+        tenant_id,
+        app_id: 7,
+        user_id: 10,
+        device_id,
+        protocol_session_id: 21,
+        auth_session_id: Uuid::now_v7(),
+    };
+    let mut server = envelope_test_server();
+    let manager = Arc::new(UpdatesManager::in_memory_legacy(Arc::new(
+        UpdateStateManager::new(),
+    )));
+    server.rpc_server_mut().register_handler(Box::new(
+        UpdatesGetDifferenceHandler::new(manager).with_envelope_pool(envelope_test_pool(&url)),
+    ));
+    let connection = "difference-v2";
+    bind_envelope_test_connection(&server, &scope, connection, client_key, true).await;
+    let old_scope = AuthSessionScope {
+        protocol_session_id: 22,
+        ..scope.clone()
+    };
+    let old_connection = "difference-legacy";
+    bind_envelope_test_connection(&server, &old_scope, old_connection, client_key, false).await;
+
+    let initial = SyncState {
+        pts: high + 31,
+        seq: high + 26,
+        qts: high + 17,
+        date: 1,
+    };
+    let request = |state: Option<SyncState>| ApiRequest {
+        request_id: 1,
+        app_id: 7,
+        method_id: ApiMethodId::ApiUpdatesGetdifference as i32,
+        params: UpdatesGetDifferenceRequest {
+            from_state: state,
+            pts_limit: Some(1),
+            seq_limit: Some(1),
+            qts_limit: Some(1),
+            ..Default::default()
+        }
+        .encode_to_vec(),
+        ..Default::default()
+    };
+    let dispatch =
+        |state| server.dispatch_connection_request(connection, device_id, 21, request(state));
+    let decode = |response: im_protocol::protocol::ApiResponse| {
+        let Some(api_response::Result::Data(data)) = response.result else {
+            panic!("expected difference response, got {response:?}");
+        };
+        UpdatesGetDifferenceResponse::decode(data.as_slice()).unwrap()
+    };
+    let error = |response: im_protocol::protocol::ApiResponse, status, reason: &str| {
+        let Some(api_response::Result::Error(error)) = response.result else {
+            panic!("expected {reason}, got {response:?}");
+        };
+        assert_eq!(error.code, status, "{error:?}");
+        assert!(error.message.ends_with(reason), "{error:?}");
+        error
+    };
+    error(
+        dispatch(Some(initial.clone())).await,
+        428,
+        "SYNC_BASELINE_REQUIRED",
+    );
+    assert!(
+        begin_envelope_sync(&mut conn, &scope)
+            .unwrap()
+            .established_baseline
+    );
+
+    let legacy = server
+        .dispatch_connection_request(old_connection, device_id, 22, request(None))
+        .await;
+    assert!(decode(legacy).sync_state.is_none());
+    let unnegotiated = server
+        .dispatch_connection_request(
+            old_connection,
+            device_id,
+            22,
+            request(Some(initial.clone())),
+        )
+        .await;
+    error(
+        unnegotiated,
+        501,
+        "IM_ENVELOPE_DIFFERENCE_V2_NOT_IMPLEMENTED",
+    );
+
+    let first = decode(dispatch(Some(initial.clone())).await);
+    let first_state = first.sync_state.unwrap();
+    assert_eq!(
+        (first_state.pts, first_state.seq, first_state.qts),
+        (high + 32, high + 27, high + 18)
+    );
+    assert!(first_state.date > initial.date);
+    let Some(Kind::UpdatesDifferenceSlice(page)) = first.result.unwrap().kind else {
+        panic!("expected first slice");
+    };
+    assert_eq!(page.new_messages, [legacy_message]);
+    assert!(page.other_updates.is_empty());
+    assert_eq!(page.state_entries[0].seq, high + 27);
+    assert_eq!(page.qts_entries[0].qts, high + 18);
+    assert!(matches!(page.intermediate_state.unwrap().kind,
+        Some(updates_state::Kind::UpdatesState(state)) if state.has_im_state));
+
+    let second = decode(dispatch(Some(first_state)).await);
+    let final_state = second.sync_state.unwrap();
+    assert_eq!(
+        (final_state.pts, final_state.seq, final_state.qts),
+        (high + 33, high + 28, high + 24)
+    );
+    let Some(Kind::UpdatesDifference(page)) = second.result.unwrap().kind else {
+        panic!("expected final page");
+    };
+    assert_eq!(page.other_updates, [deletion]);
+    assert!(page.new_messages.is_empty());
+    assert!(page.state_entries[0].removed);
+    assert_eq!(page.qts_entries[0].qts, high + 20);
+    assert!(matches!(page.state.unwrap().kind,
+        Some(updates_state::Kind::UpdatesState(state)) if state.has_im_state));
+
+    let empty = decode(dispatch(Some(final_state.clone())).await);
+    assert!(matches!(
+        empty.result.unwrap().kind,
+        Some(Kind::UpdatesDifferenceEmpty(_))
+    ));
+    let qts_only = decode(
+        dispatch(Some(SyncState {
+            qts: high + 20,
+            ..final_state.clone()
+        }))
+        .await,
+    );
+    assert_eq!(qts_only.sync_state.unwrap().qts, high + 24);
+    assert!(
+        matches!(qts_only.result.unwrap().kind, Some(Kind::UpdatesDifference(page)) if page.qts_entries.is_empty())
+    );
+
+    let ahead = error(
+        dispatch(Some(SyncState {
+            pts: high + 34,
+            qts: high + 25,
+            ..final_state.clone()
+        }))
+        .await,
+        400,
+        "SYNC_POSITION_AHEAD",
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&ahead.details).unwrap(),
+        serde_json::json!({
+            "queue": "pts", "client": (high + 34).to_string(), "server": (high + 33).to_string(),
+        })
+    );
+    error(
+        dispatch(Some(SyncState {
+            date: -1,
+            ..final_state
+        }))
+        .await,
+        400,
+        "PERSISTENT_TIMESTAMP_INVALID",
+    );
+
+    conn.batch_execute(&format!(
+        "UPDATE ab_im.im_state_counters SET seq_floor = {high} + 27
+         WHERE tenant_id = '{tenant_id}' AND app_id = 7 AND user_id = 10;"
+    ))
+    .unwrap();
+    let expired = decode(dispatch(Some(initial.clone())).await);
+    let recovery = expired.sync_state.unwrap();
+    assert_eq!(
+        (recovery.pts, recovery.seq, recovery.qts),
+        (high + 33, high + 28, high + 17)
+    );
+    assert!(
+        matches!(expired.result.unwrap().kind, Some(Kind::UpdatesDifferenceTooLong(page))
+        if page.seq_too_long && !page.pts_too_long && page.state == Some(recovery))
+    );
+    let expired = decode(
+        dispatch(Some(SyncState {
+            pts: high + 29,
+            seq: high + 27,
+            ..initial
+        }))
+        .await,
+    );
+    assert!(
+        matches!(expired.result.unwrap().kind, Some(Kind::UpdatesDifferenceTooLong(page))
+        if page.pts_too_long && !page.seq_too_long)
+    );
+}
+
+/// Opens the test pool as the restricted IM application role.
+fn envelope_test_pool(url: &str) -> mp_server::db::DbPool {
+    use diesel::r2d2::{ConnectionManager, Pool};
+
+    let separator = if url.contains('?') { '&' } else { '?' };
+    let app_url = format!("{url}{separator}options=-c%20role%3Dab_im_app");
+    Pool::builder()
+        .max_size(2)
+        .connection_timeout(std::time::Duration::from_secs(3))
+        .build(ConnectionManager::<PgConnection>::new(app_url))
+        .unwrap()
+}
+
+/// Enables the capability in the test's Noise accept policy.
+fn envelope_test_server(
+) -> im_protocol::server::MessageServer<im_protocol::server::InMemoryServerStorage> {
+    use im_protocol::server::{
+        InMemoryServerStorage, MessageServer, ServerConfig, ServerKeyManager,
+    };
+    use im_protocol::wire2::control::MESSAGE_ENVELOPE_V2;
+    use im_protocol::wire2::session::DefaultAcceptPolicy;
+    use im_protocol::wire2::ServerKeySet;
+
+    let now = im_protocol::wire2::channel::now_us();
+    let keys = ServerKeyManager::new(ServerKeySet::single_active([0x21; 32], now - 1));
+    keys.set_accept_policy(Arc::new(DefaultAcceptPolicy {
+        capabilities: vec![MESSAGE_ENVELOPE_V2.to_owned()],
+        ..Default::default()
+    }));
+    MessageServer::with_key_manager(
+        Arc::new(InMemoryServerStorage::new()),
+        ServerConfig::default(),
+        keys,
+    )
+}
+
+/// Establishes an actual Noise connection and binds its verified test identity.
+async fn bind_envelope_test_connection(
+    server: &im_protocol::server::MessageServer<im_protocol::server::InMemoryServerStorage>,
+    scope: &AuthSessionScope,
+    connection_id: &'static str,
+    client_key: [u8; 32],
+    v2: bool,
+) {
+    use im_protocol::wire2::control::{ClientAuth, ClientOffer, MESSAGE_ENVELOPE_V2};
+    use im_protocol::wire2::{
+        ClientEndpoint, ClientHandshakeConfig, SealingConnection, TransportKind,
+    };
+
+    let now = im_protocol::wire2::channel::now_us();
+    let key_manager = server.key_manager();
+    let (mut client, init) = ClientEndpoint::connect(
+        ClientHandshakeConfig {
+            server_key: key_manager.pinned_key().unwrap(),
+            app_ref: "app_test".into(),
+            client_build: "envelope-postgres-test".into(),
+            transport: TransportKind::Wss,
+            client_static_private: client_key,
+            offer: ClientOffer {
+                capabilities: if v2 {
+                    vec![MESSAGE_ENVELOPE_V2.to_owned()]
+                } else {
+                    vec![]
+                },
+                ..Default::default()
+            },
+            rekey: Default::default(),
+        },
+        ClientAuth::default(),
+    )
+    .unwrap();
+    let mut endpoint = key_manager.endpoint(TransportKind::Wss);
+    let (_, response) = endpoint.on_frame(&init, now).unwrap();
+    let (_, finish) = client.on_frame(&response[0]).unwrap();
+    endpoint.on_frame(&finish[0], now).unwrap();
+    let sink = SealingConnection::new(
+        GetStateTestConnection(connection_id),
+        endpoint.session().unwrap(),
+    );
+    server
+        .register_device_connection(scope.device_id, sink)
+        .await
+        .unwrap();
+
+    server
+        .bind_authenticated_connection(
+            connection_id,
+            scope.device_id,
+            scope.protocol_session_id,
+            scope.user_id,
+            scope.app_id,
+            scope.auth_session_id.to_string(),
+            scope.tenant_id.to_string(),
+        )
+        .unwrap();
 }
 
 /// Bearer used by the test's actual Noise session and authenticated request dispatcher.

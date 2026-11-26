@@ -392,7 +392,7 @@ impl RpcServer {
                     crate::protocol::ApiError {
                         code: e.error_code(),
                         message: e.to_string(),
-                        details: String::new(),
+                        details: e.rpc_details().to_owned(),
                     },
                 )),
             }),
@@ -474,7 +474,7 @@ impl RpcServer {
                     crate::protocol::ApiError {
                         code: error.error_code(),
                         message: error.to_string(),
-                        details: String::new(),
+                        details: error.rpc_details().to_owned(),
                     },
                 )),
             }),

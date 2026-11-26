@@ -155,9 +155,18 @@ impl RpcHandler for UpdatesGetStateHandler {
 pub struct UpdatesGetDifferenceHandler {
     updates_manager: Arc<UpdatesManager>,
     slow_request_ms: u64,
+    #[cfg(feature = "diesel-backend")]
+    envelope_pool: Option<crate::db::DbPool>,
 }
 
 impl UpdatesGetDifferenceHandler {
+    /// Adds the serving PostgreSQL pool for v2 difference requests.
+    #[cfg(feature = "diesel-backend")]
+    pub fn with_envelope_pool(mut self, pool: crate::db::DbPool) -> Self {
+        self.envelope_pool = Some(pool);
+        self
+    }
+
     pub fn new(updates_manager: Arc<UpdatesManager>) -> Self {
         Self::with_slow_request_ms(
             updates_manager,
@@ -172,7 +181,78 @@ impl UpdatesGetDifferenceHandler {
         Self {
             updates_manager,
             slow_request_ms,
+            #[cfg(feature = "diesel-backend")]
+            envelope_pool: None,
         }
+    }
+
+    /// Reads the negotiated difference from authenticated, tenant-scoped storage.
+    #[cfg(feature = "diesel-backend")]
+    fn envelope_difference(
+        &self,
+        context: &RpcContext,
+        request: &UpdatesGetDifferenceRequest,
+        from: &SyncState,
+    ) -> ProtocolResult<UpdatesGetDifferenceResponse> {
+        use crate::messaging::auth_handlers::auth_session_scope_from_context;
+        use crate::repository::diesel_impl::envelope_difference::{
+            read_envelope_difference, EnvelopeDifferenceLimits,
+        };
+        use crate::repository::RepositoryError;
+
+        let scope = auth_session_scope_from_context(context)?;
+        let pool = self
+            .envelope_pool
+            .as_ref()
+            .ok_or_else(envelope_unavailable)?;
+        let mut conn = pool.get().map_err(|_| envelope_unavailable())?;
+        let difference = read_envelope_difference(
+            &mut conn,
+            &scope,
+            from,
+            EnvelopeDifferenceLimits {
+                pts: request.pts_limit,
+                seq: request.seq_limit,
+                qts: request.qts_limit,
+            },
+            &self.updates_manager.config(),
+        )
+        .map_err(|error| match error {
+            RepositoryError::Validation(reason)
+                if matches!(
+                    reason.as_str(),
+                    "PERSISTENT_TIMESTAMP_INVALID" | "LIMIT_INVALID"
+                ) =>
+            {
+                ProtocolError::RpcError {
+                    code: 400,
+                    message: reason,
+                }
+            }
+            RepositoryError::Validation(_) | RepositoryError::NotFound(_) => {
+                ProtocolError::RpcError {
+                    code: 401,
+                    message: "IM_ENVELOPE_SYNC_SCOPE_INVALID".to_owned(),
+                }
+            }
+            _ => envelope_unavailable(),
+        })?;
+        super::envelope_difference_response::compose(
+            difference,
+            from,
+            chrono::Utc::now().timestamp(),
+        )
+    }
+
+    /// Reports unavailable v2 storage on builds without the PostgreSQL backend.
+    #[cfg(not(feature = "diesel-backend"))]
+    fn envelope_difference(
+        &self,
+        _context: &RpcContext,
+        _request: &UpdatesGetDifferenceRequest,
+        _from: &SyncState,
+    ) -> ProtocolResult<UpdatesGetDifferenceResponse> {
+        Err(envelope_unavailable())
     }
 }
 
@@ -199,25 +279,26 @@ impl RpcHandler for UpdatesGetDifferenceHandler {
 
         let request = UpdatesGetDifferenceRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-        if request.from_state.is_some() {
-            return Err(ProtocolError::RpcError {
-                code: 501,
-                message: "IM_ENVELOPE_DIFFERENCE_V2_NOT_IMPLEMENTED".to_owned(),
-            });
-        }
-
         tracing::info!(method = "updates.getDifference", "updates audit");
 
-        let difference = self
-            .updates_manager
-            .compute_get_difference(app_id, user_id, device_id, &request);
-        record_updates_request_observability(started_at, self.slow_request_ms);
-        let difference = difference?;
-        let response = UpdatesGetDifferenceResponse {
-            result: Some(difference),
-            sync_state: None,
+        let response = match request.from_state.as_ref() {
+            Some(from) if context.message_envelope_v2() => {
+                self.envelope_difference(context, &request, from)
+            }
+            Some(_) => Err(ProtocolError::RpcError {
+                code: 501,
+                message: "IM_ENVELOPE_DIFFERENCE_V2_NOT_IMPLEMENTED".to_owned(),
+            }),
+            None => self
+                .updates_manager
+                .compute_get_difference(app_id, user_id, device_id, &request)
+                .map(|difference| UpdatesGetDifferenceResponse {
+                    result: Some(difference),
+                    sync_state: None,
+                }),
         };
-        Ok(response.encode_to_vec())
+        record_updates_request_observability(started_at, self.slow_request_ms);
+        Ok(response?.encode_to_vec())
     }
 
     fn method_id(&self) -> i32 {
