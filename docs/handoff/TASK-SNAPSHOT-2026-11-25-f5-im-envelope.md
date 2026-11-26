@@ -686,3 +686,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `get_local_dialogs_page`、`get_local_dialog` 和 `get_local_dialog_by_id` 从调用实例取得 SDK 绑定。配置切换或显式关闭时先清除旧绑定。未配置和已关闭实例返回 `NotReady`，另一实例可继续读取。现有输出对象、类型声明及高位 ID 保真方式沿用。
 - Chrome WASM 库测试 91 项通过，IndexedDB 合同 3 项通过。OpenSpec、详细设计引用、格式和 142 项迁移锁核对通过。
 - F5 保持 13/58。实际 Web 宿主间收发、应用页面消费、其他 SEQ 实体及 QTS 应用继续跟踪。
+
+## 2026-11-26 · 9.5 Wire2 禁止转发文本同步
+
+- RED 在真实 Noise 差量中收到 `MessageContent.noforwards` 后，SDK 拒绝整页。 [BF-20261126-69](../bugfix/BugFix-20261126-sdk-wire2-protected-text.md)
+- 受限 PLAIN 文本沿用既有原子写入。实时与差量保留规范信封和标记，历史查询在覆盖范围内读回，64 位 PTS 前进一次。
+- 原生 SDK 库 1,047 项通过，7 项忽略，Wire2 集成 33 项通过。PostgreSQL 17 网关与发送事务套件 13 项通过，实际 `messages.send` 到 SDK 在线消息通过并读回标记。WASM SQLite 绑定编译通过，保留一项既有 JS API 弃用告警。OpenSpec、详细设计引用、格式与 142 项迁移锁核对通过。
+- F5 保持 13/58。规范转发及源消息鉴权、其他 PLAIN 载荷、QTS 应用与实际 Web 宿主间收发继续跟踪。

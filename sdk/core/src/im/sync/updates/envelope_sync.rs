@@ -384,7 +384,6 @@ fn decode_dm_text(
     if content.origin.is_some()
         || content.reply_quote.is_some()
         || content.external_author.is_some()
-        || content.noforwards
     {
         return None;
     }

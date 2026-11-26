@@ -167,7 +167,7 @@ impl UpdateListener for ReceivedMessage {
 }
 
 /// Sends one text envelope through the authenticated SDK transport and returns its assigned sequence.
-async fn send_text(sdk: &ConnectedSdk, random_id: i64, text: &str) -> i64 {
+async fn send_text(sdk: &ConnectedSdk, random_id: i64, text: &str, noforwards: bool) -> i64 {
     let bytes = sdk
         .rpc
         .call_with_response(
@@ -187,6 +187,7 @@ async fn send_text(sdk: &ConnectedSdk, random_id: i64, text: &str) -> i64 {
                             text: text.into(),
                             ..Default::default()
                         })),
+                        noforwards,
                         ..Default::default()
                     })),
                     ..Default::default()
@@ -567,7 +568,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         .api
         .register_update_listener(event.clone())
         .unwrap();
-    let online_seq = send_text(&sender, 1001, "while connected").await;
+    let online_seq = send_text(&sender, 1001, "while connected", false).await;
     assert_eq!(online_seq, first_conv_seq);
     assert!(consumer.consume_once_async(32).await > 0);
     timeout(Duration::from_secs(5), event.0.notified())
@@ -595,7 +596,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
     drop(recipient);
     expect_device_presence(&fixture, &recipient_scope, "offline").await;
 
-    let offline_seq = send_text(&sender, 1002, "while disconnected").await;
+    let offline_seq = send_text(&sender, 1002, "while disconnected", false).await;
     assert_eq!(offline_seq, online_seq + 1);
     assert!(consumer.consume_once_async(32).await > 0);
     let reopened = connect_sdk(
@@ -1275,6 +1276,52 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
     assert_eq!(
         (after_reorders.pts, after_reorders.qts),
         (after_pins.pts, after_pins.qts)
+    );
+
+    let protected_event = Arc::new(ReceivedMessage::default());
+    reopened
+        .api
+        .register_update_listener(protected_event.clone())
+        .unwrap();
+    let protected_seq = send_text(&sender, 1003, "forwarding disabled", true).await;
+    assert!(consumer.consume_once_async(32).await > 0);
+    timeout(Duration::from_secs(5), protected_event.0.notified())
+        .await
+        .expect("protected text should commit its live Wire2 update");
+    let protected = reopened
+        .api
+        .get_envelope_history(MessagesGetHistoryRequest {
+            conversation: Some(ConversationRef {
+                kind: ConversationKind::Dm as i32,
+                user_lo: SENDER,
+                user_hi: RECIPIENT,
+                ..Default::default()
+            }),
+            before_conv_seq: protected_seq + 1,
+            limit: 1,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let [message] = protected.messages.as_slice() else {
+        panic!("expected one protected message");
+    };
+    let Some(message_envelope::Payload::Plain(content)) =
+        message.envelope.as_ref().unwrap().payload.as_ref()
+    else {
+        panic!("expected PLAIN content");
+    };
+    assert_eq!(message.key.as_ref().unwrap().conv_seq, protected_seq);
+    assert!(content.noforwards);
+    assert_eq!(
+        reopened
+            .store
+            .get_envelope_sync_state(&scope)
+            .await
+            .unwrap()
+            .unwrap()
+            .pts,
+        after_reorders.pts + 1
     );
     reopened.runtime.disconnect().await.unwrap();
     sender.runtime.disconnect().await.unwrap();

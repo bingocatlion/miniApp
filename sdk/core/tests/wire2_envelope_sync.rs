@@ -56,6 +56,7 @@ enum FixturePage {
     MixedAccountPush,
     StateGapPush,
     CanonicalDifference,
+    ProtectedCanonicalDifference,
     MixedSlice,
     InvalidCanonicalDifference,
     LazyInitialization,
@@ -444,14 +445,28 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
                 ..Default::default()
             })
         }
-        FixturePage::CanonicalDifference | FixturePage::InvalidCanonicalDifference => {
+        FixturePage::CanonicalDifference
+        | FixturePage::ProtectedCanonicalDifference
+        | FixturePage::InvalidCanonicalDifference => {
             let position = if matches!(page, FixturePage::InvalidCanonicalDifference) {
                 baseline.pts + 2
             } else {
                 baseline.pts + 1
             };
+            let mut update = plain_dm_update(position);
+            if matches!(page, FixturePage::ProtectedCanonicalDifference) {
+                let Some(uk_update::Kind::UpdateMessage(message)) = update.kind.as_mut() else {
+                    unreachable!();
+                };
+                let envelope = message.message.as_mut().unwrap().envelope.as_mut().unwrap();
+                let Some(message_envelope::Payload::Plain(content)) = envelope.payload.as_mut()
+                else {
+                    unreachable!();
+                };
+                content.noforwards = true;
+            }
             updates_difference::Kind::UpdatesDifference(UpdatesDifferenceCtor {
-                other_updates: vec![plain_dm_update(position)],
+                other_updates: vec![update],
                 state: Some(legacy_projection()),
                 ..Default::default()
             })
@@ -1731,6 +1746,45 @@ async fn should_read_verified_wire2_history_during_connection_loss() {
         api.get_envelope_history(request).await,
         Err(SdkError::Config(_))
     ));
+}
+
+/// A protected PLAIN message advances PTS and retains its forwarding restriction in history.
+#[tokio::test]
+async fn should_apply_wire2_plain_text_with_forwarding_disabled() {
+    let storage = Arc::new(RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap());
+    let (runtime, api, server, request) = ready_history_fixture_with_storage(
+        FixturePage::ProtectedCanonicalDifference,
+        storage.clone(),
+    )
+    .await;
+    let saved = storage
+        .get_envelope_sync_state(&scope_for_key(&DEVICE_KEY))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.pts, wide_baseline().pts + 1);
+    let page = api
+        .get_envelope_history(MessagesGetHistoryRequest {
+            limit: 1,
+            ..request
+        })
+        .await
+        .unwrap();
+    let [message] = page.messages.as_slice() else {
+        panic!("expected one committed message");
+    };
+    let Some(message_envelope::Payload::Plain(content)) =
+        message.envelope.as_ref().unwrap().payload.as_ref()
+    else {
+        panic!("expected protected PLAIN text");
+    };
+    assert!(content.noforwards);
+    assert!(storage
+        .message_exists(1, 3301, WIDE_CONVERSATION_SEQ)
+        .await
+        .unwrap());
+    runtime.disconnect().await.unwrap();
+    server.abort();
 }
 
 /// Keeps the committed Wire2 conversation list and pin projection through an unexpected socket loss.
