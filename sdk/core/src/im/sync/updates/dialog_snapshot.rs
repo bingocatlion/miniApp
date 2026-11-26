@@ -2,7 +2,7 @@
 
 use super::dialog_pin::{self, USER_PEER_TYPE};
 use super::envelope_history;
-use super::envelope_sync::{private_peer, reply_target};
+use super::envelope_sync::{private_peer, reply_target, PlainReadReceipt, ReadDirection};
 use super::storage::{Result, UpdatesStorage, UpdatesWriteBatch};
 use super::types::{EnvelopeDialogRecord, LocalDialog, LocalMessage, SdkUpdate};
 use crate::errors::SdkError;
@@ -267,4 +267,50 @@ pub(super) async fn apply_message(
     storage
         .save_envelope_dialog_record(scope, message.peer_id, &record)
         .await
+}
+
+/// Advances the scoped dialog receipt and returns its committed-view notification.
+pub(super) async fn apply_read_receipt(
+    storage: &dyn UpdatesStorage,
+    scope: &EnvelopeSyncScope,
+    owner_id: i64,
+    receipt: &PlainReadReceipt,
+) -> Result<Option<SdkUpdate>> {
+    if !storage.supports_envelope_dialogs() {
+        return Ok(None);
+    }
+    // A dialog absent from the local pages will get both positions from its server snapshot.
+    let Some(mut record) = storage
+        .get_envelope_dialog_record(scope, receipt.peer_id)
+        .await?
+    else {
+        return Ok(None);
+    };
+    let Some(item) = record.item.as_mut().filter(|_| receipt.pts > record.pts) else {
+        return Ok(None);
+    };
+    match receipt.direction {
+        ReadDirection::Inbox { unread_count }
+            if receipt.max_conv_seq > item.read_inbox_max_conv_seq =>
+        {
+            item.read_inbox_max_conv_seq = receipt.max_conv_seq;
+            item.unread_count = unread_count;
+            item.unread_mark = false;
+            if receipt.max_conv_seq >= item.top_conv_seq {
+                item.unread_mentions_count = 0;
+            }
+        }
+        ReadDirection::Outbox if receipt.max_conv_seq > item.read_outbox_max_conv_seq => {
+            item.read_outbox_max_conv_seq = receipt.max_conv_seq;
+        }
+        _ => return Ok(None),
+    }
+    record.pts = receipt.pts;
+    storage
+        .save_envelope_dialog_record(scope, receipt.peer_id, &record)
+        .await?;
+    let mut dialog = local_dialog(&record, scope, owner_id)
+        .ok_or_else(|| SdkError::Serialization("invalid Wire2 private receipt dialog".into()))?;
+    dialog_pin::project_dm_pin_after(storage, scope, owner_id, &mut dialog, record.seq).await?;
+    Ok(Some(SdkUpdate::DialogUpdated { dialog }))
 }

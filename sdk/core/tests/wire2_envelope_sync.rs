@@ -9,9 +9,10 @@ use im_protocol::protocol::{
     MessageEnvelope, MessageKey, MessageRelation, MessageZymixCtor, MessagesGetDialogsResponse,
     MessagesGetHistoryRequest, MessagesGetHistoryResponse, Peer, PeerUserCtor, RelationKind,
     ReplyQuote, StateEntry, StoredMessage, SyncState, TextContent, UkMessage, UkUpdate, UkUpdates,
-    UpdateMessageCtor, UpdateStateCtor, UpdatesCtor, UpdatesDifference, UpdatesDifferenceCtor,
-    UpdatesDifferenceEmptyCtor, UpdatesDifferenceSliceCtor, UpdatesGetDifferenceRequest,
-    UpdatesGetDifferenceResponse, UpdatesGetStateResponse, UpdatesState, UpdatesStateCtor,
+    UpdateMessageCtor, UpdateReadHistoryInboxCtor, UpdateReadHistoryOutboxCtor, UpdateStateCtor,
+    UpdatesCtor, UpdatesDifference, UpdatesDifferenceCtor, UpdatesDifferenceEmptyCtor,
+    UpdatesDifferenceSliceCtor, UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
+    UpdatesGetStateResponse, UpdatesState, UpdatesStateCtor,
 };
 use im_protocol::wire2::auth::session_message;
 use im_protocol::wire2::control::{
@@ -57,6 +58,8 @@ enum FixturePage {
     StateGapPush,
     CanonicalDifference,
     CanonicalReply,
+    CanonicalReadReceipts,
+    CanonicalReadReceiptsPush,
     ProtectedCanonicalDifference,
     MixedSlice,
     InvalidCanonicalDifference,
@@ -167,6 +170,42 @@ fn plain_dm_reply(pts: i64) -> UkUpdate {
     update
 }
 
+/// Places a read between two incoming messages and follows it with the peer's receipt.
+fn canonical_read_sequence(pts: i64) -> Vec<UkUpdate> {
+    let conversation = ConversationRef {
+        kind: ConversationKind::Dm as i32,
+        user_lo: 3301,
+        user_hi: 8801,
+        ..Default::default()
+    };
+    vec![
+        plain_dm_update(pts + 1),
+        UkUpdate {
+            kind: Some(uk_update::Kind::UpdateReadHistoryInbox(
+                UpdateReadHistoryInboxCtor {
+                    conversation: Some(conversation.clone()),
+                    max_conv_seq: WIDE_CONVERSATION_SEQ,
+                    pts: pts + 2,
+                    pts_count: 1,
+                    ..Default::default()
+                },
+            )),
+        },
+        plain_dm_reply(pts + 3),
+        UkUpdate {
+            kind: Some(uk_update::Kind::UpdateReadHistoryOutbox(
+                UpdateReadHistoryOutboxCtor {
+                    conversation: Some(conversation),
+                    max_conv_seq: WIDE_CONVERSATION_SEQ,
+                    pts: pts + 4,
+                    pts_count: 1,
+                    ..Default::default()
+                },
+            )),
+        },
+    ]
+}
+
 /// Encodes a typed live account packet on the negotiated transport.
 fn account_push(updates: Vec<UkUpdate>) -> WireMessage {
     uk::push_message(&UkUpdates {
@@ -212,6 +251,9 @@ fn dialog_pin_entry(seq: i64, key: &str, order: i32) -> StateEntry {
 fn initial_account_push(page: FixturePage, baseline: &SyncState) -> Option<WireMessage> {
     match page {
         FixturePage::PlainPush => Some(plain_dm_push(baseline.pts + 1)),
+        FixturePage::CanonicalReadReceiptsPush => {
+            Some(account_push(canonical_read_sequence(baseline.pts)))
+        }
         FixturePage::StatePush => Some(account_push(vec![state_update(baseline.seq + 1)])),
         FixturePage::PinnedDialogPush => Some(account_push(vec![UkUpdate {
             kind: Some(uk_update::Kind::UpdateState(UpdateStateCtor {
@@ -459,6 +501,13 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
         })),
     };
     let kind = match page {
+        FixturePage::CanonicalReadReceipts | FixturePage::CanonicalReadReceiptsPush => {
+            updates_difference::Kind::UpdatesDifference(UpdatesDifferenceCtor {
+                other_updates: canonical_read_sequence(baseline.pts),
+                state: Some(legacy_projection()),
+                ..Default::default()
+            })
+        }
         FixturePage::PinnedDialogPush => {
             updates_difference::Kind::UpdatesDifference(UpdatesDifferenceCtor {
                 state: Some(legacy_projection()),
@@ -525,6 +574,8 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
                     + match page {
                         FixturePage::PinnedDialogPush => 0,
                         FixturePage::MixedSlice | FixturePage::CanonicalReply => 2,
+                        FixturePage::CanonicalReadReceipts
+                        | FixturePage::CanonicalReadReceiptsPush => 4,
                         _ => 1,
                     },
                 seq,
@@ -929,6 +980,7 @@ async fn sync_with_existing_store(
     );
     let rpc = Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime));
     let config = UpdatesConfig {
+        current_user_id: matches!(page, FixturePage::CanonicalReadReceipts).then_some(8801),
         max_difference_recursion: if matches!(page, FixturePage::MixedSlice) {
             2
         } else {
@@ -1432,9 +1484,19 @@ async fn should_recover_a_state_push_gap_from_the_last_committed_positions() {
     server.abort();
 }
 
-/// Rejected PTS persistence must roll back the message and recover from the last durable position.
+/// Rejected PTS persistence must roll back the account packet and recover from its durable position.
 #[tokio::test]
 async fn should_request_difference_from_the_old_cursor_after_a_push_batch_rolls_back() {
+    for page in [
+        FixturePage::MixedAccountPush,
+        FixturePage::CanonicalReadReceiptsPush,
+    ] {
+        assert_push_batch_rollback(page).await;
+    }
+}
+
+/// Forces the cursor write to fail after staging messages, read receipts and dialog state.
+async fn assert_push_batch_rollback(page: FixturePage) {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("updates.sqlite");
     let storage =
@@ -1463,13 +1525,7 @@ async fn should_request_difference_from_the_old_cursor_after_a_push_batch_rolls_
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}", listener.local_addr().unwrap());
     let (observed, request) = oneshot::channel();
-    let server = tokio::spawn(serve_ws(
-        listener,
-        true,
-        FixturePage::MixedAccountPush,
-        baseline.clone(),
-        observed,
-    ));
+    let server = tokio::spawn(serve_ws(listener, true, page, baseline.clone(), observed));
     let runtime = connect_fixture_client(url, DEVICE_KEY).await;
     let api = SdkApi::with_updates_runtime(
         storage.clone(),
@@ -1494,6 +1550,11 @@ async fn should_request_difference_from_the_old_cursor_after_a_push_batch_rolls_
         .await
         .unwrap());
     assert!(storage.get_dialog(1, 3301).await.unwrap().is_none());
+    assert!(storage
+        .get_envelope_dialog_record(&scope, 3301)
+        .await
+        .unwrap()
+        .is_none());
     assert!(storage
         .get_envelope_state_entry(&scope, "state-push")
         .await
@@ -2582,6 +2643,110 @@ async fn should_apply_full_width_canonical_dm_from_a_wire2_difference() {
             date: baseline.date + 1,
         })
     );
+}
+
+/// Checks the durable receipt and unread state shared by PUSH and difference.
+async fn assert_read_receipts(
+    storage: &RusqliteUpdatesStorage,
+    scope: &EnvelopeSyncScope,
+    baseline: &SyncState,
+) {
+    let item = storage
+        .get_envelope_dialog_record(scope, 3301)
+        .await
+        .unwrap()
+        .unwrap()
+        .item
+        .unwrap();
+    assert_eq!(item.read_inbox_max_conv_seq, WIDE_CONVERSATION_SEQ);
+    assert_eq!(item.read_outbox_max_conv_seq, WIDE_CONVERSATION_SEQ);
+    assert_eq!(item.unread_count, 1);
+    assert_eq!(item.top_conv_seq, WIDE_CONVERSATION_SEQ + 1);
+    let cursor = storage
+        .get_envelope_sync_state(scope)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (cursor.pts, cursor.seq, cursor.qts),
+        (baseline.pts + 4, baseline.seq, baseline.qts,)
+    );
+}
+
+/// Applies read receipts and messages in their PTS order in one real Noise difference page.
+#[tokio::test]
+async fn should_commit_wire2_read_receipts_in_difference_order() {
+    let (result, request, storage) =
+        synchronize_over_wire2(true, FixturePage::CanonicalReadReceipts).await;
+    result.unwrap();
+    let baseline = wide_baseline();
+    assert_eq!(request.from_state, Some(baseline.clone()));
+    assert_read_receipts(&storage, &scope_for_key(&DEVICE_KEY), &baseline).await;
+}
+
+/// Commits a packet of messages and read receipts together without requesting another difference.
+#[tokio::test]
+async fn should_commit_wire2_read_receipts_in_push_order() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (observed, mut request) = oneshot::channel();
+    let baseline = wide_baseline();
+    let server = tokio::spawn(serve_ws(
+        listener,
+        true,
+        FixturePage::CanonicalReadReceiptsPush,
+        baseline.clone(),
+        observed,
+    ));
+    let runtime = connect_fixture_client(url, DEVICE_KEY).await;
+    let scope = scope_for_key(&DEVICE_KEY);
+    let storage = Arc::new(RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap());
+    storage
+        .save_envelope_sync_state(
+            &scope,
+            &LocalUpdatesState {
+                app_id: 91,
+                pts: baseline.pts,
+                qts: baseline.qts,
+                seq: baseline.seq,
+                date: baseline.date,
+            },
+        )
+        .await
+        .unwrap();
+    let api = SdkApi::with_updates_runtime(
+        storage.clone(),
+        Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime)),
+        &UpdatesConfig {
+            current_user_id: Some(8801),
+            ..Default::default()
+        },
+    )
+    .with_app_id(91);
+    let (changes, mut dialogs) = tokio::sync::mpsc::unbounded_channel();
+    api.register_update_listener(Arc::new(DialogChanges(changes)))
+        .unwrap();
+    runtime.start_receive_loop();
+
+    let committed = tokio::time::timeout(Duration::from_secs(3), async {
+        while let Some(dialog) = dialogs.recv().await {
+            if dialog.read_outbox_max == WIDE_CONVERSATION_SEQ {
+                return dialog;
+            }
+        }
+        panic!("Wire2 dialog notifications ended before the outbox receipt");
+    })
+    .await
+    .expect("Wire2 PUSH should publish the committed outbox receipt");
+    assert_eq!(committed.read_inbox_max, WIDE_CONVERSATION_SEQ);
+    assert_eq!(committed.unread_count, 1);
+    assert_read_receipts(&storage, &scope, &baseline).await;
+    assert!(matches!(
+        request.try_recv(),
+        Err(oneshot::error::TryRecvError::Empty)
+    ));
+    runtime.disconnect().await.unwrap();
+    server.abort();
 }
 
 /// Continues a split legacy/canonical page using the negotiated cursor, then commits the final page.

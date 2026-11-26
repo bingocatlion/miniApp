@@ -1569,11 +1569,11 @@ impl UpdatesSyncManager {
         else {
             return Ok(false);
         };
-        if push.messages.is_empty() && push.state_entries.is_empty() {
+        if push.account_updates.is_empty() && push.state_entries.is_empty() {
             return Ok(true);
         }
         let mut batch = EnvelopePushBatch {
-            messages: &push.messages,
+            account_updates: &push.account_updates,
             state_entries: &push.state_entries,
             scope,
             owner_id: self.config.current_user_id,
@@ -1594,7 +1594,7 @@ impl UpdatesSyncManager {
             committed_pts = push.cursor.pts,
             before_seq = before.seq,
             committed_seq = push.cursor.seq,
-            message_count = push.messages.len(),
+            account_update_count = push.account_updates.len(),
             state_entry_count = push.state_entries.len(),
             "committed account envelope PUSH"
         );
@@ -1838,9 +1838,9 @@ struct LiveUpdatesBatch<'a> {
     events: Option<Vec<SdkUpdate>>,
 }
 
-/// The messages, state entries and 64-bit account positions covered by one PUSH.
+/// The PTS updates, state entries and 64-bit account positions covered by one PUSH.
 struct EnvelopePushBatch<'a> {
-    messages: &'a [envelope_sync::CanonicalMessage<'a>],
+    account_updates: &'a [envelope_sync::CanonicalAccountUpdate<'a>],
     state_entries: &'a [&'a StateEntry],
     scope: &'a EnvelopeSyncScope,
     owner_id: Option<i64>,
@@ -1854,17 +1854,33 @@ impl UpdatesWriteBatch for EnvelopePushBatch<'_> {
     /// Persists all packet effects and its scoped cursor before publishing any SDK event.
     async fn apply(&mut self, storage: &dyn UpdatesStorage) -> Result<(), SdkError> {
         let mut events = Vec::new();
-        for message in self.messages {
-            events.extend(update_applier::apply_single_update(storage, &message.local).await?);
-            if self.owner_id.is_some() {
-                dialog_snapshot::apply_message(
-                    storage,
-                    self.scope,
-                    &message.local,
-                    message.stored,
-                    message.pts,
-                )
-                .await?;
+        for update in self.account_updates {
+            match update {
+                envelope_sync::CanonicalAccountUpdate::Message(message) => {
+                    events.extend(
+                        update_applier::apply_single_update(storage, &message.local).await?,
+                    );
+                    if self.owner_id.is_some() {
+                        dialog_snapshot::apply_message(
+                            storage,
+                            self.scope,
+                            &message.local,
+                            message.stored,
+                            message.pts,
+                        )
+                        .await?;
+                    }
+                }
+                envelope_sync::CanonicalAccountUpdate::Read(receipt) => {
+                    if let Some(owner_id) = self.owner_id {
+                        events.extend(
+                            dialog_snapshot::apply_read_receipt(
+                                storage, self.scope, owner_id, receipt,
+                            )
+                            .await?,
+                        );
+                    }
+                }
             }
         }
         dialog_pin::save_entries_and_project_dialog_events(

@@ -73,7 +73,7 @@ pub(super) fn plain_position_ahead(error: &SdkError) -> bool {
         .is_some_and(|details| matches!(details["queue"].as_str(), Some("pts" | "seq")))
 }
 
-/// A validated v2 page for the account message and state queues.
+/// A validated v2 page for the account PTS and state queues.
 pub(super) struct EnvelopeDifferencePage<'a> {
     pub cursor: UpdatesStateSnapshot,
     pub has_more: bool,
@@ -81,13 +81,33 @@ pub(super) struct EnvelopeDifferencePage<'a> {
     pub chats: &'a [Chat],
     pub state_entries: &'a [StateEntry],
     from_pts: i64,
-    messages: Vec<PlainDifferenceMessage<'a>>,
+    updates: Vec<PlainDifferenceUpdate<'a>>,
 }
 
-/// The server sends legacy messages separately from canonical envelope updates.
-pub(super) enum PlainDifferenceMessage<'a> {
+/// The server assigns legacy messages to the slots between canonical updates.
+pub(super) enum PlainDifferenceUpdate<'a> {
     Legacy(&'a UkMessage),
-    Canonical(Box<CanonicalMessage<'a>>),
+    Canonical(CanonicalAccountUpdate<'a>),
+}
+
+/// A canonical PLAIN effect that advances the account PTS by one.
+pub(super) enum CanonicalAccountUpdate<'a> {
+    Message(Box<CanonicalMessage<'a>>),
+    Read(PlainReadReceipt),
+}
+
+/// A validated read position in the authenticated account's private dialog.
+pub(super) struct PlainReadReceipt {
+    pub peer_id: i64,
+    pub max_conv_seq: i64,
+    pub direction: ReadDirection,
+    pub pts: i64,
+}
+
+/// Inbox receipts carry the reader's authoritative remaining unread count.
+pub(super) enum ReadDirection {
+    Inbox { unread_count: i32 },
+    Outbox,
 }
 
 /// Carries both the typed message and its validated local projection to the atomic batch.
@@ -99,10 +119,10 @@ pub(super) struct CanonicalMessage<'a> {
 
 impl<'a> EnvelopeDifferencePage<'a> {
     /// Skips the prefix covered by a live packet while the difference request was in flight.
-    pub fn messages_after(&self, committed_pts: i64) -> &[PlainDifferenceMessage<'a>] {
+    pub fn updates_after(&self, committed_pts: i64) -> &[PlainDifferenceUpdate<'a>] {
         let covered = committed_pts.saturating_sub(self.from_pts).max(0);
         let skip = usize::try_from(covered).unwrap_or(usize::MAX);
-        &self.messages[skip.min(self.messages.len())..]
+        &self.updates[skip.min(self.updates.len())..]
     }
 }
 
@@ -169,27 +189,26 @@ pub(super) fn decode_difference_page<'a>(
         return Err(unsupported_page());
     }
 
-    let mut messages = Vec::with_capacity(legacy.len() + canonical.len());
+    let mut updates = Vec::with_capacity(legacy.len() + canonical.len());
     let mut legacy = legacy.iter();
     let mut pts = from.pts;
     for update in canonical {
-        let Some(uk_update::Kind::UpdateMessage(update)) = update.kind.as_ref() else {
-            return Err(unsupported_page());
-        };
-        if update.pts_count != 1 || update.pts <= pts || update.pts > covered.pts {
+        let kind = update.kind.as_ref().ok_or_else(unsupported_page)?;
+        let position = canonical_account_pts(kind).ok_or_else(unsupported_page)?;
+        if position <= pts || position > covered.pts {
             return Err(unsupported_page());
         }
         // Canonical entries identify their own PTS. Legacy messages occupy the intervening slots.
-        for _ in pts + 1..update.pts {
-            messages.push(next_legacy_message(&mut legacy)?);
+        for _ in pts + 1..position {
+            updates.push(next_legacy_message(&mut legacy)?);
         }
-        let message =
-            decode_canonical_message(update, app_id, current_user).ok_or_else(unsupported_page)?;
-        messages.push(PlainDifferenceMessage::Canonical(Box::new(message)));
-        pts = update.pts;
+        let update = decode_canonical_account_update(kind, app_id, current_user)
+            .ok_or_else(unsupported_page)?;
+        updates.push(PlainDifferenceUpdate::Canonical(update));
+        pts = position;
     }
     for _ in pts..covered.pts {
-        messages.push(next_legacy_message(&mut legacy)?);
+        updates.push(next_legacy_message(&mut legacy)?);
     }
 
     Ok(EnvelopeDifferencePage {
@@ -199,7 +218,7 @@ pub(super) fn decode_difference_page<'a>(
         chats,
         state_entries,
         from_pts: from.pts,
-        messages,
+        updates,
     })
 }
 
@@ -218,11 +237,11 @@ fn is_valid_state_entry(entry: &StateEntry) -> bool {
 /// Validates the legacy message assigned to one position in a negotiated page.
 fn next_legacy_message<'a>(
     messages: &mut impl Iterator<Item = &'a UkMessage>,
-) -> Result<PlainDifferenceMessage<'a>, SdkError> {
+) -> Result<PlainDifferenceUpdate<'a>, SdkError> {
     messages
         .next()
         .filter(|message| is_valid_envelope_plain_message(message))
-        .map(PlainDifferenceMessage::Legacy)
+        .map(PlainDifferenceUpdate::Legacy)
         .ok_or_else(unsupported_page)
 }
 
@@ -243,10 +262,10 @@ fn unsupported_page() -> SdkError {
     )
 }
 
-/// A packet whose message and state positions can be committed from the current device cursor.
+/// A packet whose PTS and state positions can be committed from the current device cursor.
 pub(super) struct EnvelopePush<'a> {
     pub cursor: UpdatesStateSnapshot,
-    pub messages: Vec<CanonicalMessage<'a>>,
+    pub account_updates: Vec<CanonicalAccountUpdate<'a>>,
     pub state_entries: Vec<&'a StateEntry>,
 }
 
@@ -268,23 +287,10 @@ pub(super) fn decode_push(
                 && packet.chats.is_empty() => {}
         _ => return None,
     }
-    let mut messages = Vec::new();
+    let mut account_updates = Vec::new();
     let mut state_entries = Vec::new();
     for update in extract_update_list(updates) {
         match update.kind.as_ref()? {
-            uk_update::Kind::UpdateMessage(update) => {
-                if update.pts <= 0 || update.pts_count != 1 {
-                    return None;
-                }
-                if update.pts <= cursor.pts {
-                    continue;
-                }
-                if cursor.pts.checked_add(1) != Some(update.pts) {
-                    return None;
-                }
-                messages.push(decode_canonical_message(update, app_id, current_user)?);
-                cursor.pts = update.pts;
-            }
             uk_update::Kind::UpdateState(update) => {
                 let entry = update.entry.as_ref()?;
                 if entry.seq <= 0 || !is_valid_state_entry(entry) {
@@ -299,14 +305,76 @@ pub(super) fn decode_push(
                 state_entries.push(entry);
                 cursor.seq = entry.seq;
             }
-            _ => return None,
+            kind => {
+                let pts = canonical_account_pts(kind)?;
+                if pts <= cursor.pts {
+                    continue;
+                }
+                if cursor.pts.checked_add(1) != Some(pts) {
+                    return None;
+                }
+                account_updates.push(decode_canonical_account_update(kind, app_id, current_user)?);
+                cursor.pts = pts;
+            }
         }
     }
     Some(EnvelopePush {
         cursor,
-        messages,
+        account_updates,
         state_entries,
     })
+}
+
+/// Extracts a positive PTS from a canonical update that covers exactly one position.
+fn canonical_account_pts(kind: &uk_update::Kind) -> Option<i64> {
+    let (pts, count) = match kind {
+        uk_update::Kind::UpdateMessage(update) => (update.pts, update.pts_count),
+        uk_update::Kind::UpdateReadHistoryInbox(update) => (update.pts, update.pts_count),
+        uk_update::Kind::UpdateReadHistoryOutbox(update) => (update.pts, update.pts_count),
+        _ => return None,
+    };
+    (pts > 0 && count == 1).then_some(pts)
+}
+
+/// Decodes the typed effect once the update's PTS has been validated.
+fn decode_canonical_account_update(
+    kind: &uk_update::Kind,
+    app_id: i64,
+    current_user: Option<i64>,
+) -> Option<CanonicalAccountUpdate<'_>> {
+    let (conversation, max_conv_seq, direction, pts) = match kind {
+        uk_update::Kind::UpdateMessage(update) => {
+            return Some(CanonicalAccountUpdate::Message(Box::new(
+                decode_canonical_message(update, app_id, current_user)?,
+            )));
+        }
+        uk_update::Kind::UpdateReadHistoryInbox(update)
+            if update.max_hlc == 0 && update.still_unread_count >= 0 =>
+        {
+            (
+                update.conversation.as_ref()?,
+                update.max_conv_seq,
+                ReadDirection::Inbox {
+                    unread_count: update.still_unread_count,
+                },
+                update.pts,
+            )
+        }
+        uk_update::Kind::UpdateReadHistoryOutbox(update) if update.max_hlc == 0 => (
+            update.conversation.as_ref()?,
+            update.max_conv_seq,
+            ReadDirection::Outbox,
+            update.pts,
+        ),
+        _ => return None,
+    };
+    let peer_id = private_peer(conversation, current_user?)?;
+    (max_conv_seq > 0).then_some(CanonicalAccountUpdate::Read(PlainReadReceipt {
+        peer_id,
+        max_conv_seq,
+        direction,
+        pts,
+    }))
 }
 
 /// Pairs the validated display message with its full envelope and account position.

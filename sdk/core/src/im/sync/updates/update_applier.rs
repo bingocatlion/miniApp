@@ -3,7 +3,7 @@
 //! 对应需求文档 §2.2.8.1 applySingleUpdate / §2.2.8.2 applyTypedUpdate /
 //! §2.2.8.3 applyRealtimeUpdate / §2.2.9 applyDifferenceData
 
-use super::envelope_sync::{EnvelopeDifferencePage, PlainDifferenceMessage};
+use super::envelope_sync::{CanonicalAccountUpdate, EnvelopeDifferencePage, PlainDifferenceUpdate};
 use super::storage::{UpdatesStorage, UpdatesWriteBatch};
 use super::types::*;
 use crate::errors::SdkError;
@@ -3407,12 +3407,12 @@ async fn apply_envelope_difference_page(
 ) -> Result<DifferenceApplyReport, SdkError> {
     apply_users_and_chats(storage, page.users, page.chats).await?;
     let mut report = DifferenceApplyReport::default();
-    for message in page.messages_after(committed.pts) {
-        match message {
-            PlainDifferenceMessage::Legacy(message) => {
+    for update in page.updates_after(committed.pts) {
+        match update {
+            PlainDifferenceUpdate::Legacy(message) => {
                 apply_legacy_difference_message(storage, message, context, &mut report).await?;
             }
-            PlainDifferenceMessage::Canonical(message) => {
+            PlainDifferenceUpdate::Canonical(CanonicalAccountUpdate::Message(message)) => {
                 apply_difference_local_message(storage, &message.local, &mut report).await?;
                 if context.current_user_id.is_some() {
                     super::dialog_snapshot::apply_message(
@@ -3423,6 +3423,16 @@ async fn apply_envelope_difference_page(
                         message.pts,
                     )
                     .await?;
+                }
+            }
+            PlainDifferenceUpdate::Canonical(CanonicalAccountUpdate::Read(receipt)) => {
+                if let Some(owner_id) = context.current_user_id {
+                    report.events.extend(
+                        super::dialog_snapshot::apply_read_receipt(
+                            storage, scope, owner_id, receipt,
+                        )
+                        .await?,
+                    );
                 }
             }
         }
