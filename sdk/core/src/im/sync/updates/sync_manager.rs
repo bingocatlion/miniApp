@@ -156,6 +156,11 @@ enum InboxBatchSource {
     Live,
 }
 
+enum InboxResetSource {
+    Difference,
+    LiveRead,
+}
+
 /// Authorizes direct inbox application only on the link with a completed first difference.
 struct LiveInboxLink {
     scope: EnvelopeSyncScope,
@@ -1185,7 +1190,7 @@ impl UpdatesSyncManager {
                     &reply, envelope_scope.as_ref(), request.from_state.as_ref(), inbox_session.as_ref(),
                 ) {
                     if let Some(server_qts) = envelope_sync::inbox_position_ahead(error, from.qts) {
-                        if self.reset_inbox_position(scope, session, server_qts).await? {
+                        if self.reset_inbox_position(scope, session, server_qts, InboxResetSource::Difference).await? {
                             inbox_continuation = None;
                             inbox_confirmation_items = 0;
                             first_inbox_commit = None;
@@ -1570,6 +1575,7 @@ impl UpdatesSyncManager {
         scope: &EnvelopeSyncScope,
         session: &SessionHandle,
         server_qts: i64,
+        source: InboxResetSource,
     ) -> Result<bool, SdkError> {
         let confirmation = self.inbox_confirmation_run.lock().await;
         let account_commit = self.account_commit.lock().await;
@@ -1619,7 +1625,7 @@ impl UpdatesSyncManager {
             .filter(|live| live.matches(scope, session))
         {
             live.buffered_positions.clear();
-            live.reading_inbox = false;
+            live.reading_inbox = matches!(source, InboxResetSource::LiveRead);
         }
         debug!(
             previous_qts = before.qts,
@@ -1634,6 +1640,37 @@ impl UpdatesSyncManager {
             reason: "position_reset".into(),
         });
         Ok(true)
+    }
+
+    /// Reissues a live device request after committing an authoritative position correction.
+    async fn request_live_inbox_page(
+        &self,
+        gap: &PendingInboxGap,
+        after_qts: i64,
+    ) -> Result<MessagesGetInboxResponse, SdkError> {
+        let error = match self
+            .request_wire2_inbox_page(&gap.scope, &gap.session, after_qts)
+            .await
+        {
+            Ok(page) => return Ok(page),
+            Err(error) => error,
+        };
+        let Some(server_qts) = envelope_sync::inbox_position_ahead(&error, after_qts) else {
+            return Err(error);
+        };
+        if !self
+            .reset_inbox_position(
+                &gap.scope,
+                &gap.session,
+                server_qts,
+                InboxResetSource::LiveRead,
+            )
+            .await?
+        {
+            return Err(error);
+        }
+        self.request_wire2_inbox_page(&gap.scope, &gap.session, server_qts)
+            .await
     }
 
     /// Enforces the delivery guard pause for one authenticated link.
@@ -1913,15 +1950,13 @@ impl UpdatesSyncManager {
         let result = async {
             let mut head = gap.target_qts;
             for _ in 0..self.config.max_difference_recursion.max(1) {
-                let page = self
-                    .request_wire2_inbox_page(&gap.scope, &gap.session, after_qts)
-                    .await?;
+                let page = self.request_live_inbox_page(gap, after_qts).await?;
                 self.commit_live_inbox_page(gap, &page).await?;
                 if !page.has_more {
                     return Ok(None);
                 }
                 after_qts = page.covered_qts;
-                head = page.head_qts.max(head);
+                head = page.head_qts;
             }
             Ok(Some(head))
         }

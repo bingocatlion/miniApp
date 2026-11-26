@@ -373,6 +373,8 @@ SQLite 本地迁移 009 和 WASM 快照格式 7 保存独立确认位置，Redb 
 
 账号差量报告设备位置超前时，SDK 核对 `client` 等于本轮请求的 QTS。比如请求 21、权威设备头为 19，本地把应用和确认位置原子复位至 19，保留 PTS 和 SEQ，提交后发出设备缺口事件，再从 19 请求差量。同一链路允许一次成功复位。
 
+实时设备取件按照同样规则复位并直接从 19 重新请求 `messages.getInbox`。设备缓冲以新的位置继续接收。账号队列仍按当前已提交位置应用。
+
 `updates.getDifference` 使用请求字段 9 `from_state` 和响应字段 2 `sync_state` 容纳 64 位位置。已协商信封 v2 的连接能够从 `qts=4294967313` 等设备位置继续同步。新授权先调用 `updates.getState`，否则返回 `428 SYNC_BASELINE_REQUIRED`。若请求位置超前，`400 SYNC_POSITION_AHEAD` 的 `details` 给出队列名及客户端和服务端位置，位置编码为十进制字符串。任一队列还有数据时返回 `differenceSlice`。无数据且游标无变化时返回 `differenceEmpty`。需要重新获取快照时返回 `differenceTooLong`，并在 `sync_state` 给出恢复位置。未带 `from_state` 的请求仍走原有同步处理。未协商 v2 的连接发送 `from_state` 时返回 501。
 
 例如客户端从 `from_state = {pts: 4294967327, seq: 4294967322, qts: 4294967313, date: 1764043200}` 续接，三个队列的分页上限均为 1。若首个分片返回 `sync_state = {pts: 4294967328, seq: 4294967323, qts: 4294967314, date: 1764043260}`，客户端应用本页后把该位置作为下一页的 `from_state`。
