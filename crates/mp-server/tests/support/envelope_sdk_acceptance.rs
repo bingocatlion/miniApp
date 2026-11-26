@@ -77,6 +77,8 @@ struct ConnectedSdk {
 struct AcceptancePushDelivery {
     bridge: ConnectionManagerPushBridge,
     omit_recipient_pts: AtomicI64,
+    #[cfg(feature = "redis-cache")]
+    omitted_notification: std::sync::Mutex<Option<PushNotification>>,
 }
 
 impl PushDeliveryBridge for AcceptancePushDelivery {
@@ -91,6 +93,10 @@ impl PushDeliveryBridge for AcceptancePushDelivery {
                         .is_ok()
             })
         {
+            #[cfg(feature = "redis-cache")]
+            {
+                *self.omitted_notification.lock().unwrap() = Some(notification.clone());
+            }
             return Ok(());
         }
         self.bridge.deliver_push(notification)
@@ -860,7 +866,8 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
             ),
         ));
         rpc.register_handler(Box::new(
-            UpdatesGetDifferenceHandler::new(fixture.manager.clone()).with_envelope_pool(im_pool),
+            UpdatesGetDifferenceHandler::new(fixture.manager.clone())
+                .with_envelope_pool(im_pool.clone()),
         ));
         pinned
     };
@@ -868,13 +875,16 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
     let bridge = Arc::new(AcceptancePushDelivery {
         bridge: ConnectionManagerPushBridge::new(Arc::clone(&message_server)),
         omit_recipient_pts: AtomicI64::new(0),
+        #[cfg(feature = "redis-cache")]
+        omitted_notification: std::sync::Mutex::new(None),
     });
     let consumer = fixture
         .manager
         .build_event_consumer()
         .unwrap()
         .with_push_delivery(bridge.clone());
-    let server = start_socket_server(Arc::new(protocol)).await;
+    let protocol = Arc::new(protocol);
+    let server = start_socket_server(protocol.clone()).await;
     let address = server.url("/ws").replacen("http://", "ws://", 1);
     let make_scope = |user_id, private_key| AuthSessionScope {
         tenant_id,
@@ -2221,6 +2231,142 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
     )
     .await;
     caught_up.runtime.disconnect().await.unwrap();
+    drop(caught_up);
+    // Keep the database shared while Redis refuses connections from both protocol servers.
+    #[cfg(feature = "redis-cache")]
+    {
+        use mp_infra::cache::{CacheClient, CacheKeyspace};
+        use mp_server::updates::types::UpdatesEvent;
+
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let unavailable_url = format!("redis://{}/0", listener.local_addr().unwrap());
+        let rejected = Arc::new(Notify::new());
+        let reject_connections = tokio::spawn({
+            let rejected = rejected.clone();
+            async move {
+                while let Ok((socket, _)) = listener.accept().await {
+                    drop(socket);
+                    rejected.notify_one();
+                }
+            }
+        });
+        let cache =
+            CacheClient::open(&unavailable_url, CacheKeyspace::new("test", None).unwrap()).unwrap();
+        protocol.set_redis_cluster_push(10, cache.clone());
+        protocol.start_shared().await.unwrap();
+
+        let storage = Arc::new(SharedServerStorage::new(Arc::new(
+            InMemoryServerStorage::new(),
+        )));
+        let mut peer = ProtocolServer::new_with_storage(
+            ProtocolServerConfig {
+                wire2_envelope_hosts: vec![Wire2EnvelopeHost {
+                    app_ref: ENVELOPE_APP_REF.into(),
+                    app_id,
+                    tenant_id,
+                }],
+                ..Default::default()
+            },
+            storage,
+        )
+        .await
+        .unwrap();
+        peer.set_auth_service(Arc::new(
+            AuthService::new().with_refresh_session_repository(refresh.clone()),
+        ));
+        peer.set_device_profile_pool(im_pool.clone());
+        let peer_key = {
+            let mut server = peer.message_server().write().await;
+            let rpc_server = server.rpc_server_mut();
+            rpc_server.register_handler(Box::new(
+                UpdatesGetStateHandler::new(fixture.manager.clone())
+                    .with_envelope_pool(im_pool.clone()),
+            ));
+            rpc_server.register_handler(Box::new(
+                UpdatesGetDifferenceHandler::new(fixture.manager.clone())
+                    .with_envelope_pool(im_pool.clone()),
+            ));
+            server.key_manager().pinned_key().unwrap()
+        };
+        peer.set_redis_cluster_push(11, cache);
+        let peer = Arc::new(peer);
+        peer.start_shared().await.unwrap();
+        let peer_socket = start_socket_server(peer.clone()).await;
+        let peer_url = peer_socket.url("/ws").replacen("http://", "ws://", 1);
+        let remote = connect_sdk(
+            &peer_url,
+            peer_key,
+            &recipient_scope,
+            recipient_key,
+            issue_test_login(&refresh, &recipient_scope).await,
+            &recipient_path,
+        )
+        .await;
+        timeout(Duration::from_secs(3), rejected.notified())
+            .await
+            .expect("the Redis endpoint must reject an actual connection");
+
+        let old_pts = before_gap + 2;
+        assert_eq!(
+            remote
+                .store
+                .get_envelope_sync_state(&scope)
+                .await
+                .unwrap()
+                .unwrap()
+                .pts,
+            old_pts
+        );
+        bridge
+            .omit_recipient_pts
+            .store(old_pts + 1, Ordering::Release);
+        let seq = send_text(
+            &resumed_sender,
+            20_008,
+            "Redis unavailable across nodes",
+            false,
+        )
+        .await;
+        assert!(consumer.consume_once_async(32).await > 0);
+        let notification = bridge.omitted_notification.lock().unwrap().take().unwrap();
+        assert_eq!(
+            notification.update_message.as_ref().unwrap().pts,
+            old_pts + 1
+        );
+        protocol
+            .updates_manager()
+            .event_bus_producer()
+            .expect("local IM event bus")
+            .publish(UpdatesEvent::PushNotification(notification))
+            .unwrap();
+        assert!(!remote.store.message_exists(1, SENDER, seq).await.unwrap());
+        remote.api.trigger_updates_sync_once().await.unwrap();
+        assert_eq!(
+            remote
+                .store
+                .get_envelope_sync_state(&scope)
+                .await
+                .unwrap()
+                .unwrap()
+                .pts,
+            old_pts + 1
+        );
+        let messages = remote
+            .store
+            .get_messages_backward(1, SENDER, i64::MAX, 1)
+            .await
+            .unwrap();
+        assert_eq!(
+            (messages[0].message_id, messages[0].message_text.as_deref()),
+            (seq, Some("Redis unavailable across nodes"))
+        );
+        remote.runtime.disconnect().await.unwrap();
+        peer.request_shutdown().await.unwrap();
+        protocol.request_shutdown().await.unwrap();
+        reject_connections.abort();
+    }
     resumed_sender.runtime.disconnect().await.unwrap();
 
     // Simulate restarting the node with the host removed from the startup allowlist.
