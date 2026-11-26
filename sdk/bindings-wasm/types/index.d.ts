@@ -222,11 +222,9 @@ export interface SdkUpdateEvent<K extends string = SdkUpdateKind | string> {
 }
 
 /** Parsed payloadJson for a Wire2 sync guard error. */
-export interface SdkSyncErrorPayload {
-  kind: 'sync_error';
-  reason: 'ack_beyond_delivered';
-  fatal: boolean;
-}
+export type SdkSyncErrorPayload =
+  | { kind: 'sync_error'; reason: 'ack_beyond_delivered'; fatal: false }
+  | { kind: 'sync_error'; reason: 'position_ahead'; queue: 'qts'; fatal: true };
 
 /**
  * Local dialog snapshot serialized in a `dialog_updated` update payload.

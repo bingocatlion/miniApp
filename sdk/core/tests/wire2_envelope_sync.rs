@@ -32,8 +32,8 @@ use mp_sdk_core::sdk_api::SdkApi;
 use mp_sdk_core::transport_manager::TransportConfig;
 use mp_sdk_core::updates::native_storage::RusqliteUpdatesStorage;
 use mp_sdk_core::updates::{
-    LocalDialog, LocalUpdatesState, SdkUpdate, SyncErrorReason, UpdateListener, UpdatesConfig,
-    UpdatesStorage, UpdatesSyncManager,
+    LocalDialog, LocalUpdatesState, SdkUpdate, SyncErrorReason, SyncPositionQueue, UpdateListener,
+    UpdatesConfig, UpdatesStorage, UpdatesSyncManager,
 };
 use mp_sdk_core::wire2_config::EnvelopeSyncScope;
 use prost::Message;
@@ -74,6 +74,7 @@ enum FixturePage {
     DeviceInboxLiveInFlight,
     DeviceInboxLiveRetry,
     DeviceInboxPositionAhead,
+    DeviceInboxPositionAheadTwice,
     DeviceInboxLiveAhead,
     DeviceInboxLiveReorder,
     DeviceInboxLiveOverflow,
@@ -805,6 +806,7 @@ async fn serve_ws_with_continuation(
                     let mut inbox_read = None;
                     let mut inbox_temporary_failure = false;
                     let mut inbox_position_ahead = false;
+                    let mut ahead_client_qts = baseline.qts;
                     let mut fail_live_recovery = false;
                     let mut response_page = page;
                     let mut response_cursor = baseline.clone();
@@ -812,7 +814,9 @@ async fn serve_ws_with_continuation(
                         difference_requests += 1;
                         inbox_position_ahead =
                             matches!(page, FixturePage::DeviceInboxPositionAhead)
-                                && difference_requests == 1;
+                                && difference_requests == 1
+                                || matches!(page, FixturePage::DeviceInboxPositionAheadTwice)
+                                    && difference_requests <= 2;
                         if matches!(page, FixturePage::PinnedDialogPush) {
                             response_cursor.seq += 1;
                         }
@@ -864,9 +868,11 @@ async fn serve_ws_with_continuation(
                                     );
                                     response_page = FixturePage::DeviceInboxUpdate;
                                 }
-                                FixturePage::DeviceInboxPositionAhead => {
+                                FixturePage::DeviceInboxPositionAhead
+                                | FixturePage::DeviceInboxPositionAheadTwice => {
                                     assert_eq!(difference_requests, 2);
                                     response_cursor.qts -= 2;
+                                    ahead_client_qts = response_cursor.qts;
                                     response_page = FixturePage::Resumed;
                                 }
                                 FixturePage::Reauthorized => {}
@@ -1222,8 +1228,8 @@ async fn serve_ws_with_continuation(
                             message: "RPC error: 400 - SYNC_POSITION_AHEAD".into(),
                             details: serde_json::json!({
                                 "queue": "qts",
-                                "client": baseline.qts.to_string(),
-                                "server": (baseline.qts - 2).to_string(),
+                                "client": ahead_client_qts.to_string(),
+                                "server": (ahead_client_qts - 2).to_string(),
                             })
                             .to_string(),
                             ..Default::default()
@@ -3716,28 +3722,28 @@ async fn check_live_inbox_buffer(overflow: bool) {
 /// Adopts the server's device head and retries the first difference on the same link.
 #[tokio::test]
 async fn should_reset_only_wire2_device_positions_after_an_ahead_difference() {
-    check_wire2_inbox_position_reset(false).await;
+    check_wire2_inbox_position_reset(FixturePage::DeviceInboxPositionAhead, false).await;
 }
 
 /// The explicit QTS reset must leave both positions intact if either write fails.
 #[tokio::test]
 async fn should_roll_back_wire2_inbox_position_reset_on_storage_failure() {
-    check_wire2_inbox_position_reset(true).await;
+    check_wire2_inbox_position_reset(FixturePage::DeviceInboxPositionAhead, true).await;
+}
+
+/// Stops account catch-up after a second verified QTS position error on the same Noise link.
+#[tokio::test]
+async fn should_halt_wire2_account_sync_when_the_device_is_ahead_twice() {
+    check_wire2_inbox_position_reset(FixturePage::DeviceInboxPositionAheadTwice, false).await;
 }
 
 /// Runs the QTS recovery through a real Noise link and scoped SQLite transaction.
-async fn check_wire2_inbox_position_reset(fail_write: bool) {
+async fn check_wire2_inbox_position_reset(page: FixturePage, fail_write: bool) {
     let baseline = wide_baseline();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}", listener.local_addr().unwrap());
     let (observed, first_difference) = oneshot::channel();
-    let server = tokio::spawn(serve_ws(
-        listener,
-        true,
-        FixturePage::DeviceInboxPositionAhead,
-        baseline.clone(),
-        observed,
-    ));
+    let server = tokio::spawn(serve_ws(listener, true, page, baseline.clone(), observed));
     let runtime = connect_fixture_client(url, DEVICE_KEY).await;
     let rpc = Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime));
     let scope = rpc.envelope_sync_scope().unwrap();
@@ -3785,6 +3791,9 @@ async fn check_wire2_inbox_position_reset(fail_write: bool) {
     let (reset_events, mut events) = tokio::sync::mpsc::unbounded_channel();
     api.register_update_listener(Arc::new(InboxResets(reset_events)))
         .unwrap();
+    let (errors, mut observed_errors) = tokio::sync::mpsc::unbounded_channel();
+    api.register_update_listener(Arc::new(SyncErrors(errors)))
+        .unwrap();
     runtime.start_receive_loop();
     let result = api.trigger_updates_sync_once().await;
     assert_eq!(
@@ -3799,11 +3808,37 @@ async fn check_wire2_inbox_position_reset(fail_write: bool) {
         assert!(events.try_recv().is_err());
         baseline.qts
     } else {
-        result.unwrap();
+        if matches!(page, FixturePage::DeviceInboxPositionAheadTwice) {
+            assert!(result
+                .unwrap_err()
+                .to_string()
+                .contains("SYNC_POSITION_AHEAD"));
+            assert_eq!(
+                observed_errors
+                    .try_recv()
+                    .expect("the second device position error must be reported as fatal"),
+                (
+                    SyncErrorReason::PositionAhead {
+                        queue: SyncPositionQueue::Qts
+                    },
+                    true
+                ),
+            );
+            api.trigger_updates_sync_once()
+                .await
+                .expect("a halted link ignores another catch-up request");
+            assert!(
+                !server.is_finished(),
+                "no third difference should be sent on the halted link"
+            );
+        } else {
+            result.unwrap();
+        }
         assert_eq!(events.try_recv().unwrap(), (baseline.qts - 2, baseline.qts));
         assert!(events.try_recv().is_err());
         baseline.qts - 2
     };
+    assert!(observed_errors.try_recv().is_err());
     let after = storage
         .get_envelope_sync_state(&scope)
         .await

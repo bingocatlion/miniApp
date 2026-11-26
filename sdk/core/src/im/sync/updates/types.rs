@@ -869,10 +869,39 @@ impl PendingRequestUiState {
 // ---------------------------------------------------------------------------
 /// Reason for an account sync error delivered to application listeners.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(tag = "reason", rename_all = "snake_case")]
 pub enum SyncErrorReason {
     /// The link tried to confirm beyond the device position delivered to it.
     AckBeyondDelivered,
+    /// The server reported a position behind a previously corrected queue.
+    PositionAhead { queue: SyncPositionQueue },
+}
+
+impl SyncErrorReason {
+    /// Creates the stable `sync_error` payload shared by the Web and FFI bindings.
+    pub fn event_payload(self, fatal: bool) -> serde_json::Value {
+        #[derive(serde::Serialize)]
+        struct Payload {
+            kind: &'static str,
+            fatal: bool,
+            #[serde(flatten)]
+            reason: SyncErrorReason,
+        }
+
+        serde_json::json!(Payload {
+            kind: "sync_error",
+            fatal,
+            reason: self
+        })
+    }
+}
+
+/// Account sync queue reported by a server position guard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SyncPositionQueue {
+    /// The authenticated device inbox.
+    Qts,
 }
 
 /// SDK 统一更新事件类型

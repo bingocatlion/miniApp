@@ -285,14 +285,6 @@ pub(crate) fn dialog_updated_payload(dialog: &LocalDialog) -> serde_json::Value 
     })
 }
 
-/// Uses the same sync error payload for native core callbacks and the polling runtime.
-pub(crate) fn sync_error_payload(
-    reason: mp_sdk_core::updates::SyncErrorReason,
-    fatal: bool,
-) -> serde_json::Value {
-    serde_json::json!({"kind": "sync_error", "reason": reason, "fatal": fatal})
-}
-
 fn sdk_update_payload_json(update: &SdkUpdate) -> String {
     let payload = match update {
         SdkUpdate::NewMessage { message } => serde_json::json!({
@@ -429,7 +421,7 @@ fn sdk_update_payload_json(update: &SdkUpdate) -> String {
             "current": current,
             "total": total,
         }),
-        SdkUpdate::SyncError { reason, fatal } => sync_error_payload(*reason, *fatal),
+        SdkUpdate::SyncError { reason, fatal } => reason.event_payload(*fatal),
         SdkUpdate::ConnectionStateChanged { state } => serde_json::json!({
             "kind": "connection_state_changed",
             "state": state,

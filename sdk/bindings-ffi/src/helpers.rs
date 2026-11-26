@@ -733,11 +733,7 @@ fn sdk_update_payload_json(update: &core::updates::SdkUpdate) -> String {
             "current": current,
             "total": total,
         }),
-        core::updates::SdkUpdate::SyncError { reason, fatal } => serde_json::json!({
-            "kind": "sync_error",
-            "reason": reason,
-            "fatal": fatal,
-        }),
+        core::updates::SdkUpdate::SyncError { reason, fatal } => reason.event_payload(*fatal),
         core::updates::SdkUpdate::ConnectionStateChanged { state } => serde_json::json!({
             "kind": "connection_state_changed",
             "state": state,
@@ -2724,6 +2720,22 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&sdk_update_payload_json(&event)).unwrap(),
             serde_json::json!({"kind": "sync_error", "reason": "ack_beyond_delivered", "fatal": false})
+        );
+    }
+
+    /// Carries the affected queue without changing the existing error message contract.
+    #[test]
+    fn should_serialize_the_wire2_position_halt_as_a_fatal_sync_error() {
+        let event = SdkUpdate::SyncError {
+            reason: core::updates::SyncErrorReason::PositionAhead {
+                queue: core::updates::SyncPositionQueue::Qts,
+            },
+            fatal: true,
+        };
+        assert_eq!(sdk_update_kind(&event), "sync_error");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&sdk_update_payload_json(&event)).unwrap(),
+            serde_json::json!({"kind": "sync_error", "reason": "position_ahead", "queue": "qts", "fatal": true})
         );
     }
 

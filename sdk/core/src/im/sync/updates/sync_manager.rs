@@ -162,6 +162,12 @@ enum InboxResetSource {
     Acknowledgment,
 }
 
+/// Tracks the one allowed correction and any subsequent halt on the same Wire2 link.
+struct InboxPositionRecovery {
+    link: Arc<futures::lock::Mutex<()>>,
+    halted: bool,
+}
+
 /// Authorizes direct inbox application only on the link with a completed first difference.
 struct LiveInboxLink {
     scope: EnvelopeSyncScope,
@@ -235,8 +241,8 @@ pub struct UpdatesSyncManager {
     /// Coalesces live QTS gaps on the authenticated device without blocking PTS or SEQ.
     pending_inbox_gap: Mutex<Option<PendingInboxGap>>,
 
-    /// The link that already used its single device position reset.
-    inbox_position_reset_link: Mutex<Option<Arc<futures::lock::Mutex<()>>>>,
+    /// The recovery status of the link that has already corrected its device position.
+    inbox_position_recovery: Mutex<Option<InboxPositionRecovery>>,
 
     /// 是否正在执行 TooLong 重建
     is_rebuilding: Arc<AtomicBool>,
@@ -426,7 +432,7 @@ impl UpdatesSyncManager {
             inbox_delivery_rejection: Mutex::new(None),
             live_inbox_link: Mutex::new(None),
             pending_inbox_gap: Mutex::new(None),
-            inbox_position_reset_link: Mutex::new(None),
+            inbox_position_recovery: Mutex::new(None),
             is_rebuilding: Arc::new(AtomicBool::new(false)),
             pending_queue: Arc::new(Mutex::new(PendingUpdateQueue::with_limit(
                 config.max_pending_updates,
@@ -503,7 +509,7 @@ impl UpdatesSyncManager {
                 *self.dialog_continuation_scope.lock() = None;
                 *self.live_inbox_link.lock() = None;
                 *self.pending_inbox_gap.lock() = None;
-                *self.inbox_position_reset_link.lock() = None;
+                *self.inbox_position_recovery.lock() = None;
             }
         }
         self.emit_update(SdkUpdate::ConnectionStateChanged {
@@ -1127,6 +1133,9 @@ impl UpdatesSyncManager {
         &self,
         run: tokio::sync::MutexGuard<'_, ()>,
     ) -> Result<DifferenceSyncSummary, SdkError> {
+        if self.wire2_sync_halted() {
+            return Ok(DifferenceSyncSummary::default());
+        }
         {
             let _commit = self.account_commit.lock().await;
             *self.dialog_continuation_scope.lock() = None;
@@ -1189,6 +1198,9 @@ impl UpdatesSyncManager {
                 let reply = {
                     let _slot = self.account_sync_rpc.lock().await;
                     self.check_transport_scope(envelope_scope.as_ref())?;
+                    if self.wire2_sync_halted() {
+                        return Err(SdkError::OperationCancelled);
+                    }
                     self.rpc.call_with_response(ApiMethodId::ApiUpdatesGetdifference as i32, payload).await
                 };
                 if let (Err(error), Some(scope), Some(from), Some(session)) = (
@@ -1289,6 +1301,9 @@ impl UpdatesSyncManager {
                 let account_commit = self.account_commit.lock().await;
                 if self.active_envelope_scope()? != envelope_scope {
                     return Err(SdkError::Config("account sync session scope changed".into()));
+                }
+                if self.wire2_sync_halted() {
+                    return Err(SdkError::OperationCancelled);
                 }
                 let difference_too_long = is_difference_too_long(&difference);
                 let mut next_state_machine = self.state_machine.lock().clone();
@@ -1465,7 +1480,7 @@ impl UpdatesSyncManager {
         .await;
 
         drop(run);
-        if result.is_ok() {
+        if result.is_ok() && !self.wire2_sync_halted() {
             self.emit_update(SdkUpdate::SyncCompleted {
                 updates_applied: iterations,
             });
@@ -1581,7 +1596,7 @@ impl UpdatesSyncManager {
         None
     }
 
-    /// Resets the verified device position once per link while preserving PTS and SEQ.
+    /// Applies the first correction or reports that this link has stopped syncing.
     async fn reset_inbox_position(
         &self,
         scope: &EnvelopeSyncScope,
@@ -1595,13 +1610,14 @@ impl UpdatesSyncManager {
                 .await?
         };
         if let Some(update) = update {
+            let corrected = matches!(update, SdkUpdate::EncryptedSessionGap { .. });
             self.emit_update(update);
-            return Ok(true);
+            return Ok(corrected);
         }
         Ok(false)
     }
 
-    /// Commits the device correction under the caller's confirmation lock.
+    /// Corrects the device position once or halts the link after a second verified report.
     async fn write_inbox_position_reset(
         &self,
         scope: &EnvelopeSyncScope,
@@ -1611,14 +1627,35 @@ impl UpdatesSyncManager {
     ) -> Result<Option<SdkUpdate>, SdkError> {
         let account_commit = self.account_commit.lock().await;
         self.check_transport_scope(Some(scope))?;
-        if !self.is_inbox_session_current(session)
-            || self
-                .inbox_position_reset_link
-                .lock()
-                .as_ref()
-                .is_some_and(|link| Arc::ptr_eq(link, &session.send_lock))
-        {
+        if !self.is_inbox_session_current(session) {
             return Ok(None);
+        }
+        {
+            let mut recovery = self.inbox_position_recovery.lock();
+            if let Some(state) = recovery
+                .as_mut()
+                .filter(|state| Arc::ptr_eq(&state.link, &session.send_lock))
+            {
+                if state.halted {
+                    return Ok(None);
+                }
+                state.halted = true;
+                drop(recovery);
+                *self.live_inbox_link.lock() = None;
+                *self.pending_inbox_gap.lock() = None;
+                *self.pending_inbox_confirmation.lock() = None;
+                *self.dialog_continuation_scope.lock() = None;
+                warn!(
+                    app_id = scope.app_id,
+                    server_qts, "Wire2 sync halted after a repeat QTS position error"
+                );
+                return Ok(Some(SdkUpdate::SyncError {
+                    reason: SyncErrorReason::PositionAhead {
+                        queue: SyncPositionQueue::Qts,
+                    },
+                    fatal: true,
+                }));
+            }
         }
         let before = self.state_machine.lock().state();
         if !(0..before.qts).contains(&server_qts) {
@@ -1638,7 +1675,10 @@ impl UpdatesSyncManager {
             ));
         }
         self.state_machine.lock().restore_account_state(cursor);
-        *self.inbox_position_reset_link.lock() = Some(Arc::clone(&session.send_lock));
+        *self.inbox_position_recovery.lock() = Some(InboxPositionRecovery {
+            link: Arc::clone(&session.send_lock),
+            halted: false,
+        });
         {
             let mut pending = self.pending_inbox_confirmation.lock();
             if pending.as_ref().is_some_and(|pending| {
@@ -1705,6 +1745,7 @@ impl UpdatesSyncManager {
     /// Enforces the delivery guard pause for one authenticated link.
     fn can_confirm_inbox(&self, session: &SessionHandle) -> bool {
         self.is_inbox_session_current(session)
+            && !self.wire2_sync_halted()
             && !self
                 .inbox_delivery_rejection
                 .lock()
@@ -1769,7 +1810,7 @@ impl UpdatesSyncManager {
                             InboxResetSource::Acknowledgment,
                         )
                         .await?;
-                    if reset_update.is_none() {
+                    if !matches!(reset_update, Some(SdkUpdate::EncryptedSessionGap { .. })) {
                         return Err(error);
                     }
                     let page = self
@@ -2181,6 +2222,16 @@ impl UpdatesSyncManager {
             .is_some_and(|current| Arc::ptr_eq(&current.session, &expected.session))
     }
 
+    /// Stops sync work only on the physical connection that received a fatal position error.
+    fn wire2_sync_halted(&self) -> bool {
+        self.rpc.wire2_sync_session().is_some_and(|session| {
+            self.inbox_position_recovery
+                .lock()
+                .as_ref()
+                .is_some_and(|state| state.halted && Arc::ptr_eq(&state.link, &session.send_lock))
+        })
+    }
+
     /// Confirms a committed and delivered inbox position, then persists the successful receipt.
     async fn confirm_wire2_device_inbox(
         &self,
@@ -2262,6 +2313,9 @@ impl UpdatesSyncManager {
 
     /// Checks the live phase under the account commit lock, including same-scope reconnects.
     fn dialog_page_is_current(&self, mode: DialogPageMode<'_>) -> bool {
+        if self.wire2_sync_halted() {
+            return false;
+        }
         match mode {
             DialogPageMode::First => self.connection_state() == ConnectionState::Authenticated,
             DialogPageMode::Continue(live) => self
@@ -2597,8 +2651,14 @@ impl UpdatesSyncManager {
         updates: &UkUpdates,
     ) -> Result<bool, SdkError> {
         self.check_transport_scope(Some(scope))?;
+        if self.wire2_sync_halted() {
+            return Ok(true);
+        }
         self.ensure_transport_cursor().await?;
         let account_commit = self.account_commit.lock().await;
+        if self.wire2_sync_halted() {
+            return Ok(true);
+        }
         if self.active_envelope_scope()?.as_ref() != Some(scope) {
             return Err(SdkError::Config(
                 "account PUSH session scope changed".into(),
