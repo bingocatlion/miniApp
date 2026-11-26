@@ -1401,6 +1401,7 @@ impl SdkApi {
                 max_id: 0,
                 min_id: 0,
                 hash: 0,
+                ..Default::default()
             };
             self.fetch_history_once_for_range(
                 peer_type,
@@ -1479,6 +1480,7 @@ impl SdkApi {
                 max_id: 0,
                 min_id: checked_i32(after_message_id, "after_message_id")?,
                 hash: 0,
+                ..Default::default()
             };
             self.fetch_history_once_for_range(
                 peer_type,
@@ -1531,6 +1533,7 @@ impl SdkApi {
                 max_id: 0,
                 min_id: 0,
                 hash: 0,
+                ..Default::default()
             };
             self.fetch_history_once_for_range(
                 peer_type,

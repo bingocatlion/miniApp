@@ -9,10 +9,10 @@ use im_protocol::protocol::{
     input_dialog_peer, input_peer, message_content, message_envelope, ApiMethodId,
     ConversationKind, ConversationRef, DialogPinnedState, InputDialogPeer, InputDialogPeerCtor,
     InputPeer, InputPeerUserCtor, MessageContent, MessageEnvelope, MessagesGetDialogsRequest,
-    MessagesGetPeerDialogsRequest, MessagesReorderPinnedDialogsRequest,
-    MessagesReorderPinnedDialogsResponse, MessagesSendRequest, MessagesSendResponse,
-    MessagesToggleDialogPinRequest, MessagesToggleDialogPinResponse, PinnedOrderState, TextContent,
-    UpdatesGetStateResponse,
+    MessagesGetHistoryRequest, MessagesGetHistoryResponse, MessagesGetPeerDialogsRequest,
+    MessagesReorderPinnedDialogsRequest, MessagesReorderPinnedDialogsResponse, MessagesSendRequest,
+    MessagesSendResponse, MessagesToggleDialogPinRequest, MessagesToggleDialogPinResponse,
+    PinnedOrderState, TextContent, UpdatesGetStateResponse,
 };
 use im_protocol::server::InMemoryServerStorage;
 use im_protocol::wire2::{self, control::MESSAGE_ENVELOPE_V2, PinnedServerKey};
@@ -29,7 +29,7 @@ use mp_sdk_core::updates::{SdkUpdate, UpdateListener, UpdatesConfig, UpdatesStor
 use mp_server::messaging::{
     gateway::{rate_limiter::RateLimitConfig, GatewayAuditLogger, MethodRegistry, RateLimiter},
     message_ops_handlers::{
-        MessagesGetDialogsHandler, MessagesGetPeerDialogsHandler,
+        MessagesGetDialogsHandler, MessagesGetHistoryHandler, MessagesGetPeerDialogsHandler,
         MessagesReorderPinnedDialogsHandler, MessagesToggleDialogPinHandler,
     },
     messages_stub_handlers::register_messages_with_envelope_runtime,
@@ -221,6 +221,132 @@ async fn expect_device_presence(fixture: &Base, scope: &AuthSessionScope, presen
     .unwrap_or_else(|_| panic!("expected device presence {presence} in PostgreSQL"));
 }
 
+/// Checks history against the same wide positions already observed in PUSH and difference.
+async fn check_canonical_history(
+    fresh: &ConnectedSdk,
+    sender: &ConnectedSdk,
+    online_seq: i64,
+    offline_seq: i64,
+) {
+    let account = AccountSession::from_runtime(RECIPIENT, &fresh.runtime);
+    let conversation = Some(ConversationRef {
+        kind: ConversationKind::Dm as i32,
+        user_lo: SENDER,
+        user_hi: RECIPIENT,
+        ..Default::default()
+    });
+    let history_request = MessagesGetHistoryRequest {
+        conversation: conversation.clone(),
+        before_conv_seq: offline_seq,
+        limit: 1,
+        ..Default::default()
+    };
+    let gate = account
+        .messages_get_history(history_request.clone())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(gate, SdkError::Api { code: 428, ref message } if message.ends_with("SYNC_BASELINE_REQUIRED"))
+    );
+    fresh.api.trigger_updates_sync_once().await.unwrap();
+    let history_result = fresh
+        .rpc
+        .call_with_response(
+            ApiMethodId::ApiMessagesGethistory as i32,
+            history_request.encode_to_vec(),
+        )
+        .await;
+    assert!(
+        history_result.is_ok(),
+        "canonical history must accept the full-width conversation cursor: {history_result:?}"
+    );
+    let history = MessagesGetHistoryResponse::decode(history_result.unwrap().as_slice()).unwrap();
+    assert_eq!(history.top_conv_seq, offline_seq);
+    assert!(history.result.is_none());
+    let [older] = history.messages.as_slice() else {
+        panic!("expected exactly the older canonical message")
+    };
+    assert_eq!(older.key.as_ref().unwrap().conv_seq, online_seq);
+    assert!(!older.out);
+
+    let positions = |page: &MessagesGetHistoryResponse| {
+        page.messages
+            .iter()
+            .map(|message| message.key.as_ref().unwrap().conv_seq)
+            .collect::<Vec<_>>()
+    };
+    for (before, after, around, limit, expected) in [
+        (0, 0, 0, 0, vec![offline_seq, online_seq]),
+        (0, online_seq, 0, 1, vec![offline_seq]),
+        (0, 0, online_seq, 2, vec![offline_seq, online_seq]),
+        (online_seq, 0, 0, 1, vec![]),
+        (0, i64::MAX, 0, 1, vec![]),
+    ] {
+        let page = account
+            .messages_get_history(MessagesGetHistoryRequest {
+                conversation: conversation.clone(),
+                before_conv_seq: before,
+                after_conv_seq: after,
+                around_conv_seq: around,
+                limit,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(positions(&page), expected);
+        assert_eq!(page.top_conv_seq, offline_seq);
+        assert!(page.result.is_none());
+    }
+    let own = AccountSession::from_runtime(SENDER, &sender.runtime)
+        .messages_get_history(history_request.clone())
+        .await
+        .unwrap();
+    assert!(own.messages[0].out);
+    assert!(
+        matches!(own.users[0].kind, Some(im_protocol::protocol::user::Kind::UserEmpty(ref author)) if author.id == SENDER)
+    );
+
+    let invalid = account
+        .messages_get_history(MessagesGetHistoryRequest {
+            after_conv_seq: online_seq,
+            ..history_request.clone()
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(invalid, SdkError::Api { code: 400, ref message } if message.ends_with("LIMIT_INVALID"))
+    );
+
+    let missing = account
+        .messages_get_history(MessagesGetHistoryRequest {
+            conversation: Some(ConversationRef {
+                kind: ConversationKind::Dm as i32,
+                user_lo: RECIPIENT,
+                user_hi: 999_999,
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!((missing.top_conv_seq, missing.messages.len()), (0, 0));
+    let foreign = AccountSession::from_runtime(SENDER, &sender.runtime)
+        .messages_get_history(MessagesGetHistoryRequest {
+            conversation: Some(ConversationRef {
+                kind: ConversationKind::Dm as i32,
+                user_lo: OTHER_SENDER,
+                user_hi: RECIPIENT,
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(foreign, SdkError::Api { code: 403, ref message } if message.ends_with("NOT_A_MEMBER"))
+    );
+}
+
 /// Receives one committed DM live and recovers the next after opening the same device database again.
 #[actix_rt::test]
 async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk() {
@@ -321,6 +447,14 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
             Arc::new(DieselChannelRepository::new(im_pool.clone())),
             Arc::new(DieselChannelParticipantRepository::new(im_pool.clone())),
             Arc::new(DieselMessageRepository::new(im_pool.clone())),
+            Arc::new(DieselTenantAppMappingRepository::new(im_pool.clone())),
+        )));
+        rpc.register_handler(Box::new(MessagesGetHistoryHandler::new(
+            Arc::new(DieselChatRepository::new(im_pool.clone())),
+            Arc::new(DieselChatParticipantRepository::new(im_pool.clone())),
+            Arc::new(DieselChannelRepository::new(im_pool.clone())),
+            Arc::new(DieselChannelParticipantRepository::new(im_pool.clone())),
+            db.message_repository(),
             Arc::new(DieselTenantAppMappingRepository::new(im_pool.clone())),
         )));
         rpc.register_handler(Box::new(MessagesToggleDialogPinHandler::new_with_manager(
@@ -804,7 +938,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
     assert!(
         matches!(before_baseline, SdkError::Api { code: 428, ref message } if message.ends_with("SYNC_BASELINE_REQUIRED"))
     );
-    fresh.api.trigger_updates_sync_once().await.unwrap();
+    check_canonical_history(&fresh, &sender, online_seq, offline_seq).await;
     let cached = fresh.api.get_dialog(1, SENDER).await.unwrap().unwrap();
     assert_eq!(
         (cached.top_message, cached.pinned_order, cached.unread_count),

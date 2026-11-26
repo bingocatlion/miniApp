@@ -1644,6 +1644,7 @@ async fn get_messages_backward_fetches_remote_when_hole_overlaps() {
                 ),
             ),
         }),
+        ..Default::default()
     };
     rpc_impl.enqueue_response(
         ApiMethodId::ApiMessagesGethistory as i32,
@@ -1745,6 +1746,7 @@ async fn concurrent_same_history_hole_fetch_is_deduped() {
                 ),
             ),
         }),
+        ..Default::default()
     };
     rpc_impl.enqueue_response(
         ApiMethodId::ApiMessagesGethistory as i32,
@@ -1823,6 +1825,7 @@ async fn get_messages_forward_and_around_serialize_history_requests() {
                 ),
             ),
         }),
+        ..Default::default()
     };
     rpc_impl.enqueue_response(
         ApiMethodId::ApiMessagesGethistory as i32,

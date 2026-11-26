@@ -1949,6 +1949,14 @@ pub trait MessageRepository: Send + Sync {
         Ok(None)
     }
 
+    /// Reads a canonical PLAIN private conversation page when the backend supports Wire2.
+    async fn read_envelope_history(
+        &self,
+        _query: EnvelopeHistoryQuery,
+    ) -> Result<Option<EnvelopeHistoryPage>, RepositoryError> {
+        Ok(None)
+    }
+
     /// 按协议消息 ID 查询普通消息（按 created_at DESC）
     async fn find_by_protocol_message_ids(
         &self,

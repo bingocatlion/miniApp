@@ -13,8 +13,9 @@ use crate::repository::diesel_impl::tenant_tx::TenantTx;
 use crate::repository::{
     log_message_repository_slow_operation, merge_message_metadata,
     message_content_read_metadata_patch, message_repository_slow_query_threshold,
-    HistoryDeleteScope, MessageEntity, MessageRepository, NewMessageEntity, PagedResult,
-    Pagination, PrivateHistoryQuery, RepositoryError,
+    EnvelopeHistoryPage, EnvelopeHistoryQuery, HistoryDeleteScope, MessageEntity,
+    MessageRepository, NewMessageEntity, PagedResult, Pagination, PrivateHistoryQuery,
+    RepositoryError,
 };
 use crate::schema::{domain_outbox, im_send_dedup, protocol_messages, protocol_offline_messages};
 use sha2::{Digest, Sha256};
@@ -758,6 +759,23 @@ impl MessageRepository for DieselMessageRepository {
             .await
             .map_err(|error| RepositoryError::Internal(error.to_string()))??;
             Ok(Some(rows.into_iter().map(Self::to_entity).collect()))
+        })
+        .await
+    }
+
+    /// Reads a canonical page within the authenticated host and participant scope.
+    async fn read_envelope_history(
+        &self,
+        query: EnvelopeHistoryQuery,
+    ) -> Result<Option<EnvelopeHistoryPage>, RepositoryError> {
+        self.observe_slow_query("message_repository.diesel.read_envelope_history", async {
+            let pool = self.pool.clone();
+            tokio::task::spawn_blocking(move || {
+                let mut conn = pool.get()?;
+                super::envelope_history::read_page(&mut conn, &query).map(Some)
+            })
+            .await
+            .map_err(|error| RepositoryError::Internal(error.to_string()))?
         })
         .await
     }

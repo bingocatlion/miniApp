@@ -3,7 +3,9 @@
 //! Split out of `message_ops_handlers.rs` (Phase 2 refactor, no behavior change).
 
 use super::*;
-use crate::repository::PrivateHistoryQuery;
+use crate::messaging::auth_handlers::auth_session_scope_from_context;
+use crate::repository::{EnvelopeHistoryPosition, EnvelopeHistoryQuery, PrivateHistoryQuery};
+use im_protocol::protocol::ConversationKind;
 
 pub struct MessagesGetHistoryHandler {
     pub(super) chat_repo: Arc<dyn ChatRepository>,
@@ -33,9 +35,109 @@ impl MessagesGetHistoryHandler {
             tenant_app_mappings,
         }
     }
+
+    /// Serves an explicitly selected Wire2 timeline using the authenticated session's scope.
+    fn read_canonical_history(
+        &self,
+        context: &RpcContext,
+        request: &MessagesGetHistoryRequest,
+    ) -> ProtocolResult<Vec<u8>> {
+        if !context.message_envelope_v2() {
+            return Err(history_rpc_error(501, "MESSAGE_ENVELOPE_V2_REQUIRED"));
+        }
+        let scope = auth_session_scope_from_context(context)?;
+        if !context.envelope_sync_gate_open() {
+            return Err(history_rpc_error(428, "SYNC_BASELINE_REQUIRED"));
+        }
+        let conversation = request
+            .conversation
+            .as_ref()
+            .filter(|conversation| {
+                conversation.kind == ConversationKind::Dm as i32
+                    && conversation.id == 0
+                    && conversation.user_lo > 0
+                    && conversation.user_hi >= conversation.user_lo
+            })
+            .ok_or_else(|| history_rpc_error(400, "CONVERSATION_INVALID"))?;
+        let peer_id = match scope.user_id {
+            id if id == conversation.user_lo => conversation.user_hi,
+            id if id == conversation.user_hi => conversation.user_lo,
+            _ => return Err(history_rpc_error(403, "NOT_A_MEMBER")),
+        };
+        let position = match (
+            request.before_conv_seq,
+            request.after_conv_seq,
+            request.around_conv_seq,
+        ) {
+            (0, 0, 0) => EnvelopeHistoryPosition::Latest,
+            (seq, 0, 0) if seq > 0 => EnvelopeHistoryPosition::Before(seq),
+            (0, seq, 0) if seq > 0 => EnvelopeHistoryPosition::After(seq),
+            (0, 0, seq) if seq > 0 => EnvelopeHistoryPosition::Around(seq),
+            _ => return Err(history_rpc_error(400, "LIMIT_INVALID")),
+        };
+        let limit = match request.limit {
+            value if value < 0 => return Err(history_rpc_error(400, "LIMIT_INVALID")),
+            0 => 50,
+            value => i64::from(value.min(100)),
+        };
+        let page = match block_on_repo(self.message_repo.read_envelope_history(
+            EnvelopeHistoryQuery {
+                scope: scope.clone(),
+                peer_id,
+                position,
+                limit,
+            },
+        )) {
+            Ok(Some(page)) => page,
+            Ok(None) => return Err(history_rpc_error(501, "IM_HISTORY_UNSUPPORTED")),
+            Err(ProtocolError::RpcError { code: 400, message })
+                if message == "IM_HISTORY_POLICY_UNSUPPORTED" =>
+            {
+                return Err(history_rpc_error(501, "IM_HISTORY_POLICY_UNSUPPORTED"));
+            }
+            Err(error) => {
+                debug!(app_id = scope.app_id, %error, "canonical history snapshot failed");
+                return Err(history_rpc_error(503, "IM_HISTORY_UNAVAILABLE"));
+            }
+        };
+        let users = page
+            .messages
+            .iter()
+            .filter_map(|message| message.key.as_ref().map(|key| key.author_user_id))
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .map(user_empty_result)
+            .collect();
+        debug!(
+            app_id = scope.app_id,
+            reader_id = scope.user_id,
+            peer_id,
+            ?position,
+            limit,
+            returned = page.messages.len(),
+            head = page.top_conv_seq,
+            "read canonical private history"
+        );
+        Ok(MessagesGetHistoryResponse {
+            top_conv_seq: page.top_conv_seq,
+            messages: page.messages,
+            users,
+            ..Default::default()
+        }
+        .encode_to_vec())
+    }
+}
+
+/// Returns a stable RPC error for history clients.
+fn history_rpc_error(code: i32, reason: &'static str) -> ProtocolError {
+    ProtocolError::RpcError {
+        code,
+        message: reason.into(),
+    }
 }
 
 impl RpcHandler for MessagesGetHistoryHandler {
+    /// Dispatches explicit canonical coordinates and legacy peer requests in their own ID spaces.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let caller_id = require_user_id(context)?;
         let app_id = required_explicit_context_app_id(context)?;
@@ -43,6 +145,13 @@ impl RpcHandler for MessagesGetHistoryHandler {
         ensure_tenant_app_scope(&self.tenant_app_mappings, tenant_id, app_id)?;
         let req = MessagesGetHistoryRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
+        if req.conversation.is_some()
+            || req.before_conv_seq != 0
+            || req.after_conv_seq != 0
+            || req.around_conv_seq != 0
+        {
+            return self.read_canonical_history(context, &req);
+        }
 
         let peer_input = req.peer.as_ref().ok_or_else(|| ProtocolError::RpcError {
             code: 400,

@@ -1039,6 +1039,7 @@ mod tests {
         let transport = Arc::new(RecordingTransport::new(
             protocol::MessagesGetHistoryResponse {
                 result: Some(protocol::MessagesMessages::default()),
+                ..Default::default()
             }
             .encode_to_vec(),
         ));

@@ -63,6 +63,7 @@ fn messages_get_history_returns_chat_for_member() {
         max_id: 0,
         min_id: 0,
         hash: 0,
+        ..Default::default()
     };
 
     let response = handler
@@ -157,6 +158,7 @@ fn messages_get_history_returns_repository_messages() {
         max_id: 0,
         min_id: 0,
         hash: 0,
+        ..Default::default()
     };
     let response = handler
         .handle(
@@ -210,6 +212,7 @@ fn messages_get_history_rejects_private_peer_without_app_scoped_sender_query() {
         max_id: 0,
         min_id: 0,
         hash: 0,
+        ..Default::default()
     };
 
     let error = handler
@@ -310,6 +313,7 @@ fn messages_get_history_rejects_cross_app_peer_scope() {
         max_id: 0,
         min_id: 0,
         hash: 0,
+        ..Default::default()
     };
 
     let error = handler

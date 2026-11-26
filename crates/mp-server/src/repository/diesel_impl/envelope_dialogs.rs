@@ -5,12 +5,11 @@ use chrono::{DateTime, Utc};
 use diesel::prelude::*;
 use diesel::sql_types::{Array, BigInt, Binary, Bool, Integer, Nullable, Text, Timestamptz, Uuid};
 use im_protocol::protocol::{
-    ConversationKind, ConversationPolicy, ConversationRef, DialogItem, MessageEnvelope, MessageKey,
-    MessagesGetDialogsRequest, MessagesGetDialogsResponse, MessagesGetPeerDialogsResponse,
-    StoredMessage, SyncState,
+    ConversationKind, ConversationPolicy, ConversationRef, DialogItem, MessagesGetDialogsRequest,
+    MessagesGetDialogsResponse, MessagesGetPeerDialogsResponse, SyncState,
 };
-use prost::Message;
 
+use super::envelope_history::project_stored_message;
 use super::envelope_send::dm_conversation_id;
 use super::envelope_sync::{read_sync_positions_in_scope, with_envelope_scope};
 use crate::repository::{AuthSessionScope, RepositoryError};
@@ -49,23 +48,8 @@ impl DialogSnapshotRow {
         let top_date_ms = self.top_date.map_or(0, |date| date.timestamp_millis());
         let top_message = self
             .top_envelope
-            .map(|data| {
-                let envelope = MessageEnvelope::decode(data.as_slice())
-                    .map_err(|error| RepositoryError::Serialization(error.to_string()))?;
-                let out = envelope.sender_user_id == owner_id;
-                Ok::<_, RepositoryError>(StoredMessage {
-                    key: Some(MessageKey {
-                        conv_seq: self.top_conv_seq,
-                        author_user_id: envelope.sender_user_id,
-                        random_id: envelope.random_id,
-                    }),
-                    date_ms: top_date_ms,
-                    out,
-                    mentioned: !out && envelope.mentioned_user_ids.contains(&owner_id),
-                    envelope: Some(envelope),
-                    ..Default::default()
-                })
-            })
+            .as_deref()
+            .map(|data| project_stored_message(data, self.top_conv_seq, top_date_ms, owner_id))
             .transpose()?;
         Ok(DialogItem {
             conversation: Some(ConversationRef {

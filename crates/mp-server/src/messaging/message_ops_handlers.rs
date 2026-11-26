@@ -2112,6 +2112,7 @@ fn history_response(messages: Vec<UkMessage>, chats: Vec<Chat>) -> Vec<u8> {
                 },
             )),
         }),
+        ..Default::default()
     }
     .encode_to_vec()
 }

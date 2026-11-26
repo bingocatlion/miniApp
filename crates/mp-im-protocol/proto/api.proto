@@ -1689,11 +1689,20 @@ message MessagesGetHistoryRequest {
   int32 max_id = 6; // 中文说明：字段 max_id。
   int32 min_id = 7; // 中文说明：字段 min_id。
   int64 hash = 8; // 中文说明：字段 hash。
+  ConversationRef conversation = 10;
+  int64 before_conv_seq = 11;
+  int64 after_conv_seq = 12;
+  int64 around_conv_seq = 13;
 }
 
 // 中文说明：MessagesGetHistoryResponse消息。
 message MessagesGetHistoryResponse {
   MessagesMessages result = 1; // 中文说明：字段 result。
+  repeated StoredMessage messages = 10;
+  repeated User users = 11;
+  repeated Chat chats = 12;
+  int64 top_conv_seq = 13;
+  int64 e2ee_from_conv_seq = 14;
 }
 
 // UK: messages.search#29ee847a = messages.Messages

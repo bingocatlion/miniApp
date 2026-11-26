@@ -46,9 +46,10 @@ use super::{
     },
     dialog_repository::{DialogData, DialogRepository},
     AdminBotAccountEntity, AdminBotAccountFilter, AdminBotAccountRepository, AdminLogEventEntity,
-    AdminLogRepository, HistoryDeleteScope, MatchmakingEntity, MatchmakingTemplateEntity,
-    MessageEntity, MessageRepository, ModerationKeywordEntity, NewAdminLogEventEntity,
-    NewMessageEntity, PrivateHistoryQuery, ReportEntity,
+    AdminLogRepository, EnvelopeHistoryPage, EnvelopeHistoryQuery, HistoryDeleteScope,
+    MatchmakingEntity, MatchmakingTemplateEntity, MessageEntity, MessageRepository,
+    ModerationKeywordEntity, NewAdminLogEventEntity, NewMessageEntity, PrivateHistoryQuery,
+    ReportEntity,
 };
 
 pub struct ObservedUserRepository {
@@ -293,6 +294,15 @@ impl MessageRepository for ObservedMessageRepository {
         query: PrivateHistoryQuery,
     ) -> Result<Option<Vec<MessageEntity>>, RepositoryError> {
         self.observe("read", self.inner.read_private_history(query))
+            .await
+    }
+
+    /// Records canonical history reads while preserving the verified native query.
+    async fn read_envelope_history(
+        &self,
+        query: EnvelopeHistoryQuery,
+    ) -> Result<Option<EnvelopeHistoryPage>, RepositoryError> {
+        self.observe("read", self.inner.read_envelope_history(query))
             .await
     }
 

@@ -181,6 +181,45 @@ fn envelope_v2_peer_dialogs_preserve_the_legacy_result_tag() {
     field(response, "has_more", 12, Type::Bool);
 }
 
+/// Locks both history coordinate systems to the upstream additive wire schema.
+#[test]
+fn envelope_v2_history_preserves_the_legacy_peer_and_result() {
+    let schema = FileDescriptorSet::decode(SCHEMA).unwrap();
+    let request = message(&schema, "MessagesGetHistoryRequest");
+    assert_eq!(
+        field(request, "peer", 1, Type::Message).type_name(),
+        ".im.protocol.InputPeer"
+    );
+    field(request, "offset_id", 2, Type::Int32);
+    field(request, "limit", 5, Type::Int32);
+    assert_eq!(
+        field(request, "conversation", 10, Type::Message).type_name(),
+        ".im.protocol.ConversationRef"
+    );
+    field(request, "before_conv_seq", 11, Type::Int64);
+    field(request, "after_conv_seq", 12, Type::Int64);
+    field(request, "around_conv_seq", 13, Type::Int64);
+
+    let response = message(&schema, "MessagesGetHistoryResponse");
+    assert_eq!(
+        field(response, "result", 1, Type::Message).type_name(),
+        ".im.protocol.MessagesMessages"
+    );
+    let messages = field(response, "messages", 10, Type::Message);
+    assert_eq!(messages.type_name(), ".im.protocol.StoredMessage");
+    assert_eq!(messages.label(), Label::Repeated);
+    assert_eq!(
+        field(response, "users", 11, Type::Message).type_name(),
+        ".im.protocol.User"
+    );
+    assert_eq!(
+        field(response, "chats", 12, Type::Message).type_name(),
+        ".im.protocol.Chat"
+    );
+    field(response, "top_conv_seq", 13, Type::Int64);
+    field(response, "e2ee_from_conv_seq", 14, Type::Int64);
+}
+
 /// Checks both decoding and encoding against bytes produced by the independent protoc compiler.
 #[test]
 fn upstream_envelope_and_legacy_state_bytes_round_trip() {

@@ -135,3 +135,4 @@
 | 2026-11-26 | BF-20261126-59 | 启用指标后 Wire2 会话仓储走默认实现 | IM 仓储包装 | 指标包装器缺少 v2 方法转发 | 生产仓储工厂、受限 PG17、置顶 SEQ、重排及会话快照 | [详情](docs/bugfix/BugFix-20261126-im-envelope-peer-dialogs.md) |
 | 2026-11-26 | BF-20261126-60 | Wire2 新设备补拉后本地仍缺少已有会话 | SDK 首次同步 | 基线早于客户端读取，既有会话不在差量中 | 真实 Wire2、SQLite 和 redb 重开、并发 PTS 重试及 WASM 快照升级 | [详情](docs/bugfix/BugFix-20261126-sdk-wire2-dialog-bootstrap.md) |
 | 2026-11-26 | BF-20261126-61 | Wire2 首屏完成后续页等待下一轮补拉 | SDK 实时阶段 | 缺少独立后台续页驱动 | 真实 Wire2、首屏放行、并行 PUSH、503 重试与断线恢复 | [详情](docs/bugfix/BugFix-20261126-sdk-wire2-dialog-continuation.md) |
+| 2026-11-26 | BF-20261126-62 | Wire2 规范私聊历史请求要求旧 peer | IM 历史读取 | 处理器只支持旧消息编号 | 受限 PG17、完整 64 位历史位置、同步闸门及会话成员校验 | [详情](docs/bugfix/BugFix-20261126-im-envelope-history.md) |

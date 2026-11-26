@@ -5195,10 +5195,25 @@ impl AccountSession {
             .await
     }
 
+    /// Fetches history with legacy peer coordinates or a negotiated Wire2 conversation.
     pub async fn messages_get_history(
         &self,
         request: protocol::MessagesGetHistoryRequest,
     ) -> Result<protocol::MessagesGetHistoryResponse> {
+        if request.conversation.is_some()
+            || request.before_conv_seq != 0
+            || request.after_conv_seq != 0
+            || request.around_conv_seq != 0
+        {
+            if !self.rpc_transport.has_negotiated_capability(
+                im_protocol::wire2::control::MESSAGE_ENVELOPE_V2,
+            ) {
+                return Err(SdkError::Config("canonical history requires Wire2 envelope v2".into()));
+            }
+            return self
+                .send_uk_request_with_response(API_METHOD_MESSAGES_GETHISTORY, request)
+                .await;
+        }
         if request.limit <= 0 {
             return Err(SdkError::InternalError(
                 "messages.getHistory limit must be positive".into(),
@@ -5228,6 +5243,7 @@ impl AccountSession {
             max_id: 0,
             min_id: 0,
             hash: 0,
+            ..Default::default()
         })
         .await
     }
