@@ -12,6 +12,7 @@
 //! - 13.8: Disconnect oldest device when max limit reached
 
 use crate::lock::RwLock;
+use crate::rpc_context::EnvelopeDifferenceLock;
 use crate::server::{
     ConnectionRole, DeviceContext, DeviceRegistry, SharedConnection, UserRegistry,
 };
@@ -81,6 +82,7 @@ pub struct ConnectionContext {
     pub last_activity: Instant,
     negotiated_message_envelope_v2: bool,
     delivered_inbox_qts: Arc<AtomicI64>,
+    envelope_difference_lock: EnvelopeDifferenceLock,
 }
 
 /// Copyable connection metadata for local routing and future cluster indexes.
@@ -119,6 +121,7 @@ impl ConnectionContext {
             last_activity: context.last_activity,
             negotiated_message_envelope_v2: false,
             delivered_inbox_qts: Arc::new(AtomicI64::new(INBOX_UNDELIVERED)),
+            envelope_difference_lock: EnvelopeDifferenceLock::default(),
         }
     }
 
@@ -127,6 +130,12 @@ impl ConnectionContext {
         self.negotiated_message_envelope_v2
             && self.auth_session_id.is_some()
             && self.tenant_id.is_some()
+    }
+
+    /// Shares this connection's difference slot only after authenticated v2 negotiation.
+    pub(super) fn envelope_difference_lock(&self) -> Option<EnvelopeDifferenceLock> {
+        self.message_envelope_v2()
+            .then(|| self.envelope_difference_lock.clone())
     }
 
     /// Returns the highest device inbox position delivered on this connection.

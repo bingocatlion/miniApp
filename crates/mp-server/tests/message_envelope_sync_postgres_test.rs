@@ -1001,6 +1001,184 @@ async fn negotiated_difference_serves_pages_and_recovery_without_changing_legacy
     );
 }
 
+/// Holds a real database read open while dispatching requests from two authenticated links.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn v2_difference_rejects_overlaps_only_on_the_same_connection() {
+    use std::time::Duration;
+
+    use im_protocol::protocol::{
+        api_response, ApiMethodId, ApiRequest, UpdatesGetDifferenceRequest,
+    };
+    use mp_server::messaging::{
+        update_state::UpdateStateManager, updates_handlers::UpdatesGetDifferenceHandler,
+    };
+    use mp_server::updates::manager::UpdatesManager;
+
+    let client_key = [0x54; 32];
+    let device_id = im_protocol::wire2::device_id_for_static_key(
+        &im_protocol::wire2::keys::x25519_public(&client_key),
+    );
+    let (url, tenant_id, _) = first_sync_fixture("envelope_difference_overlap", device_id);
+    let mut conn = PgConnection::establish(&url).unwrap();
+    let mut monitor = PgConnection::establish(&url).unwrap();
+    let scope = AuthSessionScope {
+        tenant_id,
+        app_id: 7,
+        user_id: 10,
+        device_id,
+        protocol_session_id: 31,
+        auth_session_id: Uuid::now_v7(),
+    };
+    let sibling = AuthSessionScope {
+        protocol_session_id: 32,
+        ..scope.clone()
+    };
+    assert!(
+        begin_envelope_sync(&mut conn, &scope)
+            .unwrap()
+            .established_baseline
+    );
+    let mut server = envelope_test_server();
+    let manager = Arc::new(UpdatesManager::in_memory_legacy(Arc::new(
+        UpdateStateManager::new(),
+    )));
+    server.rpc_server_mut().register_handler(Box::new(
+        UpdatesGetDifferenceHandler::new(manager).with_envelope_pool(envelope_test_pool(&url)),
+    ));
+    let connection = "difference-overlap";
+    let sibling_connection = "difference-overlap-sibling";
+    bind_envelope_test_connection(&server, &scope, connection, client_key, true).await;
+    bind_envelope_test_connection(&server, &sibling, sibling_connection, client_key, true).await;
+    let server = Arc::new(server);
+    let high = 1_i64 << 32;
+    let cursor = SyncState {
+        pts: high + 33,
+        seq: high + 28,
+        qts: high + 24,
+        date: 1,
+    };
+    let request = |id, params: UpdatesGetDifferenceRequest| ApiRequest {
+        request_id: id,
+        app_id: 7,
+        method_id: ApiMethodId::ApiUpdatesGetdifference as i32,
+        params: params.encode_to_vec(),
+        ..Default::default()
+    };
+    let valid = UpdatesGetDifferenceRequest {
+        from_state: Some(cursor),
+        ..Default::default()
+    };
+    let dispatch = |connection, session, request| {
+        let server = Arc::clone(&server);
+        tokio::spawn(async move {
+            server
+                .dispatch_connection_request(connection, device_id, session, request)
+                .await
+        })
+    };
+    conn.batch_execute("BEGIN; LOCK TABLE ab_im.im_sync_sessions IN ACCESS EXCLUSIVE MODE")
+        .unwrap();
+    let first = dispatch(connection, 31, request(1, valid.clone()));
+    assert!(
+        wait_for_envelope_baseline_readers(&mut monitor, 1).await,
+        "first difference must be waiting in PostgreSQL"
+    );
+    let direct_server = Arc::clone(&server);
+    let overlap_request = request(2, valid.clone());
+    let mut overlap = tokio::spawn(async move {
+        direct_server
+            .dispatch_api_request(overlap_request, device_id, 31, connection.to_owned())
+            .await
+            .unwrap()
+    });
+    let early_overlap = tokio::time::timeout(Duration::from_secs(1), &mut overlap).await;
+    let Some(conflict) = early_overlap.ok().map(Result::unwrap) else {
+        conn.batch_execute("ROLLBACK").unwrap();
+        assert!(first.await.unwrap().success);
+        let completed = overlap.await.unwrap();
+        panic!("same-link difference waited for storage instead of returning 409: {completed:?}");
+    };
+    assert!(
+        matches!(conflict.result, Some(api_response::Result::Error(error))
+        if error.code == 409 && error.message.ends_with("SYNC_DIFFERENCE_IN_PROGRESS"))
+    );
+
+    for (id, params, reason) in [
+        (
+            3,
+            UpdatesGetDifferenceRequest {
+                seq_limit: Some(-1),
+                ..valid.clone()
+            },
+            "LIMIT_INVALID",
+        ),
+        (
+            4,
+            UpdatesGetDifferenceRequest {
+                from_state: Some(SyncState {
+                    date: -1,
+                    ..valid.from_state.clone().unwrap()
+                }),
+                ..valid.clone()
+            },
+            "PERSISTENT_TIMESTAMP_INVALID",
+        ),
+    ] {
+        let invalid = dispatch(connection, 31, request(id, params)).await.unwrap();
+        assert!(
+            matches!(invalid.result, Some(api_response::Result::Error(error))
+            if error.code == 400 && error.message.ends_with(reason))
+        );
+    }
+    let other = dispatch(sibling_connection, 32, request(5, valid.clone()));
+    assert!(
+        wait_for_envelope_baseline_readers(&mut monitor, 2).await,
+        "sibling must enter storage independently"
+    );
+    conn.batch_execute("ROLLBACK").unwrap();
+    let first = first.await.unwrap();
+    let other = other.await.unwrap();
+    assert!(first.success && other.success, "{first:?} {other:?}");
+    assert!(
+        dispatch(connection, 31, request(6, valid))
+            .await
+            .unwrap()
+            .success
+    );
+}
+
+/// Observes blocked baseline reads without taking a relation lock on the fixture.
+async fn wait_for_envelope_baseline_readers(conn: &mut PgConnection, expected: i64) -> bool {
+    use std::time::Duration;
+
+    use diesel::{sql_types::BigInt, QueryableByName, RunQueryDsl};
+
+    #[derive(QueryableByName)]
+    struct PendingReads {
+        #[diesel(sql_type = BigInt)]
+        total: i64,
+    }
+
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let waits = diesel::sql_query(
+                "SELECT count(*) AS total FROM pg_locks
+                 WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                   AND relation = 'ab_im.im_sync_sessions'::regclass
+                   AND mode = 'AccessShareLock' AND NOT granted",
+            )
+            .get_result::<PendingReads>(conn)
+            .unwrap();
+            if waits.total == expected {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .is_ok()
+}
+
 /// Opens the test pool as the restricted IM application role.
 fn envelope_test_pool(url: &str) -> mp_server::db::DbPool {
     use diesel::r2d2::{ConnectionManager, Pool};

@@ -201,6 +201,18 @@ impl UpdatesGetDifferenceHandler {
         use crate::repository::RepositoryError;
 
         let scope = auth_session_scope_from_context(context)?;
+        let limits = EnvelopeDifferenceLimits {
+            pts: request.pts_limit,
+            seq: request.seq_limit,
+            qts: request.qts_limit,
+        };
+        limits
+            .validate(from)
+            .map_err(|reason| ProtocolError::RpcError {
+                code: 400,
+                message: reason.to_owned(),
+            })?;
+        let _difference_guard = context.begin_envelope_difference()?;
         let pool = self
             .envelope_pool
             .as_ref()
@@ -210,11 +222,7 @@ impl UpdatesGetDifferenceHandler {
             &mut conn,
             &scope,
             from,
-            EnvelopeDifferenceLimits {
-                pts: request.pts_limit,
-                seq: request.seq_limit,
-                qts: request.qts_limit,
-            },
+            limits,
             &self.updates_manager.config(),
         )
         .map_err(|error| match error {

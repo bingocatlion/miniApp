@@ -610,6 +610,7 @@ impl<S: ServerStorage> MessageServer<S> {
         let session_app_id = connection_context.app_id;
         let message_envelope_v2 = connection_context.message_envelope_v2();
         let delivered_inbox_qts = connection_context.delivered_inbox_qts();
+        let envelope_difference_lock = connection_context.envelope_difference_lock();
         let auth_session_id = connection_context.auth_session_id;
         let tenant_id = connection_context.tenant_id;
         let request_app_id = (api_request.app_id > 0).then_some(api_request.app_id);
@@ -695,6 +696,7 @@ impl<S: ServerStorage> MessageServer<S> {
             .tenant_id(tenant_id)
             .message_envelope_v2(message_envelope_v2)
             .delivered_inbox_qts(delivered_inbox_qts)
+            .envelope_difference_lock(envelope_difference_lock)
             .request_id(api_request.request_id)
             .method_id(api_request.method_id)
             .timestamp(api_request.request_time)
@@ -913,6 +915,11 @@ impl<S: ServerStorage> MessageServer<S> {
                 connection_context
                     .as_ref()
                     .and_then(|context| context.delivered_inbox_qts()),
+            )
+            .envelope_difference_lock(
+                connection_context
+                    .as_ref()
+                    .and_then(|context| context.envelope_difference_lock()),
             )
             .request_id(api_request.request_id)
             .method_id(api_request.method_id)

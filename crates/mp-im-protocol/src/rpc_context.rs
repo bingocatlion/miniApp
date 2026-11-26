@@ -11,7 +11,41 @@
 //! - 4.4: Provide user_id (if authenticated) in RpcContext
 //! - 4.5: Provide request metadata (timestamp, method_id) in RpcContext
 
+#[cfg(feature = "server")]
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+
+#[cfg(feature = "server")]
+use crate::error::{ProtocolError, ProtocolResult};
 use crate::time::{SystemTime, UNIX_EPOCH};
+
+/// Shared by requests on one concrete transport connection.
+#[cfg(feature = "server")]
+#[derive(Debug, Clone, Default)]
+pub(crate) struct EnvelopeDifferenceLock(Arc<AtomicBool>);
+
+#[cfg(feature = "server")]
+impl PartialEq for EnvelopeDifferenceLock {
+    /// Compares identity independently of whether a request is running.
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// Holds the current connection's v2 difference slot until the handler exits.
+#[cfg(feature = "server")]
+#[must_use]
+pub struct EnvelopeDifferenceGuard<'a>(&'a AtomicBool);
+
+#[cfg(feature = "server")]
+impl Drop for EnvelopeDifferenceGuard<'_> {
+    /// Releases the slot on success, error, or unwind.
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
 
 /// RPC Context containing complete information about an RPC call.
 ///
@@ -71,6 +105,10 @@ pub struct RpcContext {
     /// Current connection's highest delivered device inbox position.
     delivered_inbox_qts: Option<i64>,
 
+    /// Shared difference slot for this authenticated, negotiated connection.
+    #[cfg(feature = "server")]
+    envelope_difference_lock: Option<EnvelopeDifferenceLock>,
+
     /// Request identifier
     request_id: i64,
 
@@ -90,6 +128,25 @@ impl RpcContext {
     /// Highest inbox position delivered on this authenticated main connection.
     pub fn delivered_inbox_qts(&self) -> Option<i64> {
         self.delivered_inbox_qts
+    }
+
+    /// Reserves this link's exclusive envelope difference slot without waiting.
+    #[cfg(feature = "server")]
+    pub fn begin_envelope_difference(&self) -> ProtocolResult<EnvelopeDifferenceGuard<'_>> {
+        let lock =
+            self.envelope_difference_lock
+                .as_ref()
+                .ok_or_else(|| ProtocolError::RpcError {
+                    code: 401,
+                    message: "IM_ENVELOPE_SYNC_SCOPE_INVALID".to_owned(),
+                })?;
+        lock.0
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .map_err(|_| ProtocolError::RpcError {
+                code: 409,
+                message: "SYNC_DIFFERENCE_IN_PROGRESS".to_owned(),
+            })?;
+        Ok(EnvelopeDifferenceGuard(&lock.0))
     }
 
     /// Creates a new RpcContextBuilder for constructing an RpcContext.
@@ -197,6 +254,8 @@ pub struct RpcContextBuilder {
     tenant_id: Option<String>,
     message_envelope_v2: bool,
     delivered_inbox_qts: Option<i64>,
+    #[cfg(feature = "server")]
+    envelope_difference_lock: Option<EnvelopeDifferenceLock>,
     request_id: Option<i64>,
     method_id: Option<i32>,
     timestamp: Option<i64>,
@@ -219,6 +278,13 @@ impl RpcContextBuilder {
     #[cfg(feature = "server")]
     pub(crate) fn delivered_inbox_qts(mut self, qts: Option<i64>) -> Self {
         self.delivered_inbox_qts = qts;
+        self
+    }
+
+    /// Attaches the difference slot of the verified transport connection.
+    #[cfg(feature = "server")]
+    pub(crate) fn envelope_difference_lock(mut self, lock: Option<EnvelopeDifferenceLock>) -> Self {
+        self.envelope_difference_lock = lock;
         self
     }
 
@@ -313,6 +379,8 @@ impl RpcContextBuilder {
             tenant_id: self.tenant_id,
             message_envelope_v2: self.message_envelope_v2,
             delivered_inbox_qts: self.delivered_inbox_qts,
+            #[cfg(feature = "server")]
+            envelope_difference_lock: self.envelope_difference_lock,
             request_id: self.request_id.expect("request_id is required"),
             method_id: self.method_id.expect("method_id is required"),
             timestamp,

@@ -21,6 +21,26 @@ pub struct EnvelopeDifferenceLimits {
     pub qts: Option<i32>,
 }
 
+impl EnvelopeDifferenceLimits {
+    /// Checks the cursor and page parameters before acquiring a connection or entering storage.
+    pub(crate) fn validate(self, from: &SyncState) -> Result<(), &'static str> {
+        if [from.pts, from.seq, from.qts, from.date]
+            .into_iter()
+            .any(|position| position < 0)
+        {
+            return Err("PERSISTENT_TIMESTAMP_INVALID");
+        }
+        if [self.pts, self.seq, self.qts]
+            .into_iter()
+            .flatten()
+            .any(|limit| limit < 0)
+        {
+            return Err("LIMIT_INVALID");
+        }
+        Ok(())
+    }
+}
+
 /// A synchronization queue identified in a difference outcome.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EnvelopeQueue {
@@ -67,14 +87,9 @@ pub fn read_envelope_difference(
     limits: EnvelopeDifferenceLimits,
     config: &UpdatesConfig,
 ) -> Result<EnvelopeDifferenceRead, RepositoryError> {
-    if [from.pts, from.seq, from.qts, from.date]
-        .into_iter()
-        .any(|position| position < 0)
-    {
-        return Err(RepositoryError::Validation(
-            "PERSISTENT_TIMESTAMP_INVALID".into(),
-        ));
-    }
+    limits
+        .validate(from)
+        .map_err(|reason| RepositoryError::Validation(reason.into()))?;
     let pts_limit = account_pts_page_size(limits.pts, config)?;
     let seq_limit = account_state_page_size(limits.seq)?;
     let qts_limit = inbox_page_size(limits.qts.unwrap_or(0))?;
