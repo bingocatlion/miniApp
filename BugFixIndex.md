@@ -133,3 +133,4 @@
 | 2026-11-26 | BF-20261126-57 | Wire2 新设备会话列表缺少已有规范私聊 | IM 会话快照 | `getDialogs` 只读旧会话表 | PG17、真实新设备、同毫秒分页及 64 位顶层消息 | [详情](docs/bugfix/BugFix-20261126-im-envelope-dialog-snapshot.md) |
 | 2026-11-26 | BF-20261126-58 | Wire2 指定私聊刷新没有规范会话 | IM 会话快照 | `getPeerDialogs` 只返回旧投影 | PG17、真实 Wire2、指定对端、重复项、请求上限与旧欢迎消息 | [详情](docs/bugfix/BugFix-20261126-im-envelope-peer-dialogs.md) |
 | 2026-11-26 | BF-20261126-59 | 启用指标后 Wire2 会话仓储走默认实现 | IM 仓储包装 | 指标包装器缺少 v2 方法转发 | 生产仓储工厂、受限 PG17、置顶 SEQ、重排及会话快照 | [详情](docs/bugfix/BugFix-20261126-im-envelope-peer-dialogs.md) |
+| 2026-11-26 | BF-20261126-60 | Wire2 新设备补拉后本地仍缺少已有会话 | SDK 首次同步 | 基线早于客户端读取，既有会话不在差量中 | 真实 Wire2、SQLite 和 redb 重开、并发 PTS 重试及 WASM 快照升级 | [详情](docs/bugfix/BugFix-20261126-sdk-wire2-dialog-bootstrap.md) |

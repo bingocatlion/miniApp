@@ -805,6 +805,11 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         matches!(before_baseline, SdkError::Api { code: 428, ref message } if message.ends_with("SYNC_BASELINE_REQUIRED"))
     );
     fresh.api.trigger_updates_sync_once().await.unwrap();
+    let cached = fresh.api.get_dialog(1, SENDER).await.unwrap().unwrap();
+    assert_eq!(
+        (cached.top_message, cached.pinned_order, cached.unread_count),
+        (offline_seq, 2, 2)
+    );
     let snapshot = fresh_account
         .messages_get_dialogs(MessagesGetDialogsRequest::default())
         .await

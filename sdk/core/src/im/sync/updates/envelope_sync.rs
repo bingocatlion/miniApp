@@ -64,7 +64,14 @@ pub(super) struct EnvelopeDifferencePage<'a> {
 /// The server sends legacy messages separately from canonical envelope updates.
 pub(super) enum PlainDifferenceMessage<'a> {
     Legacy(&'a UkMessage),
-    Canonical(Box<LocalMessage>),
+    Canonical(Box<CanonicalMessage<'a>>),
+}
+
+/// Carries both the typed message and its validated local projection to the atomic batch.
+pub(super) struct CanonicalMessage<'a> {
+    pub local: LocalMessage,
+    pub stored: &'a StoredMessage,
+    pub pts: i64,
 }
 
 impl<'a> EnvelopeDifferencePage<'a> {
@@ -153,11 +160,8 @@ pub(super) fn decode_difference_page<'a>(
         for _ in pts + 1..update.pts {
             messages.push(next_legacy_message(&mut legacy)?);
         }
-        let message = update
-            .message
-            .as_ref()
-            .and_then(|message| decode_dm_text(message, app_id, current_user))
-            .ok_or_else(unsupported_page)?;
+        let message =
+            decode_canonical_message(update, app_id, current_user).ok_or_else(unsupported_page)?;
         messages.push(PlainDifferenceMessage::Canonical(Box::new(message)));
         pts = update.pts;
     }
@@ -219,7 +223,7 @@ fn unsupported_page() -> SdkError {
 /// A packet whose message and state positions can be committed from the current device cursor.
 pub(super) struct EnvelopePush<'a> {
     pub cursor: UpdatesStateSnapshot,
-    pub messages: Vec<LocalMessage>,
+    pub messages: Vec<CanonicalMessage<'a>>,
     pub state_entries: Vec<&'a StateEntry>,
 }
 
@@ -255,11 +259,7 @@ pub(super) fn decode_push(
                 if cursor.pts.checked_add(1) != Some(update.pts) {
                     return None;
                 }
-                messages.push(decode_dm_text(
-                    update.message.as_ref()?,
-                    app_id,
-                    current_user,
-                )?);
+                messages.push(decode_canonical_message(update, app_id, current_user)?);
                 cursor.pts = update.pts;
             }
             uk_update::Kind::UpdateState(update) => {
@@ -283,6 +283,21 @@ pub(super) fn decode_push(
         cursor,
         messages,
         state_entries,
+    })
+}
+
+/// Pairs the validated display message with its full envelope and account position.
+fn decode_canonical_message(
+    update: &im_protocol::protocol::UpdateMessageCtor,
+    app_id: i64,
+    current_user: Option<i64>,
+) -> Option<CanonicalMessage<'_>> {
+    let stored = update.message.as_ref()?;
+    let local = decode_dm_text(stored, app_id, current_user)?;
+    Some(CanonicalMessage {
+        local,
+        stored,
+        pts: update.pts,
     })
 }
 

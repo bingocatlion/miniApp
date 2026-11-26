@@ -12,6 +12,7 @@ pub mod backend;
 pub mod channel_poller;
 pub mod config;
 mod dialog_pin;
+mod dialog_snapshot;
 mod envelope_sync;
 pub mod factory;
 pub mod hole_manager;

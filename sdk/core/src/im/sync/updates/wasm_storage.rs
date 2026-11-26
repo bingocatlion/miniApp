@@ -3,7 +3,10 @@
 //! 默认维护一份内存态用于高频读写；启用 `sqlite` feature 时，
 //! 每次写操作都会将内存快照持久化到 sqlite-wasm-rs。
 
-use super::storage::{decode_envelope_state_entry, Result, UpdatesStorage, UpdatesWriteBatch};
+use super::storage::{
+    decode_envelope_dialog_record, decode_envelope_state_entry, Result, UpdatesStorage,
+    UpdatesWriteBatch,
+};
 use super::types::*;
 use crate::errors::SdkError;
 use crate::lock::Mutex;
@@ -26,6 +29,8 @@ const SNAPSHOT_FORMAT_I64: i64 = 2;
 const SNAPSHOT_FORMAT_SCOPED: i64 = 3;
 #[cfg(feature = "sqlite")]
 const SNAPSHOT_FORMAT_STATE_ENTRIES: i64 = 4;
+#[cfg(feature = "sqlite")]
+const SNAPSHOT_FORMAT_DIALOG_RECORDS: i64 = 5;
 #[cfg(feature = "sqlite")]
 const DEFAULT_DB_NAME: &str = "mp_updates.db";
 const WASM_UPDATES_SCHEMA_V1: i32 = 1;
@@ -66,6 +71,7 @@ struct ScopedUpdatesState {
     legacy: LocalUpdatesState,
     envelope: HashMap<EnvelopeSyncScope, LocalUpdatesState>,
     state_entries: HashMap<EnvelopeSyncScope, HashMap<String, Vec<u8>>>,
+    dialog_records: HashMap<EnvelopeSyncScope, HashMap<i64, Vec<u8>>>,
 }
 
 /// Account cursor representation written by snapshot format 3.
@@ -74,6 +80,15 @@ struct ScopedUpdatesState {
 struct ScopedUpdatesStateV3 {
     legacy: LocalUpdatesState,
     envelope: HashMap<EnvelopeSyncScope, LocalUpdatesState>,
+}
+
+/// Snapshot format 4 introduced scoped state entries before the dialog cache.
+#[cfg(feature = "sqlite")]
+#[derive(Deserialize)]
+struct ScopedUpdatesStateV4 {
+    legacy: LocalUpdatesState,
+    envelope: HashMap<EnvelopeSyncScope, LocalUpdatesState>,
+    state_entries: HashMap<EnvelopeSyncScope, HashMap<String, Vec<u8>>>,
 }
 
 #[cfg(feature = "sqlite")]
@@ -464,7 +479,18 @@ impl WasmUpdatesStorage {
                         ..Default::default()
                     })
                 }),
-                SNAPSHOT_FORMAT_STATE_ENTRIES => bincode::deserialize::<WasmStorageState>(&blob),
+                SNAPSHOT_FORMAT_STATE_ENTRIES => bincode::deserialize::<
+                    WasmStorageState<ScopedUpdatesStateV4>,
+                >(&blob)
+                .map(|state| {
+                    state.map_account_state(|old| ScopedUpdatesState {
+                        legacy: old.legacy,
+                        envelope: old.envelope,
+                        state_entries: old.state_entries,
+                        ..Default::default()
+                    })
+                }),
+                SNAPSHOT_FORMAT_DIALOG_RECORDS => bincode::deserialize::<WasmStorageState>(&blob),
                 _ => {
                     return Err(SdkError::InternalError(format!(
                         "unsupported wasm updates snapshot format {format}"
@@ -505,7 +531,7 @@ impl WasmUpdatesStorage {
             Self::bind_int64(stmt, 1, SNAPSHOT_ROW_ID)?;
             Self::bind_blob(stmt, 2, encoded.as_slice())?;
             Self::bind_int64(stmt, 3, now_seconds())?;
-            Self::bind_int64(stmt, 4, SNAPSHOT_FORMAT_STATE_ENTRIES)?;
+            Self::bind_int64(stmt, 4, SNAPSHOT_FORMAT_DIALOG_RECORDS)?;
             let _ = Self::step(db, stmt)?;
             Ok(())
         })();
@@ -686,6 +712,79 @@ impl UpdatesStorage for WasmUpdatesStorage {
             }
             if entries.is_empty() {
                 state.updates_state.state_entries.remove(scope);
+            }
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    /// Both WASM modes commit scoped dialogs with the staged account snapshot.
+    fn supports_envelope_dialogs(&self) -> bool {
+        true
+    }
+
+    /// Reads one dialog or progress in the authenticated keyspace.
+    async fn get_envelope_dialog_record(
+        &self,
+        scope: &EnvelopeSyncScope,
+        peer_id: i64,
+    ) -> Result<Option<EnvelopeDialogRecord>> {
+        scope.validate(self.app_id)?;
+        self.state
+            .lock()
+            .updates_state
+            .dialog_records
+            .get(scope)
+            .and_then(|records| records.get(&peer_id))
+            .map(|payload| decode_envelope_dialog_record(payload))
+            .transpose()
+    }
+
+    /// Loads the dialog records for this authenticated device without progress metadata.
+    async fn list_envelope_dialog_records(
+        &self,
+        scope: &EnvelopeSyncScope,
+    ) -> Result<Vec<EnvelopeDialogRecord>> {
+        scope.validate(self.app_id)?;
+        let state = self.state.lock();
+        let Some(records) = state.updates_state.dialog_records.get(scope) else {
+            return Ok(Vec::new());
+        };
+        records
+            .iter()
+            .filter(|(peer_id, _)| **peer_id > 0)
+            .map(|(_, payload)| decode_envelope_dialog_record(payload))
+            .collect()
+    }
+
+    /// Stages the dialog or progress record, restoring the old value if persistence fails.
+    async fn save_envelope_dialog_record(
+        &self,
+        scope: &EnvelopeSyncScope,
+        peer_id: i64,
+        record: &EnvelopeDialogRecord,
+    ) -> Result<()> {
+        scope.validate(self.app_id)?;
+        let mut state = self.state.lock();
+        let records = state
+            .updates_state
+            .dialog_records
+            .entry(scope.clone())
+            .or_default();
+        let previous = records.insert(peer_id, record.encode_to_vec());
+        if let Err(error) = self.persist_locked(&state) {
+            let records = state
+                .updates_state
+                .dialog_records
+                .get_mut(scope)
+                .expect("dialog was staged");
+            if let Some(previous) = previous {
+                records.insert(peer_id, previous);
+            } else {
+                records.remove(&peer_id);
+                if records.is_empty() {
+                    state.updates_state.dialog_records.remove(scope);
+                }
             }
             return Err(error);
         }

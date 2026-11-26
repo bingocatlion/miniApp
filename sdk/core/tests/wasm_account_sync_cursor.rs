@@ -1,7 +1,7 @@
 #![cfg(all(target_arch = "wasm32", feature = "im", feature = "sqlite"))]
 
 use im_protocol::protocol::{
-    peer, uk_message, uk_updates, updates_difference, updates_state, ApiMethodId,
+    peer, uk_message, uk_updates, updates_difference, updates_state, ApiMethodId, DialogItem,
     DialogPinnedState, MessageCtor, Peer, PeerUserCtor, StateEntry, UkMessage, UkUpdates,
     UpdateShortMessageCtor, UpdatesDifference, UpdatesDifferenceCtor, UpdatesGetDifferenceResponse,
     UpdatesState, UpdatesStateCtor,
@@ -9,7 +9,9 @@ use im_protocol::protocol::{
 use mp_sdk_core::group_channel_session::SessionRpcTransport;
 use mp_sdk_core::updates::storage::UpdatesWriteBatch;
 use mp_sdk_core::updates::wasm_storage::WasmUpdatesStorage;
-use mp_sdk_core::updates::{LocalUpdatesState, UpdatesConfig, UpdatesStorage, UpdatesSyncManager};
+use mp_sdk_core::updates::{
+    EnvelopeDialogRecord, LocalUpdatesState, UpdatesConfig, UpdatesStorage, UpdatesSyncManager,
+};
 use mp_sdk_core::wire2_config::EnvelopeSyncScope;
 use prost::Message;
 use sqlite_wasm_rs as sqlite;
@@ -380,6 +382,96 @@ async fn should_reopen_a_wasm_snapshot_with_independent_device_cursors() {
     );
     assert_eq!(reopened.get_updates_state().await.unwrap(), legacy);
     assert_eq!(reopened.get_channel_pts(301).await.unwrap(), 42);
+}
+
+/// Reopens a scoped dialog after upgrading a format-4 snapshot containing a state entry.
+#[wasm_bindgen_test]
+async fn should_reopen_a_wasm_dialog_record_after_format_four_upgrade() {
+    use std::collections::HashMap;
+
+    let name = "mp-wasm-dialog-record-v4.db";
+    let app_id = 91;
+    let control = open_fixture_db("mp-wasm-dialog-record-v4.db.app_91");
+    let scope = EnvelopeSyncScope {
+        app_id,
+        account_ref: "account-1".into(),
+        device_ref: "device-1".into(),
+    };
+    let other = EnvelopeSyncScope {
+        device_ref: "device-2".into(),
+        ..scope.clone()
+    };
+    let cursor = LocalUpdatesState {
+        app_id,
+        pts: (1_i64 << 53) + 2,
+        seq: 9,
+        ..Default::default()
+    };
+    let entry = StateEntry {
+        entity_key: "dialog:dm:1:2:pinned".into(),
+        seq: 9,
+        rev: 1,
+        ..Default::default()
+    };
+    let format_four = (
+        cursor,
+        HashMap::from([(scope.clone(), cursor)]),
+        HashMap::from([(
+            scope.clone(),
+            HashMap::from([(entry.entity_key.clone(), entry.encode_to_vec())]),
+        )]),
+    );
+    let bytes =
+        bincode::serialize(&(format_four, [0_u64; 10], 0_i64, 3_i32, Option::<i64>::None)).unwrap();
+    execute_sql(&control, &format!(
+        "CREATE TABLE wasm_updates_snapshot (id INTEGER PRIMARY KEY, state_blob BLOB NOT NULL, updated_at INTEGER NOT NULL DEFAULT 0, state_format INTEGER NOT NULL DEFAULT 1);
+         INSERT INTO wasm_updates_snapshot (id, state_blob, state_format) VALUES (1, X'{}', 4);",
+        hex::encode(bytes),
+    ));
+    let record = EnvelopeDialogRecord {
+        pts: cursor.pts,
+        seq: cursor.seq,
+        item: Some(DialogItem {
+            top_conv_seq: (1_i64 << 53) + 7,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let storage = WasmUpdatesStorage::open_sync_with_app_id(name, app_id).unwrap();
+    assert_eq!(
+        storage
+            .get_envelope_state_entry(&scope, &entry.entity_key)
+            .await
+            .unwrap(),
+        Some(entry.clone())
+    );
+    storage
+        .save_envelope_dialog_record(&scope, 2, &record)
+        .await
+        .unwrap();
+    drop(storage);
+
+    let reopened = WasmUpdatesStorage::open_sync_with_app_id(name, app_id).unwrap();
+    assert_eq!(
+        reopened.get_envelope_sync_state(&scope).await.unwrap(),
+        Some(cursor)
+    );
+    assert_eq!(
+        reopened
+            .get_envelope_state_entry(&scope, &entry.entity_key)
+            .await
+            .unwrap(),
+        Some(entry)
+    );
+    assert_eq!(
+        reopened.list_envelope_dialog_records(&scope).await.unwrap(),
+        [record]
+    );
+    assert!(reopened
+        .list_envelope_dialog_records(&other)
+        .await
+        .unwrap()
+        .is_empty());
 }
 
 /// Writes the state entry and its position through one WASM SQLite transaction.

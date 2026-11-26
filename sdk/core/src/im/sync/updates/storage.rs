@@ -17,6 +17,11 @@ pub(super) fn decode_envelope_state_entry(bytes: &[u8]) -> Result<StateEntry> {
     StateEntry::decode(bytes).map_err(|error| SdkError::Serialization(error.to_string()))
 }
 
+/// Decodes the scoped dialog record in any backend's transaction view.
+pub(super) fn decode_envelope_dialog_record(bytes: &[u8]) -> Result<EnvelopeDialogRecord> {
+    EnvelopeDialogRecord::decode(bytes).map_err(|error| SdkError::Serialization(error.to_string()))
+}
+
 /// Storage-only operations performed against one transaction's view of the updates store.
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
@@ -103,6 +108,40 @@ pub trait UpdatesStorage: Send + Sync {
     ) -> Result<()> {
         Err(SdkError::Config(
             "storage does not support envelope state entries".into(),
+        ))
+    }
+
+    /// Indicates that the backend supports committing scoped dialog records in a batch.
+    fn supports_envelope_dialogs(&self) -> bool {
+        false
+    }
+
+    /// Looks up a private dialog or the bootstrap progress record at key zero.
+    async fn get_envelope_dialog_record(
+        &self,
+        _scope: &EnvelopeSyncScope,
+        _peer_id: i64,
+    ) -> Result<Option<EnvelopeDialogRecord>> {
+        Ok(None)
+    }
+
+    /// Lists private dialogs in the authenticated scope without the progress record.
+    async fn list_envelope_dialog_records(
+        &self,
+        _scope: &EnvelopeSyncScope,
+    ) -> Result<Vec<EnvelopeDialogRecord>> {
+        Ok(Vec::new())
+    }
+
+    /// Persists a scoped record through the current write batch.
+    async fn save_envelope_dialog_record(
+        &self,
+        _scope: &EnvelopeSyncScope,
+        _peer_id: i64,
+        _record: &EnvelopeDialogRecord,
+    ) -> Result<()> {
+        Err(SdkError::Config(
+            "storage does not support envelope dialog records".into(),
         ))
     }
 

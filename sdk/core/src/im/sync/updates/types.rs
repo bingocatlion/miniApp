@@ -317,6 +317,19 @@ fn user_status_from_proto(status: &im_protocol::protocol::UserStatus) -> UserSta
 // ---------------------------------------------------------------------------
 // 本地会话（对应 dialogs 表, §3.2.5）
 // ---------------------------------------------------------------------------
+/// One Wire2 dialog or the account's bootstrap progress. Key zero holds progress.
+#[derive(Clone, PartialEq, Message)]
+pub struct EnvelopeDialogRecord {
+    #[prost(message, optional, tag = "1")]
+    pub item: Option<im_protocol::protocol::DialogItem>,
+    #[prost(int64, tag = "2")]
+    pub pts: i64,
+    #[prost(int64, tag = "3")]
+    pub seq: i64,
+    #[prost(string, tag = "4")]
+    pub next_cursor: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LocalDialog {
     pub app_id: i64,

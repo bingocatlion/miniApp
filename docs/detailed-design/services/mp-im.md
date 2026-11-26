@@ -196,6 +196,10 @@ SDK 接入方在 `UpdatesConfig.current_user_id` 中传入当前账号的协议�
 
 生产的 `DatabaseManager::dialog_repository` 在启用指标时返回 `ObservedDialogRepository`。它为列表和指定会话快照记录读指标，为置顶和重排记录写指标，并传递后端返回的 `DialogItem` 和 SEQ 条目。
 
+SDK 在完成协商连接的最后一片账号差量后，使用 `messages.getDialogs` 读取一页 20 项的私聊快照。按已认证宿主、账号、设备和对端保存 `DialogItem`，与 `next_cursor` 同批提交。快照只补齐本地会话，不推进账号 PTS、SEQ 或 QTS。后续成功补拉会从已保存的继续位置读取下一页，空游标表示本轮会话快照完整。首次同步并重开存储后，应用可调用 `sdk.get_dialogs_page(0, 20, 0)` 或 `sdk.get_dialog(1, peer_id)` 读取缓存摘要。
+
+实时和差量的规范私聊消息在原有 PTS 批次中合并会话记录。快照返回前本地 PTS 前进时，丢弃旧页并重新请求，避免用未读历史不完整的实时记录覆盖服务器快照。置顶按 SEQ 覆盖，晚到的旧置顶条目不覆盖更新的快照。规范顶层信封保留在会话记录中，旧历史入口仍使用自己的消息 ID。SQLite 使用本地迁移 007，redb 使用独立表，WASM 快照版本 5 保留版本 1 至 4 的读取兼容。
+
 联合用例在本地启动实际 Wire2 WebSocket 网关，使用 PostgreSQL 中已登记的授权和两个 SDK 连接。发送方通过 SDK 的 RPC 传输调用 `messages.send`。收件方从 PTS `2147483657` 开始，在线消息由推送消费者交给 SDK，下一条在连接关闭后提交。SDK 用同一设备授权重开 SQLite，补拉后 PTS 为 `2147483659`，会话内保留两条消息和两条未读。重复补拉保持这个结果。此用例随严格 IM 合同套件运行。
 
 ```sh

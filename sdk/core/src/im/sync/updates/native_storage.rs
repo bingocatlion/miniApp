@@ -5,7 +5,10 @@
 
 use super::dialog_pin::DM_STATE_PREFIX;
 use super::migration::MigrationManager;
-use super::storage::{decode_envelope_state_entry, Result, UpdatesStorage, UpdatesWriteBatch};
+use super::storage::{
+    decode_envelope_dialog_record, decode_envelope_state_entry, Result, UpdatesStorage,
+    UpdatesWriteBatch,
+};
 use super::types::*;
 use crate::errors::SdkError;
 use crate::lock::Mutex;
@@ -507,6 +510,75 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
                  seq = excluded.seq, payload = excluded.payload
              WHERE excluded.seq > envelope_state_entries.seq",
             params![self.app_id, scope.account_ref, scope.device_ref, entry.entity_key, entry.seq, entry.encode_to_vec()],
+        ).map_err(sql_err)?;
+        Ok(())
+    }
+
+    /// SQLite stores the scoped dialog and progress records alongside update transactions.
+    fn supports_envelope_dialogs(&self) -> bool {
+        true
+    }
+
+    /// Reads one dialog or the saved progress in the authenticated scope.
+    async fn get_envelope_dialog_record(
+        &self,
+        scope: &EnvelopeSyncScope,
+        peer_id: i64,
+    ) -> Result<Option<EnvelopeDialogRecord>> {
+        scope.validate(self.app_id)?;
+        let payload: Option<Vec<u8>> = self
+            .conn
+            .lock()
+            .query_row(
+                "SELECT payload FROM envelope_dialog_records
+              WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3 AND peer_id = ?4",
+                params![self.app_id, scope.account_ref, scope.device_ref, peer_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(sql_err)?;
+        payload
+            .as_deref()
+            .map(decode_envelope_dialog_record)
+            .transpose()
+    }
+
+    /// Scans only the owner's dialog records, omitting the progress key.
+    async fn list_envelope_dialog_records(
+        &self,
+        scope: &EnvelopeSyncScope,
+    ) -> Result<Vec<EnvelopeDialogRecord>> {
+        scope.validate(self.app_id)?;
+        let conn = self.conn.lock();
+        let mut stmt = conn
+            .prepare_cached(
+                "SELECT payload FROM envelope_dialog_records
+              WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3 AND peer_id > 0",
+            )
+            .map_err(sql_err)?;
+        let rows = stmt
+            .query_map(
+                params![self.app_id, scope.account_ref, scope.device_ref],
+                |row| row.get::<_, Vec<u8>>(0),
+            )
+            .map_err(sql_err)?;
+        rows.map(|row| decode_envelope_dialog_record(&row.map_err(sql_err)?))
+            .collect()
+    }
+
+    /// Writes a record inside the active SQLite batch when present.
+    async fn save_envelope_dialog_record(
+        &self,
+        scope: &EnvelopeSyncScope,
+        peer_id: i64,
+        record: &EnvelopeDialogRecord,
+    ) -> Result<()> {
+        scope.validate(self.app_id)?;
+        self.conn.lock().execute(
+            "INSERT INTO envelope_dialog_records (app_id, account_ref, device_ref, peer_id, payload)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(app_id, account_ref, device_ref, peer_id) DO UPDATE SET payload = excluded.payload",
+            params![self.app_id, scope.account_ref, scope.device_ref, peer_id, record.encode_to_vec()],
         ).map_err(sql_err)?;
         Ok(())
     }
@@ -2921,13 +2993,13 @@ mod tests {
             .get_schema_version()
             .await
             .expect("load schema version");
-        assert_eq!(version, 6);
+        assert_eq!(version, 7);
 
         let conn = rusqlite::Connection::open(db_path_str.as_str()).expect("reopen migrated db");
         let pragma_user_version: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("check pragma user_version");
-        assert_eq!(pragma_user_version, 6);
+        assert_eq!(pragma_user_version, 7);
         let has_messages_app_id: i32 = conn
             .query_row(
                 "SELECT COUNT(*) FROM pragma_table_info('messages') WHERE name = 'app_id'",

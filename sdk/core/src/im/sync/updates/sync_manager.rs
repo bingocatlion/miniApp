@@ -5,6 +5,7 @@
 
 use super::config::UpdatesConfig;
 use super::dialog_pin;
+use super::dialog_snapshot;
 use super::envelope_sync;
 use super::pending_queue::PendingUpdateQueue;
 use super::storage::{UpdatesStorage, UpdatesWriteBatch};
@@ -22,10 +23,11 @@ use im_protocol::protocol::encrypted_message;
 use im_protocol::protocol::{
     channel_messages_filter, input_channel, uk_update, uk_updates, updates_difference, ApiMethodId,
     ChannelMessagesFilter, ChannelMessagesFilterEmptyCtor, InputChannel, InputChannelCtor,
-    MessagesReceivedQueueRequest, StateEntry, UkUpdate, UkUpdates, UpdateShortChatMessageCtor,
-    UpdateShortMessageCtor, UpdatesDifference, UpdatesGetChannelDifferenceRequest,
-    UpdatesGetChannelDifferenceResponse, UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
-    UpdatesGetStateRequest, UpdatesGetStateResponse,
+    MessagesGetDialogsRequest, MessagesGetDialogsResponse, MessagesReceivedQueueRequest,
+    StateEntry, UkUpdate, UkUpdates, UpdateShortChatMessageCtor, UpdateShortMessageCtor,
+    UpdatesDifference, UpdatesGetChannelDifferenceRequest, UpdatesGetChannelDifferenceResponse,
+    UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse, UpdatesGetStateRequest,
+    UpdatesGetStateResponse,
 };
 use im_protocol::wire2::control::MESSAGE_ENVELOPE_V2;
 use prost::Message;
@@ -490,10 +492,8 @@ impl UpdatesSyncManager {
         };
         let _account_commit = self.account_commit.lock().await;
         self.check_transport_scope(Some(&scope))?;
-        let mut dialog = self.storage.get_dialog(peer_type, peer_id).await?;
-        if let Some(dialog) = dialog.as_mut() {
-            dialog_pin::project_dm_pin(self.storage.as_ref(), &scope, owner_id, dialog).await?;
-        }
+        let dialog =
+            dialog_pin::read_dm_dialog(self.storage.as_ref(), &scope, owner_id, peer_id).await?;
         self.check_transport_scope(Some(&scope))?;
         Ok(dialog)
     }
@@ -515,25 +515,51 @@ impl UpdatesSyncManager {
             .get_envelope_dm_pin_entries(&scope)
             .await?
             .iter()
-            .filter_map(|entry| dialog_pin::decode_dm_pin(owner_id, entry))
+            .filter_map(|entry| {
+                dialog_pin::decode_dm_pin(owner_id, entry)
+                    .map(|(peer_id, pin)| (peer_id, (entry.seq, pin)))
+            })
             .collect::<HashMap<_, _>>();
-        if pins.is_empty() {
+        let records = self.storage.list_envelope_dialog_records(&scope).await?;
+        if pins.is_empty() && records.is_empty() {
             let dialogs = self.storage.get_dialogs(folder_id, limit, offset).await?;
             self.check_transport_scope(Some(&scope))?;
             return Ok(dialogs);
         }
-        // Even if all projected rows drop in rank, this prefix still contains enough ordinary rows.
-        let prefix = offset.saturating_add(limit).saturating_add(pins.len());
+        // Legacy rows covered by a canonical dialog or moved by a pin can fall out of the page.
+        let prefix = offset
+            .saturating_add(limit)
+            .saturating_add(pins.len())
+            .saturating_add(records.len());
         let prefix = prefix.min(usize::try_from(i64::MAX).unwrap_or(usize::MAX));
         let mut dialogs = self.storage.get_dialogs(folder_id, prefix, 0).await?;
+        let mut canonical_peers = HashSet::with_capacity(records.len());
+        let mut canonical_dialogs = Vec::new();
+        for record in records {
+            if let Some(mut dialog) = dialog_snapshot::local_dialog(&record, &scope, owner_id) {
+                canonical_peers.insert(dialog.peer_id);
+                if let Some((seq, pin)) = pins.remove(&dialog.peer_id) {
+                    if seq > record.seq {
+                        dialog_pin::apply_dm_pin(&mut dialog, &pin);
+                    }
+                }
+                if dialog.folder_id == folder_id {
+                    canonical_dialogs.push(dialog);
+                }
+            }
+        }
+        dialogs.retain(|dialog| {
+            dialog.peer_type != dialog_pin::USER_PEER_TYPE
+                || !canonical_peers.contains(&dialog.peer_id)
+        });
         for dialog in &mut dialogs {
             if dialog.peer_type == dialog_pin::USER_PEER_TYPE {
-                if let Some(pin) = pins.remove(&dialog.peer_id) {
+                if let Some((_, pin)) = pins.remove(&dialog.peer_id) {
                     dialog_pin::apply_dm_pin(dialog, &pin);
                 }
             }
         }
-        for (peer_id, pin) in pins {
+        for (peer_id, (_, pin)) in pins {
             let dialog = self
                 .storage
                 .get_dialog(dialog_pin::USER_PEER_TYPE, peer_id)
@@ -543,6 +569,7 @@ impl UpdatesSyncManager {
                 dialogs.push(dialog);
             }
         }
+        dialogs.extend(canonical_dialogs);
         dialogs.sort_by(dialog_pin::compare_dialogs);
         self.check_transport_scope(Some(&scope))?;
         Ok(dialogs.into_iter().skip(offset).take(limit).collect())
@@ -830,7 +857,12 @@ impl UpdatesSyncManager {
                 }
 
                 match outcome {
-                    UpdateApplyOutcome::Applied => break,
+                    UpdateApplyOutcome::Applied => {
+                        if let Some(scope) = envelope_scope.as_ref() {
+                            self.bootstrap_dialog_snapshot(scope).await?;
+                        }
+                        break;
+                    }
                     UpdateApplyOutcome::NeedDifference | UpdateApplyOutcome::GapDetected => {
                         let snapshot = self.state_machine.lock().state();
                         if envelope_page.is_none() && !difference_too_long && snapshot.qts > 0 {
@@ -862,6 +894,102 @@ impl UpdatesSyncManager {
             });
         }
         result
+    }
+
+    /// Reads and commits the next saved bootstrap page after the final difference response.
+    async fn bootstrap_dialog_snapshot(&self, scope: &EnvelopeSyncScope) -> Result<(), SdkError> {
+        let Some(owner_id) = self.config.current_user_id.filter(|id| *id > 0) else {
+            return Ok(());
+        };
+        if !self.storage.supports_envelope_dialogs() {
+            return Ok(());
+        }
+        for _ in 0..3 {
+            if self.commit_next_dialog_page(scope, owner_id).await? {
+                return Ok(());
+            }
+        }
+        Err(SdkError::InternalError(
+            "Wire2 dialog snapshot repeatedly raced a new PTS".into(),
+        ))
+    }
+
+    /// Requests one page with the current position floor and retries if its PTS became stale.
+    async fn commit_next_dialog_page(
+        &self,
+        scope: &EnvelopeSyncScope,
+        owner_id: i64,
+    ) -> Result<bool, SdkError> {
+        let (requested_cursor, baseline) = {
+            let _commit = self.account_commit.lock().await;
+            self.check_transport_scope(Some(scope))?;
+            let progress = self
+                .storage
+                .get_envelope_dialog_record(scope, dialog_snapshot::PROGRESS_KEY)
+                .await?;
+            let requested_cursor = progress.map(|progress| progress.next_cursor);
+            if requested_cursor.as_deref() == Some("") {
+                return Ok(true);
+            }
+            (requested_cursor, self.state_machine.lock().state())
+        };
+        let request = MessagesGetDialogsRequest {
+            limit: dialog_snapshot::PAGE_SIZE,
+            cursor: requested_cursor.clone().unwrap_or_default(),
+            ..Default::default()
+        };
+        let bytes = self
+            .rpc
+            .call_with_response(
+                ApiMethodId::ApiMessagesGetdialogs as i32,
+                request.encode_to_vec(),
+            )
+            .await?;
+        let page = MessagesGetDialogsResponse::decode(bytes.as_slice())
+            .map_err(|error| SdkError::Serialization(error.to_string()))?;
+        if page
+            .state
+            .as_ref()
+            .is_none_or(|state| state.pts < baseline.pts || state.seq < baseline.seq)
+            || page.has_more == page.next_cursor.is_empty()
+            || (page.has_more && (page.items.is_empty() || page.next_cursor == request.cursor))
+            || page.items.len() > dialog_snapshot::PAGE_SIZE as usize
+        {
+            return Err(SdkError::Serialization(
+                "invalid Wire2 dialog snapshot page or position".into(),
+            ));
+        }
+        let _commit = self.account_commit.lock().await;
+        self.check_transport_scope(Some(scope))?;
+        let mut batch = dialog_snapshot::SnapshotBatch {
+            scope,
+            owner_id,
+            requested_cursor,
+            page,
+            events: Vec::new(),
+            retry: false,
+        };
+        if !self.storage.try_commit_batch(&mut batch).await? {
+            return Err(SdkError::InternalError(
+                "dialog snapshot requires atomic updates storage".into(),
+            ));
+        }
+        if batch.retry {
+            debug!(
+                app_id = scope.app_id,
+                "retrying Wire2 dialog snapshot after PTS advanced"
+            );
+            return Ok(false);
+        }
+        debug!(
+            app_id = scope.app_id,
+            dialog_count = batch.events.len(),
+            "committed Wire2 dialog snapshot page"
+        );
+        for event in batch.events {
+            self.emit_update(event);
+        }
+        Ok(true)
     }
 
     /// Reads the baseline response on the current transport.
@@ -1362,7 +1490,7 @@ struct LiveUpdatesBatch<'a> {
 
 /// The messages, state entries and 64-bit account positions covered by one PUSH.
 struct EnvelopePushBatch<'a> {
-    messages: &'a [LocalMessage],
+    messages: &'a [envelope_sync::CanonicalMessage<'a>],
     state_entries: &'a [&'a StateEntry],
     scope: &'a EnvelopeSyncScope,
     owner_id: Option<i64>,
@@ -1377,7 +1505,17 @@ impl UpdatesWriteBatch for EnvelopePushBatch<'_> {
     async fn apply(&mut self, storage: &dyn UpdatesStorage) -> Result<(), SdkError> {
         let mut events = Vec::new();
         for message in self.messages {
-            events.extend(update_applier::apply_single_update(storage, message).await?);
+            events.extend(update_applier::apply_single_update(storage, &message.local).await?);
+            if self.owner_id.is_some() {
+                dialog_snapshot::apply_message(
+                    storage,
+                    self.scope,
+                    &message.local,
+                    message.stored,
+                    message.pts,
+                )
+                .await?;
+            }
         }
         dialog_pin::save_entries_and_project_dialog_events(
             storage,

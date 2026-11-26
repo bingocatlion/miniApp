@@ -6,7 +6,10 @@
 //! - 自动派生 `<redb_path>.updates.sqlite` 作为可选 sidecar（仅兜底/兼容路径）
 //! - 主要能力优先走 Redb 原生表；`":memory:"` 配置映射到临时 Redb 文件
 
-use super::storage::{decode_envelope_state_entry, Result, UpdatesStorage, UpdatesWriteBatch};
+use super::storage::{
+    decode_envelope_dialog_record, decode_envelope_state_entry, Result, UpdatesStorage,
+    UpdatesWriteBatch,
+};
 use super::types::*;
 use crate::wire2_config::EnvelopeSyncScope;
 use async_trait::async_trait;
@@ -28,6 +31,8 @@ const REDB_ENVELOPE_SYNC_TABLE: TableDefinition<&[u8], &[u8]> =
     TableDefinition::new("envelope_sync_state_v1");
 const REDB_ENVELOPE_STATE_ENTRIES: TableDefinition<&[u8], &[u8]> =
     TableDefinition::new("envelope_state_entries_v1");
+const REDB_ENVELOPE_DIALOGS: TableDefinition<&[u8], &[u8]> =
+    TableDefinition::new("envelope_dialog_records_v1");
 // The original bincode row held one i64 app id followed by four i32 positions.
 const REDB_LEGACY_CURSOR_BYTES: usize = size_of::<i64>() + 4 * size_of::<i32>();
 const REDB_CHANNEL_PTS_TABLE: TableDefinition<&str, i32> = TableDefinition::new("channel_pts_v1");
@@ -101,6 +106,9 @@ impl<'batch, 'db: 'batch> RedbUpdatesStorageScope<'batch, 'db> {
         write_txn
             .open_table(REDB_ENVELOPE_STATE_ENTRIES)
             .map_err(|err| redb_err(format!("failed to open envelope state entries: {err}")))?;
+        write_txn
+            .open_table(REDB_ENVELOPE_DIALOGS)
+            .map_err(|err| redb_err(err.to_string()))?;
         write_txn
             .open_table(REDB_CHANNEL_PTS_TABLE)
             .map_err(|err| redb_err(format!("failed to open channel pts table: {err}")))?;
@@ -795,6 +803,89 @@ impl UpdatesStorage for RedbUpdatesStorageScope<'_, '_> {
                     .insert(key.as_slice(), entry.encode_to_vec().as_slice())
                     .map_err(|err| redb_err(err.to_string()))?;
             }
+        }
+        txn.commit().map_err(|err| redb_err(err.to_string()))
+    }
+
+    /// Redb keeps the scoped cache in its own table and joins the account transaction.
+    fn supports_envelope_dialogs(&self) -> bool {
+        true
+    }
+
+    /// Reads one dialog or the bootstrap progress for this authenticated scope.
+    async fn get_envelope_dialog_record(
+        &self,
+        scope: &EnvelopeSyncScope,
+        peer_id: i64,
+    ) -> Result<Option<EnvelopeDialogRecord>> {
+        scope.validate(self.app_id)?;
+        let key = Self::encode(&(scope, peer_id))?;
+        let txn = self
+            .db_ref()
+            .begin_read()
+            .map_err(|err| redb_err(err.to_string()))?;
+        let table = txn
+            .open_table(REDB_ENVELOPE_DIALOGS)
+            .map_err(|err| redb_err(err.to_string()))?;
+        let payload = table
+            .get(key.as_slice())
+            .map_err(|err| redb_err(err.to_string()))?;
+        payload
+            .map(|data| decode_envelope_dialog_record(data.value()))
+            .transpose()
+    }
+
+    /// Scans the authenticated key prefix and skips the progress record at key zero.
+    async fn list_envelope_dialog_records(
+        &self,
+        scope: &EnvelopeSyncScope,
+    ) -> Result<Vec<EnvelopeDialogRecord>> {
+        scope.validate(self.app_id)?;
+        let prefix = Self::encode(scope)?;
+        let progress_key = Self::encode(&(scope, 0_i64))?;
+        let txn = self
+            .db_ref()
+            .begin_read()
+            .map_err(|err| redb_err(err.to_string()))?;
+        let table = txn
+            .open_table(REDB_ENVELOPE_DIALOGS)
+            .map_err(|err| redb_err(err.to_string()))?;
+        let mut records = Vec::new();
+        for row in table
+            .range(prefix.as_slice()..)
+            .map_err(|err| redb_err(err.to_string()))?
+        {
+            let (key, value) = row.map_err(|err| redb_err(err.to_string()))?;
+            if !key.value().starts_with(&prefix) {
+                break;
+            }
+            if key.value() != progress_key.as_slice() {
+                records.push(decode_envelope_dialog_record(value.value())?);
+            }
+        }
+        Ok(records)
+    }
+
+    /// Persists a record through the current scoped write transaction.
+    async fn save_envelope_dialog_record(
+        &self,
+        scope: &EnvelopeSyncScope,
+        peer_id: i64,
+        record: &EnvelopeDialogRecord,
+    ) -> Result<()> {
+        scope.validate(self.app_id)?;
+        let key = Self::encode(&(scope, peer_id))?;
+        let txn = self
+            .db_ref()
+            .begin_write()
+            .map_err(|err| redb_err(err.to_string()))?;
+        {
+            let mut table = txn
+                .open_table(REDB_ENVELOPE_DIALOGS)
+                .map_err(|err| redb_err(err.to_string()))?;
+            table
+                .insert(key.as_slice(), record.encode_to_vec().as_slice())
+                .map_err(|err| redb_err(err.to_string()))?;
         }
         txn.commit().map_err(|err| redb_err(err.to_string()))
     }

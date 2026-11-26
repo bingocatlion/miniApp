@@ -3413,7 +3413,17 @@ async fn apply_envelope_difference_page(
                 apply_legacy_difference_message(storage, message, context, &mut report).await?;
             }
             PlainDifferenceMessage::Canonical(message) => {
-                apply_difference_local_message(storage, message, &mut report).await?;
+                apply_difference_local_message(storage, &message.local, &mut report).await?;
+                if context.current_user_id.is_some() {
+                    super::dialog_snapshot::apply_message(
+                        storage,
+                        scope,
+                        &message.local,
+                        message.stored,
+                        message.pts,
+                    )
+                    .await?;
+                }
             }
         }
     }

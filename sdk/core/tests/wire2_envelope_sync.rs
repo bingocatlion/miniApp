@@ -5,12 +5,12 @@ use im_protocol::client::{ClientConfig, WireClientConfig};
 use im_protocol::protocol::{
     api_response, message_content, message_envelope, peer, uk_message, uk_update, uk_updates,
     updates_difference, updates_state, ApiError, ApiMethodId, ApiResponse, ConversationKind,
-    ConversationRef, DialogCtor, DialogPinnedState, MessageContent, MessageEnvelope, MessageKey,
-    MessageZymixCtor, Peer, PeerUserCtor, StateEntry, StoredMessage, SyncState, TextContent,
-    UkMessage, UkUpdate, UkUpdates, UpdateMessageCtor, UpdateStateCtor, UpdatesCtor,
-    UpdatesDifference, UpdatesDifferenceCtor, UpdatesDifferenceEmptyCtor,
-    UpdatesDifferenceSliceCtor, UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
-    UpdatesGetStateResponse, UpdatesState, UpdatesStateCtor,
+    ConversationPolicy, ConversationRef, DialogCtor, DialogItem, DialogPinnedState, MessageContent,
+    MessageEnvelope, MessageKey, MessageZymixCtor, MessagesGetDialogsResponse, Peer, PeerUserCtor,
+    StateEntry, StoredMessage, SyncState, TextContent, UkMessage, UkUpdate, UkUpdates,
+    UpdateMessageCtor, UpdateStateCtor, UpdatesCtor, UpdatesDifference, UpdatesDifferenceCtor,
+    UpdatesDifferenceEmptyCtor, UpdatesDifferenceSliceCtor, UpdatesGetDifferenceRequest,
+    UpdatesGetDifferenceResponse, UpdatesGetStateResponse, UpdatesState, UpdatesStateCtor,
 };
 use im_protocol::wire2::auth::session_message;
 use im_protocol::wire2::control::{
@@ -58,6 +58,9 @@ enum FixturePage {
     MixedSlice,
     InvalidCanonicalDifference,
     LazyInitialization,
+    DialogSnapshot,
+    DialogSnapshotResume,
+    DialogSnapshotRace,
     InvalidStateQueue,
     CoalescedStateQueue,
     MissingCursor,
@@ -107,6 +110,18 @@ fn plain_dm_update(pts: i64) -> UkUpdate {
 /// Encodes a live typed PLAIN DM on the negotiated transport.
 fn plain_dm_push(pts: i64) -> WireMessage {
     account_push(vec![plain_dm_update(pts)])
+}
+
+/// Advances the same DM with a second timeline position.
+fn next_plain_dm_update(pts: i64) -> UkUpdate {
+    let mut update = plain_dm_update(pts);
+    let Some(uk_update::Kind::UpdateMessage(message)) = update.kind.as_mut() else {
+        unreachable!()
+    };
+    let top = message.message.as_mut().unwrap();
+    top.key.as_mut().unwrap().conv_seq += 1;
+    top.date_ms += 1_000;
+    update
 }
 
 /// Encodes a typed live account packet on the negotiated transport.
@@ -231,8 +246,70 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
         }
         .encode_to_vec();
     }
+    if method == ApiMethodId::ApiMessagesGetdialogs as i32 {
+        assert!(negotiated);
+        let items = if matches!(page, FixturePage::DialogSnapshotResume) {
+            vec![DialogItem {
+                conversation: Some(ConversationRef {
+                    kind: ConversationKind::Dm as i32,
+                    user_lo: 4402,
+                    user_hi: 8801,
+                    ..Default::default()
+                }),
+                policy: ConversationPolicy::Plain as i32,
+                ..Default::default()
+            }]
+        } else if matches!(
+            page,
+            FixturePage::DialogSnapshot | FixturePage::DialogSnapshotRace
+        ) {
+            let newer = matches!(page, FixturePage::DialogSnapshotRace)
+                && baseline.pts > wide_baseline().pts;
+            let message = if newer {
+                next_plain_dm_update(baseline.pts)
+            } else {
+                plain_dm_update(baseline.pts)
+            };
+            let Some(uk_update::Kind::UpdateMessage(update)) = message.kind else {
+                unreachable!();
+            };
+            let top = update.message.unwrap();
+            let conversation = top.envelope.as_ref().unwrap().conversation.clone();
+            vec![DialogItem {
+                conversation,
+                policy: ConversationPolicy::Plain as i32,
+                top_conv_seq: top.key.as_ref().unwrap().conv_seq,
+                top_date_ms: top.date_ms,
+                top_message: Some(top),
+                unread_count: if newer { 3 } else { 2 },
+                pinned: !newer,
+                pinned_order: if newer { 0 } else { 3 },
+                ..Default::default()
+            }]
+        } else {
+            Vec::new()
+        };
+        return MessagesGetDialogsResponse {
+            state: Some(baseline.clone()),
+            items,
+            has_more: matches!(page, FixturePage::DialogSnapshot),
+            next_cursor: if matches!(page, FixturePage::DialogSnapshot) {
+                "dialog-page-2".into()
+            } else {
+                String::new()
+            },
+            ..Default::default()
+        }
+        .encode_to_vec();
+    }
     assert_eq!(method, ApiMethodId::ApiUpdatesGetdifference as i32);
-    if matches!(page, FixturePage::Resumed) {
+    if matches!(
+        page,
+        FixturePage::Resumed
+            | FixturePage::DialogSnapshot
+            | FixturePage::DialogSnapshotResume
+            | FixturePage::DialogSnapshotRace
+    ) {
         return UpdatesGetDifferenceResponse {
             result: Some(UpdatesDifference {
                 kind: Some(updates_difference::Kind::UpdatesDifferenceEmpty(
@@ -377,6 +454,8 @@ async fn serve_ws(
     );
     let mut observed = Some(observed);
     let mut established_baseline = false;
+    let mut last_sync_state = baseline.clone();
+    let mut sent_snapshot_race = false;
     while let Some(Ok(WsMessage::Binary(frame))) = socket.next().await {
         let (event, frames) = endpoint
             .on_frame(&frame, im_protocol::wire2::channel::now_us())
@@ -476,6 +555,45 @@ async fn serve_ws(
                     } else if method_id == ApiMethodId::ApiUpdatesGetstate as i32 {
                         assert!(!established_baseline);
                         established_baseline = true;
+                    } else if method_id == ApiMethodId::ApiMessagesGetdialogs as i32 {
+                        assert!(
+                            observed.is_none(),
+                            "a dialog snapshot must follow getDifference"
+                        );
+                        response_cursor = last_sync_state.clone();
+                        let params = im_protocol::protocol::MessagesGetDialogsRequest::decode(
+                            request.params.as_slice(),
+                        )
+                        .unwrap();
+                        let expected_cursor = if matches!(page, FixturePage::DialogSnapshotResume) {
+                            "dialog-page-2"
+                        } else {
+                            ""
+                        };
+                        assert_eq!(params.cursor, expected_cursor);
+                        if matches!(page, FixturePage::DialogSnapshotRace) && !sent_snapshot_race {
+                            sent_snapshot_race = true;
+                            last_sync_state.pts += 1;
+                            last_sync_state.seq += 1;
+                            let push = account_push(vec![
+                                next_plain_dm_update(last_sync_state.pts),
+                                UkUpdate {
+                                    kind: Some(uk_update::Kind::UpdateState(UpdateStateCtor {
+                                        entry: Some(dialog_pin_entry(
+                                            last_sync_state.seq,
+                                            PINNED_DM_KEY,
+                                            0,
+                                        )),
+                                    })),
+                                },
+                            ]);
+                            for outgoing in session.seal(&push).unwrap() {
+                                socket
+                                    .send(WsMessage::Binary(outgoing.into()))
+                                    .await
+                                    .unwrap();
+                            }
+                        }
                     }
                     let result = if needs_baseline {
                         api_response::Result::Error(ApiError {
@@ -484,12 +602,22 @@ async fn serve_ws(
                             ..Default::default()
                         })
                     } else {
-                        api_response::Result::Data(response_for(
+                        let data = response_for(
                             method_id,
                             &response_cursor,
                             session.has_capability(MESSAGE_ENVELOPE_V2),
                             response_page,
-                        ))
+                        );
+                        if method_id == ApiMethodId::ApiUpdatesGetdifference as i32 {
+                            if let Some(state) =
+                                UpdatesGetDifferenceResponse::decode(data.as_slice())
+                                    .unwrap()
+                                    .sync_state
+                            {
+                                last_sync_state = state;
+                            }
+                        }
+                        api_response::Result::Data(data)
                     };
                     let response = uk::response_message(
                         request_id,
@@ -1207,6 +1335,165 @@ async fn should_initialize_a_pre_authenticated_wire2_cursor_when_the_sdk_api_syn
     result.unwrap();
     assert_eq!(request.from_state, Some(wide_baseline()));
     assert!(storage.message_exists(1, 8801, 601).await.unwrap());
+}
+
+/// First sync restores a preexisting private dialog that has no updates after the baseline.
+#[tokio::test]
+async fn should_reopen_the_preexisting_wire2_dialog_after_first_sync() {
+    use mp_sdk_core::updates::redb_storage::RedbUpdatesStorage;
+    let dir = tempfile::tempdir().unwrap();
+    let sqlite = dir.path().join("dialog-snapshot.sqlite");
+    assert_reopened_dialog_snapshot(FixturePage::DialogSnapshot, || {
+        Arc::new(RusqliteUpdatesStorage::open_with_app_id(sqlite.to_str().unwrap(), 91).unwrap())
+    })
+    .await;
+    assert_resumed_dialog_snapshot(Arc::new(
+        RusqliteUpdatesStorage::open_with_app_id(sqlite.to_str().unwrap(), 91).unwrap(),
+    ))
+    .await;
+    let redb = dir.path().join("dialog-snapshot.redb");
+    assert_reopened_dialog_snapshot(FixturePage::DialogSnapshot, || {
+        Arc::new(RedbUpdatesStorage::open_with_app_id(redb.to_str().unwrap(), 91).unwrap())
+    })
+    .await;
+    assert_resumed_dialog_snapshot(Arc::new(
+        RedbUpdatesStorage::open_with_app_id(redb.to_str().unwrap(), 91).unwrap(),
+    ))
+    .await;
+}
+
+/// Reconnects with the saved device and verifies the next RPC uses the committed page cursor.
+async fn assert_resumed_dialog_snapshot(storage: Arc<dyn UpdatesStorage>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (observed, request) = oneshot::channel();
+    let baseline = wide_baseline();
+    let server = tokio::spawn(serve_ws(
+        listener,
+        true,
+        FixturePage::DialogSnapshotResume,
+        baseline.clone(),
+        observed,
+    ));
+    let runtime = connect_fixture_client(url, DEVICE_KEY).await;
+    let api = SdkApi::with_updates_runtime(
+        storage,
+        Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime)),
+        &UpdatesConfig {
+            current_user_id: Some(8801),
+            ..Default::default()
+        },
+    )
+    .with_app_id(91);
+    runtime.start_receive_loop();
+    api.trigger_updates_sync_once().await.unwrap();
+    assert_eq!(request.await.unwrap().from_state, Some(baseline));
+    let page = api.get_dialogs_page(0, 10, 0).await.unwrap();
+    assert_eq!(
+        page.dialogs
+            .iter()
+            .map(|dialog| dialog.peer_id)
+            .collect::<Vec<_>>(),
+        [3301, 4402]
+    );
+    runtime.disconnect().await.unwrap();
+    server.abort();
+}
+
+/// An older page cannot overwrite a racing PTS or SEQ update.
+#[tokio::test]
+async fn should_retry_the_bootstrap_page_after_a_new_wire2_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let sqlite = dir.path().join("dialog-race.sqlite");
+    assert_reopened_dialog_snapshot(FixturePage::DialogSnapshotRace, || {
+        Arc::new(RusqliteUpdatesStorage::open_with_app_id(sqlite.to_str().unwrap(), 91).unwrap())
+    })
+    .await;
+}
+
+/// Exercises the normal public sync and dialog reads, including the persisted scope boundary.
+async fn assert_reopened_dialog_snapshot(
+    fixture: FixturePage,
+    open_store: impl Fn() -> Arc<dyn UpdatesStorage>,
+) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (observed, request) = oneshot::channel();
+    let baseline = wide_baseline();
+    let server = tokio::spawn(serve_ws(
+        listener,
+        true,
+        fixture,
+        baseline.clone(),
+        observed,
+    ));
+    let runtime = connect_fixture_client(url, DEVICE_KEY).await;
+    runtime.start_receive_loop();
+    let rpc = Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime));
+    let config = UpdatesConfig {
+        current_user_id: Some(8801),
+        ..Default::default()
+    };
+    let api = SdkApi::with_updates_runtime(open_store(), rpc.clone(), &config).with_app_id(91);
+    api.trigger_updates_sync_once().await.unwrap();
+    assert_eq!(request.await.unwrap().from_state, Some(baseline.clone()));
+    drop(api);
+
+    let storage = open_store();
+    let reopened = SdkApi::with_updates_runtime(storage.clone(), rpc, &config).with_app_id(91);
+    let dialog = reopened
+        .get_dialog(1, 3301)
+        .await
+        .unwrap()
+        .expect("fresh device should reopen the private dialog from its server snapshot");
+    let raced = matches!(fixture, FixturePage::DialogSnapshotRace);
+    assert_eq!(dialog.top_message, WIDE_CONVERSATION_SEQ + i64::from(raced));
+    assert_eq!(dialog.unread_count, if raced { 3 } else { 2 });
+    assert_eq!(dialog.pinned_order, if raced { 0 } else { 3 });
+    let page = reopened.get_dialogs_page(0, 10, 0).await.unwrap();
+    assert_eq!(page.dialogs.len(), 1);
+    assert_eq!(page.dialogs[0].peer_id, 3301);
+    let scope = scope_for_key(&DEVICE_KEY);
+    let record = storage
+        .get_envelope_dialog_record(&scope, 3301)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        record
+            .item
+            .unwrap()
+            .top_message
+            .unwrap()
+            .key
+            .unwrap()
+            .conv_seq,
+        dialog.top_message
+    );
+    assert_eq!(
+        storage
+            .get_envelope_sync_state(&scope)
+            .await
+            .unwrap()
+            .unwrap()
+            .pts,
+        baseline.pts + i64::from(raced)
+    );
+    for other in [
+        scope_for_key(&[0x66; 32]),
+        EnvelopeSyncScope {
+            account_ref: "other-account".into(),
+            ..scope
+        },
+    ] {
+        assert!(storage
+            .list_envelope_dialog_records(&other)
+            .await
+            .unwrap()
+            .is_empty());
+    }
+    runtime.disconnect().await.unwrap();
+    server.abort();
 }
 
 /// A second authenticated device must start from its own server baseline in the shared local database.
