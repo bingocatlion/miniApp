@@ -4634,6 +4634,16 @@ async fn apply_uk_message_as_edit(
     }])
 }
 
+/// Checks that a v2 plain message has coordinates understood by the local message applier.
+pub(super) fn is_valid_envelope_plain_message(message: &UkMessage) -> bool {
+    let (id, target) = match message.kind.as_ref() {
+        Some(uk_message::Kind::Message(inner)) => (inner.id, inner.peer_id.as_ref()),
+        Some(uk_message::Kind::MessageZymix(inner)) => (inner.id, inner.peer_id.as_ref()),
+        _ => return false,
+    };
+    id > 0 && extract_peer_coords(target).is_some_and(|(kind, id)| kind > 0 && id > 0)
+}
+
 fn local_message_from_uk(message: Option<&UkMessage>) -> Option<LocalMessage> {
     let message = message?;
     match message.kind.as_ref() {

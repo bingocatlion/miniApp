@@ -156,6 +156,8 @@ SDK 的 `UpdatesStorage::get_updates_state` 与 `save_updates_state` 使用 `Loc
 
 实时推送与差量应用共用账号提交锁。差量请求在途时推送可以继续提交。例如从 PTS 1 拉取期间，推送已将位置提交到 3，晚到的 PTS 2 数据页会改从 PTS 3 请求。以旧基线返回的 `TooLong` 也先用当前位置重新查询，再决定是否重建历史。
 
+Rust SDK 调用方可以在 `WireClientConfig.capabilities` 中提议 `MESSAGE_ENVELOPE_V2`。`ProtocolClientRpcTransport` 按当前已认证连接的协商结果选择同步格式。协商成功后，初始 `getState` 读取完整 `sync_state`，差量请求通过 `from_state` 恢复位置，普通明文页将消息和完整页尾游标原子应用。当前客户端校验普通页能覆盖的所有 PTS，并在遇到尚需队列应用器或快照恢复的结果时保留原游标。
+
 WebSocket 推送桥使用 `PushNotification.app_id` 选择宿主，缺省值沿用 `server.default_app_id`。例如账号 42 在两个宿主使用同一设备时，宿主 9 的 `PtsUpdate` 只广播到宿主 9 的该账号连接。设备定向事件还匹配设备号。各连接通过自己的推送闸门接收帧，同一宿主同一设备的合格连接共享一个可由 `messages.msgsAck` 确认的投递 ID。
 
 ## 6. 内容审核钩子

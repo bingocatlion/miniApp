@@ -837,6 +837,11 @@ type RuntimeMessageClient =
 
 #[async_trait(?Send)]
 pub trait SessionRpcTransport: Send + Sync {
+    /// Reports a capability selected for the currently authenticated connection.
+    fn has_negotiated_capability(&self, _name: &str) -> bool {
+        false
+    }
+
     async fn call(&self, method_id: i32, payload: Vec<u8>) -> Result<i64>;
 
     async fn call_with_response(&self, method_id: i32, payload: Vec<u8>) -> Result<Vec<u8>> {
@@ -940,6 +945,14 @@ impl ResponseCallback for OneshotResponseCallback {
 
 #[async_trait(?Send)]
 impl SessionRpcTransport for ProtocolClientRpcTransport {
+    /// Reads the selected capability from the active Wire2 session after server authentication.
+    fn has_negotiated_capability(&self, name: &str) -> bool {
+        self.client.session_handle().is_some_and(|handle| {
+            let authenticated = handle.session.lock().is_authenticated();
+            authenticated && handle.has_capability(name)
+        })
+    }
+
     async fn call(&self, method_id: i32, payload: Vec<u8>) -> Result<i64> {
         #[cfg(target_arch = "wasm32")]
         info!("rpc.call start method_id={}", method_id);

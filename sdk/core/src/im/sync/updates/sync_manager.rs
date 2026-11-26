@@ -4,6 +4,7 @@
 //! 处理 Updates 接收、getDifference、TooLong 重建、事件通知。
 
 use super::config::UpdatesConfig;
+use super::envelope_sync;
 use super::pending_queue::PendingUpdateQueue;
 use super::storage::{UpdatesStorage, UpdatesWriteBatch};
 use super::types::*;
@@ -23,6 +24,7 @@ use im_protocol::protocol::{
     UpdatesGetChannelDifferenceResponse, UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
     UpdatesGetStateRequest, UpdatesGetStateResponse,
 };
+use im_protocol::wire2::control::MESSAGE_ENVELOPE_V2;
 use prost::Message;
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -348,6 +350,11 @@ impl UpdatesSyncManager {
 
     /// 处理 im-protocol 推送的 UkUpdates（§2.2.8 processUpdates）
     pub async fn handle_updates(&self, updates: &UkUpdates) -> std::result::Result<(), SdkError> {
+        if self.rpc.has_negotiated_capability(MESSAGE_ENVELOPE_V2) {
+            return Err(SdkError::Serialization(
+                "envelope v2 push requires envelope-aware receive processing".into(),
+            ));
+        }
         if matches!(
             updates.kind.as_ref(),
             Some(uk_updates::Kind::UpdatesTooLong(_))
@@ -434,6 +441,8 @@ impl UpdatesSyncManager {
                 let snapshot = self.state_machine.lock().state();
                 let request = UpdatesGetDifferenceRequest {
                     pts_limit: Some(self.config.get_difference_pts_limit_wifi.max(1)),
+                    from_state: self.rpc.has_negotiated_capability(MESSAGE_ENVELOPE_V2)
+                        .then(|| envelope_sync::encode_cursor(snapshot)),
                     ..snapshot.legacy_difference_request()
                 };
 
@@ -446,6 +455,7 @@ impl UpdatesSyncManager {
                     Ok(response_data) => response_data,
                     Err(err)
                         if !recovered_from_invalid_timestamp
+                            && request.from_state.is_none()
                             && is_persistent_timestamp_invalid(&err) =>
                     {
                         warn!(
@@ -469,6 +479,9 @@ impl UpdatesSyncManager {
                 let difference = response.result.ok_or_else(|| {
                     SdkError::Serialization("missing UpdatesDifference in response".into())
                 })?;
+                let envelope_cursor = request.from_state.as_ref().map(|from| {
+                    envelope_sync::decode_plain_page_cursor(from, &difference, response.sync_state)
+                }).transpose()?;
                 #[cfg(target_arch = "wasm32")]
                 self.validate_wasm_new_e2ee_difference_before_commit(&difference)?;
 
@@ -477,6 +490,9 @@ impl UpdatesSyncManager {
                 let mut next_state_machine = self.state_machine.lock().clone();
                 let current = next_state_machine.state();
                 let outcome = next_state_machine.apply_difference(&difference);
+                if let Some(cursor) = envelope_cursor {
+                    next_state_machine.restore_account_state(cursor);
+                }
                 let covered = next_state_machine.state();
                 if has_new_account_positions(snapshot, current)
                     && (difference_too_long || has_new_account_positions(covered, current))
@@ -510,6 +526,11 @@ impl UpdatesSyncManager {
                     None
                 };
                 let cursor_saved = committed.is_some();
+                if envelope_cursor.is_some() && !cursor_saved {
+                    return Err(SdkError::InternalError(
+                        "envelope v2 difference requires atomic updates storage".into(),
+                    ));
+                }
                 let apply_report = match committed {
                     Some(report) => report,
                     None => update_applier::apply_difference_data_with_context_and_report(
@@ -597,6 +618,7 @@ impl UpdatesSyncManager {
 
     /// 使用服务端 getState 覆盖本地状态（用于初始化与时间戳失配恢复）。
     async fn refresh_state_from_server(&self) -> std::result::Result<(), SdkError> {
+        let envelope_v2 = self.rpc.has_negotiated_capability(MESSAGE_ENVELOPE_V2);
         let response_data = self
             .rpc
             .call_with_response(
@@ -608,9 +630,11 @@ impl UpdatesSyncManager {
             UpdatesGetStateResponse::decode(response_data.as_slice()).map_err(|err| {
                 SdkError::Serialization(format!("decode UpdatesGetStateResponse failed: {}", err))
             })?;
-        if let Some(state) = response.result {
-            let mut state_machine = self.state_machine.lock();
-            let _ = state_machine.apply_state(Some(&state));
+        let mut state_machine = self.state_machine.lock();
+        if envelope_v2 {
+            state_machine.restore_account_state(envelope_sync::decode_baseline(response)?);
+        } else if let Some(state) = response.result {
+            state_machine.apply_state(Some(&state));
         }
         Ok(())
     }
@@ -1593,6 +1617,7 @@ pub(super) mod tests {
         responses: Mutex<VecDeque<MockRpcResponse>>,
         call_with_response_methods: Mutex<Vec<i32>>,
         call_with_response_payloads: Mutex<Vec<(i32, Vec<u8>)>>,
+        envelope_v2: bool,
     }
 
     impl MockRpcTransport {
@@ -1613,6 +1638,7 @@ pub(super) mod tests {
                 responses: Mutex::new(responses.into()),
                 call_with_response_methods: Mutex::new(Vec::new()),
                 call_with_response_payloads: Mutex::new(Vec::new()),
+                envelope_v2: false,
             }
         }
 
@@ -1638,6 +1664,11 @@ pub(super) mod tests {
 
     #[async_trait(?Send)]
     impl SessionRpcTransport for MockRpcTransport {
+        /// Reports the capability selected by the test connection.
+        fn has_negotiated_capability(&self, name: &str) -> bool {
+            self.envelope_v2 && name == im_protocol::wire2::control::MESSAGE_ENVELOPE_V2
+        }
+
         async fn call(&self, _method_id: i32, _payload: Vec<u8>) -> SdkResult<i64> {
             Ok(1)
         }
@@ -2915,6 +2946,39 @@ pub(super) mod tests {
             (i32::MAX, i32::MAX, i32::MAX, saved.seq)
         );
         assert!(legacy_request.from_state.is_none());
+    }
+
+    /// A legacy push at the saturated wire PTS cannot be applied to a negotiated full-width cursor.
+    #[tokio::test]
+    async fn should_keep_the_full_width_cursor_when_a_v2_connection_delivers_a_legacy_push() {
+        let storage = Arc::new(RusqliteUpdatesStorage::open(":memory:").unwrap());
+        let pts = i64::from(i32::MAX) + 4;
+        storage
+            .save_updates_state(&LocalUpdatesState {
+                pts,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let mut rpc = MockRpcTransport::with_responses(Vec::new());
+        rpc.envelope_v2 = true;
+        let manager = UpdatesSyncManager::new(
+            storage.clone(),
+            Arc::new(rpc),
+            UpdatesConfig {
+                reconnect_get_difference: false,
+                ..Default::default()
+            },
+        );
+        manager.initialize().await.unwrap();
+        let push = short_message_update(8801, 601, "ambiguous legacy position", i32::MAX, 1, 123);
+
+        let result = manager.handle_updates(&push).await;
+
+        assert_eq!(storage.get_updates_state().await.unwrap().pts, pts);
+        assert_eq!(manager.state_snapshot().pts, pts);
+        assert!(!storage.message_exists(1, 8801, 601).await.unwrap());
+        assert!(result.is_err());
     }
 
     /// A failed cursor write rolls back the entire incoming plain message application.
