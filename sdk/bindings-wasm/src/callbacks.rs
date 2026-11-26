@@ -266,6 +266,7 @@ fn sdk_update_kind(update: &SdkUpdate) -> &'static str {
         SdkUpdate::EncryptedSessionGap { .. } => "encrypted_session_gap",
         SdkUpdate::SyncCompleted { .. } => "sync_completed",
         SdkUpdate::SyncProgress { .. } => "sync_progress",
+        SdkUpdate::SyncError { .. } => "sync_error",
         SdkUpdate::ConnectionStateChanged { .. } => "connection_state_changed",
         SdkUpdate::SdkReady => "sdk_ready",
     }
@@ -282,6 +283,14 @@ pub(crate) fn dialog_updated_payload(dialog: &LocalDialog) -> serde_json::Value 
             "read_outbox_max": dialog.read_outbox_max.to_string(),
         },
     })
+}
+
+/// Uses the same sync error payload for native core callbacks and the polling runtime.
+pub(crate) fn sync_error_payload(
+    reason: mp_sdk_core::updates::SyncErrorReason,
+    fatal: bool,
+) -> serde_json::Value {
+    serde_json::json!({"kind": "sync_error", "reason": reason, "fatal": fatal})
 }
 
 fn sdk_update_payload_json(update: &SdkUpdate) -> String {
@@ -420,6 +429,7 @@ fn sdk_update_payload_json(update: &SdkUpdate) -> String {
             "current": current,
             "total": total,
         }),
+        SdkUpdate::SyncError { reason, fatal } => sync_error_payload(*reason, *fatal),
         SdkUpdate::ConnectionStateChanged { state } => serde_json::json!({
             "kind": "connection_state_changed",
             "state": state,

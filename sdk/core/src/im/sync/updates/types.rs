@@ -867,6 +867,14 @@ impl PendingRequestUiState {
 // ---------------------------------------------------------------------------
 // 统一更新事件（§2.7.1）
 // ---------------------------------------------------------------------------
+/// Reason for an account sync error delivered to application listeners.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SyncErrorReason {
+    /// The link tried to confirm beyond the device position delivered to it.
+    AckBeyondDelivered,
+}
+
 /// SDK 统一更新事件类型
 ///
 /// 服务器推送更新和本地操作产生的事件，应用层通过 `UpdateListener` 注册接收。
@@ -952,6 +960,11 @@ pub enum SdkUpdate {
     SyncCompleted { updates_applied: u32 },
     /// getDifference 同步进行中
     SyncProgress { current: u32, total: u32 },
+    /// A server sync guard rejected a request. Fatal errors halt sync on the link.
+    SyncError {
+        reason: SyncErrorReason,
+        fatal: bool,
+    },
 
     // ===== 连接/状态 =====
     /// 连接状态变化

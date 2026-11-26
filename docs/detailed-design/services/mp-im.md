@@ -359,7 +359,13 @@ SQLite 本地迁移 009 和 WASM 快照格式 7 保存独立确认位置，Redb 
 
 未满批时，运行时从第一批设备条目提交开始计 `qts_confirm_interval_secs`，默认五秒。末片提交后开始等待剩余的间隔，线路接收同时继续。比如首次差量只有两条，第一条在第 0 秒落库，末片在第 1 秒落库，确认约在第 5 秒发出。更换认证链路时按新差量覆盖范围重新计算。可重试的传输错误或 429、502 至 504 响应延后一轮间隔重试一次。
 
-同一认证链路首次收到 `QTS_ACK_BEYOND_DELIVERED` 时，SDK 从本地确认位置重新请求一页 `messages.getInbox`。例如已确认 17、已应用 23，该页覆盖 21，重新确认的上限为 21。回放保留现有应用位置。取件、账号基线与差量共用一个在途网络调用槽。该链路第二次遇到此错误后暂停确认，后续账号差量仍然使用持久化的确认位置。
+同一认证链路首次收到 `QTS_ACK_BEYOND_DELIVERED` 时，SDK 向更新监听器发布非致命 `SyncError`，从本地确认位置重新请求一页 `messages.getInbox`。例如已确认 17、已应用 23，该页覆盖 21，重新确认的上限为 21。回放保留现有应用位置。取件、账号基线与差量共用一个在途网络调用槽。该链路第二次遇到此错误后暂停确认，后续账号差量仍然使用持久化的确认位置。
+
+原生应用匹配 `SdkUpdate::SyncError { reason: SyncErrorReason::AckBeyondDelivered, fatal: false }`。Web `set_update_listener` 的 `payloadJson` 与 FFI 的 `payload_json` 使用以下 JSON。
+
+```json
+{"kind":"sync_error","reason":"ack_beyond_delivered","fatal":false}
+```
 
 首轮差量完成后，同一认证链路上的连续 `UpdateQts` 与同包 PTS、SEQ 一起提交。比如两包分别推进 QTS 18 和 19，中间再次收到 18 时，待确认计数为两条。第一次实时推进时，SDK 同批保存此前位置作为确认基线。混合包提交失败会回滚消息与游标，等待账号差量恢复。实时确认复用批量阈值和五秒间隔。
 

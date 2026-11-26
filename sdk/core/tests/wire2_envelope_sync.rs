@@ -32,8 +32,8 @@ use mp_sdk_core::sdk_api::SdkApi;
 use mp_sdk_core::transport_manager::TransportConfig;
 use mp_sdk_core::updates::native_storage::RusqliteUpdatesStorage;
 use mp_sdk_core::updates::{
-    LocalDialog, LocalUpdatesState, SdkUpdate, UpdateListener, UpdatesConfig, UpdatesStorage,
-    UpdatesSyncManager,
+    LocalDialog, LocalUpdatesState, SdkUpdate, SyncErrorReason, UpdateListener, UpdatesConfig,
+    UpdatesStorage, UpdatesSyncManager,
 };
 use mp_sdk_core::wire2_config::EnvelopeSyncScope;
 use prost::Message;
@@ -1568,6 +1568,20 @@ impl UpdateListener for InboxResets {
                     .send((from_qts, to_qts))
                     .expect("inbox reset listener is active");
             }
+        }
+    }
+}
+
+/// Captures public sync errors from the authenticated updates runtime.
+struct SyncErrors(tokio::sync::mpsc::UnboundedSender<(SyncErrorReason, bool)>);
+
+impl UpdateListener for SyncErrors {
+    /// Records the public error reason and whether the connection remains usable.
+    fn on_update(&self, update: SdkUpdate) {
+        if let SdkUpdate::SyncError { reason, fatal } = update {
+            self.0
+                .send((reason, fatal))
+                .expect("sync error listener is active");
         }
     }
 }
@@ -3329,6 +3343,9 @@ async fn should_refresh_wire2_inbox_delivery_before_retrying_a_rejected_ack() {
             },
         )
         .with_app_id(91);
+        let (errors, mut observed_errors) = tokio::sync::mpsc::unbounded_channel();
+        api.register_update_listener(Arc::new(SyncErrors(errors)))
+            .unwrap();
         runtime.start_receive_loop();
         tokio::time::timeout(Duration::from_secs(3), api.trigger_updates_sync_once())
             .await
@@ -3358,6 +3375,16 @@ async fn should_refresh_wire2_inbox_delivery_before_retrying_a_rejected_ack() {
                 .unwrap()
                 .qts,
             baseline.qts + 4
+        );
+        assert_eq!(
+            observed_errors
+                .try_recv()
+                .expect("the ACK guard must reach application listeners"),
+            (SyncErrorReason::AckBeyondDelivered, false),
+        );
+        assert!(
+            observed_errors.try_recv().is_err(),
+            "report the delivery guard once per link"
         );
 
         runtime.disconnect().await.unwrap();

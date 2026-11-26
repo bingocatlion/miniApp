@@ -158,6 +158,7 @@ export type SdkUpdateKind =
   | 'encrypted_session_gap'
   | 'sync_completed'
   | 'sync_progress'
+  | 'sync_error'
   | 'connection_state_changed'
   | 'sdk_ready';
 
@@ -165,6 +166,13 @@ export interface SdkUpdateEvent<K extends string = SdkUpdateKind | string> {
   kind: K;
   payloadJson: string;
   payload_json?: string;
+}
+
+/** Parsed payloadJson for a Wire2 sync guard error. */
+export interface SdkSyncErrorPayload {
+  kind: 'sync_error';
+  reason: 'ack_beyond_delivered';
+  fatal: boolean;
 }
 
 export interface SdkDialogUpdatedSnapshot {

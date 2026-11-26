@@ -1742,6 +1742,10 @@ impl UpdatesSyncManager {
         if !self.record_inbox_delivery_rejection(&pending.session) {
             return None;
         }
+        self.emit_update(SdkUpdate::SyncError {
+            reason: SyncErrorReason::AckBeyondDelivered,
+            fatal: false,
+        });
         let mut reset_update = None;
         let result = async {
             let Some(acked) = self.storage.get_envelope_acked_qts(&pending.scope).await? else {

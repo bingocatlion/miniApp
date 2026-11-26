@@ -588,6 +588,7 @@ fn sdk_update_kind(update: &core::updates::SdkUpdate) -> &'static str {
         core::updates::SdkUpdate::EncryptedSessionGap { .. } => "encrypted_session_gap",
         core::updates::SdkUpdate::SyncCompleted { .. } => "sync_completed",
         core::updates::SdkUpdate::SyncProgress { .. } => "sync_progress",
+        core::updates::SdkUpdate::SyncError { .. } => "sync_error",
         core::updates::SdkUpdate::ConnectionStateChanged { .. } => "connection_state_changed",
         core::updates::SdkUpdate::SdkReady => "sdk_ready",
     }
@@ -731,6 +732,11 @@ fn sdk_update_payload_json(update: &core::updates::SdkUpdate) -> String {
             "kind": "sync_progress",
             "current": current,
             "total": total,
+        }),
+        core::updates::SdkUpdate::SyncError { reason, fatal } => serde_json::json!({
+            "kind": "sync_error",
+            "reason": reason,
+            "fatal": fatal,
         }),
         core::updates::SdkUpdate::ConnectionStateChanged { state } => serde_json::json!({
             "kind": "connection_state_changed",
@@ -2705,6 +2711,20 @@ mod tests {
         assert_eq!(encrypted_payload["from_qts"], 40);
         assert_eq!(encrypted_payload["to_qts"], 45);
         assert_eq!(encrypted_payload["reason"], "qts_gap_detected");
+    }
+
+    /// Keeps the public mobile payload aligned with the core sync error contract.
+    #[test]
+    fn should_serialize_the_wire2_delivery_guard_as_a_nonfatal_sync_error() {
+        let event = SdkUpdate::SyncError {
+            reason: core::updates::SyncErrorReason::AckBeyondDelivered,
+            fatal: false,
+        };
+        assert_eq!(sdk_update_kind(&event), "sync_error");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&sdk_update_payload_json(&event)).unwrap(),
+            serde_json::json!({"kind": "sync_error", "reason": "ack_beyond_delivered", "fatal": false})
+        );
     }
 
     #[test]

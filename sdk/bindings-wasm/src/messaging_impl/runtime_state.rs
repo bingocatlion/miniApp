@@ -1430,6 +1430,7 @@ fn sdk_update_to_payload(update: SdkUpdate) -> serde_json::Value {
             "current": current,
             "total": total,
         }),
+        SdkUpdate::SyncError { reason, fatal } => crate::callbacks::sync_error_payload(reason, fatal),
         SdkUpdate::ConnectionStateChanged { state } => serde_json::json!({
             "kind": "connection_state_changed",
             "state": state,
