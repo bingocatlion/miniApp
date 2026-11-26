@@ -413,6 +413,8 @@ TenantTx::run_outbox(&mut conn, tenant_id, |tx| {
 
 导出（`tenant.analytics.export`、`tenant.audit.export`、`admin.audit.export`）与 `privacy.delete_user` 使用持久任务表 `mp_platform.async_job`（`db/schema.md` §11）。通过 `TenantTx::run_outbox` 内的 `AsyncJobWriter::enqueue` 写入任务并返回 `job_id`，确保任务和业务数据原子提交。`async_job_runner` 持有 worker 租约，在 fenced 事务中把遗留 `running` 恢复为 `pending`，再以 `FOR UPDATE SKIP LOCKED` 认领有界批次；处理成功写入 `done` 与 `result_ref`，失败后回到 `pending`，第 3 次失败转为 `failed`。任务处理在数据库事务外执行，处理器应按 `job_id` 保证副作用幂等。接口返回 `{job_id}`，完成通知走站内信。表未加前，P1–P4 只实现同步小导出（≤ 10 万行）。
 
+启用 IM 的服务在 `worker` 或 `all` 角色下注册 `im.device_ready` 消费器。该实例在相同租约内按任务类型限制领取与恢复范围。首次同步响应入队后，相应的任务才具备领取资格。 [IM 首次同步](mp-im.md)
+
 ```rust,ignore
 TenantTx::run_outbox(&mut conn, tenant_id, |tx| {
     AsyncJobWriter.enqueue(tx, NewAsyncJob {

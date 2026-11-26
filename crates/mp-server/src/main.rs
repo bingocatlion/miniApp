@@ -817,6 +817,10 @@ async fn main() -> std::io::Result<()> {
         }
         #[cfg(feature = "im")]
         available.push(Arc::new(p2p::peer_revocation::P2pPeerRevocationWorker));
+        #[cfg(feature = "im")]
+        available.push(Arc::new(
+            messaging::device_ready::DeviceReadyHooks::default().into_worker(),
+        ));
         if let Some(mirror) =
             audit::AuditMirrorWorker::from_config(&app_config.audit).map_err(|_| {
                 std::io::Error::new(

@@ -83,6 +83,7 @@ struct ClaimedJob {
 pub struct AsyncJobRunner {
     handler: Arc<dyn AsyncJobHandler>,
     batch_limit: usize,
+    only_kind: Option<&'static str>,
 }
 
 impl AsyncJobRunner {
@@ -91,6 +92,7 @@ impl AsyncJobRunner {
         Self {
             handler,
             batch_limit: crate::worker::DEFAULT_BATCH_LIMIT,
+            only_kind: None,
         }
     }
 
@@ -100,18 +102,30 @@ impl AsyncJobRunner {
         self
     }
 
+    /// Restricts both abandoned-claim recovery and new claims to the handler's job kind.
+    #[cfg(feature = "im")]
+    pub(crate) fn only_kind(mut self, kind: &'static str) -> Self {
+        self.only_kind = Some(kind);
+        self
+    }
+
+    /// Recovers and claims jobs owned by this runner under the platform lease.
     async fn claim(&self, ctx: &WorkerCtx) -> Result<Vec<AsyncJob>, WorkerError> {
         let limit = i64::try_from(self.batch_limit).unwrap_or(i64::MAX);
+        let only_kind = self.only_kind;
         ctx.tx_blocking(move |connection| {
             // The worker lease makes any remaining running row abandoned by the previous holder.
             sql_query(
                 "UPDATE mp_platform.async_job SET state='pending'
-                 WHERE state='running' AND kind <> 'audit.mirror'",
+                 WHERE state='running' AND kind <> 'audit.mirror'
+                   AND ($1::text IS NULL OR kind = $1)",
             )
+            .bind::<Nullable<Text>, _>(only_kind)
             .execute(connection)?;
             let rows = sql_query(
                 "WITH picked AS (\
                    SELECT id FROM mp_platform.async_job WHERE state='pending' AND kind <> 'audit.mirror' \
+                   AND ($2::text IS NULL OR kind = $2) \
                    AND (kind <> 'im.device_ready' OR params -> 'response_enqueued' = 'true'::jsonb) \
                    ORDER BY (kind = 'im.device_ready') DESC, created_at, id FOR UPDATE SKIP LOCKED LIMIT $1\
                  ) \
@@ -121,6 +135,7 @@ impl AsyncJobRunner {
                  RETURNING job.id, job.tenant_id, job.kind, job.params, job.attempts",
             )
             .bind::<BigInt, _>(limit)
+            .bind::<Nullable<Text>, _>(only_kind)
             .load::<ClaimedJob>(connection)?;
             Ok(rows
                 .into_iter()

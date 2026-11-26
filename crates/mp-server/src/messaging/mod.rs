@@ -11,6 +11,8 @@ pub mod connection_adapter;
 pub mod connection_manager;
 pub mod contacts_users_handlers;
 pub mod cross_platform_consistency;
+#[cfg(all(feature = "im", feature = "diesel-backend"))]
+pub mod device_ready;
 pub mod device_token_handlers;
 pub mod dh_config_handlers;
 pub mod dialog_state;
