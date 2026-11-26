@@ -6,9 +6,10 @@ use diesel::r2d2::{ConnectionManager, Pool};
 use diesel::PgConnection;
 use im_protocol::client::{ClientConfig, WireClientConfig};
 use im_protocol::protocol::{
-    input_dialog_peer, input_peer, message_content, message_envelope, ApiMethodId,
-    ConversationKind, ConversationRef, DialogPinnedState, InputDialogPeer, InputDialogPeerCtor,
-    InputPeer, InputPeerUserCtor, MessageContent, MessageEnvelope, MessagesGetDialogsRequest,
+    geo_point, input_dialog_peer, input_peer, message_content, message_envelope, message_media,
+    ApiMethodId, ConversationKind, ConversationRef, DialogPinnedState, GeoPoint, GeoPointCtor,
+    InputDialogPeer, InputDialogPeerCtor, InputPeer, InputPeerUserCtor, MediaContent, MediaType,
+    MessageContent, MessageEnvelope, MessageMedia, MessagesGetDialogsRequest,
     MessagesGetHistoryRequest, MessagesGetHistoryResponse, MessagesGetPeerDialogsRequest,
     MessagesReorderPinnedDialogsRequest, MessagesReorderPinnedDialogsResponse, MessagesSendRequest,
     MessagesSendResponse, MessagesToggleDialogPinRequest, MessagesToggleDialogPinResponse,
@@ -168,6 +169,28 @@ impl UpdateListener for ReceivedMessage {
 
 /// Sends one text envelope through the authenticated SDK transport and returns its assigned sequence.
 async fn send_text(sdk: &ConnectedSdk, random_id: i64, text: &str, noforwards: bool) -> i64 {
+    send_content(
+        sdk,
+        random_id,
+        MessageContent {
+            kind: Some(message_content::Kind::Text(TextContent {
+                text: text.into(),
+                ..Default::default()
+            })),
+            noforwards,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap()
+}
+
+/// Sends canonical PLAIN content and returns its assigned 64-bit sequence.
+async fn send_content(
+    sdk: &ConnectedSdk,
+    random_id: i64,
+    content: MessageContent,
+) -> Result<i64, SdkError> {
     let bytes = sdk
         .rpc
         .call_with_response(
@@ -182,27 +205,19 @@ async fn send_text(sdk: &ConnectedSdk, random_id: i64, text: &str, noforwards: b
                         ..Default::default()
                     }),
                     random_id,
-                    payload: Some(message_envelope::Payload::Plain(MessageContent {
-                        kind: Some(message_content::Kind::Text(TextContent {
-                            text: text.into(),
-                            ..Default::default()
-                        })),
-                        noforwards,
-                        ..Default::default()
-                    })),
+                    payload: Some(message_envelope::Payload::Plain(content)),
                     ..Default::default()
                 }],
                 ..Default::default()
             }
             .encode_to_vec(),
         )
-        .await
-        .unwrap();
+        .await?;
     let response = MessagesSendResponse::decode(bytes.as_slice()).unwrap();
     let [result] = response.results.as_slice() else {
         panic!("expected one result from messages.send");
     };
-    result.key.as_ref().unwrap().conv_seq
+    Ok(result.key.as_ref().unwrap().conv_seq)
 }
 
 /// Waits for the gateway's asynchronous write for this authenticated device.
@@ -1323,6 +1338,178 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
             .pts,
         after_reorders.pts + 1
     );
+
+    let location_event = Arc::new(ReceivedMessage::default());
+    reopened
+        .api
+        .register_update_listener(location_event.clone())
+        .unwrap();
+    let point = GeoPoint {
+        kind: Some(geo_point::Kind::GeoPoint(GeoPointCtor {
+            lat: 12.25,
+            long: -54.5,
+            accuracy_radius: Some(7),
+            ..Default::default()
+        })),
+    };
+    let location = MediaContent {
+        r#type: MediaType::Location as i32,
+        caption: "meeting point".into(),
+        geo: Some(point.clone()),
+        ..Default::default()
+    };
+    let location_seq = send_content(
+        &sender,
+        1004,
+        MessageContent {
+            kind: Some(message_content::Kind::Media(location.clone())),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("send a static PLAIN location through the real Wire2 gateway");
+    assert_eq!(location_seq, protected_seq + 1);
+    assert!(consumer.consume_once_async(32).await > 0);
+    timeout(Duration::from_secs(5), location_event.0.notified())
+        .await
+        .expect("location should commit its live Wire2 update");
+    let stored = reopened
+        .store
+        .get_messages_backward(1, SENDER, location_seq + 1, 1)
+        .await
+        .unwrap();
+    assert_eq!(stored[0].message_id, location_seq);
+    assert_eq!(stored[0].message_text.as_deref(), Some("meeting point"));
+    let projected = MessageMedia::decode(stored[0].media_data.as_deref().unwrap()).unwrap();
+    let Some(message_media::Kind::MessageMediaGeo(projected)) = projected.kind else {
+        panic!("expected the SDK to project static location media");
+    };
+    assert_eq!(projected.geo.as_ref(), Some(&point));
+    let location_history = MessagesGetHistoryRequest {
+        conversation: Some(ConversationRef {
+            kind: ConversationKind::Dm as i32,
+            user_lo: SENDER,
+            user_hi: RECIPIENT,
+            ..Default::default()
+        }),
+        before_conv_seq: location_seq + 1,
+        limit: 1,
+        ..Default::default()
+    };
+    let cached = reopened
+        .api
+        .get_envelope_history(location_history.clone())
+        .await
+        .unwrap();
+    let remote = account_session
+        .messages_get_history(location_history)
+        .await
+        .unwrap();
+    for page in [cached, remote] {
+        let [message] = page.messages.as_slice() else {
+            panic!("expected one location message");
+        };
+        let Some(message_envelope::Payload::Plain(content)) =
+            message.envelope.as_ref().unwrap().payload.as_ref()
+        else {
+            panic!("expected PLAIN location content");
+        };
+        assert_eq!(message.key.as_ref().unwrap().conv_seq, location_seq);
+        assert_eq!(
+            content.kind.as_ref(),
+            Some(&message_content::Kind::Media(location.clone()))
+        );
+    }
+    assert_eq!(
+        reopened
+            .store
+            .get_envelope_sync_state(&scope)
+            .await
+            .unwrap()
+            .unwrap()
+            .pts,
+        after_reorders.pts + 2
+    );
+    let published = fixture.published();
+    let replay = send_content(
+        &sender,
+        1004,
+        MessageContent {
+            kind: Some(message_content::Kind::Media(location.clone())),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(replay, location_seq);
+    let mut invalid_point = point;
+    let Some(geo_point::Kind::GeoPoint(invalid_coordinates)) = invalid_point.kind.as_mut() else {
+        unreachable!();
+    };
+    invalid_coordinates.lat = f64::NAN;
+    for (invalid, reason) in [
+        (
+            MediaContent {
+                geo: None,
+                ..location.clone()
+            },
+            "ENVELOPE_INVALID",
+        ),
+        (
+            MediaContent {
+                geo: Some(invalid_point),
+                ..location.clone()
+            },
+            "ENVELOPE_INVALID",
+        ),
+        (
+            MediaContent {
+                caption: "界".repeat(1_025),
+                ..location.clone()
+            },
+            "MESSAGE_TOO_LARGE",
+        ),
+    ] {
+        let error = send_content(
+            &sender,
+            1005,
+            MessageContent {
+                kind: Some(message_content::Kind::Media(invalid)),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(error, SdkError::Api { code: 400, ref message } if message.ends_with(reason)),
+            "{error:?}"
+        );
+    }
+    assert_eq!(fixture.published(), published);
+    let difference_seq = send_content(
+        &sender,
+        1005,
+        MessageContent {
+            kind: Some(message_content::Kind::Media(location)),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(difference_seq, location_seq + 1);
+    assert!(!reopened
+        .store
+        .message_exists(1, SENDER, difference_seq)
+        .await
+        .unwrap());
+    reopened.api.trigger_updates_sync_once().await.unwrap();
+    let recovered = reopened
+        .store
+        .get_messages_backward(1, SENDER, difference_seq + 1, 1)
+        .await
+        .unwrap();
+    assert_eq!(recovered[0].message_id, difference_seq);
+    assert_eq!(recovered[0].media_data, stored[0].media_data);
     reopened.runtime.disconnect().await.unwrap();
     sender.runtime.disconnect().await.unwrap();
 

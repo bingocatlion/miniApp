@@ -143,3 +143,4 @@
 | 2026-11-26 | BF-20261126-67 | Wire2 临时断线后会话列表为空 | IM SDK 本地会话 | 会话入口按在线协商状态查询，错过仍有效的缓存授权 | 真实 Noise 断线、置顶和高位位置、重建时拒绝、显式关闭 | [详情](docs/bugfix/BugFix-20261126-sdk-wire2-offline-dialogs.md) |
 | 2026-11-26 | BF-20261126-68 | Web 多实例会话查询读到另一宿主缓存 | WASM 本地会话 API | 三个入口读取最后配置的全局 SDK API | Chrome 两个宿主、三种查询、未配置与关闭状态 | [详情](docs/bugfix/BugFix-20261126-wasm-dialog-instance-scope.md) |
 | 2026-11-26 | BF-20261126-69 | 禁止转发的明文文本阻塞 Wire2 差量 | IM SDK 明文投影 | 文本投影拒绝 `noforwards` | Wire2 差量和实际 PG17 实时投递、64 位 PTS、历史保留标记 | [详情](docs/bugfix/BugFix-20261126-sdk-wire2-protected-text.md) |
+| 2026-11-26 | BF-20261126-70 | Wire2 私聊静态位置被拒绝 | IM 信封发送和 SDK 投影 | 明文内容分支只支持文本 | 实际 PG17 和 Noise 在线交付、位置历史、重传和坏坐标校验 | [详情](docs/bugfix/BugFix-20261126-im-envelope-location.md) |

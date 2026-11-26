@@ -236,6 +236,25 @@ Web 运行时在握手前绑定 RPC 使用的宿主 ID。已协商的 Wire2 连�
 
 带 `MessageContent.noforwards` 的 PLAIN 文本沿用普通文本的实时和差量落库。规范原始信封保留该标记，应用读取 `SdkApi::get_envelope_history` 或 Web `getHistory` 时可据此显示转发状态。规范转发 RPC 与源消息鉴权由后续发送能力任务跟踪。
 
+`messages.send` 也接收静态位置的 PLAIN 私聊信封。`MessageContent.kind` 使用 `Media`，媒体类型为 `LOCATION`，`geo` 使用带经纬度的 `GeoPoint`。经度范围为 −180 至 180，纬度范围为 −90 至 90，说明最多 1,024 个字符。客户端可在说明中使用现有消息实体。无坐标、无效坐标和不匹配的媒体字段返回 `ENVELOPE_INVALID`。位置消息沿用发送幂等、双方 PTS 与推送提交顺序。SDK 本地消息将其投影为 `MessageMediaGeo`，规范历史保留原始 `MediaContent`。
+
+```rust
+let location = MessageContent {
+    kind: Some(message_content::Kind::Media(MediaContent {
+        r#type: MediaType::Location as i32,
+        geo: Some(GeoPoint {
+            kind: Some(geo_point::Kind::GeoPoint(GeoPointCtor {
+                lat: 12.25,
+                long: -54.5,
+                ..Default::default()
+            })),
+        }),
+        ..Default::default()
+    })),
+    ..Default::default()
+};
+```
+
 首次会话快照提交后，`SdkApi::get_dialogs_page` 和 `SdkApi::get_dialog` 可在临时断线时从同一缓存授权读取已提交的私聊摘要。例如，`sdk.get_dialogs_page(0, 20, 0).await?` 会沿用本地排序和置顶。未提交的续页仍需等网络恢复后补齐。首次同步前断线，或者 PTS/SEQ 重建尚未提交首屏时，规范会话查询返回未就绪。返回前再次校验缓存授权和代次，避免读取过程中切换认证或重建时返回旧数据。
 
 Web 的 `get_local_dialogs_page`、`get_local_dialog` 和 `get_local_dialog_by_id` 使用调用方 `MessagingClient` 已配置的 SDK API。不同宿主实例可分别读取各自的缓存，从同一 `SdkClient` 取得的副本共享原运行时。调用前需完成该实例的运行时配置。显式 `disconnect()` 会关闭该实例的本地入口，返回 `NotReady` 直到重新配置。

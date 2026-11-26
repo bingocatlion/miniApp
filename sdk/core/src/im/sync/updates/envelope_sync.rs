@@ -4,10 +4,11 @@ use super::types::{extract_peer_coords, extract_update_list, LocalMessage};
 use crate::errors::SdkError;
 use crate::update_state::UpdatesStateSnapshot;
 use im_protocol::protocol::{
-    message_content, message_envelope, peer, uk_message, uk_update, uk_updates, updates_difference,
-    updates_state, Chat, ConversationKind, ConversationRef, MessageCtor, Peer, PeerUserCtor,
-    StateEntry, StoredMessage, SyncState, UkMessage, UkUpdates, UpdatesDifference,
-    UpdatesGetStateResponse, User,
+    geo_point, message_content, message_envelope, message_media, peer, uk_message, uk_update,
+    uk_updates, updates_difference, updates_state, Chat, ConversationKind, ConversationRef,
+    MediaType, MessageCtor, MessageMedia, MessageMediaGeoCtor, Peer, PeerUserCtor, StateEntry,
+    StoredMessage, SyncState, UkMessage, UkUpdates, UpdatesDifference, UpdatesGetStateResponse,
+    User,
 };
 
 /// Encodes all account positions for the current Wire2 difference request.
@@ -315,7 +316,7 @@ fn decode_canonical_message(
     current_user: Option<i64>,
 ) -> Option<CanonicalMessage<'_>> {
     let stored = update.message.as_ref()?;
-    let local = decode_dm_text(stored, app_id, current_user)?;
+    let local = decode_dm_content(stored, app_id, current_user)?;
     Some(CanonicalMessage {
         local,
         stored,
@@ -340,7 +341,7 @@ pub(super) fn private_peer(conversation: &ConversationRef, owner_id: i64) -> Opt
 }
 
 /// Maps the canonical DM's reader and author to the SDK's local dialog coordinates.
-fn decode_dm_text(
+fn decode_dm_content(
     stored: &StoredMessage,
     app_id: i64,
     current_user: Option<i64>,
@@ -378,16 +379,29 @@ fn decode_dm_text(
     let Some(message_envelope::Payload::Plain(content)) = envelope.payload.as_ref() else {
         return None;
     };
-    let Some(message_content::Kind::Text(text)) = content.kind.as_ref() else {
-        return None;
-    };
     if content.origin.is_some()
         || content.reply_quote.is_some()
         || content.external_author.is_some()
     {
         return None;
     }
-    // Use the local message's existing text/entity mapping and set the v2 coordinates at full width.
+    let (text, entities, media) = match content.kind.as_ref()? {
+        message_content::Kind::Text(text) => (&text.text, &text.entities, None),
+        message_content::Kind::Media(media) if media.r#type == MediaType::Location as i32 => {
+            let geo = media.geo.as_ref()?;
+            if !matches!(geo.kind.as_ref(), Some(geo_point::Kind::GeoPoint(_))) {
+                return None;
+            }
+            let converted = MessageMedia {
+                kind: Some(message_media::Kind::MessageMediaGeo(MessageMediaGeoCtor {
+                    geo: Some(geo.clone()),
+                })),
+            };
+            (&media.caption, &media.caption_entities, Some(converted))
+        }
+        _ => return None,
+    };
+    // Reuse the local message projection and set the v2 coordinates at full width.
     let mut message = LocalMessage::from_proto(
         &MessageCtor {
             app_id: Some(app_id),
@@ -397,8 +411,9 @@ fn decode_dm_text(
                     app_id: Some(app_id),
                 })),
             }),
-            message: text.text.clone(),
-            entities: text.entities.clone(),
+            message: text.clone(),
+            entities: entities.clone(),
+            media,
             out: Some(stored.out),
             mentioned: Some(stored.mentioned),
             silent: envelope.options.as_ref().map(|options| options.silent),

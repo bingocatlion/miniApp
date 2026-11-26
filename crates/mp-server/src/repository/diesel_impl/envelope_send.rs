@@ -1,4 +1,4 @@
-//! One tenant transaction for PLAIN text DM messages, their receipts, dialogs and account PTS.
+//! One tenant transaction for PLAIN DM messages, their receipts, dialogs and account PTS.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -6,9 +6,9 @@ use chrono::{DateTime, Utc};
 use diesel::prelude::*;
 use diesel::sql_types::{Array, BigInt, Binary, Bool, SmallInt, Text, Timestamptz, Uuid};
 use im_protocol::protocol::{
-    message_content, message_entity, message_envelope, uk_update, ConversationKind,
-    MessageEnvelope, MessageKey, MessagesSendRequest, SendResult, SenderKind, StoredMessage,
-    UkUpdate, UpdateMessageCtor,
+    geo_point, message_content, message_entity, message_envelope, uk_update, ConversationKind,
+    MediaContent, MediaType, MessageEnvelope, MessageKey, MessagesSendRequest, SendResult,
+    SenderKind, StoredMessage, UkUpdate, UpdateMessageCtor,
 };
 use prost::Message;
 use sha2::{Digest, Sha256};
@@ -87,7 +87,7 @@ impl PlainDmBatch {
             if envelope.random_id == 0 || !random_ids.insert(envelope.random_id) {
                 return Err(invalid("RANDOM_ID_INVALID"));
             }
-            messages.push(prepare_text(scope, [lo, hi], envelope)?);
+            messages.push(prepare_message(scope, [lo, hi], envelope)?);
         }
         Ok(Self {
             id: dm_conversation_id(lo, hi),
@@ -105,8 +105,8 @@ impl PlainDmBatch {
     }
 }
 
-/// Validates text and calculates the protocol's fingerprint before replacing untrusted fields.
-fn prepare_text(
+/// Validates content and calculates the protocol's fingerprint before replacing untrusted fields.
+fn prepare_message(
     scope: &AuthSessionScope,
     participants: [i64; 2],
     mut envelope: MessageEnvelope,
@@ -132,24 +132,33 @@ fn prepare_text(
         }
         None => return Err(invalid("ENVELOPE_INVALID")),
     };
-    let Some(message_content::Kind::Text(text)) = content.kind.as_ref() else {
-        return Err(invalid("CONTENT_KIND_FORBIDDEN"));
-    };
     if content.origin.is_some()
         || content.external_author.is_some()
         || content.reply_quote.is_some()
     {
         return Err(invalid("CONTENT_KIND_FORBIDDEN"));
     }
-    if text.text.trim().is_empty() {
-        return Err(invalid("MESSAGE_EMPTY"));
-    }
+    let entities = match content.kind.as_ref() {
+        Some(message_content::Kind::Text(text)) => {
+            if text.text.trim().is_empty() {
+                return Err(invalid("MESSAGE_EMPTY"));
+            }
+            if text.text.chars().count() > 4_096 {
+                return Err(invalid("MESSAGE_TOO_LARGE"));
+            }
+            &text.entities
+        }
+        Some(message_content::Kind::Media(media)) if media.r#type == MediaType::Location as i32 => {
+            validate_location(media)?;
+            &media.caption_entities
+        }
+        _ => return Err(invalid("CONTENT_KIND_FORBIDDEN")),
+    };
     let size = content.encoded_len();
-    if size > 65_536 || text.text.chars().count() > 4_096 {
+    if size > 65_536 {
         return Err(invalid("MESSAGE_TOO_LARGE"));
     }
-    let mentions = text
-        .entities
+    let mentions = entities
         .iter()
         .filter_map(|entity| match entity.kind.as_ref() {
             Some(message_entity::Kind::MessageEntityMentionName(mention)) => Some(mention.user_id),
@@ -182,6 +191,29 @@ fn prepare_text(
         envelope,
         payload_sha256,
     })
+}
+
+/// Validates the position and caption of a static PLAIN location.
+fn validate_location(media: &MediaContent) -> Result<(), RepositoryError> {
+    let Some(geo_point::Kind::GeoPoint(point)) =
+        media.geo.as_ref().and_then(|geo| geo.kind.as_ref())
+    else {
+        return Err(invalid("ENVELOPE_INVALID"));
+    };
+    if !(-90.0..=90.0).contains(&point.lat)
+        || !(-180.0..=180.0).contains(&point.long)
+        || point.accuracy_radius.is_some_and(|radius| radius < 0)
+        || media.file.is_some()
+        || media.thumbnail.is_some()
+        || media.contact.is_some()
+        || media.custom.is_some()
+    {
+        return Err(invalid("ENVELOPE_INVALID"));
+    }
+    if media.caption.chars().count() > 1_024 {
+        return Err(invalid("MESSAGE_TOO_LARGE"));
+    }
+    Ok(())
 }
 
 /// Executes the durable send. Only a committed outcome contains online updates.
