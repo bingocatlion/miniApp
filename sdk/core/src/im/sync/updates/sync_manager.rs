@@ -551,11 +551,15 @@ impl UpdatesSyncManager {
         &self,
         request: &MessagesGetHistoryRequest,
     ) -> Result<MessagesGetHistoryResponse, SdkError> {
-        let Some((scope, owner_id)) = self.envelope_dialog_owner()? else {
+        let Some(owner_id) = self.config.current_user_id.filter(|&id| id > 0) else {
             return Err(SdkError::Config(
-                "canonical history requires an authenticated Wire2 account".into(),
+                "canonical history requires an account user ID".into(),
             ));
         };
+        let scope = self.rpc.envelope_history_scope().ok_or_else(|| {
+            SdkError::Config("canonical history requires an authorized Wire2 account".into())
+        })?;
+        scope.validate(self.storage.app_id())?;
         let query = HistoryQuery::new(request, owner_id)?;
         if !self.storage.supports_envelope_history() {
             return Err(SdkError::Config(
@@ -564,7 +568,7 @@ impl UpdatesSyncManager {
         }
         {
             let _commit = self.account_commit.lock().await;
-            self.check_transport_scope(Some(&scope))?;
+            self.check_history_scope(&scope)?;
             if self
                 .storage
                 .get_envelope_dialog_record(&scope, dialog_snapshot::PROGRESS_KEY)
@@ -576,7 +580,7 @@ impl UpdatesSyncManager {
                 ));
             }
             let cached = query.read(self.storage.as_ref(), &scope).await?;
-            self.check_transport_scope(Some(&scope))?;
+            self.check_history_scope(&scope)?;
             if let Some(page) = cached {
                 debug!(
                     app_id = scope.app_id,
@@ -585,6 +589,12 @@ impl UpdatesSyncManager {
                 );
                 return Ok(page);
             }
+            if self.transport_envelope_scope()?.is_none() {
+                return Err(SdkError::NotConnected(
+                    "requested Wire2 history needs an authenticated connection".into(),
+                ));
+            }
+            self.check_transport_scope(Some(&scope))?;
         }
 
         let bytes = self
@@ -598,6 +608,7 @@ impl UpdatesSyncManager {
             .map_err(|error| SdkError::Serialization(error.to_string()))?;
         let mut batch = HistoryBatch::new(&scope, &query, page)?;
         let _commit = self.account_commit.lock().await;
+        self.check_history_scope(&scope)?;
         self.check_transport_scope(Some(&scope))?;
         if !self.storage.try_commit_batch(&mut batch).await? {
             return Err(SdkError::InternalError(
@@ -605,12 +616,23 @@ impl UpdatesSyncManager {
             ));
         }
         self.check_transport_scope(Some(&scope))?;
+        self.check_history_scope(&scope)?;
         debug!(
             app_id = scope.app_id,
             count = batch.page.messages.len(),
             "committed Wire2 private history"
         );
         Ok(batch.page)
+    }
+
+    /// Rejects a local read or network result if cache authorization changed during the operation.
+    fn check_history_scope(&self, scope: &EnvelopeSyncScope) -> Result<(), SdkError> {
+        if self.rpc.envelope_history_scope().as_ref() != Some(scope) {
+            return Err(SdkError::Config(
+                "Wire2 history authorization changed".into(),
+            ));
+        }
+        Ok(())
     }
 
     /// Projects the authenticated device's Wire2 state over its cached conversation.

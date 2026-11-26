@@ -1371,7 +1371,8 @@ impl SdkApi {
     }
 
     /// Reads canonical PLAIN private history after the account's first Wire2 sync.
-    /// Uses verified local coverage when available. Uncovered pages are fetched and committed.
+    /// Verified local coverage remains readable during a temporary loss of the session bearer.
+    /// Uncovered pages require a live authenticated connection.
     pub async fn get_envelope_history(
         &self,
         request: MessagesGetHistoryRequest,

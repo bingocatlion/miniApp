@@ -312,7 +312,7 @@ where
     session: Arc<Mutex<Option<SessionHandle>>>,
     server_accept: Arc<Mutex<Option<ServerAccept>>>,
     static_private: [u8; 32],
-    wire_requests: Arc<Mutex<HashMap<u64, i64>>>,
+    wire_requests: Arc<Mutex<HashMap<u64, PendingWireRequest>>>,
     /// Open server-stream calls by wire request id.
     streams: Arc<
         Mutex<
@@ -328,9 +328,23 @@ where
     resume_point: Arc<Mutex<u64>>,
     /// Last SESSION (state, body) seen on the current connection.
     last_session: Arc<Mutex<Option<(u8, crate::wire2::control::SessionState)>>>,
+    /// Cache identity bound to this client, independent of the bearer during reconnection.
+    envelope_cache: Mutex<EnvelopeCacheAuthorization>,
     wakeup_handler: Arc<RwLock<Option<Box<dyn WakeupHandler>>>>,
     sync_wakeup: Notify,
     envelope_push_handler: RwLock<Option<Box<dyn EnvelopePushHandler>>>,
+}
+
+struct PendingWireRequest {
+    api_request_id: i64,
+    method_id: i32,
+}
+
+/// Remembers a verified scope until the client closes or the server terminates authorization.
+#[derive(Default)]
+struct EnvelopeCacheAuthorization {
+    identity: Option<(i64, String, String)>,
+    closed: bool,
 }
 
 impl<C, S, SM> MessageClient<C, S, SM>
@@ -380,6 +394,7 @@ where
             resume_token: Arc::new(Mutex::new(None)),
             resume_point: Arc::new(Mutex::new(0)),
             last_session: Arc::new(Mutex::new(None)),
+            envelope_cache: Mutex::new(EnvelopeCacheAuthorization::default()),
             wakeup_handler: Arc::new(RwLock::new(None)),
             sync_wakeup: Notify::new(),
             envelope_push_handler: RwLock::new(None),
@@ -422,6 +437,24 @@ where
             return None;
         }
         Some((body.account_ref.clone(), body.device_ref.clone()))
+    }
+
+    /// Returns the verified app, account and device permitted to read cached v2 data.
+    pub fn envelope_cache_identity(&self) -> Option<(i64, String, String)> {
+        let current_app = self.app_id().ok()?;
+        self.envelope_cache
+            .lock()
+            .identity
+            .as_ref()
+            .filter(|(app_id, _, _)| *app_id == current_app)
+            .cloned()
+    }
+
+    /// Removes the cache grant until a fresh handshake authorizes the client.
+    pub fn close_envelope_cache(&self) {
+        let mut cache = self.envelope_cache.lock();
+        cache.identity = None;
+        cache.closed = true;
     }
 
     /// Returns the identity of the current authenticated channel.
@@ -570,7 +603,17 @@ where
 
     /// Set default app_id propagated to outbound ApiRequest.
     pub fn set_app_id(&self, app_id: i64) -> ProtocolResult<()> {
-        self.rpc_client.set_default_app_id(app_id)
+        self.rpc_client.set_default_app_id(app_id)?;
+        let mut cache = self.envelope_cache.lock();
+        if cache
+            .identity
+            .as_ref()
+            .is_some_and(|(previous, _, _)| *previous != app_id)
+        {
+            cache.identity = None;
+            cache.closed = true;
+        }
+        Ok(())
     }
 
     /// Get current default app_id propagated to outbound ApiRequest.
@@ -726,9 +769,13 @@ where
             )?;
             (wire_id, frames)
         };
-        self.wire_requests
-            .lock()
-            .insert(wire_id, api_request.request_id);
+        self.wire_requests.lock().insert(
+            wire_id,
+            PendingWireRequest {
+                api_request_id: api_request.request_id,
+                method_id: api_request.method_id,
+            },
+        );
         tracing::debug!(
             wire_request_id = wire_id,
             method_id = api_request.method_id,
@@ -801,16 +848,24 @@ where
                     }
                 }
                 Fields::Response { request_id, .. } => {
-                    self.wire_requests.lock().remove(&request_id);
+                    let request = self.wire_requests.lock().remove(&request_id);
                     let response = uk::decode_response(&message)?;
+                    if request.is_some_and(|pending| {
+                        response.success
+                            && response.request_id == pending.api_request_id
+                            && (pending.method_id == ApiMethodId::ApiAuthLogout as i32
+                                || pending.method_id == ApiMethodId::ApiUkAuthLogout as i32)
+                    }) {
+                        self.close_envelope_cache();
+                    }
                     self.rpc_client.handle_response(&response)?;
                 }
                 Fields::Error { request_id, .. } => {
                     let status = uk::decode_status(&message).unwrap_or_default();
                     match self.wire_requests.lock().remove(&request_id) {
-                        Some(api_request_id) => {
+                        Some(pending) => {
                             self.rpc_client.handle_response(&uk::response_from_status(
-                                api_request_id,
+                                pending.api_request_id,
                                 &status,
                             ))?;
                         }
@@ -842,16 +897,15 @@ where
                     reconnect_after_ms,
                     ..
                 } => {
-                    let reason = crate::wire2::WireReason::from_code(code)
-                        .map(|r| r.name())
-                        .unwrap_or("UNKNOWN");
-                    self.update_connection_state(ConnectionState::Error(format!(
-                        "GOAWAY {reason}"
-                    )));
+                    let reason = WireReason::from_code(code);
+                    if !reason.is_some_and(Self::retryable_bearer_error) {
+                        self.close_envelope_cache();
+                    }
+                    let label = reason.map(|r| r.name()).unwrap_or("UNKNOWN");
+                    self.update_connection_state(ConnectionState::Error(format!("GOAWAY {label}")));
                     *self.session.lock() = None;
                     return Err(ProtocolError::Wire(crate::wire2::WireError::new(
-                        crate::wire2::WireReason::from_code(code)
-                            .unwrap_or(WireReason::ServerDraining),
+                        reason.unwrap_or(WireReason::ServerDraining),
                         format!("server GOAWAY, reconnect after {reconnect_after_ms} ms"),
                     )));
                 }
@@ -879,7 +933,13 @@ where
     }
 
     fn handle_session_state(&self, state: u8, message: &WireMessage) {
-        if let Some((_, body)) = crate::wire2::auth::decode_session_state(message) {
+        let body = crate::wire2::auth::decode_session_state(message).map(|(_, body)| body);
+        if state == session_state::REVOKED {
+            self.close_envelope_cache();
+        } else if state != session_state::RESUME_REJECTED {
+            self.record_envelope_cache_identity(state, body.as_ref());
+        }
+        if let Some(body) = body {
             if matches!(state, session_state::AUTHENTICATED | session_state::RESUMED)
                 && !body.resume_token.is_empty()
             {
@@ -910,6 +970,58 @@ where
             }
             other => tracing::debug!(state = other, "SESSION state"),
         }
+    }
+
+    /// Updates cache authorization before publishing a new session state to callers.
+    fn record_envelope_cache_identity(
+        &self,
+        state: u8,
+        body: Option<&crate::wire2::control::SessionState>,
+    ) {
+        let identity = body
+            .filter(|body| {
+                matches!(state, session_state::AUTHENTICATED | session_state::RESUMED)
+                    && !body.account_ref.is_empty()
+                    && !body.device_ref.is_empty()
+                    && self
+                        .session_handle()
+                        .is_some_and(|session| session.has_capability(MESSAGE_ENVELOPE_V2))
+            })
+            .and_then(|body| {
+                Some((
+                    self.app_id().ok()?,
+                    body.account_ref.clone(),
+                    body.device_ref.clone(),
+                ))
+            });
+        let mut cache = self.envelope_cache.lock();
+        if !cache.closed {
+            cache.identity = identity;
+        }
+    }
+
+    /// Recognizes server reasons that permit trying another bearer with the same authorization.
+    fn retryable_bearer_error(reason: WireReason) -> bool {
+        matches!(
+            reason,
+            WireReason::HsTimeout
+                | WireReason::HsRateLimited
+                | WireReason::RecNonceExhausted
+                | WireReason::SlowConsumer
+                | WireReason::ServerDraining
+                | WireReason::IdleTimeout
+        )
+    }
+
+    /// Drops network session state and retains authorization only for reconnectable bearer loss.
+    fn bearer_failed(&self, error: &ProtocolError) {
+        if matches!(error, ProtocolError::Wire(error) if !Self::retryable_bearer_error(error.reason))
+        {
+            self.close_envelope_cache();
+        }
+        *self.session.lock() = None;
+        self.close_streams("connection error");
+        self.update_connection_state(ConnectionState::Error(format!("Connection error: {error}")));
     }
 
     async fn ack_server_update_message(&self, msg_id: i64) {
@@ -1014,12 +1126,7 @@ where
             let messages = match step {
                 Ok(m) => m,
                 Err(e) => {
-                    *self.session.lock() = None;
-                    self.close_streams("connection error");
-                    self.update_connection_state(ConnectionState::Error(format!(
-                        "Connection error: {}",
-                        e
-                    )));
+                    self.bearer_failed(&e);
                     return Err(e);
                 }
             };
@@ -1033,7 +1140,10 @@ where
             } else {
                 sleep(RECEIVE_IDLE_SLEEP).await;
             }
-            self.flush_push_ack().await?;
+            if let Err(error) = self.flush_push_ack().await {
+                self.bearer_failed(&error);
+                return Err(error);
+            }
         }
     }
 
@@ -1101,6 +1211,7 @@ where
     /// means "device key proven"; user authorization then follows via `wire.Authenticate` or the control plane.
     pub async fn start(&self) -> ProtocolResult<()> {
         self.initialize_platform().await?;
+        self.envelope_cache.lock().closed = false;
         self.update_connection_state(ConnectionState::Connecting);
         let Some(wire) = self.config.wire.clone() else {
             let msg =
@@ -1124,6 +1235,10 @@ where
         let (endpoint, accept) = match result {
             Ok(ok) => ok,
             Err(e) => {
+                if matches!(&e, ProtocolError::Wire(error) if !Self::retryable_bearer_error(error.reason))
+                {
+                    self.close_envelope_cache();
+                }
                 self.update_connection_state(ConnectionState::Error(format!(
                     "Handshake failed: {e}"
                 )));
@@ -1145,6 +1260,7 @@ where
         if has_credentials {
             self.await_terminal_session().await?;
         } else {
+            self.envelope_cache.lock().identity = None;
             self.update_connection_state(ConnectionState::Authenticated);
         }
         tracing::info!(device_id, has_credentials, "wire2 channel established");
@@ -1311,6 +1427,14 @@ mod tests {
     }
 
     fn client_with(config: ClientConfig) -> (Client, TestServer) {
+        client_with_capabilities(config, Vec::new())
+    }
+
+    /// Runs the in-memory Wire2 peer with the supplied handshake policy across reconnects.
+    fn client_with_capabilities(
+        config: ClientConfig,
+        capabilities: Vec<String>,
+    ) -> (Client, TestServer) {
         let (c2s_tx, mut c2s_rx) = mpsc::unbounded_channel::<Vec<u8>>();
         let (s2c_tx, s2c_rx) = mpsc::unbounded_channel::<Vec<u8>>();
         let (obs_tx, observed) = mpsc::unbounded_channel();
@@ -1323,9 +1447,13 @@ mod tests {
                 SERVER_KEY,
                 crate::wire2::channel::now_us() - 1,
             ));
+            let policy = Arc::new(DefaultAcceptPolicy {
+                capabilities,
+                ..Default::default()
+            });
             let mut endpoint = ServerEndpoint::new(
                 keys.clone(),
-                Arc::new(DefaultAcceptPolicy::default()),
+                policy.clone(),
                 TransportKind::Wss,
                 RekeyPolicy::default(),
             );
@@ -1336,13 +1464,13 @@ mod tests {
                         let Some(frame) = frame else { break };
                         // a reconnect starts a new handshake on the same bearer: fresh endpoint per HS_INIT
                         if frame.get(3) == Some(&0x01) && endpoint.is_established() {
-                            endpoint = ServerEndpoint::new(keys.clone(), Arc::new(DefaultAcceptPolicy::default()), TransportKind::Wss, RekeyPolicy::default());
+                            endpoint = ServerEndpoint::new(keys.clone(), policy.clone(), TransportKind::Wss, RekeyPolicy::default());
                         }
                         let (event, out) = match endpoint.on_frame(&frame, crate::wire2::channel::now_us()) {
                             Ok(step) => step,
                             Err(f) => {
                                 if let Some(r) = f.reject_frame { let _ = s2c_tx.send(r); }
-                                endpoint = ServerEndpoint::new(keys.clone(), Arc::new(DefaultAcceptPolicy::default()), TransportKind::Wss, RekeyPolicy::default());
+                                endpoint = ServerEndpoint::new(keys.clone(), policy.clone(), TransportKind::Wss, RekeyPolicy::default());
                                 continue;
                             }
                         };
@@ -1453,6 +1581,8 @@ mod tests {
             if auth.resume_token == RESUME_1 {
                 session.set_authenticated(true);
                 let body = SessionState {
+                    account_ref: "acct_test".into(),
+                    device_ref: "dev_test".into(),
                     resume_token: RESUME_2.to_vec(),
                     resume_ttl_ms: 300_000,
                     replay_from_push_seq: auth.last_acked_push_seq + 1,
@@ -1478,6 +1608,7 @@ mod tests {
             session.set_authenticated(true);
             let body = SessionState {
                 account_ref: "acct_test".into(),
+                device_ref: "dev_test".into(),
                 resume_token: RESUME_1.to_vec(),
                 resume_ttl_ms: 300_000,
                 ..Default::default()
@@ -1810,6 +1941,61 @@ mod tests {
             wire: Some(w),
             ..ClientConfig::default()
         })
+    }
+
+    /// Retains authorization through a fresh bearer, replaces its scope and honors revocation.
+    #[tokio::test]
+    async fn retains_envelope_cache_identity_until_the_scope_changes_or_is_revoked() {
+        use crate::wire2::{auth::session_message, control::SessionState};
+
+        let mut wire = wire_config();
+        wire.access_token = Some(VALID_TOKEN.into());
+        wire.capabilities.push(MESSAGE_ENVELOPE_V2.into());
+        let (mut client, server) = client_with_capabilities(
+            ClientConfig {
+                wire: Some(wire),
+                ..Default::default()
+            },
+            vec![MESSAGE_ENVELOPE_V2.into()],
+        );
+        client.set_app_id(91).unwrap();
+        assert!(client.envelope_cache_identity().is_none());
+        client.start().await.unwrap();
+        let original = Some((91, "acct_test".into(), "dev_test".into()));
+        assert_eq!(client.envelope_cache_identity(), original);
+
+        client.bearer_failed(&ProtocolError::InternalError("fixture bearer loss".into()));
+        assert!(client.authenticated_account_device_refs().is_none());
+        assert_eq!(client.envelope_cache_identity(), original);
+        client.reconnect().await.unwrap();
+        assert_eq!(client.envelope_cache_identity(), original);
+
+        let replacement = SessionState {
+            account_ref: "acct_replaced".into(),
+            device_ref: "dev_replaced".into(),
+            ..Default::default()
+        };
+        server
+            .inject
+            .send(session_message(session_state::AUTHENTICATED, &replacement))
+            .unwrap();
+        pump_until(&client, || {
+            client.envelope_cache_identity()
+                == Some((91, "acct_replaced".into(), "dev_replaced".into()))
+        })
+        .await;
+        server
+            .inject
+            .send(session_message(
+                session_state::REVOKED,
+                &SessionState::default(),
+            ))
+            .unwrap();
+        pump_until(&client, || {
+            matches!(client.get_connection_state(), ConnectionState::Error(_))
+        })
+        .await;
+        assert!(client.envelope_cache_identity().is_none());
     }
 
     #[tokio::test]

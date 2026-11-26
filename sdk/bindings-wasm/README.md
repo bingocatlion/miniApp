@@ -268,6 +268,8 @@ Conversation positions, author IDs, random IDs, and device IDs are strings.
 Content uses ProtoJSON, including decimal strings for nested 64-bit fields.
 Covered queries read the local cache. Missing coverage is fetched through the same authenticated session.
 
+After first sync, covered queries can still resolve when the current runtime temporarily loses its connection. An offline query that needs a missing page rejects with `kind: "NotConnected"`. An explicit `disconnect()` closes that runtime's cache access. A fresh connection must authenticate before it can use the corresponding history scope.
+
 #### `StorageManager`
 
 IndexedDB-based persistent storage.

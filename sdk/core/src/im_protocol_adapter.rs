@@ -385,6 +385,7 @@ impl ProtocolClientRuntime {
     }
 
     pub async fn disconnect(&self) -> Result<()> {
+        self.client.close_envelope_cache();
         let mut manager = self.transport_manager.lock().await;
         manager.disconnect().await
     }

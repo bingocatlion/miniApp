@@ -63,6 +63,7 @@ mod tests {
         responses: Mutex<HashMap<i32, VecDeque<Vec<u8>>>>,
         response_gate: Mutex<Option<Arc<Notify>>>,
         envelope_scope: Option<EnvelopeSyncScope>,
+        bearer_lost: AtomicBool,
     }
 
     impl WasmHistoryMockRpc {
@@ -92,11 +93,22 @@ mod tests {
     impl SessionRpcTransport for WasmHistoryMockRpc {
         /// Selects Wire2 history only for the authenticated canonical fixture.
         fn has_negotiated_capability(&self, name: &str) -> bool {
-            self.envelope_scope.is_some() && name == im_protocol::wire2::control::MESSAGE_ENVELOPE_V2
+            self.envelope_scope.is_some()
+                && !self.bearer_lost.load(Ordering::Acquire)
+                && name == im_protocol::wire2::control::MESSAGE_ENVELOPE_V2
         }
 
         /// Returns the same identity used to seed first-sync progress.
         fn envelope_sync_scope(&self) -> Option<EnvelopeSyncScope> {
+            if self.bearer_lost.load(Ordering::Acquire) {
+                None
+            } else {
+                self.envelope_scope.clone()
+            }
+        }
+
+        /// Preserves the same verified local scope after simulating a transport-only loss.
+        fn envelope_history_scope(&self) -> Option<EnvelopeSyncScope> {
             self.envelope_scope.clone()
         }
 
@@ -806,13 +818,24 @@ mod tests {
         assert_eq!(first["sender"]["deviceId"], i64::MAX.to_string());
         assert_eq!(first["content"]["text"]["text"], "hello Wire2");
         assert_eq!(first["content"]["groupId"], i64::MAX.to_string());
-        let cached = JsFuture::from(client.get_envelope_history(conversation, input(1)))
+        let cached = JsFuture::from(client.get_envelope_history(conversation.clone(), input(1)))
             .await
             .unwrap();
         assert_eq!(
             serde_wasm_bindgen::from_value::<serde_json::Value>(cached).unwrap(),
             page
         );
+        rpc.bearer_lost.store(true, Ordering::Release);
+        let offline = JsFuture::from(client.get_envelope_history(conversation.clone(), input(1)))
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_wasm_bindgen::from_value::<serde_json::Value>(offline).unwrap(),
+            page
+        );
+        let latest = js_sys::JSON::parse(r#"{"limit":20}"#).unwrap();
+        expect_promise_error_kind(client.get_envelope_history(conversation, latest), "NotConnected")
+            .await;
         let calls = rpc.calls_snapshot();
         assert_eq!(
             calls.iter().map(|call| call.0).collect::<Vec<_>>(),

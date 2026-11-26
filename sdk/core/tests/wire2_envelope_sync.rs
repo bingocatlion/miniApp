@@ -229,6 +229,13 @@ fn legacy_projection() -> UpdatesState {
 
 /// Encodes the fixture state and one ordinary message using the server's legacy projection and v2 fields.
 fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: FixturePage) -> Vec<u8> {
+    if method == ApiMethodId::ApiUkAuthLogout as i32 {
+        assert!(negotiated && matches!(page, FixturePage::CanonicalHistory));
+        return im_protocol::protocol::AuthLogOutResponse {
+            result: Some(im_protocol::protocol::AuthLoggedOut::default()),
+        }
+        .encode_to_vec();
+    }
     if method == ApiMethodId::ApiMessagesGethistory as i32 {
         assert!(negotiated && matches!(page, FixturePage::CanonicalHistory));
         let Some(uk_update::Kind::UpdateMessage(update)) = plain_dm_update(baseline.pts).kind
@@ -1524,6 +1531,108 @@ async fn should_reopen_redb_canonical_history_without_a_second_rpc() {
         Arc::new(RedbUpdatesStorage::open_with_app_id(path, 91).unwrap())
     })
     .await;
+}
+
+/// Prepares an authenticated socket and commits the initial dialog snapshot for history tests.
+async fn ready_history_fixture() -> (
+    ProtocolClientRuntime,
+    SdkApi,
+    tokio::task::JoinHandle<()>,
+    MessagesGetHistoryRequest,
+) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (observed, _difference) = oneshot::channel();
+    let server = tokio::spawn(serve_ws(
+        listener,
+        true,
+        FixturePage::CanonicalHistory,
+        wide_baseline(),
+        observed,
+    ));
+    let runtime = connect_fixture_client(url, DEVICE_KEY).await;
+    runtime.start_receive_loop();
+    let api = SdkApi::with_updates_runtime(
+        Arc::new(RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap()),
+        Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime)),
+        &UpdatesConfig {
+            current_user_id: Some(8801),
+            ..Default::default()
+        },
+    )
+    .with_app_id(91);
+    api.trigger_updates_sync_once().await.unwrap();
+    let request = MessagesGetHistoryRequest {
+        conversation: Some(ConversationRef {
+            kind: ConversationKind::Dm as i32,
+            user_lo: 3301,
+            user_hi: 8801,
+            ..Default::default()
+        }),
+        before_conv_seq: WIDE_CONVERSATION_SEQ + 1,
+        limit: 2,
+        ..Default::default()
+    };
+    (runtime, api, server, request)
+}
+
+/// Keeps only covered history readable after an unexpected socket loss until the client closes.
+#[tokio::test]
+async fn should_read_verified_wire2_history_during_connection_loss() {
+    let (runtime, api, server, request) = ready_history_fixture().await;
+    let fetched = api.get_envelope_history(request.clone()).await.unwrap();
+    server.abort();
+    assert!(server.await.unwrap_err().is_cancelled());
+    let client = runtime.client();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while client.authenticated_account_device_refs().is_some() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("wait for real socket loss to end the live authorization");
+
+    let cached = api.get_envelope_history(request.clone()).await.unwrap();
+    assert_eq!(cached, fetched);
+    let uncovered = api
+        .get_envelope_history(MessagesGetHistoryRequest {
+            before_conv_seq: 0,
+            ..request.clone()
+        })
+        .await
+        .unwrap_err();
+    assert!(matches!(uncovered, SdkError::NotConnected(_)));
+
+    runtime.disconnect().await.unwrap();
+    assert!(matches!(
+        api.get_envelope_history(request).await,
+        Err(SdkError::Config(_))
+    ));
+}
+
+/// Revokes the local grant as soon as the logout receipt arrives on a still-open socket.
+#[tokio::test]
+async fn should_deny_cached_wire2_history_after_confirmed_logout() {
+    let (runtime, api, server, request) = ready_history_fixture().await;
+    assert_eq!(
+        api.get_envelope_history(request.clone())
+            .await
+            .unwrap()
+            .messages
+            .len(),
+        1
+    );
+    api.logout().await.unwrap();
+    assert!(runtime
+        .client()
+        .authenticated_account_device_refs()
+        .is_some());
+    assert!(matches!(
+        api.get_envelope_history(request).await,
+        Err(SdkError::Config(_))
+    ));
+    runtime.disconnect().await.unwrap();
+    server.abort();
 }
 
 /// Publishes the first page before the automatic continuation becomes available.

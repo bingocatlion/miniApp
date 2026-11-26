@@ -853,6 +853,15 @@ pub trait SessionRpcTransport: Send + Sync {
         None
     }
 
+    /// Scope authorized for local history, including transient bearer loss when supported.
+    fn envelope_history_scope(&self) -> Option<crate::wire2_config::EnvelopeSyncScope> {
+        if self.has_negotiated_capability(im_protocol::wire2::control::MESSAGE_ENVELOPE_V2) {
+            self.envelope_sync_scope()
+        } else {
+            None
+        }
+    }
+
     async fn call(&self, method_id: i32, payload: Vec<u8>) -> Result<i64>;
 
     async fn call_with_response(&self, method_id: i32, payload: Vec<u8>) -> Result<Vec<u8>> {
@@ -972,16 +981,27 @@ impl SessionRpcTransport for ProtocolClientRpcTransport {
 
     /// Reads the selected capability from the active Wire2 session after server authentication.
     fn has_negotiated_capability(&self, name: &str) -> bool {
-        self.client.session_handle().is_some_and(|handle| {
-            let authenticated = handle.session.lock().is_authenticated();
-            authenticated && handle.has_capability(name)
-        })
+        self.client.get_connection_state() == im_protocol::client::ConnectionState::Authenticated
+            && self.client.session_handle().is_some_and(|handle| {
+                let authenticated = handle.session.lock().is_authenticated();
+                authenticated && handle.has_capability(name)
+            })
     }
 
     /// Uses the app and references from the authenticated Wire2 session.
     fn envelope_sync_scope(&self) -> Option<crate::wire2_config::EnvelopeSyncScope> {
         let (account_ref, device_ref) = self.client.authenticated_account_device_refs()?;
         Some(crate::wire2_config::EnvelopeSyncScope { app_id: self.client.app_id().ok()?, account_ref, device_ref })
+    }
+
+    /// Keeps local reads bound to the authenticated runtime through an interrupted bearer.
+    fn envelope_history_scope(&self) -> Option<crate::wire2_config::EnvelopeSyncScope> {
+        let (app_id, account_ref, device_ref) = self.client.envelope_cache_identity()?;
+        Some(crate::wire2_config::EnvelopeSyncScope {
+            app_id,
+            account_ref,
+            device_ref,
+        })
     }
 
     async fn call(&self, method_id: i32, payload: Vec<u8>) -> Result<i64> {

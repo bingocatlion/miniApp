@@ -147,6 +147,7 @@ impl MessagingClient {
                 ProtocolClientRuntime::connect_with_client_config(transport_config, client_config)
                     .await
                     .map_err(map_core_error)?;
+            runtime.set_app_id(app_id).map_err(map_core_error)?;
             log_messaging_step("configure_protocol_runtime: runtime connected");
 
             if let Some((_, session)) = preauthenticated.as_ref() {

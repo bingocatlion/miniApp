@@ -375,6 +375,11 @@ impl SessionRpcTransport for WasmHarnessRpcTransport {
         self.inner.envelope_sync_scope()
     }
 
+    /// Retains the runtime's local history authorization with a difference test override.
+    fn envelope_history_scope(&self) -> Option<EnvelopeSyncScope> {
+        self.inner.envelope_history_scope()
+    }
+
     async fn call(
         &self,
         method_id: i32,
