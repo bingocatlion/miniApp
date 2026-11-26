@@ -5462,6 +5462,7 @@ dependencies = [
  "mp-kernel",
  "mp-migrations",
  "mp-observability",
+ "mp-sdk-core",
  "mp-server",
  "opentelemetry",
  "opentelemetry-http",

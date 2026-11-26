@@ -16,6 +16,9 @@ mod send_fixture;
 #[path = "support/welcome_acceptance.rs"]
 mod welcome_acceptance;
 
+#[path = "support/envelope_sdk_acceptance.rs"]
+mod envelope_sdk_acceptance;
+
 use std::ops::Deref;
 use std::sync::Arc;
 

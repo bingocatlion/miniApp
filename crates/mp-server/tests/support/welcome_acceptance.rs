@@ -90,7 +90,7 @@ impl DeviceReadyHook for WelcomeHook {
 }
 
 /// Creates a real access credential backed by a persisted refresh authorization.
-async fn issue_test_login(
+pub(super) async fn issue_test_login(
     repository: &DieselAuthRefreshSessionRepository,
     scope: &AuthSessionScope,
 ) -> String {
@@ -133,7 +133,7 @@ async fn issue_test_login(
 }
 
 /// Starts the production WebSocket adapter on a test listener.
-async fn start_socket_server(protocol: Arc<ProtocolServer>) -> actix_test::TestServer {
+pub(super) async fn start_socket_server(protocol: Arc<ProtocolServer>) -> actix_test::TestServer {
     use casbin::CoreApi;
 
     let policy = casbin::DefaultModel::from_str(
