@@ -21,7 +21,7 @@ management-tenant = ["dep:mp-contract"]
 management-ops = ["dep:mp-contract"]
 management = ["management-dev", "management-tenant", "management-ops"]
 # Customer-service / notification conversations (D9): the only feature that links mp-im-protocol.
-im = ["dep:im-protocol", "store"]
+im = ["dep:im-protocol", "dep:send_wrapper", "store"]
 im-group = ["im"]
 # SDK peer-to-peer messaging: kept but off by default (user decision 2026-10-27); implies im.
 p2p = ["im"]
@@ -142,6 +142,7 @@ ring = { workspace = true }
 ureq = "2.10"
 rusqlite = { version = "0.31", features = ["bundled"] }
 redb = "0.20"
+send_wrapper = { version = "0.6", optional = true }
 ed25519-dalek = "2.1"
 x25519-dalek = { version = "2.0", features = ["static_secrets"] }
 iroh = { version = "0.98.2", optional = true }

@@ -1478,7 +1478,7 @@ fn is_persistent_timestamp_invalid(err: &SdkError) -> bool {
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
-mod tests {
+pub(super) mod tests {
     use super::{discard_covered_message_updates, RpcTimeoutChecker, UpdatesSyncManager};
     use crate::errors::{Result as SdkResult, SdkError};
     use crate::group_channel_session::SessionRpcTransport;
@@ -1518,7 +1518,7 @@ mod tests {
         Error(SdkError),
     }
 
-    struct MockRpcTransport {
+    pub(in crate::im::sync::updates) struct MockRpcTransport {
         responses: Mutex<VecDeque<MockRpcResponse>>,
         call_with_response_methods: Mutex<Vec<i32>>,
         call_with_response_payloads: Mutex<Vec<(i32, Vec<u8>)>>,
@@ -1529,7 +1529,7 @@ mod tests {
             Self::with_responses(vec![response])
         }
 
-        fn with_responses(responses: Vec<Vec<u8>>) -> Self {
+        pub(in crate::im::sync::updates) fn with_responses(responses: Vec<Vec<u8>>) -> Self {
             let responses = responses
                 .into_iter()
                 .map(MockRpcResponse::Success)
@@ -1913,7 +1913,7 @@ mod tests {
         }
     }
 
-    fn encode_difference_response_with_message(
+    pub(in crate::im::sync::updates) fn encode_difference_response_with_message(
         peer_user_id: i64,
         message_id: i32,
         text: &str,

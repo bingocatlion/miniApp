@@ -150,6 +150,8 @@ SDK 的 `UpdatesStorage::get_updates_state` 与 `save_updates_state` 使用 `Loc
 
 原生 SQLite 和 WASM 的普通账号差量通过存储批次写入消息、会话、已关闭的缺口及页尾游标。批次内复用现有差量应用器。原生 SQLite 使用写事务及嵌套保存点。WASM 先应用到私有快照，再一次保存并发布。若 PTS 2 写入失败，消息仍不可见，下一次请求仍从 PTS 1 开始。成功提交后，SDK 才推进内存游标并通知监听器。
 
+默认 redb 后端也使用 `UpdatesStorage::try_commit_batch`。差量应用器在一个写事务中依次读写消息、会话、历史缺口及账号游标，批内的查询可以读取本批写入的数据。例如新消息已写入、读取会话时报解码错误时，整个事务回滚。重试成功并重开数据库后，可以同时读取该消息和它的页尾游标。
+
 WebSocket 推送桥使用 `PushNotification.app_id` 选择宿主，缺省值沿用 `server.default_app_id`。例如账号 42 在两个宿主使用同一设备时，宿主 9 的 `PtsUpdate` 只广播到宿主 9 的该账号连接。设备定向事件还匹配设备号。各连接通过自己的推送闸门接收帧，同一宿主同一设备的合格连接共享一个可由 `messages.msgsAck` 确认的投递 ID。
 
 ## 6. 内容审核钩子

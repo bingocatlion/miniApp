@@ -5305,6 +5305,7 @@ dependencies = [
  "rexie",
  "ring",
  "rusqlite",
+ "send_wrapper",
  "serde",
  "serde-wasm-bindgen",
  "serde_json",

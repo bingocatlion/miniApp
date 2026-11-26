@@ -6,13 +6,18 @@
 //! - 自动派生 `<redb_path>.updates.sqlite` 作为可选 sidecar（仅兜底/兼容路径）
 //! - 主要能力优先走 Redb 原生表；`":memory:"` 配置映射到临时 Redb 文件
 
-use super::storage::{Result, UpdatesStorage};
+use super::storage::{Result, UpdatesStorage, UpdatesWriteBatch};
 use super::types::*;
 use async_trait::async_trait;
-use redb::{Database, ReadableTable, TableDefinition};
+use futures::FutureExt;
+use redb::{Database, TableDefinition, WriteTransaction};
+use send_wrapper::SendWrapper;
 use serde::{de::DeserializeOwned, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+
+mod transaction;
+use transaction::DatabaseAccess;
 
 const REDB_UPDATES_STATE_TABLE: TableDefinition<i64, &[u8]> =
     TableDefinition::new("updates_state_v1");
@@ -48,14 +53,19 @@ pub fn derive_updates_sidecar_sqlite_path(redb_path: &str) -> String {
 /// Redb 模式下的 Updates 存储。
 ///
 /// 当前实现优先使用 Redb 原生表；sidecar SQLite 仅保留兼容入口（正常路径不依赖）。
-pub struct RedbUpdatesStorage {
+pub type RedbUpdatesStorage = RedbUpdatesStorageScope<'static, 'static>;
+
+/// The storage operations shared by the public store and its private transaction view.
+#[doc(hidden)]
+pub struct RedbUpdatesStorageScope<'batch, 'db: 'batch> {
     db: Arc<Database>,
     redb_path: String,
     sidecar_sqlite_path: String,
     app_id: i64,
+    batch: Option<&'batch SendWrapper<WriteTransaction<'db>>>,
 }
 
-impl RedbUpdatesStorage {
+impl<'batch, 'db: 'batch> RedbUpdatesStorageScope<'batch, 'db> {
     fn in_memory_redb_path(app_id: i64) -> String {
         let ts_nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -147,6 +157,7 @@ impl RedbUpdatesStorage {
             redb_path: redb_path.to_string(),
             sidecar_sqlite_path,
             app_id,
+            batch: None,
         })
     }
 
@@ -366,8 +377,12 @@ impl RedbUpdatesStorage {
         Some((app_id, update_id))
     }
 
-    fn db_ref(&self) -> &Database {
-        &self.db
+    /// Gets transaction access for the current store view.
+    fn db_ref(&self) -> DatabaseAccess<'_, 'db> {
+        DatabaseAccess {
+            database: &self.db,
+            batch: self.batch,
+        }
     }
 
     fn storage_files_size_bytes(&self) -> Result<u64> {
@@ -543,7 +558,38 @@ fn pending_update_type_name(update_type: PendingUpdateType) -> &'static str {
 }
 
 #[async_trait]
-impl UpdatesStorage for RedbUpdatesStorage {
+impl UpdatesStorage for RedbUpdatesStorageScope<'_, '_> {
+    /// Executes the store-local operations on a single writer before one durable commit.
+    async fn try_commit_batch(&self, batch: &mut dyn UpdatesWriteBatch) -> Result<bool> {
+        if self.batch.is_some() {
+            return Err(redb_err("nested redb updates batch".into()));
+        }
+        let writer = SendWrapper::new(
+            self.db
+                .begin_write()
+                .map_err(|error| redb_err(format!("failed to begin updates batch: {error}")))?,
+        );
+        {
+            let scoped = RedbUpdatesStorageScope {
+                db: self.db.clone(),
+                redb_path: self.redb_path.clone(),
+                sidecar_sqlite_path: self.sidecar_sqlite_path.clone(),
+                app_id: self.app_id,
+                batch: Some(&writer),
+            };
+            // redb owns a thread-bound writer. Drop any future that tries to suspend.
+            batch.apply(&scoped).now_or_never().ok_or_else(|| {
+                redb_err("redb updates batch suspended before committing".into())
+            })??;
+        }
+        writer
+            .take()
+            .commit()
+            .map_err(|error| redb_err(format!("failed to commit updates batch: {error}")))?;
+        tracing::debug!(app_id = self.app_id, "committed redb updates batch");
+        Ok(true)
+    }
+
     fn app_id(&self) -> i64 {
         self.app_id
     }
@@ -2997,11 +3043,87 @@ fn close_media_holes(holes: &mut Vec<MediaHole>, min_id: i64, max_id: i64) {
 mod tests {
     use super::*;
     use crate::updates::storage::UpdatesStorage;
+    use crate::updates::sync_manager::tests::{
+        encode_difference_response_with_message, MockRpcTransport,
+    };
     use crate::updates::types::{
         LocalChannel, LocalChat, LocalContact, LocalDialog, LocalMessage, LocalUpdatesState,
         LocalUser, PendingRequestStatus, PendingUpdate, PendingUpdateType, UserStatus,
     };
     use tempfile::tempdir;
+
+    /// Exercises the SDK difference path against a real redb decode error after a message write.
+    #[tokio::test]
+    async fn should_rollback_a_redb_difference_when_a_later_read_fails() {
+        use crate::updates::{UpdatesConfig, UpdatesSyncManager};
+
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("updates.redb");
+        let path = path.to_str().unwrap();
+        let app_id = 91;
+        let storage = Arc::new(RedbUpdatesStorage::open_with_app_id(path, app_id).unwrap());
+        storage
+            .save_updates_state(&LocalUpdatesState {
+                app_id,
+                pts: 1,
+                date: 122,
+                seq: 6,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        storage.create_first_holes(1, 8801, 602).await.unwrap();
+        let dialog_key = storage.dialog_key(1, 8801);
+        let write = storage.db_ref().begin_write().unwrap();
+        write
+            .open_table(REDB_DIALOGS_TABLE)
+            .unwrap()
+            .insert(dialog_key.as_str(), &[0_u8][..])
+            .unwrap();
+        write.commit().unwrap();
+        let page = encode_difference_response_with_message(8801, 601, "welcome", 2, 0, 123, 7);
+        let rpc = Arc::new(MockRpcTransport::with_responses(vec![page.clone(), page]));
+        let manager = UpdatesSyncManager::new(
+            storage.clone(),
+            rpc,
+            UpdatesConfig {
+                reconnect_get_difference: false,
+                ..Default::default()
+            },
+        );
+        manager.initialize().await.unwrap();
+
+        let error = manager.trigger_get_difference().await.unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("failed to deserialize redb value"),
+            "{error}"
+        );
+        assert!(!storage.message_exists(1, 8801, 601).await.unwrap());
+        assert_eq!(storage.get_updates_state().await.unwrap().pts, 1);
+        assert_eq!(manager.state_snapshot().pts, 1);
+        assert_eq!(storage.get_holes(1, 8801).await.unwrap()[0].hole_end, 601);
+
+        let repair = storage.db_ref().begin_write().unwrap();
+        repair
+            .open_table(REDB_DIALOGS_TABLE)
+            .unwrap()
+            .remove(dialog_key.as_str())
+            .unwrap();
+        repair.commit().unwrap();
+        let summary = manager.trigger_get_difference_with_summary().await.unwrap();
+        assert_eq!(summary.new_messages_applied, 1);
+        drop(manager);
+        drop(storage);
+
+        let reopened = RedbUpdatesStorage::open_with_app_id(path, app_id).unwrap();
+        assert_eq!(reopened.get_updates_state().await.unwrap().pts, 2);
+        assert!(reopened.message_exists(1, 8801, 601).await.unwrap());
+        let dialog = reopened.get_dialog(1, 8801).await.unwrap().unwrap();
+        assert_eq!((dialog.top_message, dialog.unread_count), (601, 1));
+        assert_eq!(reopened.get_holes(1, 8801).await.unwrap()[0].hole_end, 600);
+    }
 
     fn sample_dialog(
         peer_type: i32,
