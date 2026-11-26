@@ -71,6 +71,7 @@ impl UpdatesGetStateHandler {
         use crate::repository::RepositoryError;
 
         let scope = auth_session_scope_from_context(context)?;
+        context.open_envelope_sync_gate()?;
         let pool = self
             .envelope_pool
             .as_ref()
@@ -212,8 +213,9 @@ impl UpdatesGetDifferenceHandler {
     ) -> ProtocolResult<UpdatesGetDifferenceResponse> {
         use crate::messaging::auth_handlers::auth_session_scope_from_context;
         use crate::repository::diesel_impl::envelope_difference::{
-            read_envelope_difference, EnvelopeDifferenceLimits,
+            read_envelope_difference, EnvelopeDifferenceLimits, EnvelopeDifferenceRead,
         };
+        use crate::repository::diesel_impl::envelope_sync::has_sync_baseline;
         use crate::repository::RepositoryError;
 
         let scope = auth_session_scope_from_context(context)?;
@@ -234,14 +236,7 @@ impl UpdatesGetDifferenceHandler {
             .as_ref()
             .ok_or_else(envelope_unavailable)?;
         let mut conn = pool.get().map_err(|_| envelope_unavailable())?;
-        let difference = read_envelope_difference(
-            &mut conn,
-            &scope,
-            from,
-            limits,
-            &self.updates_manager.config(),
-        )
-        .map_err(|error| match error {
+        let map_error = |error| match error {
             RepositoryError::Validation(reason)
                 if matches!(
                     reason.as_str(),
@@ -260,7 +255,21 @@ impl UpdatesGetDifferenceHandler {
                 }
             }
             _ => envelope_unavailable(),
-        })?;
+        };
+        let difference = if has_sync_baseline(&mut conn, &scope).map_err(map_error)? {
+            // The repeatable-read snapshot must begin after live delivery is eligible.
+            context.open_envelope_sync_gate()?;
+            read_envelope_difference(
+                &mut conn,
+                &scope,
+                from,
+                limits,
+                &self.updates_manager.config(),
+            )
+            .map_err(map_error)?
+        } else {
+            EnvelopeDifferenceRead::BaselineRequired
+        };
         let response = super::envelope_difference_response::compose(
             difference,
             from,

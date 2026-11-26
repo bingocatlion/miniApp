@@ -12,7 +12,7 @@
 //! - 13.8: Disconnect oldest device when max limit reached
 
 use crate::lock::RwLock;
-use crate::rpc_context::EnvelopeDifferenceLock;
+use crate::rpc_context::EnvelopeConnectionSync;
 use crate::server::{
     ConnectionRole, DeviceContext, DeviceRegistry, SharedConnection, UserRegistry,
 };
@@ -82,7 +82,7 @@ pub struct ConnectionContext {
     pub last_activity: Instant,
     negotiated_message_envelope_v2: bool,
     delivered_inbox_qts: Arc<AtomicI64>,
-    envelope_difference_lock: EnvelopeDifferenceLock,
+    envelope_connection_sync: EnvelopeConnectionSync,
 }
 
 /// Copyable connection metadata for local routing and future cluster indexes.
@@ -121,7 +121,7 @@ impl ConnectionContext {
             last_activity: context.last_activity,
             negotiated_message_envelope_v2: false,
             delivered_inbox_qts: Arc::new(AtomicI64::new(INBOX_UNDELIVERED)),
-            envelope_difference_lock: EnvelopeDifferenceLock::default(),
+            envelope_connection_sync: EnvelopeConnectionSync::default(),
         }
     }
 
@@ -132,10 +132,17 @@ impl ConnectionContext {
             && self.tenant_id.is_some()
     }
 
-    /// Shares this connection's difference slot only after authenticated v2 negotiation.
-    pub(super) fn envelope_difference_lock(&self) -> Option<EnvelopeDifferenceLock> {
+    /// Shares this connection's sync state only after authenticated v2 negotiation.
+    pub(super) fn envelope_connection_sync(&self) -> Option<EnvelopeConnectionSync> {
         self.message_envelope_v2()
-            .then(|| self.envelope_difference_lock.clone())
+            .then(|| self.envelope_connection_sync.clone())
+    }
+
+    /// Checks whether this connection can receive newly produced business updates.
+    pub fn accepts_updates(&self) -> bool {
+        self.role.accepts_updates()
+            && (!self.negotiated_message_envelope_v2
+                || self.envelope_connection_sync.push_gate_open())
     }
 
     /// Returns the highest device inbox position delivered on this connection.
@@ -585,7 +592,7 @@ impl OnlineDeviceRegistry {
             .unwrap_or_default();
         self.connection_contexts_for_ids(ids)
             .into_iter()
-            .filter(|context| context.role.accepts_updates())
+            .filter(ConnectionContext::accepts_updates)
             .collect()
     }
 
@@ -613,7 +620,7 @@ impl OnlineDeviceRegistry {
             .unwrap_or_default();
         self.connection_contexts_for_ids(ids)
             .into_iter()
-            .filter(|context| context.role.accepts_updates())
+            .filter(ConnectionContext::accepts_updates)
             .collect()
     }
 

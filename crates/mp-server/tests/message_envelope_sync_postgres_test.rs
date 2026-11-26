@@ -1080,7 +1080,7 @@ async fn v2_difference_rejects_overlaps_only_on_the_same_connection() {
         .unwrap();
     let first = dispatch(connection, 31, request(1, valid.clone()));
     assert!(
-        wait_for_envelope_baseline_readers(&mut monitor, 1).await,
+        wait_for_envelope_readers(&mut monitor, "ab_im.im_sync_sessions", 1).await,
         "first difference must be waiting in PostgreSQL"
     );
     let direct_server = Arc::clone(&server);
@@ -1132,7 +1132,7 @@ async fn v2_difference_rejects_overlaps_only_on_the_same_connection() {
     }
     let other = dispatch(sibling_connection, 32, request(5, valid.clone()));
     assert!(
-        wait_for_envelope_baseline_readers(&mut monitor, 2).await,
+        wait_for_envelope_readers(&mut monitor, "ab_im.im_sync_sessions", 2).await,
         "sibling must enter storage independently"
     );
     conn.batch_execute("ROLLBACK").unwrap();
@@ -1147,11 +1147,14 @@ async fn v2_difference_rejects_overlaps_only_on_the_same_connection() {
     );
 }
 
-/// Observes blocked baseline reads without taking a relation lock on the fixture.
-async fn wait_for_envelope_baseline_readers(conn: &mut PgConnection, expected: i64) -> bool {
+/// Observes blocked synchronization reads without taking a relation lock on the fixture.
+async fn wait_for_envelope_readers(conn: &mut PgConnection, relation: &str, expected: i64) -> bool {
     use std::time::Duration;
 
-    use diesel::{sql_types::BigInt, QueryableByName, RunQueryDsl};
+    use diesel::{
+        sql_types::{BigInt, Text},
+        QueryableByName, RunQueryDsl,
+    };
 
     #[derive(QueryableByName)]
     struct PendingReads {
@@ -1164,9 +1167,10 @@ async fn wait_for_envelope_baseline_readers(conn: &mut PgConnection, expected: i
             let waits = diesel::sql_query(
                 "SELECT count(*) AS total FROM pg_locks
                  WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())
-                   AND relation = 'ab_im.im_sync_sessions'::regclass
+                   AND relation = to_regclass($1)
                    AND mode = 'AccessShareLock' AND NOT granted",
             )
+            .bind::<Text, _>(relation)
             .get_result::<PendingReads>(conn)
             .unwrap();
             if waits.total == expected {
@@ -1322,6 +1326,214 @@ async fn v2_sync_refreshes_only_the_active_authorization_once_per_hour() {
     );
 }
 
+/// Proves that posts made during synchronization are either pushed or included in a fresh snapshot.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn v2_push_gate_opens_after_baseline_check_and_before_the_cursor_snapshot() {
+    use im_protocol::protocol::{
+        api_response, uk_updates, ApiMethodId, ApiRequest, UkUpdates, UpdatesGetDifferenceRequest,
+        UpdatesGetDifferenceResponse, UpdatesTooLongCtor,
+    };
+    use im_protocol::server::ConnectionRole;
+    use mp_server::messaging::{
+        update_state::UpdateStateManager,
+        updates_handlers::{UpdatesGetDifferenceHandler, UpdatesGetStateHandler},
+    };
+    use mp_server::updates::manager::UpdatesManager;
+
+    let client_key = [0x56; 32];
+    let device_id = im_protocol::wire2::device_id_for_static_key(
+        &im_protocol::wire2::keys::x25519_public(&client_key),
+    );
+    let (url, tenant_id, _) = first_sync_fixture("envelope_push_gate", device_id);
+    let mut heads = PgConnection::establish(&url).unwrap();
+    let mut baseline = PgConnection::establish(&url).unwrap();
+    let mut monitor = PgConnection::establish(&url).unwrap();
+    let scope = AuthSessionScope {
+        tenant_id,
+        app_id: 7,
+        user_id: 10,
+        device_id,
+        protocol_session_id: 51,
+        auth_session_id: Uuid::now_v7(),
+    };
+    let resumed = AuthSessionScope {
+        protocol_session_id: 52,
+        ..scope.clone()
+    };
+    let new_login = AuthSessionScope {
+        protocol_session_id: 53,
+        auth_session_id: Uuid::now_v7(),
+        ..scope.clone()
+    };
+    let legacy = AuthSessionScope {
+        protocol_session_id: 54,
+        ..scope.clone()
+    };
+    let pool = envelope_test_pool(&url);
+    let manager = Arc::new(UpdatesManager::in_memory_legacy(Arc::new(
+        UpdateStateManager::new(),
+    )));
+    let mut server = envelope_test_server();
+    server.rpc_server_mut().register_handler(Box::new(
+        UpdatesGetStateHandler::new(manager.clone()).with_envelope_pool(pool.clone()),
+    ));
+    server.rpc_server_mut().register_handler(Box::new(
+        UpdatesGetDifferenceHandler::new(manager).with_envelope_pool(pool),
+    ));
+    let initial_id = "gate-initial";
+    let resumed_id = "gate-resume";
+    let pending_id = "gate-new-login";
+    let legacy_id = "gate-legacy";
+    let mut sinks = Vec::new();
+    for (scope, connection, v2) in [
+        (&scope, initial_id, true),
+        (&resumed, resumed_id, true),
+        (&new_login, pending_id, true),
+        (&legacy, legacy_id, false),
+    ] {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        bind_envelope_test_transport(
+            &server,
+            scope,
+            GetStateTestConnection(connection, Some(tx)),
+            client_key,
+            v2,
+        )
+        .await;
+        server
+            .online_registry()
+            .mark_connection_role(connection, ConnectionRole::Normal)
+            .unwrap();
+        sinks.push(rx);
+    }
+    let [mut initial_frames, mut resumed_frames, mut pending_frames, mut legacy_frames] =
+        sinks.try_into().unwrap();
+    let server = Arc::new(server);
+    let update = UkUpdates {
+        kind: Some(uk_updates::Kind::UpdatesTooLong(UpdatesTooLongCtor {})),
+    };
+    let push = |connection| server.send_update_to_connection(10, connection, update.clone());
+    assert!(
+        push(initial_id).await.is_err(),
+        "authenticated normal v2 link accepted push before sync"
+    );
+    assert!(push(legacy_id).await.is_ok());
+    assert!(legacy_frames.try_recv().is_ok());
+    assert_eq!(
+        server
+            .broadcast_update_to_user_for_app(10, 7, update.clone())
+            .await
+            .unwrap(),
+        1
+    );
+    assert!(legacy_frames.try_recv().is_ok());
+    server
+        .send_update_to_device(10, device_id, update.clone())
+        .await
+        .unwrap();
+    assert!(legacy_frames.try_recv().is_ok());
+    assert!(
+        initial_frames.try_recv().is_err()
+            && resumed_frames.try_recv().is_err()
+            && pending_frames.try_recv().is_err()
+    );
+
+    let high = 1_i64 << 32;
+    let difference = ApiRequest {
+        request_id: 2,
+        app_id: 7,
+        method_id: ApiMethodId::ApiUpdatesGetdifference as i32,
+        params: UpdatesGetDifferenceRequest {
+            from_state: Some(SyncState {
+                pts: high + 33,
+                seq: high + 28,
+                qts: high + 24,
+                date: 1,
+            }),
+            ..Default::default()
+        }
+        .encode_to_vec(),
+        ..Default::default()
+    };
+    let denied = server
+        .dispatch_connection_request(pending_id, device_id, 53, difference.clone())
+        .await;
+    assert!(matches!(denied.result, Some(api_response::Result::Error(error)) if error.code == 428));
+    assert!(push(pending_id).await.is_err());
+
+    let dispatch = |connection, session, request| {
+        let server = Arc::clone(&server);
+        tokio::spawn(async move {
+            server
+                .dispatch_connection_request(connection, device_id, session, request)
+                .await
+        })
+    };
+    let lock_heads = "BEGIN; LOCK TABLE ab_im.im_state_counters IN ACCESS EXCLUSIVE MODE";
+    heads.batch_execute(lock_heads).unwrap();
+    let first = dispatch(
+        initial_id,
+        51,
+        ApiRequest {
+            request_id: 1,
+            app_id: 7,
+            method_id: ApiMethodId::ApiUpdatesGetstate as i32,
+            ..Default::default()
+        },
+    );
+    assert!(wait_for_envelope_readers(&mut monitor, "ab_im.im_state_counters", 1).await);
+    assert!(
+        push(initial_id).await.is_ok(),
+        "getState had not opened the push gate before storage"
+    );
+    assert!(initial_frames.try_recv().is_ok());
+    assert!(
+        push(resumed_id).await.is_err(),
+        "another link inherited its sibling's open gate"
+    );
+    heads.batch_execute("ROLLBACK").unwrap();
+    assert!(first.await.unwrap().success);
+
+    baseline
+        .batch_execute("BEGIN; LOCK TABLE ab_im.im_sync_sessions IN ACCESS EXCLUSIVE MODE")
+        .unwrap();
+    heads.batch_execute(lock_heads).unwrap();
+    let continuation = dispatch(resumed_id, 52, difference);
+    assert!(wait_for_envelope_readers(&mut monitor, "ab_im.im_sync_sessions", 1).await);
+    assert!(
+        push(resumed_id).await.is_err(),
+        "getDifference opened before verifying the login's baseline"
+    );
+    baseline.batch_execute(&format!(
+        "UPDATE ab_im.im_device_qts SET last_qts = {high} + 25
+         WHERE tenant_id = '{tenant_id}' AND app_id = 7 AND user_id = 10 AND device_id = {device_id};
+         INSERT INTO ab_im.im_qts_entries (tenant_id, app_id, user_id, device_id, qts, kind, gap, date_ms, expires_at)
+         VALUES ('{tenant_id}', 7, 10, {device_id}, {high} + 25, 3, decode('0801', 'hex'), 103, now() + interval '1 day');
+         COMMIT;"
+    )).unwrap();
+    assert!(wait_for_envelope_readers(&mut monitor, "ab_im.im_state_counters", 1).await);
+    assert!(
+        push(resumed_id).await.is_ok(),
+        "getDifference had not opened the gate before capturing heads"
+    );
+    assert!(resumed_frames.try_recv().is_ok());
+    assert!(push(pending_id).await.is_err());
+    heads.batch_execute("ROLLBACK").unwrap();
+    let response = continuation.await.unwrap();
+    let Some(api_response::Result::Data(bytes)) = response.result else {
+        panic!("difference failed: {response:?}");
+    };
+    let state = UpdatesGetDifferenceResponse::decode(bytes.as_slice())
+        .unwrap()
+        .sync_state
+        .unwrap();
+    assert_eq!(
+        state.qts,
+        high + 25,
+        "update committed before opening was lost from the snapshot"
+    );
+}
+
 /// Opens the test pool as the restricted IM application role.
 fn envelope_test_pool(url: &str) -> mp_server::db::DbPool {
     use diesel::r2d2::{ConnectionManager, Pool};
@@ -1366,6 +1578,24 @@ async fn bind_envelope_test_connection(
     client_key: [u8; 32],
     v2: bool,
 ) {
+    bind_envelope_test_transport(
+        server,
+        scope,
+        GetStateTestConnection(connection_id, None),
+        client_key,
+        v2,
+    )
+    .await;
+}
+
+/// Binds the Noise fixture with a selectable transport for capturing sealed pushes.
+async fn bind_envelope_test_transport(
+    server: &im_protocol::server::MessageServer<im_protocol::server::InMemoryServerStorage>,
+    scope: &AuthSessionScope,
+    transport: GetStateTestConnection,
+    client_key: [u8; 32],
+    v2: bool,
+) {
     use im_protocol::wire2::control::{ClientAuth, ClientOffer, MESSAGE_ENVELOPE_V2};
     use im_protocol::wire2::{
         ClientEndpoint, ClientHandshakeConfig, SealingConnection, TransportKind,
@@ -1397,10 +1627,9 @@ async fn bind_envelope_test_connection(
     let (_, response) = endpoint.on_frame(&init, now).unwrap();
     let (_, finish) = client.on_frame(&response[0]).unwrap();
     endpoint.on_frame(&finish[0], now).unwrap();
-    let sink = SealingConnection::new(
-        GetStateTestConnection(connection_id),
-        endpoint.session().unwrap(),
-    );
+    let connection_id = transport.0;
+    let session = endpoint.session().unwrap();
+    let sink = SealingConnection::new(transport, session.clone());
     server
         .register_device_connection(scope.device_id, sink)
         .await
@@ -1417,15 +1646,27 @@ async fn bind_envelope_test_connection(
             scope.tenant_id.to_string(),
         )
         .unwrap();
+    session.set_authenticated(true);
 }
 
 /// Bearer used by the test's actual Noise session and authenticated request dispatcher.
-struct GetStateTestConnection(&'static str);
+struct GetStateTestConnection(
+    &'static str,
+    Option<tokio::sync::mpsc::UnboundedSender<Vec<u8>>>,
+);
 
 #[async_trait::async_trait]
 impl im_protocol::transport::Connection for GetStateTestConnection {
-    async fn send(&mut self, _data: &[u8]) -> im_protocol::error::ProtocolResult<()> {
-        unreachable!("getState has no unsolicited pushes in this fixture")
+    async fn send(&mut self, data: &[u8]) -> im_protocol::error::ProtocolResult<()> {
+        self.1
+            .as_ref()
+            .expect("fixture was not configured to capture pushes")
+            .send(data.to_vec())
+            .map_err(|_| {
+                im_protocol::error::ProtocolError::InternalError(
+                    "test push receiver closed".to_owned(),
+                )
+            })
     }
 
     async fn receive(&mut self) -> im_protocol::error::ProtocolResult<Vec<u8>> {
