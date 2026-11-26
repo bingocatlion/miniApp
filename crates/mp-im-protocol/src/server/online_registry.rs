@@ -17,6 +17,7 @@ use crate::server::{
     ConnectionRole, DeviceContext, DeviceRegistry, SharedConnection, UserRegistry,
 };
 use crate::time::Instant;
+use crate::wire2::resume::ResumeGate;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
@@ -143,6 +144,19 @@ impl ConnectionContext {
         self.role.accepts_updates()
             && (!self.negotiated_message_envelope_v2
                 || self.envelope_connection_sync.push_gate_open())
+    }
+
+    /// Captures the detached v2 role and push permission without copying delivery positions.
+    pub fn resume_gate(&self) -> ResumeGate {
+        match self.role {
+            ConnectionRole::FileTransferOnly => ResumeGate::FileTransferOnly,
+            ConnectionRole::Normal
+                if self.message_envelope_v2() && self.envelope_connection_sync.push_gate_open() =>
+            {
+                ResumeGate::Synchronized
+            }
+            _ => ResumeGate::Pending,
+        }
     }
 
     /// Returns the highest device inbox position delivered on this connection.
@@ -489,6 +503,22 @@ impl OnlineDeviceRegistry {
         }
         context.role = role;
         Ok(context.role)
+    }
+
+    /// Installs a redeemed gate on the freshly bound, negotiated connection before its first request.
+    pub fn restore_resume_gate(&self, connection_id: &str, gate: ResumeGate) -> bool {
+        let mut contexts = self.connection_contexts.write();
+        let Some(context) = contexts.get_mut(connection_id) else {
+            return false;
+        };
+        if context.role != ConnectionRole::Pending || !context.message_envelope_v2() {
+            return false;
+        }
+        context.role = gate.into();
+        if gate == ResumeGate::Synchronized {
+            context.envelope_connection_sync.open_push_gate();
+        }
+        true
     }
 
     /// Selects a pending connection's RPC role and returns its authoritative current role.

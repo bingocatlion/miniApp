@@ -23,9 +23,9 @@ use crate::wire2::auth::{
 };
 use crate::wire2::control::{
     error_code, session_state, AuthenticateRequest, AuthenticateResponse, ClientAuth, SessionState,
-    Status,
+    Status, MESSAGE_ENVELOPE_V2,
 };
-use crate::wire2::resume::{ResumeRejection, ResumeStore};
+use crate::wire2::resume::{Redeemed, ResumeGate, ResumeRejection, ResumeStore};
 use crate::wire2::{SessionHandle, WireResult};
 use std::future::Future;
 use std::pin::Pin;
@@ -80,6 +80,8 @@ pub struct AuthStep {
     pub identity: Option<AuthenticatedIdentity>,
     /// Whether the channel was resumed (pushes replayed).
     pub resumed: bool,
+    /// The verified v2 gate to restore on this new connection after resume.
+    pub resume_gate: Option<ResumeGate>,
     /// Why a presented credential was not accepted (logged by the adapter; already reported to the client).
     pub rejection: Option<Status>,
 }
@@ -142,15 +144,22 @@ impl Wire2SessionAuth {
         // frames are sealed in send (= nonce) order as decisions are taken
         let mut frames = Vec::new();
         if !auth.resume_token.is_empty() {
-            let resumed = match self.try_resume(facts, auth).await {
-                Ok((identity, push)) => match push.replay_from(auth.last_acked_push_seq) {
-                    Some(replay_from) => Ok((identity, push, replay_from)),
+            let resumed = match self.try_resume(facts, auth, session).await {
+                Ok(redeemed) => match redeemed.push.replay_from(auth.last_acked_push_seq) {
+                    Some(replay_from) => Ok((redeemed, replay_from)),
                     None => Err(ResumeRejection::Unknown),
                 },
                 Err(reason) => Err(reason),
             };
             match resumed {
-                Ok((identity, push, replay_from)) => {
+                Ok((
+                    Redeemed {
+                        identity,
+                        push,
+                        gate,
+                    },
+                    replay_from,
+                )) => {
                     // SESSION(RESUMED) precedes the replayed PUSHes on the wire (sealing order = nonce order)
                     let body = self.authenticated_body(facts, &identity, replay_from);
                     frames.extend(session.seal(&session_message(session_state::RESUMED, &body))?);
@@ -170,6 +179,7 @@ impl Wire2SessionAuth {
                         frames,
                         identity: Some(identity),
                         resumed: true,
+                        resume_gate: gate,
                         rejection: None,
                     });
                 }
@@ -215,6 +225,7 @@ impl Wire2SessionAuth {
             frames,
             identity: None,
             resumed: false,
+            resume_gate: None,
             rejection,
         })
     }
@@ -223,7 +234,8 @@ impl Wire2SessionAuth {
         &self,
         facts: ChannelFacts<'_>,
         auth: &ClientAuth,
-    ) -> Result<(AuthenticatedIdentity, crate::wire2::PushResumeState), ResumeRejection> {
+        session: &SessionHandle,
+    ) -> Result<Redeemed<AuthenticatedIdentity>, ResumeRejection> {
         let redeemed = self.resume.redeem(
             &auth.resume_token,
             facts.app_ref,
@@ -233,11 +245,21 @@ impl Wire2SessionAuth {
         if check_device_binding(redeemed.identity.device_id, facts.client_static).is_err() {
             return Err(ResumeRejection::BindingMismatch);
         }
+        if redeemed.gate.is_some() != session.has_capability(MESSAGE_ENVELOPE_V2) {
+            return Err(ResumeRejection::BindingMismatch);
+        }
+        if matches!(
+            redeemed.gate,
+            Some(ResumeGate::Pending | ResumeGate::FileTransferOnly)
+        ) && (!redeemed.push.unacked.is_empty() || !redeemed.push.buffered.is_empty())
+        {
+            return Err(ResumeRejection::BindingMismatch);
+        }
         if let Err(status) = self.authenticator.revalidate(&redeemed.identity).await {
             tracing::info!(connection_id = facts.connection_id, reason = %status.safe_message, "resumed identity no longer valid");
             return Err(ResumeRejection::Unknown);
         }
-        Ok((redeemed.identity, redeemed.push))
+        Ok(redeemed)
     }
 
     async fn verify(
@@ -297,6 +319,7 @@ impl Wire2SessionAuth {
             frames: seal_all(session, &messages)?,
             identity: Some(identity),
             resumed: false,
+            resume_gate: None,
             rejection: None,
         })
     }
@@ -318,6 +341,7 @@ impl Wire2SessionAuth {
                     frames,
                     identity: current.cloned(),
                     resumed: false,
+                    resume_gate: None,
                     rejection: Some(status),
                 });
             }
@@ -335,6 +359,7 @@ impl Wire2SessionAuth {
                     frames,
                     identity: Some(bound.clone()),
                     resumed: false,
+                    resume_gate: None,
                     rejection: Some(status),
                 });
             }
@@ -353,10 +378,21 @@ impl Wire2SessionAuth {
 
     /// The connection closed: keep its push state behind its resume token for the TTL.
     pub fn detach(&self, connection_id: &str, session: &SessionHandle) -> bool {
+        self.detach_with_gate(connection_id, session, ResumeGate::Pending)
+    }
+
+    /// Detaches a bound connection with the role and live-delivery state saved at close.
+    pub fn detach_with_gate(
+        &self,
+        connection_id: &str,
+        session: &SessionHandle,
+        gate: ResumeGate,
+    ) -> bool {
         let push = session.session.lock().push_resume_state();
-        let detached = self
-            .resume
-            .detach(connection_id, push, crate::time::Instant::now());
+        let gate = session.has_capability(MESSAGE_ENVELOPE_V2).then_some(gate);
+        let detached =
+            self.resume
+                .detach_with_gate(connection_id, push, gate, crate::time::Instant::now());
         self.resume.purge_expired(crate::time::Instant::now());
         detached
     }
@@ -451,20 +487,35 @@ mod tests {
         client_key: [u8; 32],
         auth: ClientAuth,
     ) -> (ClientEndpoint, SessionHandle, ClientAuth, [u8; 32]) {
+        connect_with_capabilities(client_key, auth, Vec::new())
+    }
+
+    /// Connects using a client and server that both support the requested capabilities.
+    fn connect_with_capabilities(
+        client_key: [u8; 32],
+        auth: ClientAuth,
+        capabilities: Vec<String>,
+    ) -> (ClientEndpoint, SessionHandle, ClientAuth, [u8; 32]) {
         let cfg = ClientHandshakeConfig {
             server_key: PinnedServerKey::from_public(x25519_public(&SERVER)),
             app_ref: "app_auth_test".into(),
             client_build: "session-auth-tests".into(),
             transport: TransportKind::Wss,
             client_static_private: client_key,
-            offer: ClientOffer::default(),
+            offer: ClientOffer {
+                capabilities: capabilities.clone(),
+                ..ClientOffer::default()
+            },
             rekey: RekeyPolicy::default(),
         };
         let (mut c, init) = ClientEndpoint::connect(cfg, auth).unwrap();
         let keys = Arc::new(ServerKeySet::single_active(SERVER, NOW - 1));
         let mut s = ServerEndpoint::new(
             keys,
-            Arc::new(DefaultAcceptPolicy::default()),
+            Arc::new(DefaultAcceptPolicy {
+                capabilities,
+                ..DefaultAcceptPolicy::default()
+            }),
             TransportKind::Wss,
             RekeyPolicy::default(),
         );
@@ -685,6 +736,67 @@ mod tests {
             DEVICE_KEY_MISMATCH
         );
         assert!(!session2.session.lock().is_authenticated());
+    }
+
+    /// Rejects resuming across v2 negotiation modes and permits fresh access-token authentication.
+    #[tokio::test]
+    async fn resume_requires_the_same_envelope_mode() {
+        for was_v2 in [false, true] {
+            let capabilities = vec![MESSAGE_ENVELOPE_V2.to_owned()];
+            let access_token = token_for(42, &CLIENT);
+            let orchestrator = orchestrator(vec![]);
+            let (mut old_client, old_session, auth, key) = connect_with_capabilities(
+                CLIENT,
+                ClientAuth {
+                    access_token: access_token.clone(),
+                    ..ClientAuth::default()
+                },
+                if was_v2 {
+                    capabilities.clone()
+                } else {
+                    Vec::new()
+                },
+            );
+            let step = orchestrator
+                .on_established(facts("old", &key), &auth, &old_session)
+                .await
+                .unwrap();
+            let resume_token = sessions(&open_all(&mut old_client, &step.frames))[0]
+                .1
+                .resume_token
+                .clone();
+            assert!(orchestrator.detach_with_gate(
+                "old",
+                &old_session,
+                ResumeGate::FileTransferOnly
+            ));
+
+            let (mut new_client, new_session, auth, key) = connect_with_capabilities(
+                CLIENT,
+                ClientAuth {
+                    access_token,
+                    resume_token,
+                    ..ClientAuth::default()
+                },
+                if was_v2 { Vec::new() } else { capabilities },
+            );
+            let step = orchestrator
+                .on_established(facts("new", &key), &auth, &new_session)
+                .await
+                .unwrap();
+            assert!(!step.resumed);
+            assert_eq!(step.resume_gate, None);
+            assert_eq!(step.identity.unwrap().user_id, 42);
+            let messages = open_all(&mut new_client, &step.frames);
+            let states = sessions(&messages);
+            assert_eq!(
+                states[0].1.reason.as_ref().unwrap().safe_message,
+                "RESUME_BINDING_MISMATCH"
+            );
+            assert_eq!(states[0].0, session_state::RESUME_REJECTED);
+            assert_eq!(states[1].0, session_state::AUTHENTICATED);
+            assert_eq!(states.len(), 2);
+        }
     }
 
     #[tokio::test]

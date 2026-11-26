@@ -26,6 +26,7 @@ use uuid::Uuid;
 use im_protocol::protocol::ApiMethodId;
 use im_protocol::server::session_auth::{AuthenticatedIdentity, ChannelFacts};
 use im_protocol::wire2::channel::{now_us, SealingConnection};
+use im_protocol::wire2::resume::ResumeGate;
 use im_protocol::wire2::{
     uk, Fields, ServerEndpoint, ServerEvent, SessionHandle, TransportKind, WireMessage,
 };
@@ -216,6 +217,7 @@ async fn install_secure_binding(
     protocol_server: &Arc<ProtocolServer>,
     ws_outbound_tx: mpsc::UnboundedSender<Vec<u8>>,
     initial_role: ConnectionRole,
+    resume_gate: Option<ResumeGate>,
 ) -> Result<(), String> {
     if link.push_registered {
         return Ok(());
@@ -255,7 +257,8 @@ async fn install_secure_binding(
         .register_device_connection(device_id, sink)
         .await
         .map_err(|error| format!("failed to register wire2 push sink: {error}"))?;
-    if initial_role != ConnectionRole::Pending
+    if resume_gate.is_none()
+        && initial_role != ConnectionRole::Pending
         && server
             .online_registry()
             .mark_connection_role(&connection_id, initial_role.into())
@@ -277,6 +280,14 @@ async fn install_secure_binding(
             tenant_id,
         )
         .map_err(|error| format!("failed to bind verified connection: {error}"))?;
+    if let Some(gate) = resume_gate {
+        if !server
+            .online_registry()
+            .restore_resume_gate(&connection_id, gate)
+        {
+            return Err("failed to restore the verified wire2 gate".to_owned());
+        }
+    }
     session.set_authenticated(true);
     link.push_registered = true;
     info!(
@@ -625,16 +636,28 @@ impl Actor for WsConnectionHandler {
         info!("WebSocket connection {} closed", connection_id);
         self.record_ws_connection_close("client_close");
         {
-            // keep the push state behind this connection's resume token for the TTL (wire2-spec §14)
+            // Detach the real protocol state before making the resume token usable again.
             let wire2 = Arc::clone(&self.wire2);
             let protocol_server = Arc::clone(&self.protocol_server);
             let resume_connection_id = connection_id.clone();
             tokio::spawn(async move {
                 let link = wire2.lock().await;
+                let context = protocol_server
+                    .message_server()
+                    .read()
+                    .await
+                    .online_registry()
+                    .unregister_connection(&resume_connection_id);
                 if let (Some(session), Some(_)) = (&link.session, &link.identity) {
-                    let detached = protocol_server
-                        .wire2_session_auth()
-                        .detach(&resume_connection_id, session);
+                    let gate = context
+                        .as_ref()
+                        .map_or(ResumeGate::Pending, |context| context.resume_gate());
+                    let _send_order = session.send_lock.lock().await;
+                    let detached = protocol_server.wire2_session_auth().detach_with_gate(
+                        &resume_connection_id,
+                        session,
+                        gate,
+                    );
                     debug!(
                         "wire2 resume state detached: connection_id={} detached={}",
                         resume_connection_id, detached
@@ -642,23 +665,6 @@ impl Actor for WsConnectionHandler {
                 }
             });
         }
-        if let Ok(server) = self.protocol_server.message_server().try_read() {
-            server
-                .online_registry()
-                .unregister_connection(&connection_id);
-        } else {
-            let protocol_server = Arc::clone(&self.protocol_server);
-            let registry_connection_id = connection_id.clone();
-            tokio::spawn(async move {
-                protocol_server
-                    .message_server()
-                    .read()
-                    .await
-                    .online_registry()
-                    .unregister_connection(&registry_connection_id);
-            });
-        }
-
         if let Ok(meta) = self.metadata.try_read() {
             if let Some(protocol_user_id) = meta.protocol_user_id {
                 let device_id = meta.device_id.unwrap_or(0);
@@ -936,6 +942,7 @@ async fn apply_wire2_identity(
     link: &mut Wire2Link,
     identity: &AuthenticatedIdentity,
     cx: &Wire2Ctx<'_>,
+    resume_gate: Option<ResumeGate>,
 ) -> Result<(), String> {
     let protocol_user_id = cx
         .connection_manager
@@ -957,7 +964,9 @@ async fn apply_wire2_identity(
         meta.auth_session_id = Some(identity.auth_session_id.clone());
         meta.tenant_id = Some(identity.tenant_id.clone());
     }
-    let initial_role = if link.session.as_ref().is_some_and(|session| {
+    let initial_role = if let Some(gate) = resume_gate {
+        im_protocol::server::ConnectionRole::from(gate).into()
+    } else if link.session.as_ref().is_some_and(|session| {
         session.has_capability(im_protocol::wire2::control::MESSAGE_ENVELOPE_V2)
     }) {
         ConnectionRole::Pending
@@ -970,6 +979,7 @@ async fn apply_wire2_identity(
         cx.protocol_server,
         cx.tx.clone(),
         initial_role,
+        resume_gate,
     )
     .await?;
     cx.connection_manager
@@ -1145,7 +1155,9 @@ async fn handle_wire2_binary(
                 });
             }
             if let Some(identity) = step.identity.clone() {
-                if let Err(message) = apply_wire2_identity(&mut link, &identity, &cx).await {
+                if let Err(message) =
+                    apply_wire2_identity(&mut link, &identity, &cx, step.resume_gate).await
+                {
                     warn!(
                         "wire2 secure binding failed: connection_id={} {}",
                         connection_id, message
@@ -1232,7 +1244,8 @@ async fn wire2_authenticate(
     drop(order);
     if !was_authenticated {
         if let Some(identity) = step.identity {
-            if let Err(message) = apply_wire2_identity(link, &identity, cx).await {
+            if let Err(message) = apply_wire2_identity(link, &identity, cx, step.resume_gate).await
+            {
                 warn!(
                     "wire2 secure binding failed: connection_id={} {}",
                     cx.connection_id, message
@@ -27089,6 +27102,239 @@ mod tests {
             0,
             "closed sockets leave no connection behind"
         );
+    }
+
+    /// Verifies role preservation, push replay and a fresh delivery cursor on resumed v2 sockets.
+    #[actix_rt::test]
+    async fn test_ws_v2_resume_restores_role_and_gate_but_restarts_delivery_tracking() {
+        use im_protocol::protocol::{
+            ApiInvokeModeValue, SyncState, UpdatesGetStateResponse, UpdatesState,
+        };
+        use im_protocol::wire2::{
+            control::MESSAGE_ENVELOPE_V2, session::DefaultAcceptPolicy, ClientEndpoint,
+        };
+
+        struct ResumeGateProbe(ApiMethodId);
+
+        impl im_protocol::server::RpcHandler for ResumeGateProbe {
+            /// Exercises the real gate API while providing a small first-sync response.
+            fn handle(
+                &self,
+                context: &im_protocol::RpcContext,
+                _params: &[u8],
+            ) -> im_protocol::ProtocolResult<Vec<u8>> {
+                if self.0 == ApiMethodId::ApiUpdatesGetstate {
+                    context.open_envelope_sync_gate()?;
+                    return Ok(UpdatesGetStateResponse {
+                        result: Some(UpdatesState::default()),
+                        sync_state: Some(SyncState {
+                            qts: 17,
+                            ..Default::default()
+                        }),
+                    }
+                    .encode_to_vec());
+                }
+                Ok(vec![1])
+            }
+
+            /// Identifies the real RPC whose connection role is checked first.
+            fn method_id(&self) -> i32 {
+                self.0 as i32
+            }
+
+            /// Bounds this fixture handler like other short unary RPCs.
+            fn timeout(&self) -> Duration {
+                Duration::from_secs(3)
+            }
+        }
+
+        let _guard = connection_adapter_test_lock();
+        let _storage_backend = EnvVarGuard::set("PROTOCOL_STORAGE_BACKEND", Some("memory"));
+        let _jwt_secret = EnvVarGuard::set("JWT_SECRET", Some("default-secret"));
+        let (srv, manager, protocol_server) = start_test_ws_server_with_options_and_protocol(
+            build_test_message_auth_service_for_ws().await,
+            ConnectionAdapterConfig::default(),
+            false,
+        )
+        .await;
+        let file = ApiMethodId::ApiFileGetFsConfig;
+        let state = ApiMethodId::ApiUpdatesGetstate;
+        let help = ApiMethodId::ApiHelpGetconfig;
+        {
+            let mut server = protocol_server.message_server().write().await;
+            server
+                .key_manager()
+                .set_accept_policy(Arc::new(DefaultAcceptPolicy {
+                    capabilities: vec![MESSAGE_ENVELOPE_V2.to_owned()],
+                    ..Default::default()
+                }));
+            for method in [file, state, help] {
+                server
+                    .rpc_server_mut()
+                    .register_handler(Box::new(ResumeGateProbe(method)));
+            }
+        }
+        let mut config = wire2_compat::client_config(TEST_CLIENT_STATIC_KEY);
+        config.offer.capabilities = vec![MESSAGE_ENVELOPE_V2.to_owned()];
+        let find_socket = |user| {
+            let manager = Arc::clone(&manager);
+            async move {
+                timeout(Duration::from_secs(3), async {
+                    loop {
+                        if let Some(id) = manager
+                            .connection_ids_for_user_for_test(user)
+                            .into_iter()
+                            .next()
+                        {
+                            break id;
+                        }
+                        sleep(Duration::from_millis(10)).await;
+                    }
+                })
+                .await
+                .unwrap()
+            }
+        };
+        let bridge = ConnectionManagerPushBridge::new(Arc::clone(protocol_server.message_server()));
+        for (user, method, restored_role, ready) in [
+            (9430, file, ConnectionRole::FileTransferOnly, false),
+            (9431, state, ConnectionRole::Normal, true),
+            (9432, help, ConnectionRole::Pending, false),
+        ] {
+            let (_response, mut first) = awc::Client::new()
+                .ws(srv.url("/ws"))
+                .connect()
+                .await
+                .unwrap();
+            let client = ClientEndpoint::connect(
+                config.clone(),
+                token_auth(build_test_access_token_for_user(user)),
+            )
+            .unwrap();
+            let (first_session, states) = drive_wire2_handshake(&mut first, client).await;
+            assert_eq!(states.last().unwrap().0, session_state::AUTHENTICATED);
+            let original_token = states.last().unwrap().1.resume_token.clone();
+            let old_id = find_socket(user).await;
+            let request = ApiRequest {
+                request_id: 1,
+                app_id: 1,
+                method_id: method as i32,
+                invoke_mode: if method == file {
+                    ApiInvokeModeValue::ApiInvokeModeWithoutUpdates as i32
+                } else {
+                    0
+                },
+                ..Default::default()
+            };
+            framed_send_binary(
+                &mut first,
+                first_session
+                    .seal(&uk::request_message(1, &request, 10_000))
+                    .unwrap()
+                    .remove(0),
+                "classify before resume",
+            )
+            .await;
+            let got = collect_wire2_until(&mut first, &first_session, |messages| {
+                messages
+                    .iter()
+                    .any(|msg| matches!(msg.fields, Fields::Response { request_id: 1, .. }))
+            })
+            .await;
+            assert!(
+                got.iter()
+                    .find_map(|msg| uk::decode_response(msg).ok())
+                    .unwrap()
+                    .success
+            );
+            if ready {
+                let delivered = protocol_server
+                    .message_server()
+                    .read()
+                    .await
+                    .online_registry()
+                    .get_connection_context(&old_id)
+                    .unwrap()
+                    .delivered_inbox_qts();
+                assert_eq!(delivered, Some(17));
+                bridge
+                    .deliver_push(&service_notification_push(user, ws_test_device_id()))
+                    .unwrap();
+                let live = collect_wire2_until(&mut first, &first_session, |messages| {
+                    messages
+                        .iter()
+                        .any(|m| matches!(m.fields, Fields::Push { push_seq: 1, .. }))
+                })
+                .await;
+                assert!(matches!(
+                    live.last().unwrap().fields,
+                    Fields::Push { push_seq: 1, .. }
+                ));
+            }
+            first.send(WsMessage::Close(None)).await.unwrap();
+            drop(first);
+            sleep(Duration::from_millis(150)).await;
+
+            let (_response, mut second) = awc::Client::new()
+                .ws(srv.url("/ws"))
+                .connect()
+                .await
+                .unwrap();
+            let client = ClientEndpoint::connect(
+                config.clone(),
+                ClientAuth {
+                    resume_token: original_token.clone(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let (second_session, states) = drive_wire2_handshake(&mut second, client).await;
+            assert_eq!(
+                states.last().unwrap().0,
+                session_state::RESUMED,
+                "{states:?}"
+            );
+            assert_ne!(states.last().unwrap().1.resume_token, original_token);
+            let new_id = find_socket(user).await;
+            assert_ne!(new_id, old_id);
+            assert_eq!(manager.connection_role(&new_id), Some(restored_role));
+            let restored = protocol_server
+                .message_server()
+                .read()
+                .await
+                .online_registry()
+                .get_connection_context(&new_id)
+                .unwrap();
+            assert_eq!(restored.role, restored_role.into());
+            assert_eq!(restored.accepts_updates(), ready);
+            assert_eq!(restored.delivered_inbox_qts(), None);
+            if ready {
+                let replay = collect_wire2_until(&mut second, &second_session, |messages| {
+                    messages
+                        .iter()
+                        .any(|m| matches!(m.fields, Fields::Push { push_seq: 1, .. }))
+                })
+                .await;
+                assert!(matches!(
+                    replay.last().unwrap().fields,
+                    Fields::Push { push_seq: 1, .. }
+                ));
+                bridge
+                    .deliver_push(&service_notification_push(user, ws_test_device_id()))
+                    .unwrap();
+                let live = collect_wire2_until(&mut second, &second_session, |messages| {
+                    messages
+                        .iter()
+                        .any(|m| matches!(m.fields, Fields::Push { push_seq: 2, .. }))
+                })
+                .await;
+                assert!(matches!(
+                    live.last().unwrap().fields,
+                    Fields::Push { push_seq: 2, .. }
+                ));
+            }
+            let _ = second.send(WsMessage::Close(None)).await;
+        }
     }
 
     #[actix_rt::test]

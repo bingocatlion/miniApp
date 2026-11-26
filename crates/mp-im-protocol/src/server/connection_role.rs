@@ -1,5 +1,7 @@
 //! Connection-level role classification for RPC isolation and push filtering.
 
+use crate::wire2::resume::ResumeGate;
+
 /// Role assigned to one transport connection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ConnectionRole {
@@ -26,6 +28,17 @@ impl ConnectionRole {
     /// Returns true when this role is dedicated to file transfer.
     pub fn is_file_transfer_only(self) -> bool {
         matches!(self, Self::FileTransferOnly)
+    }
+}
+
+impl From<ResumeGate> for ConnectionRole {
+    /// Maps the detached gate to the role installed on the resumed link.
+    fn from(gate: ResumeGate) -> Self {
+        match gate {
+            ResumeGate::Pending => Self::Pending,
+            ResumeGate::FileTransferOnly => Self::FileTransferOnly,
+            ResumeGate::Synchronized => Self::Normal,
+        }
     }
 }
 

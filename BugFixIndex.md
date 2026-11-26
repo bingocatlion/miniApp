@@ -101,3 +101,4 @@
 | 2026-11-26 | BF-20261126-25 | 已有基线的授权再次同步后仍记录旧活跃时间 | IM 同步会话 | 活跃时间只在建立基线时写入 | Noise 与 PG17 验证按授权刷新、每小时写入上限及失败分支 | [详情](docs/bugfix/BugFix-20261126-im-sync-activity.md) |
 | 2026-11-26 | BF-20261126-26 | v2 连接在首次同步前收到实时推送 | IM 同步与投递 | 出站推送仅检查角色 | Noise 推送及 PG17 锁交错验证闸门顺序 | [详情](docs/bugfix/BugFix-20261126-im-sync-push-gate.md) |
 | 2026-11-26 | BF-20261126-27 | v2 媒体连接在认证时被固定为主连接 | wire2 WebSocket RPC | 绑定提前选定角色，流式分发缺少角色检查 | 实际 WebSocket 验证媒体与主连接首次选择、流拒绝和旧连接兼容 | [详情](docs/bugfix/BugFix-20261126-im-wire2-role-selection.md) |
+| 2026-11-26 | BF-20261126-28 | v2 恢复令牌丢失原连接的角色与闸门 | wire2 WebSocket 恢复 | 恢复条目只保存身份和推送帧 | 同节点恢复重建角色和闸门，独立计算新连接已投递位置 | [详情](docs/bugfix/BugFix-20261126-im-wire2-resume-gate.md) |

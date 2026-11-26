@@ -47,6 +47,11 @@ impl EnvelopeConnectionSync {
     pub(crate) fn push_gate_open(&self) -> bool {
         self.0.push_gate_open.load(Ordering::Acquire)
     }
+
+    /// Enables live updates for this link while keeping the delivery cursor independent.
+    pub(crate) fn open_push_gate(&self) {
+        self.0.push_gate_open.store(true, Ordering::Release);
+    }
 }
 
 /// Holds the current connection's v2 difference slot until the handler exits.
@@ -161,8 +166,7 @@ impl RpcContext {
     /// Opens live delivery before an authenticated sync reads its cursor snapshot.
     #[cfg(feature = "server")]
     pub fn open_envelope_sync_gate(&self) -> ProtocolResult<()> {
-        let sync = self.verified_envelope_sync()?;
-        sync.0.push_gate_open.store(true, Ordering::Release);
+        self.verified_envelope_sync()?.open_push_gate();
         Ok(())
     }
 

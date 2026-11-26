@@ -29,7 +29,7 @@ pub enum ResumeRejection {
     Expired,
     /// The connection that owns the token is still attached (a new token is issued per connection).
     StillAttached,
-    /// Presented with another device static key or app than the one it was issued to.
+    /// The device key, app or negotiated protocol mode differs from the stored binding.
     BindingMismatch,
     /// Malformed token (not 32 bytes).
     Malformed,
@@ -48,6 +48,17 @@ impl ResumeRejection {
     }
 }
 
+/// The v2 role and live-update permission carried by a detached connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResumeGate {
+    /// The new link must classify itself and synchronize before receiving live updates.
+    Pending,
+    /// The link remains dedicated to file transfers.
+    FileTransferOnly,
+    /// The link was a synchronized main connection and can receive live updates and replay.
+    Synchronized,
+}
+
 /// A redeemed token: the identity to re-bind and the push state to replay.
 #[derive(Debug, Clone)]
 pub struct Redeemed<T> {
@@ -55,6 +66,8 @@ pub struct Redeemed<T> {
     pub identity: T,
     /// Push state snapshot taken when the previous connection detached.
     pub push: PushResumeState,
+    /// The detached v2 gate. Legacy links have no v2 gate.
+    pub gate: Option<ResumeGate>,
 }
 
 #[derive(Debug)]
@@ -65,6 +78,7 @@ enum EntryState {
     Detached {
         expires_at: Instant,
         push: PushResumeState,
+        gate: Option<ResumeGate>,
     },
 }
 
@@ -182,6 +196,17 @@ impl<T: Clone> ResumeStore<T> {
 
     /// The connection went away: start the TTL and keep its push state for replay. No-op without a token.
     pub fn detach(&self, connection_id: &str, push: PushResumeState, now: Instant) -> bool {
+        self.detach_with_gate(connection_id, push, None, now)
+    }
+
+    /// Saves the push state and v2 gate in the same detached token entry.
+    pub fn detach_with_gate(
+        &self,
+        connection_id: &str,
+        push: PushResumeState,
+        gate: Option<ResumeGate>,
+        now: Instant,
+    ) -> bool {
         let mut inner = self.inner.lock();
         let Some(key) = inner.by_connection.remove(connection_id) else {
             return false;
@@ -191,6 +216,7 @@ impl<T: Clone> ResumeStore<T> {
                 entry.state = EntryState::Detached {
                     expires_at: now + self.ttl,
                     push,
+                    gate,
                 };
                 tracing::debug!(target: "im_protocol::wire2", connection_id, "resume token detached (TTL started)");
                 true
@@ -215,16 +241,20 @@ impl<T: Clone> ResumeStore<T> {
             .entries
             .remove(&token_key(token))
             .ok_or(ResumeRejection::Unknown)?;
-        let push = match entry.state {
+        let (push, gate) = match entry.state {
             EntryState::Attached { connection_id } => {
                 inner.by_connection.remove(&connection_id);
                 return Err(ResumeRejection::StillAttached);
             }
-            EntryState::Detached { expires_at, push } => {
+            EntryState::Detached {
+                expires_at,
+                push,
+                gate,
+            } => {
                 if now >= expires_at {
                     return Err(ResumeRejection::Expired);
                 }
-                push
+                (push, gate)
             }
         };
         if entry.app_ref != app_ref || entry.static_key_hash != static_key_hash(client_static) {
@@ -233,6 +263,7 @@ impl<T: Clone> ResumeStore<T> {
         Ok(Redeemed {
             identity: entry.identity,
             push,
+            gate,
         })
     }
 
