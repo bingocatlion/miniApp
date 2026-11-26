@@ -1441,6 +1441,7 @@ async fn get_draft_serializes_get_peer_dialogs_and_maps_dialog_draft() {
                     },
                 )),
             }),
+            ..Default::default()
         }
         .encode_to_vec(),
     );

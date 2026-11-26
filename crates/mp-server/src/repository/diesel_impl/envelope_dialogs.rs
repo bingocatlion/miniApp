@@ -3,10 +3,11 @@
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use chrono::{DateTime, Utc};
 use diesel::prelude::*;
-use diesel::sql_types::{BigInt, Binary, Bool, Integer, Nullable, Text, Timestamptz, Uuid};
+use diesel::sql_types::{Array, BigInt, Binary, Bool, Integer, Nullable, Text, Timestamptz, Uuid};
 use im_protocol::protocol::{
     ConversationKind, ConversationPolicy, ConversationRef, DialogItem, MessageEnvelope, MessageKey,
-    MessagesGetDialogsRequest, MessagesGetDialogsResponse, StoredMessage, SyncState,
+    MessagesGetDialogsRequest, MessagesGetDialogsResponse, MessagesGetPeerDialogsResponse,
+    StoredMessage, SyncState,
 };
 use prost::Message;
 
@@ -108,6 +109,93 @@ pub(super) fn read_dialog_page(
     } else {
         Some(decode_cursor(&request.cursor, scope.user_id).ok_or_else(invalid_page)?)
     };
+    let (state, mut rows) = read_dialog_snapshot(conn, scope, |tx| {
+        if folder_id != 0 {
+            return Ok(Vec::new());
+        }
+        load_dialog_rows(
+            tx,
+            scope,
+            request.exclude_pinned.unwrap_or(false),
+            cursor.as_ref(),
+            i64::from(limit) + 1,
+            None,
+        )
+    })?;
+    let has_more = rows.len() > limit as usize;
+    let next_cursor = if has_more {
+        rows.pop();
+        let tail = rows.last().expect("page limit is positive");
+        URL_SAFE_NO_PAD.encode(format!(
+            "{}:{}",
+            tail.sort_key.timestamp_millis(),
+            tail.conversation_id
+        ))
+    } else {
+        String::new()
+    };
+    let items = project_dialog_rows(rows, scope.user_id)?;
+    tracing::debug!(
+        app_id = scope.app_id,
+        user_id = scope.user_id,
+        seq = state.seq,
+        folder_id,
+        item_count = items.len(),
+        has_more,
+        "read Wire2 dialog snapshot"
+    );
+    Ok(MessagesGetDialogsResponse {
+        result: None,
+        state: Some(state),
+        items,
+        has_more,
+        next_cursor,
+    })
+}
+
+/// Reads the requested private dialogs with the same owner visibility and position as a list page.
+pub(super) fn read_peer_dialogs(
+    conn: &mut PgConnection,
+    scope: &AuthSessionScope,
+    peer_ids: &[i64],
+) -> Result<MessagesGetPeerDialogsResponse, RepositoryError> {
+    let conversation_ids = peer_ids
+        .iter()
+        .map(|&peer_id| dm_conversation_id(scope.user_id, peer_id))
+        .collect::<Vec<_>>();
+    let (state, rows) = read_dialog_snapshot(conn, scope, |tx| {
+        load_dialog_rows(
+            tx,
+            scope,
+            false,
+            None,
+            peer_ids.len() as i64,
+            Some(&conversation_ids),
+        )
+    })?;
+    let items = project_dialog_rows(rows, scope.user_id)?;
+    tracing::debug!(
+        app_id = scope.app_id,
+        user_id = scope.user_id,
+        seq = state.seq,
+        peer_count = peer_ids.len(),
+        item_count = items.len(),
+        "read Wire2 peer dialog snapshot"
+    );
+    Ok(MessagesGetPeerDialogsResponse {
+        result: None,
+        state: Some(state),
+        items,
+        has_more: false,
+    })
+}
+
+/// Captures the account and device positions before selecting any dialog rows for a response.
+fn read_dialog_snapshot(
+    conn: &mut PgConnection,
+    scope: &AuthSessionScope,
+    select: impl FnOnce(&mut PgConnection) -> QueryResult<Vec<DialogSnapshotRow>>,
+) -> Result<(SyncState, Vec<DialogSnapshotRow>), RepositoryError> {
     conn.build_transaction()
         .read_only()
         .repeatable_read()
@@ -120,51 +208,19 @@ pub(super) fn read_dialog_page(
                     qts: positions.acked_qts,
                     date: Utc::now().timestamp(),
                 };
-                let mut rows = if folder_id == 0 {
-                    load_dialog_rows(
-                        tx,
-                        scope,
-                        request.exclude_pinned.unwrap_or(false),
-                        cursor.as_ref(),
-                        limit,
-                    )?
-                } else {
-                    Vec::new()
-                };
-                let has_more = rows.len() > limit as usize;
-                let next_cursor = if has_more {
-                    rows.pop();
-                    let tail = rows.last().expect("page limit is positive");
-                    URL_SAFE_NO_PAD.encode(format!(
-                        "{}:{}",
-                        tail.sort_key.timestamp_millis(),
-                        tail.conversation_id
-                    ))
-                } else {
-                    String::new()
-                };
-                let items = rows
-                    .into_iter()
-                    .map(|row| row.into_item(scope.user_id))
-                    .collect::<Result<Vec<_>, _>>()?;
-                tracing::debug!(
-                    app_id = scope.app_id,
-                    user_id = scope.user_id,
-                    seq = state.seq,
-                    folder_id,
-                    item_count = items.len(),
-                    has_more,
-                    "read Wire2 dialog snapshot"
-                );
-                Ok(MessagesGetDialogsResponse {
-                    result: None,
-                    state: Some(state),
-                    items,
-                    has_more,
-                    next_cursor,
-                })
+                Ok((state, select(tx)?))
             })
         })
+}
+
+/// Projects a selected page or peer set without narrowing protocol positions.
+fn project_dialog_rows(
+    rows: Vec<DialogSnapshotRow>,
+    owner_id: i64,
+) -> Result<Vec<DialogItem>, RepositoryError> {
+    rows.into_iter()
+        .map(|row| row.into_item(owner_id))
+        .collect()
 }
 
 /// Selects a bounded account page before attaching its exact conversation heads.
@@ -173,7 +229,8 @@ fn load_dialog_rows(
     scope: &AuthSessionScope,
     exclude_pinned: bool,
     cursor: Option<&(DateTime<Utc>, String)>,
-    limit: i32,
+    limit: i64,
+    conversation_ids: Option<&[String]>,
 ) -> QueryResult<Vec<DialogSnapshotRow>> {
     diesel::sql_query(
         "WITH visible AS (
@@ -186,6 +243,7 @@ fn load_dialog_rows(
              WHERE d.tenant_id = $1 AND d.app_id = $2 AND d.user_id = $3
                AND c.policy = 1 AND $3 IN (c.user_lo, c.user_hi)
                AND (NOT $4 OR d.pinned_order IS NULL)
+               AND ($8::text[] IS NULL OR d.conversation_id = ANY($8))
          ), page AS (
             SELECT * FROM visible
              WHERE $5::timestamptz IS NULL OR (sort_key, conversation_id) < ($5, $6)
@@ -210,7 +268,8 @@ fn load_dialog_rows(
     .bind::<Bool, _>(exclude_pinned)
     .bind::<Nullable<Timestamptz>, _>(cursor.map(|(date, _)| *date))
     .bind::<Nullable<Text>, _>(cursor.map(|(_, id)| id.as_str()))
-    .bind::<BigInt, _>(i64::from(limit) + 1)
+    .bind::<BigInt, _>(limit)
+    .bind::<Nullable<Array<Text>>, _>(conversation_ids)
     .load(tx)
 }
 

@@ -428,6 +428,7 @@ pub(super) fn register_dialog_handlers(
             revoke_time_limit: None,
         },
         Box::new(MessagesGetPeerDialogsHandler::new(
+            Arc::clone(&deps.dialog_repo),
             Arc::clone(&deps.chat_repo),
             Arc::clone(&deps.chat_participant_repo),
             Arc::clone(&deps.channel_repo),

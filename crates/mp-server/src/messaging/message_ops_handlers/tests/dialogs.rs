@@ -2142,6 +2142,7 @@ fn messages_get_dialogs_includes_private_user_dialog_with_bidirectional_latest_m
 #[test]
 fn messages_get_peer_dialogs_method_id() {
     let handler = MessagesGetPeerDialogsHandler::new(
+        Arc::new(StubDialogRepo::default()),
         Arc::new(StubChatRepo::default()),
         Arc::new(StubChatParticipantRepo::default()),
         Arc::new(StubChannelRepo::default()),
@@ -2158,6 +2159,7 @@ fn messages_get_peer_dialogs_method_id() {
 #[test]
 fn messages_get_peer_dialogs_returns_payload() {
     let handler = MessagesGetPeerDialogsHandler::new(
+        Arc::new(StubDialogRepo::default()),
         Arc::new(StubChatRepo::default()),
         Arc::new(StubChatParticipantRepo::default()),
         Arc::new(StubChannelRepo::default()),
@@ -2207,6 +2209,7 @@ fn messages_get_peer_dialogs_returns_payload() {
 #[test]
 fn messages_get_peer_dialogs_requires_explicit_app_scope_before_decoding() {
     let handler = MessagesGetPeerDialogsHandler::new(
+        Arc::new(StubDialogRepo::default()),
         Arc::new(StubChatRepo::default()),
         Arc::new(StubChatParticipantRepo::default()),
         Arc::new(StubChannelRepo::default()),
@@ -2231,6 +2234,7 @@ fn messages_get_peer_dialogs_requires_explicit_app_scope_before_decoding() {
 #[test]
 fn messages_get_peer_dialogs_rejects_unmapped_tenant_app_before_decoding() {
     let handler = MessagesGetPeerDialogsHandler::new(
+        Arc::new(StubDialogRepo::default()),
         Arc::new(StubChatRepo::default()),
         Arc::new(StubChatParticipantRepo::default()),
         Arc::new(StubChannelRepo::default()),
@@ -2261,6 +2265,7 @@ fn messages_get_peer_dialogs_rejects_unmapped_tenant_app_before_decoding() {
 #[test]
 fn messages_get_peer_dialogs_rejects_cross_app_peer() {
     let handler = MessagesGetPeerDialogsHandler::new(
+        Arc::new(StubDialogRepo::default()),
         Arc::new(StubChatRepo::default()),
         Arc::new(StubChatParticipantRepo::default()),
         Arc::new(StubChannelRepo::default()),
@@ -2327,6 +2332,7 @@ fn messages_get_peer_dialogs_rejects_same_id_chat_from_another_app() {
         ..other_app_chat.clone()
     };
     let handler = MessagesGetPeerDialogsHandler::new(
+        Arc::new(StubDialogRepo::default()),
         Arc::new(StubChatRepo::with_unscoped_and_app_user_chats(
             42,
             vec![legacy_chat],
@@ -2421,6 +2427,7 @@ fn messages_get_peer_dialogs_returns_chat_dialog_with_top_message() {
         now + chrono::Duration::seconds(1),
     );
     let handler = MessagesGetPeerDialogsHandler::new(
+        Arc::new(StubDialogRepo::default()),
         chat_repo,
         chat_participant_repo,
         Arc::new(StubChannelRepo::default()),

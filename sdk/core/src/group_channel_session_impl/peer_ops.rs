@@ -1885,6 +1885,7 @@ mod tests {
                         },
                     )),
                 }),
+                ..Default::default()
             }
             .encode_to_vec(),
         ));
@@ -2015,6 +2016,7 @@ mod tests {
                         },
                     )),
                 }),
+                ..Default::default()
             }
             .encode_to_vec(),
         ));

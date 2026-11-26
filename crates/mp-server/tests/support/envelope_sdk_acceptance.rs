@@ -9,9 +9,10 @@ use im_protocol::protocol::{
     input_dialog_peer, input_peer, message_content, message_envelope, ApiMethodId,
     ConversationKind, ConversationRef, DialogPinnedState, InputDialogPeer, InputDialogPeerCtor,
     InputPeer, InputPeerUserCtor, MessageContent, MessageEnvelope, MessagesGetDialogsRequest,
-    MessagesReorderPinnedDialogsRequest, MessagesReorderPinnedDialogsResponse, MessagesSendRequest,
-    MessagesSendResponse, MessagesToggleDialogPinRequest, MessagesToggleDialogPinResponse,
-    PinnedOrderState, TextContent, UpdatesGetStateResponse,
+    MessagesGetPeerDialogsRequest, MessagesReorderPinnedDialogsRequest,
+    MessagesReorderPinnedDialogsResponse, MessagesSendRequest, MessagesSendResponse,
+    MessagesToggleDialogPinRequest, MessagesToggleDialogPinResponse, PinnedOrderState, TextContent,
+    UpdatesGetStateResponse,
 };
 use im_protocol::server::InMemoryServerStorage;
 use im_protocol::wire2::{self, control::MESSAGE_ENVELOPE_V2, PinnedServerKey};
@@ -28,8 +29,8 @@ use mp_sdk_core::updates::{SdkUpdate, UpdateListener, UpdatesConfig, UpdatesStor
 use mp_server::messaging::{
     gateway::{rate_limiter::RateLimitConfig, GatewayAuditLogger, MethodRegistry, RateLimiter},
     message_ops_handlers::{
-        MessagesGetDialogsHandler, MessagesReorderPinnedDialogsHandler,
-        MessagesToggleDialogPinHandler,
+        MessagesGetDialogsHandler, MessagesGetPeerDialogsHandler,
+        MessagesReorderPinnedDialogsHandler, MessagesToggleDialogPinHandler,
     },
     messages_stub_handlers::register_messages_with_envelope_runtime,
     protocol_server::{ProtocolServer, ProtocolServerConfig},
@@ -38,12 +39,13 @@ use mp_server::messaging::{
     updates_handlers::{UpdatesGetDifferenceHandler, UpdatesGetStateHandler},
     wire2_auth::Wire2EnvelopeHost,
 };
+use mp_server::monitoring::SystemMetrics;
 use mp_server::repository::diesel_impl::{
     DieselAuthRefreshSessionRepository, DieselChannelParticipantRepository,
-    DieselChannelRepository, DieselChatRepository, DieselContactRepository, DieselDialogRepository,
-    DieselMessageRepository, DieselTenantAppMappingRepository,
+    DieselChannelRepository, DieselChatParticipantRepository, DieselChatRepository,
+    DieselContactRepository, DieselMessageRepository, DieselTenantAppMappingRepository,
 };
-use mp_server::repository::AuthSessionScope;
+use mp_server::repository::{AuthSessionScope, DatabaseManager};
 use mp_server::services::{auth::AuthService, billing_checker::NoOpBillingChecker};
 use mp_server::updates::types::UpdatePartitionKey;
 use prost::Message;
@@ -280,6 +282,9 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         AuthService::new().with_refresh_session_repository(refresh.clone()),
     ));
     protocol.set_device_profile_pool(im_pool.clone());
+    let mut db = DatabaseManager::with_diesel_pool(im_pool.clone());
+    db.set_system_metrics(Arc::new(SystemMetrics::default()));
+    let dialog_repo = db.dialog_repository();
     let pinned = {
         let mut server = protocol.message_server().write().await;
         let pinned = server.key_manager().pinned_key().unwrap();
@@ -302,21 +307,30 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
                 .with_envelope_pool(im_pool.clone()),
         ));
         rpc.register_handler(Box::new(MessagesGetDialogsHandler::new(
-            Arc::new(DieselDialogRepository::new(im_pool.clone())),
+            dialog_repo.clone(),
             Arc::new(DieselChatRepository::new(im_pool.clone())),
             Arc::new(DieselChannelRepository::new(im_pool.clone())),
             Arc::new(DieselChannelParticipantRepository::new(im_pool.clone())),
             Arc::new(DieselMessageRepository::new(im_pool.clone())),
             Arc::new(DieselTenantAppMappingRepository::new(im_pool.clone())),
         )));
+        rpc.register_handler(Box::new(MessagesGetPeerDialogsHandler::new(
+            dialog_repo.clone(),
+            Arc::new(DieselChatRepository::new(im_pool.clone())),
+            Arc::new(DieselChatParticipantRepository::new(im_pool.clone())),
+            Arc::new(DieselChannelRepository::new(im_pool.clone())),
+            Arc::new(DieselChannelParticipantRepository::new(im_pool.clone())),
+            Arc::new(DieselMessageRepository::new(im_pool.clone())),
+            Arc::new(DieselTenantAppMappingRepository::new(im_pool.clone())),
+        )));
         rpc.register_handler(Box::new(MessagesToggleDialogPinHandler::new_with_manager(
-            Arc::new(DieselDialogRepository::new(im_pool.clone())),
+            dialog_repo.clone(),
             Arc::new(DieselContactRepository::new(im_pool.clone())),
             fixture.manager.clone(),
         )));
         rpc.register_handler(Box::new(
             MessagesReorderPinnedDialogsHandler::new_with_manager(
-                Arc::new(DieselDialogRepository::new(im_pool.clone())),
+                dialog_repo,
                 Arc::new(DieselContactRepository::new(im_pool.clone())),
                 fixture.manager.clone(),
             ),
@@ -767,6 +781,22 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
     )
     .await;
     let fresh_account = AccountSession::from_runtime(RECIPIENT, &fresh.runtime);
+    let dialog_peer = |user_id| InputDialogPeer {
+        kind: Some(input_dialog_peer::Kind::InputDialogPeer(
+            InputDialogPeerCtor {
+                peer: Some(super::user_peer(user_id)),
+            },
+        )),
+    };
+    let early_peer = fresh_account
+        .messages_get_peer_dialogs(MessagesGetPeerDialogsRequest {
+            peers: vec![dialog_peer(SENDER)],
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(early_peer, SdkError::Api { code: 428, ref message } if message.ends_with("SYNC_BASELINE_REQUIRED"))
+    );
     let before_baseline = fresh_account
         .messages_get_dialogs(MessagesGetDialogsRequest::default())
         .await
@@ -822,6 +852,71 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         Some(message_envelope::Payload::Plain(body))
             if matches!(body.kind.as_ref(), Some(message_content::Kind::Text(text)) if text.text == "while disconnected")
     ));
+
+    let selected = fresh_account
+        .messages_get_peer_dialogs(MessagesGetPeerDialogsRequest {
+            peers: vec![
+                dialog_peer(SENDER),
+                dialog_peer(SENDER),
+                dialog_peer(100_001),
+            ],
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        selected.items.as_slice(),
+        std::slice::from_ref(with_message),
+        "targeted refresh must return the same full-width canonical dialog, once"
+    );
+    assert_eq!(
+        selected
+            .state
+            .map(|state| (state.pts, state.seq, state.qts)),
+        Some((state.pts, state.seq, state.qts))
+    );
+    assert!(!selected.has_more);
+    assert!(
+        selected.result.is_some(),
+        "legacy draft readers still use result"
+    );
+    let allowed = fresh_account
+        .messages_get_peer_dialogs(MessagesGetPeerDialogsRequest {
+            peers: vec![dialog_peer(SENDER); 100],
+        })
+        .await
+        .unwrap();
+    assert_eq!(allowed.items, std::slice::from_ref(with_message));
+    let too_many = fresh_account
+        .messages_get_peer_dialogs(MessagesGetPeerDialogsRequest {
+            peers: vec![dialog_peer(SENDER); 101],
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(too_many, SdkError::Api { code: 400, ref message } if message.ends_with("LIMIT_INVALID"))
+    );
+    let foreign_peer = InputDialogPeer {
+        kind: Some(input_dialog_peer::Kind::InputDialogPeer(
+            InputDialogPeerCtor {
+                peer: Some(InputPeer {
+                    kind: Some(input_peer::Kind::InputPeerUser(InputPeerUserCtor {
+                        user_id: SENDER,
+                        app_id: Some(app_id + 1),
+                        ..Default::default()
+                    })),
+                }),
+            },
+        )),
+    };
+    let foreign = fresh_account
+        .messages_get_peer_dialogs(MessagesGetPeerDialogsRequest {
+            peers: vec![foreign_peer],
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(foreign, SdkError::Api { code: 403, ref message } if message.ends_with("PEER_APP_SCOPE_MISMATCH"))
+    );
 
     let first = fresh_account
         .messages_get_dialogs(MessagesGetDialogsRequest {

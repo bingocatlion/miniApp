@@ -15,7 +15,10 @@ use crate::repository::dialog_repository::{
 use crate::repository::{diesel_impl::TenantTx, RepositoryError};
 use crate::schema::dialogs;
 use im_protocol::{
-    protocol::{MessagesGetDialogsRequest, MessagesGetDialogsResponse, StateEntry},
+    protocol::{
+        MessagesGetDialogsRequest, MessagesGetDialogsResponse, MessagesGetPeerDialogsResponse,
+        StateEntry,
+    },
     ProtocolError, ProtocolResult,
 };
 
@@ -228,6 +231,22 @@ fn envelope_pin_error(scope: &AuthSessionScope, error: RepositoryError) -> Proto
     }
 }
 
+/// Maps snapshot errors without returning storage details across the RPC boundary.
+fn envelope_snapshot_error(scope: &AuthSessionScope, error: RepositoryError) -> ProtocolError {
+    match error {
+        RepositoryError::Validation(message) if message == "LIMIT_INVALID" => {
+            ProtocolError::RpcError { code: 400, message }
+        }
+        error => {
+            tracing::warn!(app_id = scope.app_id, %error, "Wire2 dialog snapshot unavailable");
+            ProtocolError::RpcError {
+                code: 503,
+                message: "IM_DIALOG_SNAPSHOT_UNAVAILABLE".into(),
+            }
+        }
+    }
+}
+
 impl DialogRepository for DieselDialogRepository {
     /// Reads the negotiated Wire2 page through the authenticated account's IM connection.
     fn read_envelope_dialog_page(
@@ -235,19 +254,26 @@ impl DialogRepository for DieselDialogRepository {
         scope: &AuthSessionScope,
         request: &MessagesGetDialogsRequest,
     ) -> ProtocolResult<Option<MessagesGetDialogsResponse>> {
-        self.pool.get()
+        self.pool
+            .get()
             .map_err(RepositoryError::from)
             .and_then(|mut conn| envelope_dialogs::read_dialog_page(&mut conn, scope, request))
             .map(Some)
-            .map_err(|error| match error {
-                RepositoryError::Validation(message) if message == "LIMIT_INVALID" => {
-                    ProtocolError::RpcError { code: 400, message }
-                }
-                error => {
-                    tracing::warn!(app_id = scope.app_id, %error, "Wire2 dialog snapshot unavailable");
-                    ProtocolError::RpcError { code: 503, message: "IM_DIALOG_SNAPSHOT_UNAVAILABLE".into() }
-                }
-            })
+            .map_err(|error| envelope_snapshot_error(scope, error))
+    }
+
+    /// Reads a targeted snapshot over the same scoped connection as the list page.
+    fn read_envelope_peer_dialogs(
+        &self,
+        scope: &AuthSessionScope,
+        peer_ids: &[i64],
+    ) -> ProtocolResult<Option<MessagesGetPeerDialogsResponse>> {
+        self.pool
+            .get()
+            .map_err(RepositoryError::from)
+            .and_then(|mut conn| envelope_dialogs::read_peer_dialogs(&mut conn, scope, peer_ids))
+            .map(Some)
+            .map_err(|error| envelope_snapshot_error(scope, error))
     }
 
     /// Commits the pin and its SEQ through the same tenant-scoped connection.

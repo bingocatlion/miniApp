@@ -7,7 +7,10 @@
 //! - 管理对话元数据（unread_count, pts, folder_id, etc.)
 
 use im_protocol::{
-    protocol::{MessagesGetDialogsRequest, MessagesGetDialogsResponse, StateEntry},
+    protocol::{
+        MessagesGetDialogsRequest, MessagesGetDialogsResponse, MessagesGetPeerDialogsResponse,
+        StateEntry,
+    },
     ProtocolResult,
 };
 use serde::{Deserialize, Serialize};
@@ -145,6 +148,15 @@ pub trait DialogRepository: Send + Sync {
         _scope: &AuthSessionScope,
         _request: &MessagesGetDialogsRequest,
     ) -> ProtocolResult<Option<MessagesGetDialogsResponse>> {
+        Ok(None)
+    }
+
+    /// Reads the owner's canonical dialogs for the requested user peers when supported.
+    fn read_envelope_peer_dialogs(
+        &self,
+        _scope: &AuthSessionScope,
+        _peer_ids: &[i64],
+    ) -> ProtocolResult<Option<MessagesGetPeerDialogsResponse>> {
         Ok(None)
     }
 

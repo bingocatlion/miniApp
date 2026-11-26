@@ -2535,6 +2535,9 @@ message MessagesGetPeerDialogsRequest {
 // 中文说明：MessagesGetPeerDialogsResponse消息。
 message MessagesGetPeerDialogsResponse {
   MessagesPeerDialogs result = 1; // 中文说明：字段 result。
+  SyncState state = 10;
+  repeated DialogItem items = 11;
+  bool has_more = 12;
 }
 
 // UK: messages.saveDraft#54ae308e = Bool

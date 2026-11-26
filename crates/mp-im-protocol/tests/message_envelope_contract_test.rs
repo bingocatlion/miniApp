@@ -158,6 +158,29 @@ fn envelope_v2_dialog_list_preserves_the_legacy_result_tag() {
     );
 }
 
+/// Locks the targeted dialog tags without changing the legacy response or peer request.
+#[test]
+fn envelope_v2_peer_dialogs_preserve_the_legacy_result_tag() {
+    let schema = FileDescriptorSet::decode(SCHEMA).unwrap();
+    let request = message(&schema, "MessagesGetPeerDialogsRequest");
+    let peers = field(request, "peers", 1, Type::Message);
+    assert_eq!(peers.type_name(), ".im.protocol.InputDialogPeer");
+    assert_eq!(peers.label(), Label::Repeated);
+    let response = message(&schema, "MessagesGetPeerDialogsResponse");
+    assert_eq!(
+        field(response, "result", 1, Type::Message).type_name(),
+        ".im.protocol.MessagesPeerDialogs"
+    );
+    assert_eq!(
+        field(response, "state", 10, Type::Message).type_name(),
+        ".im.protocol.SyncState"
+    );
+    let items = field(response, "items", 11, Type::Message);
+    assert_eq!(items.type_name(), ".im.protocol.DialogItem");
+    assert_eq!(items.label(), Label::Repeated);
+    field(response, "has_more", 12, Type::Bool);
+}
+
 /// Checks both decoding and encoding against bytes produced by the independent protoc compiler.
 #[test]
 fn upstream_envelope_and_legacy_state_bytes_round_trip() {

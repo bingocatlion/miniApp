@@ -9,9 +9,11 @@ use diesel::r2d2::{ConnectionManager as PgManager, Pool};
 use diesel::PgConnection;
 use futures_util::{Sink, SinkExt, Stream, StreamExt};
 use im_protocol::protocol::{
-    api_response, dialog, messages_dialogs, messages_messages, uk_message, uk_update, uk_updates,
-    updates_difference, ApiMethodId, ApiRequest, MessagesGetDialogsRequest,
-    MessagesGetDialogsResponse, MessagesGetHistoryRequest, MessagesGetHistoryResponse, SyncState,
+    api_response, dialog, input_dialog_peer, messages_dialogs, messages_messages,
+    messages_peer_dialogs, uk_message, uk_update, uk_updates, updates_difference, ApiMethodId,
+    ApiRequest, InputDialogPeer, InputDialogPeerCtor, MessagesGetDialogsRequest,
+    MessagesGetDialogsResponse, MessagesGetHistoryRequest, MessagesGetHistoryResponse,
+    MessagesGetPeerDialogsRequest, MessagesGetPeerDialogsResponse, SyncState,
     UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse, UpdatesGetStateResponse,
 };
 use im_protocol::server::InMemoryServerStorage;
@@ -25,7 +27,8 @@ use mp_server::messaging::{
     connection_manager::ConnectionManager,
     device_ready::{DeviceReady, DeviceReadyHook, DeviceReadyHooks},
     message_ops_handlers::{
-        MessagesGetDialogsHandler, MessagesGetHistoryHandler, MessagesSendMessageHandler,
+        MessagesGetDialogsHandler, MessagesGetHistoryHandler, MessagesGetPeerDialogsHandler,
+        MessagesSendMessageHandler,
     },
     protocol_server::{ProtocolServer, ProtocolServerConfig},
     protocol_storage::SharedServerStorage,
@@ -264,7 +267,7 @@ where
     }
 }
 
-/// Reads the pre-sync message through both historical RPCs on the same connection.
+/// Reads the pre-sync message through the historical RPCs on the same connection.
 async fn check_historical_welcome<S, E>(
     socket: &mut S,
     channel: &SessionHandle,
@@ -355,6 +358,37 @@ async fn check_historical_welcome<S, E>(
     };
     assert_eq!(past_end.count, 1);
     assert!(past_end.dialogs.is_empty());
+
+    let (selected, live): (MessagesGetPeerDialogsResponse, _) = rpc(
+        socket,
+        channel,
+        ApiRequest {
+            request_id: 6,
+            app_id,
+            method_id: ApiMethodId::ApiMessagesGetpeerdialogs as i32,
+            params: MessagesGetPeerDialogsRequest {
+                peers: vec![InputDialogPeer {
+                    kind: Some(input_dialog_peer::Kind::InputDialogPeer(
+                        InputDialogPeerCtor {
+                            peer: Some(super::user_peer(SENDER)),
+                        },
+                    )),
+                }],
+            }
+            .encode_to_vec(),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert!(live.is_empty());
+    assert!(selected.state.is_some());
+    assert!(selected.items.is_empty());
+    let Some(messages_peer_dialogs::Kind::MessagesPeerDialogs(selected)) =
+        selected.result.unwrap().kind
+    else {
+        panic!("expected a legacy welcome projection for the requested peer");
+    };
+    assert_eq!(selected.messages, std::slice::from_ref(top));
 }
 
 /// An old message belongs to the baseline, while each login's welcome advances PTS exactly once.
@@ -437,13 +471,24 @@ async fn should_publish_the_same_welcome_through_push_and_difference_once_per_lo
                 .with_envelope_pool(im_pool.clone()),
         ));
         let chats = Arc::new(DieselChatRepository::new(im_pool.clone()));
+        let chat_members = Arc::new(DieselChatParticipantRepository::new(im_pool.clone()));
         let channels = Arc::new(DieselChannelRepository::new(im_pool.clone()));
         let channel_members = Arc::new(DieselChannelParticipantRepository::new(im_pool.clone()));
         let messages = Arc::new(DieselMessageRepository::new(im_pool.clone()));
         let apps = Arc::new(DieselTenantAppMappingRepository::new(im_pool.clone()));
+        let dialog_repo = Arc::new(DieselDialogRepository::new(im_pool));
         router.register_handler(Box::new(MessagesGetDialogsHandler::new(
-            Arc::new(DieselDialogRepository::new(im_pool.clone())),
+            dialog_repo.clone(),
             chats.clone(),
+            channels.clone(),
+            channel_members.clone(),
+            messages.clone(),
+            apps.clone(),
+        )));
+        router.register_handler(Box::new(MessagesGetPeerDialogsHandler::new(
+            dialog_repo,
+            chats.clone(),
+            chat_members.clone(),
             channels.clone(),
             channel_members.clone(),
             messages.clone(),
@@ -451,7 +496,7 @@ async fn should_publish_the_same_welcome_through_push_and_difference_once_per_lo
         )));
         router.register_handler(Box::new(MessagesGetHistoryHandler::new(
             chats,
-            Arc::new(DieselChatParticipantRepository::new(im_pool)),
+            chat_members,
             channels,
             channel_members,
             messages,
@@ -561,7 +606,7 @@ async fn should_publish_the_same_welcome_through_push_and_difference_once_per_lo
         assert_eq!(runner.tick(&worker).await.unwrap(), 0);
         assert!(consumer.consume_once_async(32).await > 0);
         let (delta, live): (UpdatesGetDifferenceResponse, _) =
-            rpc(&mut socket, &channel, difference(6, baseline.clone())).await;
+            rpc(&mut socket, &channel, difference(7, baseline.clone())).await;
         assert_eq!(delta.sync_state.unwrap().pts, baseline.pts + 1);
         let Some(updates_difference::Kind::UpdatesDifference(page)) = delta.result.unwrap().kind
         else {

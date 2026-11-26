@@ -4,6 +4,22 @@
 
 use super::*;
 use crate::messaging::auth_handlers::auth_session_scope_from_context;
+use crate::repository::{AuthSessionScope, PrivateHistoryQuery};
+
+/// Selects the verified Wire2 scope once the connection has opened its sync gate.
+fn dialog_snapshot_scope(context: &RpcContext) -> ProtocolResult<Option<AuthSessionScope>> {
+    if !context.message_envelope_v2() {
+        return Ok(None);
+    }
+    let scope = auth_session_scope_from_context(context)?;
+    if !context.envelope_sync_gate_open() {
+        return Err(ProtocolError::RpcError {
+            code: 428,
+            message: "SYNC_BASELINE_REQUIRED".into(),
+        });
+    }
+    Ok(Some(scope))
+}
 
 pub struct MessagesGetDialogsHandler {
     pub(super) dialog_repo: Arc<dyn DialogRepository>,
@@ -53,18 +69,7 @@ impl RpcHandler for MessagesGetDialogsHandler {
             .parse()
             .map_err(|_| ProtocolError::AuthenticationFailed("invalid tenant".to_string()))?;
         ensure_tenant_app_scope(&self.tenant_app_mappings, tenant_id, app_id)?;
-        let envelope_scope = if context.message_envelope_v2() {
-            let scope = auth_session_scope_from_context(context)?;
-            if !context.envelope_sync_gate_open() {
-                return Err(ProtocolError::RpcError {
-                    code: 428,
-                    message: "SYNC_BASELINE_REQUIRED".into(),
-                });
-            }
-            Some(scope)
-        } else {
-            None
-        };
+        let envelope_scope = dialog_snapshot_scope(context)?;
         let req = MessagesGetDialogsRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
         let envelope = if let Some(scope) = envelope_scope {
@@ -782,6 +787,7 @@ impl RpcHandler for MessagesGetDialogsHandler {
 }
 
 pub struct MessagesGetPeerDialogsHandler {
+    pub(super) dialog_repo: Arc<dyn DialogRepository>,
     pub(super) chat_repo: Arc<dyn ChatRepository>,
     pub(super) chat_participant_repo: Arc<dyn ChatParticipantRepository>,
     pub(super) channel_repo: Arc<dyn ChannelRepository>,
@@ -793,6 +799,7 @@ pub struct MessagesGetPeerDialogsHandler {
 impl MessagesGetPeerDialogsHandler {
     /// Creates a new `MessagesGetPeerDialogsHandler`.
     pub fn new(
+        dialog_repo: Arc<dyn DialogRepository>,
         chat_repo: Arc<dyn ChatRepository>,
         chat_participant_repo: Arc<dyn ChatParticipantRepository>,
         channel_repo: Arc<dyn ChannelRepository>,
@@ -801,6 +808,7 @@ impl MessagesGetPeerDialogsHandler {
         tenant_app_mappings: Arc<dyn TenantAppMappingRepository>,
     ) -> Self {
         Self {
+            dialog_repo,
             chat_repo,
             chat_participant_repo,
             channel_repo,
@@ -812,11 +820,13 @@ impl MessagesGetPeerDialogsHandler {
 }
 
 impl RpcHandler for MessagesGetPeerDialogsHandler {
+    /// Reads the requested dialogs within the authenticated tenant, host and account.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let caller_id = require_user_id(context)?;
         let context_app_id = required_explicit_context_app_id(context)?;
         let tenant_id = required_context_tenant_id(context)?;
         ensure_tenant_app_scope(&self.tenant_app_mappings, tenant_id, context_app_id)?;
+        let envelope_scope = dialog_snapshot_scope(context)?;
         let req = MessagesGetPeerDialogsRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
         if req.peers.is_empty() {
@@ -825,6 +835,13 @@ impl RpcHandler for MessagesGetPeerDialogsHandler {
                 message: "peers must not be empty".to_string(),
             });
         }
+        if envelope_scope.is_some() && req.peers.len() > 100 {
+            return Err(ProtocolError::RpcError {
+                code: 400,
+                message: "LIMIT_INVALID".into(),
+            });
+        }
+        let mut envelope_peer_ids = Vec::new();
         let mut dialogs = Vec::<Dialog>::new();
         let mut messages = Vec::<UkMessage>::new();
         let mut chats = Vec::<Chat>::new();
@@ -874,15 +891,35 @@ impl RpcHandler for MessagesGetPeerDialogsHandler {
                         }
                     }
 
-                    let latest_message =
-                        block_on_repo(self.message_repo.find_latest_by_target_for_app(
+                    let latest_message = match (&resolved_peer.kind, &envelope_scope) {
+                        (Some(peer::Kind::PeerUser(user)), Some(_)) => {
+                            envelope_peer_ids.push(user.user_id);
+                            // During rollout a peer can also have a legacy DM in this host.
+                            block_on_repo(self.message_repo.read_private_history(
+                                PrivateHistoryQuery {
+                                    tenant_id,
+                                    app_id: context_app_id,
+                                    caller_id,
+                                    peer_id: user.user_id,
+                                    before_id: None,
+                                    after_id: 0,
+                                    skip: 0,
+                                    limit: 1,
+                                },
+                            ))?
+                            .unwrap_or_default()
+                            .into_iter()
+                            .next()
+                        }
+                        _ => block_on_repo(self.message_repo.find_latest_by_target_for_app(
                             context_app_id,
                             target_type,
                             target_id.as_str(),
                             1,
                         ))?
                         .into_iter()
-                        .next();
+                        .next(),
+                    };
 
                     let top_message = latest_message
                         .as_ref()
@@ -961,7 +998,16 @@ impl RpcHandler for MessagesGetPeerDialogsHandler {
                 }
             }
         }
-        Ok(get_peer_dialogs_response(dialogs, messages, chats, vec![]))
+        let legacy = get_peer_dialogs_response(dialogs, messages, chats, vec![]);
+        let mut response = if let Some(scope) = envelope_scope {
+            self.dialog_repo
+                .read_envelope_peer_dialogs(&scope, &envelope_peer_ids)?
+                .unwrap_or_default()
+        } else {
+            MessagesGetPeerDialogsResponse::default()
+        };
+        response.result = legacy.result;
+        Ok(response.encode_to_vec())
     }
 
     fn method_id(&self) -> i32 {
@@ -2229,7 +2275,7 @@ impl RpcHandler for MessagesGetPinnedDialogsHandler {
             self.dialog_repo
                 .get_pinned_dialogs_for_owner(effective_app_id, caller_id, 100)?;
         if pinned.is_empty() {
-            return Ok(get_peer_dialogs_response(vec![], vec![], vec![], vec![]));
+            return Ok(get_peer_dialogs_response(vec![], vec![], vec![], vec![]).encode_to_vec());
         }
 
         let mut dialogs = Vec::with_capacity(pinned.len());
@@ -2431,12 +2477,7 @@ impl RpcHandler for MessagesGetPinnedDialogsHandler {
             }
         }
 
-        Ok(get_peer_dialogs_response(
-            dialogs,
-            messages,
-            result_chats,
-            users,
-        ))
+        Ok(get_peer_dialogs_response(dialogs, messages, result_chats, users).encode_to_vec())
     }
 
     fn method_id(&self) -> i32 {

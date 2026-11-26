@@ -131,3 +131,5 @@
 | 2026-11-26 | BF-20261126-55 | Wire2 重排成功后规范私聊顺序仍为空 | IM 批量置顶和状态队列 | 重排处理器只更新旧对话表 | PG17 交换与回滚、Wire2 实时和差量列表 | [详情](docs/bugfix/BugFix-20261126-im-envelope-reorder-pins.md) |
 | 2026-11-26 | BF-20261126-56 | SDK 拦截 Wire2 清空全部置顶 | Rust 与 WASM SDK 重排入口 | 封装一律拒绝空顺序 | SDK 请求契约和 PG17 实际清空置顶 | [详情](docs/bugfix/BugFix-20261126-sdk-wire2-clear-pins.md) |
 | 2026-11-26 | BF-20261126-57 | Wire2 新设备会话列表缺少已有规范私聊 | IM 会话快照 | `getDialogs` 只读旧会话表 | PG17、真实新设备、同毫秒分页及 64 位顶层消息 | [详情](docs/bugfix/BugFix-20261126-im-envelope-dialog-snapshot.md) |
+| 2026-11-26 | BF-20261126-58 | Wire2 指定私聊刷新没有规范会话 | IM 会话快照 | `getPeerDialogs` 只返回旧投影 | PG17、真实 Wire2、指定对端、重复项、请求上限与旧欢迎消息 | [详情](docs/bugfix/BugFix-20261126-im-envelope-peer-dialogs.md) |
+| 2026-11-26 | BF-20261126-59 | 启用指标后 Wire2 会话仓储走默认实现 | IM 仓储包装 | 指标包装器缺少 v2 方法转发 | 生产仓储工厂、受限 PG17、置顶 SEQ、重排及会话快照 | [详情](docs/bugfix/BugFix-20261126-im-envelope-peer-dialogs.md) |

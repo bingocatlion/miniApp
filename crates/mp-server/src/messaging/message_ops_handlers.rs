@@ -2190,7 +2190,7 @@ fn get_peer_dialogs_response(
     messages: Vec<UkMessage>,
     chats: Vec<Chat>,
     users: Vec<User>,
-) -> Vec<u8> {
+) -> MessagesGetPeerDialogsResponse {
     MessagesGetPeerDialogsResponse {
         result: Some(MessagesPeerDialogs {
             kind: Some(messages_peer_dialogs::Kind::MessagesPeerDialogs(
@@ -2212,8 +2212,8 @@ fn get_peer_dialogs_response(
                 },
             )),
         }),
+        ..Default::default()
     }
-    .encode_to_vec()
 }
 
 fn get_dialog_unread_marks_response(result: Vec<DialogPeer>) -> Vec<u8> {

@@ -3,7 +3,13 @@ use std::time::Instant;
 
 use async_trait::async_trait;
 #[cfg(feature = "im")]
-use im_protocol::ProtocolResult;
+use im_protocol::{
+    protocol::{
+        MessagesGetDialogsRequest, MessagesGetDialogsResponse, MessagesGetPeerDialogsResponse,
+        StateEntry,
+    },
+    ProtocolResult,
+};
 
 use crate::monitoring::SystemMetrics;
 
@@ -2836,6 +2842,60 @@ impl ObservedDialogRepository {
 
 #[cfg(feature = "im")]
 impl DialogRepository for ObservedDialogRepository {
+    /// Observes canonical list reads and preserves the underlying backend's capability.
+    fn read_envelope_dialog_page(
+        &self,
+        scope: &AuthSessionScope,
+        request: &MessagesGetDialogsRequest,
+    ) -> ProtocolResult<Option<MessagesGetDialogsResponse>> {
+        self.observe("read", || {
+            self.inner.read_envelope_dialog_page(scope, request)
+        })
+    }
+
+    /// Observes canonical targeted reads through the same repository as the list.
+    fn read_envelope_peer_dialogs(
+        &self,
+        scope: &AuthSessionScope,
+        peer_ids: &[i64],
+    ) -> ProtocolResult<Option<MessagesGetPeerDialogsResponse>> {
+        self.observe("read", || {
+            self.inner.read_envelope_peer_dialogs(scope, peer_ids)
+        })
+    }
+
+    /// Forwards canonical pin writes and keeps their SEQ entry available to the handler.
+    fn set_envelope_dm_pinned(
+        &self,
+        scope: &AuthSessionScope,
+        peer_id: i64,
+        pinned: bool,
+    ) -> ProtocolResult<Option<StateEntry>> {
+        self.observe("write", || {
+            self.inner.set_envelope_dm_pinned(scope, peer_id, pinned)
+        })
+    }
+
+    /// Forwards the canonical reorder and its committed SEQ entries.
+    fn reorder_envelope_dm_pins(
+        &self,
+        scope: &AuthSessionScope,
+        folder_id: i32,
+        peer_ids: &[i64],
+        contains_other_peers: bool,
+        force: bool,
+    ) -> ProtocolResult<Option<Vec<StateEntry>>> {
+        self.observe("write", || {
+            self.inner.reorder_envelope_dm_pins(
+                scope,
+                folder_id,
+                peer_ids,
+                contains_other_peers,
+                force,
+            )
+        })
+    }
+
     fn upsert_dialog(&self, dialog: &DialogData) -> ProtocolResult<()> {
         self.observe("write", || self.inner.upsert_dialog(dialog))
     }
