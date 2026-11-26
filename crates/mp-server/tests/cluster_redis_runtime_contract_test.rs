@@ -38,21 +38,31 @@ async fn should_isolate_cluster_nodes_and_shards_when_deployment_prefixes_differ
     let second_prefix = format!("mp-test-{key}:second:");
     let explicit_prefix = format!("mp-test-{key}:explicit");
     let executable = env::current_exe().unwrap();
-    for (prefix, legacy_override, node, expected) in [
-        (&first_prefix, None, "10", "10"),
-        (&first_prefix, None, "11", "10,11"),
-        (&second_prefix, None, "20", "20"),
-        (&first_prefix, Some(&explicit_prefix), "30", "30"),
+    for (prefix, backend, legacy_override, node, expected) in [
+        (&first_prefix, None, None, "10", "10"),
+        (&first_prefix, None, None, "11", "10,11"),
+        (&second_prefix, Some("redis"), None, "20", "20"),
+        (
+            &first_prefix,
+            Some("redis"),
+            Some(&explicit_prefix),
+            "30",
+            "30",
+        ),
+        (&first_prefix, Some("inmemory"), None, "40", "40"),
     ] {
         let mut child = Command::new(&executable);
         child
             .args(["--exact", CONTRACT, "--nocapture", "--test-threads=1"])
             .env("REDIS_URL", &redis_url)
             .env("REDIS_KEY_PREFIX", prefix)
-            .env("CLUSTER_REGISTRY_BACKEND", "redis")
+            .env_remove("CLUSTER_REGISTRY_BACKEND")
             .env_remove("CLUSTER_REDIS_PREFIX")
             .env(NODE_ENV, node)
             .env(EXPECTED_NODES_ENV, expected);
+        if let Some(backend) = backend {
+            child.env("CLUSTER_REGISTRY_BACKEND", backend);
+        }
         if let Some(legacy_override) = legacy_override {
             child.env("CLUSTER_REDIS_PREFIX", legacy_override);
         }

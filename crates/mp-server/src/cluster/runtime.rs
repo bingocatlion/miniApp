@@ -84,13 +84,19 @@ impl ClusterRuntime {
     }
 }
 
+/// Selects the deployment registry with a local fallback when Redis cannot connect.
 fn build_registry(
     local_node_id: u64,
     local_address: String,
     total_shards: u32,
 ) -> SharedClusterRegistry {
+    let default_backend = if cfg!(feature = "redis-cache") {
+        "redis"
+    } else {
+        "inmemory"
+    };
     let backend = std::env::var("CLUSTER_REGISTRY_BACKEND")
-        .unwrap_or_else(|_| "inmemory".to_string())
+        .unwrap_or_else(|_| default_backend.to_owned())
         .to_lowercase();
 
     if backend == "redis" {
