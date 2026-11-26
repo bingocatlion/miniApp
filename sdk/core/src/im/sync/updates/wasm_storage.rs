@@ -16,6 +16,10 @@ use std::sync::Arc;
 #[cfg(feature = "sqlite")]
 const SNAPSHOT_ROW_ID: i64 = 1;
 #[cfg(feature = "sqlite")]
+const SNAPSHOT_FORMAT_LEGACY: i64 = 1;
+#[cfg(feature = "sqlite")]
+const SNAPSHOT_FORMAT_I64: i64 = 2;
+#[cfg(feature = "sqlite")]
 const DEFAULT_DB_NAME: &str = "mp_updates.db";
 const WASM_UPDATES_SCHEMA_V1: i32 = 1;
 const WASM_UPDATES_SCHEMA_V2: i32 = 2;
@@ -32,8 +36,8 @@ pub struct WasmUpdatesStorage {
 }
 
 #[derive(Default, Clone, Serialize, Deserialize)]
-struct WasmStorageState {
-    updates_state: LocalUpdatesState,
+struct WasmStorageState<AccountState = LocalUpdatesState> {
+    updates_state: AccountState,
     channel_pts: HashMap<i64, i32>,
     messages: HashMap<(i32, i64, i64), LocalMessage>,
     dialogs: HashMap<(i64, i32, i64), LocalDialog>,
@@ -47,6 +51,29 @@ struct WasmStorageState {
     next_request_id: i64,
     schema_version: i32,
     last_vacuum_at: Option<i64>,
+}
+
+#[cfg(feature = "sqlite")]
+impl From<WasmStorageState<LegacyLocalUpdatesState>> for WasmStorageState {
+    /// Widens the cursor and carries over all cached data from a legacy snapshot.
+    fn from(old: WasmStorageState<LegacyLocalUpdatesState>) -> Self {
+        Self {
+            updates_state: old.updates_state.into(),
+            channel_pts: old.channel_pts,
+            messages: old.messages,
+            dialogs: old.dialogs,
+            users: old.users,
+            contacts: old.contacts,
+            chats: old.chats,
+            channels: old.channels,
+            holes: old.holes,
+            pending_updates: old.pending_updates,
+            pending_requests: old.pending_requests,
+            next_request_id: old.next_request_id,
+            schema_version: old.schema_version,
+            last_vacuum_at: old.last_vacuum_at,
+        }
+    }
 }
 
 #[cfg(feature = "sqlite")]
@@ -142,10 +169,12 @@ impl WasmUpdatesStorage {
 
         #[cfg(feature = "sqlite")]
         {
-            let db = Self::open_db(scoped_db_name.as_str())?;
-            Self::initialize_schema(db)?;
+            let handle = WasmDbHandle {
+                db: Self::open_db(scoped_db_name.as_str())?,
+            };
+            Self::initialize_schema(handle.db)?;
             let mut restored_state =
-                Self::load_state_snapshot(db)?.unwrap_or_else(|| WasmStorageState {
+                Self::load_state_snapshot(handle.db)?.unwrap_or_else(|| WasmStorageState {
                     schema_version: WASM_UPDATES_SCHEMA_LATEST,
                     ..WasmStorageState::default()
                 });
@@ -156,7 +185,7 @@ impl WasmUpdatesStorage {
                 _db_name: scoped_db_name,
                 app_id,
                 state: Arc::new(Mutex::new(restored_state)),
-                db: Arc::new(Mutex::new(WasmDbHandle { db })),
+                db: Arc::new(Mutex::new(handle)),
             });
         }
 
@@ -211,15 +240,39 @@ impl WasmUpdatesStorage {
     }
 
     #[cfg(feature = "sqlite")]
+    /// Initializes the snapshot table and adds a format discriminator to existing databases.
     fn initialize_schema(db: SqliteDb) -> Result<()> {
         let schema = r#"
             CREATE TABLE IF NOT EXISTS wasm_updates_snapshot (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
                 state_blob BLOB NOT NULL,
-                updated_at INTEGER NOT NULL DEFAULT 0
+                updated_at INTEGER NOT NULL DEFAULT 0,
+                state_format INTEGER NOT NULL DEFAULT 1
             );
         "#;
-        Self::exec_sql(db, schema)
+        Self::exec_sql(db, "BEGIN IMMEDIATE")?;
+        let result = (|| {
+            Self::exec_sql(db, schema)?;
+            let stmt = Self::prepare(
+                db,
+                "SELECT 1 FROM pragma_table_info('wasm_updates_snapshot') WHERE name = 'state_format'",
+            )?;
+            let found = Self::step(db, stmt);
+            Self::finalize(stmt);
+            if found? == sqlite_wasm_rs::SQLITE_DONE {
+                Self::exec_sql(
+                    db,
+                    "ALTER TABLE wasm_updates_snapshot ADD COLUMN state_format INTEGER NOT NULL DEFAULT 1",
+                )?;
+            }
+            Self::exec_sql(db, "COMMIT")
+        })();
+        if result.is_err() {
+            if let Err(error) = Self::exec_sql(db, "ROLLBACK") {
+                tracing::warn!(%error, "wasm updates schema rollback failed");
+            }
+        }
+        result
     }
 
     #[cfg(feature = "sqlite")]
@@ -344,10 +397,11 @@ impl WasmUpdatesStorage {
     }
 
     #[cfg(feature = "sqlite")]
+    /// Loads the snapshot using the representation stored alongside it.
     fn load_state_snapshot(db: SqliteDb) -> Result<Option<WasmStorageState>> {
         let stmt = Self::prepare(
             db,
-            "SELECT state_blob FROM wasm_updates_snapshot WHERE id = ?1 LIMIT 1",
+            "SELECT state_blob, state_format FROM wasm_updates_snapshot WHERE id = ?1 LIMIT 1",
         )?;
         let result = (|| {
             Self::bind_int64(stmt, 1, SNAPSHOT_ROW_ID)?;
@@ -356,12 +410,26 @@ impl WasmUpdatesStorage {
                 return Ok(None);
             }
             let blob = Self::column_blob(stmt, 0)?;
-            let state = bincode::deserialize::<WasmStorageState>(&blob).map_err(|err| {
+            let format = unsafe { sqlite_wasm_rs::sqlite3_column_int64(stmt, 1) };
+            let decoded = match format {
+                SNAPSHOT_FORMAT_LEGACY => {
+                    bincode::deserialize::<WasmStorageState<LegacyLocalUpdatesState>>(&blob)
+                        .map(WasmStorageState::from)
+                }
+                SNAPSHOT_FORMAT_I64 => bincode::deserialize::<WasmStorageState>(&blob),
+                _ => {
+                    return Err(SdkError::InternalError(format!(
+                        "unsupported wasm updates snapshot format {format}"
+                    )))
+                }
+            };
+            let state = decoded.map_err(|err| {
                 SdkError::InternalError(format!(
                     "deserialize wasm updates snapshot failed: {}",
                     err
                 ))
             })?;
+            tracing::debug!(format, "loaded wasm updates snapshot");
             Ok(Some(state))
         })();
         Self::finalize(stmt);
@@ -369,6 +437,7 @@ impl WasmUpdatesStorage {
     }
 
     #[cfg(feature = "sqlite")]
+    /// Commits the snapshot data and its encoding version in the same row write.
     fn persist_state_snapshot(db: SqliteDb, state: &WasmStorageState) -> Result<()> {
         let encoded = bincode::serialize(state).map_err(|err| {
             SdkError::InternalError(format!("serialize wasm updates snapshot failed: {}", err))
@@ -376,17 +445,19 @@ impl WasmUpdatesStorage {
         let stmt = Self::prepare(
             db,
             r#"
-            INSERT INTO wasm_updates_snapshot (id, state_blob, updated_at)
-            VALUES (?1, ?2, ?3)
+            INSERT INTO wasm_updates_snapshot (id, state_blob, updated_at, state_format)
+            VALUES (?1, ?2, ?3, ?4)
             ON CONFLICT(id) DO UPDATE SET
                 state_blob = excluded.state_blob,
-                updated_at = excluded.updated_at
+                updated_at = excluded.updated_at,
+                state_format = excluded.state_format
             "#,
         )?;
         let result = (|| {
             Self::bind_int64(stmt, 1, SNAPSHOT_ROW_ID)?;
             Self::bind_blob(stmt, 2, encoded.as_slice())?;
             Self::bind_int64(stmt, 3, now_seconds())?;
+            Self::bind_int64(stmt, 4, SNAPSHOT_FORMAT_I64)?;
             let _ = Self::step(db, stmt)?;
             Ok(())
         })();

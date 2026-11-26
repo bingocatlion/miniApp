@@ -2662,6 +2662,44 @@ mod tests {
         assert_eq!(channel_pts, 88);
     }
 
+    /// A cursor from the current SQLite schema must keep all bits across an SDK restart.
+    #[tokio::test]
+    async fn should_restore_full_width_account_positions_when_reopening_sqlite() {
+        let dir = tempdir().expect("temporary SDK store");
+        let path = dir.path().join("updates.db");
+        let path = path.to_str().unwrap();
+        let app_id = 91;
+        let pts = i64::from(i32::MAX) + 7;
+        let qts = (1_i64 << 53) + 1;
+        let date = i64::from(i32::MAX) + 19;
+        let seq = i64::MAX - 1;
+
+        drop(RusqliteUpdatesStorage::open_with_app_id(path, app_id).unwrap());
+        let connection = rusqlite::Connection::open(path).unwrap();
+        connection
+            .execute(
+                "INSERT INTO updates_state (app_id, pts, qts, date, seq, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 1)",
+                rusqlite::params![app_id, pts, qts, date, seq],
+            )
+            .expect("seed full-width SQLite values");
+        drop(connection);
+
+        let storage = RusqliteUpdatesStorage::open_with_app_id(path, app_id).unwrap();
+        let state = storage
+            .get_updates_state()
+            .await
+            .expect("read full-width cursor");
+        assert_eq!(state.app_id, app_id);
+        assert_eq!(state.pts, pts);
+        assert_eq!(state.qts, qts);
+        assert_eq!(state.date, date);
+        assert_eq!(state.seq, seq);
+
+        let other_app = RusqliteUpdatesStorage::open_with_app_id(path, 92).unwrap();
+        assert_eq!(other_app.get_updates_state().await.unwrap().pts, 0);
+    }
+
     #[tokio::test]
     async fn migrate_v1_schema_to_latest_adds_app_id_columns() {
         let dir = tempdir().expect("create temp dir");

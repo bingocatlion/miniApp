@@ -146,6 +146,8 @@ cargo test --locked -p mp-sdk-core --features im --lib \
   should_discard_a_covered_welcome_push_and_apply_the_fresh_update_in_a_mixed_packet
 ```
 
+SDK 的 `UpdatesStorage::get_updates_state` 与 `save_updates_state` 使用 `LocalUpdatesState`，其账号 `pts`、`qts`、`date`、`seq` 均为 `i64`。`UpdatesSyncManager::initialize` 从存储直接恢复这四个值。例如 QTS `9007199254740993` 保留精确值。旧版 `updates.getDifference` 的 `pts`、`qts`、`date` 字段使用协议规定的 32 位范围，`seq` 字段保留全部 64 位。SQLite 使用原 `INTEGER` 列，redb 旧记录及 WASM SQLite 旧快照在打开时兼容读取。
+
 WebSocket 推送桥使用 `PushNotification.app_id` 选择宿主，缺省值沿用 `server.default_app_id`。例如账号 42 在两个宿主使用同一设备时，宿主 9 的 `PtsUpdate` 只广播到宿主 9 的该账号连接。设备定向事件还匹配设备号。各连接通过自己的推送闸门接收帧，同一宿主同一设备的合格连接共享一个可由 `messages.msgsAck` 确认的投递 ID。
 
 ## 6. 内容审核钩子

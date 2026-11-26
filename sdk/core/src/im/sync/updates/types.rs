@@ -652,14 +652,39 @@ impl LocalChannel {
 // ---------------------------------------------------------------------------
 // Updates 状态（对应 updates_state 表, §2.1.1）
 // ---------------------------------------------------------------------------
-/// 与 UpdatesStateSnapshot 对应但用于持久化
+/// Stores full-width account synchronization positions for one application.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 pub struct LocalUpdatesState {
+    pub app_id: i64,
+    pub pts: i64,
+    pub qts: i64,
+    pub date: i64,
+    pub seq: i64,
+}
+
+/// The fixed-width bincode account cursor used by earlier SDK releases.
+#[cfg(any(not(target_arch = "wasm32"), feature = "sqlite"))]
+#[derive(Deserialize)]
+pub(super) struct LegacyLocalUpdatesState {
     pub app_id: i64,
     pub pts: i32,
     pub qts: i32,
     pub date: i32,
     pub seq: i32,
+}
+
+#[cfg(any(not(target_arch = "wasm32"), feature = "sqlite"))]
+impl From<LegacyLocalUpdatesState> for LocalUpdatesState {
+    /// Widens a previously stored cursor without changing its positions.
+    fn from(state: LegacyLocalUpdatesState) -> Self {
+        Self {
+            app_id: state.app_id,
+            pts: i64::from(state.pts),
+            qts: i64::from(state.qts),
+            date: i64::from(state.date),
+            seq: i64::from(state.seq),
+        }
+    }
 }
 
 /// 频道 PTS 状态（对应 channel_pts_state 表）

@@ -35,7 +35,7 @@ use mp_sdk_core::{
     AccountSession, ChannelForwardMessagesOptions, ChannelSession, ChatAdminRights,
     DialogId as CoreDialogId, DialogPeerType as CoreDialogPeerType,
     FeedContentKindValue, FeedMediaPublishOptions, GroupSession, PeerId as CorePeerId,
-    PeerType as CorePeerType, SlowMode, UpdateApplyOutcome,
+    PeerType as CorePeerType, SlowMode, UpdateApplyOutcome, UpdatesStateSnapshot,
 };
 // uk-sdk-crypto is denied (UX-60); an API-compatible placeholder keeps the private E2EE runtime disabled.
 use self::crypto_unavailable::WasmCryptoMachine;
@@ -883,10 +883,10 @@ fn take_pending_unresolved_messages() -> Vec<PendingEncryptedMessage> {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 struct PersistedUpdatesState {
-    pts: i32,
-    qts: i32,
-    date: i32,
-    seq: i32,
+    pts: i64,
+    qts: i64,
+    date: i64,
+    seq: i64,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -1043,23 +1043,31 @@ fn persist_runtime_updates_state(
     save_persisted_updates_state(server_url, app_id, protocol_user_id, &snapshot);
 }
 
+/// Restores stored positions directly from the local cache.
 fn apply_persisted_state_to_runtime(
     runtime: &ProtocolClientRuntime,
     persisted: &PersistedUpdatesState,
 ) {
-    let state = im_protocol::protocol::UpdatesState {
-        kind: Some(im_protocol::protocol::updates_state::Kind::UpdatesState(
-            im_protocol::protocol::UpdatesStateCtor {
-                pts: persisted.pts.max(0),
-                qts: persisted.qts.max(0),
-                date: persisted.date.max(0),
-                seq: persisted.seq.max(0),
-                unread_count: 0,
-                ..Default::default()
-            },
-        )),
-    };
-    runtime.update_state().lock().apply_state(Some(&state));
+    runtime.update_state().lock().restore_account_state(UpdatesStateSnapshot {
+        pts: persisted.pts.max(0),
+        qts: persisted.qts.max(0),
+        date: persisted.date.max(0),
+        seq: persisted.seq.max(0),
+    });
+}
+
+/// Builds the browser runtime's bounded request for a legacy difference page.
+fn legacy_difference_request(snapshot: UpdatesStateSnapshot) -> UpdatesGetDifferenceRequest {
+    let request = snapshot.legacy_difference_request();
+    UpdatesGetDifferenceRequest {
+        pts: request.pts.max(0),
+        date: request.date.max(0),
+        qts: request.qts.max(0),
+        seq: request.seq.max(0),
+        pts_limit: Some(200),
+        pts_total_limit: Some(5000),
+        ..request
+    }
 }
 
 fn parse_private_message_from_update(
@@ -2498,15 +2506,7 @@ async fn sync_runtime_updates_difference(
 
     for _ in 0..MAX_SYNC_ROUNDS {
         let snapshot = runtime.update_state().lock().state();
-        let request = im_protocol::protocol::UpdatesGetDifferenceRequest {
-            pts: snapshot.pts.max(0),
-            pts_limit: Some(200),
-            pts_total_limit: Some(5000),
-            date: snapshot.date.max(0),
-            qts: snapshot.qts.max(0),
-            qts_limit: None,
-            ..Default::default()
-        };
+        let request = legacy_difference_request(snapshot);
         let response = match session.updates_get_difference(request).await {
             Ok(value) => value,
             Err(error)
@@ -2562,15 +2562,7 @@ async fn preflight_wasm_private_e2ee_runtime_difference(
 ) -> Result<(), JsValue> {
     let session = AccountSession::from_runtime(protocol_user_id, runtime);
     let snapshot = runtime.update_state().lock().state();
-    let request = im_protocol::protocol::UpdatesGetDifferenceRequest {
-        pts: snapshot.pts.max(0),
-        pts_limit: Some(200),
-        pts_total_limit: Some(5000),
-        date: snapshot.date.max(0),
-        qts: snapshot.qts.max(0),
-        qts_limit: None,
-        ..Default::default()
-    };
+    let request = legacy_difference_request(snapshot);
     let response = session
         .updates_get_difference(request)
         .await

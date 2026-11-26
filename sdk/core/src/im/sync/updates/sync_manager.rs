@@ -16,13 +16,12 @@ use crate::update_state::{UpdateApplyOutcome, UpdateStateMachine, UpdatesStateSn
 #[cfg(target_arch = "wasm32")]
 use im_protocol::protocol::encrypted_message;
 use im_protocol::protocol::{
-    channel_messages_filter, input_channel, uk_update, uk_updates, updates_difference,
-    updates_state, ApiMethodId, ChannelMessagesFilter, ChannelMessagesFilterEmptyCtor,
-    InputChannel, InputChannelCtor, MessagesReceivedQueueRequest, UkUpdate, UkUpdates,
-    UpdateShortChatMessageCtor, UpdateShortMessageCtor, UpdatesDifference,
-    UpdatesGetChannelDifferenceRequest, UpdatesGetChannelDifferenceResponse,
-    UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse, UpdatesGetStateRequest,
-    UpdatesGetStateResponse, UpdatesState, UpdatesStateCtor,
+    channel_messages_filter, input_channel, uk_update, uk_updates, updates_difference, ApiMethodId,
+    ChannelMessagesFilter, ChannelMessagesFilterEmptyCtor, InputChannel, InputChannelCtor,
+    MessagesReceivedQueueRequest, UkUpdate, UkUpdates, UpdateShortChatMessageCtor,
+    UpdateShortMessageCtor, UpdatesDifference, UpdatesGetChannelDifferenceRequest,
+    UpdatesGetChannelDifferenceResponse, UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
+    UpdatesGetStateRequest, UpdatesGetStateResponse,
 };
 use prost::Message;
 use std::borrow::Cow;
@@ -315,11 +314,14 @@ impl UpdatesSyncManager {
         self.start_timeout_checker();
 
         let local_state = self.storage.get_updates_state().await?;
-        {
-            let mut state_machine = self.state_machine.lock();
-            let state = local_state_to_proto(local_state);
-            let _ = state_machine.apply_state(Some(&state));
-        }
+        self.state_machine
+            .lock()
+            .restore_account_state(UpdatesStateSnapshot {
+                pts: local_state.pts,
+                qts: local_state.qts,
+                date: local_state.date,
+                seq: local_state.seq,
+            });
 
         // 本地状态全零时先走 getState 做一次对齐，避免首次 getDifference 参数无效。
         if local_state.pts == 0
@@ -428,14 +430,8 @@ impl UpdatesSyncManager {
 
                 let snapshot = self.state_machine.lock().state();
                 let request = UpdatesGetDifferenceRequest {
-                    pts: snapshot.pts,
                     pts_limit: Some(self.config.get_difference_pts_limit_wifi.max(1)),
-                    pts_total_limit: None,
-                    date: snapshot.date,
-                    qts: snapshot.qts,
-                    qts_limit: None,
-                    seq: i64::from(snapshot.seq),
-                    ..Default::default()
+                    ..snapshot.legacy_difference_request()
                 };
 
                 let payload = request.encode_to_vec();
@@ -545,7 +541,7 @@ impl UpdatesSyncManager {
                             self.emit_update(SdkUpdate::EncryptedSessionGap {
                                 chat_id: 0,
                                 from_qts: i64::from(request.qts),
-                                to_qts: i64::from(snapshot.qts),
+                                to_qts: snapshot.qts,
                                 reason: "get_difference_qts_gap".to_string(),
                             });
                         }
@@ -993,19 +989,6 @@ fn encrypted_message_payload(
     }
 }
 
-fn local_state_to_proto(local: LocalUpdatesState) -> UpdatesState {
-    UpdatesState {
-        kind: Some(updates_state::Kind::UpdatesState(UpdatesStateCtor {
-            pts: local.pts,
-            qts: local.qts,
-            date: local.date,
-            seq: local.seq,
-            unread_count: 0,
-            ..Default::default()
-        })),
-    }
-}
-
 fn local_message_from_short_message(update: &UpdateShortMessageCtor) -> Option<LocalMessage> {
     if update.id <= 0 || update.user_id <= 0 {
         return None;
@@ -1311,7 +1294,7 @@ fn discard_covered_message_updates(
         matches!(
             update.kind.as_ref(),
             Some(uk_update::Kind::UpdateNewMessage(message))
-                if (1..i32::MAX).contains(&message.pts) && message.pts <= committed.pts
+                if (1..i32::MAX).contains(&message.pts) && i64::from(message.pts) <= committed.pts
         )
     };
     let updates_list = extract_update_list(updates);
@@ -1323,7 +1306,7 @@ fn discard_covered_message_updates(
         Some(uk_updates::Kind::UpdatesCombined(value)) => value.seq,
         _ => 0,
     };
-    if seq <= committed.seq && updates_list.iter().all(covered) {
+    if i64::from(seq) <= committed.seq && updates_list.iter().all(covered) {
         return None;
     }
     let mut remaining = updates.clone();
@@ -2578,11 +2561,63 @@ mod tests {
             })),
         };
         let committed = UpdatesStateSnapshot {
-            pts: i32::MAX,
+            pts: i64::from(i32::MAX),
             ..Default::default()
         };
 
         assert!(discard_covered_message_updates(&packet, committed).is_some());
+    }
+
+    /// Restores persisted positions into the runtime without narrowing them to the old wire format.
+    #[tokio::test]
+    async fn should_keep_full_width_positions_when_initializing_the_sync_manager() {
+        let dir = tempdir().unwrap();
+        let db = dir.path().join("updates.db");
+        let storage =
+            Arc::new(RusqliteUpdatesStorage::open_with_app_id(db.to_str().unwrap(), 91).unwrap());
+        let saved = LocalUpdatesState {
+            app_id: 91,
+            pts: i64::from(i32::MAX) + 7,
+            qts: (1_i64 << 53) + 1,
+            date: i64::from(i32::MAX) + 19,
+            seq: i64::MAX - 1,
+        };
+        storage.save_updates_state(&saved).await.unwrap();
+        let rpc = Arc::new(MockRpcTransport::with_response(Vec::new()));
+        let config = UpdatesConfig {
+            reconnect_get_difference: false,
+            ..Default::default()
+        };
+        let manager = UpdatesSyncManager::new(storage.clone(), rpc, config);
+
+        manager.initialize().await.unwrap();
+
+        let snapshot = manager.state_snapshot();
+        assert_eq!(
+            snapshot,
+            UpdatesStateSnapshot {
+                pts: saved.pts,
+                qts: saved.qts,
+                date: saved.date,
+                seq: saved.seq
+            }
+        );
+        let stored = storage.get_updates_state().await.unwrap();
+        assert_eq!(
+            (stored.pts, stored.qts, stored.date, stored.seq),
+            (saved.pts, saved.qts, saved.date, saved.seq)
+        );
+        let legacy_request = snapshot.legacy_difference_request();
+        assert_eq!(
+            (
+                legacy_request.pts,
+                legacy_request.qts,
+                legacy_request.date,
+                legacy_request.seq
+            ),
+            (i32::MAX, i32::MAX, i32::MAX, saved.seq)
+        );
+        assert!(legacy_request.from_state.is_none());
     }
 
     #[tokio::test]

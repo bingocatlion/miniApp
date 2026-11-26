@@ -16,6 +16,8 @@ use std::sync::Arc;
 
 const REDB_UPDATES_STATE_TABLE: TableDefinition<i64, &[u8]> =
     TableDefinition::new("updates_state_v1");
+// The original bincode row held one i64 app id followed by four i32 positions.
+const REDB_LEGACY_CURSOR_BYTES: usize = size_of::<i64>() + 4 * size_of::<i32>();
 const REDB_CHANNEL_PTS_TABLE: TableDefinition<&str, i32> = TableDefinition::new("channel_pts_v1");
 const REDB_PENDING_REQUESTS_TABLE: TableDefinition<&str, &[u8]> =
     TableDefinition::new("pending_requests_v1");
@@ -559,7 +561,12 @@ impl UpdatesStorage for RedbUpdatesStorage {
                 .get(self.app_id)
                 .map_err(|err| redb_err(format!("failed to read updates state: {err}")))?
             {
-                let mut state = Self::decode::<LocalUpdatesState>(blob.value())?;
+                let payload = blob.value();
+                let mut state = if payload.len() == REDB_LEGACY_CURSOR_BYTES {
+                    LocalUpdatesState::from(Self::decode::<LegacyLocalUpdatesState>(payload)?)
+                } else {
+                    Self::decode::<LocalUpdatesState>(payload)?
+                };
                 if state.app_id == 0 {
                     state.app_id = self.app_id;
                 }
@@ -3245,6 +3252,63 @@ mod tests {
         );
         assert_eq!(storage.app_id(), 2026);
         assert_eq!(storage.redb_path(), redb_path.to_string_lossy().as_ref());
+    }
+
+    /// A redb cursor can be rewritten at full width after loading an earlier encoding.
+    #[tokio::test]
+    async fn should_upgrade_a_legacy_redb_cursor_when_saving_full_width_positions() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("updates.redb");
+        let path = path.to_str().unwrap();
+        let app_id = 91_i64;
+        {
+            let storage = RedbUpdatesStorage::open_with_app_id(path, app_id).unwrap();
+            let bytes = bincode::serialize(&(app_id, 7_i32, 8_i32, 9_i32, 10_i32)).unwrap();
+            let tx = storage.db_ref().begin_write().unwrap();
+            tx.open_table(REDB_UPDATES_STATE_TABLE)
+                .unwrap()
+                .insert(app_id, bytes.as_slice())
+                .unwrap();
+            tx.commit().unwrap();
+        }
+
+        let storage = RedbUpdatesStorage::open_with_app_id(path, app_id).unwrap();
+        let legacy = storage
+            .get_updates_state()
+            .await
+            .expect("load earlier cursor encoding");
+        assert_eq!(
+            (
+                legacy.app_id,
+                legacy.pts,
+                legacy.qts,
+                legacy.date,
+                legacy.seq
+            ),
+            (app_id, 7, 8, 9, 10)
+        );
+        let wide = LocalUpdatesState {
+            pts: i64::from(i32::MAX) + 7,
+            qts: (1_i64 << 53) + 1,
+            date: i64::from(i32::MAX) + 19,
+            seq: i64::MAX - 1,
+            ..legacy
+        };
+        storage.save_updates_state(&wide).await.unwrap();
+        drop(storage);
+
+        let reopened = RedbUpdatesStorage::open_with_app_id(path, app_id).unwrap();
+        let restored = reopened.get_updates_state().await.unwrap();
+        assert_eq!(
+            (
+                restored.app_id,
+                restored.pts,
+                restored.qts,
+                restored.date,
+                restored.seq
+            ),
+            (app_id, wide.pts, wide.qts, wide.date, wide.seq)
+        );
     }
 
     #[test]

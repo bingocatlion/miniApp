@@ -3,7 +3,8 @@ use std::collections::HashMap;
 use crate::lock::Mutex;
 use im_protocol::protocol::{
     dialog, uk_update, uk_updates, updates_channel_difference, updates_difference, updates_state,
-    UkUpdate, UkUpdates, UpdatesChannelDifference, UpdatesDifference, UpdatesState,
+    UkUpdate, UkUpdates, UpdatesChannelDifference, UpdatesDifference, UpdatesGetDifferenceRequest,
+    UpdatesState,
 };
 use im_protocol::{
     client::{StateManager, UpdateHandler, UpdateProcessor},
@@ -19,12 +20,31 @@ pub enum UpdateApplyOutcome {
     NeedChannelDifference,
 }
 
+/// Account-level positions stored by the synchronization engine.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct UpdatesStateSnapshot {
-    pub pts: i32,
-    pub qts: i32,
-    pub date: i32,
-    pub seq: i32,
+    pub pts: i64,
+    pub qts: i64,
+    pub date: i64,
+    pub seq: i64,
+}
+
+impl UpdatesStateSnapshot {
+    /// Builds a legacy difference request using the widths of its protobuf fields.
+    pub fn legacy_difference_request(self) -> UpdatesGetDifferenceRequest {
+        UpdatesGetDifferenceRequest {
+            pts: legacy_position(self.pts),
+            qts: legacy_position(self.qts),
+            date: legacy_position(self.date),
+            seq: self.seq,
+            ..Default::default()
+        }
+    }
+}
+
+/// Projects a position to the signed 32-bit representation used by legacy protobuf fields.
+fn legacy_position(value: i64) -> i32 {
+    value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
 #[derive(Debug, Clone, Default)]
@@ -40,6 +60,11 @@ impl UpdateStateMachine {
 
     pub fn state(&self) -> UpdatesStateSnapshot {
         self.state
+    }
+
+    /// Restores account positions from durable storage without passing through a legacy response.
+    pub fn restore_account_state(&mut self, state: UpdatesStateSnapshot) {
+        self.state = state;
     }
 
     pub fn channel_pts(&self, channel_id: i64) -> i32 {
@@ -65,17 +90,19 @@ impl UpdateStateMachine {
         match &updates.kind {
             Some(uk_updates::Kind::UpdatesTooLong(_)) => UpdateApplyOutcome::NeedDifference,
             Some(uk_updates::Kind::UpdateShortMessage(update)) => {
-                self.apply_pts(update.pts, update.pts_count, update.date)
+                self.apply_pts(update.pts, update.pts_count, i64::from(update.date))
             }
             Some(uk_updates::Kind::UpdateShortChatMessage(update)) => {
-                self.apply_pts(update.pts, update.pts_count, update.date)
+                self.apply_pts(update.pts, update.pts_count, i64::from(update.date))
             }
             Some(uk_updates::Kind::UpdateShortSentMessage(update)) => {
-                self.apply_pts(update.pts, update.pts_count, update.date)
+                self.apply_pts(update.pts, update.pts_count, i64::from(update.date))
             }
-            Some(uk_updates::Kind::UpdateShort(update)) => {
-                self.apply_single_update(update.update.as_ref(), update.date, check_message_pts)
-            }
+            Some(uk_updates::Kind::UpdateShort(update)) => self.apply_single_update(
+                update.update.as_ref(),
+                i64::from(update.date),
+                check_message_pts,
+            ),
             Some(uk_updates::Kind::UpdatesCombined(update)) => self.apply_seq_and_updates(
                 Some(update.seq_start),
                 update.seq,
@@ -98,8 +125,8 @@ impl UpdateStateMachine {
     pub fn apply_difference(&mut self, diff: &UpdatesDifference) -> UpdateApplyOutcome {
         match &diff.kind {
             Some(updates_difference::Kind::UpdatesDifferenceEmpty(empty)) => {
-                self.state.date = empty.date;
-                self.state.seq = empty.seq;
+                self.state.date = i64::from(empty.date);
+                self.state.seq = i64::from(empty.seq);
                 UpdateApplyOutcome::Applied
             }
             Some(updates_difference::Kind::UpdatesDifference(update)) => {
@@ -108,7 +135,7 @@ impl UpdateStateMachine {
                     .as_ref()
                     .and_then(|state| state.kind.as_ref())
                     .map(|state| match state {
-                        updates_state::Kind::UpdatesState(inner) => inner.date,
+                        updates_state::Kind::UpdatesState(inner) => i64::from(inner.date),
                     })
                     .unwrap_or(self.state.date);
                 let updates_outcome =
@@ -124,7 +151,7 @@ impl UpdateStateMachine {
                     .as_ref()
                     .and_then(|state| state.kind.as_ref())
                     .map(|state| match state {
-                        updates_state::Kind::UpdatesState(inner) => inner.date,
+                        updates_state::Kind::UpdatesState(inner) => i64::from(inner.date),
                     })
                     .unwrap_or(self.state.date);
                 let updates_outcome =
@@ -141,7 +168,7 @@ impl UpdateStateMachine {
                 }
             }
             Some(updates_difference::Kind::UpdatesDifferenceTooLong(update)) => {
-                self.state.pts = update.pts;
+                self.state.pts = i64::from(update.pts);
                 UpdateApplyOutcome::NeedDifference
             }
             None => UpdateApplyOutcome::Applied,
@@ -190,20 +217,23 @@ impl UpdateStateMachine {
             None => return UpdateApplyOutcome::Applied,
         };
 
-        self.state.pts = state.pts;
-        self.state.qts = state.qts;
-        self.state.date = state.date;
-        self.state.seq = state.seq;
+        self.restore_account_state(UpdatesStateSnapshot {
+            pts: i64::from(state.pts),
+            qts: i64::from(state.qts),
+            date: i64::from(state.date),
+            seq: i64::from(state.seq),
+        });
         UpdateApplyOutcome::Applied
     }
 
-    fn apply_pts(&mut self, pts: i32, pts_count: i32, date: i32) -> UpdateApplyOutcome {
-        let expected = self.state.pts.saturating_add(pts_count);
+    /// Applies a legacy PTS update, including the legacy wire range limit.
+    fn apply_pts(&mut self, pts: i32, pts_count: i32, date: i64) -> UpdateApplyOutcome {
+        let expected = legacy_position(self.state.pts).saturating_add(pts_count);
         if self.state.pts != 0 && pts != expected {
             return UpdateApplyOutcome::GapDetected;
         }
 
-        self.state.pts = pts;
+        self.state.pts = i64::from(pts);
         self.state.date = date;
         UpdateApplyOutcome::Applied
     }
@@ -211,19 +241,16 @@ impl UpdateStateMachine {
     /// Validates packet sequence continuity and preserves SEQ on unsequenced packets.
     fn apply_seq(&mut self, seq_start: Option<i32>, seq: i32, date: i32) -> UpdateApplyOutcome {
         if seq == 0 {
-            self.state.date = date;
+            self.state.date = i64::from(date);
             return UpdateApplyOutcome::Applied;
         }
-        if let Some(start) = seq_start {
-            if self.state.seq != 0 && start != self.state.seq.saturating_add(1) {
-                return UpdateApplyOutcome::GapDetected;
-            }
-        } else if self.state.seq != 0 && seq != self.state.seq.saturating_add(1) {
+        let expected = legacy_position(self.state.seq).saturating_add(1);
+        if self.state.seq != 0 && seq_start.unwrap_or(seq) != expected {
             return UpdateApplyOutcome::GapDetected;
         }
 
-        self.state.seq = seq;
-        self.state.date = date;
+        self.state.seq = i64::from(seq);
+        self.state.date = i64::from(date);
         UpdateApplyOutcome::Applied
     }
 
@@ -241,14 +268,14 @@ impl UpdateStateMachine {
             return seq_outcome;
         }
 
-        self.apply_updates_list(updates, date, check_message_pts)
+        self.apply_updates_list(updates, i64::from(date), check_message_pts)
     }
 
     /// Applies the updates in order, returning the first synchronization action needed.
     fn apply_updates_list(
         &mut self,
         updates: &[UkUpdate],
-        fallback_date: i32,
+        fallback_date: i64,
         check_message_pts: bool,
     ) -> UpdateApplyOutcome {
         for update in updates {
@@ -265,7 +292,7 @@ impl UpdateStateMachine {
     fn apply_single_update(
         &mut self,
         update: Option<&UkUpdate>,
-        fallback_date: i32,
+        fallback_date: i64,
         check_message_pts: bool,
     ) -> UpdateApplyOutcome {
         let Some(update) = update else {
@@ -291,7 +318,11 @@ impl UpdateStateMachine {
                 false,
             ),
             Some(uk_update::Kind::UpdateReadMessagesContents(read)) => (
-                self.apply_pts(read.pts, read.pts_count, read.date.unwrap_or(fallback_date)),
+                self.apply_pts(
+                    read.pts,
+                    read.pts_count,
+                    read.date.map(i64::from).unwrap_or(fallback_date),
+                ),
                 false,
             ),
             Some(uk_update::Kind::UpdateNewEncryptedMessage(update)) => {
@@ -337,17 +368,18 @@ impl UpdateStateMachine {
         UpdateApplyOutcome::Applied
     }
 
+    /// Applies the QTS field of a legacy push.
     fn apply_qts(&mut self, qts: i32, qts_count: i32) -> UpdateApplyOutcome {
         if qts <= 0 || qts_count <= 0 {
             return UpdateApplyOutcome::Applied;
         }
 
-        let expected = self.state.qts.saturating_add(qts_count);
+        let expected = legacy_position(self.state.qts).saturating_add(qts_count);
         if self.state.qts != 0 && qts != expected {
             return UpdateApplyOutcome::GapDetected;
         }
 
-        self.state.qts = qts;
+        self.state.qts = i64::from(qts);
         UpdateApplyOutcome::Applied
     }
 }
