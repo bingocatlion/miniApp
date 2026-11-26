@@ -139,6 +139,13 @@ cargo test --locked -p mp-server --features im,redis-cache --test im_send_atomic
   should_publish_the_same_welcome_through_push_and_difference_once_per_login
 ```
 
+现有 SDK 从本地状态恢复时，在 `updates.getDifference` 请求携带 `seq`。差量将欢迎消息写入并推进 PTS 到 2 后，实时包中的同一条 `UpdateNewMessage` 会被过滤。若同包含有 PTS 为 3 的新消息，仍写入并通知一次。`seq=0` 的包保留已存 SEQ。如果包带下一个有效 SEQ，即使内含消息已由差量写入，也会推进该 SEQ。
+
+```sh
+cargo test --locked -p mp-sdk-core --features im --lib \
+  should_discard_a_covered_welcome_push_and_apply_the_fresh_update_in_a_mixed_packet
+```
+
 WebSocket 推送桥使用 `PushNotification.app_id` 选择宿主，缺省值沿用 `server.default_app_id`。例如账号 42 在两个宿主使用同一设备时，宿主 9 的 `PtsUpdate` 只广播到宿主 9 的该账号连接。设备定向事件还匹配设备号。各连接通过自己的推送闸门接收帧，同一宿主同一设备的合格连接共享一个可由 `messages.msgsAck` 确认的投递 ID。
 
 ## 6. 内容审核钩子

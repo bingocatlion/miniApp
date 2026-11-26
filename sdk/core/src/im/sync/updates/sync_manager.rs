@@ -12,7 +12,7 @@ use crate::errors::SdkError;
 use crate::group_channel_session::SessionRpcTransport;
 use crate::lock::Mutex;
 use crate::messaging_client::ConnectionState;
-use crate::update_state::{UpdateApplyOutcome, UpdateStateMachine};
+use crate::update_state::{UpdateApplyOutcome, UpdateStateMachine, UpdatesStateSnapshot};
 #[cfg(target_arch = "wasm32")]
 use im_protocol::protocol::encrypted_message;
 use im_protocol::protocol::{
@@ -25,6 +25,7 @@ use im_protocol::protocol::{
     UpdatesGetStateResponse, UpdatesState, UpdatesStateCtor,
 };
 use prost::Message;
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
@@ -348,12 +349,14 @@ impl UpdatesSyncManager {
             return self.handle_too_long().await;
         }
 
-        let (outcome, next_state_machine) = {
-            let current = self.state_machine.lock().clone();
-            let mut next = current;
-            let outcome = next.apply_updates(updates);
-            (outcome, next)
+        let mut next_state_machine = self.state_machine.lock().clone();
+        let Some(filtered) = discard_covered_message_updates(updates, next_state_machine.state())
+        else {
+            debug!("skipped covered account message push");
+            return Ok(());
         };
+        let updates = filtered.as_ref();
+        let outcome = next_state_machine.apply_live_updates(updates);
 
         match outcome {
             UpdateApplyOutcome::Applied => {
@@ -431,6 +434,7 @@ impl UpdatesSyncManager {
                     date: snapshot.date,
                     qts: snapshot.qts,
                     qts_limit: None,
+                    seq: i64::from(snapshot.seq),
                     ..Default::default()
                 };
 
@@ -757,7 +761,7 @@ impl UpdatesSyncManager {
     }
 
     /// 获取当前状态快照
-    pub fn state_snapshot(&self) -> crate::update_state::UpdatesStateSnapshot {
+    pub fn state_snapshot(&self) -> UpdatesStateSnapshot {
         self.state_machine.lock().state()
     }
 
@@ -1297,16 +1301,48 @@ fn pending_update_from_uk_update(
     })
 }
 
-fn extract_update_list(updates: &UkUpdates) -> Vec<&UkUpdate> {
+/// Removes message updates covered by the account PTS while retaining any newer packet sequence.
+fn discard_covered_message_updates(
+    updates: &UkUpdates,
+    committed: UpdatesStateSnapshot,
+) -> Option<Cow<'_, UkUpdates>> {
+    // Distinct server positions can share the saturated legacy wire value.
+    let covered = |update: &UkUpdate| {
+        matches!(
+            update.kind.as_ref(),
+            Some(uk_update::Kind::UpdateNewMessage(message))
+                if (1..i32::MAX).contains(&message.pts) && message.pts <= committed.pts
+        )
+    };
+    let updates_list = extract_update_list(updates);
+    if !updates_list.iter().any(covered) {
+        return Some(Cow::Borrowed(updates));
+    }
+    let seq = match updates.kind.as_ref() {
+        Some(uk_updates::Kind::Updates(value)) => value.seq,
+        Some(uk_updates::Kind::UpdatesCombined(value)) => value.seq,
+        _ => 0,
+    };
+    if seq <= committed.seq && updates_list.iter().all(covered) {
+        return None;
+    }
+    let mut remaining = updates.clone();
+    let list = match &mut remaining.kind {
+        Some(uk_updates::Kind::Updates(value)) => &mut value.updates,
+        Some(uk_updates::Kind::UpdatesCombined(value)) => &mut value.updates,
+        _ => unreachable!("only a container can mix covered and fresh updates"),
+    };
+    list.retain(|update| !covered(update));
+    Some(Cow::Owned(remaining))
+}
+
+/// Borrows the enclosed updates in their original delivery order.
+fn extract_update_list(updates: &UkUpdates) -> &[UkUpdate] {
     match updates.kind.as_ref() {
-        Some(uk_updates::Kind::UpdateShort(update)) => update
-            .update
-            .as_ref()
-            .map(|single| vec![single])
-            .unwrap_or_default(),
-        Some(uk_updates::Kind::Updates(update)) => update.updates.iter().collect(),
-        Some(uk_updates::Kind::UpdatesCombined(update)) => update.updates.iter().collect(),
-        _ => Vec::new(),
+        Some(uk_updates::Kind::UpdateShort(update)) => update.update.as_slice(),
+        Some(uk_updates::Kind::Updates(update)) => &update.updates,
+        Some(uk_updates::Kind::UpdatesCombined(update)) => &update.updates,
+        _ => &[],
     }
 }
 
@@ -1442,10 +1478,11 @@ fn is_persistent_timestamp_invalid(err: &SdkError) -> bool {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
-    use super::{RpcTimeoutChecker, UpdatesSyncManager};
+    use super::{discard_covered_message_updates, RpcTimeoutChecker, UpdatesSyncManager};
     use crate::errors::{Result as SdkResult, SdkError};
     use crate::group_channel_session::SessionRpcTransport;
     use crate::messaging_client::ConnectionState;
+    use crate::update_state::UpdatesStateSnapshot;
     use crate::updates::native_storage::RusqliteUpdatesStorage;
     use crate::updates::storage::UpdatesStorage;
     use crate::updates::types::{
@@ -2427,6 +2464,125 @@ mod tests {
             rpc_impl.method_call_count(ApiMethodId::ApiUpdatesGetdifference as i32),
             1
         );
+    }
+
+    /// Verifies delayed welcome delivery and a mixed live packet against native SQLite.
+    #[tokio::test]
+    async fn should_discard_a_covered_welcome_push_and_apply_the_fresh_update_in_a_mixed_packet() {
+        let dir = tempdir().expect("temporary SDK store");
+        let db = dir.path().join("updates.db");
+        let storage = Arc::new(RusqliteUpdatesStorage::open(db.to_str().unwrap()).unwrap());
+        storage
+            .save_updates_state(&LocalUpdatesState {
+                pts: 1,
+                seq: 6,
+                date: 122,
+                ..Default::default()
+            })
+            .await
+            .expect("seed the stored welcome baseline");
+        let welcome = encode_difference_response_with_message(8801, 601, "welcome", 2, 0, 123, 7);
+        let message_from_difference = |bytes: &[u8]| {
+            let response = UpdatesGetDifferenceResponse::decode(bytes).unwrap();
+            let Some(updates_difference::Kind::UpdatesDifference(page)) =
+                response.result.unwrap().kind
+            else {
+                panic!("expected an account difference page");
+            };
+            page.new_messages.into_iter().next().unwrap()
+        };
+        let message_update = |message, pts| UkUpdate {
+            kind: Some(uk_update::Kind::UpdateNewMessage(UpdateNewMessageCtor {
+                message: Some(message),
+                pts,
+                pts_count: 1,
+            })),
+        };
+        let replay = message_update(message_from_difference(&welcome), 2);
+        let fresh = message_update(
+            message_from_difference(&encode_difference_response_with_message(
+                8801, 602, "fresh", 3, 0, 124, 7,
+            )),
+            3,
+        );
+        let packet = |seq, date, updates| UkUpdates {
+            kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
+                seq,
+                date,
+                updates,
+                ..Default::default()
+            })),
+        };
+        let rpc = Arc::new(MockRpcTransport::with_response(welcome));
+        let manager =
+            UpdatesSyncManager::new(storage.clone(), rpc.clone(), UpdatesConfig::default());
+        let listener = Arc::new(RecordingListener::default());
+        manager.register_listener(listener.clone());
+
+        // The difference commits before the delayed copy of its live push arrives.
+        manager.initialize().await.unwrap();
+        manager
+            .handle_updates(&packet(7, 100, vec![replay.clone()]))
+            .await
+            .expect("a covered welcome push must not request another difference");
+        assert_eq!(manager.state_snapshot().date, 123);
+        manager
+            .handle_updates(&packet(0, 124, vec![replay.clone(), fresh]))
+            .await
+            .expect("the fresh message must survive replay filtering in an unsequenced packet");
+        let state = storage.get_updates_state().await.unwrap();
+        assert_eq!((state.pts, state.seq, state.date), (3, 7, 124));
+        manager
+            .handle_updates(&packet(8, 125, vec![replay]))
+            .await
+            .expect("a current packet sequence must survive filtering its covered message");
+
+        let requests = rpc.method_payloads(ApiMethodId::ApiUpdatesGetdifference as i32);
+        assert_eq!(requests.len(), 1);
+        let request = UpdatesGetDifferenceRequest::decode(requests[0].as_slice()).unwrap();
+        assert_eq!((request.pts, request.seq, request.date), (1, 6, 122));
+        let state = storage.get_updates_state().await.unwrap();
+        assert_eq!((state.pts, state.seq, state.date), (3, 8, 125));
+        let messages = storage.get_messages_forward(1, 8801, 0, 10).await.unwrap();
+        assert_eq!(
+            messages
+                .iter()
+                .map(|message| message.message_id)
+                .collect::<Vec<_>>(),
+            [601, 602]
+        );
+        let events = listener.updates.lock().unwrap();
+        let announced = events
+            .iter()
+            .filter_map(|event| match event {
+                SdkUpdate::NewMessage { message } => Some(message.message_id),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(announced, [601, 602]);
+    }
+
+    /// Legacy servers can send several distinct messages at the saturated wire PTS.
+    #[test]
+    fn should_keep_messages_at_the_saturated_legacy_pts() {
+        let packet = UkUpdates {
+            kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
+                updates: vec![UkUpdate {
+                    kind: Some(uk_update::Kind::UpdateNewMessage(UpdateNewMessageCtor {
+                        pts: i32::MAX,
+                        pts_count: 1,
+                        ..Default::default()
+                    })),
+                }],
+                ..Default::default()
+            })),
+        };
+        let committed = UpdatesStateSnapshot {
+            pts: i32::MAX,
+            ..Default::default()
+        };
+
+        assert!(discard_covered_message_updates(&packet, committed).is_some());
     }
 
     #[tokio::test]

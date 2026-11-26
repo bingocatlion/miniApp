@@ -46,7 +46,22 @@ impl UpdateStateMachine {
         self.channel_pts.get(&channel_id).copied().unwrap_or(0)
     }
 
+    /// Tracks protocol updates without applying the SDK store's account message cursor rules.
     pub fn apply_updates(&mut self, updates: &UkUpdates) -> UpdateApplyOutcome {
+        self.apply_updates_with_message_pts(updates, false)
+    }
+
+    /// Checks live account message PTS after the SDK store has filtered covered messages.
+    pub(crate) fn apply_live_updates(&mut self, updates: &UkUpdates) -> UpdateApplyOutcome {
+        self.apply_updates_with_message_pts(updates, true)
+    }
+
+    /// Applies a push using the caller's account message PTS policy.
+    fn apply_updates_with_message_pts(
+        &mut self,
+        updates: &UkUpdates,
+        check_message_pts: bool,
+    ) -> UpdateApplyOutcome {
         match &updates.kind {
             Some(uk_updates::Kind::UpdatesTooLong(_)) => UpdateApplyOutcome::NeedDifference,
             Some(uk_updates::Kind::UpdateShortMessage(update)) => {
@@ -59,21 +74,27 @@ impl UpdateStateMachine {
                 self.apply_pts(update.pts, update.pts_count, update.date)
             }
             Some(uk_updates::Kind::UpdateShort(update)) => {
-                self.apply_single_update(update.update.as_ref(), update.date)
+                self.apply_single_update(update.update.as_ref(), update.date, check_message_pts)
             }
             Some(uk_updates::Kind::UpdatesCombined(update)) => self.apply_seq_and_updates(
                 Some(update.seq_start),
                 update.seq,
                 update.date,
                 &update.updates,
+                check_message_pts,
             ),
-            Some(uk_updates::Kind::Updates(update)) => {
-                self.apply_seq_and_updates(None, update.seq, update.date, &update.updates)
-            }
+            Some(uk_updates::Kind::Updates(update)) => self.apply_seq_and_updates(
+                None,
+                update.seq,
+                update.date,
+                &update.updates,
+                check_message_pts,
+            ),
             None => UpdateApplyOutcome::Applied,
         }
     }
 
+    /// Applies a difference page which supplies the resulting account message PTS in its state.
     pub fn apply_difference(&mut self, diff: &UpdatesDifference) -> UpdateApplyOutcome {
         match &diff.kind {
             Some(updates_difference::Kind::UpdatesDifferenceEmpty(empty)) => {
@@ -90,7 +111,8 @@ impl UpdateStateMachine {
                         updates_state::Kind::UpdatesState(inner) => inner.date,
                     })
                     .unwrap_or(self.state.date);
-                let updates_outcome = self.apply_updates_list(&update.other_updates, fallback_date);
+                let updates_outcome =
+                    self.apply_updates_list(&update.other_updates, fallback_date, false);
                 if updates_outcome != UpdateApplyOutcome::Applied {
                     return updates_outcome;
                 }
@@ -105,7 +127,8 @@ impl UpdateStateMachine {
                         updates_state::Kind::UpdatesState(inner) => inner.date,
                     })
                     .unwrap_or(self.state.date);
-                let updates_outcome = self.apply_updates_list(&update.other_updates, fallback_date);
+                let updates_outcome =
+                    self.apply_updates_list(&update.other_updates, fallback_date, false);
                 if updates_outcome != UpdateApplyOutcome::Applied {
                     return updates_outcome;
                 }
@@ -185,7 +208,12 @@ impl UpdateStateMachine {
         UpdateApplyOutcome::Applied
     }
 
+    /// Validates packet sequence continuity and preserves SEQ on unsequenced packets.
     fn apply_seq(&mut self, seq_start: Option<i32>, seq: i32, date: i32) -> UpdateApplyOutcome {
+        if seq == 0 {
+            self.state.date = date;
+            return UpdateApplyOutcome::Applied;
+        }
         if let Some(start) = seq_start {
             if self.state.seq != 0 && start != self.state.seq.saturating_add(1) {
                 return UpdateApplyOutcome::GapDetected;
@@ -199,28 +227,32 @@ impl UpdateStateMachine {
         UpdateApplyOutcome::Applied
     }
 
+    /// Applies a container's sequence before inspecting the enclosed updates.
     fn apply_seq_and_updates(
         &mut self,
         seq_start: Option<i32>,
         seq: i32,
         date: i32,
         updates: &[UkUpdate],
+        check_message_pts: bool,
     ) -> UpdateApplyOutcome {
         let seq_outcome = self.apply_seq(seq_start, seq, date);
         if seq_outcome != UpdateApplyOutcome::Applied {
             return seq_outcome;
         }
 
-        self.apply_updates_list(updates, date)
+        self.apply_updates_list(updates, date, check_message_pts)
     }
 
+    /// Applies the updates in order, returning the first synchronization action needed.
     fn apply_updates_list(
         &mut self,
         updates: &[UkUpdate],
         fallback_date: i32,
+        check_message_pts: bool,
     ) -> UpdateApplyOutcome {
         for update in updates {
-            let outcome = self.apply_single_update(Some(update), fallback_date);
+            let outcome = self.apply_single_update(Some(update), fallback_date, check_message_pts);
             if outcome != UpdateApplyOutcome::Applied {
                 return outcome;
             }
@@ -229,10 +261,12 @@ impl UpdateStateMachine {
         UpdateApplyOutcome::Applied
     }
 
+    /// Applies the cursor effects of one update.
     fn apply_single_update(
         &mut self,
         update: Option<&UkUpdate>,
         fallback_date: i32,
+        check_message_pts: bool,
     ) -> UpdateApplyOutcome {
         let Some(update) = update else {
             self.state.date = fallback_date;
@@ -240,6 +274,14 @@ impl UpdateStateMachine {
         };
 
         let (outcome, use_fallback_date) = match update.kind.as_ref() {
+            Some(uk_update::Kind::UpdateNewMessage(message))
+                if check_message_pts && message.pts > 0 =>
+            {
+                (
+                    self.apply_pts(message.pts, message.pts_count.max(1), fallback_date),
+                    false,
+                )
+            }
             Some(uk_update::Kind::UpdateReadHistoryInbox(read)) => (
                 self.apply_pts(read.pts, read.pts_count, fallback_date),
                 false,
@@ -360,12 +402,12 @@ mod tests {
         updates_difference, updates_state, Dialog, DialogCtor, EncryptedChat,
         EncryptedChatEmptyCtor, EncryptedMessage, EncryptedMessageCtor,
         UpdateBotNewBusinessMessageCtor, UpdateChannelReadMessagesContentsCtor,
-        UpdateChannelTooLongCtor, UpdateEncryptionCtor, UpdateNewEncryptedMessageCtor,
-        UpdatePtsChangedCtor, UpdateReadChannelInboxCtor, UpdateReadHistoryInboxCtor,
-        UpdateReadMessagesContentsCtor, UpdateShortMessageCtor, UpdatesChannelDifference,
-        UpdatesChannelDifferenceCtor, UpdatesChannelDifferenceTooLongCtor, UpdatesCtor,
-        UpdatesDifference, UpdatesDifferenceCtor, UpdatesDifferenceEmptyCtor,
-        UpdatesDifferenceSliceCtor, UpdatesDifferenceTooLongCtor,
+        UpdateChannelTooLongCtor, UpdateDeleteMessagesCtor, UpdateEncryptionCtor,
+        UpdateNewEncryptedMessageCtor, UpdateNewMessageCtor, UpdatePtsChangedCtor,
+        UpdateReadChannelInboxCtor, UpdateReadHistoryInboxCtor, UpdateReadMessagesContentsCtor,
+        UpdateShortMessageCtor, UpdatesChannelDifference, UpdatesChannelDifferenceCtor,
+        UpdatesChannelDifferenceTooLongCtor, UpdatesCtor, UpdatesDifference, UpdatesDifferenceCtor,
+        UpdatesDifferenceEmptyCtor, UpdatesDifferenceSliceCtor, UpdatesDifferenceTooLongCtor,
         UpdatesGetChannelDifferenceResponse, UpdatesGetDifferenceResponse, UpdatesState,
         UpdatesStateCtor,
     };
@@ -746,6 +788,44 @@ mod tests {
         assert_eq!(machine.state().qts, 4);
         assert_eq!(machine.state().seq, 3);
         assert_eq!(machine.state().date, 30);
+    }
+
+    /// Legacy difference pages can include a deletion before a new message.
+    #[test]
+    fn test_apply_difference_uses_page_pts_after_mixed_legacy_updates() {
+        let mut machine = UpdateStateMachine::new();
+        machine.apply_state(Some(&state(1, 6, 122)));
+        let diff = UpdatesDifference {
+            kind: Some(updates_difference::Kind::UpdatesDifference(
+                UpdatesDifferenceCtor {
+                    other_updates: vec![
+                        UkUpdate {
+                            kind: Some(uk_update::Kind::UpdateDeleteMessages(
+                                UpdateDeleteMessagesCtor {
+                                    messages: vec![600],
+                                    pts: 2,
+                                    pts_count: 1,
+                                    app_id: None,
+                                },
+                            )),
+                        },
+                        UkUpdate {
+                            kind: Some(uk_update::Kind::UpdateNewMessage(UpdateNewMessageCtor {
+                                pts: 3,
+                                pts_count: 1,
+                                ..Default::default()
+                            })),
+                        },
+                    ],
+                    state: Some(state(3, 7, 123)),
+                    ..Default::default()
+                },
+            )),
+        };
+
+        assert_eq!(machine.apply_difference(&diff), UpdateApplyOutcome::Applied);
+        assert_eq!(machine.state().pts, 3);
+        assert_eq!(machine.state().seq, 7);
     }
 
     #[test]
