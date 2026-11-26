@@ -195,9 +195,7 @@ pub(super) fn decode_difference_page<'a>(
         if entry.qts <= previous_qts || entry.qts > covered.qts || entry.date_ms < 0 {
             return Err(unsupported_page());
         }
-        if entry.qts > applied_qts
-            && !matches!(entry.kind.as_ref(), Some(qts_entry::Kind::DeviceUpdate(update)) if !update.r#type.is_empty())
-        {
+        if entry.qts > applied_qts && !can_skip_device_update(entry) {
             return Err(unsupported_page());
         }
         covered_hole |= entry.qts > previous_qts.saturating_add(1);
@@ -254,6 +252,11 @@ pub(super) fn decode_difference_page<'a>(
     })
 }
 
+/// Allows open device updates whose type is unknown to this SDK generation.
+fn can_skip_device_update(entry: &im_protocol::protocol::QtsEntry) -> bool {
+    matches!(entry.kind.as_ref(), Some(qts_entry::Kind::DeviceUpdate(update)) if !update.r#type.is_empty())
+}
+
 /// Matches the bounds and tombstone invariant of the server's canonical state table.
 fn is_valid_state_entry(entry: &StateEntry) -> bool {
     !entry.entity_key.is_empty()
@@ -294,19 +297,21 @@ fn unsupported_page() -> SdkError {
     )
 }
 
-/// A packet whose PTS and state positions can be committed from the current device cursor.
+/// A packet whose PTS, SEQ, and QTS positions can be committed from the current device cursor.
 pub(super) struct EnvelopePush<'a> {
     pub cursor: UpdatesStateSnapshot,
     pub account_updates: Vec<CanonicalAccountUpdate<'a>>,
     pub state_entries: Vec<&'a StateEntry>,
+    pub inbox_confirmation_items: usize,
 }
 
-/// Validates all PTS and SEQ positions before staging any of the packet's effects.
+/// Validates each queue position before staging any of the packet's effects.
 pub(super) fn decode_push(
     updates: &UkUpdates,
     mut cursor: UpdatesStateSnapshot,
     app_id: i64,
     current_user: Option<i64>,
+    accept_live_inbox: bool,
 ) -> Option<EnvelopePush<'_>> {
     match updates.kind.as_ref()? {
         uk_updates::Kind::UpdateShort(_) => {}
@@ -321,6 +326,7 @@ pub(super) fn decode_push(
     }
     let mut account_updates = Vec::new();
     let mut state_entries = Vec::new();
+    let mut inbox_confirmation_items = 0;
     for update in extract_update_list(updates) {
         match update.kind.as_ref()? {
             uk_update::Kind::UpdateState(update) => {
@@ -336,6 +342,20 @@ pub(super) fn decode_push(
                 }
                 state_entries.push(entry);
                 cursor.seq = entry.seq;
+            }
+            uk_update::Kind::UpdateQts(update) => {
+                let entry = update.entry.as_ref()?;
+                if !accept_live_inbox || entry.qts <= 0 || entry.date_ms < 0 {
+                    return None;
+                }
+                if entry.qts <= cursor.qts {
+                    continue;
+                }
+                if cursor.qts.checked_add(1) != Some(entry.qts) || !can_skip_device_update(entry) {
+                    return None;
+                }
+                inbox_confirmation_items += 1;
+                cursor.qts = entry.qts;
             }
             kind => {
                 let pts = canonical_account_pts(kind)?;
@@ -354,6 +374,7 @@ pub(super) fn decode_push(
         cursor,
         account_updates,
         state_entries,
+        inbox_confirmation_items,
     })
 }
 

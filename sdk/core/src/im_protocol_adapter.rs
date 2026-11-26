@@ -249,7 +249,11 @@ impl EnvelopePushHandler for AccountPushRouter {
                 update.is_canonical_read_receipt()
                     || matches!(
                         &update.kind,
-                        Some(uk_update::Kind::UpdateMessage(_) | uk_update::Kind::UpdateState(_))
+                        Some(
+                            uk_update::Kind::UpdateMessage(_)
+                                | uk_update::Kind::UpdateState(_)
+                                | uk_update::Kind::UpdateQts(_)
+                        )
                     )
             })
         {

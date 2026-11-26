@@ -11,9 +11,9 @@ use im_protocol::protocol::{
     ConversationRef, DeviceUpdate, DialogPinnedState, GeoPoint, GeoPointCtor, InputDialogPeer,
     InputDialogPeerCtor, InputPeer, InputPeerUserCtor, MediaContent, MediaType, MessageAnnotations,
     MessageContent, MessageEnvelope, MessageKey, MessageMedia, MessageRelation,
-    MessagesAckInboxRequest, MessagesAckInboxResponse, MessagesAffectedMessagesCtor,
-    MessagesGetDialogsRequest, MessagesGetHistoryRequest, MessagesGetHistoryResponse,
-    MessagesGetPeerDialogsRequest, MessagesReadHistoryRequest, MessagesReorderPinnedDialogsRequest,
+    MessagesAckInboxRequest, MessagesAffectedMessagesCtor, MessagesGetDialogsRequest,
+    MessagesGetHistoryRequest, MessagesGetHistoryResponse, MessagesGetPeerDialogsRequest,
+    MessagesReadHistoryRequest, MessagesReorderPinnedDialogsRequest,
     MessagesReorderPinnedDialogsResponse, MessagesSendRequest, MessagesToggleDialogPinRequest,
     MessagesToggleDialogPinResponse, PinnedOrderState, QtsEntry, RelationKind, ReplyQuote,
     TextContent, UkUpdate, UkUpdates, UpdateQtsCtor, UpdatesCtor, UpdatesGetStateResponse,
@@ -369,22 +369,7 @@ async fn check_wire2_inbox_confirmation(
     let next_head = head + 2;
     add_entries(head, next_head);
     sdk.api.trigger_updates_sync_once().await.unwrap();
-    timeout(Duration::from_secs(12), async {
-        loop {
-            if sdk
-                .store
-                .get_envelope_acked_qts(&local_scope)
-                .await
-                .unwrap()
-                == Some(next_head)
-            {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .expect("the default five-second interval confirms a quiet device");
+    expect_local_inbox_confirmation(sdk, next_head).await;
     assert_eq!(
         fixture.count(&format!(
             "SELECT acked_qts AS n FROM ab_im.im_device_qts WHERE tenant_id = '{tenant_id}'
@@ -400,7 +385,7 @@ async fn check_wire2_inbox_confirmation(
     let acknowledgment = MessagesAckInboxRequest { max_qts: push_qts }.encode_to_vec();
     let premature = sdk
         .rpc
-        .call_with_response(method, acknowledgment.clone())
+        .call_with_response(method, acknowledgment)
         .await
         .unwrap_err();
     assert!(
@@ -429,17 +414,38 @@ async fn check_wire2_inbox_confirmation(
         .send_update_to_device_for_app_with_msg_id(user_id, app_id, device_id, push)
         .await
         .unwrap();
-    let receipt = sdk
-        .rpc
-        .call_with_response(method, acknowledgment)
-        .await
-        .unwrap();
+    expect_local_inbox_confirmation(sdk, push_qts).await;
     assert_eq!(
-        MessagesAckInboxResponse::decode(receipt.as_slice())
+        sdk.store
+            .get_envelope_sync_state(&local_scope)
+            .await
             .unwrap()
-            .acked,
-        1
+            .unwrap()
+            .qts,
+        push_qts
     );
+    assert_eq!(
+        fixture.count(&format!(
+            "SELECT acked_qts AS n FROM ab_im.im_device_qts WHERE tenant_id = '{tenant_id}'
+         AND app_id = {app_id} AND user_id = {user_id} AND device_id = {device_id}"
+        )),
+        push_qts
+    );
+}
+
+/// Waits for the SDK to persist the server's confirmation in the current device store.
+async fn expect_local_inbox_confirmation(sdk: &ConnectedSdk, qts: i64) {
+    let scope = sdk.rpc.envelope_sync_scope().unwrap();
+    timeout(Duration::from_secs(12), async {
+        loop {
+            if sdk.store.get_envelope_acked_qts(&scope).await.unwrap() == Some(qts) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the default five-second interval confirms a quiet device");
 }
 
 /// Reads server-owned reply metadata from the same stored message in both snapshot APIs.

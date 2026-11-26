@@ -139,8 +139,27 @@ struct PendingInboxConfirmation {
     scope: EnvelopeSyncScope,
     session: SessionHandle,
     max_qts: i64,
+    items: usize,
     due_at: Instant,
     retry_allowed: bool,
+}
+
+/// Positions made durable by a completed difference or a live inbox write.
+struct CommittedInboxBatch {
+    max_qts: i64,
+    items: usize,
+    first_commit: Instant,
+}
+
+enum InboxBatchSource {
+    Difference,
+    Live,
+}
+
+/// Authorizes direct inbox application only on the link with a completed first difference.
+struct LiveInboxLink {
+    scope: EnvelopeSyncScope,
+    link: Arc<futures::lock::Mutex<()>>,
 }
 
 /// Remembers delivery guard failures for one link without retaining its session keys.
@@ -184,6 +203,9 @@ pub struct UpdatesSyncManager {
 
     /// A second delivery guard failure pauses confirmation for this link.
     inbox_delivery_rejection: Mutex<Option<InboxDeliveryRejection>>,
+
+    /// The authenticated link whose baseline and first difference are committed.
+    live_inbox_link: Mutex<Option<LiveInboxLink>>,
 
     /// 是否正在执行 TooLong 重建
     is_rebuilding: Arc<AtomicBool>,
@@ -325,6 +347,7 @@ impl UpdatesSyncManager {
             inbox_confirmation_run: tokio::sync::Mutex::new(()),
             pending_inbox_confirmation: Mutex::new(None),
             inbox_delivery_rejection: Mutex::new(None),
+            live_inbox_link: Mutex::new(None),
             is_rebuilding: Arc::new(AtomicBool::new(false)),
             pending_queue: Arc::new(Mutex::new(PendingUpdateQueue::with_limit(
                 config.max_pending_updates,
@@ -399,6 +422,7 @@ impl UpdatesSyncManager {
             *guard = state.clone();
             if state != ConnectionState::Authenticated {
                 *self.dialog_continuation_scope.lock() = None;
+                *self.live_inbox_link.lock() = None;
             }
         }
         self.emit_update(SdkUpdate::ConnectionStateChanged {
@@ -1288,10 +1312,20 @@ impl UpdatesSyncManager {
                 match outcome {
                     UpdateApplyOutcome::Applied => {
                         if let Some(scope) = envelope_scope.as_ref() {
+                            if let Some(session) = inbox_session.as_ref().filter(|session| self.is_inbox_session_current(session)) {
+                                *self.live_inbox_link.lock() = Some(LiveInboxLink {
+                                    scope: scope.clone(),
+                                    link: Arc::clone(&session.send_lock),
+                                });
+                            }
                             if let (Some(page), Some(first_commit)) = (&envelope_page, first_inbox_commit) {
-                                let due_now = inbox_confirmation_items >= self.config.qts_confirm_batch_size.max(1);
-                                self.finish_inbox_difference(
-                                    scope, inbox_session.as_ref(), page.cursor.qts, first_commit, due_now,
+                                self.confirm_committed_inbox_batch(
+                                    scope, inbox_session.as_ref(), CommittedInboxBatch {
+                                        max_qts: page.cursor.qts,
+                                        items: inbox_confirmation_items,
+                                        first_commit,
+                                    },
+                                    InboxBatchSource::Difference,
                                 ).await;
                             }
                             if self.bootstrap_dialog_snapshot(scope).await? {
@@ -1340,19 +1374,22 @@ impl UpdatesSyncManager {
         result
     }
 
-    /// Starts the timer after the final committed page, or confirms when the batch is already due.
-    async fn finish_inbox_difference(
+    /// Schedules or confirms committed inbox work, counting replays only once across batches.
+    async fn confirm_committed_inbox_batch(
         &self,
         scope: &EnvelopeSyncScope,
         session: Option<&SessionHandle>,
-        max_qts: i64,
-        first_commit: Instant,
-        due_now: bool,
+        batch: CommittedInboxBatch,
+        source: InboxBatchSource,
     ) {
         let _run = self.inbox_confirmation_run.lock().await;
+        let batch_size = self.config.qts_confirm_batch_size.max(1);
         let Some(session) = session else {
-            if due_now {
-                if let Err(error) = self.confirm_wire2_device_inbox(scope, None, max_qts).await {
+            if batch.items >= batch_size {
+                if let Err(error) = self
+                    .confirm_wire2_device_inbox(scope, None, batch.max_qts)
+                    .await
+                {
                     warn!(%error, "could not confirm the committed Wire2 device inbox");
                 }
             }
@@ -1364,8 +1401,9 @@ impl UpdatesSyncManager {
         let mut pending = PendingInboxConfirmation {
             scope: scope.clone(),
             session: session.clone(),
-            max_qts,
-            due_at: first_commit + self.inbox_confirmation_interval(),
+            max_qts: batch.max_qts,
+            items: batch.items,
+            due_at: batch.first_commit + self.inbox_confirmation_interval(),
             retry_allowed: true,
         };
         if let Some(previous) = self.pending_inbox_confirmation.lock().take() {
@@ -1373,10 +1411,14 @@ impl UpdatesSyncManager {
             {
                 pending.due_at = pending.due_at.min(previous.due_at);
                 pending.max_qts = pending.max_qts.max(previous.max_qts);
-                pending.retry_allowed = previous.retry_allowed || max_qts > previous.max_qts;
+                pending.items = match source {
+                    InboxBatchSource::Difference => pending.items.max(previous.items),
+                    InboxBatchSource::Live => pending.items.saturating_add(previous.items),
+                };
+                pending.retry_allowed = previous.retry_allowed || batch.max_qts > previous.max_qts;
             }
         }
-        if due_now || pending.due_at <= Instant::now() {
+        if pending.items >= batch_size || pending.due_at <= Instant::now() {
             self.confirm_or_retry_inbox(pending).await;
         } else {
             self.defer_inbox_confirmation(pending);
@@ -1962,19 +2004,31 @@ impl UpdatesSyncManager {
     ) -> Result<bool, SdkError> {
         self.check_transport_scope(Some(scope))?;
         self.ensure_transport_cursor().await?;
-        let _commit = self.account_commit.lock().await;
+        let account_commit = self.account_commit.lock().await;
         if self.active_envelope_scope()?.as_ref() != Some(scope) {
             return Err(SdkError::Config(
                 "account PUSH session scope changed".into(),
             ));
         }
         let before = self.state_machine.lock().state();
-        let Some(push) =
-            envelope_sync::decode_push(updates, before, scope.app_id, self.config.current_user_id)
-        else {
+        let inbox_session = self.rpc.wire2_sync_session().filter(|session| {
+            self.live_inbox_link.lock().as_ref().is_some_and(|live| {
+                live.scope == *scope && Arc::ptr_eq(&live.link, &session.send_lock)
+            })
+        });
+        let Some(push) = envelope_sync::decode_push(
+            updates,
+            before,
+            scope.app_id,
+            self.config.current_user_id,
+            inbox_session.is_some(),
+        ) else {
             return Ok(false);
         };
-        if push.account_updates.is_empty() && push.state_entries.is_empty() {
+        if push.account_updates.is_empty()
+            && push.state_entries.is_empty()
+            && push.inbox_confirmation_items == 0
+        {
             return Ok(true);
         }
         let mut batch = EnvelopePushBatch {
@@ -1983,6 +2037,7 @@ impl UpdatesSyncManager {
             scope,
             owner_id: self.config.current_user_id,
             cursor: self.account_state_for_storage(push.cursor),
+            inbox_ack_baseline: (push.inbox_confirmation_items > 0).then_some(before.qts),
             events: None,
         };
         if !self.storage.try_commit_batch(&mut batch).await? {
@@ -1993,18 +2048,35 @@ impl UpdatesSyncManager {
         let events = batch.events.ok_or_else(|| {
             SdkError::InternalError("storage committed an account PUSH without applying it".into())
         })?;
+        let first_commit = Instant::now();
         self.state_machine.lock().restore_account_state(push.cursor);
         debug!(
             before_pts = before.pts,
             committed_pts = push.cursor.pts,
             before_seq = before.seq,
             committed_seq = push.cursor.seq,
+            before_qts = before.qts,
+            committed_qts = push.cursor.qts,
             account_update_count = push.account_updates.len(),
             state_entry_count = push.state_entries.len(),
             "committed account envelope PUSH"
         );
         for event in events {
             self.emit_update(event);
+        }
+        drop(account_commit);
+        if push.inbox_confirmation_items > 0 {
+            self.confirm_committed_inbox_batch(
+                scope,
+                inbox_session.as_ref(),
+                CommittedInboxBatch {
+                    max_qts: push.cursor.qts,
+                    items: push.inbox_confirmation_items,
+                    first_commit,
+                },
+                InboxBatchSource::Live,
+            )
+            .await;
         }
         Ok(true)
     }
@@ -2243,13 +2315,14 @@ struct LiveUpdatesBatch<'a> {
     events: Option<Vec<SdkUpdate>>,
 }
 
-/// The PTS updates, state entries and 64-bit account positions covered by one PUSH.
+/// The effects and positions covered by one account and device PUSH.
 struct EnvelopePushBatch<'a> {
     account_updates: &'a [envelope_sync::CanonicalAccountUpdate<'a>],
     state_entries: &'a [&'a StateEntry],
     scope: &'a EnvelopeSyncScope,
     owner_id: Option<i64>,
     cursor: LocalUpdatesState,
+    inbox_ack_baseline: Option<i64>,
     events: Option<Vec<SdkUpdate>>,
 }
 
@@ -2296,6 +2369,13 @@ impl UpdatesWriteBatch for EnvelopePushBatch<'_> {
             &mut events,
         )
         .await?;
+        if let Some(baseline) = self.inbox_ack_baseline {
+            if storage.get_envelope_acked_qts(self.scope).await?.is_none() {
+                storage
+                    .save_envelope_acked_qts(self.scope, baseline)
+                    .await?;
+            }
+        }
         storage
             .save_envelope_sync_state(self.scope, &self.cursor)
             .await?;

@@ -162,3 +162,4 @@
 | 2026-11-27 | BF-20261127-13 | Wire2 低流量设备差量一直等待凑满确认批次 | SDK 实时接收循环 | 首轮差量末片只检查条数 | Noise 定时确认与 503 重试，PG17 默认间隔 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-timed-inbox-ack.md) |
 | 2026-11-27 | BF-20261127-14 | Wire2 确认超出已投递位置后无法恢复 | SDK 设备收件箱 | 旧确认器直接记录 400 并丢弃待确认批次 | Noise 真实错误编码、确认钳位与同连接停发，PG17 网关门禁 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-inbox-delivery-guard.md) |
 | 2026-11-27 | BF-20261127-15 | Wire2 设备更新能进入账号广播且推送后确认缺少投递位置 | 协议推送入口 | QTS 结构未进入按设备的投递校验 | Noise 宿主、旧连接和发送失败隔离，真实网关确认 | [详情](docs/bugfix/BugFix-20261127-wire2-device-inbox-push.md) |
+| 2026-11-27 | BF-20261127-16 | SDK 收到连续 Wire2 QTS 推送仍触发差量 | SDK 实时更新 | 接收路由和原子批次只理解 PTS 与 SEQ | Noise 阈值、重复、混合回滚与网关自动确认 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-live-inbox.md) |

@@ -11,10 +11,10 @@ use im_protocol::protocol::{
     MessagesGetDialogsResponse, MessagesGetHistoryRequest, MessagesGetHistoryResponse,
     MessagesGetInboxRequest, MessagesGetInboxResponse, Peer, PeerUserCtor, QtsEntry, RelationKind,
     ReplyQuote, StateEntry, StoredMessage, SyncState, TextContent, UkMessage, UkUpdate, UkUpdates,
-    UpdateMessageCtor, UpdateReadHistoryInboxCtor, UpdateReadHistoryOutboxCtor, UpdateStateCtor,
-    UpdatesCtor, UpdatesDifference, UpdatesDifferenceCtor, UpdatesDifferenceEmptyCtor,
-    UpdatesDifferenceSliceCtor, UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
-    UpdatesGetStateResponse, UpdatesState, UpdatesStateCtor,
+    UpdateMessageCtor, UpdateQtsCtor, UpdateReadHistoryInboxCtor, UpdateReadHistoryOutboxCtor,
+    UpdateStateCtor, UpdatesCtor, UpdatesDifference, UpdatesDifferenceCtor,
+    UpdatesDifferenceEmptyCtor, UpdatesDifferenceSliceCtor, UpdatesGetDifferenceRequest,
+    UpdatesGetDifferenceResponse, UpdatesGetStateResponse, UpdatesState, UpdatesStateCtor,
 };
 use im_protocol::wire2::auth::session_message;
 use im_protocol::wire2::control::{
@@ -68,6 +68,7 @@ enum FixturePage {
     DeviceInboxAck { reject: bool },
     DeviceInboxTimedAck { reject_first: bool },
     DeviceInboxDeliveryGuard { reject_retry: bool },
+    DeviceInboxLivePush { fail_commit: bool },
     ProtectedCanonicalDifference,
     MixedSlice,
     InvalidCanonicalDifference,
@@ -222,6 +223,15 @@ fn fixture_device_update(qts: i64) -> QtsEntry {
         kind: Some(qts_entry::Kind::DeviceUpdate(DeviceUpdate {
             r#type: "device.feature.future".into(),
             data: vec![1, 2, 3],
+        })),
+    }
+}
+
+/// Builds the live form of the same device inbox entry.
+fn device_inbox_push_update(qts: i64) -> UkUpdate {
+    UkUpdate {
+        kind: Some(uk_update::Kind::UpdateQts(UpdateQtsCtor {
+            entry: Some(fixture_device_update(qts)),
         })),
     }
 }
@@ -451,6 +461,7 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
     if matches!(
         page,
         FixturePage::Resumed
+            | FixturePage::DeviceInboxLivePush { .. }
             | FixturePage::DialogSnapshot
             | FixturePage::DialogSnapshotAuto
             | FixturePage::DialogSnapshotResume
@@ -775,6 +786,7 @@ async fn serve_ws_with_continuation(
                     let mut baseline_unavailable = false;
                     let mut inbox_ack = None;
                     let mut inbox_read = None;
+                    let mut fail_live_recovery = false;
                     let mut response_page = page;
                     let mut response_cursor = baseline.clone();
                     if method_id == ApiMethodId::ApiUpdatesGetdifference as i32 {
@@ -816,6 +828,11 @@ async fn serve_ws_with_continuation(
                                     response_cursor = replay_cursor;
                                     response_cursor.qts += 3;
                                     response_page = FixturePage::DeviceInboxRemainder;
+                                }
+                                FixturePage::DeviceInboxLivePush { fail_commit: true } => {
+                                    assert_eq!(difference_requests, 2);
+                                    assert_eq!(inbox_ack_requests, 0);
+                                    fail_live_recovery = true;
                                 }
                                 FixturePage::Reauthorized => {}
                                 FixturePage::CanonicalHistoryReset(mode)
@@ -867,11 +884,13 @@ async fn serve_ws_with_continuation(
                         inbox_ack_requests += 1;
                         let ack =
                             MessagesAckInboxRequest::decode(request.params.as_slice()).unwrap();
-                        assert_eq!(
-                            last_sync_state.qts,
-                            baseline.qts + 4,
-                            "first difference must be finished before acknowledging"
-                        );
+                        let expected_coverage =
+                            if matches!(page, FixturePage::DeviceInboxLivePush { .. }) {
+                                baseline.qts
+                            } else {
+                                baseline.qts + 4
+                            };
+                        assert_eq!(last_sync_state.qts, expected_coverage);
                         let failure = match page {
                             FixturePage::DeviceInboxAck { reject } => {
                                 assert_eq!(ack.max_qts, last_sync_state.qts);
@@ -898,6 +917,11 @@ async fn serve_ws_with_continuation(
                                 };
                                 assert_eq!(ack.max_qts, baseline.qts + target);
                                 (inbox_ack_requests == 1 || reject_retry).then_some(400)
+                            }
+                            FixturePage::DeviceInboxLivePush { fail_commit: false } => {
+                                assert_eq!((difference_requests, inbox_ack_requests), (1, 1));
+                                assert_eq!(ack.max_qts, baseline.qts + 2);
+                                None
                             }
                             _ => panic!("unexpected inbox acknowledgment"),
                         };
@@ -1001,7 +1025,13 @@ async fn serve_ws_with_continuation(
                             }
                         }
                     }
-                    let result = if let Some(page) = inbox_read {
+                    let result = if fail_live_recovery {
+                        api_response::Result::Error(ApiError {
+                            code: 503,
+                            message: "live cursor rollback fixture".into(),
+                            ..Default::default()
+                        })
+                    } else if let Some(page) = inbox_read {
                         api_response::Result::Data(page.encode_to_vec())
                     } else if let Some(failure) = inbox_ack {
                         if let Some(code) = failure {
@@ -1106,6 +1136,32 @@ async fn serve_ws_with_continuation(
                             .send(WsMessage::Binary(outgoing.into()))
                             .await
                             .unwrap();
+                    }
+                    if method_id == ApiMethodId::ApiUpdatesGetdifference as i32
+                        && matches!(page, FixturePage::DeviceInboxLivePush { .. })
+                    {
+                        let (recovery, send_pushes) =
+                            continuation.as_ref().expect("live inbox fixture");
+                        if fail_live_recovery {
+                            recovery.notify_one();
+                            continue;
+                        }
+                        send_pushes.notified().await;
+                        for packet in [
+                            account_push(vec![device_inbox_push_update(baseline.qts + 1)]),
+                            account_push(vec![device_inbox_push_update(baseline.qts + 1)]),
+                            account_push(vec![
+                                device_inbox_push_update(baseline.qts + 2),
+                                plain_dm_update(baseline.pts + 1),
+                            ]),
+                        ] {
+                            for outgoing in session.seal(&packet).unwrap() {
+                                socket
+                                    .send(WsMessage::Binary(outgoing.into()))
+                                    .await
+                                    .unwrap();
+                            }
+                        }
                     }
                 }
             }
@@ -3033,6 +3089,117 @@ async fn should_refresh_wire2_inbox_delivery_before_retrying_a_rejected_ack() {
         runtime.disconnect().await.unwrap();
         server.abort();
     }
+}
+
+/// Combines committed live QTS updates into one ACK while ignoring a repeated position.
+#[tokio::test]
+async fn should_apply_and_confirm_contiguous_live_wire2_inbox_packets() {
+    check_live_inbox_packets(false).await;
+}
+
+/// Rolls back a mixed live packet when its shared device cursor cannot be saved.
+#[tokio::test]
+async fn should_roll_back_live_wire2_inbox_and_plain_message_together() {
+    check_live_inbox_packets(true).await;
+}
+
+/// Exercises mixed Wire2 packets against a real SQLite write and the live receive loop.
+async fn check_live_inbox_packets(fail_commit: bool) {
+    let baseline = wide_baseline();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (tx, first_difference) = oneshot::channel();
+    let send_pushes = Arc::new(Notify::new());
+    let recovery = Arc::new(Notify::new());
+    let server = tokio::spawn(serve_ws_with_continuation(
+        listener,
+        true,
+        FixturePage::DeviceInboxLivePush { fail_commit },
+        baseline.clone(),
+        tx,
+        Some((recovery.clone(), send_pushes.clone())),
+    ));
+    let runtime = connect_fixture_client(url, DEVICE_KEY).await;
+    let dir = tempfile::tempdir().unwrap();
+    let database = dir.path().join("live-inbox.sqlite");
+    let storage =
+        Arc::new(RusqliteUpdatesStorage::open_with_app_id(database.to_str().unwrap(), 91).unwrap());
+    let rpc = Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime));
+    let scope = rpc.envelope_sync_scope().unwrap();
+    let api = SdkApi::with_updates_runtime(
+        storage.clone(),
+        rpc,
+        &UpdatesConfig {
+            qts_confirm_batch_size: 2,
+            qts_confirm_interval_secs: 10,
+            ..Default::default()
+        },
+    )
+    .with_app_id(91);
+    runtime.start_receive_loop();
+    api.trigger_updates_sync_once().await.unwrap();
+    assert_eq!(
+        first_difference.await.unwrap().from_state,
+        Some(baseline.clone())
+    );
+    if fail_commit {
+        let control = rusqlite::Connection::open(&database).unwrap();
+        control
+            .execute_batch(&format!(
+                "CREATE TRIGGER reject_live_inbox_cursor BEFORE UPDATE ON envelope_sync_state
+                 WHEN NEW.qts = {} BEGIN SELECT RAISE(ABORT, 'live cursor write blocked'); END;",
+                baseline.qts + 2
+            ))
+            .unwrap();
+    }
+    send_pushes.notify_one();
+
+    if fail_commit {
+        tokio::time::timeout(Duration::from_secs(3), recovery.notified())
+            .await
+            .expect("a failed mixed transaction must request a durable difference");
+    } else {
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if storage.get_envelope_acked_qts(&scope).await.unwrap() == Some(baseline.qts + 2) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(15)).await;
+            }
+        })
+        .await
+        .expect("two committed live QTS entries must coalesce into one confirmation");
+    }
+    let state = storage
+        .get_envelope_sync_state(&scope)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (state.pts, state.qts),
+        if fail_commit {
+            (baseline.pts, baseline.qts + 1)
+        } else {
+            (baseline.pts + 1, baseline.qts + 2)
+        }
+    );
+    assert_eq!(
+        storage.get_envelope_acked_qts(&scope).await.unwrap(),
+        Some(if fail_commit {
+            baseline.qts
+        } else {
+            baseline.qts + 2
+        })
+    );
+    assert_eq!(
+        storage
+            .message_exists(1, 3301, WIDE_CONVERSATION_SEQ)
+            .await
+            .unwrap(),
+        !fail_commit
+    );
+    runtime.disconnect().await.unwrap();
+    server.abort();
 }
 
 /// Rolls back the inbox metadata and account message when the cursor cannot be persisted.
