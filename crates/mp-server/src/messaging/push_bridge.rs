@@ -16,6 +16,9 @@ use crate::updates::manager::{normalize_app_id, UpdatesManager};
 use crate::updates::traits::push_delivery::PushDeliveryBridge;
 use crate::updates::types::{PushNotification, PushType, UpdateMessage};
 
+#[cfg(feature = "redis-cache")]
+pub(super) mod redis_cluster;
+
 /// 基于 MessageServer 的推送投递实现。
 ///
 /// 语义：

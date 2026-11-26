@@ -61,6 +61,7 @@
 
 ### D7. 集群与节点总线以 Redis 为默认
 - `ClusterRuntime` 使用 `RedisClusterRegistry`（键 `mp:im:cluster:{nodes,shards}`，经 `REDIS_KEY_PREFIX` 改写），跨实例投递默认 Redis pub/sub，`MQ_BACKEND=nats` 时用 NATS；任何总线丢失都由客户端 `pts` 补差兜底（`mp-im.md` §11）。
+- Redis 转发复用 `CacheKeyspace` 下的 `mp:im:cluster:push`。已有事件消费者把同一 `PushNotification` 交给本机桥接和有界的异步发送队列。订阅端跳过来源节点，仅调用本机 WebSocket 桥接。连接失败时本机投递继续，协议节点停止时取消转发任务。
 - Redis 不可达：`redis` 检查 `degraded` 不阻塞就绪（`mp-server.md` §9），注册表退回进程内，跨实例消息只靠补差。
 - 备选：强制 NATS——拒绝，F 起 Redis 已是必选组件，NATS 为可选（`ops/deployment.md` §7）。
 

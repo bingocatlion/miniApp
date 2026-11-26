@@ -166,6 +166,13 @@ pub async fn bootstrap_im(
     integrated_messaging
         .protocol_server()
         .set_updates_system_metrics(system_metrics);
+    #[cfg(feature = "redis-cache")]
+    if let Some(cluster) = cluster_runtime.as_ref() {
+        configure_cluster_push(
+            integrated_messaging.protocol_server(),
+            cluster.local_node_id,
+        );
+    }
 
     // Start the integrated messaging service
     if let Err(e) = integrated_messaging.start().await {
@@ -180,6 +187,33 @@ pub async fn bootstrap_im(
         integrated_messaging,
         cluster_runtime,
     })
+}
+
+/// Uses Redis peer delivery for IM clusters unless the deployment selects the NATS bus.
+#[cfg(feature = "redis-cache")]
+fn configure_cluster_push(
+    server: &crate::messaging::protocol_server::ProtocolServer,
+    node_id: u64,
+) {
+    use mp_infra::{cache::CacheClient, redis_runtime::RedisConfig};
+
+    if crate::config::get_config()
+        .adapters
+        .mq
+        .backend
+        .eq_ignore_ascii_case("nats")
+    {
+        return;
+    }
+    let cache = crate::config::redis_cache_keyspace()
+        .ok()
+        .zip(RedisConfig::from_platform_env().ok())
+        .and_then(|(keys, topology)| CacheClient::from_topology(topology, keys).ok());
+    if let Some(cache) = cache {
+        server.set_redis_cluster_push(node_id, cache);
+    } else {
+        log::warn!("IM cluster push Redis configuration is unavailable");
+    }
 }
 
 /// IM HTTP / WebSocket routes (former `main.rs` 781–783).

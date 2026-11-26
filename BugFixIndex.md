@@ -175,3 +175,4 @@
 | 2026-11-27 | BF-20261127-26 | Wire2 账号差量第二次收到设备超前后可继续重试 | SDK 同步状态 | 只记录已复位位置，未记录链路停同步 | Noise 验证一次致命事件、原位置保留和第三次请求抑制 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-qts-halt.md) |
 | 2026-11-27 | BF-20261127-27 | Wire2 设备重取返回第二次超前时未停止同步 | SDK 设备取件 | 复位后的第二个响应绕开位置守卫 | Noise 验证实时与确认修复两个入口及停后推送丢弃 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-inbox-retry-halt.md) |
 | 2026-11-27 | BF-20261127-28 | IM 节点配置了 Redis 仍默认使用进程内注册表 | IM 集群 | 后端默认值与 F5 D7 不一致 | Redis 7.4 双进程验证默认注册、部署前缀及显式内存模式 | [详情](docs/bugfix/BugFix-20261127-im-default-redis-registry.md) |
+| 2026-11-27 | BF-20261127-29 | IM 跨节点的已提交消息无法实时抵达 | IM 推送 | 协议节点的投递桥只接到进程内连接 | Redis 7.4 双节点验证正常事件入口、账号筛选、去重及退订 | [详情](docs/bugfix/BugFix-20261127-im-redis-peer-push.md) |

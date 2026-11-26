@@ -48,10 +48,11 @@
 - [ ] 4.2 补 `client_message_id` 幂等、跨 `im_app_id` 发送拒绝、`encryption_mode≠0` 拒绝三条用例；验证全绿
 - [x] 4.3 离线消息与 `pts` 差量：离线 5 条重连补齐、实时推送丢失后缺口补差；验证 `should_catch_up_all_messages_when_reconnect_with_old_pts` 等 2 个用例通过
   - 2026-11-27 真实 Wire2 网关、受限 PG17 和 SQLite 在同一集成夹具执行两个独立场景。重连从原 PTS 补齐五条，重复同步保持五条未读。在线阶段仅省略一条已持久化的接收端推送，下一条触发 SDK 自动补差，PTS 推进两格，公开会话视图显示七条未读。PG17 收发回归 13 项通过。
-- [ ] 4.4 `ClusterRuntime` 接 `RedisClusterRegistry` 与 Redis pub/sub 节点总线（design D7），键经 `REDIS_KEY_PREFIX` 改写；验证双实例测试 `should_route_message_when_recipient_on_other_node` 通过
+- [x] 4.4 `ClusterRuntime` 接 `RedisClusterRegistry` 与 Redis pub/sub 节点总线（design D7），键经 `REDIS_KEY_PREFIX` 改写；验证双实例测试 `should_route_message_when_recipient_on_other_node` 通过
   - 2026-11-26 本机 Redis 上独立进程验证同前缀节点共享、不同前缀隔离及显式旧前缀对应的物理键。Redis 发布订阅消息投递仍待实现。
   - Redis 双连接复现并修复健康检查旧快照覆盖心跳。已续报节点、新加入节点和已注销节点保持各自状态，两个实例按分片映射读取新归属。
   - 编译 `redis-cache` 的集群默认选择 Redis。真实 Redis 7.4 进程合同覆盖默认后端、部署前缀、显式物理前缀与显式内存模式。跨节点实时投递继续跟踪。
+  - 2026-11-27 IM 集群启动时接入 Redis 推送转发。Redis 7.4 与两个真实协议实例验证源节点的正常 PTS 事件抵达远端套接字、本节点一次投递、无关账号隔离和停机退订。投递测试 7 项、Redis 注册合同及集群测试 38 项通过。
 - [x] 4.5 用可推进时钟验证心跳 30s / 可疑 90s / 死亡 150s 与故障转移；验证 `cluster/tests.rs` 迁移用例与新增 failover 用例通过（禁止 `sleep`）
   - 2026-11-26 37 项集群用例通过。虚拟时间每 30 秒观察到本地心跳，远端连续缺失 90 秒后进入可疑，150 秒时确认离线并触发分片接管。原状态、回调和停止用例全部使用可推进时钟。
 - [ ] 4.6 Redis 不可达降级：就绪检查 `redis=degraded` 不阻塞，跨实例消息靠补差送达；验证故障注入用例通过

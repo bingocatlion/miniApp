@@ -16,6 +16,8 @@ use mp_server::messaging::push_bridge::ConnectionManagerPushBridge;
 use mp_server::updates::traits::push_delivery::PushDeliveryBridge;
 use mp_server::updates::types::{PushNotification, PushType, UpdateMessage};
 
+const APP_ID: i64 = 9;
+
 #[derive(Clone)]
 struct RecordingConnection {
     connection_id: String,
@@ -111,7 +113,9 @@ async fn register_online_device_with_role(
         .await
         .expect("store device record");
 
-    let context = DeviceContext::new(device_id, RecordingConnection::new(device_id, sent_count));
+    let mut context =
+        DeviceContext::new(device_id, RecordingConnection::new(device_id, sent_count));
+    context.app_id = Some(APP_ID);
     let connection_id = context.connection_id.clone();
     let guard = server.read().await;
     guard.online_registry().register_device(context);
@@ -184,7 +188,7 @@ fn bot_update_notification(user_id: i64, device_ids: Vec<i64>) -> PushNotificati
                 peer: Some(Peer {
                     kind: Some(peer::Kind::PeerUser(PeerUserCtor {
                         user_id,
-                        app_id: Some(9),
+                        app_id: Some(APP_ID),
                     })),
                 }),
                 bot_id: 777000,
@@ -204,12 +208,12 @@ fn notification_with_update(
     update: UkUpdate,
 ) -> PushNotification {
     PushNotification {
-        app_id: 9,
+        app_id: APP_ID,
         user_id,
         device_ids,
         push_type,
         update_message: Some(UpdateMessage {
-            app_id: 9,
+            app_id: APP_ID,
             channel_id: None,
             user_id,
             device_id: 0,
@@ -227,6 +231,147 @@ fn notification_with_update(
         }),
         seq: Some(seq),
     }
+}
+
+/// Sends the normal PTS event on one server and observes socket delivery on its Redis peer.
+#[cfg(feature = "redis-cache")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires an isolated MP_TEST_REDIS_URL"]
+async fn should_route_message_when_recipient_on_other_node() {
+    use im_protocol::protocol::{uk_message, MessageCtor, UkMessage, UpdateNewMessageCtor};
+    use mp_infra::cache::{CacheClient, CacheKeyspace};
+    use mp_infra::redis_state::RedisStateClient;
+    use mp_server::messaging::protocol_server::{ProtocolServer, ProtocolServerConfig};
+    use std::time::Duration;
+
+    let url = std::env::var("MP_TEST_REDIS_URL").expect("start the isolated Redis fixture");
+    let prefix = format!("mp-test-{}:", uuid::Uuid::now_v7());
+    let keys = CacheKeyspace::new("test", Some(&prefix)).unwrap();
+    let channel = keys.key("mp:im:cluster:push").unwrap();
+    let cache = CacheClient::open(&url, keys).unwrap();
+    let new_store = || {
+        Arc::new(SharedServerStorage::new(Arc::new(
+            InMemoryServerStorage::new(),
+        )))
+    };
+    let source_store = new_store();
+    let source =
+        ProtocolServer::new_with_storage(ProtocolServerConfig::default(), source_store.clone())
+            .await
+            .unwrap();
+    let receiver_store = new_store();
+    let receiver =
+        ProtocolServer::new_with_storage(ProtocolServerConfig::default(), receiver_store.clone())
+            .await
+            .unwrap();
+    let delivered = Arc::new(AtomicUsize::new(0));
+    let unrelated = Arc::new(AtomicUsize::new(0));
+    register_online_device(
+        receiver.message_server(),
+        &receiver_store,
+        42,
+        1001,
+        delivered.clone(),
+    )
+    .await;
+    register_online_device(
+        receiver.message_server(),
+        &receiver_store,
+        43,
+        1002,
+        unrelated.clone(),
+    )
+    .await;
+    source.set_redis_cluster_push(10, cache.clone());
+    receiver.set_redis_cluster_push(11, cache);
+    source.start_shared().await.unwrap();
+    receiver.start_shared().await.unwrap();
+
+    let mut redis = RedisStateClient::open(&url).unwrap().connect().unwrap();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if redis.publish(channel.as_str(), b"").unwrap() == 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("both protocol nodes must subscribe to the deployment push channel");
+
+    let notification = notification_with_update(
+        42,
+        Vec::new(),
+        PushType::PtsUpdate,
+        21,
+        0,
+        0,
+        UkUpdate {
+            kind: Some(uk_update::Kind::UpdateNewMessage(UpdateNewMessageCtor {
+                message: Some(UkMessage {
+                    kind: Some(uk_message::Kind::Message(MessageCtor {
+                        id: 15,
+                        message: "cross-node message".into(),
+                        ..Default::default()
+                    })),
+                }),
+                pts: 21,
+                pts_count: 1,
+            })),
+        },
+    );
+    source
+        .updates_manager()
+        .publish_pts_push(notification.update_message.as_ref().unwrap())
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while delivered.load(Ordering::Acquire) == 0 {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("the remote recipient must receive the PTS push");
+    assert_eq!(delivered.load(Ordering::Acquire), 1);
+
+    let local = Arc::new(AtomicUsize::new(0));
+    register_online_device(
+        source.message_server(),
+        &source_store,
+        42,
+        1003,
+        local.clone(),
+    )
+    .await;
+    let mut next = notification.update_message.unwrap();
+    next.pts += 1;
+    if let Some(uk_update::Kind::UpdateNewMessage(update)) = next.update.kind.as_mut() {
+        update.pts += 1;
+    }
+    source.updates_manager().publish_pts_push(&next).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while delivered.load(Ordering::Acquire) < 2 || local.load(Ordering::Acquire) == 0 {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("the second push must reach both nodes");
+
+    source.request_shutdown().await.unwrap();
+    receiver.request_shutdown().await.unwrap();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while redis.publish(channel.as_str(), b"").unwrap() != 0 {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("shutdown must detach both Redis subscribers");
+    assert_eq!(delivered.load(Ordering::Acquire), 2);
+    assert_eq!(
+        local.load(Ordering::Acquire),
+        1,
+        "do not replay this node's own Redis push"
+    );
+    assert_eq!(unrelated.load(Ordering::Acquire), 0);
 }
 
 #[test]

@@ -95,6 +95,8 @@ use crate::messaging::protocol_id_allocator::ProtocolIdAllocator;
 use crate::messaging::protocol_storage::{
     build_protocol_storage, ProtocolStorageConfig, SharedServerStorage,
 };
+#[cfg(feature = "redis-cache")]
+use crate::messaging::push_bridge::redis_cluster;
 use crate::messaging::push_bridge::ConnectionManagerPushBridge;
 use crate::messaging::update_state::{
     ChannelStateSnapshot, UpdateStateManager, UpdateStateSnapshot,
@@ -139,6 +141,7 @@ use crate::updates::push::{
     ExternalPushRetryWorkerConfig, ExternalPushRuntimeHandle, ExternalPushRuntimeParts,
     ExternalPushRuntimeStartResult, ExternalPushTokenResolver,
 };
+use crate::updates::traits::push_delivery::PushDeliveryBridge;
 
 /// Only backends with a native durable auth-session outbox may run recovery.
 /// Other backends keep the fail-closed repository until their native path exists.
@@ -458,6 +461,12 @@ pub struct ProtocolServer {
     /// The underlying im-protocol MessageServer
     message_server: Arc<RwLock<MessageServer<SharedServerStorage>>>,
 
+    /// Redis namespace and identity for forwarding push to peers in this cluster.
+    #[cfg(feature = "redis-cache")]
+    redis_cluster_push: parking_lot::RwLock<Option<(u64, mp_infra::cache::CacheClient)>>,
+    #[cfg(feature = "redis-cache")]
+    redis_push_tasks: parking_lot::Mutex<Option<redis_cluster::RedisPushTasks>>,
+
     /// Shared protocol storage (used by gateway handlers that require durable key-value state)
     storage: Arc<SharedServerStorage>,
 
@@ -700,6 +709,10 @@ impl ProtocolServer {
             performance_optimizer,
             billing_checker: Arc::new(NoOpBillingChecker),
             updates_manager,
+            #[cfg(feature = "redis-cache")]
+            redis_cluster_push: parking_lot::RwLock::new(None),
+            #[cfg(feature = "redis-cache")]
+            redis_push_tasks: parking_lot::Mutex::new(None),
             gateway_registry: None,
             default_handlers_registered: false,
             system_metrics: Arc::new(parking_lot::RwLock::new(None)),
@@ -1361,6 +1374,12 @@ impl ProtocolServer {
         &self.updates_manager
     }
 
+    /// Configures the cluster push transport before the protocol server starts.
+    #[cfg(feature = "redis-cache")]
+    pub fn set_redis_cluster_push(&self, node_id: u64, cache: mp_infra::cache::CacheClient) {
+        *self.redis_cluster_push.write() = Some((node_id, cache));
+    }
+
     #[cfg(test)]
     fn external_push_retry_handle_is_some_for_test(&self) -> bool {
         self.external_push_retry_handle.lock().is_some()
@@ -1639,12 +1658,9 @@ impl ProtocolServer {
         // Store task handle for cleanup (in a real implementation)
         // self.background_tasks.push(monitoring_task);
 
+        let bridge = self.start_push_delivery();
         // Start event bus consumer task
         if let Some(consumer) = self.updates_manager.build_event_consumer() {
-            let bridge = Arc::new(ConnectionManagerPushBridge::new_with_updates_manager(
-                Arc::clone(&self.message_server),
-                Arc::clone(&self.updates_manager),
-            ));
             let mut consumer = consumer.with_push_delivery(bridge);
             if let Some(connection_manager) = &self.connection_manager {
                 consumer = consumer.with_connection_manager(Arc::clone(connection_manager));
@@ -1712,6 +1728,22 @@ impl ProtocolServer {
 
         debug!("Background tasks started");
         Ok(())
+    }
+
+    /// Installs a local bridge and optional Redis peer forwarding for this start cycle.
+    fn start_push_delivery(&self) -> Arc<dyn PushDeliveryBridge> {
+        let local: Arc<dyn PushDeliveryBridge> =
+            Arc::new(ConnectionManagerPushBridge::new_with_updates_manager(
+                Arc::clone(&self.message_server),
+                Arc::clone(&self.updates_manager),
+            ));
+        #[cfg(feature = "redis-cache")]
+        if let Some((node_id, cache)) = self.redis_cluster_push.read().clone() {
+            let (bridge, tasks) = redis_cluster::attach(node_id, cache, local);
+            *self.redis_push_tasks.lock() = Some(tasks);
+            return bridge;
+        }
+        local
     }
 
     fn start_auth_session_outbox_dispatcher(&self) {
@@ -2074,6 +2106,8 @@ impl ProtocolServer {
         if let Some(shutdown) = self.updates_cleanup_shutdown.lock().take() {
             let _ = shutdown.send(());
         }
+        #[cfg(feature = "redis-cache")]
+        drop(self.redis_push_tasks.lock().take());
         #[cfg(all(feature = "im", feature = "diesel-backend"))]
         self.drain_online_envelope_activity().await;
         #[cfg(feature = "im")]
