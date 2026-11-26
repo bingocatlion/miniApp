@@ -195,3 +195,4 @@
   - SDK 按账号 PTS 合并 PLAIN 私聊的收件与已发已读回执，和消息、会话、账号游标同批提交。真实 Wire2 覆盖实时、差量和提交失败回滚。服务端规范写入与 Web 公开入口继续跟踪。
   - PLAIN 私聊 `messages.readHistory` 原子提交已读位置、剩余未读及双方账号 PTS。迁移 0119 持久化对端已发位置并回填原快照值。独立规范回执通过已协商的实时通道或差量恢复，旧连接继续处理旧坐标。
   - Rust `AccountSession::messages_read_history` 提供规范已读入口和 64 位回执，真实 PG17 验证能力协商、初始同步、位置校验、回滚和断线补齐。
+  - Web `MessagingClient.markRead` 接入当前实例的规范已读，使用十进制字符串传递会话位置和账号 PTS。Chrome 验证参数、实例隔离与断线行为，两份 TypeScript 入口共享回执类型。

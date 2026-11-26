@@ -14,7 +14,7 @@ use super::storage::{UpdatesStorage, UpdatesWriteBatch};
 use super::types::*;
 use super::update_applier;
 use crate::errors::SdkError;
-use crate::group_channel_session::SessionRpcTransport;
+use crate::group_channel_session::{AccountSession, SessionRpcTransport};
 use crate::im_protocol_adapter::AccountWakeupHandler;
 use crate::lock::Mutex;
 use crate::messaging_client::ConnectionState;
@@ -26,11 +26,11 @@ use im_protocol::protocol::{
     channel_messages_filter, input_channel, uk_update, uk_updates, updates_difference, ApiMethodId,
     ChannelMessagesFilter, ChannelMessagesFilterEmptyCtor, InputChannel, InputChannelCtor,
     MessagesGetDialogsRequest, MessagesGetDialogsResponse, MessagesGetHistoryRequest,
-    MessagesGetHistoryResponse, MessagesReceivedQueueRequest, StateEntry, UkUpdate, UkUpdates,
-    UpdateShortChatMessageCtor, UpdateShortMessageCtor, UpdatesDifference,
-    UpdatesGetChannelDifferenceRequest, UpdatesGetChannelDifferenceResponse,
-    UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse, UpdatesGetStateRequest,
-    UpdatesGetStateResponse,
+    MessagesGetHistoryResponse, MessagesReadHistoryRequest, MessagesReadHistoryResponse,
+    MessagesReceivedQueueRequest, StateEntry, UkUpdate, UkUpdates, UpdateShortChatMessageCtor,
+    UpdateShortMessageCtor, UpdatesDifference, UpdatesGetChannelDifferenceRequest,
+    UpdatesGetChannelDifferenceResponse, UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
+    UpdatesGetStateRequest, UpdatesGetStateResponse,
 };
 use im_protocol::wire2::control::MESSAGE_ENVELOPE_V2;
 use prost::Message;
@@ -606,6 +606,38 @@ impl UpdatesSyncManager {
             ));
         }
         Ok(scope)
+    }
+
+    /// Sends an explicit read position through the currently authenticated account transport.
+    pub(crate) async fn mark_envelope_history_read(
+        &self,
+        request: MessagesReadHistoryRequest,
+    ) -> Result<MessagesReadHistoryResponse, SdkError> {
+        let owner_id = self
+            .config
+            .current_user_id
+            .filter(|&id| id > 0)
+            .ok_or_else(|| {
+                SdkError::Config("canonical read history requires an account user ID".into())
+            })?;
+        let scope = self.rpc.envelope_history_scope().ok_or_else(|| {
+            SdkError::Config("canonical read history requires an authorized Wire2 account".into())
+        })?;
+        let active = self.transport_envelope_scope()?.ok_or_else(|| {
+            SdkError::NotConnected(
+                "marking Wire2 history requires an authenticated connection".into(),
+            )
+        })?;
+        if active != scope || self.loaded_envelope_scope.lock().as_ref() != Some(&scope) {
+            return Err(SdkError::Config(
+                "initialize Wire2 account sync before marking history read".into(),
+            ));
+        }
+        let response = AccountSession::with_transport(owner_id, self.rpc.clone())
+            .messages_read_history(request)
+            .await?;
+        self.check_transport_scope(Some(&scope))?;
+        Ok(response)
     }
 
     /// Reads verified canonical history and caches a network page when coverage is insufficient.

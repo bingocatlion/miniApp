@@ -94,17 +94,17 @@ use im_protocol::protocol::{
     MessagesGetStickerSetRequest, MessagesGetStickerSetResponse, MessagesGetStickersRequest,
     MessagesGetStickersResponse, MessagesInstallStickerSetRequest,
     MessagesInstallStickerSetResponse, MessagesPeerDialogsCtor, MessagesReadHistoryRequest,
-    MessagesReorderStickerSetsRequest, MessagesReorderStickerSetsResponse,
-    MessagesSaveDraftRequest, MessagesSaveDraftResponse, MessagesSaveRecentStickerRequest,
-    MessagesSaveRecentStickerResponse, MessagesSearchStickerSetsRequest,
-    MessagesSearchStickerSetsResponse, MessagesSendMediaRequest, MessagesSendMessageRequest,
-    MessagesSendReactionRequest, MessagesSendReactionResponse, MessagesSetTypingRequest,
-    MessagesStickerSet, MessagesUninstallStickerSetRequest, MessagesUninstallStickerSetResponse,
-    MessagesUpdatePinnedForumTopicRequest, MessagesUpdatePinnedForumTopicResponse,
-    PeerNotifySettings, Reaction, ReactionCustomEmojiCtor, ReactionEmojiCtor, ReactionPaidCtor,
-    SendMessageAction, SendMessageCancelActionCtor, SendMessageTypingActionCtor, StickerSet,
-    UkUpdate, UkUpdates, UserFull, UsersGetFullUserRequest, UsersGetFullUserResponse,
-    UsersGetUsersRequest, UsersGetUsersResponse,
+    MessagesReadHistoryResponse, MessagesReorderStickerSetsRequest,
+    MessagesReorderStickerSetsResponse, MessagesSaveDraftRequest, MessagesSaveDraftResponse,
+    MessagesSaveRecentStickerRequest, MessagesSaveRecentStickerResponse,
+    MessagesSearchStickerSetsRequest, MessagesSearchStickerSetsResponse, MessagesSendMediaRequest,
+    MessagesSendMessageRequest, MessagesSendReactionRequest, MessagesSendReactionResponse,
+    MessagesSetTypingRequest, MessagesStickerSet, MessagesUninstallStickerSetRequest,
+    MessagesUninstallStickerSetResponse, MessagesUpdatePinnedForumTopicRequest,
+    MessagesUpdatePinnedForumTopicResponse, PeerNotifySettings, Reaction, ReactionCustomEmojiCtor,
+    ReactionEmojiCtor, ReactionPaidCtor, SendMessageAction, SendMessageCancelActionCtor,
+    SendMessageTypingActionCtor, StickerSet, UkUpdate, UkUpdates, UserFull,
+    UsersGetFullUserRequest, UsersGetFullUserResponse, UsersGetUsersRequest, UsersGetUsersResponse,
 };
 use num_bigint::BigUint;
 use pbkdf2::pbkdf2_hmac;
@@ -1382,6 +1382,17 @@ impl SdkApi {
             SdkError::Config("canonical history requires the updates runtime".into())
         })?;
         manager.read_envelope_history(&request).await
+    }
+
+    /// Marks history read on the current online Wire2 account and returns its server receipt.
+    pub async fn mark_envelope_history_read(
+        &self,
+        request: MessagesReadHistoryRequest,
+    ) -> std::result::Result<MessagesReadHistoryResponse, SdkError> {
+        let manager = self.updates_sync_manager.as_ref().ok_or_else(|| {
+            SdkError::Config("canonical read history requires the updates runtime".into())
+        })?;
+        manager.mark_envelope_history_read(request).await
     }
 
     /// 向上加载会话历史（§2.3.5）

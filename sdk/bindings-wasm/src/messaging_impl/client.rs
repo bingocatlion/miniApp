@@ -2512,6 +2512,26 @@ impl MessagingClient {
         })
     }
 
+    /// Marks a canonical Wire2 private dialog as read through the current instance.
+    #[wasm_bindgen(js_name = markRead, unchecked_return_type = "Promise<Wire2ReadReceipt>")]
+    pub fn mark_envelope_history_read(&self, conversation: String, max_conv_seq: String) -> Promise {
+        let instance_api = self.protocol_sdk_api.clone();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let request = envelope_history::read_request(&conversation, &max_conv_seq)?;
+            let api = instance_api.lock().await.clone().ok_or_else(|| {
+                to_js_sdk_error(
+                    "NotReady",
+                    "configure the instance's authenticated Wire2 runtime first",
+                )
+            })?;
+            let receipt = api
+                .mark_envelope_history_read(request)
+                .await
+                .map_err(envelope_history::history_error)?;
+            envelope_history::read_response(receipt)
+        })
+    }
+
     /// Get message history
     #[wasm_bindgen]
     pub fn get_message_history(&self, limit: u32, peer_user_id: Option<String>) -> Promise {

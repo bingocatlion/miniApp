@@ -233,6 +233,7 @@ class MessagingClient {
   send_message(content: string, recipient: string): Promise<void>;
   get_message_history(limit: number, peer_user_id: string): Promise<Message[]>;
   getHistory(conversation: string, query: Wire2HistoryQuery): Promise<Wire2HistoryPage>;
+  markRead(conversation: string, maxConvSeq: string): Promise<Wire2ReadReceipt>;
   get_local_dialogs_page(folder_id: number, limit: number, offset: number): Promise<SdkDialogPage>;
   get_local_dialog(peer: PeerId): Promise<SdkDialogSummary | null>;
   get_local_dialog_by_id(dialog_id: DialogId): Promise<SdkDialogSummary | null>;
@@ -271,6 +272,18 @@ Conversation positions, author IDs, random IDs, and device IDs are strings.
 Content uses ProtoJSON, including decimal strings for nested 64-bit fields.
 When replies have been counted, `Wire2HistoryMessage.replyCount` contains the merged count. Use `message.replyCount ?? 0` as the display value.
 Covered queries read the local cache. Missing coverage is fetched through the same authenticated session.
+
+After displaying a message, call `markRead` with its decimal conversation position on the same online instance.
+
+```typescript
+const displayed = latest.messages[0];
+if (displayed) {
+  const receipt = await messaging.markRead(dm, displayed.convSeq);
+  console.log(receipt.pts, receipt.ptsCount);
+}
+```
+
+The receipt preserves the account PTS as a string. A repeated position returns `ptsCount: 0` when it has already been committed, and a disconnected instance rejects with `kind: "NotConnected"`.
 
 After first sync, covered queries can still resolve when the current runtime temporarily loses its connection. An offline query that needs a missing page rejects with `kind: "NotConnected"`. An explicit `disconnect()` closes that runtime's cache access. A fresh connection must authenticate before it can use the corresponding history scope.
 

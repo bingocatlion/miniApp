@@ -774,3 +774,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 真实网关 RED 在已协商账号上触发暂缺入口。现由 `AccountSession::messages_read_history` 校验能力和规范 PLAIN 私聊坐标，返回 64 位账号 PTS。 [BF-20261127-07](../bugfix/BugFix-20261127-sdk-wire2-read-account.md)
 - 原生 SDK 库 1,050 项和 Wire2 集成 36 项通过，原生库 7 项忽略。PG17 网关和发送事务 13 项通过，使用同一个公开方法覆盖旧连接、首次同步闸门、非法位置、部分读取、重复请求与断线补齐。
 - WASM SQLite 绑定编译通过，保留既有 JS API 弃用告警。OpenSpec、详细设计引用、格式及 146 项迁移锁核对通过。F5 保持 14/58，Web 规范已读和其他队列应用继续跟踪。
+
+## 2026-11-27 · 9.5 Wire2 Web 已读入口
+
+- Chrome RED 确认 Web 规范已读入口未实现。现由 `MessagingClient.markRead` 复用当前实例的认证范围和 Rust 账号方法，完整保留 64 位请求与回执。 [BF-20261127-08](../bugfix/BugFix-20261127-wasm-wire2-mark-read.md)
+- Chrome 库测试 91 项、IndexedDB 合同 3 项通过。验证参数、未配置实例隔离、单次 RPC 和断线拒绝。两份 TypeScript 入口通过 NodeNext 类型合同。运行时使用与驱动同一主版本的 Chrome for Testing。
+- 原生 SDK 库 1,050 项与 Wire2 集成 36 项通过，原生库 7 项忽略。OpenSpec、详细设计引用、格式和 146 项迁移锁核对通过。F5 保持 14/58，Web 会话的高位已读位置投影和其他队列应用继续跟踪。

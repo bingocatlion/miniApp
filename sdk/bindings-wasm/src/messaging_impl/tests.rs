@@ -831,7 +831,48 @@ mod tests {
             serde_wasm_bindgen::from_value::<serde_json::Value>(cached).unwrap(),
             page
         );
+        use im_protocol::protocol::{
+            messages_affected_messages, MessagesAffectedMessages, MessagesAffectedMessagesCtor,
+            MessagesReadHistoryRequest, MessagesReadHistoryResponse,
+        };
+        let method = ApiMethodId::ApiMessagesReadhistory as i32;
+        let pts = pos + 5;
+        rpc.enqueue_response(
+            method,
+            MessagesReadHistoryResponse {
+                result: Some(MessagesAffectedMessages {
+                    kind: Some(messages_affected_messages::Kind::MessagesAffectedMessages(
+                        MessagesAffectedMessagesCtor { pts, pts_count: 1 },
+                    )),
+                }),
+            }
+            .encode_to_vec(),
+        );
+        expect_promise_error_kind(
+            client.mark_envelope_history_read(conversation.clone(), "0".into()),
+            "InvalidInput",
+        )
+        .await;
+        let other_client = MessagingClient::new("https://other.example.com".into(), &auth);
+        expect_promise_error_kind(
+            other_client.mark_envelope_history_read(conversation.clone(), pos.to_string()),
+            "NotReady",
+        )
+        .await;
+        let receipt = JsFuture::from(
+            client.mark_envelope_history_read(conversation.clone(), pos.to_string()),
+        )
+        .await
+        .expect("canonical markRead should resolve");
+        let receipt: serde_json::Value = serde_wasm_bindgen::from_value(receipt).unwrap();
+        assert_eq!(receipt["pts"], pts.to_string());
+        assert_eq!(receipt["ptsCount"], 1);
         rpc.bearer_lost.store(true, Ordering::Release);
+        expect_promise_error_kind(
+            client.mark_envelope_history_read(conversation.clone(), pos.to_string()),
+            "NotConnected",
+        )
+        .await;
         let offline = JsFuture::from(client.get_envelope_history(conversation.clone(), input(1)))
             .await
             .unwrap();
@@ -850,8 +891,13 @@ mod tests {
                 ApiMethodId::ApiUpdatesGetdifference as i32,
                 ApiMethodId::ApiMessagesGetdialogs as i32,
                 ApiMethodId::ApiMessagesGethistory as i32,
+                method,
             ]
         );
+        let request = MessagesReadHistoryRequest::decode(calls.last().unwrap().1.as_slice()).unwrap();
+        assert_eq!(request.max_conv_seq, pos);
+        assert_eq!(request.conversation.as_ref().unwrap().user_hi, author);
+        assert!(request.peer.is_none());
         let request = MessagesGetHistoryRequest::decode(calls[3].1.as_slice()).unwrap();
         assert_eq!(request.before_conv_seq, pos + 1);
         assert_eq!(request.conversation, Some(dm));

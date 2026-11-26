@@ -2,8 +2,10 @@
 
 use super::{map_core_error, to_js_sdk_error};
 use im_protocol::protocol::{
-    message_envelope, ConversationKind, ConversationRef, MessageContent, MessageKey,
-    MessagesGetHistoryRequest, MessagesGetHistoryResponse, RelationKind, SenderKind, StoredMessage,
+    message_envelope, messages_affected_messages, ConversationKind, ConversationRef,
+    MessageContent, MessageKey, MessagesGetHistoryRequest, MessagesGetHistoryResponse,
+    MessagesReadHistoryRequest, MessagesReadHistoryResponse, RelationKind, SenderKind,
+    StoredMessage,
 };
 use once_cell::sync::OnceCell;
 use prost_reflect::{DescriptorPool, DynamicMessage, MessageDescriptor};
@@ -36,11 +38,8 @@ fn position(raw: &str) -> Result<i64, JsValue> {
         })
 }
 
-/// Decodes the Web query into the matching private Wire2 coordinates.
-pub(super) fn request(
-    conversation: &str,
-    query: JsValue,
-) -> Result<MessagesGetHistoryRequest, JsValue> {
+/// Resolves the canonical private conversation string used by history reads and receipts.
+fn private_conversation(conversation: &str) -> Result<ConversationRef, JsValue> {
     let mut parts = conversation.split(':');
     let (Some("dm"), Some(low), Some(high), None) =
         (parts.next(), parts.next(), parts.next(), parts.next())
@@ -58,6 +57,20 @@ pub(super) fn request(
             "DM user IDs must be sorted",
         ));
     }
+    Ok(ConversationRef {
+        kind: ConversationKind::Dm as i32,
+        user_lo,
+        user_hi,
+        id: 0,
+    })
+}
+
+/// Decodes the Web query into the matching private Wire2 coordinates.
+pub(super) fn request(
+    conversation: &str,
+    query: JsValue,
+) -> Result<MessagesGetHistoryRequest, JsValue> {
+    let conversation = private_conversation(conversation)?;
     let query: HistoryQuery = serde_wasm_bindgen::from_value(query).map_err(|error| {
         to_js_sdk_error(
             "InvalidInput",
@@ -76,18 +89,49 @@ pub(super) fn request(
         ));
     }
     Ok(MessagesGetHistoryRequest {
-        conversation: Some(ConversationRef {
-            kind: ConversationKind::Dm as i32,
-            user_lo,
-            user_hi,
-            id: 0,
-        }),
+        conversation: Some(conversation),
         before_conv_seq: anchors[0].map(position).transpose()?.unwrap_or(0),
         after_conv_seq: anchors[1].map(position).transpose()?.unwrap_or(0),
         around_conv_seq: anchors[2].map(position).transpose()?.unwrap_or(0),
         limit: query.limit,
         ..Default::default()
     })
+}
+
+/// Builds a canonical receipt request without narrowing its PLAIN position.
+pub(super) fn read_request(
+    conversation: &str,
+    max_conv_seq: &str,
+) -> Result<MessagesReadHistoryRequest, JsValue> {
+    Ok(MessagesReadHistoryRequest {
+        conversation: Some(private_conversation(conversation)?),
+        max_conv_seq: position(max_conv_seq)?,
+        ..Default::default()
+    })
+}
+
+/// Encodes the receipt's full-width account PTS as a decimal JavaScript string.
+pub(super) fn read_response(response: MessagesReadHistoryResponse) -> Result<JsValue, JsValue> {
+    let receipt = response.result.and_then(|result| result.kind);
+    match receipt {
+        Some(messages_affected_messages::Kind::MessagesAffectedMessages(receipt))
+            if receipt.pts >= 0
+                && matches!(receipt.pts_count, 0 | 1)
+                && (receipt.pts_count == 0 || receipt.pts > 0) =>
+        {
+            js_sys::JSON::parse(
+                &json!({
+                    "pts": receipt.pts.to_string(),
+                    "ptsCount": receipt.pts_count,
+                })
+                .to_string(),
+            )
+        }
+        _ => Err(to_js_sdk_error(
+            "SerializationError",
+            "invalid Wire2 read history receipt",
+        )),
+    }
 }
 
 /// Uses the built protocol schema so all nested 64-bit fields follow ProtoJSON as well.

@@ -34,3 +34,9 @@ export interface Wire2HistoryPage {
   topConvSeq: string;
   e2eeFromConvSeq: string;
 }
+
+/** Result of an online Wire2 read. PTS stays a decimal string at every wire width. */
+export interface Wire2ReadReceipt {
+  pts: string;
+  ptsCount: 0 | 1;
+}
