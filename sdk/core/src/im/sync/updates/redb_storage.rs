@@ -3044,13 +3044,26 @@ mod tests {
     use super::*;
     use crate::updates::storage::UpdatesStorage;
     use crate::updates::sync_manager::tests::{
-        encode_difference_response_with_message, MockRpcTransport,
+        encode_difference_response_with_message, short_message_update, MockRpcTransport,
     };
     use crate::updates::types::{
         LocalChannel, LocalChat, LocalContact, LocalDialog, LocalMessage, LocalUpdatesState,
         LocalUser, PendingRequestStatus, PendingUpdate, PendingUpdateType, UserStatus,
     };
     use tempfile::tempdir;
+
+    /// Writes or removes the intentionally invalid dialog row used by rollback tests.
+    fn set_invalid_dialog(storage: &RedbUpdatesStorage, key: &str, present: bool) {
+        let txn = storage.db_ref().begin_write().unwrap();
+        let mut table = txn.open_table(REDB_DIALOGS_TABLE).unwrap();
+        if present {
+            table.insert(key, &[0_u8][..]).unwrap();
+        } else {
+            table.remove(key).unwrap();
+        }
+        drop(table);
+        txn.commit().unwrap();
+    }
 
     /// Exercises the SDK difference path against a real redb decode error after a message write.
     #[tokio::test]
@@ -3074,13 +3087,7 @@ mod tests {
             .unwrap();
         storage.create_first_holes(1, 8801, 602).await.unwrap();
         let dialog_key = storage.dialog_key(1, 8801);
-        let write = storage.db_ref().begin_write().unwrap();
-        write
-            .open_table(REDB_DIALOGS_TABLE)
-            .unwrap()
-            .insert(dialog_key.as_str(), &[0_u8][..])
-            .unwrap();
-        write.commit().unwrap();
+        set_invalid_dialog(&storage, &dialog_key, true);
         let page = encode_difference_response_with_message(8801, 601, "welcome", 2, 0, 123, 7);
         let rpc = Arc::new(MockRpcTransport::with_responses(vec![page.clone(), page]));
         let manager = UpdatesSyncManager::new(
@@ -3105,13 +3112,7 @@ mod tests {
         assert_eq!(manager.state_snapshot().pts, 1);
         assert_eq!(storage.get_holes(1, 8801).await.unwrap()[0].hole_end, 601);
 
-        let repair = storage.db_ref().begin_write().unwrap();
-        repair
-            .open_table(REDB_DIALOGS_TABLE)
-            .unwrap()
-            .remove(dialog_key.as_str())
-            .unwrap();
-        repair.commit().unwrap();
+        set_invalid_dialog(&storage, &dialog_key, false);
         let summary = manager.trigger_get_difference_with_summary().await.unwrap();
         assert_eq!(summary.new_messages_applied, 1);
         drop(manager);
@@ -3123,6 +3124,47 @@ mod tests {
         let dialog = reopened.get_dialog(1, 8801).await.unwrap().unwrap();
         assert_eq!((dialog.top_message, dialog.unread_count), (601, 1));
         assert_eq!(reopened.get_holes(1, 8801).await.unwrap()[0].hole_end, 600);
+    }
+
+    /// A live short message uses the default redb batch and can be retried after a storage error.
+    #[tokio::test]
+    async fn should_rollback_a_redb_live_packet_when_its_dialog_cannot_be_read() {
+        use crate::updates::{UpdatesConfig, UpdatesSyncManager};
+
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("updates.redb");
+        let path = path.to_str().unwrap();
+        let storage = Arc::new(RedbUpdatesStorage::open_with_app_id(path, 91).unwrap());
+        let dialog_key = storage.dialog_key(1, 8801);
+        set_invalid_dialog(&storage, &dialog_key, true);
+        let manager = UpdatesSyncManager::new(
+            storage.clone(),
+            Arc::new(MockRpcTransport::with_responses(Vec::new())),
+            UpdatesConfig::default(),
+        );
+        let push = short_message_update(8801, 601, "welcome", 1, 1, 123);
+
+        let error = manager.handle_updates(&push).await.unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("failed to deserialize redb value"),
+            "{error}"
+        );
+        assert!(!storage.message_exists(1, 8801, 601).await.unwrap());
+        assert_eq!(storage.get_updates_state().await.unwrap().pts, 0);
+        assert_eq!(manager.state_snapshot().pts, 0);
+
+        set_invalid_dialog(&storage, &dialog_key, false);
+        manager.handle_updates(&push).await.unwrap();
+        drop(manager);
+        drop(storage);
+
+        let reopened = RedbUpdatesStorage::open_with_app_id(path, 91).unwrap();
+        assert_eq!(reopened.get_updates_state().await.unwrap().pts, 1);
+        assert!(reopened.message_exists(1, 8801, 601).await.unwrap());
+        let dialog = reopened.get_dialog(1, 8801).await.unwrap().unwrap();
+        assert_eq!((dialog.top_message, dialog.unread_count), (601, 1));
     }
 
     fn sample_dialog(

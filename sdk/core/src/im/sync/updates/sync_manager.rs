@@ -5,7 +5,7 @@
 
 use super::config::UpdatesConfig;
 use super::pending_queue::PendingUpdateQueue;
-use super::storage::UpdatesStorage;
+use super::storage::{UpdatesStorage, UpdatesWriteBatch};
 use super::types::*;
 use super::update_applier;
 use crate::errors::SdkError;
@@ -362,12 +362,8 @@ impl UpdatesSyncManager {
 
         match outcome {
             UpdateApplyOutcome::Applied => {
-                self.apply_to_storage(updates).await?;
-                {
-                    let mut state_machine = self.state_machine.lock();
-                    *state_machine = next_state_machine;
-                }
-                self.persist_state().await?;
+                self.commit_live_updates(updates, next_state_machine)
+                    .await?;
             }
             UpdateApplyOutcome::NeedDifference | UpdateApplyOutcome::GapDetected => {
                 self.capture_pending_updates(updates);
@@ -776,74 +772,70 @@ impl UpdatesSyncManager {
 
     // ===== 内部方法 =====
 
-    /// 将 Updates 数据写入存储
-    async fn apply_to_storage(&self, updates: &UkUpdates) -> std::result::Result<(), SdkError> {
-        match updates.kind.as_ref() {
-            Some(uk_updates::Kind::UpdateShortMessage(value)) => {
-                if let Some(message) = local_message_from_short_message(value) {
-                    let events =
-                        update_applier::apply_single_update(self.storage.as_ref(), &message)
-                            .await?;
-                    let emitted_events = events.len();
-                    for event in events {
-                        self.emit_update(event);
-                    }
-                    debug!(
-                        message_id = message.message_id,
-                        peer_type = message.peer_type,
-                        peer_id = message.peer_id,
-                        emitted_events,
-                        "short message update applied to storage"
-                    );
-                }
-                return Ok(());
-            }
-            Some(uk_updates::Kind::UpdateShortChatMessage(value)) => {
-                if let Some(message) = local_message_from_short_chat_message(value) {
-                    let events =
-                        update_applier::apply_single_update(self.storage.as_ref(), &message)
-                            .await?;
-                    let emitted_events = events.len();
-                    for event in events {
-                        self.emit_update(event);
-                    }
-                    debug!(
-                        message_id = message.message_id,
-                        peer_type = message.peer_type,
-                        peer_id = message.peer_id,
-                        emitted_events,
-                        "short chat message update applied to storage"
-                    );
-                }
-                return Ok(());
-            }
-            Some(uk_updates::Kind::UpdateShortSentMessage(_)) => {
-                // UpdateShortSentMessage 仅包含摘要字段（无 peer/random_id），由 send RPC 路径处理确认。
-                return Ok(());
-            }
-            _ => {}
+    /// Commits ordinary live updates before publishing their events and runtime cursor.
+    async fn commit_live_updates(
+        &self,
+        updates: &UkUpdates,
+        next: UpdateStateMachine,
+    ) -> std::result::Result<(), SdkError> {
+        let cursor = self.account_state_for_storage(next.state());
+        let update_list = extract_update_list(updates);
+        if update_list
+            .iter()
+            .any(|update| qts_from_confirmable_update(update).is_some())
+        {
+            self.apply_live_updates_with_qts_confirmation(updates, update_list)
+                .await?;
+            self.storage.save_updates_state(&cursor).await?;
+            *self.state_machine.lock() = next;
+            return Ok(());
         }
 
-        update_applier::apply_updates_peer_data(self.storage.as_ref(), updates).await?;
-        let update_list = extract_update_list(updates);
-        let updates_count = update_list.len();
-        let mut emitted_events = 0usize;
+        let mut batch = LiveUpdatesBatch {
+            updates,
+            cursor: &cursor,
+            events: None,
+        };
+        let events = if self.storage.try_commit_batch(&mut batch).await? {
+            batch.events.ok_or_else(|| {
+                SdkError::InternalError(
+                    "storage committed a live update batch without applying it".into(),
+                )
+            })?
+        } else {
+            let events = apply_live_update_data(self.storage.as_ref(), updates).await?;
+            self.storage.save_updates_state(&cursor).await?;
+            events
+        };
+        *self.state_machine.lock() = next;
+        debug!(
+            pts = cursor.pts,
+            seq = cursor.seq,
+            events = events.len(),
+            "committed live updates"
+        );
+        for event in events {
+            self.emit_update(event);
+        }
+        Ok(())
+    }
 
+    /// Applies legacy QTS updates in wire order and confirms each eligible item after writing it.
+    async fn apply_live_updates_with_qts_confirmation(
+        &self,
+        updates: &UkUpdates,
+        update_list: &[UkUpdate],
+    ) -> std::result::Result<(), SdkError> {
+        update_applier::apply_updates_peer_data(self.storage.as_ref(), updates).await?;
         for update in update_list {
             #[cfg(target_arch = "wasm32")]
             self.validate_wasm_new_e2ee_update_before_commit(update)?;
-
             let events = update_applier::apply_typed_update(self.storage.as_ref(), update).await?;
-
             self.confirm_qts_for_applied_update(update).await?;
-
-            emitted_events += events.len();
             for event in events {
                 self.emit_update(event);
             }
         }
-
-        debug!(updates_count, emitted_events, "updates applied to storage");
         Ok(())
     }
 
@@ -1004,6 +996,54 @@ fn encrypted_message_payload(
         encrypted_message::Kind::EncryptedMessageService(inner) => {
             Some((i64::from(inner.chat_id), inner.bytes.as_slice()))
         }
+    }
+}
+
+/// A live packet and the cursor covered by its local writes.
+struct LiveUpdatesBatch<'a> {
+    updates: &'a UkUpdates,
+    cursor: &'a LocalUpdatesState,
+    events: Option<Vec<SdkUpdate>>,
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
+#[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
+impl UpdatesWriteBatch for LiveUpdatesBatch<'_> {
+    /// Applies the packet and saves the covered cursor in the same transaction.
+    async fn apply(&mut self, storage: &dyn UpdatesStorage) -> Result<(), SdkError> {
+        let events = apply_live_update_data(storage, self.updates).await?;
+        storage.save_updates_state(self.cursor).await?;
+        self.events = Some(events);
+        Ok(())
+    }
+}
+
+/// Applies local effects in packet order, collecting events for publication after commit.
+async fn apply_live_update_data(
+    storage: &dyn UpdatesStorage,
+    updates: &UkUpdates,
+) -> Result<Vec<SdkUpdate>, SdkError> {
+    let short_message = match updates.kind.as_ref() {
+        Some(uk_updates::Kind::UpdateShortMessage(value)) => {
+            local_message_from_short_message(value)
+        }
+        Some(uk_updates::Kind::UpdateShortChatMessage(value)) => {
+            local_message_from_short_chat_message(value)
+        }
+        // The send RPC handles this acknowledgment because the push has no peer or random ID.
+        Some(uk_updates::Kind::UpdateShortSentMessage(_)) => return Ok(Vec::new()),
+        _ => {
+            update_applier::apply_updates_peer_data(storage, updates).await?;
+            let mut events = Vec::new();
+            for update in extract_update_list(updates) {
+                events.extend(update_applier::apply_typed_update(storage, update).await?);
+            }
+            return Ok(events);
+        }
+    };
+    match short_message {
+        Some(message) => update_applier::apply_single_update(storage, &message).await,
+        None => Ok(Vec::new()),
     }
 }
 
@@ -1849,7 +1889,7 @@ pub(super) mod tests {
         .encode_to_vec()
     }
 
-    fn short_message_update(
+    pub(in crate::im::sync::updates) fn short_message_update(
         user_id: i64,
         message_id: i32,
         text: &str,
@@ -2348,6 +2388,110 @@ pub(super) mod tests {
             rpc_impl.method_call_count(ApiMethodId::ApiUpdatesGetdifference as i32),
             0,
             "applied realtime updates should not trigger getDifference"
+        );
+    }
+
+    /// A cursor write error must roll back the whole push before a replay can apply it once.
+    #[tokio::test]
+    async fn should_rollback_a_live_packet_when_its_cursor_cannot_be_saved() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("updates.db");
+        let storage = Arc::new(RusqliteUpdatesStorage::open(path.to_str().unwrap()).unwrap());
+        storage
+            .save_updates_state(&LocalUpdatesState {
+                pts: 1,
+                seq: 6,
+                date: 122,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        storage.create_first_holes(1, 8801, 603).await.unwrap();
+        let rpc = Arc::new(MockRpcTransport::with_responses(Vec::new()));
+        let manager = UpdatesSyncManager::new(
+            storage.clone(),
+            rpc.clone(),
+            UpdatesConfig {
+                reconnect_get_difference: false,
+                ..Default::default()
+            },
+        );
+        manager.initialize().await.unwrap();
+        let listener = Arc::new(RecordingListener::default());
+        manager.register_listener(listener.clone());
+        let updates = UkUpdates {
+            kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
+                updates: [(601, 2), (602, 3)]
+                    .into_iter()
+                    .map(|(id, pts)| UkUpdate {
+                        kind: Some(uk_update::Kind::UpdateNewMessage(UpdateNewMessageCtor {
+                            message: Some(UkMessage {
+                                kind: Some(uk_message::Kind::Message(MessageCtor {
+                                    id,
+                                    peer_id: Some(user_peer(8801)),
+                                    from_id: Some(user_peer(8801)),
+                                    date: 123,
+                                    message: "welcome".into(),
+                                    ..Default::default()
+                                })),
+                            }),
+                            pts,
+                            pts_count: 1,
+                        })),
+                    })
+                    .collect(),
+                date: 123,
+                ..Default::default()
+            })),
+        };
+        let control = rusqlite::Connection::open(&path).unwrap();
+        control
+            .execute_batch(
+                "CREATE TRIGGER reject_live_cursor BEFORE UPDATE ON updates_state
+            WHEN NEW.pts = 3 BEGIN SELECT RAISE(ABORT, 'injected live cursor failure'); END;",
+            )
+            .unwrap();
+
+        let error = manager.handle_updates(&updates).await.unwrap_err();
+        assert!(
+            error.to_string().contains("injected live cursor failure"),
+            "{error}"
+        );
+        assert!(!storage.message_exists(1, 8801, 601).await.unwrap());
+        assert!(!storage.message_exists(1, 8801, 602).await.unwrap());
+        assert!(storage.get_dialog(1, 8801).await.unwrap().is_none());
+        assert_eq!(storage.get_holes(1, 8801).await.unwrap()[0].hole_end, 602);
+        assert_eq!(storage.get_updates_state().await.unwrap().pts, 1);
+        assert_eq!(manager.state_snapshot().pts, 1);
+        assert!(listener.updates.lock().unwrap().is_empty());
+
+        control
+            .execute_batch("DROP TRIGGER reject_live_cursor")
+            .unwrap();
+        manager.handle_updates(&updates).await.unwrap();
+        manager.handle_updates(&updates).await.unwrap();
+        assert!(storage.message_exists(1, 8801, 601).await.unwrap());
+        assert!(storage.message_exists(1, 8801, 602).await.unwrap());
+        assert_eq!(storage.get_holes(1, 8801).await.unwrap()[0].hole_end, 600);
+        let dialog = storage.get_dialog(1, 8801).await.unwrap().unwrap();
+        assert_eq!((dialog.top_message, dialog.unread_count), (602, 2));
+        let state = storage.get_updates_state().await.unwrap();
+        assert_eq!((state.pts, state.seq, state.date), (3, 6, 123));
+        assert_eq!(manager.state_snapshot().pts, 3);
+        let announcements = listener
+            .updates
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|event| match event {
+                SdkUpdate::NewMessage { message } => Some(message.message_id),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(announcements, [601, 602]);
+        assert_eq!(
+            rpc.method_call_count(ApiMethodId::ApiUpdatesGetdifference as i32),
+            0
         );
     }
 

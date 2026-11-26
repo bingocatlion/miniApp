@@ -152,6 +152,8 @@ SDK 的 `UpdatesStorage::get_updates_state` 与 `save_updates_state` 使用 `Loc
 
 默认 redb 后端也使用 `UpdatesStorage::try_commit_batch`。差量应用器在一个写事务中依次读写消息、会话、历史缺口及账号游标，批内的查询可以读取本批写入的数据。例如新消息已写入、读取会话时报解码错误时，整个事务回滚。重试成功并重开数据库后，可以同时读取该消息和它的页尾游标。
 
+`UpdatesSyncManager::handle_updates` 也将普通实时包的消息、会话、缺口与账号游标写入同一批次，成功后才通知监听器。例如收到 `pts=2` 和 `pts=3` 的两条消息，写入 PTS 3 失败时，下一次处理同一包仍从 PTS 1 开始。提交后复送这个包只保留原先两次消息通知。
+
 WebSocket 推送桥使用 `PushNotification.app_id` 选择宿主，缺省值沿用 `server.default_app_id`。例如账号 42 在两个宿主使用同一设备时，宿主 9 的 `PtsUpdate` 只广播到宿主 9 的该账号连接。设备定向事件还匹配设备号。各连接通过自己的推送闸门接收帧，同一宿主同一设备的合格连接共享一个可由 `messages.msgsAck` 确认的投递 ID。
 
 ## 6. 内容审核钩子

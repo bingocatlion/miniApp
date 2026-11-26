@@ -1,9 +1,9 @@
 #![cfg(all(target_arch = "wasm32", feature = "im", feature = "sqlite"))]
 
 use im_protocol::protocol::{
-    peer, uk_message, updates_difference, updates_state, ApiMethodId, MessageCtor, Peer,
-    PeerUserCtor, UkMessage, UpdatesDifference, UpdatesDifferenceCtor,
-    UpdatesGetDifferenceResponse, UpdatesState, UpdatesStateCtor,
+    peer, uk_message, uk_updates, updates_difference, updates_state, ApiMethodId, MessageCtor,
+    Peer, PeerUserCtor, UkMessage, UkUpdates, UpdateShortMessageCtor, UpdatesDifference,
+    UpdatesDifferenceCtor, UpdatesGetDifferenceResponse, UpdatesState, UpdatesStateCtor,
 };
 use mp_sdk_core::group_channel_session::SessionRpcTransport;
 use mp_sdk_core::updates::wasm_storage::WasmUpdatesStorage;
@@ -175,12 +175,7 @@ async fn should_rollback_a_wasm_plain_difference_when_snapshot_write_fails() {
         },
     );
     manager.initialize().await.unwrap();
-    execute_sql(
-        &control,
-        "CREATE TRIGGER reject_cursor BEFORE UPDATE ON wasm_updates_snapshot
-         WHEN hex(substr(NEW.state_blob, 9, 8)) = '0200000000000000'
-         BEGIN SELECT RAISE(ABORT, 'injected snapshot failure'); END;",
-    );
+    reject_pts_two(&control);
 
     let error = manager.trigger_get_difference().await.unwrap_err();
     assert!(
@@ -202,6 +197,81 @@ async fn should_rollback_a_wasm_plain_difference_when_snapshot_write_fails() {
     assert!(reopened.message_exists(1, 8801, 601).await.unwrap());
     let dialog = reopened.get_dialog(1, 8801).await.unwrap().unwrap();
     assert_eq!((dialog.top_message, dialog.unread_count), (601, 1));
+}
+
+/// Rejects snapshots whose encoded account PTS is 2.
+fn reject_pts_two(control: &LegacyDb) {
+    execute_sql(
+        control,
+        "CREATE TRIGGER reject_cursor BEFORE UPDATE ON wasm_updates_snapshot
+         WHEN hex(substr(NEW.state_blob, 9, 8)) = '0200000000000000'
+         BEGIN SELECT RAISE(ABORT, 'injected snapshot failure'); END;",
+    );
+}
+
+/// A rejected live snapshot leaves both the app's current position and its reopened cache intact.
+#[wasm_bindgen_test]
+async fn should_rollback_a_wasm_live_packet_when_snapshot_write_fails() {
+    let name = "mp-wasm-plain-live-test.db";
+    let control = open_fixture_db(name);
+    let storage = Arc::new(WasmUpdatesStorage::open_sync(name).unwrap());
+    storage
+        .save_updates_state(&LocalUpdatesState {
+            pts: 1,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let manager = UpdatesSyncManager::new(
+        storage.clone(),
+        Arc::new(PlainDifferenceRpc(plain_difference_page())),
+        UpdatesConfig {
+            reconnect_get_difference: false,
+            ..Default::default()
+        },
+    );
+    manager.initialize().await.unwrap();
+    reject_pts_two(&control);
+    let push = UkUpdates {
+        kind: Some(uk_updates::Kind::UpdateShortMessage(
+            UpdateShortMessageCtor {
+                id: 601,
+                user_id: 8801,
+                message: "welcome".into(),
+                pts: 2,
+                pts_count: 1,
+                date: 123,
+                ..Default::default()
+            },
+        )),
+    };
+
+    let error = manager.handle_updates(&push).await.unwrap_err();
+    assert!(
+        error.to_string().contains("injected snapshot failure"),
+        "{error}"
+    );
+    assert_eq!(manager.state_snapshot().pts, 1);
+    assert!(!storage.message_exists(1, 8801, 601).await.unwrap());
+    let reopened = WasmUpdatesStorage::open_sync(name).unwrap();
+    assert_eq!(reopened.get_updates_state().await.unwrap().pts, 1);
+    assert!(!reopened.message_exists(1, 8801, 601).await.unwrap());
+    drop(reopened);
+
+    execute_sql(&control, "DROP TRIGGER reject_cursor");
+    manager.handle_updates(&push).await.unwrap();
+    let reopened = WasmUpdatesStorage::open_sync(name).unwrap();
+    assert_eq!(reopened.get_updates_state().await.unwrap().pts, 2);
+    assert!(reopened.message_exists(1, 8801, 601).await.unwrap());
+    assert_eq!(
+        reopened
+            .get_dialog(1, 8801)
+            .await
+            .unwrap()
+            .unwrap()
+            .top_message,
+        601
+    );
 }
 
 /// The upgraded account cursor and the surrounding legacy snapshot can both be reopened.
