@@ -162,6 +162,7 @@ struct LiveInboxLink {
     link: Arc<futures::lock::Mutex<()>>,
     /// Open device entries with no local payload effect need only their ordered positions.
     buffered_positions: BTreeSet<i64>,
+    reading_inbox: bool,
 }
 
 impl LiveInboxLink {
@@ -1368,6 +1369,7 @@ impl UpdatesSyncManager {
                                         scope: scope.clone(),
                                         link: Arc::clone(&session.send_lock),
                                         buffered_positions: BTreeSet::new(),
+                                        reading_inbox: false,
                                     });
                                 }
                             }
@@ -1672,23 +1674,31 @@ impl UpdatesSyncManager {
         session: &SessionHandle,
         push: &mut envelope_sync::EnvelopePush<'_>,
     ) -> Option<BTreeSet<i64>> {
-        let mut buffered = self
-            .live_inbox_link
-            .lock()
-            .as_ref()
-            .filter(|live| live.matches(scope, session))?
-            .buffered_positions
-            .clone();
+        let (mut buffered, reading_inbox) = {
+            let link = self.live_inbox_link.lock();
+            let live = link.as_ref().filter(|live| live.matches(scope, session))?;
+            (live.buffered_positions.clone(), live.reading_inbox)
+        };
         buffered.extend(push.held_inbox_positions.iter().copied());
         buffered.retain(|&position| position > push.cursor.qts);
-        while let Some(next) = push.cursor.qts.checked_add(1) {
+        if !reading_inbox {
+            push.inbox_confirmation_items +=
+                Self::drain_contiguous_inbox_positions(&mut buffered, &mut push.cursor.qts);
+        }
+        Some(buffered)
+    }
+
+    /// Consumes each consecutively buffered position immediately after the supplied cursor.
+    fn drain_contiguous_inbox_positions(buffered: &mut BTreeSet<i64>, qts: &mut i64) -> usize {
+        let mut items = 0;
+        while let Some(next) = qts.checked_add(1) {
             if !buffered.remove(&next) {
                 break;
             }
-            push.cursor.qts = next;
-            push.inbox_confirmation_items += 1;
+            *qts = next;
+            items += 1;
         }
-        Some(buffered)
+        items
     }
 
     /// Publishes the remaining positions only after any staged cursor change has committed.
@@ -1748,25 +1758,93 @@ impl UpdatesSyncManager {
                 return Ok(None);
             }
             self.check_transport_scope(Some(&gap.scope))?;
-            self.state_machine.lock().state().qts
+            let qts = self.state_machine.lock().state().qts;
+            if let Some(live) = self
+                .live_inbox_link
+                .lock()
+                .as_mut()
+                .filter(|live| live.matches(&gap.scope, &gap.session))
+            {
+                live.reading_inbox = qts < gap.target_qts;
+            }
+            qts
         };
         if after_qts >= gap.target_qts {
+            self.finish_live_inbox_read(gap, true).await?;
             return Ok(None);
         }
 
-        let mut head = gap.target_qts;
-        for _ in 0..self.config.max_difference_recursion.max(1) {
-            let page = self
-                .request_wire2_inbox_page(&gap.scope, &gap.session, after_qts)
-                .await?;
-            self.commit_live_inbox_page(gap, &page).await?;
-            if !page.has_more {
-                return Ok(None);
+        let result = async {
+            let mut head = gap.target_qts;
+            for _ in 0..self.config.max_difference_recursion.max(1) {
+                let page = self
+                    .request_wire2_inbox_page(&gap.scope, &gap.session, after_qts)
+                    .await?;
+                self.commit_live_inbox_page(gap, &page).await?;
+                if !page.has_more {
+                    return Ok(None);
+                }
+                after_qts = page.covered_qts;
+                head = page.head_qts.max(head);
             }
-            after_qts = page.covered_qts;
-            head = page.head_qts.max(head);
+            Ok(Some(head))
         }
-        Ok(Some(head))
+        .await;
+        if !matches!(&result, Ok(Some(_))) {
+            self.finish_live_inbox_read(gap, result.is_ok()).await?;
+        }
+        result
+    }
+
+    /// Releases the read gate and commits the contiguous buffered tail after the last page.
+    async fn finish_live_inbox_read(
+        &self,
+        gap: &PendingInboxGap,
+        replay: bool,
+    ) -> Result<(), SdkError> {
+        let account_commit = self.account_commit.lock().await;
+        if !self.is_live_inbox_link(&gap.scope, &gap.session) {
+            return Ok(());
+        }
+        self.check_transport_scope(Some(&gap.scope))?;
+        let mut buffered = {
+            let mut link = self.live_inbox_link.lock();
+            let Some(live) = link
+                .as_mut()
+                .filter(|live| live.matches(&gap.scope, &gap.session))
+            else {
+                return Ok(());
+            };
+            live.reading_inbox = false;
+            if !replay {
+                return Ok(());
+            }
+            live.buffered_positions.clone()
+        };
+        let before = self.state_machine.lock().state();
+        let mut qts = before.qts;
+        buffered.retain(|&position| position > qts);
+        let items = Self::drain_contiguous_inbox_positions(&mut buffered, &mut qts);
+        if items == 0 {
+            return Ok(());
+        }
+        let first_commit = self
+            .store_live_inbox_position(&gap.scope, before, qts)
+            .await?;
+        self.save_live_inbox_buffer(&gap.scope, &gap.session, buffered, qts, first_commit);
+        drop(account_commit);
+        self.confirm_committed_inbox_batch(
+            &gap.scope,
+            Some(&gap.session),
+            CommittedInboxBatch {
+                max_qts: qts,
+                items,
+                first_commit,
+            },
+            InboxBatchSource::Live,
+        )
+        .await;
+        Ok(())
     }
 
     /// Commits the newly covered prefix and preserves the account queues' current positions.
@@ -1794,14 +1872,52 @@ impl UpdatesSyncManager {
             before.qts,
         )
         .ok_or_else(|| SdkError::Serialization("unsupported Wire2 device inbox entry".into()))?;
-        let cursor = UpdatesStateSnapshot {
-            qts: page.covered_qts,
-            ..before
-        };
+        let qts = page.covered_qts;
+        let first_commit = self
+            .store_live_inbox_position(&gap.scope, before, qts)
+            .await?;
+        if let Some(live) = self
+            .live_inbox_link
+            .lock()
+            .as_mut()
+            .filter(|live| live.matches(&gap.scope, &gap.session))
+        {
+            live.buffered_positions.retain(|&position| position > qts);
+        }
+        self.clear_covered_inbox_gap(&gap.scope, &gap.session, Some(qts));
+        debug!(
+            after_qts = before.qts,
+            covered_qts = qts,
+            items,
+            "committed Wire2 device inbox page"
+        );
+        drop(account_commit);
+        self.confirm_committed_inbox_batch(
+            &gap.scope,
+            Some(&gap.session),
+            CommittedInboxBatch {
+                max_qts: qts,
+                items,
+                first_commit,
+            },
+            InboxBatchSource::Live,
+        )
+        .await;
+        Ok(())
+    }
+
+    /// Advances the scoped QTS and its acknowledgment baseline within the account commit lock.
+    async fn store_live_inbox_position(
+        &self,
+        scope: &EnvelopeSyncScope,
+        before: UpdatesStateSnapshot,
+        qts: i64,
+    ) -> Result<Instant, SdkError> {
+        let cursor = UpdatesStateSnapshot { qts, ..before };
         let mut batch = EnvelopePushBatch {
             account_updates: &[],
             state_entries: &[],
-            scope: &gap.scope,
+            scope,
             owner_id: None,
             cursor: self.account_state_for_storage(cursor),
             inbox_ack_baseline: Some(before.qts),
@@ -1812,37 +1928,8 @@ impl UpdatesSyncManager {
                 "Wire2 device inbox requires atomic updates storage".into(),
             ));
         }
-        let first_commit = Instant::now();
         self.state_machine.lock().restore_account_state(cursor);
-        if let Some(live) = self
-            .live_inbox_link
-            .lock()
-            .as_mut()
-            .filter(|live| live.matches(&gap.scope, &gap.session))
-        {
-            live.buffered_positions
-                .retain(|&position| position > cursor.qts);
-        }
-        self.clear_covered_inbox_gap(&gap.scope, &gap.session, Some(cursor.qts));
-        debug!(
-            after_qts = before.qts,
-            covered_qts = cursor.qts,
-            items,
-            "committed Wire2 device inbox page"
-        );
-        drop(account_commit);
-        self.confirm_committed_inbox_batch(
-            &gap.scope,
-            Some(&gap.session),
-            CommittedInboxBatch {
-                max_qts: cursor.qts,
-                items,
-                first_commit,
-            },
-            InboxBatchSource::Live,
-        )
-        .await;
-        Ok(())
+        Ok(Instant::now())
     }
 
     /// Verifies that even a reconnected session with the same account and device is distinct.
@@ -2280,12 +2367,28 @@ impl UpdatesSyncManager {
             .rpc
             .wire2_sync_session()
             .filter(|session| self.is_live_inbox_link(scope, session));
+        let inbox_mode = inbox_session
+            .as_ref()
+            .and_then(|session| {
+                self.live_inbox_link
+                    .lock()
+                    .as_ref()
+                    .filter(|live| live.matches(scope, session))
+                    .map(|live| {
+                        if live.reading_inbox {
+                            envelope_sync::InboxPushMode::Buffer
+                        } else {
+                            envelope_sync::InboxPushMode::Apply
+                        }
+                    })
+            })
+            .unwrap_or(envelope_sync::InboxPushMode::AwaitDifference);
         let Some(mut push) = envelope_sync::decode_push(
             updates,
             before,
             scope.app_id,
             self.config.current_user_id,
-            inbox_session.is_some(),
+            inbox_mode,
         ) else {
             return Ok(false);
         };

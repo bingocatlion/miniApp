@@ -318,13 +318,21 @@ pub(super) struct EnvelopePush<'a> {
     pub held_inbox_positions: Vec<i64>,
 }
 
+/// Describes how the current link may consume device entries in a push.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum InboxPushMode {
+    AwaitDifference,
+    Apply,
+    Buffer,
+}
+
 /// Validates each queue position before staging any of the packet's effects.
 pub(super) fn decode_push(
     updates: &UkUpdates,
     mut cursor: UpdatesStateSnapshot,
     app_id: i64,
     current_user: Option<i64>,
-    accept_live_inbox: bool,
+    inbox_mode: InboxPushMode,
 ) -> Option<EnvelopePush<'_>> {
     match updates.kind.as_ref()? {
         uk_updates::Kind::UpdateShort(_) => {}
@@ -359,7 +367,10 @@ pub(super) fn decode_push(
             }
             uk_update::Kind::UpdateQts(update) => {
                 let entry = update.entry.as_ref()?;
-                if !accept_live_inbox || entry.qts <= 0 || entry.date_ms < 0 {
+                if inbox_mode == InboxPushMode::AwaitDifference
+                    || entry.qts <= 0
+                    || entry.date_ms < 0
+                {
                     return None;
                 }
                 if entry.qts <= cursor.qts {
@@ -368,7 +379,9 @@ pub(super) fn decode_push(
                 if !can_skip_device_update(entry) {
                     return None;
                 }
-                if cursor.qts.checked_add(1) != Some(entry.qts) {
+                if inbox_mode == InboxPushMode::Buffer
+                    || cursor.qts.checked_add(1) != Some(entry.qts)
+                {
                     held_inbox_positions.push(entry.qts);
                     continue;
                 }

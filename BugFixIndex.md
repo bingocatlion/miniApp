@@ -165,3 +165,4 @@
 | 2026-11-27 | BF-20261127-16 | SDK 收到连续 Wire2 QTS 推送仍触发差量 | SDK 实时更新 | 接收路由和原子批次只理解 PTS 与 SEQ | Noise 阈值、重复、混合回滚与网关自动确认 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-live-inbox.md) |
 | 2026-11-27 | BF-20261127-17 | Wire2 设备 QTS 跳号会回退整轮账号差量 | SDK 实时收件箱 | 设备缺口沿用账号差量入口 | Noise 设备分页、混合消息先落库和 PG17 空洞覆盖 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-live-inbox-gap.md) |
 | 2026-11-27 | BF-20261127-18 | 等待期内补齐 Wire2 前置条目后仍发起取件 | SDK 实时收件箱 | 等待器只记录待补最高位置 | Noise 乱序去重、取件取消和缓冲超限，真实网关 64 位回放 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-live-inbox-buffer.md) |
+| 2026-11-27 | BF-20261127-19 | Wire2 取件回包前实时 QTS 提前推进 | SDK 实时收件箱 | 取件期间仍走实时 QTS 应用 | Noise 挂起取件、持续应用 PTS、末页后回放和确认 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-inbox-inflight.md) |
