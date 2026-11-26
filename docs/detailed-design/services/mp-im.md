@@ -124,6 +124,8 @@ Rust 服务端和 SDK 使用 `mp-im-protocol` 生成的共享类型。信封、�
 
 `read_account_pts(conn, scope, after_pts, limit, config)` 在同一个 PostgreSQL 查询快照读取账号队列头及其范围内的更新。调用方传入已验证的租户、宿主和用户范围。分页沿用 `get_difference_page_size` 与 `max_pts_gap` 配置，上限为 1,000 条。仓储读取额外一条判断下一页，并校验 `pts_count` 描述的区间连续。旧记录的 `NULL pts_count` 按 1 处理。例如位置 30、队列头 33，连续更新的结束位置为 31、32、33，每页限 1 条时，首个 `Page` 返回 `covered_pts=31`、`head_pts=33`、`has_more=true`。缺少位置 32 的更新时返回 `TooLong`，要求重新获取快照。
 
+`read_envelope_difference(conn, scope, from, limits, config)` 使用只读的 `REPEATABLE READ` 事务检查授权基线、捕获三条队列的边界并分页。同一授权重连可续拉，新授权需要先完成 `getState`。超前游标按 PTS、SEQ、QTS 的顺序报告。SEQ 低于保留位置时直接要求快照。快照恢复位置包含账号最新 PTS、SEQ 和设备已确认 QTS。例如设备队列头为 24、已确认位置为 17，要求快照时返回 QTS 17，恢复后可继续读取待确认条目。
+
 ## 6. 内容审核钩子
 
 ```rust

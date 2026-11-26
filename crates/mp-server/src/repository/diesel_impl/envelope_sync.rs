@@ -41,11 +41,32 @@ pub fn read_account_pts(
             "PERSISTENT_TIMESTAMP_INVALID".into(),
         ));
     }
-    let limit = match limit.unwrap_or(0) {
+    let limit = account_pts_page_size(limit, config)?;
+    with_envelope_scope(conn, scope, |tx| {
+        read_account_pts_in_scope(tx, scope, after_pts, limit, config)
+    })
+}
+
+/// Resolves the configured default and the maximum PTS page size.
+pub(super) fn account_pts_page_size(
+    limit: Option<i32>,
+    config: &UpdatesConfig,
+) -> Result<i32, RepositoryError> {
+    Ok(match limit.unwrap_or(0) {
         0 => config.get_difference_page_size.clamp(1, MAX_PTS_PAGE_SIZE),
         value if value < 0 => return Err(RepositoryError::Validation("LIMIT_INVALID".into())),
         value => value.min(MAX_PTS_PAGE_SIZE),
-    };
+    })
+}
+
+/// Reads a validated PTS page in an existing envelope scope.
+pub(super) fn read_account_pts_in_scope(
+    tx: &mut PgConnection,
+    scope: &AuthSessionScope,
+    after_pts: i64,
+    limit: i32,
+    config: &UpdatesConfig,
+) -> Result<AccountPtsDifference, RepositoryError> {
     let max_gap = config.max_pts_gap.max(0);
     let partition_key = UpdatePartitionKey::User {
         app_id: scope.app_id,
@@ -59,105 +80,103 @@ pub fn read_account_pts(
         "reading IM account PTS"
     );
 
-    with_envelope_scope(conn, scope, |tx| {
-        // The head and bounded rows share the same PostgreSQL statement snapshot.
-        let rows = diesel::sql_query(
-            "WITH position AS (
-                 SELECT coalesce((
-                     SELECT counter_value FROM ab_im.pts_counters WHERE partition_key = $4
-                 ), 0) AS head_pts
-             )
-             SELECT p.head_pts, entry.pts, coalesce(entry.pts_count, 1) AS pts_count,
-                    coalesce(entry.message_data, ''::bytea) AS message_data
-             FROM position p
-             LEFT JOIN LATERAL (
-                 SELECT e.pts, e.pts_count, e.message_data
-                 FROM ab_im.pts_messages e
-                 WHERE e.tenant_id = $1 AND e.app_id = $2 AND e.user_id = $3
-                   AND e.partition_key = $4 AND e.pts > $5 AND e.pts <= p.head_pts
-                   AND p.head_pts <= $5::numeric + $6
-                 ORDER BY e.pts LIMIT $7
-             ) AS entry ON true
-             ORDER BY entry.pts",
-        )
-        .bind::<Uuid, _>(scope.tenant_id)
-        .bind::<BigInt, _>(scope.app_id)
-        .bind::<BigInt, _>(scope.user_id)
-        .bind::<Text, _>(partition_key)
-        .bind::<BigInt, _>(after_pts)
-        .bind::<BigInt, _>(max_gap)
-        .bind::<BigInt, _>(i64::from(limit) + 1)
-        .load::<AccountPtsRow>(tx)?;
-        let head_pts = rows
-            .first()
-            .map(|row| row.head_pts)
-            .ok_or_else(|| RepositoryError::Internal("missing IM account PTS head".into()))?;
-        if after_pts > head_pts {
-            return Err(RepositoryError::Validation("SYNC_POSITION_AHEAD".into()));
-        }
-        let needs_snapshot = || {
-            tracing::debug!(
-                app_id = scope.app_id,
-                after_pts,
-                head_pts,
-                "IM account PTS needs a snapshot"
-            );
-            AccountPtsDifference::TooLong { head_pts }
-        };
-        if head_pts - after_pts > max_gap {
-            return Ok(needs_snapshot());
-        }
-
-        let limit = limit as usize;
-        let has_more = rows.len() > limit;
-        let mut previous_end = None;
-        for (pts, width) in rows
-            .iter()
-            .filter_map(|row| row.pts.map(|pts| (pts, i64::from(row.pts_count))))
-        {
-            if !(1..=pts).contains(&width) {
-                return Ok(needs_snapshot());
-            }
-            let start = pts - width;
-            let connected = match previous_end {
-                Some(end) => start == end,
-                None => start <= after_pts,
-            };
-            if !connected {
-                return Ok(needs_snapshot());
-            }
-            previous_end = Some(pts);
-        }
-        if !has_more && previous_end.unwrap_or(after_pts) != head_pts {
-            return Ok(needs_snapshot());
-        }
-
-        let mut updates = Vec::with_capacity(rows.len().min(limit));
-        let mut covered_pts = after_pts;
-        for row in rows.into_iter().take(limit) {
-            if let Some(pts) = row.pts {
-                let update = UkUpdate::decode(row.message_data.as_slice()).map_err(|error| {
-                    tracing::debug!(app_id = scope.app_id, pts, %error, "invalid IM account PTS payload");
-                    RepositoryError::Internal("invalid IM account PTS payload".into())
-                })?;
-                updates.push(update);
-                covered_pts = pts;
-            }
-        }
+    // The head and bounded rows share the same PostgreSQL statement snapshot.
+    let rows = diesel::sql_query(
+        "WITH position AS (
+             SELECT coalesce((
+                 SELECT counter_value FROM ab_im.pts_counters WHERE partition_key = $4
+             ), 0) AS head_pts
+         )
+         SELECT p.head_pts, entry.pts, coalesce(entry.pts_count, 1) AS pts_count,
+                coalesce(entry.message_data, ''::bytea) AS message_data
+         FROM position p
+         LEFT JOIN LATERAL (
+             SELECT e.pts, e.pts_count, e.message_data
+             FROM ab_im.pts_messages e
+             WHERE e.tenant_id = $1 AND e.app_id = $2 AND e.user_id = $3
+               AND e.partition_key = $4 AND e.pts > $5 AND e.pts <= p.head_pts
+               AND p.head_pts <= $5::numeric + $6
+             ORDER BY e.pts LIMIT $7
+         ) AS entry ON true
+         ORDER BY entry.pts",
+    )
+    .bind::<Uuid, _>(scope.tenant_id)
+    .bind::<BigInt, _>(scope.app_id)
+    .bind::<BigInt, _>(scope.user_id)
+    .bind::<Text, _>(partition_key)
+    .bind::<BigInt, _>(after_pts)
+    .bind::<BigInt, _>(max_gap)
+    .bind::<BigInt, _>(i64::from(limit) + 1)
+    .load::<AccountPtsRow>(tx)?;
+    let head_pts = rows
+        .first()
+        .map(|row| row.head_pts)
+        .ok_or_else(|| RepositoryError::Internal("missing IM account PTS head".into()))?;
+    if after_pts > head_pts {
+        return Err(RepositoryError::Validation("SYNC_POSITION_AHEAD".into()));
+    }
+    let needs_snapshot = || {
         tracing::debug!(
             app_id = scope.app_id,
+            after_pts,
             head_pts,
-            covered_pts,
-            has_more,
-            updates = updates.len(),
-            "read IM account PTS"
+            "IM account PTS needs a snapshot"
         );
-        Ok(AccountPtsDifference::Page {
-            updates,
-            covered_pts,
-            head_pts,
-            has_more,
-        })
+        AccountPtsDifference::TooLong { head_pts }
+    };
+    if head_pts - after_pts > max_gap {
+        return Ok(needs_snapshot());
+    }
+
+    let limit = limit as usize;
+    let has_more = rows.len() > limit;
+    let mut previous_end = None;
+    for (pts, width) in rows
+        .iter()
+        .filter_map(|row| row.pts.map(|pts| (pts, i64::from(row.pts_count))))
+    {
+        if !(1..=pts).contains(&width) {
+            return Ok(needs_snapshot());
+        }
+        let start = pts - width;
+        let connected = match previous_end {
+            Some(end) => start == end,
+            None => start <= after_pts,
+        };
+        if !connected {
+            return Ok(needs_snapshot());
+        }
+        previous_end = Some(pts);
+    }
+    if !has_more && previous_end.unwrap_or(after_pts) != head_pts {
+        return Ok(needs_snapshot());
+    }
+
+    let mut updates = Vec::with_capacity(rows.len().min(limit));
+    let mut covered_pts = after_pts;
+    for row in rows.into_iter().take(limit) {
+        if let Some(pts) = row.pts {
+            let update = UkUpdate::decode(row.message_data.as_slice()).map_err(|error| {
+                tracing::debug!(app_id = scope.app_id, pts, %error, "invalid IM account PTS payload");
+                RepositoryError::Internal("invalid IM account PTS payload".into())
+            })?;
+            updates.push(update);
+            covered_pts = pts;
+        }
+    }
+    tracing::debug!(
+        app_id = scope.app_id,
+        head_pts,
+        covered_pts,
+        has_more,
+        updates = updates.len(),
+        "read IM account PTS"
+    );
+    Ok(AccountPtsDifference::Page {
+        updates,
+        covered_pts,
+        head_pts,
+        has_more,
     })
 }
 
@@ -198,11 +217,28 @@ pub fn read_account_state(
             "PERSISTENT_TIMESTAMP_INVALID".into(),
         ));
     }
-    let limit = match limit.unwrap_or(0) {
+    let limit = account_state_page_size(limit)?;
+    with_envelope_scope(conn, scope, |tx| {
+        read_account_state_in_scope(tx, scope, after_seq, limit)
+    })
+}
+
+/// Resolves the default and the maximum account state page size.
+pub(super) fn account_state_page_size(limit: Option<i32>) -> Result<i32, RepositoryError> {
+    Ok(match limit.unwrap_or(0) {
         0 => DEFAULT_SEQ_PAGE_SIZE,
         value if value < 0 => return Err(RepositoryError::Validation("LIMIT_INVALID".into())),
         value => value.min(MAX_SEQ_PAGE_SIZE),
-    };
+    })
+}
+
+/// Reads a validated account state page in an existing envelope scope.
+pub(super) fn read_account_state_in_scope(
+    tx: &mut PgConnection,
+    scope: &AuthSessionScope,
+    after_seq: i64,
+    limit: i32,
+) -> Result<AccountStateDifference, RepositoryError> {
     tracing::debug!(
         app_id = scope.app_id,
         after_seq,
@@ -210,83 +246,81 @@ pub fn read_account_state(
         "reading IM account state"
     );
 
-    with_envelope_scope(conn, scope, |tx| {
-        // Read the floor, head and entries in one statement so pruning cannot split the snapshot.
-        let rows = diesel::sql_query(
-            "WITH positions AS (
-                 SELECT coalesce(c.seq, 0) AS head_seq, coalesce(c.seq_floor, 0) AS seq_floor
-                 FROM (VALUES (1)) AS anchor(n)
-                 LEFT JOIN ab_im.im_state_counters c
-                   ON c.tenant_id = $1 AND c.app_id = $2 AND c.user_id = $3
-             )
-             SELECT p.head_seq, p.seq_floor, entry.seq, coalesce(entry.entity_key, '') AS entity_key,
-                    coalesce(entry.removed, false) AS removed, entry.data, coalesce(entry.rev, 0) AS rev
-             FROM positions p
-             LEFT JOIN LATERAL (
-                 SELECT e.seq, e.entity_key, e.removed, e.data, e.rev
-                 FROM ab_im.im_state_entries e
-                 WHERE e.tenant_id = $1 AND e.app_id = $2 AND e.user_id = $3
-                   AND $4 >= p.seq_floor AND e.seq > $4 AND e.seq <= p.head_seq
-                 ORDER BY e.seq LIMIT $5
-             ) AS entry ON true
-             ORDER BY entry.seq",
-        )
-        .bind::<Uuid, _>(scope.tenant_id)
-        .bind::<BigInt, _>(scope.app_id)
-        .bind::<BigInt, _>(scope.user_id)
-        .bind::<BigInt, _>(after_seq)
-        .bind::<BigInt, _>(i64::from(limit) + 1)
-        .load::<AccountStateRow>(tx)?;
-        let positions = rows.first().ok_or_else(|| {
-            RepositoryError::Internal("missing IM account state positions".into())
-        })?;
-        let head_seq = positions.head_seq;
-        if after_seq > head_seq {
-            return Err(RepositoryError::Validation("SYNC_POSITION_AHEAD".into()));
-        }
-        if after_seq < positions.seq_floor {
-            tracing::debug!(
-                app_id = scope.app_id,
-                after_seq,
-                head_seq,
-                "IM account state needs a snapshot"
-            );
-            return Ok(AccountStateDifference::TooLong { head_seq });
-        }
-
-        let has_more = rows.len() > limit as usize;
-        let entries: Vec<_> = rows
-            .into_iter()
-            .take(limit as usize)
-            .filter_map(|row| {
-                row.seq.map(|seq| StateEntry {
-                    seq,
-                    entity_key: row.entity_key,
-                    removed: row.removed,
-                    data: row.data,
-                    rev: row.rev,
-                })
-            })
-            .collect();
-        let covered_seq = if has_more {
-            entries.last().map_or(head_seq, |entry| entry.seq)
-        } else {
-            head_seq
-        };
+    // Read the floor, head and entries in one statement so pruning cannot split the snapshot.
+    let rows = diesel::sql_query(
+        "WITH positions AS (
+             SELECT coalesce(c.seq, 0) AS head_seq, coalesce(c.seq_floor, 0) AS seq_floor
+             FROM (VALUES (1)) AS anchor(n)
+             LEFT JOIN ab_im.im_state_counters c
+               ON c.tenant_id = $1 AND c.app_id = $2 AND c.user_id = $3
+         )
+         SELECT p.head_seq, p.seq_floor, entry.seq, coalesce(entry.entity_key, '') AS entity_key,
+                coalesce(entry.removed, false) AS removed, entry.data, coalesce(entry.rev, 0) AS rev
+         FROM positions p
+         LEFT JOIN LATERAL (
+             SELECT e.seq, e.entity_key, e.removed, e.data, e.rev
+             FROM ab_im.im_state_entries e
+             WHERE e.tenant_id = $1 AND e.app_id = $2 AND e.user_id = $3
+               AND $4 >= p.seq_floor AND e.seq > $4 AND e.seq <= p.head_seq
+             ORDER BY e.seq LIMIT $5
+         ) AS entry ON true
+         ORDER BY entry.seq",
+    )
+    .bind::<Uuid, _>(scope.tenant_id)
+    .bind::<BigInt, _>(scope.app_id)
+    .bind::<BigInt, _>(scope.user_id)
+    .bind::<BigInt, _>(after_seq)
+    .bind::<BigInt, _>(i64::from(limit) + 1)
+    .load::<AccountStateRow>(tx)?;
+    let positions = rows
+        .first()
+        .ok_or_else(|| RepositoryError::Internal("missing IM account state positions".into()))?;
+    let head_seq = positions.head_seq;
+    if after_seq > head_seq {
+        return Err(RepositoryError::Validation("SYNC_POSITION_AHEAD".into()));
+    }
+    if after_seq < positions.seq_floor {
         tracing::debug!(
             app_id = scope.app_id,
+            after_seq,
             head_seq,
-            covered_seq,
-            has_more,
-            entries = entries.len(),
-            "read IM account state"
+            "IM account state needs a snapshot"
         );
-        Ok(AccountStateDifference::Page {
-            entries,
-            covered_seq,
-            head_seq,
-            has_more,
+        return Ok(AccountStateDifference::TooLong { head_seq });
+    }
+
+    let has_more = rows.len() > limit as usize;
+    let entries: Vec<_> = rows
+        .into_iter()
+        .take(limit as usize)
+        .filter_map(|row| {
+            row.seq.map(|seq| StateEntry {
+                seq,
+                entity_key: row.entity_key,
+                removed: row.removed,
+                data: row.data,
+                rev: row.rev,
+            })
         })
+        .collect();
+    let covered_seq = if has_more {
+        entries.last().map_or(head_seq, |entry| entry.seq)
+    } else {
+        head_seq
+    };
+    tracing::debug!(
+        app_id = scope.app_id,
+        head_seq,
+        covered_seq,
+        has_more,
+        entries = entries.len(),
+        "read IM account state"
+    );
+    Ok(AccountStateDifference::Page {
+        entries,
+        covered_seq,
+        head_seq,
+        has_more,
     })
 }
 
@@ -379,27 +413,33 @@ pub fn has_sync_baseline(
     conn: &mut PgConnection,
     scope: &AuthSessionScope,
 ) -> Result<bool, RepositoryError> {
-    with_envelope_scope(conn, scope, |tx| {
-        let baseline = diesel::sql_query(
-            "SELECT EXISTS (
-                 SELECT 1 FROM ab_im.im_sync_sessions
-                 WHERE tenant_id = $1 AND app_id = $2 AND user_id = $3 AND device_id = $4
-                   AND auth_session_id = $5 AND first_state_at IS NOT NULL
-             ) AS ready",
-        )
-        .bind::<Uuid, _>(scope.tenant_id)
-        .bind::<BigInt, _>(scope.app_id)
-        .bind::<BigInt, _>(scope.user_id)
-        .bind::<BigInt, _>(scope.device_id)
-        .bind::<Uuid, _>(scope.auth_session_id)
-        .get_result::<SyncBaseline>(tx)?;
-        tracing::debug!(
-            app_id = scope.app_id,
-            ready = baseline.ready,
-            "read IM sync baseline"
-        );
-        Ok(baseline.ready)
-    })
+    with_envelope_scope(conn, scope, |tx| has_sync_baseline_in_scope(tx, scope))
+}
+
+/// Checks whether the authorization established a baseline inside its tenant scope.
+pub(super) fn has_sync_baseline_in_scope(
+    tx: &mut PgConnection,
+    scope: &AuthSessionScope,
+) -> Result<bool, RepositoryError> {
+    let baseline = diesel::sql_query(
+        "SELECT EXISTS (
+             SELECT 1 FROM ab_im.im_sync_sessions
+             WHERE tenant_id = $1 AND app_id = $2 AND user_id = $3 AND device_id = $4
+               AND auth_session_id = $5 AND first_state_at IS NOT NULL
+         ) AS ready",
+    )
+    .bind::<Uuid, _>(scope.tenant_id)
+    .bind::<BigInt, _>(scope.app_id)
+    .bind::<BigInt, _>(scope.user_id)
+    .bind::<BigInt, _>(scope.device_id)
+    .bind::<Uuid, _>(scope.auth_session_id)
+    .get_result::<SyncBaseline>(tx)?;
+    tracing::debug!(
+        app_id = scope.app_id,
+        ready = baseline.ready,
+        "read IM sync baseline"
+    );
+    Ok(baseline.ready)
 }
 
 /// Records first sync and reports whether this call established the baseline.

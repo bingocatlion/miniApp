@@ -40,14 +40,28 @@ pub fn read_device_inbox(
             "PERSISTENT_TIMESTAMP_INVALID".into(),
         ));
     }
-    if limit < 0 {
-        return Err(RepositoryError::Validation("LIMIT_INVALID".into()));
+    let limit = inbox_page_size(limit)?;
+    with_envelope_scope(conn, scope, |tx| {
+        read_device_inbox_in_scope(tx, scope, after_qts, limit)
+    })
+}
+
+/// Resolves the default and the maximum device inbox page size.
+pub(super) fn inbox_page_size(limit: i32) -> Result<i32, RepositoryError> {
+    match limit {
+        0 => Ok(DEFAULT_PAGE_SIZE),
+        value if value < 0 => Err(RepositoryError::Validation("LIMIT_INVALID".into())),
+        value => Ok(value.min(MAX_PAGE_SIZE)),
     }
-    let limit = if limit == 0 {
-        DEFAULT_PAGE_SIZE
-    } else {
-        limit.min(MAX_PAGE_SIZE)
-    };
+}
+
+/// Reads a validated device inbox page in an existing envelope scope.
+pub(super) fn read_device_inbox_in_scope(
+    tx: &mut PgConnection,
+    scope: &AuthSessionScope,
+    after_qts: i64,
+    limit: i32,
+) -> Result<DeviceInboxPage, RepositoryError> {
     tracing::debug!(
         app_id = scope.app_id,
         after_qts,
@@ -55,66 +69,64 @@ pub fn read_device_inbox(
         "reading IM device inbox"
     );
 
-    with_envelope_scope(conn, scope, |tx| {
-        let head_qts = diesel::sql_query(
-            "SELECT last_qts FROM ab_im.im_device_qts
-             WHERE tenant_id = $1 AND app_id = $2 AND user_id = $3 AND device_id = $4",
-        )
-        .bind::<Uuid, _>(scope.tenant_id)
-        .bind::<BigInt, _>(scope.app_id)
-        .bind::<BigInt, _>(scope.user_id)
-        .bind::<BigInt, _>(scope.device_id)
-        .get_result::<InboxHead>(tx)
-        .optional()?
-        .map_or(0, |head| head.last_qts);
-        if after_qts > head_qts {
-            return Err(RepositoryError::Validation("SYNC_POSITION_AHEAD".into()));
-        }
-        let mut rows = diesel::sql_query(
-            "SELECT e.qts, e.date_ms, e.kind, e.gap, p.sender_user_id, p.sender_device_id,
-                    p.conv_seq, p.random_id, p.event_type, p.txn_id, p.body
-             FROM ab_im.im_qts_entries e
-             LEFT JOIN ab_im.im_qts_payloads p
-               ON (p.tenant_id, p.app_id, p.payload_id, p.kind)
-                = (e.tenant_id, e.app_id, e.payload_id, e.kind)
-             WHERE e.tenant_id = $1 AND e.app_id = $2 AND e.user_id = $3 AND e.device_id = $4
-               AND e.qts > $5 AND e.qts <= $6
-             ORDER BY e.qts LIMIT $7",
-        )
-        .bind::<Uuid, _>(scope.tenant_id)
-        .bind::<BigInt, _>(scope.app_id)
-        .bind::<BigInt, _>(scope.user_id)
-        .bind::<BigInt, _>(scope.device_id)
-        .bind::<BigInt, _>(after_qts)
-        .bind::<BigInt, _>(head_qts)
-        .bind::<BigInt, _>(i64::from(limit) + 1)
-        .load::<InboxRow>(tx)?;
-        let has_more = rows.len() > limit as usize;
-        rows.truncate(limit as usize);
-        let covered_qts = if has_more {
-            rows.last().map_or(head_qts, |row| row.qts)
-        } else {
-            head_qts
-        };
-        let entries = rows
-            .into_iter()
-            .map(|row| row.into_entry(scope.user_id))
-            .collect::<Result<Vec<_>, _>>()?;
+    let head_qts = diesel::sql_query(
+        "SELECT last_qts FROM ab_im.im_device_qts
+         WHERE tenant_id = $1 AND app_id = $2 AND user_id = $3 AND device_id = $4",
+    )
+    .bind::<Uuid, _>(scope.tenant_id)
+    .bind::<BigInt, _>(scope.app_id)
+    .bind::<BigInt, _>(scope.user_id)
+    .bind::<BigInt, _>(scope.device_id)
+    .get_result::<InboxHead>(tx)
+    .optional()?
+    .map_or(0, |head| head.last_qts);
+    if after_qts > head_qts {
+        return Err(RepositoryError::Validation("SYNC_POSITION_AHEAD".into()));
+    }
+    let mut rows = diesel::sql_query(
+        "SELECT e.qts, e.date_ms, e.kind, e.gap, p.sender_user_id, p.sender_device_id,
+                p.conv_seq, p.random_id, p.event_type, p.txn_id, p.body
+         FROM ab_im.im_qts_entries e
+         LEFT JOIN ab_im.im_qts_payloads p
+           ON (p.tenant_id, p.app_id, p.payload_id, p.kind)
+            = (e.tenant_id, e.app_id, e.payload_id, e.kind)
+         WHERE e.tenant_id = $1 AND e.app_id = $2 AND e.user_id = $3 AND e.device_id = $4
+           AND e.qts > $5 AND e.qts <= $6
+         ORDER BY e.qts LIMIT $7",
+    )
+    .bind::<Uuid, _>(scope.tenant_id)
+    .bind::<BigInt, _>(scope.app_id)
+    .bind::<BigInt, _>(scope.user_id)
+    .bind::<BigInt, _>(scope.device_id)
+    .bind::<BigInt, _>(after_qts)
+    .bind::<BigInt, _>(head_qts)
+    .bind::<BigInt, _>(i64::from(limit) + 1)
+    .load::<InboxRow>(tx)?;
+    let has_more = rows.len() > limit as usize;
+    rows.truncate(limit as usize);
+    let covered_qts = if has_more {
+        rows.last().map_or(head_qts, |row| row.qts)
+    } else {
+        head_qts
+    };
+    let entries = rows
+        .into_iter()
+        .map(|row| row.into_entry(scope.user_id))
+        .collect::<Result<Vec<_>, _>>()?;
 
-        tracing::debug!(
-            app_id = scope.app_id,
-            head_qts,
-            covered_qts,
-            has_more,
-            entries = entries.len(),
-            "read IM device inbox"
-        );
-        Ok(DeviceInboxPage {
-            entries,
-            covered_qts,
-            head_qts,
-            has_more,
-        })
+    tracing::debug!(
+        app_id = scope.app_id,
+        head_qts,
+        covered_qts,
+        has_more,
+        entries = entries.len(),
+        "read IM device inbox"
+    );
+    Ok(DeviceInboxPage {
+        entries,
+        covered_qts,
+        head_qts,
+        has_more,
     })
 }
 

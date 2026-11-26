@@ -5,7 +5,11 @@ use std::sync::{Arc, Barrier};
 
 use diesel::connection::SimpleConnection;
 use diesel::{Connection, PgConnection};
-use im_protocol::protocol::{uk_update, UkUpdate, UpdateNewMessageCtor};
+use im_protocol::protocol::{uk_update, SyncState, UkUpdate, UpdateNewMessageCtor};
+use mp_server::repository::diesel_impl::envelope_difference::{
+    read_envelope_difference, EnvelopeDifferenceLimits, EnvelopeDifferenceRead, EnvelopePositions,
+    EnvelopeQueue,
+};
 use mp_server::repository::diesel_impl::envelope_sync::{
     begin_envelope_sync, has_sync_baseline, read_account_pts, read_account_state,
     record_sync_baseline, AccountPtsDifference, AccountStateDifference, InitialSyncPositions,
@@ -197,6 +201,217 @@ fn account_pts_difference_pages_wide_positions_and_detects_missing_history() {
             AccountPtsDifference::TooLong { head_pts }
         );
     }
+}
+
+/// Exercises all three queues and the recovery outcomes with one authorized PostgreSQL reader.
+#[test]
+fn envelope_difference_combines_bounded_pages_and_prioritizes_recovery() {
+    let (url, tenant_id, _) = first_sync_fixture("envelope_difference_page", 11);
+    let mut conn = PgConnection::establish(&url).unwrap();
+    let high = 1_i64 << 32;
+    let partition = UpdatePartitionKey::User {
+        app_id: 7,
+        user_id: 10,
+    }
+    .to_db_key();
+    conn.batch_execute(&format!(
+        "INSERT INTO ab_im.pts_messages
+            (partition_key, tenant_id, app_id, user_id, pts, pts_count, message_data, created_at)
+         VALUES ('{partition}', '{tenant_id}', 7, 10, {high} + 32, 1, ''::bytea, 1),
+                ('{partition}', '{tenant_id}', 7, 10, {high} + 33, 1, ''::bytea, 1);
+         INSERT INTO ab_im.im_state_entries (tenant_id, app_id, user_id, entity_key, seq, removed, rev)
+         VALUES ('{tenant_id}', 7, 10, 'dialog:1', {high} + 27, false, 1),
+                ('{tenant_id}', 7, 10, 'dialog:2', {high} + 28, true, 2);
+         SET ROLE ab_im_app;"
+    )).unwrap();
+    let scope = AuthSessionScope {
+        tenant_id,
+        app_id: 7,
+        user_id: 10,
+        device_id: 11,
+        protocol_session_id: 20,
+        auth_session_id: Uuid::now_v7(),
+    };
+    let config = UpdatesConfig::default();
+    let limits = EnvelopeDifferenceLimits {
+        pts: Some(1),
+        seq: Some(1),
+        qts: Some(1),
+    };
+    let from = SyncState {
+        pts: high + 31,
+        seq: high + 26,
+        qts: high + 17,
+        date: 1,
+    };
+    assert!(matches!(
+        read_envelope_difference(
+            &mut conn, &scope, &SyncState { date: -1, ..from.clone() }, limits, &config,
+        ),
+        Err(RepositoryError::Validation(reason)) if reason == "PERSISTENT_TIMESTAMP_INVALID"
+    ));
+    assert!(matches!(
+        read_envelope_difference(
+            &mut conn, &scope, &from, EnvelopeDifferenceLimits { qts: Some(-1), ..limits }, &config,
+        ),
+        Err(RepositoryError::Validation(reason)) if reason == "LIMIT_INVALID"
+    ));
+    let read = |conn: &mut PgConnection, scope: &AuthSessionScope, from: &SyncState| {
+        read_envelope_difference(conn, scope, from, limits, &config).unwrap()
+    };
+    assert_eq!(
+        read(&mut conn, &scope, &from),
+        EnvelopeDifferenceRead::BaselineRequired
+    );
+    assert!(
+        begin_envelope_sync(&mut conn, &scope)
+            .unwrap()
+            .established_baseline
+    );
+    let new_login = AuthSessionScope {
+        auth_session_id: Uuid::now_v7(),
+        ..scope.clone()
+    };
+    assert_eq!(
+        read(&mut conn, &new_login, &from),
+        EnvelopeDifferenceRead::BaselineRequired
+    );
+    let resumed = AuthSessionScope {
+        protocol_session_id: 21,
+        ..scope
+    };
+    let mut next = from.clone();
+    for (pts, seq, qts, entry_qts, more) in [
+        (high + 32, high + 27, high + 18, high + 18, true),
+        (high + 33, high + 28, high + 24, high + 20, false),
+    ] {
+        let EnvelopeDifferenceRead::Page {
+            positions,
+            pts_updates,
+            state_entries,
+            inbox_entries,
+            has_more,
+        } = read(&mut conn, &resumed, &next)
+        else {
+            panic!("expected a difference page");
+        };
+        assert_eq!(positions, EnvelopePositions { pts, seq, qts });
+        assert_eq!(pts_updates.len(), 1);
+        assert_eq!(
+            state_entries
+                .iter()
+                .map(|entry| entry.seq)
+                .collect::<Vec<_>>(),
+            [seq]
+        );
+        assert_eq!(
+            inbox_entries
+                .iter()
+                .map(|entry| entry.qts)
+                .collect::<Vec<_>>(),
+            [entry_qts]
+        );
+        assert_eq!(has_more, more);
+        next = SyncState {
+            pts,
+            seq,
+            qts,
+            date: from.date,
+        };
+    }
+    assert_eq!(
+        read(&mut conn, &resumed, &next),
+        EnvelopeDifferenceRead::Page {
+            positions: EnvelopePositions {
+                pts: next.pts,
+                seq: next.seq,
+                qts: next.qts
+            },
+            pts_updates: vec![],
+            state_entries: vec![],
+            inbox_entries: vec![],
+            has_more: false,
+        }
+    );
+    for (pts, seq, qts, queue, server) in [
+        (
+            high + 34,
+            high + 29,
+            high + 25,
+            EnvelopeQueue::Pts,
+            high + 33,
+        ),
+        (
+            high + 33,
+            high + 29,
+            high + 25,
+            EnvelopeQueue::Seq,
+            high + 28,
+        ),
+        (
+            high + 33,
+            high + 28,
+            high + 25,
+            EnvelopeQueue::Qts,
+            high + 24,
+        ),
+    ] {
+        let request = SyncState {
+            pts,
+            seq,
+            qts,
+            date: from.date,
+        };
+        assert_eq!(
+            read(&mut conn, &resumed, &request),
+            EnvelopeDifferenceRead::Ahead {
+                queue,
+                client: server + 1,
+                server
+            },
+        );
+    }
+    conn.batch_execute(&format!(
+        "RESET ROLE;
+         UPDATE ab_im.im_state_counters SET seq_floor = {high} + 27
+         WHERE tenant_id = '{tenant_id}' AND app_id = 7 AND user_id = 10;
+         UPDATE ab_im.pts_messages SET message_data = decode('ff', 'hex')
+         WHERE partition_key = '{partition}' AND pts = {high} + 32;
+         SET ROLE ab_im_app;"
+    ))
+    .unwrap();
+    let recovered = EnvelopePositions {
+        pts: high + 33,
+        seq: high + 28,
+        qts: high + 17,
+    };
+    assert_eq!(
+        read(&mut conn, &resumed, &from),
+        EnvelopeDifferenceRead::TooLong {
+            positions: recovered,
+            queue: EnvelopeQueue::Seq
+        },
+    );
+    conn.batch_execute(&format!(
+        "RESET ROLE;
+         DELETE FROM ab_im.pts_messages WHERE partition_key = '{partition}' AND pts = {high} + 32;
+         SET ROLE ab_im_app;"
+    ))
+    .unwrap();
+    assert_eq!(
+        read(
+            &mut conn,
+            &resumed,
+            &SyncState {
+                seq: high + 27,
+                ..from
+            }
+        ),
+        EnvelopeDifferenceRead::TooLong {
+            positions: recovered,
+            queue: EnvelopeQueue::Pts
+        },
+    );
 }
 
 /// First sync reports the full-width device and account cursors in their authorized scopes.
