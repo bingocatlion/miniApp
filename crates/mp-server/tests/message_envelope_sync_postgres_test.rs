@@ -1534,6 +1534,137 @@ async fn v2_push_gate_opens_after_baseline_check_and_before_the_cursor_snapshot(
     );
 }
 
+/// Proves that first-sync state and DeviceReady share a transaction and recover after a queue failure.
+#[tokio::test]
+async fn v2_get_state_enqueues_device_ready_atomically_once_per_login() {
+    use diesel::sql_types::{Jsonb, Uuid as SqlUuid};
+    use diesel::{QueryableByName, RunQueryDsl};
+    use im_protocol::protocol::{api_response, ApiMethodId, ApiRequest, UpdatesGetStateResponse};
+    use mp_server::messaging::{
+        update_state::UpdateStateManager, updates_handlers::UpdatesGetStateHandler,
+    };
+    use mp_server::updates::manager::UpdatesManager;
+    use serde_json::{json, Value};
+
+    #[derive(QueryableByName)]
+    struct DeviceReadyRow {
+        #[diesel(sql_type = Jsonb)]
+        params: Value,
+    }
+
+    let client_key = [0x59; 32];
+    let device_id = im_protocol::wire2::device_id_for_static_key(
+        &im_protocol::wire2::keys::x25519_public(&client_key),
+    );
+    let (url, tenant_id, foreign_tenant) = first_sync_fixture("envelope_device_ready", device_id);
+    let mut conn = PgConnection::establish(&url).unwrap();
+    let pool = envelope_test_pool(&url);
+    let [first, sibling, legacy] = [51, 52, 53].map(|protocol_session_id| AuthSessionScope {
+        tenant_id,
+        app_id: 7,
+        user_id: 10,
+        device_id,
+        protocol_session_id,
+        auth_session_id: Uuid::now_v7(),
+    });
+    let mut server = envelope_test_server();
+    let manager = Arc::new(UpdatesManager::in_memory_legacy(Arc::new(
+        UpdateStateManager::new(),
+    )));
+    server.rpc_server_mut().register_handler(Box::new(
+        UpdatesGetStateHandler::new(manager).with_envelope_pool(pool.clone()),
+    ));
+    for (scope, connection, v2) in [
+        (&first, "ready-first", true),
+        (&first, "ready-same-login", true),
+        (&sibling, "ready-sibling", true),
+        (&legacy, "ready-legacy", false),
+    ] {
+        bind_envelope_test_connection(&server, scope, connection, client_key, v2).await;
+    }
+    let request = ApiRequest {
+        request_id: 1,
+        app_id: 7,
+        method_id: ApiMethodId::ApiUpdatesGetstate as i32,
+        ..Default::default()
+    };
+    let dispatch = |id, session_id| {
+        server.dispatch_connection_request(id, device_id, session_id, request.clone())
+    };
+    let jobs = |db: &mut PgConnection, tenant| {
+        diesel::sql_query(
+            "SELECT params FROM mp_platform.async_job
+             WHERE tenant_id = $1 AND kind = 'im.device_ready'
+             ORDER BY created_at, id",
+        )
+        .bind::<SqlUuid, _>(tenant)
+        .load::<DeviceReadyRow>(db)
+        .unwrap()
+    };
+
+    conn.batch_execute(
+        "ALTER TABLE mp_platform.async_job ADD CONSTRAINT fixture_reject_ready
+         CHECK (kind <> 'im.device_ready') NOT VALID",
+    )
+    .unwrap();
+    let failed_enqueue = dispatch("ready-first", first.protocol_session_id).await;
+    let Some(api_response::Result::Data(bytes)) = failed_enqueue.result else {
+        panic!("queue failure must still return the synchronization snapshot: {failed_enqueue:?}");
+    };
+    assert!(UpdatesGetStateResponse::decode(bytes.as_slice())
+        .unwrap()
+        .sync_state
+        .is_some());
+    assert!(
+        !has_sync_baseline(&mut pool.get().unwrap(), &first).unwrap(),
+        "the first-state marker must roll back when its durable job cannot be enqueued"
+    );
+    assert!(jobs(&mut conn, tenant_id).is_empty());
+    conn.batch_execute("ALTER TABLE mp_platform.async_job DROP CONSTRAINT fixture_reject_ready")
+        .unwrap();
+
+    let (one, two) = tokio::join!(
+        dispatch("ready-first", first.protocol_session_id),
+        dispatch("ready-same-login", first.protocol_session_id)
+    );
+    assert!(one.success && two.success);
+    assert!(has_sync_baseline(&mut pool.get().unwrap(), &first).unwrap());
+    let after_retry = jobs(&mut conn, tenant_id);
+    assert_eq!(after_retry.len(), 1);
+    let params = &after_retry[0].params;
+    assert_eq!(params["app_id"], json!(first.app_id));
+    assert_eq!(params["user_id"], json!(first.user_id));
+    assert_eq!(params["device_id"], json!(first.device_id));
+    assert_eq!(params["auth_session_id"], json!(first.auth_session_id));
+    assert_eq!(
+        params["dedup_key"],
+        json!(format!(
+            "device_ready:7:10:{device_id}:{}",
+            first.auth_session_id
+        ))
+    );
+    assert_eq!(params["response_enqueued"], json!(false));
+    assert!(params["at_ms"].as_i64().unwrap() > 0);
+    assert!(
+        dispatch("ready-legacy", legacy.protocol_session_id)
+            .await
+            .success
+    );
+    assert_eq!(jobs(&mut conn, tenant_id).len(), 1);
+    assert!(
+        dispatch("ready-sibling", sibling.protocol_session_id)
+            .await
+            .success
+    );
+    let all = jobs(&mut conn, tenant_id);
+    assert_eq!(all.len(), 2);
+    assert_eq!(
+        all[1].params["auth_session_id"],
+        json!(sibling.auth_session_id)
+    );
+    assert!(jobs(&mut conn, foreign_tenant).is_empty());
+}
+
 /// Opens the test pool as the restricted IM application role.
 fn envelope_test_pool(url: &str) -> mp_server::db::DbPool {
     use diesel::r2d2::{ConnectionManager, Pool};

@@ -1390,6 +1390,17 @@ async fn handle_wire2_message(message: WireMessage, session: &SessionHandle, cx:
         .filter(|context| context.device_id == device_id && context.session_id == session_id)
     {
         context.record_enqueued_inbox_response(&api_request, &response);
+        #[cfg(all(feature = "im", feature = "diesel-backend"))]
+        if response.success && api_request.method_id == ApiMethodId::ApiUpdatesGetstate as i32 {
+            if let Some(scope) = super::wire2_auth::envelope_scope_of_connection(&context) {
+                cx.protocol_server
+                    .observe_envelope_activity(
+                        scope,
+                        super::protocol_server::EnvelopeActivityObservation::SyncResponseEnqueued,
+                    )
+                    .await;
+            }
+        }
     }
     if logout_request_id
         .is_some_and(|request_id| is_successful_logout_api_response(&response, request_id))

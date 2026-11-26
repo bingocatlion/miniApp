@@ -91,6 +91,52 @@ fn row(pool: &mp_server::db::DbPool, id: Uuid) -> JobRow {
         .unwrap()
 }
 
+/// Keeps a DeviceReady job held while a sync response is outstanding, then prioritizes it when released.
+#[tokio::test]
+async fn async_job_runner_waits_for_the_device_ready_response() {
+    let handler = Arc::new(TestHandler {
+        failures: 0,
+        calls: AtomicUsize::new(0),
+    });
+    let (pool, ctx, runner) = setup("async_job_im_device_ready", handler.clone());
+    let runner = runner.with_batch_limit(1);
+    let held = {
+        let tenant = Uuid::new_v4();
+        let mut conn = pool.get().unwrap();
+        TenantTx::run_outbox(&mut conn, tenant, |tx| {
+            AsyncJobWriter.enqueue(
+                tx,
+                NewAsyncJob {
+                    kind: "im.device_ready".into(),
+                    params: serde_json::json!({"response_enqueued": false}),
+                    created_by: None,
+                },
+            )
+        })
+        .unwrap()
+    };
+    assert_eq!(runner.tick(&ctx).await.unwrap(), 0);
+    assert_eq!(row(&pool, held).attempts, 0);
+    assert_eq!(handler.calls.load(Ordering::SeqCst), 0);
+    let ordinary = enqueue(&pool);
+    sql_query(
+        "UPDATE mp_platform.async_job SET created_at = now() - interval '1 minute' WHERE id = $1",
+    )
+    .bind::<SqlUuid, _>(ordinary)
+    .execute(&mut pool.get().unwrap())
+    .unwrap();
+    sql_query(
+        "UPDATE mp_platform.async_job SET params = jsonb_set(params, '{response_enqueued}', 'true'::jsonb)
+         WHERE id = $1",
+    )
+    .bind::<SqlUuid, _>(held)
+    .execute(&mut pool.get().unwrap())
+    .unwrap();
+    assert_eq!(runner.tick(&ctx).await.unwrap(), 1);
+    assert_eq!(row(&pool, held).state, "done");
+    assert_eq!(row(&pool, ordinary).state, "pending");
+}
+
 #[tokio::test]
 async fn async_job_runner_marks_successful_job_done_with_result_reference() {
     let handler = Arc::new(TestHandler {

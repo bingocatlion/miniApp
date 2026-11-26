@@ -105,3 +105,4 @@
 | 2026-11-26 | BF-20261126-29 | v2 授权在首次同步前没有活跃记录 | IM 同步会话 | WebSocket 认证及首次主连接分类缺少同步会话写入 | 受限 PG17 与真实 WebSocket 验证补齐会话、媒体隔离、两个主连接入口和按授权刷新 | [详情](docs/bugfix/BugFix-20261126-im-wire2-auth-activity.md) |
 | 2026-11-26 | BF-20261126-30 | 持续在线的 v2 主连接没有定时刷新活跃记录 | IM 同步会话 | 协议服务缺少节点内的在线授权扫描 | 协议启停、Noise 登记、跨租户 502 条授权、每日阈值和停机验证 | [详情](docs/bugfix/BugFix-20261126-im-online-sync-refresh.md) |
 | 2026-11-26 | BF-20261126-31 | v2 恢复令牌在另一协议节点不可用 | Wire2 跨节点恢复 | 断开状态只保存在签发节点内存 | 双节点 WebSocket、单次兑换、推送重放、设备绑定及受限 PG17 | [详情](docs/bugfix/BugFix-20261126-im-cross-node-resume.md) |
+| 2026-11-26 | BF-20261126-32 | v2 首次同步漏掉 DeviceReady 持久任务 | IM 同步会话 | 基线写入缺少同事务的任务入队 | PG17 写入失败回滚、同授权并发重试和 Wire2 响应后释放 | [详情](docs/bugfix/BugFix-20261126-im-device-ready-transaction.md) |

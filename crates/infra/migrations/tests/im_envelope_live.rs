@@ -20,6 +20,10 @@ fn envelope_storage_is_tenant_scoped_and_cursors_are_monotonic() {
         &policy("ab_im.im_device_qts", "p_tenant_isolation"),
         &policy("ab_im.im_state_counters", "p_tenant_isolation"),
         &policy("ab_im.im_sync_sessions", "p_tenant_isolation"),
+        "NOT has_table_privilege('ab_im_app', 'mp_platform.async_job', 'INSERT,UPDATE')",
+        "has_function_privilege('ab_im_app', 'ab_im.enqueue_device_ready(bigint,bigint,bigint,uuid)', 'EXECUTE')",
+        "has_function_privilege('ab_im_app', 'ab_im.release_device_ready(bigint,bigint,bigint,uuid)', 'EXECUTE')",
+        "NOT has_function_privilege('ab_im_readonly', 'ab_im.enqueue_device_ready(bigint,bigint,bigint,uuid)', 'EXECUTE')",
     ]);
     for table in [
         "ab_im.im_qts_payloads",

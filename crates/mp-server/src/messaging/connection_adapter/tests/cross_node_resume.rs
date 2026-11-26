@@ -353,3 +353,123 @@ async fn should_resume_on_another_node_once_with_the_verified_role_and_push_stat
         }
     }
 }
+
+/// Proves the production WebSocket response opens the held job and repeated sync keeps its identity.
+#[actix_rt::test]
+async fn should_release_device_ready_after_the_wire2_sync_response() {
+    use crate::messaging::{
+        update_state::UpdateStateManager, updates_handlers::UpdatesGetStateHandler,
+    };
+    use crate::updates::manager::UpdatesManager;
+    use diesel::sql_types::Uuid as SqlUuid;
+
+    #[derive(QueryableByName)]
+    struct ReadyJob {
+        #[diesel(sql_type = SqlUuid)]
+        id: Uuid,
+        #[diesel(sql_type = Bool)]
+        released: bool,
+    }
+
+    let _guard = connection_adapter_test_lock();
+    let _jwt_secret = EnvVarGuard::set("JWT_SECRET", Some("default-secret"));
+    let url = crate::test_support::database_url("Wire2 DeviceReady response");
+    let mut observer = PgConnection::establish(&url).unwrap();
+    let (tenant_id, app_id) = create_activity_app(&mut observer);
+    let scope = AuthSessionScope {
+        tenant_id,
+        app_id,
+        user_id: 9755,
+        device_id: ws_test_device_id(),
+        protocol_session_id: 9855,
+        auth_session_id: Uuid::new_v4(),
+    };
+    let auth = Arc::new(AuthService::new().with_refresh_session_repository(Arc::new(
+        ExactScopeRefreshSessionRepository {
+            active_scope: scope.clone(),
+        },
+    )));
+    let token = auth.generate_access_token(&scope).unwrap();
+    let (srv, server, _) = start_resume_node(&url, auth).await;
+    let pool = Pool::builder()
+        .max_size(2)
+        .connection_customizer(Box::new(ImAppRole))
+        .build(DieselConnectionManager::new(url))
+        .unwrap();
+    let manager = Arc::new(UpdatesManager::in_memory_legacy(Arc::new(
+        UpdateStateManager::new(),
+    )));
+    server
+        .message_server()
+        .write()
+        .await
+        .rpc_server_mut()
+        .register_handler(Box::new(
+            UpdatesGetStateHandler::new(manager).with_envelope_pool(pool),
+        ));
+    let mut config = wire2_compat::client_config(TEST_CLIENT_STATIC_KEY);
+    config.offer.capabilities = vec![MESSAGE_ENVELOPE_V2.to_owned()];
+    let (_, mut socket) = awc::Client::new()
+        .ws(srv.url("/ws"))
+        .connect()
+        .await
+        .unwrap();
+    let client = ClientEndpoint::connect(config, token_auth(token)).unwrap();
+    let (session, states) = drive_wire2_handshake(&mut socket, client).await;
+    assert_eq!(states.last().unwrap().0, session_state::AUTHENTICATED);
+    let read_jobs = |conn: &mut PgConnection| {
+        diesel::sql_query(
+            "SELECT id, (params -> 'response_enqueued' = 'true'::jsonb) AS released
+             FROM mp_platform.async_job WHERE tenant_id = $1 AND kind = 'im.device_ready'",
+        )
+        .bind::<SqlUuid, _>(tenant_id)
+        .load::<ReadyJob>(conn)
+        .unwrap()
+    };
+    assert!(read_jobs(&mut observer).is_empty());
+    let mut job_id = None;
+    for request_id in [1, 2] {
+        let request = ApiRequest {
+            request_id,
+            app_id,
+            method_id: ApiMethodId::ApiUpdatesGetstate as i32,
+            ..Default::default()
+        };
+        let frame = session
+            .seal(&uk::request_message(request_id as u64, &request, 10_000))
+            .unwrap()
+            .remove(0);
+        framed_send_binary(
+            &mut socket,
+            frame,
+            "synchronize before releasing DeviceReady",
+        )
+        .await;
+        let reply = collect_wire2_until(&mut socket, &session, |messages| {
+            messages.iter().any(|message| {
+                matches!(message.fields, Fields::Response { request_id: received, .. } if received == request_id as u64)
+            })
+        }).await;
+        assert!(
+            reply
+                .iter()
+                .find_map(|message| uk::decode_response(message).ok())
+                .unwrap()
+                .success
+        );
+        let observed = timeout(Duration::from_secs(3), async {
+            loop {
+                let rows = read_jobs(&mut observer);
+                assert!(rows.len() <= 1);
+                if let Some(job) = rows.first().filter(|job| job.released) {
+                    break job.id;
+                }
+                sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the successful response must release its held job");
+        assert_eq!(*job_id.get_or_insert(observed), observed);
+    }
+    socket.send(WsMessage::Close(None)).await.unwrap();
+}

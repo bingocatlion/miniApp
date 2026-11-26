@@ -1,6 +1,8 @@
 //! PostgreSQL synchronization state for message envelope v2.
 
 use diesel::sql_types::{BigInt, Binary, Bool, Integer, Nullable, Text, Uuid};
+#[cfg(feature = "im")]
+use diesel::Connection;
 use diesel::{PgConnection, QueryableByName, RunQueryDsl};
 use im_protocol::protocol::{StateEntry, UkUpdate};
 use prost::Message;
@@ -380,6 +382,24 @@ pub fn begin_envelope_sync(
         .bind::<BigInt, _>(scope.device_id)
         .bind::<Text, _>(account_partition.to_db_key())
         .get_result::<StoredSyncPositions>(tx)?;
+        #[cfg(feature = "im")]
+        let established_baseline = match tx.transaction(|write| {
+            let established = record_sync_baseline_in_scope(write, scope)?;
+            if established {
+                enqueue_device_ready(write, scope)?;
+            }
+            Ok::<_, RepositoryError>(established)
+        }) {
+            Ok(established) => established,
+            Err(_) => {
+                tracing::warn!(
+                    app_id = scope.app_id,
+                    "IM first sync baseline and DeviceReady write rolled back"
+                );
+                false
+            }
+        };
+        #[cfg(not(feature = "im"))]
         let established_baseline = record_sync_baseline_in_scope(tx, scope)?;
         tracing::debug!(
             app_id = scope.app_id,
@@ -395,6 +415,40 @@ pub fn begin_envelope_sync(
             acked_qts: positions.acked_qts,
             established_baseline,
         })
+    })
+}
+
+/// Enqueues a held DeviceReady job inside the transaction that established the baseline.
+#[cfg(feature = "im")]
+fn enqueue_device_ready(
+    tx: &mut PgConnection,
+    scope: &AuthSessionScope,
+) -> Result<(), RepositoryError> {
+    diesel::sql_query("SELECT ab_im.enqueue_device_ready($1, $2, $3, $4)")
+        .bind::<BigInt, _>(scope.app_id)
+        .bind::<BigInt, _>(scope.user_id)
+        .bind::<BigInt, _>(scope.device_id)
+        .bind::<Uuid, _>(scope.auth_session_id)
+        .execute(tx)?;
+    tracing::debug!(app_id = scope.app_id, "IM DeviceReady job enqueued");
+    Ok(())
+}
+
+/// Releases the held job only once this authorization has received an enqueued first-sync response.
+#[cfg(feature = "im")]
+pub(crate) fn release_device_ready(
+    conn: &mut PgConnection,
+    scope: &AuthSessionScope,
+) -> Result<(), RepositoryError> {
+    with_envelope_scope(conn, scope, |tx| {
+        diesel::sql_query("SELECT ab_im.release_device_ready($1, $2, $3, $4)")
+            .bind::<BigInt, _>(scope.app_id)
+            .bind::<BigInt, _>(scope.user_id)
+            .bind::<BigInt, _>(scope.device_id)
+            .bind::<Uuid, _>(scope.auth_session_id)
+            .execute(tx)?;
+        tracing::debug!(app_id = scope.app_id, "checked IM DeviceReady eligibility");
+        Ok(())
     })
 }
 

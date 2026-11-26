@@ -41,6 +41,7 @@ use p2p_runtime::{p2p_call_cleanup_local_app_ids, P2pCallCleanupAppScopeResolver
 pub(super) enum EnvelopeActivityObservation {
     Authenticated,
     SelectedMain,
+    SyncResponseEnqueued,
 }
 
 fn normalize_protocol_app_id(app_id: i64) -> i64 {
@@ -1320,7 +1321,7 @@ impl ProtocolServer {
         self.device_profile_pool = Some(pool);
     }
 
-    /// Records v2 authentication or first main-connection activity without making storage a login requirement.
+    /// Records v2 connection events and releases durable follow-up work after synchronization.
     #[cfg(all(feature = "im", feature = "diesel-backend"))]
     pub(super) async fn observe_envelope_activity(
         &self,
@@ -1328,7 +1329,7 @@ impl ProtocolServer {
         observation: EnvelopeActivityObservation,
     ) {
         use crate::repository::diesel_impl::envelope_sync::{
-            record_sync_authentication, refresh_main_connection_activity,
+            record_sync_authentication, refresh_main_connection_activity, release_device_ready,
         };
 
         let Some(pool) = self.device_profile_pool.clone() else {
@@ -1345,6 +1346,9 @@ impl ProtocolServer {
                 }
                 EnvelopeActivityObservation::SelectedMain => {
                     refresh_main_connection_activity(&mut conn, &scope)
+                }
+                EnvelopeActivityObservation::SyncResponseEnqueued => {
+                    release_device_ready(&mut conn, &scope)
                 }
             }
         })

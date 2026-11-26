@@ -112,7 +112,8 @@ impl AsyncJobRunner {
             let rows = sql_query(
                 "WITH picked AS (\
                    SELECT id FROM mp_platform.async_job WHERE state='pending' AND kind <> 'audit.mirror' \
-                   ORDER BY created_at, id FOR UPDATE SKIP LOCKED LIMIT $1\
+                   AND (kind <> 'im.device_ready' OR params -> 'response_enqueued' = 'true'::jsonb) \
+                   ORDER BY (kind = 'im.device_ready') DESC, created_at, id FOR UPDATE SKIP LOCKED LIMIT $1\
                  ) \
                  UPDATE mp_platform.async_job AS job \
                  SET state='running', attempts=job.attempts+1 \
