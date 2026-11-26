@@ -7,9 +7,10 @@ use im_protocol::protocol::{
     updates_difference, updates_state, ApiError, ApiMethodId, ApiResponse, ConversationKind,
     ConversationRef, MessageContent, MessageEnvelope, MessageKey, MessageZymixCtor, Peer,
     PeerUserCtor, StateEntry, StoredMessage, SyncState, TextContent, UkMessage, UkUpdate,
-    UkUpdates, UpdateMessageCtor, UpdatesCtor, UpdatesDifference, UpdatesDifferenceCtor,
-    UpdatesDifferenceEmptyCtor, UpdatesDifferenceSliceCtor, UpdatesGetDifferenceRequest,
-    UpdatesGetDifferenceResponse, UpdatesGetStateResponse, UpdatesState, UpdatesStateCtor,
+    UkUpdates, UpdateMessageCtor, UpdateStateCtor, UpdatesCtor, UpdatesDifference,
+    UpdatesDifferenceCtor, UpdatesDifferenceEmptyCtor, UpdatesDifferenceSliceCtor,
+    UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse, UpdatesGetStateResponse,
+    UpdatesState, UpdatesStateCtor,
 };
 use im_protocol::wire2::auth::session_message;
 use im_protocol::wire2::control::{
@@ -47,6 +48,9 @@ enum FixturePage {
     Plain,
     Wakeup,
     PlainPush,
+    StatePush,
+    MixedAccountPush,
+    StateGapPush,
     CanonicalDifference,
     MixedSlice,
     InvalidCanonicalDifference,
@@ -99,12 +103,49 @@ fn plain_dm_update(pts: i64) -> UkUpdate {
 
 /// Encodes a live typed PLAIN DM on the negotiated transport.
 fn plain_dm_push(pts: i64) -> WireMessage {
+    account_push(vec![plain_dm_update(pts)])
+}
+
+/// Encodes a typed live account packet on the negotiated transport.
+fn account_push(updates: Vec<UkUpdate>) -> WireMessage {
     uk::push_message(&UkUpdates {
         kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
-            updates: vec![plain_dm_update(pts)],
+            updates,
             ..Default::default()
         })),
     })
+}
+
+/// Builds a canonical state pointer with the queue position carried by the entry.
+fn state_update(seq: i64) -> UkUpdate {
+    UkUpdate {
+        kind: Some(uk_update::Kind::UpdateState(UpdateStateCtor {
+            entry: Some(StateEntry {
+                seq,
+                entity_key: "state-push".into(),
+                rev: 3,
+                ..Default::default()
+            }),
+        })),
+    }
+}
+
+/// Builds the typed packet the fixture sends immediately after authentication.
+fn initial_account_push(page: FixturePage, baseline: &SyncState) -> Option<WireMessage> {
+    match page {
+        FixturePage::PlainPush => Some(plain_dm_push(baseline.pts + 1)),
+        FixturePage::StatePush => Some(account_push(vec![state_update(baseline.seq + 1)])),
+        FixturePage::MixedAccountPush => Some(account_push(vec![
+            state_update(baseline.seq),
+            plain_dm_update(baseline.pts + 1),
+            state_update(baseline.seq + 1),
+        ])),
+        FixturePage::StateGapPush => Some(account_push(vec![
+            plain_dm_update(baseline.pts + 1),
+            state_update(baseline.seq + 3),
+        ])),
+        _ => None,
+    }
 }
 
 /// Matches the server-confirmed identity for the fixture's Noise key.
@@ -194,7 +235,7 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
             entity_key: "state-fixture".into(),
             ..Default::default()
         }],
-        FixturePage::CoalescedStateQueue => vec![
+        FixturePage::CoalescedStateQueue | FixturePage::StateGapPush => vec![
             StateEntry {
                 seq: baseline.seq + 3,
                 entity_key: "state-fixture".into(),
@@ -339,8 +380,8 @@ async fn serve_ws(
                         .await
                         .unwrap();
                 }
-                if matches!(page, FixturePage::PlainPush) {
-                    for outgoing in session.seal(&plain_dm_push(baseline.pts + 1)).unwrap() {
+                if let Some(push) = initial_account_push(page, &baseline) {
+                    for outgoing in session.seal(&push).unwrap() {
                         socket
                             .send(WsMessage::Binary(outgoing.into()))
                             .await
@@ -640,6 +681,161 @@ async fn should_atomically_commit_a_contiguous_full_width_plain_dm_push() {
     server.abort();
 }
 
+/// State-only and mixed packets update independent queues and ignore an already covered SEQ.
+#[tokio::test]
+async fn should_commit_a_contiguous_wire2_state_push_without_requesting_a_difference() {
+    for (page, adds_message) in [
+        (FixturePage::StatePush, false),
+        (FixturePage::MixedAccountPush, true),
+    ] {
+        assert_contiguous_state_push(page, adds_message).await;
+    }
+}
+
+/// Checks real socket delivery with and without an accompanying PTS update.
+async fn assert_contiguous_state_push(page: FixturePage, adds_message: bool) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (observed, mut request) = oneshot::channel();
+    let baseline = wide_baseline();
+    let server = tokio::spawn(serve_ws(listener, true, page, baseline.clone(), observed));
+    let runtime = connect_fixture_client(url, DEVICE_KEY).await;
+    let scope = scope_for_key(&DEVICE_KEY);
+    let storage = Arc::new(RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap());
+    let before = LocalUpdatesState {
+        app_id: 91,
+        pts: baseline.pts,
+        qts: baseline.qts,
+        seq: baseline.seq,
+        date: baseline.date,
+    };
+    storage
+        .save_envelope_sync_state(&scope, &before)
+        .await
+        .unwrap();
+    let api = SdkApi::with_updates_runtime(
+        storage.clone(),
+        Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime)),
+        &UpdatesConfig::default(),
+    )
+    .with_app_id(91);
+    runtime.start_receive_loop();
+    let entry = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if let Some(entry) = storage
+                .get_envelope_state_entry(&scope, "state-push")
+                .await
+                .unwrap()
+            {
+                return entry;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("a contiguous state PUSH should commit its entry");
+    assert_eq!(
+        (entry.seq, entry.rev, entry.data),
+        (before.seq + 1, 3, None)
+    );
+    assert_eq!(
+        storage.get_envelope_sync_state(&scope).await.unwrap(),
+        Some(LocalUpdatesState {
+            pts: before.pts + i64::from(adds_message),
+            seq: before.seq + 1,
+            ..before
+        })
+    );
+    assert_eq!(
+        storage
+            .message_exists(1, 3301, WIDE_CONVERSATION_SEQ)
+            .await
+            .unwrap(),
+        adds_message
+    );
+    assert!(matches!(
+        request.try_recv(),
+        Err(oneshot::error::TryRecvError::Empty)
+    ));
+    assert!(runtime.drain_received_updates().is_empty());
+    drop(api);
+    runtime.disconnect().await.unwrap();
+    server.abort();
+}
+
+/// The entire mixed PUSH defers to difference if a later entry skips the next SEQ.
+#[tokio::test]
+async fn should_recover_a_state_push_gap_from_the_last_committed_positions() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (observed, request) = oneshot::channel();
+    let baseline = wide_baseline();
+    let server = tokio::spawn(serve_ws(
+        listener,
+        true,
+        FixturePage::StateGapPush,
+        baseline.clone(),
+        observed,
+    ));
+    let runtime = connect_fixture_client(url, DEVICE_KEY).await;
+    let scope = scope_for_key(&DEVICE_KEY);
+    let storage = Arc::new(RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap());
+    let before = LocalUpdatesState {
+        app_id: 91,
+        pts: baseline.pts,
+        qts: baseline.qts,
+        seq: baseline.seq,
+        date: baseline.date,
+    };
+    storage
+        .save_envelope_sync_state(&scope, &before)
+        .await
+        .unwrap();
+    let api = SdkApi::with_updates_runtime(
+        storage.clone(),
+        Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime)),
+        &UpdatesConfig::default(),
+    )
+    .with_app_id(91);
+    let committed = Arc::new(MessageCommitted::default());
+    api.register_update_listener(committed.clone()).unwrap();
+    runtime.start_receive_loop();
+
+    let request = tokio::time::timeout(Duration::from_secs(3), request)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(request.from_state, Some(baseline));
+    tokio::time::timeout(Duration::from_secs(3), committed.0.notified())
+        .await
+        .unwrap();
+    assert_eq!(
+        storage.get_envelope_sync_state(&scope).await.unwrap(),
+        Some(LocalUpdatesState {
+            pts: before.pts + 1,
+            seq: before.seq + 6,
+            date: before.date + 1,
+            ..before
+        })
+    );
+    assert!(storage
+        .get_envelope_state_entry(&scope, "state-fixture")
+        .await
+        .unwrap()
+        .is_some());
+    assert!(storage
+        .get_envelope_state_entry(&scope, "state-push")
+        .await
+        .unwrap()
+        .is_none());
+    assert!(!storage
+        .message_exists(1, 3301, WIDE_CONVERSATION_SEQ)
+        .await
+        .unwrap());
+    runtime.disconnect().await.unwrap();
+    server.abort();
+}
+
 /// Rejected PTS persistence must roll back the message and recover from the last durable position.
 #[tokio::test]
 async fn should_request_difference_from_the_old_cursor_after_a_push_batch_rolls_back() {
@@ -674,7 +870,7 @@ async fn should_request_difference_from_the_old_cursor_after_a_push_batch_rolls_
     let server = tokio::spawn(serve_ws(
         listener,
         true,
-        FixturePage::PlainPush,
+        FixturePage::MixedAccountPush,
         baseline.clone(),
         observed,
     ));
@@ -702,6 +898,11 @@ async fn should_request_difference_from_the_old_cursor_after_a_push_batch_rolls_
         .await
         .unwrap());
     assert!(storage.get_dialog(1, 3301).await.unwrap().is_none());
+    assert!(storage
+        .get_envelope_state_entry(&scope, "state-push")
+        .await
+        .unwrap()
+        .is_none());
     assert_eq!(
         storage.get_envelope_sync_state(&scope).await.unwrap(),
         Some(durable)

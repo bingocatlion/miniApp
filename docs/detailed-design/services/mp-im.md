@@ -170,7 +170,9 @@ Rust SDK 调用方可以在 `WireClientConfig.capabilities` 中提议 `MESSAGE_E
 
 `updates.getDifference` 在 `other_updates` 返回同一种信封；旧消息投影位于 `new_messages`。SDK 以信封自带的 PTS 定位，按顺序把旧投影填到其余位置。例如从 PTS 100 请求，页尾 PTS 为 102，旧投影有一条且信封的 PTS 为 102，则按 101、102 应用两条消息。若该页在途期间实时 PUSH 已提交到 101，本次事务只应用 102，分片的下一次请求从 102 继续。消息和设备游标一起提交，同一会话消息编号的重放复用现有记录。超出页尾的 PTS、非连续 PTS、非法 SEQ 条目和需要 QTS 应用的页都保留原游标。
 
-服务端按实体键合并 SEQ 队列。若请求 SEQ 为 100，返回 `state_entries` 的位置为 103、104、106，则 SDK 按序保存最新条目并把设备 SEQ 提交到页尾 106。同页消息和状态条目一起提交。SDK 调用 `UpdatesStorage::get_envelope_state_entry(&scope, entity_key)` 可以读取原始内联数据、指针或墓碑。相同键的较旧版本不会覆盖更高 SEQ，其他认证设备有独立记录。实时状态推送、指针拉取和从条目更新会话等本地实体由后续同步阶段接入。
+服务端按实体键合并 SEQ 队列。若请求 SEQ 为 100，返回 `state_entries` 的位置为 103、104、106，则 SDK 按序保存最新条目并把设备 SEQ 提交到页尾 106。同页消息和状态条目一起提交。SDK 调用 `UpdatesStorage::get_envelope_state_entry(&scope, entity_key)` 可以读取原始内联数据、指针或墓碑。相同键的较旧版本不会覆盖更高 SEQ，其他认证设备有独立记录。
+
+实时 `UpdateState` 通过已协商 v2 且同步闸门已打开的主连接投递。SDK 按条目内的 SEQ 校验位置，和同包的 PTS 各自从本地游标推进。例如本地 SEQ 为 100，收到位置 101 时条目可与 PTS 消息一起提交，收到位置 103 时整包转入差量，首个请求仍从 SEQ 100 开始。指针拉取和从原始条目更新会话等实体由后续同步阶段接入。
 
 联合用例在本地启动实际 Wire2 WebSocket 网关，使用 PostgreSQL 中已登记的授权和两个 SDK 连接。发送方通过 SDK 的 RPC 传输调用 `messages.send`。收件方从 PTS `2147483657` 开始，在线消息由推送消费者交给 SDK，下一条在连接关闭后提交。SDK 用同一设备授权重开 SQLite，补拉后 PTS 为 `2147483659`，会话内保留两条消息和两条未读。重复补拉保持这个结果。此用例随严格 IM 合同套件运行。
 

@@ -21,7 +21,7 @@ use im_protocol::protocol::encrypted_message;
 use im_protocol::protocol::{
     channel_messages_filter, input_channel, uk_update, uk_updates, updates_difference, ApiMethodId,
     ChannelMessagesFilter, ChannelMessagesFilterEmptyCtor, InputChannel, InputChannelCtor,
-    MessagesReceivedQueueRequest, UkUpdate, UkUpdates, UpdateShortChatMessageCtor,
+    MessagesReceivedQueueRequest, StateEntry, UkUpdate, UkUpdates, UpdateShortChatMessageCtor,
     UpdateShortMessageCtor, UpdatesDifference, UpdatesGetChannelDifferenceRequest,
     UpdatesGetChannelDifferenceResponse, UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
     UpdatesGetStateRequest, UpdatesGetStateResponse,
@@ -169,7 +169,7 @@ impl AccountWakeupHandler for UpdatesSyncManager {
         }
     }
 
-    /// Applies a contiguous PLAIN packet and repairs a gap from the persistent queue.
+    /// Applies contiguous account updates and repairs gaps from the persistent queues.
     async fn apply_envelope_push(&self, scope: &EnvelopeSyncScope, updates: &UkUpdates) {
         match self.commit_envelope_push(scope, updates).await {
             Ok(true) => return,
@@ -988,7 +988,7 @@ impl UpdatesSyncManager {
 
     // ===== 内部方法 =====
 
-    /// Atomically commits the packet and the PTS it covers for its authenticated device.
+    /// Atomically commits the packet and its account positions for the authenticated device.
     async fn commit_envelope_push(
         &self,
         scope: &EnvelopeSyncScope,
@@ -1003,21 +1003,19 @@ impl UpdatesSyncManager {
             ));
         }
         let before = self.state_machine.lock().state();
-        let Some((next, messages)) = envelope_sync::decode_plain_push(
-            updates,
-            before,
-            scope.app_id,
-            self.config.current_user_id,
-        ) else {
+        let Some(push) =
+            envelope_sync::decode_push(updates, before, scope.app_id, self.config.current_user_id)
+        else {
             return Ok(false);
         };
-        if messages.is_empty() {
+        if push.messages.is_empty() && push.state_entries.is_empty() {
             return Ok(true);
         }
         let mut batch = EnvelopePushBatch {
-            messages: &messages,
+            messages: &push.messages,
+            state_entries: &push.state_entries,
             scope,
-            cursor: self.account_state_for_storage(next),
+            cursor: self.account_state_for_storage(push.cursor),
             events: None,
         };
         if !self.storage.try_commit_batch(&mut batch).await? {
@@ -1028,11 +1026,14 @@ impl UpdatesSyncManager {
         let events = batch.events.ok_or_else(|| {
             SdkError::InternalError("storage committed an account PUSH without applying it".into())
         })?;
-        self.state_machine.lock().restore_account_state(next);
+        self.state_machine.lock().restore_account_state(push.cursor);
         debug!(
             before_pts = before.pts,
-            committed_pts = next.pts,
-            message_count = messages.len(),
+            committed_pts = push.cursor.pts,
+            before_seq = before.seq,
+            committed_seq = push.cursor.seq,
+            message_count = push.messages.len(),
+            state_entry_count = push.state_entries.len(),
             "committed account envelope PUSH"
         );
         for event in events {
@@ -1275,9 +1276,10 @@ struct LiveUpdatesBatch<'a> {
     events: Option<Vec<SdkUpdate>>,
 }
 
-/// The ordered PLAIN messages and the 64-bit account position covered by a PUSH.
+/// The messages, state entries and 64-bit account positions covered by one PUSH.
 struct EnvelopePushBatch<'a> {
     messages: &'a [LocalMessage],
+    state_entries: &'a [&'a StateEntry],
     scope: &'a EnvelopeSyncScope,
     cursor: LocalUpdatesState,
     events: Option<Vec<SdkUpdate>>,
@@ -1291,6 +1293,9 @@ impl UpdatesWriteBatch for EnvelopePushBatch<'_> {
         let mut events = Vec::new();
         for message in self.messages {
             events.extend(update_applier::apply_single_update(storage, message).await?);
+        }
+        for entry in self.state_entries {
+            storage.save_envelope_state_entry(self.scope, entry).await?;
         }
         storage
             .save_envelope_sync_state(self.scope, &self.cursor)

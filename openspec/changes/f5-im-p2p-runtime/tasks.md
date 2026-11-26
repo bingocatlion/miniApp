@@ -166,4 +166,5 @@
   - SDK 已应用经 `other_updates` 下发的普通文本私聊信封。真实 Noise 和 SQLite 验证 64 位离线消息、混合分片续拉、双设备游标下的本地消息去重及整页回滚。
   - 联合用例通过实际网关与 SDK，验证在线推送、断开后从同一 SQLite 游标补拉、重复补拉保持两条消息及两条未读。收件人的 PostgreSQL PTS 从 `2147483657` 推进到 `2147483659`。用例随 `im_send_atomic_postgres_test` 进入严格 IM 合同套件。
   - 生产启动按 `MP_WIRE2_ENVELOPE_V2_HOSTS` 投放。真实 Noise、PG17 和 SDK 验证启用宿主、同节点未启用宿主、旧客户端、凭据与通道宿主不符以及移除配置后的旧版响应。会话恢复及延迟认证在发送已认证帧之前复核绑定。SDK 旧缓存编号隔离和 SEQ/QTS 队列继续跟踪。
-  - SDK 已持久化 `getDifference.state_entries`。真实 Wire2 验证稀疏 64 位 SEQ、设备范围、值、指针和墓碑。状态条目、同页消息及设备游标同批提交。原生 SQLite、redb 与 WASM SQLite 支持，实时 `UpdateState`、派生实体和 QTS 应用继续跟踪。
+  - SDK 已持久化 `getDifference.state_entries`。真实 Wire2 验证稀疏 64 位 SEQ、设备范围、值、指针和墓碑。状态条目、同页消息及设备游标同批提交，原生 SQLite、redb 与 WASM SQLite 支持。
+  - 实时 `UpdateState` 已接入 SDK 和网关 v2 投递闸门。真实 Noise 验证纯状态包、消息与状态混合包、重复位置、缺口补拉和 SQLite 落盘失败回滚。协议回归验证同一设备的旧版连接不接收该更新。业务状态条目写入方、SDK 实体投影和 QTS 应用继续跟踪。

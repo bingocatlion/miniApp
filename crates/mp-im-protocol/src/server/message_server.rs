@@ -1530,7 +1530,7 @@ impl<S: ServerStorage> MessageServer<S> {
     }
 }
 
-/// Restricts canonical account messages to links that negotiated the v2 format.
+/// Restricts canonical account messages and state updates to links that negotiated v2.
 fn contains_account_envelope(updates: &crate::protocol::UkUpdates) -> bool {
     use crate::protocol::{uk_update, uk_updates};
 
@@ -1540,9 +1540,12 @@ fn contains_account_envelope(updates: &crate::protocol::UkUpdates) -> bool {
         Some(uk_updates::Kind::UpdatesCombined(packet)) => &packet.updates,
         _ => &[],
     };
-    enclosed
-        .iter()
-        .any(|update| matches!(&update.kind, Some(uk_update::Kind::UpdateMessage(_))))
+    enclosed.iter().any(|update| {
+        matches!(
+            &update.kind,
+            Some(uk_update::Kind::UpdateMessage(_) | uk_update::Kind::UpdateState(_))
+        )
+    })
 }
 
 impl<S: ServerStorage> MessageServer<S> {
@@ -1858,6 +1861,7 @@ mod tests {
             ..Default::default()
         };
 
+        let mut push_frames = Vec::new();
         for (connection_id, session_id, offered) in
             [("v2-link", 1, true), ("legacy-link", 2, false)]
         {
@@ -1884,10 +1888,9 @@ mod tests {
             let (_, response) = endpoint.on_frame(&init, now).unwrap();
             let (_, finish) = client.on_frame(&response[0]).unwrap();
             endpoint.on_frame(&finish[0], now).unwrap();
-            let sink = SealingConnection::new(
-                MockConnection::with_id(connection_id, Vec::new()),
-                endpoint.session().unwrap(),
-            );
+            let connection = MockConnection::with_id(connection_id, Vec::new());
+            push_frames.push(connection.sent_frames());
+            let sink = SealingConnection::new(connection, endpoint.session().unwrap());
             server
                 .register_device_connection(device_id, sink)
                 .await
@@ -1925,6 +1928,50 @@ mod tests {
         let (first, _) = server.connection_rpc_context("v2-link", device_id, 1, None, &request);
         assert!(first.message_envelope_v2());
         assert_eq!(first.delivered_inbox_qts(), Some((1_i64 << 32) + 17));
+
+        use crate::protocol::{
+            uk_update, uk_updates, StateEntry, UkUpdate, UkUpdates, UpdateStateCtor, UpdatesCtor,
+        };
+        let state_push = UkUpdates {
+            kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
+                updates: vec![UkUpdate {
+                    kind: Some(uk_update::Kind::UpdateState(UpdateStateCtor {
+                        entry: Some(StateEntry {
+                            seq: (1_i64 << 32) + 1,
+                            entity_key: "pointer".into(),
+                            ..Default::default()
+                        }),
+                    })),
+                }],
+                ..Default::default()
+            })),
+        };
+        assert!(server
+            .send_update_to_connection(700, "v2-link", state_push.clone())
+            .await
+            .is_err());
+        first.open_envelope_sync_gate().unwrap();
+        server
+            .send_update_to_connection(700, "v2-link", state_push.clone())
+            .await
+            .unwrap();
+        server
+            .online_registry()
+            .mark_connection_role("legacy-link", ConnectionRole::Normal)
+            .unwrap();
+        assert!(server
+            .send_update_to_connection(700, "legacy-link", state_push.clone())
+            .await
+            .is_err());
+        assert_eq!(
+            server
+                .broadcast_update_to_user_for_app(700, 900, state_push)
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(push_frames[0].lock().unwrap().len(), 2);
+        assert!(push_frames[1].lock().unwrap().is_empty());
     }
 
     /// A request queued on a [`MockConnection`]; [`drive`] sends it inside a wire2 REQUEST record.

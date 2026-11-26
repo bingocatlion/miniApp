@@ -216,13 +216,20 @@ fn unsupported_page() -> SdkError {
     )
 }
 
-/// Validates the entire PLAIN account packet before staging its messages or cursor.
-pub(super) fn decode_plain_push(
+/// A packet whose message and state positions can be committed from the current device cursor.
+pub(super) struct EnvelopePush<'a> {
+    pub cursor: UpdatesStateSnapshot,
+    pub messages: Vec<LocalMessage>,
+    pub state_entries: Vec<&'a StateEntry>,
+}
+
+/// Validates all PTS and SEQ positions before staging any of the packet's effects.
+pub(super) fn decode_push(
     updates: &UkUpdates,
     mut cursor: UpdatesStateSnapshot,
     app_id: i64,
     current_user: Option<i64>,
-) -> Option<(UpdatesStateSnapshot, Vec<LocalMessage>)> {
+) -> Option<EnvelopePush<'_>> {
     match updates.kind.as_ref()? {
         uk_updates::Kind::UpdateShort(_) => {}
         uk_updates::Kind::Updates(packet)
@@ -235,27 +242,48 @@ pub(super) fn decode_plain_push(
         _ => return None,
     }
     let mut messages = Vec::new();
+    let mut state_entries = Vec::new();
     for update in extract_update_list(updates) {
-        let Some(uk_update::Kind::UpdateMessage(update)) = update.kind.as_ref() else {
-            return None;
-        };
-        if update.pts <= 0 || update.pts_count != 1 {
-            return None;
+        match update.kind.as_ref()? {
+            uk_update::Kind::UpdateMessage(update) => {
+                if update.pts <= 0 || update.pts_count != 1 {
+                    return None;
+                }
+                if update.pts <= cursor.pts {
+                    continue;
+                }
+                if cursor.pts.checked_add(1) != Some(update.pts) {
+                    return None;
+                }
+                messages.push(decode_dm_text(
+                    update.message.as_ref()?,
+                    app_id,
+                    current_user,
+                )?);
+                cursor.pts = update.pts;
+            }
+            uk_update::Kind::UpdateState(update) => {
+                let entry = update.entry.as_ref()?;
+                if entry.seq <= 0 || !is_valid_state_entry(entry) {
+                    return None;
+                }
+                if entry.seq <= cursor.seq {
+                    continue;
+                }
+                if cursor.seq.checked_add(1) != Some(entry.seq) {
+                    return None;
+                }
+                state_entries.push(entry);
+                cursor.seq = entry.seq;
+            }
+            _ => return None,
         }
-        if update.pts <= cursor.pts {
-            continue;
-        }
-        if cursor.pts.checked_add(1) != Some(update.pts) {
-            return None;
-        }
-        messages.push(decode_dm_text(
-            update.message.as_ref()?,
-            app_id,
-            current_user,
-        )?);
-        cursor.pts = update.pts;
     }
-    Some((cursor, messages))
+    Some(EnvelopePush {
+        cursor,
+        messages,
+        state_entries,
+    })
 }
 
 /// Maps the canonical DM's reader and author to the SDK's local dialog coordinates.
