@@ -110,6 +110,19 @@ fn snapshot_from_local(state: LocalUpdatesState) -> UpdatesStateSnapshot {
     }
 }
 
+enum DialogPageResult {
+    Pending,
+    Complete,
+    Suspended,
+    Retry,
+}
+
+#[derive(Clone, Copy)]
+enum DialogPageMode<'a> {
+    First,
+    Continue(&'a Arc<EnvelopeSyncScope>),
+}
+
 /// Updates 同步管理器 — SDK Updates 系统核心
 #[allow(dead_code)]
 pub struct UpdatesSyncManager {
@@ -130,6 +143,9 @@ pub struct UpdatesSyncManager {
 
     /// Serializes difference runs, including a wakeup received during a foreground run.
     difference_run: tokio::sync::Mutex<()>,
+
+    /// Published after a final difference and cleared when leaving the live session.
+    dialog_continuation_scope: Mutex<Option<Arc<EnvelopeSyncScope>>>,
 
     /// 是否正在执行 TooLong 重建
     is_rebuilding: Arc<AtomicBool>,
@@ -172,6 +188,51 @@ impl AccountWakeupHandler for UpdatesSyncManager {
         }
     }
 
+    /// Loads one additional page, rescheduling only when the committed cursor has a successor.
+    async fn continue_dialog_snapshot(&self) {
+        let Some(scope) = self.dialog_continuation_scope.lock().clone() else {
+            return;
+        };
+        let Some(owner_id) = self.config.current_user_id else {
+            return;
+        };
+        for attempt in 0..3 {
+            match self
+                .commit_next_dialog_page(&scope, owner_id, DialogPageMode::Continue(&scope))
+                .await
+            {
+                Ok(DialogPageResult::Pending) => {
+                    self.rpc.schedule_dialog_snapshot();
+                    return;
+                }
+                Ok(DialogPageResult::Complete | DialogPageResult::Suspended) => return,
+                Ok(DialogPageResult::Retry) => {}
+                Err(error) => {
+                    if attempt == 2
+                        || !matches!(
+                            error,
+                            SdkError::Network(_)
+                                | SdkError::Api {
+                                    code: 429 | 502..=504,
+                                    ..
+                                }
+                        )
+                    {
+                        warn!(%error, app_id = scope.app_id, "Wire2 dialog continuation paused");
+                        return;
+                    }
+                }
+            }
+            if attempt < 2 {
+                crate::time::sleep(std::time::Duration::from_millis(100 << attempt)).await;
+            }
+        }
+        debug!(
+            app_id = scope.app_id,
+            "Wire2 dialog continuation repeatedly raced PTS"
+        );
+    }
+
     /// Applies contiguous account updates and repairs gaps from the persistent queues.
     async fn apply_envelope_push(&self, scope: &EnvelopeSyncScope, updates: &UkUpdates) {
         match self.commit_envelope_push(scope, updates).await {
@@ -199,6 +260,7 @@ impl UpdatesSyncManager {
             loaded_envelope_scope: Mutex::new(None),
             rpc,
             difference_run: tokio::sync::Mutex::new(()),
+            dialog_continuation_scope: Mutex::new(None),
             is_rebuilding: Arc::new(AtomicBool::new(false)),
             pending_queue: Arc::new(Mutex::new(PendingUpdateQueue::with_limit(
                 config.max_pending_updates,
@@ -265,11 +327,15 @@ impl UpdatesSyncManager {
         state: ConnectionState,
     ) -> std::result::Result<(), SdkError> {
         {
+            let _commit = self.account_commit.lock().await;
             let mut guard = match self.connection_state.write() {
                 Ok(lock) => lock,
                 Err(poisoned) => poisoned.into_inner(),
             };
             *guard = state.clone();
+            if state != ConnectionState::Authenticated {
+                *self.dialog_continuation_scope.lock() = None;
+            }
         }
         self.emit_update(SdkUpdate::ConnectionStateChanged {
             state: state.clone(),
@@ -656,6 +722,10 @@ impl UpdatesSyncManager {
         &self,
         run: tokio::sync::MutexGuard<'_, ()>,
     ) -> Result<DifferenceSyncSummary, SdkError> {
+        {
+            let _commit = self.account_commit.lock().await;
+            *self.dialog_continuation_scope.lock() = None;
+        }
         if self.connection_state() != ConnectionState::Authenticated {
             self.need_get_diff.store(true, Ordering::Release);
             debug!(
@@ -859,7 +929,13 @@ impl UpdatesSyncManager {
                 match outcome {
                     UpdateApplyOutcome::Applied => {
                         if let Some(scope) = envelope_scope.as_ref() {
-                            self.bootstrap_dialog_snapshot(scope).await?;
+                            if self.bootstrap_dialog_snapshot(scope).await? {
+                                let _commit = self.account_commit.lock().await;
+                                self.check_transport_scope(Some(scope))?;
+                                if self.connection_state() == ConnectionState::Authenticated {
+                                    *self.dialog_continuation_scope.lock() = Some(Arc::new(scope.clone()));
+                                }
+                            }
                         }
                         break;
                     }
@@ -892,21 +968,29 @@ impl UpdatesSyncManager {
             self.emit_update(SdkUpdate::SyncCompleted {
                 updates_applied: iterations,
             });
+            if self.dialog_continuation_scope.lock().is_some() {
+                self.rpc.schedule_dialog_snapshot();
+            }
         }
         result
     }
 
-    /// Reads and commits the next saved bootstrap page after the final difference response.
-    async fn bootstrap_dialog_snapshot(&self, scope: &EnvelopeSyncScope) -> Result<(), SdkError> {
+    /// Commits the first page after the final difference and reports any unfinished continuation.
+    async fn bootstrap_dialog_snapshot(&self, scope: &EnvelopeSyncScope) -> Result<bool, SdkError> {
         let Some(owner_id) = self.config.current_user_id.filter(|id| *id > 0) else {
-            return Ok(());
+            return Ok(false);
         };
         if !self.storage.supports_envelope_dialogs() {
-            return Ok(());
+            return Ok(false);
         }
         for _ in 0..3 {
-            if self.commit_next_dialog_page(scope, owner_id).await? {
-                return Ok(());
+            match self
+                .commit_next_dialog_page(scope, owner_id, DialogPageMode::First)
+                .await?
+            {
+                DialogPageResult::Pending => return Ok(true),
+                DialogPageResult::Complete | DialogPageResult::Suspended => return Ok(false),
+                DialogPageResult::Retry => {}
             }
         }
         Err(SdkError::InternalError(
@@ -914,22 +998,45 @@ impl UpdatesSyncManager {
         ))
     }
 
+    /// Checks the live phase under the account commit lock, including same-scope reconnects.
+    fn dialog_page_is_current(&self, mode: DialogPageMode<'_>) -> bool {
+        match mode {
+            DialogPageMode::First => self.connection_state() == ConnectionState::Authenticated,
+            DialogPageMode::Continue(live) => self
+                .dialog_continuation_scope
+                .lock()
+                .as_ref()
+                .is_some_and(|current| Arc::ptr_eq(current, live)),
+        }
+    }
+
     /// Requests one page with the current position floor and retries if its PTS became stale.
     async fn commit_next_dialog_page(
         &self,
         scope: &EnvelopeSyncScope,
         owner_id: i64,
-    ) -> Result<bool, SdkError> {
+        mode: DialogPageMode<'_>,
+    ) -> Result<DialogPageResult, SdkError> {
         let (requested_cursor, baseline) = {
             let _commit = self.account_commit.lock().await;
+            if !self.dialog_page_is_current(mode) {
+                return Ok(DialogPageResult::Suspended);
+            }
             self.check_transport_scope(Some(scope))?;
             let progress = self
                 .storage
                 .get_envelope_dialog_record(scope, dialog_snapshot::PROGRESS_KEY)
                 .await?;
             let requested_cursor = progress.map(|progress| progress.next_cursor);
-            if requested_cursor.as_deref() == Some("") {
-                return Ok(true);
+            match requested_cursor.as_deref() {
+                Some("") => return Ok(DialogPageResult::Complete),
+                Some(_) if matches!(mode, DialogPageMode::First) => {
+                    return Ok(DialogPageResult::Pending)
+                }
+                None if matches!(mode, DialogPageMode::Continue(_)) => {
+                    return Ok(DialogPageResult::Complete)
+                }
+                _ => {}
             }
             (requested_cursor, self.state_machine.lock().state())
         };
@@ -960,6 +1067,9 @@ impl UpdatesSyncManager {
             ));
         }
         let _commit = self.account_commit.lock().await;
+        if !self.dialog_page_is_current(mode) {
+            return Ok(DialogPageResult::Suspended);
+        }
         self.check_transport_scope(Some(scope))?;
         let mut batch = dialog_snapshot::SnapshotBatch {
             scope,
@@ -979,7 +1089,7 @@ impl UpdatesSyncManager {
                 app_id = scope.app_id,
                 "retrying Wire2 dialog snapshot after PTS advanced"
             );
-            return Ok(false);
+            return Ok(DialogPageResult::Retry);
         }
         debug!(
             app_id = scope.app_id,
@@ -989,7 +1099,16 @@ impl UpdatesSyncManager {
         for event in batch.events {
             self.emit_update(event);
         }
-        Ok(true)
+        let more = self
+            .storage
+            .get_envelope_dialog_record(scope, dialog_snapshot::PROGRESS_KEY)
+            .await?
+            .is_some_and(|record| !record.next_cursor.is_empty());
+        Ok(if more {
+            DialogPageResult::Pending
+        } else {
+            DialogPageResult::Complete
+        })
     }
 
     /// Reads the baseline response on the current transport.

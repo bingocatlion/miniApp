@@ -196,7 +196,9 @@ SDK 接入方在 `UpdatesConfig.current_user_id` 中传入当前账号的协议�
 
 生产的 `DatabaseManager::dialog_repository` 在启用指标时返回 `ObservedDialogRepository`。它为列表和指定会话快照记录读指标，为置顶和重排记录写指标，并传递后端返回的 `DialogItem` 和 SEQ 条目。
 
-SDK 在完成协商连接的最后一片账号差量后，使用 `messages.getDialogs` 读取一页 20 项的私聊快照。按已认证宿主、账号、设备和对端保存 `DialogItem`，与 `next_cursor` 同批提交。快照只补齐本地会话，不推进账号 PTS、SEQ 或 QTS。后续成功补拉会从已保存的继续位置读取下一页，空游标表示本轮会话快照完整。首次同步并重开存储后，应用可调用 `sdk.get_dialogs_page(0, 20, 0)` 或 `sdk.get_dialog(1, peer_id)` 读取缓存摘要。
+SDK 在完成协商连接的最后一片账号差量后，使用 `messages.getDialogs` 读取首个 20 项的私聊快照。按已认证宿主、账号、设备和对端保存 `DialogItem`，与 `next_cursor` 同批提交。账号 PTS、SEQ 和 QTS 由差量及推送维护。首次同步完成后，运行时独立于账号差量和实时推送逐页读完当前快照，空游标表示完整。重连后再次完成差量时，SDK 从已提交的游标恢复。应用可调用 `sdk.get_dialogs_page(0, 20, 0)` 或 `sdk.get_dialog(1, peer_id)` 读取已提交会话，随后接收 `DialogUpdated`。
+
+发起新的账号差量或离开认证连接时，会话续页暂停。返回的页面须仍属于当前实时同步阶段和认证范围，才可提交记录与游标。后台遇到临时网络错误或 429、502–504 时最多重试两次，之后在下一次成功差量时从同一游标继续。
 
 实时和差量的规范私聊消息在原有 PTS 批次中合并会话记录。快照返回前本地 PTS 前进时，丢弃旧页并重新请求，避免用未读历史不完整的实时记录覆盖服务器快照。置顶按 SEQ 覆盖，晚到的旧置顶条目不覆盖更新的快照。规范顶层信封保留在会话记录中，旧历史入口仍使用自己的消息 ID。SQLite 使用本地迁移 007，redb 使用独立表，WASM 快照版本 5 保留版本 1 至 4 的读取兼容。
 

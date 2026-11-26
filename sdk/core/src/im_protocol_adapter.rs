@@ -7,7 +7,7 @@ use std::time::Duration as StdDuration;
 use std::time::Instant;
 
 use async_trait::async_trait;
-use tokio::sync::{mpsc, watch, Mutex};
+use tokio::sync::{mpsc, watch, Mutex, Notify};
 
 use im_protocol::client::{
     ClientConfig, EnvelopePushHandler, InMemoryClientStorage, InMemoryStateManager, MessageClient,
@@ -193,6 +193,7 @@ pub struct ProtocolClientRuntime {
     received_updates: Arc<ParkingMutex<VecDeque<UkUpdates>>>,
     transport_manager: Arc<Mutex<TransportManager>>,
     account_wakeup_handler: watch::Sender<Option<Weak<dyn AccountWakeupHandler>>>,
+    dialog_snapshot_wakeup: Arc<Notify>,
     envelope_pushes: Arc<Mutex<mpsc::Receiver<AccountPush>>>,
     envelope_push_overflow: Arc<AtomicBool>,
 }
@@ -202,6 +203,9 @@ pub struct ProtocolClientRuntime {
 pub trait AccountWakeupHandler: Send + Sync {
     /// Requests synchronization from the locally committed position.
     async fn catch_up(&self);
+
+    /// Fetches a pending dialog page independently of account PUSH and difference recovery.
+    async fn continue_dialog_snapshot(&self) {}
 
     /// Applies a typed direct push or repairs the cursor from the server difference.
     async fn apply_envelope_push(&self, _scope: &EnvelopeSyncScope, _updates: &UkUpdates) {
@@ -309,6 +313,7 @@ impl ProtocolClientRuntime {
             received_updates,
             transport_manager: manager,
             account_wakeup_handler,
+            dialog_snapshot_wakeup: Arc::new(Notify::new()),
             envelope_pushes: Arc::new(Mutex::new(push_receiver)),
             envelope_push_overflow,
         })
@@ -395,6 +400,11 @@ impl ProtocolClientRuntime {
         self.account_wakeup_handler.clone()
     }
 
+    /// Provides the coalescing signal for one pending dialog continuation per runtime.
+    pub(crate) fn dialog_snapshot_wakeup(&self) -> Arc<Notify> {
+        Arc::clone(&self.dialog_snapshot_wakeup)
+    }
+
     /// Polls the wire reader and SDK catch-up together on the runtime's local executor.
     async fn receive_with_account_sync(&self) {
         tokio::select! {
@@ -404,6 +414,26 @@ impl ProtocolClientRuntime {
                 }
             }
             () = self.drive_account_sync() => {}
+            () = self.drive_dialog_snapshots() => {}
+        }
+    }
+
+    /// Lets snapshot RPCs run while the wire reader and account stream remain responsive.
+    async fn drive_dialog_snapshots(&self) {
+        let mut registration = self.account_wakeup_handler.subscribe();
+        loop {
+            self.dialog_snapshot_wakeup.notified().await;
+            let handler = registration
+                .borrow_and_update()
+                .as_ref()
+                .and_then(Weak::upgrade);
+            if let Some(handler) = handler {
+                tokio::select! {
+                    biased;
+                    _ = registration.changed() => {}
+                    () = handler.continue_dialog_snapshot() => {}
+                }
+            }
         }
     }
 

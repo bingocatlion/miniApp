@@ -59,6 +59,7 @@ enum FixturePage {
     InvalidCanonicalDifference,
     LazyInitialization,
     DialogSnapshot,
+    DialogSnapshotAuto,
     DialogSnapshotResume,
     DialogSnapshotRace,
     InvalidStateQueue,
@@ -261,7 +262,9 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
             }]
         } else if matches!(
             page,
-            FixturePage::DialogSnapshot | FixturePage::DialogSnapshotRace
+            FixturePage::DialogSnapshot
+                | FixturePage::DialogSnapshotAuto
+                | FixturePage::DialogSnapshotRace
         ) {
             let newer = matches!(page, FixturePage::DialogSnapshotRace)
                 && baseline.pts > wide_baseline().pts;
@@ -292,8 +295,14 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
         return MessagesGetDialogsResponse {
             state: Some(baseline.clone()),
             items,
-            has_more: matches!(page, FixturePage::DialogSnapshot),
-            next_cursor: if matches!(page, FixturePage::DialogSnapshot) {
+            has_more: matches!(
+                page,
+                FixturePage::DialogSnapshot | FixturePage::DialogSnapshotAuto
+            ),
+            next_cursor: if matches!(
+                page,
+                FixturePage::DialogSnapshot | FixturePage::DialogSnapshotAuto
+            ) {
                 "dialog-page-2".into()
             } else {
                 String::new()
@@ -307,6 +316,7 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
         page,
         FixturePage::Resumed
             | FixturePage::DialogSnapshot
+            | FixturePage::DialogSnapshotAuto
             | FixturePage::DialogSnapshotResume
             | FixturePage::DialogSnapshotRace
     ) {
@@ -434,6 +444,18 @@ async fn serve_ws(
     baseline: SyncState,
     observed: oneshot::Sender<UpdatesGetDifferenceRequest>,
 ) {
+    serve_ws_with_continuation(listener, select_envelope, page, baseline, observed, None).await;
+}
+
+/// Stalls the second snapshot response until the caller has confirmed first-page readiness.
+async fn serve_ws_with_continuation(
+    listener: TcpListener,
+    select_envelope: bool,
+    page: FixturePage,
+    baseline: SyncState,
+    observed: oneshot::Sender<UpdatesGetDifferenceRequest>,
+    continuation: Option<(Arc<Notify>, Arc<Notify>)>,
+) {
     let (stream, _) = listener.accept().await.unwrap();
     let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
     let mut endpoint = ServerEndpoint::new(
@@ -456,6 +478,7 @@ async fn serve_ws(
     let mut established_baseline = false;
     let mut last_sync_state = baseline.clone();
     let mut sent_snapshot_race = false;
+    let mut sent_continuation_error = false;
     while let Some(Ok(WsMessage::Binary(frame))) = socket.next().await {
         let (event, frames) = endpoint
             .on_frame(&frame, im_protocol::wire2::channel::now_us())
@@ -525,6 +548,7 @@ async fn serve_ws(
                     assert_eq!(request.app_id, 91);
                     let method_id = request.method_id;
                     let mut needs_baseline = false;
+                    let mut continuation_error = false;
                     let mut response_page = page;
                     let mut response_cursor = baseline.clone();
                     if method_id == ApiMethodId::ApiUpdatesGetdifference as i32 {
@@ -565,11 +589,36 @@ async fn serve_ws(
                             request.params.as_slice(),
                         )
                         .unwrap();
-                        let expected_cursor = if matches!(page, FixturePage::DialogSnapshotResume) {
-                            "dialog-page-2"
-                        } else {
-                            ""
-                        };
+                        if matches!(
+                            page,
+                            FixturePage::DialogSnapshot | FixturePage::DialogSnapshotAuto
+                        ) && !params.cursor.is_empty()
+                        {
+                            response_page = FixturePage::DialogSnapshotResume;
+                            if !sent_continuation_error {
+                                let (requested, release) =
+                                    continuation.as_ref().expect("pause fixture");
+                                if matches!(page, FixturePage::DialogSnapshotAuto) {
+                                    last_sync_state.pts += 1;
+                                    let push = account_push(vec![next_plain_dm_update(
+                                        last_sync_state.pts,
+                                    )]);
+                                    for frame in session.seal(&push).unwrap() {
+                                        socket.send(WsMessage::Binary(frame.into())).await.unwrap();
+                                    }
+                                    continuation_error = true;
+                                    sent_continuation_error = true;
+                                }
+                                requested.notify_one();
+                                release.notified().await;
+                            }
+                        }
+                        let expected_cursor =
+                            if matches!(response_page, FixturePage::DialogSnapshotResume) {
+                                "dialog-page-2"
+                            } else {
+                                ""
+                            };
                         assert_eq!(params.cursor, expected_cursor);
                         if matches!(page, FixturePage::DialogSnapshotRace) && !sent_snapshot_race {
                             sent_snapshot_race = true;
@@ -601,6 +650,12 @@ async fn serve_ws(
                             message: "SYNC_BASELINE_REQUIRED".into(),
                             ..Default::default()
                         })
+                    } else if continuation_error {
+                        api_response::Result::Error(ApiError {
+                            code: 503,
+                            message: "temporary dialog store failure".into(),
+                            ..Default::default()
+                        })
                     } else {
                         let data = response_for(
                             method_id,
@@ -624,7 +679,7 @@ async fn serve_ws(
                         method_id,
                         &ApiResponse {
                             request_id: request.request_id,
-                            success: !needs_baseline,
+                            success: !needs_baseline && !continuation_error,
                             result: Some(result),
                             ..Default::default()
                         },
@@ -1337,6 +1392,73 @@ async fn should_initialize_a_pre_authenticated_wire2_cursor_when_the_sdk_api_syn
     assert!(storage.message_exists(1, 8801, 601).await.unwrap());
 }
 
+/// Publishes the first page before the automatic continuation becomes available.
+#[tokio::test]
+async fn should_complete_first_sync_before_loading_the_rest_of_the_dialogs() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (observed, _difference) = oneshot::channel();
+    let requested = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let server = tokio::spawn(serve_ws_with_continuation(
+        listener,
+        true,
+        FixturePage::DialogSnapshotAuto,
+        wide_baseline(),
+        observed,
+        Some((requested.clone(), release.clone())),
+    ));
+    let runtime = connect_fixture_client(url, DEVICE_KEY).await;
+    let store = Arc::new(RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap());
+    let api = SdkApi::with_updates_runtime(
+        store.clone(),
+        Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime)),
+        &UpdatesConfig {
+            current_user_id: Some(8801),
+            ..Default::default()
+        },
+    )
+    .with_app_id(91);
+    let (changes, mut events) = tokio::sync::mpsc::unbounded_channel();
+    api.register_update_listener(Arc::new(DialogChanges(changes)))
+        .unwrap();
+    runtime.start_receive_loop();
+    tokio::time::timeout(Duration::from_secs(3), api.trigger_updates_sync_once())
+        .await
+        .expect("first sync must complete while the second page cannot respond")
+        .unwrap();
+    assert_eq!(events.recv().await.unwrap().peer_id, 3301);
+    assert!(api.get_dialog(1, 4402).await.unwrap().is_none());
+    tokio::time::timeout(Duration::from_secs(3), requested.notified())
+        .await
+        .expect("SDK must request the second page without another difference");
+    let pushed = tokio::time::timeout(Duration::from_secs(3), events.recv())
+        .await
+        .expect("an in-flight snapshot must allow live messages")
+        .unwrap();
+    assert_eq!(
+        (pushed.peer_id, pushed.top_message),
+        (3301, WIDE_CONVERSATION_SEQ + 1)
+    );
+    release.notify_one();
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(3), events.recv())
+            .await
+            .expect("the second page must publish after committing")
+            .unwrap()
+            .peer_id,
+        4402
+    );
+    let progress = store
+        .get_envelope_dialog_record(&scope_for_key(&DEVICE_KEY), 0)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(progress.next_cursor.is_empty());
+    runtime.disconnect().await.unwrap();
+    server.abort();
+}
+
 /// First sync restores a preexisting private dialog that has no updates after the baseline.
 #[tokio::test]
 async fn should_reopen_the_preexisting_wire2_dialog_after_first_sync() {
@@ -1344,7 +1466,8 @@ async fn should_reopen_the_preexisting_wire2_dialog_after_first_sync() {
     let dir = tempfile::tempdir().unwrap();
     let sqlite = dir.path().join("dialog-snapshot.sqlite");
     assert_reopened_dialog_snapshot(FixturePage::DialogSnapshot, || {
-        Arc::new(RusqliteUpdatesStorage::open_with_app_id(sqlite.to_str().unwrap(), 91).unwrap())
+        RusqliteUpdatesStorage::open_with_app_id(sqlite.to_str().unwrap(), 91)
+            .map(|store| Arc::new(store) as Arc<dyn UpdatesStorage>)
     })
     .await;
     assert_resumed_dialog_snapshot(Arc::new(
@@ -1353,7 +1476,8 @@ async fn should_reopen_the_preexisting_wire2_dialog_after_first_sync() {
     .await;
     let redb = dir.path().join("dialog-snapshot.redb");
     assert_reopened_dialog_snapshot(FixturePage::DialogSnapshot, || {
-        Arc::new(RedbUpdatesStorage::open_with_app_id(redb.to_str().unwrap(), 91).unwrap())
+        RedbUpdatesStorage::open_with_app_id(redb.to_str().unwrap(), 91)
+            .map(|store| Arc::new(store) as Arc<dyn UpdatesStorage>)
     })
     .await;
     assert_resumed_dialog_snapshot(Arc::new(
@@ -1385,9 +1509,25 @@ async fn assert_resumed_dialog_snapshot(storage: Arc<dyn UpdatesStorage>) {
         },
     )
     .with_app_id(91);
+    let cached = api.get_dialog(1, 3301).await.unwrap().unwrap();
+    assert_eq!(
+        (cached.top_message, cached.pinned_order),
+        (WIDE_CONVERSATION_SEQ, 3)
+    );
+    let (changes, mut events) = tokio::sync::mpsc::unbounded_channel();
+    api.register_update_listener(Arc::new(DialogChanges(changes)))
+        .unwrap();
     runtime.start_receive_loop();
     api.trigger_updates_sync_once().await.unwrap();
     assert_eq!(request.await.unwrap().from_state, Some(baseline));
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(3), events.recv())
+            .await
+            .expect("reconnect must resume the persisted dialog cursor")
+            .unwrap()
+            .peer_id,
+        4402
+    );
     let page = api.get_dialogs_page(0, 10, 0).await.unwrap();
     assert_eq!(
         page.dialogs
@@ -1406,7 +1546,8 @@ async fn should_retry_the_bootstrap_page_after_a_new_wire2_message() {
     let dir = tempfile::tempdir().unwrap();
     let sqlite = dir.path().join("dialog-race.sqlite");
     assert_reopened_dialog_snapshot(FixturePage::DialogSnapshotRace, || {
-        Arc::new(RusqliteUpdatesStorage::open_with_app_id(sqlite.to_str().unwrap(), 91).unwrap())
+        RusqliteUpdatesStorage::open_with_app_id(sqlite.to_str().unwrap(), 91)
+            .map(|store| Arc::new(store) as Arc<dyn UpdatesStorage>)
     })
     .await;
 }
@@ -1414,18 +1555,20 @@ async fn should_retry_the_bootstrap_page_after_a_new_wire2_message() {
 /// Exercises the normal public sync and dialog reads, including the persisted scope boundary.
 async fn assert_reopened_dialog_snapshot(
     fixture: FixturePage,
-    open_store: impl Fn() -> Arc<dyn UpdatesStorage>,
+    open_store: impl Fn() -> Result<Arc<dyn UpdatesStorage>, SdkError>,
 ) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}", listener.local_addr().unwrap());
     let (observed, request) = oneshot::channel();
     let baseline = wide_baseline();
-    let server = tokio::spawn(serve_ws(
+    let requested = Arc::new(Notify::new());
+    let server = tokio::spawn(serve_ws_with_continuation(
         listener,
         true,
         fixture,
         baseline.clone(),
         observed,
+        Some((requested.clone(), Arc::new(Notify::new()))),
     ));
     let runtime = connect_fixture_client(url, DEVICE_KEY).await;
     runtime.start_receive_loop();
@@ -1434,14 +1577,16 @@ async fn assert_reopened_dialog_snapshot(
         current_user_id: Some(8801),
         ..Default::default()
     };
-    let api = SdkApi::with_updates_runtime(open_store(), rpc.clone(), &config).with_app_id(91);
+    let store = open_store().unwrap();
+    let api = SdkApi::with_updates_runtime(store, rpc, &config).with_app_id(91);
     api.trigger_updates_sync_once().await.unwrap();
     assert_eq!(request.await.unwrap().from_state, Some(baseline.clone()));
-    drop(api);
-
-    let storage = open_store();
-    let reopened = SdkApi::with_updates_runtime(storage.clone(), rpc, &config).with_app_id(91);
-    let dialog = reopened
+    if matches!(fixture, FixturePage::DialogSnapshot) {
+        tokio::time::timeout(Duration::from_secs(3), requested.notified())
+            .await
+            .expect("fixture must have an uncommitted continuation before disconnect");
+    }
+    let dialog = api
         .get_dialog(1, 3301)
         .await
         .unwrap()
@@ -1450,9 +1595,28 @@ async fn assert_reopened_dialog_snapshot(
     assert_eq!(dialog.top_message, WIDE_CONVERSATION_SEQ + i64::from(raced));
     assert_eq!(dialog.unread_count, if raced { 3 } else { 2 });
     assert_eq!(dialog.pinned_order, if raced { 0 } else { 3 });
-    let page = reopened.get_dialogs_page(0, 10, 0).await.unwrap();
+    let page = api.get_dialogs_page(0, 10, 0).await.unwrap();
     assert_eq!(page.dialogs.len(), 1);
     assert_eq!(page.dialogs[0].peer_id, 3301);
+    server.abort();
+    runtime.disconnect().await.unwrap();
+    drop(api);
+    let storage = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            match open_store() {
+                Ok(storage) => break storage,
+                Err(SdkError::StorageError(message))
+                    if message.contains("Database already open") =>
+                {
+                    tokio::task::yield_now().await;
+                }
+                Err(error) => panic!("failed to reopen dialog store: {error}"),
+            }
+        }
+    })
+    .await
+    .expect("the disconnected snapshot worker must release storage before reopening");
+
     let scope = scope_for_key(&DEVICE_KEY);
     let record = storage
         .get_envelope_dialog_record(&scope, 3301)
@@ -1492,8 +1656,6 @@ async fn assert_reopened_dialog_snapshot(
             .unwrap()
             .is_empty());
     }
-    runtime.disconnect().await.unwrap();
-    server.abort();
 }
 
 /// A second authenticated device must start from its own server baseline in the shared local database.

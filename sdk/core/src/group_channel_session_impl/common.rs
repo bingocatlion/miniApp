@@ -840,6 +840,9 @@ pub trait SessionRpcTransport: Send + Sync {
     /// Attaches SDK catch-up to notifications on transports that receive Wire2 WAKEUP.
     fn register_account_wakeup_handler(&self, _handler: Weak<dyn AccountWakeupHandler>) {}
 
+    /// Schedules a pending Wire2 dialog page on the registered runtime.
+    fn schedule_dialog_snapshot(&self) {}
+
     /// Reports a capability selected for the currently authenticated connection.
     fn has_negotiated_capability(&self, _name: &str) -> bool {
         false
@@ -880,6 +883,7 @@ impl SessionRpcTransport for LocalRequestIdTransport {
 pub struct ProtocolClientRpcTransport {
     client: Arc<RuntimeMessageClient>,
     account_wakeup_handler: tokio::sync::watch::Sender<Option<Weak<dyn AccountWakeupHandler>>>,
+    dialog_snapshot_wakeup: Arc<tokio::sync::Notify>,
 }
 
 impl ProtocolClientRpcTransport {
@@ -887,6 +891,7 @@ impl ProtocolClientRpcTransport {
         Self {
             client: runtime.client(),
             account_wakeup_handler: runtime.account_wakeup_registration(),
+            dialog_snapshot_wakeup: runtime.dialog_snapshot_wakeup(),
         }
     }
 }
@@ -958,6 +963,11 @@ impl SessionRpcTransport for ProtocolClientRpcTransport {
     /// Replaces the catch-up handler for this authenticated runtime.
     fn register_account_wakeup_handler(&self, handler: Weak<dyn AccountWakeupHandler>) {
         self.account_wakeup_handler.send_replace(Some(handler));
+    }
+
+    /// Wakes the independent snapshot reader, coalescing repeated scheduling requests.
+    fn schedule_dialog_snapshot(&self) {
+        self.dialog_snapshot_wakeup.notify_one();
     }
 
     /// Reads the selected capability from the active Wire2 session after server authentication.
