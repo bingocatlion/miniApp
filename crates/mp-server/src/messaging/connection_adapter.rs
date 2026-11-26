@@ -182,12 +182,27 @@ pub struct ConnectionMetadata {
 const CLIENT_SESSION_ID: i64 = 1;
 const AUTHENTICATED_FALLBACK_DEVICE_ID: i64 = 1;
 
-fn sync_connection_role_from_protocol(
-    connection_manager: &ConnectionManager,
-    protocol_role: im_protocol::server::ConnectionRole,
-    connection_id: &str,
+/// Mirrors the selected role and observes a main-connection transition on the verified registry entry.
+async fn sync_connection_role_from_protocol(
+    cx: &Wire2Ctx<'_>,
+    _previous_role: Option<im_protocol::server::ConnectionRole>,
+    context: &im_protocol::server::ConnectionContext,
 ) {
-    connection_manager.mark_connection_role(connection_id, protocol_role.into());
+    cx.connection_manager
+        .mark_connection_role(cx.connection_id, context.role.into());
+    #[cfg(all(feature = "im", feature = "diesel-backend"))]
+    if _previous_role == Some(im_protocol::server::ConnectionRole::Pending)
+        && context.role == im_protocol::server::ConnectionRole::Normal
+    {
+        if let Some(scope) = super::wire2_auth::envelope_scope_of_connection(context) {
+            cx.protocol_server
+                .observe_envelope_activity(
+                    scope,
+                    super::protocol_server::EnvelopeActivityObservation::SelectedMain,
+                )
+                .await;
+        }
+    }
 }
 
 /// Per-connection wire2 state (ADR-0019): the server endpoint (Noise XK handshake, AEAD records) and, once the
@@ -982,6 +997,18 @@ async fn apply_wire2_identity(
         resume_gate,
     )
     .await?;
+    #[cfg(all(feature = "im", feature = "diesel-backend"))]
+    if initial_role == ConnectionRole::Pending && resume_gate.is_none() {
+        if let Some(mut scope) = super::wire2_auth::scope_of(identity) {
+            scope.user_id = protocol_user_id;
+            cx.protocol_server
+                .observe_envelope_activity(
+                    scope,
+                    super::protocol_server::EnvelopeActivityObservation::Authenticated,
+                )
+                .await;
+        }
+    }
     cx.connection_manager
         .set_protocol_user_id(identity.user_id, protocol_user_id);
     cx.connection_manager.register_connection_entry(
@@ -1297,13 +1324,23 @@ async fn handle_wire2_message(message: WireMessage, session: &SessionHandle, cx:
         "ws wire2 request: connection_id={} method_id={} device_id={} session_id={}",
         connection_id, api_request.method_id, device_id, session_id
     );
-    let streaming = cx
-        .protocol_server
-        .message_server()
-        .read()
-        .await
-        .rpc_server()
-        .has_stream_handler(api_request.method_id);
+    let (streaming, previous_role) = {
+        let server = cx.protocol_server.message_server().read().await;
+        // The wire2 link lock serializes RPC admissions on this connection.
+        let previous_role = if cfg!(all(feature = "im", feature = "diesel-backend"))
+            && session.has_capability(im_protocol::wire2::control::MESSAGE_ENVELOPE_V2)
+        {
+            server.online_registry().connection_role(connection_id)
+        } else {
+            None
+        };
+        (
+            server
+                .rpc_server()
+                .has_stream_handler(api_request.method_id),
+            previous_role,
+        )
+    };
     if streaming {
         serve_wire2_stream(
             wire_request_id,
@@ -1312,6 +1349,7 @@ async fn handle_wire2_message(message: WireMessage, session: &SessionHandle, cx:
             session_id,
             session,
             cx,
+            previous_role,
         )
         .await;
         return;
@@ -1332,7 +1370,7 @@ async fn handle_wire2_message(message: WireMessage, session: &SessionHandle, cx:
             .get_connection_context(connection_id)
     };
     if let Some(context) = &protocol_context {
-        sync_connection_role_from_protocol(cx.connection_manager, context.role, connection_id);
+        sync_connection_role_from_protocol(cx, previous_role, context).await;
     }
     let reply = uk::response_message(wire_request_id, api_request.method_id, &response);
     if let Err(error) = seal_and_enqueue(
@@ -1371,9 +1409,10 @@ async fn serve_wire2_stream(
     session_id: i64,
     session: &SessionHandle,
     cx: &Wire2Ctx<'_>,
+    previous_role: Option<im_protocol::server::ConnectionRole>,
 ) {
     use futures_util::StreamExt;
-    let (opened, role) = {
+    let (opened, context) = {
         let server = cx.protocol_server.message_server().read().await;
         let opened = server.open_connection_stream(
             cx.connection_id,
@@ -1382,14 +1421,13 @@ async fn serve_wire2_stream(
             None,
             &api_request,
         );
-        let role = server
+        let context = server
             .online_registry()
-            .get_connection_context(cx.connection_id)
-            .map(|context| context.role);
-        (opened, role)
+            .get_connection_context(cx.connection_id);
+        (opened, context)
     };
-    if let Some(role) = role {
-        sync_connection_role_from_protocol(cx.connection_manager, role, cx.connection_id);
+    if let Some(context) = &context {
+        sync_connection_role_from_protocol(cx, previous_role, context).await;
     }
     let (mut stream, app_id) = match opened {
         Ok(opened) => opened,
@@ -1760,6 +1798,9 @@ impl Connection for WebSocketConnectionAdapter {
 #[cfg(test)]
 #[allow(unused_imports)]
 mod tests {
+    #[cfg(all(feature = "im", feature = "diesel-backend"))]
+    mod envelope_activity;
+
     use super::*;
     use crate::messaging::e2ee_handlers::register_e2ee_handlers_with_manager_and_dialogs;
     use crate::messaging::gateway::{GatewayAuditLogger, MethodRegistry, RateLimiter};

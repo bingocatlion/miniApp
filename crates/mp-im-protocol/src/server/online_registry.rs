@@ -127,7 +127,7 @@ impl ConnectionContext {
     }
 
     /// Exposes the handshake capability after this connection has a verified binding.
-    pub(super) fn message_envelope_v2(&self) -> bool {
+    pub fn message_envelope_v2(&self) -> bool {
         self.negotiated_message_envelope_v2
             && self.auth_session_id.is_some()
             && self.tenant_id.is_some()
@@ -484,6 +484,14 @@ impl OnlineDeviceRegistry {
         let removed = self.connection_contexts.write().remove(connection_id)?;
         self.remove_connection_indexes(&removed);
         Some(removed)
+    }
+
+    /// Observes the current role without cloning the rest of the connection context.
+    pub fn connection_role(&self, connection_id: &str) -> Option<ConnectionRole> {
+        self.connection_contexts
+            .read()
+            .get(connection_id)
+            .map(|context| context.role)
     }
 
     /// Updates one connection role. `FileTransferOnly` is sticky.

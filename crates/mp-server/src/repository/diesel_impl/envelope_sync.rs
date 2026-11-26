@@ -416,17 +416,63 @@ pub fn has_sync_baseline(
     with_envelope_scope(conn, scope, |tx| has_sync_baseline_in_scope(tx, scope))
 }
 
+/// Creates the authorization's sync session on first authentication.
+#[cfg(feature = "im")]
+pub(crate) fn record_sync_authentication(
+    conn: &mut PgConnection,
+    scope: &AuthSessionScope,
+) -> Result<(), RepositoryError> {
+    with_envelope_scope(conn, scope, |tx| {
+        let inserted = diesel::sql_query(
+            "INSERT INTO ab_im.im_sync_sessions
+                 (tenant_id, app_id, user_id, device_id, auth_session_id)
+             VALUES ($1, $2, $3, $4, $5)
+             ON CONFLICT (tenant_id, app_id, user_id, device_id, auth_session_id) DO NOTHING",
+        )
+        .bind::<Uuid, _>(scope.tenant_id)
+        .bind::<BigInt, _>(scope.app_id)
+        .bind::<BigInt, _>(scope.user_id)
+        .bind::<BigInt, _>(scope.device_id)
+        .bind::<Uuid, _>(scope.auth_session_id)
+        .execute(tx)?;
+        tracing::debug!(
+            app_id = scope.app_id,
+            inserted = inserted == 1,
+            "recorded IM sync authentication"
+        );
+        Ok(())
+    })
+}
+
+/// Refreshes a verified authorization's activity when first selected as a main connection.
+#[cfg(feature = "im")]
+pub(crate) fn refresh_main_connection_activity(
+    conn: &mut PgConnection,
+    scope: &AuthSessionScope,
+) -> Result<(), RepositoryError> {
+    refresh_activity(conn, scope, false)
+}
+
 /// Refreshes an established authorization's activity at most once per hour.
 pub(crate) fn refresh_sync_activity(
     conn: &mut PgConnection,
     scope: &AuthSessionScope,
+) -> Result<(), RepositoryError> {
+    refresh_activity(conn, scope, true)
+}
+
+/// Applies the same hourly write threshold to classification and successful sync reads.
+fn refresh_activity(
+    conn: &mut PgConnection,
+    scope: &AuthSessionScope,
+    require_baseline: bool,
 ) -> Result<(), RepositoryError> {
     with_envelope_scope(conn, scope, |tx| {
         let changed = diesel::sql_query(
             "UPDATE ab_im.im_sync_sessions
              SET last_seen_at = now()
              WHERE tenant_id = $1 AND app_id = $2 AND user_id = $3 AND device_id = $4
-               AND auth_session_id = $5 AND first_state_at IS NOT NULL
+               AND auth_session_id = $5 AND (NOT $6 OR first_state_at IS NOT NULL)
                AND last_seen_at < now() - interval '1 hour'",
         )
         .bind::<Uuid, _>(scope.tenant_id)
@@ -434,6 +480,7 @@ pub(crate) fn refresh_sync_activity(
         .bind::<BigInt, _>(scope.user_id)
         .bind::<BigInt, _>(scope.device_id)
         .bind::<Uuid, _>(scope.auth_session_id)
+        .bind::<Bool, _>(require_baseline)
         .execute(tx)?;
         tracing::debug!(
             app_id = scope.app_id,
