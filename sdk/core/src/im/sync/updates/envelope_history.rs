@@ -5,8 +5,8 @@ use super::storage::{Result, UpdatesStorage, UpdatesWriteBatch};
 use crate::errors::SdkError;
 use crate::wire2_config::EnvelopeSyncScope;
 use im_protocol::protocol::{
-    message_envelope, user, ConversationRef, MessagesGetHistoryRequest, MessagesGetHistoryResponse,
-    StoredMessage, User, UserEmptyCtor,
+    message_envelope, user, ConversationRef, MessageKey, MessagesGetHistoryRequest,
+    MessagesGetHistoryResponse, StoredMessage, User, UserEmptyCtor,
 };
 use prost::Message;
 use std::collections::BTreeSet;
@@ -28,6 +28,8 @@ struct HistoryMeta {
     head: i64,
     #[prost(message, repeated, tag = "2")]
     covered: Vec<Coverage>,
+    #[prost(int64, tag = "3")]
+    unresolved_reply_seq: i64,
 }
 
 impl HistoryMeta {
@@ -63,6 +65,12 @@ struct Window {
     positions: RangeInclusive<i64>,
     limit: usize,
     ascending: bool,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct HistoryRevision {
+    pub generation: u64,
+    unresolved_reply_seq: i64,
 }
 
 impl Window {
@@ -278,6 +286,22 @@ impl<'a> HistoryQuery<'a> {
         }
         Ok(Some(response(messages, head)))
     }
+
+    /// Records the durable cache position observed before starting a history request.
+    pub async fn revision(
+        &self,
+        storage: &dyn UpdatesStorage,
+        scope: &EnvelopeSyncScope,
+        generation: u64,
+    ) -> Result<HistoryRevision> {
+        let unresolved_reply_seq = load_meta(storage, scope, self.peer_id)
+            .await?
+            .map_or(0, |meta| meta.unresolved_reply_seq);
+        Ok(HistoryRevision {
+            generation,
+            unresolved_reply_seq,
+        })
+    }
 }
 
 /// Reconstructs the author references emitted by the current PLAIN history endpoint.
@@ -391,6 +415,43 @@ async fn upsert_message(
     Ok(message)
 }
 
+/// Updates a cached reply target once and reports whether its original row is available.
+async fn apply_reply_to_target(
+    storage: &dyn UpdatesStorage,
+    scope: &EnvelopeSyncScope,
+    peer_id: i64,
+    target: &MessageKey,
+    reply_seq: i64,
+) -> Result<bool> {
+    let position = target.conv_seq;
+    let rows = storage
+        .read_envelope_history_records(scope, peer_id, position..=position, 1, true)
+        .await?;
+    let Some(row) = rows.first() else {
+        return Ok(false);
+    };
+    let mut original: StoredMessage = decode(row)?;
+    if original.key.as_ref() != Some(target) {
+        return Err(invalid_page());
+    }
+    if reply_seq > annotation_position(&original) {
+        let annotations = original.annotations.get_or_insert_with(Default::default);
+        annotations.reply_count = annotations
+            .reply_count
+            .checked_add(1)
+            .ok_or_else(invalid_page)?;
+        annotations.as_of_conv_seq = reply_seq;
+        storage
+            .save_envelope_history_record(scope, peer_id, position, &original.encode_to_vec())
+            .await?;
+        tracing::debug!(
+            app_id = scope.app_id,
+            "merged reply count into scoped Wire2 history"
+        );
+    }
+    Ok(true)
+}
+
 /// Stages one verified push or bootstrap message without filling any intervening gap.
 pub(super) async fn apply_point(
     storage: &dyn UpdatesStorage,
@@ -398,6 +459,7 @@ pub(super) async fn apply_point(
     peer_id: i64,
     reader: i64,
     message: &StoredMessage,
+    reply_target: Option<&MessageKey>,
 ) -> Result<()> {
     if !storage.supports_envelope_history() {
         return Ok(());
@@ -415,6 +477,11 @@ pub(super) async fn apply_point(
         .await?
         .unwrap_or_default();
     upsert_message(storage, scope, peer_id, position, message.clone()).await?;
+    if let Some(target) = reply_target {
+        if !apply_reply_to_target(storage, scope, peer_id, target, position).await? {
+            meta.unresolved_reply_seq = meta.unresolved_reply_seq.max(position);
+        }
+    }
     meta.extend(
         position,
         [Coverage {
@@ -432,7 +499,7 @@ pub(super) struct HistoryBatch<'a> {
     peer_id: i64,
     spans: Vec<Coverage>,
     pub page: MessagesGetHistoryResponse,
-    generation: u64,
+    revision: HistoryRevision,
 }
 
 impl<'a> HistoryBatch<'a> {
@@ -441,7 +508,7 @@ impl<'a> HistoryBatch<'a> {
         scope: &'a EnvelopeSyncScope,
         query: &HistoryQuery<'_>,
         page: MessagesGetHistoryResponse,
-        generation: u64,
+        revision: HistoryRevision,
     ) -> Result<Self> {
         let spans = query.verified_ranges(&page)?;
         Ok(Self {
@@ -449,7 +516,7 @@ impl<'a> HistoryBatch<'a> {
             peer_id: query.peer_id,
             spans,
             page,
-            generation,
+            revision,
         })
     }
 }
@@ -459,10 +526,13 @@ impl<'a> HistoryBatch<'a> {
 impl UpdatesWriteBatch for HistoryBatch<'_> {
     /// Commits preserved message rows and coverage in one transaction without changing PTS or SEQ.
     async fn apply(&mut self, storage: &dyn UpdatesStorage) -> Result<()> {
-        require_ready_generation(storage, self.scope, self.generation).await?;
+        require_ready_generation(storage, self.scope, self.revision.generation).await?;
         let mut meta = load_meta(storage, self.scope, self.peer_id)
             .await?
             .unwrap_or_default();
+        if meta.unresolved_reply_seq != self.revision.unresolved_reply_seq {
+            return Err(SdkError::OperationCancelled);
+        }
         let mut messages = Vec::with_capacity(self.page.messages.len());
         for message in std::mem::take(&mut self.page.messages) {
             let position = message.key.as_ref().ok_or_else(invalid_page)?.conv_seq;
@@ -581,7 +651,8 @@ mod tests {
             top_conv_seq: HEAD,
             ..Default::default()
         };
-        let mut batch = HistoryBatch::new(&scope, &forward, page, 0).unwrap();
+        let mut batch =
+            HistoryBatch::new(&scope, &forward, page, HistoryRevision::default()).unwrap();
         assert!(store.try_commit_batch(&mut batch).await.unwrap());
         assert_eq!(
             forward
@@ -633,7 +704,9 @@ mod tests {
         let request = request();
         let query = HistoryQuery::new(&request, 8).unwrap();
         let newest = message(HEAD - 1, HEAD + 10);
-        apply_point(&store, &scope, 3, 8, &newest).await.unwrap();
+        apply_point(&store, &scope, 3, 8, &newest, None)
+            .await
+            .unwrap();
         let mut wrong = message(HEAD, 0);
         wrong.out = true;
         for messages in [vec![wrong], vec![newest.clone(), message(HEAD, 0)]] {
@@ -642,7 +715,7 @@ mod tests {
                 top_conv_seq: HEAD,
                 ..Default::default()
             };
-            assert!(HistoryBatch::new(&scope, &query, page, 0).is_err());
+            assert!(HistoryBatch::new(&scope, &query, page, HistoryRevision::default()).is_err());
         }
         let mut changed = newest.clone();
         changed.date_ms += 1;
@@ -651,7 +724,8 @@ mod tests {
             top_conv_seq: HEAD,
             ..Default::default()
         };
-        let mut invalid = HistoryBatch::new(&scope, &query, page(changed), 0).unwrap();
+        let mut invalid =
+            HistoryBatch::new(&scope, &query, page(changed), HistoryRevision::default()).unwrap();
         assert!(store.try_commit_batch(&mut invalid).await.is_err());
         assert!(store
             .read_envelope_history_records(&scope, 3, HEAD..=HEAD, 1, true)
@@ -663,8 +737,13 @@ mod tests {
             HEAD - 1
         );
 
-        let mut older_annotations =
-            HistoryBatch::new(&scope, &query, page(message(HEAD - 1, 0)), 0).unwrap();
+        let mut older_annotations = HistoryBatch::new(
+            &scope,
+            &query,
+            page(message(HEAD - 1, 0)),
+            HistoryRevision::default(),
+        )
+        .unwrap();
         assert!(store
             .try_commit_batch(&mut older_annotations)
             .await
@@ -673,6 +752,93 @@ mod tests {
         assert_eq!(
             query.read(&store, &scope).await.unwrap().unwrap().messages[1],
             newest
+        );
+    }
+
+    /// Counts a reply once when a snapshot and the live update arrive in either order.
+    #[tokio::test]
+    async fn should_merge_a_reply_with_an_authoritative_snapshot_in_both_orders() {
+        let request = MessagesGetHistoryRequest {
+            before_conv_seq: HEAD,
+            limit: 1,
+            ..request()
+        };
+        let query = HistoryQuery::new(&request, 8).unwrap();
+        let original = message(HEAD - 1, 0);
+        let reply = message(HEAD, 0);
+        let mut annotated = original.clone();
+        let annotations = annotated.annotations.as_mut().unwrap();
+        annotations.reply_count = 1;
+        annotations.as_of_conv_seq = HEAD;
+
+        for snapshot_arrives_first in [true, false] {
+            let (store, scope) = cache().await;
+            let page = MessagesGetHistoryResponse {
+                messages: vec![annotated.clone()],
+                top_conv_seq: HEAD,
+                ..Default::default()
+            };
+            let mut snapshot =
+                HistoryBatch::new(&scope, &query, page, HistoryRevision::default()).unwrap();
+            apply_point(&store, &scope, 3, 8, &original, None)
+                .await
+                .unwrap();
+            if snapshot_arrives_first {
+                assert!(store.try_commit_batch(&mut snapshot).await.unwrap());
+            }
+            for _ in 0..2 {
+                apply_point(&store, &scope, 3, 8, &reply, original.key.as_ref())
+                    .await
+                    .unwrap();
+            }
+            if !snapshot_arrives_first {
+                assert!(store.try_commit_batch(&mut snapshot).await.unwrap());
+            }
+            assert_eq!(
+                query.read(&store, &scope).await.unwrap().unwrap().messages,
+                [annotated.clone()]
+            );
+        }
+    }
+
+    /// Cancels an older in-flight page if its absent original gained a reply during the request.
+    #[tokio::test]
+    async fn should_cancel_an_older_page_after_a_reply_to_an_uncached_message() {
+        let (store, scope) = cache().await;
+        let request = MessagesGetHistoryRequest {
+            before_conv_seq: HEAD,
+            limit: 1,
+            ..request()
+        };
+        let query = HistoryQuery::new(&request, 8).unwrap();
+        let original = message(HEAD - 1, 0);
+        let reply = message(HEAD, 0);
+        let mut page = MessagesGetHistoryResponse {
+            messages: vec![original.clone()],
+            top_conv_seq: HEAD - 1,
+            ..Default::default()
+        };
+        let revision = query.revision(&store, &scope, 0).await.unwrap();
+        let mut stale = HistoryBatch::new(&scope, &query, page.clone(), revision).unwrap();
+        apply_point(&store, &scope, 3, 8, &reply, original.key.as_ref())
+            .await
+            .unwrap();
+        assert!(matches!(
+            store.try_commit_batch(&mut stale).await,
+            Err(SdkError::OperationCancelled)
+        ));
+        assert!(query.read(&store, &scope).await.unwrap().is_none());
+
+        let annotations = page.messages[0].annotations.as_mut().unwrap();
+        annotations.reply_count = 1;
+        annotations.as_of_conv_seq = HEAD;
+        page.top_conv_seq = HEAD;
+        let revision = query.revision(&store, &scope, 0).await.unwrap();
+        let mut refreshed = HistoryBatch::new(&scope, &query, page.clone(), revision).unwrap();
+        assert!(store.try_commit_batch(&mut refreshed).await.unwrap());
+        assert_eq!(
+            query.read(&store, &scope).await.unwrap().unwrap().messages,
+            page.messages
         );
     }
 
@@ -702,7 +868,8 @@ mod tests {
             top_conv_seq: HEAD,
             ..Default::default()
         };
-        let mut in_flight = HistoryBatch::new(&scope, &query, page, 0).unwrap();
+        let mut in_flight =
+            HistoryBatch::new(&scope, &query, page, HistoryRevision::default()).unwrap();
         assert!(store
             .try_commit_batch(&mut InvalidateCache { scope: &scope })
             .await

@@ -6,10 +6,10 @@ use im_protocol::protocol::{
     api_response, message_content, message_envelope, peer, uk_message, uk_update, uk_updates,
     updates_difference, updates_state, ApiError, ApiMethodId, ApiResponse, ConversationKind,
     ConversationPolicy, ConversationRef, DialogCtor, DialogItem, DialogPinnedState, MessageContent,
-    MessageEnvelope, MessageKey, MessageZymixCtor, MessagesGetDialogsResponse,
-    MessagesGetHistoryRequest, MessagesGetHistoryResponse, Peer, PeerUserCtor, StateEntry,
-    StoredMessage, SyncState, TextContent, UkMessage, UkUpdate, UkUpdates, UpdateMessageCtor,
-    UpdateStateCtor, UpdatesCtor, UpdatesDifference, UpdatesDifferenceCtor,
+    MessageEnvelope, MessageKey, MessageRelation, MessageZymixCtor, MessagesGetDialogsResponse,
+    MessagesGetHistoryRequest, MessagesGetHistoryResponse, Peer, PeerUserCtor, RelationKind,
+    ReplyQuote, StateEntry, StoredMessage, SyncState, TextContent, UkMessage, UkUpdate, UkUpdates,
+    UpdateMessageCtor, UpdateStateCtor, UpdatesCtor, UpdatesDifference, UpdatesDifferenceCtor,
     UpdatesDifferenceEmptyCtor, UpdatesDifferenceSliceCtor, UpdatesGetDifferenceRequest,
     UpdatesGetDifferenceResponse, UpdatesGetStateResponse, UpdatesState, UpdatesStateCtor,
 };
@@ -56,6 +56,7 @@ enum FixturePage {
     MixedAccountPush,
     StateGapPush,
     CanonicalDifference,
+    CanonicalReply,
     ProtectedCanonicalDifference,
     MixedSlice,
     InvalidCanonicalDifference,
@@ -135,6 +136,34 @@ fn next_plain_dm_update(pts: i64) -> UkUpdate {
     let top = message.message.as_mut().unwrap();
     top.key.as_mut().unwrap().conv_seq += 1;
     top.date_ms += 1_000;
+    update
+}
+
+/// Creates a server-normalized reply pointing to the first message in the fixture.
+fn plain_dm_reply(pts: i64) -> UkUpdate {
+    let mut update = next_plain_dm_update(pts);
+    let Some(uk_update::Kind::UpdateMessage(message)) = update.kind.as_mut() else {
+        unreachable!();
+    };
+    let message = message.message.as_mut().unwrap();
+    message.key.as_mut().unwrap().random_id = 778;
+    let envelope = message.envelope.as_mut().unwrap();
+    envelope.random_id = 778;
+    envelope.relation = Some(MessageRelation {
+        kind: RelationKind::Reply as i32,
+        target: Some(MessageKey {
+            conv_seq: WIDE_CONVERSATION_SEQ,
+            author_user_id: 3301,
+            random_id: 777,
+        }),
+    });
+    let Some(message_envelope::Payload::Plain(content)) = envelope.payload.as_mut() else {
+        unreachable!();
+    };
+    content.reply_quote = Some(ReplyQuote {
+        text: "wide".into(),
+        ..Default::default()
+    });
     update
 }
 
@@ -445,6 +474,16 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
                 ..Default::default()
             })
         }
+        FixturePage::CanonicalReply => {
+            updates_difference::Kind::UpdatesDifference(UpdatesDifferenceCtor {
+                other_updates: vec![
+                    plain_dm_update(baseline.pts + 1),
+                    plain_dm_reply(baseline.pts + 2),
+                ],
+                state: Some(legacy_projection()),
+                ..Default::default()
+            })
+        }
         FixturePage::CanonicalDifference
         | FixturePage::ProtectedCanonicalDifference
         | FixturePage::InvalidCanonicalDifference => {
@@ -485,7 +524,7 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
                 pts: baseline.pts
                     + match page {
                         FixturePage::PinnedDialogPush => 0,
-                        FixturePage::MixedSlice => 2,
+                        FixturePage::MixedSlice | FixturePage::CanonicalReply => 2,
                         _ => 1,
                     },
                 seq,
@@ -1783,6 +1822,44 @@ async fn should_apply_wire2_plain_text_with_forwarding_disabled() {
         .message_exists(1, 3301, WIDE_CONVERSATION_SEQ)
         .await
         .unwrap());
+    runtime.disconnect().await.unwrap();
+    server.abort();
+}
+
+/// Stores the reply relation and updates its original message's annotations with the same PTS batch.
+#[tokio::test]
+async fn should_apply_wire2_reply_and_annotate_the_original_message() {
+    let storage = Arc::new(RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap());
+    let (runtime, api, server, request) =
+        ready_history_fixture_with_storage(FixturePage::CanonicalReply, storage.clone()).await;
+    let local = storage
+        .get_messages_backward(1, 3301, WIDE_CONVERSATION_SEQ + 2, 2)
+        .await
+        .unwrap();
+    assert_eq!(local.len(), 2);
+    assert_eq!(local[0].message_id, WIDE_CONVERSATION_SEQ + 1);
+    assert_eq!(local[0].reply_to_msg_id, Some(WIDE_CONVERSATION_SEQ));
+    let page = api
+        .get_envelope_history(MessagesGetHistoryRequest {
+            limit: 1,
+            ..request
+        })
+        .await
+        .unwrap();
+    let [original] = page.messages.as_slice() else {
+        panic!("expected the original message from the committed difference");
+    };
+    let annotations = original.annotations.as_ref().unwrap();
+    assert_eq!(
+        (annotations.reply_count, annotations.as_of_conv_seq),
+        (1, WIDE_CONVERSATION_SEQ + 1)
+    );
+    let saved = storage
+        .get_envelope_sync_state(&scope_for_key(&DEVICE_KEY))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.pts, wide_baseline().pts + 2);
     runtime.disconnect().await.unwrap();
     server.abort();
 }

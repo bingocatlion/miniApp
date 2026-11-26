@@ -628,7 +628,7 @@ impl UpdatesSyncManager {
                 "storage does not support envelope history".into(),
             ));
         }
-        let generation = {
+        let revision = {
             let _commit = self.account_commit.lock().await;
             self.check_cache_scope(&scope)?;
             let generation = self
@@ -656,8 +656,11 @@ impl UpdatesSyncManager {
                     "requested Wire2 history needs an authenticated connection".into(),
                 ));
             }
+            let revision = query
+                .revision(self.storage.as_ref(), &scope, generation)
+                .await?;
             self.check_transport_scope(Some(&scope))?;
-            generation
+            revision
         };
 
         let bytes = self
@@ -669,7 +672,7 @@ impl UpdatesSyncManager {
             .await?;
         let page = MessagesGetHistoryResponse::decode(bytes.as_slice())
             .map_err(|error| SdkError::Serialization(error.to_string()))?;
-        let mut batch = HistoryBatch::new(&scope, &query, page, generation)?;
+        let mut batch = HistoryBatch::new(&scope, &query, page, revision)?;
         let _commit = self.account_commit.lock().await;
         self.check_cache_scope(&scope)?;
         self.check_transport_scope(Some(&scope))?;
@@ -680,7 +683,7 @@ impl UpdatesSyncManager {
         }
         self.check_transport_scope(Some(&scope))?;
         self.check_cache_scope(&scope)?;
-        require_ready_generation(self.storage.as_ref(), &scope, generation).await?;
+        require_ready_generation(self.storage.as_ref(), &scope, revision.generation).await?;
         debug!(
             app_id = scope.app_id,
             count = batch.page.messages.len(),

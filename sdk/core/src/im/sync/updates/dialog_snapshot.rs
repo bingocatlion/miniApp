@@ -2,7 +2,7 @@
 
 use super::dialog_pin::{self, USER_PEER_TYPE};
 use super::envelope_history;
-use super::envelope_sync::private_peer;
+use super::envelope_sync::{private_peer, reply_target};
 use super::storage::{Result, UpdatesStorage, UpdatesWriteBatch};
 use super::types::{EnvelopeDialogRecord, LocalDialog, LocalMessage, SdkUpdate};
 use crate::errors::SdkError;
@@ -152,8 +152,15 @@ impl UpdatesWriteBatch for SnapshotBatch<'_> {
                 ));
             }
             if let Some(top) = item.top_message.as_ref() {
-                envelope_history::apply_point(storage, self.scope, peer_id, self.owner_id, top)
-                    .await?;
+                envelope_history::apply_point(
+                    storage,
+                    self.scope,
+                    peer_id,
+                    self.owner_id,
+                    top,
+                    None,
+                )
+                .await?;
             }
             let mut pts = state.pts;
             let mut seq = state.seq;
@@ -221,7 +228,15 @@ pub(super) async fn apply_message(
             .and_then(|conversation| private_peer(conversation, message.from_id))
             .ok_or_else(|| SdkError::Serialization("invalid Wire2 private message reader".into()))?
     };
-    envelope_history::apply_point(storage, scope, message.peer_id, reader, stored).await?;
+    envelope_history::apply_point(
+        storage,
+        scope,
+        message.peer_id,
+        reader,
+        stored,
+        reply_target(stored),
+    )
+    .await?;
     let mut record = storage
         .get_envelope_dialog_record(scope, message.peer_id)
         .await?

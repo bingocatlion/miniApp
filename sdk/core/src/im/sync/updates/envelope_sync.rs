@@ -6,9 +6,9 @@ use crate::update_state::UpdatesStateSnapshot;
 use im_protocol::protocol::{
     geo_point, message_content, message_envelope, message_media, peer, uk_message, uk_update,
     uk_updates, updates_difference, updates_state, Chat, ConversationKind, ConversationRef,
-    MediaType, MessageCtor, MessageMedia, MessageMediaGeoCtor, Peer, PeerUserCtor, StateEntry,
-    StoredMessage, SyncState, UkMessage, UkUpdates, UpdatesDifference, UpdatesGetStateResponse,
-    User,
+    MediaType, MessageCtor, MessageKey, MessageMedia, MessageMediaGeoCtor, Peer, PeerUserCtor,
+    RelationKind, StateEntry, StoredMessage, SyncState, UkMessage, UkUpdates, UpdatesDifference,
+    UpdatesGetStateResponse, User,
 };
 
 /// Encodes all account positions for the current Wire2 difference request.
@@ -340,6 +340,18 @@ pub(super) fn private_peer(conversation: &ConversationRef, owner_id: i64) -> Opt
     }
 }
 
+/// Finds the target carried by a canonical reply envelope.
+pub(super) fn reply_target(message: &StoredMessage) -> Option<&MessageKey> {
+    message
+        .envelope
+        .as_ref()?
+        .relation
+        .as_ref()
+        .filter(|relation| relation.kind == RelationKind::Reply as i32)?
+        .target
+        .as_ref()
+}
+
 /// Maps the canonical DM's reader and author to the SDK's local dialog coordinates.
 fn decode_dm_content(
     stored: &StoredMessage,
@@ -356,10 +368,6 @@ fn decode_dm_content(
         || key.random_id == 0
         || key.random_id != envelope.random_id
         || stored.date_ms <= 0
-        || envelope
-            .relation
-            .as_ref()
-            .is_some_and(|relation| *relation != Default::default())
         || stored
             .annotations
             .as_ref()
@@ -379,9 +387,26 @@ fn decode_dm_content(
     let Some(message_envelope::Payload::Plain(content)) = envelope.payload.as_ref() else {
         return None;
     };
+    let reply = if envelope
+        .relation
+        .as_ref()
+        .is_some_and(|relation| *relation != Default::default())
+    {
+        let target = reply_target(stored)?;
+        if target.conv_seq <= 0
+            || target.conv_seq >= key.conv_seq
+            || target.random_id == 0
+            || private_peer(conversation, target.author_user_id).is_none()
+        {
+            return None;
+        }
+        Some(target.conv_seq)
+    } else {
+        None
+    };
     if content.origin.is_some()
-        || content.reply_quote.is_some()
         || content.external_author.is_some()
+        || (content.reply_quote.is_some() && reply.is_none())
     {
         return None;
     }
@@ -424,6 +449,7 @@ fn decode_dm_content(
         peer_id,
     );
     message.message_id = key.conv_seq;
+    message.reply_to_msg_id = reply;
     message.date = stored.date_ms / 1_000;
     message.raw_data = None;
     Some(message)
