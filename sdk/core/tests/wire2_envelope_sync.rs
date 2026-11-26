@@ -7,13 +7,14 @@ use im_protocol::protocol::{
     uk_updates, updates_difference, updates_state, ApiError, ApiMethodId, ApiResponse,
     ConversationKind, ConversationPolicy, ConversationRef, DeviceUpdate, DialogCtor, DialogItem,
     DialogPinnedState, MessageContent, MessageEnvelope, MessageKey, MessageRelation,
-    MessageZymixCtor, MessagesGetDialogsResponse, MessagesGetHistoryRequest,
-    MessagesGetHistoryResponse, Peer, PeerUserCtor, QtsEntry, RelationKind, ReplyQuote, StateEntry,
-    StoredMessage, SyncState, TextContent, UkMessage, UkUpdate, UkUpdates, UpdateMessageCtor,
-    UpdateReadHistoryInboxCtor, UpdateReadHistoryOutboxCtor, UpdateStateCtor, UpdatesCtor,
-    UpdatesDifference, UpdatesDifferenceCtor, UpdatesDifferenceEmptyCtor,
-    UpdatesDifferenceSliceCtor, UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
-    UpdatesGetStateResponse, UpdatesState, UpdatesStateCtor,
+    MessageZymixCtor, MessagesAckInboxRequest, MessagesAckInboxResponse,
+    MessagesGetDialogsResponse, MessagesGetHistoryRequest, MessagesGetHistoryResponse, Peer,
+    PeerUserCtor, QtsEntry, RelationKind, ReplyQuote, StateEntry, StoredMessage, SyncState,
+    TextContent, UkMessage, UkUpdate, UkUpdates, UpdateMessageCtor, UpdateReadHistoryInboxCtor,
+    UpdateReadHistoryOutboxCtor, UpdateStateCtor, UpdatesCtor, UpdatesDifference,
+    UpdatesDifferenceCtor, UpdatesDifferenceEmptyCtor, UpdatesDifferenceSliceCtor,
+    UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse, UpdatesGetStateResponse,
+    UpdatesState, UpdatesStateCtor,
 };
 use im_protocol::wire2::auth::session_message;
 use im_protocol::wire2::control::{
@@ -64,6 +65,7 @@ enum FixturePage {
     DeviceInboxUpdate,
     DeviceInboxSlice,
     DeviceInboxRemainder,
+    DeviceInboxAck { reject: bool },
     ProtectedCanonicalDifference,
     MixedSlice,
     InvalidCanonicalDifference,
@@ -528,7 +530,7 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
                 ..Default::default()
             })
         }
-        FixturePage::DeviceInboxSlice => {
+        FixturePage::DeviceInboxSlice | FixturePage::DeviceInboxAck { .. } => {
             updates_difference::Kind::UpdatesDifferenceSlice(UpdatesDifferenceSliceCtor {
                 other_updates: vec![plain_dm_update(baseline.pts + 1)],
                 intermediate_state: Some(legacy_projection()),
@@ -623,7 +625,9 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
                 seq,
                 qts: baseline.qts
                     + match page {
-                        FixturePage::DeviceInboxUpdate | FixturePage::DeviceInboxSlice => 3,
+                        FixturePage::DeviceInboxUpdate
+                        | FixturePage::DeviceInboxSlice
+                        | FixturePage::DeviceInboxAck { .. } => 3,
                         FixturePage::DeviceInboxRemainder => 1,
                         _ => 0,
                     },
@@ -759,6 +763,7 @@ async fn serve_ws_with_continuation(
                     let mut continuation_error = false;
                     let mut rejected_difference = None;
                     let mut baseline_unavailable = false;
+                    let mut inbox_ack = None;
                     let mut response_page = page;
                     let mut response_cursor = baseline.clone();
                     if method_id == ApiMethodId::ApiUpdatesGetdifference as i32 {
@@ -776,7 +781,8 @@ async fn serve_ws_with_continuation(
                                     response_cursor.date += 1;
                                     response_page = FixturePage::Resumed;
                                 }
-                                FixturePage::DeviceInboxSlice => {
+                                FixturePage::DeviceInboxSlice
+                                | FixturePage::DeviceInboxAck { .. } => {
                                     response_cursor.pts += 1;
                                     response_cursor.qts += 3;
                                     response_cursor.date += 1;
@@ -805,6 +811,19 @@ async fn serve_ws_with_continuation(
                         }
                         needs_baseline =
                             matches!(page, FixturePage::Reauthorized) && !established_baseline;
+                    } else if method_id == ApiMethodId::ApiMessagesAckInbox as i32 {
+                        let FixturePage::DeviceInboxAck { reject } = page else {
+                            panic!("unexpected inbox acknowledgment");
+                        };
+                        let ack =
+                            MessagesAckInboxRequest::decode(request.params.as_slice()).unwrap();
+                        assert_eq!(
+                            last_sync_state.qts,
+                            baseline.qts + 4,
+                            "first difference must be finished before acknowledging"
+                        );
+                        assert_eq!(ack.max_qts, last_sync_state.qts);
+                        inbox_ack = Some(reject);
                     } else if method_id == ApiMethodId::ApiMessagesGethistory as i32 {
                         if served_history {
                             assert!(
@@ -904,8 +923,23 @@ async fn serve_ws_with_continuation(
                             }
                         }
                     }
-                    let result = if matches!(rejected_difference, Some(HistoryResetMode::AheadSeq))
-                    {
+                    let result = if let Some(reject) = inbox_ack {
+                        if reject {
+                            api_response::Result::Error(ApiError {
+                                code: 503,
+                                message: "fixture inbox acknowledgment unavailable".into(),
+                                ..Default::default()
+                            })
+                        } else {
+                            api_response::Result::Data(
+                                MessagesAckInboxResponse {
+                                    acked: 2,
+                                    key_counts: None,
+                                }
+                                .encode_to_vec(),
+                            )
+                        }
+                    } else if matches!(rejected_difference, Some(HistoryResetMode::AheadSeq)) {
                         api_response::Result::Error(ApiError {
                             code: 400,
                             message: "SYNC_POSITION_AHEAD".into(),
@@ -1035,9 +1069,16 @@ async fn sync_with_existing_store(
     let rpc = Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime));
     let config = UpdatesConfig {
         current_user_id: matches!(page, FixturePage::CanonicalReadReceipts).then_some(8801),
+        qts_confirm_batch_size: if matches!(page, FixturePage::DeviceInboxAck { .. }) {
+            1
+        } else {
+            UpdatesConfig::default().qts_confirm_batch_size
+        },
         max_difference_recursion: if matches!(
             page,
-            FixturePage::MixedSlice | FixturePage::DeviceInboxSlice
+            FixturePage::MixedSlice
+                | FixturePage::DeviceInboxSlice
+                | FixturePage::DeviceInboxAck { .. }
         ) {
             2
         } else {
@@ -2723,6 +2764,45 @@ async fn should_continue_wire2_inbox_slices_from_the_page_coverage() {
         storage.get_envelope_acked_qts(&scope).await.unwrap(),
         Some(baseline.qts)
     );
+}
+
+/// Confirms a ready inbox batch only after the last committed difference page.
+#[tokio::test]
+async fn should_confirm_wire2_qts_after_first_difference_and_persist_only_success() {
+    let baseline = wide_baseline();
+    let scope = scope_for_key(&DEVICE_KEY);
+    for reject in [false, true] {
+        let (result, request, storage) =
+            synchronize_over_wire2(true, FixturePage::DeviceInboxAck { reject }).await;
+        result.unwrap();
+        assert_eq!(request.from_state, Some(baseline.clone()));
+        assert_eq!(
+            storage
+                .get_envelope_sync_state(&scope)
+                .await
+                .unwrap()
+                .unwrap()
+                .qts,
+            baseline.qts + 4
+        );
+        let expected = Some(if reject {
+            baseline.qts
+        } else {
+            baseline.qts + 4
+        });
+        assert_eq!(
+            storage.get_envelope_acked_qts(&scope).await.unwrap(),
+            expected
+        );
+        storage
+            .save_envelope_acked_qts(&scope, baseline.qts - 1)
+            .await
+            .unwrap();
+        assert_eq!(
+            storage.get_envelope_acked_qts(&scope).await.unwrap(),
+            expected
+        );
+    }
 }
 
 /// Rolls back the inbox metadata and account message when the cursor cannot be persisted.

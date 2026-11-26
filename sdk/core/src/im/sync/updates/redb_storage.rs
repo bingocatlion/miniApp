@@ -765,6 +765,10 @@ impl UpdatesStorage for RedbUpdatesStorageScope<'_, '_> {
             let mut table = txn
                 .open_table(REDB_ENVELOPE_ACKED_QTS)
                 .map_err(|err| redb_err(err.to_string()))?;
+            let qts = table
+                .get(key.as_slice())
+                .map_err(|err| redb_err(err.to_string()))?
+                .map_or(qts, |old| old.value().max(qts));
             table
                 .insert(key.as_slice(), qts)
                 .map_err(|err| redb_err(err.to_string()))?;
@@ -3502,6 +3506,10 @@ mod tests {
             .unwrap();
         storage
             .save_envelope_acked_qts(&first, first_state.qts - 2)
+            .await
+            .unwrap();
+        storage
+            .save_envelope_acked_qts(&first, first_state.qts - 3)
             .await
             .unwrap();
         drop(storage);

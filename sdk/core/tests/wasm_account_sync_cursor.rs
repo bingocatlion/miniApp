@@ -573,6 +573,10 @@ async fn should_reopen_scoped_acked_qts_after_format_six_upgrade() {
         .save_envelope_acked_qts(&scope, acked)
         .await
         .unwrap();
+    storage
+        .save_envelope_acked_qts(&scope, acked - 1)
+        .await
+        .unwrap();
     drop(storage);
 
     let reopened = WasmUpdatesStorage::open_sync_with_app_id(name, app_id).unwrap();

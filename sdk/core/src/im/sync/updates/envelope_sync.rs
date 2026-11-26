@@ -80,6 +80,7 @@ pub(super) struct EnvelopeDifferencePage<'a> {
     pub users: &'a [User],
     pub chats: &'a [Chat],
     pub state_entries: &'a [StateEntry],
+    pub inbox_confirmation_items: usize,
     from_pts: i64,
     updates: Vec<PlainDifferenceUpdate<'a>>,
 }
@@ -177,6 +178,7 @@ pub(super) fn decode_difference_page<'a>(
     // Unrecognized open device updates can be skipped by design. Other uncovered
     // inbox entries need a handler before this whole batch can advance.
     let mut previous_qts = from.qts;
+    let mut covered_hole = false;
     for entry in qts_entries {
         if entry.qts <= previous_qts || entry.qts > covered.qts || entry.date_ms < 0 {
             return Err(unsupported_page());
@@ -186,8 +188,10 @@ pub(super) fn decode_difference_page<'a>(
         {
             return Err(unsupported_page());
         }
+        covered_hole |= entry.qts > previous_qts.saturating_add(1);
         previous_qts = entry.qts;
     }
+    covered_hole |= covered.qts > previous_qts;
     // Superseded entries leave holes in SEQ, so only order and the covered interval constrain them.
     let mut previous_seq = from.seq;
     for entry in state_entries {
@@ -232,6 +236,7 @@ pub(super) fn decode_difference_page<'a>(
         users,
         chats,
         state_entries,
+        inbox_confirmation_items: qts_entries.len() + usize::from(covered_hole),
         from_pts: from.pts,
         updates,
     })

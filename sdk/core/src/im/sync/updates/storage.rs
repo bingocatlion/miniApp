@@ -87,7 +87,7 @@ pub trait UpdatesStorage: Send + Sync {
         Ok(None)
     }
 
-    /// Stores the confirmed inbox position within the current scoped write batch.
+    /// Advances the confirmed inbox position within the current scoped write batch.
     async fn save_envelope_acked_qts(&self, _scope: &EnvelopeSyncScope, _qts: i64) -> Result<()> {
         Err(SdkError::Config(
             "storage does not support scoped inbox acknowledgments".into(),

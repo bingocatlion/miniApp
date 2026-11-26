@@ -25,12 +25,13 @@ use im_protocol::protocol::encrypted_message;
 use im_protocol::protocol::{
     channel_messages_filter, input_channel, uk_update, uk_updates, updates_difference, ApiMethodId,
     ChannelMessagesFilter, ChannelMessagesFilterEmptyCtor, InputChannel, InputChannelCtor,
-    MessagesGetDialogsRequest, MessagesGetDialogsResponse, MessagesGetHistoryRequest,
-    MessagesGetHistoryResponse, MessagesReadHistoryRequest, MessagesReadHistoryResponse,
-    MessagesReceivedQueueRequest, StateEntry, UkUpdate, UkUpdates, UpdateShortChatMessageCtor,
-    UpdateShortMessageCtor, UpdatesDifference, UpdatesGetChannelDifferenceRequest,
-    UpdatesGetChannelDifferenceResponse, UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
-    UpdatesGetStateRequest, UpdatesGetStateResponse,
+    MessagesAckInboxRequest, MessagesAckInboxResponse, MessagesGetDialogsRequest,
+    MessagesGetDialogsResponse, MessagesGetHistoryRequest, MessagesGetHistoryResponse,
+    MessagesReadHistoryRequest, MessagesReadHistoryResponse, MessagesReceivedQueueRequest,
+    StateEntry, UkUpdate, UkUpdates, UpdateShortChatMessageCtor, UpdateShortMessageCtor,
+    UpdatesDifference, UpdatesGetChannelDifferenceRequest, UpdatesGetChannelDifferenceResponse,
+    UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse, UpdatesGetStateRequest,
+    UpdatesGetStateResponse,
 };
 use im_protocol::wire2::control::MESSAGE_ENVELOPE_V2;
 use prost::Message;
@@ -982,6 +983,7 @@ impl UpdatesSyncManager {
         let mut established_envelope_baseline = false;
         let mut rebuilt_from_too_long = false;
         let mut inbox_continuation = None;
+        let mut inbox_confirmation_items = 0_usize;
         let result = async {
             self.ensure_transport_cursor().await?;
             loop {
@@ -1028,6 +1030,7 @@ impl UpdatesSyncManager {
                         rebuilt_from_too_long = self.restart_envelope_sync(scope, snapshot).await?;
                         if rebuilt_from_too_long {
                             inbox_continuation = None;
+                            inbox_confirmation_items = 0;
                             iterations -= 1;
                         }
                         continue;
@@ -1042,6 +1045,7 @@ impl UpdatesSyncManager {
                         // The new authorization can now read from the locally committed position.
                         established_envelope_baseline = true;
                         inbox_continuation = None;
+                        inbox_confirmation_items = 0;
                         iterations -= 1;
                         debug!("established envelope sync baseline for the current authorization");
                         continue;
@@ -1083,6 +1087,7 @@ impl UpdatesSyncManager {
                     rebuilt_from_too_long = self.restart_envelope_sync(scope, snapshot).await?;
                     if rebuilt_from_too_long {
                         inbox_continuation = None;
+                        inbox_confirmation_items = 0;
                         iterations -= 1;
                     }
                     continue;
@@ -1165,6 +1170,9 @@ impl UpdatesSyncManager {
                 };
                 let storage_events = apply_report.events;
                 inbox_continuation = envelope_page.as_ref().filter(|page| page.has_more).map(|page| page.cursor.qts);
+                if let Some(page) = &envelope_page {
+                    inbox_confirmation_items = inbox_confirmation_items.saturating_add(page.inbox_confirmation_items);
+                }
                 for update in confirmable_updates {
                     self.confirm_qts_for_applied_update(update).await?;
                 }
@@ -1211,6 +1219,13 @@ impl UpdatesSyncManager {
                 match outcome {
                     UpdateApplyOutcome::Applied => {
                         if let Some(scope) = envelope_scope.as_ref() {
+                            if let Some(page) = envelope_page.as_ref().filter(|_| {
+                                inbox_confirmation_items >= self.config.qts_confirm_batch_size.max(1)
+                            }) {
+                                if let Err(error) = self.confirm_wire2_device_inbox(scope, page.cursor.qts).await {
+                                    warn!(%error, "could not confirm the committed Wire2 device inbox");
+                                }
+                            }
                             if self.bootstrap_dialog_snapshot(scope).await? {
                                 let _commit = self.account_commit.lock().await;
                                 self.check_transport_scope(Some(scope))?;
@@ -1255,6 +1270,55 @@ impl UpdatesSyncManager {
             }
         }
         result
+    }
+
+    /// Confirms a committed and delivered inbox position, then persists the successful receipt.
+    async fn confirm_wire2_device_inbox(
+        &self,
+        scope: &EnvelopeSyncScope,
+        max_qts: i64,
+    ) -> Result<(), SdkError> {
+        {
+            let _commit = self.account_commit.lock().await;
+            self.check_transport_scope(Some(scope))?;
+            let Some(acked) = self.storage.get_envelope_acked_qts(scope).await? else {
+                return Ok(());
+            };
+            if max_qts <= acked {
+                return Ok(());
+            }
+            if max_qts > self.state_machine.lock().state().qts {
+                return Err(SdkError::StorageError(
+                    "Wire2 inbox confirmation precedes local commit".into(),
+                ));
+            }
+        }
+        let request = MessagesAckInboxRequest { max_qts };
+        let bytes = self
+            .rpc
+            .call_with_response(
+                ApiMethodId::ApiMessagesAckInbox as i32,
+                request.encode_to_vec(),
+            )
+            .await?;
+        let response = MessagesAckInboxResponse::decode(bytes.as_slice()).map_err(|error| {
+            SdkError::Serialization(format!("invalid Wire2 inbox confirmation: {error}"))
+        })?;
+        if response.acked < 0 {
+            return Err(SdkError::Serialization(
+                "negative Wire2 inbox confirmation count".into(),
+            ));
+        }
+        let _commit = self.account_commit.lock().await;
+        self.check_transport_scope(Some(scope))?;
+        self.storage.save_envelope_acked_qts(scope, max_qts).await?;
+        debug!(
+            app_id = scope.app_id,
+            qts = max_qts,
+            removed_count = response.acked,
+            "confirmed committed Wire2 device inbox"
+        );
+        Ok(())
     }
 
     /// Commits the first page after the final difference and reports any unfinished continuation.

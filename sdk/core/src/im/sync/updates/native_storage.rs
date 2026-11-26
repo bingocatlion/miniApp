@@ -471,7 +471,8 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
             .execute(
                 "INSERT INTO envelope_acked_qts(app_id, account_ref, device_ref, qts)
              VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(app_id, account_ref, device_ref) DO UPDATE SET qts = excluded.qts",
+             ON CONFLICT(app_id, account_ref, device_ref) DO UPDATE SET
+                qts = max(envelope_acked_qts.qts, excluded.qts)",
                 params![self.app_id, scope.account_ref, scope.device_ref, qts],
             )
             .map_err(sql_err)?;

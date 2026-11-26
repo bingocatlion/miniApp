@@ -281,6 +281,74 @@ async fn expect_private_read(sdk: &ConnectedSdk, peer: i64, seq: i64, outbox: bo
     .expect("expected the canonical read position in the SDK dialog")
 }
 
+/// Drives the real diff and ACK handlers from the SDK and verifies device-scoped deletion.
+async fn check_wire2_inbox_confirmation(
+    fixture: &Base,
+    sdk: &ConnectedSdk,
+    scope: &AuthSessionScope,
+) {
+    let AuthSessionScope {
+        tenant_id,
+        app_id,
+        user_id,
+        device_id,
+        ..
+    } = *scope;
+    let head = (1_i64 << 53) + 64;
+    let other_device = if device_id == 1 { 2 } else { 1 };
+    fixture.exec(&format!(
+        "INSERT INTO ab_im.im_device_qts (tenant_id, app_id, user_id, device_id, last_qts)
+         VALUES ('{tenant_id}', {app_id}, {user_id}, {device_id}, {head}),
+                ('{tenant_id}', {app_id}, {user_id}, {other_device}, 1);
+         WITH payload AS (
+             INSERT INTO ab_im.im_qts_payloads
+                 (tenant_id, app_id, kind, sender_user_id, event_type, body, date_ms, expires_at)
+             VALUES ('{tenant_id}', {app_id}, 4, 0, 'device.future', decode('0102', 'hex'),
+                     1730000000000, now() + interval '1 day')
+             RETURNING payload_id
+         )
+         INSERT INTO ab_im.im_qts_entries
+             (tenant_id, app_id, user_id, device_id, qts, kind, payload_id, date_ms, expires_at)
+         SELECT '{tenant_id}'::uuid, {app_id}, {user_id}, {device_id}, qts, 4, payload_id,
+                1730000000000, now() + interval '1 day'
+         FROM payload CROSS JOIN generate_series({head} - 9, {head}) AS series(qts)
+         UNION ALL
+         SELECT '{tenant_id}'::uuid, {app_id}, {user_id}, {other_device}, 1, 4, payload_id,
+                1730000000000, now() + interval '1 day'
+         FROM payload"
+    ));
+    sdk.api.trigger_updates_sync_once().await.unwrap();
+    let local_scope = sdk.rpc.envelope_sync_scope().unwrap();
+    assert_eq!(
+        sdk.store
+            .get_envelope_acked_qts(&local_scope)
+            .await
+            .unwrap(),
+        Some(head)
+    );
+    assert_eq!(
+        fixture.count(&format!(
+            "SELECT acked_qts AS n FROM ab_im.im_device_qts WHERE tenant_id = '{tenant_id}'
+         AND app_id = {app_id} AND user_id = {user_id} AND device_id = {device_id}"
+        )),
+        head
+    );
+    assert_eq!(
+        fixture.count(&format!(
+            "SELECT count(*) AS n FROM ab_im.im_qts_entries WHERE tenant_id = '{tenant_id}'
+         AND app_id = {app_id} AND user_id = {user_id} AND device_id = {device_id}"
+        )),
+        0
+    );
+    assert_eq!(
+        fixture.count(&format!(
+            "SELECT count(*) AS n FROM ab_im.im_qts_entries WHERE tenant_id = '{tenant_id}'
+         AND app_id = {app_id} AND user_id = {user_id} AND device_id = {other_device}"
+        )),
+        1
+    );
+}
+
 /// Reads server-owned reply metadata from the same stored message in both snapshot APIs.
 async fn check_reply_annotation_snapshot(
     fixture: &Base,
@@ -1917,6 +1985,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         .unwrap();
     expect_private_read(&resumed_sender, RECIPIENT, retried_seq, true).await;
     resumed_sender.runtime.disconnect().await.unwrap();
+    check_wire2_inbox_confirmation(&fixture, &reopened, &recipient_scope).await;
     reopened.runtime.disconnect().await.unwrap();
 
     // Simulate restarting the node with the host removed from the startup allowlist.

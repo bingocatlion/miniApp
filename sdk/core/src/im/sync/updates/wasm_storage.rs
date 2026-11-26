@@ -716,6 +716,14 @@ impl UpdatesStorage for WasmUpdatesStorage {
             ));
         }
         let mut state = self.state.lock();
+        if state
+            .updates_state
+            .envelope_acked_qts
+            .get(scope)
+            .is_some_and(|&previous| previous >= qts)
+        {
+            return Ok(());
+        }
         let previous = state
             .updates_state
             .envelope_acked_qts
