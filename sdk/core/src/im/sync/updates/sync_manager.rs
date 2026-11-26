@@ -303,9 +303,9 @@ impl AccountWakeupHandler for UpdatesSyncManager {
         if pending.due_at > Instant::now() {
             self.defer_inbox_confirmation(pending);
         } else {
-            let update = self.confirm_or_retry_inbox(pending).await;
+            let updates = self.confirm_or_retry_inbox(pending).await;
             drop(run);
-            if let Some(update) = update {
+            for update in updates {
                 self.emit_update(update);
             }
         }
@@ -1536,9 +1536,9 @@ impl UpdatesSyncManager {
             }
         }
         if pending.items >= batch_size || pending.due_at <= Instant::now() {
-            let update = self.confirm_or_retry_inbox(pending).await;
+            let updates = self.confirm_or_retry_inbox(pending).await;
             drop(run);
-            if let Some(update) = update {
+            for update in updates {
                 self.emit_update(update);
             }
         } else {
@@ -1565,9 +1565,9 @@ impl UpdatesSyncManager {
     async fn confirm_or_retry_inbox(
         &self,
         mut pending: PendingInboxConfirmation,
-    ) -> Option<SdkUpdate> {
+    ) -> Vec<SdkUpdate> {
         if !self.can_confirm_inbox(&pending.session) {
-            return None;
+            return Vec::new();
         }
         if let Err(error) = self
             .confirm_wire2_device_inbox(&pending.scope, Some(&pending.session), pending.max_qts)
@@ -1593,7 +1593,7 @@ impl UpdatesSyncManager {
                 self.defer_inbox_confirmation(pending);
             }
         }
-        None
+        Vec::new()
     }
 
     /// Applies the first correction or reports that this link has stopped syncing.
@@ -1715,31 +1715,32 @@ impl UpdatesSyncManager {
     async fn request_live_inbox_page(
         &self,
         gap: &PendingInboxGap,
-        after_qts: i64,
+        mut after_qts: i64,
     ) -> Result<MessagesGetInboxResponse, SdkError> {
-        let error = match self
-            .request_wire2_inbox_page(&gap.scope, &gap.session, after_qts)
-            .await
-        {
-            Ok(page) => return Ok(page),
-            Err(error) => error,
-        };
-        let Some(server_qts) = envelope_sync::inbox_position_ahead(&error, after_qts) else {
-            return Err(error);
-        };
-        if !self
-            .reset_inbox_position(
-                &gap.scope,
-                &gap.session,
-                server_qts,
-                InboxResetSource::LiveRead,
-            )
-            .await?
-        {
-            return Err(error);
+        loop {
+            let error = match self
+                .request_wire2_inbox_page(&gap.scope, &gap.session, after_qts)
+                .await
+            {
+                Ok(page) => return Ok(page),
+                Err(error) => error,
+            };
+            let Some(server_qts) = envelope_sync::inbox_position_ahead(&error, after_qts) else {
+                return Err(error);
+            };
+            if !self
+                .reset_inbox_position(
+                    &gap.scope,
+                    &gap.session,
+                    server_qts,
+                    InboxResetSource::LiveRead,
+                )
+                .await?
+            {
+                return Err(error);
+            }
+            after_qts = server_qts;
         }
-        self.request_wire2_inbox_page(&gap.scope, &gap.session, server_qts)
-            .await
     }
 
     /// Enforces the delivery guard pause for one authenticated link.
@@ -1776,58 +1777,62 @@ impl UpdatesSyncManager {
     }
 
     /// Replays delivered coverage, applying a verified device correction under the confirmation lock.
-    async fn recover_inbox_delivery(
-        &self,
-        pending: &PendingInboxConfirmation,
-    ) -> Option<SdkUpdate> {
+    async fn recover_inbox_delivery(&self, pending: &PendingInboxConfirmation) -> Vec<SdkUpdate> {
         if !self.record_inbox_delivery_rejection(&pending.session) {
-            return None;
+            return Vec::new();
         }
         self.emit_update(SdkUpdate::SyncError {
             reason: SyncErrorReason::AckBeyondDelivered,
             fatal: false,
         });
-        let mut reset_update = None;
+        let mut position_updates = Vec::new();
         let result = async {
-            let Some(acked) = self.storage.get_envelope_acked_qts(&pending.scope).await? else {
+            let Some(mut after_qts) = self.storage.get_envelope_acked_qts(&pending.scope).await?
+            else {
                 return Ok(());
             };
-            let page = match self
-                .request_wire2_inbox_page(&pending.scope, &pending.session, acked)
-                .await
-            {
-                Ok(page) => page,
-                Err(error) => {
-                    let Some(server_qts) = envelope_sync::inbox_position_ahead(&error, acked)
-                    else {
-                        return Err(error);
-                    };
-                    reset_update = self
-                        .write_inbox_position_reset(
-                            &pending.scope,
-                            &pending.session,
-                            server_qts,
-                            InboxResetSource::Acknowledgment,
-                        )
-                        .await?;
-                    if !matches!(reset_update, Some(SdkUpdate::EncryptedSessionGap { .. })) {
-                        return Err(error);
-                    }
-                    let page = self
-                        .request_wire2_inbox_page(&pending.scope, &pending.session, server_qts)
-                        .await?;
-                    if page.head_qts > server_qts {
-                        self.schedule_inbox_gap(PendingInboxGap {
-                            scope: pending.scope.clone(),
-                            session: pending.session.clone(),
-                            target_qts: page.head_qts,
-                            due_at: Instant::now(),
-                            retry_index: 0,
-                        });
-                    }
-                    return Ok(());
+            let page = loop {
+                let error = match self
+                    .request_wire2_inbox_page(&pending.scope, &pending.session, after_qts)
+                    .await
+                {
+                    Ok(page) => break page,
+                    Err(error) => error,
+                };
+                let Some(server_qts) = envelope_sync::inbox_position_ahead(&error, after_qts)
+                else {
+                    return Err(error);
+                };
+                let Some(update) = self
+                    .write_inbox_position_reset(
+                        &pending.scope,
+                        &pending.session,
+                        server_qts,
+                        InboxResetSource::Acknowledgment,
+                    )
+                    .await?
+                else {
+                    return Err(error);
+                };
+                let corrected = matches!(update, SdkUpdate::EncryptedSessionGap { .. });
+                position_updates.push(update);
+                if !corrected {
+                    return Err(error);
                 }
+                after_qts = server_qts;
             };
+            if !position_updates.is_empty() {
+                if page.head_qts > after_qts {
+                    self.schedule_inbox_gap(PendingInboxGap {
+                        scope: pending.scope.clone(),
+                        session: pending.session.clone(),
+                        target_qts: page.head_qts,
+                        due_at: Instant::now(),
+                        retry_index: 0,
+                    });
+                }
+                return Ok(());
+            }
             let max_qts = page.covered_qts.min(pending.max_qts);
             self.confirm_wire2_device_inbox(&pending.scope, Some(&pending.session), max_qts)
                 .await
@@ -1839,7 +1844,7 @@ impl UpdatesSyncManager {
             }
             warn!(%error, "could not restore the Wire2 inbox delivery watermark");
         }
-        reset_update
+        position_updates
     }
 
     /// Requests a validated device inbox page on the account sync network slot.

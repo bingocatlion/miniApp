@@ -68,14 +68,14 @@ enum FixturePage {
     DeviceInboxAck { reject: bool },
     DeviceInboxTimedAck { reject_first: bool },
     DeviceInboxDeliveryGuard { reject_retry: bool },
-    DeviceInboxRecoveryAhead,
+    DeviceInboxRecoveryAhead { repeat: bool },
     DeviceInboxLivePush { fail_commit: bool },
     DeviceInboxLiveGap,
     DeviceInboxLiveInFlight,
     DeviceInboxLiveRetry,
     DeviceInboxPositionAhead,
     DeviceInboxPositionAheadTwice,
-    DeviceInboxLiveAhead,
+    DeviceInboxLiveAhead { repeat: bool },
     DeviceInboxLiveReorder,
     DeviceInboxLiveOverflow,
     ProtectedCanonicalDifference,
@@ -474,7 +474,7 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
             | FixturePage::DeviceInboxLiveGap
             | FixturePage::DeviceInboxLiveInFlight
             | FixturePage::DeviceInboxLiveRetry
-            | FixturePage::DeviceInboxLiveAhead
+            | FixturePage::DeviceInboxLiveAhead { .. }
             | FixturePage::DeviceInboxLiveReorder
             | FixturePage::DeviceInboxLiveOverflow
             | FixturePage::DialogSnapshot
@@ -562,7 +562,7 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
         | FixturePage::DeviceInboxAck { .. }
         | FixturePage::DeviceInboxTimedAck { .. }
         | FixturePage::DeviceInboxDeliveryGuard { .. }
-        | FixturePage::DeviceInboxRecoveryAhead => {
+        | FixturePage::DeviceInboxRecoveryAhead { .. } => {
             updates_difference::Kind::UpdatesDifferenceSlice(UpdatesDifferenceSliceCtor {
                 other_updates: vec![plain_dm_update(baseline.pts + 1)],
                 intermediate_state: Some(legacy_projection()),
@@ -662,7 +662,7 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
                         | FixturePage::DeviceInboxAck { .. }
                         | FixturePage::DeviceInboxTimedAck { .. }
                         | FixturePage::DeviceInboxDeliveryGuard { .. }
-                        | FixturePage::DeviceInboxRecoveryAhead => 3,
+                        | FixturePage::DeviceInboxRecoveryAhead { .. } => 3,
                         FixturePage::DeviceInboxRemainder => 1,
                         _ => 0,
                     },
@@ -835,7 +835,7 @@ async fn serve_ws_with_continuation(
                                 | FixturePage::DeviceInboxAck { .. }
                                 | FixturePage::DeviceInboxTimedAck { .. }
                                 | FixturePage::DeviceInboxDeliveryGuard { .. }
-                                | FixturePage::DeviceInboxRecoveryAhead
+                                | FixturePage::DeviceInboxRecoveryAhead { .. }
                                     if difference_requests == 2 =>
                                 {
                                     response_cursor.pts += 1;
@@ -995,10 +995,10 @@ async fn serve_ws_with_continuation(
                                     key_counts: None,
                                 }
                             }
-                            FixturePage::DeviceInboxLiveAhead
-                            | FixturePage::DeviceInboxRecoveryAhead => {
+                            FixturePage::DeviceInboxLiveAhead { repeat }
+                            | FixturePage::DeviceInboxRecoveryAhead { repeat } => {
                                 let during_confirmation =
-                                    matches!(page, FixturePage::DeviceInboxRecoveryAhead);
+                                    matches!(page, FixturePage::DeviceInboxRecoveryAhead { .. });
                                 assert_eq!(inbox_ack_requests, i64::from(during_confirmation));
                                 let corrected_qts = baseline.qts - 2;
                                 if inbox_reads == 1 {
@@ -1007,7 +1007,11 @@ async fn serve_ws_with_continuation(
                                 } else {
                                     assert_eq!(inbox_reads, 2);
                                     assert_eq!(request.after_qts, corrected_qts);
-                                    if let Some((requested, respond)) = &continuation {
+                                    ahead_client_qts = corrected_qts;
+                                    inbox_position_ahead = repeat;
+                                    if let Some((requested, respond)) =
+                                        continuation.as_ref().filter(|_| !during_confirmation)
+                                    {
                                         requested.notify_one();
                                         respond.notified().await;
                                     }
@@ -1032,7 +1036,7 @@ async fn serve_ws_with_continuation(
                                 | FixturePage::DeviceInboxLiveGap
                                 | FixturePage::DeviceInboxLiveInFlight
                                 | FixturePage::DeviceInboxLiveRetry
-                                | FixturePage::DeviceInboxLiveAhead
+                                | FixturePage::DeviceInboxLiveAhead { .. }
                                 | FixturePage::DeviceInboxLiveReorder
                         ) {
                             baseline.qts
@@ -1067,7 +1071,7 @@ async fn serve_ws_with_continuation(
                                 assert_eq!(ack.max_qts, baseline.qts + target);
                                 (inbox_ack_requests == 1 || reject_retry).then_some(400)
                             }
-                            FixturePage::DeviceInboxRecoveryAhead => {
+                            FixturePage::DeviceInboxRecoveryAhead { .. } => {
                                 assert_eq!(
                                     (difference_requests, inbox_reads, inbox_ack_requests),
                                     (2, 0, 1)
@@ -1352,6 +1356,21 @@ async fn serve_ws_with_continuation(
                             .await
                             .unwrap();
                     }
+                    if method_id == ApiMethodId::ApiMessagesGetInbox as i32
+                        && inbox_reads == 2
+                        && inbox_position_ahead
+                    {
+                        let (sent, release) = continuation.as_ref().expect("fatal inbox fixture");
+                        release.notified().await;
+                        let push = account_push(vec![state_update(baseline.seq + 1)]);
+                        for outgoing in session.seal(&push).unwrap() {
+                            socket
+                                .send(WsMessage::Binary(outgoing.into()))
+                                .await
+                                .unwrap();
+                        }
+                        sent.notify_one();
+                    }
                     if method_id == ApiMethodId::ApiUpdatesGetdifference as i32
                         && (difference_requests == 1 || fail_live_recovery)
                         && matches!(
@@ -1362,7 +1381,7 @@ async fn serve_ws_with_continuation(
                                 | FixturePage::DeviceInboxLiveRetry
                                 | FixturePage::DeviceInboxLiveReorder
                                 | FixturePage::DeviceInboxLiveOverflow
-                                | FixturePage::DeviceInboxLiveAhead
+                                | FixturePage::DeviceInboxLiveAhead { .. }
                         )
                     {
                         let (recovery, send_pushes) =
@@ -1377,7 +1396,7 @@ async fn serve_ws_with_continuation(
                                 device_inbox_push_update(baseline.qts + 4),
                                 plain_dm_update(baseline.pts + 1),
                             ])],
-                            FixturePage::DeviceInboxLiveAhead => vec![account_push(vec![
+                            FixturePage::DeviceInboxLiveAhead { .. } => vec![account_push(vec![
                                 device_inbox_push_update(baseline.qts + 2),
                                 plain_dm_update(baseline.pts + 1),
                             ])],
@@ -3872,6 +3891,18 @@ async fn check_wire2_inbox_position_reset(page: FixturePage, fail_write: bool) {
 /// Reissues a live inbox read at the server's corrected device position.
 #[tokio::test]
 async fn should_resume_wire2_device_inbox_read_after_server_head_moves_back() {
+    check_live_wire2_inbox_position_reset(false).await;
+}
+
+/// Stops sync after an immediate second device head report in either inbox reread path.
+#[tokio::test]
+async fn should_halt_wire2_sync_when_a_corrected_inbox_read_is_still_ahead() {
+    check_live_wire2_inbox_position_reset(true).await;
+    check_wire2_confirmation_position_reset(true).await;
+}
+
+/// Verifies the live read's correction and its optional second position guard over Noise.
+async fn check_live_wire2_inbox_position_reset(repeat: bool) {
     let baseline = wide_baseline();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}", listener.local_addr().unwrap());
@@ -3881,7 +3912,7 @@ async fn should_resume_wire2_device_inbox_read_after_server_head_moves_back() {
     let server = tokio::spawn(serve_ws_with_continuation(
         listener,
         true,
-        FixturePage::DeviceInboxLiveAhead,
+        FixturePage::DeviceInboxLiveAhead { repeat },
         baseline.clone(),
         tx,
         Some((retried.clone(), advance.clone())),
@@ -3902,6 +3933,9 @@ async fn should_resume_wire2_device_inbox_read_after_server_head_moves_back() {
     .with_app_id(91);
     let (reset_events, mut events) = tokio::sync::mpsc::unbounded_channel();
     api.register_update_listener(Arc::new(InboxResets(reset_events)))
+        .unwrap();
+    let (errors, mut observed_errors) = tokio::sync::mpsc::unbounded_channel();
+    api.register_update_listener(Arc::new(SyncErrors(errors)))
         .unwrap();
     runtime.start_receive_loop();
     api.trigger_updates_sync_once().await.unwrap();
@@ -3929,12 +3963,28 @@ async fn should_resume_wire2_device_inbox_read_after_server_head_moves_back() {
     );
     assert_eq!(events.try_recv().unwrap(), (qts, baseline.qts));
     advance.notify_one();
+    if repeat {
+        assert_wire2_inbox_halt(&api, &mut observed_errors).await;
+        advance.notify_one();
+        tokio::time::timeout(Duration::from_secs(2), retried.notified())
+            .await
+            .unwrap();
+    }
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(
         !server.is_finished(),
         "the reset must discard pending work from the old device head"
     );
     assert!(events.try_recv().is_err());
+    assert_eq!(
+        storage.get_envelope_sync_state(&scope).await.unwrap(),
+        Some(corrected)
+    );
+    assert_eq!(
+        storage.get_envelope_acked_qts(&scope).await.unwrap(),
+        Some(qts)
+    );
+    assert!(observed_errors.try_recv().is_err());
     runtime.disconnect().await.unwrap();
     server.abort();
 }
@@ -3942,16 +3992,24 @@ async fn should_resume_wire2_device_inbox_read_after_server_head_moves_back() {
 /// Recovers the device position when re-reading an ACK's delivery watermark discovers a reset.
 #[tokio::test]
 async fn should_reset_wire2_qts_if_confirmation_recovery_reports_an_ahead_position() {
+    check_wire2_confirmation_position_reset(false).await;
+}
+
+/// Verifies confirmation recovery across a delivery guard and one or two position reports.
+async fn check_wire2_confirmation_position_reset(repeat: bool) {
     let baseline = wide_baseline();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}", listener.local_addr().unwrap());
     let (tx, first_difference) = oneshot::channel();
-    let server = tokio::spawn(serve_ws(
+    let push_sent = Arc::new(Notify::new());
+    let allow_push = Arc::new(Notify::new());
+    let server = tokio::spawn(serve_ws_with_continuation(
         listener,
         true,
-        FixturePage::DeviceInboxRecoveryAhead,
+        FixturePage::DeviceInboxRecoveryAhead { repeat },
         baseline.clone(),
         tx,
+        repeat.then(|| (push_sent.clone(), allow_push.clone())),
     ));
     let runtime = connect_fixture_client(url, DEVICE_KEY).await;
     let rpc = Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime));
@@ -3970,11 +4028,26 @@ async fn should_reset_wire2_qts_if_confirmation_recovery_reports_an_ahead_positi
     let (reset_events, mut events) = tokio::sync::mpsc::unbounded_channel();
     api.register_update_listener(Arc::new(InboxResets(reset_events)))
         .unwrap();
+    let (errors, mut observed_errors) = tokio::sync::mpsc::unbounded_channel();
+    api.register_update_listener(Arc::new(SyncErrors(errors)))
+        .unwrap();
     runtime.start_receive_loop();
     tokio::time::timeout(Duration::from_secs(3), api.trigger_updates_sync_once())
         .await
         .expect("confirmation recovery must finish on the current connection")
         .unwrap();
+    assert_eq!(
+        observed_errors.try_recv().unwrap(),
+        (SyncErrorReason::AckBeyondDelivered, false)
+    );
+    if repeat {
+        assert_wire2_inbox_halt(&api, &mut observed_errors).await;
+        allow_push.notify_one();
+        tokio::time::timeout(Duration::from_secs(2), push_sent.notified())
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
     assert_eq!(
         first_difference.await.unwrap().from_state,
         Some(baseline.clone())
@@ -3999,8 +4072,30 @@ async fn should_reset_wire2_qts_if_confirmation_recovery_reports_an_ahead_positi
         .unwrap());
     assert_eq!(events.try_recv().unwrap(), (qts, baseline.qts + 4));
     assert!(events.try_recv().is_err());
+    assert!(observed_errors.try_recv().is_err());
     runtime.disconnect().await.unwrap();
     server.abort();
+}
+
+/// Awaits the fatal error marker and confirms the same link ignores a sync trigger.
+async fn assert_wire2_inbox_halt(
+    api: &SdkApi,
+    errors: &mut tokio::sync::mpsc::UnboundedReceiver<(SyncErrorReason, bool)>,
+) {
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(2), errors.recv())
+            .await
+            .expect("the second inbox guard must report a fatal position error"),
+        Some((
+            SyncErrorReason::PositionAhead {
+                queue: SyncPositionQueue::Qts
+            },
+            true
+        )),
+    );
+    api.trigger_updates_sync_once()
+        .await
+        .expect("a halted link ignores another catch-up request");
 }
 
 /// Rolls back the inbox metadata and account message when the cursor cannot be persisted.

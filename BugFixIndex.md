@@ -173,3 +173,4 @@
 | 2026-11-27 | BF-20261127-24 | Wire2 确认修复取件报告 QTS 超前时位置仍停在旧值 | SDK 设备确认 | 确认修复没有复用设备复位事务 | Noise 两种守卫连续返回、保留 PTS 和单次设备复位 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-ack-repair-reset.md) |
 | 2026-11-27 | BF-20261127-25 | 应用未收到 Wire2 确认范围错误 | SDK 更新事件 | 确认守卫仅写运行日志 | Noise 验证单次非致命事件以及确认修复 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-ack-delivery-event.md) |
 | 2026-11-27 | BF-20261127-26 | Wire2 账号差量第二次收到设备超前后可继续重试 | SDK 同步状态 | 只记录已复位位置，未记录链路停同步 | Noise 验证一次致命事件、原位置保留和第三次请求抑制 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-qts-halt.md) |
+| 2026-11-27 | BF-20261127-27 | Wire2 设备重取返回第二次超前时未停止同步 | SDK 设备取件 | 复位后的第二个响应绕开位置守卫 | Noise 验证实时与确认修复两个入口及停后推送丢弃 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-inbox-retry-halt.md) |
