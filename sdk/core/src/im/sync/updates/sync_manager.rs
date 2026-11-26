@@ -27,9 +27,10 @@ use im_protocol::protocol::{
     ChannelMessagesFilter, ChannelMessagesFilterEmptyCtor, InputChannel, InputChannelCtor,
     MessagesAckInboxRequest, MessagesAckInboxResponse, MessagesGetDialogsRequest,
     MessagesGetDialogsResponse, MessagesGetHistoryRequest, MessagesGetHistoryResponse,
-    MessagesReadHistoryRequest, MessagesReadHistoryResponse, MessagesReceivedQueueRequest,
-    StateEntry, UkUpdate, UkUpdates, UpdateShortChatMessageCtor, UpdateShortMessageCtor,
-    UpdatesDifference, UpdatesGetChannelDifferenceRequest, UpdatesGetChannelDifferenceResponse,
+    MessagesGetInboxRequest, MessagesGetInboxResponse, MessagesReadHistoryRequest,
+    MessagesReadHistoryResponse, MessagesReceivedQueueRequest, StateEntry, UkUpdate, UkUpdates,
+    UpdateShortChatMessageCtor, UpdateShortMessageCtor, UpdatesDifference,
+    UpdatesGetChannelDifferenceRequest, UpdatesGetChannelDifferenceResponse,
     UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse, UpdatesGetStateRequest,
     UpdatesGetStateResponse,
 };
@@ -142,6 +143,12 @@ struct PendingInboxConfirmation {
     retry_allowed: bool,
 }
 
+/// Remembers delivery guard failures for one link without retaining its session keys.
+struct InboxDeliveryRejection {
+    link: Arc<futures::lock::Mutex<()>>,
+    confirmations_paused: bool,
+}
+
 /// Updates 同步管理器 — SDK Updates 系统核心
 #[allow(dead_code)]
 pub struct UpdatesSyncManager {
@@ -163,6 +170,9 @@ pub struct UpdatesSyncManager {
     /// Serializes difference runs, including a wakeup received during a foreground run.
     difference_run: tokio::sync::Mutex<()>,
 
+    /// Shared network slot for account state, difference, and device inbox reads.
+    account_sync_rpc: tokio::sync::Mutex<()>,
+
     /// Published after a final difference and cleared when leaving the live session.
     dialog_continuation_scope: Mutex<Option<Arc<EnvelopeSyncScope>>>,
 
@@ -171,6 +181,9 @@ pub struct UpdatesSyncManager {
 
     /// One pending confirmation, replaced when a new authenticated link completes its difference.
     pending_inbox_confirmation: Mutex<Option<PendingInboxConfirmation>>,
+
+    /// A second delivery guard failure pauses confirmation for this link.
+    inbox_delivery_rejection: Mutex<Option<InboxDeliveryRejection>>,
 
     /// 是否正在执行 TooLong 重建
     is_rebuilding: Arc<AtomicBool>,
@@ -307,9 +320,11 @@ impl UpdatesSyncManager {
             loaded_envelope_scope: Mutex::new(None),
             rpc,
             difference_run: tokio::sync::Mutex::new(()),
+            account_sync_rpc: tokio::sync::Mutex::new(()),
             dialog_continuation_scope: Mutex::new(None),
             inbox_confirmation_run: tokio::sync::Mutex::new(()),
             pending_inbox_confirmation: Mutex::new(None),
+            inbox_delivery_rejection: Mutex::new(None),
             is_rebuilding: Arc::new(AtomicBool::new(false)),
             pending_queue: Arc::new(Mutex::new(PendingUpdateQueue::with_limit(
                 config.max_pending_updates,
@@ -1066,10 +1081,11 @@ impl UpdatesSyncManager {
                 };
 
                 let payload = request.encode_to_vec();
-                let reply = self
-                    .rpc
-                    .call_with_response(ApiMethodId::ApiUpdatesGetdifference as i32, payload)
-                    .await;
+                let reply = {
+                    let _slot = self.account_sync_rpc.lock().await;
+                    self.check_transport_scope(envelope_scope.as_ref())?;
+                    self.rpc.call_with_response(ApiMethodId::ApiUpdatesGetdifference as i32, payload).await
+                };
                 let response_data = match (reply, envelope_scope.as_ref()) {
                     (Ok(response_data), _) => response_data,
                     (Err(err), Some(scope)) if !rebuilt_from_too_long && envelope_sync::plain_position_ahead(&err) =>
@@ -1342,7 +1358,7 @@ impl UpdatesSyncManager {
             }
             return;
         };
-        if !self.is_inbox_session_current(session) {
+        if !self.can_confirm_inbox(session) {
             return;
         }
         let mut pending = PendingInboxConfirmation {
@@ -1384,13 +1400,17 @@ impl UpdatesSyncManager {
 
     /// Retries one transient failure without modifying persisted progress.
     async fn confirm_or_retry_inbox(&self, mut pending: PendingInboxConfirmation) {
-        if !self.is_inbox_session_current(&pending.session) {
+        if !self.can_confirm_inbox(&pending.session) {
             return;
         }
         if let Err(error) = self
             .confirm_wire2_device_inbox(&pending.scope, Some(&pending.session), pending.max_qts)
             .await
         {
+            if envelope_sync::inbox_ack_beyond_delivered(&error) {
+                self.recover_inbox_delivery(&pending).await;
+                return;
+            }
             warn!(%error, "could not confirm the committed Wire2 device inbox");
             if pending.retry_allowed
                 && matches!(
@@ -1408,6 +1428,114 @@ impl UpdatesSyncManager {
                 self.defer_inbox_confirmation(pending);
             }
         }
+    }
+
+    /// Enforces the delivery guard pause for one authenticated link.
+    fn can_confirm_inbox(&self, session: &SessionHandle) -> bool {
+        self.is_inbox_session_current(session)
+            && !self
+                .inbox_delivery_rejection
+                .lock()
+                .as_ref()
+                .is_some_and(|state| {
+                    state.confirmations_paused && Arc::ptr_eq(&state.link, &session.send_lock)
+                })
+    }
+
+    /// Allows one recovery on this link and pauses confirmation on the next guard error.
+    fn record_inbox_delivery_rejection(&self, session: &SessionHandle) -> bool {
+        if !self.is_inbox_session_current(session) {
+            return false;
+        }
+        let mut rejection = self.inbox_delivery_rejection.lock();
+        let retry_allowed = !rejection
+            .as_ref()
+            .is_some_and(|state| Arc::ptr_eq(&state.link, &session.send_lock));
+        *rejection = Some(InboxDeliveryRejection {
+            link: Arc::clone(&session.send_lock),
+            confirmations_paused: !retry_allowed,
+        });
+        warn!(
+            retry_allowed,
+            "Wire2 inbox acknowledgement exceeded delivered position"
+        );
+        retry_allowed
+    }
+
+    /// Replays one page from the confirmed position and ACKs only its covered, applied prefix.
+    async fn recover_inbox_delivery(&self, pending: &PendingInboxConfirmation) {
+        if !self.record_inbox_delivery_rejection(&pending.session) {
+            return;
+        }
+        let result = async {
+            let Some(acked) = self.storage.get_envelope_acked_qts(&pending.scope).await? else {
+                return Ok(());
+            };
+            let page = self
+                .request_wire2_inbox_page(&pending.scope, &pending.session, acked)
+                .await?;
+            let max_qts = page.covered_qts.min(pending.max_qts);
+            self.confirm_wire2_device_inbox(&pending.scope, Some(&pending.session), max_qts)
+                .await
+        }
+        .await;
+        if let Err(error) = result {
+            if envelope_sync::inbox_ack_beyond_delivered(&error) {
+                self.record_inbox_delivery_rejection(&pending.session);
+            }
+            warn!(%error, "could not restore the Wire2 inbox delivery watermark");
+        }
+    }
+
+    /// Requests a validated device inbox page on the account sync network slot.
+    async fn request_wire2_inbox_page(
+        &self,
+        scope: &EnvelopeSyncScope,
+        session: &SessionHandle,
+        after_qts: i64,
+    ) -> Result<MessagesGetInboxResponse, SdkError> {
+        const LIMIT: i32 = 100;
+        let request = MessagesGetInboxRequest {
+            after_qts,
+            limit: LIMIT,
+        };
+        let bytes = {
+            let _slot = self.account_sync_rpc.lock().await;
+            self.check_transport_scope(Some(scope))?;
+            if !self.is_inbox_session_current(session) {
+                return Err(SdkError::NotConnected("Wire2 inbox link changed".into()));
+            }
+            self.rpc
+                .call_with_response(
+                    ApiMethodId::ApiMessagesGetInbox as i32,
+                    request.encode_to_vec(),
+                )
+                .await?
+        };
+        self.check_transport_scope(Some(scope))?;
+        if !self.is_inbox_session_current(session) {
+            return Err(SdkError::NotConnected("Wire2 inbox link changed".into()));
+        }
+        let page = MessagesGetInboxResponse::decode(bytes.as_slice()).map_err(|error| {
+            SdkError::Serialization(format!("invalid Wire2 inbox page: {error}"))
+        })?;
+        let mut previous = after_qts;
+        if page.covered_qts < after_qts
+            || page.covered_qts > page.head_qts
+            || page.has_more != (page.covered_qts < page.head_qts)
+            || (page.has_more && page.covered_qts == after_qts)
+            || page.entries.len() > LIMIT as usize
+            || page.entries.iter().any(|entry| {
+                let invalid = entry.qts <= previous || entry.qts > page.covered_qts;
+                previous = entry.qts;
+                invalid
+            })
+        {
+            return Err(SdkError::Serialization(
+                "invalid Wire2 inbox page coverage".into(),
+            ));
+        }
+        Ok(page)
     }
 
     /// Verifies that even a reconnected session with the same account and device is distinct.
@@ -1620,6 +1748,7 @@ impl UpdatesSyncManager {
 
     /// Reads the baseline response on the current transport.
     async fn request_updates_state(&self) -> Result<UpdatesGetStateResponse, SdkError> {
+        let _slot = self.account_sync_rpc.lock().await;
         let response_data = self
             .rpc
             .call_with_response(

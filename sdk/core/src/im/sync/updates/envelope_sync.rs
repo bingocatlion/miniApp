@@ -73,6 +73,18 @@ pub(super) fn plain_position_ahead(error: &SdkError) -> bool {
         .is_some_and(|details| matches!(details["queue"].as_str(), Some("pts" | "seq")))
 }
 
+/// Recognizes the guard that reports an ACK beyond this connection's delivery watermark.
+pub(super) fn inbox_ack_beyond_delivered(error: &SdkError) -> bool {
+    let SdkError::Api { code: 400, message } = error else {
+        return false;
+    };
+    let message = message.strip_prefix("RPC error: 400 - ").unwrap_or(message);
+    let reason = message
+        .split_once(": ")
+        .map_or(message, |(reason, _)| reason);
+    reason == "QTS_ACK_BEYOND_DELIVERED"
+}
+
 /// A validated v2 page for the account PTS and state queues.
 pub(super) struct EnvelopeDifferencePage<'a> {
     pub cursor: UpdatesStateSnapshot,

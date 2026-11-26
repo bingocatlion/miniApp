@@ -8,13 +8,13 @@ use im_protocol::protocol::{
     ConversationKind, ConversationPolicy, ConversationRef, DeviceUpdate, DialogCtor, DialogItem,
     DialogPinnedState, MessageContent, MessageEnvelope, MessageKey, MessageRelation,
     MessageZymixCtor, MessagesAckInboxRequest, MessagesAckInboxResponse,
-    MessagesGetDialogsResponse, MessagesGetHistoryRequest, MessagesGetHistoryResponse, Peer,
-    PeerUserCtor, QtsEntry, RelationKind, ReplyQuote, StateEntry, StoredMessage, SyncState,
-    TextContent, UkMessage, UkUpdate, UkUpdates, UpdateMessageCtor, UpdateReadHistoryInboxCtor,
-    UpdateReadHistoryOutboxCtor, UpdateStateCtor, UpdatesCtor, UpdatesDifference,
-    UpdatesDifferenceCtor, UpdatesDifferenceEmptyCtor, UpdatesDifferenceSliceCtor,
-    UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse, UpdatesGetStateResponse,
-    UpdatesState, UpdatesStateCtor,
+    MessagesGetDialogsResponse, MessagesGetHistoryRequest, MessagesGetHistoryResponse,
+    MessagesGetInboxRequest, MessagesGetInboxResponse, Peer, PeerUserCtor, QtsEntry, RelationKind,
+    ReplyQuote, StateEntry, StoredMessage, SyncState, TextContent, UkMessage, UkUpdate, UkUpdates,
+    UpdateMessageCtor, UpdateReadHistoryInboxCtor, UpdateReadHistoryOutboxCtor, UpdateStateCtor,
+    UpdatesCtor, UpdatesDifference, UpdatesDifferenceCtor, UpdatesDifferenceEmptyCtor,
+    UpdatesDifferenceSliceCtor, UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
+    UpdatesGetStateResponse, UpdatesState, UpdatesStateCtor,
 };
 use im_protocol::wire2::auth::session_message;
 use im_protocol::wire2::control::{
@@ -67,6 +67,7 @@ enum FixturePage {
     DeviceInboxRemainder,
     DeviceInboxAck { reject: bool },
     DeviceInboxTimedAck { reject_first: bool },
+    DeviceInboxDeliveryGuard { reject_retry: bool },
     ProtectedCanonicalDifference,
     MixedSlice,
     InvalidCanonicalDifference,
@@ -533,7 +534,8 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
         }
         FixturePage::DeviceInboxSlice
         | FixturePage::DeviceInboxAck { .. }
-        | FixturePage::DeviceInboxTimedAck { .. } => {
+        | FixturePage::DeviceInboxTimedAck { .. }
+        | FixturePage::DeviceInboxDeliveryGuard { .. } => {
             updates_difference::Kind::UpdatesDifferenceSlice(UpdatesDifferenceSliceCtor {
                 other_updates: vec![plain_dm_update(baseline.pts + 1)],
                 intermediate_state: Some(legacy_projection()),
@@ -631,7 +633,8 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
                         FixturePage::DeviceInboxUpdate
                         | FixturePage::DeviceInboxSlice
                         | FixturePage::DeviceInboxAck { .. }
-                        | FixturePage::DeviceInboxTimedAck { .. } => 3,
+                        | FixturePage::DeviceInboxTimedAck { .. }
+                        | FixturePage::DeviceInboxDeliveryGuard { .. } => 3,
                         FixturePage::DeviceInboxRemainder => 1,
                         _ => 0,
                     },
@@ -683,6 +686,8 @@ async fn serve_ws_with_continuation(
     );
     let mut observed = Some(observed);
     let mut inbox_ack_requests = 0;
+    let mut inbox_reads = 0;
+    let mut difference_requests = 0;
     let mut established_baseline = false;
     let mut last_sync_state = baseline.clone();
     let mut sent_snapshot_race = false;
@@ -769,9 +774,11 @@ async fn serve_ws_with_continuation(
                     let mut rejected_difference = None;
                     let mut baseline_unavailable = false;
                     let mut inbox_ack = None;
+                    let mut inbox_read = None;
                     let mut response_page = page;
                     let mut response_cursor = baseline.clone();
                     if method_id == ApiMethodId::ApiUpdatesGetdifference as i32 {
+                        difference_requests += 1;
                         if matches!(page, FixturePage::PinnedDialogPush) {
                             response_cursor.seq += 1;
                         }
@@ -788,10 +795,26 @@ async fn serve_ws_with_continuation(
                                 }
                                 FixturePage::DeviceInboxSlice
                                 | FixturePage::DeviceInboxAck { .. }
-                                | FixturePage::DeviceInboxTimedAck { .. } => {
+                                | FixturePage::DeviceInboxTimedAck { .. }
+                                | FixturePage::DeviceInboxDeliveryGuard { .. }
+                                    if difference_requests == 2 =>
+                                {
                                     response_cursor.pts += 1;
                                     response_cursor.qts += 3;
                                     response_cursor.date += 1;
+                                    response_page = FixturePage::DeviceInboxRemainder;
+                                }
+                                FixturePage::DeviceInboxDeliveryGuard { reject_retry: true } => {
+                                    let mut replay_cursor = baseline.clone();
+                                    replay_cursor.pts += 1;
+                                    replay_cursor.date += 2;
+                                    assert_eq!(
+                                        difference.from_state.as_ref(),
+                                        Some(&replay_cursor)
+                                    );
+                                    assert_eq!((inbox_reads, inbox_ack_requests), (1, 2));
+                                    response_cursor = replay_cursor;
+                                    response_cursor.qts += 3;
                                     response_page = FixturePage::DeviceInboxRemainder;
                                 }
                                 FixturePage::Reauthorized => {}
@@ -810,29 +833,38 @@ async fn serve_ws_with_continuation(
                                 }
                                 _ => panic!("unexpected second difference request"),
                             }
-                            assert_eq!(difference.from_state.as_ref(), Some(&response_cursor));
+                            if !matches!(
+                                page,
+                                FixturePage::DeviceInboxDeliveryGuard { reject_retry: true }
+                            ) || difference_requests <= 2
+                            {
+                                assert_eq!(difference.from_state.as_ref(), Some(&response_cursor));
+                            }
                             if matches!(page, FixturePage::MixedSlice) {
                                 response_cursor.date += 1;
                             }
                         }
                         needs_baseline =
                             matches!(page, FixturePage::Reauthorized) && !established_baseline;
+                    } else if method_id == ApiMethodId::ApiMessagesGetInbox as i32 {
+                        let FixturePage::DeviceInboxDeliveryGuard { reject_retry } = page else {
+                            panic!("unexpected inbox read");
+                        };
+                        inbox_reads += 1;
+                        assert_eq!((inbox_reads, inbox_ack_requests), (1, 1));
+                        let request =
+                            MessagesGetInboxRequest::decode(request.params.as_slice()).unwrap();
+                        assert_eq!(request.after_qts, baseline.qts);
+                        let covered_qts = baseline.qts + if reject_retry { 5 } else { 3 };
+                        inbox_read = Some(MessagesGetInboxResponse {
+                            entries: vec![fixture_device_update(baseline.qts + 3)],
+                            covered_qts,
+                            head_qts: baseline.qts + 5,
+                            has_more: covered_qts < baseline.qts + 5,
+                            key_counts: None,
+                        });
                     } else if method_id == ApiMethodId::ApiMessagesAckInbox as i32 {
                         inbox_ack_requests += 1;
-                        let reject = match page {
-                            FixturePage::DeviceInboxAck { reject } => reject,
-                            FixturePage::DeviceInboxTimedAck { reject_first } => {
-                                assert!(inbox_ack_requests <= if reject_first { 2 } else { 1 });
-                                if inbox_ack_requests == 2 {
-                                    let (received, respond) =
-                                        continuation.as_ref().expect("retry fixture");
-                                    received.notify_one();
-                                    respond.notified().await;
-                                }
-                                reject_first && inbox_ack_requests == 1
-                            }
-                            _ => panic!("unexpected inbox acknowledgment"),
-                        };
                         let ack =
                             MessagesAckInboxRequest::decode(request.params.as_slice()).unwrap();
                         assert_eq!(
@@ -840,8 +872,36 @@ async fn serve_ws_with_continuation(
                             baseline.qts + 4,
                             "first difference must be finished before acknowledging"
                         );
-                        assert_eq!(ack.max_qts, last_sync_state.qts);
-                        inbox_ack = Some(reject);
+                        let failure = match page {
+                            FixturePage::DeviceInboxAck { reject } => {
+                                assert_eq!(ack.max_qts, last_sync_state.qts);
+                                reject.then_some(503)
+                            }
+                            FixturePage::DeviceInboxTimedAck { reject_first } => {
+                                assert!(inbox_ack_requests <= if reject_first { 2 } else { 1 });
+                                assert_eq!(ack.max_qts, last_sync_state.qts);
+                                if inbox_ack_requests == 2 {
+                                    let (received, respond) =
+                                        continuation.as_ref().expect("retry fixture");
+                                    received.notify_one();
+                                    respond.notified().await;
+                                }
+                                (reject_first && inbox_ack_requests == 1).then_some(503)
+                            }
+                            FixturePage::DeviceInboxDeliveryGuard { reject_retry } => {
+                                assert!((1..=2).contains(&inbox_ack_requests));
+                                assert_eq!(inbox_reads, inbox_ack_requests - 1);
+                                let target = if inbox_ack_requests == 1 || reject_retry {
+                                    4
+                                } else {
+                                    3
+                                };
+                                assert_eq!(ack.max_qts, baseline.qts + target);
+                                (inbox_ack_requests == 1 || reject_retry).then_some(400)
+                            }
+                            _ => panic!("unexpected inbox acknowledgment"),
+                        };
+                        inbox_ack = Some(failure);
                     } else if method_id == ApiMethodId::ApiMessagesGethistory as i32 {
                         if served_history {
                             assert!(
@@ -941,11 +1001,23 @@ async fn serve_ws_with_continuation(
                             }
                         }
                     }
-                    let result = if let Some(reject) = inbox_ack {
-                        if reject {
+                    let result = if let Some(page) = inbox_read {
+                        api_response::Result::Data(page.encode_to_vec())
+                    } else if let Some(failure) = inbox_ack {
+                        if let Some(code) = failure {
                             api_response::Result::Error(ApiError {
-                                code: 503,
-                                message: "fixture inbox acknowledgment unavailable".into(),
+                                code,
+                                message: match code {
+                                    400 if inbox_ack_requests == 1 => {
+                                        im_protocol::error::ProtocolError::RpcError {
+                                            code,
+                                            message: "QTS_ACK_BEYOND_DELIVERED".into(),
+                                        }
+                                        .to_string()
+                                    }
+                                    400 => "QTS_ACK_BEYOND_DELIVERED".into(),
+                                    _ => "fixture inbox acknowledgment unavailable".into(),
+                                },
                                 ..Default::default()
                             })
                         } else {
@@ -2896,6 +2968,71 @@ async fn check_timed_inbox_confirmation(reject_first: bool) {
 
     runtime.disconnect().await.unwrap();
     server.abort();
+}
+
+/// Recovers the delivery cap once and pauses confirmations after a repeated guard error.
+#[tokio::test]
+async fn should_refresh_wire2_inbox_delivery_before_retrying_a_rejected_ack() {
+    let baseline = wide_baseline();
+    for reject_retry in [false, true] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let (tx, first_difference) = oneshot::channel();
+        let server = tokio::spawn(serve_ws(
+            listener,
+            true,
+            FixturePage::DeviceInboxDeliveryGuard { reject_retry },
+            baseline.clone(),
+            tx,
+        ));
+        let runtime = connect_fixture_client(url, DEVICE_KEY).await;
+        let storage = Arc::new(RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap());
+        let rpc = Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime));
+        let scope = rpc.envelope_sync_scope().unwrap();
+        let api = SdkApi::with_updates_runtime(
+            storage.clone(),
+            rpc,
+            &UpdatesConfig {
+                max_difference_recursion: 2,
+                qts_confirm_batch_size: 1,
+                ..Default::default()
+            },
+        )
+        .with_app_id(91);
+        runtime.start_receive_loop();
+        tokio::time::timeout(Duration::from_secs(3), api.trigger_updates_sync_once())
+            .await
+            .expect("the first confirmation and guarded retry must finish")
+            .unwrap();
+        assert_eq!(
+            first_difference.await.unwrap().from_state,
+            Some(baseline.clone())
+        );
+        if reject_retry {
+            tokio::time::timeout(Duration::from_secs(3), api.trigger_updates_sync_once())
+                .await
+                .expect(
+                    "the paused link must continue account differences without sending another ACK",
+                )
+                .unwrap();
+        }
+        assert_eq!(
+            storage.get_envelope_acked_qts(&scope).await.unwrap(),
+            Some(baseline.qts + if reject_retry { 0 } else { 3 })
+        );
+        assert_eq!(
+            storage
+                .get_envelope_sync_state(&scope)
+                .await
+                .unwrap()
+                .unwrap()
+                .qts,
+            baseline.qts + 4
+        );
+
+        runtime.disconnect().await.unwrap();
+        server.abort();
+    }
 }
 
 /// Rolls back the inbox metadata and account message when the cursor cannot be persisted.
