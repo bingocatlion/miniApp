@@ -9,11 +9,12 @@ use im_protocol::protocol::{
     geo_point, input_dialog_peer, input_peer, message_content, message_envelope, message_media,
     ApiMethodId, ConversationKind, ConversationRef, DialogPinnedState, GeoPoint, GeoPointCtor,
     InputDialogPeer, InputDialogPeerCtor, InputPeer, InputPeerUserCtor, MediaContent, MediaType,
-    MessageAnnotations, MessageContent, MessageEnvelope, MessageMedia, MessagesGetDialogsRequest,
-    MessagesGetHistoryRequest, MessagesGetHistoryResponse, MessagesGetPeerDialogsRequest,
-    MessagesReorderPinnedDialogsRequest, MessagesReorderPinnedDialogsResponse, MessagesSendRequest,
-    MessagesSendResponse, MessagesToggleDialogPinRequest, MessagesToggleDialogPinResponse,
-    PinnedOrderState, TextContent, UpdatesGetStateResponse,
+    MessageAnnotations, MessageContent, MessageEnvelope, MessageKey, MessageMedia, MessageRelation,
+    MessagesGetDialogsRequest, MessagesGetHistoryRequest, MessagesGetHistoryResponse,
+    MessagesGetPeerDialogsRequest, MessagesReorderPinnedDialogsRequest,
+    MessagesReorderPinnedDialogsResponse, MessagesSendRequest, MessagesSendResponse,
+    MessagesToggleDialogPinRequest, MessagesToggleDialogPinResponse, PinnedOrderState,
+    RelationKind, ReplyQuote, TextContent, UpdatesGetStateResponse,
 };
 use im_protocol::server::InMemoryServerStorage;
 use im_protocol::wire2::{self, control::MESSAGE_ENVELOPE_V2, PinnedServerKey};
@@ -180,16 +181,18 @@ async fn send_text(sdk: &ConnectedSdk, random_id: i64, text: &str, noforwards: b
             noforwards,
             ..Default::default()
         },
+        None,
     )
     .await
     .unwrap()
 }
 
-/// Sends canonical PLAIN content and returns its assigned 64-bit sequence.
+/// Sends canonical PLAIN content and its optional relation through the authenticated runtime.
 async fn send_content(
     sdk: &ConnectedSdk,
     random_id: i64,
     content: MessageContent,
+    relation: Option<MessageRelation>,
 ) -> Result<i64, SdkError> {
     let bytes = sdk
         .rpc
@@ -205,6 +208,7 @@ async fn send_content(
                         ..Default::default()
                     }),
                     random_id,
+                    relation,
                     payload: Some(message_envelope::Payload::Plain(content)),
                     ..Default::default()
                 }],
@@ -1417,6 +1421,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
             kind: Some(message_content::Kind::Media(location.clone())),
             ..Default::default()
         },
+        None,
     )
     .await
     .expect("send a static PLAIN location through the real Wire2 gateway");
@@ -1490,6 +1495,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
             kind: Some(message_content::Kind::Media(location.clone())),
             ..Default::default()
         },
+        None,
     )
     .await
     .unwrap();
@@ -1529,6 +1535,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
                 kind: Some(message_content::Kind::Media(invalid)),
                 ..Default::default()
             },
+            None,
         )
         .await
         .unwrap_err();
@@ -1545,6 +1552,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
             kind: Some(message_content::Kind::Media(location)),
             ..Default::default()
         },
+        None,
     )
     .await
     .unwrap();
@@ -1564,6 +1572,178 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
     assert_eq!(recovered[0].media_data, stored[0].media_data);
     check_reply_annotation_snapshot(&fixture, &account_session, &recipient_scope, difference_seq)
         .await;
+
+    let reply_event = Arc::new(ReceivedMessage::default());
+    reopened
+        .api
+        .register_update_listener(reply_event.clone())
+        .unwrap();
+    let relation = MessageRelation {
+        kind: RelationKind::Reply as i32,
+        target: Some(MessageKey {
+            conv_seq: location_seq,
+            ..Default::default()
+        }),
+    };
+    let reply = MessageContent {
+        kind: Some(message_content::Kind::Text(TextContent {
+            text: "I can meet there".into(),
+            ..Default::default()
+        })),
+        reply_quote: Some(ReplyQuote {
+            text: "meeting".into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let reply_seq = send_content(&sender, 1006, reply.clone(), Some(relation.clone()))
+        .await
+        .expect("send canonical PLAIN reply through the actual Wire2 server");
+    assert_eq!(reply_seq, difference_seq + 1);
+    assert!(consumer.consume_once_async(32).await > 0);
+    timeout(Duration::from_secs(5), reply_event.0.notified())
+        .await
+        .expect("the recipient should commit the reply after PUSH");
+    let local = reopened
+        .store
+        .get_messages_backward(1, SENDER, reply_seq + 1, 1)
+        .await
+        .unwrap();
+    assert_eq!(
+        (local[0].message_id, local[0].reply_to_msg_id),
+        (reply_seq, Some(location_seq))
+    );
+
+    let original_history = MessagesGetHistoryRequest {
+        conversation: Some(ConversationRef {
+            kind: ConversationKind::Dm as i32,
+            user_lo: SENDER,
+            user_hi: RECIPIENT,
+            ..Default::default()
+        }),
+        before_conv_seq: location_seq + 1,
+        limit: 1,
+        ..Default::default()
+    };
+    let offline = reopened
+        .api
+        .get_envelope_history(original_history.clone())
+        .await
+        .unwrap();
+    let online = account_session
+        .messages_get_history(original_history.clone())
+        .await
+        .unwrap();
+    for page in [offline, online] {
+        let [original] = page.messages.as_slice() else {
+            panic!("expected the original location");
+        };
+        let annotations = original.annotations.as_ref().unwrap();
+        assert_eq!(original.key.as_ref().unwrap().conv_seq, location_seq);
+        assert_eq!(
+            (annotations.reply_count, annotations.as_of_conv_seq),
+            (1, reply_seq)
+        );
+    }
+    assert_eq!(
+        reopened
+            .store
+            .get_envelope_sync_state(&scope)
+            .await
+            .unwrap()
+            .unwrap()
+            .pts,
+        after_reorders.pts + 4,
+    );
+    let reply_history = account_session
+        .messages_get_history(MessagesGetHistoryRequest {
+            before_conv_seq: reply_seq + 1,
+            ..original_history.clone()
+        })
+        .await
+        .unwrap();
+    let saved_reply = reply_history.messages[0].envelope.as_ref().unwrap();
+    assert_eq!(
+        saved_reply.relation.as_ref().unwrap().target,
+        Some(MessageKey {
+            conv_seq: location_seq,
+            author_user_id: SENDER,
+            random_id: 1004,
+        })
+    );
+    let Some(message_envelope::Payload::Plain(saved_content)) = saved_reply.payload.as_ref() else {
+        panic!("expected a PLAIN reply");
+    };
+    assert_eq!(saved_content.reply_quote, reply.reply_quote);
+
+    let published = fixture.published();
+    assert_eq!(
+        send_content(&sender, 1006, reply.clone(), Some(relation.clone()))
+            .await
+            .unwrap(),
+        reply_seq
+    );
+    let other_target = MessageRelation {
+        target: Some(MessageKey {
+            conv_seq: difference_seq,
+            ..Default::default()
+        }),
+        ..relation.clone()
+    };
+    let conflict = send_content(&sender, 1006, reply.clone(), Some(other_target))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(conflict, SdkError::Api { code: 409, ref message } if message.contains("REQUEST_CONFLICT")),
+        "{conflict:?}"
+    );
+    let absent_target = MessageRelation {
+        target: Some(MessageKey {
+            conv_seq: 1,
+            ..Default::default()
+        }),
+        ..relation.clone()
+    };
+    let absent = send_content(&sender, 1007, reply.clone(), Some(absent_target))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(absent, SdkError::Api { code: 404, ref message } if message.ends_with("MESSAGE_NOT_FOUND")),
+        "{absent:?}"
+    );
+    fixture.fail_inserts("pts_messages", &format!("NEW.user_id = {RECIPIENT}"));
+    let failed = send_content(&sender, 1007, reply.clone(), Some(relation.clone()))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(failed, SdkError::Api { code: 503, ref message } if message.ends_with("IM_SEND_UNAVAILABLE")),
+        "{failed:?}"
+    );
+    assert_eq!(fixture.published(), published);
+    let before_retry = account_session
+        .messages_get_history(original_history.clone())
+        .await
+        .unwrap();
+    let annotations = before_retry.messages[0].annotations.as_ref().unwrap();
+    assert_eq!(
+        (annotations.reply_count, annotations.as_of_conv_seq),
+        (1, reply_seq)
+    );
+
+    fixture.exec("DROP TRIGGER mp_test_fail_pts_messages ON ab_im.pts_messages");
+    let retried_seq = send_content(&sender, 1007, reply, Some(relation))
+        .await
+        .unwrap();
+    assert_eq!(retried_seq, reply_seq + 1);
+    let after_retry = account_session
+        .messages_get_history(original_history)
+        .await
+        .unwrap();
+    let annotations = after_retry.messages[0].annotations.as_ref().unwrap();
+    assert_eq!(
+        (annotations.reply_count, annotations.as_of_conv_seq),
+        (2, retried_seq)
+    );
     reopened.runtime.disconnect().await.unwrap();
     sender.runtime.disconnect().await.unwrap();
 

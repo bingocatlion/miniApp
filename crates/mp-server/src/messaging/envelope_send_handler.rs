@@ -115,6 +115,9 @@ fn repository_error(error: RepositoryError) -> ProtocolError {
         RepositoryError::Validation(reason) if reason == "CONTENT_KIND_FORBIDDEN" => {
             rpc_error(403, &reason)
         }
+        RepositoryError::Validation(reason) if reason == "MESSAGE_NOT_FOUND" => {
+            rpc_error(404, &reason)
+        }
         RepositoryError::Validation(reason)
             if matches!(
                 reason.as_str(),

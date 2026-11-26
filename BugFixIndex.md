@@ -146,3 +146,4 @@
 | 2026-11-26 | BF-20261126-70 | Wire2 私聊静态位置被拒绝 | IM 信封发送和 SDK 投影 | 明文内容分支只支持文本 | 实际 PG17 和 Noise 在线交付、位置历史、重传和坏坐标校验 | [详情](docs/bugfix/BugFix-20261126-im-envelope-location.md) |
 | 2026-11-26 | BF-20261126-71 | Wire2 历史与会话快照缺少回复注解 | IM 私聊快照 | 规范消息表及投影没有回复计数和注解位置 | PG17 迁移升级回滚、旧行默认和真实网关读取 | [详情](docs/bugfix/BugFix-20261126-im-envelope-reply-annotations.md) |
 | 2026-11-26 | BF-20261126-72 | Wire2 规范回复使 SDK 拒绝差量 | IM SDK 回复与历史注解 | 明文投影拒绝回复关系，也缺少同批注解合并 | 实际 Noise 差量、历史与回复到达顺序、未缓存原消息时的迟到请求 | [详情](docs/bugfix/BugFix-20261126-sdk-wire2-reply-merge.md) |
+| 2026-11-26 | BF-20261126-73 | Wire2 PLAIN 私聊回复被网关拒绝 | IM 规范发送 | 明文预检拒绝非空关系 | 真实 PG17 在线投递、目标补齐、幂等、缺失目标和 PTS 回滚 | [详情](docs/bugfix/BugFix-20261126-im-envelope-reply-send.md) |

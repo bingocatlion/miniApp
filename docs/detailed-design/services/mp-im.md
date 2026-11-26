@@ -208,7 +208,9 @@ SDK 在完成协商连接的最后一片账号差量后，使用 `messages.getDi
 
 Rust SDK 可调用 `AccountSession::messages_get_history`，在请求里传入 `conversation` 和所需的规范位置。例如收到位置 9,007,199,254,741,000 后，把它作为 `before_conv_seq` 即可排除当前消息并继续往前翻页。响应返回发送者的协议用户 ID 引用。当前仓储提供 PLAIN 私聊时间线，消息注解、历史清理边界和 E2EE 切换点随对应的规范写入任务接入。
 
-迁移 0118 为规范私聊行保存 `reply_count` 和 64 位 `as_of_conv_seq`。`getHistory`、`getDialogs` 与 `getPeerDialogs` 从各自只读快照读取这两个字段，返回在 `StoredMessage.annotations` 中。例如，消息位置 `9007199254741003` 的回复数为 2，最后一次注解位置可为 `9007199254741004`。旧行的两个字段默认都是 0，此时 `annotations` 省略。回复写入与其他注解由各自任务跟踪。
+迁移 0118 为规范私聊行保存 `reply_count` 和 64 位 `as_of_conv_seq`。`getHistory`、`getDialogs` 与 `getPeerDialogs` 从各自只读快照读取这两个字段，返回在 `StoredMessage.annotations` 中。例如，消息位置 `9007199254741003` 的回复数为 2，最后一次注解位置可为 `9007199254741004`。旧行的两个字段默认都是 0，此时 `annotations` 省略。其他注解由相应写入任务跟踪。
+
+发送规范 PLAIN 私聊回复时，在 `messages.send` 的 `MessageEnvelope.relation` 设置 `REPLY` 和原消息的正值 `target.conv_seq`。例如，回复序号 `9007199254741003` 的位置消息时，可只填写 `MessageKey.conv_seq = 9007199254741003`。服务端按当前租户、宿主和私聊补齐目标作者及 `random_id`，并与新回复、原消息计数、回执及双方 PTS 同批提交。相同关系和载荷的重试返回原回执。改变目标触发 `REQUEST_CONFLICT`，当前会话缺少目标时返回 `MESSAGE_NOT_FOUND`。可选 `reply_quote` 随回复信封保存。
 
 收到规范 PLAIN 回复时，SDK 将目标的 64 位位置写入本地消息，将可选引用保存在规范信封中。实时和差量批次会比较回复的位置与原消息的 `as_of_conv_seq`。例如，已保存 `as_of_conv_seq = 9007199254741004`，再次收到同一位置的回复时，计数保持为 2。已缓存原消息且回复位置更新时，回复数与原消息注解位置、回复消息和账号 PTS 同批提交。原消息暂未缓存时，SDK 会取消在该回复之前启动、尚未提交的历史页。后续请求从服务端读取最新注解。
 
