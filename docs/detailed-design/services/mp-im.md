@@ -130,6 +130,15 @@ Rust 服务端和 SDK 使用 `mp-im-protocol` 生成的共享类型。信封、�
 
 `messages.getDialogs` 的 PostgreSQL 会话快照和顶部消息读取使用宿主的租户事务。账号 30 在宿主 9 首次同步前已收到账号 11 的明文时，列表对应的 `PeerUser`、`top_message` 和响应 `messages` 使用宿主 9 的同一条消息。该宿主无可见会话快照时，首页回退从请求宿主的旧消息重建私聊列表。
 
+T-P2-02 服务端验收使用测试注册的 `DeviceReadyHook` 和实际旧版明文发送。首次登录的 `getState` 返回 `pts=1` 时，第一条欢迎消息只出现在列表及历史中。该授权的回调随后发送第二条消息，实时推送和从 `pts=1` 发起的差量携带同一消息，账号位置为 2。提交后重试返回原消息 ID，同设备新授权从 `pts=2` 开始并发送独立消息。
+
+在迁移过的 PG17 测试环境中运行以下命令复验。
+
+```sh
+cargo test --locked -p mp-server --features im,redis-cache --test im_send_atomic_postgres_test \
+  should_publish_the_same_welcome_through_push_and_difference_once_per_login
+```
+
 WebSocket 推送桥使用 `PushNotification.app_id` 选择宿主，缺省值沿用 `server.default_app_id`。例如账号 42 在两个宿主使用同一设备时，宿主 9 的 `PtsUpdate` 只广播到宿主 9 的该账号连接。设备定向事件还匹配设备号。各连接通过自己的推送闸门接收帧，同一宿主同一设备的合格连接共享一个可由 `messages.msgsAck` 确认的投递 ID。
 
 ## 6. 内容审核钩子
