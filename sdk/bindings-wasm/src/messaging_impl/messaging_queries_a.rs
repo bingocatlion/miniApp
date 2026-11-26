@@ -2451,7 +2451,7 @@ fn reorder_pinned_dialogs_promise(order: Vec<PeerId>, folder_id: i32, force: boo
                 "folder_id cannot be negative",
             ));
         }
-        if order.is_empty() {
+        if order.is_empty() && (!force || folder_id != 0) {
             return Err(to_js_sdk_error("InvalidInput", "order must not be empty"));
         }
         let mut normalized_order = Vec::with_capacity(order.len());
@@ -2459,6 +2459,9 @@ fn reorder_pinned_dialogs_promise(order: Vec<PeerId>, folder_id: i32, force: boo
             normalized_order.push(to_protocol_input_dialog_peer(peer, "order_peer")?);
         }
         let session = runtime_account_session().await?;
+        if order.is_empty() && !session.supports_clearing_pinned_dialogs() {
+            return Err(to_js_sdk_error("InvalidInput", "order must not be empty"));
+        }
         let result = session
             .messages_reorder_pinned_dialogs(
                 im_protocol::protocol::MessagesReorderPinnedDialogsRequest {

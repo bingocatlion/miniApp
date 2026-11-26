@@ -2128,11 +2128,22 @@ impl AccountSession {
         Ok(response.result)
     }
 
+    /// Reports whether the authenticated connection supports clearing default-folder pins.
+    pub fn supports_clearing_pinned_dialogs(&self) -> bool {
+        self.rpc_transport
+            .has_negotiated_capability(im_protocol::wire2::control::MESSAGE_ENVELOPE_V2)
+    }
+
+    /// Reorders pins, allowing a forced empty order in the negotiated default folder.
     pub async fn messages_reorder_pinned_dialogs(
         &self,
         request: protocol::MessagesReorderPinnedDialogsRequest,
     ) -> Result<bool> {
-        if request.order.is_empty() {
+        if request.order.is_empty()
+            && !(request.force == Some(true)
+                && request.folder_id == 0
+                && self.supports_clearing_pinned_dialogs())
+        {
             return Err(SdkError::InternalError(
                 "messages.reorderPinnedDialogs order cannot be empty".into(),
             ));

@@ -180,6 +180,8 @@ Rust SDK 调用方可以在 `WireClientConfig.capabilities` 中提议 `MESSAGE_E
 
 `messages.reorderPinnedDialogs` 支持默认文件夹中的规范私聊。请求顺序去重，第一项获得最高位置。假设当前顺序为 `[11, 12]`，请求 `order=[12], force=false` 会得到 `[12, 11]`。用 `force=true` 请求 `[12]` 会取消 11 的置顶。向 RPC 发出强制空顺序会清空该账号的规范置顶。在待排序范围内只有旧会话时，继续使用旧路径。混合规范与旧会话的排序、请求将规范会话放入非默认文件夹均返回 409。
 
+认证连接协商到 `im.envelope.v2` 后，Rust `AccountSession::messages_reorder_pinned_dialogs` 接受 `MessagesReorderPinnedDialogsRequest { force: Some(true), folder_id: 0, order: vec![] }`。WASM 绑定可调用 `client.reorder_pinned_dialogs([], 0, true)`。其他空顺序仍会在 SDK 参数校验时被拒绝。
+
 重排在同一事务保存受影响的会话行、各自的 `DialogPinnedState` 和最后一个 `dialogs:0:pinned_order` 条目。顺序条目使用 `PinnedOrderState`，记录本次显式重排的规范会话 ID 列表。后续单次置顶和取消置顶以对应会话键的新 SEQ 表达。服务端在提交后按条目发布在线通知，SDK 从各会话键计算显示顺序，也能从差量恢复。
 
 SDK 接入方在 `UpdatesConfig.current_user_id` 中传入当前账号的协议用户 ID。协商 Wire2 v2 后，`SdkApi::get_dialog`、`get_dialog_by_id` 和 `get_dialogs_page` 用当前账号和设备的已提交状态生成本地私聊置顶视图。分页先按投影后的置顶顺序排序，再取 offset 和 limit。例如会话 11 比会话 12 更早更新，但用户 30 的设备收到会话 11 的置顶状态，第一页会先返回 11。取消置顶后，两条会话继续按更新日期排序。

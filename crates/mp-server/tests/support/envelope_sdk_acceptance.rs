@@ -16,7 +16,9 @@ use im_protocol::protocol::{
 use im_protocol::server::InMemoryServerStorage;
 use im_protocol::wire2::{self, control::MESSAGE_ENVELOPE_V2, PinnedServerKey};
 use mp_sdk_core::errors::SdkError;
-use mp_sdk_core::group_channel_session::{ProtocolClientRpcTransport, SessionRpcTransport};
+use mp_sdk_core::group_channel_session::{
+    AccountSession, ProtocolClientRpcTransport, SessionRpcTransport,
+};
 use mp_sdk_core::im_protocol_adapter::ProtocolClientRuntime;
 use mp_sdk_core::platform_adapter::TransportType;
 use mp_sdk_core::sdk_api::SdkApi;
@@ -851,11 +853,11 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         order: Vec::new(),
         ..reorder
     };
-    reopened
-        .rpc
-        .call_with_response(reorder_method, clear.encode_to_vec())
+    let account_session = AccountSession::from_runtime(RECIPIENT, &reopened.runtime);
+    assert!(account_session
+        .messages_reorder_pinned_dialogs(clear)
         .await
-        .unwrap();
+        .unwrap());
     assert_eq!(
         (db_pin_order(), second_order(), owner_order(), db_head()),
         (0, 0, 17, after_pins.seq + 10)

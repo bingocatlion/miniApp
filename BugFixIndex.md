@@ -129,3 +129,4 @@
 | 2026-11-26 | BF-20261126-53 | Wire2 规范私聊置顶缺少 SEQ | IM 私聊与状态队列 | 置顶只写旧对话仓储 | PG17 事务回滚、Wire2 实时推送与差量恢复 | [详情](docs/bugfix/BugFix-20261126-im-envelope-dialog-pin.md) |
 | 2026-11-26 | BF-20261126-54 | 已提交 Wire2 置顶未显示在会话列表 | SDK 会话与状态投影 | 分页和回调只使用旧会话字段 | Noise、SQLite 与 redb 验证置顶排序、范围隔离、差量取消和回调 | [详情](docs/bugfix/BugFix-20261126-sdk-wire2-dialog-pin-view.md) |
 | 2026-11-26 | BF-20261126-55 | Wire2 重排成功后规范私聊顺序仍为空 | IM 批量置顶和状态队列 | 重排处理器只更新旧对话表 | PG17 交换与回滚、Wire2 实时和差量列表 | [详情](docs/bugfix/BugFix-20261126-im-envelope-reorder-pins.md) |
+| 2026-11-26 | BF-20261126-56 | SDK 拦截 Wire2 清空全部置顶 | Rust 与 WASM SDK 重排入口 | 封装一律拒绝空顺序 | SDK 请求契约和 PG17 实际清空置顶 | [详情](docs/bugfix/BugFix-20261126-sdk-wire2-clear-pins.md) |

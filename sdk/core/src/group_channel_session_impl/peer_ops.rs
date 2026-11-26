@@ -538,6 +538,7 @@ mod tests {
     struct RecordingTransport {
         calls: Mutex<Vec<(i32, Vec<u8>)>>,
         response_bytes: Vec<u8>,
+        envelope_v2: bool,
     }
 
     impl RecordingTransport {
@@ -545,12 +546,17 @@ mod tests {
             Self {
                 calls: Mutex::new(Vec::new()),
                 response_bytes,
+                envelope_v2: false,
             }
         }
     }
 
     #[async_trait(?Send)]
     impl SessionRpcTransport for RecordingTransport {
+        fn has_negotiated_capability(&self, name: &str) -> bool {
+            self.envelope_v2 && name == im_protocol::wire2::control::MESSAGE_ENVELOPE_V2
+        }
+
         async fn call(&self, method_id: i32, payload: Vec<u8>) -> Result<i64> {
             #[cfg(target_arch = "wasm32")]
             info!("rpc.call start method_id={}", method_id);
@@ -3024,6 +3030,53 @@ mod tests {
             Some(protocol::input_peer::Kind::InputPeerChannel(channel))
                 if channel.channel_id == 66 && channel.access_hash == 7
         ));
+    }
+
+    /// Sends a forced empty order only on a negotiated Wire2 default folder.
+    #[tokio::test]
+    async fn should_send_empty_pin_order_when_forced_in_the_wire2_default_folder() {
+        for (envelope_v2, force, folder_id, accepted) in [
+            (true, Some(true), 0, true),
+            (true, Some(false), 0, false),
+            (true, None, 0, false),
+            (true, Some(true), 1, false),
+            (false, Some(true), 0, false),
+        ] {
+            // given
+            let transport = Arc::new(RecordingTransport {
+                envelope_v2,
+                ..RecordingTransport::new(
+                    protocol::MessagesReorderPinnedDialogsResponse { result: true }.encode_to_vec(),
+                )
+            });
+            let session = AccountSession::with_transport(42, transport.clone());
+            let request = protocol::MessagesReorderPinnedDialogsRequest {
+                force,
+                folder_id,
+                order: Vec::new(),
+            };
+
+            // when
+            let result = session.messages_reorder_pinned_dialogs(request.clone()).await;
+
+            // then
+            let calls = transport.calls.lock().unwrap();
+            if accepted {
+                assert!(result.unwrap());
+                let [(method, payload)] = calls.as_slice() else {
+                    panic!("expected exactly one reorder request");
+                };
+                assert_eq!(*method, API_METHOD_MESSAGES_REORDERPINNEDDIALOGS);
+                assert_eq!(
+                    protocol::MessagesReorderPinnedDialogsRequest::decode(payload.as_slice()).unwrap(),
+                    request
+                );
+            } else {
+                assert!(matches!(result, Err(SdkError::InternalError(ref reason))
+                    if reason == "messages.reorderPinnedDialogs order cannot be empty"));
+                assert!(calls.is_empty());
+            }
+        }
     }
 
     #[tokio::test]

@@ -1620,7 +1620,7 @@ impl MessagingClient {
         toggle_dialog_pin_promise(peer, pinned)
     }
 
-    /// Raw query helper for `messages.reorderPinnedDialogs`.
+    /// Reorders pinned dialogs. A forced empty order clears Wire2 pins in folder zero.
     #[wasm_bindgen]
     pub fn reorder_pinned_dialogs(
         &self,
