@@ -73,6 +73,7 @@ mod property_tests {
                     port,
                     debug_logging: debug,
                     updates_state_store_path: Some(isolated_updates_state_store_path()),
+                    wire2_envelope_hosts: Vec::new(),
                 }
             })
     }

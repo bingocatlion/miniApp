@@ -8,11 +8,10 @@ use im_protocol::client::{ClientConfig, WireClientConfig};
 use im_protocol::protocol::{
     message_content, message_envelope, ApiMethodId, ConversationKind, ConversationRef,
     MessageContent, MessageEnvelope, MessagesSendRequest, MessagesSendResponse, TextContent,
+    UpdatesGetStateResponse,
 };
 use im_protocol::server::InMemoryServerStorage;
-use im_protocol::wire2::{
-    self, control::MESSAGE_ENVELOPE_V2, DefaultAcceptPolicy, PinnedServerKey,
-};
+use im_protocol::wire2::{self, control::MESSAGE_ENVELOPE_V2, PinnedServerKey};
 use mp_sdk_core::group_channel_session::{ProtocolClientRpcTransport, SessionRpcTransport};
 use mp_sdk_core::im_protocol_adapter::ProtocolClientRuntime;
 use mp_sdk_core::platform_adapter::TransportType;
@@ -27,6 +26,7 @@ use mp_server::messaging::{
     protocol_storage::SharedServerStorage,
     push_bridge::ConnectionManagerPushBridge,
     updates_handlers::{UpdatesGetDifferenceHandler, UpdatesGetStateHandler},
+    wire2_auth::Wire2EnvelopeHost,
 };
 use mp_server::repository::diesel_impl::DieselAuthRefreshSessionRepository;
 use mp_server::repository::AuthSessionScope;
@@ -40,6 +40,8 @@ use tokio::sync::Notify;
 use tokio::time::timeout;
 use uuid::Uuid;
 
+const ENVELOPE_APP_REF: &str = "app_envelope_acceptance";
+
 /// Holds the SDK's authenticated main connection and the API using its receive loop.
 struct ConnectedSdk {
     runtime: ProtocolClientRuntime,
@@ -48,19 +50,26 @@ struct ConnectedSdk {
     store: Arc<RusqliteUpdatesStorage>,
 }
 
-/// Connects with a server-side persisted authorization and opens the SDK device store.
-async fn connect_sdk(
-    address: &str,
+/// Builds the Wire2 offer used by the SDK during enrollment and reconnection.
+fn wire_offer(
     pinned: PinnedServerKey,
-    scope: &AuthSessionScope,
+    app_ref: &str,
     private_key: [u8; 32],
     token: String,
-    path: &Path,
-) -> ConnectedSdk {
-    let mut wire = WireClientConfig::new(pinned, "app_envelope_acceptance");
+) -> WireClientConfig {
+    let mut wire = WireClientConfig::new(pinned, app_ref);
     wire.static_private_key = Some(private_key);
     wire.access_token = Some(token);
     wire.capabilities.push(MESSAGE_ENVELOPE_V2.into());
+    wire
+}
+
+/// Opens the SDK transport so the caller can assert the outcome of authentication.
+async fn open_wire_runtime(
+    address: &str,
+    app_id: i64,
+    wire: WireClientConfig,
+) -> ProtocolClientRuntime {
     let runtime = ProtocolClientRuntime::connect_with_client_config(
         TransportConfig {
             server_url: address.into(),
@@ -74,7 +83,21 @@ async fn connect_sdk(
     )
     .await
     .unwrap();
-    runtime.set_app_id(scope.app_id).unwrap();
+    runtime.set_app_id(app_id).unwrap();
+    runtime
+}
+
+/// Connects with a server-side persisted authorization and opens the SDK device store.
+async fn connect_sdk(
+    address: &str,
+    pinned: PinnedServerKey,
+    scope: &AuthSessionScope,
+    private_key: [u8; 32],
+    token: String,
+    path: &Path,
+) -> ConnectedSdk {
+    let wire = wire_offer(pinned, ENVELOPE_APP_REF, private_key, token);
+    let runtime = open_wire_runtime(address, scope.app_id, wire).await;
     runtime.client().start().await.unwrap();
     let rpc = Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime));
     assert!(rpc.has_negotiated_capability(MESSAGE_ENVELOPE_V2));
@@ -97,6 +120,22 @@ async fn connect_sdk(
         api,
         store,
     }
+}
+
+/// Reads the same RPC through the legacy projection after completing the Noise handshake.
+async fn expect_legacy_state(address: &str, app_id: i64, wire: WireClientConfig) {
+    let runtime = open_wire_runtime(address, app_id, wire).await;
+    runtime.client().start().await.unwrap();
+    let rpc = ProtocolClientRpcTransport::from_runtime(&runtime);
+    assert!(!rpc.has_negotiated_capability(MESSAGE_ENVELOPE_V2));
+    runtime.start_receive_loop();
+    let response = rpc
+        .call_with_response(ApiMethodId::ApiUpdatesGetstate as i32, Vec::new())
+        .await
+        .unwrap();
+    let response = UpdatesGetStateResponse::decode(response.as_slice()).unwrap();
+    assert!(response.result.is_some() && response.sync_state.is_none());
+    runtime.disconnect().await.unwrap();
 }
 
 #[derive(Default)]
@@ -205,21 +244,26 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
     let storage = Arc::new(SharedServerStorage::new(Arc::new(
         InMemoryServerStorage::new(),
     )));
-    let mut protocol = ProtocolServer::new_with_storage(ProtocolServerConfig::default(), storage)
-        .await
-        .unwrap();
+    let mut protocol = ProtocolServer::new_with_storage(
+        ProtocolServerConfig {
+            wire2_envelope_hosts: vec![Wire2EnvelopeHost {
+                app_ref: ENVELOPE_APP_REF.into(),
+                app_id,
+                tenant_id,
+            }],
+            ..Default::default()
+        },
+        storage,
+    )
+    .await
+    .unwrap();
     protocol.set_auth_service(Arc::new(
         AuthService::new().with_refresh_session_repository(refresh.clone()),
     ));
     protocol.set_device_profile_pool(im_pool.clone());
     let pinned = {
         let mut server = protocol.message_server().write().await;
-        let keys = server.key_manager();
-        keys.set_accept_policy(Arc::new(DefaultAcceptPolicy {
-            capabilities: vec![MESSAGE_ENVELOPE_V2.into()],
-            ..Default::default()
-        }));
-        let pinned = keys.pinned_key().unwrap();
+        let pinned = server.key_manager().pinned_key().unwrap();
         let mut registry = MethodRegistry::new(
             Arc::new(RateLimiter::new(RateLimitConfig::default())),
             Arc::new(GatewayAuditLogger::new()),
@@ -267,6 +311,29 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
     let recipient_scope = make_scope(RECIPIENT, recipient_key);
     let sender_token = issue_test_login(&refresh, &sender_scope).await;
     let recipient_token = issue_test_login(&refresh, &recipient_scope).await;
+    let other_app = app_id + 1;
+    pg_test_db::bind_test_apps(&fixture.pool, &[other_app]);
+    let other_scope = AuthSessionScope {
+        app_id: other_app,
+        auth_session_id: Uuid::now_v7(),
+        ..recipient_scope.clone()
+    };
+    let other_token = issue_test_login(&refresh, &other_scope).await;
+
+    let unlisted = wire_offer(pinned, "app_unlisted", recipient_key, other_token.clone());
+    expect_legacy_state(&address, other_app, unlisted).await;
+    let mismatch = wire_offer(pinned, ENVELOPE_APP_REF, recipient_key, other_token);
+    let mismatched = open_wire_runtime(&address, other_app, mismatch).await;
+    let error = mismatched.client().start().await.unwrap_err();
+    assert!(
+        error.to_string().contains("CREDENTIALS_REJECTED"),
+        "{error}"
+    );
+    mismatched.disconnect().await.unwrap();
+
+    let mut old = wire_offer(pinned, ENVELOPE_APP_REF, sender_key, sender_token.clone());
+    old.capabilities.clear();
+    expect_legacy_state(&address, app_id, old).await;
     let dir = tempfile::tempdir().unwrap();
     let recipient_path = dir.path().join("recipient.sqlite");
     let sender = connect_sdk(
@@ -381,4 +448,33 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
     );
     reopened.runtime.disconnect().await.unwrap();
     sender.runtime.disconnect().await.unwrap();
+
+    // Simulate restarting the node with the host removed from the startup allowlist.
+    let storage = Arc::new(SharedServerStorage::new(Arc::new(
+        InMemoryServerStorage::new(),
+    )));
+    let mut disabled = ProtocolServer::new_with_storage(ProtocolServerConfig::default(), storage)
+        .await
+        .unwrap();
+    disabled.set_auth_service(Arc::new(
+        AuthService::new().with_refresh_session_repository(refresh.clone()),
+    ));
+    let disabled_key = {
+        let mut message = disabled.message_server().write().await;
+        message
+            .rpc_server_mut()
+            .register_handler(Box::new(UpdatesGetStateHandler::new(
+                fixture.manager.clone(),
+            )));
+        message.key_manager().pinned_key().unwrap()
+    };
+    let disabled = start_socket_server(Arc::new(disabled)).await;
+    let disabled_url = disabled.url("/ws").replacen("http://", "ws://", 1);
+    let token = issue_test_login(&refresh, &recipient_scope).await;
+    expect_legacy_state(
+        &disabled_url,
+        app_id,
+        wire_offer(disabled_key, ENVELOPE_APP_REF, recipient_key, token),
+    )
+    .await;
 }

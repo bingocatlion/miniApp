@@ -64,6 +64,16 @@ pub trait SessionAuthenticator: Send + Sync {
         access_token: &'a str,
     ) -> AuthFuture<'a, AuthenticatedIdentity>;
 
+    /// Checks whether an authenticated identity may use the application named by a Noise channel.
+    fn verify_application_binding(
+        &self,
+        _app_ref: &str,
+        _identity: &AuthenticatedIdentity,
+        _envelope_v2: bool,
+    ) -> Result<(), Status> {
+        Ok(())
+    }
+
     /// Re-check that a resumed identity's authorization session is still active (default: accept).
     fn revalidate<'a>(&'a self, identity: &'a AuthenticatedIdentity) -> AuthFuture<'a, ()> {
         let _ = identity;
@@ -256,7 +266,7 @@ impl Wire2SessionAuth {
         }
         let mut rejection = None;
         if !auth.access_token.is_empty() {
-            match self.verify(facts, &auth.access_token).await {
+            match self.verify(facts, &auth.access_token, session).await {
                 Ok(identity) => {
                     let mut step = self.authenticated(facts, identity, session, Vec::new())?;
                     frames.extend(step.frames);
@@ -302,6 +312,8 @@ impl Wire2SessionAuth {
         if redeemed.gate.is_some() != session.has_capability(MESSAGE_ENVELOPE_V2) {
             return Err(ResumeRejection::BindingMismatch);
         }
+        self.verify_application_binding(facts, &redeemed.identity, session)
+            .map_err(|_| ResumeRejection::BindingMismatch)?;
         if matches!(
             redeemed.gate,
             Some(ResumeGate::Pending | ResumeGate::FileTransferOnly)
@@ -343,16 +355,33 @@ impl Wire2SessionAuth {
         }
     }
 
+    /// Verifies the credential and binds it to this Noise device and application.
     async fn verify(
         &self,
         facts: ChannelFacts<'_>,
         token: &str,
+        session: &SessionHandle,
     ) -> Result<AuthenticatedIdentity, Status> {
         let identity = self.authenticator.verify_access_token(token).await.inspect_err(|status| {
             tracing::info!(connection_id = facts.connection_id, reason = %status.safe_message, "access token rejected");
         })?;
         check_device_binding(identity.device_id, facts.client_static)?;
+        self.verify_application_binding(facts, &identity, session)?;
         Ok(identity)
+    }
+
+    /// Applies the gateway binding before any SESSION or resume replay is published.
+    fn verify_application_binding(
+        &self,
+        facts: ChannelFacts<'_>,
+        identity: &AuthenticatedIdentity,
+        session: &SessionHandle,
+    ) -> Result<(), Status> {
+        self.authenticator.verify_application_binding(
+            facts.app_ref,
+            identity,
+            session.has_capability(MESSAGE_ENVELOPE_V2),
+        )
     }
 
     fn authenticated_body(
@@ -414,7 +443,7 @@ impl Wire2SessionAuth {
         current: Option<&AuthenticatedIdentity>,
         session: &SessionHandle,
     ) -> WireResult<AuthStep> {
-        let identity = match self.verify(facts, &request.access_token).await {
+        let identity = match self.verify(facts, &request.access_token, session).await {
             Ok(identity) => identity,
             Err(status) => {
                 let frames = session.seal(&authenticate_error_message(wire_request_id, &status))?;
@@ -542,6 +571,7 @@ mod tests {
         ServerEndpoint, ServerEvent, TransportKind, WireMessage,
     };
     use prost::Message as _;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     const SERVER: [u8; 32] = [0x61; 32];
     const CLIENT: [u8; 32] = [0x62; 32];
@@ -551,6 +581,7 @@ mod tests {
     /// TEST-ONLY authenticator: `tok:<user>:<device>` tokens; `revoked` user ids fail revalidation.
     struct FakeTokens {
         revoked: Vec<i64>,
+        allow_application: Option<Arc<AtomicBool>>,
     }
 
     impl SessionAuthenticator for FakeTokens {
@@ -586,10 +617,31 @@ mod tests {
                 }
             })
         }
+
+        /// Allows this fixture to simulate a host being rebound while a device is detached.
+        fn verify_application_binding(
+            &self,
+            _app_ref: &str,
+            _identity: &AuthenticatedIdentity,
+            envelope_v2: bool,
+        ) -> Result<(), Status> {
+            if envelope_v2
+                && self
+                    .allow_application
+                    .as_ref()
+                    .is_some_and(|allowed| !allowed.load(Ordering::SeqCst))
+            {
+                return Err(credentials_rejected());
+            }
+            Ok(())
+        }
     }
 
     fn orchestrator(revoked: Vec<i64>) -> Wire2SessionAuth {
-        Wire2SessionAuth::new(Arc::new(FakeTokens { revoked }))
+        Wire2SessionAuth::new(Arc::new(FakeTokens {
+            revoked,
+            allow_application: None,
+        }))
     }
 
     fn token_for(user: i64, key: &[u8; 32]) -> String {
@@ -914,6 +966,78 @@ mod tests {
             assert_eq!(states[1].0, session_state::AUTHENTICATED);
             assert_eq!(states.len(), 2);
         }
+    }
+
+    /// Rechecks the application before releasing resumed traffic or accepting deferred credentials.
+    #[tokio::test]
+    async fn rejects_resume_and_deferred_auth_after_the_host_binding_changes() {
+        let allowed = Arc::new(AtomicBool::new(true));
+        let orchestrator = Wire2SessionAuth::new(Arc::new(FakeTokens {
+            revoked: Vec::new(),
+            allow_application: Some(allowed.clone()),
+        }));
+        let access_token = token_for(42, &CLIENT);
+        let capabilities = vec![MESSAGE_ENVELOPE_V2.to_owned()];
+        let (mut client, session, auth, key) = connect_with_capabilities(
+            CLIENT,
+            ClientAuth {
+                access_token: access_token.clone(),
+                ..Default::default()
+            },
+            capabilities.clone(),
+        );
+        let established = orchestrator
+            .on_established(facts("old", &key), &auth, &session)
+            .await
+            .unwrap();
+        let resume_token = sessions(&open_all(&mut client, &established.frames))[0]
+            .1
+            .resume_token
+            .clone();
+        assert!(orchestrator.detach_with_gate("old", &session, ResumeGate::FileTransferOnly));
+
+        allowed.store(false, Ordering::SeqCst);
+        let (mut client, session, auth, key) = connect_with_capabilities(
+            CLIENT,
+            ClientAuth {
+                resume_token,
+                ..Default::default()
+            },
+            capabilities,
+        );
+        let rejected = orchestrator
+            .on_established(facts("new", &key), &auth, &session)
+            .await
+            .unwrap();
+        assert!(rejected.identity.is_none());
+        let states = sessions(&open_all(&mut client, &rejected.frames));
+        assert_eq!(states.len(), 2);
+        assert_eq!(states[0].0, session_state::RESUME_REJECTED);
+        assert_eq!(
+            states[0].1.reason.as_ref().unwrap().safe_message,
+            "RESUME_BINDING_MISMATCH"
+        );
+        assert_eq!(states[1].0, session_state::PENDING_AUTH);
+
+        let deferred = orchestrator
+            .on_authenticate_request(
+                facts("new", &key),
+                1,
+                &AuthenticateRequest {
+                    access_token,
+                    ..Default::default()
+                },
+                None,
+                &session,
+            )
+            .await
+            .unwrap();
+        assert!(deferred.identity.is_none());
+        assert_eq!(
+            deferred.rejection.unwrap().safe_message,
+            credentials_rejected().safe_message
+        );
+        assert!(!session.session.lock().is_authenticated());
     }
 
     #[tokio::test]

@@ -255,7 +255,13 @@ RPC 处理器通过 `RpcContext::delivered_inbox_qts` 读取当前主连接的�
 
 客户端和服务端通过当前连接的 `SessionHandle::has_capability` 查询 wire2 握手选中的能力。默认策略取客户端提出的能力和服务端支持能力的交集。重新建立连接时，以本次握手的选择为准。
 
-信封 v2 的 wire2 能力名为 `im.envelope.v2`。服务端从实际加密连接登记这一选择，绑定认证会话后通过 `RpcContext::message_envelope_v2` 提供给处理器。同一设备的其他连接各自读取本次握手结果。宿主能力投放和续拉确认按 F5 9.3、9.5 继续实现。
+信封 v2 的 wire2 能力名为 `im.envelope.v2`。节点启动时读取 `MP_WIRE2_ENVELOPE_V2_HOSTS` 的 JSON 数组，缺省为空。每项使用 Wire2 握手的精确 `app_ref`、由宿主开通分配的协议 `app_id` 和拥有该绑定的 `tenant_id`。例如协议 app 91 的 SDK 使用 `app_demo_sandbox` 发起握手并提议信封能力时，节点可使用以下配置。
+
+```sh
+export MP_WIRE2_ENVELOPE_V2_HOSTS='[{"app_ref":"app_demo_sandbox","app_id":91,"tenant_id":"00000000-0000-0000-0000-000000000001"}]'
+```
+
+初始凭据、延迟认证和恢复都要求 v2 连接的认证租户及协议 app 与启用项相符，匹配失败的连接无法使用该信封能力完成认证。已认证连接通过 `RpcContext::message_envelope_v2` 提供本次协商结果。同一宿主的旧客户端和列表之外的宿主继续走旧版 RPC。移除对应项并重启节点后，该宿主的新连接恢复旧版协商。原 v2 恢复令牌与新模式不符时，客户端重新用访问凭据登录。宿主切换时已有消息缓存兼容性和设备队列确认由 F5 继续验收。
 
 ## 7a. 会话生命周期
 

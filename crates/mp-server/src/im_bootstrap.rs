@@ -25,6 +25,17 @@ use crate::services::message_auth::MessageAuthService;
 use crate::services::user::UserIdAllocator;
 use crate::services::FileService;
 
+/// Parses the deployment's optional Wire2 v2 host allowlist before starting IM.
+fn wire2_envelope_hosts() -> Result<Vec<crate::messaging::wire2_auth::Wire2EnvelopeHost>, String> {
+    const VARIABLE: &str = "MP_WIRE2_ENVELOPE_V2_HOSTS";
+    let raw = match env::var(VARIABLE) {
+        Ok(raw) => raw,
+        Err(env::VarError::NotPresent) => return Ok(Vec::new()),
+        Err(error) => return Err(format!("{VARIABLE}: {error}")),
+    };
+    serde_json::from_str(&raw).map_err(|error| format!("{VARIABLE}: {error}"))
+}
+
 /// IM services shared with the HTTP app and the shutdown sequence.
 pub struct ImRuntime {
     pub connection_manager: Arc<ConnectionManager>,
@@ -112,6 +123,8 @@ pub async fn bootstrap_im(
             .parse()
             .unwrap_or(false),
         updates_state_store_path: env::var("UPDATES_STATE_STORE_PATH").ok(),
+        wire2_envelope_hosts: wire2_envelope_hosts()
+            .expect("Invalid IM envelope host configuration"),
     };
 
     let router_config = MessageRouterConfig::default();

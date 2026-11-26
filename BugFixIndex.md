@@ -123,3 +123,4 @@
 | 2026-11-26 | BF-20261126-47 | Wire2 v2 明文私聊批量发送返回 501 | IM 网关、发送与 PTS | 网关目录有方法号，服务端缺少持久事务处理器 | Noise、受限 PG17、批次回放、宿主隔离、双方 PTS 及故障回滚 | [详情](docs/bugfix/BugFix-20261126-im-v2-plain-dm-send.md) |
 | 2026-11-26 | BF-20261126-48 | SDK 拒绝含 v2 文本私聊信封的差量页 | SDK Wire2 补拉 | 普通差量校验只接受 `new_messages` 投影 | Noise、SQLite、64 位信封位置、混合分片、重放及回滚 | [详情](docs/bugfix/BugFix-20261126-sdk-wire2-canonical-difference.md) |
 | 2026-11-26 | BF-20261126-49 | 受限 IM 角色无法保存设备在线状态 | Wire2 连接和设备资料 | 登录路径运行建表语句，旧账号查询也缺少宿主租户上下文 | 真实 Noise、受限 PG17、宿主账号上线与重连 | [详情](docs/bugfix/BugFix-20261126-im-device-presence-rls.md) |
+| 2026-11-26 | BF-20261126-50 | 生产 Wire2 握手缺少宿主 v2 能力投放 | IM 网关和会话认证 | 默认协商未读取宿主配置，凭据验证缺少协商应用绑定 | Noise、PG17、新旧客户端及会话恢复 | [详情](docs/bugfix/BugFix-20261126-wire2-envelope-host-rollout.md) |

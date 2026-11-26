@@ -402,6 +402,9 @@ pub struct ProtocolServerConfig {
 
     /// Optional KV store path for updates state persistence
     pub updates_state_store_path: Option<String>,
+
+    /// Host scopes permitted to negotiate message envelope v2 on this node.
+    pub wire2_envelope_hosts: Vec<super::wire2_auth::Wire2EnvelopeHost>,
 }
 
 impl Default for ProtocolServerConfig {
@@ -413,6 +416,7 @@ impl Default for ProtocolServerConfig {
             port: 8081, // Different from main HTTP server port
             debug_logging: false,
             updates_state_store_path: None,
+            wire2_envelope_hosts: Vec::new(),
         }
     }
 }
@@ -598,6 +602,9 @@ impl ProtocolServer {
 
         // Create the underlying MessageServer
         let message_server = MessageServer::new(storage.clone(), server_config);
+        let mut wire2_gateway = super::wire2_auth::Wire2Gateway::default();
+        wire2_gateway
+            .install_envelope_policy(&config.wire2_envelope_hosts, message_server.key_manager())?;
         let message_server = Arc::new(RwLock::new(message_server));
 
         // Create security isolation manager
@@ -666,7 +673,7 @@ impl ProtocolServer {
             connection_manager: None,
             message_auth_service: None,
             auth_service: None,
-            wire2_gateway: Default::default(),
+            wire2_gateway,
             account_security_service: None,
             auth_session_outbox_dispatcher: None,
             auth_session_outbox_worker_started: Arc::new(parking_lot::Mutex::new(false)),
