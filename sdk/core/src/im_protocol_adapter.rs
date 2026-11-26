@@ -195,6 +195,7 @@ pub struct ProtocolClientRuntime {
     account_wakeup_handler: watch::Sender<Option<Weak<dyn AccountWakeupHandler>>>,
     dialog_snapshot_wakeup: Arc<Notify>,
     inbox_confirmation_wakeup: Arc<Notify>,
+    inbox_gap_wakeup: Arc<Notify>,
     envelope_pushes: Arc<Mutex<mpsc::Receiver<AccountPush>>>,
     envelope_push_overflow: Arc<AtomicBool>,
 }
@@ -211,10 +212,18 @@ pub trait AccountWakeupHandler: Send + Sync {
     /// Confirms a pending device inbox batch when its interval elapses.
     async fn continue_inbox_confirmation(&self) {}
 
+    /// Fills a persistent device inbox gap after its hold interval.
+    async fn fill_inbox_gap(&self) {}
+
     /// Applies a typed direct push or repairs the cursor from the server difference.
     async fn apply_envelope_push(&self, _scope: &EnvelopeSyncScope, _updates: &UkUpdates) {
         self.catch_up().await;
     }
+}
+
+enum InboxTask {
+    Confirm,
+    FillGap,
 }
 
 /// Moves typed account packets out of the wire reader without waiting on storage.
@@ -324,6 +333,7 @@ impl ProtocolClientRuntime {
             account_wakeup_handler,
             dialog_snapshot_wakeup: Arc::new(Notify::new()),
             inbox_confirmation_wakeup: Arc::new(Notify::new()),
+            inbox_gap_wakeup: Arc::new(Notify::new()),
             envelope_pushes: Arc::new(Mutex::new(push_receiver)),
             envelope_push_overflow,
         })
@@ -421,6 +431,11 @@ impl ProtocolClientRuntime {
         Arc::clone(&self.inbox_confirmation_wakeup)
     }
 
+    /// Provides the device gap signal without delaying account push delivery.
+    pub(crate) fn inbox_gap_wakeup(&self) -> Arc<Notify> {
+        Arc::clone(&self.inbox_gap_wakeup)
+    }
+
     /// Polls the wire reader and SDK catch-up together on the runtime's local executor.
     async fn receive_with_account_sync(&self) {
         tokio::select! {
@@ -431,7 +446,8 @@ impl ProtocolClientRuntime {
             }
             () = self.drive_account_sync() => {}
             () = self.drive_dialog_snapshots() => {}
-            () = self.drive_inbox_confirmations() => {}
+            () = self.drive_inbox_task(&self.inbox_confirmation_wakeup, InboxTask::Confirm) => {}
+            () = self.drive_inbox_task(&self.inbox_gap_wakeup, InboxTask::FillGap) => {}
         }
     }
 
@@ -454,11 +470,11 @@ impl ProtocolClientRuntime {
         }
     }
 
-    /// Waits for the inbox deadline while the wire reader continues to handle frames.
-    async fn drive_inbox_confirmations(&self) {
+    /// Drives one inbox task while the wire reader and account queue continue to handle frames.
+    async fn drive_inbox_task(&self, wakeup: &Notify, task: InboxTask) {
         let mut registration = self.account_wakeup_handler.subscribe();
         loop {
-            self.inbox_confirmation_wakeup.notified().await;
+            wakeup.notified().await;
             let handler = registration
                 .borrow_and_update()
                 .as_ref()
@@ -467,7 +483,12 @@ impl ProtocolClientRuntime {
                 tokio::select! {
                     biased;
                     _ = registration.changed() => {}
-                    () = handler.continue_inbox_confirmation() => {}
+                    () = async {
+                        match task {
+                            InboxTask::Confirm => handler.continue_inbox_confirmation().await,
+                            InboxTask::FillGap => handler.fill_inbox_gap().await,
+                        }
+                    } => {}
                 }
             }
         }

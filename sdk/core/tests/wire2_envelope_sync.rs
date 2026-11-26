@@ -69,6 +69,7 @@ enum FixturePage {
     DeviceInboxTimedAck { reject_first: bool },
     DeviceInboxDeliveryGuard { reject_retry: bool },
     DeviceInboxLivePush { fail_commit: bool },
+    DeviceInboxLiveGap,
     ProtectedCanonicalDifference,
     MixedSlice,
     InvalidCanonicalDifference,
@@ -462,6 +463,7 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
         page,
         FixturePage::Resumed
             | FixturePage::DeviceInboxLivePush { .. }
+            | FixturePage::DeviceInboxLiveGap
             | FixturePage::DialogSnapshot
             | FixturePage::DialogSnapshotAuto
             | FixturePage::DialogSnapshotResume
@@ -864,32 +866,55 @@ async fn serve_ws_with_continuation(
                         needs_baseline =
                             matches!(page, FixturePage::Reauthorized) && !established_baseline;
                     } else if method_id == ApiMethodId::ApiMessagesGetInbox as i32 {
-                        let FixturePage::DeviceInboxDeliveryGuard { reject_retry } = page else {
-                            panic!("unexpected inbox read");
-                        };
                         inbox_reads += 1;
-                        assert_eq!((inbox_reads, inbox_ack_requests), (1, 1));
                         let request =
                             MessagesGetInboxRequest::decode(request.params.as_slice()).unwrap();
-                        assert_eq!(request.after_qts, baseline.qts);
-                        let covered_qts = baseline.qts + if reject_retry { 5 } else { 3 };
-                        inbox_read = Some(MessagesGetInboxResponse {
-                            entries: vec![fixture_device_update(baseline.qts + 3)],
-                            covered_qts,
-                            head_qts: baseline.qts + 5,
-                            has_more: covered_qts < baseline.qts + 5,
-                            key_counts: None,
+                        inbox_read = Some(match page {
+                            FixturePage::DeviceInboxDeliveryGuard { reject_retry } => {
+                                assert_eq!((inbox_reads, inbox_ack_requests), (1, 1));
+                                assert_eq!(request.after_qts, baseline.qts);
+                                let covered_qts = baseline.qts + if reject_retry { 5 } else { 3 };
+                                MessagesGetInboxResponse {
+                                    entries: vec![fixture_device_update(baseline.qts + 3)],
+                                    covered_qts,
+                                    head_qts: baseline.qts + 5,
+                                    has_more: covered_qts < baseline.qts + 5,
+                                    key_counts: None,
+                                }
+                            }
+                            FixturePage::DeviceInboxLiveGap => {
+                                assert!((1..=2).contains(&inbox_reads));
+                                assert_eq!(inbox_ack_requests, 0);
+                                let after = baseline.qts + 2 * (inbox_reads - 1);
+                                assert_eq!(request.after_qts, after);
+                                if inbox_reads == 1 {
+                                    let (requested, respond) = continuation.as_ref().unwrap();
+                                    requested.notify_one();
+                                    respond.notified().await;
+                                }
+                                MessagesGetInboxResponse {
+                                    entries: vec![fixture_device_update(after + 2)],
+                                    covered_qts: after + 2,
+                                    head_qts: baseline.qts + 4,
+                                    has_more: inbox_reads == 1,
+                                    key_counts: None,
+                                }
+                            }
+                            _ => panic!("unexpected inbox read"),
                         });
                     } else if method_id == ApiMethodId::ApiMessagesAckInbox as i32 {
                         inbox_ack_requests += 1;
                         let ack =
                             MessagesAckInboxRequest::decode(request.params.as_slice()).unwrap();
-                        let expected_coverage =
-                            if matches!(page, FixturePage::DeviceInboxLivePush { .. }) {
-                                baseline.qts
-                            } else {
-                                baseline.qts + 4
-                            };
+                        let expected_coverage = if matches!(
+                            page,
+                            FixturePage::DeviceInboxLivePush { .. }
+                                | FixturePage::DeviceInboxLiveGap
+                        ) {
+                            baseline.qts
+                        } else {
+                            baseline.qts + 4
+                        };
                         assert_eq!(last_sync_state.qts, expected_coverage);
                         let failure = match page {
                             FixturePage::DeviceInboxAck { reject } => {
@@ -921,6 +946,14 @@ async fn serve_ws_with_continuation(
                             FixturePage::DeviceInboxLivePush { fail_commit: false } => {
                                 assert_eq!((difference_requests, inbox_ack_requests), (1, 1));
                                 assert_eq!(ack.max_qts, baseline.qts + 2);
+                                None
+                            }
+                            FixturePage::DeviceInboxLiveGap => {
+                                assert_eq!(
+                                    (difference_requests, inbox_reads, inbox_ack_requests),
+                                    (1, 2, 1)
+                                );
+                                assert_eq!(ack.max_qts, baseline.qts + 4);
                                 None
                             }
                             _ => panic!("unexpected inbox acknowledgment"),
@@ -1138,7 +1171,11 @@ async fn serve_ws_with_continuation(
                             .unwrap();
                     }
                     if method_id == ApiMethodId::ApiUpdatesGetdifference as i32
-                        && matches!(page, FixturePage::DeviceInboxLivePush { .. })
+                        && matches!(
+                            page,
+                            FixturePage::DeviceInboxLivePush { .. }
+                                | FixturePage::DeviceInboxLiveGap
+                        )
                     {
                         let (recovery, send_pushes) =
                             continuation.as_ref().expect("live inbox fixture");
@@ -1147,14 +1184,22 @@ async fn serve_ws_with_continuation(
                             continue;
                         }
                         send_pushes.notified().await;
-                        for packet in [
-                            account_push(vec![device_inbox_push_update(baseline.qts + 1)]),
-                            account_push(vec![device_inbox_push_update(baseline.qts + 1)]),
-                            account_push(vec![
-                                device_inbox_push_update(baseline.qts + 2),
+                        let packets = if matches!(page, FixturePage::DeviceInboxLiveGap) {
+                            vec![account_push(vec![
+                                device_inbox_push_update(baseline.qts + 4),
                                 plain_dm_update(baseline.pts + 1),
-                            ]),
-                        ] {
+                            ])]
+                        } else {
+                            vec![
+                                account_push(vec![device_inbox_push_update(baseline.qts + 1)]),
+                                account_push(vec![device_inbox_push_update(baseline.qts + 1)]),
+                                account_push(vec![
+                                    device_inbox_push_update(baseline.qts + 2),
+                                    plain_dm_update(baseline.pts + 1),
+                                ]),
+                            ]
+                        };
+                        for packet in packets {
                             for outgoing in session.seal(&packet).unwrap() {
                                 socket
                                     .send(WsMessage::Binary(outgoing.into()))
@@ -3197,6 +3242,85 @@ async fn check_live_inbox_packets(fail_commit: bool) {
             .await
             .unwrap(),
         !fail_commit
+    );
+    runtime.disconnect().await.unwrap();
+    server.abort();
+}
+
+/// Fills a held device gap with inbox pages while applying the packet's PTS immediately.
+#[tokio::test]
+async fn should_fetch_only_the_wire2_device_inbox_after_a_live_gap() {
+    let baseline = wide_baseline();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (tx, first_difference) = oneshot::channel();
+    let advance_fixture = Arc::new(Notify::new());
+    let inbox_requested = Arc::new(Notify::new());
+    let server = tokio::spawn(serve_ws_with_continuation(
+        listener,
+        true,
+        FixturePage::DeviceInboxLiveGap,
+        baseline.clone(),
+        tx,
+        Some((inbox_requested.clone(), advance_fixture.clone())),
+    ));
+    let runtime = connect_fixture_client(url, DEVICE_KEY).await;
+    let storage = Arc::new(RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap());
+    let rpc = Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime));
+    let scope = rpc.envelope_sync_scope().unwrap();
+    let api = SdkApi::with_updates_runtime(
+        storage.clone(),
+        rpc,
+        &UpdatesConfig {
+            gap_wait_timeout_ms: 120,
+            qts_confirm_batch_size: 4,
+            qts_confirm_interval_secs: 10,
+            ..Default::default()
+        },
+    )
+    .with_app_id(91);
+    runtime.start_receive_loop();
+    api.trigger_updates_sync_once().await.unwrap();
+    assert_eq!(
+        first_difference.await.unwrap().from_state,
+        Some(baseline.clone())
+    );
+    let pushed_at = std::time::Instant::now();
+    advance_fixture.notify_one();
+
+    tokio::time::timeout(Duration::from_secs(3), inbox_requested.notified())
+        .await
+        .expect("a live device gap must request messages.getInbox");
+    assert!(pushed_at.elapsed() >= Duration::from_millis(120));
+    assert!(storage
+        .message_exists(1, 3301, WIDE_CONVERSATION_SEQ)
+        .await
+        .unwrap());
+    let pending = storage
+        .get_envelope_sync_state(&scope)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((pending.pts, pending.qts), (baseline.pts + 1, baseline.qts));
+    advance_fixture.notify_one();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if storage.get_envelope_acked_qts(&scope).await.unwrap() == Some(baseline.qts + 4) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+    })
+    .await
+    .expect("both committed pages and covered holes must count towards confirmation");
+    let committed = storage
+        .get_envelope_sync_state(&scope)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (committed.pts, committed.qts),
+        (baseline.pts + 1, baseline.qts + 4)
     );
     runtime.disconnect().await.unwrap();
     server.abort();

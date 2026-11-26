@@ -391,12 +391,52 @@ async fn check_wire2_inbox_confirmation(
     assert!(
         matches!(premature, SdkError::Api { code: 400, message } if message.ends_with("QTS_ACK_BEYOND_DELIVERED"))
     );
+    push_device_update(message_server, scope, push_qts).await;
+    expect_local_inbox_confirmation(sdk, push_qts).await;
+    let before_gap = sdk
+        .store
+        .get_envelope_sync_state(&local_scope)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(before_gap.qts, push_qts);
+
+    // A missing position in the live queue is covered by the real inbox read.
+    let gap_head = push_qts + 2;
+    add_entries(push_qts + 1, gap_head);
+    push_device_update(message_server, scope, gap_head).await;
+    expect_local_inbox_confirmation(sdk, gap_head).await;
+    let after_gap = sdk
+        .store
+        .get_envelope_sync_state(&local_scope)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (after_gap.pts, after_gap.seq, after_gap.qts),
+        (before_gap.pts, before_gap.seq, gap_head)
+    );
+    assert_eq!(
+        fixture.count(&format!(
+            "SELECT acked_qts AS n FROM ab_im.im_device_qts WHERE tenant_id = '{tenant_id}'
+         AND app_id = {app_id} AND user_id = {user_id} AND device_id = {device_id}"
+        )),
+        gap_head
+    );
+}
+
+/// Sends a persisted device entry through the production Wire2 routing path.
+async fn push_device_update(
+    message_server: &RwLock<MessageServer<SharedServerStorage>>,
+    scope: &AuthSessionScope,
+    qts: i64,
+) {
     let push = UkUpdates {
         kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
             updates: vec![UkUpdate {
                 kind: Some(uk_update::Kind::UpdateQts(UpdateQtsCtor {
                     entry: Some(QtsEntry {
-                        qts: push_qts,
+                        qts,
                         date_ms: 1730000000000,
                         kind: Some(qts_entry::Kind::DeviceUpdate(DeviceUpdate {
                             r#type: "device.future".into(),
@@ -411,26 +451,14 @@ async fn check_wire2_inbox_confirmation(
     message_server
         .read()
         .await
-        .send_update_to_device_for_app_with_msg_id(user_id, app_id, device_id, push)
+        .send_update_to_device_for_app_with_msg_id(
+            scope.user_id,
+            scope.app_id,
+            scope.device_id,
+            push,
+        )
         .await
         .unwrap();
-    expect_local_inbox_confirmation(sdk, push_qts).await;
-    assert_eq!(
-        sdk.store
-            .get_envelope_sync_state(&local_scope)
-            .await
-            .unwrap()
-            .unwrap()
-            .qts,
-        push_qts
-    );
-    assert_eq!(
-        fixture.count(&format!(
-            "SELECT acked_qts AS n FROM ab_im.im_device_qts WHERE tenant_id = '{tenant_id}'
-         AND app_id = {app_id} AND user_id = {user_id} AND device_id = {device_id}"
-        )),
-        push_qts
-    );
 }
 
 /// Waits for the SDK to persist the server's confirmation in the current device store.

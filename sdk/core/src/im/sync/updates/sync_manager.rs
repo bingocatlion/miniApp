@@ -162,6 +162,14 @@ struct LiveInboxLink {
     link: Arc<futures::lock::Mutex<()>>,
 }
 
+/// The first hold deadline and highest uncovered device PUSH on one link.
+struct PendingInboxGap {
+    scope: EnvelopeSyncScope,
+    session: SessionHandle,
+    target_qts: i64,
+    due_at: Instant,
+}
+
 /// Remembers delivery guard failures for one link without retaining its session keys.
 struct InboxDeliveryRejection {
     link: Arc<futures::lock::Mutex<()>>,
@@ -206,6 +214,9 @@ pub struct UpdatesSyncManager {
 
     /// The authenticated link whose baseline and first difference are committed.
     live_inbox_link: Mutex<Option<LiveInboxLink>>,
+
+    /// Coalesces live QTS gaps on the authenticated device without blocking PTS or SEQ.
+    pending_inbox_gap: Mutex<Option<PendingInboxGap>>,
 
     /// 是否正在执行 TooLong 重建
     is_rebuilding: Arc<AtomicBool>,
@@ -267,6 +278,30 @@ impl AccountWakeupHandler for UpdatesSyncManager {
             self.defer_inbox_confirmation(pending);
         } else {
             self.confirm_or_retry_inbox(pending).await;
+        }
+    }
+
+    /// Performs the device-only recovery after the hold expires if the gap remains open.
+    async fn fill_inbox_gap(&self) {
+        let Some(due_at) = self.pending_inbox_gap.lock().as_ref().map(|gap| gap.due_at) else {
+            return;
+        };
+        crate::time::sleep(due_at.saturating_duration_since(Instant::now())).await;
+        let Some(mut pending) = self.pending_inbox_gap.lock().take() else {
+            return;
+        };
+        if pending.due_at > Instant::now() {
+            self.schedule_inbox_gap(pending);
+            return;
+        }
+        match self.read_live_inbox(&pending).await {
+            Ok(Some(head)) => {
+                pending.target_qts = head;
+                pending.due_at = Instant::now();
+                self.schedule_inbox_gap(pending);
+            }
+            Ok(None) => {}
+            Err(error) => warn!(%error, "could not fill the Wire2 device inbox gap"),
         }
     }
 
@@ -348,6 +383,7 @@ impl UpdatesSyncManager {
             pending_inbox_confirmation: Mutex::new(None),
             inbox_delivery_rejection: Mutex::new(None),
             live_inbox_link: Mutex::new(None),
+            pending_inbox_gap: Mutex::new(None),
             is_rebuilding: Arc::new(AtomicBool::new(false)),
             pending_queue: Arc::new(Mutex::new(PendingUpdateQueue::with_limit(
                 config.max_pending_updates,
@@ -423,6 +459,7 @@ impl UpdatesSyncManager {
             if state != ConnectionState::Authenticated {
                 *self.dialog_continuation_scope.lock() = None;
                 *self.live_inbox_link.lock() = None;
+                *self.pending_inbox_gap.lock() = None;
             }
         }
         self.emit_update(SdkUpdate::ConnectionStateChanged {
@@ -1580,6 +1617,132 @@ impl UpdatesSyncManager {
         Ok(page)
     }
 
+    /// Records the earliest deadline while keeping the highest requested coverage on this link.
+    fn schedule_inbox_gap(&self, mut gap: PendingInboxGap) {
+        if !self.is_live_inbox_link(&gap.scope, &gap.session) {
+            return;
+        }
+        let mut pending = self.pending_inbox_gap.lock();
+        if let Some(previous) = pending.as_ref().filter(|previous| {
+            previous.scope == gap.scope
+                && Arc::ptr_eq(&previous.session.send_lock, &gap.session.send_lock)
+        }) {
+            gap.due_at = gap.due_at.min(previous.due_at);
+            gap.target_qts = gap.target_qts.max(previous.target_qts);
+        }
+        debug!(
+            target_qts = gap.target_qts,
+            "holding Wire2 device inbox gap"
+        );
+        *pending = Some(gap);
+        drop(pending);
+        self.rpc.schedule_inbox_gap();
+    }
+
+    /// Verifies that this connection has already completed its first account difference.
+    fn is_live_inbox_link(&self, scope: &EnvelopeSyncScope, session: &SessionHandle) -> bool {
+        self.is_inbox_session_current(session)
+            && self.live_inbox_link.lock().as_ref().is_some_and(|live| {
+                live.scope == *scope && Arc::ptr_eq(&live.link, &session.send_lock)
+            })
+    }
+
+    /// Uses the current applied QTS for a live device read, unless the gap has already closed.
+    async fn read_live_inbox(&self, gap: &PendingInboxGap) -> Result<Option<i64>, SdkError> {
+        let _run = self.difference_run.lock().await;
+        let mut after_qts = {
+            let _commit = self.account_commit.lock().await;
+            if !self.is_live_inbox_link(&gap.scope, &gap.session) {
+                return Ok(None);
+            }
+            self.check_transport_scope(Some(&gap.scope))?;
+            self.state_machine.lock().state().qts
+        };
+        if after_qts >= gap.target_qts {
+            return Ok(None);
+        }
+
+        let mut head = gap.target_qts;
+        for _ in 0..self.config.max_difference_recursion.max(1) {
+            let page = self
+                .request_wire2_inbox_page(&gap.scope, &gap.session, after_qts)
+                .await?;
+            self.commit_live_inbox_page(gap, &page).await?;
+            if !page.has_more {
+                return Ok(None);
+            }
+            after_qts = page.covered_qts;
+            head = page.head_qts.max(head);
+        }
+        Ok(Some(head))
+    }
+
+    /// Commits the newly covered prefix and preserves the account queues' current positions.
+    async fn commit_live_inbox_page(
+        &self,
+        gap: &PendingInboxGap,
+        page: &MessagesGetInboxResponse,
+    ) -> Result<(), SdkError> {
+        let account_commit = self.account_commit.lock().await;
+        self.check_transport_scope(Some(&gap.scope))?;
+        if !self.is_live_inbox_link(&gap.scope, &gap.session) {
+            return Err(SdkError::NotConnected("Wire2 inbox link changed".into()));
+        }
+        let before = self.state_machine.lock().state();
+        if page.covered_qts <= before.qts {
+            return Ok(());
+        }
+        let first_new = page
+            .entries
+            .partition_point(|entry| entry.qts <= before.qts);
+        let items = envelope_sync::inbox_confirmation_count(
+            &page.entries[first_new..],
+            before.qts,
+            page.covered_qts,
+            before.qts,
+        )
+        .ok_or_else(|| SdkError::Serialization("unsupported Wire2 device inbox entry".into()))?;
+        let cursor = UpdatesStateSnapshot {
+            qts: page.covered_qts,
+            ..before
+        };
+        let mut batch = EnvelopePushBatch {
+            account_updates: &[],
+            state_entries: &[],
+            scope: &gap.scope,
+            owner_id: None,
+            cursor: self.account_state_for_storage(cursor),
+            inbox_ack_baseline: Some(before.qts),
+            events: None,
+        };
+        if !self.storage.try_commit_batch(&mut batch).await? {
+            return Err(SdkError::InternalError(
+                "Wire2 device inbox requires atomic updates storage".into(),
+            ));
+        }
+        let first_commit = Instant::now();
+        self.state_machine.lock().restore_account_state(cursor);
+        debug!(
+            after_qts = before.qts,
+            covered_qts = cursor.qts,
+            items,
+            "committed Wire2 device inbox page"
+        );
+        drop(account_commit);
+        self.confirm_committed_inbox_batch(
+            &gap.scope,
+            Some(&gap.session),
+            CommittedInboxBatch {
+                max_qts: cursor.qts,
+                items,
+                first_commit,
+            },
+            InboxBatchSource::Live,
+        )
+        .await;
+        Ok(())
+    }
+
     /// Verifies that even a reconnected session with the same account and device is distinct.
     fn is_inbox_session_current(&self, expected: &SessionHandle) -> bool {
         self.rpc
@@ -2011,11 +2174,10 @@ impl UpdatesSyncManager {
             ));
         }
         let before = self.state_machine.lock().state();
-        let inbox_session = self.rpc.wire2_sync_session().filter(|session| {
-            self.live_inbox_link.lock().as_ref().is_some_and(|live| {
-                live.scope == *scope && Arc::ptr_eq(&live.link, &session.send_lock)
-            })
-        });
+        let inbox_session = self
+            .rpc
+            .wire2_sync_session()
+            .filter(|session| self.is_live_inbox_link(scope, session));
         let Some(push) = envelope_sync::decode_push(
             updates,
             before,
@@ -2025,10 +2187,26 @@ impl UpdatesSyncManager {
         ) else {
             return Ok(false);
         };
+        let inbox_gap = push
+            .inbox_gap
+            .zip(inbox_session.as_ref())
+            .map(|(target_qts, session)| {
+                let interval =
+                    Duration::from_millis(self.config.gap_wait_timeout_ms.min(u64::from(u32::MAX)));
+                PendingInboxGap {
+                    scope: scope.clone(),
+                    session: session.clone(),
+                    target_qts,
+                    due_at: Instant::now() + interval,
+                }
+            });
         if push.account_updates.is_empty()
             && push.state_entries.is_empty()
             && push.inbox_confirmation_items == 0
         {
+            if let Some(gap) = inbox_gap {
+                self.schedule_inbox_gap(gap);
+            }
             return Ok(true);
         }
         let mut batch = EnvelopePushBatch {
@@ -2065,6 +2243,9 @@ impl UpdatesSyncManager {
             self.emit_update(event);
         }
         drop(account_commit);
+        if let Some(gap) = inbox_gap {
+            self.schedule_inbox_gap(gap);
+        }
         if push.inbox_confirmation_items > 0 {
             self.confirm_committed_inbox_batch(
                 scope,

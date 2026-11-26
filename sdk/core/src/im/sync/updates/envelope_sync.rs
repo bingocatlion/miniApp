@@ -187,21 +187,9 @@ pub(super) fn decode_difference_page<'a>(
             }
             _ => return Err(unsupported_page()),
         };
-    // Unrecognized open device updates can be skipped by design. Other uncovered
-    // inbox entries need a handler before this whole batch can advance.
-    let mut previous_qts = from.qts;
-    let mut covered_hole = false;
-    for entry in qts_entries {
-        if entry.qts <= previous_qts || entry.qts > covered.qts || entry.date_ms < 0 {
-            return Err(unsupported_page());
-        }
-        if entry.qts > applied_qts && !can_skip_device_update(entry) {
-            return Err(unsupported_page());
-        }
-        covered_hole |= entry.qts > previous_qts.saturating_add(1);
-        previous_qts = entry.qts;
-    }
-    covered_hole |= covered.qts > previous_qts;
+    let inbox_confirmation_items =
+        inbox_confirmation_count(qts_entries, from.qts, covered.qts, applied_qts)
+            .ok_or_else(unsupported_page)?;
     // Superseded entries leave holes in SEQ, so only order and the covered interval constrain them.
     let mut previous_seq = from.seq;
     for entry in state_entries {
@@ -246,10 +234,34 @@ pub(super) fn decode_difference_page<'a>(
         users,
         chats,
         state_entries,
-        inbox_confirmation_items: qts_entries.len() + usize::from(covered_hole),
+        inbox_confirmation_items,
         from_pts: from.pts,
         updates,
     })
+}
+
+/// Counts valid device entries plus one when the covered interval contains any holes.
+pub(super) fn inbox_confirmation_count(
+    entries: &[im_protocol::protocol::QtsEntry],
+    after: i64,
+    covered: i64,
+    applied: i64,
+) -> Option<usize> {
+    let mut previous = after;
+    let mut covered_hole = false;
+    for entry in entries {
+        if entry.qts <= previous || entry.qts > covered || entry.date_ms < 0 {
+            return None;
+        }
+        // Replays already consumed by the SDK can be dropped. New entries need a known policy.
+        if entry.qts > applied && !can_skip_device_update(entry) {
+            return None;
+        }
+        covered_hole |= entry.qts > previous.saturating_add(1);
+        previous = entry.qts;
+    }
+    covered_hole |= covered > previous;
+    Some(entries.len() + usize::from(covered_hole))
 }
 
 /// Allows open device updates whose type is unknown to this SDK generation.
@@ -303,6 +315,7 @@ pub(super) struct EnvelopePush<'a> {
     pub account_updates: Vec<CanonicalAccountUpdate<'a>>,
     pub state_entries: Vec<&'a StateEntry>,
     pub inbox_confirmation_items: usize,
+    pub inbox_gap: Option<i64>,
 }
 
 /// Validates each queue position before staging any of the packet's effects.
@@ -327,6 +340,7 @@ pub(super) fn decode_push(
     let mut account_updates = Vec::new();
     let mut state_entries = Vec::new();
     let mut inbox_confirmation_items = 0;
+    let mut inbox_gap = None::<i64>;
     for update in extract_update_list(updates) {
         match update.kind.as_ref()? {
             uk_update::Kind::UpdateState(update) => {
@@ -351,8 +365,12 @@ pub(super) fn decode_push(
                 if entry.qts <= cursor.qts {
                     continue;
                 }
-                if cursor.qts.checked_add(1) != Some(entry.qts) || !can_skip_device_update(entry) {
+                if !can_skip_device_update(entry) {
                     return None;
+                }
+                if cursor.qts.checked_add(1) != Some(entry.qts) {
+                    inbox_gap = Some(inbox_gap.unwrap_or(entry.qts).max(entry.qts));
+                    continue;
                 }
                 inbox_confirmation_items += 1;
                 cursor.qts = entry.qts;
@@ -375,6 +393,7 @@ pub(super) fn decode_push(
         account_updates,
         state_entries,
         inbox_confirmation_items,
+        inbox_gap: inbox_gap.filter(|&position| position > cursor.qts),
     })
 }
 

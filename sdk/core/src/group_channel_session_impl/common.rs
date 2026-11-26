@@ -846,6 +846,9 @@ pub trait SessionRpcTransport: Send + Sync {
     /// Wakes the registered runtime to confirm a committed device inbox batch.
     fn schedule_inbox_confirmation(&self) {}
 
+    /// Wakes the runtime to handle a QTS gap independently of other account queues.
+    fn schedule_inbox_gap(&self) {}
+
     /// Captures the Wire2 link that can deliver and confirm device inbox entries.
     fn wire2_sync_session(&self) -> Option<im_protocol::wire2::SessionHandle> {
         None
@@ -902,6 +905,7 @@ pub struct ProtocolClientRpcTransport {
     account_wakeup_handler: tokio::sync::watch::Sender<Option<Weak<dyn AccountWakeupHandler>>>,
     dialog_snapshot_wakeup: Arc<tokio::sync::Notify>,
     inbox_confirmation_wakeup: Arc<tokio::sync::Notify>,
+    inbox_gap_wakeup: Arc<tokio::sync::Notify>,
 }
 
 impl ProtocolClientRpcTransport {
@@ -911,6 +915,7 @@ impl ProtocolClientRpcTransport {
             account_wakeup_handler: runtime.account_wakeup_registration(),
             dialog_snapshot_wakeup: runtime.dialog_snapshot_wakeup(),
             inbox_confirmation_wakeup: runtime.inbox_confirmation_wakeup(),
+            inbox_gap_wakeup: runtime.inbox_gap_wakeup(),
         }
     }
 }
@@ -992,6 +997,11 @@ impl SessionRpcTransport for ProtocolClientRpcTransport {
     /// Schedules a confirmation without blocking the account or dialog loops.
     fn schedule_inbox_confirmation(&self) {
         self.inbox_confirmation_wakeup.notify_one();
+    }
+
+    /// Wakes the inbox reader to check the device's hold deadline.
+    fn schedule_inbox_gap(&self) {
+        self.inbox_gap_wakeup.notify_one();
     }
 
     /// Distinguishes authenticated Wire2 links for the same account and device.
