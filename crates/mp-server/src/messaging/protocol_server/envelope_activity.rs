@@ -10,7 +10,7 @@ use tracing::{debug, warn};
 use uuid::Uuid;
 
 use super::ProtocolServer;
-use crate::messaging::wire2_auth::envelope_scope_of_connection;
+use crate::messaging::wire2_auth::{envelope_scope_of_connection, postgres_resume};
 use crate::repository::diesel_impl::envelope_sync::{refresh_online_sync_activity, SyncSessionKey};
 use crate::repository::RepositoryError;
 
@@ -73,6 +73,19 @@ impl ProtocolServer {
                         .await;
                         if !matches!(result, Ok(Ok(()))) {
                             warn!(app_id, "online IM sync session activity batch failed");
+                        }
+                    }
+                }
+                loop {
+                    if !matches!(shutdown.try_recv(), Err(TryRecvError::Empty)) {
+                        return;
+                    }
+                    match postgres_resume::purge_expired(pool.clone()).await {
+                        Ok(true) => continue,
+                        Ok(false) => break,
+                        Err(_) => {
+                            warn!("expired Wire2 resume batch cleanup failed");
+                            break;
                         }
                     }
                 }

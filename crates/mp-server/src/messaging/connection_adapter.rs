@@ -668,11 +668,10 @@ impl Actor for WsConnectionHandler {
                         .as_ref()
                         .map_or(ResumeGate::Pending, |context| context.resume_gate());
                     let _send_order = session.send_lock.lock().await;
-                    let detached = protocol_server.wire2_session_auth().detach_with_gate(
-                        &resume_connection_id,
-                        session,
-                        gate,
-                    );
+                    let detached = protocol_server
+                        .wire2_session_auth()
+                        .detach_connection(&resume_connection_id, session, gate)
+                        .await;
                     debug!(
                         "wire2 resume state detached: connection_id={} detached={}",
                         resume_connection_id, detached
@@ -1798,6 +1797,8 @@ impl Connection for WebSocketConnectionAdapter {
 #[cfg(test)]
 #[allow(unused_imports)]
 mod tests {
+    #[cfg(all(feature = "im", feature = "diesel-backend"))]
+    mod cross_node_resume;
     #[cfg(all(feature = "im", feature = "diesel-backend"))]
     mod envelope_activity;
 

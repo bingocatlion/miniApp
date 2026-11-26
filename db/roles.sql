@@ -277,6 +277,11 @@ BEGIN
   GRANT SELECT ON ALL TABLES IN SCHEMA ab_im TO ab_im_readonly, mp_ops_readonly;
   -- Append-only: the send dedup registry is never updated or deleted by the writer.
   REVOKE UPDATE, DELETE ON ab_im.im_send_dedup FROM ab_im_app;
+  IF to_regclass('ab_im.wire2_resume_sessions') IS NOT NULL THEN
+    -- Session payloads are readable only through the exact one-time claim.
+    REVOKE SELECT, UPDATE, DELETE ON ab_im.wire2_resume_sessions FROM ab_im_app;
+    REVOKE SELECT ON ab_im.wire2_resume_sessions FROM ab_im_readonly, mp_ops_readonly;
+  END IF;
   IF to_regprocedure('mp_im.peer_certificate_binding(uuid,bigint,bigint,bigint)') IS NOT NULL THEN
     GRANT USAGE ON SCHEMA mp_im, mp_auth TO ab_im_app;
     GRANT EXECUTE ON FUNCTION mp_im.peer_certificate_binding(uuid,bigint,bigint,bigint),

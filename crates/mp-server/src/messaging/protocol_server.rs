@@ -1312,9 +1312,11 @@ impl ProtocolServer {
         *self.system_metrics.write() = Some(system_metrics);
     }
 
-    /// 注入设备档案 SQL 写入池，用于 IM 协议设备生命周期控制面读模型。
+    /// Configures the IM PostgreSQL pool for device profiles, envelope sync and shared resume.
     #[cfg(feature = "diesel-backend")]
     pub fn set_device_profile_pool(&mut self, pool: DbPool) {
+        #[cfg(feature = "im")]
+        self.wire2_gateway.set_resume_pool(pool.clone());
         self.device_profile_pool = Some(pool);
     }
 

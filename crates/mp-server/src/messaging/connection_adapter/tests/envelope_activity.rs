@@ -11,7 +11,7 @@ use im_protocol::wire2::control::MESSAGE_ENVELOPE_V2;
 use im_protocol::wire2::{session::DefaultAcceptPolicy, ClientEndpoint};
 
 #[derive(Debug)]
-struct ImAppRole;
+pub(super) struct ImAppRole;
 
 impl CustomizeConnection<PgConnection, diesel::r2d2::Error> for ImAppRole {
     /// Runs repository writes using the same privilege boundaries as the IM service.
@@ -47,7 +47,7 @@ fn sync_times(conn: &mut PgConnection, scope: &AuthSessionScope) -> Option<SyncT
 }
 
 /// Creates an IM app mapping for a fresh tenant within the PostgreSQL fixture.
-fn create_activity_app(conn: &mut PgConnection) -> (Uuid, i64) {
+pub(super) fn create_activity_app(conn: &mut PgConnection) -> (Uuid, i64) {
     let tenant_id = Uuid::new_v4();
     let app_id = i64::try_from(tenant_id.as_u128() & 0x0000_ffff_ffff_ffff).unwrap();
     conn.batch_execute(&format!(

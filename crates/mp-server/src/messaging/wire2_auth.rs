@@ -3,8 +3,8 @@
 //! * [`BackendSessionAuthenticator`] verifies the access token carried in msg3 `ClientAuth` (or a
 //!   `wire.Authenticate` REQUEST) with the gateway [`AuthService`] — JWT signature/expiry plus the durable,
 //!   revocable authorization session — and re-validates resumed identities against the same store.
-//! * [`Wire2Gateway`] owns one shared `Wire2SessionAuth` (resume store) per `ProtocolServer` so that a resume
-//!   token issued on one WebSocket can be redeemed on the next one served by the same node.
+//! * [`Wire2Gateway`] owns one `Wire2SessionAuth` per `ProtocolServer`. Nodes with the IM PostgreSQL pool
+//!   share detached envelope v2 sessions.
 //!
 //! The device ↔ Noise static key binding, the PENDING_AUTH allowlist and resume rules are enforced by
 //! `im_protocol::server::session_auth` / `im_protocol::wire2` (one implementation for every server role).
@@ -18,6 +18,9 @@ use im_protocol::wire2::auth::credentials_rejected;
 use im_protocol::wire2::control::{error_code, Status};
 use std::sync::{Arc, OnceLock};
 use uuid::Uuid;
+
+#[cfg(all(feature = "im", feature = "diesel-backend"))]
+pub(super) mod postgres_resume;
 
 /// Verifies gateway JWTs for wire2 channels.
 pub struct BackendSessionAuthenticator {
@@ -136,15 +139,29 @@ impl SessionAuthenticator for BackendSessionAuthenticator {
 #[derive(Default)]
 pub struct Wire2Gateway {
     auth: OnceLock<Arc<Wire2SessionAuth>>,
+    #[cfg(all(feature = "im", feature = "diesel-backend"))]
+    shared_resume: Option<Arc<postgres_resume::PostgresResumeStore>>,
 }
 
 impl Wire2Gateway {
+    /// Configures shared v2 resume before the gateway starts handling sockets.
+    #[cfg(all(feature = "im", feature = "diesel-backend"))]
+    pub(super) fn set_resume_pool(&mut self, pool: crate::db::DbPool) {
+        self.shared_resume = Some(Arc::new(postgres_resume::PostgresResumeStore(pool)));
+    }
+
     /// The shared orchestrator, created on first use with `auth_service`.
     pub fn session_auth(&self, auth_service: Option<Arc<AuthService>>) -> Arc<Wire2SessionAuth> {
         Arc::clone(self.auth.get_or_init(|| {
-            Arc::new(Wire2SessionAuth::new(Arc::new(
-                BackendSessionAuthenticator::new(auth_service),
-            )))
+            let auth =
+                Wire2SessionAuth::new(Arc::new(BackendSessionAuthenticator::new(auth_service)));
+            #[cfg(all(feature = "im", feature = "diesel-backend"))]
+            let auth = if let Some(store) = &self.shared_resume {
+                auth.with_shared_resume(store.clone())
+            } else {
+                auth
+            };
+            Arc::new(auth)
         }))
     }
 }

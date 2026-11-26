@@ -2,8 +2,8 @@
 //! authenticated identity, the app and the device Noise static key, valid for 5 minutes after the connection that
 //! issued them went away, rotated on every use.
 //!
-//! The store is a non-authoritative cache (the spec places it in Redis; this in-process implementation serves a
-//! single Edge node): losing it only turns a resume into `RESUME_REJECTED`, after which the client authenticates
+//! The in-process store is a non-authoritative cache for one Edge node. Losing it turns a resume into
+//! `RESUME_REJECTED`, after which the client authenticates
 //! with its access token and catches up with `im.GetDifference`. Tokens are never stored — entries are keyed by
 //! `SHA-256(token)` so a memory dump does not reveal redeemable tokens.
 
@@ -88,6 +88,15 @@ struct Entry<T> {
     app_ref: String,
     static_key_hash: [u8; 32],
     state: EntryState,
+}
+
+/// An attached entry removed from the local store for transfer to a shared store.
+#[cfg(feature = "server")]
+pub(crate) struct ResumeAttachment<T> {
+    pub(crate) token_hash: [u8; 32],
+    pub(crate) identity: T,
+    pub(crate) app_ref: String,
+    pub(crate) static_key_hash: [u8; 32],
 }
 
 #[derive(Debug)]
@@ -225,6 +234,20 @@ impl<T: Clone> ResumeStore<T> {
         }
     }
 
+    /// Removes an attachment before transferring it to the shared store.
+    #[cfg(feature = "server")]
+    pub(crate) fn take_attachment(&self, connection_id: &str) -> Option<ResumeAttachment<T>> {
+        let mut inner = self.inner.lock();
+        let token_hash = inner.by_connection.remove(connection_id)?;
+        let entry = inner.entries.remove(&token_hash)?;
+        Some(ResumeAttachment {
+            token_hash,
+            identity: entry.identity,
+            app_ref: entry.app_ref,
+            static_key_hash: entry.static_key_hash,
+        })
+    }
+
     /// Redeem a token (single use: the entry is removed whatever the outcome).
     pub fn redeem(
         &self,
@@ -293,7 +316,8 @@ impl<T: Clone> ResumeStore<T> {
     }
 }
 
-fn token_key(token: &[u8]) -> [u8; 32] {
+/// Hashes a token for lookup without keeping the original credential.
+pub(crate) fn token_key(token: &[u8]) -> [u8; 32] {
     use sha2::{Digest, Sha256};
     Sha256::digest(token).into()
 }

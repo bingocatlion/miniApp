@@ -182,9 +182,13 @@ RPC 处理器通过 `RpcContext::delivered_inbox_qts` 读取当前主连接的�
 
 协商 v2 的 WebSocket 完成认证后以 `Pending` 登记。例如首个请求是 `invokeWithoutUpdates(file.getFsConfig)`，该连接成为 `FileTransferOnly`，后续非文件请求返回 403。首个合法非文件请求会选定 `Normal`，后续文件请求返回 403。流式入口也遵守同一角色规则和推送闸门。
 
-同节点断线恢复使用原连接脱离时的角色和推送闸门。已打开闸门的主连接在 `SESSION(RESUMED)` 后重放未确认的 wire2 推送，随后可收实时推送。媒体连接恢复为 `FileTransferOnly`。其余 v2 连接以 `Pending` 重新选择角色并同步。更改 `im.envelope.v2` 协商结果时，原恢复令牌返回 `RESUME_BINDING_MISMATCH`，客户端可以用访问令牌重新认证。
+断线恢复使用原连接脱离时的角色和推送闸门。已打开闸门的主连接在 `SESSION(RESUMED)` 后重放未确认的 wire2 推送，随后可收实时推送。媒体连接恢复为 `FileTransferOnly`。其余 v2 连接以 `Pending` 重新选择角色并同步。更改 `im.envelope.v2` 协商结果时，原恢复令牌返回 `RESUME_BINDING_MISMATCH`，客户端可以用访问令牌重新认证。
 
-例如主连接断开前已投递 QTS 17，重连时服务端的设备确认位置为 QTS 12。新连接仍从空的已投递位置开始。客户端应用 `updates.getDifference` 或 `messages.getInbox` 的结果后，再确认本连接实际收到的位置。跨节点恢复仍由 F5 9.3 跟踪。
+配置同一 IM PostgreSQL 的节点共享 `ab_im.wire2_resume_sessions`。v2 连接脱离并提交快照后，另一节点可以在五分钟内用同一应用引用和 Noise 设备公钥兑换令牌。数据库按三个绑定值原子取走记录，随后服务端按原授权重新验证。错误应用或设备得到拒绝，原绑定仍可兑换。令牌只保存 SHA-256 哈希。共享存储故障时，客户端可用访问令牌重新认证并续拉。
+
+例如节点 A 的主连接断开前已投递 QTS 17，重连到节点 B 时服务端的设备确认位置为 QTS 12。节点 B 先重放未确认的 wire2 推送，新连接仍从空的已投递 QTS 开始。客户端应用 `updates.getDifference` 或 `messages.getInbox` 的结果后，再确认本连接实际收到的位置。
+
+迁移 0114 增加共享缓存和过期索引。IM 应用角色可在租户事务内写入，取回由限定绑定的数据库函数完成。节点按小时分批清理已经过期的记录。
 
 客户端和服务端通过当前连接的 `SessionHandle::has_capability` 查询 wire2 握手选中的能力。默认策略取客户端提出的能力和服务端支持能力的交集。重新建立连接时，以本次握手的选择为准。
 

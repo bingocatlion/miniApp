@@ -25,7 +25,7 @@ use crate::wire2::control::{
     error_code, session_state, AuthenticateRequest, AuthenticateResponse, ClientAuth, SessionState,
     Status, MESSAGE_ENVELOPE_V2,
 };
-use crate::wire2::resume::{Redeemed, ResumeGate, ResumeRejection, ResumeStore};
+use crate::wire2::resume::{token_key, Redeemed, ResumeGate, ResumeRejection, ResumeStore};
 use crate::wire2::{SessionHandle, WireResult};
 use std::future::Future;
 use std::pin::Pin;
@@ -71,6 +71,48 @@ pub trait SessionAuthenticator: Send + Sync {
     }
 }
 
+/// Detached v2 connection state that can be resumed on another node.
+pub struct SharedResumeEntry {
+    /// SHA-256 digest of the resume token.
+    pub token_hash: [u8; 32],
+    /// Authorization to revalidate before rebinding.
+    pub identity: AuthenticatedIdentity,
+    /// App reference verified by the Noise transcript.
+    pub app_ref: String,
+    /// Digest of the device's Noise public key.
+    pub static_key_hash: [u8; 32],
+    /// Sequenced and buffered pushes from the closed link.
+    pub push: crate::wire2::PushResumeState,
+    /// Detached connection role and live push permission.
+    pub gate: ResumeGate,
+    /// Maximum time available for recovery after detachment.
+    pub ttl_ms: u32,
+}
+
+/// Result of atomically redeeming a matching shared token.
+pub enum SharedResumeTake {
+    /// One matching session was removed before returning its state.
+    Found(Redeemed<AuthenticatedIdentity>),
+    /// The token expired and its record was removed.
+    Expired,
+    /// No session matches this token and channel binding.
+    Missing,
+}
+
+/// Single-use storage of detached v2 sessions across protocol nodes.
+pub trait SharedResumeStore: Send + Sync {
+    /// Stores the entry for its remaining life.
+    fn save(&self, entry: SharedResumeEntry) -> AuthFuture<'_, ()>;
+
+    /// Removes exactly one matching entry, scoped by channel binding.
+    fn take<'a>(
+        &'a self,
+        token_hash: [u8; 32],
+        app_ref: &'a str,
+        static_key_hash: [u8; 32],
+    ) -> AuthFuture<'a, SharedResumeTake>;
+}
+
 /// Result of one authentication step.
 #[derive(Debug, Default)]
 pub struct AuthStep {
@@ -101,6 +143,7 @@ pub struct ChannelFacts<'a> {
 pub struct Wire2SessionAuth {
     authenticator: Arc<dyn SessionAuthenticator>,
     resume: Arc<ResumeStore<AuthenticatedIdentity>>,
+    shared_resume: Option<Arc<dyn SharedResumeStore>>,
 }
 
 impl std::fmt::Debug for Wire2SessionAuth {
@@ -125,7 +168,14 @@ impl Wire2SessionAuth {
         Self {
             authenticator,
             resume,
+            shared_resume: None,
         }
+    }
+
+    /// Makes detached v2 sessions redeemable by other nodes of this service.
+    pub fn with_shared_resume(mut self, store: Arc<dyn SharedResumeStore>) -> Self {
+        self.shared_resume = Some(store);
+        self
     }
 
     /// Resume store (tests, metrics).
@@ -236,12 +286,16 @@ impl Wire2SessionAuth {
         auth: &ClientAuth,
         session: &SessionHandle,
     ) -> Result<Redeemed<AuthenticatedIdentity>, ResumeRejection> {
-        let redeemed = self.resume.redeem(
+        let redeemed = match self.resume.redeem(
             &auth.resume_token,
             facts.app_ref,
             facts.client_static,
             crate::time::Instant::now(),
-        )?;
+        ) {
+            Ok(redeemed) => redeemed,
+            Err(ResumeRejection::Unknown) => self.redeem_shared(facts, &auth.resume_token).await?,
+            Err(reason) => return Err(reason),
+        };
         if check_device_binding(redeemed.identity.device_id, facts.client_static).is_err() {
             return Err(ResumeRejection::BindingMismatch);
         }
@@ -260,6 +314,33 @@ impl Wire2SessionAuth {
             return Err(ResumeRejection::Unknown);
         }
         Ok(redeemed)
+    }
+
+    /// Claims a remotely detached token through the exact channel binding.
+    async fn redeem_shared(
+        &self,
+        facts: ChannelFacts<'_>,
+        token: &[u8],
+    ) -> Result<Redeemed<AuthenticatedIdentity>, ResumeRejection> {
+        let Some(store) = &self.shared_resume else {
+            return Err(ResumeRejection::Unknown);
+        };
+        match store
+            .take(
+                token_key(token),
+                facts.app_ref,
+                crate::wire2::endpoint::static_key_hash(facts.client_static),
+            )
+            .await
+        {
+            Ok(SharedResumeTake::Found(entry)) => Ok(entry),
+            Ok(SharedResumeTake::Expired) => Err(ResumeRejection::Expired),
+            Ok(SharedResumeTake::Missing) => Err(ResumeRejection::Unknown),
+            Err(status) => {
+                tracing::warn!(connection_id = facts.connection_id, reason = %status.safe_message, "shared resume lookup failed");
+                Err(ResumeRejection::Unknown)
+            }
+        }
     }
 
     async fn verify(
@@ -395,6 +476,42 @@ impl Wire2SessionAuth {
                 .detach_with_gate(connection_id, push, gate, crate::time::Instant::now());
         self.resume.purge_expired(crate::time::Instant::now());
         detached
+    }
+
+    /// Persists a real socket's state in the selected resume store.
+    pub async fn detach_connection(
+        &self,
+        connection_id: &str,
+        session: &SessionHandle,
+        gate: ResumeGate,
+    ) -> bool {
+        let Some(store) = self
+            .shared_resume
+            .as_ref()
+            .filter(|_| session.has_capability(MESSAGE_ENVELOPE_V2))
+        else {
+            return self.detach_with_gate(connection_id, session, gate);
+        };
+        self.resume.purge_expired(crate::time::Instant::now());
+        let Some(attachment) = self.resume.take_attachment(connection_id) else {
+            return false;
+        };
+        let push = session.session.lock().push_resume_state();
+        let entry = SharedResumeEntry {
+            token_hash: attachment.token_hash,
+            identity: attachment.identity,
+            app_ref: attachment.app_ref,
+            static_key_hash: attachment.static_key_hash,
+            push,
+            gate,
+            ttl_ms: self.resume.ttl_ms(),
+        };
+        // A failed acknowledgement may follow a successful commit. Never retain a second redeemable copy.
+        if let Err(status) = store.save(entry).await {
+            tracing::warn!(connection_id, reason = %status.safe_message, "shared resume save failed");
+            return false;
+        }
+        true
     }
 }
 
