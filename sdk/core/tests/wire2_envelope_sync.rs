@@ -72,6 +72,7 @@ enum FixturePage {
     DeviceInboxLiveGap,
     DeviceInboxLiveInFlight,
     DeviceInboxLiveRetry,
+    DeviceInboxPositionAhead,
     DeviceInboxLiveReorder,
     DeviceInboxLiveOverflow,
     ProtectedCanonicalDifference,
@@ -798,11 +799,15 @@ async fn serve_ws_with_continuation(
                     let mut inbox_ack = None;
                     let mut inbox_read = None;
                     let mut inbox_temporary_failure = false;
+                    let mut inbox_position_ahead = false;
                     let mut fail_live_recovery = false;
                     let mut response_page = page;
                     let mut response_cursor = baseline.clone();
                     if method_id == ApiMethodId::ApiUpdatesGetdifference as i32 {
                         difference_requests += 1;
+                        inbox_position_ahead =
+                            matches!(page, FixturePage::DeviceInboxPositionAhead)
+                                && difference_requests == 1;
                         if matches!(page, FixturePage::PinnedDialogPush) {
                             response_cursor.seq += 1;
                         }
@@ -852,6 +857,11 @@ async fn serve_ws_with_continuation(
                                         (2, 0, 0)
                                     );
                                     response_page = FixturePage::DeviceInboxUpdate;
+                                }
+                                FixturePage::DeviceInboxPositionAhead => {
+                                    assert_eq!(difference_requests, 2);
+                                    response_cursor.qts -= 2;
+                                    response_page = FixturePage::Resumed;
                                 }
                                 FixturePage::Reauthorized => {}
                                 FixturePage::CanonicalHistoryReset(mode)
@@ -1166,7 +1176,19 @@ async fn serve_ws_with_continuation(
                             }
                         }
                     }
-                    let result = if fail_live_recovery {
+                    let result = if inbox_position_ahead {
+                        api_response::Result::Error(ApiError {
+                            code: 400,
+                            message: "RPC error: 400 - SYNC_POSITION_AHEAD".into(),
+                            details: serde_json::json!({
+                                "queue": "qts",
+                                "client": baseline.qts.to_string(),
+                                "server": (baseline.qts - 2).to_string(),
+                            })
+                            .to_string(),
+                            ..Default::default()
+                        })
+                    } else if fail_live_recovery {
                         api_response::Result::Error(ApiError {
                             code: 503,
                             message: "live cursor rollback fixture".into(),
@@ -1479,6 +1501,28 @@ impl UpdateListener for MessageCommitted {
     fn on_update(&self, update: SdkUpdate) {
         if matches!(update, SdkUpdate::NewMessage { .. }) {
             self.0.notify_one();
+        }
+    }
+}
+
+/// Captures the device reset event published after an atomic correction.
+struct InboxResets(tokio::sync::mpsc::UnboundedSender<(i64, i64)>);
+
+impl UpdateListener for InboxResets {
+    /// Records the affected range when the server's confirmed QTS replaces a local position.
+    fn on_update(&self, update: SdkUpdate) {
+        if let SdkUpdate::EncryptedSessionGap {
+            from_qts,
+            to_qts,
+            reason,
+            ..
+        } = update
+        {
+            if reason == "position_reset" {
+                self.0
+                    .send((from_qts, to_qts))
+                    .expect("inbox reset listener is active");
+            }
         }
     }
 }
@@ -3592,6 +3636,127 @@ async fn check_live_inbox_buffer(overflow: bool) {
     assert!(
         !server.is_finished(),
         "the closed gap must cancel the pending inbox read"
+    );
+    runtime.disconnect().await.unwrap();
+    server.abort();
+}
+
+/// Adopts the server's device head and retries the first difference on the same link.
+#[tokio::test]
+async fn should_reset_only_wire2_device_positions_after_an_ahead_difference() {
+    check_wire2_inbox_position_reset(false).await;
+}
+
+/// The explicit QTS reset must leave both positions intact if either write fails.
+#[tokio::test]
+async fn should_roll_back_wire2_inbox_position_reset_on_storage_failure() {
+    check_wire2_inbox_position_reset(true).await;
+}
+
+/// Runs the QTS recovery through a real Noise link and scoped SQLite transaction.
+async fn check_wire2_inbox_position_reset(fail_write: bool) {
+    let baseline = wide_baseline();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (observed, first_difference) = oneshot::channel();
+    let server = tokio::spawn(serve_ws(
+        listener,
+        true,
+        FixturePage::DeviceInboxPositionAhead,
+        baseline.clone(),
+        observed,
+    ));
+    let runtime = connect_fixture_client(url, DEVICE_KEY).await;
+    let rpc = Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime));
+    let scope = rpc.envelope_sync_scope().unwrap();
+    let other_device = scope_for_key(&[0x53; 32]);
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("qts-reset.sqlite");
+    let storage =
+        Arc::new(RusqliteUpdatesStorage::open_with_app_id(db.to_str().unwrap(), 91).unwrap());
+    let state = LocalUpdatesState {
+        app_id: 91,
+        pts: baseline.pts,
+        seq: baseline.seq,
+        qts: baseline.qts,
+        date: baseline.date,
+    };
+    for device in [&scope, &other_device] {
+        storage
+            .save_envelope_sync_state(device, &state)
+            .await
+            .unwrap();
+        storage
+            .save_envelope_acked_qts(device, state.qts)
+            .await
+            .unwrap();
+    }
+    if fail_write {
+        let control = rusqlite::Connection::open(&db).unwrap();
+        control
+            .execute_batch(&format!(
+                "CREATE TRIGGER reject_qts_reset BEFORE INSERT ON envelope_acked_qts
+             WHEN NEW.qts = {} BEGIN SELECT RAISE(ABORT, 'fixture rejected QTS reset'); END;",
+                baseline.qts - 2
+            ))
+            .unwrap();
+    }
+    let api = SdkApi::with_updates_runtime(
+        storage.clone(),
+        rpc,
+        &UpdatesConfig {
+            max_difference_recursion: 1,
+            ..Default::default()
+        },
+    )
+    .with_app_id(91);
+    let (reset_events, mut events) = tokio::sync::mpsc::unbounded_channel();
+    api.register_update_listener(Arc::new(InboxResets(reset_events)))
+        .unwrap();
+    runtime.start_receive_loop();
+    let result = api.trigger_updates_sync_once().await;
+    assert_eq!(
+        first_difference.await.unwrap().from_state,
+        Some(baseline.clone())
+    );
+    let qts = if fail_write {
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("fixture rejected QTS reset"));
+        assert!(events.try_recv().is_err());
+        baseline.qts
+    } else {
+        result.unwrap();
+        assert_eq!(events.try_recv().unwrap(), (baseline.qts - 2, baseline.qts));
+        assert!(events.try_recv().is_err());
+        baseline.qts - 2
+    };
+    let after = storage
+        .get_envelope_sync_state(&scope)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (after.pts, after.seq, after.qts),
+        (baseline.pts, baseline.seq, qts)
+    );
+    assert_eq!(
+        storage.get_envelope_acked_qts(&scope).await.unwrap(),
+        Some(qts)
+    );
+    assert_eq!(
+        storage.get_envelope_acked_qts(&other_device).await.unwrap(),
+        Some(baseline.qts)
+    );
+    assert_eq!(
+        storage
+            .get_envelope_sync_state(&other_device)
+            .await
+            .unwrap()
+            .unwrap()
+            .qts,
+        baseline.qts
     );
     runtime.disconnect().await.unwrap();
     server.abort();

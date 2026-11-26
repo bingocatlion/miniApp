@@ -1,10 +1,31 @@
-//! Durable recovery checkpoints for a server-confirmed stale Wire2 PLAIN cache.
+//! Durable recovery checkpoints for Wire2 account and device synchronization.
 
 use super::dialog_snapshot::PROGRESS_KEY;
 use super::storage::{Result, UpdatesStorage, UpdatesWriteBatch};
 use super::types::{EnvelopeDialogRecord, EnvelopeSnapshotPhase, LocalUpdatesState};
 use crate::errors::SdkError;
 use crate::wire2_config::EnvelopeSyncScope;
+
+/// Replaces both QTS positions while retaining the current account coordinates.
+pub(super) struct ResetInboxPosition<'a> {
+    pub scope: &'a EnvelopeSyncScope,
+    pub cursor: LocalUpdatesState,
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
+#[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
+impl UpdatesWriteBatch for ResetInboxPosition<'_> {
+    /// Commits the lowered applied position and the new confirmation baseline together.
+    async fn apply(&mut self, storage: &dyn UpdatesStorage) -> Result<()> {
+        storage
+            .save_envelope_sync_state(self.scope, &self.cursor)
+            .await?;
+        storage.clear_envelope_acked_qts(self.scope).await?;
+        storage
+            .save_envelope_acked_qts(self.scope, self.cursor.qts)
+            .await
+    }
+}
 
 pub(super) struct InvalidateCache<'a> {
     pub scope: &'a EnvelopeSyncScope,

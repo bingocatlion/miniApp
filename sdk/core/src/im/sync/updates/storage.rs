@@ -94,6 +94,13 @@ pub trait UpdatesStorage: Send + Sync {
         ))
     }
 
+    /// Removes the previous receipt inside an authoritative device position reset batch.
+    async fn clear_envelope_acked_qts(&self, _scope: &EnvelopeSyncScope) -> Result<()> {
+        Err(SdkError::Config(
+            "storage does not support scoped inbox position resets".into(),
+        ))
+    }
+
     /// Loads the latest inline value, pointer, or tombstone for an authenticated device.
     async fn get_envelope_state_entry(
         &self,

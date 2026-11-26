@@ -168,3 +168,4 @@
 | 2026-11-27 | BF-20261127-19 | Wire2 取件回包前实时 QTS 提前推进 | SDK 实时收件箱 | 取件期间仍走实时 QTS 应用 | Noise 挂起取件、持续应用 PTS、末页后回放和确认 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-inbox-inflight.md) |
 | 2026-11-27 | BF-20261127-20 | Wire2 取件 503 后设备缺口停止恢复 | SDK 实时收件箱 | 临时故障处理只记日志 | Noise 两次 503、退避、原位置重试和单次确认 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-inbox-read-retry.md) |
 | 2026-11-27 | BF-20261127-21 | Wire2 取件位置超前时缺少权威设备队列头 | Wire2 服务端同步 | 设备仓储将范围错误降为字符串 | PG17 请求与服务端十进制位置、认证设备投递上限 | [详情](docs/bugfix/BugFix-20261127-wire2-inbox-position-ahead.md) |
+| 2026-11-27 | BF-20261127-22 | Wire2 账号差量报告 QTS 超前后 SDK 无法续拉 | SDK 设备游标 | 差量只处理 PTS、SEQ 的复位 | Noise 同范围原子复位与回滚、Redb 和 WASM 重开 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-inbox-reset.md) |

@@ -64,13 +64,30 @@ pub(super) fn validate_plain_reset(
 
 /// Identifies out-of-range PTS or SEQ reports without treating inbox recovery as a plain reset.
 pub(super) fn plain_position_ahead(error: &SdkError) -> bool {
+    position_ahead_details(error)
+        .is_some_and(|details| matches!(details["queue"].as_str(), Some("pts" | "seq")))
+}
+
+/// Accepts a lower device head only when the reported source equals the request position.
+pub(super) fn inbox_position_ahead(error: &SdkError, requested_qts: i64) -> Option<i64> {
+    let details = position_ahead_details(error)?;
+    let client = details["client"].as_str()?.parse::<i64>().ok()?;
+    let server = details["server"].as_str()?.parse::<i64>().ok()?;
+    (details["queue"].as_str() == Some("qts")
+        && client == requested_qts
+        && (0..client).contains(&server))
+    .then_some(server)
+}
+
+/// Decodes a named range error from either the gateway message or its direct form.
+fn position_ahead_details(error: &SdkError) -> Option<serde_json::Value> {
     let SdkError::Api { code: 400, message } = error else {
-        return false;
+        return None;
     };
+    let message = message.strip_prefix("RPC error: 400 - ").unwrap_or(message);
     message
         .strip_prefix("SYNC_POSITION_AHEAD: ")
         .and_then(|details| serde_json::from_str::<serde_json::Value>(details).ok())
-        .is_some_and(|details| matches!(details["queue"].as_str(), Some("pts" | "seq")))
 }
 
 /// Recognizes the guard that reports an ACK beyond this connection's delivery watermark.

@@ -479,6 +479,16 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         Ok(())
     }
 
+    /// Removes one device receipt through the active SQLite connection.
+    async fn clear_envelope_acked_qts(&self, scope: &EnvelopeSyncScope) -> Result<()> {
+        scope.validate(self.app_id)?;
+        self.conn.lock().execute(
+            "DELETE FROM envelope_acked_qts WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3",
+            params![self.app_id, scope.account_ref, scope.device_ref],
+        ).map_err(sql_err)?;
+        Ok(())
+    }
+
     /// Reads an authenticated device's entry by its entity key.
     async fn get_envelope_state_entry(
         &self,

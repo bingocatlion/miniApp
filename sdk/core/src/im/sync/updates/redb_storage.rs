@@ -776,6 +776,25 @@ impl UpdatesStorage for RedbUpdatesStorageScope<'_, '_> {
         txn.commit().map_err(|err| redb_err(err.to_string()))
     }
 
+    /// Removes one device receipt from the current redb batch writer.
+    async fn clear_envelope_acked_qts(&self, scope: &EnvelopeSyncScope) -> Result<()> {
+        scope.validate(self.app_id)?;
+        let key = Self::encode(scope)?;
+        let txn = self
+            .db_ref()
+            .begin_write()
+            .map_err(|err| redb_err(err.to_string()))?;
+        {
+            let mut table = txn
+                .open_table(REDB_ENVELOPE_ACKED_QTS)
+                .map_err(|err| redb_err(err.to_string()))?;
+            table
+                .remove(key.as_slice())
+                .map_err(|err| redb_err(err.to_string()))?;
+        }
+        txn.commit().map_err(|err| redb_err(err.to_string()))
+    }
+
     /// Reads the canonical entry in the authenticated device's keyspace.
     async fn get_envelope_state_entry(
         &self,
@@ -3545,6 +3564,32 @@ mod tests {
                 .await
                 .unwrap(),
             None
+        );
+        let reset_cursor = LocalUpdatesState {
+            qts: first_state.qts - 4,
+            ..first_state
+        };
+        assert!(reopened
+            .try_commit_batch(&mut super::super::envelope_reset::ResetInboxPosition {
+                scope: &first,
+                cursor: reset_cursor,
+            })
+            .await
+            .unwrap());
+        drop(reopened);
+
+        let reopened = RedbUpdatesStorage::open_with_app_id(path, 91).unwrap();
+        assert_eq!(
+            reopened.get_envelope_sync_state(&first).await.unwrap(),
+            Some(reset_cursor)
+        );
+        assert_eq!(
+            reopened.get_envelope_acked_qts(&first).await.unwrap(),
+            Some(reset_cursor.qts)
+        );
+        assert_eq!(
+            reopened.get_envelope_sync_state(&second).await.unwrap(),
+            Some(second_state)
         );
         let wrong_app = EnvelopeSyncScope {
             app_id: 92,

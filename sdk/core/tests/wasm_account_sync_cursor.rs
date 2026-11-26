@@ -590,9 +590,52 @@ async fn should_reopen_scoped_acked_qts_after_format_six_upgrade() {
     );
     let other = EnvelopeSyncScope {
         device_ref: "device-2".into(),
-        ..scope
+        ..scope.clone()
     };
     assert_eq!(reopened.get_envelope_acked_qts(&other).await.unwrap(), None);
+    let corrected = LocalUpdatesState {
+        qts: acked - 1,
+        ..cursor
+    };
+    assert!(reopened
+        .try_commit_batch(&mut ResetInboxBatch {
+            scope: &scope,
+            cursor: corrected
+        })
+        .await
+        .unwrap());
+    drop(reopened);
+
+    let reopened = WasmUpdatesStorage::open_sync_with_app_id(name, app_id).unwrap();
+    assert_eq!(
+        reopened.get_envelope_sync_state(&scope).await.unwrap(),
+        Some(corrected)
+    );
+    assert_eq!(
+        reopened.get_envelope_acked_qts(&scope).await.unwrap(),
+        Some(corrected.qts)
+    );
+    assert_eq!(reopened.get_envelope_acked_qts(&other).await.unwrap(), None);
+}
+
+/// Stages explicit replacement of the device's two positions in one snapshot transaction.
+struct ResetInboxBatch<'a> {
+    scope: &'a EnvelopeSyncScope,
+    cursor: LocalUpdatesState,
+}
+
+#[async_trait::async_trait(?Send)]
+impl UpdatesWriteBatch for ResetInboxBatch<'_> {
+    /// Replaces the acknowledgment with the same lower position as the local cursor.
+    async fn apply(&mut self, storage: &dyn UpdatesStorage) -> mp_sdk_core::errors::Result<()> {
+        storage
+            .save_envelope_sync_state(self.scope, &self.cursor)
+            .await?;
+        storage.clear_envelope_acked_qts(self.scope).await?;
+        storage
+            .save_envelope_acked_qts(self.scope, self.cursor.qts)
+            .await
+    }
 }
 
 /// Reopens canonical history rows after upgrading a format-5 snapshot containing a dialog.

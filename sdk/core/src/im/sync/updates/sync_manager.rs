@@ -7,7 +7,7 @@ use super::config::UpdatesConfig;
 use super::dialog_pin;
 use super::dialog_snapshot;
 use super::envelope_history::{require_ready_generation, HistoryBatch, HistoryQuery};
-use super::envelope_reset::{InvalidateCache, SaveBaseline};
+use super::envelope_reset::{InvalidateCache, ResetInboxPosition, SaveBaseline};
 use super::envelope_sync;
 use super::pending_queue::PendingUpdateQueue;
 use super::storage::{UpdatesStorage, UpdatesWriteBatch};
@@ -229,6 +229,9 @@ pub struct UpdatesSyncManager {
     /// Coalesces live QTS gaps on the authenticated device without blocking PTS or SEQ.
     pending_inbox_gap: Mutex<Option<PendingInboxGap>>,
 
+    /// The link that already used its single device position reset.
+    inbox_position_reset_link: Mutex<Option<Arc<futures::lock::Mutex<()>>>>,
+
     /// 是否正在执行 TooLong 重建
     is_rebuilding: Arc<AtomicBool>,
 
@@ -413,6 +416,7 @@ impl UpdatesSyncManager {
             inbox_delivery_rejection: Mutex::new(None),
             live_inbox_link: Mutex::new(None),
             pending_inbox_gap: Mutex::new(None),
+            inbox_position_reset_link: Mutex::new(None),
             is_rebuilding: Arc::new(AtomicBool::new(false)),
             pending_queue: Arc::new(Mutex::new(PendingUpdateQueue::with_limit(
                 config.max_pending_updates,
@@ -489,6 +493,7 @@ impl UpdatesSyncManager {
                 *self.dialog_continuation_scope.lock() = None;
                 *self.live_inbox_link.lock() = None;
                 *self.pending_inbox_gap.lock() = None;
+                *self.inbox_position_reset_link.lock() = None;
             }
         }
         self.emit_update(SdkUpdate::ConnectionStateChanged {
@@ -1176,6 +1181,19 @@ impl UpdatesSyncManager {
                     self.check_transport_scope(envelope_scope.as_ref())?;
                     self.rpc.call_with_response(ApiMethodId::ApiUpdatesGetdifference as i32, payload).await
                 };
+                if let (Err(error), Some(scope), Some(from), Some(session)) = (
+                    &reply, envelope_scope.as_ref(), request.from_state.as_ref(), inbox_session.as_ref(),
+                ) {
+                    if let Some(server_qts) = envelope_sync::inbox_position_ahead(error, from.qts) {
+                        if self.reset_inbox_position(scope, session, server_qts).await? {
+                            inbox_continuation = None;
+                            inbox_confirmation_items = 0;
+                            first_inbox_commit = None;
+                            iterations -= 1;
+                            continue;
+                        }
+                    }
+                }
                 let response_data = match (reply, envelope_scope.as_ref()) {
                     (Ok(response_data), _) => response_data,
                     (Err(err), Some(scope)) if !rebuilt_from_too_long && envelope_sync::plain_position_ahead(&err) =>
@@ -1544,6 +1562,78 @@ impl UpdatesSyncManager {
                 self.defer_inbox_confirmation(pending);
             }
         }
+    }
+
+    /// Resets the verified device position once per link while preserving PTS and SEQ.
+    async fn reset_inbox_position(
+        &self,
+        scope: &EnvelopeSyncScope,
+        session: &SessionHandle,
+        server_qts: i64,
+    ) -> Result<bool, SdkError> {
+        let confirmation = self.inbox_confirmation_run.lock().await;
+        let account_commit = self.account_commit.lock().await;
+        self.check_transport_scope(Some(scope))?;
+        if !self.is_inbox_session_current(session)
+            || self
+                .inbox_position_reset_link
+                .lock()
+                .as_ref()
+                .is_some_and(|link| Arc::ptr_eq(link, &session.send_lock))
+        {
+            return Ok(false);
+        }
+        let before = self.state_machine.lock().state();
+        if !(0..before.qts).contains(&server_qts) {
+            return Ok(false);
+        }
+        let cursor = UpdatesStateSnapshot {
+            qts: server_qts,
+            ..before
+        };
+        let mut reset = ResetInboxPosition {
+            scope,
+            cursor: self.account_state_for_storage(cursor),
+        };
+        if !self.storage.try_commit_batch(&mut reset).await? {
+            return Err(SdkError::StorageError(
+                "Wire2 inbox reset requires atomic updates storage".into(),
+            ));
+        }
+        self.state_machine.lock().restore_account_state(cursor);
+        *self.inbox_position_reset_link.lock() = Some(Arc::clone(&session.send_lock));
+        {
+            let mut pending = self.pending_inbox_confirmation.lock();
+            if pending.as_ref().is_some_and(|pending| {
+                pending.scope == *scope
+                    && Arc::ptr_eq(&pending.session.send_lock, &session.send_lock)
+            }) {
+                *pending = None;
+            }
+        }
+        self.clear_covered_inbox_gap(scope, session, None);
+        if let Some(live) = self
+            .live_inbox_link
+            .lock()
+            .as_mut()
+            .filter(|live| live.matches(scope, session))
+        {
+            live.buffered_positions.clear();
+            live.reading_inbox = false;
+        }
+        debug!(
+            previous_qts = before.qts,
+            server_qts, "reset scoped Wire2 inbox position"
+        );
+        drop(account_commit);
+        drop(confirmation);
+        self.emit_update(SdkUpdate::EncryptedSessionGap {
+            chat_id: 0,
+            from_qts: server_qts,
+            to_qts: before.qts,
+            reason: "position_reset".into(),
+        });
+        Ok(true)
     }
 
     /// Enforces the delivery guard pause for one authenticated link.

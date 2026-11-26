@@ -741,6 +741,23 @@ impl UpdatesStorage for WasmUpdatesStorage {
         }
         Ok(())
     }
+    /// Removes one receipt, restoring it if persistence fails outside an existing batch.
+    async fn clear_envelope_acked_qts(&self, scope: &EnvelopeSyncScope) -> Result<()> {
+        scope.validate(self.app_id)?;
+        let mut state = self.state.lock();
+        let Some(previous) = state.updates_state.envelope_acked_qts.remove(scope) else {
+            return Ok(());
+        };
+        if let Err(error) = self.persist_locked(&state) {
+            state
+                .updates_state
+                .envelope_acked_qts
+                .insert(scope.clone(), previous);
+            return Err(error);
+        }
+        Ok(())
+    }
+
     /// Returns the entry owned by this authenticated device in the snapshot.
     async fn get_envelope_state_entry(
         &self,
