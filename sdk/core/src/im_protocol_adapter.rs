@@ -227,7 +227,7 @@ struct AccountPush {
 }
 
 impl EnvelopePushHandler for AccountPushRouter {
-    /// Claims typed message and state pushes while the authenticated SDK store is attached.
+    /// Claims typed account pushes while the authenticated SDK store is attached.
     fn on_envelope_push(
         &self,
         updates: &UkUpdates,
@@ -242,10 +242,11 @@ impl EnvelopePushHandler for AccountPushRouter {
             .is_some_and(|handler| handler.strong_count() > 0);
         if !attached
             || !extract_update_list(updates).iter().any(|update| {
-                matches!(
-                    &update.kind,
-                    Some(uk_update::Kind::UpdateMessage(_) | uk_update::Kind::UpdateState(_))
-                )
+                update.is_canonical_read_receipt()
+                    || matches!(
+                        &update.kind,
+                        Some(uk_update::Kind::UpdateMessage(_) | uk_update::Kind::UpdateState(_))
+                    )
             })
         {
             return false;

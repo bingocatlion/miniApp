@@ -1541,10 +1541,11 @@ fn contains_account_envelope(updates: &crate::protocol::UkUpdates) -> bool {
         _ => &[],
     };
     enclosed.iter().any(|update| {
-        matches!(
-            &update.kind,
-            Some(uk_update::Kind::UpdateMessage(_) | uk_update::Kind::UpdateState(_))
-        )
+        update.is_canonical_read_receipt()
+            || matches!(
+                &update.kind,
+                Some(uk_update::Kind::UpdateMessage(_) | uk_update::Kind::UpdateState(_))
+            )
     })
 }
 
@@ -1930,48 +1931,95 @@ mod tests {
         assert_eq!(first.delivered_inbox_qts(), Some((1_i64 << 32) + 17));
 
         use crate::protocol::{
-            uk_update, uk_updates, StateEntry, UkUpdate, UkUpdates, UpdateStateCtor, UpdatesCtor,
+            uk_update, uk_updates, ConversationKind, ConversationRef, StateEntry, UkUpdate,
+            UkUpdates, UpdateReadHistoryInboxCtor, UpdateReadHistoryOutboxCtor, UpdateStateCtor,
+            UpdatesCtor,
         };
-        let state_push = UkUpdates {
+        let push = |kind| UkUpdates {
             kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
-                updates: vec![UkUpdate {
-                    kind: Some(uk_update::Kind::UpdateState(UpdateStateCtor {
-                        entry: Some(StateEntry {
-                            seq: (1_i64 << 32) + 1,
-                            entity_key: "pointer".into(),
-                            ..Default::default()
-                        }),
-                    })),
-                }],
+                updates: vec![UkUpdate { kind: Some(kind) }],
                 ..Default::default()
             })),
         };
-        assert!(server
-            .send_update_to_connection(700, "v2-link", state_push.clone())
-            .await
-            .is_err());
+        let conversation = ConversationRef {
+            kind: ConversationKind::Dm as i32,
+            user_lo: 500,
+            user_hi: 700,
+            ..Default::default()
+        };
+        let canonical_pushes = [
+            push(uk_update::Kind::UpdateState(UpdateStateCtor {
+                entry: Some(StateEntry {
+                    seq: (1_i64 << 32) + 1,
+                    entity_key: "pointer".into(),
+                    ..Default::default()
+                }),
+            })),
+            push(uk_update::Kind::UpdateReadHistoryInbox(
+                UpdateReadHistoryInboxCtor {
+                    conversation: Some(conversation.clone()),
+                    max_conv_seq: (1_i64 << 53) + 1,
+                    pts: (1_i64 << 32) + 1,
+                    pts_count: 1,
+                    ..Default::default()
+                },
+            )),
+            push(uk_update::Kind::UpdateReadHistoryOutbox(
+                UpdateReadHistoryOutboxCtor {
+                    conversation: Some(conversation),
+                    max_conv_seq: (1_i64 << 53) + 1,
+                    pts: (1_i64 << 32) + 2,
+                    pts_count: 1,
+                    ..Default::default()
+                },
+            )),
+        ];
+        for packet in &canonical_pushes {
+            assert!(server
+                .send_update_to_connection(700, "v2-link", packet.clone())
+                .await
+                .is_err());
+        }
         first.open_envelope_sync_gate().unwrap();
-        server
-            .send_update_to_connection(700, "v2-link", state_push.clone())
-            .await
-            .unwrap();
         server
             .online_registry()
             .mark_connection_role("legacy-link", ConnectionRole::Normal)
             .unwrap();
-        assert!(server
-            .send_update_to_connection(700, "legacy-link", state_push.clone())
-            .await
-            .is_err());
-        assert_eq!(
+        for packet in canonical_pushes {
             server
-                .broadcast_update_to_user_for_app(700, 900, state_push)
+                .send_update_to_connection(700, "v2-link", packet.clone())
                 .await
-                .unwrap(),
-            1
-        );
-        assert_eq!(push_frames[0].lock().unwrap().len(), 2);
+                .unwrap();
+            assert!(server
+                .send_update_to_connection(700, "legacy-link", packet.clone())
+                .await
+                .is_err());
+            assert_eq!(
+                server
+                    .broadcast_update_to_user_for_app(700, 900, packet)
+                    .await
+                    .unwrap(),
+                1
+            );
+        }
+        assert_eq!(push_frames[0].lock().unwrap().len(), 6);
         assert!(push_frames[1].lock().unwrap().is_empty());
+        server
+            .send_update_to_connection(
+                700,
+                "legacy-link",
+                push(uk_update::Kind::UpdateReadHistoryInbox(
+                    UpdateReadHistoryInboxCtor {
+                        max_id: 5,
+                        pts: 13,
+                        pts_count: 1,
+                        ..Default::default()
+                    },
+                )),
+            )
+            .await
+            .unwrap();
+        assert_eq!(push_frames[1].lock().unwrap().len(), 1);
     }
 
     /// A request queued on a [`MockConnection`]; [`drive`] sends it inside a wire2 REQUEST record.

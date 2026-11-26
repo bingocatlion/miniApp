@@ -7,11 +7,12 @@ use diesel::PgConnection;
 use im_protocol::client::{ClientConfig, WireClientConfig};
 use im_protocol::protocol::{
     geo_point, input_dialog_peer, input_peer, message_content, message_envelope, message_media,
-    ApiMethodId, ConversationKind, ConversationRef, DialogPinnedState, GeoPoint, GeoPointCtor,
-    InputDialogPeer, InputDialogPeerCtor, InputPeer, InputPeerUserCtor, MediaContent, MediaType,
-    MessageAnnotations, MessageContent, MessageEnvelope, MessageKey, MessageMedia, MessageRelation,
-    MessagesGetDialogsRequest, MessagesGetHistoryRequest, MessagesGetHistoryResponse,
-    MessagesGetPeerDialogsRequest, MessagesReadHistoryRequest, MessagesReorderPinnedDialogsRequest,
+    messages_affected_messages, ApiMethodId, ConversationKind, ConversationRef, DialogPinnedState,
+    GeoPoint, GeoPointCtor, InputDialogPeer, InputDialogPeerCtor, InputPeer, InputPeerUserCtor,
+    MediaContent, MediaType, MessageAnnotations, MessageContent, MessageEnvelope, MessageKey,
+    MessageMedia, MessageRelation, MessagesAffectedMessagesCtor, MessagesGetDialogsRequest,
+    MessagesGetHistoryRequest, MessagesGetHistoryResponse, MessagesGetPeerDialogsRequest,
+    MessagesReadHistoryRequest, MessagesReadHistoryResponse, MessagesReorderPinnedDialogsRequest,
     MessagesReorderPinnedDialogsResponse, MessagesSendRequest, MessagesToggleDialogPinRequest,
     MessagesToggleDialogPinResponse, PinnedOrderState, RelationKind, ReplyQuote, TextContent,
     UpdatesGetStateResponse,
@@ -222,6 +223,58 @@ async fn send_content(
         panic!("expected one result from messages.send");
     };
     Ok(result.key.as_ref().unwrap().conv_seq)
+}
+
+/// Exercises the canonical read RPC through the same authenticated transport as send and history.
+async fn read_private_history(
+    sdk: &ConnectedSdk,
+    position: i64,
+) -> Result<MessagesAffectedMessagesCtor, SdkError> {
+    let request = MessagesReadHistoryRequest {
+        conversation: Some(ConversationRef {
+            kind: ConversationKind::Dm as i32,
+            user_lo: SENDER,
+            user_hi: RECIPIENT,
+            ..Default::default()
+        }),
+        max_conv_seq: position,
+        ..Default::default()
+    };
+    let result = sdk
+        .rpc
+        .call_with_response(
+            ApiMethodId::ApiMessagesReadhistory as i32,
+            request.encode_to_vec(),
+        )
+        .await?;
+    let response = MessagesReadHistoryResponse::decode(result.as_slice()).unwrap();
+    let Some(messages_affected_messages::Kind::MessagesAffectedMessages(receipt)) =
+        response.result.and_then(|result| result.kind)
+    else {
+        panic!("messages.readHistory returned no receipt");
+    };
+    Ok(receipt)
+}
+
+/// Waits for a committed receipt in the SDK's public local dialog view.
+async fn expect_private_read(sdk: &ConnectedSdk, peer: i64, seq: i64, outbox: bool) -> i32 {
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if let Some(dialog) = sdk.api.get_dialog(1, peer).await.unwrap() {
+                let read = if outbox {
+                    dialog.read_outbox_max
+                } else {
+                    dialog.read_inbox_max
+                };
+                if read == seq {
+                    return dialog.unread_count;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("expected the canonical read position in the SDK dialog")
 }
 
 /// Reads server-owned reply metadata from the same stored message in both snapshot APIs.
@@ -629,6 +682,13 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
     .await;
     let scope = recipient.rpc.envelope_sync_scope().unwrap();
     expect_device_presence(&fixture, &recipient_scope, "online").await;
+    let premature = read_private_history(&recipient, first_conv_seq)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(premature, SdkError::Api { code: 428, ref message } if message.ends_with("SYNC_BASELINE_REQUIRED")),
+        "{premature:?}"
+    );
     sender.api.trigger_updates_sync_once().await.unwrap();
     recipient.api.trigger_updates_sync_once().await.unwrap();
     let account = AccountSession::from_runtime(SENDER, &sender.runtime);
@@ -670,7 +730,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         .await
         .unwrap_err();
     assert!(
-        matches!(error, SdkError::Api { code: 501, ref message } if message.ends_with("canonical messages.readHistory not implemented")),
+        matches!(error, SdkError::Api { code: 400, ref message } if message.ends_with("POSITION_INVALID")),
         "{error:?}"
     );
     assert_eq!(fixture.count(&format!(
@@ -1787,8 +1847,71 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         (annotations.reply_count, annotations.as_of_conv_seq),
         (2, retried_seq)
     );
-    reopened.runtime.disconnect().await.unwrap();
+    assert!(consumer.consume_once_async(32).await > 0);
+    let current = reopened.api.get_dialog(1, SENDER).await.unwrap().unwrap();
+    assert_eq!(current.read_inbox_max, 0);
+
+    // The reader's receipt uses its full-width account counter, independently of message positions.
+    let before = fixture.count(&format!(
+        "SELECT counter_value AS n FROM ab_im.pts_counters WHERE partition_key = '{recipient_partition}'"
+    ));
+    let first_read = read_private_history(&reopened, location_seq).await.unwrap();
+    assert_eq!((first_read.pts, first_read.pts_count), (before + 1, 1));
+    assert!(consumer.consume_once_async(32).await > 0);
+    assert_eq!(
+        expect_private_read(&reopened, SENDER, location_seq, false).await,
+        3
+    );
+    expect_private_read(&sender, RECIPIENT, location_seq, true).await;
+
+    let pushes = fixture.published();
+    let duplicate = read_private_history(&reopened, location_seq).await.unwrap();
+    assert_eq!(duplicate.pts_count, 0);
+    assert_eq!(fixture.published(), pushes);
+
+    // Fail the reader's PTS write after the sender's update has been staged and verify all effects roll back.
+    fixture.fail_inserts("pts_messages", &format!("NEW.user_id = {RECIPIENT}"));
+    let failed = read_private_history(&reopened, i64::MAX).await.unwrap_err();
+    assert!(
+        matches!(failed, SdkError::Api { code: 503, .. }),
+        "{failed:?}"
+    );
+    assert_eq!(fixture.published(), pushes);
+    assert_eq!(
+        fixture.count(&format!(
+            "SELECT read_inbox_max_conv_seq AS n FROM ab_im.im_dialogs
+         WHERE tenant_id = '{tenant_id}' AND app_id = {app_id}
+           AND user_id = {RECIPIENT} AND conversation_id = 'dm:{SENDER}:{RECIPIENT}'"
+        )),
+        location_seq
+    );
+    fixture.exec("DROP TRIGGER mp_test_fail_pts_messages ON ab_im.pts_messages");
+
     sender.runtime.disconnect().await.unwrap();
+    let end_read = read_private_history(&reopened, i64::MAX).await.unwrap();
+    assert_eq!((end_read.pts, end_read.pts_count), (first_read.pts + 1, 1));
+    assert!(consumer.consume_once_async(32).await > 0);
+    assert_eq!(
+        expect_private_read(&reopened, SENDER, retried_seq, false).await,
+        0
+    );
+    let resumed_sender = connect_sdk(
+        &address,
+        pinned,
+        &sender_scope,
+        sender_key,
+        issue_test_login(&refresh, &sender_scope).await,
+        &dir.path().join("sender.sqlite"),
+    )
+    .await;
+    resumed_sender
+        .api
+        .trigger_updates_sync_once()
+        .await
+        .unwrap();
+    expect_private_read(&resumed_sender, RECIPIENT, retried_seq, true).await;
+    resumed_sender.runtime.disconnect().await.unwrap();
+    reopened.runtime.disconnect().await.unwrap();
 
     // Simulate restarting the node with the host removed from the startup allowlist.
     let storage = Arc::new(SharedServerStorage::new(Arc::new(

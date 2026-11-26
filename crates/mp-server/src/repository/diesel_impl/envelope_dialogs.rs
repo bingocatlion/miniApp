@@ -234,6 +234,7 @@ fn load_dialog_rows(
             SELECT d.tenant_id, d.app_id, d.conversation_id, c.user_lo, c.user_hi,
                    date_trunc('milliseconds', greatest(d.sort_date, c.top_date)) AS sort_key,
                    c.top_conv_seq, c.top_date, d.read_inbox_max_conv_seq,
+                   d.read_outbox_max_conv_seq,
                    d.unread_count, d.unread_mentions_count, d.pinned_order
               FROM ab_im.im_dialogs d
               JOIN ab_im.im_conversations c USING (tenant_id, app_id, conversation_id)
@@ -249,16 +250,11 @@ fn load_dialog_rows(
          )
          SELECT page.*, message.envelope AS top_envelope,
                 coalesce(message.reply_count, 0) AS reply_count,
-                coalesce(message.as_of_conv_seq, 0) AS as_of_conv_seq,
-                coalesce(peer_dialog.read_inbox_max_conv_seq, 0) AS read_outbox_max_conv_seq
+                coalesce(message.as_of_conv_seq, 0) AS as_of_conv_seq
            FROM page
            LEFT JOIN ab_im.im_messages message
              ON (message.tenant_id, message.app_id, message.conversation_id, message.conv_seq) =
                 (page.tenant_id, page.app_id, page.conversation_id, page.top_conv_seq)
-           LEFT JOIN ab_im.im_dialogs peer_dialog
-             ON (peer_dialog.tenant_id, peer_dialog.app_id, peer_dialog.conversation_id, peer_dialog.user_id) =
-                (page.tenant_id, page.app_id, page.conversation_id,
-                 CASE WHEN page.user_lo = $3 THEN page.user_hi ELSE page.user_lo END)
           ORDER BY page.sort_key DESC, page.conversation_id DESC",
     )
     .bind::<Uuid, _>(scope.tenant_id)

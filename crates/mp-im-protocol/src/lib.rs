@@ -155,6 +155,17 @@ println!("Sent request with ID: {}", request_id);
 #[allow(clippy::large_enum_variant)]
 pub mod protocol {
     include!(concat!(env!("OUT_DIR"), "/im.protocol.rs"));
+
+    impl UkUpdate {
+        /// Identifies read receipts with canonical coordinates that require negotiated v2 sync.
+        pub fn is_canonical_read_receipt(&self) -> bool {
+            match self.kind.as_ref() {
+                Some(uk_update::Kind::UpdateReadHistoryInbox(read)) => read.conversation.is_some(),
+                Some(uk_update::Kind::UpdateReadHistoryOutbox(read)) => read.conversation.is_some(),
+                _ => false,
+            }
+        }
+    }
 }
 
 /// Generated protobuf descriptors for clients that need the standard ProtoJSON view.

@@ -20,6 +20,12 @@ use std::time::Duration;
 
 use super::AuthSessionScope;
 
+/// The current reader position and any PTS records committed by one canonical read.
+pub struct EnvelopeDmRead {
+    pub pts: i64,
+    pub updates: Vec<crate::updates::types::UpdateMessage>,
+}
+
 const DEFAULT_DIALOG_REPOSITORY_SLOW_QUERY_MS: u64 = 100;
 
 /// Return the configured dialog repository slow-query threshold.
@@ -157,6 +163,16 @@ pub trait DialogRepository: Send + Sync {
         _scope: &AuthSessionScope,
         _peer_ids: &[i64],
     ) -> ProtocolResult<Option<MessagesGetPeerDialogsResponse>> {
+        Ok(None)
+    }
+
+    /// Advances a canonical private read position and commits both participants' receipts.
+    fn mark_envelope_dm_read(
+        &self,
+        _scope: &AuthSessionScope,
+        _peer_id: i64,
+        _max_conv_seq: i64,
+    ) -> ProtocolResult<Option<EnvelopeDmRead>> {
         Ok(None)
     }
 

@@ -44,7 +44,7 @@ use super::{
         ForumTopicRepository, JoinRequestRepository, MatchmakingRepository,
         MatchmakingTemplateRepository, ModerationKeywordRepository, ReportRepository,
     },
-    dialog_repository::{DialogData, DialogRepository},
+    dialog_repository::{DialogData, DialogRepository, EnvelopeDmRead},
     AdminBotAccountEntity, AdminBotAccountFilter, AdminBotAccountRepository, AdminLogEventEntity,
     AdminLogRepository, EnvelopeHistoryPage, EnvelopeHistoryQuery, HistoryDeleteScope,
     MatchmakingEntity, MatchmakingTemplateEntity, MessageEntity, MessageRepository,
@@ -2871,6 +2871,19 @@ impl DialogRepository for ObservedDialogRepository {
     ) -> ProtocolResult<Option<MessagesGetPeerDialogsResponse>> {
         self.observe("read", || {
             self.inner.read_envelope_peer_dialogs(scope, peer_ids)
+        })
+    }
+
+    /// Forwards the private read transaction through the production metrics wrapper.
+    fn mark_envelope_dm_read(
+        &self,
+        scope: &AuthSessionScope,
+        peer_id: i64,
+        max_conv_seq: i64,
+    ) -> ProtocolResult<Option<EnvelopeDmRead>> {
+        self.observe("write", || {
+            self.inner
+                .mark_envelope_dm_read(scope, peer_id, max_conv_seq)
         })
     }
 

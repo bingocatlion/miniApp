@@ -5,9 +5,10 @@ use prost::Message;
 
 use im_protocol::error::{ProtocolError, ProtocolResult};
 use im_protocol::protocol::{
-    input_channel, updates_state, ApiMethodId, InputChannel, InputExtendedChannelCtor, SyncState,
-    UpdatesGetChannelDifferenceRequest, UpdatesGetChannelDifferenceResponse,
-    UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse, UpdatesGetStateResponse,
+    input_channel, updates_difference, updates_state, ApiMethodId, InputChannel,
+    InputExtendedChannelCtor, SyncState, UpdatesDifference, UpdatesGetChannelDifferenceRequest,
+    UpdatesGetChannelDifferenceResponse, UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
+    UpdatesGetStateResponse,
 };
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::RpcHandler;
@@ -31,7 +32,7 @@ fn record_updates_request_observability(started_at: Instant, slow_request_ms: u6
 }
 
 #[cfg(test)]
-use im_protocol::protocol::{dialog, UpdatesChannelDifference, UpdatesDifference, UpdatesState};
+use im_protocol::protocol::{dialog, UpdatesChannelDifference, UpdatesState};
 
 fn normalized_context_app_id(context: &RpcContext) -> i64 {
     context
@@ -328,7 +329,7 @@ impl RpcHandler for UpdatesGetDifferenceHandler {
                 .updates_manager
                 .compute_get_difference(app_id, user_id, device_id, &request)
                 .map(|difference| UpdatesGetDifferenceResponse {
-                    result: Some(difference),
+                    result: Some(legacy_read_projection(difference)),
                     sync_state: None,
                 }),
         };
@@ -343,6 +344,17 @@ impl RpcHandler for UpdatesGetDifferenceHandler {
     fn timeout(&self) -> Duration {
         Duration::from_secs(5)
     }
+}
+
+/// Leaves the covered legacy PTS unchanged while omitting canonical-only read payloads.
+fn legacy_read_projection(mut difference: UpdatesDifference) -> UpdatesDifference {
+    let updates = match difference.kind.as_mut() {
+        Some(updates_difference::Kind::UpdatesDifference(page)) => &mut page.other_updates,
+        Some(updates_difference::Kind::UpdatesDifferenceSlice(page)) => &mut page.other_updates,
+        _ => return difference,
+    };
+    updates.retain(|update| !update.is_canonical_read_receipt());
+    difference
 }
 
 pub struct UpdatesGetChannelDifferenceHandler {
@@ -475,6 +487,51 @@ mod tests {
     };
     use im_protocol::RpcContext;
     use prost::Message;
+
+    /// Confirms legacy pages retain their covered cursor and omit only canonical read payloads.
+    #[test]
+    fn legacy_difference_skips_canonical_read_receipts() {
+        use im_protocol::protocol::{
+            ConversationRef, UpdateReadHistoryInboxCtor, UpdateReadHistoryOutboxCtor,
+            UpdatesDifferenceCtor,
+        };
+        let legacy = UkUpdate {
+            kind: Some(uk_update::Kind::UpdateReadHistoryInbox(
+                UpdateReadHistoryInboxCtor {
+                    max_id: 17,
+                    pts: 20,
+                    pts_count: 1,
+                    ..Default::default()
+                },
+            )),
+        };
+        let canonical = UkUpdate {
+            kind: Some(uk_update::Kind::UpdateReadHistoryOutbox(
+                UpdateReadHistoryOutboxCtor {
+                    conversation: Some(ConversationRef::default()),
+                    max_conv_seq: (1_i64 << 53) + 18,
+                    pts: 21,
+                    pts_count: 1,
+                    ..Default::default()
+                },
+            )),
+        };
+        let state = crate::updates::computation::build_updates_state(21, 0, 88, 0);
+        let result = legacy_read_projection(UpdatesDifference {
+            kind: Some(updates_difference::Kind::UpdatesDifference(
+                UpdatesDifferenceCtor {
+                    other_updates: vec![legacy.clone(), canonical],
+                    state: Some(state.clone()),
+                    ..Default::default()
+                },
+            )),
+        });
+        let Some(updates_difference::Kind::UpdatesDifference(page)) = result.kind else {
+            panic!("expected a complete difference");
+        };
+        assert_eq!(page.other_updates, vec![legacy]);
+        assert_eq!(page.state, Some(state));
+    }
 
     #[test]
     fn updates_request_classification_marks_threshold_boundary_as_slow() {

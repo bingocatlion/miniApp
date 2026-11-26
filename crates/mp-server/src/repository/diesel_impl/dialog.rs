@@ -10,7 +10,7 @@ use uuid::Uuid;
 use crate::db::DbPool;
 use crate::repository::dialog_repository::{
     dialog_repository_slow_query_threshold, log_dialog_repository_slow_operation,
-    paginate_dialog_list, sort_dialog_list, DialogData, DialogRepository,
+    paginate_dialog_list, sort_dialog_list, DialogData, DialogRepository, EnvelopeDmRead,
 };
 use crate::repository::{diesel_impl::TenantTx, RepositoryError};
 use crate::schema::dialogs;
@@ -22,7 +22,7 @@ use im_protocol::{
     ProtocolError, ProtocolResult,
 };
 
-use super::{envelope_dialogs, envelope_state};
+use super::{envelope_dialogs, envelope_read, envelope_state};
 use crate::repository::AuthSessionScope;
 // ─── Row 定义 ──────────────────────────────────────────────────────────────
 
@@ -247,6 +247,32 @@ fn envelope_snapshot_error(scope: &AuthSessionScope, error: RepositoryError) -> 
     }
 }
 
+/// Maps read transaction failures to stable public errors.
+fn envelope_read_error(scope: &AuthSessionScope, error: RepositoryError) -> ProtocolError {
+    if let RepositoryError::Validation(message) = &error {
+        let code = match message.as_str() {
+            "SYNC_BASELINE_REQUIRED" => Some(428),
+            "NOT_A_MEMBER" => Some(403),
+            "IM_READ_POLICY_UNSUPPORTED" => Some(501),
+            _ => None,
+        };
+        if let Some(code) = code {
+            return ProtocolError::RpcError {
+                code,
+                message: message.clone(),
+            };
+        }
+    }
+    tracing::warn!(
+        app_id = scope.app_id,
+        "canonical private read transaction failed"
+    );
+    ProtocolError::RpcError {
+        code: 503,
+        message: "IM_READ_UNAVAILABLE".into(),
+    }
+}
+
 impl DialogRepository for DieselDialogRepository {
     /// Reads the negotiated Wire2 page through the authenticated account's IM connection.
     fn read_envelope_dialog_page(
@@ -274,6 +300,31 @@ impl DialogRepository for DieselDialogRepository {
             .and_then(|mut conn| envelope_dialogs::read_peer_dialogs(&mut conn, scope, peer_ids))
             .map(Some)
             .map_err(|error| envelope_snapshot_error(scope, error))
+    }
+
+    /// Commits the dialog receipt and its account updates on the serving IM pool.
+    fn mark_envelope_dm_read(
+        &self,
+        scope: &AuthSessionScope,
+        peer_id: i64,
+        max_conv_seq: i64,
+    ) -> ProtocolResult<Option<EnvelopeDmRead>> {
+        let receipt = self
+            .pool
+            .get()
+            .map_err(RepositoryError::from)
+            .and_then(|mut conn| {
+                envelope_read::mark_dm_read(&mut conn, scope, peer_id, max_conv_seq)
+            })
+            .map_err(|error| envelope_read_error(scope, error))?;
+        tracing::debug!(
+            app_id = scope.app_id,
+            max_conv_seq,
+            pts = receipt.pts,
+            update_count = receipt.updates.len(),
+            "finished canonical private read transaction"
+        );
+        Ok(Some(receipt))
     }
 
     /// Commits the pin and its SEQ through the same tenant-scoped connection.
