@@ -7,15 +7,16 @@ use std::time::Duration as StdDuration;
 use std::time::Instant;
 
 use async_trait::async_trait;
-use tokio::sync::{watch, Mutex};
+use tokio::sync::{mpsc, watch, Mutex};
 
 use im_protocol::client::{
-    ClientConfig, InMemoryClientStorage, InMemoryStateManager, MessageClient, UpdateHandler,
+    ClientConfig, EnvelopePushHandler, InMemoryClientStorage, InMemoryStateManager, MessageClient,
+    UpdateHandler,
 };
 use im_protocol::file_transfer_methods::is_file_transfer_rpc_method_id;
 use im_protocol::protocol::{
-    api_response, ApiError, ApiInvokeModeValue, ApiRequest, ApiResponse, InitConnectionRequest,
-    UkUpdates,
+    api_response, uk_update, ApiError, ApiInvokeModeValue, ApiRequest, ApiResponse,
+    InitConnectionRequest, UkUpdates,
 };
 use im_protocol::transport::Connection;
 use im_protocol::wire2::{control::MESSAGE_ENVELOPE_V2, Fields, WireMessage};
@@ -29,6 +30,8 @@ use crate::group_channel_session::SessionRpcTransport;
 use crate::lock::Mutex as ParkingMutex;
 use crate::transport_manager::{TransportConfig, TransportManager, TransportState};
 use crate::update_state::{attach_state_sync_handler, UpdateStateMachine};
+use crate::updates::types::extract_update_list;
+use crate::wire2_config::EnvelopeSyncScope;
 #[cfg(not(target_arch = "wasm32"))]
 use parking_lot::Mutex as ParkingMutex;
 
@@ -190,6 +193,8 @@ pub struct ProtocolClientRuntime {
     received_updates: Arc<ParkingMutex<VecDeque<UkUpdates>>>,
     transport_manager: Arc<Mutex<TransportManager>>,
     account_wakeup_handler: watch::Sender<Option<Weak<dyn AccountWakeupHandler>>>,
+    envelope_pushes: Arc<Mutex<mpsc::Receiver<AccountPush>>>,
+    envelope_push_overflow: Arc<AtomicBool>,
 }
 
 /// Runs account catch-up alongside the wire reader when the server signals durable changes.
@@ -197,6 +202,62 @@ pub struct ProtocolClientRuntime {
 pub trait AccountWakeupHandler: Send + Sync {
     /// Requests synchronization from the locally committed position.
     async fn catch_up(&self);
+
+    /// Applies a typed direct push or repairs the cursor from the server difference.
+    async fn apply_envelope_push(&self, _scope: &EnvelopeSyncScope, _updates: &UkUpdates) {
+        self.catch_up().await;
+    }
+}
+
+/// Moves typed account packets out of the wire reader without waiting on storage.
+struct AccountPushRouter {
+    handler: watch::Sender<Option<Weak<dyn AccountWakeupHandler>>>,
+    pending: mpsc::Sender<AccountPush>,
+    overflow: Arc<AtomicBool>,
+}
+
+/// A decoded packet bound to the account and device authenticated when it arrived.
+struct AccountPush {
+    scope: EnvelopeSyncScope,
+    updates: UkUpdates,
+}
+
+impl EnvelopePushHandler for AccountPushRouter {
+    /// Claims typed account message pushes only while the SDK account store is attached.
+    fn on_envelope_push(
+        &self,
+        updates: &UkUpdates,
+        app_id: i64,
+        account_ref: String,
+        device_ref: String,
+    ) -> bool {
+        let attached = self
+            .handler
+            .borrow()
+            .as_ref()
+            .is_some_and(|handler| handler.strong_count() > 0);
+        if !attached
+            || !extract_update_list(updates)
+                .iter()
+                .any(|update| matches!(&update.kind, Some(uk_update::Kind::UpdateMessage(_))))
+        {
+            return false;
+        }
+        let scope = EnvelopeSyncScope {
+            app_id,
+            account_ref,
+            device_ref,
+        };
+        let push = AccountPush {
+            scope,
+            updates: updates.clone(),
+        };
+        if let Err(error) = self.pending.try_send(push) {
+            self.overflow.store(true, Ordering::Release);
+            tracing::debug!(reason = %error, "account PUSH queued for difference recovery");
+        }
+        true
+    }
 }
 
 impl ProtocolClientRuntime {
@@ -222,6 +283,14 @@ impl ProtocolClientRuntime {
         let client = MessageClient::new(connection, storage, state_manager, client_config);
         let client = Arc::new(client);
         let received_updates = Arc::new(ParkingMutex::new(VecDeque::new()));
+        let account_wakeup_handler = watch::Sender::new(None);
+        let envelope_push_overflow = Arc::new(AtomicBool::new(false));
+        let (push_sender, push_receiver) = mpsc::channel(256);
+        client.register_envelope_push_handler(Box::new(AccountPushRouter {
+            handler: account_wakeup_handler.clone(),
+            pending: push_sender,
+            overflow: envelope_push_overflow.clone(),
+        }));
 
         let update_state = {
             let mut processor = client.update_processor().write();
@@ -236,7 +305,9 @@ impl ProtocolClientRuntime {
             update_state,
             received_updates,
             transport_manager: manager,
-            account_wakeup_handler: watch::Sender::new(None),
+            account_wakeup_handler,
+            envelope_pushes: Arc::new(Mutex::new(push_receiver)),
+            envelope_push_overflow,
         })
     }
 
@@ -322,22 +393,26 @@ impl ProtocolClientRuntime {
     }
 
     /// Polls the wire reader and SDK catch-up together on the runtime's local executor.
-    async fn receive_with_account_wakeups(&self) {
+    async fn receive_with_account_sync(&self) {
         tokio::select! {
             result = self.client.receive_loop() => {
                 if let Err(error) = result {
                     tracing::warn!(%error, "receive_loop stopped");
                 }
             }
-            () = self.drive_account_wakeups() => {}
+            () = self.drive_account_sync() => {}
         }
     }
 
-    /// Preserves a pending hint until an SDK account handler has been attached.
-    async fn drive_account_wakeups(&self) {
+    /// Delivers account PUSH and WAKEUP alongside the wire reader and RPC response callbacks.
+    async fn drive_account_sync(&self) {
         let mut registration = self.account_wakeup_handler.subscribe();
+        let mut pending = self.envelope_pushes.lock().await;
         loop {
-            self.client.wait_for_sync_wakeup().await;
+            let push = tokio::select! {
+                () = self.client.wait_for_sync_wakeup() => None,
+                push = pending.recv() => push,
+            };
             let handler = {
                 let Ok(attached) = registration
                     .wait_for(|handler| {
@@ -357,7 +432,14 @@ impl ProtocolClientRuntime {
                         && session.session.lock().is_authenticated()
                 });
                 if negotiated {
-                    handler.catch_up().await;
+                    if let Some(push) = push.as_ref() {
+                        handler
+                            .apply_envelope_push(&push.scope, &push.updates)
+                            .await;
+                    }
+                    if push.is_none() || self.envelope_push_overflow.swap(false, Ordering::AcqRel) {
+                        handler.catch_up().await;
+                    }
                 }
             }
         }
@@ -726,14 +808,14 @@ fn spawn_receive_loop(client_runtime: ProtocolClientRuntime) {
             .build()
             .expect("failed to build local runtime for receive_loop");
         let local = tokio::task::LocalSet::new();
-        runtime.block_on(local.run_until(client_runtime.receive_with_account_wakeups()));
+        runtime.block_on(local.run_until(client_runtime.receive_with_account_sync()));
     });
 }
 
 #[cfg(target_arch = "wasm32")]
 fn spawn_receive_loop(client_runtime: ProtocolClientRuntime) {
     wasm_bindgen_futures::spawn_local(async move {
-        client_runtime.receive_with_account_wakeups().await;
+        client_runtime.receive_with_account_sync().await;
     });
 }
 

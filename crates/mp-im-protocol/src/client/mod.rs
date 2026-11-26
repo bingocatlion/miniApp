@@ -65,8 +65,8 @@ pub use callback::{CallbackWrapper, ResponseCallback};
 
 #[cfg(feature = "client")]
 pub use message_client::{
-    random_static_key, AuthenticatedSession, ClientConfig, MessageClient, StreamResponses,
-    WakeupHandler, WireClientConfig,
+    random_static_key, AuthenticatedSession, ClientConfig, EnvelopePushHandler, MessageClient,
+    StreamResponses, WakeupHandler, WireClientConfig,
 };
 
 #[cfg(feature = "client")]

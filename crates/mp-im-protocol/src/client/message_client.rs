@@ -9,12 +9,13 @@ use crate::client::{
 };
 use crate::error::{ProtocolError, ProtocolResult};
 use crate::lock::{Mutex, RwLock};
-use crate::protocol::{ApiInvokeModeValue, ApiMethodId, MessagesMsgsAckRequest};
+use crate::protocol::{ApiInvokeModeValue, ApiMethodId, MessagesMsgsAckRequest, UkUpdates};
 use crate::time::Duration;
 use crate::transport::connection::Connection;
 use crate::wire2::channel::{client_handshake, reject_text_control, send_frames};
 use crate::wire2::control::{
     session_state, wakeup_reason, ClientAuth, ClientOffer, Compression, ServerAccept,
+    MESSAGE_ENVELOPE_V2,
 };
 use crate::wire2::keys::{x25519_public, PinnedServerKey};
 use crate::wire2::noise::RekeyPolicy;
@@ -329,6 +330,7 @@ where
     last_session: Arc<Mutex<Option<(u8, crate::wire2::control::SessionState)>>>,
     wakeup_handler: Arc<RwLock<Option<Box<dyn WakeupHandler>>>>,
     sync_wakeup: Notify,
+    envelope_push_handler: RwLock<Option<Box<dyn EnvelopePushHandler>>>,
 }
 
 impl<C, S, SM> MessageClient<C, S, SM>
@@ -380,6 +382,7 @@ where
             last_session: Arc::new(Mutex::new(None)),
             wakeup_handler: Arc::new(RwLock::new(None)),
             sync_wakeup: Notify::new(),
+            envelope_push_handler: RwLock::new(None),
         }
     }
 
@@ -482,6 +485,32 @@ where
     /// Waits for a durable sync hint. Multiple unread hints share one permit.
     pub async fn wait_for_sync_wakeup(&self) {
         self.sync_wakeup.notified().await;
+    }
+
+    /// Installs the optional account-envelope receiver for this main runtime.
+    pub fn register_envelope_push_handler(&self, handler: Box<dyn EnvelopePushHandler>) {
+        *self.envelope_push_handler.write() = Some(handler);
+    }
+
+    /// Offers a decoded PUSH to the negotiated account receiver before legacy dispatch.
+    fn offer_envelope_push(&self, updates: &UkUpdates) -> bool {
+        let registered = self.envelope_push_handler.read();
+        let Some(handler) = registered.as_ref() else {
+            return false;
+        };
+        if !self
+            .session_handle()
+            .is_some_and(|handle| handle.has_capability(MESSAGE_ENVELOPE_V2))
+        {
+            return false;
+        }
+        let Some((account_ref, device_ref)) = self.authenticated_account_device_refs() else {
+            return false;
+        };
+        let Ok(app_id) = self.app_id() else {
+            return false;
+        };
+        handler.on_envelope_push(updates, app_id, account_ref, device_ref)
     }
 
     /// Send a server-stream request (e.g. `host.SubscribeInvocation`); items arrive on the returned receiver in
@@ -794,6 +823,10 @@ where
                 }
                 Fields::Push { .. } => {
                     let updates = uk::decode_push(&message)?;
+                    if self.offer_envelope_push(&updates) {
+                        // Account PTS has a durable cursor. Wire2 still sends its transport PUSH_ACK.
+                        continue;
+                    }
                     self.update_processor.write().process_update_list(updates)?;
                     if let Some(msg_id) = uk::push_msg_id(&message) {
                         self.ack_server_update_message(msg_id).await;
@@ -1173,6 +1206,18 @@ pub type StreamResponses =
 pub trait WakeupHandler: Send + Sync {
     /// Called once per WAKEUP with its reason (`control::wakeup_reason`) and decoded hint (default when absent).
     fn on_wakeup(&self, reason: u16, hint: &crate::wire2::control::WakeupHint);
+}
+
+/// An optional negotiated receiver for typed account PTS updates.
+pub trait EnvelopePushHandler: Send + Sync {
+    /// Returns true when the handler claimed the packet for account synchronization.
+    fn on_envelope_push(
+        &self,
+        updates: &UkUpdates,
+        app_id: i64,
+        account_ref: String,
+        device_ref: String,
+    ) -> bool;
 }
 
 /// Fresh X25519 device static private key from the OS RNG.

@@ -168,6 +168,18 @@ impl AccountWakeupHandler for UpdatesSyncManager {
             warn!(%error, "wire2 wakeup catch-up failed");
         }
     }
+
+    /// Applies a contiguous PLAIN packet and repairs a gap from the persistent queue.
+    async fn apply_envelope_push(&self, scope: &EnvelopeSyncScope, updates: &UkUpdates) {
+        match self.commit_envelope_push(scope, updates).await {
+            Ok(true) => return,
+            Ok(false) => debug!("account envelope requires a difference"),
+            Err(error) => warn!(%error, "account envelope application failed"),
+        }
+        if self.check_transport_scope(Some(scope)).is_ok() {
+            self.catch_up().await;
+        }
+    }
 }
 
 impl UpdatesSyncManager {
@@ -966,6 +978,59 @@ impl UpdatesSyncManager {
 
     // ===== 内部方法 =====
 
+    /// Atomically commits the packet and the PTS it covers for its authenticated device.
+    async fn commit_envelope_push(
+        &self,
+        scope: &EnvelopeSyncScope,
+        updates: &UkUpdates,
+    ) -> Result<bool, SdkError> {
+        self.check_transport_scope(Some(scope))?;
+        self.ensure_transport_cursor().await?;
+        let _commit = self.account_commit.lock().await;
+        if self.active_envelope_scope()?.as_ref() != Some(scope) {
+            return Err(SdkError::Config(
+                "account PUSH session scope changed".into(),
+            ));
+        }
+        let before = self.state_machine.lock().state();
+        let Some((next, messages)) = envelope_sync::decode_plain_push(
+            updates,
+            before,
+            scope.app_id,
+            self.config.current_user_id,
+        ) else {
+            return Ok(false);
+        };
+        if messages.is_empty() {
+            return Ok(true);
+        }
+        let mut batch = EnvelopePushBatch {
+            messages: &messages,
+            scope,
+            cursor: self.account_state_for_storage(next),
+            events: None,
+        };
+        if !self.storage.try_commit_batch(&mut batch).await? {
+            return Err(SdkError::InternalError(
+                "account envelope requires atomic updates storage".into(),
+            ));
+        }
+        let events = batch.events.ok_or_else(|| {
+            SdkError::InternalError("storage committed an account PUSH without applying it".into())
+        })?;
+        self.state_machine.lock().restore_account_state(next);
+        debug!(
+            before_pts = before.pts,
+            committed_pts = next.pts,
+            message_count = messages.len(),
+            "committed account envelope PUSH"
+        );
+        for event in events {
+            self.emit_update(event);
+        }
+        Ok(true)
+    }
+
     /// Commits ordinary live updates before publishing their events and runtime cursor.
     async fn commit_live_updates(
         &self,
@@ -1198,6 +1263,31 @@ struct LiveUpdatesBatch<'a> {
     updates: &'a UkUpdates,
     cursor: &'a LocalUpdatesState,
     events: Option<Vec<SdkUpdate>>,
+}
+
+/// The ordered PLAIN messages and the 64-bit account position covered by a PUSH.
+struct EnvelopePushBatch<'a> {
+    messages: &'a [LocalMessage],
+    scope: &'a EnvelopeSyncScope,
+    cursor: LocalUpdatesState,
+    events: Option<Vec<SdkUpdate>>,
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
+#[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
+impl UpdatesWriteBatch for EnvelopePushBatch<'_> {
+    /// Persists all packet effects and its scoped cursor before publishing any SDK event.
+    async fn apply(&mut self, storage: &dyn UpdatesStorage) -> Result<(), SdkError> {
+        let mut events = Vec::new();
+        for message in self.messages {
+            events.extend(update_applier::apply_single_update(storage, message).await?);
+        }
+        storage
+            .save_envelope_sync_state(self.scope, &self.cursor)
+            .await?;
+        self.events = Some(events);
+        Ok(())
+    }
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
@@ -1569,16 +1659,6 @@ fn discard_covered_message_updates(
     };
     list.retain(|update| !covered(update));
     Some(Cow::Owned(remaining))
-}
-
-/// Borrows the enclosed updates in their original delivery order.
-fn extract_update_list(updates: &UkUpdates) -> &[UkUpdate] {
-    match updates.kind.as_ref() {
-        Some(uk_updates::Kind::UpdateShort(update)) => update.update.as_slice(),
-        Some(uk_updates::Kind::Updates(update)) => &update.updates,
-        Some(uk_updates::Kind::UpdatesCombined(update)) => &update.updates,
-        _ => &[],
-    }
 }
 
 fn collect_channel_ids_from_uk_updates(updates: &UkUpdates) -> Vec<i64> {

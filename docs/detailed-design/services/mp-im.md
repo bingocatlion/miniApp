@@ -162,6 +162,8 @@ Rust SDK 调用方可以在 `WireClientConfig.capabilities` 中提议 `MESSAGE_E
 
 接入方通过 `SdkApi::with_updates_runtime` 绑定 `ProtocolClientRpcTransport`，再用 `ProtocolClientRuntime::start_receive_loop` 运行接收循环。支持 v2 的已认证连接收到账号同步 WAKEUP 时，SDK 调用 `updates.getDifference`。例如游标 PTS 为 100，收到 `PUSH_OVERFLOW` 时有一页正在拉取，且该页提交到 105。唤醒接着从 105 补拉。还未处理的唤醒可合并，帧里的提示位置仅用于协议观察者。
 
+同一接收循环可把 `UkUpdate.UpdateMessage(StoredMessage)` 交给 SDK 应用。例如账号的已提交 PTS 为 `2147483668`，文本私聊 PUSH 带 PTS `2147483669` 和会话消息编号 `9007199254740999`，则 SDK 在该设备范围内同时保存消息、会话、历史缺口及新 PTS。监听器在提交后收到消息事件。若写入新 PTS 失败，该消息和会话回滚，下一次补拉从 `2147483668` 开始。普通文本 PUSH 会推进 PTS，其他队列位置沿用当前记录。
+
 WebSocket 推送桥使用 `PushNotification.app_id` 选择宿主，缺省值沿用 `server.default_app_id`。例如账号 42 在两个宿主使用同一设备时，宿主 9 的 `PtsUpdate` 只广播到宿主 9 的该账号连接。设备定向事件还匹配设备号。各连接通过自己的推送闸门接收帧，同一宿主同一设备的合格连接共享一个可由 `messages.msgsAck` 确认的投递 ID。
 
 ## 6. 内容审核钩子

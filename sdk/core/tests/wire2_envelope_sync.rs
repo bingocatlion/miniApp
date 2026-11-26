@@ -1,13 +1,15 @@
 #![cfg(all(feature = "im", not(target_arch = "wasm32")))]
 
-use futures::{SinkExt, StreamExt};
+use futures::{FutureExt, SinkExt, StreamExt};
 use im_protocol::client::{ClientConfig, WireClientConfig};
 use im_protocol::protocol::{
-    api_response, peer, uk_message, updates_difference, updates_state, ApiError, ApiMethodId,
-    ApiResponse, MessageZymixCtor, Peer, PeerUserCtor, StateEntry, SyncState, UkMessage,
-    UpdatesDifference, UpdatesDifferenceCtor, UpdatesDifferenceEmptyCtor,
-    UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse, UpdatesGetStateResponse,
-    UpdatesState, UpdatesStateCtor,
+    api_response, message_content, message_envelope, peer, uk_message, uk_update, uk_updates,
+    updates_difference, updates_state, ApiError, ApiMethodId, ApiResponse, ConversationKind,
+    ConversationRef, MessageContent, MessageEnvelope, MessageKey, MessageZymixCtor, Peer,
+    PeerUserCtor, StateEntry, StoredMessage, SyncState, TextContent, UkMessage, UkUpdate,
+    UkUpdates, UpdateMessageCtor, UpdatesCtor, UpdatesDifference, UpdatesDifferenceCtor,
+    UpdatesDifferenceEmptyCtor, UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
+    UpdatesGetStateResponse, UpdatesState, UpdatesStateCtor,
 };
 use im_protocol::wire2::auth::session_message;
 use im_protocol::wire2::control::{
@@ -37,17 +39,63 @@ use tokio_tungstenite::tungstenite::Message as WsMessage;
 
 const SERVER_KEY: [u8; 32] = [0x51; 32];
 const DEVICE_KEY: [u8; 32] = [0x52; 32];
+const WIDE_CONVERSATION_SEQ: i64 = (1 << 53) + 7;
 
 /// Selects the contents of the difference response after a successful baseline.
 #[derive(Clone, Copy)]
 enum FixturePage {
     Plain,
     Wakeup,
+    PlainPush,
     LazyInitialization,
     StateQueue,
     MissingCursor,
     Resumed,
     Reauthorized,
+}
+
+/// Uses the v2 typed, full-width PLAIN DM update defined by the encoder contract.
+fn plain_dm_push(pts: i64) -> WireMessage {
+    let envelope = MessageEnvelope {
+        version: 1,
+        conversation: Some(ConversationRef {
+            kind: ConversationKind::Dm as i32,
+            user_lo: 3301,
+            user_hi: 8801,
+            ..Default::default()
+        }),
+        random_id: 777,
+        sender_user_id: 3301,
+        payload: Some(message_envelope::Payload::Plain(MessageContent {
+            kind: Some(message_content::Kind::Text(TextContent {
+                text: "wide realtime message".into(),
+                ..Default::default()
+            })),
+            ..Default::default()
+        })),
+        ..Default::default()
+    };
+    uk::push_message(&UkUpdates {
+        kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
+            updates: vec![UkUpdate {
+                kind: Some(uk_update::Kind::UpdateMessage(UpdateMessageCtor {
+                    message: Some(StoredMessage {
+                        key: Some(MessageKey {
+                            conv_seq: WIDE_CONVERSATION_SEQ,
+                            author_user_id: 3301,
+                            random_id: 777,
+                        }),
+                        date_ms: 123_456,
+                        envelope: Some(envelope),
+                        ..Default::default()
+                    }),
+                    pts,
+                    pts_count: 1,
+                })),
+            }],
+            ..Default::default()
+        })),
+    })
 }
 
 /// Matches the server-confirmed identity for the fixture's Noise key.
@@ -237,6 +285,14 @@ async fn serve_ws(
                         .await
                         .unwrap();
                 }
+                if matches!(page, FixturePage::PlainPush) {
+                    for outgoing in session.seal(&plain_dm_push(baseline.pts + 1)).unwrap() {
+                        socket
+                            .send(WsMessage::Binary(outgoing.into()))
+                            .await
+                            .unwrap();
+                    }
+                }
                 if matches!(page, FixturePage::Wakeup) {
                     let wakeup = WireMessage::new(
                         Fields::Wakeup {
@@ -425,6 +481,163 @@ impl UpdateListener for MessageCommitted {
             self.0.notify_one();
         }
     }
+}
+
+/// The real Wire2 receiver writes a contiguous PLAIN DM and its device cursor without polling.
+#[tokio::test]
+async fn should_atomically_commit_a_contiguous_full_width_plain_dm_push() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (observed, mut request) = oneshot::channel();
+    let baseline = wide_baseline();
+    let server = tokio::spawn(serve_ws(
+        listener,
+        true,
+        FixturePage::PlainPush,
+        baseline.clone(),
+        observed,
+    ));
+    let runtime = connect_fixture_client(url, DEVICE_KEY).await;
+    let scope = scope_for_key(&DEVICE_KEY);
+    let storage = Arc::new(RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap());
+    let before = LocalUpdatesState {
+        app_id: 91,
+        pts: baseline.pts,
+        qts: baseline.qts,
+        seq: baseline.seq,
+        date: baseline.date,
+    };
+    storage
+        .save_envelope_sync_state(&scope, &before)
+        .await
+        .unwrap();
+    let api = SdkApi::with_updates_runtime(
+        storage.clone(),
+        Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime)),
+        &UpdatesConfig {
+            current_user_id: Some(8801),
+            ..Default::default()
+        },
+    )
+    .with_app_id(91);
+    let committed = Arc::new(MessageCommitted::default());
+    api.register_update_listener(committed.clone()).unwrap();
+    runtime.start_receive_loop();
+
+    tokio::time::timeout(Duration::from_secs(3), committed.0.notified())
+        .await
+        .expect("Wire2 PLAIN DM PUSH should commit a message");
+    assert!(storage
+        .message_exists(1, 3301, WIDE_CONVERSATION_SEQ)
+        .await
+        .unwrap());
+    let messages = storage
+        .get_messages_backward(1, 3301, i64::MAX, 1)
+        .await
+        .unwrap();
+    let message = &messages[0];
+    assert_eq!(message.message_id, WIDE_CONVERSATION_SEQ);
+    assert_eq!(message.from_id, 3301);
+    assert_eq!(message.date, 123);
+    assert_eq!(
+        message.message_text.as_deref(),
+        Some("wide realtime message")
+    );
+    assert!(!message.is_outgoing);
+    assert_eq!(
+        storage
+            .get_dialog(1, 3301)
+            .await
+            .unwrap()
+            .unwrap()
+            .top_message,
+        WIDE_CONVERSATION_SEQ
+    );
+    assert_eq!(
+        storage.get_envelope_sync_state(&scope).await.unwrap(),
+        Some(LocalUpdatesState {
+            pts: before.pts + 1,
+            ..before
+        })
+    );
+    assert!(matches!(
+        request.try_recv(),
+        Err(oneshot::error::TryRecvError::Empty)
+    ));
+    assert!(runtime.drain_received_updates().is_empty());
+    runtime.disconnect().await.unwrap();
+    server.abort();
+}
+
+/// Rejected PTS persistence must roll back the message and recover from the last durable position.
+#[tokio::test]
+async fn should_request_difference_from_the_old_cursor_after_a_push_batch_rolls_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("updates.sqlite");
+    let storage =
+        Arc::new(RusqliteUpdatesStorage::open_with_app_id(db.to_str().unwrap(), 91).unwrap());
+    let baseline = wide_baseline();
+    let scope = scope_for_key(&DEVICE_KEY);
+    let durable = LocalUpdatesState {
+        app_id: 91,
+        pts: baseline.pts,
+        qts: baseline.qts,
+        seq: baseline.seq,
+        date: baseline.date,
+    };
+    storage
+        .save_envelope_sync_state(&scope, &durable)
+        .await
+        .unwrap();
+    let injection = rusqlite::Connection::open(&db).unwrap();
+    injection
+        .execute_batch(
+            "CREATE TRIGGER reject_account_push_cursor BEFORE UPDATE ON envelope_sync_state
+         BEGIN SELECT RAISE(ABORT, 'fixture rejected PUSH position'); END;",
+        )
+        .unwrap();
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (observed, request) = oneshot::channel();
+    let server = tokio::spawn(serve_ws(
+        listener,
+        true,
+        FixturePage::PlainPush,
+        baseline.clone(),
+        observed,
+    ));
+    let runtime = connect_fixture_client(url, DEVICE_KEY).await;
+    let api = SdkApi::with_updates_runtime(
+        storage.clone(),
+        Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime)),
+        &UpdatesConfig {
+            current_user_id: Some(8801),
+            ..Default::default()
+        },
+    )
+    .with_app_id(91);
+    let committed = Arc::new(MessageCommitted::default());
+    api.register_update_listener(committed.clone()).unwrap();
+    runtime.start_receive_loop();
+
+    let request = tokio::time::timeout(Duration::from_secs(3), request)
+        .await
+        .expect("a failed direct push should trigger durable recovery")
+        .unwrap();
+    assert_eq!(request.from_state, Some(baseline));
+    assert!(!storage
+        .message_exists(1, 3301, WIDE_CONVERSATION_SEQ)
+        .await
+        .unwrap());
+    assert!(storage.get_dialog(1, 3301).await.unwrap().is_none());
+    assert_eq!(
+        storage.get_envelope_sync_state(&scope).await.unwrap(),
+        Some(durable)
+    );
+    assert!(committed.0.notified().now_or_never().is_none());
+    runtime.disconnect().await.unwrap();
+    server.abort();
 }
 
 /// Recovers dropped pushes from a real WAKEUP through the production receive loop.

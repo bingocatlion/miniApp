@@ -3,9 +3,19 @@
 //! 这些类型对应 SQLite 数据库表行，由 im-protocol protobuf 类型转换而来。
 //! 使用平坦结构（非嵌套），便于数据库 ORM 操作。
 
-use im_protocol::protocol::peer;
+use im_protocol::protocol::{peer, uk_updates, UkUpdate, UkUpdates};
 use prost::Message;
 use serde::{Deserialize, Serialize};
+
+/// Borrows enclosed updates in their original delivery order.
+pub(crate) fn extract_update_list(updates: &UkUpdates) -> &[UkUpdate] {
+    match updates.kind.as_ref() {
+        Some(uk_updates::Kind::UpdateShort(update)) => update.update.as_slice(),
+        Some(uk_updates::Kind::Updates(update)) => &update.updates,
+        Some(uk_updates::Kind::UpdatesCombined(update)) => &update.updates,
+        _ => &[],
+    }
+}
 
 pub const SYSTEM_SERVICE_STRUCTURED_ACTION_TYPE: i32 = 10_001;
 pub const SYSTEM_SERVICE_STRUCTURED_ACTION_SCHEMA_VERSION: u8 = 1;
