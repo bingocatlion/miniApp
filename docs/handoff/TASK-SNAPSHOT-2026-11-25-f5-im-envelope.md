@@ -644,3 +644,12 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - PostgreSQL 17 发送事务套件 13 项通过。真实网关用同一 SDK API 复验超出 JavaScript 安全整数范围的历史位置和四种分页。WASM SQLite 8 项通过，包括版本 5 旧快照升级和历史重开。
 - WASM 绑定编译通过，输出既有 JS API 弃用告警。原样运行 SDK Clippy 命中既有 `clippy::never_loop`，位于 `group_channel_session_impl/common.rs` 的文件引用解析。OpenSpec、详细设计引用、格式和 142 个迁移锁条目通过。
 - F5 保持 13/58。Web 绑定、断线缓存入口、会话范围重建、服务端注解和其他会话类型仍由后续任务跟踪。
+
+## 2026-11-26 · 9.5 Wire2 Web 私聊历史
+
+- Chrome RED 复现 `getHistory` 返回 `Unimplemented`。宿主明确启用时，握手配置回归显示实际能力为 `false`，期望为 `true`。 [BF-20261126-64](../bugfix/BugFix-20261126-wasm-wire2-history.md)
+- `MessagingClient.getHistory` 从已认证的当前实例读取规范私聊。`AUTH_JSON` 可启用能力，网关选中后使用 Core 账号同步初始化。历史查询复用已确认的范围。
+- 页面头部、消息位置和身份为十进制字符串。协议描述符生成 ProtoJSON 内容，嵌套 64 位字段同样保真。`receivedAtMs` 取服务端记录时间。发布包声明与生成的 WASM 声明共享同一份类型。
+- Chrome 库测试 91 项、IndexedDB 合同 3 项通过。通过协议夹具覆盖首次同步、历史缓存复用、宿主开关和无损字符串。生成 JavaScript 导出与两份 TypeScript 声明通过合同核对，包含 NodeNext ESM 解析。Rust 测试临时产物一度耗尽空间，清理空闲的可重建缓存后复验通过。
+- WASM 最小 `im,js` 功能组合编译通过。非 IM 构建触发 F6 第 7 组的既有编译门控。OpenSpec、详细设计引用、格式和 142 个迁移锁条目通过。
+- F5 保持 13/58。实际 Web 宿主网关联调、应用页面消费、断线缓存入口、会话范围重建和其他会话类型继续跟踪。

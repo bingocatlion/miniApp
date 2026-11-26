@@ -13,6 +13,7 @@ default = []
 
 # 角色特性
 client = []
+descriptor-set = []
 server = []
 full = ["client", "server"]
 

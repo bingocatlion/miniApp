@@ -226,6 +226,8 @@ let page = sdk.get_envelope_history(MessagesGetHistoryRequest {
 
 缓存按 `conv_seq` 保存完整 `StoredMessage`，并记录服务器响应确认的连续范围。回包填满请求上限时，覆盖区间截至返回的最后一个扫描位置。较短页可以确认扫描到会话边界。实时、差量和会话首屏的消息各确认自己的位置，账户同步与历史分页提交各自维护的游标。缓存覆盖足够时，缩小页或切换查找方向可复用区间。请求覆盖不足时，SDK 重新查询这一页。返回页和区间同批写入，冲突的消息身份使该批回滚，重复位置保留 `as_of_conv_seq` 较新的注解。SQLite 使用本地迁移 008，Redb 使用独立表，WASM 快照版本 6 可读取版本 1 至 5。
 
+Web SDK 的 `MessagingClient.getHistory(conversation, query)` 在同一实例上接入规范历史。宿主在 `AUTH_JSON` 提供 `wire2_message_envelope_v2: true`，网关选中 `im.envelope.v2` 后，配置流程使用 Core 完成首轮账号同步。未选中能力的连接沿用已有初始化。`dm:11:30` 中的账号按数值升序，`before`、`after`、`around` 和返回的 `convSeq` 均为十进制字符串。消息内容按协议描述符生成 ProtoJSON，嵌套的 64 位 ID 也使用十进制字符串。当前历史记录没有单独的接收时间，`receivedAtMs` 取 `date_ms`。应用接入示例见 [WASM SDK](../../../sdk/bindings-wasm/README.md)。
+
 实时和差量的规范私聊消息在原有 PTS 批次中合并会话记录。快照返回前本地 PTS 前进时，丢弃旧页并重新请求，避免用未读历史不完整的实时记录覆盖服务器快照。置顶按 SEQ 覆盖，晚到的旧置顶条目不覆盖更新的快照。规范顶层信封保留在会话记录中，旧历史入口仍使用自己的消息 ID。
 
 联合用例在本地启动实际 Wire2 WebSocket 网关，使用 PostgreSQL 中已登记的授权和两个 SDK 连接。发送方通过 SDK 的 RPC 传输调用 `messages.send`。收件方从 PTS `2147483657` 开始，在线消息由推送消费者交给 SDK，下一条在连接关闭后提交。SDK 用同一设备授权重开 SQLite，补拉后 PTS 为 `2147483659`，会话内保留两条消息和两条未读。重复补拉保持这个结果。此用例随严格 IM 合同套件运行。

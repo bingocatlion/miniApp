@@ -137,3 +137,4 @@
 | 2026-11-26 | BF-20261126-61 | Wire2 首屏完成后续页等待下一轮补拉 | SDK 实时阶段 | 缺少独立后台续页驱动 | 真实 Wire2、首屏放行、并行 PUSH、503 重试与断线恢复 | [详情](docs/bugfix/BugFix-20261126-sdk-wire2-dialog-continuation.md) |
 | 2026-11-26 | BF-20261126-62 | Wire2 规范私聊历史请求要求旧 peer | IM 历史读取 | 处理器只支持旧消息编号 | 受限 PG17、完整 64 位历史位置、同步闸门及会话成员校验 | [详情](docs/bugfix/BugFix-20261126-im-envelope-history.md) |
 | 2026-11-26 | BF-20261126-63 | Wire2 私聊历史无法复用已读区间 | SDK 历史缓存 | 规范历史只提供 RPC 返回，SDK 无已确认覆盖和持久化入口 | 真实 Wire2 翻页、SQLite 与 redb 重开、范围缺口和事务回滚、WASM 版本 5 升级 | [详情](docs/bugfix/BugFix-20261126-sdk-wire2-history-cache.md) |
+| 2026-11-26 | BF-20261126-64 | Web SDK 缺少 Wire2 规范历史接口 | WASM IM 绑定 | Web 启动缺少信封能力选项，旧历史入口使用旧消息位置 | Chrome 首次同步、缓存复用、宿主开关及完整 64 位字符串 | [详情](docs/bugfix/BugFix-20261126-wasm-wire2-history.md) |

@@ -157,6 +157,11 @@ pub mod protocol {
     include!(concat!(env!("OUT_DIR"), "/im.protocol.rs"));
 }
 
+/// Generated protobuf descriptors for clients that need the standard ProtoJSON view.
+#[cfg(feature = "descriptor-set")]
+pub const PROTOCOL_DESCRIPTOR_SET: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/im-protocol-descriptor.bin"));
+
 // 核心共享模块
 pub mod codec;
 pub mod constants;

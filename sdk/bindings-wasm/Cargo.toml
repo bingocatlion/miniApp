@@ -17,7 +17,7 @@ crate-type = ["cdylib", "rlib"]
 # wasm SdkClient no longer wrapping the IM client).
 default = ["indexeddb", "js", "single-threaded", "client-storage-indexeddb", "im", "animation"]
 # Messaging client (core `im`): src/messaging.rs, src/messaging_impl/* and the IM SdkClient.
-im = ["mp-sdk-core/im", "dep:im-protocol"]
+im = ["mp-sdk-core/im", "dep:im-protocol", "dep:prost-reflect"]
 # Animation player (core `animation`): src/animation.rs.
 animation = ["mp-sdk-core/animation"]
 indexeddb = ["mp-sdk-core/indexeddb"]
@@ -38,7 +38,7 @@ wasm-only = ["indexeddb", "js", "client-storage-indexeddb"]
 [dependencies]
 # Core SDK
 mp-sdk-core = { path = "../core", default-features = false }
-im-protocol = { package = "mp-im-protocol", path = "../../crates/mp-im-protocol", default-features = false, features = ["client"], optional = true }
+im-protocol = { package = "mp-im-protocol", path = "../../crates/mp-im-protocol", default-features = false, features = ["client", "descriptor-set"], optional = true }
 
 # WASM bindings
 wasm-bindgen = { version = "0.2" }
@@ -51,6 +51,7 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0" }
 serde-wasm-bindgen = { version = "0.6" }
 prost = "0.12"
+prost-reflect = { version = "0.12", features = ["serde"], optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "multipart"] }
 
 # Async runtime (optimized for WASM)

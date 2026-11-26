@@ -232,19 +232,41 @@ class MessagingClient {
   set_connection_state_listener(callback?: ConnectionStateCallback): void;
   send_message(content: string, recipient: string): Promise<void>;
   get_message_history(limit: number, peer_user_id: string): Promise<Message[]>;
+  getHistory(conversation: string, query: Wire2HistoryQuery): Promise<Wire2HistoryPage>;
   connect(): Promise<void>;
   disconnect(): Promise<void>;
 }
 ```
 
-`get_message_history` is the app-facing, scoped private history entrypoint. Pass
-the target private peer user id as `peer_user_id`; this route enters the core
-hole-aware history API and closes local message holes after remote recovery.
+Use `get_message_history` to load legacy private history by `peer_user_id`. It
+uses the core hole-aware history API and closes local message holes after remote recovery.
 For multi-tenant backend deployments, configure the runtime with
 `configure_protocol_runtime_with_app_id(...)` so the WASM IndexedDB updates
 storage and `updates.getDifference` use the backend `app_id` partition instead
 of the default user-id partition.
-The lower-level `get_history(...)` helper maps directly to `messages.getHistory`, is disabled by default, and is reserved for explicit diagnostics or advanced troubleshooting. Enable it only with `set_raw_history_diagnostic_enabled(true)`. Normal App history loading must stay on `get_message_history`
+The lower-level `get_history(...)` helper maps directly to the diagnostic RPC.
+Explicit diagnostics can enable it with `set_raw_history_diagnostic_enabled(true)`.
+
+For canonical Wire2 PLAIN private history, set `wire2_message_envelope_v2: true`
+in the host's `AUTH_JSON` runtime configuration. The gateway must select
+`im.envelope.v2`. Once `configure_protocol_runtime_with_app_id` resolves, use the
+same `MessagingClient` instance to read history.
+
+```typescript
+const dm = "dm:11:30";
+const latest = await messaging.getHistory(dm, { limit: 20 });
+const oldest = latest.messages.at(-1);
+if (oldest) {
+  const previous = await messaging.getHistory(dm, { before: oldest.convSeq, limit: 20 });
+  renderMessages(previous.messages);
+}
+```
+
+`before`, `after`, and `around` accept one positive decimal string per query.
+Omitting the position reads the latest page. The result is ordered newest first.
+Conversation positions, author IDs, random IDs, and device IDs are strings.
+Content uses ProtoJSON, including decimal strings for nested 64-bit fields.
+Covered queries read the local cache. Missing coverage is fetched through the same authenticated session.
 
 #### `StorageManager`
 

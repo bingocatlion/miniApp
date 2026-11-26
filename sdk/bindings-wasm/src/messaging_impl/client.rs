@@ -83,7 +83,10 @@ impl MessagingClient {
             let protocol_user_id = preauthenticated
                 .as_ref()
                 .and_then(|(_, session)| session.protocol_user_id)
-                .unwrap_or(resolve_protocol_user_id(&user_id)?);
+                .map_or_else(|| resolve_protocol_user_id(&user_id), Ok)?;
+            let envelope_v2_offered = preauthenticated
+                .as_ref()
+                .is_some_and(|(_, session)| session.wire2_message_envelope_v2);
             let app_id = app_id
                 .or_else(|| {
                     preauthenticated
@@ -110,6 +113,7 @@ impl MessagingClient {
                     state.app_id == app_id
                         && state.protocol_user_id == protocol_user_id
                         && state.server_url == resolved_url
+                        && state.envelope_v2_offered == envelope_v2_offered
                 }) {
                     log_messaging_step(
                         "configure_protocol_runtime: reuse existing instance runtime",
@@ -135,13 +139,9 @@ impl MessagingClient {
             client_config.device_model = "Mp Web SDK".to_string();
             // wire2 (ADR-0019): server key (signed key-set + pinned root, or pinned key), device Noise key and the
             // access token come from the AUTH_JSON configuration; the token travels in msg3, never in text frames
-            if let Some((auth_json, _)) = preauthenticated.as_ref() {
-                let value: serde_json::Value = serde_json::from_str(auth_json)
-                    .map_err(|error| to_js_sdk_error("InvalidInput", format!("invalid AUTH_JSON: {error}")))?;
-                let settings = mp_sdk_core::wire2_config::Wire2Settings::from_auth_json(&value)
-                    .map_err(map_core_error)?;
+            if let Some((auth_json, session)) = preauthenticated.as_ref() {
                 let now_us = (js_sys::Date::now() * 1_000.0) as i64;
-                client_config.wire = Some(settings.wire_client_config(now_us).map_err(map_core_error)?);
+                client_config.wire = Some(session.wire2_config(auth_json, now_us)?);
             }
             let runtime =
                 ProtocolClientRuntime::connect_with_client_config(transport_config, client_config)
@@ -174,13 +174,22 @@ impl MessagingClient {
             }
             runtime.start_receive_loop();
 
-            bootstrap_runtime_updates_state(
-                &runtime,
-                app_id,
-                protocol_user_id,
-                resolved_url.as_str(),
-            )
-            .await?;
+            let envelope_v2_selected = runtime
+                .client()
+                .session_handle()
+                .is_some_and(|session| {
+                    session.has_capability(im_protocol::wire2::control::MESSAGE_ENVELOPE_V2)
+                        && session.session.lock().is_authenticated()
+                });
+            if !envelope_v2_selected {
+                bootstrap_runtime_updates_state(
+                    &runtime,
+                    app_id,
+                    protocol_user_id,
+                    resolved_url.as_str(),
+                )
+                .await?;
+            }
             let sdk_api = create_protocol_runtime_sdk_api(
                 &runtime,
                 app_id,
@@ -188,12 +197,24 @@ impl MessagingClient {
                 resolved_url.as_str(),
                 pts_total_limit_override,
             )?;
+            if envelope_v2_selected {
+                if let Err(error) = sdk_api.trigger_updates_sync_once().await {
+                    if let Err(disconnect_error) = runtime.disconnect().await {
+                        tracing::debug!(
+                            app_id, %disconnect_error,
+                            "failed to close Wire2 runtime after initial sync failure"
+                        );
+                    }
+                    return Err(envelope_history::history_error(error));
+                }
+            }
 
             let new_state = ProtocolRuntimeState {
                 runtime: runtime.clone(),
                 app_id,
                 protocol_user_id,
                 server_url: resolved_url,
+                envelope_v2_offered,
             };
             let mut guard = runtime_state.lock().await;
             *guard = Some(new_state.clone());
@@ -2463,6 +2484,30 @@ impl MessagingClient {
     pub fn reset_feed_compat_usage_stats(&self) {
         FEED_COMPAT_SEND_MEDIA_CALLS.store(0, Ordering::Relaxed);
         FEED_COMPAT_FORWARD_CALLS.store(0, Ordering::Relaxed);
+    }
+
+    /// Returns cached or fetched canonical history for a Wire2 private conversation.
+    #[wasm_bindgen(js_name = getHistory, unchecked_return_type = "Promise<Wire2HistoryPage>")]
+    pub fn get_envelope_history(
+        &self,
+        conversation: String,
+        #[wasm_bindgen(unchecked_param_type = "Wire2HistoryQuery")] query: JsValue,
+    ) -> Promise {
+        let instance_api = self.protocol_sdk_api.clone();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let request = envelope_history::request(&conversation, query)?;
+            let api = instance_api.lock().await.clone().ok_or_else(|| {
+                to_js_sdk_error(
+                    "NotReady",
+                    "configure the instance's authenticated Wire2 runtime first",
+                )
+            })?;
+            let page = api
+                .get_envelope_history(request)
+                .await
+                .map_err(envelope_history::history_error)?;
+            envelope_history::response(&conversation, page)
+        })
     }
 
     /// Get message history

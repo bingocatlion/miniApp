@@ -62,6 +62,7 @@ mod tests {
         calls: Mutex<Vec<(i32, Vec<u8>)>>,
         responses: Mutex<HashMap<i32, VecDeque<Vec<u8>>>>,
         response_gate: Mutex<Option<Arc<Notify>>>,
+        envelope_scope: Option<EnvelopeSyncScope>,
     }
 
     impl WasmHistoryMockRpc {
@@ -89,6 +90,16 @@ mod tests {
 
     #[async_trait(?Send)]
     impl SessionRpcTransport for WasmHistoryMockRpc {
+        /// Selects Wire2 history only for the authenticated canonical fixture.
+        fn has_negotiated_capability(&self, name: &str) -> bool {
+            self.envelope_scope.is_some() && name == im_protocol::wire2::control::MESSAGE_ENVELOPE_V2
+        }
+
+        /// Returns the same identity used to seed first-sync progress.
+        fn envelope_sync_scope(&self) -> Option<EnvelopeSyncScope> {
+            self.envelope_scope.clone()
+        }
+
         async fn call(&self, method_id: i32, payload: Vec<u8>) -> CoreResult<i64> {
             let mut calls = self.calls.lock().expect("mock rpc calls lock");
             calls.push((method_id, payload));
@@ -615,6 +626,239 @@ mod tests {
         expect_promise_error_kind(client.get_top_reactions_summary(10, 0), "NotReady").await;
         expect_promise_error_kind(client.get_recent_reactions_summary(10, 0), "NotReady").await;
         expect_promise_error_kind(client.get_default_tag_reactions_summary(0), "NotReady").await;
+    }
+
+    /// Offers the canonical protocol only for a Web host that opted in.
+    #[wasm_bindgen_test]
+    fn should_offer_wire2_history_only_when_enabled_in_web_auth() {
+        use im_protocol::wire2::{control::MESSAGE_ENVELOPE_V2, keys::x25519_public};
+
+        let secret = [0x25; 32];
+        let device_id = im_protocol::wire2::device_id_for_static_key(&x25519_public(&secret));
+        let mut auth = serde_json::json!({
+            "device_id": device_id,
+            "session_id": 1,
+            "token": "fixture-token",
+            "wire2_device_key": "25".repeat(32),
+            "wire2_server_public_key": "33".repeat(32),
+        });
+        for flag in [None, Some(false), Some(true)] {
+            if let Some(enabled) = flag {
+                auth["wire2_message_envelope_v2"] = enabled.into();
+            }
+            let (document, session) =
+                parse_preauthenticated_protocol_session(&format!("AUTH_JSON:{auth}"))
+                    .unwrap()
+                    .unwrap();
+            let offer = session.wire2_config(&document, 0).unwrap();
+            assert_eq!(
+                offer
+                    .capabilities
+                    .iter()
+                    .any(|name| name == MESSAGE_ENVELOPE_V2),
+                flag == Some(true)
+            );
+        }
+    }
+
+    /// Reads full-width positions and reuses the first page through the public Web entrypoint.
+    #[wasm_bindgen_test(async)]
+    async fn get_history_preserves_wire2_positions_and_reuses_covered_cache() {
+        use im_protocol::protocol::{
+            message_content, message_envelope, ConversationKind, ConversationRef, MessageContent,
+            MessageEnvelope, MessageKey, MessagesGetDialogsResponse, SenderKind, StoredMessage,
+            SyncState, TextContent, UpdatesDifferenceEmptyCtor, UpdatesGetStateResponse,
+        };
+
+        let app_id = 91;
+        let reader = 3301;
+        let author = (1_i64 << 53) + 11;
+        let pos = (1_i64 << 53) + 7;
+        let random_id = -(pos + 10);
+        let conversation = format!("dm:{reader}:{author}");
+        let scope = EnvelopeSyncScope {
+            app_id,
+            account_ref: "reader".into(),
+            device_ref: "device".into(),
+        };
+        let rpc = Arc::new(WasmHistoryMockRpc {
+            envelope_scope: Some(scope.clone()),
+            ..Default::default()
+        });
+        let store = Arc::new(
+            mp_sdk_core::updates::wasm_storage::WasmUpdatesStorage::open_sync_with_app_id(
+                ":memory:", app_id,
+            )
+            .unwrap(),
+        );
+        let sync_state = SyncState {
+            pts: pos,
+            date: 1_700_100_100,
+            ..Default::default()
+        };
+        rpc.enqueue_response(
+            ApiMethodId::ApiUpdatesGetstate as i32,
+            UpdatesGetStateResponse {
+                result: Some(UpdatesState {
+                    kind: Some(updates_state::Kind::UpdatesState(UpdatesStateCtor {
+                        has_im_state: true,
+                        ..Default::default()
+                    })),
+                }),
+                sync_state: Some(sync_state.clone()),
+            }
+            .encode_to_vec(),
+        );
+        rpc.enqueue_response(
+            ApiMethodId::ApiUpdatesGetdifference as i32,
+            UpdatesGetDifferenceResponse {
+                result: Some(UpdatesDifference {
+                    kind: Some(updates_difference::Kind::UpdatesDifferenceEmpty(
+                        UpdatesDifferenceEmptyCtor::default(),
+                    )),
+                }),
+                sync_state: Some(sync_state.clone()),
+                ..Default::default()
+            }
+            .encode_to_vec(),
+        );
+        rpc.enqueue_response(
+            ApiMethodId::ApiMessagesGetdialogs as i32,
+            MessagesGetDialogsResponse {
+                state: Some(sync_state),
+                ..Default::default()
+            }
+            .encode_to_vec(),
+        );
+        let dm = ConversationRef {
+            kind: ConversationKind::Dm as i32,
+            user_lo: reader,
+            user_hi: author,
+            ..Default::default()
+        };
+        let message = StoredMessage {
+            key: Some(MessageKey {
+                conv_seq: pos,
+                author_user_id: author,
+                random_id,
+            }),
+            date_ms: 1_700_100_100_001,
+            envelope: Some(MessageEnvelope {
+                version: 1,
+                conversation: Some(dm.clone()),
+                random_id,
+                sender_user_id: author,
+                sender_device_id: i64::MAX,
+                sender_kind: SenderKind::Human as i32,
+                payload: Some(message_envelope::Payload::Plain(MessageContent {
+                    kind: Some(message_content::Kind::Text(TextContent {
+                        text: "hello Wire2".into(),
+                        ..Default::default()
+                    })),
+                    group_id: i64::MAX,
+                    ..Default::default()
+                })),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        rpc.enqueue_response(
+            ApiMethodId::ApiMessagesGethistory as i32,
+            MessagesGetHistoryResponse {
+                messages: vec![message],
+                top_conv_seq: pos + 1,
+                ..Default::default()
+            }
+            .encode_to_vec(),
+        );
+        let core = SdkApi::with_updates_runtime(
+            store,
+            rpc.clone(),
+            &UpdatesConfig {
+                current_user_id: Some(reader),
+                ..Default::default()
+            },
+        )
+        .with_app_id(app_id);
+        core.trigger_updates_sync_once()
+            .await
+            .expect("first Wire2 sync should establish history readiness");
+        let auth = crate::auth::AuthManager::new("https://api.example.com".into());
+        let client = MessagingClient::new("https://api.example.com".into(), &auth);
+        *client.protocol_sdk_api.lock().await = Some(Rc::new(core));
+
+        let input = |limit| {
+            js_sys::JSON::parse(
+                &serde_json::json!({ "before": (pos + 1).to_string(), "limit": limit }).to_string(),
+            )
+            .unwrap()
+        };
+        let page = JsFuture::from(client.get_envelope_history(conversation.clone(), input(2)))
+            .await
+            .expect("canonical history should resolve");
+        let page: serde_json::Value = serde_wasm_bindgen::from_value(page).unwrap();
+        assert_eq!(page["topConvSeq"], (pos + 1).to_string());
+        let first = &page["messages"][0];
+        assert_eq!(first["convSeq"], pos.to_string());
+        assert_eq!(first["ref"]["conversation"], conversation);
+        assert_eq!(first["ref"]["authorUserId"], author.to_string());
+        assert_eq!(first["ref"]["randomId"], random_id.to_string());
+        assert_eq!(first["sender"]["deviceId"], i64::MAX.to_string());
+        assert_eq!(first["content"]["text"]["text"], "hello Wire2");
+        assert_eq!(first["content"]["groupId"], i64::MAX.to_string());
+        let cached = JsFuture::from(client.get_envelope_history(conversation, input(1)))
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_wasm_bindgen::from_value::<serde_json::Value>(cached).unwrap(),
+            page
+        );
+        let calls = rpc.calls_snapshot();
+        assert_eq!(
+            calls.iter().map(|call| call.0).collect::<Vec<_>>(),
+            [
+                ApiMethodId::ApiUpdatesGetstate as i32,
+                ApiMethodId::ApiUpdatesGetdifference as i32,
+                ApiMethodId::ApiMessagesGetdialogs as i32,
+                ApiMethodId::ApiMessagesGethistory as i32,
+            ]
+        );
+        let request = MessagesGetHistoryRequest::decode(calls[3].1.as_slice()).unwrap();
+        assert_eq!(request.before_conv_seq, pos + 1);
+        assert_eq!(request.conversation, Some(dm));
+        assert!(request.peer.is_none());
+    }
+
+    /// Rejects ambiguous or lossy JavaScript queries before they reach the protocol runtime.
+    #[wasm_bindgen_test(async)]
+    async fn should_reject_invalid_web_history_coordinates() {
+        let auth = crate::auth::AuthManager::new("https://api.example.com".into());
+        let client = MessagingClient::new("https://api.example.com".into(), &auth);
+        for (conversation, query) in [
+            ("dm:30:11", r#"{"limit":20}"#),
+            ("dm:0:30", r#"{"limit":20}"#),
+            ("chat:11", r#"{"limit":20}"#),
+            ("dm:11:30", r#"{"before":9007199254741001,"limit":20}"#),
+            ("dm:11:30", r#"{"before":"9223372036854775808","limit":20}"#),
+            ("dm:11:30", r#"{"before":"001","limit":20}"#),
+            ("dm:11:30", r#"{"before":"2","after":"1","limit":20}"#),
+            ("dm:11:30", r#"{"limit":-1}"#),
+        ] {
+            expect_promise_error_kind(
+                client
+                    .get_envelope_history(conversation.into(), js_sys::JSON::parse(query).unwrap()),
+                "InvalidInput",
+            )
+            .await;
+        }
+        expect_promise_error_kind(
+            client.get_envelope_history(
+                "dm:11:30".into(),
+                js_sys::JSON::parse(r#"{"after":"9223372036854775807","limit":20}"#).unwrap(),
+            ),
+            "NotReady",
+        )
+        .await;
     }
 
     #[wasm_bindgen_test(async)]

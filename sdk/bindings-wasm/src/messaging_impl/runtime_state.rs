@@ -279,6 +279,7 @@ struct ProtocolRuntimeState {
     app_id: i64,
     protocol_user_id: i64,
     server_url: String,
+    envelope_v2_offered: bool,
 }
 
 static PROTOCOL_RUNTIME: OnceCell<Arc<Mutex<Option<ProtocolRuntimeState>>>> = OnceCell::new();
@@ -357,6 +358,11 @@ impl SessionRpcTransport for WasmHarnessRpcTransport {
     /// Keeps the underlying connection's catch-up binding when the test limit is active.
     fn register_account_wakeup_handler(&self, handler: Weak<dyn AccountWakeupHandler>) {
         self.inner.register_account_wakeup_handler(handler);
+    }
+
+    /// Keeps background dialog continuation available with a difference test override.
+    fn schedule_dialog_snapshot(&self) {
+        self.inner.schedule_dialog_snapshot();
     }
 
     /// Reads the negotiated mode from the connection that handles the request.
@@ -2813,6 +2819,31 @@ struct PreauthenticatedProtocolSession {
     session_id: i64,
     protocol_user_id: Option<i64>,
     app_id: Option<i64>,
+    #[serde(default)]
+    wire2_message_envelope_v2: bool,
+}
+
+impl PreauthenticatedProtocolSession {
+    /// Builds the pinned Wire2 client configuration from the authenticated Web document.
+    fn wire2_config(
+        &self,
+        auth_json: &str,
+        now_us: i64,
+    ) -> Result<im_protocol::client::WireClientConfig, JsValue> {
+        let value: serde_json::Value = serde_json::from_str(auth_json).map_err(|error| {
+            to_js_sdk_error("InvalidInput", format!("invalid AUTH_JSON: {error}"))
+        })?;
+        let settings = mp_sdk_core::wire2_config::Wire2Settings::from_auth_json(&value)
+            .map_err(map_core_error)?;
+        let mut wire = settings
+            .wire_client_config(now_us)
+            .map_err(map_core_error)?;
+        if self.wire2_message_envelope_v2 {
+            wire.capabilities
+                .push(im_protocol::wire2::control::MESSAGE_ENVELOPE_V2.into());
+        }
+        Ok(wire)
+    }
 }
 
 fn parse_preauthenticated_protocol_session(

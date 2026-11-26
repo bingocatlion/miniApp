@@ -2,6 +2,7 @@
 
 /// Placeholder for the denied uk-sdk-crypto WASM machine (UX-60); see module docs.
 mod crypto_unavailable;
+mod envelope_history;
 
 include!("runtime_state.rs");
 include!("messaging_queries_a.rs");

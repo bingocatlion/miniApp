@@ -1,3 +1,6 @@
+import type { Wire2HistoryPage, Wire2HistoryQuery } from "./wire2-history.js";
+export type { Wire2HistoryMessage, Wire2HistoryPage, Wire2HistoryQuery, Wire2MessageRef } from "./wire2-history.js";
+
 /**
  * Owl SDK WebAssembly TypeScript Definitions
  * 
@@ -899,6 +902,8 @@ export declare class MessagingClient {
    * @returns Array of messages
    */
   get_message_history(limit: number, peer_user_id: string): Promise<Message[]>;
+  /** Reads canonical Wire2 private history once the authenticated runtime is ready. */
+  getHistory(conversation: string, query: Wire2HistoryQuery): Promise<Wire2HistoryPage>;
 
   /**
    * Search text messages in one private peer history.
