@@ -1140,6 +1140,10 @@ impl<S: ServerStorage> MessageServer<S> {
         app_id: Option<i64>,
         updates: crate::protocol::UkUpdates,
     ) -> crate::error::ProtocolResult<i64> {
+        let inbox_qts = inbox_push_position(&updates)?;
+        if inbox_qts.is_some() && app_id.is_none_or(|app| app <= 0) {
+            return Err(inbox_push_scope_required());
+        }
         let mut normal_connections = self
             .online_registry
             .normal_connections_for_device(device_id);
@@ -1148,7 +1152,7 @@ impl<S: ServerStorage> MessageServer<S> {
                 context.app_id == Some(app_id) && context.user_id == Some(user_id)
             });
         }
-        if contains_account_envelope(&updates) {
+        if inbox_qts.is_some() || contains_account_envelope(&updates) {
             normal_connections.retain(|context| context.message_envelope_v2());
         }
         if normal_connections.is_empty() {
@@ -1171,6 +1175,10 @@ impl<S: ServerStorage> MessageServer<S> {
         for context in normal_connections {
             let mut connection = context.connection.lock().await;
             connection.send(&push).await?;
+            if let Some(qts) = inbox_qts {
+                context.advance_inbox_delivery(qts);
+                tracing::debug!(qts, "queued Wire2 device inbox PUSH");
+            }
         }
         tracing::info!(
             "Sent UkUpdates PUSH to normal connections for device {} (user {}): {} bytes",
@@ -1189,6 +1197,9 @@ impl<S: ServerStorage> MessageServer<S> {
         connection_id: &str,
         updates: crate::protocol::UkUpdates,
     ) -> crate::error::ProtocolResult<()> {
+        if inbox_push_position(&updates)?.is_some() {
+            return Err(inbox_push_scope_required());
+        }
         let context = self
             .online_registry
             .get_connection_context(connection_id)
@@ -1262,6 +1273,9 @@ impl<S: ServerStorage> MessageServer<S> {
         use futures::future::join_all;
         use std::collections::HashSet;
 
+        if inbox_push_position(&updates)?.is_some() {
+            return Err(inbox_push_scope_required());
+        }
         let connections = match app_id {
             Some(app_id) => self
                 .online_registry
@@ -1318,6 +1332,9 @@ impl<S: ServerStorage> MessageServer<S> {
         app_id: i64,
         updates: crate::protocol::UkUpdates,
     ) -> crate::error::ProtocolResult<usize> {
+        if inbox_push_position(&updates)?.is_some() {
+            return Err(inbox_push_scope_required());
+        }
         if app_id <= 0 {
             return Ok(0);
         }
@@ -1530,23 +1547,58 @@ impl<S: ServerStorage> MessageServer<S> {
     }
 }
 
-/// Restricts canonical account messages and state updates to links that negotiated v2.
-fn contains_account_envelope(updates: &crate::protocol::UkUpdates) -> bool {
-    use crate::protocol::{uk_update, uk_updates};
-
-    let enclosed = match updates.kind.as_ref() {
+/// Reads the update constructors carried directly by an account packet.
+fn enclosed_account_updates(updates: &crate::protocol::UkUpdates) -> &[crate::protocol::UkUpdate] {
+    use crate::protocol::uk_updates;
+    match updates.kind.as_ref() {
         Some(uk_updates::Kind::UpdateShort(packet)) => packet.update.as_slice(),
         Some(uk_updates::Kind::Updates(packet)) => &packet.updates,
         Some(uk_updates::Kind::UpdatesCombined(packet)) => &packet.updates,
         _ => &[],
-    };
-    enclosed.iter().any(|update| {
+    }
+}
+
+/// Restricts canonical account messages and state updates to links that negotiated v2.
+fn contains_account_envelope(updates: &crate::protocol::UkUpdates) -> bool {
+    use crate::protocol::uk_update;
+
+    enclosed_account_updates(updates).iter().any(|update| {
         update.is_canonical_read_receipt()
             || matches!(
                 &update.kind,
                 Some(uk_update::Kind::UpdateMessage(_) | uk_update::Kind::UpdateState(_))
             )
     })
+}
+
+/// Validates that every device entry has a position and returns the highest delivered one.
+fn inbox_push_position(
+    updates: &crate::protocol::UkUpdates,
+) -> crate::error::ProtocolResult<Option<i64>> {
+    use crate::error::ProtocolError;
+    use crate::protocol::uk_update;
+
+    let mut max_qts: Option<i64> = None;
+    for update in enclosed_account_updates(updates) {
+        if let Some(uk_update::Kind::UpdateQts(update)) = &update.kind {
+            let entry = update
+                .entry
+                .as_ref()
+                .filter(|entry| entry.qts > 0 && entry.date_ms >= 0 && entry.kind.is_some())
+                .ok_or_else(|| {
+                    ProtocolError::InternalError("invalid Wire2 device inbox PUSH".into())
+                })?;
+            max_qts = Some(max_qts.map_or(entry.qts, |position| position.max(entry.qts)));
+        }
+    }
+    Ok(max_qts)
+}
+
+/// Reports a device inbox packet sent outside the app- and device-scoped entry point.
+fn inbox_push_scope_required() -> crate::error::ProtocolError {
+    crate::error::ProtocolError::InternalError(
+        "Wire2 device inbox PUSH requires a specific app and device".into(),
+    )
 }
 
 impl<S: ServerStorage> MessageServer<S> {
@@ -1782,6 +1834,11 @@ mod tests {
     #[async_trait::async_trait]
     impl Connection for MockConnection {
         async fn send(&mut self, data: &[u8]) -> crate::error::ProtocolResult<()> {
+            if !self.connected {
+                return Err(crate::error::ProtocolError::InternalError(
+                    "mock connection is closed".into(),
+                ));
+            }
             self.sent.lock().unwrap().push(data.to_vec());
             Ok(())
         }
@@ -1931,9 +1988,9 @@ mod tests {
         assert_eq!(first.delivered_inbox_qts(), Some((1_i64 << 32) + 17));
 
         use crate::protocol::{
-            uk_update, uk_updates, ConversationKind, ConversationRef, StateEntry, UkUpdate,
-            UkUpdates, UpdateReadHistoryInboxCtor, UpdateReadHistoryOutboxCtor, UpdateStateCtor,
-            UpdatesCtor,
+            qts_entry, uk_update, uk_updates, ConversationKind, ConversationRef, DeviceUpdate,
+            QtsEntry, StateEntry, UkUpdate, UkUpdates, UpdateQtsCtor, UpdateReadHistoryInboxCtor,
+            UpdateReadHistoryOutboxCtor, UpdateStateCtor, UpdatesCtor,
         };
         let push = |kind| UkUpdates {
             kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
@@ -1947,6 +2004,24 @@ mod tests {
             user_hi: 700,
             ..Default::default()
         };
+        let inbox_packet = |qts| {
+            push(uk_update::Kind::UpdateQts(UpdateQtsCtor {
+                entry: Some(QtsEntry {
+                    qts,
+                    kind: Some(qts_entry::Kind::DeviceUpdate(DeviceUpdate {
+                        r#type: "device.future".into(),
+                        ..Default::default()
+                    })),
+                    ..Default::default()
+                }),
+            }))
+        };
+        let qts = (1_i64 << 53) + 17;
+        assert!(server
+            .send_update_to_device_for_app_with_msg_id(700, 900, device_id, inbox_packet(qts))
+            .await
+            .is_err());
+
         let canonical_pushes = [
             push(uk_update::Kind::UpdateState(UpdateStateCtor {
                 entry: Some(StateEntry {
@@ -2004,6 +2079,50 @@ mod tests {
         }
         assert_eq!(push_frames[0].lock().unwrap().len(), 6);
         assert!(push_frames[1].lock().unwrap().is_empty());
+        assert!(server
+            .broadcast_update_to_user_for_app(700, 900, inbox_packet(qts))
+            .await
+            .is_err());
+        assert!(server
+            .broadcast_update_to_user_for_app_with_msg_ids(700, 900, inbox_packet(qts))
+            .await
+            .is_err());
+        assert!(server
+            .send_update_to_connection(700, "v2-link", inbox_packet(qts))
+            .await
+            .is_err());
+        assert!(server
+            .send_update_to_device(700, device_id, inbox_packet(qts))
+            .await
+            .is_err());
+        assert!(server
+            .send_update_to_device_for_app_with_msg_id(700, 901, device_id, inbox_packet(qts))
+            .await
+            .is_err());
+        assert!(server
+            .send_update_to_device_for_app_with_msg_id(700, 900, device_id, inbox_packet(0))
+            .await
+            .is_err());
+        assert_eq!(push_frames[0].lock().unwrap().len(), 6);
+        assert!(push_frames[1].lock().unwrap().is_empty());
+
+        server
+            .send_update_to_device_for_app_with_msg_id(700, 900, device_id, inbox_packet(qts))
+            .await
+            .unwrap();
+        assert_eq!(push_frames[0].lock().unwrap().len(), 7);
+        assert!(push_frames[1].lock().unwrap().is_empty());
+        let v2_connection = server
+            .online_registry()
+            .get_connection_context("v2-link")
+            .unwrap();
+        assert_eq!(v2_connection.delivered_inbox_qts(), Some(qts));
+        v2_connection.connection.lock().await.close().await.unwrap();
+        assert!(server
+            .send_update_to_device_for_app_with_msg_id(700, 900, device_id, inbox_packet(qts + 1))
+            .await
+            .is_err());
+        assert_eq!(v2_connection.delivered_inbox_qts(), Some(qts));
         server
             .send_update_to_connection(
                 700,

@@ -7,17 +7,18 @@ use diesel::PgConnection;
 use im_protocol::client::{ClientConfig, WireClientConfig};
 use im_protocol::protocol::{
     geo_point, input_dialog_peer, input_peer, message_content, message_envelope, message_media,
-    messages_affected_messages, ApiMethodId, ConversationKind, ConversationRef, DialogPinnedState,
-    GeoPoint, GeoPointCtor, InputDialogPeer, InputDialogPeerCtor, InputPeer, InputPeerUserCtor,
-    MediaContent, MediaType, MessageAnnotations, MessageContent, MessageEnvelope, MessageKey,
-    MessageMedia, MessageRelation, MessagesAffectedMessagesCtor, MessagesGetDialogsRequest,
-    MessagesGetHistoryRequest, MessagesGetHistoryResponse, MessagesGetPeerDialogsRequest,
-    MessagesReadHistoryRequest, MessagesReorderPinnedDialogsRequest,
+    messages_affected_messages, qts_entry, uk_update, uk_updates, ApiMethodId, ConversationKind,
+    ConversationRef, DeviceUpdate, DialogPinnedState, GeoPoint, GeoPointCtor, InputDialogPeer,
+    InputDialogPeerCtor, InputPeer, InputPeerUserCtor, MediaContent, MediaType, MessageAnnotations,
+    MessageContent, MessageEnvelope, MessageKey, MessageMedia, MessageRelation,
+    MessagesAckInboxRequest, MessagesAckInboxResponse, MessagesAffectedMessagesCtor,
+    MessagesGetDialogsRequest, MessagesGetHistoryRequest, MessagesGetHistoryResponse,
+    MessagesGetPeerDialogsRequest, MessagesReadHistoryRequest, MessagesReorderPinnedDialogsRequest,
     MessagesReorderPinnedDialogsResponse, MessagesSendRequest, MessagesToggleDialogPinRequest,
-    MessagesToggleDialogPinResponse, PinnedOrderState, RelationKind, ReplyQuote, TextContent,
-    UpdatesGetStateResponse,
+    MessagesToggleDialogPinResponse, PinnedOrderState, QtsEntry, RelationKind, ReplyQuote,
+    TextContent, UkUpdate, UkUpdates, UpdateQtsCtor, UpdatesCtor, UpdatesGetStateResponse,
 };
-use im_protocol::server::InMemoryServerStorage;
+use im_protocol::server::{InMemoryServerStorage, MessageServer};
 use im_protocol::wire2::{self, control::MESSAGE_ENVELOPE_V2, PinnedServerKey};
 use mp_sdk_core::errors::SdkError;
 use mp_sdk_core::group_channel_session::{
@@ -56,7 +57,7 @@ use prost::Message;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, RwLock};
 use tokio::time::timeout;
 use uuid::Uuid;
 
@@ -286,6 +287,7 @@ async fn check_wire2_inbox_confirmation(
     fixture: &Base,
     sdk: &ConnectedSdk,
     scope: &AuthSessionScope,
+    message_server: &RwLock<MessageServer<SharedServerStorage>>,
 ) {
     let AuthSessionScope {
         tenant_id,
@@ -349,20 +351,23 @@ async fn check_wire2_inbox_confirmation(
     );
 
     // A quiet device's next difference has two entries and needs no further network wakeup.
+    let add_entries = |last, next| {
+        fixture.exec(&format!(
+            "UPDATE ab_im.im_device_qts SET last_qts = {next}
+             WHERE tenant_id = '{tenant_id}' AND app_id = {app_id}
+               AND user_id = {user_id} AND device_id = {device_id};
+             INSERT INTO ab_im.im_qts_entries
+                 (tenant_id, app_id, user_id, device_id, qts, kind, payload_id, date_ms, expires_at)
+             SELECT e.tenant_id, e.app_id, e.user_id, {device_id}, qts_range.qts,
+                    e.kind, e.payload_id, e.date_ms, e.expires_at
+             FROM ab_im.im_qts_entries AS e
+             CROSS JOIN generate_series({last} + 1, {next}) AS qts_range(qts)
+             WHERE e.tenant_id = '{tenant_id}' AND e.app_id = {app_id}
+               AND e.user_id = {user_id} AND e.device_id = {other_device}"
+        ));
+    };
     let next_head = head + 2;
-    fixture.exec(&format!(
-        "UPDATE ab_im.im_device_qts SET last_qts = {next_head}
-         WHERE tenant_id = '{tenant_id}' AND app_id = {app_id}
-           AND user_id = {user_id} AND device_id = {device_id};
-         INSERT INTO ab_im.im_qts_entries
-             (tenant_id, app_id, user_id, device_id, qts, kind, payload_id, date_ms, expires_at)
-         SELECT e.tenant_id, e.app_id, e.user_id, {device_id}, qts_range.qts,
-                e.kind, e.payload_id, e.date_ms, e.expires_at
-         FROM ab_im.im_qts_entries AS e
-         CROSS JOIN generate_series({head} + 1, {next_head}) AS qts_range(qts)
-         WHERE e.tenant_id = '{tenant_id}' AND e.app_id = {app_id}
-           AND e.user_id = {user_id} AND e.device_id = {other_device}"
-    ));
+    add_entries(head, next_head);
     sdk.api.trigger_updates_sync_once().await.unwrap();
     timeout(Duration::from_secs(12), async {
         loop {
@@ -386,6 +391,54 @@ async fn check_wire2_inbox_confirmation(
          AND app_id = {app_id} AND user_id = {user_id} AND device_id = {device_id}"
         )),
         next_head
+    );
+
+    // The next receipt succeeds after a device PUSH without a diff or inbox read on this link.
+    let push_qts = next_head + 1;
+    add_entries(next_head, push_qts);
+    let method = ApiMethodId::ApiMessagesAckInbox as i32;
+    let acknowledgment = MessagesAckInboxRequest { max_qts: push_qts }.encode_to_vec();
+    let premature = sdk
+        .rpc
+        .call_with_response(method, acknowledgment.clone())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(premature, SdkError::Api { code: 400, message } if message.ends_with("QTS_ACK_BEYOND_DELIVERED"))
+    );
+    let push = UkUpdates {
+        kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
+            updates: vec![UkUpdate {
+                kind: Some(uk_update::Kind::UpdateQts(UpdateQtsCtor {
+                    entry: Some(QtsEntry {
+                        qts: push_qts,
+                        date_ms: 1730000000000,
+                        kind: Some(qts_entry::Kind::DeviceUpdate(DeviceUpdate {
+                            r#type: "device.future".into(),
+                            data: vec![1, 2],
+                        })),
+                    }),
+                })),
+            }],
+            ..Default::default()
+        })),
+    };
+    message_server
+        .read()
+        .await
+        .send_update_to_device_for_app_with_msg_id(user_id, app_id, device_id, push)
+        .await
+        .unwrap();
+    let receipt = sdk
+        .rpc
+        .call_with_response(method, acknowledgment)
+        .await
+        .unwrap();
+    assert_eq!(
+        MessagesAckInboxResponse::decode(receipt.as_slice())
+            .unwrap()
+            .acked,
+        1
     );
 }
 
@@ -725,8 +778,9 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         ));
         pinned
     };
+    let message_server = Arc::clone(protocol.message_server());
     let bridge = Arc::new(ConnectionManagerPushBridge::new(Arc::clone(
-        protocol.message_server(),
+        &message_server,
     )));
     let consumer = fixture
         .manager
@@ -2025,7 +2079,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         .unwrap();
     expect_private_read(&resumed_sender, RECIPIENT, retried_seq, true).await;
     resumed_sender.runtime.disconnect().await.unwrap();
-    check_wire2_inbox_confirmation(&fixture, &reopened, &recipient_scope).await;
+    check_wire2_inbox_confirmation(&fixture, &reopened, &recipient_scope, &message_server).await;
     reopened.runtime.disconnect().await.unwrap();
 
     // Simulate restarting the node with the host removed from the startup allowlist.
