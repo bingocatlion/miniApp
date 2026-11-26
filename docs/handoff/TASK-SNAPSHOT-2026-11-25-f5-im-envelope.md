@@ -792,3 +792,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - Chrome RED 确认 `dialog_updated` 的 JSON 缺少完整位置。两个 Web 监听入口共享新增的十进制字符串位置，保留原事件快照。 [BF-20261127-10](../bugfix/BugFix-20261127-wasm-dialog-position-events.md)
 - Chrome 库测试 91 项与 IndexedDB 合同 3 项通过。覆盖顶层位置及双向已读位置、两个真实回调和 JSON 解析。双入口 NodeNext 和仓库内 TypeScript 合同通过。
 - OpenSpec、详细设计引用、格式和 146 项迁移锁核对通过。F5 保持 14/58。设备收件箱和其他账号同步状态继续跟踪。
+
+## 2026-11-27 · 9.3 Wire2 QTS 应用与确认位置
+
+- Noise RED 中开放设备更新使规范差量被拒。独立 RED 复现重连使用已应用位置。SQLite、Redb 和 WASM 按认证设备保存两种完整位置。 [BF-20261127-11](../bugfix/BugFix-20261127-sdk-wire2-inbox-cursors.md)
+- 首片和重连使用已确认位置。同轮续页取上一片覆盖位置。选择沿用服务端分片协议，避免首次差量尚未允许确认时重复同一页。SQLite 事务回归覆盖同期 PTS 消息和 QTS 基线的回滚。
+- 原生 SDK 库 1,050 项和 Wire2 集成 40 项通过，原生库 7 项忽略。WASM SQLite 10 项通过，验证格式 6 升级和重开。WASM 绑定编译通过，保留既有 JS API 弃用告警。为释放构建空间，清理了 4 个未占用且可重建的二进制，占用 663 MiB。
+- OpenSpec、详细设计引用、格式及 146 项迁移锁核对通过。F5 保持 14/58，首轮确认、客户端收件箱缺口及待解密消息继续跟踪。

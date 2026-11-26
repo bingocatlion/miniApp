@@ -11,6 +11,7 @@ use super::storage::{
     UpdatesWriteBatch,
 };
 use super::types::*;
+use crate::errors::SdkError;
 use crate::wire2_config::EnvelopeSyncScope;
 use async_trait::async_trait;
 use futures::FutureExt;
@@ -29,6 +30,8 @@ const REDB_UPDATES_STATE_TABLE: TableDefinition<i64, &[u8]> =
     TableDefinition::new("updates_state_v1");
 const REDB_ENVELOPE_SYNC_TABLE: TableDefinition<&[u8], &[u8]> =
     TableDefinition::new("envelope_sync_state_v1");
+const REDB_ENVELOPE_ACKED_QTS: TableDefinition<&[u8], i64> =
+    TableDefinition::new("envelope_acked_qts_v1");
 const REDB_ENVELOPE_STATE_ENTRIES: TableDefinition<&[u8], &[u8]> =
     TableDefinition::new("envelope_state_entries_v1");
 const REDB_ENVELOPE_DIALOGS: TableDefinition<&[u8], &[u8]> =
@@ -105,6 +108,9 @@ impl<'batch, 'db: 'batch> RedbUpdatesStorageScope<'batch, 'db> {
         write_txn
             .open_table(REDB_ENVELOPE_SYNC_TABLE)
             .map_err(|err| redb_err(format!("failed to open envelope sync state table: {err}")))?;
+        write_txn
+            .open_table(REDB_ENVELOPE_ACKED_QTS)
+            .map_err(|err| redb_err(err.to_string()))?;
         write_txn
             .open_table(REDB_ENVELOPE_STATE_ENTRIES)
             .map_err(|err| redb_err(format!("failed to open envelope state entries: {err}")))?;
@@ -723,6 +729,47 @@ impl UpdatesStorage for RedbUpdatesStorageScope<'_, '_> {
         }
         txn.commit()
             .map_err(|err| redb_err(format!("failed to commit envelope sync cursor: {err}")))
+    }
+
+    /// Reads an authenticated device's inbox acknowledgment independently of its cursor.
+    async fn get_envelope_acked_qts(&self, scope: &EnvelopeSyncScope) -> Result<Option<i64>> {
+        scope.validate(self.app_id)?;
+        let key = Self::encode(scope)?;
+        let txn = self
+            .db_ref()
+            .begin_read()
+            .map_err(|err| redb_err(err.to_string()))?;
+        let table = txn
+            .open_table(REDB_ENVELOPE_ACKED_QTS)
+            .map_err(|err| redb_err(err.to_string()))?;
+        let value = table
+            .get(key.as_slice())
+            .map_err(|err| redb_err(err.to_string()))?;
+        Ok(value.map(|qts| qts.value()))
+    }
+
+    /// Stores the acknowledgment under the current batch writer when available.
+    async fn save_envelope_acked_qts(&self, scope: &EnvelopeSyncScope, qts: i64) -> Result<()> {
+        scope.validate(self.app_id)?;
+        if qts < 0 {
+            return Err(SdkError::invalid_input(
+                "confirmed inbox QTS must be non-negative",
+            ));
+        }
+        let key = Self::encode(scope)?;
+        let txn = self
+            .db_ref()
+            .begin_write()
+            .map_err(|err| redb_err(err.to_string()))?;
+        {
+            let mut table = txn
+                .open_table(REDB_ENVELOPE_ACKED_QTS)
+                .map_err(|err| redb_err(err.to_string()))?;
+            table
+                .insert(key.as_slice(), qts)
+                .map_err(|err| redb_err(err.to_string()))?;
+        }
+        txn.commit().map_err(|err| redb_err(err.to_string()))
     }
 
     /// Reads the canonical entry in the authenticated device's keyspace.
@@ -3453,6 +3500,10 @@ mod tests {
             .save_envelope_sync_state(&second, &second_state)
             .await
             .unwrap();
+        storage
+            .save_envelope_acked_qts(&first, first_state.qts - 2)
+            .await
+            .unwrap();
         drop(storage);
 
         let reopened = RedbUpdatesStorage::open_with_app_id(path, 91).unwrap();
@@ -3472,6 +3523,21 @@ mod tests {
             None
         );
         assert_eq!(reopened.get_updates_state().await.unwrap(), legacy);
+        assert_eq!(
+            reopened.get_envelope_acked_qts(&first).await.unwrap(),
+            Some(first_state.qts - 2)
+        );
+        assert_eq!(
+            reopened.get_envelope_acked_qts(&second).await.unwrap(),
+            None
+        );
+        assert_eq!(
+            reopened
+                .get_envelope_acked_qts(&another_device)
+                .await
+                .unwrap(),
+            None
+        );
         let wrong_app = EnvelopeSyncScope {
             app_id: 92,
             ..first

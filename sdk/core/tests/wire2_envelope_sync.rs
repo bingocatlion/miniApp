@@ -3,14 +3,15 @@
 use futures::{FutureExt, SinkExt, StreamExt};
 use im_protocol::client::{ClientConfig, WireClientConfig};
 use im_protocol::protocol::{
-    api_response, message_content, message_envelope, peer, uk_message, uk_update, uk_updates,
-    updates_difference, updates_state, ApiError, ApiMethodId, ApiResponse, ConversationKind,
-    ConversationPolicy, ConversationRef, DialogCtor, DialogItem, DialogPinnedState, MessageContent,
-    MessageEnvelope, MessageKey, MessageRelation, MessageZymixCtor, MessagesGetDialogsResponse,
-    MessagesGetHistoryRequest, MessagesGetHistoryResponse, Peer, PeerUserCtor, RelationKind,
-    ReplyQuote, StateEntry, StoredMessage, SyncState, TextContent, UkMessage, UkUpdate, UkUpdates,
-    UpdateMessageCtor, UpdateReadHistoryInboxCtor, UpdateReadHistoryOutboxCtor, UpdateStateCtor,
-    UpdatesCtor, UpdatesDifference, UpdatesDifferenceCtor, UpdatesDifferenceEmptyCtor,
+    api_response, message_content, message_envelope, peer, qts_entry, uk_message, uk_update,
+    uk_updates, updates_difference, updates_state, ApiError, ApiMethodId, ApiResponse,
+    ConversationKind, ConversationPolicy, ConversationRef, DeviceUpdate, DialogCtor, DialogItem,
+    DialogPinnedState, MessageContent, MessageEnvelope, MessageKey, MessageRelation,
+    MessageZymixCtor, MessagesGetDialogsResponse, MessagesGetHistoryRequest,
+    MessagesGetHistoryResponse, Peer, PeerUserCtor, QtsEntry, RelationKind, ReplyQuote, StateEntry,
+    StoredMessage, SyncState, TextContent, UkMessage, UkUpdate, UkUpdates, UpdateMessageCtor,
+    UpdateReadHistoryInboxCtor, UpdateReadHistoryOutboxCtor, UpdateStateCtor, UpdatesCtor,
+    UpdatesDifference, UpdatesDifferenceCtor, UpdatesDifferenceEmptyCtor,
     UpdatesDifferenceSliceCtor, UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
     UpdatesGetStateResponse, UpdatesState, UpdatesStateCtor,
 };
@@ -60,6 +61,9 @@ enum FixturePage {
     CanonicalReply,
     CanonicalReadReceipts,
     CanonicalReadReceiptsPush,
+    DeviceInboxUpdate,
+    DeviceInboxSlice,
+    DeviceInboxRemainder,
     ProtectedCanonicalDifference,
     MixedSlice,
     InvalidCanonicalDifference,
@@ -204,6 +208,18 @@ fn canonical_read_sequence(pts: i64) -> Vec<UkUpdate> {
             )),
         },
     ]
+}
+
+/// Builds an open device update the account sync engine can skip by design.
+fn fixture_device_update(qts: i64) -> QtsEntry {
+    QtsEntry {
+        qts,
+        date_ms: 1_730_000_000_000,
+        kind: Some(qts_entry::Kind::DeviceUpdate(DeviceUpdate {
+            r#type: "device.feature.future".into(),
+            data: vec![1, 2, 3],
+        })),
+    }
 }
 
 /// Encodes a typed live account packet on the negotiated transport.
@@ -501,6 +517,32 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
         })),
     };
     let kind = match page {
+        FixturePage::DeviceInboxUpdate => {
+            updates_difference::Kind::UpdatesDifference(UpdatesDifferenceCtor {
+                other_updates: vec![plain_dm_update(baseline.pts + 1)],
+                state: Some(legacy_projection()),
+                qts_entries: vec![
+                    fixture_device_update(baseline.qts + 1),
+                    fixture_device_update(baseline.qts + 3),
+                ],
+                ..Default::default()
+            })
+        }
+        FixturePage::DeviceInboxSlice => {
+            updates_difference::Kind::UpdatesDifferenceSlice(UpdatesDifferenceSliceCtor {
+                other_updates: vec![plain_dm_update(baseline.pts + 1)],
+                intermediate_state: Some(legacy_projection()),
+                qts_entries: vec![fixture_device_update(baseline.qts + 3)],
+                ..Default::default()
+            })
+        }
+        FixturePage::DeviceInboxRemainder => {
+            updates_difference::Kind::UpdatesDifference(UpdatesDifferenceCtor {
+                state: Some(legacy_projection()),
+                qts_entries: vec![fixture_device_update(baseline.qts + 1)],
+                ..Default::default()
+            })
+        }
         FixturePage::CanonicalReadReceipts | FixturePage::CanonicalReadReceiptsPush => {
             updates_difference::Kind::UpdatesDifference(UpdatesDifferenceCtor {
                 other_updates: canonical_read_sequence(baseline.pts),
@@ -572,13 +614,19 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
             SyncState {
                 pts: baseline.pts
                     + match page {
-                        FixturePage::PinnedDialogPush => 0,
+                        FixturePage::PinnedDialogPush | FixturePage::DeviceInboxRemainder => 0,
                         FixturePage::MixedSlice | FixturePage::CanonicalReply => 2,
                         FixturePage::CanonicalReadReceipts
                         | FixturePage::CanonicalReadReceiptsPush => 4,
                         _ => 1,
                     },
                 seq,
+                qts: baseline.qts
+                    + match page {
+                        FixturePage::DeviceInboxUpdate | FixturePage::DeviceInboxSlice => 3,
+                        FixturePage::DeviceInboxRemainder => 1,
+                        _ => 0,
+                    },
                 date: baseline.date + 1,
                 ..baseline.clone()
             }
@@ -727,6 +775,12 @@ async fn serve_ws_with_continuation(
                                     response_cursor.pts += 2;
                                     response_cursor.date += 1;
                                     response_page = FixturePage::Resumed;
+                                }
+                                FixturePage::DeviceInboxSlice => {
+                                    response_cursor.pts += 1;
+                                    response_cursor.qts += 3;
+                                    response_cursor.date += 1;
+                                    response_page = FixturePage::DeviceInboxRemainder;
                                 }
                                 FixturePage::Reauthorized => {}
                                 FixturePage::CanonicalHistoryReset(mode)
@@ -981,7 +1035,10 @@ async fn sync_with_existing_store(
     let rpc = Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime));
     let config = UpdatesConfig {
         current_user_id: matches!(page, FixturePage::CanonicalReadReceipts).then_some(8801),
-        max_difference_recursion: if matches!(page, FixturePage::MixedSlice) {
+        max_difference_recursion: if matches!(
+            page,
+            FixturePage::MixedSlice | FixturePage::DeviceInboxSlice
+        ) {
             2
         } else {
             1
@@ -2609,6 +2666,149 @@ async fn should_send_and_commit_full_positions_when_wire2_selects_envelope_v2() 
         )
     );
     assert!(storage.message_exists(1, 8801, 601).await.unwrap());
+}
+
+/// An open device update consumes a QTS slot without blocking another account queue's effects.
+#[tokio::test]
+async fn should_commit_sparse_wire2_device_updates_with_account_difference() {
+    let (result, request, storage) =
+        synchronize_over_wire2(true, FixturePage::DeviceInboxUpdate).await;
+    result.unwrap();
+    let baseline = wide_baseline();
+    assert_eq!(request.from_state, Some(baseline.clone()));
+    assert!(storage
+        .message_exists(1, 3301, WIDE_CONVERSATION_SEQ)
+        .await
+        .unwrap());
+    let scope = scope_for_key(&DEVICE_KEY);
+    let cursor = storage
+        .get_envelope_sync_state(&scope)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (cursor.pts, cursor.qts),
+        (baseline.pts + 1, baseline.qts + 3)
+    );
+    assert_eq!(
+        storage.get_envelope_acked_qts(&scope).await.unwrap(),
+        Some(baseline.qts)
+    );
+    let other_device = scope_for_key(&[0x53; 32]);
+    assert_eq!(
+        storage.get_envelope_acked_qts(&other_device).await.unwrap(),
+        None
+    );
+}
+
+/// Continues a split inbox from its covered QTS without changing the saved confirmation.
+#[tokio::test]
+async fn should_continue_wire2_inbox_slices_from_the_page_coverage() {
+    let (result, request, storage) =
+        synchronize_over_wire2(true, FixturePage::DeviceInboxSlice).await;
+    result.unwrap();
+    let baseline = wide_baseline();
+    assert_eq!(request.from_state, Some(baseline.clone()));
+    let scope = scope_for_key(&DEVICE_KEY);
+    let cursor = storage
+        .get_envelope_sync_state(&scope)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (cursor.pts, cursor.qts),
+        (baseline.pts + 1, baseline.qts + 4)
+    );
+    assert_eq!(
+        storage.get_envelope_acked_qts(&scope).await.unwrap(),
+        Some(baseline.qts)
+    );
+}
+
+/// Rolls back the inbox metadata and account message when the cursor cannot be persisted.
+#[tokio::test]
+async fn should_roll_back_scoped_qts_with_a_failed_difference_cursor_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let database = dir.path().join("wire2-inbox.sqlite");
+    let storage =
+        Arc::new(RusqliteUpdatesStorage::open_with_app_id(database.to_str().unwrap(), 91).unwrap());
+    let control = rusqlite::Connection::open(database).unwrap();
+    control
+        .execute_batch(
+            "CREATE TRIGGER reject_inbox_cursor BEFORE UPDATE ON envelope_sync_state
+         BEGIN SELECT RAISE(ABORT, 'blocked inbox cursor'); END;",
+        )
+        .unwrap();
+    let baseline = wide_baseline();
+    let (result, request) = sync_with_existing_store(
+        true,
+        FixturePage::DeviceInboxUpdate,
+        storage.clone(),
+        DEVICE_KEY,
+        baseline.clone(),
+    )
+    .await;
+    assert!(result.is_err());
+    assert_eq!(request.from_state, Some(baseline.clone()));
+    let scope = scope_for_key(&DEVICE_KEY);
+    let cursor = storage
+        .get_envelope_sync_state(&scope)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((cursor.pts, cursor.qts), (baseline.pts, baseline.qts));
+    assert_eq!(storage.get_envelope_acked_qts(&scope).await.unwrap(), None);
+    assert!(!storage
+        .message_exists(1, 3301, WIDE_CONVERSATION_SEQ)
+        .await
+        .unwrap());
+}
+
+/// On a new connection the first request uses the saved confirmation and retains applied QTS.
+#[tokio::test]
+async fn should_resume_wire2_difference_from_the_acknowledged_inbox_position() {
+    let dir = tempfile::tempdir().unwrap();
+    let database = dir.path().join("resumed-wire2-inbox.sqlite");
+    let store = RusqliteUpdatesStorage::open_with_app_id(database.to_str().unwrap(), 91).unwrap();
+    let scope = scope_for_key(&DEVICE_KEY);
+    let baseline = wide_baseline();
+    let applied = LocalUpdatesState {
+        app_id: 91,
+        pts: baseline.pts,
+        qts: baseline.qts + 3,
+        seq: baseline.seq,
+        date: baseline.date,
+    };
+    store
+        .save_envelope_sync_state(&scope, &applied)
+        .await
+        .unwrap();
+    store
+        .save_envelope_acked_qts(&scope, baseline.qts)
+        .await
+        .unwrap();
+    drop(store);
+
+    let reopened =
+        Arc::new(RusqliteUpdatesStorage::open_with_app_id(database.to_str().unwrap(), 91).unwrap());
+    let (result, request) = sync_with_existing_store(
+        true,
+        FixturePage::Resumed,
+        reopened.clone(),
+        DEVICE_KEY,
+        baseline.clone(),
+    )
+    .await;
+    result.unwrap();
+    assert_eq!(request.from_state, Some(baseline.clone()));
+    assert_eq!(
+        reopened.get_envelope_sync_state(&scope).await.unwrap(),
+        Some(applied)
+    );
+    assert_eq!(
+        reopened.get_envelope_acked_qts(&scope).await.unwrap(),
+        Some(baseline.qts)
+    );
 }
 
 /// Recovers the server's canonical typed difference without narrowing its message or cursor IDs.

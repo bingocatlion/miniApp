@@ -533,6 +533,64 @@ async fn should_reopen_a_wasm_snapshot_with_independent_device_cursors() {
     assert_eq!(reopened.get_channel_pts(301).await.unwrap(), 42);
 }
 
+/// Adds a separate confirmation and retains the already applied inbox cursor across reopen.
+#[wasm_bindgen_test]
+async fn should_reopen_scoped_acked_qts_after_format_six_upgrade() {
+    let name = "mp-wasm-inbox-v6.db";
+    let app_id = 91;
+    let control = open_fixture_db("mp-wasm-inbox-v6.db.app_91");
+    let scope = EnvelopeSyncScope {
+        app_id,
+        account_ref: "account-1".into(),
+        device_ref: "device-1".into(),
+    };
+    let cursor = LocalUpdatesState {
+        app_id,
+        pts: 19,
+        qts: (1_i64 << 53) + 17,
+        ..Default::default()
+    };
+    let format_six = (
+        cursor,
+        std::collections::HashMap::from([(scope.clone(), cursor)]),
+        [0_u64; 3],
+    );
+    let bytes =
+        bincode::serialize(&(format_six, [0_u64; 10], 0_i64, 3_i32, Option::<i64>::None)).unwrap();
+    execute_sql(&control, &format!(
+        "CREATE TABLE wasm_updates_snapshot (id INTEGER PRIMARY KEY, state_blob BLOB NOT NULL, updated_at INTEGER NOT NULL DEFAULT 0, state_format INTEGER NOT NULL DEFAULT 1);
+         INSERT INTO wasm_updates_snapshot (id, state_blob, state_format) VALUES (1, X'{}', 6);",
+        hex::encode(bytes),
+    ));
+    let storage = WasmUpdatesStorage::open_sync_with_app_id(name, app_id).unwrap();
+    assert_eq!(
+        storage.get_envelope_sync_state(&scope).await.unwrap(),
+        Some(cursor)
+    );
+    assert_eq!(storage.get_envelope_acked_qts(&scope).await.unwrap(), None);
+    let acked = cursor.qts - 3;
+    storage
+        .save_envelope_acked_qts(&scope, acked)
+        .await
+        .unwrap();
+    drop(storage);
+
+    let reopened = WasmUpdatesStorage::open_sync_with_app_id(name, app_id).unwrap();
+    assert_eq!(
+        reopened.get_envelope_sync_state(&scope).await.unwrap(),
+        Some(cursor)
+    );
+    assert_eq!(
+        reopened.get_envelope_acked_qts(&scope).await.unwrap(),
+        Some(acked)
+    );
+    let other = EnvelopeSyncScope {
+        device_ref: "device-2".into(),
+        ..scope
+    };
+    assert_eq!(reopened.get_envelope_acked_qts(&other).await.unwrap(), None);
+}
+
 /// Reopens canonical history rows after upgrading a format-5 snapshot containing a dialog.
 #[wasm_bindgen_test]
 async fn should_reopen_wasm_history_after_format_five_upgrade() {

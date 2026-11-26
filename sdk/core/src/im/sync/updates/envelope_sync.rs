@@ -4,11 +4,11 @@ use super::types::{extract_peer_coords, extract_update_list, LocalMessage};
 use crate::errors::SdkError;
 use crate::update_state::UpdatesStateSnapshot;
 use im_protocol::protocol::{
-    geo_point, message_content, message_envelope, message_media, peer, uk_message, uk_update,
-    uk_updates, updates_difference, updates_state, Chat, ConversationKind, ConversationRef,
-    MediaType, MessageCtor, MessageKey, MessageMedia, MessageMediaGeoCtor, Peer, PeerUserCtor,
-    RelationKind, StateEntry, StoredMessage, SyncState, UkMessage, UkUpdates, UpdatesDifference,
-    UpdatesGetStateResponse, User,
+    geo_point, message_content, message_envelope, message_media, peer, qts_entry, uk_message,
+    uk_update, uk_updates, updates_difference, updates_state, Chat, ConversationKind,
+    ConversationRef, MediaType, MessageCtor, MessageKey, MessageMedia, MessageMediaGeoCtor, Peer,
+    PeerUserCtor, RelationKind, StateEntry, StoredMessage, SyncState, UkMessage, UkUpdates,
+    UpdatesDifference, UpdatesGetStateResponse, User,
 };
 
 /// Encodes all account positions for the current Wire2 difference request.
@@ -133,46 +133,61 @@ pub(super) fn decode_difference_page<'a>(
     sync_state: Option<SyncState>,
     app_id: i64,
     current_user: Option<i64>,
+    applied_qts: i64,
 ) -> Result<EnvelopeDifferencePage<'a>, SdkError> {
     let covered = decode_cursor(sync_state)?;
-    if covered.qts != from.qts || covered.seq < from.seq {
+    if covered.qts < from.qts || covered.seq < from.seq {
         return Err(unsupported_page());
     }
-    let (legacy, canonical, users, chats, state_entries, has_more) = match difference.kind.as_ref()
-    {
-        Some(updates_difference::Kind::UpdatesDifference(page))
-            if page.new_encrypted_messages.is_empty()
-                && page.qts_entries.is_empty()
-                && page.channel_hints.is_empty() =>
+    let (legacy, canonical, users, chats, state_entries, qts_entries, has_more) =
+        match difference.kind.as_ref() {
+            Some(updates_difference::Kind::UpdatesDifference(page))
+                if page.new_encrypted_messages.is_empty() && page.channel_hints.is_empty() =>
+            {
+                (
+                    page.new_messages.as_slice(),
+                    page.other_updates.as_slice(),
+                    page.users.as_slice(),
+                    page.chats.as_slice(),
+                    page.state_entries.as_slice(),
+                    page.qts_entries.as_slice(),
+                    false,
+                )
+            }
+            Some(updates_difference::Kind::UpdatesDifferenceSlice(page))
+                if page.new_encrypted_messages.is_empty() && page.channel_hints.is_empty() =>
+            {
+                (
+                    page.new_messages.as_slice(),
+                    page.other_updates.as_slice(),
+                    page.users.as_slice(),
+                    page.chats.as_slice(),
+                    page.state_entries.as_slice(),
+                    page.qts_entries.as_slice(),
+                    true,
+                )
+            }
+            Some(updates_difference::Kind::UpdatesDifferenceEmpty(_))
+                if covered.seq == from.seq && covered.qts == from.qts =>
+            {
+                (&[][..], &[][..], &[][..], &[][..], &[][..], &[][..], false)
+            }
+            _ => return Err(unsupported_page()),
+        };
+    // Unrecognized open device updates can be skipped by design. Other uncovered
+    // inbox entries need a handler before this whole batch can advance.
+    let mut previous_qts = from.qts;
+    for entry in qts_entries {
+        if entry.qts <= previous_qts || entry.qts > covered.qts || entry.date_ms < 0 {
+            return Err(unsupported_page());
+        }
+        if entry.qts > applied_qts
+            && !matches!(entry.kind.as_ref(), Some(qts_entry::Kind::DeviceUpdate(update)) if !update.r#type.is_empty())
         {
-            (
-                page.new_messages.as_slice(),
-                page.other_updates.as_slice(),
-                page.users.as_slice(),
-                page.chats.as_slice(),
-                page.state_entries.as_slice(),
-                false,
-            )
+            return Err(unsupported_page());
         }
-        Some(updates_difference::Kind::UpdatesDifferenceSlice(page))
-            if page.new_encrypted_messages.is_empty()
-                && page.qts_entries.is_empty()
-                && page.channel_hints.is_empty() =>
-        {
-            (
-                page.new_messages.as_slice(),
-                page.other_updates.as_slice(),
-                page.users.as_slice(),
-                page.chats.as_slice(),
-                page.state_entries.as_slice(),
-                true,
-            )
-        }
-        Some(updates_difference::Kind::UpdatesDifferenceEmpty(_)) if covered.seq == from.seq => {
-            (&[][..], &[][..], &[][..], &[][..], &[][..], false)
-        }
-        _ => return Err(unsupported_page()),
-    };
+        previous_qts = entry.qts;
+    }
     // Superseded entries leave holes in SEQ, so only order and the covered interval constrain them.
     let mut previous_seq = from.seq;
     for entry in state_entries {

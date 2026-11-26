@@ -3356,7 +3356,17 @@ impl UpdatesWriteBatch for DifferencePageBatch<'_> {
                     "envelope difference requires an authenticated device scope".into(),
                 )
             })?;
-            apply_envelope_difference_page(storage, page, self.context, scope, committed).await?
+            let report =
+                apply_envelope_difference_page(storage, page, self.context, scope, committed)
+                    .await?;
+            if self.cursor.qts > committed.qts
+                && storage.get_envelope_acked_qts(scope).await?.is_none()
+            {
+                storage
+                    .save_envelope_acked_qts(scope, committed.qts)
+                    .await?;
+            }
+            report
         } else {
             apply_difference_data_with_context_and_report(storage, self.difference, self.context)
                 .await?

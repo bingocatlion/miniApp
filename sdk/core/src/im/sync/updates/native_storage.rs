@@ -443,6 +443,41 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         Ok(())
     }
 
+    /// Reads the separately persisted confirmation for the authenticated device.
+    async fn get_envelope_acked_qts(&self, scope: &EnvelopeSyncScope) -> Result<Option<i64>> {
+        scope.validate(self.app_id)?;
+        self.conn
+            .lock()
+            .query_row(
+                "SELECT qts FROM envelope_acked_qts
+             WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3",
+                params![self.app_id, scope.account_ref, scope.device_ref],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(sql_err)
+    }
+
+    /// Stores the server confirmation through the same connection as the cursor batch.
+    async fn save_envelope_acked_qts(&self, scope: &EnvelopeSyncScope, qts: i64) -> Result<()> {
+        scope.validate(self.app_id)?;
+        if qts < 0 {
+            return Err(SdkError::invalid_input(
+                "confirmed inbox QTS must be non-negative",
+            ));
+        }
+        self.conn
+            .lock()
+            .execute(
+                "INSERT INTO envelope_acked_qts(app_id, account_ref, device_ref, qts)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(app_id, account_ref, device_ref) DO UPDATE SET qts = excluded.qts",
+                params![self.app_id, scope.account_ref, scope.device_ref, qts],
+            )
+            .map_err(sql_err)?;
+        Ok(())
+    }
+
     /// Reads an authenticated device's entry by its entity key.
     async fn get_envelope_state_entry(
         &self,
@@ -3070,13 +3105,13 @@ mod tests {
             .get_schema_version()
             .await
             .expect("load schema version");
-        assert_eq!(version, 8);
+        assert_eq!(version, 9);
 
         let conn = rusqlite::Connection::open(db_path_str.as_str()).expect("reopen migrated db");
         let pragma_user_version: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("check pragma user_version");
-        assert_eq!(pragma_user_version, 8);
+        assert_eq!(pragma_user_version, version);
         let has_messages_app_id: i32 = conn
             .query_row(
                 "SELECT COUNT(*) FROM pragma_table_info('messages') WHERE name = 'app_id'",

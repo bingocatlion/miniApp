@@ -65,6 +65,11 @@ impl MigrationManager {
             description: "Authenticated Wire2 canonical history cache",
             up_sql: include_str!("../migrations/v008_envelope_history_records.sql"),
         });
+        self.migrations.push(Migration {
+            version: 9,
+            description: "Confirmed Wire2 device inbox positions",
+            up_sql: include_str!("../migrations/v009_envelope_acked_qts.sql"),
+        });
     }
 
     /// 执行所有待执行的迁移

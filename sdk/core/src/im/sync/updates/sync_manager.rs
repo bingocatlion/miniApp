@@ -981,6 +981,7 @@ impl UpdatesSyncManager {
         let mut recovered_from_invalid_timestamp = false;
         let mut established_envelope_baseline = false;
         let mut rebuilt_from_too_long = false;
+        let mut inbox_continuation = None;
         let result = async {
             self.ensure_transport_cursor().await?;
             loop {
@@ -990,13 +991,28 @@ impl UpdatesSyncManager {
                 }
                 iterations += 1;
 
-                let (envelope_scope, snapshot) = {
+                let (envelope_scope, snapshot, from_state) = {
                     let _account_commit = self.account_commit.lock().await;
-                    (self.active_envelope_scope()?, self.state_machine.lock().state())
+                    let scope = self.active_envelope_scope()?;
+                    let snapshot = self.state_machine.lock().state();
+                    let from_state = if let Some(scope) = scope.as_ref() {
+                        let mut from = envelope_sync::encode_cursor(snapshot);
+                        from.qts = match inbox_continuation {
+                            Some(qts) => qts,
+                            None => self.storage.get_envelope_acked_qts(scope).await?.unwrap_or(snapshot.qts),
+                        };
+                        if !(0..=snapshot.qts).contains(&from.qts) {
+                            return Err(SdkError::StorageError("invalid Wire2 inbox continuation".into()));
+                        }
+                        Some(from)
+                    } else {
+                        None
+                    };
+                    (scope, snapshot, from_state)
                 };
                 let request = UpdatesGetDifferenceRequest {
                     pts_limit: Some(self.config.get_difference_pts_limit_wifi.max(1)),
-                    from_state: envelope_scope.as_ref().map(|_| envelope_sync::encode_cursor(snapshot)),
+                    from_state,
                     ..snapshot.legacy_difference_request()
                 };
 
@@ -1010,7 +1026,10 @@ impl UpdatesSyncManager {
                     (Err(err), Some(scope)) if !rebuilt_from_too_long && envelope_sync::plain_position_ahead(&err) =>
                     {
                         rebuilt_from_too_long = self.restart_envelope_sync(scope, snapshot).await?;
-                        if rebuilt_from_too_long { iterations -= 1; }
+                        if rebuilt_from_too_long {
+                            inbox_continuation = None;
+                            iterations -= 1;
+                        }
                         continue;
                     }
                     (Err(SdkError::Api { code: 428, message }), Some(scope))
@@ -1022,6 +1041,7 @@ impl UpdatesSyncManager {
                         self.check_transport_scope(Some(scope))?;
                         // The new authorization can now read from the locally committed position.
                         established_envelope_baseline = true;
+                        inbox_continuation = None;
                         iterations -= 1;
                         debug!("established envelope sync baseline for the current authorization");
                         continue;
@@ -1061,13 +1081,17 @@ impl UpdatesSyncManager {
                         return Err(SdkError::Config("Wire2 positions expired again after rebuilding".into()));
                     }
                     rebuilt_from_too_long = self.restart_envelope_sync(scope, snapshot).await?;
-                    if rebuilt_from_too_long { iterations -= 1; }
+                    if rebuilt_from_too_long {
+                        inbox_continuation = None;
+                        iterations -= 1;
+                    }
                     continue;
                 }
                 let envelope_page = request.from_state.as_ref().map(|from| {
                     envelope_sync::decode_difference_page(
                         from, &difference, response.sync_state,
                         self.storage.app_id(), self.config.current_user_id,
+                        snapshot.qts,
                     )
                 }).transpose()?;
                 #[cfg(target_arch = "wasm32")]
@@ -1081,7 +1105,10 @@ impl UpdatesSyncManager {
                 let mut next_state_machine = self.state_machine.lock().clone();
                 let current = next_state_machine.state();
                 let outcome = if let Some(page) = &envelope_page {
-                    next_state_machine.restore_account_state(page.cursor);
+                    next_state_machine.restore_account_state(UpdatesStateSnapshot {
+                        qts: page.cursor.qts.max(current.qts),
+                        ..page.cursor
+                    });
                     if page.has_more {
                         UpdateApplyOutcome::NeedDifference
                     } else {
@@ -1137,6 +1164,7 @@ impl UpdatesSyncManager {
                     ).await?,
                 };
                 let storage_events = apply_report.events;
+                inbox_continuation = envelope_page.as_ref().filter(|page| page.has_more).map(|page| page.cursor.qts);
                 for update in confirmable_updates {
                     self.confirm_qts_for_applied_update(update).await?;
                 }

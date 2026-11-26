@@ -34,6 +34,8 @@ const SNAPSHOT_FORMAT_DIALOG_RECORDS: i64 = 5;
 #[cfg(feature = "sqlite")]
 const SNAPSHOT_FORMAT_HISTORY: i64 = 6;
 #[cfg(feature = "sqlite")]
+const SNAPSHOT_FORMAT_ACKED_QTS: i64 = 7;
+#[cfg(feature = "sqlite")]
 const DEFAULT_DB_NAME: &str = "mp_updates.db";
 const WASM_UPDATES_SCHEMA_V1: i32 = 1;
 const WASM_UPDATES_SCHEMA_V2: i32 = 2;
@@ -75,6 +77,7 @@ struct ScopedUpdatesState {
     state_entries: HashMap<EnvelopeSyncScope, HashMap<String, Vec<u8>>>,
     dialog_records: HashMap<EnvelopeSyncScope, HashMap<i64, Vec<u8>>>,
     history_records: HashMap<(EnvelopeSyncScope, i64), BTreeMap<i64, Vec<u8>>>,
+    envelope_acked_qts: HashMap<EnvelopeSyncScope, i64>,
 }
 
 /// Account cursor representation written by snapshot format 3.
@@ -102,6 +105,17 @@ struct ScopedUpdatesStateV5 {
     envelope: HashMap<EnvelopeSyncScope, LocalUpdatesState>,
     state_entries: HashMap<EnvelopeSyncScope, HashMap<String, Vec<u8>>>,
     dialog_records: HashMap<EnvelopeSyncScope, HashMap<i64, Vec<u8>>>,
+}
+
+/// Snapshot format 6 stored the applied inbox cursor without a separate confirmation.
+#[cfg(feature = "sqlite")]
+#[derive(Deserialize)]
+struct ScopedUpdatesStateV6 {
+    legacy: LocalUpdatesState,
+    envelope: HashMap<EnvelopeSyncScope, LocalUpdatesState>,
+    state_entries: HashMap<EnvelopeSyncScope, HashMap<String, Vec<u8>>>,
+    dialog_records: HashMap<EnvelopeSyncScope, HashMap<i64, Vec<u8>>>,
+    history_records: HashMap<(EnvelopeSyncScope, i64), BTreeMap<i64, Vec<u8>>>,
 }
 
 #[cfg(feature = "sqlite")]
@@ -515,7 +529,20 @@ impl WasmUpdatesStorage {
                         ..Default::default()
                     })
                 }),
-                SNAPSHOT_FORMAT_HISTORY => bincode::deserialize::<WasmStorageState>(&blob),
+                SNAPSHOT_FORMAT_HISTORY => bincode::deserialize::<
+                    WasmStorageState<ScopedUpdatesStateV6>,
+                >(&blob)
+                .map(|state| {
+                    state.map_account_state(|old| ScopedUpdatesState {
+                        legacy: old.legacy,
+                        envelope: old.envelope,
+                        state_entries: old.state_entries,
+                        dialog_records: old.dialog_records,
+                        history_records: old.history_records,
+                        ..Default::default()
+                    })
+                }),
+                SNAPSHOT_FORMAT_ACKED_QTS => bincode::deserialize::<WasmStorageState>(&blob),
                 _ => {
                     return Err(SdkError::InternalError(format!(
                         "unsupported wasm updates snapshot format {format}"
@@ -556,7 +583,7 @@ impl WasmUpdatesStorage {
             Self::bind_int64(stmt, 1, SNAPSHOT_ROW_ID)?;
             Self::bind_blob(stmt, 2, encoded.as_slice())?;
             Self::bind_int64(stmt, 3, now_seconds())?;
-            Self::bind_int64(stmt, 4, SNAPSHOT_FORMAT_HISTORY)?;
+            Self::bind_int64(stmt, 4, SNAPSHOT_FORMAT_ACKED_QTS)?;
             let _ = Self::step(db, stmt)?;
             Ok(())
         })();
@@ -668,6 +695,44 @@ impl UpdatesStorage for WasmUpdatesStorage {
         Ok(())
     }
 
+    /// Loads the last server-confirmed inbox position for the scoped device.
+    async fn get_envelope_acked_qts(&self, scope: &EnvelopeSyncScope) -> Result<Option<i64>> {
+        scope.validate(self.app_id)?;
+        Ok(self
+            .state
+            .lock()
+            .updates_state
+            .envelope_acked_qts
+            .get(scope)
+            .copied())
+    }
+
+    /// Persists the inbox confirmation in the same versioned snapshot as its applied position.
+    async fn save_envelope_acked_qts(&self, scope: &EnvelopeSyncScope, qts: i64) -> Result<()> {
+        scope.validate(self.app_id)?;
+        if qts < 0 {
+            return Err(SdkError::invalid_input(
+                "confirmed inbox QTS must be non-negative",
+            ));
+        }
+        let mut state = self.state.lock();
+        let previous = state
+            .updates_state
+            .envelope_acked_qts
+            .insert(scope.clone(), qts);
+        if let Err(error) = self.persist_locked(&state) {
+            if let Some(previous) = previous {
+                state
+                    .updates_state
+                    .envelope_acked_qts
+                    .insert(scope.clone(), previous);
+            } else {
+                state.updates_state.envelope_acked_qts.remove(scope);
+            }
+            return Err(error);
+        }
+        Ok(())
+    }
     /// Returns the entry owned by this authenticated device in the snapshot.
     async fn get_envelope_state_entry(
         &self,

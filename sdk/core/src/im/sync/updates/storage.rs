@@ -82,6 +82,18 @@ pub trait UpdatesStorage: Send + Sync {
         ))
     }
 
+    /// Loads the inbox QTS confirmed by the server, when tracked separately from application.
+    async fn get_envelope_acked_qts(&self, _scope: &EnvelopeSyncScope) -> Result<Option<i64>> {
+        Ok(None)
+    }
+
+    /// Stores the confirmed inbox position within the current scoped write batch.
+    async fn save_envelope_acked_qts(&self, _scope: &EnvelopeSyncScope, _qts: i64) -> Result<()> {
+        Err(SdkError::Config(
+            "storage does not support scoped inbox acknowledgments".into(),
+        ))
+    }
+
     /// Loads the latest inline value, pointer, or tombstone for an authenticated device.
     async fn get_envelope_state_entry(
         &self,
