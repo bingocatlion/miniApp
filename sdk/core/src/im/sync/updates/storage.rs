@@ -7,8 +7,15 @@ use super::types::*;
 use crate::errors::SdkError;
 use crate::wire2_config::EnvelopeSyncScope;
 use async_trait::async_trait;
+use im_protocol::protocol::StateEntry;
+use prost::Message;
 
 pub type Result<T> = std::result::Result<T, SdkError>;
+
+/// Decodes the persisted canonical state entry without logging its payload.
+pub(super) fn decode_envelope_state_entry(bytes: &[u8]) -> Result<StateEntry> {
+    StateEntry::decode(bytes).map_err(|error| SdkError::Serialization(error.to_string()))
+}
 
 /// Storage-only operations performed against one transaction's view of the updates store.
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
@@ -66,6 +73,28 @@ pub trait UpdatesStorage: Send + Sync {
     ) -> Result<()> {
         Err(SdkError::Config(
             "storage does not support scoped envelope synchronization".into(),
+        ))
+    }
+
+    /// Loads the latest inline value, pointer, or tombstone for an authenticated device.
+    async fn get_envelope_state_entry(
+        &self,
+        _scope: &EnvelopeSyncScope,
+        _entity_key: &str,
+    ) -> Result<Option<StateEntry>> {
+        Err(SdkError::Config(
+            "storage does not support envelope state entries".into(),
+        ))
+    }
+
+    /// Saves an incoming entry when it is newer, in the current batch if one is open.
+    async fn save_envelope_state_entry(
+        &self,
+        _scope: &EnvelopeSyncScope,
+        _entry: &StateEntry,
+    ) -> Result<()> {
+        Err(SdkError::Config(
+            "storage does not support envelope state entries".into(),
         ))
     }
 

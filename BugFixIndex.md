@@ -124,3 +124,4 @@
 | 2026-11-26 | BF-20261126-48 | SDK 拒绝含 v2 文本私聊信封的差量页 | SDK Wire2 补拉 | 普通差量校验只接受 `new_messages` 投影 | Noise、SQLite、64 位信封位置、混合分片、重放及回滚 | [详情](docs/bugfix/BugFix-20261126-sdk-wire2-canonical-difference.md) |
 | 2026-11-26 | BF-20261126-49 | 受限 IM 角色无法保存设备在线状态 | Wire2 连接和设备资料 | 登录路径运行建表语句，旧账号查询也缺少宿主租户上下文 | 真实 Noise、受限 PG17、宿主账号上线与重连 | [详情](docs/bugfix/BugFix-20261126-im-device-presence-rls.md) |
 | 2026-11-26 | BF-20261126-50 | 生产 Wire2 握手缺少宿主 v2 能力投放 | IM 网关和会话认证 | 默认协商未读取宿主配置，凭据验证缺少协商应用绑定 | Noise、PG17、新旧客户端及会话恢复 | [详情](docs/bugfix/BugFix-20261126-wire2-envelope-host-rollout.md) |
+| 2026-11-26 | BF-20261126-51 | SDK 拒绝带合并 SEQ 条目的 v2 差量 | SDK Wire2 同步和存储 | 差量校验要求 SEQ 原地不动，缺少本地状态条目写入 | Noise、SQLite、redb、WASM 快照升级及回滚 | [详情](docs/bugfix/BugFix-20261126-sdk-envelope-seq-difference.md) |

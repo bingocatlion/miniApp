@@ -6,11 +6,13 @@
 //! - 自动派生 `<redb_path>.updates.sqlite` 作为可选 sidecar（仅兜底/兼容路径）
 //! - 主要能力优先走 Redb 原生表；`":memory:"` 配置映射到临时 Redb 文件
 
-use super::storage::{Result, UpdatesStorage, UpdatesWriteBatch};
+use super::storage::{decode_envelope_state_entry, Result, UpdatesStorage, UpdatesWriteBatch};
 use super::types::*;
 use crate::wire2_config::EnvelopeSyncScope;
 use async_trait::async_trait;
 use futures::FutureExt;
+use im_protocol::protocol::StateEntry;
+use prost::Message;
 use redb::{Database, TableDefinition, WriteTransaction};
 use send_wrapper::SendWrapper;
 use serde::{de::DeserializeOwned, Serialize};
@@ -24,6 +26,8 @@ const REDB_UPDATES_STATE_TABLE: TableDefinition<i64, &[u8]> =
     TableDefinition::new("updates_state_v1");
 const REDB_ENVELOPE_SYNC_TABLE: TableDefinition<&[u8], &[u8]> =
     TableDefinition::new("envelope_sync_state_v1");
+const REDB_ENVELOPE_STATE_ENTRIES: TableDefinition<&[u8], &[u8]> =
+    TableDefinition::new("envelope_state_entries_v1");
 // The original bincode row held one i64 app id followed by four i32 positions.
 const REDB_LEGACY_CURSOR_BYTES: usize = size_of::<i64>() + 4 * size_of::<i32>();
 const REDB_CHANNEL_PTS_TABLE: TableDefinition<&str, i32> = TableDefinition::new("channel_pts_v1");
@@ -94,6 +98,9 @@ impl<'batch, 'db: 'batch> RedbUpdatesStorageScope<'batch, 'db> {
         write_txn
             .open_table(REDB_ENVELOPE_SYNC_TABLE)
             .map_err(|err| redb_err(format!("failed to open envelope sync state table: {err}")))?;
+        write_txn
+            .open_table(REDB_ENVELOPE_STATE_ENTRIES)
+            .map_err(|err| redb_err(format!("failed to open envelope state entries: {err}")))?;
         write_txn
             .open_table(REDB_CHANNEL_PTS_TABLE)
             .map_err(|err| redb_err(format!("failed to open channel pts table: {err}")))?;
@@ -703,6 +710,59 @@ impl UpdatesStorage for RedbUpdatesStorageScope<'_, '_> {
         }
         txn.commit()
             .map_err(|err| redb_err(format!("failed to commit envelope sync cursor: {err}")))
+    }
+
+    /// Reads the canonical entry in the authenticated device's keyspace.
+    async fn get_envelope_state_entry(
+        &self,
+        scope: &EnvelopeSyncScope,
+        entity_key: &str,
+    ) -> Result<Option<StateEntry>> {
+        scope.validate(self.app_id)?;
+        let key = Self::encode(&(scope, entity_key))?;
+        let txn = self
+            .db_ref()
+            .begin_read()
+            .map_err(|err| redb_err(err.to_string()))?;
+        let table = txn
+            .open_table(REDB_ENVELOPE_STATE_ENTRIES)
+            .map_err(|err| redb_err(err.to_string()))?;
+        let payload = table
+            .get(key.as_slice())
+            .map_err(|err| redb_err(err.to_string()))?;
+        payload
+            .map(|value| decode_envelope_state_entry(value.value()))
+            .transpose()
+    }
+
+    /// Applies a newer state entry through the current write transaction.
+    async fn save_envelope_state_entry(
+        &self,
+        scope: &EnvelopeSyncScope,
+        entry: &StateEntry,
+    ) -> Result<()> {
+        scope.validate(self.app_id)?;
+        let key = Self::encode(&(scope, entry.entity_key.as_str()))?;
+        let txn = self
+            .db_ref()
+            .begin_write()
+            .map_err(|err| redb_err(err.to_string()))?;
+        {
+            let mut table = txn
+                .open_table(REDB_ENVELOPE_STATE_ENTRIES)
+                .map_err(|err| redb_err(err.to_string()))?;
+            let previous = table
+                .get(key.as_slice())
+                .map_err(|err| redb_err(err.to_string()))?
+                .map(|value| decode_envelope_state_entry(value.value()))
+                .transpose()?;
+            if previous.as_ref().is_none_or(|old| old.seq < entry.seq) {
+                table
+                    .insert(key.as_slice(), entry.encode_to_vec().as_slice())
+                    .map_err(|err| redb_err(err.to_string()))?;
+            }
+        }
+        txn.commit().map_err(|err| redb_err(err.to_string()))
     }
 
     async fn get_channel_pts(&self, channel_id: i64) -> Result<i32> {

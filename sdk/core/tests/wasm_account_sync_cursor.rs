@@ -2,10 +2,12 @@
 
 use im_protocol::protocol::{
     peer, uk_message, uk_updates, updates_difference, updates_state, ApiMethodId, MessageCtor,
-    Peer, PeerUserCtor, UkMessage, UkUpdates, UpdateShortMessageCtor, UpdatesDifference,
-    UpdatesDifferenceCtor, UpdatesGetDifferenceResponse, UpdatesState, UpdatesStateCtor,
+    Peer, PeerUserCtor, StateEntry, UkMessage, UkUpdates, UpdateShortMessageCtor,
+    UpdatesDifference, UpdatesDifferenceCtor, UpdatesGetDifferenceResponse, UpdatesState,
+    UpdatesStateCtor,
 };
 use mp_sdk_core::group_channel_session::SessionRpcTransport;
+use mp_sdk_core::updates::storage::UpdatesWriteBatch;
 use mp_sdk_core::updates::wasm_storage::WasmUpdatesStorage;
 use mp_sdk_core::updates::{LocalUpdatesState, UpdatesConfig, UpdatesStorage, UpdatesSyncManager};
 use mp_sdk_core::wire2_config::EnvelopeSyncScope;
@@ -378,4 +380,109 @@ async fn should_reopen_a_wasm_snapshot_with_independent_device_cursors() {
     );
     assert_eq!(reopened.get_updates_state().await.unwrap(), legacy);
     assert_eq!(reopened.get_channel_pts(301).await.unwrap(), 42);
+}
+
+/// Writes the state entry and its position through one WASM SQLite transaction.
+struct StateEntryBatch {
+    scope: EnvelopeSyncScope,
+    cursor: LocalUpdatesState,
+    entry: StateEntry,
+}
+
+#[async_trait::async_trait(?Send)]
+impl UpdatesWriteBatch for StateEntryBatch {
+    /// Stages the state entry and cursor on the transaction's storage view.
+    async fn apply(&mut self, storage: &dyn UpdatesStorage) -> mp_sdk_core::errors::Result<()> {
+        storage
+            .save_envelope_state_entry(&self.scope, &self.entry)
+            .await?;
+        storage
+            .save_envelope_sync_state(&self.scope, &self.cursor)
+            .await
+    }
+}
+
+/// Upgrades a v3 snapshot and proves the entry and its device cursor have the same commit boundary.
+#[wasm_bindgen_test]
+async fn should_commit_a_wasm_state_entry_and_its_scoped_seq_after_v3_upgrade() {
+    let name = "mp-wasm-scoped-state-v3.db";
+    let app_id = 91;
+    let control = open_fixture_db("mp-wasm-scoped-state-v3.db.app_91");
+    let scope = EnvelopeSyncScope {
+        app_id,
+        account_ref: "account-1".into(),
+        device_ref: "device-1".into(),
+    };
+    let baseline = LocalUpdatesState {
+        app_id,
+        seq: (1 << 53) + 1,
+        ..Default::default()
+    };
+    let bytes = bincode::serialize(&(
+        (
+            baseline,
+            std::collections::HashMap::from([(scope.clone(), baseline)]),
+        ),
+        0_u64,
+        [0_u64; 9],
+        0_i64,
+        3_i32,
+        Option::<i64>::None,
+    ))
+    .unwrap();
+    execute_sql(&control, &format!(
+        "CREATE TABLE wasm_updates_snapshot (id INTEGER PRIMARY KEY, state_blob BLOB NOT NULL, updated_at INTEGER NOT NULL DEFAULT 0, state_format INTEGER NOT NULL DEFAULT 1);
+         INSERT INTO wasm_updates_snapshot (id, state_blob, state_format) VALUES (1, X'{}', 3);",
+        hex::encode(bytes),
+    ));
+    let storage = WasmUpdatesStorage::open_sync_with_app_id(name, app_id).unwrap();
+    assert_eq!(
+        storage.get_envelope_sync_state(&scope).await.unwrap(),
+        Some(baseline)
+    );
+    let mut batch = StateEntryBatch {
+        scope: scope.clone(),
+        cursor: LocalUpdatesState {
+            seq: baseline.seq + 3,
+            ..baseline
+        },
+        entry: StateEntry {
+            seq: baseline.seq + 3,
+            entity_key: "pointer".into(),
+            rev: 4,
+            ..Default::default()
+        },
+    };
+    execute_sql(
+        &control,
+        "CREATE TRIGGER reject_entry_snapshot BEFORE UPDATE ON wasm_updates_snapshot
+        BEGIN SELECT RAISE(ABORT, 'reject state entry snapshot'); END;",
+    );
+    let error = storage.try_commit_batch(&mut batch).await.unwrap_err();
+    assert!(error.to_string().contains("reject state entry snapshot"));
+    assert_eq!(
+        storage.get_envelope_sync_state(&scope).await.unwrap(),
+        Some(baseline)
+    );
+    assert!(storage
+        .get_envelope_state_entry(&scope, "pointer")
+        .await
+        .unwrap()
+        .is_none());
+
+    execute_sql(&control, "DROP TRIGGER reject_entry_snapshot");
+    assert!(storage.try_commit_batch(&mut batch).await.unwrap());
+    drop(storage);
+    let reopened = WasmUpdatesStorage::open_sync_with_app_id(name, app_id).unwrap();
+    assert_eq!(
+        reopened.get_envelope_sync_state(&scope).await.unwrap(),
+        Some(batch.cursor)
+    );
+    assert_eq!(
+        reopened
+            .get_envelope_state_entry(&scope, "pointer")
+            .await
+            .unwrap(),
+        Some(batch.entry)
+    );
 }

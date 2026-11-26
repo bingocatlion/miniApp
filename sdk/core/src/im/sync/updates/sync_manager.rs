@@ -631,7 +631,7 @@ impl UpdatesSyncManager {
                     SdkError::Serialization("missing UpdatesDifference in response".into())
                 })?;
                 let envelope_page = request.from_state.as_ref().map(|from| {
-                    envelope_sync::decode_plain_page(
+                    envelope_sync::decode_difference_page(
                         from, &difference, response.sync_state,
                         self.storage.app_id(), self.config.current_user_id,
                     )
@@ -685,7 +685,7 @@ impl UpdatesSyncManager {
                         context,
                         &self.account_state_for_storage(next_state_machine.state()),
                         envelope_scope.as_ref(),
-                        envelope_page.as_ref().map(|page| (page, current.pts)),
+                        envelope_page.as_ref().map(|page| (page, current)),
                     ).await?
                 } else {
                     None

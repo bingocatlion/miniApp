@@ -5,8 +5,9 @@ use crate::errors::SdkError;
 use crate::update_state::UpdatesStateSnapshot;
 use im_protocol::protocol::{
     message_content, message_envelope, peer, uk_message, uk_update, uk_updates, updates_difference,
-    updates_state, Chat, ConversationKind, MessageCtor, Peer, PeerUserCtor, StoredMessage,
-    SyncState, UkMessage, UkUpdates, UpdatesDifference, UpdatesGetStateResponse, User,
+    updates_state, Chat, ConversationKind, MessageCtor, Peer, PeerUserCtor, StateEntry,
+    StoredMessage, SyncState, UkMessage, UkUpdates, UpdatesDifference, UpdatesGetStateResponse,
+    User,
 };
 
 /// Encodes all account positions for the current Wire2 difference request.
@@ -49,12 +50,13 @@ fn decode_cursor(value: Option<SyncState>) -> Result<UpdatesStateSnapshot, SdkEr
     })
 }
 
-/// A validated PLAIN page in account PTS order, including the peer data needed by legacy messages.
-pub(super) struct PlainDifferencePage<'a> {
+/// A validated v2 page for the account message and state queues.
+pub(super) struct EnvelopeDifferencePage<'a> {
     pub cursor: UpdatesStateSnapshot,
     pub has_more: bool,
     pub users: &'a [User],
     pub chats: &'a [Chat],
+    pub state_entries: &'a [StateEntry],
     from_pts: i64,
     messages: Vec<PlainDifferenceMessage<'a>>,
 }
@@ -65,7 +67,7 @@ pub(super) enum PlainDifferenceMessage<'a> {
     Canonical(Box<LocalMessage>),
 }
 
-impl<'a> PlainDifferencePage<'a> {
+impl<'a> EnvelopeDifferencePage<'a> {
     /// Skips the prefix covered by a live packet while the difference request was in flight.
     pub fn messages_after(&self, committed_pts: i64) -> &[PlainDifferenceMessage<'a>] {
         let covered = committed_pts.saturating_sub(self.from_pts).max(0);
@@ -74,22 +76,22 @@ impl<'a> PlainDifferencePage<'a> {
     }
 }
 
-/// Accepts a page only when every covered PTS can be applied by the PLAIN pipeline.
-pub(super) fn decode_plain_page<'a>(
+/// Validates every covered PTS and the bounds of the coalesced SEQ entries.
+pub(super) fn decode_difference_page<'a>(
     from: &SyncState,
     difference: &'a UpdatesDifference,
     sync_state: Option<SyncState>,
     app_id: i64,
     current_user: Option<i64>,
-) -> Result<PlainDifferencePage<'a>, SdkError> {
+) -> Result<EnvelopeDifferencePage<'a>, SdkError> {
     let covered = decode_cursor(sync_state)?;
-    if covered.qts != from.qts || covered.seq != from.seq {
+    if covered.qts != from.qts || covered.seq < from.seq {
         return Err(unsupported_page());
     }
-    let (legacy, canonical, users, chats, has_more) = match difference.kind.as_ref() {
+    let (legacy, canonical, users, chats, state_entries, has_more) = match difference.kind.as_ref()
+    {
         Some(updates_difference::Kind::UpdatesDifference(page))
             if page.new_encrypted_messages.is_empty()
-                && page.state_entries.is_empty()
                 && page.qts_entries.is_empty()
                 && page.channel_hints.is_empty() =>
         {
@@ -98,12 +100,12 @@ pub(super) fn decode_plain_page<'a>(
                 page.other_updates.as_slice(),
                 page.users.as_slice(),
                 page.chats.as_slice(),
+                page.state_entries.as_slice(),
                 false,
             )
         }
         Some(updates_difference::Kind::UpdatesDifferenceSlice(page))
             if page.new_encrypted_messages.is_empty()
-                && page.state_entries.is_empty()
                 && page.qts_entries.is_empty()
                 && page.channel_hints.is_empty() =>
         {
@@ -112,14 +114,26 @@ pub(super) fn decode_plain_page<'a>(
                 page.other_updates.as_slice(),
                 page.users.as_slice(),
                 page.chats.as_slice(),
+                page.state_entries.as_slice(),
                 true,
             )
         }
-        Some(updates_difference::Kind::UpdatesDifferenceEmpty(_)) => {
-            (&[][..], &[][..], &[][..], &[][..], false)
+        Some(updates_difference::Kind::UpdatesDifferenceEmpty(_)) if covered.seq == from.seq => {
+            (&[][..], &[][..], &[][..], &[][..], &[][..], false)
         }
         _ => return Err(unsupported_page()),
     };
+    // Superseded entries leave holes in SEQ, so only order and the covered interval constrain them.
+    let mut previous_seq = from.seq;
+    for entry in state_entries {
+        if entry.seq <= previous_seq || entry.seq > covered.seq || !is_valid_state_entry(entry) {
+            return Err(SdkError::Serialization(
+                "invalid envelope v2 state entry in difference".into(),
+            ));
+        }
+        previous_seq = entry.seq;
+    }
+
     let count = i64::try_from(legacy.len() + canonical.len()).map_err(|_| unsupported_page())?;
     if from.pts.checked_add(count) != Some(covered.pts) {
         return Err(unsupported_page());
@@ -151,14 +165,27 @@ pub(super) fn decode_plain_page<'a>(
         messages.push(next_legacy_message(&mut legacy)?);
     }
 
-    Ok(PlainDifferencePage {
+    Ok(EnvelopeDifferencePage {
         cursor: covered,
         has_more,
         users,
         chats,
+        state_entries,
         from_pts: from.pts,
         messages,
     })
+}
+
+/// Matches the bounds and tombstone invariant of the server's canonical state table.
+fn is_valid_state_entry(entry: &StateEntry) -> bool {
+    !entry.entity_key.is_empty()
+        && !entry.entity_key.contains('\0')
+        && entry.entity_key.chars().count() <= 200
+        && entry.rev >= 0
+        && entry
+            .data
+            .as_ref()
+            .is_none_or(|data| !entry.removed && data.len() <= 65_536)
 }
 
 /// Validates the legacy message assigned to one position in a negotiated page.

@@ -3,13 +3,15 @@
 //! 默认维护一份内存态用于高频读写；启用 `sqlite` feature 时，
 //! 每次写操作都会将内存快照持久化到 sqlite-wasm-rs。
 
-use super::storage::{Result, UpdatesStorage, UpdatesWriteBatch};
+use super::storage::{decode_envelope_state_entry, Result, UpdatesStorage, UpdatesWriteBatch};
 use super::types::*;
 use crate::errors::SdkError;
 use crate::lock::Mutex;
 use crate::wire2_config::EnvelopeSyncScope;
 use async_trait::async_trait;
 use futures::FutureExt;
+use im_protocol::protocol::StateEntry;
+use prost::Message;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -22,6 +24,8 @@ const SNAPSHOT_FORMAT_LEGACY: i64 = 1;
 const SNAPSHOT_FORMAT_I64: i64 = 2;
 #[cfg(feature = "sqlite")]
 const SNAPSHOT_FORMAT_SCOPED: i64 = 3;
+#[cfg(feature = "sqlite")]
+const SNAPSHOT_FORMAT_STATE_ENTRIES: i64 = 4;
 #[cfg(feature = "sqlite")]
 const DEFAULT_DB_NAME: &str = "mp_updates.db";
 const WASM_UPDATES_SCHEMA_V1: i32 = 1;
@@ -59,6 +63,15 @@ struct WasmStorageState<AccountState = ScopedUpdatesState> {
 /// Keeps the existing app cursor and its negotiated device cursors in the same atomic snapshot.
 #[derive(Default, Clone, Serialize, Deserialize)]
 struct ScopedUpdatesState {
+    legacy: LocalUpdatesState,
+    envelope: HashMap<EnvelopeSyncScope, LocalUpdatesState>,
+    state_entries: HashMap<EnvelopeSyncScope, HashMap<String, Vec<u8>>>,
+}
+
+/// Account cursor representation written by snapshot format 3.
+#[cfg(feature = "sqlite")]
+#[derive(Deserialize)]
+struct ScopedUpdatesStateV3 {
     legacy: LocalUpdatesState,
     envelope: HashMap<EnvelopeSyncScope, LocalUpdatesState>,
 }
@@ -441,7 +454,17 @@ impl WasmUpdatesStorage {
                         ..ScopedUpdatesState::default()
                     })
                 }),
-                SNAPSHOT_FORMAT_SCOPED => bincode::deserialize::<WasmStorageState>(&blob),
+                SNAPSHOT_FORMAT_SCOPED => bincode::deserialize::<
+                    WasmStorageState<ScopedUpdatesStateV3>,
+                >(&blob)
+                .map(|state| {
+                    state.map_account_state(|old| ScopedUpdatesState {
+                        legacy: old.legacy,
+                        envelope: old.envelope,
+                        ..Default::default()
+                    })
+                }),
+                SNAPSHOT_FORMAT_STATE_ENTRIES => bincode::deserialize::<WasmStorageState>(&blob),
                 _ => {
                     return Err(SdkError::InternalError(format!(
                         "unsupported wasm updates snapshot format {format}"
@@ -482,7 +505,7 @@ impl WasmUpdatesStorage {
             Self::bind_int64(stmt, 1, SNAPSHOT_ROW_ID)?;
             Self::bind_blob(stmt, 2, encoded.as_slice())?;
             Self::bind_int64(stmt, 3, now_seconds())?;
-            Self::bind_int64(stmt, 4, SNAPSHOT_FORMAT_SCOPED)?;
+            Self::bind_int64(stmt, 4, SNAPSHOT_FORMAT_STATE_ENTRIES)?;
             let _ = Self::step(db, stmt)?;
             Ok(())
         })();
@@ -588,6 +611,64 @@ impl UpdatesStorage for WasmUpdatesStorage {
                 None => {
                     state.updates_state.envelope.remove(scope);
                 }
+            }
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    /// Returns the entry owned by this authenticated device in the snapshot.
+    async fn get_envelope_state_entry(
+        &self,
+        scope: &EnvelopeSyncScope,
+        entity_key: &str,
+    ) -> Result<Option<StateEntry>> {
+        scope.validate(self.app_id)?;
+        self.state
+            .lock()
+            .updates_state
+            .state_entries
+            .get(scope)
+            .and_then(|entries| entries.get(entity_key))
+            .map(|data| decode_envelope_state_entry(data))
+            .transpose()
+    }
+
+    /// Updates the canonical value alongside the cursor in the staged snapshot.
+    async fn save_envelope_state_entry(
+        &self,
+        scope: &EnvelopeSyncScope,
+        entry: &StateEntry,
+    ) -> Result<()> {
+        scope.validate(self.app_id)?;
+        let mut state = self.state.lock();
+        let entries = state
+            .updates_state
+            .state_entries
+            .entry(scope.clone())
+            .or_default();
+        if let Some(previous) = entries.get(&entry.entity_key) {
+            if decode_envelope_state_entry(previous)?.seq >= entry.seq {
+                return Ok(());
+            }
+        }
+        let previous = entries.insert(entry.entity_key.clone(), entry.encode_to_vec());
+        if let Err(error) = self.persist_locked(&state) {
+            let entries = state
+                .updates_state
+                .state_entries
+                .get_mut(scope)
+                .expect("entry was staged");
+            match previous {
+                Some(payload) => {
+                    entries.insert(entry.entity_key.clone(), payload);
+                }
+                None => {
+                    entries.remove(&entry.entity_key);
+                }
+            }
+            if entries.is_empty() {
+                state.updates_state.state_entries.remove(scope);
             }
             return Err(error);
         }

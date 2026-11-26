@@ -50,6 +50,11 @@ impl MigrationManager {
             description: "Authenticated Wire2 device cursors",
             up_sql: include_str!("../migrations/v005_envelope_sync_scope.sql"),
         });
+        self.migrations.push(Migration {
+            version: 6,
+            description: "Authenticated Wire2 state entries",
+            up_sql: include_str!("../migrations/v006_envelope_state_entries.sql"),
+        });
     }
 
     /// 执行所有待执行的迁移

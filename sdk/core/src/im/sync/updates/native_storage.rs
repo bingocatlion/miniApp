@@ -4,14 +4,16 @@
 //! 待处理更新与持久化请求数据。所有写入操作均在本方法内立即提交，确保进程重启后可恢复。
 
 use super::migration::MigrationManager;
-use super::storage::{Result, UpdatesStorage, UpdatesWriteBatch};
+use super::storage::{decode_envelope_state_entry, Result, UpdatesStorage, UpdatesWriteBatch};
 use super::types::*;
 use crate::errors::SdkError;
 use crate::lock::Mutex;
 use crate::wire2_config::EnvelopeSyncScope;
 use async_trait::async_trait;
 use futures::FutureExt;
+use im_protocol::protocol::StateEntry;
 use parking_lot::{MappedMutexGuard, MutexGuard};
+use prost::Message;
 use rusqlite::{params, OptionalExtension};
 
 /// Native 平台 Updates 存储（rusqlite）
@@ -433,6 +435,48 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
              ON CONFLICT(app_id, account_ref, device_ref) DO UPDATE SET
                  pts = excluded.pts, qts = excluded.qts, date = excluded.date, seq = excluded.seq",
             params![self.app_id, scope.account_ref, scope.device_ref, state.pts, state.qts, state.date, state.seq],
+        ).map_err(sql_err)?;
+        Ok(())
+    }
+
+    /// Reads an authenticated device's entry by its entity key.
+    async fn get_envelope_state_entry(
+        &self,
+        scope: &EnvelopeSyncScope,
+        entity_key: &str,
+    ) -> Result<Option<StateEntry>> {
+        scope.validate(self.app_id)?;
+        let payload: Option<Vec<u8>> = self
+            .conn
+            .lock()
+            .query_row(
+                "SELECT payload FROM envelope_state_entries
+             WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3 AND entity_key = ?4",
+                params![self.app_id, scope.account_ref, scope.device_ref, entity_key],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(sql_err)?;
+        payload
+            .as_deref()
+            .map(decode_envelope_state_entry)
+            .transpose()
+    }
+
+    /// Preserves the newest entry for this device and participates in the cursor transaction.
+    async fn save_envelope_state_entry(
+        &self,
+        scope: &EnvelopeSyncScope,
+        entry: &StateEntry,
+    ) -> Result<()> {
+        scope.validate(self.app_id)?;
+        self.conn.lock().execute(
+            "INSERT INTO envelope_state_entries (app_id, account_ref, device_ref, entity_key, seq, payload)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(app_id, account_ref, device_ref, entity_key) DO UPDATE SET
+                 seq = excluded.seq, payload = excluded.payload
+             WHERE excluded.seq > envelope_state_entries.seq",
+            params![self.app_id, scope.account_ref, scope.device_ref, entry.entity_key, entry.seq, entry.encode_to_vec()],
         ).map_err(sql_err)?;
         Ok(())
     }
@@ -2847,13 +2891,13 @@ mod tests {
             .get_schema_version()
             .await
             .expect("load schema version");
-        assert_eq!(version, 5);
+        assert_eq!(version, 6);
 
         let conn = rusqlite::Connection::open(db_path_str.as_str()).expect("reopen migrated db");
         let pragma_user_version: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("check pragma user_version");
-        assert_eq!(pragma_user_version, 5);
+        assert_eq!(pragma_user_version, 6);
         let has_messages_app_id: i32 = conn
             .query_row(
                 "SELECT COUNT(*) FROM pragma_table_info('messages') WHERE name = 'app_id'",

@@ -51,7 +51,8 @@ enum FixturePage {
     MixedSlice,
     InvalidCanonicalDifference,
     LazyInitialization,
-    StateQueue,
+    InvalidStateQueue,
+    CoalescedStateQueue,
     MissingCursor,
     Resumed,
     Reauthorized,
@@ -186,18 +187,38 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
         })),
     };
     let state_entries = match page {
-        FixturePage::StateQueue => vec![StateEntry {
+        FixturePage::InvalidStateQueue => vec![StateEntry {
             seq: baseline.seq + 1,
+            removed: true,
+            data: Some(vec![1]),
             entity_key: "state-fixture".into(),
             ..Default::default()
         }],
+        FixturePage::CoalescedStateQueue => vec![
+            StateEntry {
+                seq: baseline.seq + 3,
+                entity_key: "state-fixture".into(),
+                rev: 7,
+                data: Some(vec![1, 2, 3]),
+                ..Default::default()
+            },
+            StateEntry {
+                seq: baseline.seq + 4,
+                entity_key: "pointer".into(),
+                rev: 9,
+                ..Default::default()
+            },
+            StateEntry {
+                seq: baseline.seq + 6,
+                entity_key: "deleted".into(),
+                rev: 11,
+                removed: true,
+                ..Default::default()
+            },
+        ],
         _ => Vec::new(),
     };
-    let seq = if state_entries.is_empty() {
-        baseline.seq
-    } else {
-        baseline.seq + 1
-    };
+    let seq = state_entries.last().map_or(baseline.seq, |entry| entry.seq);
     let legacy_message = UkMessage {
         kind: Some(uk_message::Kind::MessageZymix(MessageZymixCtor {
             id: 601,
@@ -441,7 +462,7 @@ async fn synchronize_over_wire2(
 async fn sync_with_existing_store(
     select_envelope: bool,
     page: FixturePage,
-    storage: Arc<RusqliteUpdatesStorage>,
+    storage: Arc<dyn UpdatesStorage>,
     device_key: [u8; 32],
     baseline: SyncState,
 ) -> (Result<(), SdkError>, UpdatesGetDifferenceRequest) {
@@ -874,7 +895,11 @@ async fn should_rollback_the_wire2_message_when_the_scoped_cursor_write_fails() 
         )
         .unwrap();
 
-    for page in [FixturePage::Plain, FixturePage::CanonicalDifference] {
+    for page in [
+        FixturePage::Plain,
+        FixturePage::CanonicalDifference,
+        FixturePage::CoalescedStateQueue,
+    ] {
         let (result, request) =
             sync_with_existing_store(true, page, storage.clone(), DEVICE_KEY, wide_baseline())
                 .await;
@@ -889,6 +914,11 @@ async fn should_rollback_the_wire2_message_when_the_scoped_cursor_write_fails() 
             .await
             .unwrap());
         assert!(storage.get_dialog(1, 3301).await.unwrap().is_none());
+        assert!(storage
+            .get_envelope_state_entry(&scope_for_key(&DEVICE_KEY), "state-fixture")
+            .await
+            .unwrap()
+            .is_none());
     }
 }
 
@@ -899,8 +929,9 @@ async fn should_send_and_commit_full_positions_when_wire2_selects_envelope_v2() 
     result.unwrap();
     let baseline = wide_baseline();
     assert_eq!(request.from_state, Some(baseline.clone()));
+    let scope = scope_for_key(&DEVICE_KEY);
     let cursor = storage
-        .get_envelope_sync_state(&scope_for_key(&DEVICE_KEY))
+        .get_envelope_sync_state(&scope)
         .await
         .unwrap()
         .unwrap();
@@ -1035,15 +1066,128 @@ async fn should_use_legacy_positions_when_wire2_declines_the_envelope_offer() {
     assert!(storage.message_exists(1, 8801, 601).await.unwrap());
 }
 
-/// Preserves the baseline and the message cache when the v2 page carries unsupported queue entries.
+/// Applies the coalesced account state queue alongside the independent message queue.
 #[tokio::test]
-async fn should_keep_the_baseline_when_the_negotiated_page_contains_state_entries() {
-    let (result, request, storage) = synchronize_over_wire2(true, FixturePage::StateQueue).await;
+async fn should_commit_coalesced_state_entries_and_the_full_width_seq_cursor() {
+    let (result, request, storage) =
+        synchronize_over_wire2(true, FixturePage::CoalescedStateQueue).await;
+    result.unwrap();
+    let baseline = wide_baseline();
+    assert_eq!(request.from_state, Some(baseline.clone()));
+    let scope = scope_for_key(&DEVICE_KEY);
+    let cursor = storage
+        .get_envelope_sync_state(&scope)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (cursor.pts, cursor.qts, cursor.seq),
+        (baseline.pts + 1, baseline.qts, baseline.seq + 6)
+    );
+    assert!(storage.message_exists(1, 8801, 601).await.unwrap());
+    let entry = storage
+        .get_envelope_state_entry(&scope, "state-fixture")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (entry.seq, entry.rev, entry.removed, entry.data),
+        (baseline.seq + 3, 7, false, Some(vec![1, 2, 3]))
+    );
+    let pointer = storage
+        .get_envelope_state_entry(&scope, "pointer")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (pointer.seq, pointer.rev, pointer.removed, pointer.data),
+        (baseline.seq + 4, 9, false, None)
+    );
+    let tombstone = storage
+        .get_envelope_state_entry(&scope, "deleted")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (
+            tombstone.seq,
+            tombstone.rev,
+            tombstone.removed,
+            tombstone.data
+        ),
+        (baseline.seq + 6, 11, true, None)
+    );
+    assert!(storage
+        .get_envelope_state_entry(&scope_for_key(&[0x66; 32]), "state-fixture")
+        .await
+        .unwrap()
+        .is_none());
+}
+
+/// Checks that the default redb store commits the current entry and cursor, then reopens both.
+#[tokio::test]
+async fn should_reopen_the_redb_state_entry_and_its_scoped_seq() {
+    use mp_sdk_core::updates::redb_storage::RedbUpdatesStorage;
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("updates.redb");
+    let path = path.to_str().unwrap();
+    let storage = Arc::new(RedbUpdatesStorage::open_with_app_id(path, 91).unwrap());
+    let baseline = wide_baseline();
+    let (result, request) = sync_with_existing_store(
+        true,
+        FixturePage::CoalescedStateQueue,
+        storage.clone(),
+        DEVICE_KEY,
+        baseline.clone(),
+    )
+    .await;
+    result.unwrap();
+    assert_eq!(request.from_state, Some(baseline.clone()));
+    let scope = scope_for_key(&DEVICE_KEY);
+    storage
+        .save_envelope_state_entry(
+            &scope,
+            &StateEntry {
+                seq: baseline.seq + 2,
+                entity_key: "state-fixture".into(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    drop(storage);
+    let reopened = RedbUpdatesStorage::open_with_app_id(path, 91).unwrap();
+    let entry = reopened
+        .get_envelope_state_entry(&scope, "state-fixture")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (entry.seq, entry.data),
+        (baseline.seq + 3, Some(vec![1, 2, 3]))
+    );
+    assert_eq!(
+        reopened
+            .get_envelope_sync_state(&scope)
+            .await
+            .unwrap()
+            .unwrap()
+            .seq,
+        baseline.seq + 6
+    );
+}
+
+/// Preserves the baseline and the message cache when a tombstone carries an impossible inline value.
+#[tokio::test]
+async fn should_keep_the_baseline_when_the_negotiated_page_contains_an_invalid_state_entry() {
+    let (result, request, storage) =
+        synchronize_over_wire2(true, FixturePage::InvalidStateQueue).await;
     assert_eq!(request.from_state, Some(wide_baseline()));
     assert!(result
         .unwrap_err()
         .to_string()
-        .contains("outside the supported plain-message page contract"));
+        .contains("invalid envelope v2 state entry"));
     assert_baseline_unchanged(storage.as_ref()).await;
 }
 
