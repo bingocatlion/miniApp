@@ -162,7 +162,8 @@ impl ConnectionContext {
         response: &crate::protocol::ApiResponse,
     ) -> bool {
         use crate::protocol::{
-            api_response, ApiMethodId, MessagesGetInboxResponse, UpdatesGetStateResponse,
+            api_response, ApiMethodId, MessagesGetInboxResponse, UpdatesGetDifferenceRequest,
+            UpdatesGetDifferenceResponse, UpdatesGetStateResponse,
         };
         use prost::Message;
 
@@ -183,6 +184,21 @@ impl ConnectionContext {
                 .filter(|state| state.result.is_some())
                 .and_then(|state| state.sync_state)
                 .is_some_and(|state| self.initialize_inbox_delivery(state.qts)),
+            Ok(ApiMethodId::ApiUpdatesGetdifference)
+                if self.message_envelope_v2()
+                    && UpdatesGetDifferenceRequest::decode(request.params.as_slice())
+                        .is_ok_and(|request| request.from_state.is_some()) =>
+            {
+                UpdatesGetDifferenceResponse::decode(data.as_slice())
+                    .ok()
+                    .filter(|page| {
+                        page.result
+                            .as_ref()
+                            .is_some_and(|result| result.kind.is_some())
+                    })
+                    .and_then(|page| page.sync_state)
+                    .is_some_and(|state| self.advance_inbox_delivery(state.qts))
+            }
             Ok(ApiMethodId::ApiMessagesGetInbox) => {
                 MessagesGetInboxResponse::decode(data.as_slice())
                     .ok()
@@ -1644,6 +1660,115 @@ mod tests {
         assert!(!context.record_enqueued_inbox_response(&request, &response(Some(qts))));
         assert!(!context.record_enqueued_inbox_response(&request, &response(Some(qts + 6))));
         assert_eq!(context.delivered_inbox_qts(), Some(qts + 3));
+    }
+
+    /// Records only successful v2 differences from the authenticated connection's own queue.
+    #[test]
+    fn enqueued_v2_difference_advances_only_its_connection_inbox() {
+        use crate::protocol::{
+            api_response, updates_difference, ApiMethodId, ApiRequest, ApiResponse, SyncState,
+            UpdatesDifference, UpdatesDifferenceSliceCtor, UpdatesDifferenceTooLongCtor,
+            UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
+        };
+        use prost::Message;
+
+        let registry = OnlineDeviceRegistry::new(OnlineRegistryConfig::default());
+        for (id, session, v2) in [("difference", 20, true), ("difference-sibling", 21, false)] {
+            registry.register_device_with_envelope_negotiation(
+                DeviceContext::new(42, MockConnection::new(id.to_string())),
+                v2,
+            );
+            registry
+                .bind_authenticated_connection(
+                    id,
+                    42,
+                    session,
+                    700,
+                    900,
+                    "auth-session-a".to_string(),
+                    "tenant-a".to_string(),
+                )
+                .unwrap();
+            registry
+                .mark_connection_role(id, ConnectionRole::Normal)
+                .unwrap();
+        }
+        let context = registry.get_connection_context("difference").unwrap();
+        let sibling = registry
+            .get_connection_context("difference-sibling")
+            .unwrap();
+        let qts = (1_i64 << 32) + 18;
+        let state = |qts| SyncState {
+            qts,
+            ..Default::default()
+        };
+        let request = ApiRequest {
+            request_id: 8,
+            method_id: ApiMethodId::ApiUpdatesGetdifference as i32,
+            app_id: 900,
+            params: UpdatesGetDifferenceRequest {
+                from_state: Some(state(qts - 1)),
+                ..Default::default()
+            }
+            .encode_to_vec(),
+            ..Default::default()
+        };
+        let response = |kind, sync_state| ApiResponse {
+            success: true,
+            request_id: request.request_id,
+            app_id: 900,
+            result: Some(api_response::Result::Data(
+                UpdatesGetDifferenceResponse {
+                    result: Some(UpdatesDifference { kind }),
+                    sync_state,
+                }
+                .encode_to_vec(),
+            )),
+            ..Default::default()
+        };
+        let slice = || {
+            Some(updates_difference::Kind::UpdatesDifferenceSlice(
+                UpdatesDifferenceSliceCtor::default(),
+            ))
+        };
+        let good = response(slice(), Some(state(qts)));
+        let mut failure = good.clone();
+        failure.success = false;
+        let mut foreign = good.clone();
+        foreign.app_id = 901;
+        let mut legacy = request.clone();
+        legacy.params.clear();
+        assert!(!context.record_enqueued_inbox_response(&legacy, &good));
+        assert!(!sibling.record_enqueued_inbox_response(&request, &good));
+        for rejected in [
+            failure,
+            foreign,
+            response(slice(), None),
+            response(None, Some(state(qts))),
+            response(slice(), Some(state(-1))),
+        ] {
+            assert!(!context.record_enqueued_inbox_response(&request, &rejected));
+        }
+        assert_eq!(context.delivered_inbox_qts(), None);
+        assert!(context.record_enqueued_inbox_response(&request, &good));
+        assert_eq!(context.delivered_inbox_qts(), Some(qts));
+        assert_eq!(sibling.delivered_inbox_qts(), None);
+        let restart = state(qts - 1);
+        let too_long = response(
+            Some(updates_difference::Kind::UpdatesDifferenceTooLong(
+                UpdatesDifferenceTooLongCtor {
+                    seq_too_long: true,
+                    state: Some(restart.clone()),
+                    ..Default::default()
+                },
+            )),
+            Some(restart),
+        );
+        assert!(!context.record_enqueued_inbox_response(&request, &too_long));
+        assert_eq!(context.delivered_inbox_qts(), Some(qts));
+        assert!(context
+            .record_enqueued_inbox_response(&request, &response(slice(), Some(state(qts + 2)))));
+        assert_eq!(context.delivered_inbox_qts(), Some(qts + 2));
     }
 
     #[test]

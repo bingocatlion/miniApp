@@ -880,7 +880,23 @@ async fn negotiated_difference_serves_pages_and_recovery_without_changing_legacy
         "IM_ENVELOPE_DIFFERENCE_V2_NOT_IMPLEMENTED",
     );
 
-    let first = decode(dispatch(Some(initial.clone())).await);
+    let first_request = request(Some(initial.clone()));
+    let first_response = server
+        .dispatch_connection_request(connection, device_id, 21, first_request.clone())
+        .await;
+    let transport = server
+        .online_registry()
+        .get_connection_context(connection)
+        .unwrap();
+    let old_transport = server
+        .online_registry()
+        .get_connection_context(old_connection)
+        .unwrap();
+    assert_eq!(transport.delivered_inbox_qts(), None);
+    assert!(transport.record_enqueued_inbox_response(&first_request, &first_response));
+    assert_eq!(transport.delivered_inbox_qts(), Some(high + 18));
+    assert_eq!(old_transport.delivered_inbox_qts(), None);
+    let first = decode(first_response);
     let first_state = first.sync_state.unwrap();
     assert_eq!(
         (first_state.pts, first_state.seq, first_state.qts),
