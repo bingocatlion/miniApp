@@ -241,7 +241,10 @@ impl RpcHandler for MessagesReadHistoryHandler {
                         read_inbox_max = existing.read_inbox_max,
                         "messages.readHistory is already applied"
                     );
-                    return Ok(read_history_response(clamp_i64_to_i32(existing.pts), 0));
+                    return Ok(read_history_response(
+                        i64::from(clamp_i64_to_i32(existing.pts)),
+                        0,
+                    ));
                 }
             }
         }
@@ -274,7 +277,7 @@ impl RpcHandler for MessagesReadHistoryHandler {
                     top_msg_id: Some(req.max_id),
                     max_id: req.max_id,
                     still_unread_count,
-                    pts,
+                    pts: i64::from(pts),
                     pts_count: 1,
                     ..Default::default()
                 },
@@ -306,7 +309,7 @@ impl RpcHandler for MessagesReadHistoryHandler {
             "handling messages.readHistory"
         );
 
-        Ok(read_history_response(pts, 1))
+        Ok(read_history_response(i64::from(pts), 1))
     }
 
     fn method_id(&self) -> i32 {

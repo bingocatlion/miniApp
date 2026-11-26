@@ -150,3 +150,4 @@
 | 2026-11-27 | BF-20261127-01 | Wire2 规范发送缺少 Rust 账号入口 | IM SDK 账号调用 | 公开 API 仅覆盖已有发送方法，规范发送需手动编码 | 真实 PG17、公开方法、能力协商、批次边界 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-account-send.md) |
 | 2026-11-27 | BF-20261127-02 | Web 规范历史缺少回复计数 | WASM 历史投影 | 绑定未读取已合并的 `reply_count` | Chrome 网络结果、缓存、断线与 TypeScript | [详情](docs/bugfix/BugFix-20261127-wasm-wire2-reply-count.md) |
 | 2026-11-27 | BF-20261127-03 | Wire2 已读回执缺少规范会话位置 | IM 协议与网关 | 已读 RPC 只识别旧版对端和消息 ID | 描述符、双向旧版编码兼容、真实网关混合坐标拒绝 | [详情](docs/bugfix/BugFix-20261127-im-envelope-read-history-wire.md) |
+| 2026-11-27 | BF-20261127-04 | Wire2 已读回执的账号 PTS 只有 32 位 | IM 协议、网关与 SDK | 收件、已发和 RPC 回执沿用 32 位 PTS | 原字段号编码、64 位边界、旧同步拒绝越界位置 | [详情](docs/bugfix/BugFix-20261127-im-envelope-read-history-pts.md) |

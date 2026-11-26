@@ -247,7 +247,7 @@ Web 规范历史使用可选 `replyCount` 返回已合并的正值回复数，�
 
 Web 运行时在握手前绑定 RPC 使用的宿主 ID。已协商的 Wire2 连接从服务器认证帧获取账号和设备引用，并在内存中记录这一缓存授权。首次会话快照提交后，临时断线或重连期间可继续读取已确认的私聊历史。缺少覆盖时返回 `NotConnected`，连接恢复后可继续正常分页。显式关闭运行时、确认 IM 登出、授权撤销和宿主变化会结束旧缓存授权。新身份通过服务器认证后只使用自己的缓存范围。
 
-规范已读请求沿用 `messages.readHistory` 方法号。请求字段 10 至 13 依次承载 `conversation`、64 位 `max_conv_seq`、可选 `still_unread` 和 64 位 `max_hlc`。例如 PLAIN 私聊中读取至 `9007199254741003`，请求可用 `conversation` 和 `max_conv_seq` 表达该位置。收件及已发已读更新的字段 10 至 12 承载 `conversation`、`max_conv_seq`、`max_hlc`。旧版 `peer`、`max_id` 与 PTS 的现有编码继续可读。规范写入启用前，带规范字段的请求在写入前返回 501。
+规范已读请求沿用 `messages.readHistory` 方法号。请求字段 10 至 13 依次承载 `conversation`、64 位 `max_conv_seq`、可选 `still_unread` 和 64 位 `max_hlc`。例如 PLAIN 私聊中读取至 `9007199254741003`，请求可用 `conversation` 和 `max_conv_seq` 表达该位置。收件及已发已读更新的字段 10 至 12 承载 `conversation`、`max_conv_seq`、`max_hlc`。收件更新、已发已读更新与 RPC 回执的 PTS 分别使用原 varint 字段 6、3 和 1，字段值支持 64 位。旧版 `peer`、`max_id` 和原范围内的 PTS 编码继续可读。规范写入启用前，带规范字段的请求在写入前返回 501。
 
 服务端确认 PTS 或 SEQ 已超出保留窗口，或者返回客户端位置高于服务端当前值（`SYNC_POSITION_AHEAD`）时，SDK 在同一事务中清除当前宿主、账号、设备的规范历史区间、会话快照和 SEQ 条目，保存重建代次及待取基线状态。随后执行 `getState`、`getDifference` 和首屏 `getDialogs`，完成首屏后允许读取历史。基线前断开或重启会重试 `getState`，基线保存后会继续补拉和首屏。旧代次的在途历史页无法写回。QTS 保留本地值，其他设备、频道和 E2EE 存储仍按原有范围管理。新授权触发 428 时，SDK 刷新握手基线后仍先尝试已保存位置，并以服务端返回的队列结果决定是否重建。
 

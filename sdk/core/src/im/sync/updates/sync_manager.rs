@@ -2163,18 +2163,12 @@ fn pending_update_from_uk_update(
             value.pts_count,
             None,
         ),
-        Some(uk_update::Kind::UpdateReadHistoryInbox(value)) => (
-            PendingUpdateType::Pts,
-            i64::from(value.pts),
-            value.pts_count,
-            None,
-        ),
-        Some(uk_update::Kind::UpdateReadHistoryOutbox(value)) => (
-            PendingUpdateType::Pts,
-            i64::from(value.pts),
-            value.pts_count,
-            None,
-        ),
+        Some(uk_update::Kind::UpdateReadHistoryInbox(value)) => {
+            (PendingUpdateType::Pts, value.pts, value.pts_count, None)
+        }
+        Some(uk_update::Kind::UpdateReadHistoryOutbox(value)) => {
+            (PendingUpdateType::Pts, value.pts, value.pts_count, None)
+        }
         Some(uk_update::Kind::UpdateReadMessagesContents(value)) => (
             PendingUpdateType::Pts,
             i64::from(value.pts),

@@ -549,7 +549,10 @@ impl RpcHandler for ChannelsDeleteMessagesHandler {
         let resp = ChannelsDeleteMessagesResponse {
             result: Some(MessagesAffectedMessages {
                 kind: Some(messages_affected_messages::Kind::MessagesAffectedMessages(
-                    MessagesAffectedMessagesCtor { pts, pts_count },
+                    MessagesAffectedMessagesCtor {
+                        pts: i64::from(pts),
+                        pts_count,
+                    },
                 )),
             }),
         };

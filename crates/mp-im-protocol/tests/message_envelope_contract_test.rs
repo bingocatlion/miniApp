@@ -250,13 +250,12 @@ fn envelope_v2_read_history_preserves_legacy_coordinates() {
     );
     field(request, "max_hlc", 13, Type::Int64);
 
-    for (name, legacy_max_id, legacy_pts) in [
-        ("UpdateReadHistoryInboxCtor", 4, 6),
-        ("UpdateReadHistoryOutboxCtor", 2, 3),
+    for (name, legacy_max_id) in [
+        ("UpdateReadHistoryInboxCtor", 4),
+        ("UpdateReadHistoryOutboxCtor", 2),
     ] {
         let update = message(&schema, name);
         field(update, "max_id", legacy_max_id, Type::Int32);
-        field(update, "pts", legacy_pts, Type::Int32);
         assert_eq!(
             field(update, "conversation", 10, Type::Message).type_name(),
             ".im.protocol.ConversationRef"
@@ -460,6 +459,39 @@ fn envelope_v2_difference_preserves_legacy_frames_and_wide_positions() {
     assert_eq!(response.encode_to_vec(), full_response);
     let legacy_client = LegacyDifferenceResponse::decode(full_response.as_slice()).unwrap();
     assert_eq!(legacy_client.encode_to_vec(), legacy_response);
+}
+
+/// Verifies exact legacy bytes and full-width varints for both receipt directions and the reply.
+#[test]
+fn envelope_v2_read_history_pts_keep_tags_and_full_width() {
+    use mp_im_protocol::protocol::{
+        MessagesAffectedMessagesCtor, UpdateReadHistoryInboxCtor, UpdateReadHistoryOutboxCtor,
+    };
+
+    /// Decodes unchanged varint bytes and checks for truncation on re-encoding.
+    fn verify<T: Message + Default>(tag: u32, pts_count_tag: u32) {
+        for pts in [1_i64, i64::from(i32::MAX), 9_007_199_254_741_033, i64::MAX] {
+            let mut bytes = Vec::new();
+            prost::encoding::int64::encode(tag, &pts, &mut bytes);
+            prost::encoding::int32::encode(pts_count_tag, &1, &mut bytes);
+            let receipt = T::decode(bytes.as_slice()).expect("read receipt");
+            assert_eq!(receipt.encode_to_vec(), bytes, "PTS {pts}");
+        }
+    }
+
+    let schema = FileDescriptorSet::decode(SCHEMA).unwrap();
+    for (name, tag, pts_count_tag) in [
+        ("UpdateReadHistoryInboxCtor", 6, 7),
+        ("UpdateReadHistoryOutboxCtor", 3, 4),
+        ("MessagesAffectedMessagesCtor", 1, 2),
+    ] {
+        let constructor = message(&schema, name);
+        field(constructor, "pts", tag, Type::Int64);
+        field(constructor, "pts_count", pts_count_tag, Type::Int32);
+    }
+    verify::<UpdateReadHistoryInboxCtor>(6, 7);
+    verify::<UpdateReadHistoryOutboxCtor>(3, 4);
+    verify::<MessagesAffectedMessagesCtor>(1, 2);
 }
 
 /// Verifies the source schema's additive fields for getting a sync difference.

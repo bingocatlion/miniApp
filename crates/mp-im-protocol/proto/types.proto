@@ -9583,7 +9583,7 @@ message MessagesAffectedHistory {
 // UK: messages.affectedMessages#84d19185 = messages.AffectedMessages
 // 中文说明：MessagesAffectedMessagesCtor消息。
 message MessagesAffectedMessagesCtor {
-  int32 pts = 1; // 中文说明：字段 pts。
+  int64 pts = 1; // Full account position for negotiated read receipts.
   int32 pts_count = 2; // 中文说明：字段 pts_count。
 }
 
@@ -14653,7 +14653,7 @@ message UpdateReadHistoryInboxCtor {
   optional int32 top_msg_id = 3; // optional (flags.1)
   int32 max_id = 4; // 中文说明：字段 max_id。
   int32 still_unread_count = 5; // 中文说明：字段 still_unread_count。
-  int32 pts = 6; // 中文说明：字段 pts。
+  int64 pts = 6; // Account position, using the original varint tag.
   int32 pts_count = 7; // 中文说明：字段 pts_count。
   ConversationRef conversation = 10; // Wire2 canonical conversation.
   int64 max_conv_seq = 11; // PLAIN read position.
@@ -14665,7 +14665,7 @@ message UpdateReadHistoryInboxCtor {
 message UpdateReadHistoryOutboxCtor {
   Peer peer = 1; // 中文说明：字段 peer。
   int32 max_id = 2; // 中文说明：字段 max_id。
-  int32 pts = 3; // 中文说明：字段 pts。
+  int64 pts = 3; // Account position, using the original varint tag.
   int32 pts_count = 4; // 中文说明：字段 pts_count。
   ConversationRef conversation = 10; // Wire2 canonical conversation.
   int64 max_conv_seq = 11; // PLAIN read position.

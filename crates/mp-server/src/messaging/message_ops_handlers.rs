@@ -197,7 +197,10 @@ fn affected_messages_response(pts: i32, pts_count: i32) -> Vec<u8> {
     let resp = MessagesDeleteMessagesResponse {
         result: Some(MessagesAffectedMessages {
             kind: Some(messages_affected_messages::Kind::MessagesAffectedMessages(
-                MessagesAffectedMessagesCtor { pts, pts_count },
+                MessagesAffectedMessagesCtor {
+                    pts: i64::from(pts),
+                    pts_count,
+                },
             )),
         }),
     };
@@ -2478,7 +2481,8 @@ fn get_full_chat_response(full_chat: ChatFull, chats: Vec<Chat>, users: Vec<User
     .encode_to_vec()
 }
 
-fn read_history_response(pts: i32, pts_count: i32) -> Vec<u8> {
+/// Encodes the read receipt with its account position at wire width.
+fn read_history_response(pts: i64, pts_count: i32) -> Vec<u8> {
     let resp = MessagesReadHistoryResponse {
         result: Some(MessagesAffectedMessages {
             kind: Some(messages_affected_messages::Kind::MessagesAffectedMessages(
@@ -2493,7 +2497,10 @@ fn read_message_contents_response(pts: i32, pts_count: i32) -> Vec<u8> {
     let resp = MessagesReadMessageContentsResponse {
         result: Some(MessagesAffectedMessages {
             kind: Some(messages_affected_messages::Kind::MessagesAffectedMessages(
-                MessagesAffectedMessagesCtor { pts, pts_count },
+                MessagesAffectedMessagesCtor {
+                    pts: i64::from(pts),
+                    pts_count,
+                },
             )),
         }),
     };

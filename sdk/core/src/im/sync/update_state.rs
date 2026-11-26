@@ -238,6 +238,14 @@ impl UpdateStateMachine {
         UpdateApplyOutcome::Applied
     }
 
+    /// A receipt outside the legacy cursor range must be handled by negotiated sync.
+    fn apply_legacy_read_pts(&mut self, pts: i64, pts_count: i32, date: i64) -> UpdateApplyOutcome {
+        match i32::try_from(pts) {
+            Ok(pts) => self.apply_pts(pts, pts_count, date),
+            Err(_) => UpdateApplyOutcome::GapDetected,
+        }
+    }
+
     /// Validates packet sequence continuity and preserves SEQ on unsequenced packets.
     fn apply_seq(&mut self, seq_start: Option<i32>, seq: i32, date: i32) -> UpdateApplyOutcome {
         if seq == 0 {
@@ -310,11 +318,11 @@ impl UpdateStateMachine {
                 )
             }
             Some(uk_update::Kind::UpdateReadHistoryInbox(read)) => (
-                self.apply_pts(read.pts, read.pts_count, fallback_date),
+                self.apply_legacy_read_pts(read.pts, read.pts_count, fallback_date),
                 false,
             ),
             Some(uk_update::Kind::UpdateReadHistoryOutbox(read)) => (
-                self.apply_pts(read.pts, read.pts_count, fallback_date),
+                self.apply_legacy_read_pts(read.pts, read.pts_count, fallback_date),
                 false,
             ),
             Some(uk_update::Kind::UpdateReadMessagesContents(read)) => (
@@ -481,7 +489,7 @@ mod tests {
         }
     }
 
-    fn read_history_inbox_update(pts: i32, pts_count: i32) -> UkUpdate {
+    fn read_history_inbox_update(pts: i64, pts_count: i32) -> UkUpdate {
         UkUpdate {
             kind: Some(uk_update::Kind::UpdateReadHistoryInbox(
                 UpdateReadHistoryInboxCtor {
@@ -668,6 +676,22 @@ mod tests {
         assert_eq!(machine.state().pts, 2);
         assert_eq!(machine.state().seq, 1);
         assert_eq!(machine.state().date, 20);
+    }
+
+    /// Confirms a wide read receipt cannot truncate the legacy cursor.
+    #[test]
+    fn test_legacy_sync_rejects_wide_read_history_pts() {
+        let mut machine = UpdateStateMachine::new();
+        machine.apply_updates(&short_message(1, 1, 10));
+        let before = machine.state();
+        let wide = i64::from(u32::MAX) + 3;
+        let updates = updates_with_single(read_history_inbox_update(wide, 1), 1, 20);
+
+        assert_eq!(
+            machine.apply_updates(&updates),
+            UpdateApplyOutcome::GapDetected
+        );
+        assert_eq!(machine.state().pts, before.pts);
     }
 
     #[test]
