@@ -6,12 +6,15 @@ use diesel::r2d2::{ConnectionManager, Pool};
 use diesel::PgConnection;
 use im_protocol::client::{ClientConfig, WireClientConfig};
 use im_protocol::protocol::{
-    message_content, message_envelope, ApiMethodId, ConversationKind, ConversationRef,
-    MessageContent, MessageEnvelope, MessagesSendRequest, MessagesSendResponse, TextContent,
-    UpdatesGetStateResponse,
+    input_dialog_peer, input_peer, message_content, message_envelope, ApiMethodId,
+    ConversationKind, ConversationRef, DialogPinnedState, InputDialogPeer, InputDialogPeerCtor,
+    InputPeer, InputPeerUserCtor, MessageContent, MessageEnvelope, MessagesSendRequest,
+    MessagesSendResponse, MessagesToggleDialogPinRequest, MessagesToggleDialogPinResponse,
+    TextContent, UpdatesGetStateResponse,
 };
 use im_protocol::server::InMemoryServerStorage;
 use im_protocol::wire2::{self, control::MESSAGE_ENVELOPE_V2, PinnedServerKey};
+use mp_sdk_core::errors::SdkError;
 use mp_sdk_core::group_channel_session::{ProtocolClientRpcTransport, SessionRpcTransport};
 use mp_sdk_core::im_protocol_adapter::ProtocolClientRuntime;
 use mp_sdk_core::platform_adapter::TransportType;
@@ -21,6 +24,7 @@ use mp_sdk_core::updates::native_storage::RusqliteUpdatesStorage;
 use mp_sdk_core::updates::{SdkUpdate, UpdateListener, UpdatesConfig, UpdatesStorage};
 use mp_server::messaging::{
     gateway::{rate_limiter::RateLimitConfig, GatewayAuditLogger, MethodRegistry, RateLimiter},
+    message_ops_handlers::MessagesToggleDialogPinHandler,
     messages_stub_handlers::register_messages_with_envelope_runtime,
     protocol_server::{ProtocolServer, ProtocolServerConfig},
     protocol_storage::SharedServerStorage,
@@ -28,7 +32,9 @@ use mp_server::messaging::{
     updates_handlers::{UpdatesGetDifferenceHandler, UpdatesGetStateHandler},
     wire2_auth::Wire2EnvelopeHost,
 };
-use mp_server::repository::diesel_impl::DieselAuthRefreshSessionRepository;
+use mp_server::repository::diesel_impl::{
+    DieselAuthRefreshSessionRepository, DieselContactRepository, DieselDialogRepository,
+};
 use mp_server::repository::AuthSessionScope;
 use mp_server::services::{auth::AuthService, billing_checker::NoOpBillingChecker};
 use mp_server::updates::types::UpdatePartitionKey;
@@ -282,6 +288,11 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
             UpdatesGetStateHandler::new(fixture.manager.clone())
                 .with_envelope_pool(im_pool.clone()),
         ));
+        rpc.register_handler(Box::new(MessagesToggleDialogPinHandler::new_with_manager(
+            Arc::new(DieselDialogRepository::new(im_pool.clone())),
+            Arc::new(DieselContactRepository::new(im_pool.clone())),
+            fixture.manager.clone(),
+        )));
         rpc.register_handler(Box::new(
             UpdatesGetDifferenceHandler::new(fixture.manager.clone()).with_envelope_pool(im_pool),
         ));
@@ -445,6 +456,178 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
     assert_eq!(
         (after.pts, after.seq, after.qts),
         (baseline.pts + 2, baseline.seq, baseline.qts)
+    );
+    let pin = MessagesToggleDialogPinRequest {
+        pinned: Some(true),
+        peer: Some(InputDialogPeer {
+            kind: Some(input_dialog_peer::Kind::InputDialogPeer(
+                InputDialogPeerCtor {
+                    peer: Some(super::user_peer(SENDER)),
+                },
+            )),
+        }),
+    };
+    let cross_app_pin = MessagesToggleDialogPinRequest {
+        pinned: Some(true),
+        peer: Some(InputDialogPeer {
+            kind: Some(input_dialog_peer::Kind::InputDialogPeer(
+                InputDialogPeerCtor {
+                    peer: Some(InputPeer {
+                        kind: Some(input_peer::Kind::InputPeerUser(InputPeerUserCtor {
+                            user_id: SENDER,
+                            access_hash: 0,
+                            app_id: Some(app_id + 1),
+                        })),
+                    }),
+                },
+            )),
+        }),
+    };
+    let method = ApiMethodId::ApiMessagesToggledialogpin as i32;
+    let error = reopened
+        .rpc
+        .call_with_response(method, cross_app_pin.encode_to_vec())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error, SdkError::Api {code: 403, ref message} if message == "RPC error: 403 - APP_ID_MISMATCH"),
+        "{error:?}"
+    );
+
+    let result = reopened
+        .rpc
+        .call_with_response(method, pin.encode_to_vec())
+        .await
+        .unwrap();
+    assert!(
+        MessagesToggleDialogPinResponse::decode(result.as_slice())
+            .unwrap()
+            .result
+    );
+    let conversation = format!("dm:{SENDER}:{RECIPIENT}");
+    let state_key = format!("dialog:{conversation}:pinned");
+    let account = format!("tenant_id='{tenant_id}' AND app_id={app_id} AND user_id={RECIPIENT}");
+    let db_pin_order = || {
+        fixture.count(&format!(
+            "SELECT coalesce(pinned_order, 0)::bigint AS n FROM ab_im.im_dialogs
+          WHERE {account} AND conversation_id='{conversation}'"
+        ))
+    };
+    let db_head = || {
+        fixture.count(&format!(
+            "SELECT seq AS n FROM ab_im.im_state_counters WHERE {account}"
+        ))
+    };
+    let row_count = || {
+        fixture.count(&format!(
+        "SELECT count(*) AS n FROM ab_im.im_state_entries WHERE {account} AND entity_key='{state_key}'"
+    ))
+    };
+    assert_eq!(
+        (db_pin_order(), db_head(), row_count()),
+        (1, after.seq + 1, 1)
+    );
+    assert!(consumer.consume_once_async(32).await > 0);
+    let online_pin = timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(entry) = reopened
+                .store
+                .get_envelope_state_entry(&scope, &state_key)
+                .await
+                .unwrap()
+            {
+                break entry;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("expected live SDK SEQ entry");
+    assert_eq!(
+        (online_pin.seq, online_pin.rev, online_pin.removed),
+        (after.seq + 1, after.seq + 1, false)
+    );
+    let value = DialogPinnedState::decode(online_pin.data.as_deref().unwrap()).unwrap();
+    assert_eq!((value.pinned, value.order), (true, 1));
+
+    let unpin = MessagesToggleDialogPinRequest {
+        pinned: Some(false),
+        ..pin
+    };
+    fixture.exec(
+        "CREATE FUNCTION mp_test_reject_pin_state() RETURNS trigger LANGUAGE plpgsql AS $$
+           BEGIN RAISE EXCEPTION 'injected SEQ write failure'; END $$;
+         CREATE TRIGGER mp_test_reject_pin_state BEFORE INSERT OR UPDATE ON ab_im.im_state_entries
+         FOR EACH ROW EXECUTE FUNCTION mp_test_reject_pin_state();",
+    );
+    let pending = fixture.published();
+    let error = reopened
+        .rpc
+        .call_with_response(method, unpin.encode_to_vec())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error, SdkError::Api {code: 503, ref message} if message == "RPC error: 503 - IM_STATE_WRITE_UNAVAILABLE"),
+        "{error:?}"
+    );
+    assert_eq!(
+        (db_pin_order(), db_head(), row_count()),
+        (1, after.seq + 1, 1)
+    );
+    assert_eq!(fixture.published(), pending);
+    fixture.exec("DROP TRIGGER mp_test_reject_pin_state ON ab_im.im_state_entries");
+
+    reopened
+        .rpc
+        .call_with_response(method, unpin.encode_to_vec())
+        .await
+        .unwrap();
+    assert_eq!(
+        (db_pin_order(), db_head(), row_count()),
+        (0, after.seq + 2, 1)
+    );
+    assert_eq!(
+        fixture.count(&format!(
+            "SELECT entries::bigint AS n FROM ab_im.im_state_counters WHERE {account}"
+        )),
+        1
+    );
+    assert_eq!(
+        reopened
+            .store
+            .get_envelope_state_entry(&scope, &state_key)
+            .await
+            .unwrap()
+            .unwrap()
+            .seq,
+        after.seq + 1
+    );
+    // Leave the live event unconsumed and recover through the actual difference RPC.
+    reopened.api.trigger_updates_sync_once().await.unwrap();
+    let recovered = reopened
+        .store
+        .get_envelope_state_entry(&scope, &state_key)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (recovered.seq, recovered.rev, recovered.removed),
+        (after.seq + 2, after.seq + 2, false)
+    );
+    assert_eq!(recovered.data, Some(Vec::new()));
+    assert_eq!(
+        DialogPinnedState::decode(recovered.data.as_deref().unwrap()).unwrap(),
+        DialogPinnedState::default()
+    );
+    let after_pins = reopened
+        .store
+        .get_envelope_sync_state(&scope)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (after_pins.pts, after_pins.seq, after_pins.qts),
+        (after.pts, after.seq + 2, after.qts)
     );
     reopened.runtime.disconnect().await.unwrap();
     sender.runtime.disconnect().await.unwrap();

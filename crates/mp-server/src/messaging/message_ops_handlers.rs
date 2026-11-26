@@ -373,10 +373,12 @@ enum DialogPinKey {
     Channel(i64),
 }
 
+/// Resolves the dialog key, enforcing the authenticated host for Wire2 user peers.
 fn resolve_dialog_pin_key(
     input_dialog_peer: &im_protocol::protocol::InputDialogPeer,
     caller_id: i64,
     default_app_id: Option<i64>,
+    require_same_app: bool,
 ) -> ProtocolResult<Option<DialogPinKey>> {
     match input_dialog_peer.kind.as_ref() {
         Some(input_dialog_peer::Kind::InputDialogPeer(inner)) => {
@@ -387,6 +389,14 @@ fn resolve_dialog_pin_key(
             let (resolved_peer, _) =
                 resolve_input_peer_with_default(input_peer, caller_id, default_app_id)?;
             let key = match resolved_peer.kind.as_ref() {
+                Some(peer::Kind::PeerUser(user))
+                    if require_same_app && user.app_id != default_app_id =>
+                {
+                    return Err(ProtocolError::RpcError {
+                        code: 403,
+                        message: "APP_ID_MISMATCH".into(),
+                    });
+                }
                 Some(peer::Kind::PeerUser(user)) => Some(DialogPinKey::User(user.user_id)),
                 Some(peer::Kind::PeerChat(chat)) => Some(DialogPinKey::Chat(chat.chat_id)),
                 Some(peer::Kind::PeerChannel(channel)) => {

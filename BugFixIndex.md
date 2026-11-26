@@ -126,3 +126,4 @@
 | 2026-11-26 | BF-20261126-50 | 生产 Wire2 握手缺少宿主 v2 能力投放 | IM 网关和会话认证 | 默认协商未读取宿主配置，凭据验证缺少协商应用绑定 | Noise、PG17、新旧客户端及会话恢复 | [详情](docs/bugfix/BugFix-20261126-wire2-envelope-host-rollout.md) |
 | 2026-11-26 | BF-20261126-51 | SDK 拒绝带合并 SEQ 条目的 v2 差量 | SDK Wire2 同步和存储 | 差量校验要求 SEQ 原地不动，缺少本地状态条目写入 | Noise、SQLite、redb、WASM 快照升级及回滚 | [详情](docs/bugfix/BugFix-20261126-sdk-envelope-seq-difference.md) |
 | 2026-11-26 | BF-20261126-52 | Wire2 状态推送未入库且能投递到旧连接 | SDK Wire2 和网关推送 | 双端分流条件只识别 `UpdateMessage` | Noise 新旧连接、连续与缺口 SEQ、混合包回滚 | [详情](docs/bugfix/BugFix-20261126-sdk-wire2-state-push.md) |
+| 2026-11-26 | BF-20261126-53 | Wire2 规范私聊置顶缺少 SEQ | IM 私聊与状态队列 | 置顶只写旧对话仓储 | PG17 事务回滚、Wire2 实时推送与差量恢复 | [详情](docs/bugfix/BugFix-20261126-im-envelope-dialog-pin.md) |

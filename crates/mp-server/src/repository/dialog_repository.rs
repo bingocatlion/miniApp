@@ -6,11 +6,13 @@
 //! - 按folder_id查询
 //! - 管理对话元数据（unread_count, pts, folder_id, etc.)
 
-use im_protocol::ProtocolResult;
+use im_protocol::{protocol::StateEntry, ProtocolResult};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cmp::Ordering;
 use std::time::Duration;
+
+use super::AuthSessionScope;
 
 const DEFAULT_DIALOG_REPOSITORY_SLOW_QUERY_MS: u64 = 100;
 
@@ -134,6 +136,16 @@ pub fn paginate_dialog_list(
 
 /// Dialog Repository Trait - 对话数据CRUD操作
 pub trait DialogRepository: Send + Sync {
+    /// Atomically persists a canonical DM pin and its account SEQ entry if the owner has that dialog.
+    fn set_envelope_dm_pinned(
+        &self,
+        _scope: &AuthSessionScope,
+        _peer_id: i64,
+        _pinned: bool,
+    ) -> ProtocolResult<Option<StateEntry>> {
+        Ok(None)
+    }
+
     /// 创建或更新对话
     fn upsert_dialog(&self, dialog: &DialogData) -> ProtocolResult<()>;
 

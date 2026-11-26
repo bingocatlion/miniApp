@@ -76,8 +76,7 @@ impl PushDeliveryBridge for ConnectionManagerPushBridge {
         let update_kind = notification
             .update_message
             .as_ref()
-            .and_then(|message| message.update.kind.as_ref())
-            .map(|kind| format!("{kind:?}"))
+            .map(UpdateMessage::kind_for_delivery_log)
             .unwrap_or_else(|| "None".to_string());
 
         let result = run_async_bridge(async move {

@@ -174,6 +174,10 @@ Rust SDK 调用方可以在 `WireClientConfig.capabilities` 中提议 `MESSAGE_E
 
 实时 `UpdateState` 通过已协商 v2 且同步闸门已打开的主连接投递。SDK 按条目内的 SEQ 校验位置，和同包的 PTS 各自从本地游标推进。例如本地 SEQ 为 100，收到位置 101 时条目可与 PTS 消息一起提交，收到位置 103 时整包转入差量，首个请求仍从 SEQ 100 开始。指针拉取和从原始条目更新会话等实体由后续同步阶段接入。
 
+`messages.toggleDialogPin` 对已协商 v2、已完成首次同步且已有规范私聊行的账号写入 `dialog:<conversation_id>:pinned`。迁移 0117 为 `ab_im.im_dialogs` 增加账号内的置顶顺序。事务先锁定当前账号的会话行，再推进账号 SEQ，并在同一事务写入置顶顺序和状态条目。同一账号的不同会话共用 SEQ 锁分配置顶顺序。规范 ID 由双方 IM 用户 ID 按升序组成，请求中的显式对端应用 ID 必须匹配认证宿主。
+
+例如用户 30 将与用户 11 的私聊首次置顶，原 RPC 返回 `result=true`。提交后的推送携带键 `dialog:dm:11:30:pinned` 和 protobuf `DialogPinnedState { pinned: true, order: 1 }`，条目修订号等于本次 SEQ。SDK 可从 `get_envelope_state_entry` 读取并解码 `data`。取消置顶后该键合并为 `pinned=false, order=0` 的内联值。错过推送的设备可从 `updates.getDifference.state_entries` 读取最新值。旧客户端、群聊、频道及只有旧会话行的私聊使用原对话置顶路径。
+
 联合用例在本地启动实际 Wire2 WebSocket 网关，使用 PostgreSQL 中已登记的授权和两个 SDK 连接。发送方通过 SDK 的 RPC 传输调用 `messages.send`。收件方从 PTS `2147483657` 开始，在线消息由推送消费者交给 SDK，下一条在连接关闭后提交。SDK 用同一设备授权重开 SQLite，补拉后 PTS 为 `2147483659`，会话内保留两条消息和两条未读。重复补拉保持这个结果。此用例随严格 IM 合同套件运行。
 
 ```sh

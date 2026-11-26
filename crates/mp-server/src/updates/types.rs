@@ -1,7 +1,7 @@
 //! Updates 领域核心类型定义。
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use im_protocol::protocol::{UkUpdate, UpdatesChannelDifference, UpdatesDifference};
+use im_protocol::protocol::{uk_update, UkUpdate, UpdatesChannelDifference, UpdatesDifference};
 
 /// Updates 分区键。
 ///
@@ -292,6 +292,15 @@ pub struct UpdateMessage {
 }
 
 impl UpdateMessage {
+    /// Labels state delivery without logging the entity's serialized user data.
+    pub(crate) fn kind_for_delivery_log(&self) -> String {
+        match self.update.kind.as_ref() {
+            Some(uk_update::Kind::UpdateState(_)) => "UpdateState".into(),
+            Some(kind) => format!("{kind:?}"),
+            None => "None".into(),
+        }
+    }
+
     /// 补齐迁移期扩展字段的默认值。
     ///
     /// 旧持久化后端和测试辅助在尚未落库 `pts_count/qts_count/account_seq/delivery_seq`

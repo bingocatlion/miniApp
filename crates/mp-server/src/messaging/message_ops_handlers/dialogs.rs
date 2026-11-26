@@ -3,6 +3,7 @@
 //! Split out of `message_ops_handlers.rs` (Phase 2 refactor, no behavior change).
 
 use super::*;
+use crate::messaging::auth_handlers::auth_session_scope_from_context;
 
 pub struct MessagesGetDialogsHandler {
     pub(super) dialog_repo: Arc<dyn DialogRepository>,
@@ -1878,7 +1879,7 @@ impl MessagesToggleDialogPinHandler {
     }
 
     /// Creates a `MessagesToggleDialogPinHandler` wired with the given manager.
-    pub(super) fn new_with_manager(
+    pub fn new_with_manager(
         dialog_repo: Arc<dyn DialogRepository>,
         _contact_repo: Arc<dyn ContactRepository>,
         updates_manager: Arc<UpdatesManager>,
@@ -1891,6 +1892,7 @@ impl MessagesToggleDialogPinHandler {
 }
 
 impl RpcHandler for MessagesToggleDialogPinHandler {
+    /// Persists canonical Wire2 DM pins with SEQ and uses the legacy repository for other dialogs.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let req = MessagesToggleDialogPinRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
@@ -1900,16 +1902,33 @@ impl RpcHandler for MessagesToggleDialogPinHandler {
             code: 400,
             message: "peer is required".to_string(),
         })?;
-        let key =
-            resolve_dialog_pin_key(input_dialog_peer, caller_id, app_id)?.ok_or_else(|| {
-                ProtocolError::RpcError {
-                    code: 400,
-                    message: "folder peer is not supported for dialog pin".to_string(),
-                }
-            })?;
+        let wire2 = context.message_envelope_v2();
+        let key = resolve_dialog_pin_key(input_dialog_peer, caller_id, app_id, wire2)?.ok_or_else(
+            || ProtocolError::RpcError {
+                code: 400,
+                message: "folder peer is not supported for dialog pin".to_string(),
+            },
+        )?;
 
-        let (peer_type, peer_id) = dialog_pin_key_to_peer(&key);
         let pinned = req.pinned.unwrap_or(false);
+        if let (true, DialogPinKey::User(peer_id)) = (wire2, key) {
+            let scope = auth_session_scope_from_context(context)?;
+            if !context.envelope_sync_gate_open() {
+                return Err(ProtocolError::RpcError {
+                    code: 428,
+                    message: "SYNC_BASELINE_REQUIRED".into(),
+                });
+            }
+            if let Some(entry) = self
+                .dialog_repo
+                .set_envelope_dm_pinned(&scope, peer_id, pinned)?
+            {
+                self.updates_manager
+                    .publish_committed_state(scope.app_id, scope.user_id, entry);
+                return Ok(MessagesToggleDialogPinResponse { result: true }.encode_to_vec());
+            }
+        }
+        let (peer_type, peer_id) = dialog_pin_key_to_peer(&key);
         let owner_user_id = if peer_type == "user" {
             Some(caller_id)
         } else {
@@ -2021,7 +2040,7 @@ impl RpcHandler for MessagesReorderPinnedDialogsHandler {
         let mut requested_peers: Vec<(String, i64)> = Vec::new();
         let mut seen = HashSet::new();
         for peer in &req.order {
-            if let Some(key) = resolve_dialog_pin_key(peer, caller_id, app_id)? {
+            if let Some(key) = resolve_dialog_pin_key(peer, caller_id, app_id, false)? {
                 if seen.insert(key) {
                     let (pt, pid) = dialog_pin_key_to_peer(&key);
                     requested_peers.push((pt, pid));

@@ -29,6 +29,13 @@ pub(crate) struct PlainDmBatch {
     messages: Vec<PreparedMessage>,
 }
 
+/// Constructs a canonical DM conversation ID from the two IM user IDs.
+pub(super) fn dm_conversation_id(user_id: i64, peer_id: i64) -> String {
+    let lo = user_id.min(peer_id);
+    let hi = user_id.max(peer_id);
+    format!("dm:{lo}:{hi}")
+}
+
 struct PreparedMessage {
     envelope: MessageEnvelope,
     payload_sha256: [u8; 32],
@@ -83,7 +90,7 @@ impl PlainDmBatch {
             messages.push(prepare_text(scope, [lo, hi], envelope)?);
         }
         Ok(Self {
-            id: format!("dm:{lo}:{hi}"),
+            id: dm_conversation_id(lo, hi),
             lo,
             hi,
             messages,

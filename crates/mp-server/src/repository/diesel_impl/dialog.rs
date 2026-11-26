@@ -14,8 +14,10 @@ use crate::repository::dialog_repository::{
 };
 use crate::repository::{diesel_impl::TenantTx, RepositoryError};
 use crate::schema::dialogs;
-use im_protocol::{ProtocolError, ProtocolResult};
+use im_protocol::{protocol::StateEntry, ProtocolError, ProtocolResult};
 
+use super::envelope_state;
+use crate::repository::AuthSessionScope;
 // ─── Row 定义 ──────────────────────────────────────────────────────────────
 
 /// Stored owner of a conversation-wide (shared chat/channel) dialog: upstream wrote NULL, ab_im.dialogs.owner_user_id
@@ -201,6 +203,46 @@ impl DieselDialogRepository {
 }
 
 impl DialogRepository for DieselDialogRepository {
+    /// Commits the pin and its SEQ through the same tenant-scoped connection.
+    fn set_envelope_dm_pinned(
+        &self,
+        scope: &AuthSessionScope,
+        peer_id: i64,
+        pinned: bool,
+    ) -> ProtocolResult<Option<StateEntry>> {
+        let result = self
+            .pool
+            .get()
+            .map_err(|error| RepositoryError::Connection(error.to_string()))
+            .and_then(|mut conn| envelope_state::set_dm_pinned(&mut conn, scope, peer_id, pinned));
+        match result {
+            Ok(entry) => {
+                tracing::debug!(
+                    app_id = scope.app_id,
+                    user_id = scope.user_id,
+                    peer_id,
+                    pinned,
+                    seq = entry.as_ref().map(|entry| entry.seq),
+                    "finished canonical dialog pin transaction"
+                );
+                Ok(entry)
+            }
+            Err(RepositoryError::Validation(reason)) if reason == "SYNC_BASELINE_REQUIRED" => {
+                Err(ProtocolError::RpcError {
+                    code: 428,
+                    message: reason,
+                })
+            }
+            Err(error) => {
+                tracing::warn!(app_id = scope.app_id, %error, "canonical dialog pin transaction failed");
+                Err(ProtocolError::RpcError {
+                    code: 503,
+                    message: "IM_STATE_WRITE_UNAVAILABLE".into(),
+                })
+            }
+        }
+    }
+
     fn upsert_dialog(&self, dialog: &DialogData) -> ProtocolResult<()> {
         self.observe_slow_query("dialog_repository.diesel.upsert_dialog", || {
             self.with_app(dialog.app_id, |conn, tenant_id| {

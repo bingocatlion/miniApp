@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 
 use im_protocol::error::{ProtocolError, ProtocolResult};
 use im_protocol::protocol::{
-    uk_update, UkUpdate, UkUpdates, UpdatesChannelDifference, UpdatesDifference,
-    UpdatesGetDifferenceRequest, UpdatesState,
+    uk_update, StateEntry, UkUpdate, UkUpdates, UpdateStateCtor, UpdatesChannelDifference,
+    UpdatesDifference, UpdatesGetDifferenceRequest, UpdatesState,
 };
 
 use crate::messaging::update_state::{
@@ -880,6 +880,31 @@ impl UpdatesManager {
             "pts push published"
         );
         Ok(())
+    }
+
+    /// Broadcasts a committed account SEQ entry to synchronized Wire2 connections.
+    pub(crate) fn publish_committed_state(&self, app_id: i64, user_id: i64, entry: StateEntry) {
+        tracing::debug!(
+            app_id,
+            user_id,
+            seq = entry.seq,
+            "publishing committed SEQ state"
+        );
+        let update = UkUpdate {
+            kind: Some(uk_update::Kind::UpdateState(UpdateStateCtor {
+                entry: Some(entry),
+            })),
+        };
+        self.publish_event_best_effort(UpdatesEvent::PushNotification(PushNotification {
+            app_id,
+            user_id,
+            device_ids: Vec::new(),
+            push_type: PushType::Realtime,
+            update_message: Some(UpdateMessage::with_legacy_defaults(
+                app_id, None, user_id, 0, 0, 0, 0, update,
+            )),
+            seq: None,
+        }));
     }
 
     /// Publishes an update that the transactional send path already committed: a channel-class channel update as
@@ -2494,8 +2519,7 @@ impl UpdatesManager {
             let update_kind = notification
                 .update_message
                 .as_ref()
-                .and_then(|message| message.update.kind.as_ref())
-                .map(|kind| format!("{kind:?}"))
+                .map(UpdateMessage::kind_for_delivery_log)
                 .unwrap_or_else(|| "None".to_string());
             tracing::info!(
                 target: "updates.manager",

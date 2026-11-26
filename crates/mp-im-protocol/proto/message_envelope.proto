@@ -6,6 +6,12 @@ import "types.proto";
 
 // Message envelope v2 RPC wire definitions (zymi-windows a352bf1).
 
+// StateEntry.data for dialog:<conversation_id>:pinned (ARCH A.6).
+message DialogPinnedState {
+  bool pinned = 1;
+  int32 order = 2;  // zero when unpinned
+}
+
 // One device of one user.
 message E2eeDeviceRef {
   int64 user_id = 1;
