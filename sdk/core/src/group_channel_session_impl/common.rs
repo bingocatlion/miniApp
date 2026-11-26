@@ -843,6 +843,14 @@ pub trait SessionRpcTransport: Send + Sync {
     /// Schedules a pending Wire2 dialog page on the registered runtime.
     fn schedule_dialog_snapshot(&self) {}
 
+    /// Wakes the registered runtime to confirm a committed device inbox batch.
+    fn schedule_inbox_confirmation(&self) {}
+
+    /// Captures the Wire2 link that can deliver and confirm device inbox entries.
+    fn wire2_sync_session(&self) -> Option<im_protocol::wire2::SessionHandle> {
+        None
+    }
+
     /// Reports a capability selected for the currently authenticated connection.
     fn has_negotiated_capability(&self, _name: &str) -> bool {
         false
@@ -893,6 +901,7 @@ pub struct ProtocolClientRpcTransport {
     client: Arc<RuntimeMessageClient>,
     account_wakeup_handler: tokio::sync::watch::Sender<Option<Weak<dyn AccountWakeupHandler>>>,
     dialog_snapshot_wakeup: Arc<tokio::sync::Notify>,
+    inbox_confirmation_wakeup: Arc<tokio::sync::Notify>,
 }
 
 impl ProtocolClientRpcTransport {
@@ -901,6 +910,7 @@ impl ProtocolClientRpcTransport {
             client: runtime.client(),
             account_wakeup_handler: runtime.account_wakeup_registration(),
             dialog_snapshot_wakeup: runtime.dialog_snapshot_wakeup(),
+            inbox_confirmation_wakeup: runtime.inbox_confirmation_wakeup(),
         }
     }
 }
@@ -977,6 +987,19 @@ impl SessionRpcTransport for ProtocolClientRpcTransport {
     /// Wakes the independent snapshot reader, coalescing repeated scheduling requests.
     fn schedule_dialog_snapshot(&self) {
         self.dialog_snapshot_wakeup.notify_one();
+    }
+
+    /// Schedules a confirmation without blocking the account or dialog loops.
+    fn schedule_inbox_confirmation(&self) {
+        self.inbox_confirmation_wakeup.notify_one();
+    }
+
+    /// Distinguishes authenticated Wire2 links for the same account and device.
+    fn wire2_sync_session(&self) -> Option<im_protocol::wire2::SessionHandle> {
+        if self.client.get_connection_state() != im_protocol::client::ConnectionState::Authenticated {
+            return None;
+        }
+        self.client.session_handle()
     }
 
     /// Reads the selected capability from the active Wire2 session after server authentication.

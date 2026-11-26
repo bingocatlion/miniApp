@@ -159,3 +159,4 @@
 | 2026-11-27 | BF-20261127-10 | Web 会话更新回调缺少精确已读位置 | WASM 回调 | JSON 解析会舍入超出安全整数范围的位置 | Chrome 两条监听路径、双向高位已读、两份 TypeScript 声明 | [详情](docs/bugfix/BugFix-20261127-wasm-dialog-position-events.md) |
 | 2026-11-27 | BF-20261127-11 | Wire2 设备 QTS 更新导致整页差量被拒 | SDK 设备收件箱与差量 | 旧应用器要求 QTS 不变，未区分本地应用和服务端确认 | Noise 稀疏与分片、重开、原子回滚、WASM 快照升级 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-inbox-cursors.md) |
 | 2026-11-27 | BF-20261127-12 | 完成 Wire2 差量后大批设备条目仍未确认 | SDK 设备收件箱 | 首次差量缺少按已落库覆盖位置发送确认的入口 | Noise 末片与 503、PG17 确认及设备隔离、三种本地存储单调性 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-inbox-ack.md) |
+| 2026-11-27 | BF-20261127-13 | Wire2 低流量设备差量一直等待凑满确认批次 | SDK 实时接收循环 | 首轮差量末片只检查条数 | Noise 定时确认与 503 重试，PG17 默认间隔 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-timed-inbox-ack.md) |

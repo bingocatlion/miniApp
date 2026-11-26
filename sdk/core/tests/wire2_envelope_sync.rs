@@ -25,7 +25,7 @@ use im_protocol::wire2::noise::RekeyPolicy;
 use im_protocol::wire2::session::DefaultAcceptPolicy;
 use im_protocol::wire2::{uk, Fields, ServerEndpoint, ServerEvent, TransportKind, WireMessage};
 use mp_sdk_core::errors::SdkError;
-use mp_sdk_core::group_channel_session::ProtocolClientRpcTransport;
+use mp_sdk_core::group_channel_session::{ProtocolClientRpcTransport, SessionRpcTransport};
 use mp_sdk_core::im_protocol_adapter::ProtocolClientRuntime;
 use mp_sdk_core::platform_adapter::TransportType;
 use mp_sdk_core::sdk_api::SdkApi;
@@ -66,6 +66,7 @@ enum FixturePage {
     DeviceInboxSlice,
     DeviceInboxRemainder,
     DeviceInboxAck { reject: bool },
+    DeviceInboxTimedAck { reject_first: bool },
     ProtectedCanonicalDifference,
     MixedSlice,
     InvalidCanonicalDifference,
@@ -530,7 +531,9 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
                 ..Default::default()
             })
         }
-        FixturePage::DeviceInboxSlice | FixturePage::DeviceInboxAck { .. } => {
+        FixturePage::DeviceInboxSlice
+        | FixturePage::DeviceInboxAck { .. }
+        | FixturePage::DeviceInboxTimedAck { .. } => {
             updates_difference::Kind::UpdatesDifferenceSlice(UpdatesDifferenceSliceCtor {
                 other_updates: vec![plain_dm_update(baseline.pts + 1)],
                 intermediate_state: Some(legacy_projection()),
@@ -627,7 +630,8 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
                     + match page {
                         FixturePage::DeviceInboxUpdate
                         | FixturePage::DeviceInboxSlice
-                        | FixturePage::DeviceInboxAck { .. } => 3,
+                        | FixturePage::DeviceInboxAck { .. }
+                        | FixturePage::DeviceInboxTimedAck { .. } => 3,
                         FixturePage::DeviceInboxRemainder => 1,
                         _ => 0,
                     },
@@ -650,7 +654,7 @@ async fn serve_ws(
     serve_ws_with_continuation(listener, select_envelope, page, baseline, observed, None).await;
 }
 
-/// Stalls the second snapshot response until the caller has confirmed first-page readiness.
+/// Optionally stalls a later response until the caller has inspected the preceding result.
 async fn serve_ws_with_continuation(
     listener: TcpListener,
     select_envelope: bool,
@@ -678,6 +682,7 @@ async fn serve_ws_with_continuation(
         RekeyPolicy::default(),
     );
     let mut observed = Some(observed);
+    let mut inbox_ack_requests = 0;
     let mut established_baseline = false;
     let mut last_sync_state = baseline.clone();
     let mut sent_snapshot_race = false;
@@ -782,7 +787,8 @@ async fn serve_ws_with_continuation(
                                     response_page = FixturePage::Resumed;
                                 }
                                 FixturePage::DeviceInboxSlice
-                                | FixturePage::DeviceInboxAck { .. } => {
+                                | FixturePage::DeviceInboxAck { .. }
+                                | FixturePage::DeviceInboxTimedAck { .. } => {
                                     response_cursor.pts += 1;
                                     response_cursor.qts += 3;
                                     response_cursor.date += 1;
@@ -812,8 +818,20 @@ async fn serve_ws_with_continuation(
                         needs_baseline =
                             matches!(page, FixturePage::Reauthorized) && !established_baseline;
                     } else if method_id == ApiMethodId::ApiMessagesAckInbox as i32 {
-                        let FixturePage::DeviceInboxAck { reject } = page else {
-                            panic!("unexpected inbox acknowledgment");
+                        inbox_ack_requests += 1;
+                        let reject = match page {
+                            FixturePage::DeviceInboxAck { reject } => reject,
+                            FixturePage::DeviceInboxTimedAck { reject_first } => {
+                                assert!(inbox_ack_requests <= if reject_first { 2 } else { 1 });
+                                if inbox_ack_requests == 2 {
+                                    let (received, respond) =
+                                        continuation.as_ref().expect("retry fixture");
+                                    received.notify_one();
+                                    respond.notified().await;
+                                }
+                                reject_first && inbox_ack_requests == 1
+                            }
+                            _ => panic!("unexpected inbox acknowledgment"),
                         };
                         let ack =
                             MessagesAckInboxRequest::decode(request.params.as_slice()).unwrap();
@@ -2803,6 +2821,81 @@ async fn should_confirm_wire2_qts_after_first_difference_and_persist_only_succes
             expected
         );
     }
+}
+
+/// Confirms the last committed difference through the normal runtime when the batch stays small.
+#[tokio::test]
+async fn should_confirm_small_wire2_inbox_batch_after_the_interval() {
+    check_timed_inbox_confirmation(false).await;
+}
+
+/// A failed timed confirmation retains the cursor until the bounded retry succeeds.
+#[tokio::test]
+async fn should_retry_a_transient_wire2_inbox_confirmation_once() {
+    check_timed_inbox_confirmation(true).await;
+}
+
+/// Checks the timed path over the normal runtime, with an optional transient response.
+async fn check_timed_inbox_confirmation(reject_first: bool) {
+    let baseline = wide_baseline();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (tx, observed) = oneshot::channel();
+    let retry_received = Arc::new(Notify::new());
+    let respond_to_retry = Arc::new(Notify::new());
+    let server = tokio::spawn(serve_ws_with_continuation(
+        listener,
+        true,
+        FixturePage::DeviceInboxTimedAck { reject_first },
+        baseline.clone(),
+        tx,
+        reject_first.then(|| (retry_received.clone(), respond_to_retry.clone())),
+    ));
+    let runtime = connect_fixture_client(url, DEVICE_KEY).await;
+    let storage = Arc::new(RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap());
+    let rpc = Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime));
+    let scope = rpc.envelope_sync_scope().unwrap();
+    let api = SdkApi::with_updates_runtime(
+        storage.clone(),
+        rpc,
+        &UpdatesConfig {
+            max_difference_recursion: 2,
+            qts_confirm_interval_secs: 1,
+            ..Default::default()
+        },
+    )
+    .with_app_id(91);
+    runtime.start_receive_loop();
+
+    api.trigger_updates_sync_once().await.unwrap();
+    assert_eq!(observed.await.unwrap().from_state, Some(baseline.clone()));
+    assert_eq!(
+        storage.get_envelope_acked_qts(&scope).await.unwrap(),
+        Some(baseline.qts)
+    );
+    if reject_first {
+        tokio::time::timeout(Duration::from_secs(4), retry_received.notified())
+            .await
+            .expect("503 should schedule a retry");
+        assert_eq!(
+            storage.get_envelope_acked_qts(&scope).await.unwrap(),
+            Some(baseline.qts)
+        );
+        respond_to_retry.notify_one();
+    }
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if storage.get_envelope_acked_qts(&scope).await.unwrap() == Some(baseline.qts + 4) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+    })
+    .await
+    .expect("the live runtime must confirm a sub-threshold batch when its interval elapses");
+
+    runtime.disconnect().await.unwrap();
+    server.abort();
 }
 
 /// Rolls back the inbox metadata and account message when the cursor cannot be persisted.

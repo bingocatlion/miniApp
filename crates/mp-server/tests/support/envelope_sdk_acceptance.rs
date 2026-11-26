@@ -347,6 +347,46 @@ async fn check_wire2_inbox_confirmation(
         )),
         1
     );
+
+    // A quiet device's next difference has two entries and needs no further network wakeup.
+    let next_head = head + 2;
+    fixture.exec(&format!(
+        "UPDATE ab_im.im_device_qts SET last_qts = {next_head}
+         WHERE tenant_id = '{tenant_id}' AND app_id = {app_id}
+           AND user_id = {user_id} AND device_id = {device_id};
+         INSERT INTO ab_im.im_qts_entries
+             (tenant_id, app_id, user_id, device_id, qts, kind, payload_id, date_ms, expires_at)
+         SELECT e.tenant_id, e.app_id, e.user_id, {device_id}, qts_range.qts,
+                e.kind, e.payload_id, e.date_ms, e.expires_at
+         FROM ab_im.im_qts_entries AS e
+         CROSS JOIN generate_series({head} + 1, {next_head}) AS qts_range(qts)
+         WHERE e.tenant_id = '{tenant_id}' AND e.app_id = {app_id}
+           AND e.user_id = {user_id} AND e.device_id = {other_device}"
+    ));
+    sdk.api.trigger_updates_sync_once().await.unwrap();
+    timeout(Duration::from_secs(12), async {
+        loop {
+            if sdk
+                .store
+                .get_envelope_acked_qts(&local_scope)
+                .await
+                .unwrap()
+                == Some(next_head)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the default five-second interval confirms a quiet device");
+    assert_eq!(
+        fixture.count(&format!(
+            "SELECT acked_qts AS n FROM ab_im.im_device_qts WHERE tenant_id = '{tenant_id}'
+         AND app_id = {app_id} AND user_id = {user_id} AND device_id = {device_id}"
+        )),
+        next_head
+    );
 }
 
 /// Reads server-owned reply metadata from the same stored message in both snapshot APIs.

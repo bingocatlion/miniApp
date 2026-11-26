@@ -194,6 +194,7 @@ pub struct ProtocolClientRuntime {
     transport_manager: Arc<Mutex<TransportManager>>,
     account_wakeup_handler: watch::Sender<Option<Weak<dyn AccountWakeupHandler>>>,
     dialog_snapshot_wakeup: Arc<Notify>,
+    inbox_confirmation_wakeup: Arc<Notify>,
     envelope_pushes: Arc<Mutex<mpsc::Receiver<AccountPush>>>,
     envelope_push_overflow: Arc<AtomicBool>,
 }
@@ -206,6 +207,9 @@ pub trait AccountWakeupHandler: Send + Sync {
 
     /// Fetches a pending dialog page independently of account PUSH and difference recovery.
     async fn continue_dialog_snapshot(&self) {}
+
+    /// Confirms a pending device inbox batch when its interval elapses.
+    async fn continue_inbox_confirmation(&self) {}
 
     /// Applies a typed direct push or repairs the cursor from the server difference.
     async fn apply_envelope_push(&self, _scope: &EnvelopeSyncScope, _updates: &UkUpdates) {
@@ -315,6 +319,7 @@ impl ProtocolClientRuntime {
             transport_manager: manager,
             account_wakeup_handler,
             dialog_snapshot_wakeup: Arc::new(Notify::new()),
+            inbox_confirmation_wakeup: Arc::new(Notify::new()),
             envelope_pushes: Arc::new(Mutex::new(push_receiver)),
             envelope_push_overflow,
         })
@@ -407,6 +412,11 @@ impl ProtocolClientRuntime {
         Arc::clone(&self.dialog_snapshot_wakeup)
     }
 
+    /// Provides the coalescing signal for pending device inbox confirmation.
+    pub(crate) fn inbox_confirmation_wakeup(&self) -> Arc<Notify> {
+        Arc::clone(&self.inbox_confirmation_wakeup)
+    }
+
     /// Polls the wire reader and SDK catch-up together on the runtime's local executor.
     async fn receive_with_account_sync(&self) {
         tokio::select! {
@@ -417,6 +427,7 @@ impl ProtocolClientRuntime {
             }
             () = self.drive_account_sync() => {}
             () = self.drive_dialog_snapshots() => {}
+            () = self.drive_inbox_confirmations() => {}
         }
     }
 
@@ -434,6 +445,25 @@ impl ProtocolClientRuntime {
                     biased;
                     _ = registration.changed() => {}
                     () = handler.continue_dialog_snapshot() => {}
+                }
+            }
+        }
+    }
+
+    /// Waits for the inbox deadline while the wire reader continues to handle frames.
+    async fn drive_inbox_confirmations(&self) {
+        let mut registration = self.account_wakeup_handler.subscribe();
+        loop {
+            self.inbox_confirmation_wakeup.notified().await;
+            let handler = registration
+                .borrow_and_update()
+                .as_ref()
+                .and_then(Weak::upgrade);
+            if let Some(handler) = handler {
+                tokio::select! {
+                    biased;
+                    _ = registration.changed() => {}
+                    () = handler.continue_inbox_confirmation() => {}
                 }
             }
         }

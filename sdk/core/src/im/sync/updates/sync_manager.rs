@@ -34,12 +34,18 @@ use im_protocol::protocol::{
     UpdatesGetStateResponse,
 };
 use im_protocol::wire2::control::MESSAGE_ENVELOPE_V2;
+use im_protocol::wire2::SessionHandle;
 use prost::Message;
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
+use std::time::Duration;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
 use tracing::{debug, warn};
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 
 /// RPC 超时检测器抽象（§需求 2.9.3）
 pub trait RpcTimeoutChecker: Send + Sync {
@@ -127,6 +133,15 @@ enum DialogPageMode<'a> {
     Continue(&'a Arc<EnvelopeSyncScope>),
 }
 
+/// Committed device work still awaiting a successful receipt on its receiving link.
+struct PendingInboxConfirmation {
+    scope: EnvelopeSyncScope,
+    session: SessionHandle,
+    max_qts: i64,
+    due_at: Instant,
+    retry_allowed: bool,
+}
+
 /// Updates 同步管理器 — SDK Updates 系统核心
 #[allow(dead_code)]
 pub struct UpdatesSyncManager {
@@ -150,6 +165,12 @@ pub struct UpdatesSyncManager {
 
     /// Published after a final difference and cleared when leaving the live session.
     dialog_continuation_scope: Mutex<Option<Arc<EnvelopeSyncScope>>>,
+
+    /// Serializes threshold and timed confirmations without delaying the wire reader.
+    inbox_confirmation_run: tokio::sync::Mutex<()>,
+
+    /// One pending confirmation, replaced when a new authenticated link completes its difference.
+    pending_inbox_confirmation: Mutex<Option<PendingInboxConfirmation>>,
 
     /// 是否正在执行 TooLong 重建
     is_rebuilding: Arc<AtomicBool>,
@@ -189,6 +210,28 @@ impl AccountWakeupHandler for UpdatesSyncManager {
         let run = self.difference_run.lock().await;
         if let Err(error) = self.run_difference(run).await {
             warn!(%error, "wire2 wakeup catch-up failed");
+        }
+    }
+
+    /// Waits for the oldest committed work, then rechecks the deadline and connection.
+    async fn continue_inbox_confirmation(&self) {
+        let Some(due_at) = self
+            .pending_inbox_confirmation
+            .lock()
+            .as_ref()
+            .map(|pending| pending.due_at)
+        else {
+            return;
+        };
+        crate::time::sleep(due_at.saturating_duration_since(Instant::now())).await;
+        let _run = self.inbox_confirmation_run.lock().await;
+        let Some(pending) = self.pending_inbox_confirmation.lock().take() else {
+            return;
+        };
+        if pending.due_at > Instant::now() {
+            self.defer_inbox_confirmation(pending);
+        } else {
+            self.confirm_or_retry_inbox(pending).await;
         }
     }
 
@@ -265,6 +308,8 @@ impl UpdatesSyncManager {
             rpc,
             difference_run: tokio::sync::Mutex::new(()),
             dialog_continuation_scope: Mutex::new(None),
+            inbox_confirmation_run: tokio::sync::Mutex::new(()),
+            pending_inbox_confirmation: Mutex::new(None),
             is_rebuilding: Arc::new(AtomicBool::new(false)),
             pending_queue: Arc::new(Mutex::new(PendingUpdateQueue::with_limit(
                 config.max_pending_updates,
@@ -984,8 +1029,10 @@ impl UpdatesSyncManager {
         let mut rebuilt_from_too_long = false;
         let mut inbox_continuation = None;
         let mut inbox_confirmation_items = 0_usize;
+        let mut first_inbox_commit = None;
         let result = async {
             self.ensure_transport_cursor().await?;
+            let inbox_session = self.rpc.wire2_sync_session();
             loop {
                 if iterations >= max_iterations {
                     warn!(max_iterations, "getDifference reached recursion cap");
@@ -1031,6 +1078,7 @@ impl UpdatesSyncManager {
                         if rebuilt_from_too_long {
                             inbox_continuation = None;
                             inbox_confirmation_items = 0;
+                            first_inbox_commit = None;
                             iterations -= 1;
                         }
                         continue;
@@ -1046,6 +1094,7 @@ impl UpdatesSyncManager {
                         established_envelope_baseline = true;
                         inbox_continuation = None;
                         inbox_confirmation_items = 0;
+                        first_inbox_commit = None;
                         iterations -= 1;
                         debug!("established envelope sync baseline for the current authorization");
                         continue;
@@ -1088,6 +1137,7 @@ impl UpdatesSyncManager {
                     if rebuilt_from_too_long {
                         inbox_continuation = None;
                         inbox_confirmation_items = 0;
+                        first_inbox_commit = None;
                         iterations -= 1;
                     }
                     continue;
@@ -1172,6 +1222,9 @@ impl UpdatesSyncManager {
                 inbox_continuation = envelope_page.as_ref().filter(|page| page.has_more).map(|page| page.cursor.qts);
                 if let Some(page) = &envelope_page {
                     inbox_confirmation_items = inbox_confirmation_items.saturating_add(page.inbox_confirmation_items);
+                    if page.inbox_confirmation_items > 0 {
+                        first_inbox_commit.get_or_insert_with(Instant::now);
+                    }
                 }
                 for update in confirmable_updates {
                     self.confirm_qts_for_applied_update(update).await?;
@@ -1219,12 +1272,11 @@ impl UpdatesSyncManager {
                 match outcome {
                     UpdateApplyOutcome::Applied => {
                         if let Some(scope) = envelope_scope.as_ref() {
-                            if let Some(page) = envelope_page.as_ref().filter(|_| {
-                                inbox_confirmation_items >= self.config.qts_confirm_batch_size.max(1)
-                            }) {
-                                if let Err(error) = self.confirm_wire2_device_inbox(scope, page.cursor.qts).await {
-                                    warn!(%error, "could not confirm the committed Wire2 device inbox");
-                                }
+                            if let (Some(page), Some(first_commit)) = (&envelope_page, first_inbox_commit) {
+                                let due_now = inbox_confirmation_items >= self.config.qts_confirm_batch_size.max(1);
+                                self.finish_inbox_difference(
+                                    scope, inbox_session.as_ref(), page.cursor.qts, first_commit, due_now,
+                                ).await;
                             }
                             if self.bootstrap_dialog_snapshot(scope).await? {
                                 let _commit = self.account_commit.lock().await;
@@ -1272,10 +1324,104 @@ impl UpdatesSyncManager {
         result
     }
 
+    /// Starts the timer after the final committed page, or confirms when the batch is already due.
+    async fn finish_inbox_difference(
+        &self,
+        scope: &EnvelopeSyncScope,
+        session: Option<&SessionHandle>,
+        max_qts: i64,
+        first_commit: Instant,
+        due_now: bool,
+    ) {
+        let _run = self.inbox_confirmation_run.lock().await;
+        let Some(session) = session else {
+            if due_now {
+                if let Err(error) = self.confirm_wire2_device_inbox(scope, None, max_qts).await {
+                    warn!(%error, "could not confirm the committed Wire2 device inbox");
+                }
+            }
+            return;
+        };
+        if !self.is_inbox_session_current(session) {
+            return;
+        }
+        let mut pending = PendingInboxConfirmation {
+            scope: scope.clone(),
+            session: session.clone(),
+            max_qts,
+            due_at: first_commit + self.inbox_confirmation_interval(),
+            retry_allowed: true,
+        };
+        if let Some(previous) = self.pending_inbox_confirmation.lock().take() {
+            if previous.scope == *scope && Arc::ptr_eq(&previous.session.session, &session.session)
+            {
+                pending.due_at = pending.due_at.min(previous.due_at);
+                pending.max_qts = pending.max_qts.max(previous.max_qts);
+                pending.retry_allowed = previous.retry_allowed || max_qts > previous.max_qts;
+            }
+        }
+        if due_now || pending.due_at <= Instant::now() {
+            self.confirm_or_retry_inbox(pending).await;
+        } else {
+            self.defer_inbox_confirmation(pending);
+        }
+    }
+
+    /// Uses an interval supported by both native timers and WASM's millisecond timer.
+    fn inbox_confirmation_interval(&self) -> Duration {
+        Duration::from_secs(
+            self.config
+                .qts_confirm_interval_secs
+                .clamp(1, u64::from(u32::MAX) / 1000),
+        )
+    }
+
+    /// Publishes the pending work before waking the runtime.
+    fn defer_inbox_confirmation(&self, pending: PendingInboxConfirmation) {
+        *self.pending_inbox_confirmation.lock() = Some(pending);
+        self.rpc.schedule_inbox_confirmation();
+    }
+
+    /// Retries one transient failure without modifying persisted progress.
+    async fn confirm_or_retry_inbox(&self, mut pending: PendingInboxConfirmation) {
+        if !self.is_inbox_session_current(&pending.session) {
+            return;
+        }
+        if let Err(error) = self
+            .confirm_wire2_device_inbox(&pending.scope, Some(&pending.session), pending.max_qts)
+            .await
+        {
+            warn!(%error, "could not confirm the committed Wire2 device inbox");
+            if pending.retry_allowed
+                && matches!(
+                    error,
+                    SdkError::Network(_)
+                        | SdkError::Api {
+                            code: 429 | 502..=504,
+                            ..
+                        }
+                )
+                && self.is_inbox_session_current(&pending.session)
+            {
+                pending.retry_allowed = false;
+                pending.due_at = Instant::now() + self.inbox_confirmation_interval();
+                self.defer_inbox_confirmation(pending);
+            }
+        }
+    }
+
+    /// Verifies that even a reconnected session with the same account and device is distinct.
+    fn is_inbox_session_current(&self, expected: &SessionHandle) -> bool {
+        self.rpc
+            .wire2_sync_session()
+            .is_some_and(|current| Arc::ptr_eq(&current.session, &expected.session))
+    }
+
     /// Confirms a committed and delivered inbox position, then persists the successful receipt.
     async fn confirm_wire2_device_inbox(
         &self,
         scope: &EnvelopeSyncScope,
+        session: Option<&SessionHandle>,
         max_qts: i64,
     ) -> Result<(), SdkError> {
         {
@@ -1292,6 +1438,9 @@ impl UpdatesSyncManager {
                     "Wire2 inbox confirmation precedes local commit".into(),
                 ));
             }
+        }
+        if session.is_some_and(|session| !self.is_inbox_session_current(session)) {
+            return Ok(());
         }
         let request = MessagesAckInboxRequest { max_qts };
         let bytes = self
@@ -1311,6 +1460,9 @@ impl UpdatesSyncManager {
         }
         let _commit = self.account_commit.lock().await;
         self.check_transport_scope(Some(scope))?;
+        if session.is_some_and(|session| !self.is_inbox_session_current(session)) {
+            return Ok(());
+        }
         self.storage.save_envelope_acked_qts(scope, max_qts).await?;
         debug!(
             app_id = scope.app_id,
