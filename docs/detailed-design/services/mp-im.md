@@ -128,6 +128,8 @@ Rust 服务端和 SDK 使用 `mp-im-protocol` 生成的共享类型。信封、�
 
 `messages.getHistory` 支持 PostgreSQL 中已有的明文私聊。处理器验证认证租户的宿主绑定，查询同时限定租户、宿主、请求账号和对端账号，并按协议消息 ID 倒序分页。例如账号 30 读取与账号 11 的私聊，传 `offset_id=82, min_id=50, limit=20` 时，只返回这两个账号互发且 ID 在 51 到 81 之间的消息，每页最多 20 条。已删除的墓碑和其他对话的消息不进入结果。首次同步之前已写入的私聊可通过该 API 读取。
 
+WebSocket 推送桥使用 `PushNotification.app_id` 选择宿主，缺省值沿用 `server.default_app_id`。例如账号 42 在两个宿主使用同一设备时，宿主 9 的 `PtsUpdate` 只广播到宿主 9 的该账号连接。设备定向事件还匹配设备号。各连接通过自己的推送闸门接收帧，同一宿主同一设备的合格连接共享一个可由 `messages.msgsAck` 确认的投递 ID。
+
 ## 6. 内容审核钩子
 
 ```rust

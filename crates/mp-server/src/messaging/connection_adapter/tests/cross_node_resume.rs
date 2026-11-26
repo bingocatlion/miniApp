@@ -166,6 +166,9 @@ async fn should_resume_on_another_node_once_with_the_verified_role_and_push_stat
         ConnectionManagerPushBridge::new(Arc::clone(origin_server.message_server()));
     let target_bridge =
         ConnectionManagerPushBridge::new(Arc::clone(target_server.message_server()));
+    let mut push = service_notification_push(scope.user_id, scope.device_id);
+    push.app_id = app_id;
+    push.update_message.as_mut().unwrap().app_id = app_id;
     for (method, role) in [
         (ApiMethodId::ApiUpdatesGetstate, ConnectionRole::Normal),
         (
@@ -212,9 +215,7 @@ async fn should_resume_on_another_node_once_with_the_verified_role_and_push_stat
                 .success
         );
         if main {
-            origin_bridge
-                .deliver_push(&service_notification_push(scope.user_id, scope.device_id))
-                .unwrap();
+            origin_bridge.deliver_push(&push).unwrap();
             collect_wire2_until(&mut socket, &session, |messages| {
                 messages
                     .iter()
@@ -301,9 +302,7 @@ async fn should_resume_on_another_node_once_with_the_verified_role_and_push_stat
                     .any(|message| matches!(message.fields, Fields::Push { push_seq: 1, .. }))
             })
             .await;
-            target_bridge
-                .deliver_push(&service_notification_push(scope.user_id, scope.device_id))
-                .unwrap();
+            target_bridge.deliver_push(&push).unwrap();
             collect_wire2_until(&mut winner.0, &winner.1, |messages| {
                 messages
                     .iter()

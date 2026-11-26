@@ -12,15 +12,15 @@ use crate::messaging::protocol_storage::SharedServerStorage;
 use crate::observability::tracing::{
     normalize_im_status, normalize_push_type, WEBSOCKET_DELIVER_SPAN,
 };
-use crate::updates::manager::UpdatesManager;
+use crate::updates::manager::{normalize_app_id, UpdatesManager};
 use crate::updates::traits::push_delivery::PushDeliveryBridge;
 use crate::updates::types::{PushNotification, PushType, UpdateMessage};
 
 /// 基于 MessageServer 的推送投递实现。
 ///
 /// 语义：
-/// - `device_ids` 为空/包含 `0`：广播到目标用户全部在线设备。
-/// - `device_ids` 非空且不含 `0`：仅投递到指定在线设备。
+/// - `device_ids` 为空/包含 `0`：广播到目标用户在该应用的全部在线设备。
+/// - `device_ids` 非空且不含 `0`：仅投递到在该应用绑定的指定在线设备。
 pub struct ConnectionManagerPushBridge {
     message_server:
         Arc<tokio::sync::RwLock<im_protocol::server::MessageServer<SharedServerStorage>>>,
@@ -82,6 +82,7 @@ impl PushDeliveryBridge for ConnectionManagerPushBridge {
 
         let result = run_async_bridge(async move {
             let server = message_server.read().await;
+            let app_id = normalize_app_id(notification.app_id);
             let target_all_devices = notification.device_ids.is_empty()
                 || notification
                     .device_ids
@@ -109,7 +110,11 @@ impl PushDeliveryBridge for ConnectionManagerPushBridge {
 
             if target_all_devices {
                 let delivered = server
-                    .broadcast_update_to_user(notification.user_id, updates)
+                    .broadcast_update_to_user_for_app_with_msg_ids(
+                        notification.user_id,
+                        app_id,
+                        updates,
+                    )
                     .await
                     .map_err(|error| format!("BROADCAST_FAILED: {error}"))?;
                 log::info!(
@@ -127,8 +132,9 @@ impl PushDeliveryBridge for ConnectionManagerPushBridge {
             let mut delivered = 0usize;
             for device_id in notification.device_ids.iter().copied().filter(|id| *id > 0) {
                 if let Ok(msg_id) = server
-                    .send_update_to_device_with_msg_id(
+                    .send_update_to_device_for_app_with_msg_id(
                         notification.user_id,
+                        app_id,
                         device_id,
                         updates.clone(),
                     )
@@ -140,7 +146,7 @@ impl PushDeliveryBridge for ConnectionManagerPushBridge {
                         {
                             updates_manager
                                 .register_delivery_msg_id(
-                                    notification.app_id,
+                                    app_id,
                                     notification.user_id,
                                     device_id,
                                     msg_id,
@@ -535,8 +541,16 @@ mod tests {
         guard.online_registry().register_device(context);
         guard
             .online_registry()
-            .update_user_id(device_id, user_id)
-            .expect("associate device with user");
+            .bind_authenticated_connection(
+                &connection_id,
+                device_id,
+                1,
+                user_id,
+                9,
+                format!("{connection_id}-authorization"),
+                "test-tenant".to_string(),
+            )
+            .expect("bind test device to the notification app");
         guard
             .online_registry()
             .mark_connection_role(&connection_id, im_protocol::server::ConnectionRole::Normal)
@@ -580,8 +594,16 @@ mod tests {
         );
         guard
             .online_registry()
-            .update_user_id(device_id, user_id)
-            .expect("associate device with user");
+            .bind_authenticated_connection(
+                connection_id,
+                device_id,
+                1,
+                user_id,
+                9,
+                format!("{connection_id}-authorization"),
+                "test-tenant".to_string(),
+            )
+            .expect("bind test connection to the notification app");
     }
 
     fn notification(user_id: i64, device_ids: Vec<i64>) -> PushNotification {
@@ -692,6 +714,126 @@ mod tests {
 
         assert_eq!(target_sent.load(Ordering::Relaxed), 1);
         assert_eq!(other_sent.load(Ordering::Relaxed), 0);
+    }
+
+    /// Delivers both account and device updates only within their bound application.
+    #[test]
+    fn should_deliver_only_to_the_notification_app_when_an_account_and_device_are_shared() {
+        use im_protocol::wire2::{
+            self, control::MESSAGE_ENVELOPE_V2, ClientEndpoint, ClientHandshakeConfig,
+            DefaultAcceptPolicy, SealingConnection, TransportKind,
+        };
+
+        // given
+        let (server, _storage) = test_message_server();
+        let home_app = normalize_app_id(0);
+        let foreign_app = if home_app < i64::MAX { home_app + 1 } else { 1 };
+        let [home, foreign, another_device] = block_on_test(async {
+            let server = server.read().await;
+            let keys = server.key_manager();
+            let capability = MESSAGE_ENVELOPE_V2.to_owned();
+            keys.set_accept_policy(Arc::new(DefaultAcceptPolicy {
+                capabilities: vec![capability.clone()],
+                ..Default::default()
+            }));
+            let mut clients = Vec::new();
+            for (name, private_key, app, tenant) in [
+                ("home", [0x31; 32], home_app, "home-tenant"),
+                ("foreign", [0x31; 32], foreign_app, "foreign-tenant"),
+                ("home-other-device", [0x41; 32], home_app, "home-tenant"),
+            ] {
+                let device =
+                    wire2::device_id_for_static_key(&wire2::keys::x25519_public(&private_key));
+                let (mut client, init) = ClientEndpoint::connect(
+                    ClientHandshakeConfig {
+                        server_key: keys.pinned_key().unwrap(),
+                        app_ref: format!("app_{app}"),
+                        client_build: "push-scope-test".into(),
+                        transport: TransportKind::Wss,
+                        client_static_private: private_key,
+                        offer: wire2::control::ClientOffer {
+                            capabilities: vec![capability.clone()],
+                            ..Default::default()
+                        },
+                        rekey: Default::default(),
+                    },
+                    wire2::control::ClientAuth::default(),
+                )
+                .unwrap();
+                let mut endpoint = keys.endpoint(TransportKind::Wss);
+                let now = wire2::channel::now_us();
+                let (_, reply) = endpoint.on_frame(&init, now).unwrap();
+                let (_, finish) = client.on_frame(&reply[0]).unwrap();
+                endpoint.on_frame(&finish[0], now).unwrap();
+                let session = endpoint.session().unwrap();
+                session.set_authenticated(true);
+                let client_session = client.session().unwrap();
+                client_session.set_authenticated(true);
+                let connection =
+                    RecordingConnection::new_with_id(name, Arc::new(AtomicUsize::new(0)));
+                let frames = connection.sent_frames();
+                server
+                    .register_device_connection(device, SealingConnection::new(connection, session))
+                    .await
+                    .unwrap();
+                server
+                    .bind_authenticated_connection(
+                        name,
+                        device,
+                        1,
+                        42,
+                        app,
+                        format!("{name}-authorization"),
+                        tenant.to_owned(),
+                    )
+                    .unwrap();
+                assert!(server
+                    .online_registry()
+                    .restore_resume_gate(name, wire2::resume::ResumeGate::Synchronized));
+                clients.push((device, client_session, frames));
+            }
+            clients.try_into().ok().expect("three Noise connections")
+        });
+        let bridge = ConnectionManagerPushBridge::new(server);
+
+        // when
+        let mut broadcast = notification(42, Vec::new());
+        broadcast.app_id = home_app;
+        broadcast.update_message.as_mut().unwrap().app_id = home_app;
+        broadcast.push_type = PushType::PtsUpdate;
+        bridge.deliver_push(&broadcast).unwrap();
+        let mut targeted = broadcast.clone();
+        targeted.device_ids = vec![home.0];
+        targeted.push_type = PushType::DeviceSeqUpdate;
+        bridge.deliver_push(&targeted).unwrap();
+        let mut legacy = broadcast.clone();
+        legacy.app_id = 0;
+        legacy.update_message.as_mut().unwrap().app_id = 0;
+        bridge.deliver_push(&legacy).unwrap();
+
+        // then
+        assert_eq!(home.0, foreign.0);
+        assert!(
+            foreign.2.lock().unwrap().is_empty(),
+            "other app received a push"
+        );
+        let expected_update = &broadcast.update_message.as_ref().unwrap().update;
+        for (client, expected) in [(home, 3), (another_device, 2)] {
+            let frames = client.2.lock().unwrap();
+            assert_eq!(frames.len(), expected);
+            for frame in frames.iter() {
+                let opened = client.1.open(frame).unwrap();
+                assert_eq!(opened.messages.len(), 1);
+                let push = &opened.messages[0];
+                assert!(wire2::uk::push_msg_id(push).is_some());
+                let Some(uk_updates::Kind::Updates(packet)) =
+                    wire2::uk::decode_push(push).unwrap().kind
+                else {
+                    panic!("expected update packet")
+                };
+                assert_eq!(packet.updates, std::slice::from_ref(expected_update));
+            }
+        }
     }
 
     #[test]

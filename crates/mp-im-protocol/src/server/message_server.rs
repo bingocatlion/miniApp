@@ -1116,9 +1116,38 @@ impl<S: ServerStorage> MessageServer<S> {
         device_id: i64,
         updates: crate::protocol::UkUpdates,
     ) -> crate::error::ProtocolResult<i64> {
-        let normal_connections = self
+        self.send_update_to_device_in_scope(user_id, device_id, None, updates)
+            .await
+    }
+
+    /// Sends an L1-identifiable PUSH only to this application's account and device connections.
+    pub async fn send_update_to_device_for_app_with_msg_id(
+        &self,
+        user_id: i64,
+        app_id: i64,
+        device_id: i64,
+        updates: crate::protocol::UkUpdates,
+    ) -> crate::error::ProtocolResult<i64> {
+        self.send_update_to_device_in_scope(user_id, device_id, Some(app_id), updates)
+            .await
+    }
+
+    /// Selects eligible connections before allocating the shared per-device delivery ID.
+    async fn send_update_to_device_in_scope(
+        &self,
+        user_id: i64,
+        device_id: i64,
+        app_id: Option<i64>,
+        updates: crate::protocol::UkUpdates,
+    ) -> crate::error::ProtocolResult<i64> {
+        let mut normal_connections = self
             .online_registry
             .normal_connections_for_device(device_id);
+        if let Some(app_id) = app_id {
+            normal_connections.retain(|context| {
+                context.app_id == Some(app_id) && context.user_id == Some(user_id)
+            });
+        }
         if normal_connections.is_empty() {
             return Err(crate::error::ProtocolError::InternalError(format!(
                 "Device {} is offline: no normal update connection",
@@ -1200,10 +1229,37 @@ impl<S: ServerStorage> MessageServer<S> {
         user_id: i64,
         updates: crate::protocol::UkUpdates,
     ) -> crate::error::ProtocolResult<usize> {
+        self.broadcast_update_to_user_devices(user_id, None, updates)
+            .await
+    }
+
+    /// Broadcasts within a single application and preserves the delivery ID shared by each device's links.
+    pub async fn broadcast_update_to_user_for_app_with_msg_ids(
+        &self,
+        user_id: i64,
+        app_id: i64,
+        updates: crate::protocol::UkUpdates,
+    ) -> crate::error::ProtocolResult<usize> {
+        self.broadcast_update_to_user_devices(user_id, Some(app_id), updates)
+            .await
+    }
+
+    /// Broadcasts once per matching device and counts the successful devices.
+    async fn broadcast_update_to_user_devices(
+        &self,
+        user_id: i64,
+        app_id: Option<i64>,
+        updates: crate::protocol::UkUpdates,
+    ) -> crate::error::ProtocolResult<usize> {
         use futures::future::join_all;
         use std::collections::HashSet;
 
-        let connections = self.online_registry.normal_connections_for_user(user_id);
+        let connections = match app_id {
+            Some(app_id) => self
+                .online_registry
+                .normal_connections_for_user_for_app(user_id, app_id),
+            None => self.online_registry.normal_connections_for_user(user_id),
+        };
         if connections.is_empty() {
             tracing::debug!("User {} has no normal connections for broadcast", user_id);
             return Ok(0);
@@ -1218,10 +1274,10 @@ impl<S: ServerStorage> MessageServer<S> {
                 let updates = updates.clone();
                 async move {
                     match self
-                        .send_update_to_device(user_id, device_id, updates)
+                        .send_update_to_device_in_scope(user_id, device_id, app_id, updates)
                         .await
                     {
-                        Ok(()) => 1usize,
+                        Ok(_) => 1usize,
                         Err(e) => {
                             tracing::warn!(
                                 "Failed to send UkUpdates to device {} (user {}): {}",
