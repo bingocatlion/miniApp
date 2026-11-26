@@ -197,3 +197,4 @@
   - Rust `AccountSession::messages_read_history` 提供规范已读入口和 64 位回执，真实 PG17 验证能力协商、初始同步、位置校验、回滚和断线补齐。
   - Web `MessagingClient.markRead` 接入当前实例的规范已读，使用十进制字符串传递会话位置和账号 PTS。Chrome 验证参数、实例隔离与断线行为，两份 TypeScript 入口共享回执类型。
   - Web 本地会话查询的声明保留 BigInt 消息与已读位置，分页偏移使用可直接续查的数字。Chrome 验证超过 2^53 的会话位置和下一页查询。
+  - Web 的两条 `dialog_updated` 监听路径使用同一 `positions` 字段，将顶层位置和双向已读位置以十进制字符串交付。Chrome 验证 JSON 解析保真，两份 TypeScript 声明覆盖该字段。

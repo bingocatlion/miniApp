@@ -32,10 +32,12 @@ export const dialogUpdateListener: SdkUpdateListener = (event) => {
     : dialog.updated_at;
   const unreadBadge: number = dialog.unread_count + dialog.unread_mentions;
   const dialogKey = `${dialog.app_id}:${dialog.peer_type}:${dialog.peer_id}`;
+  const readPosition: string | undefined = payload.positions?.read_inbox_max;
 
   void sortKey;
   void unreadBadge;
   void dialogKey;
+  void readPosition;
 };
 
 export function installDialogUpdateListener(

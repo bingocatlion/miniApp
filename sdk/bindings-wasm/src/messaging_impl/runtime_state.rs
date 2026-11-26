@@ -1314,10 +1314,7 @@ fn sdk_update_to_payload(update: SdkUpdate) -> serde_json::Value {
             "peer_id": peer_id,
             "message_ids": message_ids,
         }),
-        SdkUpdate::DialogUpdated { dialog } => serde_json::json!({
-            "kind": "dialog_updated",
-            "dialog": dialog,
-        }),
+        SdkUpdate::DialogUpdated { dialog } => crate::callbacks::dialog_updated_payload(&dialog),
         SdkUpdate::ContactUpdated { contact } => serde_json::json!({
             "kind": "contact_updated",
             "contact": contact,

@@ -191,6 +191,12 @@ export interface SdkDialogUpdatedSnapshot {
 export interface SdkDialogUpdatedPayload {
   kind: 'dialog_updated';
   dialog: SdkDialogUpdatedSnapshot;
+  /** Decimal positions supplied by the Web SDK without JavaScript Number rounding. */
+  positions?: {
+    top_message: string;
+    read_inbox_max: string;
+    read_outbox_max: string;
+  };
 }
 
 export type SdkDialogUpdatedEvent = SdkUpdateEvent<'dialog_updated'>;

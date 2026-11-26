@@ -5,7 +5,7 @@
 use js_sys::Function;
 use mp_sdk_core::callbacks::{ConnectionState, ConnectionStateCallback, MessageCallback};
 use mp_sdk_core::messaging_client::Message;
-use mp_sdk_core::updates::{SdkUpdate, UpdateListener};
+use mp_sdk_core::updates::{LocalDialog, SdkUpdate, UpdateListener};
 use mp_sdk_core::ProgressCallback;
 use std::sync::{Arc, Mutex};
 use wasm_bindgen::prelude::*;
@@ -271,6 +271,19 @@ fn sdk_update_kind(update: &SdkUpdate) -> &'static str {
     }
 }
 
+/// Carries precise dialog positions alongside the existing JSON dialog snapshot.
+pub(crate) fn dialog_updated_payload(dialog: &LocalDialog) -> serde_json::Value {
+    serde_json::json!({
+        "kind": "dialog_updated",
+        "dialog": dialog,
+        "positions": {
+            "top_message": dialog.top_message.to_string(),
+            "read_inbox_max": dialog.read_inbox_max.to_string(),
+            "read_outbox_max": dialog.read_outbox_max.to_string(),
+        },
+    })
+}
+
 fn sdk_update_payload_json(update: &SdkUpdate) -> String {
     let payload = match update {
         SdkUpdate::NewMessage { message } => serde_json::json!({
@@ -291,10 +304,7 @@ fn sdk_update_payload_json(update: &SdkUpdate) -> String {
             "peer_id": peer_id,
             "message_ids": message_ids,
         }),
-        SdkUpdate::DialogUpdated { dialog } => serde_json::json!({
-            "kind": "dialog_updated",
-            "dialog": dialog,
-        }),
+        SdkUpdate::DialogUpdated { dialog } => dialog_updated_payload(dialog),
         SdkUpdate::ContactUpdated { contact } => serde_json::json!({
             "kind": "contact_updated",
             "contact": contact,

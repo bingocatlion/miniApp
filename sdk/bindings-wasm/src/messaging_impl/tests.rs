@@ -1147,6 +1147,43 @@ mod tests {
             ),
             Some(outbox_position)
         );
+        let local = storage
+            .get_dialog(CORE_PEER_TYPE_CHAT, 7701)
+            .await
+            .unwrap()
+            .unwrap();
+        let update = SdkUpdate::DialogUpdated { dialog: local };
+        let received = Rc::new(std::cell::RefCell::new(JsValue::UNDEFINED));
+        let event_sink = received.clone();
+        let capture = wasm_bindgen::closure::Closure::<dyn FnMut(JsValue)>::new(move |event| {
+            event_sink.replace(event);
+        });
+        let function = capture.as_ref().unchecked_ref::<js_sys::Function>().clone();
+        let shared = SharedWasmUpdateListener::new(Arc::new(Mutex::new(Some(function.clone()))));
+        let generic = crate::callbacks::WasmUpdateListener::new(function);
+        for listener in [&shared as &dyn mp_sdk_core::updates::UpdateListener, &generic] {
+            listener.on_update(update.clone());
+            let raw = js_sys::Reflect::get(&received.borrow(), &JsValue::from_str("payloadJson"))
+                .unwrap()
+                .as_string()
+                .unwrap();
+            let payload = js_sys::JSON::parse(&raw).unwrap();
+            let positions = js_sys::Reflect::get(&payload, &JsValue::from_str("positions")).unwrap();
+            assert!(!positions.is_undefined(), "callback JSON must include exact dialog positions");
+            for (field, position) in [
+                ("top_message", top_position),
+                ("read_inbox_max", inbox_position),
+                ("read_outbox_max", outbox_position),
+            ] {
+                assert_eq!(
+                    js_sys::Reflect::get(&positions, &JsValue::from_str(field))
+                        .unwrap()
+                        .as_string()
+                        .as_deref(),
+                    Some(position.to_string().as_str())
+                );
+            }
+        }
         let other_dialog = JsFuture::from(second.get_local_dialog(PeerId::new(PeerType::Chat, 7701, 0)))
             .await
             .expect("second client must query its own cache");

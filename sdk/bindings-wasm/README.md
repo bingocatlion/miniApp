@@ -291,6 +291,8 @@ Configure a `MessagingClient` before calling its local dialog methods. Each meth
 
 Local dialogs return positions such as `top_message` and `read_outbox_max` as BigInt. Use `dialog.top_message.toString()` to pass a displayed message position to `markRead`. Page offsets are numbers and `next_offset` can be passed directly into `get_local_dialogs_page`.
 
+For a `dialog_updated` event, read `JSON.parse(event.payloadJson).positions` to get the decimal strings for `top_message`, `read_inbox_max`, and `read_outbox_max`.
+
 ```typescript
 const page = await messaging.get_local_dialogs_page(0, 20, 0);
 const first = page.dialogs.at(0);

@@ -786,3 +786,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - Chrome RED 确认后续 offset 为 BigInt。TypeScript RED 确认两份声明将三类 64 位会话位置写为 number。会话详情声明保留运行时 BigInt，页偏移和上限用数字。 [BF-20261127-09](../bugfix/BugFix-20261127-wasm-dialog-positions.md)
 - Chrome 库测试 91 项、IndexedDB 合同 3 项通过。复验高位顶层与双向已读位置、实例隔离、下一页传参及返回。两份 TypeScript 入口和仓库内类型合同通过。
 - OpenSpec、详细设计引用、格式和 146 项迁移锁核对通过。F5 保持 14/58，Web 更新回调的高位位置与其他队列应用继续跟踪。
+
+## 2026-11-27 · 9.5 Wire2 Web 会话更新位置
+
+- Chrome RED 确认 `dialog_updated` 的 JSON 缺少完整位置。两个 Web 监听入口共享新增的十进制字符串位置，保留原事件快照。 [BF-20261127-10](../bugfix/BugFix-20261127-wasm-dialog-position-events.md)
+- Chrome 库测试 91 项与 IndexedDB 合同 3 项通过。覆盖顶层位置及双向已读位置、两个真实回调和 JSON 解析。双入口 NodeNext 和仓库内 TypeScript 合同通过。
+- OpenSpec、详细设计引用、格式和 146 项迁移锁核对通过。F5 保持 14/58。设备收件箱和其他账号同步状态继续跟踪。
