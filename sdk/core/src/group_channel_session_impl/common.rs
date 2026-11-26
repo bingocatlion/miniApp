@@ -853,7 +853,7 @@ pub trait SessionRpcTransport: Send + Sync {
         None
     }
 
-    /// Scope authorized for local history, including transient bearer loss when supported.
+    /// Scope authorized for cached history and dialogs, including transient bearer loss when supported.
     fn envelope_history_scope(&self) -> Option<crate::wire2_config::EnvelopeSyncScope> {
         if self.has_negotiated_capability(im_protocol::wire2::control::MESSAGE_ENVELOPE_V2) {
             self.envelope_sync_scope()

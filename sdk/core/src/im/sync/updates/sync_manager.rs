@@ -630,7 +630,7 @@ impl UpdatesSyncManager {
         }
         let generation = {
             let _commit = self.account_commit.lock().await;
-            self.check_history_scope(&scope)?;
+            self.check_cache_scope(&scope)?;
             let generation = self
                 .storage
                 .get_envelope_dialog_record(&scope, dialog_snapshot::PROGRESS_KEY)
@@ -641,7 +641,7 @@ impl UpdatesSyncManager {
                 })?
                 .generation;
             let cached = query.read(self.storage.as_ref(), &scope).await?;
-            self.check_history_scope(&scope)?;
+            self.check_cache_scope(&scope)?;
             require_ready_generation(self.storage.as_ref(), &scope, generation).await?;
             if let Some(page) = cached {
                 debug!(
@@ -671,7 +671,7 @@ impl UpdatesSyncManager {
             .map_err(|error| SdkError::Serialization(error.to_string()))?;
         let mut batch = HistoryBatch::new(&scope, &query, page, generation)?;
         let _commit = self.account_commit.lock().await;
-        self.check_history_scope(&scope)?;
+        self.check_cache_scope(&scope)?;
         self.check_transport_scope(Some(&scope))?;
         if !self.storage.try_commit_batch(&mut batch).await? {
             return Err(SdkError::InternalError(
@@ -679,7 +679,7 @@ impl UpdatesSyncManager {
             ));
         }
         self.check_transport_scope(Some(&scope))?;
-        self.check_history_scope(&scope)?;
+        self.check_cache_scope(&scope)?;
         require_ready_generation(self.storage.as_ref(), &scope, generation).await?;
         debug!(
             app_id = scope.app_id,
@@ -690,11 +690,9 @@ impl UpdatesSyncManager {
     }
 
     /// Rejects a local read or network result if cache authorization changed during the operation.
-    fn check_history_scope(&self, scope: &EnvelopeSyncScope) -> Result<(), SdkError> {
+    fn check_cache_scope(&self, scope: &EnvelopeSyncScope) -> Result<(), SdkError> {
         if self.rpc.envelope_history_scope().as_ref() != Some(scope) {
-            return Err(SdkError::Config(
-                "Wire2 history authorization changed".into(),
-            ));
+            return Err(SdkError::Config("Wire2 cache authorization changed".into()));
         }
         Ok(())
     }
@@ -712,10 +710,16 @@ impl UpdatesSyncManager {
             return self.storage.get_dialog(peer_type, peer_id).await;
         };
         let _account_commit = self.account_commit.lock().await;
-        self.check_transport_scope(Some(&scope))?;
+        let generation = self.dialog_cache_generation(&scope).await?;
         let dialog =
             dialog_pin::read_dm_dialog(self.storage.as_ref(), &scope, owner_id, peer_id).await?;
-        self.check_transport_scope(Some(&scope))?;
+        self.check_dialog_cache_generation(&scope, generation)
+            .await?;
+        debug!(
+            app_id = scope.app_id,
+            found = dialog.is_some(),
+            "read cached Wire2 private dialog"
+        );
         Ok(dialog)
     }
 
@@ -730,7 +734,7 @@ impl UpdatesSyncManager {
             return self.storage.get_dialogs(folder_id, limit, offset).await;
         };
         let _account_commit = self.account_commit.lock().await;
-        self.check_transport_scope(Some(&scope))?;
+        let generation = self.dialog_cache_generation(&scope).await?;
         let mut pins = self
             .storage
             .get_envelope_dm_pin_entries(&scope)
@@ -744,7 +748,8 @@ impl UpdatesSyncManager {
         let records = self.storage.list_envelope_dialog_records(&scope).await?;
         if pins.is_empty() && records.is_empty() {
             let dialogs = self.storage.get_dialogs(folder_id, limit, offset).await?;
-            self.check_transport_scope(Some(&scope))?;
+            self.check_dialog_cache_generation(&scope, generation)
+                .await?;
             return Ok(dialogs);
         }
         // Legacy rows covered by a canonical dialog or moved by a pin can fall out of the page.
@@ -792,18 +797,62 @@ impl UpdatesSyncManager {
         }
         dialogs.extend(canonical_dialogs);
         dialogs.sort_by(dialog_pin::compare_dialogs);
-        self.check_transport_scope(Some(&scope))?;
-        Ok(dialogs.into_iter().skip(offset).take(limit).collect())
+        self.check_dialog_cache_generation(&scope, generation)
+            .await?;
+        let page: Vec<_> = dialogs.into_iter().skip(offset).take(limit).collect();
+        debug!(
+            app_id = scope.app_id,
+            folder_id,
+            limit,
+            offset,
+            count = page.len(),
+            "read cached Wire2 dialog page"
+        );
+        Ok(page)
     }
 
-    /// Uses the same protocol user ID as canonical DM message projection.
+    /// Selects the authorized local cache, including through a transient socket loss.
     fn envelope_dialog_owner(&self) -> Result<Option<(EnvelopeSyncScope, i64)>, SdkError> {
-        let Some(owner_id) = self.config.current_user_id.filter(|&id| id > 0) else {
+        let (Some(owner_id), Some(scope)) = (
+            self.config.current_user_id.filter(|&id| id > 0),
+            self.rpc.envelope_history_scope(),
+        ) else {
             return Ok(None);
         };
-        Ok(self
-            .transport_envelope_scope()?
-            .map(|scope| (scope, owner_id)))
+        scope.validate(self.storage.app_id())?;
+        Ok(Some((scope, owner_id)))
+    }
+
+    /// Requires a committed snapshot for offline access and rejects reads during a persisted rebuild.
+    async fn dialog_cache_generation(
+        &self,
+        scope: &EnvelopeSyncScope,
+    ) -> Result<Option<u64>, SdkError> {
+        self.check_cache_scope(scope)?;
+        let progress = self
+            .storage
+            .get_envelope_dialog_record(scope, dialog_snapshot::PROGRESS_KEY)
+            .await?;
+        match progress {
+            Some(record) if record.ready_cursor().is_some() => Ok(Some(record.generation)),
+            // Existing online queries can read already applied state during first sync.
+            None if self.rpc.has_negotiated_capability(MESSAGE_ENVELOPE_V2) => Ok(None),
+            _ => Err(SdkError::Config(
+                "Wire2 dialog snapshot is not ready".into(),
+            )),
+        }
+    }
+
+    /// Cancels a read if another synchronizer replaced the cache while its rows were loaded.
+    async fn check_dialog_cache_generation(
+        &self,
+        scope: &EnvelopeSyncScope,
+        expected: Option<u64>,
+    ) -> Result<(), SdkError> {
+        if self.dialog_cache_generation(scope).await? != expected {
+            return Err(SdkError::OperationCancelled);
+        }
+        self.check_cache_scope(scope)
     }
 
     /// 处理 im-protocol 推送的 UkUpdates（§2.2.8 processUpdates）

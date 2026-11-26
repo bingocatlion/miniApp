@@ -1693,12 +1693,8 @@ fn history_fixture_api(
     .with_app_id(91)
 }
 
-/// Keeps only covered history readable after an unexpected socket loss until the client closes.
-#[tokio::test]
-async fn should_read_verified_wire2_history_during_connection_loss() {
-    let (runtime, api, server, request) =
-        ready_history_fixture(FixturePage::CanonicalHistory).await;
-    let fetched = api.get_envelope_history(request.clone()).await.unwrap();
+/// Drops the socket from the server side and waits for the live account authorization to end.
+async fn drop_fixture_bearer(runtime: &ProtocolClientRuntime, server: tokio::task::JoinHandle<()>) {
     server.abort();
     assert!(server.await.unwrap_err().is_cancelled());
     let client = runtime.client();
@@ -1709,6 +1705,15 @@ async fn should_read_verified_wire2_history_during_connection_loss() {
     })
     .await
     .expect("wait for real socket loss to end the live authorization");
+}
+
+/// Keeps only covered history readable after an unexpected socket loss until the client closes.
+#[tokio::test]
+async fn should_read_verified_wire2_history_during_connection_loss() {
+    let (runtime, api, server, request) =
+        ready_history_fixture(FixturePage::CanonicalHistory).await;
+    let fetched = api.get_envelope_history(request.clone()).await.unwrap();
+    drop_fixture_bearer(&runtime, server).await;
 
     let cached = api.get_envelope_history(request.clone()).await.unwrap();
     assert_eq!(cached, fetched);
@@ -1726,6 +1731,87 @@ async fn should_read_verified_wire2_history_during_connection_loss() {
         api.get_envelope_history(request).await,
         Err(SdkError::Config(_))
     ));
+}
+
+/// Keeps the committed Wire2 conversation list and pin projection through an unexpected socket loss.
+#[tokio::test]
+async fn should_read_wire2_dialogs_during_connection_loss() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (observed, _difference) = oneshot::channel();
+    let continuing = Arc::new(Notify::new());
+    let server = tokio::spawn(serve_ws_with_continuation(
+        listener,
+        true,
+        FixturePage::DialogSnapshot,
+        wide_baseline(),
+        observed,
+        Some((continuing.clone(), Arc::new(Notify::new()))),
+    ));
+    let runtime = connect_fixture_client(url, DEVICE_KEY).await;
+    runtime.start_receive_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("offline-dialogs.sqlite");
+    let storage =
+        Arc::new(RusqliteUpdatesStorage::open_with_app_id(path.to_str().unwrap(), 91).unwrap());
+    let api = history_fixture_api(&runtime, storage);
+    api.trigger_updates_sync_once().await.unwrap();
+    tokio::time::timeout(Duration::from_secs(3), continuing.notified())
+        .await
+        .expect("wait until the second page is in flight");
+    let online = api.get_dialog(1, 3301).await.unwrap().unwrap();
+    assert_eq!(
+        (online.top_message, online.unread_count, online.pinned_order),
+        (WIDE_CONVERSATION_SEQ, 2, 3)
+    );
+
+    drop_fixture_bearer(&runtime, server).await;
+    let offline = api.get_dialogs_page(0, 10, 0).await.unwrap();
+    assert_eq!(offline.dialogs, [online.clone()]);
+    assert_eq!(api.get_dialog(1, 3301).await.unwrap(), Some(online));
+    assert!(api.get_dialog(1, 4402).await.unwrap().is_none());
+
+    runtime.disconnect().await.unwrap();
+    assert!(api
+        .get_dialogs_page(0, 10, 0)
+        .await
+        .unwrap()
+        .dialogs
+        .is_empty());
+    assert!(api.get_dialog(1, 3301).await.unwrap().is_none());
+}
+
+/// An authenticated device that disconnects before its first snapshot has no offline view yet.
+#[tokio::test]
+async fn should_wait_for_a_snapshot_before_offline_wire2_dialog_reads() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (observed, _difference) = oneshot::channel();
+    let server = tokio::spawn(serve_ws(
+        listener,
+        true,
+        FixturePage::CanonicalHistory,
+        wide_baseline(),
+        observed,
+    ));
+    let runtime = connect_fixture_client(url, DEVICE_KEY).await;
+    runtime.start_receive_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("unsynced-dialogs.sqlite");
+    let storage =
+        Arc::new(RusqliteUpdatesStorage::open_with_app_id(path.to_str().unwrap(), 91).unwrap());
+    let api = history_fixture_api(&runtime, storage);
+    drop_fixture_bearer(&runtime, server).await;
+
+    assert!(matches!(
+        api.get_dialogs_page(0, 10, 0).await,
+        Err(SdkError::Config(_))
+    ));
+    assert!(matches!(
+        api.get_dialog(1, 3301).await,
+        Err(SdkError::Config(_))
+    ));
+    runtime.disconnect().await.unwrap();
 }
 
 /// Revokes the local grant as soon as the logout receipt arrives on a still-open socket.
@@ -1869,7 +1955,21 @@ async fn should_resume_history_rebuild_after_reopening_an_interrupted_baseline()
         api.get_envelope_history(request.clone()).await,
         Err(SdkError::Config(_))
     ));
+    assert!(matches!(
+        api.get_dialogs_page(0, 10, 0).await,
+        Err(SdkError::Config(_))
+    ));
+    assert!(matches!(
+        api.get_dialog(1, 3301).await,
+        Err(SdkError::Config(_))
+    ));
     api.trigger_updates_sync_once().await.unwrap();
+    assert!(api
+        .get_dialogs_page(0, 10, 0)
+        .await
+        .unwrap()
+        .dialogs
+        .is_empty());
     assert!(api
         .get_envelope_history(request)
         .await
