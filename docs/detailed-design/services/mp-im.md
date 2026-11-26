@@ -365,6 +365,8 @@ SQLite 本地迁移 009 和 WASM 快照格式 7 保存独立确认位置，Redb 
 
 实时设备 QTS 跳号时，SDK 先提交同包可应用的 PTS、SEQ，暂存待补的设备位置并等待 `gap_wait_timeout_ms`，默认 1,500 毫秒。例如已应用 17 时收到 20，等待后若仍落后，发送 `messages.getInbox(after_qts=17)`。第一页覆盖 18 时，下一页从 18 继续。每页只推进新覆盖的 QTS，保留该页提交时的 PTS、SEQ 和确认位置。覆盖空洞也按一次待确认计入阈值。
 
+若在等待期内依次收到 18 和 19，SDK 把暂存的 20 与 19 一起提交并取消取件。待应用开放设备条目按位置去重，并由 `max_pending_updates` 设置上限。超出上限时按原认证范围从持久确认位置补做账号差量。
+
 `updates.getDifference` 使用请求字段 9 `from_state` 和响应字段 2 `sync_state` 容纳 64 位位置。已协商信封 v2 的连接能够从 `qts=4294967313` 等设备位置继续同步。新授权先调用 `updates.getState`，否则返回 `428 SYNC_BASELINE_REQUIRED`。若请求位置超前，`400 SYNC_POSITION_AHEAD` 的 `details` 给出队列名及客户端和服务端位置，位置编码为十进制字符串。任一队列还有数据时返回 `differenceSlice`。无数据且游标无变化时返回 `differenceEmpty`。需要重新获取快照时返回 `differenceTooLong`，并在 `sync_state` 给出恢复位置。未带 `from_state` 的请求仍走原有同步处理。未协商 v2 的连接发送 `from_state` 时返回 501。
 
 例如客户端从 `from_state = {pts: 4294967327, seq: 4294967322, qts: 4294967313, date: 1764043200}` 续接，三个队列的分页上限均为 1。若首个分片返回 `sync_state = {pts: 4294967328, seq: 4294967323, qts: 4294967314, date: 1764043260}`，客户端应用本页后把该位置作为下一页的 `from_state`。

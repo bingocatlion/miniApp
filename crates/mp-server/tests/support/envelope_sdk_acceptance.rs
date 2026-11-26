@@ -423,6 +423,32 @@ async fn check_wire2_inbox_confirmation(
         )),
         gap_head
     );
+
+    // The three pushes close their gap locally within the default hold interval.
+    let reordered_head = gap_head + 3;
+    add_entries(gap_head, reordered_head);
+    for qts in [reordered_head, gap_head + 1, gap_head + 2] {
+        push_device_update(message_server, scope, qts).await;
+    }
+    timeout(Duration::from_secs(1), async {
+        loop {
+            if sdk
+                .store
+                .get_envelope_sync_state(&local_scope)
+                .await
+                .unwrap()
+                .unwrap()
+                .qts
+                == reordered_head
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+    })
+    .await
+    .expect("the held QTS must apply before a device inbox read is eligible");
+    expect_local_inbox_confirmation(sdk, reordered_head).await;
 }
 
 /// Sends a persisted device entry through the production Wire2 routing path.

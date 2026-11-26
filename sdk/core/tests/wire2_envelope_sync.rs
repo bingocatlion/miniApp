@@ -70,6 +70,8 @@ enum FixturePage {
     DeviceInboxDeliveryGuard { reject_retry: bool },
     DeviceInboxLivePush { fail_commit: bool },
     DeviceInboxLiveGap,
+    DeviceInboxLiveReorder,
+    DeviceInboxLiveOverflow,
     ProtectedCanonicalDifference,
     MixedSlice,
     InvalidCanonicalDifference,
@@ -464,6 +466,8 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
         FixturePage::Resumed
             | FixturePage::DeviceInboxLivePush { .. }
             | FixturePage::DeviceInboxLiveGap
+            | FixturePage::DeviceInboxLiveReorder
+            | FixturePage::DeviceInboxLiveOverflow
             | FixturePage::DialogSnapshot
             | FixturePage::DialogSnapshotAuto
             | FixturePage::DialogSnapshotResume
@@ -836,6 +840,13 @@ async fn serve_ws_with_continuation(
                                     assert_eq!(inbox_ack_requests, 0);
                                     fail_live_recovery = true;
                                 }
+                                FixturePage::DeviceInboxLiveOverflow => {
+                                    assert_eq!(
+                                        (difference_requests, inbox_reads, inbox_ack_requests),
+                                        (2, 0, 0)
+                                    );
+                                    response_page = FixturePage::DeviceInboxUpdate;
+                                }
                                 FixturePage::Reauthorized => {}
                                 FixturePage::CanonicalHistoryReset(mode)
                                     if !sent_expired_difference =>
@@ -861,6 +872,9 @@ async fn serve_ws_with_continuation(
                             }
                             if matches!(page, FixturePage::MixedSlice) {
                                 response_cursor.date += 1;
+                            }
+                            if matches!(page, FixturePage::DeviceInboxLiveOverflow) {
+                                response_cursor.qts += 1;
                             }
                         }
                         needs_baseline =
@@ -910,6 +924,7 @@ async fn serve_ws_with_continuation(
                             page,
                             FixturePage::DeviceInboxLivePush { .. }
                                 | FixturePage::DeviceInboxLiveGap
+                                | FixturePage::DeviceInboxLiveReorder
                         ) {
                             baseline.qts
                         } else {
@@ -952,6 +967,22 @@ async fn serve_ws_with_continuation(
                                 assert_eq!(
                                     (difference_requests, inbox_reads, inbox_ack_requests),
                                     (1, 2, 1)
+                                );
+                                assert_eq!(ack.max_qts, baseline.qts + 4);
+                                None
+                            }
+                            FixturePage::DeviceInboxLiveReorder => {
+                                assert_eq!(
+                                    (difference_requests, inbox_reads, inbox_ack_requests),
+                                    (1, 0, 1)
+                                );
+                                assert_eq!(ack.max_qts, baseline.qts + 3);
+                                None
+                            }
+                            FixturePage::DeviceInboxLiveOverflow => {
+                                assert_eq!(
+                                    (difference_requests, inbox_reads, inbox_ack_requests),
+                                    (2, 0, 1)
                                 );
                                 assert_eq!(ack.max_qts, baseline.qts + 4);
                                 None
@@ -1171,10 +1202,13 @@ async fn serve_ws_with_continuation(
                             .unwrap();
                     }
                     if method_id == ApiMethodId::ApiUpdatesGetdifference as i32
+                        && (difference_requests == 1 || fail_live_recovery)
                         && matches!(
                             page,
                             FixturePage::DeviceInboxLivePush { .. }
                                 | FixturePage::DeviceInboxLiveGap
+                                | FixturePage::DeviceInboxLiveReorder
+                                | FixturePage::DeviceInboxLiveOverflow
                         )
                     {
                         let (recovery, send_pushes) =
@@ -1184,20 +1218,35 @@ async fn serve_ws_with_continuation(
                             continue;
                         }
                         send_pushes.notified().await;
-                        let packets = if matches!(page, FixturePage::DeviceInboxLiveGap) {
-                            vec![account_push(vec![
+                        let packets = match page {
+                            FixturePage::DeviceInboxLiveGap => vec![account_push(vec![
                                 device_inbox_push_update(baseline.qts + 4),
                                 plain_dm_update(baseline.pts + 1),
-                            ])]
-                        } else {
-                            vec![
+                            ])],
+                            FixturePage::DeviceInboxLiveReorder => vec![
+                                account_push(vec![device_inbox_push_update(baseline.qts + 3)]),
+                                account_push(vec![device_inbox_push_update(baseline.qts + 3)]),
+                                account_push(vec![device_inbox_push_update(baseline.qts + 1)]),
+                                account_push(vec![
+                                    device_inbox_push_update(baseline.qts + 2),
+                                    plain_dm_update(baseline.pts + 1),
+                                ]),
+                            ],
+                            FixturePage::DeviceInboxLiveOverflow => vec![
+                                account_push(vec![device_inbox_push_update(baseline.qts + 3)]),
+                                account_push(vec![
+                                    device_inbox_push_update(baseline.qts + 4),
+                                    plain_dm_update(baseline.pts + 1),
+                                ]),
+                            ],
+                            _ => vec![
                                 account_push(vec![device_inbox_push_update(baseline.qts + 1)]),
                                 account_push(vec![device_inbox_push_update(baseline.qts + 1)]),
                                 account_push(vec![
                                     device_inbox_push_update(baseline.qts + 2),
                                     plain_dm_update(baseline.pts + 1),
                                 ]),
-                            ]
+                            ],
                         };
                         for packet in packets {
                             for outgoing in session.seal(&packet).unwrap() {
@@ -3321,6 +3370,88 @@ async fn should_fetch_only_the_wire2_device_inbox_after_a_live_gap() {
     assert_eq!(
         (committed.pts, committed.qts),
         (baseline.pts + 1, baseline.qts + 4)
+    );
+    runtime.disconnect().await.unwrap();
+    server.abort();
+}
+
+/// Replays a held position once its predecessors arrive and cancels the delayed inbox read.
+#[tokio::test]
+async fn should_replay_a_wire2_qts_push_after_its_predecessors_arrive() {
+    check_live_inbox_buffer(false).await;
+}
+
+/// Falls back to the durable account difference when too many QTS positions are pending.
+#[tokio::test]
+async fn should_fetch_wire2_difference_when_the_live_inbox_buffer_fills() {
+    check_live_inbox_buffer(true).await;
+}
+
+/// Checks local replay and bounded overflow on the same negotiated session path.
+async fn check_live_inbox_buffer(overflow: bool) {
+    let baseline = wide_baseline();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (tx, first_difference) = oneshot::channel();
+    let send_pushes = Arc::new(Notify::new());
+    let server = tokio::spawn(serve_ws_with_continuation(
+        listener,
+        true,
+        if overflow {
+            FixturePage::DeviceInboxLiveOverflow
+        } else {
+            FixturePage::DeviceInboxLiveReorder
+        },
+        baseline.clone(),
+        tx,
+        Some((Arc::new(Notify::new()), send_pushes.clone())),
+    ));
+    let runtime = connect_fixture_client(url, DEVICE_KEY).await;
+    let storage = Arc::new(RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap());
+    let rpc = Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime));
+    let scope = rpc.envelope_sync_scope().unwrap();
+    let api = SdkApi::with_updates_runtime(
+        storage.clone(),
+        rpc,
+        &UpdatesConfig {
+            gap_wait_timeout_ms: 1000,
+            qts_confirm_batch_size: 3,
+            qts_confirm_interval_secs: 10,
+            max_pending_updates: if overflow {
+                1
+            } else {
+                UpdatesConfig::default().max_pending_updates
+            },
+            ..Default::default()
+        },
+    )
+    .with_app_id(91);
+    runtime.start_receive_loop();
+    api.trigger_updates_sync_once().await.unwrap();
+    assert_eq!(
+        first_difference.await.unwrap().from_state,
+        Some(baseline.clone())
+    );
+    send_pushes.notify_one();
+    let qts = baseline.qts + if overflow { 4 } else { 3 };
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if storage.get_envelope_acked_qts(&scope).await.unwrap() == Some(qts) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+    })
+    .await
+    .expect("the buffered session must confirm its recovered QTS without fetching the inbox again");
+    assert!(storage
+        .message_exists(1, 3301, WIDE_CONVERSATION_SEQ)
+        .await
+        .unwrap());
+    tokio::time::sleep(Duration::from_millis(1050)).await;
+    assert!(
+        !server.is_finished(),
+        "the closed gap must cancel the pending inbox read"
     );
     runtime.disconnect().await.unwrap();
     server.abort();

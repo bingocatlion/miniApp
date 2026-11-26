@@ -315,7 +315,7 @@ pub(super) struct EnvelopePush<'a> {
     pub account_updates: Vec<CanonicalAccountUpdate<'a>>,
     pub state_entries: Vec<&'a StateEntry>,
     pub inbox_confirmation_items: usize,
-    pub inbox_gap: Option<i64>,
+    pub held_inbox_positions: Vec<i64>,
 }
 
 /// Validates each queue position before staging any of the packet's effects.
@@ -340,7 +340,7 @@ pub(super) fn decode_push(
     let mut account_updates = Vec::new();
     let mut state_entries = Vec::new();
     let mut inbox_confirmation_items = 0;
-    let mut inbox_gap = None::<i64>;
+    let mut held_inbox_positions = Vec::new();
     for update in extract_update_list(updates) {
         match update.kind.as_ref()? {
             uk_update::Kind::UpdateState(update) => {
@@ -369,7 +369,7 @@ pub(super) fn decode_push(
                     return None;
                 }
                 if cursor.qts.checked_add(1) != Some(entry.qts) {
-                    inbox_gap = Some(inbox_gap.unwrap_or(entry.qts).max(entry.qts));
+                    held_inbox_positions.push(entry.qts);
                     continue;
                 }
                 inbox_confirmation_items += 1;
@@ -393,7 +393,7 @@ pub(super) fn decode_push(
         account_updates,
         state_entries,
         inbox_confirmation_items,
-        inbox_gap: inbox_gap.filter(|&position| position > cursor.qts),
+        held_inbox_positions,
     })
 }
 
