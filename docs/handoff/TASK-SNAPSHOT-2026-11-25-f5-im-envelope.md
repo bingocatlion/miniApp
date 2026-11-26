@@ -780,3 +780,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - Chrome RED 确认 Web 规范已读入口未实现。现由 `MessagingClient.markRead` 复用当前实例的认证范围和 Rust 账号方法，完整保留 64 位请求与回执。 [BF-20261127-08](../bugfix/BugFix-20261127-wasm-wire2-mark-read.md)
 - Chrome 库测试 91 项、IndexedDB 合同 3 项通过。验证参数、未配置实例隔离、单次 RPC 和断线拒绝。两份 TypeScript 入口通过 NodeNext 类型合同。运行时使用与驱动同一主版本的 Chrome for Testing。
 - 原生 SDK 库 1,050 项与 Wire2 集成 36 项通过，原生库 7 项忽略。OpenSpec、详细设计引用、格式和 146 项迁移锁核对通过。F5 保持 14/58，Web 会话的高位已读位置投影和其他队列应用继续跟踪。
+
+## 2026-11-27 · 9.5 Wire2 Web 会话位置与分页
+
+- Chrome RED 确认后续 offset 为 BigInt。TypeScript RED 确认两份声明将三类 64 位会话位置写为 number。会话详情声明保留运行时 BigInt，页偏移和上限用数字。 [BF-20261127-09](../bugfix/BugFix-20261127-wasm-dialog-positions.md)
+- Chrome 库测试 91 项、IndexedDB 合同 3 项通过。复验高位顶层与双向已读位置、实例隔离、下一页传参及返回。两份 TypeScript 入口和仓库内类型合同通过。
+- OpenSpec、详细设计引用、格式和 146 项迁移锁核对通过。F5 保持 14/58，Web 更新回调的高位位置与其他队列应用继续跟踪。

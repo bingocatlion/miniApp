@@ -1009,6 +1009,9 @@ mod tests {
         let app_id = 2026;
         let current_user_id = 1001;
         let peer_user_id = 9101;
+        let top_position = (1_i64 << 53) + 11;
+        let inbox_position = top_position - 2;
+        let outbox_position = top_position - 1;
         let (_rpc, storage) =
             install_test_history_runtime_with_app_id(app_id, current_user_id, peer_user_id).await;
         storage
@@ -1016,9 +1019,9 @@ mod tests {
                 app_id,
                 peer_type: CORE_PEER_TYPE_CHAT,
                 peer_id: 7701,
-                top_message: 88,
-                read_inbox_max: 70,
-                read_outbox_max: 80,
+                top_message: top_position,
+                read_inbox_max: inbox_position,
+                read_outbox_max: outbox_position,
                 unread_count: 3,
                 unread_mentions: 1,
                 unread_reactions: 0,
@@ -1046,6 +1049,30 @@ mod tests {
         let page_value = JsFuture::from(client.get_local_dialogs_page(0, 1, 0))
             .await
             .expect("local dialog page should resolve");
+        let next_offset = js_sys::Reflect::get(&page_value, &JsValue::from_str("next_offset"))
+            .expect("read next_offset")
+            .as_f64()
+            .expect("the continuation must be a JavaScript number");
+        assert_eq!(next_offset, 1.0);
+        for (field, expected) in [("limit", 1.0), ("offset", 0.0)] {
+            assert_eq!(
+                js_sys::Reflect::get(&page_value, &JsValue::from_str(field)).unwrap().as_f64(),
+                Some(expected)
+            );
+        }
+        let next_page = JsFuture::from(client.get_local_dialogs_page(0, 1, next_offset as u32))
+            .await
+            .expect("the continuation must work with the same public method");
+        let next_dialogs = js_sys::Array::from(
+            &js_sys::Reflect::get(&next_page, &JsValue::from_str("dialogs")).unwrap(),
+        );
+        assert_eq!(next_dialogs.length(), 1);
+        assert_eq!(
+            js_i64_bigint(
+                &js_sys::Reflect::get(&next_dialogs.get(0), &JsValue::from_str("peer_id")).unwrap()
+            ),
+            Some(peer_user_id)
+        );
         let dialogs = js_sys::Array::from(
             &js_sys::Reflect::get(&page_value, &JsValue::from_str("dialogs"))
                 .expect("read dialogs"),
@@ -1097,7 +1124,7 @@ mod tests {
                 &js_sys::Reflect::get(&by_peer, &JsValue::from_str("top_message"))
                     .expect("read top_message")
             ),
-            Some(88)
+            Some(top_position)
         );
 
         let by_id = JsFuture::from(client.get_local_dialog_by_id(DialogId::new(
@@ -1112,7 +1139,13 @@ mod tests {
                 &js_sys::Reflect::get(&by_id, &JsValue::from_str("read_inbox_max"))
                     .expect("read read_inbox_max")
             ),
-            Some(70)
+            Some(inbox_position)
+        );
+        assert_eq!(
+            js_i64_bigint(
+                &js_sys::Reflect::get(&by_id, &JsValue::from_str("read_outbox_max")).unwrap()
+            ),
+            Some(outbox_position)
         );
         let other_dialog = JsFuture::from(second.get_local_dialog(PeerId::new(PeerType::Chat, 7701, 0)))
             .await

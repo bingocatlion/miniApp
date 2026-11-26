@@ -289,6 +289,8 @@ After first sync, covered queries can still resolve when the current runtime tem
 
 Configure a `MessagingClient` before calling its local dialog methods. Each method uses that client's configured cache. Once the Wire2 snapshot commits, a temporary connection loss still allows reads of the saved dialogs.
 
+Local dialogs return positions such as `top_message` and `read_outbox_max` as BigInt. Use `dialog.top_message.toString()` to pass a displayed message position to `markRead`. Page offsets are numbers and `next_offset` can be passed directly into `get_local_dialogs_page`.
+
 ```typescript
 const page = await messaging.get_local_dialogs_page(0, 20, 0);
 const first = page.dialogs.at(0);

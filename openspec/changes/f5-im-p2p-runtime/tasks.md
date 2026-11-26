@@ -196,3 +196,4 @@
   - PLAIN 私聊 `messages.readHistory` 原子提交已读位置、剩余未读及双方账号 PTS。迁移 0119 持久化对端已发位置并回填原快照值。独立规范回执通过已协商的实时通道或差量恢复，旧连接继续处理旧坐标。
   - Rust `AccountSession::messages_read_history` 提供规范已读入口和 64 位回执，真实 PG17 验证能力协商、初始同步、位置校验、回滚和断线补齐。
   - Web `MessagingClient.markRead` 接入当前实例的规范已读，使用十进制字符串传递会话位置和账号 PTS。Chrome 验证参数、实例隔离与断线行为，两份 TypeScript 入口共享回执类型。
+  - Web 本地会话查询的声明保留 BigInt 消息与已读位置，分页偏移使用可直接续查的数字。Chrome 验证超过 2^53 的会话位置和下一页查询。

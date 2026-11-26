@@ -67,21 +67,21 @@ export declare class DialogId {
 }
 
 export interface SdkDialogId {
-  app_id: number;
+  app_id: bigint;
   peer_type: 'user' | 'chat' | 'channel' | 'secret_chat' | string;
-  peer_id: number;
+  peer_id: bigint;
   key: string;
 }
 
 export interface SdkDialogSummary {
   dialog_id: SdkDialogId;
-  app_id: number;
+  app_id: bigint;
   peer_type: number;
   peer_type_name: 'user' | 'chat' | 'channel' | 'secret_chat' | string;
-  peer_id: number;
-  top_message: number;
-  read_inbox_max: number;
-  read_outbox_max: number;
+  peer_id: bigint;
+  top_message: bigint;
+  read_inbox_max: bigint;
+  read_outbox_max: bigint;
   unread_count: number;
   unread_mentions: number;
   unread_reactions: number;
@@ -92,8 +92,8 @@ export interface SdkDialogSummary {
   pinned_order: number;
   is_pinned: boolean;
   is_unread_mark: boolean;
-  notify_mute_until?: number | null;
-  updated_at: number;
+  notify_mute_until?: bigint | null;
+  updated_at: bigint;
 }
 
 export interface SdkDialogPage {

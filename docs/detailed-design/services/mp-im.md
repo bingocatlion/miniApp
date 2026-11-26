@@ -267,6 +267,8 @@ SDK 从已协商的实时包和账号差量处理两种 PLAIN 私聊已读更新
 
 Web 通过 `MessagingClient.markRead(conversation, maxConvSeq)` 从同一已认证实例提交规范私聊已读。位置用正十进制字符串，例如 `markRead("dm:11:30", "9007199254741003")`。回执包含十进制字符串 `pts` 与 `ptsCount`。临时断线返回 `NotConnected`，服务端确认后的会话状态通过既有同步入口更新。
 
+Web 本地会话查询返回 BigInt 类型的 `top_message`、`read_inbox_max` 与 `read_outbox_max`。应用可将已展示的私聊位置通过 `.toString()` 传入 `markRead`。本地分页的 `limit`、`offset` 和 `next_offset` 为数字，下一页可直接使用返回的 `next_offset`。
+
 服务端确认 PTS 或 SEQ 已超出保留窗口，或者返回客户端位置高于服务端当前值（`SYNC_POSITION_AHEAD`）时，SDK 在同一事务中清除当前宿主、账号、设备的规范历史区间、会话快照和 SEQ 条目，保存重建代次及待取基线状态。随后执行 `getState`、`getDifference` 和首屏 `getDialogs`，完成首屏后允许读取历史。基线前断开或重启会重试 `getState`，基线保存后会继续补拉和首屏。旧代次的在途历史页无法写回。QTS 保留本地值，其他设备、频道和 E2EE 存储仍按原有范围管理。新授权触发 428 时，SDK 刷新握手基线后仍先尝试已保存位置，并以服务端返回的队列结果决定是否重建。
 
 实时和差量的规范私聊消息在原有 PTS 批次中合并会话记录。快照返回前本地 PTS 前进时，丢弃旧页并重新请求，避免用未读历史不完整的实时记录覆盖服务器快照。置顶按 SEQ 覆盖，晚到的旧置顶条目不覆盖更新的快照。规范顶层信封保留在会话记录中，旧历史入口仍使用自己的消息 ID。

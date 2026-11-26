@@ -63,9 +63,13 @@ export async function loadTypedDialogPage(
     const key: string = first.dialog_id.key;
     const peerTypeName: string = first.peer_type_name;
     const unreadBadge: number = first.unread_count + first.unread_mentions;
+    const messagePosition: bigint = first.top_message;
+    const readPositions: [bigint, bigint] = [first.read_inbox_max, first.read_outbox_max];
     void key;
     void peerTypeName;
     void unreadBadge;
+    void messagePosition;
+    void readPositions;
   }
 
   void nextOffset;

@@ -155,3 +155,4 @@
 | 2026-11-27 | BF-20261127-06 | Wire2 规范私聊已读入口未写入双方回执 | IM 网关、仓储与 SDK 接收器 | 规范请求停在 501，SDK 分流只识别消息和状态帧 | 受限 PG17 原子写入、实时与离线恢复、旧连接隔离 | [详情](docs/bugfix/BugFix-20261127-im-wire2-read-transaction.md) |
 | 2026-11-27 | BF-20261127-07 | Rust 账号缺少规范私聊已读入口 | IM SDK 账号调用 | 上层需要手工编码已读请求和回执 | 真实 PG17 账号 API、首次同步闸门和非正位置校验 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-read-account.md) |
 | 2026-11-27 | BF-20261127-08 | Web 缺少规范私聊已读入口 | WASM 账号 API | Web 仅有旧式群聊和频道已读接口 | Chrome 64 位请求回执、实例隔离与断线、两份 TypeScript 声明 | [详情](docs/bugfix/BugFix-20261127-wasm-wire2-mark-read.md) |
+| 2026-11-27 | BF-20261127-09 | Web 会话坐标和分页类型与实际接口不一致 | WASM 会话投影 | 所有 64 位值按 BigInt 输出，分页元数据误走同一路径 | Chrome 高位已读往返、分页继续、两份 TypeScript 入口 | [详情](docs/bugfix/BugFix-20261127-wasm-dialog-positions.md) |

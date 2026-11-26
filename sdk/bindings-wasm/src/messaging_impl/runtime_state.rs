@@ -155,9 +155,9 @@ struct WasmDialogSummary {
 struct WasmDialogPage {
     dialogs: Vec<WasmDialogSummary>,
     folder_id: i32,
-    limit: usize,
-    offset: usize,
-    next_offset: Option<usize>,
+    limit: u32,
+    offset: u32,
+    next_offset: Option<u32>,
 }
 
 impl From<mp_sdk_core::sdk_api::SdkDialogSummary> for WasmDialogSummary {
@@ -195,13 +195,14 @@ impl From<mp_sdk_core::sdk_api::SdkDialogSummary> for WasmDialogSummary {
 }
 
 impl From<mp_sdk_core::sdk_api::SdkDialogPage> for WasmDialogPage {
+    /// Uses the Web paging argument width so the continuation is reusable as a JS number.
     fn from(value: mp_sdk_core::sdk_api::SdkDialogPage) -> Self {
         Self {
             dialogs: value.dialogs.into_iter().map(WasmDialogSummary::from).collect(),
             folder_id: value.folder_id,
-            limit: value.limit,
-            offset: value.offset,
-            next_offset: value.next_offset,
+            limit: value.limit as u32,
+            offset: value.offset as u32,
+            next_offset: value.next_offset.map(|offset| offset as u32),
         }
     }
 }
