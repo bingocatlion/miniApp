@@ -51,19 +51,44 @@ pub fn register_messages_with_envelope_inbox(
     let ack_inbox = MessagesAckInboxHandler::new(pool);
     register_messages_handlers(
         registry,
+        None,
         Some(Box::new(get_inbox)),
         Some(Box::new(ack_inbox)),
     );
 }
 
+/// Registers the complete negotiated message runtime over the production IM pool.
+#[cfg(feature = "diesel-backend")]
+pub fn register_messages_with_envelope_runtime(
+    registry: &mut MethodRegistry,
+    pool: crate::db::DbPool,
+    updates: std::sync::Arc<crate::updates::manager::UpdatesManager>,
+    billing: std::sync::Arc<dyn crate::services::billing_checker::BillingChecker>,
+) {
+    use super::envelope_inbox_handlers::{MessagesAckInboxHandler, MessagesGetInboxHandler};
+    use super::envelope_send_handler::MessagesSendHandler;
+
+    register_messages_handlers(
+        registry,
+        Some(Box::new(MessagesSendHandler::new(
+            pool.clone(),
+            updates,
+            billing,
+        ))),
+        Some(Box::new(MessagesGetInboxHandler::new(pool.clone()))),
+        Some(Box::new(MessagesAckInboxHandler::new(pool))),
+    );
+}
+
 /// Registers explicit unavailable responses for message methods that lack business handlers.
 pub fn register_messages_unsupported_handlers(registry: &mut MethodRegistry) {
-    register_messages_handlers(registry, None, None);
+    register_messages_handlers(registry, None, None, None);
 }
 
 /// Registers each catalog method once, using the inbox implementation when supplied.
 fn register_messages_handlers(
     registry: &mut MethodRegistry,
+    mut send: Option<Box<dyn RpcHandler>>,
     mut get_inbox: Option<Box<dyn RpcHandler>>,
     mut ack_inbox: Option<Box<dyn RpcHandler>>,
 ) {
@@ -647,6 +672,7 @@ fn register_messages_handlers(
         let descriptor = find_method_descriptor(method_id)
             .expect("Messages stub method must have a gateway descriptor");
         let handler = match ApiMethodId::try_from(method_id) {
+            Ok(ApiMethodId::ApiMessagesSend) => send.take(),
             Ok(ApiMethodId::ApiMessagesGetInbox) => get_inbox.take(),
             Ok(ApiMethodId::ApiMessagesAckInbox) => ack_inbox.take(),
             _ => None,

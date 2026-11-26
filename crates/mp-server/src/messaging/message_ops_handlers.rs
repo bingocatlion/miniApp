@@ -2547,7 +2547,7 @@ where
     }
 }
 
-fn block_on_billing<F>(future: F) -> Result<(), QuotaError>
+pub(super) fn block_on_billing<F>(future: F) -> Result<(), QuotaError>
 where
     F: Future<Output = BillingResult<()>> + Send,
 {

@@ -108,7 +108,11 @@ Rust 服务端和 SDK 使用 `mp-im-protocol` 生成的共享类型。信封、�
 | `messages.getInbox` | 820002 | `MessagesGetInboxRequest` → `MessagesGetInboxResponse` |
 | `messages.ackInbox` | 820003 | `MessagesAckInboxRequest` → `MessagesAckInboxResponse` |
 
-`UkUpdate.kind` 的 860–864 分别携带消息、频道消息、设备收件箱、账号状态与清除对话更新。v2 的 `pts`、`seq`、`qts`、`conv_seq` 为 64 位。`updates.getDifference` 已追加账号位点和设备收件箱响应字段，V1 请求仍走既有同步路径。三条 v2 方法在启用前经网关认证，已认证请求返回 501。宿主能力协商随同步存储、收发事务与客户端联调完成后启用。
+`UkUpdate.kind` 的 860–864 分别携带消息、频道消息、设备收件箱、账号状态与清除对话更新。v2 的 `pts`、`seq`、`qts`、`conv_seq` 为 64 位。`updates.getDifference` 已追加账号位点和设备收件箱响应字段，V1 请求使用既有同步契约。已认证连接调用尚未协商的 v2 方法时返回 501。宿主能力协商随同步存储、收发事务与客户端联调完成后启用。
+
+已协商 v2 的主连接完成首次同步后，可调用 `messages.send`（`820001`）发送同一文本私聊中的 1–30 条消息。每个信封携带规范 `dm:<lo>:<hi>` 和不同的非零 `random_id`。例如同一批次返回 `conv_seq=1,2` 时，发件者和收件者各自的 PTS 都连续前进 2。重试整批返回原来的会话序号、时间和发件人 PTS，并标记 `duplicate=true`。部分重叠或载荷发生变化时返回 409。
+
+迁移 0116 新增 `im_conversations`、`im_messages`、`im_envelope_dedup` 和 `im_dialogs`。受限 IM 应用角色通过 `plain_dm_allowed` 校验账号在当前宿主是否可达。会话头、双方会话列表、消息、回执及账号 PTS 在同一个 PostgreSQL 事务提交。提交完成后投递在线通知，差量读取从持久 PTS 日志取得 `UpdateMessage`。
 
 网关构建读取历史 RPC 清单和信封 v2 清单。三条信封方法由生成目录提供名称、认证和写操作标记，协议启用前的占位处理沿用同一目录。
 

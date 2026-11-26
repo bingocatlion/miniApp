@@ -21,6 +21,8 @@ pub mod e2ee_handlers;
 mod envelope_difference_response;
 #[cfg(feature = "diesel-backend")]
 mod envelope_inbox_handlers;
+#[cfg(feature = "diesel-backend")]
+mod envelope_send_handler;
 pub mod faved_stickers_handlers;
 pub mod featured_stickers_handlers;
 pub mod feed_handlers;

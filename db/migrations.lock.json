@@ -139,6 +139,8 @@
     "im/2026-11-26-000114_0114_wire2_shared_resume/down.sql": "5c30c1f8c15ed87cd978a55830ae6834b3e2f28af8cf00a9f7e57b7d2de11d8a",
     "im/2026-11-26-000114_0114_wire2_shared_resume/up.sql": "462594b6e66b9091600928538ebfc1cf27540a48e8d1811abafaf7405f0dff45",
     "im/2026-11-26-000115_0115_im_device_ready/down.sql": "7949cf24b60e76fa53606ed8f9e4defe4e9d010de572928c4f8eb50dab8a0bf6",
-    "im/2026-11-26-000115_0115_im_device_ready/up.sql": "f5cbd42bf2f740e923cb9f7224bd7dc6080156f1179bd73c5c44d9940f62f1c6"
+    "im/2026-11-26-000115_0115_im_device_ready/up.sql": "f5cbd42bf2f740e923cb9f7224bd7dc6080156f1179bd73c5c44d9940f62f1c6",
+    "im/2026-11-26-000116_0116_im_plain_dm/down.sql": "a97f5cebd3af5cd6f68db4ef0c88abd9f1f8e99e3bad1b7dd0b71a356c3086e6",
+    "im/2026-11-26-000116_0116_im_plain_dm/up.sql": "35ec08ec301fdc7b2fe5aebcdf917d62d16a0a54da58d3d5e0017edd21376057"
   }
 }

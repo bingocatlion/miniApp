@@ -1665,6 +1665,411 @@ async fn v2_get_state_enqueues_device_ready_atomically_once_per_login() {
     assert!(jobs(&mut conn, foreign_tenant).is_empty());
 }
 
+/// Exercises the negotiated send through the gateway registry and the restricted PostgreSQL pool.
+#[tokio::test]
+async fn should_commit_plain_dm_batch_and_read_it_for_both_participants() {
+    use im_protocol::protocol::{
+        api_response, message_content, message_envelope, ApiMethodId, ApiRequest, ConversationKind,
+        ConversationRef, MessageContent, MessageEnvelope, MessagesSendRequest,
+        MessagesSendResponse, TextContent, UkUpdates, UpdatesCtor, UpdatesGetDifferenceRequest,
+        UpdatesGetDifferenceResponse,
+    };
+    use mp_server::messaging::{
+        gateway::{rate_limiter::RateLimitConfig, GatewayAuditLogger, MethodRegistry, RateLimiter},
+        messages_stub_handlers::register_messages_with_envelope_runtime,
+        update_state::UpdateStateManager,
+        updates_handlers::{UpdatesGetDifferenceHandler, UpdatesGetStateHandler},
+    };
+    use mp_server::updates::manager::UpdatesManager;
+
+    let client_key = [0x56; 32];
+    let device_id = im_protocol::wire2::device_id_for_static_key(
+        &im_protocol::wire2::keys::x25519_public(&client_key),
+    );
+    let (url, tenant_id, _) = first_sync_fixture("envelope_send_batch", device_id);
+    let mut setup = PgConnection::establish(&url).unwrap();
+    setup
+        .batch_execute(&format!(
+            "WITH account AS (
+            INSERT INTO mp_auth.mp_user(tenant_id,user_ref,source,host_app_id,host_user_id)
+            SELECT tenant_id,'test_v2_send_recipient_' || app_id,'host',ab_app_id,'receiver-' || app_id
+            FROM ab_im.tenant_app_id_mappings WHERE tenant_id='{tenant_id}' AND app_id IN (7, 9)
+            RETURNING id,tenant_id,host_user_id
+         )
+         INSERT INTO mp_im.user_map(mp_user_id,tenant_id,im_user_id)
+         SELECT id,tenant_id,CASE WHEN host_user_id='receiver-7' THEN 20 ELSE 30 END FROM account;"
+        ))
+        .unwrap();
+    let scope = AuthSessionScope {
+        tenant_id,
+        app_id: 7,
+        user_id: 10,
+        device_id,
+        protocol_session_id: 21,
+        auth_session_id: Uuid::now_v7(),
+    };
+    let mut registry = MethodRegistry::new(
+        Arc::new(RateLimiter::new(RateLimitConfig::default())),
+        Arc::new(GatewayAuditLogger::new()),
+    );
+    let pool = envelope_test_pool(&url);
+    let manager = Arc::new(UpdatesManager::in_memory_legacy(Arc::new(
+        UpdateStateManager::new(),
+    )));
+    register_messages_with_envelope_runtime(
+        &mut registry,
+        pool.clone(),
+        manager.clone(),
+        Arc::new(mp_server::services::billing_checker::NoOpBillingChecker),
+    );
+    let method = ApiMethodId::ApiMessagesSend as i32;
+    let meta = registry.get_meta(method).unwrap();
+    assert!(meta.mutating && meta.requires_auth);
+    let mut server = envelope_test_server();
+    server.rpc_server_mut().register_handler(Box::new(
+        UpdatesGetStateHandler::new(manager.clone()).with_envelope_pool(pool.clone()),
+    ));
+    server.rpc_server_mut().register_handler(Box::new(
+        UpdatesGetDifferenceHandler::new(manager).with_envelope_pool(pool),
+    ));
+    for handler in registry.take_handlers() {
+        if handler.method_id() == method {
+            server.rpc_server_mut().register_handler(handler);
+        }
+    }
+    let connection = "send-envelope-v2";
+    let (v2_tx, mut v2_pushes) = tokio::sync::mpsc::unbounded_channel();
+    bind_envelope_test_transport(
+        &server,
+        &scope,
+        GetStateTestConnection(connection, Some(v2_tx)),
+        client_key,
+        true,
+    )
+    .await;
+    let legacy = AuthSessionScope {
+        protocol_session_id: 22,
+        ..scope.clone()
+    };
+    let (legacy_tx, mut legacy_pushes) = tokio::sync::mpsc::unbounded_channel();
+    bind_envelope_test_transport(
+        &server,
+        &legacy,
+        GetStateTestConnection("send-envelope-legacy", Some(legacy_tx)),
+        client_key,
+        false,
+    )
+    .await;
+    let conversation = ConversationRef {
+        kind: ConversationKind::Dm as i32,
+        user_lo: 10,
+        user_hi: 20,
+        ..Default::default()
+    };
+    let envelope = |random_id, text: &str| MessageEnvelope {
+        version: 1,
+        conversation: Some(conversation.clone()),
+        random_id,
+        payload: Some(message_envelope::Payload::Plain(MessageContent {
+            kind: Some(message_content::Kind::Text(TextContent {
+                text: text.into(),
+                ..Default::default()
+            })),
+            ..Default::default()
+        })),
+        ..Default::default()
+    };
+    let request = ApiRequest {
+        request_id: 1,
+        method_id: method,
+        app_id: 7,
+        params: MessagesSendRequest {
+            envelopes: vec![envelope(51, "first"), envelope(52, "second")],
+            e2ee: None,
+        }
+        .encode_to_vec(),
+        ..Default::default()
+    };
+    let send = || {
+        server.dispatch_connection_request(
+            connection,
+            device_id,
+            scope.protocol_session_id,
+            request.clone(),
+        )
+    };
+    let unsupported = server
+        .dispatch_connection_request(
+            "send-envelope-legacy",
+            device_id,
+            legacy.protocol_session_id,
+            request.clone(),
+        )
+        .await;
+    assert!(matches!(
+        unsupported.result,
+        Some(api_response::Result::Error(error)) if error.code == 501
+    ));
+    let denied = send().await;
+    assert!(matches!(
+        denied.result,
+        Some(api_response::Result::Error(error)) if error.code == 428 && error.message.contains("SYNC_BASELINE_REQUIRED")
+    ));
+    let state = server
+        .dispatch_connection_request(
+            connection,
+            device_id,
+            scope.protocol_session_id,
+            ApiRequest {
+                request_id: 2,
+                app_id: 7,
+                method_id: ApiMethodId::ApiUpdatesGetstate as i32,
+                ..Default::default()
+            },
+        )
+        .await;
+    assert!(state.success, "{state:?}");
+    let rejected_host = server
+        .dispatch_connection_request(
+            connection,
+            device_id,
+            scope.protocol_session_id,
+            ApiRequest {
+                app_id: 9,
+                ..request.clone()
+            },
+        )
+        .await;
+    assert!(matches!(
+        rejected_host.result,
+        Some(api_response::Result::Error(error)) if error.code == 403 && error.message.contains("APP_ID_MISMATCH")
+    ));
+    let decode = |response: im_protocol::protocol::ApiResponse| {
+        assert!(response.success, "v2 send response: {response:?}");
+        let Some(api_response::Result::Data(body)) = response.result else {
+            panic!("missing v2 send response data");
+        };
+        MessagesSendResponse::decode(body.as_slice())
+            .unwrap()
+            .results
+    };
+    let sent = decode(send().await);
+    let first_pts = (1_i64 << 32) + 34;
+    assert_eq!(
+        sent.iter()
+            .map(|result| (
+                result.key.as_ref().unwrap().conv_seq,
+                result.pts,
+                result.duplicate
+            ))
+            .collect::<Vec<_>>(),
+        [(1, first_pts, false), (2, first_pts + 1, false)]
+    );
+    let replay = decode(send().await);
+    assert_eq!(replay.len(), sent.len());
+    for (prior, duplicate) in sent.iter().zip(replay) {
+        assert_eq!(duplicate.key, prior.key);
+        assert_eq!(
+            (duplicate.pts, duplicate.date_ms, duplicate.duplicate),
+            (prior.pts, prior.date_ms, true)
+        );
+    }
+    let initial = SyncState {
+        pts: first_pts - 1,
+        seq: (1_i64 << 32) + 28,
+        qts: (1_i64 << 32) + 17,
+        date: 0,
+    };
+    let reply = server
+        .dispatch_connection_request(
+            connection,
+            device_id,
+            scope.protocol_session_id,
+            ApiRequest {
+                request_id: 6,
+                method_id: ApiMethodId::ApiUpdatesGetdifference as i32,
+                app_id: scope.app_id,
+                params: UpdatesGetDifferenceRequest {
+                    from_state: Some(initial),
+                    ..Default::default()
+                }
+                .encode_to_vec(),
+                ..Default::default()
+            },
+        )
+        .await;
+    assert!(reply.success, "{reply:?}");
+    let Some(api_response::Result::Data(raw)) = reply.result else {
+        panic!("missing typed PTS difference");
+    };
+    let reply = UpdatesGetDifferenceResponse::decode(raw.as_slice()).unwrap();
+    let Some(im_protocol::protocol::updates_difference::Kind::UpdatesDifference(page)) =
+        reply.result.unwrap().kind
+    else {
+        panic!("expected complete typed difference");
+    };
+    assert_eq!(reply.sync_state.unwrap().pts, first_pts + 1);
+    assert_eq!(page.other_updates.len(), 2);
+    assert!(page
+        .other_updates
+        .iter()
+        .all(|update| matches!(&update.kind, Some(uk_update::Kind::UpdateMessage(_)))));
+    let typed_packet = UkUpdates {
+        kind: Some(im_protocol::protocol::uk_updates::Kind::Updates(
+            UpdatesCtor {
+                updates: page.other_updates,
+                ..Default::default()
+            },
+        )),
+    };
+    assert_eq!(
+        server
+            .broadcast_update_to_user_for_app_with_msg_ids(
+                scope.user_id,
+                scope.app_id,
+                typed_packet
+            )
+            .await
+            .unwrap(),
+        1,
+    );
+    assert!(v2_pushes.try_recv().is_ok());
+    assert!(matches!(
+        legacy_pushes.try_recv(),
+        Err(tokio::sync::mpsc::error::TryRecvError::Empty),
+    ));
+    let mut read_conn = envelope_test_pool(&url).get().unwrap();
+    for (reader, from, out) in [(10, first_pts - 1, true), (20, 3, false)] {
+        let reader_scope = AuthSessionScope {
+            user_id: reader,
+            ..scope.clone()
+        };
+        let AccountPtsDifference::Page {
+            updates,
+            covered_pts,
+            ..
+        } = read_account_pts(
+            &mut read_conn,
+            &reader_scope,
+            from,
+            Some(10),
+            &UpdatesConfig::default(),
+        )
+        .unwrap()
+        else {
+            panic!("batch should be present in the reader's persistent PTS queue");
+        };
+        assert_eq!(covered_pts, from + 2);
+        assert_eq!(updates.len(), 2);
+        for (offset, update) in updates.into_iter().enumerate() {
+            let Some(uk_update::Kind::UpdateMessage(update)) = update.kind else {
+                panic!("expected full-width PLAIN DM update");
+            };
+            let message = update.message.unwrap();
+            assert_eq!(update.pts, from + 1 + offset as i64);
+            assert_eq!(message.out, out);
+            assert_eq!(message.key, sent[offset].key);
+            let accepted = message.envelope.unwrap();
+            assert_eq!(
+                (accepted.sender_user_id, accepted.sender_device_id),
+                (10, device_id)
+            );
+        }
+    }
+    let submit = |request_id, envelopes: Vec<MessageEnvelope>| {
+        server.dispatch_connection_request(
+            connection,
+            device_id,
+            scope.protocol_session_id,
+            ApiRequest {
+                request_id,
+                params: MessagesSendRequest {
+                    envelopes,
+                    e2ee: None,
+                }
+                .encode_to_vec(),
+                ..request.clone()
+            },
+        )
+    };
+    let mut foreign_peer = envelope(99, "foreign peer");
+    foreign_peer.conversation.as_mut().unwrap().user_hi = 30;
+    let rejected_peer = submit(7, vec![foreign_peer]).await;
+    assert!(matches!(
+        rejected_peer.result,
+        Some(api_response::Result::Error(error)) if error.code == 400 && error.message.contains("CONVERSATION_NOT_ALLOWED")
+    ));
+    for envelopes in [
+        vec![envelope(51, "changed"), envelope(52, "second")],
+        vec![envelope(51, "first"), envelope(53, "partial")],
+    ] {
+        let refused = submit(3, envelopes).await;
+        let Some(api_response::Result::Error(error)) = refused.result else {
+            panic!("overlapping batch should be rejected");
+        };
+        assert_eq!(error.code, 409);
+        assert!(error.message.contains("REQUEST_CONFLICT"), "{error:?}");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&error.details).unwrap(),
+            serde_json::json!({"random_id":"51","conv_seq":"1"}),
+        );
+    }
+    setup.batch_execute(
+        "CREATE FUNCTION public.reject_fixture_plain_dm_update() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+           IF NEW.app_id=7 AND NEW.user_id=20 AND NEW.pts=7 THEN
+             RAISE EXCEPTION 'fixture rejected final recipient update';
+           END IF;
+           RETURN NEW;
+         END; $$;
+         CREATE TRIGGER reject_fixture_plain_dm_update BEFORE INSERT ON ab_im.pts_messages
+           FOR EACH ROW EXECUTE FUNCTION public.reject_fixture_plain_dm_update();",
+    ).unwrap();
+    let retry_batch = || vec![envelope(53, "third"), envelope(54, "fourth")];
+    let failed = submit(4, retry_batch()).await;
+    assert!(
+        matches!(
+            failed.result.as_ref(),
+            Some(api_response::Result::Error(error)) if error.code == 503
+        ),
+        "{failed:?}"
+    );
+    for (reader, from) in [(10, first_pts + 1), (20, 5)] {
+        let reader_scope = AuthSessionScope {
+            user_id: reader,
+            ..scope.clone()
+        };
+        let AccountPtsDifference::Page {
+            updates,
+            covered_pts,
+            ..
+        } = read_account_pts(
+            &mut read_conn,
+            &reader_scope,
+            from,
+            Some(10),
+            &UpdatesConfig::default(),
+        )
+        .unwrap()
+        else {
+            panic!("failed send should leave the PTS head readable");
+        };
+        assert!(updates.is_empty());
+        assert_eq!(covered_pts, from);
+    }
+    setup
+        .batch_execute("DROP TRIGGER reject_fixture_plain_dm_update ON ab_im.pts_messages;")
+        .unwrap();
+    let retried = decode(submit(5, retry_batch()).await);
+    assert_eq!(
+        retried
+            .iter()
+            .map(|r| (r.key.as_ref().unwrap().conv_seq, r.pts, r.duplicate))
+            .collect::<Vec<_>>(),
+        [(3, first_pts + 2, false), (4, first_pts + 3, false)],
+    );
+}
+
 /// Opens the test pool as the restricted IM application role.
 fn envelope_test_pool(url: &str) -> mp_server::db::DbPool {
     use diesel::r2d2::{ConnectionManager, Pool};

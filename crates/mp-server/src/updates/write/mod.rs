@@ -45,6 +45,7 @@ pub fn delivery_class_for_update(update: &UkUpdate) -> UpdateDeliveryClass {
         | Some(uk_update::Kind::UpdateChannelReadMessagesContents(_))
         | Some(uk_update::Kind::UpdateMessageReactions(_)) => UpdateDeliveryClass::ChannelPts,
         Some(uk_update::Kind::UpdateNewMessage(_))
+        | Some(uk_update::Kind::UpdateMessage(_))
         | Some(uk_update::Kind::UpdateDeleteMessages(_))
         | Some(uk_update::Kind::UpdateReadHistoryInbox(_))
         | Some(uk_update::Kind::UpdateReadHistoryOutbox(_))
@@ -64,6 +65,7 @@ pub fn delivery_class_for_update(update: &UkUpdate) -> UpdateDeliveryClass {
 pub fn pts_count_for_update(update: &UkUpdate) -> i32 {
     match update.kind.as_ref() {
         Some(uk_update::Kind::UpdateNewMessage(inner)) => inner.pts_count.max(0),
+        Some(uk_update::Kind::UpdateMessage(inner)) => inner.pts_count.max(0),
         Some(uk_update::Kind::UpdateDeleteMessages(inner)) => inner.pts_count.max(0),
         Some(uk_update::Kind::UpdateDeleteChannelMessages(inner)) => inner.pts_count.max(0),
         Some(uk_update::Kind::UpdateReadChannelInbox(_))

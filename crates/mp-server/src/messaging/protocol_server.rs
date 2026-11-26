@@ -1022,9 +1022,11 @@ impl ProtocolServer {
         #[cfg(feature = "diesel-backend")]
         match db_manager.diesel_pool() {
             Some(pool) => {
-                crate::messaging::messages_stub_handlers::register_messages_with_envelope_inbox(
+                crate::messaging::messages_stub_handlers::register_messages_with_envelope_runtime(
                     &mut registry,
                     pool.clone(),
+                    self.updates_manager.clone(),
+                    self.billing_checker.clone(),
                 )
             }
             None => register_messages_unsupported_handlers(&mut registry),

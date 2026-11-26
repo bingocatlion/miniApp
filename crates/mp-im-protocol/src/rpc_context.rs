@@ -150,6 +150,14 @@ impl RpcContext {
         self.delivered_inbox_qts
     }
 
+    /// Whether this authenticated v2 connection has opened its sync gate.
+    #[cfg(feature = "server")]
+    pub fn envelope_sync_gate_open(&self) -> bool {
+        self.envelope_connection_sync
+            .as_ref()
+            .is_some_and(EnvelopeConnectionSync::push_gate_open)
+    }
+
     /// Reserves this link's exclusive envelope difference slot without waiting.
     #[cfg(feature = "server")]
     pub fn begin_envelope_difference(&self) -> ProtocolResult<EnvelopeDifferenceGuard<'_>> {

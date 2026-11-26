@@ -1148,6 +1148,9 @@ impl<S: ServerStorage> MessageServer<S> {
                 context.app_id == Some(app_id) && context.user_id == Some(user_id)
             });
         }
+        if contains_account_envelope(&updates) {
+            normal_connections.retain(|context| context.message_envelope_v2());
+        }
         if normal_connections.is_empty() {
             return Err(crate::error::ProtocolError::InternalError(format!(
                 "Device {} is offline: no normal update connection",
@@ -1206,6 +1209,11 @@ impl<S: ServerStorage> MessageServer<S> {
                 "Connection {} is not eligible for updates",
                 connection_id
             )));
+        }
+        if contains_account_envelope(&updates) && !context.message_envelope_v2() {
+            return Err(crate::error::ProtocolError::InternalError(
+                "account envelope delivery requires a negotiated v2 connection".into(),
+            ));
         }
         let push = uk::push_bytes(&updates)?;
         let mut connection = context.connection.lock().await;
@@ -1520,6 +1528,21 @@ impl<S: ServerStorage> MessageServer<S> {
         );
         Ok(())
     }
+}
+
+/// Restricts canonical account messages to links that negotiated the v2 format.
+fn contains_account_envelope(updates: &crate::protocol::UkUpdates) -> bool {
+    use crate::protocol::{uk_update, uk_updates};
+
+    let enclosed = match updates.kind.as_ref() {
+        Some(uk_updates::Kind::UpdateShort(packet)) => packet.update.as_slice(),
+        Some(uk_updates::Kind::Updates(packet)) => &packet.updates,
+        Some(uk_updates::Kind::UpdatesCombined(packet)) => &packet.updates,
+        _ => &[],
+    };
+    enclosed
+        .iter()
+        .any(|update| matches!(&update.kind, Some(uk_update::Kind::UpdateMessage(_))))
 }
 
 impl<S: ServerStorage> MessageServer<S> {
