@@ -4,18 +4,80 @@
 //! 待处理更新与持久化请求数据。所有写入操作均在本方法内立即提交，确保进程重启后可恢复。
 
 use super::migration::MigrationManager;
-use super::storage::{Result, UpdatesStorage};
+use super::storage::{Result, UpdatesStorage, UpdatesWriteBatch};
 use super::types::*;
 use crate::errors::SdkError;
 use crate::lock::Mutex;
 use async_trait::async_trait;
+use futures::FutureExt;
+use parking_lot::{MappedMutexGuard, MutexGuard};
 use rusqlite::{params, OptionalExtension};
-use std::sync::Arc;
 
 /// Native 平台 Updates 存储（rusqlite）
 pub struct RusqliteUpdatesStorage {
-    conn: Arc<Mutex<rusqlite::Connection>>,
+    conn: ConnectionSlot,
     app_id: i64,
+}
+
+/// Holds a connection or lends ownership to a transaction-scoped store while the outer lock is held.
+struct ConnectionSlot(Mutex<Option<rusqlite::Connection>>);
+
+impl ConnectionSlot {
+    /// Borrows a live connection for a single storage operation.
+    fn lock(&self) -> MappedMutexGuard<'_, rusqlite::Connection> {
+        MutexGuard::map(self.0.lock(), |slot| {
+            slot.as_mut()
+                .expect("updates connection is present while its slot is locked")
+        })
+    }
+}
+
+/// Keeps unrelated operations out of the transaction and restores the connection on every exit.
+struct BatchTransaction<'a> {
+    slot: MutexGuard<'a, Option<rusqlite::Connection>>,
+    storage: RusqliteUpdatesStorage,
+}
+
+impl<'a> BatchTransaction<'a> {
+    /// Acquires the only connection and begins a write transaction before the first batch read.
+    fn begin(storage: &'a RusqliteUpdatesStorage) -> Result<Self> {
+        let mut slot = storage.conn.0.lock();
+        slot.as_ref()
+            .expect("updates connection is present while its slot is locked")
+            .execute_batch("BEGIN IMMEDIATE")
+            .map_err(sql_err)?;
+        let scoped = RusqliteUpdatesStorage {
+            app_id: storage.app_id,
+            conn: ConnectionSlot(Mutex::new(slot.take())),
+        };
+        Ok(Self {
+            slot,
+            storage: scoped,
+        })
+    }
+
+    /// Publishes all batch writes together.
+    fn commit(self) -> Result<()> {
+        self.storage
+            .conn
+            .lock()
+            .execute_batch("COMMIT")
+            .map_err(sql_err)
+    }
+}
+
+impl Drop for BatchTransaction<'_> {
+    /// Rolls back an open transaction before letting the outer store use its connection again.
+    fn drop(&mut self) {
+        let mut slot = self.storage.conn.0.lock();
+        let conn = slot.take().expect("batch owns the updates connection");
+        if !conn.is_autocommit() {
+            if let Err(error) = conn.execute_batch("ROLLBACK") {
+                tracing::error!(%error, "updates batch rollback failed");
+            }
+        }
+        *self.slot = Some(conn);
+    }
 }
 
 impl RusqliteUpdatesStorage {
@@ -37,7 +99,7 @@ impl RusqliteUpdatesStorage {
             .map_err(|err| SdkError::InternalError(err.to_string()))?;
 
         let storage = Self {
-            conn: Arc::new(Mutex::new(conn)),
+            conn: ConnectionSlot(Mutex::new(Some(conn))),
             app_id,
         };
 
@@ -82,7 +144,7 @@ impl RusqliteUpdatesStorage {
         holes: &[MessageHole],
     ) -> Result<()> {
         let mut conn = self.conn.lock();
-        let tx = conn.transaction().map_err(sql_err)?;
+        let tx = conn.savepoint().map_err(sql_err)?;
         tx.execute(
             "DELETE FROM messages_holes WHERE peer_type = ?1 AND peer_id = ?2 AND app_id = ?3",
             params![peer_type, peer_id, self.app_id],
@@ -155,7 +217,7 @@ impl RusqliteUpdatesStorage {
         holes: &[MediaHole],
     ) -> Result<()> {
         let mut conn = self.conn.lock();
-        let tx = conn.transaction().map_err(sql_err)?;
+        let tx = conn.savepoint().map_err(sql_err)?;
         tx.execute(
             "DELETE FROM media_holes WHERE peer_type = ?1 AND peer_id = ?2 AND media_type = ?3 AND app_id = ?4",
             params![peer_type, peer_id, media_type, self.app_id],
@@ -259,6 +321,24 @@ impl RusqliteUpdatesStorage {
 
 #[async_trait]
 impl UpdatesStorage for RusqliteUpdatesStorage {
+    /// Runs the database-local batch while SQLite holds its write transaction.
+    async fn try_commit_batch(&self, batch: &mut dyn UpdatesWriteBatch) -> Result<bool> {
+        let transaction = BatchTransaction::begin(self)?;
+        // SQLite operations complete synchronously. A pending future would hold the write lock
+        // across an external suspension, so drop it and roll the transaction back.
+        batch
+            .apply(&transaction.storage)
+            .now_or_never()
+            .ok_or_else(|| {
+                SdkError::InternalError(
+                    "SQLite updates batch suspended outside its transaction".into(),
+                )
+            })??;
+        transaction.commit()?;
+        tracing::debug!(app_id = self.app_id, "committed SQLite updates batch");
+        Ok(true)
+    }
+
     fn app_id(&self) -> i64 {
         self.app_id
     }
@@ -466,7 +546,7 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         }
 
         let mut conn = self.conn.lock();
-        let tx = conn.transaction().map_err(sql_err)?;
+        let tx = conn.savepoint().map_err(sql_err)?;
         {
             let mut stmt = tx
                 .prepare(
@@ -591,7 +671,7 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         }
 
         let mut conn = self.conn.lock();
-        let tx = conn.transaction().map_err(sql_err)?;
+        let tx = conn.savepoint().map_err(sql_err)?;
         {
             let mut stmt = tx
                 .prepare("DELETE FROM messages WHERE peer_type = ?1 AND peer_id = ?2 AND message_id = ?3 AND app_id = ?4")
@@ -1034,7 +1114,7 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         }
 
         let mut conn = self.conn.lock();
-        let tx = conn.transaction().map_err(sql_err)?;
+        let tx = conn.savepoint().map_err(sql_err)?;
         {
             let mut stmt = tx
                 .prepare(
@@ -1141,7 +1221,7 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         }
 
         let mut conn = self.conn.lock();
-        let tx = conn.transaction().map_err(sql_err)?;
+        let tx = conn.savepoint().map_err(sql_err)?;
         {
             let mut stmt = tx
                 .prepare(
@@ -1225,7 +1305,7 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         }
 
         let mut conn = self.conn.lock();
-        let tx = conn.transaction().map_err(sql_err)?;
+        let tx = conn.savepoint().map_err(sql_err)?;
         {
             let mut stmt = tx
                 .prepare(
@@ -1338,7 +1418,7 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         }
 
         let mut conn = self.conn.lock();
-        let tx = conn.transaction().map_err(sql_err)?;
+        let tx = conn.savepoint().map_err(sql_err)?;
         {
             let mut stmt = tx
                 .prepare(
@@ -1587,7 +1667,7 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
 
     async fn delete_all_holes(&self, peer_type: i32, peer_id: i64) -> Result<()> {
         let mut conn = self.conn.lock();
-        let tx = conn.transaction().map_err(sql_err)?;
+        let tx = conn.savepoint().map_err(sql_err)?;
         tx.execute(
             "DELETE FROM messages_holes WHERE peer_type = ?1 AND peer_id = ?2 AND app_id = ?3",
             params![peer_type, peer_id, self.app_id],
@@ -1604,7 +1684,7 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
 
     async fn delete_all_holes_global(&self) -> Result<()> {
         let mut conn = self.conn.lock();
-        let tx = conn.transaction().map_err(sql_err)?;
+        let tx = conn.savepoint().map_err(sql_err)?;
         tx.execute(
             "DELETE FROM messages_holes WHERE app_id = ?1",
             params![self.app_id],
@@ -1643,7 +1723,7 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
     // 组6: 清理 + 队列
     async fn cleanup_for_too_long(&self) -> Result<()> {
         let mut conn = self.conn.lock();
-        let tx = conn.transaction().map_err(sql_err)?;
+        let tx = conn.savepoint().map_err(sql_err)?;
         tx.execute(
             "DELETE FROM messages WHERE app_id = ?1",
             params![self.app_id],
@@ -1686,7 +1766,7 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
 
     async fn cleanup_channel_for_too_long(&self, channel_id: i64) -> Result<()> {
         let mut conn = self.conn.lock();
-        let tx = conn.transaction().map_err(sql_err)?;
+        let tx = conn.savepoint().map_err(sql_err)?;
         tx.execute(
             "DELETE FROM channel_pts_state WHERE channel_id = ?1 AND app_id = ?2",
             params![channel_id, self.app_id],
@@ -1749,7 +1829,7 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         up_to_seq: i64,
     ) -> Result<Vec<PendingUpdate>> {
         let mut conn = self.conn.lock();
-        let tx = conn.transaction().map_err(sql_err)?;
+        let tx = conn.savepoint().map_err(sql_err)?;
 
         let mut updates_with_id = Vec::new();
         {
@@ -1958,7 +2038,7 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         let mut stats = UpdatesDataCleanupStats::default();
 
         {
-            let tx = conn.transaction().map_err(sql_err)?;
+            let tx = conn.savepoint().map_err(sql_err)?;
 
             if let Some(days) = max_message_age_days {
                 let cutoff = now_ts.saturating_sub(

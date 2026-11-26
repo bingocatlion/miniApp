@@ -3,7 +3,7 @@
 //! 对应需求文档 §2.2.8.1 applySingleUpdate / §2.2.8.2 applyTypedUpdate /
 //! §2.2.8.3 applyRealtimeUpdate / §2.2.9 applyDifferenceData
 
-use super::storage::UpdatesStorage;
+use super::storage::{UpdatesStorage, UpdatesWriteBatch};
 use super::types::*;
 use crate::errors::SdkError;
 use im_protocol::protocol::{
@@ -3330,6 +3330,50 @@ pub async fn apply_difference_data_with_report(
 ) -> std::result::Result<DifferenceApplyReport, SdkError> {
     apply_difference_data_with_context_and_report(storage, diff, DifferenceApplyContext::default())
         .await
+}
+
+/// One difference page and the position covered by its local writes.
+struct DifferencePageBatch<'a> {
+    difference: &'a UpdatesDifference,
+    context: DifferenceApplyContext,
+    cursor: &'a LocalUpdatesState,
+    report: Option<DifferenceApplyReport>,
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
+#[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
+impl UpdatesWriteBatch for DifferencePageBatch<'_> {
+    /// Applies the page and saves its cursor in the transaction provided by the storage backend.
+    async fn apply(&mut self, storage: &dyn UpdatesStorage) -> Result<(), SdkError> {
+        let report =
+            apply_difference_data_with_context_and_report(storage, self.difference, self.context)
+                .await?;
+        storage.save_updates_state(self.cursor).await?;
+        self.report = Some(report);
+        Ok(())
+    }
+}
+
+/// Returns the page's events only after its writes and cursor have been committed together.
+pub(super) async fn try_apply_difference_page_atomically(
+    storage: &dyn UpdatesStorage,
+    difference: &UpdatesDifference,
+    context: DifferenceApplyContext,
+    cursor: &LocalUpdatesState,
+) -> Result<Option<DifferenceApplyReport>, SdkError> {
+    let mut batch = DifferencePageBatch {
+        difference,
+        context,
+        cursor,
+        report: None,
+    };
+    if !storage.try_commit_batch(&mut batch).await? {
+        return Ok(None);
+    }
+    let report = batch.report.ok_or_else(|| {
+        SdkError::InternalError("storage committed a difference page without applying it".into())
+    })?;
+    Ok(Some(report))
 }
 
 /// 处理 getDifference 响应并按账号上下文归一化本地私聊会话。

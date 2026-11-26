@@ -3,12 +3,12 @@
 //! 默认维护一份内存态用于高频读写；启用 `sqlite` feature 时，
 //! 每次写操作都会将内存快照持久化到 sqlite-wasm-rs。
 
-use super::storage::{Result, UpdatesStorage};
+use super::storage::{Result, UpdatesStorage, UpdatesWriteBatch};
 use super::types::*;
-#[cfg(feature = "sqlite")]
 use crate::errors::SdkError;
 use crate::lock::Mutex;
 use async_trait::async_trait;
+use futures::FutureExt;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -32,7 +32,7 @@ pub struct WasmUpdatesStorage {
     app_id: i64,
     state: Arc<Mutex<WasmStorageState>>,
     #[cfg(feature = "sqlite")]
-    db: Arc<Mutex<WasmDbHandle>>,
+    db: Option<Arc<Mutex<WasmDbHandle>>>,
 }
 
 #[derive(Default, Clone, Serialize, Deserialize)]
@@ -185,7 +185,7 @@ impl WasmUpdatesStorage {
                 _db_name: scoped_db_name,
                 app_id,
                 state: Arc::new(Mutex::new(restored_state)),
-                db: Arc::new(Mutex::new(handle)),
+                db: Some(Arc::new(Mutex::new(handle))),
             });
         }
 
@@ -273,12 +273,6 @@ impl WasmUpdatesStorage {
             }
         }
         result
-    }
-
-    #[cfg(feature = "sqlite")]
-    fn with_db<T>(&self, f: impl FnOnce(SqliteDb) -> Result<T>) -> Result<T> {
-        let guard = self.db.lock();
-        f(guard.db)
     }
 
     #[cfg(feature = "sqlite")]
@@ -465,16 +459,14 @@ impl WasmUpdatesStorage {
         result
     }
 
+    /// Writes a durable snapshot when the store has a backing database.
     fn persist_locked(&self, state: &WasmStorageState) -> Result<()> {
         #[cfg(feature = "sqlite")]
-        {
-            return self.with_db(|db| Self::persist_state_snapshot(db, state));
+        if let Some(db) = &self.db {
+            return Self::persist_state_snapshot(db.lock().db, state);
         }
-        #[cfg(not(feature = "sqlite"))]
-        {
-            let _ = state;
-            Ok(())
-        }
+        let _ = state;
+        Ok(())
     }
 
     fn state_size_bytes(&self, state: &WasmStorageState) -> u64 {
@@ -492,6 +484,28 @@ impl WasmUpdatesStorage {
 
 #[async_trait(?Send)]
 impl UpdatesStorage for WasmUpdatesStorage {
+    /// Stages changes in a private snapshot, saves it once and then publishes the new state.
+    async fn try_commit_batch(&self, batch: &mut dyn UpdatesWriteBatch) -> Result<bool> {
+        let mut state = self.state.lock();
+        let staged = Self {
+            _db_name: self._db_name.clone(),
+            app_id: self.app_id,
+            state: Arc::new(Mutex::new(state.clone())),
+            #[cfg(feature = "sqlite")]
+            db: None,
+        };
+        batch.apply(&staged).now_or_never().ok_or_else(|| {
+            SdkError::InternalError(
+                "WASM updates batch suspended before committing its snapshot".into(),
+            )
+        })??;
+        let next = std::mem::take(&mut *staged.state.lock());
+        self.persist_locked(&next)?;
+        *state = next;
+        tracing::debug!(app_id = self.app_id, "committed WASM updates batch");
+        Ok(true)
+    }
+
     fn app_id(&self) -> i64 {
         self.app_id
     }

@@ -9,6 +9,14 @@ use async_trait::async_trait;
 
 pub type Result<T> = std::result::Result<T, SdkError>;
 
+/// Storage-only operations performed against one transaction's view of the updates store.
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+pub trait UpdatesWriteBatch: Send {
+    /// Applies reads and writes inside the transaction without RPCs or external effects.
+    async fn apply(&mut self, storage: &dyn UpdatesStorage) -> Result<()>;
+}
+
 /// Updates 专用本地存储 trait
 ///
 /// 约 50 个方法，分为 7 个逻辑分组。
@@ -16,6 +24,11 @@ pub type Result<T> = std::result::Result<T, SdkError>;
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 pub trait UpdatesStorage: Send + Sync {
+    /// Runs and commits a batch atomically. Unsupported backends return `false` without applying it.
+    async fn try_commit_batch(&self, _batch: &mut dyn UpdatesWriteBatch) -> Result<bool> {
+        Ok(false)
+    }
+
     /// 当前存储实例绑定的 app_id 隔离域。
     ///
     /// 默认值保留历史测试 stub 的行为；生产存储实现必须覆盖为配置中的

@@ -148,6 +148,8 @@ cargo test --locked -p mp-sdk-core --features im --lib \
 
 SDK 的 `UpdatesStorage::get_updates_state` 与 `save_updates_state` 使用 `LocalUpdatesState`，其账号 `pts`、`qts`、`date`、`seq` 均为 `i64`。`UpdatesSyncManager::initialize` 从存储直接恢复这四个值。例如 QTS `9007199254740993` 保留精确值。旧版 `updates.getDifference` 的 `pts`、`qts`、`date` 字段使用协议规定的 32 位范围，`seq` 字段保留全部 64 位。SQLite 使用原 `INTEGER` 列，redb 旧记录及 WASM SQLite 旧快照在打开时兼容读取。
 
+原生 SQLite 和 WASM 的普通账号差量通过存储批次写入消息、会话、已关闭的缺口及页尾游标。批次内复用现有差量应用器。原生 SQLite 使用写事务及嵌套保存点。WASM 先应用到私有快照，再一次保存并发布。若 PTS 2 写入失败，消息仍不可见，下一次请求仍从 PTS 1 开始。成功提交后，SDK 才推进内存游标并通知监听器。
+
 WebSocket 推送桥使用 `PushNotification.app_id` 选择宿主，缺省值沿用 `server.default_app_id`。例如账号 42 在两个宿主使用同一设备时，宿主 9 的 `PtsUpdate` 只广播到宿主 9 的该账号连接。设备定向事件还匹配设备号。各连接通过自己的推送闸门接收帧，同一宿主同一设备的合格连接共享一个可由 `messages.msgsAck` 确认的投递 ID。
 
 ## 6. 内容审核钩子

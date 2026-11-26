@@ -112,3 +112,4 @@
 | 2026-11-26 | BF-20261126-36 | 受限角色的会话列表看不到已发送私聊 | IM 会话快照与消息读取 | 会话和顶部消息查询在未设置租户的连接上执行，旧消息回退沿用默认宿主 | 非默认宿主的受限角色发送、列表顶部消息、指定文件夹和无快照的旧数据 | [详情](docs/bugfix/BugFix-20261126-im-dialog-list-tenant-scope.md) |
 | 2026-11-26 | BF-20261126-37 | 差量提交后迟到的明文欢迎推送触发重复补拉 | SDK 消息同步 | 检查包序列前没有过滤已覆盖的消息，零序列容器沿用普通序列检查 | SQLite 验证请求携带已存 SEQ、迟到重放、混合包和单独推进 SEQ | [详情](docs/bugfix/BugFix-20261126-sdk-welcome-pts-replay.md) |
 | 2026-11-26 | BF-20261126-38 | SDK 无法读取超过 32 位的账号同步位置 | SDK 更新存储与恢复 | SQLite 读取和 SDK 恢复模型使用 i32，直接扩大 bincode 字段会破坏旧缓存读取 | 原生 SQLite 重启、redb 旧记录升级、WASM SQLite 快照迁移 | [详情](docs/bugfix/BugFix-20261126-sdk-account-sync-width.md) |
+| 2026-11-26 | BF-20261126-39 | 游标写入失败后差量消息已入库 | SDK 差量同步 | 消息、会话和账号游标分开提交 | 原生与 WASM SQLite 故障注入，验证回滚、重开和同页重试 | [详情](docs/bugfix/BugFix-20261126-sdk-difference-atomic-commit.md) |

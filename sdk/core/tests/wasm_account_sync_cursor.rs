@@ -1,9 +1,17 @@
 #![cfg(all(target_arch = "wasm32", feature = "im", feature = "sqlite"))]
 
+use im_protocol::protocol::{
+    peer, uk_message, updates_difference, updates_state, ApiMethodId, MessageCtor, Peer,
+    PeerUserCtor, UkMessage, UpdatesDifference, UpdatesDifferenceCtor,
+    UpdatesGetDifferenceResponse, UpdatesState, UpdatesStateCtor,
+};
+use mp_sdk_core::group_channel_session::SessionRpcTransport;
 use mp_sdk_core::updates::wasm_storage::WasmUpdatesStorage;
-use mp_sdk_core::updates::{LocalUpdatesState, UpdatesStorage};
+use mp_sdk_core::updates::{LocalUpdatesState, UpdatesConfig, UpdatesStorage, UpdatesSyncManager};
+use prost::Message;
 use sqlite_wasm_rs as sqlite;
 use std::ffi::CString;
+use std::sync::Arc;
 use wasm_bindgen_test::wasm_bindgen_test;
 
 struct LegacyDb(*mut sqlite::sqlite3);
@@ -15,8 +23,8 @@ impl Drop for LegacyDb {
     }
 }
 
-/// Seeds the previous WASM SQLite table using its original bincode layout.
-fn seed_legacy_snapshot(name: &str) -> LegacyDb {
+/// Opens a fixture connection to the same database as the SDK.
+fn open_fixture_db(name: &str) -> LegacyDb {
     let name = CString::new(name).unwrap();
     let mut db = LegacyDb(std::ptr::null_mut());
     assert_eq!(
@@ -30,6 +38,29 @@ fn seed_legacy_snapshot(name: &str) -> LegacyDb {
         },
         sqlite::SQLITE_OK,
     );
+    db
+}
+
+/// Executes fixture SQL on a separate connection.
+fn execute_sql(db: &LegacyDb, sql: &str) {
+    let sql = CString::new(sql).unwrap();
+    assert_eq!(
+        unsafe {
+            sqlite::sqlite3_exec(
+                db.0,
+                sql.as_ptr(),
+                None,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        },
+        sqlite::SQLITE_OK,
+    );
+}
+
+/// Seeds the previous WASM SQLite table using its original bincode layout.
+fn seed_legacy_snapshot(name: &str) -> LegacyDb {
+    let db = open_fixture_db(name);
     let cursor = (0_i64, 11_i32, 12_i32, 13_i32, 14_i32);
     let channel_pts = [(301_i64, 77_i32)]
         .into_iter()
@@ -45,29 +76,132 @@ fn seed_legacy_snapshot(name: &str) -> LegacyDb {
         Option::<i64>::None,
     ))
     .unwrap();
-    let sql = CString::new(format!(
-        "CREATE TABLE wasm_updates_snapshot (
+    execute_sql(
+        &db,
+        &format!(
+            "CREATE TABLE wasm_updates_snapshot (
            id INTEGER PRIMARY KEY CHECK (id = 1),
            state_blob BLOB NOT NULL,
            updated_at INTEGER NOT NULL DEFAULT 0
          );
          INSERT INTO wasm_updates_snapshot (id, state_blob) VALUES (1, X'{}');",
-        hex::encode(blob)
-    ))
-    .unwrap();
-    assert_eq!(
-        unsafe {
-            sqlite::sqlite3_exec(
-                db.0,
-                sql.as_ptr(),
-                None,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            )
-        },
-        sqlite::SQLITE_OK,
+            hex::encode(blob)
+        ),
     );
     db
+}
+
+/// Provides an identical plaintext page to the initial difference and its retry.
+struct PlainDifferenceRpc(Vec<u8>);
+
+#[async_trait::async_trait(?Send)]
+impl SessionRpcTransport for PlainDifferenceRpc {
+    /// This test only uses the request-response difference method.
+    async fn call(&self, _method_id: i32, _payload: Vec<u8>) -> mp_sdk_core::errors::Result<i64> {
+        unreachable!("plain difference must use request-response RPC");
+    }
+
+    /// Delivers the fixture page to the real updates manager.
+    async fn call_with_response(
+        &self,
+        method_id: i32,
+        _payload: Vec<u8>,
+    ) -> mp_sdk_core::errors::Result<Vec<u8>> {
+        assert_eq!(method_id, ApiMethodId::ApiUpdatesGetdifference as i32);
+        Ok(self.0.clone())
+    }
+}
+
+/// Creates a normal account-difference response with a single incoming message.
+fn plain_difference_page() -> Vec<u8> {
+    let peer = Peer {
+        kind: Some(peer::Kind::PeerUser(PeerUserCtor {
+            user_id: 8801,
+            ..Default::default()
+        })),
+    };
+    UpdatesGetDifferenceResponse {
+        result: Some(UpdatesDifference {
+            kind: Some(updates_difference::Kind::UpdatesDifference(
+                UpdatesDifferenceCtor {
+                    new_messages: vec![UkMessage {
+                        kind: Some(uk_message::Kind::Message(MessageCtor {
+                            id: 601,
+                            from_id: Some(peer.clone()),
+                            peer_id: Some(peer),
+                            message: "welcome".into(),
+                            date: 123,
+                            ..Default::default()
+                        })),
+                    }],
+                    state: Some(UpdatesState {
+                        kind: Some(updates_state::Kind::UpdatesState(UpdatesStateCtor {
+                            pts: 2,
+                            date: 123,
+                            seq: 7,
+                            ..Default::default()
+                        })),
+                    }),
+                    ..Default::default()
+                },
+            )),
+        }),
+        ..Default::default()
+    }
+    .encode_to_vec()
+}
+
+/// Rejects the snapshot with the new PTS and verifies memory and disk remain at the previous page.
+#[wasm_bindgen_test]
+async fn should_rollback_a_wasm_plain_difference_when_snapshot_write_fails() {
+    let name = "mp-wasm-plain-difference-test.db";
+    let control = open_fixture_db(name);
+    let storage = Arc::new(WasmUpdatesStorage::open_sync(name).unwrap());
+    storage
+        .save_updates_state(&LocalUpdatesState {
+            pts: 1,
+            date: 122,
+            seq: 6,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let manager = UpdatesSyncManager::new(
+        storage.clone(),
+        Arc::new(PlainDifferenceRpc(plain_difference_page())),
+        UpdatesConfig {
+            reconnect_get_difference: false,
+            ..Default::default()
+        },
+    );
+    manager.initialize().await.unwrap();
+    execute_sql(
+        &control,
+        "CREATE TRIGGER reject_cursor BEFORE UPDATE ON wasm_updates_snapshot
+         WHEN hex(substr(NEW.state_blob, 9, 8)) = '0200000000000000'
+         BEGIN SELECT RAISE(ABORT, 'injected snapshot failure'); END;",
+    );
+
+    let error = manager.trigger_get_difference().await.unwrap_err();
+    assert!(
+        error.to_string().contains("injected snapshot failure"),
+        "{error}"
+    );
+    assert_eq!(manager.state_snapshot().pts, 1);
+    assert_eq!(storage.get_updates_state().await.unwrap().pts, 1);
+    assert!(!storage.message_exists(1, 8801, 601).await.unwrap());
+    let reopened = WasmUpdatesStorage::open_sync(name).unwrap();
+    assert_eq!(reopened.get_updates_state().await.unwrap().pts, 1);
+    assert!(!reopened.message_exists(1, 8801, 601).await.unwrap());
+    drop(reopened);
+
+    execute_sql(&control, "DROP TRIGGER reject_cursor");
+    manager.trigger_get_difference().await.unwrap();
+    let reopened = WasmUpdatesStorage::open_sync(name).unwrap();
+    assert_eq!(reopened.get_updates_state().await.unwrap().pts, 2);
+    assert!(reopened.message_exists(1, 8801, 601).await.unwrap());
+    let dialog = reopened.get_dialog(1, 8801).await.unwrap().unwrap();
+    assert_eq!((dialog.top_message, dialog.unread_count), (601, 1));
 }
 
 /// The upgraded account cursor and the surrounding legacy snapshot can both be reopened.

@@ -482,18 +482,29 @@ impl UpdatesSyncManager {
                     rebuilt_from_too_long = true;
                 }
 
-                let apply_report = update_applier::apply_difference_data_with_context_and_report(
-                    self.storage.as_ref(),
-                    &difference,
-                    update_applier::DifferenceApplyContext {
-                        current_user_id: self.config.current_user_id,
-                    },
-                )
-                .await?;
+                let context = update_applier::DifferenceApplyContext {
+                    current_user_id: self.config.current_user_id,
+                };
+                let confirmable_updates = collect_confirmable_qts_updates_from_difference(&difference);
+                let committed = if !difference_too_long && confirmable_updates.is_empty() {
+                    update_applier::try_apply_difference_page_atomically(
+                        self.storage.as_ref(),
+                        &difference,
+                        context,
+                        &self.account_state_for_storage(next_state_machine.state()),
+                    ).await?
+                } else {
+                    None
+                };
+                let cursor_saved = committed.is_some();
+                let apply_report = match committed {
+                    Some(report) => report,
+                    None => update_applier::apply_difference_data_with_context_and_report(
+                        self.storage.as_ref(), &difference, context,
+                    ).await?,
+                };
                 let storage_events = apply_report.events;
-                for update in collect_confirmable_qts_updates_from_difference(&difference) {
-
-
+                for update in confirmable_updates {
                     self.confirm_qts_for_applied_update(update).await?;
                 }
                 {
@@ -520,7 +531,9 @@ impl UpdatesSyncManager {
                     self.emit_update(event);
                 }
 
-                self.persist_state().await?;
+                if !cursor_saved {
+                    self.persist_state().await?;
+                }
                 debug!(
                     iterations,
                     emitted_events, "difference data applied to storage"
@@ -839,14 +852,19 @@ impl UpdatesSyncManager {
     async fn persist_state(&self) -> std::result::Result<(), SdkError> {
         let snapshot = self.state_machine.lock().state();
         self.storage
-            .save_updates_state(&LocalUpdatesState {
-                app_id: 0,
-                pts: snapshot.pts,
-                qts: snapshot.qts,
-                date: snapshot.date,
-                seq: snapshot.seq,
-            })
+            .save_updates_state(&self.account_state_for_storage(snapshot))
             .await
+    }
+
+    /// Converts the runtime account cursor into the local store's application scope.
+    fn account_state_for_storage(&self, snapshot: UpdatesStateSnapshot) -> LocalUpdatesState {
+        LocalUpdatesState {
+            app_id: self.storage.app_id(),
+            pts: snapshot.pts,
+            qts: snapshot.qts,
+            date: snapshot.date,
+            seq: snapshot.seq,
+        }
     }
 
     /// 通知所有侦听器
@@ -2618,6 +2636,70 @@ mod tests {
             (i32::MAX, i32::MAX, i32::MAX, saved.seq)
         );
         assert!(legacy_request.from_state.is_none());
+    }
+
+    /// A failed cursor write rolls back the entire incoming plain message application.
+    #[tokio::test]
+    async fn should_rollback_a_plain_difference_when_its_cursor_cannot_be_saved() {
+        let dir = tempdir().unwrap();
+        let db = dir.path().join("updates.db");
+        let storage = Arc::new(RusqliteUpdatesStorage::open(db.to_str().unwrap()).unwrap());
+        storage
+            .save_updates_state(&LocalUpdatesState {
+                pts: 1,
+                seq: 6,
+                date: 122,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        storage.create_first_holes(1, 8801, 602).await.unwrap();
+        let page = encode_difference_response_with_message(8801, 601, "welcome", 2, 0, 123, 7);
+        let rpc = Arc::new(MockRpcTransport::with_responses(vec![page.clone(), page]));
+        let config = UpdatesConfig {
+            reconnect_get_difference: false,
+            ..Default::default()
+        };
+        let manager = UpdatesSyncManager::new(storage.clone(), rpc.clone(), config);
+        manager.initialize().await.unwrap();
+        let listener = Arc::new(RecordingListener::default());
+        manager.register_listener(listener.clone());
+        let control = rusqlite::Connection::open(&db).unwrap();
+        control
+            .execute_batch(
+                "CREATE TRIGGER reject_cursor BEFORE UPDATE ON updates_state
+             WHEN NEW.pts = 2 BEGIN SELECT RAISE(ABORT, 'injected cursor failure'); END;",
+            )
+            .unwrap();
+
+        let err = manager.trigger_get_difference().await.unwrap_err();
+        assert!(err.to_string().contains("injected cursor failure"), "{err}");
+        assert!(!storage.message_exists(1, 8801, 601).await.unwrap());
+        assert!(storage.get_dialog(1, 8801).await.unwrap().is_none());
+        assert_eq!(storage.get_holes(1, 8801).await.unwrap()[0].hole_end, 601);
+        assert_eq!(storage.get_updates_state().await.unwrap().pts, 1);
+        assert_eq!(manager.state_snapshot().pts, 1);
+        assert!(listener.updates.lock().unwrap().is_empty());
+
+        control.execute_batch("DROP TRIGGER reject_cursor").unwrap();
+        manager.trigger_get_difference().await.unwrap();
+        assert!(storage.message_exists(1, 8801, 601).await.unwrap());
+        assert_eq!(storage.get_updates_state().await.unwrap().pts, 2);
+        assert_eq!(manager.state_snapshot().pts, 2);
+        let dialog = storage.get_dialog(1, 8801).await.unwrap().unwrap();
+        assert_eq!((dialog.top_message, dialog.unread_count), (601, 1));
+        assert_eq!(storage.get_holes(1, 8801).await.unwrap()[0].hole_end, 600);
+        let announced = listener
+            .updates
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|event| matches!(event, SdkUpdate::NewMessage { .. }))
+            .count();
+        assert_eq!(announced, 1);
+        let requests = rpc.method_payloads(ApiMethodId::ApiUpdatesGetdifference as i32);
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[0], requests[1]);
     }
 
     #[tokio::test]
