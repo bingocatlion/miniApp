@@ -1579,6 +1579,7 @@ fn messages_read_history_records_update() {
     let req = MessagesReadHistoryRequest {
         peer: Some(make_input_peer_user(1234)),
         max_id: 88,
+        ..Default::default()
     };
 
     let response = handler
@@ -1665,6 +1666,7 @@ fn messages_read_history_recomputes_remaining_unread_from_messages() {
     let req = MessagesReadHistoryRequest {
         peer: Some(make_input_peer_user(peer_id)),
         max_id: 88,
+        ..Default::default()
     };
 
     let response = handler
@@ -1762,6 +1764,7 @@ fn messages_read_history_unread_recompute_p95_under_100ms_contract() {
         let req = MessagesReadHistoryRequest {
             peer: Some(make_input_peer_user(peer_id)),
             max_id,
+            ..Default::default()
         };
 
         let started = Instant::now();
@@ -1834,6 +1837,7 @@ fn messages_read_history_uses_app_scoped_pts_after_existing_messages() {
     let req = MessagesReadHistoryRequest {
         peer: Some(make_input_peer_user(peer_id)),
         max_id: 16,
+        ..Default::default()
     };
 
     let response = handler
@@ -1895,6 +1899,7 @@ fn messages_read_history_rejects_non_chat_participant() {
     let req = MessagesReadHistoryRequest {
         peer: Some(make_input_peer_chat(chat_id)),
         max_id: 77,
+        ..Default::default()
     };
 
     let err = handler
@@ -1947,6 +1952,7 @@ fn messages_read_history_is_idempotent_for_repeated_max_id() {
     let req = MessagesReadHistoryRequest {
         peer: Some(make_input_peer_user(1234)),
         max_id: 88,
+        ..Default::default()
     };
 
     let first_response = handler

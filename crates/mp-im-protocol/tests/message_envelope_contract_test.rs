@@ -220,6 +220,131 @@ fn envelope_v2_history_preserves_the_legacy_peer_and_result() {
     field(response, "e2ee_from_conv_seq", 14, Type::Int64);
 }
 
+/// Locks the private read coordinates to the additive Wire2 field numbers.
+#[test]
+fn envelope_v2_read_history_preserves_legacy_coordinates() {
+    let schema = FileDescriptorSet::decode(SCHEMA).unwrap();
+    let methods = proto_enum(&schema, "ApiMethodId");
+    assert_eq!(
+        methods
+            .value
+            .iter()
+            .find(|value| value.name() == "API_MESSAGES_READHISTORY")
+            .map(|value| value.number()),
+        Some(238054714),
+    );
+    let request = message(&schema, "MessagesReadHistoryRequest");
+    assert_eq!(
+        field(request, "peer", 1, Type::Message).type_name(),
+        ".im.protocol.InputPeer"
+    );
+    field(request, "max_id", 2, Type::Int32);
+    assert_eq!(
+        field(request, "conversation", 10, Type::Message).type_name(),
+        ".im.protocol.ConversationRef"
+    );
+    field(request, "max_conv_seq", 11, Type::Int64);
+    assert_eq!(
+        field(request, "still_unread", 12, Type::Int32).proto3_optional,
+        Some(true)
+    );
+    field(request, "max_hlc", 13, Type::Int64);
+
+    for (name, legacy_max_id, legacy_pts) in [
+        ("UpdateReadHistoryInboxCtor", 4, 6),
+        ("UpdateReadHistoryOutboxCtor", 2, 3),
+    ] {
+        let update = message(&schema, name);
+        field(update, "max_id", legacy_max_id, Type::Int32);
+        field(update, "pts", legacy_pts, Type::Int32);
+        assert_eq!(
+            field(update, "conversation", 10, Type::Message).type_name(),
+            ".im.protocol.ConversationRef"
+        );
+        field(update, "max_conv_seq", 11, Type::Int64);
+        field(update, "max_hlc", 12, Type::Int64);
+    }
+}
+
+/// Confirms compatible bytes and the full-width read coordinates emitted by the generated types.
+#[test]
+fn envelope_v2_read_history_round_trips_both_coordinate_formats() {
+    use mp_im_protocol::protocol::{
+        input_peer, ConversationKind, ConversationRef, InputPeer, InputPeerUserCtor,
+        MessagesReadHistoryRequest, UpdateReadHistoryInboxCtor, UpdateReadHistoryOutboxCtor,
+    };
+
+    #[derive(Clone, PartialEq, Message)]
+    struct LegacyReadHistoryRequest {
+        #[prost(message, optional, tag = "1")]
+        peer: Option<InputPeer>,
+        #[prost(int32, tag = "2")]
+        max_id: i32,
+    }
+
+    let peer = Some(InputPeer {
+        kind: Some(input_peer::Kind::InputPeerUser(InputPeerUserCtor {
+            user_id: 30,
+            ..Default::default()
+        })),
+    });
+    let old = LegacyReadHistoryRequest {
+        peer: peer.clone(),
+        max_id: 50,
+    };
+    let legacy = MessagesReadHistoryRequest {
+        peer,
+        max_id: 50,
+        ..Default::default()
+    };
+    assert_eq!(legacy.encode_to_vec(), old.encode_to_vec());
+    assert_eq!(
+        MessagesReadHistoryRequest::decode(old.encode_to_vec().as_slice()).unwrap(),
+        legacy
+    );
+
+    let conversation = Some(ConversationRef {
+        kind: ConversationKind::Dm as i32,
+        user_lo: 11,
+        user_hi: 30,
+        ..Default::default()
+    });
+    let position = (1_i64 << 53) + 19;
+    let request = MessagesReadHistoryRequest {
+        conversation: conversation.clone(),
+        max_conv_seq: position,
+        still_unread: Some(0),
+        max_hlc: position + 1,
+        ..Default::default()
+    };
+    assert_eq!(
+        MessagesReadHistoryRequest::decode(request.encode_to_vec().as_slice()).unwrap(),
+        request
+    );
+    assert_eq!(
+        LegacyReadHistoryRequest::decode(request.encode_to_vec().as_slice()).unwrap(),
+        LegacyReadHistoryRequest::default()
+    );
+    let inbox = UpdateReadHistoryInboxCtor {
+        conversation: conversation.clone(),
+        max_conv_seq: position,
+        ..Default::default()
+    };
+    let outbox = UpdateReadHistoryOutboxCtor {
+        conversation,
+        max_conv_seq: position,
+        ..Default::default()
+    };
+    assert_eq!(
+        UpdateReadHistoryInboxCtor::decode(inbox.encode_to_vec().as_slice()).unwrap(),
+        inbox
+    );
+    assert_eq!(
+        UpdateReadHistoryOutboxCtor::decode(outbox.encode_to_vec().as_slice()).unwrap(),
+        outbox
+    );
+}
+
 /// Checks both decoding and encoding against bytes produced by the independent protoc compiler.
 #[test]
 fn upstream_envelope_and_legacy_state_bytes_round_trip() {

@@ -1735,6 +1735,10 @@ message MessagesSearchResponse {
 message MessagesReadHistoryRequest {
   InputPeer peer = 1; // 中文说明：字段 peer。
   int32 max_id = 2; // 中文说明：字段 max_id。
+  ConversationRef conversation = 10; // Wire2 canonical conversation.
+  int64 max_conv_seq = 11; // PLAIN read position.
+  optional int32 still_unread = 12; // E2EE caller's local unread total.
+  int64 max_hlc = 13; // E2EE read position.
 }
 
 // 中文说明：MessagesReadHistoryResponse消息。

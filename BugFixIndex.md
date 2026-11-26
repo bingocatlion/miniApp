@@ -149,3 +149,4 @@
 | 2026-11-26 | BF-20261126-73 | Wire2 PLAIN 私聊回复被网关拒绝 | IM 规范发送 | 明文预检拒绝非空关系 | 真实 PG17 在线投递、目标补齐、幂等、缺失目标和 PTS 回滚 | [详情](docs/bugfix/BugFix-20261126-im-envelope-reply-send.md) |
 | 2026-11-27 | BF-20261127-01 | Wire2 规范发送缺少 Rust 账号入口 | IM SDK 账号调用 | 公开 API 仅覆盖已有发送方法，规范发送需手动编码 | 真实 PG17、公开方法、能力协商、批次边界 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-account-send.md) |
 | 2026-11-27 | BF-20261127-02 | Web 规范历史缺少回复计数 | WASM 历史投影 | 绑定未读取已合并的 `reply_count` | Chrome 网络结果、缓存、断线与 TypeScript | [详情](docs/bugfix/BugFix-20261127-wasm-wire2-reply-count.md) |
+| 2026-11-27 | BF-20261127-03 | Wire2 已读回执缺少规范会话位置 | IM 协议与网关 | 已读 RPC 只识别旧版对端和消息 ID | 描述符、双向旧版编码兼容、真实网关混合坐标拒绝 | [详情](docs/bugfix/BugFix-20261127-im-envelope-read-history-wire.md) |

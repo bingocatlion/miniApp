@@ -628,6 +628,7 @@ impl GroupSession {
         let request = MessagesReadHistoryRequest {
             peer: Some(input_peer_chat_with_app_id(self.chat_id, self.app_id)),
             max_id: checked_i32(max_id, "max_id")?,
+            ..Default::default()
         };
         self.send_uk_request(UK_METHOD_MESSAGES_READHISTORY, request)
             .await?;

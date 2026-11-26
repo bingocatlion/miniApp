@@ -14655,6 +14655,9 @@ message UpdateReadHistoryInboxCtor {
   int32 still_unread_count = 5; // 中文说明：字段 still_unread_count。
   int32 pts = 6; // 中文说明：字段 pts。
   int32 pts_count = 7; // 中文说明：字段 pts_count。
+  ConversationRef conversation = 10; // Wire2 canonical conversation.
+  int64 max_conv_seq = 11; // PLAIN read position.
+  int64 max_hlc = 12; // E2EE read position.
 }
 
 // UK: updateReadHistoryOutbox#2f2f21bf = Update
@@ -14664,6 +14667,9 @@ message UpdateReadHistoryOutboxCtor {
   int32 max_id = 2; // 中文说明：字段 max_id。
   int32 pts = 3; // 中文说明：字段 pts。
   int32 pts_count = 4; // 中文说明：字段 pts_count。
+  ConversationRef conversation = 10; // Wire2 canonical conversation.
+  int64 max_conv_seq = 11; // PLAIN read position.
+  int64 max_hlc = 12; // E2EE read position.
 }
 
 // UK: updateWebPage#7f891213 = Update

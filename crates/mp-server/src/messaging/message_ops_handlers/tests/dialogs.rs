@@ -3793,6 +3793,7 @@ fn messages_read_history_updates_dialog_repository_watermark() {
     let req = MessagesReadHistoryRequest {
         peer: Some(make_input_peer_user(1234)),
         max_id: 88,
+        ..Default::default()
     };
 
     handler
@@ -3841,6 +3842,7 @@ fn messages_read_history_does_not_update_other_owner_private_dialog() {
     let req = MessagesReadHistoryRequest {
         peer: Some(make_input_peer_user(99)),
         max_id: 88,
+        ..Default::default()
     };
 
     handler

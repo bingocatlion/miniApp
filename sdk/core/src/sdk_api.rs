@@ -1206,6 +1206,7 @@ impl SdkApi {
             let request = MessagesReadHistoryRequest {
                 peer: Some(self.input_peer_from_coords(peer_type, peer_id)?),
                 max_id: checked_i32(max_message_id, "max_message_id")?,
+                ..Default::default()
             };
             rpc.call(
                 ApiMethodId::ApiMessagesReadhistory as i32,

@@ -492,6 +492,7 @@ mod tests {
                     still_unread_count: 0,
                     pts,
                     pts_count,
+                    ..Default::default()
                 },
             )),
         }

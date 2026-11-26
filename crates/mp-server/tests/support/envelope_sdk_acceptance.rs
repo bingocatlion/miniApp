@@ -11,7 +11,7 @@ use im_protocol::protocol::{
     InputDialogPeer, InputDialogPeerCtor, InputPeer, InputPeerUserCtor, MediaContent, MediaType,
     MessageAnnotations, MessageContent, MessageEnvelope, MessageKey, MessageMedia, MessageRelation,
     MessagesGetDialogsRequest, MessagesGetHistoryRequest, MessagesGetHistoryResponse,
-    MessagesGetPeerDialogsRequest, MessagesReorderPinnedDialogsRequest,
+    MessagesGetPeerDialogsRequest, MessagesReadHistoryRequest, MessagesReorderPinnedDialogsRequest,
     MessagesReorderPinnedDialogsResponse, MessagesSendRequest, MessagesToggleDialogPinRequest,
     MessagesToggleDialogPinResponse, PinnedOrderState, RelationKind, ReplyQuote, TextContent,
     UpdatesGetStateResponse,
@@ -32,7 +32,8 @@ use mp_server::messaging::{
     gateway::{rate_limiter::RateLimitConfig, GatewayAuditLogger, MethodRegistry, RateLimiter},
     message_ops_handlers::{
         MessagesGetDialogsHandler, MessagesGetHistoryHandler, MessagesGetPeerDialogsHandler,
-        MessagesReorderPinnedDialogsHandler, MessagesToggleDialogPinHandler,
+        MessagesReadHistoryHandler, MessagesReorderPinnedDialogsHandler,
+        MessagesToggleDialogPinHandler,
     },
     messages_stub_handlers::register_messages_with_envelope_runtime,
     protocol_server::{ProtocolServer, ProtocolServerConfig},
@@ -542,6 +543,11 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
             Arc::new(DieselContactRepository::new(im_pool.clone())),
             fixture.manager.clone(),
         )));
+        rpc.register_handler(Box::new(MessagesReadHistoryHandler::new_with_manager(
+            dialog_repo.clone(),
+            db.message_repository(),
+            fixture.manager.clone(),
+        )));
         rpc.register_handler(Box::new(
             MessagesReorderPinnedDialogsHandler::new_with_manager(
                 dialog_repo,
@@ -643,6 +649,33 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         .unwrap()
         .unwrap();
     assert_eq!(baseline.pts, initial_pts);
+    let canonical_read = MessagesReadHistoryRequest {
+        peer: Some(super::user_peer(SENDER)),
+        max_id: 1,
+        conversation: Some(ConversationRef {
+            kind: ConversationKind::Dm as i32,
+            user_lo: SENDER,
+            user_hi: RECIPIENT,
+            ..Default::default()
+        }),
+        max_conv_seq: first_conv_seq,
+        ..Default::default()
+    };
+    let error = recipient
+        .rpc
+        .call_with_response(
+            ApiMethodId::ApiMessagesReadhistory as i32,
+            canonical_read.encode_to_vec(),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error, SdkError::Api { code: 501, ref message } if message.ends_with("canonical messages.readHistory not implemented")),
+        "{error:?}"
+    );
+    assert_eq!(fixture.count(&format!(
+        "SELECT counter_value AS n FROM ab_im.pts_counters WHERE partition_key = '{recipient_partition}'"
+    )), initial_pts);
 
     let event = Arc::new(ReceivedMessage::default());
     recipient

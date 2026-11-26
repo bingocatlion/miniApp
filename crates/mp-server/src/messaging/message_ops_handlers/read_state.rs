@@ -183,6 +183,17 @@ impl RpcHandler for MessagesReadHistoryHandler {
         let req = MessagesReadHistoryRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
 
+        if req.conversation.is_some()
+            || req.max_conv_seq != 0
+            || req.still_unread.is_some()
+            || req.max_hlc != 0
+        {
+            return Err(ProtocolError::RpcError {
+                code: 501,
+                message: "canonical messages.readHistory not implemented".into(),
+            });
+        }
+
         let peer_input = req.peer.as_ref().ok_or_else(|| ProtocolError::RpcError {
             code: 400,
             message: "peer is required".to_string(),
@@ -265,6 +276,7 @@ impl RpcHandler for MessagesReadHistoryHandler {
                     still_unread_count,
                     pts,
                     pts_count: 1,
+                    ..Default::default()
                 },
             )),
         };

@@ -9496,6 +9496,7 @@ mod tests {
                             max_id: 91,
                             pts: 26,
                             pts_count: 1,
+                            ..Default::default()
                         },
                     )),
                 },
@@ -9540,6 +9541,7 @@ mod tests {
                             still_unread_count: 5,
                             pts: 32,
                             pts_count: 2,
+                            ..Default::default()
                         },
                     )),
                 },

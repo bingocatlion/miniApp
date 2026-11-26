@@ -6239,6 +6239,7 @@ async fn apply_typed_update_updates_dialog_read_state_for_history_inbox() {
                 still_unread_count: 2,
                 pts: 3,
                 pts_count: 1,
+                ..Default::default()
             },
         )),
     };
@@ -6367,6 +6368,7 @@ async fn apply_typed_update_read_history_inbox_is_idempotent_for_repeated_update
                 still_unread_count: 2,
                 pts: 3,
                 pts_count: 1,
+                ..Default::default()
             },
         )),
     };
@@ -6388,6 +6390,7 @@ async fn apply_typed_update_read_history_outbox_is_idempotent_for_repeated_updat
                 max_id: 89,
                 pts: 4,
                 pts_count: 1,
+                ..Default::default()
             },
         )),
     };
@@ -7421,6 +7424,7 @@ async fn apply_difference_data_recovers_delete_read_and_final_dialog_state() {
                                 still_unread_count: 0,
                                 pts: 22,
                                 pts_count: 1,
+                                ..Default::default()
                             },
                         )),
                     },
