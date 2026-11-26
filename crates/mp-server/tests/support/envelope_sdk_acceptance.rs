@@ -149,6 +149,23 @@ async fn send_text(sdk: &ConnectedSdk, random_id: i64, text: &str) -> i64 {
     result.key.as_ref().unwrap().conv_seq
 }
 
+/// Waits for the gateway's asynchronous write for this authenticated device.
+async fn expect_device_presence(fixture: &Base, scope: &AuthSessionScope, presence: &str) {
+    let query = format!(
+        "SELECT count(*) AS n FROM ab_im.admin_user_devices
+         WHERE tenant_id = '{}' AND app_id = {} AND user_id = {} AND device_id = {}
+           AND status = 'active' AND capabilities::jsonb->>'lifecycle_status' = '{}'",
+        scope.tenant_id, scope.app_id, scope.user_id, scope.device_id, presence,
+    );
+    timeout(Duration::from_secs(4), async {
+        while fixture.count(&query) != 1 {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("expected device presence {presence} in PostgreSQL"));
+}
+
 /// Receives one committed DM live and recovers the next after opening the same device database again.
 #[actix_rt::test]
 async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk() {
@@ -271,6 +288,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
     )
     .await;
     let scope = recipient.rpc.envelope_sync_scope().unwrap();
+    expect_device_presence(&fixture, &recipient_scope, "online").await;
     sender.api.trigger_updates_sync_once().await.unwrap();
     recipient.api.trigger_updates_sync_once().await.unwrap();
     let baseline = recipient
@@ -311,6 +329,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
     );
     recipient.runtime.disconnect().await.unwrap();
     drop(recipient);
+    expect_device_presence(&fixture, &recipient_scope, "offline").await;
 
     let offline_seq = send_text(&sender, 1002, "while disconnected").await;
     assert_eq!(offline_seq, online_seq + 1);
@@ -325,6 +344,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
     )
     .await;
     assert_eq!(reopened.rpc.envelope_sync_scope(), Some(scope.clone()));
+    expect_device_presence(&fixture, &recipient_scope, "online").await;
     assert!(!reopened
         .store
         .message_exists(1, SENDER, offline_seq)

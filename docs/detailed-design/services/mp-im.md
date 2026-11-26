@@ -177,6 +177,8 @@ cargo test --locked -p mp-server --features im --test im_send_atomic_postgres_te
   should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk -- --test-threads=1
 ```
 
+Wire2 连接异步记录设备状态。持久化事务从 `app_id` 查宿主绑定租户并校验认证租户，然后更新 IM 迁移创建的 `ab_im.admin_user_devices`。同一设备连接、断开、重连时，`capabilities.lifecycle_status` 依次为 `online`、`offline`、`online`。受限 `ab_im_app` 使用既有表写权限。设备状态的 `active` 和 `revoked` 仍使用 `status` 字段。
+
 WebSocket 推送桥使用 `PushNotification.app_id` 选择宿主，缺省值沿用 `server.default_app_id`。例如账号 42 在两个宿主使用同一设备时，宿主 9 的 `PtsUpdate` 只广播到宿主 9 的该账号连接。设备定向事件还匹配设备号。各连接通过自己的推送闸门接收帧，同一宿主同一设备的合格连接共享一个可由 `messages.msgsAck` 确认的投递 ID。
 
 ## 6. 内容审核钩子

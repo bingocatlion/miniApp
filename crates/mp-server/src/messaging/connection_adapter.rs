@@ -682,11 +682,15 @@ impl Actor for WsConnectionHandler {
         if let Ok(meta) = self.metadata.try_read() {
             if let Some(protocol_user_id) = meta.protocol_user_id {
                 let device_id = meta.device_id.unwrap_or(0);
-                self.protocol_server.publish_device_offline_event_for_app(
-                    meta.app_id.unwrap_or(0),
-                    protocol_user_id,
-                    device_id,
-                );
+                self.protocol_server
+                    .publish_device_offline_event_with_tenant(
+                        meta.app_id.unwrap_or(0),
+                        protocol_user_id,
+                        device_id,
+                        meta.tenant_id
+                            .as_deref()
+                            .and_then(|value| value.parse().ok()),
+                    );
                 self.connection_manager
                     .unregister_connection_for_user_by_id(protocol_user_id, &connection_id);
             }
@@ -699,10 +703,13 @@ impl Actor for WsConnectionHandler {
                 let meta = metadata.read().await;
                 if let Some(protocol_user_id) = meta.protocol_user_id {
                     let device_id = meta.device_id.unwrap_or(0);
-                    protocol_server.publish_device_offline_event_for_app(
+                    protocol_server.publish_device_offline_event_with_tenant(
                         meta.app_id.unwrap_or(0),
                         protocol_user_id,
                         device_id,
+                        meta.tenant_id
+                            .as_deref()
+                            .and_then(|value| value.parse().ok()),
                     );
                     connection_manager
                         .unregister_connection_for_user_by_id(protocol_user_id, &connection_id);
@@ -1020,10 +1027,11 @@ async fn apply_wire2_identity(
         )
         .with_authorization_session(identity.app_id, auth_session_uuid),
     );
-    cx.protocol_server.publish_device_online_event_for_app(
+    cx.protocol_server.publish_device_online_event_with_tenant(
         identity.app_id,
         protocol_user_id,
         identity.device_id,
+        identity.tenant_id.parse().ok(),
     );
     link.identity = Some(identity.clone());
     cx.addr.do_send(Wire2AuthOutcome {

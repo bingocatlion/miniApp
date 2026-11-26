@@ -310,69 +310,21 @@ impl RpcHandler for GatewayDispatchHandler {
 }
 
 #[cfg(feature = "diesel-backend")]
-fn protocol_device_profiles_create_sql() -> &'static str {
-    #[cfg(feature = "diesel-backend")]
-    {
-        return "CREATE TABLE IF NOT EXISTS admin_user_devices (\
-            app_id BIGINT NOT NULL,\
-            user_id BIGINT NOT NULL,\
-            tenant_id UUID NOT NULL,\
-            device_id BIGINT NOT NULL,\
-            platform VARCHAR(64) NOT NULL,\
-            status VARCHAR(32) NOT NULL DEFAULT 'active',\
-            first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),\
-            last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),\
-            last_ip VARCHAR(128) NULL,\
-            user_agent TEXT NULL,\
-            capabilities TEXT NOT NULL DEFAULT '{}',\
-            revoked_at TIMESTAMPTZ NULL,\
-            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),\
-            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),\
-            PRIMARY KEY (app_id, user_id, device_id)\
-        )";
-    }
-    #[allow(unreachable_code)]
-    ""
-}
-
-#[cfg(feature = "diesel-backend")]
-fn upsert_protocol_device_profile_sql() -> &'static str {
-    #[cfg(feature = "diesel-backend")]
-    {
-        // S4-C08 (P2-IM): status uses the catalog im_device vocabulary (registered/active/revoked,
-        // ck_admin_user_devices_status). The lifecycle event $5 (online/offline) is presence: it lives in
-        // capabilities.lifecycle_status; going online re-activates a revoked device as before.
-        return "INSERT INTO admin_user_devices \
-            (app_id, user_id, tenant_id, device_id, platform, status, capabilities) \
-            SELECT $1, $2, u.tenant_id, $3, $4, 'active', $6 FROM users u WHERE u.id = $2 \
-            ON CONFLICT (app_id, user_id, device_id) DO UPDATE SET \
-            platform = EXCLUDED.platform,\
-            status = CASE WHEN $5::text = 'online' OR admin_user_devices.revoked_at IS NULL THEN 'active' ELSE 'revoked' END,\
-            last_seen_at = NOW(),\
-            capabilities = EXCLUDED.capabilities,\
-            revoked_at = CASE WHEN $5::text = 'online' THEN NULL ELSE admin_user_devices.revoked_at END,\
-            updated_at = NOW()";
-    }
-    #[allow(unreachable_code)]
-    ""
-}
-
-#[cfg(feature = "diesel-backend")]
+/// Records protocol presence in the migrated table using the tenant bound to the host.
 async fn upsert_protocol_device_profile(
     pool: DbPool,
     app_id: i64,
     user_id: i64,
     device_id: i64,
     status: &'static str,
+    authenticated_tenant: Option<Uuid>,
 ) -> Result<(), String> {
     tokio::task::spawn_blocking(move || {
+        use crate::repository::{diesel_impl::TenantTx, RepositoryError};
         use diesel::prelude::*;
-        use diesel::sql_types::{BigInt, Text};
+        use diesel::sql_types::{BigInt, Text, Uuid as SqlUuid};
 
         let mut conn = pool.get().map_err(|err| err.to_string())?;
-        diesel::sql_query(protocol_device_profiles_create_sql())
-            .execute(&mut conn)
-            .map_err(|err| err.to_string())?;
         let capabilities = serde_json::json!({
             "source": "im_protocol_device_lifecycle",
             "app_id": app_id,
@@ -383,15 +335,48 @@ async fn upsert_protocol_device_profile(
             "app_version": env!("CARGO_PKG_VERSION"),
         })
         .to_string();
-        let query = diesel::sql_query(upsert_protocol_device_profile_sql())
+        TenantTx::run_for_app(&mut conn, app_id, |tx, tenant_id| {
+            if authenticated_tenant.is_some_and(|authenticated| authenticated != tenant_id) {
+                return Err(RepositoryError::Validation(
+                    "protocol device tenant does not match the host binding".into(),
+                ));
+            }
+            // Authenticated Wire2 users can come from the host user map. Older callers still
+            // require a legacy user in the same tenant.
+            if authenticated_tenant.is_none() {
+                use crate::schema::users;
+
+                let legacy_user = users::table
+                    .filter(users::id.eq(user_id))
+                    .filter(users::tenant_id.eq(tenant_id));
+                if !diesel::select(diesel::dsl::exists(legacy_user)).get_result::<bool>(tx)? {
+                    return Ok(());
+                }
+            }
+            let written = diesel::sql_query(
+                "INSERT INTO ab_im.admin_user_devices AS device
+                    (app_id, user_id, tenant_id, device_id, platform, status, capabilities)
+                 VALUES ($1, $2, $3, $4, 'im-protocol', 'active', $6)
+                 ON CONFLICT (app_id, user_id, device_id) DO UPDATE SET
+                    platform = EXCLUDED.platform,
+                    status = CASE WHEN $5 = 'online' OR device.revoked_at IS NULL THEN 'active' ELSE 'revoked' END,
+                    last_seen_at = NOW(),
+                    capabilities = EXCLUDED.capabilities,
+                    revoked_at = CASE WHEN $5 = 'online' THEN NULL ELSE device.revoked_at END,
+                    updated_at = NOW()
+                 WHERE device.tenant_id = EXCLUDED.tenant_id",
+            )
             .bind::<BigInt, _>(app_id)
             .bind::<BigInt, _>(user_id)
+            .bind::<SqlUuid, _>(tenant_id)
             .bind::<BigInt, _>(device_id)
-            .bind::<Text, _>("im-protocol")
             .bind::<Text, _>(status)
-            .bind::<Text, _>(capabilities);
-        query.execute(&mut conn).map_err(|err| err.to_string())?;
-        Ok(())
+            .bind::<Text, _>(capabilities)
+            .execute(tx)?;
+            debug!(app_id, user_id, device_id, status, written, "protocol device presence stored");
+            Ok(())
+        })
+        .map_err(|err| err.to_string())
     })
     .await
     .map_err(|err| err.to_string())?
@@ -1421,8 +1406,19 @@ impl ProtocolServer {
 
     /// 发布设备上线事件（使用连接上下文中的 app_id，缺失时回退本地默认 app）。
     pub fn publish_device_online_event_for_app(&self, app_id: i64, user_id: i64, device_id: i64) {
+        self.publish_device_online_event_with_tenant(app_id, user_id, device_id, None);
+    }
+
+    /// Publishes online presence with the tenant verified by the connection's credential.
+    pub(super) fn publish_device_online_event_with_tenant(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        device_id: i64,
+        tenant_id: Option<Uuid>,
+    ) {
         let app_id = normalize_protocol_app_id(app_id);
-        self.record_protocol_device_lifecycle(app_id, user_id, device_id, "online");
+        self.record_protocol_device_lifecycle(app_id, user_id, device_id, "online", tenant_id);
         self.updates_manager
             .publish_device_online_for_app(app_id, user_id, device_id);
     }
@@ -1435,8 +1431,19 @@ impl ProtocolServer {
 
     /// 发布设备离线事件（使用连接上下文中的 app_id，缺失时回退本地默认 app）。
     pub fn publish_device_offline_event_for_app(&self, app_id: i64, user_id: i64, device_id: i64) {
+        self.publish_device_offline_event_with_tenant(app_id, user_id, device_id, None);
+    }
+
+    /// Publishes offline presence using the tenant captured at connection authentication.
+    pub(super) fn publish_device_offline_event_with_tenant(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        device_id: i64,
+        tenant_id: Option<Uuid>,
+    ) {
         let app_id = normalize_protocol_app_id(app_id);
-        self.record_protocol_device_lifecycle(app_id, user_id, device_id, "offline");
+        self.record_protocol_device_lifecycle(app_id, user_id, device_id, "offline", tenant_id);
         self.updates_manager
             .publish_device_offline_for_app(app_id, user_id, device_id);
     }
@@ -1450,7 +1457,7 @@ impl ProtocolServer {
     /// 发布设备登出事件（使用连接上下文中的 app_id，缺失时回退本地默认 app）。
     pub fn publish_device_logout_event_for_app(&self, app_id: i64, user_id: i64, device_id: i64) {
         let app_id = normalize_protocol_app_id(app_id);
-        self.record_protocol_device_lifecycle(app_id, user_id, device_id, "logged_out");
+        self.record_protocol_device_lifecycle(app_id, user_id, device_id, "logged_out", None);
         self.updates_manager
             .publish_device_logout_for_app(app_id, user_id, device_id);
     }
@@ -1472,12 +1479,14 @@ impl ProtocolServer {
     }
 
     #[cfg(feature = "diesel-backend")]
+    /// Writes presence outside the WebSocket actor without holding its metadata or send locks.
     fn record_protocol_device_lifecycle(
         &self,
         app_id: i64,
         user_id: i64,
         device_id: i64,
         status: &'static str,
+        tenant_id: Option<Uuid>,
     ) {
         if app_id <= 0 || user_id <= 0 || device_id <= 0 {
             return;
@@ -1487,7 +1496,8 @@ impl ProtocolServer {
         };
         tokio::spawn(async move {
             if let Err(err) =
-                upsert_protocol_device_profile(pool, app_id, user_id, device_id, status).await
+                upsert_protocol_device_profile(pool, app_id, user_id, device_id, status, tenant_id)
+                    .await
             {
                 warn!(
                     "record protocol device lifecycle failed: app_id={}, user_id={}, device_id={}, status={}, error={}",
@@ -1498,12 +1508,14 @@ impl ProtocolServer {
     }
 
     #[cfg(not(feature = "diesel-backend"))]
+    /// Leaves persistence disabled when the server has no PostgreSQL backend.
     fn record_protocol_device_lifecycle(
         &self,
         _app_id: i64,
         _user_id: i64,
         _device_id: i64,
         _status: &'static str,
+        _tenant_id: Option<Uuid>,
     ) {
     }
 
