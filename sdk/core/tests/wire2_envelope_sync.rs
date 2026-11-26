@@ -71,6 +71,7 @@ enum FixturePage {
     DeviceInboxLivePush { fail_commit: bool },
     DeviceInboxLiveGap,
     DeviceInboxLiveInFlight,
+    DeviceInboxLiveRetry,
     DeviceInboxLiveReorder,
     DeviceInboxLiveOverflow,
     ProtectedCanonicalDifference,
@@ -468,6 +469,7 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
             | FixturePage::DeviceInboxLivePush { .. }
             | FixturePage::DeviceInboxLiveGap
             | FixturePage::DeviceInboxLiveInFlight
+            | FixturePage::DeviceInboxLiveRetry
             | FixturePage::DeviceInboxLiveReorder
             | FixturePage::DeviceInboxLiveOverflow
             | FixturePage::DialogSnapshot
@@ -706,6 +708,7 @@ async fn serve_ws_with_continuation(
     let mut observed = Some(observed);
     let mut inbox_ack_requests = 0;
     let mut inbox_reads = 0;
+    let mut inbox_read_started = None::<std::time::Instant>;
     let mut difference_requests = 0;
     let mut established_baseline = false;
     let mut last_sync_state = baseline.clone();
@@ -794,6 +797,7 @@ async fn serve_ws_with_continuation(
                     let mut baseline_unavailable = false;
                     let mut inbox_ack = None;
                     let mut inbox_read = None;
+                    let mut inbox_temporary_failure = false;
                     let mut fail_live_recovery = false;
                     let mut response_page = page;
                     let mut response_cursor = baseline.clone();
@@ -941,6 +945,34 @@ async fn serve_ws_with_continuation(
                                     key_counts: None,
                                 }
                             }
+                            FixturePage::DeviceInboxLiveRetry => {
+                                assert!(inbox_reads <= 3);
+                                assert_eq!(
+                                    (inbox_ack_requests, request.after_qts),
+                                    (0, baseline.qts)
+                                );
+                                if let Some(started) = inbox_read_started {
+                                    assert!(
+                                        started.elapsed()
+                                            >= Duration::from_secs((inbox_reads - 1) as u64)
+                                    );
+                                }
+                                if inbox_reads == 3 {
+                                    let (requested, respond) = continuation.as_ref().unwrap();
+                                    requested.notify_one();
+                                    respond.notified().await;
+                                } else {
+                                    inbox_read_started = Some(std::time::Instant::now());
+                                    inbox_temporary_failure = true;
+                                }
+                                MessagesGetInboxResponse {
+                                    entries: vec![fixture_device_update(baseline.qts + 2)],
+                                    covered_qts: baseline.qts + 2,
+                                    head_qts: baseline.qts + 2,
+                                    has_more: false,
+                                    key_counts: None,
+                                }
+                            }
                             _ => panic!("unexpected inbox read"),
                         });
                     } else if method_id == ApiMethodId::ApiMessagesAckInbox as i32 {
@@ -952,6 +984,7 @@ async fn serve_ws_with_continuation(
                             FixturePage::DeviceInboxLivePush { .. }
                                 | FixturePage::DeviceInboxLiveGap
                                 | FixturePage::DeviceInboxLiveInFlight
+                                | FixturePage::DeviceInboxLiveRetry
                                 | FixturePage::DeviceInboxLiveReorder
                         ) {
                             baseline.qts
@@ -1021,6 +1054,14 @@ async fn serve_ws_with_continuation(
                                     (2, 0, 1)
                                 );
                                 assert_eq!(ack.max_qts, baseline.qts + 4);
+                                None
+                            }
+                            FixturePage::DeviceInboxLiveRetry => {
+                                assert_eq!(
+                                    (difference_requests, inbox_reads, inbox_ack_requests),
+                                    (1, 3, 1)
+                                );
+                                assert_eq!(ack.max_qts, baseline.qts + 2);
                                 None
                             }
                             _ => panic!("unexpected inbox acknowledgment"),
@@ -1129,6 +1170,12 @@ async fn serve_ws_with_continuation(
                         api_response::Result::Error(ApiError {
                             code: 503,
                             message: "live cursor rollback fixture".into(),
+                            ..Default::default()
+                        })
+                    } else if inbox_temporary_failure {
+                        api_response::Result::Error(ApiError {
+                            code: 503,
+                            message: "IM_ENVELOPE_SYNC_UNAVAILABLE".into(),
                             ..Default::default()
                         })
                     } else if let Some(page) = inbox_read {
@@ -1244,6 +1291,7 @@ async fn serve_ws_with_continuation(
                             FixturePage::DeviceInboxLivePush { .. }
                                 | FixturePage::DeviceInboxLiveGap
                                 | FixturePage::DeviceInboxLiveInFlight
+                                | FixturePage::DeviceInboxLiveRetry
                                 | FixturePage::DeviceInboxLiveReorder
                                 | FixturePage::DeviceInboxLiveOverflow
                         )
@@ -1260,7 +1308,8 @@ async fn serve_ws_with_continuation(
                                 device_inbox_push_update(baseline.qts + 4),
                                 plain_dm_update(baseline.pts + 1),
                             ])],
-                            FixturePage::DeviceInboxLiveInFlight => {
+                            FixturePage::DeviceInboxLiveInFlight
+                            | FixturePage::DeviceInboxLiveRetry => {
                                 vec![account_push(vec![device_inbox_push_update(
                                     baseline.qts + 2,
                                 )])]
@@ -3341,18 +3390,32 @@ async fn check_live_inbox_packets(fail_commit: bool) {
 /// Fills a held device gap with inbox pages while applying the packet's PTS immediately.
 #[tokio::test]
 async fn should_fetch_only_the_wire2_device_inbox_after_a_live_gap() {
-    check_live_wire2_inbox_read(false).await;
+    check_live_wire2_inbox_read(FixturePage::DeviceInboxLiveGap).await;
 }
 
 /// Holds device PUSH while getInbox is in flight and drains the contiguous tail after it ends.
 #[tokio::test]
 async fn should_replay_live_wire2_qts_after_the_in_flight_inbox_read() {
-    check_live_wire2_inbox_read(true).await;
+    check_live_wire2_inbox_read(FixturePage::DeviceInboxLiveInFlight).await;
+}
+
+/// Retries a temporary inbox failure from the same committed QTS after the configured delay.
+#[tokio::test]
+async fn should_retry_a_transient_wire2_device_inbox_read() {
+    check_live_wire2_inbox_read(FixturePage::DeviceInboxLiveRetry).await;
 }
 
 /// Checks the local positions before and after the device page is released.
-async fn check_live_wire2_inbox_read(in_flight_push: bool) {
+async fn check_live_wire2_inbox_read(page: FixturePage) {
     let baseline = wide_baseline();
+    let qts_delta = match page {
+        FixturePage::DeviceInboxLiveGap => 4,
+        FixturePage::DeviceInboxLiveInFlight => 3,
+        FixturePage::DeviceInboxLiveRetry => 2,
+        _ => unreachable!("expected a live inbox fixture"),
+    };
+    let applies_pts = !matches!(page, FixturePage::DeviceInboxLiveRetry);
+    let pts = baseline.pts + i64::from(applies_pts);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}", listener.local_addr().unwrap());
     let (tx, first_difference) = oneshot::channel();
@@ -3361,11 +3424,7 @@ async fn check_live_wire2_inbox_read(in_flight_push: bool) {
     let server = tokio::spawn(serve_ws_with_continuation(
         listener,
         true,
-        if in_flight_push {
-            FixturePage::DeviceInboxLiveInFlight
-        } else {
-            FixturePage::DeviceInboxLiveGap
-        },
+        page,
         baseline.clone(),
         tx,
         Some((inbox_requested.clone(), advance_fixture.clone())),
@@ -3380,8 +3439,9 @@ async fn check_live_wire2_inbox_read(in_flight_push: bool) {
         &UpdatesConfig {
             gap_wait_timeout_ms: 120,
             max_difference_recursion: 1,
-            qts_confirm_batch_size: if in_flight_push { 3 } else { 4 },
+            qts_confirm_batch_size: qts_delta as usize,
             qts_confirm_interval_secs: 10,
+            get_difference_retry_delays_secs: vec![1, 2],
             ..Default::default()
         },
     )
@@ -3395,32 +3455,46 @@ async fn check_live_wire2_inbox_read(in_flight_push: bool) {
     let pushed_at = std::time::Instant::now();
     advance_fixture.notify_one();
 
-    tokio::time::timeout(Duration::from_secs(3), inbox_requested.notified())
-        .await
-        .expect("a live device gap must request messages.getInbox");
-    assert!(pushed_at.elapsed() >= Duration::from_millis(120));
-    tokio::time::timeout(Duration::from_secs(2), async {
-        loop {
-            if storage
-                .message_exists(1, 3301, WIDE_CONVERSATION_SEQ)
-                .await
-                .unwrap()
-            {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(15)).await;
-        }
-    })
+    let read_timeout = if applies_pts { 3 } else { 6 };
+    tokio::time::timeout(
+        Duration::from_secs(read_timeout),
+        inbox_requested.notified(),
+    )
     .await
-    .expect("a live device read must allow the packet's PTS to commit");
+    .expect("a live device gap must request messages.getInbox");
+    assert!(pushed_at.elapsed() >= Duration::from_millis(120));
+    if applies_pts {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                if storage
+                    .message_exists(1, 3301, WIDE_CONVERSATION_SEQ)
+                    .await
+                    .unwrap()
+                {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(15)).await;
+            }
+        })
+        .await
+        .expect("a live device read must allow the packet's PTS to commit");
+    }
     let pending = storage
         .get_envelope_sync_state(&scope)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!((pending.pts, pending.qts), (baseline.pts + 1, baseline.qts));
+    assert_eq!((pending.pts, pending.qts), (pts, baseline.qts));
+    assert_eq!(
+        storage
+            .get_envelope_acked_qts(&scope)
+            .await
+            .unwrap()
+            .unwrap_or(baseline.qts),
+        baseline.qts
+    );
     advance_fixture.notify_one();
-    let qts = baseline.qts + if in_flight_push { 3 } else { 4 };
+    let qts = baseline.qts + qts_delta;
     tokio::time::timeout(Duration::from_secs(3), async {
         loop {
             if storage.get_envelope_acked_qts(&scope).await.unwrap() == Some(qts) {
@@ -3436,7 +3510,7 @@ async fn check_live_wire2_inbox_read(in_flight_push: bool) {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!((committed.pts, committed.qts), (baseline.pts + 1, qts));
+    assert_eq!((committed.pts, committed.qts), (pts, qts));
     runtime.disconnect().await.unwrap();
     server.abort();
 }

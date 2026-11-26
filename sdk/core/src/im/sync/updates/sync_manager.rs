@@ -178,6 +178,7 @@ struct PendingInboxGap {
     session: SessionHandle,
     target_qts: i64,
     due_at: Instant,
+    retry_index: usize,
 }
 
 /// Remembers delivery guard failures for one link without retaining its session keys.
@@ -304,14 +305,32 @@ impl AccountWakeupHandler for UpdatesSyncManager {
             self.schedule_inbox_gap(pending);
             return;
         }
+        let previous_qts = self.state_machine.lock().state().qts;
         match self.read_live_inbox(&pending).await {
             Ok(Some(head)) => {
                 pending.target_qts = head;
                 pending.due_at = Instant::now();
+                pending.retry_index = 0;
                 self.schedule_inbox_gap(pending);
             }
             Ok(None) => {}
-            Err(error) => warn!(%error, "could not fill the Wire2 device inbox gap"),
+            Err(error) => {
+                let retryable = matches!(
+                    &error,
+                    SdkError::Network(_)
+                        | SdkError::Api {
+                            code: 408 | 429 | 500 | 502..=504,
+                            ..
+                        }
+                );
+                warn!(%error, retryable, "could not fill the Wire2 device inbox gap");
+                if retryable {
+                    if self.state_machine.lock().state().qts > previous_qts {
+                        pending.retry_index = 0;
+                    }
+                    self.retry_inbox_gap(pending);
+                }
+            }
         }
     }
 
@@ -1635,7 +1654,7 @@ impl UpdatesSyncManager {
         Ok(page)
     }
 
-    /// Records the earliest deadline while keeping the highest requested coverage on this link.
+    /// Keeps the initial hold or scheduled retry and merges the highest pending coverage.
     fn schedule_inbox_gap(&self, mut gap: PendingInboxGap) {
         if !self.is_live_inbox_link(&gap.scope, &gap.session) {
             return;
@@ -1645,7 +1664,14 @@ impl UpdatesSyncManager {
             previous.scope == gap.scope
                 && Arc::ptr_eq(&previous.session.send_lock, &gap.session.send_lock)
         }) {
-            gap.due_at = gap.due_at.min(previous.due_at);
+            if gap.retry_index == 0 {
+                if previous.retry_index > 0 {
+                    gap.retry_index = previous.retry_index;
+                    gap.due_at = previous.due_at;
+                } else {
+                    gap.due_at = gap.due_at.min(previous.due_at);
+                }
+            }
             gap.target_qts = gap.target_qts.max(previous.target_qts);
         }
         debug!(
@@ -1655,6 +1681,25 @@ impl UpdatesSyncManager {
         *pending = Some(gap);
         drop(pending);
         self.rpc.schedule_inbox_gap();
+    }
+
+    /// Retries on the same link using the account sync backoff, capped at its final delay.
+    fn retry_inbox_gap(&self, mut gap: PendingInboxGap) {
+        let delays = &self.config.get_difference_retry_delays_secs;
+        let seconds = delays
+            .get(gap.retry_index)
+            .or_else(|| delays.last())
+            .copied()
+            .unwrap_or(1)
+            .clamp(1, u64::from(u32::MAX) / 1000);
+        gap.retry_index = gap.retry_index.saturating_add(1);
+        gap.due_at = Instant::now() + Duration::from_secs(seconds);
+        debug!(
+            retry_index = gap.retry_index,
+            delay_secs = seconds,
+            "retrying Wire2 device inbox read"
+        );
+        self.schedule_inbox_gap(gap);
     }
 
     /// Verifies that this connection has already completed its first account difference.
@@ -1726,6 +1771,7 @@ impl UpdatesSyncManager {
                 session: session.clone(),
                 target_qts,
                 due_at: observed_at + interval,
+                retry_index: 0,
             });
         } else {
             self.clear_covered_inbox_gap(scope, session, Some(covered_qts));
