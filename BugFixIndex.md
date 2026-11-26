@@ -118,3 +118,4 @@
 | 2026-11-26 | BF-20261126-42 | 在途差量响应覆盖已提交的推送游标 | SDK 差量与实时推送 | 差量按发出时的游标查询，提交时没有检查同一账号的新位置 | 暂停测试 RPC 并用 SQLite 验证晚到数据页、TooLong 和新位置重试 | [详情](docs/bugfix/BugFix-20261126-sdk-late-difference-cursor.md) |
 | 2026-11-26 | BF-20261126-43 | SDK 协商 v2 后仍发送旧差量游标 | SDK Wire2 同步 | 同步管理器没有读取已认证连接的能力，响应只读取旧字段 | 本地 WebSocket Noise 握手、完整 `from_state`、原子提交及拒绝页回归 | [详情](docs/bugfix/BugFix-20261126-sdk-wire2-envelope-cursor.md) |
 | 2026-11-26 | BF-20261126-44 | Wire2 账号同步误用同宿主另一设备的游标 | SDK Wire2 同步和存储 | v2 游标曾复用应用级记录，重连时缺少账号和设备范围 | 双设备 Noise 握手、重开恢复、428 重试、SQLite 整页回滚、redb 和 WASM 快照 | [详情](docs/bugfix/BugFix-20261126-sdk-wire2-device-cursor.md) |
+| 2026-11-26 | BF-20261126-45 | Wire2 唤醒未触发 SDK 账号补拉 | SDK Wire2 接收与差量 | 协议唤醒缺少 SDK 订阅，差量在途时抑制了后续唤醒 | 真实 WebSocket Noise 加密唤醒和 SQLite、暂停 RPC 后从提交游标续拉 | [详情](docs/bugfix/BugFix-20261126-sdk-wire2-wakeup-catch-up.md) |

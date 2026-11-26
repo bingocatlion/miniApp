@@ -5,6 +5,7 @@
 use crate::dialog_id::{DialogId, PeerType as DialogPeerType};
 use crate::errors::SdkError;
 use crate::group_channel_session::SessionRpcTransport;
+use crate::im_protocol_adapter::AccountWakeupHandler;
 use crate::lock::Mutex;
 use crate::messaging_client::ConnectionState;
 #[cfg(feature = "p2p")]
@@ -500,6 +501,8 @@ impl SdkApi {
             rpc.clone(),
             updates_config.clone(),
         ));
+        let handler: Arc<dyn AccountWakeupHandler> = updates_sync_manager.clone();
+        rpc.register_account_wakeup_handler(Arc::downgrade(&handler));
         Self {
             initialized: true,
             updates_storage: Some(updates_storage),

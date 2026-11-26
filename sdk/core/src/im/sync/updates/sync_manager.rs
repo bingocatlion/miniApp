@@ -11,6 +11,7 @@ use super::types::*;
 use super::update_applier;
 use crate::errors::SdkError;
 use crate::group_channel_session::SessionRpcTransport;
+use crate::im_protocol_adapter::AccountWakeupHandler;
 use crate::lock::Mutex;
 use crate::messaging_client::ConnectionState;
 use crate::update_state::{UpdateApplyOutcome, UpdateStateMachine, UpdatesStateSnapshot};
@@ -124,8 +125,8 @@ pub struct UpdatesSyncManager {
     /// 复用现有 RPC 机制
     rpc: Arc<dyn SessionRpcTransport>,
 
-    /// 是否正在执行 getDifference
-    is_getting_difference: Arc<AtomicBool>,
+    /// Serializes difference runs, including a wakeup received during a foreground run.
+    difference_run: tokio::sync::Mutex<()>,
 
     /// 是否正在执行 TooLong 重建
     is_rebuilding: Arc<AtomicBool>,
@@ -158,6 +159,17 @@ pub struct UpdatesSyncManager {
     e2ee_metrics: Arc<E2eeMetrics>,
 }
 
+#[async_trait::async_trait(?Send)]
+impl AccountWakeupHandler for UpdatesSyncManager {
+    /// Pulls durable updates in response to a negotiated connection's wakeup.
+    async fn catch_up(&self) {
+        let run = self.difference_run.lock().await;
+        if let Err(error) = self.run_difference(run).await {
+            warn!(%error, "wire2 wakeup catch-up failed");
+        }
+    }
+}
+
 impl UpdatesSyncManager {
     /// 创建新的同步管理器
     pub fn new(
@@ -171,7 +183,7 @@ impl UpdatesSyncManager {
             account_commit: tokio::sync::Mutex::new(()),
             loaded_envelope_scope: Mutex::new(None),
             rpc,
-            is_getting_difference: Arc::new(AtomicBool::new(false)),
+            difference_run: tokio::sync::Mutex::new(()),
             is_rebuilding: Arc::new(AtomicBool::new(false)),
             pending_queue: Arc::new(Mutex::new(PendingUpdateQueue::with_limit(
                 config.max_pending_updates,
@@ -510,6 +522,18 @@ impl UpdatesSyncManager {
     pub async fn trigger_get_difference_with_summary(
         &self,
     ) -> std::result::Result<DifferenceSyncSummary, SdkError> {
+        let Ok(run) = self.difference_run.try_lock() else {
+            debug!("getDifference already in progress, skipping duplicate trigger");
+            return Ok(DifferenceSyncSummary::default());
+        };
+        self.run_difference(run).await
+    }
+
+    /// Synchronizes from the cursor available after acquiring the difference slot.
+    async fn run_difference(
+        &self,
+        run: tokio::sync::MutexGuard<'_, ()>,
+    ) -> Result<DifferenceSyncSummary, SdkError> {
         if self.connection_state() != ConnectionState::Authenticated {
             self.need_get_diff.store(true, Ordering::Release);
             debug!(
@@ -519,15 +543,6 @@ impl UpdatesSyncManager {
             return Ok(DifferenceSyncSummary::default());
         }
         self.need_get_diff.store(false, Ordering::Release);
-
-        if self
-            .is_getting_difference
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
-        {
-            debug!("getDifference already in progress, skipping duplicate trigger");
-            return Ok(DifferenceSyncSummary::default());
-        }
 
         let mut iterations = 0u32;
         let mut summary = DifferenceSyncSummary::default();
@@ -735,7 +750,7 @@ impl UpdatesSyncManager {
         }
         .await;
 
-        self.is_getting_difference.store(false, Ordering::Release);
+        drop(run);
         if result.is_ok() {
             self.emit_update(SdkUpdate::SyncCompleted {
                 updates_applied: iterations,
@@ -1706,6 +1721,7 @@ pub(super) mod tests {
     use super::{discard_covered_message_updates, RpcTimeoutChecker, UpdatesSyncManager};
     use crate::errors::{Result as SdkResult, SdkError};
     use crate::group_channel_session::SessionRpcTransport;
+    use crate::im_protocol_adapter::AccountWakeupHandler;
     use crate::messaging_client::ConnectionState;
     use crate::update_state::UpdatesStateSnapshot;
     use crate::updates::native_storage::RusqliteUpdatesStorage;
@@ -1720,8 +1736,8 @@ pub(super) mod tests {
         dialog, encrypted_chat, encrypted_message, peer, uk_message, uk_update, uk_updates,
         updates_channel_difference, updates_difference, updates_state, ApiMethodId, Dialog,
         DialogCtor, EncryptedChat, EncryptedChatEmptyCtor, EncryptedMessage, EncryptedMessageCtor,
-        MessageCtor, Peer, PeerChannelCtor, PeerUserCtor, UkMessage, UkUpdate, UkUpdates,
-        UpdateDialogStateCtor, UpdateEncryptionCtor, UpdateMessageIdCtor,
+        MessageCtor, Peer, PeerChannelCtor, PeerUserCtor, SyncState, UkMessage, UkUpdate,
+        UkUpdates, UpdateDialogStateCtor, UpdateEncryptionCtor, UpdateMessageIdCtor,
         UpdateNewEncryptedMessageCtor, UpdateNewMessageCtor, UpdateShortChatMessageCtor,
         UpdateShortMessageCtor, UpdatesChannelDifference, UpdatesChannelDifferenceCtor,
         UpdatesChannelDifferenceTooLongCtor, UpdatesCtor, UpdatesDifference, UpdatesDifferenceCtor,
@@ -2719,6 +2735,96 @@ pub(super) mod tests {
     #[tokio::test]
     async fn should_retry_a_late_too_long_when_live_pushes_have_advanced() {
         assert_pushes_survive_an_obsolete_difference(encode_difference_too_long_response(3)).await;
+    }
+
+    /// An overflow seen during an outstanding difference needs its own catch-up after that page.
+    #[tokio::test]
+    async fn should_run_wakeup_catch_up_after_an_in_flight_difference_commits() {
+        let storage = Arc::new(RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap());
+        let baseline = LocalUpdatesState {
+            app_id: 91,
+            pts: i64::from(i32::MAX) + 1,
+            qts: (1_i64 << 53) + 1,
+            seq: 6,
+            date: 122,
+        };
+        let page = |id, step| {
+            let legacy = encode_difference_response_with_message(
+                8801,
+                id,
+                "recovered",
+                i32::MAX,
+                i32::MAX,
+                122 + step as i32,
+                6,
+            );
+            let mut response = UpdatesGetDifferenceResponse::decode(legacy.as_slice()).unwrap();
+            response.sync_state = Some(SyncState {
+                pts: baseline.pts + step,
+                qts: baseline.qts,
+                seq: baseline.seq,
+                date: baseline.date + step,
+            });
+            response.encode_to_vec()
+        };
+        let (started, in_flight) = oneshot::channel();
+        let (reply, response) = oneshot::channel();
+        let mut rpc = MockRpcTransport::with_mock_responses(vec![
+            MockRpcResponse::Deferred { started, response },
+            MockRpcResponse::Success(page(602, 2)),
+        ]);
+        rpc.envelope_v2 = true;
+        let scope = rpc.envelope_sync_scope().unwrap();
+        let rpc = Arc::new(rpc);
+        storage
+            .save_envelope_sync_state(&scope, &baseline)
+            .await
+            .unwrap();
+        let manager = UpdatesSyncManager::new(
+            storage.clone(),
+            rpc.clone(),
+            UpdatesConfig {
+                reconnect_get_difference: false,
+                ..Default::default()
+            },
+        );
+        manager.initialize().await.unwrap();
+
+        let wakeup = async {
+            in_flight.await.unwrap();
+            let catch_up = manager.catch_up();
+            tokio::pin!(catch_up);
+            let pending = futures::poll!(catch_up.as_mut()).is_pending();
+            reply.send(page(601, 1)).unwrap();
+            if pending {
+                catch_up.await;
+            }
+        };
+        let (manual, ()) = tokio::join!(manager.trigger_get_difference(), wakeup);
+        manual.unwrap();
+
+        let positions = rpc
+            .method_payloads(ApiMethodId::ApiUpdatesGetdifference as i32)
+            .iter()
+            .map(|payload| {
+                UpdatesGetDifferenceRequest::decode(payload.as_slice())
+                    .unwrap()
+                    .from_state
+                    .unwrap()
+                    .pts
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(positions, [baseline.pts, baseline.pts + 1]);
+        assert!(storage.message_exists(1, 8801, 602).await.unwrap());
+        assert_eq!(
+            storage
+                .get_envelope_sync_state(&scope)
+                .await
+                .unwrap()
+                .unwrap()
+                .pts,
+            baseline.pts + 2
+        );
     }
 
     /// Drives the same independent push commits while a test RPC delays its first response.

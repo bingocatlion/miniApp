@@ -21,16 +21,17 @@ use std::collections::{HashMap, HashSet};
 use std::panic::AssertUnwindSafe;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use tokio::sync::{Mutex, Notify};
 use mp_sdk_core::group_channel_session::ProtocolClientRpcTransport;
 use mp_sdk_core::group_channel_session::SessionRpcTransport;
-use mp_sdk_core::im_protocol_adapter::ProtocolClientRuntime;
+use mp_sdk_core::im_protocol_adapter::{AccountWakeupHandler, ProtocolClientRuntime};
 use mp_sdk_core::transport_manager::TransportConfig;
 use mp_sdk_core::updates::{
     LocalMessage, SdkUpdate, UpdateListener, UpdatesConfig, UpdatesStorageBackend,
     UpdatesStorageFactory,
 };
+use mp_sdk_core::wire2_config::EnvelopeSyncScope;
 use mp_sdk_core::{
     AccountSession, ChannelForwardMessagesOptions, ChannelSession, ChatAdminRights,
     DialogId as CoreDialogId, DialogPeerType as CoreDialogPeerType,
@@ -353,6 +354,21 @@ struct WasmHarnessRpcTransport {
 
 #[async_trait(?Send)]
 impl SessionRpcTransport for WasmHarnessRpcTransport {
+    /// Keeps the underlying connection's catch-up binding when the test limit is active.
+    fn register_account_wakeup_handler(&self, handler: Weak<dyn AccountWakeupHandler>) {
+        self.inner.register_account_wakeup_handler(handler);
+    }
+
+    /// Reads the negotiated mode from the connection that handles the request.
+    fn has_negotiated_capability(&self, name: &str) -> bool {
+        self.inner.has_negotiated_capability(name)
+    }
+
+    /// Retains the authenticated scope when the request is wrapped.
+    fn envelope_sync_scope(&self) -> Option<EnvelopeSyncScope> {
+        self.inner.envelope_sync_scope()
+    }
+
     async fn call(
         &self,
         method_id: i32,

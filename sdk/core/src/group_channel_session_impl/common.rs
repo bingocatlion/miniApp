@@ -13,7 +13,7 @@
 use std::collections::HashSet;
 use std::sync::{
     atomic::{AtomicI64, Ordering},
-    Arc, Mutex,
+    Arc, Mutex, Weak,
 };
 
 use crate::time::timeout;
@@ -114,7 +114,7 @@ use tokio::sync::oneshot;
 use tracing::{debug, info, warn};
 
 use crate::errors::{Result, SdkError};
-use crate::im_protocol_adapter::{ProtocolClientRuntime, TransportManagerConnection};
+use crate::im_protocol_adapter::{AccountWakeupHandler, ProtocolClientRuntime, TransportManagerConnection};
 
 const UK_METHOD_MESSAGES_SENDMESSAGE: i32 = ApiMethodId::ApiMessagesSendmessage as i32;
 const UK_METHOD_MESSAGES_SENDMEDIA: i32 = ApiMethodId::ApiMessagesSendmedia as i32;
@@ -837,6 +837,9 @@ type RuntimeMessageClient =
 
 #[async_trait(?Send)]
 pub trait SessionRpcTransport: Send + Sync {
+    /// Attaches SDK catch-up to notifications on transports that receive Wire2 WAKEUP.
+    fn register_account_wakeup_handler(&self, _handler: Weak<dyn AccountWakeupHandler>) {}
+
     /// Reports a capability selected for the currently authenticated connection.
     fn has_negotiated_capability(&self, _name: &str) -> bool {
         false
@@ -876,12 +879,14 @@ impl SessionRpcTransport for LocalRequestIdTransport {
 
 pub struct ProtocolClientRpcTransport {
     client: Arc<RuntimeMessageClient>,
+    account_wakeup_handler: tokio::sync::watch::Sender<Option<Weak<dyn AccountWakeupHandler>>>,
 }
 
 impl ProtocolClientRpcTransport {
     pub fn from_runtime(runtime: &ProtocolClientRuntime) -> Self {
         Self {
             client: runtime.client(),
+            account_wakeup_handler: runtime.account_wakeup_registration(),
         }
     }
 }
@@ -950,6 +955,11 @@ impl ResponseCallback for OneshotResponseCallback {
 
 #[async_trait(?Send)]
 impl SessionRpcTransport for ProtocolClientRpcTransport {
+    /// Replaces the catch-up handler for this authenticated runtime.
+    fn register_account_wakeup_handler(&self, handler: Weak<dyn AccountWakeupHandler>) {
+        self.account_wakeup_handler.send_replace(Some(handler));
+    }
+
     /// Reads the selected capability from the active Wire2 session after server authentication.
     fn has_negotiated_capability(&self, name: &str) -> bool {
         self.client.session_handle().is_some_and(|handle| {

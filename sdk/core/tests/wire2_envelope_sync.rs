@@ -10,11 +10,13 @@ use im_protocol::protocol::{
     UpdatesState, UpdatesStateCtor,
 };
 use im_protocol::wire2::auth::session_message;
-use im_protocol::wire2::control::{session_state, SessionState, MESSAGE_ENVELOPE_V2};
+use im_protocol::wire2::control::{
+    session_state, wakeup_reason, SessionState, MESSAGE_ENVELOPE_V2,
+};
 use im_protocol::wire2::keys::{x25519_public, PinnedServerKey, ServerKeySet};
 use im_protocol::wire2::noise::RekeyPolicy;
 use im_protocol::wire2::session::DefaultAcceptPolicy;
-use im_protocol::wire2::{uk, Fields, ServerEndpoint, ServerEvent, TransportKind};
+use im_protocol::wire2::{uk, Fields, ServerEndpoint, ServerEvent, TransportKind, WireMessage};
 use mp_sdk_core::errors::SdkError;
 use mp_sdk_core::group_channel_session::ProtocolClientRpcTransport;
 use mp_sdk_core::im_protocol_adapter::ProtocolClientRuntime;
@@ -22,13 +24,15 @@ use mp_sdk_core::platform_adapter::TransportType;
 use mp_sdk_core::sdk_api::SdkApi;
 use mp_sdk_core::transport_manager::TransportConfig;
 use mp_sdk_core::updates::native_storage::RusqliteUpdatesStorage;
-use mp_sdk_core::updates::{LocalUpdatesState, UpdatesConfig, UpdatesStorage, UpdatesSyncManager};
+use mp_sdk_core::updates::{
+    LocalUpdatesState, SdkUpdate, UpdateListener, UpdatesConfig, UpdatesStorage, UpdatesSyncManager,
+};
 use mp_sdk_core::wire2_config::EnvelopeSyncScope;
 use prost::Message;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::TcpListener;
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, Notify};
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 
 const SERVER_KEY: [u8; 32] = [0x51; 32];
@@ -38,6 +42,7 @@ const DEVICE_KEY: [u8; 32] = [0x52; 32];
 #[derive(Clone, Copy)]
 enum FixturePage {
     Plain,
+    Wakeup,
     LazyInitialization,
     StateQueue,
     MissingCursor,
@@ -232,6 +237,20 @@ async fn serve_ws(
                         .await
                         .unwrap();
                 }
+                if matches!(page, FixturePage::Wakeup) {
+                    let wakeup = WireMessage::new(
+                        Fields::Wakeup {
+                            reason: wakeup_reason::PUSH_OVERFLOW,
+                        },
+                        Vec::new(),
+                    );
+                    for outgoing in session.seal(&wakeup).unwrap() {
+                        socket
+                            .send(WsMessage::Binary(outgoing.into()))
+                            .await
+                            .unwrap();
+                    }
+                }
             }
             ServerEvent::Messages(messages) => {
                 let session = endpoint.session().unwrap();
@@ -328,29 +347,8 @@ async fn sync_with_existing_store(
     let url = format!("ws://{}", listener.local_addr().unwrap());
     let (tx, mut rx) = oneshot::channel();
     let server = tokio::spawn(serve_ws(listener, select_envelope, page, baseline, tx));
-    let mut wire = WireClientConfig::new(
-        PinnedServerKey::from_public(x25519_public(&SERVER_KEY)),
-        "test-host",
-    );
-    wire.static_private_key = Some(device_key);
-    wire.access_token = Some("test-token".into());
-    wire.capabilities.push(MESSAGE_ENVELOPE_V2.into());
-    let runtime = ProtocolClientRuntime::connect_with_client_config(
-        TransportConfig {
-            server_url: url,
-            preferred_transport: Some(TransportType::WebSocket),
-            ..Default::default()
-        },
-        ClientConfig {
-            wire: Some(wire),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
-    runtime.set_app_id(91).unwrap();
+    let runtime = connect_fixture_client(url, device_key).await;
     let client = runtime.client();
-    client.start().await.unwrap();
     assert_eq!(
         client
             .session_handle()
@@ -388,6 +386,107 @@ async fn sync_with_existing_store(
     });
     server.abort();
     (result, request)
+}
+
+/// Connects an authenticated production runtime with the fixture's app and device key.
+async fn connect_fixture_client(url: String, device_key: [u8; 32]) -> ProtocolClientRuntime {
+    let mut wire = WireClientConfig::new(
+        PinnedServerKey::from_public(x25519_public(&SERVER_KEY)),
+        "test-host",
+    );
+    wire.static_private_key = Some(device_key);
+    wire.access_token = Some("test-token".into());
+    wire.capabilities.push(MESSAGE_ENVELOPE_V2.into());
+    let runtime = ProtocolClientRuntime::connect_with_client_config(
+        TransportConfig {
+            server_url: url,
+            preferred_transport: Some(TransportType::WebSocket),
+            ..Default::default()
+        },
+        ClientConfig {
+            wire: Some(wire),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    runtime.set_app_id(91).unwrap();
+    runtime.client().start().await.unwrap();
+    runtime
+}
+
+#[derive(Default)]
+struct MessageCommitted(Notify);
+
+impl UpdateListener for MessageCommitted {
+    /// Wakes the assertion after the difference page publishes its committed message.
+    fn on_update(&self, update: SdkUpdate) {
+        if matches!(update, SdkUpdate::NewMessage { .. }) {
+            self.0.notify_one();
+        }
+    }
+}
+
+/// Recovers dropped pushes from a real WAKEUP through the production receive loop.
+#[tokio::test]
+async fn should_catch_up_from_the_saved_device_cursor_when_wire2_sends_wakeup() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (observed, request) = oneshot::channel();
+    let cached = wide_baseline();
+    let server = tokio::spawn(serve_ws(
+        listener,
+        true,
+        FixturePage::Wakeup,
+        cached.clone(),
+        observed,
+    ));
+    let runtime = connect_fixture_client(url, DEVICE_KEY).await;
+    let storage = Arc::new(RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap());
+    let scope = scope_for_key(&DEVICE_KEY);
+    storage
+        .save_envelope_sync_state(
+            &scope,
+            &LocalUpdatesState {
+                app_id: 91,
+                pts: cached.pts,
+                qts: cached.qts,
+                seq: cached.seq,
+                date: cached.date,
+            },
+        )
+        .await
+        .unwrap();
+    let api = SdkApi::with_updates_runtime(
+        storage.clone(),
+        Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime)),
+        &UpdatesConfig::default(),
+    )
+    .with_app_id(91);
+    let committed = Arc::new(MessageCommitted::default());
+    api.register_update_listener(committed.clone()).unwrap();
+    runtime.start_receive_loop();
+
+    let request = tokio::time::timeout(Duration::from_secs(3), request)
+        .await
+        .expect("received WAKEUP should initiate getDifference")
+        .unwrap();
+    assert_eq!(request.from_state, Some(cached.clone()));
+    tokio::time::timeout(Duration::from_secs(3), committed.0.notified())
+        .await
+        .expect("the recovered message should be committed");
+    assert!(storage.message_exists(1, 8801, 601).await.unwrap());
+    assert_eq!(
+        storage
+            .get_envelope_sync_state(&scope)
+            .await
+            .unwrap()
+            .unwrap()
+            .pts,
+        cached.pts + 1
+    );
+    runtime.disconnect().await.unwrap();
+    server.abort();
 }
 
 /// The public manual-sync entrypoint restores the negotiated cursor after a preauthenticated login.

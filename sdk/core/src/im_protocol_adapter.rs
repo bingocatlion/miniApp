@@ -1,13 +1,13 @@
 use std::collections::VecDeque;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Arc,
+    Arc, Weak,
 };
 use std::time::Duration as StdDuration;
 use std::time::Instant;
 
 use async_trait::async_trait;
-use tokio::sync::Mutex;
+use tokio::sync::{watch, Mutex};
 
 use im_protocol::client::{
     ClientConfig, InMemoryClientStorage, InMemoryStateManager, MessageClient, UpdateHandler,
@@ -18,7 +18,7 @@ use im_protocol::protocol::{
     UkUpdates,
 };
 use im_protocol::transport::Connection;
-use im_protocol::wire2::{Fields, WireMessage};
+use im_protocol::wire2::{control::MESSAGE_ENVELOPE_V2, Fields, WireMessage};
 use im_protocol::{ProtocolError, ProtocolResult};
 use prost::Message;
 
@@ -189,6 +189,14 @@ pub struct ProtocolClientRuntime {
     update_state: Arc<ParkingMutex<UpdateStateMachine>>,
     received_updates: Arc<ParkingMutex<VecDeque<UkUpdates>>>,
     transport_manager: Arc<Mutex<TransportManager>>,
+    account_wakeup_handler: watch::Sender<Option<Weak<dyn AccountWakeupHandler>>>,
+}
+
+/// Runs account catch-up alongside the wire reader when the server signals durable changes.
+#[async_trait(?Send)]
+pub trait AccountWakeupHandler: Send + Sync {
+    /// Requests synchronization from the locally committed position.
+    async fn catch_up(&self);
 }
 
 impl ProtocolClientRuntime {
@@ -228,6 +236,7 @@ impl ProtocolClientRuntime {
             update_state,
             received_updates,
             transport_manager: manager,
+            account_wakeup_handler: watch::Sender::new(None),
         })
     }
 
@@ -302,8 +311,56 @@ impl ProtocolClientRuntime {
     }
 
     pub fn start_receive_loop(&self) {
-        let client = self.client.clone();
-        spawn_receive_loop(client);
+        spawn_receive_loop(self.clone());
+    }
+
+    /// Gives the RPC transport access to the catch-up registration used by the reader.
+    pub(crate) fn account_wakeup_registration(
+        &self,
+    ) -> watch::Sender<Option<Weak<dyn AccountWakeupHandler>>> {
+        self.account_wakeup_handler.clone()
+    }
+
+    /// Polls the wire reader and SDK catch-up together on the runtime's local executor.
+    async fn receive_with_account_wakeups(&self) {
+        tokio::select! {
+            result = self.client.receive_loop() => {
+                if let Err(error) = result {
+                    tracing::warn!(%error, "receive_loop stopped");
+                }
+            }
+            () = self.drive_account_wakeups() => {}
+        }
+    }
+
+    /// Preserves a pending hint until an SDK account handler has been attached.
+    async fn drive_account_wakeups(&self) {
+        let mut registration = self.account_wakeup_handler.subscribe();
+        loop {
+            self.client.wait_for_sync_wakeup().await;
+            let handler = {
+                let Ok(attached) = registration
+                    .wait_for(|handler| {
+                        handler
+                            .as_ref()
+                            .is_some_and(|handler| handler.strong_count() > 0)
+                    })
+                    .await
+                else {
+                    return;
+                };
+                attached.as_ref().and_then(Weak::upgrade)
+            };
+            if let Some(handler) = handler {
+                let negotiated = self.client.session_handle().is_some_and(|session| {
+                    session.has_capability(MESSAGE_ENVELOPE_V2)
+                        && session.session.lock().is_authenticated()
+                });
+                if negotiated {
+                    handler.catch_up().await;
+                }
+            }
+        }
     }
 
     pub async fn report_init_connection(&self, request: InitConnectionRequest) -> Result<bool> {
@@ -662,35 +719,21 @@ fn file_runtime_disposition(messages: &[WireMessage]) -> std::result::Result<(),
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn spawn_receive_loop(
-    client: Arc<
-        MessageClient<TransportManagerConnection, InMemoryClientStorage, InMemoryStateManager>,
-    >,
-) {
+fn spawn_receive_loop(client_runtime: ProtocolClientRuntime) {
     std::thread::spawn(move || {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .expect("failed to build local runtime for receive_loop");
         let local = tokio::task::LocalSet::new();
-        runtime.block_on(local.run_until(async move {
-            if let Err(err) = client.receive_loop().await {
-                tracing::warn!("receive_loop stopped: {}", err);
-            }
-        }));
+        runtime.block_on(local.run_until(client_runtime.receive_with_account_wakeups()));
     });
 }
 
 #[cfg(target_arch = "wasm32")]
-fn spawn_receive_loop(
-    client: Arc<
-        MessageClient<TransportManagerConnection, InMemoryClientStorage, InMemoryStateManager>,
-    >,
-) {
+fn spawn_receive_loop(client_runtime: ProtocolClientRuntime) {
     wasm_bindgen_futures::spawn_local(async move {
-        if let Err(err) = client.receive_loop().await {
-            tracing::warn!("receive_loop stopped: {}", err);
-        }
+        client_runtime.receive_with_account_wakeups().await;
     });
 }
 

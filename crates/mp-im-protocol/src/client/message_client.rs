@@ -13,7 +13,9 @@ use crate::protocol::{ApiInvokeModeValue, ApiMethodId, MessagesMsgsAckRequest};
 use crate::time::Duration;
 use crate::transport::connection::Connection;
 use crate::wire2::channel::{client_handshake, reject_text_control, send_frames};
-use crate::wire2::control::{session_state, ClientAuth, ClientOffer, Compression, ServerAccept};
+use crate::wire2::control::{
+    session_state, wakeup_reason, ClientAuth, ClientOffer, Compression, ServerAccept,
+};
 use crate::wire2::keys::{x25519_public, PinnedServerKey};
 use crate::wire2::noise::RekeyPolicy;
 use crate::wire2::session::ClientHandshakeConfig;
@@ -22,7 +24,7 @@ use crate::wire2::{
 };
 use std::collections::HashMap;
 use std::sync::Arc;
-use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::{Mutex as AsyncMutex, Notify};
 
 fn default_client_device_model() -> String {
     if cfg!(target_arch = "wasm32") {
@@ -326,6 +328,7 @@ where
     /// Last SESSION (state, body) seen on the current connection.
     last_session: Arc<Mutex<Option<(u8, crate::wire2::control::SessionState)>>>,
     wakeup_handler: Arc<RwLock<Option<Box<dyn WakeupHandler>>>>,
+    sync_wakeup: Notify,
 }
 
 impl<C, S, SM> MessageClient<C, S, SM>
@@ -376,6 +379,7 @@ where
             resume_point: Arc::new(Mutex::new(0)),
             last_session: Arc::new(Mutex::new(None)),
             wakeup_handler: Arc::new(RwLock::new(None)),
+            sync_wakeup: Notify::new(),
         }
     }
 
@@ -473,6 +477,11 @@ where
     /// Register the WAKEUP observer (replaces a previous one).
     pub fn register_wakeup_handler(&self, handler: Box<dyn WakeupHandler>) {
         *self.wakeup_handler.write() = Some(handler);
+    }
+
+    /// Waits for a durable sync hint. Multiple unread hints share one permit.
+    pub async fn wait_for_sync_wakeup(&self) {
+        self.sync_wakeup.notified().await;
     }
 
     /// Send a server-stream request (e.g. `host.SubscribeInvocation`); items arrive on the returned receiver in
@@ -818,6 +827,14 @@ where
                     let hint = crate::wire2::control::WakeupHint::decode(message.body.as_slice())
                         .unwrap_or_default();
                     tracing::info!(reason, stream_ref = %hint.stream_ref, "WAKEUP received; sync layer should GetDifference");
+                    if matches!(
+                        reason,
+                        wakeup_reason::STREAM_ADVANCED
+                            | wakeup_reason::PUSH_OVERFLOW
+                            | wakeup_reason::RESYNC_REQUIRED
+                    ) {
+                        self.sync_wakeup.notify_one();
+                    }
                     if let Some(handler) = self.wakeup_handler.read().as_ref() {
                         handler.on_wakeup(reason, &hint);
                     }
@@ -1833,8 +1850,11 @@ mod tests {
         );
     }
 
+    /// Keeps each observer event while coalescing only persistent-sync reasons for account catch-up.
     #[tokio::test]
     async fn wakeup_reaches_the_registered_handler_with_its_hint() {
+        use futures::FutureExt;
+
         struct Rec(Arc<Mutex<Vec<(u16, crate::wire2::control::WakeupHint)>>>);
         impl WakeupHandler for Rec {
             fn on_wakeup(&self, reason: u16, hint: &crate::wire2::control::WakeupHint) {
@@ -1867,14 +1887,43 @@ mod tests {
             ))
             .unwrap();
         pump_until(&client, || seen.lock().len() == 2).await;
-        let seen = seen.lock().clone();
-        assert_eq!(seen[0], (1, hint));
-        assert_eq!(seen[1].0, 2);
-        assert_eq!(
-            seen[1].1,
-            crate::wire2::control::WakeupHint::default(),
-            "a WAKEUP without body yields an empty hint"
-        );
+        {
+            let seen = seen.lock();
+            assert_eq!(seen[0], (1, hint));
+            assert_eq!(seen[1].0, 2);
+            assert_eq!(
+                seen[1].1,
+                crate::wire2::control::WakeupHint::default(),
+                "a WAKEUP without body yields an empty hint"
+            );
+        }
+        assert_eq!(client.wait_for_sync_wakeup().now_or_never(), Some(()));
+        assert_eq!(client.wait_for_sync_wakeup().now_or_never(), None);
+
+        server
+            .inject
+            .send(WireMessage::new(
+                Fields::Wakeup {
+                    reason: wakeup_reason::RUN_EVENT_AVAILABLE,
+                },
+                Vec::new(),
+            ))
+            .unwrap();
+        pump_until(&client, || seen.lock().len() == 3).await;
+        assert_eq!(seen.lock()[2].0, wakeup_reason::RUN_EVENT_AVAILABLE);
+        assert_eq!(client.wait_for_sync_wakeup().now_or_never(), None);
+
+        server
+            .inject
+            .send(WireMessage::new(
+                Fields::Wakeup {
+                    reason: wakeup_reason::RESYNC_REQUIRED,
+                },
+                Vec::new(),
+            ))
+            .unwrap();
+        pump_until(&client, || seen.lock().len() == 4).await;
+        assert_eq!(client.wait_for_sync_wakeup().now_or_never(), Some(()));
     }
 
     #[tokio::test]
