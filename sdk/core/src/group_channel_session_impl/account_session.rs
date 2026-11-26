@@ -5248,6 +5248,27 @@ impl AccountSession {
         .await
     }
 
+    /// Sends a canonical batch after establishing the negotiated Wire2 account baseline.
+    pub async fn messages_send(
+        &self,
+        request: protocol::MessagesSendRequest,
+    ) -> Result<protocol::MessagesSendResponse> {
+        if !self.rpc_transport.has_negotiated_capability(
+            im_protocol::wire2::control::MESSAGE_ENVELOPE_V2,
+        ) {
+            return Err(SdkError::Config("canonical send requires Wire2 envelope v2".into()));
+        }
+        let envelope_count = request.envelopes.len();
+        if !(1..=30).contains(&envelope_count) {
+            return Err(SdkError::invalid_input("messages.send requires one to 30 envelopes"));
+        }
+        let response: protocol::MessagesSendResponse = self
+            .send_uk_request_with_response(ApiMethodId::ApiMessagesSend as i32, request)
+            .await?;
+        tracing::debug!(envelope_count, result_count = response.results.len(), "received Wire2 send receipts");
+        Ok(response)
+    }
+
     pub async fn messages_send_message(
         &self,
         request: protocol::MessagesSendMessageRequest,

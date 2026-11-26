@@ -212,6 +212,15 @@ Rust SDK 可调用 `AccountSession::messages_get_history`，在请求里传入 `
 
 发送规范 PLAIN 私聊回复时，在 `messages.send` 的 `MessageEnvelope.relation` 设置 `REPLY` 和原消息的正值 `target.conv_seq`。例如，回复序号 `9007199254741003` 的位置消息时，可只填写 `MessageKey.conv_seq = 9007199254741003`。服务端按当前租户、宿主和私聊补齐目标作者及 `random_id`，并与新回复、原消息计数、回执及双方 PTS 同批提交。相同关系和载荷的重试返回原回执。改变目标触发 `REQUEST_CONFLICT`，当前会话缺少目标时返回 `MESSAGE_NOT_FOUND`。可选 `reply_quote` 随回复信封保存。
 
+Rust 调用方在当前 Wire2 账号完成基线后，通过 `AccountSession::messages_send` 提交 1 至 30 个规范信封。请求使用当前 `AccountSession` 的已认证传输，成功返回包含完整 64 位消息位置及 PTS 的 `MessagesSendResponse`。该入口要求当前连接协商了 `im.envelope.v2`。
+
+```rust
+let receipt = account.messages_send(MessagesSendRequest {
+    envelopes: vec![envelope],
+    ..Default::default()
+}).await?;
+```
+
 收到规范 PLAIN 回复时，SDK 将目标的 64 位位置写入本地消息，将可选引用保存在规范信封中。实时和差量批次会比较回复的位置与原消息的 `as_of_conv_seq`。例如，已保存 `as_of_conv_seq = 9007199254741004`，再次收到同一位置的回复时，计数保持为 2。已缓存原消息且回复位置更新时，回复数与原消息注解位置、回复消息和账号 PTS 同批提交。原消息暂未缓存时，SDK 会取消在该回复之前启动、尚未提交的历史页。后续请求从服务端读取最新注解。
 
 应用在首次 Wire2 账号同步后，可调用 `SdkApi::get_envelope_history`，优先使用当前已认证宿主、账号、设备和私聊的缓存。

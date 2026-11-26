@@ -12,9 +12,9 @@ use im_protocol::protocol::{
     MessageAnnotations, MessageContent, MessageEnvelope, MessageKey, MessageMedia, MessageRelation,
     MessagesGetDialogsRequest, MessagesGetHistoryRequest, MessagesGetHistoryResponse,
     MessagesGetPeerDialogsRequest, MessagesReorderPinnedDialogsRequest,
-    MessagesReorderPinnedDialogsResponse, MessagesSendRequest, MessagesSendResponse,
-    MessagesToggleDialogPinRequest, MessagesToggleDialogPinResponse, PinnedOrderState,
-    RelationKind, ReplyQuote, TextContent, UpdatesGetStateResponse,
+    MessagesReorderPinnedDialogsResponse, MessagesSendRequest, MessagesToggleDialogPinRequest,
+    MessagesToggleDialogPinResponse, PinnedOrderState, RelationKind, ReplyQuote, TextContent,
+    UpdatesGetStateResponse,
 };
 use im_protocol::server::InMemoryServerStorage;
 use im_protocol::wire2::{self, control::MESSAGE_ENVELOPE_V2, PinnedServerKey};
@@ -153,6 +153,11 @@ async fn expect_legacy_state(address: &str, app_id: i64, wire: WireClientConfig)
         .unwrap();
     let response = UpdatesGetStateResponse::decode(response.as_slice()).unwrap();
     assert!(response.result.is_some() && response.sync_state.is_none());
+    let error = AccountSession::from_runtime(RECIPIENT, &runtime)
+        .messages_send(MessagesSendRequest::default())
+        .await
+        .unwrap_err();
+    assert!(matches!(error, SdkError::Config(_)));
     runtime.disconnect().await.unwrap();
 }
 
@@ -194,30 +199,24 @@ async fn send_content(
     content: MessageContent,
     relation: Option<MessageRelation>,
 ) -> Result<i64, SdkError> {
-    let bytes = sdk
-        .rpc
-        .call_with_response(
-            ApiMethodId::ApiMessagesSend as i32,
-            MessagesSendRequest {
-                envelopes: vec![MessageEnvelope {
-                    version: 1,
-                    conversation: Some(ConversationRef {
-                        kind: ConversationKind::Dm as i32,
-                        user_lo: SENDER,
-                        user_hi: RECIPIENT,
-                        ..Default::default()
-                    }),
-                    random_id,
-                    relation,
-                    payload: Some(message_envelope::Payload::Plain(content)),
+    let response = AccountSession::from_runtime(SENDER, &sdk.runtime)
+        .messages_send(MessagesSendRequest {
+            envelopes: vec![MessageEnvelope {
+                version: 1,
+                conversation: Some(ConversationRef {
+                    kind: ConversationKind::Dm as i32,
+                    user_lo: SENDER,
+                    user_hi: RECIPIENT,
                     ..Default::default()
-                }],
+                }),
+                random_id,
+                relation,
+                payload: Some(message_envelope::Payload::Plain(content)),
                 ..Default::default()
-            }
-            .encode_to_vec(),
-        )
+            }],
+            ..Default::default()
+        })
         .await?;
-    let response = MessagesSendResponse::decode(bytes.as_slice()).unwrap();
     let [result] = response.results.as_slice() else {
         panic!("expected one result from messages.send");
     };
@@ -626,6 +625,17 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
     expect_device_presence(&fixture, &recipient_scope, "online").await;
     sender.api.trigger_updates_sync_once().await.unwrap();
     recipient.api.trigger_updates_sync_once().await.unwrap();
+    let account = AccountSession::from_runtime(SENDER, &sender.runtime);
+    for envelopes in [Vec::new(), vec![MessageEnvelope::default(); 31]] {
+        let error = account
+            .messages_send(MessagesSendRequest {
+                envelopes,
+                ..Default::default()
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(error, SdkError::InvalidInput(_)));
+    }
     let baseline = recipient
         .store
         .get_envelope_sync_state(&scope)
