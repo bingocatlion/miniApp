@@ -1179,6 +1179,149 @@ async fn wait_for_envelope_baseline_readers(conn: &mut PgConnection, expected: i
     .is_ok()
 }
 
+/// Refreshes only the successful request's authorization without changing its original baseline.
+#[tokio::test]
+async fn v2_sync_refreshes_only_the_active_authorization_once_per_hour() {
+    use chrono::{DateTime, TimeDelta, Utc};
+    use diesel::sql_types::{Bool, Nullable, Timestamptz, Uuid as SqlUuid};
+    use diesel::{QueryableByName, RunQueryDsl};
+    use im_protocol::protocol::{
+        api_response, ApiMethodId, ApiRequest, UpdatesGetDifferenceRequest,
+    };
+    use mp_server::messaging::{
+        update_state::UpdateStateManager,
+        updates_handlers::{UpdatesGetDifferenceHandler, UpdatesGetStateHandler},
+    };
+    use mp_server::updates::manager::UpdatesManager;
+
+    #[derive(Debug, PartialEq, QueryableByName)]
+    struct SyncTimes {
+        #[diesel(sql_type = Timestamptz)]
+        created_at: DateTime<Utc>,
+        #[diesel(sql_type = Nullable<Timestamptz>)]
+        first_state_at: Option<DateTime<Utc>>,
+        #[diesel(sql_type = Timestamptz)]
+        last_seen_at: DateTime<Utc>,
+    }
+
+    let client_key = [0x55; 32];
+    let device_id = im_protocol::wire2::device_id_for_static_key(
+        &im_protocol::wire2::keys::x25519_public(&client_key),
+    );
+    let (url, tenant_id, _) = first_sync_fixture("envelope_sync_activity", device_id);
+    let mut conn = PgConnection::establish(&url).unwrap();
+    let scopes = [41, 42, 43].map(|protocol_session_id| AuthSessionScope {
+        tenant_id,
+        app_id: 7,
+        user_id: 10,
+        device_id,
+        protocol_session_id,
+        auth_session_id: Uuid::now_v7(),
+    });
+    let pool = envelope_test_pool(&url);
+    let mut server = envelope_test_server();
+    let manager = Arc::new(UpdatesManager::in_memory_legacy(Arc::new(
+        UpdateStateManager::new(),
+    )));
+    server.rpc_server_mut().register_handler(Box::new(
+        UpdatesGetStateHandler::new(manager.clone()).with_envelope_pool(pool.clone()),
+    ));
+    server.rpc_server_mut().register_handler(Box::new(
+        UpdatesGetDifferenceHandler::new(manager).with_envelope_pool(pool),
+    ));
+    let connections = ["activity-state", "activity-difference", "activity-pending"];
+    for (scope, connection) in scopes.iter().zip(connections) {
+        diesel::sql_query(format!(
+            "INSERT INTO ab_im.im_sync_sessions
+                (tenant_id, app_id, user_id, device_id, auth_session_id, created_at, first_state_at, last_seen_at)
+             VALUES ('{tenant_id}', 7, 10, {device_id}, $1, now() - interval '4 hours',
+                     CASE WHEN $2 THEN now() - interval '3 hours' ELSE NULL END,
+                     now() - interval '2 hours')",
+        ))
+        .bind::<SqlUuid, _>(scope.auth_session_id)
+        .bind::<Bool, _>(scope.protocol_session_id != 43)
+        .execute(&mut conn).unwrap();
+        bind_envelope_test_connection(&server, scope, connection, client_key, true).await;
+        // These links are already classified, so the test measures sync-triggered activity.
+        server
+            .online_registry()
+            .mark_connection_role(connection, im_protocol::server::ConnectionRole::Normal)
+            .unwrap();
+    }
+    let read_times = |conn: &mut PgConnection, auth_session_id| {
+        diesel::sql_query(
+            "SELECT created_at, first_state_at, last_seen_at
+            FROM ab_im.im_sync_sessions WHERE auth_session_id = $1",
+        )
+        .bind::<SqlUuid, _>(auth_session_id)
+        .get_result::<SyncTimes>(conn)
+        .unwrap()
+    };
+    let original = scopes
+        .each_ref()
+        .map(|scope| read_times(&mut conn, scope.auth_session_id));
+    let high = 1_i64 << 32;
+    let get_state = ApiRequest {
+        request_id: 1,
+        app_id: 7,
+        method_id: ApiMethodId::ApiUpdatesGetstate as i32,
+        ..Default::default()
+    };
+    let difference = |qts| ApiRequest {
+        request_id: 2,
+        app_id: 7,
+        method_id: ApiMethodId::ApiUpdatesGetdifference as i32,
+        params: UpdatesGetDifferenceRequest {
+            from_state: Some(SyncState {
+                pts: high + 33,
+                seq: high + 28,
+                qts,
+                date: 1,
+            }),
+            ..Default::default()
+        }
+        .encode_to_vec(),
+        ..Default::default()
+    };
+    let dispatch = |index: usize, request| {
+        server.dispatch_connection_request(
+            connections[index],
+            device_id,
+            scopes[index].protocol_session_id,
+            request,
+        )
+    };
+    for (index, qts, status) in [(1, high + 25, 400), (2, high + 24, 428)] {
+        let response = dispatch(index, difference(qts)).await;
+        assert!(
+            matches!(response.result, Some(api_response::Result::Error(error)) if error.code == status)
+        );
+        assert_eq!(
+            read_times(&mut conn, scopes[index].auth_session_id),
+            original[index]
+        );
+    }
+    for (index, request) in [(0, get_state), (1, difference(high + 24))] {
+        let auth_session_id = scopes[index].auth_session_id;
+        assert_eq!(read_times(&mut conn, auth_session_id), original[index]);
+        let response = dispatch(index, request.clone()).await;
+        assert!(response.success, "{response:?}");
+        let refreshed = read_times(&mut conn, auth_session_id);
+        assert!(
+            refreshed.last_seen_at - original[index].last_seen_at >= TimeDelta::hours(1),
+            "successful sync must refresh the old authorization: {refreshed:?}"
+        );
+        assert_eq!(refreshed.created_at, original[index].created_at);
+        assert_eq!(refreshed.first_state_at, original[index].first_state_at);
+        assert!(dispatch(index, request).await.success);
+        assert_eq!(read_times(&mut conn, auth_session_id), refreshed);
+    }
+    assert_eq!(
+        read_times(&mut conn, scopes[2].auth_session_id),
+        original[2]
+    );
+}
+
 /// Opens the test pool as the restricted IM application role.
 fn envelope_test_pool(url: &str) -> mp_server::db::DbPool {
     use diesel::r2d2::{ConnectionManager, Pool};

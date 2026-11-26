@@ -85,6 +85,9 @@ impl UpdatesGetStateHandler {
             }
             _ => envelope_unavailable(),
         })?;
+        if !positions.established_baseline {
+            refresh_envelope_activity(&mut conn, &scope);
+        }
         Ok(SyncState {
             pts: positions.pts,
             seq: positions.seq,
@@ -106,6 +109,19 @@ fn envelope_unavailable() -> ProtocolError {
     ProtocolError::RpcError {
         code: 503,
         message: "IM_ENVELOPE_SYNC_UNAVAILABLE".to_owned(),
+    }
+}
+
+/// Records sync activity on a separate write after the successful synchronization read.
+#[cfg(feature = "diesel-backend")]
+fn refresh_envelope_activity(
+    conn: &mut crate::db::DbConnection,
+    scope: &crate::repository::AuthSessionScope,
+) {
+    use crate::repository::diesel_impl::envelope_sync::refresh_sync_activity;
+
+    if refresh_sync_activity(conn, scope).is_err() {
+        tracing::warn!(app_id = scope.app_id, "IM sync activity refresh failed");
     }
 }
 
@@ -245,11 +261,13 @@ impl UpdatesGetDifferenceHandler {
             }
             _ => envelope_unavailable(),
         })?;
-        super::envelope_difference_response::compose(
+        let response = super::envelope_difference_response::compose(
             difference,
             from,
             chrono::Utc::now().timestamp(),
-        )
+        )?;
+        refresh_envelope_activity(&mut conn, &scope);
+        Ok(response)
     }
 
     /// Reports unavailable v2 storage on builds without the PostgreSQL backend.

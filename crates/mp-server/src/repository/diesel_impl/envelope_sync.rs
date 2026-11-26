@@ -416,6 +416,34 @@ pub fn has_sync_baseline(
     with_envelope_scope(conn, scope, |tx| has_sync_baseline_in_scope(tx, scope))
 }
 
+/// Refreshes an established authorization's activity at most once per hour.
+pub(crate) fn refresh_sync_activity(
+    conn: &mut PgConnection,
+    scope: &AuthSessionScope,
+) -> Result<(), RepositoryError> {
+    with_envelope_scope(conn, scope, |tx| {
+        let changed = diesel::sql_query(
+            "UPDATE ab_im.im_sync_sessions
+             SET last_seen_at = now()
+             WHERE tenant_id = $1 AND app_id = $2 AND user_id = $3 AND device_id = $4
+               AND auth_session_id = $5 AND first_state_at IS NOT NULL
+               AND last_seen_at < now() - interval '1 hour'",
+        )
+        .bind::<Uuid, _>(scope.tenant_id)
+        .bind::<BigInt, _>(scope.app_id)
+        .bind::<BigInt, _>(scope.user_id)
+        .bind::<BigInt, _>(scope.device_id)
+        .bind::<Uuid, _>(scope.auth_session_id)
+        .execute(tx)?;
+        tracing::debug!(
+            app_id = scope.app_id,
+            refreshed = changed != 0,
+            "checked IM sync activity"
+        );
+        Ok(())
+    })
+}
+
 /// Checks whether the authorization established a baseline inside its tenant scope.
 pub(super) fn has_sync_baseline_in_scope(
     tx: &mut PgConnection,
