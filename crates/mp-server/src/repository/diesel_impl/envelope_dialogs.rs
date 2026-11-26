@@ -30,6 +30,10 @@ struct DialogSnapshotRow {
     top_date: Option<DateTime<Utc>>,
     #[diesel(sql_type = Nullable<Binary>)]
     top_envelope: Option<Vec<u8>>,
+    #[diesel(sql_type = Integer)]
+    reply_count: i32,
+    #[diesel(sql_type = BigInt)]
+    as_of_conv_seq: i64,
     #[diesel(sql_type = BigInt)]
     read_inbox_max_conv_seq: i64,
     #[diesel(sql_type = BigInt)]
@@ -49,7 +53,16 @@ impl DialogSnapshotRow {
         let top_message = self
             .top_envelope
             .as_deref()
-            .map(|data| project_stored_message(data, self.top_conv_seq, top_date_ms, owner_id))
+            .map(|data| {
+                project_stored_message(
+                    data,
+                    self.top_conv_seq,
+                    top_date_ms,
+                    owner_id,
+                    self.reply_count,
+                    self.as_of_conv_seq,
+                )
+            })
             .transpose()?;
         Ok(DialogItem {
             conversation: Some(ConversationRef {
@@ -235,6 +248,8 @@ fn load_dialog_rows(
              LIMIT $7
          )
          SELECT page.*, message.envelope AS top_envelope,
+                coalesce(message.reply_count, 0) AS reply_count,
+                coalesce(message.as_of_conv_seq, 0) AS as_of_conv_seq,
                 coalesce(peer_dialog.read_inbox_max_conv_seq, 0) AS read_outbox_max_conv_seq
            FROM page
            LEFT JOIN ab_im.im_messages message

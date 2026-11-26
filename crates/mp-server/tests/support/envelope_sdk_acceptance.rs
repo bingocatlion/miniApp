@@ -9,7 +9,7 @@ use im_protocol::protocol::{
     geo_point, input_dialog_peer, input_peer, message_content, message_envelope, message_media,
     ApiMethodId, ConversationKind, ConversationRef, DialogPinnedState, GeoPoint, GeoPointCtor,
     InputDialogPeer, InputDialogPeerCtor, InputPeer, InputPeerUserCtor, MediaContent, MediaType,
-    MessageContent, MessageEnvelope, MessageMedia, MessagesGetDialogsRequest,
+    MessageAnnotations, MessageContent, MessageEnvelope, MessageMedia, MessagesGetDialogsRequest,
     MessagesGetHistoryRequest, MessagesGetHistoryResponse, MessagesGetPeerDialogsRequest,
     MessagesReorderPinnedDialogsRequest, MessagesReorderPinnedDialogsResponse, MessagesSendRequest,
     MessagesSendResponse, MessagesToggleDialogPinRequest, MessagesToggleDialogPinResponse,
@@ -218,6 +218,58 @@ async fn send_content(
         panic!("expected one result from messages.send");
     };
     Ok(result.key.as_ref().unwrap().conv_seq)
+}
+
+/// Reads server-owned reply metadata from the same stored message in both snapshot APIs.
+async fn check_reply_annotation_snapshot(
+    fixture: &Base,
+    account: &AccountSession,
+    scope: &AuthSessionScope,
+    sequence: i64,
+) {
+    let tracked = sequence + 1;
+    fixture.exec(&format!(
+        "UPDATE ab_im.im_messages SET reply_count = 2, as_of_conv_seq = {tracked}
+          WHERE tenant_id = '{}' AND app_id = {} AND conversation_id = 'dm:{SENDER}:{RECIPIENT}'
+            AND conv_seq = {sequence}",
+        scope.tenant_id, scope.app_id,
+    ));
+    let expected = MessageAnnotations {
+        reply_count: 2,
+        as_of_conv_seq: tracked,
+        ..Default::default()
+    };
+    let history = account
+        .messages_get_history(MessagesGetHistoryRequest {
+            conversation: Some(ConversationRef {
+                kind: ConversationKind::Dm as i32,
+                user_lo: SENDER,
+                user_hi: RECIPIENT,
+                ..Default::default()
+            }),
+            limit: 2,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(history.messages.len(), 2);
+    assert_eq!(history.messages[0].key.as_ref().unwrap().conv_seq, sequence);
+    assert_eq!(history.messages[0].annotations.as_ref(), Some(&expected));
+    assert!(history.messages[1].annotations.is_none());
+    let dialogs = account
+        .messages_get_dialogs(MessagesGetDialogsRequest {
+            limit: 20,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let message = dialogs
+        .items
+        .iter()
+        .find(|dialog| dialog.top_conv_seq == sequence)
+        .and_then(|dialog| dialog.top_message.as_ref())
+        .expect("the top location must appear in the dialog snapshot");
+    assert_eq!(message.annotations.as_ref(), Some(&expected));
 }
 
 /// Waits for the gateway's asynchronous write for this authenticated device.
@@ -1510,6 +1562,8 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         .unwrap();
     assert_eq!(recovered[0].message_id, difference_seq);
     assert_eq!(recovered[0].media_data, stored[0].media_data);
+    check_reply_annotation_snapshot(&fixture, &account_session, &recipient_scope, difference_seq)
+        .await;
     reopened.runtime.disconnect().await.unwrap();
     sender.runtime.disconnect().await.unwrap();
 

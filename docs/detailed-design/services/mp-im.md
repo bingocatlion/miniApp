@@ -208,6 +208,8 @@ SDK 在完成协商连接的最后一片账号差量后，使用 `messages.getDi
 
 Rust SDK 可调用 `AccountSession::messages_get_history`，在请求里传入 `conversation` 和所需的规范位置。例如收到位置 9,007,199,254,741,000 后，把它作为 `before_conv_seq` 即可排除当前消息并继续往前翻页。响应返回发送者的协议用户 ID 引用。当前仓储提供 PLAIN 私聊时间线，消息注解、历史清理边界和 E2EE 切换点随对应的规范写入任务接入。
 
+迁移 0118 为规范私聊行保存 `reply_count` 和 64 位 `as_of_conv_seq`。`getHistory`、`getDialogs` 与 `getPeerDialogs` 从各自只读快照读取这两个字段，返回在 `StoredMessage.annotations` 中。例如，消息位置 `9007199254741003` 的回复数为 2，最后一次注解位置可为 `9007199254741004`。旧行的两个字段默认都是 0，此时 `annotations` 省略。回复写入、客户端合并与其他注解由各自任务跟踪。
+
 应用在首次 Wire2 账号同步后，可调用 `SdkApi::get_envelope_history`，优先使用当前已认证宿主、账号、设备和私聊的缓存。
 
 ```rust

@@ -2,8 +2,8 @@
 
 use chrono::{DateTime, Utc};
 use diesel::prelude::*;
-use diesel::sql_types::{BigInt, Binary, Bool, Text, Timestamptz, Uuid};
-use im_protocol::protocol::{MessageEnvelope, MessageKey, StoredMessage};
+use diesel::sql_types::{BigInt, Binary, Bool, Integer, Text, Timestamptz, Uuid};
+use im_protocol::protocol::{MessageAnnotations, MessageEnvelope, MessageKey, StoredMessage};
 use prost::Message;
 
 use super::envelope_send::dm_conversation_id;
@@ -29,6 +29,10 @@ struct HistoryMessage {
     date: DateTime<Utc>,
     #[diesel(sql_type = Binary)]
     envelope: Vec<u8>,
+    #[diesel(sql_type = Integer)]
+    reply_count: i32,
+    #[diesel(sql_type = BigInt)]
+    as_of_conv_seq: i64,
 }
 
 /// Captures the conversation head before reading the selected messages in the same snapshot.
@@ -73,6 +77,8 @@ pub(super) fn read_page(
                             row.conv_seq,
                             row.date.timestamp_millis(),
                             scope.user_id,
+                            row.reply_count,
+                            row.as_of_conv_seq,
                         )
                     })
                     .collect::<Result<Vec<_>, _>>()?;
@@ -142,7 +148,7 @@ fn load_range(
     }
     let order = if ascending { "ASC" } else { "DESC" };
     diesel::sql_query(format!(
-        "SELECT conv_seq, date, envelope FROM ab_im.im_messages
+        "SELECT conv_seq, date, envelope, reply_count, as_of_conv_seq FROM ab_im.im_messages
           WHERE tenant_id = $1 AND app_id = $2 AND conversation_id = $3
             AND conv_seq > $4 AND conv_seq <= $5
           ORDER BY conv_seq {order}
@@ -163,6 +169,8 @@ pub(super) fn project_stored_message(
     conv_seq: i64,
     date_ms: i64,
     reader_id: i64,
+    reply_count: i32,
+    as_of_conv_seq: i64,
 ) -> Result<StoredMessage, RepositoryError> {
     let envelope = MessageEnvelope::decode(data)
         .map_err(|error| RepositoryError::Serialization(error.to_string()))?;
@@ -177,6 +185,10 @@ pub(super) fn project_stored_message(
         out,
         mentioned: !out && envelope.mentioned_user_ids.contains(&reader_id),
         envelope: Some(envelope),
-        ..Default::default()
+        annotations: (reply_count != 0 || as_of_conv_seq != 0).then_some(MessageAnnotations {
+            reply_count,
+            as_of_conv_seq,
+            ..Default::default()
+        }),
     })
 }

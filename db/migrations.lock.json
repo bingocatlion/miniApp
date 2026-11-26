@@ -143,6 +143,8 @@
     "im/2026-11-26-000116_0116_im_plain_dm/down.sql": "a97f5cebd3af5cd6f68db4ef0c88abd9f1f8e99e3bad1b7dd0b71a356c3086e6",
     "im/2026-11-26-000116_0116_im_plain_dm/up.sql": "35ec08ec301fdc7b2fe5aebcdf917d62d16a0a54da58d3d5e0017edd21376057",
     "im/2026-11-26-000117_0117_im_dialog_pinned_order/down.sql": "dc3b7cb0e4a91bcdaa60a0a33c2ea4d32e82053d074a763c179c8fb11f41e4c3",
-    "im/2026-11-26-000117_0117_im_dialog_pinned_order/up.sql": "014f520ebd37ab15051725ca3073df82c57efccd30d5b857e6213ea45886e32d"
+    "im/2026-11-26-000117_0117_im_dialog_pinned_order/up.sql": "014f520ebd37ab15051725ca3073df82c57efccd30d5b857e6213ea45886e32d",
+    "im/2026-11-26-000118_0118_im_reply_annotations/down.sql": "76ad80957f63c81b8b12a25a764bf66d16aced7abf020307990d8febe0e65b31",
+    "im/2026-11-26-000118_0118_im_reply_annotations/up.sql": "b4f39503836b83fcb189e9988ca47bb94a90b0ea9ea0e235b48c2e3cf6ee5914"
   }
 }
