@@ -1913,6 +1913,16 @@ pub trait MessageRepository: Send + Sync {
         pagination: Pagination,
     ) -> Result<PagedResult<MessageEntity>, RepositoryError>;
 
+    /// Reads an application's private messages involving the account, if scoped paging is supported.
+    async fn find_private_by_user_for_app(
+        &self,
+        _app_id: i64,
+        _user_id: i64,
+        _pagination: Pagination,
+    ) -> Result<Option<PagedResult<MessageEntity>>, RepositoryError> {
+        Ok(None)
+    }
+
     /// 按目标会话查询最近消息（按 created_at DESC）
     async fn find_latest_by_target(
         &self,

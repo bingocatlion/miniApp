@@ -565,6 +565,54 @@ impl MessageRepository for DieselMessageRepository {
         .await
     }
 
+    /// Reads the native app-scoped DM feed used to reconstruct pre-existing conversations.
+    async fn find_private_by_user_for_app(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        pagination: Pagination,
+    ) -> Result<Option<PagedResult<MessageEntity>>, RepositoryError> {
+        self.observe_slow_query(
+            "message_repository.diesel.find_private_by_user_for_app",
+            async {
+                let pool = self.pool.clone();
+                tokio::task::spawn_blocking(move || {
+                    use protocol_messages::dsl as messages;
+
+                    let mut conn = pool.get()?;
+                    TenantTx::run_for_app(&mut conn, app_id, |tx, tenant_id| {
+                        let rows = || {
+                            messages::protocol_messages
+                                .filter(messages::tenant_id.eq(tenant_id))
+                                .filter(messages::app_id.eq(app_id))
+                                .filter(messages::target_type.eq("user"))
+                                .filter(messages::content_state.eq("live"))
+                                .filter(
+                                    messages::sender_protocol_user_id
+                                        .eq(user_id)
+                                        .or(messages::target_id.eq(Some(user_id.to_string()))),
+                                )
+                        };
+                        let total = rows().count().get_result(tx)?;
+                        let page = rows()
+                            .order((messages::created_at.desc(), messages::id.desc()))
+                            .offset(i64::from(pagination.offset()))
+                            .limit(i64::from(pagination.page_size))
+                            .load::<ProtocolMessageRow>(tx)?;
+                        Ok(Some(PagedResult::new(
+                            page.into_iter().map(Self::to_entity).collect(),
+                            total,
+                            &pagination,
+                        )))
+                    })
+                })
+                .await
+                .map_err(|error| RepositoryError::Internal(error.to_string()))?
+            },
+        )
+        .await
+    }
+
     async fn find_latest_by_target(
         &self,
         target_type: &str,
@@ -646,17 +694,18 @@ impl MessageRepository for DieselMessageRepository {
                     };
 
                     let mut conn = pool.get()?;
-                    let rows = protocol_messages::table
-                        .filter(
-                            protocol_messages::app_id
-                                .eq(app_id)
-                                .and(protocol_messages::target_type.eq(target_type))
-                                .and(protocol_messages::target_id.eq(Some(normalized_target_id))),
-                        )
-                        .order(protocol_messages::created_at.desc())
-                        .limit(limit as i64)
-                        .load::<ProtocolMessageRow>(&mut conn)?;
-                    Ok(rows.into_iter().map(Self::to_entity).collect::<Vec<_>>())
+                    TenantTx::run_for_app(&mut conn, app_id, |tx, tenant_id| {
+                        let rows = protocol_messages::table
+                            .filter(protocol_messages::tenant_id.eq(tenant_id))
+                            .filter(protocol_messages::app_id.eq(app_id))
+                            .filter(protocol_messages::target_type.eq(target_type))
+                            .filter(protocol_messages::target_id.eq(Some(normalized_target_id)))
+                            .filter(protocol_messages::content_state.eq("live"))
+                            .order(protocol_messages::created_at.desc())
+                            .limit(i64::from(limit))
+                            .load::<ProtocolMessageRow>(tx)?;
+                        Ok(rows.into_iter().map(Self::to_entity).collect())
+                    })
                 })
                 .await
                 .map_err(|e| RepositoryError::Internal(e.to_string()))?

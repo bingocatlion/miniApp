@@ -5,13 +5,14 @@
 
 use chrono::Utc;
 use diesel::prelude::*;
+use uuid::Uuid;
 
 use crate::db::DbPool;
 use crate::repository::dialog_repository::{
     dialog_repository_slow_query_threshold, log_dialog_repository_slow_operation,
     paginate_dialog_list, sort_dialog_list, DialogData, DialogRepository,
 };
-use crate::repository::RepositoryError;
+use crate::repository::{diesel_impl::TenantTx, RepositoryError};
 use crate::schema::dialogs;
 use im_protocol::{ProtocolError, ProtocolResult};
 
@@ -168,6 +169,20 @@ impl DieselDialogRepository {
         Self { pool }
     }
 
+    /// Pins the app's tenant on the connection used for this dialog operation.
+    fn with_app<T>(
+        &self,
+        app_id: i64,
+        operation: impl FnOnce(&mut PgConnection, Uuid) -> Result<T, RepositoryError>,
+    ) -> ProtocolResult<T> {
+        let mut conn = self
+            .pool
+            .get()
+            .map_err(|error| pool_err(RepositoryError::Connection(error.to_string())))?;
+        TenantTx::run_for_app(&mut conn, app_id, operation)
+            .map_err(|error| ProtocolError::InternalError(format!("dialog db: {error}")))
+    }
+
     fn observe_slow_query<T>(
         &self,
         op_name: &'static str,
@@ -188,30 +203,25 @@ impl DieselDialogRepository {
 impl DialogRepository for DieselDialogRepository {
     fn upsert_dialog(&self, dialog: &DialogData) -> ProtocolResult<()> {
         self.observe_slow_query("dialog_repository.diesel.upsert_dialog", || {
-            let mut conn = self
-                .pool
-                .get()
-                .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
-            let row = UpsertDialogRow::from(dialog);
-
-            let affected = diesel::update(
-                dialogs::table
-                    .filter(dialogs::app_id.eq(dialog.app_id))
-                    .filter(dialogs::owner_user_id.eq(owner_to_db(dialog.owner_user_id)))
-                    .filter(dialogs::peer_type.eq(&dialog.peer_type))
-                    .filter(dialogs::peer_id.eq(dialog.peer_id)),
-            )
-            .set(row.clone())
-            .execute(&mut conn)
-            .map_err(repo_err)?;
-            if affected == 0 {
-                diesel::insert_into(dialogs::table)
-                    .values(row)
-                    .execute(&mut conn)
-                    .map_err(repo_err)?;
-            }
-
-            Ok(())
+            self.with_app(dialog.app_id, |conn, tenant_id| {
+                let row = UpsertDialogRow::from(dialog);
+                let affected = diesel::update(
+                    dialogs::table
+                        .filter(dialogs::tenant_id.eq(tenant_id))
+                        .filter(dialogs::app_id.eq(dialog.app_id))
+                        .filter(dialogs::owner_user_id.eq(owner_to_db(dialog.owner_user_id)))
+                        .filter(dialogs::peer_type.eq(&dialog.peer_type))
+                        .filter(dialogs::peer_id.eq(dialog.peer_id)),
+                )
+                .set(row.clone())
+                .execute(conn)?;
+                if affected == 0 {
+                    diesel::insert_into(dialogs::table)
+                        .values(row)
+                        .execute(conn)?;
+                }
+                Ok(())
+            })
         })
     }
 
@@ -247,21 +257,19 @@ impl DialogRepository for DieselDialogRepository {
         peer_id: i64,
     ) -> ProtocolResult<Option<DialogData>> {
         self.observe_slow_query("dialog_repository.diesel.get_dialog_for_owner", || {
-            let mut conn = self
-                .pool
-                .get()
-                .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
-            let row: Option<DialogRow> = dialogs::table
-                .select(DIALOG_COLUMNS)
-                .filter(dialogs::app_id.eq(app_id))
-                .filter(dialogs::owner_user_id.eq(owner_to_db(owner_user_id)))
-                .filter(dialogs::peer_type.eq(peer_type))
-                .filter(dialogs::peer_id.eq(peer_id))
-                .filter(dialogs::deleted_at.is_null())
-                .first(&mut conn)
-                .optional()
-                .map_err(repo_err)?;
-            Ok(row.map(Into::into))
+            self.with_app(app_id, |conn, tenant_id| {
+                let row: Option<DialogRow> = dialogs::table
+                    .select(DIALOG_COLUMNS)
+                    .filter(dialogs::tenant_id.eq(tenant_id))
+                    .filter(dialogs::app_id.eq(app_id))
+                    .filter(dialogs::owner_user_id.eq(owner_to_db(owner_user_id)))
+                    .filter(dialogs::peer_type.eq(peer_type))
+                    .filter(dialogs::peer_id.eq(peer_id))
+                    .filter(dialogs::deleted_at.is_null())
+                    .first(conn)
+                    .optional()?;
+                Ok(row.map(Into::into))
+            })
         })
     }
 
@@ -294,28 +302,26 @@ impl DialogRepository for DieselDialogRepository {
         self.observe_slow_query(
             "dialog_repository.diesel.list_all_dialogs_for_owner",
             || {
-                let mut conn = self
-                    .pool
-                    .get()
-                    .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
-                let rows: Vec<DialogRow> = dialogs::table
-                    .select(DIALOG_COLUMNS)
-                    .filter(dialogs::app_id.eq(app_id))
-                    .filter(
-                        dialogs::owner_user_id
-                            .eq(owner_user_id)
-                            .or(dialogs::owner_user_id
-                                .eq(SHARED_DIALOG_OWNER)
-                                .and(dialogs::peer_type.ne("user"))),
-                    )
-                    .filter(dialogs::deleted_at.is_null())
-                    .load(&mut conn)
-                    .map_err(repo_err)?;
-                Ok(paginate_dialog_list(
-                    rows.into_iter().map(Into::into).collect(),
-                    offset,
-                    limit,
-                ))
+                self.with_app(app_id, |conn, tenant_id| {
+                    let rows: Vec<DialogRow> = dialogs::table
+                        .select(DIALOG_COLUMNS)
+                        .filter(dialogs::tenant_id.eq(tenant_id))
+                        .filter(dialogs::app_id.eq(app_id))
+                        .filter(
+                            dialogs::owner_user_id
+                                .eq(owner_user_id)
+                                .or(dialogs::owner_user_id
+                                    .eq(SHARED_DIALOG_OWNER)
+                                    .and(dialogs::peer_type.ne("user"))),
+                        )
+                        .filter(dialogs::deleted_at.is_null())
+                        .load(conn)?;
+                    Ok(paginate_dialog_list(
+                        rows.into_iter().map(Into::into).collect(),
+                        offset,
+                        limit,
+                    ))
+                })
             },
         )
     }
@@ -327,23 +333,21 @@ impl DialogRepository for DieselDialogRepository {
         limit: i32,
     ) -> ProtocolResult<Vec<DialogData>> {
         self.observe_slow_query("dialog_repository.diesel.list_dialogs_by_folder", || {
-            let mut conn = self
-                .pool
-                .get()
-                .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
-            let rows: Vec<DialogRow> = dialogs::table
-                .select(DIALOG_COLUMNS)
-                .filter(dialogs::app_id.eq(app_id))
-                .filter(dialogs::folder_id.eq(folder_id))
-                .filter(dialogs::deleted_at.is_null())
-                .load(&mut conn)
-                .map_err(repo_err)?;
-            let mut dialogs: Vec<DialogData> = rows.into_iter().map(Into::into).collect();
-            sort_dialog_list(&mut dialogs);
-            if limit > 0 && dialogs.len() > limit as usize {
-                dialogs.truncate(limit as usize);
-            }
-            Ok(dialogs)
+            self.with_app(app_id, |conn, tenant_id| {
+                let rows: Vec<DialogRow> = dialogs::table
+                    .select(DIALOG_COLUMNS)
+                    .filter(dialogs::tenant_id.eq(tenant_id))
+                    .filter(dialogs::app_id.eq(app_id))
+                    .filter(dialogs::folder_id.eq(folder_id))
+                    .filter(dialogs::deleted_at.is_null())
+                    .load(conn)?;
+                let mut dialogs: Vec<DialogData> = rows.into_iter().map(Into::into).collect();
+                sort_dialog_list(&mut dialogs);
+                if limit > 0 && dialogs.len() > limit as usize {
+                    dialogs.truncate(limit as usize);
+                }
+                Ok(dialogs)
+            })
         })
     }
 
@@ -354,21 +358,19 @@ impl DialogRepository for DieselDialogRepository {
         limit: i32,
     ) -> ProtocolResult<Vec<DialogData>> {
         self.observe_slow_query("dialog_repository.diesel.list_all_dialogs", || {
-            let mut conn = self
-                .pool
-                .get()
-                .map_err(|e| pool_err(RepositoryError::Connection(e.to_string())))?;
-            let rows: Vec<DialogRow> = dialogs::table
-                .select(DIALOG_COLUMNS)
-                .filter(dialogs::app_id.eq(app_id))
-                .filter(dialogs::deleted_at.is_null())
-                .load(&mut conn)
-                .map_err(repo_err)?;
-            Ok(paginate_dialog_list(
-                rows.into_iter().map(Into::into).collect(),
-                offset,
-                limit,
-            ))
+            self.with_app(app_id, |conn, tenant_id| {
+                let rows: Vec<DialogRow> = dialogs::table
+                    .select(DIALOG_COLUMNS)
+                    .filter(dialogs::tenant_id.eq(tenant_id))
+                    .filter(dialogs::app_id.eq(app_id))
+                    .filter(dialogs::deleted_at.is_null())
+                    .load(conn)?;
+                Ok(paginate_dialog_list(
+                    rows.into_iter().map(Into::into).collect(),
+                    offset,
+                    limit,
+                ))
+            })
         })
     }
 

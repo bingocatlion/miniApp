@@ -1092,13 +1092,17 @@ fn load_private_dialog_latest_messages(
     let mut seen_peer_ids = HashSet::new();
 
     loop {
-        let paged =
-            block_on_repo(message_repo.find_by_user(caller_id, Pagination::new(page, page_size)))?;
+        let paged = load_private_account_page(
+            message_repo,
+            app_id,
+            caller_id,
+            Pagination::new(page, page_size),
+        )?;
         if paged.items.is_empty() {
             break;
         }
         for message in paged.items {
-            if seen_message_ids.insert(message.id) {
+            if message.app_id == app_id && seen_message_ids.insert(message.id) {
                 candidates.push(message);
             }
         }
@@ -1117,7 +1121,7 @@ fn load_private_dialog_latest_messages(
         target_limit,
     ))?;
     for message in inbound {
-        if seen_message_ids.insert(message.id) {
+        if message.app_id == app_id && seen_message_ids.insert(message.id) {
             candidates.push(message);
         }
     }
@@ -1561,6 +1565,23 @@ fn message_target_user_id(message: &MessageEntity) -> Option<i64> {
         .filter(|value| *value > 0)
 }
 
+/// Uses the native app-scoped private feed when available and preserves the legacy page shape elsewhere.
+fn load_private_account_page(
+    message_repo: &Arc<dyn MessageRepository>,
+    app_id: i64,
+    caller_id: i64,
+    pagination: Pagination,
+) -> ProtocolResult<crate::repository::PagedResult<MessageEntity>> {
+    if let Some(page) = block_on_repo(message_repo.find_private_by_user_for_app(
+        app_id,
+        caller_id,
+        pagination.clone(),
+    ))? {
+        return Ok(page);
+    }
+    block_on_repo(message_repo.find_by_user(caller_id, pagination))
+}
+
 fn load_private_dialog_messages(
     message_repo: &Arc<dyn MessageRepository>,
     app_id: i64,
@@ -1573,8 +1594,11 @@ fn load_private_dialog_messages(
     }
 
     let normalized_limit = fetch_limit.clamp(1, 1200);
-    let outbound = block_on_repo(
-        message_repo.find_by_user(caller_id, Pagination::new(1, normalized_limit as u32)),
+    let outbound = load_private_account_page(
+        message_repo,
+        app_id,
+        caller_id,
+        Pagination::new(1, normalized_limit as u32),
     )?;
     let outbound_by_target = block_on_repo(message_repo.find_latest_by_target_for_app(
         app_id,
@@ -1597,6 +1621,9 @@ fn load_private_dialog_messages(
         .chain(outbound_by_target)
         .chain(inbound)
     {
+        if message.app_id != app_id {
+            continue;
+        }
         let sender_id = message_sender_id(&message).unwrap_or_default();
         let target_user_id = message_target_user_id(&message).unwrap_or_default();
         let outbound_match = sender_id == caller_id && target_user_id == peer_user_id;

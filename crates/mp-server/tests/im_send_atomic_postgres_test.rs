@@ -226,6 +226,157 @@ fn should_read_plain_history_only_for_the_authenticated_app_and_dm_pair() {
     );
 }
 
+/// A welcome written before first sync is the recipient's private dialog top message.
+#[test]
+fn should_list_the_pre_sync_welcome_in_the_recipient_dialog_under_rls() {
+    use diesel::r2d2::{ConnectionManager, Pool};
+    use diesel::PgConnection;
+    use im_protocol::protocol::{
+        dialog, messages_dialogs, peer, MessagesGetDialogsRequest, MessagesGetDialogsResponse,
+    };
+    use mp_server::messaging::message_ops_handlers::MessagesGetDialogsHandler;
+    use mp_server::repository::diesel_impl::{
+        DieselChannelParticipantRepository, DieselChannelRepository, DieselChatRepository,
+        DieselDialogRepository, DieselMessageRepository, DieselTenantAppMappingRepository,
+    };
+
+    // given
+    let (mut base, url) = Base::with_database_url("welcome_dialogs");
+    base.app_id += 1;
+    pg_test_db::bind_test_apps(&base.pool, &[base.app_id]);
+    let fx = Fixture {
+        handler: Arc::new(base.send_message_handler()),
+        base,
+    };
+    let foreign_app_id = fx.app_id + 1;
+    let foreign_tenant = uuid::Uuid::new_v4();
+    fx.exec(&format!(
+        "INSERT INTO public.tenants (id, name, domain) VALUES ('{foreign_tenant}', 'Foreign', 'foreign.example');
+         INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
+         VALUES ('{foreign_tenant}', {foreign_app_id}, mp_platform.uuid_v7(), 'sandbox');"
+    ));
+    let foreign = Base {
+        pool: fx.pool.clone(),
+        manager: fx.manager.clone(),
+        app_id: foreign_app_id,
+    };
+    send_with(
+        &fx.handler,
+        &foreign,
+        OTHER_SENDER,
+        user_peer(RECIPIENT),
+        "foreign dialog",
+        8013,
+    )
+    .unwrap();
+    let separator = if url.contains('?') { '&' } else { '?' };
+    let app_url = format!("{url}{separator}options=-c%20role%3Dab_im_app");
+    let read_pool = Pool::builder()
+        .max_size(2)
+        .build(ConnectionManager::<PgConnection>::new(app_url))
+        .unwrap();
+    let sender = Base {
+        pool: read_pool.clone(),
+        manager: fx.manager.clone(),
+        app_id: fx.app_id,
+    };
+    let send = sender.send_message_handler();
+    let welcome_id = send_with(
+        &send,
+        &sender,
+        SENDER,
+        user_peer(RECIPIENT),
+        "welcome",
+        8011,
+    )
+    .unwrap();
+    send_with(
+        &send,
+        &sender,
+        SENDER,
+        user_peer(OTHER_SENDER),
+        "another dialog",
+        8012,
+    )
+    .unwrap();
+    let handler = MessagesGetDialogsHandler::new(
+        Arc::new(DieselDialogRepository::new(read_pool.clone())),
+        Arc::new(DieselChatRepository::new(read_pool.clone())),
+        Arc::new(DieselChannelRepository::new(read_pool.clone())),
+        Arc::new(DieselChannelParticipantRepository::new(read_pool.clone())),
+        Arc::new(DieselMessageRepository::new(read_pool.clone())),
+        Arc::new(DieselTenantAppMappingRepository::new(read_pool)),
+    );
+    let list = |user_id, folder_id| {
+        let context = im_protocol::RpcContext::builder()
+            .connection_id("welcome-dialogs".into())
+            .session_id(1)
+            .device_id(1)
+            .request_id(1)
+            .user_id(Some(user_id))
+            .app_id(Some(fx.app_id))
+            .tenant_id(Some(pg_test_db::DEFAULT_TEST_TENANT.into()))
+            .method_id(ApiMethodId::ApiMessagesGetdialogs as i32)
+            .build();
+        let request = MessagesGetDialogsRequest {
+            limit: 20,
+            folder_id,
+            ..Default::default()
+        };
+        let bytes = handler.handle(&context, &request.encode_to_vec()).unwrap();
+        let response = MessagesGetDialogsResponse::decode(bytes.as_slice()).unwrap();
+        match response.result.and_then(|result| result.kind).unwrap() {
+            messages_dialogs::Kind::MessagesDialogs(page) => (page.dialogs, page.messages),
+            messages_dialogs::Kind::MessagesDialogsSlice(page) => (page.dialogs, page.messages),
+            other => panic!("unexpected dialog result {other:?}"),
+        }
+    };
+    let is_welcome = |message: &im_protocol::protocol::UkMessage| {
+        matches!(
+            message.kind.as_ref(), Some(uk_message::Kind::MessageZymix(message))
+            if message.id == welcome_id && message.payload == "welcome"
+        )
+    };
+
+    // when and then
+    let check_recipient = |folder_id| {
+        let (dialogs, messages) = list(RECIPIENT, folder_id);
+        assert_eq!(
+            dialogs.len(),
+            1,
+            "only the recipient's dialog in the bound app is visible"
+        );
+        let Some(dialog::Kind::Dialog(entry)) = dialogs[0].kind.as_ref() else {
+            panic!("expected private dialog");
+        };
+        assert!(
+            matches!(entry.peer.as_ref().and_then(|peer| peer.kind.as_ref()),
+            Some(peer::Kind::PeerUser(user)) if user.user_id == SENDER && user.app_id == Some(fx.app_id))
+        );
+        assert_eq!(entry.top_message, welcome_id);
+        assert_eq!(messages.len(), 1);
+        assert!(is_welcome(&messages[0]));
+    };
+    check_recipient(None);
+    check_recipient(Some(0));
+
+    // Old messages can predate the dialog snapshots. Both sides still see their own history.
+    fx.exec(&format!(
+        "DELETE FROM ab_im.dialogs WHERE app_id = {}",
+        fx.app_id
+    ));
+    check_recipient(None);
+    let (sent_dialogs, sent_messages) = list(SENDER, None);
+    assert_eq!(sent_dialogs.len(), 2);
+    assert_eq!(
+        sent_messages
+            .iter()
+            .filter(|message| is_welcome(message))
+            .count(),
+        1
+    );
+}
+
 // ---------------------------------------------------------------- AB-H-24: idempotency (R4–R7)
 
 #[test]

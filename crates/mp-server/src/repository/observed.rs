@@ -237,6 +237,21 @@ impl MessageRepository for ObservedMessageRepository {
             .await
     }
 
+    /// Preserves the inner repository's scoped private message feed.
+    async fn find_private_by_user_for_app(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        pagination: Pagination,
+    ) -> Result<Option<PagedResult<MessageEntity>>, RepositoryError> {
+        self.observe(
+            "read",
+            self.inner
+                .find_private_by_user_for_app(app_id, user_id, pagination),
+        )
+        .await
+    }
+
     async fn find_latest_by_target(
         &self,
         target_type: &str,

@@ -465,9 +465,12 @@ impl RpcHandler for MessagesGetDialogsHandler {
             for (peer_user_id, message) in latest_private_messages {
                 let top_message = protocol_message_id_from_entity(&message).max(0);
                 let mut dialog = dialog_for_user(peer_user_id, top_message, Some(app_id));
-                if let Some(db_dialog) =
-                    self.dialog_repo.get_dialog(app_id, "user", peer_user_id)?
-                {
+                if let Some(db_dialog) = self.dialog_repo.get_dialog_for_owner_or_legacy(
+                    app_id,
+                    Some(caller_id),
+                    "user",
+                    peer_user_id,
+                )? {
                     apply_dialog_repository_metadata(&mut dialog, &db_dialog);
                     apply_derived_dialog_counters(
                         &mut dialog,
